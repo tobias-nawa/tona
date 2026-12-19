@@ -179,7 +179,7 @@ void test_target_row_says_loading() {
     s.server = parse_status(nlohmann::json::parse(read_text(g_data + "/status-loading.json")), true, "");
     s.server.model_file = "a.gguf";
     const std::string t = plain(render(s));
-    EXPECT(has(t, "loading 80%") && has(t, "Esc goes back to Alpha, which loads again"));
+    EXPECT(has(t, "loading 80%") && has(t, "Esc loads Alpha again"));
     EXPECT(!has(t, "Esc cancels"));
     // what the hint promises is what Esc does: a switch back to the old model
     const Action back = handle_key(s, {KeyCode::Esc, 0});

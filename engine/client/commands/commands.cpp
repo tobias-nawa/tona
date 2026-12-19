@@ -12,6 +12,7 @@
 #include "client/commands/licence_app.h"
 #include "client/commands/update_notice.h"
 #include "client/detect_cmd.h"
+#include "client/server_log.h"
 #include "client/views/term.h"
 #include "client/views/text.h"
 #include "client/views/ui.h"
@@ -140,8 +141,9 @@ json conversation_json(const Conversation& c) {
     return {{"agent", c.agent}, {"project", c.project}, {"role", c.role}, {"state", c.state}, {"tok_s", c.tok_s}};
 }
 
-std::string state_word(const ServerView& v) {
-    if (!v.up) return "down";
+// `start_failed`: nothing answers and the log of the last start ends in an error (the reason is in v.error)
+std::string state_word(const ServerView& v, bool start_failed = false) {
+    if (!v.up) return start_failed ? "failed" : "down";
     // A load that failed leaves no model behind: the server answers "unloaded" for the seconds until it ends
     if (!v.error.empty()) return "failed";
     if (v.unloaded) return "unloaded";
@@ -149,10 +151,11 @@ std::string state_word(const ServerView& v) {
     return "running";
 }
 
-json status_json(const Env& env, const ServerView& v, const std::string& model_id) {
+json status_json(const Env& env, const ServerView& v, const std::string& model_id, bool start_failed) {
     json conversations = json::array();
     for (const Conversation& c : v.running) conversations.push_back(conversation_json(c));
-    return {{"server", {{"state", state_word(v)}, {"url", env.url()}, {"port", env.port}, {"error", v.error}}},
+    return {{"server",
+             {{"state", state_word(v, start_failed)}, {"url", env.url()}, {"port", env.port}, {"error", v.error}}},
             {"model", {{"id", model_id}, {"file", v.model_file}}},
             {"conversations", conversations},
             {"decode_tok_s", v.total_tok_s()},
@@ -175,16 +178,26 @@ std::string memory_line(const Memory& m) {
     return fill(tr("cmd_memory"), fdec(m.vram_used / 1e9), fdec(m.vram_total / 1e9, 0), fnum(m.ram_tona / 1e9)) + "\n";
 }
 
+// Same rule as the down page and `tona doctor`: a start error counts only while no server of ours answers
+std::string failed_start_reason(const ServerView& v, const Env& env, const Env& shown, const Services& svc) {
+    if (v.up || shown.port != env.port || !svc.start_error) return {};
+    return shorten_error(svc.start_error(), 0);
+}
+
 int cmd_status(std::vector<std::string> args, const Env& env, Services& svc, Io& io) {
     const bool as_json = has_flag(args, "--json");
     if (!args.empty()) return usage_error(*io.err, "status", "unexpected argument '" + args[0] + "'");
-    const ServerView v = svc.status();
+    ServerView v = svc.status();
     const Env shown = following_running_server(env);  // the server of before a saved port change keeps its port
+    const std::string start_error = failed_start_reason(v, env, shown, svc);
+    if (!start_error.empty()) v.error = start_error;
     const std::string id = model_id_of_file(svc.catalog(), v.model_file);
     if (as_json) {
-        *io.out << status_json(shown, v, id).dump(2) << "\n";
+        *io.out << status_json(shown, v, id, !start_error.empty()).dump(2) << "\n";
     } else {
-        *io.out << tr("cmd_server") << ": " << tr("cmd_state_" + state_word(v)) << " (" << shown.url() << ")\n";
+        *io.out << tr("cmd_server") << ": "
+                << tr(start_error.empty() ? "cmd_state_" + state_word(v) : "cmd_state_start_failed") << " ("
+                << shown.url() << ")\n";
         if (shown.port != env.port) *io.out << fill(tr("cmd_port_saved"), std::to_string(env.port)) << "\n";
         if (!v.error.empty()) *io.out << tr("cmd_error") << ": " << v.error << "\n";
         if (v.up && !v.model_file.empty()) *io.out << tr("cmd_model") << ": " << model_stem(v.model_file) << "\n";

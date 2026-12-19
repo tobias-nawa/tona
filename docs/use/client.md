@@ -19,7 +19,7 @@ switches the model by itself; the Agents page only suggests.
 ### Switching the model, restarts and updates
 
 All three ask first and name the running conversations. A model switch writes the settings and **restarts the server**,
-which cuts running conversations; the dialog shows the size of the new model and where it sits on this machine (graphics memory, experts in RAM, or too large). `Esc` while the new model loads switches back to the old model by another restart, so that model loads again. `tona use` switches live without a restart when only the model changes. The close dialog (`q`) shows the memory the server then holds, as the Start page does: graphics and main memory, or the one shared figure on a Mac. Updates (release installation only): `u`
+which cuts running conversations; the dialog shows the size of the new model and where it sits on this machine (graphics memory, experts in RAM, or too large). `Esc` while the new model loads switches back to the old model by another restart, so that model loads again; the Models page then says `<old model> is loading` until it is loaded. `tona use` switches live without a restart when only the model changes. The close dialog (`q`) shows the memory the server then holds, as the Start page does: graphics and main memory, or the one shared figure on a Mac. Updates (release installation only): `u`
 shows size and notes, then installs and restarts when no conversation runs; `c` turns checks on or off (press twice); `R`
 goes back (press twice). See [update.md](update.md).
 
@@ -53,7 +53,7 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 |---|---|
 | `tona app [--browser] [--no-open] [url] [options]` | open the local chat and notes app (`tona-app`) in a native OS WebView window by default, falling back to the browser when no graphical WebView runtime is available (`--browser` opens in the web browser; `--no-open` starts headless; `url` prints the sign-in link; [app/README.md](../../app/README.md)) |
 | `tona backup create\|verify\|restore [options]` | create, verify, or restore an encrypted or zip workspace backup (`tona-app backup`); restore refuses while tona-app runs, use Settings > Backup in the app |
-| `tona status [--json]` | server state, model, conversations, decode rate, memory |
+| `tona status [--json]` | server state, model, conversations, decode rate, memory; when nothing answers and the server log ends in an error (the rule of the down page and `tona doctor`), `Server: start failed` with the reason, and `server.state` `failed` with `server.error` in `--json`; exit code 3 |
 | `tona api [--show-key] [--json]` | OpenAI and Anthropic endpoints, active model, API key file, masked API key (`--show-key` reveals it), and agent quick-start |
 | `tona models get <model> [--yes] [--json]` | download one model (and its drafter) without a screen: shows size and license, asks (`--yes` skips the question; without a terminal and without `--yes` nothing is fetched, exit 4) |
 | `tona licence [model]` | Tona (MIT) and installed third-party licenses (`tona-LICENSES.txt`); with `<model>`, that model's license name, link, condition, and downloaded license text (`TONA-LICENCE.txt`) |

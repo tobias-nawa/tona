@@ -8,6 +8,7 @@
 #include <ostream>
 #include <thread>
 
+#include "client/server_log.h"
 #include "core/port.h"
 #include "core/sys.h"
 
@@ -17,7 +18,7 @@ namespace tona::client {
 
 namespace {
 
-constexpr int kStartWaitMs = 1000, kStopWaitMs = 30000, kGoneWaitMs = 15000;
+constexpr int kStartWaitMs = 1000, kStopWaitMs = 30000, kGoneWaitMs = 15000, kLogWaitMs = 500;
 
 uint32_t read_pid(const Env& env) {
     const std::string text = install::trim(install::read_file(env.server_pid()));
@@ -48,6 +49,17 @@ void wait_for_server_gone(const Env& env) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
 }
 
+// Why the server that just ended did not start: the error line of its log, else the last line. The process can be gone
+// a moment before its last words reach the log file, so the log gets a short time
+std::string why_not_started(const Env& env) {
+    for (int waited = 0; waited < kLogWaitMs; waited += 50) {
+        if (std::string why = last_start_error(env); !why.empty()) return why;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    const std::vector<std::string> lines = read_log_file(env.server_log(), 1);
+    return lines.empty() ? std::string{} : lines.back();
+}
+
 }  // namespace
 
 bool server_process_alive(const Env& env) { return live_pid(env) != 0; }
@@ -73,6 +85,7 @@ int start_background(const Env& env, std::ostream& out) {
     if (!survives_start(pid)) {
         fs::remove(env.server_pid(), ec);
         out << "the server did not start; see " << install::native_path(env.server_log()) << "\n";
+        if (const std::string why = why_not_started(env); !why.empty()) out << why << "\n";
         return 1;
     }
     return 0;

@@ -35,6 +35,8 @@ struct Services {
     std::function<std::vector<Check>(const install::Settings&)> doctor;  // facts and checks
     std::function<Offer()> offer;  // the offer, with the installed flags in the catalog
     std::function<std::vector<install::ModelInfo>()> catalog;
+    // The error line the last start left in the server log; empty when none or when the log ends otherwise
+    std::function<std::string()> start_error;
     std::function<void(install::Settings&)> resolve;  // the context of "auto"; empty: this machine's backend module
     // Live in-process switch via POST /admin/switch; empty in tests that exercise restart fallback directly
     std::function<LiveSwitchResult(const std::string&)> live_switch;

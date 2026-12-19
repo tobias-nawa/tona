@@ -111,6 +111,21 @@ void test_status_after_a_failed_load() {
     EXPECT(nlohmann::json::parse(r.out.str())["server"]["state"] == "failed");
 }
 
+// #1458: nothing answers and the log of the last start ends in an error: status names it, like the down page
+void test_status_after_a_failed_start() {
+    Rig r("cmd-status-start-failed");
+    r.server_up = false;
+    r.svc.start_error = [] { return std::string("Error: cannot listen on 127.0.0.1:8662"); };
+    EXPECT(r.run({"status"}) == kExitServerDown);
+    EXPECT(has(r.out.str(), "Server: start failed") && has(r.out.str(), "Error: cannot listen on 127.0.0.1:8662"));
+    EXPECT(r.run({"status", "--json"}) == kExitServerDown);
+    const nlohmann::json j = nlohmann::json::parse(r.out.str());
+    EXPECT(j["server"]["state"] == "failed" && j["server"]["error"] == "cannot listen on 127.0.0.1:8662");
+    r.svc.start_error = [] { return std::string(); };
+    EXPECT(r.run({"status"}) == kExitServerDown && has(r.out.str(), "not running") &&
+           !has(r.out.str(), "start failed"));
+}
+
 void test_status() {
     Rig r("cmd-status");
     EXPECT(r.run({"status"}) == kExitOk);
@@ -206,6 +221,7 @@ void test_config_keeps_other_lines() {
     std::ofstream(r.env.conf) << "TONA_CTX=65536\nSOMETHING_ELSE='keep me'\n";
     r.svc.status = [] { return parse_status({}, false, "refused"); };  // down: no restart, only the file
     EXPECT(r.run({"config", "set", "context", "64K"}) == kExitOk);
+    EXPECT(has(r.out.str(), "applies at the next start"));  // #1458: the server is down, no restart
     EXPECT(r.run({"config", "get", "context"}) == kExitOk && r.out.str() == "64K\n");
     EXPECT(r.run({"config", "set", "priority", "work"}) == kExitOk);
     EXPECT(r.run({"config", "set", "context", "128K"}) == kExitOk);
@@ -464,6 +480,7 @@ int main(int argc, char** argv) {
         test_doctor_windows_facts();
         test_status();
         test_status_after_a_failed_load();
+        test_status_after_a_failed_start();
         test_status_unified_memory();
         test_models();
         test_coming_tasks();

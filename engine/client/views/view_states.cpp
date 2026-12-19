@@ -203,7 +203,7 @@ Lines view_help(const UiState& s, int) {
             row("x", tr("k_remove"), tr("help_asks"));
         row("f t m", tr("help_filters")), row("/ s h", tr("help_list"));
     } else if (s.tab == Tab::Agents) {
-        row("Tab", tr("k_field")), row("←→ Space", tr("k_pick")), row("w", tr("k_take_suggestion")),
+        row("Tab", tr("k_field")), row("←→", tr("k_pick_space")), row("w", tr("k_take_suggestion")),
             row("Enter", tr("k_start"));
     } else {
         row2("↑↓", tr("k_row"), "←→", tr("k_change"), 28);

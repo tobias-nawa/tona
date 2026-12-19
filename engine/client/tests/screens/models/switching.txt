@@ -35,6 +35,6 @@
                                                                                  │                                      
                                                                                  │                                      
                                                                                                                         
- Ornith 1.5 35B is loading, 80% █████████████░░░   Esc goes back to Qwen3.8 Flash Next Coder, which loads again         
+ Ornith 1.5 35B is loading, 80% █████████████░░░   Esc loads Qwen3.8 Flash Next Coder again                             
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  ↑↓ move  Enter switch  d download  x remove  f filter  / search  s sort  ? help                                        
