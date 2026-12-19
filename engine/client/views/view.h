@@ -46,6 +46,9 @@ std::string hint_row(const KeyHints& hints);
 std::string section_row(const std::string& title);
 // "Log (<where it is read from>)"
 std::string log_title(const UiState& s);
+// The newest log lines that fit in `room` rows, each wrapped to `w` columns and indented, newest at the bottom; of a
+// line too long for the room alone the end is shown
+Lines log_tail_rows(const std::vector<std::string>& log, int room, int w);
 // True on classic Windows conhost.exe / PowerShell Blue (#012456), where blue selection bars blend into the background,
 // or when NO_COLOR is set. The parameterized overload is pure for deterministic cross-platform tests.
 bool use_inverted_selection(bool is_windows, const char* wt_session, const char* term_program,

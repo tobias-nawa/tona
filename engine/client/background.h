@@ -19,6 +19,9 @@ int start_background(const Env& env, std::ostream& out);
 // none (and removes a stale pid file), else nothing; 0 on success, 1 when it could not be ended.
 int stop_background(const Env& env, std::ostream& out);
 
+// True when the pid file names a live tona or tona-server
+bool server_process_alive(const Env& env);
+
 // The program names a pid file may name: a pid that now belongs to another program is never ended
 bool is_our_process_name(const std::string& name);
 

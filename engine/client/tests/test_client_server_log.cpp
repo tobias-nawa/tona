@@ -147,7 +147,8 @@ UiState down_state(const std::string& error_line) {
 void test_down_page_names_the_failure() {
     const std::string why = "Error: DFlash: target_layers entry out of range";
     const std::string failed = plain(render(down_state(why)));
-    const size_t title = failed.find("cannot be reached"), cause = failed.find("The last start failed: " + why);
+    const size_t title = failed.find("cannot be reached"),
+                 cause = failed.find("The last start failed: DFlash: target_layers entry out of range");
     EXPECT(title != std::string::npos && cause != std::string::npos && title < cause);
     EXPECT(cause < failed.find("What Tona found out"));
     EXPECT(has(failed, "Try again") && has(failed, "Read the log"));
@@ -156,6 +157,75 @@ void test_down_page_names_the_failure() {
     const std::string plain_down = plain(render(down_state("")));
     EXPECT(!has(plain_down, "The last start failed") && has(plain_down, "Start on a free port (8663)"));
     EXPECT(has(plain_down, "Try port 8662 again") && has(plain_down, "Read the log"));
+}
+
+void test_shorten_error() {
+    EXPECT(shorten_error("Error: DFlash: target_layers entry out of range", 80) ==
+           "DFlash: target_layers entry out of range");
+    EXPECT(shorten_error("Error while loading: out of memory", 80) == "out of memory");
+    EXPECT(shorten_error("no prefix here", 80) == "no prefix here");  // a message without a path stays whole
+    // The real case: an absolute path is its file name, the rest of the message stays
+    EXPECT(shorten_error("Error: /home/user/.local/share/tona/models/inkling-2-mini-iq3_s/d-q8_0.gguf: file ends in "
+                         "the middle of the header",
+                         200) == "…/d-q8_0.gguf: file ends in the middle of the header");
+    // Spaces in the path: it ends at the colon that the message follows
+    EXPECT(shorten_error("Error: /home/my user/My Models/a b.gguf: cannot open", 80) == "…/a b.gguf: cannot open");
+    // Windows: drive letter, backslashes, also with forward slashes
+    EXPECT(shorten_error("Error: C:\\Users\\Me\\AppData\\models\\m.gguf: file not found", 80) ==
+           "…\\m.gguf: file not found");
+    EXPECT(shorten_error("Error: D:/models/m.gguf: file not found", 80) == "…/m.gguf: file not found");
+    EXPECT(shorten_error("Error: D:\\m.gguf: file not found", 80) ==
+           "D:\\m.gguf: file not found");  // no folder to drop
+    EXPECT(shorten_error("Error: /m.gguf: file not found", 80) == "/m.gguf: file not found");
+    // A path in quotes or brackets, and inside the text
+    EXPECT(shorten_error("cannot read '/a/b/c.gguf' now", 80) == "cannot read '…/c.gguf' now");
+    EXPECT(shorten_error("cannot read (/a/b/c.gguf) now", 80) == "cannot read (…/c.gguf) now");
+    // Things that are no paths: an address, a fraction, a slash alone
+    EXPECT(shorten_error("cannot reach http://127.0.0.1:8662/health", 80) ==
+           "cannot reach http://127.0.0.1:8662/health");
+    EXPECT(shorten_error("needs 3 / 4 of the memory", 80) == "needs 3 / 4 of the memory");
+    // A directory with a trailing separator stays whole
+    EXPECT(shorten_error("Error: /var/models/: not a file", 80) == "/var/models/: not a file");
+    // Very long: cut with an ellipsis at the width, in whole characters
+    const std::string cut = shorten_error("Error: " + std::string(300, 'x'), 40);
+    EXPECT(top::width(cut) == 40 && cut.ends_with("…"));
+    const std::string utf = shorten_error("Error: " + std::string(100, 'a') + "ü" + std::string(100, 'b'), 30);
+    EXPECT(top::width(utf) == 30 && utf.ends_with("…") && !has(utf, "\xc3\n"));
+    EXPECT(shorten_error("", 40).empty() && shorten_error("Error:", 40).empty());
+}
+
+// The Start page after a failed start with the path of a real model file: at 80x24 the two choices are on the screen,
+// and the log view shows the newest log lines
+void test_failed_start_fits_80x24() {
+    const std::string line =
+        "Error: /home/user/.local/share/tona/models/inkling-2-mini-iq3_s/dspark-inkling-2-mini-q8_0.gguf: file ends in "
+        "the middle of the header";
+    UiState s = down_state(line);
+    s.width = 80, s.height = 24;
+    const Lines page = render(s);
+    const std::string text = plain(page);
+    EXPECT(page.size() == 24 && has(text, "Try again") && has(text, "Read the log") && has(text, "What you can do"));
+    EXPECT(has(text, "The last start failed: …/dspark-inkling-2-mini-q8_0.gguf:") &&
+           has(text, "middle of the header"));  // two lines at most
+    EXPECT(!has(text, "/home/user/.local/share/tona/models/inkling-2-mini-iq3_s/dspark") || has(text, "Last start"));
+    // Short rows with a long address and a long reason: the choices still come first
+    s.server = parse_status({}, false, std::string(200, 'z'));
+    s.api_url = "http://" + std::string(60, 'h') + ":8662";
+    const std::string crowded = plain(render(s));
+    EXPECT(has(crowded, "Try again") && has(crowded, "Read the log"));
+    s.height = 24, s.width = 80;
+    s.show_log = true;
+    s.log_source = "/home/user/.local/state/tona/a-long-directory-name/more-directories/and-more/server.log";
+    s.log.clear();
+    for (int i = 0; i < 40; i++) s.log.push_back("loading step " + std::to_string(i));
+    s.log.push_back(line);
+    const Lines log_page = render(s);
+    const std::string log_text = plain(log_page);
+    EXPECT(log_page.size() == 24);
+    EXPECT(has(log_text, "file ends in the middle of the header") &&
+           has(log_text, "loading step 39"));  // newest at the bottom
+    EXPECT(log_text.find("loading step 39") < log_text.find("file ends in the middle of the header"));
+    EXPECT(has(log_text, "Log (") && has(log_text, "server.log"));
 }
 
 Action press(UiState& s, KeyCode code, char ch = 0) { return handle_key(s, Key{code, ch}); }
@@ -219,6 +289,8 @@ int main(int argc, char** argv) {
         test_poller_reads_the_log_file();
         test_doctor_names_the_last_start();
         test_down_page_names_the_failure();
+        test_shorten_error();
+        test_failed_start_fits_80x24();
         test_down_page_keys_after_a_failure();
         test_log_title_names_the_source();
         test_advice_after_load_failed();
