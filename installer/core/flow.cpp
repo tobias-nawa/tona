@@ -391,25 +391,6 @@ Settings apply_selection(Settings s, const Selection& sel) {
     return s;
 }
 
-std::vector<std::string> split_list(const std::string& csv) {
-    std::vector<std::string> out;
-    size_t from = 0;
-    while (from <= csv.size()) {
-        const size_t to = csv.find(',', from);
-        const std::string part = csv.substr(from, to == std::string::npos ? std::string::npos : to - from);
-        if (!part.empty()) out.push_back(part);
-        if (to == std::string::npos) break;
-        from = to + 1;
-    }
-    return out;
-}
-
-std::string join_list(const std::vector<std::string>& v) {
-    std::string o;
-    for (const std::string& x : v) o += (o.empty() ? "" : ",") + x;
-    return o;
-}
-
 namespace {
 
 bool fail(FlowError& err, int code, std::string text) {
@@ -489,6 +470,10 @@ Selection selection_from_settings(const Settings& s, const HwBudget& budget) {
     NamedChoice named{.tasks = {}, .languages = s.languages, .models = models_of(s)};
     if (selection_from_names(named, budget, sel, err) && !sel.models.empty()) {
         sel.knowledge_languages = s.knowledge_languages;
+        // The models name every task that offers one of them, but page 1 asked for coding only with a coding language:
+        // no language is the answer "None"
+        if (s.languages_known && s.languages.empty() && contains(sel.tasks, "coding"))
+            sel.tasks.erase(std::find(sel.tasks.begin(), sel.tasks.end(), "coding"));
         if (sel.knowledge_languages.empty() && contains(sel.tasks, "knowledge")) sel.knowledge_languages = {"en"};
         return sel;
     }

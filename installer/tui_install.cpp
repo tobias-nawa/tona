@@ -12,6 +12,7 @@
 #include "core/release_steps.h"
 #include "core/shell_path.h"
 #include "core/space.h"
+#include "core/start.h"
 #include "core/sys.h"
 #include "core/win/user_path.h"
 #include "offer/offer.h"
@@ -176,12 +177,15 @@ void Wizard::run_install_steps() {
             fetch_failed_ = plan_[i].title.starts_with("Fetch and verify");
         }
     }
+    // The next run starts from the choices of this one until every step is done
+    if (result_ == 0) clear_unfinished(target_);
     finished_ = true;
     screen_.PostEvent(Event::Custom);
 }
 
 void Wizard::start_install() {
     make_plan();
+    mark_unfinished(s(), target_);
     {
         std::lock_guard lk(log_mu_);
         state_.assign(plan_.size(), StepState::Waiting);

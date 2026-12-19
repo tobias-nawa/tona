@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "core/start.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <utility>
 
@@ -11,9 +12,11 @@
 #include "core/context_plan.h"
 #include "core/exit_codes.h"
 #include "core/port.h"
+#include "core/release_steps.h"
 #include "core/room.h"
 #include "core/setup/recommend.h"
 #include "core/sys.h"
+#include "update/fsutil.h"
 #include "update/state.h"
 
 namespace fs = std::filesystem;
@@ -26,13 +29,17 @@ std::string models_dir_of(const Target& t) {
 
 namespace {
 
-Settings with_conf(const Settings& rec, const Target& t, const Options& o, bool& had_conf) {
-    had_conf = false;
-    if (!o.conf.empty()) return had_conf = true, load(o.conf, rec);
+Settings with_conf(const Settings& rec, const Target& t, const Options& o, Start& st) {
+    st.had_conf = st.unfinished = false;
+    if (!o.conf.empty()) return st.had_conf = true, load(o.conf, rec);
+    Settings s = rec;
     const std::string path = t.release ? t.conf_file : conf_path(t.repo);
     std::error_code ec;
-    if (!path.empty() && fs::exists(path, ec)) return had_conf = true, load(path, rec);
-    return rec;
+    if (!path.empty() && fs::exists(path, ec)) st.had_conf = true, s = load(path, s);
+    // The run that did not end chose after the file was written (or before it was): its choices win
+    if (const std::string marker = unfinished_path(t); !marker.empty() && fs::exists(marker, ec))
+        st.had_conf = st.unfinished = true, s = load(marker, s);
+    return s;
 }
 
 bool choose(const Options& o, const Start& st, bool interactive, Selection& sel, FlowError& err) {
@@ -105,6 +112,62 @@ void reconcile_backend(const Options& o, Start& st) {
     }
 }
 
+std::string unfinished_path(const Target& t) {
+    if (t.release) return t.root.empty() ? std::string{} : (fs::path(t.root) / "setup-unfinished.conf").string();
+    return t.repo.empty() ? std::string{} : (fs::path(t.repo) / "work/setup-unfinished.conf").string();
+}
+
+void mark_unfinished(const Settings& s, const Target& t) {
+    const std::string path = unfinished_path(t);
+    if (path.empty()) return;
+    std::error_code ec;
+    if (t.release) try {
+            update::ensure_private_root(update::Layout{t.root});
+        } catch (const std::exception&) {
+            return;  // no folder, no marker: the run itself reports it
+        }
+    else
+        fs::create_directories(fs::path(path).parent_path(), ec);
+    // Same text as the file the install writes, so the same reader takes it back
+    write_atomic(path, t.release ? render_release_conf(s) : render(s, t.repo), 0600);
+}
+
+void clear_unfinished(const Target& t) {
+    const std::string path = unfinished_path(t);
+    std::error_code ec;
+    if (!path.empty()) fs::remove(path, ec);
+}
+
+namespace {
+
+int blocking(const std::vector<Note>& notes) {
+    return (int)std::ranges::count_if(notes, [](const Note& n) { return n.warn; });
+}
+
+// The VRAM limit is what the card had free when setup ran: a run on a busy card wrote a limit the model cannot start
+// with, and the file brings it back on every later run. Such a limit gives way to what is free now; a limit the model
+// starts with stays (the user may have set it lower on purpose).
+void refresh_vram_limit(Start& st) {
+    if (!st.had_conf || !st.module || st.settings.vram_gb >= st.recommended.vram_gb) return;
+    Settings now = st.settings;
+    now.vram_gb = st.recommended.vram_gb;
+    if (blocking(st.module->check(st.h, now)) < blocking(st.module->check(st.h, st.settings)))
+        st.settings.vram_gb = now.vram_gb;
+}
+
+}  // namespace
+
+bool start_from_files(Start& st, const Target& t, const Options& o, bool interactive, FlowError& err) {
+    st.settings = with_conf(st.recommended, t, o, st);
+    // An older file may not name models at all: then the first-run defaults still apply
+    st.conf_models = st.had_conf && !st.settings.models.empty();
+    reconcile_backend(o, st);
+    if (!choose(o, st, interactive, st.selection, err)) return false;
+    apply_start_selection(o, st);
+    refresh_vram_limit(st);
+    return true;
+}
+
 bool make_start(const Options& o, const Target& t, bool interactive, Start& out, FlowError& err) {
     Start st;
     const std::string storage_dir = models_dir_of(t);
@@ -117,10 +180,7 @@ bool make_start(const Options& o, const Target& t, bool interactive, Start& out,
     if (!o.backend.empty() && !st.module) return err = {kExitUsage, "unknown backend: " + o.backend}, false;
     st.match = match_hw_class(st.h);
     st.recommended = st.module ? st.module->recommend(st.h) : Settings{};
-    st.settings = with_conf(st.recommended, t, o, st.had_conf);
-    reconcile_backend(o, st);
-    if (!choose(o, st, interactive, st.selection, err)) return false;
-    apply_start_selection(o, st);
+    if (!start_from_files(st, t, o, interactive, err)) return false;
     if (!st.had_conf || !o.priority.empty() || !o.use.empty()) {
         const bool server = (o.use.empty() ? st.settings.use : o.use) == "server";
         const Priority p = priority_from_id(o.priority.empty() ? st.settings.priority : o.priority);

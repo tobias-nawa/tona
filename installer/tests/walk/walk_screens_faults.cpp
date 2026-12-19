@@ -70,6 +70,33 @@ Screen second_run(const std::string& path, const std::string& keys, const std::s
             }};
 }
 
+// What a first run chose: English, no coding language ("None"), the text-to-audio model, speaker labels unticked
+constexpr const char* kChosenConf =
+    "TONA_PORT=8662\nTONA_MODEL_ID=ornith-1.5-35b-a3b\nTONA_MODELS='ornith-1.5-35b-a3b,cohere-transcribe-2.0'\nTONA_"
+    "LANGS=\nTONA_KNOWLEDGE_LANGS=en\n";
+
+// A second run of that setup, its models on disk
+Screen after_full_run(const std::string& path, const std::string& keys) {
+    return {path, [=](World& w) {
+                auto rig = std::make_unique<Rig>(w, pc_16gb(), Net::Ok, kChosenConf);
+                rig->preinstall();
+                rig->models_on_disk({"ornith-1.5-35b-a3b", "cohere-transcribe-2.0"});
+                rig->keys(keys);
+                rig->finish();
+                return rig;
+            }};
+}
+
+// A second run after a setup that stopped before it wrote tona.conf: only its marker is there
+Screen after_stopped_run(const std::string& path, const std::string& keys) {
+    return {path, [=](World& w) {
+                auto rig = std::make_unique<Rig>(w, pc_16gb(), Net::Ok, "", kChosenConf);
+                rig->keys(keys);
+                rig->finish();
+                return rig;
+            }};
+}
+
 }  // namespace
 
 std::vector<Screen> fault_screens() {
@@ -96,6 +123,10 @@ std::vector<Screen> fault_screens() {
     v.push_back(existing("second-run/done", false, "enter enter"));
     v.push_back(second_run("second-run/models-on-disk", "enter"));
     v.push_back(second_run("second-run/done-kept", "enter" + downs(12) + " space enter enter", "enter"));
+    v.push_back(after_full_run("second-run/choices-welcome", ""));
+    v.push_back(after_full_run("second-run/choices-models", "enter"));
+    v.push_back(after_stopped_run("second-run/stopped-welcome", ""));
+    v.push_back(after_stopped_run("second-run/stopped-models", "enter"));
     v.push_back(existing("dev-install/done", true, "enter enter"));
     return v;
 }
