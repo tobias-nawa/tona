@@ -5,6 +5,7 @@
 #include <filesystem>
 
 #include "client/app.h"
+#include "client/background.h"
 #include "client/history.h"
 #include "client/views/text.h"
 #include "core/catalog.h"
@@ -127,6 +128,13 @@ void Center::do_start(bool free_port) {
         });
         return std::string();
     });
+}
+
+// The start when the centre opens and finds no server: it hides that the server ended without a stop (a crash), so the
+// message line says it once
+void Center::start_on_open() {
+    if (server_ended_without_stop(env_)) ui_.message = tr("msg_started_after_crash");
+    do_start(false);
 }
 
 // This centre watches one address: when the server runs on another port, it starts again there (as after "Start on

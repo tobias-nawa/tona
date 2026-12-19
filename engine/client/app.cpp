@@ -21,7 +21,6 @@
 #include <ctime>
 #include <filesystem>
 
-#include "client/background.h"
 #include "client/commands/doctor.h"
 #include "client/down_findings.h"
 #include "client/history.h"
@@ -465,11 +464,7 @@ int Center::run() {
         tick();
         draw();
         if (updater_) updater_->tick();
-        if (start_pending_.exchange(false)) {  // set by the poller when --start found no server
-            // The start below hides that the server ended without a stop (a crash): say it once
-            if (server_ended_without_stop(env_)) ui_.message = tr("msg_started_after_crash");
-            do_start(false);
-        }
+        if (start_pending_.exchange(false)) start_on_open();  // set by the poller when --start found no server
         read_keys();
     }
     top::term_restore();
