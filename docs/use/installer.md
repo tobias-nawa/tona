@@ -45,8 +45,9 @@ When a Tona server answers on the port of the saved `tona.conf`, the last page n
 Model ...") instead of "server not started yet". A running server keeps the settings it started with: when setup changed
 one of the settings the server reads (model, context, port, limits, ...), the page names them and shows `tona restart`.
 When setup cannot reach a server, the page keeps "server not started yet" and `tona start`. On the hardware page the
-`Screen` row shows the free graphics memory and says `low` instead of `ok` next to a VRAM limit the model cannot start with.
+`In use` row shows the graphics memory other programs hold and what is free and says `low` instead of `ok` next to a VRAM limit the model cannot start with.
 Without a screen, a failed step prints its last line of output after `Step failed (status N):`.
+The settings file is written after the model downloads, so a run that fails before it leaves the old file as it was and says "Settings left as they were."
 
 ### Finish
 
@@ -179,7 +180,7 @@ guided setup pre-filled (terminal) or is a usage error (no terminal).
 | 2 | usage error; no terminal and nothing to do |
 | 3 | no backend for this hardware |
 | 4 | not enough free space; the abort line is preceded by the folder, what is to download, what is free, and the way out: fewer models with `--models`, another drive with `--models-dir` |
-| 5 | a download failed (the next run resumes) |
+| 5 | a model could not be fetched or stored (a download resumes on the next run) |
 | 6 | a named task is not available yet |
 | 7 | a required program is missing (the line above the abort names it) |
 

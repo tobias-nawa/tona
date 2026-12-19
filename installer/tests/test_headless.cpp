@@ -4,13 +4,18 @@
 // and a model that is no longer chosen is named with its size and the key that removes its files. Usage: test_headless
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 #include "core/exit_codes.h"
+#include "core/release_steps.h"
 #include "core/space.h"
+#include "core/steps.h"
 #include "headless.h"
 #include "tests/tui_driver.h"
 
+namespace fs = std::filesystem;
 using namespace tona::test;
 using namespace tona::test::tui;
 
@@ -178,6 +183,52 @@ void test_step_failure_names_reason() {
         out.contains("Step failed (status 1): (download of 21.7 GB, resumable)\n"));  // nothing said: the description
 }
 
+std::string read_file_text(const fs::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+}
+
+// The release steps up to the first model download and the settings step, with the models folder below a plain file
+// (it cannot be created, as with a folder without permission)
+std::vector<in::Step> blocked_models_steps(const TempDir& dir, const in::Settings& s, const fs::path& conf) {
+    std::ofstream(dir.path() / "blocker") << "x";
+    in::Target t = in::release_target((dir.path() / "root").string());
+    t.models_dir = (dir.path() / "blocker" / "models").string();
+    t.conf_file = conf.string();
+    t.unit_dir = (dir.path() / "u").string();
+    t.macos = false, t.windows = false;
+    std::vector<in::Step> keep;
+    for (in::Step& st : in::plan_release_steps({}, s, t, {}))
+        if (st.title.starts_with("Fetch and verify") || st.title.starts_with(in::kReleaseConfTitle))
+            keep.push_back(std::move(st));
+    return keep;
+}
+
+// A failed model step leaves tona.conf as it was: the old file stays byte for byte, and a first run writes none
+void test_failed_step_keeps_settings() {
+    const TempDir dir("headless-keep");
+    const fs::path conf = dir.path() / "tona.conf";
+    in::Settings s;
+    s.model = kOrnith, s.models = {kOrnith};
+    std::FILE* sink = std::tmpfile();
+    EXPECT(sink != nullptr);
+    if (!sink) return;
+    std::vector<in::Step> steps = blocked_models_steps(dir, s, conf);
+    EXPECT(steps.size() >= 2 && steps.back().title.starts_with(in::kReleaseConfTitle));
+    EXPECT(in::run_steps(steps, "", sink) != in::kExitOk);
+    EXPECT(!fs::exists(conf));  // first install: no file, the next run starts fresh
+    const std::string before = "TONA_MODELS_DIR='/old/models'\nTONA_MODELS='old'\n";
+    std::ofstream(conf) << before;
+    steps = blocked_models_steps(dir, s, conf);
+    EXPECT(in::run_steps(steps, "", sink) != in::kExitOk);
+    EXPECT(read_file_text(conf) == before);
+    std::fseek(sink, 0, SEEK_SET);
+    char buf[1024];
+    const std::string said(buf, std::fread(buf, 1, sizeof buf, sink));
+    std::fclose(sink);
+    EXPECT(said.contains("Settings left as they were."));
+}
+
 }  // namespace
 
 int main() {
@@ -187,6 +238,7 @@ int main() {
         test_missing_tools_and_plan_errors();
         test_kept_models();
         test_step_failure_names_reason();
+        test_failed_step_keeps_settings();
         return 0;
     });
 }

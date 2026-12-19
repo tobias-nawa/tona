@@ -43,6 +43,12 @@ struct Target {
 // Release target with every default filled in; an empty `root` means the default install root
 Target release_target(const std::string& root);
 
+// Titles of the steps that write tona.conf (checkout and release)
+inline constexpr const char* kDevConfTitle = "Write settings to work/tona.conf";
+inline constexpr const char* kReleaseConfTitle = "Settings for the command tona";
+// True when step `failed` stopped the run before the step that writes tona.conf: the settings file is as it was
+bool settings_untouched(const std::vector<Step>& steps, size_t failed);
+
 std::vector<Step> plan_steps(const Hardware& h, const Settings& s, const Target& t);
 // Runs one step; on_line gets the output line by line. Returns the command's exit status.
 int run_step(const Step& st, const std::string& repo, const LineFn& on_line);

@@ -9,7 +9,6 @@ downloaded 0 of 0 MB
 installed version 1.0.0 as ~/root/current
 (test) Command tona in ~/.local/bin
 (test) API key
-(test) Settings for the command tona
 licence: text stored in ~/root/models/ornith-1.5-35b-a3b/TONA-LICENCE.txt
 fetching Ornith 1.5 35B (0.0 GB)
 Ornith 1.5 35B: 0.0 GB / 0.0 GB
@@ -23,6 +22,7 @@ What you can do
 ▸ Resume
   Quit; the next tona setup goes on
 Same from a shell: tona setup --models ornith-1.5-35b-a3b --yes
+
 
 
 

@@ -54,7 +54,7 @@ const char* const kUsage =
     "  2  usage: unknown option or name, or no terminal and nothing to do (add --yes or --dry-run)\n"
     "  3  no backend for this hardware\n"
     "  4  not enough free space for what is named\n"
-    "  5  a download failed (the next run resumes it)\n"
+    "  5  a model could not be fetched or stored (a download resumes on the next run)\n"
     "  6  a named task is not available yet\n"
     "  7  a required program is missing\n";
 

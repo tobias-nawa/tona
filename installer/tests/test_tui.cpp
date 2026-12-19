@@ -109,9 +109,9 @@ void test_details_page(const std::string& details, const std::string& unit) {
 
 void test_running_page(const std::string& run) {
 #ifdef _WIN32
-    constexpr const char* kExpectedStep = "step 5 of ";
+    constexpr const char* kExpectedStep = "step 4 of ";
 #else
-    constexpr const char* kExpectedStep = "step 6 of ";
+    constexpr const char* kExpectedStep = "step 5 of ";
 #endif
     EXPECT(run.contains("Setting up Tona") && run.contains(kExpectedStep) && !run.contains("tona setup"));
     EXPECT(run.contains("✓  Download, verify and install the signed release"));

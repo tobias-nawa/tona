@@ -394,8 +394,9 @@ void test_plan_order_and_paths(const fs::path& dir) {
     };
     const auto p_model = pos_of("coder-iq1_m"), p_draft = pos_of("mtp-q8_0");
     EXPECT(pos_of("Command tona") > 0 && pos_of("Command tona") < p_model);
-    EXPECT(pos_of("API key") > 0 && pos_of("API key") < p_model && pos_of("Settings") > 0 &&
-           pos_of("Settings") < p_model);
+    EXPECT(pos_of("API key") > 0 && pos_of("API key") < p_model);
+    // the settings come after every download (a failed run keeps the old ones) and before the service that reads them
+    EXPECT(p_draft < pos_of("Settings") && pos_of("Settings") < pos_of("service"));
     EXPECT(p_model < p_draft && p_draft < pos_of("service"));
     const in::UnitSpec u = in::unit_spec(s, t);
     const std::string model_gen = fs::path(u.model_file).generic_string();

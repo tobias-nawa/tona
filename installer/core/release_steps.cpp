@@ -242,8 +242,7 @@ Step conf_step(const Settings& s, const Target& t) {
     if (!t.models_dir.empty()) out_s.models_dir = (t.models_dir == t.root + "/models") ? "" : t.models_dir;
     if (!t.cache_dir.empty()) out_s.cache_dir = (t.cache_dir == t.root + "/prompt-cache") ? "" : t.cache_dir;
     const std::string path = !t.conf_file.empty() ? t.conf_file : native_path(config_dir() + "/tona.conf");
-    return {"Settings for the command tona", "(" + path + ")", false,
-            [s = std::move(out_s), path = path](const LineFn& out) {
+    return {kReleaseConfTitle, "(" + path + ")", false, [s = std::move(out_s), path = path](const LineFn& out) {
                 std::error_code ec;
                 const std::string text = render_release_conf(s);
                 const std::string err = fs::exists(path, ec)
@@ -468,7 +467,6 @@ std::vector<Step> plan_release_steps(const Hardware& h, const Settings& s, const
     st.push_back(release_step(h, s, t, src));
     if (s.shell && !t.windows) st.push_back(links_step(t));
     st.push_back(key_step(s));
-    st.push_back(conf_step(s, t));
     for (const std::string& id : models_of(s)) st.push_back(model_step(t, s, id, src));
     std::vector<std::string> seen_drafters;
     for (const std::string& id : models_of(s)) {
@@ -482,6 +480,7 @@ std::vector<Step> plan_release_steps(const Hardware& h, const Settings& s, const
     }
     for (const std::string& id : models_of(s))
         if (find_profile(id)) st.push_back(profile_step(t, id));  // no step for a model that ships no profile
+    st.push_back(conf_step(s, t));  // after what can fail, so a failed run keeps the old settings; the service reads it
     if (s.unit) st.push_back(t.windows ? run_key_step(s, t) : t.macos ? login_agent_step(s, t) : unit_step(s, t));
     st.push_back(desktop_launcher_step(t));
     return st;
