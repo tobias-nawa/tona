@@ -308,6 +308,8 @@ Elements Wizard::stop_rows() {
     for (const std::string& row : log_) said += row + "\n";
     for (const std::string& w : ui::wrap_lines(stop_advice(target_.release && failed == 0, said), ui::kWidth))
         l.push_back(ui::bad(w));
+    if (failed < plan_.size() && settings_untouched(plan_, failed))
+        l.push_back(ui::plain("Settings left as they were."));
     return l;
 }
 

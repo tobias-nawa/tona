@@ -3,20 +3,20 @@ Setting up Tona                                                                 
 Nothing was installed: the download did not match (log: l). Run the install
 command again; if it repeats, report it at
 https://github.com/tobias-nawa/tona/issues
+Settings left as they were.
 ✗  Download, verify and install the signed release
    Nothing installed: signature check failed: signature was made with an
    unknown key
    Step failed (status 1).
 ·  Command tona in ~/.local/bin
 ·  API key
-·  Settings for the command tona
 ·  Download and verify: Ornith 1.5 35B · 21.7 GB
 ·  Download and verify: Cohere Transcribe 2.0 · 2.4 GB
 ·  Download and verify: Nemotron 3 Diarization · 0.1 GB
 ·  Expert profile: Ornith 1.5 35B
+·  Settings for the command tona
 ·  Write the service (no autostart: tona start)
 ·  Desktop app launcher (tona)
-
 
 
 

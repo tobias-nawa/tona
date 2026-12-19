@@ -81,6 +81,7 @@ int run_steps(const std::vector<Step>& st, const std::string& repo, std::FILE* e
         });
         if (r != 0) {
             std::fprintf(err, "Step failed (status %d): %s\n", r, (last.empty() ? st[i].cmd : last).c_str());
+            if (settings_untouched(st, i)) std::fprintf(err, "Settings left as they were.\n");
             return failed_code(st[i]);
         }
     }

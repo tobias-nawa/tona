@@ -85,7 +85,7 @@ std::vector<Step> plan_steps(const Hardware& h, const Settings& s, const Target&
                           fs::exists(fs::path(repo) / prof),
                           {}});
     }
-    st.push_back({"Write settings to work/tona.conf", "(written by tona setup)", false,
+    st.push_back({kDevConfTitle, "(written by tona setup)", false,
                   [s = s, repo = repo](const LineFn& out) {  // copies (release_steps.cpp)
                       if (!save(s, repo)) return 1;
                       out("written: " + conf_path(repo));
@@ -113,6 +113,12 @@ std::vector<Step> plan_steps(const Hardware& h, const Settings& s, const Target&
         st.push_back({"Command tona in ~/.local/bin", "(link to " + repo + "/work/build/engine/tona)",
                       tona_linked(repo), [repo = repo](const LineFn& out) { return link_tona(repo, out); }});
     return st;
+}
+
+bool settings_untouched(const std::vector<Step>& steps, size_t failed) {
+    for (size_t i = failed + 1; i < steps.size(); i++)
+        if (steps[i].title.starts_with(kDevConfTitle) || steps[i].title.starts_with(kReleaseConfTitle)) return true;
+    return false;
 }
 
 int run_step(const Step& st, const std::string& repo, const LineFn& on_line) {

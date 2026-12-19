@@ -109,7 +109,7 @@ void test_busy_card_is_not_ok_beside_a_too_small_vram_limit() {
     SEE(s, "0.4 GB free now");
     NOT_SEE(s, "tona leaves it room");
     const std::string text = s.screen();
-    const size_t row = text.find("Screen ");
+    const size_t row = text.find("In use ");
     EXPECT(row != std::string::npos && text.substr(row, text.find('\n', row) - row).contains("low"));
     EXPECT(!(row != std::string::npos && text.substr(row, text.find('\n', row) - row).contains(" ok")));
 }

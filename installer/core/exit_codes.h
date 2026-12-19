@@ -11,7 +11,7 @@ enum ExitCode {
     kExitUsage = 2,         // unknown option or name, no terminal and nothing named
     kExitNoHardware = 3,    // no backend for this hardware
     kExitNoSpace = 4,       // not enough free space for what is named
-    kExitDownload = 5,      // a download failed (the next run resumes it)
+    kExitDownload = 5,      // a model step failed: download, or its folder (a download resumes on the next run)
     kExitTaskComing = 6,    // a named task exists but cannot be installed yet
     kExitMissingTools = 7,  // a required package is missing
 };
