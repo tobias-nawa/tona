@@ -197,6 +197,28 @@ void test_persist_symlink_guard() {
 #endif
 }
 
+// A session resumed long after its last write keeps its summaries: by default only the size cap evicts (#1472)
+void test_persist_default_keeps_old_sessions() {
+    TempCacheDir tmp("noage");
+    PersistConfig cfg;
+    cfg.enabled = true;
+    cfg.dir = tmp.path;
+    PersistStore store(cfg);
+
+    Ledger l;
+    l.add_or_update({LedgerKind::Decision, "", "Decision: keep alpha_1.", {"alpha_1"}, "", 1, false, false});
+    std::unordered_map<uint64_t, SectionSummary> sums;
+    sums[1] = {"Summary of an old section", 10, true, "", ""};
+    CHECK(store.save(201, sums, l, 1000));  // written decades before now
+
+    std::unordered_map<uint64_t, SectionSummary> loaded;
+    Ledger loaded_ledger;
+    CHECK(store.load(201, loaded, loaded_ledger));
+    CHECK(loaded.size() == 1);
+    CHECK(store.prune() == 0);
+    CHECK(fs::exists(store.file_for(201)));
+}
+
 void test_persist_ttl_lru_and_corrupt() {
     TempCacheDir tmp("ttllru");
     PersistConfig cfg;
@@ -354,6 +376,7 @@ int main() {
         test_ram_archive_cap_formula();
         test_persist_roundtrip_and_permissions();
         test_persist_symlink_guard();
+        test_persist_default_keeps_old_sessions();
         test_persist_ttl_lru_and_corrupt();
         test_stage1_observation_masking();
         test_multilingual_german_and_eu_cues();
