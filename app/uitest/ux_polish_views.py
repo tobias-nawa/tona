@@ -83,6 +83,8 @@ def test_ux_escape_menu_thinking_bound_and_source_search(env) -> None:
 
     # Switch to default engine (which emits reasoning) to verify bounded .thinking div viewport and phone touch targets.
     env.fx.engine("ok")
+    page.click("#think-btn")  # reasoning shows only with thinking on (Off is the default)
+    page.click('#think-menu .think-opt[data-effort="low"]')
     page.fill("#input", "Where does the quokka live?")
     page.click("#send")
     page.wait_for_selector("#messages details.thinking summary", timeout=15000)

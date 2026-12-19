@@ -309,6 +309,9 @@ func (s *api) streamPlain(ctx context.Context, msgs []engine.Message, emit func(
 			}
 			break
 		}
+		if engine.ThinkingOff(ctx) {
+			d.Reasoning = ""
+		}
 		if d.Text != "" || d.Reasoning != "" {
 			text.WriteString(d.Text)
 			reasoning.WriteString(d.Reasoning)

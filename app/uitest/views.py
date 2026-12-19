@@ -161,7 +161,8 @@ def test_ask_and_answer(env: Env) -> None:
     page.click("#send")
     wait_text(page, "#messages", "Western Australia")
     wait_until(lambda: page.locator("#stop").is_hidden(), "the answer has ended")
-    expect(page.locator("#messages details.thinking").count() == 1, "the reasoning is folded away")
+    # Thinking is Off by default: an answer shows no reasoning, even when the model sent some
+    expect(page.locator("#messages details.thinking").count() == 0, "thinking Off shows no reasoning")
     expect(page.input_value("#input") == "", "the field is empty after sending")
     expect(page.inner_text("#chat-title") == "Where does the quokka live?", "the first question names the chat")
     env.shot(page, "chat-answer")

@@ -190,7 +190,7 @@ func (c *Canvas) registerCanvasTools(reg *ToolRegistry) {
 			return fn(ctx, a)
 		})
 	}
-	add(tool("list_canvas", "List canvas widgets (id, type, title).", jsonObj("")), func(context.Context, canvasArgs) Result { return c.list() })
+	add(tool("list_canvas", "List widgets already on the canvas. Use only for existing widgets or when asked what is on the canvas.", jsonObj("")), func(context.Context, canvasArgs) Result { return c.list() })
 	add(tool("add_text_widget", "Add a Markdown text widget to the canvas.", jsonObj(title+`,"text":{"type":"string"},`+after, "title", "text")), func(ctx context.Context, a canvasArgs) Result { return c.add(ctx, canvas.Text, a) })
 	add(tool("add_table_widget", "Add a table widget to the canvas.", jsonObj(title+","+table+","+after, "title", "columns", "rows")), func(ctx context.Context, a canvasArgs) Result { return c.add(ctx, canvas.Table, a) })
 	add(tool("add_image_widget", "Add an image widget from Sources.", jsonObj(title+","+src+`,"caption":{"type":"string"},`+after, "title", "source")), func(ctx context.Context, a canvasArgs) Result { return c.add(ctx, canvas.Image, a) })
@@ -296,7 +296,7 @@ func (c *Canvas) list() Result {
 		fmt.Fprintf(&b, "%s | %s | %s | by %s\n", w.ID, w.Type, w.Title, w.By)
 	}
 	if shown == 0 {
-		b.WriteString("The canvas is empty.")
+		return Result{Text: "The canvas is empty."}
 	}
 	return Result{Text: b.String(), Summary: fmt.Sprintf("Looked at the canvas, %d widgets", shown)}
 }

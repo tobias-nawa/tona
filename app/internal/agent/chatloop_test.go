@@ -196,7 +196,7 @@ func TestChatLimitsAndPlainAnswers(t *testing.T) {
 	}
 	var script []string
 	for i := 0; i < MaxSteps+3; i++ {
-		script = append(script, callStream([2]string{"list_canvas", `{}`}))
+		script = append(script, callStream([2]string{"list_sources", `{}`}))
 	}
 	g2 := newChatRig(t, script...)
 	content, _ = g2.run(t, "loop")
@@ -205,7 +205,7 @@ func TestChatLimitsAndPlainAnswers(t *testing.T) {
 	}
 	var many [][2]string
 	for i := 0; i < 16; i++ { // the stream reader takes at most 16 calls in one answer
-		many = append(many, [2]string{"list_canvas", `{}`})
+		many = append(many, [2]string{"list_sources", `{}`})
 	}
 	g3 := newChatRig(t, callStream(many...), callStream(many...), textStream("ok"))
 	_, ran = g3.run(t, "many")
@@ -327,5 +327,51 @@ func TestRunChatToolClipsUTF8OnRuneBoundary(t *testing.T) {
 	}
 	if !utf8.ValidString(res.Text) {
 		t.Fatal("truncated tool result split a UTF-8 rune")
+	}
+}
+
+func reasoningStream(reasoning, text string) string {
+	r, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"reasoning_content": reasoning}}}})
+	return "data: " + string(r) + "\n\n" + textStream(text)
+}
+
+// Inkling reads effort "none" as a level in the prompt and may still open a thinking block; with thinking Off the
+// answer carries no reasoning, so the chat shows no "Thought for" line (#1456).
+func TestChatThinkingOffDropsReasoning(t *testing.T) {
+	for _, tc := range []struct {
+		effort    string
+		wantThink bool
+	}{{engine.EffortNone, false}, {engine.EffortHigh, true}, {"", true}} {
+		g := newChatRig(t, reasoningStream("The user wants an essay.", "Lighthouses."))
+		var streamed strings.Builder
+		ctx := engine.WithReasoningEffortContext(context.Background(), tc.effort)
+		ans, err := g.r.Run(ctx, testChat, []engine.Message{{Role: "user", Content: "essay"}}, func(ev string, v any) {
+			if m, ok := v.(map[string]string); ok && ev == "delta" {
+				streamed.WriteString(m["reasoning"])
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ans.Reasoning != "" || streamed.Len() > 0; got != tc.wantThink {
+			t.Errorf("effort %q: reasoning stored %q, streamed %q, want reasoning %v", tc.effort, ans.Reasoning, streamed.String(), tc.wantThink)
+		}
+		if ans.Content != "Lighthouses." {
+			t.Errorf("effort %q: answer %q", tc.effort, ans.Content)
+		}
+	}
+}
+
+// A read of an empty canvas is no step the user needs to see; a read that found widgets still is (#1456).
+func TestChatEmptyCanvasReadShowsNoStep(t *testing.T) {
+	g := newChatRig(t, callStream([2]string{"list_canvas", `{}`}), textStream("An essay."))
+	content, ran := g.run(t, "Write an essay")
+	if content != "An essay." || len(ran) != 0 || strings.Contains(strings.Join(g.events, ","), "tool") {
+		t.Errorf("empty canvas: %q ran %v events %v", content, ran, g.events)
+	}
+	g2 := newChatRig(t, callStream([2]string{"add_text_widget", js(map[string]any{"title": "A", "text": "b"})}), callStream([2]string{"list_canvas", `{}`}), textStream("ok"))
+	_, ran = g2.run(t, "list")
+	if len(ran) != 2 || !strings.HasPrefix(ran[1], "Looked at the canvas, 1 widgets") {
+		t.Errorf("non-empty canvas: %v", ran)
 	}
 }

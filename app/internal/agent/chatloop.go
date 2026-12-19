@@ -119,7 +119,9 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 				ctx = websearch.WithLocalScope(ctx, true)
 			}
 			convo = append(convo, engine.Message{Role: "tool", Content: res.Text, ToolCallID: c.ID})
-			ran = append(ran, chats.Ran{Text: res.Summary, Failed: res.Failed, AutoApproved: res.AutoApproved})
+			if res.Summary != "" {
+				ran = append(ran, chats.Ran{Text: res.Summary, Failed: res.Failed, AutoApproved: res.AutoApproved})
+			}
 			webSources = appendUniqueSources(webSources, res.Sources)
 			citations = appendUniqueCitations(citations, res.Citations, maxDocCitations)
 		}
@@ -188,7 +190,9 @@ func runChatTool(ctx context.Context, reg *ToolRegistry, c engine.ToolCall, call
 			payload[domain+"_changed"] = true
 		}
 	}
-	emit("tool", payload)
+	if res.Summary != "" {
+		emit("tool", payload)
+	}
 	return res
 }
 
