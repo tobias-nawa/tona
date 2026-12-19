@@ -230,9 +230,9 @@ void Center::refresh_slow() {
         const std::vector<install::ModelInfo> catalog = installed_catalog(snap);
         const bool down = server_down_ > 0;
         if (down && local_) {
-            // The port was changed and the server restarted elsewhere (tona config set port, tona restart): follow it
-            if (const int saved = load_settings(snap).port;
-                saved != snap.port && probe_port(saved) == PortState::Ours) {
+            // The port was changed (tona config set port, maybe tona restart): follow it, or the page mixes the
+            // watched port with the checks, which read the saved one
+            if (const int saved = load_settings(snap).port; saved != snap.port) {
                 post([this, saved](UiState& ui) { follow_port(ui, saved); });
                 return;
             }

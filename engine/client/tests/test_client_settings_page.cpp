@@ -218,6 +218,20 @@ void test_center_follows_a_server_moved_from_the_command_line() {
     EXPECT(argv.size() == 5 && argv[2] == "http://127.0.0.1:" + std::to_string(kNewPort) && argv[4] == "models");
 }
 
+// The same with no server on either port (it is down): the page then checks and offers the saved port, not a mix
+void test_center_follows_a_saved_port_while_down() {
+    TempDir dir("settings-cli-moved-down");
+    const Env env = checkout_on(dir, kOldPort);
+    Config cfg = load_config(env);
+    EXPECT(set_value(cfg, "port", std::to_string(kNewPort)).empty() && save_config(env, cfg).empty());
+    Center c(env, local_opts(), std::make_unique<FakeControl>());
+    in::set_port_probe([](int) { return in::PortState::Free; });
+    CenterProbe::set_server_down(c);
+    CenterProbe::refresh_slow(c);
+    in::set_port_probe({});
+    EXPECT(CenterProbe::quit(c) && CenterProbe::env(c).port == kNewPort);
+}
+
 // The server of before the change answers on the old port; the saved port is free
 struct OldServer {
     httplib::Server svr;
@@ -307,6 +321,7 @@ int main(int argc, char** argv) {
         test_center_saved_and_applied_states();
         test_center_follows_a_saved_port_after_the_restart();
         test_center_follows_a_server_moved_from_the_command_line();
+        test_center_follows_a_saved_port_while_down();
         test_port_change_while_the_server_runs();
         test_stale_port_note_is_dropped();
     });
