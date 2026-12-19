@@ -11,6 +11,7 @@ import { autoSummarizeAndRetry } from "./chat-summarize.js";
 import { MessageQueue } from "./chat-queue.js";
 import { scopeHandlers, scopeIdentity } from "./chat-scope.js";
 import { answerOutcomeKey, messageNode, noteNameFrom, ranLine } from "./chat-render.js";
+import { ComposerDrafts } from "./composer-drafts.js";
 import { ComposerAttachments, uploadPendingAttachments } from "./composer-attach.js";
 import { onLocaleChange, t } from "./i18n.js";
 import { displayTitle } from "./list.js";
@@ -47,6 +48,7 @@ export class ChatView {
     this.abortedByUser = false;
     this.sendQueuedNow = false;
     this.thinkLabels = new Map();
+    this.drafts = new ComposerDrafts(this.input, () => this.grow());
     this.attach = new ComposerAttachments({
       onChange: () => this.grow(),
       onError: (msg) => this.notice(msg),
@@ -190,7 +192,7 @@ export class ChatView {
       if (!preserveQueue && !creating) this.queue.clear();
       this.recovery.hide();
       this.lastUserAttachments = [];
-      if (!creating) this.attach.switchChat(this.activeChatId, nextId);
+      if (!creating) [this.attach, this.drafts].forEach((c) => c.switchChat(this.activeChatId, nextId));
       this.activeChatId = nextId;
     }
     this.chatTitle = chat ? displayTitle(chat.title) : t("nav.new_chat", null, "New chat");
