@@ -15,7 +15,7 @@ const $ = (id) => document.getElementById(id);
 export class DocumentsChat {
   constructor(cb) {
     this.cb = cb; // { getDoc(), openChat(chatId), openDocument?(id, page), onNotice(msg), onWebSettings?() }
-    this.threads = new Map(); // docId -> { chatId, turns: [{ q, a, streaming, cards }], contextSent }
+    this.threads = new Map(); // docId -> { chatId, turns: [{ q, a, streaming, cards }] }
     this.controller = null;
     this.activeDocId = null;
     this.activeTurn = null;
@@ -157,7 +157,6 @@ export class DocumentsChat {
     for (const [docId, entry] of this.threads) {
       if (entry.chatId !== chatId) continue;
       entry.chatId = "";
-      entry.contextSent = false;
       if (curDoc?.id === docId) {
         changedActive = true;
       }
@@ -218,7 +217,7 @@ export class DocumentsChat {
     }
   }
 
-  async streamQuestion(entry, doc, prompt, turn, opts) {
+  async streamQuestion(entry, doc, question, turn, opts) {
     const coalescer = createStreamCoalescer(() => {
       if (this.cb.getDoc()?.id !== doc.id || !turn._bodyEl?.isConnected) return;
       turn._bodyEl.textContent = turn.a || t("common.thinking");
@@ -226,11 +225,11 @@ export class DocumentsChat {
     });
     const state = { coalescer, receivedContent: false, errored: false };
     try {
-      await send(entry.chatId, prompt, opts.signal, (name, data) => {
+      await send(entry.chatId, question, opts.signal, (name, data) => {
         if (!opts.signal.aborted) {
           this.handleStreamEvent(doc, turn, state, name, data);
         }
-      }, [], opts.sendOpts);
+      }, opts.attachments, opts.sendOpts);
       coalescer.flushNow();
       return !state.errored && state.receivedContent;
     } finally {
@@ -244,8 +243,8 @@ export class DocumentsChat {
       this.dropUnresolvedCards(turn);
       return null;
     }
-    const prompt = this.buildPrompt(doc, question, !entry.contextSent);
-    return this.streamQuestion(entry, doc, prompt, turn, { sendOpts, signal });
+    // The chat shows the question and a chip with the document's title; the fields travel as that chip's text.
+    return this.streamQuestion(entry, doc, question, turn, { sendOpts, signal, attachments: [this.contextAttachment(doc)] });
   }
 
   async runTurn(entry, doc, question, turn, signal) {
@@ -261,7 +260,6 @@ export class DocumentsChat {
         throw err;
       }
       entry.chatId = "";
-      entry.contextSent = false;
       turn.a = "";
       this.dropUnresolvedCards(turn);
       ok = await this.sendOnce(entry, doc, question, turn, opts);
@@ -269,9 +267,6 @@ export class DocumentsChat {
     if (ok === null || signal.aborted) {
       this.dropUnresolvedCards(turn);
       return;
-    }
-    if (ok) {
-      entry.contextSent = true;
     }
     if (!turn.a.trim()) {
       turn.a = this.fallbackAnswer(doc);
@@ -306,7 +301,7 @@ export class DocumentsChat {
     input.value = "";
     let entry = this.threads.get(doc.id);
     if (!entry) {
-      entry = { chatId: "", turns: [], contextSent: false };
+      entry = { chatId: "", turns: [] };
       this.threads.set(doc.id, entry);
     }
     const turn = { q: question, a: "", streaming: true, cards: [], _bodyEl: null, _cardsEl: null };
@@ -331,11 +326,8 @@ export class DocumentsChat {
     }
   }
 
-  buildPrompt(doc, question, includeContext) {
-    if (!includeContext) return question;
-    const parts = [
-      `Document: "${doc.title || doc.orig_name}" (id: ${doc.id}, file: ${doc.orig_name})`,
-    ];
+  contextAttachment(doc) {
+    const parts = [`Document: "${doc.title || doc.orig_name}" (id: ${doc.id}, file: ${doc.orig_name})`];
     if (doc.folder) parts.push(`Folder: ${doc.folder}`);
     if (doc.sender) parts.push(`Sender: ${doc.sender}`);
     if (doc.doc_date) parts.push(`Date: ${doc.doc_date}`);
@@ -344,8 +336,7 @@ export class DocumentsChat {
     if (doc.summary) parts.push(`Summary: ${doc.summary}`);
     const pageSnippet = (doc.pages || []).map((p) => p.text || "").join("\n").trim().slice(0, 3000);
     if (pageSnippet) parts.push(`Excerpt:\n${pageSnippet}`);
-    parts.push(`Question: ${question}`);
-    return parts.join("\n");
+    return { kind: "text", name: doc.title || doc.orig_name || t("docs.document"), mime: "text/plain", text: parts.join("\n") };
   }
 
   fallbackAnswer(doc) {
