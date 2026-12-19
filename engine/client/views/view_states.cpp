@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <format>
 
+#include "client/server_log.h"
 #include "client/views/format.h"
 #include "client/views/term.h"
 #include "client/views/text.h"
@@ -25,15 +26,17 @@ Lines check_rows(const UiState& s, const Check& c) {
     const std::string state = c.ok ? paint_ok(tr("check_ok")) : paint_warn(tr("check_warn"));
     const std::string head = "   " + cell(tr("check_" + c.name), 16) + " " + top::fit(state, 6);
     const int room = s.width - 1 - top::width(head);
+    // The failed start is named in full in the log; here it is the same short text as the line above
+    const std::string detail = c.name == "last_start" && !c.ok ? shorten_error(c.detail, 2 * room - 10) : c.detail;
     const std::string fix = !c.ok && !c.fix.empty() ? "→ " + c.fix : "";
-    if (fix.empty() || top::width(c.detail) + 2 + top::width(fix) <= room)
-        return {head + (c.detail.size() <= (size_t)room ? c.detail : cell(c.detail, room)) +
+    if (fix.empty() || top::width(detail) + 2 + top::width(fix) <= room)
+        return {head + (detail.size() <= (size_t)room ? detail : cell(detail, room)) +
                 (fix.empty() ? "" : "  " + dim(fix))};
     Lines out;
     const std::string indent((size_t)top::width(head), ' ');
-    const Lines detail = wrap_lines(c.detail, room);
-    out.push_back(head + detail.front());
-    for (size_t i = 1; i < detail.size(); i++) out.push_back(indent + detail[i]);
+    const Lines detail_rows = wrap_lines(detail, room);
+    out.push_back(head + detail_rows.front());
+    for (size_t i = 1; i < detail_rows.size(); i++) out.push_back(indent + detail_rows[i]);
     for (const std::string& l : wrap_lines(fix, room)) out.push_back(indent + dim(l));
     return out;
 }
@@ -72,6 +75,49 @@ void down_options(const UiState& s, Lines& out) {
     out.push_back(option_row(s, 2, tr("down_log")));
 }
 
+// The row of the last failed start: the error line without its prefix and paths, at most two screen lines
+Lines failure_rows(const UiState& s) {
+    const std::string why = last_start_error(s);
+    if (why.empty()) return {};
+    const int w = s.width - 3;
+    int budget = 2 * w - top::width(fill(tr("down_last_error"), ""));
+    Lines rows;
+    // Wrapping at words wastes some columns, so a text that still needs three lines is cut shorter
+    do {
+        rows = wrap_lines(fill(tr("down_last_error"), shorten_error(why, budget)), w);
+        budget -= 6;
+    } while (rows.size() > 2 && budget > 20);
+    if (rows.size() > 2) rows.resize(2);
+    for (std::string& l : rows) l = " " + paint_bad(l);
+    return rows;
+}
+
+// The log view of the down page: the title and the failure stay, the checks only when the log keeps a few lines too,
+// and the log gets the rest, newest line at the bottom
+Lines down_log_view(const UiState& s, Lines top_rows, Lines found, int rows) {
+    constexpr int kMinLogLines = 6;
+    const int wanted = 1 + std::min((int)s.log.size(), kMinLogLines);
+    if ((int)(top_rows.size() + found.size()) + wanted <= rows)
+        top_rows.insert(top_rows.end(), found.begin(), found.end());
+    top_rows.push_back(section_row(log_title(s)));
+    const Lines tail = log_tail_rows(s.log, rows - (int)top_rows.size(), s.width - 3);
+    top_rows.insert(top_rows.end(), tail.begin(), tail.end());
+    return top_rows;
+}
+
+// The choices keep their rows first; the checks give way when the screen is short, then the hints
+Lines down_choices_view(const UiState& s, Lines top_rows, Lines found, int rows) {
+    Lines options{section_row(tr("down_options"))};
+    down_options(s, options);
+    const int head_room = std::max(0, rows - (int)options.size());
+    top_rows.insert(top_rows.end(), found.begin(), found.end());
+    if ((int)top_rows.size() > head_room) top_rows.resize((size_t)head_room);
+    top_rows.insert(top_rows.end(), options.begin(), options.end());
+    for (const std::string& extra : {std::string(), " " + dim(tr("down_waiting")), " " + dim(tr("down_ssh"))})
+        if ((int)top_rows.size() < rows) top_rows.push_back(extra);
+    return top_rows;
+}
+
 }  // namespace
 
 Lines view_server_down(const UiState& s, int rows) {
@@ -87,26 +133,13 @@ Lines view_server_down(const UiState& s, int rows) {
         out.push_back(" " + dim(tr("msg_remote_readonly")));
         return out;
     }
-    if (const std::string why = last_start_error(s); !why.empty())
-        for (const std::string& l : wrap_lines(fill(tr("down_last_error"), why), s.width - 3))
-            out.push_back(" " + paint_bad(l));
-    out.push_back(section_row(tr("down_found")));
+    for (std::string& l : failure_rows(s)) out.push_back(std::move(l));
+    Lines found{section_row(tr("down_found"))};
     for (const Check& c : s.checks)
-        for (std::string& l : check_rows(s, c)) out.push_back(std::move(l));
-    if (s.checks.empty()) out.push_back("   " + dim(tr("down_checking")));
-    if (s.show_log) {
-        out.push_back(section_row(log_title(s)));
-        const int room = rows - (int)out.size();
-        for (int i = std::max(0, (int)s.log.size() - room); i < (int)s.log.size(); i++)
-            out.push_back("   " + dim(s.log[(size_t)i]));
-        return out;
-    }
-    out.push_back(section_row(tr("down_options")));
-    down_options(s, out);
-    out.emplace_back("");
-    out.push_back(" " + dim(tr("down_waiting")));
-    out.push_back(" " + dim(tr("down_ssh")));
-    return out;
+        for (std::string& l : check_rows(s, c)) found.push_back(std::move(l));
+    if (s.checks.empty()) found.push_back("   " + dim(tr("down_checking")));
+    return s.show_log ? down_log_view(s, std::move(out), std::move(found), rows)
+                      : down_choices_view(s, std::move(out), std::move(found), rows);
 }
 
 Lines view_empty(const UiState& s, int) {

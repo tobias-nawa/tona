@@ -108,6 +108,54 @@ UiState failed_start(const World& w) {
     return s;
 }
 
+// The message of a model file that cannot be read, as the server writes it, with the real path
+constexpr const char* kLongFailure =
+    "Error: /home/user/.local/share/tona/models/inkling-2-mini-iq3_s/dspark-inkling-2-mini-q8_0.gguf: file ends in the "
+    "middle of the header";
+
+UiState long_failed_start(const World& w) {
+    UiState s = w.down("connection refused");
+    s.checks.push_back({"last_start", false, kLongFailure, "read the log"});
+    return s;
+}
+
+// A model folder several levels deep (a shared folder of a team): the message is much longer than a screen is wide
+UiState deep_failed_start(const World& w) {
+    UiState s = w.down("connection refused");
+    s.checks.push_back({"last_start", false,
+                        "Error: /home/firstname.lastname/Library/Application "
+                        "Support/tona/shared-models-for-the-whole-team/shared-models-for-the-whole-team/"
+                        "shared-models-for-the-whole-team/shared-models-for-the-whole-team/"
+                        "shared-models-for-the-whole-team/shared-models-for-the-whole-team/inkling-2-mini-iq3_s/"
+                        "inkling-2-mini-iq3_s/inkling-2-mini-iq3_s/inkling-2-mini-iq3_s/inkling-2-mini-iq3_s/"
+                        "inkling-2-mini-iq3_s/dspark-inkling-2-mini-q8_0.gguf: file ends in the middle of the header",
+                        "read the log"});
+    return s;
+}
+
+// A failed start with the message of a real model file, at the sizes where the choices must stay on the screen
+std::vector<Screen> failed_start_screens() {
+    return {
+        {"start/down-failed-start-long",
+         [](const World& w) { return long_failed_start(w); },
+         true,
+         {"The last start failed: …/dspark-inkling-2-mini-q8_0.gguf", "Try again"}},
+        {"start/down-failed-start-deep",
+         [](const World& w) { return deep_failed_start(w); },
+         true,
+         {"The last start failed: …/dspark-inkling-2-mini-q8_0.gguf", "Try again"}},
+        {"start/down-failed-start-long-log",
+         [](const World& w) {
+             UiState s = long_failed_start(w);
+             press(s, kDown);
+             UiState log = with_log(s);
+             log.log_source = "/home/user/.local/state/tona/server.log";
+             log.log = {"Tona (tona-server) on http://127.0.0.1:8662 (loading ...)", kLongFailure};
+             return log;
+         }},
+    };
+}
+
 std::vector<Screen> down_screens() {
     return {
         {"start/down",
@@ -123,7 +171,7 @@ std::vector<Screen> down_screens() {
         {"start/down-failed-start",
          [](const World& w) { return failed_start(w); },
          true,
-         {"The last start failed: Error: DFlash: target_layers entry out of range", "Try again"}},
+         {"The last start failed: DFlash: target_layers entry out of range", "Try again"}},
         {"start/down-failed-start-log",
          [](const World& w) {
              UiState s = failed_start(w);
@@ -190,7 +238,7 @@ std::vector<Screen> start_screens() {
              return s;
          }},
     };
-    for (auto part : {running_screens(), update_screens(), down_screens()})
+    for (auto part : {running_screens(), update_screens(), down_screens(), failed_start_screens()})
         for (Screen& screen : part) out.push_back(std::move(screen));
     return out;
 }

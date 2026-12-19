@@ -8,6 +8,7 @@
 #include <sstream>
 #include <string>
 
+#include "client/commands/service_cmd.h"
 #include "client/views/text.h"
 #include "client/views/ui.h"
 #include "client/views/view.h"
@@ -17,6 +18,22 @@ namespace tona::test {
 
 namespace cl = tona::client;
 namespace in = tona::install;
+
+// `tona start` asks the server for its first sign of life: tests answer for it (no network, a port of a real server
+// may be in use), and the wait is a few milliseconds. The default answer is a server that is alive and does not
+// answer; a test replaces `status` and `ended` through start_watch().
+struct QuickStartWatch {
+    QuickStartWatch() {
+        cl::StartWatch& w = cl::start_watch();
+        w = {};
+        w.status = [](const cl::Env&) { return cl::parse_status({}, false, ""); };
+        w.ended = [](const cl::Env&) { return false; };
+        w.wait = std::chrono::milliseconds(30), w.step = std::chrono::milliseconds(10);
+    }
+    ~QuickStartWatch() { cl::start_watch() = {}; }
+    QuickStartWatch(const QuickStartWatch&) = delete;
+    QuickStartWatch& operator=(const QuickStartWatch&) = delete;
+};
 
 inline std::string read_text(const std::string& path) {
     std::ifstream f(path);

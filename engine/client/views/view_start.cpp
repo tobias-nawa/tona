@@ -139,8 +139,7 @@ void recent_rows(const UiState& s, Lines& out) {
 
 void log_rows(const UiState& s, Lines& out, int room) {
     out.push_back(section_row(log_title(s)));
-    const int n = (int)s.log.size(), first = std::max(0, n - std::max(room - 1, 1));
-    for (int i = first; i < n; i++) out.push_back("   " + dim(s.log[(size_t)i]));
+    for (std::string& l : log_tail_rows(s.log, std::max(room - 1, 1), s.width - 3)) out.push_back(std::move(l));
     if (s.log.empty()) out.push_back("   " + dim(tr("log_none")));
 }
 

@@ -73,6 +73,7 @@ UiState walk_screen(const Screen& screen, const World& world, const std::filesys
         check_frame(colored, s, screen, world);
         check_frame(bare, s, screen, world);
         add(sc::check_same_words(colored, bare));
+        add(sc::check_choices_kept(colored, wide, tr("down_options")));
         add(sc::check_no_avoidable_cut(colored, wide));
         add(sc::check_no_hard_cut(colored, wide));
         UiState at_size = s;
