@@ -182,14 +182,19 @@ void draw_dialog(const UiState& s, Lines& screen) {
 
 Lines render(const UiState& s) {
     if (s.width < kMinWidth || s.height < kMinHeight) return view_too_small(s);
-    const int rows = s.height - 4;  // header, top rule, bottom rule/message, keys
+    // A message longer than the screen is wide takes a second row from the page: its reason comes last ("Switching
+    // model: the drafter ... is not installed") and a cut would drop it
+    Lines message = s.message.empty() ? Lines{} : wrap_lines(s.message, s.width - 2);
+    if (message.size() > 2) message.resize(2), message[1] += " …";
+    const int rows = s.height - 3 - std::max(1, (int)message.size());  // header, top rule, rule or message, keys
     Lines screen;
     screen.push_back(header_line(s));
     screen.push_back(rule_line(s.width));
     Lines body = content(s, rows);
     body.resize((size_t)rows);
     for (std::string& row : body) screen.push_back(std::move(row));
-    screen.push_back(s.message.empty() ? rule_line(s.width) : " " + paint_warn(s.message));
+    if (message.empty()) screen.push_back(rule_line(s.width));
+    for (const std::string& l : message) screen.push_back(" " + paint_warn(l));
     screen.push_back(hint_row(footer_hints(s)));
     draw_dialog(s, screen);
     for (std::string& row : screen) row = top::fit(row, s.width);
