@@ -76,7 +76,8 @@ Uses the same single Linux download command above ([cuda.md](backends/cuda.md)).
 | Roll back | `tona update --rollback` |
 | Uninstall | `tona uninstall` (asks; the models stay unless you say so, or pass `--models`) |
 
-Setup again: `tona setup`; models on disk show `on disk`, and a model you no longer choose keeps its files (setup names
+Setup again: `tona setup` starts from your last choices (an interrupted setup says so on the first page and goes on
+with them); models on disk show `on disk`, and a model you no longer choose keeps its files (setup names
 it; remove it in `tona`, key `2`, then `x`). Without a screen: `tona setup --models coder --yes`. The server listens on
 `http://127.0.0.1:8662`.
 

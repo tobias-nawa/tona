@@ -42,6 +42,7 @@ std::vector<Screen> model_screens() {
     v.back().scores = true;
     v.back().scrolls = true;
     v.push_back(after("models/options", pc_16gb, "enter o"));
+    v.push_back(after("models/options-key-off", pc_16gb, "enter o down down down down down down down down space"));
     v.push_back(after("models/options-help", pc_16gb, "enter o ?"));
     v.push_back(after("models/advanced", pc_16gb, "enter e"));
     v.push_back(after("models/advanced-from-options", pc_16gb, "enter o e"));

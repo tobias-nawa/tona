@@ -22,6 +22,7 @@ namespace tona::install {
 namespace {
 
 constexpr double GIB = 1073741824.0;
+constexpr const char* kUnfinishedNote = "The last setup did not finish. This one goes on with the same choices.";
 
 Element machine_row(const std::string& label, const std::string& value, const std::string& mark, bool ok) {
     return hbox({ui::plain(ui::pad(label, 16) + ui::pad(value, 46)), ok ? ui::good(" " + mark) : ui::bad(" " + mark)});
@@ -182,6 +183,7 @@ Element Wizard::machine_body() {
         for (Element& r : labeled_rows("Models", names)) l.push_back(std::move(r));
     }
     l.push_back(ui::blank());
+    if (st_.unfinished) l.push_back(ui::warn(kUnfinishedNote));
     for (Element& r : preflight_rows()) l.push_back(std::move(r));
     // a note wraps under its mark: the cause and the way out are at its end
     for (const Note& n : st_.module ? st_.module->check(h, s()) : std::vector<Note>{})
@@ -195,6 +197,7 @@ Element Wizard::tasks_body() {
     Elements l;
     l.push_back(ui::title("Set up tona"));
     l.push_back(hardware_strip());
+    if (st_.unfinished) l.push_back(ui::warn(kUnfinishedNote));
     l.push_back(ui::blank());
     append_spoken_chips(l, st_.selection, more_languages_, cursor_, cols_);
     l.push_back(ui::blank());

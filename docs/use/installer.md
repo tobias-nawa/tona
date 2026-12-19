@@ -19,7 +19,12 @@ Press `o` on step 2 to adjust parallel agents, context per agent, RAM room prior
 
 **Keys:** Enter continue or install, arrows or `Tab` move, Space toggle, `o` options, `i` model details, `e` advanced engine tuning, Esc or Backspace back, `?` help, `q` quit (not while a step runs), `p` recheck free space, `l` log. Below 80 x 24 only a "too small" notice shows. `NO_COLOR` switches colors off; classic Windows PowerShell (`conhost.exe` without `WT_SESSION` or `TERM_PROGRAM`) uses reverse-video highlights so selections stay readable on a blue background.
 
-**Second run.** A model whose files are already in the models folder shows `on disk` in the Download column instead of a
+**Second run.** The pages start from the choices stored in `tona.conf`: spoken and coding languages (no coding
+language is the answer "None"), the models (an unticked model stays unticked, so do the speaker labels), the options
+(access, port, API key, priority) and the use. Defaults of a first run apply only where the file says nothing. While a
+setup runs, setup keeps its choices in `setup-unfinished.conf` in the install folder and removes the file when every
+step is done; if the file is there, the first page says that the last setup did not finish and goes on with its choices
+(the partial download resumes). A model whose files are already in the models folder shows `on disk` in the Download column instead of a
 size, and the total under the table counts only what is still missing. A model you leave unticked (or leave out of
 `--models`) is dropped from `TONA_MODELS`, but its files stay: setup never deletes a model. The last page, the plan
 (`--dry-run`, `--print`, and the start of `--yes`) and the `kept_models` field of the JSON plan name each such model with

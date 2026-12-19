@@ -179,7 +179,7 @@ void read_limit(const Values& v, const char* key, double& out) {
 // What the pages asked (flow.h, room.h)
 void read_page_choices(const Values& v, Settings& s) {
     if (v.contains("TONA_MODELS")) s.models = split_list(v.at("TONA_MODELS"));
-    if (v.contains("TONA_LANGS")) s.languages = split_list(v.at("TONA_LANGS"));
+    if (v.contains("TONA_LANGS")) s.languages = split_list(v.at("TONA_LANGS")), s.languages_known = true;
     if (v.contains("TONA_KNOWLEDGE_LANGS")) s.knowledge_languages = split_list(v.at("TONA_KNOWLEDGE_LANGS"));
     if (v.contains("TONA_USE")) s.use = v.at("TONA_USE");
     if (v.contains("TONA_PRIORITY")) s.priority = v.at("TONA_PRIORITY");
@@ -213,6 +213,25 @@ void read_choices(const Values& v, Settings& s) {
 }
 
 }  // namespace
+
+std::vector<std::string> split_list(const std::string& csv) {
+    std::vector<std::string> out;
+    size_t from = 0;
+    while (from <= csv.size()) {
+        const size_t to = csv.find(',', from);
+        const std::string part = csv.substr(from, to == std::string::npos ? std::string::npos : to - from);
+        if (!part.empty()) out.push_back(part);
+        if (to == std::string::npos) break;
+        from = to + 1;
+    }
+    return out;
+}
+
+std::string join_list(const std::vector<std::string>& v) {
+    std::string o;
+    for (const std::string& x : v) o += (o.empty() ? "" : ",") + x;
+    return o;
+}
 
 std::string conf_path(const std::string& repo) { return (fs::path(repo) / "work/tona.conf").string(); }
 
