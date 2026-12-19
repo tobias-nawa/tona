@@ -257,7 +257,7 @@ def _verify_clock_fire_backoff(page, env) -> None:
 
 
 def test_audit1191_doc_chat_and_clock_fire_backoff(env) -> None:
-    """DocumentsChat retries preserve doc context after turn-1 error, and clock fire backs off instead of storming."""
+    """DocumentsChat retries keep the doc context attached after a turn-1 error; clock fire backs off, no storm."""
     errors: list[str] = []
     page = env.open()
     page.on("pageerror", lambda err: errors.append(str(err)))
@@ -273,11 +273,13 @@ def test_audit1191_doc_chat_and_clock_fire_backoff(env) -> None:
           const orig = window.fetch.bind(window);
           window.__origFetchDoc1191 = orig;
           window.__docPrompts1191 = [];
+          window.__docCtx1191 = [];
           window.fetch = async (input, init) => {
             const url = typeof input === "string" ? input : (input?.url || "");
             if (url.includes("/messages") && (init?.method || "").toUpperCase() === "POST") {
               const body = JSON.parse(init.body || "{}");
               window.__docPrompts1191.push(body.content || "");
+              window.__docCtx1191.push((body.attachments || []).map((a) => a.text || "").join("\\n"));
               if (window.__docPrompts1191.length === 1) {
                 return new Response(JSON.stringify({ error: "engine_down", message: "Engine offline" }), {
                   status: 503, headers: { "Content-Type": "application/json" },
@@ -303,8 +305,11 @@ def test_audit1191_doc_chat_and_clock_fire_backoff(env) -> None:
     wait_until(lambda: page.locator("#doc-chat-send").is_enabled(), "third turn settled")
 
     prompts = page.evaluate("() => window.__docPrompts1191")
-    expect('Document: "' in prompts[1] and "Helios" in prompts[1], f"retry lost doc context: {prompts[1]!r}")
-    expect(prompts[2] == "Follow up question", f"follow-up duplicated doc context: {prompts[2]!r}")
+    ctx = page.evaluate("() => window.__docCtx1191")
+    expect(prompts[1] == "Retry service interval", f"doc context leaked into the visible message: {prompts[1]!r}")
+    expect('Document: "' in ctx[1] and "Helios" in ctx[1], f"retry lost doc context: {ctx[1]!r}")
+    expect(prompts[2] == "Follow up question", f"follow-up changed the visible message: {prompts[2]!r}")
+    expect('Document: "' in ctx[2], f"follow-up lost doc context (text notes are not kept in history): {ctx[2]!r}")
     page.evaluate("() => { window.fetch = window.__origFetchDoc1191; }")
 
     _verify_clock_fire_backoff(page, env)
