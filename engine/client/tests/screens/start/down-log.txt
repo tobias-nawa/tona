@@ -3,7 +3,7 @@
  The server at http://127.0.0.1:8662 cannot be reached.                                                                 
  What Tona found out                                                                                                    
    Programs         ok    tona-server found                                                                             
-   Port             warn  8662 is not answering  → run: tona start                                                      
+   Port             ok    8662 free                                                                                     
  Log (journalctl --user -u tona-server)                                                                                 
    Dec 17 09:02:11 tona-server: model loaded in 93 s                                                                    
    Dec 17 09:02:12 tona-server: listening on 127.0.0.1:8662                                                             

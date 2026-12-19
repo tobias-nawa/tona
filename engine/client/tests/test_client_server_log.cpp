@@ -7,7 +7,9 @@
 #include <fstream>
 #include <thread>
 
+#include "client/background.h"
 #include "client/commands/doctor.h"
+#include "client/down_findings.h"
 #include "client/server_log.h"
 #include "client/tests/client_testkit.h"
 #include "client/tests/client_viewkit.h"
@@ -144,6 +146,16 @@ UiState down_state(const std::string& error_line) {
     return s;
 }
 
+// Presses one key (the walk has its own press for byte strings)
+Action press(UiState& s, KeyCode code, char ch = 0) { return handle_key(s, Key{code, ch}); }
+
+// The port is held by another program: the "Port" check of `tona doctor` is not ok
+UiState busy_state(const std::string& error_line) {
+    UiState s = down_state(error_line);
+    s.checks.push_back({"port", false, "8662 busy", "another program holds port 8662: tona config set port 8663"});
+    return s;
+}
+
 void test_down_page_names_the_failure() {
     const std::string why = "Error: DFlash: target_layers entry out of range";
     const std::string failed = plain(render(down_state(why)));
@@ -152,11 +164,84 @@ void test_down_page_names_the_failure() {
     EXPECT(title != std::string::npos && cause != std::string::npos && title < cause);
     EXPECT(cause < failed.find("What Tona found out"));
     EXPECT(has(failed, "Try again") && has(failed, "Read the log"));
-    EXPECT(!has(failed, "Start on a free port"));  // no port choices
-    EXPECT(!has(failed, "Try port"));
+    EXPECT(!has(failed, "instead") && !has(failed, "tona.conf"));  // the port is free: no port choice
     const std::string plain_down = plain(render(down_state("")));
-    EXPECT(!has(plain_down, "The last start failed") && has(plain_down, "Start on a free port (8663)"));
-    EXPECT(has(plain_down, "Try port 8662 again") && has(plain_down, "Read the log"));
+    EXPECT(!has(plain_down, "The last start failed") && !has(plain_down, "instead") && !has(plain_down, "tona.conf"));
+    EXPECT(has(plain_down, "Start the server on port 8662") && has(plain_down, "Read the log"));
+}
+
+// Another program holds the port: the choice of another port is listed, after the start on the configured port, and
+// says before Enter what it changes. After a failed start it is there too (the server could not listen).
+void test_down_page_offers_another_port_only_when_taken() {
+    for (const std::string& error : {std::string(), std::string("Error: cannot listen on 127.0.0.1:8662")}) {
+        const std::string t = plain(render(busy_state(error)));
+        EXPECT(has(t, "Start on port 8663 instead (changes tona.conf)"));
+        EXPECT(has(t, "Port 8662 is taken by another program") &&
+               has(t, "Agents and tools on the old port must use 8663"));
+        EXPECT(t.find(error.empty() ? "Start the server on port 8662" : "Try again") <
+               t.find("Start on port 8663 instead"));
+    }
+    UiState none = busy_state("");
+    none.free_port = 0;  // no free port known: no row that could not start anything
+    EXPECT(!has(plain(render(none)), "instead"));
+}
+
+// Enter never changes the port unless the cursor was moved to the row of the other port
+void test_enter_starts_on_the_configured_port_first() {
+    UiState free_port = down_state("");
+    EXPECT(press(free_port, KeyCode::Enter).kind == ActionKind::StartServer);
+    press(free_port, KeyCode::Down), press(free_port, KeyCode::Down), press(free_port, KeyCode::Down);
+    EXPECT(press(free_port, KeyCode::Enter).kind == ActionKind::ToggleLog);  // no row for another port
+    for (const std::string& error : {std::string(), std::string("Error: x")}) {
+        UiState busy = busy_state(error);
+        EXPECT(press(busy, KeyCode::Enter).kind == ActionKind::StartServer);
+        press(busy, KeyCode::Down);
+        EXPECT(press(busy, KeyCode::Enter).kind == ActionKind::StartOnFreePort);
+        press(busy, KeyCode::Down);
+        EXPECT(press(busy, KeyCode::Enter).kind == ActionKind::ToggleLog);
+    }
+}
+
+// The footer lists the keys that work on the down page: s starts, l reads the log when there is one
+void test_down_page_footer_lists_start_and_log() {
+    UiState s = down_state("");
+    std::string t = plain(render(s));
+    EXPECT(has(t, "s start") && has(t, "l log") && has(t, "Enter run"));
+    EXPECT(press(s, KeyCode::Char, 's').kind == ActionKind::StartServer);
+    s.has_log = false;
+    t = plain(render(s));
+    EXPECT(has(t, "s start") && !has(t, "l log"));
+}
+
+// A pid file whose process is gone: ended without a stop; the page says so first
+void test_down_page_names_an_end_without_a_stop() {
+    UiState s = down_state("");
+    EXPECT(!has(plain(render(s)), "ended later without a stop"));
+    s.ended_without_stop = true;
+    EXPECT(has(plain(render(s)), "The server ended later without a stop"));
+}
+
+void test_pid_file_without_process_is_an_end_without_a_stop() {
+    TempDir dir("ended-without-stop");
+    Env env = background_env(dir.path().string());
+    EXPECT(!server_ended_without_stop(env));  // never started, or stopped: no pid file
+    write_file(env.server_pid(), "999999999\n");
+    EXPECT(server_ended_without_stop(env));
+    env.no_systemd = false;
+    EXPECT(!server_ended_without_stop(env));  // a systemd unit keeps no pid file; its state is the "Service" check
+}
+
+// A start that failed after its first seconds leaves the pid file too: the failure line explains it, not "ended
+// without a stop"
+void test_a_failed_start_is_no_end_without_a_stop() {
+    TempDir dir("failed-not-ended");
+    const Env env = background_env(dir.path().string());
+    tona::install::set_port_probe([](int) { return tona::install::PortState::Free; });
+    write_file(env.server_pid(), "999999999\n");
+    EXPECT(find_down(env).ended_without_stop);
+    write_file(env.server_log(), "loading model\nError: tensor blk.0 lies outside the file\n");
+    EXPECT(!find_down(env).ended_without_stop);
+    tona::install::set_port_probe({});
 }
 
 void test_shorten_error() {
@@ -228,8 +313,6 @@ void test_failed_start_fits_80x24() {
     EXPECT(has(log_text, "Log (") && has(log_text, "server.log"));
 }
 
-Action press(UiState& s, KeyCode code, char ch = 0) { return handle_key(s, Key{code, ch}); }
-
 // The rows are the keys: Enter on the first row tries again, on the second reads the log; Esc leaves the log
 void test_down_page_keys_after_a_failure() {
     UiState s = down_state("Error: x");
@@ -246,7 +329,7 @@ void test_down_page_keys_after_a_failure() {
     keys.restarting = false, keys.local = false;
     EXPECT(press(keys, KeyCode::Char, 's').kind != ActionKind::StartServer);
     UiState plain_down = down_state("");
-    EXPECT(press(plain_down, KeyCode::Enter).kind == ActionKind::StartOnFreePort);
+    EXPECT(press(plain_down, KeyCode::Enter).kind == ActionKind::StartServer);
     plain_down.show_log = true;
     EXPECT(press(plain_down, KeyCode::Esc).kind == ActionKind::ToggleLog);
     UiState running = test_state("status-decode.json", g_data);
@@ -292,6 +375,12 @@ int main(int argc, char** argv) {
         test_shorten_error();
         test_failed_start_fits_80x24();
         test_down_page_keys_after_a_failure();
+        test_down_page_offers_another_port_only_when_taken();
+        test_enter_starts_on_the_configured_port_first();
+        test_down_page_footer_lists_start_and_log();
+        test_down_page_names_an_end_without_a_stop();
+        test_pid_file_without_process_is_an_end_without_a_stop();
+        test_a_failed_start_is_no_end_without_a_stop();
         test_log_title_names_the_source();
         test_advice_after_load_failed();
     });

@@ -3,11 +3,10 @@
  The server at http://127.0.0.1:8662 cannot be reached.                                                                 
  What Tona found out                                                                                                    
    Programs         ok    tona-server found                                                                             
-   Port             warn  8662 is not answering  → run: tona start                                                      
+   Port             ok    8662 free                                                                                     
  What you can do                                                                                                        
-   Start on a free port (8663) and move the agents                                                                      
- ▸ Try port 8662 again                                                                                                  
-   Read the log                                                                                                         
+   Start the server on port 8662                                                                                        
+ ▸ Read the log                                                                                                         
                                                                                                                         
  Running agents get no answer while the server is missing.                                                              
  Over SSH: tona doctor · tona start                                                                                     
@@ -36,5 +35,6 @@
                                                                                                                         
                                                                                                                         
                                                                                                                         
+                                                                                                                        
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- ↑↓ choose  Enter run  l log  q close  ? help                                                                           
+ ↑↓ choose  Enter run  s start  l log  q close  ? help                                                                  

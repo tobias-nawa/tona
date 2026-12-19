@@ -52,6 +52,11 @@ void wait_for_server_gone(const Env& env) {
 
 bool server_process_alive(const Env& env) { return live_pid(env) != 0; }
 
+bool server_ended_without_stop(const Env& env) {
+    std::error_code ec;
+    return env.background() && fs::exists(env.server_pid(), ec) && !live_pid(env);
+}
+
 bool is_our_process_name(const std::string& name) {
     return name == "tona" || name == "tona.exe" || name == "tona-server" || name == "tona-server.exe";
 }

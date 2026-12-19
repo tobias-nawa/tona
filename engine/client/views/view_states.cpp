@@ -62,17 +62,30 @@ const ModelCard* smaller_card(const UiState& s, const ModelCard& than) {
     return best;
 }
 
-// Three ways forward; after a failed start the port is not the problem, so two: try again, read the log
+// The rows of down_actions: the first starts on the configured port (after a failed start it is "Try again"); another
+// port is listed only while the configured one is taken
 void down_options(const UiState& s, Lines& out) {
-    const int port = s.config.s.port;
-    if (!last_start_error(s).empty()) {
-        out.push_back(option_row(s, 0, tr("down_try_again")));
-        out.push_back(option_row(s, 1, tr("down_log")));
-        return;
+    const bool failed = !last_start_error(s).empty();
+    int index = 0;
+    for (const ActionKind kind : down_actions(s)) {
+        std::string text = tr("down_log");
+        if (kind == ActionKind::StartServer)
+            text = failed ? tr("down_try_again") : fill(tr("down_retry"), std::to_string(s.config.s.port));
+        if (kind == ActionKind::StartOnFreePort) text = fill(tr("down_free_port"), std::to_string(s.free_port));
+        out.push_back(option_row(s, index++, text));
     }
-    out.push_back(option_row(s, 0, fill(tr("down_free_port"), std::to_string(s.free_port ? s.free_port : port + 1))));
-    out.push_back(option_row(s, 1, fill(tr("down_retry"), std::to_string(port))));
-    out.push_back(option_row(s, 2, tr("down_log")));
+}
+
+// What the port row does, before Enter: the setting changes, and so does the address the agents use
+Lines free_port_hint(const UiState& s) {
+    Lines out;
+    const auto rows = down_actions(s);
+    if (std::ranges::find(rows, ActionKind::StartOnFreePort) == rows.end()) return out;
+    const std::string was = std::to_string(s.config.s.port), now = std::to_string(s.free_port);
+    // Two short lines: a wrapped sentence would break at another word on every width
+    out.push_back(" " + dim(fill(tr("down_free_port_hint"), was, now)));
+    out.push_back(" " + dim(fill(tr("down_free_port_hint_2"), now)));
+    return out;
 }
 
 // The row of the last failed start: the error line without its prefix and paths, at most two screen lines
@@ -113,7 +126,10 @@ Lines down_choices_view(const UiState& s, Lines top_rows, Lines found, int rows)
     top_rows.insert(top_rows.end(), found.begin(), found.end());
     if ((int)top_rows.size() > head_room) top_rows.resize((size_t)head_room);
     top_rows.insert(top_rows.end(), options.begin(), options.end());
+    Lines extras = free_port_hint(s);
     for (const std::string& extra : {std::string(), " " + dim(tr("down_waiting")), " " + dim(tr("down_ssh"))})
+        extras.push_back(extra);
+    for (const std::string& extra : extras)
         if ((int)top_rows.size() < rows) top_rows.push_back(extra);
     return top_rows;
 }
@@ -133,6 +149,8 @@ Lines view_server_down(const UiState& s, int rows) {
         out.push_back(" " + dim(tr("msg_remote_readonly")));
         return out;
     }
+    // Only what the client knows: the process of its pid file is gone and nothing stopped it
+    if (s.ended_without_stop) out.push_back(" " + paint_bad(tr("down_ended")));
     for (std::string& l : failure_rows(s)) out.push_back(std::move(l));
     Lines found{section_row(tr("down_found"))};
     for (const Check& c : s.checks)

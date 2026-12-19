@@ -4,8 +4,7 @@
  What Tona found out                                                                                                    
    checking …                                                                                                           
  What you can do                                                                                                        
- ▸ Start on a free port (8663) and move the agents                                                                      
-   Try port 8662 again                                                                                                  
+ ▸ Start the server on port 8662                                                                                        
    Read the log                                                                                                         
                                                                                                                         
  Running agents get no answer while the server is missing.                                                              
@@ -36,5 +35,6 @@
                                                                                                                         
                                                                                                                         
                                                                                                                         
+                                                                                                                        
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- ↑↓ choose  Enter run  l log  q close  ? help                                                                           
+ ↑↓ choose  Enter run  s start  l log  q close  ? help                                                                  
