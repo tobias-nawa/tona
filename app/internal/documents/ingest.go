@@ -355,7 +355,7 @@ func applyModelResponse(d *Document, resp ExtractResponse, fullText string, raw 
 		d.Tags = filterExtractedTags(resp.Tags)
 	}
 	if len(resp.Fields) > 0 {
-		*raw = resp.Fields
+		*raw = dropForeignSenders(resp.Fields, fullText)
 	}
 	if len(resp.Structured) > 0 {
 		d.StructuredJSON = MergeStructuredJSON(d.StructuredJSON, resp.Structured)
