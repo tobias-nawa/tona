@@ -34,6 +34,7 @@ from scheduler_views import SCHEDULER
 from scope_updates_views import SCOPE_UPDATES
 from session_restart_views import SESSION_RESTART
 from sources_views import SOURCES
+from tab_sync_views import TAB_SYNC
 from theme_views import THEME
 from thinking_views import THINKING
 from todos_views import TODOS
@@ -469,6 +470,7 @@ ALL = [
     *THINKING,
     *KNOWLEDGE,
     *UX_POLISH,
+    *TAB_SYNC,
     *COMPOSER,
     *PICKER,
     *ANSWER_STATE,
