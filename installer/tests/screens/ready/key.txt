@@ -2,10 +2,10 @@ Tona is ready
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 ✓ Model Inkling 2 Mini · server not started yet
+Also downloaded: Cohere Transcribe 2.0, Nemotron 3 Diarization
 
 What next
 ✓ added to PATH in ~/.zshrc, open a new terminal
-
 tona start              start the server (agents start it themselves)
 tona                    open the control center
 tona status             see the state, also over SSH

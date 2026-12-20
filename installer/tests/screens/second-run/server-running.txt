@@ -2,12 +2,12 @@ Tona is ready
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 ✓ Server http://127.0.0.1:PORT · Model Ornith 1.5 35B
+Also downloaded: Cohere Transcribe 2.0
 The running server keeps its settings (changed: context). Restart to apply
 them: tona restart
 
 What next
 ✓ added to PATH in ~/.zshrc, open a new terminal
-
 tona                    open the control center
 tona status             see the state, also over SSH
 tona api                OpenAI & Anthropic endpoints + API key

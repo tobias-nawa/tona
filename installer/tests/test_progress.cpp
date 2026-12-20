@@ -120,10 +120,14 @@ void test_ready_models() {
     const in::ReadyModels both = in::ready_models(s);
     EXPECT(both.also.empty() && both.audio.size() == 1 && !both.chat.empty());
     EXPECT(in::ready_headline_text(both, "http://h:1", true) == "Server http://h:1 · Model " + both.chat);
-    EXPECT(in::ready_model_rows(both).empty());  // the audio models are no news beside a chat model
+    // chat + audio: one line that fits a row, no mark of the server model (there is only one chat model)
+    EXPECT(in::ready_model_rows(both).size() == 1 &&
+           in::ready_model_rows(both)[0] == "Also downloaded: Cohere Transcribe 2.0");
+    EXPECT(in::ready_model_rows(both)[0].size() <= 78);
     s.models = {"ornith-1.5-35b-a3b", "qwen4-35b-a3b", "cohere-transcribe-2.0"};
     const std::vector<std::string> rows = in::ready_model_rows(in::ready_models(s));
     EXPECT(rows.size() == 1 && rows[0].starts_with(both.chat + " starts with the server. Also downloaded: "));
+    EXPECT(rows[0].ends_with("Cohere Transcribe 2.0"));
     // audio only: no chat model, so no "Model" with an empty name
     s.model.clear(), s.models = {"cohere-transcribe-2.0", "nemotron-3-diarization"};
     const in::ReadyModels audio = in::ready_models(s);
@@ -147,8 +151,7 @@ void test_what_next() {
     EXPECT(!hint.empty());
     const std::vector<std::string> with = in::what_next_lines(hint, {"claude"});
     // the PATH note comes first: the commands below it work only once it is done
-    EXPECT(with.size() == hint.size() + 1 + 6 && with[0] == hint[0] && with[hint.size()].empty());
-    EXPECT(with[hint.size() + 1].starts_with("tona "));
+    EXPECT(with.size() == hint.size() + 6 && with[0] == hint[0] && with[hint.size()].starts_with("tona "));
     // the lookup uses PATH: a fake folder with one executable
     TempDir agents("agents");
     const std::string dir = agents.path().string();

@@ -2,13 +2,13 @@ Tona is ready
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 ✓ Model Inkling 2 Mini · server not started yet
+Also downloaded: Cohere Transcribe 2.0, Nemotron 3 Diarization
 
 What next
 Command tona is off: run the program by its path.
 ~/root/current/bin/tona start
 OpenAI API  http://127.0.0.1:PORT/v1   Anthropic  http://127.0.0.1:PORT
 API key     tona••••••••cdef   [k] reveal
-
 
 
 

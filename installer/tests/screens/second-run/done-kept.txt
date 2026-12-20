@@ -2,12 +2,12 @@ Tona is ready
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 ✓ Model Inkling 2 Mini · server not started yet
-Inkling 2 Mini starts with the server. Also downloaded: Ornith 1.5 35B
+Inkling 2 Mini starts with the server. Also downloaded: Ornith 1.5 35B, Cohere
+Transcribe 2.0
 Kept, not chosen: Nemotron 3 Diarization (0.1 GB). Remove: tona, 2, then x.
 
 What next
 ✓ added to PATH in ~/.zshrc, open a new terminal
-
 tona start              start the server (agents start it themselves)
 tona                    open the control center
 tona status             see the state, also over SSH

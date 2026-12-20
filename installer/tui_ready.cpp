@@ -78,18 +78,19 @@ std::string ready_headline_text(const ReadyModels& m, const std::string& base_ur
 }
 
 std::vector<std::string> ready_model_rows(const ReadyModels& m) {
-    std::vector<std::string> out;
-    if (!m.also.empty()) out.push_back(m.chat + " starts with the server. Also downloaded: " + joined(m.also));
-    // Beside a chat model the audio models stay off the page: its 24 rows are full on a long PATH hint with four agents
-    if (m.chat.empty() && !m.audio.empty()) out.push_back("Models: " + joined(m.audio));
-    return out;
+    if (m.chat.empty()) return m.audio.empty() ? std::vector<std::string>{} : std::vector{"Models: " + joined(m.audio)};
+    // One line: the other chat models first, then the audio models; the mark says which chat model starts the server
+    std::vector<std::string> names = m.also;
+    names.insert(names.end(), m.audio.begin(), m.audio.end());
+    if (names.empty()) return {};
+    return {(m.also.empty() ? "" : m.chat + " starts with the server. ") + "Also downloaded: " + joined(names)};
 }
 
 std::vector<std::string> what_next_lines(const std::vector<std::string>& path_hint,
                                          const std::vector<std::string>& installed, const NextInfo& info) {
     std::vector<std::string> out = path_hint;
-    // The PATH note comes first: the commands below work only once it is done
-    if (!path_hint.empty()) out.emplace_back();
+    // The PATH note comes first: the commands below work only once it is done. No blank row between them: the page has
+    // 24 rows and a long hint with four agents fills them.
     const auto row = [&](const std::string& cmd, const std::string& what) {
         out.emplace_back(ui::pad(cmd, kCommandWidth) + what);
     };
