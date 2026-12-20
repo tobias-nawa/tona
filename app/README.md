@@ -30,6 +30,10 @@ Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and
 | Engine | Start in the chat banner, Start and Stop in Settings; progress while the model loads; the output and the log tail when a start fails ([Engine control](#engine-control)) |
 | Settings | engine address and state, appearance (`System`, `Light`, `Dark`), forgetting of unused sources, sign out |
 
+## Chat tools
+
+Every tool schema is part of the prompt of every turn, so the chat sends only the tools the workspace can use. With no files in Sources, the tools that take a source id (`list_sources`, `read_source`, `add_image_widget`, `add_audio_widget`, `attach_source_to_page`) are left out. With no documents, `query_documents` is left out, and `inspect_spreadsheet` stays out until Sources or Documents hold a file. The list follows the workspace, so it stays the same during a conversation until the first file arrives. A new chat of an empty workspace sends about 21% fewer tool tokens; `go test ./internal/agent` holds a budget for both sets.
+
 ## Search
 
 Press Ctrl+K (Cmd+K on a Mac) or click Search to find any word, phrase, or code identifier across all your notes and chats as you type. Deleted notes and chats are scrubbed from the search index immediately so removed text does not linger on disk.
