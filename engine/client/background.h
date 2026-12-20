@@ -25,6 +25,10 @@ int stop_background(const Env& env, std::ostream& out);
 // True when the pid file names a live tona or tona-server
 bool server_process_alive(const Env& env);
 
+// The pid file exists but is empty: the server is between truncating it and writing its pid. Its process is not gone,
+// and it has not written its first log line yet
+bool server_pid_file_being_written(const Env& env);
+
 // True when a pid file is left but its process is gone: the background server ended without `tona stop` (a crash, a
 // kill, a reboot). A stop and a start that failed both remove the pid file. The time of the end is not recorded.
 bool server_ended_without_stop(const Env& env);

@@ -69,9 +69,15 @@ int& background_start_wait_ms() {
 
 bool server_process_alive(const Env& env) { return live_pid(env) != 0; }
 
+bool server_pid_file_being_written(const Env& env) {
+    std::error_code ec;
+    return fs::exists(env.server_pid(), ec) && install::trim(install::read_file(env.server_pid())).empty();
+}
+
 bool server_ended_without_stop(const Env& env) {
     std::error_code ec;
-    return env.background() && fs::exists(env.server_pid(), ec) && !live_pid(env);
+    return env.background() && fs::exists(env.server_pid(), ec) && !live_pid(env) &&
+           !server_pid_file_being_written(env);
 }
 
 bool is_our_process_name(const std::string& name) {
