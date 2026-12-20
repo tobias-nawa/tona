@@ -9,8 +9,10 @@ Run: python3 -m unittest discover -s bench/ocr
 import base64
 import contextlib
 import hashlib
+import html
 import io
 import json
+import re
 import sys
 import tempfile
 import threading
@@ -20,6 +22,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import make_pages
 import report
 import run
 import score
@@ -78,6 +81,14 @@ class MockRun(unittest.TestCase):
             run.main(["--url", "http://127.0.0.1:8662"])
         with self.assertRaises(SystemExit):
             run.main(["--mock", "--only", "nope"])
+
+
+class Pages(unittest.TestCase):
+    def test_every_word_of_the_ground_truth_is_on_its_rendered_page(self):
+        for gt in run.load_pages():
+            body, _ = make_pages.BUILDERS[gt["cat"]](gt)
+            shown = set(html.unescape(re.sub(r"<[^>]+>", " ", body)).split())
+            self.assertEqual(set(gt["text"].split()) - shown, set(), gt["id"])
 
 
 class Scorer(unittest.TestCase):

@@ -24,6 +24,7 @@ import report  # noqa: E402
 import score  # noqa: E402
 import serve  # noqa: E402
 
+DEFAULT_PAGES = "work/ocr-eval/pages"  # where make_pages.py writes
 DATA = HERE.parent / "quality" / "ocr"  # next to the other German test data: the English gate exempts bench/quality/
 NBSP = "<nbsp>"  # the no-break space of the texts is written out: the hidden-character gate rejects it in bench/
 
@@ -113,7 +114,7 @@ def parse_args(argv):
     ap.add_argument("--mock", action="store_true", help="replay the recorded answers; no server, no model")
     ap.add_argument("--url", help="base URL of a running tona-server (a free port, never 8662, 8667, 8668, 8080)")
     ap.add_argument("--server-bin", default="work/build/engine/tona-server", help="tona-server to start")
-    ap.add_argument("--pages", default="work/ocr-eval/pages", help="directory with the page images <id>.png")
+    ap.add_argument("--pages", default=DEFAULT_PAGES, help="directory with the page images <id>.png")
     ap.add_argument("--out", default="work/ocr-eval", help="directory for answers and reports")
     ap.add_argument("--label", help="name of the run (default: file name of the text model, or mock)")
     ap.add_argument("--only", help="comma-separated page ids (default: all 40)")

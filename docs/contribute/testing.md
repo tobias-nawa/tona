@@ -179,8 +179,7 @@ bench/ocr/run.py --url http://127.0.0.1:PORT              # a server that alread
 python3 -m unittest discover -s bench/ocr                 # tests of the harness (stub of the route, no model)
 ```
 
-The page images are not in the repository; `--pages` points at the folder with `<id>.png` (default `work/ocr-eval/pages`),
-and each image is checked against the hash in `bench/quality/ocr/pages.json`. Results land in `work/ocr-eval/<label>/`
+`just test-ocr <args>` runs `bench/ocr/run.py`, and `just test` runs the harness tests. The page images are not in the repository: `bench/ocr/make_pages.py --chromium PATH` renders them into `work/ocr-eval/pages` (the default of `--pages`), and each image is checked against the hash in `bench/quality/ocr/pages.json`. Results land in `work/ocr-eval/<label>/`
 (`answers/`, `report.md`, `report.json`). Details: `bench/ocr/README.md`.
 
 ## Coverage

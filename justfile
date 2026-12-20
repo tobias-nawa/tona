@@ -325,6 +325,11 @@ test-ui *args:
     python3 app/uitest/setup_browser.py
     "$venv/bin/python" app/uitest/run.py {{args}}
 
+# Page-reading eval of POST /v1/ocr (bench/ocr/run.py): --mock replays recorded answers, MODEL_DIR [--text-file F] runs a model on a free port
+[group('app')]
+test-ocr *args:
+    python3 -I bench/ocr/run.py {{args}}
+
 # Deterministic tool-calling regression eval of tona-app (bench/agent/app_tools_eval.py) against bench/agent/app_tools_baseline.json (default: 2 models; --all adds ornith-1.5-35b-a3b)
 [group('app')]
 test-app-tools *args: build
@@ -529,6 +534,7 @@ _test-py:
         echo "$want" > "$venv/requirements.sha256"
     fi
     PATH="$venv/bin:$PATH" "$venv/bin/python" -m pytest -c pyproject.toml tools/tests
+    "$venv/bin/python" -m unittest discover -s bench/ocr
 
 # Hints for the old names (issue #20); delete them after the next release
 
