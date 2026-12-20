@@ -37,16 +37,19 @@ struct PreflightInput {
     HwMatch match;
     int port = 8662;
     PortState port_state = PortState::Free;
+    uint64_t download_bytes = 0;  // still to download for the current selection: the disk check's need is this + buffer
 };
 
 // End-user readiness checklist with deterministic inputs (used by tests and the live overload below).
 std::vector<PreflightItem> preflight_checks(const PreflightInput& in);
 
 // Live readiness checklist for `tona setup` (probes local port).
-std::vector<PreflightItem> preflight_checks(const Hardware& h, const Module* module, const HwMatch& match, int port);
+std::vector<PreflightItem> preflight_checks(const Hardware& h, const Module* module, const HwMatch& match, int port,
+                                            uint64_t download_bytes);
 
-// True when the free space is what the checklist asks for; the machine page marks its row with the same rule.
-bool enough_disk(const Hardware& h);
+// True when the free space holds the download and the buffer; nothing to download needs nothing. The machine page marks
+// its row with the same rule as the model page.
+bool enough_disk(const Hardware& h, uint64_t download_bytes);
 
 // True when every preflight item passed (used to auto-skip the Machine stop screen).
 bool preflight_all_ok(const std::vector<PreflightItem>& items);

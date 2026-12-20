@@ -50,6 +50,11 @@ std::vector<KeptModel> kept_models(const Settings& s, const std::string& models_
 // page, then x on the model)
 std::string kept_line(const KeptModel& k);
 
+// The one sentence every disk message uses: "need 33.6 GB (download 28.6 GB + buffer 5.0 GB), free 25.0 GB"
+std::string disk_need_text(uint64_t download, uint64_t free_bytes);
+// What the drive must hold for `download` bytes: the download and the buffer
+constexpr uint64_t disk_need(uint64_t download) { return download + kBufferBytes; }
+
 // Decimal GB with one decimal ("62.5 GB", "1.2 TB"): the only size format of pages, plan and messages
 std::string size_text(double bytes);
 // "≈ 1 h 40 min", "≈ 25 min", "< 1 min"

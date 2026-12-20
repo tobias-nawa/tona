@@ -140,8 +140,12 @@ keeps, Esc drops. Changing Options recomputes the RAM limit.
 ### States
 
 - **No suitable graphics card:** nothing is installed; a processor-only setup is shown, not selectable.
-- **Too little space:** needed against free (plus a 5 GB checkpoint buffer), and what fits: a shorter list, a smaller
-  alternative, another drive (release installation). `p` checks again. Nothing is downloaded before it fits.
+- **Too little space:** one sentence everywhere, for example "need 33.6 GB (download 28.6 GB + buffer 5.0 GB), free
+  25.0 GB"; the buffer is room for conversations on the SSD. The machine page works out the need from the models
+  selected at that moment (the same formula as the model page) and only warns; the model page and the page for too
+  little space block. The choices show their sizes: a shorter list ("Download only: ... , not now: ..."), a smaller
+  alternative, another drive (release installation). `p` checks again. Nothing is downloaded before it fits. Every
+  model size, fit mark and disk need counts the model with its drafter.
 - **Download failed:** complete files are kept, a partial file resumes; "resume" or "quit". Closing the window or Ctrl+C
   ends the download after the running step; the next `tona setup` continues.
 
