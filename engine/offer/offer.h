@@ -148,6 +148,8 @@ private:
     std::vector<Task> tasks_;
 };
 
+// The tasks of the offer data, or the tasks of a ScopedTaskFixture while one is alive.
+const std::vector<Task>& active_tasks();
 const Task* find_task(const std::string& id);
 const HwClass* find_hw_class(const std::string& id);
 // The recommendation and the alternative for a task on a hardware class; nullptr when there is none (a task that is

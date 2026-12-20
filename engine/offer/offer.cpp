@@ -64,7 +64,9 @@ const std::vector<Task>* g_fixture_tasks = nullptr;  // set by ScopedTaskFixture
 ScopedTaskFixture::ScopedTaskFixture(std::vector<Task> tasks) : tasks_(std::move(tasks)) { g_fixture_tasks = &tasks_; }
 ScopedTaskFixture::~ScopedTaskFixture() { g_fixture_tasks = nullptr; }
 
-const Task* find_task(const std::string& id) { return find_by_id(g_fixture_tasks ? *g_fixture_tasks : tasks(), id); }
+const std::vector<Task>& active_tasks() { return g_fixture_tasks ? *g_fixture_tasks : tasks(); }
+
+const Task* find_task(const std::string& id) { return find_by_id(active_tasks(), id); }
 
 const HwClass* find_hw_class(const std::string& id) { return find_by_id(hw_classes(), id); }
 

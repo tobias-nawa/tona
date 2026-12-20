@@ -34,8 +34,17 @@ UiState models(const World& w, const std::string& keys = "") {
     return s;
 }
 
+// The offer data has no task without a model now; the "Coming to Tona" section is shown with one that is announced
+void add_coming_task(UiState& s) {
+    s.offer.tasks.push_back({"speech", "Speech", true});
+    ModelCard c;
+    c.name = "Speech", c.coming = true, c.note = "Speech is coming in a later release.", c.tasks = {"speech"};
+    s.offer.cards.push_back(c);
+}
+
 UiState models_at(const World& w, Section section, const std::string& keys = "") {
     UiState s = models(w);
+    if (section == Section::Coming) add_coming_task(s);
     goto_section(s, section);
     press(s, keys);
     return s;

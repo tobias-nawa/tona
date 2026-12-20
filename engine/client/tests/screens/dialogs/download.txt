@@ -1,7 +1,7 @@
  tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  Filter: all tasks · any language · fits this PC   f filter  t language  m size                                         
- / search              sort recommended ▼                               4 of 11  │                                      
+ / search              sort recommended ▼                               5 of 11  │                                      
       ┌─ Download Qwen4 35B? ────────────────────────────────────────────┐                                              
       │                                                                  │                                              
       │ 34.9 GB from the publisher on Hugging Face. Enter downloads      │                                              
@@ -13,8 +13,8 @@
       │                                                                  │                                              
       │ Enter do it   Esc cancel                                         │                                              
       └──────────────────────────────────────────────────────────────────┘                                              
-   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   23.0 GB         know   │ Size       34.9 GB                   
-   Documents and images     ████░ open                –                   docs   │ License    Apache-2.0: free for      
+   Nemotron 3 Diarization   ████░ open                –    0.1 GB        audio   │ Size       34.9 GB                   
+   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   23.0 GB         know   │ License    Apache-2.0: free for      
                                                                                  │            private and commercial use
                                                                                  │                                      
                                                                                  │                                      

@@ -83,7 +83,7 @@ ModelCard card_from(const offer::ModelCard& m) {
 
 void update_card_ranks(ModelCard& c, const install::HwBudget& budget) {
     c.recommended_for.clear(), c.alternative_for.clear();
-    for (const offer::Task& t : offer::tasks()) {
+    for (const offer::Task& t : offer::active_tasks()) {
         const std::vector<std::string> fit = install::fitting_models(t.id, budget);
         if (!fit.empty() && fit.front() == c.id)
             c.recommended_for.push_back(t.id);
@@ -115,7 +115,7 @@ void apply_hw_class(const install::Hardware& h, Offer& o) {
 
 Offer build_offer(const install::Hardware* h) {
     Offer o;
-    for (const offer::Task& t : offer::tasks()) {
+    for (const offer::Task& t : offer::active_tasks()) {
         o.tasks.push_back({t.id, t.label, !t.available});
         if (t.available) continue;
         // A task without a model is announced, never hidden: one "coming" row with the note of the data

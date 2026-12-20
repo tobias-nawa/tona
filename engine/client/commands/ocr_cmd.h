@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// tona ocr <file> [--format markdown|text|json|doclang] [--out FILE] [--model ID] [--url URL]
+// tona ocr <file> [--format markdown|text|json] [--out FILE] [--language CODE] [--url URL]
 #pragma once
 
 #include <filesystem>

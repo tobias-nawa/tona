@@ -12,6 +12,7 @@
 #include "client/tests/client_viewkit.h"
 #include "client/views/screen.h"
 #include "client/views/term.h"
+#include "offer/offer.h"
 #include "testing/list_testkit.h"
 
 using namespace tona::client;
@@ -100,17 +101,16 @@ void test_start_variants() {
 
 // The Models page lists a task without a model under "Coming to Tona" and keeps it when that task is the filter
 void test_coming_task_rows() {
+    const tona::offer::ScopedTaskFixture fixture(tona::test::tasks_with_a_coming_one());  // none is coming in the data
     UiState s = state("status-decode.json");
     s.offer = build_offer(nullptr);
     s.tab = Tab::Models;
-    const auto docs =
-        std::find_if(s.offer.tasks.begin(), s.offer.tasks.end(), [](const Task& t) { return t.id == "documents"; });
-    EXPECT(docs != s.offer.tasks.end());
-    s.filter.task = (size_t)(docs - s.offer.tasks.begin()) + 1;
+    const auto sp = std::ranges::find(s.offer.tasks, "speech", &Task::id);
+    EXPECT(sp != s.offer.tasks.end() && sp->coming);
+    s.filter.task = (size_t)(sp - s.offer.tasks.begin()) + 1;
     s.list.cursor_id.clear();
     const std::string t = plain(render(s));
-    EXPECT(has(t, "Documents and images"));
-    EXPECT(!has(t, "no model built in"));  // the same long note on every row said nothing
+    EXPECT(has(t, "Speech") && !has(t, "no model built in"));  // the same long note on every row said nothing
 }
 
 void test_models_page() {

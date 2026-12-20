@@ -98,7 +98,7 @@ std::string usage_text() {
            "  tona transcribe <file|-> [--model ID] [--language CODE] [--format text|json|verbose_json|srt|vtt] "
            "[--diarize] [--out FILE]\n"
            "                               transcribe speech to text via the local server (optional speaker labels)\n"
-           "  tona ocr <file> [--format markdown|text|json|doclang] [--out FILE] [--model ID]\n"
+           "  tona ocr <file> [--format markdown|text|json] [--out FILE] [--language CODE]\n"
            "                               run local OCR on an image or PDF via the local server\n"
            "  tona cache clear|status [--json]\n"
            "                               inspect or clear Lookback's local session summary cache\n"

@@ -1,7 +1,7 @@
  tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  Filter: all tasks · any language · fits this Mac   f filter  t language  m size                                        
- / search              sort recommended ▼                                3 of 9  │                                      
+ / search              sort recommended ▼                                4 of 9  │                                      
       ┌─ Switch to Ornith 1.5 35B? ──────────────────────────────────────┐                                              
       │                                                                  │                                              
       │ These conversations are running and are cut:                     │                                              
