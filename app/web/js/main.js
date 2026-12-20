@@ -24,6 +24,7 @@ import { showSignedOut, signIn, waitForApp } from "./signin.js";
 import { SettingsPanels } from "./settings.js";
 import { ShellChrome } from "./shell.js";
 import { Sources } from "./sources.js";
+import { announce, wireTabSync } from "./tab-sync.js";
 import { initTheme } from "./theme.js";
 import { ThinkingControl } from "./thinking-control.js";
 import { Todos } from "./todos.js";
@@ -303,6 +304,7 @@ function wireBusEvents() {
   });
   router.on("engine:streaming", (on) => engine.setStreaming(on));
   router.on("chat:updated", (meta) => {
+    announce("/api/chats");
     list.upsert(meta);
     if (meta.id === current) {
       view.chatTitle = meta.title;
@@ -453,6 +455,7 @@ async function start() {
   if (pairedDevice) document.documentElement.dataset.paired = "true";
   registerRoutes();
   wireBusEvents();
+  wireTabSync({ api, list, docs, settings: settingsPanels, emit, paired: () => pairedDevice });
   wireNavigationChrome();
   router.wireTabs();
   new Search((hit) => openKindTarget(hit.kind, hit.src, hit.page || null), {

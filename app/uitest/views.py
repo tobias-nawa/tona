@@ -35,6 +35,7 @@ from scope_updates_views import SCOPE_UPDATES
 from search_typos_views import SEARCH_TYPOS
 from session_restart_views import SESSION_RESTART
 from sources_views import SOURCES
+from tab_sync_views import TAB_SYNC
 from theme_views import THEME
 from thinking_views import THINKING
 from todos_views import TODOS
@@ -471,6 +472,7 @@ ALL = [
     *THINKING,
     *KNOWLEDGE,
     *UX_POLISH,
+    *TAB_SYNC,
     *VIEW_URLS,
     *COMPOSER,
     *PICKER,

@@ -26,6 +26,10 @@ struct Start {
     bool unfinished = false;   // the last setup began and did not end (the marker of unfinished_path)
 };
 
+// The version the release installation of this target runs: the folder `current` points to (versions/<version>); empty
+// for a checkout, a first run and a layout that is not a link
+std::string installed_version(const Target& t);
+
 // Folder the models of this target go to
 std::string models_dir_of(const Target& t);
 

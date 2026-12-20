@@ -2,22 +2,15 @@
 // SPDX-License-Identifier: MIT
 #include "core/release_steps.h"
 
-#ifndef _WIN32
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
 #ifdef __APPLE__
 #include <sys/sysctl.h>
 #endif
 
 #include <algorithm>
-#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
-#include <fstream>
 
 #include "core/autostart.h"
 #include "core/catalog.h"
@@ -40,69 +33,6 @@
 namespace fs = std::filesystem;
 
 namespace tona::install {
-
-std::string write_atomic(const fs::path& path, const std::string& text, unsigned mode) {
-    std::error_code ec;
-    fs::create_directories(path.parent_path(), ec);
-    if (ec) return path.parent_path().string() + ": " + ec.message();
-    const fs::path tmp = unique_tmp_path(path.string());
-#ifdef _WIN32
-    fs::remove(tmp, ec);
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) return tmp.string() + ": cannot create";
-        // A secret (mode without group and others) gets its owner-only ACL before it holds the first byte
-        if ((mode & 077) == 0) {
-            f.flush();
-            if (const std::string err = make_owner_only(tmp.string()); !err.empty()) {
-                f.close();
-                fs::remove(tmp, ec);
-                return err;
-            }
-        }
-        f.write(text.data(), static_cast<std::streamsize>(text.size()));
-        f.flush();
-        if (!f) {
-            f.close();
-            fs::remove(tmp, ec);
-            return tmp.string() + ": cannot write";
-        }
-    }
-    fs::rename(tmp, path, ec);
-    if (ec) {
-        std::error_code rm_ec;
-        fs::remove(tmp, rm_ec);
-        return path.string() + ": " + ec.message();
-    }
-    return "";
-#else
-    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, static_cast<mode_t>(mode));
-    if (fd < 0) return tmp.string() + ": cannot create";
-    size_t written = 0;
-    bool ok = true;
-    while (written < text.size()) {
-        const ssize_t n = ::write(fd, text.data() + written, text.size() - written);
-        if (n < 0) {
-            if (errno == EINTR) continue;
-            ok = false;
-            break;
-        }
-        written += static_cast<size_t>(n);
-    }
-    ok = ok && ::fsync(fd) == 0;
-    ::close(fd);
-    if (!ok) {
-        ::unlink(tmp.c_str());
-        return tmp.string() + ": cannot write";
-    }
-    fs::rename(tmp, path, ec);
-    if (ec) {
-        ::unlink(tmp.c_str());
-        return path.string() + ": " + ec.message();
-    }
-    return "";
-#endif
-}
 
 namespace {
 
@@ -177,10 +107,11 @@ Step profile_step(const Target& t, const std::string& model) {
             }};
 }
 
+bool key_needed(const Settings& s) { return s.api_key || s.network; }
+
 Step key_step(const Settings& s) {
     std::error_code ec;
-    const bool need_key = s.api_key || s.network;
-    const bool done = !need_key || (fs::exists(key_path()) && fs::file_size(key_path(), ec) > 0);
+    const bool done = !key_needed(s) || (fs::exists(key_path()) && fs::file_size(key_path(), ec) > 0);
     return {"API key", "(random key, " + owner_only_text() + ", " + key_path() + ")", done, [](const LineFn& out) {
                 const std::string err = ensure_api_key(key_path());
                 if (!err.empty()) out("Failed: " + err);
@@ -467,7 +398,7 @@ std::vector<Step> plan_release_steps(const Hardware& h, const Settings& s, const
     std::vector<Step> st;
     st.push_back(release_step(h, s, t, src));
     if (s.shell && !t.windows) st.push_back(links_step(t));
-    st.push_back(key_step(s));
+    if (key_needed(s)) st.push_back(key_step(s));  // no step for a key that is not needed
     for (const std::string& id : models_of(s)) st.push_back(model_step(t, s, id, src));
     std::vector<std::string> seen_drafters;
     for (const std::string& id : models_of(s)) {
