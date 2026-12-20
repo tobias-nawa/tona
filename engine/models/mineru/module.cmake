@@ -5,6 +5,13 @@
 set(TONA_MINERU_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/hparams.cpp
     ${CMAKE_CURRENT_LIST_DIR}/image_prep.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/prompt.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/sampler.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/generate.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/oracle_ops.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/oracle_vision.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/oracle_lm.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/oracle_engine.cpp
     ${CMAKE_CURRENT_LIST_DIR}/model.cpp)
 
 add_library(tona_mineru_models ${TONA_MINERU_SOURCES})
@@ -14,6 +21,12 @@ target_link_libraries(tona_mineru_models PUBLIC tona_cpu tona_model)
 tona_unit_test(mineru_prep SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru_prep.cpp LIBS tona_mineru_models)
 tona_unit_test(mineru_ngram SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru_ngram.cpp LIBS tona_mineru_models)
 tona_unit_test(mineru_load SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru_load.cpp LIBS tona_mineru_models)
+tona_unit_test(mineru_oracle SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru_oracle.cpp LIBS tona_mineru_models)
+# Needs the GGUF files (about a minute on 8 threads in a release build); the test skips itself without them
+if(EXISTS ${PROJECT_SOURCE_DIR}/../work/models/mineru-2.5-pro/MinerU2.5-Pro-2605-1.2B.mmproj-f16.gguf)
+    tona_unit_test(mineru_parity SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru_parity.cpp LIBS tona_mineru_models)
+    set_tests_properties(mineru_parity PROPERTIES TIMEOUT 1800)
+endif()
 
 # Development tool: parity of the preprocessing against transformers and PIL (tests/compare_prep_pages.py)
 add_executable(mineru_prep_dump EXCLUDE_FROM_ALL ${CMAKE_CURRENT_LIST_DIR}/tests/prep_dump.cpp)

@@ -1,41 +1,64 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
+#include <algorithm>
 #include <memory>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 
+#include "base/env.h"
 #include "gguf/gguf.h"
+#include "gguf/tokenizer.h"
+#include "models/mineru/generate.h"
 #include "models/mineru/hparams.h"
 #include "models/mineru/mineru_model.h"
+#include "models/mineru/oracle_engine.h"
 
 namespace tona::mineru {
 
 namespace {
 
+constexpr int kMaxThreads = 8;  // the page pipeline runs next to the main model and the desktop
+
+int resolve_threads(int requested) {
+    if (requested > 0) return std::min(requested, 64);
+    const int64_t env = env::integer("TONA_MINERU_THREADS", 0);
+    if (env > 0) return static_cast<int>(std::min<int64_t>(env, 64));
+    // a quarter of the logical cores is half of the physical ones on a 2-way SMT CPU
+    const int quarter = std::max(1, static_cast<int>(std::thread::hardware_concurrency() / 4));
+    return std::clamp(quarter, 1, kMaxThreads);
+}
+
 // Both files are opened once; the weights stay in the mappings and are read from there.
 class LoadedModel final : public Model {
 public:
     LoadedModel(Gguf&& text, Gguf&& vision, const LoadOptions& opts)
-        : text_(std::move(text)), vision_(std::move(vision)), opts_(opts) {
+        : text_(std::move(text)), vision_(std::move(vision)) {
         text_hp_ = read_text_hparams(text_);
         vision_hp_ = read_vision_hparams(vision_);
         check_pair(text_hp_, vision_hp_);
         text_w_ = bind_text(text_, text_hp_);
         vision_w_ = bind_vision(vision_, vision_hp_);
+        tokenizer_ = std::make_unique<Tokenizer>(text_);
+        special_ = find_special_tokens(*tokenizer_);
+        const int threads = resolve_threads(opts.n_threads);
+        engine_ = make_oracle_engine(text_hp_, text_w_, vision_hp_, vision_w_, threads);
     }
 
-    GenerateResult generate(const GenerateRequest&) override {
-        throw std::runtime_error("MinerU: generation is not implemented yet");
+    GenerateResult generate(const GenerateRequest& req) override {
+        return run_generate({*engine_, *tokenizer_, special_, vision_hp_, text_hp_.n_embd}, req);
     }
 
 private:
     Gguf text_;
     Gguf vision_;
-    LoadOptions opts_;
+    std::unique_ptr<Tokenizer> tokenizer_;
     TextHparams text_hp_;
     VisionHparams vision_hp_;
     TextWeights text_w_;
     VisionWeights vision_w_;
+    SpecialTokens special_;
+    std::unique_ptr<Engine> engine_;
 };
 
 }  // namespace

@@ -28,19 +28,22 @@ struct Sampling {
     float temperature = 0.0f;  // <= 0: greedy (argmax after the penalties below)
     int top_k = 1;             // 0: all tokens; used only when temperature > 0
     float top_p = 1.0f;
-    float repetition_penalty = 1.0f;  // transformers semantics: divide positive logits, multiply negative ones
-    float presence_penalty = 0.0f;    // llama.cpp semantics: subtracted once per distinct token seen
-    float frequency_penalty = 0.0f;   // subtracted per occurrence
-    int penalty_last_n = 0;           // window of the three penalties in tokens; 0: all generated tokens
-    int no_repeat_ngram_size = 0;     // 0: off; n: ban a token that would repeat an n-gram of the generated text
-    uint64_t seed = 0;                // used only when temperature > 0
+    // Like transformers: divide positive logits, multiply negative ones, for every token of the sequence incl. prompt
+    float repetition_penalty = 1.0f;
+    float presence_penalty = 0.0f;   // llama.cpp semantics: subtracted once per distinct generated token
+    float frequency_penalty = 0.0f;  // subtracted per occurrence among the generated tokens
+    int penalty_last_n = 0;          // window of presence and frequency penalty in tokens; 0: all generated tokens
+    // 0: off; n: ban a token that would repeat an n-gram of the whole sequence, prompt and image tokens included, as
+    // transformers' NoRepeatNGramLogitsProcessor does
+    int no_repeat_ngram_size = 0;
+    uint64_t seed = 0;  // used only when temperature > 0
 };
 
 struct GenerateRequest {
     ImageRgb image;      // the page or the crop; empty (data == nullptr) runs the language model on the text alone
     std::string prompt;  // user text after the image, e.g. "\nLayout Detection:" or "\nText Recognition:"
     std::string system_prompt = "You are a helpful assistant.";
-    int max_tokens = 4096;  // new tokens; the prompt plus the new tokens must fit the 8192 context
+    int max_tokens = 4096;  // new tokens; cut to what is left of the 8192 context after the prompt
     Sampling sampling;
     // Polled between tokens and between vision layers; when it turns true generate() returns what it has
     const std::atomic<bool>* cancel = nullptr;
@@ -51,7 +54,7 @@ struct GenerateRequest {
 enum class FinishReason { Stop, Length, Cancelled };
 
 struct GenerateResult {
-    std::string text;  // special tokens removed, as mineru_vl_utils does
+    std::string text;  // the end of turn and end of text tokens are removed; other special tokens stay (layout output)
     FinishReason finish = FinishReason::Stop;
     int prompt_tokens = 0;  // including the image tokens
     int image_tokens = 0;
