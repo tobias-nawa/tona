@@ -11,7 +11,7 @@ Coding languages (optional)
   [ ] C#           [ ] None
 
 Knowledge (optional)
-  [x] General questions and research
+  [ ] General questions and research
 
 
 

@@ -203,6 +203,7 @@ private:
     bool key_advanced(const ftxui::Event& e);
     bool key_advanced_row(const ftxui::Event& e);
     void options_changed();
+    double planned_ram() const;
     void change_option_row(int dir);
     int advanced_rows() const;
 

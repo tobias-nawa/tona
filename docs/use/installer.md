@@ -21,7 +21,7 @@ Press `o` on step 2 to adjust parallel agents, context per agent, RAM room prior
 
 On a small terminal a table that does not fit ends with "↓ N more below" (and "↑ N more above" once scrolled).
 
-**Second run.** The pages start from the choices stored in `tona.conf`: spoken and coding languages (no coding
+**Second run.** The first page names the installed version ("Installed: tona 1.0.0") and the pages start from the choices stored in `tona.conf`: spoken and coding languages (no coding
 language is the answer "None"), the models (an unticked model stays unticked, so do the speaker labels), the options
 (access, port, API key, priority) and the use. Defaults of a first run apply only where the file says nothing. While a
 setup runs, setup keeps its choices in `setup-unfinished.conf` in the install folder and removes the file when every
@@ -31,6 +31,11 @@ size, and the total under the table counts only what is still missing. A model y
 `--models`) is dropped from `TONA_MODELS`, but its files stay: setup never deletes a model. The last page, the plan
 (`--dry-run`, `--print`, and the start of `--yes`) and the `kept_models` field of the JSON plan name each such model with
 its size on disk. To remove the files, open `tona`, press `2` for Models, select the model and press `x`.
+
+An older file without `TONA_MODELS` gets the choices of a first run, and one without `TONA_LANGS` counts as "None": the
+Coding table appears only when page 1 shows a coding language, or when a chosen model is offered for coding alone (then
+the languages it has a test result for are ticked). In Advanced the drafter is named in plain words ("small helper model for
+Inkling 2 Mini"), and a RAM limit that differs from the room choice says which value the choice would give.
 
 A language without measurement says "still open". Download time assumes 100 Mbit/s. Speeds are ranges:
 [speed estimate](#speed-estimate).
