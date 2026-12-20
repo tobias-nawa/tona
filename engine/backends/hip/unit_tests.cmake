@@ -17,6 +17,7 @@ tona_unit_test(gtt_budget SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_gtt_budge
 tona_unit_test(kv_place SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_place.cpp)
 tona_unit_test(prefill_order SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_prefill_order.cpp)
 tona_unit_test(prefill_yield SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_prefill_yield.cpp)
+tona_unit_test(poll_budget SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_poll_budget.cpp)
 tona_unit_test(cu_mask SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cu_mask.cpp
     ${CMAKE_CURRENT_LIST_DIR}/platform/cu_mask.cpp)
 tona_unit_test(hip_desktop_stability SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hip_desktop_stability.cpp
