@@ -1875,15 +1875,7 @@
           "source": "research/measurements/2026-12-20-ocr-model-comparison.md"
         }
       ],
-      "rates": [
-        {
-          "context_tokens": 0,
-          "prefill_tps": 0.034,
-          "basis": "provisional",
-          "note": "Pages per second (about 29 seconds per page) of the BF16 reference run on a shared processor; the rate of Tona's own engine path follows",
-          "source": "research/measurements/2026-12-20-ocr-model-comparison.md"
-        }
-      ],
+      "rates": [],
       "license": {
         "text": "Apache-2.0 with two MinerU project terms (above 100 million monthly users or USD 20 million monthly revenue, and credit for online services); neither applies to a local app",
         "verified": true,

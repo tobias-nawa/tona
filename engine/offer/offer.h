@@ -84,6 +84,13 @@ struct Rate {
     int agents = 1;  // concurrent agents for this measurement
 };
 
+struct PageRate {  // a document reader: pages read per minute, one page at a time
+    double pages_per_minute = 0;
+    Basis basis = Basis::None;
+    Text note;
+    std::string source;
+};
+
 struct License {
     Text text;              // one line for the UI
     bool verified = false;  // the license text itself was read
@@ -107,10 +114,11 @@ struct ModelCard {
     License license;
     bool listed =
         true;  // false: not shown in the lists and not picked by name; the card still names licence and policy
-    std::vector<std::string> tasks;    // available tasks this model serves for continuous hardware-fit selection
-    std::vector<std::string> aliases;  // older short names ("Coder") that still select the model when typed
-    std::string maker;                 // who made it (vendor of the modeldb record): "Qwen", "NVIDIA"
-    std::vector<std::string> spoken;   // languages the maker lists (ISO 639-1); empty: no list recorded
+    std::vector<std::string> tasks;     // available tasks this model serves for continuous hardware-fit selection
+    std::vector<std::string> aliases;   // older short names ("Coder") that still select the model when typed
+    std::string maker;                  // who made it (vendor of the modeldb record): "Qwen", "NVIDIA"
+    std::vector<std::string> spoken;    // languages the maker lists (ISO 639-1); empty: no list recorded
+    std::optional<PageRate> page_rate;  // document readers: unset until measured in Tona
 
     const LanguageVerdict* verdict(const std::string& language) const;
     // The rate measured at the largest context not above `context_tokens`; the smallest one if all are above.

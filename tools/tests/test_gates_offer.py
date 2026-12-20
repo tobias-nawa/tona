@@ -266,6 +266,10 @@ def test_listing_rules(data, tmp_path):
     broken["models"]["inkling-2-mini-iq3_s"]["listed"] = True
     broken["models"]["inkling-2-mini-iq3_s"]["rates"] = []
     assert any("needs at least one rate" in p for p in offer.check_listing(root, broken))
+    # a document reader has no token rate: its speed is a page rate, unset until measured
+    reader = copy.deepcopy(data)
+    assert reader["models"]["mineru-2.5-pro"]["rates"] == []
+    assert offer.check_listing(root, reader) == []
     # an offered model cannot be unlisted
     broken = copy.deepcopy(data)
     broken["models"]["ornith-1.5-35b-a3b"]["listed"] = False
