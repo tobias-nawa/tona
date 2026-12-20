@@ -32,7 +32,7 @@ struct Run {
                  const in::Hardware& h = amd_pc())
         : dir(name), target(in::release_target((dir.path() / "root").string())) {
         set_home(dir.path());
-        ::setenv("LC_ALL", "en_US.UTF-8", 1);  // the first-run spoken languages come from the locale
+        set_env("LC_ALL", "en_US.UTF-8");  // the first-run spoken languages come from the locale
         st.h = h;
         st.module = in::find_module(h);
         st.match = in::match_hw_class(h);

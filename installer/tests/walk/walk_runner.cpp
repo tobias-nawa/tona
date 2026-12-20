@@ -15,6 +15,7 @@
 #include "core/model_fetch.h"
 #include "core/progress.h"
 #include "offer/offer.h"
+#include "testing/test_support.h"
 #include "tests/walk/walk_world.h"
 #include "update/layout.h"
 
@@ -71,7 +72,8 @@ Rig::Rig(World& w, in::Hardware h, Net n, const std::string& conf, const std::st
     : world_(w), hw_(h), net_(n) {
     // Every file the steps write (settings, key, services, links) goes below this folder, the wizard reads it
     tona::test::set_home(dir_.path());
-    ::setenv("LC_ALL", "en_US.UTF-8", 1);  // the first-run spoken languages come from the locale, not from this machine
+    tona::test::set_env("LC_ALL",
+                        "en_US.UTF-8");  // the first-run spoken languages come from the locale, not from this machine
     w.terms_mode = Terms::None;
     in::Start st;
     st.h = std::move(h);
