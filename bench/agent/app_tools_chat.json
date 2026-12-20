@@ -176,7 +176,7 @@
             },
             "source": {
               "type": "string",
-              "description": "Optional audio source id from list_sources."
+              "description": "Optional id of the audio file in Sources that the transcript belongs to."
             },
             "after": {
               "type": "string",
@@ -1309,7 +1309,7 @@
             },
             "source": {
               "type": "string",
-              "description": "Optional audio source id from list_sources."
+              "description": "Optional id of the audio file in Sources that the transcript belongs to."
             },
             "after": {
               "type": "string",

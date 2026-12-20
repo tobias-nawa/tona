@@ -123,6 +123,28 @@ func TestToolGroupsFollowTheMaterial(t *testing.T) {
 	}
 }
 
+// A sent schema must not point the model at a tool the same request leaves out: a model that follows such a pointer
+// calls a tool it was not given (the tool-calling eval saw it twice in an empty workspace).
+func TestSentToolsNameNoHiddenTool(t *testing.T) {
+	reg := chatCanvas().Registry()
+	all := names(reg.Specs())
+	for _, m := range []ToolMaterial{{}, {Sources: true}, {Documents: true}, {Sources: true, Documents: true}} {
+		sent := reg.SpecsFor(m)
+		shown := names(sent)
+		for _, spec := range sent {
+			raw, err := json.Marshal(spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for n := range all {
+				if !shown[n] && regexp.MustCompile(`\b`+n+`\b`).Match(raw) {
+					t.Errorf("%+v: %s names %s, which this request does not send", m, spec.Function.Name, n)
+				}
+			}
+		}
+	}
+}
+
 func TestHiddenToolsStillRun(t *testing.T) {
 	c := chatCanvas()
 	if h, ok := c.Registry().Get("list_sources"); !ok || h == nil {
