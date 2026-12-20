@@ -8,6 +8,7 @@ set(TONA_SERVER_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
     ${CMAKE_CURRENT_LIST_DIR}/routes/embeddings.cpp
     ${CMAKE_CURRENT_LIST_DIR}/audio/routes_audio.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/ocr/ocr_service.cpp ${CMAKE_CURRENT_LIST_DIR}/ocr/routes_ocr.cpp
     ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tona_v1/ledger_export.cpp
@@ -47,7 +48,7 @@ add_library(tona_chat_lib ${PROJECT_SOURCE_DIR}/models/chat/chat.cpp ${PROJECT_S
     ${CMAKE_CURRENT_LIST_DIR}/schema/schema_compile.cpp ${CMAKE_CURRENT_LIST_DIR}/schema/schema_automaton.cpp
     ${CMAKE_CURRENT_LIST_DIR}/schema/schema_mask.cpp)
 target_include_directories(tona_chat_lib PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(tona_chat_lib PUBLIC tona_vision tona_audio tona_watermark)
+target_link_libraries(tona_chat_lib PUBLIC tona_vision tona_audio tona_watermark tona_mineru_pipeline)
 add_executable(test_chat ${CMAKE_CURRENT_LIST_DIR}/tests/test_chat.cpp)
 target_link_libraries(test_chat PRIVATE tona_chat_lib)
 add_test(NAME chat COMMAND test_chat)
@@ -332,6 +333,30 @@ tona_unit_test(routes_audio
                ${PROJECT_SOURCE_DIR}/base/progress.cpp
                LIBS tona_cpu tona_chat_lib tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 target_link_options(test_routes_audio PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+tona_unit_test(routes_ocr
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/ocr/tests/test_routes_ocr.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/ocr/routes_ocr.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/ocr/ocr_service.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/scheduler/model_scheduler.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/request_guard.cpp ${CMAKE_CURRENT_LIST_DIR}/system_status.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/engine.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/idle_recal.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/prefill_interleave.cpp ${CMAKE_CURRENT_LIST_DIR}/image_rows.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/engine_report.cpp ${CMAKE_CURRENT_LIST_DIR}/hold_controller.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/job.cpp ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/pass_cost_model.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/image_tags.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/prefix_store.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/draft.cpp ${CMAKE_CURRENT_LIST_DIR}/verify.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
+               ${PROJECT_SOURCE_DIR}/base/progress.cpp
+               LIBS tona_cpu tona_chat_lib tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB}
+               ARGS ${PROJECT_SOURCE_DIR}/models/mineru/tests/data ${PROJECT_SOURCE_DIR}/../data/contracts/vectors)
+target_link_options(test_routes_ocr PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(context_hook
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_hook.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_images.cpp
