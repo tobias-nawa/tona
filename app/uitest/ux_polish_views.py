@@ -21,7 +21,7 @@ def _open_tab(env, page, tab_id: str) -> None:
 
 
 def test_ux_ocr_status_and_lookback_label(env) -> None:
-    """Documents detail surfaces ocr_status for scanned pages, and Settings shows Lookback active."""
+    """Documents detail names the scan reason once, and Settings shows Lookback active."""
     page = env.open()
 
     def _inject_lookback(route) -> None:
@@ -54,9 +54,12 @@ def test_ux_ocr_status_and_lookback_label(env) -> None:
     wait_until(lambda: "scan receipt" in page.inner_text("#doc-rows").lower(), "uploaded scan appears in document list")
     if env.phone:
         page.locator("#doc-rows .doc-row", has_text="scan receipt").first.click()
-    page.wait_for_selector("#doc-ocr-status:not([hidden])", timeout=15000)
-    ocr_text = page.inner_text("#doc-ocr-status")
-    expect("OCR" in ocr_text and "Try again" in ocr_text, f"unexpected ocr_status banner: {ocr_text!r}")
+    # The scan reason shows once, in the attention banner with Try again (#1477), not again in the OCR note
+    page.wait_for_selector("#doc-attention-box:not([hidden])", timeout=15000)
+    reason = page.inner_text("#doc-attention-text")
+    expect(reason == "Needs a vision model to read this scan.", f"unexpected scan reason: {reason!r}")
+    expect(page.locator("#doc-retry-actions").is_visible(), "the banner offers Try again")
+    expect(page.locator("#doc-ocr-status").is_hidden(), "the OCR note does not repeat the banner")
 
 
 def test_ux_escape_menu_thinking_bound_and_source_search(env) -> None:
