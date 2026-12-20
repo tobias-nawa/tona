@@ -68,6 +68,24 @@ void test_failed_start_on_another_port_changes_nothing() {
     EXPECT(get_value(CenterProbe::ui(center).config, "port") == std::to_string(kOldPort));
 }
 
+// ... and when the new port cannot be written, nothing starts and the config keeps the old port
+void test_unwritable_port_does_not_start() {
+    TempDir dir("center-port-unwritable");
+    Env env = checkout_on(dir);
+    // A non-empty folder where tona.conf belongs: no write can replace it, also for root in a container
+    fs::remove(env.conf);
+    fs::create_directories(fs::path(env.conf) / "keep");
+    auto control = std::make_unique<FakeControl>();
+    bool started = false;
+    control->on_start = [&] { started = true; };
+    Center center(env, local_opts(), std::move(control));
+    const std::string before = get_value(CenterProbe::ui(center).config, "port");
+    CenterProbe::start_on(center, kNewPort);
+    CenterProbe::wait_idle_and_drain(center);
+    EXPECT(!started && !CenterProbe::ui(center).message.empty());
+    EXPECT(get_value(CenterProbe::ui(center).config, "port") == before);
+}
+
 // ... and after a good start the new port stays in the file and the center follows it
 void test_good_start_on_another_port_keeps_it() {
     TempDir dir("center-port-ok");
@@ -421,6 +439,7 @@ int main() {
         test_failed_start_does_not_restart();
         test_failed_start_on_another_port_changes_nothing();
         test_good_start_on_another_port_keeps_it();
+        test_unwritable_port_does_not_start();
         test_policy_accept_records_and_downloads();
         test_policy_stops_start_and_switch();
         test_constructor_options_and_refresh();
