@@ -49,7 +49,7 @@ Session& fail_with(Session& s, K kind) {
         if (st.failure) *st.failure = {kind, "One plain sentence for every kind."};
         return 1;
     });
-    s.keys("enter enter");
+    s.keys("enter enter y");  // the default selection has a model with its own terms: the Licenses page asks first
     s.wizard().wait_installed();
     return s;
 }
