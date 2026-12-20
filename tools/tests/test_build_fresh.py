@@ -96,6 +96,32 @@ def test_a_cmake_module_the_build_includes_is_exit_2_when_newer(project):
 
 
 @needs_toolchain
+def test_a_cmake_change_that_was_configured_but_relinked_nothing_passes(project):
+    src, build = project
+    (src / "extra.cmake").write_text("\n")
+    (src / "CMakeLists.txt").write_text((src / "CMakeLists.txt").read_text() + "include(extra.cmake)\n")
+    bump(src / "extra.cmake")
+    bump(src / "CMakeLists.txt")
+    subprocess.run(["cmake", "-S", str(src), "-B", str(build)], check=True, capture_output=True)
+    bump(build / "build.ninja")  # the configure ran after the edit, whatever the clock resolution
+    assert run(build, "tool").returncode == 0
+
+
+@needs_toolchain
+def test_a_cmake_change_after_the_last_configure_is_exit_2(project):
+    src, build = project
+    (src / "extra.cmake").write_text("\n")
+    (src / "CMakeLists.txt").write_text((src / "CMakeLists.txt").read_text() + "include(extra.cmake)\n")
+    subprocess.run(["cmake", "-S", str(src), "-B", str(build)], check=True, capture_output=True)
+    bump(build / "build.ninja")
+    bump(build / "tool")
+    later = (build / "build.ninja").stat().st_mtime + 10  # newer than the configure and the binary
+    os.utime(src / "extra.cmake", (later, later))
+    result = run(build, "tool")
+    assert result.returncode == 2 and "extra.cmake" in result.stderr
+
+
+@needs_toolchain
 def test_a_binary_ninja_does_not_know_is_exit_2(project):
     _src, build = project
     shutil.copy(build / "tool", build / "other")
