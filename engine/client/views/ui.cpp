@@ -112,6 +112,11 @@ std::string agent_name(int agent) {
     return names[std::clamp(agent, 0, 3)];
 }
 
+std::string agent_label(int agent) {
+    static const char* labels[] = {"Claude Code", "Junie", "OpenCode", "Pi"};
+    return labels[std::clamp(agent, 0, 3)];
+}
+
 bool agent_supports_tools(int agent) {
     const std::string name = agent_name(agent);
     return name == "claude" || name == "opencode";
@@ -126,6 +131,10 @@ int default_agent(const std::function<bool(const std::string&)>& has_bin) {
     for (int i = 0; i < 4; i++)
         if (has_bin(agent_name(i))) return i;
     return 0;
+}
+
+bool agent_is_installed(const UiState& s) {
+    return s.agents.installed[static_cast<size_t>(std::clamp(s.agents.agent, 0, 3))];
 }
 
 int default_agent() {
