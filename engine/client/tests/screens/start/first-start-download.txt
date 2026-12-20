@@ -4,9 +4,9 @@
  Before you start, Tona needs a model. That is the AI itself.                                                           
                                                                                                                         
    Choose a model    opens the installer with its questions                                                             
- ▸ Download the recommendation    Qwen3.8 Flash Next Coder, 62.5 GB                                                     
+ ▸ Download the recommendation    Inkling 2 Mini, 11.9 GB                                                               
                                                                                                                         
- Tip: Inkling 2 Mini (11.9 GB) is quicker to get ready, it is smaller.                                                  
+ Tip: Ministral 3 14B (8.2 GB) is quicker to get ready, it is smaller.                                                  
                                                                                                                         
  After that you see here                                                                                                
    which conversations run and how fast Tona writes,                                                                    

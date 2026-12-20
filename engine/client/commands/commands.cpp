@@ -235,7 +235,7 @@ bool select_task(UiState& s, const std::string& task, std::ostream& err) {
     return false;
 }
 
-json model_json(const ModelRow& r) {
+json model_json(const UiState& s, const ModelRow& r) {
     const ModelCard& c = *r.card;
     return {{"id", c.id},
             {"name", c.name},
@@ -243,6 +243,7 @@ json model_json(const ModelRow& r) {
             {"coming_note", c.coming ? c.note : std::string()},
             {"tasks", c.tasks},
             {"state", model_state(r)},
+            {"partial_bytes", partial_bytes_of(s, c.id)},
             {"size_gb", c.size_gb},
             {"decode_tok_s", c.decode_tok_s},
             {"decode_tok_s_high", c.decode_tok_s_hi},  // > 0: decode_tok_s .. this is an estimate for this machine
@@ -271,7 +272,7 @@ int cmd_models(std::vector<std::string> args, const Env& env, Services& svc, Io&
     if (!task.empty() && !select_task(s, task, *io.err)) return kExitUsage;
     json out = json::array();
     for (const ModelRow& r : model_rows(s)) {
-        out.push_back(model_json(r));
+        out.push_back(model_json(s, r));
         if (!as_json) print_model_row(r, *io.out);
     }
     if (as_json) *io.out << out.dump(2) << "\n";

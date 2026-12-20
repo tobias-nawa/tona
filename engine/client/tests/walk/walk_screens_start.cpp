@@ -267,6 +267,14 @@ std::vector<Screen> down_screens() {
 std::vector<Screen> start_screens() {
     std::vector<Screen> out = {
         {"start/first-start", [](const World& w) { return w.empty(); }},
+        {"start/first-start-partial",
+         [](const World& w) {
+             UiState s = w.empty();
+             if (const ModelCard* rec = recommended_card(s))
+                 for (install::ModelInfo& m : s.catalog)
+                     if (m.id == rec->id && m.kind == "model") m.partial_bytes = 12'400'000'000;
+             return s;
+         }},
         {"start/first-start-download",
          [](const World& w) {
              UiState s = w.empty();

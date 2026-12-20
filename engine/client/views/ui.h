@@ -259,6 +259,11 @@ Action handle_key(UiState& s, Key key);
 bool in_text_field(const UiState& s);
 // No model on the disk: the first-start page
 bool nothing_installed(const UiState& s);
+// Bytes of a stopped download of this model on the disk; 0 when there are none or the model is complete
+uint64_t partial_bytes_of(const UiState& s, const std::string& id);
+// The model "Download the recommendation" takes on the first start: the download that stopped half-way, else the
+// setup's pick for this machine, else the first model that fits; null when nothing is on offer
+const ModelCard* recommended_card(const UiState& s);
 
 // A planned restart runs (restart, switching the model, the update): a server that does not answer is going to
 inline bool restarting(const UiState& s) { return s.restarting || s.update.switching; }
