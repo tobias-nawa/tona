@@ -422,6 +422,14 @@ bool Wizard::on_event(const Event& e) {
     return false;
 }
 
+// The screen ended (Ctrl+C) while the installation still ran: end its download at the next chunk instead of waiting for
+// the whole transfer. The partial file stays and the next run resumes it.
+bool Wizard::stop_running_install() {
+    const bool stopped = installing_ && !finished_;
+    if (stopped) download_stop() = true;
+    return stopped;
+}
+
 int Wizard::run() {
     interactive_ = true;
     auto ui_component =
@@ -438,9 +446,7 @@ int Wizard::run() {
     });
     download_stop() = false;
     screen_.Loop(ui_component);
-    // Ctrl+C in the middle of a download: end it at the next chunk instead of waiting for the whole transfer
-    const bool stopped = installing_ && !finished_;
-    if (stopped) download_stop() = true;
+    const bool stopped = stop_running_install();
     {
         const std::lock_guard lk(mu);
         done = true;

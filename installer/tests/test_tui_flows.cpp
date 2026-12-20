@@ -3,9 +3,13 @@
 // The 2-step wizard of `tona setup` operated by keys, end to end in the process: what a person sees after each key.
 // Covers Step 1 -> Step 2 -> `c` all models -> `o` options -> `e` advanced -> install -> Finish, cancel, errors,
 // Windows and Mac machines. Usage: test_tui_flows
+#include <atomic>
+#include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <string>
+#include <thread>
 
 #include "core/policy/use_policy.h"
 #include "headless.h"
@@ -243,6 +247,29 @@ void test_cancel() {
     }
 }
 
+// Ctrl+C ends the screen loop while a model downloads: the download is asked to stop at its next chunk, the partial
+// file stays, and the installation ends instead of running on to the end of the transfer.
+void test_ctrl_c_during_download_keeps_the_partial_file() {
+    Session s(amd_pc());
+    const TempDir dir("tui-ctrl-c-part");
+    const std::filesystem::path part = dir.path() / "model.gguf.part";
+    std::atomic<bool> downloading = false;
+    s.wizard().set_step_runner([&](const in::Step& st, const std::string&, const in::LineFn&) {
+        if (!st.title.starts_with("Fetch and verify")) return 0;
+        std::ofstream(part) << "partial bytes";
+        downloading = true;
+        while (!in::download_stop().load()) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        return 1;  // what a download returns when the flag is set
+    });
+    s.keys("enter enter");
+    while (!downloading) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    EXPECT(s.wizard().stop_running_install());
+    s.wizard().wait_installed();
+    EXPECT(std::filesystem::exists(part));
+    EXPECT(in::download_stopped_text().contains("the part already downloaded stay"));
+    in::download_stop() = false;
+}
+
 void test_failed_step_offers_resume() {
     Session s(amd_pc());
     s.wizard().set_step_runner([](const in::Step& st, const std::string&, const in::LineFn& l) {
@@ -457,6 +484,7 @@ int main() {
             test_help_overlay();
             test_confirm_runs_the_steps();
             test_cancel();
+            test_ctrl_c_during_download_keeps_the_partial_file();
             test_failed_step_offers_resume();
             test_not_enough_space();
             test_windows_machine();
