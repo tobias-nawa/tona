@@ -233,30 +233,6 @@ size_t repeated_header_rows(const HtmlTable& prev, const HtmlTable& next) {
     return n;
 }
 
-std::string pipe_row(const HtmlTable& t, size_t r) {
-    std::vector<std::string> vals(static_cast<size_t>(t.num_cols));
-    for (size_t c = 0; c < t.rows[r].size(); ++c) {
-        std::string cell;
-        for (const char ch : t.rows[r][c]) cell += ch == '|' ? std::string("\\|") : std::string(1, ch);
-        if (const size_t at = static_cast<size_t>(t.cols[r][c]); at < vals.size()) vals[at] = cell;
-    }
-    std::string out = "|";
-    for (const std::string& v : vals) out += " " + v + " |";
-    return out;
-}
-
-std::string pipe_table(const HtmlTable& t) {
-    std::string out;
-    for (size_t r = 0; r < t.rows.size(); ++r) {
-        out += (r ? "\n" : "") + pipe_row(t, r);
-        if (r == 0) {
-            out += "\n|";
-            for (int c = 0; c < t.num_cols; ++c) out += " --- |";
-        }
-    }
-    return out;
-}
-
 // The HTML of the joined table: the first table without its closing tag, the data rows of the second, one closing tag.
 std::string joined_html(const std::string& first, const std::string& second, const HtmlTable& t2, size_t skip) {
     const size_t end1 = lower(first).rfind("</table>");
@@ -283,54 +259,13 @@ TableJoin join_continued_table(json& prev_blocks, json& cur_blocks) {
     const size_t skip = repeated_header_rows(t1, t2);
     if (skip >= t2.rows.size() || t2.rows[skip].size() != t1.rows.back().size()) return out;
 
-    HtmlTable all = t1;
-    for (size_t r = skip; r < t2.rows.size(); ++r) {
-        all.rows.push_back(t2.rows[r]);
-        all.cols.push_back(t2.cols[r]);
-    }
     prev_blocks[pi]["content"] = joined_html(html1, html2, t2, skip);
     const Box a = box_of(prev_blocks[pi]);
     const Box b = box_of(cur_blocks[ci]);
     prev_blocks[pi]["bbox"] = {std::min(a.x0, b.x0), std::min(a.y0, b.y0), std::max(a.x1, b.x1), std::max(a.y1, b.y1)};
     cur_blocks.erase(cur_blocks.begin() + ci);
     out.joined = true;
-    out.joined_pipe_table = pipe_table(all);
     return out;
-}
-
-namespace {
-
-// The first and the last pipe table of a Markdown text as [begin, end) of the lines that start with '|'
-std::pair<size_t, size_t> pipe_run(const std::string& md, bool last) {
-    std::pair<size_t, size_t> best{std::string::npos, std::string::npos};
-    for (size_t at = 0; at < md.size();) {
-        size_t begin = at;
-        while (at < md.size() && md[at] == '|') {
-            const size_t nl = md.find('\n', at);
-            at = nl == std::string::npos ? md.size() : nl + 1;
-        }
-        if (at > begin) {
-            if (best.first == std::string::npos || last) best = {begin, at};
-            if (!last) return best;
-            continue;
-        }
-        const size_t nl = md.find('\n', at);
-        at = nl == std::string::npos ? md.size() : nl + 1;
-    }
-    return best;
-}
-
-}  // namespace
-
-void join_markdown_tables(std::string& prev_markdown, std::string& cur_markdown, const std::string& joined_pipe_table) {
-    const auto [pb, pe] = pipe_run(prev_markdown, true);
-    const auto [cb, ce] = pipe_run(cur_markdown, false);
-    if (pb == std::string::npos || cb == std::string::npos) return;
-    const bool tail_newline = pe > pb && prev_markdown[pe - 1] == '\n';
-    prev_markdown.replace(pb, pe - pb, joined_pipe_table + (tail_newline ? "\n" : ""));
-    size_t end = ce;
-    while (end < cur_markdown.size() && cur_markdown[end] == '\n') ++end;
-    cur_markdown.erase(cb, end - cb);
 }
 
 }  // namespace tona::client

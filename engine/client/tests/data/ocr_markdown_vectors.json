@@ -1,0 +1,873 @@
+{
+ "description": "Answers of POST /v1/ocr for the seven recorded pages of engine/models/mineru/tests/data and the table-free pages of reference_cases.json there (block shape of the response, Markdown of the reference), with the Markdown the server built from the blocks (render_markdown of engine/models/mineru/post_process.cpp). The client of tona ocr renders the Markdown of a page again from its blocks when a table was joined across pages, and must give these bytes. Checked by engine/client/tests/test_client_ocr_markdown.cpp.",
+ "cases": [
+  {
+   "fixture": "s1-01-a-de",
+   "body": {
+    "blocks": [
+     {
+      "angle": 0,
+      "bbox": [
+       0.1,
+       0.075,
+       0.897,
+       0.153
+      ],
+      "content": "»Das ist der schwärzeste Undank, den ich all mein Lebtag erlebt habe. 'Lassen wir Effi leben', sagte er, 'meine schöne Cousine ... Wissen Sie, Innstetten, daß ich Sie am liebsten fordern und totschießen möchte? Denn Effi ist ein Engel, und Sie haben mich um diesen Engel gebracht.' Und dabei sah er so ernst und wehmütig aus, daß man's beinah hätte glauben können.«",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.099,
+       0.166,
+       0.898,
+       0.244
+      ],
+      "content": "»Ich kann mir keine rechte Vorstellung von dem machen, was Sie anzudeuten belieben. Nicht, als ob ich nicht wüßte, was Sünde sei, das weiß ich auch; aber es ist doch ein Unterschied, ob man so hineingerät in allerlei schlechte Gedanken oder ob einem derlei Dinge zur halben oder auch wohl zur ganzen Lebensgewohnheit werden. Und nun gar im eigenen Hause ...«",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.099,
+       0.256,
+       0.899,
+       0.355
+      ],
+      "content": "»Ach, Luise, was soll ich sagen. Daß ich trommle, sagt gerade genug. Du weißt seit Jahr und Tag, wie ich darüber denke. Damals, als Innstettens Brief kam, ein Blitz aus heiterem Himmel, damals war ich deiner Meinung. Aber das ist nun schon wieder eine halbe Ewigkeit her; soll ich hier bis an mein Lebensende den Großinquisitor spielen? Ich kann dir sagen, ich hab es seit langem satt ...«",
+      "merge_prev": false,
+      "type": "text"
+     }
+    ],
+    "height": 1685,
+    "markdown": "»Das ist der schwärzeste Undank, den ich all mein Lebtag erlebt habe. 'Lassen wir Effi leben', sagte er, 'meine schöne Cousine ... Wissen Sie, Innstetten, daß ich Sie am liebsten fordern und totschießen möchte? Denn Effi ist ein Engel, und Sie haben mich um diesen Engel gebracht.' Und dabei sah er so ernst und wehmütig aus, daß man's beinah hätte glauben können.«\n\n»Ich kann mir keine rechte Vorstellung von dem machen, was Sie anzudeuten belieben. Nicht, als ob ich nicht wüßte, was Sünde sei, das weiß ich auch; aber es ist doch ein Unterschied, ob man so hineingerät in allerlei schlechte Gedanken oder ob einem derlei Dinge zur halben oder auch wohl zur ganzen Lebensgewohnheit werden. Und nun gar im eigenen Hause ...«\n\n»Ach, Luise, was soll ich sagen. Daß ich trommle, sagt gerade genug. Du weißt seit Jahr und Tag, wie ich darüber denke. Damals, als Innstettens Brief kam, ein Blitz aus heiterem Himmel, damals war ich deiner Meinung. Aber das ist nun schon wieder eine halbe Ewigkeit her; soll ich hier bis an mein Lebensende den Großinquisitor spielen? Ich kann dir sagen, ich hab es seit langem satt ...«",
+    "model": "mineru-2.5-pro",
+    "page": 1,
+    "width": 1191
+   }
+  },
+  {
+   "fixture": "s1-03-b-de",
+   "body": {
+    "blocks": [
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.074,
+       0.603,
+       0.096
+      ],
+      "content": "Umsatz nach Region und Quartal, 2026",
+      "merge_prev": false,
+      "type": "table_caption"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.109,
+       0.897,
+       0.374
+      ],
+      "content": "<table><tr><td rowspan=\"2\">Region</td><td colspan=\"3\">Umsatz in Mio. €</td><td rowspan=\"2\">Gesamt</td></tr><tr><td>Q1</td><td>Q2</td><td>Q3</td></tr><tr><td>Schleswig-Holstein</td><td>4.372,9</td><td>1.708,2</td><td>4.341,3</td><td>10.422,4</td></tr><tr><td>Rheinland-Pfalz</td><td>4.773,4</td><td>2.020,8</td><td>293,3</td><td>7.087,5</td></tr><tr><td>Sachsen</td><td>647,1</td><td>2.605,4</td><td>3.512,7</td><td>6.765,2</td></tr><tr><td>Mecklenburg-Vorpommern</td><td>3.614,8</td><td>725,2</td><td>2.429,3</td><td>6.769,3</td></tr><tr><td>Bayern</td><td>1.898,2</td><td>652,2</td><td>2.516,2</td><td>5.066,6</td></tr><tr><td>Thüringen</td><td>1.139,0</td><td>1.043,8</td><td>336,8</td><td>2.519,6</td></tr><tr><td>Niedersachsen</td><td>1.460,1</td><td>2.906,6</td><td>3.474,3</td><td>7.841,0</td></tr></table>",
+      "merge_prev": false,
+      "type": "table"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.101,
+       0.383,
+       0.496,
+       0.397
+      ],
+      "content": "Alle Werte sind gerundet auf eine Nachkommastelle.",
+      "merge_prev": false,
+      "type": "table_footnote"
+     }
+    ],
+    "height": 1685,
+    "markdown": "Umsatz nach Region und Quartal, 2026\n\n| Region | Umsatz in Mio. € |  |  | Gesamt |\n| --- | --- | --- | --- | --- |\n|  | Q1 | Q2 | Q3 |  |\n| Schleswig-Holstein | 4.372,9 | 1.708,2 | 4.341,3 | 10.422,4 |\n| Rheinland-Pfalz | 4.773,4 | 2.020,8 | 293,3 | 7.087,5 |\n| Sachsen | 647,1 | 2.605,4 | 3.512,7 | 6.765,2 |\n| Mecklenburg-Vorpommern | 3.614,8 | 725,2 | 2.429,3 | 6.769,3 |\n| Bayern | 1.898,2 | 652,2 | 2.516,2 | 5.066,6 |\n| Thüringen | 1.139,0 | 1.043,8 | 336,8 | 2.519,6 |\n| Niedersachsen | 1.460,1 | 2.906,6 | 3.474,3 | 7.841,0 |\n\nAlle Werte sind gerundet auf eine Nachkommastelle.",
+    "model": "mineru-2.5-pro",
+    "page": 1,
+    "width": 1191
+   }
+  },
+  {
+   "fixture": "s1-04-b-en",
+   "body": {
+    "blocks": [
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.074,
+       0.577,
+       0.098
+      ],
+      "content": "Revenue by region and quarter, 2026",
+      "merge_prev": false,
+      "type": "table_caption"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.109,
+       0.897,
+       0.374
+      ],
+      "content": "<table><tr><td rowspan=\"2\">Region</td><td colspan=\"3\">Revenue in £ million</td><td rowspan=\"2\">Total</td></tr><tr><td>Q1</td><td>Q2</td><td>Q3</td></tr><tr><td>Derbyshire</td><td>2,327.8</td><td>919.2</td><td>4,592.9</td><td>7,839.9</td></tr><tr><td>Cheshire</td><td>443.5</td><td>1,477.2</td><td>3,727.5</td><td>5,648.2</td></tr><tr><td>Norfolk</td><td>1,987.0</td><td>1,291.6</td><td>3,785.0</td><td>7,063.6</td></tr><tr><td>Devon</td><td>2,000.4</td><td>2,608.2</td><td>3,452.5</td><td>8,061.1</td></tr><tr><td>West Midlands</td><td>1,464.4</td><td>4,354.7</td><td>458.2</td><td>6,277.3</td></tr><tr><td>Kent</td><td>3,746.7</td><td>1,053.1</td><td>3,277.2</td><td>8,077.0</td></tr><tr><td>Somerset</td><td>2,716.8</td><td>2,585.2</td><td>2,449.9</td><td>7,751.9</td></tr></table>",
+      "merge_prev": false,
+      "type": "table"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.1,
+       0.382,
+       0.437,
+       0.399
+      ],
+      "content": "All values are rounded to one decimal place.",
+      "merge_prev": false,
+      "type": "table_footnote"
+     }
+    ],
+    "height": 1685,
+    "markdown": "Revenue by region and quarter, 2026\n\n| Region | Revenue in £ million |  |  | Total |\n| --- | --- | --- | --- | --- |\n|  | Q1 | Q2 | Q3 |  |\n| Derbyshire | 2,327.8 | 919.2 | 4,592.9 | 7,839.9 |\n| Cheshire | 443.5 | 1,477.2 | 3,727.5 | 5,648.2 |\n| Norfolk | 1,987.0 | 1,291.6 | 3,785.0 | 7,063.6 |\n| Devon | 2,000.4 | 2,608.2 | 3,452.5 | 8,061.1 |\n| West Midlands | 1,464.4 | 4,354.7 | 458.2 | 6,277.3 |\n| Kent | 3,746.7 | 1,053.1 | 3,277.2 | 8,077.0 |\n| Somerset | 2,716.8 | 2,585.2 | 2,449.9 | 7,751.9 |\n\nAll values are rounded to one decimal place.",
+    "model": "mineru-2.5-pro",
+    "page": 1,
+    "width": 1191
+   }
+  },
+  {
+   "fixture": "s1-05-c-de",
+   "body": {
+    "blocks": [
+     {
+      "angle": 0,
+      "bbox": [
+       0.101,
+       0.073,
+       0.261,
+       0.086
+      ],
+      "content": "König Papierwaren KG",
+      "merge_prev": false,
+      "type": "header"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.087,
+       0.204,
+       0.098
+      ],
+      "content": "Lindenallee 87",
+      "merge_prev": false,
+      "type": "header"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.099,
+       0.209,
+       0.111
+      ],
+      "content": "01067 Dresden",
+      "merge_prev": false,
+      "type": "header"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.101,
+       0.165,
+       0.304,
+       0.182
+      ],
+      "content": "Jäger Gartenbedarf e.K.",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.184,
+       0.23,
+       0.198
+      ],
+      "content": "Schulstraße 83",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.103,
+       0.201,
+       0.223,
+       0.216
+      ],
+      "content": "35390 Gießen",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.26,
+       0.286,
+       0.289
+      ],
+      "content": "Rechnung",
+      "merge_prev": false,
+      "type": "title"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.101,
+       0.302,
+       0.415,
+       0.318
+      ],
+      "content": "Rechnungsnummer: RE-2026-1690",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.321,
+       0.427,
+       0.337
+      ],
+      "content": "Rechnungsdatum: 9. Oktober 2026",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.341,
+       0.364,
+       0.356
+      ],
+      "content": "Kundennummer: K-37666",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.361,
+       0.457,
+       0.376
+      ],
+      "content": "Zahlbar bis: 16. November 2026",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.38,
+       0.413,
+       0.394
+      ],
+      "content": "USt-IdNr.: DE702143953",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.418,
+       0.898,
+       0.62
+      ],
+      "content": "<table><tr><td>Pos.</td><td>Beschreibung</td><td>Menge</td><td>Einzelpreis</td><td>Gesamt</td></tr><tr><td>1</td><td>Druckerpatrone schwarz</td><td>7</td><td>309,86 €</td><td>2.169,02 €</td></tr><tr><td>2</td><td>Schreibtischlampe LED</td><td>19</td><td>76,17 €</td><td>1.447,23 €</td></tr><tr><td>3</td><td>Aktenvernichter</td><td>7</td><td>302,39 €</td><td>2.116,73 €</td></tr><tr><td>4</td><td>Tischkalender 2027</td><td>8</td><td>172,96 €</td><td>1.383,68 €</td></tr><tr><td></td><td></td><td></td><td>Nettobetrag</td><td>7.116,66 €</td></tr><tr><td></td><td></td><td></td><td>Umsatzsteuer 19 %</td><td>1.352,17 €</td></tr><tr><td></td><td></td><td></td><td>Rechnungsbetrag</td><td>8.468,83 €</td></tr></table>",
+      "merge_prev": false,
+      "type": "table"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.1,
+       0.673,
+       0.674,
+       0.689
+      ],
+      "content": "Bitte überweisen Sie den Rechnungsbetrag bis zum Fälligkeitsdatum.",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.693,
+       0.416,
+       0.708
+      ],
+      "content": "IBAN: DE90 4781 2763 7232 7872 32",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.713,
+       0.276,
+       0.729
+      ],
+      "content": "Zahlbar ohne Abzug.",
+      "merge_prev": false,
+      "type": "text"
+     }
+    ],
+    "height": 1685,
+    "markdown": "König Papierwaren KG\n\nLindenallee 87\n\n01067 Dresden\n\nJäger Gartenbedarf e.K.\n\nSchulstraße 83\n\n35390 Gießen\n\nRechnung\n\nRechnungsnummer: RE-2026-1690\n\nRechnungsdatum: 9. Oktober 2026\n\nKundennummer: K-37666\n\nZahlbar bis: 16. November 2026\n\nUSt-IdNr.: DE702143953\n\n| Pos. | Beschreibung | Menge | Einzelpreis | Gesamt |\n| --- | --- | --- | --- | --- |\n| 1 | Druckerpatrone schwarz | 7 | 309,86 € | 2.169,02 € |\n| 2 | Schreibtischlampe LED | 19 | 76,17 € | 1.447,23 € |\n| 3 | Aktenvernichter | 7 | 302,39 € | 2.116,73 € |\n| 4 | Tischkalender 2027 | 8 | 172,96 € | 1.383,68 € |\n|  |  |  | Nettobetrag | 7.116,66 € |\n|  |  |  | Umsatzsteuer 19 % | 1.352,17 € |\n|  |  |  | Rechnungsbetrag | 8.468,83 € |\n\nBitte überweisen Sie den Rechnungsbetrag bis zum Fälligkeitsdatum.\n\nIBAN: DE90 4781 2763 7232 7872 32\n\nZahlbar ohne Abzug.",
+    "model": "mineru-2.5-pro",
+    "page": 1,
+    "width": 1191
+   }
+  },
+  {
+   "fixture": "s1-06-c-en",
+   "body": {
+    "blocks": [
+     {
+      "angle": 0,
+      "bbox": [
+       0.101,
+       0.073,
+       0.271,
+       0.086
+      ],
+      "content": "Calloway Garden Centre",
+      "merge_prev": false,
+      "type": "header"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.087,
+       0.213,
+       0.098
+      ],
+      "content": "Church Lane 36",
+      "merge_prev": false,
+      "type": "header"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.099,
+       0.242,
+       0.112
+      ],
+      "content": "B2 4QA Birmingham",
+      "merge_prev": false,
+      "type": "header"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.101,
+       0.166,
+       0.276,
+       0.182
+      ],
+      "content": "Marlowe Printing Co.",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.103,
+       0.184,
+       0.217,
+       0.199
+      ],
+      "content": "King's Walk 4",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.103,
+       0.201,
+       0.273,
+       0.216
+      ],
+      "content": "M1 1AE Manchester",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.26,
+       0.233,
+       0.284
+      ],
+      "content": "Invoice",
+      "merge_prev": false,
+      "type": "title"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.1,
+       0.302,
+       0.401,
+       0.317
+      ],
+      "content": "Invoice number: RE-2026-6770",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.321,
+       0.423,
+       0.337
+      ],
+      "content": "Invoice date: January 17, 2026",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.341,
+       0.351,
+       0.356
+      ],
+      "content": "Customer number: K-76219",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.361,
+       0.432,
+       0.377
+      ],
+      "content": "Payment due: February 21, 2026",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.38,
+       0.4,
+       0.394
+      ],
+      "content": "VAT number: GB526984759",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.418,
+       0.898,
+       0.62
+      ],
+      "content": "<table><tr><td>No.</td><td>Description</td><td>Qty</td><td>Unit price</td><td>Total</td></tr><tr><td>1</td><td>Copy paper A4, 500 sheets</td><td>15</td><td>€78.43</td><td>€1,176.45</td></tr><tr><td>2</td><td>LED desk lamp</td><td>5</td><td>€170.02</td><td>€850.10</td></tr><tr><td>3</td><td>Desk calendar 2027</td><td>11</td><td>€148.55</td><td>€1,634.05</td></tr><tr><td>4</td><td>Black printer cartridge</td><td>18</td><td>€157.92</td><td>€2,842.56</td></tr><tr><td></td><td></td><td></td><td>Net amount</td><td>€6,503.16</td></tr><tr><td></td><td></td><td></td><td>VAT 20%</td><td>€1,300.63</td></tr><tr><td></td><td></td><td></td><td>Amount due</td><td>€7,803.79</td></tr></table>",
+      "merge_prev": false,
+      "type": "table"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.1,
+       0.673,
+       0.541,
+       0.689
+      ],
+      "content": "Please transfer the amount due by the payment date.",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.693,
+       0.428,
+       0.708
+      ],
+      "content": "IBAN: GB11 WXYZ 6638 8043 0950 10",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.713,
+       0.326,
+       0.729
+      ],
+      "content": "Payable without deduction.",
+      "merge_prev": false,
+      "type": "text"
+     }
+    ],
+    "height": 1685,
+    "markdown": "Calloway Garden Centre\n\nChurch Lane 36\n\nB2 4QA Birmingham\n\nMarlowe Printing Co.\n\nKing's Walk 4\n\nM1 1AE Manchester\n\nInvoice\n\nInvoice number: RE-2026-6770\n\nInvoice date: January 17, 2026\n\nCustomer number: K-76219\n\nPayment due: February 21, 2026\n\nVAT number: GB526984759\n\n| No. | Description | Qty | Unit price | Total |\n| --- | --- | --- | --- | --- |\n| 1 | Copy paper A4, 500 sheets | 15 | €78.43 | €1,176.45 |\n| 2 | LED desk lamp | 5 | €170.02 | €850.10 |\n| 3 | Desk calendar 2027 | 11 | €148.55 | €1,634.05 |\n| 4 | Black printer cartridge | 18 | €157.92 | €2,842.56 |\n|  |  |  | Net amount | €6,503.16 |\n|  |  |  | VAT 20% | €1,300.63 |\n|  |  |  | Amount due | €7,803.79 |\n\nPlease transfer the amount due by the payment date.\n\nIBAN: GB11 WXYZ 6638 8043 0950 10\n\nPayable without deduction.",
+    "model": "mineru-2.5-pro",
+    "page": 1,
+    "width": 1191
+   }
+  },
+  {
+   "fixture": "s1-07-d-de",
+   "body": {
+    "blocks": [
+     {
+      "angle": 0,
+      "bbox": [
+       0.102,
+       0.075,
+       0.452,
+       0.1
+      ],
+      "content": "Ein Jahr im Überblick",
+      "merge_prev": false,
+      "type": "title"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.1,
+       0.131,
+       0.208,
+       0.148
+      ],
+      "content": "Einleitung",
+      "merge_prev": false,
+      "type": "title"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.099,
+       0.153,
+       0.477,
+       0.302
+      ],
+      "content": "Übrigens befinde ich mich hier gar wohl. Die Einsamkeit ist meinem Herzen köstlicher Balsam in dieser paradiesischen Gegend, und diese Jahreszeit der Jugend wärmt mit aller Fülle mein oft schauderndes Herz. Jeder Baum, jede Hecke ist ein Strauß von Blüten, und man möchte zum Maienkäfer werden, um in dem Meer von Wohlgerüchen herumschweben und alle seine Nahrung darin finden zu können.",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.1,
+       0.314,
+       0.227,
+       0.331
+      ],
+      "content": "Hintergrund",
+      "merge_prev": false,
+      "type": "title"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.099,
+       0.336,
+       0.478,
+       0.486
+      ],
+      "content": "»Oder wenigstens das Rezept dazu; Wässer werden ja jetzt nachgemacht. Alle Wetter, Wiesike, das wär ein Geschäft, wenn wir hier so ein Sanatorium anlegen könnten: Friesack als Vergessenheitsquelle. Nun, vorläufig wollen wir's mit der Riviera versuchen. Mentone ist ja wohl Riviera? Die Kornpreise sind zwar in diesem Augenblicke wieder schlecht, aber was sein muß, muß sein. Ich werde mit meiner Frau darüber sprechen.«",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.521,
+       0.131,
+       0.688,
+       0.148
+      ],
+      "content": "Beobachtungen",
+      "merge_prev": false,
+      "type": "title"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.52,
+       0.153,
+       0.899,
+       0.352
+      ],
+      "content": "Er sprach noch mehr dergleichen, allerhand Antibeamtliches, und entschuldigte sich von Zeit zu Zeit mit einem kurzen, verschiedentlich wiederkehrenden »Pardon, Innstetten«. Dieser nickte mechanisch zustimmend, war aber eigentlich wenig bei der Sache, sah vielmehr wie gebannt immer aufs neue nach dem drüben am Fenster rankenden wilden Wein hinüber, von dem Briest eben gesprochen, und während er dem nachhing, war es ihm, als säh' er wieder die rotblonden Mädchenköpfe zwischen den Weinranken und höre dabei den übermütigen Zuruf: »Effi, komm.«",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.522,
+       0.364,
+       0.616,
+       0.38
+      ],
+      "content": "Ausblick",
+      "merge_prev": false,
+      "type": "title"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.52,
+       0.386,
+       0.899,
+       0.535
+      ],
+      "content": "»Komm, Grete, auf ein Weilchen zu uns herein,« sagte Frau Samsa mit einem wehmütigen Lächeln, und Grete ging, nicht ohne nach der Leiche zurückzusehen, hinter den Eltern in das Schlafzimmer. Die Bedienerin schloß die Tür und öffnete gänzlich das Fenster. Trotz des frühen Morgens war der frischen Luft schon etwas Lauigkeit beigemischt. Es war eben schon Ende März.",
+      "merge_prev": false,
+      "type": "text"
+     }
+    ],
+    "height": 1685,
+    "markdown": "Ein Jahr im Überblick\n\nEinleitung\n\nÜbrigens befinde ich mich hier gar wohl. Die Einsamkeit ist meinem Herzen köstlicher Balsam in dieser paradiesischen Gegend, und diese Jahreszeit der Jugend wärmt mit aller Fülle mein oft schauderndes Herz. Jeder Baum, jede Hecke ist ein Strauß von Blüten, und man möchte zum Maienkäfer werden, um in dem Meer von Wohlgerüchen herumschweben und alle seine Nahrung darin finden zu können.\n\nHintergrund\n\n»Oder wenigstens das Rezept dazu; Wässer werden ja jetzt nachgemacht. Alle Wetter, Wiesike, das wär ein Geschäft, wenn wir hier so ein Sanatorium anlegen könnten: Friesack als Vergessenheitsquelle. Nun, vorläufig wollen wir's mit der Riviera versuchen. Mentone ist ja wohl Riviera? Die Kornpreise sind zwar in diesem Augenblicke wieder schlecht, aber was sein muß, muß sein. Ich werde mit meiner Frau darüber sprechen.«\n\nBeobachtungen\n\nEr sprach noch mehr dergleichen, allerhand Antibeamtliches, und entschuldigte sich von Zeit zu Zeit mit einem kurzen, verschiedentlich wiederkehrenden »Pardon, Innstetten«. Dieser nickte mechanisch zustimmend, war aber eigentlich wenig bei der Sache, sah vielmehr wie gebannt immer aufs neue nach dem drüben am Fenster rankenden wilden Wein hinüber, von dem Briest eben gesprochen, und während er dem nachhing, war es ihm, als säh' er wieder die rotblonden Mädchenköpfe zwischen den Weinranken und höre dabei den übermütigen Zuruf: »Effi, komm.«\n\nAusblick\n\n»Komm, Grete, auf ein Weilchen zu uns herein,« sagte Frau Samsa mit einem wehmütigen Lächeln, und Grete ging, nicht ohne nach der Leiche zurückzusehen, hinter den Eltern in das Schlafzimmer. Die Bedienerin schloß die Tür und öffnete gänzlich das Fenster. Trotz des frühen Morgens war der frischen Luft schon etwas Lauigkeit beigemischt. Es war eben schon Ende März.",
+    "model": "mineru-2.5-pro",
+    "page": 1,
+    "width": 1191
+   }
+  },
+  {
+   "fixture": "s1-09-e-de",
+   "body": {
+    "blocks": [
+     {
+      "angle": 0,
+      "bbox": [
+       0.12,
+       0.077,
+       0.897,
+       0.16
+      ],
+      "content": "»Ja, Geert, wenn du nur ein bißchen Sehnsucht gehabt hättest, so hättest du mich nicht sechs Wochen mutterwindallein in Hohen-Cremmen sitzen lassen wie eine Witwe, und nichts da als Niemeyer und Jahnke und mal die Schwantikower. Und von den Rathenowern ist niemand gekommen, als ob sie sich vor mir gefürchtet hätten oder als ob ich zu alt geworden sei.«",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.118,
+       0.166,
+       0.897,
+       0.286
+      ],
+      "content": "»Eine Geschichte mit Entsagung ist nie schlimm. Aber ehe Hertha nicht von den Stachelbeeren genommen, eher kann ich nicht anfangen - sie läßt ja kein Auge davon. Übrigens nimm, soviel du willst, wir können ja hinterher neue pflücken; nur wirf die Schalen weit weg oder noch besser, lege sie hier auf die Zeitungsbeilage, wir machen dann eine Tüte daraus und schaffen alles beiseite. Mama kann es nicht leiden, wenn die Schlusen so überall herumliegen, und sagt immer, man könne dabei ausgleiten und ein Bein brechen.«",
+      "merge_prev": false,
+      "type": "text"
+     },
+     {
+      "angle": 0,
+      "bbox": [
+       0.114,
+       0.295,
+       0.893,
+       0.43
+      ],
+      "content": "Da er durch die Linden mußte, um nach der Schenke zu kommen, wo sie den Körper hingelegt hatten, entsetzt' er sich vor dem sonst so geliebten Platze. Jene Schwelle, worauf die Nachbarskinder so oft gespielt hatten, war mit Blut besudelt. Liebe und Treue, die schönsten menschlichen Empfindungen, hatten sich in Gewalt und Mord verwandelt. Die starken Bäume standen ohne Laub und bereift, die schönen Hecken, die sich über die niedrige Kirchhofmauer wölbten, waren entblättert, und die Grabsteine sahen mit Schnee bedeckt durch die Lücken hervor.",
+      "merge_prev": false,
+      "type": "text"
+     }
+    ],
+    "height": 1777,
+    "markdown": "»Ja, Geert, wenn du nur ein bißchen Sehnsucht gehabt hättest, so hättest du mich nicht sechs Wochen mutterwindallein in Hohen-Cremmen sitzen lassen wie eine Witwe, und nichts da als Niemeyer und Jahnke und mal die Schwantikower. Und von den Rathenowern ist niemand gekommen, als ob sie sich vor mir gefürchtet hätten oder als ob ich zu alt geworden sei.«\n\n»Eine Geschichte mit Entsagung ist nie schlimm. Aber ehe Hertha nicht von den Stachelbeeren genommen, eher kann ich nicht anfangen - sie läßt ja kein Auge davon. Übrigens nimm, soviel du willst, wir können ja hinterher neue pflücken; nur wirf die Schalen weit weg oder noch besser, lege sie hier auf die Zeitungsbeilage, wir machen dann eine Tüte daraus und schaffen alles beiseite. Mama kann es nicht leiden, wenn die Schlusen so überall herumliegen, und sagt immer, man könne dabei ausgleiten und ein Bein brechen.«\n\nDa er durch die Linden mußte, um nach der Schenke zu kommen, wo sie den Körper hingelegt hatten, entsetzt' er sich vor dem sonst so geliebten Platze. Jene Schwelle, worauf die Nachbarskinder so oft gespielt hatten, war mit Blut besudelt. Liebe und Treue, die schönsten menschlichen Empfindungen, hatten sich in Gewalt und Mord verwandelt. Die starken Bäume standen ohne Laub und bereift, die schönen Hecken, die sich über die niedrige Kirchhofmauer wölbten, waren entblättert, und die Grabsteine sahen mit Schnee bedeckt durch die Lücken hervor.",
+    "model": "mineru-2.5-pro",
+    "page": 1,
+    "width": 1273
+   }
+  },
+  {
+   "fixture": "reference-page-0",
+   "body": {
+    "markdown": "First part second part tail\n\nHead\n\n中文继续",
+    "blocks": [
+     {
+      "type": "text",
+      "bbox": [
+       0.1,
+       0.1,
+       0.9,
+       0.2
+      ],
+      "angle": 0,
+      "content": "First part",
+      "merge_prev": false
+     },
+     {
+      "type": "text",
+      "bbox": [
+       0.1,
+       0.2,
+       0.9,
+       0.3
+      ],
+      "angle": 0,
+      "content": "second part",
+      "merge_prev": true
+     },
+     {
+      "type": "title",
+      "bbox": [
+       0.1,
+       0.3,
+       0.9,
+       0.4
+      ],
+      "angle": 0,
+      "content": "Head",
+      "merge_prev": false
+     },
+     {
+      "type": "text",
+      "bbox": [
+       0.1,
+       0.4,
+       0.9,
+       0.5
+      ],
+      "angle": 0,
+      "content": "tail",
+      "merge_prev": true
+     },
+     {
+      "type": "text",
+      "bbox": [
+       0.1,
+       0.5,
+       0.9,
+       0.6
+      ],
+      "angle": 0,
+      "content": "中文",
+      "merge_prev": false
+     },
+     {
+      "type": "text",
+      "bbox": [
+       0.1,
+       0.6,
+       0.9,
+       0.7
+      ],
+      "angle": 0,
+      "content": "继续",
+      "merge_prev": true
+     },
+     {
+      "type": "image",
+      "bbox": [
+       0.1,
+       0.7,
+       0.9,
+       0.8
+      ],
+      "angle": 0,
+      "content": "",
+      "merge_prev": false
+     }
+    ]
+   }
+  },
+  {
+   "fixture": "handwritten-cjk-and-table",
+   "body": {
+    "markdown": "你好\n\n| a \\| b | c |\n| --- | --- |\n| 1 |  |\n|  | x < y |",
+    "blocks": [
+     {
+      "type": "text",
+      "bbox": [
+       0.1,
+       0.1,
+       0.9,
+       0.2
+      ],
+      "angle": 0,
+      "content": "你",
+      "merge_prev": false
+     },
+     {
+      "type": "text",
+      "bbox": [
+       0.1,
+       0.2,
+       0.9,
+       0.3
+      ],
+      "angle": 0,
+      "content": "好",
+      "merge_prev": true
+     },
+     {
+      "type": "image",
+      "bbox": [
+       0.1,
+       0.3,
+       0.9,
+       0.4
+      ],
+      "angle": 0,
+      "content": "",
+      "merge_prev": false
+     },
+     {
+      "type": "table",
+      "bbox": [
+       0.1,
+       0.4,
+       0.9,
+       0.6
+      ],
+      "angle": 0,
+      "content": "<table><tr><td>a | b</td><td>c</td></tr><tr><td rowspan=\"2\">1</td><td></td></tr><tr><td>x &lt; y</td></tr></table>",
+      "merge_prev": false
+     }
+    ]
+   }
+  }
+ ]
+}

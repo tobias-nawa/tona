@@ -20,6 +20,7 @@
 #include "client/commands/help.h"
 #include "client/commands/ocr_blocks.h"
 #include "client/commands/ocr_input.h"
+#include "client/commands/ocr_markdown.h"
 #include "client/commands/ocr_parse_proc.h"
 #include "client/commands/ocr_table_join.h"
 #include "client/views/term.h"
@@ -340,7 +341,8 @@ void join_continued_tables(std::vector<PageResult>& pages) {
     for (size_t i = 1; i < pages.size(); ++i) {
         const TableJoin join = join_continued_table(pages[i - 1].blocks, pages[i].blocks);
         if (!join.joined) continue;
-        join_markdown_tables(pages[i - 1].markdown, pages[i].markdown, join.joined_pipe_table);
+        pages[i - 1].markdown = blocks_to_markdown(pages[i - 1].blocks);
+        pages[i].markdown = blocks_to_markdown(pages[i].blocks);
         pages[i - 1].text = blocks_to_text(pages[i - 1].blocks);
         pages[i].text = blocks_to_text(pages[i].blocks);
     }

@@ -24,16 +24,11 @@ HtmlTable parse_html_table(std::string_view html);
 // The result of a join, so the caller can patch the Markdown of the two pages.
 struct TableJoin {
     bool joined = false;
-    std::string joined_pipe_table;  // the whole table as a pipe table (header row, separator, data rows)
 };
 
 // Joins the table that ends the first page with the one that starts the second when the second continues the first:
 // the data rows of the second move into the first (a header row repeated at the top is dropped once) and the second
 // table leaves its page. Both arguments are the "blocks" arrays of POST /v1/ocr.
 TableJoin join_continued_table(nlohmann::json& prev_blocks, nlohmann::json& cur_blocks);
-
-// Applies a join to the Markdown of the two pages: the pipe table that ends the first replaces by the joined one and
-// the pipe table that starts the second is removed. A page without a pipe table keeps its Markdown.
-void join_markdown_tables(std::string& prev_markdown, std::string& cur_markdown, const std::string& joined_pipe_table);
 
 }  // namespace tona::client

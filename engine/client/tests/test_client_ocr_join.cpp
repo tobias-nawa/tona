@@ -61,31 +61,19 @@ void test_vectors() {
     for (const json& c : file["cases"]) check_case(c);
 }
 
-void test_joined_markdown() {
-    std::string first = "# Parts list\n\n| Item | Qty |\n| --- | --- |\n| Bolt | 10 |\n\nCompany";
-    std::string second = "Company\n\n| Item | Qty |\n| --- | --- |\n| Screw | 5 |\n\nTotal on the next page.";
-    const std::string joined = "| Item | Qty |\n| --- | --- |\n| Bolt | 10 |\n| Screw | 5 |";
-    join_markdown_tables(first, second, joined);
-    EXPECT(first == "# Parts list\n\n" + joined + "\n\nCompany");
-    EXPECT(second == "Company\n\nTotal on the next page.");
-    std::string plain = "Only text";
-    std::string other = "| a |\n";
-    join_markdown_tables(plain, other, joined);
-    EXPECT(plain == "Only text" && other == "| a |\n");
-}
-
-void test_pipe_table_of_join() {
+void test_joined_blocks() {
     json prev =
         json::array({{{"type", "table"},
                       {"bbox", {0.1, 0.2, 0.9, 0.9}},
-                      {"content", "<table><tr><th>A | B</th><th>C</th></tr><tr><td>1</td><td>2</td></tr></table>"}}});
-    json cur = json::array(
-        {{{"type", "table"},
-          {"bbox", {0.1, 0.05, 0.9, 0.3}},
-          {"content", "<table><tr><th>a | b</th><th>c</th></tr><tr><td>3</td><td>4 &amp; 5</td></tr></table>"}}});
+                      {"content", "<table><tr><td>A</td><td>C</td></tr><tr><td>1</td><td>2</td></tr></table>"}}});
+    json cur =
+        json::array({{{"type", "table"},
+                      {"bbox", {0.1, 0.05, 0.9, 0.3}},
+                      {"content", "<table><tr><td>a</td><td>c</td></tr><tr><td>3</td><td>4</td></tr></table>"}}});
     const TableJoin join = join_continued_table(prev, cur);
     EXPECT(join.joined && cur.empty());
-    EXPECT(join.joined_pipe_table == "| A \\| B | C |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 & 5 |");
+    EXPECT(last_table_rows(prev).size() == 3 && last_table_rows(prev)[2][1] == "4");
+    EXPECT(prev[0]["bbox"][1] == 0.05 && prev[0]["bbox"][3] == 0.9);
 }
 
 }  // namespace
@@ -94,7 +82,6 @@ int main(int argc, char** argv) {
     g_vectors = argc > 1 ? argv[1] : ".";
     return tona::test::run("client_ocr_join", [] {
         test_vectors();
-        test_joined_markdown();
-        test_pipe_table_of_join();
+        test_joined_blocks();
     });
 }
