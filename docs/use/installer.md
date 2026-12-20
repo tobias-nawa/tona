@@ -9,7 +9,7 @@ When your hardware is ready, setup opens directly on step 1 with a one-line hard
 | Step | What it asks | Pre-filled |
 |---|---|---|
 | 1. Languages & Coding | spoken languages (`English`, `Deutsch`, `Français`, `Español`, `Italiano`, plus `+ More` for global languages), optional coding languages (`Python`, `JS / TS`, `Rust`, `Go`, `C#`, `None`; only languages with a Tona coding test) and the optional `Knowledge` row (general questions and research) | English plus OS locale; coding on with the one recommended model and no language ticked (`None` turns coding off), Knowledge off |
-| 2. Recommended | one table per chosen task (coding on a first run, knowledge when ticked on the first page or named) and one for audio to text, each with the models that fit the machine: tick, name, `Recommended`, download size, speed; a model that two chosen tables offer has one tick and says "also in Knowledge" or "also in Coding"; speaker labels as a row under the audio table, ticked from the start together with the recommended audio model; the focused model's maker, license and Tona test result per language below | for each chosen language the model with the best score |
+| 2. Recommended | one table per chosen task (coding on a first run, knowledge when ticked on the first page or named) one for audio to text, and one for reading scanned documents (ticked from the start on a first run and on a configuration that never offered it), each with the models that fit the machine: tick, name, `Recommended`, download size, speed; a model that two chosen tables offer has one tick and says "also in Knowledge" or "also in Coding"; speaker labels as a row under the audio table, ticked from the start together with the recommended audio model; the focused model's maker, license and Tona test result per language below | for each chosen language the model with the best score |
 
 ![Guided two-step setup](../images/installer-setup.png)
 
@@ -183,16 +183,16 @@ tona setup --print                                  # detect and recommend only
 
 | Option | Meaning |
 |---|---|
-| `--task LIST` | `coding`, `knowledge`, `transcription`; a coming task is a usage error (exit 6) |
+| `--task LIST` | `coding`, `knowledge`, `transcription`, `documents`; a coming task is a usage error (exit 6) |
 | `--lang LIST` | `python`, `typescript`, `javascript`, `rust`, `csharp`, `go`, `java`, `cpp`, `php`, `dart`, `bash` |
-| `--models LIST` | `inkling`, `ornith`, `qwen4`, `coder`, `ministral`, `bolt`, `bienenelfe`, `parakeet-ultra`, `cohere-transcribe-2.0` (card name or id); the tasks follow |
+| `--models LIST` | `inkling`, `ornith`, `qwen4`, `coder`, `ministral`, `bolt`, `bienenelfe`, `parakeet-ultra`, `cohere-transcribe-2.0`, `mineru-2.5-pro` (card name or id); the tasks follow |
 | `--priority P`, `--use U` | the answers of the Options step |
 | `--updates on\|off` | the question "Check for updates once a day?" on the last page (release; default on) |
 | `--json`, `--dry-run`, `--print` | change nothing; `--json` prints only the JSON |
 | `--backend NAME` | set up this backend instead of the one the hardware picks; `cpu` (processor only, for tests) has no model in a release |
 | `--no-launcher` | release: no desktop launcher for the Tona app (the Finish screen asks; without a screen it is added) |
 | `--no-service` | release: no service unit, login agent, or Windows HKCU `Run` entry (containers, CI) |
-| `--yes` | no questions; downloads exactly what is named, else the existing configuration, else the models the guided setup proposes on its first run (the one recommended coding model, plus audio to text with speaker labels; knowledge stays off until named) |
+| `--yes` | no questions; downloads exactly what is named, else the existing configuration, else the models the guided setup proposes on its first run (the one recommended coding model, plus audio to text with speaker labels and the document reader; knowledge stays off until named) |
 | `--help-dev` | the options for developers: `--repo`, `--release`, `--model-from`, `--dump-pages` (every page as text at 80 x 24) |
 
 Without a terminal the output is plain English text. A named choice without `--yes`, `--dry-run` or `--json` opens the
@@ -220,7 +220,7 @@ Schema 1: `hardware` (`class`, `class_exact`, `ram_bytes`, `disk_free_bytes`, `b
 
 ## Configuration
 
-The installer writes `TONA_MODELS` (the first model starts), `TONA_LANGS`, `TONA_USE`, `TONA_PRIORITY`, `TONA_SEQS`, `TONA_CTX` (the size auto resolved to), `TONA_CTX_AUTO` and the advanced
+The installer writes `TONA_MODELS` (the first model starts), `TONA_LANGS`, `TONA_DOCUMENTS` (`on` or `off`: whether the document reader is chosen; a file without the key comes from a setup that never offered it, so the reader is ticked, and a recorded `off` stays off), `TONA_USE`, `TONA_PRIORITY`, `TONA_SEQS`, `TONA_CTX` (the size auto resolved to), `TONA_CTX_AUTO` and the advanced
 settings to `work/tona.conf` (checkout) or `~/.config/tona/tona.conf` (release). Switching models is the client's job.
 
 ## Tests
