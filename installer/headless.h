@@ -27,6 +27,9 @@ std::string step_header(size_t index, size_t count, const Step& st);
 
 // Runs the steps in order and stops at the first failure; the failure line (to `err`) names the reason the step gave.
 int run_steps(const std::vector<Step>& st, const std::string& repo, std::FILE* err = stderr);
+// run_steps with Ctrl+C asking a running download to stop at its next chunk (the partial file stays); prints one line
+// about it when that was the reason the steps ended
+int run_steps_stoppable(const std::vector<Step>& st, const std::string& repo, std::FILE* err = stderr);
 
 // Prints the plan (text, or JSON with --json); with dry = false also runs it. Returns an exit code (core/exit_codes.h).
 int run_headless(const Options& o, const Target& t, bool dry);

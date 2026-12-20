@@ -3,6 +3,7 @@
 // The rig of the command tests: a checkout in a temporary folder, the status fixture of the data folder, fake services
 #pragma once
 
+#include <csignal>
 #include <filesystem>
 #include <functional>
 #include <sstream>
@@ -23,10 +24,12 @@ struct FakeControl : Control {
     std::string start() override { return calls.emplace_back("start"), ""; }
     std::string stop() override { return calls.emplace_back("stop"), ""; }
     std::string restart() override { return calls.emplace_back("restart"), ""; }
-    std::string download_error;  // what the next download returns
+    std::string download_error;      // what the next download returns
+    int signal_during_download = 0;  // a signal the user sends while it runs (Ctrl+C)
     std::string download(const std::string& id, const std::string& drafter, const LineFn& line) override {
         calls.push_back("download " + id + " " + drafter);
         line("fetching " + id + " 50 %");
+        if (signal_during_download) std::raise(signal_during_download);
         return download_error;
     }
     std::string remove(const std::string& id) override { return calls.push_back("remove " + id), ""; }

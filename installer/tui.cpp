@@ -436,7 +436,11 @@ int Wizard::run() {
         while (!wake.wait_for(lk, disk_every_, [&] { return done; }))
             if (disk_watch_) screen_.PostEvent(Event::Custom);
     });
+    download_stop() = false;
     screen_.Loop(ui_component);
+    // Ctrl+C in the middle of a download: end it at the next chunk instead of waiting for the whole transfer
+    const bool stopped = installing_ && !finished_;
+    if (stopped) download_stop() = true;
     {
         const std::lock_guard lk(mu);
         done = true;
@@ -445,6 +449,7 @@ int Wizard::run() {
     ticker.join();
     if (worker_.joinable()) worker_.join();
     if (!exit_message().empty()) std::puts(exit_message().c_str());
+    if (stopped) std::fputs(download_stopped_text().c_str(), stdout);
     return exit_code();
 }
 
