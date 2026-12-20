@@ -183,7 +183,8 @@ std::string download_rest(const ModelSource& src, const std::string& url, const 
         },
         [&](uint64_t so_far) {
             report_progress({Phase::Download, tot.dl_base + have + so_far, tot.dl_total});
-            const int pct = static_cast<int>((have + so_far) * 50 / f.size);  // a line per 2 %
+            // a line per 10 % (the first and the last included): the log stays readable; the bar shows the rest
+            const int pct = static_cast<int>((have + so_far) * 10 / f.size);
             if (pct == shown) return;
             shown = pct;
             out(std::format("  {}: {} / {}", tot.label, size_text(static_cast<double>(have + so_far)),
