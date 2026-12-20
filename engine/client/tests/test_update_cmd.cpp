@@ -69,6 +69,17 @@ int count_occurrences(const std::string& text, const std::string& needle) {
     return n;
 }
 
+// #1498: a build without a published release answers 404: a plain sentence, the address on a line of its own
+void test_missing_release_is_plain() {
+    Rig rig("cmd-update-404");
+    const auto u = rig.updater();  // nothing is served: the signature is a 404
+    EXPECT(rig.run(*u, {}, true) == tona::client::kExitFailed);
+    const std::string err = rig.err.str();
+    const std::string first = err.substr(0, err.find('\n') + 1);
+    EXPECT(first == "tona: No update information found.\n" && !has(first, "update check:") && !has(first, "HTTP"));
+    EXPECT(has(err, "  signature download failed (") && has(err, "HTTP 404") && rig.asked.empty());
+}
+
 void test_a_checkout_has_no_update() {
     Rig rig("cmd-update-source");
     rig.server.serve_latest(make_release("0.3.0", 3));
@@ -247,6 +258,7 @@ int main() {
     if (skip_as_root("update_cmd")) return 0;
     return run("update_cmd", [] {
         test_a_checkout_has_no_update();
+        test_missing_release_is_plain();
         test_up_to_date_changes_nothing();
         test_shows_asks_installs_and_restarts();
         test_yes_needs_no_terminal();
