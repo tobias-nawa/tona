@@ -211,6 +211,8 @@ int run_release(const Env& env, const std::string& action, std::ostream& out) {
 
 StartWatch& start_watch() { return g_watch; }
 
+int report_server_start(const Env& env, std::ostream& out) { return report_start(env, out); }
+
 bool is_service_command(const std::string& word) { return word == "start" || word == "stop" || word == "restart"; }
 
 int run_autostart_command(const Env& env, const std::string& arg, std::ostream& out, std::ostream& err) {
