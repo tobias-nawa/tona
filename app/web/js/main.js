@@ -29,6 +29,7 @@ import { ThinkingControl } from "./thinking-control.js";
 import { Todos } from "./todos.js";
 import { leaveGuard, warnOnUnload } from "./unsaved-guard.js";
 import { UpdateBanner } from "./update-banner.js";
+import { UrlRoute } from "./url-route.js";
 
 const $ = (id) => document.getElementById(id);
 const KIND_TO_SECTION = { note: "notes", chat: "chats", document: "documents", source: "sources" };
@@ -166,6 +167,12 @@ const models = new ModelSwitcher({
 });
 const updateBanner = new UpdateBanner();
 const settingsPanels = new SettingsPanels();
+
+const urlRoute = new UrlRoute({
+  router,
+  ids: { chats: () => current, notes: () => notes.page?.path, documents: () => docs.selected?.id, sources: () => sources.selected },
+  close: { notes: async () => ((await notes.settle()) ? notes.clear() : null) },
+});
 
 function activateOverlay(section, { remember = false, keepCanvas = false, keepBatch = false } = {}) {
   cancelPendingOpenChat();
@@ -471,6 +478,7 @@ async function start() {
     chatsErr = err?.message || t("error.load_chats");
   }
   newChat();
+  await urlRoute.start();
   if (chatsErr) view.notice(chatsErr);
   showOnboarding(i18nState, () => $("input")?.focus());
   if (!pairedDevice) {
