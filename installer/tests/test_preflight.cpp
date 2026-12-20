@@ -339,6 +339,33 @@ void test_ram_and_gpu_access_rules() {
     EXPECT(!in::hardware_support(none, nullptr, in::match_hw_class(none)).detail.contains("backend"));
 }
 
+// A busy card is named; a card too small for the model keeps the plain limit sentence; no card has no numbers to name
+void test_vram_limit_note() {
+    in::Gpu g;
+    g.vram_total = static_cast<int64_t>(16e9), g.vram_used = static_cast<int64_t>(12e9);
+    const std::string busy_text = in::vram_limit_note(&g, 3.0, 8.0);
+    EXPECT(busy_text.starts_with(in::kBusyCardPrefix));
+    EXPECT(busy_text.contains("(12.0 GB of 15 GB used)"));
+    in::Gpu small;
+    small.vram_total = static_cast<int64_t>(6e9), small.vram_used = static_cast<int64_t>(1e9);
+    EXPECT(in::vram_limit_note(&small, 4.0, 8.0).starts_with("VRAM limit 4.0 GB too small"));
+    EXPECT(in::vram_limit_note(nullptr, 4.0, 8.0).starts_with("VRAM limit"));
+    // the dry-run says it too: the plan of a busy card carries the sentence as an error
+    in::Hardware busy = linux_amd_pc(32.0, 16);
+    busy.gpus[0].vram_used = static_cast<int64_t>(13e9);
+    const in::Module* mod = in::find_module(busy);
+    in::Settings st;
+    st.vram_gb = 2.0;
+    const in::PlanDoc plan = in::make_plan(busy, mod, {}, st, false, "models");
+    bool named = false;
+    for (const in::Note& n : plan.notes) named |= n.warn && n.text.starts_with(in::kBusyCardPrefix);
+    EXPECT(mod && named);
+    // an idle desktop (a few hundred MB) is not "another program"
+    in::Gpu idle;
+    idle.vram_total = static_cast<int64_t>(16e9), idle.vram_used = static_cast<int64_t>(2e8);
+    EXPECT(in::vram_limit_note(&idle, 3.0, 8.0).starts_with("VRAM limit"));
+}
+
 int main() {
     return run("preflight", [] {
         test_support_levels();
@@ -351,6 +378,7 @@ int main() {
         test_multi_drafter_steps();
         test_audit_3a_cases();
         test_ram_and_gpu_access_rules();
+        test_vram_limit_note();
         return 0;
     });
 }

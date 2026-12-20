@@ -71,6 +71,18 @@ void test_no_gpu() {
     EXPECT(s.wizard().done());
 }
 
+// Other programs hold the card's memory: the page says so and names the numbers, not only a VRAM limit
+void test_busy_card_is_named() {
+    in::Hardware h = amd_pc();
+    h.gpus[0].vram_used = static_cast<int64_t>(14e9);
+    Session s(h);
+    SEE(s, "The graphics card is in use by another program (14.0 GB of ");
+    SEE(s, "GB used)");
+    SEE(s, "close that program");
+    NOT_SEE(s, "VRAM limit");
+    SEE(s, " low");  // the "In use" row agrees
+}
+
 // The header never says "3 / 2" or "1 / 1"
 void test_page_counter() {
     const in::Selection sel = in::default_selection("pc-16gb-vram-64gb-ram");
@@ -87,6 +99,7 @@ int main() {
         test_hardware_warning_shows_machine_page();
         test_no_gpu_access_stops_enter();
         test_no_gpu();
+        test_busy_card_is_named();
         test_page_counter();
         return 0;
     });

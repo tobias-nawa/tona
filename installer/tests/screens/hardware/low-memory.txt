@@ -15,7 +15,7 @@ Preflight
 ✓ GPU access    /dev/kfd readable
 ✓ Local port    port 8662 free
 · below 20 GB RAM the model is read from the drive while it answers: much slower (measured from 20 GB)
-! RAM limit above installed RAM minus 2 GB: the system gets no room
+! The RAM limit is too high: tona keeps 2 GB of memory for the system.
 
 
 

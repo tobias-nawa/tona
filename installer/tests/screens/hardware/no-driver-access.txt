@@ -7,7 +7,7 @@ Processor       AMD Ryzen 9 9950X · 16 cores                   ok
 Memory          60 GB                                          ok
 Free disk       500.0 GB under ~/root/models                   ok
 In use          1.6 GB by other programs, 15.5 GB free now     ok
-Your class      PC, 16 GB VRAM, 64 GB RAM
+Model class     PC, 16 GB VRAM, 64 GB RAM
 
 Preflight
 ✓ GPU & driver  AMD gfx1200 (supported)

@@ -113,7 +113,7 @@ Elements Wizard::machine_rows() {
         // "Room" is the card's free memory now; a VRAM limit the model cannot start with is not "ok" beside it
         bool too_small = false;
         for (const Note& n : st_.module ? st_.module->check(h, s()) : std::vector<Note>{})
-            too_small |= n.warn && n.text.starts_with("VRAM limit");
+            too_small |= n.warn && (n.text.starts_with("VRAM limit") || n.text.starts_with(kBusyCardPrefix));
         const double free_gb = static_cast<double>(std::max<int64_t>(0, g->vram_total - g->vram_used)) / 1e9;
         l.push_back(machine_row("In use",
                                 std::format("{:.1f} GB by other programs, {:.1f} GB free now",
@@ -167,10 +167,10 @@ Element Wizard::machine_body() {
     for (Element& r : machine_rows()) l.push_back(std::move(r));
     const Hardware& h = st_.h;
     if (const offer::HwClass* c = offer::find_hw_class(st_.match.cls)) {
-        l.push_back(
-            hbox({ui::plain(ui::pad("Your class", 16)), ui::title(class_title(*c, st_.match.exact, h.os == "macos"))}));
+        l.push_back(hbox(
+            {ui::plain(ui::pad("Model class", 16)), ui::title(class_title(*c, st_.match.exact, h.os == "macos"))}));
     } else if (st_.match.no_gpu) {
-        l.push_back(hbox({ui::plain(ui::pad("Your class", 16)), ui::title("none, no GPU with a known memory size")}));
+        l.push_back(hbox({ui::plain(ui::pad("Model class", 16)), ui::title("none, no GPU with a known memory size")}));
     }
     l.push_back(ui::blank());
     if (st_.unfinished) l.push_back(ui::warn(kUnfinishedNote));

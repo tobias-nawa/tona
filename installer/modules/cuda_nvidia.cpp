@@ -158,17 +158,14 @@ public:
         if (!h.avx2) n.push_back({true, "this CPU has no AVX2 (x86-64-v3 required): " + h.cpu});
         const auto& mem = model_memory_of(s);
         const double need = std::min(kMinVramGb + std::max(0, s.seqs - 1) * mem.vram_seq_gb, mem.vram_min_gb(s.seqs));
-        if (g && s.vram_gb < need)
-            n.push_back(
-                {true, std::format("VRAM limit {:.1f} GB too small, at least {:.1f} GB needed", s.vram_gb, need)});
+        if (g && s.vram_gb < need) n.push_back({true, vram_limit_note(g, s.vram_gb, need)});
         if (mem.experts_gb > 0 && s.ram_gb < 20)
             n.push_back({false, "below 20 GB RAM the model is read from the drive while it answers: much slower"});
         else if (mem.experts_gb > 0 && s.ram_gb < mem.pin_all_gb())
             n.push_back({false, std::format("below a RAM limit of ~{:.0f} GB part of the model is read from the drive: "
                                             "slower",
                                             mem.pin_all_gb())});
-        if (s.ram_gb * GB > h.ram_total - 2 * GB)
-            n.push_back({true, "RAM limit above installed RAM minus 2 GB: the system gets no room"});
+        if (s.ram_gb * GB > h.ram_total - 2 * GB) n.push_back({true, kRamForSystemNote});
         return n;
     }
 

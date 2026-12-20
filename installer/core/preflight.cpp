@@ -113,6 +113,19 @@ std::string gpu_access_fix(const Hardware& h, const Module* module) {
     return h.wsl ? kDxgFix : kKfdFix;
 }
 
+std::string vram_limit_note(const Gpu* g, double limit_gb, double need_gb) {
+    if (g) {
+        const double total = static_cast<double>(g->vram_total) / 1e9, used = static_cast<double>(g->vram_used) / 1e9;
+        // Busy: other programs hold memory (the desktop alone holds a few hundred MB) and the idle card would do
+        if (used > 0.3 && total >= need_gb)
+            return std::format(
+                "{} by another program ({:.1f} GB of {:.0f} GB used). The model needs {:.1f} GB: close "
+                "that program, then run tona setup again.",
+                kBusyCardPrefix, used, nominal_vram_gb(static_cast<uint64_t>(g->vram_total)), need_gb);
+    }
+    return std::format("VRAM limit {:.1f} GB too small, at least {:.1f} GB needed", limit_gb, need_gb);
+}
+
 bool enough_ram(const Hardware& h) { return nominal_ram_gb(h) >= kMinRamGb; }
 
 std::vector<PreflightItem> preflight_checks(const PreflightInput& in) {

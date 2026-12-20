@@ -229,7 +229,7 @@ void test_mac_machine() {
     const std::string dump = w.dump_all();
     const std::string machine = page(dump, "Hardware");
     EXPECT(machine.contains("Apple M1 Max") && !machine.contains("Apple Apple"));
-    EXPECT(machine.contains("Your class") && machine.contains("Mac, 64 GB") && !machine.contains("none of Tona's"));
+    EXPECT(machine.contains("Model class") && machine.contains("Mac, 64 GB") && !machine.contains("none of Tona's"));
     EXPECT(dump.contains("Ornith") && dump.contains("Nemotron 3.5 Bolt 74B"));
     const std::string options = page(dump, "Options (o)");
     EXPECT(options.contains("Start at login") && options.contains("Unload when idle"));

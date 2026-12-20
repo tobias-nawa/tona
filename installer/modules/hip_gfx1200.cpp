@@ -300,12 +300,9 @@ public:
         check_gpu_access(h, n);
         const auto& mem = model_memory_of(s);
         const double need = std::min(kMinVramGb + std::max(0, s.seqs - 1) * mem.vram_seq_gb, mem.vram_min_gb(s.seqs));
-        if (s.vram_gb < need)
-            n.push_back(
-                {true, std::format("VRAM limit {:.1f} GB too small, at least {:.1f} GB needed", s.vram_gb, need)});
+        if (s.vram_gb < need) n.push_back({true, vram_limit_note(pick(h), s.vram_gb, need)});
         check_experts(h, s, mem, n);
-        if (s.ram_gb * GB > h.ram_total - 2 * GB)
-            n.push_back({true, "RAM limit above installed RAM minus 2 GB: the system gets no room"});
+        if (s.ram_gb * GB > h.ram_total - 2 * GB) n.push_back({true, kRamForSystemNote});
         return n;
     }
 

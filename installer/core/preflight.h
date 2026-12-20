@@ -30,6 +30,14 @@ SupportNotice hardware_support(const Hardware& h, const Module* module, const Hw
 inline constexpr const char* kKfdFix = "run sudo usermod -aG render $USER, then log out and in again";
 inline constexpr const char* kDxgFix = "run wsl --update and install the latest Windows GPU driver";
 
+// The note for a VRAM limit below what the model needs. When the card would hold the model idle and other programs use
+// its memory, it says so ("The graphics card is in use by another program (X GB of Y GB used)") instead of only naming
+// the limit. `g` may be null (no card: the plain limit sentence).
+inline constexpr const char* kBusyCardPrefix = "The graphics card is in use";
+std::string vram_limit_note(const Gpu* g, double limit_gb, double need_gb);
+// The note for a RAM limit that leaves the system no room
+inline constexpr const char* kRamForSystemNote = "The RAM limit is too high: tona keeps 2 GB of memory for the system.";
+
 struct PreflightItem {
     std::string label;
     std::string detail;
