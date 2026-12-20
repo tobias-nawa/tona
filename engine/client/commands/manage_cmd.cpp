@@ -2,10 +2,6 @@
 // SPDX-License-Identifier: MIT
 #include "client/commands/manage_cmd.h"
 
-#ifndef _WIN32
-#include <unistd.h>
-#endif
-
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -43,6 +39,15 @@ fs::path normalize_path(const fs::path& p) {
     return n;
 }
 
+// Windows paths do not differ by case ("C:\\" and "c:\\", the image name of a process and the folder it lives in)
+bool same_component(const fs::path& a, const fs::path& b) {
+#ifdef _WIN32
+    return _wcsicmp(a.c_str(), b.c_str()) == 0;
+#else
+    return a == b;
+#endif
+}
+
 bool path_inside_root(const fs::path& candidate, const fs::path& root) {
     if (candidate.empty() || root.empty()) return false;
     const fs::path nc = normalize_path(candidate);
@@ -50,7 +55,7 @@ bool path_inside_root(const fs::path& candidate, const fs::path& root) {
     auto rit = nr.begin();
     auto cit = nc.begin();
     for (; rit != nr.end(); ++rit, ++cit) {
-        if (cit == nc.end() || *cit != *rit) return false;
+        if (cit == nc.end() || !same_component(*cit, *rit)) return false;
     }
     return true;
 }
@@ -156,28 +161,33 @@ bool stop_for_uninstall(const Env& env, Control& control, Io& io) {
     return true;
 }
 
-// tona-app and tona-agent keep no pid file and run from the files that uninstall deletes: a program left running would
-// keep answering on its port without its files. On Windows the agent is ended by set_agent_autostart; the app is ended
-// by name. Elsewhere the processes of that name are ended only when their executable lies inside this installation.
-void stop_companions(const Env& env, std::ostream& out) {
+// Ids of the processes of `name` ("tona-app"), without this one
+std::vector<uint32_t> companion_pids(const char* name) {
+    std::vector<uint32_t> pids;
 #ifdef _WIN32
-    (void)env;
-    if (const auto tk = install::win_system_exe("taskkill.exe"))
-        if (install::run_process({*tk, "/F", "/IM", "tona-app.exe"}).status == 0) out << "app: stopped\n";
+    const uint32_t self = install::current_pid();
+    for (const uint32_t pid : install::process_ids_named(std::string(name) + ".exe"))
+        if (pid != self) pids.push_back(pid);
 #else
+    const uint32_t self = install::current_pid();
+    install::run_process({"pgrep", "-x", name}, [&](const std::string& l) {
+        if (const long v = std::strtol(l.c_str(), nullptr, 10); v > 0 && static_cast<uint32_t>(v) != self)
+            pids.push_back(static_cast<uint32_t>(v));
+    });
+#endif
+    return pids;
+}
+
+// tona-app and tona-agent keep no pid file and run from the files that uninstall deletes: a program left running would
+// keep answering on its port without its files (and on Windows keeps its exe from being removed). "tona" is the
+// `tona app` wrapper and any other tona of this installation that waits on them. Only processes whose executable lies
+// inside this installation are ended, and never this process.
+void stop_companions(const Env& env, std::ostream& out) {
     constexpr int kStopWaitMs = 5000;
     std::error_code ec;
     const fs::path root = fs::weakly_canonical(fs::path(env.root), ec);
-    // "tona" is the `tona app` wrapper (and any other tona of this installation) that waits on tona-app: it would
-    // outlive the app and keep the installation's files open. This process is one of them and stays.
-    const auto self = static_cast<uint32_t>(::getpid());
     for (const char* name : {"tona-app", "tona-agent", "tona"}) {
-        std::vector<uint32_t> pids;
-        install::run_process({"pgrep", "-x", name}, [&](const std::string& l) {
-            if (const long v = std::strtol(l.c_str(), nullptr, 10); v > 0 && static_cast<uint32_t>(v) != self)
-                pids.push_back(static_cast<uint32_t>(v));
-        });
-        for (const uint32_t pid : pids) {
+        for (const uint32_t pid : companion_pids(name)) {
             const std::string exe = install::process_path(pid);
             if (exe.empty() || !path_inside_root(fs::path(exe), root)) continue;
             if (install::terminate_process(pid, kStopWaitMs))
@@ -186,7 +196,6 @@ void stop_companions(const Env& env, std::ostream& out) {
                 out << name << ": could not end process " << pid << "\n";
         }
     }
-#endif
 }
 
 // Guard against deleting filesystem root, home, install root, or shared config/state parents if TONA_MODELS_DIR was
@@ -404,6 +413,8 @@ void print_uninstall_summary(const Env& env, const fs::path& root, bool models, 
 }
 
 }  // namespace
+
+void end_installation_programs(const Env& env, std::ostream& out) { stop_companions(env, out); }
 
 int run_uninstall(const Env& env, Control& control, const std::vector<std::string>& args_in, Io& io) {
     std::vector<std::string> args = args_in;
