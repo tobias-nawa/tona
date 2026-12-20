@@ -48,12 +48,6 @@ std::string id_after(const std::string& title, const std::string& prefix) {
     return id;
 }
 
-// "/home/me/.local/bin" as "~/.local/bin"
-std::string short_path(const std::string& path) {
-    const std::string h = home();
-    return !h.empty() && path.starts_with(h + "/") ? "~" + path.substr(h.size()) : path;
-}
-
 std::string model_label(const std::string& id, bool with_size) {
     const offer::ModelCard* c = offer::model_card(id);
     if (!c) return id;
