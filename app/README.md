@@ -36,7 +36,7 @@ Every view has an address in the part after `#`: `#/chat/<id>` (`#/chat` is a ne
 
 ## Search
 
-Press Ctrl+K (Cmd+K on a Mac) or click Search to find any word, phrase, or code identifier across all your notes and chats as you type. Deleted notes and chats are scrubbed from the search index immediately so removed text does not linger on disk.
+Press Ctrl+K (Cmd+K on a Mac) or click Search to find any word, phrase, or code identifier across all your notes and chats as you type. Deleted notes and chats are scrubbed from the search index immediately so removed text does not linger on disk. A word of five or more letters with one wrong, missing, extra, or swapped letter still finds its page (German spellings with ss, ae, oe, and ue match the letters with sharp s and diaeresis), and results show plain text without Markdown marks. The search field above the notes list matches page names and the words inside pages the same way.
 
 Technical details: one local SQLite index (`<data-dir>/index.db`, mode 0600, `secure_delete` on):
 
