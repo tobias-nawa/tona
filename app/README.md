@@ -30,6 +30,10 @@ Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and
 | Engine | Start in the chat banner, Start and Stop in Settings; progress while the model loads; the output and the log tail when a start fails ([Engine control](#engine-control)) |
 | Settings | engine address and state, appearance (`System`, `Light`, `Dark`), forgetting of unused sources, sign out |
 
+## Addresses
+
+Every view has an address in the part after `#`: `#/chat/<id>` (`#/chat` is a new chat, `#/chats` the chat list), `#/notes/<page>`, `#/documents/<id>`, `#/sources/<id>`, `#/todos`, `#/scheduled`, `#/knowledge`, `#/settings`. Each view you open is a history entry, so Back and Forward step through your views and stay in the app. A reload or a saved link opens the same view. On a wide screen an address without an item (`#/notes`) shows the view with no page open, and an address always names what the screen shows; on the phone the list and the open item are separate entries. An answer that was running when you reloaded is shown as far as it was stored, marked as stopped.
+
 ## Several tabs
 
 Tabs of one session follow each other. A change in one tab (chats, notes, to-dos, scheduled items, documents, sources, settings) is announced to the other tabs on a `BroadcastChannel` that carries only the area name, and each tab reads that area again after 0.2 s. A tab that was hidden for more than 3 s also reads the chat list and its open area when it is shown again. Settings are not read again while you are typing in them; an open note with unsaved text keeps your text.

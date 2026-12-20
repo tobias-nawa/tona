@@ -134,12 +134,13 @@ Example: tona cache status
     {"opencode", ""},
     {"junie", ""},
     {"pi", ""},
-    {"update", R"(usage: tona update [--check] [--yes] [--rollback]
+    {"update", R"(usage: tona update [--check] [--yes] [--rollback] [--again]
 Looks for a new release, shows version and size, asks, installs and restarts the server. It goes back by itself
 when the new version does not start.
   --check      only look
   --yes        install without asking
   --rollback   go back to the previous version
+  --again      install the release you went back from (it is not offered again by itself)
 Example: tona update --check
 )"},
     {"autostart", R"(usage: tona autostart on|off|status

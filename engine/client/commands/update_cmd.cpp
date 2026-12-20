@@ -79,10 +79,22 @@ int roll_back(update::Updater& u, bool yes, Io& io, std::chrono::milliseconds po
     return finish(u, io);
 }
 
+// `--again`: the release the user went back from, taken on purpose
+int install_again(update::Updater& u, bool yes, Io& io, std::chrono::milliseconds poll) {
+    const UpdateView v = u.view();
+    if (v.rolled_back.empty()) return *io.out << "No rolled-back release to take again\n", kExitOk;
+    int code = kExitOk;
+    if (!confirmed(io, yes, "Install " + v.rolled_back + " again and restart the server?", code)) return code;
+    u.install_again();
+    Progress progress(u, *io.out);
+    wait_idle(u, poll, std::ref(progress));
+    return finish(u, io);
+}
+
 }  // namespace
 
 int run_update(update::Updater& u, const std::vector<std::string>& args, Io& io, std::chrono::milliseconds poll) {
-    bool yes = false, rollback = false, check_only = false;
+    bool yes = false, rollback = false, check_only = false, again = false;
     for (const std::string& a : args) {
         if (a == "--yes")
             yes = true;
@@ -90,6 +102,8 @@ int run_update(update::Updater& u, const std::vector<std::string>& args, Io& io,
             check_only = true;
         else if (a == "--rollback")
             rollback = true;
+        else if (a == "--again")
+            again = true;
         else
             return usage_error(*io.err, "update", "unexpected argument '" + a + "'");
     }
@@ -103,6 +117,8 @@ int run_update(update::Updater& u, const std::vector<std::string>& args, Io& io,
     wait_idle(u, poll);
     const UpdateView v = u.view();
     if (v.failed) return *io.err << "tona: " << v.message << "\n", kExitFailed;
+    if (again) return install_again(u, yes, io, poll);
+    if (!v.rolled_back.empty()) return *io.out << v.message << "\n", kExitOk;
     if (!v.available) return *io.out << "Up to date\n", kExitOk;
     *io.out << std::format("Version {} is available, {} MB{}\n", v.version, v.download_bytes / 1000000,
                            v.security ? " (security update)" : "")

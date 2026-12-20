@@ -39,6 +39,7 @@ from theme_views import THEME
 from thinking_views import THINKING
 from todos_views import TODOS
 from ux_polish_views import UX_POLISH
+from view_urls_views import VIEW_URLS
 from web_search_views import WEB_SEARCH
 
 WAIT = 15000  # ms: a view that does not appear in this time is broken
@@ -471,6 +472,7 @@ ALL = [
     *KNOWLEDGE,
     *UX_POLISH,
     *TAB_SYNC,
+    *VIEW_URLS,
     *COMPOSER,
     *PICKER,
     *ANSWER_STATE,

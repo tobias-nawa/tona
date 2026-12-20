@@ -38,12 +38,10 @@ Wizard::Wizard(Start start, Options opts, Target target)
         drafter_custom_ = !s().model.empty() && s().drafter != default_drafter(s().model, s()) &&
                           (s().drafter == "none" || !drafter_entry_id(s().drafter, s().model).empty());
     }
-    // Fresh wizard start with no CLI language/model flags: start Step 1 with coding = None (optional)
-    // and spoken languages pre-selected (English + system locale).
-    if (!opts_.names_something() && !st_.had_conf && st_.selection.languages.empty() &&
-        contains(st_.selection.tasks, "coding")) {
-        toggle_task(st_.selection, "coding", st_.match.budget);
-        if (st_.selection.knowledge_languages.empty()) st_.selection.knowledge_languages = {"en"};
+    // A fresh start with nothing named: the first-run selection of `tona setup --yes` (already applied by make_start,
+    // and applied here for a Start that was built by hand)
+    if (!opts_.names_something() && !st_.had_conf) {
+        st_.selection = guided_defaults(std::move(st_.selection), st_.match.budget);
         sync_selection_settings();
     }
     probe_running_server();
@@ -115,6 +113,8 @@ Element Wizard::body() {
             return policy_body();
         case View::Failed:
             return failed_body();
+        case View::Plan:
+            return plan_body();
         case View::Pages:
             break;
     }
@@ -171,7 +171,7 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
         {{"↑↓", "move"}, {"Space", "toggle"}, {"/", "search"}, {"s", "sort"}, {"i", "details"}, {"Esc", "done"}},
         {{"", "type to search"}, {"↑↓", "choose"}, {"Enter", "keep"}, {"Esc", "clear"}},
         {{"↑↓", "row"}, {"←→/Space", "change"}, {"e", "more"}, {"Esc", "back"}},
-        {{"Enter", "install"}, {"Space", "tick"}, {"↑↓", "move"}, {"o", "options"}, {"Esc", "back"}},
+        {{"Enter", "install"}, {"Space", "tick"}, {"↑↓", "move"}, {"o", "options"}, {"w", "steps"}, {"Esc", "back"}},
         {{"l", "log"}, {"Ctrl+C", "stops now; finished downloads stay, the next run goes on"}},
         {{"Enter", "finish"}, {"k", "key"}, {"l", "log"}},
         {{"Enter/q", "quit"}, {"l", "log"}, {"?", "help"}},
@@ -223,6 +223,9 @@ Element Wizard::keys_element() {
             break;
         case View::Details:
             k = details_overflow() > 0 ? kDetailsLong : kDetails;
+            break;
+        case View::Plan:
+            k = kDetails;
             break;
         case View::Advanced:
             k = kAdvanced;
@@ -345,13 +348,20 @@ bool Wizard::key_common(const Event& e) {
             message_ = "Still running. Ctrl+C stops now; finished downloads stay, the next run goes on.";
             return true;
         }
-        leave();
+        quit();
         return true;
     }
     return false;
 }
 
 // Keys of an overlay view
+bool Wizard::key_details(const Event& e) {
+    if (ui::is_back(e) || e == Event::Character('i')) view_ = before_details_, details_top_ = 0;
+    if (ui::is_up(e)) details_top_ = std::max(0, details_top_ - 1);
+    if (ui::is_down(e)) details_top_ = std::min(details_overflow(), details_top_ + 1);
+    return true;
+}
+
 bool Wizard::on_view_event(const Event& e) {
     switch (view_) {
         case View::Options:
@@ -367,9 +377,9 @@ bool Wizard::on_view_event(const Event& e) {
         case View::Failed:
             return key_failed(e);
         case View::Details:
-            if (ui::is_back(e) || e == Event::Character('i')) view_ = before_details_, details_top_ = 0;
-            if (ui::is_up(e)) details_top_ = std::max(0, details_top_ - 1);
-            if (ui::is_down(e)) details_top_ = std::min(details_overflow(), details_top_ + 1);
+            return key_details(e);
+        case View::Plan:
+            if (ui::is_back(e) || e == Event::Character('w')) view_ = View::Pages;
             return true;
         case View::Help:
         case View::Pages:
@@ -382,7 +392,7 @@ bool Wizard::on_event(const Event& e) {
     sync_view();
     if (e == Event::Custom) return true;  // a wake-up of the screen (progress, the free space), not a key
     const Dimensions d = Terminal::Size();
-    if (d.dimx < ui::kWidth || d.dimy < ui::kHeight) return e == Event::Character('q') ? (leave(), true) : true;
+    if (d.dimx < ui::kWidth || d.dimy < ui::kHeight) return e == Event::Character('q') ? (quit(), true) : true;
     if (editing_) return view_ == View::Advanced ? key_advanced(e) : key_options(e);
     if (searching()) return key_models(e);  // q and ? are text in the search field
     if (key_common(e)) return true;
@@ -421,7 +431,8 @@ int Wizard::run() {
     wake.notify_one();
     ticker.join();
     if (worker_.joinable()) worker_.join();
-    return result_;
+    if (!exit_message().empty()) std::puts(exit_message().c_str());
+    return exit_code();
 }
 
 }  // namespace tona::install

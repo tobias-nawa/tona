@@ -39,7 +39,7 @@ struct Run {
         write(target.conf_file, conf);
         write(in::unfinished_path(target), marker);
         in::FlowError err;
-        EXPECT(in::start_from_files(st, target, in::Options{}, true, err));
+        EXPECT(in::start_from_files(st, target, in::Options{}, err));
         w = std::make_unique<in::Wizard>(st, in::Options{}, target);
         in::PathEnv env;
         env.home = dir.path().string(), env.shell = "/bin/zsh", env.path = "/usr/bin";

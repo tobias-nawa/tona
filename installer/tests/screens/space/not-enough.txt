@@ -1,15 +1,15 @@
-Set up tona                                                                                            tona setup  3 / 3
+Set up tona                                                                                            tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Your models
 Not enough space:
-need 50.5 GB (download 45.5 GB + buffer 5.0 GB), free 30.0 GB.
+need 41.1 GB (download 36.1 GB + buffer 5.0 GB), free 30.0 GB.
 The buffer is room for conversations on the SSD.
 
 What you can do
-▸ Download only: Ornith 1.5 35B (21.7 GB), Cohere Transcribe 2.0 (2.4 GB), Nemotron 3 Diarization (0.1 GB), not now:
-  Bienenelfe 1.1 (21.3 GB)
-  Download only: Bienenelfe 1.1 (21.3 GB), Cohere Transcribe 2.0 (2.4 GB), Nemotron 3 Diarization (0.1 GB), not now:
+▸ Download only: Inkling 2 Mini (11.9 GB), Cohere Transcribe 2.0 (2.4 GB), Nemotron 3 Diarization (0.1 GB), not now:
   Ornith 1.5 35B (21.7 GB)
+  Download only: Ornith 1.5 35B (21.7 GB), Cohere Transcribe 2.0 (2.4 GB), Nemotron 3 Diarization (0.1 GB), not now:
+  Inkling 2 Mini (11.9 GB)
 
 Nothing is downloaded before it fits.
 

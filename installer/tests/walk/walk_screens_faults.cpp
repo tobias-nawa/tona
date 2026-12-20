@@ -15,7 +15,7 @@ Screen failing(const std::string& path, Net net, const std::vector<std::string>&
     return {path,
             [=](World& w) {
                 auto rig = std::make_unique<Rig>(w, pc_16gb(), net);
-                rig->keys("enter enter");
+                rig->keys("enter space down space enter");  // Ornith instead of Inkling: its terms would ask first
                 rig->finish();
                 if (!keys.empty()) rig->keys(keys).finish();
                 return rig;

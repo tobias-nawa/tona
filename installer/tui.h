@@ -70,7 +70,7 @@ std::string failed_choice_label(FailChoice c);
 std::string failed_files_sentence(FailureKind kind, bool bytes_kept);
 
 // What the screen shows besides the 2 main pages
-enum class View { Pages, Options, Details, Advanced, Help, NoGpu, NoSpace, Policy, Failed };
+enum class View { Pages, Options, Details, Advanced, Help, NoGpu, NoSpace, Policy, Failed, Plan };
 
 // One row of the model page: a model of a task table, or the speaker-label row (no `ranked`, no task)
 struct PickRow {
@@ -123,6 +123,9 @@ public:
     void wait_installed() {
         if (worker_.joinable()) worker_.join();
     }
+    // What run() returns, and what it prints when the user left before anything was installed
+    int exit_code() const { return left_early_ ? 1 : result_.load(); }
+    std::string exit_message() const { return left_early_ ? "Nothing was installed." : ""; }
     bool done() const { return exited_; }  // the user left: q, Esc on the last stop, Enter after the run
     std::string screen_text() {
         sync_view();  // the installation thread cannot change the view itself
@@ -172,12 +175,14 @@ private:
     ftxui::Elements preflight_rows() const;
     ftxui::Element tasks_body();
     ftxui::Elements plan_rows() const;
+    ftxui::Element plan_body() const;
     ftxui::Elements details_rows() const;
     int details_overflow() const;
     ftxui::Element details_body() const;
     // speed of a model on this machine under the current settings; hi == 0 without a backend module
     Estimate model_estimate(const std::string& id) const;
     bool key_tasks(const ftxui::Event& e);
+    bool key_details(const ftxui::Event& e);
 
     // shared model helpers and legacy list view (tui_models.cpp)
     ftxui::Element models_body();
@@ -208,6 +213,7 @@ private:
     ftxui::Elements pick_lines(const PickPage& page, int name_w, int speed_w, std::vector<int>& hits, int& focus_line);
     ftxui::Elements pick_notes() const;
     ftxui::Element pick_header(const std::string& task, int name_w, int speed_w) const;
+    std::string also_in(const PickRow& r) const;
     ftxui::Element pick_row(const PickRow& r, bool here, int name_w, int speed_w) const;
     ftxui::Elements pick_detail(const PickRow& r, int width) const;
     ftxui::Element pick_download_line() const;
@@ -244,6 +250,8 @@ private:
     // navigation and events (tui.cpp)
     bool on_event(const ftxui::Event& e);
     void leave() { exited_ = true, screen_.Exit(); }
+    // q or a screen too small for the pages: before the installation started nothing was installed
+    void quit() { left_early_ = !installing_, leave(); }
     bool key_common(const ftxui::Event& e);
     bool on_view_event(const ftxui::Event& e);
     void enter_page(Page p);
@@ -293,10 +301,11 @@ private:
     bool key_finish(const ftxui::Event& e);
     void apply_finish();
 
+    enum class FinishKind { Path, Launcher, Updates };
     struct FinishRow {
         std::string label, note;
         bool on = true;
-        bool path = false;  // the PATH row, else the update checks
+        FinishKind kind = FinishKind::Updates;
     };
 
     struct PolicyPrompt {
@@ -374,6 +383,7 @@ private:
     bool installing_ = false;
     std::atomic<bool> finished_ = false;
     bool has_progress_ = false;  // a step reports numbers (guarded by log_mu_)
+    bool left_early_ = false;    // q before the installation started: exit code 1
     bool exited_ = false;        // screen_.Exit() was asked (a screen that never ran cannot say so)
     bool interactive_ = false;   // true only when running on an interactive TTY (Wizard::run)
     DiskProbe disk_probe_;
