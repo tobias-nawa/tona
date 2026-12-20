@@ -23,14 +23,14 @@ void test_log_view_text() {
         l(std::string(kLong));
         return 1;
     });
-    s.keys("enter enter");
+    s.keys("enter space enter");  // Inkling off: its terms would ask for a licence page first
     s.wizard().wait_installed();
     SEE(s, "Stopped, see the log (l). After fixing it, run tona setup again.");
     s.keys("l");
     NOT_SEE(s, "…");
     NOT_SEE(s, "see the log");
     SEE(s, "n.minisig): server answered");  // the long address is wrapped at the edge, not cut
-    SEE(s, "and nothing more");
+    SEE(s, "nothing more");
 }
 
 // The advice under a stopped installation fits the step that failed
@@ -66,7 +66,7 @@ void test_stop_text_on_page() {
         l("Nothing installed: tona-server: hash does not match the manifest");
         return 1;
     });
-    s.keys("enter enter");
+    s.keys("enter space enter");  // Inkling off: its terms would ask for a licence page first
     s.wizard().wait_installed();
     SEE(s, "Nothing was installed: the download did not match");
     NOT_SEE(s, "After fixing it");

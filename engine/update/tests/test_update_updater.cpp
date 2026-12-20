@@ -190,6 +190,25 @@ void test_roll_back_key() {
     EXPECT(!u->view().failed);
 }
 
+// #1504: after a rollback `previous` is the newer release; a second roll back must not go forward again
+void test_second_roll_back_says_nothing_to_roll_back_to() {
+    Rig rig("updater-rollback-twice");
+    for (const char* v : {"0.3.0", "0.4.0"}) {
+        fs::create_directories(rig.env.layout.version(v));
+        up::activate_version(rig.env.layout, v);
+    }
+#ifndef _WIN32
+    ::chmod(rig.env.layout.root.c_str(), 0700);
+#endif
+    auto u = rig.make();
+    u->roll_back();
+    EXPECT(wait_until([&] { return rig.restarts == 1 && idle(*u); }));
+    u->roll_back();
+    EXPECT(wait_until([&] { return idle(*u) && u->view().failed; }));
+    EXPECT(u->view().message.contains("nothing to roll back to") && u->view().message.contains("0.4.0"));
+    EXPECT(up::linked_version(rig.env.layout, "current") == "0.3.0" && rig.restarts == 1);
+}
+
 void test_runs_from_release() {
     up::Layout l;
 #if defined(_WIN32)
@@ -444,6 +463,7 @@ int main() {
         test_failures_are_reported();
         test_install_failure_leaves_current();
         test_roll_back_key();
+        test_second_roll_back_says_nothing_to_roll_back_to();
         test_runs_from_release();
         test_base_url_rules();
         test_environment();

@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -21,7 +22,7 @@ import (
 )
 
 // schemaVersion is stored in PRAGMA user_version; a file with another version is deleted and built again.
-const schemaVersion = 1
+const schemaVersion = 2
 
 // defaultPurgeDelay coalesces bursts of Replace edits into one FTS5 optimize + WAL truncate.
 const defaultPurgeDelay = 1500 * time.Millisecond
@@ -58,6 +59,7 @@ CREATE TABLE docs(kind TEXT NOT NULL, src TEXT NOT NULL, ver TEXT NOT NULL, PRIM
 CREATE VIRTUAL TABLE tri USING fts5(title, body, content='', contentless_delete=1, tokenize='trigram', detail=full);
 CREATE VIRTUAL TABLE por USING fts5(title, body, content='', contentless_delete=1,
   tokenize='porter unicode61 remove_diacritics 2');
+CREATE VIRTUAL TABLE por_v USING fts5vocab(por, 'row');
 INSERT INTO tri(tri, rank) VALUES('secure-delete', 1);
 INSERT INTO por(por, rank) VALUES('secure-delete', 1);
 CREATE TRIGGER chunks_ai AFTER INSERT ON chunks BEGIN
@@ -87,6 +89,11 @@ type Index struct {
 	purgeCount int
 	wg         sync.WaitGroup
 	semantic   []Arm
+
+	gen      atomic.Uint64 // counts the commits that change the text, so the cached vocabulary knows when it is stale
+	vocabMu  sync.Mutex
+	vocab    []vocabEntry
+	vocabGen uint64
 }
 
 // Open opens the index at path (mode 0600, as it holds note and chat text) and builds it new when the file is missing,

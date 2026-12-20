@@ -6,6 +6,7 @@
 #include <cmath>
 #include <format>
 
+#include "core/catalog.h"
 #include "core/setup/score.h"
 
 namespace tona::install {
@@ -165,6 +166,19 @@ Winners pick_winners(const std::string& task, const std::vector<Cand>& cands, co
     return w;
 }
 
+// Coding without a language chosen is the class's one recommended model (the first of the offer for this machine), not
+// a winner per tested language
+void pick_class_model(const std::string& task, const HwBudget& budget, const std::vector<Cand>& cands, Winners& w) {
+    const std::vector<std::string> fit = fitting_models(task, budget);
+    if (fit.empty()) return;
+    const auto it = std::ranges::find_if(cands, [&](const Cand& c) { return c.card->id == fit.front(); });
+    if (it == cands.end()) return;
+    std::ranges::fill(w.picked, false);
+    for (auto& labels : w.wins) labels.clear();
+    const size_t i = static_cast<size_t>(it - cands.begin());
+    w.picked[i] = true, w.first_win[i] = 0;
+}
+
 }  // namespace
 
 TaskTable rank_task(const std::string& task, const std::vector<std::string>& chosen, const HwBudget& budget,
@@ -183,6 +197,7 @@ TaskTable rank_task(const std::string& task, const std::vector<std::string>& cho
     if (task == "transcription") keep_supporting(cands, languages);
     const std::vector<std::string> tested = split_tested(task, languages, cands, table.untested);
     Winners w = pick_winners(task, cands, tested);
+    if (chosen.empty() && task == "coding") pick_class_model(task, budget, cands, w);
     std::vector<size_t> order(cands.size());
     for (size_t i = 0; i < order.size(); ++i) order[i] = i;
     std::vector<double> rank_score(cands.size());
@@ -245,6 +260,41 @@ std::vector<SetupRec> recommend_for_setup(const Selection& sel, const HwBudget& 
 
 std::vector<SetupRec> recommend_for_setup(const Selection& sel, const HwBudget& budget) {
     return recommend_for_setup(sel, budget, offer::model_cards());
+}
+
+bool audio_text_ticked(const Selection& sel) {
+    const offer::ModelCard* speaker = speaker_label_model();
+    return std::ranges::any_of(
+        sel.models, [&](const std::string& id) { return is_audio_model(id) && !(speaker && id == speaker->id); });
+}
+
+void tick_audio_defaults(Selection& sel, const std::vector<SetupRec>& recs, const HwBudget& budget) {
+    const offer::ModelCard* speaker = speaker_label_model();
+    if (!audio_text_ticked(sel))
+        for (const SetupRec& r : recs)
+            if (is_audio_model(r.model_id) && toggle_model(sel, r.model_id, budget)) break;
+    const bool room = speaker && model_fit(*speaker, budget) != list::Fit::TooLarge;
+    if (room && !contains(sel.models, speaker->id) && audio_text_ticked(sel)) toggle_model(sel, speaker->id, budget);
+}
+
+Selection guided_defaults(Selection sel, const HwBudget& budget) {
+    if (sel.tasks.empty()) return sel;  // a platform whose model is not in the offer data keeps what its module says
+    // A first run starts with coding (its recommended model) and the audio defaults below; knowledge is the user's
+    // choice. The spoken languages stay ticked: the recording model is ranked by them. OCR joins these defaults here
+    // once the offer has an OCR model.
+    const std::vector<std::string> spoken = sel.knowledge_languages;
+    if (contains(sel.tasks, "knowledge")) toggle_task(sel, "knowledge", budget);
+    sel.knowledge_languages = spoken.empty() ? std::vector<std::string>{"en"} : spoken;
+    // A recording needs a model whatever was chosen on page 1: the audio table is always there with one model ticked
+    Selection with_audio = sel;
+    if (!contains(with_audio.tasks, "transcription")) with_audio.tasks.emplace_back("transcription");
+    const std::vector<SetupRec> recs = recommend_for_setup(with_audio, budget);
+    sel.models.clear();
+    for (const SetupRec& r : recs)
+        if (r.preselected) sel.models.push_back(r.model_id);
+    if (sel.models.empty() && !recs.empty()) sel.models.push_back(recs.front().model_id);
+    tick_audio_defaults(sel, recs, budget);
+    return sel;
 }
 
 std::vector<std::string> recommended_model_ids(const Selection& sel, const HwBudget& budget) {

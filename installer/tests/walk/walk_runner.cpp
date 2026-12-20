@@ -91,12 +91,15 @@ Rig::Rig(World& w, in::Hardware h, Net n, const std::string& conf, const std::st
             std::ofstream(in::unfinished_path(target)) << unfinished;
         }
         in::FlowError err;
-        tona::test::check(in::start_from_files(st, target, in::Options{}, true, err), __FILE__, __LINE__, "start");
+        tona::test::check(in::start_from_files(st, target, in::Options{}, err), __FILE__, __LINE__, "start");
     }
     wizard_ = std::make_unique<in::Wizard>(std::move(st), in::Options{}, std::move(target));
     in::PathEnv env;
     env.home = dir_.path().string(), env.shell = "/bin/zsh", env.path = "/usr/bin";
     wizard_->set_path_env(env);
+    // a fixed drive, never the real one; the full one of ModelFull once the model failed
+    wizard_->set_free_disk_probe([this] { return drive_full_ ? int64_t{1'000'000'000} : World::kFreeBytes; },
+                                 std::chrono::milliseconds(5000));
     wizard_->set_size(w.width, w.height);
     in::ModelSource terms_source;
     terms_source.base = "http://127.0.0.1:" + std::to_string(w.terms().port());
@@ -155,10 +158,13 @@ void Rig::dev_install() const {
     fs::create_symlink("versions/dev", fs::path(root()) / "current", ec);
 }
 
-int Rig::cached_step(const std::string& key, const in::LineFn& out, const std::function<int(const in::LineFn&)>& run) {
+int Rig::cached_step(const std::string& key, const in::LineFn& out, const std::function<int(const in::LineFn&)>& run,
+                     in::StepFailure& kind) {
     const std::string dir = dir_.path().string();
     if (const auto it = world_.cache().find(key); it != world_.cache().end()) {
         for (const std::string& l : it->second.lines) out(replace_all(l, kRoot, dir));
+        kind = it->second.kind;
+        if (net_ == Net::ModelFull) drive_full_ = true;  // a replayed failure leaves the same full drive behind
         return it->second.status;
     }
     World::Outcome got;
@@ -166,11 +172,12 @@ int Rig::cached_step(const std::string& key, const in::LineFn& out, const std::f
         got.lines.push_back(replace_all(l, dir, kRoot));
         out(l);
     });
+    got.kind = kind;
     world_.cache()[key] = got;
     return got.status;
 }
 
-int Rig::fetch_small(const std::string& id, const in::LineFn& out, int call) {
+int Rig::fetch_small(const std::string& id, const in::LineFn& out, int call, in::StepFailure& kind) {
     const in::CatalogEntry e = world_.small_entry(id);
     const std::string body = World::small_body();
     Route route(body);
@@ -179,15 +186,26 @@ int Rig::fetch_small(const std::string& id, const in::LineFn& out, int call) {
     if (net_ == Net::ModelGated) route.status = 401;
     world_.models().set(world_.model_path(e), route);
     const fs::path models = fs::path(root()) / "models";
-    if (net_ == Net::ModelUnwritable) {
-        // the part file is a folder: nothing can be written to it, as on a full drive
+    if (net_ == Net::ModelDenied) {
+        // a folder nobody may write to
         std::error_code ec;
-        fs::create_directories(models / e.id / (e.files[0].name() + ".part"), ec);
+        fs::create_directories(models / e.id, ec);
+        fs::permissions(models / e.id, fs::perms::owner_read | fs::perms::owner_exec, fs::perm_options::replace, ec);
     }
     in::ModelSource ms = world_.sources(Net::Ok, root(), update_platform()).models;
-    const std::string err = in::fetch_model(e, models.string(), ms, "", out);
-    if (!err.empty()) out("Failed: " + err);
-    return err.empty() ? 0 : 1;
+    tona::test::check(ms.free_bytes != nullptr, __FILE__, __LINE__, "the walk reads the real disk");
+    // the drive has 1 GB free: less than the model and the buffer that stays free
+    if (net_ == Net::ModelFull)
+        drive_full_ = true, ms.free_bytes = [](const fs::path&) { return int64_t{1'000'000'000}; };
+    const in::FetchOutcome r = in::fetch_model_outcome(e, models.string(), ms, "", out);
+    kind = {r.kind, r.plain};
+    if (net_ == Net::ModelDenied) {
+        std::error_code ec;
+        fs::permissions(models / e.id, fs::perms::owner_all, fs::perm_options::replace,
+                        ec);  // the folder is removed later
+    }
+    if (!r.error.empty()) out("Failed: " + r.error);
+    return r.error.empty() ? 0 : 1;
 }
 
 int Rig::run_step(const in::Step& st, const in::LineFn& out) {
@@ -201,7 +219,8 @@ int Rig::run_step(const in::Step& st, const in::LineFn& out) {
             return in::plan_release_steps(hw_, wizard_->settings(), t, src).front().action(line);
         };
         if (release_net == Net::Ok) return run(out);
-        return cached_step("release|" + std::to_string(static_cast<int>(release_net)), out, run);
+        in::StepFailure none;
+        return cached_step("release|" + std::to_string(static_cast<int>(release_net)), out, run, none);
     }
     const std::string id = model_id_of(st);
     if (id.empty()) {
@@ -213,10 +232,15 @@ int Rig::run_step(const in::Step& st, const in::LineFn& out) {
         const std::string key =
             "model|" + std::to_string(static_cast<int>(net_)) + "|" + id + "|" + std::to_string(model_calls_);
         const int call = model_calls_++;
-        return cached_step(key, out, [&](const in::LineFn& line) { return fetch_small(id, line, call); });
+        in::StepFailure kind;
+        const int status =
+            cached_step(key, out, [&](const in::LineFn& line) { return fetch_small(id, line, call, kind); }, kind);
+        if (st.failure) *st.failure = kind;
+        return status;
     }
     const offer::ModelCard* card = offer::model_card(id);
-    out("fetching " + (card ? card->name : id));
+    const in::CatalogEntry* entry = in::find_entry(id);  // a drafter has no card: its title says what it is
+    out("fetching " + (card ? card->name : entry ? entry->title : id));
     in::report_progress(progress_);
     if (hold_) gate_->wait();
     return 0;

@@ -3,6 +3,7 @@
 // The Finish screen between the installation and "What next": the tasks that change things outside Tona's own folders
 // (the shell profiles) or switch a background job (the update checks). Each one is ticked by the user; nothing here
 // runs before Enter.
+#include <algorithm>
 #include <filesystem>
 #include <format>
 #include <vector>
@@ -40,21 +41,30 @@ void Wizard::build_finish() {
     finish_built_ = true, cursor_ = 0;
     const std::string bin = target_.bin_dir.empty() ? path_env_.home + "/.local/bin" : target_.bin_dir;
     if (s().shell && !on_path(path_env_.path, bin) && target_.windows) {
-        finish_.push_back({user_path_label(bin), user_path_note(), s().modify_path, true});
+        finish_.push_back({user_path_label(bin), user_path_note(), s().modify_path, FinishKind::Path});
     } else if (s().shell && !on_path(path_env_.path, bin)) {
         std::string files;
         for (const ProfileFile& p : profile_files(path_env_))
             files += (files.empty() ? "" : ", ") + tilde_of(p.file.string(), path_env_.home);
         finish_.push_back({"Add " + tilde_of(bin, path_env_.home) + " to PATH in " + files,
-                           "adds a marked block; tona uninstall removes it", s().modify_path, true});
+                           "adds a marked block; tona uninstall removes it", s().modify_path, FinishKind::Path});
     }
-    if (target_.release)
+    if (target_.release) {
+        const char* where = target_.windows ? "a Start Menu shortcut named tona"
+                            : target_.macos ? "~/Applications/tona.app"
+                                            : "~/.local/share/applications/tona.desktop";
+        finish_.push_back({"Add the desktop launcher for the Tona app",
+                           std::string(where) + "; tona uninstall removes it", s().desktop_launcher,
+                           FinishKind::Launcher});
         finish_.push_back({"Check for updates once a day",
-                           "only checks and tells you; nothing installs without your ok", s().update_checks, false});
+                           "only checks and tells you; nothing installs without your ok", s().update_checks,
+                           FinishKind::Updates});
+    }
 }
 
 Element Wizard::finish_body() {
-    Elements l = {ui::title(finish_.size() == 1 ? "One last thing" : "Last two things"), ui::blank()};
+    const char* const heading[] = {"", "One last thing", "Last two things", "Last three things"};
+    Elements l = {ui::title(heading[std::min<size_t>(finish_.size(), 3)]), ui::blank()};
     for (size_t i = 0; i < finish_.size(); i++) {
         if (i > 0) l.push_back(ui::blank());
         const bool here = static_cast<int>(i) == cursor_;
@@ -82,7 +92,19 @@ bool Wizard::key_finish(const Event& e) {
 }
 
 void Wizard::apply_finish() {
-    for (const FinishRow& r : finish_) (r.path ? s().modify_path : s().update_checks) = r.on;
+    for (const FinishRow& r : finish_) {
+        switch (r.kind) {
+            case FinishKind::Path:
+                s().modify_path = r.on;
+                break;
+            case FinishKind::Launcher:
+                s().desktop_launcher = r.on;
+                break;
+            case FinishKind::Updates:
+                s().update_checks = r.on;
+                break;
+        }
+    }
     finish_errors_.clear();
     for (const Step& st : finish_steps(s(), target_, path_env_)) {
         std::vector<std::string> said;

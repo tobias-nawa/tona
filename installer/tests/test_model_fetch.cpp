@@ -6,6 +6,7 @@
 #include <unistd.h>
 #endif
 
+#include <cerrno>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -116,6 +117,126 @@ void test_permission_error_does_not_throw(const fs::path& dir) {
 }
 #endif
 
+// The kind of failure the fetch reports, per cause: the failed-download page orders its choices by it
+void test_failure_kinds(const fs::path& dir) {
+    const std::string body(2048, 'k');
+    const in::CatalogEntry e = make_entry("kinds", body);
+    const auto kind_of = [&](const std::string& name, const in::ModelSource& src) {
+        return in::fetch_model_outcome(e, (dir / name).string(), src, "", [](const std::string&) {}).kind;
+    };
+    {
+        TestServer srv;
+        Route gated(body);
+        gated.status = 403;
+        srv.set(entry_url(e), gated);
+        EXPECT(kind_of("kgated", loopback_source(srv, 3)) == in::FailureKind::Gated);
+        EXPECT(srv.hits(entry_url(e)) == 1);  // never retried
+    }
+    {
+        TestServer srv;
+        srv.set(entry_url(e), Route(std::string(body.size(), 'x')));
+        EXPECT(kind_of("khash", loopback_source(srv)) == in::FailureKind::HashMismatch);
+    }
+    {
+        TestServer srv;
+        Route missing(body);
+        missing.status = 404;
+        srv.set(entry_url(e), missing);
+        EXPECT(kind_of("k404", loopback_source(srv, 1)) == in::FailureKind::Other);
+        Route busy(body);
+        busy.status = 503;
+        srv.set(entry_url(e), busy);
+        EXPECT(kind_of("k503", loopback_source(srv, 1)) == in::FailureKind::Network);
+    }
+    {
+        in::ModelSource down = loopback_source(TestServer(), 1);  // the server is gone when the fetch runs
+        EXPECT(kind_of("kdown", down) == in::FailureKind::Network);
+        // the page gets a sentence of ours, the library's words stay in the error text for the log
+        const in::FetchOutcome r = in::fetch_model_outcome(e, (dir / "kdown2").string(), down, "", [](auto&) {});
+        EXPECT(r.plain == "The connection broke off during the download.");
+        EXPECT(r.error.contains("request failed") && !r.plain.contains("request failed"));
+    }
+    {
+        TestServer srv;
+        Route busy(body);
+        busy.status = 503;
+        srv.set(entry_url(e), busy);
+        const in::FetchOutcome r =
+            in::fetch_model_outcome(e, (dir / "k503b").string(), loopback_source(srv, 1), "", [](auto&) {});
+        EXPECT(r.plain == "The download server answered HTTP 503 and the download stopped.");
+    }
+    {
+        TestServer srv;
+        srv.set(entry_url(e), Route(std::string(body.size(), 'x')));
+        const in::FetchOutcome r =
+            in::fetch_model_outcome(e, (dir / "khashb").string(), loopback_source(srv), "", [](auto&) {});
+        EXPECT(r.plain == "The file does not match the published checksum.");
+    }
+    {
+        TestServer srv;
+        srv.set(entry_url(e), Route(body));
+        in::ModelSource full = loopback_source(srv);
+        full.free_bytes = [](const fs::path&) { return int64_t{1000}; };
+        EXPECT(kind_of("kfull", full) == in::FailureKind::DiskFull);
+        EXPECT(srv.hits(entry_url(e)) == 0);  // nothing is requested for a drive that cannot hold it
+        const in::FetchOutcome r = in::fetch_model_outcome(e, (dir / "kfull2").string(), full, "", [](auto&) {});
+        EXPECT(r.plain.starts_with("Not enough free space in ") &&
+               r.plain.contains("0.0 GB needed, and 5.0 GB must stay free"));
+    }
+    EXPECT(in::failure_of_errno(ENOSPC) == in::FailureKind::DiskFull);
+    EXPECT(in::failure_of_errno(EACCES) == in::FailureKind::NoPermission);
+    EXPECT(in::failure_of_errno(EROFS) == in::FailureKind::NoPermission);
+    EXPECT(in::failure_of_errno(EIO) == in::FailureKind::Other);
+}
+
+#ifndef _WIN32
+// A write that fails on the way (the part file is the full-drive device) is a full drive, not "something else"
+void test_write_failure_is_disk_full(const fs::path& dir) {
+    std::error_code ec;
+    if (!fs::exists("/dev/full", ec)) return;
+    const std::string body(2048, 'f');
+    const in::CatalogEntry e = make_entry("devfull", body);
+    TestServer srv;
+    srv.set(entry_url(e), Route(body));
+    const fs::path models = dir / "mfull";
+    fs::create_directories(models / e.id);
+    fs::create_symlink("/dev/full", models / e.id / (e.id + ".gguf.part"), ec);
+    const in::FetchOutcome r =
+        in::fetch_model_outcome(e, models.string(), loopback_source(srv, 1), "", [](const std::string&) {});
+    EXPECT(r.kind == in::FailureKind::DiskFull);
+    EXPECT(r.error.contains("cannot write"));
+}
+
+// A folder that cannot be written is a permission problem
+void test_unwritable_folder_is_no_permission(const fs::path& dir) {
+    if (::geteuid() == 0) return;
+    const std::string body(1024, 'u');
+    const in::CatalogEntry e = make_entry("noperm", body);
+    TestServer srv;
+    srv.set(entry_url(e), Route(body));
+    const fs::path models = dir / "mnoperm";
+    fs::create_directories(models / e.id);
+    EXPECT(::chmod((models / e.id).c_str(), 0500) == 0);
+    const in::FetchOutcome r =
+        in::fetch_model_outcome(e, models.string(), loopback_source(srv, 1), "", [](const std::string&) {});
+    ::chmod((models / e.id).c_str(), 0700);
+    EXPECT(r.kind == in::FailureKind::NoPermission);
+}
+#endif
+
+// Only downloaded bytes count: a partial file and a finished file, not the licence text next to them
+void test_bytes_on_disk(const fs::path& dir) {
+    const std::string body(4096, 'd');
+    const in::CatalogEntry e = make_entry("ondisk", body);
+    const fs::path models = dir / "mdisk";
+    EXPECT(in::bytes_on_disk(e, models.string()) == 0);
+    fs::create_directories(models / e.id);
+    std::ofstream(models / e.id / "TONA-LICENCE.txt") << "terms";
+    EXPECT(in::bytes_on_disk(e, models.string()) == 0);
+    std::ofstream(models / e.id / (e.id + ".gguf.part"), std::ios::binary) << std::string(1000, 'x');
+    EXPECT(in::bytes_on_disk(e, models.string()) == 1000);
+}
+
 void test_file_marked_verified_rejects_deep_and_oversized_mark(const fs::path& dir) {
     const std::string body(1024, 'v');
     const in::CatalogEntry e = make_entry("mark-safe", body);
@@ -158,7 +279,11 @@ int main() {
             test_resume_recovers_from_http_416(dir.path());
 #ifndef _WIN32
             test_permission_error_does_not_throw(dir.path());
+            test_write_failure_is_disk_full(dir.path());
+            test_unwritable_folder_is_no_permission(dir.path());
 #endif
+            test_failure_kinds(dir.path());
+            test_bytes_on_disk(dir.path());
             test_file_marked_verified_rejects_deep_and_oversized_mark(dir.path());
         });
     });

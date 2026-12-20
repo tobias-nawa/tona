@@ -18,6 +18,7 @@ and changelog and asks before it installs.
 tona update              # check, show version and size, ask, install, restart
 tona update --yes        # the same without the question
 tona update --rollback   # back to the previous version, asks first
+tona update --again      # after a rollback: take the newer release again, asks first
 ```
 
 ## What `u` does
@@ -72,6 +73,10 @@ and the check retries at the next start or after 24 hours.
 | `new version failed (...); the previous one runs again` | the new server exited or did not become ready; the old one was restored |
 | `install root is open to others; run:` and `chmod 700 <dir>` on the next line | a folder you made yourself has the wrong mode |
 | `installed runtime does not match this release` | delete `runtime/rocm-<id>` and update again |
+
+After a rollback the release you left is not offered again until a newer one exists. `tona update` then prints
+`Running X; Y was rolled back; run tona update --again to take it`. A second `--rollback` while the older version runs
+says there is nothing to roll back to.
 
 ## Going back by hand
 

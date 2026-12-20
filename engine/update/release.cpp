@@ -71,6 +71,14 @@ CheckOutcome check_for_update(const UpdateEnv& env) {
         return out;
     }
     out.kind = v.release.manifest.seq == st.state.seq ? CheckOutcome::Kind::UpToDate : CheckOutcome::Kind::Available;
+    // The state keeps the sequence of the newest release that was ever installed. An equal sequence with another
+    // version running means the user went back from that release (or it failed to start)
+    const std::string running = linked_version(env.layout, "current");
+    if (out.kind == CheckOutcome::Kind::UpToDate && !running.empty() && running != v.release.manifest.version) {
+        out.kind = CheckOutcome::Kind::RolledBack;
+        out.note = "Running " + running + "; " + v.release.manifest.version +
+                   " was rolled back; run tona update --again to take it";
+    }
     out.release = std::move(v.release);
     return out;
 }

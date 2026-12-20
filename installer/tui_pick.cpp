@@ -121,7 +121,7 @@ std::vector<Seg> pick_chose_line(const Selection& sel) {
         out.push_back({title + ": " + join(names), Role::Plain});
     };
     // The words and the order of the first page: the user ticked spoken and coding languages, not model sections
-    if (contains(sel.tasks, "knowledge") || sel.tasks.empty()) add("Spoken", "knowledge", sel.knowledge_languages);
+    add("Spoken", "knowledge", sel.knowledge_languages);  // the recording model is ranked by them too
     if (contains(sel.tasks, "coding")) add("Coding", "coding", sel.languages);
     return out;
 }
@@ -138,6 +138,17 @@ Element Wizard::pick_header(const std::string& task, int name_w, int speed_w) co
     const std::string speed = task == "transcription" ? "1 h of audio takes" : "Speed";
     return hbox({ui::plain(std::string(kTickW, ' ')), ui::title(ui::pad(task_title(task), name_w + kRecW)),
                  ui::dim(right("Download", kSizeW - 1) + " "), ui::dim(right(speed, speed_w))});
+}
+
+// "also in Knowledge" / "also in Coding" for a model that two chosen tasks offer; empty otherwise
+std::string Wizard::also_in(const PickRow& r) const {
+    const bool coding = r.task == "coding";
+    if (!coding && r.task != "knowledge") return "";
+    const char* other = coding ? "knowledge" : "coding";
+    if (!contains(st_.selection.tasks, other)) return "";
+    return contains(fitting_models(other, st_.match.budget), r.card->id)
+               ? coding ? "also in Knowledge" : "also in Coding"
+               : "";
 }
 
 Element Wizard::pick_row(const PickRow& r, bool here, int name_w, int speed_w) const {
@@ -157,11 +168,19 @@ Element Wizard::pick_row(const PickRow& r, bool here, int name_w, int speed_w) c
         cells.push_back(ui::plain(size));
         cells.push_back(ui::plain(std::string(static_cast<size_t>(speed_w), ' ')));
     } else {
-        cells.push_back(ui::plain(ui::pad(r.card->name, name_w)));
+        // A model in both tables has one tick: the row says where else it stands. It takes the room of the empty
+        // "Recommended" column, and on a recommended row only what the name leaves free
+        const std::string also = also_in(r);
+        const int room = r.ranked->recommended ? name_w : name_w + kRecW;
+        const bool says = !also.empty() && list::text_width(r.card->name) + 2 + list::text_width(also) <= room;
+        const std::string name_cell = ui::pad(r.card->name, says ? list::text_width(r.card->name) : name_w);
+        cells.push_back(ui::plain(name_cell));
+        if (says) cells.push_back(ui::dim(ui::pad("  " + also, room - list::text_width(r.card->name))));
         // Green on the blue of the focused row cannot be read: there the word takes the color of the row
         const std::string word = ui::pad("Recommended", kRecW);
-        cells.push_back(r.ranked->recommended ? (here ? ui::plain(word) : ui::good(word))
-                                              : ui::plain(std::string(kRecW, ' ')));
+        if (!(says && !r.ranked->recommended))
+            cells.push_back(r.ranked->recommended ? (here ? ui::plain(word) : ui::good(word))
+                                                  : ui::plain(std::string(kRecW, ' ')));
         cells.push_back(ui::plain(size));
         cells.push_back(ui::plain(right(pick_speed_text(r), speed_w)));
     }
@@ -290,23 +309,11 @@ Element Wizard::pick_body() {
 }
 
 // A model of the audio table is ticked: the speaker-label model alone writes no text
-bool Wizard::audio_text_ticked() const {
-    const offer::ModelCard* speaker = speaker_label_model();
-    return std::ranges::any_of(st_.selection.models, [&](const std::string& id) {
-        return is_audio_model(id) && !(speaker && id == speaker->id);
-    });
-}
+bool Wizard::audio_text_ticked() const { return tona::install::audio_text_ticked(st_.selection); }
 
-// A recording needs a model for the text, and its speakers are named only with the speaker-label model: both are ticked
-// when the model page is filled, also over the settings of an earlier setup that had neither. The rows stay toggles.
+// A recording needs a model for the text, and its speakers are named only with the speaker-label model (recommend.h)
 void Wizard::tick_audio_defaults() {
-    const offer::ModelCard* speaker = speaker_label_model();
-    if (!audio_text_ticked())
-        for (const SetupRec& r : recs_)
-            if (is_audio_model(r.model_id) && toggle_model(st_.selection, r.model_id, st_.match.budget)) break;
-    const bool room = speaker && model_fit(*speaker, st_.match.budget) != list::Fit::TooLarge;
-    if (room && !contains(st_.selection.models, speaker->id) && audio_text_ticked())
-        toggle_model(st_.selection, speaker->id, st_.match.budget);
+    tona::install::tick_audio_defaults(st_.selection, recs_, st_.match.budget);
     sync_selection_settings();
     resolve_context(st_.module, s());
 }

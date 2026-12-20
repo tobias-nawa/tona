@@ -21,7 +21,8 @@ struct UpdateView {
     bool enabled = false;    // this tona belongs to a release installation
     bool checks_on = false;  // user turned update checks on
     Phase phase = Phase::Idle;
-    bool available = false;  // a newer release is known
+    bool available = false;   // a newer release is known
+    std::string rolled_back;  // version the user went back from; not offered again, `install_again` takes it
     bool security = false;
     std::string version;  // of the available release
     std::string changelog;
@@ -49,6 +50,7 @@ public:
     void check_now();
     bool busy() const { return busy_; }  // a check, an install or a roll back runs
     void install();                      // the available release; ignored if none or busy
+    void install_again();                // the rolled-back release, on purpose; ignored if none or busy
     void roll_back();                    // back to the previous version
 
     // True when `exe` (usually /proc/self/exe) is inside <root>/versions/
