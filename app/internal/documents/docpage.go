@@ -35,6 +35,8 @@ type DocBlock struct {
 	BBox    DocBBox
 	Rows    [][]DocTableCell
 	NumCols int
+	// src is the block type the reader gave; the join of tables across pages looks at it.
+	src string
 }
 
 // DocPage is the structure of one page read by the document reader, in reading order.

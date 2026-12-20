@@ -70,30 +70,18 @@ func (s *Store) applyOCR(ctx context.Context, origName string, data []byte, page
 	}
 	out := make([]parseclient.Page, len(pages))
 	copy(out, pages)
+	docs, status := s.readScanPages(ctx, origName, data, out, renderer)
 	anyOK := false
-	status := ""
-	for i := range out {
-		if !out[i].NeedsOCR {
+	for i := 1; i < len(docs); i++ {
+		if docs[i] != nil && docs[i-1] != nil {
+			JoinContinuedTable(docs[i-1], docs[i])
+		}
+	}
+	for i, dp := range docs {
+		if dp == nil {
 			continue
 		}
-		mime, imgBytes, ok := scanPageImage(ctx, origName, data, out[i], renderer)
-		if !ok {
-			status = OCRStatusModelNotLoaded
-			continue
-		}
-		res, err := s.OCR.OCRPage(ctx, mime, imgBytes, out[i].N)
-		if err != nil {
-			if isOCRUnavailable(err) || status == "" {
-				status = OCRStatusModelNotLoaded
-			}
-			continue
-		}
-		docPage := DocPageFromOCR(res)
-		converted := docPage.ToParsePage(out[i].N, out[i].Width, out[i].Height)
-		if strings.TrimSpace(converted.Text) == "" {
-			status = OCRStatusModelNotLoaded
-			continue
-		}
+		converted := dp.ToParsePage(out[i].N, out[i].Width, out[i].Height)
 		if note := strings.TrimSpace(out[i].OCRContext); note != "" {
 			converted.Text = note + "\n\n" + converted.Text
 			converted.OCRContext = note
@@ -109,6 +97,37 @@ func (s *Store) applyOCR(ctx context.Context, origName string, data []byte, page
 		return out, OCRStatusCompleted, false
 	}
 	return out, "", false
+}
+
+// readScanPages reads every page that needs OCR and returns its structure at the page's index (nil for a page that was
+// not read), with the status of the pages that could not be read.
+func (s *Store) readScanPages(ctx context.Context, origName string, data []byte, pages []parseclient.Page, renderer parseclient.PDFRenderer) ([]*DocPage, string) {
+	docs := make([]*DocPage, len(pages))
+	status := ""
+	for i := range pages {
+		if !pages[i].NeedsOCR {
+			continue
+		}
+		mime, imgBytes, ok := scanPageImage(ctx, origName, data, pages[i], renderer)
+		if !ok {
+			status = OCRStatusModelNotLoaded
+			continue
+		}
+		res, err := s.OCR.OCRPage(ctx, mime, imgBytes, pages[i].N)
+		if err != nil {
+			if isOCRUnavailable(err) || status == "" {
+				status = OCRStatusModelNotLoaded
+			}
+			continue
+		}
+		docPage := DocPageFromOCR(res)
+		if strings.TrimSpace(docPage.Markdown()) == "" {
+			status = OCRStatusModelNotLoaded
+			continue
+		}
+		docs[i] = &docPage
+	}
+	return docs, status
 }
 
 // rendererOf is the parser as the renderer of single PDF pages, nil when it cannot render.

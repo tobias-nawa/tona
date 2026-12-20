@@ -44,7 +44,7 @@ func DocPageFromOCR(res *engine.OCRResult) DocPage {
 }
 
 func docBlockFromOCR(b engine.OCRBlock, text string) (DocBlock, bool) {
-	blk := DocBlock{BBox: DocBBox{X0: b.BBox[0], Y0: b.BBox[1], X1: b.BBox[2], Y1: b.BBox[3], HasBBox: true}}
+	blk := DocBlock{src: b.Type, BBox: DocBBox{X0: b.BBox[0], Y0: b.BBox[1], X1: b.BBox[2], Y1: b.BBox[3], HasBBox: true}}
 	switch b.Type {
 	case "title", "doc_title":
 		blk.Kind, blk.Level = "heading", 1
