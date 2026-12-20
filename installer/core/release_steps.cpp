@@ -177,10 +177,11 @@ Step profile_step(const Target& t, const std::string& model) {
             }};
 }
 
+bool key_needed(const Settings& s) { return s.api_key || s.network; }
+
 Step key_step(const Settings& s) {
     std::error_code ec;
-    const bool need_key = s.api_key || s.network;
-    const bool done = !need_key || (fs::exists(key_path()) && fs::file_size(key_path(), ec) > 0);
+    const bool done = !key_needed(s) || (fs::exists(key_path()) && fs::file_size(key_path(), ec) > 0);
     return {"API key", "(random key, " + owner_only_text() + ", " + key_path() + ")", done, [](const LineFn& out) {
                 const std::string err = ensure_api_key(key_path());
                 if (!err.empty()) out("Failed: " + err);
@@ -466,7 +467,7 @@ std::vector<Step> plan_release_steps(const Hardware& h, const Settings& s, const
     std::vector<Step> st;
     st.push_back(release_step(h, s, t, src));
     if (s.shell && !t.windows) st.push_back(links_step(t));
-    st.push_back(key_step(s));
+    if (key_needed(s)) st.push_back(key_step(s));  // no step for a key that is not needed
     for (const std::string& id : models_of(s)) st.push_back(model_step(t, s, id, src));
     std::vector<std::string> seen_drafters;
     for (const std::string& id : models_of(s)) {

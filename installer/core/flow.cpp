@@ -178,9 +178,13 @@ HwBudget budget_for_class(const std::string& cls) {
 
 HwMatch match_hw_class(const Hardware& h) { return match_budget_class(budget_of(h)); }
 
-list::Fit model_fit(const offer::ModelCard& card, const HwBudget& budget) {
+list::Fit fit_of_size(double size_gb, const HwBudget& budget) {
     if (!budget.has_gpu) return list::Fit::TooLarge;
-    return list::fit_for(card.size_gb(), budget.ram_gb, budget.vram_gb, budget.one_memory, false);
+    return list::fit_for(size_gb, budget.ram_gb, budget.vram_gb, budget.one_memory, false);
+}
+
+list::Fit model_fit(const offer::ModelCard& card, const HwBudget& budget) {
+    return fit_of_size(card.size_gb(), budget);
 }
 
 int compare_task_quality(const std::string& task, const offer::ModelCard& a, const offer::ModelCard& b) {

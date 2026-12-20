@@ -45,7 +45,8 @@ std::vector<std::string> tasks_of(const offer::ModelCard& m) {
 
 ModelCard card_from(const offer::ModelCard& m) {
     ModelCard c;
-    c.id = m.id, c.name = m.name, c.aliases = m.aliases, c.size_gb = m.size_gb(), c.tasks = tasks_of(m);
+    c.id = m.id, c.name = m.name, c.aliases = m.aliases, c.size_gb = m.size_gb(), c.fit_gb = m.size_gb(),
+    c.tasks = tasks_of(m);
     for (const offer::Offer& o : offer::offers()) {
         auto& list = o.recommended == m.id ? c.recommended_for : c.alternative_for;
         if ((o.recommended == m.id || o.alternative == m.id) &&

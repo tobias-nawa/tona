@@ -44,6 +44,7 @@ struct ModelCard {
     Basis speed_basis = Basis::None;
     std::string source;  // file of the measurement or the model card
     double size_gb = 0;
+    double fit_gb = 0;  // the size install::fit_of_size judges by, as setup does (pinned files); 0: size_gb
     std::string license;
     bool license_checked = false;                         // false: "licence text not checked yet"
     std::string license_name, license_url, license_note;  // shown before a download (install::LicenceInfo)
