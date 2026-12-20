@@ -150,10 +150,11 @@ void test_all_models_moves_toggles_and_details() {
     s.keys("space");  // untick it again
     SEE(s, "3 models");
     s.keys("i");  // details of focused model
-    SEE(s, "Anchor: measured on RX 9060 XT 16 GB");
+    SEE(s, "Writing speed: ");
+    SEE(s, "Reading speed: ");
     s.keys("esc");
     SEE(s, "You chose");
-    NOT_SEE(s, "Anchor:");
+    NOT_SEE(s, "Writing speed");
 }
 
 void test_step2_none_chosen_blocked() {

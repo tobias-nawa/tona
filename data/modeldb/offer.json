@@ -521,7 +521,7 @@
           "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md"
         },
         {
-          "text": "58/78 (74.4%) coding with --thinking on (32/78 first-try pass; C# 10/10, TS 8/10, Rust 8/10, Go 7/10, Py 12/18, JS 13/20)",
+          "text": "58/78 (74.4%) coding with thinking on (32/78 first-try pass; C# 10/10, TS 8/10, Rust 8/10, Go 7/10, Py 12/18, JS 13/20)",
           "brief": "58/78 coding (thinking on)",
           "basis": "measured",
           "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
@@ -529,7 +529,7 @@
       ],
       "weaknesses": [
         {
-          "text": "44.9% overall on the 6-language coding suite with thinking off (35/78: Go 2/10, Python 5/18); --thinking on reaches 58/78 at ~4x token cost",
+          "text": "44.9% overall on the 6-language coding suite with thinking off (35/78: Go 2/10, Python 5/18); thinking on reaches 58/78 at ~4x token cost",
           "brief": "direct-mode Go, Python",
           "basis": "measured",
           "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
@@ -677,7 +677,7 @@
           "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
         },
         {
-          "text": "59/78 (75.6%) coding with --thinking on (JS 15/20, C# 10/10, TS 8/10, Rust 8/10, Py 12/18, Go 6/10), 32/32 tool calls, and 1M native context",
+          "text": "59/78 (75.6%) coding with thinking on (JS 15/20, C# 10/10, TS 8/10, Rust 8/10, Py 12/18, Go 6/10), 32/32 tool calls, and 1M native context",
           "brief": "59/78 coding (thinking on), 1M ctx",
           "basis": "measured",
           "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
@@ -1566,7 +1566,7 @@
       },
       "strengths": [
         {
-          "text": "Lowest measured FLEURS WER: 2.56% DE / 3.54% EN across 60 paired clips (17.7x / 18.8x RT on CPU)",
+          "text": "Lowest measured FLEURS WER: 2.56% DE / 3.54% EN across 60 paired clips (17.7x / 18.8x real time on CPU)",
           "brief": "2.56% DE / 3.54% EN WER",
           "basis": "measured",
           "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
@@ -1580,7 +1580,7 @@
       ],
       "weaknesses": [
         {
-          "text": "3.2x slower on CPU (17.7x vs 57.0x RT) and larger (2.35 GB Q8_0, 2.69 GB peak RSS) than Parakeet Ultra",
+          "text": "3.2x slower on CPU (17.7x vs 57.0x real time) and larger (2.35 GB Q8_0, 2.69 GB peak RSS) than Parakeet Ultra",
           "brief": "2.35 GB, 18x RT CPU",
           "basis": "measured",
           "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"

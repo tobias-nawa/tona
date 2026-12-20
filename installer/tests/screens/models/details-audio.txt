@@ -1,0 +1,40 @@
+Set up tona                                                                                            tona setup  2 / 2
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Cohere Transcribe 2.0 · 2.4 GB
+
+Speed: an hour of audio takes about 3.5 min on this machine
+
+License: Apache-2.0
+Text: https://huggingface.co/CohereLabs/cohere-transcribe-2.0
+Strong: Lowest measured FLEURS WER: 2.56% DE / 3.54% EN across 60 paired clips
+(17.7x / 18.8x real time on CPU)
+Strong: Apache-2.0 license with native 10 ms word timestamps across 14
+languages
+Weak: 3.2x slower on CPU (17.7x vs 57.0x real time) and larger (2.35 GB Q8_0,
+2.69 GB peak RSS) than Parakeet Ultra
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Esc back  ? help

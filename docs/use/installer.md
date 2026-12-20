@@ -30,12 +30,13 @@ size, and the total under the table counts only what is still missing. A model y
 (`--dry-run`, `--print`, and the start of `--yes`) and the `kept_models` field of the JSON plan name each such model with
 its size on disk. To remove the files, open `tona`, press `2` for Models, select the model and press `x`.
 
-A language without measurement says "still open". Download time assumes 100 Mbit/s. Speeds are ranges:
-[speed estimate](#speed-estimate).
+A language without measurement says "still open". Setup shows no download time estimate: the size is on the page, and the
+steps show the progress once the download runs. The list shows one approximate speed per model: [speed
+estimate](#speed-estimate).
 
 ### Hardware fit
 
-Tona sizes models continuously to your actual GPU VRAM and system RAM instead of fixed hardware buckets. All seven supported text models (**Inkling 2 Mini**, **Ornith 1.5 35B-A3B**, **Qwen4 35B-A3B**, **Coder**, **Ministral 3 14B Instruct**, **Nemotron 3.5 Bolt 74B**, and **Bienenelfe 1.1**) run across AMD HIP, NVIDIA CUDA, and Apple Metal, starting from 8 GB VRAM desktop GPUs and 16 GB Apple silicon Macs up to 32 GB+ GPUs and 64 GB+ workstations. Setup marks each model as **fits**, **fits with offload**, or **too large** for your machine and shows estimated speeds before you download.
+Tona sizes models continuously to your actual GPU VRAM and system RAM instead of fixed hardware buckets. All seven supported text models (**Inkling 2 Mini**, **Ornith 1.5 35B-A3B**, **Qwen4 35B-A3B**, **Coder**, **Ministral 3 14B Instruct**, **Nemotron 3.5 Bolt 74B**, and **Bienenelfe 1.1**) run across AMD HIP, NVIDIA CUDA, and Apple Metal, starting from 8 GB VRAM desktop GPUs and 16 GB Apple silicon Macs up to 32 GB+ GPUs and 64 GB+ workstations. The model lists show only models that fit your machine, with an estimated speed before you download; a model that is too large for it is not listed.
 
 **How the pick is made.** For every chosen language, setup scores each model that fits the machine as `Q x S^w x R`: `Q` is the smallest error share of any model in that language divided by the model's own (coding: unsolved exercises, knowledge: wrong answers, both smoothed as `(fails + 1) / (n + 2)`; audio: word error rate), `S` the speed on this machine divided by the fastest model's speed, raised to `w` (coding 0.5, knowledge 0.25, audio 0.1: how much waiting matters), and `R = 1 / (1 + contention)` the room the model leaves on the machine. The model with the best score in a language is recommended and ticked. Different winners are all recommended; a model that wins several languages appears once. The score is not shown. In the detail line the languages you chose are green; one where the model makes at least four times the smoothed errors of the best model is red and carries a `✗`. A chosen language without a test does not take part. Both speech-to-text models stay selectable via `--models`, `tona models get`, and `tona transcribe --model`.
 
@@ -70,8 +71,10 @@ agents (Claude Code, OpenCode, Junie, Pi) and marks those not found on `PATH`.
 
 ### Speed estimate
 
-The list shows decode at 16K context as a range, `unknown` where the backend cannot estimate. `i` adds prefill, the
-inputs and the anchor. No exact number is shown.
+The list shows the middle of the decode range at 16K context as an approximate rate (`~126 tok/s`), `–` where the
+backend cannot estimate. `i` shows the details of the model: the writing speed (decode) and the reading speed (prefill)
+as ranges. For an audio model the list and the details say how long an hour of audio takes. The inputs of the estimate
+and the anchor machine are in the JSON plan (`--json`) and the report, not on a page.
 
 Decode of these models is bound by the bytes read per token. The estimate takes a rate measured on an anchor machine and
 multiplies it by the ratio of the seconds per token, anchor to this machine: dense weights and the experts that fit in
