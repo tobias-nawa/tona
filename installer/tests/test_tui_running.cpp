@@ -41,6 +41,7 @@ Run run_setup(const std::string& conf_text, int server_port, const std::function
     if (!conf_text.empty()) {  // what make_start does with an existing file
         std::ofstream(t.conf_file) << conf_text;
         st.had_conf = true;
+        st.conf_models = true;
         st.settings = in::load(t.conf_file, st.settings);
         st.selection = in::selection_from_settings(st.settings, st.match.budget);
     }
