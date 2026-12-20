@@ -403,6 +403,25 @@ def build_notes_tools() -> list[dict[str, Any]]:
     ]
 
 
+# Tools the chat leaves out while the workspace holds no files. The list mirrors needSources, needDocuments and
+# needTables of app/internal/agent/tool_groups.go; TestEvalToolListMatchesTheGoGroups there compares the two.
+EMPTY_WORKSPACE_HIDDEN = (
+    "list_sources",
+    "read_source",
+    "add_image_widget",
+    "add_audio_widget",
+    "attach_source_to_page",
+    "query_documents",
+    "inspect_spreadsheet",
+)
+
+
+def build_empty_workspace_chat_tools() -> list[dict[str, Any]]:
+    """Return the chat tools a new chat of an empty workspace sends (the set minus EMPTY_WORKSPACE_HIDDEN)."""
+    return [t for t in build_chat_tools() if t["function"]["name"] not in EMPTY_WORKSPACE_HIDDEN]
+
+
 CHAT_TOOLS = build_chat_tools()
+EMPTY_CHAT_TOOLS = build_empty_workspace_chat_tools()
 NOTES_TOOLS = build_notes_tools()
 ALL_TOOL_NAMES = tuple(t["function"]["name"] for t in (*CHAT_TOOLS, *NOTES_TOOLS))
