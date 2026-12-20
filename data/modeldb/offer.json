@@ -1451,8 +1451,8 @@
       },
       "strengths": [
         {
-          "text": "3.99% DE / 4.50% EN FLEURS WER at 57.0x / 57.8x real-time on CPU (8 threads, 1.41 GB peak RSS)",
-          "brief": "57x RT CPU, 3.99% DE WER",
+          "text": "3.99% DE / 4.50% EN of words wrong on FLEURS at 57.0x / 57.8x real time on CPU (8 threads, 1.41 GB peak RSS)",
+          "brief": "57x real time, 3.99% DE words wrong",
           "basis": "measured",
           "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
         },
@@ -1465,8 +1465,8 @@
       ],
       "weaknesses": [
         {
-          "text": "Higher WER than Cohere Transcribe 2.0 (3.99% vs 2.56% DE, 4.50% vs 3.54% EN)",
-          "brief": "higher WER than Cohere",
+          "text": "More words wrong than Cohere Transcribe 2.0 (3.99% vs 2.56% DE, 4.50% vs 3.54% EN)",
+          "brief": "more words wrong than Cohere",
           "basis": "measured",
           "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
         }
@@ -1566,8 +1566,8 @@
       },
       "strengths": [
         {
-          "text": "Lowest measured FLEURS WER: 2.56% DE / 3.54% EN across 60 paired clips (17.7x / 18.8x real time on CPU)",
-          "brief": "2.56% DE / 3.54% EN WER",
+          "text": "Fewest words wrong measured on FLEURS: 2.56% DE / 3.54% EN across 60 paired clips (17.7x / 18.8x real time on CPU)",
+          "brief": "2.56% DE / 3.54% EN words wrong",
           "basis": "measured",
           "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
         },

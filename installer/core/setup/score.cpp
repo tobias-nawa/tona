@@ -253,7 +253,7 @@ std::vector<LangResult> knowledge_results(const offer::ModelCard& c) {
     return out;
 }
 
-// "2.56% DE / 3.54% EN FLEURS WER": the word error rate of a language is the percent right before its code
+// "2.56% DE / 3.54% EN of words wrong": the word error rate of a language is the percent right before its code
 double wer_of(std::string_view text, const std::string& code) {
     const std::string tag = "% " + code;
     for (size_t at = text.find(tag); at != std::string_view::npos; at = text.find(tag, at + 1)) {
@@ -270,7 +270,7 @@ double wer_of(std::string_view text, const std::string& code) {
 std::vector<LangResult> transcription_results(const offer::ModelCard& c) {
     std::vector<LangResult> out;
     for (const offer::Remark& r : c.strengths) {
-        if (r.basis != offer::Basis::Measured || !r.text.contains("WER")) continue;
+        if (r.basis != offer::Basis::Measured || !r.text.contains("words wrong")) continue;
         for (const KnowledgeLanguage& kl : knowledge_languages()) {
             const double wer = wer_of(r.text, upper_ascii(kl.id));
             if (wer < 0.0) continue;
