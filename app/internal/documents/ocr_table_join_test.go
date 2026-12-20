@@ -3,133 +3,90 @@
 package documents
 
 import (
-	"strings"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/tobias-nawa/tona/app/internal/engine"
 )
 
-const (
-	head3  = "<table><tr><th>Item</th><th>Qty</th><th>Price</th></tr>"
-	rowsA  = "<tr><td>Bolt</td><td>10</td><td>2.00</td></tr><tr><td>Nut</td><td>20</td><td>1.00</td></tr>"
-	rowsB  = "<tr><td>Screw</td><td>5</td><td>3.00</td></tr><tr><td>Washer</td><td>8</td><td>0.50</td></tr></table>"
-	bottom = 0.9
-)
-
-// pageEnding is a page whose last content is a table cut by the page edge, followed by furniture.
-func pageEnding(html string) *DocPage {
-	p := DocPageFromOCR(&engine.OCRResult{Blocks: []engine.OCRBlock{
-		blk("paragraph_title", "Parts list", false, 0.1, 0.1, 0.6, 0.15),
-		blk("table", html, false, 0.1, 0.2, 0.9, bottom),
-		blk("page_number", "1", false, 0.48, 0.95, 0.52, 0.97),
-		blk("footer", "Company", false, 0.1, 0.96, 0.9, 0.98),
-	}})
-	return &p
+type joinVectorCase struct {
+	Name     string               `json:"name"`
+	Pages    [2][]engine.OCRBlock `json:"pages"`
+	Expected struct {
+		Joined             bool       `json:"joined"`
+		FirstPageTableRows [][]string `json:"first_page_table_rows"`
+		SecondPageTypes    []string   `json:"second_page_types"`
+	} `json:"expected"`
 }
 
-// pageStarting is a page whose first content (after the header) is a table.
-func pageStarting(html string, box ...float64) *DocPage {
-	if len(box) == 0 {
-		box = []float64{0.1, 0.08, 0.9, 0.4}
-	}
-	p := DocPageFromOCR(&engine.OCRResult{Blocks: []engine.OCRBlock{
-		blk("header", "Company", false, 0.1, 0.01, 0.9, 0.03),
-		blk("table_caption", "Table 1 continued", false, 0.1, 0.04, 0.5, 0.07),
-		blk("table", html, false, box...),
-		blk("text", "Total on the next page.", false, 0.1, 0.5, 0.9, 0.55),
-	}})
-	return &p
-}
-
-func tableRows(p *DocPage) [][]DocTableCell {
-	for _, b := range p.Blocks {
-		if b.Kind == "table" {
-			return b.Rows
+// lastTable is the last table block of the page, whatever follows it.
+func lastTable(p *DocPage) *DocBlock {
+	for i := len(p.Blocks) - 1; i >= 0; i-- {
+		if p.Blocks[i].Kind == "table" {
+			return &p.Blocks[i]
 		}
 	}
 	return nil
 }
 
-func TestJoinContinuedTableDropsRepeatedHeaderOnce(t *testing.T) {
-	prev := pageEnding(head3 + rowsA + "</table>")
-	cur := pageStarting(head3 + rowsB)
-	if !JoinContinuedTable(prev, cur) {
-		t.Fatal("a continued table was not joined")
+func tableRowTexts(p *DocPage) [][]string {
+	tbl := lastTable(p)
+	if tbl == nil {
+		return nil
 	}
-	rows := tableRows(prev)
-	if len(rows) != 5 {
-		t.Fatalf("rows = %d, want 1 header + 4 data", len(rows))
-	}
-	for i, r := range rows {
-		if r[0].Row != i {
-			t.Errorf("row %d has index %d", i, r[0].Row)
+	var out [][]string
+	for _, row := range tbl.Rows {
+		texts := make([]string, len(row))
+		for c, cell := range row {
+			texts[c] = cell.Text
 		}
+		out = append(out, texts)
 	}
-	md := prev.Markdown()
-	if strings.Count(md, "| Item | Qty | Price |") != 1 || !strings.Contains(md, "| Washer | 8 | 0.50 |") {
-		t.Errorf("header must stay once and the rows follow:\n%s", md)
-	}
-	if tableRows(cur) != nil || !strings.Contains(cur.Markdown(), "Total on the next page.") {
-		t.Errorf("the second page keeps its other content and loses the table:\n%s", cur.Markdown())
-	}
+	return out
 }
 
-func TestJoinContinuedTableWithoutRepeatedHeader(t *testing.T) {
-	prev := pageEnding(head3 + rowsA + "</table>")
-	cur := pageStarting("<table>" + rowsB)
-	if !JoinContinuedTable(prev, cur) {
-		t.Fatal("a continued table without a header was not joined")
+// The vectors are shared with the client of tona ocr, which joins the same tables in its output.
+func TestJoinContinuedTableVectors(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "data", "contracts", "vectors", "ocr_table_join.json"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := len(tableRows(prev)); got != 5 {
-		t.Fatalf("rows = %d, want 5 (nothing dropped)", got)
+	var file struct {
+		Cases []joinVectorCase `json:"cases"`
 	}
-}
-
-func TestJoinContinuedTableLeavesDifferentTables(t *testing.T) {
-	cases := map[string]*DocPage{
-		"other column count": pageStarting("<table><tr><th>Name</th><th>Date</th></tr><tr><td>A</td><td>B</td></tr></table>"),
-		"other width":        pageStarting(head3+rowsB, 0.1, 0.08, 0.4, 0.4),
-		"starts low":         pageStarting(head3+rowsB, 0.1, 0.6, 0.9, 0.9),
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
 	}
-	for name, cur := range cases {
-		prev := pageEnding(head3 + rowsA + "</table>")
-		if JoinContinuedTable(prev, cur) {
-			t.Errorf("%s: joined", name)
-		}
-		if len(tableRows(prev)) != 3 {
-			t.Errorf("%s: the first table changed", name)
-		}
+	if len(file.Cases) == 0 {
+		t.Fatal("no cases")
 	}
-	short := pageEnding(head3 + rowsA + "</table>")
-	short.Blocks[1].BBox.Y1 = 0.3
-	if JoinContinuedTable(short, pageStarting(head3+rowsB)) {
-		t.Error("a table that ends high on its page was joined")
-	}
-}
-
-func TestJoinContinuedTableNeedsTablesAtTheEdges(t *testing.T) {
-	prev := DocPageFromOCR(&engine.OCRResult{Blocks: []engine.OCRBlock{
-		blk("table", head3+rowsA+"</table>", false, 0.1, 0.2, 0.9, 0.7),
-		blk("text", "A paragraph after the table.", false, 0.1, 0.75, 0.9, 0.8),
-	}})
-	if JoinContinuedTable(&prev, pageStarting(head3+rowsB)) {
-		t.Error("text between the tables: the first table does not end its page")
-	}
-	text := DocPageFromOCR(&engine.OCRResult{Blocks: []engine.OCRBlock{
-		blk("text", "Intro", false, 0.1, 0.05, 0.9, 0.1),
-		blk("table", head3+rowsB, false, 0.1, 0.12, 0.9, 0.4),
-	}})
-	if JoinContinuedTable(pageEnding(head3+rowsA+"</table>"), &text) {
-		t.Error("text before the second table: it does not start its page")
-	}
-	if JoinContinuedTable(&DocPage{}, &DocPage{}) {
-		t.Error("two empty pages joined")
-	}
-}
-
-func TestJoinContinuedTableKeepsHeaderOnlyContinuation(t *testing.T) {
-	prev := pageEnding(head3 + rowsA + "</table>")
-	if JoinContinuedTable(prev, pageStarting(head3+"</table>")) {
-		t.Error("a table with only the repeated header has nothing to add")
+	for _, c := range file.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			prev := DocPageFromOCR(&engine.OCRResult{Blocks: c.Pages[0]})
+			cur := DocPageFromOCR(&engine.OCRResult{Blocks: c.Pages[1]})
+			if got := JoinContinuedTable(&prev, &cur); got != c.Expected.Joined {
+				t.Fatalf("joined = %v, want %v", got, c.Expected.Joined)
+			}
+			if got := tableRowTexts(&prev); !slices.EqualFunc(got, c.Expected.FirstPageTableRows, slices.Equal) {
+				t.Errorf("rows of the first table = %v, want %v", got, c.Expected.FirstPageTableRows)
+			}
+			var types []string
+			for _, b := range cur.Blocks {
+				types = append(types, b.src)
+			}
+			if !slices.Equal(types, c.Expected.SecondPageTypes) {
+				t.Errorf("types left on the second page = %v, want %v", types, c.Expected.SecondPageTypes)
+			}
+			if c.Expected.Joined {
+				for i, row := range lastTable(&prev).Rows {
+					if row[0].Row != i {
+						t.Errorf("row %d has index %d", i, row[0].Row)
+					}
+				}
+			}
+		})
 	}
 }

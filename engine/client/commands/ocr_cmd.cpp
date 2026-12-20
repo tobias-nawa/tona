@@ -21,6 +21,7 @@
 #include "client/commands/ocr_blocks.h"
 #include "client/commands/ocr_input.h"
 #include "client/commands/ocr_parse_proc.h"
+#include "client/commands/ocr_table_join.h"
 #include "client/views/term.h"
 #include "core/sys.h"
 #include "third_party/nlohmann/json.hpp"
@@ -334,6 +335,17 @@ bool fetch_page(PageSource& src, int page_num, PageInput& page, std::string& err
     return true;
 }
 
+// A table cut by the page edge joins the table before it in every format, as it does in tona-app
+void join_continued_tables(std::vector<PageResult>& pages) {
+    for (size_t i = 1; i < pages.size(); ++i) {
+        const TableJoin join = join_continued_table(pages[i - 1].blocks, pages[i].blocks);
+        if (!join.joined) continue;
+        join_markdown_tables(pages[i - 1].markdown, pages[i].markdown, join.joined_pipe_table);
+        pages[i - 1].text = blocks_to_text(pages[i - 1].blocks);
+        pages[i].text = blocks_to_text(pages[i].blocks);
+    }
+}
+
 std::string format_output(const OcrOptions& o, const std::string& model, const std::vector<PageResult>& pages) {
     if (o.format == "json") {
         json arr = json::array();
@@ -441,6 +453,7 @@ int run_ocr(const std::vector<std::string>& args, const Env& env, Io& io) {
         if (rc != kExitOk) return *io.err << "tona ocr: " << err << "\n", rc;
         results.push_back(std::move(result));
     }
+    join_continued_tables(results);
     if (!write_ocr_output(o.out_path, format_output(o, used_model, results), io, err))
         return *io.err << "tona ocr: " << err << "\n", kExitFailed;
     return kExitOk;
