@@ -270,7 +270,7 @@ void test_file_marked_verified_rejects_deep_and_oversized_mark(const fs::path& d
     EXPECT(!in::file_marked_verified(model_path, e.files[0]));
 }
 
-// A file of several GB takes minutes to hash: the log shows its progress, a line per 10 %. A sparse file of 1 GB
+// A file of several GB takes minutes to hash: the log shows its progress, a line per 10%. A sparse file of 1 GB
 // stands in (its bytes are zeros and cost no disk).
 void test_hashing_a_large_file_shows_progress(const fs::path& dir) {
     constexpr uint64_t kSize = 1000ULL * 1000 * 1000;
@@ -294,8 +294,8 @@ void test_hashing_a_large_file_shows_progress(const fs::path& dir) {
         in::fetch_model(e, models.string(), in::ModelSource{}, "", [&](const std::string& l) { lines.push_back(l); });
     EXPECT(err.empty());
     int progress = 0;
-    for (const std::string& l : lines) progress += l.contains("% of") && l.contains("hashed");
-    EXPECT(progress == 9);  // 10 % to 90 %; the end is the line "ok"
+    for (const std::string& l : lines) progress += l.contains("0% of ") && l.contains("hashed");
+    EXPECT(progress == 9);  // 10% to 90%; the end is the line "ok"
 }
 
 }  // namespace
