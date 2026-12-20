@@ -92,7 +92,7 @@ void test_step2_page(const std::string& step2) {
     // One table per chosen task, the recommended models ticked, nothing else on the page
     for (const char* s :
          {"Set up tona", "2 / 2", "You chose", "Coding", "Audio to text", "Download", "Speed", "Recommended",
-          "[x] Inkling 2 Mini", "Download: ", "500.0 GB free", "Enter install", "Space tick", "o options", "Esc back"})
+          "[x] Inkling 2 Mini", "Download: ", "500.0 GB free", "Enter install", "Space tick", "o options", "i details"})
         EXPECT(step2.contains(s));
     EXPECT(!step2.contains("…"));
     EXPECT(!step2.contains("OpenAI & Anthropic API") && !step2.contains("Estimated for this machine") &&

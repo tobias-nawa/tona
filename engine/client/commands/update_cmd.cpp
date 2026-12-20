@@ -91,6 +91,24 @@ int install_again(update::Updater& u, bool yes, Io& io, std::chrono::millisecond
     return finish(u, io);
 }
 
+struct Asked {
+    bool yes, again;
+};
+
+// What the check settles by itself: a failure, `--again`, a rolled-back release, nothing new. -1: a release to install
+int answer_without_install(update::Updater& u, const UpdateView& v, Asked asked, Io& io,
+                           std::chrono::milliseconds poll) {
+    if (v.failed) {
+        *io.err << "tona: " << v.message << "\n";
+        if (!v.detail.empty()) *io.err << "  " << v.detail << "\n";
+        return kExitFailed;
+    }
+    if (asked.again) return install_again(u, asked.yes, io, poll);
+    if (!v.rolled_back.empty()) return *io.out << v.message << "\n", kExitOk;
+    if (!v.available) return *io.out << "Up to date\n", kExitOk;
+    return -1;
+}
+
 }  // namespace
 
 int run_update(update::Updater& u, const std::vector<std::string>& args, Io& io, std::chrono::milliseconds poll) {
@@ -116,10 +134,7 @@ int run_update(update::Updater& u, const std::vector<std::string>& args, Io& io,
     u.check_now();
     wait_idle(u, poll);
     const UpdateView v = u.view();
-    if (v.failed) return *io.err << "tona: " << v.message << "\n", kExitFailed;
-    if (again) return install_again(u, yes, io, poll);
-    if (!v.rolled_back.empty()) return *io.out << v.message << "\n", kExitOk;
-    if (!v.available) return *io.out << "Up to date\n", kExitOk;
+    if (const int code = answer_without_install(u, v, {yes, again}, io, poll); code >= 0) return code;
     *io.out << std::format("Version {} is available, {} MB{}\n", v.version, v.download_bytes / 1000000,
                            v.security ? " (security update)" : "")
             << first_lines(v.changelog, 12);
