@@ -14,7 +14,7 @@ func TestPageChunksOfOneHugeLineAreFast(t *testing.T) {
 	text := strings.Repeat("lorem ipsum dolor sit amet ", 1_100_000)[:28_000_000]
 	start := time.Now()
 	chunks := PageChunks([]string{text})
-	if took := time.Since(start); took > 5*time.Second {
+	if took := time.Since(start); took > raceSlowdown*5*time.Second {
 		t.Fatalf("chunking a 28 MB single line took %v", took)
 	}
 	if len(chunks) != maxChunks {

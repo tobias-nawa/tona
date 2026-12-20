@@ -25,7 +25,7 @@ func TestIngestOfOneHugeLineIsFast(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if took > 5*time.Second {
+	if took > raceSlowdown*5*time.Second {
 		t.Fatalf("ingest of a 28 MB single line took %v", took)
 	}
 	if doc.ID == "" {
