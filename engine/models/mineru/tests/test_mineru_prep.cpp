@@ -90,6 +90,22 @@ void test_fixture_cases() {
     }
 }
 
+// Pillow runs the vertical pass first when the height shrinks by more than twice the width's shrink; the cases
+// include both orders, and the other order gives another sum for each of them.
+void test_pil_order() {
+    for (const test::PilCase& c : test::kPilCases) {
+        const auto px = synthetic(c.width, c.height);
+        const auto out = resize_rgb_bicubic({px.data(), c.width, c.height}, c.out_w, c.out_h);
+        check(out.size() == static_cast<size_t>(c.out_w) * c.out_h * 3, "resized size");
+        int64_t sum = 0;
+        for (uint8_t v : out) sum += v;
+        check(sum == c.sum, "sum of the resized pixels equals PIL");
+        int bad = 0;
+        for (const test::PrepSample& s : c.samples) bad += out[s.index] != static_cast<uint8_t>(s.value);
+        check(bad == 0, "sampled pixels equal PIL");
+    }
+}
+
 void test_resize() {
     // A flat image stays flat under both weight rules, and an identity size returns the input.
     std::vector<uint8_t> flat(40 * 30 * 3, 77);
@@ -126,6 +142,7 @@ void test_resize() {
 int main() {
     test_smart_resize();
     test_fixture_cases();
+    test_pil_order();
     test_resize();
     if (g_failures == 0) std::printf("mineru_prep: ok\n");
     return g_failures == 0 ? 0 : 1;

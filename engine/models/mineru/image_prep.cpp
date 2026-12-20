@@ -150,9 +150,10 @@ std::vector<uint8_t> resize_bicubic_u8(const ImageRgb& in, int out_w, int out_h,
     }
     const Axis ax = make_axis(in.width, out_w, torch_like);
     const Axis ay = make_axis(in.height, out_h, torch_like);
-    // ATen always runs the horizontal pass first. Pillow picks the order from the sizes by a rule that is not
-    // reproduced here; the order changes single pixels by a few levels at sharp edges.
-    const bool vertical_first = !torch_like && out_w * 4 >= in.width * 3 && out_h * 10 < in.height * 7;
+    // ATen always runs the horizontal pass first. Pillow (Resample.c, ImagingResampleInner) runs the vertical pass
+    // first when the height shrinks by more than twice the amount the width does.
+    const int shrink_h = in.height - out_h, shrink_w = in.width - out_w;
+    const bool vertical_first = !torch_like && shrink_h > 0 && shrink_h > shrink_w * 2;
     if (vertical_first) {
         const auto mid = pass_v(in.data, in.width, ay, out_h);
         return pass_h(mid.data(), out_h, in.width, ax, out_w);

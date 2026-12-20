@@ -34,7 +34,7 @@ PreparedImage prepare_image(const ImageRgb& img, const VisionHparams& hp, int mi
                             int max_pixels = kMaxPixels);
 
 // The resize both public and internal paths share: separable bicubic (a = -0.5) with the support widened when
-// shrinking, integer weights, 8-bit intermediate. `torch_like` follows ATen's uint8 kernel (horizontal pass first,
+
 // weight precision chosen from the largest weight); otherwise PIL's 22-bit weights.
 std::vector<uint8_t> resize_bicubic_u8(const ImageRgb& in, int out_w, int out_h, bool torch_like);
 

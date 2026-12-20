@@ -14,6 +14,8 @@ from PIL import Image
 from transformers import AutoImageProcessor
 
 SIZES = [(100, 75), (3000, 2000), (40, 30)]
+# (width, height, new width, new height) of the PIL resizes; the first and the third run the vertical pass first
+PIL_SIZES = [(120, 90, 90, 20), (120, 90, 90, 45), (300, 400, 200, 150)]
 N_SAMPLES = 48
 
 
@@ -44,6 +46,15 @@ def main():
         total = float(flat.astype(np.float64).sum())
         print(f"    {{{w}, {h}, {gh}, {gw}, {total:.9g}, {{")
         print("        " + ", ".join(f"{{{i}, {flat[i]:.9g}f}}" for i in idx))
+        print("    }},")
+    print("};\n")
+    print("struct PilCase {\n    int width, height, out_w, out_h;\n    int64_t sum;\n    PrepSample samples[32];\n};\n")
+    print("inline constexpr PilCase kPilCases[] = {")
+    for w, h, ow, oh in PIL_SIZES:
+        out = np.asarray(Image.fromarray(image(w, h)).resize((ow, oh), Image.Resampling.BICUBIC)).reshape(-1)
+        idx = np.linspace(0, out.size - 1, 32).astype(np.int64)
+        print(f"    {{{w}, {h}, {ow}, {oh}, {int(out.astype(np.int64).sum())}, {{")
+        print("        " + ", ".join(f"{{{i}, {int(out[i])}.0f}}" for i in idx))
         print("    }},")
     print("};\n\n}  // namespace tona::mineru::test")
 
