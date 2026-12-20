@@ -43,6 +43,25 @@ One German FLEURS clip (19 s) and one English FLEURS clip (11.5 s), language aut
 
 The German text of the first pass is part of the result unchanged (the test compares it with the German clip alone).
 
+## Speed plan (not run; waits for the maintainer's go)
+
+- **Decision served:** whether the alignment that now runs for recordings with two or more speech runs costs too much
+  for shared code (`engine/models/audio/`).
+- **Workload:** the 60 FLEURS clips of the table above (30 DE, 30 EN; single-run and multi-run clips as they come), plus
+  10 recordings of 20 to 60 s with several pauses of 0.5 to 3 s (two or more speech runs each, one language), cut from the
+  same FLEURS clips with silence between them. Language automatic and no word times, as the default API path.
+- **Arms:** `main` at the merge base (`17b50ff6`-equivalent: the audio code is identical to it) against this branch, same
+  evaluator, same model file, 8 threads, one arm at a time, no builds during the run. `scripts/ab.py` drives the LLM
+  server only, so the audio evaluator reports wall time per clip and the arms alternate A B B A.
+- **Expectation with tolerance:** single-run clips equal within noise (the gate skips the alignment, so the same work
+  is done; tolerance: the spread of the repeats, expected under 1%); multi-run clips at most 2% slower in wall time per
+  audio second (the alignment is the CTC head, the Viterbi search and the boundary head; the encoder output is reused).
+  A larger cost is dropped or reworked, not accepted.
+- **Repeats:** 5 passes per arm over the whole set, median and min..max per group (single-run, multi-run); a pass that
+  differs by more than 3% from the others is repeated.
+- **Conditions:** `python3 tools/hw_report.py` and `python3 tools/quiet_check.py` before and after; run only on a quiet
+  machine. Labels: wall time of the whole transcription (encoder, decoder, and alignment), CPU.
+
 ### Test conditions
 
 - CPU: AMD Ryzen 9 9950X 16-Core Processor, 16 cores / 32 threads
