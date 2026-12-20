@@ -484,6 +484,15 @@
         <target>unbekannt</target>
       </segment>
     </unit>
+    <unit id="error.app_unreachable">
+      <notes>
+        <note category="context">Banner and error text when tona-app does not answer (a restart or a crash). The page keeps asking and reconnects.</note>
+      </notes>
+      <segment>
+        <source>tona-app is not running. This page reconnects when it is back.</source>
+        <target>tona-app läuft nicht. Diese Seite verbindet sich wieder, sobald es zurück ist.</target>
+      </segment>
+    </unit>
     <unit id="signin.heading">
       <notes>
         <note category="context">Main heading on the token sign-in screen.</note>

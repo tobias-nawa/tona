@@ -269,6 +269,12 @@ func openAuthAndEngine(o options) (string, *engine.Client, error) {
 	return token, eng, nil
 }
 
+// sessionStorePath keeps the browser sign-ins next to the app token they depend on, outside the workspace: a restored
+// backup must not bring back or remove sign-ins.
+func sessionStorePath(o options) string {
+	return filepath.Join(filepath.Dir(o.tokenFile), "app-sessions.db")
+}
+
 func baseServerConfig(o options, token string, ui fs.FS) server.Config {
 	return server.Config{
 		Port:         o.port,
@@ -323,6 +329,12 @@ func run(o options) error {
 	defer stopMDNS()
 	pairStore := server.NewPairStore()
 	cfg := baseServerConfig(o, token, ui)
+	sessionStore, err := server.OpenSessionStore(sessionStorePath(o), token)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = sessionStore.Close() }()
+	cfg.SessionStore = sessionStore
 	cfg.Engine, cfg.Parser, cfg.PDFRenderer = eng, parser, asPDFRenderer(parser)
 	cfg.ScheduleApprovals, cfg.Control, cfg.Models = schedApprovals, ctl, models
 	cfg.AgentDaemon, cfg.Notifier, cfg.WithClosedStores = agentClient, osNotifier, rt.withClosedStores
