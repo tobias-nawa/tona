@@ -30,6 +30,12 @@ VerifyOutcome verify_release(const UpdateEnv& env, std::string manifest_text, st
     return out;
 }
 
+// What a screen says when the manifest or its signature could not be fetched: no address, no HTTP jargon. A 404 is the
+// normal state of a build without a published release.
+std::string download_failure_text(int http_status) {
+    return http_status == 404 ? "No update information found." : "Could not fetch the update information.";
+}
+
 CheckOutcome check_for_update(const UpdateEnv& env) {
     CheckOutcome out;
     const StateResult st = load_state(env.layout);
@@ -50,11 +56,13 @@ CheckOutcome check_for_update(const UpdateEnv& env) {
             return out;
         }
         out.error = "signature download failed (" + sig_url + "): " + sig_r.error;
+        out.plain = download_failure_text(sig_r.status);
         return out;
     }
     const FetchResult man_r = fetch_text(env.fetch, {manifest_url, kMaxManifestBytes, 0, 60}, manifest);
     if (!man_r.ok) {
         out.error = "manifest download failed (" + manifest_url + "): " + man_r.error;
+        out.plain = download_failure_text(man_r.status);
         return out;
     }
     VerifyOutcome v = verify_release(env, std::move(manifest), std::move(sig), st.state.seq);

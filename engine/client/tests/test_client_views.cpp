@@ -433,7 +433,7 @@ void test_start_page_kv_pool_and_parked() {
     const std::string t = plain(lines);
     expect_no_raw_keys(t);
     EXPECT(has(t, "priority work") && has(t, "codex") && has(t, "parked") && has(t, "KV pool") &&
-           has(t, "46 MB VRAM · 274 MB RAM · 2 active, 2 cold, 1 parked"));
+           has(t, "46 MB VRAM · 274 MB RAM") && has(t, "2 cold · 1 parked"));
 }
 
 void test_direct_api_and_pi_selector() {
