@@ -38,9 +38,9 @@ Wizard::Wizard(Start start, Options opts, Target target)
         drafter_custom_ = !s().model.empty() && s().drafter != default_drafter(s().model, s()) &&
                           (s().drafter == "none" || !drafter_entry_id(s().drafter, s().model).empty());
     }
-    // A fresh start with nothing named: the first-run selection of `tona setup --yes` (already applied by make_start,
-    // and applied here for a Start that was built by hand)
-    if (!opts_.names_something() && !st_.had_conf) {
+    // A fresh start with nothing named (a file without models counts as fresh): the first-run selection of `tona setup
+    // --yes` (already applied by make_start, and applied here for a Start that was built by hand)
+    if (!opts_.names_something() && !st_.conf_models) {
         st_.selection = guided_defaults(std::move(st_.selection), st_.match.budget);
         sync_selection_settings();
     }
@@ -288,7 +288,7 @@ void Wizard::sync_selection_settings() {
 void Wizard::sync_step2_models(bool force) {
     const std::string sig = step1_signature();
     if (!force && sig == step1_sig_ && !recs_.empty()) return;
-    const bool first_with_explicit = step1_sig_.empty() && (opts_.names_something() || st_.had_conf);
+    const bool first_with_explicit = step1_sig_.empty() && (opts_.names_something() || st_.conf_models);
     step1_sig_ = sig;
     // A recording needs a model whatever was chosen on page 1: the audio table is always there with one model ticked
     Selection with_audio = st_.selection;
