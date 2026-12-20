@@ -89,4 +89,32 @@ def test_server_strings_are_german(env) -> None:
     _page_exists_error(env, page)
 
 
-GERMAN_SERVER_STRINGS = [test_server_strings_are_german]
+def _due_label_of(env, page, title: str) -> str:
+    _open_todos(env, page)
+    _select_view(env, page, "all")
+    row = page.locator("#todo-scroll .todo-row", has=page.locator(f'.todo-title:text-is("{title}")'))
+    row.wait_for(timeout=WAIT)
+    return row.locator(".todo-due").inner_text()
+
+
+def test_due_labels_follow_the_browser_day(env) -> None:
+    """A todo due on 1 April reads Heute at 23:30 and Gestern at 00:30 on 2 April, whatever day the server is on."""
+    page = env.open()
+    page.clock.install(time=FIXTURE_DAY)
+    page.evaluate(SEED_JS)
+    page.goto(f"{env.base}/?locale=de")
+    page.wait_for_selector("#app:not([hidden])", timeout=WAIT)
+    for when, want in (
+        (datetime(2026, 4, 1, 23, 30, tzinfo=UTC), "Heute"),
+        (datetime(2026, 4, 2, 0, 30, tzinfo=UTC), "Gestern"),
+        (datetime(2026, 3, 31, 23, 30, tzinfo=UTC), "Morgen"),
+    ):
+        page.clock.set_fixed_time(when)
+        page.reload()
+        page.wait_for_selector("#app:not([hidden])", timeout=WAIT)
+        env.to_list(page)
+        got = _due_label_of(env, page, "Due today")
+        expect(got == want, f"at {when:%Y-%m-%d %H:%M} a todo due 2026-04-01 reads {got!r}, want {want!r}")
+
+
+GERMAN_SERVER_STRINGS = [test_server_strings_are_german, test_due_labels_follow_the_browser_day]
