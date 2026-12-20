@@ -131,7 +131,34 @@ void test_failing_release_rolls_back_and_is_not_offered_again() {
            count_occurrences(rig.out.str(), "the previous one runs again") == 0 && rig.current() == "0.3.0");
     // The sequence of the failed release is kept: 0.4.0 is not offered again
     EXPECT(tona::update::load_state(rig.env.layout).state.seq == 4);
-    EXPECT(rig.run(*u, {}, true) == 0 && has(rig.out.str(), "Up to date") && rig.asked.empty());
+    EXPECT(rig.run(*u, {}, true) == 0 && rig.asked.empty());
+    EXPECT(has(rig.out.str(), "Running 0.3.0; 0.4.0 was rolled back") && has(rig.out.str(), "--again"));
+    EXPECT(!has(rig.out.str(), "Up to date"));
+}
+
+// #1504: after a rollback the state keeps the newer seq; the answer is the truth, --again takes the release on purpose
+void test_rolled_back_release_is_named_and_can_be_taken_again() {
+    Rig rig("cmd-update-again");
+    for (const char* v : {"0.3.0", "0.4.0"}) {
+        rig.server.serve_latest(make_release(v, v[2] == '3' ? 3 : 4));
+        const auto u = rig.updater();
+        EXPECT(rig.run(*u, {"--yes"}, std::nullopt) == 0);
+    }
+    const auto u = rig.updater();
+    EXPECT(rig.run(*u, {"--rollback"}, true) == 0 && rig.current() == "0.3.0");
+    // Not offered by itself, not called "Up to date"
+    EXPECT(rig.run(*u, {"--yes"}, std::nullopt) == 0 && rig.current() == "0.3.0");
+    EXPECT(has(rig.out.str(), "Running 0.3.0; 0.4.0 was rolled back") && !has(rig.out.str(), "Up to date"));
+    // A second --rollback does not go forward
+    EXPECT(rig.run(*u, {"--rollback"}, true) == tona::client::kExitFailed && rig.current() == "0.3.0");
+    EXPECT(has(rig.err.str(), "nothing to roll back to") && has(rig.err.str(), "--again"));
+    // On purpose
+    EXPECT(rig.run(*u, {"--again"}, false) == 0 && has(rig.asked, "0.4.0") && rig.current() == "0.3.0");
+    EXPECT(rig.run(*u, {"--again", "--yes"}, std::nullopt) == 0 && rig.current() == "0.4.0");
+    EXPECT(tona::update::load_state(rig.env.layout).state.seq == 4);
+    // Nothing is rolled back any more
+    EXPECT(rig.run(*u, {}, true) == 0 && has(rig.out.str(), "Up to date"));
+    EXPECT(rig.run(*u, {"--again"}, true) == 0 && has(rig.out.str(), "No rolled-back release"));
 }
 
 void test_rollback_on_purpose() {
@@ -225,6 +252,7 @@ int main() {
         test_yes_needs_no_terminal();
         test_failing_release_rolls_back_and_is_not_offered_again();
         test_rollback_on_purpose();
+        test_rolled_back_release_is_named_and_can_be_taken_again();
         test_unit_name_from_the_cgroup();
         test_foreground_plan_refusals();
         test_foreground_plan_network_and_idle();

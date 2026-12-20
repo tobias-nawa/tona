@@ -138,13 +138,21 @@ void Updater::run_check() {
         const uint64_t ts = now > 0 ? static_cast<uint64_t>(now) : 0;
         // Best-effort cache write: a read-only state directory must not fail the UI check.
         static_cast<void>(persist_available_cache(env_, out.release.manifest.version, ts));
-    } else if (out.kind == CheckOutcome::Kind::UpToDate) {
+    } else if (out.kind == CheckOutcome::Kind::UpToDate || out.kind == CheckOutcome::Kind::RolledBack) {
         static_cast<void>(persist_available_cache(env_, {}, 0));
     }
     std::lock_guard lk(mu_);
     view_.phase = Phase::Idle;
     view_.failed = out.kind == CheckOutcome::Kind::Failed;
     view_.available = out.kind == CheckOutcome::Kind::Available;
+    view_.rolled_back.clear();
+    if (out.kind == CheckOutcome::Kind::RolledBack) {
+        available_ = out.release;
+        view_.rolled_back = available_.manifest.version;
+        view_.version = view_.rolled_back;
+        view_.download_bytes = available_.manifest.total_bytes();
+        view_.message = out.note;
+    }
     if (view_.failed) view_.message = "update check: " + out.error;
     if (out.kind == CheckOutcome::Kind::UpToDate) view_.message = out.note.empty() ? "Up to date" : out.note;
     if (view_.available) {
@@ -159,6 +167,11 @@ void Updater::run_check() {
 
 void Updater::install() {
     if (!view().available) return;
+    launch([this] { run_install(); });
+}
+
+void Updater::install_again() {
+    if (view().rolled_back.empty()) return;
     launch([this] { run_install(); });
 }
 
@@ -188,6 +201,7 @@ void Updater::run_install() {
     update_view([](UpdateView& v) {
         v.phase = Phase::Switching;
         v.available = false;
+        v.rolled_back.clear();
     });
     const SwitchOutcome sw = switch_to_current(env_.layout, switch_);
     update_view([&](UpdateView& v) {
