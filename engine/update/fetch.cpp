@@ -140,6 +140,20 @@ bool on_data(const char* data, size_t n, Transfer& t, Hop& hop) {
     return true;
 }
 
+// What a failed request says in plain words; errors without a plainer form keep the library's text
+std::string request_error_text(httplib::Error e) {
+    switch (e) {
+        case httplib::Error::Connection:
+        case httplib::Error::ConnectionTimeout:
+            return "could not connect to the server";
+        case httplib::Error::Read:
+        case httplib::Error::Write:
+            return "the connection broke off";
+        default:
+            return httplib::to_string(e);
+    }
+}
+
 // One request without following redirects. Returns an error text, empty if the hop ended with 200 or a redirect.
 std::string one_hop(Transfer& t, const Url& u, Hop& hop) {
     const auto cli = make_client(t.cfg, t.req, u);
@@ -151,7 +165,7 @@ std::string one_hop(Transfer& t, const Url& u, Hop& hop) {
         [&](const char* d, size_t n) { return on_data(d, n, t, hop); });
     if (!hop.error.empty()) return hop.error;
     if (hop.status >= 300 && hop.status < 400) return "";
-    if (!res) return "request failed: " + httplib::to_string(res.error());
+    if (!res) return "request failed: " + request_error_text(res.error());
     return "";
 }
 

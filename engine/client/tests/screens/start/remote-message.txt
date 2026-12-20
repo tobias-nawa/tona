@@ -6,7 +6,7 @@
    junie      docs          waiting                                                                                     
                                                                                                                         
  Memory                                                                                               priority balanced 
-   VRAM       ██████████████████░░    14.2 / 16 GB                                                                      
+   VRAM       █████████████████░░░    14.2 / 16 GB                                                                      
    RAM        ███████▒▒▒▒░░░░░░░░░    tona 22 · other 14 · free 28 GB                                                   
    Slots      ██████████░░░░░░░░░░    2 / 4 active                                                                      
                                                                                                                         

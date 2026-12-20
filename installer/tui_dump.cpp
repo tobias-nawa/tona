@@ -61,7 +61,8 @@ std::string Wizard::dump_all() {
     st_.h.disk_free = 20'000'000'000;
     view_ = View::Pages, check_space(), shot("not enough space");
     st_.h.disk_free = free_real;
-    view_ = View::Failed, cursor_ = 0, installing_ = true, finished_ = true, shot("download failed");
+    failure_ = FailureKind::Network, view_ = View::Failed, enter_failed();
+    installing_ = true, finished_ = true, shot("download failed");
     installing_ = false;
     view_ = View::Help, shot("help");
     out += "=== too small (52 x 12)\n" + ui::render_text(too_small(52, 12), 52, 12);

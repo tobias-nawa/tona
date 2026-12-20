@@ -113,11 +113,8 @@ std::string plan_abort_reason(const PlanDoc& p, bool release) {
             const std::string how = release ? "Install fewer models with --models, or put the models on another drive "
                                               "with --models-dir DIR."
                                             : "Install fewer models with --models, or free up space.";
-            return std::format(
-                "Not enough space in {}: to download {}, free {}. A buffer for conversations on the SSD comes on top: "
-                "{}.\n{}\n",
-                p.models_dir, size_text(static_cast<double>(p.to_load)), size_text(static_cast<double>(p.free_bytes)),
-                size_text(static_cast<double>(kBufferBytes)), how);
+            return std::format("Not enough space in {}: {}. The buffer is room for conversations on the SSD.\n{}\n",
+                               p.models_dir, disk_need_text(p.to_load, p.free_bytes), how);
         }
         case kExitFailed: {
             std::string out;
@@ -146,10 +143,9 @@ std::string plan_text(const PlanDoc& p) {
     for (const std::string& id : models_of(s)) t += model_text(p, id);
     const std::string dl = load_text({p.to_load, p.here});
     const size_t paren = dl.find(" (");
-    t += std::format("Download: {} still to load{}, {} at an assumed {:.0f} Mbit/s; {} free, {} kept as buffer\n",
-                     dl.substr(0, paren), paren == std::string::npos ? "" : dl.substr(paren),
-                     duration_text(seconds_to_load(p.to_load)), kAssumedMbit,
-                     size_text(static_cast<double>(p.free_bytes)), size_text(static_cast<double>(kBufferBytes)));
+    t += std::format("Download: {} still to load{}, {} at an assumed {:.0f} Mbit/s; {}\n", dl.substr(0, paren),
+                     paren == std::string::npos ? "" : dl.substr(paren), duration_text(seconds_to_load(p.to_load)),
+                     kAssumedMbit, disk_need_text(p.to_load, p.free_bytes));
     for (const DownloadLicence& d : licences_to_download(s, p.models_dir))
         for (const std::string& line : licence_lines(d.info)) t += "  " + d.models + " " + line + "\n";
     for (const KeptModel& k : kept_models(s, p.models_dir)) t += kept_line(k) + "\n";

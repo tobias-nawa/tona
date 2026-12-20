@@ -292,7 +292,7 @@ void test_not_enough_space() {
     in::Hardware h = amd_pc();
     h.disk_free = static_cast<int64_t>(25e9);  // Inkling Mini + Ornith (33.6 GB) do not fit; 1 model fits
     Session s(h);
-    s.keys("down space enter enter");  // Python -> Step 2 (2 models) -> Enter -> Not enough space
+    s.keys("enter down space enter enter");  // machine page (warns) -> Python -> Step 2 -> Enter -> Not enough space
     SEE(s, "Not enough space:");
     SEE(s, "Nothing is downloaded before it fits.");
     s.keys("esc");

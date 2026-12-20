@@ -50,7 +50,7 @@ Wizard::Wizard(Start start, Options opts, Target target)
     if (!st_.module) {
         view_ = View::NoGpu;
     } else {
-        const auto checks = preflight_checks(st_.h, st_.module, st_.match, s().port);
+        const auto checks = preflight_checks(st_.h, st_.module, st_.match, s().port, selected_download());
         bool warn = false;
         for (const Note& n : st_.module->check(st_.h, s())) warn |= n.warn;
         show_machine_ = !preflight_all_ok(checks) || warn;
@@ -248,7 +248,8 @@ Element Wizard::keys_element() {
 
 // The installation thread cannot touch the view; the screen follows its flag here
 void Wizard::sync_view() {
-    if (fetch_failed_ && finished_ && page_ == Page::Review && view_ == View::Pages) view_ = View::Failed, cursor_ = 0;
+    if (fetch_failed_ && finished_ && page_ == Page::Review && view_ == View::Pages)
+        view_ = View::Failed, enter_failed();
 }
 
 Element Wizard::render() {

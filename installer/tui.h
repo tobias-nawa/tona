@@ -56,6 +56,19 @@ std::string stop_advice(bool release_step_failed, const std::string& error);
 // drafter (it follows its model)
 std::string model_of_step_title(const std::string& title);
 
+// What the failed-download page offers. The order comes from the kind of failure the fetch step reported (steps.h),
+// never from the wording of its message. `space_fits`: the free space, read again just now, holds what is left to
+// download (only a full drive asks).
+enum class FailChoice { Resume, DownloadAgain, FreeSpace, Untick, Quit, QuitSetToken, QuitFixPermissions };
+struct FailPlan {
+    std::vector<FailChoice> choices;
+    int preselect = 0;
+};
+FailPlan failed_plan(FailureKind kind, bool space_fits);
+std::string failed_choice_label(FailChoice c);
+// The one sentence about what is left on disk
+std::string failed_files_sentence(FailureKind kind, bool bytes_kept);
+
 // What the screen shows besides the 2 main pages
 enum class View { Pages, Options, Details, Advanced, Help, NoGpu, NoSpace, Policy, Failed };
 
@@ -199,6 +212,7 @@ private:
     ftxui::Elements pick_detail(const PickRow& r, int width) const;
     ftxui::Element pick_download_line() const;
     bool pick_short_of_space() const;
+    uint64_t selected_download() const;  // bytes still to download for the current selection
     std::string pick_speed_text(const PickRow& r) const;
     int pick_window(int focus_line, int total, int rows);
     void pick_toggle(const PickRow& r);
@@ -256,13 +270,18 @@ private:
     void make_plan();  // sets plan_ and labels_ together
     ftxui::Element step_rows();
     ftxui::Elements step_row(size_t i);
-    ftxui::Elements step_detail(StepState st);
+    ftxui::Elements step_detail(StepState st, size_t last_lines);
     ftxui::Elements finish_rows();
     void probe_running_server();
     ftxui::Elements server_rows(std::string& url, bool& up);
     ftxui::Elements stop_rows();
     bool total_wanted(bool done, bool failed) const;
     std::string failed_models();
+    void enter_failed();
+    std::string failed_step_text();
+    ftxui::Elements failed_details();
+    bool act_failed(FailChoice c);
+    void leave_failed();
     ftxui::Element total_rows();                             // rule and the bar over all downloads, while the steps run
     std::pair<std::string, std::string> run_header() const;  // the header line while the steps run and after them
 
@@ -345,7 +364,10 @@ private:
     bool show_api_key_ = false;  // [k] reveal/hide API key on Ready screen
     bool report_ = false;        // the hardware report on the page without a graphics card
     bool show_log_ = false;
-    std::atomic<bool> fetch_failed_ = false;  // the installation stopped at a download
+    FailureKind failure_ = FailureKind::None;  // why the download stopped (the failed step's kind)
+    bool bytes_kept_ = false;                  // the failed model has bytes on disk
+    FailPlan fail_plan_;                       // the choices of the failed-download page
+    std::atomic<bool> fetch_failed_ = false;   // the installation stopped at a download
     bool server_only_ = false;
     bool editing_ = false;  // a number or path is being typed
     bool finish_built_ = false, finish_applied_ = false;

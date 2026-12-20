@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -115,6 +116,10 @@ func (s *api) uploadDocument(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if documents.CheckIndexable(filename) != nil {
+		writeError(w, http.StatusUnsupportedMediaType, "unsupported_type", unsupportedTypeMessage(filename))
+		return
+	}
 	ctx := engine.WithScopedSessionID(r.Context(), "tona-doc-ingest", false)
 	status := http.StatusCreated
 	var doc documents.Document
@@ -140,6 +145,15 @@ func (s *api) uploadDocument(w http.ResponseWriter, r *http.Request) {
 		"document":      doc,
 		"auto_attached": doc.AutoAttachedVersion > 0 && doc.AutoAttachedVersion == doc.VersionCount,
 	})
+}
+
+// unsupportedTypeMessage names the file type and what the Documents view can read, in the words of the chat refusal.
+func unsupportedTypeMessage(filename string) string {
+	kind := strings.ToLower(filepath.Ext(strings.TrimSpace(filename)))
+	if kind == "" {
+		kind = "this file"
+	}
+	return "Unsupported file type: " + kind + ". Use PDF, Office docs, spreadsheets, images, or plain text."
 }
 
 // idempotencyKeyHeader lets mobile clients retry an upload after a read timeout without creating a second document.

@@ -11,9 +11,9 @@
       │                                                                  │                                              
       │ Enter do it   Esc cancel                                         │                                              
       └──────────────────────────────────────────────────────────────────┘                                              
-   Ministral 3 14B          ████░ 84%          34 tok/s   8.24 GB         know   │            at 16K context            
-   Nemotron 3 Diarization   ████░ open                –   0.11 GB        audio   │ Fit        ✓ experts stream from RAM 
-   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   22.0 GB         know   │ Size       21.7 GB                   
+   Ministral 3 14B          ████░ 84%          34 tok/s    8.2 GB         know   │            at 16K context            
+   Nemotron 3 Diarization   ████░ open                –    0.1 GB        audio   │ Fit        ✓ experts stream from RAM 
+   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   23.0 GB         know   │ Size       21.7 GB                   
    Documents and images     ████░ open                –                   docs   │ License    MIT                       
                                                                                  │                                      
                                                                                  │                                      

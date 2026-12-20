@@ -4,7 +4,7 @@
 // click-to-edit metadata strip, extracted line items or summary, and page text with search highlighting.
 import { docsApi } from "./api.js";
 import { onLocaleChange, t } from "./i18n.js";
-import { el, focusCitedPage, formatFolderLabel, renderLineItems, renderSearchLimit } from "./documents-meta.js";
+import { docAttentionReason, el, focusCitedPage, formatFolderLabel, renderLineItems, renderOcrStatus, renderSearchLimit } from "./documents-meta.js";
 import { datePatch } from "./documents-dates.js";
 import { DocumentsVersions } from "./documents-versions.js";
 import { DocumentsViewer } from "./documents-viewer.js";
@@ -186,7 +186,7 @@ export class DocumentsDetail {
     const retryActs = $("doc-retry-actions");
     this.hideAttentionActions();
     box.hidden = !this.applyAttentionMessage(d, textEl, retryActs);
-    this.renderOCRStatus(d, box, textEl, retryActs);
+    renderOcrStatus(d, box, textEl, retryActs);
   }
 
   hideAttentionActions() {
@@ -210,7 +210,7 @@ export class DocumentsDetail {
       return true;
     }
     if (d.state === "failed") {
-      textEl.textContent = d.error_reason || t("docs.read_failed");
+      textEl.textContent = docAttentionReason(d);
       retryActs.hidden = false;
       return true;
     }
@@ -224,28 +224,6 @@ export class DocumentsDetail {
       return true;
     }
     return false;
-  }
-
-  renderOCRStatus(d, box, textEl, retryActs) {
-    const ocrEl = $("doc-ocr-status");
-    const st = (d.ocr_status || "").trim();
-    if (!st) {
-      ocrEl.textContent = "";
-      ocrEl.hidden = true;
-      return;
-    }
-    if (st.toLowerCase().includes("completed")) {
-      ocrEl.textContent = t("docs.ocr_completed");
-      ocrEl.hidden = false;
-      return;
-    }
-    ocrEl.textContent = t("docs.ocr_retry_hint", { status: st });
-    ocrEl.hidden = false;
-    if (box.hidden) {
-      textEl.textContent = t("docs.ocr_scan_pending");
-      retryActs.hidden = false;
-      box.hidden = false;
-    }
   }
 
   renderMetadata(d) {

@@ -10,6 +10,7 @@
 
 #include "base/io/httplib_include.h"
 #include "client/commands/commands.h"
+#include "client/commands/transcribe_cmd.h"
 #include "testing/test_support.h"
 #include "third_party/nlohmann/json.hpp"
 
@@ -51,6 +52,34 @@ void test_usage_and_input_errors() {
 
     const RunResult missing = exec_cmd({"transcribe", "/nonexistent/clip.wav"}, env);
     EXPECT(missing.code == kExitFailed && missing.err.contains("file not found"));
+}
+
+// #1503: an option that does not exist is named first, even without its value
+void test_unknown_option_before_missing_value() {
+    Env env;
+    env.port = 1;
+    const RunResult r = exec_cmd({"transcribe", "a.wav", "--bogus"}, env);
+    EXPECT(r.code == kExitUsage && r.err.contains("unknown option --bogus") && !r.err.contains("missing value"));
+    const RunResult m = exec_cmd({"transcribe", "a.wav", "--model"}, env);
+    EXPECT(m.code == kExitUsage && m.err.contains("missing value for --model"));
+}
+
+// #1503: a mistyped --model lists the installed audio models; --language is held against the model's languages
+void test_model_and_language_are_checked() {
+    const std::vector<std::string> installed = {"parakeet-ultra", "cohere-transcribe-2.0"};
+    AudioChoice c = check_audio_choice("whisper", "", installed);
+    EXPECT(c.error.contains("unknown audio model 'whisper'") && c.error.contains("parakeet-ultra") &&
+           c.error.contains("cohere-transcribe-2.0"));
+    c = check_audio_choice("parakeet-ultr", "", installed);  // a start of the id, as setup takes it
+    EXPECT(c.error.empty() && c.model == "parakeet-ultra");
+    c = check_audio_choice("anything", "", {});  // nothing installed to compare with: the server answers
+    EXPECT(c.error.empty() && c.model == "anything");
+    c = check_audio_choice("parakeet-ultra", "xx", installed);
+    EXPECT(c.error.contains("--language xx") && c.error.contains("de") && c.error.contains("en"));
+    EXPECT(check_audio_choice("parakeet-ultra", "de", installed).error.empty());
+    EXPECT(check_audio_choice("parakeet-ultra", "DE-ch", installed).error.empty());  // region and case do not matter
+    EXPECT(
+        check_audio_choice("", "xx", installed).error.empty());  // the server's default model: no list to compare with
 }
 
 struct Capture {
@@ -287,6 +316,8 @@ void test_transcribe_api_key_isolation_and_none() {
 int main() {
     return tona::test::run("test_client_transcribe", [] {
         test_usage_and_input_errors();
+        test_unknown_option_before_missing_value();
+        test_model_and_language_are_checked();
         test_upload_and_server_responses();
         test_transcribe_rejects_deep_and_oversized_error_json();
         test_transcribe_error_text_is_sanitized();

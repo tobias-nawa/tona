@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -240,12 +241,58 @@ func sha256Hex(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// plainTextExts and scanImageExts are the types extractPages reads without tona-parse; IndexableExtensions adds them
+// to the types parseclient reads, so the upload check and the Documents picker follow the extractor.
+var (
+	plainTextExts = map[string]bool{".txt": true, ".md": true}
+	scanImageExts = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".webp": true}
+)
+
+// IndexableExtensions lists the lowercase extensions (with the dot) that Ingest can index, sorted.
+func IndexableExtensions() []string {
+	set := map[string]bool{}
+	for _, ext := range parseclient.Extensions() {
+		set[ext] = true
+	}
+	for ext := range plainTextExts {
+		set[ext] = true
+	}
+	for ext := range scanImageExts {
+		set[ext] = true
+	}
+	out := make([]string, 0, len(set))
+	for ext := range set {
+		out = append(out, ext)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// ReaderNotRunning is the stored reason of a document that could not be read because tona-parse is missing. The web
+// UI matches this text to show a localized sentence, so change both together.
+const ReaderNotRunning = "the document reader is not running"
+
+// ErrUnsupportedType means the file type cannot be indexed.
+var ErrUnsupportedType = errors.New("unsupported file type")
+
+// CheckIndexable returns ErrUnsupportedType when the file type of name cannot be indexed.
+func CheckIndexable(name string) error {
+	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(name)))
+	if plainTextExts[ext] || scanImageExts[ext] {
+		return nil
+	}
+	if _, ok := parseclient.KindOf(name); ok {
+		return nil
+	}
+	return ErrUnsupportedType
+}
+
 func extractPages(ctx context.Context, origName string, data []byte, parser Parser) ([]parseclient.Page, error) {
 	ext := strings.ToLower(filepath.Ext(origName))
-	switch ext {
-	case ".txt", ".md":
+	switch {
+	case plainTextExts[ext]:
 		return parseclient.PagesFromPlainText(extract.DecodeTextBytes(data)), nil
-	case ".png", ".jpg", ".jpeg", ".webp":
+	case scanImageExts[ext]:
 		// Scanned images run through Granite Docling V2 OCR when available, or degrade cleanly to needs_you.
 		return []parseclient.Page{{N: 1, Width: 595, Height: 842, NeedsOCR: true}}, nil
 	}
@@ -257,7 +304,7 @@ func extractPages(ctx context.Context, origName string, data []byte, parser Pars
 		if ext == ".csv" || ext == ".tsv" {
 			return parseclient.PagesFromPlainText(extract.DecodeTextBytes(data)), nil
 		}
-		return nil, errors.New("document reader (tona-parse) is not available")
+		return nil, errors.New(ReaderNotRunning)
 	}
 	res, err := parser.Parse(ctx, kind, data)
 	if err != nil {

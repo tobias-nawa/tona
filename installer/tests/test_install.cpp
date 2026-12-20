@@ -350,6 +350,9 @@ void test_audit_modules_and_room() {
     big.vram_total = static_cast<int64_t>(24LL << 30);
     multi.gpus = {small, big};
     expect(room_plan(multi, false, Priority::Balanced, 20).vram_total == 24, "room_plan picks largest discrete GPU");
+    // From a byte count, as a running server reports it: the size on the box
+    expect(nominal_ram_gb(static_cast<uint64_t>(62.2 * 1073741824.0)) == 64, "RAM on the box");
+    expect(nominal_vram_gb(17163091968ULL) == 16 && nominal_vram_gb(25757220864ULL) == 24, "16 and 24 GB cards");
 
     // CUDA module returns real RTX 4090 measured anchors
     Hardware nv = ref_pc(66);
