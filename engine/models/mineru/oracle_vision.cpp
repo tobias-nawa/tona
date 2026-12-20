@@ -38,23 +38,51 @@ std::vector<float> vision_rope_angles(int grid_h, int grid_w, int merge, int hea
 
 namespace {
 
-// Turns pair (i, i + head_dim / 2) of every head of x [n, heads * head_dim] by its angle (rotate_half form).
-void apply_rotary(float* x, int64_t n, int heads, int head_dim, const std::vector<float>& ang) {
-    const int pairs = head_dim / 2;
-    for (int64_t p = 0; p < n; ++p) {
-        for (int h = 0; h < heads; ++h) {
-            float* v = x + (p * heads + h) * head_dim;
-            for (int i = 0; i < pairs; ++i) {
-                const float c = std::cos(ang[p * pairs + i]), s = std::sin(ang[p * pairs + i]);
-                const float a = v[i], b = v[i + pairs];
-                v[i] = a * c - b * s;
-                v[i + pairs] = b * c + a * s;
-            }
-        }
+// cos and sin of the angles, computed once per image: the same values as evaluating them in every layer
+struct RotaryTable {
+    std::vector<float> cos, sin;
+};
+
+RotaryTable make_rotary_table(const std::vector<float>& ang) {
+    RotaryTable t;
+    t.cos.resize(ang.size());
+    t.sin.resize(ang.size());
+    for (size_t i = 0; i < ang.size(); ++i) {
+        t.cos[i] = std::cos(ang[i]);
+        t.sin[i] = std::sin(ang[i]);
     }
+    return t;
 }
 
-// Patch embedding: the two frame kernels applied to the two copies of the frame, summed.
+// Runs f(begin, end) over [0, n) in pieces on the threads; for element-wise work, so any split gives the same bits
+template <class F>
+void for_chunks(int64_t n, int threads, F&& f) {
+    constexpr int64_t kPiece = 4096;
+    cpu::parallel_for((n + kPiece - 1) / kPiece, [&](int64_t c) { f(c * kPiece, std::min(n, (c + 1) * kPiece)); },
+                      threads);
+}
+
+// Turns pair (i, i + head_dim / 2) of every head of x [n, heads * head_dim] by its angle (rotate_half form).
+void apply_rotary(float* x, int64_t n, int heads, int head_dim, const RotaryTable& rot, int threads) {
+    const int pairs = head_dim / 2;
+    cpu::parallel_for(
+        n,
+        [&](int64_t p) {
+            for (int h = 0; h < heads; ++h) {
+                float* v = x + (p * heads + h) * head_dim;
+                for (int i = 0; i < pairs; ++i) {
+                    const float c = rot.cos[p * pairs + i], s = rot.sin[p * pairs + i];
+                    const float a = v[i], b = v[i + pairs];
+                    // fused as the compiler fused this expression before the table existed; spelled out so the bits
+                    // do not depend on how a build optimizes
+                    v[i] = std::fmaf(a, c, -(b * s));
+                    v[i + pairs] = std::fmaf(b, c, a * s);
+                }
+            }
+        },
+        threads);
+}
+
 std::vector<float> patch_embed(const PreparedImage& img, const VisionHparams& hp, const VisionWeights& w, int threads,
                                const Kernels& kn) {
     const int64_t n = static_cast<int64_t>(img.grid_h) * img.grid_w;
@@ -122,7 +150,7 @@ struct Scratch {
 struct BlockContext {
     int64_t n;
     const VisionHparams& hp;
-    const std::vector<float>& ang;
+    const RotaryTable& rot;
     int threads;
     const Kernels& kn;
 };
@@ -130,7 +158,6 @@ struct BlockContext {
 void block(std::vector<float>& x, const VisionLayerWeights& l, const BlockContext& c, Scratch& s) {
     const int64_t n = c.n, d = c.hp.n_embd, ff = c.hp.n_ff;
     const VisionHparams& hp = c.hp;
-    const std::vector<float>& ang = c.ang;
     const int threads = c.threads;
     const Kernels& kn = c.kn;
     s.norm.resize(static_cast<size_t>(n * d));
@@ -140,24 +167,30 @@ void block(std::vector<float>& x, const VisionLayerWeights& l, const BlockContex
     s.att.resize(s.norm.size());
     s.proj.resize(s.norm.size());
     s.ffn.resize(static_cast<size_t>(n * ff));
-    layer_norm(x.data(), n, d, {l.ln1_w, l.ln1_b, hp.ln_eps}, s.norm.data());
+    layer_norm(x.data(), n, d, {l.ln1_w, l.ln1_b, hp.ln_eps, threads}, s.norm.data());
     kn.linear(s.norm.data(), n, *l.q, l.q_b, s.q.data(), threads);
     kn.linear(s.norm.data(), n, *l.k, l.k_b, s.k.data(), threads);
     kn.linear(s.norm.data(), n, *l.v, l.v_b, s.v.data(), threads);
-    apply_rotary(s.q.data(), n, hp.n_head, hp.head_dim, ang);
-    apply_rotary(s.k.data(), n, hp.n_head, hp.head_dim, ang);
+    apply_rotary(s.q.data(), n, hp.n_head, hp.head_dim, c.rot, threads);
+    apply_rotary(s.k.data(), n, hp.n_head, hp.head_dim, c.rot, threads);
     if (kn.attention) {
         kn.attention(s.q.data(), s.k.data(), s.v.data(), {n, hp.n_head, hp.head_dim, threads}, s.att.data());
     } else {
         attention({s.q.data(), s.k.data(), s.v.data()}, n, hp, threads, s.att.data());
     }
     kn.linear(s.att.data(), n, *l.out, l.out_b, s.proj.data(), threads);
-    for (size_t i = 0; i < x.size(); ++i) x[i] += s.proj[i];
-    layer_norm(x.data(), n, d, {l.ln2_w, l.ln2_b, hp.ln_eps}, s.norm.data());
+    for_chunks(static_cast<int64_t>(x.size()), threads, [&](int64_t lo, int64_t hi) {
+        for (int64_t i = lo; i < hi; ++i) x[i] += s.proj[i];
+    });
+    layer_norm(x.data(), n, d, {l.ln2_w, l.ln2_b, hp.ln_eps, threads}, s.norm.data());
     kn.linear(s.norm.data(), n, *l.up, l.up_b, s.ffn.data(), threads);
-    for (float& f : s.ffn) f = quick_gelu(f);
+    for_chunks(static_cast<int64_t>(s.ffn.size()), threads, [&](int64_t lo, int64_t hi) {
+        for (int64_t i = lo; i < hi; ++i) s.ffn[i] = quick_gelu(s.ffn[i]);
+    });
     kn.linear(s.ffn.data(), n, *l.down, l.down_b, s.proj.data(), threads);
-    for (size_t i = 0; i < x.size(); ++i) x[i] += s.proj[i];
+    for_chunks(static_cast<int64_t>(x.size()), threads, [&](int64_t lo, int64_t hi) {
+        for (int64_t i = lo; i < hi; ++i) x[i] += s.proj[i];
+    });
 }
 
 std::vector<float> merger(const std::vector<float>& x, int64_t n, const VisionHparams& hp, const VisionWeights& w,
@@ -168,7 +201,7 @@ std::vector<float> merger(const std::vector<float>& x, int64_t n, const VisionHp
                   rows = n / (static_cast<int64_t>(hp.merge) * hp.merge);
     std::vector<float> normed(x.size()), hid(static_cast<size_t>(rows * merged)),
         out(static_cast<size_t>(rows * hp.proj_dim));
-    layer_norm(x.data(), n, d, {w.post_ln_w, w.post_ln_b, hp.ln_eps}, normed.data());
+    layer_norm(x.data(), n, d, {w.post_ln_w, w.post_ln_b, hp.ln_eps, threads}, normed.data());
     // four consecutive patches of the merge order are one row of the merger input: the view(-1, 4 * d) of the reference
     kn.linear(normed.data(), rows, *w.mm0_w, w.mm0_b, hid.data(), threads);
     for (float& f : hid) f = gelu_erf(f);
@@ -184,7 +217,8 @@ std::vector<float> encode_image(const PreparedImage& img, const VisionHparams& h
     std::vector<float> x = patch_embed(img, hp, w, threads, kernels);
     const std::vector<float> ang = vision_rope_angles(img.grid_h, img.grid_w, hp.merge, hp.head_dim, hp.rope_base);
     Scratch scratch;
-    const BlockContext ctx{n, hp, ang, threads, kernels};
+    const RotaryTable rot = make_rotary_table(ang);
+    const BlockContext ctx{n, hp, rot, threads, kernels};
     for (const VisionLayerWeights& l : w.layers) {
         if (cancel && cancel->load(std::memory_order_relaxed)) return {};
         block(x, l, ctx, scratch);

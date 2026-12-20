@@ -38,6 +38,7 @@ struct LayerNormParams {
     const TensorInfo* weight;
     const TensorInfo* bias;
     float eps;
+    int threads = 1;  // rows are independent: any count gives the same bits
 };
 
 // out[i, :] = (x[i, :] - mean) / sqrt(var + eps) * weight + bias

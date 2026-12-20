@@ -7,19 +7,38 @@ set(TONA_CPU_OPS_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/gemm_f16.cpp
     ${CMAKE_CURRENT_LIST_DIR}/conv.cpp
     ${CMAKE_CURRENT_LIST_DIR}/norm_act.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/exp_f32.cpp
     ${CMAKE_CURRENT_LIST_DIR}/attn.cpp)
 
 if(NOT MSVC AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
-    list(APPEND TONA_CPU_OPS_SOURCES ${CMAKE_CURRENT_LIST_DIR}/gemm_q8_avx512.cpp)
+    list(APPEND TONA_CPU_OPS_SOURCES ${CMAKE_CURRENT_LIST_DIR}/gemm_q8_avx512.cpp
+         ${CMAKE_CURRENT_LIST_DIR}/gemm_dot_avx512.cpp ${CMAKE_CURRENT_LIST_DIR}/exp_avx512.cpp)
 endif()
 
 add_library(tona_cpu_ops ${TONA_CPU_OPS_SOURCES})
 target_include_directories(tona_cpu_ops PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(tona_cpu_ops PUBLIC tona_cpu tona_model)
+if(NOT MSVC AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
+    # gemm_f16.cpp picks the blocked kernel when the CPU has AVX-512 at run time
+    target_compile_definitions(tona_cpu_ops PRIVATE TONA_CPU_OPS_DOT_AVX512)
+endif()
 
 if(NOT MSVC AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
     set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/gemm_q8.cpp PROPERTIES
         COMPILE_OPTIONS -ffp-contract=off)
+    # the k tails of the single rows add a product with its own rounding; the 3-row group uses std::fmaf explicitly
+    set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/gemm_f16.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
+    set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/exp_avx512.cpp PROPERTIES
+        COMPILE_OPTIONS "-ffp-contract=off;-mavx2;-mfma;-mavx512f;-mavx512bw;-mavx512dq;-mavx512vl")
+    set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/gemm_dot_avx512.cpp PROPERTIES
+        COMPILE_OPTIONS "-ffp-contract=off;-mavx2;-mfma;-mf16c;-mavx512f;-mavx512bw;-mavx512dq;-mavx512vl")
     set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/gemm_q8_avx512.cpp PROPERTIES
         COMPILE_OPTIONS "-ffp-contract=off;-mavx512f;-mavx512bw;-mavx512dq;-mavx512vl;-mavx512vnni")
 endif()
+
+tona_unit_test(gemm_dot SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_gemm_dot.cpp LIBS tona_cpu_ops)
+tona_unit_test(exp SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_exp.cpp LIBS tona_cpu_ops)
+
+# Development tool: GFLOP/s of the GEMMs on the shapes of the MinerU vision encoder
+add_executable(bench_gemm EXCLUDE_FROM_ALL ${CMAKE_CURRENT_LIST_DIR}/tests/bench_gemm.cpp)
+target_link_libraries(bench_gemm PRIVATE tona_cpu_ops)

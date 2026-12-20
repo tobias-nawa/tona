@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: MIT
 #include "cpu/ops/gemm_f16.h"
 
+#ifdef TONA_CPU_OPS_DOT_AVX512
+#include "cpu/ops/gemm_dot_avx512.h"
+#endif
+
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <vector>
 
@@ -89,10 +94,11 @@ void dot_mr3_nr4(const float* a_base, const float* w_base, int64_t k, float out_
     out_vals[2][3] = hsum256_ps(c23);
     for (; i < k; ++i) {
         const float wv[4] = {w0[i], w1[i], w2[i], w3[i]};
+        // fused, spelled out: the result must not depend on the optimization level (the 3-row group rounds once)
         for (int r = 0; r < 4; ++r) {
-            out_vals[0][r] += a0[i] * wv[r];
-            out_vals[1][r] += a1[i] * wv[r];
-            out_vals[2][r] += a2[i] * wv[r];
+            out_vals[0][r] = std::fmaf(a0[i], wv[r], out_vals[0][r]);
+            out_vals[1][r] = std::fmaf(a1[i], wv[r], out_vals[1][r]);
+            out_vals[2][r] = std::fmaf(a2[i], wv[r], out_vals[2][r]);
         }
     }
 }
@@ -204,9 +210,30 @@ void run_f32_tile(const GemmF32Args& args, int64_t n0, int64_t nr) {
 
 }  // namespace
 
+#ifdef TONA_CPU_OPS_DOT_AVX512
+// Rows enough to reuse a converted weight block; the result of each output is the same as in the loops below
+static bool use_blocked(int64_t m) { return m >= 2 * int64_t{6} && detail::dot_avx512_available(); }
+#endif
+
 void gemm_f16(const GemmF16Args& args) {
     if (!args.a || !args.w || !args.out) throw std::invalid_argument("gemm_f16: null pointer");
     if (args.m == 0 || args.n == 0) return;
+#ifdef TONA_CPU_OPS_DOT_AVX512
+    if (use_blocked(args.m)) {
+        detail::DotArgs d;
+        d.a = args.a;
+        d.w16 = args.w;
+        d.bias = args.bias;
+        d.out = args.out;
+        d.m = args.m;
+        d.k = args.k;
+        d.n = args.n;
+        d.n_threads = args.n_threads;
+        d.accumulate = args.accumulate;
+        detail::gemm_dot_avx512(d);
+        return;
+    }
+#endif
     const int64_t n_tiles = (args.n + kTileN - 1) / kTileN;
     const int64_t work = args.m * args.k * args.n;
     const int nt = (args.n_threads > 1 && work >= 131072 && n_tiles > 1)
@@ -230,6 +257,22 @@ void gemm_f16(const GemmF16Args& args) {
 void gemm_f32(const GemmF32Args& args) {
     if (!args.a || !args.w || !args.out) throw std::invalid_argument("gemm_f32: null pointer");
     if (args.m == 0 || args.n == 0) return;
+#ifdef TONA_CPU_OPS_DOT_AVX512
+    if (use_blocked(args.m)) {
+        detail::DotArgs d;
+        d.a = args.a;
+        d.w32 = args.w;
+        d.bias = args.bias;
+        d.out = args.out;
+        d.m = args.m;
+        d.k = args.k;
+        d.n = args.n;
+        d.n_threads = args.n_threads;
+        d.accumulate = args.accumulate;
+        detail::gemm_dot_avx512(d);
+        return;
+    }
+#endif
     const int64_t n_tiles = (args.n + kTileN - 1) / kTileN;
     const int64_t work = args.m * args.k * args.n;
     const int nt = (args.n_threads > 1 && work >= 131072 && n_tiles > 1)

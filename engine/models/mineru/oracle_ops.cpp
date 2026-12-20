@@ -55,17 +55,20 @@ void layer_norm(const float* x, int64_t m, int64_t d, const LayerNormParams& p, 
     const float* w = reinterpret_cast<const float*>(p.weight->data);
     const float* b = reinterpret_cast<const float*>(p.bias->data);
     const float eps = p.eps;
-    for (int64_t i = 0; i < m; ++i) {
-        const float* row = x + i * d;
-        double mean = 0.0;
-        for (int64_t j = 0; j < d; ++j) mean += row[j];
-        mean /= static_cast<double>(d);
-        double var = 0.0;
-        for (int64_t j = 0; j < d; ++j) var += (row[j] - mean) * (row[j] - mean);
-        var /= static_cast<double>(d);
-        const float inv = static_cast<float>(1.0 / std::sqrt(var + eps));
-        for (int64_t j = 0; j < d; ++j) out[i * d + j] = (row[j] - static_cast<float>(mean)) * inv * w[j] + b[j];
-    }
+    cpu::parallel_for(
+        m,
+        [&](int64_t i) {
+            const float* row = x + i * d;
+            double mean = 0.0;
+            for (int64_t j = 0; j < d; ++j) mean += row[j];
+            mean /= static_cast<double>(d);
+            double var = 0.0;
+            for (int64_t j = 0; j < d; ++j) var += (row[j] - mean) * (row[j] - mean);
+            var /= static_cast<double>(d);
+            const float inv = static_cast<float>(1.0 / std::sqrt(var + eps));
+            for (int64_t j = 0; j < d; ++j) out[i * d + j] = (row[j] - static_cast<float>(mean)) * inv * w[j] + b[j];
+        },
+        p.threads);
 }
 
 void rms_norm(const float* x, int64_t m, int64_t d, const TensorInfo& weight, float eps, float* out) {

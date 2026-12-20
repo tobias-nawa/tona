@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "cpu/ops/gemm_f16.h"
 #include "gguf/tokenizer.h"
 #include "models/mineru/fast_ops.h"
 #include "models/mineru/generate.h"
@@ -264,6 +265,61 @@ void test_generate(const Pair& pair) {
     check(throws(bad), "an extreme aspect ratio is refused");
 }
 
+// One head of the reference: scores by single-row GEMM calls, softmax, then the weighted values in blocks of 8 rows
+// (the 4-row grouping of the kernels starts at multiples of 4, as in the calls of the blocked attention)
+struct HeadShape {
+    int64_t n, heads, hd;
+};
+
+void reference_head(const float* q, const float* k, const float* v, const HeadShape& shape, int64_t h, float* out) {
+    const int64_t n = shape.n, heads = shape.heads, hd = shape.hd;
+    const int64_t d = heads * hd;
+    const auto un = [](int64_t x) { return static_cast<size_t>(x); };
+    std::vector<float> kh(un(n * hd)), vt(kh.size()), all(un(n * n)), o(un(8 * hd));
+    for (int64_t j = 0; j < n; ++j) {
+        for (int64_t c = 0; c < hd; ++c) {
+            kh[un(j * hd + c)] = k[j * d + h * hd + c];
+            vt[un(c * n + j)] = v[j * d + h * hd + c];
+        }
+    }
+    const float scale = 1.0f / std::sqrt(static_cast<float>(hd));
+    for (int64_t i = 0; i < n; ++i) {
+        float* row = &all[un(i * n)];
+        cpu::ops::GemmF32Args g;
+        g.a = q + i * d + h * hd, g.w = kh.data(), g.out = row, g.m = 1, g.k = hd, g.n = n;
+        cpu::ops::gemm_f32(g);
+        float mx = -INFINITY, sum = 0.0f;
+        for (int64_t j = 0; j < n; ++j) mx = std::max(mx, row[j]);
+        for (int64_t j = 0; j < n; ++j) sum += (row[j] = std::exp((row[j] - mx) * scale));
+        const float inv = 1.0f / sum;
+        for (int64_t j = 0; j < n; ++j) row[j] *= inv;
+    }
+    for (int64_t i0 = 0; i0 < n; i0 += 8) {
+        const int64_t rows = std::min<int64_t>(8, n - i0);
+        cpu::ops::GemmF32Args g;
+        g.a = &all[un(i0 * n)], g.w = vt.data(), g.out = o.data(), g.m = rows, g.k = n, g.n = hd;
+        cpu::ops::gemm_f32(g);
+        for (int64_t r = 0; r < rows; ++r) std::copy_n(&o[un(r * hd)], hd, out + (i0 + r) * d + h * hd);
+    }
+}
+
+// The blocked attention against the 4-column GEMM kernels: same bits
+void test_fast_attention() {
+    const int64_t n = 70, heads = 3, hd = 80, d = heads * hd;
+    std::vector<float> q(static_cast<size_t>(n * d)), k(q.size()), v(q.size()), out(q.size()), ref(q.size());
+    for (size_t i = 0; i < q.size(); ++i) {
+        q[i] = std::sin(0.13f * static_cast<float>(i));
+        k[i] = std::cos(0.07f * static_cast<float>(i));
+        v[i] = std::sin(0.31f * static_cast<float>(i) + 1.0f);
+    }
+    for (int64_t h = 0; h < heads; ++h) reference_head(q.data(), k.data(), v.data(), {n, heads, hd}, h, ref.data());
+    for (int threads : {1, 6}) {
+        fast::attention(q.data(), k.data(), v.data(), {n, static_cast<int>(heads), static_cast<int>(hd), threads},
+                        out.data());
+        check(out == ref, "fast attention equals the 4-column GEMM kernels bit for bit");
+    }
+}
+
 // The fast linear layer against the plain loops for every stored type, and the fast model independent of threads
 void test_fast_path() {
     const int types[] = {0, 1, 8};
@@ -324,6 +380,7 @@ void test_fast_path() {
 }  // namespace
 
 int main() {
+    test_fast_attention();
     test_fast_path();
     test_rope_positions();
     test_sampler();
