@@ -3,6 +3,7 @@
 // The keys of each page of the control centre
 #include <algorithm>
 
+#include "client/agents/agent.h"
 #include "client/views/keys_internal.h"
 #include "client/views/text.h"
 #include "core/catalog.h"
@@ -220,7 +221,10 @@ bool agents_change_value(AgentForm& f, Key key) {
 bool handle_agents(UiState& s, Key key, Action& out) {
     if (is_char(key, 'v')) return s.show_api_key = !s.show_api_key, true;
     if (agents_move_field(s.agents, key)) return true;
-    if (key.code == KeyCode::Enter) return out = act(ActionKind::LaunchAgent), true;
+    if (key.code == KeyCode::Enter) {
+        if (agent_is_installed(s)) return out = act(ActionKind::LaunchAgent), true;
+        return s.message = client::fill(tr("agents_not_installed"), agent_label(s.agents.agent), kAgentDocs), true;
+    }
     return agents_change_value(s.agents, key);
 }
 

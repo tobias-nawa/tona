@@ -112,9 +112,9 @@ KeyHints agents_hints(const UiState& s) {
     if (field == AgentForm::Project) return {{"", tr("k_type_folder")}, {"Tab", tr("k_field")}, {"Esc", tr("k_back")}};
     KeyHints hints{{"Tab", tr("k_field")}};
     if (field != AgentForm::Model) hints.emplace_back("←→", tr("k_pick"));
-    for (const auto& h :
-         KeyHints{{"w", tr("k_take_suggestion")}, {"Enter", tr("k_start")}, {"Esc", tr("k_back")}, {"?", tr("k_help")}})
-        hints.push_back(h);
+    if (s.local && suggest_model(s)) hints.emplace_back("w", tr("k_take_suggestion"));
+    if (agent_is_installed(s)) hints.emplace_back("Enter", tr("k_start"));
+    for (const auto& h : KeyHints{{"Esc", tr("k_back")}, {"?", tr("k_help")}}) hints.push_back(h);
     return hints;
 }
 

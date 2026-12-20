@@ -5,6 +5,7 @@
 // are tested without a terminal.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -111,6 +112,8 @@ struct AgentForm {
     std::string project;  // the project field takes text while it has the focus; digits and q do not switch tabs then
     bool all_tools = true;
     int effort = 1;  // 0 short (low), 1 medium, 2 long (high)
+    // Which of the four programs are on PATH, as the program last looked (it looks again before each key on this page)
+    std::array<bool, 4> installed{true, true, true, true};
 };
 
 struct SettingsForm {
@@ -247,6 +250,7 @@ std::vector<Conversation> running_conversations(const UiState& s);
 
 // The command `tona <agent> <dir>` that Enter on the Agents page runs, and its environment words (TONA_TOOLS, ...)
 std::string agent_name(int agent);
+std::string agent_label(int agent);  // "Claude Code", "Junie", "OpenCode", "Pi"
 bool agent_supports_tools(int agent);
 bool agent_supports_effort(int agent);
 // First installed agent on PATH in alphabetical order (claude, junie, opencode, pi), or 0 when none is found
@@ -256,6 +260,8 @@ inline constexpr long long kMessageSeconds = 10;
 // Drops a message that has been on the screen for kMessageSeconds; `s.now` is the clock of the frame
 void age_message(UiState& s);
 int default_agent();
+// The agent on the Agents page is on PATH; the page says so and Enter does not leave the center for it when it is not
+bool agent_is_installed(const UiState& s);
 int default_agent(const std::function<bool(const std::string&)>& has_bin);
 std::string agent_command(const UiState& s);
 

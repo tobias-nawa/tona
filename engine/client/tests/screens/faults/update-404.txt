@@ -11,8 +11,8 @@
  Recent                                                                                                                 
    no request yet                                                                                                       
                                                                                                                         
- update check: signature download failed (http://127.0.0.1:PORT/latest/download/manifest.json.minisig): server         
- answered HTTP 404 Key u tries again.                                                                                   
+ No update information found. u tries again.                                                                            
+                                                                                                                        
                                                                                                                         
                                                                                                                         
                                                                                                                         

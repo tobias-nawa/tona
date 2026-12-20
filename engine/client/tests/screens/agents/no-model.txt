@@ -37,4 +37,4 @@
                                                                                                                         
                                                                                                                         
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- Tab field  ←→ choose  w take suggestion  Enter start  Esc back  ? help                                                 
+ Tab field  ←→ choose  Enter start  Esc back  ? help                                                                    

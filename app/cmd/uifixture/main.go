@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/canvas"
@@ -177,6 +178,7 @@ func main() {
 	engineFlag := flag.String("engine-port", "", "port of the fake engine (0 for an ephemeral port)")
 	lanTest := flag.Bool("lan-test", false, "expose LAN pairing UI on loopback for browser tests")
 	fresh := flag.Bool("fresh", false, "start with an empty workspace (no seeded chats/notes/docs) for first-run onboarding tests")
+	tmpDir := flag.String("tmp-dir", "", "folder that holds the fixture's data folder (default: the system temp folder)")
 	flag.Parse()
 	port, err := parsePort(*portFlag)
 	if err != nil {
@@ -190,14 +192,34 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	dir, err := os.MkdirTemp("", "tona-uifixture-")
+	os.Exit(runMain(*tmpDir, port, ctlPort, enginePort, *lanTest, *fresh))
+}
+
+// runMain returns instead of exiting so the data folder is removed on every path, including a signal.
+func runMain(tmpDir string, port, ctlPort, enginePort int, lanTest, fresh bool) int {
+	if tmpDir != "" {
+		if err := os.MkdirAll(tmpDir, 0o700); err != nil {
+			log.Print(err)
+			return 1
+		}
+	}
+	root, err := os.MkdirTemp(tmpDir, "tona-uifixture-")
 	if err != nil {
-		log.Fatal(err)
+		log.Print(err)
+		return 1
 	}
-	defer os.RemoveAll(dir)
-	if err := run(dir, port, ctlPort, enginePort, *lanTest, *fresh); err != nil {
-		log.Fatal(err)
+	defer os.RemoveAll(root)
+	// A restore writes its safety copy next to the data folder; one level down it is removed with the rest.
+	dir := filepath.Join(root, "data")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		log.Print(err)
+		return 1
 	}
+	if err := run(dir, port, ctlPort, enginePort, lanTest, fresh); err != nil {
+		log.Print(err)
+		return 1
+	}
+	return 0
 }
 
 func run(dir string, port, ctlPort, enginePort int, lanTest, fresh bool) error {
@@ -208,7 +230,8 @@ func run(dir string, port, ctlPort, enginePort int, lanTest, fresh bool) error {
 	defer fx.close()
 	fmt.Println(fx.readyLine())
 	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt)
+	// A test run that is cancelled or times out sends SIGTERM; without it the data folder stays behind.
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	<-sig
 	return nil
 }

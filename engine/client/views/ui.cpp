@@ -112,6 +112,11 @@ std::string agent_name(int agent) {
     return names[std::clamp(agent, 0, 3)];
 }
 
+std::string agent_label(int agent) {
+    static const char* labels[] = {"Claude Code", "Junie", "OpenCode", "Pi"};
+    return labels[std::clamp(agent, 0, 3)];
+}
+
 bool agent_supports_tools(int agent) {
     const std::string name = agent_name(agent);
     return name == "claude" || name == "opencode";
@@ -133,6 +138,10 @@ void age_message(UiState& s) {
         s.message_seen = s.message, s.message_since = s.now;
     else if (!s.message.empty() && s.now - s.message_since >= kMessageSeconds)
         s.message.clear(), s.message_seen.clear();
+}
+
+bool agent_is_installed(const UiState& s) {
+    return s.agents.installed[static_cast<size_t>(std::clamp(s.agents.agent, 0, 3))];
 }
 
 int default_agent() {
