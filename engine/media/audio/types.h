@@ -68,6 +68,8 @@ struct TranscriptionResult {
     double duration_s = 0.0;
     std::vector<Segment> segments;
     std::vector<Word> words;
+    // Parts of the recording that gave no text, one line each (shown to the caller, never part of `text`).
+    std::vector<std::string> notes;
 };
 
 struct TranscribeRequest {

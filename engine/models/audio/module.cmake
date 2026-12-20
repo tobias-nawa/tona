@@ -18,6 +18,8 @@ set(TONA_AUDIO_MODEL_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/parakeet/tdt_decode.cpp
     ${CMAKE_CURRENT_LIST_DIR}/cohere_v2/model.cpp
     ${CMAKE_CURRENT_LIST_DIR}/cohere_v2/chunker.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/cohere_v2/coverage.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/cohere_v2/span_decode.cpp
     ${CMAKE_CURRENT_LIST_DIR}/cohere_v2/encoder_cpu.cpp
     ${CMAKE_CURRENT_LIST_DIR}/cohere_v2/decoder_cpu.cpp
     ${CMAKE_CURRENT_LIST_DIR}/cohere_v2/timestamps.cpp
@@ -44,6 +46,8 @@ tona_unit_test(audio_dsp SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_dsp.
 tona_unit_test(audio_ops SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_ops.cpp LIBS tona_audio_models)
 tona_unit_test(parakeet_mini SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_parakeet_mini.cpp LIBS tona_audio_models)
 tona_unit_test(cohere_mini SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cohere_mini.cpp LIBS tona_audio_models)
+tona_unit_test(cohere_coverage SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cohere_coverage.cpp
+               LIBS tona_audio_models)
 tona_unit_test(nemotron_diar_mini SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_nemotron_diar_mini.cpp
                LIBS tona_audio_models)
 tona_unit_test(audio_gguf_validation SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_gguf_validation.cpp

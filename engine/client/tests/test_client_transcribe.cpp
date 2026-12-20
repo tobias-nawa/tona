@@ -85,6 +85,7 @@ void test_model_and_language_are_checked() {
 struct Capture {
     std::string filename, model, lang, format, diarize, speakers, auth, error_body;
     bool return_error = false;
+    std::vector<std::string> notes;  // sent as X-Tona-Note headers
 
     void handle(const httplib::Request& req, httplib::Response& res) {
         auth = req.get_header_value("Authorization");
@@ -105,6 +106,7 @@ struct Capture {
         format = req.form.has_field("response_format") ? req.form.get_field("response_format") : "";
         diarize = req.form.has_field("diarize") ? req.form.get_field("diarize") : "";
         speakers = req.form.has_field("max_speakers") ? req.form.get_field("max_speakers") : "";
+        for (const std::string& n : notes) res.set_header("X-Tona-Note", n);
         res.set_content("1\n00:00:00,000 --> 00:00:01,000\n[SPEAKER_00] Hello\n\n", "application/x-subrip");
     }
 };
@@ -143,6 +145,15 @@ void test_upload_and_server_responses() {
     EXPECT(cap.format == "srt");
     EXPECT(cap.diarize == "true");
     EXPECT(cap.speakers == "3");
+    EXPECT(!ok.err.contains("note:"));
+
+    // A part of the recording without text is named on stderr; stdout keeps only the transcript
+    cap.notes = {"no text came back for 3.2 s of speech at 8.8 s", "no text came back for 1.5 s of speech at 20.0 s"};
+    const RunResult noted = exec_cmd({"transcribe", wav_file.string(), "--url", url}, env);
+    EXPECT(noted.code == kExitOk && noted.out.contains("Hello") && !noted.out.contains("note:"));
+    EXPECT(noted.err.contains("tona transcribe: note: no text came back for 3.2 s of speech at 8.8 s\n"));
+    EXPECT(noted.err.contains("tona transcribe: note: no text came back for 1.5 s of speech at 20.0 s\n"));
+    cap.notes.clear();
 
     // --out FILE + verbose_json granularities
     const fs::path out_file = tmp.path() / "transcript.json";

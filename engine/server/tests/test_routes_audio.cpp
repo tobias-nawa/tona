@@ -52,6 +52,7 @@ std::string make_wav_16k(size_t n_samples = 1600) {
 class StubAudioBackend final : public AudioBackend {
 public:
     TranscribeRequest last_req;
+    std::vector<std::string> notes;
 
     AudioResult<TranscriptionResult> transcribe(const std::vector<float>& pcm16k,
                                                 const TranscribeRequest& req) override {
@@ -65,6 +66,7 @@ public:
             {"geht", 910, 1100, ""}, {"es?", 1120, 1400, ""},
         };
         r.value.segments = {{"Guten Tag. Wie geht es?", 0, 1400, "", {}}};
+        r.value.notes = notes;
         return r;
     }
 
@@ -196,6 +198,37 @@ void check_bad_audio_containers(httplib::Client& cli) {
         cli.Post("/v1/audio/transcriptions", httplib::UploadFormDataItems{{"file", fake_webm, "a.webm", "audio/webm"}});
     EXPECT(bad_webm && bad_webm->status == 400 &&
            json::parse(bad_webm->body)["error"]["code"] == "unsupported_audio_format");
+}
+
+// A part of the recording that gave no text reaches the caller in every format
+void test_notes_reach_the_caller() {
+    auto stub = std::make_shared<StubAudioBackend>();
+    stub->notes = {"no text came back for 3.2 s of speech at 8.8 s"};
+    AudioTestServer ts;
+    ts.ctx.audio = std::make_shared<AudioService>(stub);
+    ts.start();
+    httplib::Client cli("127.0.0.1", ts.port);
+    const std::string wav = make_wav_16k(24000);
+
+    const auto vj =
+        cli.Post("/v1/audio/transcriptions", httplib::UploadFormDataItems{{"file", wav, "clip.wav", "audio/wav"},
+                                                                          {"response_format", "verbose_json", "", ""}});
+    EXPECT(vj && vj->status == 200);
+    const json body = json::parse(vj->body);
+    EXPECT(body["notes"].size() == 1 && body["notes"][0] == "no text came back for 3.2 s of speech at 8.8 s");
+    EXPECT(vj->get_header_value("X-Tona-Note") == "no text came back for 3.2 s of speech at 8.8 s");
+
+    const auto txt = cli.Post(
+        "/v1/audio/transcriptions",
+        httplib::UploadFormDataItems{{"file", wav, "clip.wav", "audio/wav"}, {"response_format", "text", "", ""}});
+    EXPECT(txt && txt->status == 200 && !txt->body.contains("no text"));
+    EXPECT(txt->get_header_value_count("X-Tona-Note") == 1);
+
+    stub->notes.clear();
+    const auto clean =
+        cli.Post("/v1/audio/transcriptions", httplib::UploadFormDataItems{{"file", wav, "clip.wav", "audio/wav"},
+                                                                          {"response_format", "verbose_json", "", ""}});
+    EXPECT(clean && !json::parse(clean->body).contains("notes") && !clean->has_header("X-Tona-Note"));
 }
 
 void test_error_envelopes() {
@@ -435,6 +468,7 @@ void test_audio_only_server_routes() {
 int main() {
     return tona::test::run("test_routes_audio", [] {
         test_formats_and_diarization();
+        test_notes_reach_the_caller();
         test_error_envelopes();
         test_json_body_cap_vs_audio();
         test_framed_body_rejected_off_post();

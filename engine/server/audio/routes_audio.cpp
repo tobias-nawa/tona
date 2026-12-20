@@ -175,6 +175,8 @@ void handle_transcriptions(ServerContext& ctx, const httplib::Request& req, http
     const bool include_words = parsed.req.word_timestamps || parsed.req.diarize;
     const auto formatted =
         tona::audio::format_transcription(result.value, parsed.format, include_words, parsed.req.segment_timestamps);
+    // Every format carries the notes; the plain text, SRT, and VTT bodies have no place for them.
+    for (const std::string& note : result.value.notes) res.set_header("X-Tona-Note", note);
     res.set_content(formatted.body, formatted.content_type);
 }
 

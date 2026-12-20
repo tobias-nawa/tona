@@ -9,8 +9,10 @@
 #include <utility>
 
 #include "models/audio/cohere_v2/chunker.h"
+#include "models/audio/cohere_v2/coverage.h"
 #include "models/audio/cohere_v2/decoder_cpu.h"
 #include "models/audio/cohere_v2/encoder_cpu.h"
+#include "models/audio/cohere_v2/span_decode.h"
 #include "models/audio/cohere_v2/timestamps.h"
 #include "models/audio/dsp/mel.h"
 #include "models/audio/gguf_validate.h"
@@ -411,45 +413,6 @@ dsp::MelConfig make_mel_config(const CohereHparams& hp, const CohereWeights& w) 
     return cfg;
 }
 
-struct TranscribeCtx {
-    const CohereHparams* hp = nullptr;
-    const CohereWeights* w = nullptr;
-    const dsp::MelConfig* mel_cfg = nullptr;
-    const AudioRunOptions* opts = nullptr;
-    bool need_ts = false;
-    int n_threads = 1;
-};
-
-int64_t sample_to_ms(size_t sample, int sample_rate) {
-    return static_cast<int64_t>(std::llround(static_cast<double>(sample) * 1000.0 / sample_rate));
-}
-
-bool transcribe_one_chunk(const TranscribeCtx& ctx, const float* pcm16k, const ChunkSpan& span,
-                          std::string& detected_lang, ChunkResult& out) {
-    if (span.end <= span.start) return false;
-    const dsp::MelSpectrogram mel =
-        dsp::compute_mel_spectrogram(pcm16k + span.start, span.end - span.start, *ctx.mel_cfg);
-    if (mel.n_frames <= 0) return false;
-
-    const EncoderOutput enc = run_encoder_cpu(*ctx.hp, *ctx.w, mel, ctx.need_ts, ctx.n_threads);
-    if (enc.t_enc <= 0) return false;
-
-    const DecodeResult dec =
-        run_decoder_cpu(*ctx.hp, *ctx.w, enc.enc_proj.data(), enc.t_enc, ctx.opts->language, ctx.n_threads);
-    if (detected_lang.empty() && !dec.detected_language.empty()) detected_lang = dec.detected_language;
-    if (dec.token_ids.empty()) return false;
-
-    out.start_ms = sample_to_ms(span.start, ctx.hp->sample_rate);
-    out.end_ms = sample_to_ms(span.end, ctx.hp->sample_rate);
-    out.cut_ms = (span.cut_sample > 0) ? sample_to_ms(span.cut_sample, ctx.hp->sample_rate) : 0;
-    out.text = detokenize_cohere_tokens(*ctx.hp, *ctx.w, dec.token_ids, detected_lang);
-    if (ctx.need_ts) {
-        out.words = align_word_timestamps(
-            *ctx.hp, *ctx.w, TimestampInput{&dec.token_ids, &enc, &mel, &detected_lang, out.start_ms, ctx.n_threads});
-    }
-    return !out.text.empty() || !out.words.empty();
-}
-
 }  // namespace
 
 CohereV2Model::CohereV2Model(std::unique_ptr<Gguf> gguf)
@@ -464,19 +427,38 @@ AudioTranscript CohereV2Model::transcribe(const float* pcm16k, size_t n_samples,
     const dsp::MelConfig mel_cfg = make_mel_config(hp_, w_);
     const ChunkerConfig chunk_cfg{hp_.sample_rate, hp_.max_audio_clip_s, hp_.overlap_s, hp_.energy_window_samples};
     const std::vector<ChunkSpan> spans = plan_energy_chunks(pcm16k, n_samples, chunk_cfg);
-    const TranscribeCtx ctx{&hp_, &w_, &mel_cfg, &opts, opts.word_timestamps || spans.size() > 1, n_threads};
+    // Word times show which speech the first pass left without text. Speech that never pauses (one run) has no
+    // other run to lose, so those recordings skip the alignment unless the caller asks for word times.
+    const std::vector<SpeechRun> runs = find_speech_runs(pcm16k, n_samples, hp_.sample_rate);
+    const bool check_coverage = runs.size() > 1;
+    const TranscribeCtx ctx{&hp_,     &w_, &mel_cfg, &opts, opts.word_timestamps || spans.size() > 1 || check_coverage,
+                            n_threads};
 
     std::vector<ChunkResult> chunk_results;
     chunk_results.reserve(spans.size());
-    std::string detected_lang;
     for (const ChunkSpan& span : spans) {
         ChunkResult cr;
-        if (transcribe_one_chunk(ctx, pcm16k, span, detected_lang, cr)) chunk_results.push_back(std::move(cr));
+        std::string span_lang;
+        const bool ok = transcribe_one_chunk(ctx, pcm16k, span, span_lang, cr);
+        if (res.language.empty()) res.language = span_lang;
+        if (ok) chunk_results.push_back(std::move(cr));
     }
 
-    res.language = detected_lang;
-    const bool no_space = !detected_lang.empty() && hp_.no_space_languages.contains(detected_lang);
+    const bool no_space = !res.language.empty() && hp_.no_space_languages.contains(res.language);
     stitch_chunk_results(chunk_results, no_space, res.text, res.words);
+
+    // A second pass decodes speech without words as its own span: one decoding run holds one language.
+    const DecodeSpanFn decode_again = [&](const ChunkSpan& span, ChunkResult& cr) {
+        std::string span_lang;
+        return transcribe_one_chunk(ctx, pcm16k, span, span_lang, cr);
+    };
+    const std::vector<AudioWord> first_words = res.words;
+    Recovery recovery;
+    if (check_coverage &&
+        recover_uncovered_speech({pcm16k, n_samples, chunk_cfg, runs}, decode_again, res.words, recovery)) {
+        res.text = splice_recovered_text(res.text, first_words, recovery.parts, no_space, res.words);
+    }
+    res.notes = std::move(recovery.notes);
 
     if (!res.text.empty()) {
         AudioSegment seg;

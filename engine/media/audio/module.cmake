@@ -48,3 +48,18 @@ tona_unit_test(audio_opus SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_opu
 tona_unit_test(audio_diarize SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_diarize.cpp LIBS tona_audio)
 tona_unit_test(audio_format SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_format.cpp LIBS tona_audio)
 tona_unit_test(audio_service SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_service.cpp LIBS tona_audio)
+
+# Needs the Cohere Transcribe 2.0 file and two speech clips from work/ (skipped when one is missing)
+set(TONA_AUDIO_WORK ${PROJECT_SOURCE_DIR}/../work)
+set(TONA_COHERE_MODEL ${TONA_AUDIO_WORK}/models/audio/cohere-transcribe-2.0/cohere-transcribe-2.0-Q8_0.gguf
+    CACHE FILEPATH "Cohere Transcribe 2.0 GGUF for the language-change test")
+set(TONA_CLIP_DE ${TONA_AUDIO_WORK}/bench/audio/de_de/3702978878419561855.wav
+    CACHE FILEPATH "German speech clip (FLEURS) for the language-change test")
+set(TONA_CLIP_EN ${TONA_AUDIO_WORK}/bench/audio/en_us/9327483361259434782.wav
+    CACHE FILEPATH "English speech clip (FLEURS) for the language-change test")
+if(EXISTS ${TONA_COHERE_MODEL} AND EXISTS ${TONA_CLIP_DE} AND EXISTS ${TONA_CLIP_EN})
+    tona_unit_test(audio_language_change SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_language_change.cpp
+                   LIBS tona_audio ARGS ${TONA_COHERE_MODEL} ${TONA_CLIP_DE} ${TONA_CLIP_EN})
+else()
+    message(STATUS "Cohere model or speech clips missing: audio_language_change is skipped")
+endif()
