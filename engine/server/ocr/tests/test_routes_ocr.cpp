@@ -12,6 +12,7 @@
 
 #include "base/net.h"
 #include "media/image/image_decode.h"
+#include "server/ocr/mineru_reader.h"
 #include "server/ocr/ocr_service.h"
 #include "server/ocr/routes_ocr.h"
 #include "server/server_context.h"

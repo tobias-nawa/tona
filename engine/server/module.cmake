@@ -8,7 +8,8 @@ set(TONA_SERVER_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
     ${CMAKE_CURRENT_LIST_DIR}/routes/embeddings.cpp
     ${CMAKE_CURRENT_LIST_DIR}/audio/routes_audio.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/ocr/ocr_service.cpp ${CMAKE_CURRENT_LIST_DIR}/ocr/routes_ocr.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/ocr/ocr_service.cpp ${CMAKE_CURRENT_LIST_DIR}/ocr/mineru_reader.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/ocr/routes_ocr.cpp
     ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tona_v1/ledger_export.cpp
@@ -48,7 +49,7 @@ add_library(tona_chat_lib ${PROJECT_SOURCE_DIR}/models/chat/chat.cpp ${PROJECT_S
     ${CMAKE_CURRENT_LIST_DIR}/schema/schema_compile.cpp ${CMAKE_CURRENT_LIST_DIR}/schema/schema_automaton.cpp
     ${CMAKE_CURRENT_LIST_DIR}/schema/schema_mask.cpp)
 target_include_directories(tona_chat_lib PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(tona_chat_lib PUBLIC tona_vision tona_audio tona_watermark tona_mineru_pipeline)
+target_link_libraries(tona_chat_lib PUBLIC tona_vision tona_audio tona_watermark tona_mineru_pipeline tona_mineru_models)
 add_executable(test_chat ${CMAKE_CURRENT_LIST_DIR}/tests/test_chat.cpp)
 target_link_libraries(test_chat PRIVATE tona_chat_lib)
 add_test(NAME chat COMMAND test_chat)
@@ -337,6 +338,7 @@ tona_unit_test(routes_ocr
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/ocr/tests/test_routes_ocr.cpp
                ${CMAKE_CURRENT_LIST_DIR}/ocr/routes_ocr.cpp
                ${CMAKE_CURRENT_LIST_DIR}/ocr/ocr_service.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/ocr/mineru_reader.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
                ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
@@ -357,6 +359,13 @@ tona_unit_test(routes_ocr
                LIBS tona_cpu tona_chat_lib tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB}
                ARGS ${PROJECT_SOURCE_DIR}/models/mineru/tests/data ${PROJECT_SOURCE_DIR}/../data/contracts/vectors)
 target_link_options(test_routes_ocr PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+# Real model on recorded pages; skips itself without the GGUF files and the page images
+tona_unit_test(ocr_real_pages
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/ocr/tests/test_ocr_real_pages.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/ocr/mineru_reader.cpp
+               LIBS tona_mineru_pipeline tona_mineru_models tona_vision tona_cpu ${TONA_THREAD_LIB}
+               ARGS ${PROJECT_SOURCE_DIR}/models/mineru/tests/data ${PROJECT_SOURCE_DIR}/../work/tmp/ocr-eval/pages
+                    ${PROJECT_SOURCE_DIR}/../work/models/mineru-2.5-pro)
 tona_unit_test(context_hook
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_hook.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_images.cpp

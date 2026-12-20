@@ -76,7 +76,4 @@ private:
     std::mutex run_mu_;  // one page at a time: the model keeps one cache
 };
 
-// The factory of this build: loads the model through tona::mineru::Model.
-OcrReaderFactory default_ocr_reader_factory();
-
 }  // namespace tona::server

@@ -40,6 +40,8 @@ public:
     // `prompt` is the text after the image ("\nLayout Detection:", "\nText Recognition:", ...). Returns the answer
     // text. Throws std::runtime_error when the model cannot answer.
     virtual std::string read(const Rgb& image, const std::string& prompt, int max_new_tokens) = 0;
+    // The flag that ends a running read early (read() then throws Cancelled); null clears it. Replays ignore it.
+    virtual void set_cancel(const std::atomic<bool>* /*cancel*/) {}
 };
 
 struct Cancelled : std::runtime_error {

@@ -9,6 +9,7 @@
 
 #include "base/env.h"
 #include "media/image/image_decode.h"
+#include "server/ocr/mineru_reader.h"
 #include "server/ocr/ocr_service.h"
 
 namespace tona::server {

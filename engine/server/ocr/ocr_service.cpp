@@ -100,6 +100,7 @@ mineru::PageReading OcrService::read_page(const mineru::Rgb& page, const std::at
         reader = reader_.get();
     }
     try {
+        reader->set_cancel(cancel);
         mineru::PageReading out = mineru::read_page(page, *reader, cancel);
         std::lock_guard lk(mu_);
         last_used_ = now();
@@ -109,12 +110,6 @@ mineru::PageReading OcrService::read_page(const mineru::Rgb& page, const std::at
     } catch (const std::exception& e) {
         throw OcrError(500, std::string("Reading the page failed: ") + e.what());
     }
-}
-
-OcrReaderFactory default_ocr_reader_factory() {
-    return [](const OcrFiles&) -> std::unique_ptr<mineru::BlockReader> {
-        throw std::runtime_error("this build has no model for reading documents");
-    };
 }
 
 }  // namespace tona::server
