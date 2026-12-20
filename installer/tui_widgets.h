@@ -5,7 +5,9 @@
 // switches the colors off.
 #pragma once
 
+#include <initializer_list>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -61,6 +63,9 @@ std::string pad(const std::string& s, int width);
 // "[x]" / "[ ]", "(•)" / "( )", "▸ " / "  "
 std::string box(bool on);
 std::string radio(bool on);
+// Labels in a row, each after its radio mark, two spaces apart
+std::string radios(std::initializer_list<std::string_view> labels, int selected);
+std::string radios(const std::vector<std::string>& labels, int selected);
 std::string cursor(bool at);
 
 // A bar of `width` characters split into parts by their share of the total: the glyphs say which part is which, so it

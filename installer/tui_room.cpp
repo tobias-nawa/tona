@@ -24,24 +24,6 @@ namespace tona::install {
 
 namespace {
 
-std::string radios(std::initializer_list<std::string_view> labels, int selected) {
-    std::string out;
-    int i = 0;
-    for (std::string_view label : labels) {
-        if (i) out += "  ";
-        out += ui::radio(i == selected) + " " + std::string(label);
-        ++i;
-    }
-    return out;
-}
-
-std::string radios(const std::vector<std::string>& labels, int selected) {
-    std::string out;
-    for (size_t i = 0; i < labels.size(); i++)
-        out += (i ? "  " : "") + ui::radio(static_cast<int>(i) == selected) + " " + labels[i];
-    return out;
-}
-
 std::string gb_text(double v) {
     std::string t = std::format("{:g}", std::round(v * 10) / 10);
     return t + " GB";
@@ -225,11 +207,11 @@ Element Wizard::options_body() {
     };
     Elements l = {ui::title("Options (defaults pre-selected, Esc to return)"), ui::blank()};
     l.push_back(
-        row_el(OptRow::Agents, "Parallel agents", ui::plain(radios(agent_labels(lim.max_agents), s().seqs - 1))));
-    l.push_back(
-        row_el(OptRow::Context, "Context per agent", ui::plain(radios(context_labels(ctx), context_choice(s(), ctx)))));
+        row_el(OptRow::Agents, "Parallel agents", ui::plain(ui::radios(agent_labels(lim.max_agents), s().seqs - 1))));
+    l.push_back(row_el(OptRow::Context, "Context per agent",
+                       ui::plain(ui::radios(context_labels(ctx), context_choice(s(), ctx)))));
     l.push_back(row_el(OptRow::Room, "Room",
-                       ui::plain(radios({"work first", "balanced", "tona first"}, priority_index(priority_)))));
+                       ui::plain(ui::radios({"work first", "balanced", "tona first"}, priority_index(priority_)))));
     l.push_back(row_el(OptRow::Directory, "Directory", models_dir_value(is_at(OptRow::Directory))));
     l.push_back(install_dir_line());
     l.push_back(row_el(OptRow::Login, "Start at login", toggle_val(OptRow::Login, s().service, "background service")));
@@ -239,8 +221,8 @@ Element Wizard::options_body() {
                                   one_memory ? "frees memory after idle" : "frees VRAM after idle")));
     l.push_back(row_el(
         OptRow::Access, "Server access",
-        ui::plain(radios({one_memory ? "This Mac (127.0.0.1)" : "This PC (127.0.0.1)", "Network / LAN (0.0.0.0)"},
-                         s().network ? 1 : 0))));
+        ui::plain(ui::radios({one_memory ? "This Mac (127.0.0.1)" : "This PC (127.0.0.1)", "Network / LAN (0.0.0.0)"},
+                             s().network ? 1 : 0))));
     l.push_back(row_el(
         OptRow::Port, "Port",
         editing_ && is_at(OptRow::Port) ? ui::plain(edit_ + "_") : port_value_el(s().port, is_at(OptRow::Port))));
@@ -363,13 +345,13 @@ std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim, bool& ram_custom
         {"Parallel agents",
          lim.max_agents == 1 ? "This backend is measured with one agent."
                              : "Every agent has its own context; idle agents park in RAM/SSD automatically.",
-         radios(agent_labels(lim.max_agents), s.seqs - 1),
+         ui::radios(agent_labels(lim.max_agents), s.seqs - 1),
          [&s, max = lim.max_agents](int d) { s.seqs = (s.seqs - 1 + d + max) % max + 1; },
          {}},
         {"Context per agent",
          lim.auto_context ? "auto: the largest context that keeps all experts in RAM (full speed)."
                           : "The size this backend is measured with.",
-         radios(context_labels(ctx), context_choice(s, ctx)),
+         ui::radios(context_labels(ctx), context_choice(s, ctx)),
          [&s, &lim](int d) { change_context(s, lim, d); },
          {}},
         {"RAM limit of the engine", ram_help(ram_custom, planned_ram_gb, s),

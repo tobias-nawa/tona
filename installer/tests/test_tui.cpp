@@ -318,7 +318,7 @@ void test_options_models_folder_is_editable() {
     for (int i = 0; i < 200; i++) w.press(Event::Backspace);
     type_text(w, (dir.path() / "a-file" / "models").string());
     w.press(Event::Return);
-    EXPECT(w.screen_text().contains("is a file") && w.settings().models_dir.empty());
+    EXPECT(w.screen_text().contains("This is a file, not a folder") && w.settings().models_dir.empty());
     // a folder that does not exist yet, below one that is writable
     for (int i = 0; i < 200; i++) w.press(Event::Backspace);
     const fs::path good = dir.path() / "big-drive" / "models";

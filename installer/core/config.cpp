@@ -432,8 +432,8 @@ std::string models_dir_problem(const std::string& root, const std::string& model
     // The folder is made by the download: what has to be there and writable is its nearest existing parent
     fs::path at = weak_norm(models_dir);
     while (!at.empty() && !fs::exists(at, ec) && at.has_parent_path() && at.parent_path() != at) at = at.parent_path();
-    if (!fs::exists(at, ec)) return models_dir + " cannot be reached.";
-    if (!fs::is_directory(at, ec)) return at.string() + " is a file, not a folder.";
+    if (!fs::exists(at, ec)) return "Tona cannot reach " + models_dir + ".";
+    if (!fs::is_directory(at, ec)) return "This is a file, not a folder: " + at.string();
 #ifdef _WIN32
     const bool writable = (fs::status(at, ec).permissions() & fs::perms::owner_write) != fs::perms::none;
 #else
