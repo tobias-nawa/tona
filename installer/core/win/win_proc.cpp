@@ -10,8 +10,10 @@
 #include "core/sys.h"
 
 #ifdef _WIN32
-#include <tlhelp32.h>  // after windows.h: it needs its types
 #include <windows.h>
+
+// tlhelp32.h needs the types of windows.h, so it stays in its own block after it
+#include <tlhelp32.h>
 
 #include <cctype>
 #include <cwchar>
