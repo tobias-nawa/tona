@@ -18,10 +18,20 @@ void linear(const float* x, int64_t m, const TensorInfo& w, const TensorInfo* bi
 using LinearFn = void (*)(const float* x, int64_t m, const TensorInfo& w, const TensorInfo* bias, float* out,
                           int threads);
 
+struct AttnShape {
+    int64_t n;  // tokens
+    int heads;
+    int head_dim;
+    int threads;
+};
+
+// Full (unmasked) attention over q, k, v of [n, heads * head_dim]; out has the same layout
+using AttentionFn = void (*)(const float* q, const float* k, const float* v, const AttnShape& shape, float* out);
+
 // The arithmetic the model code runs on: the plain loops of this file for the oracle, SIMD kernels for the fast path.
 struct Kernels {
     LinearFn linear = ref::linear;
-    bool simd_attention = false;  // vision attention through cpu/ops instead of the plain loops
+    AttentionFn attention = nullptr;  // vision attention; null: the plain loops
 };
 
 struct LayerNormParams {

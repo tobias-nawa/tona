@@ -36,7 +36,7 @@ std::string load_error(const std::string& text, const std::string& vision) {
     return {};
 }
 
-bool mentions(const std::string& msg, std::string_view needle) { return msg.find(needle) != std::string::npos; }
+bool mentions(const std::string& msg, std::string_view needle) { return msg.contains(needle); }
 
 void test_mini_pair(const fs::path& dir) {
     const std::string text = (dir / "t.gguf").string(), vision = (dir / "v.gguf").string();

@@ -30,8 +30,8 @@ std::vector<uint8_t> synthetic(int w, int h) {
     for (int y = 0; y < h; ++y) {
         for (int x = 0; x < w; ++x) {
             uint8_t* p = &px[(static_cast<size_t>(y) * w + x) * 3];
-            p[0] = static_cast<uint8_t>((static_cast<int64_t>(x) * 7 + y * 3) % 256);
-            p[1] = static_cast<uint8_t>((static_cast<int64_t>(x) * x + y * 5) % 256);
+            p[0] = static_cast<uint8_t>((static_cast<int64_t>(x) * 7 + static_cast<int64_t>(y) * 3) % 256);
+            p[1] = static_cast<uint8_t>((static_cast<int64_t>(x) * x + static_cast<int64_t>(y) * 5) % 256);
             p[2] = static_cast<uint8_t>(((x ^ y) * 5 + 17) % 256);
         }
     }
@@ -77,7 +77,7 @@ void test_fixture_cases() {
         const auto px = synthetic(c.width, c.height);
         const PreparedImage out = prepare_image({px.data(), c.width, c.height}, hp);
         check(out.grid_h == c.grid_h && out.grid_w == c.grid_w, "grid matches the processor");
-        const size_t row = 3 * 2 * 14 * 14;
+        const size_t row = static_cast<size_t>(3) * 2 * 14 * 14;
         check(out.pixels.size() == static_cast<size_t>(c.grid_h) * c.grid_w * row, "pixel tensor size");
         double sum = 0.0;
         for (float v : out.pixels) sum += v;
@@ -108,7 +108,7 @@ void test_pil_order() {
 
 void test_resize() {
     // A flat image stays flat under both weight rules, and an identity size returns the input.
-    std::vector<uint8_t> flat(40 * 30 * 3, 77);
+    std::vector<uint8_t> flat(static_cast<size_t>(40) * 30 * 3, 77);
     const ImageRgb img{flat.data(), 40, 30};
     for (bool torch_like : {true, false}) {
         const auto up = resize_bicubic_u8(img, 100, 90, torch_like);

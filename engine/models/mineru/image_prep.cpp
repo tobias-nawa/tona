@@ -43,8 +43,8 @@ Axis make_axis(int n_in, int n_out, bool torch_like) {
     double max_abs = 0.0;
     for (int i = 0; i < n_out; ++i) {
         const double center = (i + 0.5) * scale;
-        const int lo = std::max(static_cast<int>(center - support + 0.5), 0);
-        const int hi = std::min(static_cast<int>(center + support + 0.5), n_in);
+        const int lo = std::max(static_cast<int>(std::trunc(center - support + 0.5)), 0);
+        const int hi = std::min(static_cast<int>(std::trunc(center + support + 0.5)), n_in);
         double total = 0.0;
         for (int x = lo; x < hi; ++x) {
             const double v = cubic((x - center + 0.5) / filter_scale);

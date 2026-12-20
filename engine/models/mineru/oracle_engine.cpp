@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 #include "models/mineru/oracle_engine.h"
 
+#include <utility>
+
 #include "models/mineru/oracle_lm.h"
 #include "models/mineru/oracle_vision.h"
 
@@ -11,9 +13,9 @@ namespace {
 
 class OracleEngine final : public Engine {
 public:
-    OracleEngine(const TextHparams& t, const TextWeights& tw, const VisionHparams& v, const VisionWeights& vw,
-                 int threads, const ref::Kernels& kn)
-        : lm_(t, tw, threads, kn), vision_(v), vw_(vw), threads_(threads), kern_(kn), n_ctx_(t.n_ctx) {}
+    OracleEngine(const TextHparams& t, const TextWeights& tw, const VisionHparams& v, VisionWeights vw, int threads,
+                 const ref::Kernels& kn)
+        : lm_(t, tw, threads, kn), vision_(v), vw_(std::move(vw)), threads_(threads), kern_(kn), n_ctx_(t.n_ctx) {}
 
     std::vector<float> encode_image(const PreparedImage& img, const std::atomic<bool>* cancel) override {
         return ref::encode_image(img, vision_, vw_, threads_, cancel, kern_);

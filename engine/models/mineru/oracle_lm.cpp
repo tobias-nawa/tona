@@ -5,14 +5,15 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 #include "cpu/team_pool.h"
 #include "models/mineru/oracle_ops.h"
 
 namespace tona::mineru::ref {
 
-LmOracle::LmOracle(const TextHparams& hp, const TextWeights& w, int threads, const Kernels& kernels)
-    : hp_(hp), w_(w), threads_(threads), kern_(kernels) {
+LmOracle::LmOracle(const TextHparams& hp, TextWeights w, int threads, const Kernels& kernels)
+    : hp_(hp), w_(std::move(w)), threads_(threads), kern_(kernels) {
     const int half = hp.head_dim / 2;
     inv_freq_.resize(half);
     for (int i = 0; i < half; ++i) {
@@ -63,10 +64,10 @@ void LmOracle::attend(int il, int n) {
             const int i = static_cast<int>(idx / hp_.n_head), h = static_cast<int>(idx % hp_.n_head);
             const int kvh = h / group, visible = base + i + 1;
             sc.resize(visible);
-            const float* q = q_.data() + static_cast<int64_t>(i) * hp_.n_embd + h * hd;
+            const float* q = q_.data() + static_cast<int64_t>(i) * hp_.n_embd + static_cast<int64_t>(h) * hd;
             float mx = -INFINITY;
             for (int j = 0; j < visible; ++j) {
-                const float* k = k_[il].data() + static_cast<int64_t>(j) * kvd + kvh * hd;
+                const float* k = k_[il].data() + static_cast<int64_t>(j) * kvd + static_cast<int64_t>(kvh) * hd;
                 float s = 0.0f;
                 for (int c = 0; c < hd; ++c) s += q[c] * k[c];
                 sc[j] = s * scale;
@@ -74,11 +75,11 @@ void LmOracle::attend(int il, int n) {
             }
             float sum = 0.0f;
             for (int j = 0; j < visible; ++j) sum += (sc[j] = std::exp(sc[j] - mx));
-            float* o = att_.data() + static_cast<int64_t>(i) * hp_.n_embd + h * hd;
+            float* o = att_.data() + static_cast<int64_t>(i) * hp_.n_embd + static_cast<int64_t>(h) * hd;
             std::fill_n(o, hd, 0.0f);
             for (int j = 0; j < visible; ++j) {
                 const float wgt = sc[j] / sum;
-                const float* v = v_[il].data() + static_cast<int64_t>(j) * kvd + kvh * hd;
+                const float* v = v_[il].data() + static_cast<int64_t>(j) * kvd + static_cast<int64_t>(kvh) * hd;
                 for (int c = 0; c < hd; ++c) o[c] += wgt * v[c];
             }
         },

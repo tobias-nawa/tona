@@ -11,6 +11,10 @@ namespace tona::mineru::fast {
 // Same contract as ref::linear
 void linear(const float* x, int64_t m, const TensorInfo& w, const TensorInfo* bias, float* out, int threads);
 
-inline ref::Kernels kernels() { return {fast::linear, true}; }
+// Full attention in blocks of 64 queries: scores by GEMM against the head's keys, row softmax, then GEMM against the
+// transposed values. Each (head, block) task runs on one thread, so the result does not depend on the thread count.
+void attention(const float* q, const float* k, const float* v, const ref::AttnShape& shape, float* out);
+
+inline ref::Kernels kernels() { return {fast::linear, fast::attention}; }
 
 }  // namespace tona::mineru::fast

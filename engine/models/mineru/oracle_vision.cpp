@@ -6,7 +6,6 @@
 #include <atomic>
 #include <cmath>
 
-#include "cpu/ops/attn.h"
 #include "cpu/team_pool.h"
 #include "gguf/quant.h"
 #include "models/mineru/oracle_ops.h"
@@ -24,8 +23,9 @@ std::vector<float> vision_rope_angles(int grid_h, int grid_w, int merge, int hea
     for (int by = 0; by < grid_h / merge; ++by) {
         for (int bx = 0; bx < grid_w / merge; ++bx) {
             for (int i = 0; i < merge * merge; ++i, ++p) {
-                const float row = static_cast<float>(by * merge + i / merge);
-                const float col = static_cast<float>(bx * merge + i % merge);
+                const int dy = i / merge, dx = i % merge;
+                const float row = static_cast<float>(by * merge + dy);
+                const float col = static_cast<float>(bx * merge + dx);
                 for (int j = 0; j < per_axis; ++j) {
                     ang[p * pairs + j] = row * inv[j];
                     ang[p * pairs + per_axis + j] = col * inv[j];
@@ -146,17 +146,8 @@ void block(std::vector<float>& x, const VisionLayerWeights& l, const BlockContex
     kn.linear(s.norm.data(), n, *l.v, l.v_b, s.v.data(), threads);
     apply_rotary(s.q.data(), n, hp.n_head, hp.head_dim, ang);
     apply_rotary(s.k.data(), n, hp.n_head, hp.head_dim, ang);
-    if (kn.simd_attention) {
-        cpu::ops::SdpaArgs a;
-        a.q = s.q.data();
-        a.k = s.k.data();
-        a.v = s.v.data();
-        a.out = s.att.data();
-        a.t_q = a.t_kv = static_cast<int>(n);
-        a.n_heads = a.n_kv_heads = hp.n_head;
-        a.head_dim = hp.head_dim;
-        a.n_threads = threads;
-        cpu::ops::sdpa_bidirectional(a);
+    if (kn.attention) {
+        kn.attention(s.q.data(), s.k.data(), s.v.data(), {n, hp.n_head, hp.head_dim, threads}, s.att.data());
     } else {
         attention({s.q.data(), s.k.data(), s.v.data()}, n, hp, threads, s.att.data());
     }
@@ -173,7 +164,8 @@ std::vector<float> merger(const std::vector<float>& x, int64_t n, const VisionHp
                           const BlockContext& c) {
     const int threads = c.threads;
     const Kernels& kn = c.kn;
-    const int64_t d = hp.n_embd, merged = d * hp.merge * hp.merge, rows = n / (hp.merge * hp.merge);
+    const int64_t d = hp.n_embd, merged = d * hp.merge * static_cast<int64_t>(hp.merge),
+                  rows = n / (static_cast<int64_t>(hp.merge) * hp.merge);
     std::vector<float> normed(x.size()), hid(static_cast<size_t>(rows * merged)),
         out(static_cast<size_t>(rows * hp.proj_dim));
     layer_norm(x.data(), n, d, {w.post_ln_w, w.post_ln_b, hp.ln_eps}, normed.data());

@@ -47,7 +47,7 @@ struct Loaded {
     VisionHparams vh;
     TextWeights tw;
     VisionWeights vw;
-    Loaded(const Files& f) : text(f.text.string()), vision(f.vision.string()) {
+    explicit Loaded(const Files& f) : text(f.text.string()), vision(f.vision.string()) {
         th = read_text_hparams(text);
         vh = read_vision_hparams(vision);
         tw = bind_text(text, th);

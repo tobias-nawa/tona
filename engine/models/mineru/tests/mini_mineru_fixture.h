@@ -119,7 +119,7 @@ inline void write_text_header(MiniGgufBuilder& b) {
     auto toks = byte_tokens();
     for (const char* s :
          {"<|endoftext|>", "<|im_start|>", "<|im_end|>", "<|vision_start|>", "<|vision_end|>", "<|image_pad|>"}) {
-        toks.push_back(s);
+        toks.emplace_back(s);
     }
     std::vector<int32_t> types(256, 1);
     types.insert(types.end(), 6, 3);
@@ -138,7 +138,7 @@ inline void write_text(const std::string& path, const MiniOptions& o) {
     write_text_header(b);
     t.matrix("token_embd.weight", MiniDims::kText, MiniDims::kVocab, o.text_type);
     t.vec("output_norm.weight", MiniDims::kText, 1.0f, 0.1f);
-    const uint64_t d = MiniDims::kText, kv = MiniDims::kKvHeads * MiniDims::kHeadDim;
+    const uint64_t d = MiniDims::kText, kv = static_cast<uint64_t>(MiniDims::kKvHeads) * MiniDims::kHeadDim;
     for (int i = 0; i < MiniDims::kLayers; ++i) {
         const std::string p = "blk." + std::to_string(i) + ".";
         t.vec(p + "attn_norm.weight", d, 1.0f, 0.1f);
@@ -179,7 +179,7 @@ inline void write_vision(const std::string& path, const MiniOptions& o) {
     Lcg rng(o.seed + 100);
     TensorSink t{b, rng};
     const uint64_t d = MiniDims::kVision, merged = d * 4;
-    const uint64_t proj = static_cast<uint64_t>(MiniDims::kText + o.proj_dim_delta);
+    const uint64_t proj = MiniDims::kText + static_cast<uint64_t>(o.proj_dim_delta);
     b.kv_str("general.architecture", "clip");
     b.kv_str("clip.projector_type", "qwen2vl_merger");
     b.kv_u64("clip.vision.block_count", MiniDims::kVLayers);

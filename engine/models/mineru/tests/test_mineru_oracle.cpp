@@ -244,7 +244,7 @@ void test_generate(const Pair& pair) {
     const GenerateResult e = model->generate(text_only);
     check(e.image_tokens == 0 && e.prompt_tokens > 0, "a request without an image runs the language model alone");
 
-    auto throws = [&](GenerateRequest r) {
+    auto throws = [&](const GenerateRequest& r) {
         try {
             (void)model->generate(r);
         } catch (const std::runtime_error&) {
@@ -255,11 +255,11 @@ void test_generate(const Pair& pair) {
     GenerateRequest bad = req;
     bad.max_tokens = 0;
     check(throws(bad), "max_tokens must be positive");
-    bad = text_only;
+    bad = std::move(text_only);
     bad.prompt = std::string(600, 'a');
     check(throws(bad), "a prompt longer than the context is refused");
-    const std::vector<uint8_t> strip(300 * 1 * 3, 128);
-    bad = req;
+    const std::vector<uint8_t> strip(static_cast<size_t>(300) * 3, 128);
+    bad = std::move(req);
     bad.image = {strip.data(), 300, 1};
     check(throws(bad), "an extreme aspect ratio is refused");
 }
@@ -293,6 +293,21 @@ void test_fast_path() {
         check(b == c, "fast linear does not depend on the thread count");
 
         const auto px = test::page_like(280, 196);
+        const Gguf gv(pair.vision);
+        const VisionHparams vh = read_vision_hparams(gv);
+        const VisionWeights vw = bind_vision(gv, vh);
+        const PreparedImage img = prepare_image({px.data(), 280, 196}, vh);
+        const auto plain = ref::encode_image(img, vh, vw, 2);
+        const auto quick = ref::encode_image(img, vh, vw, 2, nullptr, fast::kernels());
+        const auto quick8 = ref::encode_image(img, vh, vw, 7, nullptr, fast::kernels());
+        double dv = 0, mag = 0;
+        for (size_t i = 0; i < plain.size(); ++i) {
+            dv = std::fmax(dv, std::fabs(plain[i] - quick[i]));
+            mag = std::fmax(mag, std::fabs(plain[i]));
+        }
+        check(dv <= 1e-3 * mag, "fast vision encoder matches the plain loops");
+        check(quick == quick8, "fast vision encoder does not depend on the thread count");
+
         GenerateRequest req;
         req.image = {px.data(), 280, 196};
         req.prompt = "\nText Recognition:";

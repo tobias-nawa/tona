@@ -14,7 +14,7 @@ namespace tona::mineru::ref {
 
 class LmOracle {
 public:
-    LmOracle(const TextHparams& hp, const TextWeights& w, int threads, const Kernels& kernels = {});
+    LmOracle(const TextHparams& hp, TextWeights w, int threads, const Kernels& kernels = {});
 
     void reset() { len_ = 0; }
     int length() const { return len_; }

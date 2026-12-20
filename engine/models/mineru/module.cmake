@@ -10,6 +10,7 @@ set(TONA_MINERU_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/generate.cpp
     ${CMAKE_CURRENT_LIST_DIR}/oracle_ops.cpp
     ${CMAKE_CURRENT_LIST_DIR}/fast_ops.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/fast_attention.cpp
     ${CMAKE_CURRENT_LIST_DIR}/oracle_vision.cpp
     ${CMAKE_CURRENT_LIST_DIR}/oracle_lm.cpp
     ${CMAKE_CURRENT_LIST_DIR}/oracle_engine.cpp
@@ -32,3 +33,7 @@ endif()
 # Development tool: parity of the preprocessing against transformers and PIL (tests/compare_prep_pages.py)
 add_executable(mineru_prep_dump EXCLUDE_FROM_ALL ${CMAKE_CURRENT_LIST_DIR}/tests/prep_dump.cpp)
 target_link_libraries(mineru_prep_dump PRIVATE tona_mineru_models)
+
+# Development tool: one request on a raw RGB file with timings
+add_executable(mineru_run EXCLUDE_FROM_ALL ${CMAKE_CURRENT_LIST_DIR}/tests/run_page.cpp)
+target_link_libraries(mineru_run PRIVATE tona_mineru_models)
