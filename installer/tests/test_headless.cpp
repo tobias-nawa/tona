@@ -12,6 +12,7 @@
 #include "core/release_steps.h"
 #include "core/space.h"
 #include "core/steps.h"
+#include "core/sys.h"
 #include "headless.h"
 #include "tests/tui_driver.h"
 
@@ -78,7 +79,7 @@ void test_no_space() {
         const std::string err = stderr_of(r, dry, code);
         EXPECT(code == in::kExitNoSpace);
         expect_reason(err,
-                      "Not enough space in " + in::models_dir_of(r.t) +
+                      "Not enough space in " + in::native_path(in::models_dir_of(r.t)) +
                           ": need 26.7 GB (download 21.7 GB + buffer 5.0 GB), free 1.0 GB",
                       dry);
         EXPECT(err.contains("--models") && err.contains("--models-dir DIR"));
