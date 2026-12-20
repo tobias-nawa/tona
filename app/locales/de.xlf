@@ -8971,6 +8971,105 @@
         <target>{count} Einträge im Ordner werden nicht angezeigt (Links oder ungültige Namen).</target>
       </segment>
     </unit>
+    <unit id="notes.err_exists">
+      <notes>
+        <note category="context">Shown when a page with the chosen name already exists.</note>
+      </notes>
+      <segment>
+        <source>A page with this name is already there.</source>
+        <target>Eine Seite mit diesem Namen gibt es schon.</target>
+      </segment>
+    </unit>
+    <unit id="notes.err_not_found">
+      <notes>
+        <note category="context">Shown when the page was removed while it was open.</note>
+      </notes>
+      <segment>
+        <source>This page does not exist.</source>
+        <target>Diese Seite gibt es nicht.</target>
+      </segment>
+    </unit>
+    <unit id="notes.err_changed">
+      <notes>
+        <note category="context">Shown when another save changed the page first.</note>
+      </notes>
+      <segment>
+        <source>The page changed since you opened it. Open it again.</source>
+        <target>Die Seite wurde geändert, seit du sie geöffnet hast. Öffne sie erneut.</target>
+      </segment>
+    </unit>
+    <unit id="notes.err_conflict">
+      <notes>
+        <note category="context">Shown when an edit no longer fits the page tree.</note>
+      </notes>
+      <segment>
+        <source>That no longer fits the pages as they are now.</source>
+        <target>Das passt nicht mehr zu den Seiten, wie sie jetzt sind.</target>
+      </segment>
+    </unit>
+    <unit id="notes.err_too_large">
+      <notes>
+        <note category="context">Shown when a page or the notes exceed the size limit.</note>
+      </notes>
+      <segment>
+        <source>The page or the notes are too large.</source>
+        <target>Die Seite oder die Notizen sind zu groß.</target>
+      </segment>
+    </unit>
+    <unit id="notes.err_invalid">
+      <notes>
+        <note category="context">Shown when a page name or text is not allowed.</note>
+      </notes>
+      <segment>
+        <source>Use a name of up to 80 letters, digits, spaces and - _ . , ( ) ' signs, and text without NUL bytes.</source>
+        <target>Verwende einen Namen mit bis zu 80 Buchstaben, Ziffern, Leerzeichen und den Zeichen - _ . , ( ) ' sowie Text ohne NUL-Bytes.</target>
+      </segment>
+    </unit>
+    <unit id="notes.err_unsafe">
+      <notes>
+        <note category="context">Shown when a notes entry is a link or special file.</note>
+      </notes>
+      <segment>
+        <source>This entry is a link or special file, which tona-app does not follow.</source>
+        <target>Dieser Eintrag ist ein Link oder eine Spezialdatei. tona-app folgt ihnen nicht.</target>
+      </segment>
+    </unit>
+    <unit id="notes.err_store">
+      <notes>
+        <note category="context">Shown when the notes could not be written.</note>
+      </notes>
+      <segment>
+        <source>tona-app could not save the notes.</source>
+        <target>tona-app konnte die Notizen nicht speichern.</target>
+      </segment>
+    </unit>
+    <unit id="notes.err_has_children_one">
+      <notes>
+        <note category="context">Shown when deleting a page that has one child page.</note>
+      </notes>
+      <segment>
+        <source>This page has {count} child page.</source>
+        <target>Diese Seite hat {count} Unterseite.</target>
+      </segment>
+    </unit>
+    <unit id="notes.err_has_children_other">
+      <notes>
+        <note category="context">Shown when deleting a page that has several child pages.</note>
+      </notes>
+      <segment>
+        <source>This page has {count} child pages.</source>
+        <target>Diese Seite hat {count} Unterseiten.</target>
+      </segment>
+    </unit>
+    <unit id="todos.yesterday">
+      <notes>
+        <note category="context">Due label of a todo that was due the day before.</note>
+      </notes>
+      <segment>
+        <source>Yesterday</source>
+        <target>Gestern</target>
+      </segment>
+    </unit>
     <unit id="notes.changed_elsewhere">
       <notes>
         <note category="context">Notice after a save hit a newer version of the open note; saving again overwrites it.</note>
