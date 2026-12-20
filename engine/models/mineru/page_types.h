@@ -42,6 +42,8 @@ public:
     virtual std::string read(const Rgb& image, const std::string& prompt, int max_new_tokens) = 0;
     // The flag that ends a running read early (read() then throws Cancelled); null clears it. Replays ignore it.
     virtual void set_cancel(const std::atomic<bool>* /*cancel*/) {}
+    // Bytes of the attention cache the reader can grow to while it reads (0 when it keeps none); for the load log
+    virtual uint64_t cache_bytes() const { return 0; }
 };
 
 struct Cancelled : std::runtime_error {

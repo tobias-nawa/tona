@@ -22,7 +22,8 @@ mineru::Sampling page_sampling() {
 
 class ModelReader final : public mineru::BlockReader {
 public:
-    explicit ModelReader(std::unique_ptr<mineru::Model> model) : model_(std::move(model)) {}
+    ModelReader(std::unique_ptr<mineru::Model> model, uint64_t cache_bytes)
+        : model_(std::move(model)), cache_bytes_(cache_bytes) {}
 
     std::string read(const mineru::Rgb& image, const std::string& prompt, int max_new_tokens) override {
         mineru::GenerateRequest req;
@@ -37,16 +38,25 @@ public:
         return std::move(out.text);
     }
     void set_cancel(const std::atomic<bool>* cancel) override { cancel_ = cancel; }
+    uint64_t cache_bytes() const override { return cache_bytes_; }
 
 private:
     std::unique_ptr<mineru::Model> model_;
+    uint64_t cache_bytes_;
     const std::atomic<bool>* cancel_ = nullptr;
 };
 
 }  // namespace
 
+uint64_t kv_cache_bytes(const mineru::TextHparams& hp) {
+    const uint64_t per_position = static_cast<uint64_t>(hp.n_layer) * hp.n_head_kv * hp.head_dim * 2 * sizeof(float);
+    return per_position * static_cast<uint64_t>(hp.n_ctx);
+}
+
 std::unique_ptr<mineru::BlockReader> load_mineru_reader(const OcrFiles& files) {
-    return std::make_unique<ModelReader>(mineru::Model::load(files.text_gguf, files.mmproj_gguf));
+    auto model = mineru::Model::load(files.text_gguf, files.mmproj_gguf);  // checks both files first
+    const Gguf text(files.text_gguf);
+    return std::make_unique<ModelReader>(std::move(model), kv_cache_bytes(mineru::read_text_hparams(text)));
 }
 
 OcrReaderFactory default_ocr_reader_factory() {

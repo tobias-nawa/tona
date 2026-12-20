@@ -12,6 +12,7 @@
 
 #include "base/net.h"
 #include "media/image/image_decode.h"
+#include "models/mineru/tests/mini_mineru_fixture.h"
 #include "server/ocr/mineru_reader.h"
 #include "server/ocr/ocr_service.h"
 #include "server/ocr/routes_ocr.h"
@@ -273,8 +274,15 @@ void test_service_pieces() {
     EXPECT(files.has_value());
     if (!files) return;
     EXPECT(files->text_gguf.ends_with(kOcrTextFile) && files->mmproj_gguf.ends_with(kOcrProjectorFile));
-    const std::string line = ocr_memory_line(*files);
-    EXPECT(line.contains("weights 0 MiB") && line.contains("cache up to"));
+    // 24 layers x 2 KV heads x 64 x 2 x 4 bytes x 8192 positions = 192 MiB
+    tona::mineru::TextHparams hp;
+    hp.n_layer = 24;
+    hp.n_head_kv = 2;
+    hp.head_dim = 64;
+    hp.n_ctx = 8192;
+    EXPECT(kv_cache_bytes(hp) == 192ull << 20);
+    const std::string line = ocr_memory_line(*files, kv_cache_bytes(hp));
+    EXPECT(line.contains("weights 0 MiB") && line.contains("cache up to 192 MiB"));
     // A factory that fails, one that returns nothing, and the default of this build
     OcrConfig cfg;
     cfg.models_dir = fx.models.path().string();
@@ -290,6 +298,28 @@ void test_service_pieces() {
     EXPECT(!builtin.loaded());
 }
 
+// The model adapter on the synthetic GGUF pair: the cache budget comes from the bound hyperparameters (2 layers,
+// 2 KV heads of 16, 512 positions), and reading with a flag that is already set stops at once.
+void test_model_reader_on_mini_pair() {
+    tona::test::TempDir dir("ocr-mini");
+    OcrFiles files{(dir.path() / "t.gguf").string(), (dir.path() / "p.gguf").string()};
+    const tona::mineru::test::MiniOptions opts;
+    tona::mineru::test::write_text(files.text_gguf, opts);
+    tona::mineru::test::write_vision(files.mmproj_gguf, opts);
+    auto reader = load_mineru_reader(files);
+    EXPECT(reader->cache_bytes() == 2ull * 2 * 16 * 2 * 4 * 512);
+    const tona::mineru::Rgb page{56, 56, std::vector<uint8_t>(size_t{56} * 56 * 3, 200)};
+    const std::string answer = reader->read(page, "\nText Recognition:", 3);
+    EXPECT(answer.size() < 64);
+    std::atomic<bool> stop{true};
+    reader->set_cancel(&stop);
+    EXPECT(tona::test::throws([&] { reader->read(page, "\nText Recognition:", 3); }));
+    reader->set_cancel(nullptr);
+    EXPECT(default_ocr_reader_factory()(files)->cache_bytes() == reader->cache_bytes());  // same reader as the factory
+    std::filesystem::remove(files.mmproj_gguf);
+    EXPECT(tona::test::throws([&] { load_mineru_reader(files); }));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -300,5 +330,6 @@ int main(int argc, char** argv) {
         test_errors(data_dir, vec_dir);
         test_gate_and_servers_without_chat_model(data_dir);
         test_service_pieces();
+        test_model_reader_on_mini_pair();
     });
 }

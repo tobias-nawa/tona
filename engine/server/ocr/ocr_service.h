@@ -44,9 +44,8 @@ struct OcrError : std::runtime_error {
     OcrError(int s, const std::string& message) : std::runtime_error(message), status(s) {}
 };
 
-// Log line of a load: what the weights take on disk and in memory, and the cache of the language model.
-// The cache arithmetic is for the 24-layer, 2-KV-head, 64-wide, 8192-token model of #1550 with f16 entries.
-std::string ocr_memory_line(const OcrFiles& files);
+// Log line of a load: what the weights take and the most the attention cache grows to (`cache_bytes` of the reader).
+std::string ocr_memory_line(const OcrFiles& files, uint64_t cache_bytes);
 
 class OcrService {
 public:

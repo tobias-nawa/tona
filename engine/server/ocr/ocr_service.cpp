@@ -11,9 +11,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// Language model of MinerU 2.5 Pro (Qwen2-0.5B: 24 layers, 2 KV heads of 64, 8192-token context, f16 entries)
-constexpr uint64_t kLayers = 24, kKvHeads = 2, kHeadDim = 64, kContext = 8192, kBytesPerEntry = 2;
-
 double mib(uint64_t bytes) { return static_cast<double>(bytes) / (1024.0 * 1024.0); }
 
 uint64_t size_of(const std::string& path) {
@@ -33,13 +30,12 @@ std::optional<OcrFiles> find_ocr_model(const std::string& models_dir) {
     return files;
 }
 
-std::string ocr_memory_line(const OcrFiles& files) {
+std::string ocr_memory_line(const OcrFiles& files, uint64_t cache_bytes) {
     const uint64_t text = size_of(files.text_gguf), proj = size_of(files.mmproj_gguf);
-    const uint64_t kv = kLayers * 2 * kKvHeads * kHeadDim * kContext * kBytesPerEntry;
     char buf[200];
     std::snprintf(buf, sizeof buf,
                   "ocr: %s loaded, weights %.0f MiB (text %.0f + projector %.0f), cache up to %.0f MiB", kOcrModelId,
-                  mib(text + proj), mib(text), mib(proj), mib(kv));
+                  mib(text + proj), mib(text), mib(proj), mib(cache_bytes));
     return buf;
 }
 
@@ -95,7 +91,7 @@ mineru::PageReading OcrService::read_page(const mineru::Rgb& page, const std::at
                 throw OcrError(500, std::string("The model for reading documents could not be loaded: ") + e.what());
             }
             if (!reader_) throw OcrError(500, "The model for reading documents could not be loaded.");
-            std::fprintf(stderr, "%s\n", ocr_memory_line(*files).c_str());
+            std::fprintf(stderr, "%s\n", ocr_memory_line(*files, reader_->cache_bytes()).c_str());
         }
         reader = reader_.get();
     }
