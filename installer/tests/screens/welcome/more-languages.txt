@@ -37,4 +37,4 @@ Coding languages (optional)
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Enter continue  Space toggle  ↑↓←→/Tab move  q quit
+Enter continue  Space toggle  ↑↓←→/Tab move  ? help  q quit

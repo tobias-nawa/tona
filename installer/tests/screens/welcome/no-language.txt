@@ -37,4 +37,4 @@ Choose at least one spoken language.
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Enter continue  Space toggle  ↑↓←→/Tab move  q quit
+Enter continue  Space toggle  ↑↓←→/Tab move  ? help  q quit

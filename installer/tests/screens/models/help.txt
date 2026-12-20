@@ -2,12 +2,12 @@ Set up tona                                                                     
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Help
 
-↑↓←→ / Tab    move between choices
-Space         toggle a choice on or off
-Enter         continue or install
+↑↓            move between models
+Space         tick or untick a model
+Enter         install what is ticked
 o  e          options / advanced engine tuning
-i             model details
-Esc ⌫         back, leave a field
+i             details of the model
+Esc ⌫         back to the languages
 ?  q          this help / quit
 
 Words

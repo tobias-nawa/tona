@@ -37,4 +37,4 @@ Tona coding test: Python 89% · TypeScript 90% · JavaScript 65% · Rust 90% · 
 
 Download: 11.9 GB (4 models)  ·  500.0 GB free
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Enter install  Space tick  ↑↓ move  o options  Esc back
+Enter install  Space tick  ↑↓ move  o options  i details  ? help  q quit

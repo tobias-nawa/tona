@@ -197,7 +197,7 @@ void test_help_overlay() {
     Session s(amd_pc());
     s.keys("?");
     SEE(s, "Help");
-    SEE(s, "back, leave a field");
+    SEE(s, "tick or untick a choice");
     s.keys("enter");  // swallowed: help is not a page
     SEE(s, "Help");
     s.keys("esc");

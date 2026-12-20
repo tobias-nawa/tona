@@ -37,4 +37,4 @@ Press e for more engine tuning (RAM, VRAM, drafter, effort).
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-↑↓ row  ←→/Space change  e more  Esc back
+↑↓ row  ←→/Space change  e more  Enter/Esc back  ? help
