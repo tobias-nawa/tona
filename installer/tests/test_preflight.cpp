@@ -136,7 +136,7 @@ void test_windows_hip_support() {
     const in::SupportNotice s_tiny =
         in::hardware_support(win_amd_tiny, in::find_module(win_amd_tiny), in::match_hw_class(win_amd_tiny));
     EXPECT(s_tiny.level == in::SupportLevel::Untested);
-    EXPECT(s_tiny.detail.contains("below 8 GB VRAM"));
+    EXPECT(s_tiny.detail.contains("less than 8 GB graphics memory"));
 }
 
 // One sentence for every disk message, and a need that follows the selection instead of a constant
@@ -182,18 +182,17 @@ void test_preflight_checklist() {
     EXPECT(!find_item(bad_items, "GPU access")->ok);
     EXPECT(!find_item(bad_items, "Local port")->ok);
 
-    // Windows is self-contained with zero Visual C++ Redistributable requirement
+    // Windows and macOS bring their own runtime: no row says "ready" for a check nobody makes
     const in::Hardware win = win_nvidia_pc(62.2, 16);
     in::PreflightInput win_in{&win, in::find_module(win), in::match_hw_class(win), 8662, in::PortState::Ours};
     const auto win_items = in::preflight_checks(win_in);
-    EXPECT(find_item(win_items, "Runtime") && find_item(win_items, "Runtime")->ok);
+    EXPECT(!find_item(win_items, "Runtime") && !find_item(win_items, "GPU access"));
     EXPECT(find_item(win_items, "Local port")->ok);
 
-    // macOS Metal runtime ready
     const in::Hardware mac = mac_hw(64);
     in::PreflightInput mac_in{&mac, in::find_module(mac), in::match_hw_class(mac), 8662, in::PortState::Free};
     const auto mac_items = in::preflight_checks(mac_in);
-    EXPECT(find_item(mac_items, "Runtime")->ok && find_item(mac_items, "Runtime")->detail.contains("Metal"));
+    EXPECT(!find_item(mac_items, "Runtime") && !find_item(mac_items, "GPU access"));
 
     // Unsupported GPU shows not supported and ok == false
     in::PreflightInput nosup_in{&amd, nullptr, in::match_hw_class(amd), 8662, in::PortState::Free};
@@ -290,7 +289,7 @@ void test_audit_3a_cases() {
     if (!mod) return;
     in::PreflightInput hyb_in{&hybrid, mod, in::match_hw_class(hybrid), 8662, in::PortState::Free};
     const auto hyb_items = in::preflight_checks(hyb_in);
-    EXPECT(find_item(hyb_items, "Runtime") && find_item(hyb_items, "Runtime")->ok);
+    EXPECT(!find_item(hyb_items, "Runtime"));
     EXPECT(!find_item(hyb_items, "GPU access"));
 
     // C1: recommend() sets s.backend="cuda", so 8 GB & 12 GB NVIDIA Inkling pick drafter="none" while 16 GB picks
@@ -320,6 +319,53 @@ void test_audit_3a_cases() {
 
 }  // namespace
 
+// The memory and access rules the Machine page and the preflight share
+void test_ram_and_gpu_access_rules() {
+    in::Hardware low = linux_amd_pc(8.0, 8);
+    EXPECT(!in::enough_ram(low));
+    in::Hardware ok = linux_amd_pc(32.0, 16);
+    EXPECT(in::enough_ram(ok));
+    ok.kfd_access = false;
+    EXPECT(in::gpu_access_fix(ok, in::find_module(ok)).contains("usermod -aG render"));
+    EXPECT(in::gpu_access_fix(ok, in::find_module(ok)).contains("log out and in again"));
+    ok.kfd_access = true;
+    EXPECT(in::gpu_access_fix(ok, in::find_module(ok)).empty());
+    in::Hardware win = win_nvidia_pc(62.2, 16);
+    EXPECT(in::gpu_access_fix(win, in::find_module(win)).empty());  // nothing to ask on Windows
+    const in::Hardware none = linux_amd_pc(32.0, 16);
+    in::Hardware nocard = none;
+    nocard.gpus.clear();
+    EXPECT(in::hardware_support(nocard, nullptr, in::match_hw_class(nocard)).detail == "No graphics card found.");
+    EXPECT(!in::hardware_support(none, nullptr, in::match_hw_class(none)).detail.contains("backend"));
+}
+
+// A busy card is named; a card too small for the model keeps the plain limit sentence; no card has no numbers to name
+void test_vram_limit_note() {
+    in::Gpu g;
+    g.vram_total = static_cast<int64_t>(16e9), g.vram_used = static_cast<int64_t>(12e9);
+    const std::string busy_text = in::vram_limit_note(&g, 3.0, 8.0);
+    EXPECT(busy_text.starts_with(in::kBusyCardPrefix));
+    EXPECT(busy_text.contains("(12.0 GB of 15 GB used)"));
+    in::Gpu small;
+    small.vram_total = static_cast<int64_t>(6e9), small.vram_used = static_cast<int64_t>(1e9);
+    EXPECT(in::vram_limit_note(&small, 4.0, 8.0).starts_with("VRAM limit 4.0 GB too small"));
+    EXPECT(in::vram_limit_note(nullptr, 4.0, 8.0).starts_with("VRAM limit"));
+    // the dry-run says it too: the plan of a busy card carries the sentence as an error
+    in::Hardware busy = linux_amd_pc(32.0, 16);
+    busy.gpus[0].vram_used = static_cast<int64_t>(13e9);
+    const in::Module* mod = in::find_module(busy);
+    in::Settings st;
+    st.vram_gb = 2.0;
+    const in::PlanDoc plan = in::make_plan(busy, mod, {}, st, false, "models");
+    bool named = false;
+    for (const in::Note& n : plan.notes) named |= n.warn && n.text.starts_with(in::kBusyCardPrefix);
+    EXPECT(mod && named);
+    // an idle desktop (a few hundred MB) is not "another program"
+    in::Gpu idle;
+    idle.vram_total = static_cast<int64_t>(16e9), idle.vram_used = static_cast<int64_t>(2e8);
+    EXPECT(in::vram_limit_note(&idle, 3.0, 8.0).starts_with("VRAM limit"));
+}
+
 int main() {
     return run("preflight", [] {
         test_support_levels();
@@ -331,6 +377,8 @@ int main() {
         test_8gb_gpu_and_win_amd();
         test_multi_drafter_steps();
         test_audit_3a_cases();
+        test_ram_and_gpu_access_rules();
+        test_vram_limit_note();
         return 0;
     });
 }

@@ -9,6 +9,7 @@
 #include <functional>
 #include <initializer_list>
 #include <string_view>
+#include <utility>
 
 #include "core/catalog.h"
 #include "core/context_plan.h"
@@ -105,6 +106,9 @@ int priority_index(Priority p) { return p == Priority::Work ? 0 : p == Priority:
 Priority priority_at(int i) { return i == 0 ? Priority::Work : i == 1 ? Priority::Balanced : Priority::Tona; }
 
 }  // namespace
+
+// The RAM limit the room choice (use and priority) would give
+double Wizard::planned_ram() const { return room_plan(st_.h, server_only_, priority_, s().vram_gb).tona; }
 
 void Wizard::options_changed() {
     if (!target_.release) s().network = false;  // the checkout's scripts do not read a host
@@ -328,7 +332,29 @@ std::vector<std::string> drafter_choices(const std::string& model) {
     return out;
 }
 
-std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim, bool& ram_custom, bool& drafter_custom) {
+// The drafter in plain words, not the switch of the engine ("dflash"): a small helper model that makes the chosen model
+// answer faster ("mtp" is the helper the model carries itself)
+std::string drafter_label(const std::string& drafter, const std::string& model) {
+    if (drafter == "none") return "none";
+    const offer::ModelCard* c = offer::model_card(model);
+    const std::string name = c ? c->name : "this model";
+    return drafter == "mtp" ? "helper built into " + name : "small helper model for " + name;
+}
+
+// Why the RAM limit is not what the room choice would give: the file from an earlier setup (or an edit) sets it
+std::string ram_help(bool custom, double planned_gb, const Settings& s) {
+    constexpr const char* base =
+        "How much memory the engine may use, page cache included. From 31.6 GB all experts are pinned in RAM; more "
+        "gains nothing.";
+    if (!custom) return base;
+    return std::format(
+        "{} Set by you or an earlier setup; the room choice ({}) would give {:.0f} GB. Changing the "
+        "room choice on the options page resets it.",
+        base, s.priority, planned_gb);
+}
+
+std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim, bool& ram_custom, bool& drafter_custom,
+                                double planned_ram_gb) {
     static const std::vector<std::string> efforts = {"low", "medium", "high"};
     const std::vector<std::string> drafters = drafter_choices(s.model);
     const bool has_drafter = drafters.size() > 1;
@@ -346,10 +372,9 @@ std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim, bool& ram_custom
          radios(context_labels(ctx), context_choice(s, ctx)),
          [&s, &lim](int d) { change_context(s, lim, d); },
          {}},
-        {"RAM limit of the engine",
-         "How much memory the engine may use, page cache included. From 31.6 GB all experts are pinned in RAM; more "
-         "gains nothing.",
-         gb_text(s.ram_gb), [&s, &ram_custom](int d) { s.ram_gb = std::max(8.0, s.ram_gb + d), ram_custom = true; },
+        {"RAM limit of the engine", ram_help(ram_custom, planned_ram_gb, s),
+         gb_text(s.ram_gb) + (ram_custom ? std::format(" ({} would give {:.0f} GB)", s.priority, planned_ram_gb) : ""),
+         [&s, &ram_custom](int d) { s.ram_gb = std::max(8.0, s.ram_gb + d), ram_custom = true; },
          [&s, &ram_custom](double v) { s.ram_gb = std::max(8.0, v), ram_custom = true; }},
         {"VRAM limit of the engine",
          "How much video memory the engine may take. The screen needs its share on the same card.", gb_text(s.vram_gb),
@@ -358,7 +383,7 @@ std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim, bool& ram_custom
         {"Drafter",
          has_drafter ? "Proposes several tokens at once; the model verifies them in one pass."
                      : "This model runs without a separate drafter file.",
-         has_drafter ? s.drafter : "none",
+         has_drafter ? drafter_label(s.drafter, s.model) : "none",
          [&s, &drafter_custom](int d) {
              const std::vector<std::string> opts = drafter_choices(s.model);
              if (opts.size() > 1) cycle(s.drafter, opts, d), drafter_custom = true;
@@ -447,7 +472,7 @@ int Wizard::advanced_rows() const { return 13; }
 
 Element Wizard::advanced_body() {
     const Limits lim = st_.module ? st_.module->limits() : Limits{};
-    std::vector<AdvRow> rows = engine_rows(s(), lim, ram_custom_, drafter_custom_);
+    std::vector<AdvRow> rows = engine_rows(s(), lim, ram_custom_, drafter_custom_, planned_ram());
     for (AdvRow& r : option_rows(s(), target_.windows)) rows.push_back(std::move(r));
     Elements l = {ui::title("Advanced")};
     for (size_t i = 0; i < rows.size(); i++) {
@@ -469,7 +494,7 @@ bool Wizard::key_advanced(const Event& e) {
 
 bool Wizard::key_advanced_row(const Event& e) {
     const Limits lim = st_.module ? st_.module->limits() : Limits{};
-    std::vector<AdvRow> rows = engine_rows(s(), lim, ram_custom_, drafter_custom_);
+    std::vector<AdvRow> rows = engine_rows(s(), lim, ram_custom_, drafter_custom_, planned_ram());
     for (AdvRow& r : option_rows(s(), target_.windows)) rows.push_back(std::move(r));
     if (editing_) return edit_key(e, editing_, edit_, rows[adv_cursor_]);
     if (ui::is_down(e) && adv_cursor_ + 1 < static_cast<int>(rows.size())) return ++adv_cursor_, true;

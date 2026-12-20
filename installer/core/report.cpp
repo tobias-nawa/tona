@@ -6,6 +6,7 @@
 
 #include "core/context_plan.h"
 #include "core/flow.h"
+#include "core/room.h"
 #include "core/speed.h"
 
 namespace tona::install {
@@ -23,8 +24,9 @@ std::string gpu_line(const Gpu& g) {
     const std::string who = name.starts_with(g.vendor) ? name : g.vendor + " " + name;
     const std::string ids = g.pci_device ? std::format(" [{:04x}:{:04x}]", g.pci_vendor, g.pci_device)
                                          : std::format(" [{:04x}]", g.pci_vendor);
-    return std::format("GPU:     {}{}{}{}, VRAM {} ({} used){}\n", who, ids, g.arch.empty() ? "" : " ", g.arch,
-                       gb(static_cast<double>(g.vram_total)), gb(static_cast<double>(g.vram_used)),
+    // The size is the one the pages show: the nominal size of the card; what is in use is a measured number
+    return std::format("GPU:     {}{}{}{}, VRAM {:.0f} GB ({} used){}\n", who, ids, g.arch.empty() ? "" : " ", g.arch,
+                       nominal_vram_gb(static_cast<uint64_t>(g.vram_total)), gb(static_cast<double>(g.vram_used)),
                        g.integrated ? ", integrated" : "");
 }
 
@@ -34,7 +36,7 @@ std::string hardware_text(const Hardware& h, const Module* m) {
     std::string o = std::format("System:  {}{}\n", h.distro_name, h.wsl ? " (WSL2)" : "");
     const char* simd = h.avx512 ? ", AVX-512" : h.avx2 ? ", AVX2" : "";
     o += std::format("CPU:     {} ({} cores, {} threads{})\n", h.cpu, h.cores, h.threads, simd);
-    o += std::format("RAM:     {} ({} free){}\n", gb(h.ram_total), gb(h.ram_avail),
+    o += std::format("RAM:     {:.0f} GB ({} free){}\n", nominal_ram_gb(h), gb(static_cast<double>(h.ram_avail)),
                      h.ram_gbs > 0 ? std::format(", reads {:.0f} GB/s", h.ram_gbs) : "");
     for (const Gpu& g : h.gpus) o += gpu_line(g);
     const std::string drive =

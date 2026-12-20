@@ -205,6 +205,7 @@ private:
     bool key_advanced(const ftxui::Event& e);
     bool key_advanced_row(const ftxui::Event& e);
     void options_changed();
+    double planned_ram() const;
     void change_option_row(int dir);
     // Options > Directory (tui_folder.cpp)
     bool models_dir_editable() const;
@@ -267,6 +268,7 @@ private:
     bool on_view_event(const ftxui::Event& e);
     void enter_page(Page p);
     void forward();
+    void leave_machine_page();
     void back();
 
     // use-policy confirmation before download (tui_policy.cpp)
