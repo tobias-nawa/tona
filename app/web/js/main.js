@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Start: sign in with the token from the link, then mount panels onto the shared router and event bus.
 import { api } from "./api.js";
+import { AppLink } from "./app-link.js";
 import { DictationController, insertAtCursor } from "./audio-dictate.js";
 import { AudioTranscriptPanel } from "./audio-transcript.js";
 import { BatchJobs } from "./batch-jobs.js";
@@ -19,6 +20,7 @@ import { showOnboarding } from "./onboarding.js";
 import { createRouter } from "./router.js";
 import { Scheduled } from "./scheduled.js";
 import { Search } from "./search.js";
+import { showSignedOut, signIn, waitForApp } from "./signin.js";
 import { SettingsPanels } from "./settings.js";
 import { ShellChrome } from "./shell.js";
 import { Sources } from "./sources.js";
@@ -315,26 +317,6 @@ function wireBusEvents() {
   });
 }
 
-// signIn sends the token of the link once and removes it from the address bar and the history entry.
-async function signIn() {
-  const token = new URLSearchParams(location.hash.slice(1)).get("token");
-  if (token) {
-    history.replaceState(null, "", "/" + location.search);
-    try {
-      await api.signIn(token);
-    } catch (err) {
-      $("signin-text").textContent = err.message;
-      return false;
-    }
-  }
-  try {
-    await api.session();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 async function ensureChat() {
   if (current) return current;
   const seq = ++openSeq;
@@ -445,10 +427,16 @@ function wireNavigationChrome() {
 
 async function start() {
   initTheme();
-  if (!(await signIn())) {
+  const state = await signIn();
+  if (state === "down") {
+    waitForApp();
+    return;
+  }
+  if (state !== "ok") {
     $("signin").hidden = false;
     return;
   }
+  new AppLink({ banner: $("app-down-banner"), retry: $("app-down-retry"), onSignedOut: showSignedOut });
   const [i18nState, devInfo] = await Promise.all([
     initI18n(),
     api.devicesInfo().catch(() => null),

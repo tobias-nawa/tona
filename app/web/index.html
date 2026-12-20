@@ -35,6 +35,12 @@
 <script type="module" src="/js/main.js"></script>
 </head>
 <body>
+<div id="app-down-banner" class="update-banner" role="alert" hidden>
+  <span data-i18n="error.app_unreachable">tona-app is not running. This page reconnects when it is back.</span>
+  <div class="update-banner-acts">
+    <button id="app-down-retry" class="ghost sm" type="button" data-i18n="common.try_again">Try again</button>
+  </div>
+</div>
 <div id="update-banner" class="update-banner" role="status" hidden>
   <div class="update-banner-main">
     <svg class="ic ic-sm update-banner-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16V8m0 0-3.5 3.5M12 8l3.5 3.5"/></svg>
@@ -83,6 +89,8 @@
   </svg>
   <h1 data-i18n="signin.heading">Sign in to tona</h1>
   <p id="signin-text" data-i18n="signin.prompt">Open the link that tona-app printed when it started.</p>
+  <p id="signin-down" class="notice" role="alert" hidden data-i18n="error.app_unreachable">tona-app is not running. This page reconnects when it is back.</p>
+  <button id="signin-retry" class="ghost" type="button" hidden data-i18n="common.try_again">Try again</button>
   <p class="muted"><span data-i18n="signin.reprint_prefix">To print it again:</span> <code>tona app url</code></p>
 </main>
 
@@ -886,6 +894,7 @@
               </div>
             </div>
             <p id="doc-ocr-status" class="doc-ocr-note" role="status" hidden></p>
+            <p id="doc-search-limit" class="doc-ocr-note" role="status" hidden></p>
 
             <div id="doc-meta-strip" class="doc-meta-strip" title="Click any field to edit" data-i18n-title="docs.meta_strip_title"></div>
 

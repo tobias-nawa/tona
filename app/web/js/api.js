@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: MIT
 // Calls to tona-app. Every request carries the X-Tona-App header the server demands; the session is an HttpOnly
 // cookie, so no script ever holds a secret.
-import { ApiError, call, json, postForm, postRaw, q, saveBlob, setStatusErrorFormatter, sid, stream } from "./api-http.js";
+import { ApiError, call, json, postForm, postRaw, q, saveBlob, setStatusErrorFormatter, setUnreachableFormatter, sid, stream } from "./api-http.js";
 import { backupApi, docsApi } from "./api-documents.js";
 
-export { ApiError, backupApi, docsApi, saveBlob, setStatusErrorFormatter, stream };
+export { ApiError, backupApi, docsApi, saveBlob, setStatusErrorFormatter, setUnreachableFormatter, stream };
 
 export const api = {
   signIn: (token) => json("POST", "/api/session", { token }),

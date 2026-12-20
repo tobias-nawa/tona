@@ -21,6 +21,7 @@ type controlOpts struct {
 	eng                                     *fakeEngine
 	store                                   *chats.Store
 	docs                                    *documents.Store
+	app                                     func(state string) error // POST /app?state=down|up restarts the app server
 }
 
 var fixtureDocIDRe = regexp.MustCompile(`/api/documents/([A-Za-z0-9_-]{1,64})`)
