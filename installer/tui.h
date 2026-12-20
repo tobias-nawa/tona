@@ -156,6 +156,7 @@ public:
     std::string dump_all();
 
 private:
+    void stage_second_download();  // tui_dump.cpp
     // rendering (tui.cpp)
     ftxui::Element render();
     ftxui::Element frame(const ftxui::Element& body, ftxui::Element keys);

@@ -3,7 +3,7 @@ Set up tona                                                                     
 Download failed
 Step 4 of 9 failed
 ✗  Download and verify: Ornith 1.5 35B · 21.7 GB
-   Not enough free space in ~/root/models/ornith-1.5-35b-a3b: 0.0
+   Not enough free space in ~/root/models/ornith-1.5-35b-a3b: 0.1
    GB needed, and 5.0 GB must stay free.
 
 What you can do

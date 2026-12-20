@@ -2,8 +2,8 @@ Set up tona                                                                     
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Report for developers
 System:
-CPU:     AMD Ryzen 9 9950X (16 cores, 0 threads, AVX-512)
-RAM:     64.0 GB (50.0 GB free), reads 72 GB/s
+CPU:     AMD Ryzen 9 9950X (16 cores, 32 threads, AVX-512)
+RAM:     68.7 GB (50.0 GB free), reads 72 GB/s
 GPU:     NVIDIA GeForce GTX 1060 [0000] sm61, VRAM 6.4 GB (0.0 GB used)
 Space:   500.0 GB free under work/
 Backend: none for this hardware

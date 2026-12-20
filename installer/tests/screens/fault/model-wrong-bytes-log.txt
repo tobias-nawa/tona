@@ -2,17 +2,29 @@ Set up tona                                                                     
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Download failed
 Step 4 of 9 failed
-release 1.0.0 (sequence 7), 0 MB, signature and manifest verified
-downloaded 0 of 0 MB
-downloaded 0 of 0 MB
-downloaded 0 of 0 MB
-installed version 1.0.0 as ~/root/current
-(test) Command tona in ~/.local/bin
-(test) API key
-licence: text stored in ~/root/models/ornith-1.5-35b-a3b/TONA-LICENCE.txt
-fetching Ornith 1.5 35B (0.0 GB)
-Ornith 1.5 35B: 0.0 GB / 0.0 GB
-Ornith 1.5 35B: 0.0 GB / 0.0 GB
+Ornith 1.5 35B: 0.0 GB / 0.1 GB
+Ornith 1.5 35B: 0.0 GB / 0.1 GB
+Ornith 1.5 35B: 0.0 GB / 0.1 GB
+Ornith 1.5 35B: 0.0 GB / 0.1 GB
+Ornith 1.5 35B: 0.0 GB / 0.1 GB
+Ornith 1.5 35B: 0.0 GB / 0.1 GB
+Ornith 1.5 35B: 0.0 GB / 0.1 GB
+Ornith 1.5 35B: 0.0 GB / 0.1 GB
+Ornith 1.5 35B: 0.0 GB / 0.1 GB
+Ornith 1.5 35B: 0.0 GB / 0.1 GB
+Ornith 1.5 35B: 0.0 GB / 0.1 GB
+Ornith 1.5 35B: 0.0 GB / 0.1 GB
+Ornith 1.5 35B: 0.0 GB / 0.1 GB
+Ornith 1.5 35B: 0.0 GB / 0.1 GB
+Ornith 1.5 35B: 0.1 GB / 0.1 GB
+Ornith 1.5 35B: 0.1 GB / 0.1 GB
+Ornith 1.5 35B: 0.1 GB / 0.1 GB
+Ornith 1.5 35B: 0.1 GB / 0.1 GB
+Ornith 1.5 35B: 0.1 GB / 0.1 GB
+Ornith 1.5 35B: 0.1 GB / 0.1 GB
+Ornith 1.5 35B: 0.1 GB / 0.1 GB
+Ornith 1.5 35B: 0.1 GB / 0.1 GB
+Ornith 1.5 35B: 0.1 GB / 0.1 GB
 verifying SHA-256 of Ornith 1.5 35B
 Failed: Ornith 1.5 35B: size or SHA-256 does not match the pinned revision (the partial file was removed)
 The file did not match and was removed; the next try starts from the beginning.
@@ -21,18 +33,6 @@ What you can do
 ▸ Download again
   Quit; the next tona setup goes on
 Same from a shell: tona setup --models ornith-1.5-35b-a3b --yes
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 

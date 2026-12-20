@@ -107,7 +107,7 @@ void test_details_page(const std::string& details, const std::string& unit) {
     EXPECT(details.contains("±15 %"));
 }
 
-void test_running_page(const std::string& run) {
+void test_running_page(const std::string& run, const std::string& plan_page) {
 #ifdef _WIN32
     constexpr const char* kExpectedStep = "step 4 of ";
 #else
@@ -117,7 +117,12 @@ void test_running_page(const std::string& run) {
     EXPECT(run.contains("✓  Download, verify and install the signed release"));
     EXPECT(run.contains("▸  Download and verify: Cohere"));
     EXPECT(std::regex_search(run, std::regex("downloading +[█▒░]+ [0-9]+ %")));
-    EXPECT(std::regex_search(run, std::regex("\nTotal +[█▒░]+ 70 %  74\\.8 GB of 106\\.3 GB  .* left\n")));
+    // the total is the download of the plan the page above lists, not a constant of the staging
+    std::smatch total, planned;
+    EXPECT(
+        std::regex_search(run, total, std::regex("\nTotal +[█▒░]+ [0-9]+ %  [0-9.]+ GB of ([0-9.]+) GB  .* left\n")));
+    EXPECT(std::regex_search(plan_page, planned, std::regex("Download: ([0-9.]+) GB")));
+    EXPECT(total.size() > 1 && planned.size() > 1 && total[1] == planned[1]);
     EXPECT(run.contains("Ctrl+C stops now; finished downloads stay, the next run goes on"));
 }
 
@@ -206,7 +211,7 @@ void test_pages(const char* unit) {
     test_step2_page(page(dump, "2 Recommended"));
     test_details_page(page(dump, "Model details (i)"), unit);
     test_options_page(page(dump, "Options (o)"), page(dump, "Options (e)"));
-    test_running_page(page(dump, "2 Recommended (running)"));
+    test_running_page(page(dump, "2 Recommended (running)"), page(dump, "2 Recommended"));
     EXPECT(page(dump, "no suitable graphics card").contains("GTX 1060"));
 }
 

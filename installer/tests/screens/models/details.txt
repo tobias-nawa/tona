@@ -6,7 +6,7 @@ Decode 62–85 tok/s at 16K
 Prefill 1700–2900 tok/s
 Range ±15 %
 Inputs: GPU memory 315 GB/s · Experts in GPU memory 11 GB · RAM 72 GB/s · RAM
-for experts 24 GB · Drive 2.6 GB/s · GPU compute units 32
+for experts 26 GB · Drive 2.6 GB/s · GPU compute units 32
 Anchor: measured on RX 9060 XT 16 GB, Ryzen 9 9950X, 64 GB DDR5-6000
 
 Licence: Apache-2.0

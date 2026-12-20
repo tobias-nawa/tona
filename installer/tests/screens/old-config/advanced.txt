@@ -3,8 +3,8 @@ Set up tona                                                                     
 Advanced
 ▸ Parallel agents             (•) 1  ( ) 2  ( ) 3  ( ) 4
   Context per agent           (•) auto  ( ) 64K  ( ) 128K  ( ) 256K
-  RAM limit of the engine     58 GB
-  VRAM limit of the engine    14.8 GB
+  RAM limit of the engine     62 GB
+  VRAM limit of the engine    14.9 GB
   Drafter                     dflash
   Default thinking effort     medium
   Shared experts (OEA)        [x] on

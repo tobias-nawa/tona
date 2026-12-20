@@ -1,8 +1,8 @@
 Set up tona                                                                                            tona setup  1 / 3
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Your machine
-Support         untested · AMD HIP backend matches, below 8 GB VRAM / 16 GB RAM.
-Graphics card   AMD gfx1200 · 8 GB                             ok
+Support         supported · AMD Radeon HIP backend on Linux.
+Graphics card   AMD Radeon RX 7600 · 8 GB                      ok
 Processor       AMD Ryzen 9 9950X · 16 cores                   ok
 Memory          16 GB                                          ok
 Free disk       12.0 GB under ~/root/models                    low
@@ -11,7 +11,7 @@ Models          Inkling 2 Mini, Ministral 3 14B, Nemotron 3 Diarization,
                 Moondream Parakeet Ultra, Cohere Transcribe 2.0
 
 Preflight
-✓ GPU & driver  AMD gfx1200 (untested)
+✓ GPU & driver  AMD Radeon RX 7600 (supported)
 ✓ Memory        16 GB RAM
 ✗ Free disk     need 19.4 GB (download 14.4 GB + buffer 5.0 GB), free 12.0 GB
 ✓ GPU access    /dev/kfd readable
