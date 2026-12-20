@@ -306,20 +306,17 @@ func (p *Processor) readPDFPages(ctx context.Context, data []byte) ([]parseclien
 		return parseclient.PagesFromPlainText(res.Markdown()), false, nil
 	}
 	degraded := false
+	renderer, _ := p.Parser.(parseclient.PDFRenderer)
 	for i := range pages {
 		if !pages[i].NeedsOCR {
 			continue
 		}
-		if pages[i].ImageBase64 == "" {
+		mime, imgBytes, ok := scanPageImage(ctx, renderer, data, pages[i])
+		if !ok {
 			degraded = true
 			continue
 		}
-		imgBytes, decErr := base64.StdEncoding.DecodeString(pages[i].ImageBase64)
-		if decErr != nil || len(imgBytes) == 0 {
-			degraded = true
-			continue
-		}
-		ocrPages, deg, _ := p.ocrImageBytes(ctx, pages[i].ImageMime, imgBytes, pages[i].N)
+		ocrPages, deg, _ := p.ocrImageBytes(ctx, mime, imgBytes, pages[i].N)
 		if deg || len(ocrPages) == 0 {
 			degraded = true
 			continue
@@ -328,6 +325,22 @@ func (p *Processor) readPDFPages(ctx context.Context, data []byte) ([]parseclien
 		pages[i] = ocrPages[0]
 	}
 	return pages, degraded, nil
+}
+
+// scanPageImage is the image of one page of a scanned PDF for the document reader: the page rendered on its own at the
+// resolution the reader was measured at (a parse result caps the images it carries, so a long scan cannot be read
+// from it alone), else the image the parse result carries.
+func scanPageImage(ctx context.Context, renderer parseclient.PDFRenderer, data []byte, pg parseclient.Page) (string, []byte, bool) {
+	if renderer != nil && pg.N >= 1 {
+		if rp, err := renderer.RenderPDFPage(ctx, data, pg.N, parseclient.OCRRenderDim); err == nil && len(rp.ImageData) > 0 {
+			return rp.ImageMime, rp.ImageData, true
+		}
+	}
+	if pg.ImageBase64 == "" {
+		return "", nil, false
+	}
+	img, err := base64.StdEncoding.DecodeString(pg.ImageBase64)
+	return pg.ImageMime, img, err == nil && len(img) > 0
 }
 
 func (p *Processor) ocrImageBytes(ctx context.Context, mime string, data []byte, page int) ([]parseclient.Page, bool, error) {

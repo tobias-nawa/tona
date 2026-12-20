@@ -16,8 +16,14 @@ import (
 const (
 	// MinRenderDim is the smallest pixel cap accepted for PDF page rendering.
 	MinRenderDim = 64
-	// MaxRenderDim is the largest pixel cap accepted for full-page viewing.
-	MaxRenderDim = 1600
+	// MaxRenderDim is the largest pixel cap accepted for PDF page rendering (the render for the document reader).
+	MaxRenderDim = 2400
+	// MaxViewDim is the largest pixel cap of a page shown to the user.
+	MaxViewDim = 1600
+	// OCRRenderDim is the longest edge of a page rendered for the document reader: A4 at 200 DPI (2339 px), the highest
+	// resolution of the pages it was measured on (research/measurements/2026-12-20-ocr-model-comparison.md). The
+	// reader crops every block from the full page, so a coarser page loses small text.
+	OCRRenderDim = 2339
 	// DefaultRenderDim is used when maxDim <= 0.
 	DefaultRenderDim = 1600
 	// ThumbnailRenderDim is the recommended longest edge for crisp Page-1 previews.

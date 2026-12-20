@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 
 	"github.com/tobias-nawa/tona/app/internal/engine"
@@ -53,7 +54,7 @@ func (m *ModelOCR) OCRPage(ctx context.Context, mime string, imageBytes []byte, 
 // applyOCR runs OCR over any NeedsOCR pages (from scanned PDFs or attached image files).
 // When no vision/OCR model is loaded or reachable, it degrades gracefully by preserving the document
 // in needs_you state with OCRStatusModelNotLoaded instead of failing ingestion.
-func (s *Store) applyOCR(ctx context.Context, origName string, data []byte, pages []parseclient.Page) ([]parseclient.Page, string, bool) {
+func (s *Store) applyOCR(ctx context.Context, origName string, data []byte, pages []parseclient.Page, renderer parseclient.PDFRenderer) ([]parseclient.Page, string, bool) {
 	hasScan := false
 	for _, p := range pages {
 		if p.NeedsOCR {
@@ -75,7 +76,7 @@ func (s *Store) applyOCR(ctx context.Context, origName string, data []byte, page
 		if !out[i].NeedsOCR {
 			continue
 		}
-		mime, imgBytes, ok := pageImageBytes(origName, data, out[i])
+		mime, imgBytes, ok := scanPageImage(ctx, origName, data, out[i], renderer)
 		if !ok {
 			status = OCRStatusModelNotLoaded
 			continue
@@ -108,6 +109,24 @@ func (s *Store) applyOCR(ctx context.Context, origName string, data []byte, page
 		return out, OCRStatusCompleted, false
 	}
 	return out, "", false
+}
+
+// rendererOf is the parser as the renderer of single PDF pages, nil when it cannot render.
+func rendererOf(p Parser) parseclient.PDFRenderer {
+	r, _ := p.(parseclient.PDFRenderer)
+	return r
+}
+
+// scanPageImage is the image of one page for the document reader. A page of a PDF is rendered on its own at the
+// resolution the reader was measured at, so the pages of a long scan do not have to fit into one parse result (it
+// caps the images it carries); the image of the parse result is the fallback.
+func scanPageImage(ctx context.Context, origName string, data []byte, p parseclient.Page, renderer parseclient.PDFRenderer) (string, []byte, bool) {
+	if renderer != nil && strings.EqualFold(filepath.Ext(origName), ".pdf") && p.N >= 1 {
+		if rp, err := renderer.RenderPDFPage(ctx, data, p.N, parseclient.OCRRenderDim); err == nil && len(rp.ImageData) > 0 {
+			return rp.ImageMime, rp.ImageData, true
+		}
+	}
+	return pageImageBytes(origName, data, p)
 }
 
 func pageImageBytes(origName string, fileData []byte, p parseclient.Page) (string, []byte, bool) {
