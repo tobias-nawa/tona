@@ -34,6 +34,11 @@ struct StartWatch {
 };
 StartWatch& start_watch();
 
+// The line after a restart that some other command did (`tona use`, `tona config set agents`): the same "started on
+// port N" / "the model is loading" / "the server did not start" text as `tona start`. Returns 0 when the server is
+// up or loading, 1 when the start failed.
+int report_server_start(const Env& env, std::ostream& out);
+
 // True for the words this module runs
 bool is_service_command(const std::string& word);
 

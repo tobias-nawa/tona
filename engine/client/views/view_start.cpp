@@ -105,21 +105,21 @@ void memory_rows(const UiState& s, Lines& out) {
         "    " +
         std::format("tona {} · other {} · free {} GB", fnum(tona / gb), fnum(other / gb), fnum(m.ram_available / gb)));
     const int slots = std::max(s.server.slots, 1);
+    // One slot figure: the conversations that run, and the ones the KV pool keeps cold or parked, on this line only
+    std::string slots_txt = std::format("{} / {} active", fnum(s.server.conversation_count()), fnum(slots));
+    const KvPoolView& kp = s.server.kv_pool;
+    if (kp.present) slots_txt += " · " + fill(tr("mem_kv_slots"), fnum(kp.slots_cold), fnum(kp.slots_parked));
     out.push_back("   " + cell("Slots", kCol1) + "  " +
-                  meter((double)s.server.conversation_count() / slots, kBarWidth) + "    " +
-                  std::format("{} / {} active", fnum(s.server.conversation_count()), fnum(slots)));
-    if (s.server.kv_pool.present) {
-        const KvPoolView& kp = s.server.kv_pool;
-        const std::string slots_txt =
-            fill(tr("mem_kv_slots"), fnum(kp.slots_active), fnum(kp.slots_cold), fnum(kp.slots_parked));
+                  meter((double)s.server.conversation_count() / slots, kBarWidth) + "    " + slots_txt);
+    if (kp.present)
         out.push_back("   " + cell(tr("mem_kv"), kCol1) + "  " +
-                      fill(tr("mem_kv_summary"), fnum(kp.vram_kv_mb), fnum(kp.gtt_kv_mb), slots_txt));
-    }
+                      fill(tr("mem_kv_summary"), fnum(kp.vram_kv_mb), fnum(kp.gtt_kv_mb)));
 }
 
 std::string recent_row(const RecentRequest& r) {
-    const std::string who = r.agent.empty() ? project_label(r.project) : r.agent;
-    const std::string proj = r.agent.empty() ? "–" : project_label(r.project);
+    // An unknown agent leaves its own column empty; the project stays in the project column
+    const std::string who = r.agent.empty() ? "–" : r.agent;
+    const std::string proj = project_label(r.project);
     const std::string toks = std::format("{:>5} tokens", fnum(r.out_tokens));
     const std::string rate = std::format("{:>3} tok/s", fnum(r.tok_s));
     return "   " + dim(clock_hm(r.time)) + "      " + cell(who, kCol2) + "  " + dim(cell(proj, kCol3)) + "  " + toks +
@@ -147,7 +147,10 @@ std::string update_hint(const UpdateInfo& u) {
     if (u.downloading) return fill(tr("update_loading"), u.version, std::format("{:.0f}", 100 * u.fraction));
     if (u.available) return fill(tr(u.security ? "update_ready_security" : "update_ready"), u.version);
     if (u.checking) return tr("update_checking");
-    if (!u.message.empty()) return u.failed ? u.message + " " + tr("update_failed_next") : u.message;
+    if (!u.message.empty()) {
+        if (!u.failed) return u.message;
+        return u.message + (u.message.ends_with('.') ? " " : ". ") + tr("update_failed_next");
+    }
     return "";
 }
 

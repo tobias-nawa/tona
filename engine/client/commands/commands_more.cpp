@@ -8,6 +8,7 @@
 #include "client/commands/commands.h"
 #include "client/commands/commands_internal.h"
 #include "client/commands/help.h"
+#include "client/commands/service_cmd.h"
 #include "client/server_log.h"
 #include "client/views/format.h"
 #include "client/views/text.h"
@@ -88,6 +89,8 @@ int run_use(std::vector<std::string> args, const Env& env, Services& svc, Io& io
         restart ? switch_model(env, *svc.control, svc.catalog(), id) : prepare_switch(env, svc.catalog(), id);
     if (!err.empty()) return *io.err << "tona use: " << err << "\n", kExitFailed;
     *io.out << fill(tr(restart ? "use_done_restart" : "use_done_saved"), model_label(svc.offer(), id)) << "\n";
+    // The restart is not done when the command returns: say whether the server came up, as `tona start` does
+    if (restart && report_server_start(env, *io.out) != 0) return kExitFailed;
     return kExitOk;
 }
 
@@ -126,7 +129,8 @@ int set_config(std::vector<std::string> args, const Env& env, Services& svc, Io&
     }
     if (const std::string err = svc.control->restart(); !err.empty())
         return *io.err << "tona config: " << err << "\n", kExitFailed;
-    return *io.out << fill(tr("config_done_restart"), args[1], get_value(c, args[1])) << "\n", kExitOk;
+    *io.out << fill(tr("config_done_restart"), args[1], get_value(c, args[1])) << "\n";
+    return report_server_start(env, *io.out) != 0 ? kExitFailed : kExitOk;
 }
 
 }  // namespace
@@ -229,6 +233,7 @@ Services system_services(const Env& env, Control& control) {
     svc.status = [env] { return fetch_server_view(following_running_server(env).url(), load_local_api_key(env)); };
     svc.catalog = [env] { return installed_catalog(env); };
     svc.offer = [] { return build_offer(); };
+    svc.budget = [env] { return install::budget_of(install::detect(env.target().dir())); };
     svc.start_error = [env] { return last_start_error(env); };
     svc.doctor = [env](const install::Settings& s) { return run_checks(gather_facts(env, s)); };
     svc.live_switch = [env](const std::string& id) { return live_switch_model(env, id); };

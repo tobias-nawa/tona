@@ -235,6 +235,12 @@ bool select_task(UiState& s, const std::string& task, std::ostream& err) {
     return false;
 }
 
+// A model that does not fit the memory of this machine; unknown memory (no budget) counts every model as fitting
+bool too_large(const UiState& s, const ModelCard& c) {
+    return !c.coming && c.size_gb > 0 && (s.ram_total_gb > 0 || s.vram_total_gb > 0) &&
+           model_fit(s, c) == install::list::Fit::TooLarge;
+}
+
 json model_json(const UiState& s, const ModelRow& r) {
     const ModelCard& c = *r.card;
     return {{"id", c.id},
@@ -243,6 +249,7 @@ json model_json(const UiState& s, const ModelRow& r) {
             {"coming_note", c.coming ? c.note : std::string()},
             {"tasks", c.tasks},
             {"state", model_state(r)},
+            {"fits", !too_large(s, c)},
             {"partial_bytes", partial_bytes_of(s, c.id)},
             {"size_gb", c.size_gb},
             {"decode_tok_s", c.decode_tok_s},
@@ -252,9 +259,10 @@ json model_json(const UiState& s, const ModelRow& r) {
             {"strong", c.strong}};
 }
 
-void print_model_row(const ModelRow& r, std::ostream& out) {
+void print_model_row(const UiState& s, const ModelRow& r, std::ostream& out) {
     const ModelCard& c = *r.card;
-    out << (c.id.empty() ? c.name : c.name + " (" + c.id + ")") << "\t" << tr("row_" + model_state(r)) << "\t"
+    const std::string fit = too_large(s, c) ? ", " + fill(tr("row_too_large"), model_needs_text(s, c)) : "";
+    out << (c.id.empty() ? c.name : c.name + " (" + c.id + ")") << "\t" << tr("row_" + model_state(r)) << fit << "\t"
         << (c.size_gb > 0 ? fdec(c.size_gb) + " GB" : "") << (c.coming ? c.note : std::string())
         << (c.decode_tok_s_hi > 0 ? "\t" + fnum(c.decode_tok_s) + "-" + fnum(c.decode_tok_s_hi) + " tok/s" : "")
         << "\n";
@@ -262,18 +270,23 @@ void print_model_row(const ModelRow& r, std::ostream& out) {
 
 int cmd_models(std::vector<std::string> args, const Env& env, Services& svc, Io& io) {
     if (!args.empty() && args[0] == "get") return run_models_get({args.begin() + 1, args.end()}, env, svc, io);
+    if (!args.empty() && args[0] == "rm") return run_models_rm({args.begin() + 1, args.end()}, env, svc, io);
     const bool as_json = has_flag(args, "--json");
     const std::string task = take_option(args, "--task");
     if (!args.empty()) return usage_error(*io.err, "models", "unexpected argument '" + args[0] + "'");
     UiState s;
     s.offer = svc.offer(), s.catalog = svc.catalog();
     s.filter.fits_only = false;  // the list shows everything; the screen filters by fit
+    if (svc.budget) {
+        const install::HwBudget b = svc.budget();
+        s.ram_total_gb = b.ram_gb, s.vram_total_gb = b.vram_gb;
+    }
     s.loaded_id = model_id_of_file(s.catalog, svc.status().model_file);
     if (!task.empty() && !select_task(s, task, *io.err)) return kExitUsage;
     json out = json::array();
     for (const ModelRow& r : model_rows(s)) {
         out.push_back(model_json(s, r));
-        if (!as_json) print_model_row(r, *io.out);
+        if (!as_json) print_model_row(s, r, *io.out);
     }
     if (as_json) *io.out << out.dump(2) << "\n";
     return kExitOk;

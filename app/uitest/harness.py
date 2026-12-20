@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -77,11 +78,28 @@ def parse_ready_line(line: str) -> tuple[str, int, int, int]:
     return link, parsed.port, int(fields["control"]), int(fields["engine"])
 
 
+# The fixture's data folders live in the work tree: /tmp is often a RAM disk with a fixed inode count.
+FIXTURE_TMP = ROOT / "work" / "tmp" / "uifixture"
+
+
+def clear_stale_fixture_dirs(max_age_s: float = 3600.0) -> None:
+    """Remove data folders that a killed fixture left behind. Younger ones may belong to a run that is still going."""
+    if not FIXTURE_TMP.is_dir():
+        return
+    now = time.time()
+    for entry in FIXTURE_TMP.glob("tona-uifixture-*"):
+        try:
+            if now - entry.stat().st_mtime > max_age_s:
+                shutil.rmtree(entry, ignore_errors=True)
+        except OSError:
+            pass
+
+
 class Fixture:
     """The fixture on three ephemeral ports (never 8662). `link` signs in; `engine(state)` switches the engine."""
 
     def __init__(self, binary: Path, extra_args: list[str] | None = None):
-        cmd = [str(binary), "-port", "0", "-control-port", "0", "-engine-port", "0"]
+        cmd = [str(binary), "-port", "0", "-control-port", "0", "-engine-port", "0", "-tmp-dir", str(FIXTURE_TMP)]
         if extra_args:
             cmd.extend(extra_args)
         self.proc = subprocess.Popen(
