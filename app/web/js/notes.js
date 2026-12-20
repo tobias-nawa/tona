@@ -1,8 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// The Notes tab: the page tree on the left, the editor and the rendered page in the middle, backlinks and versions
-// under the page. Everything works without the engine. Page text only ever reaches the screen through the renderer
-// of markdown.js (DOM nodes) or as the value of the textarea.
+// The Notes tab: page tree, editor and rendered page, backlinks and versions. Works without the engine. Page text only
+// reaches the screen through the renderer of markdown.js (DOM nodes) or as the value of the textarea.
 import { notesApi as api, sourcesApi } from "./api.js";
 import { DictationController } from "./audio-dictate.js";
 import { isAudioFile } from "./audio-transcript.js";
@@ -12,6 +11,7 @@ import { renderMarkdown } from "./markdown.js";
 import { adoptChangedRev } from "./notes-conflict.js";
 import { NotesChat } from "./notes-chat.js";
 import { askDirty, askName, confirmDelete } from "./notes-dialogs.js";
+import { BodyFinder } from "./notes-find.js";
 import { NotesHistory } from "./notes-history.js";
 import { flatten, journalNodes, linkRow, pathLine, searchNodes, treeNodes } from "./notes-view.js";
 import { syncScopeButton } from "./scope.js";
@@ -29,7 +29,7 @@ export class Notes {
     this.loaded = false;
     this.collapsed = new Set();
     this.links = new Map();
-    this.searchTimer = null;
+    this.searchTimer = null; this.finder = new BodyFinder(() => this.drawTree());
     this.treeLimit = 100;
     this.searchLimit = 100;
     this.loadSeq = 0;
@@ -52,7 +52,7 @@ export class Notes {
     $("note-new").addEventListener("click", () => this.create());
     $("note-search").addEventListener("input", () => {
       clearTimeout(this.searchTimer);
-      this.searchTimer = setTimeout(() => { this.searchLimit = 100; this.drawTree(); }, 120);
+      this.searchTimer = setTimeout(() => { this.searchLimit = 100; this.finder.ask($("note-search").value.trim()); this.drawTree(); }, 120);
     });
     $("note-edit").addEventListener("click", () => this.edit());
     $("note-ask").addEventListener("click", () => this.screen("notechat"));
@@ -161,7 +161,7 @@ export class Notes {
       current: this.page && this.page.path,
       collapsed: this.collapsed,
       treeLimit: this.treeLimit,
-      searchLimit: this.searchLimit,
+      searchLimit: this.searchLimit, bodyHits: this.finder.hits($("note-search").value.trim()),
       showMoreTree: () => { this.treeLimit += 100; this.drawTree(); },
       showMoreSearch: () => { this.searchLimit += 100; this.drawTree(); },
       open: (p) => this.open(p),

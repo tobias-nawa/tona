@@ -148,6 +148,8 @@ PathEnv current_path_env() {
     e.zdotdir = env_or_empty("ZDOTDIR");
     e.xdg_config = env_or_empty("XDG_CONFIG_HOME");
     e.path = env_or_empty("PATH");
+    e.xdg_data = env_or_empty("XDG_DATA_HOME");
+    e.appdata = env_or_empty("APPDATA");
 #ifdef __APPLE__
     e.macos = true;
 #endif

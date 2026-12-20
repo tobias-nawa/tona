@@ -59,7 +59,7 @@ void test_model_label_stays_after_the_step() {
         put_model_files(models, id);
         return 0;
     });
-    s.keys("enter enter");
+    s.keys("enter space down space enter");  // Inkling off, Ornith on: Inkling's terms would ask for a licence page
     SEE(s, "Setting up Tona");
     for (int i = 0; i < 200 && !s.screen().contains("▸  Expert profile"); i++)
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
@@ -73,7 +73,7 @@ void test_model_label_stays_after_the_step() {
 // The last page offers [k] only where there is a key to show (the case without a key is a stored screen: ready/no-key)
 void test_key_hint_with_a_key() {
     Session s(amd_pc());
-    s.keys("enter enter");
+    s.keys("enter space enter");  // Inkling off: its terms would ask for a licence page first
     s.wizard().wait_installed();
     s.keys("enter");
     SEE(s, "Tona is ready");

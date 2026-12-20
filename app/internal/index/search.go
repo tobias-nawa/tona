@@ -4,11 +4,12 @@ package index
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/tobias-nawa/tona/app/internal/mdplain"
 )
 
 const (
@@ -55,13 +56,13 @@ type Hit struct {
 
 const snippetRunes = 160
 
-// headingMark: the # of a Markdown heading is syntax, not text to read in a hit.
-var headingMark = regexp.MustCompile(`(?m)^#{1,6}[ \t]+`)
-
 // Search fuses the trigram list and the porter list by reciprocal rank and shows each source once, with its best chunk.
 func (ix *Index) Search(query string, opt Options) ([]Hit, error) {
 	terms, err := parseQuery(query)
 	if err != nil {
+		return nil, err
+	}
+	if terms, err = ix.correctTerms(terms); err != nil {
 		return nil, err
 	}
 	if opt.Limit <= 0 {
@@ -263,7 +264,7 @@ func (ix *Index) ids(q string, args []any) ([]int64, error) {
 
 // snippet shows about snippetRunes runes of body around the first term it contains, on one line.
 func snippet(body, loc string, terms []term) string {
-	r := []rune(headingMark.ReplaceAllString(dropHeading(body, loc), ""))
+	r := []rune(mdplain.Strip(dropHeading(body, loc)))
 	low := make([]rune, len(r))
 	for i, c := range r {
 		low[i] = unicode.ToLower(c)

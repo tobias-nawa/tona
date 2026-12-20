@@ -1,12 +1,11 @@
-Setting up Tona                                                                                             step 1 of 10
+Setting up Tona                                                                                              step 1 of 9
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Nothing was installed. Check the network and run the install command again.
 Settings left as they were.
 ✗  Download, verify and install the signed release
    Nothing installed: signature download failed
    (http://127.0.0.1:PORT/releases/latest/download/manifest.json.minisig):
-   request failed: Could not establish connection
-   Step failed (status 1).
+   request failed: could not connect to the server
 ·  Command tona in ~/.local/bin
 ·  API key
 ·  Download and verify: Ornith 1.5 35B · 21.7 GB
@@ -15,7 +14,8 @@ Settings left as they were.
 ·  Expert profile: Ornith 1.5 35B
 ·  Settings for the command tona
 ·  Write the service (no autostart: tona start)
-·  Desktop app launcher (tona)
+
+
 
 
 

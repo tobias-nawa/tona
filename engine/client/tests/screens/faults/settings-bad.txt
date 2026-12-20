@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Agents  4 Settings                                                           ● not running 
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ The server at http://127.0.0.1:8662 cannot be reached.                                                                 
+ What Tona found out                                                                                                    
+   Programs         ok    ~/.local/share/tona/current/bin/tona-server                                                   
+   Models           ok    Qwen3.8 Flash Next Coder ok                                                                   
+   Key              ok    ~/.config/tona/api-key                                                                        
+   Port             ok    8662 free                                                                                     
+   Service          ok    inactive                                                                                      
+   Last start       ok    no error in the log                                                                           
+   Main memory      ok    limit 48 of 64 GB                                                                             
+   Graphics memory  warn  limit 14 of 16 GB, 9.5 GB free now                                                            
+                          → other programs hold the graphics memory: close them, or tona config set vram_gb 9           
+   Context          warn  256K per agent, the RAM limit holds 64K  → tona config set context 64K (or auto)              
+   Settings file    warn  TONA_PORT=99999: outside 1 to 65535                                                           
+                          → correct the value in the settings file, or tona config set <key> <value>                    
+ What you can do                                                                                                        
+ ▸ Start the server on port 8662                                                                                        
+   Read the log                                                                                                         
+                                                                                                                        
+ Running agents get no answer while the server is missing.                                                              
+ Over SSH: tona doctor · tona start                                                                                     
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ ↑↓ choose  Enter run  s start  l log  q close  ? help                                                                  

@@ -32,12 +32,15 @@ from paired_views import PAIRED
 from scheduled_jobs_views import SCHEDULED_JOBS
 from scheduler_views import SCHEDULER
 from scope_updates_views import SCOPE_UPDATES
+from search_typos_views import SEARCH_TYPOS
 from session_restart_views import SESSION_RESTART
 from sources_views import SOURCES
+from tab_sync_views import TAB_SYNC
 from theme_views import THEME
 from thinking_views import THINKING
 from todos_views import TODOS
 from ux_polish_views import UX_POLISH
+from view_urls_views import VIEW_URLS
 from web_search_views import WEB_SEARCH
 
 WAIT = 15000  # ms: a view that does not appear in this time is broken
@@ -469,12 +472,15 @@ ALL = [
     *THINKING,
     *KNOWLEDGE,
     *UX_POLISH,
+    *TAB_SYNC,
+    *VIEW_URLS,
     *COMPOSER,
     *PICKER,
     *ANSWER_STATE,
     *DROPZONE,
     *BATCH_JOBS,
     *SCOPE_UPDATES,
+    *SEARCH_TYPOS,
     *CITATIONS,
     *HISTORY,
     *DEVICES,

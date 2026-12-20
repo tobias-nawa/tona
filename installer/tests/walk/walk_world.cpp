@@ -94,6 +94,8 @@ in::ReleaseSources World::sources(Net net, const fs::path& root, const std::stri
     src.models.fetch.connect_seconds = 3;
     src.models.fetch.read_seconds = 5;
     src.models.attempts = 1;
+    // never the real drive: a walk screen must read the same free space on every machine
+    src.models.free_bytes = [](const fs::path&) { return kFreeBytes; };
     return src;
 }
 

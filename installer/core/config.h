@@ -26,6 +26,9 @@ std::vector<std::string> server_changes(const Settings& running, const Settings&
 using Values = std::map<std::string, std::string>;
 Values parse_values(const std::string& text);
 Values read_values(const std::string& path);
+// The numbers of a hand-edited file that `load` would not take: not a number, or outside what the key allows (a port
+// above 65535, 9 agents, a negative limit). Each is "KEY=value: reason"; `load` keeps the default for these.
+std::vector<std::string> invalid_values(const Values& v);
 // Installer-owned optional keys that are omitted when empty in Settings and must be removed on re-save.
 std::vector<std::string> cleared_optional_keys(const Settings& s);
 // Sets single keys in an existing file (other lines stay as they are, new keys are appended), atomically. The client
