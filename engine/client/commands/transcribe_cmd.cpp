@@ -9,6 +9,7 @@
 #include <io.h>
 #endif
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstdio>
@@ -23,6 +24,9 @@
 #include "base/io/httplib_include.h"
 #include "base/json_safe.h"
 #include "client/views/term.h"
+#include "core/catalog.h"
+#include "core/flow.h"
+#include "offer/offer.h"
 
 namespace tona::client {
 
@@ -50,8 +54,30 @@ bool valid_format(const std::string& f) {
     return f == "text" || f == "json" || f == "verbose_json" || f == "srt" || f == "vtt";
 }
 
+bool known_value_option(const std::string& flag) {
+    for (const char* known : {"--model", "--language", "--lang", "--format", "--out", "-o", "--url", "--max-speakers"})
+        if (flag == known) return true;
+    return false;
+}
+
+bool parse_max_speakers(const std::string& val, TranscribeOptions& o, std::string& err) {
+    int n = 0;
+    const auto r = std::from_chars(val.data(), val.data() + val.size(), n);
+    if (r.ec != std::errc() || r.ptr != val.data() + val.size() || n < 1 || n > 8) {
+        err = "--max-speakers must be an integer between 1 and 8";
+        return false;
+    }
+    o.max_speakers = n;
+    return true;
+}
+
 bool parse_value_opt(const std::vector<std::string>& args, size_t& i, TranscribeOptions& o, std::string& err) {
     const std::string& flag = args[i];
+    // An option that does not exist is the first thing to say, even when its value is missing too
+    if (!known_value_option(flag)) {
+        err = "unknown option " + flag;
+        return false;
+    }
     if (i + 1 >= args.size()) {
         err = "missing value for " + flag;
         return false;
@@ -72,16 +98,7 @@ bool parse_value_opt(const std::vector<std::string>& args, size_t& i, Transcribe
     } else if (flag == "--url") {
         o.url = val;
     } else if (flag == "--max-speakers") {
-        int n = 0;
-        const auto r = std::from_chars(val.data(), val.data() + val.size(), n);
-        if (r.ec != std::errc() || r.ptr != val.data() + val.size() || n < 1 || n > 8) {
-            err = "--max-speakers must be an integer between 1 and 8";
-            return false;
-        }
-        o.max_speakers = n;
-    } else {
-        err = "unknown option " + flag;
-        return false;
+        return parse_max_speakers(val, o, err);
     }
     return true;
 }
@@ -161,7 +178,55 @@ std::string extract_error_message(const std::string& body, int status) {
     return "HTTP " + std::to_string(status);
 }
 
+std::string joined(const std::vector<std::string>& v) {
+    std::string out;
+    for (const std::string& x : v) out += (out.empty() ? "" : ", ") + x;
+    return out;
+}
+
+// The audio models of this installation that turn speech into text (not the speaker-label model)
+std::vector<std::string> installed_transcription_models(const Env& env) {
+    std::vector<std::string> out;
+    for (const install::ModelInfo& m : install::catalog_of(env.target())) {
+        const offer::ModelCard* c = offer::model_card(m.id);
+        const bool asr = c && std::ranges::find(c->tasks, "transcription") != c->tasks.end();
+        if (m.present && asr) out.push_back(m.id);
+    }
+    return out;
+}
+
+std::string language_base(std::string l) {
+    std::ranges::transform(l, l.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return l.substr(0, l.find_first_of("-_"));
+}
+
 }  // namespace
+
+AudioChoice check_audio_choice(const std::string& model, const std::string& language,
+                               const std::vector<std::string>& installed_audio) {
+    AudioChoice r;
+    r.model = model;
+    std::string id = model.empty() ? std::string() : install::resolve_model(model);
+    if (!model.empty()) {
+        const bool known = !id.empty() && std::ranges::find(installed_audio, id) != installed_audio.end();
+        if (known) {
+            r.model = id;
+        } else if (!installed_audio.empty()) {
+            r.error = "unknown audio model '" + model + "'; installed: " + joined(installed_audio);
+            return r;
+        }
+    }
+    const offer::ModelCard* card = id.empty() ? nullptr : offer::model_card(id);
+    if (language.empty() || !card) return r;
+    if (card->spoken.empty()) {
+        r.notice = "no language list is recorded for " + card->name + "; --language " + language +
+                   " is passed on and may be ignored";
+    } else if (std::ranges::find(card->spoken, language_base(language)) == card->spoken.end()) {
+        r.error =
+            "--language " + language + " is not one of the languages of " + card->name + ": " + joined(card->spoken);
+    }
+    return r;
+}
 
 bool read_audio_stream(std::istream& in, size_t max_bytes, std::string& bytes, std::string& err) {
     bytes.clear();
@@ -184,6 +249,20 @@ bool read_audio_stream(std::istream& in, size_t max_bytes, std::string& bytes, s
     return true;
 }
 
+namespace {
+
+// Another server (--url) has its own models: only this installation's models can be compared with
+int apply_audio_choice(TranscribeOptions& o, const Env& env, Io& io) {
+    if (!o.url.empty()) return kExitOk;
+    const AudioChoice choice = check_audio_choice(o.model, o.language, installed_transcription_models(env));
+    if (!choice.error.empty()) return usage_error(*io.err, "transcribe", choice.error);
+    if (!choice.notice.empty()) *io.err << "tona transcribe: " << choice.notice << "\n";
+    o.model = choice.model;
+    return kExitOk;
+}
+
+}  // namespace
+
 int run_transcribe(const std::vector<std::string>& args, const Env& env, Io& io) {
     TranscribeOptions o;
     std::string err;
@@ -191,6 +270,7 @@ int run_transcribe(const std::vector<std::string>& args, const Env& env, Io& io)
         if (err == "help") return *io.out << command_usage("transcribe"), kExitOk;
         return usage_error(*io.err, "transcribe", err);
     }
+    if (const int bad = apply_audio_choice(o, env, io); bad != kExitOk) return bad;
     std::string audio_bytes, filename;
     if (!read_audio_input(o.file, audio_bytes, filename, err)) {
         *io.err << "tona transcribe: " << err << "\n";
