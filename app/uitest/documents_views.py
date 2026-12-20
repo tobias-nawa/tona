@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from contrast import assert_wcag_contrast
 from harness import expect, settle, wait_until
+from playwright.sync_api import Error as PlaywrightError
 
 WAIT = 15000
 
@@ -273,12 +274,16 @@ def _reason_of(page, title: str) -> str:
 
 def _check_reason_fits(page, title: str, label: str) -> None:
     row = page.locator("#doc-rows .doc-row", has_text=title).first
-    row.scroll_into_view_if_needed()
     boxes: dict = {}
 
-    # The list re-renders after an upload: measure only when the row and its reason are both laid out
+    # The list re-renders after an upload and may replace the row between two calls: scroll and measure again until
+    # the row and its reason are both laid out
     def _measured() -> bool:
-        boxes["row"], boxes["reason"] = row.bounding_box(), row.locator(".doc-row-reason").bounding_box()
+        try:
+            row.scroll_into_view_if_needed(timeout=1000)
+            boxes["row"], boxes["reason"] = row.bounding_box(), row.locator(".doc-row-reason").bounding_box()
+        except PlaywrightError:
+            return False
         return boxes["row"] is not None and boxes["reason"] is not None
 
     wait_until(_measured, f"{label}: the card and its reason are laid out")
