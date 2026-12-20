@@ -16,9 +16,13 @@ var skipBetweenTable = map[string]bool{
 // compiled docvortex package (mineru-vl-utils passes both tables and both boxes to it), whose source is not readable;
 // these limits are Tona's own. Boxes are fractions of the page.
 const (
-	// A table cut by the page edge ends in the lower half of its page and starts in the upper half of the next.
+	// A table cut by the page edge runs to the bottom margin and resumes at the top margin, so its first piece ends in
+	// the lower half of its page and its second starts in the upper half. Half the page separates these from a short
+	// table in the middle without a tight limit that a large bottom margin would miss. A footer or caption between the
+	// pieces is already handled by the skip list above, so it needs no allowance here.
 	pageHalf = 0.5
-	// The two pieces keep their width: the narrower box overlaps at least this share of the wider one's span.
+	// The pieces keep the column layout of one table, so their boxes span nearly the same width. The reader's boxes
+	// differ by a few percent between pages; 0.8 of the wider span tolerates that and rejects a narrower side table.
 	minWidthOverlap = 0.8
 )
 
