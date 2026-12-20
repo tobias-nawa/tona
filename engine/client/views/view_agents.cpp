@@ -3,6 +3,7 @@
 // The Agents page: choose agent, project, tools and thinking effort; shows the command that Enter runs
 #include <algorithm>
 
+#include "client/agents/agent.h"
 #include "client/views/format.h"
 #include "client/views/term.h"
 #include "client/views/text.h"
@@ -18,6 +19,16 @@ std::string field_row(const UiState& s, int field, const char* label, const std:
     const bool focus = s.agents.field == field;
     if (focus) return " " + paint_selected("▸ " + cell(tr(label), 12) + " " + value, 78);
     return "   " + cell(tr(label), 12) + " " + value;
+}
+
+// The four agents; one that is not on PATH is dimmed
+std::string agent_choices(const UiState& s) {
+    std::string out;
+    for (int i = 0; i < 4; i++) {
+        const std::string choice = radio(s.agents.agent == i, agent_label(i));
+        out += (i ? "  " : "") + (s.agents.installed[static_cast<size_t>(i)] ? choice : dim(choice));
+    }
+    return out;
 }
 
 Lines project_rows(const UiState& s) {
@@ -78,9 +89,9 @@ Lines direct_api_rows(const UiState& s) {
 Lines view_agents(const UiState& s, int) {
     const AgentForm& f = s.agents;
     Lines out;
-    out.push_back(field_row(s, AgentForm::Agent, "agents_agent",
-                            radio(f.agent == 0, "Claude Code") + "  " + radio(f.agent == 1, "Junie") + "  " +
-                                radio(f.agent == 2, "OpenCode") + "  " + radio(f.agent == 3, "Pi")));
+    out.push_back(field_row(s, AgentForm::Agent, "agents_agent", agent_choices(s)));
+    if (!agent_is_installed(s))
+        out.push_back("                " + paint_warn(client::fill(tr("agents_missing_line"), agent_label(f.agent))));
     for (std::string& r : project_rows(s)) out.push_back(std::move(r));
     for (std::string& r : model_rows_agent(s)) out.push_back(std::move(r));
     if (agent_supports_tools(f.agent)) {
