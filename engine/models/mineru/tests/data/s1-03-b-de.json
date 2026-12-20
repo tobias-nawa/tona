@@ -1,0 +1,74 @@
+{
+ "id": "s1-03-b-de",
+ "width": 1191,
+ "height": 1685,
+ "calls": [
+  {
+   "prompt": "\nLayout Detection:",
+   "size": [
+    1036,
+    1036
+   ],
+   "output": "<|box_start|>102 074 603 096<|box_end|><|ref_start|>table_caption<|ref_end|><|rotate_up|>\n<|box_start|>102 109 897 374<|box_end|><|ref_start|>table<|ref_end|><|rotate_up|>\n<|box_start|>101 383 496 397<|box_end|><|ref_start|>table_footnote<|ref_end|><|rotate_up|>"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    597,
+    37
+   ],
+   "output": "Umsatz nach Region und Quartal, 2026"
+  },
+  {
+   "prompt": "\nTable Recognition:",
+   "size": [
+    947,
+    446
+   ],
+   "output": "<fcel>Region<fcel>Umsatz in Mio. €<lcel><lcel><fcel>Gesamt<nl>\n<ucel><fcel>Q1<fcel>Q2<fcel>Q3<ucel><nl>\n<fcel>Schleswig-Holstein<fcel>4.372,9<fcel>1.708,2<fcel>4.341,3<fcel>10.422,4<nl>\n<fcel>Rheinland-Pfalz<fcel>4.773,4<fcel>2.020,8<fcel>293,3<fcel>7.087,5<nl>\n<fcel>Sachsen<fcel>647,1<fcel>2.605,4<fcel>3.512,7<fcel>6.765,2<nl>\n<fcel>Mecklenburg-Vorpommern<fcel>3.614,8<fcel>725,2<fcel>2.429,3<fcel>6.769,3<nl>\n<fcel>Bayern<fcel>1.898,2<fcel>652,2<fcel>2.516,2<fcel>5.066,6<nl>\n<fcel>Thüringen<fcel>1.139,0<fcel>1.043,8<fcel>336,8<fcel>2.519,6<nl>\n<fcel>Niedersachsen<fcel>1.460,1<fcel>2.906,6<fcel>3.474,3<fcel>7.841,0<nl>"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    550,
+    28
+   ],
+   "output": "Alle Werte sind gerundet auf eine Nachkommastelle."
+  }
+ ],
+ "blocks": [
+  {
+   "type": "table_caption",
+   "bbox": [
+    0.102,
+    0.074,
+    0.603,
+    0.096
+   ],
+   "angle": 0,
+   "content": "Umsatz nach Region und Quartal, 2026"
+  },
+  {
+   "type": "table",
+   "bbox": [
+    0.102,
+    0.109,
+    0.897,
+    0.374
+   ],
+   "angle": 0,
+   "content": "<table><tr><td rowspan=\"2\">Region</td><td colspan=\"3\">Umsatz in Mio. €</td><td rowspan=\"2\">Gesamt</td></tr><tr><td>Q1</td><td>Q2</td><td>Q3</td></tr><tr><td>Schleswig-Holstein</td><td>4.372,9</td><td>1.708,2</td><td>4.341,3</td><td>10.422,4</td></tr><tr><td>Rheinland-Pfalz</td><td>4.773,4</td><td>2.020,8</td><td>293,3</td><td>7.087,5</td></tr><tr><td>Sachsen</td><td>647,1</td><td>2.605,4</td><td>3.512,7</td><td>6.765,2</td></tr><tr><td>Mecklenburg-Vorpommern</td><td>3.614,8</td><td>725,2</td><td>2.429,3</td><td>6.769,3</td></tr><tr><td>Bayern</td><td>1.898,2</td><td>652,2</td><td>2.516,2</td><td>5.066,6</td></tr><tr><td>Thüringen</td><td>1.139,0</td><td>1.043,8</td><td>336,8</td><td>2.519,6</td></tr><tr><td>Niedersachsen</td><td>1.460,1</td><td>2.906,6</td><td>3.474,3</td><td>7.841,0</td></tr></table>"
+  },
+  {
+   "type": "table_footnote",
+   "bbox": [
+    0.101,
+    0.383,
+    0.496,
+    0.397
+   ],
+   "angle": 0,
+   "content": "Alle Werte sind gerundet auf eine Nachkommastelle."
+  }
+ ]
+}

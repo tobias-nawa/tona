@@ -1,0 +1,49 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Types of the page-reading pipeline (issue #1552): the blocks of a page and the seam to the model. The block names and
+// the data model follow mineru-vl-utils (OpenDataLab, Apache-2.0).
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace tona::mineru {
+
+// Interleaved 8-bit RGB, row-major, no padding.
+struct Rgb {
+    int width = 0;
+    int height = 0;
+    std::vector<uint8_t> data;  // width * height * 3 bytes
+
+    uint8_t* px(int x, int y) { return &data[(static_cast<size_t>(y) * width + x) * 3]; }
+    const uint8_t* px(int x, int y) const { return &data[(static_cast<size_t>(y) * width + x) * 3]; }
+};
+
+inline constexpr int kAngleNone = -1;  // the layout answer carried no rotation tag
+
+struct Block {
+    std::string type;               // a name of mineru-vl-utils, such as "text", "table", "equation"
+    double bbox[4] = {0, 0, 0, 0};  // x0, y0, x1, y1 as fractions of the page, 0..1
+    int angle = kAngleNone;         // 0, 90, 180 or 270 degrees
+    bool has_content = false;       // false: the block was not read (images, lists, ...)
+    std::string content;
+    bool merge_prev = false;  // text blocks only: continues the previous text block
+};
+
+// What reads one image: the model, or a replay of recorded answers in the tests. One call at a time.
+class BlockReader {
+public:
+    virtual ~BlockReader() = default;
+    // `prompt` is the text after the image ("\nLayout Detection:", "\nText Recognition:", ...). Returns the answer
+    // text. Throws std::runtime_error when the model cannot answer.
+    virtual std::string read(const Rgb& image, const std::string& prompt, int max_new_tokens) = 0;
+};
+
+struct Cancelled : std::runtime_error {
+    Cancelled() : std::runtime_error("reading was cancelled") {}
+};
+
+}  // namespace tona::mineru

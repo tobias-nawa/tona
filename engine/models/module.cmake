@@ -12,6 +12,8 @@ foreach(m IN ITEMS qwen4exp qwen35moe nemotron_h inkling kolibri1 ministral3 gra
     include(${CMAKE_CURRENT_LIST_DIR}/${m}/module.cmake)
 endforeach()
 
+include(${CMAKE_CURRENT_LIST_DIR}/mineru/pipeline.cmake)
+
 set(TONA_MODEL_REGISTER_DECLS "")
 set(TONA_MODEL_REGISTER_CALLS "")
 foreach(m IN LISTS TONA_MODEL_MODULES)

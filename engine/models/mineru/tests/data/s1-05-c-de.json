@@ -1,0 +1,332 @@
+{
+ "id": "s1-05-c-de",
+ "width": 1191,
+ "height": 1685,
+ "calls": [
+  {
+   "prompt": "\nLayout Detection:",
+   "size": [
+    1036,
+    1036
+   ],
+   "output": "<|box_start|>101 073 261 086<|box_end|><|ref_start|>header<|ref_end|><|rotate_up|>\n<|box_start|>102 087 204 098<|box_end|><|ref_start|>header<|ref_end|><|rotate_up|>\n<|box_start|>102 099 209 111<|box_end|><|ref_start|>header<|ref_end|><|rotate_up|>\n<|box_start|>101 165 304 182<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>102 184 230 198<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>103 201 223 216<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>102 260 286 289<|box_end|><|ref_start|>title<|ref_end|><|rotate_up|>\n<|box_start|>101 302 415 318<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>102 321 427 337<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>102 341 364 356<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>102 361 457 376<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>102 380 413 394<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>102 418 898 620<|box_end|><|ref_start|>table<|ref_end|><|rotate_up|>\n<|box_start|>100 673 674 689<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>102 693 416 708<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>102 713 276 729<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    244,
+    28
+   ],
+   "output": "König Papierwaren KG"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    190,
+    28
+   ],
+   "output": "Lindenallee 87"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    180,
+    28
+   ],
+   "output": "01067 Dresden"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    242,
+    29
+   ],
+   "output": "Jäger Gartenbedarf e.K."
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    179,
+    28
+   ],
+   "output": "Schulstraße 83"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    161,
+    29
+   ],
+   "output": "35390 Gießen"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    220,
+    49
+   ],
+   "output": "Rechnung"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    388,
+    28
+   ],
+   "output": "Rechnungsnummer: RE-2026-1690"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    403,
+    28
+   ],
+   "output": "Rechnungsdatum: 9. Oktober 2026"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    351,
+    29
+   ],
+   "output": "Kundennummer: K-37666"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    456,
+    28
+   ],
+   "output": "Zahlbar bis: 16. November 2026"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    433,
+    28
+   ],
+   "output": "USt-IdNr.: DE702143953"
+  },
+  {
+   "prompt": "\nTable Recognition:",
+   "size": [
+    949,
+    341
+   ],
+   "output": "<fcel>Pos.<fcel>Beschreibung<fcel>Menge<fcel>Einzelpreis<fcel>Gesamt<nl>\n<fcel>1<fcel>Druckerpatrone schwarz<fcel>7<fcel>309,86 €<fcel>2.169,02 €<nl>\n<fcel>2<fcel>Schreibtischlampe LED<fcel>19<fcel>76,17 €<fcel>1.447,23 €<nl>\n<fcel>3<fcel>Aktenvernichter<fcel>7<fcel>302,39 €<fcel>2.116,73 €<nl>\n<fcel>4<fcel>Tischkalender 2027<fcel>8<fcel>172,96 €<fcel>1.383,68 €<nl>\n<ecel><ecel><ecel><fcel>Nettobetrag<fcel>7.116,66 €<nl>\n<ecel><ecel><ecel><fcel>Umsatzsteuer 19 %<fcel>1.352,17 €<nl>\n<ecel><ecel><ecel><fcel>Rechnungsbetrag<fcel>8.468,83 €<nl>"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    710,
+    28
+   ],
+   "output": "Bitte überweisen Sie den Rechnungsbetrag bis zum Fälligkeitsdatum."
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    419,
+    29
+   ],
+   "output": "IBAN: DE90 4781 2763 7232 7872 32"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    216,
+    28
+   ],
+   "output": "Zahlbar ohne Abzug."
+  }
+ ],
+ "blocks": [
+  {
+   "type": "header",
+   "bbox": [
+    0.101,
+    0.073,
+    0.261,
+    0.086
+   ],
+   "angle": 0,
+   "content": "König Papierwaren KG"
+  },
+  {
+   "type": "header",
+   "bbox": [
+    0.102,
+    0.087,
+    0.204,
+    0.098
+   ],
+   "angle": 0,
+   "content": "Lindenallee 87"
+  },
+  {
+   "type": "header",
+   "bbox": [
+    0.102,
+    0.099,
+    0.209,
+    0.111
+   ],
+   "angle": 0,
+   "content": "01067 Dresden"
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.101,
+    0.165,
+    0.304,
+    0.182
+   ],
+   "angle": 0,
+   "content": "Jäger Gartenbedarf e.K.",
+   "merge_prev": false
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.102,
+    0.184,
+    0.23,
+    0.198
+   ],
+   "angle": 0,
+   "content": "Schulstraße 83",
+   "merge_prev": false
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.103,
+    0.201,
+    0.223,
+    0.216
+   ],
+   "angle": 0,
+   "content": "35390 Gießen",
+   "merge_prev": false
+  },
+  {
+   "type": "title",
+   "bbox": [
+    0.102,
+    0.26,
+    0.286,
+    0.289
+   ],
+   "angle": 0,
+   "content": "Rechnung"
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.101,
+    0.302,
+    0.415,
+    0.318
+   ],
+   "angle": 0,
+   "content": "Rechnungsnummer: RE-2026-1690",
+   "merge_prev": false
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.102,
+    0.321,
+    0.427,
+    0.337
+   ],
+   "angle": 0,
+   "content": "Rechnungsdatum: 9. Oktober 2026",
+   "merge_prev": false
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.102,
+    0.341,
+    0.364,
+    0.356
+   ],
+   "angle": 0,
+   "content": "Kundennummer: K-37666",
+   "merge_prev": false
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.102,
+    0.361,
+    0.457,
+    0.376
+   ],
+   "angle": 0,
+   "content": "Zahlbar bis: 16. November 2026",
+   "merge_prev": false
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.102,
+    0.38,
+    0.413,
+    0.394
+   ],
+   "angle": 0,
+   "content": "USt-IdNr.: DE702143953",
+   "merge_prev": false
+  },
+  {
+   "type": "table",
+   "bbox": [
+    0.102,
+    0.418,
+    0.898,
+    0.62
+   ],
+   "angle": 0,
+   "content": "<table><tr><td>Pos.</td><td>Beschreibung</td><td>Menge</td><td>Einzelpreis</td><td>Gesamt</td></tr><tr><td>1</td><td>Druckerpatrone schwarz</td><td>7</td><td>309,86 €</td><td>2.169,02 €</td></tr><tr><td>2</td><td>Schreibtischlampe LED</td><td>19</td><td>76,17 €</td><td>1.447,23 €</td></tr><tr><td>3</td><td>Aktenvernichter</td><td>7</td><td>302,39 €</td><td>2.116,73 €</td></tr><tr><td>4</td><td>Tischkalender 2027</td><td>8</td><td>172,96 €</td><td>1.383,68 €</td></tr><tr><td></td><td></td><td></td><td>Nettobetrag</td><td>7.116,66 €</td></tr><tr><td></td><td></td><td></td><td>Umsatzsteuer 19 %</td><td>1.352,17 €</td></tr><tr><td></td><td></td><td></td><td>Rechnungsbetrag</td><td>8.468,83 €</td></tr></table>"
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.1,
+    0.673,
+    0.674,
+    0.689
+   ],
+   "angle": 0,
+   "content": "Bitte überweisen Sie den Rechnungsbetrag bis zum Fälligkeitsdatum.",
+   "merge_prev": false
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.102,
+    0.693,
+    0.416,
+    0.708
+   ],
+   "angle": 0,
+   "content": "IBAN: DE90 4781 2763 7232 7872 32",
+   "merge_prev": false
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.102,
+    0.713,
+    0.276,
+    0.729
+   ],
+   "angle": 0,
+   "content": "Zahlbar ohne Abzug.",
+   "merge_prev": false
+  }
+ ]
+}
