@@ -34,7 +34,7 @@ uint32_t live_pid(const Env& env) {
 
 // A server that cannot start (no model file, a port in use) ends within moments: say so now, not at the first request
 bool survives_start(uint32_t pid) {
-    for (int waited = 0; waited < kStartWaitMs; waited += 50) {
+    for (int waited = 0; waited < background_start_wait_ms(); waited += 50) {
         if (!install::process_alive(pid)) return false;
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
@@ -61,6 +61,11 @@ std::string why_not_started(const Env& env) {
 }
 
 }  // namespace
+
+int& background_start_wait_ms() {
+    static int ms = kStartWaitMs;
+    return ms;
+}
 
 bool server_process_alive(const Env& env) { return live_pid(env) != 0; }
 
