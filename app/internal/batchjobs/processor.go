@@ -137,7 +137,7 @@ func (p *Processor) ProcessFile(ctx context.Context, rootReal, relPath, task, mo
 }
 
 func (p *Processor) runExtractInvoice(ctx context.Context, rootReal, relPath, modelID string) ItemOutcome {
-	pages, ocrDegraded, err := p.readPages(ctx, rootReal, relPath, modelID)
+	pages, ocrDegraded, err := p.readPages(ctx, rootReal, relPath)
 	if err != nil {
 		return ItemOutcome{Status: ItemFailed, UncertaintyReason: "read_error", OutputSummary: err.Error()}
 	}
@@ -173,7 +173,7 @@ func (p *Processor) runExtractInvoice(ctx context.Context, rootReal, relPath, mo
 }
 
 func (p *Processor) runOCRScan(ctx context.Context, rootReal, relPath, modelID string) ItemOutcome {
-	pages, ocrDegraded, err := p.readPages(ctx, rootReal, relPath, modelID)
+	pages, ocrDegraded, err := p.readPages(ctx, rootReal, relPath)
 	if err != nil {
 		return ItemOutcome{Status: ItemFailed, UncertaintyReason: "read_error", OutputSummary: err.Error()}
 	}
@@ -235,7 +235,7 @@ func (p *Processor) runTranscribeAudio(ctx context.Context, rootReal, relPath st
 }
 
 func (p *Processor) runTagSummarize(ctx context.Context, rootReal, relPath, modelID string) ItemOutcome {
-	pages, _, err := p.readPages(ctx, rootReal, relPath, modelID)
+	pages, _, err := p.readPages(ctx, rootReal, relPath)
 	if err != nil {
 		return ItemOutcome{Status: ItemFailed, UncertaintyReason: "read_error", OutputSummary: err.Error()}
 	}
@@ -275,7 +275,7 @@ func fallbackTagSummary(text, reason string) ItemOutcome {
 	return ItemOutcome{Status: ItemNeedsReview, UncertaintyReason: reason, OutputSummary: summary, ResultJSON: string(rawJSON)}
 }
 
-func (p *Processor) readPages(ctx context.Context, rootReal, relPath, modelID string) ([]parseclient.Page, bool, error) {
+func (p *Processor) readPages(ctx context.Context, rootReal, relPath string) ([]parseclient.Page, bool, error) {
 	data, err := ReadFileSafe(rootReal, relPath, MaxDocFileBytes)
 	if err != nil {
 		return nil, false, err
@@ -285,15 +285,15 @@ func (p *Processor) readPages(ctx context.Context, rootReal, relPath, modelID st
 	case ".txt", ".md", ".csv":
 		return parseclient.PagesFromPlainText(string(data)), false, nil
 	case ".png", ".jpg", ".jpeg", ".webp":
-		return p.ocrImageBytes(ctx, imageMime(ext), data, modelID)
+		return p.ocrImageBytes(ctx, imageMime(ext), data, 1)
 	case ".pdf":
-		return p.readPDFPages(ctx, data, modelID)
+		return p.readPDFPages(ctx, data)
 	default:
 		return nil, false, fmt.Errorf("unsupported file extension %q", ext)
 	}
 }
 
-func (p *Processor) readPDFPages(ctx context.Context, data []byte, modelID string) ([]parseclient.Page, bool, error) {
+func (p *Processor) readPDFPages(ctx context.Context, data []byte) ([]parseclient.Page, bool, error) {
 	if p.Parser == nil {
 		return nil, false, errors.New(documents.ReaderNotRunning)
 	}
@@ -319,7 +319,7 @@ func (p *Processor) readPDFPages(ctx context.Context, data []byte, modelID strin
 			degraded = true
 			continue
 		}
-		ocrPages, deg, _ := p.ocrImageBytes(ctx, pages[i].ImageMime, imgBytes, modelID)
+		ocrPages, deg, _ := p.ocrImageBytes(ctx, pages[i].ImageMime, imgBytes, pages[i].N)
 		if deg || len(ocrPages) == 0 {
 			degraded = true
 			continue
@@ -330,19 +330,19 @@ func (p *Processor) readPDFPages(ctx context.Context, data []byte, modelID strin
 	return pages, degraded, nil
 }
 
-func (p *Processor) ocrImageBytes(ctx context.Context, mime string, data []byte, modelID string) ([]parseclient.Page, bool, error) {
+func (p *Processor) ocrImageBytes(ctx context.Context, mime string, data []byte, page int) ([]parseclient.Page, bool, error) {
 	ocr := p.OCR
 	if ocr == nil && p.Engine != nil {
-		ocr = &documents.ModelOCR{Client: p.Engine, Model: modelID}
+		ocr = &documents.ModelOCR{Client: p.Engine}
 	}
 	if ocr == nil {
 		return []parseclient.Page{{N: 1, NeedsOCR: true}}, true, nil
 	}
-	raw, err := ocr.OCRPage(ctx, mime, data)
+	res, err := ocr.OCRPage(ctx, mime, data, page)
 	if err != nil {
 		return []parseclient.Page{{N: 1, NeedsOCR: true}}, true, nil
 	}
-	dp := documents.ParseDocLang(raw)
+	dp := documents.DocPageFromOCR(res)
 	pg := dp.ToParsePage(1, 595, 842)
 	if strings.TrimSpace(pg.Text) == "" {
 		return []parseclient.Page{pg}, true, nil

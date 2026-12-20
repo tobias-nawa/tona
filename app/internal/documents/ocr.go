@@ -16,91 +16,38 @@ import (
 )
 
 const (
-	// GraniteDoclingPrompt is the page-to-DocLang instruction expected by Granite Docling V2
-	// (engine/models/granite_docling/chat/chat_granite_docling.cpp).
-	GraniteDoclingPrompt = "Convert this page to docling."
-	// GeneralVLMOCRPrompt is sent to general-purpose vision-language models so they transcribe page
-	// text verbatim in Markdown instead of replying with prose or Docling JSON.
-	GeneralVLMOCRPrompt = "Transcribe all visible text, numbers, dates, and tables from this page verbatim in plain Markdown. Output only the extracted text, with no commentary or code fences."
-	// OCRStatusModelNotLoaded is stored on a scanned document when no vision/OCR model is available.
+	// OCRStatusModelNotLoaded is stored on a scanned document when no model for reading documents is available.
 	OCRStatusModelNotLoaded = "Scanned page (OCR model not loaded)"
 	// OCRStatusCompleted indicates one or more scanned pages were converted through OCR.
 	OCRStatusCompleted = "OCR completed"
 )
 
-// OCRClient runs vision OCR on one rendered or attached page image and returns Granite Docling V2 DocLang text.
+// OCRClient reads one rendered or attached page image and returns the blocks of the page in reading order. page is the
+// 1-based number of the page in its document.
 type OCRClient interface {
-	OCRPage(ctx context.Context, mime string, imageBytes []byte) (string, error)
+	OCRPage(ctx context.Context, mime string, imageBytes []byte, page int) (*engine.OCRResult, error)
 }
 
-// ModelOCR sends scanned page images to tona-server's OpenAI-compatible /v1/chat/completions endpoint
-// with multimodal image_url content and the Granite Docling V2 prompt.
+// ModelOCR sends scanned page images to tona-server's document reader, POST /v1/ocr.
 type ModelOCR struct {
 	Client *engine.Client
-	Model  string
+	// Language is an optional hint such as "de"; empty lets the reader detect it.
+	Language string
 }
 
-// OCRPage submits one page image as a base64 data URI and returns the model's DocLang XML output.
-func (m *ModelOCR) OCRPage(ctx context.Context, mime string, imageBytes []byte) (string, error) {
-	return m.OCRPageWithContext(ctx, mime, imageBytes, "")
-}
-
-// OCRPageWithContext submits one page image with optional contextual guidance (such as animated GIF contact-sheet notes).
-func (m *ModelOCR) OCRPageWithContext(ctx context.Context, mime string, imageBytes []byte, note string) (string, error) {
+// OCRPage submits one page image as a base64 data URI and returns the page as the reader read it.
+func (m *ModelOCR) OCRPage(ctx context.Context, mime string, imageBytes []byte, page int) (*engine.OCRResult, error) {
 	if m == nil || m.Client == nil {
-		return "", engine.ErrNotRunning
+		return nil, engine.ErrNotRunning
 	}
 	if len(imageBytes) == 0 {
-		return "", errors.New("empty page image")
+		return nil, errors.New("empty page image")
 	}
 	if mime == "" {
 		mime = "image/png"
 	}
-	basePrompt := GeneralVLMOCRPrompt
-	if isDoclingModel(m.activeModel(ctx)) {
-		basePrompt = GraniteDoclingPrompt
-	}
-	prompt := basePrompt
-	if strings.TrimSpace(note) != "" {
-		prompt = strings.TrimSpace(note) + "\n" + basePrompt
-	}
 	dataURI := fmt.Sprintf("data:%s;base64,%s", mime, base64.StdEncoding.EncodeToString(imageBytes))
-	msgs := []engine.Message{{
-		Role: "user",
-		Parts: []engine.ContentPart{
-			{Type: "image_url", ImageURL: &engine.ImageURL{URL: dataURI}},
-			{Type: "text", Text: prompt},
-		},
-	}}
-	client := m.Client
-	if m.Model != "" {
-		client = client.WithModel(m.Model)
-	}
-	return client.Complete(ctx, msgs)
-}
-
-func isDoclingModel(model string) bool {
-	return strings.Contains(strings.ToLower(model), "docling")
-}
-
-func (m *ModelOCR) activeModel(ctx context.Context) string {
-	if strings.TrimSpace(m.Model) != "" {
-		return m.Model
-	}
-	if m.Client == nil {
-		return ""
-	}
-	if cm := strings.TrimSpace(m.Client.Model()); cm != "" {
-		return cm
-	}
-	if st := m.Client.StatusInfo(ctx); st.Model != "" {
-		return st.Model
-	}
-	return ""
-}
-
-type contextualOCRClient interface {
-	OCRPageWithContext(ctx context.Context, mime string, imageBytes []byte, note string) (string, error)
+	return m.Client.OCR(ctx, dataURI, page, m.Language)
 }
 
 // applyOCR runs OCR over any NeedsOCR pages (from scanned PDFs or attached image files).
@@ -133,14 +80,14 @@ func (s *Store) applyOCR(ctx context.Context, origName string, data []byte, page
 			status = OCRStatusModelNotLoaded
 			continue
 		}
-		raw, err := callOCR(ctx, s.OCR, mime, imgBytes, out[i].OCRContext)
+		res, err := s.OCR.OCRPage(ctx, mime, imgBytes, out[i].N)
 		if err != nil {
 			if isOCRUnavailable(err) || status == "" {
 				status = OCRStatusModelNotLoaded
 			}
 			continue
 		}
-		docPage := ParseDocLang(raw)
+		docPage := DocPageFromOCR(res)
 		converted := docPage.ToParsePage(out[i].N, out[i].Width, out[i].Height)
 		if strings.TrimSpace(converted.Text) == "" {
 			status = OCRStatusModelNotLoaded
@@ -181,15 +128,6 @@ func pageImageBytes(origName string, fileData []byte, p parseclient.Page) (strin
 	return "", nil, false
 }
 
-func callOCR(ctx context.Context, client OCRClient, mime string, imgBytes []byte, note string) (string, error) {
-	if note != "" {
-		if cc, ok := client.(contextualOCRClient); ok {
-			return cc.OCRPageWithContext(ctx, mime, imgBytes, note)
-		}
-	}
-	return client.OCRPage(ctx, mime, imgBytes)
-}
-
 func isImageExt(name string) bool {
 	return extract.IsOCRImage(name)
 }
@@ -204,7 +142,8 @@ func stripPageImages(pages []parseclient.Page) []parseclient.Page {
 	return out
 }
 
-// isOCRUnavailable reports whether an engine error indicates that no vision/OCR model is currently loaded.
+// isOCRUnavailable reports whether an engine error indicates that no model for reading documents is installed or the
+// route is missing (503, 501, 404).
 func isOCRUnavailable(err error) bool {
 	if err == nil {
 		return false
@@ -218,11 +157,6 @@ func isOCRUnavailable(err error) bool {
 	}
 	if he.Status == http.StatusServiceUnavailable || he.Status == http.StatusNotImplemented || he.Status == http.StatusNotFound {
 		return true
-	}
-	if he.Status == http.StatusBadRequest {
-		msg := strings.ToLower(he.Message)
-		return strings.Contains(msg, "vision") || strings.Contains(msg, "image") ||
-			strings.Contains(msg, "multimodal") || strings.Contains(msg, "not loaded")
 	}
 	return false
 }

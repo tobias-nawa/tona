@@ -396,9 +396,12 @@ func TestRetryFlaggedItems(t *testing.T) {
 	}
 }
 
-type stubOCR struct{ raw string }
+// stubOCR reads every page as one text block.
+type stubOCR struct{ text string }
 
-func (s stubOCR) OCRPage(context.Context, string, []byte) (string, error) { return s.raw, nil }
+func (s stubOCR) OCRPage(context.Context, string, []byte, int) (*engine.OCRResult, error) {
+	return &engine.OCRResult{Blocks: []engine.OCRBlock{{Type: "text", BBox: [4]float64{0.1, 0.1, 0.9, 0.2}, Content: s.text}}}, nil
+}
 
 func TestAllFourTasks(t *testing.T) {
 	var audioBG, chatBG atomic.Bool
@@ -437,7 +440,7 @@ func TestAllFourTasks(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(dir, "call.wav"), []byte("RIFF0000WAVE"), 0o600)
 	_ = os.WriteFile(filepath.Join(dir, "memo.md"), []byte("# Q4 Budget\nOperating costs stayed flat."), 0o600)
 
-	ocrProc := &Processor{OCR: stubOCR{raw: "<doctag><text>Scanned receipt total 19.95 EUR</text></doctag>"}}
+	ocrProc := &Processor{OCR: stubOCR{text: "Scanned receipt total 19.95 EUR"}}
 	if oc := ocrProc.ProcessFile(context.Background(), dir, "scan.png", TaskOCRScans, ""); oc.Status != ItemDone {
 		t.Fatalf("ocr_scans want done, got %+v", oc)
 	}

@@ -9558,20 +9558,20 @@
     </unit>
     <unit id="docs.ocr_retry_hint">
       <notes>
-        <note category="context">Status note when OCR needs a vision model and retry. Preserve {status}.</note>
+        <note category="context">Status note when the model for scanned documents is missing, with a retry. Preserve {status}.</note>
       </notes>
       <segment>
-        <source>{status}. Load a vision OCR model and click Try again to extract text.</source>
-        <target>{status}. Lade ein Vision-OCR-Modell und klicke auf Erneut versuchen, um Text zu extrahieren.</target>
+        <source>{status}. Add the model for scanned documents with tona setup and click Try again to extract text.</source>
+        <target>{status}. Füge das Modell für gescannte Dokumente mit tona setup hinzu und klicke auf Erneut versuchen, um Text zu extrahieren.</target>
       </segment>
     </unit>
     <unit id="docs.reason_needs_vision">
       <notes>
-        <note category="context">Reason on a document card when a scan needs a vision model that is not loaded. Keep it short.</note>
+        <note category="context">Reason on a document card when a scan needs the model for scanned documents and it is not installed. Keep it short.</note>
       </notes>
       <segment>
-        <source>Needs a vision model to read this scan.</source>
-        <target>Braucht ein Vision-Modell, um diesen Scan zu lesen.</target>
+        <source>Needs the model for scanned documents. Run tona setup to add it.</source>
+        <target>Braucht das Modell für gescannte Dokumente. Mit tona setup hinzufügen.</target>
       </segment>
     </unit>
     <unit id="docs.reason_reader_down">

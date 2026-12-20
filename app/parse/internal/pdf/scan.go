@@ -29,10 +29,15 @@ var (
 const (
 	// minTextWithImage is the non-whitespace rune threshold below which an image-bearing page is treated as scanned.
 	minTextWithImage = 20
-	// renderDPI renders scanned pages at 150 DPI, balancing OCR legibility against memory and PNG size.
-	renderDPI = 150.0
-	// maxRenderDim caps the longest rendered edge in pixels (matches Granite Docling vision input budgets).
-	maxRenderDim = 1536
+	// renderDPI renders scanned pages for the document reader at 200 DPI, the highest resolution of the pages it was
+	// measured on (research/measurements/2026-12-20-ocr-model-comparison.md: A4 at 144 DPI, degraded scans at 150 to
+	// 200 DPI). The reader crops every block from the full page image, so a coarser page loses small text. An A4 page
+	// is 1654 x 2339 px.
+	renderDPI = 200.0
+	// maxRenderDim caps the longest rendered edge of such a page in pixels. It sits above A4 at 200 DPI (2339 px) and
+	// Letter (2200 px); larger sheets are scaled down to it. The page image stays far below the 20 MB image limit of
+	// POST /v1/ocr (data/contracts/schemas/ocr.schema.json, answer 413). Display renders keep doc.MaxRenderDim.
+	maxRenderDim = 2400
 	// minRenderDim avoids degenerate 1px bitmaps from hostile media boxes.
 	minRenderDim = 64
 	// maxXObjectDim caps embedded PDF image XObject dimensions decoded in pure Go.
@@ -84,7 +89,8 @@ func countPrintableRunes(s string) int {
 	return n
 }
 
-// PageRenderDims converts PDF page dimensions in points into bounded pixel dimensions at 150 DPI.
+// PageRenderDims converts PDF page dimensions in points into the bounded pixel dimensions of a scanned page sent to
+// the document reader (renderDPI).
 func PageRenderDims(widthPt, heightPt float64) (int, int) {
 	if !finitePositive(widthPt) || !finitePositive(heightPt) {
 		widthPt, heightPt = 595.0, 842.0 // A4 points fallback
