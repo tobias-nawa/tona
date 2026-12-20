@@ -97,10 +97,9 @@ Rig::Rig(World& w, in::Hardware h, Net n, const std::string& conf, const std::st
     in::PathEnv env;
     env.home = dir_.path().string(), env.shell = "/bin/zsh", env.path = "/usr/bin";
     wizard_->set_path_env(env);
-    // the real drive, except for the full one of ModelFull once the model failed
-    wizard_->set_free_disk_probe(
-        [this] { return drive_full_ ? int64_t{1'000'000'000} : in::free_disk_bytes(root() + "/models"); },
-        std::chrono::milliseconds(5000));
+    // a fixed drive, never the real one; the full one of ModelFull once the model failed
+    wizard_->set_free_disk_probe([this] { return drive_full_ ? int64_t{1'000'000'000} : World::kFreeBytes; },
+                                 std::chrono::milliseconds(5000));
     wizard_->set_size(w.width, w.height);
     in::ModelSource terms_source;
     terms_source.base = "http://127.0.0.1:" + std::to_string(w.terms().port());
@@ -165,6 +164,7 @@ int Rig::cached_step(const std::string& key, const in::LineFn& out, const std::f
     if (const auto it = world_.cache().find(key); it != world_.cache().end()) {
         for (const std::string& l : it->second.lines) out(replace_all(l, kRoot, dir));
         kind = it->second.kind;
+        if (net_ == Net::ModelFull) drive_full_ = true;  // a replayed failure leaves the same full drive behind
         return it->second.status;
     }
     World::Outcome got;
@@ -193,6 +193,7 @@ int Rig::fetch_small(const std::string& id, const in::LineFn& out, int call, in:
         fs::permissions(models / e.id, fs::perms::owner_read | fs::perms::owner_exec, fs::perm_options::replace, ec);
     }
     in::ModelSource ms = world_.sources(Net::Ok, root(), update_platform()).models;
+    tona::test::check(ms.free_bytes != nullptr, __FILE__, __LINE__, "the walk reads the real disk");
     // the drive has 1 GB free: less than the model and the buffer that stays free
     if (net_ == Net::ModelFull)
         drive_full_ = true, ms.free_bytes = [](const fs::path&) { return int64_t{1'000'000'000}; };

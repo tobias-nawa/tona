@@ -79,6 +79,8 @@ public:
     int width = 120, height = 40;  // the size every rig starts with
     // The routes for `net` (every rig sets its own before it runs a step)
     void serve(const tona::test::FakeRelease& r, Net net);
+    // The free space every walk reads (fetch precheck and wizard probe), unless a case fakes a full drive
+    static constexpr int64_t kFreeBytes = 500'000'000'000;
     in::ReleaseSources sources(Net net, const std::filesystem::path& root, const std::string& platform);
     const tona::test::FakeRelease& release() const { return release_; }
     tona::test::TestServer& models() { return models_; }
