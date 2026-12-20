@@ -321,8 +321,17 @@ bool Wizard::key_models(const Event& e) {
     return true;
 }
 
+// Each row is estimated with the agents and context its own model would run with. The ticked model can run fewer
+// agents than a row's model (Inkling on the AMD backend runs one): its cap is not the row's, so the row starts from
+// the recommended agents instead
 Estimate Wizard::model_estimate(const std::string& id) const {
-    return st_.module ? st_.module->estimate(st_.h, s(), id) : Estimate{};
+    if (!st_.module) return {};
+    const int row_max = st_.module->limits_for(id).max_agents;
+    Settings row = s();
+    if (st_.module->limits_for(row.model).max_agents < row_max) row.seqs = st_.recommended.seqs;
+    row.seqs = std::clamp(row.seqs, 1, row_max);
+    if (row.ctx_auto && row.seqs != s().seqs) row.ctx = st_.module->auto_context(row);
+    return st_.module->estimate(st_.h, row, id);
 }
 
 Elements Wizard::details_rows() const {

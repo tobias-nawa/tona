@@ -123,14 +123,15 @@ void test_running_page(const std::string& run) {
 }
 
 void test_options_page(const std::string& options, const std::string& advanced) {
-    EXPECT(options.contains("Parallel agents") && options.contains("Context per agent") && options.contains("Room") &&
+    // Inkling runs one sequence on the AMD backend, so there is no agents row
+    EXPECT(!options.contains("Parallel agents") && options.contains("Context per agent") && options.contains("Room") &&
            options.contains("Directory"));
     EXPECT(options.contains("Start at login") && options.contains("[ ] off"));
     EXPECT(options.contains("Unload when idle") && options.contains("[x] on"));
     EXPECT(options.contains("Server access") && options.contains("This PC (127.0.0.1)") &&
            options.contains("Network / LAN (0.0.0.0)"));
     EXPECT(options.contains("Port") && options.contains("API key"));
-    EXPECT(advanced.contains("Parallel agents") && advanced.contains("(•) 2"));
+    EXPECT(!advanced.contains("Parallel agents"));
     EXPECT(advanced.contains("Context per agent") && advanced.contains("(•) auto") && advanced.contains("256K"));
     EXPECT(advanced.contains("Default thinking effort") && !advanced.contains("Effort for Claude Code"));
 }
@@ -259,12 +260,10 @@ void test_room_marks_the_current_context() {
 void test_options_and_advanced_tuning() {
     using ftxui::Event;
     auto w = wizard_on_step2();
-    EXPECT(w->settings().seqs == 2 && w->settings().ctx_auto && w->settings().ctx >= 65536);
-    w->press(Event::Character('o'));  // open Options (cursor on Parallel agents)
-    w->press(Event::ArrowRight);      // 2 -> 3 agents
-    EXPECT(w->settings().seqs == 3 && w->settings().ctx_auto);
-    EXPECT(w->screen_text().contains("(•) 3"));
-    w->press(Event::ArrowDown);   // Context per agent
+    // Inkling runs one sequence on the AMD backend: the page has no agents row
+    EXPECT(w->settings().seqs == 1 && w->settings().ctx_auto && w->settings().ctx >= 65536);
+    w->press(Event::Character('o'));  // open Options (cursor on Context per agent)
+    EXPECT(!w->screen_text().contains("Parallel agents"));
     w->press(Event::ArrowRight);  // auto -> 64K
     EXPECT(!w->settings().ctx_auto && w->settings().ctx == 65536);
     w->press(Event::ArrowRight);  // 64K -> 128K

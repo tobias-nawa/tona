@@ -103,7 +103,7 @@ def test_walk_and_quit(program: str) -> None:
         t.send("enter")
         t.wait_for("You chose")
         t.send("o")
-        t.wait_for("Parallel agents")
+        t.wait_for("Context per agent")
         t.send("esc")
         t.wait_for("You chose")
         t.send("esc")  # back to Step 1

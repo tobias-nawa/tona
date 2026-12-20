@@ -205,6 +205,7 @@ private:
     double planned_ram() const;
     void change_option_row(int dir);
     int advanced_rows() const;
+    Limits limits_now() const { return st_.module ? st_.module->limits_for(st_.settings.model) : Limits{}; }
 
     // Step 2 (Recommended for you) and states (tui_states.cpp)
     ftxui::Element review_body();
