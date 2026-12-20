@@ -34,6 +34,20 @@ std::vector<Check> checks_without_model(const World& w) {
     return run_checks(f);
 }
 
+// A hand-edited settings file: a number out of range, a limit the card cannot give now, a context the RAM limit cannot
+// hold
+std::vector<Check> checks_with_bad_settings(const World& w) {
+    Facts f;
+    f.release = true, f.server_binary = "~/.local/share/tona/current/bin/tona-server", f.server_binary_exists = true;
+    f.model_id = w.loaded_id, f.model_present = f.drafter_present = true, f.models_installed = true;
+    f.key_path = "~/.config/tona/api-key", f.key_needed = f.key_exists = true;
+    f.port = 8662, f.port_state = PortState::Free, f.unit_state = "inactive";
+    f.ram_total_gb = 64, f.vram_total_gb = 16, f.ram_limit_gb = 48, f.vram_limit_gb = 14, f.vram_free_gb = 9.5;
+    f.agents = 2, f.agents_max = 4, f.ctx_auto = false, f.ctx = 262144, f.ctx_fit = 65536;
+    f.bad_values = {"TONA_PORT=99999: outside 1 to 65535"};
+    return run_checks(f);
+}
+
 }  // namespace
 
 std::vector<Screen> fault_screens() {
@@ -52,6 +66,14 @@ std::vector<Screen> fault_screens() {
          },
          true,
          {"missing", "tona models"}},
+        {"faults/settings-bad",
+         [](const World& w) {
+             UiState s = w.down("");
+             s.checks = checks_with_bad_settings(w);
+             return s;
+         },
+         true,
+         {"TONA_PORT", "free now"}},
         {"faults/model-unknown",
          [](const World& w) {
              UiState s = w.running();

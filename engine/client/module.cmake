@@ -97,6 +97,7 @@ tona_unit_test(client_models_view SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_c
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
 tona_unit_test(client_commands SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_commands.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
+tona_unit_test(client_doctor SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_doctor.cpp LIBS tona_client)
 tona_unit_test(client_names SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_names.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
 tona_unit_test(client_release_env SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_release_env.cpp LIBS tona_client)

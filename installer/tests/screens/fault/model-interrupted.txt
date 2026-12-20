@@ -1,7 +1,7 @@
 Set up tona                                                                                            tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Download failed
-Step 4 of 10 failed
+Step 4 of 9 failed
 ✗  Download and verify: Ornith 1.5 35B · 21.7 GB
    The connection broke off during the download.
 

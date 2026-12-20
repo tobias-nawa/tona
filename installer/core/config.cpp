@@ -28,6 +28,7 @@
 #include <utility>
 
 #include "core/catalog.h"
+#include "core/context_plan.h"
 #include "core/flow.h"
 #include "core/sys.h"
 
@@ -214,6 +215,37 @@ void read_choices(const Values& v, Settings& s) {
 }
 
 }  // namespace
+
+namespace {
+
+struct NumberRule {
+    const char* key;
+    double min, max;
+    bool whole;
+};
+
+}  // namespace
+
+std::vector<std::string> invalid_values(const Values& v) {
+    // Ranges as `tona config set` accepts them (client/settings.cpp) and the planner allows (context_plan.h)
+    static const NumberRule rules[] = {
+        {"TONA_PORT", 1, 65535, true},   {"TONA_SEQS", 1, kMaxAgents, true}, {"TONA_CTX", 1, 1048576, true},
+        {"TONA_RAM_GB", 0, 4096, false}, {"TONA_VRAM_GB", 0, 1024, false},   {"TONA_PROMPT_CACHE_GB", 0, 1024, false},
+    };
+    std::vector<std::string> out;
+    for (const NumberRule& r : rules) {
+        const auto it = v.find(r.key);
+        if (it == v.end() || it->second.empty()) continue;
+        char* end = nullptr;
+        const double d = std::strtod(it->second.c_str(), &end);
+        const std::string what = std::string(r.key) + "=" + it->second + ": ";
+        if (end != it->second.c_str() + it->second.size() || !std::isfinite(d))
+            out.push_back(what + "not a number");
+        else if (d < r.min || d > r.max || (r.whole && d != std::floor(d)))
+            out.push_back(what + std::format("outside {:g} to {:g}", r.min, r.max));
+    }
+    return out;
+}
 
 std::vector<std::string> split_list(const std::string& csv) {
     std::vector<std::string> out;
