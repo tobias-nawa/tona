@@ -333,3 +333,5 @@ VRAM in use plus 0.5 MB per slot plus about 3 MB; `TONA_VRAM_LOG=1` prints the s
 **Golden check times:** mini model about 48 s together. Big model: 27 s (prefill, DFlash2), 27 s (gpu plan), 26 s (CPU
 plan), 188 s (server), 350 s (prefill with `GOLDEN_PROMPT_NB=1`); prefill at width 4 about 157 s
 (`research/measurements/2026-11-05-scale-run.md`, `2026-11-02-golden-loads.md`).
+
+The tests of `scripts/install.ps1` (`tools/tests/test_install_ps1.py`) run the script in PowerShell with a fake download and a fake setup that exits 3, and skip when `pwsh` is missing. They use `pwsh` from the PATH or from `work/pwsh/pwsh`; for the second, unpack the Linux x64 tarball of a PowerShell release there and check its SHA-256 against the value on the release page first.
