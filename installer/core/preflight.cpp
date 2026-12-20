@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "core/preflight.h"
 
+#include <algorithm>
 #include <format>
 
 #include "core/describe.h"
@@ -14,7 +15,6 @@ namespace tona::install {
 namespace {
 
 constexpr double kMinRamGb = 16.0;
-constexpr int64_t kMinDiskBytes = 25'000'000'000LL;
 
 const Gpu* primary_gpu(const Hardware& h, const Module* module) {
     if (module)
@@ -98,7 +98,9 @@ SupportNotice hardware_support(const Hardware& h, const Module* module, const Hw
     return {SupportLevel::Untested, "untested", "This hardware backend is untested."};
 }
 
-bool enough_disk(const Hardware& h) { return h.disk_free >= kMinDiskBytes; }
+bool enough_disk(const Hardware& h, uint64_t download_bytes) {
+    return download_bytes == 0 || static_cast<uint64_t>(std::max<int64_t>(0, h.disk_free)) >= disk_need(download_bytes);
+}
 
 std::vector<PreflightItem> preflight_checks(const PreflightInput& in) {
     if (!in.hw) return {};
@@ -106,20 +108,24 @@ std::vector<PreflightItem> preflight_checks(const PreflightInput& in) {
     const SupportNotice sup = hardware_support(h, in.module, in.match);
     const double ram_gb = nominal_ram_gb(h);
     const bool ram_ok = ram_gb >= kMinRamGb;
-    const bool disk_ok = enough_disk(h);
+    const bool disk_ok = enough_disk(h, in.download_bytes);
+    const uint64_t free_bytes = static_cast<uint64_t>(std::max<int64_t>(0, h.disk_free));
     return {
         gpu_item(h, in.module, sup),
         {"Memory", ram_ok ? std::format("{:.0f} GB RAM", ram_gb) : std::format("{:.0f} GB RAM (16 GB+ needed)", ram_gb),
          ram_ok},
-        {"Free disk", size_text(static_cast<double>(h.disk_free)) + (disk_ok ? " free" : " free (25 GB+ needed)"),
+        {"Free disk",
+         disk_ok ? size_text(static_cast<double>(free_bytes)) + " free" : disk_need_text(in.download_bytes, free_bytes),
          disk_ok},
         runtime_item(h, in.module),
         port_item(in.port, in.port_state),
     };
 }
 
-std::vector<PreflightItem> preflight_checks(const Hardware& h, const Module* module, const HwMatch& match, int port) {
+std::vector<PreflightItem> preflight_checks(const Hardware& h, const Module* module, const HwMatch& match, int port,
+                                            uint64_t download_bytes) {
     PreflightInput in;
+    in.download_bytes = download_bytes;
     in.hw = &h;
     in.module = module;
     in.match = match;

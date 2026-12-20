@@ -120,13 +120,15 @@ Elements Wizard::machine_rows() {
     const Hardware& h = st_.h;
     const Gpu* g = shown_gpu(h, st_.module);
     const bool gpu_ok = st_.module != nullptr;
+    // warns only: Enter goes on, the model page blocks what does not fit. Same formula as there.
+    const bool disk_ok = enough_disk(h, selected_download());
     Elements l;
     l.push_back(machine_row("Graphics card", gpu_text(g), gpu_ok ? "ok" : "not supported", gpu_ok));
     l.push_back(machine_row("Processor", std::format("{} · {} {}", h.cpu, h.cores, "cores"), "ok", true));
     l.push_back(machine_row("Memory", std::format("{:.0f} GB", nominal_ram_gb(h)), "ok", true));
     l.push_back(machine_row(
         "Free disk", size_text(static_cast<double>(h.disk_free)) + " under " + ui::short_path(models_dir_of(target_)),
-        enough_disk(h) ? "ok" : "low", enough_disk(h)));
+        disk_ok ? "ok" : "low", disk_ok));
     if (g && g->vram_used > 300'000'000) {
         // The card's memory in use is the whole card (the desktop and a running Tona server included), not the setup's.
         // "Room" is the card's free memory now; a VRAM limit the model cannot start with is not "ok" beside it
@@ -159,9 +161,9 @@ Element Wizard::support_row() const {
 
 Elements Wizard::preflight_rows() const {
     Elements l = {ui::title("Preflight")};
-    for (const PreflightItem& item : preflight_checks(st_.h, st_.module, st_.match, s().port)) {
+    for (const PreflightItem& item : preflight_checks(st_.h, st_.module, st_.match, s().port, selected_download())) {
         const Element mark = item.ok ? ui::good("✓ ") : ui::bad("✗ ");
-        l.push_back(hbox({mark, ui::plain(ui::pad(item.label, 14)), ui::dim(ui::fit(item.detail, 60))}));
+        l.push_back(hbox({mark, ui::plain(ui::pad(item.label, 14)), ui::dim(ui::fit(item.detail, 64))}));
     }
     return l;
 }

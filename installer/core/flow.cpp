@@ -11,6 +11,7 @@
 #include "core/catalog.h"
 #include "core/exit_codes.h"
 #include "core/setup/recommend.h"
+#include "core/space.h"
 
 namespace tona::install {
 
@@ -180,7 +181,10 @@ HwMatch match_hw_class(const Hardware& h) { return match_budget_class(budget_of(
 
 list::Fit model_fit(const offer::ModelCard& card, const HwBudget& budget) {
     if (!budget.has_gpu) return list::Fit::TooLarge;
-    return list::fit_for(card.size_gb(), budget.ram_gb, budget.vram_gb, budget.one_memory, false);
+    // the size the download, the plan and the pages use: the model with its drafter
+    const uint64_t bytes = model_bytes(card.id);
+    const double size_gb = bytes > 0 ? static_cast<double>(bytes) / 1e9 : card.size_gb();
+    return list::fit_for(size_gb, budget.ram_gb, budget.vram_gb, budget.one_memory, false);
 }
 
 int compare_task_quality(const std::string& task, const offer::ModelCard& a, const offer::ModelCard& b) {

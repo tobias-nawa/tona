@@ -63,7 +63,7 @@ void test_hardware_class() {
     const HwMatch pc12 = match_hw_class(ref_pc(30, 12)), small = match_hw_class(ref_pc(16, 8));
     expect(pc12.exact && pc12.cls == "pc-12gb-vram-32gb-ram", "12 GB / 32 GB PC matches pc-12gb-vram-32gb-ram");
     expect(!small.exact && small.cls.empty() && !small.no_gpu, "unclassed 8 GB / 16 GB PC does not fall back");
-    expect(default_selection(pc12.budget).models == StrVec{"inkling-2-mini-iq3_s", "qwen4-35b-a3b"}, "PC 12/30");
+    expect(default_selection(pc12.budget).models == StrVec{"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"}, "PC 12/30");
 }
 
 // #132: a PC without a GPU (the Linux and Windows CI runners: 16 GB RAM, no GPU) was reported as the class with 16 GB

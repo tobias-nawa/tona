@@ -13,7 +13,7 @@ Models          Inkling 2 Mini, Ministral 3 14B, Nemotron 3 Diarization,
 Preflight
 ✓ GPU & driver  AMD gfx1200 (untested)
 ✓ Memory        16 GB RAM
-✗ Free disk     12.0 GB free (25 GB+ needed)
+✗ Free disk     need 16.9 GB (download 11.9 GB + buffer 5.0 GB), free 12.0 GB
 ✓ GPU access    /dev/kfd readable
 ✓ Local port    port 8662 free
 · below 20 GB RAM most experts come from the NVMe: much slower (measured from 20 GB)
