@@ -272,9 +272,17 @@ def _reason_of(page, title: str) -> str:
 
 
 def _check_reason_fits(page, title: str, label: str) -> None:
-    row = page.locator("#doc-rows .doc-row", has_text=title)
-    box = row.bounding_box()
-    reason = row.locator(".doc-row-reason").bounding_box()
+    row = page.locator("#doc-rows .doc-row", has_text=title).first
+    row.scroll_into_view_if_needed()
+    boxes: dict = {}
+
+    # The list re-renders after an upload: measure only when the row and its reason are both laid out
+    def _measured() -> bool:
+        boxes["row"], boxes["reason"] = row.bounding_box(), row.locator(".doc-row-reason").bounding_box()
+        return boxes["row"] is not None and boxes["reason"] is not None
+
+    wait_until(_measured, f"{label}: the card and its reason are laid out")
+    box, reason = boxes["row"], boxes["reason"]
     expect(reason["x"] + reason["width"] <= box["x"] + box["width"] + 1, f"{label}: the reason stays inside its card")
     expect(reason["height"] < 24, f"{label}: the reason is one line, not {reason['height']}px")
     _no_hscroll(page, label)
