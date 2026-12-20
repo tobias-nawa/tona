@@ -31,6 +31,17 @@ Screen finished(const std::string& path, const std::string& after_keys) {
             }};
 }
 
+// The steps ran to the end after keys on the first pages (a different choice of models or options)
+Screen finished_after(const std::string& path, const std::string& first_keys, const std::string& after_keys) {
+    return {path, [=](World& w) {
+                auto rig = std::make_unique<Rig>(w, pc_16gb());
+                rig->keys(first_keys);
+                rig->finish();
+                if (!after_keys.empty()) rig->keys(after_keys);
+                return rig;
+            }};
+}
+
 // The steps ran to the end on a config without an API key: the last page has no key row and no [k] in its footer
 Screen finished_without_key(const std::string& path, const std::string& after_keys) {
     return {path, [=](World& w) {
@@ -80,6 +91,13 @@ std::vector<Screen> run_screens() {
     v.push_back(finished("ready/key", "enter k"));
     v.push_back(finished_without_key("ready/no-key", "enter"));
     v.push_back(finished("ready/log", "enter l"));
+    // Only the audio models ticked: no model name to show and no use for coding agents
+    v.push_back(finished_after("ready/audio-only", "enter space enter enter", "enter"));
+    // "Command tona" off on the advanced page (its 13th row): the page names the program by its path
+    v.push_back(finished_after("ready/no-command",
+                               "enter e down down down down down down down down down down down down space esc "
+                               "enter enter",
+                               "enter"));
     return v;
 }
 

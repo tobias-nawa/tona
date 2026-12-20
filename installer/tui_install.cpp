@@ -27,61 +27,10 @@ namespace tona::install {
 
 namespace {
 
-// Columns of "What next": the command, then what it does
-constexpr int kCommandWidth = 24;
-constexpr const char* kAgentsTitle = "Code with an agent against Tona";
-constexpr std::string_view kNotInstalled = "Not installed: ";
-
-// The agents `tona <agent>` starts (engine/client/agents/agent.cpp): program name and product name
-struct AgentName {
-    const char* program;
-    const char* product;
-};
 // Screen updates per second at most: a fast line reports far more often, and every update redraws the page
 constexpr auto kProgressInterval = std::chrono::milliseconds(250);
 
 }  // namespace
-
-const AgentName kAgents[] = {{"claude", "Claude Code"}, {"opencode", "OpenCode"}, {"junie", "Junie"}, {"pi", "Pi"}};
-
-std::vector<std::string> installed_agents() {
-    std::vector<std::string> out;
-    for (const AgentName& a : kAgents)
-        if (which(a.program)) out.emplace_back(a.program);
-    return out;
-}
-
-std::vector<std::string> what_next_lines(const std::vector<std::string>& path_hint,
-                                         const std::vector<std::string>& installed, bool has_tona_app, bool server_up) {
-    std::vector<std::string> out;
-    const auto row = [&](const std::string& cmd, const std::string& what) {
-        out.emplace_back(ui::pad(cmd, kCommandWidth) + what);
-    };
-    // Without "Start at login" nothing has started the server: say how, before anything that needs it
-    if (!server_up) row("tona start", "start the server (agents start it themselves)");
-    if (has_tona_app) row("tona app", "open the local chat and notes app");
-    row("tona", "open the control center");
-    row("tona status", "see the state, also over SSH");
-    row("tona api", "OpenAI & Anthropic endpoints + API key");
-    out.emplace_back(kAgentsTitle);
-    // One row per agent that is there; the others share one line, so the page fits 24 rows with a path hint under it
-    std::string missing;
-    for (const AgentName& a : kAgents) {
-        if (std::find(installed.begin(), installed.end(), a.program) != installed.end())
-            row(std::string("tona ") + a.program + " ~/project", a.product);
-        else
-            missing += (missing.empty() ? "" : ", ") + std::string(a.product);
-    }
-    if (installed.empty()) {
-        out.emplace_back("No coding agent found (" + missing + "). Install one first:");
-        out.emplace_back(ui::docs_link("docs/use/client.md#coding-agents"));
-    } else if (!missing.empty()) {
-        out.emplace_back(std::string(kNotInstalled) + missing);
-    }
-    if (!path_hint.empty()) out.emplace_back();
-    out.insert(out.end(), path_hint.begin(), path_hint.end());
-    return out;
-}
 
 // The labels are read from the disk once: a model the install just fetched must not turn into "already here"
 void Wizard::make_plan() {
@@ -330,10 +279,8 @@ Elements Wizard::stop_rows() {
 
 // The first line of the last page. The server runs when the steps started it ("Start at login", which also starts it
 // now) or when it ran before this setup
-static Element ready_headline(const Settings& s, const std::string& base_url, bool server_up) {
-    const std::string model = offer::model_card(s.model) ? offer::model_card(s.model)->name : s.model;
-    return hbox({ui::good("✓ "), ui::plain(server_up ? std::format("Server {} · Model {}", base_url, model)
-                                                     : std::format("Model {} · server not started yet", model))});
+static Element ready_headline(const ReadyModels& m, const std::string& base_url, bool server_up) {
+    return hbox({ui::good("✓ "), ui::plain(ready_headline_text(m, base_url, server_up))});
 }
 
 // A server of this install answers on the port its settings file names: setup cannot tell more than that, so it says
@@ -354,7 +301,10 @@ Elements Wizard::server_rows(std::string& url, bool& up) {
     const Settings* before = running_ && !started ? &*running_ : nullptr;
     url = std::format("http://{}:{}", host, before ? before->port : s().port);
     up = started || before;
-    Elements l = {ready_headline(before ? *before : s(), url, up)};  // the model it names is the one that runs now
+    const ReadyModels models = ready_models(before ? *before : s());  // the model it names is the one that runs now
+    Elements l = {ready_headline(models, url, up)};
+    for (const std::string& row : ready_model_rows(models))
+        for (const std::string& w : ui::wrap_lines(row, 78)) l.push_back(ui::dim(w));
     const std::vector<std::string> changed =
         before ? server_changes(*before, s(), target_.repo) : std::vector<std::string>{};
     if (changed.empty()) return l;
@@ -389,8 +339,13 @@ Elements Wizard::finish_rows() {
         target_.release ? std::filesystem::path(target_.root) / "current" / "bin" / app_name
                         : std::filesystem::path(target_.repo) / "work" / "build" / "app" / app_name;
     std::error_code ec;
-    const bool app_found = !target_.dir().empty() && std::filesystem::is_regular_file(app_path, ec);
-    for (const std::string& line : what_next_lines(hint, agents_ ? *agents_ : installed_agents(), app_found, server_up))
+    NextInfo info;
+    info.has_app = !target_.dir().empty() && std::filesystem::is_regular_file(app_path, ec);
+    info.server_up = server_up;
+    info.tona_command = s().shell;
+    info.coding_agents = has_coding_model(s());
+    info.tona_path = tona_program(target_);
+    for (const std::string& line : what_next_lines(hint, agents_ ? *agents_ : installed_agents(), info))
         append_what_next_line(l, line);
     l.push_back(ui::dim(std::format("OpenAI API  {}/v1   Anthropic  {}", shown_url, shown_url)));
     if (s().api_key || s().network) l.push_back(api_key_ready_row(show_api_key_));

@@ -14,6 +14,7 @@
 #include "core/describe.h"
 #include "core/model_fetch.h"
 #include "core/progress.h"
+#include "core/sys.h"
 #include "offer/offer.h"
 #include "tests/walk/walk_world.h"
 #include "update/layout.h"
@@ -224,6 +225,12 @@ int Rig::run_step(const in::Step& st, const in::LineFn& out) {
     }
     const std::string id = model_id_of(st);
     if (id.empty()) {
+        // The real step writes a random key; the page shows it, so the walk writes one that never changes
+        if (st.title == "API key") {
+            std::error_code ec;
+            fs::create_directories(fs::path(tona::install::config_dir()), ec);
+            std::ofstream(fs::path(tona::install::config_dir()) / "api-key") << "tona-test-key-0123456789abcdef\n";
+        }
         out("(test) " + in::step_text(st));
         return 0;
     }

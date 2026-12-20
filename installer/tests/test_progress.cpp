@@ -66,9 +66,17 @@ void test_sink() {
     EXPECT(n == 5);
 }
 
+in::NextInfo next_info(bool has_app, bool server_up, bool command, bool agents, const std::string& path = "") {
+    in::NextInfo i;
+    i.has_app = has_app, i.server_up = server_up, i.tona_command = command, i.coding_agents = agents;
+    i.tona_path = path;
+    return i;
+}
+
 // Nothing started the server: the first row says how
 void test_what_next_server_down() {
-    const std::vector<std::string> down = in::what_next_lines({}, {"claude", "pi"}, false, false);
+    const std::vector<std::string> down =
+        in::what_next_lines({}, {"claude", "pi"}, next_info(false, false, true, true));
     EXPECT(down.size() == 8 && down[0].starts_with("tona start ") && down[1].starts_with("tona "));
 }
 
@@ -76,7 +84,8 @@ void test_what_next_server_down() {
 void test_what_next_missing_agents() {
     const std::vector<std::string> all = in::what_next_lines({}, {"claude", "opencode", "junie", "pi"});
     EXPECT(all.size() == 8 && all[7].ends_with("Pi"));
-    const std::vector<std::string> with_app = in::what_next_lines({}, {"claude", "pi"}, true);
+    const std::vector<std::string> with_app =
+        in::what_next_lines({}, {"claude", "pi"}, next_info(true, true, true, true));
     EXPECT(with_app.size() == 8 && with_app[0].starts_with("tona app "));
     const std::vector<std::string> none = in::what_next_lines({}, {});
     // a release user has no checkout: the documentation is a link
@@ -84,6 +93,45 @@ void test_what_next_missing_agents() {
            none[4] == "No coding agent found (Claude Code, OpenCode, Junie, Pi). Install one first:");
     EXPECT(none[5].starts_with("https://") && none[5].contains("docs/use/client.md"));
     for (const std::string& line : none) EXPECT(line.size() <= 78);
+}
+
+// Command tona off: no `tona ...` row works, so the page names the program instead; no agent block either
+void test_what_next_without_command() {
+    const std::vector<std::string> v =
+        in::what_next_lines({}, {"claude"}, next_info(false, true, false, true, "/opt/tona/current/bin/tona"));
+    EXPECT(v.size() == 2 && v[0].contains("Command tona is off") && v[1] == "/opt/tona/current/bin/tona status");
+    for (const std::string& line : v) EXPECT(!line.starts_with("tona ") && !line.contains("Code with an agent"));
+    const std::vector<std::string> down =
+        in::what_next_lines({}, {}, next_info(false, false, false, true, "/opt/tona/current/bin/tona"));
+    EXPECT(down.size() == 2 && down[1] == "/opt/tona/current/bin/tona start");
+}
+
+// A knowledge or audio install has no use for coding agents
+void test_what_next_without_agents() {
+    const std::vector<std::string> v = in::what_next_lines({}, {"claude"}, next_info(false, true, true, false));
+    EXPECT(v.size() == 3 && v[0].starts_with("tona ") && v[2].starts_with("tona api"));
+    for (const std::string& line : v) EXPECT(!line.contains("Claude") && !line.contains("agent against"));
+}
+
+// The last page names what runs: the chat model, the other ones that were downloaded, the audio models
+void test_ready_models() {
+    in::Settings s;
+    s.model = "ornith-1.5-35b-a3b", s.models = {"ornith-1.5-35b-a3b", "cohere-transcribe-2.0"};
+    const in::ReadyModels both = in::ready_models(s);
+    EXPECT(both.also.empty() && both.audio.size() == 1 && !both.chat.empty());
+    EXPECT(in::ready_headline_text(both, "http://h:1", true) == "Server http://h:1 · Model " + both.chat);
+    EXPECT(in::ready_model_rows(both).empty());  // the audio models are no news beside a chat model
+    s.models = {"ornith-1.5-35b-a3b", "qwen4-35b-a3b", "cohere-transcribe-2.0"};
+    const std::vector<std::string> rows = in::ready_model_rows(in::ready_models(s));
+    EXPECT(rows.size() == 1 && rows[0].starts_with(both.chat + " starts with the server. Also downloaded: "));
+    // audio only: no chat model, so no "Model" with an empty name
+    s.model.clear(), s.models = {"cohere-transcribe-2.0", "nemotron-3-diarization"};
+    const in::ReadyModels audio = in::ready_models(s);
+    EXPECT(audio.chat.empty() && audio.audio.size() == 2);
+    EXPECT(in::ready_headline_text(audio, "http://h:1", true) == "Server http://h:1 · Audio to text only");
+    EXPECT(in::ready_headline_text(audio, "http://h:1", false) == "Audio to text only · server not started yet");
+    EXPECT(!in::ready_headline_text(audio, "http://h:1", false).contains("Model "));
+    EXPECT(in::ready_model_rows(audio).size() == 1 && in::ready_model_rows(audio)[0].starts_with("Models: "));
 }
 
 void test_what_next() {
@@ -98,7 +146,9 @@ void test_what_next() {
     const std::vector<std::string> hint = in::path_hint("/home/u/.local/bin", "/usr/bin");
     EXPECT(!hint.empty());
     const std::vector<std::string> with = in::what_next_lines(hint, {"claude"});
-    EXPECT(with.size() == 6 + 1 + hint.size() && with[6].empty() && with[7] == hint[0]);
+    // the PATH note comes first: the commands below it work only once it is done
+    EXPECT(with.size() == hint.size() + 1 + 6 && with[0] == hint[0] && with[hint.size()].empty());
+    EXPECT(with[hint.size() + 1].starts_with("tona "));
     // the lookup uses PATH: a fake folder with one executable
     TempDir agents("agents");
     const std::string dir = agents.path().string();
@@ -123,6 +173,9 @@ int main() {
         test_what_next();
         test_what_next_missing_agents();
         test_what_next_server_down();
+        test_what_next_without_command();
+        test_what_next_without_agents();
+        test_ready_models();
         return 0;
     });
 }

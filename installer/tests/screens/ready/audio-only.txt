@@ -1,0 +1,40 @@
+Tona is ready
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+✓ Audio to text only · server not started yet
+Models: Cohere Transcribe 2.0, Nemotron 3 Diarization
+
+What next
+✓ added to PATH in ~/.zshrc, open a new terminal
+
+tona start              start the server (agents start it themselves)
+tona                    open the control center
+tona status             see the state, also over SSH
+tona api                OpenAI & Anthropic endpoints + API key
+OpenAI API  http://127.0.0.1:PORT/v1   Anthropic  http://127.0.0.1:PORT
+API key     tona••••••••cdef   [k] reveal
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Enter finish  k key  l log
