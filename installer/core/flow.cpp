@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <format>
 #include <utility>
 
 #include "core/catalog.h"
@@ -318,6 +319,11 @@ Page prev_page(Page from, const Selection& sel, bool show_machine) {
     const std::vector<Page> p = page_order(sel, show_machine);
     const auto it = std::find(p.begin(), p.end(), from);
     return it == p.end() || it == p.begin() ? from : *(it - 1);
+}
+std::string page_counter(Page page, const std::vector<Page>& order) {
+    const auto at = std::find(order.begin(), order.end(), page);
+    if (at == order.end() || order.size() < 2) return "";
+    return std::format("{} / {}", at - order.begin() + 1, order.size());
 }
 std::string primary_model(const Selection& sel) {
     for (const std::string& m : sel.models)

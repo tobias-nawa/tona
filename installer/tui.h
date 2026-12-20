@@ -256,6 +256,7 @@ private:
     bool on_view_event(const ftxui::Event& e);
     void enter_page(Page p);
     void forward();
+    void leave_machine_page();
     void back();
 
     // use-policy confirmation before download (tui_policy.cpp)

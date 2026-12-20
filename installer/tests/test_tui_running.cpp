@@ -104,8 +104,8 @@ void test_busy_card_is_not_ok_beside_a_too_small_vram_limit() {
     h.gpus[0].vram_used = static_cast<int64_t>(16.7e9);  // other programs hold the card
     Session s(h);
     SEE(s, "Your machine");
-    SEE(s, "VRAM limit");
-    SEE(s, "too small");
+    SEE(s, "The graphics card is in use by another program");
+    NOT_SEE(s, "VRAM limit");
     SEE(s, "0.4 GB free now");
     NOT_SEE(s, "tona leaves it room");
     const std::string text = s.screen();
