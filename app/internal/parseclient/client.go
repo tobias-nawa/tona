@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"time"
 )
@@ -48,35 +49,30 @@ const (
 // ErrNoSandbox means tona-parse refused to read because it could not sandbox itself on this system.
 var ErrNoSandbox = errors.New("document reader has no sandbox on this system")
 
-// KindOf maps a file name to a kind by its extension; ok is false for everything else.
+// kindByExt is the one table of file extensions tona-parse reads; KindOf and Extensions both derive from it.
+var kindByExt = map[string]Kind{
+	".pdf": PDF, ".xlsx": XLSX, ".xlsm": XLSX, ".ods": ODS, ".csv": CSV, ".tsv": CSV,
+	".docx": DOCX, ".pptx": PPTX, ".odt": ODT, ".odp": ODP, ".rtf": RTF, ".epub": EPUB,
+}
+
+// Extensions lists the lowercase extensions (with the dot) that KindOf maps to a kind, sorted.
+func Extensions() []string {
+	out := make([]string, 0, len(kindByExt))
+	for ext := range kindByExt {
+		out = append(out, ext)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// KindOf maps a file name to the kind tona-parse reads; ok is false for any other type.
 func KindOf(name string) (kind Kind, ok bool) {
 	i := strings.LastIndexByte(name, '.')
 	if i < 0 {
 		return "", false
 	}
-	switch strings.ToLower(name[i+1:]) {
-	case "pdf":
-		return PDF, true
-	case "xlsx", "xlsm":
-		return XLSX, true
-	case "ods":
-		return ODS, true
-	case "csv", "tsv":
-		return CSV, true
-	case "docx":
-		return DOCX, true
-	case "pptx":
-		return PPTX, true
-	case "odt":
-		return ODT, true
-	case "odp":
-		return ODP, true
-	case "rtf":
-		return RTF, true
-	case "epub":
-		return EPUB, true
-	}
-	return "", false
+	kind, ok = kindByExt[strings.ToLower(name[i:])]
+	return kind, ok
 }
 
 // Client runs tona-parse.

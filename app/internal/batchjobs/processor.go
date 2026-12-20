@@ -295,7 +295,7 @@ func (p *Processor) readPages(ctx context.Context, rootReal, relPath, modelID st
 
 func (p *Processor) readPDFPages(ctx context.Context, data []byte, modelID string) ([]parseclient.Page, bool, error) {
 	if p.Parser == nil {
-		return nil, false, errors.New("document parser (tona-parse) is not available")
+		return nil, false, errors.New(documents.ReaderNotRunning)
 	}
 	res, err := p.Parser.Parse(ctx, parseclient.PDF, data)
 	if err != nil {

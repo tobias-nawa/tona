@@ -9556,6 +9556,24 @@
         <target>{status}. Lade ein Vision-OCR-Modell und klicke auf Erneut versuchen, um Text zu extrahieren.</target>
       </segment>
     </unit>
+    <unit id="docs.reason_needs_vision">
+      <notes>
+        <note category="context">Reason on a document card when a scan needs a vision model that is not loaded. Keep it short.</note>
+      </notes>
+      <segment>
+        <source>Needs a vision model to read this scan.</source>
+        <target>Braucht ein Vision-Modell, um diesen Scan zu lesen.</target>
+      </segment>
+    </unit>
+    <unit id="docs.reason_reader_down">
+      <notes>
+        <note category="context">Reason on a document card and banner when the document reader program is not running.</note>
+      </notes>
+      <segment>
+        <source>The document reader is not running.</source>
+        <target>Der Dokumentleser läuft nicht.</target>
+      </segment>
+    </unit>
     <unit id="docs.ocr_scan_pending">
       <notes>
         <note category="context">Attention banner when text has not been extracted from a scanned document yet.</note>

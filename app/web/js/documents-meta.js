@@ -41,6 +41,26 @@ export function docNeedsAttention(d) {
   return Boolean(ocr) && !ocr.includes("completed");
 }
 
+// Stored reasons for a missing document reader: documents.ReaderNotRunning (Go) and the text older versions stored.
+// Both are shown as one localized sentence.
+const READER_NOT_RUNNING = new Set([
+  "the document reader is not running",
+  "document reader (tona-parse) is not available",
+]);
+
+// docAttentionReason names, in short plain words, why a failed or scanned document needs attention; the card and the
+// detail banner both show it. Duplicates, versions, and sum mismatches already name themselves.
+export function docAttentionReason(d) {
+  if (!d) return "";
+  if (d.state === "failed") {
+    if (READER_NOT_RUNNING.has(d.error_reason)) return t("docs.reason_reader_down");
+    return d.error_reason || t("docs.read_failed");
+  }
+  const ocr = (d.ocr_status || "").trim().toLowerCase();
+  if (!ocr || ocr.includes("completed")) return "";
+  return ocr.includes("not loaded") ? t("docs.reason_needs_vision") : t("docs.ocr_scan_pending");
+}
+
 export function buildFolderTreeData(folders, folderCounts) {
   const root = { name: "", path: "", children: new Map(), count: 0 };
   for (const full of folders || []) {
@@ -195,6 +215,15 @@ function buildDocRowMeta(d, amt, view, folder) {
   return meta;
 }
 
+function buildDocRowReason(d) {
+  if (d.duplicate_of || d.version_of) return null;
+  const reason = docAttentionReason(d);
+  if (!reason) return null;
+  const node = el("div", `doc-row-reason${d.state === "failed" ? " is-danger" : ""}`, reason);
+  node.title = reason;
+  return node;
+}
+
 export function buildDocRow(d, opts) {
   const { selectedId, view, folder, onOpen } = opts;
   const li = el("li", "doc-row");
@@ -220,5 +249,7 @@ export function buildDocRow(d, opts) {
   const amt = d.amount ? `${d.amount} ${d.currency || ""}`.trim() : "";
   top.append(el("span", "doc-row-right", amt || d.doc_date || ""));
   li.append(top, buildDocRowMeta(d, amt, view, folder));
+  const reason = buildDocRowReason(d);
+  if (reason) li.append(reason);
   return li;
 }

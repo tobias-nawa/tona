@@ -4,7 +4,7 @@
 // click-to-edit metadata strip, extracted line items or summary, and page text with search highlighting.
 import { docsApi } from "./api.js";
 import { onLocaleChange, t } from "./i18n.js";
-import { el, focusCitedPage, formatFolderLabel, renderLineItems } from "./documents-meta.js";
+import { docAttentionReason, el, focusCitedPage, formatFolderLabel, renderLineItems } from "./documents-meta.js";
 import { datePatch } from "./documents-dates.js";
 import { DocumentsVersions } from "./documents-versions.js";
 import { DocumentsViewer } from "./documents-viewer.js";
@@ -209,7 +209,7 @@ export class DocumentsDetail {
       return true;
     }
     if (d.state === "failed") {
-      textEl.textContent = d.error_reason || t("docs.read_failed");
+      textEl.textContent = docAttentionReason(d);
       retryActs.hidden = false;
       return true;
     }
@@ -241,9 +241,11 @@ export class DocumentsDetail {
     ocrEl.textContent = t("docs.ocr_retry_hint", { status: st });
     ocrEl.hidden = false;
     if (box.hidden) {
-      textEl.textContent = t("docs.ocr_scan_pending");
+      textEl.textContent = docAttentionReason(d);
       retryActs.hidden = false;
       box.hidden = false;
+      // The banner already names the reason and offers Try again; a second note would repeat both.
+      ocrEl.hidden = true;
     }
   }
 
