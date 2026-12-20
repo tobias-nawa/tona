@@ -38,9 +38,9 @@ Wizard::Wizard(Start start, Options opts, Target target)
         drafter_custom_ = !s().model.empty() && s().drafter != default_drafter(s().model, s()) &&
                           (s().drafter == "none" || !drafter_entry_id(s().drafter, s().model).empty());
     }
-    // A fresh start with nothing named: the first-run selection of `tona setup --yes` (already applied by make_start,
-    // and applied here for a Start that was built by hand)
-    if (!opts_.names_something() && !st_.had_conf) {
+    // A fresh start with nothing named (a file without models counts as fresh): the first-run selection of `tona setup
+    // --yes` (already applied by make_start, and applied here for a Start that was built by hand)
+    if (!opts_.names_something() && !st_.conf_models) {
         st_.selection = guided_defaults(std::move(st_.selection), st_.match.budget);
         sync_selection_settings();
     }
@@ -80,12 +80,11 @@ Element Wizard::frame(const Element& content, Element keys) {
         return vbox(
             {std::move(top), ui::rule(), content | size(HEIGHT, EQUAL, rows_ - 4), ui::rule(), std::move(keys)});
     }
-    const std::vector<Page> order = page_order(st_.selection, show_machine_);
-    const auto at = std::find(order.begin(), order.end(), page_);
-    const std::string step = std::format("{} / {}", at - order.begin() + 1, order.size());
+    // The page without a supported card is no step of the setup: nothing follows it, so it carries no counter
+    const std::string step = view_ == View::NoGpu ? "" : page_counter(page_, page_order(st_.selection, show_machine_));
     const bool step1 = page_ == Page::Tasks && view_ == View::Pages;
-    Element top =
-        step1 ? ui::spread("tona setup", step, cols_) : ui::spread("Set up tona", "tona setup  " + step, cols_);
+    Element top = step1 ? ui::spread("tona setup", step, cols_)
+                        : ui::spread("Set up tona", step.empty() ? "tona setup" : "tona setup  " + step, cols_);
     return vbox({std::move(top), ui::rule(), content | size(HEIGHT, EQUAL, rows_ - 4), ui::rule(), std::move(keys)});
 }
 
@@ -141,6 +140,7 @@ enum KeyLine {
     kPolicy,
     kFailed,
     kMachine,
+    kMachineStopped,  // the GPU cannot be reached: Enter explains and does not go on
     kTasks,
     kModels,
     kSearch,
@@ -167,6 +167,7 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
         {{"Enter/y", "accept and install"}, {"Esc/n", "back"}, {"?", "help"}},
         {{"↑↓", "choose"}, {"Enter", "run"}, {"l", "log"}, {"?", "help"}},
         {{"Enter", "continue"}, {"?", "help"}, {"q", "quit"}},
+        {{"?", "help"}, {"q", "quit"}},
         {{"Enter", "continue"}, {"Space", "toggle"}, {"↑↓←→/Tab", "move"}, {"q", "quit"}},
         {{"↑↓", "move"}, {"Space", "toggle"}, {"/", "search"}, {"s", "sort"}, {"i", "details"}, {"Esc", "done"}},
         {{"", "type to search"}, {"↑↓", "choose"}, {"Enter", "keep"}, {"Esc", "clear"}},
@@ -190,7 +191,7 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
 int Wizard::page_keys() const {
     switch (page_) {
         case Page::Machine:
-            return kMachine;
+            return gpu_access_fix(st_.h, st_.module).empty() ? kMachine : kMachineStopped;
         case Page::Tasks:
             return kTasks;
         case Page::Review:
@@ -287,7 +288,7 @@ void Wizard::sync_selection_settings() {
 void Wizard::sync_step2_models(bool force) {
     const std::string sig = step1_signature();
     if (!force && sig == step1_sig_ && !recs_.empty()) return;
-    const bool first_with_explicit = step1_sig_.empty() && (opts_.names_something() || st_.had_conf);
+    const bool first_with_explicit = step1_sig_.empty() && (opts_.names_something() || st_.conf_models);
     step1_sig_ = sig;
     // A recording needs a model whatever was chosen on page 1: the audio table is always there with one model ticked
     Selection with_audio = st_.selection;
@@ -322,6 +323,18 @@ void Wizard::forward() {
         return;
     }
     if (page_ != Page::Review) enter_page(next_page(page_, st_.selection, show_machine_));
+}
+
+// Enter on the Machine page goes on, except where the GPU cannot be reached: the setup would end in a server that
+// cannot start, so the page names what to do instead of letting Enter pass as if all were well.
+void Wizard::leave_machine_page() {
+    const std::string fix = gpu_access_fix(st_.h, st_.module);
+    if (fix.empty()) {
+        forward();
+        return;
+    }
+    // The line above names the step; the answer to Enter says why the page stays
+    message_ = "tona cannot use the graphics card yet. Do the step above, then start tona setup again.";
 }
 
 void Wizard::back() {
@@ -399,7 +412,7 @@ bool Wizard::on_event(const Event& e) {
     if (view_ != View::Pages) return on_view_event(e);
     switch (page_) {
         case Page::Machine:
-            if (e == Event::Return) forward();
+            if (e == Event::Return) leave_machine_page();
             return true;
         case Page::Tasks:
             return key_tasks(e);
