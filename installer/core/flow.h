@@ -47,6 +47,9 @@ HwMatch match_hw_class(const Hardware& h);
 
 // Honest continuous fit of a model on a hardware budget (never clamps TooLarge to Tight).
 list::Fit model_fit(const offer::ModelCard& card, const HwBudget& budget);
+// The same rule for a size in GB: the one place that decides whether a model fits a machine, used by the setup lists
+// and by the control center, so a model marked as fitting in one fits in the other
+list::Fit fit_of_size(double size_gb, const HwBudget& budget);
 // Listed models that serve `task` and fit `budget` (never Fit::TooLarge), ranked best first.
 std::vector<std::string> fitting_models(const std::string& task, const HwBudget& budget);
 
