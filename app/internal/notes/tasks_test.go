@@ -77,3 +77,20 @@ func TestSearch(t *testing.T) {
 		}
 	}
 }
+
+func TestSearchSnippetIsPlainText(t *testing.T) {
+	s, _ := open(t)
+	must(s.Create("", "Plan", "# Plan\n\nSee **bank matching** in [the guide](https://example.com/x) and `run.sh`."))
+	hits := must(s.Search("matching", 10))
+	if len(hits) != 1 {
+		t.Fatalf("hits: %+v", hits)
+	}
+	for _, mark := range []string{"**", "](", "`", "# "} {
+		if strings.Contains(hits[0].Snippet, mark) {
+			t.Errorf("snippet %q holds %q", hits[0].Snippet, mark)
+		}
+	}
+	if !strings.Contains(hits[0].Snippet, "bank matching in the guide") {
+		t.Errorf("snippet %q lost words", hits[0].Snippet)
+	}
+}

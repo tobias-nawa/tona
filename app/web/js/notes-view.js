@@ -82,10 +82,18 @@ function triangle(n, open, ui) {
   return btn;
 }
 
-// searchNodes lists the pages whose name or path contains the query, without regard to case.
+// searchNodes lists the pages whose name or path contains the query, without regard to case, then the pages whose
+// text matches (ui.bodyHits, [{path, snippet}] from the index) with the matching words under the name.
 export function searchNodes(tree, query, ui) {
   const q = query.toLowerCase();
-  const matches = flatten(tree).filter((p) => p.path.toLowerCase().includes(q));
+  const pages = flatten(tree);
+  const byName = pages.filter((p) => p.path.toLowerCase().includes(q));
+  const named = new Set(byName.map((p) => p.path));
+  const known = new Map(pages.map((p) => [p.path, p]));
+  const byText = (ui.bodyHits || [])
+    .filter((h) => !named.has(h.path) && known.has(h.path))
+    .map((h) => ({ ...known.get(h.path), snippet: h.snippet }));
+  const matches = [...byName, ...byText];
   const limit = ui.searchLimit || Infinity;
   const ul = el("ul", "tree");
   for (const n of matches.slice(0, limit)) {
@@ -101,6 +109,7 @@ export function searchNodes(tree, query, ui) {
       row.append(el("span", "muted small", ` ${n.path.slice(0, n.path.length - n.name.length - 1).replaceAll("/", " / ")}`));
     }
     li.append(row);
+    if (n.snippet) li.append(el("div", "muted small pg-snippet", n.snippet));
     ul.append(li);
   }
   if (matches.length > limit && ui.showMoreSearch) {

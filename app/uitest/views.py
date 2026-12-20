@@ -32,6 +32,7 @@ from paired_views import PAIRED
 from scheduled_jobs_views import SCHEDULED_JOBS
 from scheduler_views import SCHEDULER
 from scope_updates_views import SCOPE_UPDATES
+from search_typos_views import SEARCH_TYPOS
 from sources_views import SOURCES
 from theme_views import THEME
 from thinking_views import THINKING
@@ -473,6 +474,7 @@ ALL = [
     *DROPZONE,
     *BATCH_JOBS,
     *SCOPE_UPDATES,
+    *SEARCH_TYPOS,
     *CITATIONS,
     *HISTORY,
     *DEVICES,

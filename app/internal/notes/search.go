@@ -5,6 +5,8 @@ package notes
 import (
 	"strings"
 	"unicode/utf8"
+
+	"github.com/tobias-nawa/tona/app/internal/mdplain"
 )
 
 // Hit is one page that matches a search.
@@ -70,7 +72,12 @@ func snippet(text string, i int) string {
 	for start > 0 && !utf8.RuneStart(text[start]) {
 		start--
 	}
+	// A cut can fall inside a marker pair, so the window is a little longer and the stripped text is cut again.
 	r := []rune(text[start:])
+	if len(r) > 2*snippetRunes {
+		r = r[:2*snippetRunes]
+	}
+	r = []rune(mdplain.Strip(string(r)))
 	if len(r) > snippetRunes {
 		r = r[:snippetRunes]
 	}
