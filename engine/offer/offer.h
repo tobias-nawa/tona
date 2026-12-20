@@ -56,7 +56,6 @@ struct Offer {
     std::string task, hw_class;
     std::string recommended;  // model id of the catalog (installer/core/catalog.h)
     std::string alternative;  // at most one; empty: none
-    Text reason;
     std::string source;
 };
 

@@ -133,7 +133,7 @@ def task(t: dict) -> str:
 def offer_row(o: dict) -> str:
     return (
         f"        {{{lit(o['task'])}, {lit(o['hw_class'])}, {lit(o['recommended'])}, {lit(o.get('alternative', ''))}, "
-        f"{text(o['reason'])}, {lit(o['source'])}}}"
+        f"{lit(o['source'])}}}"
     )
 
 

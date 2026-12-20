@@ -104,13 +104,12 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["task", "hw_class", "recommended", "reason", "source"],
+        "required": ["task", "hw_class", "recommended", "source"],
         "properties": {
           "task": {"$ref": "#/$defs/id"},
           "hw_class": {"$ref": "#/$defs/id"},
           "recommended": {"$ref": "#/$defs/id", "description": "model id of toolchain/models.toml"},
           "alternative": {"$ref": "#/$defs/id", "description": "at most one, never equal to recommended"},
-          "reason": {"$ref": "#/$defs/text"},
           "source": {"$ref": "#/$defs/source"}
         }
       }

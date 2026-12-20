@@ -79,3 +79,10 @@ def test_word_error_numbers_are_emitted_as_code_and_percent():
     assert out.endswith('{{"de", 2.56},\n          {"en", 3.54}}}')
     del card["word_error_pct"]
     assert gen.card("cohere-transcribe-2.0", card, 1, languages, "Test maker", []).endswith("{},\n         {}}")
+
+
+def test_an_offer_row_is_task_class_models_and_source_only():
+    row = {"task": "coding", "hw_class": "pc", "recommended": "coder", "source": "research/m.md"}
+    assert gen.offer_row(row) == '        {"coding", "pc", "coder", "", "research/m.md"}'
+    offer, _ = shipped()
+    assert all("reason" not in o for o in offer["offers"])
