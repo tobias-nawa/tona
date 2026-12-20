@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT
 // The screen walker of `tona setup`: every page, overlay and state a person can reach in the wizard, at 80x24, 120x40
 // and 200x60, with color and with NO_COLOR, with the checks of testing/screen_check.h, the key checks, and a text
-// snapshot of each screen at 120x40 (installer/tests/screens/). TONA_UPDATE_SCREENS=1 rewrites the snapshots;
-// TONA_WALK_DUMP=<screen> prints one. Usage: test_screen_walk SHIMS_DIR SNAPSHOT_DIR
+// snapshot of each screen at 120x40 and at 80x24 (installer/tests/screens/, the small ones under small/).
+// TONA_UPDATE_SCREENS=1 rewrites the snapshots; TONA_WALK_DUMP=<screen> prints one. Usage: test_screen_walk SHIMS_DIR
+// SNAPSHOT_DIR
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
@@ -33,7 +34,8 @@ int main(int argc, char** argv) {
         std::vector<Reached> reached;
         std::vector<std::string> known;
         for (const Screen& screen : screens) {
-            known.push_back(screen.path + ".txt");
+            known.push_back(small_snapshot_path(screen));
+            if (!screen.small_only) known.push_back(screen.path + ".txt");
             if (only && screen.path != only) continue;
             Reached r;
             const sc::Findings f = walk_screen(screen, world, snapshots, update, r);
@@ -43,8 +45,8 @@ int main(int argc, char** argv) {
             reached.push_back(r);
         }
         if (!only) {
-            const sc::Findings cover = check_coverage(screens, reached);
-            findings.insert(findings.end(), cover.begin(), cover.end());
+            for (const sc::Findings& f : {check_coverage(screens, reached), check_distinct(screens, reached)})
+                findings.insert(findings.end(), f.begin(), f.end());
             const sc::Findings stale = sc::stale_snapshots(snapshots, known, update);
             findings.insert(findings.end(), stale.begin(), stale.end());
         }

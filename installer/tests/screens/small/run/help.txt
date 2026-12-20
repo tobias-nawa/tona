@@ -1,0 +1,24 @@
+Set up tona                                                    tona setup  2 / 2
+────────────────────────────────────────────────────────────────────────────────
+Help
+
+l             show or hide the log
+Ctrl+C        stop now; finished downloads stay
+q             quit (not while a step runs)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+Esc/? back
