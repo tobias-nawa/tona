@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Shared HTTP, SSE, multipart, and blob download transport helpers for tona-app API clients.
 import { readSSEStream } from "./sse.js";
+import { announce } from "./tab-sync.js";
 
 export class ApiError extends Error {
   constructor(status, code, message, data = null) {
@@ -32,7 +33,9 @@ export function setUnreachableFormatter(fn) {
 // error and one event, so no panel shows the browser's "Failed to fetch" and the page can offer a retry.
 async function send(path, init) {
   try {
-    return await fetch(path, init);
+    const res = await fetch(path, init);
+    if (res.ok && init?.method && init.method !== "GET") announce(path);
+    return res;
   } catch (err) {
     if (err?.name === "AbortError") throw err;
     window.dispatchEvent(new CustomEvent("tona:app-unreachable"));
