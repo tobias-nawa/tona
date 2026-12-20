@@ -9,10 +9,10 @@ Spoken languages
 
 Coding languages (optional)
   [ ] Python       [ ] JS / TS      [ ] Rust         [ ] Go
-  [ ] C#           [x] None
+  [ ] C#           [ ] None
 
-
-
+Knowledge (optional)
+  [ ] General questions and research
 
 
 

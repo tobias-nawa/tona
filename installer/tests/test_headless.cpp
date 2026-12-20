@@ -1,7 +1,9 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // `tona setup` without a screen: the reason of an abort stands above "Aborted" for every exit code that can stop it,
-// and a model that is no longer chosen is named with its size and the key that removes its files. Usage: test_headless
+// a model that is no longer chosen is named with its size and the key that removes its files, step numbers, the
+// selection of --yes against the guided pages, and leaving with q. Usage: test_headless
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -232,6 +234,112 @@ void test_failed_step_keeps_settings() {
     EXPECT(said.contains("Settings left as they were."));
 }
 
+// A step that is done keeps its number: the lines of the steps that run count on without a gap
+void test_step_numbers_have_no_gap() {
+    in::Step done, todo;
+    done.title = "Fetch the signed release", done.done = true;
+    todo.title = "Command tona";
+    EXPECT(in::step_header(0, 8, done) == "\n== 1/8 Fetch the signed release (already done)\n");
+    EXPECT(in::step_header(1, 8, todo) == "\n== 2/8 Command tona\n");
+}
+
+// `tona setup --yes` starts from the selection the guided pages start from: coding is on and knowledge is off, the
+// recording model and the speaker labels are on, and the models of both are the same
+void test_yes_selects_what_the_pages_select() {
+    const TempDir dir("headless-yes");
+    const ScopedEnv home_guard("HOME", dir.path().string());  // no settings file of an earlier test
+    in::Start st;
+    st.h = amd_pc();
+    st.module = in::find_module(st.h);
+    st.match = in::match_hw_class(st.h);
+    st.recommended = st.module->recommend(st.h);
+    const in::Target t = in::release_target((dir.path() / "root").string());
+    in::FlowError err;
+    EXPECT(in::start_from_files(st, t, in::Options{}, err));
+    EXPECT(in::contains(st.selection.tasks, "coding"));
+    EXPECT(!in::contains(st.selection.tasks, "knowledge"));
+    EXPECT(!st.selection.knowledge_languages.empty());
+    EXPECT(in::audio_text_ticked(st.selection));
+    const std::vector<std::string> headless = st.settings.models;
+    Session s(amd_pc());
+    s.keys("enter");  // the pages, untouched, to the review
+    EXPECT(s.wizard().settings().models == headless);
+}
+
+// q before the installation started leaves with exit code 1 and says nothing was installed; after it, q is no failure
+void test_quit_before_install() {
+    Session s(amd_pc());
+    s.keys("q");
+    EXPECT(s.wizard().done());
+    EXPECT(s.wizard().exit_code() == 1);
+    EXPECT(s.wizard().exit_message() == "Nothing was installed.");
+    Session after(amd_pc());
+    after.keys("enter enter");
+    after.wizard().wait_installed();
+    after.keys("enter q");
+    EXPECT(after.wizard().exit_code() == 0);
+    EXPECT(after.wizard().exit_message().empty());
+}
+
+// w on the model page lists the steps before Enter starts them; Esc and w go back
+void test_steps_before_install() {
+    Session s(amd_pc());
+    s.keys("enter");
+    SEE(s, "w steps");
+    s.keys("w");
+    SEE(s, "What setup will do");
+    SEE(s, " 1. Download, verify and install the signed release");
+    SEE(s, "Then the last page asks about the desktop launcher");
+    NOT_SEE(s, "Setting up Tona");
+    s.keys("esc");
+    NOT_SEE(s, "What setup will do");
+    s.keys("w w");
+    NOT_SEE(s, "What setup will do");
+    EXPECT(!s.wizard().done());
+}
+
+// Coding is on from the start with one recommended model; ticking Knowledge on the first page adds its table and its
+// recommended model, and both are in the plan
+void test_coding_and_knowledge_from_the_pages() {
+    Session s(amd_pc());
+    SEE(s, "Knowledge (optional)");
+    SEE(s, "[ ] General questions and research");
+    s.keys("down down down space");  // the Knowledge row is the last one of the page
+    SEE(s, "[x] General questions and research");
+    s.keys("enter");
+    SEE(s, "Coding  ");
+    SEE(s, "Knowledge  ");
+    SEE(s, "[x] Inkling 2 Mini");
+    NOT_SEE(s, "[x] Qwen4");
+    s.keys("w");
+    SEE(s, "Download and verify: Inkling 2 Mini");
+    SEE(s, "Download and verify: Ornith 1.5 35B");
+    s.keys("esc esc down down down space");  // back on the first page, Knowledge off again: its model leaves the plan
+    SEE(s, "[ ] General questions and research");
+    s.keys("enter w");
+    NOT_SEE(s, "Download and verify: Ornith 1.5 35B");
+}
+
+// One coding model is ticked on the first run, on every class: the first of the offer for the machine
+void test_one_coding_model_by_default() {
+    Session s(amd_pc());
+    s.keys("enter");
+    SEE(s, "[x] Inkling 2 Mini");
+    SEE(s, "[ ] Ornith 1.5 35B");
+    const std::vector<std::string>& models = s.wizard().settings().models;
+    EXPECT(std::count(models.begin(), models.end(), std::string("ornith-1.5-35b-a3b")) == 0);
+}
+
+// Lists are read as words: "coding, knowledge", not "coding,knowledge"
+void test_tasks_line_has_spaces() {
+    const TempDir dir("headless-tasks");
+    Run r = make_run(dir, static_cast<int64_t>(500e9));
+    r.st.selection.tasks = {"coding", "knowledge"};
+    const in::PlanDoc plan =
+        in::make_plan(r.st.h, r.st.module, r.st.selection, r.st.settings, true, in::models_dir_of(r.t));
+    EXPECT(in::plan_text(plan).contains("Tasks:   coding, knowledge\n"));
+}
+
 }  // namespace
 
 int main() {
@@ -242,6 +350,13 @@ int main() {
         test_kept_models();
         test_step_failure_names_reason();
         test_failed_step_keeps_settings();
+        test_step_numbers_have_no_gap();
+        test_yes_selects_what_the_pages_select();
+        test_quit_before_install();
+        test_tasks_line_has_spaces();
+        test_steps_before_install();
+        test_coding_and_knowledge_from_the_pages();
+        test_one_coding_model_by_default();
         return 0;
     });
 }

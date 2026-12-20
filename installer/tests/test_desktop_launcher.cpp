@@ -188,13 +188,16 @@ void test_windows_install_and_uninstall() {
     EXPECT(!fs::exists(ico) && !fs::exists(lnk));
 }
 
+// The launcher is a task of the Finish page (a row the user can untick), so it is in the finish steps
 void test_release_plan_includes_launcher_step() {
     TempDir dir("launcher-plan");
     for (const auto& [mac, win] : std::vector<std::pair<bool, bool>>{{false, false}, {true, false}, {false, true}}) {
         in::Target t = in::release_target((dir.path() / "root").string());
         t.macos = mac;
         t.windows = win;
-        const std::vector<in::Step> steps = in::plan_release_steps({}, in::Settings{}, t, {});
+        in::PathEnv env;
+        env.home = (dir.path() / "home").string(), env.path = "/usr/bin";
+        const std::vector<in::Step> steps = in::finish_steps(in::Settings{}, t, env);
         bool found = false;
         for (const in::Step& st : steps) {
             if (st.title == "Desktop app launcher (tona)") found = true;

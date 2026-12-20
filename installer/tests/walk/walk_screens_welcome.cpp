@@ -60,6 +60,7 @@ std::vector<Screen> welcome_screens() {
     v.push_back(after("welcome/small-pc", pc_small, ""));
     v.push_back(after("welcome/more-languages", pc_16gb, "right right right right right space"));
     v.push_back(after("welcome/coding-languages", pc_16gb, "tab tab tab tab tab tab space right space"));
+    v.push_back(after("welcome/knowledge", pc_16gb, "down down down space"));
     v.push_back(after("welcome/no-language", pc_16gb, "space enter"));
     v.back().probe_keys = false;  // Enter shows the message it shows already: same footer as welcome/pc
     v.push_back(after("welcome/help", pc_16gb, "?"));

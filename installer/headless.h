@@ -21,6 +21,10 @@ namespace tona::install {
 std::string ensure_headless_policies(const Settings& s, const std::string& models_dir, const ModelSource& src,
                                      const AcceptIo& io);
 
+// The line before step `index` (counted from 0) of `count`: "== 3/8 Title", plus " (already done)" for a step that is
+// skipped, so the numbers of the steps that run have no gap
+std::string step_header(size_t index, size_t count, const Step& st);
+
 // Runs the steps in order and stops at the first failure; the failure line (to `err`) names the reason the step gave.
 int run_steps(const std::vector<Step>& st, const std::string& repo, std::FILE* err = stderr);
 

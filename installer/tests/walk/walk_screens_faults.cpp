@@ -15,7 +15,7 @@ Screen failing(const std::string& path, Net net, const std::vector<std::string>&
     return {path,
             [=](World& w) {
                 auto rig = std::make_unique<Rig>(w, pc_16gb(), net);
-                rig->keys("enter enter");
+                rig->keys("enter space down space enter");  // Ornith instead of Inkling: its terms would ask first
                 rig->finish();
                 if (!keys.empty()) rig->keys(keys).finish();
                 return rig;
@@ -127,12 +127,13 @@ std::vector<Screen> fault_screens() {
     v.push_back(failing("fault/bad-signature", Net::BadSignature, {"signature"}));
     v.push_back(failing("fault/wrong-hash", Net::WrongAsset, {"does not match"}));
     v.push_back(failing("fault/developer-build", Net::DevBuild, {"developer build"}));
-    v.push_back(failing("fault/model-wrong-bytes", Net::ModelBytes, {"SHA-256"}));
+    v.push_back(failing("fault/model-wrong-bytes", Net::ModelBytes, {"published checksum"}));
     v.push_back(failing("fault/model-wrong-bytes-log", Net::ModelBytes, {"SHA-256"}, "l"));
-    v.push_back(failing("fault/model-disk-full", Net::ModelUnwritable, {"cannot write"}));
+    v.push_back(failing("fault/model-disk-full", Net::ModelFull, {"Not enough free space"}));
+    v.push_back(failing("fault/model-no-permission", Net::ModelDenied, {"not allowed to write"}));
     v.push_back(failing("fault/model-gated", Net::ModelGated, {"huggingface"}));
-    v.push_back(failing("fault/model-interrupted", Net::ModelCut, {"interrupted"}));
-    v.push_back(failing("fault/model-interrupted-help", Net::ModelCut, {"interrupted"}, "?"));
+    v.push_back(failing("fault/model-interrupted", Net::ModelCut, {"connection broke off"}));
+    v.push_back(failing("fault/model-interrupted-help", Net::ModelCut, {"connection broke off"}, "?"));
     v.push_back(failing("fault/model-resumed", Net::ModelCut, {}, "enter"));
     v.push_back(with_conf("old-config/models", "enter"));
     v.push_back(with_conf("old-config/options", "enter o"));

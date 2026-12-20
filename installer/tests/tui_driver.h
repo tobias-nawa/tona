@@ -101,7 +101,8 @@ inline std::vector<ftxui::Event> parse_keys(const std::string& keys) {
 }
 
 // The wizard on `h`, installing below `dir`; no step downloads or installs anything
-inline std::unique_ptr<in::Wizard> make_wizard(in::Hardware h, const std::filesystem::path& dir) {
+inline std::unique_ptr<in::Wizard> make_wizard(in::Hardware h, const std::filesystem::path& dir,
+                                               in::Options opts = {}) {
     in::Start st;
     st.h = std::move(h);
     st.module = in::find_module(st.h);
@@ -109,7 +110,7 @@ inline std::unique_ptr<in::Wizard> make_wizard(in::Hardware h, const std::filesy
     if (st.module) st.recommended = st.module->recommend(st.h);
     st.selection = in::default_selection(st.match.budget);
     st.settings = in::apply_selection(st.recommended, st.selection);
-    auto w = std::make_unique<in::Wizard>(std::move(st), in::Options{}, in::release_target((dir / "root").string()));
+    auto w = std::make_unique<in::Wizard>(std::move(st), std::move(opts), in::release_target((dir / "root").string()));
     in::PathEnv env;
     env.home = dir.string(), env.shell = "/bin/zsh", env.path = "/usr/bin";
     w->set_path_env(env);
@@ -125,8 +126,8 @@ class Session {
 public:
     // The install root and the home (profiles, state) are below one temporary folder, so Enter on the Finish page
     // writes nothing of this machine
-    explicit Session(in::Hardware h, const char* name = "tui-flow")
-        : dir_(name), w_(make_wizard(std::move(h), dir_.path())) {}
+    explicit Session(in::Hardware h, const char* name = "tui-flow", in::Options opts = {})
+        : dir_(name), w_(make_wizard(std::move(h), dir_.path(), std::move(opts))) {}
     ~Session() { w_->wait_installed(); }
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;

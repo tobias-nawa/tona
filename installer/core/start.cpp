@@ -42,7 +42,7 @@ Settings with_conf(const Settings& rec, const Target& t, const Options& o, Start
     return s;
 }
 
-bool choose(const Options& o, const Start& st, bool interactive, Selection& sel, FlowError& err) {
+bool choose(const Options& o, const Start& st, Selection& sel, FlowError& err) {
     // A platform whose model is not in the offer data (the Mac, today) keeps what its module recommends
     if (!o.names_something() && resolve_model(st.recommended.model).empty()) return sel = {}, true;
     if (o.names_something()) return selection_from_names(o.named, st.match.budget, sel, err);
@@ -50,9 +50,10 @@ bool choose(const Options& o, const Start& st, bool interactive, Selection& sel,
         sel = selection_from_settings(st.settings, st.match.budget);
         return true;
     }
+    // The guided pages and --yes start from the same first-run selection, so both install the same
     sel = default_selection(st.match.budget);
-    if (interactive && contains(sel.tasks, "knowledge"))
-        sel.knowledge_languages = default_spoken_languages(system_locale());
+    sel.knowledge_languages = default_spoken_languages(system_locale());
+    sel = guided_defaults(std::move(sel), st.match.budget);
     return true;
 }
 
@@ -73,6 +74,7 @@ void load_release_state(const Target& t, bool had_conf, Settings& s) {
 // What the command line sets on top of the recommendation (the rest of the options is the choice of the pages)
 void apply_options(const Options& o, bool interactive, Settings& s) {
     s.unit = !o.no_service;
+    s.desktop_launcher = !o.no_launcher;
     s.model_from = o.model_from;
     if (!o.port.empty()) s.port = std::stoi(o.port);
     if (o.autostart) s.service = true;
@@ -163,12 +165,12 @@ void refresh_vram_limit(Start& st) {
 
 }  // namespace
 
-bool start_from_files(Start& st, const Target& t, const Options& o, bool interactive, FlowError& err) {
+bool start_from_files(Start& st, const Target& t, const Options& o, FlowError& err) {
     st.settings = with_conf(st.recommended, t, o, st);
     // An older file may not name models at all: then the first-run defaults still apply
     st.conf_models = st.had_conf && !st.settings.models.empty();
     reconcile_backend(o, st);
-    if (!choose(o, st, interactive, st.selection, err)) return false;
+    if (!choose(o, st, st.selection, err)) return false;
     apply_start_selection(o, st);
     refresh_vram_limit(st);
     return true;
@@ -186,7 +188,7 @@ bool make_start(const Options& o, const Target& t, bool interactive, Start& out,
     if (!o.backend.empty() && !st.module) return err = {kExitUsage, "unknown backend: " + o.backend}, false;
     st.match = match_hw_class(st.h);
     st.recommended = st.module ? st.module->recommend(st.h) : Settings{};
-    if (!start_from_files(st, t, o, interactive, err)) return false;
+    if (!start_from_files(st, t, o, err)) return false;
     if (!st.had_conf || !o.priority.empty() || !o.use.empty()) {
         const bool server = (o.use.empty() ? st.settings.use : o.use) == "server";
         const Priority p = priority_from_id(o.priority.empty() ? st.settings.priority : o.priority);

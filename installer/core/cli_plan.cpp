@@ -128,6 +128,13 @@ std::string plan_abort_reason(const PlanDoc& p, bool release) {
     }
 }
 
+// A list read as words: "coding, knowledge"
+static std::string words(const std::vector<std::string>& v) {
+    std::string out;
+    for (const std::string& x : v) out += (out.empty() ? "" : ", ") + x;
+    return out;
+}
+
 std::string plan_text(const PlanDoc& p) {
     const Settings& s = p.settings;
     std::string t = hardware_text(p.hw, p.module) + class_line(p);
@@ -138,8 +145,8 @@ std::string plan_text(const PlanDoc& p) {
              "Windows; NVIDIA RTX 30/40/50 on Linux and Windows; Apple silicon on macOS)\n";
         return t;
     }
-    t += "Tasks:   " + join_list(p.selection.tasks) + "\n";
-    if (!p.selection.languages.empty()) t += "Langs:   " + join_list(p.selection.languages) + "\n";
+    t += "Tasks:   " + words(p.selection.tasks) + "\n";
+    if (!p.selection.languages.empty()) t += "Langs:   " + words(p.selection.languages) + "\n";
     t += "Models:\n";
     for (const std::string& id : models_of(s)) t += model_text(p, id);
     const std::string dl = load_text({p.to_load, p.here});

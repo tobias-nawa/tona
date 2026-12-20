@@ -47,32 +47,32 @@ void test_two_step_navigation_and_overlays() {
     SEE(s, "+ More");
     NOT_SEE(s, "Other");
     SEE(s, "Coding languages (optional)");
-    SEE(s, "[x] None");
+    NOT_SEE(s, "[x] None");  // coding is on from the start: no language narrows it
     NOT_SEE(s, "Matched for your setup");
     s.keys("esc backspace");  // nothing before Step 1 when Hardware was auto-skipped
     SEE(s, "1 / 2");
 
-    // Enter with coding = None -> Step 2 shows the knowledge table and the audio table, one recommended model ticked
-    // in each, and nothing the user did not choose
+    // Enter on the first run -> Step 2 shows the coding table and the audio table with the recommended models ticked
+    // and nothing the user did not choose; knowledge is off
     s.keys("enter");
     SEE(s, "2 / 2");
-    SEE(s, "You chose  Spoken: English");
-    SEE(s, "[x] Ornith 1.5 35B   ");
+    SEE(s, "You chose");
+    SEE(s, "[x] Inkling 2 Mini");
+    SEE(s, "[ ] Ornith 1.5 35B   ");  // the alternative row, not ticked
     SEE(s, "Recommended");
-    SEE(s, "[ ] Inkling 2 Mini");
     SEE(s, "[ ] Qwen4 35B");
-    SEE(s, "[ ] Bienenelfe 1.1");
-    SEE(s, "[ ] Ministral 3 14B");
-    SEE(s, "[ ] Nemotron 3.5 Bolt 74B");
-    NOT_SEE(s, "Qwen3.8 Flash Next Coder");
-    NOT_SEE(s, "Coding  ");
+    SEE(s, "[ ] Qwen3.8 Flash Next Coder");
+    NOT_SEE(s, "Bienenelfe 1.1");
+    NOT_SEE(s, "Ministral 3 14B");
+    NOT_SEE(s, "Nemotron 3.5 Bolt 74B");
+    SEE(s, "Coding  ");
     NOT_SEE(s, "tok/s write");
     SEE(s, "Audio to text");
     SEE(s, "[x] Cohere Transcribe 2.0");
     SEE(s, "[ ] Moondream Parakeet Ultra");
     SEE(s, "1 h of audio takes");
     SEE(s, "[x] Speaker labels (Nemotron 3 Diarization)");
-    SEE(s, "Download: 24.2 GB (3 models)");
+    SEE(s, "Download: 14.4 GB (3 models)");
     NOT_SEE(s, "OpenAI & Anthropic API");
     NOT_SEE(s, "Recommended: fewest");
     NOT_SEE(s, "Recommended for");
@@ -105,16 +105,16 @@ void test_coding_chip_selection_updates_step2() {
     SEE(s, "[ ] None");
     s.keys("enter");
     SEE(s, "2 / 2");
-    SEE(s, "[x] Inkling 2 Mini");
-    SEE(s, "[x] Ornith");
-    SEE(s, "Download: 36.1 GB (4 models)");
+    SEE(s, "[x] Inkling 2 Mini");  // a language: the models that win it, here Inkling
+    SEE(s, "[ ] Ornith");
+    SEE(s, "Download: 14.4 GB (3 models)");
 
-    // Back to Step 1, select None -> clears Python -> Step 2 returns to knowledge-only (Inkling Mini unchecked)
-    s.keys("esc down down right right space");
+    // Back to Step 1, select None -> clears Python -> coding is off, Step 2 keeps the audio table only
+    s.keys("esc down down right space");
     SEE(s, "[ ] Python");
     SEE(s, "[x] None");
     s.keys("enter");
-    SEE(s, "Download: 24.2 GB (3 models)");
+    SEE(s, "Download: 2.5 GB (2 models)");
     SEE(s, "[ ] Inkling 2 Mini");
 }
 
@@ -131,15 +131,12 @@ void test_all_models_moves_toggles_and_details() {
     Session s(amd_pc());
     s.keys("down space enter");  // select Python -> Step 2 with the coding table first
     SEE(s, "[x] Inkling 2 Mini");
-    SEE(s, "[x] Ornith");
     SEE(s, "You chose");
     SEE(s, "Qwen4 35B");
-    SEE(s, "Bienenelfe 1.1");
-    SEE(s, "Ministral 3 14B");
     s.keys("down down space");  // tick the 3rd model of the coding table
-    SEE(s, "5 models");
-    s.keys("space");  // untick it again
     SEE(s, "4 models");
+    s.keys("space");  // untick it again
+    SEE(s, "3 models");
     s.keys("i");  // details of focused model
     SEE(s, "Anchor: measured on RX 9060 XT 16 GB");
     s.keys("esc");
@@ -150,8 +147,8 @@ void test_all_models_moves_toggles_and_details() {
 void test_step2_none_chosen_blocked() {
     Session s(amd_pc());
     s.keys("enter");
-    SEE(s, "[x] Ornith");
-    s.keys("space down down down down down down space");  // untick Ornith and the audio model: the labels go with it
+    SEE(s, "[x] Inkling");
+    s.keys("space down down down down space");  // untick the coding model and the audio model: the labels go with it
     SEE(s, "Download: 0.0 GB (0 models)");
     EXPECT(s.wizard().settings().models.empty());
     s.keys("enter");
@@ -200,7 +197,7 @@ void test_confirm_runs_the_steps() {
     s.keys("enter");  // start install directly from Step 2
     s.wizard().wait_installed();
     SEE(s, "Tona is installed");
-    SEE(s, "Last two things");
+    SEE(s, "Last three things");
     EXPECT(!std::filesystem::exists(s.home() / ".zshrc"));
     s.keys("enter");
     SEE(s, "What next");
@@ -264,9 +261,9 @@ void test_failed_step_offers_resume() {
 
 void test_not_enough_space() {
     in::Hardware h = amd_pc();
-    h.disk_free = static_cast<int64_t>(25e9);  // Inkling Mini + Ornith (33.6 GB) do not fit; 1 model fits
+    h.disk_free = static_cast<int64_t>(25e9);  // Inkling Mini + Ornith + audio (36.1 GB) do not fit; Inkling + audio do
     Session s(h);
-    s.keys("enter down space enter enter");  // machine page (warns) -> Python -> Step 2 -> Enter -> Not enough space
+    s.keys("enter down space enter");  // Step 2, tick Ornith too -> Enter -> Not enough space
     SEE(s, "Not enough space:");
     SEE(s, "Nothing is downloaded before it fits.");
     s.keys("esc");
@@ -279,9 +276,9 @@ void test_not_enough_space() {
 void test_windows_machine() {
     Session s(amd_pc("windows"));
     SEE(s, "Set up tona");
-    s.keys("down space enter");
+    s.keys("enter");
     SEE(s, "You chose");
-    SEE(s, "Download: 36.1 GB (4 models)");
+    SEE(s, "Download: 14.4 GB (3 models)");
     NOT_SEE(s, "GiB");
     s.keys("enter");
     s.wizard().wait_installed();
@@ -313,7 +310,7 @@ void test_more_languages_expand_and_select() {
     SEE(s, "[x] Polski");
     s.keys("enter");
     SEE(s, "2 / 2");
-    SEE(s, "[x] Ornith");
+    SEE(s, "[x] Inkling");
 }
 
 void test_too_small_terminal_is_not_a_page() {
@@ -413,12 +410,11 @@ void test_policy_prompt_and_headless_gate() {
     {
         Session s(amd_pc(), "tui-policy-accept");
         s.wizard().set_policy_model_source(loopback_policy_source(srv));
-        s.keys("down space enter enter");
+        s.keys("enter enter");
         // One page for all chosen models, the extra terms with their link, no policy text, no limitations
         SEE(s, "Licenses");
         SEE(s, "Inkling 2 Mini");
         SEE(s, "Apache-2.0 + Model Acceptable Use Policy");
-        SEE(s, "Ornith 1.5 35B");
         SEE(s, "Cohere Transcribe 2.0");
         SEE(s, "    " + url);
         SEE(s, "The weights come from the publishers. Their terms bind you directly.");

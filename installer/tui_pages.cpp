@@ -92,6 +92,14 @@ void append_coding_chips(Elements& l, const Selection& sel, int base, int cursor
     }
 }
 
+// The one row after the coding chips: knowledge, off on a first run
+void append_knowledge_row(Elements& l, const Selection& sel, int index, int cursor) {
+    l.push_back(hbox({ui::title("Knowledge"), ui::dim(" (optional)")}));
+    const bool here = index == cursor;
+    l.push_back(ui::highlight_cell(
+        ui::cursor(here) + ui::box(contains(sel.tasks, "knowledge")) + " General questions and research", here));
+}
+
 }  // namespace
 
 Elements Wizard::machine_rows() {
@@ -194,6 +202,8 @@ Element Wizard::tasks_body() {
     append_spoken_chips(l, st_.selection, more_languages_, cursor_, cols_);
     l.push_back(ui::blank());
     append_coding_chips(l, st_.selection, n_spoken, cursor_);
+    l.push_back(ui::blank());
+    append_knowledge_row(l, st_.selection, n_spoken + static_cast<int>(coding_chips().size()), cursor_);
     if (!message_.empty()) {
         l.push_back(ui::blank());
         l.push_back(ui::warn(message_));
@@ -222,7 +232,8 @@ bool Wizard::key_tasks(const Event& e) {
     const std::vector<size_t> vis = visible_spoken_indices(st_.selection, more_languages_);
     const int more_idx = static_cast<int>(vis.size());
     const int n_spoken = more_idx + 1;
-    const int total = n_spoken + static_cast<int>(coding_chips().size());
+    const int n_chips = static_cast<int>(coding_chips().size());
+    const int total = n_spoken + n_chips + 1;  // the chips and the knowledge row
     if (const int moved = move_step1_cursor(cursor_, n_spoken, total, e); moved >= 0) return cursor_ = moved, true;
     if (ui::is_space(e) || (e == Event::Return && cursor_ == more_idx)) {
         if (cursor_ == more_idx) {
@@ -233,8 +244,10 @@ bool Wizard::key_tasks(const Event& e) {
         }
         if (cursor_ < more_idx)
             toggle_knowledge_language(st_.selection, knowledge_languages()[vis[static_cast<size_t>(cursor_)]].id);
-        else
+        else if (cursor_ < n_spoken + n_chips)
             toggle_coding_chip(st_.selection, static_cast<size_t>(cursor_ - n_spoken), st_.match.budget);
+        else
+            toggle_task(st_.selection, "knowledge", st_.match.budget);
         sync_selection_settings();
         return message_.clear(), true;
     }

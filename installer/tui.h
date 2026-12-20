@@ -56,8 +56,21 @@ std::string stop_advice(bool release_step_failed, const std::string& error);
 // drafter (it follows its model)
 std::string model_of_step_title(const std::string& title);
 
+// What the failed-download page offers. The order comes from the kind of failure the fetch step reported (steps.h),
+// never from the wording of its message. `space_fits`: the free space, read again just now, holds what is left to
+// download (only a full drive asks).
+enum class FailChoice { Resume, DownloadAgain, FreeSpace, Untick, Quit, QuitSetToken, QuitFixPermissions };
+struct FailPlan {
+    std::vector<FailChoice> choices;
+    int preselect = 0;
+};
+FailPlan failed_plan(FailureKind kind, bool space_fits);
+std::string failed_choice_label(FailChoice c);
+// The one sentence about what is left on disk
+std::string failed_files_sentence(FailureKind kind, bool bytes_kept);
+
 // What the screen shows besides the 2 main pages
-enum class View { Pages, Options, Details, Advanced, Help, NoGpu, NoSpace, Policy, Failed };
+enum class View { Pages, Options, Details, Advanced, Help, NoGpu, NoSpace, Policy, Failed, Plan };
 
 // One row of the model page: a model of a task table, or the speaker-label row (no `ranked`, no task)
 struct PickRow {
@@ -110,6 +123,9 @@ public:
     void wait_installed() {
         if (worker_.joinable()) worker_.join();
     }
+    // What run() returns, and what it prints when the user left before anything was installed
+    int exit_code() const { return left_early_ ? 1 : result_.load(); }
+    std::string exit_message() const { return left_early_ ? "Nothing was installed." : ""; }
     bool done() const { return exited_; }  // the user left: q, Esc on the last stop, Enter after the run
     std::string screen_text() {
         sync_view();  // the installation thread cannot change the view itself
@@ -159,12 +175,14 @@ private:
     ftxui::Elements preflight_rows() const;
     ftxui::Element tasks_body();
     ftxui::Elements plan_rows() const;
+    ftxui::Element plan_body() const;
     ftxui::Elements details_rows() const;
     int details_overflow() const;
     ftxui::Element details_body() const;
     // speed of a model on this machine under the current settings; hi == 0 without a backend module
     Estimate model_estimate(const std::string& id) const;
     bool key_tasks(const ftxui::Event& e);
+    bool key_details(const ftxui::Event& e);
 
     // shared model helpers and legacy list view (tui_models.cpp)
     ftxui::Element models_body();
@@ -195,6 +213,7 @@ private:
     ftxui::Elements pick_lines(const PickPage& page, int name_w, int speed_w, std::vector<int>& hits, int& focus_line);
     ftxui::Elements pick_notes() const;
     ftxui::Element pick_header(const std::string& task, int name_w, int speed_w) const;
+    std::string also_in(const PickRow& r) const;
     ftxui::Element pick_row(const PickRow& r, bool here, int name_w, int speed_w) const;
     ftxui::Elements pick_detail(const PickRow& r, int width) const;
     ftxui::Element pick_download_line() const;
@@ -231,6 +250,8 @@ private:
     // navigation and events (tui.cpp)
     bool on_event(const ftxui::Event& e);
     void leave() { exited_ = true, screen_.Exit(); }
+    // q or a screen too small for the pages: before the installation started nothing was installed
+    void quit() { left_early_ = !installing_, leave(); }
     bool key_common(const ftxui::Event& e);
     bool on_view_event(const ftxui::Event& e);
     void enter_page(Page p);
@@ -258,13 +279,18 @@ private:
     void make_plan();  // sets plan_ and labels_ together
     ftxui::Element step_rows();
     ftxui::Elements step_row(size_t i);
-    ftxui::Elements step_detail(StepState st);
+    ftxui::Elements step_detail(StepState st, size_t last_lines);
     ftxui::Elements finish_rows();
     void probe_running_server();
     ftxui::Elements server_rows(std::string& url, bool& up);
     ftxui::Elements stop_rows();
     bool total_wanted(bool done, bool failed) const;
     std::string failed_models();
+    void enter_failed();
+    std::string failed_step_text();
+    ftxui::Elements failed_details();
+    bool act_failed(FailChoice c);
+    void leave_failed();
     ftxui::Element total_rows();                             // rule and the bar over all downloads, while the steps run
     std::pair<std::string, std::string> run_header() const;  // the header line while the steps run and after them
 
@@ -276,10 +302,11 @@ private:
     bool key_finish(const ftxui::Event& e);
     void apply_finish();
 
+    enum class FinishKind { Path, Launcher, Updates };
     struct FinishRow {
         std::string label, note;
         bool on = true;
-        bool path = false;  // the PATH row, else the update checks
+        FinishKind kind = FinishKind::Updates;
     };
 
     struct PolicyPrompt {
@@ -347,13 +374,17 @@ private:
     bool show_api_key_ = false;  // [k] reveal/hide API key on Ready screen
     bool report_ = false;        // the hardware report on the page without a graphics card
     bool show_log_ = false;
-    std::atomic<bool> fetch_failed_ = false;  // the installation stopped at a download
+    FailureKind failure_ = FailureKind::None;  // why the download stopped (the failed step's kind)
+    bool bytes_kept_ = false;                  // the failed model has bytes on disk
+    FailPlan fail_plan_;                       // the choices of the failed-download page
+    std::atomic<bool> fetch_failed_ = false;   // the installation stopped at a download
     bool server_only_ = false;
     bool editing_ = false;  // a number or path is being typed
     bool finish_built_ = false, finish_applied_ = false;
     bool installing_ = false;
     std::atomic<bool> finished_ = false;
     bool has_progress_ = false;  // a step reports numbers (guarded by log_mu_)
+    bool left_early_ = false;    // q before the installation started: exit code 1
     bool exited_ = false;        // screen_.Exit() was asked (a screen that never ran cannot say so)
     bool interactive_ = false;   // true only when running on an interactive TTY (Wizard::run)
     DiskProbe disk_probe_;
