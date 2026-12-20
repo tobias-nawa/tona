@@ -30,10 +30,10 @@ in::Hardware pc_with(double free_bytes) {
 }
 
 void test_machine_page_follows_freed_space() {
-    Session s(pc_with(20e9), "tui-disk");  // below what the checklist asks for: the machine page shows
-    Disk d{static_cast<int64_t>(20e9)};
+    Session s(pc_with(15e9), "tui-disk");  // below what the checklist asks for: the machine page shows
+    Disk d{static_cast<int64_t>(15e9)};
     watch(s, d);
-    SEE(s, "free 20.0 GB");
+    SEE(s, "free 15.0 GB");
     SEE(s, " low\n");  // the mark of the row "Free disk"
     d.free = static_cast<int64_t>(80e9);
     SEE(s, "80.0 GB free");
@@ -58,10 +58,10 @@ void test_enough_space_is_never_read_again() {
 }
 
 void test_model_page_follows_freed_space() {
-    Session s(pc_with(26e9));  // Inkling Mini and Ornith (33.6 GB) do not fit
+    Session s(pc_with(26e9));  // Inkling Mini, Ornith and the audio models (36.1 GB) do not fit
     Disk d{static_cast<int64_t>(26e9)};
     watch(s, d);
-    s.keys("enter down space enter");  // the machine page warns first and lets Enter go on
+    s.keys("enter down space");  // Ornith too
     SEE(s, "Not enough disk: need ");
     d.free = static_cast<int64_t>(90e9);
     SEE(s, "90.0 GB free");
@@ -72,7 +72,7 @@ void test_no_space_page_follows_the_disk() {
     Session s(pc_with(26e9));
     Disk d{static_cast<int64_t>(26e9)};
     watch(s, d);
-    s.keys("enter down space enter enter");
+    s.keys("enter down space enter");
     SEE(s, "Not enough space:");
     // still too little: the page stays and names the new number
     d.free = static_cast<int64_t>(27e9);
@@ -85,20 +85,20 @@ void test_no_space_page_follows_the_disk() {
 }
 
 void test_waits_between_two_readings() {
-    Session s(pc_with(20e9));
+    Session s(pc_with(15e9));
     Disk d{static_cast<int64_t>(80e9)};
     watch(s, d, std::chrono::hours(1));
     s.screen(), s.screen();
     EXPECT(d.asked == 0);
-    SEE(s, "free 20.0 GB");
+    SEE(s, "free 15.0 GB");
 }
 
 // A file system that does not answer keeps the number of the start
 void test_failed_reading_keeps_the_number() {
-    Session s(pc_with(20e9));
+    Session s(pc_with(15e9));
     Disk d{-1};
     watch(s, d);
-    SEE(s, "free 20.0 GB");
+    SEE(s, "free 15.0 GB");
     EXPECT(d.asked > 0);
 }
 

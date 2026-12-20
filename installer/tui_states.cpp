@@ -40,6 +40,20 @@ Elements Wizard::plan_rows() const {
     return l;
 }
 
+// What the install will do, in order, before Enter starts it
+Element Wizard::plan_body() const {
+    Elements l = {ui::title("What setup will do"), ui::blank()};
+    for (Element& row : plan_rows()) l.push_back(std::move(row));
+    if (target_.release) {
+        l.push_back(ui::blank());
+        for (const std::string& w : ui::wrap_lines("Then the last page asks about the desktop launcher, the update "
+                                                   "checks, and PATH when it needs a change.",
+                                                   76))
+            l.push_back(ui::dim(w));
+    }
+    return vbox(std::move(l));
+}
+
 Element Wizard::review_body() {
     if (installing_) return finishing() ? finish_body() : step_rows();
     return pick_body();
@@ -61,6 +75,11 @@ bool Wizard::key_review(const Event& e) {
     if (key_pick(e)) return true;
     if (e == Event::Character('o'))
         return options_changed(), cursor_ = 0, view_ = View::Options, message_.clear(), true;
+    if (e == Event::Character('w')) {  // the steps the install will run, before it starts
+        sync_selection_settings();
+        make_plan();
+        return view_ = View::Plan, true;
+    }
     if (e == Event::Character('e'))
         return before_advanced_ = View::Pages, adv_cursor_ = 0, view_ = View::Advanced, message_.clear(), true;
     if (e == Event::Character('i')) {
@@ -87,7 +106,7 @@ Element Wizard::help_body() {
     const auto k = [](const char* key, const std::string& what) { return ui::plain(ui::pad(key, 14) + what); };
     return vbox({ui::title("Help"), ui::blank(), k("↑↓←→ / Tab", "move between choices"),
                  k("Space", "toggle a choice on or off"), k("Enter", "continue or install"),
-                 k("o  e", "options / advanced engine tuning"), k("i", "model details"),
+                 k("o  e", "options / advanced engine tuning"), k("i  w", "model details / the steps of the install"),
                  k("Esc ⌫", "back, leave a field"), k("?  q", "this help / quit"), ui::blank(), ui::title("Words"),
                  ui::plain("token          word piece, about ¾ of a word"),
                  ui::plain("write (decode) how fast the answer appears"),

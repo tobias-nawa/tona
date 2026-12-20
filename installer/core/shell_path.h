@@ -16,6 +16,7 @@ namespace tona::install {
 // The environment the choice of files depends on, so tests can set it without touching the process environment
 struct PathEnv {
     std::string home, shell, zdotdir, xdg_config, path;  // $HOME, $SHELL, $ZDOTDIR, $XDG_CONFIG_HOME, $PATH
+    std::string xdg_data, appdata;                       // $XDG_DATA_HOME, %APPDATA%: where the desktop launcher goes
     bool macos = false;                                  // Terminal starts login shells: bash reads ~/.bash_profile
 };
 PathEnv current_path_env();

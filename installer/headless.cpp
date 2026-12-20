@@ -63,13 +63,18 @@ int failed_code(const Step& st) { return st.title.starts_with("Fetch and verify"
 
 }  // namespace
 
+std::string step_header(size_t index, size_t count, const Step& st) {
+    // a step that is done keeps its number and its line: the numbers of the steps that run have no gap
+    return std::format("\n== {}/{} {}{}\n", index + 1, count, st.title, st.done ? " (already done)" : "");
+}
+
 // Runs the steps one by one; stops at the first failure. The failure line names the reason the step gave (its last
 // line of output, as the screen does) and falls back to the command or description when it said nothing.
 int run_steps(const std::vector<Step>& st, const std::string& repo, std::FILE* err) {
     for (size_t i = 0; i < st.size(); i++) {
-        if (st[i].done) continue;
-        std::printf("\n== %zu/%zu %s\n", i + 1, st.size(), st[i].title.c_str());
+        std::fputs(step_header(i, st.size(), st[i]).c_str(), stdout);
         std::fflush(stdout);
+        if (st[i].done) continue;
         std::string last;
         const int r = run_step(st[i], repo, [&last](const std::string& l) {
             std::printf("%s\n", l.c_str());
