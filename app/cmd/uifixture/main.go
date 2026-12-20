@@ -223,15 +223,16 @@ func runMain(tmpDir string, port, ctlPort, enginePort int, lanTest, fresh bool) 
 }
 
 func run(dir string, port, ctlPort, enginePort int, lanTest, fresh bool) error {
+	// A test run that is cancelled or times out sends SIGTERM; without it the data folder stays behind. The handler is
+	// in place before the ready line, because a caller may signal as soon as it has read that line.
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	fx, err := startFixtureOpts(dir, port, ctlPort, enginePort, fixtureOpts{lanTest: lanTest, fresh: fresh})
 	if err != nil {
 		return err
 	}
 	defer fx.close()
 	fmt.Println(fx.readyLine())
-	sig := make(chan os.Signal, 1)
-	// A test run that is cancelled or times out sends SIGTERM; without it the data folder stays behind.
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	<-sig
 	return nil
 }
