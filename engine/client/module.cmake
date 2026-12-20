@@ -87,6 +87,8 @@ set_tests_properties(tona_main tona_main_help PROPERTIES RESOURCE_LOCK tona_main
 tona_unit_test(client_text SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_text.cpp LIBS tona_client)
 tona_unit_test(client_state SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_state.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
+tona_unit_test(client_messages SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_messages.cpp LIBS tona_client
+               ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
 tona_unit_test(client_views SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_views.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
 tona_unit_test(client_server_log SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_server_log.cpp LIBS tona_client

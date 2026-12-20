@@ -362,12 +362,28 @@ Action handle_global(UiState& s, Key key) {
 
 }  // namespace
 
-Action handle_key(UiState& s, Key key) {
+namespace {
+
+Action route_key(UiState& s, Key key) {
     if (s.modal != Modal::None) return handle_modal(s, key);
     if (in_text_field(s)) return handle_text_field(s, key);
     Action out;
     if (handle_page(s, key, out)) return out;
     return handle_global(s, key);
+}
+
+}  // namespace
+
+// A message stays through keys that change nothing; an action, another page or dialog, or another row ends it, and the
+// key that sets a message of its own replaces it
+Action handle_key(UiState& s, Key key) {
+    const std::string before = s.message, row = s.list.cursor_id;
+    const Tab tab = s.tab;
+    const Modal modal = s.modal;
+    Action out = route_key(s, key);
+    const bool moved = out.kind != ActionKind::None || s.tab != tab || s.modal != modal || s.list.cursor_id != row;
+    if (moved && s.message == before) s.message.clear();
+    return out;
 }
 
 Action ask_for(UiState& s, Ask ask, const std::string& arg) { return ask_confirm(s, ask, arg); }

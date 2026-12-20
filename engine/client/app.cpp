@@ -276,6 +276,7 @@ void Center::tick() {
     ui_.width = ws.ws_col ? ws.ws_col : 80, ui_.height = ws.ws_row ? ws.ws_row : 24;
 #endif
     ui_.now = (long long)std::time(nullptr);
+    age_message(ui_);
     fill_from_feed(ui_, sh_);
     drain_posted();
     refresh_update();
@@ -320,7 +321,6 @@ void Center::read_keys() {
             if (key.code == KeyCode::Char && key.ch == 'q') apply({ActionKind::Quit, ""});
             continue;
         }
-        ui_.message.clear();
         apply(handle_key(ui_, key));
     }
 }
