@@ -258,6 +258,14 @@ def test_check_stops_at_schema_problems(small, monkeypatch):
     assert offer.check(small) == ["schema: broken"]
 
 
+def test_char_error_matches_the_measured_remark(data):
+    assert data["models"]["mineru-2.5-pro"]["char_error_pct"] == 1.0
+    assert offer.check_char_errors(data) == []
+    drifted = copy.deepcopy(data)
+    drifted["models"]["mineru-2.5-pro"]["char_error_pct"] = 3.0
+    assert any("char_error_pct is 3.0" in p for p in offer.check_char_errors(drifted))
+
+
 def test_listing_rules(data, tmp_path):
     root = ROOT
     assert offer.check_listing(root, data) == []

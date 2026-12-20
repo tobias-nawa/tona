@@ -20,6 +20,8 @@
     {"card_coming", "coming, not built into Tona yet"},
     {"card_good", "Good for"},
     {"card_weak", "Weaker at"},
+    {"card_reads", "Reads pages"},
+    {"card_chars_wrong", "of characters wrong"},
     {"card_speed", "Speed"},
     {"card_size", "Size"},
     {"card_license", "License"},

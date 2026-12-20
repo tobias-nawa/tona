@@ -1841,6 +1841,7 @@
           "source": "data/modeldb/models/mineru-2.5-pro.json"
         }
       },
+      "char_error_pct": 1.0,
       "strengths": [
         {
           "text": "1.0% of characters wrong on 40 German and English test pages, the best of five models tested",

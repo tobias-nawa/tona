@@ -113,6 +113,8 @@ void test_document_cards() {
     expect(mineru && mineru->listed && mineru->size_bytes == 531066976ULL + 1325099840ULL && mineru->rates.empty() &&
                !mineru->page_rate && mineru->tasks == std::vector<std::string>{"documents"},
            "MinerU 2.5 Pro card, size of both files, no page rate until measured");
+    expect(mineru && mineru->char_error_pct && *mineru->char_error_pct == 1.0,
+           "the measured share of wrong characters");
 }
 
 void test_cards() {

@@ -74,6 +74,7 @@ ModelCard card_from(const offer::ModelCard& m) {
         c.decode_tok_s = r.decode_tps.value_or(0), c.speed_basis = r.basis, c.source = r.source;
         c.speed_context = r.context_tokens;
     }
+    if (m.char_error_pct) c.char_error_pct = *m.char_error_pct;
     c.license = m.license.text, c.license_checked = m.license.verified;
     c.license_name = m.license.name, c.license_url = m.license.url, c.license_note = m.license.licence_note;
     c.policy_name = m.license.policy_name, c.policy_url = m.license.policy_url;
