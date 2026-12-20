@@ -9,7 +9,7 @@ Advanced
   Default thinking effort     medium
   Shared experts (OEA)        [x] on
   Subagents think briefly     [ ] off
-  Keep the GPU warm           [ ] off
+  Keep the GPU clock up       [ ] off
   Port                        8662
   API key                     [x] on
   Checkpoints on the SSD      16 GB

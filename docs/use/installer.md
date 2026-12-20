@@ -15,7 +15,7 @@ When your hardware is ready, setup opens directly on step 1 with a one-line hard
 
 ![Setup model recommendations](../images/installer-models.png)
 
-Press `o` on step 2 to adjust parallel agents, context per agent, RAM room priority, install directory, login start, idle unload, server access, port, and API key (`e` opens deeper engine tuning; `i` opens full model details).
+Press `o` on step 2 to adjust parallel agents, context per agent, RAM room priority, the models folder (Enter on the row opens a path field that checks the folder is writable and shows its free space; the install folder under it is read-only and set with `--install-dir`), login start, idle unload, server access, port, and API key (`e` opens deeper engine tuning; `i` opens full model details).
 
 **Keys:** Enter continue or install, arrows or `Tab` move, Space toggle, `o` options, `i` model details, `w` the steps the install will run, `e` advanced engine tuning, Esc or Backspace back, `?` help, `q` quit (not while a step runs), `p` recheck free space, `l` log. Below 80 x 24 only a "too small" notice shows. `NO_COLOR` switches colors off; classic Windows PowerShell (`conhost.exe` without `WT_SESSION` or `TERM_PROGRAM`) uses reverse-video highlights so selections stay readable on a blue background.
 
@@ -136,7 +136,7 @@ The speed line under the memory bars follows both fields. Same settings in `tona
 ### Advanced settings (`e`)
 
 Parallel agents, context per agent, RAM and VRAM limit, drafter, effort, shared experts (OEA), subagent
-effort, keeping the GPU warm, port, API key, checkpoints on the SSD, the command `tona`. A digit edits a number row; Enter
+effort, keeping the GPU clock up, port, API key, checkpoints on the SSD, the command `tona`. A digit edits a number row; Enter
 keeps, Esc drops. Changing Options recomputes the RAM limit.
 
 ### States

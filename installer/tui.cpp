@@ -154,7 +154,9 @@ enum KeyLine {
     kFinish,
     kPolicyFailed,
     kPolicyLoading,
-    kReviewDoneNoKey  // no API key row on the page, so no [k]
+    kReviewDoneNoKey,  // no API key row on the page, so no [k]
+    kOptionsFolder,    // Options, cursor on the models folder
+    kFolderEdit        // Options, the folder is being typed
 };
 
 const std::vector<ui::KeyHint>& hints_for(int k) {
@@ -181,6 +183,8 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
         {{"r", "retry"}, {"Esc/n", "back"}, {"?", "help"}},
         {{"Esc/n", "back"}, {"?", "help"}},
         {{"Enter", "finish"}, {"l", "log"}},
+        {{"↑↓", "row"}, {"Enter/Space", "change folder"}, {"e", "more"}, {"Esc", "back"}},
+        {{"", "type the folder"}, {"Enter", "check and set"}, {"Esc", "cancel"}},
     };
     return kTable[k];
 }
@@ -216,7 +220,7 @@ Element Wizard::keys_element() {
     int k = kMachine;
     switch (view_) {
         case View::Options:
-            k = kOptions;
+            k = editing_ ? kFolderEdit : options_on_folder() ? kOptionsFolder : kOptions;
             break;
         case View::Help:
             k = kHelp;

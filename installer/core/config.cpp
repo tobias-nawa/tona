@@ -392,4 +392,22 @@ std::string models_dir_conflict(const std::string& root, const std::string& mode
     return {};
 }
 
+std::string models_dir_problem(const std::string& root, const std::string& models_dir) {
+    if (models_dir.empty()) return "Type the folder for the models.";
+    if (std::string bad = models_dir_conflict(root, models_dir); !bad.empty()) return bad;
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    // The folder is made by the download: what has to be there and writable is its nearest existing parent
+    fs::path at = weak_norm(models_dir);
+    while (!at.empty() && !fs::exists(at, ec) && at.has_parent_path() && at.parent_path() != at) at = at.parent_path();
+    if (!fs::exists(at, ec)) return models_dir + " cannot be reached.";
+    if (!fs::is_directory(at, ec)) return at.string() + " is a file, not a folder.";
+#ifdef _WIN32
+    const bool writable = (fs::status(at, ec).permissions() & fs::perms::owner_write) != fs::perms::none;
+#else
+    const bool writable = ::access(at.c_str(), W_OK | X_OK) == 0;
+#endif
+    return writable ? std::string{} : "Tona cannot write to " + at.string() + ".";
+}
+
 }  // namespace tona::install

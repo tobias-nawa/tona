@@ -37,6 +37,9 @@
 
 namespace tona::install {
 
+// Position of the Directory row on the Options page (OptRow in tui_room.cpp, which checks it)
+inline constexpr int kFolderRow = 3;
+
 // The lines of the final page "What next" in fixed columns: one row per agent (a missing one says "(not installed)"),
 // then the PATH hint (empty when the command is on PATH)
 std::vector<std::string> what_next_lines(const std::vector<std::string>& path_hint,
@@ -203,6 +206,14 @@ private:
     bool key_advanced_row(const ftxui::Event& e);
     void options_changed();
     void change_option_row(int dir);
+    // Options > Directory (tui_folder.cpp)
+    bool models_dir_editable() const;
+    bool options_on_folder() const;  // the cursor of the Options page is on the models folder, which can be changed
+    void start_models_dir_edit();
+    void apply_models_dir();
+    bool key_models_dir(const ftxui::Event& e);
+    ftxui::Element models_dir_value(bool here);
+    ftxui::Element install_dir_line();
     int advanced_rows() const;
 
     // Step 2 (Recommended for you) and states (tui_states.cpp)

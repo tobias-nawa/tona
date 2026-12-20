@@ -1,0 +1,40 @@
+Set up tona                                                                                            tona setup  2 / 2
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Options (defaults pre-selected, Esc to return)
+
+  Parallel agents     ( ) 1  (•) 2  ( ) 3  ( ) 4
+  Context per agent   (•) auto  ( ) 64K  ( ) 128K  ( ) 256K
+▸ Room                ( ) work first  (•) balanced  ( ) tona first
+  Directory           ~/root/models  500.0 GB free
+                      install folder ~/root (--install-dir)
+  Start at login      [ ] off  background service
+  Unload when idle    [x] on  frees VRAM after idle
+  Server access       (•) This PC (127.0.0.1)  ( ) Network / LAN (0.0.0.0)
+  Port                8662  free
+  API key             [x] on  saved in ~/.config/tona/api-key
+
+How much memory tona may take (now 38 GB of 60 GB RAM). work first leaves most
+to your programs, tona first takes most.
+Press e for more engine tuning (RAM, VRAM, drafter, effort).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+↑↓ row  ←→/Space change  e more  Esc back

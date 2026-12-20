@@ -120,6 +120,7 @@ void Wizard::options_changed() {
 
 // Options in display order behind `o`
 enum class OptRow { Agents, Context, Room, Directory, Login, IdleUnload, Access, Port, ApiKey };
+static_assert(static_cast<int>(OptRow::Directory) == kFolderRow);
 
 namespace {
 
@@ -128,30 +129,46 @@ std::vector<OptRow> option_rows_order() {
             OptRow::IdleUnload, OptRow::Access,  OptRow::Port, OptRow::ApiKey};
 }
 
-// `key`: the API key is on (it is always on with Network / LAN)
-std::string option_help(OptRow row, bool key, bool network) {
+// What the help of a row needs to know about the machine and the choices
+struct HelpContext {
+    bool key = false;  // the API key is on (it is always on with Network / LAN)
+    bool network = false;
+    bool release = false;                 // a release installation: the models folder can be changed
+    bool one_memory = false;              // unified memory (Mac): no separate graphics memory
+    double ram_gb = 0, ram_total_gb = 0;  // what the engine may use, and what is installed
+};
+
+std::string option_help(OptRow row, const HelpContext& c) {
     switch (row) {
         case OptRow::Agents:
             return "Each agent gets its own context; idle sessions park in RAM or SSD automatically.";
         case OptRow::Context:
             return "auto picks the largest context that keeps experts pinned in RAM.";
         case OptRow::Room:
-            return "Controls how much RAM tona leaves for your other programs.";
+            return std::format(
+                "How much memory tona may take (now {} of {} RAM). work first leaves most to your programs, tona "
+                "first takes most.",
+                gb_text(c.ram_gb), gb_text(c.ram_total_gb));
         case OptRow::Directory:
-            return "Folder where tona stores downloaded models and configuration.";
+            return c.release ? "Where the downloaded models go (--models-dir). Enter changes the folder. The install "
+                               "folder is set with --install-dir."
+                             : "In a checkout the models go to work/models of the checkout.";
         case OptRow::Login:
             return "Off by default; tona and tona app start the server automatically when needed.";
         case OptRow::IdleUnload:
-            return "Frees VRAM after idle. Off keeps the model warm for instant replies.";
+            return c.one_memory ? "Frees the memory of the model after idle. Off keeps the model warm for instant "
+                                  "replies."
+                                : "Frees VRAM after idle. Off keeps the model warm for instant replies.";
         case OptRow::Access:
-            return "This PC binds 127.0.0.1. Network / LAN binds 0.0.0.0 and requires an API key.";
+            return std::format("{} binds 127.0.0.1. Network / LAN binds 0.0.0.0 and requires an API key.",
+                               c.one_memory ? "This Mac" : "This PC");
         case OptRow::Port:
             return "Type digits or use the arrows; default 8662.";
         case OptRow::ApiKey:
             break;
     }
-    if (!key) return "No key: every program on this PC can use the API. Network / LAN needs a key.";
-    if (network) return "Required for Network / LAN. The key is saved in ~/.config/tona/api-key.";
+    if (!c.key) return "No key: every program on this PC can use the API. Network / LAN needs a key.";
+    if (c.network) return "Required for Network / LAN. The key is saved in ~/.config/tona/api-key.";
     return "Programs need the key saved in ~/.config/tona/api-key. Network / LAN requires it.";
 }
 
@@ -209,22 +226,30 @@ Element Wizard::options_body() {
         row_el(OptRow::Context, "Context per agent", ui::plain(radios(context_labels(ctx), context_choice(s(), ctx)))));
     l.push_back(row_el(OptRow::Room, "Room",
                        ui::plain(radios({"work first", "balanced", "tona first"}, priority_index(priority_)))));
-    l.push_back(row_el(OptRow::Directory, "Directory", ui::plain(ui::fit(ui::short_path(models_dir_of(target_)), 54))));
+    l.push_back(row_el(OptRow::Directory, "Directory", models_dir_value(is_at(OptRow::Directory))));
+    l.push_back(install_dir_line());
     l.push_back(row_el(OptRow::Login, "Start at login", toggle_val(OptRow::Login, s().service, "background service")));
+    const bool one_memory = st_.match.budget.one_memory;
     l.push_back(row_el(OptRow::IdleUnload, "Unload when idle",
-                       toggle_val(OptRow::IdleUnload, s().idle_unload, "frees VRAM after idle")));
-    l.push_back(row_el(OptRow::Access, "Server access",
-                       ui::plain(radios({"This PC (127.0.0.1)", "Network / LAN (0.0.0.0)"}, s().network ? 1 : 0))));
-    l.push_back(
-        row_el(OptRow::Port, "Port", editing_ ? ui::plain(edit_ + "_") : port_value_el(s().port, is_at(OptRow::Port))));
+                       toggle_val(OptRow::IdleUnload, s().idle_unload,
+                                  one_memory ? "frees memory after idle" : "frees VRAM after idle")));
+    l.push_back(row_el(
+        OptRow::Access, "Server access",
+        ui::plain(radios({one_memory ? "This Mac (127.0.0.1)" : "This PC (127.0.0.1)", "Network / LAN (0.0.0.0)"},
+                         s().network ? 1 : 0))));
+    l.push_back(row_el(
+        OptRow::Port, "Port",
+        editing_ && is_at(OptRow::Port) ? ui::plain(edit_ + "_") : port_value_el(s().port, is_at(OptRow::Port))));
     const bool key = s().api_key || s().network;
     const std::string key_note = !key          ? "none, this PC only"
                                  : s().network ? "required for LAN"
                                                : "saved in ~/.config/tona/api-key";
     l.push_back(row_el(OptRow::ApiKey, "API key", toggle_val(OptRow::ApiKey, key, key_note)));
     l.push_back(ui::blank());
-    for (Element& e : ui::wrap(option_help(rows[static_cast<size_t>(cursor_)], key, s().network), 80))
-        l.push_back(std::move(e));
+    HelpContext help;
+    help.key = key, help.network = s().network, help.release = target_.release, help.one_memory = one_memory;
+    help.ram_gb = s().ram_gb, help.ram_total_gb = nominal_ram_gb(st_.h);
+    for (Element& e : ui::wrap(option_help(rows[static_cast<size_t>(cursor_)], help), 80)) l.push_back(std::move(e));
     l.push_back(ui::dim("Press e for more engine tuning (RAM, VRAM, drafter, effort)."));
     if (!message_.empty()) l.push_back(ui::warn(message_));
     return vbox(l);
@@ -245,7 +270,7 @@ void Wizard::change_option_row(int dir) {
             ram_custom_ = false;
             break;
         case OptRow::Directory:
-            message_ = "Change install directory with --install-dir <path>.";
+            start_models_dir_edit();
             break;
         case OptRow::Login:
             s().service = !s().service;
@@ -276,7 +301,12 @@ void Wizard::change_option_row(int dir) {
 
 bool Wizard::key_options(const Event& e) {
     const std::vector<OptRow> rows = option_rows_order();
-    if (rows[static_cast<size_t>(cursor_)] == OptRow::Port && port_key(e, editing_, edit_, s().port)) return true;
+    const OptRow here = rows[static_cast<size_t>(cursor_)];
+    // the two rows with a text field answer first
+    const bool typed = here == OptRow::Directory ? key_models_dir(e)
+                       : here == OptRow::Port    ? port_key(e, editing_, edit_, s().port)
+                                                 : false;
+    if (typed) return true;
     if (ui::is_down(e) && cursor_ + 1 < static_cast<int>(rows.size())) return ++cursor_, true;
     if (ui::is_up(e) && cursor_ > 0) return --cursor_, true;
     if (ui::is_left(e) || ui::is_right(e) || ui::is_space(e)) return change_option_row(ui::is_left(e) ? -1 : 1), true;
@@ -350,7 +380,8 @@ std::vector<AdvRow> option_rows(Settings& s, bool windows) {
     const auto toggle = [](bool& b) { return [&b](int) { b = !b; }; };
     return {
         {"Shared experts (OEA)",
-         "+4–8% speed with two conversations, quality within noise. Off only if every output must be independent.",
+         "Parallel conversations reuse the expert weights they have in common: +4–8% speed with two conversations, "
+         "quality within noise. Off only if every output must be independent.",
          on_off(s.oea),
          toggle(s.oea),
          {}},
@@ -359,9 +390,9 @@ std::vector<AdvRow> option_rows(Settings& s, bool windows) {
          on_off(!s.role_effort.empty()),
          [&s](int) { s.role_effort = s.role_effort.empty() ? "subagent=low" : ""; },
          {}},
-        {"Keep the GPU warm",
+        {"Keep the GPU clock up",
          "After half a second of pause the GPU clock drops, the next answer starts about 0.1 s later. On costs "
-         "about +27 W (40 instead of 13 W idle).",
+         "about +27 W (40 instead of 13 W idle). Separate from Unload when idle, which frees the model.",
          on_off(s.clock_hold),
          toggle(s.clock_hold),
          {}},
