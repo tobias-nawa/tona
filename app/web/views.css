@@ -354,3 +354,4 @@ dialog.wide .plainlist { max-height: 55vh; overflow-y: auto; margin-bottom: 16px
   *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
   .prefill-dots span { opacity: 0.55; }
 }
+.pg-snippet { padding: 0 0 6px 14px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

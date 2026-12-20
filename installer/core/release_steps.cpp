@@ -177,10 +177,11 @@ Step profile_step(const Target& t, const std::string& model) {
             }};
 }
 
+bool key_needed(const Settings& s) { return s.api_key || s.network; }
+
 Step key_step(const Settings& s) {
     std::error_code ec;
-    const bool need_key = s.api_key || s.network;
-    const bool done = !need_key || (fs::exists(key_path()) && fs::file_size(key_path(), ec) > 0);
+    const bool done = !key_needed(s) || (fs::exists(key_path()) && fs::file_size(key_path(), ec) > 0);
     return {"API key", "(random key, " + owner_only_text() + ", " + key_path() + ")", done, [](const LineFn& out) {
                 const std::string err = ensure_api_key(key_path());
                 if (!err.empty()) out("Failed: " + err);
@@ -225,12 +226,13 @@ Step links_step(const Target& t) {
 }
 
 // Per-user desktop launcher (Linux .desktop, macOS ~/Applications/tona.app, Windows Start Menu shortcut).
-Step desktop_launcher_step(const Target& t) {
+Step desktop_launcher_step(const Target& t, const PathEnv& env) {
     const std::string detail = t.windows ? "(Start Menu shortcut tona.lnk and icon)"
                                : t.macos ? "(~/Applications/tona.app)"
                                          : "(~/.local/share/applications/tona.desktop and icon)";
-    return {"Desktop app launcher (tona)", detail, false, [t = t](const LineFn& out) {
-                const LauncherPaths paths = default_launcher_paths(t.root, t.macos, t.windows);
+    return {"Desktop app launcher (tona)", detail, false, [t = t, env = env](const LineFn& out) {
+                LauncherPaths paths = default_launcher_paths(t.root, t.macos, t.windows);
+                paths.home = env.home, paths.xdg_data_home = env.xdg_data, paths.appdata = env.appdata;
                 const std::string err = install_desktop_launcher(paths, out);
                 if (!err.empty() && out) out("desktop launcher skipped: " + err);
                 return 0;
@@ -466,7 +468,7 @@ std::vector<Step> plan_release_steps(const Hardware& h, const Settings& s, const
     std::vector<Step> st;
     st.push_back(release_step(h, s, t, src));
     if (s.shell && !t.windows) st.push_back(links_step(t));
-    st.push_back(key_step(s));
+    if (key_needed(s)) st.push_back(key_step(s));  // no step for a key that is not needed
     for (const std::string& id : models_of(s)) st.push_back(model_step(t, s, id, src));
     std::vector<std::string> seen_drafters;
     for (const std::string& id : models_of(s)) {
@@ -482,7 +484,6 @@ std::vector<Step> plan_release_steps(const Hardware& h, const Settings& s, const
         if (find_profile(id)) st.push_back(profile_step(t, id));  // no step for a model that ships no profile
     st.push_back(conf_step(s, t));  // after what can fail, so a failed run keeps the old settings; the service reads it
     if (s.unit) st.push_back(t.windows ? run_key_step(s, t) : t.macos ? login_agent_step(s, t) : unit_step(s, t));
-    st.push_back(desktop_launcher_step(t));
     return st;
 }
 
@@ -492,6 +493,7 @@ std::vector<Step> finish_steps(const Settings& s, const Target& t, const PathEnv
     const std::string bin = t.bin_dir.empty() ? env.home + "/.local/bin" : t.bin_dir;
     if (s.shell && s.modify_path && !on_path(env.path, bin))
         st.push_back(t.windows ? user_path_step(bin, env.path) : path_step(bin, env));
+    if (t.release && s.desktop_launcher) st.push_back(desktop_launcher_step(t, env));
     if (t.release) st.push_back(update_checks_step(s, t));
     return st;
 }

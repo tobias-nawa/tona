@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "client/app.h"
 
+#include "core/flow.h"
 #include "core/policy/use_policy.h"
 #include "offer/offer.h"
 
@@ -221,10 +222,8 @@ std::vector<std::string> Center::accepted_policies() const {
 
 void Center::refresh_slow() {
     const install::Hardware hw = install::detect(env_.target().dir());
-    double vram = 0;
-    for (const install::Gpu& g : hw.gpus)
-        if (!g.integrated) vram = std::max(vram, (double)g.vram_total / 1e9);
-    post([ram = (double)hw.ram_total / 1e9, vram](UiState& ui) { ui.ram_total_gb = ram, ui.vram_total_gb = vram; });
+    const install::HwBudget budget = install::budget_of(hw);  // the basis of the setup lists
+    post([budget](UiState& ui) { ui.ram_total_gb = budget.ram_gb, ui.vram_total_gb = budget.vram_gb; });
     while (!quit_) {
         const Env snap = current_env();
         const std::vector<install::ModelInfo> catalog = installed_catalog(snap);

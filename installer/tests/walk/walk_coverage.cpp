@@ -62,6 +62,8 @@ const char* view_name(in::View v) {
             return "licence";
         case in::View::Failed:
             return "download failed";
+        case in::View::Plan:
+            return "steps";
     }
     return "";
 }

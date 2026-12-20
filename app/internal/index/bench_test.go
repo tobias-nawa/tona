@@ -38,7 +38,34 @@ func TestLatency(t *testing.T) {
 			t.Logf("round %d %-10s n=%d p50 %6.2f ms p95 %6.2f ms max %6.2f ms", round, class, len(lat), pct(lat, 50), pct(lat, 95), pct(lat, 100))
 		}
 	}
+	typoRecall(t, ix, qs["typo"])
 	maintenance(t, ix, corpus)
+}
+
+// typoRecall asks the swapped-letter queries with and without correction and counts those whose top 5 hits contain
+// the word the query was made from.
+func typoRecall(t *testing.T, ix *Index, qs []string) {
+	t.Helper()
+	defer func() { correctionOn = true }()
+	for _, on := range []bool{false, true} {
+		correctionOn = on
+		found := 0
+		for _, q := range qs {
+			p := []rune(q)
+			p[2], p[3] = p[3], p[2]
+			hits, err := ix.Search(q, Options{Kinds: []string{KindNote}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, h := range hits {
+				if strings.Contains(strings.ToLower(h.Body), strings.ToLower(string(p))) {
+					found++
+					break
+				}
+			}
+		}
+		t.Logf("typo recall@5 with correction %v: %d of %d", on, found, len(qs))
+	}
 }
 
 type benchCorpus struct {
@@ -89,7 +116,7 @@ func makeQueries(c benchCorpus, n int) map[string][]string {
 			qs["heading"] = append(qs["heading"], ch.Loc)
 		}
 	}
-	for len(qs["words"]) < n || len(qs["ident"]) < n || len(qs["typed"]) < n || len(qs["short"]) < n {
+	for len(qs["words"]) < n || len(qs["ident"]) < n || len(qs["typed"]) < n || len(qs["short"]) < n || len(qs["typo"]) < n {
 		d := c.docs[r.IntN(len(c.docs))]
 		ch := d.Chunks[r.IntN(len(d.Chunks))]
 		w := wordRe.FindAllString(ch.Body, -1)
@@ -105,6 +132,10 @@ func makeQueries(c benchCorpus, n int) map[string][]string {
 			qs["typed"] = append(qs["typed"], p[:3+r.IntN(len(p)-4)]) // what the field holds after some keystrokes
 		}
 		qs["short"] = append(qs["short"], "to "+w[i])
+		if p := []rune(w[i]); len(p) >= 6 {
+			p[2], p[3] = p[3], p[2] // two neighbouring letters swapped: a typing slip of a word that is in the corpus
+			qs["typo"] = append(qs["typo"], string(p))
+		}
 	}
 	for k := range qs {
 		qs[k] = qs[k][:min(n, len(qs[k]))]

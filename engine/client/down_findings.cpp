@@ -27,8 +27,11 @@ DownFindings find_down(const Env& env) {
     DownFindings d;
     const Facts facts = gather_facts(env, load_settings(env));
     d.checks = run_checks(facts);
-    for (int p = env.port + 1; p < env.port + 20 && !d.free_port; p++)
-        if (probe_port(p) == PortState::Free) d.free_port = p;
+    // Another port is offered only while ours is really taken by another program: otherwise "Start" is the way and
+    // tona.conf keeps its port
+    if (facts.port_state == PortState::Busy && facts.running_port == 0)
+        for (int p = env.port + 1; p < env.port + 20 && !d.free_port; p++)
+            if (probe_port(p) == PortState::Free) d.free_port = p;
     d.ended_without_stop = facts.last_error.empty() && server_ended_without_stop(env);
     // Only the background server has a log file; under a systemd unit the journal is read
     d.has_log = !env.background() || has_log_file(env.server_log());

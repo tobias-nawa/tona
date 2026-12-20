@@ -246,6 +246,19 @@ void test_a_failed_start_is_no_end_without_a_stop() {
     tona::install::set_port_probe({});
 }
 
+// The free port is looked for only while another program holds ours; a free configured port offers no other one
+void test_find_down_looks_for_a_port_only_when_ours_is_taken() {
+    TempDir dir("down-free-port");
+    const Env env = background_env(dir.path().string());
+    const int ours = env.port;
+    tona::install::set_port_probe(
+        [ours](int p) { return p == ours ? tona::install::PortState::Busy : tona::install::PortState::Free; });
+    EXPECT(find_down(env).free_port == ours + 1);
+    tona::install::set_port_probe([](int) { return tona::install::PortState::Free; });
+    EXPECT(find_down(env).free_port == 0);
+    tona::install::set_port_probe({});
+}
+
 void test_shorten_error() {
     EXPECT(shorten_error("Error: DFlash: target_layers entry out of range", 80) ==
            "DFlash: target_layers entry out of range");
@@ -383,6 +396,7 @@ int main(int argc, char** argv) {
         test_down_page_names_an_end_without_a_stop();
         test_pid_file_without_process_is_an_end_without_a_stop();
         test_a_failed_start_is_no_end_without_a_stop();
+        test_find_down_looks_for_a_port_only_when_ours_is_taken();
         test_log_title_names_the_source();
         test_advice_after_load_failed();
     });

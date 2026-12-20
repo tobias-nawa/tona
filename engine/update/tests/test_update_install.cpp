@@ -296,7 +296,7 @@ void test_already_installed_only_switches() {
     s.server.serve_latest(again);
     const int hits = s.server.hits("/releases/download/v0.4.0/tona-server");
     const auto check = up::check_for_update(s.env);
-    EXPECT(check.kind == up::CheckOutcome::Kind::UpToDate);  // seq equals the state
+    EXPECT(check.kind == up::CheckOutcome::Kind::RolledBack);  // seq equals the state, 0.3.0 runs
     const auto out = up::install_release(s.env, check.release, {});
     EXPECT(out.ok && out.already_installed);
     EXPECT(s.current() == "0.4.0");

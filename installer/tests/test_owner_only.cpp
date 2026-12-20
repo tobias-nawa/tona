@@ -60,6 +60,24 @@ void test_the_plan_says_how_the_key_is_protected_and_writes_native_paths() {
 #endif
 }
 
+// #1517: a plan lists only steps that do something: no key step when no key is needed
+void test_no_key_step_without_a_key() {
+    TempDir dir("no-key-step");
+    in::Target t = in::release_target((dir.path() / "root").string());
+    in::Settings s;
+    s.model = "coder-iq1_m", s.api_key = false, s.network = false;
+    const auto has_key = [&](const in::Settings& x) {
+        const auto steps = in::plan_release_steps({}, x, t, {});
+        return std::any_of(steps.begin(), steps.end(),
+                           [](const in::Step& st) { return st.title.starts_with("API key"); });
+    };
+    EXPECT(!has_key(s));
+    s.api_key = true;
+    EXPECT(has_key(s));
+    s.api_key = false, s.network = true;  // LAN access always needs the key
+    EXPECT(has_key(s));
+}
+
 }  // namespace
 
 int main() {
@@ -67,6 +85,7 @@ int main() {
         return run("owner_only", [&] {
             test_the_key_file_is_owner_only();
             test_the_plan_says_how_the_key_is_protected_and_writes_native_paths();
+            test_no_key_step_without_a_key();
         });
     });
 }

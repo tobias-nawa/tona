@@ -53,6 +53,7 @@ var packageLayers = map[string]layer{
 	"httpx":       layerFoundation,
 	"i18n":        layerFoundation,
 	"mdns":        layerFoundation,
+	"mdplain":     layerFoundation,
 	"migrate":     layerFoundation,
 	"modelctl":    layerFoundation,
 	"notify":      layerFoundation,

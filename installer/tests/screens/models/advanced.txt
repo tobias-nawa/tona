@@ -5,7 +5,7 @@ Advanced
   Context per agent           (•) auto  ( ) 64K  ( ) 128K  ( ) 256K
   RAM limit of the engine     38 GB
   VRAM limit of the engine    14.8 GB
-  Drafter                     none
+  Drafter                     dflash
   Default thinking effort     medium
   Shared experts (OEA)        [x] on
   Subagents think briefly     [ ] off
