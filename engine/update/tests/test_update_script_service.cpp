@@ -259,7 +259,7 @@ void test_update_and_roll_back_end_to_end() {
            v.message.contains("the previous one runs again"));
     EXPECT(up::linked_version(s.layout, "current") == "0.0.1" && s.ready());
     // The rolled-back release is not offered again: the sequence (3) stays in state.json while 0.0.1 runs
-    EXPECT(up::check_for_update(env).kind == up::CheckOutcome::Kind::UpToDate);
+    EXPECT(up::check_for_update(env).kind == up::CheckOutcome::Kind::RolledBack);
     EXPECT(up::load_state(s.layout).state.seq == 3);
 }
 

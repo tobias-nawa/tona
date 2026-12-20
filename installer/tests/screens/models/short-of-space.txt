@@ -1,14 +1,12 @@
-Set up tona                                                                                            tona setup  3 / 3
+Set up tona                                                                                            tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 You chose  Spoken: English
 
-      Knowledge                                                        Download                Speed
-  [x] Ornith 1.5 35B                                      Recommended   21.7 GB           ~126 tok/s
-  [ ] Inkling 2 Mini                                                    11.9 GB            ~74 tok/s
-▸ [x] Bienenelfe 1.1                                                    21.3 GB            ~82 tok/s
-  [ ] Nemotron 3.5 Bolt 74B                                             23.0 GB            ~90 tok/s
+      Coding                                                           Download                Speed
+  [x] Inkling 2 Mini                                      Recommended   11.9 GB            ~74 tok/s
+▸ [x] Ornith 1.5 35B                                                    21.7 GB           ~126 tok/s
   [ ] Qwen4 35B                                                         34.9 GB            ~95 tok/s
-  [ ] Ministral 3 14B                                                    8.2 GB            ~34 tok/s
+  [ ] Qwen3.8 Flash Next Coder                                          62.5 GB            ~57 tok/s
       Audio to text                                                    Download   1 h of audio takes
   [x] Cohere Transcribe 2.0                               Recommended    2.4 GB             ~3.5 min
   [ ] Moondream Parakeet Ultra                                           0.7 GB               ~1 min
@@ -22,9 +20,10 @@ You chose  Spoken: English
 
 
 
+
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Bienenelfe 1.1 · Aleph Alpha Research · Apache-2.0
-Tona knowledge test: English 89% · German 87% · French 81% · Spanish 84% · Italian 80%
+Ornith 1.5 35B · ornith-ai · MIT
+Tona coding test: Python 67% · TypeScript 80% · JavaScript 65% · Rust 80% · C# 100% · Go 70%
 
 
 
@@ -34,7 +33,8 @@ Tona knowledge test: English 89% · German 87% · French 81% · Spanish 84% · I
 
 
 
-Download: 45.5 GB (4 models)  ·  30.0 GB free
-Not enough disk: need 50.5 GB (download 45.5 GB + buffer 5.0 GB), free 30.0 GB. Free up space or untick a model.
+
+Download: 36.1 GB (4 models)  ·  30.0 GB free
+Not enough disk: need 41.1 GB (download 36.1 GB + buffer 5.0 GB), free 30.0 GB. Free up space or untick a model.
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Enter install  Space tick  ↑↓ move  o options  i details  ? help  q quit
+Enter install  Space tick  o options  w steps  i details  ? help  q quit

@@ -2,13 +2,11 @@ Set up tona                                                                     
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 You chose  Spoken: English
 
-      Knowledge                                                        Download                Speed
-▸ [x] Ornith 1.5 35B                                      Recommended   21.7 GB           ~133 tok/s
-  [ ] Inkling 2 Mini                                                    11.9 GB            ~55 tok/s
-  [ ] Bienenelfe 1.1                                                    21.3 GB           ~107 tok/s
-  [ ] Nemotron 3.5 Bolt 74B                                             23.0 GB           ~115 tok/s
-  [ ] Ministral 3 14B                                                    8.2 GB            ~36 tok/s
+      Coding                                                           Download                Speed
+▸ [x] Inkling 2 Mini                                      Recommended   11.9 GB            ~55 tok/s
+  [ ] Ornith 1.5 35B                                                    21.7 GB           ~133 tok/s
   [ ] Qwen4 35B                                                         34.9 GB            ~87 tok/s
+  [ ] Qwen3.8 Flash Next Coder                                          62.5 GB            ~53 tok/s
       Audio to text                                                    Download   1 h of audio takes
   [x] Cohere Transcribe 2.0                               Recommended    2.4 GB             ~3.5 min
   [ ] Moondream Parakeet Ultra                                           0.7 GB               ~1 min
@@ -22,9 +20,10 @@ You chose  Spoken: English
 
 
 
+
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Ornith 1.5 35B · ornith-ai · MIT
-Tona knowledge test: English 93% · German 92% · French 88% · Spanish 92% · Italian 86%
+Inkling 2 Mini · Thinking Machines Lab · Apache-2.0
+Tona coding test: Python 89% · TypeScript 90% · JavaScript 65% · Rust 90% · C# 90% · Go 80%
 
 
 
@@ -35,6 +34,7 @@ Tona knowledge test: English 93% · German 92% · French 88% · Spanish 92% · I
 
 
 
-Download: 24.2 GB (3 models)  ·  500.0 GB free
+
+Download: 13.9 GB (3 models)  ·  500.0 GB free
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Enter install  Space tick  ↑↓ move  o options  i details  ? help  q quit
+Enter install  Space tick  o options  w steps  i details  ? help  q quit

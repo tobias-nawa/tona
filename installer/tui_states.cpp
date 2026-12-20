@@ -40,6 +40,20 @@ Elements Wizard::plan_rows() const {
     return l;
 }
 
+// What the install will do, in order, before Enter starts it
+Element Wizard::plan_body() const {
+    Elements l = {ui::title("What setup will do"), ui::blank()};
+    for (Element& row : plan_rows()) l.push_back(std::move(row));
+    if (target_.release) {
+        l.push_back(ui::blank());
+        for (const std::string& w : ui::wrap_lines("Then the last page asks about the desktop launcher, the update "
+                                                   "checks, and PATH when it needs a change.",
+                                                   76))
+            l.push_back(ui::dim(w));
+    }
+    return vbox(std::move(l));
+}
+
 Element Wizard::review_body() {
     if (installing_) return finishing() ? finish_body() : step_rows();
     return pick_body();
@@ -61,6 +75,11 @@ bool Wizard::key_review(const Event& e) {
     if (key_pick(e)) return true;
     if (e == Event::Character('o'))
         return options_changed(), cursor_ = 0, view_ = View::Options, message_.clear(), true;
+    if (e == Event::Character('w')) {  // the steps the install will run, before it starts
+        sync_selection_settings();
+        make_plan();
+        return view_ = View::Plan, true;
+    }
     if (e == Event::Character('e'))
         return before_advanced_ = View::Pages, adv_cursor_ = 0, view_ = View::Advanced, message_.clear(), true;
     if (e == Event::Character('i')) {

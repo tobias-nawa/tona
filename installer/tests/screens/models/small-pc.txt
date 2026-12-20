@@ -2,9 +2,8 @@ Set up tona                                                                     
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 You chose  Spoken: English
 
-      Knowledge                                                        Download                Speed
+      Coding                                                           Download                Speed
 ▸ [x] Inkling 2 Mini                                      Recommended   11.9 GB             ~9 tok/s
-  [ ] Ministral 3 14B                                                    8.2 GB            ~34 tok/s
       Audio to text                                                    Download   1 h of audio takes
   [x] Cohere Transcribe 2.0                               Recommended    2.4 GB             ~3.5 min
   [ ] Moondream Parakeet Ultra                                           0.7 GB               ~1 min
@@ -20,9 +19,10 @@ You chose  Spoken: English
 
 
 
+
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Inkling 2 Mini · Thinking Machines Lab · Apache-2.0
-Tona knowledge test: English 86% · German 87% · French 88% · Spanish 90% · Italian 88%
+Tona coding test: Python 89% · TypeScript 90% · JavaScript 65% · Rust 90% · C# 90% · Go 80%
 
 
 
@@ -37,4 +37,4 @@ Tona knowledge test: English 86% · German 87% · French 88% · Spanish 90% · I
 
 Download: 14.4 GB (3 models)  ·  60.0 GB free
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Enter install  Space tick  ↑↓ move  o options  i details  ? help  q quit
+Enter install  Space tick  o options  w steps  i details  ? help  q quit

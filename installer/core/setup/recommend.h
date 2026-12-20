@@ -91,6 +91,17 @@ std::vector<SetupRec> recommend_for_setup(const Selection& sel, const HwBudget& 
 // Apply `recommend_for_setup` to `sel.models` (keeping only pre-selected recommendations).
 std::vector<std::string> recommended_model_ids(const Selection& sel, const HwBudget& budget);
 
+// True when `sel` has a model that turns a recording into text (not the speaker-label model)
+bool audio_text_ticked(const Selection& sel);
+// A recording needs a model for the text, and its speakers are named only with the speaker-label model: both are
+// ticked when the model page is filled, also over the settings of an earlier setup that had neither. `recs` are the
+// recommendations of the audio table.
+void tick_audio_defaults(Selection& sel, const std::vector<SetupRec>& recs, const HwBudget& budget);
+// What the guided setup ticks on a first run before the user touches anything: coding with its recommended model, the
+// spoken languages, and the audio defaults (knowledge stays off). The guided pages and `tona setup --yes` start from
+// the same selection, so both install the same.
+Selection guided_defaults(Selection sel, const HwBudget& budget);
+
 // The model of the offer that adds speaker labels to a transcript; nullptr when the offer has none
 const offer::ModelCard* speaker_label_model(const std::vector<offer::ModelCard>& cards);
 const offer::ModelCard* speaker_label_model();

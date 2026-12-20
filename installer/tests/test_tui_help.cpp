@@ -108,7 +108,7 @@ void test_footers_name_what_acts() {
 void test_a_cut_list_says_so() {
     Session s(amd_pc());
     s.wizard().set_size(80, 24);
-    s.keys("down space enter");  // coding on: two tables and the audio table do not fit 24 rows
+    s.keys("down down down space enter");  // coding and knowledge on: three tables do not fit 24 rows
     SEE(s, "more below");
     NOT_SEE(s, "more above");
     SEE(s, "Enter install");  // the footer is still there

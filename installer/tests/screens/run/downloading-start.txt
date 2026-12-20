@@ -1,19 +1,19 @@
-Setting up Tona                                                                                             step 4 of 10
+Setting up Tona                                                                                              step 4 of 8
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ✓  Download, verify and install the signed release
 ✓  Command tona in ~/.local/bin
 ✓  API key
-▸  Download and verify: Ornith 1.5 35B · 21.7 GB
+▸  Download and verify: Inkling 2 Mini · 11.9 GB
    downloading       ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ 0 %
    0.0 GB of 21.7 GB
 ·  Download and verify: Cohere Transcribe 2.0 · 2.4 GB
 ·  Download and verify: Nemotron 3 Diarization · 0.1 GB
-·  Expert profile: Ornith 1.5 35B
 ·  Settings for the command tona
 ·  Write the service (no autostart: tona start)
-·  Desktop app launcher (tona)
 ──────────────────────────────────────────────────────────────────────────────
-Total   ░░░░░░░░░░░░░░░░░░░░░░░░ 0 %  0.0 GB of 24.2 GB
+Total   ░░░░░░░░░░░░░░░░░░░░░░░░ 0 %  0.0 GB of 14.4 GB
+
+
 
 
 

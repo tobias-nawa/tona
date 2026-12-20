@@ -52,6 +52,7 @@ func (ix *Index) ReplaceBatch(docs []Doc) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	ix.gen.Add(1)
 	ix.dirty = true
 	return nil
 }
@@ -99,6 +100,7 @@ func (ix *Index) replace(d Doc, purge bool) error {
 	}
 	// The old text of an edit is gone from the tables and zeroed in the pages (secure_delete); the segments of the
 	// FTS tables are merged by a debounced background purge, so bursts of edits coalesce into one optimize pass.
+	ix.gen.Add(1)
 	ix.dirty = true
 	if purge {
 		ix.schedulePurgeLocked()
@@ -196,6 +198,7 @@ func (ix *Index) Remove(kind string, srcs ...string) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	ix.gen.Add(1)
 	return ix.purgeLocked()
 }
 

@@ -41,7 +41,8 @@ export const api = {
 };
 
 // search answers the search field with hits of every kind, a few per kind.
-api.search = async (query, signal) => (await call("GET", `/api/search?${q({ q: query })}`, undefined, signal)).json();
+// opts.kinds ("note") and opts.limit narrow it to one kind and a longer list.
+api.search = async (query, signal, opts = {}) => (await call("GET", `/api/search?${q({ q: query, ...opts })}`, undefined, signal)).json();
 
 // The notes. Page paths travel in the query or the body, never in the URL path.
 export const notesApi = {

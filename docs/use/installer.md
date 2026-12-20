@@ -8,8 +8,8 @@ When your hardware is ready, setup opens directly on step 1 with a one-line hard
 
 | Step | What it asks | Pre-filled |
 |---|---|---|
-| 1. Languages & Coding | spoken languages (`English`, `Deutsch`, `Français`, `Español`, `Italiano`, plus `+ More` for global languages) and optional coding languages (`Python`, `JS / TS`, `Rust`, `Go`, `C#`, `None`; only languages with a Tona coding test) | English plus OS locale, `None` for coding |
-| 2. Recommended | one table per chosen task (coding, knowledge) and one for audio to text, each with the models that fit the machine: tick, name, `Recommended`, download size, speed; speaker labels as a row under the audio table, ticked from the start together with the recommended audio model; the focused model's maker, license and Tona test result per language below | for each chosen language the model with the best score |
+| 1. Languages & Coding | spoken languages (`English`, `Deutsch`, `Français`, `Español`, `Italiano`, plus `+ More` for global languages), optional coding languages (`Python`, `JS / TS`, `Rust`, `Go`, `C#`, `None`; only languages with a Tona coding test) and the optional `Knowledge` row (general questions and research) | English plus OS locale; coding on with the one recommended model and no language ticked (`None` turns coding off), Knowledge off |
+| 2. Recommended | one table per chosen task (coding on a first run, knowledge when ticked on the first page or named) and one for audio to text, each with the models that fit the machine: tick, name, `Recommended`, download size, speed; a model that two chosen tables offer has one tick and says "also in Knowledge" or "also in Coding"; speaker labels as a row under the audio table, ticked from the start together with the recommended audio model; the focused model's maker, license and Tona test result per language below | for each chosen language the model with the best score |
 
 ![Guided two-step setup](../images/installer-setup.png)
 
@@ -17,7 +17,7 @@ When your hardware is ready, setup opens directly on step 1 with a one-line hard
 
 Press `o` on step 2 to adjust parallel agents, context per agent, RAM room priority, install directory, login start, idle unload, server access, port, and API key (`e` opens deeper engine tuning; `i` opens full model details).
 
-**Keys:** Enter continue or install, arrows or `Tab` move, Space toggle, `o` options, `i` model details, `e` advanced engine tuning, Esc or Backspace back, `?` help (it lists the keys of the page it was opened from; the line under every page names the keys that act there), `q` quit (not while a step runs), `p` recheck free space, `l` log. Below 80 x 24 only a "too small" notice shows. `NO_COLOR` switches colors off; classic Windows PowerShell (`conhost.exe` without `WT_SESSION` or `TERM_PROGRAM`) uses reverse-video highlights so selections stay readable on a blue background.
+**Keys:** Enter continue or install, arrows or `Tab` move, Space toggle, `o` options, `i` model details, `w` the steps the install will run, `e` advanced engine tuning, Esc or Backspace back, `?` help (it lists the keys of the page it was opened from; the line under every page names the keys that act there), `q` quit (not while a step runs), `p` recheck free space, `l` log. Below 80 x 24 only a "too small" notice shows. `NO_COLOR` switches colors off; classic Windows PowerShell (`conhost.exe` without `WT_SESSION` or `TERM_PROGRAM`) uses reverse-video highlights so selections stay readable on a blue background.
 
 On a small terminal a table that does not fit ends with "↓ N more below" (and "↑ N more above" once scrolled).
 
@@ -53,10 +53,12 @@ The settings file is written after the model downloads, so a run that fails befo
 
 ### Finish
 
-After the steps, the Finish screen lists what changes outside Tona's folders. Both boxes are ticked, Space switches,
+After the steps, the Finish screen lists what changes outside Tona's folders. Every box is ticked, Space switches,
 Enter applies:
 
 - Add `~/.local/bin` to `PATH`. Shown only when the folder is missing from `PATH`; it names the files.
+- Add the desktop launcher for the Tona app (Linux `~/.local/share/applications/tona.desktop`, macOS `~/Applications/tona.app`,
+  Windows Start Menu shortcut). Shown only in a release installation; `tona uninstall` removes it.
 - Check for updates once a day. Shown only in a release installation ([update](update.md)).
 
 The PATH row adds one block between `# >>> tona >>>` and `# <<< tona <<<` to the profile of your login shell and of every
@@ -175,8 +177,9 @@ tona setup --print                                  # detect and recommend only
 | `--updates on\|off` | the question "Check for updates once a day?" on the last page (release; default on) |
 | `--json`, `--dry-run`, `--print` | change nothing; `--json` prints only the JSON |
 | `--backend NAME` | set up this backend instead of the one the hardware picks; `cpu` (processor only, for tests) has no model in a release |
+| `--no-launcher` | release: no desktop launcher for the Tona app (the Finish screen asks; without a screen it is added) |
 | `--no-service` | release: no service unit, login agent, or Windows HKCU `Run` entry (containers, CI) |
-| `--yes` | no questions; downloads exactly what is named, else the coding recommendation or the existing configuration |
+| `--yes` | no questions; downloads exactly what is named, else the existing configuration, else the models the guided setup proposes on its first run (the one recommended coding model, plus audio to text with speaker labels; knowledge stays off until named) |
 | `--help-dev` | the options for developers: `--repo`, `--release`, `--model-from`, `--dump-pages` (every page as text at 80 x 24) |
 
 Without a terminal the output is plain English text. A named choice without `--yes`, `--dry-run` or `--json` opens the
@@ -187,7 +190,7 @@ guided setup pre-filled (terminal) or is a usage error (no terminal).
 | Code | Meaning |
 |---|---|
 | 0 | done; with a plan option: the plan can run |
-| 1 | a step failed, or the plan has errors (each `ERROR:` line is repeated above the abort line) |
+| 1 | a step failed, the plan has errors (each `ERROR:` line is repeated above the abort line), or you quit the guided setup with `q` before the installation started ("Nothing was installed.") |
 | 2 | usage error; no terminal and nothing to do |
 | 3 | no backend for this hardware |
 | 4 | not enough free space; the abort line is preceded by the folder, what is to download, what is free, and the way out: fewer models with `--models`, another drive with `--models-dir` |

@@ -35,7 +35,8 @@ enum KeyLine {
     kFinish,
     kPolicyFailed,
     kPolicyLoading,
-    kReviewDoneNoKey  // no API key row on the page, so no [k]
+    kReviewDoneNoKey,  // no API key row on the page, so no [k]
+    kPlan
 };
 
 const std::vector<ui::KeyHint>& hints_for(int k) {
@@ -52,8 +53,8 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
         {{"↑↓", "row"}, {"←→/Space", "change"}, {"e", "more"}, {"Enter/Esc", "back"}, {"?", "help"}},
         {{"Enter", "install"},
          {"Space", "tick"},
-         {"↑↓", "move"},
          {"o", "options"},
+         {"w", "steps"},
          {"i", "details"},
          {"?", "help"},
          {"q", "quit"}},
@@ -66,6 +67,7 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
         {{"r", "retry"}, {"Esc/n", "back"}, {"?", "help"}},
         {{"Esc/n", "back"}, {"?", "help"}},
         {{"Enter", "finish"}, {"l", "log"}},
+        {{"Esc/w", "back"}},
     };
     return kTable[k];
 }
@@ -109,6 +111,9 @@ int Wizard::key_line(View v) const {
             break;
         case View::Details:
             k = details_overflow() > 0 ? kDetailsLong : kDetails;
+            break;
+        case View::Plan:
+            k = kPlan;
             break;
         case View::Advanced:
             k = kAdvanced;
@@ -183,6 +188,7 @@ const std::vector<HelpRow>& help_rows(int k) {
          {"Enter", "install what is ticked"},
          {"o  e", "options / advanced engine tuning"},
          {"i", "details of the model"},
+         {"w", "the steps the install will run"},
          {"Esc ⌫", "back to the languages"},
          {"?  q", "this help / quit"}},
         /* kReviewRunning */ {{"l", "show or hide the log"}, {"Ctrl+C", "stop now; finished downloads stay"}},
@@ -195,6 +201,7 @@ const std::vector<HelpRow>& help_rows(int k) {
         /* kPolicyFailed */ {{"r", "fetch the terms again"}, {"Esc n", "back to the models"}, {"?", "this help"}},
         /* kPolicyLoading */ {{"Esc n", "back to the models"}, {"?", "this help"}},
         /* kReviewDoneNoKey */ {{"Enter", "finish"}, {"l", "show the log"}},
+        /* kPlan */ {{"Esc ⌫ w", "back to the models"}},
     };
     return kTable[static_cast<size_t>(k)];
 }
