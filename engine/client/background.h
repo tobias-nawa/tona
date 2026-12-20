@@ -5,6 +5,7 @@
 // server.log; that process writes the pid file and the server is its child, so ending it ends the server.
 #pragma once
 
+#include <chrono>
 #include <iosfwd>
 
 #include "client/env.h"
@@ -27,7 +28,8 @@ bool server_process_alive(const Env& env);
 
 // The pid file exists but is empty: the server is between truncating it and writing its pid. Its process is not gone,
 // and it has not written its first log line yet
-bool server_pid_file_being_written(const Env& env);
+// A file that stays empty longer than `max_age` belongs to a server that died in between: it is gone.
+bool server_pid_file_being_written(const Env& env, std::chrono::milliseconds max_age);
 
 // True when a pid file is left but its process is gone: the background server ended without `tona stop` (a crash, a
 // kill, a reboot). A stop and a start that failed both remove the pid file. The time of the end is not recorded.
