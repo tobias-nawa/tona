@@ -422,6 +422,8 @@ void test_policy_prompt_and_headless_gate() {
         s.keys("down space enter enter");
         SEE(s, "Licenses");
         SEE(s, "could not be fetched");
+        SEE(s, "untick Inkling 2 Mini: setup goes on without it.");  // the way on without a network
+        NOT_SEE(s, "Accept these terms");
         s.keys("y enter");  // refused: policy was never fetched
         SEE(s, "could not be fetched");
         s.keys("esc");
@@ -445,6 +447,7 @@ void test_policy_prompt_and_headless_gate() {
         SEE(s, "    " + url);
         SEE(s, "The weights come from the publishers. Their terms bind you directly.");
         SEE(s, "If you open Tona's API to others, pass the terms on.");
+        SEE(s, "Accept these terms and install?");  // the footer answers it
         SEE(s, "Enter/y accept and install");
         NOT_SEE(s, body);
         NOT_SEE(s, "Known limitations");
