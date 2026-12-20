@@ -155,13 +155,13 @@ Step model_step(const Target& t, const Settings& s, const std::string& id, const
                     out("unknown model: " + id);
                     return 1;
                 }};
+    auto kind = std::make_shared<StepFailure>();
     return {title, std::format("(download of {:.1f} GB at revision {}, resumable)", e->size_gb(), e->revision),
             model_present(t.models_dir, *e),
-            [e, dir = t.models_dir, from = src.models, local = s.model_from](const LineFn& out) {
-                const std::string err = fetch_model(*e, dir, from, local, out);
-                if (!err.empty()) out("Failed: " + err);
-                return err.empty() ? 0 : 1;
-            }};
+            [e, dir = t.models_dir, from = src.models, local = s.model_from, kind](const LineFn& out) {
+                return fetch_model_step(*e, dir, from, local, out, *kind);
+            },
+            kind};
 }
 
 Step profile_step(const Target& t, const std::string& model) {

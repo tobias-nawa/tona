@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // The review page (the model tables are in tui_pick.cpp) and the non-page states:
-// no suitable GPU, not enough space, download failed, help.
+// no suitable GPU, not enough space, help (the failed-download page is in tui_failed.cpp).
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -220,57 +220,6 @@ bool Wizard::key_no_space(const Event& e) {
     if (e == Event::Return && cursor_ < n) return apply_space_option(static_cast<size_t>(cursor_)), true;
     if (e == Event::Character('p')) return recheck_space(), true;
     if (ui::is_back(e)) return view_ = View::Pages, cursor_ = 0, true;
-    return true;
-}
-
-// The names for `tona setup --models` of the downloads that failed (the model of the setup when none is named)
-std::string Wizard::failed_models() {
-    std::string names;
-    {
-        std::lock_guard lk(log_mu_);
-        for (size_t i = 0; i < plan_.size() && i < state_.size(); i++) {
-            const std::string id = state_[i] == StepState::Failed ? model_of_step_title(plan_[i].title) : "";
-            if (!id.empty()) names += (names.empty() ? "" : ",") + id;
-        }
-    }
-    return names.empty() ? s().model : names;
-}
-
-// The failed step of the plan and what it said; nothing else of the run: the page must leave room for its choices
-Element Wizard::failed_body() {
-    Elements l = {ui::title("Here we go"), ui::bad("Download failed")};
-    if (show_log_) {
-        std::lock_guard lk(log_mu_);
-        const int rows = std::max(4, rows_ - 4 - 9);  // title, message, hint, blank, title, two choices, hint
-        for (const std::string& row : log_tail(log_, std::max(ui::kWidth - 1, cols_ - 1), rows))
-            l.push_back(ui::dim(row));
-    } else {
-        std::lock_guard lk(log_mu_);
-        for (size_t i = 0; i < plan_.size(); i++)
-            if (state_[i] == StepState::Failed)
-                for (Element& r : step_row(i)) l.push_back(std::move(r));
-        if (step_out_.empty() && !log_.empty())
-            for (const std::string& w : ui::wrap_lines(log_.back(), std::max(60, cols_ - 4))) l.push_back(ui::bad(w));
-    }
-    l.push_back(ui::dim("What is there stays and is verified."));
-    l.push_back(ui::blank());
-    l.push_back(ui::title("What you can do"));
-    const char* const en[] = {"Resume", "Quit; the next tona setup goes on"};
-    for (int i = 0; i < 2; i++) l.push_back(ui::highlight(ui::plain(ui::cursor(i == cursor_) + en[i]), i == cursor_));
-    l.push_back(ui::dim("Same from a shell: tona setup --models " + failed_models() + " --yes"));
-    return vbox(l);
-}
-
-bool Wizard::key_failed(const Event& e) {
-    if (ui::is_down(e) && cursor_ < 1) return ++cursor_, true;
-    if (ui::is_up(e) && cursor_ > 0) return --cursor_, true;
-    if (e == Event::Character('l')) return show_log_ = !show_log_, true;
-    if (e == Event::Return) {
-        if (cursor_ == 1) return leave(), true;
-        if (worker_.joinable()) worker_.join();
-        fetch_failed_ = false, show_log_ = false, view_ = View::Pages;
-        return start_install(), true;
-    }
     return true;
 }
 

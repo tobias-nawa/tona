@@ -9,8 +9,10 @@
 #endif
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <format>
 #include <fstream>
 #include <vector>
@@ -40,7 +42,43 @@ constexpr const char* kGatedMark = "gated:";        // download_rest -> fetch_fi
 struct Totals {
     std::string label;  // the file in the log and in errors: the model name, not a file name on disk
     uint64_t dl_base = 0, dl_total = 0, vf_base = 0, vf_total = 0;
+    FailureKind kind = FailureKind::None;  // why the file that failed failed
+    int status = 0;                        // HTTP status of the answer it failed on, 0 for none
 };
+
+// One plain sentence per kind, without the words of the HTTP library or the system; an HTTP status keeps its number
+std::string failure_sentence(FailureKind kind, int status, const std::string& folder, const std::string& raw) {
+    switch (kind) {
+        case FailureKind::Network:
+            return status == 0 ? "The connection broke off during the download."
+                               : std::format("The download server answered HTTP {} and the download stopped.", status);
+        case FailureKind::DiskFull:
+            return std::format("The drive ran full while writing to {}.", folder);
+        case FailureKind::NoPermission:
+            return std::format("Tona is not allowed to write to {}.", folder);
+        case FailureKind::HashMismatch:
+            return "The file does not match the published checksum.";
+        case FailureKind::Other:
+            if (status > 0) return std::format("The download server answered HTTP {} for this file.", status);
+            break;
+        case FailureKind::Gated:
+        case FailureKind::None:
+            break;
+    }
+    return raw;  // a sentence of our own (gated, policy, not published) or an error without a plainer form
+}
+
+// A transfer that did not come about or that a busy server cut: a later attempt can work. Other 4xx answers (404)
+// repeat on every attempt.
+bool retry_can_work(int status) { return status == 0 || status == 408 || status == 429 || status >= 500; }
+
+// The folder-level error code of a failed create or rename, as a kind
+FailureKind failure_of(const std::error_code& ec) { return failure_of_errno(ec.value()); }
+
+std::string write_error(const fs::path& part, int err) {
+    // the folder, not the file: the user fixes the folder, and a file name says nothing to them
+    return "cannot write to " + part.parent_path().string() + (err ? ": " + std::string(std::strerror(err)) : "");
+}
 
 fs::path mark_of(const fs::path& file) {
     fs::path p = file;
@@ -112,20 +150,37 @@ bool should_discard_part(uint64_t have, const update::FetchResult& r) {
     return !r.ok && have > 0 && (r.range_rejected || r.status == 200 || r.status == 416);
 }
 
+// The error text of a finished transfer, empty when the file is complete; sets the kind of a failure
+std::string transfer_error(const update::FetchResult& r, bool written, int write_errno, const fs::path& part,
+                           Totals& tot) {
+    tot.status = r.status >= 400 ? r.status : 0;  // a 200 that broke off is a lost connection, not an HTTP error
+    if (!r.ok && is_gate_status(r.status)) return tot.kind = FailureKind::Gated, kGatedMark + std::to_string(r.status);
+    if (!r.ok && write_errno) return tot.kind = failure_of_errno(write_errno), write_error(part, write_errno);
+    if (!r.ok) return tot.kind = retry_can_work(tot.status) ? FailureKind::Network : FailureKind::Other, r.error;
+    if (written) return "";
+    return tot.kind = failure_of_errno(write_errno), write_error(part, write_errno);
+}
+
 // Reads from `have` on into the .part file; returns an error text, empty when the file is complete
 std::string download_rest(const ModelSource& src, const std::string& url, const fs::path& part, const ModelFile& f,
-                          const LineFn& out, const Totals& tot) {
+                          const LineFn& out, Totals& tot) {
     std::error_code ec;
     uint64_t have = part_file_size(part);
     if (have > f.size) fs::remove(part, ec), have = 0;
     if (have == f.size) return "";
+    errno = 0;
     std::ofstream file(part, std::ios::binary | std::ios::app);
-    if (!file) return "cannot write " + part.string();
+    if (!file) return tot.kind = failure_of_errno(errno), write_error(part, errno);
     update::FetchRequest req{url, 0, f.size - have, kTransferSeconds, have, src.token};
-    int shown = -1;
+    int shown = -1, write_errno = 0;
     const auto r = update::fetch(
         src.fetch, req,
-        [&](const char* d, size_t n) { return static_cast<bool>(file.write(d, static_cast<std::streamsize>(n))); },
+        [&](const char* d, size_t n) {
+            errno = 0;
+            const bool ok = static_cast<bool>(file.write(d, static_cast<std::streamsize>(n)));
+            if (!ok) write_errno = errno;  // ENOSPC on a full drive: the only place that still knows
+            return ok;
+        },
         [&](uint64_t so_far) {
             report_progress({Phase::Download, tot.dl_base + have + so_far, tot.dl_total});
             const int pct = static_cast<int>((have + so_far) * 50 / f.size);  // a line per 2 %
@@ -134,8 +189,10 @@ std::string download_rest(const ModelSource& src, const std::string& url, const 
             out(std::format("  {}: {} / {}", tot.label, size_text(static_cast<double>(have + so_far)),
                             size_text(static_cast<double>(f.size))));
         });
+    errno = 0;
     file.flush();
     const bool write_ok = static_cast<bool>(file);
+    if (!write_ok && !write_errno) write_errno = errno;  // a full drive often shows only when the buffer is written
     file.close();
     if (should_discard_part(have, r)) {
         // Server rejected Range (200 full body, 416 Range Not Satisfiable, or mismatched Content-Range): drop the stale
@@ -143,9 +200,7 @@ std::string download_rest(const ModelSource& src, const std::string& url, const 
         std::error_code rm_ec;
         fs::remove(part, rm_ec);
     }
-    if (!r.ok && is_gate_status(r.status)) return kGatedMark + std::to_string(r.status);
-    if (!r.ok) return r.error;
-    return write_ok && !file.fail() ? "" : "cannot write " + part.string();
+    return transfer_error(r, write_ok && !file.fail(), write_errno, part, tot);
 }
 
 // What the lines of the log and the errors call a file: the model by its name, not the file on disk
@@ -181,16 +236,18 @@ std::string fetch_file(const CatalogEntry& e, const ModelFile& f, const fs::path
     tot.dl_base += f.size;
     if (!verify_and_mark(part, part, f, out, tot)) {
         fs::remove(part, ec);
+        tot.kind = FailureKind::HashMismatch;
         return tot.label + ": size or SHA-256 does not match the pinned revision (the partial file was removed)";
     }
     fs::rename(part, dest, ec);
-    if (ec) return tot.label + ": " + ec.message();
+    if (ec) return tot.kind = failure_of(ec), tot.label + ": " + ec.message();
     fs::rename(mark_of(part), mark_of(dest), ec);  // the mark was made for the .part name; same file, same bytes
-    return ec ? tot.label + ": " + ec.message() : "";
+    return ec ? (tot.kind = failure_of(ec), tot.label + ": " + ec.message()) : "";
 }
 
 std::string link_file(const ModelFile& f, const fs::path& src, const fs::path& dest, const LineFn& out, Totals& tot) {
-    if (!verify_and_mark(src, dest, f, out, tot)) return src.string() + ": does not match the pinned revision";
+    if (!verify_and_mark(src, dest, f, out, tot))
+        return tot.kind = FailureKind::HashMismatch, src.string() + ": does not match the pinned revision";
     std::error_code ec;
     fs::remove(dest, ec);
     const fs::path real = fs::canonical(src);
@@ -204,7 +261,7 @@ std::string link_file(const ModelFile& f, const fs::path& src, const fs::path& d
 #else
     fs::create_symlink(real, dest, ec);
 #endif
-    if (ec) return dest.string() + ": " + ec.message();
+    if (ec) return tot.kind = failure_of(ec), dest.string() + ": " + ec.message();
     out("linked  " + tot.label + " -> " + real.string());
     return "";
 }
@@ -293,19 +350,71 @@ bool file_marked_verified(const fs::path& file, const ModelFile& want) {
     return !got.is_discarded() && got == mark_value(resolved, want);
 }
 
-std::string fetch_model(const CatalogEntry& e, const std::string& models_dir, const ModelSource& src,
-                        const std::string& from_dir, const LineFn& out) {
-    if (!pinned(e)) return e.id + ": not published yet (no pinned repository and revision in this installer)";
-    if (const std::string refused = policy_gate(e, use_policy_of(e), models_dir, src); !refused.empty()) return refused;
+uint64_t bytes_on_disk(const CatalogEntry& e, const std::string& models_dir) {
     const fs::path dir = model_dir(models_dir, e);
     std::error_code ec;
+    uint64_t sum = 0;
+    for (const ModelFile& f : e.files) {
+        fs::path part = dir / f.name();
+        part += ".part";
+        const fs::path done = dir / f.name();
+        if (fs::is_regular_file(done, ec)) sum += fs::file_size(done, ec);
+        sum += part_file_size(part);
+    }
+    return sum;
+}
+
+FailureKind failure_of_errno(int err) {
+    if (err == ENOSPC || err == EFBIG
+#ifdef EDQUOT
+        || err == EDQUOT
+#endif
+    )
+        return FailureKind::DiskFull;
+    if (err == EACCES || err == EPERM || err == EROFS) return FailureKind::NoPermission;
+    return FailureKind::Other;
+}
+
+namespace {
+
+// A refusal of ours: the sentence is plain already, the log and the page say the same
+FetchOutcome refusal(const std::string& text, FailureKind kind) { return {text, kind, text}; }
+
+// What stops a fetch before the first byte: not published, refused by its terms, a folder that cannot be made, a
+// drive that cannot hold the rest. The empty outcome means: go on.
+FetchOutcome refusal_before_download(const CatalogEntry& e, const std::string& models_dir, const ModelSource& src,
+                                     const fs::path& dir) {
+    if (!pinned(e))
+        return refusal(e.id + ": not published yet (no pinned repository and revision in this installer)",
+                       FailureKind::Other);
+    if (const std::string refused = policy_gate(e, use_policy_of(e), models_dir, src); !refused.empty())
+        return refusal(refused, FailureKind::Other);
+    std::error_code ec;
     fs::create_directories(dir, ec);
-    if (ec) return dir.string() + ": " + ec.message();
+    if (ec)
+        return {dir.string() + ": " + ec.message(), failure_of(ec),
+                failure_sentence(failure_of(ec), 0, dir.string(), "")};
     const uint64_t need = missing_bytes(e, dir);
-    const fs::space_info sp = fs::space(dir, ec);
-    if (!ec && sp.available < need + kBufferBytes)  // the buffer stays free: a full drive must never happen
-        return std::format("not enough free space in {}: {} needed, and {} must stay free", dir.string(),
-                           size_text(static_cast<double>(need)), size_text(static_cast<double>(kBufferBytes)));
+    int64_t available = -1;
+    if (src.free_bytes) {
+        available = src.free_bytes(dir);
+    } else if (const fs::space_info sp = fs::space(dir, ec); !ec) {
+        available = static_cast<int64_t>(sp.available);
+    }
+    if (available >= 0 && static_cast<uint64_t>(available) < need + kBufferBytes)  // a full drive must never happen
+        return refusal(std::format("Not enough free space in {}: {} needed, and {} must stay free.", dir.string(),
+                                   size_text(static_cast<double>(need)), size_text(static_cast<double>(kBufferBytes))),
+                       FailureKind::DiskFull);
+    return {};
+}
+
+}  // namespace
+
+FetchOutcome fetch_model_outcome(const CatalogEntry& e, const std::string& models_dir, const ModelSource& src,
+                                 const std::string& from_dir, const LineFn& out) {
+    const fs::path dir = model_dir(models_dir, e);
+    if (FetchOutcome refused = refusal_before_download(e, models_dir, src, dir); !refused.error.empty()) return refused;
+    std::error_code ec;
     store_licence(e, dir, src, licence_of(e), out);  // first: the licence is on disk before the first byte of a model
     Totals tot = totals_of(e, dir, from_dir);
     for (const ModelFile& f : e.files) {
@@ -319,11 +428,25 @@ std::string fetch_model(const CatalogEntry& e, const std::string& models_dir, co
         // an existing download may carry the name on disk or the name in its repository
         fs::path from = fs::path(from_dir) / f.name();
         if (!fs::exists(from, ec)) from = fs::path(from_dir) / f.source_name();
+        tot.kind = FailureKind::Other;
         const std::string err = !from_dir.empty() && fs::exists(from, ec) ? link_file(f, from, dest, out, tot)
                                                                           : fetch_file(e, f, dir, src, out, tot);
-        if (!err.empty()) return err;
+        if (!err.empty()) return {err, tot.kind, failure_sentence(tot.kind, tot.status, dir.string(), err)};
     }
-    return "";
+    return {};
+}
+
+int fetch_model_step(const CatalogEntry& e, const std::string& models_dir, const ModelSource& src,
+                     const std::string& from_dir, const LineFn& out, StepFailure& failure) {
+    const FetchOutcome r = fetch_model_outcome(e, models_dir, src, from_dir, out);
+    failure = {r.kind, r.plain};
+    if (!r.error.empty()) out("Failed: " + r.error);
+    return r.error.empty() ? 0 : 1;
+}
+
+std::string fetch_model(const CatalogEntry& e, const std::string& models_dir, const ModelSource& src,
+                        const std::string& from_dir, const LineFn& out) {
+    return fetch_model_outcome(e, models_dir, src, from_dir, out).error;
 }
 
 }  // namespace tona::install

@@ -8,7 +8,6 @@ Settings left as they were.
    installed, so it cannot install a signed release. Run `just install`
    first and then `tona setup`, or download tona-install from the release
    page.
-   Step failed (status 1).
 ·  Command tona in ~/.local/bin
 ·  API key
 ·  Download and verify: Ornith 1.5 35B · 21.7 GB
@@ -18,6 +17,7 @@ Settings left as they were.
 ·  Settings for the command tona
 ·  Write the service (no autostart: tona start)
 ·  Desktop app launcher (tona)
+
 
 
 
