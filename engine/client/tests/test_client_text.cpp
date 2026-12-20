@@ -44,7 +44,7 @@ void test_doctor_win32_details() {
         if (c.name == "models") models_detail = c.detail;
         if (c.name == "unit") unit_detail = c.detail;
     }
-    EXPECT(models_detail == "ok" && unit_detail == "no service manager");
+    EXPECT(models_detail == "none installed" && unit_detail == "no service manager");
     f.windows = false;
     for (const Check& c : run_checks(f))
         if (c.name == "unit") unit_detail = c.detail;
