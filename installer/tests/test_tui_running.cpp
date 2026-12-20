@@ -41,6 +41,7 @@ Run run_setup(const std::string& conf_text, int server_port, const std::function
     if (!conf_text.empty()) {  // what make_start does with an existing file
         std::ofstream(t.conf_file) << conf_text;
         st.had_conf = true;
+        st.conf_models = true;
         st.settings = in::load(t.conf_file, st.settings);
         st.selection = in::selection_from_settings(st.settings, st.match.budget);
     }
@@ -104,8 +105,8 @@ void test_busy_card_is_not_ok_beside_a_too_small_vram_limit() {
     h.gpus[0].vram_used = static_cast<int64_t>(16.7e9);  // other programs hold the card
     Session s(h);
     SEE(s, "Your machine");
-    SEE(s, "VRAM limit");
-    SEE(s, "too small");
+    SEE(s, "The graphics card is in use by another program");
+    NOT_SEE(s, "VRAM limit");
     SEE(s, "0.4 GB free now");
     NOT_SEE(s, "tona leaves it room");
     const std::string text = s.screen();
