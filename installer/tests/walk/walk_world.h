@@ -32,17 +32,18 @@ inline constexpr const char* kTermsPage =
 
 // What the network does for the release and the model download
 enum class Net {
-    Ok,               // the release installs, the models are not fetched (the step reports and succeeds)
-    NotFound,         // the release page answers 404
-    Down,             // nothing listens on the address
-    Slow,             // the server answers after the read timeout
-    BadSignature,     // the manifest is signed with a key this build does not trust
-    WrongAsset,       // a file of the release has the right size and other bytes
-    ModelBytes,       // the model file has other bytes than the catalog says
-    ModelCut,         // the model download breaks half way; a second try gets all of it
-    ModelUnwritable,  // the folder of the model cannot be written (what a full disk looks like)
-    ModelGated,       // the hub asks for the user's own acceptance (401)
-    DevBuild,         // this build of setup has no release to install (a checkout)
+    Ok,            // the release installs, the models are not fetched (the step reports and succeeds)
+    NotFound,      // the release page answers 404
+    Down,          // nothing listens on the address
+    Slow,          // the server answers after the read timeout
+    BadSignature,  // the manifest is signed with a key this build does not trust
+    WrongAsset,    // a file of the release has the right size and other bytes
+    ModelBytes,    // the model file has other bytes than the catalog says
+    ModelCut,      // the model download breaks half way; a second try gets all of it
+    ModelDenied,   // the folder of the model cannot be written (no permission)
+    ModelFull,     // the drive has too little free space for the model
+    ModelGated,    // the hub asks for the user's own acceptance (401)
+    DevBuild,      // this build of setup has no release to install (a checkout)
 };
 
 // What the publishers' terms of a model do: the offer data has no use policy today, so the walker sets one
@@ -91,6 +92,7 @@ public:
     struct Outcome {
         int status = 0;
         std::vector<std::string> lines;
+        in::StepFailure kind;  // what the step reported when it failed
     };
     std::map<std::string, Outcome>& cache() { return cache_; }
     std::string terms_url() const;
@@ -103,7 +105,8 @@ private:
 };
 
 inline bool is_model_fault(Net n) {
-    return n == Net::ModelBytes || n == Net::ModelCut || n == Net::ModelUnwritable || n == Net::ModelGated;
+    return n == Net::ModelBytes || n == Net::ModelCut || n == Net::ModelDenied || n == Net::ModelFull ||
+           n == Net::ModelGated;
 }
 
 // The folder of one rig (home and install root). Its path has the same length on every run, so a path that wraps on a
@@ -155,9 +158,10 @@ public:
 
 private:
     int run_step(const in::Step& st, const in::LineFn& out);
-    int fetch_small(const std::string& id, const in::LineFn& out, int call);
+    int fetch_small(const std::string& id, const in::LineFn& out, int call, in::StepFailure& kind);
     std::string update_platform() const;
-    int cached_step(const std::string& key, const in::LineFn& out, const std::function<int(const in::LineFn&)>& run);
+    int cached_step(const std::string& key, const in::LineFn& out, const std::function<int(const in::LineFn&)>& run,
+                    in::StepFailure& kind);
 
     World& world_;
     in::Hardware hw_;
@@ -168,6 +172,7 @@ private:
     in::Progress progress_{in::Phase::Download, 12'300'000'000, 21'700'000'000};
     std::string fault_model_;
     bool hold_ = false;
+    std::atomic<bool> drive_full_ = false;  // ModelFull: the drive reports 1 GB free once the model failed
     int model_calls_ = 0;
 };
 

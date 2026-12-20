@@ -173,9 +173,18 @@ void Wizard::run_install_steps() {
             dl_base_ += dl_step_total_, dl_step_total_ = 0;
         }
         if (result_ != 0) {
-            // a step that ran inside the installer has a description of what it does, not a command to repeat
-            log_line(plan_[i].action ? std::format("Step failed (status {}).", result_.load())
-                                     : std::format("Step failed (status {}): {}", result_.load(), plan_[i].cmd));
+            // A command is named so that the user can repeat it. A step that ran inside the installer has said why it
+            // failed; only a silent one needs the line.
+            bool silent;
+            {
+                std::lock_guard lk(log_mu_);
+                silent = step_out_.empty();
+            }
+            if (!plan_[i].action)
+                log_line(std::format("Step failed (status {}): {}", result_.load(), plan_[i].cmd));
+            else if (silent)
+                log_line(std::format("Step failed (status {}).", result_.load()));
+            failure_ = plan_[i].failure ? plan_[i].failure->kind : FailureKind::Other;
             fetch_failed_ = plan_[i].title.starts_with("Fetch and verify");
         }
     }
@@ -199,7 +208,7 @@ void Wizard::start_install() {
 }
 
 // The lines under a step: its progress while it runs, its whole error when it failed. Called with log_mu_ held.
-Elements Wizard::step_detail(StepState st) {
+Elements Wizard::step_detail(StepState st, size_t last_lines) {
     constexpr int kMark = 3;
     Elements l;
     if (st == StepState::Running && has_progress_) {
@@ -210,7 +219,7 @@ Elements Wizard::step_detail(StepState st) {
         l.push_back(ui::dim(ui::pad("", kMark) + progress_text(progress_, meters_[static_cast<int>(progress_.phase)])));
     } else if (st == StepState::Failed) {
         // The whole error, wrapped: the cause and the command to fix it must not be cut at the screen edge
-        for (size_t k = step_out_.size() > 4 ? step_out_.size() - 4 : 0; k < step_out_.size(); k++)
+        for (size_t k = step_out_.size() > last_lines ? step_out_.size() - last_lines : 0; k < step_out_.size(); k++)
             for (const std::string& w : ui::wrap_lines(step_out_[k], 72)) l.push_back(ui::bad(ui::pad("", kMark) + w));
     } else if (st == StepState::Running && !log_.empty()) {
         l.push_back(ui::dim(ui::pad("", kMark) + ui::fit(log_.back(), 66)));
@@ -240,7 +249,13 @@ Elements Wizard::step_row(size_t i) {
         else
             l.push_back(ui::dim(prefix + text[k]));
     }
-    for (Element& e : step_detail(st)) l.push_back(std::move(e));
+    // A failed download says why in one plain sentence; the raw text and the progress lines are in the log (l)
+    const bool plain = st == StepState::Failed && plan_[i].failure && !plan_[i].failure->plain.empty();
+    if (plain) {
+        for (const std::string& w : ui::wrap_lines(plan_[i].failure->plain, 72)) l.push_back(ui::bad("   " + w));
+    } else {
+        for (Element& e : step_detail(st, 4)) l.push_back(std::move(e));
+    }
     return l;
 }
 

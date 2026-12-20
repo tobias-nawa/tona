@@ -30,7 +30,7 @@ void test_log_view_text() {
     NOT_SEE(s, "…");
     NOT_SEE(s, "see the log");
     SEE(s, "n.minisig): server answered");  // the long address is wrapped at the edge, not cut
-    SEE(s, "and nothing more");
+    SEE(s, "nothing more");
 }
 
 // The advice under a stopped installation fits the step that failed

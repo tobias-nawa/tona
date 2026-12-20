@@ -71,6 +71,23 @@ Element key_hints(const std::vector<KeyHint>& hints) {
     }
     return hbox(std::move(parts));
 }
+namespace {
+
+// The head of a word that is wider than a line: what fits, ended after a slash when the line has one, so that a path
+// breaks between names and not in the middle of one
+std::string head_of_long_word(const std::string& word, int width) {
+    std::string cut;
+    int used = 0;
+    for (const std::string& g : Utf8ToGlyphs(word)) {
+        if (used + string_width(g) > width) break;
+        cut += g, used += string_width(g);
+    }
+    if (const size_t slash = cut.rfind('/'); slash != std::string::npos && slash > 0) cut.resize(slash + 1);
+    return cut;
+}
+
+}  // namespace
+
 std::vector<std::string> wrap_lines(const std::string& s, int width) {
     std::vector<std::string> out;
     std::string line;
@@ -79,14 +96,9 @@ std::vector<std::string> wrap_lines(const std::string& s, int width) {
         const size_t sp = s.find(' ', from);
         std::string word = s.substr(from, sp == std::string::npos ? std::string::npos : sp - from);
         if (!line.empty() && string_width(line) + 1 + string_width(word) > width) out.push_back(line), line.clear();
-        // a word wider than a line (a long path) is cut, so that no text runs off the screen
+        // a word wider than a line is cut, so that no text runs off the screen
         while (string_width(word) > width) {
-            std::string cut;
-            int used = 0;
-            for (const std::string& g : Utf8ToGlyphs(word)) {
-                if (used + string_width(g) > width) break;
-                cut += g, used += string_width(g);
-            }
+            const std::string cut = head_of_long_word(word, width);
             if (!line.empty()) out.push_back(line), line.clear();
             out.push_back(cut);
             word = word.substr(cut.size());

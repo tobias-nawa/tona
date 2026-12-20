@@ -1,19 +1,19 @@
 Set up tona                                                                                            tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Here we go
 Download failed
+Step 4 of 10 failed
 ✗  Download and verify: Ornith 1.5 35B · 21.7 GB
-   Ornith 1.5 35B: 0.0 GB / 0.0 GB
-   verifying SHA-256 of Ornith 1.5 35B
-   Failed: Ornith 1.5 35B: size or SHA-256 does not match the pinned
-   revision (the partial file was removed)
-   Step failed (status 1).
-What is there stays and is verified.
+   The file does not match the published checksum.
+The file did not match and was removed; the next try starts from the beginning.
 
 What you can do
-▸ Resume
+▸ Download again
   Quit; the next tona setup goes on
 Same from a shell: tona setup --models ornith-1.5-35b-a3b --yes
+
+
+
+
 
 
 

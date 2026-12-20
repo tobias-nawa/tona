@@ -248,7 +248,8 @@ Element Wizard::keys_element() {
 
 // The installation thread cannot touch the view; the screen follows its flag here
 void Wizard::sync_view() {
-    if (fetch_failed_ && finished_ && page_ == Page::Review && view_ == View::Pages) view_ = View::Failed, cursor_ = 0;
+    if (fetch_failed_ && finished_ && page_ == Page::Review && view_ == View::Pages)
+        view_ = View::Failed, enter_failed();
 }
 
 Element Wizard::render() {
