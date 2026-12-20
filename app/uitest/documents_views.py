@@ -324,7 +324,6 @@ def test_document_card_reason(env) -> None:
         "scan card names the vision model",
     )
     _check_reason_fits(page, "receipt photo", f"documents-reason-scan-{env.tag}")
-    page.screenshot(path=f"work/shots/documents-reason-{env.tag}.png")
     assert_wcag_contrast(page, f"documents-reason-light-{env.tag}")
     page.emulate_media(color_scheme="dark")
     settle()
