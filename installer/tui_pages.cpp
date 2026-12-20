@@ -27,14 +27,6 @@ Element machine_row(const std::string& label, const std::string& value, const st
     return hbox({ui::plain(ui::pad(label, 16) + ui::pad(value, 46)), ok ? ui::good(" " + mark) : ui::bad(" " + mark)});
 }
 
-// "Models" and a list that wraps under its own text, not under the label: a long list is never cut at the edge
-Elements labeled_rows(const std::string& label, const std::string& text) {
-    Elements rows;
-    const std::vector<std::string> lines = ui::wrap_lines(text, 78 - 16);
-    for (size_t i = 0; i < lines.size(); i++) rows.push_back(ui::plain(ui::pad(i == 0 ? label : "", 16) + lines[i]));
-    return rows;
-}
-
 const Gpu* shown_gpu(const Hardware& h, const Module* module) {
     if (module)
         if (const Gpu* picked = module->pick(h)) return picked;
@@ -54,19 +46,6 @@ std::string gpu_label(const Gpu* g) {
 std::string gpu_text(const Gpu* g) {
     if (!g) return "none found";
     return std::format("{} · {:.0f} GB", gpu_label(g), nominal_vram_gb(g->vram_total));
-}
-
-std::string model_names_of(const HwBudget& budget) {
-    std::vector<std::string> seen;
-    std::string out;
-    for (const offer::Task& t : offer::tasks()) {
-        for (const std::string& id : fitting_models(t.id, budget)) {
-            if (contains(seen, id)) continue;
-            seen.push_back(id);
-            if (const offer::ModelCard* c = offer::model_card(id)) out += (out.empty() ? "" : ", ") + c->name;
-        }
-    }
-    return out;
 }
 
 void append_spoken_chips(Elements& l, const Selection& sel, bool expanded, int cursor, int max_w) {
@@ -124,7 +103,8 @@ Elements Wizard::machine_rows() {
     Elements l;
     l.push_back(machine_row("Graphics card", gpu_text(g), gpu_ok ? "ok" : "not supported", gpu_ok));
     l.push_back(machine_row("Processor", std::format("{} · {} {}", h.cpu, h.cores, "cores"), "ok", true));
-    l.push_back(machine_row("Memory", std::format("{:.0f} GB", nominal_ram_gb(h)), "ok", true));
+    const bool ram_ok = enough_ram(h);
+    l.push_back(machine_row("Memory", std::format("{:.0f} GB", nominal_ram_gb(h)), ram_ok ? "ok" : "low", ram_ok));
     l.push_back(machine_row(
         "Free disk", size_text(static_cast<double>(h.disk_free)) + " under " + ui::short_path(models_dir_of(target_)),
         disk_ok ? "ok" : "low", disk_ok));
@@ -174,8 +154,12 @@ Element Wizard::hardware_strip() const {
     const std::string summary =
         h.os == "macos" ? std::format("{} · {:.0f} GB unified", gpu_label(g), nominal_ram_gb(h))
                         : std::format("{} ({:.0f} GB VRAM) · {:.0f} GB RAM", gpu_label(g), vram_gb, nominal_ram_gb(h));
-    const int max_w = std::max(10, cols_ - 4);
-    return hbox({show_machine_ ? ui::warn("! ") : ui::good("✓ "), ui::plain(ui::fit(summary, max_w))});
+    // A "!" says there is something to check; the words say where it stands
+    const std::string why = " · Esc: what to check";
+    const int max_w = std::max(10, cols_ - 4 - (show_machine_ ? string_width(why) : 0));
+    Elements cells = {show_machine_ ? ui::warn("! ") : ui::good("✓ "), ui::plain(ui::fit(summary, max_w))};
+    if (show_machine_) cells.push_back(ui::dim(why));
+    return hbox(std::move(cells));
 }
 
 Element Wizard::machine_body() {
@@ -185,11 +169,8 @@ Element Wizard::machine_body() {
     if (const offer::HwClass* c = offer::find_hw_class(st_.match.cls)) {
         l.push_back(
             hbox({ui::plain(ui::pad("Your class", 16)), ui::title(class_title(*c, st_.match.exact, h.os == "macos"))}));
-        for (Element& r : labeled_rows("Models", model_names_of(st_.match.budget))) l.push_back(std::move(r));
     } else if (st_.match.no_gpu) {
         l.push_back(hbox({ui::plain(ui::pad("Your class", 16)), ui::title("none, no GPU with a known memory size")}));
-    } else if (const std::string names = model_names_of(st_.match.budget); !names.empty()) {
-        for (Element& r : labeled_rows("Models", names)) l.push_back(std::move(r));
     }
     l.push_back(ui::blank());
     if (st_.unfinished) l.push_back(ui::warn(kUnfinishedNote));
@@ -198,6 +179,8 @@ Element Wizard::machine_body() {
     for (const Note& n : st_.module ? st_.module->check(h, s()) : std::vector<Note>{})
         for (const std::string& line : ui::wrap_lines((n.warn ? "! " : "· ") + n.text, std::max(60, cols_ - 2)))
             l.push_back(n.warn ? ui::bad(line) : ui::warn(line));
+    if (!message_.empty())
+        for (const std::string& line : ui::wrap_lines(message_, std::max(40, cols_ - 2))) l.push_back(ui::bad(line));
     return vbox(l);
 }
 

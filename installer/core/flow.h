@@ -89,6 +89,10 @@ Page prev_page(Page from, const Selection& sel, bool show_machine = false);
 // The 2 setup pages in order (Machine is prepended only when a hardware warning exists)
 std::vector<Page> page_order(const Selection& sel, bool show_machine = false);
 
+// "2 / 3" for `page` in `order`; empty when the page is not in the order (a view of its own, such as the page for a
+// machine without a supported card) or there is only one page, so no header says "3 / 2" or "1 / 1"
+std::string page_counter(Page page, const std::vector<Page>& order);
+
 // The model the server starts with: the first chosen one; empty if none is chosen
 std::string primary_model(const Selection& sel);
 // Default drafter of a model from the catalog (models.toml); hardware-aware overload disables DSpark on <=12 GB CUDA.

@@ -15,6 +15,7 @@
 #include "core/model_memory.h"
 #include "core/module.h"
 #include "core/pkgs.h"
+#include "core/preflight.h"
 #include "core/speed.h"
 #include "core/sys.h"
 
@@ -191,11 +192,10 @@ void check_cpu(const Hardware& h, std::vector<Note>& n) {
 void check_gpu_access(const Hardware& h, std::vector<Note>& n) {
     if (h.os != "linux") return;
     if (h.wsl) {
-        if (!h.dxg_access)
-            n.push_back({true, "no access to /dev/dxg: run wsl --update and install the latest Windows GPU driver"});
+        if (!h.dxg_access) n.push_back({true, std::string("no access to /dev/dxg: ") + kDxgFix});
         return;
     }
-    if (!h.kfd_access) n.push_back({true, "no access to /dev/kfd: add the user to the group render"});
+    if (!h.kfd_access) n.push_back({true, std::string("no access to /dev/kfd: ") + kKfdFix});
 }
 
 void check_experts(const Hardware& h, const Settings& s, const ModelMemoryProfile& mem, std::vector<Note>& n) {
@@ -203,10 +203,10 @@ void check_experts(const Hardware& h, const Settings& s, const ModelMemoryProfil
     const double pin_gb = mem.pin_all_gb();
     if (s.ram_gb < 20)
         n.push_back({false,
-                     "below 20 GB RAM most experts come from the NVMe: much slower (measured "
+                     "below 20 GB RAM the model is read from the drive while it answers: much slower (measured "
                      "from 20 GB)"});
     else if (s.ram_gb < pin_gb)
-        n.push_back({false, std::format("below a RAM limit of ~{:.0f} GB the experts do not fit pinned in RAM: "
+        n.push_back({false, std::format("below a RAM limit of ~{:.0f} GB part of the model is read from the drive: "
                                         "about 40 % slower than from {:.0f} GB",
                                         pin_gb, pin_gb)});
     if (kv_gb(s) > 0.25 * s.ram_gb)

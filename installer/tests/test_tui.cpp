@@ -24,7 +24,8 @@ in::Hardware ref_pc() {
     in::Hardware h;
     h.os = "linux", h.distro = "fedora", h.cpu = "AMD Ryzen 9 9950X", h.cpu_vendor = "AuthenticAMD", h.cpu_family = 26;
     h.avx2 = true, h.avx512 = true, h.avx512_vnni = true;
-    h.cores = 16, h.ram_total = static_cast<int64_t>(64e9), h.ram_avail = static_cast<int64_t>(50e9), h.ram_gbs = 72;
+    h.cores = 16, h.threads = 32, h.ram_total = static_cast<int64_t>(64e9), h.ram_avail = static_cast<int64_t>(50e9),
+    h.ram_gbs = 72;
     h.kfd_access = true, h.disk_free = static_cast<int64_t>(500e9);
     in::Gpu g;
     g.pci_vendor = 0x1002, g.pci_device = 0x7590, g.vendor = "AMD", g.arch = "gfx1200";

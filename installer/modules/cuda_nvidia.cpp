@@ -14,6 +14,7 @@
 #include "core/model_memory.h"
 #include "core/module.h"
 #include "core/pkgs.h"
+#include "core/preflight.h"
 #include "core/speed.h"
 #include "core/sys.h"
 
@@ -153,8 +154,7 @@ public:
         std::vector<Note> n;
         const Gpu* g = pick(h);
         if (!g) n.push_back({true, "no supported NVIDIA GPU (RTX 30 / 40 / 50 series) found"});
-        if (h.wsl && !h.dxg_access)
-            n.push_back({true, "no access to /dev/dxg: run wsl --update and install the latest Windows GPU driver"});
+        if (h.wsl && !h.dxg_access) n.push_back({true, std::string("no access to /dev/dxg: ") + kDxgFix});
         if (!h.avx2) n.push_back({true, "this CPU has no AVX2 (x86-64-v3 required): " + h.cpu});
         const auto& mem = model_memory_of(s);
         const double need = std::min(kMinVramGb + std::max(0, s.seqs - 1) * mem.vram_seq_gb, mem.vram_min_gb(s.seqs));
@@ -162,9 +162,9 @@ public:
             n.push_back(
                 {true, std::format("VRAM limit {:.1f} GB too small, at least {:.1f} GB needed", s.vram_gb, need)});
         if (mem.experts_gb > 0 && s.ram_gb < 20)
-            n.push_back({false, "below 20 GB RAM most experts come from the drive: much slower"});
+            n.push_back({false, "below 20 GB RAM the model is read from the drive while it answers: much slower"});
         else if (mem.experts_gb > 0 && s.ram_gb < mem.pin_all_gb())
-            n.push_back({false, std::format("below a RAM limit of ~{:.0f} GB the experts do not fit pinned in RAM: "
+            n.push_back({false, std::format("below a RAM limit of ~{:.0f} GB part of the model is read from the drive: "
                                             "slower",
                                             mem.pin_all_gb())});
         if (s.ram_gb * GB > h.ram_total - 2 * GB)

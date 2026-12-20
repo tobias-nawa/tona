@@ -4,7 +4,7 @@
 
 ## The two steps
 
-When your hardware is ready, setup opens directly on step 1 with a one-line hardware summary at the top (the hardware screen appears automatically only if a driver or GPU check needs attention):
+When your hardware is ready, setup opens directly on step 1 with a one-line hardware summary at the top (the hardware screen appears automatically only if a driver, memory, disk or port check needs attention; its Memory and Free disk rows say `low` when the preflight line under them has a cross):
 
 | Step | What it asks | Pre-filled |
 |---|---|---|
@@ -139,7 +139,15 @@ keeps, Esc drops. Changing Options recomputes the RAM limit.
 
 ### States
 
-- **No suitable graphics card:** nothing is installed; a processor-only setup is shown, not selectable.
+- **No suitable graphics card:** nothing is installed. The page has no step counter, names the supported cards, links
+  the list in [install.md](../install.md#use-tona) and points to key `b`, a report to send with a new issue. A
+  processor-only setup is not offered.
+- **No access to the graphics card** (Linux, AMD): the hardware page marks `GPU access` with a cross and names the
+  command, `sudo usermod -aG render $USER`, then log out and in again. Enter does not go on there; it says to start
+  `tona setup` again after the step. A low memory or disk row only warns and Enter goes on.
+- **Sizes:** RAM and graphics memory are the nominal sizes of the machine ("16 GB"), the same on the pages and in the
+  report for developers; free space and downloads are decimal GB with one place. On Windows every path is written
+  with backslashes, and a Windows machine counts its physical cores, not its threads.
 - **Too little space:** one sentence everywhere, for example "need 33.6 GB (download 28.6 GB + buffer 5.0 GB), free
   25.0 GB"; the buffer is room for conversations on the SSD. The machine page works out the need from the models
   selected at that moment (the same formula as the model page) and only warns; the model page and the page for too

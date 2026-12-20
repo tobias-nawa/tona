@@ -9,6 +9,7 @@
 #include <cstring>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "core/hw.h"
 #include "core/hw/hw_amd.h"
@@ -34,6 +35,18 @@ void detect_os_win32(Hardware& h) {
     const std::string product = read_reg_str(key, "ProductName");
     const std::string build = read_reg_str(key, "CurrentBuildNumber");
     h.distro_name = parse::win32_os_name(product, build);
+}
+
+// Physical cores from the system. A thread count halved would be wrong without SMT (and on hybrid CPUs); 0: unknown.
+int physical_cores_win32() {
+    DWORD bytes = 0;
+    GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &bytes);
+    if (bytes == 0) return 0;
+    std::vector<unsigned char> buf(bytes);
+    if (!GetLogicalProcessorInformationEx(
+            RelationProcessorCore, reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(buf.data()), &bytes))
+        return 0;
+    return parse::count_core_records(buf.data(), bytes);
 }
 
 void detect_cpu_win32(Hardware& h) {
@@ -68,7 +81,8 @@ void detect_cpu_win32(Hardware& h) {
         h.cpu = trim(brand);
     }
     h.threads = static_cast<int>(std::thread::hardware_concurrency());
-    h.cores = h.threads > 1 ? h.threads / 2 : h.threads;
+    h.cores = physical_cores_win32();
+    if (h.cores <= 0) h.cores = h.threads;  // the system did not answer: never invent an SMT factor
 }
 
 void detect_memory_win32(Hardware& h) {

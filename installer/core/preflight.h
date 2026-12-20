@@ -25,6 +25,11 @@ struct SupportNotice {
 // Plain-language hardware support classification for this machine and matched backend module.
 SupportNotice hardware_support(const Hardware& h, const Module* module, const HwMatch& match);
 
+// What the user does when the GPU cannot be reached. The note of a module, the line on the Machine page and the answer
+// to Enter there say it with the same words.
+inline constexpr const char* kKfdFix = "run sudo usermod -aG render $USER, then log out and in again";
+inline constexpr const char* kDxgFix = "run wsl --update and install the latest Windows GPU driver";
+
 struct PreflightItem {
     std::string label;
     std::string detail;
@@ -50,6 +55,13 @@ std::vector<PreflightItem> preflight_checks(const Hardware& h, const Module* mod
 // True when the free space holds the download and the buffer; nothing to download needs nothing. The machine page marks
 // its row with the same rule as the model page.
 bool enough_disk(const Hardware& h, uint64_t download_bytes);
+
+// True when the installed RAM (as the pages name it) reaches the 16 GB the setup asks for. The Memory row of the
+// Machine page and the preflight use this one rule.
+bool enough_ram(const Hardware& h);
+
+// The fix for a GPU that cannot be reached (kKfdFix, kDxgFix); empty when it can be, or the system has nothing to ask.
+std::string gpu_access_fix(const Hardware& h, const Module* module);
 
 // True when every preflight item passed (used to auto-skip the Machine stop screen).
 bool preflight_all_ok(const std::vector<PreflightItem>& items);

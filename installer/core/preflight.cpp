@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <format>
+#include <optional>
 
 #include "core/describe.h"
 #include "core/report.h"
@@ -44,20 +45,20 @@ PreflightItem gpu_item(const Hardware& h, const Module* module, const SupportNot
     return {"GPU & driver", short_gpu_name(g) + " (" + sup.label + ")", false};
 }
 
-PreflightItem runtime_item(const Hardware& h, const Module* module) {
-    if (h.os == "windows") return {"Runtime", "self-contained Windows runtime", true};
-    if (h.os == "macos") return {"Runtime", "Metal runtime ready", true};
+// The check of the access to the GPU, where the system has one to give: /dev/dxg under WSL2, /dev/kfd for AMD on Linux.
+// Windows and macOS bring their own runtime and there is nothing to ask, so no row says "ready" without a test.
+std::optional<PreflightItem> access_item(const Hardware& h, const Module* module) {
+    if (h.os == "windows" || h.os == "macos") return std::nullopt;
     if (h.wsl) {
-        const std::string detail =
-            h.dxg_access ? "/dev/dxg ready (WSL2 experimental)" : "/dev/dxg missing (run wsl --update)";
-        return {"GPU access", detail, h.dxg_access};
+        const std::string detail = h.dxg_access ? "/dev/dxg ready (WSL2 experimental)" : "/dev/dxg not readable";
+        return PreflightItem{"GPU access", detail, h.dxg_access};
     }
     const bool needs_kfd = module ? module->name().starts_with("hip") : has_discrete_amd_gpu(h);
     if (needs_kfd) {
-        const std::string detail = h.kfd_access ? "/dev/kfd readable" : "/dev/kfd not readable (join render group)";
-        return {"GPU access", detail, h.kfd_access};
+        const std::string detail = h.kfd_access ? "/dev/kfd readable" : "/dev/kfd not readable";
+        return PreflightItem{"GPU access", detail, h.kfd_access};
     }
-    return {"Runtime", "system runtime ready", true};
+    return std::nullopt;
 }
 
 PreflightItem port_item(int port, PortState state) {
@@ -68,58 +69,71 @@ PreflightItem port_item(int port, PortState state) {
 
 SupportNotice hip_support(const Hardware& h, bool pc_mem_ok) {
     if (!pc_mem_ok)
-        return {SupportLevel::Untested, "untested", "AMD HIP backend matches, below 8 GB VRAM / 16 GB RAM."};
-    if (h.wsl) return {SupportLevel::Experimental, "experimental", "AMD Radeon HIP backend on WSL2."};
-    if (h.os == "linux") return {SupportLevel::Supported, "supported", "AMD Radeon HIP backend on Linux."};
-    if (h.os == "windows") return {SupportLevel::Supported, "supported", "AMD Radeon HIP backend on Windows."};
-    return {SupportLevel::Untested, "untested", "AMD HIP backend matches on an untested OS."};
+        return {SupportLevel::Untested, "untested",
+                "AMD Radeon graphics card, with less than 8 GB graphics memory or 16 GB RAM."};
+    if (h.wsl) return {SupportLevel::Experimental, "experimental", "AMD Radeon graphics card on WSL2."};
+    if (h.os == "linux") return {SupportLevel::Supported, "supported", "AMD Radeon graphics card on Linux."};
+    if (h.os == "windows") return {SupportLevel::Supported, "supported", "AMD Radeon graphics card on Windows."};
+    return {SupportLevel::Untested, "untested", "AMD Radeon graphics card on an untested system."};
 }
 
 }  // namespace
 
 SupportNotice hardware_support(const Hardware& h, const Module* module, const HwMatch& match) {
     if (!module)
-        return {SupportLevel::NotSupported, "not supported", "No tested GPU backend matches this machine yet."};
+        return {SupportLevel::NotSupported, "not supported",
+                h.gpus.empty() ? "No graphics card found." : "Tona does not support this graphics card yet."};
     const std::string& name = module->name();
     const bool pc_mem_ok = match.budget.vram_gb >= 7.5 && match.budget.ram_gb >= 15.0;
     const bool mac_mem_ok = match.budget.ram_gb >= 15.0;
     if (name == "hip-gfx1200") return hip_support(h, pc_mem_ok);
     if (name == "metal") {
-        if (mac_mem_ok) return {SupportLevel::Supported, "supported", "Apple Silicon Metal backend."};
-        return {SupportLevel::Untested, "untested", "Apple Silicon backend matches, below 16 GB unified memory."};
+        if (mac_mem_ok) return {SupportLevel::Supported, "supported", "Apple silicon."};
+        return {SupportLevel::Untested, "untested", "Apple silicon with less than 16 GB memory."};
     }
     if (name == "cuda") {
-        if (h.wsl && pc_mem_ok) return {SupportLevel::Experimental, "experimental", "NVIDIA CUDA backend on WSL2."};
-        if (pc_mem_ok) return {SupportLevel::Supported, "supported", "NVIDIA CUDA backend (RTX 30/40/50 series)."};
-        return {SupportLevel::Untested, "untested", "NVIDIA CUDA backend matches, below 8 GB VRAM / 16 GB RAM."};
+        if (h.wsl && pc_mem_ok) return {SupportLevel::Experimental, "experimental", "NVIDIA graphics card on WSL2."};
+        if (pc_mem_ok) return {SupportLevel::Supported, "supported", "NVIDIA graphics card (RTX 30, 40 or 50 series)."};
+        return {SupportLevel::Untested, "untested",
+                "NVIDIA graphics card, with less than 8 GB graphics memory or 16 GB RAM."};
     }
     if (name == "cpu")
-        return {SupportLevel::Experimental, "experimental", "CPU-only backend is experimental and slower than GPU."};
-    return {SupportLevel::Untested, "untested", "This hardware backend is untested."};
+        return {SupportLevel::Experimental, "experimental",
+                "CPU only, which is experimental and slower than a graphics card."};
+    return {SupportLevel::Untested, "untested", "This hardware is untested."};
 }
 
 bool enough_disk(const Hardware& h, uint64_t download_bytes) {
     return download_bytes == 0 || static_cast<uint64_t>(std::max<int64_t>(0, h.disk_free)) >= disk_need(download_bytes);
 }
 
+std::string gpu_access_fix(const Hardware& h, const Module* module) {
+    const std::optional<PreflightItem> item = access_item(h, module);
+    if (!item || item->ok) return "";
+    return h.wsl ? kDxgFix : kKfdFix;
+}
+
+bool enough_ram(const Hardware& h) { return nominal_ram_gb(h) >= kMinRamGb; }
+
 std::vector<PreflightItem> preflight_checks(const PreflightInput& in) {
     if (!in.hw) return {};
     const Hardware& h = *in.hw;
     const SupportNotice sup = hardware_support(h, in.module, in.match);
     const double ram_gb = nominal_ram_gb(h);
-    const bool ram_ok = ram_gb >= kMinRamGb;
+    const bool ram_ok = enough_ram(h);
     const bool disk_ok = enough_disk(h, in.download_bytes);
     const uint64_t free_bytes = static_cast<uint64_t>(std::max<int64_t>(0, h.disk_free));
-    return {
+    std::vector<PreflightItem> items = {
         gpu_item(h, in.module, sup),
         {"Memory", ram_ok ? std::format("{:.0f} GB RAM", ram_gb) : std::format("{:.0f} GB RAM (16 GB+ needed)", ram_gb),
          ram_ok},
         {"Free disk",
          disk_ok ? size_text(static_cast<double>(free_bytes)) + " free" : disk_need_text(in.download_bytes, free_bytes),
          disk_ok},
-        runtime_item(h, in.module),
-        port_item(in.port, in.port_state),
     };
+    if (const std::optional<PreflightItem> access = access_item(h, in.module)) items.push_back(*access);
+    items.push_back(port_item(in.port, in.port_state));
+    return items;
 }
 
 std::vector<PreflightItem> preflight_checks(const Hardware& h, const Module* module, const HwMatch& match, int port,

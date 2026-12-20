@@ -113,10 +113,7 @@ Element spread_good(const std::string& left, const std::string& right, int width
     return hbox({title(pad(left, width - string_width(right))), good(right)});
 }
 
-std::string short_path(const std::string& p) {
-    const std::string h = home();
-    return !h.empty() && p.starts_with(h) ? "~" + p.substr(h.size()) : p;
-}
+std::string short_path(const std::string& p) { return install::short_path(p); }
 
 std::string fit(const std::string& s, int width) {
     if (string_width(s) <= width) return s;
