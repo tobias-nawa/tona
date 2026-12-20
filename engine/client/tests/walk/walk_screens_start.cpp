@@ -43,7 +43,7 @@ UiState update_state(const World& w, const std::string& what) {
     if (what == "checking") u.checking = true;
     if (what == "downloading") u.downloading = true, u.fraction = 0.42, u.download_mb = 310;
     if (what == "ready" || what == "security") u.available = true, u.security = what == "security", u.download_mb = 310;
-    if (what == "failed") u.failed = true, u.message = "update check: server answered HTTP 404";
+    if (what == "failed") u.failed = true, u.message = "No update information found.";
     return s;
 }
 
@@ -97,7 +97,7 @@ std::vector<Screen> update_screens() {
         {"start/update-failed",
          [](const World& w) { return update_state(w, "failed"); },
          true,
-         {"update check", "404"}},
+         {"No update information found."}},
     };
 }
 

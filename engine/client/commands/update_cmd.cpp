@@ -102,7 +102,11 @@ int run_update(update::Updater& u, const std::vector<std::string>& args, Io& io,
     u.check_now();
     wait_idle(u, poll);
     const UpdateView v = u.view();
-    if (v.failed) return *io.err << "tona: " << v.message << "\n", kExitFailed;
+    if (v.failed) {
+        *io.err << "tona: " << v.message << "\n";
+        if (!v.detail.empty()) *io.err << "  " << v.detail << "\n";
+        return kExitFailed;
+    }
     if (!v.available) return *io.out << "Up to date\n", kExitOk;
     *io.out << std::format("Version {} is available, {} MB{}\n", v.version, v.download_bytes / 1000000,
                            v.security ? " (security update)" : "")

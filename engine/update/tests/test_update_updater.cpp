@@ -98,7 +98,9 @@ void test_no_stable_release_yet() {
     const up::UpdateView candidate = check("1.0.0-rc.4");
     EXPECT(!candidate.failed && !candidate.available && candidate.message == "No stable release yet");
     const up::UpdateView stable = check("1.0.0");
-    EXPECT(stable.failed && stable.message.contains("signature download failed"));
+    // #1498: the screen reads plainly, the address stays in the detail
+    EXPECT(stable.failed && stable.message == "No update information found." &&
+           stable.detail.contains("signature download failed") && stable.detail.contains("manifest.json.minisig"));
 }
 
 void test_enable_check_install() {

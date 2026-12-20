@@ -145,7 +145,11 @@ void Updater::run_check() {
     view_.phase = Phase::Idle;
     view_.failed = out.kind == CheckOutcome::Kind::Failed;
     view_.available = out.kind == CheckOutcome::Kind::Available;
-    if (view_.failed) view_.message = "update check: " + out.error;
+    view_.detail.clear();
+    if (view_.failed) {
+        view_.message = out.plain.empty() ? "update check: " + out.error : out.plain;
+        if (!out.plain.empty()) view_.detail = out.error;
+    }
     if (out.kind == CheckOutcome::Kind::UpToDate) view_.message = out.note.empty() ? "Up to date" : out.note;
     if (view_.available) {
         available_ = out.release;
