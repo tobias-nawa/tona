@@ -48,7 +48,7 @@ void print_licence(const ModelCard& c, std::ostream& out) {
     const auto row = [&](const char* label, const std::string& text) {
         if (!text.empty()) out << "  " << tr(label) << ": " << text << "\n";
     };
-    out << c.name << ", " << fnum(c.size_gb) << " GB\n";
+    out << c.name << ", " << fdec(c.size_gb) << " GB\n";
     row("ask_licence", c.license_name);
     row("ask_licence_text", c.license_url);
     row("ask_licence_condition", c.license_note);
@@ -60,7 +60,7 @@ bool confirmed(const ModelCard& c, bool yes, bool as_json, Io& io) {
     if (as_json) emit(io, {{"event", "licence"}, {"id", c.id}, {"size_gb", c.size_gb}, {"licence", licence_json(c)}});
     if (yes) return true;
     if (!as_json) print_licence(c, *io.out);
-    if (!as_json && io.ask) return io.ask(fill(tr("get_ask"), c.name, fnum(c.size_gb)));
+    if (!as_json && io.ask) return io.ask(fill(tr("get_ask"), c.name, fdec(c.size_gb)));
     if (!as_json) *io.err << tr("get_need_yes") << "\n";
     return false;
 }
@@ -71,7 +71,7 @@ int run_models_get(std::vector<std::string> args, const Env& env, Services& svc,
     const bool yes = take_flag(args, "--yes"), as_json = take_flag(args, "--json");
     if (args.size() != 1) return usage_error(*io.err, "models", "get expects one model");
     const Offer offer = svc.offer();
-    const std::string id = resolve_model(offer, args[0]);
+    const std::string id = install::resolve_model(args[0]);
     if (id.empty()) return *io.err << fill(tr("use_unknown"), args[0]) << "\n", kExitUsage;
     const install::Settings s = load_settings(env);
     const std::string drafter = install::drafter_entry_id(install::default_drafter(id, s), id);

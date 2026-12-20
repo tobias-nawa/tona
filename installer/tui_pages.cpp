@@ -21,7 +21,6 @@ namespace tona::install {
 
 namespace {
 
-constexpr double GIB = 1073741824.0;
 constexpr const char* kUnfinishedNote = "The last setup did not finish. This one goes on with the same choices.";
 
 Element machine_row(const std::string& label, const std::string& value, const std::string& mark, bool ok) {
@@ -54,7 +53,7 @@ std::string gpu_label(const Gpu* g) {
 
 std::string gpu_text(const Gpu* g) {
     if (!g) return "none found";
-    return std::format("{} · {:.0f} GB", gpu_label(g), std::round(static_cast<double>(g->vram_total) / GIB));
+    return std::format("{} · {:.0f} GB", gpu_label(g), nominal_vram_gb(g->vram_total));
 }
 
 std::string model_names_of(const HwBudget& budget) {
@@ -169,7 +168,7 @@ Elements Wizard::preflight_rows() const {
 Element Wizard::hardware_strip() const {
     const Hardware& h = st_.h;
     const Gpu* g = shown_gpu(h, st_.module);
-    const double vram_gb = g ? std::round(static_cast<double>(g->vram_total) / GIB) : 0.0;
+    const double vram_gb = g ? nominal_vram_gb(g->vram_total) : 0.0;
     const std::string summary =
         h.os == "macos" ? std::format("{} · {:.0f} GB unified", gpu_label(g), nominal_ram_gb(h))
                         : std::format("{} ({:.0f} GB VRAM) · {:.0f} GB RAM", gpu_label(g), vram_gb, nominal_ram_gb(h));

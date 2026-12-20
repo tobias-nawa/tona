@@ -16,6 +16,7 @@
 #include "client/views/term.h"
 #include "client/views/text.h"
 #include "client/views/ui.h"
+#include "core/flow.h"
 #include "core/licence.h"
 #include "core/policy/use_policy.h"
 
@@ -151,12 +152,13 @@ std::string state_word(const ServerView& v, bool start_failed = false) {
     return "running";
 }
 
-json status_json(const Env& env, const ServerView& v, const std::string& model_id, bool start_failed) {
+json status_json(const Env& env, const ServerView& v, const std::string& model_id, const std::string& model_name,
+                 bool start_failed) {
     json conversations = json::array();
     for (const Conversation& c : v.running) conversations.push_back(conversation_json(c));
     return {{"server",
              {{"state", state_word(v, start_failed)}, {"url", env.url()}, {"port", env.port}, {"error", v.error}}},
-            {"model", {{"id", model_id}, {"file", v.model_file}}},
+            {"model", {{"id", model_id}, {"name", model_name}, {"file", v.model_file}}},
             {"conversations", conversations},
             {"decode_tok_s", v.total_tok_s()},
             {"load_fraction", v.load_fraction()},
@@ -173,9 +175,9 @@ json status_json(const Env& env, const ServerView& v, const std::string& model_i
 // Unified memory: Tona's share of the RAM. A graphics memory the server could not read (total -1, no sysfs) gets no
 // line: "-0.0 of -0 GB" said nothing
 std::string memory_line(const Memory& m) {
-    if (m.unified) return fill(tr("cmd_memory_unified"), fdec(m.tona_gpu / 1e9), fdec(m.ram_total / 1e9, 0)) + "\n";
+    if (m.unified) return fill(tr("cmd_memory_unified"), fdec(m.tona_gpu / 1e9), fdec(m.ram_nominal_gb(), 0)) + "\n";
     if (m.vram_total <= 0) return "";
-    return fill(tr("cmd_memory"), fdec(m.vram_used / 1e9), fdec(m.vram_total / 1e9, 0), fnum(m.ram_tona / 1e9)) + "\n";
+    return fill(tr("cmd_memory"), fdec(m.vram_used / 1e9), fdec(m.vram_nominal_gb(), 0), fnum(m.ram_tona / 1e9)) + "\n";
 }
 
 // Same rule as the down page and `tona doctor`: a start error counts only while no server of ours answers
@@ -192,15 +194,19 @@ int cmd_status(std::vector<std::string> args, const Env& env, Services& svc, Io&
     const std::string start_error = failed_start_reason(v, env, shown, svc);
     if (!start_error.empty()) v.error = start_error;
     const std::string id = model_id_of_file(svc.catalog(), v.model_file);
+    const Offer offer = svc.offer();
+    const ModelCard* card = offer.find(id);
     if (as_json) {
-        *io.out << status_json(shown, v, id, !start_error.empty()).dump(2) << "\n";
+        *io.out << status_json(shown, v, id, card ? card->name : std::string(), !start_error.empty()).dump(2) << "\n";
     } else {
         *io.out << tr("cmd_server") << ": "
                 << tr(start_error.empty() ? "cmd_state_" + state_word(v) : "cmd_state_start_failed") << " ("
                 << shown.url() << ")\n";
         if (shown.port != env.port) *io.out << fill(tr("cmd_port_saved"), std::to_string(env.port)) << "\n";
         if (!v.error.empty()) *io.out << tr("cmd_error") << ": " << v.error << "\n";
-        if (v.up && !v.model_file.empty()) *io.out << tr("cmd_model") << ": " << model_stem(v.model_file) << "\n";
+        if (v.up && !v.model_file.empty())
+            *io.out << tr("cmd_model") << ": " << (id.empty() ? model_stem(v.model_file) : model_label(offer, id))
+                    << "\n";
         if (v.loading()) *io.out << tr("cmd_loading") << ": " << fnum(100 * v.load_fraction()) << "%\n";
         if (v.ready) {
             *io.out << tr("cmd_conversations") << ": " << v.conversation_count() << " (" << tr("conv_writes") << " "
@@ -247,8 +253,8 @@ json model_json(const ModelRow& r) {
 
 void print_model_row(const ModelRow& r, std::ostream& out) {
     const ModelCard& c = *r.card;
-    out << (c.id.empty() ? c.name : c.id) << "\t" << tr("row_" + model_state(r)) << "\t"
-        << (c.size_gb > 0 ? fnum(c.size_gb) + " GB" : "") << (c.coming ? c.note : std::string())
+    out << (c.id.empty() ? c.name : c.name + " (" + c.id + ")") << "\t" << tr("row_" + model_state(r)) << "\t"
+        << (c.size_gb > 0 ? fdec(c.size_gb) + " GB" : "") << (c.coming ? c.note : std::string())
         << (c.decode_tok_s_hi > 0 ? "\t" + fnum(c.decode_tok_s) + "-" + fnum(c.decode_tok_s_hi) + " tok/s" : "")
         << "\n";
 }
@@ -272,18 +278,17 @@ int cmd_models(std::vector<std::string> args, const Env& env, Services& svc, Io&
     return kExitOk;
 }
 
-// The id of a model by its id or its name ("coder-iq1_m", "Coder")
-std::string model_id_arg(const Offer& offer, const std::string& arg) {
-    if (const ModelCard* c = offer.find(arg); c && !c->id.empty()) return c->id;
-    if (const ModelCard* c = offer.find_by_name(arg); c && !c->id.empty()) return c->id;
-    return arg;
+// The id of a model by what the user typed: the same names `tona use` and `tona setup --models` take
+std::string model_id_arg(const std::string& arg) {
+    const std::string id = install::resolve_model(arg);
+    return id.empty() ? arg : id;
 }
 
-int cmd_licence(const std::vector<std::string>& args, const Env& env, Services& svc, Io& io) {
+int cmd_licence(const std::vector<std::string>& args, const Env& env, Io& io) {
     if (args.empty() || (args.size() == 1 && (args[0] == "--app" || args[0] == "tona")))
         return *io.out << app_licence_text(env), kExitOk;
     if (args.size() != 1) return usage_error(*io.err, "licence", "expected one model");
-    const install::CatalogEntry* e = install::find_entry(model_id_arg(svc.offer(), args[0]));
+    const install::CatalogEntry* e = install::find_entry(model_id_arg(args[0]));
     if (!e) return *io.err << "tona: unknown model '" << args[0] << "' (tona models lists them)\n", kExitUsage;
     *io.out << top::sanitize_terminal_lines(install::licence_text(env.models_dir, *e));  // text of the model repo
     if (const install::UsePolicy p = install::use_policy_of(*e); !p.url.empty())
@@ -295,7 +300,7 @@ int cmd_licence(const std::vector<std::string>& args, const Env& env, Services& 
 // tona accept: the use policy of a model, shown in full and recorded on a "yes"; without a terminal nothing is accepted
 int cmd_accept(const std::vector<std::string>& args, const Env& env, Services& svc, Io& io) {
     if (args.size() != 1) return usage_error(*io.err, "accept", "expected one model");
-    const std::string id = model_id_arg(svc.offer(), args[0]);
+    const std::string id = model_id_arg(args[0]);
     const install::CatalogEntry* e = install::find_entry(id);
     if (!e) return *io.err << "tona: unknown model '" << args[0] << "' (tona models lists them)\n", kExitUsage;
     const install::UsePolicy policy = install::use_policy_of(*e);
@@ -342,7 +347,7 @@ int run_command(const std::vector<std::string>& args, const Env& env, Services& 
     else if (word == "models")
         rc = cmd_models(rest, env, svc, io);
     else if (word == "licence" || word == "license")
-        rc = cmd_licence(rest, env, svc, io);
+        rc = cmd_licence(rest, env, io);
     else if (word == "accept")
         rc = cmd_accept(rest, env, svc, io);
     else

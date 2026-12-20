@@ -24,12 +24,12 @@ constexpr int kPaneFrom = 110;  // columns from which the detail pane stands bes
 
 double gpu_gb(const Hardware& h, const Module* module) {
     if (module)
-        if (const Gpu* picked = module->pick(h)) return static_cast<double>(picked->vram_total) / 1e9;
+        if (const Gpu* picked = module->pick(h)) return nominal_vram_gb(picked->vram_total);
     const Gpu* best = nullptr;
     for (const Gpu& g : h.gpus)
         if (!g.integrated && (!best || g.vram_total > best->vram_total)) best = &g;
-    if (best) return static_cast<double>(best->vram_total) / 1e9;
-    return h.gpus.empty() ? 0 : static_cast<double>(h.gpus.front().vram_total) / 1e9;
+    if (best) return nominal_vram_gb(best->vram_total);
+    return h.gpus.empty() ? 0 : nominal_vram_gb(h.gpus.front().vram_total);
 }
 
 std::string after_colon(const std::string& part) {

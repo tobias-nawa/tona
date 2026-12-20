@@ -8,6 +8,7 @@
 #include "core/flow.h"
 #include "core/hw.h"
 #include "core/module.h"
+#include "core/space.h"
 
 namespace tona::client {
 
@@ -43,9 +44,16 @@ std::vector<std::string> tasks_of(const offer::ModelCard& m) {
     return out;
 }
 
+// What the model downloads, its drafter included: the figure the setup list, the plan and the download use
+// (install::model_bytes). A card without a catalog entry keeps the size of its pinned files.
+double download_gb(const offer::ModelCard& m) {
+    const uint64_t bytes = install::model_bytes(m.id);
+    return bytes > 0 ? static_cast<double>(bytes) / 1e9 : m.size_gb();
+}
+
 ModelCard card_from(const offer::ModelCard& m) {
     ModelCard c;
-    c.id = m.id, c.name = m.name, c.aliases = m.aliases, c.size_gb = m.size_gb(), c.tasks = tasks_of(m);
+    c.id = m.id, c.name = m.name, c.aliases = m.aliases, c.size_gb = download_gb(m), c.tasks = tasks_of(m);
     for (const offer::Offer& o : offer::offers()) {
         auto& list = o.recommended == m.id ? c.recommended_for : c.alternative_for;
         if ((o.recommended == m.id || o.alternative == m.id) &&
@@ -125,6 +133,11 @@ Offer build_offer() {
     // once per program: the hardware does not change while `tona` runs (the folder only sets where free space is read)
     static const install::Hardware h = install::detect(".");
     return build_offer(&h);
+}
+
+std::string model_label(const Offer& offer, const std::string& id) {
+    const ModelCard* c = offer.find(id);
+    return c && !c->name.empty() ? c->name + " (" + id + ")" : id;
 }
 
 bool card_strong_in(const ModelCard& c, const std::string& language) {

@@ -66,7 +66,7 @@ void test_use_live_switch_and_fallback(const std::string& data_dir) {
     EXPECT(run_command({"use", "ornith"}, env, svc, io) == kExitOk);
     EXPECT(live_calls == std::vector<std::string>{"ornith-1.5-35b-a3b"});
     EXPECT(control.calls.empty());
-    EXPECT(has(out.str(), "Switched to ornith-1.5-35b-a3b live (no server restart)."));
+    EXPECT(has(out.str(), "Switched to Ornith (ornith-1.5-35b-a3b) live (no server restart)."));
     EXPECT(tona::install::read_values(env.conf).contains("TONA_MODEL"));
 
     // Live switch failure returns kExitFailed without restarting
@@ -83,7 +83,7 @@ void test_use_live_switch_and_fallback(const std::string& data_dir) {
     out.str(""), err.str("");
     EXPECT(run_command({"use", "coder-iq1_m", "--yes"}, env, svc, io) == kExitOk);
     EXPECT(control.calls == std::vector<std::string>{"restart"});
-    EXPECT(has(out.str(), "Switched to coder-iq1_m, the server restarts."));
+    EXPECT(has(out.str(), "Switched to Coder (coder-iq1_m), the server restarts."));
 }
 
 void test_live_switch_http_and_server_models() {

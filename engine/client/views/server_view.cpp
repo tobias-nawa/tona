@@ -6,8 +6,17 @@
 #include <cmath>
 
 #include "client/views/term.h"
+#include "core/room.h"
 
 namespace tona::client {
+
+double Memory::ram_nominal_gb() const {
+    return ram_total > 0 ? install::nominal_ram_gb(static_cast<uint64_t>(ram_total)) : 0;
+}
+
+double Memory::vram_nominal_gb() const {
+    return vram_total > 0 ? install::nominal_vram_gb(static_cast<uint64_t>(vram_total)) : 0;
+}
 
 namespace {
 

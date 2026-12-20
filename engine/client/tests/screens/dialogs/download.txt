@@ -4,8 +4,8 @@
  / search              sort recommended ▼                               4 of 11  │                                      
       ┌─ Download Qwen4 35B? ────────────────────────────────────────────┐                                              
       │                                                                  │                                              
-      │ 33 GB from the publisher on Hugging Face. Enter downloads under  │                                              
-      │ the license below.                                               │                                              
+      │ 34.9 GB from the publisher on Hugging Face. Enter downloads      │                                              
+      │ under the license below.                                         │                                              
       │                                                                  │                                              
       │   License    Apache-2.0                                          │                                              
       │   Text       https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main │                                              
@@ -13,7 +13,7 @@
       │                                                                  │                                              
       │ Enter do it   Esc cancel                                         │                                              
       └──────────────────────────────────────────────────────────────────┘                                              
-   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   22.0 GB         know   │ Size       32.9 GB                   
+   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   23.0 GB         know   │ Size       34.9 GB                   
    Documents and images     ████░ open                –                   docs   │ License    Apache-2.0: free for      
                                                                                  │            private and commercial use
                                                                                  │                                      

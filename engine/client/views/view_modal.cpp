@@ -66,11 +66,11 @@ std::string effect_for(const UiState& s) {
             return tr("ask_stop_effect");
         case Ask::Remove: {
             const ModelCard* c = s.offer.find(s.ask_arg);
-            return fill(tr("ask_remove_effect"), fnum(c ? c->size_gb : 0));
+            return fill(tr("ask_remove_effect"), fdec(c ? c->size_gb : 0));
         }
         case Ask::Download: {
             const ModelCard* c = s.offer.find(s.ask_arg);
-            return fill(tr("ask_download_effect"), fnum(c ? c->size_gb : 0));
+            return fill(tr("ask_download_effect"), fdec(c ? c->size_gb : 0));
         }
         case Ask::None:
             break;
@@ -106,11 +106,15 @@ Lines changelog_lines(const std::string& text, size_t max_rows) {
     return rows;
 }
 
-// The figures of the Start page: with its own graphics memory both, on shared memory (Apple silicon) the one figure
-// the model holds there (view_start.cpp, memory_rows)
-std::string close_memory_line(const Memory& m) {
-    if (m.unified) return fill(tr("close_memory_unified"), fnum(m.tona_gpu / 1e9));
-    return fill(tr("close_memory"), fnum(m.vram_used / 1e9), fnum(m.ram_tona / 1e9));
+// What the server holds (its weights and buffers, the main memory of its config) and, apart from it, what is in use on
+// the card as a whole: the rest of the used graphics memory belongs to other programs and stays when the server stops.
+// On shared memory (Apple silicon) the one figure the model holds there (view_start.cpp, memory_rows).
+Lines close_memory_lines(const Memory& m) {
+    if (m.unified) return {fill(tr("close_memory_unified"), fdec(m.tona_gpu / 1e9))};
+    Lines out{fill(tr("close_memory"), fdec(m.tona_gpu / 1e9), fdec(m.ram_tona / 1e9))};
+    if (m.vram_total > 0)
+        out.push_back(fill(tr("close_in_use"), fdec(m.vram_used / 1e9), fdec(m.vram_nominal_gb(), 0)));
+    return out;
 }
 
 bool affects_conversations(Ask ask) { return ask != Ask::Remove && ask != Ask::Download && ask != Ask::None; }
@@ -211,7 +215,9 @@ Lines dialog_policy(const UiState& s) {
 Lines dialog_close(const UiState& s) {
     const std::vector<int> options = close_options(s);
     const int n = (int)running_conversations(s).size();
-    Lines body{"", tr("close_explain"), tr("close_explain2"), close_memory_line(s.server.mem), ""};
+    Lines body{"", tr("close_explain"), tr("close_explain2")};
+    for (const std::string& line : close_memory_lines(s.server.mem)) body.push_back(line);
+    body.emplace_back("");
     for (size_t i = 0; i < options.size(); i++) {
         const bool on = (int)i == s.modal_cursor;
         static const char* text[] = {"close_keep", "close_stop", "close_cancel"};
