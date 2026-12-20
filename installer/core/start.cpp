@@ -23,6 +23,14 @@ namespace fs = std::filesystem;
 
 namespace tona::install {
 
+std::string installed_version(const Target& t) {
+    if (!t.release || t.root.empty()) return "";
+    std::error_code ec;
+    const fs::path link = fs::path(t.root) / "current";
+    if (!fs::is_symlink(link, ec)) return "";
+    return fs::read_symlink(link, ec).filename().string();
+}
+
 std::string models_dir_of(const Target& t) {
     return t.release ? t.models_dir : (fs::path(t.repo) / "work/models").string();
 }

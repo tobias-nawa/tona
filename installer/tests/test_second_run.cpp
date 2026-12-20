@@ -207,6 +207,61 @@ void test_a_mac_keeps_no_vram_limit() {
     }
 }
 
+// An old file knows neither models nor coding languages: page 1 and page 2 say the same, no Coding table without a
+// coding language ticked
+void test_an_old_config_has_no_coding_table_without_a_language() {
+    Run r("second-old", "TONA_PORT=8662\nTONA_RAM_GB='0'\nTONA_PRIORITY=balanced\n");
+    EXPECT(shows(r, "[x] None"));
+    r.keys("enter");
+    EXPECT(!shows(r, "Coding"));
+    // models without TONA_LANGS: the same answer, the models stay chosen
+    Run m("second-old-models", "TONA_MODEL_ID=ornith-1.5-35b-a3b\nTONA_MODELS='ornith-1.5-35b-a3b'\n");
+    EXPECT(shows(m, "[x] None") && !has(m.st.selection.tasks, "coding"));
+    m.keys("enter");
+    EXPECT(!shows(m, "Coding") && shows(m, "[x] Ornith 1.5 35B"));
+}
+
+// A chosen model that only coding offers keeps its table, and page 1 ticks the languages that made it
+void test_a_coding_only_model_ticks_its_languages() {
+    Run r("second-coder", "TONA_MODEL_ID=coder-iq1_m\nTONA_MODELS='coder-iq1_m'\n");
+    EXPECT(has(r.st.selection.tasks, "coding") && !r.st.selection.languages.empty());
+    EXPECT(!shows(r, "[x] None"));
+    r.keys("enter");
+    EXPECT(shows(r, "Coding") && shows(r, "[x] Qwen3.8 Flash Next Coder"));
+}
+
+// The page says which version is installed, and the Advanced rows say what a value is
+void test_a_second_run_shows_what_is_installed() {
+    TempDir dir("second-version");
+    fs::create_directories(dir.path() / "root/versions/1.2.3");
+    fs::create_symlink(dir.path() / "root/versions/1.2.3", dir.path() / "root/current");
+    in::Target t = in::release_target((dir.path() / "root").string());
+    EXPECT(in::installed_version(t) == "1.2.3");
+    EXPECT(in::installed_version(in::release_target((dir.path() / "none").string())).empty());
+    set_home(dir.path());
+    in::Start st;
+    const in::Hardware h = amd_pc();
+    st.h = h, st.module = in::find_module(h), st.match = in::match_hw_class(h),
+    st.recommended = st.module->recommend(h);
+    in::FlowError err;
+    EXPECT(in::start_from_files(st, t, in::Options{}, true, err));
+    in::Wizard w(st, in::Options{}, t);
+    EXPECT(w.screen_text().contains("Installed: tona 1.2.3"));
+}
+
+void test_advanced_names_the_drafter_and_explains_the_ram_limit() {
+    Run r("second-advanced",
+          "TONA_MODEL_ID=inkling-2-mini-iq3_s\nTONA_MODELS='inkling-2-mini-iq3_s'\nTONA_DRAFTER=dflash\nTONA_RAM_GB='"
+          "58'\n"
+          "TONA_PRIORITY=balanced\nTONA_LANGS=\n");
+    r.keys("enter e");
+    const std::string adv = r.w->screen_text();
+    EXPECT(adv.contains("small helper model for Inkling 2 Mini") && !adv.contains("dflash"));
+    EXPECT(adv.contains("RAM limit of the engine     58 GB (balanced would give "));
+    r.keys("down down");
+    EXPECT(r.w->screen_text().contains("the room choice (balanced) would give"));
+}
+
 }  // namespace
 
 int main() {
@@ -221,5 +276,9 @@ int main() {
         test_the_options_page_says_only_what_is_true();
         test_a_vram_limit_from_a_busy_card_gives_way();
         test_a_mac_keeps_no_vram_limit();
+        test_an_old_config_has_no_coding_table_without_a_language();
+        test_a_coding_only_model_ticks_its_languages();
+        test_a_second_run_shows_what_is_installed();
+        test_advanced_names_the_drafter_and_explains_the_ram_limit();
     });
 }

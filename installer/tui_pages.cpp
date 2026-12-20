@@ -207,6 +207,9 @@ Element Wizard::tasks_body() {
     l.push_back(ui::title("Set up tona"));
     l.push_back(hardware_strip());
     if (st_.unfinished) l.push_back(ui::warn(kUnfinishedNote));
+    // A second run says what is there already: it is not a first install
+    if (const std::string v = installed_version(target_); !v.empty())  // one readlink, only on this page
+        l.push_back(ui::dim("Installed: tona " + v + (st_.had_conf ? ", your choices from the last setup" : "")));
     l.push_back(ui::blank());
     append_spoken_chips(l, st_.selection, more_languages_, cursor_, cols_);
     l.push_back(ui::blank());

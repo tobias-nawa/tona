@@ -468,22 +468,4 @@ bool selection_from_names(const NamedChoice& in, const HwBudget& budget, Selecti
 bool selection_from_names(const NamedChoice& in, const std::string& cls, Selection& out, FlowError& err) {
     return selection_from_names(in, budget_for_class(cls), out, err);
 }
-Selection selection_from_settings(const Settings& s, const HwBudget& budget) {
-    Selection sel;
-    FlowError err;
-    NamedChoice named{.tasks = {}, .languages = s.languages, .models = models_of(s)};
-    if (selection_from_names(named, budget, sel, err) && !sel.models.empty()) {
-        sel.knowledge_languages = s.knowledge_languages;
-        // The models name every task that offers one of them, but page 1 asked for coding only with a coding language:
-        // no language is the answer "None"
-        if (s.languages_known && s.languages.empty() && contains(sel.tasks, "coding"))
-            sel.tasks.erase(std::find(sel.tasks.begin(), sel.tasks.end(), "coding"));
-        if (sel.knowledge_languages.empty() && contains(sel.tasks, "knowledge")) sel.knowledge_languages = {"en"};
-        return sel;
-    }
-    return default_selection(budget);
-}
-Selection selection_from_settings(const Settings& s, const std::string& cls) {
-    return selection_from_settings(s, budget_for_class(cls));
-}
 }  // namespace tona::install

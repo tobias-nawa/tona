@@ -40,7 +40,7 @@ Wizard::Wizard(Start start, Options opts, Target target)
     }
     // Fresh wizard start with no CLI language/model flags: start Step 1 with coding = None (optional)
     // and spoken languages pre-selected (English + system locale).
-    if (!opts_.names_something() && !st_.had_conf && st_.selection.languages.empty() &&
+    if (!opts_.names_something() && !st_.conf_models && st_.selection.languages.empty() &&
         contains(st_.selection.tasks, "coding")) {
         toggle_task(st_.selection, "coding", st_.match.budget);
         if (st_.selection.knowledge_languages.empty()) st_.selection.knowledge_languages = {"en"};
@@ -283,7 +283,7 @@ void Wizard::sync_selection_settings() {
 void Wizard::sync_step2_models(bool force) {
     const std::string sig = step1_signature();
     if (!force && sig == step1_sig_ && !recs_.empty()) return;
-    const bool first_with_explicit = step1_sig_.empty() && (opts_.names_something() || st_.had_conf);
+    const bool first_with_explicit = step1_sig_.empty() && (opts_.names_something() || st_.conf_models);
     step1_sig_ = sig;
     // A recording needs a model whatever was chosen on page 1: the audio table is always there with one model ticked
     Selection with_audio = st_.selection;
