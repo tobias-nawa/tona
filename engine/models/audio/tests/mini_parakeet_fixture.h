@@ -10,8 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "cpu/ops/gemm_q8.h"
 #include "gguf/quant.h"
-#include "models/audio/ops/gemm_q8.h"
 #include "testing/mini_gguf_builder.h"
 
 namespace tona::models::audio::test {

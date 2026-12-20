@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-#include "models/audio/ops/attn.h"
+#include "cpu/ops/attn.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,7 +14,7 @@
 #define TONA_AUDIO_ATTN_AVX2 1
 #endif
 
-namespace tona::models::audio::ops {
+namespace tona::cpu::ops {
 
 namespace {
 
@@ -181,4 +181,4 @@ void sdpa_relpos(const RelPosSdpaArgs& args) {
     });
 }
 
-}  // namespace tona::models::audio::ops
+}  // namespace tona::cpu::ops

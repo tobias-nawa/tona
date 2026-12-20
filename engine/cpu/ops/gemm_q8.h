@@ -8,7 +8,7 @@
 
 #include "gguf/gguf.h"
 
-namespace tona::models::audio::ops {
+namespace tona::cpu::ops {
 
 inline constexpr int kQ8Block = 32;
 
@@ -85,4 +85,4 @@ void gemm_q8_tile_avx512(const GemmQ8Args& args, const BlockQ8_0* w_blocks, int6
 
 }  // namespace detail
 
-}  // namespace tona::models::audio::ops
+}  // namespace tona::cpu::ops

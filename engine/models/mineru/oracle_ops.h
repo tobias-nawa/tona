@@ -15,6 +15,15 @@ namespace tona::mineru::ref {
 // out is [m, n]. bias may be null. Rows of w are expanded in blocks, one block per task.
 void linear(const float* x, int64_t m, const TensorInfo& w, const TensorInfo* bias, float* out, int threads);
 
+using LinearFn = void (*)(const float* x, int64_t m, const TensorInfo& w, const TensorInfo* bias, float* out,
+                          int threads);
+
+// The arithmetic the model code runs on: the plain loops of this file for the oracle, SIMD kernels for the fast path.
+struct Kernels {
+    LinearFn linear = ref::linear;
+    bool simd_attention = false;  // vision attention through cpu/ops instead of the plain loops
+};
+
 struct LayerNormParams {
     const TensorInfo* weight;
     const TensorInfo* bias;

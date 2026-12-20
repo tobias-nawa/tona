@@ -7,13 +7,14 @@
 #include <vector>
 
 #include "models/mineru/hparams.h"
+#include "models/mineru/oracle_ops.h"
 #include "models/mineru/prompt.h"
 
 namespace tona::mineru::ref {
 
 class LmOracle {
 public:
-    LmOracle(const TextHparams& hp, const TextWeights& w, int threads);
+    LmOracle(const TextHparams& hp, const TextWeights& w, int threads, const Kernels& kernels = {});
 
     void reset() { len_ = 0; }
     int length() const { return len_; }
@@ -32,6 +33,7 @@ private:
     TextHparams hp_;
     TextWeights w_;
     int threads_;
+    Kernels kern_;
     int len_ = 0;
     std::vector<std::vector<float>> k_, v_;  // [layer][position, kv head, head_dim]
     std::vector<float> x_, norm_, q_, kk_, vv_, att_, proj_, gate_, up_, logits_;

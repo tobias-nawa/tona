@@ -9,6 +9,7 @@ set(TONA_MINERU_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/sampler.cpp
     ${CMAKE_CURRENT_LIST_DIR}/generate.cpp
     ${CMAKE_CURRENT_LIST_DIR}/oracle_ops.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/fast_ops.cpp
     ${CMAKE_CURRENT_LIST_DIR}/oracle_vision.cpp
     ${CMAKE_CURRENT_LIST_DIR}/oracle_lm.cpp
     ${CMAKE_CURRENT_LIST_DIR}/oracle_engine.cpp
@@ -16,7 +17,7 @@ set(TONA_MINERU_SOURCES
 
 add_library(tona_mineru_models ${TONA_MINERU_SOURCES})
 target_include_directories(tona_mineru_models PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(tona_mineru_models PUBLIC tona_cpu tona_model)
+target_link_libraries(tona_mineru_models PUBLIC tona_cpu_ops tona_cpu tona_model)
 
 tona_unit_test(mineru_prep SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru_prep.cpp LIBS tona_mineru_models)
 tona_unit_test(mineru_ngram SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru_ngram.cpp LIBS tona_mineru_models)

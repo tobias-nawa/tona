@@ -12,6 +12,7 @@
 #include <string>
 
 #include "gguf/tokenizer.h"
+#include "models/mineru/fast_ops.h"
 #include "models/mineru/oracle_lm.h"
 #include "models/mineru/oracle_vision.h"
 #include "models/mineru/prompt.h"
@@ -37,6 +38,7 @@ struct Files {
     fs::path text, vision;
     std::string label;
     float logit_tol;  // largest accepted difference of a top-8 logit
+    ref::Kernels kernels;
 };
 
 struct Loaded {
@@ -58,7 +60,7 @@ void vision_parity(const Loaded& m, const Files& f, int threads) {
     const auto px = test::page_like(280, 196);
     const PreparedImage img = prepare_image({px.data(), 280, 196}, m.vh);
     check(img.grid_h == ref.grid_h && img.grid_w == ref.grid_w, "vision grid");
-    const std::vector<float> feats = ref::encode_image(img, m.vh, m.vw, threads);
+    const std::vector<float> feats = ref::encode_image(img, m.vh, m.vw, threads, nullptr, f.kernels);
     double sum = 0, sq = 0, worst = 0;
     for (float v : feats) {
         sum += v;
@@ -87,11 +89,11 @@ void generate_parity(const Loaded& m, const Tokenizer& tok, const Files& f, cons
     const test::GenerateParity& ref = c.ref;
     const auto px = test::page_like(w, h);
     const PreparedImage img = prepare_image({px.data(), w, h}, m.vh);
-    const std::vector<float> feats = ref::encode_image(img, m.vh, m.vw, threads);
+    const std::vector<float> feats = ref::encode_image(img, m.vh, m.vw, threads, nullptr, f.kernels);
     const SpecialTokens sp = find_special_tokens(tok);
     const Prompt p = build_prompt(tok, sp, "You are a helpful assistant.", user, img.grid_h / 2, img.grid_w / 2);
     check(static_cast<int>(p.ids.size()) == ref.prompt_tokens, std::string(name) + ": prompt length");
-    ref::LmOracle lm(m.th, m.tw, threads);
+    ref::LmOracle lm(m.th, m.tw, threads, f.kernels);
     const size_t d = m.th.n_embd;
     std::vector<float> emb(p.ids.size() * d);
     for (size_t i = 0; i < p.ids.size(); ++i) lm.embed(p.ids[i], emb.data() + i * d);
@@ -119,6 +121,34 @@ void generate_parity(const Loaded& m, const Tokenizer& tok, const Files& f, cons
     check(worst <= f.logit_tol, f.label + " " + name + ": logits within the tolerance");
 }
 
+// The whole pipeline through Model: the answer does not depend on the thread count, and with F16 weights the fast path
+// writes what the oracle writes.
+void model_runs(const Files& f16, const Files& q8) {
+    const auto px = test::page_like(448, 112);
+    GenerateRequest req;
+    req.image = {px.data(), 448, 112};
+    req.prompt = "\nText Recognition:";
+    req.max_tokens = 24;
+    req.sampling.no_repeat_ngram_size = 100;
+    auto run = [&](const Files& f, int threads, bool oracle) {
+        LoadOptions o;
+        o.n_threads = threads;
+        o.oracle = oracle;
+        return Model::load(f.text.string(), f.vision.string(), o)->generate(req);
+    };
+    for (const Files* f : {&f16, &q8}) {
+        if (!fs::exists(f->text)) continue;
+        const GenerateResult a = run(*f, 3, false), b = run(*f, 8, false);
+        std::printf("%s model run: %d tokens, '%s'\n", f->label.c_str(), a.new_tokens, a.text.c_str());
+        check(a.text == b.text && a.new_tokens == b.new_tokens, f->label + ": answer independent of the thread count");
+        check(a.new_tokens > 0, f->label + ": the model answers");
+    }
+    if (fs::exists(f16.text)) {
+        const GenerateResult a = run(f16, 8, false), o = run(f16, 8, true);
+        check(a.text == o.text, "f16: fast path and oracle write the same text");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -126,8 +156,13 @@ int main() {
     const fs::path vision = root / "MinerU2.5-Pro-2605-1.2B.mmproj-f16.gguf";
     // The F16 text file holds the BF16 weights without rounding loss, so it must agree with the reference to float
     // accumulation error; Q8_0 adds the rounding of the weights to 8 bits.
-    const Files files[] = {{root / "MinerU2.5-Pro-2605-1.2B.f16.gguf", vision, "f16", 5e-3f},
-                           {root / "MinerU2.5-Pro-2605-1.2B.Q8_0.gguf", vision, "q8_0", 0.25f}};
+    const fs::path f16 = root / "MinerU2.5-Pro-2605-1.2B.f16.gguf", q8 = root / "MinerU2.5-Pro-2605-1.2B.Q8_0.gguf";
+    const ref::Kernels plain, quick = fast::kernels();
+    // Rounding of the weights to 8 bits (Q8_0 text) and of the activations (fast path on Q8_0) set the larger bounds.
+    const Files files[] = {{f16, vision, "oracle f16", 5e-3f, plain},
+                           {q8, vision, "oracle q8_0", 0.25f, plain},
+                           {f16, vision, "fast f16", 5e-3f, quick},
+                           {q8, vision, "fast q8_0", 0.3f, quick}};
     if (!fs::exists(vision)) {
         std::printf("mineru_parity: model files not present, skipped\n");
         return 0;
@@ -140,6 +175,7 @@ int main() {
         generate_parity(m, tok, f, {"layout", 336, 448, "\nLayout Detection:", test::kLayoutParity}, 8);
         generate_parity(m, tok, f, {"text", 448, 112, "\nText Recognition:", test::kTextParity}, 8);
     }
+    model_runs({f16, vision, "f16", 0, plain}, {q8, vision, "q8_0", 0, plain});
     if (g_failures == 0) std::printf("mineru_parity: ok\n");
     return g_failures == 0 ? 0 : 1;
 }

@@ -11,7 +11,8 @@
 
 namespace tona::mineru::ref {
 
-LmOracle::LmOracle(const TextHparams& hp, const TextWeights& w, int threads) : hp_(hp), w_(w), threads_(threads) {
+LmOracle::LmOracle(const TextHparams& hp, const TextWeights& w, int threads, const Kernels& kernels)
+    : hp_(hp), w_(w), threads_(threads), kern_(kernels) {
     const int half = hp.head_dim / 2;
     inv_freq_.resize(half);
     for (int i = 0; i < half; ++i) {
@@ -88,9 +89,9 @@ void LmOracle::layer(int il, int n, const Pos3* pos) {
     const TextLayerWeights& l = w_.layers[il];
     const int64_t d = hp_.n_embd, kvd = static_cast<int64_t>(hp_.n_head_kv) * hp_.head_dim;
     rms_norm(x_.data(), n, d, *l.attn_norm, hp_.rms_eps, norm_.data());
-    linear(norm_.data(), n, *l.q, l.q_bias, q_.data(), threads_);
-    linear(norm_.data(), n, *l.k, l.k_bias, kk_.data(), threads_);
-    linear(norm_.data(), n, *l.v, l.v_bias, vv_.data(), threads_);
+    kern_.linear(norm_.data(), n, *l.q, l.q_bias, q_.data(), threads_);
+    kern_.linear(norm_.data(), n, *l.k, l.k_bias, kk_.data(), threads_);
+    kern_.linear(norm_.data(), n, *l.v, l.v_bias, vv_.data(), threads_);
     apply_mrope(q_.data(), n, hp_.n_head, hp_, inv_freq_, pos);
     apply_mrope(kk_.data(), n, hp_.n_head_kv, hp_, inv_freq_, pos);
     k_[il].resize(static_cast<size_t>(len_ + n) * kvd);
@@ -98,13 +99,13 @@ void LmOracle::layer(int il, int n, const Pos3* pos) {
     std::copy_n(kk_.data(), static_cast<size_t>(n) * kvd, k_[il].data() + static_cast<size_t>(len_) * kvd);
     std::copy_n(vv_.data(), static_cast<size_t>(n) * kvd, v_[il].data() + static_cast<size_t>(len_) * kvd);
     attend(il, n);
-    linear(att_.data(), n, *l.o, nullptr, proj_.data(), threads_);
+    kern_.linear(att_.data(), n, *l.o, nullptr, proj_.data(), threads_);
     for (size_t i = 0; i < static_cast<size_t>(n * d); ++i) x_[i] += proj_[i];
     rms_norm(x_.data(), n, d, *l.ffn_norm, hp_.rms_eps, norm_.data());
-    linear(norm_.data(), n, *l.gate, nullptr, gate_.data(), threads_);
-    linear(norm_.data(), n, *l.up, nullptr, up_.data(), threads_);
+    kern_.linear(norm_.data(), n, *l.gate, nullptr, gate_.data(), threads_);
+    kern_.linear(norm_.data(), n, *l.up, nullptr, up_.data(), threads_);
     for (size_t i = 0; i < gate_.size(); ++i) gate_[i] = silu(gate_[i]) * up_[i];
-    linear(gate_.data(), n, *l.down, nullptr, proj_.data(), threads_);
+    kern_.linear(gate_.data(), n, *l.down, nullptr, proj_.data(), threads_);
     for (size_t i = 0; i < static_cast<size_t>(n * d); ++i) x_[i] += proj_[i];
 }
 
@@ -123,7 +124,7 @@ const std::vector<float>& LmOracle::forward(const float* emb, int n, const Pos3*
     len_ += n;
     rms_norm(x_.data() + static_cast<int64_t>(n - 1) * d, 1, d, *w_.out_norm, hp_.rms_eps, norm_.data());
     logits_.resize(static_cast<size_t>(hp_.n_vocab));
-    linear(norm_.data(), 1, *w_.tok_embd, nullptr, logits_.data(), threads_);
+    kern_.linear(norm_.data(), 1, *w_.tok_embd, nullptr, logits_.data(), threads_);
     return logits_;
 }
 

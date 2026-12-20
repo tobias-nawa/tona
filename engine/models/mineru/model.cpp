@@ -9,6 +9,7 @@
 #include "base/env.h"
 #include "gguf/gguf.h"
 #include "gguf/tokenizer.h"
+#include "models/mineru/fast_ops.h"
 #include "models/mineru/generate.h"
 #include "models/mineru/hparams.h"
 #include "models/mineru/mineru_model.h"
@@ -42,7 +43,8 @@ public:
         tokenizer_ = std::make_unique<Tokenizer>(text_);
         special_ = find_special_tokens(*tokenizer_);
         const int threads = resolve_threads(opts.n_threads);
-        engine_ = make_oracle_engine(text_hp_, text_w_, vision_hp_, vision_w_, threads);
+        engine_ = make_oracle_engine(text_hp_, text_w_, vision_hp_, vision_w_, threads,
+                                     opts.oracle ? ref::Kernels{} : fast::kernels());
     }
 
     GenerateResult generate(const GenerateRequest& req) override {

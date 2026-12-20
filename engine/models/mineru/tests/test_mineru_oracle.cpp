@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "gguf/tokenizer.h"
+#include "models/mineru/fast_ops.h"
 #include "models/mineru/generate.h"
 #include "models/mineru/oracle_lm.h"
 #include "models/mineru/oracle_vision.h"
@@ -263,9 +264,52 @@ void test_generate(const Pair& pair) {
     check(throws(bad), "an extreme aspect ratio is refused");
 }
 
+// The fast linear layer against the plain loops for every stored type, and the fast model independent of threads
+void test_fast_path() {
+    const int types[] = {0, 1, 8};
+    for (int type : types) {
+        test::MiniOptions o;
+        o.text_type = type;
+        o.vision_type = type == 8 ? 1 : type;
+        const Pair pair(o);
+        const Gguf gt(pair.text);
+        const TextHparams th = read_text_hparams(gt);
+        const TextWeights tw = bind_text(gt, th);
+        const int m = 5, k = th.n_embd;
+        std::vector<float> x(static_cast<size_t>(m) * k);
+        for (size_t i = 0; i < x.size(); ++i) x[i] = std::sin(0.37f * static_cast<float>(i)) * 2.0f;
+        const TensorInfo& w = *tw.layers[0].q;
+        const int64_t n = static_cast<int64_t>(w.dims.back());
+        std::vector<float> a(static_cast<size_t>(m * n)), b(a.size()), c(a.size());
+        ref::linear(x.data(), m, w, tw.layers[0].q_bias, a.data(), 2);
+        fast::linear(x.data(), m, w, tw.layers[0].q_bias, b.data(), 2);
+        fast::linear(x.data(), m, w, tw.layers[0].q_bias, c.data(), 5);
+        double worst = 0, scale = 0;
+        for (size_t i = 0; i < a.size(); ++i) {
+            worst = std::fmax(worst, std::fabs(a[i] - b[i]));
+            scale = std::fmax(scale, std::fabs(a[i]));
+        }
+        check(worst <= (type == 8 ? 0.03 : 1e-4) * scale, "fast linear matches the plain loops");
+        check(b == c, "fast linear does not depend on the thread count");
+
+        const auto px = test::page_like(280, 196);
+        GenerateRequest req;
+        req.image = {px.data(), 280, 196};
+        req.prompt = "\nText Recognition:";
+        req.max_tokens = 8;
+        LoadOptions lo;
+        lo.n_threads = 1;
+        const GenerateResult r1 = Model::load(pair.text, pair.vision, lo)->generate(req);
+        lo.n_threads = 4;
+        const GenerateResult r4 = Model::load(pair.text, pair.vision, lo)->generate(req);
+        check(r1.text == r4.text && r1.new_tokens == r4.new_tokens, "fast model answers alike on 1 and 4 threads");
+    }
+}
+
 }  // namespace
 
 int main() {
+    test_fast_path();
     test_rope_positions();
     test_sampler();
     {
