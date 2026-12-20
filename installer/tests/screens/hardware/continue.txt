@@ -1,7 +1,7 @@
 tona setup                                                                                                         2 / 3
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Set up tona
-! AMD Radeon RX 9070 XT (16 GB VRAM) · 64 GB RAM
+! AMD Radeon RX 9070 XT (16 GB VRAM) · 8 GB RAM · Esc: what to check
 
 Spoken languages
 ▸ [x] English   [ ] Deutsch   [ ] Français   [ ] Español   [ ] Italiano   + More

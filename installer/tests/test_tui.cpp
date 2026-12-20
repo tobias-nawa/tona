@@ -24,7 +24,8 @@ in::Hardware ref_pc() {
     in::Hardware h;
     h.os = "linux", h.distro = "fedora", h.cpu = "AMD Ryzen 9 9950X", h.cpu_vendor = "AuthenticAMD", h.cpu_family = 26;
     h.avx2 = true, h.avx512 = true, h.avx512_vnni = true;
-    h.cores = 16, h.ram_total = static_cast<int64_t>(64e9), h.ram_avail = static_cast<int64_t>(50e9), h.ram_gbs = 72;
+    h.cores = 16, h.threads = 32, h.ram_total = static_cast<int64_t>(64e9), h.ram_avail = static_cast<int64_t>(50e9),
+    h.ram_gbs = 72;
     h.kfd_access = true, h.disk_free = static_cast<int64_t>(500e9);
     in::Gpu g;
     g.pci_vendor = 0x1002, g.pci_device = 0x7590, g.vendor = "AMD", g.arch = "gfx1200";
@@ -233,7 +234,7 @@ void test_mac_machine() {
     const std::string dump = w.dump_all();
     const std::string machine = page(dump, "Hardware");
     EXPECT(machine.contains("Apple M1 Max") && !machine.contains("Apple Apple"));
-    EXPECT(machine.contains("Your class") && machine.contains("Mac, 64 GB") && !machine.contains("none of Tona's"));
+    EXPECT(machine.contains("Model class") && machine.contains("Mac, 64 GB") && !machine.contains("none of Tona's"));
     EXPECT(dump.contains("Ornith") && dump.contains("Cohere Transcribe 2.0"));
     const std::string options = page(dump, "Options (o)");
     EXPECT(options.contains("Start at login") && options.contains("Unload when idle"));

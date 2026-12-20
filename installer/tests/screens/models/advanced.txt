@@ -5,7 +5,7 @@ Advanced
   Context per agent           (•) auto  ( ) 64K  ( ) 128K  ( ) 256K
   RAM limit of the engine     40 GB
   VRAM limit of the engine    14.9 GB
-  Drafter                     dflash
+  Drafter                     small helper model for Inkling 2 Mini
   Default thinking effort     medium
   Shared experts (OEA)        [x] on
   Subagents think briefly     [ ] off

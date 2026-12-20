@@ -1,14 +1,12 @@
 Set up tona                                                                                            tona setup  1 / 3
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Your machine
-Support         supported · AMD Radeon HIP backend on Linux.
+Support         supported · AMD Radeon graphics card on Linux.
 Graphics card   AMD Radeon RX 7600 · 8 GB                      ok
 Processor       AMD Ryzen 9 9950X · 16 cores                   ok
 Memory          16 GB                                          ok
 Free disk       12.0 GB under ~/root/models                    low
 In use          1.6 GB by other programs, 7.0 GB free now      ok
-Models          Inkling 2 Mini, Ministral 3 14B, Nemotron 3 Diarization,
-                Moondream Parakeet Ultra, Cohere Transcribe 2.0
 
 Preflight
 ✓ GPU & driver  AMD Radeon RX 7600 (supported)
@@ -16,7 +14,9 @@ Preflight
 ✗ Free disk     need 19.4 GB (download 14.4 GB + buffer 5.0 GB), free 12.0 GB
 ✓ GPU access    /dev/kfd readable
 ✓ Local port    port 8662 free
-· below 20 GB RAM most experts come from the NVMe: much slower (measured from 20 GB)
+· below 20 GB RAM the model is read from the drive while it answers: much slower (measured from 20 GB)
+
+
 
 
 
