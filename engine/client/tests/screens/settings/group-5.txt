@@ -3,7 +3,7 @@
    Memory, priority │ Keep GPU awake     [ ] off                                                                        
    Conversations    │    Keeps the GPU awake between requests, costs power.                                             
    Access           │                                                                                                   
-   Start, updates   │                                                                                                   
+   Closing          │                                                                                                   
  ▸ Power            │                                                                                                   
    More (experts)   │                                                                                                   
                     │                                                                                                   

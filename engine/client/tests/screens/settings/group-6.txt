@@ -3,7 +3,7 @@
    Memory, priority │ Thinking (default) ( ) short  (•) medium  ( ) long                                                
    Conversations    │    How long agents think unless told otherwise.                                                   
    Access           │ Drafter            ( ) MTP  ( ) DFlash  (•) none                                                  
-   Start, updates   │ Chat states        ◀ 16 GB ▶                                                                      
+   Closing          │ Chat states        ◀ 16 GB ▶                                                                      
    Power            │                                                                                                   
  ▸ More (experts)   │                                                                                                   
                     │                                                                                                   

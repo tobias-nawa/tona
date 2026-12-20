@@ -80,6 +80,8 @@ const std::vector<SettingSpec>& setting_specs() {
     return specs;
 }
 
+bool typed_number(const SettingSpec& spec) { return spec.kind == Kind::Number && spec.key == "port"; }
+
 const SettingSpec* find_setting(const std::string& key) {
     for (const SettingSpec& s : setting_specs())
         if (s.key == key) return &s;
@@ -109,6 +111,23 @@ std::function<void(install::Settings&)> local_resolver(const Env& env, std::stri
     };
 }
 
+std::function<std::string(const std::string&, double)> local_limit_check(const Env& env) {
+    // card_gb < 0: not read yet; 0: no card to compare with (Apple silicon shares the main memory, no card found)
+    auto card_gb = std::make_shared<double>(-1);
+    return [env, card_gb](const std::string& key, double value) -> std::string {
+        if (key != "vram_gb") return {};
+        if (*card_gb < 0) {
+            const install::Hardware h = install::detect(env.target().dir());
+            *card_gb = 0;
+            for (const install::Gpu& g : h.gpus)
+                if (!g.integrated && g.vendor != "Apple" && h.os != "macos")
+                    *card_gb = std::max(*card_gb, install::nominal_vram_gb(g.vram_total));
+        }
+        if (*card_gb <= 0 || value <= *card_gb) return {};
+        return std::format("vram_gb: {:g} is more than the {:g} GB this graphics card has", value, *card_gb);
+    };
+}
+
 Recommendation recommend_settings(const install::Hardware& hw, const install::Module& module,
                                   const install::Settings& current, double own_vram_bytes) {
     install::Hardware free_hw = hw;
@@ -132,6 +151,19 @@ Recommendation recommend_settings(const install::Hardware& hw, const install::Mo
     return r;
 }
 
+const std::vector<std::string>& recommendation_keys() {
+    static const std::vector<std::string> keys = {"ram_gb", "vram_gb", "agents", "context", "oea"};
+    return keys;
+}
+
+Config with_recommendation(const Config& c, const Recommendation& rec) {
+    Config out = c;
+    install::Settings& s = out.s;
+    s.ram_gb = rec.settings.ram_gb, s.vram_gb = rec.settings.vram_gb, s.seqs = rec.settings.seqs;
+    s.ctx = rec.settings.ctx, s.ctx_auto = rec.settings.ctx_auto, s.oea = rec.settings.oea;
+    return out;
+}
+
 Config load_config(const Env& env) {
     Config c;
     c.s = load_settings(env);
@@ -139,6 +171,7 @@ Config load_config(const Env& env) {
     c.base_s = c.s;
     c.base_extras = c.extras;
     c.resolve = local_resolver(env, c.s.use, c.s.priority);
+    c.limit_check = local_limit_check(env);
     return c;
 }
 
@@ -262,6 +295,8 @@ std::string set_value(Config& c, const std::string& key, const std::string& valu
     if (spec->kind == Kind::Number) {
         double v = 0;
         if (const std::string err = parse_number(*spec, value, v); !err.empty()) return err;
+        if (c.limit_check)
+            if (const std::string err = c.limit_check(key, v); !err.empty()) return err;
         store_number(c.s, key, v);
         resolve_after(c, key);
         return {};

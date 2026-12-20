@@ -308,7 +308,7 @@ void test_page_and_quit_actions() {
     CenterProbe::apply(c, {ActionKind::SaveConfig, ""});
     EXPECT(!ui.settings.dirty);
     CenterProbe::apply(c, {ActionKind::ApplyRecommendation, ""});
-    EXPECT(!ui.message.empty());
+    EXPECT(!ui.message.empty() || ui.ask == Ask::Recommendation);  // a message, or the question with the values
 
     // LaunchAgent: rejects nonexistent project dir, then succeeds on existing dir with lean tools + effort
     ui.agents.project = (dir.path() / "missing-proj").string();

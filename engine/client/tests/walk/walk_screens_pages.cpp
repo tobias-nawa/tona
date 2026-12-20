@@ -194,6 +194,7 @@ std::vector<Screen> settings_screens() {
         out.emplace_back("settings/group-" + std::to_string(g + 1) + "-row-2",
                          [g](const World& w) { return settings(w, g, kDown); });
     }
+    out.emplace_back("settings/port-typing", [](const World& w) { return settings(w, 2, std::string(kDown) + "86"); });
     out.emplace_back("settings/changed", [](const World& w) { return settings(w, 0, kRight); });
     out.emplace_back("settings/saved", [](const World& w) {
         UiState s = settings(w, 0, kRight);
