@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: MIT
 #include "client/commands/manage_cmd.h"
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -164,10 +168,14 @@ void stop_companions(const Env& env, std::ostream& out) {
     constexpr int kStopWaitMs = 5000;
     std::error_code ec;
     const fs::path root = fs::weakly_canonical(fs::path(env.root), ec);
-    for (const char* name : {"tona-app", "tona-agent"}) {
+    // "tona" is the `tona app` wrapper (and any other tona of this installation) that waits on tona-app: it would
+    // outlive the app and keep the installation's files open. This process is one of them and stays.
+    const auto self = static_cast<uint32_t>(::getpid());
+    for (const char* name : {"tona-app", "tona-agent", "tona"}) {
         std::vector<uint32_t> pids;
         install::run_process({"pgrep", "-x", name}, [&](const std::string& l) {
-            if (const long v = std::strtol(l.c_str(), nullptr, 10); v > 0) pids.push_back(static_cast<uint32_t>(v));
+            if (const long v = std::strtol(l.c_str(), nullptr, 10); v > 0 && static_cast<uint32_t>(v) != self)
+                pids.push_back(static_cast<uint32_t>(v));
         });
         for (const uint32_t pid : pids) {
             const std::string exe = install::process_path(pid);
@@ -324,8 +332,13 @@ void remove_engine_cache(const fs::path& root, std::ostream& out) {
 void remove_settings(const Env& env, std::ostream& out) {
     std::error_code ec;
     const fs::path dir = fs::path(env.conf).parent_path();  // the settings folder: tona.conf and the API key
-    for (const fs::path& p : {dir, fs::path(env.state_dir)})
-        if (fs::exists(p, ec)) fs::remove_all(p, ec), out << "removed " << install::native_path(p.string()) << "\n";
+    for (const fs::path& p : {dir, fs::path(env.state_dir)}) {
+        if (!fs::exists(p, ec)) continue;
+        fs::remove_all(p, ec);
+        // The key is the one thing here that cannot be made again with the same value: say that it went
+        out << "removed " << install::native_path(p.string()) << (p == dir ? " (the settings and the API key)" : "")
+            << "\n";
+    }
 }
 
 void disable_autostarts(const Env& env, std::ostream& out) {

@@ -370,19 +370,26 @@ void test_uninstall_stops_app_and_leaves_no_empty_folders() {
     fs::create_directories(root / "versions/0.0.1/bin");
     const uint32_t ours = start_fake_program(root / "versions/0.0.1/bin/tona-app");
     const uint32_t other = start_fake_program(dir.path() / "elsewhere/tona-app");
-    EXPECT(ours != 0 && other != 0);
+    // The `tona app` wrapper waits on tona-app from inside the installation; one of another folder is not ours
+    const uint32_t wrapper = start_fake_program(root / "versions/0.0.1/bin/tona");
+    const uint32_t other_wrapper = start_fake_program(dir.path() / "elsewhere/tona");
+    EXPECT(ours != 0 && other != 0 && wrapper != 0 && other_wrapper != 0);
+    fs::create_directories(dir.path() / "cfg");
+    std::ofstream(dir.path() / "cfg/tona.conf") << "TONA_PORT=1\n";
     const HomeGuard guard(fake_home);
     Env env = uninstall_env(dir.path(), root, (root / "models").string());
     NoopControl ctl;
     std::ostringstream out, err;
     Io io{&out, &err, nullptr};
     EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitOk);
-    EXPECT(!tona::install::process_alive(ours));
-    EXPECT(tona::install::process_alive(other));
-    EXPECT(has(out.str(), "tona-app: stopped"));
+    EXPECT(!tona::install::process_alive(ours) && !tona::install::process_alive(wrapper));
+    EXPECT(tona::install::process_alive(other) && tona::install::process_alive(other_wrapper));
+    EXPECT(has(out.str(), "tona-app: stopped") && has(out.str(), "tona: stopped"));
+    EXPECT(has(out.str(), "(the settings and the API key)"));
     EXPECT(!fs::exists(root));
     EXPECT(!has(out.str(), "the models stay"));
     tona::install::terminate_process(other, 5000);
+    tona::install::terminate_process(other_wrapper, 5000);
 }
 
 // The safety copy of a backup restore is user data: it stays and the summary says where. The engine's cache goes.
