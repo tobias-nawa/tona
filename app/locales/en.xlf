@@ -8503,6 +8503,14 @@
         <source>{status}. Load a vision OCR model and click Try again to extract text.</source>
       </segment>
     </unit>
+    <unit id="docs.search_limit">
+      <notes>
+        <note category="context">Note in the document detail when search covers only the start of a very long file. Preserve {size}, a decimal size such as 2.9 MB.</note>
+      </notes>
+      <segment>
+        <source>Search covers the first {size} of this file's text.</source>
+      </segment>
+    </unit>
     <unit id="docs.ocr_scan_pending">
       <notes>
         <note category="context">Attention banner when text has not been extracted from a scanned document yet.</note>

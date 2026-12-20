@@ -5,6 +5,7 @@ package documents
 import (
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
 )
@@ -25,6 +26,27 @@ var (
 	reFrom        = regexp.MustCompile(`(?im)^(?:from|sender|absender|issuer|company|firma):\s*(.+)$`)
 )
 
+// heuristicWindowBytes is the most text the field heuristics read from each end of a document. They run a dozen
+// regular expressions over the text; on a 28 MB single-line file that took 9.8 s of one core (profile of Ingest, 2026-12),
+// while the fields they find (type, date, sender, title at the head; totals and deadlines at the end) sit near the
+// ends. The full text is still stored, indexed, and searchable.
+const heuristicWindowBytes = 64 << 10
+
+// heuristicWindow returns text unchanged when it is small, else its head and its tail cut at rune boundaries.
+func heuristicWindow(text string) string {
+	if len(text) <= 2*heuristicWindowBytes {
+		return text
+	}
+	head, tail := text[:heuristicWindowBytes], text[len(text)-heuristicWindowBytes:]
+	for i := 0; i < utf8.UTFMax && !utf8.ValidString(head); i++ {
+		head = head[:len(head)-1]
+	}
+	for len(tail) > 0 && !utf8.RuneStart(tail[0]) {
+		tail = tail[1:]
+	}
+	return head + "\n" + tail
+}
+
 // proposeFields derives initial field suggestions from extracted page text and filename, marking any missing or
 // heuristic field as uncertain so the UI flags it with "?".
 func proposeFields(origName string, pages []parseclient.Page) proposal {
@@ -33,7 +55,7 @@ func proposeFields(origName string, pages []parseclient.Page) proposal {
 		sb.WriteString(p.Text)
 		sb.WriteByte('\n')
 	}
-	text := strings.TrimSpace(sb.String())
+	text := heuristicWindow(strings.TrimSpace(sb.String()))
 	p := proposal{
 		docType:   classifyType(origName, text),
 		docDate:   firstDate(text),
