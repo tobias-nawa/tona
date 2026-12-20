@@ -135,6 +135,12 @@
             "additionalProperties": {"$ref": "#/$defs/language_verdict"},
             "description": "one verdict for every language of the top-level list; unknown is open, never a guess"
           },
+          "word_error_pct": {
+            "type": "object",
+            "propertyNames": {"$ref": "#/$defs/id"},
+            "additionalProperties": {"type": "number", "exclusiveMinimum": 0, "maximum": 100},
+            "description": "speech-to-text models: the share of words wrong per spoken language (ISO 639-1 code, percent). The setup ranks recorders by it; the remarks only show it, and tools/gates/offer.py checks that a measured remark names the same numbers"
+          },
           "strengths": {"type": "array", "items": {"$ref": "#/$defs/remark"}},
           "weaknesses": {"type": "array", "items": {"$ref": "#/$defs/remark"}},
           "rates": {"type": "array", "items": {"$ref": "#/$defs/rate"}, "description": "measured or stated rates; empty only for a card that is not listed (a model without an engine path)"},

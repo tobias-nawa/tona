@@ -1449,6 +1449,7 @@
           "source": "data/modeldb/models/parakeet-ultra.json"
         }
       },
+      "word_error_pct": {"de": 3.99, "en": 4.5},
       "strengths": [
         {
           "text": "3.99% DE / 4.50% EN of words wrong on FLEURS at 57.0x / 57.8x real time on CPU (8 threads, 1.41 GB peak RSS)",
@@ -1564,6 +1565,7 @@
           "source": "data/modeldb/models/cohere-transcribe-2.0.json"
         }
       },
+      "word_error_pct": {"de": 2.56, "en": 3.54},
       "strengths": [
         {
           "text": "Fewest words wrong measured on FLEURS: 2.56% DE / 3.54% EN across 60 paired clips (17.7x / 18.8x real time on CPU)",
