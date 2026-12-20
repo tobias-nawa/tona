@@ -98,10 +98,41 @@ void test_models() {
            has(r.out.str(), "Coder (coder-iq1_m)\tinstalled\t55.0 GB"));
     EXPECT(has(r.out.str(), "Bolt (nemotron-bolt-74b-a9b-24gb)\tto download") &&
            has(r.out.str(), "Qwen3.8 27B\tcoming"));
+    // A machine too small for Bolt: the row says so, and the json carries it
+    r.svc.budget = [] { return tona::install::HwBudget{8, 16, false, true}; };
+    EXPECT(r.run({"models"}) == kExitOk);
+    EXPECT(has(r.out.str(), "Bolt (nemotron-bolt-74b-a9b-24gb)\tto download, too large (needs ") &&
+           !has(r.out.str(), "Coder (coder-iq1_m)\tinstalled\t55.0 GB\n\n"));
+    r.svc.budget = nullptr;
     EXPECT(r.run({"models", "--task", "knowledge", "--json"}) == kExitOk);
     const nlohmann::json j = nlohmann::json::parse(r.out.str());
     EXPECT(j.size() == 1 && j[0]["id"] == "nemotron-bolt-74b-a9b-24gb" && j[0]["state"] == "to_download");
     EXPECT(r.run({"models", "--task", "painting"}) == kExitUsage && has(r.err.str(), "known: coding, knowledge"));
+}
+
+// tona models rm: the question with the size, --yes, the loaded model and one that is not there
+void test_models_rm() {
+    Rig r("cmd-models-rm");
+    // No terminal and no --yes: nothing is removed
+    EXPECT(r.run({"models", "rm", "coder-iq1_m"}) == kExitNeedsConfirm && r.control.calls.empty());
+    EXPECT(has(r.err.str(), "--yes"));
+    r.ask_with("n");
+    EXPECT(r.run({"models", "rm", "coder-iq1_m"}) == kExitNeedsConfirm && r.control.calls.empty());
+    r.ask_with("y");
+    EXPECT(r.run({"models", "rm", "coder-iq1_m"}) == kExitOk && has(r.question, "55.0 GB"));
+    EXPECT(r.control.calls.size() == 1 && r.control.calls[0] == "remove coder-iq1_m");
+    EXPECT(has(r.out.str(), "is removed, 55.0 GB freed"));
+    r.io.ask = nullptr, r.control.calls.clear();
+    EXPECT(r.run({"models", "rm", "coder-iq1_m", "--yes"}) == kExitOk && r.control.calls.size() == 1);
+    // The loaded model, a model that is not on the disk, an unknown one
+    EXPECT(r.run({"models", "rm", "ornith-1.5-35b-a3b", "--yes"}) == kExitFailed &&
+           has(r.err.str(), "loaded model cannot be removed"));
+    r.control.calls.clear();
+    EXPECT(r.run({"models", "rm", "nemotron-bolt-74b-a9b-24gb", "--yes"}) == kExitOk &&
+           has(r.out.str(), "is not on this computer") && r.control.calls.empty());
+    EXPECT(r.run({"models", "rm", "gpt-9", "--yes"}) == kExitUsage && r.run({"models", "rm"}) == kExitUsage);
+    r.control.remove_error = "in use";
+    EXPECT(r.run({"models", "rm", "coder-iq1_m", "--yes"}) == kExitFailed && has(r.err.str(), "in use"));
 }
 
 // A task without a model is announced with its note, never an empty list (the real offer data)
@@ -429,6 +460,7 @@ int main(int argc, char** argv) {
         test_status_after_a_failed_start();
         test_status_unified_memory();
         test_models();
+        test_models_rm();
         test_coming_tasks();
         test_use();
         test_config_keeps_other_lines();

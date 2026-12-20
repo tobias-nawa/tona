@@ -229,6 +229,7 @@ Services system_services(const Env& env, Control& control) {
     svc.status = [env] { return fetch_server_view(following_running_server(env).url(), load_local_api_key(env)); };
     svc.catalog = [env] { return installed_catalog(env); };
     svc.offer = [] { return build_offer(); };
+    svc.budget = [env] { return install::budget_of(install::detect(env.target().dir())); };
     svc.start_error = [env] { return last_start_error(env); };
     svc.doctor = [env](const install::Settings& s) { return run_checks(gather_facts(env, s)); };
     svc.live_switch = [env](const std::string& id) { return live_switch_model(env, id); };
