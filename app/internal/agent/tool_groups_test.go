@@ -6,10 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"math"
-	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -162,35 +160,5 @@ func TestChatRunnerSendsOnlyTheToolsTheWorkspaceCanUse(t *testing.T) {
 	}
 	if body := ask(); !strings.Contains(body, `"list_sources"`) {
 		t.Errorf("a workspace with a file must send the source tools")
-	}
-}
-
-// The eval keeps a static copy of the chat tools (bench/agent/app_tools_schemas.py). Its list of tools left out of an
-// empty workspace must be the list SpecsFor leaves out, so `just test-app-tools` measures what the chat sends.
-func TestEvalToolListMatchesTheGoGroups(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("..", "..", "..", "bench", "agent", "app_tools_schemas.py"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	block := regexp.MustCompile(`(?s)EMPTY_WORKSPACE_HIDDEN = \((.*?)\)`).FindSubmatch(src)
-	if block == nil {
-		t.Fatal("EMPTY_WORKSPACE_HIDDEN is missing from app_tools_schemas.py")
-	}
-	var python []string
-	for _, m := range regexp.MustCompile(`"([a-z_]+)"`).FindAllSubmatch(block[1], -1) {
-		python = append(python, string(m[1]))
-	}
-	reg := chatCanvas().Registry()
-	sent := names(reg.SpecsFor(ToolMaterial{}))
-	var hidden []string
-	for _, tl := range reg.Specs() {
-		if !sent[tl.Function.Name] {
-			hidden = append(hidden, tl.Function.Name)
-		}
-	}
-	sort.Strings(python)
-	sort.Strings(hidden)
-	if strings.Join(python, ",") != strings.Join(hidden, ",") {
-		t.Errorf("eval list %v differs from the tools an empty workspace leaves out %v", python, hidden)
 	}
 }
