@@ -3,7 +3,10 @@
 // Parsers for system text (core/parse.h) on invented machines: cpuinfo, os-release, meminfo, mountinfo, KFD node
 // properties and nvidia-smi output.
 #include <cstdio>
+#include <cstring>
 #include <exception>
+#include <utility>
+#include <vector>
 
 #include "core/parse.h"
 
@@ -161,6 +164,33 @@ void test_rocm_rows() {
     expect(rocm_rows("").empty(), "empty rocminfo");
 }
 
+// Records as Windows writes them: {Relationship, Size, payload}; 0 is a processor core
+std::vector<unsigned char> core_records(const std::vector<std::pair<uint32_t, uint32_t>>& records) {
+    std::vector<unsigned char> buf;
+    for (const auto& [relationship, size] : records) {
+        std::vector<unsigned char> rec(size, 0);
+        std::memcpy(rec.data(), &relationship, 4);
+        std::memcpy(rec.data() + 4, &size, 4);
+        buf.insert(buf.end(), rec.begin(), rec.end());
+    }
+    return buf;
+}
+
+void test_core_records() {
+    // 6 cores without SMT: 6 core records of 48 bytes, plus a cache record and a package record that are no cores
+    auto six = core_records({{0, 48}, {0, 48}, {0, 48}, {0, 48}, {0, 48}, {0, 48}, {2, 56}, {3, 64}});
+    expect(count_core_records(six.data(), six.size()) == 6, "six cores without SMT are six, not three");
+    // 8 cores with SMT are still 8 records: the threads sit inside the core record
+    auto eight = core_records({{3, 64}, {0, 48}, {0, 48}, {0, 48}, {0, 48}, {0, 48}, {0, 48}, {0, 48}, {0, 48}});
+    expect(count_core_records(eight.data(), eight.size()) == 8, "SMT threads are not counted");
+    expect(count_core_records(nullptr, 0) == 0, "empty buffer");
+    auto cut = core_records({{0, 48}, {0, 48}});
+    expect(count_core_records(cut.data(), cut.size() - 8) == 1, "a cut-off record is not counted");
+    auto zero = core_records({{0, 48}, {0, 8}});
+    std::memset(zero.data() + 48 + 4, 0, 4);
+    expect(count_core_records(zero.data(), zero.size()) == 1, "a record of size 0 ends the walk");
+}
+
 }  // namespace
 
 int main() {
@@ -173,6 +203,7 @@ int main() {
         test_nvidia_rows();
         test_wsl_kernel();
         test_rocm_rows();
+        test_core_records();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "exception: %s\n", e.what());
         return 1;

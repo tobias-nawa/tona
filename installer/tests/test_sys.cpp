@@ -401,6 +401,20 @@ void test_format_cmd_detached_cmdline() {
 
 }  // namespace
 
+// One style of separators per system: the path the Windows setup shows never mixes "\\" and "/"
+void test_display_path() {
+    EXPECT(in::display_path("C:/Users/me/AppData/Local/tona/models", R"(C:\Users\me)", true) ==
+           R"(~\AppData\Local\tona\models)");
+    EXPECT(in::display_path(R"(C:\Users\me\AppData\Local\tona/models)", R"(C:\Users\me)", true) ==
+           R"(~\AppData\Local\tona\models)");
+    EXPECT(in::display_path(R"(D:\models/big)", R"(C:\Users\me)", true) == R"(D:\models\big)");
+    EXPECT(in::display_path("/home/me/.local/bin", "/home/me", false) == "~/.local/bin");
+    EXPECT(in::display_path("/home/me2/x", "/home/me", false) == "/home/me2/x");  // a sibling is not inside home
+    EXPECT(in::display_path("/home/me", "/home/me", false) == "~");
+    EXPECT(in::display_path("/data/a\\b", "", false) == "/data/a\\b");  // a backslash is a name character there
+    EXPECT(in::with_separators("a/b\\c", true) == R"(a\b\c)");
+}
+
 int main() {
     return tona::test::guard("sys", [&] {
         return run("sys", [&] {
@@ -420,6 +434,7 @@ int main() {
             test_probe_port_plain_listener_is_busy();
 #endif
             test_format_cmd_detached_cmdline();
+            test_display_path();
         });
     });
 }

@@ -134,7 +134,7 @@ def test_whole_run(program: str) -> None:
 
 def test_no_gpu(program: str) -> None:
     for t, _ in run(program, "nvidia"):
-        t.wait_for("Tona has no backend for this graphics card yet.")
+        t.wait_for("Tona does not support this graphics card yet.")
         t.send("enter")
         assert t.exit_code() == 0
 

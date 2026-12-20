@@ -113,7 +113,6 @@ Element Wizard::no_gpu_body() {
     } else {
         l = {ui::title("Your machine"), support_row()};
         for (Element& r : machine_rows()) l.push_back(std::move(r));
-        l.push_back(ui::bad("Tona has no backend for this graphics card yet."));
         for (Element& r : preflight_rows()) l.push_back(std::move(r));
     }
     l.push_back(ui::blank());
@@ -121,11 +120,13 @@ Element Wizard::no_gpu_body() {
     l.push_back(ui::highlight(ui::plain(ui::cursor(true) + "Quit, nothing is installed"), true));
     for (Element& w :
          ui::wrap("Supported: AMD Radeon RX 7700 XT, 7800 XT, 9060 XT, 9070, R9700; NVIDIA RTX 30, 40 and 50 "
-                  "series; Apple silicon."))
+                  "series; Apple silicon. The full list:"))
         l.push_back(std::move(w));
+    l.push_back(ui::plain(ui::docs_link("docs/install.md#use-tona")));
     // the report page does not send the reader to the key that opened it
-    l.push_back(ui::dim(report_ ? "tona changed nothing. Developers: docs/backends/README.md"
-                                : "tona changed nothing. Report for developers: key b (docs/backends/README.md)"));
+    l.push_back(ui::dim(report_ ? "tona changed nothing. Send this report with a new issue:"
+                                : "tona changed nothing. Key b shows a report to send with a new issue:"));
+    l.push_back(ui::dim("https://github.com/tobias-nawa/tona/issues/new"));
     return vbox(l);
 }
 

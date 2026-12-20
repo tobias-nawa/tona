@@ -80,12 +80,11 @@ Element Wizard::frame(const Element& content, Element keys) {
         return vbox(
             {std::move(top), ui::rule(), content | size(HEIGHT, EQUAL, rows_ - 4), ui::rule(), std::move(keys)});
     }
-    const std::vector<Page> order = page_order(st_.selection, show_machine_);
-    const auto at = std::find(order.begin(), order.end(), page_);
-    const std::string step = std::format("{} / {}", at - order.begin() + 1, order.size());
+    // The page without a supported card is no step of the setup: nothing follows it, so it carries no counter
+    const std::string step = view_ == View::NoGpu ? "" : page_counter(page_, page_order(st_.selection, show_machine_));
     const bool step1 = page_ == Page::Tasks && view_ == View::Pages;
-    Element top =
-        step1 ? ui::spread("tona setup", step, cols_) : ui::spread("Set up tona", "tona setup  " + step, cols_);
+    Element top = step1 ? ui::spread("tona setup", step, cols_)
+                        : ui::spread("Set up tona", step.empty() ? "tona setup" : "tona setup  " + step, cols_);
     return vbox({std::move(top), ui::rule(), content | size(HEIGHT, EQUAL, rows_ - 4), ui::rule(), std::move(keys)});
 }
 
@@ -204,6 +203,18 @@ void Wizard::forward() {
     if (page_ != Page::Review) enter_page(next_page(page_, st_.selection, show_machine_));
 }
 
+// Enter on the Machine page goes on, except where the GPU cannot be reached: the setup would end in a server that
+// cannot start, so the page names what to do instead of letting Enter pass as if all were well.
+void Wizard::leave_machine_page() {
+    const std::string fix = gpu_access_fix(st_.h, st_.module);
+    if (fix.empty()) {
+        forward();
+        return;
+    }
+    // The line above names the step; the answer to Enter says why the page stays
+    message_ = "tona cannot use the graphics card yet. Do the step above, then start tona setup again.";
+}
+
 void Wizard::back() {
     if (installing_ && !finished_) return;
     const Page first = page_order(st_.selection, show_machine_).front();
@@ -279,7 +290,7 @@ bool Wizard::on_event(const Event& e) {
     if (view_ != View::Pages) return on_view_event(e);
     switch (page_) {
         case Page::Machine:
-            if (e == Event::Return) forward();
+            if (e == Event::Return) leave_machine_page();
             return true;
         case Page::Tasks:
             return key_tasks(e);

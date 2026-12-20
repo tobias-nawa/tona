@@ -2,7 +2,7 @@ Set up tona                                                                     
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Help
 
-Enter         go on to the languages
+Enter         what to do before the setup can go on
 ?             this help
 q             quit, nothing is installed
 

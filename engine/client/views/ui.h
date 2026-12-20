@@ -149,8 +149,9 @@ struct PolicyView {
 struct UiState {
     // Largest members first: the distribution clang-tidy (clang-analyzer-optin.performance.Padding) rejects padding
     // between a bool or int and a string
-    double ram_total_gb = 0, vram_total_gb = 0;
-    long long now = 0;  // epoch seconds of this frame (the views never read the clock)
+    double ram_total_gb = 0,
+           vram_total_gb = 0;  // the budget of install::budget_of: GiB, a Mac's working set as graphics
+    long long now = 0;         // epoch seconds of this frame (the views never read the clock)
 
     // Data, replaced by the program on every frame
     std::vector<double> rates;          // decode rate per poll, newest last

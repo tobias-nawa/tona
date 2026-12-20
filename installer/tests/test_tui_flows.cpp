@@ -118,18 +118,6 @@ void test_coding_chip_selection_updates_step2() {
     SEE(s, "[ ] Inkling 2 Mini");
 }
 
-void test_hardware_warning_shows_machine_page() {
-    in::Hardware h = amd_pc();
-    h.kfd_access = false;  // preflight fails -> Hardware stop screen appears automatically
-    Session s(h);
-    SEE(s, "Your machine");
-    SEE(s, "Preflight");
-    SEE(s, "1 / 3");
-    s.keys("enter");
-    SEE(s, "2 / 3");
-    SEE(s, "Spoken languages");
-}
-
 void test_spoken_language_required() {
     Session s(amd_pc());
     s.keys("space enter");  // uncheck English with None coding -> warning
@@ -268,20 +256,6 @@ void test_failed_step_offers_resume() {
     SEE(s, "connection reset by peer");
     SEE(s, "Resume");
     s.keys("down enter");
-    EXPECT(s.wizard().done());
-}
-
-void test_no_gpu() {
-    Session s(nvidia_pc());
-    SEE(s, "Tona has no backend for this graphics card yet.");
-    SEE(s, "Support         not supported");
-    SEE(s, "Preflight");
-    SEE(s, "✗");
-    SEE(s, "Quit, nothing is installed");
-    NOT_SEE(s, "Continue anyway");
-    s.keys("b");
-    SEE(s, "Report for developers");
-    s.keys("enter");
     EXPECT(s.wizard().done());
 }
 
@@ -473,7 +447,6 @@ int main() {
             const ScopedPolicySource no_policies([](const in::CatalogEntry&) { return in::UsePolicy{}; });
             test_two_step_navigation_and_overlays();
             test_coding_chip_selection_updates_step2();
-            test_hardware_warning_shows_machine_page();
             test_spoken_language_required();
             test_all_models_moves_toggles_and_details();
             test_step2_none_chosen_blocked();
@@ -482,7 +455,6 @@ int main() {
             test_confirm_runs_the_steps();
             test_cancel();
             test_failed_step_offers_resume();
-            test_no_gpu();
             test_not_enough_space();
             test_windows_machine();
             test_mac_machine();

@@ -5,6 +5,7 @@
 #include <string_view>
 #include <utility>
 
+#include "core/preflight.h"
 #include "tui.h"
 #include "tui_widgets.h"
 
@@ -24,6 +25,7 @@ enum KeyLine {
     kPolicy,
     kFailed,
     kMachine,
+    kMachineStopped,  // the GPU cannot be reached: Enter explains and does not go on
     kTasks,
     kOptions,
     kReviewReady,
@@ -49,6 +51,7 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
         {{"Enter/y", "accept and install"}, {"Esc/n", "back"}, {"?", "help"}},
         {{"↑↓", "choose"}, {"Enter", "run"}, {"l", "log"}, {"?", "help"}},
         {{"Enter", "continue"}, {"?", "help"}, {"q", "quit"}},
+        {{"Enter", "what to do"}, {"?", "help"}, {"q", "quit"}},
         {{"Enter", "continue"}, {"Space", "toggle"}, {"↑↓←→/Tab", "move"}, {"?", "help"}, {"q", "quit"}},
         {{"↑↓", "row"}, {"←→/Space", "change"}, {"e", "more"}, {"Enter/Esc", "back"}, {"?", "help"}},
         {{"Enter", "install"},
@@ -77,7 +80,7 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
 int Wizard::page_keys() const {
     switch (page_) {
         case Page::Machine:
-            return kMachine;
+            return gpu_access_fix(st_.h, st_.module).empty() ? kMachine : kMachineStopped;
         case Page::Tasks:
             return kTasks;
         case Page::Review:
@@ -170,6 +173,8 @@ const std::vector<HelpRow>& help_rows(int k) {
         /* kFailed */
         {{"↑↓", "choose"}, {"Enter", "run the choice"}, {"l", "show the log"}, {"?", "this help"}},
         /* kMachine */ {{"Enter", "go on to the languages"}, {"?", "this help"}, {"q", "quit, nothing is installed"}},
+        /* kMachineStopped */
+        {{"Enter", "what to do before the setup can go on"}, {"?", "this help"}, {"q", "quit, nothing is installed"}},
         /* kTasks */
         {{"↑↓←→ / Tab", "move between choices"},
          {"Space", "tick or untick a choice"},
