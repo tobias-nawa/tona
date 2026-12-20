@@ -113,7 +113,8 @@ def test_walk_and_quit(program: str) -> None:
         t.send("esc")
         t.wait_for("Spoken languages")
         t.send("q")
-        assert t.exit_code() == 0
+        t.wait_for("Nothing was installed.")
+        assert t.exit_code() == 1  # left before the installation started
 
 
 def test_whole_run(program: str) -> None:
@@ -121,6 +122,7 @@ def test_whole_run(program: str) -> None:
         t.wait_for("Spoken languages")
         t.send("enter")
         t.wait_for("You chose")
+        t.send("space")  # Inkling off: its terms would ask for a licence page first
         t.send("enter")
         t.wait_for("Tona is installed")
         t.send("enter")

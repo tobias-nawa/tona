@@ -22,6 +22,7 @@ std::string Wizard::dump_all() {
     enter_page(Page::Review), shot(page_name(Page::Review));
     if (!recs_.empty()) list_.cursor_id = recs_.front().model_id;
     before_details_ = View::Pages, view_ = View::Details, shot("Model details (i)");
+    view_ = View::Plan, shot("Steps (w)");
     options_changed(), cursor_ = 0, view_ = View::Options, shot("Options (o)");
     before_advanced_ = View::Options, adv_cursor_ = 0, view_ = View::Advanced, shot("Options (e)");
     view_ = View::Pages, cursor_ = 0;

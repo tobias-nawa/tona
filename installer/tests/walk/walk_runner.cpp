@@ -91,7 +91,7 @@ Rig::Rig(World& w, in::Hardware h, Net n, const std::string& conf, const std::st
             std::ofstream(in::unfinished_path(target)) << unfinished;
         }
         in::FlowError err;
-        tona::test::check(in::start_from_files(st, target, in::Options{}, true, err), __FILE__, __LINE__, "start");
+        tona::test::check(in::start_from_files(st, target, in::Options{}, err), __FILE__, __LINE__, "start");
     }
     wizard_ = std::make_unique<in::Wizard>(std::move(st), in::Options{}, std::move(target));
     in::PathEnv env;
@@ -216,7 +216,8 @@ int Rig::run_step(const in::Step& st, const in::LineFn& out) {
         return cached_step(key, out, [&](const in::LineFn& line) { return fetch_small(id, line, call); });
     }
     const offer::ModelCard* card = offer::model_card(id);
-    out("fetching " + (card ? card->name : id));
+    const in::CatalogEntry* entry = in::find_entry(id);  // a drafter has no card: its title says what it is
+    out("fetching " + (card ? card->name : entry ? entry->title : id));
     in::report_progress(progress_);
     if (hold_) gate_->wait();
     return 0;

@@ -23,8 +23,8 @@ const char* const kUsage =
     "  --use U            desktop (the PC is used for other work, default) or server (only for Tona)\n"
     "  --json             print the plan as JSON on stdout and change nothing\n"
     "  --dry-run          print the plan and the steps, change nothing\n"
-    "  --yes              no questions: do the plan (what is named; without a name the coding recommendation, or an\n"
-    "                     existing work/tona.conf)\n"
+    "  --yes              no questions: do the plan (what is named; without a name the models the guided setup\n"
+    "                     proposes, or an existing work/tona.conf)\n"
     "  --print            detect and recommend only, change nothing\n"
     "  --config FILE      no questions: take the settings from FILE (format of work/tona.conf)\n"
     "  --port N           the port of the server (default 8662; the setup proposes the next free one if it is taken)\n"
@@ -34,12 +34,14 @@ const char* const kUsage =
     "  --no-modify-path   never touch user PATH (without a screen this is the default)\n"
     "  --autostart        release: start the server at every login (default: off; later: tona autostart on|off)\n"
     "  --no-autostart     release: do not start the server at login (turns off an existing autostart)\n"
+    "  --no-launcher      release: do not add the desktop launcher of tona app (the guided setup asks)\n"
     "  --install-dir DIR  release: install root (default $TONA_INSTALL_DIR or %LOCALAPPDATA%\\tona)\n"
 #else
     "  --modify-path      add ~/.local/bin to PATH in your shell profiles (one marked block); the guided setup asks\n"
     "  --no-modify-path   never touch the shell profiles (without a screen this is the default)\n"
     "  --autostart        release: start the server at every login (default: off; later: tona autostart on|off)\n"
     "  --no-autostart     release: do not start the server at login (turns off an existing autostart)\n"
+    "  --no-launcher      release: do not add the desktop launcher of tona app (the guided setup asks)\n"
     "  --install-dir DIR  release: install root (default $TONA_INSTALL_DIR or ~/.local/share/tona)\n"
 #endif
     "  --models-dir DIR   release: where the models go (default <install-dir>/models)\n"
@@ -50,7 +52,7 @@ const char* const kUsage =
     "\n"
     "Exit codes:\n"
     "  0  done (or, with --dry-run/--json/--print, the plan can run)\n"
-    "  1  a step failed, or errors in the plan have to be fixed first\n"
+    "  1  a step failed, errors in the plan have to be fixed first, or you quit the guided setup (nothing installed)\n"
     "  2  usage: unknown option or name, or no terminal and nothing to do (add --yes or --dry-run)\n"
     "  3  no backend for this hardware\n"
     "  4  not enough free space for what is named\n"
@@ -112,7 +114,8 @@ bool* flag_slot(Options& o, const std::string& a) {
                                                    {"--dump-pages", &o.dump_pages},
                                                    {"--no-modify-path", &o.no_modify_path},
                                                    {"--modify-path", &o.modify_path},
-                                                   {"--no-service", &o.no_service}};
+                                                   {"--no-service", &o.no_service},
+                                                   {"--no-launcher", &o.no_launcher}};
     for (const auto& [name, slot] : flags)
         if (a == name) return slot;
     return nullptr;

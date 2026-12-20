@@ -10,8 +10,8 @@ Coding languages (optional)
   [ ] Python       [ ] JS / TS      [ ] Rust         [ ] Go
   [ ] C#           [x] None
 
-
-
+Knowledge (optional)
+  [x] General questions and research
 
 
 

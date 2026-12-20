@@ -9,7 +9,9 @@
 #include <string>
 #include <thread>
 
+#include "core/cli_args.h"
 #include "core/module.h"
+#include "core/release_steps.h"
 #include "core/shell_path.h"
 #include "core/win/user_path.h"
 #include "setup.h"
@@ -78,11 +80,11 @@ void test_rows_toggle_and_apply() {
     std::string screen = w->screen_text();
     EXPECT(screen.starts_with("Tona is installed") && screen.contains("all ") && screen.contains(" steps done"));
 #ifdef _WIN32
-    EXPECT(screen.contains("Last two things") && screen.contains("[x] Add"));
+    EXPECT(screen.contains("Last three things") && screen.contains("[x] Add"));
     EXPECT(screen.contains("your user PATH") && !screen.contains("~/.zshrc"));
     EXPECT(screen.contains(in::user_path_note()));
 #else
-    EXPECT(screen.contains("Last two things") && screen.contains("[x] Add ~/.local/bin to PATH in ~/.zshrc"));
+    EXPECT(screen.contains("Last three things") && screen.contains("[x] Add ~/.local/bin to PATH in ~/.zshrc"));
     EXPECT(screen.contains("adds a marked block; tona uninstall removes it"));
 #endif
     EXPECT(screen.contains("[x] Check for updates once a day") && screen.contains("nothing installs without your ok"));
@@ -91,6 +93,8 @@ void test_rows_toggle_and_apply() {
     EXPECT(w->screen_text().contains("[ ] Add"));
     w->press(Event::Character(' '));
     EXPECT(w->screen_text().contains("[x] Add"));
+    w->press(Event::ArrowDown);
+    EXPECT(w->screen_text().contains("[x] Add the desktop launcher for the Tona app"));  // preselected
     w->press(Event::ArrowDown);
     w->press(Event::Character(' '));  // the update checks off
     EXPECT(w->screen_text().contains("[ ] Check for updates"));
@@ -120,7 +124,7 @@ void leave_finish_with(const Event& key, bool path_on) {
     if (!path_on) w->press(Event::Character(' '));
     w->press(key);
     const std::string screen = w->screen_text();
-    EXPECT(screen.contains("What next") && !screen.contains("Last two things"));
+    EXPECT(screen.contains("What next") && !screen.contains("Last three things"));
 #ifdef _WIN32
     EXPECT(fs::exists(user_path) == path_on);
 #else
@@ -191,7 +195,7 @@ void test_failed_finish_task_shows_its_cause() {
     w->press(Event::Character(' '));  // PATH off, the update checks stay on
     w->press(Event::Return);
     std::string screen = w->screen_text();
-    EXPECT(screen.contains("Last two things") && screen.contains("Failed: ") && screen.contains("not a directory"));
+    EXPECT(screen.contains("Last three things") && screen.contains("Failed: ") && screen.contains("not a directory"));
     EXPECT(!screen.contains("What next"));
     fs::remove(home / "root");
 #else
@@ -201,7 +205,7 @@ void test_failed_finish_task_shows_its_cause() {
     w->press(Event::Character(' '));  // PATH off, the update checks stay on
     w->press(Event::Return);
     std::string screen = w->screen_text();
-    EXPECT(screen.contains("Last two things") && screen.contains("Failed: ") && screen.contains("chmod 700"));
+    EXPECT(screen.contains("Last three things") && screen.contains("Failed: ") && screen.contains("chmod 700"));
     EXPECT(!screen.contains("What next"));
     fs::permissions(home / "root", fs::perms::owner_all);
 #endif
@@ -216,8 +220,9 @@ void test_hidden_rows() {
     // on PATH already: only the update row
     auto on = finished(home, true, "/usr/bin:" + (home / ".local/bin").string());
     std::string screen = on->screen_text();
-    EXPECT(screen.contains("One last thing") && !screen.contains("Last two things") && !screen.contains("to PATH in") &&
-           screen.contains("[x] Check for updates"));
+    EXPECT(screen.contains("Last two things") && !screen.contains("Last three things") &&
+           !screen.contains("to PATH in") && screen.contains("[x] Check for updates") &&
+           screen.contains("[x] Add the desktop launcher"));
     // not a release: only the PATH row
     auto checkout = finished(home, false, "/usr/bin");
     screen = checkout->screen_text();
@@ -227,6 +232,48 @@ void test_hidden_rows() {
     screen = none->screen_text();
     EXPECT(!screen.contains("Last two things") && !screen.contains("One last thing") && screen.contains("What next"));
 }
+
+#ifdef __linux__
+// The launcher is a row of its own: ticked at first, written below the home of the PC on Enter, and left out when
+// unticked
+void test_launcher_row() {
+    for (const bool on : {true, false}) {
+        TempDir dir(on ? "finish-launcher-on" : "finish-launcher-off");
+        const fs::path& home = dir.path();
+        auto w = finished(home, true, "/usr/bin:" + (home / ".local/bin").string());  // PATH row hidden
+        EXPECT(w->screen_text().contains("[x] Add the desktop launcher for the Tona app"));
+        EXPECT(w->screen_text().contains("~/.local/share/applications/tona.desktop; tona uninstall removes it"));
+        EXPECT(!fs::exists(home / ".local/share/applications/tona.desktop"));  // nothing before Enter
+        if (!on) w->press(Event::Character(' '));
+        EXPECT(w->screen_text().contains(on ? "[x] Add the desktop" : "[ ] Add the desktop"));
+        w->press(Event::Return);
+        EXPECT(w->screen_text().contains("What next"));
+        EXPECT(fs::exists(home / ".local/share/applications/tona.desktop") == on);
+        EXPECT(w->settings().desktop_launcher == on);
+    }
+}
+
+// --no-launcher: no launcher step in the plan the setup runs without questions; the default has it
+void test_launcher_flag() {
+    const in::Target t = in::release_target("/tmp/none");
+    in::Settings s;
+    in::PathEnv env;
+    env.home = "/home/x", env.path = "/usr/bin:/home/x/.local/bin";
+    const auto has_launcher = [&](const in::Settings& st) {
+        for (const in::Step& step : in::finish_steps(st, t, env))
+            if (step.title.starts_with("Desktop app launcher")) return true;
+        return false;
+    };
+    EXPECT(has_launcher(s));
+    s.desktop_launcher = false;
+    EXPECT(!has_launcher(s));
+    in::Options o;
+    std::string error;
+    const char* argv[] = {"tona setup", "--no-launcher", "--yes"};
+    EXPECT(in::parse_args(3, argv, o, error) && o.no_launcher);
+    for (const in::Step& step : in::plan_release_steps({}, s, t, {})) EXPECT(!step.title.starts_with("Desktop app"));
+}
+#endif
 
 // A long Windows bin_dir (no ~ shortening) wraps across lines on What next instead of clipping at column 80
 void test_windows_long_path_hint_wraps() {
@@ -331,8 +378,9 @@ void test_wizard_concurrent_install_render() {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
         return 0;
     });
-    w.press(Event::Return);  // Step 1 -> Step 2
-    w.press(Event::Return);  // Step 2 -> start_install()
+    w.press(Event::Return);          // Step 1 -> Step 2
+    w.press(Event::Character(' '));  // Inkling off: its terms would ask for a licence page first
+    w.press(Event::Return);          // Step 2 -> start_install()
     bool saw_setting_up = false;
     for (int iter = 0; iter < 500; ++iter) {
         const std::string screen = w.screen_text();
@@ -361,6 +409,10 @@ int main() {
         test_windows_long_path_hint_wraps();
         test_failed_step_shows_the_whole_error();
         test_hidden_rows();
+#ifdef __linux__
+        test_launcher_row();
+        test_launcher_flag();
+#endif
         test_find_setup_repo_ignores_cwd_and_release();
         test_wizard_concurrent_install_render();
         return 0;
