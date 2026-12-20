@@ -46,6 +46,8 @@
     {"agents_detected", "found:"},
     {"agents_no_languages", "no source files found"},
     {"agents_loaded", "loaded"},
+    {"agents_missing_line", "{} is not installed."},
+    {"agents_not_installed", "{} is not installed. Install it first: {}"},
     {"agents_no_model", "no model loaded"},
     {"agents_suggest", "Suggestion: {} suits {} better."},
     {"agents_key_w", "key w"},
