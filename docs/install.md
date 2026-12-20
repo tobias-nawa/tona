@@ -356,6 +356,9 @@ tona app --server-only --lan                                    # headless serve
 tona app url --lan --qr                                         # print the LAN sign-in link and QR code anytime
 ```
 
+`tona-app` prints its sign-in link only when it starts in a terminal, so a link never lands in a service log. Started
+by the desktop launcher or a service, it prints nothing: run `tona app url` for the link, or start with `--print-url`.
+
 Voice dictation in mobile browsers requires HTTPS. Two options provide TLS cleanly:
 
 - **Reverse proxy (Tailscale Serve, Caddy, or Traefik):** Keep `tona-app` on `127.0.0.1:8667`, point your HTTPS proxy
