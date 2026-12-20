@@ -88,7 +88,8 @@ FitText fit_text(Fit f) {
     return {"✗", "too big", "does not fit", Role::Bad};
 }
 
-std::string size_text(double gb) { return std::format("{:.{}f} GB", gb, gb < 10 ? 2 : 1); }
+// One decimal, as every size on a screen (decimal GB)
+std::string size_text(double gb) { return std::format("{:.1f} GB", gb); }
 
 Cell rank_cell(const Item& m, const std::vector<Purpose>& purposes) {
     const Rank r = rank_of(m, purposes);

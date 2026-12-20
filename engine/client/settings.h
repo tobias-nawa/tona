@@ -71,7 +71,8 @@ Config load_config(const Env& env);
 // now; a drafter that is not installed is refused. On success `c` holds what the file holds.
 std::string save_config(const Env& env, Config& c);
 
-// Value as text ("balanced", "40", "on", context "auto" or "128K"); empty for an unknown key
+// Value as text ("balanced", "40", "on", context "auto" or "128K"); empty for an unknown key. "model" (the id) is
+// readable here but has no spec: only `tona use` changes it.
 std::string get_value(const Config& c, const std::string& key);
 // Checks the value against the spec and sets it; returns an error text, empty on success
 std::string set_value(Config& c, const std::string& key, const std::string& value);

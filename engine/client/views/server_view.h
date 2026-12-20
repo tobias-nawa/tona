@@ -40,6 +40,11 @@ struct Memory {
     double ram_tona = 0;   // pinned experts and a KV cache in RAM, from the server's config
     bool unified = false;  // CPU and GPU share the RAM (Apple silicon): no graphics memory of its own
     double tona_gpu = 0;   // what the model holds for the GPU: weights and buffers (config.vram_gb)
+
+    // Installed RAM and graphics memory as the size the user bought, in decimal GB ("64", "16"): the server reports a
+    // little less. The same figures as `tona setup` (install::nominal_ram_gb); 0 when the server did not report one.
+    double ram_nominal_gb() const;
+    double vram_nominal_gb() const;
 };
 
 // Live dynamic KV pool telemetry from /status kv_pool (Stage 3, #32)

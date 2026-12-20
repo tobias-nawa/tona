@@ -6,7 +6,8 @@
    │                                                                        │                                           
    │ The server is a program of its own in the background.                  │                                           
    │ If it keeps running, agents can keep using Tona.                       │                                           
-   │ It then holds memory: now 15 GB graphics and 35 GB main memory.        │                                           
+   │ The server holds 14.1 GB graphics memory and 35.0 GB main memory.      │                                           
+   │ Graphics memory in use now: 15.1 of 16 GB, other programs included.    │                                           
    │                                                                        │                                           
    │ ▸ Stop the server too, memory is freed                Enter            │                                           
    │   Close the center only, the server keeps running     q                │                                           
@@ -15,7 +16,6 @@
    │ [ ] Remember my choice and do not ask again  (Space)                   │                                           
    │     change under Settings › Start, updates                             │                                           
    └────────────────────────────────────────────────────────────────────────┘                                           
-                                                                                                                        
                                                                                                                         
                                                                                                                         
                                                                                                                         
