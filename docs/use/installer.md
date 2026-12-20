@@ -4,7 +4,7 @@
 
 ## The two steps
 
-When your hardware is ready, setup opens directly on step 1 with a one-line hardware summary at the top (the hardware screen appears automatically only if a driver or GPU check needs attention):
+When your hardware is ready, setup opens directly on step 1 with a one-line hardware summary at the top (the hardware screen appears automatically only if a driver, memory, disk or port check needs attention; its Memory and Free disk rows say `low` when the preflight line under them has a cross):
 
 | Step | What it asks | Pre-filled |
 |---|---|---|
@@ -19,7 +19,7 @@ Press `o` on step 2 to adjust parallel agents, context per agent, RAM room prior
 
 **Keys:** Enter continue or install, arrows or `Tab` move, Space toggle, `o` options, `i` model details, `w` the steps the install will run, `e` advanced engine tuning, Esc or Backspace back, `?` help, `q` quit (not while a step runs), `p` recheck free space, `l` log. Below 80 x 24 only a "too small" notice shows. `NO_COLOR` switches colors off; classic Windows PowerShell (`conhost.exe` without `WT_SESSION` or `TERM_PROGRAM`) uses reverse-video highlights so selections stay readable on a blue background.
 
-**Second run.** The pages start from the choices stored in `tona.conf`: spoken and coding languages (no coding
+**Second run.** The first page names the installed version ("Installed: tona 1.0.0") and the pages start from the choices stored in `tona.conf`: spoken and coding languages (no coding
 language is the answer "None"), the models (an unticked model stays unticked, so do the speaker labels), the options
 (access, port, API key, priority) and the use. Defaults of a first run apply only where the file says nothing. While a
 setup runs, setup keeps its choices in `setup-unfinished.conf` in the install folder and removes the file when every
@@ -29,6 +29,11 @@ size, and the total under the table counts only what is still missing. A model y
 `--models`) is dropped from `TONA_MODELS`, but its files stay: setup never deletes a model. The last page, the plan
 (`--dry-run`, `--print`, and the start of `--yes`) and the `kept_models` field of the JSON plan name each such model with
 its size on disk. To remove the files, open `tona`, press `2` for Models, select the model and press `x`.
+
+An older file without `TONA_MODELS` gets the choices of a first run, and one without `TONA_LANGS` counts as "None": the
+Coding table appears only when page 1 shows a coding language, or when a chosen model is offered for coding alone (then
+the languages it has a test result for are ticked). In Advanced the drafter is named in plain words ("small helper model for
+Inkling 2 Mini"), and a RAM limit that differs from the room choice says which value the choice would give.
 
 A language without measurement says "still open". Setup shows no download time estimate: the size is on the page, and the
 steps show the progress once the download runs. The list shows one approximate speed per model: [speed
@@ -144,7 +149,15 @@ keeps, Esc drops. Changing Options recomputes the RAM limit.
 
 ### States
 
-- **No suitable graphics card:** nothing is installed; a processor-only setup is shown, not selectable.
+- **No suitable graphics card:** nothing is installed. The page has no step counter, names the supported cards, links
+  the list in [install.md](../install.md#use-tona) and points to key `b`, a report to send with a new issue. A
+  processor-only setup is not offered.
+- **No access to the graphics card** (Linux, AMD): the hardware page marks `GPU access` with a cross and names the
+  command, `sudo usermod -aG render $USER`, then log out and in again. Enter does not go on there; it says to start
+  `tona setup` again after the step. A low memory or disk row only warns and Enter goes on.
+- **Sizes:** RAM and graphics memory are the nominal sizes of the machine ("16 GB"), the same on the pages and in the
+  report for developers; free space and downloads are decimal GB with one place. On Windows every path is written
+  with backslashes, and a Windows machine counts its physical cores, not its threads.
 - **Too little space:** one sentence everywhere, for example "need 33.6 GB (download 28.6 GB + buffer 5.0 GB), free
   25.0 GB"; the buffer is room for conversations on the SSD. The machine page works out the need from the models
   selected at that moment (the same formula as the model page) and only warns; the model page and the page for too

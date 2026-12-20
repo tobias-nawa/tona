@@ -201,8 +201,8 @@ void test_audio_ticked_over_earlier_settings() {
         return w.screen_text();
     };
     const std::string earlier = step2(*second_run(dir, {"inkling-2-mini-iq3_s"}, false));
-    EXPECT(earlier.contains("[x] Inkling 2 Mini") && earlier.contains("[x] Cohere Transcribe 2.0") &&
-           earlier.contains("[x] Speaker labels"));
+    // a file without models of its own gets the first-run defaults, so the audio models are ticked
+    EXPECT(earlier.contains("[x] Cohere Transcribe 2.0") && earlier.contains("[x] Speaker labels"));
     const std::string named = step2(*second_run(dir, {"inkling-2-mini-iq3_s"}, true));
     EXPECT(named.contains("[x] Inkling 2 Mini") && named.contains("[ ] Cohere Transcribe 2.0") &&
            named.contains("[ ] Speaker labels"));

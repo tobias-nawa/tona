@@ -101,6 +101,13 @@ std::string config_dir();
 std::string exe_name(const std::string& base);
 // The path in the separators of this platform (Windows: backslashes), for what the user reads
 std::string native_path(const std::string& p);
+// `p` with the separators of Windows (backslashes) or of the other systems (slashes). A parameter, so a test can check
+// both on any system; native_path() picks the one of this platform.
+std::string with_separators(const std::string& p, bool windows);
+// A path for what the user reads: the home folder as "~", one style of separators throughout. `windows` as above.
+std::string display_path(const std::string& path, const std::string& home, bool windows);
+// display_path() for this platform and this user's home
+std::string short_path(const std::string& path);
 // Absolute, lexically normalized directory path without a trailing separator (except root "/" or "X:\"); empty stays
 // empty.
 std::string absolute_dir(const std::string& path);
