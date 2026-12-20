@@ -366,4 +366,30 @@ def test_document_card_reason(env) -> None:
     )
 
 
-DOCUMENTS = [test_documents, test_document_versions, test_document_card_reason]
+def test_document_search_limit(env) -> None:
+    """A file longer than the search index holds says how much of its text search covers; a normal file says nothing."""
+    page = env.open()
+    env.to_list(page)
+    page.click("#tab-documents")
+    page.wait_for_selector("#doc-rows .doc-row", timeout=WAIT)
+    page.locator("#doc-rows .doc-row", has_text="Helios-9 Compressor Manual").click()
+    page.wait_for_selector("#doc-detail-body:not([hidden])", timeout=WAIT)
+    expect(not page.locator("#doc-search-limit").is_visible(), "a normal document shows no search limit")
+    _phone_back(env, page)
+
+    big = b"lorem ipsum dolor sit amet " * 150_000  # 4 MB on one line
+    page.set_input_files("#doc-file-input", {"name": "huge-log.txt", "mimeType": "text/plain", "buffer": big})
+    wait_until(lambda: page.locator("#doc-rows .doc-row", has_text="huge log").count() == 1, "huge file is listed")
+    _phone_back(env, page)
+    page.locator("#doc-rows .doc-row", has_text="huge log").click()
+    page.wait_for_selector("#doc-search-limit:not([hidden])", timeout=WAIT)
+    text = page.inner_text("#doc-search-limit")
+    expect(
+        text.startswith("Search covers the first ") and text.endswith(" MB of this file's text."),
+        f"the limit is named with a figure: {text!r}",
+    )
+    _no_hscroll(page, f"documents-search-limit-{env.tag}")
+    assert_wcag_contrast(page, f"documents-search-limit-{env.tag}")
+
+
+DOCUMENTS = [test_documents, test_document_versions, test_document_card_reason, test_document_search_limit]

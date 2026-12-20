@@ -29,9 +29,19 @@ namespace {
 // The program that stands for the server, the first argument of the test
 const char* g_fake_server = nullptr;
 
+// The fake servers either stay up or end within a few milliseconds, so the start needs no full second to tell
+struct QuickSurviveWait {
+    int saved = background_start_wait_ms();
+    QuickSurviveWait() { background_start_wait_ms() = 250; }
+    ~QuickSurviveWait() { background_start_wait_ms() = saved; }
+    QuickSurviveWait(const QuickSurviveWait&) = delete;
+    QuickSurviveWait& operator=(const QuickSurviveWait&) = delete;
+};
+
 struct Rig {
     TempDir dir{"background"};
     QuickStartWatch watch;
+    QuickSurviveWait survive;
     Env env;
     std::ostringstream out;
 
@@ -127,6 +137,8 @@ void test_windows_release_service_and_control() {
 // Issue #966: macOS start command must verify PID identity (tona/tona-server) and remove stale server.pid first.
 void test_macos_start_stale_pid_identity_and_cleanup() {
     TempDir dir("macos-start-stale-pid");
+    QuickSurviveWait survive;
+    QuickStartWatch watch;
     const fs::path root = dir.path() / "root";
     const fs::path bin = dir.path() / "fakebin";
     fs::create_directories(root / "current/bin");

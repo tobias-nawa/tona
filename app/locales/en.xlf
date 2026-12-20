@@ -431,6 +431,14 @@
         <source>unknown</source>
       </segment>
     </unit>
+    <unit id="error.app_unreachable">
+      <notes>
+        <note category="context">Banner and error text when tona-app does not answer (a restart or a crash). The page keeps asking and reconnects.</note>
+      </notes>
+      <segment>
+        <source>tona-app is not running. This page reconnects when it is back.</source>
+      </segment>
+    </unit>
     <unit id="signin.heading">
       <notes>
         <note category="context">Main heading on the token sign-in screen.</note>
@@ -8509,6 +8517,14 @@
       </notes>
       <segment>
         <source>The document reader is not running.</source>
+      </segment>
+    </unit>
+    <unit id="docs.search_limit">
+      <notes>
+        <note category="context">Note in the document detail when search covers only the start of a very long file. Preserve {size}, a decimal size such as 2.9 MB.</note>
+      </notes>
+      <segment>
+        <source>Search covers the first {size} of this file's text.</source>
       </segment>
     </unit>
     <unit id="docs.ocr_scan_pending">

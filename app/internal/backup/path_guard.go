@@ -8,10 +8,11 @@ import (
 )
 
 // ownedDatabases lists the SQLite files Tona's stores open inside the data directory (matched by
-// base name at any depth, because .tona/ and documents/.tona/ hold some). A test scans the Go
+// base name at any depth, because .tona/ and documents/.tona/ hold some; app-sessions.db lives next to the app token,
+// and listing it keeps a backup archive from carrying sign-ins in or out). A test scans the Go
 // sources so a new store cannot appear without being listed here.
 var ownedDatabases = []string{
-	"batch-jobs.db", "devices.db", "documents.db", "index.db",
+	"app-sessions.db", "batch-jobs.db", "devices.db", "documents.db", "index.db",
 	"knowledge.db", "scheduled.db", "sync.db", "todos.db",
 }
 

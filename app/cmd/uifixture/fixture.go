@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
@@ -82,6 +83,7 @@ type runningFixture struct {
 	ctlPort    int
 	enginePort int
 	appSrv     *http.Server
+	appMu      sync.Mutex // guards appSrv, which a test restarts over the control port
 	ctlSrv     *http.Server
 	eng        *fakeEngine
 	cleanups   []func()
@@ -92,9 +94,11 @@ func (f *runningFixture) onClose(fn func()) {
 }
 
 func (f *runningFixture) close() {
+	f.appMu.Lock()
 	if f.appSrv != nil {
 		_ = f.appSrv.Close()
 	}
+	f.appMu.Unlock()
 	if f.ctlSrv != nil {
 		_ = f.ctlSrv.Close()
 	}
@@ -317,14 +321,21 @@ func startFixtureOpts(dir string, port, ctlPort, enginePort int, opts fixtureOpt
 		cfg.LANEnabled = true
 		cfg.BaseURL = fmt.Sprintf("http://127.0.0.1:%d", b.appPort)
 	}
-	fx.appSrv = server.NewHTTPServer(server.New(cfg))
-	fx.appSrv.Addr = fmt.Sprintf("127.0.0.1:%d", b.appPort)
+	sessions, err := server.OpenSessionStore(filepath.Join(dir, "app-sessions.db"), token)
+	if err != nil {
+		return nil, err
+	}
+	fx.onClose(func() { _ = sessions.Close() })
+	cfg.SessionStore = sessions
+	restarter := &appRestarter{fx: fx, cfg: cfg}
+	if err := restarter.start(b.appLn); err != nil {
+		return nil, err
+	}
 	fx.ctlSrv = controlServer(controlOpts{
 		port: strconv.Itoa(b.ctlPort), stateFile: stateFile, batchFolder: ws.batch.folder,
-		stateJSON: stateJSONPath, eng: b.eng, store: core.chats, docs: core.docs,
+		stateJSON: stateJSONPath, eng: b.eng, store: core.chats, docs: core.docs, app: restarter.set,
 	})
 	go serveQuiet(fx.ctlSrv, b.ctlLn)
-	go serveQuiet(fx.appSrv, b.appLn)
 	ok = true
 	return fx, nil
 }
@@ -333,4 +344,39 @@ func serveQuiet(srv *http.Server, ln net.Listener) {
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Println(err)
 	}
+}
+
+// appRestarter stops and starts the app's HTTP server on its port with a new handler, as a restart of tona-app does:
+// the sessions in memory are gone, the ones on disk (cfg.SessionStore) stay. Browser tests drive it over /app.
+type appRestarter struct {
+	fx  *runningFixture
+	cfg server.Config
+}
+
+func (a *appRestarter) start(ln net.Listener) error {
+	srv := server.NewHTTPServer(server.New(a.cfg))
+	srv.Addr = fmt.Sprintf("127.0.0.1:%d", a.fx.appPort)
+	a.fx.appMu.Lock()
+	a.fx.appSrv = srv
+	a.fx.appMu.Unlock()
+	go serveQuiet(srv, ln)
+	return nil
+}
+
+// set takes "down" (close the listener) or "up" (listen again on the same port with a new handler).
+func (a *appRestarter) set(state string) error {
+	a.fx.appMu.Lock()
+	srv := a.fx.appSrv
+	a.fx.appMu.Unlock()
+	switch state {
+	case "down":
+		return srv.Close()
+	case "up":
+		ln, err := net.Listen("tcp4", srv.Addr)
+		if err != nil {
+			return err
+		}
+		return a.start(ln)
+	}
+	return fmt.Errorf("unknown app state %q", state)
 }

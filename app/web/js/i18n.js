@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Frontend XLIFF-backed localization runtime: loads /api/i18n, interpolates placeholders, updates DOM live (strict CSP).
-import { api, setStatusErrorFormatter } from "./api.js";
+import { api, setStatusErrorFormatter, setUnreachableFormatter } from "./api.js";
 import { isPaired } from "./paired.js";
 
 let activeLocale = "en";
@@ -10,6 +10,7 @@ let catalog = Object.create(null);
 let wiredSelect = false;
 const listeners = new Set();
 setStatusErrorFormatter((status) => t("error.server_status", { status }));
+setUnreachableFormatter(() => t("error.app_unreachable", null, "tona-app is not running. This page reconnects when it is back."));
 
 function interpolate(template, vars) {
   if (!vars) {

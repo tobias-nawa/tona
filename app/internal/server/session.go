@@ -53,7 +53,8 @@ type sessionEntry struct {
 	deviceID string // non-empty when created from a paired device or persistent device token
 }
 
-// sessions are random ids that live in memory only. The cookie never carries the app or device token:
+// sessions are random ids kept in memory; a browser sign-in is also stored on disk, as a keyed hash with its expiry
+// only (SessionStore), so an open tab survives a restart while the app token is unchanged. The cookie never carries the app or device token:
 // cookies are not isolated by port (RFC 6265, section 8.5), so any other server on 127.0.0.1 a browser
 // visits sees it. Paired mobile devices reconnect seamlessly across restarts using hashed device tokens
 // stored in devices.db (#710).
@@ -66,10 +67,11 @@ type sessions struct {
 	mu       sync.Mutex
 	devices  *devices.Store
 	ids      map[string]sessionEntry // session id -> expiry + optional device_id
+	store    *SessionStore           // nil: browser sessions end with the process
 	now      func() time.Time
 }
 
-func newSessions(token, port string, secure bool, pairs *PairStore, devStore *devices.Store) *sessions {
+func newSessions(token, port string, secure bool, pairs *PairStore, devStore *devices.Store, store *SessionStore) *sessions {
 	if pairs == nil {
 		pairs = NewPairStore()
 	}
@@ -79,6 +81,7 @@ func newSessions(token, port string, secure bool, pairs *PairStore, devStore *de
 		secure:  secure,
 		pairs:   pairs,
 		devices: devStore,
+		store:   store,
 		ids:     map[string]sessionEntry{},
 		now:     time.Now,
 	}
@@ -121,8 +124,13 @@ func (s *sessions) issueSession(w http.ResponseWriter, deviceID string) bool {
 	id := hex.EncodeToString(b[:])
 	s.mu.Lock()
 	s.prune()
-	s.ids[id] = sessionEntry{expires: s.now().Add(sessionLife), deviceID: deviceID}
+	expires := s.now().Add(sessionLife)
+	s.ids[id] = sessionEntry{expires: expires, deviceID: deviceID}
 	s.mu.Unlock()
+	if s.store != nil && deviceID == "" {
+		// A failed write only costs the survival of this session across a restart.
+		_ = s.store.Add(id, expires, s.now())
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name: s.cookie, Value: id, Path: "/", MaxAge: int(sessionLife.Seconds()),
 		HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteStrictMode,
@@ -277,6 +285,9 @@ func (s *sessions) revokeAll(w http.ResponseWriter) (int, int, error) {
 	n := len(s.ids)
 	clear(s.ids)
 	s.mu.Unlock()
+	if s.store != nil {
+		s.store.Clear()
+	}
 	s.clearCookie(w)
 	return n, revDevices, nil
 }
@@ -297,6 +308,13 @@ func (s *sessions) authenticateCookie(r *http.Request) (string, bool) {
 	}
 	s.mu.Lock()
 	e, ok := s.ids[c.Value]
+	if !ok && s.store != nil {
+		// Signed in before a restart: the disk knows the keyed hash of this id.
+		if exp, found := s.store.Lookup(c.Value, s.now()); found {
+			e, ok = sessionEntry{expires: exp}, true
+			s.ids[c.Value] = e
+		}
+	}
 	if !ok || !s.now().Before(e.expires) {
 		delete(s.ids, c.Value)
 		s.mu.Unlock()
@@ -352,6 +370,9 @@ func (s *sessions) logout(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		delete(s.ids, c.Value)
 		s.mu.Unlock()
+		if s.store != nil {
+			s.store.Delete(c.Value)
+		}
 	}
 	s.clearCookie(w)
 }

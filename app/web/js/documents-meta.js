@@ -253,3 +253,36 @@ export function buildDocRow(d, opts) {
   if (reason) li.append(reason);
   return li;
 }
+
+// renderSearchLimit says so when search holds only the start of a very long file (the index caps one source).
+export function renderSearchLimit(d) {
+  const note = $("doc-search-limit");
+  const bytes = Number(d.search_limit_bytes || 0);
+  note.hidden = bytes <= 0;
+  note.textContent = bytes > 0 ? t("docs.search_limit", { size: `${(bytes / 1e6).toFixed(1)} MB` }) : "";
+}
+
+// The OCR note under the attention banner; when no other banner shows, the banner carries the scan reason instead.
+export function renderOcrStatus(d, box, textEl, retryActs) {
+  const ocrEl = $("doc-ocr-status");
+  const st = (d.ocr_status || "").trim();
+  if (!st) {
+    ocrEl.textContent = "";
+    ocrEl.hidden = true;
+    return;
+  }
+  if (st.toLowerCase().includes("completed")) {
+    ocrEl.textContent = t("docs.ocr_completed");
+    ocrEl.hidden = false;
+    return;
+  }
+  ocrEl.textContent = t("docs.ocr_retry_hint", { status: st });
+  ocrEl.hidden = false;
+  if (box.hidden) {
+    textEl.textContent = docAttentionReason(d);
+    retryActs.hidden = false;
+    box.hidden = false;
+    // The banner already names the reason and offers Try again; a second note would repeat both.
+    ocrEl.hidden = true;
+  }
+}
