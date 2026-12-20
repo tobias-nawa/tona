@@ -1,7 +1,7 @@
 Tona is ready
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-✓ Model Ornith 1.5 35B · server not started yet
+✓ Model Inkling 2 Mini · server not started yet
 
 What next
 tona start              start the server (agents start it themselves)

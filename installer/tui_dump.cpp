@@ -22,6 +22,7 @@ std::string Wizard::dump_all() {
     enter_page(Page::Review), shot(page_name(Page::Review));
     if (!recs_.empty()) list_.cursor_id = recs_.front().model_id;
     before_details_ = View::Pages, view_ = View::Details, shot("Model details (i)");
+    view_ = View::Plan, shot("Steps (w)");
     options_changed(), cursor_ = 0, view_ = View::Options, shot("Options (o)");
     before_advanced_ = View::Options, adv_cursor_ = 0, view_ = View::Advanced, shot("Options (e)");
     view_ = View::Pages, cursor_ = 0;
@@ -61,7 +62,8 @@ std::string Wizard::dump_all() {
     st_.h.disk_free = 20'000'000'000;
     view_ = View::Pages, check_space(), shot("not enough space");
     st_.h.disk_free = free_real;
-    view_ = View::Failed, cursor_ = 0, installing_ = true, finished_ = true, shot("download failed");
+    failure_ = FailureKind::Network, view_ = View::Failed, enter_failed();
+    installing_ = true, finished_ = true, shot("download failed");
     installing_ = false;
     view_ = View::Help, shot("help");
     out += "=== too small (52 x 12)\n" + ui::render_text(too_small(52, 12), 52, 12);

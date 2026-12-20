@@ -41,9 +41,9 @@ void test_two_winners() {
     SEE(s, "You chose  Spoken: English  ·  Coding: Python, C#");
     const std::string screen = s.screen();
     const size_t coding = screen.find("Coding  ");
-    const size_t knowledge = screen.find("Knowledge  ", coding);
-    EXPECT(coding != std::string::npos && knowledge != std::string::npos);
-    const std::string table = screen.substr(coding, knowledge - coding);
+    const size_t audio = screen.find("Audio to text  ", coding);
+    EXPECT(coding != std::string::npos && audio != std::string::npos);
+    const std::string table = screen.substr(coding, audio - coding);
     EXPECT(std::regex_search(table, std::regex("\\[x\\] Inkling 2 Mini +Recommended")));
     EXPECT(std::regex_search(table, std::regex("\\[x\\] Ornith 1.5 35B +Recommended")));
     EXPECT(std::regex_search(table, std::regex("\\[ \\] Qwen4 35B +[0-9.]+ GB")));
@@ -82,17 +82,29 @@ void test_red_language_has_a_mark() {
 
 // A model in two tables has one tick: ticking it in the first shows it in the second
 void test_one_tick_across_tables() {
-    Session s(tt::amd_pc());
-    s.keys("down space enter");  // Python: Ornith is recommended for knowledge, Inkling for coding
-    const std::string before = s.screen();
-    EXPECT(std::regex_search(before, std::regex("\\[x\\] Ornith 1.5 35B +[0-9.]+ GB[^\\n]*\\n[^\\n]*\\[ \\] Qwen4")) ||
-           before.contains("[x] Ornith 1.5 35B"));
-    s.keys("up");  // cursor on Inkling (the first row) -> untick
-    s.keys("space");
-    const std::string after = s.screen();
+    // Coding and knowledge both chosen (the settings of an earlier setup): the pages keep both tables
+    const TempDir dir("tui-pick-both");
+    in::Start st;
+    st.h = tt::amd_pc();
+    st.module = in::find_module(st.h);
+    st.match = in::match_hw_class(st.h);
+    st.recommended = st.module->recommend(st.h);
+    st.selection = in::default_selection(st.match.budget);
+    st.settings = in::apply_selection(st.recommended, st.selection);
+    st.had_conf = true;
+    in::Wizard w(std::move(st), in::Options{}, in::release_target((dir.path() / "root").string()));
+    const auto keys = [&w](const std::string& k) {
+        for (const ftxui::Event& e : tt::parse_keys(k)) w.press(e);
+    };
+    w.set_size(80, 40);
+    for (int i = 0; i < 3 && !w.screen_text().contains("You chose"); i++) keys("enter");
+    const std::string before = w.screen_text();
+    EXPECT(before.contains("[x] Inkling 2 Mini"));
+    keys("space");  // cursor on Inkling (the first row) -> untick
+    const std::string after = w.screen_text();
     EXPECT(after.contains("[ ] Inkling 2 Mini") && !after.contains("[x] Inkling 2 Mini"));  // in both tables
-    s.keys("space");
-    EXPECT(!s.screen().contains("[ ] Inkling 2 Mini"));
+    keys("space");
+    EXPECT(!w.screen_text().contains("[ ] Inkling 2 Mini"));
 }
 
 void test_no_score_and_speaker_row() {

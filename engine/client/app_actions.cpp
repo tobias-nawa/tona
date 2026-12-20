@@ -124,16 +124,27 @@ void Center::do_start(bool free_port) {
         return;
     }
     const int port = ui_.free_port ? ui_.free_port : port_.load() + 1;
+    const std::string old_port = get_value(ui_.config, "port");
     set_value(ui_.config, "port", std::to_string(port));
+    // The server reads its port from the settings file, so the file holds the new port for the start; a start that
+    // fails puts the old port back, so a failed try leaves nothing changed
     if (const std::string err = save_config(env_, ui_.config); !err.empty()) {
+        set_value(ui_.config, "port", old_port);
         ui_.message = err;
         return;
     }
-    // The agents read the port from the settings; this centre watches the old one, so it starts again on the new port
-    port_.store(port);
-    background(tr("job_start"), [this] {
+    background(tr("job_start"), [this, old_port, port] {
         std::string err = control_->start();
-        if (!err.empty()) return err;
+        if (!err.empty()) {
+            post([this, old_port](UiState& ui) {
+                set_value(ui.config, "port", old_port);
+                if (const std::string e = save_config(env_, ui.config); !e.empty()) ui.message = e;
+            });
+            return err;
+        }
+        // The agents read the port from the settings; this centre watches the old one, so it starts again on the new
+        // port once the server is up
+        port_.store(port);
         post([this](UiState&) {
             exec_.argv = {install::self_exe(), "--url", current_env().url()};
             request_quit();

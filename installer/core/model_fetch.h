@@ -30,9 +30,14 @@ struct ModelSource {
     std::string token = hf_token_from_env();            // sent to the first address only (update/fetch.h)
     update::FetchConfig fetch = default_model_fetch();  // tests allow loopback http here
     int attempts = 5;                                   // each continues where the last one stopped
+    // Free bytes below a folder; tests replace it to make a drive full. Unset: the real drive. Negative: unknown.
+    std::function<int64_t(const std::filesystem::path&)> free_bytes;
 };
 
 std::string model_url(const ModelSource& src, const CatalogEntry& e, const ModelFile& f);
+
+// Bytes of this model already in its folder: finished files and partial (.part) files, not the licence text
+uint64_t bytes_on_disk(const CatalogEntry& e, const std::string& models_dir);
 
 // SHA-256 of a whole file as hex; empty if it cannot be read
 // `on_bytes` gets the bytes hashed so far, once per chunk
@@ -48,5 +53,21 @@ bool file_marked_verified(const std::filesystem::path& file, const ModelFile& wa
 // final name.
 std::string fetch_model(const CatalogEntry& e, const std::string& models_dir, const ModelSource& src,
                         const std::string& from_dir, const LineFn& out);
+
+// The same, with the reason the fetch stopped as a kind (steps.h) next to the text; kind is None on success
+struct FetchOutcome {
+    std::string error;  // the raw text, for the log
+    FailureKind kind = FailureKind::None;
+    std::string plain;  // one sentence a user understands, for the page
+};
+FetchOutcome fetch_model_outcome(const CatalogEntry& e, const std::string& models_dir, const ModelSource& src,
+                                 const std::string& from_dir, const LineFn& out);
+
+// What a plan step does: fetches, says "Failed: <reason>" on failure, stores the kind; returns the step's status
+int fetch_model_step(const CatalogEntry& e, const std::string& models_dir, const ModelSource& src,
+                     const std::string& from_dir, const LineFn& out, StepFailure& failure);
+
+// Kind of a failed write or create: a full drive, a refused write, or anything else
+FailureKind failure_of_errno(int err);
 
 }  // namespace tona::install

@@ -7,6 +7,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -17,11 +18,32 @@ namespace tona::install {
 
 using LineFn = std::function<void(const std::string&)>;
 
+// Why a download step stopped, set by the step itself so that the screen never reads the wording of a message. The
+// kind decides what the failed-download page offers first (tui.h, failed_plan).
+enum class FailureKind {
+    None,
+    Gated,         // the hub answered 401 or 403: only the user's token or licence acceptance helps
+    DiskFull,      // no space for the files, before or during the download
+    NoPermission,  // the folder or file cannot be written
+    Network,       // no connection, a cut connection, or a server that is busy: trying again can work
+    HashMismatch,  // the file arrived but size or SHA-256 differ from the pinned revision
+    Other,
+};
+
+// What a failed download step reports: the kind, and one plain sentence for the page. The raw text of the HTTP
+// library or the system goes to the log only.
+struct StepFailure {
+    FailureKind kind = FailureKind::None;
+    std::string plain;
+};
+
 struct Step {
     std::string title;                         // for humans
     std::string cmd;                           // shell command run in the repo (a description if action is set)
     bool done = false;                         // already done (skipped)
     std::function<int(const LineFn&)> action;  // runs inside the installer instead of cmd
+    // Set by a download action when it fails; null for steps that do not report a kind
+    std::shared_ptr<StepFailure> failure = nullptr;
 };
 
 // Where an installation goes. Checkout (developers): the engine repository, everything below work/. Release (users): an

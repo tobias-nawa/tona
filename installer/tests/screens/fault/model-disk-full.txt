@@ -1,22 +1,22 @@
 Set up tona                                                                                            tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Here we go
 Download failed
+Step 4 of 9 failed
 ✗  Download and verify: Ornith 1.5 35B · 21.7 GB
-   fetching Ornith 1.5 35B (0.0 GB)
-   interrupted: cannot write
-   ~/root/models/ornith-1.5-35b-a3b/Ornith-1.5-35B-Q4_K_M.gguf.pa
-   rt
-   Failed: Ornith 1.5 35B: cannot write
-   ~/root/models/ornith-1.5-35b-a3b/Ornith-1.5-35B-Q4_K_M.gguf.pa
-   rt
-   Step failed (status 1).
-What is there stays and is verified.
+   Not enough free space in ~/root/models/ornith-1.5-35b-a3b: 0.0
+   GB needed, and 5.0 GB must stay free.
 
 What you can do
-▸ Resume
+▸ Free space or choose another folder; the free space is read again
   Quit; the next tona setup goes on
 Same from a shell: tona setup --models ornith-1.5-35b-a3b --yes
+
+
+
+
+
+
+
 
 
 

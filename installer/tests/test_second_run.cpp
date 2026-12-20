@@ -32,6 +32,7 @@ struct Run {
                  const in::Hardware& h = amd_pc())
         : dir(name), target(in::release_target((dir.path() / "root").string())) {
         set_home(dir.path());
+        ::setenv("LC_ALL", "en_US.UTF-8", 1);  // the first-run spoken languages come from the locale
         st.h = h;
         st.module = in::find_module(h);
         st.match = in::match_hw_class(h);
@@ -39,7 +40,7 @@ struct Run {
         write(target.conf_file, conf);
         write(in::unfinished_path(target), marker);
         in::FlowError err;
-        EXPECT(in::start_from_files(st, target, in::Options{}, true, err));
+        EXPECT(in::start_from_files(st, target, in::Options{}, err));
         w = std::make_unique<in::Wizard>(st, in::Options{}, target);
         in::PathEnv env;
         env.home = dir.path().string(), env.shell = "/bin/zsh", env.path = "/usr/bin";
@@ -207,13 +208,13 @@ void test_a_mac_keeps_no_vram_limit() {
     }
 }
 
-// An old file knows neither models nor coding languages: page 1 and page 2 say the same, no Coding table without a
-// coding language ticked
+// An old file that names no models starts from the first-run defaults: the coding model is ticked and the Coding table
+// is there. A file with models but no coding language: page 1 and page 2 say the same, no Coding table
 void test_an_old_config_has_no_coding_table_without_a_language() {
     Run r("second-old", "TONA_PORT=8662\nTONA_RAM_GB='0'\nTONA_PRIORITY=balanced\n");
-    EXPECT(shows(r, "[x] None"));
+    EXPECT(!has(r.st.selection.models, "ornith-1.5-35b-a3b") && has(r.st.selection.tasks, "coding"));
     r.keys("enter");
-    EXPECT(!shows(r, "Coding"));
+    EXPECT(shows(r, "[x] Inkling 2 Mini"));
     // models without TONA_LANGS: the same answer, the models stay chosen
     Run m("second-old-models", "TONA_MODEL_ID=ornith-1.5-35b-a3b\nTONA_MODELS='ornith-1.5-35b-a3b'\n");
     EXPECT(shows(m, "[x] None") && !has(m.st.selection.tasks, "coding"));
@@ -244,7 +245,7 @@ void test_a_second_run_shows_what_is_installed() {
     st.h = h, st.module = in::find_module(h), st.match = in::match_hw_class(h),
     st.recommended = st.module->recommend(h);
     in::FlowError err;
-    EXPECT(in::start_from_files(st, t, in::Options{}, true, err));
+    EXPECT(in::start_from_files(st, t, in::Options{}, err));
     in::Wizard w(st, in::Options{}, t);
     EXPECT(w.screen_text().contains("Installed: tona 1.2.3"));
 }
