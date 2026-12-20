@@ -33,7 +33,7 @@ import { UpdateBanner } from "./update-banner.js";
 import { UrlRoute } from "./url-route.js";
 
 const $ = (id) => document.getElementById(id);
-const KIND_TO_SECTION = { note: "notes", chat: "chats", document: "documents", source: "sources" };
+const KIND_TO_SECTION = { note: "notes", chat: "chats", document: "documents", source: "sources", todo: "todos" };
 const PAIRED_HIDDEN_NAV = [
   "scheduled-open", "knowledge-open", "scheduled-open-phone",
   "scheduled-open-notes", "scheduled-open-documents", "scheduled-open-sources",
@@ -231,9 +231,9 @@ function registerRoutes() {
     }
     router.pickTab("chats");
   });
-  router.register("todos", async () => {
+  router.register("todos", async ({ id } = {}) => {
     router.pickTab("todos");
-    await todos.show();
+    await (id ? todos.focusTodo(id) : todos.show());
   });
   router.register("notes", async ({ id, reload = false } = {}, seq) => {
     router.pickTab("notes");
