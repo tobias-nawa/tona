@@ -50,10 +50,10 @@ bool passes_filter(const UiState& s, const ModelCard& c, const std::vector<std::
 // Rule of thumb, not a measurement (install::list::fit_for): the filter must not list what the row calls too large
 install::list::Fit model_fit(const UiState& s, const ModelCard& c) {
     if (c.coming) return install::list::Fit::Vram;
-    // The size setup judges by: the pinned files of the card, as `install::model_fit` takes them
+    // The size setup judges by: the model with its drafter (`install::model_fit`), which `size_gb` already is
     const install::HwBudget budget{s.vram_total_gb, s.ram_total_gb, s.offer.fits_by_class,
                                    s.vram_total_gb > 0 || s.ram_total_gb <= 0};
-    return install::fit_of_size(c.fit_gb > 0 ? c.fit_gb : c.size_gb, budget);
+    return install::fit_of_size(c.size_gb, budget);
 }
 
 std::vector<ModelRow> model_rows(const UiState& s) {

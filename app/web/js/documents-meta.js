@@ -222,3 +222,11 @@ export function buildDocRow(d, opts) {
   li.append(top, buildDocRowMeta(d, amt, view, folder));
   return li;
 }
+
+// renderSearchLimit says so when search holds only the start of a very long file (the index caps one source).
+export function renderSearchLimit(d) {
+  const note = $("doc-search-limit");
+  const bytes = Number(d.search_limit_bytes || 0);
+  note.hidden = bytes <= 0;
+  note.textContent = bytes > 0 ? t("docs.search_limit", { size: `${(bytes / 1e6).toFixed(1)} MB` }) : "";
+}

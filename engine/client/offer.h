@@ -43,8 +43,7 @@ struct ModelCard {
     uint32_t speed_context = 0;       // prompt tokens before the measured pass (the card's rate)
     Basis speed_basis = Basis::None;
     std::string source;  // file of the measurement or the model card
-    double size_gb = 0;
-    double fit_gb = 0;  // the size install::fit_of_size judges by, as setup does (pinned files); 0: size_gb
+    double size_gb = 0;  // what the model downloads, its drafter included (decimal GB)
     std::string license;
     bool license_checked = false;                         // false: "licence text not checked yet"
     std::string license_name, license_url, license_note;  // shown before a download (install::LicenceInfo)
@@ -69,6 +68,10 @@ struct Offer {
 Offer build_offer();
 // The same for given hardware; nullptr: every card with the measured rates
 Offer build_offer(const install::Hardware* h);
+
+// The one way every screen and command names a model: "Qwen3.8 Flash Next Coder (coder-iq1_m)". An id the offer does
+// not know stays as it is.
+std::string model_label(const Offer& offer, const std::string& id);
 
 bool card_strong_in(const ModelCard& c, const std::string& language);
 

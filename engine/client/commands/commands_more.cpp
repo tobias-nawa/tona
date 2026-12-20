@@ -13,6 +13,7 @@
 #include "client/views/text.h"
 #include "client/views/ui.h"
 #include "core/catalog.h"
+#include "core/flow.h"
 #include "core/port.h"
 
 namespace tona::client {
@@ -20,11 +21,6 @@ namespace tona::client {
 using nlohmann::json;
 
 namespace {
-
-std::string lower(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
-    return s;
-}
 
 bool take_flag(std::vector<std::string>& args, const std::string& flag) {
     const auto it = std::find(args.begin(), args.end(), flag);
@@ -66,29 +62,16 @@ int try_live_use(const Env& env, Services& svc, const std::string& id, Io& io) {
     if (sw.status == LiveSwitchStatus::Failed) return *io.err << "tona use: " << sw.error << "\n", kExitFailed;
     if (const std::string err = save_settings(env, after); !err.empty())
         return *io.err << "tona use: " << err << "\n", kExitFailed;
-    *io.out << fill(tr("use_done_live"), id) << "\n";
+    *io.out << fill(tr("use_done_live"), model_label(svc.offer(), id)) << "\n";
     return kExitOk;
 }
 
 }  // namespace
 
-namespace {
-bool matches_alias(const ModelCard& c, const std::string& want) {
-    return std::any_of(c.aliases.begin(), c.aliases.end(), [&](const std::string& a) { return lower(a) == want; });
-}
-}  // namespace
-
-std::string resolve_model(const Offer& offer, const std::string& typed) {
-    const std::string want = lower(typed);
-    for (const ModelCard& c : offer.cards)
-        if (!c.coming && (lower(c.id) == want || lower(c.name) == want || matches_alias(c, want))) return c.id;
-    return {};
-}
-
 int run_use(std::vector<std::string> args, const Env& env, Services& svc, Io& io) {
     const bool yes = take_flag(args, "--yes"), no_restart = take_flag(args, "--no-restart");
     if (args.size() != 1) return usage_error(*io.err, "use", "expected one model");
-    const std::string id = resolve_model(svc.offer(), args[0]);
+    const std::string id = install::resolve_model(args[0]);
     if (id.empty()) return *io.err << fill(tr("use_unknown"), args[0]) << "\n", kExitUsage;
     if (install::is_audio_model(id)) {
         *io.err << "tona use: " << id
@@ -104,7 +87,7 @@ int run_use(std::vector<std::string> args, const Env& env, Services& svc, Io& io
     const std::string err =
         restart ? switch_model(env, *svc.control, svc.catalog(), id) : prepare_switch(env, svc.catalog(), id);
     if (!err.empty()) return *io.err << "tona use: " << err << "\n", kExitFailed;
-    *io.out << fill(tr(restart ? "use_done_restart" : "use_done_saved"), id) << "\n";
+    *io.out << fill(tr(restart ? "use_done_restart" : "use_done_saved"), model_label(svc.offer(), id)) << "\n";
     return kExitOk;
 }
 
@@ -125,6 +108,7 @@ void note_running_port(const Env& env, int new_port, Io& io) {
 int set_config(std::vector<std::string> args, const Env& env, Services& svc, Io& io) {
     const bool yes = take_flag(args, "--yes"), no_restart = take_flag(args, "--no-restart");
     if (args.size() != 3) return usage_error(*io.err, "config", "expected: set <key> <value>");
+    if (args[1] == "model") return *io.err << "tona config: model is read-only, use: tona use <model>\n", kExitUsage;
     Config c = load_config(env);
     if (svc.resolve) c.resolve = svc.resolve;
     if (const std::string err = set_value(c, args[1], args[2]); !err.empty())
@@ -154,6 +138,9 @@ int run_config(std::vector<std::string> args, const Env& env, Services& svc, Io&
         for (const SettingSpec& spec : setting_specs()) *io.out << spec.key << "=" << get_value(c, spec.key) << "\n";
         return kExitOk;
     }
+    // The model is no setting that `config set` changes (tona use does); it is readable as the name with its id
+    if (args.size() == 2 && args[0] == "get" && args[1] == "model")
+        return *io.out << model_label(svc.offer(), get_value(c, "model")) << "\n", kExitOk;
     if (args.size() == 2 && args[0] == "get") {
         if (!find_setting(args[1])) return *io.err << "tona config: unknown key '" << args[1] << "'\n", kExitUsage;
         return *io.out << get_value(c, args[1]) << "\n", kExitOk;
@@ -196,7 +183,7 @@ std::string format_api_key_line(bool enabled, const std::string& raw_key, bool s
 
 }  // namespace
 
-int run_api(std::vector<std::string> args, const Env& env, Services& /*svc*/, Io& io) {
+int run_api(std::vector<std::string> args, const Env& env, Services& svc, Io& io) {
     const bool as_json = take_flag(args, "--json");
     const bool show_key = take_flag(args, "--show-key");
     if (!args.empty()) return usage_error(*io.err, "api", "unexpected argument '" + args[0] + "'");
@@ -205,22 +192,30 @@ int run_api(std::vector<std::string> args, const Env& env, Services& /*svc*/, Io
     const Env running = following_running_server(env);
     const std::string base = running.url();
     const std::string openai = base + "/v1";
+    const Offer offer = svc.offer();
     const std::string model = s.model.empty() ? "default" : s.model;
+    const std::string model_shown = model_label(offer, model);
+    const ModelCard* card = offer.find(model);
     const std::string key_file = resolve_local_api_key_file(env);
     const bool api_key_enabled = !key_file.empty();
     const std::string raw_key = api_key_enabled ? load_local_api_key(env) : std::string{};
     const std::string shown_key =
         (!api_key_enabled || raw_key.empty()) ? std::string{} : (show_key ? raw_key : mask_api_key(raw_key));
     if (as_json) {
-        const json j = {{"openai_endpoint", openai},          {"anthropic_endpoint", base}, {"model", model},
-                        {"api_key_enabled", api_key_enabled}, {"api_key_file", key_file},   {"api_key", shown_key}};
+        const json j = {{"openai_endpoint", openai},
+                        {"anthropic_endpoint", base},
+                        {"model", model},
+                        {"model_name", card ? card->name : std::string()},
+                        {"api_key_enabled", api_key_enabled},
+                        {"api_key_file", key_file},
+                        {"api_key", shown_key}};
         *io.out << j.dump(2) << "\n";
         return kExitOk;
     }
     *io.out << "OpenAI endpoint:    " << openai << "\n"
             << "Anthropic endpoint: " << base << "\n";
     if (running.port != env.port) *io.out << fill(tr("cmd_port_saved"), std::to_string(env.port)) << "\n";
-    *io.out << "Model:              " << model << "\n"
+    *io.out << "Model:              " << model_shown << "\n"
             << (api_key_enabled ? "API key file:       " + key_file + "\n" : std::string())
             << "API key:            " << format_api_key_line(api_key_enabled, raw_key, show_key) << "\n"
             << "\n"

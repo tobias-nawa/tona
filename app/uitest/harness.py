@@ -100,6 +100,12 @@ class Fixture:
         req = urllib.request.Request(f"http://127.0.0.1:{self.control}/engine?state={state}", method="POST")
         urllib.request.urlopen(req, timeout=10).read()
 
+    def app(self, state: str) -> None:
+        """Stop ("down") or start ("up") the app's server on its port, as a restart of tona-app does: the sessions in
+        memory are gone, the ones on disk stay."""
+        req = urllib.request.Request(f"http://127.0.0.1:{self.control}/app?state={state}", method="POST")
+        urllib.request.urlopen(req, timeout=10).read()
+
     def models(self, state: str) -> None:
         req = urllib.request.Request(f"http://127.0.0.1:{self.control}/models?state={state}", method="POST")
         urllib.request.urlopen(req, timeout=10).read()

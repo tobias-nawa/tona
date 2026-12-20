@@ -202,7 +202,7 @@ The routes behind "install a model from the chat" (the chat card follows). tona-
 | `--engine-control` | `auto` (see [Engine control](#engine-control)) |
 | `--engine-log` | none |
 | `--token-file` | `~/.config/tona/app-token` |
-| `--new-token` | replace the token: every browser signs in again |
+| `--new-token` | replace the token: every browser signs in again (the stored sign-ins are deleted) |
 | `--open` | open the sign-in link in the browser (passed by `tona app --browser`; default `tona app` opens a native OS WebView window and falls back to the browser when unavailable; pass `tona app --no-open` to skip) |
 | `--print-url` | print the sign-in link even when stdout is not a terminal (used by `tona app` over an internal pipe to hand the link to the native window) |
 | `--server-only` | headless server mode: never opens a window or browser; prints a single-use pairing URL and compact Unicode QR code to the terminal |
@@ -211,6 +211,10 @@ The routes behind "install a model from the chat" (the chat card follows). tona-
 | `--tls-cert`, `--tls-key` | PEM certificate and private key for native HTTPS (TLS 1.2 min / TLS 1.3); marks session cookies `Secure` |
 | `--public-url` | exact reverse-proxy origin (e.g. `https://workstation.example.ts.net`); adds that host/origin to the guard, marks session cookies `Secure` for `https://`, and uses it in pairing QR codes |
 | `--qr` | print a compact Unicode QR code with `tona app url` |
+
+## Sign-in across a restart
+
+A browser sign-in survives a restart of `tona-app` while the token is unchanged: an open tab keeps working without a new link. The sign-in is stored next to the token (`app-sessions.db` in the folder of `--token-file`, owner-only) as a keyed hash with an expiry of 30 days; the session id itself is never written to disk, and the cookie stays `HttpOnly` and `SameSite=Strict`. Signing out, Settings > Devices > sign out everywhere, and `--new-token` delete the stored sign-ins. While `tona-app` is down, the page says "tona-app is not running" with a Try again button and reconnects on its own. `tona app url` prints the sign-in link again.
 
 ## Security
 

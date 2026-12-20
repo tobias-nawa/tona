@@ -276,6 +276,7 @@ func (s *Store) failDoc(d Document, err error) (Document, error) {
 }
 
 func (s *Store) applyExtraction(ctx context.Context, d *Document, fullText string, meta *extract.StructuredMeta, excludeDupID string) {
+	fullText = heuristicWindow(fullText)
 	schemas, _ := s.Schemas()
 	prop := proposeFields(d.OrigName, d.Pages)
 	raw := heuristicRawFields(prop, fullText)

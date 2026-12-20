@@ -4,7 +4,7 @@
    Nothing is running.                                                                                                  
                                                                                                                         
  Memory                                                                                               priority balanced 
-   VRAM       ██████████████████░░    15.1 / 17 GB                                                                      
+   VRAM       ██████████████████░░    15.1 / 16 GB                                                                      
    RAM        ███████████▒▒▒▒░░░░░    tona 35 · other 14 · free 15 GB                                                   
    Slots      ░░░░░░░░░░░░░░░░░░░░    0 / 4 active                                                                      
                                                                                                                         

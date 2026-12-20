@@ -11,6 +11,7 @@
 #include "core/catalog.h"
 #include "core/exit_codes.h"
 #include "core/setup/recommend.h"
+#include "core/space.h"
 
 namespace tona::install {
 
@@ -184,7 +185,9 @@ list::Fit fit_of_size(double size_gb, const HwBudget& budget) {
 }
 
 list::Fit model_fit(const offer::ModelCard& card, const HwBudget& budget) {
-    return fit_of_size(card.size_gb(), budget);
+    // the size the download, the plan and the pages use: the model with its drafter
+    const uint64_t bytes = model_bytes(card.id);
+    return fit_of_size(bytes > 0 ? static_cast<double>(bytes) / 1e9 : card.size_gb(), budget);
 }
 
 int compare_task_quality(const std::string& task, const offer::ModelCard& a, const offer::ModelCard& b) {

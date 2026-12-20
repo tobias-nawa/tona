@@ -4,7 +4,7 @@
  Try a smaller model (key 2) or read the log (key l).                                                                   
                                                                                                                         
  Memory                                                                                               priority balanced 
-   VRAM       ██████████████████░░    15.1 / 17 GB                                                                      
+   VRAM       ██████████████████░░    15.1 / 16 GB                                                                      
    RAM        ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░    tona 0 · other 49 · free 15 GB                                                    
    Slots      ░░░░░░░░░░░░░░░░░░░░    0 / 1 active                                                                      
                                                                                                                         

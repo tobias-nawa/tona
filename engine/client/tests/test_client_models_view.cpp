@@ -204,16 +204,21 @@ void test_switch_dialog_text() {
     EXPECT(has(plain(render(s)), "90.0 GB; needs 64 GB, more than this machine has"));
 }
 
-// The close dialog counts what the Start page counts: both figures with graphics memory of its own, the one figure of
-// the shared memory on a Mac (the page says "tona 15" there)
+// #1470: the close dialog names what the server holds (the graphics memory of its config, its main memory) and calls
+// the rest "in use": on a 16 GB card 10.5 GB were used, the server held about 6, other programs the difference. On a
+// Mac the one figure of the shared memory (the page says "tona 15" there).
 void test_close_dialog_memory() {
     UiState s = state("status-decode.json");
     s.modal = Modal::Close;
-    s.server.mem.vram_used = 12e9, s.server.mem.ram_tona = 22e9, s.server.mem.tona_gpu = 15e9;
-    EXPECT(has(plain(render(s)), "now 12 GB graphics and 22 GB main memory"));
-    s.server.mem.unified = true, s.server.mem.vram_used = 0, s.server.mem.ram_tona = 0;
-    const std::string t = plain(render(s));
-    EXPECT(has(t, "now 15 GB of the memory CPU and GPU share") && !has(t, "now 0 GB"));
+    s.server.mem.vram_used = 10.5e9, s.server.mem.vram_total = 17163091968.0;
+    s.server.mem.ram_tona = 22e9, s.server.mem.tona_gpu = 6.4e9;
+    std::string t = plain(render(s));
+    EXPECT(has(t, "The server holds 6.4 GB graphics memory and 22.0 GB main memory."));
+    EXPECT(has(t, "Graphics memory in use now: 10.5 of 16 GB, other programs included."));
+    EXPECT(!has(t, "It then holds") && !has(t, "10.5 GB graphics"));
+    s.server.mem.unified = true, s.server.mem.vram_used = 0, s.server.mem.ram_tona = 0, s.server.mem.tona_gpu = 15e9;
+    t = plain(render(s));
+    EXPECT(has(t, "The server holds 15.0 GB of the memory CPU and GPU share") && !has(t, "in use now"));
 }
 
 // A failed switch at 80 x 24: the reason comes last in the message and stays on the screen (a second row), the screen

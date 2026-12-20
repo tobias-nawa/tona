@@ -168,11 +168,11 @@ Lines view_empty(const UiState& s, int) {
     const ModelCard* rec = recommended_card(s);
     out.push_back(option_row(s, 0, tr("empty_choose"), tr("empty_choose_note")));
     out.push_back(option_row(s, 1, tr("empty_load"),
-                             rec ? fill(tr("empty_load_note"), rec->name, fnum(rec->size_gb)) : tr("empty_load_none")));
+                             rec ? fill(tr("empty_load_note"), rec->name, fdec(rec->size_gb)) : tr("empty_load_none")));
     out.emplace_back("");
     if (rec)
         if (const ModelCard* small = smaller_card(s, *rec))
-            out.push_back(" " + fill(tr("empty_tip"), small->name, fnum(small->size_gb)));
+            out.push_back(" " + fill(tr("empty_tip"), small->name, fdec(small->size_gb)));
     out.emplace_back("");
     out.push_back(" " + tr("empty_after"));
     for (const char* key : {"empty_after_1", "empty_after_2", "empty_after_3"}) out.push_back("   " + tr(key));

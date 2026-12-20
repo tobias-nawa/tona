@@ -1,4 +1,4 @@
-Set up tona                                                                                            tona setup  2 / 2
+Set up tona                                                                                            tona setup  3 / 3
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 You chose  Spoken: English
 
@@ -35,6 +35,6 @@ Tona knowledge test: English 89% · German 87% · French 81% · Spanish 84% · I
 
 
 Download: 45.5 GB (4 models)  ·  30.0 GB free
-Need 20.5 GB more free disk space: free up space or untick a model
+Not enough disk: need 50.5 GB (download 45.5 GB + buffer 5.0 GB), free 30.0 GB. Free up space or untick a model.
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Enter install  Space tick  ↑↓ move  o options  Esc back

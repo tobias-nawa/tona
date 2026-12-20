@@ -77,8 +77,10 @@ void test_no_space() {
         int code = 0;
         const std::string err = stderr_of(r, dry, code);
         EXPECT(code == in::kExitNoSpace);
-        expect_reason(err, "Not enough space in " + in::models_dir_of(r.t) + ": to download 21.7 GB, free 1.0 GB", dry);
-        EXPECT(err.contains("buffer for conversations on the SSD comes on top: 5.0 GB"));
+        expect_reason(err,
+                      "Not enough space in " + in::models_dir_of(r.t) +
+                          ": need 26.7 GB (download 21.7 GB + buffer 5.0 GB), free 1.0 GB",
+                      dry);
         EXPECT(err.contains("--models") && err.contains("--models-dir DIR"));
     }
     Run checkout = make_run(dir, static_cast<int64_t>(1e9));

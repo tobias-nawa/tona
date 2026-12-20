@@ -203,6 +203,7 @@ std::string get_value(const Config& c, const std::string& key) {
         {"effort", [&] { return s.effort; }},
         {"drafter", [&] { return s.drafter; }},
         {"prompt_cache_gb", [&] { return number_text(s.prompt_cache_gb); }},
+        {"model", [&] { return s.model; }},  // read-only: no setting_specs entry, `tona use` changes it
         {"use", [&] { return extra_or(c, "TONA_USE", "desktop"); }},
         {"priority", [&] { return extra_or(c, "TONA_PRIORITY", "balanced"); }},
         {"close", [&] { return extra_or(c, "TONA_CLOSE", "ask"); }},

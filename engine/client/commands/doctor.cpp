@@ -17,6 +17,7 @@
 #include "core/context_plan.h"
 #include "core/hw.h"
 #include "core/module.h"
+#include "core/room.h"
 #include "core/sys.h"
 #include "offer/offer.h"
 
@@ -82,12 +83,13 @@ void apply_plan_facts(const install::Hardware& h, const install::Settings& s, Fa
 }
 
 void apply_hw_facts(const install::Hardware& h, Facts& f) {
-    f.ram_total_gb = (double)h.ram_total / 1e9;
+    f.ram_total_gb = install::nominal_ram_gb(h);  // the size on the box, as `tona setup` shows it
     f.unified_memory = h.os == "macos";
     f.windows = h.os == "windows";
     for (const install::Gpu& g : h.gpus)
         if (!g.integrated) {
             f.vram_total_gb = std::max(f.vram_total_gb, (double)g.vram_total / 1e9);
+            f.vram_shown_gb = std::max(f.vram_shown_gb, install::nominal_vram_gb(g.vram_total));
             if (g.vendor == "Apple") f.unified_memory = true;
         }
 }
@@ -196,8 +198,9 @@ std::vector<Check> memory_checks(const Facts& f) {
     // The limit is also compared with what the card has free now: other programs may hold the memory the limit counts
     // on
     const bool over_free = vram_set && f.vram_free_gb > 0 && f.vram_limit_gb > f.vram_free_gb;
-    std::string detail =
-        vram_set ? std::format("limit {:g} of {:.1f} GB", f.vram_limit_gb, f.vram_total_gb) : "no limit set";
+    std::string detail = vram_set ? std::format("limit {:g} of {:.0f} GB", f.vram_limit_gb,
+                                                f.vram_shown_gb > 0 ? f.vram_shown_gb : f.vram_total_gb)
+                                  : "no limit set";
     if (over_free && !over_card) detail += std::format(", {:.1f} GB free now", f.vram_free_gb);
     out.push_back(
         check("vram", !over_card && !over_free, detail,

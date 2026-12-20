@@ -220,6 +220,12 @@ func controlServer(o controlOpts) *http.Server {
 			seedCited(w, r)
 			return
 		}
+		if r.URL.Path == "/app" {
+			if err := o.app(r.URL.Query().Get("state")); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			}
+			return
+		}
 		if r.URL.Path == "/batch-folder" {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			_, _ = w.Write([]byte(o.batchFolder))

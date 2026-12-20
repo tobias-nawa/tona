@@ -86,6 +86,7 @@ type Document struct {
 	LineItems           []LineItem         `json:"line_items,omitempty"`
 	Pages               []parseclient.Page `json:"pages,omitempty"`
 	StructuredJSON      json.RawMessage    `json:"structured_json,omitempty"`
+	SearchLimitBytes    int                `json:"search_limit_bytes,omitempty"` // text bytes search covers, when the file is longer
 	Scope               string             `json:"scope,omitempty"`
 	ScopeOwner          string             `json:"scope_owner,omitempty"`
 	Version             int                `json:"version"`
@@ -334,6 +335,7 @@ func (s *Store) Get(id string) (Document, error) {
 	if policies, err := s.RetentionPolicies(); err == nil {
 		applyRetention(&d, policies, time.Now().UTC())
 	}
+	d.SearchLimitBytes = searchLimitBytes(d)
 	return d, nil
 }
 
