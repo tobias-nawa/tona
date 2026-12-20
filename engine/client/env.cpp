@@ -292,7 +292,7 @@ std::string save_settings(const Env& env, const install::Settings& s) {
         const std::string key_file = install::native_path(install::config_dir() + "/api-key");
         if (const std::string err = install::ensure_api_key(key_file); !err.empty()) return err;
     }
-    if (!env.release) return install::save(s, env.repo) ? "" : env.conf + ": cannot write";
+    if (!env.release) return install::save_checked(s, env.repo);
     // The release conf keeps keys that are not Settings (the client's own); only Settings' keys are replaced. The unit
     // and the LaunchAgent hold no settings, so nothing else is written.
     return install::set_values(env.conf, install::parse_values(install::render_release_conf(s)),

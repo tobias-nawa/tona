@@ -18,6 +18,8 @@ std::string render(const Settings& s, const std::string& repo);
 // lays an existing file over the defaults (unknown keys are ignored)
 Settings load(const std::string& path, Settings defaults);
 bool save(const Settings& s, const std::string& repo);
+// The same, with the reason as text when the file cannot be written ("" when it was)
+std::string save_checked(const Settings& s, const std::string& repo);
 // Plain names of what a server started from `running` would do differently under `now` (model, context, port, ...):
 // the keys the server reads, compared as the file writes them. Empty: a restart changes nothing.
 std::vector<std::string> server_changes(const Settings& running, const Settings& now, const std::string& repo);
