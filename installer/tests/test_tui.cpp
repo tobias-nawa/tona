@@ -277,6 +277,17 @@ void test_options_and_advanced_tuning() {
     EXPECT(w->screen_text().contains("You chose"));
 }
 
+// The detail line of a recommended row says why: the chosen languages it wins; a row that is not recommended says
+// nothing of the kind
+void test_detail_line_says_why_a_model_is_recommended() {
+    using ftxui::Event;
+    auto w = wizard_on_step2();
+    const std::string first = w->screen_text();  // the cursor is on the recommended model
+    EXPECT(first.contains("Recommended: best in Python of the models that fit"));
+    w->press(Event::ArrowDown);  // a model that is not recommended
+    EXPECT(!w->screen_text().contains("Recommended: best in"));
+}
+
 void test_step1_sizes_and_no_color() {
     in::Start st;
     st.h = ref_pc();
@@ -327,6 +338,7 @@ int main() {
         test_mac_machine();
         test_room_marks_the_current_context();
         test_options_and_advanced_tuning();
+        test_detail_line_says_why_a_model_is_recommended();
         test_step2_detail_line_and_no_color();
         test_low_disk_shows_all_models_and_warns();
         test_step1_sizes_and_no_color();

@@ -24,8 +24,8 @@ You chose  Spoken: English
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Ornith 1.5 35B · ornith-ai · MIT
+Recommended: best in English of the models that fit
 Tona knowledge test: English 93% · German 92% · French 88% · Spanish 92% · Italian 86%
-
 
 
 

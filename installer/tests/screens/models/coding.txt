@@ -23,8 +23,8 @@ You chose  Spoken: English  ·  Coding: Python
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Inkling 2 Mini · Thinking Machines Lab · Apache-2.0
+Recommended: best in Python of the models that fit
 Tona coding test: Python 89% · TypeScript 90% · JavaScript 65% · Rust 90% · C# 90% · Go 80%
-
 
 
 
