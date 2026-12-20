@@ -97,6 +97,9 @@ bool audio_text_ticked(const Selection& sel);
 // ticked when the model page is filled, also over the settings of an earlier setup that had neither. `recs` are the
 // recommendations of the audio table.
 void tick_audio_defaults(Selection& sel, const std::vector<SetupRec>& recs, const HwBudget& budget);
+// An earlier setup that never offered the document reader chose nothing about it: its recommended model is ticked, as
+// the audio model is ticked over settings that had none. Nothing changes when a reader is already ticked.
+void tick_document_defaults(Selection& sel, const HwBudget& budget);
 // The selection with the tasks that have a table on every page 2: audio to text and reading documents
 Selection with_side_tasks(Selection sel);
 // What the guided setup ticks on a first run before the user touches anything: coding with its recommended model, the

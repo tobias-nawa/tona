@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <utility>
 
 namespace tona::offer {
 
@@ -56,7 +57,14 @@ const T* find_by_id(const std::vector<T>& v, const std::string& id) {
 
 }  // namespace
 
-const Task* find_task(const std::string& id) { return find_by_id(tasks(), id); }
+namespace {
+const std::vector<Task>* g_fixture_tasks = nullptr;  // set by ScopedTaskFixture, only in tests
+}
+
+ScopedTaskFixture::ScopedTaskFixture(std::vector<Task> tasks) : tasks_(std::move(tasks)) { g_fixture_tasks = &tasks_; }
+ScopedTaskFixture::~ScopedTaskFixture() { g_fixture_tasks = nullptr; }
+
+const Task* find_task(const std::string& id) { return find_by_id(g_fixture_tasks ? *g_fixture_tasks : tasks(), id); }
 
 const HwClass* find_hw_class(const std::string& id) { return find_by_id(hw_classes(), id); }
 

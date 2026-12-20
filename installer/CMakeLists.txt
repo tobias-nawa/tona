@@ -216,6 +216,12 @@ target_link_libraries(test_second_run PRIVATE tona_setup)
 target_include_directories(test_second_run PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(test_second_run PRIVATE ${TONA_WARN_FLAGS})
 add_test(NAME second_run COMMAND test_second_run)
+# The document reader over an old configuration and a task that is "coming"
+add_executable(test_documents_setup tests/test_documents_setup.cpp)
+target_link_libraries(test_documents_setup PRIVATE tona_setup)
+target_include_directories(test_documents_setup PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(test_documents_setup PRIVATE ${TONA_WARN_FLAGS})
+add_test(NAME documents_setup COMMAND test_documents_setup)
 # The model page (Step 2): tables per task, winners per language, red languages, one tick per model, widths, mouse
 add_executable(test_tui_pick tests/test_tui_pick.cpp)
 target_link_libraries(test_tui_pick PRIVATE tona_setup)

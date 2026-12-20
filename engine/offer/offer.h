@@ -135,6 +135,19 @@ const std::vector<Task>& tasks();
 const std::vector<Offer>& offers();
 const std::vector<ModelCard>& model_cards();
 
+// Tests only: while alive, find_task() answers from these tasks instead of the offer data, so a test can have a task
+// that is "coming" even when the data has none. Not nestable, not thread safe.
+class ScopedTaskFixture {
+public:
+    explicit ScopedTaskFixture(std::vector<Task> tasks);
+    ~ScopedTaskFixture();
+    ScopedTaskFixture(const ScopedTaskFixture&) = delete;
+    ScopedTaskFixture& operator=(const ScopedTaskFixture&) = delete;
+
+private:
+    std::vector<Task> tasks_;
+};
+
 const Task* find_task(const std::string& id);
 const HwClass* find_hw_class(const std::string& id);
 // The recommendation and the alternative for a task on a hardware class; nullptr when there is none (a task that is

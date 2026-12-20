@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: MIT
 #include "core/plan.h"
 
+#include <algorithm>
+
 #include "base/json_safe.h"
+#include "core/catalog.h"
 #include "core/sys.h"
 #include "nlohmann/json.hpp"
 
@@ -35,6 +38,11 @@ std::vector<std::string> models_of(const Settings& s) {
     for (const std::string& m : s.models)
         if (!m.empty() && m != s.model) out.push_back(m);
     return out;
+}
+
+bool documents_chosen(const Settings& s) {
+    const std::vector<std::string> models = models_of(s);
+    return std::ranges::any_of(models, [](const std::string& m) { return is_document_model(m); });
 }
 
 std::vector<ModelInfo> load_catalog(const std::string& repo) {

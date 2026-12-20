@@ -279,10 +279,11 @@ std::string render_release_conf(const Settings& s) {
         "TONA_MODEL_ID={}\nTONA_DRAFTER={}\nTONA_CTX={}\nTONA_CTX_AUTO={}\nTONA_SEQS={}\nTONA_RAM_GB={:g}\nTONA_VRAM_"
         "GB={:g}\n"
         "TONA_OEA_K0={}\nTONA_CLOCK_HOLD={}\nTONA_PROMPT_CACHE_GB={:g}\nTONA_MODELS={}\nTONA_LANGS={}\n"
-        "TONA_USE={}\nTONA_PRIORITY={}\n{}",
+        "TONA_DOCUMENTS={}\nTONA_USE={}\nTONA_PRIORITY={}\n{}",
         s.port, s.effort, key ? key_path() : "none", s.network ? 1 : 0, s.idle_unload ? kDefaultIdleUnloadS : 0,
         primary, s.drafter, s.ctx, s.ctx_auto ? 1 : 0, s.seqs, s.ram_gb, s.vram_gb, s.oea ? 7 : 0, s.clock_hold ? 1 : 0,
-        s.prompt_cache_gb, join_list(models_of(s)), join_list(s.languages), s.use, s.priority,
+        s.prompt_cache_gb, join_list(models_of(s)), join_list(s.languages), documents_chosen(s) ? "on" : "off", s.use,
+        s.priority,
         (s.knowledge_languages.empty() ? "" : "TONA_KNOWLEDGE_LANGS=" + join_list(s.knowledge_languages) + "\n") +
             (s.role_effort.empty() ? "" : "TONA_ROLE_EFFORT=" + s.role_effort + "\n") +
             (s.backend.empty() ? "" : "TONA_BACKEND=" + s.backend + "\n") +

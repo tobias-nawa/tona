@@ -281,6 +281,12 @@ void tick_audio_defaults(Selection& sel, const std::vector<SetupRec>& recs, cons
     if (room && !contains(sel.models, speaker->id) && audio_text_ticked(sel)) toggle_model(sel, speaker->id, budget);
 }
 
+void tick_document_defaults(Selection& sel, const HwBudget& budget) {
+    if (std::ranges::any_of(sel.models, [](const std::string& id) { return is_document_model(id); })) return;
+    for (const RankedModel& m : rank_task("documents", {}, budget, offer::model_cards()).rows)
+        if (m.recommended && toggle_model(sel, m.card->id, budget)) return;
+}
+
 Selection with_side_tasks(Selection sel) {
     // The audio table and the document reader are always there, each with one model ticked on every class it fits
     for (const char* task : {"transcription", "documents"})

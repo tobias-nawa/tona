@@ -24,7 +24,7 @@ namespace {
 // What a first run wrote: English, no coding language, the model for audio and no speaker labels
 constexpr const char* kFirstRun =
     "TONA_PORT=8662\nTONA_MODEL_ID=ornith-1.5-35b-a3b\nTONA_MODELS='ornith-1.5-35b-a3b,cohere-transcribe-2.0'\nTONA_"
-    "LANGS=\nTONA_KNOWLEDGE_LANGS=en\n";
+    "LANGS=\nTONA_KNOWLEDGE_LANGS=en\nTONA_DOCUMENTS=off\n";
 
 // The wizard as `tona setup` starts it on a target with `conf` (and the marker of an unfinished run) in place
 struct Run {
@@ -105,7 +105,7 @@ void test_a_ticked_speaker_model_stays_ticked() {
     Run r("second-speaker",
           "TONA_MODEL_ID=ornith-1.5-35b-a3b\nTONA_MODELS='ornith-1.5-35b-a3b,cohere-transcribe-2.0,nemotron-3-"
           "diarization'\n"
-          "TONA_LANGS=\nTONA_KNOWLEDGE_LANGS=en\n");
+          "TONA_LANGS=\nTONA_KNOWLEDGE_LANGS=en\nTONA_DOCUMENTS=off\n");
     r.keys("enter");
     EXPECT(shows(r, "[x] Speaker labels") && r.w->settings().models.size() == 3);
 }
