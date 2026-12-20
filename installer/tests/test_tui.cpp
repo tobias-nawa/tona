@@ -316,7 +316,7 @@ void test_low_disk_shows_all_models_and_warns() {
     // Low disk space never hides a model; Step 2 keeps its tables and shows an inline space warning
     for (const char* m : {"Inkling 2 Mini", "Ornith 1.5 35B", "Qwen3.8 Flash Next Coder", "Qwen4 35B"})
         EXPECT(step2.contains(m));
-    EXPECT(step2.contains("10.0 GB free") && step2.contains("more free disk space"));
+    EXPECT(step2.contains("10.0 GB free") && step2.contains("Not enough disk: need "));
 }
 
 }  // namespace

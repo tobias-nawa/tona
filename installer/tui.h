@@ -212,6 +212,7 @@ private:
     ftxui::Elements pick_detail(const PickRow& r, int width) const;
     ftxui::Element pick_download_line() const;
     bool pick_short_of_space() const;
+    uint64_t selected_download() const;  // bytes still to download for the current selection
     std::string pick_speed_text(const PickRow& r) const;
     int pick_window(int focus_line, int total, int rows);
     void pick_toggle(const PickRow& r);

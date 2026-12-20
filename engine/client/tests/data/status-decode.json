@@ -13,7 +13,7 @@
  "system": {
   "gpu": {
    "vram_used": 14200000000.0,
-   "vram_total": 16000000000.0,
+   "vram_total": 17163091968.0,
    "busy": 84,
    "power_w": 148,
    "power_cap_w": 160,

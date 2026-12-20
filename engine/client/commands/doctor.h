@@ -18,7 +18,8 @@ using install::PortState;  // core/port.h: the setup asks the same question
 
 struct Facts {
     // Ordered by size (clang-analyzer padding check): doubles, strings, then the small fields
-    double ram_total_gb = 0, vram_total_gb = 0;
+    double ram_total_gb = 0, vram_total_gb = 0;  // RAM: the size on the box; graphics memory: as the card reports it
+    double vram_shown_gb = 0;  // the card's size on the box, for the line of the check (the limits stay in reported GB)
     double ram_limit_gb = 0, vram_limit_gb = 0;  // from the settings, 0 = unset
     std::string server_binary;
     std::string toolchain_path;

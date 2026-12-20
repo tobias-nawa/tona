@@ -96,7 +96,7 @@ void memory_rows(const UiState& s, Lines& out) {
     // memory row counts the model's weights and GPU buffers as tona's.
     if (!m.unified && m.vram_total > 0)
         out.push_back("   " + cell("VRAM", kCol1) + "  " + meter(m.vram_used / m.vram_total, kBarWidth) + "    " +
-                      std::format("{} / {} GB", fdec(m.vram_used / gb), fdec(m.vram_total / gb, 0)));
+                      std::format("{} / {} GB", fdec(m.vram_used / gb), fdec(m.vram_nominal_gb(), 0)));
     const double tona = m.unified ? m.tona_gpu : m.ram_tona;
     const double used = m.ram_total - m.ram_available, other = std::max(0.0, used - tona);
     out.push_back(

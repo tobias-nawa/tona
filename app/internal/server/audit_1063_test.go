@@ -47,7 +47,7 @@ func TestPairTokenInvalidatedOnCreatorDeviceRevoke(t *testing.T) {
 
 	// Verify store-level creator-bound pairing token invalidation when a device is revoked.
 	ps := NewPairStore()
-	sess := newSessions(testToken, testPort, false, ps, devStore)
+	sess := newSessions(testToken, testPort, false, ps, devStore, nil)
 	devAPairTok, _, active, err := sess.createPairToken(devA.DeviceID)
 	if err != nil || !active {
 		t.Fatalf("createPairToken(devA): active=%v err=%v", active, err)
@@ -84,7 +84,7 @@ func TestPairTokenInvalidatedOnRestoreSetDevices(t *testing.T) {
 	defer store2.Close()
 
 	ps := NewPairStore()
-	sess := newSessions(testToken, testPort, false, ps, store1)
+	sess := newSessions(testToken, testPort, false, ps, store1, nil)
 	tok, _, active, err := sess.createPairToken("")
 	if err != nil || !active {
 		t.Fatalf("createPairToken: active=%v err=%v", active, err)

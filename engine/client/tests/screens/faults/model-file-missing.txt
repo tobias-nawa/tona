@@ -9,7 +9,7 @@
    Service          ok    inactive                                                                                      
    Last start       ok    no error in the log                                                                           
    Main memory      ok    limit 48 of 64 GB                                                                             
-   Graphics memory  ok    limit 14 of 16.0 GB                                                                           
+   Graphics memory  ok    limit 14 of 16 GB                                                                             
  What you can do                                                                                                        
  ▸ Start the server on port 8662                                                                                        
    Read the log                                                                                                         

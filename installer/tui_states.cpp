@@ -133,15 +133,13 @@ Element Wizard::no_space_body() {
     const uint64_t load = bytes_to_load(s(), models_dir_of(target_));
     Elements l = {ui::title("Your models"),
                   ui::bad("Not enough space:"),
-                  ui::plain(std::format("{} {}, {} {}.", "to download", size_text(static_cast<double>(load)), "free",
-                                        size_text(static_cast<double>(st_.h.disk_free)))),
-                  ui::plain(std::format("{} {}.", "A buffer for conversations on the SSD comes on top:",
-                                        size_text(static_cast<double>(kBufferBytes)))),
+                  ui::plain(disk_need_text(load, static_cast<uint64_t>(std::max<int64_t>(0, st_.h.disk_free))) + "."),
+                  ui::dim("The buffer is room for conversations on the SSD."),
                   ui::blank(),
                   ui::title("What you can do")};
     for (size_t i = 0; i < space_opts_.size(); i++) {
         const bool here = static_cast<int>(i) == cursor_;
-        // Wrapped, not cut: what comes "later" is at the end of the line
+        // Wrapped, not cut: what comes "not now" is at the end of the line
         const std::vector<std::string> lines = ui::wrap_lines(space_opts_[i].label, std::max(20, cols_ - 4));
         for (size_t k = 0; k < lines.size(); k++)
             l.push_back(ui::highlight(ui::plain((k == 0 ? ui::cursor(here) : "  ") + lines[k]), here));
@@ -177,7 +175,8 @@ bool Wizard::disk_short() const {
     if (installing_) return false;
     if (view_ == View::NoSpace) return true;
     if (view_ != View::Pages) return false;
-    return page_ == Page::Machine ? !enough_disk(st_.h) : page_ == Page::Review && pick_short_of_space();
+    return page_ == Page::Machine ? !enough_disk(st_.h, selected_download())
+                                  : page_ == Page::Review && pick_short_of_space();
 }
 
 // The free space is read once at the start. While a page says there is too little, it is read again every few seconds,

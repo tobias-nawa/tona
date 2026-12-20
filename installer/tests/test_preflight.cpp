@@ -11,7 +11,9 @@
 #include "core/module.h"
 #include "core/preflight.h"
 #include "core/release_steps.h"
+#include "core/space.h"
 #include "core/ui/model_list.h"
+#include "offer/offer.h"
 #include "testing/test_support.h"
 
 namespace in = tona::install;
@@ -137,6 +139,30 @@ void test_windows_hip_support() {
     EXPECT(s_tiny.detail.contains("below 8 GB VRAM"));
 }
 
+// One sentence for every disk message, and a need that follows the selection instead of a constant
+void test_disk_need() {
+    EXPECT(in::disk_need(28'600'000'000ULL) == 33'600'000'000ULL);  // download + 5.0 GB buffer
+    EXPECT(in::disk_need_text(28'600'000'000ULL, 25'000'000'000ULL) ==
+           "need 33.6 GB (download 28.6 GB + buffer 5.0 GB), free 25.0 GB");
+    in::Hardware h = linux_amd_pc(62.2, 16);
+    h.disk_free = static_cast<int64_t>(30e9);
+    EXPECT(in::enough_disk(h, 0));                            // nothing to download needs nothing
+    EXPECT(in::enough_disk(h, static_cast<uint64_t>(25e9)));  // 25 + 5 = 30: just fits
+    EXPECT(!in::enough_disk(h, static_cast<uint64_t>(25.1e9)));
+    h.disk_free = static_cast<int64_t>(500e9);
+    EXPECT(in::enough_disk(h, static_cast<uint64_t>(100e9)));  // a big drive is not "low" for a small selection
+    // the checklist row carries the sentence and names the same need
+    h.disk_free = static_cast<int64_t>(12e9);
+    in::PreflightInput pin{&h,   in::find_module(h),  in::match_hw_class(h),
+                           8662, in::PortState::Free, static_cast<uint64_t>(28.6e9)};
+    const auto items = in::preflight_checks(pin);
+    const in::PreflightItem* row = find_item(items, "Free disk");
+    EXPECT(row && !row->ok && row->detail == "need 33.6 GB (download 28.6 GB + buffer 5.0 GB), free 12.0 GB");
+    // the fit of a model counts its drafter, as the download does
+    const tona::offer::ModelCard* card = tona::offer::model_card("inkling-2-mini-iq3_s");
+    EXPECT(card && in::model_bytes(card->id) > in::entry_bytes(card->id));
+}
+
 void test_preflight_checklist() {
     // Healthy Linux AMD machine: all 5 checks pass
     const in::Hardware amd = linux_amd_pc(62.2, 16);
@@ -149,6 +175,7 @@ void test_preflight_checklist() {
     in::Hardware bad = linux_amd_pc(8, 16);
     bad.kfd_access = false, bad.disk_free = static_cast<int64_t>(10e9);
     in::PreflightInput bad_in{&bad, in::find_module(bad), in::match_hw_class(bad), 8662, in::PortState::Busy};
+    bad_in.download_bytes = static_cast<uint64_t>(20e9);  // the need is the download and the buffer, 25.0 GB
     const auto bad_items = in::preflight_checks(bad_in);
     EXPECT(!find_item(bad_items, "Memory")->ok);
     EXPECT(!find_item(bad_items, "Free disk")->ok);
@@ -297,6 +324,8 @@ int main() {
     return run("preflight", [] {
         test_support_levels();
         test_windows_hip_support();
+        test_disk_need();
+        test_disk_need();
         test_preflight_checklist();
         test_plan_carries_support();
         test_8gb_gpu_and_win_amd();

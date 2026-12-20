@@ -50,7 +50,7 @@ Wizard::Wizard(Start start, Options opts, Target target)
     if (!st_.module) {
         view_ = View::NoGpu;
     } else {
-        const auto checks = preflight_checks(st_.h, st_.module, st_.match, s().port);
+        const auto checks = preflight_checks(st_.h, st_.module, st_.match, s().port, selected_download());
         bool warn = false;
         for (const Note& n : st_.module->check(st_.h, s())) warn |= n.warn;
         show_machine_ = !preflight_all_ok(checks) || warn;

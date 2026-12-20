@@ -195,7 +195,7 @@ void test_states() {
     expect_fits(lines, 80, 24);
     t = plain(lines);
     EXPECT(has(t, "Welcome to Tona.") && has(t, "Choose a model") && has(t, "Download the recommendation"));
-    EXPECT(has(t, "Tip: Ornith (21 GB) is quicker to get ready"));
+    EXPECT(has(t, "Tip: Ornith (21.0 GB) is quicker to get ready"));
     dump("empty", lines);
     s = state("status-decode.json");
     s.modal = Modal::Help;
@@ -252,7 +252,7 @@ void test_dialogs() {
     expect_fits(lines, 80, 24);
     t = plain(lines);
     EXPECT(has(t, "Close the center") && has(t, "Close the center only, the server keeps running"));
-    EXPECT(has(t, "2 running conversations are cut") && has(t, "22 GB main memory"));
+    EXPECT(has(t, "2 running conversations are cut") && has(t, "main memory.") && has(t, "in use now"));
     EXPECT(has(t, "[ ] Remember my choice and do not ask again"));
     dump("close", lines);
     s = state("status-decode.json");

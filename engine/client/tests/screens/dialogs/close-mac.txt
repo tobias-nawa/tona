@@ -6,7 +6,7 @@
    │                                                                        │                                           
    │ The server is a program of its own in the background.                  │                                           
    │ If it keeps running, agents can keep using Tona.                       │                                           
-   │ It then holds memory: now 15 GB of the memory CPU and GPU share.       │                                           
+   │ The server holds 15.0 GB of the memory CPU and GPU share.              │                                           
    │                                                                        │                                           
    │ ▸ Close the center only, the server keeps running     Enter            │                                           
    │   Stop the server too, memory is freed                s                │                                           

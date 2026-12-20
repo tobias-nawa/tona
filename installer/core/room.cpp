@@ -26,9 +26,13 @@ Priority priority_from_id(const std::string& id) {
 
 const char* use_id(bool server_only) { return server_only ? "server" : "desktop"; }
 
-double nominal_ram_gb(const Hardware& h) {
-    return std::max(4.0, std::round(static_cast<double>(h.ram_total) / GIB / 4) * 4);
+double nominal_ram_gb(uint64_t ram_bytes) {
+    return std::max(4.0, std::round(static_cast<double>(ram_bytes) / GIB / 4) * 4);
 }
+
+double nominal_ram_gb(const Hardware& h) { return nominal_ram_gb(h.ram_total); }
+
+double nominal_vram_gb(uint64_t vram_bytes) { return std::round(static_cast<double>(vram_bytes) / GIB); }
 
 RoomPlan room_plan(const Hardware& h, bool server_only, Priority p, double vram_limit) {
     RoomPlan r;
@@ -43,7 +47,7 @@ RoomPlan room_plan(const Hardware& h, bool server_only, Priority p, double vram_
         if (!g.integrated && (!best || g.vram_total > best->vram_total)) best = &g;
     if (best) {
         r.unified = best->vendor == "Apple";
-        r.vram_total = std::round(static_cast<double>(best->vram_total) / GIB);
+        r.vram_total = nominal_vram_gb(best->vram_total);
     }
     r.vram_tona = vram_limit;
     r.vram_screen = std::max(0.0, r.vram_total - vram_limit);

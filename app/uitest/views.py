@@ -32,6 +32,7 @@ from paired_views import PAIRED
 from scheduled_jobs_views import SCHEDULED_JOBS
 from scheduler_views import SCHEDULER
 from scope_updates_views import SCOPE_UPDATES
+from session_restart_views import SESSION_RESTART
 from sources_views import SOURCES
 from theme_views import THEME
 from thinking_views import THINKING
@@ -445,6 +446,7 @@ ALL = [
     test_long_title_in_the_list,
     test_notes,
     *DOCUMENTS,
+    *SESSION_RESTART,
     test_search,
     test_settings,
     test_phone_touch_targets,

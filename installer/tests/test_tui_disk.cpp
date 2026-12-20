@@ -33,11 +33,11 @@ void test_machine_page_follows_freed_space() {
     Session s(pc_with(20e9), "tui-disk");  // below what the checklist asks for: the machine page shows
     Disk d{static_cast<int64_t>(20e9)};
     watch(s, d);
-    SEE(s, "20.0 GB free (25 GB+ needed)");
+    SEE(s, "free 20.0 GB");
     SEE(s, " low\n");  // the mark of the row "Free disk"
     d.free = static_cast<int64_t>(80e9);
     SEE(s, "80.0 GB free");
-    NOT_SEE(s, "needed");
+    NOT_SEE(s, "need ");
     NOT_SEE(s, " low\n");
     // enough now: the screen is drawn again and nobody asks the file system
     const int asked = d.asked;
@@ -61,18 +61,18 @@ void test_model_page_follows_freed_space() {
     Session s(pc_with(26e9));  // Inkling Mini and Ornith (33.6 GB) do not fit
     Disk d{static_cast<int64_t>(26e9)};
     watch(s, d);
-    s.keys("down space enter");
-    SEE(s, "more free disk space");
+    s.keys("enter down space enter");  // the machine page warns first and lets Enter go on
+    SEE(s, "Not enough disk: need ");
     d.free = static_cast<int64_t>(90e9);
     SEE(s, "90.0 GB free");
-    NOT_SEE(s, "more free disk space");
+    NOT_SEE(s, "Not enough disk");
 }
 
 void test_no_space_page_follows_the_disk() {
     Session s(pc_with(26e9));
     Disk d{static_cast<int64_t>(26e9)};
     watch(s, d);
-    s.keys("down space enter enter");
+    s.keys("enter down space enter enter");
     SEE(s, "Not enough space:");
     // still too little: the page stays and names the new number
     d.free = static_cast<int64_t>(27e9);
@@ -90,7 +90,7 @@ void test_waits_between_two_readings() {
     watch(s, d, std::chrono::hours(1));
     s.screen(), s.screen();
     EXPECT(d.asked == 0);
-    SEE(s, "20.0 GB free (25 GB+ needed)");
+    SEE(s, "free 20.0 GB");
 }
 
 // A file system that does not answer keeps the number of the start
@@ -98,7 +98,7 @@ void test_failed_reading_keeps_the_number() {
     Session s(pc_with(20e9));
     Disk d{-1};
     watch(s, d);
-    SEE(s, "20.0 GB free (25 GB+ needed)");
+    SEE(s, "free 20.0 GB");
     EXPECT(d.asked > 0);
 }
 

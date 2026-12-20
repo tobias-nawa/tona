@@ -11,6 +11,9 @@
 
 namespace tona::client {
 
+// How long a start waits to see the server survive. A test shortens it; the default is the production value.
+int& background_start_wait_ms();
+
 // Starts the background server. Prints "already running" when the pid file names a live tona or tona-server, else
 // starts one and prints nothing; 0 on success, 1 when it did not start (the reason on `out`).
 int start_background(const Env& env, std::ostream& out);

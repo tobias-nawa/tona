@@ -4,7 +4,7 @@
 // click-to-edit metadata strip, extracted line items or summary, and page text with search highlighting.
 import { docsApi } from "./api.js";
 import { onLocaleChange, t } from "./i18n.js";
-import { el, focusCitedPage, formatFolderLabel, renderLineItems } from "./documents-meta.js";
+import { el, focusCitedPage, formatFolderLabel, renderLineItems, renderSearchLimit } from "./documents-meta.js";
 import { datePatch } from "./documents-dates.js";
 import { DocumentsVersions } from "./documents-versions.js";
 import { DocumentsViewer } from "./documents-viewer.js";
@@ -170,6 +170,7 @@ export class DocumentsDetail {
 
     const activeVer = this.versionUI.activeVersion();
     this.renderAttention(d);
+    renderSearchLimit(d);
     this.renderMetadata(d);
     this.versionUI.render();
     this.viewer.renderPreview(d, activeVer);

@@ -88,6 +88,7 @@ type Config struct {
 	TLS               bool                                                         // true when serving native HTTPS (--tls-cert/--tls-key)
 	BaseURL           string                                                       // canonical base URL for QR pairing links
 	PairTokens        *PairStore                                                   // optional shared pairing token store (created if nil)
+	SessionStore      *SessionStore                                                // optional: keeps browser sign-ins across a restart (hashed, with expiry)
 	Devices           *devices.Store                                               // optional persistent paired device store (devices.db, #710)
 }
 
@@ -110,7 +111,7 @@ func newServer(cfg Config) (*api, http.Handler) {
 	}
 	s := &api{
 		cfg:      cfg,
-		sessions: newSessions(cfg.Token, cfg.Port, secure, cfg.PairTokens, cfg.Devices),
+		sessions: newSessions(cfg.Token, cfg.Port, secure, cfg.PairTokens, cfg.Devices, cfg.SessionStore),
 		catalog:  cat,
 		settings: newSettingsStore(cfg.SettingsPath, cat),
 		sync:     newSyncState(),
