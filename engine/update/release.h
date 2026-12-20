@@ -45,11 +45,13 @@ VerifyOutcome verify_release(const UpdateEnv& env, std::string manifest_text, st
                              uint64_t last_seq);
 
 struct CheckOutcome {
-    enum class Kind { UpToDate, Available, Failed };
+    // RolledBack: the newest release is the one the user went back from; it is not offered again, but `release` holds
+    // it for an explicit "take it again"
+    enum class Kind { UpToDate, Available, RolledBack, Failed };
     Kind kind = Kind::Failed;
     std::string error;
-    std::string note;  // when UpToDate for another reason than an equal sequence number
-    Release release;   // when Available
+    std::string note;  // when UpToDate for another reason than an equal sequence number; the line for RolledBack
+    Release release;   // when Available or RolledBack
 };
 
 // Downloads the latest manifest and decides if it is newer than the installed state
