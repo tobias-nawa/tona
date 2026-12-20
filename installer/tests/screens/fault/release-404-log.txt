@@ -2,7 +2,7 @@ Setting up Tona                                                                 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Nothing installed: manifest download failed (http://127.0.0.1:PORT/releases/latest/download/manifest.json): server
 answered HTTP 404
-Step failed (status 1).
+
 
 
 

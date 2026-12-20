@@ -231,7 +231,8 @@ void test_hidden_rows() {
 // A long Windows bin_dir (no ~ shortening) wraps across lines on What next instead of clipping at column 80
 void test_windows_long_path_hint_wraps() {
     TempDir dir("finish-win-wrap");
-    const fs::path home = dir.path() / std::string(70, 'h');
+    // below a deep temporary folder as the one of macOS (/var/folders/xx/<28 characters>/T/...)
+    const fs::path home = dir.path() / "var/folders/zz/abcdefghijklmnopqrstuvwxyz01/T" / std::string(70, 'h');
     fs::create_directories(home);
     in::Start st;
     st.h = ref_pc(), st.module = in::find_module(st.h), st.match = in::match_hw_class(st.h);

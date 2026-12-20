@@ -8,7 +8,6 @@ Settings left as they were.
    release 1.0.0 (sequence 7), 0 MB, signature and manifest verified
    downloaded 0 of 0 MB
    Nothing installed: tona-server: hash does not match the manifest
-   Step failed (status 1).
 ·  Command tona in ~/.local/bin
 ·  API key
 ·  Download and verify: Ornith 1.5 35B · 21.7 GB
@@ -18,6 +17,7 @@ Settings left as they were.
 ·  Settings for the command tona
 ·  Write the service (no autostart: tona start)
 ·  Desktop app launcher (tona)
+
 
 
 

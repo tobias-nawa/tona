@@ -66,11 +66,13 @@ std::string weaker_in(const std::string& from, const std::string& to) {
     return out;
 }
 
+// "Inkling 2 Mini (11.9 GB), Ornith 1.5 35B (21.7 GB)": the size is what the model takes with its drafter
 std::string names_of(const std::vector<std::string>& ids) {
     std::string out;
     for (const std::string& id : ids) {
         const offer::ModelCard* c = offer::model_card(id);
-        out += (out.empty() ? "" : ", ") + (c ? c->name : id);
+        out += (out.empty() ? "" : ", ") + (c ? c->name : id) +
+               std::format(" ({})", size_text(static_cast<double>(model_bytes(id))));
     }
     return out;
 }
@@ -165,6 +167,12 @@ std::string size_text(double bytes) {
     return gb >= 1000 ? std::format("{:.1f} TB", gb / 1000) : std::format("{:.1f} GB", gb);
 }
 
+std::string disk_need_text(uint64_t download, uint64_t free_bytes) {
+    return std::format("need {} (download {} + buffer {}), free {}",
+                       size_text(static_cast<double>(disk_need(download))), size_text(static_cast<double>(download)),
+                       size_text(static_cast<double>(kBufferBytes)), size_text(static_cast<double>(free_bytes)));
+}
+
 std::string duration_text(double seconds) {
     const long min = std::lround(seconds / 60);
     if (min < 1) return "< 1 min";
@@ -226,7 +234,7 @@ void add_shorter_list(const Settings& s, const Selection& sel, const HwBudget& b
             if (!selection_from_names({{}, sel.languages, now}, budget, part, err)) continue;
             if (!fits(apply_selection(s, part), ctx.models_dir, ctx.free_bytes)) continue;
             out.push_back(
-                {std::format("{} {}, {} {}", "Download only:", names_of(part.models), "later:", names_of(later)), "",
+                {std::format("{} {}, {} {}", "Download only:", names_of(part.models), "not now:", names_of(later)), "",
                  part, ""});
         }
     }
@@ -237,15 +245,16 @@ void add_swaps(const Settings& s, const Selection& sel, const HwBudget& budget, 
     for (const TaskModels& tm : task_models(sel, budget)) {
         if (!tm.alternative || !contains(sel.models, tm.recommended->id) || contains(sel.models, tm.alternative->id))
             continue;
-        if (tm.alternative->size_bytes >= tm.recommended->size_bytes) continue;
+        if (model_bytes(tm.alternative->id) >= model_bytes(tm.recommended->id)) continue;
         Selection swapped = sel;
         toggle_model(swapped, tm.recommended->id, budget);
         toggle_model(swapped, tm.alternative->id, budget);
         if (!fits(apply_selection(s, swapped), ctx.models_dir, ctx.free_bytes)) continue;
         const std::string weaker = weaker_in(tm.recommended->id, tm.alternative->id);
-        const std::string size = size_text(static_cast<double>(tm.alternative->size_bytes));
         const std::string label =
-            std::format("Replace {} by {} ({})", tm.recommended->name, tm.alternative->name, size);
+            std::format("Replace {} ({}) by {} ({})", tm.recommended->name,
+                        size_text(static_cast<double>(model_bytes(tm.recommended->id))), tm.alternative->name,
+                        size_text(static_cast<double>(model_bytes(tm.alternative->id))));
         out.push_back({label, weaker.empty() ? "" : std::string("weaker in ") + weaker, swapped, ""});
     }
 }

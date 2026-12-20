@@ -12,6 +12,7 @@
 #include "core/catalog.h"
 #include "core/hw.h"
 #include "core/module.h"
+#include "core/room.h"
 #include "core/sys.h"
 #include "offer/offer.h"
 
@@ -50,12 +51,13 @@ bool toolchain_needed(bool release, const install::Module* module) {
 }
 
 void apply_hw_facts(const install::Hardware& h, Facts& f) {
-    f.ram_total_gb = (double)h.ram_total / 1e9;
+    f.ram_total_gb = install::nominal_ram_gb(h);  // the size on the box, as `tona setup` shows it
     f.unified_memory = h.os == "macos";
     f.windows = h.os == "windows";
     for (const install::Gpu& g : h.gpus)
         if (!g.integrated) {
             f.vram_total_gb = std::max(f.vram_total_gb, (double)g.vram_total / 1e9);
+            f.vram_shown_gb = std::max(f.vram_shown_gb, install::nominal_vram_gb(g.vram_total));
             if (g.vendor == "Apple") f.unified_memory = true;
         }
 }
@@ -148,7 +150,9 @@ std::vector<Check> state_checks(const Facts& f) {
     const double vram_cap = f.unified_memory ? f.vram_total_gb + 0.1 : f.vram_total_gb - 1;
     const bool vram_ok = f.vram_limit_gb <= 0 || f.vram_total_gb <= 0 || f.vram_limit_gb <= vram_cap;
     out.push_back(
-        check("vram", vram_ok, std::format("limit {:g} of {:.1f} GB", f.vram_limit_gb, f.vram_total_gb),
+        check("vram", vram_ok,
+              std::format("limit {:g} of {:.0f} GB", f.vram_limit_gb,
+                          f.vram_shown_gb > 0 ? f.vram_shown_gb : f.vram_total_gb),
               std::format("leave 1 GB for the desktop: tona config set vram_gb {:.0f}", f.vram_total_gb - 1)));
     return out;
 }

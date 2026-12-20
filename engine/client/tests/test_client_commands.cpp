@@ -9,8 +9,10 @@
 #include "client/commands/commands.h"
 #include "client/commands/help.h"
 #include "client/tests/client_testkit.h"
+#include "client/tests/commands_rig.h"
 #include "core/config.h"
 #include "core/context_plan.h"
+#include "core/flow.h"
 #include "core/module.h"
 #include "core/policy/use_policy.h"
 #include "core/port.h"
@@ -21,64 +23,6 @@ using namespace tona::test;
 namespace fs = std::filesystem;
 
 namespace {
-std::string g_data;
-struct FakeControl : Control {
-    std::vector<std::string> calls;
-    std::string start() override { return calls.emplace_back("start"), ""; }
-    std::string stop() override { return calls.emplace_back("stop"), ""; }
-    std::string restart() override { return calls.emplace_back("restart"), ""; }
-    std::string download_error;  // what the next download returns
-    std::string download(const std::string& id, const std::string& drafter, const LineFn& line) override {
-        calls.push_back("download " + id + " " + drafter);
-        line("fetching " + id + " 50 %");
-        return download_error;
-    }
-    std::string remove(const std::string& id) override { return calls.push_back("remove " + id), ""; }
-};
-
-struct Rig {
-    TempDir dir;
-    Env env;
-    FakeControl control;
-    Services svc;
-    std::ostringstream out, err;
-    Io io;
-    bool server_up = true;
-    std::string answer;  // "y" or "n"; empty: no terminal to ask on
-    std::string question;
-    std::function<void(nlohmann::json&)> edit_status = [](nlohmann::json&) {};  // a variant of the fixture
-
-    // `config set port` looks whether a server runs on the current port: no real port is probed here
-    ~Rig() { tona::install::set_port_probe({}); }
-    explicit Rig(const std::string& name) : dir(name) {
-        tona::install::set_port_probe([](int) { return tona::install::PortState::Free; });
-        fs::create_directories(dir.path() / "work");
-        env = Env::for_checkout(dir.path().string());
-        svc.control = &control;
-        svc.status = [this] {
-            const std::string file = server_up ? "status-decode.json" : "";
-            if (!server_up) return parse_status({}, false, "connection refused");
-            nlohmann::json j = nlohmann::json::parse(read_text(g_data + "/" + file));
-            edit_status(j);
-            return parse_status(j, true, "");
-        };
-        svc.catalog = [] { return test_catalog(); };
-        svc.offer = [] { return test_offer(); };
-        svc.doctor = [](const tona::install::Settings&) {
-            return std::vector<Check>{{"binaries", true, "work/build/engine/tona-server", ""},
-                                      {"port", false, "8662 busy", "tona config set port 8663"}};
-        };
-        io.out = &out, io.err = &err;
-    }
-    void ask_with(const std::string& a) {
-        answer = a;
-        io.ask = [this](const std::string& q) { return question = q, answer == "y"; };
-    }
-    int run(const std::vector<std::string>& args) {
-        out.str(""), err.str("");
-        return run_command(args, env, svc, io);
-    }
-};
 
 // What a server on Apple silicon reports (system_status.cpp): no sysfs, so the graphics fields are -1, and one memory
 void test_status_unified_memory() {
@@ -89,7 +33,7 @@ void test_status_unified_memory() {
         j["config"]["vram_gb"] = 21.97;
     };
     EXPECT(r.run({"status"}) == kExitOk);
-    EXPECT(has(r.out.str(), "Memory shared by CPU and GPU: Tona 22.0 of 34 GB") &&
+    EXPECT(has(r.out.str(), "Memory shared by CPU and GPU: Tona 22.0 of 32 GB") &&
            !has(r.out.str(), "Graphics memory"));
     EXPECT(r.run({"status", "--json"}) == kExitOk);
     const nlohmann::json j = nlohmann::json::parse(r.out.str());
@@ -131,13 +75,13 @@ void test_status() {
     Rig r("cmd-status");
     EXPECT(r.run({"status"}) == kExitOk);
     EXPECT(has(r.out.str(), "Server: running (http://127.0.0.1:8662)") &&
-           has(r.out.str(), "Model: Ornith-1.5-35B-Q4_K_M"));
+           has(r.out.str(), "Model: Ornith (ornith-1.5-35b-a3b)") && !has(r.out.str(), "Q4_K_M"));
     EXPECT(has(r.out.str(), "Conversations: 2 (writes 116 tokens/s)"));
     EXPECT(has(r.out.str(), "Graphics memory 14.2 of 16 GB, Tona in main memory 22 GB"));
     EXPECT(r.run({"status", "--json"}) == kExitOk);
     const nlohmann::json j = nlohmann::json::parse(r.out.str());
     EXPECT(j["server"]["state"] == "running" && j["model"]["id"] == "ornith-1.5-35b-a3b" &&
-           j["conversations"].size() == 3);
+           j["model"]["name"] == "Ornith" && j["conversations"].size() == 3);
     EXPECT(j["decode_tok_s"] == 116 && j["memory_bytes"]["ram_tona"] == 22e9);
     r.server_up = false;
     EXPECT(r.run({"status"}) == kExitServerDown && has(r.out.str(), "not running") &&
@@ -150,8 +94,10 @@ void test_status() {
 void test_models() {
     Rig r("cmd-models");
     EXPECT(r.run({"models"}) == kExitOk);
-    EXPECT(has(r.out.str(), "ornith-1.5-35b-a3b\tloaded\t21 GB") && has(r.out.str(), "coder-iq1_m\tinstalled\t55 GB"));
-    EXPECT(has(r.out.str(), "nemotron-bolt-74b-a9b-24gb\tto download") && has(r.out.str(), "Qwen3.8 27B\tcoming"));
+    EXPECT(has(r.out.str(), "Ornith (ornith-1.5-35b-a3b)\tloaded\t21.0 GB") &&
+           has(r.out.str(), "Coder (coder-iq1_m)\tinstalled\t55.0 GB"));
+    EXPECT(has(r.out.str(), "Bolt (nemotron-bolt-74b-a9b-24gb)\tto download") &&
+           has(r.out.str(), "Qwen3.8 27B\tcoming"));
     EXPECT(r.run({"models", "--task", "knowledge", "--json"}) == kExitOk);
     const nlohmann::json j = nlohmann::json::parse(r.out.str());
     EXPECT(j.size() == 1 && j[0]["id"] == "nemotron-bolt-74b-a9b-24gb" && j[0]["state"] == "to_download");
@@ -186,7 +132,7 @@ void test_use() {
     // --yes writes the model into the settings and restarts
     EXPECT(r.run({"use", "Ornith", "--yes"}) == kExitOk);
     EXPECT(r.control.calls == std::vector<std::string>({"restart"}));
-    EXPECT(has(r.out.str(), "Switched to ornith-1.5-35b-a3b, the server restarts."));
+    EXPECT(has(r.out.str(), "Switched to Ornith (ornith-1.5-35b-a3b), the server restarts."));
     EXPECT(tona::install::read_values(r.env.conf).contains("TONA_MODEL"));
     // A model that is not on the disk is refused before anything is written or restarted
     r.control.calls.clear();

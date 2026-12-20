@@ -12,7 +12,9 @@
 #include "client/commands/commands.h"
 #include "client/commands/commands_internal.h"
 #include "client/commands/doctor.h"
+#include "client/tests/client_testkit.h"
 #include "core/catalog.h"
+#include "core/flow.h"
 #include "core/module.h"
 #include "testing/test_support.h"
 #include "third_party/nlohmann/json.hpp"
@@ -62,6 +64,7 @@ struct ApiRig {
         env.models_dir = (dir.path() / "models").string();
         env.port = 8662;
         fs::create_directories(env.models_dir);
+        svc.offer = [] { return tona::test::test_offer(); };
     }
 
     int run(const std::vector<std::string>& args) {
@@ -88,7 +91,7 @@ void test_masked_and_show_key() {
     const std::string text = r.out.str();
     EXPECT(text.contains("http://127.0.0.1:8662/v1"));
     EXPECT(text.contains("Anthropic endpoint: http://127.0.0.1:8662"));
-    EXPECT(text.contains("Model:              coder-iq1_m"));
+    EXPECT(text.contains("Model:              Coder (coder-iq1_m)"));
     EXPECT(text.contains("abcd...wxyz"));
     EXPECT(!text.contains("abcd11112222wxyz"));
     EXPECT(text.contains("tona api --show-key"));
@@ -170,12 +173,18 @@ void test_key_off_missing_and_usage() {
     EXPECT(r.run({"--help"}) == kExitOk && r.out.str().contains("tona api [--show-key] [--json]"));
 }
 
+// #1495: the totals read as the size on the box, as in setup: 64 GB RAM (not 69), a 16 GB card
+void expect_totals_on_the_box(const Check& c, double gib) {
+    if (c.name == "ram") EXPECT(c.detail.ends_with("of 64 GB"));
+    if (c.name == "vram") EXPECT(c.detail.ends_with(gib == 16.0 ? "of 16 GB" : "of 24 GB"));
+}
+
 void test_diarization_offer_and_doctor_vram() {
     // Issue #966: nemotron-3-diarization is listed in offer.json and resolves in client commands
     const Offer real_offer = build_offer(nullptr);
-    EXPECT(resolve_model(real_offer, "nemotron-3-diarization") == "nemotron-3-diarization");
-    EXPECT(resolve_model(real_offer, "Nemotron Diar") == "nemotron-3-diarization");  // the old short name
-    EXPECT(resolve_model(real_offer, "Nemotron 3 Diarization") == "nemotron-3-diarization");
+    EXPECT(tona::install::resolve_model("nemotron-3-diarization") == "nemotron-3-diarization");
+    EXPECT(tona::install::resolve_model("Nemotron Diar") == "nemotron-3-diarization");  // the old short name
+    EXPECT(tona::install::resolve_model("Nemotron 3 Diarization") == "nemotron-3-diarization");
     ApiRig r("api-diar");
     r.svc.offer = [] { return build_offer(nullptr); };
     r.svc.catalog = [&] { return tona::install::release_catalog(r.env.models_dir); };
@@ -205,6 +214,7 @@ void test_diarization_offer_and_doctor_vram() {
             bool saw_vram = false;
             for (const Check& c : run_checks(f)) {
                 if (c.name == "vram") saw_vram = true, EXPECT(c.ok);
+                expect_totals_on_the_box(c, gib);
             }
             EXPECT(saw_vram);
         }

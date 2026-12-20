@@ -38,6 +38,10 @@ constexpr double kMinTonaGb = 8;
 
 // Installed RAM as the box says: the system reports a bit less than 64 GB for a 64 GB kit
 double nominal_ram_gb(const Hardware& h);
+// The same from a byte count, for a figure a running server reports. Installed RAM and graphics memory are always shown
+// as the size the user bought, in decimal GB, by these two functions: the system reports a little less than that.
+double nominal_ram_gb(uint64_t ram_bytes);
+double nominal_vram_gb(uint64_t vram_bytes);
 
 // The split for a use and a priority. vram_limit: the engine's VRAM limit of the settings.
 RoomPlan room_plan(const Hardware& h, bool server_only, Priority p, double vram_limit);

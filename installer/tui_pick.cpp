@@ -202,6 +202,8 @@ int Wizard::pick_window(int focus_line, int total, int rows) {
     return std::clamp(pick_scroll_, 0, std::max(0, total - rows));
 }
 
+uint64_t Wizard::selected_download() const { return load_split(selected_settings(), models_dir_of(target_)).download; }
+
 bool Wizard::pick_short_of_space() const {
     const LoadSplit load = load_split(selected_settings(), models_dir_of(target_));
     return load.download > 0 && !fits(selected_settings(), models_dir_of(target_),
@@ -221,9 +223,10 @@ Element Wizard::pick_download_line() const {
     Elements block = {
         hbox({ui::title("Download: "), ui::plain(dl + "  ·  " + size_text(static_cast<double>(free_b)) + " free")})};
     if (pick_short_of_space()) {
-        const uint64_t need = load.download + kBufferBytes;
-        block.push_back(ui::bad(std::format("Need {} more free disk space: free up space or untick a model",
-                                            size_text(static_cast<double>(need > free_b ? need - free_b : 0)))));
+        for (const std::string& w : ui::wrap_lines(
+                 "Not enough disk: " + disk_need_text(load.download, free_b) + ". Free up space or untick a model.",
+                 std::max(40, cols_ - 2)))
+            block.push_back(ui::bad(w));
     }
     return vbox(std::move(block));
 }
