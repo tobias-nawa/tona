@@ -6730,6 +6730,15 @@
         <target>neu, um den wiederhergestellten Arbeitsbereich zu laden.</target>
       </segment>
     </unit>
+    <unit id="backup.done_reload">
+      <notes>
+        <note category="context">Shown after a restore finished while the app keeps running; closing the dialog reloads the page so every view shows the restored data.</note>
+      </notes>
+      <segment>
+        <source>The restored workspace is loaded. This page reloads when you close this dialog.</source>
+        <target>Der wiederhergestellte Arbeitsbereich ist geladen. Diese Seite lädt neu, sobald du den Dialog schließt.</target>
+      </segment>
+    </unit>
     <unit id="backup.restore_workspace_btn">
       <notes>
         <note category="context">Destructive confirmation button inside the backup restore dialog.</note>
