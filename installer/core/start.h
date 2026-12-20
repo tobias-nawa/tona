@@ -26,6 +26,10 @@ struct Start {
     bool unfinished = false;   // the last setup began and did not end (the marker of unfinished_path)
 };
 
+// The version the release installation of this target runs: the folder `current` points to (versions/<version>); empty
+// for a checkout, a first run and a layout that is not a link
+std::string installed_version(const Target& t);
+
 // Folder the models of this target go to
 std::string models_dir_of(const Target& t);
 
@@ -42,7 +46,7 @@ void reconcile_backend(const Options& o, Start& st);
 // The part of make_start that does not look at the machine: the configuration of the target (and an unfinished run's
 // choices) laid over st.settings, the selection that results, and the choices named on the command line. `st.h`,
 // `st.module`, `st.match` and `st.recommended` are set.
-bool start_from_files(Start& st, const Target& t, const Options& o, bool interactive, FlowError& err);
+bool start_from_files(Start& st, const Target& t, const Options& o, FlowError& err);
 
 // `interactive`: a fresh machine starts with the default selection of the pages (coding and knowledge); without a
 // screen it starts with the coding recommendation only, because nothing large is installed unasked. On a name that

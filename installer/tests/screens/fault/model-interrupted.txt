@@ -1,18 +1,18 @@
 Set up tona                                                                                            tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Here we go
 Download failed
+Step 4 of 9 failed
 ✗  Download and verify: Ornith 1.5 35B · 21.7 GB
-   Ornith 1.5 35B: 0.0 GB / 0.0 GB
-   interrupted: request failed: Failed to read connection
-   Failed: Ornith 1.5 35B: request failed: Failed to read connection
-   Step failed (status 1).
-What is there stays and is verified.
+   The connection broke off during the download.
 
 What you can do
 ▸ Resume
   Quit; the next tona setup goes on
 Same from a shell: tona setup --models ornith-1.5-35b-a3b --yes
+
+
+
+
 
 
 

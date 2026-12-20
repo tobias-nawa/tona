@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // The review page (the model tables are in tui_pick.cpp) and the non-page states:
-// no suitable GPU, not enough space, download failed, help.
+// no suitable GPU, not enough space, help (the failed-download page is in tui_failed.cpp).
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -40,6 +40,20 @@ Elements Wizard::plan_rows() const {
     return l;
 }
 
+// What the install will do, in order, before Enter starts it
+Element Wizard::plan_body() const {
+    Elements l = {ui::title("What setup will do"), ui::blank()};
+    for (Element& row : plan_rows()) l.push_back(std::move(row));
+    if (target_.release) {
+        l.push_back(ui::blank());
+        for (const std::string& w : ui::wrap_lines("Then the last page asks about the desktop launcher, the update "
+                                                   "checks, and PATH when it needs a change.",
+                                                   76))
+            l.push_back(ui::dim(w));
+    }
+    return vbox(std::move(l));
+}
+
 Element Wizard::review_body() {
     if (installing_) return finishing() ? finish_body() : step_rows();
     return pick_body();
@@ -61,6 +75,11 @@ bool Wizard::key_review(const Event& e) {
     if (key_pick(e)) return true;
     if (e == Event::Character('o'))
         return options_changed(), cursor_ = 0, view_ = View::Options, message_.clear(), true;
+    if (e == Event::Character('w')) {  // the steps the install will run, before it starts
+        sync_selection_settings();
+        make_plan();
+        return view_ = View::Plan, true;
+    }
     if (e == Event::Character('e'))
         return before_advanced_ = View::Pages, adv_cursor_ = 0, view_ = View::Advanced, message_.clear(), true;
     if (e == Event::Character('i')) {
@@ -87,7 +106,7 @@ Element Wizard::help_body() {
     const auto k = [](const char* key, const std::string& what) { return ui::plain(ui::pad(key, 14) + what); };
     return vbox({ui::title("Help"), ui::blank(), k("↑↓←→ / Tab", "move between choices"),
                  k("Space", "toggle a choice on or off"), k("Enter", "continue or install"),
-                 k("o  e", "options / advanced engine tuning"), k("i", "model details"),
+                 k("o  e", "options / advanced engine tuning"), k("i  w", "model details / the steps of the install"),
                  k("Esc ⌫", "back, leave a field"), k("?  q", "this help / quit"), ui::blank(), ui::title("Words"),
                  ui::plain("token          word piece, about ¾ of a word"),
                  ui::plain("write (decode) how fast the answer appears"),
@@ -107,7 +126,6 @@ Element Wizard::no_gpu_body() {
     } else {
         l = {ui::title("Your machine"), support_row()};
         for (Element& r : machine_rows()) l.push_back(std::move(r));
-        l.push_back(ui::bad("Tona has no backend for this graphics card yet."));
         for (Element& r : preflight_rows()) l.push_back(std::move(r));
     }
     l.push_back(ui::blank());
@@ -115,11 +133,13 @@ Element Wizard::no_gpu_body() {
     l.push_back(ui::highlight(ui::plain(ui::cursor(true) + "Quit, nothing is installed"), true));
     for (Element& w :
          ui::wrap("Supported: AMD Radeon RX 7700 XT, 7800 XT, 9060 XT, 9070, R9700; NVIDIA RTX 30, 40 and 50 "
-                  "series; Apple silicon."))
+                  "series; Apple silicon. The full list:"))
         l.push_back(std::move(w));
+    l.push_back(ui::plain(ui::docs_link("docs/install.md#use-tona")));
     // the report page does not send the reader to the key that opened it
-    l.push_back(ui::dim(report_ ? "tona changed nothing. Developers: docs/backends/README.md"
-                                : "tona changed nothing. Report for developers: key b (docs/backends/README.md)"));
+    l.push_back(ui::dim(report_ ? "tona changed nothing. Send this report with a new issue:"
+                                : "tona changed nothing. Key b shows a report to send with a new issue:"));
+    l.push_back(ui::dim("https://github.com/tobias-nawa/tona/issues/new"));
     return vbox(l);
 }
 
@@ -220,57 +240,6 @@ bool Wizard::key_no_space(const Event& e) {
     if (e == Event::Return && cursor_ < n) return apply_space_option(static_cast<size_t>(cursor_)), true;
     if (e == Event::Character('p')) return recheck_space(), true;
     if (ui::is_back(e)) return view_ = View::Pages, cursor_ = 0, true;
-    return true;
-}
-
-// The names for `tona setup --models` of the downloads that failed (the model of the setup when none is named)
-std::string Wizard::failed_models() {
-    std::string names;
-    {
-        std::lock_guard lk(log_mu_);
-        for (size_t i = 0; i < plan_.size() && i < state_.size(); i++) {
-            const std::string id = state_[i] == StepState::Failed ? model_of_step_title(plan_[i].title) : "";
-            if (!id.empty()) names += (names.empty() ? "" : ",") + id;
-        }
-    }
-    return names.empty() ? s().model : names;
-}
-
-// The failed step of the plan and what it said; nothing else of the run: the page must leave room for its choices
-Element Wizard::failed_body() {
-    Elements l = {ui::title("Here we go"), ui::bad("Download failed")};
-    if (show_log_) {
-        std::lock_guard lk(log_mu_);
-        const int rows = std::max(4, rows_ - 4 - 9);  // title, message, hint, blank, title, two choices, hint
-        for (const std::string& row : log_tail(log_, std::max(ui::kWidth - 1, cols_ - 1), rows))
-            l.push_back(ui::dim(row));
-    } else {
-        std::lock_guard lk(log_mu_);
-        for (size_t i = 0; i < plan_.size(); i++)
-            if (state_[i] == StepState::Failed)
-                for (Element& r : step_row(i)) l.push_back(std::move(r));
-        if (step_out_.empty() && !log_.empty())
-            for (const std::string& w : ui::wrap_lines(log_.back(), std::max(60, cols_ - 4))) l.push_back(ui::bad(w));
-    }
-    l.push_back(ui::dim("What is there stays and is verified."));
-    l.push_back(ui::blank());
-    l.push_back(ui::title("What you can do"));
-    const char* const en[] = {"Resume", "Quit; the next tona setup goes on"};
-    for (int i = 0; i < 2; i++) l.push_back(ui::highlight(ui::plain(ui::cursor(i == cursor_) + en[i]), i == cursor_));
-    l.push_back(ui::dim("Same from a shell: tona setup --models " + failed_models() + " --yes"));
-    return vbox(l);
-}
-
-bool Wizard::key_failed(const Event& e) {
-    if (ui::is_down(e) && cursor_ < 1) return ++cursor_, true;
-    if (ui::is_up(e) && cursor_ > 0) return --cursor_, true;
-    if (e == Event::Character('l')) return show_log_ = !show_log_, true;
-    if (e == Event::Return) {
-        if (cursor_ == 1) return leave(), true;
-        if (worker_.joinable()) worker_.join();
-        fetch_failed_ = false, show_log_ = false, view_ = View::Pages;
-        return start_install(), true;
-    }
     return true;
 }
 

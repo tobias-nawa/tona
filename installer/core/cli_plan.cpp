@@ -12,6 +12,7 @@
 #include "core/report.h"
 #include "core/room.h"
 #include "core/speed.h"
+#include "core/sys.h"
 #include "nlohmann/json.hpp"
 
 namespace tona::install {
@@ -114,7 +115,7 @@ std::string plan_abort_reason(const PlanDoc& p, bool release) {
                                               "with --models-dir DIR."
                                             : "Install fewer models with --models, or free up space.";
             return std::format("Not enough space in {}: {}. The buffer is room for conversations on the SSD.\n{}\n",
-                               p.models_dir, disk_need_text(p.to_load, p.free_bytes), how);
+                               native_path(p.models_dir), disk_need_text(p.to_load, p.free_bytes), how);
         }
         case kExitFailed: {
             std::string out;
@@ -127,6 +128,13 @@ std::string plan_abort_reason(const PlanDoc& p, bool release) {
     }
 }
 
+// A list read as words: "coding, knowledge"
+static std::string words(const std::vector<std::string>& v) {
+    std::string out;
+    for (const std::string& x : v) out += (out.empty() ? "" : ", ") + x;
+    return out;
+}
+
 std::string plan_text(const PlanDoc& p) {
     const Settings& s = p.settings;
     std::string t = hardware_text(p.hw, p.module) + class_line(p);
@@ -137,8 +145,8 @@ std::string plan_text(const PlanDoc& p) {
              "Windows; NVIDIA RTX 30/40/50 on Linux and Windows; Apple silicon on macOS)\n";
         return t;
     }
-    t += "Tasks:   " + join_list(p.selection.tasks) + "\n";
-    if (!p.selection.languages.empty()) t += "Langs:   " + join_list(p.selection.languages) + "\n";
+    t += "Tasks:   " + words(p.selection.tasks) + "\n";
+    if (!p.selection.languages.empty()) t += "Langs:   " + words(p.selection.languages) + "\n";
     t += "Models:\n";
     for (const std::string& id : models_of(s)) t += model_text(p, id);
     const std::string dl = load_text({p.to_load, p.here});

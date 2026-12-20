@@ -4,12 +4,12 @@
 
 ## The two steps
 
-When your hardware is ready, setup opens directly on step 1 with a one-line hardware summary at the top (the hardware screen appears automatically only if a driver or GPU check needs attention):
+When your hardware is ready, setup opens directly on step 1 with a one-line hardware summary at the top (the hardware screen appears automatically only if a driver, memory, disk or port check needs attention; its Memory and Free disk rows say `low` when the preflight line under them has a cross):
 
 | Step | What it asks | Pre-filled |
 |---|---|---|
-| 1. Languages & Coding | spoken languages (`English`, `Deutsch`, `Français`, `Español`, `Italiano`, plus `+ More` for global languages) and optional coding languages (`Python`, `JS / TS`, `Rust`, `Go`, `C#`, `None`; only languages with a Tona coding test) | English plus OS locale, `None` for coding |
-| 2. Recommended | one table per chosen task (coding, knowledge) and one for audio to text, each with the models that fit the machine: tick, name, `Recommended`, download size, speed; speaker labels as a row under the audio table, ticked from the start together with the recommended audio model; the focused model's maker, license and Tona test result per language below | for each chosen language the model with the best score |
+| 1. Languages & Coding | spoken languages (`English`, `Deutsch`, `Français`, `Español`, `Italiano`, plus `+ More` for global languages), optional coding languages (`Python`, `JS / TS`, `Rust`, `Go`, `C#`, `None`; only languages with a Tona coding test) and the optional `Knowledge` row (general questions and research) | English plus OS locale; coding on with the one recommended model and no language ticked (`None` turns coding off), Knowledge off |
+| 2. Recommended | one table per chosen task (coding on a first run, knowledge when ticked on the first page or named) and one for audio to text, each with the models that fit the machine: tick, name, `Recommended`, download size, speed; a model that two chosen tables offer has one tick and says "also in Knowledge" or "also in Coding"; speaker labels as a row under the audio table, ticked from the start together with the recommended audio model; the focused model's maker, license and Tona test result per language below | for each chosen language the model with the best score |
 
 ![Guided two-step setup](../images/installer-setup.png)
 
@@ -17,9 +17,9 @@ When your hardware is ready, setup opens directly on step 1 with a one-line hard
 
 Press `o` on step 2 to adjust parallel agents, context per agent, RAM room priority, install directory, login start, idle unload, server access, port, and API key (`e` opens deeper engine tuning; `i` opens full model details).
 
-**Keys:** Enter continue or install, arrows or `Tab` move, Space toggle, `o` options, `i` model details, `e` advanced engine tuning, Esc or Backspace back, `?` help, `q` quit (not while a step runs), `p` recheck free space, `l` log. Below 80 x 24 only a "too small" notice shows. `NO_COLOR` switches colors off; classic Windows PowerShell (`conhost.exe` without `WT_SESSION` or `TERM_PROGRAM`) uses reverse-video highlights so selections stay readable on a blue background.
+**Keys:** Enter continue or install, arrows or `Tab` move, Space toggle, `o` options, `i` model details, `w` the steps the install will run, `e` advanced engine tuning, Esc or Backspace back, `?` help, `q` quit (not while a step runs), `p` recheck free space, `l` log. Below 80 x 24 only a "too small" notice shows. `NO_COLOR` switches colors off; classic Windows PowerShell (`conhost.exe` without `WT_SESSION` or `TERM_PROGRAM`) uses reverse-video highlights so selections stay readable on a blue background.
 
-**Second run.** The pages start from the choices stored in `tona.conf`: spoken and coding languages (no coding
+**Second run.** The first page names the installed version ("Installed: tona 1.0.0") and the pages start from the choices stored in `tona.conf`: spoken and coding languages (no coding
 language is the answer "None"), the models (an unticked model stays unticked, so do the speaker labels), the options
 (access, port, API key, priority) and the use. Defaults of a first run apply only where the file says nothing. While a
 setup runs, setup keeps its choices in `setup-unfinished.conf` in the install folder and removes the file when every
@@ -29,6 +29,11 @@ size, and the total under the table counts only what is still missing. A model y
 `--models`) is dropped from `TONA_MODELS`, but its files stay: setup never deletes a model. The last page, the plan
 (`--dry-run`, `--print`, and the start of `--yes`) and the `kept_models` field of the JSON plan name each such model with
 its size on disk. To remove the files, open `tona`, press `2` for Models, select the model and press `x`.
+
+An older file without `TONA_MODELS` gets the choices of a first run, and one without `TONA_LANGS` counts as "None": the
+Coding table appears only when page 1 shows a coding language, or when a chosen model is offered for coding alone (then
+the languages it has a test result for are ticked). In Advanced the drafter is named in plain words ("small helper model for
+Inkling 2 Mini"), and a RAM limit that differs from the room choice says which value the choice would give.
 
 A language without measurement says "still open". Download time assumes 100 Mbit/s. Speeds are ranges:
 [speed estimate](#speed-estimate).
@@ -51,10 +56,12 @@ The settings file is written after the model downloads, so a run that fails befo
 
 ### Finish
 
-After the steps, the Finish screen lists what changes outside Tona's folders. Both boxes are ticked, Space switches,
+After the steps, the Finish screen lists what changes outside Tona's folders. Every box is ticked, Space switches,
 Enter applies:
 
 - Add `~/.local/bin` to `PATH`. Shown only when the folder is missing from `PATH`; it names the files.
+- Add the desktop launcher for the Tona app (Linux `~/.local/share/applications/tona.desktop`, macOS `~/Applications/tona.app`,
+  Windows Start Menu shortcut). Shown only in a release installation; `tona uninstall` removes it.
 - Check for updates once a day. Shown only in a release installation ([update](update.md)).
 
 The PATH row adds one block between `# >>> tona >>>` and `# <<< tona <<<` to the profile of your login shell and of every
@@ -139,15 +146,28 @@ keeps, Esc drops. Changing Options recomputes the RAM limit.
 
 ### States
 
-- **No suitable graphics card:** nothing is installed; a processor-only setup is shown, not selectable.
+- **No suitable graphics card:** nothing is installed. The page has no step counter, names the supported cards, links
+  the list in [install.md](../install.md#use-tona) and points to key `b`, a report to send with a new issue. A
+  processor-only setup is not offered.
+- **No access to the graphics card** (Linux, AMD): the hardware page marks `GPU access` with a cross and names the
+  command, `sudo usermod -aG render $USER`, then log out and in again. Enter does not go on there; it says to start
+  `tona setup` again after the step. A low memory or disk row only warns and Enter goes on.
+- **Sizes:** RAM and graphics memory are the nominal sizes of the machine ("16 GB"), the same on the pages and in the
+  report for developers; free space and downloads are decimal GB with one place. On Windows every path is written
+  with backslashes, and a Windows machine counts its physical cores, not its threads.
 - **Too little space:** one sentence everywhere, for example "need 33.6 GB (download 28.6 GB + buffer 5.0 GB), free
   25.0 GB"; the buffer is room for conversations on the SSD. The machine page works out the need from the models
   selected at that moment (the same formula as the model page) and only warns; the model page and the page for too
   little space block. The choices show their sizes: a shorter list ("Download only: ... , not now: ..."), a smaller
   alternative, another drive (release installation). `p` checks again. Nothing is downloaded before it fits. Every
   model size, fit mark and disk need counts the model with its drafter.
-- **Download failed:** complete files are kept, a partial file resumes; "resume" or "quit". Closing the window or Ctrl+C
-  ends the download after the running step; the next `tona setup` continues.
+- **Download failed:** names the step (for example "Step 3 of 5 failed"), says why, and keeps complete files; a partial
+  file resumes. The first choice depends on the cause. Connection lost or server busy: "Resume". Wrong bytes: "Download
+  again" (the file was removed). Hugging Face refused (401, 403): "Quit, set HF_TOKEN, then run tona setup again", or
+  untick the model; no resume is offered, because a token is read at start. Disk full: "Resume" when the free space,
+  read again, holds the rest, otherwise the page with the choices for too little space. No permission: quit and fix the
+  folder, or resume after fixing it. Closing the window or Ctrl+C ends the download after the running step; the next
+  `tona setup` continues.
 
 ## Commands without a screen
 
@@ -168,8 +188,9 @@ tona setup --print                                  # detect and recommend only
 | `--updates on\|off` | the question "Check for updates once a day?" on the last page (release; default on) |
 | `--json`, `--dry-run`, `--print` | change nothing; `--json` prints only the JSON |
 | `--backend NAME` | set up this backend instead of the one the hardware picks; `cpu` (processor only, for tests) has no model in a release |
+| `--no-launcher` | release: no desktop launcher for the Tona app (the Finish screen asks; without a screen it is added) |
 | `--no-service` | release: no service unit, login agent, or Windows HKCU `Run` entry (containers, CI) |
-| `--yes` | no questions; downloads exactly what is named, else the coding recommendation or the existing configuration |
+| `--yes` | no questions; downloads exactly what is named, else the existing configuration, else the models the guided setup proposes on its first run (the one recommended coding model, plus audio to text with speaker labels; knowledge stays off until named) |
 | `--help-dev` | the options for developers: `--repo`, `--release`, `--model-from`, `--dump-pages` (every page as text at 80 x 24) |
 
 Without a terminal the output is plain English text. A named choice without `--yes`, `--dry-run` or `--json` opens the
@@ -180,7 +201,7 @@ guided setup pre-filled (terminal) or is a usage error (no terminal).
 | Code | Meaning |
 |---|---|
 | 0 | done; with a plan option: the plan can run |
-| 1 | a step failed, or the plan has errors (each `ERROR:` line is repeated above the abort line) |
+| 1 | a step failed, the plan has errors (each `ERROR:` line is repeated above the abort line), or you quit the guided setup with `q` before the installation started ("Nothing was installed.") |
 | 2 | usage error; no terminal and nothing to do |
 | 3 | no backend for this hardware |
 | 4 | not enough free space; the abort line is preceded by the folder, what is to download, what is free, and the way out: fewer models with `--models`, another drive with `--models-dir` |

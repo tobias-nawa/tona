@@ -2,22 +2,15 @@
 // SPDX-License-Identifier: MIT
 #include "core/release_steps.h"
 
-#ifndef _WIN32
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
 #ifdef __APPLE__
 #include <sys/sysctl.h>
 #endif
 
 #include <algorithm>
-#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
-#include <fstream>
 
 #include "core/autostart.h"
 #include "core/catalog.h"
@@ -40,69 +33,6 @@
 namespace fs = std::filesystem;
 
 namespace tona::install {
-
-std::string write_atomic(const fs::path& path, const std::string& text, unsigned mode) {
-    std::error_code ec;
-    fs::create_directories(path.parent_path(), ec);
-    if (ec) return path.parent_path().string() + ": " + ec.message();
-    const fs::path tmp = unique_tmp_path(path.string());
-#ifdef _WIN32
-    fs::remove(tmp, ec);
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) return tmp.string() + ": cannot create";
-        // A secret (mode without group and others) gets its owner-only ACL before it holds the first byte
-        if ((mode & 077) == 0) {
-            f.flush();
-            if (const std::string err = make_owner_only(tmp.string()); !err.empty()) {
-                f.close();
-                fs::remove(tmp, ec);
-                return err;
-            }
-        }
-        f.write(text.data(), static_cast<std::streamsize>(text.size()));
-        f.flush();
-        if (!f) {
-            f.close();
-            fs::remove(tmp, ec);
-            return tmp.string() + ": cannot write";
-        }
-    }
-    fs::rename(tmp, path, ec);
-    if (ec) {
-        std::error_code rm_ec;
-        fs::remove(tmp, rm_ec);
-        return path.string() + ": " + ec.message();
-    }
-    return "";
-#else
-    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, static_cast<mode_t>(mode));
-    if (fd < 0) return tmp.string() + ": cannot create";
-    size_t written = 0;
-    bool ok = true;
-    while (written < text.size()) {
-        const ssize_t n = ::write(fd, text.data() + written, text.size() - written);
-        if (n < 0) {
-            if (errno == EINTR) continue;
-            ok = false;
-            break;
-        }
-        written += static_cast<size_t>(n);
-    }
-    ok = ok && ::fsync(fd) == 0;
-    ::close(fd);
-    if (!ok) {
-        ::unlink(tmp.c_str());
-        return tmp.string() + ": cannot write";
-    }
-    fs::rename(tmp, path, ec);
-    if (ec) {
-        ::unlink(tmp.c_str());
-        return path.string() + ": " + ec.message();
-    }
-    return "";
-#endif
-}
 
 namespace {
 
@@ -155,13 +85,13 @@ Step model_step(const Target& t, const Settings& s, const std::string& id, const
                     out("unknown model: " + id);
                     return 1;
                 }};
+    auto kind = std::make_shared<StepFailure>();
     return {title, std::format("(download of {:.1f} GB at revision {}, resumable)", e->size_gb(), e->revision),
             model_present(t.models_dir, *e),
-            [e, dir = t.models_dir, from = src.models, local = s.model_from](const LineFn& out) {
-                const std::string err = fetch_model(*e, dir, from, local, out);
-                if (!err.empty()) out("Failed: " + err);
-                return err.empty() ? 0 : 1;
-            }};
+            [e, dir = t.models_dir, from = src.models, local = s.model_from, kind](const LineFn& out) {
+                return fetch_model_step(*e, dir, from, local, out, *kind);
+            },
+            kind};
 }
 
 Step profile_step(const Target& t, const std::string& model) {
@@ -177,10 +107,11 @@ Step profile_step(const Target& t, const std::string& model) {
             }};
 }
 
+bool key_needed(const Settings& s) { return s.api_key || s.network; }
+
 Step key_step(const Settings& s) {
     std::error_code ec;
-    const bool need_key = s.api_key || s.network;
-    const bool done = !need_key || (fs::exists(key_path()) && fs::file_size(key_path(), ec) > 0);
+    const bool done = !key_needed(s) || (fs::exists(key_path()) && fs::file_size(key_path(), ec) > 0);
     return {"API key", "(random key, " + owner_only_text() + ", " + key_path() + ")", done, [](const LineFn& out) {
                 const std::string err = ensure_api_key(key_path());
                 if (!err.empty()) out("Failed: " + err);
@@ -225,12 +156,13 @@ Step links_step(const Target& t) {
 }
 
 // Per-user desktop launcher (Linux .desktop, macOS ~/Applications/tona.app, Windows Start Menu shortcut).
-Step desktop_launcher_step(const Target& t) {
+Step desktop_launcher_step(const Target& t, const PathEnv& env) {
     const std::string detail = t.windows ? "(Start Menu shortcut tona.lnk and icon)"
                                : t.macos ? "(~/Applications/tona.app)"
                                          : "(~/.local/share/applications/tona.desktop and icon)";
-    return {"Desktop app launcher (tona)", detail, false, [t = t](const LineFn& out) {
-                const LauncherPaths paths = default_launcher_paths(t.root, t.macos, t.windows);
+    return {"Desktop app launcher (tona)", detail, false, [t = t, env = env](const LineFn& out) {
+                LauncherPaths paths = default_launcher_paths(t.root, t.macos, t.windows);
+                paths.home = env.home, paths.xdg_data_home = env.xdg_data, paths.appdata = env.appdata;
                 const std::string err = install_desktop_launcher(paths, out);
                 if (!err.empty() && out) out("desktop launcher skipped: " + err);
                 return 0;
@@ -466,7 +398,7 @@ std::vector<Step> plan_release_steps(const Hardware& h, const Settings& s, const
     std::vector<Step> st;
     st.push_back(release_step(h, s, t, src));
     if (s.shell && !t.windows) st.push_back(links_step(t));
-    st.push_back(key_step(s));
+    if (key_needed(s)) st.push_back(key_step(s));  // no step for a key that is not needed
     for (const std::string& id : models_of(s)) st.push_back(model_step(t, s, id, src));
     std::vector<std::string> seen_drafters;
     for (const std::string& id : models_of(s)) {
@@ -482,7 +414,6 @@ std::vector<Step> plan_release_steps(const Hardware& h, const Settings& s, const
         if (find_profile(id)) st.push_back(profile_step(t, id));  // no step for a model that ships no profile
     st.push_back(conf_step(s, t));  // after what can fail, so a failed run keeps the old settings; the service reads it
     if (s.unit) st.push_back(t.windows ? run_key_step(s, t) : t.macos ? login_agent_step(s, t) : unit_step(s, t));
-    st.push_back(desktop_launcher_step(t));
     return st;
 }
 
@@ -492,6 +423,7 @@ std::vector<Step> finish_steps(const Settings& s, const Target& t, const PathEnv
     const std::string bin = t.bin_dir.empty() ? env.home + "/.local/bin" : t.bin_dir;
     if (s.shell && s.modify_path && !on_path(env.path, bin))
         st.push_back(t.windows ? user_path_step(bin, env.path) : path_step(bin, env));
+    if (t.release && s.desktop_launcher) st.push_back(desktop_launcher_step(t, env));
     if (t.release) st.push_back(update_checks_step(s, t));
     return st;
 }

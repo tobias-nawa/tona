@@ -12,7 +12,7 @@ let pendingToken = ""; // the token of the link while tona-app did not answer; m
 export async function signIn() {
   const token = pendingToken || new URLSearchParams(location.hash.slice(1)).get("token");
   if (token) {
-    history.replaceState(null, "", "/" + location.search);
+    history.replaceState(null, "", "/" + location.search + (location.hash.startsWith("#/") ? location.hash : ""));
     pendingToken = "";
     try {
       await api.signIn(token);

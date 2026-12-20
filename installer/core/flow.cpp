@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <format>
 #include <utility>
 
 #include "core/catalog.h"
@@ -179,12 +180,15 @@ HwBudget budget_for_class(const std::string& cls) {
 
 HwMatch match_hw_class(const Hardware& h) { return match_budget_class(budget_of(h)); }
 
-list::Fit model_fit(const offer::ModelCard& card, const HwBudget& budget) {
+list::Fit fit_of_size(double size_gb, const HwBudget& budget) {
     if (!budget.has_gpu) return list::Fit::TooLarge;
+    return list::fit_for(size_gb, budget.ram_gb, budget.vram_gb, budget.one_memory, false);
+}
+
+list::Fit model_fit(const offer::ModelCard& card, const HwBudget& budget) {
     // the size the download, the plan and the pages use: the model with its drafter
     const uint64_t bytes = model_bytes(card.id);
-    const double size_gb = bytes > 0 ? static_cast<double>(bytes) / 1e9 : card.size_gb();
-    return list::fit_for(size_gb, budget.ram_gb, budget.vram_gb, budget.one_memory, false);
+    return fit_of_size(bytes > 0 ? static_cast<double>(bytes) / 1e9 : card.size_gb(), budget);
 }
 
 int compare_task_quality(const std::string& task, const offer::ModelCard& a, const offer::ModelCard& b) {
@@ -315,6 +319,11 @@ Page prev_page(Page from, const Selection& sel, bool show_machine) {
     const std::vector<Page> p = page_order(sel, show_machine);
     const auto it = std::find(p.begin(), p.end(), from);
     return it == p.end() || it == p.begin() ? from : *(it - 1);
+}
+std::string page_counter(Page page, const std::vector<Page>& order) {
+    const auto at = std::find(order.begin(), order.end(), page);
+    if (at == order.end() || order.size() < 2) return "";
+    return std::format("{} / {}", at - order.begin() + 1, order.size());
 }
 std::string primary_model(const Selection& sel) {
     for (const std::string& m : sel.models)
@@ -467,23 +476,5 @@ bool selection_from_names(const NamedChoice& in, const HwBudget& budget, Selecti
 
 bool selection_from_names(const NamedChoice& in, const std::string& cls, Selection& out, FlowError& err) {
     return selection_from_names(in, budget_for_class(cls), out, err);
-}
-Selection selection_from_settings(const Settings& s, const HwBudget& budget) {
-    Selection sel;
-    FlowError err;
-    NamedChoice named{.tasks = {}, .languages = s.languages, .models = models_of(s)};
-    if (selection_from_names(named, budget, sel, err) && !sel.models.empty()) {
-        sel.knowledge_languages = s.knowledge_languages;
-        // The models name every task that offers one of them, but page 1 asked for coding only with a coding language:
-        // no language is the answer "None"
-        if (s.languages_known && s.languages.empty() && contains(sel.tasks, "coding"))
-            sel.tasks.erase(std::find(sel.tasks.begin(), sel.tasks.end(), "coding"));
-        if (sel.knowledge_languages.empty() && contains(sel.tasks, "knowledge")) sel.knowledge_languages = {"en"};
-        return sel;
-    }
-    return default_selection(budget);
-}
-Selection selection_from_settings(const Settings& s, const std::string& cls) {
-    return selection_from_settings(s, budget_for_class(cls));
 }
 }  // namespace tona::install

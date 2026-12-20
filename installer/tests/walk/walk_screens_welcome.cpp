@@ -20,6 +20,12 @@ in::Hardware pc_without_driver_access() {
     return h;
 }
 
+in::Hardware pc_low_memory() {
+    in::Hardware h = tt::amd_pc();
+    h.ram_total = static_cast<int64_t>(8e9), h.ram_avail = static_cast<int64_t>(5e9);
+    return h;
+}
+
 in::Hardware pc_small() {
     in::Hardware h = tt::amd_pc();
     h.ram_total = static_cast<int64_t>(16e9), h.ram_avail = static_cast<int64_t>(11e9);
@@ -54,11 +60,15 @@ std::vector<Screen> welcome_screens() {
     v.push_back(after("welcome/small-pc", pc_small, ""));
     v.push_back(after("welcome/more-languages", pc_16gb, "right right right right right space"));
     v.push_back(after("welcome/coding-languages", pc_16gb, "tab tab tab tab tab tab space right space"));
+    v.push_back(after("welcome/knowledge", pc_16gb, "down down down space"));
     v.push_back(after("welcome/no-language", pc_16gb, "space enter"));
     v.back().probe_keys = false;  // Enter shows the message it shows already: same footer as welcome/pc
     v.push_back(after("welcome/help", pc_16gb, "?"));
     v.push_back(after("hardware/no-driver-access", pc_without_driver_access, ""));
-    v.push_back(after("hardware/continue", pc_without_driver_access, "enter"));
+    v.push_back(after("hardware/stopped", pc_without_driver_access, "enter"));
+    v.back().probe_keys = false;  // Enter answers with the message it shows already
+    v.push_back(after("hardware/continue", pc_low_memory, "enter"));
+    v.push_back(after("hardware/low-memory", pc_low_memory, ""));
     v.push_back(after("hardware/help", pc_without_driver_access, "?"));
     Screen low_disk = after(
         "hardware/low-disk",

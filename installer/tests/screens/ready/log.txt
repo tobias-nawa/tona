@@ -7,13 +7,13 @@ downloaded 0 of 0 MB
 installed version 1.0.0 as ~/root/current
 (test) Command tona in ~/.local/bin
 (test) API key
-fetching Ornith 1.5 35B
+fetching Inkling 2 Mini
 fetching Cohere Transcribe 2.0
 fetching Nemotron 3 Diarization
-(test) Expert profile: Ornith 1.5 35B
+fetching DSpark drafter for Inkling 2 Mini, Q8_0 (Unsloth conversion of Thinking Machines Lab)
 (test) Settings for the command tona
 (test) Write the service (no autostart: tona start)
-(test) Desktop app launcher (tona)
+
 
 
 

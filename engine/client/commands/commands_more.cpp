@@ -216,7 +216,7 @@ int run_api(std::vector<std::string> args, const Env& env, Services& svc, Io& io
             << "Anthropic endpoint: " << base << "\n";
     if (running.port != env.port) *io.out << fill(tr("cmd_port_saved"), std::to_string(env.port)) << "\n";
     *io.out << "Model:              " << model_shown << "\n"
-            << "API key file:       " << (api_key_enabled ? key_file : "off") << "\n"
+            << (api_key_enabled ? "API key file:       " + key_file + "\n" : std::string())
             << "API key:            " << format_api_key_line(api_key_enabled, raw_key, show_key) << "\n"
             << "\n"
             << "Coding agents (run inside your project folder): tona claude | tona opencode | tona junie | tona pi\n";

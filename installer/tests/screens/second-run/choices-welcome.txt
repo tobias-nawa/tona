@@ -2,6 +2,7 @@ tona setup                                                                      
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Set up tona
 ✓ AMD gfx1200 (16 GB VRAM) · 60 GB RAM
+Installed: tona 1.0.0, your choices from the last setup
 
 Spoken languages
 ▸ [x] English   [ ] Deutsch   [ ] Français   [ ] Español   [ ] Italiano   + More
@@ -10,9 +11,8 @@ Coding languages (optional)
   [ ] Python       [ ] JS / TS      [ ] Rust         [ ] Go
   [ ] C#           [x] None
 
-
-
-
+Knowledge (optional)
+  [x] General questions and research
 
 
 

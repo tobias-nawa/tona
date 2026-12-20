@@ -34,13 +34,13 @@ add_custom_command(OUTPUT ${DESKTOP_ICONS_DATA}
 # command line, backend modules
 set(TONA_CORE_SOURCES)
 foreach(f sys hw speed disk pkgs plan config steps context_plan report catalog model_fetch licence policy/use_policy unit release_steps
-         autostart desktop/launcher flow space room describe step_text cli_args cli_plan start port progress shell_path preflight)
+         autostart desktop/launcher flow flow_settings space room describe step_text cli_args cli_plan start port progress shell_path preflight)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/${f}.cpp)
 endforeach()
 foreach(f chips score recommend)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/setup/${f}.cpp)
 endforeach()
-foreach(f release_base)
+foreach(f release_base write_atomic)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/release/${f}.cpp)
 endforeach()
 foreach(f owner_only user_path git_bash win_proc)

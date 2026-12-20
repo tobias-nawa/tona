@@ -63,7 +63,7 @@ std::vector<Screen> run_screens() {
     v.push_back(licence("licence/loading", Terms::Slow, "down space enter", false, true));
     v.back().probe_keys = false;  // the page changes by itself after 1.5 s; the footer is the one of licence/ready
     v.push_back(licence("licence/help", Terms::Reachable, "down space enter ?"));
-    v.push_back(licence("licence/unreachable", Terms::Unreachable, "enter"));
+    v.push_back(licence("licence/unreachable", Terms::Unreachable, "down space enter"));
     v.push_back(licence("licence/declined", Terms::Reachable, "down space enter n"));
     v.push_back(licence("licence/accepted", Terms::Reachable, "down space enter enter", true));
     v.push_back(running("run/downloading", in::Phase::Download, 12'300'000'000, 21'700'000'000));
@@ -74,6 +74,7 @@ std::vector<Screen> run_screens() {
     v.push_back(running("run/help", in::Phase::Download, 12'300'000'000, 21'700'000'000, "?"));
     v.push_back(finished("finish/page", ""));
     v.push_back(finished("finish/one-off", "down space"));
+    v.push_back(finished("finish/updates-off", "down down space"));
     v.push_back(finished("finish/help", "?"));
     v.push_back(finished("ready/page", "enter"));
     v.push_back(finished("ready/key", "enter k"));

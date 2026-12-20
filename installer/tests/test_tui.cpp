@@ -24,7 +24,8 @@ in::Hardware ref_pc() {
     in::Hardware h;
     h.os = "linux", h.distro = "fedora", h.cpu = "AMD Ryzen 9 9950X", h.cpu_vendor = "AuthenticAMD", h.cpu_family = 26;
     h.avx2 = true, h.avx512 = true, h.avx512_vnni = true;
-    h.cores = 16, h.ram_total = static_cast<int64_t>(64e9), h.ram_avail = static_cast<int64_t>(50e9), h.ram_gbs = 72;
+    h.cores = 16, h.threads = 32, h.ram_total = static_cast<int64_t>(64e9), h.ram_avail = static_cast<int64_t>(50e9),
+    h.ram_gbs = 72;
     h.kfd_access = true, h.disk_free = static_cast<int64_t>(500e9);
     in::Gpu g;
     g.pci_vendor = 0x1002, g.pci_device = 0x7590, g.vendor = "AMD", g.arch = "gfx1200";
@@ -89,9 +90,9 @@ void test_step1_page(const std::string& step1) {
 
 void test_step2_page(const std::string& step2) {
     // One table per chosen task, the recommended models ticked, nothing else on the page
-    for (const char* s : {"Set up tona", "2 / 2", "You chose", "Coding", "Knowledge", "Download", "Speed",
-                          "Recommended", "[x] Inkling 2 Mini", "[x] Ornith", "Download: ", "500.0 GB free",
-                          "Enter install", "Space tick", "o options", "Esc back"})
+    for (const char* s :
+         {"Set up tona", "2 / 2", "You chose", "Coding", "Audio to text", "Download", "Speed", "Recommended",
+          "[x] Inkling 2 Mini", "Download: ", "500.0 GB free", "Enter install", "Space tick", "o options", "Esc back"})
         EXPECT(step2.contains(s));
     EXPECT(!step2.contains("…"));
     EXPECT(!step2.contains("OpenAI & Anthropic API") && !step2.contains("Estimated for this machine") &&
@@ -115,7 +116,7 @@ void test_running_page(const std::string& run) {
 #endif
     EXPECT(run.contains("Setting up Tona") && run.contains(kExpectedStep) && !run.contains("tona setup"));
     EXPECT(run.contains("✓  Download, verify and install the signed release"));
-    EXPECT(run.contains("▸  Download and verify: Ornith"));
+    EXPECT(run.contains("▸  Download and verify: Cohere"));
     EXPECT(std::regex_search(run, std::regex("downloading +[█▒░]+ [0-9]+ %")));
     EXPECT(std::regex_search(run, std::regex("\nTotal +[█▒░]+ 70 %  74\\.8 GB of 106\\.3 GB  .* left\n")));
     EXPECT(run.contains("Ctrl+C stops now; finished downloads stay, the next run goes on"));
@@ -228,8 +229,8 @@ void test_mac_machine() {
     const std::string dump = w.dump_all();
     const std::string machine = page(dump, "Hardware");
     EXPECT(machine.contains("Apple M1 Max") && !machine.contains("Apple Apple"));
-    EXPECT(machine.contains("Your class") && machine.contains("Mac, 64 GB") && !machine.contains("none of Tona's"));
-    EXPECT(dump.contains("Ornith") && dump.contains("Nemotron 3.5 Bolt 74B"));
+    EXPECT(machine.contains("Model class") && machine.contains("Mac, 64 GB") && !machine.contains("none of Tona's"));
+    EXPECT(dump.contains("Ornith") && dump.contains("Cohere Transcribe 2.0"));
     const std::string options = page(dump, "Options (o)");
     EXPECT(options.contains("Start at login") && options.contains("Unload when idle"));
     const std::string advanced = page(dump, "Options (e)");
