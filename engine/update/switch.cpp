@@ -269,6 +269,11 @@ SwitchOutcome roll_back_to_previous(const Layout& layout, const SwitchConfig& cf
     say(cfg, "Waiting for running requests to finish");
     if (!wait_for(cfg, cfg.idle_seconds, [&] { return server_is_idle(cfg.status_url, cfg.api_key); }))
         return {Kind::Failed, "requests are still running; nothing was changed"};
+    const std::string cur = linked_version(layout, "current"), prev = linked_version(layout, "previous");
+    // After a rollback `previous` is the newer release: going on would move forward again
+    if (!cur.empty() && !prev.empty() && version_less(cur, prev))
+        return {Kind::Failed, "running " + cur + ", the older version; there is nothing to roll back to (" + prev +
+                                  " is the newer one: tona update --again takes it)"};
     if (!swap_current_previous(layout)) return {Kind::Failed, "there is no previous version"};
     say(cfg, "Restarting the server");
     std::string why;
