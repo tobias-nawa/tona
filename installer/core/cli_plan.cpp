@@ -12,6 +12,7 @@
 #include "core/report.h"
 #include "core/room.h"
 #include "core/speed.h"
+#include "core/sys.h"
 #include "nlohmann/json.hpp"
 
 namespace tona::install {
@@ -114,7 +115,7 @@ std::string plan_abort_reason(const PlanDoc& p, bool release) {
                                               "with --models-dir DIR."
                                             : "Install fewer models with --models, or free up space.";
             return std::format("Not enough space in {}: {}. The buffer is room for conversations on the SSD.\n{}\n",
-                               p.models_dir, disk_need_text(p.to_load, p.free_bytes), how);
+                               native_path(p.models_dir), disk_need_text(p.to_load, p.free_bytes), how);
         }
         case kExitFailed: {
             std::string out;

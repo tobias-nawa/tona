@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <format>
 #include <sstream>
 #include <string>
@@ -197,6 +198,24 @@ inline std::vector<RocmRow> rocm_rows(const std::string& text) {
     }
     detail::flush_rocm_agent(cur, out);
     return out;
+}
+
+// Physical cores in the buffer that GetLogicalProcessorInformationEx(RelationProcessorCore) fills on Windows: records
+// of {DWORD Relationship; DWORD Size; ...} one after the other, one record per core (the threads of an SMT core share
+// it). A record that is cut off or has size 0 ends the walk.
+inline int count_core_records(const unsigned char* data, size_t len) {
+    constexpr uint32_t kRelationProcessorCore = 0;
+    constexpr size_t kHeader = 2 * sizeof(uint32_t);
+    int cores = 0;
+    for (size_t at = 0; at + kHeader <= len;) {
+        uint32_t relationship = 0, size = 0;
+        std::memcpy(&relationship, data + at, sizeof relationship);
+        std::memcpy(&size, data + at + sizeof relationship, sizeof size);
+        if (size < kHeader || at + size > len) break;
+        if (relationship == kRelationProcessorCore) cores++;
+        at += size;
+    }
+    return cores;
 }
 
 }  // namespace tona::install::parse

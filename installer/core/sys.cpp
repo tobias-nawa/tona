@@ -6,6 +6,8 @@
 #include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#include <algorithm>
 #ifdef __APPLE__
 #include <crt_externs.h>
 #include <libproc.h>
@@ -177,11 +179,35 @@ std::string exe_name(const std::string& base) {
 #endif
 }
 
+std::string with_separators(const std::string& p, bool windows) {
+    std::string out = p;
+    if (windows) std::replace(out.begin(), out.end(), '/', '\\');
+    return out;
+}
+
 std::string native_path(const std::string& p) {
 #ifdef _WIN32
-    return std::filesystem::path(p).make_preferred().string();
+    return with_separators(p, true);
 #else
     return p;
+#endif
+}
+
+std::string display_path(const std::string& path, const std::string& home, bool windows) {
+    std::string p = with_separators(path, windows);
+    const std::string h = with_separators(home, windows);
+    const char sep = windows ? '\\' : '/';
+    if (h.empty() || !p.starts_with(h)) return p;
+    // "~" only for the home folder itself or a path inside it, never for a sibling such as /home/me2
+    if (p.size() == h.size()) return "~";
+    return p[h.size()] == sep ? "~" + p.substr(h.size()) : std::move(p);
+}
+
+std::string short_path(const std::string& path) {
+#ifdef _WIN32
+    return display_path(path, home(), true);
+#else
+    return display_path(path, home(), false);
 #endif
 }
 
