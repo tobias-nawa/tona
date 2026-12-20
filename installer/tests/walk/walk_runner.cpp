@@ -140,6 +140,11 @@ void Rig::settle() {
 void Rig::finish() {
     gate_->release();
     wizard_->wait_installed();
+    // The release carries tona-agent; the fake one has no file for it, and the last page offers its row only where
+    // the binary is
+    std::error_code ec;
+    const fs::path bin = fs::path(root()) / "current/bin";
+    if (fs::is_directory(bin, ec)) std::ofstream(bin / "tona-agent") << "#!/bin/sh\n";
 }
 
 std::string Rig::update_platform() const { return in::release_platform(hw_, wizard_->settings()); }
