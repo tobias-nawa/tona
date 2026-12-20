@@ -165,6 +165,24 @@ it in the pull request, and list the files there.
 
 `just test-app-tools` starts `tona-server` with `TONA_DETERMINISTIC=1` on a free port, runs `bench/agent/app_tools_eval.py` across the default models in `bench/agent/app_tools_baseline.json` (`inkling-2-mini` and `qwen4-35b-a3b`; pass `--all` to include `ornith-1.5-35b-a3b`), and fails if any model drops below its recorded pass floor, language-retention cap, or raw tool-leak cap. `tools/select_checks.py` flags this run when a pull request modifies non-test Go files under `app/internal/agent/`, non-test chat templates or parsers under `engine/models/*/chat/` (and `engine/models/chat/`), or `bench/agent/app_tools_eval.py` and `bench/agent/app_tools_baseline.json`. Unrelated UI, docs, and engine pull requests skip it.
 
+## Page-reading eval: `bench/ocr/run.py`
+
+Reads the 40 pages of the comparison of 2026-12-20 (`research/measurements/2026-12-20-ocr-model-comparison.md`) through
+`POST /v1/ocr` and scores the answers with the scorer of that run: character error per page, per category and overall,
+plus the agreement of the block types with the reference blocks. It records answers and scores, no timings.
+
+```sh
+bench/ocr/run.py --mock                                   # CI: replays the recorded answers, no model and no server
+bench/ocr/run.py work/models/mineru-2.5-pro               # starts tona-server on a free port with the files in that folder
+bench/ocr/run.py work/models/mineru-2.5-pro --text-file work/models/mineru-2.5-pro/F16.gguf   # same command for another quantization
+bench/ocr/run.py --url http://127.0.0.1:PORT              # a server that already runs
+python3 -m unittest discover -s bench/ocr                 # tests of the harness (stub of the route, no model)
+```
+
+The page images are not in the repository; `--pages` points at the folder with `<id>.png` (default `work/ocr-eval/pages`),
+and each image is checked against the hash in `bench/quality/ocr/pages.json`. Results land in `work/ocr-eval/<label>/`
+(`answers/`, `report.md`, `report.json`). Details: `bench/ocr/README.md`.
+
 ## Coverage
 
 ```sh
