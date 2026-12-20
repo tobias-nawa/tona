@@ -30,8 +30,9 @@ void test_tasks() {
     const Task* transcription = find_task("transcription");
     expect(transcription && transcription->available, "transcription is available");
     const Task* documents = find_task("documents");
-    expect(documents && !documents->available && !documents->coming_note.empty(), "documents says coming");
-    expect(offer_for("documents", kClass) == nullptr, "a coming task has no offer");
+    expect(documents && documents->available, "documents is available");
+    const Offer* reader = offer_for("documents", kClass);
+    expect(reader && reader->recommended == "mineru-2.5-pro" && reader->alternative.empty(), "one document reader");
     expect(find_task("speech") == nullptr && find_task("images") == nullptr, "dropped tasks are gone");
     expect(find_task("nonsense") == nullptr, "unknown task");
 }
@@ -107,11 +108,19 @@ void test_audio_cards() {
            "Nemotron-3-Diarization card and size");
 }
 
+void test_document_cards() {
+    const ModelCard* mineru = model_card("mineru-2.5-pro");
+    expect(mineru && mineru->listed && mineru->size_bytes == 531066976ULL + 1325099840ULL && mineru->rates.empty() &&
+               !mineru->page_rate && mineru->tasks == std::vector<std::string>{"documents"},
+           "MinerU 2.5 Pro card, size of both files, no page rate until measured");
+}
+
 void test_cards() {
     size_t listed = 0;
     for (const ModelCard& c : model_cards()) listed += c.listed;
-    expect(listed == 10 && model_cards().size() == 10,
-           "ten listed cards (seven LLM + two speech-to-text + one speaker diarization)");
+    expect(listed == 11 && model_cards().size() == 11,
+           "eleven listed cards (seven LLM + two speech-to-text + one speaker diarization + one document reader)");
+    test_document_cards();
     test_v1_cards();
     test_audio_cards();
     expect(model_card("nonsense") == nullptr, "unknown model");
@@ -162,7 +171,9 @@ void test_invariants() {
             expect((v.level == Level::Open) == (v.basis == Basis::None || v.basis == Basis::Provisional),
                    "open claims no basis, a verdict names one");
         }
-        expect((!c.rates.empty() || !c.listed) && !c.strengths.empty() && !c.weaknesses.empty(), "card is filled");
+        expect((!c.rates.empty() || !c.listed || c.tasks == std::vector<std::string>{"documents"}) &&
+                   !c.strengths.empty() && !c.weaknesses.empty(),
+               "card is filled");
         for (const Rate& r : c.rates)
             expect((r.decode_tps || r.prefill_tps) && !r.source.empty(), "a rate has a number and a source");
         expect(!c.license.text.empty() && !c.license.source.empty(), "license line with source");

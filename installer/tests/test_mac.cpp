@@ -165,6 +165,8 @@ void test_split_names() {
         if (e.files.size() < 2) continue;
         std::smatch m;
         const std::string first = e.files[0].name();
+        // An entry whose first file is no split part carries companion files (a vision projector), not shards
+        if (!first.contains("-00001-of-")) continue;
         EXPECT(std::regex_match(first, m, re));
         for (size_t i = 1; i < e.files.size(); i++)
             EXPECT(e.files[i].name() == std::format("{}-{:05}-of-{:05}.gguf", m[1].str(), i + 1, e.files.size()));

@@ -259,9 +259,11 @@ void test_real_catalog_languages() {
     sel.languages = {"python", "csharp"};
     sel.knowledge_languages = {"de", "en"};
     const auto tables = in::rank_tasks(sel, pc64);
-    EXPECT(tables.size() == 3 && tables[0].task == "coding" && tables[1].task == "knowledge");
+    EXPECT(tables.size() == 4 && tables[0].task == "coding" && tables[1].task == "knowledge" &&
+           tables[3].task == "documents");
     // Every chosen language has exactly one winner row and every recommended row names the languages it wins
     for (const in::TaskTable& t : tables) {
+        if (t.task == "documents") continue;  // one reader, no language test
         size_t wins = 0;
         for (const in::RankedModel& m : t.rows) wins += m.recommended_for.size();
         EXPECT(wins == 2);
@@ -271,6 +273,11 @@ void test_real_catalog_languages() {
     // The thinking-on run of Qwen4 and Ornith: Python 12 of 18
     EXPECT(row_of(tables[0], "qwen4-35b-a3b")->tests[0].pct == 67);
     EXPECT(row_of(tables[0], "ornith-1.5-35b-a3b")->tests[0].pct == 67);
+    in::Selection with_reader = in::guided_defaults(sel, pc64);
+    EXPECT(in::contains(with_reader.models, "mineru-2.5-pro") &&
+           in::primary_model(with_reader) == "inkling-2-mini-iq3_s");
+    EXPECT(tables[3].rows.size() == 1 && tables[3].rows[0].recommended &&
+           tables[3].rows[0].card->id == "mineru-2.5-pro");
     // Knowledge: German and English are measured for the knowledge models
     EXPECT(row_of(tables[1], "ornith-1.5-35b-a3b")->tests.size() >= 2);
     // The speaker-label model has its own row, not a place in the audio table

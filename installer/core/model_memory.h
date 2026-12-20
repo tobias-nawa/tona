@@ -44,6 +44,8 @@ inline constexpr ModelMemoryProfile kModelMemoryTable[] = {
     {"parakeet-ultra", 0.0, 0.0, 0.0, 0, 0.0, 1.5},
     {"cohere-transcribe-2.0", 0.0, 0.0, 0.0, 0, 0.0, 2.8},
     {"nemotron-3-diarization", 0.0, 0.0, 0.0, 0, 0.0, 0.3},
+    // Document reader on the CPU: 1.9 GB of weights plus working memory; the engine peak is not measured yet (#1552).
+    {"mineru-2.5-pro", 0.0, 0.0, 0.0, 0, 0.0, 3.0},
 };
 
 inline const ModelMemoryProfile& model_memory_of(std::string_view model_id) {

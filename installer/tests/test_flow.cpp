@@ -215,7 +215,7 @@ void test_defaults_and_toggles() {
     expect(sel.models == StrVec{"inkling-2-mini-iq3_s", "qwen4-35b-a3b"}, "the recommendations are on");
     expect(!contains(sel.models, "coder-iq1_m"), "the alternative stays off");
     expect(primary_model(sel) == "inkling-2-mini-iq3_s", "Inkling Mini starts the server");
-    expect(!toggle_task(sel, "documents", kClass) && !contains(sel.tasks, "documents"), "coming task stays off");
+    expect(toggle_task(sel, "documents", kClass) && contains(sel.models, "mineru-2.5-pro"), "reader on");
     expect(!toggle_task(sel, "nonsense", kClass), "an unknown task cannot be switched on");
     expect(toggle_model(sel, "coder-iq1_m", kClass) && contains(sel.models, "coder-iq1_m"), "coding model chosen");
     toggle_task(sel, "coding", kClass);
@@ -280,7 +280,7 @@ void test_names() {
            "--models coder,bolt");
     expect(selection_from_names({{}, {}, {"ornith"}}, kClass, sel, err) && sel.models == StrVec{"ornith-1.5-35b-a3b"},
            "--models ornith");
-    expect(!selection_from_names({{"documents"}, {}, {}}, kClass, sel, err) && err.code == kExitTaskComing, "coming");
+    expect(selection_from_names({{"documents"}, {}, {}}, kClass, sel, err) && sel.tasks.size() == 1, "documents");
     expect(!selection_from_names({{"coding"}, {"klingon"}, {}}, kClass, sel, err) && err.code == kExitUsage, "lang");
     expect(!selection_from_names({{}, {}, {"gpt"}}, kClass, sel, err) && err.code == kExitUsage, "bad model");
     expect(resolve_model("Coder") == "coder-iq1_m" && resolve_model("Qwen3.8 Flash Next Coder") == "coder-iq1_m" &&

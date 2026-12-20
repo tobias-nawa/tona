@@ -74,9 +74,12 @@ int run_use(std::vector<std::string> args, const Env& env, Services& svc, Io& io
     if (args.size() != 1) return usage_error(*io.err, "use", "expected one model");
     const std::string id = install::resolve_model(args[0]);
     if (id.empty()) return *io.err << fill(tr("use_unknown"), args[0]) << "\n", kExitUsage;
-    if (install::is_audio_model(id)) {
-        *io.err << "tona use: " << id
-                << " is an audio model; audio models are used via tona transcribe, not tona use\n";
+    if (install::is_side_model(id)) {
+        *io.err << "tona use: " << id << " is " << (install::is_audio_model(id) ? "an audio" : "a document")
+                << " model; "
+                << (install::is_audio_model(id) ? "audio models are used via tona transcribe"
+                                                : "the document reader is used via tona ocr")
+                << ", not tona use\n";
         return kExitUsage;
     }
     const ServerView v = svc.status();

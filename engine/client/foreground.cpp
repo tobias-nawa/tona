@@ -34,7 +34,7 @@ namespace tona::client {
 namespace {
 
 bool is_llm_catalog_entry(const install::CatalogEntry& e) {
-    return e.kind == "model" && !e.files.empty() && !e.id.ends_with("-mmproj") && !install::is_audio_model(e.id);
+    return e.kind == "model" && !e.files.empty() && !e.id.ends_with("-mmproj") && !install::is_side_model(e.id);
 }
 
 nlohmann::json catalog_entry_json(const Env& env, const install::Settings& s, const std::string& models_dir,
@@ -111,7 +111,7 @@ ForegroundPlan plan_foreground(const Env& env) {
     install::UnitSpec spec = install::unit_spec(s, env.target());
     const std::string& models_dir = spec.models_dir.empty() ? env.models_dir : spec.models_dir;
     const bool audio_only =
-        (s.model.empty() || install::is_audio_model(s.model)) && has_installed_audio_model(models_dir);
+        (s.model.empty() || install::is_side_model(s.model)) && has_installed_audio_model(models_dir);
     if (!audio_only && (spec.model_file.empty() || !fs::exists(spec.model_file))) {
         const std::string why = s.model.empty()           ? "no model configured"
                                 : spec.model_file.empty() ? "unknown model " + s.model

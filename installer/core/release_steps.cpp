@@ -231,10 +231,8 @@ UnitSpec unit_spec(const Settings& s, const Target& t) {
     u.root = t.root;
     const std::string& models_dir = s.models_dir.empty() ? t.models_dir : s.models_dir;
     const std::string& cache_dir = s.cache_dir.empty() ? t.cache_dir : s.cache_dir;
-    if (!is_audio_model(s.model)) {
-        if (const CatalogEntry* m = find_entry(s.model))
-            u.model_file = (model_dir(models_dir, *m) / m->files[0].name()).string();
-    }
+    if (const CatalogEntry* m = is_side_model(s.model) ? nullptr : find_entry(s.model))
+        u.model_file = (model_dir(models_dir, *m) / m->files[0].name()).string();
     if (const CatalogEntry* d = find_entry(drafter_entry_id(s.drafter, s.model))) {
         const std::string file = (model_dir(models_dir, *d) / d->files[0].name()).string();
         std::error_code ec;
@@ -274,7 +272,7 @@ std::string render_release_conf(const Settings& s) {
     // The whole of Settings: the command tona reads the port, effort and key file, and `tona start` starts the server
     // from the rest
     const bool key = s.api_key || s.network;
-    const std::string primary = is_audio_model(s.model) ? std::string{} : s.model;
+    const std::string primary = is_side_model(s.model) ? std::string{} : s.model;
     return std::format(
         "# written by tona setup; the one file of the settings: tona start reads it and starts the server with them.\n"
         "TONA_PORT={}\nTONA_EFFORT={}\nTONA_API_KEY_FILE={}\nTONA_NETWORK={}\nTONA_IDLE_UNLOAD_S={}\n"

@@ -59,6 +59,11 @@ const ProfileBlob* find_profile(const std::string& id);
 
 // True for speech-to-text and diarization models executed by AudioService (never loaded as LLM server slots).
 bool is_audio_model(std::string_view id);
+// True for a model that only reads documents (the OCR model): the server loads it on demand, never as a chat slot.
+bool is_document_model(std::string_view id);
+// A model the server loads on demand beside the main model: audio or document reader. Never a chat slot, never `tona
+// use`.
+bool is_side_model(std::string_view id);
 
 // Folder of an entry below the models directory
 std::filesystem::path model_dir(const std::string& models_dir, const CatalogEntry& e);

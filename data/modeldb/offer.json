@@ -106,15 +106,15 @@
       "status": "available"
     },
     {
-      "id": "documents",
-      "label": "Documents and images",
-      "help": "read scans, photos of pages, invoices, tables",
-      "status": "available"
-    },
-    {
       "id": "transcription",
       "label": "Audio to text",
       "help": "transcribe recordings, who speaks when",
+      "status": "available"
+    },
+    {
+      "id": "documents",
+      "label": "Documents and images",
+      "help": "read scans, photos of pages, invoices, tables",
       "status": "available"
     }
   ],

@@ -72,7 +72,10 @@ void test_two_step_navigation_and_overlays() {
     SEE(s, "[ ] Moondream Parakeet Ultra");
     SEE(s, "1 h of audio takes");
     SEE(s, "[x] Speaker labels (Nemotron 3 Diarization)");
-    SEE(s, "Download: 14.4 GB (3 models)");
+    SEE(s, "Read scanned documents");
+    SEE(s, "[x] MinerU 2.5 Pro 1.2B");
+    SEE(s, "1 page takes");
+    SEE(s, "Download: 16.2 GB (4 models)");
     NOT_SEE(s, "OpenAI & Anthropic API");
     NOT_SEE(s, "Recommended: fewest");
     NOT_SEE(s, "Recommended for");
@@ -107,14 +110,14 @@ void test_coding_chip_selection_updates_step2() {
     SEE(s, "2 / 2");
     SEE(s, "[x] Inkling 2 Mini");  // a language: the models that win it, here Inkling
     SEE(s, "[ ] Ornith");
-    SEE(s, "Download: 14.4 GB (3 models)");
+    SEE(s, "Download: 16.2 GB (4 models)");
 
     // Back to Step 1, select None -> clears Python -> coding is off, Step 2 keeps the audio table only
     s.keys("esc down down right space");
     SEE(s, "[ ] Python");
     SEE(s, "[x] None");
     s.keys("enter");
-    SEE(s, "Download: 2.5 GB (2 models)");
+    SEE(s, "Download: 4.3 GB (3 models)");
     SEE(s, "[ ] Inkling 2 Mini");
 }
 
@@ -134,9 +137,9 @@ void test_all_models_moves_toggles_and_details() {
     SEE(s, "You chose");
     SEE(s, "Qwen4 35B");
     s.keys("down down space");  // tick the 3rd model of the coding table
-    SEE(s, "4 models");
+    SEE(s, "5 models");
     s.keys("space");  // untick it again
-    SEE(s, "3 models");
+    SEE(s, "4 models");
     s.keys("i");  // details of focused model
     SEE(s, "Anchor: measured on RX 9060 XT 16 GB");
     s.keys("esc");
@@ -148,7 +151,8 @@ void test_step2_none_chosen_blocked() {
     Session s(amd_pc());
     s.keys("enter");
     SEE(s, "[x] Inkling");
-    s.keys("space down down down down space");  // untick the coding model and the audio model: the labels go with it
+    // untick the coding model, the audio model (the labels go with it) and the document reader
+    s.keys("space down down down down space down down down space");
     SEE(s, "Download: 0.0 GB (0 models)");
     EXPECT(s.wizard().settings().models.empty());
     s.keys("enter");
@@ -278,7 +282,7 @@ void test_windows_machine() {
     SEE(s, "Set up tona");
     s.keys("enter");
     SEE(s, "You chose");
-    SEE(s, "Download: 14.4 GB (3 models)");
+    SEE(s, "Download: 16.2 GB (4 models)");
     NOT_SEE(s, "GiB");
     s.keys("enter");
     s.wizard().wait_installed();

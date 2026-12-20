@@ -37,6 +37,7 @@
     {"switching_cancel", "Esc loads {} again"},
     {"switching_cancel_short", "Esc: back to {}"},
     {"enter_audio", "Audio models are used via tona transcribe and the app, not switched to."},
+    {"enter_documents", "The document reader is used via tona ocr and the app, not switched to."},
     {"agents_agent", "Agent"},
     {"agents_project", "Project"},
     {"agents_model", "Model"},

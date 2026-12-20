@@ -71,7 +71,7 @@ bool wait_for_pid_file(const Env& env) {
 
 std::string start_policy_error(const Env& env) {
     const install::Settings s = load_settings(env);
-    if (s.model.empty() || install::is_audio_model(s.model)) return {};
+    if (s.model.empty() || install::is_side_model(s.model)) return {};
     const install::CatalogEntry* e = install::find_entry(s.model);
     if (!e) return {};
     const std::string& models_dir = s.models_dir.empty() ? env.models_dir : s.models_dir;

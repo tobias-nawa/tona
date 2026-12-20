@@ -3,18 +3,23 @@ Set up tona                                                                     
 You chose  Spoken: English
 
       Coding                                                           Download                Speed
-▸ [x] Inkling 2 Mini                                      Recommended   11.9 GB            ~74 tok/s
-  [ ] Ornith 1.5 35B                                                    21.7 GB           ~127 tok/s
-  [ ] Qwen4 35B                                                         34.9 GB            ~95 tok/s
+▸ [x] Inkling 2 Mini  also in Knowledge                   Recommended   11.9 GB            ~74 tok/s
+  [ ] Ornith 1.5 35B  also in Knowledge                                 21.7 GB           ~127 tok/s
+  [ ] Qwen4 35B  also in Knowledge                                      34.9 GB            ~95 tok/s
   [ ] Qwen3.8 Flash Next Coder                                          62.5 GB            ~97 tok/s
+      Knowledge                                                        Download                Speed
+  [ ] Ornith 1.5 35B  also in Coding                      Recommended   21.7 GB           ~127 tok/s
+  [x] Inkling 2 Mini  also in Coding                                    11.9 GB            ~74 tok/s
+  [ ] Bienenelfe 1.1                                                    21.3 GB            ~83 tok/s
+  [ ] Nemotron 3.5 Bolt 74B                                             23.0 GB            ~90 tok/s
+  [ ] Qwen4 35B  also in Coding                                         34.9 GB            ~95 tok/s
+  [ ] Ministral 3 14B                                                    8.2 GB            ~34 tok/s
       Audio to text                                                    Download   1 h of audio takes
   [x] Cohere Transcribe 2.0                               Recommended    2.4 GB             ~3.5 min
   [ ] Moondream Parakeet Ultra                                           0.7 GB               ~1 min
   [x] Speaker labels (Nemotron 3 Diarization)                            0.1 GB
-
-
-
-
+      Read scanned documents                                           Download         1 page takes
+  [ ] MinerU 2.5 Pro 1.2B                                 Recommended    1.9 GB                    –
 
 
 
@@ -30,11 +35,6 @@ Tona coding test: Python 89% · TypeScript 90% · JavaScript 65% · Rust 90% · 
 
 
 
-
-
-
-
-
 Download: 14.4 GB (3 models)  ·  500.0 GB free
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Enter install  Space tick  o options  w steps  i details  ? help  q quit
+Enter install  Space tick  ↑↓ move  o options  w steps  Esc back

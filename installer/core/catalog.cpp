@@ -66,6 +66,14 @@ bool is_audio_model(std::string_view id) {
     return std::all_of(c->tasks.begin(), c->tasks.end(), [](const std::string& t) { return t == "transcription"; });
 }
 
+bool is_document_model(std::string_view id) {
+    const offer::ModelCard* c = offer::model_card(std::string(id));
+    if (!c || c->tasks.empty()) return false;
+    return std::all_of(c->tasks.begin(), c->tasks.end(), [](const std::string& t) { return t == "documents"; });
+}
+
+bool is_side_model(std::string_view id) { return is_audio_model(id) || is_document_model(id); }
+
 fs::path model_dir(const std::string& models_dir, const CatalogEntry& e) { return fs::path(models_dir) / e.id; }
 
 bool model_present(const std::string& models_dir, const CatalogEntry& e) {
