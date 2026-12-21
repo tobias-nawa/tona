@@ -8,7 +8,7 @@ import { isAudioFile } from "./audio-transcript.js";
 import { attachDropZone, attachFilesToNote } from "./drop-overlay.js";
 import { onLocaleChange, t } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
-import { adoptChangedRev } from "./notes-conflict.js";
+import { adoptChangedRev, noteErrorText } from "./notes-conflict.js";
 import { NotesChat } from "./notes-chat.js";
 import { askDirty, askName, confirmDelete } from "./notes-dialogs.js";
 import { BodyFinder } from "./notes-find.js";
@@ -139,7 +139,7 @@ export class Notes {
     n.hidden = !text;
   }
 
-  fail(err) { this.notice(err.message || String(err)); }
+  fail(err) { this.notice(noteErrorText(err)); }
 
   async loadTree() {
     try {
@@ -489,7 +489,7 @@ export class Notes {
   }
 
   async act(call) {
-    const showErr = (err) => { $("note-history-error").textContent = err.message; $("note-history-error").hidden = false; };
+    const showErr = (err) => { $("note-history-error").textContent = noteErrorText(err); $("note-history-error").hidden = false; };
     try {
       await call();
       $("note-history-error").hidden = true;

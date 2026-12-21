@@ -76,7 +76,7 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 		Paired: paired,
 	}
 	reg := tools.RegistryFor(paired)
-	specs := reg.Specs()
+	specs := reg.SpecsFor(tools.Material())
 	convo := append([]engine.Message{{Role: "system", Content: r.buildSystemPrompt(ctx, history)}}, history...)
 	var text, reasoning strings.Builder
 	var ran []chats.Ran

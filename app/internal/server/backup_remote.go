@@ -420,7 +420,7 @@ func (s *api) backupRemoteRestore(w http.ResponseWriter, r *http.Request) {
 		"safety_backup":       res.SafetyBackup,
 		"created_at":          res.CreatedAt,
 		"encrypted":           res.Encrypted,
-		"restart_recommended": true,
+		"restart_recommended": !s.restoresLive(),
 	})
 }
 

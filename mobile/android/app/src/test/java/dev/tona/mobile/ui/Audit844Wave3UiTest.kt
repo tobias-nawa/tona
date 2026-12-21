@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import dev.tona.mobile.MainActivity
 import dev.tona.mobile.TonaAppGraph
@@ -243,6 +244,9 @@ class Audit844Wave3UiTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val coalescedStore = OfflineWorkspaceStore(tempFolder.newFolder("coalesce_vm_ws"), coalesceDelayMs = 60_000L)
         val vm = buildViewModel(app, StaticConnectivityObserver(true), coalescedStore)
+        // Without a session the view model's bootstrap clears the store, which drops a pending coalesced write
+        // without flushing it. Seed only after the bootstrap has finished.
+        waitForCondition { !vm.state.value.isInitializing }
         vm.syncEngine.mergeRemoteRefresh(emptyList(), emptyList(), emptyList(), emptyList())
         vm.syncEngine.seedWorkspace(
             todos = emptyList(),
@@ -258,6 +262,8 @@ class Audit844Wave3UiTest {
 
         // Verify MainActivity.onStop() flushes the graph store before process suspension.
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activityVm = ViewModelProvider(controller.get())[TonaAppViewModel::class.java]
+        waitForCondition { !activityVm.state.value.isInitializing }
         val graphStore = TonaAppGraph.get(app).offlineStore
         val before = graphStore.diskWriteCount()
         graphStore.scheduleSave(graphStore.load().copy(syncCursor = 77L))

@@ -163,7 +163,24 @@ it in the pull request, and list the files there.
 
 ## Tool-calling eval of tona-app
 
-`just test-app-tools` starts `tona-server` with `TONA_DETERMINISTIC=1` on a free port, runs `bench/agent/app_tools_eval.py` across the default models in `bench/agent/app_tools_baseline.json` (`inkling-2-mini` and `qwen4-35b-a3b`; pass `--all` to include `ornith-1.5-35b-a3b`), and fails if any model drops below its recorded pass floor, language-retention cap, or raw tool-leak cap. `tools/select_checks.py` flags this run when a pull request modifies non-test Go files under `app/internal/agent/`, non-test chat templates or parsers under `engine/models/*/chat/` (and `engine/models/chat/`), or `bench/agent/app_tools_eval.py` and `bench/agent/app_tools_baseline.json`. Unrelated UI, docs, and engine pull requests skip it.
+`just test-app-tools` starts `tona-server` with `TONA_DETERMINISTIC=1` on a free port, runs `bench/agent/app_tools_eval.py` across the default models in `bench/agent/app_tools_baseline.json` (`inkling-2-mini` and `qwen4-35b-a3b`; pass `--all` to include `ornith-1.5-35b-a3b`), and fails if any model drops below its recorded pass floor, language-retention cap, or raw tool-leak cap. A model that needs more than its weights to start lists the extra `tona-server` arguments under `server_args` (`qwen4-35b-a3b` loads its drafter with `--mtp`). `tools/select_checks.py` flags this run when a pull request modifies non-test Go files under `app/internal/agent/`, non-test chat templates or parsers under `engine/models/*/chat/` (and `engine/models/chat/`), or `bench/agent/app_tools_eval.py` and `bench/agent/app_tools_baseline.json`. Unrelated UI, docs, and engine pull requests skip it. The chat prompt and both chat tool sets (full workspace, empty workspace) come from `bench/agent/app_tools_chat.json`, which a Go test of `app/internal/agent` keeps equal to what the chat sends; after a tool or prompt change run `TONA_UPDATE_EVAL_TOOLS=1 scripts/go.sh -C app test ./internal/agent -run EvalTools`.
+
+## Page-reading eval: `bench/ocr/run.py`
+
+Reads the 40 pages of the comparison of 2026-12-20 (`research/measurements/2026-12-20-ocr-model-comparison.md`) through
+`POST /v1/ocr` and scores the answers with the scorer of that run: character error per page, per category and overall,
+plus the agreement of the block types with the reference blocks. It records answers and scores, no timings.
+
+```sh
+bench/ocr/run.py --mock                                   # CI: replays the recorded answers, no model and no server
+bench/ocr/run.py work/models/mineru-2.5-pro               # starts tona-server on a free port with the files in that folder
+bench/ocr/run.py work/models/mineru-2.5-pro --text-file work/models/mineru-2.5-pro/F16.gguf   # same command for another quantization
+bench/ocr/run.py --url http://127.0.0.1:PORT              # a server that already runs
+python3 -m unittest discover -s bench/ocr                 # tests of the harness (stub of the route, no model)
+```
+
+`just test-ocr <args>` runs `bench/ocr/run.py`, and `just test` runs the harness tests. The page images are not in the repository: `bench/ocr/make_pages.py --chromium PATH` renders them into `work/ocr-eval/pages` (the default of `--pages`), and each image is checked against the hash in `bench/quality/ocr/pages.json`. Results land in `work/ocr-eval/<label>/`
+(`answers/`, `report.md`, `report.json`). Details: `bench/ocr/README.md`.
 
 ## Coverage
 
@@ -333,3 +350,5 @@ VRAM in use plus 0.5 MB per slot plus about 3 MB; `TONA_VRAM_LOG=1` prints the s
 **Golden check times:** mini model about 48 s together. Big model: 27 s (prefill, DFlash2), 27 s (gpu plan), 26 s (CPU
 plan), 188 s (server), 350 s (prefill with `GOLDEN_PROMPT_NB=1`); prefill at width 4 about 157 s
 (`research/measurements/2026-11-05-scale-run.md`, `2026-11-02-golden-loads.md`).
+
+The tests of `scripts/install.ps1` (`tools/tests/test_install_ps1.py`) run the script in PowerShell with a fake download and a fake setup that exits 3, and skip when `pwsh` is missing. They use `pwsh` from the PATH or from `work/pwsh/pwsh`; for the second, unpack the Linux x64 tarball of a PowerShell release there and check its SHA-256 against the value on the release page first.
