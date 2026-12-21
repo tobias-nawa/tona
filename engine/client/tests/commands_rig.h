@@ -8,6 +8,7 @@
 #include <sstream>
 
 #include "client/commands/commands.h"
+#include "client/commands/service_cmd.h"
 #include "client/tests/client_testkit.h"
 #include "core/port.h"
 
@@ -38,6 +39,7 @@ struct Rig {
     Services svc;
     std::ostringstream out, err;
     Io io;
+    QuickStartWatch watch;  // the restart of `use` and `config set` watches the start: no network, a few ms
     bool server_up = true;
     std::string answer;  // "y" or "n"; empty: no terminal to ask on
     std::string question;

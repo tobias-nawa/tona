@@ -89,7 +89,7 @@ ServerView ask_status(const Env& env) {
 bool server_ended(const Env& env) {
     if (g_watch.ended) return g_watch.ended(env);
     if (tona::env::text("TONA_START_CMD")) return false;
-    if (env.background()) return !server_process_alive(env);
+    if (env.background()) return !server_process_alive(env) && !server_pid_file_being_written(env, g_watch.wait);
     if (!install::which("systemctl")) return false;
     // Type=simple: the unit is active while the server runs; "activating" is the wait before the automatic restart
     const std::string state = install::trim(install::run("systemctl --user is-active tona-server 2>/dev/null").out);
@@ -210,6 +210,8 @@ int run_release(const Env& env, const std::string& action, std::ostream& out) {
 }  // namespace
 
 StartWatch& start_watch() { return g_watch; }
+
+int report_server_start(const Env& env, std::ostream& out) { return report_start(env, out); }
 
 bool is_service_command(const std::string& word) { return word == "start" || word == "stop" || word == "restart"; }
 

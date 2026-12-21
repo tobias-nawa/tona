@@ -90,7 +90,7 @@ std::vector<Screen> fault_screens() {
              return s;
          },
          true,
-         {"404"}},
+         {"No update information found."}},
     };
 }
 
