@@ -64,6 +64,7 @@ type options struct {
 	host, tlsCert, tlsKey, publicURL             string
 	newToken, open, printURL, portGiven          bool
 	serverOnly, lan, qr, showVersion             bool
+	verbose                                      bool
 }
 
 func main() {
@@ -122,6 +123,7 @@ func parseFlags(args []string) (options, error) {
 	fl.StringVar(&o.tlsCert, "tls-cert", "", "PEM certificate file for native HTTPS (pair with --tls-key)")
 	fl.StringVar(&o.tlsKey, "tls-key", "", "PEM private key file for native HTTPS (pair with --tls-cert)")
 	fl.StringVar(&o.publicURL, "public-url", "", "external reverse-proxy URL (e.g. https://tona.tailnet.ts.net)")
+	fl.BoolVar(&o.verbose, "verbose", false, "with url: also print what the sign-in link gives access to")
 	fl.BoolVar(&o.qr, "qr", false, "print a compact Unicode QR code for the sign-in URL")
 	fl.BoolVar(&o.showVersion, "version", false, "print version and exit")
 	if err := fl.Parse(args); err != nil {

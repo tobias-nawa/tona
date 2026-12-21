@@ -90,7 +90,7 @@ LicenceInfo licence_of(const CatalogEntry& e) {
 // offers (Apache-2.0, MIT, OpenMDW, Qwen Community, Gemma, Llama, NVIDIA Open Model, CC-BY-NC) need no separate click
 // from the user; only a gated repository does, and that one is accepted by the user on the hub (gated_message).
 std::vector<std::pair<std::string, std::string>> licence_rows(const LicenceInfo& l) {
-    std::vector<std::pair<std::string, std::string>> rows = {{"Licence", l.name}, {"Text", l.url}};
+    std::vector<std::pair<std::string, std::string>> rows = {{"License", l.name}, {"Text", l.url}};
     if (!l.note.empty()) rows.emplace_back("Condition", l.note);
     return rows;
 }

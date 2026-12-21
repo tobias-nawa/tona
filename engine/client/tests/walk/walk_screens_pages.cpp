@@ -150,6 +150,22 @@ std::vector<Screen> agents_screens() {
         {"agents/junie", [](const World& w) { return agents(w, kRight); }},
         {"agents/opencode", [](const World& w) { return agents(w, std::string(kRight) + kRight); }},
         {"agents/pi", [](const World& w) { return agents(w, std::string(kRight) + kRight + kRight); }},
+        {"agents/not-installed",
+         [](const World& w) {
+             UiState s = w.running();
+             s.agents.installed = {true, false, true, true};
+             press(s, "3");
+             press(s, kRight);
+             return s;
+         }},
+        {"agents/not-installed-enter",
+         [](const World& w) {
+             UiState s = w.running();
+             s.agents.installed = {true, false, true, true};
+             press(s, "3");
+             press(s, std::string(kRight) + kEnter);
+             return s;
+         }},
         {"agents/project-field", [](const World& w) { return agents(w, kTab); }},
         {"agents/project-typed", [](const World& w) { return agents(w, std::string(kTab) + "/code/x"); }},
         {"agents/project-empty",
@@ -194,6 +210,7 @@ std::vector<Screen> settings_screens() {
         out.emplace_back("settings/group-" + std::to_string(g + 1) + "-row-2",
                          [g](const World& w) { return settings(w, g, kDown); });
     }
+    out.emplace_back("settings/port-typing", [](const World& w) { return settings(w, 2, std::string(kDown) + "86"); });
     out.emplace_back("settings/changed", [](const World& w) { return settings(w, 0, kRight); });
     out.emplace_back("settings/saved", [](const World& w) {
         UiState s = settings(w, 0, kRight);

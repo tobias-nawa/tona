@@ -3,19 +3,19 @@ Set up tona                                                                     
 Help
 
 ↑↓←→ / Tab    move between choices
-Space         toggle a choice on or off
-Enter         continue or install
-o  e          options / advanced engine tuning
-i  w          model details / the steps of the install
-Esc ⌫         back, leave a field
-?  q          this help / quit
+Space         tick or untick a choice
+Enter         go on to the models
+?             this help
+q             quit, nothing is installed
 
-Words
-token          word piece, about ¾ of a word
-write (decode) how fast the answer appears
-read (prefill) how fast tona reads your prompt
-speed          estimate for this machine, explained in:
-               https://github.com/tobias-nawa/tona/blob/main/docs/use/installer.md#speed-estimate
+
+
+
+
+
+
+
+
 
 
 

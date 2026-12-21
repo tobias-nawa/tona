@@ -190,12 +190,55 @@ void test_recommendation_twice_leaves_nothing_to_save() {
     // A known card, so the test runs the same on a machine without one (CI)
     in::set_hardware_probe([](const std::string&) { return machine("AMD", "gfx1200", 0.8); });
     CenterProbe::apply(c, {ActionKind::ApplyRecommendation, ""});
+    EXPECT(!ui.settings.dirty && ui.modal == Modal::Confirm && ui.ask == Ask::Recommendation);  // asks, changes nothing
+    CenterProbe::apply(c, {ActionKind::ApplyRecommendation, "apply"});
     EXPECT(ui.settings.dirty && ui.message != tr("msg_no_recommendation"));
     CenterProbe::apply(c, {ActionKind::SaveConfig, ""});
     CenterProbe::apply(c, {ActionKind::ApplyRecommendation, ""});
     in::set_hardware_probe({});
     EXPECT(!ui.settings.dirty);
     EXPECT(ui.message == tr("msg_recommendation_same"));
+}
+
+// #1499: key z shows the five values and asks; Enter fills them in, the page is dirty, nothing is saved
+void test_recommendation_is_shown_before_it_is_filled_in() {
+    TempDir dir("settings-z-asks");
+    Center c(checkout_on(dir, kOldPort), local_opts(), std::make_unique<FakeControl>());
+    UiState& ui = CenterProbe::ui(c);
+    ui.tab = Tab::Settings;
+    in::set_hardware_probe([](const std::string&) { return machine("AMD", "gfx1200", 0.8); });
+    const Action asked = handle_key(ui, {KeyCode::Char, 'z'});
+    CenterProbe::apply(c, asked);
+    EXPECT(ui.modal == Modal::Confirm && ui.ask == Ask::Recommendation && !ui.settings.dirty);
+    const std::string dialog = plain(render(ui));
+    for (const char* label :
+         {"Main memory", "Graphics memory", "Parallel agents", "Context per agent", "Share experts"})
+        EXPECT(has(dialog, label));
+    EXPECT(has(dialog, "→"));
+    EXPECT(has(dialog, "Fill in the recommended settings?") && has(dialog, "Only this page changes"));
+    const Action filled = handle_key(ui, {KeyCode::Enter, 0});
+    CenterProbe::apply(c, filled);
+    EXPECT(ui.modal == Modal::None && ui.settings.dirty);
+    in::set_hardware_probe({});
+}
+
+// #1499: a key that leaves the page asks while the settings are not saved; Enter saves and then leaves
+void test_leaving_unsaved_settings_asks_first() {
+    TempDir dir("settings-leave");
+    Center c(checkout_on(dir, kOldPort), local_opts(), std::make_unique<FakeControl>());
+    UiState& ui = CenterProbe::ui(c);
+    ui.tab = Tab::Settings;
+    EXPECT(set_value(ui.config, "port", std::to_string(kNewPort)).empty());
+    ui.settings.dirty = true;
+    CenterProbe::apply(c, handle_key(ui, {KeyCode::Char, '1'}));
+    EXPECT(ui.tab == Tab::Settings && ui.modal == Modal::Confirm && ui.ask == Ask::LeaveSettings);
+    EXPECT(has(plain(render(ui)), "The settings are not saved"));
+    CenterProbe::apply(c, handle_key(ui, {KeyCode::Esc, 0}));  // stay
+    EXPECT(ui.tab == Tab::Settings && ui.modal == Modal::None && ui.settings.dirty);
+    CenterProbe::apply(c, handle_key(ui, {KeyCode::Char, '1'}));
+    CenterProbe::apply(c, handle_key(ui, {KeyCode::Enter, 0}));  // save and leave
+    EXPECT(ui.tab == Tab::Start && !ui.settings.dirty && ui.settings.saved == SettingsForm::Saved::Saved);
+    EXPECT(get_value(load_config(CenterProbe::env(c)), "port") == std::to_string(kNewPort));
 }
 
 void test_center_follows_a_saved_port_after_the_restart() {
@@ -337,6 +380,8 @@ int main(int argc, char** argv) {
         test_status_line_only_after_a_save();
         test_center_saved_and_applied_states();
         test_recommendation_twice_leaves_nothing_to_save();
+        test_recommendation_is_shown_before_it_is_filled_in();
+        test_leaving_unsaved_settings_asks_first();
         test_center_follows_a_saved_port_after_the_restart();
         test_center_follows_a_server_moved_from_the_command_line();
         test_center_follows_a_saved_port_while_down();

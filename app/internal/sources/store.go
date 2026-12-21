@@ -300,6 +300,13 @@ type Filter struct {
 	SharedOnly             bool
 }
 
+// Any reports whether the store holds at least one source.
+func (s *Store) Any() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.metas) > 0
+}
+
 // List returns the sources that match, newest first.
 func (s *Store) List(f Filter) ([]Source, error) {
 	s.mu.Lock()
