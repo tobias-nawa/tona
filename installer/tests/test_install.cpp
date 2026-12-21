@@ -285,6 +285,15 @@ void test_config_single_quote_round_trip(const Module& m) {
            "double quotes, empty single quotes, and bare apostrophe unquote cleanly");
 }
 
+void test_config_write_failure_names_the_reason() {
+    tona::test::TempDir dir("config-write-reason");
+    const std::filesystem::path blocker = dir.path() / "blocker";
+    std::ofstream(blocker) << "a file where the folder should be";
+    const std::string err = set_values((blocker / "tona.conf").string(), {{"TONA_PORT", "9000"}});
+    const std::string head = (blocker / "tona.conf").string() + ": cannot write: ";
+    expect(err.starts_with(head) && err.size() > head.size(), "a failed write names the path and the system's reason");
+}
+
 void test_config_rejects_non_finite_and_garbage() {
     tona::test::TempDir dir("config-numbers");
     const std::string path = (dir.path() / "tona.conf").string();
@@ -470,6 +479,7 @@ int main(int argc, char** argv) {
         test_release_plan_lists_only_real_steps(*m);
         test_config(*m, repo);
         test_config_single_quote_round_trip(*m);
+        test_config_write_failure_names_the_reason();
         test_config_rejects_non_finite_and_garbage();
         test_package_manager();
         test_audit_modules_and_room();
