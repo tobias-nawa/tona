@@ -17,12 +17,6 @@ Runs 30B-70B models starting from 8 GB GPUs and 16 GB Macs (up to 494 tok/s deco
 
 ![tona coding engine, desktop app, and mobile app](docs/images/tona-hero-triptych.png)
 
-| Coding engine | Desktop app | iOS and Android |
-|---|---|---|
-| Drop-in OpenAI and Anthropic local API | Local chat, Canvas widgets, and Markdown notes | Native iOS/iPadOS and Android apps with persistent QR device pairing |
-| Direct launch for Claude Code, OpenCode, Junie, and Pi | Document management, local OCR, todos, and knowledge graph | Offline-first sync for notes and todos, voice dictation, and camera scan |
-| Shared prompt caches, zero-wait compaction, desktop protection | Offline speech-to-text (57x real-time on CPU), encrypted backup, and background jobs | Same chats, Canvas, documents, and reminders over LAN or HTTPS |
-
 ## Install
 
 Linux (AMD Radeon or NVIDIA GeForce) and macOS (Apple Silicon):
