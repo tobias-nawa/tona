@@ -74,7 +74,7 @@ std::vector<Screen> run_screens() {
     v.push_back(running("run/help", in::Phase::Download, 12'300'000'000, 21'700'000'000, "?"));
     v.push_back(finished("finish/page", ""));
     v.push_back(finished("finish/one-off", "down space"));
-    v.push_back(finished("finish/updates-off", "down down space"));
+    v.push_back(finished("finish/updates-off", "down down down space"));
     v.push_back(finished("finish/help", "?"));
     v.push_back(finished("ready/page", "enter"));
     v.push_back(finished("ready/key", "enter k"));

@@ -19,6 +19,7 @@ from app_tools_cases import (
     CHAT_TOOLS,
     DEFAULT_DATE,
     DEFAULT_TZ,
+    EMPTY_CHAT_TOOLS,
     NOTES_TOOLS,
     EvalCase,
     TurnSpec,
@@ -101,12 +102,16 @@ def measure_schema_tokens(backend: BackendFn, date: str = DEFAULT_DATE, tz: str 
         return int((resp.get("usage") or {}).get("prompt_tokens") or 0)
 
     chat_with, chat_base = probe(chat_msgs, CHAT_TOOLS), probe(chat_msgs, None)
+    empty_with = probe(chat_msgs, EMPTY_CHAT_TOOLS)
     notes_with, notes_base = probe(notes_msgs, NOTES_TOOLS), probe(notes_msgs, None)
     return {
         "chat_system_plus_tools": chat_with,
         "chat_system_only": chat_base,
         "chat_tools_overhead": max(0, chat_with - chat_base),
         "chat_tool_count": len(CHAT_TOOLS),
+        "chat_empty_system_plus_tools": empty_with,
+        "chat_empty_tools_overhead": max(0, empty_with - chat_base),
+        "chat_empty_tool_count": len(EMPTY_CHAT_TOOLS),
         "notes_system_plus_tools": notes_with,
         "notes_system_only": notes_base,
         "notes_tools_overhead": max(0, notes_with - notes_base),
@@ -193,7 +198,8 @@ def run_case(case: EvalCase, backend: BackendFn, config: EvalConfig) -> CaseResu
     if case.profile == "notes":
         sys_prompt, tools = notes_system(case.open_page), NOTES_TOOLS
     else:
-        sys_prompt, tools = chat_system(config.date, config.tz), CHAT_TOOLS
+        sys_prompt = chat_system(config.date, config.tz)
+        tools = EMPTY_CHAT_TOOLS if case.workspace == "empty" else CHAT_TOOLS
     messages: list[dict[str, Any]] = [{"role": "system", "content": sys_prompt}]
     stages: list[StageResult] = []
     for spec in case.turns:
@@ -295,6 +301,10 @@ def format_markdown(report: dict[str, Any]) -> str:
         (
             f"| chat | {st['chat_tool_count']} | {st['chat_system_plus_tools']} "
             f"| {st['chat_system_only']} | {st['chat_tools_overhead']} |"
+        ),
+        (
+            f"| chat, empty workspace | {st['chat_empty_tool_count']} | {st['chat_empty_system_plus_tools']} "
+            f"| {st['chat_system_only']} | {st['chat_empty_tools_overhead']} |"
         ),
         (
             f"| notes | {st['notes_tool_count']} | {st['notes_system_plus_tools']} "

@@ -396,10 +396,10 @@ void Center::apply_page(const Action& a) {
             do_update_key(a.arg);
             break;
         case ActionKind::SaveConfig:
-            do_save();
+            do_save(a.arg == "leave");
             break;
         case ActionKind::ApplyRecommendation:
-            do_recommendation();
+            do_recommendation(a.arg);
             break;
         case ActionKind::LaunchAgent:
             do_launch_agent();

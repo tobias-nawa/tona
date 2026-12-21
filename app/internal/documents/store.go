@@ -159,6 +159,12 @@ type FieldPatch struct {
 	HasUncert bool              `json:"-"`
 }
 
+// Any reports whether the library holds at least one document.
+func (s *Store) Any() bool {
+	var one int
+	return s.db != nil && s.db.QueryRow("SELECT 1 FROM documents LIMIT 1").Scan(&one) == nil
+}
+
 // Store owns the documents folder and its .tona/documents.db database.
 type Store struct {
 	mu              sync.Mutex

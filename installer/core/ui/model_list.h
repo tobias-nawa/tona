@@ -67,6 +67,7 @@ struct ListInput {
     std::string machine;  // "16 GB VRAM, 64 GB RAM": the detail pane says what "fits" refers to
     bool boxes = true;    // a [x] column for the models the user switches on; false where nothing is switched
     bool calm = false;    // 1-list calm layout: Quality before Speed and Size, hairline separator after recommended
+    std::string divider_label;          // names the rows under the rule that ends the recommended ones (calm mode)
     std::string status_col = "Task";    // header for the last column in calm mode ("Task" or "Status")
     std::string speed_col = "This PC";  // header of the speed column in calm mode ("This Mac" on a Mac)
 };

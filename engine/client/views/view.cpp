@@ -97,6 +97,12 @@ KeyHints models_hints(const UiState& s) {
 
 KeyHints settings_hints(const UiState& s) {
     KeyHints hints;
+    if (s.settings.editing)
+        return {{"0-9", tr("k_type")},
+                {".", tr("k_point")},
+                {"⌫", tr("k_erase")},
+                {"Enter", tr("k_set")},
+                {"Esc", tr("k_drop")}};
     if (group_rows(s.settings.group).size() > 1) hints.emplace_back("↑↓", tr("k_row"));
     for (const auto& h :
          KeyHints{{"←→", tr("k_change")}, {"Tab", tr("k_group")}, {"s", tr("k_save")}, {"z", tr("k_recommended")}})
