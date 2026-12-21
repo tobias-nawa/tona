@@ -58,10 +58,10 @@ func TestResolveKeyFileDarwinParityAndFallback(t *testing.T) {
 		t.Fatalf("home config darwin path: got %q, want %q", got, homeKey)
 	}
 
-	// Prefers XDG_CONFIG_HOME when set and present.
+	// The installer's folder wins over XDG_CONFIG_HOME, which the installer does not read.
 	writeTempFile(t, xdgKey)
-	if got := ResolveKeyFile(Env{GOOS: "darwin", XDGConfigHome: xdg, Home: home, UserConfigDir: appSup}); got != xdgKey {
-		t.Fatalf("xdg darwin path: got %q, want %q", got, xdgKey)
+	if got := ResolveKeyFile(Env{GOOS: "darwin", XDGConfigHome: xdg, Home: home, UserConfigDir: appSup}); got != homeKey {
+		t.Fatalf("xdg darwin path: got %q, want %q", got, homeKey)
 	}
 }
 
@@ -75,10 +75,18 @@ func TestResolveKeyFileLinuxAndWindows(t *testing.T) {
 	if got := ResolveKeyFile(Env{GOOS: "linux", Home: home}); got != homeKey {
 		t.Fatalf("linux default key: got %q, want %q", got, homeKey)
 	}
+	// A key only below XDG_CONFIG_HOME is still found, after the installer's folder.
+	if got := ResolveKeyFile(Env{GOOS: "linux", XDGConfigHome: xdg, Home: home}); got != homeKey {
+		t.Fatalf("linux without file falls to first candidate: got %q, want %q", got, homeKey)
+	}
+	writeTempFile(t, xdgKey)
 	if got := ResolveKeyFile(Env{GOOS: "linux", XDGConfigHome: xdg, Home: home}); got != xdgKey {
 		t.Fatalf("linux xdg key: got %q, want %q", got, xdgKey)
 	}
 	// Directory at candidate path does not satisfy fileExists.
+	if err := os.Remove(xdgKey); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(xdgKey, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -174,15 +182,23 @@ func TestResolveConfigDirIsTheFolderOfTheInstaller(t *testing.T) {
 func TestConfigPathAdoptsATokenFromTheLegacyFolder(t *testing.T) {
 	home, xdg := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", xdg)
-	legacy := filepath.Join(xdg, "tona", "app-token")
+	t.Setenv("AppData", xdg) // Windows: where os.UserConfigDir points
+	// The folder of earlier versions is wherever the platform's own config folder is: XDG_CONFIG_HOME on Linux,
+	// Library/Application Support below HOME on macOS, AppData on Windows
+	platform, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(platform, "tona", "app-token")
 	if err := os.MkdirAll(filepath.Dir(legacy), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(legacy, []byte("old-token"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(home, ".config", "tona", "app-token")
+	want := filepath.Join(ResolveConfigDir(currentEnv()), "app-token")
 	if got := ConfigPath("app-token"); got != want {
 		t.Fatalf("ConfigPath = %q, want %q", got, want)
 	}

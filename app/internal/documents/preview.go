@@ -325,7 +325,7 @@ func normalizeRenderDim(maxDim int) int {
 	if maxDim <= 0 {
 		return ViewerMaxDim
 	}
-	return min(max(maxDim, parseclient.MinRenderDim), parseclient.MaxRenderDim)
+	return min(max(maxDim, parseclient.MinRenderDim), parseclient.MaxViewDim)
 }
 
 func classifyRenderError(err error) error {

@@ -35,7 +35,7 @@ Every `/tona/v1/*` JSON response carries `"api_version": "1"`.
 `GET /tona/v1/models`, `GET /tona/v1/status`, and `GET /tona/v1/capabilities` report each model's `task` from explicit metadata in this order:
 
 1. `"task"` (or the first entry of `"tasks"`) in `models-catalog.json` (`tona` writes this from `offer.json` when launching the server).
-2. Explicit model metadata when loaded (`embeddings` for embedding models, GGUF `tona.task` metadata key, or `documents` for `GraniteDocling`).
+2. Explicit model metadata when loaded (`embeddings` for embedding models, GGUF `tona.task` metadata key, or `documents` for the document reader `mineru-2.5-pro`).
 3. Substring fallback on the model ID only for raw `--model` paths without catalog or GGUF task metadata.
 
 ### Backward-compatible aliases

@@ -322,7 +322,7 @@ def test_document_card_reason(env) -> None:
     wait_until(lambda: page.inner_text("#doc-attention-text") == failed, "the detail banner uses the card's wording")
     _phone_back(env, page)
 
-    # A scan while no vision model is loaded.
+    # A scan while no model for scanned documents is installed.
     page.set_input_files(
         "#doc-file-input",
         {"name": "receipt-photo.png", "mimeType": "image/png", "buffer": b"\x89PNG\r\n\x1a\nnot a real image"},
@@ -332,7 +332,8 @@ def test_document_card_reason(env) -> None:
     page.locator("#doc-rows .doc-row", has_text="receipt photo").click()
     page.wait_for_selector("#doc-attention-box:not([hidden])", timeout=WAIT)
     expect(
-        page.inner_text("#doc-attention-text") == "Needs a vision model to read this scan.", "banner names the reason"
+        page.inner_text("#doc-attention-text") == "Needs the model for scanned documents. Run tona setup to add it.",
+        "banner names the reason",
     )
     expect(page.locator("#doc-retry-actions").is_visible(), "banner offers Try again")
     expect(
@@ -340,8 +341,8 @@ def test_document_card_reason(env) -> None:
     )
     _phone_back(env, page)
     wait_until(
-        lambda: _reason_of(page, "receipt photo") == "Needs a vision model to read this scan.",
-        "scan card names the vision model",
+        lambda: _reason_of(page, "receipt photo") == "Needs the model for scanned documents. Run tona setup to add it.",
+        "scan card names the missing model",
     )
     _check_reason_fits(page, "receipt photo", f"documents-reason-scan-{env.tag}")
     assert_wcag_contrast(page, f"documents-reason-light-{env.tag}")

@@ -5,6 +5,7 @@ package documents
 import (
 	"context"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,7 +16,7 @@ import (
 )
 
 func TestOpenSpecialCharsInPathPreservesPragmas(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "docs#1?q=a%20b")
+	dir := filepath.Join(t.TempDir(), specialDirName("docs"))
 	st, err := Open(dir)
 	if err != nil {
 		t.Fatalf("Open(%q): %v", dir, err)
@@ -163,4 +164,13 @@ func TestRenderPDFPageSingleflightAndSemaphore(t *testing.T) {
 	if r2.maxActive.Load() > maxConcurrentPDFRenders {
 		t.Fatalf("max concurrent renders = %d; want <= %d", r2.maxActive.Load(), maxConcurrentPDFRenders)
 	}
+}
+
+// specialDirName returns a folder name with the characters that matter to a SQLite URI: "#", "%" and, where the file
+// system allows it, "?" (Windows does not allow "?" in a name).
+func specialDirName(prefix string) string {
+	if runtime.GOOS == "windows" {
+		return prefix + "#1&q=a%20b"
+	}
+	return prefix + "#1?q=a%20b"
 }

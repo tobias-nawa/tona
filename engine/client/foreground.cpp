@@ -34,7 +34,7 @@ namespace tona::client {
 namespace {
 
 bool is_llm_catalog_entry(const install::CatalogEntry& e) {
-    return e.kind == "model" && !e.files.empty() && !e.id.ends_with("-mmproj") && !install::is_audio_model(e.id);
+    return e.kind == "model" && !e.files.empty() && !e.id.ends_with("-mmproj") && !install::is_side_model(e.id);
 }
 
 nlohmann::json catalog_entry_json(const Env& env, const install::Settings& s, const std::string& models_dir,
@@ -78,13 +78,15 @@ std::string write_models_catalog(const Env& env, const install::Settings& s) {
     return install::write_atomic(dest, doc.dump(2) + "\n", 0644).empty() ? dest.string() : std::string{};
 }
 
-bool has_installed_audio_model(const std::string& models_dir) {
+// A speech or document model is there: the server then starts without a chat model and serves those routes
+bool has_installed_side_model(const std::string& models_dir) {
     if (models_dir.empty()) return false;
     std::error_code ec;
     for (const install::CatalogEntry& e : install::embedded_catalog()) {
-        if (!install::is_audio_model(e.id) || e.files.empty()) continue;
+        if (!install::is_side_model(e.id) || e.files.empty()) continue;
         const fs::path dir = install::model_dir(models_dir, e);
         if (fs::is_regular_file(dir / e.files[0].name(), ec)) return true;
+        if (install::is_document_model(e.id)) continue;  // its folder also holds a projector: the reader file decides
         if (!fs::is_directory(dir, ec)) continue;
         for (const auto& f : fs::directory_iterator(dir, ec)) {
             if (f.is_regular_file(ec) && f.path().extension() == ".gguf") return true;
@@ -111,7 +113,7 @@ ForegroundPlan plan_foreground(const Env& env) {
     install::UnitSpec spec = install::unit_spec(s, env.target());
     const std::string& models_dir = spec.models_dir.empty() ? env.models_dir : spec.models_dir;
     const bool audio_only =
-        (s.model.empty() || install::is_audio_model(s.model)) && has_installed_audio_model(models_dir);
+        (s.model.empty() || install::is_side_model(s.model)) && has_installed_side_model(models_dir);
     if (!audio_only && (spec.model_file.empty() || !fs::exists(spec.model_file))) {
         const std::string why = s.model.empty()           ? "no model configured"
                                 : spec.model_file.empty() ? "unknown model " + s.model
@@ -171,10 +173,12 @@ void write_pid_file(const Env& env) {
     std::error_code ec;
     fs::create_directories(env.state_dir, ec);
 #ifdef _WIN32
-    std::ofstream(env.server_pid()) << _getpid() << "\n";
+    const auto pid = _getpid();
 #else
-    std::ofstream(env.server_pid()) << ::getpid() << "\n";
+    const auto pid = ::getpid();
 #endif
+    // Through a rename: `tona start` reads this file while it waits, and a rewrite in place can be read half done
+    (void)install::write_atomic(env.server_pid(), std::to_string(pid) + "\n", 0644);
 }
 
 }  // namespace

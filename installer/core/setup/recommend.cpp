@@ -220,6 +220,7 @@ std::vector<TaskTable> rank_tasks(const Selection& sel, const HwBudget& budget,
     if (contains(sel.tasks, "knowledge") || (sel.tasks.empty() && !sel.knowledge_languages.empty()))
         out.push_back(rank_task("knowledge", sel.knowledge_languages, budget, cards));
     out.push_back(rank_task("transcription", sel.knowledge_languages, budget, cards));
+    out.push_back(rank_task("documents", {}, budget, cards));
     return out;
 }
 
@@ -230,7 +231,10 @@ std::vector<TaskTable> rank_tasks(const Selection& sel, const HwBudget& budget) 
 namespace {
 
 std::string reason_of(const std::string& task, const std::vector<std::string>& labels) {
-    std::string domain = task == "coding" ? "Coding" : task == "knowledge" ? "Knowledge" : "Transcription";
+    std::string domain = task == "coding"      ? "Coding"
+                         : task == "knowledge" ? "Knowledge"
+                         : task == "documents" ? "Reading documents"
+                                               : "Transcription";
     std::string note;
     for (const std::string& l : labels) note += (note.empty() ? "" : ", ") + l;
     return note.empty() ? domain : std::format("{} ({})", domain, note);
@@ -251,7 +255,7 @@ std::vector<SetupRec> recommend_for_setup(const Selection& sel, const HwBudget& 
                                           const std::vector<offer::ModelCard>& cards) {
     std::vector<SetupRec> out;
     for (const TaskTable& t : rank_tasks(sel, budget, cards)) {
-        if (t.task == "transcription" && !contains(sel.tasks, "transcription")) continue;
+        if ((t.task == "transcription" || t.task == "documents") && !contains(sel.tasks, t.task)) continue;
         for (const RankedModel& m : t.rows)
             if (m.recommended) merge_rec(out, {m.card->id, reason_of(t.task, m.recommended_for), true});
     }
@@ -277,18 +281,28 @@ void tick_audio_defaults(Selection& sel, const std::vector<SetupRec>& recs, cons
     if (room && !contains(sel.models, speaker->id) && audio_text_ticked(sel)) toggle_model(sel, speaker->id, budget);
 }
 
+void tick_document_defaults(Selection& sel, const HwBudget& budget) {
+    if (std::ranges::any_of(sel.models, [](const std::string& id) { return is_document_model(id); })) return;
+    for (const RankedModel& m : rank_task("documents", {}, budget, offer::model_cards()).rows)
+        if (m.recommended && toggle_model(sel, m.card->id, budget)) return;
+}
+
+Selection with_side_tasks(Selection sel) {
+    // The audio table and the document reader are always there, each with one model ticked on every class it fits
+    for (const char* task : {"transcription", "documents"})
+        if (!contains(sel.tasks, task)) sel.tasks.emplace_back(task);
+    return sel;
+}
+
 Selection guided_defaults(Selection sel, const HwBudget& budget) {
     if (sel.tasks.empty()) return sel;  // a platform whose model is not in the offer data keeps what its module says
-    // A first run starts with coding (its recommended model) and the audio defaults below; knowledge is the user's
-    // choice. The spoken languages stay ticked: the recording model is ranked by them. OCR joins these defaults here
-    // once the offer has an OCR model.
+    // A first run starts with coding (its recommended model), the audio defaults below and the document reader;
+    // knowledge is the user's choice. The spoken languages stay ticked: the recording model is ranked by them.
     const std::vector<std::string> spoken = sel.knowledge_languages;
     if (contains(sel.tasks, "knowledge")) toggle_task(sel, "knowledge", budget);
     sel.knowledge_languages = spoken.empty() ? std::vector<std::string>{"en"} : spoken;
     // A recording needs a model whatever was chosen on page 1: the audio table is always there with one model ticked
-    Selection with_audio = sel;
-    if (!contains(with_audio.tasks, "transcription")) with_audio.tasks.emplace_back("transcription");
-    const std::vector<SetupRec> recs = recommend_for_setup(with_audio, budget);
+    const std::vector<SetupRec> recs = recommend_for_setup(with_side_tasks(sel), budget);
     sel.models.clear();
     for (const SetupRec& r : recs)
         if (r.preselected) sel.models.push_back(r.model_id);

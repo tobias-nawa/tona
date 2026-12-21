@@ -9,118 +9,44 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
 )
 
-func parseOTSLTable(s string) ([][]DocTableCell, int) {
-	var rows [][]DocTableCell
-	var curRow []DocTableCell
-	col, numCols := 0, 0
-	pos := 0
-	for pos < len(s) {
-		lt := strings.IndexByte(s[pos:], '<')
-		if lt < 0 {
-			break
-		}
-		tag, ok := readTag(s, pos+lt)
-		if !ok {
-			break
-		}
-		pos = tag.endPos
-		if tag.closing {
-			continue
-		}
-		if tag.name == "nl" {
-			if len(curRow) > 0 {
-				rows = append(rows, curRow)
-				numCols = max(numCols, col)
-				curRow, col = nil, 0
-			}
-			continue
-		}
-		text, nextPos := readUntilNextTag(s, pos)
-		pos = nextPos
-		col = applyOTSLToken(tag.name, cleanInlineText(text), rows, &curRow, col)
-	}
-	if len(curRow) > 0 {
-		rows = append(rows, curRow)
-		numCols = max(numCols, col)
-	}
-	return rows, numCols
+// DocBBox holds normalized [0, 1] page bounding-box coordinates of a block.
+type DocBBox struct {
+	X0, Y0, X1, Y1 float64
+	HasBBox        bool
 }
 
-func readUntilNextTag(s string, pos int) (string, int) {
-	var sb strings.Builder
-	for pos < len(s) {
-		lt := strings.IndexByte(s[pos:], '<')
-		if lt < 0 {
-			sb.WriteString(s[pos:])
-			return sb.String(), len(s)
-		}
-		sb.WriteString(s[pos : pos+lt])
-		tag, ok := readTag(s, pos+lt)
-		if !ok {
-			return sb.String(), len(s)
-		}
-		if isOTSLTag(tag.name) {
-			return sb.String(), pos + lt
-		}
-		if tag.name == "br" {
-			sb.WriteByte(' ')
-		}
-		pos = tag.endPos
-	}
-	return sb.String(), pos
+// DocTableCell is one resolved cell of a table.
+type DocTableCell struct {
+	Text        string
+	Row, Col    int
+	RowSpan     int
+	ColSpan     int
+	IsColHeader bool
+	IsRowHeader bool
+	IsSection   bool
 }
 
-func isOTSLTag(name string) bool {
-	switch name {
-	case "fcel", "ecel", "ched", "rhed", "srow", "lcel", "ucel", "xcel", "nl":
-		return true
-	}
-	return false
+// DocBlock is one structured layout element of a read page: a heading, a paragraph, a list item, a table, a formula,
+// a code block, or the page furniture (page_header, page_footer).
+type DocBlock struct {
+	Kind    string
+	Text    string
+	Level   int
+	BBox    DocBBox
+	Rows    [][]DocTableCell
+	NumCols int
+	// src is the block type the reader gave; the join of tables across pages looks at it.
+	src string
 }
 
-func applyOTSLToken(tag, text string, prevRows [][]DocTableCell, curRow *[]DocTableCell, col int) int {
-	rowIdx := len(prevRows)
-	switch tag {
-	case "fcel", "ched", "rhed", "srow":
-		*curRow = append(*curRow, DocTableCell{
-			Text:        text,
-			Row:         rowIdx,
-			Col:         col,
-			RowSpan:     1,
-			ColSpan:     1,
-			IsColHeader: tag == "ched",
-			IsRowHeader: tag == "rhed",
-			IsSection:   tag == "srow",
-		})
-		return col + 1
-	case "ecel":
-		*curRow = append(*curRow, DocTableCell{Row: rowIdx, Col: col, RowSpan: 1, ColSpan: 1})
-		return col + 1
-	case "lcel":
-		if n := len(*curRow); n > 0 {
-			(*curRow)[n-1].ColSpan++
-		}
-		return col + 1
-	case "ucel", "xcel":
-		extendUpperCell(prevRows, col)
-		return col + 1
-	}
-	return col
+// DocPage is the structure of one page read by the document reader, in reading order.
+type DocPage struct {
+	Blocks []DocBlock
+	// PageNumber is the printed number of the page when the reader found one; it stays out of the text.
+	PageNumber string
 }
 
-func extendUpperCell(prevRows [][]DocTableCell, col int) {
-	for r := len(prevRows) - 1; r >= 0; r-- {
-		for i := range prevRows[r] {
-			c := &prevRows[r][i]
-			if c.Col <= col && col < c.Col+c.ColSpan {
-				c.RowSpan++
-				return
-			}
-		}
-	}
-}
-
-// Markdown renders the parsed DocLang page as clean Markdown with pipe tables.
+// Markdown renders the page as clean Markdown with pipe tables.
 func (p DocPage) Markdown() string {
 	var parts []string
 	for _, b := range p.Blocks {
@@ -140,6 +66,8 @@ func renderBlockMarkdown(b DocBlock) string {
 		return "- " + b.Text
 	case "code":
 		return "```\n" + b.Text + "\n```"
+	case "formula":
+		return "$$\n" + b.Text + "\n$$"
 	case "table":
 		return renderTableMarkdown(b.Rows, b.NumCols)
 	default:
@@ -175,8 +103,8 @@ func renderTableMarkdown(rows [][]DocTableCell, numCols int) string {
 	return strings.TrimRight(sb.String(), "\n")
 }
 
-// ToParsePage converts a parsed DocLang page into a parseclient.Page with positioned Word boxes
-// derived from Granite Docling's normalized bounding boxes so downstream field grounding works.
+// ToParsePage converts a read page into a parseclient.Page with positioned Word boxes derived from the normalized
+// bounding boxes of its blocks so downstream field grounding works.
 func (p DocPage) ToParsePage(pageN int, width, height float64) parseclient.Page {
 	if width <= 0 {
 		width = 595.0

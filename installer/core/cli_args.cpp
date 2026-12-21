@@ -14,11 +14,12 @@ const char* const kUsage =
     "Without options, runs the guided setup in the terminal (every page pre-filled, Enter alone gives a good setup).\n"
     "The same choices work without a screen:\n"
     "\n"
-    "  --task LIST        tasks, comma separated: coding, knowledge, transcription (others are listed as coming)\n"
+    "  --task LIST        tasks, comma separated: coding, knowledge, transcription, documents (others are listed as "
+    "coming)\n"
     "  --lang LIST        programming languages (with coding): python, typescript, javascript, rust, csharp, go, ...\n"
     "  --models LIST      models by name or id: inkling, coder, ornith, qwen4, bolt, bienenelfe, ministral, "
     "parakeet-ultra,\n"
-    "                     cohere-transcribe-2.0; --yes downloads exactly these\n"
+    "                     cohere-transcribe-2.0, mineru-2.5-pro; --yes downloads exactly these\n"
     "  --priority P       who has priority in a shortage: work, balanced (default), tona\n"
     "  --use U            desktop (the PC is used for other work, default) or server (only for Tona)\n"
     "  --json             print the plan as JSON on stdout and change nothing\n"
@@ -69,7 +70,8 @@ const char* const kUsageDev =
     "  --release          install the signed release even inside a checkout\n"
     "  --backend NAME     set up this backend instead of the one the hardware picks (cpu: processor only, for tests)\n"
     "  --no-service       release: write no service unit and no login agent (containers, CI)\n"
-    "  --model-from DIR   verify and link an existing model download instead of fetching it again\n"
+    "  --model-from DIR   verify and link an existing model download instead of fetching it again; the helper\n"
+    "                     model (drafter) is taken from DIR too when its files are there, else downloaded\n"
     "  --dump-pages       print every page and state of the guided setup as text at 80 x 24 (documentation)\n";
 
 namespace {

@@ -1,7 +1,7 @@
 tona setup                                                                 1 / 2
 ────────────────────────────────────────────────────────────────────────────────
 Set up tona
-✓ NVIDIA GeForce RTX 3060 (12 GB VRAM) · 60 GB RAM
+✓ NVIDIA GeForce RTX 3060 (12 GB VRAM) · 64 GB RAM
 
 Spoken languages
 ▸ [x] English   [ ] Deutsch   [ ] Français   [ ] Español   [ ] Italiano   + More

@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "backends/hip/kernels/mega_invariants.h"
 #include "backends/hip/runtime/alloc_trace.h"
 #include "backends/hip/runtime/kv_place.h"
 #include "base/env.h"
@@ -113,5 +114,18 @@ private:
     rusage r0_{};
 #endif
 };
+
+// The kernel answered this pass: the message the host waits for (`message`), a yield or an abort of the pass (#1424)
+template <class Mailbox>
+inline bool mailbox_answered(const Mailbox& mb, bool message, uint64_t pass_seq, uint32_t stride) {
+    return message || __atomic_load_n(&mb.yield_seq, __ATOMIC_ACQUIRE) == mega_yield_tag(pass_seq, stride) ||
+           __atomic_load_n(&mb.aborted, __ATOMIC_ACQUIRE) == mega_abort_tag(pass_seq, stride);
+}
+
+// The same, where the message is the mailbox sequence `want`
+template <class Mailbox>
+inline bool mailbox_has(const Mailbox& mb, uint32_t want, uint64_t pass_seq, uint32_t stride) {
+    return mailbox_answered(mb, __atomic_load_n(&mb.gpu_seq, __ATOMIC_ACQUIRE) == want, pass_seq, stride);
+}
 
 }  // namespace tona::gpu

@@ -1,7 +1,7 @@
 {
   "$schema": "./offer.schema.json",
   "version": 1,
-  "updated": "2026-12-08",
+  "updated": "2026-12-20",
   "hw_classes": [
     {
       "id": "pc-12gb-vram-32gb-ram",
@@ -106,16 +106,15 @@
       "status": "available"
     },
     {
-      "id": "documents",
-      "label": "Documents and images",
-      "help": "PDFs, scans, screenshots, photos of text",
-      "status": "coming",
-      "coming_note": "coming"
-    },
-    {
       "id": "transcription",
       "label": "Audio to text",
       "help": "transcribe recordings, who speaks when",
+      "status": "available"
+    },
+    {
+      "id": "documents",
+      "label": "Documents and images",
+      "help": "read scans, photos of pages, invoices, tables",
       "status": "available"
     }
   ],
@@ -266,6 +265,48 @@
       "recommended": "cohere-transcribe-2.0",
       "alternative": "parakeet-ultra",
       "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
+    },
+    {
+      "task": "documents",
+      "hw_class": "pc-12gb-vram-32gb-ram",
+      "recommended": "mineru-2.5-pro",
+      "source": "research/measurements/2026-12-20-ocr-model-comparison.md"
+    },
+    {
+      "task": "documents",
+      "hw_class": "pc-16gb-vram-64gb-ram",
+      "recommended": "mineru-2.5-pro",
+      "source": "research/measurements/2026-12-20-ocr-model-comparison.md"
+    },
+    {
+      "task": "documents",
+      "hw_class": "pc-16gb-vram-32gb-ram",
+      "recommended": "mineru-2.5-pro",
+      "source": "research/measurements/2026-12-20-ocr-model-comparison.md"
+    },
+    {
+      "task": "documents",
+      "hw_class": "pc-24gb-vram-64gb-ram",
+      "recommended": "mineru-2.5-pro",
+      "source": "research/measurements/2026-12-20-ocr-model-comparison.md"
+    },
+    {
+      "task": "documents",
+      "hw_class": "pc-32gb-vram-64gb-ram",
+      "recommended": "mineru-2.5-pro",
+      "source": "research/measurements/2026-12-20-ocr-model-comparison.md"
+    },
+    {
+      "task": "documents",
+      "hw_class": "mac-32gb",
+      "recommended": "mineru-2.5-pro",
+      "source": "research/measurements/2026-12-20-ocr-model-comparison.md"
+    },
+    {
+      "task": "documents",
+      "hw_class": "mac-64gb",
+      "recommended": "mineru-2.5-pro",
+      "source": "research/measurements/2026-12-20-ocr-model-comparison.md"
     }
   ],
   "models": {
@@ -1698,6 +1739,126 @@
         "name": "OpenMDW-1.1",
         "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization",
         "text_url": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr-GGUF/raw/main/LICENSE"
+      }
+    },
+    "mineru-2.5-pro": {
+      "name": "MinerU 2.5 Pro 1.2B",
+      "tasks": [
+        "documents"
+      ],
+      "modeldb": "mineru-2.5-pro",
+      "languages": {
+        "python": {
+          "level": "open",
+          "basis": "none",
+          "detail": "document reader; coding languages do not apply",
+          "source": "data/modeldb/models/mineru-2.5-pro.json"
+        },
+        "typescript": {
+          "level": "open",
+          "basis": "none",
+          "detail": "document reader; coding languages do not apply",
+          "source": "data/modeldb/models/mineru-2.5-pro.json"
+        },
+        "javascript": {
+          "level": "open",
+          "basis": "none",
+          "detail": "document reader; coding languages do not apply",
+          "source": "data/modeldb/models/mineru-2.5-pro.json"
+        },
+        "rust": {
+          "level": "open",
+          "basis": "none",
+          "detail": "document reader; coding languages do not apply",
+          "source": "data/modeldb/models/mineru-2.5-pro.json"
+        },
+        "csharp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "document reader; coding languages do not apply",
+          "source": "data/modeldb/models/mineru-2.5-pro.json"
+        },
+        "go": {
+          "level": "open",
+          "basis": "none",
+          "detail": "document reader; coding languages do not apply",
+          "source": "data/modeldb/models/mineru-2.5-pro.json"
+        },
+        "java": {
+          "level": "open",
+          "basis": "none",
+          "detail": "document reader; coding languages do not apply",
+          "source": "data/modeldb/models/mineru-2.5-pro.json"
+        },
+        "cpp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "document reader; coding languages do not apply",
+          "source": "data/modeldb/models/mineru-2.5-pro.json"
+        },
+        "php": {
+          "level": "open",
+          "basis": "none",
+          "detail": "document reader; coding languages do not apply",
+          "source": "data/modeldb/models/mineru-2.5-pro.json"
+        },
+        "dart": {
+          "level": "open",
+          "basis": "none",
+          "detail": "document reader; coding languages do not apply",
+          "source": "data/modeldb/models/mineru-2.5-pro.json"
+        },
+        "bash": {
+          "level": "open",
+          "basis": "none",
+          "detail": "document reader; coding languages do not apply",
+          "source": "data/modeldb/models/mineru-2.5-pro.json"
+        }
+      },
+      "char_error_pct": 1.0,
+      "strengths": [
+        {
+          "text": "1.0% of characters wrong on 40 German and English test pages, the best of five models tested",
+          "brief": "1.0% characters wrong, best of five",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-20-ocr-model-comparison.md"
+        },
+        {
+          "text": "No content dropped and every invoice field read exactly; best on German text (0.02% of characters wrong)",
+          "brief": "nothing dropped, invoices exact",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-20-ocr-model-comparison.md"
+        },
+        {
+          "text": "Tables come back as HTML and formulas as LaTeX; 1.9 GB on disk, runs on the processor",
+          "brief": "tables, formulas, 1.9 GB",
+          "basis": "vendor",
+          "source": "https://huggingface.co/opendatalab/MinerU2.5-Pro-2605-1.2B"
+        }
+      ],
+      "weaknesses": [
+        {
+          "text": "Writes units such as degree signs as LaTeX, which counted as errors on 2 of 40 pages",
+          "brief": "units as LaTeX",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-20-ocr-model-comparison.md"
+        },
+        {
+          "text": "Tested only on clean synthetic pages: photographs, handwriting and long documents are not measured",
+          "brief": "clean pages only tested",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-20-ocr-model-comparison.md"
+        }
+      ],
+      "rates": [],
+      "license": {
+        "text": "Apache-2.0 with two MinerU project terms (above 100 million monthly users or USD 20 million monthly revenue, and credit for online services); neither applies to a local app",
+        "verified": true,
+        "source": "data/modeldb/models/mineru-2.5-pro.json",
+        "name": "Apache-2.0 (MinerU project terms)",
+        "url": "https://github.com/opendatalab/MinerU/blob/master/LICENSE.md",
+        "text_url": "https://raw.githubusercontent.com/opendatalab/MinerU/2f078fc678dcc1d89e19ac31e826d86845f58a1e/LICENSE.md",
+        "licence_note": "Credit: MinerU by OpenDataLab (Shanghai AI Lab). Free for local use; online services based on it must say so."
       }
     }
   }

@@ -341,6 +341,39 @@ void test_sdpa_and_norm_variants() {
     check(std::isfinite(sw[0]) && std::isfinite(glu_out[0]), "SwiGLU and parallel GLU finite");
 }
 
+// Output channels in blocks of eight plus a tail, dilation and padding: within the float bound of the exact sum,
+// and the same bits for any thread count
+void test_conv1d_blocks() {
+    constexpr int kTb = 40, kCi = 24, kCo = 19, kKb = 5, kDil = 2, kPad = 4;
+    std::vector<float> in(static_cast<size_t>(kTb) * kCi), w(static_cast<size_t>(kCo) * kCi * kKb), b(kCo);
+    for (size_t i = 0; i < in.size(); ++i) in[i] = det_val(static_cast<int>(i) + 3);
+    for (size_t i = 0; i < w.size(); ++i) w[i] = det_val(static_cast<int>(i) + 11);
+    for (int i = 0; i < kCo; ++i) b[static_cast<size_t>(i)] = det_val(i + 5);
+    std::vector<float> o1(static_cast<size_t>(kTb) * kCo), o4(o1.size());
+    conv1d_f32(Conv1dArgs{in.data(), w.data(), b.data(), o1.data(), kTb, kCi, kCo, kKb, 1, kPad, kDil, nullptr, 1});
+    conv1d_f32(Conv1dArgs{in.data(), w.data(), b.data(), o4.data(), kTb, kCi, kCo, kKb, 1, kPad, kDil, nullptr, 4});
+    check(std::memcmp(o1.data(), o4.data(), o1.size() * sizeof(float)) == 0, "Conv1D blocks: threads, same bits");
+    bool within = true;
+    for (int t = 0; t < kTb; ++t) {
+        for (int oc = 0; oc < kCo; ++oc) {
+            double sum = b[static_cast<size_t>(oc)], mag = std::fabs(sum);
+            for (int k = 0; k < kKb; ++k) {
+                const int ti = t + k * kDil - kPad;
+                if (ti < 0 || ti >= kTb) continue;
+                for (int ic = 0; ic < kCi; ++ic) {
+                    const double p = static_cast<double>(in[static_cast<size_t>(ti) * kCi + ic]) *
+                                     w[(static_cast<size_t>(oc) * kCi + ic) * kKb + k];
+                    sum += p;
+                    mag += std::fabs(p);
+                }
+            }
+            const double err = std::fabs(o1[static_cast<size_t>(t) * kCo + oc] - sum);
+            if (err > 2.0 * kKb * kCi * std::ldexp(1.0, -24) * mag) within = false;
+        }
+    }
+    check(within, "Conv1D blocks: within the float bound of the exact result");
+}
+
 void test_audit_edge_cases_and_packed_conv() {
     // CORE-P2-3: NaN / Inf / subnormal 1e-40f in quantize_f32_to_q8 must not cause UB.
     std::vector<float> bad(128, 0.0f);
@@ -376,6 +409,8 @@ void test_audit_edge_cases_and_packed_conv() {
     conv1d_f32(Conv1dArgs{seq.data(), c1_pk.data(), nullptr, o_pk.data(), kT, kC, kC, kK, 1, 1, 1, nullptr, 2, true});
     check(std::memcmp(o_raw.data(), o_pk.data(), o_raw.size() * sizeof(float)) == 0,
           "Pre-packed Conv1D matches unpacked bit-for-bit");
+
+    test_conv1d_blocks();
 
     std::vector<float> dw_w(static_cast<size_t>(kC) * kK);
     for (size_t i = 0; i < dw_w.size(); ++i) dw_w[i] = det_val(static_cast<int>(i) + 19);

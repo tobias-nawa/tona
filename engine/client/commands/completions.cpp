@@ -144,7 +144,7 @@ _tona() {
         config) _arguments '1:action:(get set list)' '--yes[skip confirmation]' '--no-restart[do not restart server]' ;;
         detect) _arguments '--model[model GGUF]:file:_files' '--first[tokens to check]:count:' '--json[JSON output]' '*:file:_files' ;;
         transcribe) _arguments '--model[speech model]:model:' '--language[language code]:lang:' '--format[output format]:format:(text json verbose_json srt vtt)' '--diarize[add speaker labels]' '--max-speakers[speaker cap]:count:' '--out[output file]:file:_files' '--url[server URL]:url:' '1:file:_files' ;;
-        ocr) _arguments '--format[output format]:format:(markdown text json doclang)' '--out[output file]:file:_files' '--model[vision model]:model:' '--url[server URL]:url:' '1:file:_files' ;;
+        ocr) _arguments '--format[output format]:format:(markdown text json)' '--out[output file]:file:_files' '--language[language hint]:code:' '--url[server URL]:url:' '1:file:_files' ;;
         cache) _arguments '1:action:(clear status)' '--json[JSON output]' ;;
         backup) _arguments '1:action:(create verify restore)' '--data-dir[workspace data directory]:dir:_files -/' '--out[destination file or folder]:path:_files' '--passphrase-file[passphrase file]:file:_files' '*:archive:_files' ;;
         update) _arguments '--check[check for updates without installing]' '--yes[skip confirmation]' '--rollback[roll back to previous version]' ;;
@@ -215,9 +215,9 @@ complete -c tona -n "__fish_seen_subcommand_from transcribe" -l diarize -d 'Labe
 complete -c tona -n "__fish_seen_subcommand_from transcribe" -l max-speakers -d 'Maximum speakers (1-8)'
 complete -c tona -n "__fish_seen_subcommand_from transcribe" -l out -d 'Write output to file'
 complete -c tona -n "__fish_seen_subcommand_from transcribe" -l url -d 'Server URL'
-complete -c tona -n "__fish_seen_subcommand_from ocr" -l format -a 'markdown text json doclang' -d 'Output format'
+complete -c tona -n "__fish_seen_subcommand_from ocr" -l format -a 'markdown text json' -d 'Output format'
 complete -c tona -n "__fish_seen_subcommand_from ocr" -l out -d 'Write output to file'
-complete -c tona -n "__fish_seen_subcommand_from ocr" -l model -d 'Vision model id'
+complete -c tona -n "__fish_seen_subcommand_from ocr" -l language -d 'Language hint'
 complete -c tona -n "__fish_seen_subcommand_from ocr" -l url -d 'Server URL'
 complete -c tona -n "__fish_seen_subcommand_from cache" -a 'clear status'
 complete -c tona -n "__fish_seen_subcommand_from cache" -l json -d 'Machine-readable JSON output'
@@ -254,7 +254,7 @@ Register-ArgumentCompleter -Native -CommandName tona -ScriptBlock {
             'config'      { @('get', 'set', 'list', '--yes', '--no-restart') }
             'detect'      { @('--model', '--first', '--json') }
             'transcribe'  { @('--model', '--language', '--format', '--diarize', '--max-speakers', '--out', '--url') }
-            'ocr'         { @('--format', '--out', '--model', '--url') }
+            'ocr'         { @('--format', '--out', '--language', '--url') }
             'cache'       { @('clear', 'status', '--json') }
             'backup'      { @('create', 'verify', 'restore', '--data-dir', '--out', '--passphrase-file') }
             'update'      { @('--check', '--yes', '--rollback') }

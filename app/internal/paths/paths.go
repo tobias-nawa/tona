@@ -102,8 +102,9 @@ func adoptLegacy(old, path string) {
 }
 
 // DefaultKeyFile returns the engine API key path written by `tona setup`, honoring TONA_API_KEY_FILE.
-// Matches installer/core/sys.cpp (LOCALAPPDATA\tona\config on Windows; XDG_CONFIG_HOME or ~/.config/tona on Unix/macOS)
-// with a fileExists fallback to os.UserConfigDir() on macOS and Windows.
+// Matches installer/core/sys.cpp (LOCALAPPDATA\tona\config on Windows; ~/.config/tona on Unix/macOS). A key that an
+// earlier version or a hand-made setup left below XDG_CONFIG_HOME or os.UserConfigDir() is still found, after the
+// installer's folder.
 func DefaultKeyFile() string {
 	return ResolveKeyFile(currentEnv())
 }
@@ -136,11 +137,11 @@ func keyFileCandidates(env Env) []string {
 		}
 		return candidates
 	}
-	if env.XDGConfigHome != "" {
-		candidates = append(candidates, filepath.Join(env.XDGConfigHome, "tona", "api-key"))
-	}
 	if env.Home != "" {
 		candidates = append(candidates, filepath.Join(env.Home, ".config", "tona", "api-key"))
+	}
+	if env.XDGConfigHome != "" {
+		candidates = append(candidates, filepath.Join(env.XDGConfigHome, "tona", "api-key"))
 	}
 	if env.UserConfigDir != "" {
 		candidates = append(candidates, filepath.Join(env.UserConfigDir, "tona", "api-key"))

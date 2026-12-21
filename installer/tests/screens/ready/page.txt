@@ -2,8 +2,11 @@ Tona is ready
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 ✓ Model Inkling 2 Mini · server not started yet
+Inkling 2 Mini starts with the server. Also downloaded: MinerU 2.5 Pro 1.2B,
+Cohere Transcribe 2.0, Nemotron 3 Diarization
 
 What next
+✓ added to PATH in ~/.zshrc, open a new terminal
 tona start              start the server (agents start it themselves)
 tona                    open the control center
 tona status             see the state, also over SSH
@@ -11,11 +14,8 @@ tona api                OpenAI & Anthropic endpoints + API key
 Code with an agent against Tona
 No coding agent found (Claude Code, OpenCode, Junie, Pi). Install one first:
 https://github.com/tobias-nawa/tona/blob/main/docs/use/client.md#coding-agents
-
-✓ added to PATH in ~/.zshrc, open a new terminal
 OpenAI API  http://127.0.0.1:PORT/v1   Anthropic  http://127.0.0.1:PORT
-API key     (saved in ~/.config/tona/api-key)   [k] reveal
-
+API key     tona••••••••cdef   [k] reveal
 
 
 

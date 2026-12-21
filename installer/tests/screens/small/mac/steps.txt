@@ -8,12 +8,12 @@ What setup will do
  4. Download and verify: Inkling 2 Mini · 11.9 GB
  5. Download and verify: Cohere Transcribe 2.0 · 2.4 GB
  6. Download and verify: Nemotron 3 Diarization · 0.1 GB
- 7. Settings for the command tona
- 8. Reminders in the background, from every login (tona-agent)
+ 7. Download and verify: MinerU 2.5 Pro 1.2B · 1.9 GB
+ 8. Settings for the command tona
+ 9. Reminders in the background, from every login (tona-agent)
 
 Then the last page asks about the desktop launcher, the update checks, and
 PATH when it needs a change.
-
 
 
 

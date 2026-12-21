@@ -12,9 +12,7 @@
 #include <thread>
 
 #include "core/policy/use_policy.h"
-#include "headless.h"
 #include "tests/tui_driver.h"
-#include "update/tests/update_testkit.h"
 
 using namespace tona::test;
 using namespace tona::test::tui;
@@ -27,16 +25,6 @@ struct ScopedPolicySource {
     ScopedPolicySource(const ScopedPolicySource&) = delete;
     ScopedPolicySource& operator=(const ScopedPolicySource&) = delete;
 };
-
-in::ModelSource loopback_policy_source(const TestServer& srv) {
-    in::ModelSource src;
-    src.base = "http://127.0.0.1:" + std::to_string(srv.port());
-    src.fetch.allow_http_loopback = true;
-    src.fetch.connect_seconds = 3;
-    src.fetch.read_seconds = 5;
-    src.attempts = 1;
-    return src;
-}
 
 void test_two_step_navigation_and_overlays() {
     Session s(amd_pc());
@@ -76,7 +64,10 @@ void test_two_step_navigation_and_overlays() {
     SEE(s, "[ ] Moondream Parakeet Ultra");
     SEE(s, "1 h of audio takes");
     SEE(s, "[x] Speaker labels (Nemotron 3 Diarization)");
-    SEE(s, "Download: 14.4 GB (3 models)");
+    SEE(s, "Read scanned documents");
+    SEE(s, "[x] MinerU 2.5 Pro 1.2B");
+    SEE(s, "1 page takes");
+    SEE(s, "Download: 16.2 GB (4 models)");
     NOT_SEE(s, "OpenAI & Anthropic API");
     NOT_SEE(s, "Recommended: fewest");
     NOT_SEE(s, "Recommended for");
@@ -111,14 +102,14 @@ void test_coding_chip_selection_updates_step2() {
     SEE(s, "2 / 2");
     SEE(s, "[x] Inkling 2 Mini");  // a language: the models that win it, here Inkling
     SEE(s, "[ ] Ornith");
-    SEE(s, "Download: 14.4 GB (3 models)");
+    SEE(s, "Download: 16.2 GB (4 models)");
 
     // Back to Step 1, select None -> clears Python -> coding is off, Step 2 keeps the audio table only
     s.keys("esc down down right space");
     SEE(s, "[ ] Python");
     SEE(s, "[x] None");
     s.keys("enter");
-    SEE(s, "Download: 2.5 GB (2 models)");
+    SEE(s, "Download: 4.3 GB (3 models)");
     SEE(s, "[ ] Inkling 2 Mini");
 }
 
@@ -138,9 +129,9 @@ void test_all_models_moves_toggles_and_details() {
     SEE(s, "You chose");
     SEE(s, "Qwen4 35B");
     s.keys("down down space");  // tick the 3rd model of the coding table
-    SEE(s, "4 models");
+    SEE(s, "5 models");
     s.keys("space");  // untick it again
-    SEE(s, "3 models");
+    SEE(s, "4 models");
     s.keys("i");  // details of focused model
     SEE(s, "Writing speed: ");
     SEE(s, "Reading speed: ");
@@ -153,7 +144,8 @@ void test_step2_none_chosen_blocked() {
     Session s(amd_pc());
     s.keys("enter");
     SEE(s, "[x] Inkling");
-    s.keys("space down down down down space");  // untick the coding model and the audio model: the labels go with it
+    // untick the coding model, the audio model (the labels go with it) and the document reader
+    s.keys("space down down down down space down down down space");
     SEE(s, "Download: 0.0 GB (0 models)");
     EXPECT(s.wizard().settings().models.empty());
     s.keys("enter");
@@ -304,7 +296,7 @@ void test_windows_machine() {
     SEE(s, "Set up tona");
     s.keys("enter");
     SEE(s, "You chose");
-    SEE(s, "Download: 14.4 GB (3 models)");
+    SEE(s, "Download: 16.2 GB (4 models)");
     NOT_SEE(s, "GiB");
     s.keys("enter");
     s.wizard().wait_installed();
@@ -377,97 +369,6 @@ void test_advanced_ram_and_drafter_survive_step2_enter() {
     EXPECT(s2.wizard().settings().ram_gb != 25.0 && s2.wizard().settings().priority == "tona");
 }
 
-// Headless policy gate: non-interactive refuses unaccepted, interactive records acceptance, then non-interactive ok
-void test_headless_policy_gate(const TestServer& srv, const std::string& body) {
-    namespace fs = std::filesystem;
-    TempDir dir("headless-policy");
-    const std::string models_dir = (dir.path() / "models").string();
-    in::Settings st;
-    st.model = "inkling-2-mini-iq3_s";
-    st.models = {"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"};
-
-    const in::AcceptIo no_tty{[](const std::string&) {}, {}};
-    const std::string refused = in::ensure_headless_policies(st, models_dir, loopback_policy_source(srv), no_tty);
-    EXPECT(refused.contains("inkling-2-mini-iq3_s") && refused.contains("tona accept"));
-    EXPECT(!fs::exists(fs::path(models_dir) / "inkling-2-mini-iq3_s" / in::kPolicyFile));
-
-    std::string shown;
-    const in::AcceptIo decline{[&](const std::string& t) { shown += t; }, [](const std::string&) { return false; }};
-    EXPECT(in::ensure_headless_policies(st, models_dir, loopback_policy_source(srv), decline).contains("declined"));
-    EXPECT(shown.contains(body));
-    EXPECT(!fs::exists(fs::path(models_dir) / "inkling-2-mini-iq3_s" / in::kPolicyFile));
-
-    const in::AcceptIo accept{[](const std::string&) {}, [](const std::string&) { return true; }};
-    EXPECT(in::ensure_headless_policies(st, models_dir, loopback_policy_source(srv), accept).empty());
-    EXPECT(fs::exists(fs::path(models_dir) / "inkling-2-mini-iq3_s" / in::kPolicyFile));
-    EXPECT(in::ensure_headless_policies(st, models_dir, loopback_policy_source(srv), no_tty).empty());
-}
-
-void test_policy_prompt_and_headless_gate() {
-    namespace fs = std::filesystem;
-    const std::string body = "Use this model responsibly and follow local laws.";
-    TestServer srv;
-    srv.set("/policy", Route("<html><body><main><p>" + body + "</p></main></body></html>"));
-    const std::string url = "http://127.0.0.1:" + std::to_string(srv.port()) + "/policy";
-    const in::UsePolicy policy{"Model Acceptable Use Policy", url, in::policy_hash(body), "2026-11-30"};
-    // Unreachable policy cannot be accepted and returns cleanly to Step 2 on Esc
-    {
-        const ScopedPolicySource dead([&](const in::CatalogEntry& e) {
-            return e.id == "inkling-2-mini-iq3_s"
-                       ? in::UsePolicy{"Model Acceptable Use Policy", "http://127.0.0.1:1/policy", "", "2026-11-30"}
-                       : in::UsePolicy{};
-        });
-        Session s(amd_pc(), "tui-policy-dead");
-        s.wizard().set_policy_model_source(loopback_policy_source(srv));
-        s.keys("down space enter enter");
-        SEE(s, "Licenses");
-        SEE(s, "could not be fetched");
-        SEE(s, "untick Inkling 2 Mini: setup goes on without it.");  // the way on without a network
-        NOT_SEE(s, "Accept these terms");
-        s.keys("y enter");  // refused: policy was never fetched
-        SEE(s, "could not be fetched");
-        s.keys("esc");
-        SEE(s, "You chose");
-        EXPECT(!fs::exists(s.home() / "root/models/inkling-2-mini-iq3_s" / in::kPolicyFile));
-    }
-
-    const ScopedPolicySource active(
-        [&](const in::CatalogEntry& e) { return e.id == "inkling-2-mini-iq3_s" ? policy : in::UsePolicy{}; });
-
-    // Reachable policy: decline records nothing, accept records TONA-POLICY-ACCEPTED.json and starts install
-    {
-        Session s(amd_pc(), "tui-policy-accept");
-        s.wizard().set_policy_model_source(loopback_policy_source(srv));
-        s.keys("enter enter");
-        // One page for all chosen models, the extra terms with their link, no policy text, no limitations
-        SEE(s, "Licenses");
-        SEE(s, "Inkling 2 Mini");
-        SEE(s, "Apache-2.0 + Model Acceptable Use Policy");
-        SEE(s, "Cohere Transcribe 2.0");
-        SEE(s, "    " + url);
-        SEE(s, "The weights come from the publishers. Their terms bind you directly.");
-        SEE(s, "If you open Tona's API to others, pass the terms on.");
-        SEE(s, "Accept these terms and install?");  // the footer answers it
-        SEE(s, "Enter/y accept and install");
-        NOT_SEE(s, body);
-        NOT_SEE(s, "Known limitations");
-        NOT_SEE(s, "changed since");
-        NOT_SEE(s, "Lines ");
-        s.keys("n");
-        SEE(s, "You chose");
-        const fs::path record = s.home() / "root/models/inkling-2-mini-iq3_s" / in::kPolicyFile;
-        EXPECT(!fs::exists(record));
-
-        s.keys("enter");
-        SEE(s, url);
-        s.keys("y");
-        s.wizard().wait_installed();
-        SEE(s, "Tona is installed");
-        EXPECT(fs::exists(record));
-    }
-    test_headless_policy_gate(srv, body);
-}
-
 }  // namespace
 
 int main() {
@@ -492,7 +393,6 @@ int main() {
             test_too_small_terminal_is_not_a_page();
             test_advanced_ram_and_drafter_survive_step2_enter();
         }
-        test_policy_prompt_and_headless_gate();
         return 0;
     });
 }

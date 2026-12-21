@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "core/policy/use_policy.h"
 
+#include <cerrno>
 #include <chrono>
 #include <cstring>
 #include <ctime>
@@ -302,9 +303,13 @@ std::string record_acceptance(const CatalogEntry& e, const UsePolicy& p, const P
                     {"model", e.id},
                     {"repo", e.repo},
                     {"revision", e.revision}};
+    errno = 0;
     std::ofstream out(dir / kPolicyFile, std::ios::binary | std::ios::trunc);
     out << j.dump(2) << "\n";
-    return out ? "" : (dir / kPolicyFile).string() + ": cannot write";
+    out.flush();
+    if (out) return "";
+    const std::string why = errno != 0 ? std::string(": ") + std::strerror(errno) : "";
+    return (dir / kPolicyFile).string() + ": cannot write" + why;
 }
 
 std::string policy_gate(const CatalogEntry& e, const UsePolicy& p, const std::string& models_dir,

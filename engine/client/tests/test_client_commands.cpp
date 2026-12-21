@@ -17,6 +17,7 @@
 #include "core/policy/use_policy.h"
 #include "core/port.h"
 #include "core/sys.h"
+#include "offer/offer.h"
 
 using namespace tona::client;
 using namespace tona::test;
@@ -147,16 +148,17 @@ void test_models_rm() {
     EXPECT(r.run({"models", "rm", "coder-iq1_m", "--yes"}) == kExitFailed && has(r.err.str(), "in use"));
 }
 
-// A task without a model is announced with its note, never an empty list (the real offer data)
+// A task without a model is announced with its note, never an empty list (the real tasks plus one that is coming)
 void test_coming_tasks() {
+    const tona::offer::ScopedTaskFixture fixture(tona::test::tasks_with_a_coming_one());
     {
         Rig r("cmd-coming");
         r.svc.offer = [] { return build_offer(nullptr); };
-        EXPECT(r.run({"models", "--task", "documents"}) == kExitOk && has(r.out.str(), "coming"));
-        EXPECT(r.run({"models", "--task", "documents", "--json"}) == kExitOk);
+        EXPECT(r.run({"models", "--task", "speech"}) == kExitOk && has(r.out.str(), "coming"));
+        EXPECT(r.run({"models", "--task", "speech", "--json"}) == kExitOk);
         const nlohmann::json j = nlohmann::json::parse(r.out.str());
         EXPECT(j.size() == 1 && j[0]["status"] == "coming" && j[0]["state"] == "coming" &&
-               j[0]["tasks"][0] == "documents");
+               j[0]["tasks"][0] == "speech");
         EXPECT(!j[0]["coming_note"].get<std::string>().empty());
         EXPECT(has(j[0]["coming_note"].get<std::string>(), "coming"));
     }

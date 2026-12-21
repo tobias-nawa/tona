@@ -202,6 +202,7 @@ void read_limit(const Values& v, const char* key, double& out) {
 void read_page_choices(const Values& v, Settings& s) {
     if (v.contains("TONA_MODELS")) s.models = split_list(v.at("TONA_MODELS"));
     if (v.contains("TONA_LANGS")) s.languages = split_list(v.at("TONA_LANGS")), s.languages_known = true;
+    if (v.contains("TONA_DOCUMENTS")) s.documents_known = true;
     if (v.contains("TONA_KNOWLEDGE_LANGS")) s.knowledge_languages = split_list(v.at("TONA_KNOWLEDGE_LANGS"));
     if (v.contains("TONA_USE")) s.use = v.at("TONA_USE");
     if (v.contains("TONA_PRIORITY")) s.priority = v.at("TONA_PRIORITY");
@@ -312,12 +313,14 @@ std::string render(const Settings& s, const std::string& repo) {
     kv("TONA_PROMPT_CACHE_GB", std::format("{:g}", s.prompt_cache_gb));
     kv("TONA_MODELS", join_list(models_of(s)));
     kv("TONA_LANGS", join_list(s.languages));
+    kv("TONA_DOCUMENTS", documents_chosen(s) ? "on" : "off");
     if (!s.knowledge_languages.empty()) kv("TONA_KNOWLEDGE_LANGS", join_list(s.knowledge_languages));
     kv("TONA_USE", s.use);
     kv("TONA_PRIORITY", s.priority);
-    if (!s.backend.empty()) kv("TONA_BACKEND", s.backend);
-    if (!s.models_dir.empty()) kv("TONA_MODELS_DIR", generic(s.models_dir));
-    if (!s.cache_dir.empty()) kv("TONA_CACHE_DIR", generic(s.cache_dir));
+    for (const auto& [key, value] : {std::pair{"TONA_BACKEND", s.backend},
+                                     {"TONA_MODELS_DIR", generic(s.models_dir)},
+                                     {"TONA_CACHE_DIR", generic(s.cache_dir)}})
+        if (!value.empty()) kv(key, value);
     return o;
 }
 
@@ -444,6 +447,24 @@ std::string models_dir_conflict(const std::string& root, const std::string& mode
         return "the models folder " + models_dir + " is the install folder " + root + " or contains it";
     if (path_within(m, r / "app")) return "the models folder " + models_dir + " is inside the app data folder";
     return {};
+}
+
+std::string models_dir_problem(const std::string& root, const std::string& models_dir) {
+    if (models_dir.empty()) return "Type the folder for the models.";
+    if (std::string bad = models_dir_conflict(root, models_dir); !bad.empty()) return bad;
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    // The folder is made by the download: what has to be there and writable is its nearest existing parent
+    fs::path at = weak_norm(models_dir);
+    while (!at.empty() && !fs::exists(at, ec) && at.has_parent_path() && at.parent_path() != at) at = at.parent_path();
+    if (!fs::exists(at, ec)) return "Tona cannot reach " + models_dir + ".";
+    if (!fs::is_directory(at, ec)) return "This is a file, not a folder: " + at.string();
+#ifdef _WIN32
+    const bool writable = (fs::status(at, ec).permissions() & fs::perms::owner_write) != fs::perms::none;
+#else
+    const bool writable = ::access(at.c_str(), W_OK | X_OK) == 0;
+#endif
+    return writable ? std::string{} : "Tona cannot write to " + at.string() + ".";
 }
 
 }  // namespace tona::install

@@ -18,8 +18,11 @@
 #include "base/io/httplib_include.h"
 #include "base/json_safe.h"
 #include "client/commands/help.h"
-#include "client/commands/ocr_doclang.h"
+#include "client/commands/ocr_blocks.h"
+#include "client/commands/ocr_input.h"
+#include "client/commands/ocr_markdown.h"
 #include "client/commands/ocr_parse_proc.h"
+#include "client/commands/ocr_table_join.h"
 #include "client/views/term.h"
 #include "core/sys.h"
 #include "third_party/nlohmann/json.hpp"
@@ -37,40 +40,44 @@ constexpr size_t kMaxPageImageB64 = 3ULL << 20;      // matches parseclient::max
 constexpr size_t kMaxOcrResponseBytes = 16ULL << 20;
 constexpr int kPdfRenderMaxDim = 1600;  // matches parseclient::DefaultRenderDim
 constexpr int kMaxPdfPages = 2000;
-// Exact Granite Docling V2 page-to-DocLang instruction (app/internal/documents/ocr.go).
-constexpr const char* kGraniteDoclingPrompt = "Convert this page to docling.";
-
 struct OcrOptions {
     std::string file;
     std::string format = "markdown";
     std::string out_path;
-    std::string model;
+    std::string language;
     std::string url;
 };
 
+// One page as POST /v1/ocr answers it (data/contracts/schemas/ocr.schema.json)
 struct PageResult {
     int page = 1;
-    std::string doclang;
+    int width = 0;
+    int height = 0;
     std::string markdown;
-    std::string text;
+    std::string text;  // the blocks as plain text
+    json blocks = json::array();
 };
 
-bool valid_format(const std::string& f) { return f == "markdown" || f == "text" || f == "json" || f == "doclang"; }
+bool valid_format(const std::string& f) { return f == "markdown" || f == "text" || f == "json"; }
 
 bool parse_value_opt(const std::vector<std::string>& args, size_t& i, OcrOptions& o, std::string& err) {
     const std::string& flag = args[i];
     if (i + 1 >= args.size()) return err = "missing value for " + flag, false;
     const std::string& val = args[++i];
     if (flag == "--format") {
+        if (val == "doclang") {
+            err = "the doclang format is gone: --format json carries the blocks of every page";
+            return false;
+        }
         if (!valid_format(val)) {
-            err = "unknown format '" + val + "' (expected: markdown, text, json, doclang)";
+            err = "unknown format '" + val + "' (expected: markdown, text, json)";
             return false;
         }
         o.format = val;
     } else if (flag == "--out" || flag == "-o") {
         o.out_path = val;
-    } else if (flag == "--model") {
-        o.model = val;
+    } else if (flag == "--language") {
+        o.language = val;
     } else if (flag == "--url") {
         o.url = val;
     } else {
@@ -150,8 +157,6 @@ std::string format_http_error(const std::string& body, int status) {
         // A server's text is untrusted: an escape sequence in it would reach the terminal (clipboard, screen rewrite)
         if (read_json_string(j["error"], "message", server_msg)) msg = top::sanitize_terminal_text(server_msg);
     }
-    if (status == 400 || status == 501 || status == 503)
-        msg += " (ensure a vision/OCR model such as granite-docling is loaded)";
     return msg;
 }
 
@@ -159,7 +164,7 @@ struct OcrClientCtx {
     httplib::Client& cli;
     const httplib::Headers& headers;
     std::string base_url;
-    std::string model;
+    std::string language;
 };
 
 struct PageInput {
@@ -167,33 +172,38 @@ struct PageInput {
     std::string base64;
 };
 
-bool parse_ocr_response(const std::string& body, std::string& raw_out, std::string& used_model, std::string& err) {
-    const json resp = tona::safe_json_parse(body);
-    if (!resp.is_object() || !resp.contains("choices") || !resp["choices"].is_array() || resp["choices"].empty()) {
-        err = "unexpected server response (missing choices)";
+bool valid_block(const json& b) {
+    if (!b.is_object()) return false;
+    const auto bbox = b.find("bbox");
+    if (bbox == b.end() || !bbox->is_array() || bbox->size() != 4 ||
+        !std::ranges::all_of(*bbox, [](const json& v) { return v.is_number(); }))
         return false;
-    }
-    const json& first = resp["choices"][0];
-    if (!first.is_object() || !first.contains("message") || !first["message"].is_object() ||
-        !read_json_string(first["message"], "content", raw_out)) {
-        err = "unexpected server response (missing message content)";
-        return false;
-    }
-    read_json_string(resp, "model", used_model);
+    for (const char* key : {"type", "content"})
+        if (!b.contains(key) || !b[key].is_string()) return false;
     return true;
 }
 
-int post_ocr_page(const OcrClientCtx& ctx, const PageInput& page, std::string& raw_out, std::string& used_model,
-                  std::string& err) {
-    const std::string data_uri = "data:" + page.mime + ";base64," + page.base64;
-    json body = {
-        {"messages", json::array({{{"role", "user"},
-                                   {"content", json::array({{{"type", "image_url"}, {"image_url", {{"url", data_uri}}}},
-                                                            {{"type", "text"}, {"text", kGraniteDoclingPrompt}}})}}})},
-        {"temperature", 0.0},
-        {"stream", false}};
-    if (!ctx.model.empty()) body["model"] = ctx.model;
-    const auto res = ctx.cli.Post("/v1/chat/completions", ctx.headers, body.dump(), "application/json");
+// The answer of POST /v1/ocr for one page: the model, the size of the page, its Markdown and its blocks
+bool parse_ocr_response(const std::string& body, PageResult& page, std::string& used_model, std::string& err) {
+    const json resp = tona::safe_json_parse(body);
+    if (!resp.is_object() || !read_json_string(resp, "markdown", page.markdown) || !resp.contains("blocks") ||
+        !resp["blocks"].is_array() || !std::ranges::all_of(resp["blocks"], valid_block)) {
+        err = "unexpected server response (not the answer of /v1/ocr)";
+        return false;
+    }
+    read_json_string(resp, "model", used_model);
+    read_json_int(resp, "width", page.width);
+    read_json_int(resp, "height", page.height);
+    page.blocks = resp["blocks"];
+    page.text = blocks_to_text(page.blocks);
+    return true;
+}
+
+int post_ocr_page(const OcrClientCtx& ctx, const PageInput& page, int page_num, PageResult& result,
+                  std::string& used_model, std::string& err) {
+    json body = {{"image", "data:" + page.mime + ";base64," + page.base64}, {"page", page_num}};
+    if (!ctx.language.empty()) body["language"] = ctx.language;
+    const auto res = ctx.cli.Post("/v1/ocr", ctx.headers, body.dump(), "application/json");
     if (!res) {
         if (res.error() == httplib::Error::ExceedMaxPayloadSize) {
             err = "server response exceeded 16 MiB limit";
@@ -211,7 +221,8 @@ int post_ocr_page(const OcrClientCtx& ctx, const PageInput& page, std::string& r
         err = format_http_error(res->body, res->status);
         return kExitFailed;
     }
-    return parse_ocr_response(res->body, raw_out, used_model, err) ? kExitOk : kExitFailed;
+    result.page = page_num;
+    return parse_ocr_response(res->body, result, used_model, err) ? kExitOk : kExitFailed;
 }
 
 bool is_valid_base64(std::string_view s) {
@@ -325,23 +336,35 @@ bool fetch_page(PageSource& src, int page_num, PageInput& page, std::string& err
     return true;
 }
 
+// A table cut by the page edge joins the table before it in every format, as it does in tona-app
+void join_continued_tables(std::vector<PageResult>& pages) {
+    for (size_t i = 1; i < pages.size(); ++i) {
+        const TableJoin join = join_continued_table(pages[i - 1].blocks, pages[i].blocks);
+        if (!join.joined) continue;
+        pages[i - 1].markdown = blocks_to_markdown(pages[i - 1].blocks);
+        pages[i].markdown = blocks_to_markdown(pages[i].blocks);
+        pages[i - 1].text = blocks_to_text(pages[i - 1].blocks);
+        pages[i].text = blocks_to_text(pages[i].blocks);
+    }
+}
+
 std::string format_output(const OcrOptions& o, const std::string& model, const std::vector<PageResult>& pages) {
     if (o.format == "json") {
         json arr = json::array();
         for (const PageResult& p : pages)
-            arr.push_back({{"page", p.page}, {"markdown", p.markdown}, {"text", p.text}, {"doclang", p.doclang}});
+            arr.push_back({{"page", p.page},
+                           {"width", p.width},
+                           {"height", p.height},
+                           {"markdown", p.markdown},
+                           {"text", p.text},
+                           {"blocks", p.blocks}});
         json doc = {{"file", o.file}, {"model", model}, {"format", o.format}, {"pages", arr}};
         return doc.dump(2) + "\n";
     }
     std::string out;
     for (size_t i = 0; i < pages.size(); ++i) {
-        if (i > 0) out += (o.format == "markdown" ? "\n\n---\n\n" : o.format == "text" ? "\n\n" : "\n");
-        if (o.format == "doclang")
-            out += pages[i].doclang;
-        else if (o.format == "text")
-            out += pages[i].text;
-        else
-            out += pages[i].markdown;
+        if (i > 0) out += o.format == "markdown" ? "\n\n---\n\n" : "\n\n";
+        out += o.format == "text" ? pages[i].text : pages[i].markdown;
     }
     if (!out.empty() && out.back() != '\n') out.push_back('\n');
     return out;
@@ -420,20 +443,19 @@ int run_ocr(const std::vector<std::string>& args, const Env& env, Io& io) {
     httplib::Headers headers;
     if (const std::string key = load_api_key_for_url(env, base_url); !key.empty())
         headers.emplace("Authorization", "Bearer " + key);
-    const OcrClientCtx ctx{cli, headers, base_url, o.model};
+    const OcrClientCtx ctx{cli, headers, base_url, o.language};
 
     std::vector<PageResult> results;
-    std::string used_model = o.model;
+    std::string used_model;
     for (int page_num = 1; page_num <= source.count; ++page_num) {
         PageInput page;
         if (!fetch_page(source, page_num, page, err)) return *io.err << "tona ocr: " << err << "\n", kExitFailed;
-        std::string raw_out;
-        const int rc = post_ocr_page(ctx, page, raw_out, used_model, err);
+        PageResult result;
+        const int rc = post_ocr_page(ctx, page, page_num, result, used_model, err);
         if (rc != kExitOk) return *io.err << "tona ocr: " << err << "\n", rc;
-        OcrPageText conv;
-        if (o.format != "doclang") conv = convert_doclang(raw_out);
-        results.push_back({page_num, std::move(raw_out), std::move(conv.markdown), std::move(conv.text)});
+        results.push_back(std::move(result));
     }
+    join_continued_tables(results);
     if (!write_ocr_output(o.out_path, format_output(o, used_model, results), io, err))
         return *io.err << "tona ocr: " << err << "\n", kExitFailed;
     return kExitOk;

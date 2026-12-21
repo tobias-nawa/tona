@@ -1,0 +1,1105 @@
+{
+  "version": 1,
+  "description": "Join of a table that continues on the next page. Input: two pages of blocks in the shape of POST /v1/ocr (bbox as fractions of the page). Expected: whether the second table joined the first, the rows (cell texts) of the table that ends the first page, and the block types left on the second page. Checked by app/internal/documents/ocr_table_join_test.go and engine/client/tests/test_client_ocr_join.cpp.",
+  "cases": [
+    {
+      "name": "continued_repeated_header",
+      "description": "A table cut by the page edge continues with its header row repeated; the header is kept once.",
+      "pages": [
+        [
+          {
+            "type": "paragraph_title",
+            "bbox": [
+              0.1,
+              0.1,
+              0.6,
+              0.15
+            ],
+            "angle": 0,
+            "content": "Parts list"
+          },
+          {
+            "type": "table",
+            "bbox": [
+              0.1,
+              0.2,
+              0.9,
+              0.9
+            ],
+            "angle": 0,
+            "content": "<table><tr><th>Item</th><th>Qty</th><th>Price</th></tr><tr><td>Bolt</td><td>10</td><td>2.00</td></tr><tr><td>Nut</td><td>20</td><td>1.00</td></tr></table>"
+          },
+          {
+            "type": "page_number",
+            "bbox": [
+              0.48,
+              0.95,
+              0.52,
+              0.97
+            ],
+            "angle": 0,
+            "content": "1"
+          },
+          {
+            "type": "footer",
+            "bbox": [
+              0.1,
+              0.96,
+              0.9,
+              0.98
+            ],
+            "angle": 0,
+            "content": "Company"
+          }
+        ],
+        [
+          {
+            "type": "header",
+            "bbox": [
+              0.1,
+              0.01,
+              0.9,
+              0.03
+            ],
+            "angle": 0,
+            "content": "Company"
+          },
+          {
+            "type": "table_caption",
+            "bbox": [
+              0.1,
+              0.04,
+              0.5,
+              0.07
+            ],
+            "angle": 0,
+            "content": "Table 1 continued"
+          },
+          {
+            "type": "table",
+            "bbox": [
+              0.1,
+              0.08,
+              0.9,
+              0.4
+            ],
+            "angle": 0,
+            "content": "<table><tr><th>Item</th><th>Qty</th><th>Price</th></tr><tr><td>Screw</td><td>5</td><td>3.00</td></tr><tr><td>Washer</td><td>8</td><td>0.50</td></tr>"
+          },
+          {
+            "type": "text",
+            "bbox": [
+              0.1,
+              0.5,
+              0.9,
+              0.55
+            ],
+            "angle": 0,
+            "content": "Total on the next page."
+          }
+        ]
+      ],
+      "expected": {
+        "joined": true,
+        "first_page_table_rows": [
+          [
+            "Item",
+            "Qty",
+            "Price"
+          ],
+          [
+            "Bolt",
+            "10",
+            "2.00"
+          ],
+          [
+            "Nut",
+            "20",
+            "1.00"
+          ],
+          [
+            "Screw",
+            "5",
+            "3.00"
+          ],
+          [
+            "Washer",
+            "8",
+            "0.50"
+          ]
+        ],
+        "second_page_types": [
+          "header",
+          "table_caption",
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "continued_without_header",
+      "description": "The next page starts straight with data rows; nothing is dropped.",
+      "pages": [
+        [
+          {
+            "type": "paragraph_title",
+            "bbox": [
+              0.1,
+              0.1,
+              0.6,
+              0.15
+            ],
+            "angle": 0,
+            "content": "Parts list"
+          },
+          {
+            "type": "table",
+            "bbox": [
+              0.1,
+              0.2,
+              0.9,
+              0.9
+            ],
+            "angle": 0,
+            "content": "<table><tr><th>Item</th><th>Qty</th><th>Price</th></tr><tr><td>Bolt</td><td>10</td><td>2.00</td></tr><tr><td>Nut</td><td>20</td><td>1.00</td></tr></table>"
+          },
+          {
+            "type": "page_number",
+            "bbox": [
+              0.48,
+              0.95,
+              0.52,
+              0.97
+            ],
+            "angle": 0,
+            "content": "1"
+          },
+          {
+            "type": "footer",
+            "bbox": [
+              0.1,
+              0.96,
+              0.9,
+              0.98
+            ],
+            "angle": 0,
+            "content": "Company"
+          }
+        ],
+        [
+          {
+            "type": "header",
+            "bbox": [
+              0.1,
+              0.01,
+              0.9,
+              0.03
+            ],
+            "angle": 0,
+            "content": "Company"
+          },
+          {
+            "type": "table_caption",
+            "bbox": [
+              0.1,
+              0.04,
+              0.5,
+              0.07
+            ],
+            "angle": 0,
+            "content": "Table 1 continued"
+          },
+          {
+            "type": "table",
+            "bbox": [
+              0.1,
+              0.08,
+              0.9,
+              0.4
+            ],
+            "angle": 0,
+            "content": "<table><tr><td>Screw</td><td>5</td><td>3.00</td></tr><tr><td>Washer</td><td>8</td><td>0.50</td></tr>"
+          },
+          {
+            "type": "text",
+            "bbox": [
+              0.1,
+              0.5,
+              0.9,
+              0.55
+            ],
+            "angle": 0,
+            "content": "Total on the next page."
+          }
+        ]
+      ],
+      "expected": {
+        "joined": true,
+        "first_page_table_rows": [
+          [
+            "Item",
+            "Qty",
+            "Price"
+          ],
+          [
+            "Bolt",
+            "10",
+            "2.00"
+          ],
+          [
+            "Nut",
+            "20",
+            "1.00"
+          ],
+          [
+            "Screw",
+            "5",
+            "3.00"
+          ],
+          [
+            "Washer",
+            "8",
+            "0.50"
+          ]
+        ],
+        "second_page_types": [
+          "header",
+          "table_caption",
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "other_column_count",
+      "description": "The table on the next page has two columns, so it is another table.",
+      "pages": [
+        [
+          {
+            "type": "paragraph_title",
+            "bbox": [
+              0.1,
+              0.1,
+              0.6,
+              0.15
+            ],
+            "angle": 0,
+            "content": "Parts list"
+          },
+          {
+            "type": "table",
+            "bbox": [
+              0.1,
+              0.2,
+              0.9,
+              0.9
+            ],
+            "angle": 0,
+            "content": "<table><tr><th>Item</th><th>Qty</th><th>Price</th></tr><tr><td>Bolt</td><td>10</td><td>2.00</td></tr><tr><td>Nut</td><td>20</td><td>1.00</td></tr></table>"
+          },
+          {
+            "type": "page_number",
+            "bbox": [
+              0.48,
+              0.95,
+              0.52,
+              0.97
+            ],
+            "angle": 0,
+            "content": "1"
+          },
+          {
+            "type": "footer",
+            "bbox": [
+              0.1,
+              0.96,
+              0.9,
+              0.98
+            ],
+            "angle": 0,
+            "content": "Company"
+          }
+        ],
+        [
+          {
+            "type": "header",
+            "bbox": [
+              0.1,
+              0.01,
+              0.9,
+              0.03
+            ],
+            "angle": 0,
+            "content": "Company"
+          },
+          {
+            "type": "table_caption",
+            "bbox": [
+              0.1,
+              0.04,
+              0.5,
+              0.07
+            ],
+            "angle": 0,
+            "content": "Table 1 continued"
+          },
+          {
+            "type": "table",
+            "bbox": [
+              0.1,
+              0.08,
+              0.9,
+              0.4
+            ],
+            "angle": 0,
+            "content": "<table><tr><th>Name</th><th>Date</th></tr><tr><td>A</td><td>B</td></tr></table>"
+          },
+          {
+            "type": "text",
+            "bbox": [
+              0.1,
+              0.5,
+              0.9,
+              0.55
+            ],
+            "angle": 0,
+            "content": "Total on the next page."
+          }
+        ]
+      ],
+      "expected": {
+        "joined": false,
+        "first_page_table_rows": [
+          [
+            "Item",
+            "Qty",
+            "Price"
+          ],
+          [
+            "Bolt",
+            "10",
+            "2.00"
+          ],
+          [
+            "Nut",
+            "20",
+            "1.00"
+          ]
+        ],
+        "second_page_types": [
+          "header",
+          "table_caption",
+          "table",
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "other_width",
+      "description": "The table on the next page is much narrower than the first.",
+      "pages": [
+        [
+          {
+            "type": "paragraph_title",
+            "bbox": [
+              0.1,
+              0.1,
+              0.6,
+              0.15
+            ],
+            "angle": 0,
+            "content": "Parts list"
+          },
+          {
+            "type": "table",
+            "bbox": [
+              0.1,
+              0.2,
+              0.9,
+              0.9
+            ],
+            "angle": 0,
+            "content": "<table><tr><th>Item</th><th>Qty</th><th>Price</th></tr><tr><td>Bolt</td><td>10</td><td>2.00</td></tr><tr><td>Nut</td><td>20</td><td>1.00</td></tr></table>"
+          },
+          {
+            "type": "page_number",
+            "bbox": [
+              0.48,
+              0.95,
+              0.52,
+              0.97
+            ],
+            "angle": 0,
+            "content": "1"
+          },
+          {
+            "type": "footer",
+            "bbox": [
+              0.1,
+              0.96,
+              0.9,
+              0.98
+            ],
+            "angle": 0,
+            "content": "Company"
+          }
+        ],
+        [
+          {
+            "type": "header",
+            "bbox": [
+              0.1,
+              0.01,
+              0.9,
+              0.03
+            ],
+            "angle": 0,
+            "content": "Company"
+          },
+          {
+            "type": "table_caption",
+            "bbox": [
+              0.1,
+              0.04,
+              0.5,
+              0.07
+            ],
+            "angle": 0,
+            "content": "Table 1 continued"
+          },
+          {
+            "type": "table",
+            "bbox": [
+              0.1,
+              0.08,
+              0.4,
+              0.4
+            ],
+            "angle": 0,
+            "content": "<table><tr><th>Item</th><th>Qty</th><th>Price</th></tr><tr><td>Screw</td><td>5</td><td>3.00</td></tr><tr><td>Washer</td><td>8</td><td>0.50</td></tr>"
+          },
+          {
+            "type": "text",
+            "bbox": [
+              0.1,
+              0.5,
+              0.9,
+              0.55
+            ],
+            "angle": 0,
+            "content": "Total on the next page."
+          }
+        ]
+      ],
+      "expected": {
+        "joined": false,
+        "first_page_table_rows": [
+          [
+            "Item",
+            "Qty",
+            "Price"
+          ],
+          [
+            "Bolt",
+            "10",
+            "2.00"
+          ],
+          [
+            "Nut",
+            "20",
+            "1.00"
+          ]
+        ],
+        "second_page_types": [
+          "header",
+          "table_caption",
+          "table",
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "second_starts_low",
+      "description": "The second table starts in the lower half of its page.",
+      "pages": [
+        [
+          {
+            "type": "paragraph_title",
+            "bbox": [
+              0.1,
+              0.1,
+              0.6,
+              0.15
+            ],
+            "angle": 0,
+            "content": "Parts list"
+          },
+          {
+            "type": "table",
+            "bbox": [
+              0.1,
+              0.2,
+              0.9,
+              0.9
+            ],
+            "angle": 0,
+            "content": "<table><tr><th>Item</th><th>Qty</th><th>Price</th></tr><tr><td>Bolt</td><td>10</td><td>2.00</td></tr><tr><td>Nut</td><td>20</td><td>1.00</td></tr></table>"
+          },
+          {
+            "type": "page_number",
+            "bbox": [
+              0.48,
+              0.95,
+              0.52,
+              0.97
+            ],
+            "angle": 0,
+            "content": "1"
+          },
+          {
+            "type": "footer",
+            "bbox": [
+              0.1,
+              0.96,
+              0.9,
+              0.98
+            ],
+            "angle": 0,
+            "content": "Company"
+          }
+        ],
+        [
+          {
+            "type": "header",
+            "bbox": [
+              0.1,
+              0.01,
+              0.9,
+              0.03
+            ],
+            "angle": 0,
+            "content": "Company"
+          },
+          {
+            "type": "table_caption",
+            "bbox": [
+              0.1,
+              0.04,
+              0.5,
+              0.07
+            ],
+            "angle": 0,
+            "content": "Table 1 continued"
+          },
+          {
+            "type": "table",
+            "bbox": [
+              0.1,
+              0.6,
+              0.9,
+              0.9
+            ],
+            "angle": 0,
+            "content": "<table><tr><th>Item</th><th>Qty</th><th>Price</th></tr><tr><td>Screw</td><td>5</td><td>3.00</td></tr><tr><td>Washer</td><td>8</td><td>0.50</td></tr>"
+          },
+          {
+            "type": "text",
+            "bbox": [
+              0.1,
+              0.5,
+              0.9,
+              0.55
+            ],
+            "angle": 0,
+            "content": "Total on the next page."
+          }
+        ]
+      ],
+      "expected": {
+        "joined": false,
+        "first_page_table_rows": [
+          [
+            "Item",
+            "Qty",
+            "Price"
+          ],
+          [
+            "Bolt",
+            "10",
+            "2.00"
+          ],
+          [
+            "Nut",
+            "20",
+            "1.00"
+          ]
+        ],
+        "second_page_types": [
+          "header",
+          "table_caption",
+          "table",
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "first_ends_high",
+      "description": "The first table ends high on its page.",
+      "pages": [
+        [
+          {
+            "type": "paragraph_title",
+            "bbox": [
+              0.1,
+              0.1,
+              0.6,
+              0.15
+            ],
+            "angle": 0,
+            "content": "Parts list"
+          },
+          {
+            "type": "table",
+            "bbox": [
+              0.1,
+              0.2,
+              0.9,
+              0.3
+            ],
+            "angle": 0,
+            "content": "<table><tr><th>Item</th><th>Qty</th><th>Price</th></tr><tr><td>Bolt</td><td>10</td><td>2.00</td></tr><tr><td>Nut</td><td>20</td><td>1.00</td></tr></table>"
+          },
+          {
+            "type": "page_number",
+            "bbox": [
+              0.48,
+              0.95,
+              0.52,
+              0.97
+            ],
+            "angle": 0,
+            "content": "1"
+          },
+          {
+            "type": "footer",
+            "bbox": [
+              0.1,
+              0.96,
+              0.9,
+              0.98
+            ],
+            "angle": 0,
+            "content": "Company"
+          }
+        ],
+        [
+          {
+            "type": "header",
+            "bbox": [
+              0.1,
+              0.01,
+              0.9,
+              0.03
+            ],
+            "angle": 0,
+            "content": "Company"
+          },
+          {
+            "type": "table_caption",
+            "bbox": [
+              0.1,
+              0.04,
+              0.5,
+              0.07
+            ],
+            "angle": 0,
+            "content": "Table 1 continued"
+          },
+          {
+            "type": "table",
+            "bbox": [
+              0.1,
+              0.08,
+              0.9,
+              0.4
+            ],
+            "angle": 0,
+            "content": "<table><tr><th>Item</th><th>Qty</th><th>Price</th></tr><tr><td>Screw</td><td>5</td><td>3.00</td></tr><tr><td>Washer</td><td>8</td><td>0.50</td></tr>"
+          },
+          {
+            "type": "text",
+            "bbox": [
+              0.1,
+              0.5,
+              0.9,
+              0.55
+            ],
+            "angle": 0,
+            "content": "Total on the next page."
+          }
+        ]
+      ],
+      "expected": {
+        "joined": false,
+        "first_page_table_rows": [
+          [
+            "Item",
+            "Qty",
+            "Price"
+          ],
+          [
+            "Bolt",
+            "10",
+            "2.00"
+          ],
+          [
+            "Nut",
+            "20",
+            "1.00"
+          ]
+        ],
+        "second_page_types": [
+          "header",
+          "table_caption",
+          "table",
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "text_after_first_table",
+      "description": "A paragraph follows the first table, so it does not end its page.",
+      "pages": [
+        [
+          {
+            "type": "paragraph_title",
+            "bbox": [
+              0.1,
+              0.1,
+              0.6,
+              0.15
+            ],
+            "angle": 0,
+            "content": "Parts list"
+          },
+          {
+            "type": "table",
+            "bbox": [
+              0.1,
+              0.2,
+              0.9,
+              0.9
+            ],
+            "angle": 0,
+            "content": "<table><tr><th>Item</th><th>Qty</th><th>Price</th></tr><tr><td>Bolt</td><td>10</td><td>2.00</td></tr><tr><td>Nut</td><td>20</td><td>1.00</td></tr></table>"
+          },
+          {
+            "type": "text",
+            "bbox": [
+              0.1,
+              0.92,
+              0.9,
+              0.95
+            ],
+            "angle": 0,
+            "content": "A paragraph after the table."
+          }
+        ],
+        [
+          {
+            "type": "header",
+            "bbox": [
+              0.1,
+              0.01,
+              0.9,
+              0.03
+            ],
+            "angle": 0,
+            "content": "Company"
+          },
+          {
+            "type": "table_caption",
+            "bbox": [
+              0.1,
+              0.04,
+              0.5,
+              0.07
+            ],
+            "angle": 0,
+            "content": "Table 1 continued"
+          },
+          {
+            "type": "table",
+            "bbox": [
+              0.1,
+              0.08,
+              0.9,
+              0.4
+            ],
+            "angle": 0,
+            "content": "<table><tr><th>Item</th><th>Qty</th><th>Price</th></tr><tr><td>Screw</td><td>5</td><td>3.00</td></tr><tr><td>Washer</td><td>8</td><td>0.50</td></tr>"
+          },
+          {
+            "type": "text",
+            "bbox": [
+              0.1,
+              0.5,
+              0.9,
+              0.55
+            ],
+            "angle": 0,
+            "content": "Total on the next page."
+          }
+        ]
+      ],
+      "expected": {
+        "joined": false,
+        "first_page_table_rows": [
+          [
+            "Item",
+            "Qty",
+            "Price"
+          ],
+          [
+            "Bolt",
+            "10",
+            "2.00"
+          ],
+          [
+            "Nut",
+            "20",
+            "1.00"
+          ]
+        ],
+        "second_page_types": [
+          "header",
+          "table_caption",
+          "table",
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "text_before_second_table",
+      "description": "A paragraph precedes the second table, so it does not start its page.",
+      "pages": [
+        [
+          {
+            "type": "paragraph_title",
+            "bbox": [
+              0.1,
+              0.1,
+              0.6,
+              0.15
+            ],
+            "angle": 0,
+            "content": "Parts list"
+          },
+          {
+            "type": "table",
+            "bbox": [
+              0.1,
+              0.2,
+              0.9,
+              0.9
+            ],
+            "angle": 0,
+            "content": "<table><tr><th>Item</th><th>Qty</th><th>Price</th></tr><tr><td>Bolt</td><td>10</td><td>2.00</td></tr><tr><td>Nut</td><td>20</td><td>1.00</td></tr></table>"
+          },
+          {
+            "type": "page_number",
+            "bbox": [
+              0.48,
+              0.95,
+              0.52,
+              0.97
+            ],
+            "angle": 0,
+            "content": "1"
+          },
+          {
+            "type": "footer",
+            "bbox": [
+              0.1,
+              0.96,
+              0.9,
+              0.98
+            ],
+            "angle": 0,
+            "content": "Company"
+          }
+        ],
+        [
+          {
+            "type": "text",
+            "bbox": [
+              0.1,
+              0.05,
+              0.9,
+              0.1
+            ],
+            "angle": 0,
+            "content": "Intro"
+          },
+          {
+            "type": "table",
+            "bbox": [
+              0.1,
+              0.12,
+              0.9,
+              0.4
+            ],
+            "angle": 0,
+            "content": "<table><tr><th>Item</th><th>Qty</th><th>Price</th></tr><tr><td>Screw</td><td>5</td><td>3.00</td></tr><tr><td>Washer</td><td>8</td><td>0.50</td></tr>"
+          }
+        ]
+      ],
+      "expected": {
+        "joined": false,
+        "first_page_table_rows": [
+          [
+            "Item",
+            "Qty",
+            "Price"
+          ],
+          [
+            "Bolt",
+            "10",
+            "2.00"
+          ],
+          [
+            "Nut",
+            "20",
+            "1.00"
+          ]
+        ],
+        "second_page_types": [
+          "text",
+          "table"
+        ]
+      }
+    },
+    {
+      "name": "header_only_continuation",
+      "description": "The next page repeats only the header; there is nothing to add.",
+      "pages": [
+        [
+          {
+            "type": "paragraph_title",
+            "bbox": [
+              0.1,
+              0.1,
+              0.6,
+              0.15
+            ],
+            "angle": 0,
+            "content": "Parts list"
+          },
+          {
+            "type": "table",
+            "bbox": [
+              0.1,
+              0.2,
+              0.9,
+              0.9
+            ],
+            "angle": 0,
+            "content": "<table><tr><th>Item</th><th>Qty</th><th>Price</th></tr><tr><td>Bolt</td><td>10</td><td>2.00</td></tr><tr><td>Nut</td><td>20</td><td>1.00</td></tr></table>"
+          },
+          {
+            "type": "page_number",
+            "bbox": [
+              0.48,
+              0.95,
+              0.52,
+              0.97
+            ],
+            "angle": 0,
+            "content": "1"
+          },
+          {
+            "type": "footer",
+            "bbox": [
+              0.1,
+              0.96,
+              0.9,
+              0.98
+            ],
+            "angle": 0,
+            "content": "Company"
+          }
+        ],
+        [
+          {
+            "type": "header",
+            "bbox": [
+              0.1,
+              0.01,
+              0.9,
+              0.03
+            ],
+            "angle": 0,
+            "content": "Company"
+          },
+          {
+            "type": "table_caption",
+            "bbox": [
+              0.1,
+              0.04,
+              0.5,
+              0.07
+            ],
+            "angle": 0,
+            "content": "Table 1 continued"
+          },
+          {
+            "type": "table",
+            "bbox": [
+              0.1,
+              0.08,
+              0.9,
+              0.4
+            ],
+            "angle": 0,
+            "content": "<table><tr><th>Item</th><th>Qty</th><th>Price</th></tr></table>"
+          },
+          {
+            "type": "text",
+            "bbox": [
+              0.1,
+              0.5,
+              0.9,
+              0.55
+            ],
+            "angle": 0,
+            "content": "Total on the next page."
+          }
+        ]
+      ],
+      "expected": {
+        "joined": false,
+        "first_page_table_rows": [
+          [
+            "Item",
+            "Qty",
+            "Price"
+          ],
+          [
+            "Bolt",
+            "10",
+            "2.00"
+          ],
+          [
+            "Nut",
+            "20",
+            "1.00"
+          ]
+        ],
+        "second_page_types": [
+          "header",
+          "table_caption",
+          "table",
+          "text"
+        ]
+      }
+    }
+  ]
+}

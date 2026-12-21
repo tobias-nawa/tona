@@ -121,7 +121,7 @@ class _Target:
     line: int
     command: str
     target: str
-    frames: list[_IfFrame] = field(default_factory=list)
+    frames: list[tuple[_IfFrame, list[str]]] = field(default_factory=list)  # the frame and its paths at the target
 
 
 def _exists_paths(condition: str) -> list[str]:
@@ -146,7 +146,9 @@ def _scan_if_blocks(cleaned: str) -> tuple[list[_Target], list[_IfFrame]]:
             stack.pop().end = pos
         elif command in TEST_TARGET_COMMANDS and any(f.paths for f in stack):
             line = cleaned.count("\n", 0, match.start()) + 1
-            targets.append(_Target(line, command, (args.split() or ["?"])[0], [f for f in stack if f.paths]))
+            targets.append(
+                _Target(line, command, (args.split() or ["?"])[0], [(f, list(f.paths)) for f in stack if f.paths])
+            )
     for frame in stack:
         frame.end = len(cleaned)
     return targets, frames
@@ -167,7 +169,7 @@ def conditional_test_problems(name: str, cleaned: str) -> list[str]:
     problems = []
     targets, _ = _scan_if_blocks(cleaned)
     for target in targets:
-        missing = [p for f in target.frames for p in f.paths if not _links_path(cleaned, f, p)]
+        missing = [p for f, paths in target.frames for p in paths if not _links_path(cleaned, f, p)]
         if missing:
             problems.append(
                 f"{name}:{target.line}: `{target.command}({target.target})` is built only when `{missing[0]}` exists, "

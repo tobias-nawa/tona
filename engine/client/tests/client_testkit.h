@@ -7,17 +7,27 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "client/commands/service_cmd.h"
 #include "client/views/text.h"
 #include "client/views/ui.h"
 #include "client/views/view.h"
+#include "offer/offer.h"
 #include "testing/test_support.h"
 
 namespace tona::test {
 
 namespace cl = tona::client;
 namespace in = tona::install;
+
+// The tasks of the offer data plus one that is coming: the data has none now, and the "coming" paths still need tests.
+// Use it with offer::ScopedTaskFixture.
+inline std::vector<tona::offer::Task> tasks_with_a_coming_one() {
+    std::vector<tona::offer::Task> tasks = tona::offer::tasks();
+    tasks.push_back({"speech", "Speech", "talk to the engine", false, "Speech is coming in a later release."});
+    return tasks;
+}
 
 // `tona start` asks the server for its first sign of life: tests answer for it (no network, a port of a real server
 // may be in use), and the wait is a few milliseconds. The default answer is a server that is alive and does not

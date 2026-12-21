@@ -327,7 +327,7 @@ std::string page_counter(Page page, const std::vector<Page>& order) {
 }
 std::string primary_model(const Selection& sel) {
     for (const std::string& m : sel.models)
-        if (!is_audio_model(m)) return m;
+        if (!is_side_model(m)) return m;
     return "";
 }
 

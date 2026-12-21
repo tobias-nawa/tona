@@ -248,10 +248,8 @@ UnitSpec unit_spec(const Settings& s, const Target& t) {
     u.root = t.root;
     const std::string& models_dir = s.models_dir.empty() ? t.models_dir : s.models_dir;
     const std::string& cache_dir = s.cache_dir.empty() ? t.cache_dir : s.cache_dir;
-    if (!is_audio_model(s.model)) {
-        if (const CatalogEntry* m = find_entry(s.model))
-            u.model_file = (model_dir(models_dir, *m) / m->files[0].name()).string();
-    }
+    if (const CatalogEntry* m = is_side_model(s.model) ? nullptr : find_entry(s.model))
+        u.model_file = (model_dir(models_dir, *m) / m->files[0].name()).string();
     if (const CatalogEntry* d = find_entry(drafter_entry_id(s.drafter, s.model))) {
         const std::string file = (model_dir(models_dir, *d) / d->files[0].name()).string();
         std::error_code ec;
@@ -291,17 +289,18 @@ std::string render_release_conf(const Settings& s) {
     // The whole of Settings: the command tona reads the port, effort and key file, and `tona start` starts the server
     // from the rest
     const bool key = s.api_key || s.network;
-    const std::string primary = is_audio_model(s.model) ? std::string{} : s.model;
+    const std::string primary = is_side_model(s.model) ? std::string{} : s.model;
     return std::format(
         "# written by tona setup; the one file of the settings: tona start reads it and starts the server with them.\n"
         "TONA_PORT={}\nTONA_EFFORT={}\nTONA_API_KEY_FILE={}\nTONA_NETWORK={}\nTONA_IDLE_UNLOAD_S={}\n"
         "TONA_MODEL_ID={}\nTONA_DRAFTER={}\nTONA_CTX={}\nTONA_CTX_AUTO={}\nTONA_SEQS={}\nTONA_RAM_GB={:g}\nTONA_VRAM_"
         "GB={:g}\n"
         "TONA_OEA_K0={}\nTONA_CLOCK_HOLD={}\nTONA_PROMPT_CACHE_GB={:g}\nTONA_MODELS={}\nTONA_LANGS={}\n"
-        "TONA_USE={}\nTONA_PRIORITY={}\n{}",
+        "TONA_DOCUMENTS={}\nTONA_USE={}\nTONA_PRIORITY={}\n{}",
         s.port, s.effort, key ? key_path() : "none", s.network ? 1 : 0, s.idle_unload ? kDefaultIdleUnloadS : 0,
         primary, s.drafter, s.ctx, s.ctx_auto ? 1 : 0, s.seqs, s.ram_gb, s.vram_gb, s.oea ? 7 : 0, s.clock_hold ? 1 : 0,
-        s.prompt_cache_gb, join_list(models_of(s)), join_list(s.languages), s.use, s.priority,
+        s.prompt_cache_gb, join_list(models_of(s)), join_list(s.languages), documents_chosen(s) ? "on" : "off", s.use,
+        s.priority,
         (s.knowledge_languages.empty() ? "" : "TONA_KNOWLEDGE_LANGS=" + join_list(s.knowledge_languages) + "\n") +
             (s.role_effort.empty() ? "" : "TONA_ROLE_EFFORT=" + s.role_effort + "\n") +
             (s.backend.empty() ? "" : "TONA_BACKEND=" + s.backend + "\n") +

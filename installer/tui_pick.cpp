@@ -24,13 +24,22 @@ constexpr int kSizeW = 9;                            // "62.5 GB" right aligned 
 constexpr int kSpeedMinW = 20;                       // "1 h of audio takes" is the longest column title and a gap
 constexpr int kNameMaxW = 52;                        // the name column grows with the terminal up to this width
 constexpr int kChrome = 4;                           // title, two rules and the key line of the frame
-constexpr int kDetailRows = 3;                       // name line and two lines of test results
+constexpr int kDetailRows = 4;                       // name line, the reason of a recommendation, two lines of tests
 constexpr int kFixedRows = 1 + 1 + kDetailRows + 1;  // You chose, rule, detail, download line
 constexpr int kRoomyRows = 30;                       // from this height a blank line follows "You chose"
 
 std::string right(const std::string& s, int width) {
     const int w = list::text_width(s);
     return w >= width ? ui::fit(s, width) : std::string(static_cast<size_t>(width - w), ' ') + s;
+}
+
+// Why a model is ticked as the recommendation: the chosen languages it wins, or the speed when nothing is tested yet
+std::string recommendation_reason(const RankedModel& m) {
+    if (m.recommended_for.empty()) return "Recommended: fastest of the models that fit; no test applies to your choice";
+    std::string names;
+    for (size_t i = 0; i < m.recommended_for.size(); ++i)
+        names += (i == 0 ? "" : i + 1 == m.recommended_for.size() ? " and " : ", ") + m.recommended_for[i];
+    return "Recommended: best in " + names + " of the models that fit";
 }
 
 std::string with_commas(int64_t n) {
@@ -46,6 +55,7 @@ std::string with_commas(int64_t n) {
 std::string task_title(const std::string& task) {
     if (task == "coding") return "Coding";
     if (task == "knowledge") return "Knowledge";
+    if (task == "documents") return "Read scanned documents";
     return "Audio to text";
 }
 
@@ -87,6 +97,27 @@ std::vector<std::vector<Seg>> wrap_segs(const std::vector<Seg>& segs, int width)
     return lines;
 }
 
+// The test line of a model: the measured line of a document reader, else the share per language test
+std::vector<Seg> test_segs(const PickRow& r) {
+    std::vector<Seg> segs = {{std::format("Tona {} test: ", r.task), Role::Dim}};
+    // A document reader has one test for all languages: the card's measured line says it
+    const auto measured = std::ranges::find_if(
+        r.card->strengths, [](const offer::Remark& m) { return m.basis == offer::Basis::Measured; });
+    if (r.task == "documents" && measured != r.card->strengths.end())
+        segs.push_back({measured->brief.empty() ? measured->text : measured->brief, Role::Plain});
+    else if (r.ranked->tests.empty())
+        segs.push_back({"not tested yet", Role::Dim});
+    for (size_t i = 0; i < r.ranked->tests.size(); ++i) {
+        const LangTest& t = r.ranked->tests[i];
+        // The mark carries the meaning without color
+        segs.push_back({std::format("{} {}%{}", t.label, t.pct, t.far ? " ✗" : ""), t.far      ? Role::Bad
+                                                                                    : t.chosen ? Role::Ok
+                                                                                               : Role::Dim});
+        if (i + 1 < r.ranked->tests.size()) segs.push_back({" · ", Role::Dim});
+    }
+    return segs;
+}
+
 }  // namespace
 
 PickPage Wizard::pick_page() const {
@@ -121,13 +152,16 @@ std::vector<Seg> pick_chose_line(const Selection& sel) {
 std::string Wizard::pick_speed_text(const PickRow& r) const {
     if (!r.ranked) return "";
     if (r.task == "transcription") return hour_text(r.ranked->speed);
+    if (r.task == "documents") return page_text(r.ranked->speed);
     const Estimate e = model_estimate(r.card->id);
     if (e.decode.hi <= 0) return "–";
     return std::format("~{} tok/s", with_commas(std::llround((e.decode.lo + e.decode.hi) / 2.0)));
 }
 
 Element Wizard::pick_header(const std::string& task, int name_w, int speed_w) const {
-    const std::string speed = task == "transcription" ? "1 h of audio takes" : "Speed";
+    const std::string speed = task == "transcription" ? "1 h of audio takes"
+                              : task == "documents"   ? "1 page takes"
+                                                      : "Speed";
     return hbox({ui::plain(std::string(kTickW, ' ')), ui::title(ui::pad(task_title(task), name_w + kRecW)),
                  ui::dim(right("Download", kSizeW - 1) + " "), ui::dim(right(speed, speed_w))});
 }
@@ -190,16 +224,8 @@ Elements Wizard::pick_detail(const PickRow& r, int width) const {
         out.push_back(ui::dim("Speaker 1, Speaker 2 in the text"));
         return out;
     }
-    std::vector<Seg> segs = {{std::format("Tona {} test: ", r.task), Role::Dim}};
-    if (r.ranked->tests.empty()) segs.push_back({"not tested yet", Role::Dim});
-    for (size_t i = 0; i < r.ranked->tests.size(); ++i) {
-        const LangTest& t = r.ranked->tests[i];
-        // The mark carries the meaning without color
-        segs.push_back({std::format("{} {}%{}", t.label, t.pct, t.far ? " ✗" : ""), t.far      ? Role::Bad
-                                                                                    : t.chosen ? Role::Ok
-                                                                                               : Role::Dim});
-        if (i + 1 < r.ranked->tests.size()) segs.push_back({" · ", Role::Dim});
-    }
+    if (r.ranked->recommended) out.push_back(ui::dim(ui::fit(recommendation_reason(*r.ranked), std::max(10, width))));
+    const std::vector<Seg> segs = test_segs(r);
     for (const std::vector<Seg>& line : wrap_segs(segs, width))
         if (static_cast<int>(out.size()) < kDetailRows) out.push_back(line_of(line));
     return out;

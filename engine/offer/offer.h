@@ -84,6 +84,13 @@ struct Rate {
     int agents = 1;  // concurrent agents for this measurement
 };
 
+struct PageRate {  // a document reader: pages read per minute, one page at a time
+    double pages_per_minute = 0;
+    Basis basis = Basis::None;
+    Text note;
+    std::string source;
+};
+
 struct License {
     Text text;              // one line for the UI
     bool verified = false;  // the license text itself was read
@@ -114,6 +121,8 @@ struct ModelCard {
     // Speech-to-text models: share of words wrong per spoken language (ISO 639-1, percent). The ranking reads it; the
     // remarks only display it (tools/gates/offer.py keeps the two equal).
     std::vector<std::pair<std::string, double>> word_error_pct;
+    std::optional<PageRate> page_rate;     // document readers: unset until measured in Tona
+    std::optional<double> char_error_pct;  // document readers: share of characters wrong on the test pages
 
     const LanguageVerdict* verdict(const std::string& language) const;
     // The rate measured at the largest context not above `context_tokens`; the smallest one if all are above.
@@ -130,6 +139,21 @@ const std::vector<Task>& tasks();
 const std::vector<Offer>& offers();
 const std::vector<ModelCard>& model_cards();
 
+// Tests only: while alive, find_task() answers from these tasks instead of the offer data, so a test can have a task
+// that is "coming" even when the data has none. Not nestable, not thread safe.
+class ScopedTaskFixture {
+public:
+    explicit ScopedTaskFixture(std::vector<Task> tasks);
+    ~ScopedTaskFixture();
+    ScopedTaskFixture(const ScopedTaskFixture&) = delete;
+    ScopedTaskFixture& operator=(const ScopedTaskFixture&) = delete;
+
+private:
+    std::vector<Task> tasks_;
+};
+
+// The tasks of the offer data, or the tasks of a ScopedTaskFixture while one is alive.
+const std::vector<Task>& active_tasks();
 const Task* find_task(const std::string& id);
 const HwClass* find_hw_class(const std::string& id);
 // The recommendation and the alternative for a task on a hardware class; nullptr when there is none (a task that is

@@ -2,7 +2,7 @@ Set up tona                                                    tona setup  3 / 3
 ────────────────────────────────────────────────────────────────────────────────
 Your models
 Not enough space:
-need 19.4 GB (download 14.4 GB + buffer 5.0 GB), free 2.0 GB.
+need 21.2 GB (download 16.2 GB + buffer 5.0 GB), free 2.0 GB.
 The buffer is room for conversations on the SSD.
 
 What you can do

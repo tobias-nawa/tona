@@ -8,7 +8,6 @@
 #include <chrono>
 #include <thread>
 
-#include "backends/hip/kernels/mega_invariants.h"
 #include "base/env.h"
 
 namespace tona::gpu {
@@ -40,13 +39,10 @@ private:
     std::chrono::milliseconds limit_, gap_;
 };
 
-// The budget is spent: before the kernel is called silent, look once more. A message, a yield or an abort of this pass
-// has arrived while the host was away; then the budget starts again and the normal handling of it follows.
-template <class Mailbox>  // MegaMailbox; a template so that this header needs no HIP
-inline bool kernel_silent(PollBudget& budget, bool message, const Mailbox& mb, uint64_t pass_seq, uint32_t stride) {
-    const bool yielded = __atomic_load_n(&mb.yield_seq, __ATOMIC_ACQUIRE) == mega_yield_tag(pass_seq, stride);
-    const bool aborted = __atomic_load_n(&mb.aborted, __ATOMIC_ACQUIRE) == mega_abort_tag(pass_seq, stride);
-    if (!message && !yielded && !aborted) return true;
+// The budget is spent: before the kernel is called silent, look once more (`answered`: a message, a yield or an abort
+// of this pass has arrived while the host was away). Then the budget starts again and the normal handling follows.
+inline bool kernel_silent(PollBudget& budget, bool answered) {
+    if (!answered) return true;
     budget.restart(PollBudget::Clock::now());
     return false;
 }

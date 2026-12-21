@@ -65,7 +65,7 @@ void test_no_gpu() {
     s.keys("b");
     SEE(s, "Report for developers");
     SEE(s, "Send this report with a new issue");
-    SEE(s, "RAM:     60 GB");  // the nominal size the pages show, not "64.0 GB"
+    SEE(s, "RAM:     64 GB");  // the size the pages show, not "64.0 GB" or "68.7 GB"
     SEE(s, "VRAM 12 GB");
     s.keys("enter");
     EXPECT(s.wizard().done());

@@ -36,6 +36,9 @@ struct ChunkResult {
 // Splits pcm16k into overlapping chunks of at most max_clip_s, centering each overlap at a minimum-energy window.
 std::vector<ChunkSpan> plan_energy_chunks(const float* pcm16k, size_t n_samples, const ChunkerConfig& cfg);
 
+// Joins word texts with single spaces (no separator for languages written without spaces).
+std::string join_words_text(const std::vector<AudioWord>& words, bool no_space_language);
+
 // Stitches overlapping chunk transcripts and word timestamps into one merged transcript and word list.
 void stitch_chunk_results(const std::vector<ChunkResult>& chunks, bool no_space_language, std::string& text_out,
                           std::vector<AudioWord>& words_out);

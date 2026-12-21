@@ -9,6 +9,33 @@
 
 namespace tona::install {
 
+// The second model is downloading: the release, links, settings and the first model are done, the rest waits. The
+// sizes are those of the plan, so the page shows what the plan says.
+void Wizard::stage_second_download() {
+    const std::string dir = models_dir_of(target_);
+    size_t running = 0, seen = 0;
+    uint64_t base = 0, step = 0;
+    for (size_t i = 0; i < plan_.size() && !running; i++) {
+        const std::string id = model_of_step_title(plan_[i].title);
+        if (id.empty()) continue;
+        if (++seen == 2)
+            running = i, step = model_split(id, dir).download;
+        else
+            base += model_split(id, dir).download;
+    }
+    std::lock_guard lk(log_mu_);
+    state_.assign(plan_.size(), StepState::Waiting);
+    for (size_t i = 0; i < plan_.size(); i++)
+        if (i < running) state_[i] = StepState::Done;
+    if (running < state_.size()) state_[running] = StepState::Running;
+    installing_ = true, has_progress_ = true, progress_ = {Phase::Download, step / 2, step};
+    dl_total_ = load_split(s(), dir).download, dl_base_ = base, dl_step_total_ = step;
+    for (int t = 0; t <= 4; t++) {
+        meters_[0].add(t, static_cast<uint64_t>(t) * 45'200'000);  // 45.2 MB/s
+        total_meter_.add(t, dl_base_ + progress_.done - static_cast<uint64_t>(4 - t) * 45'200'000);
+    }
+}
+
 std::string Wizard::dump_all() {
     std::string out;
     const auto shot = [&](const std::string& name) {
@@ -27,30 +54,7 @@ std::string Wizard::dump_all() {
     before_advanced_ = View::Options, adv_cursor_ = 0, view_ = View::Advanced, shot("Options (e)");
     view_ = View::Pages, cursor_ = 0;
     // the second model is downloading: the release, links, settings and the first model are done, the rest waits
-    size_t running = 0;
-    size_t seen_models = 0;
-    for (size_t i = 0; i < plan_.size(); i++) {
-        if (plan_[i].title.starts_with("Fetch and verify")) {
-            seen_models++;
-            if (seen_models == 2) {
-                running = i;
-                break;
-            }
-        }
-    }
-    {
-        std::lock_guard lk(log_mu_);
-        state_.assign(plan_.size(), StepState::Waiting);
-        for (size_t i = 0; i < plan_.size(); i++)
-            if (i < running) state_[i] = StepState::Done;
-        if (running < state_.size()) state_[running] = StepState::Running;
-        installing_ = true, has_progress_ = true, progress_ = {Phase::Download, 12'300'000'000, 21'700'000'000};
-        dl_total_ = 106'300'000'000, dl_base_ = 62'500'000'000;
-        for (int t = 0; t <= 4; t++) {
-            meters_[0].add(t, static_cast<uint64_t>(t) * 45'200'000);  // 45.2 MB/s
-            total_meter_.add(t, dl_base_ + 12'300'000'000 - static_cast<uint64_t>(4 - t) * 45'200'000);
-        }
-    }
+    stage_second_download();
     shot(page_name(Page::Review) + " (running)");
     {
         std::lock_guard lk(log_mu_);

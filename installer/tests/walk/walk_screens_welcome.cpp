@@ -28,9 +28,9 @@ in::Hardware pc_low_memory() {
 
 in::Hardware pc_small() {
     in::Hardware h = tt::amd_pc();
-    h.ram_total = static_cast<int64_t>(16e9), h.ram_avail = static_cast<int64_t>(11e9);
+    h.ram_total = int64_t{16} << 30, h.ram_avail = static_cast<int64_t>(11e9);
     h.disk_free = static_cast<int64_t>(60e9);
-    h.gpus[0].vram_total = static_cast<int64_t>(8.6e9);
+    h.gpus[0].name = "AMD Radeon RX 7600", h.gpus[0].vram_total = int64_t{8} << 30;
     return h;
 }
 

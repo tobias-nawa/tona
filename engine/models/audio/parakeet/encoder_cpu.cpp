@@ -7,7 +7,7 @@
 
 #include "cpu/ops/attn.h"
 #include "cpu/ops/conv.h"
-#include "cpu/ops/gemm_f16.h"
+#include "cpu/ops/gemm_blocked.h"
 #include "cpu/ops/gemm_q8.h"
 #include "cpu/ops/norm_act.h"
 
@@ -20,11 +20,11 @@ void pointwise_linear(const float* x, int rows, const TensorInfo& w, float* out,
     const int64_t k = (w.dims.size() == 3) ? static_cast<int64_t>(w.dims[1]) : static_cast<int64_t>(w.dims[0]);
     const int64_t n = (w.dims.size() == 3) ? static_cast<int64_t>(w.dims[2]) : static_cast<int64_t>(w.dims[1]);
     if (w.type == 1) {
-        cpu::ops::gemm_f16(cpu::ops::GemmF16Args{x, reinterpret_cast<const uint16_t*>(w.data), nullptr, out, rows, k, n,
-                                                 n_threads, false});
+        cpu::ops::gemm_f16_blocked(cpu::ops::GemmF16Args{x, reinterpret_cast<const uint16_t*>(w.data), nullptr, out,
+                                                         rows, k, n, n_threads, false});
     } else if (w.type == 0) {
-        cpu::ops::gemm_f32(cpu::ops::GemmF32Args{x, reinterpret_cast<const float*>(w.data), nullptr, out, rows, k, n,
-                                                 n_threads, false});
+        cpu::ops::gemm_f32_blocked(cpu::ops::GemmF32Args{x, reinterpret_cast<const float*>(w.data), nullptr, out, rows,
+                                                         k, n, n_threads, false});
     } else {
         throw std::runtime_error("parakeet: unsupported pointwise weight tensor type");
     }

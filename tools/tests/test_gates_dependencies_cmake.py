@@ -49,6 +49,7 @@ def _conditional(snippet):
         "if(TRUE)\n    if(EXISTS ${MODEL} AND Python3_FOUND)\n        tona_unit_test(deep)\n    endif()\nendif()\n",
         "if(NOT X)\nelseif(EXISTS ${MODEL})\n    tona_unit_test(branch)\nendif()\n",
         "if(EXISTS ${MODEL}) # note\n    TONA_UNIT_TEST(shout)\nendif()\n",
+        "if(EXISTS ${A} AND EXISTS ${B})\n    tona_unit_test(both)\nelse()\n    message(STATUS skipped)\nendif()\n",
     ],
 )
 def test_test_target_built_only_when_a_file_exists_is_flagged(snippet):

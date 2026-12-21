@@ -57,6 +57,7 @@ bool choose(const Options& o, const Start& st, Selection& sel, FlowError& err) {
     // A file that names no models is an old one: it starts from the first-run selection below
     if (st.conf_models) {
         sel = selection_from_settings(st.settings, st.match.budget);
+        if (!st.settings.documents_known) tick_document_defaults(sel, st.match.budget);
         return true;
     }
     // The guided pages and --yes start from the same first-run selection, so both install the same

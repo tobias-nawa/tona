@@ -260,6 +260,19 @@ def chat_body(prompt: str, max_tokens: int) -> dict:
     }
 
 
+# The unmeasured request after each start: the end of the corpus (about 2K tokens, a part no measured prompt uses) under
+# its own head, so no prefix of it is cached for a measured prompt.
+WARM_HEAD = "Describe the following text in one sentence.\n\n```text\n"
+WARM_CHARS, WARM_DECODE = 8000, 16
+
+
+def warm_request(url: str, corpus: str) -> None:
+    """One discarded request of about the size of the smallest workload target: the first request after a start
+    paid for what the server still did after /status said ready, in one arm more often than in the other
+    (#1295), so no measured request is the first."""
+    post(url, "/v1/chat/completions", chat_body(WARM_HEAD + corpus[-WARM_CHARS:] + "\n```", WARM_DECODE))
+
+
 def count_tokens(url: str, text: str) -> int:
     body = {"model": "x", "messages": [{"role": "user", "content": text}]}
     return post(url, "/v1/messages/count_tokens", body)["input_tokens"]

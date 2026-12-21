@@ -110,7 +110,7 @@ void test_details_page(const std::string& details, const std::string& unit) {
     EXPECT(details.contains("License: ") && !details.contains("Licence"));
 }
 
-void test_running_page(const std::string& run) {
+void test_running_page(const std::string& run, const std::string& plan_page) {
 #ifdef _WIN32
     constexpr const char* kExpectedStep = "step 4 of ";
 #else
@@ -120,7 +120,11 @@ void test_running_page(const std::string& run) {
     EXPECT(run.contains("✓  Download, verify and install the signed release"));
     EXPECT(run.contains("▸  Download and verify: Cohere"));
     EXPECT(std::regex_search(run, std::regex("downloading +[█▒░]+ [0-9]+%")));
-    EXPECT(std::regex_search(run, std::regex("\nTotal +[█▒░]+ 70%  74\\.8 GB of 106\\.3 GB  .* left\n")));
+    // the total is the download of the plan the page above lists, not a constant of the staging
+    std::smatch total, planned;
+    EXPECT(std::regex_search(run, total, std::regex("\nTotal +[█▒░]+ [0-9]+%  [0-9.]+ GB of ([0-9.]+) GB  .* left\n")));
+    EXPECT(std::regex_search(plan_page, planned, std::regex("Download: ([0-9.]+) GB")));
+    EXPECT(total.size() > 1 && planned.size() > 1 && total[1] == planned[1]);
     EXPECT(run.contains("Ctrl+C stops now; finished downloads stay, the next run goes on"));
 }
 
@@ -210,7 +214,7 @@ void test_pages(const char* unit) {
     test_step2_page(page(dump, "2 Recommended"));
     test_details_page(page(dump, "Model details (i)"), unit);
     test_options_page(page(dump, "Options (o)"), page(dump, "Options (e)"));
-    test_running_page(page(dump, "2 Recommended (running)"));
+    test_running_page(page(dump, "2 Recommended (running)"), page(dump, "2 Recommended"));
     EXPECT(page(dump, "no suitable graphics card").contains("GTX 1060"));
 }
 
@@ -278,6 +282,71 @@ void test_options_and_advanced_tuning() {
     EXPECT(w->screen_text().contains("You chose"));
 }
 
+// The detail line of a recommended row says why: the chosen languages it wins; a row that is not recommended says
+// nothing of the kind
+void test_detail_line_says_why_a_model_is_recommended() {
+    using ftxui::Event;
+    auto w = wizard_on_step2();
+    const std::string first = w->screen_text();  // the cursor is on the recommended model
+    EXPECT(first.contains("Recommended: best in Python of the models that fit"));
+    w->press(Event::ArrowDown);  // a model that is not recommended
+    EXPECT(!w->screen_text().contains("Recommended: best in"));
+}
+
+void type_text(in::Wizard& w, const std::string& text) {
+    for (char c : text) w.press(ftxui::Event::Character(std::string(1, c)));
+}
+
+// Options > Directory is a field for the models folder: Enter opens it (and does not leave the page), a folder the
+// install must not hold or Tona cannot write is refused with the reason, a good one is taken with its free space
+void test_options_models_folder_is_editable() {
+    using ftxui::Event;
+    TempDir dir("options-folder");
+    const fs::path root = dir.path() / "root";
+    fs::create_directories(root);
+    std::ofstream(dir.path() / "a-file") << "x";
+    in::Start st;
+    st.h = ref_pc();
+    st.module = in::find_module(st.h);
+    st.match = in::match_hw_class(st.h);
+    st.recommended = st.module->recommend(st.h);
+    st.selection = in::default_selection(st.match.budget);
+    st.settings = in::apply_selection(st.recommended, st.selection);
+    in::Wizard w(std::move(st), in::Options{}, in::release_target(root.string()));
+    w.press(Event::Return);  // step 1 -> step 2
+    w.press(Event::Character('o'));
+    // Directory: below Context and Room, and below Parallel agents where the backend measures more than one
+    for (int i = 0; i < 6 && !w.screen_text().contains("--models-dir"); i++) w.press(Event::ArrowDown);
+    EXPECT(w.screen_text().contains("install folder") && w.screen_text().contains("--models-dir"));
+    EXPECT(w.screen_text().contains("Enter/Space"));  // the footer of this row
+    w.press(Event::Return);
+    EXPECT(w.screen_text().contains("Options") && w.screen_text().contains("type the folder"));  // not left
+    w.press(Event::Escape);
+    EXPECT(w.screen_text().contains("Options") && !w.screen_text().contains("type the folder"));
+    EXPECT(w.settings().models_dir.empty());
+    // the install folder itself is refused
+    w.press(Event::Character(' '));
+    for (int i = 0; i < 200; i++) w.press(Event::Backspace);
+    type_text(w, root.string());
+    w.press(Event::Return);
+    EXPECT(w.screen_text().contains("install folder") && w.screen_text().contains("type the folder"));
+    EXPECT(w.settings().models_dir.empty());
+    // below a file: cannot be written
+    for (int i = 0; i < 200; i++) w.press(Event::Backspace);
+    type_text(w, (dir.path() / "a-file" / "models").string());
+    w.press(Event::Return);
+    EXPECT(w.screen_text().contains("This is a file, not a folder") && w.settings().models_dir.empty());
+    // a folder that does not exist yet, below one that is writable
+    for (int i = 0; i < 200; i++) w.press(Event::Backspace);
+    const fs::path good = dir.path() / "big-drive" / "models";
+    type_text(w, good.string());
+    w.press(Event::Return);
+    EXPECT(w.settings().models_dir == good.string());
+    const std::string shown = w.screen_text();
+    EXPECT(shown.contains("Options") && !shown.contains("type the folder") && shown.contains(" free"));
+    EXPECT(!fs::exists(good));  // setup makes it with the download, not while asking
+}
+
 // The details of an audio model name the time for an hour of audio, not a decode speed it does not have
 void test_audio_model_details() {
     using ftxui::Event;
@@ -339,6 +408,8 @@ int main() {
         test_mac_machine();
         test_room_marks_the_current_context();
         test_options_and_advanced_tuning();
+        test_detail_line_says_why_a_model_is_recommended();
+        test_options_models_folder_is_editable();
         test_audio_model_details();
         test_step2_detail_line_and_no_color();
         test_low_disk_shows_all_models_and_warns();

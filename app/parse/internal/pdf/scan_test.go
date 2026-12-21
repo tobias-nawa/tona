@@ -108,9 +108,16 @@ func TestNeedsOCRPage(t *testing.T) {
 }
 
 func TestPageRenderDimsBounds(t *testing.T) {
-	w, h := PageRenderDims(595, 842)
-	if w < 600 || w > maxRenderDim || h < 1000 || h > maxRenderDim {
-		t.Fatalf("unexpected A4 dims: %dx%d", w, h)
+	// A4 goes to the document reader at the resolution of its evaluation pages: 200 DPI is 1654 x 2339 px
+	if w, h := PageRenderDims(595.28, 841.89); w != 1654 || h != 2339 {
+		t.Fatalf("A4 dims = %dx%d, want 1654x2339", w, h)
+	}
+	if w, h := PageRenderDims(612, 792); w != 1700 || h != 2200 {
+		t.Fatalf("Letter dims = %dx%d, want 1700x2200", w, h)
+	}
+	// A3 would be 3307 px at 200 DPI and is scaled down to the cap
+	if w, h := PageRenderDims(841.89, 1190.55); h != maxRenderDim || w >= h {
+		t.Fatalf("A3 dims = %dx%d, want the long edge at %d", w, h, maxRenderDim)
 	}
 	w2, h2 := PageRenderDims(99999999, 99999999)
 	if w2 > maxRenderDim || h2 > maxRenderDim || w2 < minRenderDim || h2 < minRenderDim {

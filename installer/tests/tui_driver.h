@@ -30,12 +30,12 @@ inline in::Hardware amd_pc(const std::string& os = "linux") {
     in::Hardware h;
     h.os = os, h.distro = os == "linux" ? "fedora" : "", h.cpu = "AMD Ryzen 9 9950X", h.cpu_vendor = "AuthenticAMD";
     h.cpu_family = 26, h.avx2 = true, h.avx512 = true, h.avx512_vnni = true;
-    h.cores = 16, h.threads = 32, h.ram_total = static_cast<int64_t>(64e9), h.ram_avail = static_cast<int64_t>(50e9),
+    h.cores = 16, h.threads = 32, h.ram_total = int64_t{64} << 30, h.ram_avail = static_cast<int64_t>(50e9);
     h.ram_gbs = 72;
     h.kfd_access = true, h.disk_free = static_cast<int64_t>(500e9);
     in::Gpu g;
     g.pci_vendor = 0x1002, g.pci_device = 0x7590, g.vendor = "AMD", g.arch = "gfx1200";
-    g.vram_total = static_cast<int64_t>(17.1e9), g.vram_used = static_cast<int64_t>(1.6e9);
+    g.name = "AMD Radeon RX 9070 XT", g.vram_total = int64_t{16} << 30, g.vram_used = static_cast<int64_t>(1.6e9);
     h.gpus = {g};
     return h;
 }
@@ -60,8 +60,12 @@ inline in::Hardware mac_pc() {
     in::Hardware h = amd_pc("macos");
     h.distro_name = "macOS 15", h.cpu = "Apple M1 Max", h.cpu_vendor = "Apple",
     h.disk_path = "/Users/x/.local/share/tona";
+    // the 32 GB M1 Max: the GPU may wire 78% of the memory (the working set macOS reports)
+    h.cores = h.threads = 10, h.ram_total = int64_t{32} << 30, h.ram_avail = static_cast<int64_t>(20e9);
+    h.cpu_family = 0, h.avx2 = h.avx512 = h.avx512_vnni = false, h.ram_gbs = 400;
     in::Gpu g;
-    g.vendor = "Apple", g.name = "Apple M1 Max", g.arch = "apple-m1-max", g.vram_total = static_cast<int64_t>(50e9);
+    g.vendor = "Apple", g.name = "Apple M1 Max", g.arch = "apple-m1-max";
+    g.vram_total = static_cast<int64_t>(static_cast<double>(h.ram_total) * 0.78);
     h.gpus = {g};
     return h;
 }

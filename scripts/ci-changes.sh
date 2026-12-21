@@ -21,8 +21,10 @@
 #   app         app/, data/contracts/, and the Go/PDFium toolchains (ui-app)
 #   mobile      mobile/ (owned by mobile.yml; no engine build reads it)
 #   windows     a source or build file the Windows jobs compile differently: a name with win32, windows, msvc or .ps1,
-#               and the CMake files outside the backends (an MSVC build breaks on a CMake change more often than on code)
-#   macos       the same for engine-macos: a name with macos, darwin or apple, Objective-C++ (.mm), the CMake files
+#               the CMake files outside the backends (an MSVC build breaks on a CMake change more often than on code),
+#               and the host tests of the hip and cuda backends with the headers those tests include
+#   macos       the same for engine-macos: a name with macos, darwin or apple, Objective-C++ (.mm), the CMake files, the
+#               host tests of the hip and cuda backends and their headers
 #   win_release Windows release packaging, bundling scripts, release/ and toolchain/ files (release-build-windows)
 # A path that matches no rule sets `shared`: a new directory never skips a job by accident. On a pull request `shared`
 # starts the Linux jobs only; the platform jobs (Windows, macOS) and the deep ones (sanitizers, hardening) run there for
@@ -59,6 +61,19 @@ platform() {
     case "$f" in CMakeLists.txt | */CMakeLists.txt | *.cmake | CMakePresets.json) on[windows]=true on[macos]=true ;; esac
 }
 
+# host_built PATH: a file of the hip or cuda backend that every engine build compiles on every platform: a host test, the
+# registration of the hip tests, and a header such as platform/*.h that one of those tests includes (#1424: a test
+# that includes a header with GCC builtins broke the MSVC build, and no Windows job ran for the change)
+host_built() {
+    case "$1" in
+        engine/backends/hip/unit_tests.cmake | engine/backends/hip/tests/*.cpp | engine/backends/cuda/tests/*.cpp)
+            return 0 ;;
+        engine/backends/hip/*.h | engine/backends/cuda/*.h)
+            git grep -qF "\"${1#engine/}\"" -- 'engine/backends/hip/tests/*.cpp' 'engine/backends/cuda/tests/*.cpp' ;;
+        *) return 1 ;;
+    esac
+}
+
 # classify PATH: sets the areas of one changed file
 classify() {
     local f=$1
@@ -83,6 +98,7 @@ classify() {
             on[macos]=true ;;
     esac
     platform "$f"
+    if host_built "$f"; then on[windows]=true on[macos]=true; fi
     # Backends first: their CMake files and markdown belong to the backend, not to the build or to the documentation
     case "$f" in
         engine/backends/hip/*) on[hip]=true; return ;;

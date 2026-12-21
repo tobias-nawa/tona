@@ -115,7 +115,8 @@ void test_no_score_and_speaker_row() {
     EXPECT(!screen.contains("Score") && !screen.contains("score") &&
            !std::regex_search(screen, std::regex("[0-9]+/[0-9]+")));
     EXPECT(screen.contains("Speaker labels (Nemotron 3 Diarization)"));
-    s.keys("down down down down down down down down down down down down down down down");  // to the speaker row
+    s.keys("down down down down down down down down down down down down down down down up");  // the last row, then the
+                                                                                              // speaker row above it
     SEE(s, "Nemotron 3 Diarization · NVIDIA · OpenMDW-1.1");
     SEE(s, "[x] Speaker labels");  // ticked from the start, with the model for the text
     s.keys("space");

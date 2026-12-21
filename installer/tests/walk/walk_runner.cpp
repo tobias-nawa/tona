@@ -12,8 +12,11 @@
 
 #include "core/config.h"
 #include "core/describe.h"
+#include "core/licence.h"
 #include "core/model_fetch.h"
 #include "core/progress.h"
+#include "core/space.h"
+#include "core/sys.h"
 #include "offer/offer.h"
 #include "testing/test_support.h"
 #include "tests/walk/walk_world.h"
@@ -182,12 +185,14 @@ int Rig::cached_step(const std::string& key, const in::LineFn& out, const std::f
 
 int Rig::fetch_small(const std::string& id, const in::LineFn& out, int call, in::StepFailure& kind) {
     const in::CatalogEntry e = world_.small_entry(id);
-    const std::string body = World::small_body();
+    const std::string& body = World::small_body();
     Route route(body);
     if (net_ == Net::ModelBytes) route = Route(std::string(body.size(), 'x'));
     if (net_ == Net::ModelCut && call == 0) route.cut_after = body.size() / 2;
     if (net_ == Net::ModelGated) route.status = 401;
     world_.models().set(world_.model_path(e), route);
+    // the hub's LICENSE file: the walk never reaches for the publisher's page on the internet
+    world_.models().set("/" + e.repo + "/resolve/" + e.revision + "/LICENSE", Route("The licence text of the walk.\n"));
     const fs::path models = fs::path(root()) / "models";
     if (net_ == Net::ModelDenied) {
         // a folder nobody may write to
@@ -202,6 +207,10 @@ int Rig::fetch_small(const std::string& id, const in::LineFn& out, int call, in:
         drive_full_ = true, ms.free_bytes = [](const fs::path&) { return int64_t{1'000'000'000}; };
     const in::FetchOutcome r = in::fetch_model_outcome(e, models.string(), ms, "", out);
     kind = {r.kind, r.plain};
+    // the licence text comes from the walk's own hub, never from the publisher's page on the internet
+    if (r.error.empty())
+        tona::test::check(in::licence_text(models.string(), e).contains("The licence text of the walk."), __FILE__,
+                          __LINE__, "the stored licence is not the walk's own");
     if (net_ == Net::ModelDenied) {
         std::error_code ec;
         fs::permissions(models / e.id, fs::perms::owner_all, fs::perm_options::replace,
@@ -227,6 +236,12 @@ int Rig::run_step(const in::Step& st, const in::LineFn& out) {
     }
     const std::string id = model_id_of(st);
     if (id.empty()) {
+        // The real step writes a random key; the page shows it, so the walk writes one that never changes
+        if (st.title == "API key") {
+            std::error_code ec;
+            fs::create_directories(fs::path(tona::install::config_dir()), ec);
+            std::ofstream(fs::path(tona::install::config_dir()) / "api-key") << "tona-test-key-0123456789abcdef\n";
+        }
         out("(test) " + in::step_text(st));
         return 0;
     }
@@ -244,7 +259,11 @@ int Rig::run_step(const in::Step& st, const in::LineFn& out) {
     const offer::ModelCard* card = offer::model_card(id);
     const in::CatalogEntry* entry = in::find_entry(id);  // a drafter has no card: its title says what it is
     out("fetching " + (card ? card->name : entry ? entry->title : id));
-    in::report_progress(progress_);
+    // the share of this model's size; a verification follows a finished download, as in a real run
+    const uint64_t total = in::entry_split(id, (fs::path(root()) / "models").string()).download;
+    const uint64_t done = total * static_cast<uint64_t>(percent_) / 100;
+    if (phase_ == in::Phase::Verify) in::report_progress({in::Phase::Download, total, total});
+    in::report_progress({phase_, done, total});
     if (hold_) gate_->wait();
     return 0;
 }

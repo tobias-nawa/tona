@@ -1,7 +1,7 @@
 Set up tona                                                    tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────
 Download failed
-Step 4 of 9 failed
+Step 4 of 10 failed
 ✗  Download and verify: Ornith 1.5 35B · 21.7 GB
    Tona is not allowed to write to
    ~/root/models/ornith-1.5-35b-a3b.

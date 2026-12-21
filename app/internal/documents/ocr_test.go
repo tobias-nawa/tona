@@ -53,73 +53,49 @@ func testPNGBytes(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
-// realisticGermanInvoiceDocLang models a Granite Docling V2 page output for a scanned German invoice
-// with bounding boxes and an OTSL line-item table whose rows sum to 148,50 EUR.
-const realisticGermanInvoiceDocLang = `<doclang>
-<heading level="1"><location value="48"/><location value="32"/><location value="420"/><location value="64"/>Rechnung Nr. RE-2026-4412</heading>
-<text><location value="48"/><location value="80"/><location value="360"/><location value="150"/>From: Stadtwerke Berlin GmbH<br/>Datum: 15.03.2026<br/>Zahlbar bis: 15.04.2026<br/>Kundennummer: KD-99821</text>
-<table><location value="48"/><location value="180"/><location value="468"/><location value="310"/>
-<ched>Leistung<ched>Tarif<ched>Menge<ched>Betrag<nl>
-<fcel>Stromverbrauch<fcel>Berlin<fcel>300 kWh<fcel>120,00 EUR<nl>
-<fcel>Grundpreis<fcel>Berlin<fcel>1 Monat<fcel>28,50 EUR<nl>
-</table>
-<text><location value="48"/><location value="340"/><location value="460"/><location value="400"/>Gesamtbetrag: 148,50 EUR<br/>IBAN: DE89 3704 0044 0532 0130 00</text>
-</doclang>`
+// realisticGermanInvoiceReply models the answer of POST /v1/ocr for a scanned German invoice: bounding boxes, a table
+// as HTML whose rows sum to 148,50 EUR, and a printed page number.
+const realisticGermanInvoiceReply = `{"model":"mineru-2.5-pro","page":1,"width":1191,"height":1685,"markdown":"unused","blocks":[
+{"type":"doc_title","bbox":[0.09,0.06,0.82,0.12],"angle":0,"content":"Rechnung Nr. RE-2026-4412","merge_prev":false},
+{"type":"text","bbox":[0.09,0.16,0.70,0.29],"angle":0,"content":"From: Stadtwerke Berlin GmbH\nDatum: 15.03.2026\nZahlbar bis: 15.04.2026\nKundennummer: KD-99821","merge_prev":false},
+{"type":"image","bbox":[0.70,0.04,0.95,0.12],"angle":0,"content":"","merge_prev":false},
+{"type":"table","bbox":[0.09,0.35,0.91,0.61],"angle":0,"content":"<table><tr><th>Leistung</th><th>Tarif</th><th>Menge</th><th>Betrag</th></tr><tr><td>Stromverbrauch</td><td>Berlin</td><td>300 kWh</td><td>120,00 EUR</td></tr><tr><td>Grundpreis</td><td>Berlin</td><td>1 Monat</td><td>28,50 EUR</td></tr></table>","merge_prev":false},
+{"type":"text","bbox":[0.09,0.66,0.90,0.78],"angle":0,"content":"Gesamtbetrag: 148,50 EUR\nIBAN: DE89 3704 0044 0532 0130 00","merge_prev":false},
+{"type":"page_number","bbox":[0.48,0.95,0.52,0.97],"angle":0,"content":"1","merge_prev":false}]}`
 
+// fakeOCRServer answers POST /v1/ocr like tona-server: it checks the request shape and replies with reply and status
+// (an error body with reply as the message when status is not 200).
 func fakeOCRServer(t *testing.T, wantMime, reply string, status int) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/chat/completions" {
+		if r.URL.Path != "/v1/ocr" || r.Method != http.MethodPost {
 			http.NotFound(w, r)
 			return
 		}
 		if status != http.StatusOK {
 			w.WriteHeader(status)
-			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": reply}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": reply, "type": "server_error"}})
 			return
 		}
 		var req struct {
-			Stream   bool `json:"stream"`
-			Messages []struct {
-				Role    string `json:"role"`
-				Content []struct {
-					Type     string `json:"type"`
-					Text     string `json:"text"`
-					ImageURL *struct {
-						URL string `json:"url"`
-					} `json:"image_url"`
-				} `json:"content"`
-			} `json:"messages"`
+			Image string `json:"image"`
+			Page  int    `json:"page"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if req.Stream || len(req.Messages) != 1 || len(req.Messages[0].Content) != 2 {
-			http.Error(w, "unexpected multimodal request shape", http.StatusBadRequest)
+		if !strings.HasPrefix(req.Image, "data:"+wantMime+";base64,") || req.Page < 1 {
+			http.Error(w, "unexpected request: need a data URI of the right type and page >= 1", http.StatusBadRequest)
 			return
 		}
-		imgPart := req.Messages[0].Content[0]
-		txtPart := req.Messages[0].Content[1]
-		wantPrefix := "data:" + wantMime + ";base64,"
-		if imgPart.Type != "image_url" || imgPart.ImageURL == nil || !strings.HasPrefix(imgPart.ImageURL.URL, wantPrefix) {
-			http.Error(w, "missing image_url data URI", http.StatusBadRequest)
-			return
-		}
-		if txtPart.Type != "text" || txtPart.Text != GraniteDoclingPrompt {
-			http.Error(w, "unexpected docling prompt", http.StatusBadRequest)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"choices": []map[string]any{
-				{"message": map[string]string{"content": reply}},
-			},
-		})
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(reply))
 	}))
 }
 
 func TestScannedInvoiceEndToEndOCRAndSQLQA(t *testing.T) {
-	srv := fakeOCRServer(t, "image/png", realisticGermanInvoiceDocLang, http.StatusOK)
+	srv := fakeOCRServer(t, "image/png", realisticGermanInvoiceReply, http.StatusOK)
 	defer srv.Close()
 
 	eng, err := engine.New(srv.URL, "")
@@ -141,7 +117,7 @@ func TestScannedInvoiceEndToEndOCRAndSQLQA(t *testing.T) {
 	sink := &ocrDeadlineSink{}
 	st.Index = ix
 	st.DeadlinesSink = sink
-	st.OCR = &ModelOCR{Client: eng, Model: "granite-docling-258m"}
+	st.OCR = &ModelOCR{Client: eng}
 
 	pngBytes := testPNGBytes(t)
 	scannedParser := &fakeParser{
@@ -242,7 +218,7 @@ func assertScannedInvoiceSQLQA(t *testing.T, st *Store, ix *index.Index) {
 }
 
 func TestScannedImageUploadOCR(t *testing.T) {
-	srv := fakeOCRServer(t, "image/png", realisticGermanInvoiceDocLang, http.StatusOK)
+	srv := fakeOCRServer(t, "image/png", realisticGermanInvoiceReply, http.StatusOK)
 	defer srv.Close()
 
 	eng, err := engine.New(srv.URL, "")
@@ -254,7 +230,7 @@ func TestScannedImageUploadOCR(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	st.OCR = &ModelOCR{Client: eng, Model: "granite-docling-258m"}
+	st.OCR = &ModelOCR{Client: eng}
 
 	doc, err := st.Ingest(context.Background(), "invoice-photo.png", testPNGBytes(t), nil)
 	if err != nil {
@@ -298,8 +274,8 @@ func TestScannedPDFDegradesGracefullyWithoutOCRModel(t *testing.T) {
 		}
 	})
 
-	t.Run("engine_returns_no_vision_model", func(t *testing.T) {
-		srv := fakeOCRServer(t, "image/png", "vision not supported by active model", http.StatusBadRequest)
+	t.Run("engine_has_no_document_reader", func(t *testing.T) {
+		srv := fakeOCRServer(t, "image/png", "No model for reading documents is installed. Run tona setup and tick Read scanned documents.", http.StatusServiceUnavailable)
 		defer srv.Close()
 		eng, err := engine.New(srv.URL, "")
 		if err != nil {
@@ -314,7 +290,7 @@ func TestScannedPDFDegradesGracefullyWithoutOCRModel(t *testing.T) {
 
 		doc, err := st.Ingest(context.Background(), "scan-unavailable.pdf", []byte("%PDF-1.4\n"), makeParser())
 		if err != nil {
-			t.Fatalf("expected graceful degradation on 400 vision error, got: %v", err)
+			t.Fatalf("expected graceful degradation on 503, got: %v", err)
 		}
 		if doc.State != StateNeedsYou || doc.OCRStatus != OCRStatusModelNotLoaded {
 			t.Fatalf("expected needs_you + %q, got state=%q ocr=%q", OCRStatusModelNotLoaded, doc.State, doc.OCRStatus)
@@ -331,61 +307,63 @@ func containsString(list []string, target string) bool {
 	return false
 }
 
-func TestOCRPromptSelectsByModel(t *testing.T) {
-	cases := []struct {
-		name        string
-		modelField  string
-		statusModel string
-		wantPrompt  string
-	}{
-		{"explicit_docling", "granite-docling-258m", "", GraniteDoclingPrompt},
-		{"status_docling", "", "granite-docling-v2", GraniteDoclingPrompt},
-		{"explicit_ornith", "ornith-1.5-35b", "", GeneralVLMOCRPrompt},
-		{"status_ornith", "", "Ornith-1.5-35B", GeneralVLMOCRPrompt},
-		{"unknown_model_defaults_verbatim", "", "", GeneralVLMOCRPrompt},
-	}
+func TestOCRPageSendsImageAndPageAndMapsErrors(t *testing.T) {
 	pngBytes := testPNGBytes(t)
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			var gotPrompt string
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/status" {
-					_ = json.NewEncoder(w).Encode(map[string]any{"model": tc.statusModel})
-					return
-				}
-				var req struct {
-					Messages []struct {
-						Content []struct {
-							Type string `json:"type"`
-							Text string `json:"text"`
-						} `json:"content"`
-					} `json:"messages"`
-				}
-				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-					http.Error(w, err.Error(), http.StatusBadRequest)
-					return
-				}
-				if len(req.Messages) == 1 && len(req.Messages[0].Content) == 2 {
-					gotPrompt = req.Messages[0].Content[1].Text
-				}
-				_ = json.NewEncoder(w).Encode(map[string]any{
-					"choices": []map[string]any{{"message": map[string]string{"content": "# Rechnung\nBetrag: 42,00 EUR"}}},
-				})
-			}))
-			defer srv.Close()
+	var got struct {
+		Image    string `json:"image"`
+		Page     int    `json:"page"`
+		Language string `json:"language"`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/ocr" {
+			http.NotFound(w, r)
+			return
+		}
+		got.Language = ""
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(`{"model":"mineru-2.5-pro","page":3,"width":10,"height":20,"markdown":"x","blocks":[{"type":"text","bbox":[0,0,1,1],"angle":0,"content":"x","merge_prev":false}]}`))
+	}))
+	defer srv.Close()
+	eng, err := engine.New(srv.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := (&ModelOCR{Client: eng, Language: "de"}).OCRPage(context.Background(), "image/jpeg", pngBytes, 3)
+	if err != nil || res.Model != "mineru-2.5-pro" || res.Width != 10 || len(res.Blocks) != 1 {
+		t.Fatalf("OCRPage = %+v, %v", res, err)
+	}
+	if got.Page != 3 || got.Language != "de" || got.Image != "data:image/jpeg;base64,"+base64.StdEncoding.EncodeToString(pngBytes) {
+		t.Fatalf("request = page %d language %q image %.40q", got.Page, got.Language, got.Image)
+	}
+	if _, err := (&ModelOCR{Client: eng}).OCRPage(context.Background(), "", nil, 1); err == nil {
+		t.Fatal("an empty image must be refused before any request")
+	}
+}
 
-			eng, err := engine.New(srv.URL, "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			ocr := &ModelOCR{Client: eng, Model: tc.modelField}
-			if _, err := ocr.OCRPage(context.Background(), "image/png", pngBytes); err != nil {
-				t.Fatalf("OCRPage failed: %v", err)
-			}
-			if gotPrompt != tc.wantPrompt {
-				t.Errorf("prompt = %q, want %q", gotPrompt, tc.wantPrompt)
-			}
-		})
+func TestOCRErrorsSayWhetherTheReaderIsMissing(t *testing.T) {
+	pngBytes := testPNGBytes(t)
+
+	for _, tc := range []struct {
+		status      int
+		unavailable bool
+	}{{http.StatusServiceUnavailable, true}, {http.StatusNotImplemented, true}, {http.StatusNotFound, true},
+		{http.StatusRequestEntityTooLarge, false}, {http.StatusBadRequest, false}, {http.StatusInternalServerError, false}} {
+		bad := fakeOCRServer(t, "image/png", "reason", tc.status)
+		eng, err := engine.New(bad.URL, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = (&ModelOCR{Client: eng}).OCRPage(context.Background(), "image/png", pngBytes, 1)
+		bad.Close()
+		if err == nil || isOCRUnavailable(err) != tc.unavailable {
+			t.Errorf("status %d: err=%v unavailable=%v, want %v", tc.status, err, isOCRUnavailable(err), tc.unavailable)
+		}
+	}
+	if !isOCRUnavailable(engine.ErrNotRunning) || isOCRUnavailable(nil) {
+		t.Error("a stopped engine means no reader; no error means nothing is missing")
 	}
 }
 

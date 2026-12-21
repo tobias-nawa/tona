@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "cpu/ops/conv.h"
-#include "cpu/ops/gemm_f16.h"
+#include "cpu/ops/gemm_blocked.h"
 #include "cpu/ops/norm_act.h"
 #include "models/audio/dsp/mel.h"
 #include "models/audio/parakeet/encoder_cpu.h"
@@ -101,8 +101,8 @@ std::vector<float> run_vad_head(const ParakeetHparams& hp, const ParakeetWeights
     if (!hp.has_vad || t_sub <= 0) return {};
     const int h = hp.vad_hidden;
     std::vector<float> proj(static_cast<size_t>(t_sub) * static_cast<size_t>(h));
-    cpu::ops::gemm_f32(cpu::ops::GemmF32Args{sub_out, w.vad_proj_w, w.vad_proj_b, proj.data(), t_sub, hp.d_model, h,
-                                             n_threads, false});
+    cpu::ops::gemm_f32_blocked(cpu::ops::GemmF32Args{sub_out, w.vad_proj_w, w.vad_proj_b, proj.data(), t_sub,
+                                                     hp.d_model, h, n_threads, false});
     cpu::ops::silu_inplace(proj.data(), proj.size());
 
     std::vector<float> ctx(static_cast<size_t>(t_sub) * static_cast<size_t>(h));

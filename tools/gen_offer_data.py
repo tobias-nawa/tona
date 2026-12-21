@@ -65,6 +65,18 @@ def rate(r: dict) -> str:
     )
 
 
+def page_rate(r: dict | None) -> str:
+    if r is None:
+        return "std::nullopt"
+    basis = f"Basis::{BASIS[r['basis']]}"
+    return f"PageRate{{{float(r['pages_per_minute'])!r}, {basis}, {text(r['note'])}, {lit(r['source'])}}}"
+
+
+def char_error(c: dict) -> str:
+    v = c.get("char_error_pct")
+    return "std::nullopt" if v is None else repr(float(v))
+
+
 def verdict(lang: str, v: dict) -> str:
     return (
         f"{{{lit(lang)}, Level::{LEVEL[v['level']]}, Basis::{BASIS[v['basis']]}, "
@@ -96,7 +108,7 @@ def card(model_id: str, c: dict, size: int, languages: list[str], maker: str, sp
         f"         {lst([lit(t) for t in c.get('tasks', [])])},\n"
         f"         {lst([lit(a) for a in c.get('aliases', [])])}, {lit(maker)},\n"
         f"         {lst([lit(s) for s in spoken])},\n"
-        f"         {word_errors(c)}}}"
+        f"         {word_errors(c)}, {page_rate(c.get('page_rate'))}, {char_error(c)}}}"
     )
 
 

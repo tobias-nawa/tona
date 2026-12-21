@@ -71,7 +71,7 @@ bool wait_for_pid_file(const Env& env) {
 
 std::string start_policy_error(const Env& env) {
     const install::Settings s = load_settings(env);
-    if (s.model.empty() || install::is_audio_model(s.model)) return {};
+    if (s.model.empty() || install::is_side_model(s.model)) return {};
     const install::CatalogEntry* e = install::find_entry(s.model);
     if (!e) return {};
     const std::string& models_dir = s.models_dir.empty() ? env.models_dir : s.models_dir;
@@ -89,7 +89,10 @@ ServerView ask_status(const Env& env) {
 bool server_ended(const Env& env) {
     if (g_watch.ended) return g_watch.ended(env);
     if (tona::env::text("TONA_START_CMD")) return false;
-    if (env.background()) return !server_process_alive(env) && !server_pid_file_being_written(env, g_watch.wait);
+    if (env.background()) {
+        const PidState state = server_pid_state(env, g_watch.wait);  // one look: see server_pid_state
+        return state == PidState::Absent || state == PidState::Gone;
+    }
     if (!install::which("systemctl")) return false;
     // Type=simple: the unit is active while the server runs; "activating" is the wait before the automatic restart
     const std::string state = install::trim(install::run("systemctl --user is-active tona-server 2>/dev/null").out);

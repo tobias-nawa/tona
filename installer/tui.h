@@ -37,11 +37,41 @@
 
 namespace tona::install {
 
-// The lines of the final page "What next" in fixed columns: one row per agent (a missing one says "(not installed)"),
-// then the PATH hint (empty when the command is on PATH)
+// Columns of "What next": the command, then what it does
+inline constexpr int kCommandWidth = 24;
+inline constexpr const char* kAgentsTitle = "Code with an agent against Tona";
+inline constexpr std::string_view kNotInstalled = "Not installed: ";
+
+// What decides the rows of "What next"
+struct NextInfo {
+    bool has_app = false;       // tona-app is installed: `tona app` works
+    bool server_up = true;      // the server runs: otherwise the first row says how to start it
+    bool tona_command = true;   // the command tona is installed ("Command tona"); false: only its path is shown
+    bool coding_agents = true;  // a coding task or language was chosen: the block about agents is shown
+    std::string tona_path;      // without the command: the program to run
+};
+// The lines of the final page "What next": the PATH note first (the commands need it), then the commands in fixed
+// columns, then one row per coding agent that is there (the missing ones share one line)
 std::vector<std::string> what_next_lines(const std::vector<std::string>& path_hint,
-                                         const std::vector<std::string>& installed, bool has_tona_app = false,
-                                         bool server_up = true);
+                                         const std::vector<std::string>& installed, const NextInfo& info = {});
+
+// A coding task or language was chosen: only then the last page lists the coding agents
+bool has_coding_model(const Settings& s);
+// The program `tona` of this install, for the page of an install without the command
+std::string tona_program(const Target& t);
+
+// The models the last page names: the chat model that starts with the server, the other chat models that were
+// downloaded, and the audio models (transcription), all by their display name
+struct ReadyModels {
+    std::string chat;
+    std::vector<std::string> also, audio;
+};
+ReadyModels ready_models(const Settings& s);
+// The first line of the last page; an audio-only install has no chat model to name
+std::string ready_headline_text(const ReadyModels& m, const std::string& base_url, bool server_up);
+// The rows under it: which chat model starts with the server when there are several; with no chat model, the audio
+// models
+std::vector<std::string> ready_model_rows(const ReadyModels& m);
 // The agent programs (claude, opencode, junie, pi) found on PATH
 std::vector<std::string> installed_agents();
 
@@ -159,6 +189,7 @@ public:
     std::string dump_all();
 
 private:
+    void stage_second_download();  // tui_dump.cpp
     // rendering (tui.cpp)
     ftxui::Element render();
     ftxui::Element frame(const ftxui::Element& body, ftxui::Element keys);
@@ -209,6 +240,14 @@ private:
     void options_changed();
     double planned_ram() const;
     void change_option_row(int dir);
+    // Options > Directory (tui_folder.cpp)
+    bool models_dir_editable() const;
+    bool options_on_folder() const;  // the cursor of the Options page is on the models folder, which can be changed
+    void start_models_dir_edit();
+    void apply_models_dir();
+    bool key_models_dir(const ftxui::Event& e);
+    ftxui::Element models_dir_value(bool here);
+    ftxui::Element install_dir_line();
     int advanced_rows() const;
     Limits limits_now() const { return st_.module ? st_.module->limits_for(st_.settings.model) : Limits{}; }
 

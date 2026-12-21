@@ -64,6 +64,11 @@ std::string hour_text(double xrt) {
     return r == std::floor(r) ? std::format("~{:.0f} min", r) : std::format("~{:.1f} min", r);
 }
 
+std::string page_text(double per_minute) {
+    if (per_minute <= 0.0) return "–";
+    return std::format("~{:.0f} s", std::max(1.0, std::round(60.0 / per_minute)));
+}
+
 std::string speed_footer(bool mac) {
     // the rows name no rate and no context: one line says which one it is and for which machine
     return mac ? "Decode at 16K context, estimated for this Mac from chip and memory."

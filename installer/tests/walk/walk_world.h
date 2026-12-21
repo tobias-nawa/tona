@@ -87,7 +87,15 @@ public:
     tona::test::TestServer& terms() { return terms_; }
     // A model entry as small as a test file, named like the real one
     in::CatalogEntry small_entry(const std::string& id) const;
-    static std::string small_body() { return std::string(4096, 'm'); }
+    // 60 MB: the progress lines show real digits ("60 of 60 MB", "0.1 GB"), and a walk sandbox stays small
+    static const std::string& small_body() {
+        static const std::string body = [] {
+            std::string s;
+            for (int i = 0; i < 10; i++) s.append(6'000'000, 'm');
+            return s;
+        }();
+        return body;
+    }
     std::string model_path(const in::CatalogEntry& e) const;
     // The result of a step that went to a server, kept so that a screen reached again does not wait for the server
     // again
@@ -148,8 +156,8 @@ public:
     void settle();
     // Lets the waiting step go on and waits for the installation thread
     void finish();
-    // The model step reports this progress and then waits (hold) instead of ending
-    void hold_at(in::Phase phase, uint64_t done, uint64_t total) { progress_ = {phase, done, total}, hold_ = true; }
+    // The model step reports this share of the model's own size (percent) and then waits (hold) instead of ending
+    void hold_at(in::Phase phase, int percent) { phase_ = phase, percent_ = percent, hold_ = true; }
     // The terms of the publishers (the offer data names none, so the walker supplies them)
     void terms(Terms t);
     // An install that was there before: the signed release is in place
@@ -170,7 +178,8 @@ private:
     Sandbox dir_;
     std::unique_ptr<in::Wizard> wizard_;
     std::shared_ptr<Gate> gate_ = std::make_shared<Gate>();
-    in::Progress progress_{in::Phase::Download, 12'300'000'000, 21'700'000'000};
+    in::Phase phase_ = in::Phase::Download;
+    int percent_ = 57;
     std::string fault_model_;
     bool hold_ = false;
     std::atomic<bool> drive_full_ = false;  // ModelFull: the drive reports 1 GB free once the model failed

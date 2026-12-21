@@ -1,7 +1,7 @@
 Set up tona                                                    tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────
 Download failed
-Step 4 of 9 failed
+Step 4 of 10 failed
 ✗  Download and verify: Ornith 1.5 35B · 21.7 GB
    Hugging Face refused the download (HTTP 401): the repository is gated or
    private. Tona never accepts a licence for you. Open

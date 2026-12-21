@@ -57,7 +57,10 @@ def test_ux_ocr_status_and_lookback_label(env) -> None:
     # The scan reason shows once, in the attention banner with Try again (#1477), not again in the OCR note
     page.wait_for_selector("#doc-attention-box:not([hidden])", timeout=15000)
     reason = page.inner_text("#doc-attention-text")
-    expect(reason == "Needs a vision model to read this scan.", f"unexpected scan reason: {reason!r}")
+    expect(
+        reason == "Needs the model for scanned documents. Run tona setup to add it.",
+        f"unexpected scan reason: {reason!r}",
+    )
     expect(page.locator("#doc-retry-actions").is_visible(), "the banner offers Try again")
     expect(page.locator("#doc-ocr-status").is_hidden(), "the OCR note does not repeat the banner")
 

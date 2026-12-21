@@ -57,3 +57,25 @@ func TestResolveEngineURL(t *testing.T) {
 		t.Fatalf("out-of-range conf = %q, want %q", got, DefaultURL)
 	}
 }
+
+// The installer writes ~/.config/tona and does not read XDG_CONFIG_HOME, so its folder wins over a stray file there.
+func TestResolveEngineURLInstallerFolderBeatsXDG(t *testing.T) {
+	tmp := t.TempDir()
+	write := func(dir, port string) {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "tona.conf"), []byte("TONA_PORT="+port+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	xdg := filepath.Join(tmp, "xdg")
+	write(filepath.Join(xdg, "tona"), "8681")
+	if got := resolveEngineURL("linux", "", xdg, tmp, ""); got != "http://127.0.0.1:8681" {
+		t.Fatalf("xdg only = %q", got)
+	}
+	write(filepath.Join(tmp, ".config", "tona"), "8682")
+	if got := resolveEngineURL("linux", "", xdg, tmp, ""); got != "http://127.0.0.1:8682" {
+		t.Fatalf("installer folder = %q, want port 8682", got)
+	}
+}

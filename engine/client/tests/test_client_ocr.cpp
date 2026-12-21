@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Unit tests for `tona ocr` CLI command and DocLang/OTSL converter (argument parsing, base64/MIME,
-// Markdown/text/doclang/JSON rendering, --out, server errors, and server-down handling).
+// Unit tests for the `tona ocr` CLI command against a fake /v1/ocr server (argument parsing, base64/MIME,
+// Markdown/text/JSON rendering, --out, server errors, and server-down handling).
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -11,8 +11,9 @@
 #include <vector>
 
 #include "client/commands/commands.h"
+#include "client/commands/ocr_blocks.h"
 #include "client/commands/ocr_cmd.h"
-#include "client/commands/ocr_doclang.h"
+#include "client/commands/ocr_input.h"
 #include "client/commands/ocr_parse_proc.h"
 #include "client/tests/ocr_testkit.h"
 #include "core/sys.h"
@@ -20,6 +21,7 @@
 #include "third_party/nlohmann/json.hpp"
 
 using namespace tona::client;
+using tona::test::ocr_block;
 using tona::test::ocr_json_reply;
 using tona::test::OcrCapture;
 using tona::test::ScopedOcrServer;
@@ -32,23 +34,25 @@ namespace {
 
 RunResult exec_cmd(const std::vector<std::string>& args, const Env& env) { return tona::test::exec_ocr_cmd(args, env); }
 
-constexpr const char* kSampleDoclang =
-    "<doctag>"
-    "<title><loc_10><loc_20>Invoice &amp; Receipt</title>"
-    "<section_header_level_2>Summary</section_header_level_2>"
-    "<text>Customer: Alice &lt;alice@example.com&gt;</text>"
-    "<unordered_list><list_item>First item</list_item><list_item>Second item</list_item></unordered_list>"
-    "<code>total = 42</code>"
-    "<formula>E = mc^2</formula>"
-    "<otsl><ched>Item<ched>Qty<ched>Price<nl><fcel>Widget | "
-    "Pro<fcel>2<fcel>$10.00<nl><ecel><fcel>Total<fcel>$20.00<nl></otsl>"
-    "</doctag>";
-
-void expect_all_present(const std::string& hay, std::initializer_list<const char*> needles) {
-    for (const char* n : needles) EXPECT(hay.contains(n));
+// The page of the fake server: a title, a paragraph that continues, a table (HTML in the block, a pipe table in the
+// Markdown) and the page number
+nlohmann::json sample_blocks() {
+    return {ocr_block("title", "Invoice 2026-17"),
+            ocr_block("text", "Thank you for your order."),
+            ocr_block("text", "It ships on Monday.", true),
+            ocr_block("table",
+                      "<table><tr><th>Item</th><th>Qty</th></tr><tr><td>Widget &amp; Co</td><td>2</td></tr></table>"),
+            ocr_block("image", ""),
+            ocr_block("page_number", "1")};
 }
 
-void test_doclang_and_helpers() {
+constexpr std::string_view kSampleMarkdown =
+    "# Invoice 2026-17\n\nThank you for your order. It ships on Monday.\n\n| Item | Qty |\n| --- | --- |\n| Widget & "
+    "Co | 2 |";
+
+std::string sample_reply(int page = 1) { return ocr_json_reply(std::string(kSampleMarkdown), sample_blocks(), page); }
+
+void test_blocks_and_helpers() {
     for (const auto& [in, want] : std::initializer_list<std::pair<const char*, const char*>>{
              {"", ""}, {"f", "Zg=="}, {"fo", "Zm8="}, {"foo", "Zm9v"}, {"foobar", "Zm9vYmFy"}})
         EXPECT(base64_encode(in) == want);
@@ -64,21 +68,15 @@ void test_doclang_and_helpers() {
                                                                     {"notes.txt", ""}})
         EXPECT(ocr_mime_for_path(p) == mime);
 
-    const OcrPageText conv = convert_doclang(kSampleDoclang);
-    expect_all_present(conv.markdown,
-                       {"# Invoice & Receipt", "## Summary", "Customer: Alice <alice@example.com>", "- First item",
-                        "```\ntotal = 42\n```", "$$\nE = mc^2\n$$", "| Item | Qty | Price |", "| --- | --- | --- |",
-                        "| Widget \\| Pro | 2 | $10.00 |", "|  | Total | $20.00 |"});
-    expect_all_present(conv.text, {"Invoice & Receipt", "Item\tQty\tPrice", "Widget | Pro\t2\t$10.00"});
-    EXPECT(!conv.text.contains("<doctag>"));
-    EXPECT(!conv.text.contains("<loc_10>"));
-
-    // Plain-text fallback and heading level attribute + truncated tag recovery
-    const OcrPageText plain = convert_doclang("Plain OCR output &quot;ok&quot;");
-    EXPECT(plain.markdown == "Plain OCR output \"ok\"");
-    EXPECT(plain.text == "Plain OCR output \"ok\"");
-    const OcrPageText trunc = convert_doclang("<doclang><heading level=\"3\">Part 3</heading><text>Cut off");
-    expect_all_present(trunc.markdown, {"### Part 3", "Cut off"});
+    EXPECT(
+        table_html_to_text("<table><tr><th>Item</th><th>Qty</th></tr><tr><td>A &amp; B</td><td>2</td></tr></table>") ==
+        "Item\tQty\nA & B\t2");
+    EXPECT(table_html_to_text("<table><tr><td colspan=\"2\">x &lt; y</td><td>&#39;z&#39;</td></tr>") == "x < y\t'z'");
+    EXPECT(table_html_to_text("").empty() && table_html_to_text("<table><tr><td>cut") == "cut");
+    // Page furniture and unread blocks stay out; a continued paragraph joins; a table has tab-separated rows
+    EXPECT(blocks_to_text(sample_blocks()) ==
+           "Invoice 2026-17\n\nThank you for your order. It ships on Monday.\n\nItem\tQty\nWidget & Co\t2");
+    EXPECT(blocks_to_text(nlohmann::json::array()).empty() && blocks_to_text(nlohmann::json::object()).empty());
 }
 
 void test_usage_and_input_errors() {
@@ -90,7 +88,7 @@ void test_usage_and_input_errors() {
     for (const std::vector<std::string>& bad : {std::vector<std::string>{"ocr"},
                                                 {"ocr", "a.png", "--unknown"},
                                                 {"ocr", "a.png", "--format", "docx"},
-                                                {"ocr", "a.png", "--model"},
+                                                {"ocr", "a.png", "--language"},
                                                 {"ocr", "a.png", "b.png"}})
         EXPECT(exec_cmd(bad, env).code == kExitUsage);
     const RunResult bad_ext = exec_cmd({"ocr", "notes.txt"}, env);
@@ -99,67 +97,25 @@ void test_usage_and_input_errors() {
     EXPECT(missing.code == kExitFailed && missing.err.contains("file not found"));
 }
 
-size_t count_lines(std::string_view s) {
-    if (s.empty()) return 0;
-    return static_cast<size_t>(std::count(s.begin(), s.end(), '\n')) + 1;
-}
-
-void test_otsl_table_bounds() {
-    // Adversarial wide payload: 16,000 <fcel> + 16,000 <nl> + <fcel>end must cap at 256 cols and 2 rows.
-    std::string wide = "<doclang><otsl>";
-    wide.reserve(16000 * 10 + 64);
-    for (int i = 0; i < 16000; ++i) wide += "<fcel>";
-    for (int i = 0; i < 16000; ++i) wide += "<nl>";
-    wide += "<fcel>end</otsl></doclang>";
-    const OcrPageText wide_out = convert_doclang(wide);
-    EXPECT(count_lines(wide_out.markdown) == 3);
-    const size_t first_nl = wide_out.markdown.find('\n');
-    EXPECT(first_nl != std::string::npos);
-    if (first_nl != std::string::npos) {
-        const std::string_view header = std::string_view(wide_out.markdown).substr(0, first_nl);
-        EXPECT(static_cast<size_t>(std::count(header.begin(), header.end(), '|')) == 257);
-    }
-    EXPECT(wide_out.markdown.contains("| end |"));
-    EXPECT(wide_out.text == "end");
-
-    // Adversarial tall payload: 8,000 single-column rows must cap at 4,096 rows.
-    std::string tall = "<doclang><otsl>";
-    tall.reserve(8000 * 12 + 32);
-    for (int i = 0; i < 8000; ++i) tall += "<fcel>x<nl>";
-    tall += "</otsl></doclang>";
-    const OcrPageText tall_out = convert_doclang(tall);
-    EXPECT(count_lines(tall_out.text) == 4096);
-    EXPECT(count_lines(tall_out.markdown) == 4097);
-
-    // Rectangular cell cap: 300 rows x 256 cols must cap at 256 rows x 256 cols (65,536 cells).
-    std::string one_row = "<fcel>r";
-    one_row.reserve(256 * 6 + 8);
-    for (int c = 1; c < 256; ++c) one_row += "<fcel>";
-    one_row += "<nl>";
-    std::string grid = "<doclang><otsl>";
-    grid.reserve(300 * one_row.size() + 32);
-    for (int r = 0; r < 300; ++r) grid += one_row;
-    grid += "</otsl></doclang>";
-    const OcrPageText grid_out = convert_doclang(grid);
-    EXPECT(count_lines(grid_out.text) == 256);
-    EXPECT(count_lines(grid_out.markdown) == 257);
-}
-
 void check_ocr_error_responses(OcrCapture& cap, const fs::path& png_file, const Env& env) {
-    // HTTP 400 (non-vision model) includes actionable vision model hint
-    cap.status = 400;
-    cap.error_msg = "model does not support image input";
-    const RunResult no_vis = exec_cmd({"ocr", png_file.string()}, env);
-    EXPECT(no_vis.code == kExitFailed && no_vis.err.contains("image input") && no_vis.err.contains("granite-docling"));
-    // HTTP 500 server error
-    cap.status = 500;
-    cap.error_msg = "internal error";
-    const RunResult srv500 = exec_cmd({"ocr", png_file.string()}, env);
-    EXPECT(srv500.code == kExitFailed && srv500.err.contains("internal error"));
-    // Malformed server responses must fail cleanly without UB or uncaught exceptions
+    // The messages of the route reach the user as they are, with no hint of ours added
+    for (const auto& [status, message] : std::initializer_list<std::pair<int, const char*>>{
+             {503, "No model for reading documents is installed. Run tona setup and tick Read scanned documents."},
+             {413, "The image is too large."},
+             {400, "The image could not be read."},
+             {500, "internal error"}}) {
+        cap.status = status;
+        cap.error_msg = message;
+        const RunResult r = exec_cmd({"ocr", png_file.string()}, env);
+        EXPECT(r.code == kExitFailed && r.err == std::string("tona ocr: ") + message + "\n");
+    }
+    // Malformed server answers must fail cleanly without UB or uncaught exceptions
     cap.status = 200;
-    for (const char* bad : {"{}", R"({"choices":[{}]})", R"({"choices":[null]})", R"({"choices":[{"message":null}]})",
-                            R"({"choices":[{"message":{"content":42}}]})"}) {
+    for (const char* bad : {"{}", R"({"markdown":"x"})", R"({"markdown":"x","blocks":{}})",
+                            R"({"markdown":"x","blocks":[null]})", R"({"markdown":"x","blocks":[{"type":"text"}]})",
+                            R"({"markdown":"x","blocks":[{"type":1,"bbox":[0,0,1,1],"content":"a"}]})",
+                            R"({"markdown":"x","blocks":[{"type":"text","bbox":[0,0,1],"content":"a"}]})",
+                            R"({"markdown":42,"blocks":[]})", R"({"choices":[{"message":{"content":"x"}}]})"}) {
         cap.raw_response = bad;
         EXPECT(exec_cmd({"ocr", png_file.string()}, env).code == kExitFailed);
     }
@@ -170,43 +126,52 @@ void check_ocr_error_responses(OcrCapture& cap, const fs::path& png_file, const 
     cap.raw_response.clear();
 }
 
+void check_text_and_json_formats(const fs::path& png_file, const fs::path& out_file, const Env& env) {
+    // text and json + --out formats
+    const RunResult txt = exec_cmd({"ocr", png_file.string(), "--format", "text"}, env);
+    EXPECT(txt.code == kExitOk && txt.out.contains("Thank you for your order. It ships on Monday."));
+    EXPECT(txt.out.contains("Item\tQty\nWidget & Co\t2") && !txt.out.contains("<table>"));
+    const RunResult jf = exec_cmd({"ocr", png_file.string(), "--format", "json", "--out", out_file.string()}, env);
+    EXPECT(jf.code == kExitOk && jf.out.empty());
+    std::ifstream in(out_file);
+    const auto parsed = nlohmann::json::parse(std::string((std::istreambuf_iterator<char>(in)), {}), nullptr, false);
+    EXPECT(parsed.is_object() && parsed["format"] == "json" && parsed["model"] == "mineru-2.5-pro");
+    EXPECT(parsed["pages"].is_array() && parsed["pages"].size() == 1 && parsed["pages"][0]["page"] == 1);
+    EXPECT(parsed["pages"][0]["markdown"] == std::string(kSampleMarkdown) && parsed["pages"][0]["width"] == 1191);
+    EXPECT(parsed["pages"][0]["blocks"] == sample_blocks() && parsed["pages"][0]["blocks"][3]["type"] == "table");
+}
+
 void test_server_roundtrip_and_formats() {
     const tona::test::TempDir tmp("cli-ocr");
     const fs::path png_file = tmp.path() / "invoice.png";
     write_tiny_png(png_file);
 
     OcrCapture cap;
-    cap.default_doclang = kSampleDoclang;
+    cap.reply = sample_reply();
     ScopedOcrServer srv("127.0.0.1", [&](const httplib::Request& q, httplib::Response& r) { cap.handle(q, r); });
     Env env = Env::for_checkout(tmp.path().string());
     env.port = srv.port;
     const std::string url = "http://127.0.0.1:" + std::to_string(srv.port);
 
-    // Default format: markdown + --model + --url
-    const RunResult md = exec_cmd({"ocr", png_file.string(), "--model", "granite-docling", "--url", url}, env);
-    EXPECT(md.code == kExitOk && md.out.contains("# Invoice & Receipt") && md.out.contains("| Item | Qty | Price |"));
-    EXPECT(cap.model == "granite-docling" && cap.prompt == "Convert this page to docling.");
-    EXPECT(cap.image_url.starts_with("data:image/png;base64,"));
+    // Default format: the Markdown of the server; the page and the language hint go with the image
+    const RunResult md = exec_cmd({"ocr", png_file.string(), "--language", "de", "--url", url}, env);
+    EXPECT(md.code == kExitOk && md.out == std::string(kSampleMarkdown) + "\n");
+    EXPECT(cap.image.starts_with("data:image/png;base64,") && cap.page == 1 && cap.language == "de");
+    EXPECT(exec_cmd({"ocr", png_file.string()}, env).code == kExitOk && cap.language.empty());
 
-    // text, doclang, and json + --out formats
-    const RunResult txt = exec_cmd({"ocr", png_file.string(), "--format", "text"}, env);
-    EXPECT(txt.code == kExitOk && txt.out.contains("Invoice & Receipt") && txt.out.contains("Item\tQty\tPrice"));
-    const RunResult raw = exec_cmd({"ocr", png_file.string(), "--format", "doclang"}, env);
-    EXPECT(raw.code == kExitOk && raw.out == std::string(kSampleDoclang) + "\n");
-    const fs::path out_file = tmp.path() / "ocr.json";
-    const RunResult jf = exec_cmd({"ocr", png_file.string(), "--format", "json", "--out", out_file.string()}, env);
-    EXPECT(jf.code == kExitOk && jf.out.empty());
-    std::ifstream in(out_file);
-    const auto parsed = nlohmann::json::parse(std::string((std::istreambuf_iterator<char>(in)), {}), nullptr, false);
-    EXPECT(parsed.is_object() && parsed["format"] == "json" && parsed["model"] == "granite-docling-v2");
-    EXPECT(parsed["pages"].is_array() && parsed["pages"].size() == 1 && parsed["pages"][0]["page"] == 1);
-    EXPECT(parsed["pages"][0]["markdown"].get<std::string>().contains("# Invoice & Receipt"));
-    EXPECT(parsed["pages"][0]["doclang"].get<std::string>().contains("<doctag>"));
+    check_text_and_json_formats(png_file, tmp.path() / "ocr.json", env);
+
+    // The Granite DocLang format is gone, and says so
+    const RunResult gone = exec_cmd({"ocr", png_file.string(), "--format", "doclang"}, env);
+    EXPECT(gone.code == kExitUsage && gone.err.contains("doclang format is gone") &&
+           gone.err.contains("--format json"));
+    EXPECT(exec_cmd({"ocr", png_file.string(), "--model", "x"}, env).code == kExitUsage);
 
     // Empty file fails before sending request
     const fs::path empty_file = tmp.path() / "empty.png";
     std::ofstream(empty_file, std::ios::binary).close();
-    EXPECT(exec_cmd({"ocr", empty_file.string()}, env).code == kExitFailed);
+    const int before = cap.requests;
+    EXPECT(exec_cmd({"ocr", empty_file.string()}, env).code == kExitFailed && cap.requests == before);
     check_ocr_error_responses(cap, png_file, env);
 
     srv.stop();
@@ -226,7 +191,7 @@ void test_ocr_api_key_isolation_and_none() {
     fs::create_directories(tmp.path() / "work");
 
     OcrCapture cap;
-    cap.default_doclang = kSampleDoclang;
+    cap.reply = sample_reply();
     ScopedOcrServer srv("127.0.0.1", [&](const httplib::Request& q, httplib::Response& r) { cap.handle(q, r); });
     Env env = Env::for_checkout(tmp.path().string());
     env.port = srv.port;
@@ -256,7 +221,7 @@ void test_ocr_api_key_isolation_and_none() {
     srv.stop();
 #ifdef __linux__
     OcrCapture rcap;
-    rcap.default_doclang = kSampleDoclang;
+    rcap.reply = sample_reply();
     ScopedOcrServer remote("127.0.0.2", [&](const httplib::Request& q, httplib::Response& r) { rcap.handle(q, r); });
     if (remote.port > 0) {
         std::ofstream(env.conf) << "TONA_API_KEY_FILE=" << local_key.string() << "\n";
@@ -385,8 +350,9 @@ void test_pdf_multipage_via_tona_parse() {
 
     int calls = 0;
     ScopedOcrServer srv("127.0.0.1", [&](const httplib::Request&, httplib::Response& res) {
-        const std::string content = "<doctag><text>Page " + std::to_string(++calls) + "</text></doctag>";
-        res.set_content(ocr_json_reply("granite-docling-v2", content), "application/json");
+        const std::string text = "Page " + std::to_string(++calls);
+        res.set_content(ocr_json_reply(text, nlohmann::json::array({ocr_block("text", text)}), calls),
+                        "application/json");
     });
     env.port = srv.port;
 
@@ -397,6 +363,8 @@ void test_pdf_multipage_via_tona_parse() {
     EXPECT(jf.code == kExitOk);
     const auto parsed = nlohmann::json::parse(jf.out, nullptr, false);
     EXPECT(parsed.is_object() && parsed["pages"].size() == 2 && parsed["pages"][1]["page"] == 2);
+    EXPECT(parsed["pages"][1]["blocks"][0]["content"] == "Page 4" &&
+           parsed["pages"][1]["text"] == "Page 4");  // calls 3 and 4
 
     // Sandbox refusal (exit code 3) surfaces a clear error
     write_parse_stub(stub, "#!/bin/sh\nexit 3\n");
@@ -425,7 +393,7 @@ void test_pdf_pages_are_rendered_and_posted_one_at_a_time() {
     ScopedOcrServer srv("127.0.0.1", [&](const httplib::Request&, httplib::Response& res) {
         std::ifstream in(log);
         renders_at_request.push_back(static_cast<size_t>(std::count(std::istreambuf_iterator<char>(in), {}, '\n')));
-        res.set_content(ocr_json_reply("granite-docling-v2", "<doctag><text>x</text></doctag>"), "application/json");
+        res.set_content(ocr_json_reply("x", nlohmann::json::array({ocr_block("text", "x")})), "application/json");
     });
     env.port = srv.port;
     const RunResult r = exec_cmd({"ocr", pdf_file.string()}, env);
@@ -482,8 +450,7 @@ void test_pdf_render_error_paths() {
 
 int main() {
     return tona::test::run("test_client_ocr", [] {
-        test_doclang_and_helpers();
-        test_otsl_table_bounds();
+        test_blocks_and_helpers();
         test_usage_and_input_errors();
         test_server_roundtrip_and_formats();
         test_ocr_api_key_isolation_and_none();

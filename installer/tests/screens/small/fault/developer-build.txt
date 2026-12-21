@@ -1,4 +1,4 @@
-Setting up Tona                                                      step 1 of 9
+Setting up Tona                                                     step 1 of 10
 ────────────────────────────────────────────────────────────────────────────────
 Nothing was installed. The step below says why; then run the install command
 again.
@@ -13,10 +13,10 @@ Settings left as they were.
 ·  Download and verify: Ornith 1.5 35B · 21.7 GB
 ·  Download and verify: Cohere Transcribe 2.0 · 2.4 GB
 ·  Download and verify: Nemotron 3 Diarization · 0.1 GB
+·  Download and verify: MinerU 2.5 Pro 1.2B · 1.9 GB
 ·  Expert profile: Ornith 1.5 35B
 ·  Settings for the command tona
 ·  Write the service (no autostart: tona start)
-
 
 
 

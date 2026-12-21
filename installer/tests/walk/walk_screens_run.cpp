@@ -7,12 +7,11 @@ namespace tona::walk {
 
 namespace {
 
-// The steps run; the model step reports `phase` at `done` of `total` bytes and waits there
-Screen running(const std::string& path, in::Phase phase, uint64_t done, uint64_t total,
-               const std::string& after_keys = "") {
+// The steps run; the model step reports `phase` at `percent` of its size and waits there
+Screen running(const std::string& path, in::Phase phase, int percent, const std::string& after_keys = "") {
     return {path, [=](World& w) {
                 auto rig = std::make_unique<Rig>(w, pc_16gb());
-                rig->hold_at(phase, done, total);
+                rig->hold_at(phase, percent);
                 rig->keys("enter enter");
                 rig->settle();
                 if (!after_keys.empty()) rig->keys(after_keys);
@@ -33,6 +32,17 @@ Screen finished_on(const std::string& path, const std::function<in::Hardware()>&
 
 Screen finished(const std::string& path, const std::string& after_keys) {
     return finished_on(path, pc_16gb, after_keys);
+}
+
+// The steps ran to the end after keys on the first pages (a different choice of models or options)
+Screen finished_after(const std::string& path, const std::string& first_keys, const std::string& after_keys) {
+    return {path, [=](World& w) {
+                auto rig = std::make_unique<Rig>(w, pc_16gb());
+                rig->keys(first_keys);
+                rig->finish();
+                if (!after_keys.empty()) rig->keys(after_keys);
+                return rig;
+            }};
 }
 
 // The steps ran to the end on a config without an API key: the last page has no key row and no [k] in its footer
@@ -69,12 +79,12 @@ std::vector<Screen> run_screens() {
     v.push_back(licence("licence/help", Terms::Reachable, "down space enter ?"));
     v.push_back(licence("licence/unreachable", Terms::Unreachable, "down space enter"));
     v.push_back(licence("licence/accepted", Terms::Reachable, "down space enter enter", true));
-    v.push_back(running("run/downloading", in::Phase::Download, 12'300'000'000, 21'700'000'000));
-    v.push_back(running("run/downloading-start", in::Phase::Download, 0, 21'700'000'000));
-    v.push_back(running("run/verifying", in::Phase::Verify, 8'000'000'000, 21'700'000'000));
-    v.push_back(running("run/log", in::Phase::Download, 12'300'000'000, 21'700'000'000, "l"));
-    v.push_back(running("run/quit-asked", in::Phase::Download, 12'300'000'000, 21'700'000'000, "q"));
-    v.push_back(running("run/help", in::Phase::Download, 12'300'000'000, 21'700'000'000, "?"));
+    v.push_back(running("run/downloading", in::Phase::Download, 57));
+    v.push_back(running("run/downloading-start", in::Phase::Download, 0));
+    v.push_back(running("run/verifying", in::Phase::Verify, 37));
+    v.push_back(running("run/log", in::Phase::Download, 57, "l"));
+    v.push_back(running("run/quit-asked", in::Phase::Download, 57, "q"));
+    v.push_back(running("run/help", in::Phase::Download, 57, "?"));
     v.push_back(finished("finish/page", ""));
     v.push_back(finished("finish/one-off", "down space"));
     v.push_back(finished("finish/updates-off", "down down down space"));
@@ -84,6 +94,13 @@ std::vector<Screen> run_screens() {
     v.push_back(finished_without_key("ready/no-key", "enter"));
     v.push_back(finished("ready/log", "enter l"));
     v.push_back(finished_on("mac/finish", mac, ""));
+    // Only the audio models ticked: no model name to show and no use for coding agents
+    v.push_back(finished_after("ready/audio-only", "enter space enter enter", "enter"));
+    // "Command tona" off on the advanced page (its 13th row): the page names the program by its path
+    v.push_back(finished_after("ready/no-command",
+                               "enter e down down down down down down down down down down down down space esc "
+                               "enter enter",
+                               "enter"));
     return v;
 }
 

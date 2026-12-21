@@ -4,8 +4,9 @@
 """Page-reading evaluation: the 40 pages of the comparison of 2026-12-20 through POST /v1/ocr, scored like that run.
 
     run.py --mock                                  # replays the recorded answers: CI, no model, no server
-    run.py MODEL_DIR                               # starts tona-server on a free port with the model in MODEL_DIR
-    run.py MODEL_DIR --text-file F16.gguf          # same projector, other text file: Q8_0 and F16 with one command
+    run.py MODEL_DIR                               # starts tona-server on a free port with MODEL_DIR (its Q8_0 file)
+    run.py MODEL_DIR --quant f16                   # the f16 text file of MODEL_DIR, same projector
+    run.py MODEL_DIR --text-file F16.gguf          # any other text file (relative paths: here, else the repository)
     run.py --url http://127.0.0.1:PORT             # a server that already runs (never 8662, 8667, 8668, 8080)
 
 Pages: --pages DIR holds <id>.png of the set (hashes in pages.json; see README.md). Answers go to
@@ -111,9 +112,14 @@ def parse_args(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("model", nargs="?", help="directory with the text and projector GGUF files, or the text file")
     ap.add_argument("--text-file", help="text model GGUF to use instead of the one in MODEL (the quantization to test)")
+    ap.add_argument(
+        "--quant", help=f"quantization of the text file in MODEL (default {serve.DEFAULT_QUANT}, the offer's)"
+    )
     ap.add_argument("--mock", action="store_true", help="replay the recorded answers; no server, no model")
     ap.add_argument("--url", help="base URL of a running tona-server (a free port, never 8662, 8667, 8668, 8080)")
-    ap.add_argument("--server-bin", default="work/build/engine/tona-server", help="tona-server to start")
+    ap.add_argument(
+        "--server-bin", default="work/build/engine/tona-server", help="tona-server to start (here, else repo)"
+    )
     ap.add_argument("--pages", default=DEFAULT_PAGES, help="directory with the page images <id>.png")
     ap.add_argument("--out", default="work/ocr-eval", help="directory for answers and reports")
     ap.add_argument("--label", help="name of the run (default: file name of the text model, or mock)")
@@ -139,7 +145,9 @@ def main(argv=None):
         label, source = args.label or "mock", "recorded answers of the comparison run (mock)"
         answers, failed = collect(pages, lambda p: (200, recorded[p["id"]], ""))
     else:
-        label = args.label or (Path(args.text_file or args.model).stem if not args.url else "server")
+        label = args.label or ("server" if args.url else Path(args.text_file or args.model).stem)
+        if not args.label and not args.url and not args.text_file and args.quant:
+            label = f"{label}.{args.quant}"
         answers, failed = run_live(args, pages, label)
         source = args.url or "tona-server started by the run"
     rows = evaluate(pages, answers, recorded)
@@ -157,11 +165,11 @@ def run_live(args, pages, label):
 
     if args.url:
         return collect(pages, fetch(args.url.rstrip("/")))
-    text, projector = serve.find_model_files(args.model, args.text_file)
+    text, projector = serve.find_model_files(args.model, args.text_file, args.quant)
     folder = Path(args.out) / label
     folder.mkdir(parents=True, exist_ok=True)
     models = serve.link_models(folder, text, projector)
-    with serve.started_server(args.server_bin, models, folder / "server.log") as base:
+    with serve.started_server(serve.in_repo(args.server_bin), models, folder / "server.log") as base:
         return collect(pages, fetch(base))
 
 

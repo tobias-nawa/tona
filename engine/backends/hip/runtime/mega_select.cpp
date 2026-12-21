@@ -363,7 +363,8 @@ uint32_t Mega::wait_bypass_seq(uint32_t next_l, uint32_t n_moe) {
         }
         const uint32_t again = __atomic_load_n(&mbox_host_->gpu_seq, __ATOMIC_ACQUIRE) - (uint32_t)seq_;
         if ((spin & 0xffff) == 0 && budget.spent(std::chrono::steady_clock::now()) &&
-            kernel_silent(budget, again >= next_l + 1 && again <= n_moe + 1, *mbox_host_, seq_, pass_seq_stride())) {
+            kernel_silent(budget, mailbox_answered(*mbox_host_, again >= next_l + 1 && again <= n_moe + 1, seq_,
+                                                   pass_seq_stride()))) {
             beat("waiting-for-gpu", (int)next_l);
             (void)hipDeviceSynchronize();
             throw std::runtime_error(

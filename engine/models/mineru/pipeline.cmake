@@ -14,4 +14,5 @@ target_include_directories(tona_mineru_pipeline PUBLIC ${PROJECT_SOURCE_DIR})
 tona_unit_test(mineru_image_ops SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru_image_ops.cpp
                LIBS tona_mineru_pipeline ARGS ${CMAKE_CURRENT_LIST_DIR}/tests/data)
 tona_unit_test(mineru_pipeline SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru_pipeline.cpp
-               LIBS tona_mineru_pipeline ARGS ${CMAKE_CURRENT_LIST_DIR}/tests/data)
+               LIBS tona_mineru_pipeline
+               ARGS ${CMAKE_CURRENT_LIST_DIR}/tests/data ${PROJECT_SOURCE_DIR}/testing/data)

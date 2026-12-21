@@ -188,13 +188,20 @@ func (s *Store) CreatePathAs(a Actor, pagePath, text string) (Page, error) {
 	return s.page(segs)
 }
 
+// checkParentDirsFree refuses a parent folder whose name differs from an existing sibling only in case or NFC form. The
+// comparison runs here, on the listed names, and never through the file system: a case-insensitive volume (macOS,
+// Windows) would find "Projects" for "projects" and let the folder through, a case-sensitive one would not.
 func (s *Store) checkParentDirsFree(ps []string) error {
 	for i := range ps {
-		file, dir, err := s.state(ps[:i+1])
+		kids, err := s.children(ps[:i])
 		if err != nil {
 			return err
 		}
-		if file || dir {
+		exact := false
+		for _, c := range kids {
+			exact = exact || c.name == ps[i]
+		}
+		if exact {
 			continue
 		}
 		if err := s.freeName(ps[:i], ps[i], ""); err != nil {

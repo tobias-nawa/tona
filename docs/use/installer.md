@@ -9,13 +9,13 @@ When your hardware is ready, setup opens directly on step 1 with a one-line hard
 | Step | What it asks | Pre-filled |
 |---|---|---|
 | 1. Languages & Coding | spoken languages (`English`, `Deutsch`, `Français`, `Español`, `Italiano`, plus `+ More` for global languages), optional coding languages (`Python`, `JS / TS`, `Rust`, `Go`, `C#`, `None`; only languages with a Tona coding test) and the optional `Knowledge` row (general questions and research) | English plus OS locale; coding on with the one recommended model and no language ticked (`None` turns coding off), Knowledge off |
-| 2. Recommended | one table per chosen task (coding on a first run, knowledge when ticked on the first page or named) and one for audio to text, each with the models that fit the machine: tick, name, `Recommended`, download size, speed; a model that two chosen tables offer has one tick and says "also in Knowledge" or "also in Coding"; speaker labels as a row under the audio table, ticked from the start together with the recommended audio model; the focused model's maker, license and Tona test result per language below | for each chosen language the model with the best score |
+| 2. Recommended | one table per chosen task (coding on a first run, knowledge when ticked on the first page or named) one for audio to text, and one for reading scanned documents (ticked from the start on a first run and on a configuration that never offered it), each with the models that fit the machine: tick, name, `Recommended`, download size, speed; a model that two chosen tables offer has one tick and says "also in Knowledge" or "also in Coding"; speaker labels as a row under the audio table, ticked from the start together with the recommended audio model; the focused model's maker, license and Tona test result per language below | for each chosen language the model with the best score |
 
 ![Guided two-step setup](../images/installer-setup.png)
 
 ![Setup model recommendations](../images/installer-models.png)
 
-Press `o` on step 2 to adjust parallel agents, context per agent, RAM room priority, install directory, login start, idle unload, server access, port, and API key (`e` opens deeper engine tuning; `i` opens full model details).
+Press `o` on step 2 to adjust parallel agents, context per agent, RAM room priority, the models folder (Enter on the row opens a path field that checks the folder is writable and shows its free space; the install folder under it is read-only and set with `--install-dir`), login start, idle unload, server access, port, and API key (`e` opens deeper engine tuning; `i` opens full model details).
 
 **Keys:** Enter continue or install, arrows or `Tab` move, Space toggle, `o` options, `i` model details, `w` the steps the install will run, `e` advanced engine tuning, Esc or Backspace back, `?` help (it lists the keys of the page it was opened from; the line under every page names the keys that act there), `q` quit (not while a step runs), `p` recheck free space, `l` log. Below 80 x 24 only a "too small" notice shows. `NO_COLOR` switches colors off; classic Windows PowerShell (`conhost.exe` without `WT_SESSION` or `TERM_PROGRAM`) uses reverse-video highlights so selections stay readable on a blue background.
 
@@ -45,7 +45,7 @@ estimate](#speed-estimate).
 
 Tona sizes models continuously to your actual GPU VRAM and system RAM instead of fixed hardware buckets. All seven supported text models (**Inkling 2 Mini**, **Ornith 1.5 35B-A3B**, **Qwen4 35B-A3B**, **Coder**, **Ministral 3 14B Instruct**, **Nemotron 3.5 Bolt 74B**, and **Bienenelfe 1.1**) run across AMD HIP, NVIDIA CUDA, and Apple Metal, starting from 8 GB VRAM desktop GPUs and 16 GB Apple silicon Macs up to 32 GB+ GPUs and 64 GB+ workstations. The model lists show only models that fit your machine, with an estimated speed before you download; a model that is too large for it is not listed.
 
-**How the pick is made.** For every chosen language, setup scores each model that fits the machine as `Q x S^w x R`: `Q` is the smallest error share of any model in that language divided by the model's own (coding: unsolved exercises, knowledge: wrong answers, both smoothed as `(fails + 1) / (n + 2)`; audio: word error rate), `S` the speed on this machine divided by the fastest model's speed, raised to `w` (coding 0.5, knowledge 0.25, audio 0.1: how much waiting matters), and `R = 1 / (1 + contention)` the room the model leaves on the machine. The model with the best score in a language is recommended and ticked. Different winners are all recommended; a model that wins several languages appears once. The score is not shown. In the detail line the languages you chose are green; one where the model makes at least four times the smoothed errors of the best model is red and carries a `✗`. A chosen language without a test does not take part. Both speech-to-text models stay selectable via `--models`, `tona models get`, and `tona transcribe --model`.
+**How the pick is made.** For every chosen language, setup scores each model that fits the machine as `Q x S^w x R`: `Q` is the smallest error share of any model in that language divided by the model's own (coding: unsolved exercises, knowledge: wrong answers, both smoothed as `(fails + 1) / (n + 2)`; audio: word error rate), `S` the speed on this machine divided by the fastest model's speed, raised to `w` (coding 0.5, knowledge 0.25, audio 0.1: how much waiting matters), and `R = 1 / (1 + contention)` the room the model leaves on the machine. The model with the best score in a language is recommended and ticked. Different winners are all recommended; a model that wins several languages appears once. The score is not shown; the detail line of a recommended model says why in words ("Recommended: best in German and French of the models that fit", or "fastest of the models that fit" when no test applies to the choice). In the detail line the languages you chose are green; one where the model makes at least four times the smoothed errors of the best model is red and carries a `✗`. A chosen language without a test does not take part. Both speech-to-text models stay selectable via `--models`, `tona models get`, and `tona transcribe --model`.
 
 ### Second run over a running server
 
@@ -152,7 +152,7 @@ The speed line under the memory bars follows both fields. Same settings in `tona
 ### Advanced settings (`e`)
 
 Parallel agents, context per agent, RAM and VRAM limit, drafter, effort, shared experts (OEA), subagent
-effort, keeping the GPU warm, port, API key, checkpoints on the SSD, the command `tona`. A digit edits a number row; Enter
+effort, keeping the GPU clock up, port, API key, checkpoints on the SSD, the command `tona`. A digit edits a number row; Enter
 keeps, Esc drops. Changing Options recomputes the RAM limit.
 
 ### States
@@ -192,9 +192,9 @@ tona setup --print                                  # detect and recommend only
 
 | Option | Meaning |
 |---|---|
-| `--task LIST` | `coding`, `knowledge`, `transcription`; a coming task is a usage error (exit 6) |
+| `--task LIST` | `coding`, `knowledge`, `transcription`, `documents`; a coming task is a usage error (exit 6) |
 | `--lang LIST` | `python`, `typescript`, `javascript`, `rust`, `csharp`, `go`, `java`, `cpp`, `php`, `dart`, `bash` |
-| `--models LIST` | `inkling`, `ornith`, `qwen4`, `coder`, `ministral`, `bolt`, `bienenelfe`, `parakeet-ultra`, `cohere-transcribe-2.0` (card name or id); the tasks follow |
+| `--models LIST` | `inkling`, `ornith`, `qwen4`, `coder`, `ministral`, `bolt`, `bienenelfe`, `parakeet-ultra`, `cohere-transcribe-2.0`, `mineru-2.5-pro` (card name or id); the tasks follow |
 | `--priority P`, `--use U` | the answers of the Options step |
 | `--updates on\|off` | the question "Check for updates once a day?" on the last page (release; default on) |
 | `--json`, `--dry-run`, `--print` | change nothing; `--json` prints only the JSON |
@@ -202,7 +202,7 @@ tona setup --print                                  # detect and recommend only
 | `--no-launcher` | release: no desktop launcher for the Tona app (the Finish screen asks; without a screen it is added) |
 | `--no-phone-app` | Linux release: `tona-agent` is not started at login (the Finish screen asks; without a screen it is enabled) |
 | `--no-service` | release: no service unit, login agent, or Windows HKCU `Run` entry (containers, CI) |
-| `--yes` | no questions; downloads exactly what is named, else the existing configuration, else the models the guided setup proposes on its first run (the one recommended coding model, plus audio to text with speaker labels; knowledge stays off until named) |
+| `--yes` | no questions; downloads exactly what is named, else the existing configuration, else the models the guided setup proposes on its first run (the one recommended coding model, plus audio to text with speaker labels and the document reader; knowledge stays off until named) |
 | `--help-dev` | the options for developers: `--repo`, `--release`, `--model-from`, `--dump-pages` (every page as text at 80 x 24) |
 
 Without a terminal the output is plain English text. A named choice without `--yes`, `--dry-run` or `--json` opens the
@@ -230,7 +230,7 @@ Schema 1: `hardware` (`class`, `class_exact`, `ram_bytes`, `disk_free_bytes`, `b
 
 ## Configuration
 
-The installer writes `TONA_MODELS` (the first model starts), `TONA_LANGS`, `TONA_USE`, `TONA_PRIORITY`, `TONA_SEQS`, `TONA_CTX` (the size auto resolved to), `TONA_CTX_AUTO` and the advanced
+The installer writes `TONA_MODELS` (the first model starts), `TONA_LANGS`, `TONA_DOCUMENTS` (`on` or `off`: whether the document reader is chosen; a file without the key comes from a setup that never offered it, so the reader is ticked, and a recorded `off` stays off), `TONA_USE`, `TONA_PRIORITY`, `TONA_SEQS`, `TONA_CTX` (the size auto resolved to), `TONA_CTX_AUTO` and the advanced
 settings to `work/tona.conf` (checkout) or `~/.config/tona/tona.conf` (release). Switching models is the client's job.
 
 ## Tests

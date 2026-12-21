@@ -6,6 +6,10 @@
 #include <filesystem>
 #include <string>
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 #include "core/flow.h"
 #include "core/release_steps.h"
 #include "core/sys.h"
@@ -78,6 +82,20 @@ void test_no_key_step_without_a_key() {
     EXPECT(has_key(s));
 }
 
+// A folder that cannot be written gives the system's words, not a bare "cannot create"
+void test_a_write_in_a_read_only_folder_names_the_reason() {
+#ifndef _WIN32
+    if (::geteuid() == 0) return;  // root ignores the folder mode, so nothing is refused
+    TempDir dir("write-atomic-reason");
+    const fs::path locked = dir.path() / "locked";
+    fs::create_directories(locked);
+    fs::permissions(locked, fs::perms::owner_read | fs::perms::owner_exec);
+    const std::string err = in::write_atomic(locked / "api-key", "x", 0600);
+    fs::permissions(locked, fs::perms::owner_all);
+    EXPECT(err.contains("cannot create") && err.contains("Permission denied"));
+#endif
+}
+
 }  // namespace
 
 int main() {
@@ -86,6 +104,7 @@ int main() {
             test_the_key_file_is_owner_only();
             test_the_plan_says_how_the_key_is_protected_and_writes_native_paths();
             test_no_key_step_without_a_key();
+            test_a_write_in_a_read_only_folder_names_the_reason();
         });
     });
 }

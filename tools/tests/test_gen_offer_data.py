@@ -76,9 +76,12 @@ def test_word_error_numbers_are_emitted_as_code_and_percent():
     card = json.loads(json.dumps(offer["models"]["cohere-transcribe-2.0"]))
     languages = [lang["id"] for lang in offer["languages"]]
     out = gen.card("cohere-transcribe-2.0", card, 1, languages, "Test maker", [])
-    assert out.endswith('{{"de", 2.56},\n          {"en", 3.54}}}')
+    tail = '{{"de", 2.56},\n          {"en", 3.54}}, std::nullopt, std::nullopt}'  # no page rate, no char error
+    assert out.endswith(tail)
     del card["word_error_pct"]
-    assert gen.card("cohere-transcribe-2.0", card, 1, languages, "Test maker", []).endswith("{},\n         {}}")
+    assert gen.card("cohere-transcribe-2.0", card, 1, languages, "Test maker", []).endswith(
+        "{},\n         {}, std::nullopt, std::nullopt}"
+    )
 
 
 def test_an_offer_row_is_task_class_models_and_source_only():

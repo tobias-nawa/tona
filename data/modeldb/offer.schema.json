@@ -50,6 +50,17 @@
         "note": {"$ref": "#/$defs/text"},
         "source": {"$ref": "#/$defs/source"}
       }
+    },
+    "page_rate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pages_per_minute", "basis", "note", "source"],
+      "properties": {
+        "pages_per_minute": {"type": "number", "exclusiveMinimum": 0, "description": "pages of a scanned document read per minute, one page at a time"},
+        "basis": {"$ref": "#/$defs/basis"},
+        "note": {"$ref": "#/$defs/text"},
+        "source": {"$ref": "#/$defs/source"}
+      }
     }
   },
   "properties": {
@@ -142,7 +153,9 @@
           },
           "strengths": {"type": "array", "items": {"$ref": "#/$defs/remark"}},
           "weaknesses": {"type": "array", "items": {"$ref": "#/$defs/remark"}},
-          "rates": {"type": "array", "items": {"$ref": "#/$defs/rate"}, "description": "measured or stated rates; empty only for a card that is not listed (a model without an engine path)"},
+          "rates": {"type": "array", "items": {"$ref": "#/$defs/rate"}, "description": "measured or stated rates; empty only for a card that is not listed (a model without an engine path) or for a document reader, which has page_rate instead"},
+          "char_error_pct": {"type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "document readers: the share of characters wrong on the test pages (percent). The client shows it as the quality; the remarks only show it, and tools/gates/offer.py checks that a measured remark names the same number"},
+          "page_rate": {"$ref": "#/$defs/page_rate", "description": "document readers only: pages per minute measured in Tona; unset until measured"},
           "license": {
             "type": "object",
             "additionalProperties": false,

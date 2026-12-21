@@ -5,11 +5,16 @@
 #ifndef _WIN32
 #include <unistd.h>
 
+#include <atomic>
+#include <cstdio>
 #include <cstdlib>
+#include <thread>
 
 #include "base/json_safe.h"
+#include "client/background.h"
 #include "client/commands/service_cmd.h"
 #include "client/tests/client_testkit.h"
+#include "core/sys.h"
 
 using namespace tona::client;
 using namespace tona::test;
@@ -143,8 +148,56 @@ void test_start_that_does_not_answer_yet_is_loading() {
 
 }  // namespace
 
-int main() {
+namespace {
+const char* g_fake_server = nullptr;  // tests/fake_server.cpp, from the command line
+}  // namespace
+
+// A live server that rewrites its pid file (truncate, then write the pid) is never seen as gone, however often and
+// however exactly the watch looks: the empty moment and the written moment must come from one read
+void test_a_pid_file_that_is_rewritten_never_looks_gone() {
+    Rig rig("start-watch-rewrite");
+    // The stand-in server is a real program named like ours (a copy of tests/fake_server.cpp): the name of a process
+    // that runs a script is the interpreter's on macOS, and a copy of a system binary is ended at its start there
+    const Env env = rig.background_env("");
+    fs::remove(env.launcher());
+    std::error_code ec;
+    fs::copy_file(g_fake_server, env.launcher(), fs::copy_options::overwrite_existing, ec);
+    EXPECT(!ec);
+    if (ec) return;
+    fs::permissions(env.launcher(), fs::perms::owner_all);
+    const uint32_t pid = tona::install::spawn_detached({env.launcher(), "30"}, {}, env.server_log());
+    EXPECT(pid != 0);
+    if (!pid) return;
+    // Until the new process has run exec it still has the name of this test
+    for (int i = 0; i < 500 && !is_our_process_name(tona::install::process_name(pid)); i++)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    std::atomic<bool> stop = false;
+    std::thread writer([&] {
+        while (!stop) {
+            std::ofstream(env.server_pid()).close();  // truncated, empty
+            std::ofstream(env.server_pid()) << pid << "\n";
+        }
+    });
+    int gone = 0;
+    std::string first_gone;  // what the pid file and the process looked like the first time it read Gone
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(700);
+    while (std::chrono::steady_clock::now() < until)
+        if (server_pid_state(env, std::chrono::milliseconds(5000)) == PidState::Gone && gone++ == 0)
+            first_gone = "pid file '" + tona::install::read_file(env.server_pid()) + "', process name '" +
+                         tona::install::process_name(pid) + "', alive " +
+                         std::to_string(tona::install::process_alive(pid));
+    stop = true;
+    writer.join();
+    tona::install::terminate_process(pid, 2000);
+    if (gone != 0) std::fprintf(stderr, "read Gone %d times; first: %s\n", gone, first_gone.c_str());
+    EXPECT(gone == 0);
+}
+
+int main(int argc, char** argv) {
+    if (argc < 2) return std::fprintf(stderr, "usage: test_start_watch FAKE_SERVER\n"), 2;
+    g_fake_server = argv[1];
     return run("start_watch", [] {
+        test_a_pid_file_that_is_rewritten_never_looks_gone();
         test_start_that_ends_is_reported_as_failed();
         test_start_that_ends_after_a_half_written_pid_file_reports_the_error();
         test_start_with_a_load_error_is_failed();

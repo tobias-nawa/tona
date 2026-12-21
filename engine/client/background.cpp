@@ -11,6 +11,7 @@
 #include "client/commands/service_cmd.h"
 #include "client/server_log.h"
 #include "core/port.h"
+#include "core/release_steps.h"
 #include "core/sys.h"
 
 namespace fs = std::filesystem;
@@ -68,19 +69,28 @@ int& background_start_wait_ms() {
     return ms;
 }
 
-bool server_process_alive(const Env& env) { return live_pid(env) != 0; }
-
-bool server_pid_file_being_written(const Env& env, std::chrono::milliseconds max_age) {
+PidState server_pid_state(const Env& env, std::chrono::milliseconds max_age) {
     std::error_code ec;
-    if (!fs::exists(env.server_pid(), ec) || !install::trim(install::read_file(env.server_pid())).empty()) return false;
-    const auto written = fs::last_write_time(env.server_pid(), ec);
-    return !ec && fs::file_time_type::clock::now() - written <= max_age;
+    if (!fs::exists(env.server_pid(), ec)) return PidState::Absent;
+    // One read decides everything: a server rewrites the file (truncate, then write the pid), and two separate looks
+    // could see "empty" first and "written" second, which would count a live server as gone
+    // A read that meets a truncation in progress can return zero bytes in place of the old text (seen on Linux):
+    // like an empty file, that is a file being written
+    std::string text = install::read_file(env.server_pid());
+    std::erase(text, '\0');
+    text = install::trim(text);
+    if (text.empty()) {
+        const auto written = fs::last_write_time(env.server_pid(), ec);
+        return !ec && fs::file_time_type::clock::now() - written <= max_age ? PidState::BeingWritten : PidState::Gone;
+    }
+    if (text.find_first_not_of("0123456789") != std::string::npos || text.size() > 9) return PidState::Gone;
+    const auto pid = static_cast<uint32_t>(std::stoul(text));
+    return pid && install::process_alive(pid) && is_our_process_name(install::process_name(pid)) ? PidState::Alive
+                                                                                                 : PidState::Gone;
 }
 
 bool server_ended_without_stop(const Env& env) {
-    std::error_code ec;
-    return env.background() && fs::exists(env.server_pid(), ec) && !live_pid(env) &&
-           !server_pid_file_being_written(env, kStartWatchWait);
+    return env.background() && server_pid_state(env, kStartWatchWait) == PidState::Gone;
 }
 
 bool is_our_process_name(const std::string& name) {
@@ -95,7 +105,8 @@ int start_background(const Env& env, std::ostream& out) {
     const uint32_t pid = install::spawn_detached({env.launcher(), "start", "--foreground"},
                                                  {{"TONA_INSTALL_DIR", env.root}}, env.server_log());
     if (!pid) return out << "the server did not start (cannot run " << env.launcher() << ")\n", 1;
-    std::ofstream(env.server_pid()) << pid << "\n";  // the foreground process writes the same number
+    // The foreground process writes the same number; both through a rename, so a reader never sees half a file
+    (void)install::write_atomic(env.server_pid(), std::to_string(pid) + "\n", 0644);
     if (!survives_start(pid)) {
         fs::remove(env.server_pid(), ec);
         out << "the server did not start; see " << install::native_path(env.server_log()) << "\n";

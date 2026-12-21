@@ -23,13 +23,10 @@ int start_background(const Env& env, std::ostream& out);
 // none (and removes a stale pid file), else nothing; 0 on success, 1 when it could not be ended.
 int stop_background(const Env& env, std::ostream& out);
 
-// True when the pid file names a live tona or tona-server
-bool server_process_alive(const Env& env);
-
-// The pid file exists but is empty: the server is between truncating it and writing its pid. Its process is not gone,
-// and it has not written its first log line yet
-// A file that stays empty longer than `max_age` belongs to a server that died in between: it is gone.
-bool server_pid_file_being_written(const Env& env, std::chrono::milliseconds max_age);
+// What the pid file says, read once: no file, a file that a starting server is rewriting (empty and younger than
+// `max_age`), a live tona or tona-server, or a file whose process is gone (also an empty file older than `max_age`)
+enum class PidState { Absent, BeingWritten, Alive, Gone };
+PidState server_pid_state(const Env& env, std::chrono::milliseconds max_age);
 
 // True when a pid file is left but its process is gone: the background server ended without `tona stop` (a crash, a
 // kill, a reboot). A stop and a start that failed both remove the pid file. The time of the end is not recorded.
