@@ -34,7 +34,9 @@ std::string right(const std::string& s, int width) {
 }
 
 // Why a model is ticked as the recommendation: the chosen languages it wins, or the speed when nothing is tested yet
-std::string recommendation_reason(const RankedModel& m) {
+std::string recommendation_reason(const std::string& task, const RankedModel& m) {
+    // One reader, no language to choose: nothing was compared, so the line says what the model is
+    if (task == "documents") return "Recommended: the only document reader that fits your memory";
     if (m.recommended_for.empty()) return "Recommended: fastest of the models that fit; no test applies to your choice";
     std::string names;
     for (size_t i = 0; i < m.recommended_for.size(); ++i)
@@ -224,7 +226,8 @@ Elements Wizard::pick_detail(const PickRow& r, int width) const {
         out.push_back(ui::dim("Speaker 1, Speaker 2 in the text"));
         return out;
     }
-    if (r.ranked->recommended) out.push_back(ui::dim(ui::fit(recommendation_reason(*r.ranked), std::max(10, width))));
+    if (r.ranked->recommended)
+        out.push_back(ui::dim(ui::fit(recommendation_reason(r.task, *r.ranked), std::max(10, width))));
     const std::vector<Seg> segs = test_segs(r);
     for (const std::vector<Seg>& line : wrap_segs(segs, width))
         if (static_cast<int>(out.size()) < kDetailRows) out.push_back(line_of(line));
@@ -355,6 +358,7 @@ void Wizard::pick_toggle(const PickRow& r) {
     if (toggle_model(st_.selection, r.card->id, st_.match.budget)) {
         // Without a model for the text there is nothing to label
         if (labels_ticked() && !audio_text_ticked()) toggle_model(st_.selection, speaker->id, st_.match.budget);
+        if (is_document_model(r.card->id)) documents_declined_ = !contains(st_.selection.models, r.card->id);
         message_.clear(), sync_selection_settings(), resolve_context(st_.module, s());
         return;
     }

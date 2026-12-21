@@ -100,6 +100,9 @@ void tick_audio_defaults(Selection& sel, const std::vector<SetupRec>& recs, cons
 // An earlier setup that never offered the document reader chose nothing about it: its recommended model is ticked, as
 // the audio model is ticked over settings that had none. Nothing changes when a reader is already ticked.
 void tick_document_defaults(Selection& sel, const HwBudget& budget);
+// The one rule for the document reader: ticked unless the user unticked it (`declined`, from the answer an earlier
+// setup recorded or from the tick on page 2). Run after every change of the model list, in every path.
+void settle_document_reader(Selection& sel, const HwBudget& budget, bool declined);
 // The selection with the tasks that have a table on every page 2: audio to text and reading documents
 Selection with_side_tasks(Selection sel);
 // What the guided setup ticks on a first run before the user touches anything: coding with its recommended model, the
