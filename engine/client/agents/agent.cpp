@@ -25,46 +25,55 @@ namespace tona::client {
 
 namespace {
 
-bool write_temp_private(const fs::path& tmp, const std::string& content) {
+#ifdef _WIN32
+int write_handle_all(HANDLE h, const std::string& content) {
+    size_t written = 0;
+    while (written < content.size()) {
+        const DWORD chunk = static_cast<DWORD>(std::min<size_t>(content.size() - written, 0x7fffffffU));
+        DWORD n = 0;
+        if (!WriteFile(h, content.data() + written, chunk, &n, nullptr) || n == 0)
+            return static_cast<int>(GetLastError());
+        written += n;
+    }
+    return 0;
+}
+#else
+int write_fd_all(int fd, const std::string& content) {
+    size_t written = 0;
+    int code = 0;
+    while (written < content.size() && code == 0) {
+        const ssize_t n = ::write(fd, content.data() + written, content.size() - written);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0)
+            code = n < 0 ? errno : ENOSPC;
+        else
+            written += static_cast<size_t>(n);
+    }
+    if (::close(fd) != 0 && code == 0) code = errno;
+    return code;
+}
+#endif
+
+// 0 when written, else the system error code of the first failure (errno, or GetLastError on Windows)
+int write_temp_private(const fs::path& tmp, const std::string& content) {
 #ifdef _WIN32
     DeleteFileW(tmp.c_str());
     HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
                            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    size_t written = 0;
-    bool ok = true;
-    while (written < content.size()) {
-        const DWORD chunk = static_cast<DWORD>(std::min<size_t>(content.size() - written, 0x7fffffffU));
-        DWORD n = 0;
-        if (!WriteFile(h, content.data() + written, chunk, &n, nullptr) || n == 0) {
-            ok = false;
-            break;
-        }
-        written += n;
-    }
+    if (h == INVALID_HANDLE_VALUE) return static_cast<int>(GetLastError());
+    const int code = write_handle_all(h, content);
     CloseHandle(h);
-    if (!ok) DeleteFileW(tmp.c_str());
-    return ok;
+    if (code != 0) DeleteFileW(tmp.c_str());
+    return code;
 #else
     (void)::unlink(tmp.c_str());
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
     const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, static_cast<mode_t>(0600));
-    if (fd < 0) return false;
+    if (fd < 0) return errno;
     (void)::fchmod(fd, static_cast<mode_t>(0600));
-    size_t written = 0;
-    bool ok = true;
-    while (written < content.size()) {
-        const ssize_t n = ::write(fd, content.data() + written, content.size() - written);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) {
-            ok = false;
-            break;
-        }
-        written += static_cast<size_t>(n);
-    }
-    if (::close(fd) != 0) ok = false;
-    if (!ok) (void)::unlink(tmp.c_str());
-    return ok;
+    const int code = write_fd_all(fd, content);
+    if (code != 0) (void)::unlink(tmp.c_str());
+    return code;
 #endif
 }
 
@@ -116,11 +125,13 @@ std::string write_file_atomic(const std::string& path, const std::string& conten
     const auto pid = ::getpid();
 #endif
     const fs::path tmp = target.string() + "." + std::to_string(pid) + ".tmp";
-    if (!write_temp_private(tmp, content)) return tmp.string() + ": cannot write";
+    // The system's words (permission denied, no space left) tell the user what to change
+    if (const int code = write_temp_private(tmp, content); code != 0)
+        return tmp.string() + ": cannot write: " + std::error_code(code, std::system_category()).message();
     fs::rename(tmp, target, ec);
     if (ec) {
         fs::remove(tmp, ec);
-        return path + ": cannot replace";
+        return path + ": cannot replace: " + ec.message();
     }
     return {};
 }
