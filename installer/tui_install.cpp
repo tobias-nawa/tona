@@ -110,7 +110,9 @@ void Wizard::on_progress(const Progress& p) {
     const auto now = std::chrono::steady_clock::now();
     {
         std::lock_guard lk(log_mu_);
-        if (has_progress_ && p.done < p.total && now - last_progress_ < kProgressInterval) return;
+        // a new phase always shows: the end of the download must not hide the start of the verification
+        if (has_progress_ && p.phase == progress_.phase && p.done < p.total && now - last_progress_ < kProgressInterval)
+            return;
         last_progress_ = now;
         has_progress_ = true, progress_ = p;
         const double t = std::chrono::duration<double>(now - started_).count();

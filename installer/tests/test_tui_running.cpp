@@ -102,7 +102,7 @@ void test_changed_settings_are_named_in_plain_words() {
 
 void test_busy_card_is_not_ok_beside_a_too_small_vram_limit() {
     in::Hardware h = amd_pc();
-    h.gpus[0].vram_used = static_cast<int64_t>(16.7e9);  // other programs hold the card
+    h.gpus[0].vram_used = static_cast<int64_t>(16.8e9);  // other programs hold the card
     Session s(h);
     SEE(s, "Your machine");
     SEE(s, "The graphics card is in use by another program");

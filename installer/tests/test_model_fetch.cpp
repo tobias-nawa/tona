@@ -71,6 +71,31 @@ void test_resume_recovers_from_http_200(const fs::path& dir) {
     EXPECT(srv.hits(entry_url(e)) == 2);
 }
 
+// The log has one line per 10 % of a download, the first and the last included: it stays readable, and the early
+// steps of the install are still on the screen after the download
+void test_download_logs_a_line_per_ten_percent(const fs::path& dir) {
+    std::string body(2'000'000, 'p');
+    for (size_t i = 0; i < body.size(); i++) body[i] = static_cast<char>('a' + i % 23);
+    const in::CatalogEntry e = make_entry("log-step", body);
+    TestServer srv;
+    srv.set(entry_url(e), Route(body));
+    std::vector<std::string> lines;
+    const std::string err = in::fetch_model(e, (dir / "mlog").string(), loopback_source(srv, 1), "",
+                                            [&](const std::string& l) { lines.push_back(l); });
+    EXPECT(err.empty());
+    const auto steps =
+        std::count_if(lines.begin(), lines.end(), [](const std::string& l) { return l.contains(" / "); });
+    EXPECT(steps >= 2 && steps <= 11);
+    const auto last =
+        std::find_if(lines.rbegin(), lines.rend(), [](const std::string& l) { return l.contains(" / "); });
+    EXPECT(last != lines.rend());
+    if (last != lines.rend()) {  // the last line says "done / total" with both equal
+        const size_t slash = last->find(" / ");
+        const size_t colon = last->rfind(": ", slash);
+        EXPECT(last->substr(colon + 2, slash - colon - 2) == last->substr(slash + 3));
+    }
+}
+
 // Stale .part + server rejects Range with HTTP 416: attempt 1 removes .part, attempt 2 succeeds from byte 0.
 void test_resume_recovers_from_http_416(const fs::path& dir) {
     std::string body(12288, 'n');
@@ -313,6 +338,7 @@ int main() {
 #endif
             test_failure_kinds(dir.path());
             test_bytes_on_disk(dir.path());
+            test_download_logs_a_line_per_ten_percent(dir.path());
             test_file_marked_verified_rejects_deep_and_oversized_mark(dir.path());
             test_hashing_a_large_file_shows_progress(dir.path());
         });

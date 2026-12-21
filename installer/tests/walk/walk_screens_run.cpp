@@ -7,12 +7,11 @@ namespace tona::walk {
 
 namespace {
 
-// The steps run; the model step reports `phase` at `done` of `total` bytes and waits there
-Screen running(const std::string& path, in::Phase phase, uint64_t done, uint64_t total,
-               const std::string& after_keys = "") {
+// The steps run; the model step reports `phase` at `percent` of its size and waits there
+Screen running(const std::string& path, in::Phase phase, int percent, const std::string& after_keys = "") {
     return {path, [=](World& w) {
                 auto rig = std::make_unique<Rig>(w, pc_16gb());
-                rig->hold_at(phase, done, total);
+                rig->hold_at(phase, percent);
                 rig->keys("enter enter");
                 rig->settle();
                 if (!after_keys.empty()) rig->keys(after_keys);
@@ -69,12 +68,12 @@ std::vector<Screen> run_screens() {
     v.push_back(licence("licence/help", Terms::Reachable, "down space enter ?"));
     v.push_back(licence("licence/unreachable", Terms::Unreachable, "down space enter"));
     v.push_back(licence("licence/accepted", Terms::Reachable, "down space enter enter", true));
-    v.push_back(running("run/downloading", in::Phase::Download, 12'300'000'000, 21'700'000'000));
-    v.push_back(running("run/downloading-start", in::Phase::Download, 0, 21'700'000'000));
-    v.push_back(running("run/verifying", in::Phase::Verify, 8'000'000'000, 21'700'000'000));
-    v.push_back(running("run/log", in::Phase::Download, 12'300'000'000, 21'700'000'000, "l"));
-    v.push_back(running("run/quit-asked", in::Phase::Download, 12'300'000'000, 21'700'000'000, "q"));
-    v.push_back(running("run/help", in::Phase::Download, 12'300'000'000, 21'700'000'000, "?"));
+    v.push_back(running("run/downloading", in::Phase::Download, 57));
+    v.push_back(running("run/downloading-start", in::Phase::Download, 0));
+    v.push_back(running("run/verifying", in::Phase::Verify, 37));
+    v.push_back(running("run/log", in::Phase::Download, 57, "l"));
+    v.push_back(running("run/quit-asked", in::Phase::Download, 57, "q"));
+    v.push_back(running("run/help", in::Phase::Download, 57, "?"));
     v.push_back(finished("finish/page", ""));
     v.push_back(finished("finish/one-off", "down space"));
     v.push_back(finished("finish/updates-off", "down down down space"));

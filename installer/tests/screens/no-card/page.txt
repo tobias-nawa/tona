@@ -4,11 +4,11 @@ Your machine
 Support         not supported · Tona does not support this graphics card yet.
 Graphics card   NVIDIA GeForce GTX 1060 · 6 GB                 not supported
 Processor       AMD Ryzen 9 9950X · 16 cores                   ok
-Memory          60 GB                                          ok
+Memory          64 GB                                          ok
 Free disk       500.0 GB under ~/root/models                   ok
 Preflight
 ✗ GPU & driver  NVIDIA GeForce GTX 1060 (not supported)
-✓ Memory        60 GB RAM
+✓ Memory        64 GB RAM
 ✓ Free disk     500.0 GB free
 ✓ Local port    port 8662 free
 

@@ -2,14 +2,14 @@ Set up tona                                                                     
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Your machine
 Support         untested · AMD Radeon graphics card, with less than 8 GB graphics memory or 16 GB RAM.
-Graphics card   AMD gfx1200 · 16 GB                            ok
+Graphics card   AMD Radeon RX 9070 XT · 16 GB                  ok
 Processor       AMD Ryzen 9 9950X · 16 cores                   ok
 Memory          8 GB                                           low
 Free disk       500.0 GB under ~/root/models                   ok
-In use          1.6 GB by other programs, 15.5 GB free now     ok
+In use          1.6 GB by other programs, 15.6 GB free now     ok
 
 Preflight
-✓ GPU & driver  AMD gfx1200 (untested)
+✓ GPU & driver  AMD Radeon RX 9070 XT (untested)
 ✗ Memory        8 GB RAM (16 GB+ needed)
 ✓ Free disk     500.0 GB free
 ✓ GPU access    /dev/kfd readable
