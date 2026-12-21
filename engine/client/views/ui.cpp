@@ -134,6 +134,13 @@ int default_agent(const std::function<bool(const std::string&)>& has_bin) {
     return 0;
 }
 
+void age_message(UiState& s) {
+    if (s.message != s.message_seen)
+        s.message_seen = s.message, s.message_since = s.now;
+    else if (!s.message.empty() && s.now - s.message_since >= kMessageSeconds)
+        s.message.clear(), s.message_seen.clear();
+}
+
 bool agent_is_installed(const UiState& s) {
     return s.agents.installed[static_cast<size_t>(std::clamp(s.agents.agent, 0, 3))];
 }

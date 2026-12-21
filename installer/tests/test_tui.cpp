@@ -103,9 +103,11 @@ void test_step2_page(const std::string& step2) {
 
 void test_details_page(const std::string& details, const std::string& unit) {
     EXPECT(count(details, std::regex("[0-9]+–[0-9]+ " + unit)) == 2 && has_range(details, unit));
-    EXPECT(details.contains("Anchor: measured on RX 9060 XT 16 GB"));
-    EXPECT(details.contains("Inputs: "));
-    EXPECT(details.contains("±15 %"));
+    EXPECT(details.contains("Writing speed: ") && details.contains("Reading speed: "));
+    // what the number was built from is not for this page
+    for (const char* internal : {"Anchor", "Inputs", "Range", "±", "[measured]", "--thinking"})
+        EXPECT(!details.contains(internal));
+    EXPECT(details.contains("License: ") && !details.contains("Licence"));
 }
 
 void test_running_page(const std::string& run) {
@@ -117,8 +119,8 @@ void test_running_page(const std::string& run) {
     EXPECT(run.contains("Setting up Tona") && run.contains(kExpectedStep) && !run.contains("tona setup"));
     EXPECT(run.contains("✓  Download, verify and install the signed release"));
     EXPECT(run.contains("▸  Download and verify: Cohere"));
-    EXPECT(std::regex_search(run, std::regex("downloading +[█▒░]+ [0-9]+ %")));
-    EXPECT(std::regex_search(run, std::regex("\nTotal +[█▒░]+ 70 %  74\\.8 GB of 106\\.3 GB  .* left\n")));
+    EXPECT(std::regex_search(run, std::regex("downloading +[█▒░]+ [0-9]+%")));
+    EXPECT(std::regex_search(run, std::regex("\nTotal +[█▒░]+ 70%  74\\.8 GB of 106\\.3 GB  .* left\n")));
     EXPECT(run.contains("Ctrl+C stops now; finished downloads stay, the next run goes on"));
 }
 
@@ -277,6 +279,17 @@ void test_options_and_advanced_tuning() {
     EXPECT(w->screen_text().contains("You chose"));
 }
 
+// The details of an audio model name the time for an hour of audio, not a decode speed it does not have
+void test_audio_model_details() {
+    using ftxui::Event;
+    auto w = wizard_on_step2();
+    for (int i = 0; i < 4; i++) w->press(Event::ArrowDown);  // the first audio row, below the four coding models
+    w->press(Event::Character('i'));
+    const std::string s = w->screen_text();
+    EXPECT(s.contains("Cohere Transcribe 2.0") && s.contains("Speed: an hour of audio takes about "));
+    EXPECT(!s.contains("unknown") && !s.contains("Writing speed"));
+}
+
 void test_step1_sizes_and_no_color() {
     in::Start st;
     st.h = ref_pc();
@@ -327,6 +340,7 @@ int main() {
         test_mac_machine();
         test_room_marks_the_current_context();
         test_options_and_advanced_tuning();
+        test_audio_model_details();
         test_step2_detail_line_and_no_color();
         test_low_disk_shows_all_models_and_warns();
         test_step1_sizes_and_no_color();

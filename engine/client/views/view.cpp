@@ -68,8 +68,8 @@ KeyHints start_hints(const UiState& s) {
         return hints;
     }
     if (!s.local) return {{"a", tr("k_agent")}, {"q", tr("k_close")}, {"?", tr("k_help")}};
-    return {{"a", tr("k_agent")},   {"w", tr("k_switch")}, {"u", tr("k_update")},
-            {"r", tr("k_restart")}, {"q", tr("k_close")},  {"?", tr("k_help")}};
+    return {{"a", tr("k_agent")}, {"w", tr("k_switch")}, {"u", tr("k_update")}, {"r", tr("k_restart")},
+            {"x", tr("k_stop")},  {"l", tr("k_log")},    {"q", tr("k_close")},  {"?", tr("k_help")}};
 }
 
 // The arrows move the cursor of the group only when the group has a second row
@@ -97,13 +97,18 @@ KeyHints models_hints(const UiState& s) {
 
 KeyHints settings_hints(const UiState& s) {
     KeyHints hints;
+    if (s.settings.editing)
+        return {{"0-9", tr("k_type")},
+                {".", tr("k_point")},
+                {"⌫", tr("k_erase")},
+                {"Enter", tr("k_set")},
+                {"Esc", tr("k_drop")}};
     if (group_rows(s.settings.group).size() > 1) hints.emplace_back("↑↓", tr("k_row"));
-    for (const auto& h : KeyHints{{"←→", tr("k_change")},
-                                  {"Tab", tr("k_group")},
-                                  {"s", tr("k_save")},
-                                  {"z", tr("k_recommended")},
-                                  {"?", tr("k_help")}})
+    for (const auto& h :
+         KeyHints{{"←→", tr("k_change")}, {"Tab", tr("k_group")}, {"s", tr("k_save")}, {"z", tr("k_recommended")}})
         hints.push_back(h);
+    if (s.local) hints.emplace_back("r", tr("k_restart"));
+    hints.emplace_back("v", tr("k_key")), hints.emplace_back("?", tr("k_help"));
     return hints;
 }
 

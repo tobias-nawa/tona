@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-#include "models/audio/ops/norm_act.h"
+#include "cpu/ops/norm_act.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,7 +9,7 @@
 
 #include "cpu/team_pool.h"
 
-namespace tona::models::audio::ops {
+namespace tona::cpu::ops {
 
 namespace {
 
@@ -216,4 +216,4 @@ void rel_shift(const float* in, float* out, int n_heads, int seq_len) {
     }
 }
 
-}  // namespace tona::models::audio::ops
+}  // namespace tona::cpu::ops
