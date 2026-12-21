@@ -18,6 +18,7 @@ set(TONA_AUDIO_MODEL_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/cohere_v2/encoder_cpu.cpp
     ${CMAKE_CURRENT_LIST_DIR}/cohere_v2/decoder_cpu.cpp
     ${CMAKE_CURRENT_LIST_DIR}/cohere_v2/timestamps.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/cohere_v2/ctc_logprobs.cpp
     ${CMAKE_CURRENT_LIST_DIR}/nemotron_diar/model.cpp
     ${CMAKE_CURRENT_LIST_DIR}/nemotron_diar/encoder_cpu.cpp
     ${CMAKE_CURRENT_LIST_DIR}/nemotron_diar/aosc.cpp)

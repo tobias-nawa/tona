@@ -139,6 +139,15 @@ bool has_word(const SpeechRun& run, const std::vector<AudioWord>& words, int sam
     });
 }
 
+// The piece lies inside one run that has words elsewhere: a breath or the tail of the speech, not a part that is
+// missing.
+bool inside_spoken_run(const std::vector<SpeechRun>& runs, const SpeechRun& piece, const std::vector<AudioWord>& words,
+                       int sample_rate) {
+    return std::ranges::any_of(runs, [&](const SpeechRun& r) {
+        return r.start <= piece.start && piece.end <= r.end && has_word(r, words, sample_rate);
+    });
+}
+
 bool near(const SpeechRun& span, const SpeechRun& r, size_t gap) {
     return r.start <= span.end + gap && r.end + gap >= span.start;
 }
@@ -305,16 +314,21 @@ bool recover_uncovered_speech(const SpeechInput& in, const DecodeSpanFn& decode,
     std::vector<AudioWord> added;
     for (const Group& g : todo) {
         Decoded d;
-        // With the covered neighbors first, so that one sentence split by a pause is decoded as one; the result must
-        // have words for every run of the span, or the neighbor was in another language and the first try is dropped.
-        SpeechRun used = g.with_neighbors;
-        const bool wider = used.start != g.alone.start || used.end != g.alone.end;
-        const bool ok = wider && decode_range(in, decode, used.start, used.end, d) &&
-                        every_run_has_words(runs, used, d.words, cfg.sample_rate);
-        if (!ok) {
-            d = Decoded{};
-            used = g.alone;
-            decode_range(in, decode, used.start, used.end, d);
+        // The uncovered piece alone first: when it gives no words inside a run that has them, it is a breath or the
+        // tail of the speech and nothing was lost, so the wider decode (the costly one) would only give the same text
+        // again.
+        SpeechRun used = g.alone;
+        const bool wider = g.with_neighbors.start != g.alone.start || g.with_neighbors.end != g.alone.end;
+        Decoded alone;
+        decode_range(in, decode, g.alone.start, g.alone.end, alone);
+        if (alone.words.empty() && inside_spoken_run(runs, g.alone, first, cfg.sample_rate)) continue;
+        // With the covered neighbors, so that one sentence split by a pause is decoded as one; the result must have
+        // words for every run of the span, or the neighbor was in another language and the piece alone is kept.
+        if (wider && decode_range(in, decode, g.with_neighbors.start, g.with_neighbors.end, d) &&
+            every_run_has_words(runs, g.with_neighbors, d.words, cfg.sample_rate)) {
+            used = g.with_neighbors;
+        } else {
+            d = std::move(alone);
         }
         if (d.words.empty()) {
             char line[96];

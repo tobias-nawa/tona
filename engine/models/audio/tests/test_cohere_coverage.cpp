@@ -162,7 +162,7 @@ void test_joined_sentence_stays_one_span() {
         out.text = "One sentence. end.";
         return true;
     };
-    check(recover(pcm, decode, words, notes, parts) && calls == 1, "one decode for the joined span");
+    check(recover(pcm, decode, words, notes, parts) && calls == 2, "the piece alone, then the joined span");
     check(parts.size() == 1 && parts[0].text == "One sentence. end.", "one part with the text as decoded");
     check(std::ranges::none_of(words, [](const AudioWord& w) { return w.start_ms == 9700; }),
           "the first-pass words inside the span are replaced");
