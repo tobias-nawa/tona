@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // linkedDataDir returns a symlink to a seeded workspace, or skips where the OS refuses symlinks.
@@ -71,9 +72,7 @@ func TestNonEmptyWorkspaceNeverProducesEmptyArchive(t *testing.T) {
 	}
 	// Only unrestorable names: the filtered archive would be empty, so Create must refuse.
 	onlyBad := t.TempDir()
-	if err := os.WriteFile(filepath.Join(onlyBad, "\xff.md"), []byte("x"), 0o600); err != nil {
-		t.Skipf("invalid UTF-8 names unsupported: %v", err)
-	}
+	writeInvalidUTF8Name(t, onlyBad)
 	if _, err := Create(CreateOptions{DataDir: onlyBad, OutPath: t.TempDir(), AppVersion: "t"}); !errors.Is(err, ErrEmptyArchive) {
 		t.Fatalf("err = %v; want ErrEmptyArchive", err)
 	}
@@ -85,9 +84,7 @@ func TestNonEmptyWorkspaceNeverProducesEmptyArchive(t *testing.T) {
 
 func TestRunNowEmptyArchiveKeepsOlderLocalArchives(t *testing.T) {
 	dataDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dataDir, "\xff.md"), []byte("x"), 0o600); err != nil {
-		t.Skipf("invalid UTF-8 names unsupported: %v", err)
-	}
+	writeInvalidUTF8Name(t, dataDir)
 	target := t.TempDir()
 	old := []string{"2026-01-01-000000", "2026-01-02-000000", "2026-01-03-000000"}
 	for _, n := range old {
@@ -123,9 +120,7 @@ func TestRunNowEmptyArchiveKeepsOlderRemoteArchives(t *testing.T) {
 	}
 	fs.mu.Unlock()
 	dataDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dataDir, "\xff.md"), []byte("x"), 0o600); err != nil {
-		t.Skipf("invalid UTF-8 names unsupported: %v", err)
-	}
+	writeInvalidUTF8Name(t, dataDir)
 	sched := NewScheduler(dataDir, "1.0.0", nil)
 	if err := sched.Store().SetPassphrase("remote-s3-passphrase-2026"); err != nil {
 		t.Fatal(err)
@@ -152,5 +147,18 @@ func TestRunNowEmptyArchiveKeepsOlderRemoteArchives(t *testing.T) {
 	defer fs.mu.Unlock()
 	if len(fs.objects) != len(names) {
 		t.Fatalf("remote objects = %d; want %d untouched", len(fs.objects), len(names))
+	}
+}
+
+// writeInvalidUTF8Name creates a file whose name is not valid UTF-8 and skips the test where the file system cannot
+// hold one: Windows stores names as UTF-16, so the byte 0xff turns into U+FFFD and the name is valid again.
+func writeInvalidUTF8Name(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "\xff.md"), []byte("x"), 0o600); err != nil {
+		t.Skipf("invalid UTF-8 names unsupported: %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || utf8.ValidString(entries[0].Name()) {
+		t.Skip("the file system stores the name as valid UTF-8, so the test cannot build its case")
 	}
 }

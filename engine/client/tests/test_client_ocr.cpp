@@ -137,7 +137,7 @@ void check_text_and_json_formats(const fs::path& png_file, const fs::path& out_f
     const auto parsed = nlohmann::json::parse(std::string((std::istreambuf_iterator<char>(in)), {}), nullptr, false);
     EXPECT(parsed.is_object() && parsed["format"] == "json" && parsed["model"] == "mineru-2.5-pro");
     EXPECT(parsed["pages"].is_array() && parsed["pages"].size() == 1 && parsed["pages"][0]["page"] == 1);
-    EXPECT(parsed["pages"][0]["markdown"] == kSampleMarkdown && parsed["pages"][0]["width"] == 1191);
+    EXPECT(parsed["pages"][0]["markdown"] == std::string(kSampleMarkdown) && parsed["pages"][0]["width"] == 1191);
     EXPECT(parsed["pages"][0]["blocks"] == sample_blocks() && parsed["pages"][0]["blocks"][3]["type"] == "table");
 }
 

@@ -6,12 +6,13 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestOpenSpecialCharsInPathPreservesPragmas(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "batch#1?q=a%20b", "batch-jobs.db")
+	dbPath := filepath.Join(t.TempDir(), specialDirName("batch"), "batch-jobs.db")
 	st, err := Open(dbPath)
 	if err != nil {
 		t.Fatalf("Open(%q): %v", dbPath, err)
@@ -96,4 +97,13 @@ func TestRecountJobZeroItemsSucceeds(t *testing.T) {
 	if _, err := st.Cancel(job.ID); err != nil {
 		t.Fatalf("Cancel on zero items failed: %v", err)
 	}
+}
+
+// specialDirName returns a folder name with the characters that matter to a SQLite URI: "#", "%" and, where the file
+// system allows it, "?" (Windows does not allow "?" in a name).
+func specialDirName(prefix string) string {
+	if runtime.GOOS == "windows" {
+		return prefix + "#1&q=a%20b"
+	}
+	return prefix + "#1?q=a%20b"
 }
