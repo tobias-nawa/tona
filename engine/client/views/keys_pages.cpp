@@ -3,6 +3,7 @@
 // The keys of each page of the control centre
 #include <algorithm>
 
+#include "client/agents/agent.h"
 #include "client/views/keys_internal.h"
 #include "client/views/text.h"
 #include "core/catalog.h"
@@ -153,6 +154,8 @@ bool models_list_key(UiState& s, Key key) {
     const std::vector<ModelRow> rows = model_rows(s);
     const install::list::ListInput in = model_list_input(s, rows);
     if (key.code == KeyCode::Left || key.code == KeyCode::Right || key.code == KeyCode::Tab) return false;
+    // The list of the installer hides rows that are too large with h; here the size filter (m) does it
+    if (key.code == KeyCode::Char && key.ch == 'h') return false;
     if (!install::list::handle_key(in, s.list, list_input(key))) return false;
     install::list::layout(in, s.list, models_list_width(s), models_list_rows(s));
     return true;
@@ -218,7 +221,10 @@ bool agents_change_value(AgentForm& f, Key key) {
 bool handle_agents(UiState& s, Key key, Action& out) {
     if (is_char(key, 'v')) return s.show_api_key = !s.show_api_key, true;
     if (agents_move_field(s.agents, key)) return true;
-    if (key.code == KeyCode::Enter) return out = act(ActionKind::LaunchAgent), true;
+    if (key.code == KeyCode::Enter) {
+        if (agent_is_installed(s)) return out = act(ActionKind::LaunchAgent), true;
+        return s.message = client::fill(tr("agents_not_installed"), agent_label(s.agents.agent), kAgentDocs), true;
+    }
     return agents_change_value(s.agents, key);
 }
 

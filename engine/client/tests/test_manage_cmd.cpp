@@ -370,19 +370,26 @@ void test_uninstall_stops_app_and_leaves_no_empty_folders() {
     fs::create_directories(root / "versions/0.0.1/bin");
     const uint32_t ours = start_fake_program(root / "versions/0.0.1/bin/tona-app");
     const uint32_t other = start_fake_program(dir.path() / "elsewhere/tona-app");
-    EXPECT(ours != 0 && other != 0);
+    // The `tona app` wrapper waits on tona-app from inside the installation; one of another folder is not ours
+    const uint32_t wrapper = start_fake_program(root / "versions/0.0.1/bin/tona");
+    const uint32_t other_wrapper = start_fake_program(dir.path() / "elsewhere/tona");
+    EXPECT(ours != 0 && other != 0 && wrapper != 0 && other_wrapper != 0);
+    fs::create_directories(dir.path() / "cfg");
+    std::ofstream(dir.path() / "cfg/tona.conf") << "TONA_PORT=1\n";
     const HomeGuard guard(fake_home);
     Env env = uninstall_env(dir.path(), root, (root / "models").string());
     NoopControl ctl;
     std::ostringstream out, err;
     Io io{&out, &err, nullptr};
     EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitOk);
-    EXPECT(!tona::install::process_alive(ours));
-    EXPECT(tona::install::process_alive(other));
-    EXPECT(has(out.str(), "tona-app: stopped"));
+    EXPECT(!tona::install::process_alive(ours) && !tona::install::process_alive(wrapper));
+    EXPECT(tona::install::process_alive(other) && tona::install::process_alive(other_wrapper));
+    EXPECT(has(out.str(), "tona-app: stopped") && has(out.str(), "tona: stopped"));
+    EXPECT(has(out.str(), "(the settings and the API key)"));
     EXPECT(!fs::exists(root));
     EXPECT(!has(out.str(), "the models stay"));
     tona::install::terminate_process(other, 5000);
+    tona::install::terminate_process(other_wrapper, 5000);
 }
 
 // The safety copy of a backup restore is user data: it stays and the summary says where. The engine's cache goes.
@@ -426,37 +433,46 @@ void test_uninstall_names_an_existing_models_folder() {
 }
 #endif
 
-void test_models_dir_conflict_and_env_fallback() {
-    EXPECT(!tona::install::models_dir_conflict("/opt/tona", "/opt/tona").empty());
-    EXPECT(!tona::install::models_dir_conflict("/opt/tona", "/opt").empty());
-    EXPECT(!tona::install::models_dir_conflict("/opt/tona", "/opt/tona/app/models").empty());
-    EXPECT(tona::install::models_dir_conflict("/opt/tona", "/opt/tona/models").empty());
-    EXPECT(tona::install::models_dir_conflict("/opt/tona", "/srv/models").empty());
-    EXPECT(tona::install::models_dir_conflict("", "/srv/models").empty());
-    set_env("TONA_MODELS_DIR", "/opt/tona");
-    const Env env = Env::for_release("/opt/tona");
-    unset_env("TONA_MODELS_DIR");
-    EXPECT(env.models_dir == "/opt/tona/models");
-    EXPECT(has(env.config_error, "install folder"));
+#ifdef _WIN32
+// A copy of ping.exe under the given program name that runs for 5 minutes: what a running tona-app looks like to the
+// process list
+uint32_t start_fake_program(const fs::path& exe) {
+    const auto ping = tona::install::win_system_exe("ping.exe");
+    if (!ping) return 0;
+    fs::create_directories(exe.parent_path());
+    fs::copy_file(*ping, exe, fs::copy_options::overwrite_existing);
+    const uint32_t pid = tona::install::spawn_detached({exe.string(), "-n", "300", "127.0.0.1"}, {}, "NUL");
+    for (int i = 0; pid != 0 && i < 500; i++) {  // until the process runs the copy, not the starter
+        if (!tona::install::process_path(pid).empty() || !tona::install::process_alive(pid)) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return pid;
 }
+#endif
 
-void test_build_win_remove_later_script() {
-    const std::string ping = R"(C:\Windows\System32\ping.exe)";
-    const std::string root = R"(C:\Users\Jane Doe\AppData\Local\tona)";
-    const std::string versions = root + R"(\versions)";
-    const std::string with_models = build_win_remove_later_script(ping, {versions}, root, true);
-    EXPECT(
-        with_models ==
-        R"("C:\Windows\System32\ping.exe" -n 4 127.0.0.1 >NUL & rmdir /s /q "C:\Users\Jane Doe\AppData\Local\tona\versions" & rmdir "C:\Users\Jane Doe\AppData\Local\tona")");
-    const std::string keep_models = build_win_remove_later_script(ping, {versions}, root, false);
-    EXPECT(
-        keep_models ==
-        R"("C:\Windows\System32\ping.exe" -n 4 127.0.0.1 >NUL & rmdir /s /q "C:\Users\Jane Doe\AppData\Local\tona\versions")");
-    // Fail closed when ping_exe or any path is empty or contains cmd metacharacters
-    EXPECT(build_win_remove_later_script("", {versions}, root, false).empty());
-    EXPECT(build_win_remove_later_script(R"(C:\bad&dir\ping.exe)", {versions}, root, false).empty());
-    EXPECT(build_win_remove_later_script(ping, {R"(C:\bad"path)"}, root, false).empty());
-    EXPECT(build_win_remove_later_script(ping, {versions}, R"(C:\bad%root)", true).empty());
+// The programs of this installation end, whatever their name case; the same names from another folder stay. This
+// process is called "tona" on no platform here, and must not be ended either way.
+void test_end_installation_programs_ends_only_ours() {
+    TempDir dir("manage-end-programs");
+    const fs::path root = dir.path() / "install";
+#ifdef _WIN32
+    const char* ext = ".exe";
+#else
+    const char* ext = "";
+#endif
+    fs::create_directories(root / "versions/0.0.1/bin");
+    const uint32_t app = start_fake_program(root / "versions/0.0.1/bin" / (std::string("tona-app") + ext));
+    const uint32_t wrapper = start_fake_program(root / "versions/0.0.1/bin" / (std::string("tona") + ext));
+    const uint32_t other = start_fake_program(dir.path() / "elsewhere" / (std::string("tona-app") + ext));
+    EXPECT(app != 0 && wrapper != 0 && other != 0);
+    Env env = uninstall_env(dir.path(), root, (root / "models").string());
+    std::ostringstream out;
+    end_installation_programs(env, out);
+    EXPECT(!tona::install::process_alive(app) && !tona::install::process_alive(wrapper));
+    EXPECT(tona::install::process_alive(other));
+    EXPECT(has(out.str(), "tona-app: stopped") && has(out.str(), "tona: stopped"));
+    EXPECT(tona::install::process_alive(tona::install::current_pid()));
+    tona::install::terminate_process(other, 5000);
 }
 
 }  // namespace
@@ -469,8 +485,7 @@ int main() {
         test_uninstall_models_prompt_warns_about_removal();
         test_uninstall_models_removes_only_owned_catalog_folders();
         test_uninstall_keeps_models_stored_in_the_install_root();
-        test_models_dir_conflict_and_env_fallback();
-        test_build_win_remove_later_script();
+        test_end_installation_programs_ends_only_ours();
 #ifndef _WIN32
         test_uninstall_removes_links_with_trailing_slash_root();
         test_uninstall_stops_app_and_leaves_no_empty_folders();

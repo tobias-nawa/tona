@@ -70,6 +70,7 @@ tona_unit_test(agent_wake SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_agent_wak
 tona_unit_test(service_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_service_cmd.cpp LIBS tona_client)
 tona_unit_test(start_watch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_start_watch.cpp LIBS tona_client)
 tona_unit_test(manage_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_manage_cmd.cpp LIBS tona_client)
+tona_unit_test(manage_paths SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_manage_paths.cpp LIBS tona_client)
 # The server that test_background starts is a program of ours (tests/fake_server.cpp), copied as tona-server
 add_executable(fake_server ${CMAKE_CURRENT_LIST_DIR}/tests/fake_server.cpp)
 tona_unit_test(background SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_background.cpp LIBS tona_client ARGS
@@ -86,6 +87,8 @@ add_dependencies(test_tona_main_help tona)
 set_tests_properties(tona_main tona_main_help PROPERTIES RESOURCE_LOCK tona_main_port)
 tona_unit_test(client_text SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_text.cpp LIBS tona_client)
 tona_unit_test(client_state SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_state.cpp LIBS tona_client
+               ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
+tona_unit_test(client_messages SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_messages.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
 tona_unit_test(client_views SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_views.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
