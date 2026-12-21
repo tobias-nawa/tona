@@ -272,10 +272,14 @@ function createStreamingCodeBlock(lang, initialCode) {
   const langEl = document.createElement("span");
   langEl.className = "code-lang";
   langEl.textContent = lang || t("markdown.code_fallback");
+  if (!lang) {
+    langEl.dataset.i18n = "markdown.code_fallback";
+  }
   const copy = document.createElement("button");
   copy.className = "code-copy";
   copy.type = "button";
   copy.textContent = t("common.copy");
+  copy.dataset.i18n = "common.copy";
   copy.disabled = true;
   head.append(langEl, copy);
   const pre = document.createElement("pre");

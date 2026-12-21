@@ -35,13 +35,22 @@ func currentEnv() Env {
 	}
 }
 
-// ConfigDir returns the per-user Tona config directory (based on os.UserConfigDir).
+// ConfigDir returns the per-user Tona config directory.
 func ConfigDir() string {
 	return ResolveConfigDir(currentEnv())
 }
 
-// ResolveConfigDir returns the per-user Tona config directory for env.
+// ResolveConfigDir returns the per-user Tona config directory for env: the folder the installer and the tona command
+// use (installer/core/sys.cpp config_dir), ~/.config/tona on Linux and macOS and %LOCALAPPDATA%\tona\config on Windows.
+// XDG_CONFIG_HOME is not read, because the installer does not read it either: one folder holds the key, tona.conf and
+// the tokens, and `tona uninstall` removes it whole.
 func ResolveConfigDir(env Env) string {
+	if env.GOOS == "windows" && env.LocalAppData != "" {
+		return filepath.Join(env.LocalAppData, "tona", "config")
+	}
+	if env.GOOS != "windows" && env.Home != "" {
+		return filepath.Join(env.Home, ".config", "tona")
+	}
 	dir := env.UserConfigDir
 	if dir == "" {
 		dir = "."
@@ -49,9 +58,47 @@ func ResolveConfigDir(env Env) string {
 	return filepath.Join(dir, "tona")
 }
 
-// ConfigPath returns a file path inside ConfigDir (next to app-token and agent-token).
+// legacyConfigDir is where earlier versions put the tokens: the platform's own config folder (XDG_CONFIG_HOME on
+// Linux, Application Support on macOS, AppData on Windows). "" when it is the current folder.
+func legacyConfigDir(env Env) string {
+	if env.UserConfigDir == "" {
+		return ""
+	}
+	old := filepath.Join(env.UserConfigDir, "tona")
+	if old == ResolveConfigDir(env) {
+		return ""
+	}
+	return old
+}
+
+// ConfigPath returns a file path inside ConfigDir (next to the engine key). A file that an earlier version left in
+// the platform's config folder moves over once, so a sign-in token or an agent token stays valid.
 func ConfigPath(name string) string {
-	return filepath.Join(ConfigDir(), name)
+	env := currentEnv()
+	path := filepath.Join(ResolveConfigDir(env), name)
+	if old := legacyConfigDir(env); old != "" {
+		adoptLegacy(filepath.Join(old, name), path)
+	}
+	return path
+}
+
+// adoptLegacy moves old to path when path does not exist yet. Best effort: a failure leaves old where it is and the
+// caller creates a new file, which is what a first start does anyway.
+func adoptLegacy(old, path string) {
+	if _, err := os.Lstat(path); err == nil {
+		return
+	}
+	data, err := os.ReadFile(old)
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return
+	}
+	_ = os.Remove(old)
 }
 
 // DefaultKeyFile returns the engine API key path written by `tona setup`, honoring TONA_API_KEY_FILE.
