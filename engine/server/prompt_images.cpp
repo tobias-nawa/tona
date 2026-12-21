@@ -6,6 +6,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "models/chat/chat_tokens.h"
+
 namespace tona::server {
 
 namespace {
@@ -50,19 +52,12 @@ PromptIds encode_prompt(const Tokenizer& tok, const std::vector<ChatPiece>& piec
             ++i;
             continue;
         }
-        const bool content = pieces[i].content;
-        std::string merged;
-        const std::string* src = &pieces[i].text;
-        if (i + 1 < pieces.size() && pieces[i + 1].image < 0 && pieces[i + 1].content == content) {
-            merged = pieces[i].text;
-            while (i + 1 < pieces.size() && pieces[i + 1].image < 0 && pieces[i + 1].content == content)
-                merged += pieces[++i].text;
-            src = &merged;
-        }
-        const auto t = tok.encode(*src, content ? Tokenizer::Special::none : Tokenizer::Special::all);
+        size_t end = i;
+        while (end < pieces.size() && pieces[end].image < 0) ++end;
+        const auto t = encode_chat(tok, pieces.data() + i, pieces.data() + end);
         check_token_budget(out.ids.size(), t.size(), lim.max_tokens);
         out.ids.insert(out.ids.end(), t.begin(), t.end());
-        ++i;
+        i = end;
     }
     return out;
 }

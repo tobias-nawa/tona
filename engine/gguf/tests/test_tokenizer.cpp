@@ -179,6 +179,27 @@ void test_special_tokens(const Fixture& f) {
     EXPECT(t.decode(all, false) == "hello<think>x");  // control tokens vanish, user-defined ones are text
 }
 
+void test_marked_content(const Fixture& f) {
+    const auto& t = *f.tok;
+    EXPECT(t.can_encode_marked());
+    // The word of BPE runs across the edge of scaffold and content, as in the whole text
+    const std::string words = "hello world";
+    EXPECT(t.encode_marked(words, {{5, 11}}) == t.encode(words, Tokenizer::Special::all));
+    // Special tokens inside the content stay text, outside they are ids
+    const std::string text = "<|im_start|>hello<|im_end|><think>x";
+    const size_t at = text.find("<|im_end|>");
+    const Ids_t marked = t.encode_marked(text, {{at, at + 10}});
+    EXPECT(marked.front() == f.id.im_start);
+    EXPECT(std::find(marked.begin(), marked.end(), f.id.im_end) == marked.end());
+    EXPECT(std::find(marked.begin(), marked.end(), f.id.think) != marked.end());
+    EXPECT(t.decode(marked) == text);
+    // A special token that would start in the scaffold and end in the content is not one
+    EXPECT(std::find(marked.begin(), marked.end(), f.id.im_start) == marked.begin());
+    const Ids_t cut = t.encode_marked("<|im_start|>", {{5, 12}});
+    EXPECT(std::find(cut.begin(), cut.end(), f.id.im_start) == cut.end());
+    EXPECT(t.encode_marked("", {}).empty());
+}
+
 void test_decode_edges(const Fixture& f) {
     const auto& t = *f.tok;
     EXPECT(t.decode(-1).empty() && t.decode(t.n_vocab()).empty() && t.decode(999999).empty());
@@ -314,6 +335,7 @@ int main() {
         test_round_trip(f);
         test_invalid_utf8(f);
         test_special_tokens(f);
+        test_marked_content(f);
         test_decode_edges(f);
         test_unsupported_vocabularies(f);
         test_pixtral_split();

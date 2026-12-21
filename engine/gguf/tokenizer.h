@@ -34,6 +34,13 @@ public:
         return encode(text, parse_special ? Special::all : Special::user);
     }
 
+    // The text as one string whose byte ranges `content` (ascending, disjoint) are foreign: special tokens count only
+    // outside them, and the words of BPE run across the edges, as in the whole text (a name behind "=" is one word
+    // "=read"). False for a vocabulary whose special tokens overlap; encode the parts one by one then.
+    using ByteRange = std::pair<size_t, size_t>;
+    bool can_encode_marked() const { return !special_.empty() && !special_idx_.has_overlap; }
+    std::vector<int32_t> encode_marked(std::string_view text, const std::vector<ByteRange>& content) const;
+
     // special: emit control tokens as text (otherwise empty)
     std::string decode(int32_t id, bool special = true) const;
     std::string decode(const std::vector<int32_t>& ids, bool special = true) const;
