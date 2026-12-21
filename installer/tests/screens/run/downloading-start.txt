@@ -1,4 +1,4 @@
-Setting up Tona                                                                                              step 4 of 8
+Setting up Tona                                                                                              step 4 of 9
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ✓  Download, verify and install the signed release
 ✓  Command tona in ~/.local/bin
@@ -8,11 +8,11 @@ Setting up Tona                                                                 
    0.0 GB of 21.7 GB
 ·  Download and verify: Cohere Transcribe 2.0 · 2.4 GB
 ·  Download and verify: Nemotron 3 Diarization · 0.1 GB
+·  Download and verify: MinerU 2.5 Pro 1.2B · 1.9 GB
 ·  Settings for the command tona
 ·  Write the service (no autostart: tona start)
 ──────────────────────────────────────────────────────────────────────────────
-Total   ░░░░░░░░░░░░░░░░░░░░░░░░ 0%  0.0 GB of 14.4 GB
-
+Total   ░░░░░░░░░░░░░░░░░░░░░░░░ 0%  0.0 GB of 16.2 GB
 
 
 
