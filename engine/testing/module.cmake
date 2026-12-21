@@ -80,10 +80,11 @@ set(TONA_INKLING_MODEL ${PROJECT_SOURCE_DIR}/../work/models/inkling-2-mini/Inkli
     CACHE FILEPATH "Inkling-2-Mini GGUF for tests")
 set(TONA_INKLING_DRAFTER ${PROJECT_SOURCE_DIR}/../work/models/draft/dspark-Inkling-2-Mini-Q8_0.gguf
     CACHE FILEPATH "DSpark drafter of Inkling-2-Mini for tests")
+# Built without the file so that CI compiles and lints it; only the test needs the model
+add_executable(test_inkling_tokens ${PROJECT_SOURCE_DIR}/gguf/tests/test_inkling_tokens.cpp)
+target_include_directories(test_inkling_tokens PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_inkling_tokens PRIVATE tona_model)
 if(EXISTS ${TONA_INKLING_MODEL})
-    add_executable(test_inkling_tokens ${PROJECT_SOURCE_DIR}/gguf/tests/test_inkling_tokens.cpp)
-    target_include_directories(test_inkling_tokens PRIVATE ${PROJECT_SOURCE_DIR})
-    target_link_libraries(test_inkling_tokens PRIVATE tona_model)
     add_test(NAME inkling_tokens COMMAND test_inkling_tokens ${TONA_INKLING_MODEL}
              ${PROJECT_SOURCE_DIR}/testing/data/inkling_tokens.json)
     # The chat format against the GGUF's own template (byte for byte) and the pieces against the whole text

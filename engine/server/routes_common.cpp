@@ -409,6 +409,7 @@ void setup_server_pool(ServerContext& ctx, const std::string& model_path,
 }
 
 void stop_server(ServerContext& ctx) {
+    ctx.ocr_stop.store(true, std::memory_order_release);
     if (ctx.context) ctx.context->cancel_background();
     ctx.scheduler.shutdown();
     ctx.svr.stop();

@@ -48,10 +48,11 @@ bool start_server_down(UiState& s, Key key, Action& out) {
 bool start_empty(UiState& s, Key key, Action& out) {
     if (is_move(key)) return move_cursor(s.start_cursor, key, 2), true;
     if (key.code != KeyCode::Enter) return false;
-    if (s.start_cursor == 0 || s.offer.cards.empty())
+    const ModelCard* rec = recommended_card(s);
+    if (s.start_cursor == 0 || !rec)
         out = act(ActionKind::RunInstaller);
     else
-        out = ask_for(s, Ask::Download, s.offer.cards.front().id);
+        out = ask_for(s, Ask::Download, rec->id);
     return true;
 }
 

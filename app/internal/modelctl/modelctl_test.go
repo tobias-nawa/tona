@@ -222,6 +222,30 @@ func TestRecommendMissing(t *testing.T) {
 	}
 }
 
+func TestRecommendMissingSkipsWhatDoesNotFitAndResumes(t *testing.T) {
+	no, yes := false, true
+	models := []Model{
+		{ID: "big", State: "to_download", SizeGB: 58, Fits: &no},
+		{ID: "right", State: "to_download", SizeGB: 12, Fits: &yes},
+		{ID: "unknown", State: "to_download", SizeGB: 8},
+	}
+	if m, ok := RecommendMissing(models, ""); !ok || m.ID != "right" {
+		t.Fatalf("got (%+v, %v), want right: the first model that fits", m, ok)
+	}
+	models[2].PartialBytes = 3_000_000_000
+	if m, ok := RecommendMissing(models, ""); !ok || m.ID != "unknown" {
+		t.Fatalf("got (%+v, %v), want unknown: its download stopped half-way", m, ok)
+	}
+	models[0].PartialBytes = 9_000_000_000
+	if m, ok := RecommendMissing(models, ""); !ok || m.ID != "big" {
+		t.Fatalf("got (%+v, %v), want big: the larger stopped download", m, ok)
+	}
+	allTooLarge := []Model{{ID: "big", State: "to_download", Fits: &no}}
+	if _, ok := RecommendMissing(allTooLarge, ""); ok {
+		t.Fatal("nothing fits and nothing was started: no recommendation")
+	}
+}
+
 func mustListModels(t *testing.T, c *Controller) []Model {
 	t.Helper()
 	got, err := c.List(context.Background())

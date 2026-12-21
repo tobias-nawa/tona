@@ -152,7 +152,7 @@ Element Wizard::no_space_body() {
             l.push_back(ui::highlight(ui::plain((k == 0 ? ui::cursor(here) : "  ") + lines[k]), here));
         if (!space_opts_[i].note.empty()) l.push_back(ui::dim("    " + space_opts_[i].note));
     }
-    if (space_opts_.empty()) l.push_back(ui::warn("None of it fits. Free some space, then p."));
+    if (space_opts_.empty()) l.push_back(ui::warn("None of it fits. Free some space, then press p."));
     l.push_back(ui::blank());
     l.push_back(ui::dim("Nothing is downloaded before it fits."));
     return vbox(l);

@@ -83,6 +83,7 @@ Rig::Rig(World& w, in::Hardware h, Net n, const std::string& conf, const std::st
     st.selection = in::default_selection(st.match.budget);
     st.settings = in::apply_selection(st.recommended, st.selection);
     in::Target target = in::release_target(root());
+    target.macos = st.h.os == "macos";  // the machine decides, on whatever host the walk runs
     if (!conf.empty() || !unfinished.empty()) {
         // The same start as `tona setup` makes from the files of the target
         if (!conf.empty()) {
@@ -158,12 +159,6 @@ void Rig::preinstall() {
 
 void Rig::models_on_disk(const std::vector<std::string>& ids) const {
     for (const std::string& id : ids) tt::put_model_files(in::models_dir_of(in::release_target(root())), id);
-}
-
-void Rig::dev_install() const {
-    fs::create_directories(fs::path(root()) / "versions/dev/bin");
-    std::error_code ec;
-    fs::create_symlink("versions/dev", fs::path(root()) / "current", ec);
 }
 
 int Rig::cached_step(const std::string& key, const in::LineFn& out, const std::function<int(const in::LineFn&)>& run,

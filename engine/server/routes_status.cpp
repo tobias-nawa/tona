@@ -378,6 +378,7 @@ void register_gate(ServerContext& ctx) {
         const ModelSlot& slot = *slot_ptr;
         const bool bypass = req.path == "/status" || req.path.starts_with("/admin/") ||
                             req.path.starts_with("/tona/v1/") || req.path == "/v1/audio/transcriptions" ||
+                            req.path == "/v1/ocr" ||
                             (slot.lifecycle && (req.path == "/health" || req.path.starts_with("/v1/")));
         if (ctx.ready || bypass) return httplib::Server::HandlerResponse::Unhandled;
         res.status = 503;

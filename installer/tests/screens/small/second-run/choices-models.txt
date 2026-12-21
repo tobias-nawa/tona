@@ -1,0 +1,24 @@
+Set up tona                                                    tona setup  2 / 2
+────────────────────────────────────────────────────────────────────────────────
+You chose  Spoken: English
+      Knowledge                                    Download                Speed
+▸ [x] Ornith 1.5 35B                  Recommended   on disk           ~126 tok/s
+  [ ] Inkling 2 Mini                                11.9 GB            ~74 tok/s
+  [ ] Bienenelfe 1.1                                21.3 GB            ~82 tok/s
+  [ ] Nemotron 3.5 Bolt 74B                         23.0 GB            ~90 tok/s
+  [ ] Qwen4 35B                                     34.9 GB            ~95 tok/s
+  [ ] Ministral 3 14B                                8.2 GB            ~34 tok/s
+      Audio to text                                Download   1 h of audio takes
+  [x] Cohere Transcribe 2.0           Recommended   on disk             ~3.5 min
+  [ ] Moondream Parakeet Ultra                       0.7 GB               ~1 min
+  [ ] Speaker labels (Nemotron 3 Diarization)        0.1 GB
+
+────────────────────────────────────────────────────────────────────────────────
+Ornith 1.5 35B · ornith-ai · MIT
+Tona knowledge test: English 93% · German 92% · French 88% · Spanish 92% ·
+Italian 86%
+
+
+Download: 0.0 GB (2 models, on disk)  ·  500.0 GB free
+────────────────────────────────────────────────────────────────────────────────
+Enter install  Space tick  o options  w steps  i details  ? help  q quit

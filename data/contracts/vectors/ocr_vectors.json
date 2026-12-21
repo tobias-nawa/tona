@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "description": "Golden vectors of POST /v1/ocr. `requests` are accepted bodies, `bad_requests` are refused with the listed status and error type, `responses` hold the answer for a page read from the recorded fixture `engine/models/mineru/tests/data/<fixture>.json`.",
+  "requests": [
+    {
+      "name": "image only",
+      "body": {
+        "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAADklEQVR4nGP4DwYMEAoAU7oL9ZisIGcAAAAASUVORK5CYII="
+      }
+    },
+    {
+      "name": "page and language hint",
+      "body": {
+        "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAADklEQVR4nGP4DwYMEAoAU7oL9ZisIGcAAAAASUVORK5CYII=",
+        "page": 3,
+        "language": "de"
+      }
+    }
+  ],
+  "bad_requests": [
+    {
+      "name": "no image",
+      "body": {
+        "page": 1
+      },
+      "status": 400,
+      "type": "invalid_request_error"
+    },
+    {
+      "name": "not a data URI",
+      "body": {
+        "image": "https://example.com/page.png"
+      },
+      "status": 400,
+      "type": "invalid_request_error"
+    },
+    {
+      "name": "not an image",
+      "body": {
+        "image": "data:image/png;base64,AAAA"
+      },
+      "status": 400,
+      "type": "invalid_request_error"
+    },
+    {
+      "name": "page below 1",
+      "body": {
+        "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAADklEQVR4nGP4DwYMEAoAU7oL9ZisIGcAAAAASUVORK5CYII=",
+        "page": 0
+      },
+      "status": 400,
+      "type": "invalid_request_error"
+    }
+  ],
+  "errors": [
+    {
+      "status": 503,
+      "type": "server_error",
+      "message": "No model for reading documents is installed. Run tona setup and tick Read scanned documents."
+    },
+    {
+      "status": 413,
+      "type": "invalid_request_error",
+      "message": "The image is too large."
+    },
+    {
+      "status": 400,
+      "type": "invalid_request_error",
+      "message": "The image could not be read."
+    }
+  ],
+  "responses": [
+    {
+      "fixture": "s1-04-b-en",
+      "page": 1,
+      "body": {
+        "model": "mineru-2.5-pro",
+        "page": 1,
+        "width": 1191,
+        "height": 1685,
+        "markdown": "Revenue by region and quarter, 2026\n\n| Region | Revenue in £ million |  |  | Total |\n| --- | --- | --- | --- | --- |\n|  | Q1 | Q2 | Q3 |  |\n| Derbyshire | 2,327.8 | 919.2 | 4,592.9 | 7,839.9 |\n| Cheshire | 443.5 | 1,477.2 | 3,727.5 | 5,648.2 |\n| Norfolk | 1,987.0 | 1,291.6 | 3,785.0 | 7,063.6 |\n| Devon | 2,000.4 | 2,608.2 | 3,452.5 | 8,061.1 |\n| West Midlands | 1,464.4 | 4,354.7 | 458.2 | 6,277.3 |\n| Kent | 3,746.7 | 1,053.1 | 3,277.2 | 8,077.0 |\n| Somerset | 2,716.8 | 2,585.2 | 2,449.9 | 7,751.9 |\n\nAll values are rounded to one decimal place.",
+        "blocks": [
+          {
+            "type": "table_caption",
+            "bbox": [
+              0.102,
+              0.074,
+              0.577,
+              0.098
+            ],
+            "angle": 0,
+            "content": "Revenue by region and quarter, 2026",
+            "merge_prev": false
+          },
+          {
+            "type": "table",
+            "bbox": [
+              0.102,
+              0.109,
+              0.897,
+              0.374
+            ],
+            "angle": 0,
+            "content": "<table><tr><td rowspan=\"2\">Region</td><td colspan=\"3\">Revenue in £ million</td><td rowspan=\"2\">Total</td></tr><tr><td>Q1</td><td>Q2</td><td>Q3</td></tr><tr><td>Derbyshire</td><td>2,327.8</td><td>919.2</td><td>4,592.9</td><td>7,839.9</td></tr><tr><td>Cheshire</td><td>443.5</td><td>1,477.2</td><td>3,727.5</td><td>5,648.2</td></tr><tr><td>Norfolk</td><td>1,987.0</td><td>1,291.6</td><td>3,785.0</td><td>7,063.6</td></tr><tr><td>Devon</td><td>2,000.4</td><td>2,608.2</td><td>3,452.5</td><td>8,061.1</td></tr><tr><td>West Midlands</td><td>1,464.4</td><td>4,354.7</td><td>458.2</td><td>6,277.3</td></tr><tr><td>Kent</td><td>3,746.7</td><td>1,053.1</td><td>3,277.2</td><td>8,077.0</td></tr><tr><td>Somerset</td><td>2,716.8</td><td>2,585.2</td><td>2,449.9</td><td>7,751.9</td></tr></table>",
+            "merge_prev": false
+          },
+          {
+            "type": "table_footnote",
+            "bbox": [
+              0.1,
+              0.382,
+              0.437,
+              0.399
+            ],
+            "angle": 0,
+            "content": "All values are rounded to one decimal place.",
+            "merge_prev": false
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/platform/mega_poll.h"
 #include "backends/hip/runtime/evict_counter.h"
 #include "backends/hip/runtime/lilicorr_gpu.h"
 #include "backends/hip/runtime/mega.h"
@@ -206,9 +207,11 @@ void Mega::serve_pass(int nb) {
     for (uint32_t l = 0; l < h_.n_layer; l++) {
         const uint32_t want = (uint32_t)(seq_ + l + 1);
         const auto t0 = std::chrono::steady_clock::now();
+        PollBudget budget(t0, std::chrono::seconds(10), params_host_->yield_ms);
         for (uint64_t spin = 0; __atomic_load_n(&mbox_host_->gpu_seq, __ATOMIC_ACQUIRE) != want; spin++) {
             __builtin_ia32_pause();
             if (resume_if_yielded(seq_)) continue;
+            test_wait_stall(spin == 0);
             evict_serve(mbox_host_);
             if (__atomic_load_n(&mbox_host_->aborted, __ATOMIC_ACQUIRE) == mega_abort_tag(seq_, pass_seq_stride())) {
                 beat("gpu-aborted", (int)l);
@@ -217,7 +220,9 @@ void Mega::serve_pass(int nb) {
                 throw std::runtime_error(
                     std::format("gpu::Mega: pass aborted before router {} at position {}{}", l, pos_, abort_info()));
             }
-            if ((spin & 0xffff) == 0 && std::chrono::steady_clock::now() - t0 > std::chrono::seconds(10)) {
+            if ((spin & 0xffff) == 0 && budget.spent(std::chrono::steady_clock::now()) &&
+                kernel_silent(budget, __atomic_load_n(&mbox_host_->gpu_seq, __ATOMIC_ACQUIRE) == want, *mbox_host_,
+                              seq_, pass_seq_stride())) {
                 // scripts/gpu-watch.sh reacts to this text
                 beat("waiting-for-gpu", (int)l);
                 (void)hipDeviceSynchronize();

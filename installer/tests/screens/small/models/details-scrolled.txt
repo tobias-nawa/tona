@@ -1,0 +1,24 @@
+Set up tona                                                    tona setup  2 / 2
+────────────────────────────────────────────────────────────────────────────────
+
+License: Apache-2.0
+Text: https://www.apache.org/licenses/LICENSE-2.0
+Condition: The publisher's Model Acceptable Use Policy applies on top: read and
+accept it before the download; you pass it on if you open the API to others.
+Python: 16 of 18 exercises within 4 attempts
+TypeScript: 9 of 10 exercises within 4 attempts
+JavaScript: 13 of 20 exercises within 4 attempts
+Rust: 9 of 10 exercises within 4 attempts
+C#: 9 of 10 exercises within 4 attempts
+Go: 8 of 10 exercises within 4 attempts
+Strong: 82.1% across 6 coding languages (64/78: Python 16/18, Rust 9/10, TS
+9/10, C# 9/10, Go 8/10, JS 13/20) and 32/32 tool calls
+Strong: 88.0% across DE/EN/FR/ES/IT multilingual suite (87.3% DE, 86.4% EN,
+88.2% FR, 90.0% ES, 88.2% IT), 99.0% web search, 98.0% instruction following
+Strong: 11.4 GB + 0.5 GB DSpark runs from 8 GB VRAM via host-RAM expert offload
+(14 tok/s RTX 4060 Ti 8 GB, 60 tok/s RTX 4070 Ti, 74 tok/s RX 9060 XT, 191
+tok/s RTX 5090)
+Weak: can loop in long reasoning when debugging code; the vendor advises limits
+on output tokens and agent turns (vendor)
+────────────────────────────────────────────────────────────────────────────────
+↑↓ scroll  Esc back  ? help

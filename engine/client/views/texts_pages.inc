@@ -72,6 +72,7 @@
     {"empty_choose_note", "opens the installer with its questions"},
     {"empty_load", "Download the recommendation"},
     {"empty_load_note", "{}, {} GB"},
+    {"empty_load_partial", " ({} GB there already)"},
     {"empty_load_none", "no model on offer"},
     {"empty_tip", "Tip: {} ({} GB) is quicker to get ready, it is smaller."},
     {"empty_after", "After that you see here"},

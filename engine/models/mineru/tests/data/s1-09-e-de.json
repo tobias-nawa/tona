@@ -1,0 +1,77 @@
+{
+ "id": "s1-09-e-de",
+ "width": 1273,
+ "height": 1777,
+ "calls": [
+  {
+   "prompt": "\nLayout Detection:",
+   "size": [
+    1036,
+    1036
+   ],
+   "output": "<|box_start|>120 077 897 160<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>118 166 897 286<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>114 295 893 430<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    989,
+    147
+   ],
+   "output": "»Ja, Geert, wenn du nur ein bißchen Sehnsucht gehabt hättest, so hättest du mich nicht sechs Wochen mutterwindallein in Hohen-Cremmen sitzen lassen wie eine Witwe, und nichts da als Niemeyer und Jahnke und mal die Schwantikower. Und von den Rathenowern ist niemand gekommen, als ob sie sich vor mir gefürchtet hätten oder als ob ich zu alt geworden sei.«"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    992,
+    213
+   ],
+   "output": "»Eine Geschichte mit Entsagung ist nie schlimm. Aber ehe Hertha nicht von den Stachelbeeren genommen, eher kann ich nicht anfangen - sie läßt ja kein Auge davon. Übrigens nimm, soviel du willst, wir können ja hinterher neue pflücken; nur wirf die Schalen weit weg oder noch besser, lege sie hier auf die Zeitungsbeilage, wir machen dann eine Tüte daraus und schaffen alles beiseite. Mama kann es nicht leiden, wenn die Schlusen so überall herumliegen, und sagt immer, man könne dabei ausgleiten und ein Bein brechen.«"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    992,
+    240
+   ],
+   "output": "Da er durch die Linden mußte, um nach der Schenke zu kommen, wo sie den Körper hingelegt hatten, entsetzt' er sich vor dem sonst so geliebten Platze. Jene Schwelle, worauf die Nachbarskinder so oft gespielt hatten, war mit Blut besudelt. Liebe und Treue, die schönsten menschlichen Empfindungen, hatten sich in Gewalt und Mord verwandelt. Die starken Bäume standen ohne Laub und bereift, die schönen Hecken, die sich über die niedrige Kirchhofmauer wölbten, waren entblättert, und die Grabsteine sahen mit Schnee bedeckt durch die Lücken hervor."
+  }
+ ],
+ "blocks": [
+  {
+   "type": "text",
+   "bbox": [
+    0.12,
+    0.077,
+    0.897,
+    0.16
+   ],
+   "angle": 0,
+   "content": "»Ja, Geert, wenn du nur ein bißchen Sehnsucht gehabt hättest, so hättest du mich nicht sechs Wochen mutterwindallein in Hohen-Cremmen sitzen lassen wie eine Witwe, und nichts da als Niemeyer und Jahnke und mal die Schwantikower. Und von den Rathenowern ist niemand gekommen, als ob sie sich vor mir gefürchtet hätten oder als ob ich zu alt geworden sei.«",
+   "merge_prev": false
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.118,
+    0.166,
+    0.897,
+    0.286
+   ],
+   "angle": 0,
+   "content": "»Eine Geschichte mit Entsagung ist nie schlimm. Aber ehe Hertha nicht von den Stachelbeeren genommen, eher kann ich nicht anfangen - sie läßt ja kein Auge davon. Übrigens nimm, soviel du willst, wir können ja hinterher neue pflücken; nur wirf die Schalen weit weg oder noch besser, lege sie hier auf die Zeitungsbeilage, wir machen dann eine Tüte daraus und schaffen alles beiseite. Mama kann es nicht leiden, wenn die Schlusen so überall herumliegen, und sagt immer, man könne dabei ausgleiten und ein Bein brechen.«",
+   "merge_prev": false
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.114,
+    0.295,
+    0.893,
+    0.43
+   ],
+   "angle": 0,
+   "content": "Da er durch die Linden mußte, um nach der Schenke zu kommen, wo sie den Körper hingelegt hatten, entsetzt' er sich vor dem sonst so geliebten Platze. Jene Schwelle, worauf die Nachbarskinder so oft gespielt hatten, war mit Blut besudelt. Liebe und Treue, die schönsten menschlichen Empfindungen, hatten sich in Gewalt und Mord verwandelt. Die starken Bäume standen ohne Laub und bereift, die schönen Hecken, die sich über die niedrige Kirchhofmauer wölbten, waren entblättert, und die Grabsteine sahen mit Schnee bedeckt durch die Lücken hervor.",
+   "merge_prev": false
+  }
+ ]
+}

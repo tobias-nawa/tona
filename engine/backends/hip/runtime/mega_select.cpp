@@ -11,6 +11,7 @@
 #include <numeric>
 
 #include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/platform/mega_poll.h"
 #include "backends/hip/runtime/evict_counter.h"
 #include "backends/hip/runtime/expert_parts.h"
 #include "backends/hip/runtime/mega_util.h"
@@ -78,6 +79,7 @@ ExpertSelect::ExpertSelect(Mega& g, uint32_t l, int nb)
       uni_(route_.uni()) {}
 
 void Mega::select(uint32_t l, int nb) {
+    test_router_delay();  // test hook: a host that answers late (platform/mega_poll.h)
     if (l == 0) pf_pass_ = std::min(pf_pass_ + 1, 1 << 30);
     if (l == 0 && pf_pass_ % 500 == 0) report_tokhist(stats_);
     const int64_t h0 = stats_.expert_hits, m0 = stats_.expert_misses;
@@ -340,6 +342,7 @@ void Mega::promote_bypass_misses() {
 
 uint32_t Mega::wait_bypass_seq(uint32_t next_l, uint32_t n_moe) {
     const auto t0 = std::chrono::steady_clock::now();
+    PollBudget budget(t0, std::chrono::seconds(10), params_host_->yield_ms);
     for (uint64_t spin = 0;; spin++) {
         const uint32_t got = __atomic_load_n(&mbox_host_->gpu_seq, __ATOMIC_ACQUIRE);
         const uint32_t delta = got - (uint32_t)seq_;
@@ -349,6 +352,7 @@ uint32_t Mega::wait_bypass_seq(uint32_t next_l, uint32_t n_moe) {
         }
         __builtin_ia32_pause();
         if (resume_if_yielded(seq_)) continue;
+        test_wait_stall(spin == 0);
         evict_serve(mbox_host_);
         if (__atomic_load_n(&mbox_host_->aborted, __ATOMIC_ACQUIRE) == mega_abort_tag(seq_, pass_seq_stride())) {
             beat("gpu-aborted", (int)next_l);
@@ -357,7 +361,9 @@ uint32_t Mega::wait_bypass_seq(uint32_t next_l, uint32_t n_moe) {
             throw std::runtime_error(
                 std::format("gpu::Mega: pass aborted before router {} at position {}{}", next_l, pos_, abort_info()));
         }
-        if ((spin & 0xffff) == 0 && std::chrono::steady_clock::now() - t0 > std::chrono::seconds(10)) {
+        const uint32_t again = __atomic_load_n(&mbox_host_->gpu_seq, __ATOMIC_ACQUIRE) - (uint32_t)seq_;
+        if ((spin & 0xffff) == 0 && budget.spent(std::chrono::steady_clock::now()) &&
+            kernel_silent(budget, again >= next_l + 1 && again <= n_moe + 1, *mbox_host_, seq_, pass_seq_stride())) {
             beat("waiting-for-gpu", (int)next_l);
             (void)hipDeviceSynchronize();
             throw std::runtime_error(

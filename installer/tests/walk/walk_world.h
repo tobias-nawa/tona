@@ -152,9 +152,8 @@ public:
     void hold_at(in::Phase phase, uint64_t done, uint64_t total) { progress_ = {phase, done, total}, hold_ = true; }
     // The terms of the publishers (the offer data names none, so the walker supplies them)
     void terms(Terms t);
-    // An install that was there before: the signed release (or a developer build from a checkout) is in place
+    // An install that was there before: the signed release is in place
     void preinstall();
-    void dev_install() const;
     // The files of these models are in the models folder with their sizes (sparse): a second run finds them on disk
     void models_on_disk(const std::vector<std::string>& ids) const;
 

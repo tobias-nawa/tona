@@ -99,8 +99,9 @@ struct ModelInfo {
     std::string id, title, kind, license, quality;  // kind: "model" or "drafter"
     std::string first_file;                         // name of the first file (the server gets this one)
     double size_gb = 0;
-    bool tested = false;   // runs in the engine and is measured (the installer offers nothing else)
-    bool present = false;  // already under work/models/<id>/ and verified
+    bool tested = false;         // runs in the engine and is measured (the installer offers nothing else)
+    bool present = false;        // already under work/models/<id>/ and verified
+    uint64_t partial_bytes = 0;  // bytes of a download that stopped (finished files and .part files), 0 when present
 };
 std::vector<ModelInfo> load_catalog(const std::string& repo);
 

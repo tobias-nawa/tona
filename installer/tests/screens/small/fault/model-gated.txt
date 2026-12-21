@@ -1,0 +1,24 @@
+Set up tona                                                    tona setup  2 / 2
+────────────────────────────────────────────────────────────────────────────────
+Download failed
+Step 4 of 9 failed
+✗  Download and verify: Ornith 1.5 35B · 21.7 GB
+   Hugging Face refused the download (HTTP 401): the repository is gated or
+   private. Tona never accepts a licence for you. Open
+   http://127.0.0.1:PORT/ornith-ai/Ornith-1.5-35B-A3B-GGUF, read the terms
+   and accept them there, signed in to your account. Then create an access
+   token at https://huggingface.co/settings/tokens, set it as HF_TOKEN and
+   start the download again.
+
+What you can do
+▸ Quit, set HF_TOKEN, then run tona setup again
+  Go back and untick this model
+Same from a shell (with HF_TOKEN set): tona setup --models ornith-1.5-35b-a3b --
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+↑↓ choose  Enter run  l log  ? help

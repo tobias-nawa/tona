@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tona.dev/contracts/schemas/ocr.schema.json",
+  "title": "OcrContract",
+  "description": "Wire schema for POST /v1/ocr: one page image in, the blocks of the page and its Markdown out.",
+  "oneOf": [
+    { "$ref": "#/$defs/Request" },
+    { "$ref": "#/$defs/Response" },
+    { "$ref": "#/$defs/ErrorResponse" }
+  ],
+  "$defs": {
+    "Request": {
+      "type": "object",
+      "required": ["image"],
+      "properties": {
+        "image": {
+          "type": "string",
+          "description": "PNG or JPEG as a data URI: data:image/png;base64,... or data:image/jpeg;base64,..."
+        },
+        "page": { "type": "integer", "minimum": 1, "description": "Page number, echoed in the answer. Default 1." },
+        "language": { "type": "string", "description": "Hint only, such as de or en. The reading does not depend on it." }
+      }
+    },
+    "BlockType": {
+      "type": "string",
+      "description": "Block names of the page-reading client. Equation blocks are merged into one equation and list items are reported as text.",
+      "enum": [
+        "text", "title", "doc_title", "paragraph_title", "table", "equation", "formula_number", "code", "algorithm",
+        "aside_text", "ref_text", "index", "phonetic", "caption", "table_caption", "image_caption", "code_caption",
+        "footnote", "table_footnote", "image_footnote", "header", "footer", "page_number", "page_footnote", "image",
+        "chart", "list", "image_block"
+      ]
+    },
+    "Block": {
+      "type": "object",
+      "required": ["type", "bbox", "angle", "content", "merge_prev"],
+      "properties": {
+        "type": { "$ref": "#/$defs/BlockType" },
+        "bbox": {
+          "type": "array",
+          "description": "x0, y0, x1, y1 as fractions of the page width and height, 0..1, x0 < x1, y0 < y1.",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": { "type": "number", "minimum": 0 }
+        },
+        "angle": { "type": "integer", "enum": [0, 90, 180, 270] },
+        "content": {
+          "type": "string",
+          "description": "Markdown text for text blocks, HTML (<table>) for tables, LaTeX for equations. Empty for blocks that are not read, such as images."
+        },
+        "merge_prev": {
+          "type": "boolean",
+          "description": "The text continues the previous text block (paragraph split by a column or page break). Always false for other types."
+        }
+      }
+    },
+    "Response": {
+      "type": "object",
+      "required": ["model", "page", "width", "height", "markdown", "blocks"],
+      "properties": {
+        "model": { "type": "string", "const": "mineru-2.5-pro" },
+        "page": { "type": "integer", "minimum": 1 },
+        "width": { "type": "integer", "minimum": 1, "description": "Pixels of the decoded image." },
+        "height": { "type": "integer", "minimum": 1 },
+        "markdown": { "type": "string", "description": "The page in reading order; tables are rendered as Markdown tables." },
+        "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" } }
+      }
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "required": ["error"],
+      "properties": {
+        "error": {
+          "type": "object",
+          "required": ["message", "type"],
+          "properties": {
+            "message": { "type": "string" },
+            "type": { "type": "string", "enum": ["invalid_request_error", "server_error"] }
+          }
+        }
+      }
+    }
+  }
+}
