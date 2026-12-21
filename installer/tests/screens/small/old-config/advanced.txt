@@ -1,14 +1,14 @@
-Set up tona                                                                                            tona setup  2 / 2
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Set up tona                                                    tona setup  2 / 2
+────────────────────────────────────────────────────────────────────────────────
 Advanced
 ▸ Context per agent           (•) auto  ( ) 64K  ( ) 128K  ( ) 256K
-  RAM limit of the engine     40 GB
+  RAM limit of the engine     62 GB (balanced would give 40 GB)
   VRAM limit of the engine    14.9 GB
   Drafter                     small helper model for Inkling 2 Mini
   Default thinking effort     medium
   Shared experts (OEA)        [x] on
   Subagents think briefly     [ ] off
-  Keep the GPU warm           [ ] off
+  Keep the GPU clock up       [ ] off
   Port                        8662
   API key                     [x] on
   Checkpoints on the SSD      16 GB
@@ -20,21 +20,5 @@ auto: the largest context that keeps all experts in RAM (full speed).
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────────────────────────
 ↑↓ row  ←→ choice  type a number  Esc back  ? help
