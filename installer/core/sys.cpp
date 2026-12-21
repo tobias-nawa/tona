@@ -337,6 +337,8 @@ std::string process_name(uint32_t pid) {
 #endif
 }
 
+uint32_t current_pid() { return static_cast<uint32_t>(getpid()); }
+
 std::string process_path(uint32_t pid) {
 #ifdef __APPLE__
     char path[PROC_PIDPATHINFO_MAXSIZE] = {};

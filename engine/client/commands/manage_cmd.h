@@ -30,4 +30,8 @@ std::string version_line(const std::string& exe);
 std::string build_win_remove_later_script(const std::string& ping_exe, const std::vector<std::string>& paths,
                                           const std::string& root, bool models);
 
+// Ends the tona-app, tona-agent and tona programs that run from this installation (never this process, never one of
+// another folder), as `tona uninstall` does before it removes the files. Separate so a test can run it alone.
+void end_installation_programs(const Env& env, std::ostream& out);
+
 }  // namespace tona::client

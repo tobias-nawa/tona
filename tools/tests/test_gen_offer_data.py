@@ -69,3 +69,20 @@ def test_use_policy_of_a_card_is_emitted_as_name_link_hash_and_day():
     }
     out = gen.card(model_id, card, 1, languages, "Test maker", [])
     assert '"Policy", "https://example.org/p"' in out and ('"' + "ab" * 32 + '", "2026-11-30"') in out
+
+
+def test_word_error_numbers_are_emitted_as_code_and_percent():
+    offer, _ = shipped()
+    card = json.loads(json.dumps(offer["models"]["cohere-transcribe-2.0"]))
+    languages = [lang["id"] for lang in offer["languages"]]
+    out = gen.card("cohere-transcribe-2.0", card, 1, languages, "Test maker", [])
+    assert out.endswith('{{"de", 2.56},\n          {"en", 3.54}}}')
+    del card["word_error_pct"]
+    assert gen.card("cohere-transcribe-2.0", card, 1, languages, "Test maker", []).endswith("{},\n         {}}")
+
+
+def test_an_offer_row_is_task_class_models_and_source_only():
+    row = {"task": "coding", "hw_class": "pc", "recommended": "coder", "source": "research/m.md"}
+    assert gen.offer_row(row) == '        {"coding", "pc", "coder", "", "research/m.md"}'
+    offer, _ = shipped()
+    assert all("reason" not in o for o in offer["offers"])

@@ -86,6 +86,15 @@ void test_pinned_install_and_errors(const fs::path& dir) {
     src.update->base.pinned_version = "8.8.8";
     const auto half = tona::update::check_for_update(*src.update);
     EXPECT(half.error.contains("manifest download failed (" + srv.base() + "/download/v8.8.8/manifest.json)"));
+
+    // The step says what the 404 means and what to do, not only the address
+    src.update = make_env(srv, dir / "unpublished");
+    src.update->base.pinned_version = "9.9.9";
+    t = in::release_target(src.update->layout.root.string());
+    std::string text;
+    EXPECT(in::plan_release_steps({}, {}, t, src)[0].action([&](const std::string& l) { text += l + "\n"; }) != 0);
+    EXPECT(text.contains("Nothing installed:") && text.contains("No such release is published") &&
+           text.contains("just install"));
 }
 
 void test_developer_install_skips_the_download(const fs::path& dir) {

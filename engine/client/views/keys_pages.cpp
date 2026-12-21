@@ -154,6 +154,8 @@ bool models_list_key(UiState& s, Key key) {
     const std::vector<ModelRow> rows = model_rows(s);
     const install::list::ListInput in = model_list_input(s, rows);
     if (key.code == KeyCode::Left || key.code == KeyCode::Right || key.code == KeyCode::Tab) return false;
+    // The list of the installer hides rows that are too large with h; here the size filter (m) does it
+    if (key.code == KeyCode::Char && key.ch == 'h') return false;
     if (!install::list::handle_key(in, s.list, list_input(key))) return false;
     install::list::layout(in, s.list, models_list_width(s), models_list_rows(s));
     return true;
