@@ -6,6 +6,7 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <thread>
 
@@ -151,8 +152,16 @@ void test_start_that_does_not_answer_yet_is_loading() {
 // however exactly the watch looks: the empty moment and the written moment must come from one read
 void test_a_pid_file_that_is_rewritten_never_looks_gone() {
     Rig rig("start-watch-rewrite");
-    const Env env = rig.background_env("#!/bin/sh\nsleep 30\ntrue\n");
-    const uint32_t pid = tona::install::spawn_detached({env.launcher()}, {}, env.server_log());
+    // The stand-in server is a real program named like ours (a copy of sleep): the name of a process that runs a
+    // script is the interpreter's on macOS, not the script's
+    const Env env = rig.background_env("");
+    fs::remove(env.launcher());
+    std::error_code ec;
+    fs::copy_file("/bin/sleep", env.launcher(), fs::copy_options::overwrite_existing, ec);
+    EXPECT(!ec);
+    if (ec) return;
+    fs::permissions(env.launcher(), fs::perms::owner_all);
+    const uint32_t pid = tona::install::spawn_detached({env.launcher(), "30"}, {}, env.server_log());
     EXPECT(pid != 0);
     if (!pid) return;
     // Until the new process has run exec it still has the name of this test
@@ -166,12 +175,17 @@ void test_a_pid_file_that_is_rewritten_never_looks_gone() {
         }
     });
     int gone = 0;
+    std::string first_gone;  // what the pid file and the process looked like the first time it read Gone
     const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(700);
     while (std::chrono::steady_clock::now() < until)
-        if (server_pid_state(env, std::chrono::milliseconds(5000)) == PidState::Gone) gone++;
+        if (server_pid_state(env, std::chrono::milliseconds(5000)) == PidState::Gone && gone++ == 0)
+            first_gone = "pid file '" + tona::install::read_file(env.server_pid()) + "', process name '" +
+                         tona::install::process_name(pid) + "', alive " +
+                         std::to_string(tona::install::process_alive(pid));
     stop = true;
     writer.join();
     tona::install::terminate_process(pid, 2000);
+    if (gone != 0) std::fprintf(stderr, "read Gone %d times; first: %s\n", gone, first_gone.c_str());
     EXPECT(gone == 0);
 }
 
