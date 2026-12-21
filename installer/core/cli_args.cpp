@@ -42,6 +42,7 @@ const char* const kUsage =
     "  --autostart        release: start the server at every login (default: off; later: tona autostart on|off)\n"
     "  --no-autostart     release: do not start the server at login (turns off an existing autostart)\n"
     "  --no-launcher      release: do not add the desktop launcher of tona app (the guided setup asks)\n"
+    "  --no-phone-app     release: do not start the phone app helper (tona-agent) at login (the guided setup asks)\n"
     "  --install-dir DIR  release: install root (default $TONA_INSTALL_DIR or ~/.local/share/tona)\n"
 #endif
     "  --models-dir DIR   release: where the models go (default <install-dir>/models)\n"
@@ -115,7 +116,8 @@ bool* flag_slot(Options& o, const std::string& a) {
                                                    {"--no-modify-path", &o.no_modify_path},
                                                    {"--modify-path", &o.modify_path},
                                                    {"--no-service", &o.no_service},
-                                                   {"--no-launcher", &o.no_launcher}};
+                                                   {"--no-launcher", &o.no_launcher},
+                                                   {"--no-phone-app", &o.no_phone_app}};
     for (const auto& [name, slot] : flags)
         if (a == name) return slot;
     return nullptr;

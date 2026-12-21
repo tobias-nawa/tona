@@ -38,6 +38,7 @@ from sources_views import SOURCES
 from tab_sync_views import TAB_SYNC
 from theme_views import THEME
 from thinking_views import THINKING
+from todo_search_views import TODO_SEARCH
 from todos_views import TODOS
 from ux_polish_views import UX_POLISH
 from view_urls_views import VIEW_URLS
@@ -481,6 +482,7 @@ ALL = [
     *BATCH_JOBS,
     *SCOPE_UPDATES,
     *SEARCH_TYPOS,
+    *TODO_SEARCH,
     *CITATIONS,
     *HISTORY,
     *DEVICES,

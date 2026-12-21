@@ -5,6 +5,7 @@
 // modules() (modules/registry.cpp).
 #pragma once
 
+#include <algorithm>
 #include <functional>
 #include <string>
 #include <vector>
@@ -39,6 +40,15 @@ public:
     virtual const Gpu* pick(const Hardware& h) const = 0;
     virtual Settings recommend(const Hardware& h) const = 0;
     virtual Limits limits() const { return {}; }
+    // Conversations the backend runs at once for this model (catalog id); the engine of a model with one sequence runs
+    // one whatever TONA_SEQS says
+    virtual int max_agents_of(const std::string&) const { return kMaxAgents; }
+    // limits() cut to what this model runs: the pages offer exactly this
+    Limits limits_for(const std::string& model) const {
+        Limits l = limits();
+        l.max_agents = std::max(1, std::min(l.max_agents, max_agents_of(model)));
+        return l;
+    }
     // Context per agent for `ctx_auto`: what fits besides the pinned experts; default: the setting as it is
     virtual int auto_context(const Settings& s) const { return s.ctx; }
     // Speed of the model `model` (catalog id) under these settings; no numbers for a model without a card

@@ -38,9 +38,13 @@ Every view has an address in the part after `#`: `#/chat/<id>` (`#/chat` is a ne
 
 Tabs of one session follow each other. A change in one tab (chats, notes, to-dos, scheduled items, documents, sources, settings) is announced to the other tabs on a `BroadcastChannel` that carries only the area name, and each tab reads that area again after 0.2 s. A tab that was hidden for more than 3 s also reads the chat list and its open area when it is shown again. Settings are not read again while you are typing in them; an open note with unsaved text keeps your text.
 
+## Chat tools
+
+Every tool schema is part of the prompt of every turn, so the chat sends only the tools the workspace can use. With no files in Sources, the tools that take a source id (`list_sources`, `read_source`, `add_image_widget`, `add_audio_widget`, `attach_source_to_page`) are left out. With no documents, `query_documents` is left out, and `inspect_spreadsheet` stays out until Sources or Documents hold a file. The list follows the workspace, so it stays the same during a conversation until the first file arrives. A new chat of an empty workspace sends about 21% fewer tool tokens; `go test ./internal/agent` holds a budget for both sets.
+
 ## Search
 
-Press Ctrl+K (Cmd+K on a Mac) or click Search to find any word, phrase, or code identifier across all your notes and chats as you type. Deleted notes and chats are scrubbed from the search index immediately so removed text does not linger on disk. A word of five or more letters with one wrong, missing, extra, or swapped letter still finds its page (German spellings with ss, ae, oe, and ue match the letters with sharp s and diaeresis), and results show plain text without Markdown marks. The search field above the notes list matches page names and the words inside pages the same way.
+Press Ctrl+K (Cmd+K on a Mac) or click Search to find any word, phrase, or code identifier across all your notes, chats, documents, sources and todos as you type. A todo is found by its title, notes, steps and list name, and a click opens it in the Todos view. Deleted notes and chats are scrubbed from the search index immediately so removed text does not linger on disk. A word of five or more letters with one wrong, missing, extra, or swapped letter still finds its page (German spellings with ss, ae, oe, and ue match the letters with sharp s and diaeresis), and results show plain text without Markdown marks. The search field above the notes list matches page names and the words inside pages the same way.
 
 Technical details: one local SQLite index (`<data-dir>/index.db`, mode 0600, `secure_delete` on):
 

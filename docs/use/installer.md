@@ -65,6 +65,9 @@ Enter applies:
 - Add `~/.local/bin` to `PATH`. Shown only when the folder is missing from `PATH`; it names the files.
 - Add the desktop launcher for the Tona app (Linux `~/.local/share/applications/tona.desktop`, macOS `~/Applications/tona.app`,
   Windows Start Menu shortcut). Shown only in a release installation; `tona uninstall` removes it.
+- Linux: start the phone app helper (`tona-agent`) at every login. Shown only in a release installation. Without the tick
+  the helper is not enabled, and one an earlier setup enabled is switched off. macOS and Windows start it with the
+  server login entry.
 - Check for updates once a day. Shown only in a release installation ([update](update.md)).
 
 The PATH row adds one block between `# >>> tona >>>` and `# <<< tona <<<` to the profile of your login shell and of every
@@ -106,7 +109,10 @@ GPU memory at its bandwidth, the experts in RAM at the RAM bandwidth, the rest a
 (`installer/core/speed.cpp`, `project_load`): one pass reads the dense weights once, the union of the experts the agents
 route to (it grows with the agents) and every agent's KV cache. The rate of each agent is the anchor's rate times the
 ratio of the pass times; "together" is that times the agents. KV that takes the experts' room in RAM (PC) or in the GPU
-working set (Mac) moves experts to the drive, which shows as a step. The KV size per position of Ornith and Bolt is fitted
+working set (Mac) moves experts to the drive, which shows as a step. On the Mac the rate in the list is the one of the
+measured start (one agent, 32K); only the rate under the chosen settings takes that room. A dense model larger than the
+VRAM limit reads the part that does not fit from RAM for every token. Inkling runs one conversation at a time on AMD
+cards, so the Options page offers one agent for it. The KV size per position of Ornith and Bolt is fitted
 to their measured decode at 2K and 64K (`installer/modules/hip_gfx1200.cpp`); a new measured point replaces an estimate
 when it is added to the anchors (`data/modeldb/offer.json` rates; the Mac's in `installer/modules/metal_apple.cpp`).
 In `--json` the rates under the chosen settings are `models[].speed.settings` (`agents`, `context_tokens`, `per_agent`,
@@ -194,6 +200,7 @@ tona setup --print                                  # detect and recommend only
 | `--json`, `--dry-run`, `--print` | change nothing; `--json` prints only the JSON |
 | `--backend NAME` | set up this backend instead of the one the hardware picks; `cpu` (processor only, for tests) has no model in a release |
 | `--no-launcher` | release: no desktop launcher for the Tona app (the Finish screen asks; without a screen it is added) |
+| `--no-phone-app` | Linux release: `tona-agent` is not started at login (the Finish screen asks; without a screen it is enabled) |
 | `--no-service` | release: no service unit, login agent, or Windows HKCU `Run` entry (containers, CI) |
 | `--yes` | no questions; downloads exactly what is named, else the existing configuration, else the models the guided setup proposes on its first run (the one recommended coding model, plus audio to text with speaker labels; knowledge stays off until named) |
 | `--help-dev` | the options for developers: `--repo`, `--release`, `--model-from`, `--dump-pages` (every page as text at 80 x 24) |

@@ -366,8 +366,15 @@ func (s *api) backupRestore(w http.ResponseWriter, r *http.Request) {
 		"safety_backup":       res.SafetyBackup,
 		"created_at":          res.CreatedAt,
 		"encrypted":           res.Encrypted,
-		"restart_recommended": true,
+		"restart_recommended": !s.restoresLive(),
 	})
+}
+
+// restoresLive reports whether a restore reopens the stores in this process, so no restart is needed afterwards.
+func (s *api) restoresLive() bool {
+	s.storeMu.RLock()
+	defer s.storeMu.RUnlock()
+	return s.cfg.WithClosedStores != nil
 }
 
 // runRestoreLocked takes an exclusive lock over all API requests, closes live workspace handles via WithClosedStores,
