@@ -53,6 +53,20 @@ def chat_system(date: str = DEFAULT_DATE, tz: str = DEFAULT_TZ) -> str:
     return str(_CHAT["system"]).replace(_FILE_DAY, f"{weekday}, {date} ({tz})")
 
 
+def agent_system(date: str = DEFAULT_DATE, tz: str = DEFAULT_TZ) -> str:
+    """Chat system prompt plus a tool reference, so the request is the size of a coding agent's first one (#1630).
+
+    The reference repeats the real chat tool schemas as JSON: no third-party text, deterministic. With CHAT_TOOLS in the
+    request, `tona-tokenize` on the Inkling 2 Mini tokenizer counts 7006 tokens for this prompt and 6582 for the tool
+    list, 13588 in total before the chat template. AGENT_MIN_TOKENS is the
+    floor the live run enforces on the server's prompt_tokens."""
+    reference = json.dumps(CHAT_TOOLS)
+    return f"{chat_system(date, tz)}\n\nTool reference (the same tools as the tool list of this request):\n{reference}"
+
+
+AGENT_MIN_TOKENS = 8000  # a real coding agent's first request was 7195 tokens (#1630); the case must exceed it
+
+
 def notes_system(page: str = "") -> str:
     """Return the exact tona-app notes assistant system prompt."""
     tail = f"\n\nThe page the user has open: {page}" if page else "\n\nThe user has no page open."

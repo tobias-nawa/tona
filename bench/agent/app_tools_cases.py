@@ -55,6 +55,7 @@ class EvalCase:
     turns: tuple[TurnSpec, ...]
     open_page: str = ""
     workspace: str = "full"  # "empty": the chat sends the tool set of a workspace without files (EMPTY_CHAT_TOOLS)
+    agent_sized: bool = False  # the system prompt carries the tool reference: a request as long as a coding agent's
 
 
 def _one(case_id: str, category: str, lang: str, turn: TurnSpec, profile: str = "chat") -> EvalCase:
@@ -489,4 +490,11 @@ def _empty_workspace_cases() -> tuple[EvalCase, ...]:
     )
 
 
-CASES = CASES + _empty_workspace_cases()
+# A short question in a 13.6k-token request (#1630: 3930 tokens of context fail it with "prompt is too long")
+_AGENT_SIZED = replace(
+    next(c for c in CASES if c.case_id == "schedule_reminder_tomorrow_de"),
+    case_id="schedule_reminder_tomorrow_de_agent_sized",
+    category="agent_sized",
+    agent_sized=True,
+)
+CASES = CASES + _empty_workspace_cases() + (_AGENT_SIZED,)

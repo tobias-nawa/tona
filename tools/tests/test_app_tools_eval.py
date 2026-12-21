@@ -115,8 +115,10 @@ def test_exact_production_schemas_and_prompts():
 
 
 def test_suite_integrity_and_zero_tool_names_in_prompts():
-    # 24 full-workspace cases plus 4 empty-workspace cases (research/measurements/2026-12-20-app-tools-eval.md)
-    assert sum(c.workspace == "full" for c in cases_mod.CASES) == 24
+    # 24 full-workspace cases plus 4 empty-workspace cases (research/measurements/2026-12-20-app-tools-eval.md) and
+    # the agent-sized case of #1630
+    assert sum(c.workspace == "full" and not c.agent_sized for c in cases_mod.CASES) == 24
+    assert sum(c.agent_sized for c in cases_mod.CASES) == 1
     assert sum(c.workspace == "empty" for c in cases_mod.CASES) == 4
     ids = [c.case_id for c in cases_mod.CASES]
     assert len(ids) == len(set(ids))

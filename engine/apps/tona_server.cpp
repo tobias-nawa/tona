@@ -208,6 +208,9 @@ void load_all(ServerContext& ctx, ModelSlot& c) {
     bo.mtp = c.mtp.get();
     bo.profile_path = !spec.profile_path.empty() ? spec.profile_path : opt.profile_path;
     c.backend = tona::backend::registry::create(opt.backend, *c.model, bo);
+    if (c.backend->max_ctx() < slot_ctx)  // the agent suite reads /status for the same gap; the cause is the VRAM plan
+        fprintf(stderr, "context: %lld of %lld requested fit in VRAM\n", (long long)c.backend->max_ctx(),
+                (long long)slot_ctx);
     c.gen = std::make_unique<tona::server::Generator>(*c.model, *c.backend, c.dfl.get(), *c.tok, *c.chat);
     const double warm_s = tona::server::warm_up(
         *c.gen, *c.tok, c.backend->needs_warm_up());  // before the engine thread: nothing else uses the generator
