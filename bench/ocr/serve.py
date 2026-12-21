@@ -10,6 +10,7 @@ import base64
 import contextlib
 import json
 import os
+import shutil
 import socket
 import subprocess
 import time
@@ -21,6 +22,8 @@ MODEL_ID = "mineru-2.5-pro"  # folder name of the model in the models directory 
 TEXT_NAME = "MinerU2.5-Pro-2605-1.2B.Q8_0.gguf"  # the file names the engine looks for, whatever the quantization
 PROJECTOR_NAME = "MinerU2.5-Pro-2605-1.2B.mmproj-f16.gguf"
 NEVER_PORTS = {8662, 8667, 8668, 8080}  # ports of the real server and of other sessions
+DEFAULT_QUANT = "Q8_0"  # what the offer installs; a folder with several text files is read with this one
+REPO = Path(__file__).resolve().parents[2]
 READY_WAIT_S = 600  # the limit of every wait in the project
 
 
@@ -33,37 +36,62 @@ def free_port():
             return port
 
 
-def find_model_files(model, text_file):
-    """(text gguf, projector gguf) from a model directory or file, and an optional text file that overrides the text."""
-    model = Path(model).resolve() if model else None
-    if model is not None and model.is_dir():
-        found = sorted(p for p in model.glob("*.gguf"))
+def in_repo(path):
+    """A path as given when it exists from here, else below the repository (the run starts from any directory)."""
+    p = Path(path)
+    return p.resolve() if p.is_absolute() or p.exists() else (REPO / p).resolve()
+
+
+def pick_quant(texts, quant):
+    """The one text file of a quantization (`<name>.Q8_0.gguf`), compared without case."""
+    return [p for p in texts if p.name.lower().endswith(f".{quant.lower()}.gguf")]
+
+
+def list_model_files(model):
+    """(folder, text files, projectors) of a model directory or of the folder of a model file."""
+    if model is None:
+        return None, [], []
+    if model.is_dir():
+        found = sorted(model.glob("*.gguf"))
         projectors = [p for p in found if "mmproj" in p.name.lower()]
-        texts = [p for p in found if p not in projectors]
-        folder = model
-    elif model is not None:
-        folder, texts, projectors = model.parent, [model], sorted(model.parent.glob("*mmproj*.gguf"))
-    else:
-        folder, texts, projectors = None, [], []
+        return model, [p for p in found if p not in projectors], projectors
+    return model.parent, [model], sorted(model.parent.glob("*mmproj*.gguf"))
+
+
+def find_model_files(model, text_file, quant=None):
+    """(text gguf, projector gguf) from a model directory or file, and an optional text file that overrides the text.
+
+    A folder with several text files is read with `quant` (default: the quantization the offer installs)."""
+    folder, texts, projectors = list_model_files(in_repo(model) if model else None)
     if text_file:
-        texts = [Path(text_file).resolve()]
+        texts = [in_repo(text_file)]
         folder = folder or texts[0].parent
         projectors = projectors or sorted(texts[0].parent.glob("*mmproj*.gguf"))
+    elif quant or len(texts) > 1:
+        wanted = quant or DEFAULT_QUANT
+        texts = pick_quant(texts, wanted)
+        if len(texts) != 1:
+            raise SystemExit(f"need exactly one text model file for {wanted}, found {len(texts)} in {folder}")
     if len(texts) != 1:
-        raise SystemExit(f"need exactly one text model file, found {len(texts)}: pass --text-file")
+        raise SystemExit(f"need exactly one text model file, found {len(texts)}: pass --quant or --text-file")
     if len(projectors) != 1:
         raise SystemExit(f"need exactly one *mmproj*.gguf next to the model, found {len(projectors)} in {folder}")
     return texts[0], projectors[0]
 
 
 def link_models(work_dir, text, projector):
+    """The two files under the names the engine looks for. Hard links: the engine refuses a link that leaves the
+    models folder, so a symlink would hide the model; another file system gets a copy."""
     folder = Path(work_dir) / "models" / MODEL_ID
     folder.mkdir(parents=True, exist_ok=True)
     for name, target in ((TEXT_NAME, text), (PROJECTOR_NAME, projector)):
         link = folder / name
         if link.is_symlink() or link.exists():
             link.unlink()
-        link.symlink_to(target)
+        try:
+            os.link(target, link)
+        except OSError:
+            shutil.copy2(target, link)
     return folder.parent
 
 

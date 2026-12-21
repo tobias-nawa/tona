@@ -22,7 +22,7 @@ recorded: the harness checks answers, not speed (use `scripts/ab.py` for that).
 | File | Content |
 |---|---|
 | `run.py` | command line: mock, running server, or a server of its own |
-| `serve.py` | starts `tona-server` on a free port (never 8662, 8667, 8668, 8080) with a scratch models folder that links the chosen text file and projector under the names the engine expects; stops only that process |
+| `serve.py` | starts `tona-server` on a free port (never 8662, 8667, 8668, 8080) with a scratch models folder that hard-links the chosen text file (`--quant`, default Q8_0, or `--text-file`) and projector under the names the engine expects; stops only that process |
 | `score.py` | scorer of the comparison run; the edit distance uses `rapidfuzz` when installed and plain Python otherwise |
 | `make_pages.py` | renders the page images from the ground truth; compares each with its sha256 |
 | `report.py` | block-type agreement, summary, Markdown |
