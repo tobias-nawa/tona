@@ -65,6 +65,9 @@ Enter applies:
 - Add `~/.local/bin` to `PATH`. Shown only when the folder is missing from `PATH`; it names the files.
 - Add the desktop launcher for the Tona app (Linux `~/.local/share/applications/tona.desktop`, macOS `~/Applications/tona.app`,
   Windows Start Menu shortcut). Shown only in a release installation; `tona uninstall` removes it.
+- Linux: start the phone app helper (`tona-agent`) at every login. Shown only in a release installation. Without the tick
+  the helper is not enabled, and one an earlier setup enabled is switched off. macOS and Windows start it with the
+  server login entry.
 - Check for updates once a day. Shown only in a release installation ([update](update.md)).
 
 The PATH row adds one block between `# >>> tona >>>` and `# <<< tona <<<` to the profile of your login shell and of every
@@ -194,6 +197,7 @@ tona setup --print                                  # detect and recommend only
 | `--json`, `--dry-run`, `--print` | change nothing; `--json` prints only the JSON |
 | `--backend NAME` | set up this backend instead of the one the hardware picks; `cpu` (processor only, for tests) has no model in a release |
 | `--no-launcher` | release: no desktop launcher for the Tona app (the Finish screen asks; without a screen it is added) |
+| `--no-phone-app` | Linux release: `tona-agent` is not started at login (the Finish screen asks; without a screen it is enabled) |
 | `--no-service` | release: no service unit, login agent, or Windows HKCU `Run` entry (containers, CI) |
 | `--yes` | no questions; downloads exactly what is named, else the existing configuration, else the models the guided setup proposes on its first run (the one recommended coding model, plus audio to text with speaker labels; knowledge stays off until named) |
 | `--help-dev` | the options for developers: `--repo`, `--release`, `--model-from`, `--dump-pages` (every page as text at 80 x 24) |

@@ -305,7 +305,7 @@ private:
     bool key_finish(const ftxui::Event& e);
     void apply_finish();
 
-    enum class FinishKind { Path, Launcher, Updates };
+    enum class FinishKind { Path, Launcher, Phone, Updates };
     struct FinishRow {
         std::string label, note;
         bool on = true;

@@ -84,6 +84,7 @@ void load_release_state(const Target& t, bool had_conf, Settings& s) {
 void apply_options(const Options& o, bool interactive, Settings& s) {
     s.unit = !o.no_service;
     s.desktop_launcher = !o.no_launcher;
+    s.phone_login = !o.no_phone_app;
     s.model_from = o.model_from;
     if (!o.port.empty()) s.port = std::stoi(o.port);
     if (o.autostart) s.service = true;
