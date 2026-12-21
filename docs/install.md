@@ -122,6 +122,15 @@ Runs natively on Windows 11 x64 via CUDA or AMD HIP ([windows.md](use/windows.md
 irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1 | iex
 ```
 
+To pass options to the setup (such as `--yes`, [installer.md](use/installer.md)), use the script block form. A version goes in `TONA_VERSION`:
+
+```powershell
+$env:TONA_VERSION = 'v1.0.0'   # optional; the default is the latest release
+& ([scriptblock]::Create((irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1))) --yes
+```
+
+If the setup ends with an error, the one-line form stops with `tona: setup exited with code N` (the codes are in the [exit codes](use/installer.md#exit-codes) of the setup). Saved as a file (`.\install.ps1 --yes`), the script returns that code as its own exit code.
+
 Prefer a direct binary download without a script? Download `windows-x86_64-tona.exe` from [GitHub Releases](https://github.com/tobias-nawa/tona/releases/latest) and run it directly.
 
 `tona.exe` runs the guided setup ([installer.md](use/installer.md)): it checks the signed release, installs it into
@@ -356,6 +365,9 @@ tona app --server-only --lan                                    # headless serve
 tona app url --lan --qr                                         # print the LAN sign-in link and QR code anytime
 tona app url --verbose                                          # the link, then a note on what the link opens (the reusable token)
 ```
+
+`tona-app` prints its sign-in link only when it starts in a terminal, so a link never lands in a service log. Started
+by the desktop launcher or a service, it prints nothing: run `tona app url` for the link, or start with `--print-url`.
 
 Voice dictation in mobile browsers requires HTTPS. Two options provide TLS cleanly:
 

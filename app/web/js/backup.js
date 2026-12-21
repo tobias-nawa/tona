@@ -3,6 +3,7 @@
 // Settings -> Backup & Restore: manual download, local and remote scheduled backups, verify and restore (#680, #681).
 import { backupApi } from "./api.js";
 import { backupErrorText, lastBackupText } from "./backup-errors.js";
+import { reloadAfterRestore, showRestoreDone } from "./backup-restore-done.js";
 import { BackupRemoteForm } from "./backup-remote.js";
 import { onLocaleChange, t } from "./i18n.js";
 
@@ -100,7 +101,7 @@ export class BackupPanel {
   }
 
   wireRestoreDialog() {
-    $("backup-restore-dialog")?.addEventListener("close", () => this.resetVerification());
+    $("backup-restore-dialog")?.addEventListener("close", () => { this.resetVerification(); reloadAfterRestore(); });
     $("backup-restore-cancel")?.addEventListener("click", () => $("backup-restore-dialog").close());
     $("backup-restore-switch-file")?.addEventListener("click", () => this.setDialogSource("", false));
     $("backup-restore-file")?.addEventListener("change", () => this.resetVerification());
@@ -465,9 +466,7 @@ export class BackupPanel {
     btn.disabled = true;
     try {
       const res = await this.callRestoreAPI(target);
-      $("backup-restore-done-files").textContent = t("backup.done_files", { count: res.restored_files });
-      $("backup-restore-done-safety").textContent = res.safety_backup || t("backup.new_workspace");
-      $("backup-restore-done").hidden = false;
+      showRestoreDone(res);
       this.verified = false;
       this.verifiedTarget = null;
     } catch (err) {

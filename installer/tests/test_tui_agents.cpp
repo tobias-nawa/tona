@@ -1,0 +1,58 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// The wizard and the agent limit of a model: the agents row only where the model runs more than one conversation, and
+// the list rate of a row from its own model's limits. Usage: test_tui_agents
+#include <cmath>
+#include <format>
+#include <string>
+
+#include "core/context_plan.h"
+#include "core/module.h"
+#include "tests/tui_driver.h"
+
+using namespace tona::test;
+using namespace tona::test::tui;
+
+namespace {
+
+// A model that runs several conversations keeps the agents row: the Mac runs Inkling with more than one agent
+void test_agents_row_where_the_model_runs_several() {
+    Session s(mac_pc());
+    s.keys("enter o");
+    SEE(s, "Parallel agents");
+    const int before = s.wizard().settings().seqs;
+    s.keys("right");
+    EXPECT(s.wizard().settings().seqs != before);
+}
+
+// The list rate of a row follows that row's own model: Inkling's one-agent limit (the ticked default) does not
+// lower the agents of the other rows, so Ornith shows the rate it has with the recommended agents
+void test_list_rate_of_a_row_uses_the_rows_own_limits() {
+    const in::Hardware h = amd_pc();
+    const in::Module* m = in::find_module(h);
+    EXPECT(m != nullptr);
+    if (!m) return;
+    in::Settings s = m->recommend(h);
+    EXPECT(s.seqs == 2);
+    s.model = "ornith-1.5-35b-a3b";
+    in::resolve_context(m, s);
+    const in::Range r = m->estimate(h, s, "ornith-1.5-35b-a3b").decode;
+    const std::string want = std::format("~{} tok/s", std::llround((r.lo + r.hi) / 2.0));
+    Session ses(h);
+    ses.keys("enter");
+    EXPECT(ses.wizard().settings().seqs == 1);  // the ticked model is Inkling
+    const std::string text = ses.screen();
+    const size_t row = text.find("Ornith 1.5 35B");
+    EXPECT(row != std::string::npos && text.find(want, row) < text.find('\n', row));
+}
+
+}  // namespace
+
+int main() {
+    return tona::test::guard("tui_agents", [&] {
+        return run("tui_agents", [&] {
+            test_agents_row_where_the_model_runs_several();
+            test_list_rate_of_a_row_uses_the_rows_own_limits();
+        });
+    });
+}

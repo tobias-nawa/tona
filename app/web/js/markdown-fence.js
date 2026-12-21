@@ -35,8 +35,13 @@ export function fenced(lines, i) {
   const text = body.join("\n");
   const wrap = el("div", "code-block");
   const head = el("div", "code-head");
-  head.append(el("span", "code-lang", lang || t("markdown.code_fallback")));
+  const langEl = el("span", "code-lang", lang || t("markdown.code_fallback"));
+  if (!lang) {
+    langEl.dataset.i18n = "markdown.code_fallback";
+  }
+  head.append(langEl);
   const copy = el("button", "code-copy", t("common.copy"));
+  copy.dataset.i18n = "common.copy";
   copy.type = "button";
   copy.addEventListener("click", () => {
     if (!navigator.clipboard || !navigator.clipboard.writeText) {

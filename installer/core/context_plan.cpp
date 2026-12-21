@@ -41,7 +41,7 @@ int parse_context(const std::string& text) {
 
 void apply_limits(const Module* m, Settings& s) {
     if (!m) return;
-    const Limits l = m->limits();
+    const Limits l = m->limits_for(s.model);
     s.seqs = std::clamp(s.seqs, 1, l.max_agents);
     if (!l.auto_context) s.ctx_auto = false;
     if (l.contexts.empty() || (s.ctx_auto && l.auto_context)) return;

@@ -112,7 +112,7 @@ public:
         return {};
     }
 
-    void cancel_downloads() override { cancel_ = true; }
+    void cancel_downloads() override { install::download_stop() = true; }
 
     std::string remove(const std::string& model_id) override {
         if (!valid_model_id(model_id)) return "not a model id: " + model_id;
@@ -157,7 +157,6 @@ private:
         const install::CatalogEntry* e = install::find_entry(id);
         if (!e) return "unknown model: " + id;
         install::ModelSource src;
-        src.fetch.cancel = &cancel_;
         return install::fetch_model(*e, env_.models_dir, src, "", line);
     }
 
@@ -168,7 +167,6 @@ private:
     }
 
     Env env_;
-    std::atomic<bool> cancel_{false};
 };
 
 const install::ModelInfo* find_model(const std::vector<install::ModelInfo>& catalog, const std::string& id) {

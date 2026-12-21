@@ -5,6 +5,7 @@
 // carries a verification mark next to it (same JSON as get_model.py, so both tools accept each other's files).
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -24,6 +25,12 @@ std::string hf_token_from_env();
 std::string default_model_base();
 // Plain http to 127.0.0.1 only for such a base, never otherwise
 update::FetchConfig default_model_fetch();
+
+// One flag for every model download of this process. Setting it ends the transfer at its next chunk; the partial file
+// stays and the next run resumes it. A signal handler may set it (std::atomic<bool> is lock-free).
+std::atomic<bool>& download_stop();
+// The line setup prints after a stopped download, ending in a newline
+std::string download_stopped_text();
 
 struct ModelSource {
     std::string base = default_model_base();

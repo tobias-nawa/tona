@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // tona models get <model>: the download of one model without a screen, for scripts and for tona-app
 #include <algorithm>
+#include <csignal>
 #include <ostream>
 
 #include "client/commands/commands.h"
@@ -12,6 +13,7 @@
 #include "client/views/ui.h"
 #include "core/flow.h"
 #include "core/licence.h"
+#include "core/model_fetch.h"
 
 namespace tona::client {
 
@@ -65,6 +67,28 @@ bool confirmed(const ModelCard& c, bool yes, bool as_json, Io& io) {
     return false;
 }
 
+// Ctrl+C or a stop request from a program (tona-app) ends the transfer at the next chunk instead of killing the process
+// mid-write: the partial file stays and the next `tona models get` resumes it. The handlers are the old ones again
+// after the download.
+class StopOnSignal {
+public:
+    StopOnSignal() {
+        install::download_stop() = false;
+        old_int_ = std::signal(SIGINT, [](int) { install::download_stop() = true; });
+        old_term_ = std::signal(SIGTERM, [](int) { install::download_stop() = true; });
+    }
+    ~StopOnSignal() {
+        std::signal(SIGINT, old_int_);
+        std::signal(SIGTERM, old_term_);
+    }
+    StopOnSignal(const StopOnSignal&) = delete;
+    StopOnSignal& operator=(const StopOnSignal&) = delete;
+
+private:
+    using Handler = void (*)(int);
+    Handler old_int_, old_term_;
+};
+
 }  // namespace
 
 int run_models_get(std::vector<std::string> args, const Env& env, Services& svc, Io& io) {
@@ -90,6 +114,7 @@ int run_models_get(std::vector<std::string> args, const Env& env, Services& svc,
             *io.err << tr("use_cancelled") << "\n";
         return kExitNeedsConfirm;
     }
+    const StopOnSignal stop_on_signal;
     const std::string err = svc.control->download(id, drafter, [&](const std::string& line) {
         if (as_json)
             emit(io, {{"event", "progress"}, {"line", install::printable(line)}});
@@ -97,6 +122,13 @@ int run_models_get(std::vector<std::string> args, const Env& env, Services& svc,
             // Flush: the download blocks, the lines must show while it runs
             *io.out << install::printable(line) << '\n' << std::flush;
     });
+    if (!err.empty() && install::download_stop()) {
+        if (as_json)
+            emit(io, {{"event", "stopped"}, {"id", id}, {"message", tr("get_stopped")}});
+        else
+            *io.err << tr("get_stopped") << "\n";
+        return kExitFailed;
+    }
     if (!err.empty()) {
         if (as_json)
             emit(io, {{"event", "error"}, {"id", id}, {"message", err}});

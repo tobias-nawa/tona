@@ -171,7 +171,9 @@ export class DocumentsChat {
     const chat = await api.createChat();
     entry.chatId = chat.id;
     if (!isLocalDoc) {
-      await api.rename(chat.id, doc.title || doc.orig_name || t("docs.chat_default_title")).catch(() => null);
+      // The chat list shows the document's name behind a "Document:" label, so a chat about a file reads as one.
+      const name = doc.title || doc.orig_name;
+      await api.rename(chat.id, name ? t("docs.chat_title", { name }) : t("docs.chat_default_title")).catch(() => null);
     }
   }
 
