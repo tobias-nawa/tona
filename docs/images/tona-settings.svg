@@ -1,12 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="704" height="498" viewBox="0 0 704 498" role="img" aria-label="terminal">
-<rect width="704" height="498" rx="10" fill="#2b2b2b" stroke="#3c3c3c"/>
-<rect x="8.0" y="34" width="688" height="456" rx="4" fill="#1e1e1e"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="704" height="444" viewBox="0 0 704 444" role="img" aria-label="terminal">
+<rect width="704" height="444" rx="10" fill="#2b2b2b" stroke="#3c3c3c"/>
+<rect x="8.0" y="34" width="688" height="402" rx="4" fill="#1e1e1e"/>
 <circle cx="18" cy="18.0" r="5.5" fill="#ff5f56"/>
 <circle cx="36" cy="18.0" r="5.5" fill="#ffbd2e"/>
 <circle cx="54" cy="18.0" r="5.5" fill="#27c93f"/>
 <rect x="234.4" y="50.0" width="100.8" height="18" fill="#3b8eea"/>
-<rect x="24.4" y="86.0" width="151.2" height="18" fill="#3b8eea"/>
-<rect x="200.8" y="86.0" width="478.8" height="18" fill="#3b8eea"/>
+<rect x="16.0" y="104.0" width="655.2" height="18" fill="#3b8eea"/>
 <g font-family="'JetBrains Mono','Cascadia Mono','DejaVu Sans Mono','Menlo','Consolas','Liberation Mono',monospace" font-size="14" xml:space="preserve">
 <text x="24.4" y="63.5" textLength="33.6" fill="#d4d4d4" font-weight="bold">tona</text>
 <text x="74.8" y="63.5" textLength="159.6" fill="#828282">&#160;1&#160;Start&#160;&#160;2&#160;Models&#160;</text>
@@ -15,52 +14,37 @@
 <text x="536.8" y="63.5" textLength="25.2" fill="#828282">&#160;·&#160;</text>
 <text x="562.0" y="63.5" textLength="117.6" fill="#d4d4d4" font-weight="bold">Ornith&#160;1.5&#160;35B</text>
 <text x="24.4" y="81.5" textLength="655.2" fill="#828282">──────────────────────────────────────────────────────────────────────────────</text>
-<text x="24.4" y="99.5" textLength="151.2" fill="#ffffff">▸&#160;Memory,&#160;priority</text>
-<text x="184.0" y="99.5" textLength="8.4" fill="#828282">│</text>
-<text x="200.8" y="99.5" textLength="478.8" fill="#ffffff">Use&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;(•)&#160;I&#160;work&#160;on&#160;it&#160;&#160;(&#160;)&#160;server&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
-<text x="16.0" y="117.5" textLength="168.0" fill="#d4d4d4">&#160;&#160;&#160;Conversations&#160;&#160;&#160;&#160;</text>
-<text x="184.0" y="117.5" textLength="8.4" fill="#828282">│</text>
-<text x="226.0" y="117.5" textLength="428.4" fill="#828282">I&#160;work&#160;on&#160;it&#160;leaves&#160;memory&#160;for&#160;your&#160;other&#160;programs,</text>
-<text x="16.0" y="135.5" textLength="168.0" fill="#d4d4d4">&#160;&#160;&#160;Access&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
-<text x="184.0" y="135.5" textLength="8.4" fill="#828282">│</text>
-<text x="226.0" y="135.5" textLength="403.2" fill="#828282">server&#160;lets&#160;Tona&#160;take&#160;almost&#160;all&#160;of&#160;it.&#160;A&#160;change</text>
-<text x="16.0" y="153.5" textLength="168.0" fill="#d4d4d4">&#160;&#160;&#160;Closing&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
-<text x="184.0" y="153.5" textLength="8.4" fill="#828282">│</text>
-<text x="226.0" y="153.5" textLength="294.0" fill="#828282">recalculates&#160;the&#160;main&#160;memory&#160;limit.</text>
-<text x="16.0" y="171.5" textLength="168.0" fill="#d4d4d4">&#160;&#160;&#160;Power&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
-<text x="184.0" y="171.5" textLength="8.4" fill="#828282">│</text>
-<text x="192.4" y="171.5" textLength="495.6" fill="#d4d4d4">&#160;When&#160;it&#160;is&#160;tight&#160;&#160;&#160;(&#160;)&#160;work&#160;&#160;(•)&#160;balanced&#160;&#160;(&#160;)&#160;Tona&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
-<text x="16.0" y="189.5" textLength="168.0" fill="#d4d4d4">&#160;&#160;&#160;More&#160;(experts)&#160;&#160;&#160;</text>
-<text x="184.0" y="189.5" textLength="8.4" fill="#828282">│</text>
-<text x="192.4" y="189.5" textLength="495.6" fill="#d4d4d4">&#160;Main&#160;memory&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;◀&#160;not&#160;set&#160;▶&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
-<text x="184.0" y="207.5" textLength="8.4" fill="#828282">│</text>
-<text x="192.4" y="207.5" textLength="495.6" fill="#d4d4d4">&#160;Graphics&#160;memory&#160;&#160;&#160;&#160;◀&#160;not&#160;set&#160;▶&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
-<text x="184.0" y="225.5" textLength="8.4" fill="#828282">│</text>
-<text x="184.0" y="243.5" textLength="8.4" fill="#828282">│</text>
-<text x="184.0" y="261.5" textLength="8.4" fill="#828282">│</text>
-<text x="184.0" y="279.5" textLength="8.4" fill="#828282">│</text>
-<text x="184.0" y="297.5" textLength="8.4" fill="#828282">│</text>
-<text x="184.0" y="315.5" textLength="8.4" fill="#828282">│</text>
-<text x="184.0" y="333.5" textLength="8.4" fill="#828282">│</text>
-<text x="184.0" y="351.5" textLength="8.4" fill="#828282">│</text>
-<text x="184.0" y="369.5" textLength="8.4" fill="#828282">│</text>
-<text x="24.4" y="405.5" textLength="403.2" fill="#828282">Applies&#160;after&#160;a&#160;restart.&#160;Now:&#160;key&#160;r,&#160;asks&#160;first.</text>
-<text x="24.4" y="423.5" textLength="75.6" fill="#828282">Command:&#160;</text>
-<text x="100.0" y="423.5" textLength="226.8" fill="#29b8db">tona&#160;config&#160;set&#160;use&#160;desktop</text>
-<text x="24.4" y="459.5" textLength="655.2" fill="#828282">──────────────────────────────────────────────────────────────────────────────</text>
-<text x="24.4" y="477.5" textLength="16.8" fill="#d4d4d4" font-weight="bold">↑↓</text>
-<text x="49.6" y="477.5" textLength="25.2" fill="#828282">row</text>
-<text x="91.6" y="477.5" textLength="16.8" fill="#d4d4d4" font-weight="bold">←→</text>
-<text x="116.8" y="477.5" textLength="50.4" fill="#828282">change</text>
-<text x="184.0" y="477.5" textLength="25.2" fill="#d4d4d4" font-weight="bold">Tab</text>
-<text x="217.6" y="477.5" textLength="42.0" fill="#828282">group</text>
-<text x="276.4" y="477.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">s</text>
-<text x="293.2" y="477.5" textLength="33.6" fill="#828282">save</text>
-<text x="343.6" y="477.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">z</text>
-<text x="360.4" y="477.5" textLength="92.4" fill="#828282">recommended</text>
-<text x="469.6" y="477.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">r</text>
-<text x="486.4" y="477.5" textLength="58.8" fill="#828282">restart</text>
-<text x="562.0" y="477.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">?</text>
-<text x="578.8" y="477.5" textLength="33.6" fill="#828282">help</text>
+<text x="32.8" y="99.5" textLength="109.2" fill="#d4d4d4" font-weight="bold">Room&#160;for&#160;Tona</text>
+<text x="16.0" y="117.5" textLength="655.2" fill="#ffffff">&#160;&#160;&#160;(&#160;)&#160;My&#160;programs&#160;first&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="16.0" y="135.5" textLength="672.0" fill="#d4d4d4">&#160;&#160;&#160;(•)&#160;Balanced&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="16.0" y="153.5" textLength="672.0" fill="#d4d4d4">&#160;&#160;&#160;(&#160;)&#160;Tona&#160;first&#160;(a&#160;PC&#160;just&#160;for&#160;Tona)&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="32.8" y="189.5" textLength="218.4" fill="#d4d4d4" font-weight="bold">When&#160;you&#160;close&#160;this&#160;window</text>
+<text x="16.0" y="207.5" textLength="672.0" fill="#d4d4d4">&#160;&#160;&#160;(•)&#160;Ask&#160;&#160;(&#160;)&#160;Keep&#160;Tona&#160;running&#160;&#160;(&#160;)&#160;Stop&#160;Tona&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="32.8" y="243.5" textLength="184.8" fill="#d4d4d4" font-weight="bold">Connect&#160;other&#160;programs</text>
+<text x="41.2" y="261.5" textLength="58.8" fill="#828282">Address</text>
+<text x="125.2" y="261.5" textLength="176.4" fill="#29b8db">http://127.0.0.1:8674</text>
+<text x="335.2" y="261.5" textLength="126.0" fill="#828282">OpenAI:&#160;add&#160;/v1</text>
+<text x="41.2" y="279.5" textLength="58.8" fill="#828282">API&#160;key</text>
+<text x="100.0" y="279.5" textLength="588.0" fill="#d4d4d4">&#160;&#160;&#160;(not&#160;set)&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="16.0" y="297.5" textLength="672.0" fill="#d4d4d4">&#160;&#160;&#160;[x]&#160;Only&#160;programs&#160;with&#160;the&#160;key&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="16.0" y="333.5" textLength="672.0" fill="#d4d4d4">&#160;▸&#160;Advanced&#160;(set&#160;by&#160;hand)&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="24.4" y="369.5" textLength="512.4" fill="#828282">Who&#160;gets&#160;the&#160;memory&#160;when&#160;Tona&#160;and&#160;your&#160;programs&#160;both&#160;need&#160;it.</text>
+<text x="24.4" y="387.5" textLength="75.6" fill="#828282">Command:&#160;</text>
+<text x="100.0" y="387.5" textLength="487.2" fill="#29b8db">tona&#160;config&#160;set&#160;use&#160;desktop;&#160;tona&#160;config&#160;set&#160;priority&#160;work</text>
+<text x="24.4" y="405.5" textLength="655.2" fill="#828282">──────────────────────────────────────────────────────────────────────────────</text>
+<text x="24.4" y="423.5" textLength="16.8" fill="#d4d4d4" font-weight="bold">↑↓</text>
+<text x="49.6" y="423.5" textLength="25.2" fill="#828282">row</text>
+<text x="91.6" y="423.5" textLength="42.0" fill="#d4d4d4" font-weight="bold">Enter</text>
+<text x="142.0" y="423.5" textLength="50.4" fill="#828282">choose</text>
+<text x="209.2" y="423.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">s</text>
+<text x="226.0" y="423.5" textLength="33.6" fill="#828282">save</text>
+<text x="276.4" y="423.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">z</text>
+<text x="293.2" y="423.5" textLength="109.2" fill="#828282">all&#160;automatic</text>
+<text x="419.2" y="423.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">r</text>
+<text x="436.0" y="423.5" textLength="58.8" fill="#828282">restart</text>
+<text x="511.6" y="423.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">v</text>
+<text x="528.4" y="423.5" textLength="25.2" fill="#828282">key</text>
+<text x="570.4" y="423.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">?</text>
+<text x="587.2" y="423.5" textLength="33.6" fill="#828282">help</text>
 </g>
 </svg>

@@ -21,12 +21,10 @@ UiState settings_state() {
     UiState s = test_state("status-idle.json", g_data);
     s.tab = Tab::Settings;
     s.config.s.port = 8662;
-    const std::vector<std::string> groups = setting_groups();
-    for (size_t i = 0; i < groups.size(); i++)
-        if (groups[i] == "group_access") s.settings.group = i;
-    const std::vector<const SettingSpec*> rows = group_rows(s.settings.group);
+    s.settings.advanced = true;
+    const std::vector<SettingsRow> rows = settings_rows(s.settings);
     for (size_t i = 0; i < rows.size(); i++)
-        if (rows[i]->key == "port") s.settings.row = i;
+        if (rows[i] == SettingsRow::Port) s.settings.row = i;
     return s;
 }
 
@@ -53,11 +51,61 @@ void test_port_is_typed() {
     EXPECT(s.settings.editing && s.settings.edit == "8670");
 }
 
-void test_group_and_use_help_say_what_they_do() {
-    const std::vector<std::string> groups = setting_groups();
-    for (const std::string& g : groups) EXPECT(tr(g) != "Start, updates");
-    EXPECT(tr("group_start") == "Closing");
-    EXPECT(!tr("sethelp_use").contains("does not read"));
+// The page names the three questions; the Advanced block is closed until it is opened
+void test_page_has_three_questions_and_a_closed_advanced_block() {
+    UiState s = test_state("status-idle.json", g_data);
+    s.tab = Tab::Settings;
+    const std::string closed = plain(render(s));
+    for (const char* text : {"Room for Tona", "My programs first", "Balanced", "Tona first (a PC just for Tona)",
+                             "When you close this window", "Connect other programs", "OpenAI: add /v1",
+                             "Only programs with the key", "Advanced"})
+        EXPECT(has(closed, text));
+    EXPECT(!has(closed, "Memory limit") && !has(closed, "Port"));
+    for (const char* gone : {"Parallel agents", "Share experts", "Drafter", "Chat states"}) EXPECT(!has(closed, gone));
+    s.height = 50;
+    s.settings.row = settings_rows(s.settings).size() - 1;  // the Advanced header
+    handle_key(s, {KeyCode::Enter, 0});
+    const std::string open = plain(render(s));
+    for (const char* text : {"Memory limit", "Graphics memory", "Longest chat", "Thinking", "Saved chats", "Port",
+                             "Keep the graphics card awake", "z: all back to automatic"})
+        EXPECT(has(open, text));
+}
+
+// Room for Tona sets use and priority together; a pair set by hand is shown as the closest answer with a note
+void test_room_sets_use_and_priority() {
+    UiState s = test_state("status-idle.json", g_data);
+    s.tab = Tab::Settings;
+    EXPECT(set_value(s.config, "use", "desktop").empty() && set_value(s.config, "priority", "balanced").empty());
+    s.settings.row = 2;  // Tona first
+    handle_key(s, {KeyCode::Enter, 0});
+    EXPECT(get_value(s.config, "use") == "server" && get_value(s.config, "priority") == "tona" && s.settings.dirty);
+    EXPECT(room_of(s.config) == Room::Tona);
+    s.settings.row = 0;
+    handle_key(s, {KeyCode::Char, ' '});
+    EXPECT(get_value(s.config, "use") == "desktop" && get_value(s.config, "priority") == "work");
+    EXPECT(!has(plain(render(s)), "custom:"));
+    EXPECT(set_value(s.config, "use", "server").empty());  // server with priority work: no answer of the page
+    EXPECT(room_of(s.config) == Room::Custom && closest_room(s.config) == Room::Work);
+    EXPECT(has(plain(render(s)), "custom: use server, priority work"));
+    EXPECT(get_value(s.config, "use") == "server");  // not rewritten until the user picks
+}
+
+// The limits are automatic when they equal the plan, a number otherwise; Enter goes back to automatic
+void test_limits_are_automatic_or_a_number() {
+    UiState s = test_state("status-idle.json", g_data);
+    s.tab = Tab::Settings, s.settings.advanced = true;
+    s.config.planner = [](const in::Settings&, double) { return AutoPlan{46, 14.5, true}; };
+    EXPECT(set_value(s.config, "ram_gb", "46").empty() && set_value(s.config, "vram_gb", "14.5").empty());
+    const std::string autom = plain(render(s));
+    EXPECT(has(autom, "(•) automatic  ( ) ◂ 46 GB ▸") && has(autom, "(all automatic)"));
+    const std::vector<SettingsRow> rows = settings_rows(s.settings);
+    for (size_t i = 0; i < rows.size(); i++)
+        if (rows[i] == SettingsRow::Memory) s.settings.row = i;
+    handle_key(s, {KeyCode::Right, 0});
+    EXPECT(get_value(s.config, "ram_gb") == "48" && has(plain(render(s)), "( ) automatic  (•) ◂ 48 GB ▸"));
+    EXPECT(!has(plain(render(s)), "(all automatic)"));
+    handle_key(s, {KeyCode::Enter, 0});
+    EXPECT(get_value(s.config, "ram_gb") == "46");
 }
 
 // vram_gb above the card is refused by the page and by `tona config set` (the same set_value)
@@ -85,7 +133,9 @@ int main(int argc, char** argv) {
     return run("client_settings_keys", [argc, argv] {
         g_data = argc > 1 ? argv[1] : ".";
         test_port_is_typed();
-        test_group_and_use_help_say_what_they_do();
+        test_page_has_three_questions_and_a_closed_advanced_block();
+        test_room_sets_use_and_priority();
+        test_limits_are_automatic_or_a_number();
         test_graphics_memory_above_the_card_is_refused();
     });
 }

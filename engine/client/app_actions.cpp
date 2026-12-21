@@ -226,12 +226,44 @@ void Center::apply_recommendation() {
                                 : tr("msg_recommendation_set");
 }
 
+namespace {
+
+// A saved change that the running server only reads at its start; `close` is the control center's own
+bool needs_restart(const Config& before, const Config& after) {
+    for (const SettingSpec& spec : setting_specs())
+        if (spec.key != "close" && get_value(before, spec.key) != get_value(after, spec.key)) return true;
+    return false;
+}
+
+}  // namespace
+
+// The server restarts by itself once nothing runs (restart_due); a restart that was waiting is carried out by the
+// manual restart as well
+void Center::restart_when_idle() {
+    SettingsForm& f = ui_.settings;
+    // A server that is down picks the change up when it starts
+    if (f.saved == SettingsForm::Saved::Waiting && !ui_.server.up && !restarting(ui_) && ui_.job.empty())
+        f.saved = SettingsForm::Saved::Saved;
+    if (!restart_due(ui_) || busy_) return;
+    // Not waiting any more: a failed restart must not be tried again every frame
+    ui_.settings.saved = SettingsForm::Saved::Saved;
+    do_restart();
+}
+
 // `leave`: the save was asked by the question of a key that leaves the page; once it worked the key goes on
 void Center::do_save(bool leave) {
+    const bool restart = needs_restart(ui_.config, [&] {
+        Config base;
+        base.s = ui_.config.base_s, base.extras = ui_.config.base_extras;
+        return base;
+    }());
     const std::string err = save_config(env_, ui_.config);
     ui_.message = err.empty() ? tr("msg_saved") : err;
     if (!err.empty()) return;
-    ui_.settings.dirty = false, ui_.settings.saved = SettingsForm::Saved::Saved;
+    using Saved = SettingsForm::Saved;
+    SettingsForm& f = ui_.settings;
+    const bool waiting = f.saved == Saved::Waiting || (restart && local_ && ui_.server.up);
+    f.dirty = false, f.saved = waiting ? Saved::Waiting : Saved::Saved;
     if (leave) apply(handle_key(ui_, ui_.pending_key));
 }
 

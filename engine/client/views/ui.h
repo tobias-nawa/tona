@@ -102,16 +102,34 @@ struct ModelFilter {
     bool fits_only = true;
 };
 
+// The rows of the Settings page that take the cursor, top to bottom. The rows of the Advanced block are there only
+// while the block is open.
+enum class SettingsRow {
+    RoomWork,
+    RoomBalanced,
+    RoomTona,
+    Close,
+    OnlyKey,
+    Advanced,
+    Memory,
+    Graphics,
+    Context,
+    Thinking,
+    SavedChats,
+    Port,
+    KeepAwake
+};
+
 struct SettingsForm {
-    size_t group = 0;
-    size_t row = 0;
-    bool dirty = false;  // changed and not written yet
+    size_t row = 0;         // index into settings_rows()
+    bool advanced = false;  // the Advanced block is open
+    bool dirty = false;     // changed and not written yet
     // A number being typed (port, limits): digits start it, Enter sets it, Esc drops it
     bool editing = false;
     std::string edit;
-    // What this session did with the file: nothing, saved (the server still runs the old values), or saved and applied
-    // by a restart. The page says "saved" only for the middle state.
-    enum class Saved { Not, Saved, Applied } saved = Saved::Not;
+    // What this session did with the file: nothing, saved (a server start picks it up), saved with a restart waiting
+    // for the server to be idle, or saved and applied by a restart
+    enum class Saved { Not, Saved, Waiting, Applied } saved = Saved::Not;
 };
 
 // What the updater reports, in the terms the Start page needs (engine/update/updater.h has the full view)
@@ -249,9 +267,20 @@ const ModelCard* recommended_card(const UiState& s);
 
 // A planned restart runs (restart, switching the model, the update): a server that does not answer is going to
 inline bool restarting(const UiState& s) { return s.restarting || s.update.switching; }
-// Groups of the Settings page (text keys, in order) and the specs of one group
-std::vector<std::string> setting_groups();
-std::vector<const SettingSpec*> group_rows(size_t group);
+// The rows of the Settings page the cursor visits, and the setting key a row edits ("" for the room rows and the
+// Advanced header)
+std::vector<SettingsRow> settings_rows(const SettingsForm& f);
+std::string settings_key(SettingsRow row);
+// The row under the cursor
+SettingsRow settings_focus(const UiState& s);
+// True when Enter on the row under the cursor changes something (a room already chosen or a limit already automatic
+// does not): the footer names the key only then
+bool settings_enter_acts(const UiState& s);
+// A saved change waits for the server to be idle: true once nothing runs and nothing is queued, so the control center
+// may restart the server now. Never true while a request runs.
+bool restart_due(const UiState& s);
+// Graphics memory the loaded model holds, in bytes (0 when no model runs): the plan counts it as free
+double own_vram_bytes(const UiState& s);
 // Entries of the Close dialog, in the order shown: 0 keep the server, 1 stop it too, 2 cancel
 std::vector<int> close_options(const UiState& s);
 

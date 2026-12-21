@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// The Settings page: groups on the left, the rows of the chosen group on the right
+// The Settings page: three questions (room for Tona, what closing does, how other programs connect) and the closed
+// Advanced block. One column of lines; a page taller than the screen scrolls to keep the cursor row in view.
 #include <algorithm>
 #include <format>
 
@@ -13,96 +14,202 @@ namespace tona::client {
 
 namespace {
 
-constexpr int kGroupWidth = 20;
 constexpr int kLabelWidth = 18;
-constexpr int kHelpWidth = 54;
+constexpr int kBottomRows = 3;  // status, help of the row, command
+
+std::string gb(double v) { return std::format("{:g} GB", v); }
+
+std::string radio(bool on, const std::string& label) { return std::string(on ? "(•) " : "( ) ") + label; }
 
 std::string value_label(const std::string& choice) {
     const std::string t = tr("val_" + choice);
     return t == "val_" + choice ? choice : t;
 }
 
-std::string value_text(const Config& c, const SettingSpec& spec, const SettingsForm& f, bool focus) {
-    if (focus && f.editing)
-        return f.edit + "_" + (spec.unit.empty() ? "" : " " + spec.unit) + "  " + dim(tr("val_typing"));
+// "(•) a  ( ) b  ( ) c" for the choices of a spec
+std::string choice_radios(const Config& c, const SettingSpec& spec) {
     const std::string value = get_value(c, spec.key);
-    if (typed_number(spec)) return value + "  " + dim(tr("val_typed"));
-    // An old config can hold 0 where the limit has a floor: "0 GB" reads as a limit of nothing. The arrows still work.
-    if (spec.kind == Kind::Number && to_double(value) < spec.min) return "◀ " + tr("val_unset") + " ▶";
-    if (spec.kind == Kind::Number) return "◀ " + value + (spec.unit.empty() ? "" : " " + spec.unit) + " ▶";
-    if (spec.kind == Kind::Toggle)
-        return std::string(value == "on" ? "[x] " : "[ ] ") + tr("val_" + std::string(value == "on" ? "on" : "off"));
     std::string out;
     for (const std::string& choice : spec.choices)
-        out += (out.empty() ? "" : "  ") + std::string(choice == value ? "(•) " : "( ) ") + value_label(choice);
+        out += (out.empty() ? "" : "  ") + radio(choice == value, value_label(choice));
     return out;
 }
 
-Lines right_pane(const UiState& s, const std::vector<const SettingSpec*>& rows) {
-    Lines out;
-    for (size_t i = 0; i < rows.size(); i++) {
-        const SettingSpec& spec = *rows[i];
-        const bool focus = i == s.settings.row;
-        const std::string label = cell(tr("set_" + spec.key), kLabelWidth);
-        const std::string row = label + " " + value_text(s.config, spec, s.settings, focus);
-        out.push_back(focus ? paint_selected(row, 57) : row);
-        // the help of the row under the cursor only: the others are one line each
-        if (focus)
-            for (const std::string& l : wrap_lines(tr(spec.help), kHelpWidth)) out.push_back("   " + dim(l));
-    }
-    return out;
+// What a row of the page shows: its lines, and which of them the cursor row owns
+struct Page {
+    Lines lines;
+    std::vector<int> row_line;  // line of each row of settings_rows()
+};
+
+void add_row(Page& p, const UiState& s, SettingsRow row, const std::string& text) {
+    const bool focus = settings_focus(s) == row;
+    p.row_line.push_back((int)p.lines.size());
+    p.lines.push_back(focus ? paint_selected(text, s.width - 2) : text);
 }
 
-// The addresses and the key for programs that talk to the server directly; shown under the rows of the Access group
-Lines direct_api_rows(const UiState& s) {
+void add_text(Page& p, const std::string& text) { p.lines.push_back(text); }
+
+void room_section(Page& p, const UiState& s) {
+    add_text(p, " " + section_row(tr("sec_room")));
+    const Room picked = closest_room(s.config);
+    const std::pair<SettingsRow, Room> rooms[] = {{SettingsRow::RoomWork, Room::Work},
+                                                  {SettingsRow::RoomBalanced, Room::Balanced},
+                                                  {SettingsRow::RoomTona, Room::Tona}};
+    const char* names[] = {"room_work", "room_balanced", "room_tona"};
+    for (size_t i = 0; i < 3; i++)
+        add_row(p, s, rooms[i].first, "   " + radio(picked == rooms[i].second, tr(names[i])));
+    // A config without limits (0) says nothing yet; a machine without a card has no graphics part
+    const double ram = s.config.s.ram_gb, vram = s.config.s.vram_gb;
+    if (ram > 0 && vram > 0)
+        add_text(p, "   " + dim(fill(tr("room_limits"), std::format("{:g}", ram), std::format("{:g}", vram))));
+    else if (ram > 0)
+        add_text(p, "   " + dim(fill(tr("room_limits_ram"), std::format("{:g}", ram))));
+    if (room_of(s.config) == Room::Custom)
+        add_text(p, "   " + paint_warn(
+                                fill(tr("room_custom"), get_value(s.config, "use"), get_value(s.config, "priority"))));
+}
+
+void close_section(Page& p, const UiState& s) {
+    add_text(p, "");
+    add_text(p, " " + section_row(tr("sec_close")));
+    add_row(p, s, SettingsRow::Close, "   " + choice_radios(s.config, *find_setting("close")));
+}
+
+void connect_section(Page& p, const UiState& s) {
+    add_text(p, "");
+    add_text(p, " " + section_row(tr("sec_connect")));
     const std::string base = s.api_url.empty() ? "http://127.0.0.1:8662" : s.api_url;
-    Lines out;
-    out.emplace_back("");
-    out.push_back(dim(tr("api_title")));
-    out.push_back("   " + dim(cell(tr("api_openai"), 10)) + paint_info(base + "/v1"));
-    out.push_back("   " + dim(cell(tr("api_anthropic"), 10)) + paint_info(base));
-    out.push_back("   " + dim(cell(tr("api_key"), 10)) + api_key_display(s));
-    return out;
+    add_text(p, "   " + dim(cell(tr("api_address"), 10)) + paint_info(base) + "    " + dim(tr("api_openai_hint")));
+    add_text(p, "   " + dim(cell(tr("api_key"), 10)) + api_key_display(s));
+    const bool on = s.config.s.api_key;
+    add_row(p, s, SettingsRow::OnlyKey, "   " + std::string(on ? "[x] " : "[ ] ") + tr("set_api_key"));
 }
 
-// "saved" only after a save in this session, "applied" once a restart has carried it out; before that the page says
-// what a change needs
+std::string automatic_label(const UiState& s, const AutoPlan& plan) {
+    if (!plan.known) return "";
+    const bool all =
+        is_automatic(s.config, plan, "ram_gb") && is_automatic(s.config, plan, "vram_gb") && s.config.s.ctx_auto;
+    return all ? " " + tr("adv_all_auto") : " " + tr("adv_changed");
+}
+
+// "(•) automatic  ( ) ◂ 46 GB ▸": a limit that is the planned one is automatic, any other number is a limit set by hand
+std::string limit_text(const UiState& s, const AutoPlan& plan, const std::string& key, const SettingSpec& spec,
+                       bool focus) {
+    const std::string value = get_value(s.config, key);
+    if (focus && s.settings.editing) return s.settings.edit + "_ GB  " + dim(tr("val_typing"));
+    if (to_double(value) < spec.min && !plan.known) return "◂ " + tr("val_unset") + " ▸";
+    const auto number = [&] { return "◂ " + gb(to_double(value)) + " ▸"; };
+    if (!plan.known) return number();
+    const bool automatic = is_automatic(s.config, plan, key);
+    const std::string planned = gb(key == "ram_gb" ? plan.ram_gb : plan.vram_gb);
+    return radio(automatic, tr("val_auto")) + "  " + radio(!automatic, automatic ? "◂ " + planned + " ▸" : number());
+}
+
+void advanced_section(Page& p, const UiState& s, const AutoPlan& plan) {
+    add_text(p, "");
+    const bool open = s.settings.advanced;
+    add_row(p, s, SettingsRow::Advanced,
+            std::string(" ") + (open ? "▾ " : "▸ ") + tr("sec_advanced") + automatic_label(s, plan));
+    if (!open) return;
+    const std::string pad = "    ";
+    const auto label = [&](const char* key) { return pad + cell(tr(key), kLabelWidth) + " "; };
+    const bool editing = s.settings.editing;
+    const SettingsRow focus = settings_focus(s);
+    add_row(p, s, SettingsRow::Memory,
+            label("set_ram_gb") +
+                limit_text(s, plan, "ram_gb", *find_setting("ram_gb"), editing && focus == SettingsRow::Memory));
+    add_row(p, s, SettingsRow::Graphics,
+            label("set_vram_gb") +
+                limit_text(s, plan, "vram_gb", *find_setting("vram_gb"), editing && focus == SettingsRow::Graphics));
+    add_row(p, s, SettingsRow::Context, label("set_context") + choice_radios(s.config, *find_setting("context")));
+    if (s.config.s.ctx_auto && s.server.up && s.server.n_ctx > 0)
+        add_text(p, pad + std::string(kLabelWidth + 1, ' ') + dim(fill(tr("adv_ctx_now"), fnum(s.server.n_ctx))));
+    add_row(p, s, SettingsRow::Thinking, label("set_effort") + choice_radios(s.config, *find_setting("effort")));
+    const std::string cache = get_value(s.config, "prompt_cache_gb");
+    const std::string saved = editing && focus == SettingsRow::SavedChats
+                                  ? s.settings.edit + "_ GB  " + dim(tr("val_typing"))
+                                  : "◂ " + gb(to_double(cache)) + " ▸ " + tr("adv_on_disk");
+    add_row(p, s, SettingsRow::SavedChats, label("set_prompt_cache_gb") + saved);
+    const std::string port =
+        editing && focus == SettingsRow::Port
+            ? s.settings.edit + "_  " + dim(tr("val_typing"))
+            : get_value(s.config, "port") + (focus == SettingsRow::Port ? "  " + dim(tr("val_typed")) : "");
+    add_row(p, s, SettingsRow::Port, label("set_port") + port);
+    const bool awake = get_value(s.config, "clock_hold") == "on";
+    add_row(p, s, SettingsRow::KeepAwake, pad + std::string(awake ? "[x] " : "[ ] ") + tr("set_clock_hold"));
+    add_text(p, pad + dim(tr("adv_all_back")));
+}
+
+// Saved changes: what the server does with them. The restart waits for an idle server; a window closed before that
+// leaves the change for the next start.
 std::string settings_status(const SettingsForm& f) {
     using Saved = SettingsForm::Saved;
-    if (f.dirty) return " " + paint_warn(tr("set_unsaved")) + "  " + dim(tr("set_applies"));
-    if (f.saved == Saved::Saved) return " " + dim(tr("set_saved")) + "  " + dim(tr("set_applies"));
-    if (f.saved == Saved::Applied) return " " + dim(tr("set_applied"));
-    return " " + dim(tr("set_applies"));
+    if (f.dirty) return " " + paint_warn(tr("set_unsaved"));
+    switch (f.saved) {
+        case Saved::Saved:
+            return " " + dim(tr("set_saved"));
+        case Saved::Waiting:
+            return " " + dim(tr("set_waiting"));
+        case Saved::Applied:
+            return " " + dim(tr("set_applied"));
+        case Saved::Not:
+            break;
+    }
+    return "";
+}
+
+std::string help_key(SettingsRow row) {
+    switch (row) {
+        case SettingsRow::RoomWork:
+        case SettingsRow::RoomBalanced:
+        case SettingsRow::RoomTona:
+            return "sethelp_room";
+        case SettingsRow::Advanced:
+            return "sethelp_advanced";
+        default:
+            break;
+    }
+    const SettingSpec* spec = find_setting(settings_key(row));
+    return spec ? spec->help : "";
+}
+
+std::string command_line(const UiState& s, SettingsRow row) {
+    const std::string key = settings_key(row);
+    if (!key.empty())
+        return " " + dim(tr("set_command") + " ") +
+               paint_info("tona config set " + key + " " + get_value(s.config, key));
+    if (row == SettingsRow::Advanced) return "";
+    const std::string use = row == SettingsRow::RoomTona ? "server" : "desktop";
+    const std::string priority = row == SettingsRow::RoomWork   ? "work"
+                                 : row == SettingsRow::RoomTona ? "tona"
+                                                                : "balanced";
+    return " " + dim(tr("set_command") + " ") +
+           paint_info("tona config set use " + use + "; tona config set priority " + priority);
 }
 
 }  // namespace
 
 Lines view_settings(const UiState& s, int rows_available) {
-    const std::vector<std::string> groups = setting_groups();
-    const std::vector<const SettingSpec*> rows = group_rows(s.settings.group);
-    Lines right = right_pane(s, rows);
-    if (groups[std::min(s.settings.group, groups.size() - 1)] == "group_access")
-        for (std::string& l : direct_api_rows(s)) right.push_back(std::move(l));
+    const AutoPlan plan = auto_plan(s.config, own_vram_bytes(s));
+    Page page;
+    room_section(page, s);
+    close_section(page, s);
+    connect_section(page, s);
+    advanced_section(page, s, plan);
+
+    const int body = std::max(1, rows_available - kBottomRows);
+    const int total = (int)page.lines.size();
+    const size_t at = std::min(s.settings.row, page.row_line.size() - 1);
+    const int focus_line = page.row_line[at];
+    const int first = std::clamp(focus_line + 3 - body, 0, std::max(0, total - body));
     Lines out;
-    const int body = rows_available - 4;
-    for (int i = 0; i < body; i++) {
-        std::string left(kGroupWidth, ' ');
-        if ((size_t)i < groups.size()) {
-            const bool active = (size_t)i == s.settings.group;
-            left = active ? " " + paint_selected("▸ " + cell(tr(groups[(size_t)i]), kGroupWidth - 4), kGroupWidth - 2) +
-                                " "
-                          : "   " + cell(tr(groups[(size_t)i]), kGroupWidth - 3);
-        }
-        out.push_back(left + dim("│") + " " + ((size_t)i < right.size() ? right[(size_t)i] : ""));
-    }
-    out.emplace_back("");
+    for (int i = first; i < std::min(total, first + body); i++) out.push_back(page.lines[(size_t)i]);
+    while ((int)out.size() < body) out.emplace_back("");
+    const SettingsRow row = settings_focus(s);
     out.push_back(settings_status(s.settings));
-    const size_t row = std::min(s.settings.row, rows.empty() ? 0 : rows.size() - 1);
-    if (!rows.empty()) {
-        const SettingSpec& spec = *rows[row];
-        out.push_back(" " + dim(tr("set_command") + " ") +
-                      paint_info("tona config set " + spec.key + " " + get_value(s.config, spec.key)));
-    }
+    const std::string help = help_key(row);
+    out.push_back(help.empty() ? "" : " " + dim(tr(help)));
+    out.push_back(command_line(s, row));
     return out;
 }
 

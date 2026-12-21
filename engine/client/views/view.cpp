@@ -103,13 +103,11 @@ KeyHints settings_hints(const UiState& s) {
                 {"⌫", tr("k_erase")},
                 {"Enter", tr("k_set")},
                 {"Esc", tr("k_drop")}};
-    if (group_rows(s.settings.group).size() > 1) hints.emplace_back("↑↓", tr("k_row"));
-    for (const auto& h :
-         KeyHints{{"←→", tr("k_change")}, {"Tab", tr("k_group")}, {"s", tr("k_save")}, {"z", tr("k_recommended")}})
-        hints.push_back(h);
+    hints.emplace_back("↑↓", tr("k_row"));
+    if (settings_enter_acts(s)) hints.emplace_back("Enter", tr("k_choose"));
+    for (const auto& h : KeyHints{{"s", tr("k_save")}, {"z", tr("k_recommended")}}) hints.push_back(h);
     if (s.local) hints.emplace_back("r", tr("k_restart"));
-    if (setting_groups()[std::min(s.settings.group, setting_groups().size() - 1)] == "group_access")
-        hints.emplace_back("v", tr("k_key"));
+    hints.emplace_back("v", tr("k_key"));
     hints.emplace_back("?", tr("k_help"));
     return hints;
 }

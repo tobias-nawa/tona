@@ -60,8 +60,6 @@ void test_footers_list_what_the_page_offers() {
     s.width = 100, s.height = 30;
     EXPECT(has(footer_of(s), "x stop") && has(footer_of(s), "l log"));
     s.tab = Tab::Settings;
-    EXPECT(has(footer_of(s), "r restart") && !has(footer_of(s), "v key"));  // the key shows in the group Access only
-    s.settings.group = 2;
     EXPECT(has(footer_of(s), "r restart") && has(footer_of(s), "v key"));
     s.local = false;
     EXPECT(!has(footer_of(s), "r restart") && has(footer_of(s), "v key"));

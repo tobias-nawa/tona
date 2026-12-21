@@ -235,16 +235,15 @@ void test_settings_page() {
     UiState s = running_state();
     s.config.s.ram_gb = 40;
     handle_key(s, ch('3'));
-    EXPECT(setting_groups().size() == 6 && group_rows(0).size() == 4);
-    handle_key(s, code(KeyCode::Right));  // first row "use": desktop -> server
-    EXPECT(get_value(s.config, "use") == "server" && s.settings.dirty);
+    EXPECT(settings_rows(s.settings).size() == 6 && settings_focus(s) == SettingsRow::RoomWork);
     handle_key(s, code(KeyCode::Down));
     handle_key(s, code(KeyCode::Down));
-    handle_key(s, code(KeyCode::Right));  // ram_gb + 2
-    EXPECT(get_value(s.config, "ram_gb") == "42");
+    handle_key(s, code(KeyCode::Enter));  // Tona first: server and tona
+    EXPECT(get_value(s.config, "use") == "server" && get_value(s.config, "priority") == "tona" && s.settings.dirty);
     EXPECT(handle_key(s, ch('s')).kind == ActionKind::SaveConfig);
-    handle_key(s, code(KeyCode::Tab));
-    EXPECT(s.settings.group == 1 && s.settings.row == 0);
+    handle_key(s, code(KeyCode::Down));  // the close choice steps with the arrows
+    handle_key(s, code(KeyCode::Right));
+    EXPECT(get_value(s.config, "close") == "keep");
     EXPECT(handle_key(s, ch('r')).kind == ActionKind::None && s.ask == Ask::Restart);
 }
 

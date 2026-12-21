@@ -3,8 +3,8 @@
  Help · page Settings                                                                                                   
  On this page                                                                                                           
    ↑↓      row                         ←→      change                                                                   
-   Tab     group                       s       save                                                                     
-   z       recommended                 r       Restart the server (asks)                                                
+   Enter   choose                      s       save                                                                     
+   z       all automatic               r       Restart the server (asks)                                                
    w       switch model                0-9     type a number                                                            
  Everywhere                                                                                                             
    ↑↓ j k  move                    Enter   main action of the page                                                      

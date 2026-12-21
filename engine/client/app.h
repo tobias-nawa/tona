@@ -78,6 +78,7 @@ private:
     void do_start(bool free_port);
     void start_on_open();
     void do_restart();
+    void restart_when_idle();
     void follow_port(const UiState& ui, int port);
     void do_update_key(const std::string& key);
     void do_recommendation(const std::string& arg);
