@@ -37,4 +37,4 @@ Tona coding test: Python 89% · TypeScript 90% · JavaScript 65% · Rust 90% · 
 Download: 14.4 GB (3 models)  ·  2.0 GB free
 Not enough disk: need 19.4 GB (download 14.4 GB + buffer 5.0 GB), free 2.0 GB. Free up space or untick a model.
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Enter install  Space tick  ↑↓ move  o options  w steps  Esc back
+Enter install  Space tick  o options  w steps  i details  ? help  q quit

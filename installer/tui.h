@@ -166,6 +166,7 @@ private:
     ftxui::Element keys_element();
     int page_keys() const;
     int policy_keys() const;
+    int key_line(View v) const;
     int details_top_ = 0;  // rows of the details page scrolled off the top
 
     // Step 1 and hardware pages (tui_pages.cpp)

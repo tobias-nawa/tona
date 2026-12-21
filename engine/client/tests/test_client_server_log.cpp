@@ -9,6 +9,7 @@
 
 #include "client/background.h"
 #include "client/commands/doctor.h"
+#include "client/commands/service_cmd.h"
 #include "client/down_findings.h"
 #include "client/server_log.h"
 #include "client/tests/client_testkit.h"
@@ -226,6 +227,12 @@ void test_pid_file_without_process_is_an_end_without_a_stop() {
     Env env = background_env(dir.path().string());
     EXPECT(!server_ended_without_stop(env));  // never started, or stopped: no pid file
     write_file(env.server_pid(), "999999999\n");
+    EXPECT(server_ended_without_stop(env));
+    // An empty pid file is a server between truncate and write while it is young, a server that died there when old
+    std::ofstream(env.server_pid()).close();
+    EXPECT(!server_ended_without_stop(env));
+    std::filesystem::last_write_time(env.server_pid(),
+                                     std::filesystem::file_time_type::clock::now() - 2 * kStartWatchWait);
     EXPECT(server_ended_without_stop(env));
     env.no_systemd = false;
     EXPECT(!server_ended_without_stop(env));  // a systemd unit keeps no pid file; its state is the "Service" check

@@ -29,6 +29,7 @@ struct UpdateView {
     uint64_t download_bytes = 0;  // total
     uint64_t done_bytes = 0;
     std::string message;  // last result or error, shown in the footer
+    std::string detail;   // a failed check: the full error with the address, for `tona update`
     bool failed = false;
 };
 
