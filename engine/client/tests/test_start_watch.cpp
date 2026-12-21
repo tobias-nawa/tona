@@ -151,8 +151,16 @@ void test_start_that_does_not_answer_yet_is_loading() {
 // however exactly the watch looks: the empty moment and the written moment must come from one read
 void test_a_pid_file_that_is_rewritten_never_looks_gone() {
     Rig rig("start-watch-rewrite");
-    const Env env = rig.background_env("#!/bin/sh\nsleep 30\ntrue\n");
-    const uint32_t pid = tona::install::spawn_detached({env.launcher()}, {}, env.server_log());
+    // The stand-in server is a real program named like ours (a copy of sleep): the name of a process that runs a
+    // script is the interpreter's on macOS, not the script's
+    const Env env = rig.background_env("");
+    fs::remove(env.launcher());
+    std::error_code ec;
+    fs::copy_file("/bin/sleep", env.launcher(), fs::copy_options::overwrite_existing, ec);
+    EXPECT(!ec);
+    if (ec) return;
+    fs::permissions(env.launcher(), fs::perms::owner_all);
+    const uint32_t pid = tona::install::spawn_detached({env.launcher(), "30"}, {}, env.server_log());
     EXPECT(pid != 0);
     if (!pid) return;
     // Until the new process has run exec it still has the name of this test
