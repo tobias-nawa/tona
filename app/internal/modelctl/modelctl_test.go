@@ -325,3 +325,36 @@ func TestNeedsConfirmHoldsUntilStreamExits(t *testing.T) {
 		t.Fatalf("download after confirm: %+v, want ok with non-zero Finished", j)
 	}
 }
+
+// Closing the app ends a running download with a stop request first, so the program can say that the partial file
+// stays; the kill comes only after the grace time.
+func TestExecStreamerAsksTheProgramToStopBeforeKilling(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("another process is killed on Windows")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	lines := make(chan string, 8)
+	done := make(chan error, 1)
+	script := `trap 'echo stopped; exit 0' TERM; echo ready; while :; do sleep 0.05; done`
+	go func() {
+		done <- execStreamer(ctx, func(b []byte) { lines <- string(b) }, "sh", "-c", script)
+	}()
+	select {
+	case l := <-lines:
+		if l != "ready" {
+			t.Fatalf("first line %q", l)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the program did not start")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the program was not ended")
+	}
+	if l := <-lines; l != "stopped" {
+		t.Fatalf("the program got no stop request, last line %q", l)
+	}
+}
