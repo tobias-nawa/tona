@@ -43,7 +43,7 @@ One German FLEURS clip (19 s) and one English FLEURS clip (11.5 s), language aut
 
 The German text of the first pass is part of the result unchanged (the test compares it with the German clip alone).
 
-## Speed plan (not run; waits for the maintainer's go)
+## Speed plan
 
 - **Decision served:** whether the alignment that now runs for recordings with two or more speech runs costs too much
   for shared code (`engine/models/audio/`).
@@ -62,6 +62,24 @@ The German text of the first pass is part of the result unchanged (the test comp
 - **Conditions:** `python3 tools/hw_report.py` and `python3 tools/quiet_check.py` before and after; run only on a quiet
   machine. Labels: wall time of the whole transcription (encoder, decoder, and alignment), CPU.
 
+### Speed result
+
+Run on 2026-12-21 with the plan above, with these differences: the arms are `main` at e4fef030 (A) and this branch (B), one process per arm and set, 10 runs in the order A B B A A B B A B A (5 per arm), 8 threads, language automatic, no word times, wall time of `transcribe` per clip, Release builds. The 10 multi-pause recordings are 20.8 to 44.2 s long (5 DE, 5 EN, 2 to 4 pauses of 0.5 to 3 s between FLEURS clips, low-level noise in the pauses). A second set of runs repeated the 60 clips with Parakeet Ultra (Q8_0), because the convolution change below is shared code that the Parakeet voice-activity head also uses. Transcripts: identical text in every run, both arms, both sets.
+
+Wall seconds per audio second, Cohere Transcribe 2.0, CPU, encoder plus decoder plus alignment. Median of 5 passes (min..max) and the sum of the per-clip minimum over the passes, which a short disturbance in one pass cannot raise. Another program compiled on the machine during part of the last run (load average 33 at its end), which widens the spread of the medians; the per-clip minimum is the figure to read.
+
+| Branch state | Set | A median (min..max) | B median (min..max) | A per-clip min | B per-clip min | B vs A (per-clip min) |
+|---|---|---|---|---|---|---:|
+| alignment as first written | 60 FLEURS clips | 0.0563 (0.0560..0.0588) | 0.0671 (0.0668..0.0672) | 0.0554 | 0.0661 | +19.3% |
+| alignment as first written | 10 multi-pause | 0.0611 (0.0606..0.0621) | 0.0680 (0.0679..0.0687) | 0.0595 | 0.0670 | +12.6% |
+| convolution in blocks of eight (final) | 60 FLEURS clips | 0.0619 (0.0571..0.0684) | 0.0752 (0.0636..0.1576) | 0.0559 | 0.0630 | +12.6% |
+| convolution in blocks of eight (final) | 10 multi-pause | 0.0635 (0.0609..0.0763) | 0.0651 (0.0636..0.0859) | 0.0603 | 0.0627 | +4.0% |
+| convolution in blocks of eight (final) | 60 FLEURS clips, Parakeet Ultra | 0.0223 (0.0194..0.1344) | 0.0210 (0.0195..0.0257) | 0.0189 | 0.0189 | +0.3% |
+
+Per clip (final state, per-clip minimum): of the 60 FLEURS clips 20 are within 2% of A (the recordings with one speech run, which skip the alignment), 37 are 2 to 20% slower (two or more speech runs, which now compute the alignment), and 3 are more than twice as slow (the second pass decoded a span again and the text stayed the same). The expectation of at most 2% holds for the single-run path (no work added) and does not hold for recordings with several speech runs: +4.0% on the multi-pause set, +12.6% over the FLEURS set including the three re-decoded clips. A profile of one affected clip shows what remains: the CTC projection (`gemm_f32` with 14,965 columns, 2.5% of the time), the boundary-head convolutions (2.1%), and the serial Viterbi search.
+
+Cause found and fixed in this branch: the one-channel loop of the 1-D convolution (the boundary head) was 13% of the time of an affected clip; computing eight output channels together with their weights packed side by side brings it to 2% and leaves every bit of the output unchanged (word times and text of the 120 clips of the table above equal those of `main`, and the Parakeet transcripts with word times equal as well). The remaining cost is the CTC projection, which the blocked GEMM of #1579 targets.
+
 ### Test conditions
 
 - CPU: AMD Ryzen 9 9950X 16-Core Processor, 16 cores / 32 threads
@@ -75,6 +93,14 @@ The German text of the first pass is part of the result unchanged (the test comp
 - Load average (1, 5, 15 min): 23.92, 25.35, 21.1
 - CPU use by other programs over 0.5 s: 39.2 % of all threads, swap in use 6.03 GiB
 - sandbox: no
-- Commit: `1668c474` plus the uncommitted changes of the change under test (before: `17b50ff6`)
+- Commit: `1668c474` plus the uncommitted changes of the change under test (before: `17b50ff6`). Speed run: `9f74049b` against `e4fef030`, conditions in the block below.
 - Quiet check after the run (2026-12-20 22:44:27): do not measure (other programs use 26.5 % of all CPU threads, load
   average 17.88). The run is a WER comparison, not a speed run, so the load does not change the text.
+
+Speed run (2026-12-21):
+
+- CPU: AMD Ryzen 9 9950X 16-Core Processor, 16 cores / 32 threads
+- GPU: AMD Radeon RX 9060 XT, gfx1200, 15.9 GiB VRAM, 2.24 GiB held by others before the run, 0 % busy before the run (CPU-only run)
+- RAM: 60.5 GiB, 54.1 GiB available before the run
+- TONA_* variables: none set; load average (1, 5, 15 min) before the run: 1.61, 5.47, 6.84; CPU use by other programs over 0.5 s: 0.2 % of all threads
+- Quiet check before the run: warning (VRAM held by others). After the run: warning (load average 32.85, another program was compiling during the last third of the run; swap in use).
