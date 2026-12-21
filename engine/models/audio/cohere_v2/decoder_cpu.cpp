@@ -9,11 +9,11 @@
 #include <stdexcept>
 #include <string_view>
 
+#include "cpu/ops/attn.h"
+#include "cpu/ops/gemm_f16.h"
+#include "cpu/ops/gemm_q8.h"
+#include "cpu/ops/norm_act.h"
 #include "gguf/quant.h"
-#include "models/audio/ops/attn.h"
-#include "models/audio/ops/gemm_f16.h"
-#include "models/audio/ops/gemm_q8.h"
-#include "models/audio/ops/norm_act.h"
 
 namespace tona::models::audio::cohere_v2 {
 
@@ -22,29 +22,29 @@ namespace {
 constexpr std::string_view kSpSpace = "\xE2\x96\x81";
 
 void linear_tensor(const float* x, int rows, const TensorInfo& w, float* out, int n_threads,
-                   ops::Q8Matrix* q_scratch = nullptr) {
+                   cpu::ops::Q8Matrix* q_scratch = nullptr) {
     if (w.dims.size() < 2) throw std::runtime_error("cohere_v2 decoder: weight tensor must be at least 2D");
     if (w.type == 8) {
-        ops::linear_q8_0(ops::LinearQ8Args{x, rows, &w, nullptr, out, n_threads, q_scratch});
+        cpu::ops::linear_q8_0(cpu::ops::LinearQ8Args{x, rows, &w, nullptr, out, n_threads, q_scratch});
     } else if (w.type == 0) {
         const int64_t k = static_cast<int64_t>(w.dims[0]);
         const int64_t n = static_cast<int64_t>(w.dims[1]);
-        ops::gemm_f32(
-            ops::GemmF32Args{x, reinterpret_cast<const float*>(w.data), nullptr, out, rows, k, n, n_threads, false});
+        cpu::ops::gemm_f32(cpu::ops::GemmF32Args{x, reinterpret_cast<const float*>(w.data), nullptr, out, rows, k, n,
+                                                 n_threads, false});
     } else if (w.type == 1) {
         const int64_t k = static_cast<int64_t>(w.dims[0]);
         const int64_t n = static_cast<int64_t>(w.dims[1]);
-        ops::gemm_f16(
-            ops::GemmF16Args{x, reinterpret_cast<const uint16_t*>(w.data), nullptr, out, rows, k, n, n_threads, false});
+        cpu::ops::gemm_f16(cpu::ops::GemmF16Args{x, reinterpret_cast<const uint16_t*>(w.data), nullptr, out, rows, k, n,
+                                                 n_threads, false});
     } else {
         throw std::runtime_error("cohere_v2 decoder: unsupported weight tensor type");
     }
 }
 
-void linear_prequant(const ops::Q8Matrix& q_act, const float* x_f32, int rows, const TensorInfo& w, float* out,
+void linear_prequant(const cpu::ops::Q8Matrix& q_act, const float* x_f32, int rows, const TensorInfo& w, float* out,
                      int n_threads) {
     if (w.type == 8) {
-        ops::gemm_q8_0(ops::GemmQ8Args{&q_act, &w, nullptr, out, n_threads, false});
+        cpu::ops::gemm_q8_0(cpu::ops::GemmQ8Args{&q_act, &w, nullptr, out, n_threads, false});
     } else {
         linear_tensor(x_f32, rows, w, out, n_threads);
     }
@@ -59,13 +59,13 @@ void lookup_embedding(const TensorInfo& embed, int32_t token_id, int d_model, fl
         return;
     }
     if (embed.type == 8) {
-        const int n_blocks = d_model / ops::kQ8Block;
+        const int n_blocks = d_model / cpu::ops::kQ8Block;
         const auto* row =
-            reinterpret_cast<const ops::BlockQ8_0*>(embed.data) + static_cast<size_t>(token_id) * n_blocks;
+            reinterpret_cast<const cpu::ops::BlockQ8_0*>(embed.data) + static_cast<size_t>(token_id) * n_blocks;
         for (int b = 0; b < n_blocks; ++b) {
             const float scale = fp16_to_fp32(row[b].d);
-            float* out = dst + static_cast<size_t>(b) * ops::kQ8Block;
-            for (int j = 0; j < ops::kQ8Block; ++j) {
+            float* out = dst + static_cast<size_t>(b) * cpu::ops::kQ8Block;
+            for (int j = 0; j < cpu::ops::kQ8Block; ++j) {
                 out[j] = scale * static_cast<float>(row[b].qs[j]);
             }
         }
@@ -99,8 +99,8 @@ struct DecScratch {
     std::vector<float> gate;
     std::vector<float> up;
     std::vector<float> logits;
-    ops::Q8Matrix q_act;
-    std::vector<ops::SdpaScratch> sdpa_scratch;
+    cpu::ops::Q8Matrix q_act;
+    std::vector<cpu::ops::SdpaScratch> sdpa_scratch;
 };
 
 DecKvCache init_kv_cache(const CohereHparams& hp, const CohereWeights& w, const float* enc_proj, int t_enc,
@@ -115,12 +115,12 @@ DecKvCache init_kv_cache(const CohereHparams& hp, const CohereWeights& w, const 
     cache.cross_k.resize(static_cast<size_t>(n_layers));
     cache.cross_v.resize(static_cast<size_t>(n_layers));
 
-    ops::Q8Matrix enc_q8;
+    cpu::ops::Q8Matrix enc_q8;
     const bool needs_enc_q8 = std::any_of(w.dec_blocks.begin(), w.dec_blocks.end(), [](const auto& blk) {
         return (blk.cross_k && blk.cross_k->type == 8) || (blk.cross_v && blk.cross_v->type == 8);
     });
     if (needs_enc_q8) {
-        ops::quantize_f32_to_q8(enc_proj, t_enc, hp.dec_d_model, enc_q8, n_threads);
+        cpu::ops::quantize_f32_to_q8(enc_proj, t_enc, hp.dec_d_model, enc_q8, n_threads);
     }
 
     for (int l = 0; l < n_layers; ++l) {
@@ -131,9 +131,9 @@ DecKvCache init_kv_cache(const CohereHparams& hp, const CohereWeights& w, const 
         cache.cross_v[static_cast<size_t>(l)].resize(static_cast<size_t>(t_enc) * cross_dim);
         linear_prequant(enc_q8, enc_proj, t_enc, *blk.cross_k, cache.cross_k[static_cast<size_t>(l)].data(), n_threads);
         linear_prequant(enc_q8, enc_proj, t_enc, *blk.cross_v, cache.cross_v[static_cast<size_t>(l)].data(), n_threads);
-        ops::rms_norm(cache.cross_k[static_cast<size_t>(l)].data(), blk.cross_k_norm,
-                      cache.cross_k[static_cast<size_t>(l)].data(), t_enc * hp.dec_cross_n_heads, hp.dec_head_dim,
-                      hp.dec_rms_eps);
+        cpu::ops::rms_norm(cache.cross_k[static_cast<size_t>(l)].data(), blk.cross_k_norm,
+                           cache.cross_k[static_cast<size_t>(l)].data(), t_enc * hp.dec_cross_n_heads, hp.dec_head_dim,
+                           hp.dec_rms_eps);
     }
     return cache;
 }
@@ -154,52 +154,54 @@ void run_decoder_block(const DecCtx& ctx, int layer, int n_tok, int pos, DecScra
     const size_t total = static_cast<size_t>(n_tok) * d;
 
     // 1. Causal GQA self-attention with QK-Norm and NeoX RoPE.
-    ops::rms_norm(sc.x.data(), blk.norm_self_w, sc.norm.data(), n_tok, d, hp.dec_rms_eps);
+    cpu::ops::rms_norm(sc.x.data(), blk.norm_self_w, sc.norm.data(), n_tok, d, hp.dec_rms_eps);
     if (blk.self_q->type == 8 || blk.self_k->type == 8 || blk.self_v->type == 8) {
-        ops::quantize_f32_to_q8(sc.norm.data(), n_tok, d, sc.q_act, sc.n_threads);
+        cpu::ops::quantize_f32_to_q8(sc.norm.data(), n_tok, d, sc.q_act, sc.n_threads);
     }
     linear_prequant(sc.q_act, sc.norm.data(), n_tok, *blk.self_q, sc.q.data(), sc.n_threads);
     linear_prequant(sc.q_act, sc.norm.data(), n_tok, *blk.self_k, sc.k_tmp.data(), sc.n_threads);
     linear_prequant(sc.q_act, sc.norm.data(), n_tok, *blk.self_v, sc.v_tmp.data(), sc.n_threads);
 
-    ops::rms_norm(sc.q.data(), blk.self_q_norm, sc.q.data(), n_tok * hp.dec_n_heads, hp.dec_head_dim, hp.dec_rms_eps);
-    ops::rms_norm(sc.k_tmp.data(), blk.self_k_norm, sc.k_tmp.data(), n_tok * hp.dec_n_kv_heads, hp.dec_head_dim,
-                  hp.dec_rms_eps);
-    ops::rope_neox_inplace(
-        ops::RopeNeoxArgs{sc.q.data(), n_tok, hp.dec_n_heads, hp.dec_head_dim, pos, hp.dec_rope_theta});
-    ops::rope_neox_inplace(
-        ops::RopeNeoxArgs{sc.k_tmp.data(), n_tok, hp.dec_n_kv_heads, hp.dec_head_dim, pos, hp.dec_rope_theta});
+    cpu::ops::rms_norm(sc.q.data(), blk.self_q_norm, sc.q.data(), n_tok * hp.dec_n_heads, hp.dec_head_dim,
+                       hp.dec_rms_eps);
+    cpu::ops::rms_norm(sc.k_tmp.data(), blk.self_k_norm, sc.k_tmp.data(), n_tok * hp.dec_n_kv_heads, hp.dec_head_dim,
+                       hp.dec_rms_eps);
+    cpu::ops::rope_neox_inplace(
+        cpu::ops::RopeNeoxArgs{sc.q.data(), n_tok, hp.dec_n_heads, hp.dec_head_dim, pos, hp.dec_rope_theta});
+    cpu::ops::rope_neox_inplace(
+        cpu::ops::RopeNeoxArgs{sc.k_tmp.data(), n_tok, hp.dec_n_kv_heads, hp.dec_head_dim, pos, hp.dec_rope_theta});
 
     float* sk = cache.self_k[static_cast<size_t>(layer)].data();
     float* sv = cache.self_v[static_cast<size_t>(layer)].data();
     std::copy_n(sc.k_tmp.data(), static_cast<size_t>(n_tok) * kv_dim, sk + static_cast<size_t>(pos) * kv_dim);
     std::copy_n(sc.v_tmp.data(), static_cast<size_t>(n_tok) * kv_dim, sv + static_cast<size_t>(pos) * kv_dim);
 
-    ops::sdpa_causal_gqa(ops::SdpaArgs{sc.q.data(), sk, sv, sc.attn_out.data(), n_tok, pos + n_tok, hp.dec_n_heads,
-                                       hp.dec_n_kv_heads, hp.dec_head_dim, pos, sc.n_threads, &sc.sdpa_scratch});
+    cpu::ops::sdpa_causal_gqa(cpu::ops::SdpaArgs{sc.q.data(), sk, sv, sc.attn_out.data(), n_tok, pos + n_tok,
+                                                 hp.dec_n_heads, hp.dec_n_kv_heads, hp.dec_head_dim, pos, sc.n_threads,
+                                                 &sc.sdpa_scratch});
     linear_tensor(sc.attn_out.data(), n_tok, *blk.self_out, sc.delta.data(), sc.n_threads, &sc.q_act);
     for (size_t i = 0; i < total; ++i) sc.x[i] += sc.delta[i];
 
     // 2. Cross-attention against cached encoder K/V with QK-Norm.
-    ops::rms_norm(sc.x.data(), blk.norm_cross_w, sc.norm.data(), n_tok, d, hp.dec_rms_eps);
+    cpu::ops::rms_norm(sc.x.data(), blk.norm_cross_w, sc.norm.data(), n_tok, d, hp.dec_rms_eps);
     linear_tensor(sc.norm.data(), n_tok, *blk.cross_q, sc.q.data(), sc.n_threads, &sc.q_act);
-    ops::rms_norm(sc.q.data(), blk.cross_q_norm, sc.q.data(), n_tok * hp.dec_cross_n_heads, hp.dec_head_dim,
-                  hp.dec_rms_eps);
-    ops::sdpa_cross(ops::SdpaArgs{sc.q.data(), cache.cross_k[static_cast<size_t>(layer)].data(),
-                                  cache.cross_v[static_cast<size_t>(layer)].data(), sc.attn_out.data(), n_tok,
-                                  ctx.t_enc, hp.dec_cross_n_heads, hp.dec_cross_n_heads, hp.dec_head_dim, 0,
-                                  sc.n_threads, &sc.sdpa_scratch});
+    cpu::ops::rms_norm(sc.q.data(), blk.cross_q_norm, sc.q.data(), n_tok * hp.dec_cross_n_heads, hp.dec_head_dim,
+                       hp.dec_rms_eps);
+    cpu::ops::sdpa_cross(cpu::ops::SdpaArgs{sc.q.data(), cache.cross_k[static_cast<size_t>(layer)].data(),
+                                            cache.cross_v[static_cast<size_t>(layer)].data(), sc.attn_out.data(), n_tok,
+                                            ctx.t_enc, hp.dec_cross_n_heads, hp.dec_cross_n_heads, hp.dec_head_dim, 0,
+                                            sc.n_threads, &sc.sdpa_scratch});
     linear_tensor(sc.attn_out.data(), n_tok, *blk.cross_out, sc.delta.data(), sc.n_threads, &sc.q_act);
     for (size_t i = 0; i < total; ++i) sc.x[i] += sc.delta[i];
 
     // 3. SwiGLU FFN (bias-free).
-    ops::rms_norm(sc.x.data(), blk.norm_ff_w, sc.norm.data(), n_tok, d, hp.dec_rms_eps);
+    cpu::ops::rms_norm(sc.x.data(), blk.norm_ff_w, sc.norm.data(), n_tok, d, hp.dec_rms_eps);
     if (blk.ff_gate->type == 8 || blk.ff_up->type == 8) {
-        ops::quantize_f32_to_q8(sc.norm.data(), n_tok, d, sc.q_act, sc.n_threads);
+        cpu::ops::quantize_f32_to_q8(sc.norm.data(), n_tok, d, sc.q_act, sc.n_threads);
     }
     linear_prequant(sc.q_act, sc.norm.data(), n_tok, *blk.ff_gate, sc.gate.data(), sc.n_threads);
     linear_prequant(sc.q_act, sc.norm.data(), n_tok, *blk.ff_up, sc.up.data(), sc.n_threads);
-    ops::swiglu(sc.gate.data(), sc.up.data(), sc.gate.data(), static_cast<size_t>(n_tok) * hp.dec_d_ff);
+    cpu::ops::swiglu(sc.gate.data(), sc.up.data(), sc.gate.data(), static_cast<size_t>(n_tok) * hp.dec_d_ff);
     linear_tensor(sc.gate.data(), n_tok, *blk.ff_down, sc.delta.data(), sc.n_threads, &sc.q_act);
     for (size_t i = 0; i < total; ++i) sc.x[i] += sc.delta[i];
 }
@@ -216,7 +218,7 @@ int32_t forward_step_argmax(const DecCtx& ctx, const std::vector<int32_t>& toks,
         run_decoder_block(ctx, l, n_tok, pos, sc);
     }
     const float* last_h = sc.x.data() + static_cast<size_t>(n_tok - 1) * d;
-    ops::rms_norm(last_h, w.dec_final_norm_w, sc.norm.data(), 1, d, hp.dec_rms_eps);
+    cpu::ops::rms_norm(last_h, w.dec_final_norm_w, sc.norm.data(), 1, d, hp.dec_rms_eps);
     linear_tensor(sc.norm.data(), 1, *w.dec_embed_w, sc.logits.data(), sc.n_threads);
 
     int32_t best_id = 0;

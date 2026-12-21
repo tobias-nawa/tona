@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "core/describe.h"
 #include "core/progress.h"
 #include "core/release_steps.h"
 #include "core/space.h"
@@ -86,6 +87,21 @@ void test_what_next_missing_agents() {
     for (const std::string& line : none) EXPECT(line.size() <= 78);
 }
 
+// The speed lines say what a person feels (writing, reading) and none of what the number was built from
+void test_speed_detail_lines() {
+    in::Estimate e;
+    e.decode = {62, 85}, e.prefill = {1700, 2900}, e.context_tokens = 16384, e.width = 0.15;
+    e.anchor = "RX 9060 XT 16 GB", e.inputs = {{"gpu-bandwidth", 315.0}};
+    const std::vector<std::string> lines = in::speed_detail_lines(e);
+    EXPECT(lines.size() == 2 && lines[0] == "Writing speed: 62–85 tok/s at 16K context");
+    EXPECT(lines[1] == "Reading speed: 1700–2900 tok/s");
+    e.decode = {}, e.unknown = {"gpu-bandwidth"};
+    const std::vector<std::string> none = in::speed_detail_lines(e);
+    EXPECT(none.size() == 2 && none[0] == "Writing speed: not known for this machine");
+    EXPECT(none[1] == "Tona could not read the GPU memory bandwidth.");
+    EXPECT(in::hour_text(17.0) == "~3.5 min" && in::hour_text(0) == "–");
+}
+
 void test_what_next() {
     const std::vector<std::string> plain = in::what_next_lines({}, {"claude", "pi"});
     EXPECT(plain.size() == 7);
@@ -121,6 +137,7 @@ int main() {
         test_rate_and_eta();
         test_sink();
         test_what_next();
+        test_speed_detail_lines();
         test_what_next_missing_agents();
         test_what_next_server_down();
         return 0;

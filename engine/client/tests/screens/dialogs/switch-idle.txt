@@ -12,10 +12,10 @@
       │                                                                  │                                              
       │ Enter do it   Esc cancel                                         │                                              
       └──────────────────────────────────────────────────────────────────┘                                              
-   Nemotron 3 Diarization   ████░ open                –    0.1 GB        audio   │ Fit        ✓ experts stream from RAM 
-   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   23.0 GB         know   │ Size       21.7 GB                   
-   Documents and images     ████░ open                –                   docs   │ License    MIT                       
-                                                                                 │                                      
+   Nemotron 3 Diarization   ████░ open                –    0.1 GB  to download   │            at 16K context            
+   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   23.0 GB  to download   │ Fit        ✓ experts stream from RAM 
+   Documents and images     ████░ open                –                   docs   │ Size       21.7 GB                   
+                                                                                 │ License    MIT                       
                                                                                  │                                      
                                                                                  │                                      
                                                                                  │                                      

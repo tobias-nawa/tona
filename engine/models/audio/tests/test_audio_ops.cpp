@@ -8,17 +8,17 @@
 #include <limits>
 #include <vector>
 
+#include "cpu/ops/attn.h"
+#include "cpu/ops/conv.h"
+#include "cpu/ops/gemm_f16.h"
+#include "cpu/ops/gemm_q8.h"
+#include "cpu/ops/norm_act.h"
 #include "gguf/quant.h"
-#include "models/audio/ops/attn.h"
-#include "models/audio/ops/conv.h"
-#include "models/audio/ops/gemm_f16.h"
-#include "models/audio/ops/gemm_q8.h"
-#include "models/audio/ops/norm_act.h"
 
 namespace {
 
 using namespace tona;
-using namespace tona::models::audio::ops;
+using namespace tona::cpu::ops;
 
 int g_failures = 0;
 

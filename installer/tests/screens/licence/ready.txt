@@ -11,7 +11,7 @@ Nemotron 3 Diarization        OpenMDW-1.1
 The weights come from the publishers. Their terms bind you directly.
 If you open Tona's API to others, pass the terms on.
 
-
+Accept these terms and install?
 
 
 

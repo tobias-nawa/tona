@@ -3,6 +3,7 @@
 // The keys of each page of the control centre
 #include <algorithm>
 
+#include "client/agents/agent.h"
 #include "client/views/keys_internal.h"
 #include "client/views/text.h"
 #include "core/catalog.h"
@@ -153,6 +154,8 @@ bool models_list_key(UiState& s, Key key) {
     const std::vector<ModelRow> rows = model_rows(s);
     const install::list::ListInput in = model_list_input(s, rows);
     if (key.code == KeyCode::Left || key.code == KeyCode::Right || key.code == KeyCode::Tab) return false;
+    // The list of the installer hides rows that are too large with h; here the size filter (m) does it
+    if (key.code == KeyCode::Char && key.ch == 'h') return false;
     if (!install::list::handle_key(in, s.list, list_input(key))) return false;
     install::list::layout(in, s.list, models_list_width(s), models_list_rows(s));
     return true;
@@ -218,7 +221,10 @@ bool agents_change_value(AgentForm& f, Key key) {
 bool handle_agents(UiState& s, Key key, Action& out) {
     if (is_char(key, 'v')) return s.show_api_key = !s.show_api_key, true;
     if (agents_move_field(s.agents, key)) return true;
-    if (key.code == KeyCode::Enter) return out = act(ActionKind::LaunchAgent), true;
+    if (key.code == KeyCode::Enter) {
+        if (agent_is_installed(s)) return out = act(ActionKind::LaunchAgent), true;
+        return s.message = client::fill(tr("agents_not_installed"), agent_label(s.agents.agent), kAgentDocs), true;
+    }
     return agents_change_value(s.agents, key);
 }
 
@@ -237,8 +243,46 @@ bool settings_change(UiState& s, int direction) {
     return true;
 }
 
+const SettingSpec* focused_spec(const UiState& s) {
+    const std::vector<const SettingSpec*> rows = group_rows(s.settings.group);
+    return rows.empty() ? nullptr : rows[std::min(s.settings.row, rows.size() - 1)];
+}
+
+// A number typed in: digits and one point, Backspace, Enter sets it (checked like `tona config set`), Esc drops it
+bool edit_number(UiState& s, Key key) {
+    SettingsForm& f = s.settings;
+    const SettingSpec* spec = focused_spec(s);
+    if (key.code == KeyCode::Esc || !spec) return f.editing = false, f.edit.clear(), true;
+    if (key.code == KeyCode::Backspace) return f.edit.empty() ? void() : f.edit.pop_back(), true;
+    if (key.code == KeyCode::Enter) {
+        f.editing = false;
+        if (f.edit.empty() || f.edit == get_value(s.config, spec->key)) return f.edit.clear(), true;
+        if (const std::string err = set_value(s.config, spec->key, f.edit); !err.empty())
+            s.message = err;
+        else
+            f.dirty = true, s.message.clear();
+        return f.edit.clear(), true;
+    }
+    const bool digit = key.code == KeyCode::Char && ((key.ch >= '0' && key.ch <= '9') || key.ch == '.');
+    if (digit && f.edit.size() < 8) f.edit += key.ch;
+    return true;
+}
+
+// A digit on a Number row starts typing; Enter starts it from the value that is there
+bool starts_number_edit(UiState& s, Key key) {
+    const SettingSpec* spec = focused_spec(s);
+    if (!spec || spec->kind != Kind::Number) return false;
+    const bool digit = key.code == KeyCode::Char && key.ch >= '0' && key.ch <= '9';
+    if (!digit && key.code != KeyCode::Enter) return false;
+    s.settings.editing = true;
+    s.settings.edit = digit ? std::string(1, key.ch) : get_value(s.config, spec->key);
+    return true;
+}
+
 bool handle_settings(UiState& s, Key key, Action& out) {
     SettingsForm& f = s.settings;
+    if (f.editing) return edit_number(s, key);
+    if (starts_number_edit(s, key)) return true;
     if (is_char(key, 'v')) return s.show_api_key = !s.show_api_key, true;
     const size_t groups = setting_groups().size();
     if (key.code == KeyCode::Tab) return f.group = (f.group + 1) % groups, f.row = 0, true;
