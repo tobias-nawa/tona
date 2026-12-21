@@ -10,10 +10,10 @@
 #include <string>
 #include <vector>
 
+#include "cpu/ops/gemm_q8.h"
 #include "gguf/quant.h"
 #include "models/audio/dsp/fft.h"
 #include "models/audio/dsp/mel.h"
-#include "models/audio/ops/gemm_q8.h"
 
 namespace tona::models::audio::test {
 
@@ -71,7 +71,7 @@ public:
 
     void tensor_q8_rows(const std::string& name, uint64_t k, uint64_t n, const std::vector<float>& row_vals) {
         const uint64_t nb = k / 32;
-        std::vector<ops::BlockQ8_0> blocks(static_cast<size_t>(n * nb));
+        std::vector<cpu::ops::BlockQ8_0> blocks(static_cast<size_t>(n * nb));
         for (uint64_t r = 0; r < n; ++r) {
             const float val = row_vals[static_cast<size_t>(r)];
             const float d = std::fabs(val) / 127.0f;
@@ -82,7 +82,7 @@ public:
                 std::memset(blk.qs, qv, sizeof(blk.qs));
             }
         }
-        std::vector<uint8_t> raw(blocks.size() * sizeof(ops::BlockQ8_0));
+        std::vector<uint8_t> raw(blocks.size() * sizeof(cpu::ops::BlockQ8_0));
         std::memcpy(raw.data(), blocks.data(), raw.size());
         add_tensor(name, {k, n}, 8, std::move(raw));
     }

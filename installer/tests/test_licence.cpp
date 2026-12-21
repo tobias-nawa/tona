@@ -55,7 +55,7 @@ void test_screen_text_per_class() {
     const in::LicenceInfo qwen = in::licence_of(*coder);  // custom licence with a condition
     EXPECT(qwen.name == "Qwen Community License 1.0" && qwen.url.starts_with("https://") && !qwen.note.empty());
     const std::vector<std::string> lines = in::licence_lines(qwen);
-    EXPECT(lines.size() == 3 && lines[0] == "Licence: Qwen Community License 1.0" &&
+    EXPECT(lines.size() == 3 && lines[0] == "License: Qwen Community License 1.0" &&
            lines[2].starts_with("Condition: "));
     const in::LicenceInfo mit = in::licence_of(*in::find_entry("ornith-1.5-35b-a3b"));  // no condition: no line
     EXPECT(mit.name == "MIT" && mit.note.empty() && in::licence_lines(mit).size() == 2);
@@ -63,7 +63,7 @@ void test_screen_text_per_class() {
                              "Non-commercial use only.", ""};
     EXPECT(in::licence_lines(nc).back() == "Condition: Non-commercial use only.");
     const auto rows = in::licence_rows(nc);
-    EXPECT(rows.size() == 3 && rows[0].first == "Licence" && rows[1].first == "Text" && rows[2].first == "Condition");
+    EXPECT(rows.size() == 3 && rows[0].first == "License" && rows[1].first == "Text" && rows[2].first == "Condition");
     // a model outside the offer data: the catalog line and the model page, and a plain word when nothing is stated
     in::CatalogEntry other = tiny_entry("x");
     const in::LicenceInfo fallback = in::licence_of(other);
@@ -153,7 +153,7 @@ void test_licence_is_stored_next_to_the_model(const fs::path& dir) {
     const std::string models = (dir / "stored").string();
     EXPECT(in::fetch_model(e, models, source_of(srv, ""), "", [](const std::string&) {}).empty());
     const std::string text = slurp(fs::path(models) / "tiny" / in::kLicenceFile);
-    EXPECT(text.starts_with("Licence: MIT\nText: https://huggingface.co/org/tiny\n") && has(text, "MIT text[31m here"));
+    EXPECT(text.starts_with("License: MIT\nText: https://huggingface.co/org/tiny\n") && has(text, "MIT text[31m here"));
     EXPECT(!has(text, "\x1b"));  // a server text never reaches the terminal with its control characters
     EXPECT(in::licence_text(models, e) == text);
     // a repository without a LICENSE file: the link only
@@ -182,7 +182,7 @@ void test_licence_is_stored_next_to_the_model(const fs::path& dir) {
     EXPECT(!sent_token(srv));  // no token to the other origin
     // a model that is not downloaded: name and link with a hint
     const std::string unread = in::licence_text((dir / "empty").string(), e);
-    EXPECT(has(unread, "Licence: MIT") && has(unread, "not downloaded"));
+    EXPECT(has(unread, "License: MIT") && has(unread, "not downloaded"));
 }
 
 void test_html_licence_rejected_and_offer_text_urls_are_raw(const fs::path& dir) {

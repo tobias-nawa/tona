@@ -8,11 +8,11 @@
 #include <stdexcept>
 #include <vector>
 
+#include "cpu/ops/gemm_f16.h"
+#include "cpu/ops/gemm_q8.h"
+#include "cpu/ops/norm_act.h"
 #include "cpu/team_pool.h"
 #include "models/audio/nemotron_diar/simd_cpu.h"
-#include "models/audio/ops/gemm_f16.h"
-#include "models/audio/ops/gemm_q8.h"
-#include "models/audio/ops/norm_act.h"
 
 namespace tona::models::audio::nemotron_diar {
 
@@ -77,7 +77,7 @@ struct EncoderScratch {
     std::vector<float> attn_ctx;
     std::vector<float> proj_out;
     std::vector<float> ff_buf;
-    ops::Q8Matrix q8_buf;
+    cpu::ops::Q8Matrix q8_buf;
 };
 
 struct RopeAttnArgs {
@@ -109,7 +109,7 @@ void run_rope_sdpa_head(const RopeAttnArgs& a, int h) {
     }
 
     std::vector<float> scores(static_cast<size_t>(t) * t);
-    ops::gemm_f32({qh.data(), kh.data(), nullptr, scores.data(), t, d, t, 1, false});
+    cpu::ops::gemm_f32({qh.data(), kh.data(), nullptr, scores.data(), t, d, t, 1, false});
     for (int i = 0; i < t; ++i) {
         detail::softmax_row_inplace(scores.data() + static_cast<size_t>(i) * t, t);
     }
@@ -142,22 +142,22 @@ void run_block(const NemotronDiarHparams& hp, const NemotronDiarBlockWeights& bl
     detail::layer_norm_parallel(
         {s.x.data(), blk.norm1_w, blk.norm1_b, s.normed.data(), t_total, d, hp.layer_norm_eps, n_threads});
     detail::quantize_f32_to_q8_fast(s.normed.data(), t_total, d, s.q8_buf, n_threads);
-    ops::gemm_q8_0({&s.q8_buf, blk.attn_qkv, nullptr, s.qkv.data(), n_threads, false});
+    cpu::ops::gemm_q8_0({&s.q8_buf, blk.attn_qkv, nullptr, s.qkv.data(), n_threads, false});
 
     run_rope_sdpa({s.qkv.data(), s.attn_ctx.data(), &rope, t_total, hp.n_heads, d / hp.n_heads, n_threads});
 
     detail::quantize_f32_to_q8_fast(s.attn_ctx.data(), t_total, d, s.q8_buf, n_threads);
-    ops::gemm_q8_0({&s.q8_buf, blk.attn_out_w, blk.attn_out_b, s.proj_out.data(), n_threads, false});
+    cpu::ops::gemm_q8_0({&s.q8_buf, blk.attn_out_w, blk.attn_out_b, s.proj_out.data(), n_threads, false});
     add_inplace(s.x.data(), s.proj_out.data(), seq_elems);
 
     detail::layer_norm_parallel(
         {s.x.data(), blk.norm2_w, blk.norm2_b, s.normed.data(), t_total, d, hp.layer_norm_eps, n_threads});
     detail::quantize_f32_to_q8_fast(s.normed.data(), t_total, d, s.q8_buf, n_threads);
-    ops::gemm_q8_0({&s.q8_buf, blk.ff_in_w, blk.ff_in_b, s.ff_buf.data(), n_threads, false});
+    cpu::ops::gemm_q8_0({&s.q8_buf, blk.ff_in_w, blk.ff_in_b, s.ff_buf.data(), n_threads, false});
     detail::gelu_erf_parallel(s.ff_buf.data(), static_cast<size_t>(t_total) * hp.d_ff, n_threads);
 
     detail::quantize_f32_to_q8_fast(s.ff_buf.data(), t_total, hp.d_ff, s.q8_buf, n_threads);
-    ops::gemm_q8_0({&s.q8_buf, blk.ff_out_w, blk.ff_out_b, s.proj_out.data(), n_threads, false});
+    cpu::ops::gemm_q8_0({&s.q8_buf, blk.ff_out_w, blk.ff_out_b, s.proj_out.data(), n_threads, false});
     add_inplace(s.x.data(), s.proj_out.data(), seq_elems);
 }
 
@@ -204,26 +204,26 @@ std::vector<float> run_diar_head(const NemotronDiarHparams& hp, const NemotronDi
     const int proj_hi = std::min(t_total, slice.head_start + slice.head_count + pad);
     const int proj_len = proj_hi - proj_lo;
 
-    ops::Q8Matrix q8;
+    cpu::ops::Q8Matrix q8;
     std::vector<float> proj(static_cast<size_t>(proj_len) * h_dim);
     detail::quantize_f32_to_q8_fast(enc_out + static_cast<size_t>(proj_lo) * hp.d_model, proj_len, hp.d_model, q8,
                                     n_threads);
-    ops::gemm_q8_0({&q8, w.encoder_proj_w, w.encoder_proj_b, proj.data(), n_threads, false});
+    cpu::ops::gemm_q8_0({&q8, w.encoder_proj_w, w.encoder_proj_b, proj.data(), n_threads, false});
 
     const std::vector<float> col = im2col_1d_slice({proj.data(), proj_lo, t_total, slice, h_dim, w.upsample_kernel});
     std::vector<float> up(static_cast<size_t>(slice.head_count) * up_channels);
-    ops::gemm_f32({col.data(), w.upsample_conv_w_okc.data(), w.upsample_conv_b, up.data(), slice.head_count,
-                   static_cast<int64_t>(w.upsample_kernel) * h_dim, up_channels, n_threads, false});
-    ops::relu_inplace(up.data(), up.size());
+    cpu::ops::gemm_f32({col.data(), w.upsample_conv_w_okc.data(), w.upsample_conv_b, up.data(), slice.head_count,
+                        static_cast<int64_t>(w.upsample_kernel) * h_dim, up_channels, n_threads, false});
+    cpu::ops::relu_inplace(up.data(), up.size());
 
     std::vector<float> fc1_out(static_cast<size_t>(t_10ms) * h_dim);
     detail::quantize_f32_to_q8_fast(up.data(), t_10ms, h_dim, q8, n_threads);
-    ops::gemm_q8_0({&q8, w.fc1_w, w.fc1_b, fc1_out.data(), n_threads, false});
-    ops::relu_inplace(fc1_out.data(), fc1_out.size());
+    cpu::ops::gemm_q8_0({&q8, w.fc1_w, w.fc1_b, fc1_out.data(), n_threads, false});
+    cpu::ops::relu_inplace(fc1_out.data(), fc1_out.size());
 
     std::vector<float> probs(static_cast<size_t>(t_10ms) * hp.max_speakers);
     detail::quantize_f32_to_q8_fast(fc1_out.data(), t_10ms, h_dim, q8, n_threads);
-    ops::gemm_q8_0({&q8, w.single_spk_head_w, w.single_spk_head_b, probs.data(), n_threads, false});
+    cpu::ops::gemm_q8_0({&q8, w.single_spk_head_w, w.single_spk_head_b, probs.data(), n_threads, false});
     for (float& v : probs) v = detail::sigmoid_f32(v);
     return probs;
 }
@@ -272,7 +272,7 @@ std::vector<float> pre_encode_cpu(const NemotronDiarHparams& hp, const NemotronD
     std::vector<float> normed(static_cast<size_t>(t_80ms) * hp.d_model);
     std::vector<float> stacked(static_cast<size_t>(chunk_cap) * stacked_dim);
     std::vector<float> proj(static_cast<size_t>(chunk_cap) * hp.d_model);
-    ops::Q8Matrix q8;
+    cpu::ops::Q8Matrix q8;
 
     for (int t0 = 0; t0 < t_80ms; t0 += kPreEncodeChunk) {
         const int count = std::min(kPreEncodeChunk, t_80ms - t0);
@@ -288,7 +288,7 @@ std::vector<float> pre_encode_cpu(const NemotronDiarHparams& hp, const NemotronD
             }
         }
         detail::quantize_f32_to_q8_fast(stacked.data(), count, stacked_dim, q8, n_threads);
-        ops::gemm_q8_0({&q8, w.pre_encode_proj, nullptr, proj.data(), n_threads, false});
+        cpu::ops::gemm_q8_0({&q8, w.pre_encode_proj, nullptr, proj.data(), n_threads, false});
         detail::layer_norm_parallel({proj.data(), w.embed_norm_w, w.embed_norm_b,
                                      normed.data() + static_cast<size_t>(t0) * hp.d_model, count, hp.d_model,
                                      hp.layer_norm_eps, n_threads});

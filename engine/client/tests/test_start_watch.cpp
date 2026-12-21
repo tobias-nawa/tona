@@ -75,6 +75,19 @@ void test_start_that_ends_is_reported_as_failed() {
     EXPECT(has(text, "log: " + env.server_log()) && !has(text, "started on port"));
 }
 
+// The pid file is empty for a moment while the server writes it (truncate, then write): that moment is not "the process
+// is gone". The failure still carries the error line, which the server writes only after the pid file is whole
+void test_start_that_ends_after_a_half_written_pid_file_reports_the_error() {
+    Rig rig("start-watch-half-pid");
+    const std::string pid_file = (rig.dir.path() / "state/server.pid").string();
+    const Env env = rig.background_env("#!/bin/sh\n: > " + pid_file + "\nsleep 1\necho $$ > " + pid_file +
+                                       "\necho 'Error: file ends in the middle of the header'\nexit 1\n");
+    start_watch().ended = nullptr;
+    start_watch().wait = std::chrono::milliseconds(5000);
+    EXPECT(rig.run(env, "start") == 1);
+    EXPECT(has(rig.out.str(), "the server did not start\nError: file ends in the middle of the header\n"));
+}
+
 // The server answers with its load error before it ends (it lingers a few seconds so that tona can read it)
 void test_start_with_a_load_error_is_failed() {
     Rig rig("start-watch-load-error");
@@ -133,6 +146,7 @@ void test_start_that_does_not_answer_yet_is_loading() {
 int main() {
     return run("start_watch", [] {
         test_start_that_ends_is_reported_as_failed();
+        test_start_that_ends_after_a_half_written_pid_file_reports_the_error();
         test_start_with_a_load_error_is_failed();
         test_start_that_answers_is_reported_as_started();
         test_start_that_does_not_answer_yet_is_loading();
