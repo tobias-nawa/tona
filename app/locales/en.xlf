@@ -7991,6 +7991,94 @@
         <source>{count} entries in the folder are not shown (links or odd names).</source>
       </segment>
     </unit>
+    <unit id="notes.err_exists">
+      <notes>
+        <note category="context">Shown when a page with the chosen name already exists.</note>
+      </notes>
+      <segment>
+        <source>A page with this name is already there.</source>
+      </segment>
+    </unit>
+    <unit id="notes.err_not_found">
+      <notes>
+        <note category="context">Shown when the page was removed while it was open.</note>
+      </notes>
+      <segment>
+        <source>This page does not exist.</source>
+      </segment>
+    </unit>
+    <unit id="notes.err_changed">
+      <notes>
+        <note category="context">Shown when another save changed the page first.</note>
+      </notes>
+      <segment>
+        <source>The page changed since you opened it. Open it again.</source>
+      </segment>
+    </unit>
+    <unit id="notes.err_conflict">
+      <notes>
+        <note category="context">Shown when an edit no longer fits the page tree.</note>
+      </notes>
+      <segment>
+        <source>That no longer fits the pages as they are now.</source>
+      </segment>
+    </unit>
+    <unit id="notes.err_too_large">
+      <notes>
+        <note category="context">Shown when a page or the notes exceed the size limit.</note>
+      </notes>
+      <segment>
+        <source>The page or the notes are too large.</source>
+      </segment>
+    </unit>
+    <unit id="notes.err_invalid">
+      <notes>
+        <note category="context">Shown when a page name or text is not allowed.</note>
+      </notes>
+      <segment>
+        <source>Use a name of up to 80 letters, digits, spaces and - _ . , ( ) ' signs, and text without NUL bytes.</source>
+      </segment>
+    </unit>
+    <unit id="notes.err_unsafe">
+      <notes>
+        <note category="context">Shown when a notes entry is a link or special file.</note>
+      </notes>
+      <segment>
+        <source>This entry is a link or special file, which tona-app does not follow.</source>
+      </segment>
+    </unit>
+    <unit id="notes.err_store">
+      <notes>
+        <note category="context">Shown when the notes could not be written.</note>
+      </notes>
+      <segment>
+        <source>tona-app could not save the notes.</source>
+      </segment>
+    </unit>
+    <unit id="notes.err_has_children_one">
+      <notes>
+        <note category="context">Shown when deleting a page that has one child page.</note>
+      </notes>
+      <segment>
+        <source>This page has {count} child page.</source>
+      </segment>
+    </unit>
+    <unit id="notes.err_has_children_other">
+      <notes>
+        <note category="context">Shown when deleting a page that has several child pages.</note>
+      </notes>
+      <segment>
+        <source>This page has {count} child pages.</source>
+      </segment>
+    </unit>
+    <unit id="todos.yesterday">
+      <notes>
+        <note category="context">Due label of a todo that was due the day before.</note>
+      </notes>
+      <segment>
+        <source>Yesterday</source>
+      </segment>
+    </unit>
     <unit id="notes.changed_elsewhere">
       <notes>
         <note category="context">Notice after a save hit a newer version of the open note; saving again overwrites it.</note>

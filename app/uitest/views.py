@@ -20,6 +20,7 @@ from composer_views import COMPOSER
 from devices_views import DEVICES
 from documents_views import DOCUMENTS
 from dropzone_views import DROPZONE
+from german_server_strings_views import GERMAN_SERVER_STRINGS
 from harness import Checker, expect, settle, shot, wait_until
 from history_views import HISTORY
 from i18n_audit import I18N_AUDIT
@@ -491,6 +492,7 @@ ALL = [
     *TODOS,
     *BACKUP,
     *I18N,
+    *GERMAN_SERVER_STRINGS,
     *I18N_AUDIT,
     *AUDIT_SUITES,
 ]
