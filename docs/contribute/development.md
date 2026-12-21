@@ -203,7 +203,7 @@ Most gates are [pre-commit](https://pre-commit.com) hooks (`.pre-commit-config.y
 | Code owners | protected paths stay with maintainer in `.github/CODEOWNERS` | `tools/gates/codeowners.py` | the repository |
 | Commit trailers | `Assisted-by: <agent>:<model>`; no tool `Co-Authored-By`, `Signed-off-by`, or session links | `tools/gates/commit_trailers.py` | the repository |
 | Pull request metadata | Conventional Commit title (`type(scope)!: subject (#n)`), `AI use:` line, rights text | `tools/gates/pr_title.py`, `tools/gates/pr_text.py` | the repository |
-| Dependencies | pinned (hash, SHA, exact tag) and listed in `docs/contribute/licenses.md` | `tools/gates/dependencies.py` | the repository |
+| Dependencies | pinned (hash, SHA, exact tag) and listed in `docs/contribute/licenses.md`; no test target built only when a local file exists | `tools/gates/dependencies.py` | the repository |
 | Prior-art links | valid arXiv/GitHub links (checked online in CI) | `tools/gates/prior_art.py` | the repository |
 
 Why these size limits: an agent or reviewer reads a 500-line file and an 80-line function in one pass; beyond that, wiring bugs slip through. For GPU code, split device code into included headers and pass many kernel arguments in a struct without speed loss. `engine/third_party/` is vendored and exempt.

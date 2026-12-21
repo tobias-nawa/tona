@@ -1,11 +1,16 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""CMake dependency parser for tools/gates/dependencies.py (FetchContent_Declare and ExternalProject_Add)."""
+"""CMake parser for tools/gates/dependencies.py: FetchContent_Declare and ExternalProject_Add pinning, and test
+targets that exist only when a local file does (#1585)."""
 
 import re
+from dataclasses import dataclass, field
 
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
 CMAKE_CALL = re.compile(r"\b(?:FetchContent_Declare|ExternalProject_Add)\s*\(", re.IGNORECASE)
+ANY_CALL = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+EXISTS_PATH = re.compile(r"(NOT\s+)?\bEXISTS\s+(\S+)")
+TEST_TARGET_COMMANDS = ("tona_unit_test", "add_executable")
 
 
 def _cmake_bracket_close(text: str, pos: int) -> tuple[int, str] | None:
@@ -102,9 +107,79 @@ def _scan_cmake_paren(text: str, open_idx: int) -> int:
     return n
 
 
+@dataclass
+class _IfFrame:
+    """One open `if()`: the files its condition needs (not negated) and where its block lies in the text."""
+
+    paths: list[str]
+    start: int
+    end: int = 0
+
+
+@dataclass
+class _Target:
+    line: int
+    command: str
+    target: str
+    frames: list[_IfFrame] = field(default_factory=list)
+
+
+def _exists_paths(condition: str) -> list[str]:
+    return [m.group(2) for m in EXISTS_PATH.finditer(condition) if not m.group(1)]
+
+
+def _scan_if_blocks(cleaned: str) -> tuple[list[_Target], list[_IfFrame]]:
+    """Every test target command inside an `if()` that tests EXISTS, and all frames with their block span."""
+    stack: list[_IfFrame] = []
+    frames: list[_IfFrame] = []
+    targets: list[_Target] = []
+    pos = 0
+    while match := ANY_CALL.search(cleaned, pos):
+        close = _scan_cmake_paren(cleaned, match.end() - 1)
+        command, args, pos = match.group(1).lower(), cleaned[match.end() : close], close + 1
+        if command == "if":
+            stack.append(_IfFrame(_exists_paths(args), match.start()))
+            frames.append(stack[-1])
+        elif command in ("elseif", "else") and stack:
+            stack[-1].paths = _exists_paths(args) if command == "elseif" else []
+        elif command == "endif" and stack:
+            stack.pop().end = pos
+        elif command in TEST_TARGET_COMMANDS and any(f.paths for f in stack):
+            line = cleaned.count("\n", 0, match.start()) + 1
+            targets.append(_Target(line, command, (args.split() or ["?"])[0], [f for f in stack if f.paths]))
+    for frame in stack:
+        frame.end = len(cleaned)
+    return targets, frames
+
+
+def _links_path(cleaned: str, frame: _IfFrame, path: str) -> bool:
+    """The block links the file itself (a prebuilt library): the target cannot be built without it."""
+    for call in re.finditer(r"target_link_libraries\s*\(", cleaned[frame.start : frame.end]):
+        begin = frame.start + call.end() - 1
+        if path in cleaned[begin : _scan_cmake_paren(cleaned, begin)]:
+            return True
+    return False
+
+
+def conditional_test_problems(name: str, cleaned: str) -> list[str]:
+    """A test target defined only when a local file exists is never compiled or linted in CI (no model files there).
+    Build it always and let the test skip (`SKIP_RETURN_CODE 77`)."""
+    problems = []
+    targets, _ = _scan_if_blocks(cleaned)
+    for target in targets:
+        missing = [p for f in target.frames for p in f.paths if not _links_path(cleaned, f, p)]
+        if missing:
+            problems.append(
+                f"{name}:{target.line}: `{target.command}({target.target})` is built only when `{missing[0]}` exists, "
+                "so CI never compiles or lints it; build it always and skip the test with SKIP_RETURN_CODE 77"
+            )
+    return problems
+
+
 def cmake_file(name: str, text: str) -> tuple[list[str], list[str]]:
     names, problems = [], []
     cleaned = _strip_cmake_comments(text)
+    problems += conditional_test_problems(name, cleaned)
     for match in CMAKE_CALL.finditer(cleaned):
         open_idx = match.end() - 1
         close_idx = _scan_cmake_paren(cleaned, open_idx)
