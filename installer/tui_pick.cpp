@@ -6,6 +6,7 @@
 #include <cmath>
 #include <format>
 
+#include "core/describe.h"
 #include "core/setup/score.h"
 #include "core/space.h"
 #include "tui.h"
@@ -40,15 +41,6 @@ std::string with_commas(int64_t n) {
         out += raw[i];
     }
     return out;
-}
-
-// "~3.5 min": an hour of audio at `xrt` times real time, to the half minute below 10 minutes
-std::string hour_text(double xrt) {
-    if (xrt <= 0.0) return "–";
-    const double min = 60.0 / xrt;
-    const double step = min < 10.0 ? 0.5 : 1.0;
-    const double r = std::round(min / step) * step;
-    return r == std::floor(r) ? std::format("~{:.0f} min", r) : std::format("~{:.1f} min", r);
 }
 
 std::string task_title(const std::string& task) {

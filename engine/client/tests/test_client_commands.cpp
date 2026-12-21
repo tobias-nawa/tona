@@ -276,7 +276,7 @@ void test_config_restart(Rig& r) {
 // tona licence: name, link and condition of a known model, from the name or the id; an unknown one is a usage error
 void test_licence_command() {
     Rig r("cmd-licence");
-    EXPECT(r.run({"licence", "coder-iq1_m"}) == kExitOk && has(r.out.str(), "Licence: Qwen Community License 1.0"));
+    EXPECT(r.run({"licence", "coder-iq1_m"}) == kExitOk && has(r.out.str(), "License: Qwen Community License 1.0"));
     EXPECT(has(r.out.str(), "Text: https://") && has(r.out.str(), "Condition: ") && has(r.out.str(), "not downloaded"));
     EXPECT(r.run({"license", "Coder"}) == kExitOk && has(r.out.str(), "Qwen Community License 1.0"));
     EXPECT(r.run({"licence", "nope"}) == kExitUsage && has(r.err.str(), "unknown model 'nope'"));
