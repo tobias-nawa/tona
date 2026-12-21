@@ -45,6 +45,15 @@ Step developer_install_step(const Target& t) {
             [](const LineFn&) { return 0; }};
 }
 
+// A 404 on the signature or manifest means the server holds no such release: a build that was made before its release,
+// or one from a checkout. The raw answer alone sends the person searching for a network fault.
+std::string hinted(const std::string& error) {
+    if (!error.contains("HTTP 404")) return error;
+    return error +
+           "\nNo such release is published. Download tona-install from the release page, or run `just install` in a "
+           "checkout.";
+}
+
 std::string pinned_mismatch(const update::UpdateBase& base, const std::string& manifest_version) {
     if (base.pinned_version.empty() || base.pinned_version == manifest_version) return "";
     return "the manifest at " + base.manifest_url() + " is for version " + manifest_version + ", not " +

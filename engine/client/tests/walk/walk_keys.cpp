@@ -132,6 +132,11 @@ std::vector<Key> keys_of_label(const std::string& label) {
     if (label == "⌫") return {{KeyCode::Backspace, 0}};
     if (label == "Tab") return {{KeyCode::Tab, 0}};
     if (label == "Space") return {{KeyCode::Char, ' '}};
+    if (label == "0-9") {
+        std::vector<Key> digits;
+        for (char c = '0'; c <= '9'; c++) digits.push_back({KeyCode::Char, c});
+        return digits;
+    }
     if (label == "1-4") return {{KeyCode::Char, '1'}, {KeyCode::Char, '2'}, {KeyCode::Char, '3'}, {KeyCode::Char, '4'}};
     if (label.size() == 1 && label[0] >= 0x20) return {{KeyCode::Char, label[0]}};
     return {};

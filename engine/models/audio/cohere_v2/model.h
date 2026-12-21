@@ -10,8 +10,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include "cpu/ops/conv.h"
 #include "gguf/gguf.h"
-#include "models/audio/ops/conv.h"
 #include "models/audio/registry.h"
 
 namespace tona::models::audio::cohere_v2 {
@@ -115,7 +115,7 @@ struct CohereEncBlockWeights {
     const float* conv_dw_w = nullptr;
     std::vector<float> conv_dw_w_packed;
     const float* conv_dw_b = nullptr;
-    ops::FoldedBatchNorm1d conv_bn;
+    cpu::ops::FoldedBatchNorm1d conv_bn;
     const TensorInfo* conv_pw2 = nullptr;
     const float* conv_pw2_b = nullptr;
 

@@ -109,7 +109,7 @@ def test_walk_and_quit(program: str) -> None:
         t.send("esc")  # back to Step 1
         t.wait_for("Spoken languages")
         t.send("?")
-        t.wait_for("back, leave a field")
+        t.wait_for("tick or untick a choice")
         t.send("esc")
         t.wait_for("Spoken languages")
         t.send("q")
