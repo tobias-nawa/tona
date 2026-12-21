@@ -8,9 +8,11 @@
 #include <cstdlib>
 #include <format>
 
+#include "core/catalog.h"
 #include "core/context_plan.h"
 #include "core/describe.h"
 #include "core/room.h"
+#include "core/setup/recommend.h"
 #include "tui.h"
 #include "tui_widgets.h"
 
@@ -334,12 +336,23 @@ Estimate Wizard::model_estimate(const std::string& id) const {
     return st_.module->estimate(st_.h, row, id);
 }
 
+// A chat model has a writing and a reading speed. An audio model has neither: it takes so long for an hour of audio,
+// the number its row in the list shows.
+std::vector<std::string> Wizard::speed_lines(const offer::ModelCard& c) const {
+    if (!is_audio_model(c.id)) return speed_detail_lines(model_estimate(c.id));
+    for (const RankedModel& m :
+         rank_task("transcription", st_.selection.knowledge_languages, st_.match.budget, offer::model_cards()).rows)
+        if (m.card->id == c.id && m.speed > 0)
+            return {"Speed: an hour of audio takes about " + hour_text(m.speed).substr(1) + " on this machine"};
+    return {};
+}
+
 Elements Wizard::details_rows() const {
     const offer::ModelCard* c = offer::model_card(list_.cursor_id);
     if (!c) return {};
     Elements l = {ui::title(std::format("{} · {}", c->name, size_text(static_cast<double>(model_bytes(c->id)))))};
     l.push_back(ui::blank());
-    for (const std::string& line : speed_detail_lines(model_estimate(c->id)))
+    for (const std::string& line : speed_lines(*c))
         for (Element& w : ui::wrap(line)) l.push_back(std::move(w));
     l.push_back(ui::blank());
     for (const std::string& line : detail_lines(*c))

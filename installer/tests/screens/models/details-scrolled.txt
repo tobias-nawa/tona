@@ -2,35 +2,35 @@ Set up tona                                                                     
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Inkling 2 Mini · 11.9 GB
 
-Decode 62–85 tok/s at 16K
-Prefill 1700–2900 tok/s
-Range ±15 %
-Inputs: GPU memory 315 GB/s · Experts in GPU memory 11 GB · RAM 72 GB/s · RAM
-for experts 28 GB · Drive 2.6 GB/s · GPU compute units 32
-Anchor: measured on RX 9060 XT 16 GB, Ryzen 9 9950X, 64 GB DDR5-6000
+Writing speed: 62–85 tok/s at 16K context
+Reading speed: 1700–2900 tok/s
 
-Licence: Apache-2.0
+License: Apache-2.0
 Text: https://www.apache.org/licenses/LICENSE-2.0
 Condition: The publisher's Model Acceptable Use Policy applies on top: read and
 accept it before the download; you pass it on if you open the API to others.
-Python: 16 of 18 exercises within 4 attempts [measured]
-TypeScript: 9 of 10 exercises within 4 attempts [measured]
-JavaScript: 13 of 20 exercises within 4 attempts [measured]
-Rust: 9 of 10 exercises within 4 attempts [measured]
-C#: 9 of 10 exercises within 4 attempts [measured]
-Go: 8 of 10 exercises within 4 attempts [measured]
+Python: 16 of 18 exercises within 4 attempts
+TypeScript: 9 of 10 exercises within 4 attempts
+JavaScript: 13 of 20 exercises within 4 attempts
+Rust: 9 of 10 exercises within 4 attempts
+C#: 9 of 10 exercises within 4 attempts
+Go: 8 of 10 exercises within 4 attempts
 Strong: 82.1% across 6 coding languages (64/78: Python 16/18, Rust 9/10, TS
-9/10, C# 9/10, Go 8/10, JS 13/20) and 32/32 tool calls [measured]
+9/10, C# 9/10, Go 8/10, JS 13/20) and 32/32 tool calls
 Strong: 88.0% across DE/EN/FR/ES/IT multilingual suite (87.3% DE, 86.4% EN,
 88.2% FR, 90.0% ES, 88.2% IT), 99.0% web search, 98.0% instruction following
-[measured]
 Strong: 11.4 GB + 0.5 GB DSpark runs from 8 GB VRAM via host-RAM expert offload
 (14 tok/s RTX 4060 Ti 8 GB, 60 tok/s RTX 4070 Ti, 74 tok/s RX 9060 XT, 191
-tok/s RTX 5090) [measured]
+tok/s RTX 5090)
 Weak: can loop in long reasoning when debugging code; the vendor advises limits
-on output tokens and agent turns [vendor]
+on output tokens and agent turns (vendor)
 Weak: less reliable than larger models with tools and may overwrite files
-without asking [vendor]
+without asking (vendor)
+
+
+
+
+
 
 
 
