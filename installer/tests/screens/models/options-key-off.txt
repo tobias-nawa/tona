@@ -2,7 +2,6 @@ Set up tona                                                                     
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Options (defaults pre-selected, Esc to return)
 
-  Parallel agents     ( ) 1  (•) 2  ( ) 3  ( ) 4
   Context per agent   (•) auto  ( ) 64K  ( ) 128K  ( ) 256K
   Room                ( ) work first  (•) balanced  ( ) tona first
   Directory           ~/root/models
@@ -14,6 +13,7 @@ Options (defaults pre-selected, Esc to return)
 
 No key: every program on this PC can use the API. Network / LAN needs a key.
 Press e for more engine tuning (RAM, VRAM, drafter, effort).
+
 
 
 
