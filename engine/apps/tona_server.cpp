@@ -136,8 +136,10 @@ void load_embedder(ServerContext& ctx, ModelSlot& slot) {
 }
 
 void publish_loaded_config(ServerContext& ctx, const ModelSlot& c, const ModelSlotSpec& spec, double load_s,
-                           double warm_s, int64_t slot_ctx) {
+                           double warm_s) {
     const auto& info = c.backend->info();
+    // The backend may plan less than the requested context (VRAM); report what it has
+    const int64_t have_ctx = c.backend->max_ctx();
     const std::string drafter = spec.drafter_flag == "--dflash" ? "dflash"
                                 : spec.drafter_flag == "--mtp"  ? "mtp"
                                                                 : "none";
@@ -146,7 +148,7 @@ void publish_loaded_config(ServerContext& ctx, const ModelSlot& c, const ModelSl
         ctx.load_error.clear();
         ctx.config["model"] = std::filesystem::path(spec.model_path).filename().string();
         ctx.config["drafter"] = drafter;
-        ctx.config["n_ctx"] = slot_ctx;
+        ctx.config["n_ctx"] = have_ctx;
         ctx.config["kv_gb"] = info.kv_bytes / 1e9;
         ctx.config["kv_in"] = info.kv_host ? "RAM" : "VRAM";
         ctx.config["vram_gb"] = info.vram_bytes / 1e9;
@@ -159,7 +161,7 @@ void publish_loaded_config(ServerContext& ctx, const ModelSlot& c, const ModelSl
     fprintf(stderr,
             "loaded %s in %.1f s: context %lld (KV int8 %.2f GB in %s), VRAM %.2f GB, %d expert slots per layer, "
             "%.1f GB pinned\n",
-            ctx.pool.identity_of(c).id.c_str(), load_s, (long long)slot_ctx, info.kv_bytes / 1e9,
+            ctx.pool.identity_of(c).id.c_str(), load_s, (long long)have_ctx, info.kv_bytes / 1e9,
             info.kv_host ? "RAM" : "VRAM", info.vram_bytes / 1e9, info.expert_slots, info.pinned_bytes / 1e9);
 }
 
@@ -215,7 +217,7 @@ void load_all(ServerContext& ctx, ModelSlot& c) {
     tona::progress::finish();
     fprintf(stderr, "warm-up: %.2f s, stashed conversations %d\n", warm_s, c.gen->stashed());
     const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    publish_loaded_config(ctx, c, spec, load_s, warm_s, slot_ctx);
+    publish_loaded_config(ctx, c, spec, load_s, warm_s);
     tona::server::refresh_scheduler_co_residency(ctx);
     guard.armed = false;
     ctx.ready = true;
