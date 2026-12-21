@@ -34,10 +34,14 @@ def test_ctx_error_names_both_numbers():
     assert "3930" in msg and "65536" in msg
 
 
-def _status_server(n_ctx: int) -> tuple[ThreadingHTTPServer, str]:
+def _health_server(n_ctx: int) -> tuple[ThreadingHTTPServer, str]:
     class _Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
-            raw = json.dumps({"ready": True, "n_ctx": n_ctx}).encode("utf-8")
+            if self.path != "/health":
+                self.send_response(404)
+                self.end_headers()
+                return
+            raw = json.dumps({"status": "ok", "state": "loaded", "n_ctx": n_ctx}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(raw)))
@@ -52,8 +56,8 @@ def _status_server(n_ctx: int) -> tuple[ThreadingHTTPServer, str]:
     return server, f"http://127.0.0.1:{server.server_address[1]}"
 
 
-def test_server_ctx_reads_status_and_main_fails_below_expected(capsys: pytest.CaptureFixture[str]):
-    server, url = _status_server(3930)
+def test_server_ctx_reads_health_and_main_fails_below_expected(capsys: pytest.CaptureFixture[str]):
+    server, url = _health_server(3930)
     try:
         assert eval_mod.server_ctx(url) == 3930
         assert eval_mod.main(["--url", url, "--expect-ctx", "65536"]) == 1

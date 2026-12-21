@@ -95,8 +95,8 @@ class OpenAIBackend:
 
 
 def server_ctx(url: str, timeout_s: int = 30) -> int:
-    """Return the context the server planned (`n_ctx` of GET /status)."""
-    with urllib.request.urlopen(url.rstrip("/") + "/status", timeout=timeout_s) as resp:
+    """Return the context the loaded model has (`n_ctx` of GET /health, the field clients size themselves by)."""
+    with urllib.request.urlopen(url.rstrip("/") + "/health", timeout=timeout_s) as resp:
         return int(json.loads(resp.read().decode("utf-8")).get("n_ctx") or 0)
 
 
@@ -399,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lang", default="", help="Optional comma-separated language filter (e.g. de, en).")
     parser.add_argument("--max-tokens", type=int, default=512, help="Maximum completion tokens per turn.")
     parser.add_argument("--timeout", type=int, default=300, help="HTTP timeout per request in seconds.")
-    parser.add_argument("--expect-ctx", type=int, default=0, help="Fail when the server's /status n_ctx is below this.")
+    parser.add_argument("--expect-ctx", type=int, default=0, help="Fail when the server's /health n_ctx is below this.")
     parser.add_argument("--out", default="", help="Optional path to write machine-readable JSON results.")
     parser.add_argument("--md-out", default="", help="Optional path to write the Markdown summary.")
     args = parser.parse_args(argv)
