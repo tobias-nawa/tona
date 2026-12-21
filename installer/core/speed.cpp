@@ -74,7 +74,10 @@ double seconds_per_pass_width(const Machine& m, const Traffic& t, const Load& lo
     const double ram_s = m.ram_gbs > 0 ? miss * in_ram / m.ram_gbs : 0;
     const double drive_s = m.drive_gbs > 0 ? miss * (1 - in_ram) / m.drive_gbs : 0;
     const double kv_gb = load.agents * load.context * t.kv_bytes_per_pos / 1e9;
-    return (t.dense_gb + experts * hit + kv_gb) / m.gpu_gbs + ram_s + drive_s;
+    // dense weights beyond GPU memory come from RAM for every token (the engine offloads them, it does not refuse)
+    const double spill = m.ram_gbs > 0 ? std::clamp(m.short_gb, 0.0, t.dense_gb) : 0.0;
+    const double spill_s = spill > 0 ? spill / m.ram_gbs : 0.0;
+    return (t.dense_gb - spill + experts * hit + kv_gb) / m.gpu_gbs + ram_s + drive_s + spill_s;
 }
 
 double single_agent_width(double tpp1) {

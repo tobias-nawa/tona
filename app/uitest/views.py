@@ -20,6 +20,7 @@ from composer_views import COMPOSER
 from devices_views import DEVICES
 from documents_views import DOCUMENTS
 from dropzone_views import DROPZONE
+from german_server_strings_views import GERMAN_SERVER_STRINGS
 from harness import Checker, expect, settle, shot, wait_until
 from history_views import HISTORY
 from i18n_audit import I18N_AUDIT
@@ -38,6 +39,7 @@ from sources_views import SOURCES
 from tab_sync_views import TAB_SYNC
 from theme_views import THEME
 from thinking_views import THINKING
+from todo_search_views import TODO_SEARCH
 from todos_views import TODOS
 from ux_polish_views import UX_POLISH
 from view_urls_views import VIEW_URLS
@@ -481,6 +483,7 @@ ALL = [
     *BATCH_JOBS,
     *SCOPE_UPDATES,
     *SEARCH_TYPOS,
+    *TODO_SEARCH,
     *CITATIONS,
     *HISTORY,
     *DEVICES,
@@ -489,6 +492,7 @@ ALL = [
     *TODOS,
     *BACKUP,
     *I18N,
+    *GERMAN_SERVER_STRINGS,
     *I18N_AUDIT,
     *AUDIT_SUITES,
 ]

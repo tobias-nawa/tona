@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// One search field for everything (Ctrl+K): notes and chats now, sources and code later. Hits show while typing, a few
+// One search field for everything (Ctrl+K): notes, chats, documents, sources, todos and code. Hits show while typing, a few
 // per group; Enter opens the first one. The server answers from its index, so a hit is never older than the last save.
 import { api } from "./api.js";
 import { isApplePlatform } from "./chat-actions.js";
@@ -14,6 +14,7 @@ const GROUPS = [
   ["chat", "nav.chats", "Chats"],
   ["document", "nav.documents", "Documents"],
   ["source", "nav.sources", "Sources"],
+  ["todo", "nav.todos", "Todos"],
   ["code", "search.group_code", "Code"],
 ];
 const DEBOUNCE_MS = 150;

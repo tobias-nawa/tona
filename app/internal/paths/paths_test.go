@@ -151,14 +151,53 @@ func TestResolveDataDirCrossOS(t *testing.T) {
 	}
 }
 
-func TestResolveConfigDirAndConfigPath(t *testing.T) {
-	if got := ResolveConfigDir(Env{UserConfigDir: "/cfg"}); got != filepath.Join("/cfg", "tona") {
-		t.Fatalf("ResolveConfigDir = %q", got)
+func TestResolveConfigDirIsTheFolderOfTheInstaller(t *testing.T) {
+	cases := []struct {
+		name string
+		env  Env
+		want string
+	}{
+		{"linux ignores XDG_CONFIG_HOME", Env{GOOS: "linux", Home: "/home/u", XDGConfigHome: "/x", UserConfigDir: "/x"}, "/home/u/.config/tona"},
+		{"macos is not Application Support", Env{GOOS: "darwin", Home: "/Users/u", UserConfigDir: "/Users/u/Library/Application Support"}, "/Users/u/.config/tona"},
+		{"windows", Env{GOOS: "windows", LocalAppData: `/L`, UserConfigDir: "/A"}, filepath.Join("/L", "tona", "config")},
+		{"no home", Env{GOOS: "linux", UserConfigDir: "/cfg"}, filepath.Join("/cfg", "tona")},
+		{"nothing", Env{}, filepath.Join(".", "tona")},
 	}
-	if got := ResolveConfigDir(Env{}); got != filepath.Join(".", "tona") {
-		t.Fatalf("ResolveConfigDir(empty) = %q", got)
+	for _, c := range cases {
+		if got := ResolveConfigDir(c.env); got != filepath.FromSlash(c.want) {
+			t.Errorf("%s: ResolveConfigDir = %q, want %q", c.name, got, c.want)
+		}
 	}
-	if got, want := ConfigPath("app-token"), filepath.Join(ConfigDir(), "app-token"); got != want {
+}
+
+// A token that an earlier version wrote below XDG_CONFIG_HOME moves into the folder of the installer, once.
+func TestConfigPathAdoptsATokenFromTheLegacyFolder(t *testing.T) {
+	home, xdg := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	legacy := filepath.Join(xdg, "tona", "app-token")
+	if err := os.MkdirAll(filepath.Dir(legacy), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacy, []byte("old-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(home, ".config", "tona", "app-token")
+	if got := ConfigPath("app-token"); got != want {
 		t.Fatalf("ConfigPath = %q, want %q", got, want)
+	}
+	if b, err := os.ReadFile(want); err != nil || string(b) != "old-token" {
+		t.Fatalf("token not adopted: %q, %v", b, err)
+	}
+	if _, err := os.Stat(legacy); err == nil {
+		t.Fatal("the legacy file stays behind")
+	}
+	// A token in the new folder is never overwritten by a stale one.
+	if err := os.WriteFile(legacy, []byte("stale"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ConfigPath("app-token")
+	if b, _ := os.ReadFile(want); string(b) != "old-token" {
+		t.Fatalf("the new token was replaced: %q", b)
 	}
 }

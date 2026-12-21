@@ -14,7 +14,7 @@ import { Documents } from "./documents.js";
 import { EngineControl } from "./engine.js";
 import { KnowledgeGraph } from "./graph.js";
 import { initI18n, t } from "./i18n.js";
-import { ChatList } from "./list.js";
+import { ChatList, displayTitle } from "./list.js";
 import { Notes } from "./notes.js";
 import { showOnboarding } from "./onboarding.js";
 import { createRouter } from "./router.js";
@@ -33,7 +33,7 @@ import { UpdateBanner } from "./update-banner.js";
 import { UrlRoute } from "./url-route.js";
 
 const $ = (id) => document.getElementById(id);
-const KIND_TO_SECTION = { note: "notes", chat: "chats", document: "documents", source: "sources" };
+const KIND_TO_SECTION = { note: "notes", chat: "chats", document: "documents", source: "sources", todo: "todos" };
 const PAIRED_HIDDEN_NAV = [
   "scheduled-open", "knowledge-open", "scheduled-open-phone",
   "scheduled-open-notes", "scheduled-open-documents", "scheduled-open-sources",
@@ -231,9 +231,9 @@ function registerRoutes() {
     }
     router.pickTab("chats");
   });
-  router.register("todos", async () => {
+  router.register("todos", async ({ id } = {}) => {
     router.pickTab("todos");
-    await todos.show();
+    await (id ? todos.focusTodo(id) : todos.show());
   });
   router.register("notes", async ({ id, reload = false } = {}, seq) => {
     router.pickTab("notes");
@@ -307,9 +307,9 @@ function wireBusEvents() {
     announce("/api/chats");
     list.upsert(meta);
     if (meta.id === current) {
-      view.chatTitle = meta.title;
-      $("chat-title").textContent = meta.title;
-      canvas.setTitle(meta.title);
+      view.chatTitle = displayTitle(meta.title);
+      $("chat-title").textContent = view.chatTitle;
+      canvas.setTitle(view.chatTitle);
     }
   });
   router.on("chat:notice", (msg) => view.notice(msg));
@@ -347,7 +347,7 @@ async function ensureChat() {
     list.select(chat.id);
     view.show(chat, { preserveQueue: true });
     try {
-      canvas.apply(chat.id, chat.title, canvasState);
+      canvas.apply(chat.id, displayTitle(chat.title), canvasState);
     } catch (err) {
       canvas.notice(err?.message || String(err));
     }
@@ -380,7 +380,7 @@ async function openChat(id, isReload = false) {
     list.select(id);
     view.show(chat);
     try {
-      canvas.apply(id, chat.title, canvasState);
+      canvas.apply(id, displayTitle(chat.title), canvasState);
     } catch (err) {
       canvas.notice(err?.message || String(err));
     }
