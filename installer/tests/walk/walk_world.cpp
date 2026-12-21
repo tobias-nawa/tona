@@ -19,6 +19,23 @@ namespace {
 
 constexpr const char* kManifest = "/releases/latest/download/manifest.json";
 
+// The fake release carries a few bytes per file. The walk gives each file the size of a release program, so the log
+// reads like an install: a total in MB and a line per 5 % of the download.
+void pad_files(tona::test::FakeRelease& r) {
+    for (nlohmann::json& f : r.manifest["files"]) {
+        const std::string asset = f["asset"];
+        const auto it = r.assets.find(asset);
+        if (it == r.assets.end()) continue;
+        const std::string path = f["path"];
+        const size_t mb = path.starts_with("runtime/") ? 12 : path == "bin/tona" ? 4 : 24;
+        it->second.append(mb * 1'000'000 - it->second.size(), 'x');
+        update::Sha256 h;
+        h.update(it->second.data(), it->second.size());
+        const auto d = h.finish();
+        f["size"] = it->second.size(), f["sha256"] = update::to_hex(d.data(), d.size());
+    }
+}
+
 // A manifest that names the files of `platform` (the walker runs on every OS; the wizard asks for its own platform).
 // The host's files and those of `platform` swap places: on a macOS host the "other platform" file of make_release is
 // a Linux one, and renaming only the host's files would give Linux two bin/tona-server entries.
@@ -30,6 +47,7 @@ tona::test::FakeRelease for_platform(tona::test::FakeRelease r, const std::strin
         else if (f["platform"] == platform)
             f["platform"] = host;
     r.manifest["runtime_locks"] = {{platform, r.manifest["runtime_locks"][std::string(update::kPlatform)]}};
+    pad_files(r);
     r.sign(tona::test::main_key());
     return r;
 }
@@ -105,7 +123,7 @@ in::ReleaseSources World::sources(Net net, const fs::path& root, const std::stri
 in::CatalogEntry World::small_entry(const std::string& id) const {
     const in::CatalogEntry* real = in::find_entry(id);
     in::CatalogEntry e = *real;
-    const std::string body = small_body();
+    const std::string& body = small_body();
     update::Sha256 h;
     h.update(body.data(), body.size());
     const auto d = h.finish();

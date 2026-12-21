@@ -426,6 +426,10 @@ int run_ocr(const std::vector<std::string>& args, const Env& env, Io& io) {
         if (err == "help") return *io.out << command_usage("ocr"), kExitOk;
         return usage_error(*io.err, "ocr", err);
     }
+    // A missing file is the first thing to tell: its type matters only once it is there
+    std::error_code exists_ec;
+    if (!fs::is_regular_file(o.file, exists_ec))
+        return *io.err << "tona ocr: " << o.file << ": file not found or not readable\n", kExitFailed;
     const std::string mime = ocr_mime_for_path(o.file);
     if (mime.empty()) {
         *io.err << "tona ocr: unsupported file type '" << o.file

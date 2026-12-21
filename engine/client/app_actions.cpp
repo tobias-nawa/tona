@@ -194,6 +194,11 @@ void Center::do_restart() {
 
 void Center::do_update_key(const std::string& key) {
     ui_.message = top::update_key(updater_.get(), key == "r" ? 'r' : key[0], confirm_);
+    // A key changes what the updater reports (checks on, a check under way). The loop copies it only at the start of
+    // its next round, after the frame that follows the key: copy it now.
+    if (!updater_) return;
+    updater_->tick();
+    refresh_update();
 }
 
 void Center::look_for_agents() {

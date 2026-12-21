@@ -5,7 +5,9 @@
 Usage: tidy.py [--all] [--base REF] [--engine-db DIR] [--installer-db DIR] [-j N] [FILE...]
 Without FILE: the files changed against the merge base with REF (default origin/main, else main), including
 uncommitted and untracked ones. Findings in files that were not changed (headers a changed file includes) do not count.
-A changed header is linted through the sources that include it (it needs their context, e.g. the HIP macros).
+A changed header is linted through the sources that include it (it needs their context, e.g. the HIP macros), and
+findings in those sources count: a header change can make a finding there, such as a copy of a value that is now
+returned by reference.
 
 Needs a clang-tidy and a compile database. Linux: the ROCm toolchain's (it parses HIP). macOS: the wheel of
 tools/gates/requirements-tidy-macos.txt in work/venv-tidy (`just lint` sets it up), with the SDK from xcrun. The
@@ -401,7 +403,8 @@ def without_llamacpp_only(db: str, files: list[str]) -> list[str]:
     return [f for f in files if f not in gone]
 
 
-def run_group(tc: Toolchain, db: str, files: list[str], jobs: int, system: bool = False) -> str:
+def run_group(tc: Toolchain, db: str, files: list[str], jobs: int, system: bool = False) -> tuple[str, list[str]]:
+    """clang-tidy output of the group, and the sources it ran on (the includers of changed headers among them)."""
     if system:
         files = host_only(db, files)
     files = without_llamacpp_only(db, files)
@@ -420,7 +423,7 @@ def run_group(tc: Toolchain, db: str, files: list[str], jobs: int, system: bool 
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         results = list(pool.map(lambda h: tidy_header(tc, db, h, file_filter([h])), orphans))
     parts.extend(check_tidy_result(rc, out) for rc, out in results)
-    return "\n".join(parts)
+    return "\n".join(parts), sources
 
 
 def parse_args() -> argparse.Namespace:
@@ -471,7 +474,8 @@ def main() -> int:
     changed = {str(root / f) for f in files}
     findings: set[str] = set()
     for db, group in groups.items():
-        findings |= own_findings(run_group(tc, db, group, jobs, args.system), changed)
+        output, sources = run_group(tc, db, group, jobs, args.system)
+        findings |= own_findings(output, changed | {str(root / src) for src in sources})
     for line in sorted(findings):
         print(line, file=sys.stderr)
     if findings:

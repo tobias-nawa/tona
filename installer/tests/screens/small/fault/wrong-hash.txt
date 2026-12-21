@@ -5,8 +5,9 @@ command again; if it repeats, report it at
 https://github.com/tobias-nawa/tona/issues
 Settings left as they were.
 ✗  Download, verify and install the signed release
-   release 1.0.0 (sequence 7), 0 MB, signature and manifest verified
-   downloaded 0 of 0 MB
+   downloaded 20 of 40 MB
+   downloaded 22 of 40 MB
+   downloaded 24 of 40 MB
    Nothing installed: tona-server: hash does not match the manifest
 ·  Command tona in ~/.local/bin
 ·  API key
@@ -17,7 +18,6 @@ Settings left as they were.
 ·  Expert profile: Ornith 1.5 35B
 ·  Settings for the command tona
 ·  Write the service (no autostart: tona start)
-
 
 
 ────────────────────────────────────────────────────────────────────────────────
