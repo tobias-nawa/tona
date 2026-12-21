@@ -96,7 +96,11 @@ PRESSURE = {
 }  # fmt: skip
 STASH = {"stash", "cache", "checkpoint", "prompt"}
 # Files that affect tona-app tool calling: prompts/schemas, chat templates/parsers, and the eval harness/baseline
-APP_TOOLS_FILES = {"bench/agent/app_tools_eval.py", "bench/agent/app_tools_baseline.json"}
+APP_TOOLS_FILES = {
+    "bench/agent/app_tools_eval.py",
+    "bench/agent/app_tools_baseline.json",
+    "bench/agent/app_tools_launch.py",
+}
 APP_TOOLS_CHAT_PATH = re.compile(r"^engine/models/(?:[^/]+/)?chat/")
 
 RECIPES = {
