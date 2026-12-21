@@ -76,6 +76,10 @@ def lst(items: list[str]) -> str:
     return "{" + ",\n          ".join(items) + "}" if items else "{}"
 
 
+def word_errors(c: dict) -> str:
+    return lst([f"{{{lit(lang)}, {float(v)!r}}}" for lang, v in c.get("word_error_pct", {}).items()])
+
+
 def card(model_id: str, c: dict, size: int, languages: list[str], maker: str, spoken: list[str]) -> str:
     lic = c["license"]
     policy = lic.get("use_policy", {})
@@ -91,7 +95,8 @@ def card(model_id: str, c: dict, size: int, languages: list[str], maker: str, sp
         f"          {lit(policy.get('sha256', ''))}, {lit(policy.get('read', ''))}}}, {flag(c.get('listed', True))},\n"
         f"         {lst([lit(t) for t in c.get('tasks', [])])},\n"
         f"         {lst([lit(a) for a in c.get('aliases', [])])}, {lit(maker)},\n"
-        f"         {lst([lit(s) for s in spoken])}}}"
+        f"         {lst([lit(s) for s in spoken])},\n"
+        f"         {word_errors(c)}}}"
     )
 
 
@@ -128,7 +133,7 @@ def task(t: dict) -> str:
 def offer_row(o: dict) -> str:
     return (
         f"        {{{lit(o['task'])}, {lit(o['hw_class'])}, {lit(o['recommended'])}, {lit(o.get('alternative', ''))}, "
-        f"{text(o['reason'])}, {lit(o['source'])}}}"
+        f"{lit(o['source'])}}}"
     )
 
 

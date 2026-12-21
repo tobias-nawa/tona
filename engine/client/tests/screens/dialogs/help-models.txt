@@ -5,8 +5,8 @@
    Enter   switch                      (asks first)                                                                     
    d       download                                                                                                     
    x       remove                      (asks first)                                                                     
-   f t m   Filters: task, language, si…                                                                                 
-   / s h   Search, sort, hide too large                                                                                 
+   f t m   Task, language, size                                                                                         
+   / s     Search and sort                                                                                              
  Everywhere                                                                                                             
    ↑↓ j k  move                    Enter   main action of the page                                                      
    Esc ⌫   back                    Space   on and off                                                                   

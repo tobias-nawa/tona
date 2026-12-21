@@ -37,4 +37,4 @@
                                                                                                                         
                                                                                                                         
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- a agent  w switch model  u update  r restart  q close  ? help                                                          
+ a agent  w switch model  u update  r restart  x stop  l log  q close  ? help                                           

@@ -116,7 +116,16 @@ bool verify_and_mark(const fs::path& file, const fs::path& marked, const ModelFi
     const fs::path resolved = fs::canonical(file, ec);
     if (ec || fs::file_size(resolved, ec) != want.size) return false;
     out("  verifying SHA-256 of " + tot.label);
-    const auto step = [&](uint64_t n) { report_progress({Phase::Verify, tot.vf_base + n, tot.vf_total}); };
+    // A file of several GB takes minutes to hash: a line per 10% shows the log is alive (hashing runs at about
+    // 0.5 to 1 GB/s, so below 1 GB the whole check is over in seconds and one line is enough)
+    constexpr uint64_t kProgressLinesFrom = 1000ULL * 1000 * 1000;
+    int shown = 0;
+    const auto step = [&](uint64_t n) {
+        report_progress({Phase::Verify, tot.vf_base + n, tot.vf_total});
+        const int tenth = static_cast<int>(n * 10 / std::max<uint64_t>(want.size, 1));
+        if (want.size >= kProgressLinesFrom && tenth > shown && tenth < 10)
+            out(std::format("    {}0% of {} hashed", tenth, tot.label)), shown = tenth;
+    };
     if (sha256_of_file(resolved, step) != want.sha256) return false;
     tot.vf_base += want.size;
     const fs::path mark = mark_of(marked);

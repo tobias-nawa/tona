@@ -143,4 +143,29 @@ int run_models_get(std::vector<std::string> args, const Env& env, Services& svc,
     return kExitOk;
 }
 
+// tona models rm <model>: the same removal as x on the Models page, with the question and the size it frees
+int run_models_rm(std::vector<std::string> args, const Env&, Services& svc, Io& io) {
+    const bool yes = take_flag(args, "--yes");
+    if (args.size() != 1) return usage_error(*io.err, "models", "rm expects one model");
+    const std::string id = install::resolve_model(args[0]);
+    if (id.empty()) return *io.err << fill(tr("use_unknown"), args[0]) << "\n", kExitUsage;
+    const Offer offer = svc.offer();
+    const ModelCard& card = *offer.find(id);
+    const std::vector<install::ModelInfo> catalog = svc.catalog();
+    if (!installed(catalog, id, "")) return *io.out << fill(tr("rm_absent"), card.name) << "\n", kExitOk;
+    if (id == model_id_of_file(catalog, svc.status().model_file))
+        return *io.err << tr("msg_cannot_remove") << "\n", kExitFailed;
+    if (!yes) {
+        if (!io.ask) return *io.err << tr("rm_need_yes") << "\n", kExitNeedsConfirm;
+        if (!io.ask(fill(tr("rm_ask"), card.name, fdec(card.size_gb)))) {
+            *io.err << tr("use_cancelled") << "\n";
+            return kExitNeedsConfirm;
+        }
+    }
+    const std::string err = svc.control->remove(id);
+    if (!err.empty()) return *io.err << "tona models rm: " << err << "\n", kExitFailed;
+    *io.out << fill(tr("rm_done"), card.name, fdec(card.size_gb)) << "\n";
+    return kExitOk;
+}
+
 }  // namespace tona::client

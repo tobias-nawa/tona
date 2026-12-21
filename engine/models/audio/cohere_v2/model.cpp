@@ -260,11 +260,11 @@ CohereEncBlockWeights load_enc_block(const Gguf& g, int idx, const CohereHparams
     b.conv_pw1 = req_lin(g, p + "conv.pointwise1.weight", d, 2 * d);
     b.conv_pw1_b = req_f32(g, p + "conv.pointwise1.bias", 2 * d);
     b.conv_dw_w = req_f32(g, p + "conv.depthwise.weight", d * ck);
-    b.conv_dw_w_packed = ops::pack_dw_conv1d_kc(b.conv_dw_w, hp.enc_d_model, hp.conv_kernel);
+    b.conv_dw_w_packed = cpu::ops::pack_dw_conv1d_kc(b.conv_dw_w, hp.enc_d_model, hp.conv_kernel);
     b.conv_dw_b = req_f32(g, p + "conv.depthwise.bias", d);
-    b.conv_bn = ops::fold_batch_norm_1d(req_f32(g, p + "conv.bn.weight", d), req_f32(g, p + "conv.bn.bias", d),
-                                        req_f32(g, p + "conv.bn.running_mean", d),
-                                        req_f32(g, p + "conv.bn.running_var", d), hp.enc_d_model, hp.conv_bn_eps);
+    b.conv_bn = cpu::ops::fold_batch_norm_1d(req_f32(g, p + "conv.bn.weight", d), req_f32(g, p + "conv.bn.bias", d),
+                                             req_f32(g, p + "conv.bn.running_mean", d),
+                                             req_f32(g, p + "conv.bn.running_var", d), hp.enc_d_model, hp.conv_bn_eps);
     b.conv_pw2 = req_lin(g, p + "conv.pointwise2.weight", d, d);
     b.conv_pw2_b = req_f32(g, p + "conv.pointwise2.bias", d);
 
@@ -327,14 +327,14 @@ void load_timestamp_weights(const Gguf& g, const CohereHparams& hp, CohereWeight
         w.bnd_subframe_emb = req_f32(g, "ts.boundary.subframe_emb", h * sub);
         w.bnd_mel_proj_w = req_f32(g, "ts.boundary.mel_proj.weight", h * static_cast<uint64_t>(hp.n_mels) * mk);
         w.bnd_mel_proj_w_packed =
-            ops::pack_conv1d_okc(w.bnd_mel_proj_w, hp.ts_boundary_hidden, hp.n_mels, hp.ts_boundary_mel_kernel);
+            cpu::ops::pack_conv1d_okc(w.bnd_mel_proj_w, hp.ts_boundary_hidden, hp.n_mels, hp.ts_boundary_mel_kernel);
         w.bnd_mel_proj_b = req_f32(g, "ts.boundary.mel_proj.bias", h);
         for (size_t i = 0; i < hp.ts_boundary_dilations.size(); ++i) {
             const std::string p = "ts.boundary.blocks." + std::to_string(i) + ".";
             const float* cw = req_f32(g, p + "conv.weight", h * h * bk);
             w.bnd_blocks.push_back(CohereBoundaryBlockWeights{
                 req_f32(g, p + "norm.weight", h), req_f32(g, p + "norm.bias", h), cw,
-                ops::pack_conv1d_okc(cw, hp.ts_boundary_hidden, hp.ts_boundary_hidden, hp.ts_boundary_kernel),
+                cpu::ops::pack_conv1d_okc(cw, hp.ts_boundary_hidden, hp.ts_boundary_hidden, hp.ts_boundary_kernel),
                 req_f32(g, p + "conv.bias", h), req_f32(g, p + "pw.weight", h * h), req_f32(g, p + "pw.bias", h)});
         }
         w.bnd_cls_w = req_f32(g, "ts.boundary.classifier.weight", h * 2);
@@ -347,18 +347,18 @@ CohereWeights load_weights(const Gguf& g, const CohereHparams& hp) {
     const auto c = static_cast<uint64_t>(hp.subsampling_channels);
     const auto ed = static_cast<uint64_t>(hp.enc_d_model);
     const auto dd = static_cast<uint64_t>(hp.dec_d_model);
-    const int f3 = ops::conv_s2_out_dim(ops::conv_s2_out_dim(ops::conv_s2_out_dim(hp.n_mels)));
+    const int f3 = cpu::ops::conv_s2_out_dim(cpu::ops::conv_s2_out_dim(cpu::ops::conv_s2_out_dim(hp.n_mels)));
     const auto flat_d = c * static_cast<uint64_t>(f3);
     w.sub_conv0_w = req_f32(g, "enc.pre_encode.conv.0.weight", 9 * c);
-    w.sub_conv0_w_packed = ops::pack_conv2d_c1_3x3(w.sub_conv0_w, hp.subsampling_channels);
+    w.sub_conv0_w_packed = cpu::ops::pack_conv2d_c1_3x3(w.sub_conv0_w, hp.subsampling_channels);
     w.sub_conv0_b = req_f32(g, "enc.pre_encode.conv.0.bias", c);
     w.sub_conv2_w = req_f32(g, "enc.pre_encode.conv.2.weight", 9 * c);
-    w.sub_conv2_w_packed = ops::pack_dw_conv2d_3x3(w.sub_conv2_w, hp.subsampling_channels);
+    w.sub_conv2_w_packed = cpu::ops::pack_dw_conv2d_3x3(w.sub_conv2_w, hp.subsampling_channels);
     w.sub_conv2_b = req_f32(g, "enc.pre_encode.conv.2.bias", c);
     w.sub_conv3_w = req_f32(g, "enc.pre_encode.conv.3.weight", c * c);
     w.sub_conv3_b = req_f32(g, "enc.pre_encode.conv.3.bias", c);
     w.sub_conv5_w = req_f32(g, "enc.pre_encode.conv.5.weight", 9 * c);
-    w.sub_conv5_w_packed = ops::pack_dw_conv2d_3x3(w.sub_conv5_w, hp.subsampling_channels);
+    w.sub_conv5_w_packed = cpu::ops::pack_dw_conv2d_3x3(w.sub_conv5_w, hp.subsampling_channels);
     w.sub_conv5_b = req_f32(g, "enc.pre_encode.conv.5.bias", c);
     w.sub_conv6_w = req_f32(g, "enc.pre_encode.conv.6.weight", c * c);
     w.sub_conv6_b = req_f32(g, "enc.pre_encode.conv.6.bias", c);

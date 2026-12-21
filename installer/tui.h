@@ -168,6 +168,7 @@ private:
     ftxui::Element keys_element();
     int page_keys() const;
     int policy_keys() const;
+    int key_line(View v) const;
     int details_top_ = 0;  // rows of the details page scrolled off the top
 
     // Step 1 and hardware pages (tui_pages.cpp)
@@ -179,6 +180,7 @@ private:
     ftxui::Element tasks_body();
     ftxui::Elements plan_rows() const;
     ftxui::Element plan_body() const;
+    std::vector<std::string> speed_lines(const offer::ModelCard& c) const;
     ftxui::Elements details_rows() const;
     int details_overflow() const;
     ftxui::Element details_body() const;
@@ -208,6 +210,7 @@ private:
     double planned_ram() const;
     void change_option_row(int dir);
     int advanced_rows() const;
+    Limits limits_now() const { return st_.module ? st_.module->limits_for(st_.settings.model) : Limits{}; }
 
     // Step 2 (Recommended for you) and states (tui_states.cpp)
     ftxui::Element review_body();
@@ -306,7 +309,7 @@ private:
     bool key_finish(const ftxui::Event& e);
     void apply_finish();
 
-    enum class FinishKind { Path, Launcher, Updates };
+    enum class FinishKind { Path, Launcher, Phone, Updates };
     struct FinishRow {
         std::string label, note;
         bool on = true;

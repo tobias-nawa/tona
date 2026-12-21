@@ -70,21 +70,21 @@ void test_linux_setup_enables_and_starts_tona_agent() {
     const ScopedEnv path_guard("PATH", bin.string() + (cur_path ? std::string(":") + cur_path : ""));
     const ScopedEnv dbus_guard("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
 
-    // Default setup (s.service == false): tona-server not enabled, tona-agent enabled and started.
+    // Default setup (s.service == false): tona-server not enabled; tona-agent is not the unit step's to enable
     EXPECT(in::install_systemd_unit(root.string(), units.string(), false, {}) == 0);
     std::string calls = in::read_file(log.string());
     EXPECT(fs::exists(units / "tona-server.service") && fs::exists(units / "tona-agent.service"));
     EXPECT(calls.contains("daemon-reload"));
     EXPECT(!calls.contains("enable --now tona-server"));
-    EXPECT(calls.contains("enable --now tona-agent"));
+    EXPECT(!calls.contains("tona-agent"));
 
-    // Explicit --autostart (s.service == true): both tona-server and tona-agent enabled and started.
+    // Explicit --autostart (s.service == true): tona-server enabled and started, tona-agent still left to its row
     fs::remove(log);
     EXPECT(in::install_systemd_unit(root.string(), units.string(), true, {}) == 0);
     calls = in::read_file(log.string());
     EXPECT(calls.contains("daemon-reload"));
     EXPECT(calls.contains("enable --now tona-server"));
-    EXPECT(calls.contains("enable --now tona-agent"));
+    EXPECT(!calls.contains("tona-agent"));
 }
 #endif
 

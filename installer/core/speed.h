@@ -25,6 +25,7 @@ struct Machine {
     double drive_gbs = 0;  // GB/s the drive serves experts at (0: unknown)
     // Behavior of the engine the bandwidths do not show, measured on the anchor's backend (1: none)
     double decode_factor = 1, prefill_factor = 1;
+    double short_gb = 0;  // GB of the dense weights that do not fit GPU memory: read from RAM for every token
 };
 
 // Bytes of a model, from its parameter counts and file size (the derivation sits next to each table)

@@ -32,7 +32,8 @@ struct FakeControl : Control {
         if (signal_during_download) std::raise(signal_during_download);
         return download_error;
     }
-    std::string remove(const std::string& id) override { return calls.push_back("remove " + id), ""; }
+    std::string remove_error;  // what the next removal returns
+    std::string remove(const std::string& id) override { return calls.push_back("remove " + id), remove_error; }
 };
 
 struct Rig {

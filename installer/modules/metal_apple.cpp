@@ -173,9 +173,12 @@ public:
             return e;
         }
         const bool same_class = h.cpu == ANCHOR_CHIP && h.ram_total >= kAnchorRamGb * GB;
-        const Machine m = machine_of(h, s, a->fixed_gb);
-        project(anchor_of(*a), m, a->traffic, same_class, e);
-        project_load(anchor_of(*a), m, a->traffic, {s.seqs, static_cast<double>(s.ctx)}, e);
+        // The headline is the rate of the measured start (one agent, 32K); only the rate under the settings takes the
+        // room that more agents or a longer context hold
+        Settings measured = s;
+        measured.ctx = 32768, measured.seqs = 1;
+        project(anchor_of(*a), machine_of(h, measured, a->fixed_gb), a->traffic, same_class, e);
+        project_load(anchor_of(*a), machine_of(h, s, a->fixed_gb), a->traffic, {s.seqs, static_cast<double>(s.ctx)}, e);
         return e;
     }
 
