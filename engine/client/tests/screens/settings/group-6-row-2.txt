@@ -3,7 +3,7 @@
    Memory, priority │ Thinking (default) ( ) short  (•) medium  ( ) long                                                
    Conversations    │ Drafter            ( ) MTP  ( ) DFlash  (•) none                                                  
    Access           │    Drafts tokens ahead, which makes writing faster.                                               
-   Start, updates   │ Chat states        ◀ 16 GB ▶                                                                      
+   Closing          │ Chat states        ◀ 16 GB ▶                                                                      
    Power            │                                                                                                   
  ▸ More (experts)   │                                                                                                   
                     │                                                                                                   

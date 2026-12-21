@@ -3,7 +3,7 @@
  ▸ Memory, priority │ Use                (•) I work on it  ( ) server                                                   
    Conversations    │ When it is tight   ( ) work  (•) balanced  ( ) Tona                                               
    Access           │    Who gets memory when both need it. Controls VRAM                                               
-   Start, updates   │    reserve, elastic shrink and preemption.                                                        
+   Closing          │    reserve, elastic shrink and preemption.                                                        
    Power            │ Main memory        ◀ 48 GB ▶                                                                      
    More (experts)   │ Graphics memory    ◀ 14 GB ▶                                                                      
                     │                                                                                                   

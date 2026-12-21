@@ -209,7 +209,7 @@ Lines view_help(const UiState& s, int) {
         row2("↑↓", tr("k_row"), "←→", tr("k_change"), 28);
         row2("Tab", tr("k_group"), "s", tr("k_save"), 28);
         row2("z", tr("k_recommended"), "r", tr("help_restart") + asks, 28);
-        row("w", tr("k_switch"));
+        row2("w", tr("k_switch"), "0-9", tr("k_type_number"), 28);
     }
     out.push_back(section_row(tr("help_everywhere")));
     // Two entries per row so that the page fits 80 x 24

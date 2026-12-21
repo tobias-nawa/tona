@@ -62,7 +62,9 @@ std::string win_key_event_to_bytes(const WinKeyEvent& ev, uint16_t& high_surroga
 enum class Modal { None, Help, Close, Confirm, Policy };
 
 // What a Confirm dialog asks for
-enum class Ask { None, SwitchModel, Restart, Update, Remove, StopServer, Download };
+// Recommendation: the five values of key z, before they are filled in. LeaveSettings: a key that leaves the page while
+// the settings are not saved.
+enum class Ask { None, SwitchModel, Restart, Update, Remove, StopServer, Download, Recommendation, LeaveSettings };
 
 enum class ActionKind {
     None,
@@ -120,6 +122,9 @@ struct SettingsForm {
     size_t group = 0;
     size_t row = 0;
     bool dirty = false;  // changed and not written yet
+    // A number being typed (port, limits): digits start it, Enter sets it, Esc drops it
+    bool editing = false;
+    std::string edit;
     // What this session did with the file: nothing, saved (the server still runs the old values), or saved and applied
     // by a restart. The page says "saved" only for the middle state.
     enum class Saved { Not, Saved, Applied } saved = Saved::Not;
@@ -190,6 +195,8 @@ struct UiState {
     Tab tab = Tab::Start;
     Modal modal = Modal::None;
     Ask ask = Ask::None;
+    Key pending_key;                // LeaveSettings: the key that was held back, played again once it is settled
+    Recommendation recommendation;  // Recommendation: what key z proposes, for "Enter" to fill in
     int modal_cursor = 0;
     int policy_scroll = 0;  // first line shown in the use-policy dialog
     int project_view = 0;   // 0 all, else projects[project_view - 1]
