@@ -1,4 +1,4 @@
- tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
+ tona   1 Start  2 Models  3 Settings                                              ● running · Qwen3.8 Flash Next Coder 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  ▸ Memory, priority │ Use                ( ) I work on it  (•) server                                                   
    Conversations    │    I work on it leaves memory for your other programs,                                            
@@ -31,8 +31,8 @@
                     │                                                                                                   
                     │                                                                                                   
                     │                                                                                                   
+                    │                                                                                                   
                                                                                                                         
- API key: abcd...wxyz  [v] show                                                                                         
  not saved (key s)  Applies after a restart. Now: key r, asks first.                                                    
  Command: tona config set use server                                                                                    
                                                                                                                         

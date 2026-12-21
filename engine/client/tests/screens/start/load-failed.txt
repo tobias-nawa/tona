@@ -1,4 +1,4 @@
- tona   1 Start  2 Models  3 Agents  4 Settings                                                           ● load failed 
+ tona   1 Start  2 Models  3 Settings                                                                     ● load failed 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  Load failed: not enough memory for the model                                                                           
  Try a smaller model (key 2) or read the log (key l).                                                                   
@@ -37,4 +37,4 @@
                                                                                                                         
                                                                                                                         
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- a agent  w switch model  u update  r restart  x stop  l log  q close  ? help                                           
+ w switch model  u update  r restart  x stop  l log  q close  ? help                                                    

@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// The Models, Agents and Settings pages: the list and its filters, search and sort, the messages of Enter, the four
-// agents and their fields, and every group of the settings
+// The Models and Settings pages: the list and its filters, search and sort, the messages of Enter, and every group of
+// the settings
 #include <string>
 
 #include "client/tests/walk/walk_screens.h"
@@ -72,38 +72,9 @@ UiState audio(const World& w, const std::string& keys = "") {
     return s;
 }
 
-UiState agents(const World& w, const std::string& keys = "") {
-    UiState s = w.running();
-    press(s, "3");
-    press(s, keys);
-    return s;
-}
-
-// Two models on the disk where the loaded one is weaker in a language the other is strong in: the page suggests the
-// switch. Any such pair of the offer will do.
-// Puts the pair on the disk with `a` loaded and the languages set; true when the page then suggests the switch.
-bool try_pair(UiState& s, const ModelCard& a, const ModelCard& b, const std::string& language) {
-    for (install::ModelInfo& m : s.catalog) m.present = m.id == a.id || m.id == b.id;
-    for (const install::ModelInfo& m : s.catalog)
-        if (m.id == a.id) s.loaded_id = a.id, s.server.model_file = m.first_file;
-    s.languages = {{language, 0.9}};
-    return suggest_model(s) != nullptr;
-}
-
-UiState agents_with_suggestion(const World& w) {
-    UiState s = agents(w);
-    for (const ModelCard& a : s.offer.cards)
-        for (const ModelCard& b : s.offer.cards)
-            for (const std::string& language : b.strong) {
-                if (a.id.empty() || b.id.empty() || a.id == b.id || card_strong_in(a, language)) continue;
-                if (try_pair(s, a, b, language)) return s;
-            }
-    return s;
-}
-
 UiState settings(const World& w, size_t group, const std::string& keys = "") {
     UiState s = w.running();
-    press(s, "4");
+    press(s, "3");
     for (size_t i = 0; i < group; i++) press(s, kTab);
     press(s, keys);
     return s;
@@ -153,65 +124,6 @@ std::vector<Screen> models_screens() {
     };
 }
 
-std::vector<Screen> agents_screens() {
-    return {
-        {"agents/claude", [](const World& w) { return agents(w); }},
-        {"agents/junie", [](const World& w) { return agents(w, kRight); }},
-        {"agents/opencode", [](const World& w) { return agents(w, std::string(kRight) + kRight); }},
-        {"agents/pi", [](const World& w) { return agents(w, std::string(kRight) + kRight + kRight); }},
-        {"agents/not-installed",
-         [](const World& w) {
-             UiState s = w.running();
-             s.agents.installed = {true, false, true, true};
-             press(s, "3");
-             press(s, kRight);
-             return s;
-         }},
-        {"agents/not-installed-enter",
-         [](const World& w) {
-             UiState s = w.running();
-             s.agents.installed = {true, false, true, true};
-             press(s, "3");
-             press(s, std::string(kRight) + kEnter);
-             return s;
-         }},
-        {"agents/project-field", [](const World& w) { return agents(w, kTab); }},
-        {"agents/project-typed", [](const World& w) { return agents(w, std::string(kTab) + "/code/x"); }},
-        {"agents/project-empty",
-         [](const World& w) {
-             UiState s = agents(w, kTab);
-             s.agents.project.clear();
-             return s;
-         }},
-        {"agents/model-field", [](const World& w) { return agents(w, std::string(kTab) + kTab); }},
-        {"agents/tools-field", [](const World& w) { return agents(w, std::string(kTab) + kTab + kTab); }},
-        {"agents/tools-lean", [](const World& w) { return agents(w, std::string(kTab) + kTab + kTab + " "); }},
-        {"agents/effort-high",
-         [](const World& w) { return agents(w, std::string(kTab) + kTab + kTab + kTab + kRight); }},
-        {"agents/suggestion", [](const World& w) { return agents_with_suggestion(w); }},
-        {"agents/no-model",
-         [](const World& w) {
-             UiState s = w.down("");
-             press(s, "3");
-             return s;
-         }},
-        {"agents/key-shown", [](const World& w) { return agents(w, "v"); }},
-        {"agents/idle",
-         [](const World& w) {
-             UiState s = w.running("status-idle.json");
-             press(s, "3");
-             return s;
-         }},
-        {"agents/remote",
-         [](const World& w) {
-             UiState s = w.running();
-             s.local = false;
-             press(s, "3");
-             return s;
-         }},
-    };
-}
-
 std::vector<Screen> settings_screens() {
     std::vector<Screen> out;
     for (size_t g = 0; g < setting_groups().size(); g++) {
@@ -237,11 +149,11 @@ std::vector<Screen> settings_screens() {
                          s.config.s.ram_gb = 0, s.config.s.vram_gb = 0;
                          return s;
                      });
-    out.emplace_back("settings/key-shown", [](const World& w) { return settings(w, 0, "v"); });
+    out.emplace_back("settings/key-shown", [](const World& w) { return settings(w, 2, "v"); });
     out.emplace_back("settings/remote", [](const World& w) {
         UiState s = w.running();
         s.local = false;
-        press(s, "4");
+        press(s, "3");
         return s;
     });
     return out;
@@ -251,7 +163,7 @@ std::vector<Screen> settings_screens() {
 
 std::vector<Screen> page_screens() {
     std::vector<Screen> out;
-    for (auto part : {models_screens(), agents_screens(), settings_screens()})
+    for (auto part : {models_screens(), settings_screens()})
         for (Screen& screen : part) out.push_back(std::move(screen));
     return out;
 }

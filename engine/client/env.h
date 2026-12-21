@@ -35,7 +35,7 @@ struct Env {
     std::string conf;         // tona.conf
     std::string models_dir;
     std::string cache_dir;     // release prompt cache folder (empty: <root>/prompt-cache)
-    std::string state_dir;     // launch history and the client's own preferences
+    std::string state_dir;     // server pid and log, running port, agent files
     std::string config_error;  // release: a saved setting that was refused (the default is used instead)
     int port = tona::kDefaultPort;
 
@@ -44,7 +44,8 @@ struct Env {
     bool background() const { return macos || windows || no_systemd; }
     std::string url() const;  // http://127.0.0.1:<port>
     install::Target target() const;
-    // The program the Agents page runs for an agent: this program, in a release by the link that follows updates
+    // The program the centre runs after it closes (the installer): this program, in a release by the link that follows
+    // updates
     std::string launcher() const;
     std::string server_log() const;  // macOS: where the background server writes
     std::string server_pid() const;  // macOS: pid of the server that `tona start` started

@@ -1,4 +1,4 @@
- tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
+ tona   1 Start  2 Models  3 Settings                                              ● running · Qwen3.8 Flash Next Coder 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  Help · page Models                                                                                                     
  On this page                                                                                                           
@@ -10,7 +10,7 @@
  Everywhere                                                                                                             
    ↑↓ j k  move                    Enter   main action of the page                                                      
    Esc ⌫   back                    Space   on and off                                                                   
-   1-4     switch page             Tab     next form field                                                              
+   1-3     switch page             Tab     next form field                                                              
    ?       this help               q       close the center                                                             
  Words                                                                                                                  
    Token       word part, about ¾ of a word                                                                             

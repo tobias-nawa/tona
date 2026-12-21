@@ -132,23 +132,10 @@ void test_models_page() {
     dump("models", lines);
 }
 
-void test_agents_and_settings_pages() {
+void test_settings_page() {
     UiState s = state("status-decode.json");
-    s.tab = Tab::Agents;
-    Lines lines = render(s);
-    expect_fits(lines, 80, 24);
-    std::string t = plain(lines);
-    EXPECT(has(t, "(•) Claude Code") && has(t, "found: Rust 81%, Shell 12%"));
-    EXPECT(has(t, "Suggestion: Ornith suits Rust better.") && has(t, "key w"));
-    EXPECT(has(t, "Command: tona claude ~/projects/sensor-daemon"));
-    EXPECT(!has(t, "Tona never switches") && !has(t, "Enter starts."));
-    EXPECT(has(t, "A switch would cut the 2 running conversations."));
-    EXPECT(has(t, "Started recently") && has(t, "17 min ago"));
-    s.agents.field = AgentForm::Project;
-    expect_fits(render(s), 80, 24);
-    s.agents.project.clear();
-    expect_fits(render(s), 80, 24);
-    dump("agents", lines);
+    Lines lines;
+    std::string t;
     s.tab = Tab::Settings;
     s.config.s.ram_gb = 40;
     lines = render(s);
@@ -332,7 +319,7 @@ void test_no_color() {
     std::string t = plain(start);
     EXPECT(has(t, "● running · Ornith") && has(t, "2,897 tok/s") && has(t, "14.2 / 16 GB"));
     EXPECT(has(t, "tona 22 · other 14 · free 28 GB"));
-    for (Tab tab : {Tab::Start, Tab::Models, Tab::Agents, Tab::Settings}) {
+    for (Tab tab : {Tab::Start, Tab::Models, Tab::Settings}) {
         s.tab = tab;
         for (Modal modal : {Modal::None, Modal::Help, Modal::Close}) {
             s.modal = modal;
@@ -436,31 +423,21 @@ void test_start_page_kv_pool_and_parked() {
            has(t, "46 MB VRAM · 274 MB RAM") && has(t, "2 cold · 1 parked"));
 }
 
-void test_direct_api_and_pi_selector() {
+void test_direct_api_in_settings_access() {
     UiState s = state("status-decode.json");
-    s.tab = Tab::Agents;
+    s.tab = Tab::Settings;
     s.api_url = "http://127.0.0.1:8662";
     s.api_key = "abcd11112222wxyz";
     s.config.s.api_key = true;
+    EXPECT(!has(plain(render(s)), "Direct API"));  // only the group Access lists it
+    s.settings.group = 2;
+    EXPECT(setting_groups()[2] == "group_access");
     const std::string masked = plain(render(s));
-    EXPECT(has(masked, "( ) Pi") && has(masked, "Direct API") && has(masked, "http://127.0.0.1:8662/v1") &&
-           has(masked, "abcd...wxyz  [v] show") && !has(masked, "abcd11112222wxyz"));
+    EXPECT(has(masked, "Direct API") && has(masked, "OpenAI") && has(masked, "http://127.0.0.1:8662/v1") &&
+           has(masked, "Anthropic") && has(masked, "abcd...wxyz  [v] show") && !has(masked, "abcd11112222wxyz"));
     handle_key(s, {KeyCode::Char, 'v'});
     EXPECT(s.show_api_key && has(plain(render(s)), "abcd11112222wxyz  [v] hide"));
-    s.agents.field = AgentForm::Agent;
-    handle_key(s, {KeyCode::Right, 0});  // Junie
-    const std::string junie = plain(render(s));
-    EXPECT(!has(junie, "Tools") && !has(junie, "Thinking"));
-    handle_key(s, {KeyCode::Right, 0});  // OpenCode
-    const std::string opencode = plain(render(s));
-    EXPECT(has(opencode, "external skills") && !has(opencode, "Thinking"));
-    handle_key(s, {KeyCode::Right, 0});  // Pi
-    const std::string pi = plain(render(s));
-    EXPECT(agent_name(s.agents.agent) == "pi" && has(agent_command(s), "tona pi") && !has(pi, "Tools") &&
-           has(pi, "Thinking"));
-    // [v] toggles hide on Settings too, plus off/empty/short key states
-    s.tab = Tab::Settings;
-    EXPECT(has(plain(render(s)), "abcd11112222wxyz  [v] hide"));
+    // the toggle hides it again; then the off, empty and short key states
     handle_key(s, {KeyCode::Char, 'v'});
     EXPECT(!s.show_api_key && has(plain(render(s)), "abcd...wxyz  [v] show"));
     s.api_key = "short";
@@ -486,8 +463,8 @@ int main(int argc, char** argv) {
         test_start_page_memory_without_vram();
         test_start_variants();
         test_models_page();
-        test_agents_and_settings_pages();
-        test_direct_api_and_pi_selector();
+        test_settings_page();
+        test_direct_api_in_settings_access();
         test_states();
         test_dialogs();
         test_policy_dialog();

@@ -3,7 +3,6 @@
 // The keys of each page of the control centre
 #include <algorithm>
 
-#include "client/agents/agent.h"
 #include "client/views/keys_internal.h"
 #include "client/views/text.h"
 #include "core/catalog.h"
@@ -75,7 +74,6 @@ bool start_running(UiState& s, Key key, Action& out) {
         if (!s.local) return s.message = tr("msg_remote_readonly"), true;
         return start_local_key(s, key.ch, out);
     }
-    if (key.ch == 'a') return s.tab = Tab::Agents, true;
     if (key.ch == 'l') return out = act(ActionKind::ToggleLog), true;
     if (key.ch == 'p') return s.project_view = (s.project_view + 1) % ((int)s.projects.size() + 1), true;
     return false;
@@ -190,45 +188,6 @@ bool handle_models(UiState& s, Key key, Action& out) {
     return models_list_key(s, key);
 }
 
-// Agents
-
-bool agent_field_visible(const AgentForm& f, int field) {
-    if (field == AgentForm::Tools) return agent_supports_tools(f.agent);
-    if (field == AgentForm::Effort) return agent_supports_effort(f.agent);
-    return true;
-}
-
-// Tab and the arrows between the visible fields; the value of the field changes with left, right and Space
-bool agents_move_field(AgentForm& f, Key key) {
-    const bool next = key.code == KeyCode::Tab || key.code == KeyCode::Down || is_char(key, 'j');
-    const bool prev = key.code == KeyCode::BackTab || key.code == KeyCode::Up || is_char(key, 'k');
-    if (!next && !prev) return false;
-    const int delta = next ? 1 : AgentForm::FieldCount - 1;
-    do {
-        f.field = (f.field + delta) % AgentForm::FieldCount;
-    } while (!agent_field_visible(f, f.field));
-    return true;
-}
-
-bool agents_change_value(AgentForm& f, Key key) {
-    const int step = key.code == KeyCode::Right ? 1 : key.code == KeyCode::Left ? -1 : 0;
-    const bool space = is_char(key, ' ');
-    if (f.field == AgentForm::Agent) f.agent = std::clamp(f.agent + step, 0, 3);
-    if (f.field == AgentForm::Effort && agent_supports_effort(f.agent)) f.effort = std::clamp(f.effort + step, 0, 2);
-    if (f.field == AgentForm::Tools && agent_supports_tools(f.agent) && (step || space)) f.all_tools = !f.all_tools;
-    return step != 0 || space;
-}
-
-bool handle_agents(UiState& s, Key key, Action& out) {
-    if (is_char(key, 'v')) return s.show_api_key = !s.show_api_key, true;
-    if (agents_move_field(s.agents, key)) return true;
-    if (key.code == KeyCode::Enter) {
-        if (agent_is_installed(s)) return out = act(ActionKind::LaunchAgent), true;
-        return s.message = client::fill(tr("agents_not_installed"), agent_label(s.agents.agent), kAgentDocs), true;
-    }
-    return agents_change_value(s.agents, key);
-}
-
 // Settings
 
 bool settings_change(UiState& s, int direction) {
@@ -313,8 +272,6 @@ bool handle_page(UiState& s, Key key, Action& out) {
             return handle_start(s, key, out);
         case Tab::Models:
             return handle_models(s, key, out);
-        case Tab::Agents:
-            return handle_agents(s, key, out);
         case Tab::Settings:
             return handle_settings(s, key, out);
     }
@@ -327,9 +284,6 @@ Action handle_models_search(UiState& s, Key key) {
 }
 
 Action switch_key(UiState& s) {
-    if (s.local && s.tab == Tab::Agents) {
-        if (const ModelCard* c = suggest_model(s)) return ask_for(s, Ask::SwitchModel, c->id);
-    }
     s.tab = Tab::Models, s.message.clear();
     return {};
 }

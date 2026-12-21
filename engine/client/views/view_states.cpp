@@ -181,7 +181,7 @@ Lines view_empty(const UiState& s, int) {
 }
 
 Lines view_help(const UiState& s, int) {
-    static const char* tab_keys[] = {"tab_start", "tab_models", "tab_agents", "tab_settings"};
+    static const char* tab_keys[] = {"tab_start", "tab_models", "tab_settings"};
     Lines out;
     out.push_back(" " + bold(tr("help_title")) + dim(" · " + tr("help_tab") + " " + tr(tab_keys[(int)s.tab])));
     out.push_back(section_row(tr("help_here")));
@@ -194,18 +194,15 @@ Lines view_help(const UiState& s, int) {
     };
     const std::string asks = " " + tr("help_asks_short");
     if (s.tab == Tab::Start) {
-        row2("a", tr("k_agent"), "p", tr("help_project"), 28);
-        row2("w", tr("k_switch") + asks, "l", tr("k_log"), 28);
-        row2("u", tr("help_update") + asks, "c", tr("help_checks"), 28);
-        row2("r", tr("help_restart") + asks, "R", tr("help_rollback"), 28);
-        row2("x", tr("help_stop") + asks, "s", tr("help_start"), 28);
+        row2("p", tr("help_project"), "w", tr("k_switch") + asks, 28);
+        row2("l", tr("k_log"), "u", tr("help_update") + asks, 28);
+        row2("c", tr("help_checks"), "r", tr("help_restart") + asks, 28);
+        row2("R", tr("help_rollback"), "x", tr("help_stop") + asks, 28);
+        row("s", tr("help_start"));
     } else if (s.tab == Tab::Models) {
         row("Enter", tr("k_switch_to"), tr("help_asks")), row("d", tr("k_download")),
             row("x", tr("k_remove"), tr("help_asks"));
         row("f t m", tr("help_filters")), row("/ s", tr("help_list"));
-    } else if (s.tab == Tab::Agents) {
-        row("Tab", tr("k_field")), row("←→", tr("k_pick_space")), row("w", tr("k_take_suggestion")),
-            row("Enter", tr("k_start"));
     } else {
         row2("↑↓", tr("k_row"), "←→", tr("k_change"), 28);
         row2("Tab", tr("k_group"), "s", tr("k_save"), 28);
@@ -216,7 +213,7 @@ Lines view_help(const UiState& s, int) {
     // Two entries per row so that the page fits 80 x 24
     row2("↑↓ j k", tr("help_move"), "Enter", tr("help_main"));
     row2("Esc ⌫", tr("help_back"), "Space", tr("help_toggle"));
-    row2("1-4", tr("help_tabs"), "Tab", tr("help_next_field"));
+    row2("1-3", tr("help_tabs"), "Tab", tr("help_next_field"));
     row2("?", tr("help_this"), "q", tr("help_close"));
     out.push_back(section_row(tr("help_words")));
     for (const char* key : {"help_w_token", "help_w_writes", "help_w_reads"}) out.push_back("   " + tr(key));

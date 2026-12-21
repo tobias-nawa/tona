@@ -1,12 +1,13 @@
- tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
+ tona   1 Start  2 Models  3 Settings                                              ● running · Qwen3.8 Flash Next Coder 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
    Memory, priority │ API key            [x] on                                                                         
    Conversations    │    Agents read the key from ~/.config/tona/api-key.                                               
  ▸ Access           │ Server port        8662  (type a number)                                                          
    Closing          │                                                                                                   
-   Power            │                                                                                                   
-   More (experts)   │                                                                                                   
-                    │                                                                                                   
+   Power            │ Direct API                                                                                        
+   More (experts)   │    OpenAI    http://127.0.0.1:8662/v1                                                             
+                    │    Anthropic http://127.0.0.1:8662                                                                
+                    │    API key   abcd...wxyz  [v] show                                                                
                     │                                                                                                   
                     │                                                                                                   
                     │                                                                                                   
@@ -32,7 +33,6 @@
                     │                                                                                                   
                     │                                                                                                   
                                                                                                                         
- API key: abcd...wxyz  [v] show                                                                                         
  Applies after a restart. Now: key r, asks first.                                                                       
  Command: tona config set api_key on                                                                                    
                                                                                                                         

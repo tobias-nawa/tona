@@ -1,12 +1,13 @@
- tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
+ tona   1 Start  2 Models  3 Settings                                              ● running · Qwen3.8 Flash Next Coder 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- ▸ Memory, priority │ Use                (•) I work on it  ( ) server                                                   
-   Conversations    │    I work on it leaves memory for your other programs,                                            
-   Access           │    server lets Tona take almost all of it. A change                                               
-   Closing          │    recalculates the main memory limit.                                                            
-   Power            │ When it is tight   ( ) work  (•) balanced  ( ) Tona                                               
-   More (experts)   │ Main memory        ◀ 48 GB ▶                                                                      
-                    │ Graphics memory    ◀ 14 GB ▶                                                                      
+   Memory, priority │ API key            [x] on                                                                         
+   Conversations    │    Agents read the key from ~/.config/tona/api-key.                                               
+ ▸ Access           │ Server port        8662  (type a number)                                                          
+   Closing          │                                                                                                   
+   Power            │ Direct API                                                                                        
+   More (experts)   │    OpenAI    http://127.0.0.1:8662/v1                                                             
+                    │    Anthropic http://127.0.0.1:8662                                                                
+                    │    API key   abcd11112222wxyz  [v] hide                                                           
                     │                                                                                                   
                     │                                                                                                   
                     │                                                                                                   
@@ -32,9 +33,8 @@
                     │                                                                                                   
                     │                                                                                                   
                                                                                                                         
- API key: abcd11112222wxyz  [v] hide                                                                                    
  Applies after a restart. Now: key r, asks first.                                                                       
- Command: tona config set use desktop                                                                                   
+ Command: tona config set api_key on                                                                                    
                                                                                                                         
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  ↑↓ row  ←→ change  Tab group  s save  z recommended  r restart  v key  ? help                                          

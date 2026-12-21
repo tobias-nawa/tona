@@ -5,7 +5,7 @@
 # PNG (the SVG rasterized with ImageMagick's RSVG delegate at 192 dpi):
 #   scripts/make-screenshots.sh installer       installer-<page>.svg for setup (Step 1), models (Step 2),
 #                                               details, room, help (2-step setup flow + overlays)
-#   scripts/make-screenshots.sh client-stub     tona-<page>.svg for the pages start, models, agents, settings,
+#   scripts/make-screenshots.sh client-stub     tona-<page>.svg for the pages start, models, settings,
 #                                               help, from the recorded /status
 #                                               (scripts/status-stub.py, port 8674)
 #   scripts/make-screenshots.sh client-live     tona-start.svg from the real server: PORT (default 8662), no stub
@@ -50,12 +50,8 @@ installer() {
 client() {
     # 20 s of waiting on the first page: the write-rate line fills up (one point per poll, 2 minutes of history)
     local url="$1"
-    # The Agents page shows the working folder (here a throwaway one): replace it with a neutral path first
-    local erase
-    erase=$(printf 'backspace %.0s' $(seq 1 60))
-    local -A keys=([start]="wait:20" [models]="wait:1 2" [agents]="wait:1 3 tab ${erase}text:~/projects/shop"
-        [settings]="wait:1 4" [help]="wait:1 ?")
-    for page in start models agents settings help; do
+    local -A keys=([start]="wait:20" [models]="wait:1 2" [settings]="wait:1 3" [help]="wait:1 ?")
+    for page in start models settings help; do
         "${shot[@]}" --lang en_US.UTF-8 --keys "${keys[$page]}" --out "$out/tona-$page.svg" \
             -- "$client_bin" --url "$url" --tab start
         png "$out/tona-$page.svg"

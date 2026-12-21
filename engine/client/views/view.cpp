@@ -15,9 +15,9 @@ namespace tona::client {
 namespace {
 
 std::string tab_bar(const UiState& s) {
-    static const char* keys[] = {"tab_start", "tab_models", "tab_agents", "tab_settings"};
+    static const char* keys[] = {"tab_start", "tab_models", "tab_settings"};
     std::string bar = " " + bold("tona") + "  ";
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
         const std::string label = std::format(" {} {} ", i + 1, tr(keys[i]));
         bar += (int)s.tab == i ? paint_active(label) : dim(label);
     }
@@ -67,9 +67,9 @@ KeyHints start_hints(const UiState& s) {
         hints.emplace_back("q", tr("k_close")), hints.emplace_back("?", tr("k_help"));
         return hints;
     }
-    if (!s.local) return {{"a", tr("k_agent")}, {"q", tr("k_close")}, {"?", tr("k_help")}};
-    return {{"a", tr("k_agent")}, {"w", tr("k_switch")}, {"u", tr("k_update")}, {"r", tr("k_restart")},
-            {"x", tr("k_stop")},  {"l", tr("k_log")},    {"q", tr("k_close")},  {"?", tr("k_help")}};
+    if (!s.local) return {{"q", tr("k_close")}, {"?", tr("k_help")}};
+    return {{"w", tr("k_switch")}, {"u", tr("k_update")}, {"r", tr("k_restart")}, {"x", tr("k_stop")},
+            {"l", tr("k_log")},    {"q", tr("k_close")},  {"?", tr("k_help")}};
 }
 
 // The arrows move the cursor of the group only when the group has a second row
@@ -108,19 +108,9 @@ KeyHints settings_hints(const UiState& s) {
          KeyHints{{"←→", tr("k_change")}, {"Tab", tr("k_group")}, {"s", tr("k_save")}, {"z", tr("k_recommended")}})
         hints.push_back(h);
     if (s.local) hints.emplace_back("r", tr("k_restart"));
-    hints.emplace_back("v", tr("k_key")), hints.emplace_back("?", tr("k_help"));
-    return hints;
-}
-
-// ←→ chooses on the agent, the tools and the effort; the project field takes text; the model field has no choice
-KeyHints agents_hints(const UiState& s) {
-    const int field = s.agents.field;
-    if (field == AgentForm::Project) return {{"", tr("k_type_folder")}, {"Tab", tr("k_field")}, {"Esc", tr("k_back")}};
-    KeyHints hints{{"Tab", tr("k_field")}};
-    if (field != AgentForm::Model) hints.emplace_back("←→", tr("k_pick"));
-    if (s.local && suggest_model(s)) hints.emplace_back("w", tr("k_take_suggestion"));
-    if (agent_is_installed(s)) hints.emplace_back("Enter", tr("k_start"));
-    for (const auto& h : KeyHints{{"Esc", tr("k_back")}, {"?", tr("k_help")}}) hints.push_back(h);
+    if (setting_groups()[std::min(s.settings.group, setting_groups().size() - 1)] == "group_access")
+        hints.emplace_back("v", tr("k_key"));
+    hints.emplace_back("?", tr("k_help"));
     return hints;
 }
 
@@ -136,8 +126,6 @@ KeyHints page_hints(const UiState& s) {
                 return hints;
             }
             return models_hints(s);
-        case Tab::Agents:
-            return agents_hints(s);
         case Tab::Settings:
             return settings_hints(s);
     }
@@ -169,8 +157,6 @@ Lines content(const UiState& s, int rows) {
             return s.server.up ? view_start(s, rows) : view_server_down(s, rows);
         case Tab::Models:
             return view_models(s, rows);
-        case Tab::Agents:
-            return view_agents(s, rows);
         case Tab::Settings:
             return view_settings(s, rows);
     }

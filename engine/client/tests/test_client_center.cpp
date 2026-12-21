@@ -160,7 +160,7 @@ void test_policy_stops_start_and_switch() {
     EXPECT(has(prepare_switch(env, {info(id, "model.gguf", true)}, id), "tona accept " + id));
 }
 
-// Constructor tab / effort / API-key loading (from env var and from tona.conf) and tick/refresh helpers
+// Constructor tab / API-key loading (from env var and from tona.conf) and tick/refresh helpers
 void test_constructor_options_and_refresh() {
     TempDir dir("center-opts");
     const fs::path key_path = dir.path() / "my-key";
@@ -173,15 +173,14 @@ void test_constructor_options_and_refresh() {
     Center c_models(env, o, std::make_unique<FakeControl>());
     EXPECT(CenterProbe::ui(c_models).tab == Tab::Models);
     EXPECT(CenterProbe::ui(c_models).local);
-    EXPECT(CenterProbe::ui(c_models).agents.effort == 2);
     EXPECT(CenterProbe::ui(c_models).api_key == "secret-token-value");
 
     set_env("TONA_API_KEY_FILE", key_path.string().c_str());
     CenterOptions o2 = remote();
-    o2.tab = "agents";
-    Center c_agents(env, o2, std::make_unique<FakeControl>());
+    o2.tab = "agents";  // a page that does not exist (any more) opens Start
+    Center c_unknown(env, o2, std::make_unique<FakeControl>());
     unset_env("TONA_API_KEY_FILE");
-    EXPECT(CenterProbe::ui(c_agents).tab == Tab::Agents && CenterProbe::ui(c_agents).api_key == "secret-token-value");
+    EXPECT(CenterProbe::ui(c_unknown).tab == Tab::Start && CenterProbe::ui(c_unknown).api_key == "secret-token-value");
 
     CenterOptions o3 = remote();
     o3.tab = "settings";
@@ -250,7 +249,7 @@ void test_server_and_model_actions() {
     CenterProbe::wait_idle_and_drain(c);
 }
 
-// Page actions: ToggleLog, UpdateKey, SaveConfig, ApplyRecommendation, ProjectChanged, LaunchAgent, RunInstaller, Quit
+// Page actions: ToggleLog, UpdateKey, SaveConfig, ApplyRecommendation, RunInstaller, Quit
 void test_page_and_quit_actions() {
     TempDir dir("center-page");
     Center c(checkout_on(dir), local_opts(), std::make_unique<FakeControl>());
@@ -264,17 +263,6 @@ void test_page_and_quit_actions() {
     EXPECT(!ui.settings.dirty);
     CenterProbe::apply(c, {ActionKind::ApplyRecommendation, ""});
     EXPECT(!ui.message.empty() || ui.ask == Ask::Recommendation);  // a message, or the question with the values
-
-    // LaunchAgent: rejects nonexistent project dir, then succeeds on existing dir with lean tools + effort
-    ui.agents.project = (dir.path() / "missing-proj").string();
-    CenterProbe::apply(c, {ActionKind::LaunchAgent, ""});
-    EXPECT(!CenterProbe::quit(c) && !ui.message.empty());
-    ui.agents.project = dir.path().string();
-    ui.agents.all_tools = false, ui.agents.effort = 0;
-    CenterProbe::apply(c, {ActionKind::ProjectChanged, ""});
-    CenterProbe::apply(c, {ActionKind::LaunchAgent, ""});
-    EXPECT(CenterProbe::quit(c) && CenterProbe::exec(c).chdir == dir.path().string() &&
-           CenterProbe::exec(c).argv.size() == 2);
 
     // RunInstaller and Quit/QuitAndStop with remember="1"
     Center c2(checkout_on(dir), local_opts(), std::make_unique<FakeControl>());
@@ -435,39 +423,6 @@ void test_read_keys_eof_and_input() {
 
 }  // namespace
 
-#ifndef _WIN32
-// The Agents page looks at PATH: an agent that is not there is dimmed, Enter on it says so and stays on the page
-void test_agents_page_shows_what_is_installed() {
-    TempDir dir("center-agents-path");
-    const fs::path bin = dir.path() / "bin";
-    fs::create_directories(bin);
-    for (const char* name : {"claude", "pi"}) {
-        std::ofstream(bin / name) << "#!/bin/sh\n";
-        fs::permissions(bin / name, fs::perms::owner_all);
-    }
-    const std::string old_path = std::getenv("PATH");
-    ::setenv("PATH", bin.c_str(), 1);
-    Center c(checkout_on(dir), local_opts(), std::make_unique<FakeControl>());
-    ::setenv("PATH", old_path.c_str(), 1);
-    UiState ui = CenterProbe::ui(c);
-    EXPECT(ui.agents.installed == (std::array<bool, 4>{true, false, false, true}));
-
-    ui.tab = Tab::Agents, ui.width = 120, ui.height = 40;
-    EXPECT(!has(plain(render(ui)), "is not installed"));
-    EXPECT(handle_key(ui, {KeyCode::Enter, 0}).kind == ActionKind::LaunchAgent);
-
-    ui.agents.agent = 1;  // Junie
-    ui.message.clear();
-    const std::string page = plain(render(ui));
-    EXPECT(has(page, "Junie is not installed."));
-    EXPECT(handle_key(ui, {KeyCode::Enter, 0}).kind == ActionKind::None);
-    EXPECT(has(ui.message, "Install it first: https://") && ui.tab == Tab::Agents);
-    const std::string screen = plain(render(ui));
-    const std::string footer = screen.substr(screen.rfind('\n', screen.size() - 2));
-    EXPECT(!has(footer, "Enter") && !has(footer, "take suggestion"));
-}
-#endif
-
 int main() {
     return run("client_center", [] {
         test_free_port_restarts_the_program_on_the_new_port();
@@ -482,7 +437,6 @@ int main() {
         test_page_and_quit_actions();
         test_checkout_download_enforces_policy();
 #ifndef _WIN32
-        test_agents_page_shows_what_is_installed();
         test_system_control_start_refreshes_saved_port();
         test_read_keys_eof_and_input();
 #endif

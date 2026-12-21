@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="704" height="462" viewBox="0 0 704 462" role="img" aria-label="terminal">
-<rect width="704" height="462" rx="10" fill="#2b2b2b" stroke="#3c3c3c"/>
-<rect x="8.0" y="34" width="688" height="420" rx="4" fill="#1e1e1e"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="704" height="480" viewBox="0 0 704 480" role="img" aria-label="terminal">
+<rect width="704" height="480" rx="10" fill="#2b2b2b" stroke="#3c3c3c"/>
+<rect x="8.0" y="34" width="688" height="438" rx="4" fill="#1e1e1e"/>
 <circle cx="18" cy="18.0" r="5.5" fill="#ff5f56"/>
 <circle cx="36" cy="18.0" r="5.5" fill="#ffbd2e"/>
 <circle cx="54" cy="18.0" r="5.5" fill="#27c93f"/>
@@ -10,80 +10,94 @@
 <text x="24.4" y="63.5" textLength="33.6" fill="#d4d4d4" font-weight="bold">tona</text>
 <text x="74.8" y="63.5" textLength="75.6" fill="#828282">&#160;1&#160;Start&#160;</text>
 <text x="150.4" y="63.5" textLength="84.0" fill="#ffffff" font-weight="bold">&#160;2&#160;Models&#160;</text>
-<text x="234.4" y="63.5" textLength="184.8" fill="#828282">&#160;3&#160;Agents&#160;&#160;4&#160;Settings&#160;</text>
-<text x="528.4" y="63.5" textLength="75.6" fill="#23d18b">●&#160;running</text>
-<text x="604.0" y="63.5" textLength="25.2" fill="#828282">&#160;·&#160;</text>
-<text x="629.2" y="63.5" textLength="50.4" fill="#d4d4d4" font-weight="bold">Ornith</text>
+<text x="234.4" y="63.5" textLength="100.8" fill="#828282">&#160;3&#160;Settings&#160;</text>
+<text x="461.2" y="63.5" textLength="75.6" fill="#23d18b">●&#160;running</text>
+<text x="536.8" y="63.5" textLength="25.2" fill="#828282">&#160;·&#160;</text>
+<text x="562.0" y="63.5" textLength="117.6" fill="#d4d4d4" font-weight="bold">Ornith&#160;1.5&#160;35B</text>
 <text x="24.4" y="81.5" textLength="655.2" fill="#828282">──────────────────────────────────────────────────────────────────────────────</text>
 <text x="16.0" y="99.5" textLength="75.6" fill="#d4d4d4">&#160;Filter:&#160;</text>
 <text x="91.6" y="99.5" textLength="327.6" fill="#d4d4d4" font-weight="bold">all&#160;tasks&#160;·&#160;any&#160;language&#160;·&#160;fits&#160;this&#160;PC</text>
 <text x="444.4" y="99.5" textLength="235.2" fill="#828282">f&#160;filter&#160;&#160;t&#160;language&#160;&#160;m&#160;size</text>
 <text x="16.0" y="117.5" textLength="235.2" fill="#828282">&#160;/&#160;search&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;sort&#160;</text>
 <text x="251.2" y="117.5" textLength="109.2" fill="#29b8db">recommended&#160;▼</text>
-<text x="629.2" y="117.5" textLength="50.4" fill="#828282">1&#160;of&#160;9</text>
-<text x="16.0" y="135.5" textLength="646.8" fill="#828282">&#160;&#160;&#160;Model&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;Quality&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;This&#160;PC&#160;&#160;&#160;&#160;&#160;&#160;Size&#160;&#160;&#160;&#160;&#160;Status</text>
-<text x="16.0" y="153.5" textLength="655.2" fill="#ffffff">&#160;&#160;&#160;Inkling&#160;Mini&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;████░&#160;84&#160;%&#160;&#160;&#160;&#160;&#160;&#160;52–96&#160;tok/s&#160;&#160;&#160;11.4&#160;GB&#160;&#160;code,know&#160;</text>
-<text x="16.0" y="171.5" textLength="25.2" fill="#29b8db">&#160;▸&#160;</text>
-<text x="41.2" y="171.5" textLength="218.4" fill="#d4d4d4">Ornith&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
-<text x="259.6" y="171.5" textLength="50.4" fill="#828282">██░░░&#160;</text>
-<text x="310.0" y="171.5" textLength="277.2" fill="#d4d4d4">48&#160;%&#160;&#160;&#160;&#160;&#160;88–164&#160;tok/s&#160;&#160;&#160;21.7&#160;GB&#160;&#160;</text>
-<text x="587.2" y="171.5" textLength="75.6" fill="#29b8db">&#160;&#160;&#160;active</text>
-<text x="16.0" y="189.5" textLength="646.8" fill="#828282">&#160;────────────────────────────────────────────────────────────────────────────</text>
-<text x="16.0" y="207.5" textLength="243.6" fill="#d4d4d4">&#160;&#160;&#160;Coder&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
-<text x="259.6" y="207.5" textLength="50.4" fill="#828282">███░░&#160;</text>
-<text x="310.0" y="207.5" textLength="277.2" fill="#d4d4d4">58&#160;%&#160;&#160;&#160;&#160;&#160;67–124&#160;tok/s&#160;&#160;&#160;58.4&#160;GB&#160;&#160;</text>
-<text x="587.2" y="207.5" textLength="75.6" fill="#828282">&#160;&#160;&#160;&#160;&#160;code</text>
-<text x="16.0" y="225.5" textLength="243.6" fill="#d4d4d4">&#160;&#160;&#160;Bolt&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
-<text x="259.6" y="225.5" textLength="33.6" fill="#29b8db">████</text>
-<text x="293.2" y="225.5" textLength="16.8" fill="#828282">░&#160;</text>
-<text x="310.0" y="225.5" textLength="277.2" fill="#d4d4d4">EN&#160;&#160;&#160;&#160;&#160;&#160;&#160;63–117&#160;tok/s&#160;&#160;&#160;22.0&#160;GB&#160;&#160;</text>
-<text x="587.2" y="225.5" textLength="75.6" fill="#828282">&#160;&#160;&#160;&#160;&#160;know</text>
-<text x="16.0" y="243.5" textLength="243.6" fill="#d4d4d4">&#160;&#160;&#160;Ministral&#160;3&#160;14B&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
-<text x="259.6" y="243.5" textLength="33.6" fill="#29b8db">████</text>
-<text x="293.2" y="243.5" textLength="16.8" fill="#828282">░&#160;</text>
-<text x="310.0" y="243.5" textLength="277.2" fill="#d4d4d4">EN·FR·E…&#160;&#160;24–44&#160;tok/s&#160;&#160;&#160;8.24&#160;GB&#160;&#160;</text>
-<text x="587.2" y="243.5" textLength="75.6" fill="#828282">&#160;&#160;&#160;&#160;&#160;know</text>
-<text x="16.0" y="261.5" textLength="243.6" fill="#d4d4d4">&#160;&#160;&#160;Qwen4&#160;35B&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
-<text x="259.6" y="261.5" textLength="50.4" fill="#828282">███░░&#160;</text>
-<text x="310.0" y="261.5" textLength="277.2" fill="#d4d4d4">59&#160;%&#160;&#160;&#160;&#160;&#160;66–123&#160;tok/s&#160;&#160;&#160;32.9&#160;GB&#160;&#160;</text>
-<text x="587.2" y="261.5" textLength="75.6" fill="#828282">code,know</text>
-<text x="16.0" y="279.5" textLength="243.6" fill="#d4d4d4">&#160;&#160;&#160;Bienenelfe&#160;1.1&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
-<text x="259.6" y="279.5" textLength="33.6" fill="#29b8db">████</text>
-<text x="293.2" y="279.5" textLength="16.8" fill="#828282">░&#160;</text>
-<text x="310.0" y="279.5" textLength="277.2" fill="#d4d4d4">DE·EN&#160;&#160;&#160;&#160;58–107&#160;tok/s&#160;&#160;&#160;21.3&#160;GB&#160;&#160;</text>
-<text x="587.2" y="279.5" textLength="75.6" fill="#828282">&#160;&#160;&#160;&#160;&#160;know</text>
-<text x="16.0" y="297.5" textLength="243.6" fill="#d4d4d4">&#160;&#160;&#160;Documents&#160;and&#160;images&#160;&#160;&#160;&#160;&#160;&#160;</text>
-<text x="259.6" y="297.5" textLength="33.6" fill="#29b8db">████</text>
-<text x="293.2" y="297.5" textLength="16.8" fill="#828282">░&#160;</text>
-<text x="310.0" y="297.5" textLength="67.2" fill="#d4d4d4">open&#160;&#160;&#160;&#160;</text>
-<text x="377.2" y="297.5" textLength="126.0" fill="#828282">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;–&#160;&#160;</text>
-<text x="587.2" y="297.5" textLength="75.6" fill="#828282">&#160;&#160;&#160;&#160;&#160;docs</text>
-<text x="16.0" y="315.5" textLength="243.6" fill="#d4d4d4">&#160;&#160;&#160;Audio&#160;to&#160;text&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
-<text x="259.6" y="315.5" textLength="33.6" fill="#29b8db">████</text>
-<text x="293.2" y="315.5" textLength="16.8" fill="#828282">░&#160;</text>
-<text x="310.0" y="315.5" textLength="67.2" fill="#d4d4d4">open&#160;&#160;&#160;&#160;</text>
-<text x="377.2" y="315.5" textLength="126.0" fill="#828282">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;–&#160;&#160;</text>
-<text x="587.2" y="315.5" textLength="75.6" fill="#828282">&#160;&#160;&#160;&#160;audio</text>
-<text x="24.4" y="351.5" textLength="655.2" fill="#828282">──────────────────────────────────────────────────────────────────────────────</text>
-<text x="16.0" y="369.5" textLength="109.2" fill="#d4d4d4" font-weight="bold">&#160;Inkling&#160;Mini</text>
-<text x="125.2" y="369.5" textLength="462.0" fill="#828282">&#160;&#160;Good&#160;for&#160;Python,&#160;TypeScript,&#160;JavaScript,&#160;Rust,&#160;C#,&#160;Go</text>
-<text x="16.0" y="387.5" textLength="672.0" fill="#828282">&#160;Weaker&#160;at&#160;still&#160;open&#160;·&#160;Apache-2.0&#160;plus&#160;the&#160;Model&#160;Acceptable&#160;Use&#160;Policy,&#160;accepte</text>
-<text x="24.4" y="423.5" textLength="655.2" fill="#828282">──────────────────────────────────────────────────────────────────────────────</text>
-<text x="24.4" y="441.5" textLength="16.8" fill="#d4d4d4" font-weight="bold">↑↓</text>
-<text x="49.6" y="441.5" textLength="33.6" fill="#828282">move</text>
-<text x="100.0" y="441.5" textLength="42.0" fill="#d4d4d4" font-weight="bold">Enter</text>
-<text x="150.4" y="441.5" textLength="50.4" fill="#828282">switch</text>
-<text x="217.6" y="441.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">d</text>
-<text x="234.4" y="441.5" textLength="67.2" fill="#828282">download</text>
-<text x="318.4" y="441.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">x</text>
-<text x="335.2" y="441.5" textLength="50.4" fill="#828282">remove</text>
-<text x="402.4" y="441.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">f</text>
-<text x="419.2" y="441.5" textLength="50.4" fill="#828282">filter</text>
-<text x="486.4" y="441.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">/</text>
-<text x="503.2" y="441.5" textLength="50.4" fill="#828282">search</text>
-<text x="570.4" y="441.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">s</text>
-<text x="587.2" y="441.5" textLength="33.6" fill="#828282">sort</text>
-<text x="637.6" y="441.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">?</text>
-<text x="654.4" y="441.5" textLength="33.6" fill="#828282">help</text>
+<text x="620.8" y="117.5" textLength="58.8" fill="#828282">1&#160;of&#160;11</text>
+<text x="16.0" y="135.5" textLength="655.2" fill="#828282">&#160;&#160;&#160;Model&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;Quality&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;This&#160;PC&#160;&#160;&#160;&#160;&#160;&#160;Size&#160;&#160;&#160;&#160;&#160;&#160;&#160;Status</text>
+<text x="16.0" y="153.5" textLength="655.2" fill="#ffffff">&#160;▸&#160;Inkling&#160;2&#160;Mini&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;████░&#160;84%&#160;&#160;&#160;&#160;&#160;&#160;&#160;52–96&#160;tok/s&#160;&#160;&#160;11.9&#160;GB&#160;&#160;to&#160;download</text>
+<text x="16.0" y="171.5" textLength="235.2" fill="#d4d4d4">&#160;&#160;&#160;Cohere&#160;Transcribe&#160;2.0&#160;&#160;&#160;&#160;</text>
+<text x="251.2" y="171.5" textLength="42.0" fill="#29b8db">█████</text>
+<text x="301.6" y="171.5" textLength="67.2" fill="#d4d4d4">open&#160;&#160;&#160;&#160;</text>
+<text x="368.8" y="171.5" textLength="126.0" fill="#828282">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;–&#160;&#160;</text>
+<text x="494.8" y="171.5" textLength="84.0" fill="#d4d4d4">&#160;&#160;2.4&#160;GB&#160;&#160;</text>
+<text x="578.8" y="171.5" textLength="92.4" fill="#828282">to&#160;download</text>
+<text x="16.0" y="189.5" textLength="235.2" fill="#d4d4d4">&#160;&#160;&#160;MinerU&#160;2.5&#160;Pro&#160;1.2B&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="251.2" y="189.5" textLength="42.0" fill="#29b8db">█████</text>
+<text x="301.6" y="189.5" textLength="67.2" fill="#d4d4d4">99%&#160;&#160;&#160;&#160;&#160;</text>
+<text x="368.8" y="189.5" textLength="126.0" fill="#828282">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;–&#160;&#160;</text>
+<text x="494.8" y="189.5" textLength="84.0" fill="#d4d4d4">&#160;&#160;1.9&#160;GB&#160;&#160;</text>
+<text x="578.8" y="189.5" textLength="92.4" fill="#828282">to&#160;download</text>
+<text x="16.0" y="207.5" textLength="235.2" fill="#d4d4d4">&#160;&#160;&#160;Qwen4&#160;35B&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="251.2" y="207.5" textLength="33.6" fill="#29b8db">████</text>
+<text x="284.8" y="207.5" textLength="16.8" fill="#828282">░&#160;</text>
+<text x="301.6" y="207.5" textLength="277.2" fill="#d4d4d4">77%&#160;&#160;&#160;&#160;&#160;&#160;66–123&#160;tok/s&#160;&#160;&#160;34.9&#160;GB&#160;&#160;</text>
+<text x="578.8" y="207.5" textLength="92.4" fill="#828282">to&#160;download</text>
+<text x="16.0" y="225.5" textLength="646.8" fill="#828282">&#160;──&#160;Other&#160;models&#160;────────────────────────────────────────────────────────────</text>
+<text x="16.0" y="243.5" textLength="235.2" fill="#d4d4d4">&#160;&#160;&#160;Nemotron&#160;3&#160;Diarization&#160;&#160;&#160;</text>
+<text x="251.2" y="243.5" textLength="33.6" fill="#29b8db">████</text>
+<text x="284.8" y="243.5" textLength="16.8" fill="#828282">░&#160;</text>
+<text x="301.6" y="243.5" textLength="67.2" fill="#d4d4d4">open&#160;&#160;&#160;&#160;</text>
+<text x="368.8" y="243.5" textLength="126.0" fill="#828282">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;–&#160;&#160;</text>
+<text x="494.8" y="243.5" textLength="84.0" fill="#d4d4d4">&#160;&#160;0.1&#160;GB&#160;&#160;</text>
+<text x="578.8" y="243.5" textLength="92.4" fill="#828282">to&#160;download</text>
+<text x="16.0" y="261.5" textLength="235.2" fill="#d4d4d4">&#160;&#160;&#160;Ornith&#160;1.5&#160;35B&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="251.2" y="261.5" textLength="33.6" fill="#29b8db">████</text>
+<text x="284.8" y="261.5" textLength="16.8" fill="#828282">░&#160;</text>
+<text x="301.6" y="261.5" textLength="277.2" fill="#d4d4d4">77%&#160;&#160;&#160;&#160;&#160;&#160;88–163&#160;tok/s&#160;&#160;&#160;21.7&#160;GB&#160;&#160;</text>
+<text x="578.8" y="261.5" textLength="92.4" fill="#29b8db">&#160;&#160;&#160;&#160;&#160;active</text>
+<text x="16.0" y="279.5" textLength="235.2" fill="#d4d4d4">&#160;&#160;&#160;Ministral&#160;3&#160;14B&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="251.2" y="279.5" textLength="33.6" fill="#29b8db">████</text>
+<text x="284.8" y="279.5" textLength="16.8" fill="#828282">░&#160;</text>
+<text x="301.6" y="279.5" textLength="277.2" fill="#d4d4d4">84%&#160;&#160;&#160;&#160;&#160;&#160;&#160;24–44&#160;tok/s&#160;&#160;&#160;&#160;8.2&#160;GB&#160;&#160;</text>
+<text x="578.8" y="279.5" textLength="92.4" fill="#828282">to&#160;download</text>
+<text x="16.0" y="297.5" textLength="235.2" fill="#d4d4d4">&#160;&#160;&#160;Moondream&#160;Parakeet&#160;Ultra&#160;</text>
+<text x="251.2" y="297.5" textLength="33.6" fill="#29b8db">████</text>
+<text x="284.8" y="297.5" textLength="16.8" fill="#828282">░&#160;</text>
+<text x="301.6" y="297.5" textLength="67.2" fill="#d4d4d4">open&#160;&#160;&#160;&#160;</text>
+<text x="368.8" y="297.5" textLength="126.0" fill="#828282">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;–&#160;&#160;</text>
+<text x="494.8" y="297.5" textLength="84.0" fill="#d4d4d4">&#160;&#160;0.7&#160;GB&#160;&#160;</text>
+<text x="578.8" y="297.5" textLength="92.4" fill="#828282">to&#160;download</text>
+<text x="16.0" y="315.5" textLength="235.2" fill="#d4d4d4">&#160;&#160;&#160;Qwen3.8&#160;Flash&#160;Next&#160;Coder&#160;</text>
+<text x="251.2" y="315.5" textLength="50.4" fill="#828282">███░░&#160;</text>
+<text x="301.6" y="315.5" textLength="277.2" fill="#d4d4d4">58%&#160;&#160;&#160;&#160;&#160;&#160;65–121&#160;tok/s&#160;&#160;&#160;62.5&#160;GB&#160;&#160;</text>
+<text x="578.8" y="315.5" textLength="92.4" fill="#828282">to&#160;download</text>
+<text x="16.0" y="333.5" textLength="235.2" fill="#d4d4d4">&#160;&#160;&#160;Nemotron&#160;3.5&#160;Bolt&#160;74B&#160;&#160;&#160;&#160;</text>
+<text x="251.2" y="333.5" textLength="42.0" fill="#29b8db">█████</text>
+<text x="301.6" y="333.5" textLength="277.2" fill="#d4d4d4">88%&#160;&#160;&#160;&#160;&#160;&#160;63–117&#160;tok/s&#160;&#160;&#160;23.0&#160;GB&#160;&#160;</text>
+<text x="578.8" y="333.5" textLength="92.4" fill="#828282">to&#160;download</text>
+<text x="16.0" y="351.5" textLength="235.2" fill="#d4d4d4">&#160;&#160;&#160;Bienenelfe&#160;1.1&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text>
+<text x="251.2" y="351.5" textLength="33.6" fill="#29b8db">████</text>
+<text x="284.8" y="351.5" textLength="16.8" fill="#828282">░&#160;</text>
+<text x="301.6" y="351.5" textLength="277.2" fill="#d4d4d4">84%&#160;&#160;&#160;&#160;&#160;&#160;57–107&#160;tok/s&#160;&#160;&#160;21.3&#160;GB&#160;&#160;</text>
+<text x="578.8" y="351.5" textLength="92.4" fill="#828282">to&#160;download</text>
+<text x="24.4" y="369.5" textLength="655.2" fill="#828282">──────────────────────────────────────────────────────────────────────────────</text>
+<text x="16.0" y="387.5" textLength="126.0" fill="#d4d4d4" font-weight="bold">&#160;Inkling&#160;2&#160;Mini</text>
+<text x="142.0" y="387.5" textLength="462.0" fill="#828282">&#160;&#160;Good&#160;for&#160;Python,&#160;TypeScript,&#160;JavaScript,&#160;Rust,&#160;C#,&#160;Go</text>
+<text x="16.0" y="405.5" textLength="655.2" fill="#828282">&#160;Apache-2.0&#160;plus&#160;the&#160;Model&#160;Acceptable&#160;Use&#160;Policy,&#160;accepted&#160;before&#160;the&#160;download</text>
+<text x="24.4" y="441.5" textLength="655.2" fill="#828282">──────────────────────────────────────────────────────────────────────────────</text>
+<text x="24.4" y="459.5" textLength="16.8" fill="#d4d4d4" font-weight="bold">↑↓</text>
+<text x="49.6" y="459.5" textLength="33.6" fill="#828282">move</text>
+<text x="100.0" y="459.5" textLength="42.0" fill="#d4d4d4" font-weight="bold">Enter</text>
+<text x="150.4" y="459.5" textLength="50.4" fill="#828282">switch</text>
+<text x="217.6" y="459.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">d</text>
+<text x="234.4" y="459.5" textLength="67.2" fill="#828282">download</text>
+<text x="318.4" y="459.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">x</text>
+<text x="335.2" y="459.5" textLength="50.4" fill="#828282">remove</text>
+<text x="402.4" y="459.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">f</text>
+<text x="419.2" y="459.5" textLength="50.4" fill="#828282">filter</text>
+<text x="486.4" y="459.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">/</text>
+<text x="503.2" y="459.5" textLength="50.4" fill="#828282">search</text>
+<text x="570.4" y="459.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">s</text>
+<text x="587.2" y="459.5" textLength="33.6" fill="#828282">sort</text>
+<text x="637.6" y="459.5" textLength="8.4" fill="#d4d4d4" font-weight="bold">?</text>
+<text x="654.4" y="459.5" textLength="33.6" fill="#828282">help</text>
 </g>
 </svg>

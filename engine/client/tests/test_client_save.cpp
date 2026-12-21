@@ -16,7 +16,6 @@
 #include "client/app.h"
 #include "client/control.h"
 #include "client/foreground.h"
-#include "client/history.h"
 #include "client/settings.h"
 #include "client/tests/client_testkit.h"
 #include "client/tests/ocr_testkit.h"
@@ -205,20 +204,6 @@ void test_concurrent_writers_keep_every_key() {
     EXPECT(tona::install::unique_tmp_path(conf) != tona::install::unique_tmp_path(conf));
 }
 
-void test_launch_history_writers() {
-    TempDir dir("save-history");
-    std::vector<std::thread> ts;
-    ts.reserve(4);
-    for (int t = 0; t < 4; ++t)
-        ts.emplace_back([&, t] {
-            for (int r = 0; r < 2; ++r)
-                EXPECT(record_launch(dir.path().string(), {"agent", "p" + std::to_string(t), "m", r}).empty());
-        });
-    for (std::thread& t : ts) t.join();
-    // 8 entries stay below kMaxLaunches: a lost update shows as fewer
-    EXPECT(load_launches(dir.path().string()).size() == 8);
-}
-
 struct BlockingControl : Control {
     std::atomic<bool> cancelled{false}, started{false};
     std::string start() override { return {}; }
@@ -290,7 +275,6 @@ int main() {
         test_drafter_needs_its_file();
 #endif
         test_concurrent_writers_keep_every_key();
-        test_launch_history_writers();
         test_quit_does_not_wait_for_a_download();
         test_ocr_error_text_is_sanitized();
     });

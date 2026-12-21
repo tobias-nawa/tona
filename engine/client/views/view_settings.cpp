@@ -53,6 +53,18 @@ Lines right_pane(const UiState& s, const std::vector<const SettingSpec*>& rows) 
     return out;
 }
 
+// The addresses and the key for programs that talk to the server directly; shown under the rows of the Access group
+Lines direct_api_rows(const UiState& s) {
+    const std::string base = s.api_url.empty() ? "http://127.0.0.1:8662" : s.api_url;
+    Lines out;
+    out.emplace_back("");
+    out.push_back(dim(tr("api_title")));
+    out.push_back("   " + dim(cell(tr("api_openai"), 10)) + paint_info(base + "/v1"));
+    out.push_back("   " + dim(cell(tr("api_anthropic"), 10)) + paint_info(base));
+    out.push_back("   " + dim(cell(tr("api_key"), 10)) + api_key_display(s));
+    return out;
+}
+
 // "saved" only after a save in this session, "applied" once a restart has carried it out; before that the page says
 // what a change needs
 std::string settings_status(const SettingsForm& f) {
@@ -68,9 +80,11 @@ std::string settings_status(const SettingsForm& f) {
 Lines view_settings(const UiState& s, int rows_available) {
     const std::vector<std::string> groups = setting_groups();
     const std::vector<const SettingSpec*> rows = group_rows(s.settings.group);
-    const Lines right = right_pane(s, rows);
+    Lines right = right_pane(s, rows);
+    if (groups[std::min(s.settings.group, groups.size() - 1)] == "group_access")
+        for (std::string& l : direct_api_rows(s)) right.push_back(std::move(l));
     Lines out;
-    const int body = rows_available - 5;
+    const int body = rows_available - 4;
     for (int i = 0; i < body; i++) {
         std::string left(kGroupWidth, ' ');
         if ((size_t)i < groups.size()) {
@@ -82,7 +96,6 @@ Lines view_settings(const UiState& s, int rows_available) {
         out.push_back(left + dim("│") + " " + ((size_t)i < right.size() ? right[(size_t)i] : ""));
     }
     out.emplace_back("");
-    out.push_back(" " + dim("API key: ") + api_key_display(s));
     out.push_back(settings_status(s.settings));
     const size_t row = std::min(s.settings.row, rows.empty() ? 0 : rows.size() - 1);
     if (!rows.empty()) {
