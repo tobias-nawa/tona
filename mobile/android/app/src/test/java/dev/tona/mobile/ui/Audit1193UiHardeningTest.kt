@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import dev.tona.mobile.MainActivity
@@ -175,12 +176,18 @@ class Audit1193UiHardeningTest {
         graph.sessionStore.setBiometricEnabled(true)
 
         val mainCtrl = Robolectric.buildActivity(MainActivity::class.java).setup()
+        // The flag must be set from the stored setting before the first frame, while the bootstrap is still running.
+        assertSecure(mainCtrl.get().window.attributes.flags, "before the bootstrap finished", graph)
+        // It must stay set once the bootstrap has published its state, which re-applies the flag from that state.
+        val mainVm = ViewModelProvider(mainCtrl.get())[TonaAppViewModel::class.java]
+        val deadline = System.nanoTime() + 30_000L * 1_000_000L
+        while (mainVm.state.value.isInitializing && System.nanoTime() < deadline) {
+            ShadowLooper.idleMainLooper()
+            Thread.sleep(10L)
+        }
         ShadowLooper.idleMainLooper()
-        val mainFlags = mainCtrl.get().window.attributes.flags
-        assertTrue(
-            "MainActivity must set FLAG_SECURE when biometric lock enabled (flags=$mainFlags, bio=${graph.sessionStore.isBiometricEnabled()})",
-            (mainFlags and WindowManager.LayoutParams.FLAG_SECURE) != 0,
-        )
+        assertFalse("bootstrap did not finish", mainVm.state.value.isInitializing)
+        assertSecure(mainCtrl.get().window.attributes.flags, "after the bootstrap finished", graph)
         mainCtrl.pause().stop().destroy()
 
         val shareCtrl = Robolectric.buildActivity(ShareReceiverActivity::class.java).setup()
@@ -193,6 +200,12 @@ class Audit1193UiHardeningTest {
         assertEquals(0, shareCtrl.get().window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE)
         shareCtrl.pause().stop().destroy()
     }
+
+    private fun assertSecure(flags: Int, phase: String, graph: TonaAppGraph) = assertTrue(
+        "MainActivity must set FLAG_SECURE when biometric lock enabled, $phase (flags=$flags, " +
+            "bio=${graph.sessionStore.isBiometricEnabled()})",
+        (flags and WindowManager.LayoutParams.FLAG_SECURE) != 0,
+    )
 
     @Test
     fun biometricPreflightRejectsUnavailableHardwareAndSupportsLegacySdkRecovery() {

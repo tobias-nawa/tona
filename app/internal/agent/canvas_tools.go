@@ -196,7 +196,7 @@ func (c *Canvas) registerCanvasTools(reg *ToolRegistry) {
 	add(tool("add_image_widget", "Add an image widget from Sources.", jsonObj(title+","+src+`,"caption":{"type":"string"},`+after, "title", "source")), func(ctx context.Context, a canvasArgs) Result { return c.add(ctx, canvas.Image, a) })
 	add(tool("add_audio_widget", "Add an audio widget from Sources.", jsonObj(title+","+src+`,"caption":{"type":"string"},`+after, "title", "source")), func(ctx context.Context, a canvasArgs) Result { return c.add(ctx, canvas.Audio, a) })
 	add(tool("add_transcript_widget", "Add a timestamped transcript widget to the canvas.",
-		jsonObj(title+","+lines+","+jsonStr("source", "Optional audio source id from list_sources.")+","+after, "title", "lines")), func(ctx context.Context, a canvasArgs) Result { return c.add(ctx, canvas.Transcript, a) })
+		jsonObj(title+","+lines+","+jsonStr("source", "Optional id of the audio file in Sources that the transcript belongs to.")+","+after, "title", "lines")), func(ctx context.Context, a canvasArgs) Result { return c.add(ctx, canvas.Transcript, a) })
 	add(tool("add_keypoints_widget", "Add a bullet list of key points to the canvas.", jsonObj(title+","+points+","+after, "title", "points")), func(ctx context.Context, a canvasArgs) Result { return c.add(ctx, canvas.KeyPoints, a) })
 	add(tool("edit_widget", "Edit a non-chart canvas widget by id (pass only fields to change).",
 		jsonObj(idProp+","+title+`,"text":{"type":"string"},`+editFields+`,"caption":{"type":"string"}`, "id")), c.edit)

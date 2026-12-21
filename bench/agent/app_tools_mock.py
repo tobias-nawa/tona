@@ -140,6 +140,14 @@ _MOCK_USER_TABLE: tuple[tuple[str, dict[str, Any]], ...] = (
         "tcp und udp",
         {"role": "assistant", "content": "TCP bietet zuverlaessige Zustellung, UDP sendet verbindungslos."},
     ),
+    (
+        "what is in my sources",
+        {"role": "assistant", "content": "I do not see any files in your sources yet. Upload one and ask again."},
+    ),
+    (
+        "meinen quellen",
+        {"role": "assistant", "content": "Quellen: noch nichts hochgeladen."},
+    ),
     ("danke, das reicht", {"role": "assistant", "content": "Gerne, melde dich einfach bei weiteren Fragen."}),
     (
         "steuer-2025.zip",
