@@ -173,10 +173,12 @@ void write_pid_file(const Env& env) {
     std::error_code ec;
     fs::create_directories(env.state_dir, ec);
 #ifdef _WIN32
-    std::ofstream(env.server_pid()) << _getpid() << "\n";
+    const auto pid = _getpid();
 #else
-    std::ofstream(env.server_pid()) << ::getpid() << "\n";
+    const auto pid = ::getpid();
 #endif
+    // Through a rename: `tona start` reads this file while it waits, and a rewrite in place can be read half done
+    (void)install::write_atomic(env.server_pid(), std::to_string(pid) + "\n", 0644);
 }
 
 }  // namespace
