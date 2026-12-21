@@ -1,4 +1,4 @@
- tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
+ tona   1 Start  2 Models  3 Settings                                              ● running · Qwen3.8 Flash Next Coder 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  ▸ Memory, priority │ Use                ( ) I work on it  (•) server                                                   
    Conversations    │    I work on it leaves memory for your other programs,                                            
@@ -31,10 +31,10 @@
                     │                                                                                                   
                     │                                                                                                   
                     │                                                                                                   
+                    │                                                                                                   
                                                                                                                         
- API key: abcd...wxyz  [v] show                                                                                         
  applied                                                                                                                
  Command: tona config set use server                                                                                    
                                                                                                                         
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- ↑↓ row  ←→ change  Tab group  s save  z recommended  r restart  v key  ? help                                          
+ ↑↓ row  ←→ change  Tab group  s save  z recommended  r restart  ? help                                                 

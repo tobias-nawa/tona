@@ -294,34 +294,6 @@ Action handle_modal(UiState& s, Key key) {
     return {};
 }
 
-void edit_text(std::string& text, Key key) {
-    if (key.code == KeyCode::Backspace) {
-        // Remove one UTF-8 character: continuation bytes (10xxxxxx) go with their first byte
-        while (!text.empty() && ((unsigned char)text.back() & 0xc0) == 0x80) text.pop_back();
-        if (!text.empty()) text.pop_back();
-    } else if (key.code == KeyCode::Char) {
-        text += key.ch;
-    }
-}
-
-// Leaves the project field; returns whether the folder text may have changed
-bool leaves_field(Key key) {
-    return key.code == KeyCode::Esc || key.code == KeyCode::Enter || key.code == KeyCode::Tab ||
-           key.code == KeyCode::BackTab || key.code == KeyCode::Up || key.code == KeyCode::Down;
-}
-
-Action handle_text_field(UiState& s, Key key) {
-    if (s.tab == Tab::Models) return handle_models_search(s, key);
-    AgentForm& f = s.agents;
-    if (!leaves_field(key)) {
-        edit_text(f.project, key);
-        return {};
-    }
-    f.field = key.code == KeyCode::Up || key.code == KeyCode::BackTab || key.code == KeyCode::Esc ? AgentForm::Agent
-                                                                                                  : AgentForm::Model;
-    return {ActionKind::ProjectChanged, ""};
-}
-
 void go_tab(UiState& s, Tab tab) { s.tab = tab, s.message.clear(); }
 
 Action ask_confirm(UiState& s, Ask ask, std::string arg) {
@@ -342,8 +314,7 @@ Action handle_quit(UiState& s) {
 // Keys that leave the Settings page or the centre
 bool leaves_settings(Key key) {
     if (key.code == KeyCode::Esc || key.code == KeyCode::Backspace) return true;
-    return key.code == KeyCode::Char &&
-           (key.ch == 'q' || key.ch == '1' || key.ch == '2' || key.ch == '3' || key.ch == 'w');
+    return key.code == KeyCode::Char && (key.ch == 'q' || key.ch == '1' || key.ch == '2' || key.ch == 'w');
 }
 
 // Unsaved settings are not dropped by a key that happens to leave: ask first, then play the key again
@@ -367,9 +338,6 @@ Action handle_global(UiState& s, Key key) {
             go_tab(s, Tab::Models);
             return {};
         case '3':
-            go_tab(s, Tab::Agents);
-            return {};
-        case '4':
             go_tab(s, Tab::Settings);
             return {};
         case '?':
@@ -391,7 +359,7 @@ namespace {
 
 Action route_key(UiState& s, Key key) {
     if (s.modal != Modal::None) return handle_modal(s, key);
-    if (in_text_field(s)) return handle_text_field(s, key);
+    if (in_text_field(s)) return handle_models_search(s, key);
     Action out;
     if (handle_page(s, key, out)) return out;
     if (holds_unsaved_settings(s, key)) {

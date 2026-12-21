@@ -25,14 +25,13 @@ namespace tona::client {
 struct CenterOptions {
     std::string url;         // server to watch (default: the port of the settings)
     bool autostart = false;  // start the server if none answers (just tona / tona without a running server)
-    std::string tab;         // first page: "start", "models", "agents", "settings"
+    std::string tab;         // first page: "start", "models", "settings"
 };
 
-// What is left to do after the screen is gone: run a program in place of this one (an agent or the installer)
+// What is left to do after the screen is gone: run a program in place of this one (the installer, or this program again
+// on another port)
 struct ExecRequest {
     std::vector<std::string> argv;
-    std::string chdir;
-    std::vector<std::pair<std::string, std::string>> env;
 };
 
 #ifndef _WIN32
@@ -81,13 +80,10 @@ private:
     void do_restart();
     void follow_port(const UiState& ui, int port);
     void do_update_key(const std::string& key);
-    void do_launch_agent();
-    void look_for_agents();
     void do_recommendation(const std::string& arg);
     void apply_recommendation();
     void do_save(bool leave = false);
     void do_quit(bool stop_server, const std::string& remember);
-    void do_project_changed();
 
     Env env_;
     std::atomic<int> port_{tona::kDefaultPort};

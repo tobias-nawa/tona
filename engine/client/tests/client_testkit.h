@@ -109,10 +109,7 @@ inline cl::UiState test_state(const std::string& status_file, const std::string&
     s.ram_total_gb = 64, s.vram_total_gb = 16;
     s.rates = {0, 114, 116, 116, 118, 116, 116, 117, 115, 116};
     s.projects = {"api-core", "shop"};
-    s.agents.project = "~/projects/sensor-daemon";
-    s.languages = {{"Rust", 0.81}, {"Shell", 0.12}};
     s.now = 1763925000;
-    s.launches = {{"pi", "~/api-core", "Ornith", 1763924000}};
     return s;
 }
 

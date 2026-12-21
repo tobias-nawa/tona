@@ -56,7 +56,6 @@ struct CenterProbe {
     static bool stop_on_exit(const Center& c) { return c.stop_on_exit_; }
     static bool show_log(const Center& c) { return c.show_log_; }
     static const std::vector<std::string>& argv(const Center& c) { return c.exec_.argv; }
-    static const ExecRequest& exec(const Center& c) { return c.exec_; }
     static Env env(const Center& c) { return c.current_env(); }
     static void start_slow(Center& c) {
         c.slow_ = std::thread([&c] { c.refresh_slow(); });

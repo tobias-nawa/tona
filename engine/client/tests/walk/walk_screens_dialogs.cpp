@@ -72,11 +72,10 @@ std::vector<Screen> dialog_screens() {
     return {
         {"dialogs/help-start", [](const World& w) { return on_tab(w, "?"); }},
         {"dialogs/help-models", [](const World& w) { return on_tab(w, "2", "?"); }},
-        {"dialogs/help-agents", [](const World& w) { return on_tab(w, "3", "?"); }},
-        {"dialogs/help-settings", [](const World& w) { return on_tab(w, "4", "?"); }},
+        {"dialogs/help-settings", [](const World& w) { return on_tab(w, "3", "?"); }},
         {"dialogs/recommendation",
          [](const World& w) {
-             UiState s = on_tab(w, "4");
+             UiState s = on_tab(w, "3");
              s.recommendation.settings = s.config.s;
              s.recommendation.settings.ram_gb = 24, s.recommendation.settings.vram_gb = 14.5;
              s.recommendation.settings.seqs = 2, s.recommendation.settings.ctx_auto = false;
@@ -84,7 +83,7 @@ std::vector<Screen> dialog_screens() {
              s.modal = Modal::Confirm, s.ask = Ask::Recommendation;
              return s;
          }},
-        {"dialogs/leave-unsaved", [](const World& w) { return on_tab(w, "4", std::string(kRight) + "1"); }},
+        {"dialogs/leave-unsaved", [](const World& w) { return on_tab(w, "3", std::string(kRight) + "1"); }},
         {"dialogs/close", [](const World& w) { return on_tab(w, "q"); }},
         {"dialogs/close-stop-selected", [](const World& w) { return on_tab(w, "q", kDown); }},
         {"dialogs/close-remember", [](const World& w) { return on_tab(w, "q", " "); }},

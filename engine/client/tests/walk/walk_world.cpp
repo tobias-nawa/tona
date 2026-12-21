@@ -61,10 +61,6 @@ World::World(std::string dir) : data_dir(std::move(dir)) {
     seed.now = 1763925000;
     seed.rates = {0, 114, 116, 116, 118, 116, 116, 117, 115, 116};
     seed.projects = {"api-core", "shop"};
-    seed.agents.project = "~/projects/sensor-daemon";
-    seed.agents.agent = 0;  // the first agent on PATH decides in the program: fixed here
-    seed.languages = {{"Rust", 0.81}, {"Shell", 0.12}};
-    seed.launches = {{"pi", "~/api-core", "Ornith", 1763924000}};
     seed.config = Config{};
     seed.config.s.ram_gb = 48, seed.config.s.vram_gb = 14;  // what the setup writes; 0 is an old or empty config
     seed.api_key = "abcd11112222wxyz";

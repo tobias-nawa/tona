@@ -48,7 +48,7 @@
     {"msg_started_after_crash", "The server had ended without a stop and starts again. Why: key l (log)."},
     {"down_free_port", "Start on port {} instead (changes tona.conf)"},
     {"down_free_port_hint", "Port {} is taken by another program. Port {} goes into tona.conf."},
-    {"down_free_port_hint_2", "Agents started here follow. Agents and tools on the old port must use {}."},
+    {"down_free_port_hint_2", "Agents from tona follow. Agents and tools on the old port must use {}."},
     {"down_retry", "Start the server on port {}"},
     {"down_log", "Read the log"},
     {"down_waiting", "Running agents get no answer while the server is missing."},

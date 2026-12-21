@@ -1,4 +1,4 @@
- tona   1 Start  2 Models  3 Agents  4 Settings                                                           ● not running 
+ tona   1 Start  2 Models  3 Settings                                                                     ● not running 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  The server at http://127.0.0.1:8662 cannot be reached (HTTP 500).                                                      
  What Tona found out                                                                                                    

@@ -1,4 +1,4 @@
- tona   1 Start  2 Models  3 Agents  4 Settings                            ● idle (unloaded) · Qwen3.8 Flash Next Coder 
+ tona   1 Start  2 Models  3 Settings                                      ● idle (unloaded) · Qwen3.8 Flash Next Coder 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  Active                                                                                                   avg 116 tok/s 
    Nothing is running.                                                                                                  
@@ -37,4 +37,4 @@
                                                                                                                         
                                                                                                                         
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- a agent  w switch model  u update  r restart  x stop  l log  q close  ? help                                           
+ w switch model  u update  r restart  x stop  l log  q close  ? help                                                    

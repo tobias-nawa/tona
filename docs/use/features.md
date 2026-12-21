@@ -20,7 +20,7 @@
 
 ## Client (`tona`)
 
-- A control center with four pages (Start, Models, Agents, Settings) and commands `status`, `models`, `use`, `config`,
+- A control center with three pages (Start, Models, Settings) and commands `status`, `models`, `use`, `config`,
   `doctor` with `--json` and fixed exit codes ([client.md](client.md)).
 - `tona use <model>` switches the active model live in-process via `POST /admin/switch` when only the model changes, draining active requests before unloading the old model and loading the new one; falls back to a server restart when context or agent count changes ([client.md](client.md#switching-the-model-restarts-and-updates)).
 - Suggests another installed model when the project's languages fit it better; never switches by itself.

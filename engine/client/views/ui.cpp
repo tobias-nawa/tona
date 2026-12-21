@@ -3,8 +3,6 @@
 #include "client/views/ui.h"
 
 #include <algorithm>
-#include <cstdlib>
-#include <cstring>
 #include <set>
 
 #include "client/views/term.h"
@@ -86,16 +84,6 @@ const ModelRow* selected_model(const UiState& s, const std::vector<ModelRow>& ro
     return shown.empty() ? nullptr : &rows[(size_t)shown.front()];
 }
 
-const ModelCard* suggest_model(const UiState& s) {
-    if (s.languages.empty() || s.loaded_id.empty()) return nullptr;
-    const std::string& language = s.languages.front().language;
-    const ModelCard* loaded = s.offer.find(s.loaded_id);
-    if (!loaded || card_strong_in(*loaded, language)) return nullptr;
-    for (const ModelCard& c : s.offer.cards)
-        if (c.id != s.loaded_id && is_installed(s, c) && card_strong_in(c, language)) return &c;
-    return nullptr;
-}
-
 std::string loaded_name(const UiState& s) {
     if (const ModelCard* c = s.offer.find(s.loaded_id)) return c->name;
     return s.server.model_file.empty() ? std::string() : model_stem(s.server.model_file);
@@ -108,45 +96,11 @@ std::vector<Conversation> running_conversations(const UiState& s) {
     return out;
 }
 
-std::string agent_name(int agent) {
-    static const char* names[] = {"claude", "junie", "opencode", "pi"};
-    return names[std::clamp(agent, 0, 3)];
-}
-
-std::string agent_label(int agent) {
-    static const char* labels[] = {"Claude Code", "Junie", "OpenCode", "Pi"};
-    return labels[std::clamp(agent, 0, 3)];
-}
-
-bool agent_supports_tools(int agent) {
-    const std::string name = agent_name(agent);
-    return name == "claude" || name == "opencode";
-}
-
-bool agent_supports_effort(int agent) {
-    const std::string name = agent_name(agent);
-    return name == "claude" || name == "pi";
-}
-
-int default_agent(const std::function<bool(const std::string&)>& has_bin) {
-    for (int i = 0; i < 4; i++)
-        if (has_bin(agent_name(i))) return i;
-    return 0;
-}
-
 void age_message(UiState& s) {
     if (s.message != s.message_seen)
         s.message_seen = s.message, s.message_since = s.now;
     else if (!s.message.empty() && s.now - s.message_since >= kMessageSeconds)
         s.message.clear(), s.message_seen.clear();
-}
-
-bool agent_is_installed(const UiState& s) {
-    return s.agents.installed[static_cast<size_t>(std::clamp(s.agents.agent, 0, 3))];
-}
-
-int default_agent() {
-    return default_agent([](const std::string& name) { return install::which(name).has_value(); });
 }
 
 std::string api_key_display(const UiState& s) {
@@ -158,33 +112,7 @@ std::string api_key_display(const UiState& s) {
     return masked + "  [v] show";
 }
 
-namespace {
-
-// ~ for the home folder, quotes for a path with spaces
-std::string shown_path(const std::string& path) {
-    std::string p = path;
-    if (const char* home = std::getenv("HOME");
-        home && *home && p.starts_with(home) && (p.size() == strlen(home) || p[strlen(home)] == '/'))
-        p = "~" + p.substr(strlen(home));
-    return !p.contains(' ') ? p : "\"" + p + "\"";
-}
-
-}  // namespace
-
-std::string agent_command(const UiState& s) {
-    const AgentForm& f = s.agents;
-    std::string cmd;
-    if (!f.all_tools && agent_supports_tools(f.agent)) cmd += "TONA_TOOLS=lean ";
-    if (f.effort != 1 && agent_supports_effort(f.agent))
-        cmd += std::string("TONA_EFFORT=") + (f.effort == 0 ? "low" : "high") + " ";
-    cmd += "tona " + agent_name(f.agent);
-    if (!f.project.empty()) cmd += " " + shown_path(f.project);
-    return cmd;
-}
-
-bool in_text_field(const UiState& s) {
-    return (s.tab == Tab::Agents && s.agents.field == AgentForm::Project) || (s.tab == Tab::Models && s.list.typing);
-}
+bool in_text_field(const UiState& s) { return s.tab == Tab::Models && s.list.typing; }
 
 uint64_t partial_bytes_of(const UiState& s, const std::string& id) {
     for (const install::ModelInfo& m : s.catalog)

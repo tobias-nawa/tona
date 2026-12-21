@@ -1,4 +1,4 @@
- tona   1 Start  2 Models  3 Agents  4 Settings                                                           ● not running 
+ tona   1 Start  2 Models  3 Settings                                                                     ● not running 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  The server at http://127.0.0.1:8662 cannot be reached (connection refused).                                            
  What Tona found out                                                                                                    
@@ -9,7 +9,7 @@
    Start on port 8663 instead (changes tona.conf)                                                                       
    Read the log                                                                                                         
  Port 8662 is taken by another program. Port 8663 goes into tona.conf.                                                  
- Agents started here follow. Agents and tools on the old port must use 8663.                                            
+ Agents from tona follow. Agents and tools on the old port must use 8663.                                               
                                                                                                                         
  Running agents get no answer while the server is missing.                                                              
  Over SSH: tona doctor · tona start                                                                                     

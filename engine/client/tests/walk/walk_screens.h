@@ -28,7 +28,7 @@ struct Screen {
 };
 
 std::vector<Screen> start_screens();
-std::vector<Screen> page_screens();    // Models, Agents, Settings
+std::vector<Screen> page_screens();    // Models, Settings
 std::vector<Screen> dialog_screens();  // Help, Close, the questions, the use policy
 std::vector<Screen> fault_screens();   // the server or the release page misbehaves
 std::vector<Screen> all_screens();

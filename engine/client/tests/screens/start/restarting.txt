@@ -1,4 +1,4 @@
- tona   1 Start  2 Models  3 Agents  4 Settings                                                            ▸ restarting 
+ tona   1 Start  2 Models  3 Settings                                                                      ▸ restarting 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  Restarting the server. This page returns when it answers.                                                              
                                                                                                                         

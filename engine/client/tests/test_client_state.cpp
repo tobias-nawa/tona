@@ -1,15 +1,13 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// The state of the centre without a terminal: keys, dialogs, filters, settings table, folder languages, launch history
+// The state of the centre without a terminal: keys, dialogs, filters, settings table
 #include <filesystem>
 #include <fstream>
 
 #include "client/commands/doctor.h"
-#include "client/history.h"
 #include "client/settings.h"
 #include "client/tests/client_testkit.h"
 #include "client/views/format.h"
-#include "client/views/languages.h"
 #include "core/hw.h"
 #include "offer/offer.h"
 
@@ -39,7 +37,7 @@ void test_parse_keys() {
 void test_tabs_and_help() {
     UiState s = running_state();
     handle_key(s, ch('3'));
-    EXPECT(s.tab == Tab::Agents);
+    EXPECT(s.tab == Tab::Settings);
     handle_key(s, code(KeyCode::Esc));  // Esc on another page goes back to Start
     EXPECT(s.tab == Tab::Start);
     handle_key(s, ch('?'));
@@ -235,68 +233,10 @@ void test_models_on_a_mac() {
     EXPECT(!rows.empty() && rows[0].loaded && rows[0].card->decode_tok_s_hi > rows[0].card->decode_tok_s);
 }
 
-void test_agents_page() {
-    UiState s = running_state();
-    handle_key(s, ch('3'));
-    EXPECT(agent_command(s) == "tona claude ~/projects/sensor-daemon");
-    handle_key(s, code(KeyCode::Right));
-    EXPECT(s.agents.agent == 1 && agent_command(s).starts_with("tona junie"));
-    handle_key(s, code(KeyCode::Right));
-    EXPECT(s.agents.agent == 2 && agent_command(s).starts_with("tona opencode"));
-    handle_key(s, code(KeyCode::Tab));  // Tab moves between the visible fields: now the project text
-    EXPECT(s.agents.field == AgentForm::Project && in_text_field(s));
-    handle_key(s, ch('q'));  // a text field takes the key: nothing closes, nothing switches
-    handle_key(s, ch('2'));
-    EXPECT(s.modal == Modal::None && s.tab == Tab::Agents &&
-           s.agents.project.ends_with("daemon"
-                                      "q2"));
-    handle_key(s, code(KeyCode::Backspace));
-    handle_key(s, code(KeyCode::Backspace));
-    EXPECT(s.agents.project.ends_with("daemon"));
-    EXPECT(handle_key(s, code(KeyCode::Enter)).kind == ActionKind::ProjectChanged);  // Enter leaves the field
-    EXPECT(!in_text_field(s));
-    // OpenCode supports Tools (lean skills) but not Effort: Tab skips Effort and command omits TONA_EFFORT
-    s.agents.field = AgentForm::Tools;
-    handle_key(s, ch(' '));
-    handle_key(s, code(KeyCode::Tab));
-    EXPECT(s.agents.field == AgentForm::Agent);
-    s.agents.effort = 2;
-    EXPECT(agent_command(s) == "TONA_TOOLS=lean tona opencode ~/projects/sensor-daemon");
-    // Pi supports Effort (--thinking) but not Tools
-    s.agents.agent = 3;
-    EXPECT(agent_command(s) == "TONA_EFFORT=high tona pi ~/projects/sensor-daemon");
-    // Junie supports neither Tools nor Effort
-    s.agents.agent = 1;
-    EXPECT(agent_command(s) == "tona junie ~/projects/sensor-daemon");
-    // Claude Code supports both Tools and Effort
-    s.agents.agent = 0;
-    EXPECT(agent_command(s) == "TONA_TOOLS=lean TONA_EFFORT=high tona claude ~/projects/sensor-daemon");
-    EXPECT(handle_key(s, code(KeyCode::Enter)).kind == ActionKind::LaunchAgent);
-    // default_agent picks the first installed agent alphabetically, falling back to claude (0)
-    EXPECT(default_agent([](const std::string& a) { return a == "opencode" || a == "pi"; }) == 2);
-    EXPECT(default_agent([](const std::string& a) { return a == "junie" || a == "opencode"; }) == 1);
-    EXPECT(default_agent([](const std::string&) { return false; }) == 0);
-}
-
-void test_suggestion_never_switches() {
-    UiState s = running_state();
-    // Rust project, Coder loaded, Ornith installed and strong in Rust: a suggestion
-    const ModelCard* c = suggest_model(s);
-    EXPECT(c && c->name == "Ornith");
-    s.tab = Tab::Agents;
-    EXPECT(handle_key(s, ch('w')).kind == ActionKind::None && s.modal == Modal::Confirm);  // w asks, never acts
-    s.modal = Modal::None;
-    s.languages = {{"Python", 1.0}};  // the loaded model is strong in it: nothing to suggest
-    EXPECT(suggest_model(s) == nullptr);
-    s.languages = {{"Rust", 1.0}};
-    s.catalog[1].present = false;  // Ornith is not installed: nothing to suggest either
-    EXPECT(suggest_model(s) == nullptr);
-}
-
 void test_settings_page() {
     UiState s = running_state();
     s.config.s.ram_gb = 40;
-    handle_key(s, ch('4'));
+    handle_key(s, ch('3'));
     EXPECT(setting_groups().size() == 6 && group_rows(0).size() == 4);
     handle_key(s, code(KeyCode::Right));  // first row "use": desktop -> server
     EXPECT(get_value(s.config, "use") == "server" && s.settings.dirty);
@@ -327,46 +267,6 @@ void test_settings_table_validates() {
     Config live = load_config(Env::for_checkout(dir.path().string()));
     EXPECT(set_value(live, "use", "desktop").empty());
     EXPECT(set_value(live, "use", "server").empty() && live.s.use == "server" && live.s.ram_gb > 0);
-}
-
-void write_file(const fs::path& p, size_t bytes) {
-    fs::create_directories(p.parent_path());
-    std::ofstream(p) << std::string(bytes, 'x');
-}
-
-void test_language_detection() {
-    TempDir dir("client-lang");
-    write_file(dir.path() / "src/main.rs", 8100);
-    write_file(dir.path() / "src/lib.rs", 100);
-    write_file(dir.path() / "run.sh", 1200);
-    write_file(dir.path() / "README.md", 5000);             // no source file: ignored
-    write_file(dir.path() / "target/debug/big.rs", 50000);  // build output: skipped
-    write_file(dir.path() / ".git/hooks/x.py", 50000);      // hidden folder: skipped
-    write_file(dir.path() / "node_modules/a/b.js", 50000);
-    const std::vector<LanguageShare> l = detect_languages(dir.path().string());
-    EXPECT(l.size() == 2 && l[0].language == "Rust" && l[1].language == "Shell/Bash");
-    EXPECT(l[0].share > 0.87 && l[0].share < 0.88);
-    EXPECT(languages_text(l) == "Rust 87%, Shell/Bash 13%");
-    EXPECT(detect_languages((dir.path() / "missing").string()).empty());
-    EXPECT(language_of("a.rs") == "Rust" && language_of("Makefile").empty() && language_of("x.CS").empty());
-    set_env("HOME", "/home/x");
-    EXPECT(expand_home("~/p") == "/home/x/p" && expand_home("/a") == "/a" && expand_home("~u/p") == "~u/p");
-}
-
-void test_launch_history() {
-    TempDir dir("client-history");
-    EXPECT(load_launches(dir.path().string()).empty());  // no file: empty, no error
-    for (int i = 0; i < 12; i++)
-        EXPECT(record_launch(dir.path().string(), {"claude", "p" + std::to_string(i), "Coder", 100 + i}).empty());
-    const std::vector<LaunchEntry> l = load_launches(dir.path().string());
-    EXPECT(l.size() == kMaxLaunches && l[0].project == "p11" && l[0].time == 111);  // newest first, capped
-    std::ofstream(dir.path() / "launches.json") << "{broken";
-    EXPECT(load_launches(dir.path().string()).empty());  // a damaged file is an empty history
-    std::ofstream(dir.path() / "launches.json")
-        << R"([null,{"agent":null,"project":1,"model":[],"time":"bad"},{"agent":"pi","project":null,"model":42,"time":"x"}])";
-    const std::vector<LaunchEntry> typed = load_launches(dir.path().string());
-    EXPECT(typed.size() == 1 && typed[0].agent == "pi" && typed[0].project.empty() && typed[0].model.empty() &&
-           typed[0].time == 0);
 }
 
 }  // namespace
@@ -484,12 +384,8 @@ int main(int argc, char** argv) {
         test_models_search();
         test_first_start_download_asks_first();
         test_models_filters();
-        test_agents_page();
-        test_suggestion_never_switches();
         test_settings_page();
         test_settings_table_validates();
-        test_language_detection();
-        test_launch_history();
         test_number_parsing();
         test_loopback_url();
         test_offer_from_data();
