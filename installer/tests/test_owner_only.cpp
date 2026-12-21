@@ -52,7 +52,7 @@ void test_the_plan_says_how_the_key_is_protected_and_writes_native_paths() {
 #ifdef _WIN32
     EXPECT(in::owner_only_text() == "readable only by your account");
     // Windows shows backslashes only
-    for (const char* title : {"API key", "Settings for the command tona"}) {
+    for (const char* title : {"API key", "Save your settings"}) {
         const auto st = find(title);
         EXPECT(st != steps.end());
         if (st != steps.end()) EXPECT(!st->cmd.contains('/') && !st->title.contains('/'));

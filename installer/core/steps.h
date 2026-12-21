@@ -67,7 +67,7 @@ Target release_target(const std::string& root);
 
 // Titles of the steps that write tona.conf (checkout and release)
 inline constexpr const char* kDevConfTitle = "Write settings to work/tona.conf";
-inline constexpr const char* kReleaseConfTitle = "Settings for the command tona";
+inline constexpr const char* kReleaseConfTitle = "Save your settings";
 // True when step `failed` stopped the run before the step that writes tona.conf: the settings file is as it was
 bool settings_untouched(const std::vector<Step>& steps, size_t failed);
 

@@ -217,7 +217,7 @@ void test_release_step_platform_check_and_conf_preserve() {
 
     bool ran_conf = false;
     for (const in::Step& step : in::plan_release_steps(h, start_out.settings, t, src)) {
-        if (step.title.starts_with("Settings for")) {
+        if (step.title.starts_with("Save your settings")) {
             EXPECT(step.action([](const std::string&) {}) == 0);
             ran_conf = true;
         }
@@ -250,7 +250,7 @@ void test_conf_step_clears_optional_keys_and_preserves_client_keys() {
     h.os = "linux";
     bool ran_conf = false;
     for (const in::Step& step : in::plan_release_steps(h, s, t, in::ReleaseSources{})) {
-        if (step.title.starts_with("Settings for")) {
+        if (step.title.starts_with("Save your settings")) {
             EXPECT(step.action([](const std::string&) {}) == 0);
             ran_conf = true;
         }

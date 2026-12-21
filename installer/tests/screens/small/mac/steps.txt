@@ -9,7 +9,7 @@ What setup will do
  5. Download and verify: Cohere Transcribe 2.0 · 2.4 GB
  6. Download and verify: Nemotron 3 Diarization · 0.1 GB
  7. Download and verify: MinerU 2.5 Pro 1.2B · 1.9 GB
- 8. Settings for the command tona
+ 8. Save your settings
  9. Reminders in the background, from every login (tona-agent)
 
 Then the last page asks about the desktop launcher, the update checks, and

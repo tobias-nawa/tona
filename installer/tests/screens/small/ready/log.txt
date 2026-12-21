@@ -17,8 +17,8 @@ fetching Nemotron 3 Diarization
 fetching MinerU 2.5 Pro 1.2B
 fetching DSpark drafter for Inkling 2 Mini, Q8_0 (Unsloth conversion of
 Thinking Machines Lab)
-(test) Settings for the command tona
-(test) Write the service (no autostart: tona start)
+(test) Save your settings
+(test) Install the background service
 
 ────────────────────────────────────────────────────────────────────────────────
 Enter finish  l back
