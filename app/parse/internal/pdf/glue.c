@@ -127,9 +127,9 @@ unsigned short* tona_pdf_page_text(struct tona_pdf* h, int i, int* units) {
 }
 
 // tona_pdf_render_page renders page i onto an opaque white BGRA bitmap (4 bytes/pixel, tightly packed, free with
-// tona_free). Returns NULL when the page cannot be loaded or dimensions are outside [1, 2048].
+// tona_free). Returns NULL when the page cannot be loaded or dimensions are outside [1, 2400] (doc.MaxRenderDim).
 unsigned char* tona_pdf_render_page(struct tona_pdf* h, int i, int width, int height) {
-    if (width <= 0 || height <= 0 || width > 2048 || height > 2048) return NULL;
+    if (width <= 0 || height <= 0 || width > 2400 || height > 2400) return NULL;
     FPDF_PAGE page = FPDF_LoadPage(h->doc, i);
     if (page == NULL) return NULL;
     FPDF_BITMAP bmp = FPDFBitmap_Create(width, height, 0);
