@@ -48,9 +48,9 @@ func seedD31NotesTree(t *testing.T, f *fixture) {
 		t.Fatal(err)
 	}
 	mustWriteTestFile(t, filepath.Join(notesDir, "VirtualPrivate", "HiddenLeaf.md"), "---\nscope: local\n---\nSecret")
-	mustWriteTestFile(t, filepath.Join(notesDir, "VirtualPrivate", "secret?bad.md"), "bad")
-	mustWriteTestFile(t, filepath.Join(notesDir, "SharedParent", "SecretChild", "diag?file.md"), "bad")
-	mustWriteTestFile(t, filepath.Join(notesDir, "shared?ok.md"), "bad")
+	mustWriteTestFile(t, filepath.Join(notesDir, "VirtualPrivate", "secret~bad.md"), "bad")
+	mustWriteTestFile(t, filepath.Join(notesDir, "SharedParent", "SecretChild", "diag~file.md"), "bad")
+	mustWriteTestFile(t, filepath.Join(notesDir, "shared~ok.md"), "bad")
 }
 
 func TestPairedDeviceD31LocalSubtreeVirtualFoldersAndSkippedNames(t *testing.T) {
@@ -63,12 +63,12 @@ func TestPairedDeviceD31LocalSubtreeVirtualFoldersAndSkippedNames(t *testing.T) 
 		t.Fatalf("paired GET /api/notes = %d %s", treeRes.Code, treeRes.Body)
 	}
 	body := treeRes.Body.String()
-	for _, leak := range []string{"SecretChild", "VirtualPrivate", "HiddenLeaf", "secret?bad.md", "diag?file.md"} {
+	for _, leak := range []string{"SecretChild", "VirtualPrivate", "HiddenLeaf", "secret~bad.md", "diag~file.md"} {
 		if strings.Contains(body, leak) {
 			t.Fatalf("paired GET /api/notes leaked %q: %s", leak, body)
 		}
 	}
-	if !strings.Contains(body, "SharedParent") || !strings.Contains(body, "shared?ok.md") {
+	if !strings.Contains(body, "SharedParent") || !strings.Contains(body, "shared~ok.md") {
 		t.Fatalf("paired GET /api/notes missing shared entries: %s", body)
 	}
 
