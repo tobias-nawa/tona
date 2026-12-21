@@ -91,7 +91,14 @@ void test_usage_and_input_errors() {
                                                 {"ocr", "a.png", "--language"},
                                                 {"ocr", "a.png", "b.png"}})
         EXPECT(exec_cmd(bad, env).code == kExitUsage);
-    const RunResult bad_ext = exec_cmd({"ocr", "notes.txt"}, env);
+    // The file is looked for first: a missing .docx is "not found", an existing one "unsupported"
+    const RunResult missing_docx = exec_cmd({"ocr", "/nonexistent/report.docx"}, env);
+    EXPECT(missing_docx.code == kExitFailed && missing_docx.err.contains("file not found") &&
+           !missing_docx.err.contains("unsupported"));
+    const tona::test::TempDir notes_dir("ocr-bad-ext");
+    const fs::path notes = notes_dir.path() / "notes.txt";
+    std::ofstream(notes) << "text";
+    const RunResult bad_ext = exec_cmd({"ocr", notes.string()}, env);
     EXPECT(bad_ext.code == kExitUsage && bad_ext.err.contains("unsupported file type"));
     const RunResult missing = exec_cmd({"ocr", "/nonexistent/scan.png"}, env);
     EXPECT(missing.code == kExitFailed && missing.err.contains("file not found"));
