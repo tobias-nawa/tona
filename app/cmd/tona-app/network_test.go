@@ -308,3 +308,23 @@ func writeSelfSignedCert(t *testing.T, dir string) (string, string) {
 	}
 	return certPath, keyPath
 }
+
+// `tona app url` prints the link and nothing else by default: a script that captures its output and its errors must not
+// find a note in either. The note on what the link opens comes with --verbose, on stdout.
+func TestWriteURLNoteOnlyWithVerbose(t *testing.T) {
+	o := options{port: "0", tokenFile: filepath.Join(t.TempDir(), "app-token")}
+	var plain, verbose strings.Builder
+	if err := writeURL(&plain, o); err != nil {
+		t.Fatal(err)
+	}
+	o.verbose = true
+	if err := writeURL(&verbose, o); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(plain.String(), "\n") != 1 || strings.Contains(plain.String(), "Note:") {
+		t.Errorf("plain output = %q, want the link only", plain.String())
+	}
+	if !strings.HasPrefix(verbose.String(), plain.String()) || !strings.Contains(verbose.String(), "Note: this link holds") {
+		t.Errorf("verbose output = %q, want the link, then the note", verbose.String())
+	}
+}

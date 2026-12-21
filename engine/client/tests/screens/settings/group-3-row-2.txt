@@ -1,9 +1,9 @@
  tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
    Memory, priority │ API key            [x] on                                                                         
-   Conversations    │ Server port        ◀ 8662 ▶                                                                       
- ▸ Access           │    Agents read the port from here.                                                                
-   Start, updates   │                                                                                                   
+   Conversations    │ Server port        8662  (type a number)                                                          
+ ▸ Access           │    Agents read the port from here. Type the number, Enter                                         
+   Closing          │    sets it.                                                                                       
    Power            │                                                                                                   
    More (experts)   │                                                                                                   
                     │                                                                                                   
@@ -37,4 +37,4 @@
  Command: tona config set port 8662                                                                                     
                                                                                                                         
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- ↑↓ row  ←→ change  Tab group  s save  z recommended  ? help                                                            
+ ↑↓ row  ←→ change  Tab group  s save  z recommended  r restart  v key  ? help                                          

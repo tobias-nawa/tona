@@ -50,8 +50,9 @@ struct CheckOutcome {
     enum class Kind { UpToDate, Available, RolledBack, Failed };
     Kind kind = Kind::Failed;
     std::string error;
-    std::string note;  // when UpToDate for another reason than an equal sequence number; the line for RolledBack
-    Release release;   // when Available or RolledBack
+    std::string plain;  // when Failed on a download: one plain sentence for a screen (the address stays in `error`)
+    std::string note;   // when UpToDate for another reason than an equal sequence number; the line for RolledBack
+    Release release;    // when Available or RolledBack
 };
 
 // Downloads the latest manifest and decides if it is newer than the installed state

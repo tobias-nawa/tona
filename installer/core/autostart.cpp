@@ -296,6 +296,10 @@ bool agent_autostart_on(bool macos) {
 #endif
 }
 
+bool phone_login_offered(const Target& t) {
+    return t.release && !t.windows && !t.macos && agent_binary_present(t.root);
+}
+
 bool agent_binary_present(const std::string& root) {
     std::error_code ec;
     return fs::is_regular_file(fs::path(root) / "current/bin" / exe_name("tona-agent"), ec);
@@ -335,8 +339,8 @@ int install_systemd_unit(const std::string& root, const std::string& unit_dir, b
     if (!update::systemd_user_available()) {
         if (out)
             out(enable ? "Failed: systemd --user is not available; enable systemd or rerun without --autostart"
-                       : "warning: systemd --user is not available (skipping systemctl --user daemon-reload; "
-                         "start the server with tona start)");
+                       : "note: no service manager here (systemd --user is not available); "
+                         "start the server with tona start");
         return enable ? 1 : 0;
     }
     const int reload_rc = run("systemctl --user daemon-reload", out).status;
@@ -347,7 +351,7 @@ int install_systemd_unit(const std::string& root, const std::string& unit_dir, b
     } else if (autostart_on(false)) {
         if (const int rc = run(std::string("systemctl --user disable ") + kUnitName, out).status; rc != 0) return rc;
     }
-    return enable_agent_if_present(false, root, out);
+    return 0;  // tona-agent has its own row on the last page (phone_login_step); the unit step never enables it
 }
 
 }  // namespace tona::install

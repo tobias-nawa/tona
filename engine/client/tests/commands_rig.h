@@ -8,6 +8,7 @@
 #include <sstream>
 
 #include "client/commands/commands.h"
+#include "client/commands/service_cmd.h"
 #include "client/tests/client_testkit.h"
 #include "core/port.h"
 
@@ -28,7 +29,8 @@ struct FakeControl : Control {
         line("fetching " + id + " 50 %");
         return download_error;
     }
-    std::string remove(const std::string& id) override { return calls.push_back("remove " + id), ""; }
+    std::string remove_error;  // what the next removal returns
+    std::string remove(const std::string& id) override { return calls.push_back("remove " + id), remove_error; }
 };
 
 struct Rig {
@@ -38,6 +40,7 @@ struct Rig {
     Services svc;
     std::ostringstream out, err;
     Io io;
+    QuickStartWatch watch;  // the restart of `use` and `config set` watches the start: no network, a few ms
     bool server_up = true;
     std::string answer;  // "y" or "n"; empty: no terminal to ask on
     std::string question;

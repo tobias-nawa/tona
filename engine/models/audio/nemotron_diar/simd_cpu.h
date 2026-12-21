@@ -9,9 +9,9 @@
 #include <limits>
 #include <vector>
 
+#include "cpu/ops/gemm_q8.h"
 #include "cpu/team_pool.h"
 #include "gguf/quant.h"
-#include "models/audio/ops/gemm_q8.h"
 
 #if (defined(__x86_64__) || defined(_M_X64)) && defined(__AVX2__) && defined(__FMA__)
 #include <immintrin.h>
@@ -82,12 +82,12 @@ inline float hsum256_ps(__m256 v) {
 }
 
 inline void quantize_row_fast(const float* src, int64_t k, int8_t* dst_q, float* dst_d) {
-    const int64_t nb = k / ops::kQ8Block;
+    const int64_t nb = k / cpu::ops::kQ8Block;
     const __m256 abs_mask = _mm256_set1_ps(-0.0f);
     const __m256 v_lo = _mm256_set1_ps(-127.0f);
     const __m256 v_hi = _mm256_set1_ps(127.0f);
     for (int64_t b = 0; b < nb; ++b) {
-        const float* v = src + b * ops::kQ8Block;
+        const float* v = src + b * cpu::ops::kQ8Block;
         const __m256 f0 = _mm256_loadu_ps(v);
         const __m256 f1 = _mm256_loadu_ps(v + 8);
         const __m256 f2 = _mm256_loadu_ps(v + 16);
@@ -97,7 +97,7 @@ inline void quantize_row_fast(const float* src, int64_t k, int8_t* dst_q, float*
         const float amax = hmax256_ps(_mm256_max_ps(m01, m23));
         bool all_finite = std::isfinite(amax);
         if (all_finite) {
-            for (int j = 0; j < ops::kQ8Block; ++j) {
+            for (int j = 0; j < cpu::ops::kQ8Block; ++j) {
                 if (!std::isfinite(v[j])) {
                     all_finite = false;
                     break;
@@ -108,7 +108,7 @@ inline void quantize_row_fast(const float* src, int64_t k, int8_t* dst_q, float*
         const float id = (d > 0.0f && std::isfinite(d)) ? (1.0f / d) : 0.0f;
         if (!all_finite || !(d > 0.0f) || !std::isfinite(id)) {
             dst_d[b] = 0.0f;
-            _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst_q + b * ops::kQ8Block), _mm256_setzero_si256());
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst_q + b * cpu::ops::kQ8Block), _mm256_setzero_si256());
             continue;
         }
         dst_d[b] = fp16_to_fp32(fp32_to_fp16(d));
@@ -121,7 +121,7 @@ inline void quantize_row_fast(const float* src, int64_t k, int8_t* dst_q, float*
         const __m256i p23 = _mm256_packs_epi32(i2, i3);
         const __m256i p0123 = _mm256_packs_epi16(p01, p23);
         const __m256i perm = _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7);
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst_q + b * ops::kQ8Block),
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst_q + b * cpu::ops::kQ8Block),
                             _mm256_permutevar8x32_epi32(p0123, perm));
     }
 }
@@ -179,10 +179,10 @@ inline void pv_matmul_avx2(const float* p, const float* vh, float* out, int t, i
 }
 #endif
 
-inline void quantize_f32_to_q8_fast(const float* x, int64_t rows, int64_t k, ops::Q8Matrix& out, int n_threads) {
+inline void quantize_f32_to_q8_fast(const float* x, int64_t rows, int64_t k, cpu::ops::Q8Matrix& out, int n_threads) {
 #ifdef TONA_DIAR_AVX2
     out.resize(rows, k);
-    const int64_t nb = k / ops::kQ8Block;
+    const int64_t nb = k / cpu::ops::kQ8Block;
     auto run_r = [&](int64_t r) {
         quantize_row_fast(x + static_cast<size_t>(r * k), k, out.q.data() + static_cast<size_t>(r * k),
                           out.d.data() + static_cast<size_t>(r * nb));
@@ -194,7 +194,7 @@ inline void quantize_f32_to_q8_fast(const float* x, int64_t rows, int64_t k, ops
     }
     tona::cpu::TeamPool::audio_instance().run(nt, [&](tona::cpu::Team& team) { team.blocks(rows, run_r); });
 #else
-    ops::quantize_f32_to_q8(x, rows, k, out, n_threads);
+    cpu::ops::quantize_f32_to_q8(x, rows, k, out, n_threads);
 #endif
 }
 

@@ -8,10 +8,10 @@
 #include <limits>
 #include <vector>
 
+#include "cpu/ops/conv.h"
+#include "cpu/ops/gemm_f16.h"
+#include "cpu/ops/norm_act.h"
 #include "models/audio/dsp/mel.h"
-#include "models/audio/ops/conv.h"
-#include "models/audio/ops/gemm_f16.h"
-#include "models/audio/ops/norm_act.h"
 #include "models/audio/parakeet/encoder_cpu.h"
 
 namespace tona::models::audio::parakeet {
@@ -101,16 +101,16 @@ std::vector<float> run_vad_head(const ParakeetHparams& hp, const ParakeetWeights
     if (!hp.has_vad || t_sub <= 0) return {};
     const int h = hp.vad_hidden;
     std::vector<float> proj(static_cast<size_t>(t_sub) * static_cast<size_t>(h));
-    ops::gemm_f32(
-        ops::GemmF32Args{sub_out, w.vad_proj_w, w.vad_proj_b, proj.data(), t_sub, hp.d_model, h, n_threads, false});
-    ops::silu_inplace(proj.data(), proj.size());
+    cpu::ops::gemm_f32(cpu::ops::GemmF32Args{sub_out, w.vad_proj_w, w.vad_proj_b, proj.data(), t_sub, hp.d_model, h,
+                                             n_threads, false});
+    cpu::ops::silu_inplace(proj.data(), proj.size());
 
     std::vector<float> ctx(static_cast<size_t>(t_sub) * static_cast<size_t>(h));
     const bool ctx_pk = !w.vad_ctx_w_packed.empty();
-    ops::conv1d_f32(ops::Conv1dArgs{proj.data(), ctx_pk ? w.vad_ctx_w_packed.data() : w.vad_ctx_w, w.vad_ctx_b,
-                                    ctx.data(), t_sub, h, h, hp.vad_ctx_kernel, 1, hp.vad_ctx_kernel / 2, 1, nullptr,
-                                    n_threads, ctx_pk});
-    ops::silu_inplace(ctx.data(), ctx.size());
+    cpu::ops::conv1d_f32(cpu::ops::Conv1dArgs{proj.data(), ctx_pk ? w.vad_ctx_w_packed.data() : w.vad_ctx_w,
+                                              w.vad_ctx_b, ctx.data(), t_sub, h, h, hp.vad_ctx_kernel, 1,
+                                              hp.vad_ctx_kernel / 2, 1, nullptr, n_threads, ctx_pk});
+    cpu::ops::silu_inplace(ctx.data(), ctx.size());
 
     std::vector<float> probs(static_cast<size_t>(t_sub));
     const float bias = w.vad_out_b[0];
