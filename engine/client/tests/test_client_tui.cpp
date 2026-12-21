@@ -91,7 +91,7 @@ void test_local_start_keys() {
     EXPECT(loc.project_view == 1);
     EXPECT(handle_key(loc, ch('s')).kind == ActionKind::None);
     EXPECT(handle_key(loc, ch('a')).kind == ActionKind::None);
-    EXPECT(loc.tab == Tab::Agents);
+    EXPECT(loc.tab == Tab::Start);  // `a` is not a key any more
 }
 
 void test_remote_quit_and_keys() {
@@ -119,7 +119,7 @@ void test_remote_quit_and_keys() {
     s.server.up = false;
     EXPECT(handle_key(s, code(KeyCode::Enter)).kind == ActionKind::None);
 
-    // Remote Models Enter, Agents 'w', and Settings 'r' never open local switch/restart confirmations
+    // Remote Models Enter, 'w', and Settings 'r' never open local switch/restart confirmations
     s.server.up = true;
     s.tab = Tab::Models;
     s.list.cursor_id = "ornith-1.5-35b-a3b";
@@ -128,8 +128,7 @@ void test_remote_quit_and_keys() {
     EXPECT(s.modal == Modal::None);
     EXPECT(s.message == tr("msg_remote_readonly"));
 
-    s.tab = Tab::Agents;
-    EXPECT(suggest_model(s) != nullptr);
+    s.tab = Tab::Settings;
     EXPECT(handle_key(s, ch('w')).kind == ActionKind::None);
     EXPECT(s.modal == Modal::None);
     EXPECT(s.tab == Tab::Models);
@@ -174,7 +173,7 @@ void test_remote_views() {
     s.api_key.clear();
     EXPECT(api_key_display(s) == "(not set)");
     s.api_key = "abcd11112222wxyz";
-    EXPECT(api_key_display(s) == "abcd...wxyz  [v] show");
+    EXPECT(api_key_display(s) == "abcd…wxyz  [v] show");
 }
 
 // Enter runs the highlighted row of the Close dialog: it is printed there and nowhere else, wherever the cursor is

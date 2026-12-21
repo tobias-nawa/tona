@@ -22,8 +22,8 @@ struct Row {
 // transcribe_cmd.cpp, ocr_cmd.cpp, detect_cmd.cpp, update_cmd.cpp, manage_cmd.cpp, service_cmd.cpp, app_cmd.cpp,
 // log_cmd.cpp, app/cmd/tona-app/backup.go)
 constexpr Row kRows[] = {
-    {"top", R"(usage: tona [top] [--url URL] [--tab start|models|agents|settings] [--start]
-The control center: server, models, agents and settings on four pages. It starts the server when none answers.
+    {"top", R"(usage: tona [top] [--url URL] [--tab start|models|settings] [--start]
+The control center: server, models and settings on three pages. It starts the server when none answers.
 Without a terminal it prints tona status instead.
   --url URL    the server to watch (default: this machine's port)
   --tab PAGE   the page to open first

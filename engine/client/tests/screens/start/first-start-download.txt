@@ -1,4 +1,4 @@
- tona   1 Start  2 Models  3 Agents  4 Settings                                                      ● ready · no model 
+ tona   1 Start  2 Models  3 Settings                                                                ● ready · no model 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  Welcome to Tona.                                                                                                       
  Before you start, Tona needs a model. That is the AI itself.                                                           

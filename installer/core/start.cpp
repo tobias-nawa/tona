@@ -45,8 +45,11 @@ Settings with_conf(const Settings& rec, const Target& t, const Options& o, Start
     std::error_code ec;
     if (!path.empty() && fs::exists(path, ec)) st.had_conf = true, s = load(path, s);
     // The run that did not end chose after the file was written (or before it was): its choices win
-    if (const std::string marker = unfinished_path(t); !marker.empty() && fs::exists(marker, ec))
-        st.had_conf = st.unfinished = true, s = load(marker, s);
+    if (const std::string marker = unfinished_path(t); !marker.empty() && fs::exists(marker, ec)) {
+        // ... and so does its answer about the document reader: a marker without one leaves the reader open, whatever
+        // the file recorded for the models it replaces
+        st.had_conf = st.unfinished = true, s.documents_known = false, s = load(marker, s);
+    }
     return s;
 }
 

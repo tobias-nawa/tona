@@ -263,6 +263,56 @@ void test_advanced_names_the_drafter_and_explains_the_ram_limit() {
     EXPECT(r.w->screen_text().contains("the room choice (balanced) would give"));
 }
 
+// The reader and the audio defaults of a conf written before the reader existed (no TONA_DOCUMENTS): the answer to
+// "ticked unless the user unticked it" must hold through every change of page 1 and back-and-forth navigation
+constexpr const char* kPreReader =
+    "TONA_PORT=8662\nTONA_MODEL_ID=ornith-1.5-35b-a3b\nTONA_MODELS='ornith-1.5-35b-a3b,cohere-transcribe-2.0'\nTONA_"
+    "LANGS=\nTONA_KNOWLEDGE_LANGS=en\n";
+
+bool reader_ticked(Run& r) { return has(r.w->settings().models, "mineru-2.5-pro"); }
+
+void test_the_reader_survives_toggling_a_task_on_page_1() {
+    Run r("second-reader-task", kPreReader);
+    EXPECT(has(r.st.selection.models, "mineru-2.5-pro"));
+    // Python on (coding), knowledge off and on again: the task toggles filter the model list
+    r.keys("down down down down down down space down down down down down down space space");
+    EXPECT(has(r.w->settings().models, "mineru-2.5-pro"));
+    r.keys("enter");
+    EXPECT(reader_ticked(r));
+}
+
+void test_the_reader_and_labels_survive_going_back_and_changing_page_1() {
+    Run r("second-reader-back", kPreReader);
+    r.keys("enter esc down space enter");
+    EXPECT(reader_ticked(r) && has(r.w->settings().models, "nemotron-3-diarization"));
+}
+
+void test_an_unticked_reader_stays_unticked_after_going_back() {
+    Run r("second-reader-off", kPreReader);
+    r.keys("enter");
+    EXPECT(reader_ticked(r));
+    r.keys("down down down down down down down down down down down down down down down down down down space");
+    EXPECT(!reader_ticked(r));
+    r.keys("esc down space enter");
+    EXPECT(!reader_ticked(r));
+    // an answer an earlier setup recorded stays too
+    Run rec("second-reader-recorded", std::string(kPreReader) + "TONA_DOCUMENTS=off\n");
+    rec.keys("enter esc down space enter");
+    EXPECT(!reader_ticked(rec));
+}
+
+// A marker from a version that recorded no answer about the reader does not inherit the answer of the file it replaces
+void test_a_marker_without_an_answer_leaves_the_reader_open() {
+    const std::string newer = std::string(kPreReader) + "TONA_DOCUMENTS=off\n";
+    Run old("second-reader-marker", newer, kPreReader);
+    EXPECT(!old.st.settings.documents_known && has(old.st.selection.models, "mineru-2.5-pro"));
+    old.keys("enter");
+    EXPECT(reader_ticked(old));
+    Run none("second-reader-marker-only", "", kPreReader);
+    none.keys("enter");
+    EXPECT(reader_ticked(none));
+}
+
 }  // namespace
 
 int main() {
@@ -281,5 +331,9 @@ int main() {
         test_a_coding_only_model_ticks_its_languages();
         test_a_second_run_shows_what_is_installed();
         test_advanced_names_the_drafter_and_explains_the_ram_limit();
+        test_the_reader_survives_toggling_a_task_on_page_1();
+        test_the_reader_and_labels_survive_going_back_and_changing_page_1();
+        test_an_unticked_reader_stays_unticked_after_going_back();
+        test_a_marker_without_an_answer_leaves_the_reader_open();
     });
 }

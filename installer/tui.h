@@ -387,7 +387,8 @@ private:
     std::string edit_;
     std::string message_;  // one line below the page: why Enter did nothing
     std::string current_;
-    std::string step1_sig_;  // tracks Step 1 inputs so Step 2 recomputes only when Step 1 changes
+    bool documents_declined_ = false;  // the reader was unticked by the user (page 2) or by an earlier setup
+    std::string step1_sig_;            // tracks Step 1 inputs so Step 2 recomputes only when Step 1 changes
     StepRunner runner_ = [](const Step& st, const std::string& repo, const LineFn& l) { return run_step(st, repo, l); };
     mutable std::mutex log_mu_;
     std::deque<std::string> log_;

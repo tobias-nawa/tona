@@ -26,7 +26,6 @@ Lines view_start(const UiState& s, int rows);
 Lines view_server_down(const UiState& s, int rows);
 Lines view_empty(const UiState& s, int rows);
 Lines view_models(const UiState& s, int rows);
-Lines view_agents(const UiState& s, int rows);
 Lines view_settings(const UiState& s, int rows);
 Lines view_help(const UiState& s, int rows);
 Lines view_too_small(const UiState& s);

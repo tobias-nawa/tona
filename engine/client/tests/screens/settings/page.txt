@@ -1,22 +1,20 @@
- tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
+ tona   1 Start  2 Models  3 Settings                                              ● running · Qwen3.8 Flash Next Coder 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- ▸ Agent        (•) Claude Code  ( ) Junie  ( ) OpenCode  ( ) Pi                                                        
-   Project      ~/projects/sensor-daemon                                                                                
-                found: Rust 90%                                                                                         
-   Model        Qwen3.8 Flash Next Coder (loaded)                                                                       
-                Suggestion: Ornith 1.5 35B suits Rust better. key w                                                     
-   Tools        [x] all (MCP, skills)                                                                                   
-   Thinking     ( ) short   (•) medium   ( ) long                                                                       
+  Room for Tona                                                                                                         
+   ( ) My programs first                                                                                                
+   (•) Balanced                                                                                                         
+   ( ) Tona first (a PC just for Tona)                                                                                  
+   Tona may use 46 GB memory and 14.5 GB graphics memory.                                                               
                                                                                                                         
-                Command: tona claude ~/projects/sensor-daemon                                                           
-                A switch would cut the 2 running conversations.                                                         
+  When you close this window                                                                                            
+   (•) Ask  ( ) Keep Tona running  ( ) Stop Tona                                                                        
                                                                                                                         
- Direct API                                                                                                             
-   OpenAI http://127.0.0.1:8662/v1   Anthropic http://127.0.0.1:8662                                                    
-   API key abcd...wxyz  [v] show                                                                                        
+  Connect other programs                                                                                                
+   Address   http://127.0.0.1:8662    OpenAI: add /v1                                                                   
+   API key   abcd…wxyz  [v] show                                                                                        
+   [x] Only programs with the key                                                                                       
                                                                                                                         
- Started recently                                                                                                       
-   pi        ~/api-core                   Ornith     17 min ago                                                         
+ ▸ Advanced (all automatic)                                                                                             
                                                                                                                         
                                                                                                                         
                                                                                                                         
@@ -36,5 +34,7 @@
                                                                                                                         
                                                                                                                         
                                                                                                                         
+ Who gets the memory when Tona and your programs both need it.                                                          
+ Command: tona config set use desktop; tona config set priority work                                                    
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- Tab field  ←→ choose  w take suggestion  Enter start  Esc back  ? help                                                 
+ ↑↓ row  Enter choose  s save  z all automatic  r restart  v key  ? help                                                

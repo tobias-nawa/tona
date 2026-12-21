@@ -1,40 +1,40 @@
- tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
+ tona   1 Start  2 Models  3 Settings                                              ● running · Qwen3.8 Flash Next Coder 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- ▸ Memory, priority │ Use                (•) I work on it  ( ) server                                                   
-   Conversations    │    I work on it leaves memory for your other programs,                                            
-      ┌─ Fill in the recommended settings? ──────────────────────────────┐                                              
+  Room for Tona                                                                                                         
+   ( ) My programs first                                                                                                
+      ┌─ Set everything back to automatic? ──────────────────────────────┐                                              
       │                                                                  │                                              
-      │ Only this page changes. Key s saves the values, key r applies    │                                              
-      │ them with a restart.                                             │                                              
+      │ Only this page changes. Key s saves the values and Tona restarts │                                              
+      │ when idle.                                                       │                                              
       │                                                                  │                                              
-      │   Main memory       48 → 24 GB                                   │                                              
+      │   Memory limit      48 → 24 GB                                   │                                              
       │   Graphics memory   14 → 14.5 GB                                 │                                              
-      │   Parallel agents   2                                            │                                              
-      │   Context per agent auto → 64K                                   │                                              
-      │   Share experts     on                                           │                                              
+      │   Longest chat      auto → 64K                                   │                                              
       │                                                                  │                                              
       │ Enter do it   Esc cancel                                         │                                              
       └──────────────────────────────────────────────────────────────────┘                                              
-                    │                                                                                                   
-                    │                                                                                                   
-                    │                                                                                                   
-                    │                                                                                                   
-                    │                                                                                                   
-                    │                                                                                                   
-                    │                                                                                                   
-                    │                                                                                                   
-                    │                                                                                                   
-                    │                                                                                                   
-                    │                                                                                                   
-                    │                                                                                                   
-                    │                                                                                                   
-                    │                                                                                                   
-                    │                                                                                                   
-                    │                                                                                                   
                                                                                                                         
- API key: abcd...wxyz  [v] show                                                                                         
- Applies after a restart. Now: key r, asks first.                                                                       
- Command: tona config set use desktop                                                                                   
+ ▸ Advanced                                                                                                             
                                                                                                                         
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+ Who gets the memory when Tona and your programs both need it.                                                          
+ Command: tona config set use desktop; tona config set priority work                                                    
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  Enter do it  Esc cancel                                                                                                

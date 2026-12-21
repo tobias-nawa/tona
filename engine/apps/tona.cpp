@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 // tona: the one program of the user. It opens the control centre, runs the guided setup, answers the commands without a
 // screen, starts the coding agents against the server and runs the server in the background (docs/use/client.md):
-//   tona [top] [--url URL] [--tab start|models|agents|settings]
-//       the centre with four pages: Start, Models, Agents, Settings; starts the server if none runs (a terminal is
+//   tona [top] [--url URL] [--tab start|models|settings]
+//       the centre with three pages: Start, Models, Settings; starts the server if none runs (a terminal is
 //       needed; without one: status). When nothing is installed yet: the guided setup.
 //   tona setup ...                              the guided setup and its options (installer/)
 //   tona status|models|use|config|doctor ...    the same logic without a screen, plain text or --json
@@ -46,7 +46,7 @@ namespace {
 using namespace tona::client;
 
 constexpr const char* kUsage =
-    "Usage: tona [top] [--url http://127.0.0.1:8662] [--tab start|models|agents|settings]\n"
+    "Usage: tona [top] [--url http://127.0.0.1:8662] [--tab start|models|settings]\n"
     "       tona app [--browser] [--no-open] [--server-only] [--lan] [url] [app options]\n"
     "       tona backup create|verify|restore [flags]\n"
     "       tona setup | status | api | models | licence | accept | use | config | doctor | detect | transcribe |\n"

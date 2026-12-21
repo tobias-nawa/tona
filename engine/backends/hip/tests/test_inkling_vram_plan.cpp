@@ -139,6 +139,53 @@ void test_mixed_bpw_gsq_rco_exact_cap() {
     check_mixed_bpw_cap(8.0, 8192);
 }
 
+// Issue 1630: 16 GB RX 9060 XT, VRAM capped to 14.5 GB, wanted context 262144. All experts fit with only ~3930
+// positions of KV (35.6 KB/pos); the planner must offload some experts to host RAM to reach a usable context.
+VramBudget budget_1630(int64_t wanted_ctx, int64_t free_host_ram) {
+    VramBudget b;
+    b.free_vram = 14500000000LL;
+    b.reserve = 1000000000LL;
+    b.non_expert_weights = 1500000000LL;
+    b.fixed_buffers = 750000000LL;
+    b.drafter_bytes = 550000000LL;
+    b.bytes_per_pos = 35624;
+    b.wanted_ctx = wanted_ctx;
+    b.n_expert = 128;
+    b.free_host_ram = free_host_ram;
+    // Leaves exactly 3930 positions of KV when every expert is resident.
+    b.expert_weights =
+        (b.free_vram - b.reserve) - (b.non_expert_weights + b.fixed_buffers + b.drafter_bytes) - 3930 * b.bytes_per_pos;
+    return b;
+}
+
+void test_16gb_context_beats_full_vram_fit() {
+    const VramPlan p = plan_vram(budget_1630(262144, 40ll << 30));
+    expect(p.max_ctx > 3930 * 8, "16 GB with a 262144 wish plans far more than the all-in-VRAM 3930 positions");
+    expect(p.offload() && p.host_expert_bytes > 0, "16 GB moves some experts to host RAM to make room for KV");
+    expect(p.vram_experts_per_layer >= 80, "16 GB keeps most expert slots in VRAM");
+    for (int il = 6; il < 18; il++) expect(p.vram_experts[(size_t)il] == 128, "16 GB keeps the looped core resident");
+    const VramBudget b = budget_1630(262144, 40ll << 30);
+    const int64_t used = (int64_t)p.vram_expert_bytes + p.max_ctx * b.bytes_per_pos;
+    expect(used <= (b.free_vram - b.reserve) - (b.non_expert_weights + b.fixed_buffers + b.drafter_bytes),
+           "16 GB offload plan stays inside the VRAM budget");
+}
+
+void test_fast_path_boundaries() {
+    // wanted fits with every expert resident: unchanged fast path
+    const VramPlan fit = plan_vram(budget_1630(3930, 40ll << 30));
+    expect(!fit.offload() && fit.max_ctx == 3930, "wanted context that fits keeps all experts in VRAM");
+    // tiny wanted context (tests, mini models)
+    const VramPlan tiny = plan_vram(budget_1630(512, 40ll << 30));
+    expect(!tiny.offload() && tiny.max_ctx == 512, "tiny wanted context keeps all experts in VRAM");
+    // no host RAM for the offload: keep the all-in-VRAM layout and its smaller context
+    const VramPlan no_ram = plan_vram(budget_1630(262144, 1ll << 20));
+    expect(!no_ram.offload() && no_ram.max_ctx == 3930, "no host RAM for offload falls back to all-in-VRAM context");
+    // never smaller than the all-in-VRAM fit: wanted just above it gets at least that
+    const VramPlan above = plan_vram(budget_1630(4000, 40ll << 30));
+    expect(above.max_ctx >= 3930, "wanted just above the all-in-VRAM fit never plans less than that fit");
+    expect(above.max_ctx == 4000, "wanted just above the all-in-VRAM fit is reached");
+}
+
 }  // namespace
 
 int main() {
@@ -149,6 +196,8 @@ int main() {
         test_insufficient_vram_throws();
         test_host_ram_budget();
         test_mixed_bpw_gsq_rco_exact_cap();
+        test_16gb_context_beats_full_vram_fit();
+        test_fast_path_boundaries();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "test_inkling_vram_plan: unexpected exception: %s\n", e.what());
         return 1;

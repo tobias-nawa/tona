@@ -1,7 +1,7 @@
 {
   "baseline_pr": "#611",
   "deterministic": true,
-  "cases_total": 28,
+  "cases_total": 29,
   "default_models": [
     "inkling-2-mini",
     "qwen4-35b-a3b"

@@ -9,8 +9,8 @@ Setting up Tona                                                      step 4 of 9
 ·  Download and verify: Cohere Transcribe 2.0 · 2.4 GB
 ·  Download and verify: Nemotron 3 Diarization · 0.1 GB
 ·  Download and verify: MinerU 2.5 Pro 1.2B · 1.9 GB
-·  Settings for the command tona
-·  Write the service (no autostart: tona start)
+·  Save your settings
+·  Install the background service
 ──────────────────────────────────────────────────────────────────────────────
 Total   ██████████░░░░░░░░░░░░░░ 40%  6.5 GB of 16.2 GB
 Still running. Ctrl+C stops now; finished downloads stay, the next run goes on.

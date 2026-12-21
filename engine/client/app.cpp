@@ -7,7 +7,6 @@
 #include "offer/offer.h"
 
 #ifdef _WIN32
-#include <direct.h>
 #include <windows.h>
 #else
 #include <poll.h>
@@ -24,7 +23,6 @@
 
 #include "client/commands/doctor.h"
 #include "client/down_findings.h"
-#include "client/history.h"
 #include "client/server_log.h"
 #include "client/views/format.h"
 #include "client/views/screen.h"
@@ -33,8 +31,6 @@
 #include "client/views/view.h"
 #include "core/hw.h"
 #include "core/sys.h"
-
-namespace fs = std::filesystem;
 
 namespace tona::client {
 
@@ -135,16 +131,7 @@ Center::Center(Env env, CenterOptions opts, std::unique_ptr<Control> control)
     ui_.api_key = load_api_key_for_url(env_, opts_.url);
     std::string note;
     if (local_) updater_ = update::make_default_updater(opts_.url, note, ui_.api_key);
-    ui_.launches = load_launches(env_.state_dir);
-    std::error_code ec;
-    look_for_agents();
-    ui_.agents.agent = default_agent();
-    ui_.agents.project = top::sanitize_terminal_text(fs::current_path(ec).string());
-    ui_.languages = detect_languages(ui_.agents.project);
-    const std::string effort = ui_.config.s.effort;
-    ui_.agents.effort = effort == "low" ? 0 : effort == "high" ? 2 : 1;
     if (opts_.tab == "models") ui_.tab = Tab::Models;
-    if (opts_.tab == "agents") ui_.tab = Tab::Agents;
     if (opts_.tab == "settings") ui_.tab = Tab::Settings;
 }
 
@@ -282,6 +269,7 @@ void Center::tick() {
     drain_posted();
     refresh_update();
     refresh_loaded();
+    restart_when_idle();
     ui_.show_log = show_log_;
     ui_.log_source = log_source(env_);
 }
@@ -322,7 +310,6 @@ void Center::read_keys() {
             if (key.code == KeyCode::Char && key.ch == 'q') apply({ActionKind::Quit, ""});
             continue;
         }
-        look_for_agents();  // a program installed while the center runs shows on the page at the next key
         apply(handle_key(ui_, key));
     }
 }
@@ -401,15 +388,9 @@ void Center::apply_page(const Action& a) {
         case ActionKind::ApplyRecommendation:
             do_recommendation(a.arg);
             break;
-        case ActionKind::LaunchAgent:
-            do_launch_agent();
-            break;
         case ActionKind::RunInstaller:
             exec_.argv = {env_.launcher(), "setup"};
             request_quit();
-            break;
-        case ActionKind::ProjectChanged:
-            do_project_changed();
             break;
         default:
             break;
@@ -418,6 +399,8 @@ void Center::apply_page(const Action& a) {
 
 #ifdef _WIN32
 namespace {
+
+namespace fs = std::filesystem;
 
 std::string resolve_handoff_exe_win32(const std::string& prog) {
     if (prog.empty()) return {};
@@ -430,14 +413,11 @@ std::string resolve_handoff_exe_win32(const std::string& prog) {
     return found && fs::is_regular_file(*found, ec) ? *found : std::string();
 }
 
-int exec_handoff_win32(std::vector<std::string>& argv_in, const std::vector<std::pair<std::string, std::string>>& env,
-                       const std::string& chdir_to) {
+int exec_handoff_win32(std::vector<std::string>& argv_in) {
     if (argv_in.empty()) return 127;
     const std::string app = resolve_handoff_exe_win32(argv_in[0]);
     if (app.empty()) return 127;
-    for (const auto& [k, v] : env) _putenv_s(k.c_str(), v.c_str());
     _putenv_s("NoDefaultCurrentDirectoryInExePath", "1");
-    if (!chdir_to.empty() && _chdir(chdir_to.c_str()) != 0) return 1;
     std::string cmd = install::join_win_cmdline(argv_in);
     STARTUPINFOA si{};
     si.cb = sizeof si;
@@ -481,10 +461,8 @@ int Center::run() {
     }
     if (!exec_.argv.empty()) {
 #ifdef _WIN32
-        return exec_handoff_win32(exec_.argv, exec_.env, exec_.chdir);
+        return exec_handoff_win32(exec_.argv);
 #else
-        for (const auto& [k, v] : exec_.env) ::setenv(k.c_str(), v.c_str(), 1);
-        if (!exec_.chdir.empty() && ::chdir(exec_.chdir.c_str()) != 0) return 1;
         std::vector<char*> argv(exec_.argv.size());
         std::transform(exec_.argv.begin(), exec_.argv.end(), argv.begin(), [](std::string& a) { return a.data(); });
         argv.push_back(nullptr);

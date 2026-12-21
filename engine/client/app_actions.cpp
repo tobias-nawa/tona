@@ -4,11 +4,9 @@
 // the screen keeps drawing
 #include <algorithm>
 #include <array>
-#include <filesystem>
 
 #include "client/app.h"
 #include "client/down_findings.h"
-#include "client/history.h"
 #include "client/views/text.h"
 #include "core/catalog.h"
 #include "core/flow.h"
@@ -16,8 +14,6 @@
 #include "core/module.h"
 #include "core/policy/use_policy.h"
 #include "core/sys.h"
-
-namespace fs = std::filesystem;
 
 namespace tona::client {
 
@@ -165,10 +161,7 @@ void Center::start_on_open() {
 void Center::follow_port(const UiState& ui, int port) {
     if (!local_ || port == port_.load()) return;
     port_.store(port);
-    const char* tab = ui.tab == Tab::Models     ? "models"
-                      : ui.tab == Tab::Agents   ? "agents"
-                      : ui.tab == Tab::Settings ? "settings"
-                                                : "start";
+    const char* tab = ui.tab == Tab::Models ? "models" : ui.tab == Tab::Settings ? "settings" : "start";
     exec_.argv = {install::self_exe(), "--url", current_env().url(), "--tab", tab};
     request_quit();
 }
@@ -199,30 +192,6 @@ void Center::do_update_key(const std::string& key) {
     if (!updater_) return;
     updater_->tick();
     refresh_update();
-}
-
-void Center::look_for_agents() {
-    for (int i = 0; i < 4; i++)
-        ui_.agents.installed[static_cast<size_t>(i)] = install::which(agent_name(i)).has_value();
-}
-
-void Center::do_launch_agent() {
-    const AgentForm& f = ui_.agents;
-    const std::string dir = expand_home(f.project);
-    std::error_code ec;
-    if (!dir.empty() && !fs::is_directory(dir, ec)) {
-        ui_.message = fill(tr("msg_no_folder"), dir);
-        return;
-    }
-    LaunchEntry entry{agent_name(f.agent), f.project, loaded_name(ui_), ui_.now};
-    if (const std::string err = record_launch(env_.state_dir, entry); !err.empty())
-        std::fprintf(stderr, "%s\n", err.c_str());
-    exec_.argv = {env_.launcher(), agent_name(f.agent)};
-    exec_.chdir = dir;
-    if (!f.all_tools && agent_supports_tools(f.agent)) exec_.env.emplace_back("TONA_TOOLS", "lean");
-    if (agent_supports_effort(f.agent))
-        exec_.env.emplace_back("TONA_EFFORT", f.effort == 0 ? "low" : f.effort == 2 ? "high" : "medium");
-    request_quit();
 }
 
 void Center::do_recommendation(const std::string& arg) {
@@ -257,15 +226,45 @@ void Center::apply_recommendation() {
                                 : tr("msg_recommendation_set");
 }
 
+namespace {
+
+// A saved change that the running server only reads at its start; `close` is the control center's own
+bool needs_restart(const Config& before, const Config& after) {
+    for (const SettingSpec& spec : setting_specs())
+        if (spec.key != "close" && get_value(before, spec.key) != get_value(after, spec.key)) return true;
+    return false;
+}
+
+}  // namespace
+
+// The server restarts by itself once nothing runs (restart_due); a restart that was waiting is carried out by the
+// manual restart as well
+void Center::restart_when_idle() {
+    SettingsForm& f = ui_.settings;
+    // A server that is down picks the change up when it starts
+    if (f.saved == SettingsForm::Saved::Waiting && !ui_.server.up && !restarting(ui_) && ui_.job.empty())
+        f.saved = SettingsForm::Saved::Saved;
+    if (!restart_due(ui_) || busy_) return;
+    // Not waiting any more: a failed restart must not be tried again every frame
+    ui_.settings.saved = SettingsForm::Saved::Saved;
+    do_restart();
+}
+
 // `leave`: the save was asked by the question of a key that leaves the page; once it worked the key goes on
 void Center::do_save(bool leave) {
+    const bool restart = needs_restart(ui_.config, [&] {
+        Config base;
+        base.s = ui_.config.base_s, base.extras = ui_.config.base_extras;
+        return base;
+    }());
     const std::string err = save_config(env_, ui_.config);
     ui_.message = err.empty() ? tr("msg_saved") : err;
     if (!err.empty()) return;
-    ui_.settings.dirty = false, ui_.settings.saved = SettingsForm::Saved::Saved;
+    using Saved = SettingsForm::Saved;
+    SettingsForm& f = ui_.settings;
+    const bool waiting = f.saved == Saved::Waiting || (restart && local_ && ui_.server.up);
+    f.dirty = false, f.saved = waiting ? Saved::Waiting : Saved::Saved;
     if (leave) apply(handle_key(ui_, ui_.pending_key));
 }
-
-void Center::do_project_changed() { ui_.languages = detect_languages(expand_home(ui_.agents.project)); }
 
 }  // namespace tona::client

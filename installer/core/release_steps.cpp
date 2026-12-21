@@ -121,8 +121,8 @@ Step key_step(const Settings& s) {
 
 Step unit_step(const Settings& s, const Target& t) {
     const std::string file = t.unit_dir + "/" + kUnitName + ".service";
-    const std::string title = s.service ? "Write the service and enable autostart (starts now and at every login)"
-                                        : "Write the service (no autostart: start it with tona start)";
+    const std::string title =
+        s.service ? "Install the background service (starts now and at every login)" : "Install the background service";
     return {title, "(" + file + ", then systemctl --user daemon-reload" + (s.service ? ", enable --now)" : ")"), false,
             [s = s, t = t](const LineFn& out) { return install_systemd_unit(t.root, t.unit_dir, s.service, out); }};
 }

@@ -23,8 +23,6 @@ std::string name_of(Tab t) {
             return "tab start";
         case Tab::Models:
             return "tab models";
-        case Tab::Agents:
-            return "tab agents";
         case Tab::Settings:
             return "tab settings";
     }
@@ -118,7 +116,7 @@ std::string name_of(UpdateKind k) {
     return "";
 }
 
-constexpr Tab kTabs[] = {Tab::Start, Tab::Models, Tab::Agents, Tab::Settings};
+constexpr Tab kTabs[] = {Tab::Start, Tab::Models, Tab::Settings};
 constexpr Modal kModals[] = {Modal::None, Modal::Help, Modal::Close, Modal::Confirm, Modal::Policy};
 constexpr Ask kAsks[] = {Ask::SwitchModel, Ask::Restart, Ask::Update, Ask::Remove, Ask::StopServer, Ask::Download};
 constexpr PolicyView::State kPolicies[] = {PolicyView::State::Loading, PolicyView::State::Failed,

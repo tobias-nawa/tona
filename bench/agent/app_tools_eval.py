@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -36,6 +37,7 @@ from app_tools_grade import (
     parse_tool_calls,
 )
 from app_tools_mock import MockBackend
+from app_tools_schemas import AGENT_MIN_TOKENS, agent_system
 
 BackendFn = Callable[[list[dict[str, Any]], list[dict[str, Any]] | None, int], dict[str, Any]]
 
@@ -90,6 +92,26 @@ class OpenAIBackend:
         )
         with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
             return json.loads(resp.read().decode("utf-8"))
+
+
+def server_ctx(url: str, timeout_s: int = 30) -> int:
+    """Return the context the loaded model has (`n_ctx` of GET /health, the field clients size themselves by)."""
+    with urllib.request.urlopen(url.rstrip("/") + "/health", timeout=timeout_s) as resp:
+        return int(json.loads(resp.read().decode("utf-8")).get("n_ctx") or 0)
+
+
+def ctx_error(have: int, want: int) -> str:
+    """Return the failure text when the server planned less context than the run asked for, else an empty string."""
+    if have >= want:
+        return ""
+    return f"server planned a context of {have} tokens, the run asked for {want} (the card could not hold more)"
+
+
+def agent_size_error(report: dict[str, Any]) -> str:
+    """Return the failure text when an agent-sized case reached the server shorter than AGENT_MIN_TOKENS."""
+    sized = {c.case_id for c in CASES if c.agent_sized}
+    short = [r["case_id"] for r in report["cases"] if r["case_id"] in sized and r["prompt_tokens"] < AGENT_MIN_TOKENS]
+    return f"agent-sized case under {AGENT_MIN_TOKENS} prompt tokens: {', '.join(short)}" if short else ""
 
 
 def measure_schema_tokens(backend: BackendFn, date: str = DEFAULT_DATE, tz: str = DEFAULT_TZ) -> dict[str, int]:
@@ -198,7 +220,7 @@ def run_case(case: EvalCase, backend: BackendFn, config: EvalConfig) -> CaseResu
     if case.profile == "notes":
         sys_prompt, tools = notes_system(case.open_page), NOTES_TOOLS
     else:
-        sys_prompt = chat_system(config.date, config.tz)
+        sys_prompt = (agent_system if case.agent_sized else chat_system)(config.date, config.tz)
         tools = EMPTY_CHAT_TOOLS if case.workspace == "empty" else CHAT_TOOLS
     messages: list[dict[str, Any]] = [{"role": "system", "content": sys_prompt}]
     stages: list[StageResult] = []
@@ -377,6 +399,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lang", default="", help="Optional comma-separated language filter (e.g. de, en).")
     parser.add_argument("--max-tokens", type=int, default=512, help="Maximum completion tokens per turn.")
     parser.add_argument("--timeout", type=int, default=300, help="HTTP timeout per request in seconds.")
+    parser.add_argument("--expect-ctx", type=int, default=0, help="Fail when the server's /health n_ctx is below this.")
     parser.add_argument("--out", default="", help="Optional path to write machine-readable JSON results.")
     parser.add_argument("--md-out", default="", help="Optional path to write the Markdown summary.")
     args = parser.parse_args(argv)
@@ -385,15 +408,24 @@ def main(argv: list[str] | None = None) -> int:
     selected = select_cases(args.cases, args.lang)
     if not selected:
         parser.error(f"No cases matched --cases={args.cases!r} --lang={args.lang!r}.")
+    if args.expect_ctx and not args.mock:
+        error = ctx_error(server_ctx(args.url), args.expect_ctx)
+        if error:
+            print(f"app-tools: {error}", file=sys.stderr)
+            return 1
     cfg = EvalConfig(model=args.model, max_tokens=args.max_tokens, timeout_s=args.timeout)
     backend: BackendFn = MockBackend() if args.mock else OpenAIBackend(args.url, args.model, args.timeout)
     report = run_suite(backend, selected, cfg, url="mock" if args.mock else args.url)
+    size_error = agent_size_error(report)
     md = format_markdown(report)
     print(md, end="")
     if args.out:
         Path(args.out).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     if args.md_out:
         Path(args.md_out).write_text(md, encoding="utf-8")
+    if size_error:
+        print(f"app-tools: {size_error}", file=sys.stderr)
+        return 1
     return 0
 
 

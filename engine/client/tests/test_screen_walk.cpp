@@ -93,9 +93,11 @@ struct CursorPair {
     bool models;  // the list is the rows of the Models page and its columns; else the page between header and footer
 };
 constexpr CursorPair kCursorPairs[] = {
-    {"models/list", "models/list-second", true},      {"models/mac-list", "models/mac-list-second", true},
-    {"agents/claude", "agents/project-field", false}, {"settings/group-1", "settings/group-1-row-2", false},
-    {"start/down", "start/down-retry", false},        {"dialogs/close", "dialogs/close-stop-selected", false},
+    {"models/list", "models/list-second", true},
+    {"models/mac-list", "models/mac-list-second", true},
+    {"settings/page", "settings/room-second", false},
+    {"start/down", "start/down-retry", false},
+    {"dialogs/close", "dialogs/close-stop-selected", false},
 };
 
 void check_cursor_pairs(const std::vector<Screen>& screens, const std::vector<UiState>& reached) {

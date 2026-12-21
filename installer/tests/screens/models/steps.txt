@@ -9,8 +9,8 @@ What setup will do
  5. Download and verify: Cohere Transcribe 2.0 · 2.4 GB
  6. Download and verify: Nemotron 3 Diarization · 0.1 GB
  7. Download and verify: MinerU 2.5 Pro 1.2B · 1.9 GB
- 8. Settings for the command tona
- 9. Write the service (no autostart: tona start)
+ 8. Save your settings
+ 9. Install the background service
 
 Then the last page asks about the desktop launcher, the update checks, and
 PATH when it needs a change.

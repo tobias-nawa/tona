@@ -362,6 +362,9 @@ test-app-tools *args: build
         [ -z "${log:-}" ] || rm -f "$log"
     }
     trap cleanup EXIT
+    # 65536 is the smallest context step the setup offers (installer/core/context_plan.cpp, context_steps); the agent-sized
+    # case (about 10k prompt tokens plus the answer budget) and a coding agent's first request must fit in it
+    want_ctx="${TONA_APP_TOOLS_CTX:-65536}"
     out_dir=work/tmp/app-tools-eval
     mkdir -p "$out_dir"
     failed=0
@@ -388,7 +391,7 @@ test-app-tools *args: build
         out_json="$out_dir/$m.json"
         out_md="$out_dir/$m.md"
         echo "=== test-app-tools: $m ($gguf) on 127.0.0.1:$p ==="
-        ( {{env}} exec {{limited}} TONA_DETERMINISTIC=1 {{build_dir}}/tona-server "$gguf" --port "$p" --ctx "${TONA_APP_TOOLS_CTX:-16384}" ${extra[@]+"${extra[@]}"} >"$log" 2>&1 ) &
+        ( {{env}} exec {{limited}} TONA_DETERMINISTIC=1 {{build_dir}}/tona-server "$gguf" --port "$p" --ctx "$want_ctx" ${extra[@]+"${extra[@]}"} >"$log" 2>&1 ) &
         pid=$!
         end=$(( $(date +%s) + 600 ))
         until curl -sf -m 1 "http://127.0.0.1:$p/status" | grep -q '"ready":true'; do
@@ -396,7 +399,7 @@ test-app-tools *args: build
             [ "$(date +%s)" -lt "$end" ] || { cat "$log"; echo "test-app-tools: server for $m not ready after 10 min"; exit 1; }
             sleep 1
         done
-        python3 "$eval_script" --url "http://127.0.0.1:$p" --model "$m" --out "$out_json" --md-out "$out_md"
+        python3 "$eval_script" --url "http://127.0.0.1:$p" --model "$m" --expect-ctx "$want_ctx" --out "$out_json" --md-out "$out_md"
         kill "$pid" 2>/dev/null || true
         wait "$pid" 2>/dev/null || true
         pid=""

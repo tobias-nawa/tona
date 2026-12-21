@@ -24,7 +24,7 @@ You chose  Spoken: English
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 MinerU 2.5 Pro 1.2B · OpenDataLab (Shanghai AI Lab) · Apache-2.0 (MinerU project terms)
-Recommended: fastest of the models that fit; no test applies to your choice
+Recommended: the only document reader that fits your memory
 Tona documents test: 1.0% characters wrong, best of five
 
 

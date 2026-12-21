@@ -3,7 +3,6 @@
 // The keys of each page of the control centre
 #include <algorithm>
 
-#include "client/agents/agent.h"
 #include "client/views/keys_internal.h"
 #include "client/views/text.h"
 #include "core/catalog.h"
@@ -75,7 +74,6 @@ bool start_running(UiState& s, Key key, Action& out) {
         if (!s.local) return s.message = tr("msg_remote_readonly"), true;
         return start_local_key(s, key.ch, out);
     }
-    if (key.ch == 'a') return s.tab = Tab::Agents, true;
     if (key.ch == 'l') return out = act(ActionKind::ToggleLog), true;
     if (key.ch == 'p') return s.project_view = (s.project_view + 1) % ((int)s.projects.size() + 1), true;
     return false;
@@ -190,63 +188,67 @@ bool handle_models(UiState& s, Key key, Action& out) {
     return models_list_key(s, key);
 }
 
-// Agents
-
-bool agent_field_visible(const AgentForm& f, int field) {
-    if (field == AgentForm::Tools) return agent_supports_tools(f.agent);
-    if (field == AgentForm::Effort) return agent_supports_effort(f.agent);
-    return true;
-}
-
-// Tab and the arrows between the visible fields; the value of the field changes with left, right and Space
-bool agents_move_field(AgentForm& f, Key key) {
-    const bool next = key.code == KeyCode::Tab || key.code == KeyCode::Down || is_char(key, 'j');
-    const bool prev = key.code == KeyCode::BackTab || key.code == KeyCode::Up || is_char(key, 'k');
-    if (!next && !prev) return false;
-    const int delta = next ? 1 : AgentForm::FieldCount - 1;
-    do {
-        f.field = (f.field + delta) % AgentForm::FieldCount;
-    } while (!agent_field_visible(f, f.field));
-    return true;
-}
-
-bool agents_change_value(AgentForm& f, Key key) {
-    const int step = key.code == KeyCode::Right ? 1 : key.code == KeyCode::Left ? -1 : 0;
-    const bool space = is_char(key, ' ');
-    if (f.field == AgentForm::Agent) f.agent = std::clamp(f.agent + step, 0, 3);
-    if (f.field == AgentForm::Effort && agent_supports_effort(f.agent)) f.effort = std::clamp(f.effort + step, 0, 2);
-    if (f.field == AgentForm::Tools && agent_supports_tools(f.agent) && (step || space)) f.all_tools = !f.all_tools;
-    return step != 0 || space;
-}
-
-bool handle_agents(UiState& s, Key key, Action& out) {
-    if (is_char(key, 'v')) return s.show_api_key = !s.show_api_key, true;
-    if (agents_move_field(s.agents, key)) return true;
-    if (key.code == KeyCode::Enter) {
-        if (agent_is_installed(s)) return out = act(ActionKind::LaunchAgent), true;
-        return s.message = client::fill(tr("agents_not_installed"), agent_label(s.agents.agent), kAgentDocs), true;
-    }
-    return agents_change_value(s.agents, key);
-}
-
 // Settings
 
-bool settings_change(UiState& s, int direction) {
-    const std::vector<const SettingSpec*> rows = group_rows(s.settings.group);
-    if (rows.empty()) return true;
-    const SettingSpec& spec = *rows[std::min(s.settings.row, rows.size() - 1)];
-    const std::string value = step_value(s.config, spec, direction);
-    if (value == get_value(s.config, spec.key)) return true;  // at the end of its range: nothing changed
-    if (const std::string err = set_value(s.config, spec.key, value); !err.empty())
-        s.message = err;
-    else
+void mark_changed(UiState& s, const std::string& err) {
+    if (err.empty())
         s.settings.dirty = true;
-    return true;
+    else
+        s.message = err;
 }
 
 const SettingSpec* focused_spec(const UiState& s) {
-    const std::vector<const SettingSpec*> rows = group_rows(s.settings.group);
-    return rows.empty() ? nullptr : rows[std::min(s.settings.row, rows.size() - 1)];
+    const std::string key = settings_key(settings_focus(s));
+    return key.empty() ? nullptr : find_setting(key);
+}
+
+// Left and right on a row that has a value: one step, cut at the ends
+bool settings_change(UiState& s, int direction) {
+    const SettingSpec* spec = focused_spec(s);
+    if (!spec) return true;
+    const std::string value = step_value(s.config, *spec, direction);
+    if (value != get_value(s.config, spec->key)) mark_changed(s, set_value(s.config, spec->key, value));
+    return true;
+}
+
+// A limit or the context back to automatic
+void set_row_automatic(UiState& s, SettingsRow row) {
+    if (row == SettingsRow::Context) {
+        if (get_value(s.config, "context") != "auto") mark_changed(s, set_value(s.config, "context", "auto"));
+        return;
+    }
+    const std::string key = settings_key(row);
+    const AutoPlan plan = auto_plan(s.config, own_vram_bytes(s));
+    if (plan.known && !is_automatic(s.config, plan, key)) mark_changed(s, set_automatic(s.config, plan, key));
+}
+
+void choose_room(UiState& s, SettingsRow row) {
+    const Room room = row == SettingsRow::RoomWork       ? Room::Work
+                      : row == SettingsRow::RoomBalanced ? Room::Balanced
+                                                         : Room::Tona;
+    if (room_of(s.config) != room) mark_changed(s, set_room(s.config, room));
+}
+
+// Enter or Space on a row: select the room, set a limit or the context back to automatic, flip a toggle, open Advanced
+bool settings_choose(UiState& s) {
+    const SettingsRow row = settings_focus(s);
+    if (row <= SettingsRow::RoomTona) return choose_room(s, row), true;
+    switch (row) {
+        case SettingsRow::Advanced:
+            s.settings.advanced = !s.settings.advanced;
+            return true;
+        case SettingsRow::Memory:
+        case SettingsRow::Graphics:
+        case SettingsRow::Context:
+            return set_row_automatic(s, row), true;
+        case SettingsRow::Close:
+        case SettingsRow::OnlyKey:
+        case SettingsRow::Thinking:
+        case SettingsRow::KeepAwake:
+            return settings_change(s, 1);
+        default:
+            return false;
+    }
 }
 
 // A number typed in: digits and one point, Backspace, Enter sets it (checked like `tona config set`), Esc drops it
@@ -269,15 +271,28 @@ bool edit_number(UiState& s, Key key) {
     return true;
 }
 
-// A digit on a Number row starts typing; Enter starts it from the value that is there
+// A digit on a Number row starts typing; Enter starts it on the rows that have no "automatic" to go back to
 bool starts_number_edit(UiState& s, Key key) {
     const SettingSpec* spec = focused_spec(s);
     if (!spec || spec->kind != Kind::Number) return false;
     const bool digit = key.code == KeyCode::Char && key.ch >= '0' && key.ch <= '9';
-    if (!digit && key.code != KeyCode::Enter) return false;
+    const bool has_auto = spec->key == "ram_gb" || spec->key == "vram_gb";
+    if (!digit && (key.code != KeyCode::Enter || has_auto)) return false;
     s.settings.editing = true;
     s.settings.edit = digit ? std::string(1, key.ch) : get_value(s.config, spec->key);
     return true;
+}
+
+bool handle_settings_value(UiState& s, Key key) {
+    const SettingsRow row = settings_focus(s);
+    const bool room = row <= SettingsRow::RoomTona;
+    if (key.code == KeyCode::Right || key.code == KeyCode::Left) {
+        if (row == SettingsRow::Advanced) return s.settings.advanced = key.code == KeyCode::Right, true;
+        if (room || row == SettingsRow::OnlyKey || row == SettingsRow::KeepAwake) return settings_choose(s);
+        return settings_change(s, key.code == KeyCode::Right ? 1 : -1);
+    }
+    if (key.code == KeyCode::Enter || is_char(key, ' ')) return settings_choose(s);
+    return false;
 }
 
 bool handle_settings(UiState& s, Key key, Action& out) {
@@ -285,17 +300,12 @@ bool handle_settings(UiState& s, Key key, Action& out) {
     if (f.editing) return edit_number(s, key);
     if (starts_number_edit(s, key)) return true;
     if (is_char(key, 'v')) return s.show_api_key = !s.show_api_key, true;
-    const size_t groups = setting_groups().size();
-    if (key.code == KeyCode::Tab) return f.group = (f.group + 1) % groups, f.row = 0, true;
-    if (key.code == KeyCode::BackTab) return f.group = (f.group + groups - 1) % groups, f.row = 0, true;
     if (is_move(key)) {
         int row = (int)f.row;
-        move_cursor(row, key, (int)group_rows(f.group).size());
+        move_cursor(row, key, (int)settings_rows(f).size());
         return f.row = (size_t)row, true;
     }
-    if (key.code == KeyCode::Right || key.code == KeyCode::Left)
-        return settings_change(s, key.code == KeyCode::Right ? 1 : -1);
-    if (is_char(key, ' ')) return settings_change(s, 1);
+    if (handle_settings_value(s, key)) return true;
     if (is_char(key, 's')) return out = act(ActionKind::SaveConfig), true;
     if (is_char(key, 'z')) return out = act(ActionKind::ApplyRecommendation), true;
     if (is_char(key, 'r')) {
@@ -313,8 +323,6 @@ bool handle_page(UiState& s, Key key, Action& out) {
             return handle_start(s, key, out);
         case Tab::Models:
             return handle_models(s, key, out);
-        case Tab::Agents:
-            return handle_agents(s, key, out);
         case Tab::Settings:
             return handle_settings(s, key, out);
     }
@@ -327,9 +335,6 @@ Action handle_models_search(UiState& s, Key key) {
 }
 
 Action switch_key(UiState& s) {
-    if (s.local && s.tab == Tab::Agents) {
-        if (const ModelCard* c = suggest_model(s)) return ask_for(s, Ask::SwitchModel, c->id);
-    }
     s.tab = Tab::Models, s.message.clear();
     return {};
 }

@@ -3,8 +3,6 @@
 #include "client/views/ui.h"
 
 #include <algorithm>
-#include <cstdlib>
-#include <cstring>
 #include <set>
 
 #include "client/views/term.h"
@@ -86,16 +84,6 @@ const ModelRow* selected_model(const UiState& s, const std::vector<ModelRow>& ro
     return shown.empty() ? nullptr : &rows[(size_t)shown.front()];
 }
 
-const ModelCard* suggest_model(const UiState& s) {
-    if (s.languages.empty() || s.loaded_id.empty()) return nullptr;
-    const std::string& language = s.languages.front().language;
-    const ModelCard* loaded = s.offer.find(s.loaded_id);
-    if (!loaded || card_strong_in(*loaded, language)) return nullptr;
-    for (const ModelCard& c : s.offer.cards)
-        if (c.id != s.loaded_id && is_installed(s, c) && card_strong_in(c, language)) return &c;
-    return nullptr;
-}
-
 std::string loaded_name(const UiState& s) {
     if (const ModelCard* c = s.offer.find(s.loaded_id)) return c->name;
     return s.server.model_file.empty() ? std::string() : model_stem(s.server.model_file);
@@ -108,32 +96,6 @@ std::vector<Conversation> running_conversations(const UiState& s) {
     return out;
 }
 
-std::string agent_name(int agent) {
-    static const char* names[] = {"claude", "junie", "opencode", "pi"};
-    return names[std::clamp(agent, 0, 3)];
-}
-
-std::string agent_label(int agent) {
-    static const char* labels[] = {"Claude Code", "Junie", "OpenCode", "Pi"};
-    return labels[std::clamp(agent, 0, 3)];
-}
-
-bool agent_supports_tools(int agent) {
-    const std::string name = agent_name(agent);
-    return name == "claude" || name == "opencode";
-}
-
-bool agent_supports_effort(int agent) {
-    const std::string name = agent_name(agent);
-    return name == "claude" || name == "pi";
-}
-
-int default_agent(const std::function<bool(const std::string&)>& has_bin) {
-    for (int i = 0; i < 4; i++)
-        if (has_bin(agent_name(i))) return i;
-    return 0;
-}
-
 void age_message(UiState& s) {
     if (s.message != s.message_seen)
         s.message_seen = s.message, s.message_since = s.now;
@@ -141,50 +103,16 @@ void age_message(UiState& s) {
         s.message.clear(), s.message_seen.clear();
 }
 
-bool agent_is_installed(const UiState& s) {
-    return s.agents.installed[static_cast<size_t>(std::clamp(s.agents.agent, 0, 3))];
-}
-
-int default_agent() {
-    return default_agent([](const std::string& name) { return install::which(name).has_value(); });
-}
-
 std::string api_key_display(const UiState& s) {
     if (s.local && !s.config.s.api_key) return "off";
     if (s.api_key.empty()) return "(not set)";
     if (s.show_api_key) return s.api_key + "  [v] hide";
     const std::string masked =
-        s.api_key.size() <= 8 ? "****" : s.api_key.substr(0, 4) + "..." + s.api_key.substr(s.api_key.size() - 4);
+        s.api_key.size() <= 8 ? "****" : s.api_key.substr(0, 4) + "…" + s.api_key.substr(s.api_key.size() - 4);
     return masked + "  [v] show";
 }
 
-namespace {
-
-// ~ for the home folder, quotes for a path with spaces
-std::string shown_path(const std::string& path) {
-    std::string p = path;
-    if (const char* home = std::getenv("HOME");
-        home && *home && p.starts_with(home) && (p.size() == strlen(home) || p[strlen(home)] == '/'))
-        p = "~" + p.substr(strlen(home));
-    return !p.contains(' ') ? p : "\"" + p + "\"";
-}
-
-}  // namespace
-
-std::string agent_command(const UiState& s) {
-    const AgentForm& f = s.agents;
-    std::string cmd;
-    if (!f.all_tools && agent_supports_tools(f.agent)) cmd += "TONA_TOOLS=lean ";
-    if (f.effort != 1 && agent_supports_effort(f.agent))
-        cmd += std::string("TONA_EFFORT=") + (f.effort == 0 ? "low" : "high") + " ";
-    cmd += "tona " + agent_name(f.agent);
-    if (!f.project.empty()) cmd += " " + shown_path(f.project);
-    return cmd;
-}
-
-bool in_text_field(const UiState& s) {
-    return (s.tab == Tab::Agents && s.agents.field == AgentForm::Project) || (s.tab == Tab::Models && s.list.typing);
-}
+bool in_text_field(const UiState& s) { return s.tab == Tab::Models && s.list.typing; }
 
 uint64_t partial_bytes_of(const UiState& s, const std::string& id) {
     for (const install::ModelInfo& m : s.catalog)
@@ -235,20 +163,74 @@ bool nothing_installed(const UiState& s) {
                         [](const install::ModelInfo& m) { return m.kind == "model" && m.present; });
 }
 
-std::vector<std::string> setting_groups() {
-    std::vector<std::string> groups;
-    for (const SettingSpec& spec : setting_specs())
-        if (std::find(groups.begin(), groups.end(), spec.group) == groups.end()) groups.push_back(spec.group);
-    return groups;
-}
-
-std::vector<const SettingSpec*> group_rows(size_t group) {
-    const std::vector<std::string> groups = setting_groups();
-    std::vector<const SettingSpec*> rows;
-    for (const SettingSpec& spec : setting_specs())
-        if (group < groups.size() && spec.group == groups[group]) rows.push_back(&spec);
+std::vector<SettingsRow> settings_rows(const SettingsForm& f) {
+    std::vector<SettingsRow> rows = {SettingsRow::RoomWork, SettingsRow::RoomBalanced, SettingsRow::RoomTona,
+                                     SettingsRow::Close,    SettingsRow::OnlyKey,      SettingsRow::Advanced};
+    if (f.advanced)
+        for (SettingsRow r : {SettingsRow::Memory, SettingsRow::Graphics, SettingsRow::Context, SettingsRow::Thinking,
+                              SettingsRow::SavedChats, SettingsRow::Port, SettingsRow::KeepAwake})
+            rows.push_back(r);
     return rows;
 }
+
+std::string settings_key(SettingsRow row) {
+    switch (row) {
+        case SettingsRow::Close:
+            return "close";
+        case SettingsRow::OnlyKey:
+            return "api_key";
+        case SettingsRow::Memory:
+            return "ram_gb";
+        case SettingsRow::Graphics:
+            return "vram_gb";
+        case SettingsRow::Context:
+            return "context";
+        case SettingsRow::Thinking:
+            return "effort";
+        case SettingsRow::SavedChats:
+            return "prompt_cache_gb";
+        case SettingsRow::Port:
+            return "port";
+        case SettingsRow::KeepAwake:
+            return "clock_hold";
+        default:
+            return "";
+    }
+}
+
+SettingsRow settings_focus(const UiState& s) {
+    const std::vector<SettingsRow> rows = settings_rows(s.settings);
+    return rows[std::min(s.settings.row, rows.size() - 1)];
+}
+
+bool settings_enter_acts(const UiState& s) {
+    const SettingsRow row = settings_focus(s);
+    switch (row) {
+        case SettingsRow::RoomWork:
+            return room_of(s.config) != Room::Work;
+        case SettingsRow::RoomBalanced:
+            return room_of(s.config) != Room::Balanced;
+        case SettingsRow::RoomTona:
+            return room_of(s.config) != Room::Tona;
+        case SettingsRow::Memory:
+        case SettingsRow::Graphics: {
+            const AutoPlan plan = auto_plan(s.config, own_vram_bytes(s));
+            return plan.known && !is_automatic(s.config, plan, settings_key(row));
+        }
+        case SettingsRow::Context:
+            return get_value(s.config, "context") != "auto";
+        default:
+            return true;
+    }
+}
+
+bool restart_due(const UiState& s) {
+    if (s.settings.saved != SettingsForm::Saved::Waiting || !s.local) return false;
+    if (!s.server.up || s.server.loading() || restarting(s) || !s.job.empty()) return false;
+    return s.server.running.empty() && s.server.queue == 0;
+}
+
+double own_vram_bytes(const UiState& s) { return s.server.up && s.server.ready ? s.server.mem.tona_gpu : 0; }
 
 std::string last_start_error(const UiState& s) {
     for (const Check& c : s.checks)

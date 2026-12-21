@@ -30,6 +30,29 @@ under `research/`, the code of the engine, and measured speeds.
 
 ## [Unreleased]
 
+## [1.0.0-rc.8] - 2026-12-22
+
+Eighth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.8`). It contains everything listed under
+1.0.0-rc.7 and earlier, plus these changes:
+
+### Changed
+
+- Settings in `tona` are three questions: how much room Tona gets next to your other programs, what closing the window
+  does, and how other programs connect (address and API key). Memory limits, the longest chat, thinking, saved chats,
+  the port and keeping the graphics card awake sit under Advanced, all automatic by default. A saved change that needs
+  a restart restarts the server as soon as it is idle.
+- The Agents tab of `tona` is gone; start an agent with `tona claude <folder>`, `tona pi <folder>`, `tona opencode` or
+  `tona junie`. The tabs are 1 Start, 2 Models, 3 Settings.
+- Setup names its last steps plainly: "Save your settings" and "Install the background service".
+
+### Fixed
+
+- Inkling 2 Mini on a 16 GB card no longer starts with a context of a few thousand tokens when other programs hold
+  graphics memory: it moves part of its experts to main memory and keeps a context a coding agent can use (about 75,000
+  tokens or more; decode about 10% slower in that layout). The server log names the context it got.
+- Setup keeps the document reader ticked when you switch a task off and on, go back a page, or resume an unfinished
+  setup; only your own untick leaves it out.
+
 ## [1.0.0-rc.7] - 2026-12-21
 
 Seventh release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.7`). It contains everything listed under

@@ -137,7 +137,7 @@ std::vector<Key> keys_of_label(const std::string& label) {
         for (char c = '0'; c <= '9'; c++) digits.push_back({KeyCode::Char, c});
         return digits;
     }
-    if (label == "1-4") return {{KeyCode::Char, '1'}, {KeyCode::Char, '2'}, {KeyCode::Char, '3'}, {KeyCode::Char, '4'}};
+    if (label == "1-3") return {{KeyCode::Char, '1'}, {KeyCode::Char, '2'}, {KeyCode::Char, '3'}};
     if (label.size() == 1 && label[0] >= 0x20) return {{KeyCode::Char, label[0]}};
     return {};
 }

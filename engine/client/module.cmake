@@ -8,7 +8,7 @@ set(TONA_INSTALLER_CORE_DIR ${PROJECT_SOURCE_DIR}/../installer)
 include(${TONA_INSTALLER_CORE_DIR}/core.cmake)
 include(${TONA_INSTALLER_CORE_DIR}/setup.cmake)  # `tona setup` and FTXUI
 set(TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/views/text.cpp ${CMAKE_CURRENT_LIST_DIR}/views/format.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/views/server_view.cpp ${CMAKE_CURRENT_LIST_DIR}/views/languages.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/views/server_view.cpp
     ${CMAKE_CURRENT_LIST_DIR}/offer.cpp
     ${CMAKE_CURRENT_LIST_DIR}/env.cpp ${CMAKE_CURRENT_LIST_DIR}/control.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/doctor.cpp ${CMAKE_CURRENT_LIST_DIR}/settings.cpp
@@ -16,10 +16,10 @@ set(TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/views/text.cpp ${CMAKE_CURRENT
     ${CMAKE_CURRENT_LIST_DIR}/views/keys_pages.cpp ${CMAKE_CURRENT_LIST_DIR}/views/view.cpp
     ${CMAKE_CURRENT_LIST_DIR}/views/view_util.cpp ${CMAKE_CURRENT_LIST_DIR}/views/view_start.cpp
     ${CMAKE_CURRENT_LIST_DIR}/views/view_states.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/views/view_models.cpp ${CMAKE_CURRENT_LIST_DIR}/views/view_models_data.cpp ${CMAKE_CURRENT_LIST_DIR}/views/view_agents.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/views/view_models.cpp ${CMAKE_CURRENT_LIST_DIR}/views/view_models_data.cpp
     ${CMAKE_CURRENT_LIST_DIR}/views/view_settings.cpp ${CMAKE_CURRENT_LIST_DIR}/views/view_modal.cpp
     ${CMAKE_CURRENT_LIST_DIR}/views/screen.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/history.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/commands.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/commands/commands.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/commands_more.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/models_get.cpp ${CMAKE_CURRENT_LIST_DIR}/feed.cpp
     ${CMAKE_CURRENT_LIST_DIR}/app.cpp
     ${CMAKE_CURRENT_LIST_DIR}/app_actions.cpp ${CMAKE_CURRENT_LIST_DIR}/views/term.cpp

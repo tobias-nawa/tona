@@ -44,6 +44,7 @@ Wizard::Wizard(Start start, Options opts, Target target)
         st_.selection = guided_defaults(std::move(st_.selection), st_.match.budget);
         sync_selection_settings();
     }
+    documents_declined_ = st_.settings.documents_known && !documents_chosen(s());
     probe_running_server();
     if (!st_.module) {
         view_ = View::NoGpu;
@@ -182,6 +183,12 @@ void Wizard::sync_step2_models(bool force) {
     // line or an earlier setup wrote its models: what it left unticked stays unticked
     const bool chosen = first_with_explicit && (!opts_.named.models.empty() || st_.conf_models);
     if (!chosen) tick_audio_defaults();
+    // Named models are exactly what was asked; otherwise the reader is ticked unless the user left it out
+    if (!opts_.names_something()) {
+        settle_document_reader(st_.selection, st_.match.budget, documents_declined_);
+        sync_selection_settings();
+        resolve_context(st_.module, s());
+    }
 }
 
 void Wizard::enter_page(Page p) {

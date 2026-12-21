@@ -31,40 +31,25 @@ const std::vector<std::string>& on_off_choices() {
 std::vector<SettingSpec> make_specs() {
     using K = Kind;
     return {
-        {"use", "group_memory", K::Choice, {"desktop", "server"}, 0, 0, 0, "", "sethelp_use", "TONA_USE"},
-        {"priority",
-         "group_memory",
-         K::Choice,
-         {"work", "balanced", "tona"},
-         0,
-         0,
-         0,
-         "",
-         "sethelp_priority",
-         "TONA_PRIORITY"},
-        {"ram_gb", "group_memory", K::Number, {}, 8, 512, 2, "GB", "sethelp_ram", ""},
-        {"vram_gb", "group_memory", K::Number, {}, 4, 128, 0.5, "GB", "sethelp_vram", ""},
-        {"agents", "group_chats", K::Number, {}, 1, install::kMaxAgents, 1, "", "sethelp_agents", ""},
-        {"context",
-         "group_chats",
-         K::Choice,
-         {"auto", "32K", "64K", "128K", "256K"},
-         0,
-         0,
-         0,
-         "",
-         "sethelp_context",
-         ""},
-        {"oea", "group_chats", K::Toggle, on_off_choices(), 0, 0, 0, "", "sethelp_oea", ""},
-        {"api_key", "group_access", K::Toggle, on_off_choices(), 0, 0, 0, "", "sethelp_api_key", ""},
-        {"port", "group_access", K::Number, {}, 1024, 65535, 1, "", "sethelp_port", ""},
-        {"close", "group_start", K::Choice, {"ask", "keep", "stop"}, 0, 0, 0, "", "sethelp_close", "TONA_CLOSE"},
-        {"clock_hold", "group_power", K::Toggle, on_off_choices(), 0, 0, 0, "", "sethelp_clock_hold", ""},
-        {"effort", "group_expert", K::Choice, {"low", "medium", "high"}, 0, 0, 0, "", "sethelp_effort", ""},
-        {"drafter", "group_expert", K::Choice, {"mtp", "dflash", "none"}, 0, 0, 0, "", "sethelp_drafter", ""},
-        {"prompt_cache_gb", "group_expert", K::Number, {}, 0, 256, 4, "GB", "sethelp_cache", ""},
+        {"use", K::Choice, {"desktop", "server"}, 0, 0, 0, "", "sethelp_use", "TONA_USE"},
+        {"priority", K::Choice, {"work", "balanced", "tona"}, 0, 0, 0, "", "sethelp_priority", "TONA_PRIORITY"},
+        {"ram_gb", K::Number, {}, 8, 512, 2, "GB", "sethelp_ram", ""},
+        {"vram_gb", K::Number, {}, 4, 128, 0.5, "GB", "sethelp_vram", ""},
+        {"agents", K::Number, {}, 1, install::kMaxAgents, 1, "", "sethelp_agents", ""},
+        {"context", K::Choice, {"auto", "32K", "64K", "128K", "256K"}, 0, 0, 0, "", "sethelp_context", ""},
+        {"oea", K::Toggle, on_off_choices(), 0, 0, 0, "", "sethelp_oea", ""},
+        {"api_key", K::Toggle, on_off_choices(), 0, 0, 0, "", "sethelp_api_key", ""},
+        {"port", K::Number, {}, 1024, 65535, 1, "", "sethelp_port", ""},
+        {"close", K::Choice, {"ask", "keep", "stop"}, 0, 0, 0, "", "sethelp_close", "TONA_CLOSE"},
+        {"clock_hold", K::Toggle, on_off_choices(), 0, 0, 0, "", "sethelp_clock_hold", ""},
+        {"effort", K::Choice, {"low", "medium", "high"}, 0, 0, 0, "", "sethelp_effort", ""},
+        {"drafter", K::Choice, {"mtp", "dflash", "none"}, 0, 0, 0, "", "sethelp_drafter", ""},
+        {"prompt_cache_gb", K::Number, {}, 0, 256, 4, "GB", "sethelp_cache", ""},
     };
 }
+
+// Same tolerance as the installer's ram_custom_ (installer/tui.cpp): a limit within it of the plan is automatic
+constexpr double kAutoTolerance = 0.05;
 
 std::string number_text(double v) { return std::format("{:g}", v); }
 
@@ -111,6 +96,29 @@ std::function<void(install::Settings&)> local_resolver(const Env& env, std::stri
     };
 }
 
+std::function<AutoPlan(const install::Settings&, double)> local_planner(const Env& env) {
+    struct State {
+        std::optional<install::Hardware> hw;
+        const install::Module* module = nullptr;
+        std::map<std::string, AutoPlan> memo;
+    };
+    auto st = std::make_shared<State>();
+    return [env, st](const install::Settings& cur, double own_vram_bytes) -> AutoPlan {
+        const std::string key = std::format("{}/{}/{:.0f}", cur.use, cur.priority, own_vram_bytes / 1e9);
+        if (const auto it = st->memo.find(key); it != st->memo.end()) return it->second;
+        if (!st->hw) {
+            st->hw = install::detect(env.target().dir());
+            st->module = install::find_module(*st->hw);
+        }
+        AutoPlan plan;
+        if (st->module) {
+            const Recommendation r = recommend_settings(*st->hw, *st->module, cur, own_vram_bytes);
+            plan = {r.settings.ram_gb, r.settings.vram_gb, true};
+        }
+        return st->memo[key] = plan;
+    };
+}
+
 std::function<std::string(const std::string&, double)> local_limit_check(const Env& env) {
     // card_gb < 0: not read yet; 0: no card to compare with (Apple silicon shares the main memory, no card found)
     auto card_gb = std::make_shared<double>(-1);
@@ -152,15 +160,15 @@ Recommendation recommend_settings(const install::Hardware& hw, const install::Mo
 }
 
 const std::vector<std::string>& recommendation_keys() {
-    static const std::vector<std::string> keys = {"ram_gb", "vram_gb", "agents", "context", "oea"};
+    static const std::vector<std::string> keys = {"ram_gb", "vram_gb", "context"};
     return keys;
 }
 
 Config with_recommendation(const Config& c, const Recommendation& rec) {
     Config out = c;
     install::Settings& s = out.s;
-    s.ram_gb = rec.settings.ram_gb, s.vram_gb = rec.settings.vram_gb, s.seqs = rec.settings.seqs;
-    s.ctx = rec.settings.ctx, s.ctx_auto = rec.settings.ctx_auto, s.oea = rec.settings.oea;
+    s.ram_gb = rec.settings.ram_gb, s.vram_gb = rec.settings.vram_gb;
+    s.ctx = rec.settings.ctx, s.ctx_auto = rec.settings.ctx_auto;
     return out;
 }
 
@@ -172,6 +180,7 @@ Config load_config(const Env& env) {
     c.base_extras = c.extras;
     c.resolve = local_resolver(env, c.s.use, c.s.priority);
     c.limit_check = local_limit_check(env);
+    c.planner = local_planner(env);
     return c;
 }
 
@@ -314,6 +323,43 @@ std::string set_value(Config& c, const std::string& key, const std::string& valu
         return "context: auto is not supported on this backend; choose 32K, 64K, 128K, or 256K";
     }
     return {};
+}
+
+Room room_of(const Config& c) {
+    const std::string use = get_value(c, "use"), priority = get_value(c, "priority");
+    if (use == "server" && priority == "tona") return Room::Tona;
+    if (use == "desktop" && priority == "work") return Room::Work;
+    if (use == "desktop" && priority == "balanced") return Room::Balanced;
+    return Room::Custom;
+}
+
+Room closest_room(const Config& c) {
+    if (const Room r = room_of(c); r != Room::Custom) return r;
+    const std::string priority = get_value(c, "priority");
+    return priority == "work" ? Room::Work : priority == "tona" ? Room::Tona : Room::Balanced;
+}
+
+std::string set_room(Config& c, Room room) {
+    const char* use = room == Room::Tona ? "server" : "desktop";
+    const char* priority = room == Room::Work ? "work" : room == Room::Tona ? "tona" : "balanced";
+    if (const std::string err = set_value(c, "use", use); !err.empty()) return err;
+    return set_value(c, "priority", priority);
+}
+
+AutoPlan auto_plan(const Config& c, double own_vram_bytes) {
+    return c.planner ? c.planner(c.s, own_vram_bytes) : AutoPlan{};
+}
+
+bool is_automatic(const Config& c, const AutoPlan& plan, const std::string& key) {
+    if (!plan.known) return false;
+    if (key == "ram_gb") return std::abs(c.s.ram_gb - plan.ram_gb) <= kAutoTolerance;
+    if (key == "vram_gb") return std::abs(c.s.vram_gb - plan.vram_gb) <= kAutoTolerance;
+    return false;
+}
+
+std::string set_automatic(Config& c, const AutoPlan& plan, const std::string& key) {
+    if (!plan.known) return {};
+    return set_value(c, key, number_text(key == "ram_gb" ? plan.ram_gb : plan.vram_gb));
 }
 
 std::string step_value(const Config& c, const SettingSpec& spec, int direction) {
