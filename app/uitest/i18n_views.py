@@ -237,6 +237,30 @@ def test_i18n_first_run_onboarding(env) -> None:
         fresh_fx.close()
 
 
+def test_i18n_onboarding_english_choice_survives_german_browser(env) -> None:
+    """A German browser that picks English in onboarding keeps English after Continue and after a reload."""
+    fresh_fx = Fixture(fixture_binary(), extra_args=["-fresh"])
+    size = {"width": 400, "height": 800} if env.phone else {"width": 1280, "height": 800}
+    ctx = env.ctx.browser.new_context(viewport=size, locale="de-DE", reduced_motion="reduce")
+    try:
+        page = ctx.new_page()
+        page.goto(fresh_fx.link)
+        page.wait_for_selector("#onboarding:not([hidden])", timeout=WAIT)
+        expect(page.inner_text("#onboard-continue") == "Weiter", "German browser starts onboarding in German")
+        page.select_option("#onboard-lang", "en")
+        wait_until(lambda: page.inner_text("#onboard-continue") == "Continue", "picker switches to English")
+        page.click("#onboard-continue")
+        wait_until(lambda: page.locator("#onboarding").is_hidden(), "onboarding dismisses")
+        expect(page.inner_text("#chat-title") == "New chat", "workspace opens in English")
+        page.reload(wait_until="networkidle")
+        page.wait_for_selector("#app:not([hidden])", timeout=WAIT)
+        wait_until(lambda: page.get_attribute("html", "lang") == "en", "English persists after reload")
+        expect(page.inner_text("#chat-title") == "New chat", "chat title stays English after reload")
+    finally:
+        ctx.close()
+        fresh_fx.close()
+
+
 def _switch_locale_from_tab(page, env, locale: str, return_tab: str, phone_btn: str) -> None:
     if env.phone:
         page.click(phone_btn)
@@ -358,8 +382,34 @@ def test_i18n_live_switch_preserves_open_note_and_source(env) -> None:
     expect(not errors, f"unexpected console/page errors: {errors}")
 
 
+def test_i18n_code_block_copy_follows_locale(env) -> None:
+    """A code block already on screen relabels its Copy button when the language changes, in both directions."""
+    page = env.open()
+    page.fill("#input", "Show a short Python snippet to fetch a 5-day forecast from Open-Meteo.")
+    page.click("#send")
+    page.wait_for_selector("#messages .code-block .code-copy", timeout=WAIT)
+    wait_until(lambda: page.locator("li.msg.assistant[aria-busy='true']").count() == 0, "snippet finished")
+
+    def label() -> str:
+        return (page.locator("#messages .code-copy").first.text_content() or "").strip()
+
+    expect(label() == "Copy", f"English session shows Copy, got {label()!r}")
+    if env.phone:
+        env.to_list(page)
+    _switch_locale_from_tab(page, env, "de", "", "#settings-open-phone")
+    wait_until(lambda: label() == "Kopieren", "German session relabels the code Copy button")
+    if env.phone:
+        env.to_list(page)
+        _switch_locale_from_tab(page, env, "en", "", "#settings-open-phone")
+    else:
+        page.select_option("#lang-select", "en")
+    wait_until(lambda: label() == "Copy", "English session relabels the code Copy button back")
+
+
 I18N = [
     test_i18n_settings_language_switch,
     test_i18n_first_run_onboarding,
+    test_i18n_code_block_copy_follows_locale,
+    test_i18n_onboarding_english_choice_survives_german_browser,
     test_i18n_live_switch_preserves_open_note_and_source,
 ]

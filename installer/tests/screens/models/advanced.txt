@@ -1,8 +1,7 @@
 Set up tona                                                                                            tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Advanced
-▸ Parallel agents             ( ) 1  (•) 2  ( ) 3  ( ) 4
-  Context per agent           (•) auto  ( ) 64K  ( ) 128K  ( ) 256K
+▸ Context per agent           (•) auto  ( ) 64K  ( ) 128K  ( ) 256K
   RAM limit of the engine     38 GB
   VRAM limit of the engine    14.8 GB
   Drafter                     small helper model for Inkling 2 Mini
@@ -15,7 +14,8 @@ Advanced
   Checkpoints on the SSD      16 GB
   Command tona                [x] on
 
-Every agent has its own context; idle agents park in RAM/SSD automatically.
+auto: the largest context that keeps all experts in RAM (full speed).
+
 
 
 

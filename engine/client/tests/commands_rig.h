@@ -29,7 +29,8 @@ struct FakeControl : Control {
         line("fetching " + id + " 50 %");
         return download_error;
     }
-    std::string remove(const std::string& id) override { return calls.push_back("remove " + id), ""; }
+    std::string remove_error;  // what the next removal returns
+    std::string remove(const std::string& id) override { return calls.push_back("remove " + id), remove_error; }
 };
 
 struct Rig {

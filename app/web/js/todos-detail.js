@@ -3,6 +3,7 @@
 // Right editorial detail pane for Workspace Todos: Due/List popovers, source jump, inline Steps, and task AI dock.
 import { todosApi } from "./api.js";
 import { onLocaleChange, t as tr } from "./i18n.js";
+import { dueText } from "./todos-due.js";
 import { createStreamCoalescer } from "./stream-buffer.js";
 
 const $ = (id) => document.getElementById(id);
@@ -183,7 +184,7 @@ export class TodoDetail {
       titleEl.value = t.title || "";
     }
     this.growTitle();
-    $("todo-due-trigger-text").textContent = t.due_label || tr("todos.set_due_date");
+    $("todo-due-trigger-text").textContent = dueText(t) || tr("todos.set_due_date");
     $("todo-due-trigger").classList.toggle("is-overdue", t.due_bucket === "overdue");
     $("todo-list-trigger-text").textContent = t.list_name || tr("todos.list_label");
     this.renderOrigin(t);
@@ -451,10 +452,10 @@ export function buildTodoRow(t, opts) {
   title.className = "todo-title";
   title.textContent = t.title;
   top.append(title);
-  if (t.due_label && !hideDue) {
+  if (dueText(t) && !hideDue) {
     const due = document.createElement("span");
     due.className = `todo-due${t.due_bucket === "overdue" ? " is-overdue" : ""}`;
-    due.textContent = t.due_label;
+    due.textContent = dueText(t);
     top.append(due);
   }
   main.append(top);
