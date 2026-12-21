@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -67,6 +68,10 @@ int main(int argc, char** argv) {
     if (argc < 4) {
         std::fprintf(stderr, "usage: %s model.gguf german.wav english.wav\n", argv[0]);
         return 2;
+    }
+    if (!std::filesystem::exists(argv[1]) || !std::filesystem::exists(argv[2]) || !std::filesystem::exists(argv[3])) {
+        std::printf("audio_language_change: model or clips not present, skipped\n");
+        return 77;  // ctest SKIP_RETURN_CODE: a skip, not a pass
     }
     const auto model = tona::models::audio::load_cpu_model(argv[1]);
     const auto german = read_pcm(argv[2]);
