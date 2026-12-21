@@ -1,7 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // The state of the centre without a terminal: keys, dialogs, filters, settings table
-#include <filesystem>
 #include <fstream>
 
 #include "client/commands/doctor.h"
@@ -13,7 +12,6 @@
 
 using namespace tona::client;
 using namespace tona::test;
-namespace fs = std::filesystem;
 
 namespace {
 

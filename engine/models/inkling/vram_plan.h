@@ -53,9 +53,13 @@ struct VramPlan {
     }
 };
 
+// True when the host RAM holds the experts left behind (free_host_ram 0: not checked)
+inline bool host_ram_fits(size_t host_bytes, int64_t free_host_ram) {
+    return host_bytes == 0 || free_host_ram <= 0 || (int64_t)host_bytes <= free_host_ram;
+}
+
 inline void check_host_ram(size_t host_bytes, int64_t free_host_ram) {
-    if (host_bytes == 0 || free_host_ram <= 0) return;
-    if ((int64_t)host_bytes > free_host_ram) {
+    if (!host_ram_fits(host_bytes, free_host_ram)) {
         throw std::runtime_error(
             std::format("Inkling: offloaded experts need {:.1f} GiB of host RAM, only {:.1f} GiB are available",
                         host_bytes / 1073741824.0, free_host_ram / 1073741824.0));
@@ -161,7 +165,7 @@ inline VramPlan plan_all_in_vram(const VramBudget& b, int L, int64_t exp_total, 
 }
 
 // Dense weights + fixed buffers + drafter + KV stay in VRAM; routed experts fill the rest, looped core layers first.
-// Throws when even min_ctx of KV does not fit, or when the host RAM cannot hold the experts left behind.
+// Throws when even min_ctx of KV does not fit; the caller checks that the host RAM holds the experts left behind.
 inline VramPlan plan_offload(const VramBudget& b, int L, int64_t exp_total, int64_t usable, int64_t base_no_exp,
                              int64_t min_ctx) {
     const int64_t avail_offload = usable - base_no_exp;
@@ -196,7 +200,6 @@ inline VramPlan plan_offload(const VramBudget& b, int L, int64_t exp_total, int6
     p.vram_experts_per_layer = (int)(total_vram_slots / L);
     p.vram_expert_bytes = (size_t)std::min(vram_bytes, exp_total);
     p.host_expert_bytes = (size_t)std::max<int64_t>(0, exp_total - (int64_t)p.vram_expert_bytes);
-    check_host_ram(p.host_expert_bytes, b.free_host_ram);
     return p;
 }
 
@@ -224,12 +227,15 @@ inline VramPlan plan_vram(const VramBudget& b) {
 
     const bool full_viable = fit_full >= std::max<int64_t>(min_ctx, full_min);
     if (full_viable && fit_full >= b.wanted_ctx) return detail::plan_all_in_vram(b, L, exp_total, fit_full);
-    if (!full_viable) return detail::plan_offload(b, L, exp_total, usable, base_no_exp, min_ctx);
-    try {
+    if (!full_viable) {
         VramPlan off = detail::plan_offload(b, L, exp_total, usable, base_no_exp, min_ctx);
-        if (off.max_ctx > fit_full) return off;
-    } catch (const std::runtime_error&) {
-        // fall through: the all-in-VRAM layout is the plan that works
+        check_host_ram(off.host_expert_bytes, b.free_host_ram);
+        return off;
+    }
+    // Here the offload has more VRAM for KV than the all-in-VRAM layout, so its context floor holds
+    if (b.n_expert > 0 && exp_total > 0) {
+        const VramPlan off = detail::plan_offload(b, L, exp_total, usable, base_no_exp, min_ctx);
+        if (off.max_ctx > fit_full && host_ram_fits(off.host_expert_bytes, b.free_host_ram)) return off;
     }
     return detail::plan_all_in_vram(b, L, exp_total, fit_full);
 }

@@ -32,8 +32,6 @@
 #include "core/hw.h"
 #include "core/sys.h"
 
-namespace fs = std::filesystem;
-
 namespace tona::client {
 
 namespace {
@@ -400,6 +398,8 @@ void Center::apply_page(const Action& a) {
 
 #ifdef _WIN32
 namespace {
+
+namespace fs = std::filesystem;
 
 std::string resolve_handoff_exe_win32(const std::string& prog) {
     if (prog.empty()) return {};

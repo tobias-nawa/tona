@@ -4,7 +4,6 @@
 // the screen keeps drawing
 #include <algorithm>
 #include <array>
-#include <filesystem>
 
 #include "client/app.h"
 #include "client/down_findings.h"
@@ -15,8 +14,6 @@
 #include "core/module.h"
 #include "core/policy/use_policy.h"
 #include "core/sys.h"
-
-namespace fs = std::filesystem;
 
 namespace tona::client {
 
