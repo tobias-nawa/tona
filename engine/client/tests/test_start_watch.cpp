@@ -148,16 +148,20 @@ void test_start_that_does_not_answer_yet_is_loading() {
 
 }  // namespace
 
+namespace {
+const char* g_fake_server = nullptr;  // tests/fake_server.cpp, from the command line
+}  // namespace
+
 // A live server that rewrites its pid file (truncate, then write the pid) is never seen as gone, however often and
 // however exactly the watch looks: the empty moment and the written moment must come from one read
 void test_a_pid_file_that_is_rewritten_never_looks_gone() {
     Rig rig("start-watch-rewrite");
-    // The stand-in server is a real program named like ours (a copy of sleep): the name of a process that runs a
-    // script is the interpreter's on macOS, not the script's
+    // The stand-in server is a real program named like ours (a copy of tests/fake_server.cpp): the name of a process
+    // that runs a script is the interpreter's on macOS, and a copy of a system binary is ended at its start there
     const Env env = rig.background_env("");
     fs::remove(env.launcher());
     std::error_code ec;
-    fs::copy_file("/bin/sleep", env.launcher(), fs::copy_options::overwrite_existing, ec);
+    fs::copy_file(g_fake_server, env.launcher(), fs::copy_options::overwrite_existing, ec);
     EXPECT(!ec);
     if (ec) return;
     fs::permissions(env.launcher(), fs::perms::owner_all);
@@ -189,7 +193,9 @@ void test_a_pid_file_that_is_rewritten_never_looks_gone() {
     EXPECT(gone == 0);
 }
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc < 2) return std::fprintf(stderr, "usage: test_start_watch FAKE_SERVER\n"), 2;
+    g_fake_server = argv[1];
     return run("start_watch", [] {
         test_a_pid_file_that_is_rewritten_never_looks_gone();
         test_start_that_ends_is_reported_as_failed();
