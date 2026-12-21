@@ -1,20 +1,20 @@
  tona   1 Start  2 Models  3 Agents  4 Settings                                    ● running · Qwen3.8 Flash Next Coder 
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
  Filter: all tasks · any language · fits this PC   f filter  t language  m size                                         
- / search              sort recommended ▼                               3 of 11  │                                      
+ / search              sort recommended ▼                               4 of 11  │                                      
       ┌─ Remove Ornith 1.5 35B? ─────────────────────────────────────────┐                                              
       │                                                                  │                                              
       │ Frees 21.7 GB. Downloading works again any time.                 │                                              
       │                                                                  │                                              
       │ Enter do it   Esc cancel                                         │                                              
       └──────────────────────────────────────────────────────────────────┘                                              
-   Moondream Parakeet Ultra ████░ open                –    0.7 GB  to download   │            Knowledge and research    
-   Qwen3.8 Flash Next Coder ███░░ 58%          95 tok/s   62.5 GB       active   │ Still open Java, C++, PHP,           
-   Bienenelfe 1.1           ████░ 84%          82 tok/s   21.3 GB  to download   │            Dart/Flutter, Shell/Bash  
-   Ministral 3 14B          ████░ 84%          34 tok/s    8.2 GB  to download   │ Speed      writes ≈ 126.3 tokens/s   
-   Nemotron 3 Diarization   ████░ open                –    0.1 GB  to download   │            at 16K context            
-   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   23.0 GB  to download   │ Fit        ✓ experts stream from RAM 
-   Documents and images     ████░ open                –                   docs   │ Size       21.7 GB                   
+ ── Other models ────────────────────────────────────────────────────────────    │            Knowledge and research    
+   Moondream Parakeet Ultra ████░ open                –    0.7 GB  to download   │ Still open Java, C++, PHP,           
+   Qwen3.8 Flash Next Coder ███░░ 58%          95 tok/s   62.5 GB       active   │            Dart/Flutter, Shell/Bash  
+   Bienenelfe 1.1           ████░ 84%          82 tok/s   21.3 GB  to download   │ Speed      writes ≈ 126.3 tokens/s   
+   Ministral 3 14B          ████░ 84%          34 tok/s    8.2 GB  to download   │            at 16K context            
+   Nemotron 3 Diarization   ████░ open                –    0.1 GB  to download   │ Fit        ✓ experts stream from RAM 
+   Nemotron 3.5 Bolt 74B    █████ 88%          90 tok/s   23.0 GB  to download   │ Size       21.7 GB                   
                                                                                  │ License    MIT                       
                                                                                  │                                      
                                                                                  │                                      
