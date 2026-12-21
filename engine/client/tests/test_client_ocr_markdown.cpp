@@ -1,8 +1,9 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // The Markdown the client builds from the blocks of a page equals, byte for byte, the Markdown the server built from
-// the same blocks (engine/client/tests/data/ocr_markdown_vectors.json: seven recorded pages and the table-free
-// reference pages of engine/models/mineru, plus a hand-written CJK and table case).
+// the same blocks (engine/testing/data/ocr_markdown_vectors.json: seven recorded pages, the table-free reference pages
+// of engine/models/mineru, and a CJK and table case). engine/models/mineru/tests/test_mineru_pipeline.cpp reads the
+// same file and renders it with the server's render_markdown.
 #include <cstdio>
 #include <fstream>
 #include <sstream>

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // The Markdown of a page of `tona ocr`, built from the blocks that POST /v1/ocr returns. It follows render_markdown and
 // html_table_to_markdown of engine/models/mineru (post_process.cpp, otsl.cpp), which the server uses; the client may
-// not include the models, so the rules are repeated here and engine/client/tests/data/ocr_markdown_vectors.json holds
+// not include the models, so the rules are repeated here and engine/testing/data/ocr_markdown_vectors.json holds
 // pages with the server's own Markdown that this code must reproduce byte for byte.
 #pragma once
 

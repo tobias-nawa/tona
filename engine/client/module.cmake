@@ -132,7 +132,7 @@ tona_unit_test(client_ocr SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_oc
 tona_unit_test(client_ocr_join SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_ocr_join.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/../data/contracts/vectors)
 tona_unit_test(client_ocr_markdown SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_ocr_markdown.cpp LIBS tona_client
-               ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
+               ARGS ${PROJECT_SOURCE_DIR}/testing/data)
 tona_unit_test(client_help SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_help.cpp LIBS tona_client)
 tona_unit_test(client_cache SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_cache.cpp LIBS tona_client)
 tona_unit_test(live_switch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_live_switch.cpp LIBS tona_client
