@@ -5,7 +5,7 @@
 
 #include <cstdint>
 
-namespace tona::models::audio::ops {
+namespace tona::cpu::ops {
 
 struct GemmF16Args {
     const float* a = nullptr;     // [m, k] F32
@@ -37,4 +37,4 @@ void gemm_f16(const GemmF16Args& args);
 // Computes out[m, n] = sum_k a[m, k] * w[n, k] (+ bias[n]).
 void gemm_f32(const GemmF32Args& args);
 
-}  // namespace tona::models::audio::ops
+}  // namespace tona::cpu::ops

@@ -1,16 +1,16 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-#include "models/audio/ops/conv.h"
+#include "cpu/ops/conv.h"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 
+#include "cpu/ops/gemm_f16.h"
 #include "cpu/team_pool.h"
-#include "models/audio/ops/gemm_f16.h"
 
-namespace tona::models::audio::ops {
+namespace tona::cpu::ops {
 
 namespace {
 
@@ -313,4 +313,4 @@ void dw_conv1d_f32(const Conv1dArgs& args) {
     });
 }
 
-}  // namespace tona::models::audio::ops
+}  // namespace tona::cpu::ops

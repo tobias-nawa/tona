@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace tona::models::audio::ops {
+namespace tona::cpu::ops {
 
 // LayerNorm over the last axis d for [rows, d] (weight and bias are optional, eps = 1e-5).
 void layer_norm(const float* in, const float* weight, const float* bias, float* out, int rows, int d);
@@ -56,4 +56,4 @@ void rel_pos_sinusoidal(int seq_len, int d_model, float* out);
 // to aligned scores [n_heads, seq_len, seq_len] where out[h, i, j] = in[h, i, (seq_len - 1) - i + j].
 void rel_shift(const float* in, float* out, int n_heads, int seq_len);
 
-}  // namespace tona::models::audio::ops
+}  // namespace tona::cpu::ops
