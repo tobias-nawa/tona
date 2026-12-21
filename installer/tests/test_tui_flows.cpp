@@ -138,10 +138,11 @@ void test_all_models_moves_toggles_and_details() {
     s.keys("space");  // untick it again
     SEE(s, "3 models");
     s.keys("i");  // details of focused model
-    SEE(s, "Anchor: measured on RX 9060 XT 16 GB");
+    SEE(s, "Writing speed: ");
+    SEE(s, "Reading speed: ");
     s.keys("esc");
     SEE(s, "You chose");
-    NOT_SEE(s, "Anchor:");
+    NOT_SEE(s, "Writing speed");
 }
 
 void test_step2_none_chosen_blocked() {
@@ -182,7 +183,7 @@ void test_help_overlay() {
     Session s(amd_pc());
     s.keys("?");
     SEE(s, "Help");
-    SEE(s, "back, leave a field");
+    SEE(s, "tick or untick a choice");
     s.keys("enter");  // swallowed: help is not a page
     SEE(s, "Help");
     s.keys("esc");
@@ -396,6 +397,8 @@ void test_policy_prompt_and_headless_gate() {
         s.keys("down space enter enter");
         SEE(s, "Licenses");
         SEE(s, "could not be fetched");
+        SEE(s, "untick Inkling 2 Mini: setup goes on without it.");  // the way on without a network
+        NOT_SEE(s, "Accept these terms");
         s.keys("y enter");  // refused: policy was never fetched
         SEE(s, "could not be fetched");
         s.keys("esc");
@@ -419,6 +422,7 @@ void test_policy_prompt_and_headless_gate() {
         SEE(s, "    " + url);
         SEE(s, "The weights come from the publishers. Their terms bind you directly.");
         SEE(s, "If you open Tona's API to others, pass the terms on.");
+        SEE(s, "Accept these terms and install?");  // the footer answers it
         SEE(s, "Enter/y accept and install");
         NOT_SEE(s, body);
         NOT_SEE(s, "Known limitations");

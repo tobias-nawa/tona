@@ -37,6 +37,8 @@
     {"k_switch", "switch model"},
     {"k_update", "update"},
     {"k_restart", "restart"},
+    {"k_stop", "stop"},
+    {"k_key", "key"},
     {"k_switch_to", "switch"},
     {"k_download", "download"},
     {"k_remove", "remove"},

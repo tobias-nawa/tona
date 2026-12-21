@@ -104,13 +104,12 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["task", "hw_class", "recommended", "reason", "source"],
+        "required": ["task", "hw_class", "recommended", "source"],
         "properties": {
           "task": {"$ref": "#/$defs/id"},
           "hw_class": {"$ref": "#/$defs/id"},
           "recommended": {"$ref": "#/$defs/id", "description": "model id of toolchain/models.toml"},
           "alternative": {"$ref": "#/$defs/id", "description": "at most one, never equal to recommended"},
-          "reason": {"$ref": "#/$defs/text"},
           "source": {"$ref": "#/$defs/source"}
         }
       }
@@ -134,6 +133,12 @@
             "propertyNames": {"$ref": "#/$defs/id"},
             "additionalProperties": {"$ref": "#/$defs/language_verdict"},
             "description": "one verdict for every language of the top-level list; unknown is open, never a guess"
+          },
+          "word_error_pct": {
+            "type": "object",
+            "propertyNames": {"$ref": "#/$defs/id"},
+            "additionalProperties": {"type": "number", "exclusiveMinimum": 0, "maximum": 100},
+            "description": "speech-to-text models: the share of words wrong per spoken language (ISO 639-1 code, percent). The setup ranks recorders by it; the remarks only show it, and tools/gates/offer.py checks that a measured remark names the same numbers"
           },
           "strengths": {"type": "array", "items": {"$ref": "#/$defs/remark"}},
           "weaknesses": {"type": "array", "items": {"$ref": "#/$defs/remark"}},

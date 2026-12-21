@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace tona::offer {
@@ -55,7 +56,6 @@ struct Offer {
     std::string task, hw_class;
     std::string recommended;  // model id of the catalog (installer/core/catalog.h)
     std::string alternative;  // at most one; empty: none
-    Text reason;
     std::string source;
 };
 
@@ -111,6 +111,9 @@ struct ModelCard {
     std::vector<std::string> aliases;  // older short names ("Coder") that still select the model when typed
     std::string maker;                 // who made it (vendor of the modeldb record): "Qwen", "NVIDIA"
     std::vector<std::string> spoken;   // languages the maker lists (ISO 639-1); empty: no list recorded
+    // Speech-to-text models: share of words wrong per spoken language (ISO 639-1, percent). The ranking reads it; the
+    // remarks only display it (tools/gates/offer.py keeps the two equal).
+    std::vector<std::pair<std::string, double>> word_error_pct;
 
     const LanguageVerdict* verdict(const std::string& language) const;
     // The rate measured at the largest context not above `context_tokens`; the smallest one if all are above.

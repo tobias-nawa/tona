@@ -153,6 +153,32 @@ void test_use() {
     EXPECT(r.run({"use", "ornith", "--no-restart"}) == kExitOk);
 }
 
+// #1497: after the restart `use` says what `tona start` says: loading, started, or the reason it did not start
+void test_use_reports_the_start() {
+    Rig r("cmd-use-start");
+    r.ask_with("y");
+    // The server is alive and has not answered yet: the model is loading
+    EXPECT(r.run({"use", "ornith", "--yes"}) == kExitOk);
+    EXPECT(has(r.out.str(), "the server restarts.") && has(r.out.str(), "started on port"));
+    EXPECT(has(r.out.str(), "the model is loading"));
+    // Loaded at once: no loading hint
+    start_watch().status = [](const Env&) {
+        return parse_status(nlohmann::json::parse(read_text(g_data + "/status-idle.json")), true, "");
+    };
+    EXPECT(r.run({"use", "ornith", "--yes"}) == kExitOk && has(r.out.str(), "started on port") &&
+           !has(r.out.str(), "loading"));
+    // The server process is gone: the command fails and says so
+    start_watch().status = [](const Env&) { return parse_status({}, false, "refused"); };
+    start_watch().ended = [](const Env&) { return true; };
+    EXPECT(r.run({"use", "ornith", "--yes"}) == kExitFailed && has(r.out.str(), "the server did not start"));
+    // The same for the keys of `config set` that restart the server
+    r.svc.status = [] {
+        return parse_status(nlohmann::json::parse(read_text(g_data + "/status-decode.json")), true, "");
+    };
+    EXPECT(r.run({"config", "set", "agents", "1", "--yes"}) == kExitFailed &&
+           has(r.out.str(), "agents=1, the server restarts") && has(r.out.str(), "the server did not start"));
+}
+
 // The PC's module is injected: the host's own (the Metal module on a Mac) cuts agents and context to its limits
 void use_pc_module(Rig& r) {
     r.svc.resolve = [](tona::install::Settings& s) {
@@ -250,7 +276,7 @@ void test_config_restart(Rig& r) {
 // tona licence: name, link and condition of a known model, from the name or the id; an unknown one is a usage error
 void test_licence_command() {
     Rig r("cmd-licence");
-    EXPECT(r.run({"licence", "coder-iq1_m"}) == kExitOk && has(r.out.str(), "Licence: Qwen Community License 1.0"));
+    EXPECT(r.run({"licence", "coder-iq1_m"}) == kExitOk && has(r.out.str(), "License: Qwen Community License 1.0"));
     EXPECT(has(r.out.str(), "Text: https://") && has(r.out.str(), "Condition: ") && has(r.out.str(), "not downloaded"));
     EXPECT(r.run({"license", "Coder"}) == kExitOk && has(r.out.str(), "Qwen Community License 1.0"));
     EXPECT(r.run({"licence", "nope"}) == kExitUsage && has(r.err.str(), "unknown model 'nope'"));
@@ -431,6 +457,7 @@ int main(int argc, char** argv) {
         test_models();
         test_coming_tasks();
         test_use();
+        test_use_reports_the_start();
         test_config_keeps_other_lines();
         test_config_agents_and_context();
         test_config_mac_limits();

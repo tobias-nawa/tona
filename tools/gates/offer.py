@@ -14,6 +14,8 @@ a model the installer cannot fetch or a language without a verdict is a defect o
   in `modeldb` exists;
 - an offer names a known task and hardware class, an available task has an offer for every measured class and a
   coming task has none, `alternative` differs from `recommended`, and one task and class have one offer;
+- a speech-to-text model's `word_error_pct` equals the percentages its measured remarks show per language code, so the
+  ranking and the page cannot drift apart;
 - every model has a verdict for every language of the list; `open` carries basis `none` or `provisional`, `strong` and
   `weak` carry a basis that names where the verdict comes from;
 - a model the installer offers (a recommendation or an alternative) has a licence it can show before the download: its
@@ -205,6 +207,25 @@ def check_verdicts(offer: dict) -> list[str]:
     return problems
 
 
+WORDS_WRONG = re.compile(r"(\d+(?:\.\d+)?)% ([A-Z]{2})\b")
+
+
+def check_word_errors(offer: dict) -> list[str]:
+    """The numbers the setup ranks speech-to-text models by equal the ones their measured remarks show."""
+    problems = []
+    for model_id, card in offer["models"].items():
+        shown: dict[str, float] = {}
+        for remark in card.get("strengths", []):
+            if remark["basis"] == "measured":
+                shown.update({code.lower(): float(n) for n, code in WORDS_WRONG.findall(remark["text"])})
+        for code, value in card.get("word_error_pct", {}).items():
+            if shown.get(code) != value:
+                problems.append(
+                    f"models/{model_id}: word_error_pct {code} is {value}, a measured remark shows {shown.get(code)}"
+                )
+    return problems
+
+
 def check_schema(root: Path, offer: dict) -> list[str]:
     try:
         import jsonschema
@@ -226,6 +247,7 @@ def check(root: Path) -> list[str]:
         + check_models(root, offer, catalog)
         + check_offers(offer)
         + check_verdicts(offer)
+        + check_word_errors(offer)
         + check_licences(root, offer)
         + check_listing(root, offer)
     )
