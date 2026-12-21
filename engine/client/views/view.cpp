@@ -87,7 +87,7 @@ KeyHints models_hints(const UiState& s) {
     const ModelRow* row = list_has_cursor(s) ? selected_model(s, rows) : nullptr;
     KeyHints hints;
     if (row) hints.emplace_back("↑↓", tr("k_move"));
-    if (row && !install::is_audio_model(row->card->id)) hints.emplace_back("Enter", tr("k_switch_to"));
+    if (row && !install::is_side_model(row->card->id)) hints.emplace_back("Enter", tr("k_switch_to"));
     if (row) hints.emplace_back("d", tr("k_download")), hints.emplace_back("x", tr("k_remove"));
     for (const auto& h :
          KeyHints{{"f", tr("k_filter")}, {"/", tr("k_search")}, {"s", tr("k_sort")}, {"?", tr("k_help")}})

@@ -125,6 +125,12 @@ bool knowledge_filter_active(const UiState& s) {
 int bars_for_pct(int pct) { return pct >= 85 ? 5 : pct >= 70 ? 4 : pct >= 55 ? 3 : pct >= 30 ? 2 : 1; }
 
 void fill_quality(li::Item& m, const ModelCard& c, bool knowledge_task) {
+    if (c.char_error_pct >= 0) {  // a document reader: the share of characters it reads right
+        const int pct = static_cast<int>(std::lround(100.0 - c.char_error_pct));
+        m.quality_bars = bars_for_pct(pct);
+        m.quality_text = std::to_string(pct) + "%";
+        return;
+    }
     const bool has_knowledge = std::find(c.tasks.begin(), c.tasks.end(), "knowledge") != c.tasks.end();
     const bool has_coding = std::find(c.tasks.begin(), c.tasks.end(), "coding") != c.tasks.end();
     if (has_knowledge && (!has_coding || knowledge_task)) {
@@ -171,6 +177,14 @@ void fill_details(li::Item& m, const ModelCard& c, const std::string& tasks) {
     if (c.coming) {
         m.why = c.note;
         m.detail_summary = c.note;
+        return;
+    }
+    if (c.char_error_pct >= 0) {  // a document reader: no coding or spoken languages, the measured error instead
+        const std::string wrong = fdec(c.char_error_pct) + "% " + tr("card_chars_wrong");
+        m.why = m.detail_summary = wrong;
+        m.detail_note = m.license;
+        m.facts.push_back({tr("card_reads"), wrong, install::Role::Ok});
+        m.facts.push_back({tr("card_speed"), speed_sentence(c), install::Role::Plain});
         return;
     }
     m.why = c.strong.empty() ? "" : tr("card_good") + " " + join(c.strong);

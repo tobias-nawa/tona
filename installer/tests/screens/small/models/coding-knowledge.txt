@@ -14,11 +14,11 @@ You chose  Spoken: English
   [ ] Qwen4 35B  also in Coding                     34.9 GB            ~95 tok/s
   [ ] Ministral 3 14B                                8.2 GB            ~34 tok/s
       Audio to text                                Download   1 h of audio takes
-  ↓ 3 more below
+  ↓ 5 more below
 ────────────────────────────────────────────────────────────────────────────────
 Inkling 2 Mini · Thinking Machines Lab · Apache-2.0
 Tona coding test: Python 89% · TypeScript 90% · JavaScript 65% · Rust 90% ·
 C# 90% · Go 80%
-Download: 36.1 GB (4 models)  ·  500.0 GB free
+Download: 38.0 GB (5 models)  ·  500.0 GB free
 ────────────────────────────────────────────────────────────────────────────────
 Enter install  Space tick  o options  w steps  i details  ? help  q quit

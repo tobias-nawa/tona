@@ -2,7 +2,6 @@ Tona is ready
 ────────────────────────────────────────────────────────────────────────────────
 
 ✓ Model Ornith 1.5 35B · server not started yet
-Kept, not chosen: Nemotron 3 Diarization (0.1 GB). Remove: tona, 2, then x.
 
 What next
 tona start              start the server (agents start it themselves)
@@ -16,6 +15,7 @@ https://github.com/tobias-nawa/tona/blob/main/docs/use/client.md#coding-agents
 ✓ added to PATH in ~/.zshrc, open a new terminal
 OpenAI API  http://127.0.0.1:PORT/v1   Anthropic  http://127.0.0.1:PORT
 API key     (saved in ~/.config/tona/api-key)   [k] reveal
+
 
 
 

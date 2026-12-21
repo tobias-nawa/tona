@@ -10,8 +10,9 @@ You chose  Spoken: English
       Audio to text                                                    Download   1 h of audio takes
   [x] Cohere Transcribe 2.0                               Recommended    2.4 GB             ~3.5 min
   [ ] Moondream Parakeet Ultra                                           0.7 GB               ~1 min
-▸ [x] Speaker labels (Nemotron 3 Diarization)                            0.1 GB
-
+  [x] Speaker labels (Nemotron 3 Diarization)                            0.1 GB
+      Read scanned documents                                           Download         1 page takes
+▸ [x] MinerU 2.5 Pro 1.2B                                 Recommended    1.9 GB                    –
 
 
 
@@ -22,8 +23,8 @@ You chose  Spoken: English
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Nemotron 3 Diarization · NVIDIA · OpenMDW-1.1
-Speaker 1, Speaker 2 in the text
+MinerU 2.5 Pro 1.2B · OpenDataLab (Shanghai AI Lab) · Apache-2.0 (MinerU project terms)
+Tona documents test: 1.0% characters wrong, best of five
 
 
 
@@ -34,7 +35,6 @@ Speaker 1, Speaker 2 in the text
 
 
 
-
-Download: 14.4 GB (3 models)  ·  500.0 GB free
+Download: 16.2 GB (4 models)  ·  500.0 GB free
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Enter install  Space tick  o options  w steps  i details  ? help  q quit

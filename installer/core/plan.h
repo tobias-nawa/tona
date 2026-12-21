@@ -34,6 +34,7 @@ struct Settings {
     // are downloaded (empty: only `model`).
     std::vector<std::string> models, languages, knowledge_languages;
     bool languages_known = false;       // the file named the coding languages (TONA_LANGS): none is the answer "None"
+    bool documents_known = false;       // the file records whether the document reader was chosen (TONA_DOCUMENTS)
     std::string use = "desktop";        // "desktop": the user works on this PC, "server": only for Tona (room.h)
     std::string priority = "balanced";  // "work", "balanced", "tona": who has priority in a shortage (room.h)
     int ctx = 262144;                   // context per agent; with ctx_auto the module's plan (TONA_CTX)
@@ -59,6 +60,9 @@ struct Settings {
 
 // Every model that gets downloaded, the one the server starts with first
 std::vector<std::string> models_of(const Settings& s);
+// True when one of them is the document reader: the settings file records the answer (TONA_DOCUMENTS), so a later setup
+// can tell a reader that was left unticked from one that an earlier setup never offered
+bool documents_chosen(const Settings& s);
 
 struct Range {
     double lo = 0, hi = 0;

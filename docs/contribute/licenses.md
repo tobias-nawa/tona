@@ -45,6 +45,7 @@ model's own license. The installer shows it in the model details (key `i`); reco
 - **Swift (`swift-iq2_xs`).** Swift Open License 1.0 and Qwen Community License 1.0 (pinned in `toolchain/models.toml`, not part of the default seven launch models).
 - **Parakeet Ultra (`parakeet-ultra`).** CC-BY-4.0 (`moondream/parakeet-ultra`, GGUF conversion in `handy-computer/parakeet-ultra-gguf`; requires attribution).
 - **Cohere Transcribe 2.0 (`cohere-transcribe-2.0`).** Apache-2.0 (`CohereLabs/cohere-transcribe-2.0`).
+- **MinerU 2.5 Pro (`mineru-2.5-pro`).** Apache-2.0 on the model card of `opendatalab/MinerU2.5-Pro-2605-1.2B` (OpenDataLab, Shanghai AI Lab; GGUF conversion in `mradermacher/MinerU2.5-Pro-2605-1.2B-GGUF`), plus two terms of the MinerU project licence: a separate licence above 100 million monthly active users or USD 20 million monthly revenue, and a statement that MinerU is used when an online service for third parties is based on it. Neither applies to a local app. Tona credits MinerU in the model list and on the licence page ([evidence and snapshots](../../research/2026-12-20-mineru-license.md)).
 - **Nemotron-3-Diarization (`nemotron-3-diarization`).** OpenMDW-1.1 (`nvidia/Nemotron-3-Diarization`).
 - **Mini-model headers.** [data/mini-models/](../../data/mini-models/README.md) holds header-only GGUF metadata (tokenizer, chat template and tensor directory, no weights) for `coder`, `coder-mtp`, `ornith` and `bolt` under their own licenses, with the license texts next to them.
 

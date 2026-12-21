@@ -42,7 +42,7 @@ std::string upper_ascii(std::string_view s);
 // "German" for "de"; the code in capitals for a language without an English name
 std::string english_label(const std::string& id);
 double card_decode_tps(const offer::ModelCard& c);
-// What the speed factor compares: decode tok/s, for transcription the real-time factor
+// What the speed factor compares: decode tok/s, for transcription the real-time factor, for documents pages per minute
 double task_speed(const offer::ModelCard& c, const std::string& task);
 double speed_weight(const std::string& task);
 // Every language of `task` this model was measured in; empty for an untested model

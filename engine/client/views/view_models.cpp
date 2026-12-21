@@ -90,6 +90,7 @@ std::string action_line(const UiState& s, const ModelRow* row) {
     if (!s.switching_to.empty()) return switching_line(s);
     if (!s.local || !row || row->section != ModelRow::Section::Installed || row->loaded) return "";
     if (install::is_audio_model(row->card->id)) return " " + tr("enter_audio");
+    if (install::is_document_model(row->card->id)) return " " + tr("enter_documents");
     const int n = (int)running_conversations(s).size();
     return " " + (n > 0 ? fill(tr("enter_switch_asks"), row->card->name, fnum(n))
                         : fill(tr("enter_switch"), row->card->name));

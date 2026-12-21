@@ -22,9 +22,11 @@ func TestPageRenderDimsWithMax(t *testing.T) {
 		wantMaxAt int
 	}{
 		{name: "a4_default", wPt: 595, hPt: 842, maxDim: 0, wantW: 1131, wantH: 1600, wantMaxAt: doc.DefaultRenderDim},
+		// the page render for the document reader: A4 at 200 DPI
+		{name: "a4_ocr", wPt: 595.28, hPt: 841.89, maxDim: 2339, wantW: 1654, wantH: 2339, wantMaxAt: 2339},
 		{name: "a4_thumb", wPt: 595, hPt: 842, maxDim: 800, wantW: 565, wantH: 800, wantMaxAt: 800},
 		{name: "landscape_slide", wPt: 720, hPt: 405, maxDim: 800, wantW: 800, wantH: 450, wantMaxAt: 800},
-		{name: "clamp_high", wPt: 612, hPt: 792, maxDim: 5000, wantW: 1236, wantH: 1600, wantMaxAt: doc.MaxRenderDim},
+		{name: "clamp_high", wPt: 612, hPt: 792, maxDim: 5000, wantW: 1855, wantH: 2400, wantMaxAt: doc.MaxRenderDim},
 		{name: "clamp_low", wPt: 600, hPt: 600, maxDim: 10, wantW: 64, wantH: 64, wantMaxAt: doc.MinRenderDim},
 		{name: "hostile_huge", wPt: 99999999, hPt: 99999999, maxDim: 1600, wantW: 1600, wantH: 1600, wantMaxAt: 1600},
 		{name: "degenerate_zero", wPt: 0, hPt: 0, maxDim: 800, wantW: 565, wantH: 800, wantMaxAt: 800},

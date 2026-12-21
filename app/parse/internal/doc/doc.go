@@ -55,8 +55,9 @@ const (
 	MaxXMLDepth = 256
 	// MinRenderDim is the smallest pixel cap accepted for PDF page rendering.
 	MinRenderDim = 64
-	// MaxRenderDim caps the longest rendered edge in pixels for full-page viewing.
-	MaxRenderDim = 1600
+	// MaxRenderDim caps the longest rendered edge in pixels (the page render for the document reader, A4 at 200 DPI is
+	// 2339 px; a page shown to the user asks for 1600).
+	MaxRenderDim = 2400
 	// DefaultRenderDim is the longest rendered edge when the caller omits max-dim.
 	DefaultRenderDim = 1600
 )

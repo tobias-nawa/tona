@@ -1,7 +1,7 @@
 Set up tona                                                    tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────
 Download failed
-Step 4 of 9 failed
+Step 4 of 10 failed
 (test) API key
 licence: text stored in
 ~/root/models/ornith-1.5-35b-a3b/TONA-LICENCE.txt

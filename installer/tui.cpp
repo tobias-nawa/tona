@@ -169,9 +169,7 @@ void Wizard::sync_step2_models(bool force) {
     const bool first_with_explicit = step1_sig_.empty() && (opts_.names_something() || st_.conf_models);
     step1_sig_ = sig;
     // A recording needs a model whatever was chosen on page 1: the audio table is always there with one model ticked
-    Selection with_audio = st_.selection;
-    if (!contains(with_audio.tasks, "transcription")) with_audio.tasks.emplace_back("transcription");
-    recs_ = recommend_for_setup(with_audio, st_.match.budget);
+    recs_ = recommend_for_setup(with_side_tasks(st_.selection), st_.match.budget);
     if (!first_with_explicit) {
         st_.selection.models.clear();
         for (const SetupRec& r : recs_)

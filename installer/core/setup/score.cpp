@@ -205,6 +205,8 @@ double card_decode_tps(const offer::ModelCard& c) {
 }
 
 double task_speed(const offer::ModelCard& c, const std::string& task) {
+    if (task == "documents")
+        return c.page_rate ? c.page_rate->pages_per_minute : 0.0;  // pages per minute, unset until measured
     if (task != "transcription") return card_decode_tps(c);
     // Speech models store the real-time factor as their prefill rate (audio seconds per second)
     const offer::Rate* r = c.rate_at(0);
@@ -267,6 +269,7 @@ std::vector<LangResult> transcription_results(const offer::ModelCard& c) {
 std::vector<LangResult> language_results(const offer::ModelCard& c, const std::string& task) {
     if (task == "coding") return coding_results(c);
     if (task == "knowledge") return knowledge_results(c);
+    if (task == "documents") return {};  // one reader, no per-language test
     return transcription_results(c);
 }
 

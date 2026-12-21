@@ -2,8 +2,8 @@ Tona is ready
 ────────────────────────────────────────────────────────────────────────────────
 
 ✓ Server http://127.0.0.1:PORT · Model Ornith 1.5 35B
-The running server keeps its settings (changed: context). Restart to apply
-them: tona restart
+The running server keeps its settings (changed: models, context). Restart to
+apply them: tona restart
 
 What next
 tona                    open the control center

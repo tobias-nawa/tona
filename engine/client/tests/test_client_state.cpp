@@ -1,7 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// The state of the centre without a terminal: keys, dialogs, filters, the settings table, languages of a folder, the
-// launch history
+// The state of the centre without a terminal: keys, dialogs, filters, settings table, folder languages, launch history
 #include <filesystem>
 #include <fstream>
 
@@ -402,8 +401,9 @@ static void test_card_rates_are_the_models_own(const Offer& o) {
     for (const tona::offer::ModelCard& m : tona::offer::model_cards()) {
         if (!m.listed) continue;  // not in the client's offer
         const ModelCard* c = o.find(m.id);
-        const tona::offer::Rate* r = m.rate_at(16384);
-        EXPECT(c && r && c->decode_tok_s == r->decode_tps.value_or(0) && c->speed_context == r->context_tokens);
+        const tona::offer::Rate* r = m.rate_at(16384);  // none for a document reader: it has pages per minute
+        EXPECT(c && (r ? c->decode_tok_s == r->decode_tps.value_or(0) && c->speed_context == r->context_tokens
+                       : !c->decode_tok_s));
     }
 }
 
@@ -468,9 +468,9 @@ static void test_offer_from_data() {
 
 static void test_offer_languages_and_tasks(const Offer& o) {
     EXPECT(build_offer(nullptr).cards.size() == o.cards.size() && !build_offer(nullptr).tasks.empty());
-    bool coming = false;
-    for (const Task& task : o.tasks) coming = coming || task.coming;
-    EXPECT(coming);  // tasks without a model are marked, not hidden
+    const tona::offer::ScopedTaskFixture fixture(tona::test::tasks_with_a_coming_one());  // none is coming in the data
+    EXPECT(std::ranges::any_of(build_offer(nullptr).tasks,
+                               &Task::coming));  // a task without a model is marked, not hidden
 }
 
 int main(int argc, char** argv) {

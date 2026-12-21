@@ -309,3 +309,19 @@ revision = "dfb4385f5adcd8a108821404b787dbf3835b4590"
 files = [
   { path = "Nemotron-3-Diarization-Q8_0.gguf", size = 108664384, sha256 = "8bb6dbb3de10c94f2b413e83e0219f6a7c4a86e3a9be3074e2b46e17b9770028" },
 ]
+
+# MinerU 2.5 Pro (1.2B), reads scanned documents and photographed pages (issue #1550, route in #1552). Community GGUF
+# of opendatalab/MinerU2.5-Pro-2605-1.2B (card revision 08aaea84): text model Q8_0 and vision projector f16 from the
+# same repository commit; sizes and SHA-256 read from the Hugging Face API on 2026-12-20. Both files are needed.
+["mineru-2.5-pro"]
+title = "MinerU 2.5 Pro 1.2B, Q8_0 with f16 vision projector (mradermacher GGUF)"
+kind = "model"
+tested = true      # reference run on 40 test pages (research/measurements/2026-12-20-ocr-model-comparison.md); engine path in #1552
+license = "Apache-2.0 (model card tag in opendatalab/MinerU2.5-Pro-2605-1.2B) plus the MinerU project terms (research/2026-12-20-mineru-license.md, data/modeldb/models/mineru-2.5-pro.json)"
+quality = "1.0% of characters wrong on 40 German and English test pages, the best of five models tested (BF16 reference run)"
+repo = "mradermacher/MinerU2.5-Pro-2605-1.2B-GGUF"
+revision = "f58cafd53d1e625097e33cebef7649c903608aa1"
+files = [
+  { path = "MinerU2.5-Pro-2605-1.2B.Q8_0.gguf", size = 531066976, sha256 = "f4718f8db27028b2d45ae14c46c56adf180b5df5a675fa1af7ac759ebfe4b09a" },
+  { path = "MinerU2.5-Pro-2605-1.2B.mmproj-f16.gguf", size = 1325099840, sha256 = "d2bfec284e85244478992f75ce58429ae7fea9b7e8ccfa02b608b3c7e94b4f1c" },
+]

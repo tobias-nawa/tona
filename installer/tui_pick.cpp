@@ -46,6 +46,7 @@ std::string with_commas(int64_t n) {
 std::string task_title(const std::string& task) {
     if (task == "coding") return "Coding";
     if (task == "knowledge") return "Knowledge";
+    if (task == "documents") return "Read scanned documents";
     return "Audio to text";
 }
 
@@ -121,13 +122,16 @@ std::vector<Seg> pick_chose_line(const Selection& sel) {
 std::string Wizard::pick_speed_text(const PickRow& r) const {
     if (!r.ranked) return "";
     if (r.task == "transcription") return hour_text(r.ranked->speed);
+    if (r.task == "documents") return page_text(r.ranked->speed);
     const Estimate e = model_estimate(r.card->id);
     if (e.decode.hi <= 0) return "–";
     return std::format("~{} tok/s", with_commas(std::llround((e.decode.lo + e.decode.hi) / 2.0)));
 }
 
 Element Wizard::pick_header(const std::string& task, int name_w, int speed_w) const {
-    const std::string speed = task == "transcription" ? "1 h of audio takes" : "Speed";
+    const std::string speed = task == "transcription" ? "1 h of audio takes"
+                              : task == "documents"   ? "1 page takes"
+                                                      : "Speed";
     return hbox({ui::plain(std::string(kTickW, ' ')), ui::title(ui::pad(task_title(task), name_w + kRecW)),
                  ui::dim(right("Download", kSizeW - 1) + " "), ui::dim(right(speed, speed_w))});
 }
@@ -191,7 +195,13 @@ Elements Wizard::pick_detail(const PickRow& r, int width) const {
         return out;
     }
     std::vector<Seg> segs = {{std::format("Tona {} test: ", r.task), Role::Dim}};
-    if (r.ranked->tests.empty()) segs.push_back({"not tested yet", Role::Dim});
+    // A document reader has one test for all languages: the card's measured line says it
+    const auto measured = std::ranges::find_if(
+        r.card->strengths, [](const offer::Remark& m) { return m.basis == offer::Basis::Measured; });
+    if (r.task == "documents" && measured != r.card->strengths.end())
+        segs.push_back({measured->brief.empty() ? measured->text : measured->brief, Role::Plain});
+    else if (r.ranked->tests.empty())
+        segs.push_back({"not tested yet", Role::Dim});
     for (size_t i = 0; i < r.ranked->tests.size(); ++i) {
         const LangTest& t = r.ranked->tests[i];
         // The mark carries the meaning without color

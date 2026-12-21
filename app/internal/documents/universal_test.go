@@ -27,18 +27,11 @@ func (f *fakeAudioTranscriber) TranscribeAudio(_ context.Context, _, _ string, _
 	return f.text, f.err
 }
 
-type contextCaptureOCR struct {
-	lastNote string
-	output   string
-}
+// textOCR reads every page as one text block.
+type textOCR struct{ text string }
 
-func (c *contextCaptureOCR) OCRPage(_ context.Context, _ string, _ []byte) (string, error) {
-	return c.output, nil
-}
-
-func (c *contextCaptureOCR) OCRPageWithContext(_ context.Context, _ string, _ []byte, note string) (string, error) {
-	c.lastNote = note
-	return c.output, nil
+func (c *textOCR) OCRPage(_ context.Context, _ string, _ []byte, page int) (*engine.OCRResult, error) {
+	return &engine.OCRResult{Page: page, Blocks: []engine.OCRBlock{{Type: "text", BBox: [4]float64{0.1, 0.1, 0.9, 0.2}, Content: c.text}}}, nil
 }
 
 func buildDocZip(t *testing.T, parts map[string]string) []byte {
@@ -96,9 +89,9 @@ func TestIngestODSTabularAndSVG(t *testing.T) {
 	}
 }
 
-func TestIngestAnimatedGIFPassesContextToOCR(t *testing.T) {
+func TestIngestAnimatedGIFKeepsContextNoteWithOCRText(t *testing.T) {
 	st := mustOpen(t)
-	ocr := &contextCaptureOCR{output: "<doctag><text>Frame sequence confirmed</text></doctag>"}
+	ocr := &textOCR{text: "Frame sequence confirmed"}
 	st.OCR = ocr
 
 	pal := color.Palette{color.RGBA{255, 255, 255, 255}, color.RGBA{0, 0, 0, 255}}
@@ -118,8 +111,8 @@ func TestIngestAnimatedGIFPassesContextToOCR(t *testing.T) {
 	if doc.OCRStatus != OCRStatusCompleted {
 		t.Fatalf("expected OCR completed, got %q", doc.OCRStatus)
 	}
-	if !strings.Contains(ocr.lastNote, "Animated GIF (5 frames, 1.0s): contact sheet of 4 evenly spaced frames") {
-		t.Fatalf("OCR did not receive animated GIF context note: %q", ocr.lastNote)
+	if !strings.Contains(doc.Pages[0].Text, "Animated GIF (5 frames, 1.0s): contact sheet of 4 evenly spaced frames") {
+		t.Fatalf("animated GIF context note missing from the page: %q", doc.Pages[0].Text)
 	}
 	if !strings.Contains(doc.Pages[0].Text, "Frame sequence confirmed") || !strings.Contains(doc.Pages[0].Text, "Animated GIF (5 frames") {
 		t.Fatalf("expected note + OCR text on page: %q", doc.Pages[0].Text)

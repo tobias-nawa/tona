@@ -10,15 +10,15 @@ You chose  Spoken: English
   [x] Cohere Transcribe 2.0           Recommended    2.4 GB             ~3.5 min
   [ ] Moondream Parakeet Ultra                       0.7 GB               ~1 min
   [x] Speaker labels (Nemotron 3 Diarization)        0.1 GB
-
+      Read scanned documents                       Download         1 page takes
+  [x] MinerU 2.5 Pro 1.2B             Recommended    1.9 GB                    –
 ────────────────────────────────────────────────────────────────────────────────
 Ornith 1.5 35B · ornith-ai · MIT
 Tona coding test: Python 67% · TypeScript 80% · JavaScript 65% · Rust 80% ·
 C# 100% · Go 70%
 
-
-Download: 36.1 GB (4 models)  ·  30.0 GB free
-Not enough disk: need 41.1 GB (download 36.1 GB + buffer 5.0 GB), free 30.0
+Download: 38.0 GB (5 models)  ·  30.0 GB free
+Not enough disk: need 43.0 GB (download 38.0 GB + buffer 5.0 GB), free 30.0
 GB. Free up space or untick a model.
 ────────────────────────────────────────────────────────────────────────────────
 Enter install  Space tick  o options  w steps  i details  ? help  q quit

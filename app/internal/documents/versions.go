@@ -188,7 +188,7 @@ func (s *Store) activateNewVersion(ctx context.Context, d Document, p versionPay
 	if pageCount > d.PageCount {
 		d.PageCount = pageCount
 	}
-	ocrDegraded := s.runOCRStep(ctx, &d, p.data, pages)
+	ocrDegraded := s.runOCRStep(ctx, &d, p.data, pages, rendererOf(parser))
 	if len(d.Pages) > d.PageCount {
 		d.PageCount = len(d.Pages)
 	}

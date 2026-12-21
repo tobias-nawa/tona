@@ -45,24 +45,40 @@ inline void write_tiny_png(const std::filesystem::path& path) {
     f.write(reinterpret_cast<const char*>(kPng), sizeof(kPng));
 }
 
-inline std::string ocr_json_reply(const std::string& model, const std::string& content) {
-    return nlohmann::json(
-               {{"model", model},
-                {"choices",
-                 nlohmann::json::array({{{"index", 0}, {"message", {{"role", "assistant"}, {"content", content}}}}})}})
+// A page as POST /v1/ocr answers it (data/contracts/schemas/ocr.schema.json)
+inline nlohmann::json ocr_block(const std::string& type, const std::string& content, bool merge_prev = false) {
+    return {
+        {"type", type}, {"bbox", {0.1, 0.1, 0.9, 0.2}}, {"angle", 0}, {"content", content}, {"merge_prev", merge_prev}};
+}
+
+inline std::string ocr_json_reply(const std::string& markdown, const nlohmann::json& blocks, int page = 1) {
+    return nlohmann::json({{"model", "mineru-2.5-pro"},
+                           {"page", page},
+                           {"width", 1191},
+                           {"height", 1685},
+                           {"markdown", markdown},
+                           {"blocks", blocks}})
         .dump();
 }
 
+// The error answer of the route (OpenAI shape)
+inline std::string ocr_error_reply(const std::string& message, const std::string& type) {
+    return nlohmann::json({{"error", {{"message", message}, {"type", type}}}}).dump();
+}
+
 struct OcrCapture {
-    std::string model, prompt, image_url, auth, raw_response, default_doclang;
+    std::string image, language, auth, raw_response, reply;
+    int page = 0, requests = 0;
     int status = 200;
     std::string error_msg;
 
     void handle(const httplib::Request& req, httplib::Response& res) {
         auth = req.get_header_value("Authorization");
+        ++requests;
         if (status != 200) {
             res.status = status;
-            res.set_content(nlohmann::json({{"error", {{"message", error_msg}}}}).dump(), "application/json");
+            res.set_content(ocr_error_reply(error_msg, status >= 500 ? "server_error" : "invalid_request_error"),
+                            "application/json");
             return;
         }
         if (!raw_response.empty()) {
@@ -70,18 +86,10 @@ struct OcrCapture {
             return;
         }
         const auto j = nlohmann::json::parse(req.body, nullptr, false);
-        model = j.contains("model") && j["model"].is_string() ? j["model"].get<std::string>() : "";
-        if (j.contains("messages") && j["messages"].is_array() && !j["messages"].empty()) {
-            const auto& content = j["messages"][0]["content"];
-            if (content.is_array()) {
-                for (const auto& part : content) {
-                    if (part["type"] == "text") prompt = part["text"].get<std::string>();
-                    if (part["type"] == "image_url") image_url = part["image_url"]["url"].get<std::string>();
-                }
-            }
-        }
-        res.set_content(ocr_json_reply(model.empty() ? "granite-docling-v2" : model, default_doclang),
-                        "application/json");
+        image = j.contains("image") && j["image"].is_string() ? j["image"].get<std::string>() : "";
+        language = j.contains("language") && j["language"].is_string() ? j["language"].get<std::string>() : "";
+        page = j.contains("page") && j["page"].is_number_integer() ? j["page"].get<int>() : 0;
+        res.set_content(reply, "application/json");
     }
 };
 
@@ -91,7 +99,7 @@ struct ScopedOcrServer {
     int port = -1;
     template <typename Fn>
     ScopedOcrServer(const char* host, Fn&& fn) {
-        svr.Post("/v1/chat/completions", std::forward<Fn>(fn));
+        svr.Post("/v1/ocr", std::forward<Fn>(fn));
         port = svr.bind_to_any_port(host);
         if (port > 0) {
             th = std::thread([this] { svr.listen_after_bind(); });

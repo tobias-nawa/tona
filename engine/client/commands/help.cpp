@@ -122,9 +122,9 @@ Turns speech into text through the local server; - reads standard input.
 Example: tona transcribe meeting.wav --format srt --out meeting.srt
 )"},
     {"ocr", R"(usage: tona ocr <file> [options]
-Reads an image or PDF through the local server.
-  --format markdown|text|json|doclang   (default markdown)
-  --out FILE  --model ID  --url URL
+Reads an image or PDF page by page with the document reader of the local server (tona setup, Read scanned documents).
+  --format markdown|text|json   (default markdown; json carries the blocks of every page)
+  --out FILE  --language CODE  --url URL
 Example: tona ocr scan.pdf --out scan.md
 )"},
     {"cache", R"(usage: tona cache clear|status [--json]

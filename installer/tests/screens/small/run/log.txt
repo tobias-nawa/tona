@@ -1,4 +1,4 @@
-Setting up Tona                                                      step 4 of 8
+Setting up Tona                                                      step 4 of 9
 ────────────────────────────────────────────────────────────────────────────────
 release 1.0.0 (sequence 7), 0 MB, signature and manifest verified
 downloaded 0 of 0 MB

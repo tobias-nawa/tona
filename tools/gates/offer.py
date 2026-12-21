@@ -24,7 +24,8 @@ a model the installer cannot fetch or a language without a verdict is a defect o
   (URL and date) and repeated as `text_url` on the card, a name that is no "not stated", "none declared" or
   "no licence", and no `territorial_exclusion`, and is no research-only or evaluation-only licence; the card names the
   licence, links its text, and carries a `licence_note` when the record says commercial use is not simply "yes"
-  (docs/contribute/licence-policy.md, section 4).
+  (docs/contribute/licence-policy.md, section 4);
+- a document reader's `char_error_pct` equals the percentage its measured remark names ("N% of characters wrong").
 """
 
 import argparse
@@ -88,12 +89,13 @@ def check_models(root: Path, offer: dict, catalog: dict) -> list[str]:
 
 
 def check_listing(root: Path, offer: dict) -> list[str]:
-    """A card with no rate is only for a model that is not listed; an offered model is listed and has a rate."""
+    """A card with no rate is only for a model that is not listed (or a document reader); an offered model is listed."""
     problems = []
     offered = set(offered_ids(offer))
     for model_id, card in offer["models"].items():
         listed = card.get("listed", True)
-        if listed and not card["rates"]:
+        reader = card.get("tasks") == ["documents"]  # its speed is a page rate, which stays unset until measured
+        if listed and not card["rates"] and not reader:
             problems.append(f"models/{model_id}: a listed model needs at least one rate (or `listed: false`)")
         if model_id in offered and not listed:
             problems.append(f"models/{model_id}: an offered model cannot be `listed: false`")
@@ -226,6 +228,28 @@ def check_word_errors(offer: dict) -> list[str]:
     return problems
 
 
+CHARS_WRONG = re.compile(r"(\d+(?:\.\d+)?)% of characters wrong")
+
+
+def check_char_errors(offer: dict) -> list[str]:
+    """The number a document reader's card shows as its quality equals the one its measured remark names."""
+    problems = []
+    for model_id, card in offer["models"].items():
+        if "char_error_pct" not in card:
+            continue
+        shown = [
+            float(n)
+            for r in card.get("strengths", [])
+            if r["basis"] == "measured"
+            for n in CHARS_WRONG.findall(r["text"])
+        ]
+        if card["char_error_pct"] not in shown:
+            problems.append(
+                f"models/{model_id}: char_error_pct is {card['char_error_pct']}, measured remarks show {shown}"
+            )
+    return problems
+
+
 def check_schema(root: Path, offer: dict) -> list[str]:
     try:
         import jsonschema
@@ -250,6 +274,7 @@ def check(root: Path) -> list[str]:
         + check_word_errors(offer)
         + check_licences(root, offer)
         + check_listing(root, offer)
+        + check_char_errors(offer)
     )
 
 

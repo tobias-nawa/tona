@@ -37,7 +37,8 @@ set(TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/views/text.cpp ${CMAKE_CURRENT
     ${CMAKE_CURRENT_LIST_DIR}/commands/browser_open.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/completions.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/transcribe_cmd.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/commands/ocr_doclang.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/commands/ocr_input.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/commands/ocr_blocks.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/ocr_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/cache_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/help.cpp

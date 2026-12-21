@@ -25,6 +25,9 @@ type processOpts struct {
 	summary      string
 	excludeDupID string
 	locked       bool
+	// renderer renders one page of a scanned PDF at a time for the document reader; nil: only the page images the
+	// parse result carries
+	renderer parseclient.PDFRenderer
 }
 
 type standaloneIngestReq struct {
@@ -149,7 +152,9 @@ func (s *Store) insertAndProcess(ctx context.Context, cleanName string, data []b
 	if pre.preErr != nil {
 		return s.failDoc(d, normalizeParserError(pre.preErr))
 	}
-	runOpts := processOpts{summary: "Initial read", excludeDupID: pre.opts.excludeDupID, locked: pre.opts.locked}
+	runOpts := processOpts{
+		summary: "Initial read", excludeDupID: pre.opts.excludeDupID, locked: pre.opts.locked, renderer: rendererOf(parser),
+	}
 	if len(pre.pages) > 0 || pre.preParsed != nil {
 		pages := pre.pages
 		if len(pages) == 0 && pre.preParsed != nil {
@@ -191,6 +196,7 @@ func (s *Store) process(ctx context.Context, d Document, data []byte, parser Par
 	if pageCount > d.PageCount {
 		d.PageCount = pageCount
 	}
+	opts.renderer = rendererOf(parser)
 	return s.processPages(ctx, d, data, pages, meta, opts)
 }
 
@@ -198,7 +204,7 @@ func (s *Store) processPages(ctx context.Context, d Document, data []byte, pages
 	if d.IsLocal() {
 		ctx = engine.WithoutSessionID(ctx)
 	}
-	ocrDegraded := s.runOCRStep(ctx, &d, data, pages)
+	ocrDegraded := s.runOCRStep(ctx, &d, data, pages, opts.renderer)
 	if len(d.Pages) > d.PageCount {
 		d.PageCount = len(d.Pages)
 	}
@@ -226,8 +232,8 @@ func (s *Store) processPages(ctx context.Context, d Document, data []byte, pages
 	return d, nil
 }
 
-func (s *Store) runOCRStep(ctx context.Context, d *Document, data []byte, pages []parseclient.Page) bool {
-	pages, status, degraded := s.applyOCR(ctx, d.OrigName, data, pages)
+func (s *Store) runOCRStep(ctx context.Context, d *Document, data []byte, pages []parseclient.Page, renderer parseclient.PDFRenderer) bool {
+	pages, status, degraded := s.applyOCR(ctx, d.OrigName, data, pages, renderer)
 	d.OCRStatus = status
 	d.Pages = pages
 	return degraded

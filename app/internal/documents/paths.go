@@ -293,7 +293,7 @@ func extractPages(ctx context.Context, origName string, data []byte, parser Pars
 	case plainTextExts[ext]:
 		return parseclient.PagesFromPlainText(extract.DecodeTextBytes(data)), nil
 	case scanImageExts[ext]:
-		// Scanned images run through Granite Docling V2 OCR when available, or degrade cleanly to needs_you.
+		// Scanned images run through the document reader when it is installed, or degrade cleanly to needs_you.
 		return []parseclient.Page{{N: 1, Width: 595, Height: 842, NeedsOCR: true}}, nil
 	}
 	kind, ok := parseclient.KindOf(origName)

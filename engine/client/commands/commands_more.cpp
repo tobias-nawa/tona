@@ -67,6 +67,14 @@ int try_live_use(const Env& env, Services& svc, const std::string& id, Io& io) {
     return kExitOk;
 }
 
+// tona use cannot load a side model: it names the command that reads with it
+std::string side_model_refusal(const std::string& id) {
+    const bool audio = install::is_audio_model(id);
+    return "tona use: " + id + " is " + (audio ? "an audio" : "a document") + " model; " +
+           (audio ? "audio models are used via tona transcribe" : "the document reader is used via tona ocr") +
+           ", not tona use";
+}
+
 }  // namespace
 
 int run_use(std::vector<std::string> args, const Env& env, Services& svc, Io& io) {
@@ -74,9 +82,8 @@ int run_use(std::vector<std::string> args, const Env& env, Services& svc, Io& io
     if (args.size() != 1) return usage_error(*io.err, "use", "expected one model");
     const std::string id = install::resolve_model(args[0]);
     if (id.empty()) return *io.err << fill(tr("use_unknown"), args[0]) << "\n", kExitUsage;
-    if (install::is_audio_model(id)) {
-        *io.err << "tona use: " << id
-                << " is an audio model; audio models are used via tona transcribe, not tona use\n";
+    if (install::is_side_model(id)) {
+        *io.err << side_model_refusal(id) << "\n";
         return kExitUsage;
     }
     const ServerView v = svc.status();

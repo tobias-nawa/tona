@@ -42,8 +42,9 @@ struct ModelCard {
     double decode_tok_s_hi = 0;       // > 0: decode_tok_s .. decode_tok_s_hi is an estimate for this machine (a Mac)
     uint32_t speed_context = 0;       // prompt tokens before the measured pass (the card's rate)
     Basis speed_basis = Basis::None;
-    std::string source;  // file of the measurement or the model card
-    double size_gb = 0;  // what the model downloads, its drafter included (decimal GB)
+    double char_error_pct = -1;  // document readers: share of characters wrong on the test pages; < 0: not measured
+    std::string source;          // file of the measurement or the model card
+    double size_gb = 0;          // what the model downloads, its drafter included (decimal GB)
     std::string license;
     bool license_checked = false;                         // false: "licence text not checked yet"
     std::string license_name, license_url, license_note;  // shown before a download (install::LicenceInfo)
