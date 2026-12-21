@@ -45,6 +45,7 @@ std::vector<Screen> model_screens() {
     v.push_back(after("models/details", pc_16gb, "enter i"));
     v.back().scores = true;   // the strengths of a model quote its test results ("58/78")
     v.back().scrolls = true;  // more lines than a small terminal has rows: the arrows scroll
+    v.push_back(after("models/details-audio", pc_16gb, "enter down down down down i"));
     v.push_back(after("models/details-scrolled", pc_16gb, "enter i down down down down"));
     v.back().scores = true;
     v.back().scrolls = true;
