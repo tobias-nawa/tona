@@ -1,0 +1,77 @@
+{
+ "id": "s1-01-a-de",
+ "width": 1191,
+ "height": 1685,
+ "calls": [
+  {
+   "prompt": "\nLayout Detection:",
+   "size": [
+    1036,
+    1036
+   ],
+   "output": "<|box_start|>100 075 897 153<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>099 166 898 244<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>099 256 899 355<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    949,
+    132
+   ],
+   "output": "»Das ist der schwärzeste Undank, den ich all mein Lebtag erlebt habe. 'Lassen wir Effi leben', sagte er, 'meine schöne Cousine ... Wissen Sie, Innstetten, daß ich Sie am liebsten fordern und totschießen möchte? Denn Effi ist ein Engel, und Sie haben mich um diesen Engel gebracht.' Und dabei sah er so ernst und wehmütig aus, daß man's beinah hätte glauben können.«"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    952,
+    131
+   ],
+   "output": "»Ich kann mir keine rechte Vorstellung von dem machen, was Sie anzudeuten belieben. Nicht, als ob ich nicht wüßte, was Sünde sei, das weiß ich auch; aber es ist doch ein Unterschied, ob man so hineingerät in allerlei schlechte Gedanken oder ob einem derlei Dinge zur halben oder auch wohl zur ganzen Lebensgewohnheit werden. Und nun gar im eigenen Hause ...«"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    953,
+    167
+   ],
+   "output": "»Ach, Luise, was soll ich sagen. Daß ich trommle, sagt gerade genug. Du weißt seit Jahr und Tag, wie ich darüber denke. Damals, als Innstettens Brief kam, ein Blitz aus heiterem Himmel, damals war ich deiner Meinung. Aber das ist nun schon wieder eine halbe Ewigkeit her; soll ich hier bis an mein Lebensende den Großinquisitor spielen? Ich kann dir sagen, ich hab es seit langem satt ...«"
+  }
+ ],
+ "blocks": [
+  {
+   "type": "text",
+   "bbox": [
+    0.1,
+    0.075,
+    0.897,
+    0.153
+   ],
+   "angle": 0,
+   "content": "»Das ist der schwärzeste Undank, den ich all mein Lebtag erlebt habe. 'Lassen wir Effi leben', sagte er, 'meine schöne Cousine ... Wissen Sie, Innstetten, daß ich Sie am liebsten fordern und totschießen möchte? Denn Effi ist ein Engel, und Sie haben mich um diesen Engel gebracht.' Und dabei sah er so ernst und wehmütig aus, daß man's beinah hätte glauben können.«",
+   "merge_prev": false
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.099,
+    0.166,
+    0.898,
+    0.244
+   ],
+   "angle": 0,
+   "content": "»Ich kann mir keine rechte Vorstellung von dem machen, was Sie anzudeuten belieben. Nicht, als ob ich nicht wüßte, was Sünde sei, das weiß ich auch; aber es ist doch ein Unterschied, ob man so hineingerät in allerlei schlechte Gedanken oder ob einem derlei Dinge zur halben oder auch wohl zur ganzen Lebensgewohnheit werden. Und nun gar im eigenen Hause ...«",
+   "merge_prev": false
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.099,
+    0.256,
+    0.899,
+    0.355
+   ],
+   "angle": 0,
+   "content": "»Ach, Luise, was soll ich sagen. Daß ich trommle, sagt gerade genug. Du weißt seit Jahr und Tag, wie ich darüber denke. Damals, als Innstettens Brief kam, ein Blitz aus heiterem Himmel, damals war ich deiner Meinung. Aber das ist nun schon wieder eine halbe Ewigkeit her; soll ich hier bis an mein Lebensende den Großinquisitor spielen? Ich kann dir sagen, ich hab es seit langem satt ...«",
+   "merge_prev": false
+  }
+ ]
+}

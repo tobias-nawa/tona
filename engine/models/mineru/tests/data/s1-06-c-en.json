@@ -1,0 +1,332 @@
+{
+ "id": "s1-06-c-en",
+ "width": 1191,
+ "height": 1685,
+ "calls": [
+  {
+   "prompt": "\nLayout Detection:",
+   "size": [
+    1036,
+    1036
+   ],
+   "output": "<|box_start|>101 073 271 086<|box_end|><|ref_start|>header<|ref_end|><|rotate_up|>\n<|box_start|>102 087 213 098<|box_end|><|ref_start|>header<|ref_end|><|rotate_up|>\n<|box_start|>102 099 242 112<|box_end|><|ref_start|>header<|ref_end|><|rotate_up|>\n<|box_start|>101 166 276 182<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>103 184 217 199<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>103 201 273 216<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>102 260 233 284<|box_end|><|ref_start|>title<|ref_end|><|rotate_up|>\n<|box_start|>100 302 401 317<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>102 321 423 337<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>102 341 351 356<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>102 361 432 377<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>102 380 400 394<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>102 418 898 620<|box_end|><|ref_start|>table<|ref_end|><|rotate_up|>\n<|box_start|>100 673 541 689<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>102 693 428 708<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>102 713 326 729<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    259,
+    28
+   ],
+   "output": "Calloway Garden Centre"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    207,
+    28
+   ],
+   "output": "Church Lane 36"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    213,
+    28
+   ],
+   "output": "B2 4QA Birmingham"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    217,
+    28
+   ],
+   "output": "Marlowe Printing Co."
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    152,
+    29
+   ],
+   "output": "King's Walk 4"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    227,
+    29
+   ],
+   "output": "M1 1AE Manchester"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    157,
+    41
+   ],
+   "output": "Invoice"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    403,
+    29
+   ],
+   "output": "Invoice number: RE-2026-6770"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    398,
+    28
+   ],
+   "output": "Invoice date: January 17, 2026"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    333,
+    29
+   ],
+   "output": "Customer number: K-76219"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    409,
+    28
+   ],
+   "output": "Payment due: February 21, 2026"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    415,
+    28
+   ],
+   "output": "VAT number: GB526984759"
+  },
+  {
+   "prompt": "\nTable Recognition:",
+   "size": [
+    949,
+    341
+   ],
+   "output": "<fcel>No.<fcel>Description<fcel>Qty<fcel>Unit price<fcel>Total<nl>\n<fcel>1<fcel>Copy paper A4, 500 sheets<fcel>15<fcel>€78.43<fcel>€1,176.45<nl>\n<fcel>2<fcel>LED desk lamp<fcel>5<fcel>€170.02<fcel>€850.10<nl>\n<fcel>3<fcel>Desk calendar 2027<fcel>11<fcel>€148.55<fcel>€1,634.05<nl>\n<fcel>4<fcel>Black printer cartridge<fcel>18<fcel>€157.92<fcel>€2,842.56<nl>\n<ecel><ecel><ecel><fcel>Net amount<fcel>€6,503.16<nl>\n<ecel><ecel><ecel><fcel>VAT 20%<fcel>€1,300.63<nl>\n<ecel><ecel><ecel><fcel>Amount due<fcel>€7,803.79<nl>"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    545,
+    28
+   ],
+   "output": "Please transfer the amount due by the payment date."
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    436,
+    29
+   ],
+   "output": "IBAN: GB11 WXYZ 6638 8043 0950 10"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    277,
+    28
+   ],
+   "output": "Payable without deduction."
+  }
+ ],
+ "blocks": [
+  {
+   "type": "header",
+   "bbox": [
+    0.101,
+    0.073,
+    0.271,
+    0.086
+   ],
+   "angle": 0,
+   "content": "Calloway Garden Centre"
+  },
+  {
+   "type": "header",
+   "bbox": [
+    0.102,
+    0.087,
+    0.213,
+    0.098
+   ],
+   "angle": 0,
+   "content": "Church Lane 36"
+  },
+  {
+   "type": "header",
+   "bbox": [
+    0.102,
+    0.099,
+    0.242,
+    0.112
+   ],
+   "angle": 0,
+   "content": "B2 4QA Birmingham"
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.101,
+    0.166,
+    0.276,
+    0.182
+   ],
+   "angle": 0,
+   "content": "Marlowe Printing Co.",
+   "merge_prev": false
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.103,
+    0.184,
+    0.217,
+    0.199
+   ],
+   "angle": 0,
+   "content": "King's Walk 4",
+   "merge_prev": false
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.103,
+    0.201,
+    0.273,
+    0.216
+   ],
+   "angle": 0,
+   "content": "M1 1AE Manchester",
+   "merge_prev": false
+  },
+  {
+   "type": "title",
+   "bbox": [
+    0.102,
+    0.26,
+    0.233,
+    0.284
+   ],
+   "angle": 0,
+   "content": "Invoice"
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.1,
+    0.302,
+    0.401,
+    0.317
+   ],
+   "angle": 0,
+   "content": "Invoice number: RE-2026-6770",
+   "merge_prev": false
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.102,
+    0.321,
+    0.423,
+    0.337
+   ],
+   "angle": 0,
+   "content": "Invoice date: January 17, 2026",
+   "merge_prev": false
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.102,
+    0.341,
+    0.351,
+    0.356
+   ],
+   "angle": 0,
+   "content": "Customer number: K-76219",
+   "merge_prev": false
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.102,
+    0.361,
+    0.432,
+    0.377
+   ],
+   "angle": 0,
+   "content": "Payment due: February 21, 2026",
+   "merge_prev": false
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.102,
+    0.38,
+    0.4,
+    0.394
+   ],
+   "angle": 0,
+   "content": "VAT number: GB526984759",
+   "merge_prev": false
+  },
+  {
+   "type": "table",
+   "bbox": [
+    0.102,
+    0.418,
+    0.898,
+    0.62
+   ],
+   "angle": 0,
+   "content": "<table><tr><td>No.</td><td>Description</td><td>Qty</td><td>Unit price</td><td>Total</td></tr><tr><td>1</td><td>Copy paper A4, 500 sheets</td><td>15</td><td>€78.43</td><td>€1,176.45</td></tr><tr><td>2</td><td>LED desk lamp</td><td>5</td><td>€170.02</td><td>€850.10</td></tr><tr><td>3</td><td>Desk calendar 2027</td><td>11</td><td>€148.55</td><td>€1,634.05</td></tr><tr><td>4</td><td>Black printer cartridge</td><td>18</td><td>€157.92</td><td>€2,842.56</td></tr><tr><td></td><td></td><td></td><td>Net amount</td><td>€6,503.16</td></tr><tr><td></td><td></td><td></td><td>VAT 20%</td><td>€1,300.63</td></tr><tr><td></td><td></td><td></td><td>Amount due</td><td>€7,803.79</td></tr></table>"
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.1,
+    0.673,
+    0.541,
+    0.689
+   ],
+   "angle": 0,
+   "content": "Please transfer the amount due by the payment date.",
+   "merge_prev": false
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.102,
+    0.693,
+    0.428,
+    0.708
+   ],
+   "angle": 0,
+   "content": "IBAN: GB11 WXYZ 6638 8043 0950 10",
+   "merge_prev": false
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.102,
+    0.713,
+    0.326,
+    0.729
+   ],
+   "angle": 0,
+   "content": "Payable without deduction.",
+   "merge_prev": false
+  }
+ ]
+}

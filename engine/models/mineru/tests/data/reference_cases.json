@@ -1,0 +1,564 @@
+{
+ "equation": [
+  [
+   "\\[ a^2 + b^2 = c^2 \\]",
+   "a^2 + b^2 = c^2"
+  ],
+  [
+   "x = \\left( \\frac{a}{b}",
+   "x = \\left( \\right. \\frac{a}{b}"
+  ],
+  [
+   "\\frac{a}{b} \\right)",
+   "\\frac{a}{b} \\left. \\right)"
+  ],
+  [
+   "\\left\\{ x \\right.",
+   "\\left\\{ x \\right."
+  ],
+  [
+   "a \\coloneqq b \\eqqcolon c",
+   "a := b =: c"
+  ],
+  [
+   "x_{1}_{2} + y_{a}_{b}",
+   "x + y"
+  ],
+  [
+   "\\big{)} + \\Bigl {(} + \\bigg{\\}} + \\Biggr{|} + \\big{\\|} + \\bigr{[} + \\Biggm{[} + \\biggl{[} + \\bigl{]} + \\big{\\rangle} + \\bigtimes",
+   "\\big) + \\Bigl( + \\bigg\\} + \\Biggr| + \\big\\| + \\bigr[ + \\Biggm\\[ + \\biggl\\[ + \\bigl] + \\big\\rangle  + \\times"
+  ],
+  [
+   "a < b < c",
+   "a <  b <  c"
+  ],
+  [
+   "f(x) = {a + {b}",
+   "f(x) = a + {b}"
+  ],
+  [
+   "} x {",
+   " x "
+  ],
+  [
+   "\\{ a \\}",
+   "\\{ a \\}"
+  ],
+  [
+   "\\\\{ x }",
+   "\\\\{ x }"
+  ],
+  [
+   "\\begin{array}{ll} \\left( a & b \\\\ c & d \\right) \\end{array}",
+   "\\begin{array}{ll} \\left( a & b \\\\ c & d \\right) \\end{array}"
+  ],
+  [
+   "\\begin{array}{c} \\left( a \\\\ b \\end{array}",
+   "\\begin{array}{c}\\left( \\right. a\\\\b\\end{array}"
+  ],
+  [
+   "\\left. x \\right| + \\left[ y",
+   "\\left. x \\right| + \\left[ \\right. y"
+  ],
+  [
+   "\\begin{array}{cc} \\left\\{ x & y \\right) \\end{array} \\right)",
+   "\\begin{array}{cc}\\left\\{ \\right. x&y \\left. \\right)\\end{array}\\left. \\right)"
+  ],
+  [
+   "\\left ( x \\right)",
+   "\\left ( x \\right)"
+  ],
+  [
+   "\\begin{array}{l} \\begin{array}{c} \\left( a \\end{array} \\\\ \\right) b \\end{array}",
+   "\\begin{array}{l} \\begin{array}{c} \\left( a \\end{array} \\\\ \\right) b \\end{array}"
+  ],
+  [
+   "\\left\\lvert a \\right\\rvert \\left(",
+   "\\left\\lvert \\right. a \\left. \\right\\rvert\\left( \\right."
+  ],
+  [
+   "  \\[ \\frac{1}{2} \\]  ",
+   "\\frac{1}{2}"
+  ],
+  [
+   "\\sum_{i=0}^{n} \\left[ x_i \\right]",
+   "\\sum_{i=0}^{n} \\left[ x_i \\right]"
+  ]
+ ],
+ "text": [
+  [
+   "We have \\[ x^2 \\] and \\[3-5\\] and \\[1, 2\\] and \\[ \\] end",
+   "We have \\( x^2 \\) and \\[3-5\\] and \\[1, 2\\] and \\[ \\] end"
+  ],
+  [
+   "\\(a \\timesb\\) and \\( a \\to b \\) \\(\\cong x\\) \\(\\inf\\) \\(a \\int\\) \\( x \\inx y\\) \\(p\\subsetQ\\)",
+   "\\(a \\times b\\) and \\( a \\to b \\) \\(\\cong x\\) \\(\\inf\\) \\(a \\int\\) \\( x \\in x y\\) \\(p\\subset Q\\)"
+  ],
+  [
+   "fill \\( a ___ b \\) and \\( ___ \\) and \\( x__y \\) ok",
+   "fill \\( a \\) ___ \\( b \\) and ___ and \\( x__y \\) ok"
+  ],
+  [
+   "plain text only",
+   "plain text only"
+  ],
+  [
+   "unclosed \\( x and \\[ y",
+   "unclosed \\( x and \\[ y"
+  ],
+  [
+   "\\(\\)",
+   "\\(\\)"
+  ],
+  [
+   "a \\(b\\) c \\(d\\) e",
+   "a \\(b\\) c \\(d\\) e"
+  ],
+  [
+   "range \\[3–5\\] x",
+   "range \\[3–5\\] x"
+  ],
+  [
+   "\\( \\sigma ___ = \\lambda \\)",
+   "\\( \\sigma \\) ___ \\( = \\lambda \\)"
+  ],
+  [
+   "\\[a\\]\\[b\\]",
+   "\\(a\\)\\(b\\)"
+  ]
+ ],
+ "otsl": [
+  [
+   "<fcel>A<fcel>B<nl><fcel>1<fcel>2<nl>",
+   "<table><tr><td>A</td><td>B</td></tr><tr><td>1</td><td>2</td></tr></table>"
+  ],
+  [
+   "<fcel>H<lcel><fcel>X<nl><fcel>a<fcel>b<ecel><nl>",
+   "<table><tr><td colspan=\"2\">H</td><td>X</td></tr><tr><td>a</td><td>b</td><td></td></tr></table>"
+  ],
+  [
+   "<fcel>A<fcel>B<nl><ucel><fcel>C<nl>",
+   "<table><tr><td rowspan=\"2\">A</td><td>B</td></tr><tr><td>C</td></tr></table>"
+  ],
+  [
+   "<fcel>A<lcel><nl><ucel><xcel><nl>",
+   "<table><tr><td rowspan=\"2\" colspan=\"2\">A</td></tr><tr></tr></table>"
+  ],
+  [
+   "<fcel>R & D <b> \"q\" 'x'<ecel><nl><fcel>2<nl>",
+   "<table><tr><td>R &amp; D &lt;b&gt; &quot;q&quot; &#x27;x&#x27;</td><td></td></tr><tr><td>2</td><td></td></tr></table>"
+  ],
+  [
+   "<table><tr><td>x</td></tr></table>",
+   "<table><tr><td>x</td></tr></table>"
+  ],
+  [
+   "no tokens at all",
+   ""
+  ],
+  [
+   "<fcel>A<fcel>B",
+   "<table><tr><td>A</td><td>B</td></tr></table>"
+  ],
+  [
+   "<nl><nl><fcel>A<nl><nl>",
+   "<table><tr><td></td></tr></table>"
+  ],
+  [
+   "<fcel>A<nl><fcel>B<fcel>C<nl>",
+   "<table><tr><td>A</td><td></td></tr><tr><td>B</td><td>C</td></tr></table>"
+  ],
+  [
+   "text<fcel>A<nl>",
+   "<table><tr><td></td></tr></table>"
+  ],
+  [
+   "<ecel><ecel><nl><fcel>x<ecel><nl>",
+   "<table><tr><td></td><td></td></tr><tr><td>x</td><td></td></tr></table>"
+  ],
+  [
+   "<fcel>Name<fcel>Preis<nl><fcel>Äpfel 1<fcel>1,20 €<nl><fcel> <fcel>x<nl>",
+   "<table><tr><td>Name</td><td>Preis</td></tr><tr><td>Äpfel 1</td><td>1,20 €</td></tr><tr><td></td><td>x</td></tr></table>"
+  ]
+ ],
+ "pages": [
+  {
+   "input": [
+    {
+     "type": "text",
+     "bbox": [
+      0.1,
+      0.1,
+      0.9,
+      0.2
+     ],
+     "angle": 0,
+     "content": "First part",
+     "merge_prev": false
+    },
+    {
+     "type": "text",
+     "bbox": [
+      0.1,
+      0.2,
+      0.9,
+      0.3
+     ],
+     "angle": 0,
+     "content": "second part",
+     "merge_prev": true
+    },
+    {
+     "type": "title",
+     "bbox": [
+      0.1,
+      0.3,
+      0.9,
+      0.4
+     ],
+     "angle": 0,
+     "content": "Head"
+    },
+    {
+     "type": "text",
+     "bbox": [
+      0.1,
+      0.4,
+      0.9,
+      0.5
+     ],
+     "angle": 0,
+     "content": "tail",
+     "merge_prev": true
+    },
+    {
+     "type": "text",
+     "bbox": [
+      0.1,
+      0.5,
+      0.9,
+      0.6
+     ],
+     "angle": 0,
+     "content": "中文",
+     "merge_prev": false
+    },
+    {
+     "type": "text",
+     "bbox": [
+      0.1,
+      0.6,
+      0.9,
+      0.7
+     ],
+     "angle": 0,
+     "content": "继续",
+     "merge_prev": true
+    },
+    {
+     "type": "image",
+     "bbox": [
+      0.1,
+      0.7,
+      0.9,
+      0.8
+     ],
+     "angle": 0,
+     "content": null
+    }
+   ],
+   "output": [
+    {
+     "type": "text",
+     "bbox": [
+      0.1,
+      0.1,
+      0.9,
+      0.2
+     ],
+     "angle": 0,
+     "content": "First part",
+     "merge_prev": false
+    },
+    {
+     "type": "text",
+     "bbox": [
+      0.1,
+      0.2,
+      0.9,
+      0.3
+     ],
+     "angle": 0,
+     "content": "second part",
+     "merge_prev": true
+    },
+    {
+     "type": "title",
+     "bbox": [
+      0.1,
+      0.3,
+      0.9,
+      0.4
+     ],
+     "angle": 0,
+     "content": "Head"
+    },
+    {
+     "type": "text",
+     "bbox": [
+      0.1,
+      0.4,
+      0.9,
+      0.5
+     ],
+     "angle": 0,
+     "content": "tail",
+     "merge_prev": true
+    },
+    {
+     "type": "text",
+     "bbox": [
+      0.1,
+      0.5,
+      0.9,
+      0.6
+     ],
+     "angle": 0,
+     "content": "中文",
+     "merge_prev": false
+    },
+    {
+     "type": "text",
+     "bbox": [
+      0.1,
+      0.6,
+      0.9,
+      0.7
+     ],
+     "angle": 0,
+     "content": "继续",
+     "merge_prev": true
+    },
+    {
+     "type": "image",
+     "bbox": [
+      0.1,
+      0.7,
+      0.9,
+      0.8
+     ],
+     "angle": 0,
+     "content": null
+    }
+   ],
+   "markdown": "First part second part tail\n\nHead\n\n中文继续"
+  },
+  {
+   "input": [
+    {
+     "type": "list_item",
+     "bbox": [
+      0.1,
+      0.1,
+      0.9,
+      0.2
+     ],
+     "angle": 0,
+     "content": "- one"
+    },
+    {
+     "type": "header",
+     "bbox": [
+      0.1,
+      0.0,
+      0.9,
+      0.05
+     ],
+     "angle": 0,
+     "content": "[Non-Text]"
+    },
+    {
+     "type": "text",
+     "bbox": [
+      0.1,
+      0.3,
+      0.9,
+      0.4
+     ],
+     "angle": 0,
+     "content": "[Non-Text]",
+     "merge_prev": false
+    },
+    {
+     "type": "image",
+     "bbox": [
+      0.1,
+      0.4,
+      0.9,
+      0.5
+     ],
+     "angle": 0,
+     "content": null
+    },
+    {
+     "type": "equation",
+     "bbox": [
+      0.1,
+      0.5,
+      0.9,
+      0.6
+     ],
+     "angle": 0,
+     "content": "\\[ a \\timesb \\]"
+    },
+    {
+     "type": "equation_block",
+     "bbox": [
+      0.1,
+      0.5,
+      0.9,
+      0.7
+     ],
+     "angle": 0,
+     "content": null
+    },
+    {
+     "type": "equation",
+     "bbox": [
+      0.1,
+      0.6,
+      0.9,
+      0.7
+     ],
+     "angle": 0,
+     "content": "c = d \\tag{2}"
+    },
+    {
+     "type": "table",
+     "bbox": [
+      0.1,
+      0.7,
+      0.9,
+      0.8
+     ],
+     "angle": 0,
+     "content": "<fcel>x<fcel>y<nl>"
+    },
+    {
+     "type": "equation",
+     "bbox": [
+      0.1,
+      0.8,
+      0.9,
+      0.9
+     ],
+     "angle": 0,
+     "content": "e < f \\tag{3}"
+    },
+    {
+     "type": "equation_block",
+     "bbox": [
+      0.1,
+      0.85,
+      0.9,
+      0.95
+     ],
+     "angle": 0,
+     "content": null
+    },
+    {
+     "type": "equation",
+     "bbox": [
+      0.1,
+      0.9,
+      0.9,
+      0.95
+     ],
+     "angle": 0,
+     "content": "g"
+    }
+   ],
+   "output": [
+    {
+     "type": "text",
+     "bbox": [
+      0.1,
+      0.1,
+      0.9,
+      0.2
+     ],
+     "angle": 0,
+     "content": "- one",
+     "merge_prev": false
+    },
+    {
+     "type": "header",
+     "bbox": [
+      0.1,
+      0.0,
+      0.9,
+      0.05
+     ],
+     "angle": 0,
+     "content": ""
+    },
+    {
+     "type": "image",
+     "bbox": [
+      0.1,
+      0.4,
+      0.9,
+      0.5
+     ],
+     "angle": 0,
+     "content": null
+    },
+    {
+     "type": "equation",
+     "bbox": [
+      0.1,
+      0.5,
+      0.9,
+      0.7
+     ],
+     "angle": 0,
+     "content": "\\[\n\\begin{array}{l} a \\timesb \\\\ c = d \\tag{2} \\\\ \\end{array}\n\\]"
+    },
+    {
+     "type": "table",
+     "bbox": [
+      0.1,
+      0.7,
+      0.9,
+      0.8
+     ],
+     "angle": 0,
+     "content": "<table><tr><td>x</td><td>y</td></tr></table>"
+    },
+    {
+     "type": "equation",
+     "bbox": [
+      0.1,
+      0.8,
+      0.9,
+      0.9
+     ],
+     "angle": 0,
+     "content": "\\[\ne <  f \\tag{3}\n\\]"
+    },
+    {
+     "type": "equation",
+     "bbox": [
+      0.1,
+      0.9,
+      0.9,
+      0.95
+     ],
+     "angle": 0,
+     "content": "\\[\ng\n\\]"
+    }
+   ],
+   "markdown": "- one\n\n\\[\n\\begin{array}{l} a \\timesb \\\\ c = d \\tag{2} \\\\ \\end{array}\n\\]\n\n<table><tr><td>x</td><td>y</td></tr></table>\n\n\\[\ne <  f \\tag{3}\n\\]\n\n\\[\ng\n\\]"
+  }
+ ]
+}

@@ -1,0 +1,192 @@
+{
+ "id": "s1-07-d-de",
+ "width": 1191,
+ "height": 1685,
+ "calls": [
+  {
+   "prompt": "\nLayout Detection:",
+   "size": [
+    1036,
+    1036
+   ],
+   "output": "<|box_start|>102 075 452 100<|box_end|><|ref_start|>title<|ref_end|><|rotate_up|>\n<|box_start|>100 131 208 148<|box_end|><|ref_start|>title<|ref_end|><|rotate_up|>\n<|box_start|>099 153 477 302<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>100 314 227 331<|box_end|><|ref_start|>title<|ref_end|><|rotate_up|>\n<|box_start|>099 336 478 486<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>521 131 688 148<|box_end|><|ref_start|>title<|ref_end|><|rotate_up|>\n<|box_start|>520 153 899 352<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n<|box_start|>522 364 616 380<|box_end|><|ref_start|>title<|ref_end|><|rotate_up|>\n<|box_start|>520 386 899 535<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    417,
+    42
+   ],
+   "output": "Ein Jahr im Überblick"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    129,
+    28
+   ],
+   "output": "Einleitung"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    450,
+    251
+   ],
+   "output": "Übrigens befinde ich mich hier gar wohl. Die Einsamkeit ist meinem Herzen köstlicher Balsam in dieser paradiesischen Gegend, und diese Jahreszeit der Jugend wärmt mit aller Fülle mein oft schauderndes Herz. Jeder Baum, jede Hecke ist ein Strauß von Blüten, und man möchte zum Maienkäfer werden, um in dem Meer von Wohlgerüchen herumschweben und alle seine Nahrung darin finden zu können."
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    151,
+    29
+   ],
+   "output": "Hintergrund"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    451,
+    253
+   ],
+   "output": "»Oder wenigstens das Rezept dazu; Wässer werden ja jetzt nachgemacht. Alle Wetter, Wiesike, das wär ein Geschäft, wenn wir hier so ein Sanatorium anlegen könnten: Friesack als Vergessenheitsquelle. Nun, vorläufig wollen wir's mit der Riviera versuchen. Mentone ist ja wohl Riviera? Die Kornpreise sind zwar in diesem Augenblicke wieder schlecht, aber was sein muß, muß sein. Ich werde mit meiner Frau darüber sprechen.«"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    198,
+    28
+   ],
+   "output": "Beobachtungen"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    452,
+    335
+   ],
+   "output": "Er sprach noch mehr dergleichen, allerhand Antibeamtliches, und entschuldigte sich von Zeit zu Zeit mit einem kurzen, verschiedentlich wiederkehrenden »Pardon, Innstetten«. Dieser nickte mechanisch zustimmend, war aber eigentlich wenig bei der Sache, sah vielmehr wie gebannt immer aufs neue nach dem drüben am Fenster rankenden wilden Wein hinüber, von dem Briest eben gesprochen, und während er dem nachhing, war es ihm, als säh' er wieder die rotblonden Mädchenköpfe zwischen den Weinranken und höre dabei den übermütigen Zuruf: »Effi, komm.«"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    117,
+    28
+   ],
+   "output": "Ausblick"
+  },
+  {
+   "prompt": "\nText Recognition:",
+   "size": [
+    452,
+    251
+   ],
+   "output": "»Komm, Grete, auf ein Weilchen zu uns herein,« sagte Frau Samsa mit einem wehmütigen Lächeln, und Grete ging, nicht ohne nach der Leiche zurückzusehen, hinter den Eltern in das Schlafzimmer. Die Bedienerin schloß die Tür und öffnete gänzlich das Fenster. Trotz des frühen Morgens war der frischen Luft schon etwas Lauigkeit beigemischt. Es war eben schon Ende März."
+  }
+ ],
+ "blocks": [
+  {
+   "type": "title",
+   "bbox": [
+    0.102,
+    0.075,
+    0.452,
+    0.1
+   ],
+   "angle": 0,
+   "content": "Ein Jahr im Überblick"
+  },
+  {
+   "type": "title",
+   "bbox": [
+    0.1,
+    0.131,
+    0.208,
+    0.148
+   ],
+   "angle": 0,
+   "content": "Einleitung"
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.099,
+    0.153,
+    0.477,
+    0.302
+   ],
+   "angle": 0,
+   "content": "Übrigens befinde ich mich hier gar wohl. Die Einsamkeit ist meinem Herzen köstlicher Balsam in dieser paradiesischen Gegend, und diese Jahreszeit der Jugend wärmt mit aller Fülle mein oft schauderndes Herz. Jeder Baum, jede Hecke ist ein Strauß von Blüten, und man möchte zum Maienkäfer werden, um in dem Meer von Wohlgerüchen herumschweben und alle seine Nahrung darin finden zu können.",
+   "merge_prev": false
+  },
+  {
+   "type": "title",
+   "bbox": [
+    0.1,
+    0.314,
+    0.227,
+    0.331
+   ],
+   "angle": 0,
+   "content": "Hintergrund"
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.099,
+    0.336,
+    0.478,
+    0.486
+   ],
+   "angle": 0,
+   "content": "»Oder wenigstens das Rezept dazu; Wässer werden ja jetzt nachgemacht. Alle Wetter, Wiesike, das wär ein Geschäft, wenn wir hier so ein Sanatorium anlegen könnten: Friesack als Vergessenheitsquelle. Nun, vorläufig wollen wir's mit der Riviera versuchen. Mentone ist ja wohl Riviera? Die Kornpreise sind zwar in diesem Augenblicke wieder schlecht, aber was sein muß, muß sein. Ich werde mit meiner Frau darüber sprechen.«",
+   "merge_prev": false
+  },
+  {
+   "type": "title",
+   "bbox": [
+    0.521,
+    0.131,
+    0.688,
+    0.148
+   ],
+   "angle": 0,
+   "content": "Beobachtungen"
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.52,
+    0.153,
+    0.899,
+    0.352
+   ],
+   "angle": 0,
+   "content": "Er sprach noch mehr dergleichen, allerhand Antibeamtliches, und entschuldigte sich von Zeit zu Zeit mit einem kurzen, verschiedentlich wiederkehrenden »Pardon, Innstetten«. Dieser nickte mechanisch zustimmend, war aber eigentlich wenig bei der Sache, sah vielmehr wie gebannt immer aufs neue nach dem drüben am Fenster rankenden wilden Wein hinüber, von dem Briest eben gesprochen, und während er dem nachhing, war es ihm, als säh' er wieder die rotblonden Mädchenköpfe zwischen den Weinranken und höre dabei den übermütigen Zuruf: »Effi, komm.«",
+   "merge_prev": false
+  },
+  {
+   "type": "title",
+   "bbox": [
+    0.522,
+    0.364,
+    0.616,
+    0.38
+   ],
+   "angle": 0,
+   "content": "Ausblick"
+  },
+  {
+   "type": "text",
+   "bbox": [
+    0.52,
+    0.386,
+    0.899,
+    0.535
+   ],
+   "angle": 0,
+   "content": "»Komm, Grete, auf ein Weilchen zu uns herein,« sagte Frau Samsa mit einem wehmütigen Lächeln, und Grete ging, nicht ohne nach der Leiche zurückzusehen, hinter den Eltern in das Schlafzimmer. Die Bedienerin schloß die Tür und öffnete gänzlich das Fenster. Trotz des frühen Morgens war der frischen Luft schon etwas Lauigkeit beigemischt. Es war eben schon Ende März.",
+   "merge_prev": false
+  }
+ ]
+}

@@ -31,6 +31,7 @@
 #include "server/drafter_factory.h"
 #include "server/drafter_options.h"
 #include "server/http_util.h"
+#include "server/ocr/routes_ocr.h"
 #include "server/request_guard.h"
 #include "server/server_context.h"
 #include "server/warm_up.h"
@@ -286,6 +287,7 @@ void register_routes(ServerContext& ctx, const std::string& model_path) {
         }
     }
     tona::server::register_audio_routes(ctx);
+    tona::server::register_ocr_routes(ctx);
 }
 
 bool has_installed_audio_model(const ServerOptions& opt) {

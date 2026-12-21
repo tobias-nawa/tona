@@ -61,6 +61,7 @@ Every `/tona/v1/*` JSON response carries `"api_version": "1"`.
 | `POST /v1/chat/completions` | OpenAI | Chat completion (plain and SSE streaming, tool calls, thinking, vision, JSON schema) |
 | `POST /v1/embeddings` | OpenAI | Text embeddings (`float` or `base64`) when running an embedding model |
 | `POST /v1/audio/transcriptions` | OpenAI | Local speech-to-text with optional speaker diarization |
+| `POST /v1/ocr` | Tona | Reads one page image into blocks and Markdown with the document-reading model (loads on demand, never uses the chat model): body `{"image": "data:image/png;base64,...", "page": 1, "language": "de"}` (PNG or JPEG; `page` and `language` optional), answer `model`, `page`, `width`, `height`, `markdown`, `blocks` (`type`, `bbox` as fractions of the page, `angle`, `content`, `merge_prev`); `503` when no document-reading model is installed, `413` for an image over 20 MiB or 40 megapixels, `400` for an unreadable one ([schema](../../data/contracts/schemas/ocr.schema.json)) |
 | `POST /v1/messages` | Anthropic | Messages API (plain and SSE streaming, tool use, thinking, vision) |
 | `POST /v1/messages/count_tokens` | Anthropic | Exact prompt token count for the active or requested model |
 | `POST /v1/watermark/detect` | Tona | Watermark score for `{"text": "..."}` using the loaded tokenizer |

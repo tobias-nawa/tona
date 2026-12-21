@@ -24,6 +24,8 @@
 
 namespace tona::server {
 
+class OcrService;
+
 // Tracks active coding-agent requests (X-Tona-Project or x-claude-code-session-id). Finishing with tool_use/tool_calls
 // arms a short cooldown (default 30 s) because the agent is mid-loop executing a tool; finishing with end_turn/stop
 // clears the cooldown immediately (0 s).
@@ -95,6 +97,9 @@ struct ServerContext {
     // Audio-only mode: no LLM GGUF configured, only /v1/audio/transcriptions, /status, /health, and /tona/v1/* run.
     bool audio_only = false;
     std::shared_ptr<tona::audio::AudioService> audio;
+    // POST /v1/ocr: the page-reading model, loaded on demand beside whatever the server serves (never the chat slot)
+    std::shared_ptr<OcrService> ocr;
+    std::atomic<bool> ocr_stop{false};  // set on shutdown so a page being read stops between model calls
     CodingActivity coding;
     ModelScheduler scheduler;
     JobStore jobs;
