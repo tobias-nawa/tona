@@ -64,6 +64,8 @@ and the check retries at the next start or after 24 hours.
 
 | Message | Meaning |
 |---|---|
+| `No update information found.` | the release address answered 404, as on a build without a published release; `tona update` prints the address on the next line |
+| `Could not fetch the update information.` | the release address did not answer; `tona update` prints the address and the reason on the next line |
 | `signature check failed: ...` | not signed by a trusted key, or altered; do not install |
 | `manifest rejected: ... older than the last accepted` | an old release is offered; ignore it |
 | `manifest rejected: ... expired` | check your clock or wait for a new release |

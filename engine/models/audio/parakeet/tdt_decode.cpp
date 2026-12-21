@@ -8,8 +8,8 @@
 #include <stdexcept>
 #include <vector>
 
+#include "cpu/ops/gemm_q8.h"
 #include "gguf/quant.h"
-#include "models/audio/ops/gemm_q8.h"
 
 namespace tona::models::audio::parakeet {
 
@@ -50,16 +50,16 @@ void predictor_step(const ParakeetWeights& w, int token_id, PredictorState& st, 
     const int hid = st.hidden;
     lookup_embed_row(*w.pred_embed, token_id, st.embed_row.data(), hid);
     const float* layer_in = st.embed_row.data();
-    ops::Q8Matrix qx;
-    ops::Q8Matrix qh;
+    cpu::ops::Q8Matrix qx;
+    cpu::ops::Q8Matrix qh;
     for (int l = 0; l < st.n_layers; ++l) {
         const auto& lw = w.lstm[static_cast<size_t>(l)];
         auto& hl = st.h[static_cast<size_t>(l)];
         auto& cl = st.c[static_cast<size_t>(l)];
-        ops::quantize_f32_to_q8(layer_in, 1, hid, qx, 1);
-        ops::gemm_q8_0(ops::GemmQ8Args{&qx, lw.wx, lw.bias, st.gates.data(), n_threads, false});
-        ops::quantize_f32_to_q8(hl.data(), 1, hid, qh, 1);
-        ops::gemm_q8_0(ops::GemmQ8Args{&qh, lw.wh, nullptr, st.gates.data(), n_threads, true});
+        cpu::ops::quantize_f32_to_q8(layer_in, 1, hid, qx, 1);
+        cpu::ops::gemm_q8_0(cpu::ops::GemmQ8Args{&qx, lw.wx, lw.bias, st.gates.data(), n_threads, false});
+        cpu::ops::quantize_f32_to_q8(hl.data(), 1, hid, qh, 1);
+        cpu::ops::gemm_q8_0(cpu::ops::GemmQ8Args{&qh, lw.wh, nullptr, st.gates.data(), n_threads, true});
 
         // PyTorch nn.LSTM gate order: i, f, g, o.
         const float* gi = st.gates.data();
@@ -77,8 +77,8 @@ void predictor_step(const ParakeetWeights& w, int token_id, PredictorState& st, 
         }
         layer_in = hl.data();
     }
-    ops::linear_q8_0(
-        ops::LinearQ8Args{layer_in, 1, w.joint_pred_w, w.joint_pred_b, st.pred_proj.data(), n_threads, &qx});
+    cpu::ops::linear_q8_0(
+        cpu::ops::LinearQ8Args{layer_in, 1, w.joint_pred_w, w.joint_pred_b, st.pred_proj.data(), n_threads, &qx});
 }
 
 int argmax_range(const float* data, int n) {
@@ -108,7 +108,7 @@ std::vector<dsp::TimedToken> run_tdt_decode(const ParakeetHparams& hp, const Par
 
     // Precompute encoder joint projection across all time frames in one GEMM.
     std::vector<float> enc_proj(static_cast<size_t>(t_enc) * static_cast<size_t>(jh));
-    ops::linear_q8_0(enc_out, t_enc, *w.joint_enc_w, w.joint_enc_b, enc_proj.data(), n_threads);
+    cpu::ops::linear_q8_0(enc_out, t_enc, *w.joint_enc_w, w.joint_enc_b, enc_proj.data(), n_threads);
 
     PredictorState pred;
     pred.init(hp.pred_layers, hp.pred_hidden, jh);
@@ -116,7 +116,7 @@ std::vector<dsp::TimedToken> run_tdt_decode(const ParakeetHparams& hp, const Par
 
     std::vector<float> joint_h(static_cast<size_t>(jh));
     std::vector<float> logits(static_cast<size_t>(joint_out_dim));
-    ops::Q8Matrix q_joint;
+    cpu::ops::Q8Matrix q_joint;
     std::vector<dsp::TimedToken> out;
 
     const int64_t t_enc64 = static_cast<int64_t>(t_enc);
@@ -132,8 +132,9 @@ std::vector<dsp::TimedToken> run_tdt_decode(const ParakeetHparams& hp, const Par
             const float sum = ep[i] + pred.pred_proj[static_cast<size_t>(i)];
             joint_h[static_cast<size_t>(i)] = (sum > 0.0f) ? sum : 0.0f;
         }
-        ops::quantize_f32_to_q8(joint_h.data(), 1, jh, q_joint, 1);
-        ops::gemm_q8_0(ops::GemmQ8Args{&q_joint, w.joint_out_w, w.joint_out_b, logits.data(), n_threads, false});
+        cpu::ops::quantize_f32_to_q8(joint_h.data(), 1, jh, q_joint, 1);
+        cpu::ops::gemm_q8_0(
+            cpu::ops::GemmQ8Args{&q_joint, w.joint_out_w, w.joint_out_b, logits.data(), n_threads, false});
 
         const int tok = argmax_range(logits.data(), n_tok);
         const int dur_idx = (n_dur > 0) ? argmax_range(logits.data() + n_tok, n_dur) : 0;

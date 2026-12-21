@@ -374,12 +374,18 @@ test-app-tools *args: build
             sys.exit(0)
     sys.exit(f"test-app-tools: model {sys.argv[2]} not found (checked: {cands}); fetch with tools/get_model.py")
     ' "$baseline" "$m")
+        # A model may need more than its weights to start (Qwen4 loads its drafter); the baseline lists those arguments
+        mapfile -t extra < <(python3 -I -c '
+    import json, sys
+    for arg in json.load(open(sys.argv[1]))["models"][sys.argv[2]].get("server_args", []):
+        print(arg)
+    ' "$baseline" "$m")
         p=$(just --justfile {{quote(justfile())}} _free-port)
         log="$out_dir/$m-server.log"
         out_json="$out_dir/$m.json"
         out_md="$out_dir/$m.md"
         echo "=== test-app-tools: $m ($gguf) on 127.0.0.1:$p ==="
-        ( {{env}} exec {{limited}} TONA_DETERMINISTIC=1 {{build_dir}}/tona-server "$gguf" --port "$p" --ctx "${TONA_APP_TOOLS_CTX:-16384}" >"$log" 2>&1 ) &
+        ( {{env}} exec {{limited}} TONA_DETERMINISTIC=1 {{build_dir}}/tona-server "$gguf" --port "$p" --ctx "${TONA_APP_TOOLS_CTX:-16384}" ${extra[@]+"${extra[@]}"} >"$log" 2>&1 ) &
         pid=$!
         end=$(( $(date +%s) + 600 ))
         until curl -sf -m 1 "http://127.0.0.1:$p/status" | grep -q '"ready":true'; do

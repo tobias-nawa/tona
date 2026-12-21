@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // The control centre without a terminal: the start on a free port ends in a restart of the program on the new port.
 // The server is a fake; nothing listens, so any port above 8670 will do (8662 is never used).
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -13,6 +14,7 @@
 
 #include "client/settings.h"
 #include "client/tests/center_rig.h"
+#include "client/tests/client_viewkit.h"
 #include "core/config.h"
 
 namespace {
@@ -261,7 +263,7 @@ void test_page_and_quit_actions() {
     CenterProbe::apply(c, {ActionKind::SaveConfig, ""});
     EXPECT(!ui.settings.dirty);
     CenterProbe::apply(c, {ActionKind::ApplyRecommendation, ""});
-    EXPECT(!ui.message.empty());
+    EXPECT(!ui.message.empty() || ui.ask == Ask::Recommendation);  // a message, or the question with the values
 
     // LaunchAgent: rejects nonexistent project dir, then succeeds on existing dir with lean tools + effort
     ui.agents.project = (dir.path() / "missing-proj").string();
@@ -433,6 +435,39 @@ void test_read_keys_eof_and_input() {
 
 }  // namespace
 
+#ifndef _WIN32
+// The Agents page looks at PATH: an agent that is not there is dimmed, Enter on it says so and stays on the page
+void test_agents_page_shows_what_is_installed() {
+    TempDir dir("center-agents-path");
+    const fs::path bin = dir.path() / "bin";
+    fs::create_directories(bin);
+    for (const char* name : {"claude", "pi"}) {
+        std::ofstream(bin / name) << "#!/bin/sh\n";
+        fs::permissions(bin / name, fs::perms::owner_all);
+    }
+    const std::string old_path = std::getenv("PATH");
+    ::setenv("PATH", bin.c_str(), 1);
+    Center c(checkout_on(dir), local_opts(), std::make_unique<FakeControl>());
+    ::setenv("PATH", old_path.c_str(), 1);
+    UiState ui = CenterProbe::ui(c);
+    EXPECT(ui.agents.installed == (std::array<bool, 4>{true, false, false, true}));
+
+    ui.tab = Tab::Agents, ui.width = 120, ui.height = 40;
+    EXPECT(!has(plain(render(ui)), "is not installed"));
+    EXPECT(handle_key(ui, {KeyCode::Enter, 0}).kind == ActionKind::LaunchAgent);
+
+    ui.agents.agent = 1;  // Junie
+    ui.message.clear();
+    const std::string page = plain(render(ui));
+    EXPECT(has(page, "Junie is not installed."));
+    EXPECT(handle_key(ui, {KeyCode::Enter, 0}).kind == ActionKind::None);
+    EXPECT(has(ui.message, "Install it first: https://") && ui.tab == Tab::Agents);
+    const std::string screen = plain(render(ui));
+    const std::string footer = screen.substr(screen.rfind('\n', screen.size() - 2));
+    EXPECT(!has(footer, "Enter") && !has(footer, "take suggestion"));
+}
+#endif
+
 int main() {
     return run("client_center", [] {
         test_free_port_restarts_the_program_on_the_new_port();
@@ -447,6 +482,7 @@ int main() {
         test_page_and_quit_actions();
         test_checkout_download_enforces_policy();
 #ifndef _WIN32
+        test_agents_page_shows_what_is_installed();
         test_system_control_start_refreshes_saved_port();
         test_read_keys_eof_and_input();
 #endif

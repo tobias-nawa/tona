@@ -123,7 +123,7 @@ void test_models_page() {
     EXPECT(has(t, "Model") && has(t, "Quality") && has(t, "This PC") && has(t, "Size") && has(t, "Status"));
     EXPECT(has(t, "3 of 4") && has(t, "active") && has(t, "installed") && !has(t, "measured"));
     EXPECT(has(t, "Qwen3.8 27B") && has(t, "vendor says strong, being built in") == false);
-    EXPECT(has(t, "Ornith  Good for Rust, Go") && has(t, "Weaker at"));
+    EXPECT(has(t, "Ornith  Good for Rust, Go") && !has(t, "Weaker at"));
     EXPECT(has(t, "MIT"));
     EXPECT(has(t, "Enter switches to Ornith. Tona asks first, 2 conversations are running."));
     s.switching_from = "coder-iq1_m", s.switching_to = "ornith-1.5-35b-a3b";
@@ -433,7 +433,7 @@ void test_start_page_kv_pool_and_parked() {
     const std::string t = plain(lines);
     expect_no_raw_keys(t);
     EXPECT(has(t, "priority work") && has(t, "codex") && has(t, "parked") && has(t, "KV pool") &&
-           has(t, "46 MB VRAM · 274 MB RAM · 2 active, 2 cold, 1 parked"));
+           has(t, "46 MB VRAM · 274 MB RAM") && has(t, "2 cold · 1 parked"));
 }
 
 void test_direct_api_and_pi_selector() {

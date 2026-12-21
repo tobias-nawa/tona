@@ -27,6 +27,9 @@ func extractDOCX(data []byte) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := addDOCXHeaderFooter(a, pages); err != nil {
+		return nil, err
+	}
 	if err := appendDOCXFootnotes(a, pages); err != nil {
 		return nil, err
 	}
@@ -85,6 +88,7 @@ type docxParser struct {
 func parseDOCXDocument(data []byte) ([]Page, error) {
 	x := newSafeXML(data)
 	p := &docxParser{}
+	fallbackDepth := 0
 	for p.totalBytes+p.cur.Len() < maxExtractedText && len(p.pages) < maxExtractedPages {
 		tok, err := x.next()
 		if errors.Is(err, io.EOF) {
@@ -92,6 +96,9 @@ func parseDOCXDocument(data []byte) ([]Page, error) {
 		}
 		if err != nil {
 			return nil, fmt.Errorf("parse docx xml: %w", err)
+		}
+		if skipDOCXFallback(tok, &fallbackDepth) {
+			continue
 		}
 		p.handleToken(tok)
 	}

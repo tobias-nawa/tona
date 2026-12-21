@@ -8,8 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "cpu/ops/conv.h"
 #include "gguf/gguf.h"
-#include "models/audio/ops/conv.h"
 #include "models/audio/registry.h"
 
 namespace tona::models::audio::parakeet {
@@ -82,7 +82,7 @@ struct ParakeetBlockWeights {
     const float* conv_dw_w = nullptr;      // F32 [conv_kernel, 1, d_model]
     std::vector<float> conv_dw_w_packed;   // Pre-packed [conv_kernel, d_model]
     const TensorInfo* conv_pw2 = nullptr;  // F16 [1, d_model, d_model]
-    ops::FoldedBatchNorm1d conv_bn;
+    cpu::ops::FoldedBatchNorm1d conv_bn;
 
     const float* norm_ff2_w = nullptr;
     const float* norm_ff2_b = nullptr;

@@ -17,37 +17,6 @@ import (
 	"github.com/tobias-nawa/tona/parse/internal/doc"
 )
 
-// ParseDOCX extracts paragraphs, tables, and footnotes from a Word .docx file.
-func ParseDOCX(data []byte) (*doc.Result, error) {
-	a, err := openArchive(data)
-	if err != nil {
-		return nil, err
-	}
-	if !a.has("word/document.xml") {
-		return nil, errors.New("not a DOCX file: word/document.xml is missing")
-	}
-	raw, err := a.read("word/document.xml")
-	if err != nil {
-		return nil, err
-	}
-	text, err := collectXMLText(raw, "p", "t")
-	if err != nil {
-		return nil, err
-	}
-	if a.has("word/footnotes.xml") {
-		fn, ferr := a.read("word/footnotes.xml")
-		if isHardArchiveErr(ferr) {
-			return nil, ferr
-		}
-		if ferr == nil {
-			if fnTxt, _ := collectXMLText(fn, "p", "t"); fnTxt != "" {
-				text = strings.TrimSpace(text) + "\n\nFootnotes:\n" + fnTxt
-			}
-		}
-	}
-	return singlePageResult("docx", text), nil
-}
-
 // ParsePPTX extracts ordered slides and speaker notes from a PowerPoint .pptx file.
 func ParsePPTX(data []byte) (*doc.Result, error) {
 	a, err := openArchive(data)
@@ -252,10 +221,29 @@ func (d *paraDepth) close() bool {
 
 // collectXMLText joins the text of OOXML paragraphs (blockTag) from their text runs (textTag). Line breaks and tabs
 // inside a paragraph become "\n" and "\t"; the elements sit between runs, so they only count inside a paragraph.
+// skipFallback tracks the depth inside an mc:Fallback element and reports whether tok lies in it.
+func skipFallback(tok xml.Token, depth *int) bool {
+	switch v := tok.(type) {
+	case xml.StartElement:
+		if *depth > 0 || v.Name.Local == "Fallback" {
+			*depth++
+			return true
+		}
+	case xml.EndElement:
+		if *depth > 0 {
+			*depth--
+			return true
+		}
+	}
+	return false
+}
+
 func collectXMLText(data []byte, blockTag, textTag string) (string, error) {
 	x := newXMLStream(data)
 	var out, cur strings.Builder
 	inText := false
+	// mc:AlternateContent holds a drawing twice, as Choice and as Fallback; only the Choice is read.
+	fallbackDepth := 0
 	for {
 		tok, err := x.next()
 		if errors.Is(err, io.EOF) {
@@ -263,6 +251,9 @@ func collectXMLText(data []byte, blockTag, textTag string) (string, error) {
 		}
 		if err != nil {
 			return "", err
+		}
+		if skipFallback(tok, &fallbackDepth) {
+			continue
 		}
 		switch v := tok.(type) {
 		case xml.StartElement:

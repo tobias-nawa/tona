@@ -8,6 +8,7 @@
 #include <ostream>
 #include <thread>
 
+#include "client/commands/service_cmd.h"
 #include "client/server_log.h"
 #include "core/port.h"
 #include "core/sys.h"
@@ -69,9 +70,17 @@ int& background_start_wait_ms() {
 
 bool server_process_alive(const Env& env) { return live_pid(env) != 0; }
 
+bool server_pid_file_being_written(const Env& env, std::chrono::milliseconds max_age) {
+    std::error_code ec;
+    if (!fs::exists(env.server_pid(), ec) || !install::trim(install::read_file(env.server_pid())).empty()) return false;
+    const auto written = fs::last_write_time(env.server_pid(), ec);
+    return !ec && fs::file_time_type::clock::now() - written <= max_age;
+}
+
 bool server_ended_without_stop(const Env& env) {
     std::error_code ec;
-    return env.background() && fs::exists(env.server_pid(), ec) && !live_pid(env);
+    return env.background() && fs::exists(env.server_pid(), ec) && !live_pid(env) &&
+           !server_pid_file_being_written(env, kStartWatchWait);
 }
 
 bool is_our_process_name(const std::string& name) {
