@@ -35,6 +35,16 @@ under `research/`, the code of the engine, and measured speeds.
 Seventh release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.7`). It contains everything listed under
 1.0.0-rc.6 and earlier, plus these changes:
 
+### Added
+
+- Reading scanned documents: setup offers MinerU 2.5 Pro as the row "Read scanned documents". `tona ocr <file>` turns
+  PDF pages and images into Markdown, the server reads pages through `POST /v1/ocr`, and the app reads scanned pages of
+  a document with it. A table that continues on the next page comes back as one table.
+- `tona models rm` removes a model from disk.
+- `tona app url` prints the app sign-in link at any time, and `tona app --print-url` prints it at the start also
+  without a terminal, such as under a service.
+- App: search finds todos and opens them in the Todos view.
+
 ### Changed
 
 - App: every view has its own address (`#/chat/<id>`, `#/notes`, `#/documents`, ...). Back stays in the app, a reload
@@ -68,6 +78,19 @@ Seventh release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.7`). I
 - `tona update` names a release that was rolled back, offers it again only with `tona update --again`, and a second
   `--rollback` no longer goes forward.
 
+- Speech: the audio models run on the blocked AVX-512 matrix kernel; Parakeet needs 8.9% less time per audio second
+  with identical output.
+- Setup: Options > Directory is the field for the models folder, the details of a model say why it is recommended, and
+  the last page shows only the commands that apply to this install.
+- Setup: each model is estimated with its own limits, and on Linux setup asks before it starts the phone app helper at
+  every login.
+- `tona`: the first start recommends a model that fits and resumes a stopped download; the Models page and
+  `tona models` say what is on disk and what fits; the Settings page takes numbers as numbers and asks before it drops
+  changes.
+- App: texts from the server follow the chosen language, code blocks are relabeled when the language changes, a
+  document chat is named after its document, and a chat sends only the tools the workspace can use.
+- App: the key file and `tona.conf` are read from the install folder first, the folder the installer uses.
+
 ### Fixed
 
 - App: a large text file with one long line no longer keeps the CPU busy; the document says how much of it search
@@ -81,6 +104,20 @@ Seventh release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.7`). I
 - `tona`: the port changes only when the start on it works; a failed start leaves `tona.conf` as it was.
 - `tona start` always reports the error line of a server that fails right after the start.
 - `tona transcribe` names unknown options, models and languages plainly.
+- `tona transcribe` keeps the speech after a change of language in one recording.
+- Chats with tools reach the model as one text again, so a word next to a tool tag is no longer split into extra
+  tokens.
+- The server starts when only a document model or only a speech model is installed.
+- `tona start` no longer takes a running server for gone while the server rewrites its pid file.
+- A host that stalls under load no longer ends a generation with no message.
+- Ctrl+C stops a model download cleanly and says that the partial file stays for the next run.
+- `tona uninstall` leaves no lock file and ends the programs of its installation.
+- Setup names the reason when the settings file, the policy file or the user PATH cannot be written, says what a
+  missing release means, and shows progress while it checks a download.
+- `tona` names the system's reason when it cannot write an agent configuration.
+- Notes: a folder name that differs from an existing one only in upper and lower case or in Unicode form is refused on
+  every system.
+- App: the header, footer and text boxes of a DOCX file are read once, not twice.
 
 ## [1.0.0-rc.6] - 2026-12-19
 
