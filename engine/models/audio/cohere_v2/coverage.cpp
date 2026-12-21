@@ -314,16 +314,16 @@ bool recover_uncovered_speech(const SpeechInput& in, const DecodeSpanFn& decode,
     std::vector<AudioWord> added;
     for (const Group& g : todo) {
         Decoded d;
-        // The uncovered piece alone first: when it gives no words inside a run that has them, it is a breath or the
-        // tail of the speech and nothing was lost, so the wider decode (the costly one) would only give the same text
-        // again.
+        // The uncovered piece alone first. With no words it gives nothing to join, so the wider decode (the costly one)
+        // is skipped; inside a run that has words it is a breath or the tail of the speech and not even a note is due.
         SpeechRun used = g.alone;
-        const bool wider = g.with_neighbors.start != g.alone.start || g.with_neighbors.end != g.alone.end;
         Decoded alone;
         decode_range(in, decode, g.alone.start, g.alone.end, alone);
         if (alone.words.empty() && inside_spoken_run(runs, g.alone, first, cfg.sample_rate)) continue;
         // With the covered neighbors, so that one sentence split by a pause is decoded as one; the result must have
         // words for every run of the span, or the neighbor was in another language and the piece alone is kept.
+        const bool wider =
+            !alone.words.empty() && (g.with_neighbors.start != g.alone.start || g.with_neighbors.end != g.alone.end);
         if (wider && decode_range(in, decode, g.with_neighbors.start, g.with_neighbors.end, d) &&
             every_run_has_words(runs, g.with_neighbors, d.words, cfg.sample_rate)) {
             used = g.with_neighbors;
