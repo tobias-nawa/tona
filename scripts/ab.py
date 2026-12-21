@@ -39,6 +39,7 @@ import ab_server
 import ab_workloads
 import gpu_queue
 import make_corpus
+from ab_measure import Measurer, add_warmup_args
 from ab_stats import Plan
 from gpu_queue import GpuLock
 
@@ -98,19 +99,7 @@ def parse_args(argv: list) -> argparse.Namespace:
     )
     ap.add_argument("--fixed-rounds", action="store_true", help="run all --max-rounds, do not stop early (noise runs)")
     ap.add_argument("--no-warmup", action="store_true", help="skip the discarded first server start of A")
-    ap.add_argument(
-        "--round-warmup",
-        choices=("auto", "on", "off"),
-        default="auto",
-        help="a discarded start of each arm before its measured one, every round (auto: on under macOS, where the "
-        "other arm's model in the page cache gave an order effect of ~5 %%, 2026-11-12-mac-iq3xxs-repack.md)",
-    )
-    ap.add_argument(
-        "--load-log",
-        choices=("auto", "on", "off"),
-        default="auto",
-        help="load beside each start (ours, system, other; scripts/ab_load.py); auto: on under macOS, Linux: on only",
-    )
+    add_warmup_args(ap)
     ap.add_argument("--expect-source", default="", help="required: where the expectation comes from")
     ap.add_argument("--model", default=MODEL)
     ap.add_argument("--a-model", default="", help="GGUF of arm A when the arms differ in the model (default --model)")
@@ -208,63 +197,6 @@ def run_rounds(measure, plan: Plan, rounds: list, log=lambda n, entry: None, sto
     return f"{plan.max_rounds} rounds (undecided metrics stay open)"
 
 
-class Measurer:
-    """One server start per arm, round and job (--ctx and environment of a workload); its requests run in it."""
-
-    def __init__(self, cfg, arms: dict, jobs: list, corpora: ab_server.Corpora, log_dir: Path):
-        self.cfg, self.arms, self.jobs, self.corpora, self.log_dir = cfg, arms, jobs, corpora, log_dir
-        self.several = ab_workloads.suffixes(jobs)
-        self.prompts: dict = {}
-        self.loads, self.load_log = [], False  # ab_load summary per server start, discarded ones included
-        self.proc = None
-        self.count = 0
-        self.backup = False  # a system backup ran during a start since the last call of backup_seen()
-
-    def __call__(self, key: str) -> tuple:
-        metrics, shas, counters = {}, {}, {}
-        for job in self.jobs:
-            got_m, got_s, got_c = self.serve(key, job)
-            metrics.update(got_m)
-            shas.update(got_s)
-            counters.update(got_c)
-        return metrics, shas, counters
-
-    def serve(self, key: str, job) -> tuple:
-        self.count += 1
-        cfg = replace(self.cfg, ctx=job.ctx, base_env={**self.cfg.base_env, **job.env})
-        url = f"http://127.0.0.1:{cfg.port}"
-        ctx_suffix = {r.name: f"/ctx{job.ctx}" for r in job.requests if self.several[r.name]}
-        log_path = self.log_dir / f"server-{self.count:02d}-{key}.log"
-        load = None
-        ab_load.wait_backup()
-        try:
-            ab_server.check_port(cfg.port, wait=60)  # a previous server may still hold the port
-            self.proc = ab_server.start_server(cfg, self.arms[key], log_path)
-            load = ab_load.LoadLog().start() if self.load_log else None
-            ab_server.wait_ready(self.proc, cfg.port, cfg.ready_timeout)
-            if load:
-                load.ready()
-            counters: dict = {}
-            metrics, shas = ab_server.run_context(url, self.corpora, job.requests, self.prompts, ctx_suffix, counters)
-            if job.bench_set:
-                suffix = f"/ctx{job.ctx}" if self.several["set"] else ""
-                metrics.update({f"{m}{suffix}": v for m, v in ab_server.run_bench_set(url, ROOT).items()})
-            return metrics, shas, counters
-        finally:
-            if load:
-                self.loads.append({"start": self.count, "arm": key, **load.stop()})
-            self.backup |= bool(load and self.loads[-1].get("backup_share")) or ab_load.backup_running()
-            self.close()
-
-    def backup_seen(self) -> str | None:
-        seen, self.backup = self.backup, False
-        return "a system backup ran" if seen else None
-
-    def close(self) -> None:
-        ab_server.stop_server(self.proc)
-        self.proc = None
-
-
 def load_corpus(path: Path) -> str:
     if not path.exists():
         print(f"{path} is missing, building it from {make_corpus.DEFAULT_COMMIT}", file=sys.stderr)
@@ -329,6 +261,7 @@ def config_record(args: argparse.Namespace, cfg, arms: dict, corpus: str, jobs: 
             "noise": {},
             "warmup": not args.no_warmup,
             "round_warmup": round_warmup(args),
+            "start_warmup": args.start_warmup == "on",
             "load_log": ab_load.enabled(args.load_log),
             "A": arm_record(cfg, arms["A"], args.a, env["A"]),
             "B": arm_record(cfg, arms["B"], args.b, env["B"]),
@@ -469,6 +402,7 @@ def main(argv: list) -> int:
     needs_prose = any(r.kind in ab_workloads.PROSE_KINDS for job in jobs for r in job.requests)
     prose = (ROOT / args.prose_corpus).read_text(encoding="utf-8") if needs_prose else ""
     measure = Measurer(cfg, arms, jobs, ab_server.Corpora(corpus, prose), log_dir)
+    measure.start_warmup = args.start_warmup == "on"
     measure.load_log = ab_load.enabled(args.load_log)
     config = config_record(args, cfg, arms, corpus, jobs)
     config["noise"] = noise

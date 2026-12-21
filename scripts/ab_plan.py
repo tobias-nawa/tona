@@ -134,7 +134,8 @@ def plan_markdown(info: dict, plan, per_round: float, measured: bool = False) ->
         f"stop when the primary metrics ({info.get('primary') or 'all'}) are decided "
         f"(alpha {plan.alpha}, margin {plan.margin} %); "
         + ("one discarded warm-up start of A first" if info.get("warmup") else "no warm-up start")
-        + ROUND_WARMUP[bool(info.get("round_warmup"))],
+        + ROUND_WARMUP[bool(info.get("round_warmup"))]
+        + (" One discarded request of about 2K tokens after every start." if info.get("start_warmup") else ""),
         f"- Why this size: {info['why_size']} (decode tokens per prompt as in the targets, default "
         f"{info['decode_tokens']})",
         f"- Duration: {duration_text(per_round, plan, measured)}",
