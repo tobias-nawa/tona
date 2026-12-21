@@ -221,8 +221,7 @@ void Mega::serve_pass(int nb) {
                     std::format("gpu::Mega: pass aborted before router {} at position {}{}", l, pos_, abort_info()));
             }
             if ((spin & 0xffff) == 0 && budget.spent(std::chrono::steady_clock::now()) &&
-                kernel_silent(budget, __atomic_load_n(&mbox_host_->gpu_seq, __ATOMIC_ACQUIRE) == want, *mbox_host_,
-                              seq_, pass_seq_stride())) {
+                kernel_silent(budget, mailbox_has(*mbox_host_, want, seq_, pass_seq_stride()))) {
                 // scripts/gpu-watch.sh reacts to this text
                 beat("waiting-for-gpu", (int)l);
                 (void)hipDeviceSynchronize();

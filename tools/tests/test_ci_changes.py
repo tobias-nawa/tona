@@ -69,9 +69,10 @@ CASES = [
     ("engine/backends/metal/runner.mm", {"metal", "cpp"}),
     ("engine/backends/metal/CMakeLists.txt", {"metal", "cpp"}),
     ("engine/backends/cuda/runner.cu", {"cuda", "cpp"}),
-    ("engine/backends/cuda/tests/test_cuda_plan.cpp", {"cuda", "cpp"}),
+    ("engine/backends/cuda/tests/test_cuda_plan.cpp", {"cuda", "cpp", "windows", "macos"}),
     ("engine/backends/hip/runtime/mega_init.cpp", {"hip", "cpp"}),
-    ("engine/backends/hip/unit_tests.cmake", {"hip", "cpp"}),
+    ("engine/backends/hip/unit_tests.cmake", {"hip", "cpp", "windows", "macos"}),
+    ("engine/backends/hip/tests/test_poll_budget.cpp", {"hip", "cpp", "windows", "macos"}),
     # The build files and registries of the backends are shared
     ("engine/backends/module.cmake", {"shared", "cpp", "py", "windows", "macos"}),
     ("engine/backends/builtin.h", {"shared", "cpp", "py"}),
@@ -162,6 +163,37 @@ CASES = [
 @pytest.mark.parametrize(("path", "expected"), CASES, ids=[c[0] for c in CASES])
 def test_areas_of_one_path(tmp_path, path, expected):
     assert on(changed(tmp_path, path)) == expected
+
+
+def commit_files(tmp_path: Path, base: dict[str, str], head: dict[str, str]) -> dict[str, str]:
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    subprocess.run([*git, "init", "-q", "-b", "main"], cwd=tmp_path, check=True)
+    for step, files in (("base", base), ("head", head)):
+        for p, text in files.items():
+            (tmp_path / p).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / p).write_text(text)
+        subprocess.run([*git, "add", "-A"], cwd=tmp_path, check=True)
+        subprocess.run([*git, "commit", "-qm", step, "--allow-empty"], cwd=tmp_path, check=True)
+    return run("pull_request", "HEAD~1", "HEAD", tmp_path)
+
+
+def test_a_hip_header_that_a_host_test_includes_starts_the_platform_jobs(tmp_path):
+    test = 'int main() {}\n#include "backends/hip/platform/poll.h"\n'
+    got = commit_files(
+        tmp_path,
+        {"engine/backends/hip/tests/test_poll.cpp": test, "engine/backends/hip/platform/poll.h": "// a\n"},
+        {"engine/backends/hip/platform/poll.h": "// b\n"},
+    )
+    assert on(got) == {"hip", "cpp", "windows", "macos"}
+
+
+def test_a_hip_header_no_host_test_includes_stays_in_its_area(tmp_path):
+    got = commit_files(
+        tmp_path,
+        {"engine/backends/hip/tests/test_poll.cpp": "int main() {}\n", "engine/backends/hip/runtime/mega.h": "// a\n"},
+        {"engine/backends/hip/runtime/mega.h": "// b\n"},
+    )
+    assert on(got) == {"hip", "cpp"}
 
 
 def test_workflow_change_is_ci(tmp_path):
