@@ -10,6 +10,15 @@ Requires a current NVIDIA display driver or AMD Radeon Windows display driver (w
 irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1 | iex
 ```
 
+To pass options to the setup (such as `--yes`, [installer.md](installer.md)), use the script block form. A version goes in `TONA_VERSION`:
+
+```powershell
+$env:TONA_VERSION = 'v1.0.0'   # optional; the default is the latest release
+& ([scriptblock]::Create((irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1))) --yes
+```
+
+If the setup ends with an error, the one-line form stops with `tona: setup exited with code N` (the codes are in the [exit codes](installer.md#exit-codes) of the setup). Saved as a file (`.\install.ps1 --yes`), the script returns that code as its own exit code.
+
 Or download `windows-x86_64-tona.exe` directly from [GitHub Releases](https://github.com/tobias-nawa/tona/releases/latest) without a script and run it.
 
 `tona.exe` is the installer and the program in one (`tona setup`; [installer.md](installer.md)). Official Windows

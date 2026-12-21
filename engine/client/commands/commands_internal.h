@@ -12,6 +12,7 @@ namespace tona::client {
 
 int run_use(std::vector<std::string> args, const Env& env, Services& svc, Io& io);
 int run_config(std::vector<std::string> args, const Env& env, Services& svc, Io& io);
+int run_models_rm(std::vector<std::string> args, const Env& env, Services& svc, Io& io);
 int run_models_get(std::vector<std::string> args, const Env& env, Services& svc, Io& io);
 int run_doctor(std::vector<std::string> args, const Env& env, Services& svc, Io& io);
 int run_api(std::vector<std::string> args, const Env& env, Services& svc, Io& io);

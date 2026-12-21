@@ -2,8 +2,8 @@
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
    Memory, priority │ API key            [x] on                                                                         
    Conversations    │    Agents read the key from ~/.config/tona/api-key.                                               
- ▸ Access           │ Server port        ◀ 8662 ▶                                                                       
-   Start, updates   │                                                                                                   
+ ▸ Access           │ Server port        8662  (type a number)                                                          
+   Closing          │                                                                                                   
    Power            │                                                                                                   
    More (experts)   │                                                                                                   
                     │                                                                                                   

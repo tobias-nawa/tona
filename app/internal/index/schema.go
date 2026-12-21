@@ -33,6 +33,7 @@ const (
 	KindChat     = "chat"
 	KindDocument = "document"
 	KindSource   = "source"
+	KindTodo     = "todo"
 	KindCode     = "code"
 )
 

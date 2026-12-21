@@ -3,7 +3,7 @@
    Memory, priority │ On close           (•) ask  ( ) keep the server  ( ) stop                                         
    Conversations    │    What q does with the server.                                                                   
    Access           │                                                                                                   
- ▸ Start, updates   │                                                                                                   
+ ▸ Closing          │                                                                                                   
    Power            │                                                                                                   
    More (experts)   │                                                                                                   
                     │                                                                                                   

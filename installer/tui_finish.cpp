@@ -8,6 +8,7 @@
 #include <format>
 #include <vector>
 
+#include "core/autostart.h"
 #include "core/release_steps.h"
 #include "core/shell_path.h"
 #include "core/sys.h"
@@ -56,6 +57,10 @@ void Wizard::build_finish() {
         finish_.push_back({"Add the desktop launcher for the Tona app",
                            std::string(where) + "; tona uninstall removes it", s().desktop_launcher,
                            FinishKind::Launcher});
+        if (phone_login_offered(target_))
+            finish_.push_back({"Start the phone app helper at every login",
+                               "tona-agent, for the phone app; tona uninstall removes it", s().phone_login,
+                               FinishKind::Phone});
         finish_.push_back({"Check for updates once a day",
                            "only checks and tells you; nothing installs without your ok", s().update_checks,
                            FinishKind::Updates});
@@ -63,8 +68,8 @@ void Wizard::build_finish() {
 }
 
 Element Wizard::finish_body() {
-    const char* const heading[] = {"", "One last thing", "Last two things", "Last three things"};
-    Elements l = {ui::title(heading[std::min<size_t>(finish_.size(), 3)]), ui::blank()};
+    const char* const heading[] = {"", "One last thing", "Last two things", "Last three things", "Last four things"};
+    Elements l = {ui::title(heading[std::min<size_t>(finish_.size(), 4)]), ui::blank()};
     for (size_t i = 0; i < finish_.size(); i++) {
         if (i > 0) l.push_back(ui::blank());
         const bool here = static_cast<int>(i) == cursor_;
@@ -99,6 +104,9 @@ void Wizard::apply_finish() {
                 break;
             case FinishKind::Launcher:
                 s().desktop_launcher = r.on;
+                break;
+            case FinishKind::Phone:
+                s().phone_login = r.on;
                 break;
             case FinishKind::Updates:
                 s().update_checks = r.on;

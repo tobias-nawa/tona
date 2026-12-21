@@ -3,7 +3,7 @@
    Memory, priority │ Parallel agents    ◀ 2 ▶                                                                          
  ▸ Conversations    │    How many agents work at the same time, 1 to 4. Each                                            
    Access           │    one takes KV cache RAM.                                                                        
-   Start, updates   │ Context per agent  (•) auto (full speed)  ( ) 32K  ( ) 64K  ( ) 128K  ( ) 256K                    
+   Closing          │ Context per agent  (•) auto (full speed)  ( ) 32K  ( ) 64K  ( ) 128K  ( ) 256K                    
    Power            │ Share experts      [x] on                                                                         
    More (experts)   │                                                                                                   
                     │                                                                                                   

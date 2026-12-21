@@ -220,7 +220,8 @@ void Center::do_launch_agent() {
     request_quit();
 }
 
-void Center::do_recommendation() {
+void Center::do_recommendation(const std::string& arg) {
+    if (arg == "apply") return apply_recommendation();
     const install::Hardware h = install::detect(env_.target().dir());
     const install::Module* m = install::find_module(h);
     if (!m) {
@@ -230,27 +231,34 @@ void Center::do_recommendation() {
     // The loaded model sits in the graphics memory the scan counts as used; the proposal is for the next start
     const double own_vram = ui_.server.up && ui_.server.ready ? ui_.server.mem.tona_gpu : 0;
     const Recommendation rec = recommend_settings(h, *m, ui_.config.s, own_vram);
-    const Config before = ui_.config;
-    install::Settings& s = ui_.config.s;
-    s.ram_gb = rec.settings.ram_gb, s.vram_gb = rec.settings.vram_gb, s.seqs = rec.settings.seqs;
-    s.ctx = rec.settings.ctx, s.ctx_auto = rec.settings.ctx_auto, s.oea = rec.settings.oea;
+    const Config proposed = with_recommendation(ui_.config, rec);
     // Compared as the page shows them and the file holds them (26.8, not 26.81): equal values leave nothing to save
-    if (std::ranges::all_of(std::array{"ram_gb", "vram_gb", "agents", "context", "oea"},
-                            [&](const char* k) { return get_value(before, k) == get_value(ui_.config, k); })) {
-        ui_.config = before;
+    if (std::ranges::all_of(recommendation_keys(),
+                            [&](const std::string& k) { return get_value(ui_.config, k) == get_value(proposed, k); })) {
         ui_.message = tr("msg_recommendation_same");
         return;
     }
+    // The five values are shown first (dialog_confirm); Enter fills them in
+    ui_.recommendation = rec;
+    ui_.modal = Modal::Confirm, ui_.ask = Ask::Recommendation, ui_.ask_arg.clear();
+}
+
+void Center::apply_recommendation() {
+    const Recommendation& rec = ui_.recommendation;
+    ui_.config = with_recommendation(ui_.config, rec);
     ui_.settings.dirty = true;
-    ui_.message = rec.vram_kept ? fill(tr("msg_recommendation_vram"), fdec(s.vram_gb), fdec(rec.vram_free_gb),
-                                       fdec(rec.vram_min_gb, 0))
+    ui_.message = rec.vram_kept ? fill(tr("msg_recommendation_vram"), fdec(ui_.config.s.vram_gb),
+                                       fdec(rec.vram_free_gb), fdec(rec.vram_min_gb, 0))
                                 : tr("msg_recommendation_set");
 }
 
-void Center::do_save() {
+// `leave`: the save was asked by the question of a key that leaves the page; once it worked the key goes on
+void Center::do_save(bool leave) {
     const std::string err = save_config(env_, ui_.config);
     ui_.message = err.empty() ? tr("msg_saved") : err;
-    if (err.empty()) ui_.settings.dirty = false, ui_.settings.saved = SettingsForm::Saved::Saved;
+    if (!err.empty()) return;
+    ui_.settings.dirty = false, ui_.settings.saved = SettingsForm::Saved::Saved;
+    if (leave) apply(handle_key(ui_, ui_.pending_key));
 }
 
 void Center::do_project_changed() { ui_.languages = detect_languages(expand_home(ui_.agents.project)); }
