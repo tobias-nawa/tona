@@ -27,7 +27,8 @@ tona_unit_test(mineru_oracle SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru
 # Needs the GGUF files (about a minute on 8 threads in a release build); without them it reports a skip (77), so it is
 # still built and linted everywhere
 tona_unit_test(mineru_parity SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru_parity.cpp LIBS tona_mineru_models)
-set_tests_properties(mineru_parity PROPERTIES TIMEOUT 1800 SKIP_RETURN_CODE 77)
+# Needs the real model files: label `model`, so `ctest -L unit` (CI, coverage) leaves it out; built always for tidy
+set_tests_properties(mineru_parity PROPERTIES LABELS model TIMEOUT 1800 SKIP_RETURN_CODE 77)
 
 # Development tool: parity of the preprocessing against transformers and PIL (tests/compare_prep_pages.py)
 add_executable(mineru_prep_dump EXCLUDE_FROM_ALL ${CMAKE_CURRENT_LIST_DIR}/tests/prep_dump.cpp)

@@ -60,4 +60,5 @@ set(TONA_CLIP_EN ${TONA_AUDIO_WORK}/bench/audio/en_us/9327483361259434782.wav
 # Built and linted everywhere; the test reports a skip (77) when a file is missing
 tona_unit_test(audio_language_change SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_language_change.cpp
                LIBS tona_audio ARGS ${TONA_COHERE_MODEL} ${TONA_CLIP_DE} ${TONA_CLIP_EN})
-set_tests_properties(audio_language_change PROPERTIES SKIP_RETURN_CODE 77)
+# Needs the real model and clips: label `model`, so `ctest -L unit` (CI, coverage) leaves it out; built always for tidy
+set_tests_properties(audio_language_change PROPERTIES LABELS model SKIP_RETURN_CODE 77)
