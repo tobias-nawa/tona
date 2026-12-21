@@ -24,11 +24,10 @@ tona_unit_test(mineru_prep SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru_p
 tona_unit_test(mineru_ngram SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru_ngram.cpp LIBS tona_mineru_models)
 tona_unit_test(mineru_load SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru_load.cpp LIBS tona_mineru_models)
 tona_unit_test(mineru_oracle SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru_oracle.cpp LIBS tona_mineru_models)
-# Needs the GGUF files (about a minute on 8 threads in a release build); the test skips itself without them
-if(EXISTS ${PROJECT_SOURCE_DIR}/../work/models/mineru-2.5-pro/MinerU2.5-Pro-2605-1.2B.mmproj-f16.gguf)
-    tona_unit_test(mineru_parity SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru_parity.cpp LIBS tona_mineru_models)
-    set_tests_properties(mineru_parity PROPERTIES TIMEOUT 1800)
-endif()
+# Needs the GGUF files (about a minute on 8 threads in a release build); without them it reports a skip (77), so it is
+# still built and linted everywhere
+tona_unit_test(mineru_parity SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru_parity.cpp LIBS tona_mineru_models)
+set_tests_properties(mineru_parity PROPERTIES TIMEOUT 1800 SKIP_RETURN_CODE 77)
 
 # Development tool: parity of the preprocessing against transformers and PIL (tests/compare_prep_pages.py)
 add_executable(mineru_prep_dump EXCLUDE_FROM_ALL ${CMAKE_CURRENT_LIST_DIR}/tests/prep_dump.cpp)

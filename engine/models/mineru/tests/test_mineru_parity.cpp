@@ -165,7 +165,7 @@ int main() {
                            {q8, vision, "fast q8_0", 0.3f, quick}};
     if (!fs::exists(vision)) {
         std::printf("mineru_parity: model files not present, skipped\n");
-        return 0;
+        return 77;  // ctest SKIP_RETURN_CODE: a skip, not a pass
     }
     for (const Files& f : files) {
         if (!fs::exists(f.text)) continue;
