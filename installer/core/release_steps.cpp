@@ -38,7 +38,6 @@ namespace tona::install {
 namespace {
 
 std::string key_path() { return native_path(config_dir() + "/api-key"); }
-
 std::optional<update::UpdateEnv> default_update_env(const Hardware& h, const Settings& s, const Target& t,
                                                     std::string& error) {
     update::UpdateEnv env;
@@ -58,7 +57,7 @@ int install_signed_release(const Hardware& h, const Settings& s, const ReleaseSo
     const auto env = src.update ? src.update : default_update_env(h, s, t, error);
     if (!env) return out("Nothing installed: " + error), 1;
     const update::CheckOutcome check = update::check_for_update(*env);
-    if (check.kind == update::CheckOutcome::Kind::Failed) return out("Nothing installed: " + check.error), 1;
+    if (check.kind == update::CheckOutcome::Kind::Failed) return out("Nothing installed: " + hinted(check.error)), 1;
     const update::Manifest& m = check.release.manifest;
     if (const std::string wrong = pinned_mismatch(env->base, m.version); !wrong.empty())
         return out("Nothing installed: " + wrong), 1;

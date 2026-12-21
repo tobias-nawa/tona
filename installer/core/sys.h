@@ -122,14 +122,16 @@ std::optional<std::string> win_system_exe(const std::string& name);
 // Runs `script` in a detached cmd.exe process via format_cmd_detached_cmdline(script, cmd_exe) directly with
 // CreateProcessW and NUL stdio redirection (no quote_win_arg backslash escaping). Returns the pid, 0 on failure.
 uint32_t spawn_cmd_detached(const std::string& script);
+// Ids of the running processes whose program file is named `exe_file` ("tona-app.exe"), case does not matter
+std::vector<uint32_t> process_ids_named(const std::string& exe_file);
 #endif
+// Id of this process
+uint32_t current_pid();
 bool process_alive(uint32_t pid);
 // File name of the program of process `pid` ("tona.exe", "sleep"), empty when it is gone or cannot be read
 std::string process_name(uint32_t pid);
-#ifndef _WIN32
 // Absolute path of the executable file of process `pid` (a " (deleted)" suffix removed), empty when unreadable
 std::string process_path(uint32_t pid);
-#endif
 // Ends the process and waits up to `wait_ms` for it to be gone; true when it is gone
 bool terminate_process(uint32_t pid, int wait_ms);
 

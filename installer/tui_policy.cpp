@@ -32,6 +32,26 @@ bool is_policy_accept(const Event& e) {
     return e == Event::Return || e == Event::Character('y') || e == Event::Character('Y');
 }
 
+// What the page says when a publisher's terms could not be fetched: the retry and the way on that needs no network,
+// which is leaving the models whose terms are out of reach behind
+Elements unreachable_rows(int fetches, const std::vector<std::string>& unreachable, int cols) {
+    Elements l;
+    const std::string again = fetches > 1 ? std::format(" (tried {} times)", fetches) : "";
+    for (const std::string& w : ui::wrap_lines(
+             "A publisher's terms could not be fetched" + again + ". Check your connection and press r to retry.",
+             std::max(40, cols - 2)))
+        l.push_back(ui::bad(w));
+    std::string names;
+    for (const std::string& id : unreachable) {
+        const offer::ModelCard* card = offer::model_card(id);
+        names += (names.empty() ? "" : ", ") + (card ? card->name : id);
+    }
+    const std::string way_on =
+        "Or press Esc and untick " + names + ": setup goes on without " + (unreachable.size() > 1 ? "them." : "it.");
+    for (const std::string& w : ui::wrap_lines(way_on, std::max(40, cols - 2))) l.push_back(ui::plain(w));
+    return l;
+}
+
 }  // namespace
 
 std::vector<std::string> Wizard::unaccepted_policy_models() const {
@@ -129,19 +149,21 @@ Element Wizard::policy_body() {
     l.push_back(ui::plain("If you open Tona's API to others, pass the terms on."));
     PolicyLoad state = PolicyLoad::Idle;
     int fetches = 0;
+    std::vector<std::string> unreachable;  // the models whose terms could not be fetched
     {
         std::lock_guard lk(log_mu_);
         state = policy_.state;
         fetches = policy_.fetches;
+        for (size_t i = 0; state == PolicyLoad::Failed && i < policy_.live.size(); ++i)
+            if (!policy_.live[i].ok) unreachable.push_back(policy_.queue[i]);
+    }
+    if (state == PolicyLoad::Ready) {
+        l.push_back(ui::blank());
+        l.push_back(ui::title("Accept these terms and install?"));
     }
     if (state == PolicyLoad::Loading) l.push_back(ui::dim("Fetching the terms of the publishers now."));
-    if (state == PolicyLoad::Failed) {
-        const std::string again = fetches > 1 ? std::format(" (tried {} times)", fetches) : "";
-        for (const std::string& w : ui::wrap_lines(
-                 "A publisher's terms could not be fetched" + again + ". Check your connection and press r to retry.",
-                 std::max(40, cols_ - 2)))
-            l.push_back(ui::bad(w));
-    }
+    if (state == PolicyLoad::Failed)
+        for (Element& r : unreachable_rows(fetches, unreachable, cols_)) l.push_back(std::move(r));
     if (!message_.empty()) l.push_back(ui::warn(message_));
     return vbox(std::move(l));
 }

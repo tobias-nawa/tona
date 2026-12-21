@@ -339,8 +339,8 @@ int install_systemd_unit(const std::string& root, const std::string& unit_dir, b
     if (!update::systemd_user_available()) {
         if (out)
             out(enable ? "Failed: systemd --user is not available; enable systemd or rerun without --autostart"
-                       : "warning: systemd --user is not available (skipping systemctl --user daemon-reload; "
-                         "start the server with tona start)");
+                       : "note: no service manager here (systemd --user is not available); "
+                         "start the server with tona start");
         return enable ? 1 : 0;
     }
     const int reload_rc = run("systemctl --user daemon-reload", out).status;
