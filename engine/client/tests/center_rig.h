@@ -51,6 +51,7 @@ struct CenterProbe {
         c.do_accept_policy(id);
         wait_idle_and_drain(c);
     }
+    static void set_updater(Center& c, std::unique_ptr<update::Updater> u) { c.updater_ = std::move(u); }
     static bool quit(const Center& c) { return c.quit_; }
     static bool stop_on_exit(const Center& c) { return c.stop_on_exit_; }
     static bool show_log(const Center& c) { return c.show_log_; }
