@@ -134,6 +134,25 @@ void test_post_process_pages(const std::string& dir) {
     }
 }
 
+// The blocks of the answers of POST /v1/ocr and the Markdown the server built from them. The client of tona ocr
+// (engine/client/commands/ocr_markdown.cpp) repeats render_markdown and reads the same file in its own test, so a
+// change to either rule fails a test on both sides.
+void test_markdown_vectors(const std::string& dir) {
+    const json file = load(dir, "ocr_markdown_vectors.json");
+    EXPECT(file["cases"].size() >= 9);
+    for (const json& c : file["cases"]) {
+        std::vector<Block> blocks;
+        for (const json& b : c["body"]["blocks"]) blocks.push_back(block_of(b));
+        const std::string got = render_markdown(blocks);
+        const std::string want = c["body"]["markdown"];
+        if (got != want) {
+            std::fprintf(stderr, "%s: Markdown differs:\n--- got\n%s\n--- want\n%s\n",
+                         c["fixture"].get<std::string>().c_str(), got.c_str(), want.c_str());
+        }
+        EXPECT(got == want);
+    }
+}
+
 void test_layout_parsing() {
     const std::string answer =
         "junk<|box_start|>100 200 500 300<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n"
@@ -198,6 +217,7 @@ void test_cancel_and_errors() {
 int main(int argc, char** argv) {
     return tona::test::run("test_mineru_pipeline", [&] {
         const std::string dir = argc > 1 ? argv[1] : ".";
+        test_markdown_vectors(argc > 2 ? argv[2] : ".");
         test_recorded_pages(dir);
         test_equation_text_and_tables(dir);
         test_post_process_pages(dir);
