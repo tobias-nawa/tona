@@ -30,6 +30,95 @@ under `research/`, the code of the engine, and measured speeds.
 
 ## [Unreleased]
 
+## [1.0.0-rc.7] - 2026-12-21
+
+Seventh release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.7`). It contains everything listed under
+1.0.0-rc.6 and earlier, plus these changes:
+
+### Added
+
+- Reading scanned documents: setup offers MinerU 2.5 Pro as the row "Read scanned documents". `tona ocr <file>` turns
+  PDF pages and images into Markdown, the server reads pages through `POST /v1/ocr`, and the app reads scanned pages of
+  a document with it. A table that continues on the next page comes back as one table.
+- `tona models rm` removes a model from disk.
+- `tona app url` prints the app sign-in link at any time, and `tona app --print-url` prints it at the start also
+  without a terminal, such as under a service.
+- App: search finds todos and opens them in the Todos view.
+
+### Changed
+
+- App: every view has its own address (`#/chat/<id>`, `#/notes`, `#/documents`, ...). Back stays in the app, a reload
+  keeps the view, and a link opens it.
+- App: open tabs follow each other, so a chat or note made in one tab shows in the others without a reload.
+- App: an open tab stays signed in when tona-app restarts, and shows one plain banner while the app is down. A new
+  token (`--new-token`), sign-out and "sign out everywhere" end the stored sign-ins.
+- App: search finds words with one wrong, missing, extra or swapped letter, matches the German spellings with ss, ae, oe
+  and ue, and shows snippets without Markdown marks. The search field above the notes list matches the words inside pages.
+- App: the Documents card names the reason a document needs attention, and the file picker offers only the types that
+  can be read.
+- Setup: one first-run selection for `--yes` and the pages (the recommended coding model, audio to text with speaker
+  labels, knowledge off). The first page has an optional Knowledge row. `q` before the installation exits with 1 and
+  says that nothing was installed, and the desktop launcher is a row you can untick.
+- Setup: every disk need reads the same way ("need 33.6 GB (download 28.6 GB + buffer 5.0 GB), free 25.0 GB"), and the
+  size of a model includes its small helper model everywhere.
+- Setup: the Machine and no-card pages say what was checked and what to do; on Windows the cores are counted without
+  the hardware threads.
+- Setup: help and the footers name the keys of the page you are on, and the model page says when a small terminal cuts
+  the tables.
+- Setup: the Licenses page asks "Accept these terms and install?", and when the terms cannot be fetched it names the way
+  on (press Esc and untick the model).
+- Setup: a second run says which version is installed and starts from what is installed; the Advanced page names the
+  small helper model instead of its internal name.
+- Setup: the choices after a failed download depend on why it failed (network, full disk, no permission, gated model,
+  wrong checksum) and offer only what can work.
+- `tona`: a model has one name everywhere, as "Name (id)", and `tona use inkling` takes the same names as
+  `tona setup --models`. Sizes include the helper model and have one decimal.
+- `tona`: `tona use` and `tona config set agents|context` say whether the server started again; `tona models --json`
+  adds `fits` and `partial_bytes`.
+- `tona update` names a release that was rolled back, offers it again only with `tona update --again`, and a second
+  `--rollback` no longer goes forward.
+
+- Speech: the audio models run on the blocked AVX-512 matrix kernel; Parakeet needs 8.9% less time per audio second
+  with identical output.
+- Setup: Options > Directory is the field for the models folder, the details of a model say why it is recommended, and
+  the last page shows only the commands that apply to this install.
+- Setup: each model is estimated with its own limits, and on Linux setup asks before it starts the phone app helper at
+  every login.
+- `tona`: the first start recommends a model that fits and resumes a stopped download; the Models page and
+  `tona models` say what is on disk and what fits; the Settings page takes numbers as numbers and asks before it drops
+  changes.
+- App: texts from the server follow the chosen language, code blocks are relabeled when the language changes, a
+  document chat is named after its document, and a chat sends only the tools the workspace can use.
+- App: the key file and `tona.conf` are read from the install folder first, the folder the installer uses.
+
+### Fixed
+
+- App: a large text file with one long line no longer keeps the CPU busy; the document says how much of it search
+  covers.
+- `tona doctor` compares the graphics memory limit with what the card has free, names out-of-range values of a
+  hand-edited settings file, and says "no limit set", "none installed" or "not needed" instead of "ok" about nothing.
+- `tona`: the start page shows one slot figure, lists recent requests with the right agent and project, and reports a
+  failed update check in plain words.
+- `tona`: the Agents page shows which agents are installed and says so in place instead of leaving for a failing
+  command.
+- `tona`: the port changes only when the start on it works; a failed start leaves `tona.conf` as it was.
+- `tona start` always reports the error line of a server that fails right after the start.
+- `tona transcribe` names unknown options, models and languages plainly.
+- `tona transcribe` keeps the speech after a change of language in one recording.
+- Chats with tools reach the model as one text again, so a word next to a tool tag is no longer split into extra
+  tokens.
+- The server starts when only a document model or only a speech model is installed.
+- `tona start` no longer takes a running server for gone while the server rewrites its pid file.
+- A host that stalls under load no longer ends a generation with no message.
+- Ctrl+C stops a model download cleanly and says that the partial file stays for the next run.
+- `tona uninstall` leaves no lock file and ends the programs of its installation.
+- Setup names the reason when the settings file, the policy file or the user PATH cannot be written, says what a
+  missing release means, and shows progress while it checks a download.
+- `tona` names the system's reason when it cannot write an agent configuration.
+- Notes: a folder name that differs from an existing one only in upper and lower case or in Unicode form is refused on
+  every system.
+- App: the header, footer and text boxes of a DOCX file are read once, not twice.
+
 ## [1.0.0-rc.6] - 2026-12-19
 
 Sixth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.6`). 1.0.0-rc.5 was built but not published;
