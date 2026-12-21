@@ -58,10 +58,10 @@ func TestResolveKeyFileDarwinParityAndFallback(t *testing.T) {
 		t.Fatalf("home config darwin path: got %q, want %q", got, homeKey)
 	}
 
-	// Prefers XDG_CONFIG_HOME when set and present.
+	// The installer's folder wins over XDG_CONFIG_HOME, which the installer does not read.
 	writeTempFile(t, xdgKey)
-	if got := ResolveKeyFile(Env{GOOS: "darwin", XDGConfigHome: xdg, Home: home, UserConfigDir: appSup}); got != xdgKey {
-		t.Fatalf("xdg darwin path: got %q, want %q", got, xdgKey)
+	if got := ResolveKeyFile(Env{GOOS: "darwin", XDGConfigHome: xdg, Home: home, UserConfigDir: appSup}); got != homeKey {
+		t.Fatalf("xdg darwin path: got %q, want %q", got, homeKey)
 	}
 }
 
@@ -75,10 +75,18 @@ func TestResolveKeyFileLinuxAndWindows(t *testing.T) {
 	if got := ResolveKeyFile(Env{GOOS: "linux", Home: home}); got != homeKey {
 		t.Fatalf("linux default key: got %q, want %q", got, homeKey)
 	}
+	// A key only below XDG_CONFIG_HOME is still found, after the installer's folder.
+	if got := ResolveKeyFile(Env{GOOS: "linux", XDGConfigHome: xdg, Home: home}); got != homeKey {
+		t.Fatalf("linux without file falls to first candidate: got %q, want %q", got, homeKey)
+	}
+	writeTempFile(t, xdgKey)
 	if got := ResolveKeyFile(Env{GOOS: "linux", XDGConfigHome: xdg, Home: home}); got != xdgKey {
 		t.Fatalf("linux xdg key: got %q, want %q", got, xdgKey)
 	}
 	// Directory at candidate path does not satisfy fileExists.
+	if err := os.Remove(xdgKey); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(xdgKey, 0o700); err != nil {
 		t.Fatal(err)
 	}
