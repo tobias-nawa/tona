@@ -204,11 +204,11 @@ ParakeetBlockWeights load_block(const Gguf& g, int idx, const ParakeetHparams& h
     b.norm_conv_b = req_f32(g, p + "norm_conv.bias", d);
     b.conv_pw1 = req_pw(g, p + "conv.pointwise1.weight", d, 2 * d);
     b.conv_dw_w = req_f32(g, p + "conv.depthwise.weight", d * ck);
-    b.conv_dw_w_packed = ops::pack_dw_conv1d_kc(b.conv_dw_w, hp.d_model, hp.conv_kernel);
+    b.conv_dw_w_packed = cpu::ops::pack_dw_conv1d_kc(b.conv_dw_w, hp.d_model, hp.conv_kernel);
     b.conv_pw2 = req_pw(g, p + "conv.pointwise2.weight", d, d);
-    b.conv_bn = ops::fold_batch_norm_1d(req_f32(g, p + "conv.bn.weight", d), req_f32(g, p + "conv.bn.bias", d),
-                                        req_f32(g, p + "conv.bn.running_mean", d),
-                                        req_f32(g, p + "conv.bn.running_var", d), hp.d_model);
+    b.conv_bn = cpu::ops::fold_batch_norm_1d(req_f32(g, p + "conv.bn.weight", d), req_f32(g, p + "conv.bn.bias", d),
+                                             req_f32(g, p + "conv.bn.running_mean", d),
+                                             req_f32(g, p + "conv.bn.running_var", d), hp.d_model);
 
     b.norm_ff2_w = req_f32(g, p + "norm_ff2.weight", d);
     b.norm_ff2_b = req_f32(g, p + "norm_ff2.bias", d);
@@ -228,18 +228,18 @@ ParakeetWeights load_weights(const Gguf& g, const ParakeetHparams& hp) {
     const auto pv = static_cast<uint64_t>(hp.pred_vocab);
     const auto jh = static_cast<uint64_t>(hp.joint_hidden);
     const auto jo = pv + static_cast<uint64_t>(hp.num_extra_outputs);
-    const int f3 = ops::conv_s2_out_dim(ops::conv_s2_out_dim(ops::conv_s2_out_dim(hp.n_mels)));
+    const int f3 = cpu::ops::conv_s2_out_dim(cpu::ops::conv_s2_out_dim(cpu::ops::conv_s2_out_dim(hp.n_mels)));
     const auto flat_d = c * static_cast<uint64_t>(f3);
     w.sub_conv0_w = req_f32(g, "enc.pre_encode.conv.0.weight", 9 * c);
-    w.sub_conv0_w_packed = ops::pack_conv2d_c1_3x3(w.sub_conv0_w, hp.subsampling_channels);
+    w.sub_conv0_w_packed = cpu::ops::pack_conv2d_c1_3x3(w.sub_conv0_w, hp.subsampling_channels);
     w.sub_conv0_b = req_f32(g, "enc.pre_encode.conv.0.bias", c);
     w.sub_conv2_w = req_f32(g, "enc.pre_encode.conv.2.weight", 9 * c);
-    w.sub_conv2_w_packed = ops::pack_dw_conv2d_3x3(w.sub_conv2_w, hp.subsampling_channels);
+    w.sub_conv2_w_packed = cpu::ops::pack_dw_conv2d_3x3(w.sub_conv2_w, hp.subsampling_channels);
     w.sub_conv2_b = req_f32(g, "enc.pre_encode.conv.2.bias", c);
     w.sub_conv3_w = req_f32(g, "enc.pre_encode.conv.3.weight", c * c);
     w.sub_conv3_b = req_f32(g, "enc.pre_encode.conv.3.bias", c);
     w.sub_conv5_w = req_f32(g, "enc.pre_encode.conv.5.weight", 9 * c);
-    w.sub_conv5_w_packed = ops::pack_dw_conv2d_3x3(w.sub_conv5_w, hp.subsampling_channels);
+    w.sub_conv5_w_packed = cpu::ops::pack_dw_conv2d_3x3(w.sub_conv5_w, hp.subsampling_channels);
     w.sub_conv5_b = req_f32(g, "enc.pre_encode.conv.5.bias", c);
     w.sub_conv6_w = req_f32(g, "enc.pre_encode.conv.6.weight", c * c);
     w.sub_conv6_b = req_f32(g, "enc.pre_encode.conv.6.bias", c);
@@ -270,7 +270,7 @@ ParakeetWeights load_weights(const Gguf& g, const ParakeetHparams& hp) {
         w.vad_proj_w = req_f32(g, "vad.proj.weight", d * vh);
         w.vad_proj_b = req_f32(g, "vad.proj.bias", vh);
         w.vad_ctx_w = req_f32(g, "vad.ctx.weight", vh * vh * vk);
-        w.vad_ctx_w_packed = ops::pack_conv1d_okc(w.vad_ctx_w, hp.vad_hidden, hp.vad_hidden, hp.vad_ctx_kernel);
+        w.vad_ctx_w_packed = cpu::ops::pack_conv1d_okc(w.vad_ctx_w, hp.vad_hidden, hp.vad_hidden, hp.vad_ctx_kernel);
         w.vad_ctx_b = req_f32(g, "vad.ctx.bias", vh);
         w.vad_out_w = req_f32(g, "vad.out.weight", vh);
         w.vad_out_b = req_f32(g, "vad.out.bias", 1);

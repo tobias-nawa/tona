@@ -8,9 +8,9 @@
 #include <string_view>
 #include <utility>
 
-#include "models/audio/ops/conv.h"
-#include "models/audio/ops/gemm_f16.h"
-#include "models/audio/ops/norm_act.h"
+#include "cpu/ops/conv.h"
+#include "cpu/ops/gemm_f16.h"
+#include "cpu/ops/norm_act.h"
 
 namespace tona::models::audio::cohere_v2 {
 
@@ -133,8 +133,8 @@ CtcLogProbs compute_ctc_log_probs(const CohereHparams& hp, const CohereWeights& 
     const int n_cls = hp.ts_ctc_n_classes;
     const int n_lbl = static_cast<int>(labels.size());
     std::vector<float> logits(static_cast<size_t>(t_enc) * n_cls);
-    ops::gemm_f32(
-        ops::GemmF32Args{ctc_hidden, w.ctc_w, w.ctc_b, logits.data(), t_enc, hp.enc_d_model, n_cls, n_threads, false});
+    cpu::ops::gemm_f32(cpu::ops::GemmF32Args{ctc_hidden, w.ctc_w, w.ctc_b, logits.data(), t_enc, hp.enc_d_model, n_cls,
+                                             n_threads, false});
 
     CtcLogProbs lp{std::vector<float>(static_cast<size_t>(t_enc)),
                    std::vector<float>(static_cast<size_t>(t_enc) * n_lbl)};
@@ -281,8 +281,8 @@ BoundaryScores run_boundary_head(const CohereHparams& hp, const CohereWeights& w
     const int sub = hp.ts_subsampling_factor;
 
     std::vector<float> enc_proj(static_cast<size_t>(t_enc) * h);
-    ops::gemm_f32(ops::GemmF32Args{bnd_hidden, w.bnd_enc_proj_w, w.bnd_enc_proj_b, enc_proj.data(), t_enc,
-                                   hp.enc_d_model, h, n_threads, false});
+    cpu::ops::gemm_f32(cpu::ops::GemmF32Args{bnd_hidden, w.bnd_enc_proj_w, w.bnd_enc_proj_b, enc_proj.data(), t_enc,
+                                             hp.enc_d_model, h, n_threads, false});
 
     std::vector<float> x(static_cast<size_t>(t_mel) * h);
     for (int f = 0; f < t_mel; ++f) {
@@ -294,29 +294,31 @@ BoundaryScores run_boundary_head(const CohereHparams& hp, const CohereWeights& w
 
     std::vector<float> mel_proj(x.size());
     const bool mel_pk = !w.bnd_mel_proj_w_packed.empty();
-    ops::conv1d_f32(ops::Conv1dArgs{mel.data.data(), mel_pk ? w.bnd_mel_proj_w_packed.data() : w.bnd_mel_proj_w,
-                                    w.bnd_mel_proj_b, mel_proj.data(), t_mel, mel.n_mels, h, hp.ts_boundary_mel_kernel,
-                                    1, hp.ts_boundary_mel_kernel / 2, 1, nullptr, n_threads, mel_pk});
+    cpu::ops::conv1d_f32(
+        cpu::ops::Conv1dArgs{mel.data.data(), mel_pk ? w.bnd_mel_proj_w_packed.data() : w.bnd_mel_proj_w,
+                             w.bnd_mel_proj_b, mel_proj.data(), t_mel, mel.n_mels, h, hp.ts_boundary_mel_kernel, 1,
+                             hp.ts_boundary_mel_kernel / 2, 1, nullptr, n_threads, mel_pk});
     for (size_t i = 0; i < x.size(); ++i) x[i] += mel_proj[i];
     std::vector<float> buf_norm(x.size()), buf_conv(x.size()), buf_pw(x.size());
     for (size_t b = 0; b < w.bnd_blocks.size(); ++b) {
         const auto& blk = w.bnd_blocks[b];
         const int dil = (b < hp.ts_boundary_dilations.size()) ? hp.ts_boundary_dilations[b] : 1;
         const int64_t pad = static_cast<int64_t>(hp.ts_boundary_kernel / 2) * dil;
-        ops::group_norm(ops::GroupNormArgs{x.data(), blk.norm_w, blk.norm_b, buf_norm.data(), t_mel, h,
-                                           hp.ts_boundary_gn_groups, hp.ts_boundary_gn_eps});
+        cpu::ops::group_norm(cpu::ops::GroupNormArgs{x.data(), blk.norm_w, blk.norm_b, buf_norm.data(), t_mel, h,
+                                                     hp.ts_boundary_gn_groups, hp.ts_boundary_gn_eps});
         const bool c_pk = !blk.conv_w_packed.empty();
-        ops::conv1d_f32(ops::Conv1dArgs{buf_norm.data(), c_pk ? blk.conv_w_packed.data() : blk.conv_w, blk.conv_b,
-                                        buf_conv.data(), t_mel, h, h, hp.ts_boundary_kernel, 1, pad, dil, nullptr,
-                                        n_threads, c_pk});
-        ops::gelu_erf_inplace(buf_conv.data(), buf_conv.size());
-        ops::gemm_f32(
-            ops::GemmF32Args{buf_conv.data(), blk.pw_w, blk.pw_b, buf_pw.data(), t_mel, h, h, n_threads, false});
+        cpu::ops::conv1d_f32(cpu::ops::Conv1dArgs{buf_norm.data(), c_pk ? blk.conv_w_packed.data() : blk.conv_w,
+                                                  blk.conv_b, buf_conv.data(), t_mel, h, h, hp.ts_boundary_kernel, 1,
+                                                  pad, dil, nullptr, n_threads, c_pk});
+        cpu::ops::gelu_erf_inplace(buf_conv.data(), buf_conv.size());
+        cpu::ops::gemm_f32(
+            cpu::ops::GemmF32Args{buf_conv.data(), blk.pw_w, blk.pw_b, buf_pw.data(), t_mel, h, h, n_threads, false});
         for (size_t i = 0; i < x.size(); ++i) x[i] += buf_pw[i];
     }
 
     std::vector<float> logits(static_cast<size_t>(t_mel) * 2);
-    ops::gemm_f32(ops::GemmF32Args{x.data(), w.bnd_cls_w, w.bnd_cls_b, logits.data(), t_mel, h, 2, n_threads, false});
+    cpu::ops::gemm_f32(
+        cpu::ops::GemmF32Args{x.data(), w.bnd_cls_w, w.bnd_cls_b, logits.data(), t_mel, h, 2, n_threads, false});
 
     BoundaryScores out{std::vector<float>(static_cast<size_t>(t_mel)), std::vector<float>(static_cast<size_t>(t_mel))};
     for (int f = 0; f < t_mel; ++f) {

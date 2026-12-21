@@ -123,7 +123,7 @@ void test_models_page() {
     EXPECT(has(t, "Model") && has(t, "Quality") && has(t, "This PC") && has(t, "Size") && has(t, "Status"));
     EXPECT(has(t, "3 of 4") && has(t, "active") && has(t, "installed") && !has(t, "measured"));
     EXPECT(has(t, "Qwen3.8 27B") && has(t, "vendor says strong, being built in") == false);
-    EXPECT(has(t, "Ornith  Good for Rust, Go") && has(t, "Weaker at"));
+    EXPECT(has(t, "Ornith  Good for Rust, Go") && !has(t, "Weaker at"));
     EXPECT(has(t, "MIT"));
     EXPECT(has(t, "Enter switches to Ornith. Tona asks first, 2 conversations are running."));
     s.switching_from = "coder-iq1_m", s.switching_to = "ornith-1.5-35b-a3b";
