@@ -1,0 +1,24 @@
+Setting up Tona                                                     step 1 of 10
+────────────────────────────────────────────────────────────────────────────────
+Nothing installed: manifest download failed
+(http://127.0.0.1:PORT/releases/latest/download/manifest.json): server
+answered HTTP 404
+No such release is published. Download tona-install from the release page, or
+run `just install` in a checkout.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+Enter/q quit  l log  ? help

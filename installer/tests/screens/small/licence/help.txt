@@ -1,0 +1,24 @@
+Set up tona                                                    tona setup  2 / 2
+────────────────────────────────────────────────────────────────────────────────
+Help
+
+Enter y       accept the terms and install
+Esc n         back to the models
+?             this help
+q             quit (not while a step runs)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+Esc/? back

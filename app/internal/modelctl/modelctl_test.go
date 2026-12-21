@@ -222,6 +222,30 @@ func TestRecommendMissing(t *testing.T) {
 	}
 }
 
+func TestRecommendMissingSkipsWhatDoesNotFitAndResumes(t *testing.T) {
+	no, yes := false, true
+	models := []Model{
+		{ID: "big", State: "to_download", SizeGB: 58, Fits: &no},
+		{ID: "right", State: "to_download", SizeGB: 12, Fits: &yes},
+		{ID: "unknown", State: "to_download", SizeGB: 8},
+	}
+	if m, ok := RecommendMissing(models, ""); !ok || m.ID != "right" {
+		t.Fatalf("got (%+v, %v), want right: the first model that fits", m, ok)
+	}
+	models[2].PartialBytes = 3_000_000_000
+	if m, ok := RecommendMissing(models, ""); !ok || m.ID != "unknown" {
+		t.Fatalf("got (%+v, %v), want unknown: its download stopped half-way", m, ok)
+	}
+	models[0].PartialBytes = 9_000_000_000
+	if m, ok := RecommendMissing(models, ""); !ok || m.ID != "big" {
+		t.Fatalf("got (%+v, %v), want big: the larger stopped download", m, ok)
+	}
+	allTooLarge := []Model{{ID: "big", State: "to_download", Fits: &no}}
+	if _, ok := RecommendMissing(allTooLarge, ""); ok {
+		t.Fatal("nothing fits and nothing was started: no recommendation")
+	}
+}
+
 func mustListModels(t *testing.T, c *Controller) []Model {
 	t.Helper()
 	got, err := c.List(context.Background())
@@ -323,5 +347,38 @@ func TestNeedsConfirmHoldsUntilStreamExits(t *testing.T) {
 	}
 	if j = wait(t, c); j.State != "ok" || j.Finished.IsZero() {
 		t.Fatalf("download after confirm: %+v, want ok with non-zero Finished", j)
+	}
+}
+
+// Closing the app ends a running download with a stop request first, so the program can say that the partial file
+// stays; the kill comes only after the grace time.
+func TestExecStreamerAsksTheProgramToStopBeforeKilling(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("another process is killed on Windows")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	lines := make(chan string, 8)
+	done := make(chan error, 1)
+	script := `trap 'echo stopped; exit 0' TERM; echo ready; while :; do sleep 0.05; done`
+	go func() {
+		done <- execStreamer(ctx, func(b []byte) { lines <- string(b) }, "sh", "-c", script)
+	}()
+	select {
+	case l := <-lines:
+		if l != "ready" {
+			t.Fatalf("first line %q", l)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the program did not start")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the program was not ended")
+	}
+	if l := <-lines; l != "stopped" {
+		t.Fatalf("the program got no stop request, last line %q", l)
 	}
 }

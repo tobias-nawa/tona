@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Agents  4 Settings                                                      ● ready · no model 
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ Welcome to Tona.                                                                                                       
+ Before you start, Tona needs a model. That is the AI itself.                                                           
+                                                                                                                        
+ ▸ Choose a model    opens the installer with its questions                                                             
+   Download the recommendation    Inkling 2 Mini, 11.9 GB (12.4 GB there already)                                       
+                                                                                                                        
+ Tip: Ministral 3 14B (8.2 GB) is quicker to get ready, it is smaller.                                                  
+                                                                                                                        
+ After that you see here                                                                                                
+   which conversations run and how fast Tona writes,                                                                    
+   how much memory Tona uses,                                                                                           
+   and whether an update is there.                                                                                      
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ ↑↓ choose  Enter continue  q close  ? help                                                                             

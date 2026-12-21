@@ -11,14 +11,21 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 pin="$repo/toolchain/go.toml"
 die() { printf 'go.sh: %s\n' "$*" >&2; exit 1; }
 
-# Git for Windows ships no unzip: PowerShell, part of every Windows, unpacks the archive
+# Git for Windows ships no unzip. The tar.exe of Windows 10 and later (bsdtar, in the system folder; the tar of Git Bash is
+# GNU tar and cannot read a zip) unpacks it without a console, which a detached session lacks. PowerShell is the last
+# resort: its Expand-Archive needs a console session.
 unpack_zip() {
     if command -v unzip >/dev/null; then
         unzip -q "$1" -d "$2"
+        return
+    fi
+    local src dst sq="'" bsdtar
+    src=$(cygpath -w "$1")
+    dst=$(cygpath -w "$2")
+    bsdtar="$(cygpath -S)/tar.exe"
+    if [ -x "$bsdtar" ]; then
+        "$bsdtar" -xf "$src" -C "$dst"
     else
-        local src dst sq="'"
-        src=$(cygpath -w "$1")
-        dst=$(cygpath -w "$2")
         powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath '${src//"$sq"/"$sq$sq"}' -DestinationPath '${dst//"$sq"/"$sq$sq"}'"
     fi
 }

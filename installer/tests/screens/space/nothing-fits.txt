@@ -1,18 +1,32 @@
 Set up tona                                                                                            tona setup  3 / 3
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-You chose  Spoken: English
+Your models
+Not enough space:
+need 21.2 GB (download 16.2 GB + buffer 5.0 GB), free 2.0 GB.
+The buffer is room for conversations on the SSD.
 
-      Coding                                                           Download                Speed
-▸ [x] Inkling 2 Mini                                      Recommended   11.9 GB            ~74 tok/s
-  [ ] Ornith 1.5 35B                                                    21.7 GB           ~126 tok/s
-  [ ] Qwen4 35B                                                         34.9 GB            ~95 tok/s
-  [ ] Qwen3.8 Flash Next Coder                                          62.5 GB            ~57 tok/s
-      Audio to text                                                    Download   1 h of audio takes
-  [x] Cohere Transcribe 2.0                               Recommended    2.4 GB             ~3.5 min
-  [ ] Moondream Parakeet Ultra                                           0.7 GB               ~1 min
-  [x] Speaker labels (Nemotron 3 Diarization)                            0.1 GB
-      Read scanned documents                                           Download         1 page takes
-  [x] MinerU 2.5 Pro 1.2B                                 Recommended    1.9 GB                    –
+What you can do
+None of it fits. Free some space, then press p.
+
+Nothing is downloaded before it fits.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -23,18 +37,4 @@ You chose  Spoken: English
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Inkling 2 Mini · Thinking Machines Lab · Apache-2.0
-Tona coding test: Python 89% · TypeScript 90% · JavaScript 65% · Rust 90% · C# 90% · Go 80%
-
-
-
-
-
-
-
-
-
-Download: 16.2 GB (4 models)  ·  2.0 GB free
-Not enough disk: need 21.2 GB (download 16.2 GB + buffer 5.0 GB), free 2.0 GB. Free up space or untick a model.
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Enter install  Space tick  o options  w steps  i details  ? help  q quit
+p check again  Esc back  ? help

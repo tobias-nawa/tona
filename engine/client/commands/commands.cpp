@@ -250,6 +250,7 @@ json model_json(const UiState& s, const ModelRow& r) {
             {"tasks", c.tasks},
             {"state", model_state(r)},
             {"fits", !too_large(s, c)},
+            {"partial_bytes", partial_bytes_of(s, c.id)},
             {"size_gb", c.size_gb},
             {"decode_tok_s", c.decode_tok_s},
             {"decode_tok_s_high", c.decode_tok_s_hi},  // > 0: decode_tok_s .. this is an estimate for this machine

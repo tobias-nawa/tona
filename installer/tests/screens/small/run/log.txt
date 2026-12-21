@@ -1,0 +1,24 @@
+Setting up Tona                                                      step 4 of 9
+────────────────────────────────────────────────────────────────────────────────
+release 1.0.0 (sequence 7), 0 MB, signature and manifest verified
+downloaded 0 of 0 MB
+downloaded 0 of 0 MB
+downloaded 0 of 0 MB
+installed version 1.0.0 as ~/root/current
+(test) Command tona in ~/.local/bin
+(test) API key
+fetching Inkling 2 Mini
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+l log  Ctrl+C stops now; finished downloads stay, the next run goes on

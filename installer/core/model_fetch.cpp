@@ -316,8 +316,19 @@ std::string default_model_base() {
     return "https://huggingface.co";
 }
 
+std::atomic<bool>& download_stop() {
+    static_assert(std::atomic<bool>::is_always_lock_free);
+    static std::atomic<bool> flag{false};
+    return flag;
+}
+
+std::string download_stopped_text() {
+    return "Stopped. Finished downloads and the part already downloaded stay; run tona setup again to continue.\n";
+}
+
 update::FetchConfig default_model_fetch() {
     update::FetchConfig c;
+    c.cancel = &download_stop();
 #ifdef TONA_E2E_PUBLIC_KEY
     c.allow_http_loopback = default_model_base().starts_with("http://127.0.0.1");
 #endif

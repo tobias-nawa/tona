@@ -1,0 +1,24 @@
+Set up tona                                                    tona setup  2 / 2
+────────────────────────────────────────────────────────────────────────────────
+Download failed
+Step 4 of 10 failed
+✗  Download and verify: Ornith 1.5 35B · 21.7 GB
+   Tona is not allowed to write to
+   ~/root/models/ornith-1.5-35b-a3b.
+
+What you can do
+▸ Quit, fix the permissions of the models folder, then run tona setup again
+  Resume
+Same from a shell: tona setup --models ornith-1.5-35b-a3b --yes
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+↑↓ choose  Enter run  l log  ? help

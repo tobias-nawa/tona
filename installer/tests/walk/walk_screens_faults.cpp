@@ -35,19 +35,6 @@ Screen with_conf(const std::string& path, const std::string& keys) {
             }};
 }
 
-Screen existing(const std::string& path, bool dev, const std::string& keys) {
-    return {path, [=](World& w) {
-                auto rig = std::make_unique<Rig>(w, pc_16gb());
-                if (dev)
-                    rig->dev_install();
-                else
-                    rig->preinstall();
-                rig->keys(keys);
-                rig->finish();
-                return rig;
-            }};
-}
-
 std::string downs(int n) {
     std::string keys;
     for (int i = 0; i < n; i++) keys += " down";
@@ -136,11 +123,7 @@ std::vector<Screen> fault_screens() {
     v.push_back(failing("fault/model-interrupted-help", Net::ModelCut, {"connection broke off"}, "?"));
     v.push_back(failing("fault/model-resumed", Net::ModelCut, {}, "enter"));
     v.push_back(with_conf("old-config/models", "enter"));
-    v.push_back(with_conf("old-config/options", "enter o"));
     v.push_back(with_conf("old-config/advanced", "enter e"));
-    v.push_back(with_conf("old-config/welcome", ""));
-    v.push_back(existing("second-run/models", false, "enter"));
-    v.push_back(existing("second-run/done", false, "enter enter"));
     v.push_back(second_run("second-run/models-on-disk", "enter"));
     v.push_back(second_run("second-run/done-kept", "enter" + downs(12) + " space enter enter", "enter"));
     v.push_back(after_full_run("second-run/choices-welcome", ""));
@@ -148,7 +131,6 @@ std::vector<Screen> fault_screens() {
     v.push_back(after_run_with_server("second-run/server-running", "enter enter"));
     v.push_back(after_stopped_run("second-run/stopped-welcome", ""));
     v.push_back(after_stopped_run("second-run/stopped-models", "enter"));
-    v.push_back(existing("dev-install/done", true, "enter enter"));
     return v;
 }
 

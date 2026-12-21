@@ -1,0 +1,24 @@
+Setting up Tona                                                     step 1 of 10
+────────────────────────────────────────────────────────────────────────────────
+Nothing was installed: the download did not match (log: l). Run the install
+command again; if it repeats, report it at
+https://github.com/tobias-nawa/tona/issues
+Settings left as they were.
+✗  Download, verify and install the signed release
+   release 1.0.0 (sequence 7), 0 MB, signature and manifest verified
+   downloaded 0 of 0 MB
+   Nothing installed: tona-server: hash does not match the manifest
+·  Command tona in ~/.local/bin
+·  API key
+·  Download and verify: Ornith 1.5 35B · 21.7 GB
+·  Download and verify: Cohere Transcribe 2.0 · 2.4 GB
+·  Download and verify: Nemotron 3 Diarization · 0.1 GB
+·  Download and verify: MinerU 2.5 Pro 1.2B · 1.9 GB
+·  Expert profile: Ornith 1.5 35B
+·  Settings for the command tona
+·  Write the service (no autostart: tona start)
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+Enter/q quit  l log  ? help

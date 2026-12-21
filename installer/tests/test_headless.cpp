@@ -4,6 +4,7 @@
 // a model that is no longer chosen is named with its size and the key that removes its files, step numbers, the
 // selection of --yes against the guided pages, and leaving with q. Usage: test_headless
 #include <algorithm>
+#include <csignal>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -92,6 +93,43 @@ void test_no_space() {
     const std::string err = stderr_of(checkout, true, code);
     EXPECT(code == in::kExitNoSpace && err.contains("Install fewer models with --models, or free up space."));
     EXPECT(!err.contains("--models-dir"));
+}
+
+// Ctrl+C during a download: the transfer is asked to stop, the steps end, one line says the partial file stays and the
+// program is still there to say it. Without a signal the line stays away.
+void test_ctrl_c_stops_the_download_and_says_so() {
+    bool second_ran = false;
+    const std::vector<in::Step> steps = {
+        {"Fetch a model", "", false,
+         [](const in::LineFn&) {
+             std::raise(SIGINT);
+             return in::download_stop().load() ? 1 : 0;  // what a download does when the flag is set
+         }},
+        {"Next step", "", false, [&](const in::LineFn&) { return second_ran = true, 0; }},
+    };
+    std::FILE* f = std::tmpfile();
+    EXPECT(f != nullptr);
+    if (!f) return;
+    EXPECT(in::run_steps_stoppable(steps, "", f) != in::kExitOk);
+    std::string out;
+    std::fseek(f, 0, SEEK_SET);
+    char chunk[512];
+    for (size_t n = std::fread(chunk, 1, sizeof chunk, f); n > 0; n = std::fread(chunk, 1, sizeof chunk, f))
+        out.append(chunk, n);
+    std::fclose(f);
+    EXPECT(out.contains("Stopped. Finished downloads and the part already downloaded stay"));
+    EXPECT(!second_ran);
+    in::download_stop() = false;
+
+    const std::vector<in::Step> failing = {{"Broken", "", false, [](const in::LineFn&) { return 1; }}};
+    std::FILE* g = std::tmpfile();
+    if (!g) return;
+    EXPECT(in::run_steps_stoppable(failing, "", g) != in::kExitOk);
+    std::fseek(g, 0, SEEK_SET);
+    char buf[512] = {};
+    const size_t n = std::fread(buf, 1, sizeof buf - 1, g);
+    std::fclose(g);
+    EXPECT(!std::string(buf, n).contains("Stopped."));
 }
 
 void test_no_backend() {
@@ -345,6 +383,7 @@ void test_tasks_line_has_spaces() {
 int main() {
     return run("headless", [] {
         test_no_space();
+        test_ctrl_c_stops_the_download_and_says_so();
         test_no_backend();
         test_missing_tools_and_plan_errors();
         test_kept_models();

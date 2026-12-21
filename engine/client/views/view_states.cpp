@@ -41,12 +41,6 @@ Lines check_rows(const UiState& s, const Check& c) {
     return out;
 }
 
-const ModelCard* recommended_card(const UiState& s) {
-    for (const ModelCard& c : s.offer.cards)
-        if (!c.coming && !c.id.empty()) return &c;
-    return nullptr;
-}
-
 bool shares_task(const ModelCard& a, const ModelCard& b) {
     return std::ranges::any_of(a.tasks,
                                [&](const std::string& t) { return std::ranges::find(b.tasks, t) != b.tasks.end(); });
@@ -160,6 +154,14 @@ Lines view_server_down(const UiState& s, int rows) {
                       : down_choices_view(s, std::move(out), std::move(found), rows);
 }
 
+// What the second row says: the model, its size, and how much of it a stopped download has already fetched
+std::string recommendation_note(const UiState& s, const ModelCard* rec) {
+    if (!rec) return tr("empty_load_none");
+    const std::string note = fill(tr("empty_load_note"), rec->name, fdec(rec->size_gb));
+    const uint64_t part = partial_bytes_of(s, rec->id);
+    return part == 0 ? note : note + fill(tr("empty_load_partial"), fdec(static_cast<double>(part) / 1e9));
+}
+
 Lines view_empty(const UiState& s, int) {
     Lines out;
     out.push_back(" " + bold(tr("empty_welcome")));
@@ -167,8 +169,7 @@ Lines view_empty(const UiState& s, int) {
     out.emplace_back("");
     const ModelCard* rec = recommended_card(s);
     out.push_back(option_row(s, 0, tr("empty_choose"), tr("empty_choose_note")));
-    out.push_back(option_row(s, 1, tr("empty_load"),
-                             rec ? fill(tr("empty_load_note"), rec->name, fdec(rec->size_gb)) : tr("empty_load_none")));
+    out.push_back(option_row(s, 1, tr("empty_load"), recommendation_note(s, rec)));
     out.emplace_back("");
     if (rec)
         if (const ModelCard* small = smaller_card(s, *rec))

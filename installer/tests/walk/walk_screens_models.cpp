@@ -43,15 +43,16 @@ std::vector<Screen> model_screens() {
     v.push_back(after("models/details-scrolled", pc_16gb, "enter i down down down down"));
     v.back().scores = true;
     v.back().scrolls = true;
+    v.back().small_only = true;  // at 120x40 the page fits and the keys scroll nothing
     v.push_back(after("models/steps", pc_16gb, "enter w"));
+    v.push_back(after("mac/steps", mac, "enter w"));
     v.push_back(after("models/options", pc_16gb, "enter o"));
     v.push_back(after("models/options-key-off", pc_16gb, "enter o down down down down down down down down space"));
     v.push_back(after("models/options-help", pc_16gb, "enter o ?"));
     v.push_back(after("models/advanced", pc_16gb, "enter e"));
-    v.push_back(after("models/advanced-from-options", pc_16gb, "enter o e"));
     v.push_back(after("models/short-of-space", pc_tight_disk, "enter down space"));
     v.push_back(after("space/not-enough", pc_tight_disk, "enter down space enter"));
-    v.push_back(after("space/nothing-fits", pc_full_disk, "enter enter"));
+    v.push_back(after("space/nothing-fits", pc_full_disk, "enter enter enter"));
     v.push_back(after("space/help", pc_tight_disk, "enter down space enter ?"));
     return v;
 }

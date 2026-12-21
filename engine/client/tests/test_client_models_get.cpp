@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // `tona models get`: the licence question, --yes, the JSON events, and the space check before the first byte
+#include <csignal>
 #include <sstream>
 
 #include "client/commands/commands.h"
@@ -94,6 +95,24 @@ void test_models_get_json() {
     EXPECT(events(r.out.str())[0]["already_installed"] == true);
 }
 
+// Ctrl+C during a download ends it with one line that names the resume, and the process lives on to say it
+void test_models_get_ctrl_c_keeps_the_partial_file() {
+    Rig r("cmd-models-get-ctrl-c");
+    licence_on_bolt(r);
+    const std::string bolt = "nemotron-bolt-74b-a9b-24gb";
+    r.control.download_error = "cancelled";
+    r.control.signal_during_download = SIGINT;
+    EXPECT(r.run({"models", "get", bolt, "--yes"}) == kExitFailed);
+    EXPECT(r.err.str().contains("Stopped. The part already downloaded stays; run the same command to continue."));
+    EXPECT(!r.err.str().contains("tona models get: cancelled"));
+    EXPECT(r.run({"models", "get", bolt, "--json", "--yes"}) == kExitFailed);
+    EXPECT(events(r.out.str()).back()["event"] == "stopped");
+    r.control.signal_during_download = 0;  // the next run starts clean and is not "stopped" by the old request
+    r.control.download_error = "no network";
+    EXPECT(r.run({"models", "get", bolt, "--yes"}) == kExitFailed);
+    EXPECT(r.err.str().contains("tona models get: no network"));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -101,6 +120,7 @@ int main(int argc, char** argv) {
     return run("client_models_get", [] {
         test_models_get();
         test_models_get_json();
+        test_models_get_ctrl_c_keeps_the_partial_file();
         test_space_error();
     });
 }

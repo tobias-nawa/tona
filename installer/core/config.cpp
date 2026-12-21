@@ -14,9 +14,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -111,12 +113,15 @@ std::string model_file(const std::string& repo, const std::string& id) {
     return {};
 }
 
-bool write_text_atomic(const std::string& path, const std::string& text) {
+// The reason when the file cannot be written ("" when it is): the folder, a read-only disk, or a full one each read
+// differently to the user, so the system's own words go into the message.
+std::string write_text_atomic(const std::string& path, const std::string& text) {
     std::error_code ec;
     fs::create_directories(fs::path(path).parent_path(), ec);
+    if (ec) return path + ": cannot write: " + ec.message();
     const std::string tmp = unique_tmp_path(path);
     std::FILE* f = std::fopen(tmp.c_str(), "wbx");  // x: never write into a file another writer created
-    if (!f) return false;
+    if (!f) return path + ": cannot write: " + std::strerror(errno);
     bool ok = text.empty() || std::fwrite(text.data(), 1, text.size(), f) == text.size();
     if (ok) ok = std::fflush(f) == 0;
 #ifdef _WIN32
@@ -124,17 +129,19 @@ bool write_text_atomic(const std::string& path, const std::string& text) {
 #else
     if (ok) ok = ::fsync(::fileno(f)) == 0;
 #endif
+    const int write_errno = errno;
     if (std::fclose(f) != 0) ok = false;
     if (!ok) {
         fs::remove(tmp, ec);
-        return false;
+        return path + ": cannot write: " + std::strerror(write_errno);
     }
     fs::rename(tmp, path, ec);
     if (ec) {
+        const std::string why = ec.message();
         fs::remove(tmp, ec);
-        return false;
+        return path + ": cannot write: " + why;
     }
-    return true;
+    return "";
 }
 
 std::string unquote(std::string v) {
@@ -348,7 +355,7 @@ std::string set_values(const std::string& path, const Values& changes, const std
         }
     }
     for (const auto& [k, v] : pending) out += k + "=" + quote(v) + "\n";
-    return write_text_atomic(path, out) ? "" : path + ": cannot write";
+    return write_text_atomic(path, out);
 }
 
 Settings load(const std::string& path, Settings s) {
@@ -397,7 +404,7 @@ std::vector<std::string> server_changes(const Settings& running, const Settings&
     return names;
 }
 
-bool save(const Settings& s, const std::string& repo) {
+std::string save_checked(const Settings& s, const std::string& repo) {
     const std::string path = conf_path(repo);
     const FileLock lock(path);
     // Keys the installer does not own (the client's own, e.g. TONA_PRIORITY) survive a save
@@ -410,6 +417,8 @@ bool save(const Settings& s, const std::string& repo) {
     }
     return write_text_atomic(path, text);
 }
+
+bool save(const Settings& s, const std::string& repo) { return save_checked(s, repo).empty(); }
 
 namespace {
 

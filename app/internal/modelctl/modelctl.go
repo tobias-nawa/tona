@@ -17,8 +17,10 @@ import (
 	"io"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -69,6 +71,10 @@ type Model struct {
 	DecodeTokSHigh float64  `json:"decode_tok_s_high,omitempty"`
 	SpeedBasis     string   `json:"speed_basis,omitempty"`
 	Strong         []string `json:"strong,omitempty"`
+	// Fits is false when the model is larger than the memory of this machine; absent when tona does not say.
+	Fits *bool `json:"fits,omitempty"`
+	// PartialBytes is what a download that stopped has already fetched (0 when none or complete).
+	PartialBytes int64 `json:"partial_bytes,omitempty"`
 }
 
 // Chat reports whether the model answers chat messages. The catalog names what a model is for (`tasks`); a model whose
@@ -227,9 +233,10 @@ func cloneModels(in []Model) []Model {
 }
 
 // RecommendMissing returns the recommended model to download for task (or any task when task is empty),
-// or false when a matching model is already installed or loaded.
+// or false when a matching model is already installed or loaded. A download that stopped half-way comes first (it is
+// the user's own choice); otherwise the first model in the offer's order that fits this machine.
 func RecommendMissing(models []Model, task string) (Model, bool) {
-	var first *Model
+	var first, partial *Model
 	for i := range models {
 		m := &models[i]
 		if task != "" && !hasTask(m.Tasks, task) {
@@ -238,9 +245,18 @@ func RecommendMissing(models []Model, task string) (Model, bool) {
 		if m.State == "installed" || m.State == "loaded" {
 			return Model{}, false
 		}
-		if m.State == "to_download" && first == nil {
+		if m.State != "to_download" {
+			continue
+		}
+		if m.PartialBytes > 0 && (partial == nil || m.PartialBytes > partial.PartialBytes) {
+			partial = m
+		}
+		if first == nil && (m.Fits == nil || *m.Fits) {
 			first = m
 		}
+	}
+	if partial != nil {
+		return *partial, true
 	}
 	if first == nil {
 		return Model{}, false
@@ -444,6 +460,11 @@ func (l *limited) Write(p []byte) (int, error) {
 
 func execStreamer(ctx context.Context, line func([]byte), name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
+	if runtime.GOOS != "windows" {
+		// Ask the download to stop at its next chunk and say that the partial file stays; the kill follows after
+		// WaitDelay. (Windows has no such signal for another process: it is killed there, the partial file stays too.)
+		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
