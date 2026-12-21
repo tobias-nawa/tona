@@ -9,6 +9,7 @@
 
 #include "client/views/term.h"
 #include "client/views/text.h"
+#include "core/catalog.h"
 #include "core/flow.h"
 #include "core/sys.h"
 #include "offer/offer.h"
@@ -183,6 +184,49 @@ std::string agent_command(const UiState& s) {
 
 bool in_text_field(const UiState& s) {
     return (s.tab == Tab::Agents && s.agents.field == AgentForm::Project) || (s.tab == Tab::Models && s.list.typing);
+}
+
+uint64_t partial_bytes_of(const UiState& s, const std::string& id) {
+    for (const install::ModelInfo& m : s.catalog)
+        if (m.id == id && m.kind == "model" && !m.present) return m.partial_bytes;
+    return 0;
+}
+
+namespace {
+
+// The model of a stopped download that has the most bytes on the disk; it is the user's own choice, fit or not
+const ModelCard* stopped_download(const UiState& s) {
+    const ModelCard* best = nullptr;
+    uint64_t most = 0;
+    for (const ModelCard& c : s.offer.cards)
+        if (!c.coming && partial_bytes_of(s, c.id) > most) best = &c, most = partial_bytes_of(s, c.id);
+    return best;
+}
+
+// Whether setup could pick this model for this machine: not audio and, once the memory is known, not too large
+bool pickable(const UiState& s, const ModelCard& c) {
+    if (c.coming || c.id.empty() || install::is_audio_model(c.id)) return false;
+    const bool known = s.ram_total_gb > 0 || s.vram_total_gb > 0;  // before the memory is read nothing is judged
+    return !known || model_fit(s, c) != install::list::Fit::TooLarge;
+}
+
+bool recommended_for_task(const ModelCard& c, const std::string& task) {
+    return std::ranges::find(c.recommended_for, task) != c.recommended_for.end();
+}
+
+}  // namespace
+
+const ModelCard* recommended_card(const UiState& s) {
+    if (const ModelCard* partial = stopped_download(s)) return partial;
+    const ModelCard* first = nullptr;
+    const ModelCard* other = nullptr;  // recommended for a task after the first
+    for (const ModelCard& c : s.offer.cards) {
+        if (!pickable(s, c)) continue;
+        if (!s.offer.tasks.empty() && recommended_for_task(c, s.offer.tasks.front().id)) return &c;
+        if (!c.recommended_for.empty() && !other) other = &c;
+        if (!first) first = &c;
+    }
+    return other ? other : first;
 }
 
 bool nothing_installed(const UiState& s) {

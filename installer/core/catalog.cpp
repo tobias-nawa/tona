@@ -81,6 +81,7 @@ std::vector<ModelInfo> release_catalog(const std::string& models_dir) {
         m.id = e.id, m.title = e.title, m.kind = e.kind, m.license = e.license, m.quality = e.quality;
         m.first_file = e.files.front().name(), m.size_gb = e.size_gb(), m.tested = e.tested;
         m.present = model_present(models_dir, e);
+        if (!m.present) m.partial_bytes = bytes_on_disk(e, models_dir);
         out.push_back(std::move(m));
     }
     return out;

@@ -103,6 +103,18 @@ void test_models() {
     EXPECT(r.run({"models"}) == kExitOk);
     EXPECT(has(r.out.str(), "Bolt (nemotron-bolt-74b-a9b-24gb)\tto download, too large (needs ") &&
            !has(r.out.str(), "Coder (coder-iq1_m)\tinstalled\t55.0 GB\n\n"));
+    // The json of one model carries both what fits (a small machine) and what a stopped download has fetched
+    const auto catalog = r.svc.catalog;
+    r.svc.catalog = [catalog] {
+        auto c = catalog();
+        for (auto& m : c)
+            if (m.id == "nemotron-bolt-74b-a9b-24gb" && m.kind == "model") m.partial_bytes = 3'000'000'000;
+        return c;
+    };
+    EXPECT(r.run({"models", "--task", "knowledge", "--json"}) == kExitOk);
+    const nlohmann::json both = nlohmann::json::parse(r.out.str());
+    EXPECT(both.size() == 1 && both[0]["fits"] == false && both[0]["partial_bytes"] == 3'000'000'000);
+    r.svc.catalog = catalog;
     r.svc.budget = nullptr;
     EXPECT(r.run({"models", "--task", "knowledge", "--json"}) == kExitOk);
     const nlohmann::json j = nlohmann::json::parse(r.out.str());
