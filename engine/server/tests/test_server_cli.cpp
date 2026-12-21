@@ -51,9 +51,15 @@ void test_cli_actions_and_version() {
     EXPECT(classify_vec({"tona-server", "model.gguf", "--port", "9000"}) == CliAction::Run);
     EXPECT(classify_vec({"tona-server", "--models-dir", "/tmp/models", "--port", "9000"}) == CliAction::Run);
 
-    EXPECT(tona::server::detect_server_version(nullptr) == "dev");
-    EXPECT(tona::server::detect_server_version("") == "dev");
-    EXPECT(tona::server::detect_server_version("/usr/local/bin/tona-server") == "dev");
+    // Without a versions/ folder in the path the compiled-in release version applies (TONA_VERSION), else "dev"
+#if defined(TONA_BUILD_VERSION)
+    const std::string no_folder = TONA_BUILD_VERSION;
+#else
+    const std::string no_folder = "dev";
+#endif
+    EXPECT(tona::server::detect_server_version(nullptr) == no_folder);
+    EXPECT(tona::server::detect_server_version("") == no_folder);
+    EXPECT(tona::server::detect_server_version("/usr/local/bin/tona-server") == no_folder);
     EXPECT(tona::server::detect_server_version("/home/u/.local/share/tona/versions/1.4.2/bin/tona-server") == "1.4.2");
     EXPECT(tona::server::detect_server_version("C:\\tona\\versions\\2.0.0-rc1\\bin\\tona-server.exe") == "2.0.0-rc1");
     // Compile-time fallback applies outside /versions/<ver>/; /versions/ layout still takes precedence
