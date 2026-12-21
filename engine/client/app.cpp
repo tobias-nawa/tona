@@ -137,6 +137,7 @@ Center::Center(Env env, CenterOptions opts, std::unique_ptr<Control> control)
     if (local_) updater_ = update::make_default_updater(opts_.url, note, ui_.api_key);
     ui_.launches = load_launches(env_.state_dir);
     std::error_code ec;
+    look_for_agents();
     ui_.agents.agent = default_agent();
     ui_.agents.project = top::sanitize_terminal_text(fs::current_path(ec).string());
     ui_.languages = detect_languages(ui_.agents.project);
@@ -321,6 +322,7 @@ void Center::read_keys() {
             continue;
         }
         ui_.message.clear();
+        look_for_agents();  // a program installed while the center runs shows on the page at the next key
         apply(handle_key(ui_, key));
     }
 }

@@ -82,6 +82,7 @@ private:
     void follow_port(const UiState& ui, int port);
     void do_update_key(const std::string& key);
     void do_launch_agent();
+    void look_for_agents();
     void do_recommendation(const std::string& arg);
     void apply_recommendation();
     void do_save(bool leave = false);

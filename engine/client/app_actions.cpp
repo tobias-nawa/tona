@@ -196,6 +196,11 @@ void Center::do_update_key(const std::string& key) {
     ui_.message = top::update_key(updater_.get(), key == "r" ? 'r' : key[0], confirm_);
 }
 
+void Center::look_for_agents() {
+    for (int i = 0; i < 4; i++)
+        ui_.agents.installed[static_cast<size_t>(i)] = install::which(agent_name(i)).has_value();
+}
+
 void Center::do_launch_agent() {
     const AgentForm& f = ui_.agents;
     const std::string dir = expand_home(f.project);

@@ -102,19 +102,6 @@ bool Wizard::key_review(const Event& e) {
     return true;
 }
 
-Element Wizard::help_body() {
-    const auto k = [](const char* key, const std::string& what) { return ui::plain(ui::pad(key, 14) + what); };
-    return vbox({ui::title("Help"), ui::blank(), k("↑↓←→ / Tab", "move between choices"),
-                 k("Space", "toggle a choice on or off"), k("Enter", "continue or install"),
-                 k("o  e", "options / advanced engine tuning"), k("i  w", "model details / the steps of the install"),
-                 k("Esc ⌫", "back, leave a field"), k("?  q", "this help / quit"), ui::blank(), ui::title("Words"),
-                 ui::plain("token          word piece, about ¾ of a word"),
-                 ui::plain("write (decode) how fast the answer appears"),
-                 ui::plain("read (prefill) how fast tona reads your prompt"),
-                 ui::plain("speed          estimate for this machine, explained in:"),
-                 ui::plain("               " + ui::docs_link("docs/use/installer.md#speed-estimate"))});
-}
-
 Element Wizard::no_gpu_body() {
     Elements l;
     if (report_) {
