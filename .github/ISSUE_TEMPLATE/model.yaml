@@ -41,8 +41,8 @@ body:
   - type: textarea
     id: better
     attributes:
-      label: Why better than the current offer for that task
-      description: Results with links (model card, independent tests, your own runs), kept apart by who measured them. Say which variant and quantization the numbers are for.
+      label: What it adds to the whole picture
+      description: Quality, speed, memory, context, or a new architecture path in the engine, compared with the current offer. Results with links (model card, independent tests, your own runs), kept apart by who measured them. Say which variant and quantization the numbers are for.
     validations:
       required: true
   - type: dropdown
