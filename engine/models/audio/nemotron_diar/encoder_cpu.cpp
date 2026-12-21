@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "cpu/ops/gemm_f16.h"
+#include "cpu/ops/gemm_blocked.h"
 #include "cpu/ops/gemm_q8.h"
 #include "cpu/ops/norm_act.h"
 #include "cpu/team_pool.h"
@@ -109,7 +109,7 @@ void run_rope_sdpa_head(const RopeAttnArgs& a, int h) {
     }
 
     std::vector<float> scores(static_cast<size_t>(t) * t);
-    cpu::ops::gemm_f32({qh.data(), kh.data(), nullptr, scores.data(), t, d, t, 1, false});
+    cpu::ops::gemm_f32_blocked({qh.data(), kh.data(), nullptr, scores.data(), t, d, t, 1, false});
     for (int i = 0; i < t; ++i) {
         detail::softmax_row_inplace(scores.data() + static_cast<size_t>(i) * t, t);
     }
@@ -212,8 +212,9 @@ std::vector<float> run_diar_head(const NemotronDiarHparams& hp, const NemotronDi
 
     const std::vector<float> col = im2col_1d_slice({proj.data(), proj_lo, t_total, slice, h_dim, w.upsample_kernel});
     std::vector<float> up(static_cast<size_t>(slice.head_count) * up_channels);
-    cpu::ops::gemm_f32({col.data(), w.upsample_conv_w_okc.data(), w.upsample_conv_b, up.data(), slice.head_count,
-                        static_cast<int64_t>(w.upsample_kernel) * h_dim, up_channels, n_threads, false});
+    cpu::ops::gemm_f32_blocked({col.data(), w.upsample_conv_w_okc.data(), w.upsample_conv_b, up.data(),
+                                slice.head_count, static_cast<int64_t>(w.upsample_kernel) * h_dim, up_channels,
+                                n_threads, false});
     cpu::ops::relu_inplace(up.data(), up.size());
 
     std::vector<float> fc1_out(static_cast<size_t>(t_10ms) * h_dim);
