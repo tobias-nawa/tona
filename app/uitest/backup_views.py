@@ -73,6 +73,36 @@ def _check_light_dark(page, env, prefix: str, shot_prefix: str = "") -> None:
     _set_color_scheme(page, "light")
 
 
+def _restore_live_reloads_page(page, dl_path) -> None:
+    """An app that restores live (restart_recommended false) names no restart and reloads on close, so Todos and
+    every other view show the restored data. The answer is rewritten in the page: that keeps the upload intact."""
+    page.evaluate(
+        """() => {
+            const real = window.fetch;
+            window.fetch = async (...args) => {
+                const res = await real(...args);
+                if (!String(args[0]).includes("/api/backup/restore")) return res;
+                const body = { ...(await res.json()), restart_recommended: false };
+                const headers = { "Content-Type": "application/json" };
+                return new Response(JSON.stringify(body), { status: res.status, headers });
+            };
+            window.__beforeRestore = true;
+        }"""
+    )
+    page.click("#backup-restore-open")
+    page.wait_for_selector("#backup-restore-dialog[open]", timeout=WAIT)
+    page.set_input_files("#backup-restore-file", str(dl_path))
+    page.click("#backup-verify-btn")
+    wait_until(lambda: page.locator("#backup-verify-summary").is_visible(), "second archive verifies")
+    page.click("#backup-restore-confirm")
+    wait_until(lambda: page.locator("#backup-restore-done").is_visible(), "second restore completes")
+    expect("Restart" not in page.inner_text("#backup-restore-done"), "no restart message after a live restore")
+    expect("page reloads" in page.inner_text("#backup-restore-done"), "reload note shown after a live restore")
+    page.click("#backup-restore-cancel")
+    wait_until(lambda: page.evaluate("window.__beforeRestore === undefined"), "page reloads after a live restore")
+    page.wait_for_selector("#backup-restore-open", state="attached", timeout=WAIT)
+
+
 def test_backup_settings_schedule_verify_and_restore(env) -> None:
     """Manual download, local folder schedule + Run now, Verify & restore dialog, and WCAG 2.2 AA contrast."""
     work_tmp = ROOT / "work" / "tmp"
@@ -126,8 +156,11 @@ def test_backup_settings_schedule_verify_and_restore(env) -> None:
         wait_until(lambda: page.locator("#backup-restore-done").is_visible(), "restore completes")
         done_text = page.inner_text("#backup-restore-done")
         expect("Restored" in done_text and "Safety copy:" in done_text, f"unexpected restore message: {done_text!r}")
-        expect("Restart tona-app" in done_text, "restart hint shown after restore")
+        expect("Restart tona-app" in done_text, "restart hint shown when the app cannot reopen its stores")
+        expect(not page.locator("#backup-restore-done-live").is_visible(), "no reload note next to the restart hint")
         page.click("#backup-restore-cancel")
+
+        _restore_live_reloads_page(page, dl_path)
 
         # 5. Switch through S3, WebDAV, and SFTP target forms and verify WCAG 2.2 AA contrast in Light & Dark.
         for kind, panel_sel in (
