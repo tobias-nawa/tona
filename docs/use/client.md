@@ -113,6 +113,6 @@ tona completions powershell | Out-String | Invoke-Expression
 
 - Settings: `work/tona.conf` (checkout) or `~/.config/tona/tona.conf` (release; on Windows `%LOCALAPPDATA%\tona\config`, and `XDG_CONFIG_HOME` is not read). The same folder holds the API key and the sign-in tokens of tona-app and tona-agent, and `tona uninstall` removes it whole. `tona start` reads this file so every setting stays in one place. `TONA_USE` and `TONA_CLOSE` control client behavior; `TONA_PRIORITY` controls how much memory Tona keeps free for your other apps and how quickly idle conversations park to free memory ([environment.md](environment.md#tools)).
 - Recently started agents: `launches.json` in `work/tona/` (checkout) or `~/.local/state/tona/` (release).
-- Machine-readable downloads: `tona models get <model> --json` streams one JSON object per line (`licence`, `progress`, then `done`, `error`, or `needs_confirm`; an already-installed model returns `done` with `already_installed`).
+- Machine-readable downloads: `tona models get <model> --json` streams one JSON object per line (`licence`, `progress`, then `done`, `error`, `stopped`, or `needs_confirm`; an already-installed model returns `done` with `already_installed`). Ctrl+C or SIGTERM ends a download at the next chunk and prints one line (`stopped` in JSON); the part already downloaded stays and the same command continues it. `tona setup` does the same on Ctrl+C.
 
 Source code lives in `engine/client/`; see [development.md](../contribute/development.md) to build and test it.

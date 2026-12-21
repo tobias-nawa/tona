@@ -1,0 +1,24 @@
+tona setup                                                                 1 / 2
+────────────────────────────────────────────────────────────────────────────────
+Set up tona
+✓ NVIDIA GeForce RTX 3060 (12 GB VRAM) · 60 GB RAM
+
+Spoken languages
+▸ [x] English   [ ] Deutsch   [ ] Français   [ ] Español   [ ] Italiano   + More
+
+Coding languages (optional)
+  [ ] Python       [ ] JS / TS      [ ] Rust         [ ] Go
+  [ ] C#           [ ] None
+
+Knowledge (optional)
+  [ ] General questions and research
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+Enter continue  Space toggle  ↑↓←→/Tab move  ? help  q quit

@@ -379,12 +379,10 @@ test-app-tools *args: build
             sys.exit(0)
     sys.exit(f"test-app-tools: model {sys.argv[2]} not found (checked: {cands}); fetch with tools/get_model.py")
     ' "$baseline" "$m")
-        # A model may need more than its weights to start (Qwen4 loads its drafter); the baseline lists those arguments
-        mapfile -t extra < <(python3 -I -c '
-    import json, sys
-    for arg in json.load(open(sys.argv[1]))["models"][sys.argv[2]].get("server_args", []):
-        print(arg)
-    ' "$baseline" "$m")
+        # A model may need more than its weights to start (Qwen4 loads its drafter): the catalog names the file
+        extra_text=$(python3 -I bench/agent/app_tools_launch.py "$m")
+        extra=()
+        [ -z "$extra_text" ] || mapfile -t extra <<<"$extra_text"
         p=$(just --justfile {{quote(justfile())}} _free-port)
         log="$out_dir/$m-server.log"
         out_json="$out_dir/$m.json"

@@ -1,0 +1,24 @@
+Set up tona                                                    tona setup  2 / 2
+────────────────────────────────────────────────────────────────────────────────
+Download failed
+Step 4 of 9 failed
+✗  Download and verify: Ornith 1.5 35B · 21.7 GB
+   Not enough free space in ~/root/models/ornith-1.5-35b-a3b: 0.0
+   GB needed, and 5.0 GB must stay free.
+
+What you can do
+▸ Free space or choose another folder; the free space is read again
+  Quit; the next tona setup goes on
+Same from a shell: tona setup --models ornith-1.5-35b-a3b --yes
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+↑↓ choose  Enter run  l log  ? help

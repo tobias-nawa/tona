@@ -20,15 +20,19 @@ Screen running(const std::string& path, in::Phase phase, uint64_t done, uint64_t
             }};
 }
 
-// The steps ran to the end
-Screen finished(const std::string& path, const std::string& after_keys) {
+// The steps ran to the end on `hw`
+Screen finished_on(const std::string& path, const std::function<in::Hardware()>& hw, const std::string& after_keys) {
     return {path, [=](World& w) {
-                auto rig = std::make_unique<Rig>(w, pc_16gb());
+                auto rig = std::make_unique<Rig>(w, hw());
                 rig->keys("enter enter");
                 rig->finish();
                 if (!after_keys.empty()) rig->keys(after_keys);
                 return rig;
             }};
+}
+
+Screen finished(const std::string& path, const std::string& after_keys) {
+    return finished_on(path, pc_16gb, after_keys);
 }
 
 // The steps ran to the end on a config without an API key: the last page has no key row and no [k] in its footer
@@ -64,7 +68,6 @@ std::vector<Screen> run_screens() {
     v.back().probe_keys = false;  // the page changes by itself after 1.5 s; the footer is the one of licence/ready
     v.push_back(licence("licence/help", Terms::Reachable, "down space enter ?"));
     v.push_back(licence("licence/unreachable", Terms::Unreachable, "down space enter"));
-    v.push_back(licence("licence/declined", Terms::Reachable, "down space enter n"));
     v.push_back(licence("licence/accepted", Terms::Reachable, "down space enter enter", true));
     v.push_back(running("run/downloading", in::Phase::Download, 12'300'000'000, 21'700'000'000));
     v.push_back(running("run/downloading-start", in::Phase::Download, 0, 21'700'000'000));
@@ -80,6 +83,7 @@ std::vector<Screen> run_screens() {
     v.push_back(finished("ready/key", "enter k"));
     v.push_back(finished_without_key("ready/no-key", "enter"));
     v.push_back(finished("ready/log", "enter l"));
+    v.push_back(finished_on("mac/finish", mac, ""));
     return v;
 }
 

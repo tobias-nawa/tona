@@ -1,20 +1,20 @@
 Set up tona                                                                                            tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Advanced
-▸ Context per agent           (•) auto  ( ) 64K  ( ) 128K  ( ) 256K
-  RAM limit of the engine     38 GB
-  VRAM limit of the engine    14.8 GB
-  Drafter                     small helper model for Inkling 2 Mini
-  Default thinking effort     medium
-  Shared experts (OEA)        [x] on
-  Subagents think briefly     [ ] off
-  Keep the GPU warm           [ ] off
-  Port                        8662
-  API key                     [x] on
-  Checkpoints on the SSD      16 GB
-  Command tona                [x] on
+What setup will do
 
-auto: the largest context that keeps all experts in RAM (full speed).
+ 1. Download, verify and install the signed release
+ 2. Command tona in ~/.local/bin
+ 3. API key
+ 4. Download and verify: Inkling 2 Mini · 11.9 GB
+ 5. Download and verify: Cohere Transcribe 2.0 · 2.4 GB
+ 6. Download and verify: Nemotron 3 Diarization · 0.1 GB
+ 7. Settings for the command tona
+ 8. Reminders in the background, from every login (tona-agent)
+
+Then the last page asks about the desktop launcher, the update checks, and
+PATH when it needs a change.
+
+
 
 
 
@@ -37,4 +37,4 @@ auto: the largest context that keeps all experts in RAM (full speed).
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-↑↓ row  ←→ choice  type a number  Esc back  ? help
+Esc/w back

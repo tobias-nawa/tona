@@ -38,7 +38,8 @@ enum KeyLine {
     kPolicyFailed,
     kPolicyLoading,
     kReviewDoneNoKey,  // no API key row on the page, so no [k]
-    kPlan
+    kPlan,
+    kNoSpaceNone  // nothing fits: no choice to move to or take
 };
 
 const std::vector<ui::KeyHint>& hints_for(int k) {
@@ -71,6 +72,7 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
         {{"Esc/n", "back"}, {"?", "help"}},
         {{"Enter", "finish"}, {"l", "log"}},
         {{"Esc/w", "back"}},
+        {{"p", "check again"}, {"Esc", "back"}, {"?", "help"}},
     };
     return kTable[k];
 }
@@ -125,7 +127,7 @@ int Wizard::key_line(View v) const {
             k = kNoGpu;
             break;
         case View::NoSpace:
-            k = kNoSpace;
+            k = space_opts_.empty() ? kNoSpaceNone : kNoSpace;
             break;
         case View::Policy:
             k = policy_keys();
@@ -207,6 +209,8 @@ const std::vector<HelpRow>& help_rows(int k) {
         /* kPolicyLoading */ {{"Esc n", "back to the models"}, {"?", "this help"}},
         /* kReviewDoneNoKey */ {{"Enter", "finish"}, {"l", "show the log"}},
         /* kPlan */ {{"Esc ⌫ w", "back to the models"}},
+        /* kNoSpaceNone */
+        {{"p", "read the free space again"}, {"Esc ⌫", "back to the models"}, {"?", "this help"}},
     };
     return kTable[static_cast<size_t>(k)];
 }

@@ -119,6 +119,9 @@ public:
     }
     // Replaces the HTTP source used to fetch model use policies (tests with a loopback server)
     void set_policy_model_source(ModelSource src) { policy_source_ = std::move(src); }
+    // What run() does when the screen has ended: asks a running installation to stop (true if there was one). A test
+    // calls it in place of the Ctrl+C that ends the screen loop.
+    bool stop_running_install();
     // Waits for the installation thread (the tests); the state after it is the one the user would see
     void wait_installed() {
         if (worker_.joinable()) worker_.join();

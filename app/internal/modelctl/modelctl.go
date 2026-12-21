@@ -17,8 +17,10 @@ import (
 	"io"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -444,6 +446,11 @@ func (l *limited) Write(p []byte) (int, error) {
 
 func execStreamer(ctx context.Context, line func([]byte), name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
+	if runtime.GOOS != "windows" {
+		// Ask the download to stop at its next chunk and say that the partial file stays; the kill follows after
+		// WaitDelay. (Windows has no such signal for another process: it is killed there, the partial file stays too.)
+		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
