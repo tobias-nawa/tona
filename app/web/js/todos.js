@@ -128,6 +128,21 @@ export class Todos {
     await this.refresh();
   }
 
+  // focusTodo opens the Todos view on one todo, as a search hit does: the "all" view holds every open todo, the
+  // "completed" view the finished one.
+  async focusTodo(id) {
+    this.loaded = true;
+    this.view = "all";
+    await this.refresh();
+    if (!this.todos.some((x) => x.id === id)) {
+      this.view = "completed";
+      await this.refresh();
+    }
+    if (this.selectedId !== id && this.todos.some((x) => x.id === id)) {
+      this.selectTodo(id);
+    }
+  }
+
   async refreshCount() {
     try {
       const resp = await todosApi.list("today");

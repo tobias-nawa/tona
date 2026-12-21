@@ -51,7 +51,18 @@ type SourceSource interface {
 	Gen() uint64
 }
 
-// Syncer keeps the index equal to the notes, chats, documents, and sources: at start (which also removes what was
+// TodoEntry is one todo as the index reads it: Ver changes whenever the todo does.
+type TodoEntry struct {
+	ID, Ver, Title, Text string
+}
+
+// TodoSource is the part of the todos store the index reads. Gen changes whenever a todo is added, edited or removed.
+type TodoSource interface {
+	IndexTodos() ([]TodoEntry, error)
+	Gen() uint64
+}
+
+// Syncer keeps the index equal to the notes, chats, documents, sources, and todos: at start (which also removes what was
 // deleted while the app did not run), after every change that went through a store, and on a timer for changes made
 // outside the app. A search waits for the first pass and refreshes first when a store reports a change, so the answer
 // is never older than the last save or delete.
@@ -61,12 +72,14 @@ type Syncer struct {
 	Chats   ChatSource   // may be nil
 	Docs    DocSource    // may be nil
 	Sources SourceSource // may be nil
+	Todos   TodoSource   // may be nil
 
 	mu        sync.Mutex // one pass at a time
 	noteGen   uint64
 	chatGen   uint64
 	docGen    uint64
 	sourceGen uint64
+	todoGen   uint64
 	ready     chan struct{}
 	readyOne  sync.Once
 }
@@ -88,6 +101,13 @@ func (s *Syncer) SetSources(src SourceSource) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.Sources = src
+}
+
+// SetTodos attaches a todos store to the syncer so the todos of the Todos view are found by the search.
+func (s *Syncer) SetTodos(t TodoSource) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Todos = t
 }
 
 const externalEditResyncEvery = 5 * time.Minute
@@ -141,7 +161,8 @@ func (s *Syncer) stale() bool {
 	return s.Notes.Gen() != s.noteGen ||
 		(s.Chats != nil && s.Chats.Gen() != s.chatGen) ||
 		(s.Docs != nil && s.Docs.Gen() != s.docGen) ||
-		(s.Sources != nil && s.Sources.Gen() != s.sourceGen)
+		(s.Sources != nil && s.Sources.Gen() != s.sourceGen) ||
+		(s.Todos != nil && s.Todos.Gen() != s.todoGen)
 }
 
 // Sync makes the index equal to the stores. Purging of replaced text runs in the background (Index.Replace).
@@ -150,7 +171,7 @@ func (s *Syncer) Sync() error {
 	defer s.mu.Unlock()
 	// the generation is read before the stores are, so a change during the pass makes the next search run another
 	ng := s.Notes.Gen()
-	var cg, dg, sg uint64
+	var cg, dg, sg, tg uint64
 	if s.Chats != nil {
 		cg = s.Chats.Gen()
 	}
@@ -159,6 +180,9 @@ func (s *Syncer) Sync() error {
 	}
 	if s.Sources != nil {
 		sg = s.Sources.Gen()
+	}
+	if s.Todos != nil {
+		tg = s.Todos.Gen()
 	}
 	defer s.readyOne.Do(func() { close(s.ready) })
 	err := s.syncNotes()
@@ -171,9 +195,12 @@ func (s *Syncer) Sync() error {
 	if s.Sources != nil {
 		err = errors.Join(err, s.syncSources())
 	}
+	if s.Todos != nil {
+		err = errors.Join(err, s.syncTodos())
+	}
 	s.Index.Settle()
 	if err == nil {
-		s.noteGen, s.chatGen, s.docGen, s.sourceGen = ng, cg, dg, sg
+		s.noteGen, s.chatGen, s.docGen, s.sourceGen, s.todoGen = ng, cg, dg, sg, tg
 	}
 	return err
 }
@@ -338,6 +365,27 @@ func (s *Syncer) syncSources() error {
 		}, false))
 	}
 	return errors.Join(append(errs, s.drop(KindSource, have))...)
+}
+
+func (s *Syncer) syncTodos() error {
+	entries, err := s.Todos.IndexTodos()
+	if err != nil {
+		return err
+	}
+	have, err := s.Index.Versions(KindTodo)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		old, ok := have[e.ID]
+		delete(have, e.ID)
+		if ok && old == e.Ver {
+			continue
+		}
+		errs = append(errs, s.Index.replace(Doc{Kind: KindTodo, Src: e.ID, Ver: e.Ver, Title: e.Title, Chunks: NoteChunks(e.Text)}, false))
+	}
+	return errors.Join(append(errs, s.drop(KindTodo, have))...)
 }
 
 // drop removes the sources the store no longer has.
