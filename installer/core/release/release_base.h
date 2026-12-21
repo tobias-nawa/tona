@@ -34,4 +34,7 @@ Step developer_install_step(const Target& t);
 // serve the pinned release: a signed manifest of another release put there is not what this setup was built to install.
 std::string pinned_mismatch(const update::UpdateBase& base, const std::string& manifest_version);
 
+// The error of a failed release check; a 404 gets what to do about it (the server holds no such release).
+std::string hinted(const std::string& error);
+
 }  // namespace tona::install

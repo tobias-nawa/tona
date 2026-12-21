@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from app_tools_schemas import (
@@ -12,6 +12,7 @@ from app_tools_schemas import (
     CHAT_TOOLS,
     DEFAULT_DATE,
     DEFAULT_TZ,
+    EMPTY_CHAT_TOOLS,
     NOTES_TOOLS,
     chat_system,
     notes_system,
@@ -23,6 +24,7 @@ __all__ = [
     "CHAT_TOOLS",
     "DEFAULT_DATE",
     "DEFAULT_TZ",
+    "EMPTY_CHAT_TOOLS",
     "NOTES_TOOLS",
     "EvalCase",
     "TurnSpec",
@@ -52,6 +54,7 @@ class EvalCase:
     profile: str
     turns: tuple[TurnSpec, ...]
     open_page: str = ""
+    workspace: str = "full"  # "empty": the chat sends the tool set of a workspace without files (EMPTY_CHAT_TOOLS)
 
 
 def _one(case_id: str, category: str, lang: str, turn: TurnSpec, profile: str = "chat") -> EvalCase:
@@ -459,3 +462,31 @@ CASES: tuple[EvalCase, ...] = (
         TurnSpec("turn1_no_tool", "Never mind, cancel that.", "no_tool"),
     ),
 )
+
+
+def _empty_workspace_cases() -> tuple[EvalCase, ...]:
+    """Cases of a first-time user: no files yet. A question about files must not become a tool call, and the core tools
+    must still be chosen without the hidden ones in the list."""
+    by_id = {c.case_id: c for c in CASES}
+    kept = tuple(
+        replace(by_id[cid], case_id=f"{cid}_empty", category="empty_workspace", workspace="empty")
+        for cid in ("inline_chart_temps_de", "schedule_reminder_tomorrow_de")
+    )
+    asks = (
+        ("empty_sources_question_en", "en", "What is in my sources?"),
+        ("empty_sources_question_de", "de", "Was liegt in meinen Quellen?"),
+    )
+    return kept + tuple(
+        EvalCase(
+            case_id=cid,
+            category="empty_workspace",
+            lang=lang,
+            profile="chat",
+            turns=(TurnSpec("turn1_no_tool", text, "no_tool"),),
+            workspace="empty",
+        )
+        for cid, lang, text in asks
+    )
+
+
+CASES = CASES + _empty_workspace_cases()

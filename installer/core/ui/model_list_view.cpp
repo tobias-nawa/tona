@@ -194,9 +194,11 @@ Line calm_col_header(const ListInput& in, int inner) {
     return line;
 }
 
-Line hairline_row(int inner) {
+// The rule between the recommended models and the others; a label (`ListInput::divider_label`) sits in it
+Line hairline_row(const ListInput& in, int inner) {
     std::string bar = " ";
-    for (int i = 0; i < std::max(0, inner - 2); i++) bar += "─";
+    if (!in.divider_label.empty()) bar += "── " + in.divider_label + " ";
+    while (text_width(bar) < inner - 1) bar += "─";
     return {{{bar, Role::Dim}}, false, {}};
 }
 
@@ -223,9 +225,7 @@ Cell calm_prefix_cell(const Item& m, const ListInput& in, bool unfit, bool curso
 
 Cell calm_tail_cell(const Item& m, const ListInput& in) {
     const bool active = !in.boxes && m.state == "running";
-    const std::string tail = active                                                   ? "active"
-                             : !in.boxes && !m.state.empty() && m.state != "download" ? m.state
-                                                                                      : briefs(m, in.purposes);
+    const std::string tail = active ? "active" : !in.boxes && !m.state.empty() ? m.state : briefs(m, in.purposes);
     return {pad_left(tail, in.boxes ? 9 : kLoadingStatusWidth), active ? Role::Accent : Role::Dim};
 }
 
@@ -313,7 +313,7 @@ Line head_line(const ListState& st, const ListView& v, int width) {
 Line render_entry(const Entry& en, const ListInput& in, bool cursor, int inner) {
     if (en.kind == Entry::Kind::GroupHeader) return header_line(en.group, en.count, inner);
     if (en.kind == Entry::Kind::ColHeader) return calm_col_header(in, inner);
-    if (en.kind == Entry::Kind::Hairline) return hairline_row(inner);
+    if (en.kind == Entry::Kind::Hairline) return hairline_row(in, inner);
     return in.calm ? calm_item_line(in.items[en.item], in, cursor, inner)
                    : item_line(in.items[en.item], in, cursor, inner);
 }
