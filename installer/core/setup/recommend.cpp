@@ -287,6 +287,11 @@ void tick_document_defaults(Selection& sel, const HwBudget& budget) {
         if (m.recommended && toggle_model(sel, m.card->id, budget)) return;
 }
 
+void settle_document_reader(Selection& sel, const HwBudget& budget, bool declined) {
+    if (!declined) return tick_document_defaults(sel, budget);
+    std::erase_if(sel.models, [](const std::string& id) { return is_document_model(id); });
+}
+
 Selection with_side_tasks(Selection sel) {
     // The audio table and the document reader are always there, each with one model ticked on every class it fits
     for (const char* task : {"transcription", "documents"})

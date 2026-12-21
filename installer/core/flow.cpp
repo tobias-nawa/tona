@@ -255,8 +255,9 @@ bool toggle_task(Selection& sel, const std::string& task, const HwBudget& budget
         }
     } else {
         std::vector<std::string> keep;
+        // The audio and document models belong to no task of page 1: their rows are always on page 2
         for (const std::string& m : sel.models)
-            if (offered_by_chosen_task(sel, m, budget)) keep.push_back(m);
+            if (is_side_model(m) || offered_by_chosen_task(sel, m, budget)) keep.push_back(m);
         sel.models = std::move(keep);
     }
     normalize(sel, budget);
