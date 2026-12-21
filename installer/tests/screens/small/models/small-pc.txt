@@ -11,9 +11,9 @@ You chose  Spoken: English
   [x] MinerU 2.5 Pro 1.2B             Recommended    1.9 GB                    –
 
 
-
 ────────────────────────────────────────────────────────────────────────────────
 Inkling 2 Mini · Thinking Machines Lab · Apache-2.0
+Recommended: fastest of the models that fit; no test applies to your choice
 Tona coding test: Python 89% · TypeScript 90% · JavaScript 65% · Rust 90% ·
 C# 90% · Go 80%
 

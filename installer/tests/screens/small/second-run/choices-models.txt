@@ -12,13 +12,13 @@ You chose  Spoken: English
   [x] Cohere Transcribe 2.0           Recommended   on disk             ~3.5 min
   [ ] Moondream Parakeet Ultra                       0.7 GB               ~1 min
   [ ] Speaker labels (Nemotron 3 Diarization)        0.1 GB
-      Read scanned documents                       Download         1 page takes
-  [x] MinerU 2.5 Pro 1.2B             Recommended    1.9 GB                    –
+
 ────────────────────────────────────────────────────────────────────────────────
 Ornith 1.5 35B · ornith-ai · MIT
+Recommended: best in English of the models that fit
 Tona knowledge test: English 93% · German 92% · French 88% · Spanish 92% ·
 Italian 86%
 
-Download: 1.9 GB (3 models)  ·  500.0 GB free
+Download: 0.0 GB (2 models, on disk)  ·  500.0 GB free
 ────────────────────────────────────────────────────────────────────────────────
 Enter install  Space tick  o options  w steps  i details  ? help  q quit

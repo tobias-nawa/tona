@@ -278,6 +278,17 @@ void test_options_and_advanced_tuning() {
     EXPECT(w->screen_text().contains("You chose"));
 }
 
+// The detail line of a recommended row says why: the chosen languages it wins; a row that is not recommended says
+// nothing of the kind
+void test_detail_line_says_why_a_model_is_recommended() {
+    using ftxui::Event;
+    auto w = wizard_on_step2();
+    const std::string first = w->screen_text();  // the cursor is on the recommended model
+    EXPECT(first.contains("Recommended: best in Python of the models that fit"));
+    w->press(Event::ArrowDown);  // a model that is not recommended
+    EXPECT(!w->screen_text().contains("Recommended: best in"));
+}
+
 // The details of an audio model name the time for an hour of audio, not a decode speed it does not have
 void test_audio_model_details() {
     using ftxui::Event;
@@ -339,6 +350,7 @@ int main() {
         test_mac_machine();
         test_room_marks_the_current_context();
         test_options_and_advanced_tuning();
+        test_detail_line_says_why_a_model_is_recommended();
         test_audio_model_details();
         test_step2_detail_line_and_no_color();
         test_low_disk_shows_all_models_and_warns();

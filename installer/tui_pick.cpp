@@ -24,13 +24,22 @@ constexpr int kSizeW = 9;                            // "62.5 GB" right aligned 
 constexpr int kSpeedMinW = 20;                       // "1 h of audio takes" is the longest column title and a gap
 constexpr int kNameMaxW = 52;                        // the name column grows with the terminal up to this width
 constexpr int kChrome = 4;                           // title, two rules and the key line of the frame
-constexpr int kDetailRows = 3;                       // name line and two lines of test results
+constexpr int kDetailRows = 4;                       // name line, the reason of a recommendation, two lines of tests
 constexpr int kFixedRows = 1 + 1 + kDetailRows + 1;  // You chose, rule, detail, download line
 constexpr int kRoomyRows = 30;                       // from this height a blank line follows "You chose"
 
 std::string right(const std::string& s, int width) {
     const int w = list::text_width(s);
     return w >= width ? ui::fit(s, width) : std::string(static_cast<size_t>(width - w), ' ') + s;
+}
+
+// Why a model is ticked as the recommendation: the chosen languages it wins, or the speed when nothing is tested yet
+std::string recommendation_reason(const RankedModel& m) {
+    if (m.recommended_for.empty()) return "Recommended: fastest of the models that fit; no test applies to your choice";
+    std::string names;
+    for (size_t i = 0; i < m.recommended_for.size(); ++i)
+        names += (i == 0 ? "" : i + 1 == m.recommended_for.size() ? " and " : ", ") + m.recommended_for[i];
+    return "Recommended: best in " + names + " of the models that fit";
 }
 
 std::string with_commas(int64_t n) {
@@ -194,6 +203,7 @@ Elements Wizard::pick_detail(const PickRow& r, int width) const {
         out.push_back(ui::dim("Speaker 1, Speaker 2 in the text"));
         return out;
     }
+    if (r.ranked->recommended) out.push_back(ui::dim(ui::fit(recommendation_reason(*r.ranked), std::max(10, width))));
     std::vector<Seg> segs = {{std::format("Tona {} test: ", r.task), Role::Dim}};
     // A document reader has one test for all languages: the card's measured line says it
     const auto measured = std::ranges::find_if(
