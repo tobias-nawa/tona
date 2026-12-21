@@ -8,13 +8,13 @@ Every proposed model must meet all five criteria.
 
 | Criterion | Requirement |
 |---|---|
-| Clear user benefit | Adds to the whole picture on symmetric measurements: better quality or speed on a task or hardware class, an open gap filled (task, language, or hardware class such as 8–12 GB VRAM or 16 GB Mac), or a new architecture path in the engine (a different attention, state-space, or MoE design). It does not have to beat every offered model. |
+| Clear user benefit | At least one of: higher quality on a task; faster decode or prefill, or less memory, on a hardware class; a task, language, or hardware class (such as 8–12 GB VRAM or 16 GB Mac) no offered model covers; an architecture Tona does not run yet (such as Mamba-2 layers). Measured symmetrically. It does not have to beat every offered model. |
 | Desktop fit | Runs locally on consumer hardware (8–32 GB VRAM PCs or 16–64 GB Macs) at usable decode and prefill rates without datacenter hardware. |
 | Everyday license | Passes [licence-policy.md](licence-policy.md#4-models-the-installer-offers-or-downloads). The license text is read from the rights holder. No research-only or evaluation-only license, and no territory exclusion. Official or trusted GGUF pinned with SHA-256. |
 | Task readiness | Coding models support tool calling and pass symmetric evaluation across the coding benchmark suites. |
 | Named owner | The issue names who implements and maintains the engine path. A model that is only downloaded and run without built-in engine support does not belong in Tona. |
 
-The decision weighs quality per task, speed and memory per hardware class, context length, license, and the engine path together. The outcome is one of three: the recommendation for a task and hardware class, a selectable alternative, or an engine path without an offer card.
+The maintainers decide from all measured values together: quality per task, speed and memory per hardware class, maximum context, license, and the engine path. The result is the recommendation for a task and hardware class, a selectable alternative, or an engine path without an offer card.
 
 ## Technical onboarding checklist
 

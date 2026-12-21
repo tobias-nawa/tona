@@ -41,8 +41,8 @@ body:
   - type: textarea
     id: better
     attributes:
-      label: What it adds to the whole picture
-      description: Quality, speed, memory, context, or a new architecture path in the engine, compared with the current offer. Results with links (model card, independent tests, your own runs), kept apart by who measured them. Say which variant and quantization the numbers are for.
+      label: Comparison with the current offer
+      description: For the task and hardware class, give the numbers you have next to the offered model's (quality scores, decode and prefill tok/s, memory at a stated context, maximum context) and name any architecture part Tona does not run yet (for example Mamba-2 layers). Link each source, say who measured it, and which variant and quantization.
     validations:
       required: true
   - type: dropdown
