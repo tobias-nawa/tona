@@ -48,11 +48,11 @@ func confCandidates(goos, xdgConfig, home, localAppData string) []string {
 		}
 		return paths
 	}
-	if xdgConfig != "" {
-		paths = append(paths, filepath.Join(xdgConfig, "tona", "tona.conf"))
-	}
 	if home != "" {
 		paths = append(paths, filepath.Join(home, ".config", "tona", "tona.conf"))
+	}
+	if xdgConfig != "" {
+		paths = append(paths, filepath.Join(xdgConfig, "tona", "tona.conf"))
 	}
 	return paths
 }
