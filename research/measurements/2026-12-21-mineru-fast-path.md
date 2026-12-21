@@ -4,8 +4,8 @@ Date: 2026-12-21
 
 ## Plan (written before the run)
 
-- **Decision served:** `cpu/ops` is shared with the audio models. The comparison below was run on a state of the branch in which `gemm_f16` and `gemm_f32` dispatched to a blocked AVX-512 kernel for 12 or more rows. The final branch keeps the dispatch of those two functions as on `main` and gives the blocked kernel its own entry points, which only MinerU calls, so the audio models run the kernels of `main`; this comparison shows that the blocked kernel would not change their transcripts either (the speed run for using it is a follow-up).
-- **Scope:** Cohere Transcribe 2.0 (Q8_0) and Parakeet Ultra (Q8_0), the same 60 FLEURS clips as `2026-12-08-audio-phase2-wer-xrt.md` (30 DE, 30 EN), language given, word times on, CPU, 8 threads. One build of `origin/main` and one build of the branch, both Release.
+- **Decision served:** `cpu/ops` is shared with the audio models, and the audio ops moved from `models/audio/ops` into the new `tona_cpu_ops` library. The change may go in only if the audio models run the same kernels with the same compile flags and produce the same output as on `main`. The blocked AVX-512 kernel is reached only through its own entry points, which only MinerU calls.
+- **Scope:** Cohere Transcribe 2.0 (Q8_0) and Parakeet Ultra (Q8_0), the same 60 FLEURS clips as `2026-12-08-audio-phase2-wer-xrt.md` (30 DE, 30 EN), language given, word times on, CPU, 8 threads. One Release build of `main` (a897847f) and one of the branch head, same compiler and settings. Also the compile lines of the six moved sources (`gemm_f16`, `gemm_q8`, `gemm_q8_avx512`, `conv`, `attn`, `norm_act`) in both builds, taken from the build system's command list.
 - **Expectation:** transcript, language, segment text and times, and word text and times are byte-identical in all 4 model/language runs. Any difference fails the check. No timings are recorded.
 - **Active tooling:** a scratch program that prints transcript, segments and words per clip; `cmp` on the output files.
 
@@ -18,7 +18,9 @@ Date: 2026-12-21
 | `parakeet-ultra` Q8_0 | DE | 30 | 695 | 29,116 | yes |
 | `parakeet-ultra` Q8_0 | EN | 30 | 720 | 27,237 | yes |
 
-All 120 transcripts (with segments and word times) are identical byte for byte. The audio models run Q8_0 weights through the integer kernels and F16 and F32 weights through the 4-column dot kernels; the blocked kernel reproduces the arithmetic of the old one per output (8 partial-sum lanes, fixed horizontal sum, same tail rounding), which `test_gemm_dot` checks bitwise against the old kernels.
+All 120 transcripts (with segments and word times) are identical byte for byte, `main` against the final branch head.
+
+Compile lines of the six moved sources, `main` against the branch: identical except for the source path and one added definition, `-DTONA_CPU_OPS_DOT_AVX512`. That definition is read only by `gemm_blocked.cpp` and `exp_f32.cpp`, none of the six. Optimization, architecture and `-ffp-contract` flags are the same.
 
 ## Ceiling arithmetic for the MinerU vision path (layout request of 1036x1036 pixels)
 
