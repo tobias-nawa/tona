@@ -427,6 +427,7 @@
             <button class="filter-pill" type="button" data-search-kind="note" aria-pressed="false" data-i18n="nav.notes">Notes</button>
             <button class="filter-pill" type="button" data-search-kind="document" aria-pressed="false" data-i18n="nav.documents">Documents</button>
             <button class="filter-pill" type="button" data-search-kind="source" aria-pressed="false" data-i18n="nav.sources">Sources</button>
+            <button class="filter-pill" type="button" data-search-kind="todo" aria-pressed="false" data-i18n="nav.todos">Todos</button>
           </div>
           <p id="search-notice" class="notice" role="alert" hidden></p>
           <div id="search-results" class="results" aria-live="polite">
@@ -1722,7 +1723,8 @@
   <div id="backup-restore-done" class="backup-restore-done" role="status" hidden>
     <p id="backup-restore-done-files"></p>
     <p><span data-i18n="backup.done_safety_prefix">Safety copy:</span> <code id="backup-restore-done-safety"></code></p>
-    <p><span data-i18n="backup.done_restart_prefix">Restart</span> <code>tona-app</code> <span data-i18n="backup.done_restart_suffix">to load the restored workspace.</span></p>
+    <p id="backup-restore-done-live" data-i18n="backup.done_reload" hidden>The restored workspace is loaded. This page reloads when you close this dialog.</p>
+    <p id="backup-restore-done-restart" hidden><span data-i18n="backup.done_restart_prefix">Restart</span> <code>tona-app</code> <span data-i18n="backup.done_restart_suffix">to load the restored workspace.</span></p>
   </div>
   <div class="btns">
     <button class="ghost" type="button" id="backup-restore-cancel" data-i18n="common.close">Close</button>
