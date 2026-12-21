@@ -128,13 +128,13 @@ void test_sampler() {
     check(Sampler(s, {}).next(logits) == 1, "top_k = 1 is greedy at any temperature");
     s.top_k = 0;
     s.seed = 7;
-    int a = -1, b = -2;
+    uint64_t a = 1, b = 2;  // unsigned: 20 draws of base 4 overflow an int, which the sanitizer job refuses
     for (int run = 0; run < 2; ++run) {
         Sampler r(s, {});
-        int last = 0;
+        uint64_t last = 0;
         for (int i = 0; i < 20; ++i) {
             logits = {1.0f, 2.0f, 3.0f, 2.5f};
-            last = last * 4 + r.next(logits);
+            last = last * 4 + static_cast<uint64_t>(r.next(logits));
         }
         (run == 0 ? a : b) = last;
     }

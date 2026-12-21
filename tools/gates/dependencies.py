@@ -10,6 +10,9 @@ Every dependency of the build, the tests, the gates and the CI is checked at its
   `additional_dependencies` entry is `name==version` or `module@vX.Y.Z`;
 - GitHub Actions: `uses:` pinned to a full 40-hex commit SHA (a Docker image to a `sha256:` digest);
 - CMake `FetchContent_Declare` / `ExternalProject_Add`: `GIT_TAG` a full commit SHA, or `URL_HASH`;
+- CMake test targets: `tona_unit_test` and `add_executable` are not placed inside an `if(EXISTS <file>)` (CI has no
+  model files, so such a target is never compiled or linted); the exception is a file the block links. Build the target
+  always and let the test skip with `SKIP_RETURN_CODE 77`;
 - `toolchain/models.toml`: `revision` a full commit SHA, `sha256` of 64 hex digits per file, and a `license` text
   (entries that say UNPUBLISHED are refused by the downloader and skipped here);
 - `toolchain/go.toml`: a Go version, a SHA-256 of 64 hex digits per archive of that version, a `license`, and every
