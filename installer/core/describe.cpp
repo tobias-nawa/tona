@@ -30,25 +30,16 @@ std::string basis_text(offer::Basis b) { return offer::basis_word(b); }
 
 namespace {
 
+// Measured is the normal case and needs no mark; any other basis says where the statement comes from
+std::string basis_note(offer::Basis b) {
+    return b == offer::Basis::Measured ? std::string{} : std::format(" ({})", offer::basis_word(b));
+}
+
 // "58-78" as the screens write it: with an en dash
 std::string dashed(const Range& r) {
     std::string t = range_text(r);
     t.replace(t.find('-'), 1, "–");
     return t;
-}
-
-const char* input_label(const std::string& key) {
-    if (key == "gpu-bandwidth") return "GPU memory";
-    if (key == "gpu-size") return "GPU compute units";
-    if (key == "ram-bandwidth") return "RAM";
-    if (key == "drive-speed") return "Drive";
-    if (key == "gpu-experts") return "Experts in GPU memory";
-    if (key == "ram-experts") return "RAM for experts";
-    return "?";
-}
-
-const char* input_unit(const std::string& key) {
-    return key == "gpu-size" ? "" : key == "gpu-experts" || key == "ram-experts" ? "GB" : "GB/s";
 }
 
 const char* unknown_label(const std::string& key) {
@@ -63,6 +54,14 @@ const char* unknown_label(const std::string& key) {
 std::string speed_text(const Estimate& e) {
     if (e.decode.hi <= 0) return "unknown";
     return std::format("{} {}", dashed(e.decode), "tok/s");
+}
+
+std::string hour_text(double xrt) {
+    if (xrt <= 0.0) return "–";
+    const double min = 60.0 / xrt;
+    const double step = min < 10.0 ? 0.5 : 1.0;
+    const double r = std::round(min / step) * step;
+    return r == std::floor(r) ? std::format("~{:.0f} min", r) : std::format("~{:.1f} min", r);
 }
 
 std::string speed_footer(bool mac) {
@@ -106,27 +105,22 @@ std::string speed_plain(const Estimate& e) {
 }
 
 std::vector<std::string> speed_detail_lines(const Estimate& e) {
+    // Plain words for what a person feels: how fast the model writes and how fast it reads a prompt. What the number
+    // was built from (inputs, anchor machine, error margin) is in the plan of `tona setup --print`, not on this page.
     if (e.decode.hi <= 0) {
-        std::vector<std::string> out = {std::string("Speed: unknown")};
-        if (!e.unknown.empty()) out.push_back(std::string("Not found: ") + unknown_label(e.unknown.front()));
+        std::vector<std::string> out = {"Writing speed: not known for this machine"};
+        if (!e.unknown.empty())
+            out.push_back(std::string("Tona could not read the ") + unknown_label(e.unknown.front()) + ".");
         return out;
     }
-    const char* tps = "tok/s";
     std::vector<std::string> out = {
-        std::format("{} {} {} {} {}", "Decode", dashed(e.decode), tps, "at", context_label(e.context_tokens)),
-        std::format("{} {} {}", "Prefill", e.prefill.hi > 0 ? dashed(e.prefill) : "?", tps),
-        std::format("{} ±{:.0f} %", "Range", e.width * 100)};
-    std::string used;
-    for (const auto& [key, value] : e.inputs)
-        used += std::format("{}{} {:.{}f}{}{}", used.empty() ? "" : " · ", input_label(key), value,
-                            value < 10 && key != "gpu-size" ? 1 : 0, *input_unit(key) ? " " : "", input_unit(key));
-    out.push_back(std::string("Inputs: ") + used);
+        std::format("Writing speed: {} tok/s at {} context", dashed(e.decode), context_label(e.context_tokens)),
+        std::format("Reading speed: {} tok/s", e.prefill.hi > 0 ? dashed(e.prefill) : "?")};
     if (!e.unknown.empty()) {
         std::string names;
         for (const std::string& k : e.unknown) names += (names.empty() ? "" : ", ") + std::string(unknown_label(k));
-        out.push_back(std::string("Not found (wider range): ") + names);
+        out.push_back("Rough estimate: Tona could not read the " + names + " of this machine.");
     }
-    out.push_back(std::string("Anchor: measured on ") + e.anchor);
     return out;
 }
 
@@ -162,15 +156,15 @@ std::vector<std::string> detail_lines(const offer::ModelCard& c) {
     out.reserve(offer::languages().size() + 1);
     for (std::string& line : licence_lines({c.license.name, c.license.url, c.license.licence_note}))
         out.push_back(std::move(line));
-    if (!c.license.verified) out.emplace_back("The licence text is not checked yet.");
+    if (!c.license.verified) out.emplace_back("The license text is not checked yet.");
     for (const offer::Language& l : offer::languages())
         if (const offer::LanguageVerdict* v = c.verdict(l.id); v && v->level != offer::Level::Open)
-            out.push_back(std::format("{}: {} [{}]", l.label, v->detail, basis_text(v->basis)));
+            out.push_back(std::format("{}: {}{}", l.label, v->detail, basis_note(v->basis)));
     // the sentences behind the keywords of the list, with their basis
     for (const offer::Remark& r : c.strengths)
-        out.push_back(std::format("{} {} [{}]", "Strong:", r.text, basis_text(r.basis)));
+        out.push_back(std::format("{} {}{}", "Strong:", r.text, basis_note(r.basis)));
     for (const offer::Remark& r : c.weaknesses)
-        out.push_back(std::format("{} {} [{}]", "Weak:", r.text, basis_text(r.basis)));
+        out.push_back(std::format("{} {}{}", "Weak:", r.text, basis_note(r.basis)));
     return out;
 }
 
