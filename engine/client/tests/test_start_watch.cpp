@@ -5,11 +5,15 @@
 #ifndef _WIN32
 #include <unistd.h>
 
+#include <atomic>
 #include <cstdlib>
+#include <thread>
 
 #include "base/json_safe.h"
+#include "client/background.h"
 #include "client/commands/service_cmd.h"
 #include "client/tests/client_testkit.h"
+#include "core/sys.h"
 
 using namespace tona::client;
 using namespace tona::test;
@@ -143,8 +147,37 @@ void test_start_that_does_not_answer_yet_is_loading() {
 
 }  // namespace
 
+// A live server that rewrites its pid file (truncate, then write the pid) is never seen as gone, however often and
+// however exactly the watch looks: the empty moment and the written moment must come from one read
+void test_a_pid_file_that_is_rewritten_never_looks_gone() {
+    Rig rig("start-watch-rewrite");
+    const Env env = rig.background_env("#!/bin/sh\nsleep 30\ntrue\n");
+    const uint32_t pid = tona::install::spawn_detached({env.launcher()}, {}, env.server_log());
+    EXPECT(pid != 0);
+    if (!pid) return;
+    // Until the new process has run exec it still has the name of this test
+    for (int i = 0; i < 500 && !is_our_process_name(tona::install::process_name(pid)); i++)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    std::atomic<bool> stop = false;
+    std::thread writer([&] {
+        while (!stop) {
+            std::ofstream(env.server_pid()).close();  // truncated, empty
+            std::ofstream(env.server_pid()) << pid << "\n";
+        }
+    });
+    int gone = 0;
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(700);
+    while (std::chrono::steady_clock::now() < until)
+        if (server_pid_state(env, std::chrono::milliseconds(5000)) == PidState::Gone) gone++;
+    stop = true;
+    writer.join();
+    tona::install::terminate_process(pid, 2000);
+    EXPECT(gone == 0);
+}
+
 int main() {
     return run("start_watch", [] {
+        test_a_pid_file_that_is_rewritten_never_looks_gone();
         test_start_that_ends_is_reported_as_failed();
         test_start_that_ends_after_a_half_written_pid_file_reports_the_error();
         test_start_with_a_load_error_is_failed();
