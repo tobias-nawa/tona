@@ -11,7 +11,8 @@ You chose  Spoken: English  ·  Coding: Python
   [x] Cohere Transcribe 2.0                               Recommended    2.4 GB             ~3.5 min
   [ ] Moondream Parakeet Ultra                                           0.7 GB               ~1 min
   [x] Speaker labels (Nemotron 3 Diarization)                            0.1 GB
-
+      Read scanned documents                                           Download         1 page takes
+  [x] MinerU 2.5 Pro 1.2B                                 Recommended    1.9 GB                    –
 
 
 
@@ -34,7 +35,6 @@ Tona coding test: Python 89% · TypeScript 90% · JavaScript 65% · Rust 90% · 
 
 
 
-
-Download: 14.4 GB (3 models)  ·  500.0 GB free
+Download: 16.2 GB (4 models)  ·  500.0 GB free
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Enter install  Space tick  o options  w steps  i details  ? help  q quit

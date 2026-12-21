@@ -1,16 +1,31 @@
 Set up tona                                                                                            tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-You chose  Spoken: English
+Options (defaults pre-selected, Esc to return)
 
-      Coding                                                           Download                Speed
-▸ [x] Inkling 2 Mini                                      Recommended   11.9 GB            ~74 tok/s
-  [ ] Ornith 1.5 35B                                                    21.7 GB           ~126 tok/s
-  [ ] Qwen4 35B                                                         34.9 GB            ~95 tok/s
-  [ ] Qwen3.8 Flash Next Coder                                          62.5 GB            ~96 tok/s
-      Audio to text                                                    Download   1 h of audio takes
-  [x] Cohere Transcribe 2.0                               Recommended    2.4 GB             ~3.5 min
-  [ ] Moondream Parakeet Ultra                                           0.7 GB               ~1 min
-  [x] Speaker labels (Nemotron 3 Diarization)                            0.1 GB
+  Context per agent   (•) auto  ( ) 64K  ( ) 128K  ( ) 256K
+  Room                ( ) work first  (•) balanced  ( ) tona first
+▸ Directory           ~/root/models_
+                      install folder ~/root (--install-dir)
+  Start at login      [ ] off  background service
+  Unload when idle    [x] on  frees VRAM after idle
+  Server access       (•) This PC (127.0.0.1)  ( ) Network / LAN (0.0.0.0)
+  Port                8662  free
+  API key             [x] on  saved in ~/.config/tona/api-key
+
+Where the downloaded models go (--models-dir). Enter changes the folder. The
+install folder is set with --install-dir.
+Press e for more engine tuning (RAM, VRAM, drafter, effort).
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -22,19 +37,4 @@ You chose  Spoken: English
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Inkling 2 Mini · Thinking Machines Lab · Apache-2.0
-Tona coding test: Python 89% · TypeScript 90% · JavaScript 65% · Rust 90% · C# 90% · Go 80%
-
-
-
-
-
-
-
-
-
-
-
-Download: 14.4 GB (3 models)  ·  500.0 GB free
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Enter install  Space tick  o options  w steps  i details  ? help  q quit
+type the folder  Enter check and set  Esc cancel

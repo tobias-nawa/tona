@@ -2,7 +2,8 @@ Tona is ready
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 ✓ Model Inkling 2 Mini · server not started yet
-Also downloaded: Cohere Transcribe 2.0, Nemotron 3 Diarization
+Inkling 2 Mini starts with the server. Also downloaded: MinerU 2.5 Pro 1.2B,
+Cohere Transcribe 2.0, Nemotron 3 Diarization
 
 What next
 ✓ added to PATH in ~/.zshrc, open a new terminal
@@ -15,7 +16,6 @@ No coding agent found (Claude Code, OpenCode, Junie, Pi). Install one first:
 https://github.com/tobias-nawa/tona/blob/main/docs/use/client.md#coding-agents
 OpenAI API  http://127.0.0.1:PORT/v1   Anthropic  http://127.0.0.1:PORT
 API key     tona••••••••cdef   [k] reveal
-
 
 
 

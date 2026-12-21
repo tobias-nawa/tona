@@ -1,7 +1,7 @@
 tona setup                                                                 1 / 2
 ────────────────────────────────────────────────────────────────────────────────
 Set up tona
-✓ Apple M1 Max · 60 GB unified
+✓ Apple M1 Max · 32 GB unified
 
 Spoken languages
 ▸ [x] English   [ ] Deutsch   [ ] Français   [ ] Español   [ ] Italiano   + More
