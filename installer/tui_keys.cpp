@@ -39,7 +39,7 @@ enum KeyLine {
     kPolicyLoading,
     kReviewDoneNoKey,  // no API key row on the page, so no [k]
     kPlan,
-    kNoSpaceNone,  // nothing fits: no choice to move to or take
+    kNoSpaceNone,    // nothing fits: no choice to move to or take
     kOptionsFolder,  // Options, cursor on the models folder
     kFolderEdit      // Options, the folder is being typed
 };

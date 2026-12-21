@@ -1,4 +1,5 @@
 {
+  "version": 1,
   "description": "Join of a table that continues on the next page. Input: two pages of blocks in the shape of POST /v1/ocr (bbox as fractions of the page). Expected: whether the second table joined the first, the rows (cell texts) of the table that ends the first page, and the block types left on the second page. Checked by app/internal/documents/ocr_table_join_test.go and engine/client/tests/test_client_ocr_join.cpp.",
   "cases": [
     {

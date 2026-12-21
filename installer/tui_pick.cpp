@@ -97,6 +97,27 @@ std::vector<std::vector<Seg>> wrap_segs(const std::vector<Seg>& segs, int width)
     return lines;
 }
 
+// The test line of a model: the measured line of a document reader, else the share per language test
+std::vector<Seg> test_segs(const PickRow& r) {
+    std::vector<Seg> segs = {{std::format("Tona {} test: ", r.task), Role::Dim}};
+    // A document reader has one test for all languages: the card's measured line says it
+    const auto measured = std::ranges::find_if(
+        r.card->strengths, [](const offer::Remark& m) { return m.basis == offer::Basis::Measured; });
+    if (r.task == "documents" && measured != r.card->strengths.end())
+        segs.push_back({measured->brief.empty() ? measured->text : measured->brief, Role::Plain});
+    else if (r.ranked->tests.empty())
+        segs.push_back({"not tested yet", Role::Dim});
+    for (size_t i = 0; i < r.ranked->tests.size(); ++i) {
+        const LangTest& t = r.ranked->tests[i];
+        // The mark carries the meaning without color
+        segs.push_back({std::format("{} {}%{}", t.label, t.pct, t.far ? " ✗" : ""), t.far      ? Role::Bad
+                                                                                    : t.chosen ? Role::Ok
+                                                                                               : Role::Dim});
+        if (i + 1 < r.ranked->tests.size()) segs.push_back({" · ", Role::Dim});
+    }
+    return segs;
+}
+
 }  // namespace
 
 PickPage Wizard::pick_page() const {
@@ -204,22 +225,7 @@ Elements Wizard::pick_detail(const PickRow& r, int width) const {
         return out;
     }
     if (r.ranked->recommended) out.push_back(ui::dim(ui::fit(recommendation_reason(*r.ranked), std::max(10, width))));
-    std::vector<Seg> segs = {{std::format("Tona {} test: ", r.task), Role::Dim}};
-    // A document reader has one test for all languages: the card's measured line says it
-    const auto measured = std::ranges::find_if(
-        r.card->strengths, [](const offer::Remark& m) { return m.basis == offer::Basis::Measured; });
-    if (r.task == "documents" && measured != r.card->strengths.end())
-        segs.push_back({measured->brief.empty() ? measured->text : measured->brief, Role::Plain});
-    else if (r.ranked->tests.empty())
-        segs.push_back({"not tested yet", Role::Dim});
-    for (size_t i = 0; i < r.ranked->tests.size(); ++i) {
-        const LangTest& t = r.ranked->tests[i];
-        // The mark carries the meaning without color
-        segs.push_back({std::format("{} {}%{}", t.label, t.pct, t.far ? " ✗" : ""), t.far      ? Role::Bad
-                                                                                    : t.chosen ? Role::Ok
-                                                                                               : Role::Dim});
-        if (i + 1 < r.ranked->tests.size()) segs.push_back({" · ", Role::Dim});
-    }
+    const std::vector<Seg> segs = test_segs(r);
     for (const std::vector<Seg>& line : wrap_segs(segs, width))
         if (static_cast<int>(out.size()) < kDetailRows) out.push_back(line_of(line));
     return out;

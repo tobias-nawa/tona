@@ -65,4 +65,7 @@ def test_go_sh_unpacks_the_windows_archive_with_the_tar_of_windows(tmp_path):
 
 
 def test_go_sh_falls_back_to_powershell_without_the_tar_of_windows(tmp_path):
-    assert _unpack_with(tmp_path, with_bsdtar=False).startswith("powershell -NoProfile -Command Expand-Archive")
+    calls = _unpack_with(tmp_path, with_bsdtar=False)
+    # .NET ZipFile needs no console, which a detached session lacks (Expand-Archive draws a progress bar)
+    assert calls.startswith("powershell -NoProfile -NonInteractive -Command")
+    assert "ZipFile]::ExtractToDirectory" in calls and "Expand-Archive" not in calls
