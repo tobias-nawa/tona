@@ -20,8 +20,7 @@ namespace tona::client {
 enum class Kind { Choice, Number, Toggle };
 
 struct SettingSpec {
-    std::string key;    // as in `tona config set <key>`
-    std::string group;  // text key of the group on the Settings page
+    std::string key;  // as in `tona config set <key>`
     Kind kind = Kind::Choice;
     std::vector<std::string> choices;   // Choice: the allowed values
     double min = 0, max = 0, step = 0;  // Number
@@ -36,6 +35,13 @@ bool typed_number(const SettingSpec& spec);
 const std::vector<SettingSpec>& setting_specs();
 const SettingSpec* find_setting(const std::string& key);
 
+// What "automatic" means for the two memory limits: main memory from the room (use and priority), graphics memory from
+// the backend module's proposal, the same plan key z uses. Not known without hardware detection (tests, remote).
+struct AutoPlan {
+    double ram_gb = 0, vram_gb = 0;
+    bool known = false;
+};
+
 // Settings and the client's own extra keys, as read from tona.conf
 struct Config {
     install::Settings s;
@@ -43,6 +49,8 @@ struct Config {
     // Sets the context of "auto" after agents, context or the RAM limit changed (the backend module's plan); empty:
     // the context stays as it is
     std::function<void(install::Settings&)> resolve;
+    // The values the room and the hardware plan for the machine ("automatic"); empty function: unknown
+    std::function<AutoPlan(const install::Settings& current, double own_vram_bytes)> planner;
     // Refuses a value this machine cannot have (graphics memory above the card); returns the reason, empty when fine.
     // Empty function: no check (tests, remote)
     std::function<std::string(const std::string& key, double value)> limit_check;
@@ -55,6 +63,9 @@ struct Config {
 // A resolver for this machine: detects the hardware once, on the first call, and uses its backend module
 std::function<void(install::Settings&)> local_resolver(const Env& env, std::string initial_use = {},
                                                        std::string initial_priority = {});
+
+// The plan for this machine: detects the hardware once, on the first call, and remembers the answer per room
+std::function<AutoPlan(const install::Settings&, double)> local_planner(const Env& env);
 
 // The check of this machine's limits: detects the hardware once, on the first call
 std::function<std::string(const std::string&, double)> local_limit_check(const Env& env);
@@ -79,6 +90,23 @@ Recommendation recommend_settings(const install::Hardware& hw, const install::Mo
 Config with_recommendation(const Config& c, const Recommendation& rec);
 // The keys the recommendation sets, in the order the page lists them
 const std::vector<std::string>& recommendation_keys();
+
+// The three answers of "Room for Tona" and the stored use/priority pair each stands for: My programs first = desktop
+// and work, Balanced = desktop and balanced, Tona first = server and tona. Any other pair (set with `tona config set`)
+// is Custom.
+enum class Room { Work, Balanced, Tona, Custom };
+Room room_of(const Config& c);
+// room_of, with Custom replaced by the nearest answer (by priority), for the page to mark
+Room closest_room(const Config& c);
+// Sets use and priority to the pair of the answer; returns an error text, empty on success
+std::string set_room(Config& c, Room room);
+
+// The plan of this config (use, priority) for the machine, with the model's own graphics memory counted as free
+AutoPlan auto_plan(const Config& c, double own_vram_bytes);
+// True when the stored limit ("ram_gb" or "vram_gb") is the planned one: the installer's rule for ram_custom_
+bool is_automatic(const Config& c, const AutoPlan& plan, const std::string& key);
+// Sets the limit to the planned value; nothing when the plan is unknown
+std::string set_automatic(Config& c, const AutoPlan& plan, const std::string& key);
 
 Config load_config(const Env& env);
 // Writes the settings changed since the load (installer code for Settings, the extras as lines) into the file as it is

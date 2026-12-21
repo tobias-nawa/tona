@@ -269,6 +269,7 @@ void Center::tick() {
     drain_posted();
     refresh_update();
     refresh_loaded();
+    restart_when_idle();
     ui_.show_log = show_log_;
     ui_.log_source = log_source(env_);
 }

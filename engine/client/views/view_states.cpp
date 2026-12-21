@@ -205,7 +205,7 @@ Lines view_help(const UiState& s, int) {
         row("f t m", tr("help_filters")), row("/ s", tr("help_list"));
     } else {
         row2("↑↓", tr("k_row"), "←→", tr("k_change"), 28);
-        row2("Tab", tr("k_group"), "s", tr("k_save"), 28);
+        row2("Enter", tr("k_choose"), "s", tr("k_save"), 28);
         row2("z", tr("k_recommended"), "r", tr("help_restart") + asks, 28);
         row2("w", tr("k_switch"), "0-9", tr("k_type_number"), 28);
     }

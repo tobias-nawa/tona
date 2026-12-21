@@ -108,7 +108,7 @@ std::string api_key_display(const UiState& s) {
     if (s.api_key.empty()) return "(not set)";
     if (s.show_api_key) return s.api_key + "  [v] hide";
     const std::string masked =
-        s.api_key.size() <= 8 ? "****" : s.api_key.substr(0, 4) + "..." + s.api_key.substr(s.api_key.size() - 4);
+        s.api_key.size() <= 8 ? "****" : s.api_key.substr(0, 4) + "…" + s.api_key.substr(s.api_key.size() - 4);
     return masked + "  [v] show";
 }
 
@@ -163,20 +163,74 @@ bool nothing_installed(const UiState& s) {
                         [](const install::ModelInfo& m) { return m.kind == "model" && m.present; });
 }
 
-std::vector<std::string> setting_groups() {
-    std::vector<std::string> groups;
-    for (const SettingSpec& spec : setting_specs())
-        if (std::find(groups.begin(), groups.end(), spec.group) == groups.end()) groups.push_back(spec.group);
-    return groups;
-}
-
-std::vector<const SettingSpec*> group_rows(size_t group) {
-    const std::vector<std::string> groups = setting_groups();
-    std::vector<const SettingSpec*> rows;
-    for (const SettingSpec& spec : setting_specs())
-        if (group < groups.size() && spec.group == groups[group]) rows.push_back(&spec);
+std::vector<SettingsRow> settings_rows(const SettingsForm& f) {
+    std::vector<SettingsRow> rows = {SettingsRow::RoomWork, SettingsRow::RoomBalanced, SettingsRow::RoomTona,
+                                     SettingsRow::Close,    SettingsRow::OnlyKey,      SettingsRow::Advanced};
+    if (f.advanced)
+        for (SettingsRow r : {SettingsRow::Memory, SettingsRow::Graphics, SettingsRow::Context, SettingsRow::Thinking,
+                              SettingsRow::SavedChats, SettingsRow::Port, SettingsRow::KeepAwake})
+            rows.push_back(r);
     return rows;
 }
+
+std::string settings_key(SettingsRow row) {
+    switch (row) {
+        case SettingsRow::Close:
+            return "close";
+        case SettingsRow::OnlyKey:
+            return "api_key";
+        case SettingsRow::Memory:
+            return "ram_gb";
+        case SettingsRow::Graphics:
+            return "vram_gb";
+        case SettingsRow::Context:
+            return "context";
+        case SettingsRow::Thinking:
+            return "effort";
+        case SettingsRow::SavedChats:
+            return "prompt_cache_gb";
+        case SettingsRow::Port:
+            return "port";
+        case SettingsRow::KeepAwake:
+            return "clock_hold";
+        default:
+            return "";
+    }
+}
+
+SettingsRow settings_focus(const UiState& s) {
+    const std::vector<SettingsRow> rows = settings_rows(s.settings);
+    return rows[std::min(s.settings.row, rows.size() - 1)];
+}
+
+bool settings_enter_acts(const UiState& s) {
+    const SettingsRow row = settings_focus(s);
+    switch (row) {
+        case SettingsRow::RoomWork:
+            return room_of(s.config) != Room::Work;
+        case SettingsRow::RoomBalanced:
+            return room_of(s.config) != Room::Balanced;
+        case SettingsRow::RoomTona:
+            return room_of(s.config) != Room::Tona;
+        case SettingsRow::Memory:
+        case SettingsRow::Graphics: {
+            const AutoPlan plan = auto_plan(s.config, own_vram_bytes(s));
+            return plan.known && !is_automatic(s.config, plan, settings_key(row));
+        }
+        case SettingsRow::Context:
+            return get_value(s.config, "context") != "auto";
+        default:
+            return true;
+    }
+}
+
+bool restart_due(const UiState& s) {
+    if (s.settings.saved != SettingsForm::Saved::Waiting || !s.local) return false;
+    if (!s.server.up || s.server.loading() || restarting(s) || !s.job.empty()) return false;
+    return s.server.running.empty() && s.server.queue == 0;
+}
+
+double own_vram_bytes(const UiState& s) { return s.server.up && s.server.ready ? s.server.mem.tona_gpu : 0; }
 
 std::string last_start_error(const UiState& s) {
     for (const Check& c : s.checks)

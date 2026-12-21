@@ -141,10 +141,9 @@ void test_settings_page() {
     lines = render(s);
     expect_fits(lines, 80, 24);
     t = plain(lines);
-    EXPECT(has(t, "Memory, priority") && has(t, "(•) I work on it") && has(t, "( ) server"));
-    EXPECT(has(t, "When it is tight") && has(t, "◀ 40 GB ▶"));
-    EXPECT(has(t, "Applies after a restart. Now: key r, asks first."));
-    EXPECT(has(t, "tona config set use desktop"));
+    EXPECT(has(t, "Room for Tona") && has(t, "(•) Balanced") && has(t, "( ) Tona first"));
+    EXPECT(has(t, "Tona may use 40 GB memory"));
+    EXPECT(has(t, "▸ Advanced") && !has(t, "Memory limit"));
     s.settings.dirty = true;
     EXPECT(has(plain(render(s)), "not saved (key s)"));
     dump("settings", lines);
@@ -429,17 +428,14 @@ void test_direct_api_in_settings_access() {
     s.api_url = "http://127.0.0.1:8662";
     s.api_key = "abcd11112222wxyz";
     s.config.s.api_key = true;
-    EXPECT(!has(plain(render(s)), "Direct API"));  // only the group Access lists it
-    s.settings.group = 2;
-    EXPECT(setting_groups()[2] == "group_access");
     const std::string masked = plain(render(s));
-    EXPECT(has(masked, "Direct API") && has(masked, "OpenAI") && has(masked, "http://127.0.0.1:8662/v1") &&
-           has(masked, "Anthropic") && has(masked, "abcd...wxyz  [v] show") && !has(masked, "abcd11112222wxyz"));
+    EXPECT(has(masked, "Connect other programs") && has(masked, "http://127.0.0.1:8662") &&
+           has(masked, "OpenAI: add /v1") && has(masked, "abcd…wxyz  [v] show") && !has(masked, "abcd11112222wxyz"));
     handle_key(s, {KeyCode::Char, 'v'});
     EXPECT(s.show_api_key && has(plain(render(s)), "abcd11112222wxyz  [v] hide"));
     // the toggle hides it again; then the off, empty and short key states
     handle_key(s, {KeyCode::Char, 'v'});
-    EXPECT(!s.show_api_key && has(plain(render(s)), "abcd...wxyz  [v] show"));
+    EXPECT(!s.show_api_key && has(plain(render(s)), "abcd…wxyz  [v] show"));
     s.api_key = "short";
     EXPECT(has(api_key_display(s), "****  [v] show"));
     s.api_key.clear();

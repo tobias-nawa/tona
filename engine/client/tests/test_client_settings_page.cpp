@@ -42,6 +42,7 @@ struct CenterProbe {
     static bool quit(const Center& c) { return c.quit_; }
     static Env env(const Center& c) { return c.current_env(); }
     static void set_server_down(Center& c) { c.server_down_ = 1; }
+    static void restart_when_idle(Center& c) { c.restart_when_idle(); }
     static void refresh_slow(Center& c) { c.refresh_slow(), c.drain_posted(); }
 };
 
@@ -145,13 +146,15 @@ void test_status_line_only_after_a_save() {
     UiState s = test_state("status-decode.json", g_data);
     EXPECT(s.settings.saved == SettingsForm::Saved::Not);
     std::string t = settings_page(s);
-    EXPECT(!has(t, "saved  Applies") && !has(t, "applied") && has(t, "Applies after a restart"));
+    EXPECT(!has(t, "Saved") && !has(t, "Restarted"));
     s.settings.saved = SettingsForm::Saved::Saved;
     t = settings_page(s);
-    EXPECT(has(t, "saved  Applies after a restart"));
+    EXPECT(has(t, "Saved. Applies at the next start."));
+    s.settings.saved = SettingsForm::Saved::Waiting;
+    EXPECT(has(settings_page(s), "Tona restarts when idle"));
     s.settings.saved = SettingsForm::Saved::Applied;
     t = settings_page(s);
-    EXPECT(has(t, "applied") && !has(t, "Applies after") && !has(t, "saved"));
+    EXPECT(has(t, "Restarted.") && !has(t, "Applies at the next"));
     s.settings.dirty = true;
     EXPECT(has(settings_page(s), "not saved (key s)"));
 }
@@ -211,11 +214,9 @@ void test_recommendation_is_shown_before_it_is_filled_in() {
     CenterProbe::apply(c, asked);
     EXPECT(ui.modal == Modal::Confirm && ui.ask == Ask::Recommendation && !ui.settings.dirty);
     const std::string dialog = plain(render(ui));
-    for (const char* label :
-         {"Main memory", "Graphics memory", "Parallel agents", "Context per agent", "Share experts"})
-        EXPECT(has(dialog, label));
+    for (const char* label : {"Memory limit", "Graphics memory", "Longest chat"}) EXPECT(has(dialog, label));
     EXPECT(has(dialog, "→"));
-    EXPECT(has(dialog, "Fill in the recommended settings?") && has(dialog, "Only this page changes"));
+    EXPECT(has(dialog, "Set everything back to automatic?") && has(dialog, "Only this page changes"));
     const Action filled = handle_key(ui, {KeyCode::Enter, 0});
     CenterProbe::apply(c, filled);
     EXPECT(ui.modal == Modal::None && ui.settings.dirty);
@@ -372,6 +373,60 @@ void test_stale_port_note_is_dropped() {
 
 }  // namespace
 
+// #1633: a saved change that needs a restart waits for an idle server, then restarts it; never during a request
+void test_saved_change_restarts_when_idle() {
+    TempDir dir("settings-idle-restart");
+    auto fake = std::make_unique<FakeControl>();
+    FakeControl* control = fake.get();
+    Center c(checkout_on(dir, kOldPort), local_opts(), std::move(fake));
+    UiState& ui = CenterProbe::ui(c);
+    ui.server.up = true, ui.server.ready = true;
+    EXPECT(set_room(ui.config, Room::Tona).empty());
+    ui.settings.dirty = true;
+    CenterProbe::apply(c, {ActionKind::SaveConfig, ""});
+    EXPECT(ui.settings.saved == SettingsForm::Saved::Waiting);
+    EXPECT(tr("set_waiting").contains("restarts when idle"));
+    Conversation active;
+    active.state = "decode";
+    ui.server.running = {active};
+    CenterProbe::restart_when_idle(c);
+    CenterProbe::wait_idle_and_drain(c);
+    EXPECT(control->restarts == 0 && ui.settings.saved == SettingsForm::Saved::Waiting);  // a request runs
+    ui.server.running.clear(), ui.server.queue = 2;
+    CenterProbe::restart_when_idle(c);
+    EXPECT(control->restarts == 0);  // one is queued
+    ui.server.queue = 0;
+    CenterProbe::restart_when_idle(c);
+    CenterProbe::wait_idle_and_drain(c);
+    EXPECT(control->restarts == 1 && ui.settings.saved == SettingsForm::Saved::Applied);
+    CenterProbe::restart_when_idle(c);
+    CenterProbe::wait_idle_and_drain(c);
+    EXPECT(control->restarts == 1);  // nothing waits any more
+}
+
+void test_saved_change_without_need_does_not_restart() {
+    TempDir dir("settings-no-restart");
+    auto fake = std::make_unique<FakeControl>();
+    FakeControl* control = fake.get();
+    Center c(checkout_on(dir, kOldPort), local_opts(), std::move(fake));
+    UiState& ui = CenterProbe::ui(c);
+    ui.server.up = true, ui.server.ready = true;
+    EXPECT(set_value(ui.config, "close", "keep").empty());  // the control center's own choice
+    ui.settings.dirty = true;
+    CenterProbe::apply(c, {ActionKind::SaveConfig, ""});
+    EXPECT(ui.settings.saved == SettingsForm::Saved::Saved);
+    CenterProbe::restart_when_idle(c);
+    CenterProbe::wait_idle_and_drain(c);
+    EXPECT(control->restarts == 0 && ui.settings.saved == SettingsForm::Saved::Saved);
+    // A server that is down takes the change at its start
+    ui.server.up = false, ui.server.ready = false;
+    EXPECT(set_room(ui.config, Room::Work).empty());
+    ui.settings.dirty = true;
+    CenterProbe::apply(c, {ActionKind::SaveConfig, ""});
+    CenterProbe::restart_when_idle(c);
+    EXPECT(control->restarts == 0 && ui.settings.saved == SettingsForm::Saved::Saved);
+}
+
 int main(int argc, char** argv) {
     return run("client_settings_page", [argc, argv] {
         g_data = argc > 1 ? argv[1] : ".";
@@ -379,6 +434,8 @@ int main(int argc, char** argv) {
         test_recommendation_follows_use_and_priority();
         test_status_line_only_after_a_save();
         test_center_saved_and_applied_states();
+        test_saved_change_restarts_when_idle();
+        test_saved_change_without_need_does_not_restart();
         test_recommendation_twice_leaves_nothing_to_save();
         test_recommendation_is_shown_before_it_is_filled_in();
         test_leaving_unsaved_settings_asks_first();

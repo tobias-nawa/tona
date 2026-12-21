@@ -95,7 +95,7 @@ struct CursorPair {
 constexpr CursorPair kCursorPairs[] = {
     {"models/list", "models/list-second", true},
     {"models/mac-list", "models/mac-list-second", true},
-    {"settings/group-1", "settings/group-1-row-2", false},
+    {"settings/page", "settings/room-second", false},
     {"start/down", "start/down-retry", false},
     {"dialogs/close", "dialogs/close-stop-selected", false},
 };

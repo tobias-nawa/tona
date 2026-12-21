@@ -1,0 +1,40 @@
+ tona   1 Start  2 Models  3 Settings                                              ● running · Qwen3.8 Flash Next Coder 
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+  Room for Tona                                                                                                         
+   ( ) My programs first                                                                                                
+   (•) Balanced                                                                                                         
+   ( ) Tona first (a PC just for Tona)                                                                                  
+   Tona may use 46 GB memory and 14.5 GB graphics memory.                                                               
+                                                                                                                        
+  When you close this window                                                                                            
+   (•) Ask  ( ) Keep Tona running  ( ) Stop Tona                                                                        
+                                                                                                                        
+  Connect other programs                                                                                                
+   Address   http://127.0.0.1:8662    OpenAI: add /v1                                                                   
+   API key   abcd…wxyz  [v] show                                                                                        
+   [x] Only programs with the key                                                                                       
+                                                                                                                        
+ ▾ Advanced (all automatic)                                                                                             
+    Memory limit       (•) automatic  ( ) ◂ 46 GB ▸                                                                     
+    Graphics memory    (•) automatic  ( ) ◂ 14.5 GB ▸                                                                   
+    Longest chat       (•) automatic  ( ) 32K  ( ) 64K  ( ) 128K  ( ) 256K                                              
+                       now: 131,072 tokens                                                                              
+    Thinking           ( ) short  (•) medium  ( ) long                                                                  
+    Saved chats        ◂ 16 GB ▸ on disk                                                                                
+    Port               8662                                                                                             
+    [ ] Keep the graphics card awake  (answers start sooner, uses more power)                                           
+    z: all back to automatic                                                                                            
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+ Everything in here is automatic unless you change it. Enter opens.                                                     
+                                                                                                                        
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
+ ↑↓ row  Enter choose  s save  z all automatic  r restart  v key  ? help                                                

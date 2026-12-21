@@ -173,7 +173,7 @@ void test_remote_views() {
     s.api_key.clear();
     EXPECT(api_key_display(s) == "(not set)");
     s.api_key = "abcd11112222wxyz";
-    EXPECT(api_key_display(s) == "abcd...wxyz  [v] show");
+    EXPECT(api_key_display(s) == "abcd…wxyz  [v] show");
 }
 
 // Enter runs the highlighted row of the Close dialog: it is printed there and nowhere else, wherever the cursor is

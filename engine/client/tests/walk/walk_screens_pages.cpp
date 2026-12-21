@@ -72,10 +72,12 @@ UiState audio(const World& w, const std::string& keys = "") {
     return s;
 }
 
-UiState settings(const World& w, size_t group, const std::string& keys = "") {
+UiState settings(const World& w, const std::string& keys = "") {
     UiState s = w.running();
+    // A fixed plan, so the screens read the same on every machine
+    s.config.planner = [](const tona::install::Settings&, double) { return AutoPlan{46, 14.5, true}; };
+    s.config.s.ram_gb = 46, s.config.s.vram_gb = 14.5, s.config.s.ctx_auto = true;
     press(s, "3");
-    for (size_t i = 0; i < group; i++) press(s, kTab);
     press(s, keys);
     return s;
 }
@@ -125,31 +127,51 @@ std::vector<Screen> models_screens() {
 }
 
 std::vector<Screen> settings_screens() {
+    const std::string open =
+        std::string(kDown) + kDown + kDown + kDown + kDown + kDown + kEnter;  // the Advanced header
     std::vector<Screen> out;
-    for (size_t g = 0; g < setting_groups().size(); g++) {
-        out.emplace_back("settings/group-" + std::to_string(g + 1), [g](const World& w) { return settings(w, g); });
-        out.emplace_back("settings/group-" + std::to_string(g + 1) + "-row-2",
-                         [g](const World& w) { return settings(w, g, kDown); });
-    }
-    out.emplace_back("settings/port-typing", [](const World& w) { return settings(w, 2, std::string(kDown) + "86"); });
-    out.emplace_back("settings/changed", [](const World& w) { return settings(w, 0, kRight); });
+    out.emplace_back("settings/page", [](const World& w) { return settings(w); });
+    out.emplace_back("settings/room-second", [](const World& w) { return settings(w, kDown); });
+    out.emplace_back("settings/close", [](const World& w) { return settings(w, std::string(kDown) + kDown + kDown); });
+    out.emplace_back("settings/advanced", [open](const World& w) { return settings(w, open); });
+    out.emplace_back("settings/advanced-memory", [open](const World& w) { return settings(w, open + kDown); });
+    out.emplace_back("settings/advanced-end", [open](const World& w) {
+        std::string downs;
+        for (int i = 0; i < 7; i++) downs += kDown;
+        return settings(w, open + downs);
+    });
+    out.emplace_back("settings/custom-limit", [open](const World& w) { return settings(w, open + kDown + kRight); });
+    out.emplace_back("settings/port-typing", [open](const World& w) {
+        return settings(w, open + kDown + kDown + kDown + kDown + kDown + kDown + "86");
+    });
+    out.emplace_back("settings/custom-room", [](const World& w) {
+        UiState s = settings(w);
+        set_value(s.config, "use", "server");
+        return s;
+    });
+    out.emplace_back("settings/changed", [](const World& w) { return settings(w, kDown + std::string(kEnter)); });
     out.emplace_back("settings/saved", [](const World& w) {
-        UiState s = settings(w, 0, kRight);
+        UiState s = settings(w, kDown + std::string(kEnter));
         s.settings.dirty = false, s.settings.saved = SettingsForm::Saved::Saved, s.message = tr("msg_saved");
         return s;
     });
+    out.emplace_back("settings/waiting", [](const World& w) {  // saved; the restart waits for the server to be idle
+        UiState s = settings(w, kDown + std::string(kEnter));
+        s.settings.dirty = false, s.settings.saved = SettingsForm::Saved::Waiting, s.message = tr("msg_saved");
+        return s;
+    });
     out.emplace_back("settings/applied", [](const World& w) {  // the restart has carried the saved change out
-        UiState s = settings(w, 0, kRight);
+        UiState s = settings(w, kDown + std::string(kEnter));
         s.settings.dirty = false, s.settings.saved = SettingsForm::Saved::Applied;
         return s;
     });
     out.emplace_back("settings/old-config",  // limits of 0 from a config that predates them
-                     [](const World& w) {
-                         UiState s = settings(w, 0);
+                     [open](const World& w) {
+                         UiState s = settings(w, open);
                          s.config.s.ram_gb = 0, s.config.s.vram_gb = 0;
                          return s;
                      });
-    out.emplace_back("settings/key-shown", [](const World& w) { return settings(w, 2, "v"); });
+    out.emplace_back("settings/key-shown", [](const World& w) { return settings(w, "v"); });
     out.emplace_back("settings/remote", [](const World& w) {
         UiState s = w.running();
         s.local = false;
