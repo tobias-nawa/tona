@@ -139,6 +139,8 @@ void merge_by_time_cut(std::vector<AudioWord>& acc, const std::vector<AudioWord>
     }
 }
 
+}  // namespace
+
 std::string join_words_text(const std::vector<AudioWord>& words, bool no_space_language) {
     std::string out;
     for (size_t i = 0; i < words.size(); ++i) {
@@ -147,8 +149,6 @@ std::string join_words_text(const std::vector<AudioWord>& words, bool no_space_l
     }
     return out;
 }
-
-}  // namespace
 
 std::vector<ChunkSpan> plan_energy_chunks(const float* pcm16k, size_t n_samples, const ChunkerConfig& cfg) {
     std::vector<ChunkSpan> spans;

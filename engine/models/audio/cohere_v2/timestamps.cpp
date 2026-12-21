@@ -9,8 +9,9 @@
 #include <utility>
 
 #include "cpu/ops/conv.h"
-#include "cpu/ops/gemm_f16.h"
+#include "cpu/ops/gemm_blocked.h"
 #include "cpu/ops/norm_act.h"
+#include "models/audio/cohere_v2/ctc_logprobs.h"
 
 namespace tona::models::audio::cohere_v2 {
 
@@ -122,38 +123,6 @@ struct FrameSpan {
     int start = 0;
     int end = 0;
 };
-
-struct CtcLogProbs {
-    std::vector<float> blank;
-    std::vector<float> label;
-};
-
-CtcLogProbs compute_ctc_log_probs(const CohereHparams& hp, const CohereWeights& w, const float* ctc_hidden, int t_enc,
-                                  const std::vector<int32_t>& labels, int n_threads) {
-    const int n_cls = hp.ts_ctc_n_classes;
-    const int n_lbl = static_cast<int>(labels.size());
-    std::vector<float> logits(static_cast<size_t>(t_enc) * n_cls);
-    cpu::ops::gemm_f32(cpu::ops::GemmF32Args{ctc_hidden, w.ctc_w, w.ctc_b, logits.data(), t_enc, hp.enc_d_model, n_cls,
-                                             n_threads, false});
-
-    CtcLogProbs lp{std::vector<float>(static_cast<size_t>(t_enc)),
-                   std::vector<float>(static_cast<size_t>(t_enc) * n_lbl)};
-    for (int t = 0; t < t_enc; ++t) {
-        const float* row = logits.data() + static_cast<size_t>(t) * n_cls;
-        float max_v = -std::numeric_limits<float>::infinity();
-        for (int c = 0; c < n_cls; ++c) max_v = std::max(max_v, row[c]);
-        double sum_e = 0.0;
-        for (int c = 0; c < n_cls; ++c) sum_e += std::exp(static_cast<double>(row[c] - max_v));
-        const float lse = max_v + static_cast<float>(std::log(sum_e));
-        lp.blank[static_cast<size_t>(t)] = row[hp.ts_ctc_blank_id] - lse;
-        float* dst = lp.label.data() + static_cast<size_t>(t) * n_lbl;
-        for (int k = 0; k < n_lbl; ++k) {
-            const int32_t lbl = labels[static_cast<size_t>(k)];
-            dst[k] = (lbl >= 0 && lbl < n_cls) ? (row[lbl] - lse) : -20.0f;
-        }
-    }
-    return lp;
-}
 
 std::vector<FrameSpan> extract_label_spans(const std::vector<int>& path, int n_lbl, int t_enc) {
     std::vector<FrameSpan> spans(static_cast<size_t>(n_lbl), {-1, -1});
@@ -281,8 +250,8 @@ BoundaryScores run_boundary_head(const CohereHparams& hp, const CohereWeights& w
     const int sub = hp.ts_subsampling_factor;
 
     std::vector<float> enc_proj(static_cast<size_t>(t_enc) * h);
-    cpu::ops::gemm_f32(cpu::ops::GemmF32Args{bnd_hidden, w.bnd_enc_proj_w, w.bnd_enc_proj_b, enc_proj.data(), t_enc,
-                                             hp.enc_d_model, h, n_threads, false});
+    cpu::ops::gemm_f32_blocked(cpu::ops::GemmF32Args{bnd_hidden, w.bnd_enc_proj_w, w.bnd_enc_proj_b, enc_proj.data(),
+                                                     t_enc, hp.enc_d_model, h, n_threads, false});
 
     std::vector<float> x(static_cast<size_t>(t_mel) * h);
     for (int f = 0; f < t_mel; ++f) {
@@ -311,13 +280,13 @@ BoundaryScores run_boundary_head(const CohereHparams& hp, const CohereWeights& w
                                                   blk.conv_b, buf_conv.data(), t_mel, h, h, hp.ts_boundary_kernel, 1,
                                                   pad, dil, nullptr, n_threads, c_pk});
         cpu::ops::gelu_erf_inplace(buf_conv.data(), buf_conv.size());
-        cpu::ops::gemm_f32(
+        cpu::ops::gemm_f32_blocked(
             cpu::ops::GemmF32Args{buf_conv.data(), blk.pw_w, blk.pw_b, buf_pw.data(), t_mel, h, h, n_threads, false});
         for (size_t i = 0; i < x.size(); ++i) x[i] += buf_pw[i];
     }
 
     std::vector<float> logits(static_cast<size_t>(t_mel) * 2);
-    cpu::ops::gemm_f32(
+    cpu::ops::gemm_f32_blocked(
         cpu::ops::GemmF32Args{x.data(), w.bnd_cls_w, w.bnd_cls_b, logits.data(), t_mel, h, 2, n_threads, false});
 
     BoundaryScores out{std::vector<float>(static_cast<size_t>(t_mel)), std::vector<float>(static_cast<size_t>(t_mel))};

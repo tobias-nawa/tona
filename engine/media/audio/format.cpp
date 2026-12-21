@@ -112,6 +112,7 @@ json format_verbose_json(const TranscriptionResult& result, bool include_words, 
         }
         out["segments"] = std::move(segs);
     }
+    if (!result.notes.empty()) out["notes"] = result.notes;
     if (include_words) {
         json words = json::array();
         for (const Word& w : result.words) {

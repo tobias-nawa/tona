@@ -117,6 +117,8 @@ void dw_conv1d_step(const Conv1dArgs& args, const float* w_k_c, int to) {
 
 }  // namespace
 
+constexpr int kConvOcBlock = 8;
+
 std::vector<float> pack_conv2d_c1_3x3(const float* weight, int c_out) {
     std::vector<float> out(static_cast<size_t>(9) * c_out);
     for (int oc = 0; oc < c_out; ++oc) {
@@ -132,12 +134,20 @@ std::vector<float> pack_dw_conv2d_3x3(const float* weight, int channels) {
 }
 
 std::vector<float> pack_conv1d_okc(const float* weight, int c_out, int c_in, int kernel) {
+    // Blocks of eight output channels as [block][tap][input channel][8], so that one input value meets eight weights in
+    // one vector; the channels after the last full block stay [channel][tap][input channel].
     std::vector<float> out(static_cast<size_t>(c_out) * kernel * c_in);
+    const int blocks = c_out / kConvOcBlock;
+    const size_t per_oc = static_cast<size_t>(kernel) * c_in;
     for (int oc = 0; oc < c_out; ++oc) {
         for (int ic = 0; ic < c_in; ++ic) {
             for (int k = 0; k < kernel; ++k) {
                 const size_t src = (static_cast<size_t>(oc) * c_in + ic) * kernel + k;
-                const size_t dst = (static_cast<size_t>(oc) * kernel + k) * c_in + ic;
+                size_t dst = static_cast<size_t>(oc) * per_oc + static_cast<size_t>(k) * c_in + ic;
+                if (oc < blocks * kConvOcBlock) {
+                    dst = static_cast<size_t>(oc / kConvOcBlock) * kConvOcBlock * per_oc +
+                          (static_cast<size_t>(k) * c_in + ic) * kConvOcBlock + (oc % kConvOcBlock);
+                }
                 out[dst] = weight[src];
             }
         }
@@ -256,20 +266,45 @@ void pw_conv2d_1x1_f32(const Conv2dArgs& args) {
     }
 }
 
-void conv1d_step(const Conv1dArgs& args, const float* w_okc, int to) {
-    float* dst = args.out + static_cast<size_t>(to) * args.c_out;
-    for (int oc = 0; oc < args.c_out; ++oc) {
-        float acc = args.bias ? args.bias[oc] : 0.0f;
-        for (int k = 0; k < args.kernel; ++k) {
-            const int64_t ti =
-                static_cast<int64_t>(to) * args.stride + static_cast<int64_t>(k) * args.dilation - args.pad;
-            if (ti < 0 || ti >= args.t_in) continue;
-            const float* x = args.in + static_cast<size_t>(ti) * args.c_in;
-            const float* w = w_okc + (static_cast<size_t>(oc) * args.kernel + k) * args.c_in;
-            for (int ic = 0; ic < args.c_in; ++ic) acc += x[ic] * w[ic];
+// Output channels computed together: each keeps its own accumulator and adds its terms in the order of the one-channel
+// loop (kernel tap, then input channel), so the result is the same; the eight weights of one input value lie side by
+// side (pack_conv1d_okc), so the eight chains are one vector the compiler can use. The boundary head of the timestamps
+// is a chain of such convolutions.
+void conv1d_block(const Conv1dArgs& args, const float* w_block, int to, int oc) {
+    float acc[kConvOcBlock];
+    for (int j = 0; j < kConvOcBlock; ++j) acc[j] = args.bias ? args.bias[oc + j] : 0.0f;
+    for (int k = 0; k < args.kernel; ++k) {
+        const int64_t ti = static_cast<int64_t>(to) * args.stride + static_cast<int64_t>(k) * args.dilation - args.pad;
+        if (ti < 0 || ti >= args.t_in) continue;
+        const float* x = args.in + static_cast<size_t>(ti) * args.c_in;
+        const float* w = w_block + static_cast<size_t>(k) * args.c_in * kConvOcBlock;
+        for (int ic = 0; ic < args.c_in; ++ic) {
+            for (int j = 0; j < kConvOcBlock; ++j) acc[j] += x[ic] * w[static_cast<size_t>(ic) * kConvOcBlock + j];
         }
-        dst[oc] = acc;
     }
+    float* dst = args.out + static_cast<size_t>(to) * args.c_out + oc;
+    for (int j = 0; j < kConvOcBlock; ++j) dst[j] = acc[j];
+}
+
+void conv1d_channel(const Conv1dArgs& args, const float* w_oc, int to, int oc) {
+    float acc = args.bias ? args.bias[oc] : 0.0f;
+    for (int k = 0; k < args.kernel; ++k) {
+        const int64_t ti = static_cast<int64_t>(to) * args.stride + static_cast<int64_t>(k) * args.dilation - args.pad;
+        if (ti < 0 || ti >= args.t_in) continue;
+        const float* x = args.in + static_cast<size_t>(ti) * args.c_in;
+        const float* w = w_oc + static_cast<size_t>(k) * args.c_in;
+        for (int ic = 0; ic < args.c_in; ++ic) acc += x[ic] * w[ic];
+    }
+    args.out[static_cast<size_t>(to) * args.c_out + oc] = acc;
+}
+
+void conv1d_step(const Conv1dArgs& args, const float* w_packed, int to) {
+    const size_t per_oc = static_cast<size_t>(args.kernel) * args.c_in;
+    int oc = 0;
+    for (; oc + kConvOcBlock <= args.c_out; oc += kConvOcBlock) {
+        conv1d_block(args, w_packed + static_cast<size_t>(oc) * per_oc, to, oc);
+    }
+    for (; oc < args.c_out; ++oc) conv1d_channel(args, w_packed + static_cast<size_t>(oc) * per_oc, to, oc);
 }
 
 void conv1d_f32(const Conv1dArgs& args) {

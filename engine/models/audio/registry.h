@@ -33,6 +33,8 @@ struct AudioTranscript {
     double duration_s = 0.0;
     std::vector<AudioSegment> segments;
     std::vector<AudioWord> words;
+    // Parts of the recording that gave no text (one line each), for the caller to show.
+    std::vector<std::string> notes;
 };
 
 struct AudioSpeakerSpan {

@@ -296,6 +296,11 @@ int run_transcribe(const std::vector<std::string>& args, const Env& env, Io& io)
         *io.err << "tona transcribe: " << extract_error_message(res->body, res->status) << "\n";
         return kExitFailed;
     }
+    // Parts of the recording that gave no text: said on stderr so the text on stdout stays clean.
+    const auto notes = res->headers.equal_range("X-Tona-Note");
+    for (auto it = notes.first; it != notes.second; ++it) {
+        *io.err << "tona transcribe: note: " << top::sanitize_terminal_text(it->second) << "\n";
+    }
     if (!o.out_path.empty()) {
         std::ofstream out(o.out_path, std::ios::binary);
         if (!out) {

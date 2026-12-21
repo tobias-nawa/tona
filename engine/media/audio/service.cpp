@@ -75,6 +75,7 @@ public:
             res.value.text = tr.text;
             res.value.language = tr.language;
             res.value.duration_s = tr.duration_s;
+            res.value.notes = tr.notes;
             for (const auto& w : tr.words) {
                 res.value.words.push_back(Word{w.text, w.start_ms, w.end_ms, ""});
             }
