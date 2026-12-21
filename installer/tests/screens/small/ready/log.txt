@@ -1,9 +1,13 @@
 Tona is ready
 ────────────────────────────────────────────────────────────────────────────────
-release 1.0.0 (sequence 7), 0 MB, signature and manifest verified
-downloaded 0 of 0 MB
-downloaded 0 of 0 MB
-downloaded 0 of 0 MB
+downloaded 26 of 40 MB
+downloaded 28 of 40 MB
+downloaded 30 of 40 MB
+downloaded 32 of 40 MB
+downloaded 34 of 40 MB
+downloaded 36 of 40 MB
+downloaded 38 of 40 MB
+downloaded 40 of 40 MB
 installed version 1.0.0 as ~/root/current
 (test) Command tona in ~/.local/bin
 (test) API key
@@ -15,10 +19,6 @@ fetching DSpark drafter for Inkling 2 Mini, Q8_0 (Unsloth conversion of
 Thinking Machines Lab)
 (test) Settings for the command tona
 (test) Write the service (no autostart: tona start)
-
-
-
-
 
 ────────────────────────────────────────────────────────────────────────────────
 Enter finish  l back

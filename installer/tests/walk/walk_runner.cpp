@@ -50,6 +50,23 @@ std::string replace_all(std::string text, const std::string& from, const std::st
 
 constexpr const char* kRoot = "\x01";
 
+// A line of the model download with the sizes of the real model instead of those of the 60 MB fixture: the first
+// line of a file names its size, each progress line (a line per 10 %) the next tenth of it
+std::string scaled_model_line(const std::string& l, uint64_t real_total, int& tenth) {
+    const std::string full = in::size_text(static_cast<double>(real_total));
+    if (l.starts_with("fetching ")) {
+        tenth = l.contains(", resuming") ? 5 : 0;
+        const size_t open = l.rfind(" (", l.find(')'));
+        const size_t close = l.find(')');
+        if (open == std::string::npos || close == std::string::npos) return l;
+        return l.substr(0, open + 2) + full + l.substr(close);
+    }
+    const size_t colon = l.find(": "), slash = l.rfind(" / ");
+    if (!l.starts_with("  ") || colon == std::string::npos || slash == std::string::npos || slash < colon) return l;
+    const double part = static_cast<double>(real_total) * std::min(tenth++, 10) / 10.0;
+    return l.substr(0, colon + 2) + in::size_text(part) + " / " + full;
+}
+
 }  // namespace
 
 Sandbox::Sandbox() {
@@ -133,7 +150,10 @@ void Rig::settle() {
     // The steps end or wait on the gate: both leave the screen as it stays. The wizard has no signal for it.
     for (int i = 0; i < 2000; i++) {
         const std::string text = wizard_->screen_text();
-        const bool waiting = text.contains("downloading") || text.contains("verifying SHA-256");
+        // a verification follows its finished download on the screen: the first frame must not end the wait
+        const bool waiting = phase_ == in::Phase::Verify
+                                 ? text.contains("verifying SHA-256")
+                                 : text.contains("downloading") || text.contains("verifying SHA-256");
         if (hold_ ? waiting : !text.contains("Setting up Tona")) return;
         // a held run never stops on its own: a stop is a broken test world, reported at once with the screen
         if (hold_ && text.contains("Stopped, see the log")) throw std::runtime_error("the held run stopped:\n" + text);
@@ -205,7 +225,12 @@ int Rig::fetch_small(const std::string& id, const in::LineFn& out, int call, in:
     // the drive has 1 GB free: less than the model and the buffer that stays free
     if (net_ == Net::ModelFull)
         drive_full_ = true, ms.free_bytes = [](const fs::path&) { return int64_t{1'000'000'000}; };
-    const in::FetchOutcome r = in::fetch_model_outcome(e, models.string(), ms, "", out);
+    // the fixture file is 60 MB; the lines name the size of the real model, as the step title does
+    uint64_t real_total = 0;
+    for (const in::ModelFile& f : in::find_entry(id)->files) real_total += f.size;
+    int tenth = 0;
+    const in::LineFn shown = [&](const std::string& l) { out(scaled_model_line(l, real_total, tenth)); };
+    const in::FetchOutcome r = in::fetch_model_outcome(e, models.string(), ms, "", shown);
     kind = {r.kind, r.plain};
     // the licence text comes from the walk's own hub, never from the publisher's page on the internet
     if (r.error.empty())

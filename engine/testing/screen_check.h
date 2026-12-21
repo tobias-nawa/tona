@@ -301,8 +301,11 @@ inline Findings check_no_hard_cut(const Frame& f, const Frame& wide) {
         const auto is_word = [](char c) { return std::isalnum((unsigned char)c) != 0; };
         if (!is_word(row.back())) continue;
         // the last two words: a one-letter word ("tries a") is no stem of its own
+        // and a one-character last word ("2 / 2" in a header) takes a third one: "/ 2" is inside "/ 21.7" elsewhere
         size_t start = row.find_last_of(' ');
+        const bool single = start != std::string::npos && start + 2 == row.size();
         if (start != std::string::npos && start > 0) start = row.find_last_of(' ', start - 1);
+        if (single && start != std::string::npos && start > 0) start = row.find_last_of(' ', start - 1);
         const std::string word = row.substr(start == std::string::npos ? 0 : start + 1);
         for (size_t at = all.find(word); at != std::string::npos; at = all.find(word, at + 1))
             if (at + word.size() < all.size() && is_word(all[at + word.size()])) {
@@ -344,8 +347,11 @@ inline Findings check_no_lost_bracket(const Frame& f, const Frame& wide) {
         if (columns(row) != f.w || row.empty() ||
             std::count(row.begin(), row.end(), '(') <= std::count(row.begin(), row.end(), ')'))
             continue;
+        // and a one-character last word ("2 / 2" in a header) takes a third one: "/ 2" is inside "/ 21.7" elsewhere
         size_t start = row.find_last_of(' ');
+        const bool single = start != std::string::npos && start + 2 == row.size();
         if (start != std::string::npos && start > 0) start = row.find_last_of(' ', start - 1);
+        if (single && start != std::string::npos && start > 0) start = row.find_last_of(' ', start - 1);
         const std::string tail = row.substr(start == std::string::npos ? 0 : start + 1);
         if (all.contains(tail + ")")) out.push_back(where(f, i) + ": closing bracket cut off after \"" + tail + "\"");
     }
