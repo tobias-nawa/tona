@@ -37,9 +37,6 @@
 
 namespace tona::install {
 
-// Position of the Directory row on the Options page (OptRow in tui_room.cpp, which checks it)
-inline constexpr int kFolderRow = 3;
-
 // The lines of the final page "What next" in fixed columns: one row per agent (a missing one says "(not installed)"),
 // then the PATH hint (empty when the command is on PATH)
 std::vector<std::string> what_next_lines(const std::vector<std::string>& path_hint,
@@ -218,6 +215,7 @@ private:
     ftxui::Element models_dir_value(bool here);
     ftxui::Element install_dir_line();
     int advanced_rows() const;
+    Limits limits_now() const { return st_.module ? st_.module->limits_for(st_.settings.model) : Limits{}; }
 
     // Step 2 (Recommended for you) and states (tui_states.cpp)
     ftxui::Element review_body();
@@ -316,7 +314,7 @@ private:
     bool key_finish(const ftxui::Event& e);
     void apply_finish();
 
-    enum class FinishKind { Path, Launcher, Updates };
+    enum class FinishKind { Path, Launcher, Phone, Updates };
     struct FinishRow {
         std::string label, note;
         bool on = true;

@@ -106,13 +106,15 @@ void Wizard::options_changed() {
 
 // Options in display order behind `o`
 enum class OptRow { Agents, Context, Room, Directory, Login, IdleUnload, Access, Port, ApiKey };
-static_assert(static_cast<int>(OptRow::Directory) == kFolderRow);
 
 namespace {
 
-std::vector<OptRow> option_rows_order() {
-    return {OptRow::Agents,     OptRow::Context, OptRow::Room, OptRow::Directory, OptRow::Login,
-            OptRow::IdleUnload, OptRow::Access,  OptRow::Port, OptRow::ApiKey};
+// The agents row only where the model runs more than one conversation: a row with one choice does nothing
+std::vector<OptRow> option_rows_order(const Limits& lim) {
+    std::vector<OptRow> rows = {OptRow::Agents,     OptRow::Context, OptRow::Room, OptRow::Directory, OptRow::Login,
+                                OptRow::IdleUnload, OptRow::Access,  OptRow::Port, OptRow::ApiKey};
+    if (lim.max_agents < 2) rows.erase(rows.begin());
+    return rows;
 }
 
 // What the help of a row needs to know about the machine and the choices
@@ -192,10 +194,17 @@ bool port_key(const Event& e, bool& editing, std::string& edit, int& port) {
 
 }  // namespace
 
+// The cursor of the Options page is on the models folder: its place depends on whether the agents row is shown
+bool Wizard::options_on_folder() const {
+    const std::vector<OptRow> rows = option_rows_order(limits_now());
+    return models_dir_editable() && cursor_ >= 0 && cursor_ < static_cast<int>(rows.size()) &&
+           rows[static_cast<size_t>(cursor_)] == OptRow::Directory;
+}
+
 Element Wizard::options_body() {
-    const Limits lim = st_.module ? st_.module->limits() : Limits{};
+    const Limits lim = limits_now();
     const std::vector<int> ctx = context_options(s(), lim);
-    const std::vector<OptRow> rows = option_rows_order();
+    const std::vector<OptRow> rows = option_rows_order(lim);
     const auto is_at = [&](OptRow id) { return rows[static_cast<size_t>(cursor_)] == id; };
     const auto row_el = [&](OptRow id, const std::string& label, Element val) {
         const bool here = is_at(id);
@@ -206,8 +215,9 @@ Element Wizard::options_body() {
         return is_at(id) ? ui::plain(head + note) : hbox({ui::plain(head), ui::dim(note)});
     };
     Elements l = {ui::title("Options (defaults pre-selected, Esc to return)"), ui::blank()};
-    l.push_back(
-        row_el(OptRow::Agents, "Parallel agents", ui::plain(ui::radios(agent_labels(lim.max_agents), s().seqs - 1))));
+    if (lim.max_agents > 1)
+        l.push_back(row_el(OptRow::Agents, "Parallel agents",
+                           ui::plain(ui::radios(agent_labels(lim.max_agents), s().seqs - 1))));
     l.push_back(row_el(OptRow::Context, "Context per agent",
                        ui::plain(ui::radios(context_labels(ctx), context_choice(s(), ctx)))));
     l.push_back(row_el(OptRow::Room, "Room",
@@ -243,8 +253,8 @@ Element Wizard::options_body() {
 
 void Wizard::change_option_row(int dir) {
     message_.clear();
-    const Limits lim = st_.module ? st_.module->limits() : Limits{};
-    switch (option_rows_order()[static_cast<size_t>(cursor_)]) {
+    const Limits lim = limits_now();
+    switch (option_rows_order(lim)[static_cast<size_t>(cursor_)]) {
         case OptRow::Agents:
             s().seqs = (s().seqs - 1 + dir + lim.max_agents) % lim.max_agents + 1;
             break;
@@ -286,7 +296,7 @@ void Wizard::change_option_row(int dir) {
 }
 
 bool Wizard::key_options(const Event& e) {
-    const std::vector<OptRow> rows = option_rows_order();
+    const std::vector<OptRow> rows = option_rows_order(limits_now());
     const OptRow here = rows[static_cast<size_t>(cursor_)];
     // the two rows with a text field answer first
     const bool typed = here == OptRow::Directory ? key_models_dir(e)
@@ -380,6 +390,7 @@ std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim, bool& ram_custom
     };
     // Unified memory has no VRAM limit of its own (Limits::vram_limit)
     if (!lim.vram_limit) std::erase_if(rows, [](const AdvRow& r) { return r.label == "VRAM limit of the engine"; });
+    if (lim.max_agents < 2) std::erase_if(rows, [](const AdvRow& r) { return r.label == "Parallel agents"; });
     return rows;
 }
 
@@ -453,7 +464,7 @@ bool row_key(const Event& e, const AdvRow& row, bool& editing, std::string& edit
 int Wizard::advanced_rows() const { return 13; }
 
 Element Wizard::advanced_body() {
-    const Limits lim = st_.module ? st_.module->limits() : Limits{};
+    const Limits lim = limits_now();
     std::vector<AdvRow> rows = engine_rows(s(), lim, ram_custom_, drafter_custom_, planned_ram());
     for (AdvRow& r : option_rows(s(), target_.windows)) rows.push_back(std::move(r));
     Elements l = {ui::title("Advanced")};
@@ -475,7 +486,7 @@ bool Wizard::key_advanced(const Event& e) {
 }
 
 bool Wizard::key_advanced_row(const Event& e) {
-    const Limits lim = st_.module ? st_.module->limits() : Limits{};
+    const Limits lim = limits_now();
     std::vector<AdvRow> rows = engine_rows(s(), lim, ram_custom_, drafter_custom_, planned_ram());
     for (AdvRow& r : option_rows(s(), target_.windows)) rows.push_back(std::move(r));
     if (editing_) return edit_key(e, editing_, edit_, rows[adv_cursor_]);

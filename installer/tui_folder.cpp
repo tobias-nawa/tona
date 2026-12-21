@@ -30,8 +30,6 @@ std::string expand_home(const std::string& typed) {
 
 bool Wizard::models_dir_editable() const { return target_.release; }
 
-bool Wizard::options_on_folder() const { return models_dir_editable() && cursor_ == kFolderRow; }
-
 void Wizard::start_models_dir_edit() {
     message_.clear();
     if (!models_dir_editable()) {

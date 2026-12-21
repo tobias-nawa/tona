@@ -42,8 +42,15 @@ class TonaAppViewModel internal constructor(
         ownsConnectivity = false,
     )
 
+    // The stored lock setting seeds the state so that any transition ending the initialization (such as a revoked
+    // session) keeps it and MainActivity never clears FLAG_SECURE from a default.
     private val _state = MutableStateFlow(
-        TonaUiState(isInitializing = true, showOnboarding = false, syncStatus = syncEngine.status.value),
+        TonaUiState(
+            isInitializing = true,
+            showOnboarding = false,
+            biometricEnabled = store.isBiometricEnabled(),
+            syncStatus = syncEngine.status.value,
+        ),
     )
     val state: StateFlow<TonaUiState> = _state.asStateFlow()
 

@@ -37,6 +37,10 @@ std::string title_for(const UiState& s) {
             return tr("ask_stop_title");
         case Ask::Download:
             return fill(tr("ask_download_title"), c ? c->name : s.ask_arg);
+        case Ask::Recommendation:
+            return tr("ask_rec_title");
+        case Ask::LeaveSettings:
+            return tr("ask_leave_title");
         case Ask::None:
             break;
     }
@@ -72,6 +76,10 @@ std::string effect_for(const UiState& s) {
             const ModelCard* c = s.offer.find(s.ask_arg);
             return fill(tr("ask_download_effect"), fdec(c ? c->size_gb : 0));
         }
+        case Ask::Recommendation:
+            return tr("ask_rec_effect");
+        case Ask::LeaveSettings:
+            return tr("ask_leave_effect");
         case Ask::None:
             break;
     }
@@ -117,7 +125,27 @@ Lines close_memory_lines(const Memory& m) {
     return out;
 }
 
-bool affects_conversations(Ask ask) { return ask != Ask::Remove && ask != Ask::Download && ask != Ask::None; }
+bool affects_conversations(Ask ask) {
+    return ask != Ask::Remove && ask != Ask::Download && ask != Ask::None && ask != Ask::Recommendation &&
+           ask != Ask::LeaveSettings;
+}
+
+// The five values key z proposes, each as "now -> proposed" when it changes
+Lines recommendation_lines(const UiState& s) {
+    const Config proposed = with_recommendation(s.config, s.recommendation);
+    Lines out;
+    for (const std::string& key : recommendation_keys()) {
+        const SettingSpec* spec = find_setting(key);
+        const std::string unit = spec && !spec->unit.empty() ? " " + spec->unit : "";
+        const std::string now = get_value(s.config, key), next = get_value(proposed, key);
+        std::string line = "  " + cell(tr("set_" + key), 18);
+        if (now != next) line += now + " → ";
+        line += next;
+        line += unit;
+        out.push_back(std::move(line));
+    }
+    return out;
+}
 
 // Licence name, link and the one line of a condition, before the download starts. Enter on this dialog is the user's
 // confirmation: the licences Tona offers need no separate acceptance click (installer/core/licence.cpp).
@@ -163,8 +191,17 @@ Lines dialog_confirm(const UiState& s) {
         body.emplace_back("");
         for (std::string& l : licence_dialog_lines(s)) body.push_back(std::move(l));
     }
+    if (s.ask == Ask::Recommendation) {
+        body.emplace_back("");
+        for (std::string& l : recommendation_lines(s)) body.push_back(std::move(l));
+    }
     body.emplace_back("");
-    body.push_back(bold("Enter") + " " + tr("k_do") + "   " + bold("Esc") + " " + tr("k_cancel"));
+    if (s.ask == Ask::LeaveSettings) {
+        std::string keys = bold("Enter") + " " + tr("k_save_leave") + "   ";
+        keys += bold("d") + " " + tr("k_leave") + "   " + bold("Esc") + " " + tr("k_stay");
+        body.push_back(keys);
+    } else
+        body.push_back(bold("Enter") + " " + tr("k_do") + "   " + bold("Esc") + " " + tr("k_cancel"));
     return box_lines(title_for(s), body, kDialogInner);
 }
 
