@@ -178,17 +178,27 @@ class ModelFiles(unittest.TestCase):
             d = Path(d)
             for n in ("m.Q8_0.gguf", "m.F16.gguf", "m.mmproj-f16.gguf"):
                 (d / n).write_bytes(b"x")
-            with self.assertRaises(SystemExit):  # two text files, no choice
-                serve.find_model_files(d, None)
+            self.assertEqual(serve.find_model_files(d, None)[0].name, "m.Q8_0.gguf")  # the offer's quantization
+            self.assertEqual(serve.find_model_files(d, None, "f16")[0].name, "m.F16.gguf")
+            with self.assertRaises(SystemExit):  # a quantization the folder does not have
+                serve.find_model_files(d, None, "Q4_K_M")
             text, proj = serve.find_model_files(d, d / "m.F16.gguf")
             self.assertEqual((text.name, proj.name), ("m.F16.gguf", "m.mmproj-f16.gguf"))
             text, proj = serve.find_model_files(d / "m.Q8_0.gguf", None)
             self.assertEqual(text.name, "m.Q8_0.gguf")
             models = serve.link_models(d / "work", text, proj)
             link = models / serve.MODEL_ID / serve.TEXT_NAME
-            self.assertEqual(link.resolve(), text)
+            self.assertFalse(link.is_symlink())  # the engine refuses a symlink out of its models folder
+            self.assertTrue(link.samefile(text))
             serve.link_models(d / "work", d / "m.F16.gguf", proj)  # a second run replaces the link
-            self.assertEqual(link.resolve(), (d / "m.F16.gguf").resolve())
+            self.assertTrue(link.samefile(d / "m.F16.gguf"))
+
+    def test_a_relative_text_file_is_found_from_the_repository(self):
+        rel = "bench/ocr/serve.py"  # exists below the repository whatever the current directory is
+        with tempfile.TemporaryDirectory() as d, contextlib.chdir(d):
+            self.assertEqual(serve.in_repo(rel), (serve.REPO / rel).resolve())
+            (Path(d) / "here.gguf").write_bytes(b"x")
+            self.assertEqual(serve.in_repo("here.gguf"), (Path(d) / "here.gguf").resolve())
 
     def test_free_port_avoids_the_ports_of_other_servers(self):
         for _ in range(50):

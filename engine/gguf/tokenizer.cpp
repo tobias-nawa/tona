@@ -426,6 +426,31 @@ std::vector<int32_t> Tokenizer::encode(std::string_view text, Special sp) const 
     return out;
 }
 
+std::vector<int32_t> Tokenizer::encode_marked(std::string_view text, const std::vector<ByteRange>& content) const {
+    std::vector<int32_t> out;
+    size_t text_start = 0, pos = 0, r = 0;
+    while (pos < text.size()) {
+        while (r < content.size() && content[r].second <= pos) ++r;
+        if (r < content.size() && content[r].first <= pos) {
+            pos = content[r].second;
+            continue;
+        }
+        // A special token must end before the next foreign range starts
+        const size_t limit = r < content.size() ? content[r].first : text.size();
+        const int32_t sid = special_idx_.match_at(text.substr(0, limit), pos, tokens_, types_, false);
+        if (sid < 0) {
+            ++pos;
+            continue;
+        }
+        if (pos > text_start) encode_text(text.substr(text_start, pos - text_start), out);
+        out.push_back(sid);
+        pos += tokens_[sid].size();
+        text_start = pos;
+    }
+    if (text_start < text.size()) encode_text(text.substr(text_start), out);
+    return out;
+}
+
 void Tokenizer::encode_text(std::string_view text, std::vector<int32_t>& out) const {
     const ByteMap& bm = byte_map();
     const auto cpts = utf8_to_cpts(text);
