@@ -5143,6 +5143,14 @@
         <source>Continue in Chat →</source>
       </segment>
     </unit>
+    <unit id="docs.chat_title">
+      <notes>
+        <note category="context">Title of a chat about one document, shown in the chat list. Preserve {name}.</note>
+      </notes>
+      <segment>
+        <source>Document: {name}</source>
+      </segment>
+    </unit>
     <unit id="docs.chat_default_title">
       <notes>
         <note category="context">Default chat title when starting a per-document chat for an unnamed document.</note>
