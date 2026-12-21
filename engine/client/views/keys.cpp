@@ -201,14 +201,27 @@ Action confirmed(UiState& s) {
             }
             return act(ActionKind::Download, arg);
         }
+        case Ask::Recommendation:
+            return act(ActionKind::ApplyRecommendation, "apply");
+        case Ask::LeaveSettings:
+            return act(ActionKind::SaveConfig, "leave");
         case Ask::None:
             break;
     }
     return {};
 }
 
+// "Leave without saving": the page goes back to what the file holds, then the held key runs
+Action discard_and_leave(UiState& s) {
+    s.modal = Modal::None, s.ask = Ask::None;
+    s.config.s = s.config.base_s, s.config.extras = s.config.base_extras;
+    s.settings.dirty = false;
+    return handle_key(s, s.pending_key);
+}
+
 Action handle_confirm(UiState& s, Key key) {
     if (key.code == KeyCode::Enter) return confirmed(s);
+    if (s.ask == Ask::LeaveSettings && key.code == KeyCode::Char && key.ch == 'd') return discard_and_leave(s);
     if (key.code == KeyCode::Esc || key.code == KeyCode::Backspace || (key.code == KeyCode::Char && key.ch == 'n'))
         s.modal = Modal::None, s.ask = Ask::None;
     return {};
@@ -326,6 +339,18 @@ Action handle_quit(UiState& s) {
     return {};
 }
 
+// Keys that leave the Settings page or the centre
+bool leaves_settings(Key key) {
+    if (key.code == KeyCode::Esc || key.code == KeyCode::Backspace) return true;
+    return key.code == KeyCode::Char &&
+           (key.ch == 'q' || key.ch == '1' || key.ch == '2' || key.ch == '3' || key.ch == 'w');
+}
+
+// Unsaved settings are not dropped by a key that happens to leave: ask first, then play the key again
+bool holds_unsaved_settings(const UiState& s, Key key) {
+    return s.tab == Tab::Settings && s.settings.dirty && leaves_settings(key);
+}
+
 Action handle_global(UiState& s, Key key) {
     if (key.code == KeyCode::Esc || key.code == KeyCode::Backspace) {
         // While a model loads after a switch, Esc on the Models page takes the switch back
@@ -362,12 +387,32 @@ Action handle_global(UiState& s, Key key) {
 
 }  // namespace
 
-Action handle_key(UiState& s, Key key) {
+namespace {
+
+Action route_key(UiState& s, Key key) {
     if (s.modal != Modal::None) return handle_modal(s, key);
     if (in_text_field(s)) return handle_text_field(s, key);
     Action out;
     if (handle_page(s, key, out)) return out;
+    if (holds_unsaved_settings(s, key)) {
+        s.pending_key = key;
+        return ask_confirm(s, Ask::LeaveSettings, "");
+    }
     return handle_global(s, key);
+}
+
+}  // namespace
+
+// A message stays through keys that change nothing; an action, another page or dialog, or another row ends it, and the
+// key that sets a message of its own replaces it
+Action handle_key(UiState& s, Key key) {
+    const std::string before = s.message, row = s.list.cursor_id;
+    const Tab tab = s.tab;
+    const Modal modal = s.modal;
+    Action out = route_key(s, key);
+    const bool moved = out.kind != ActionKind::None || s.tab != tab || s.modal != modal || s.list.cursor_id != row;
+    if (moved && s.message == before) s.message.clear();
+    return out;
 }
 
 Action ask_for(UiState& s, Ask ask, const std::string& arg) { return ask_confirm(s, ask, arg); }

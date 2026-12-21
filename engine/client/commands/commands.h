@@ -15,6 +15,7 @@
 #include "client/offer.h"
 #include "client/settings.h"
 #include "client/views/server_view.h"
+#include "core/flow.h"
 
 namespace tona::client {
 
@@ -37,6 +38,8 @@ struct Services {
     std::function<std::vector<install::ModelInfo>()> catalog;
     // The error line the last start left in the server log; empty when none or when the log ends otherwise
     std::function<std::string()> start_error;
+    // Memory of this machine as the setup lists judge it; empty: every model counts as fitting
+    std::function<install::HwBudget()> budget;
     std::function<void(install::Settings&)> resolve;  // the context of "auto"; empty: this machine's backend module
     // Live in-process switch via POST /admin/switch; empty in tests that exercise restart fallback directly
     std::function<LiveSwitchResult(const std::string&)> live_switch;
