@@ -37,4 +37,4 @@ Speaker 1, Speaker 2 in the text
 
 Download: 14.4 GB (3 models)  ·  500.0 GB free
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Enter install  Space tick  ↑↓ move  o options  w steps  Esc back
+Enter install  Space tick  o options  w steps  i details  ? help  q quit

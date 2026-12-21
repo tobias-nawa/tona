@@ -218,6 +218,8 @@ void test_wsl_unit_step_without_systemd() {
     EXPECT(fs::exists(fs::path(t.unit_dir) / "tona-server.service"));
     EXPECT(fs::exists(fs::path(t.unit_dir) / "tona-agent.service"));
     EXPECT(log.contains("systemd --user is not available") && log.contains("tona start"));
+    // A note, not a warning: nothing is wrong, the server just starts by hand here
+    EXPECT(log.contains("note: no service manager here") && !log.contains("warning"));
 
     // Explicit --autostart (service == true): fails with an actionable hint
     in::Settings on;

@@ -37,4 +37,4 @@ Tona knowledge test: English 93% · German 92% · French 88% · Spanish 92% · I
 
 Download: 0.0 GB (2 models, on disk)  ·  500.0 GB free
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Enter install  Space tick  ↑↓ move  o options  w steps  Esc back
+Enter install  Space tick  o options  w steps  i details  ? help  q quit
