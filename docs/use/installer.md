@@ -17,7 +17,9 @@ When your hardware is ready, setup opens directly on step 1 with a one-line hard
 
 Press `o` on step 2 to adjust parallel agents, context per agent, RAM room priority, the models folder (Enter on the row opens a path field that checks the folder is writable and shows its free space; the install folder under it is read-only and set with `--install-dir`), login start, idle unload, server access, port, and API key (`e` opens deeper engine tuning; `i` opens full model details).
 
-**Keys:** Enter continue or install, arrows or `Tab` move, Space toggle, `o` options, `i` model details, `w` the steps the install will run, `e` advanced engine tuning, Esc or Backspace back, `?` help, `q` quit (not while a step runs), `p` recheck free space, `l` log. Below 80 x 24 only a "too small" notice shows. `NO_COLOR` switches colors off; classic Windows PowerShell (`conhost.exe` without `WT_SESSION` or `TERM_PROGRAM`) uses reverse-video highlights so selections stay readable on a blue background.
+**Keys:** Enter continue or install, arrows or `Tab` move, Space toggle, `o` options, `i` model details, `w` the steps the install will run, `e` advanced engine tuning, Esc or Backspace back, `?` help (it lists the keys of the page it was opened from; the line under every page names the keys that act there), `q` quit (not while a step runs), `p` recheck free space, `l` log. Below 80 x 24 only a "too small" notice shows. `NO_COLOR` switches colors off; classic Windows PowerShell (`conhost.exe` without `WT_SESSION` or `TERM_PROGRAM`) uses reverse-video highlights so selections stay readable on a blue background.
+
+On a small terminal a table that does not fit ends with "↓ N more below" (and "↑ N more above" once scrolled).
 
 **Second run.** The first page names the installed version ("Installed: tona 1.0.0") and the pages start from the choices stored in `tona.conf`: spoken and coding languages (no coding
 language is the answer "None"), the models (an unticked model stays unticked, so do the speaker labels), the options

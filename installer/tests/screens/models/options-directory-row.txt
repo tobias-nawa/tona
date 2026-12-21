@@ -37,4 +37,4 @@ Press e for more engine tuning (RAM, VRAM, drafter, effort).
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-↑↓ row  Enter/Space change folder  e more  Esc back
+↑↓ row  Enter/Space/←→ change folder  e more  Esc back  ? help

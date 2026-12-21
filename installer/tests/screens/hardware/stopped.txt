@@ -37,4 +37,4 @@ tona cannot use the graphics card yet. Do the step above, then start tona setup 
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-? help  q quit
+Enter what to do  ? help  q quit
