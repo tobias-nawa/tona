@@ -1,0 +1,24 @@
+Set up tona                                                    tona setup  2 / 2
+────────────────────────────────────────────────────────────────────────────────
+Help
+
+↑↓            choose
+Enter         take the choice
+p             read the free space again
+Esc ⌫         back to the models
+?             this help
+q             quit (not while a step runs)
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+Esc/? back

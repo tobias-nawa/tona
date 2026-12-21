@@ -1,0 +1,24 @@
+Set up tona                                                    tona setup  2 / 2
+────────────────────────────────────────────────────────────────────────────────
+Help
+
+↑↓            move between models
+Space         tick or untick a model
+Enter         install what is ticked
+o  e          options / advanced engine tuning
+i             details of the model
+w             the steps the install will run
+Esc ⌫         back to the languages
+?  q          this help / quit
+
+Words
+token          word piece, about ¾ of a word
+write (decode) how fast the answer appears
+read (prefill) how fast tona reads your prompt
+speed          estimate for this machine, explained in:
+               https://github.com/tobias-nawa/tona/blob/main/docs/use/installer.
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+Esc/? back

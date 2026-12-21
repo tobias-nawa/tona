@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // The screen list against the enums of the wizard. The switches have no `default`: a page, view or step state that is
 // added to the wizard fails to compile here until it is named, and the walker fails until the list has a screen for it.
+#include <map>
 #include <set>
 
 #include "tests/walk/walk_check.h"
@@ -81,6 +82,23 @@ const char* page_name(in::Page p) {
 }
 
 }  // namespace
+
+sc::Findings check_distinct(const std::vector<Screen>& screens, const std::vector<Reached>& reached) {
+    sc::Findings out;
+    std::map<std::string, std::string> seen;
+    for (size_t i = 0; i < screens.size() && i < reached.size(); i++) {
+        const std::pair<std::string, std::string> stored[] = {
+            {screens[i].path + ".txt", reached[i].snapshot},
+            {small_snapshot_path(screens[i]), reached[i].small_snapshot}};
+        for (const auto& [name, text] : stored) {
+            if (text.empty()) continue;
+            const std::string key = (name.starts_with("small/") ? "80x24 " : "120x40 ") + text;
+            const auto [it, fresh] = seen.emplace(key, name);
+            if (!fresh) out.push_back(name + " and " + it->second + " are byte-identical: change one or remove it");
+        }
+    }
+    return out;
+}
 
 sc::Findings check_coverage(const std::vector<Screen>& screens, const std::vector<Reached>& reached) {
     sc::Findings out;

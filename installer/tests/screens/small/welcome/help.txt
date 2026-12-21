@@ -1,0 +1,24 @@
+Set up tona                                                    tona setup  1 / 2
+────────────────────────────────────────────────────────────────────────────────
+Help
+
+↑↓←→ / Tab    move between choices
+Space         tick or untick a choice
+Enter         go on to the models
+?             this help
+q             quit, nothing is installed
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+Esc/? back

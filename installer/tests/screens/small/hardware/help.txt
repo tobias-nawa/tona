@@ -1,0 +1,24 @@
+Set up tona                                                    tona setup  1 / 3
+────────────────────────────────────────────────────────────────────────────────
+Help
+
+Enter         what to do before the setup can go on
+?             this help
+q             quit, nothing is installed
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+Esc/? back

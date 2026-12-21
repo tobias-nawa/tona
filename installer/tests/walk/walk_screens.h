@@ -24,13 +24,15 @@ struct Screen {
           self(std::move(own)),
           probe_keys(keys) {}
 
-    std::string path;  // "models/details": the group, then the name; the snapshot is <path>.txt
+    std::string path;  // "models/details": the group, then the name; the snapshots are <path>.txt (120x40) and
+                       // small/<path>.txt (80x24)
     Reach reach;
     bool error = false;             // an error screen: it names `what` and one next action
     std::vector<std::string> what;  // error screens: texts that must be on the screen
     std::vector<std::string> self;  // phrases that would point at this very screen
     bool scores = false;            // the text of the offer data has "58/78" in it: not a score of the screen
     bool scrolls = false;           // the page has more lines than the screen and scrolls
+    bool small_only = false;        // stored at 80x24 only: a larger terminal shows the same as the screen before it
     bool probe_keys = true;         // false: the keys were probed on a screen with the same footer
 };
 
