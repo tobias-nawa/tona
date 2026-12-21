@@ -13,7 +13,7 @@ die() { printf 'go.sh: %s\n' "$*" >&2; exit 1; }
 
 # Git for Windows ships no unzip. The tar.exe of Windows 10 and later (bsdtar, in the system folder; the tar of Git Bash is
 # GNU tar and cannot read a zip) unpacks it without a console, which a detached session lacks. PowerShell is the last
-# resort: its Expand-Archive needs a console session.
+# resort, through the .NET ZipFile class: Expand-Archive draws a progress bar and needs a console session.
 unpack_zip() {
     if command -v unzip >/dev/null; then
         unzip -q "$1" -d "$2"
@@ -26,7 +26,7 @@ unpack_zip() {
     if [ -x "$bsdtar" ]; then
         "$bsdtar" -xf "$src" -C "$dst"
     else
-        powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath '${src//"$sq"/"$sq$sq"}' -DestinationPath '${dst//"$sq"/"$sq$sq"}'"
+        powershell.exe -NoProfile -NonInteractive -Command "\$ProgressPreference = 'SilentlyContinue'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory('${src//"$sq"/"$sq$sq"}', '${dst//"$sq"/"$sq$sq"}')"
     fi
 }
 
