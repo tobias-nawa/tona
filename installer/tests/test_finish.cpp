@@ -309,6 +309,7 @@ void test_phone_login_row_and_step() {
     std::string error;
     const char* argv[] = {"tona setup", "--no-phone-app", "--yes"};
     EXPECT(in::parse_args(3, argv, o, error) && o.no_phone_app);
+    EXPECT(std::string(in::kUsageDev).contains("drafter"));  // --model-from says what happens to the drafter
 }
 #endif
 
@@ -339,7 +340,7 @@ void test_windows_long_path_hint_wraps() {
         const std::string screen = w->screen_text();
         EXPECT(unwrapped(screen).contains("isnotinyourPATH."));
         EXPECT(unwrapped(screen).contains("EnvironmentVariables") && !screen.contains("fish_add_path"));
-        EXPECT(screen.contains("OpenAI API") && screen.contains("Enter finish"));
+        EXPECT(screen.contains("OpenAI & Anthropic endpoints") && screen.contains("Enter finish"));
     }
 }
 
