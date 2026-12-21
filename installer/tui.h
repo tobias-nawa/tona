@@ -178,6 +178,7 @@ private:
     ftxui::Element tasks_body();
     ftxui::Elements plan_rows() const;
     ftxui::Element plan_body() const;
+    std::vector<std::string> speed_lines(const offer::ModelCard& c) const;
     ftxui::Elements details_rows() const;
     int details_overflow() const;
     ftxui::Element details_body() const;

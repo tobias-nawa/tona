@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-#include "models/audio/ops/gemm_q8.h"
+#include "cpu/ops/gemm_q8.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,7 +20,7 @@
 #define TONA_AUDIO_HAS_NEON 1
 #endif
 
-namespace tona::models::audio::ops {
+namespace tona::cpu::ops {
 
 namespace {
 
@@ -259,4 +259,4 @@ void linear_q8_0(const float* x, int64_t m, const TensorInfo& w, const float* bi
     linear_q8_0(LinearQ8Args{x, m, &w, bias, out, n_threads, nullptr});
 }
 
-}  // namespace tona::models::audio::ops
+}  // namespace tona::cpu::ops

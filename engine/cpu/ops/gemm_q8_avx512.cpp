@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // AVX-512 VNNI micro-kernels for Q8_0 x Q8_0 GEMM. Compiled in its own translation unit with
 // -mavx512f -mavx512bw -mavx512dq -mavx512vl -mavx512vnni and dispatched at runtime after CPUID.
-#include "models/audio/ops/gemm_q8.h"
+#include "cpu/ops/gemm_q8.h"
 
 #if defined(__x86_64__) || defined(_M_X64)
 #if defined(__AVX512F__) && defined(__AVX512BW__) && defined(__AVX512VL__) && defined(__AVX512VNNI__)
@@ -13,7 +13,7 @@
 
 #include "gguf/quant.h"
 
-namespace tona::models::audio::ops::detail {
+namespace tona::cpu::ops::detail {
 
 namespace {
 
@@ -220,7 +220,7 @@ void gemm_q8_tile_avx512(const GemmQ8Args& args, const BlockQ8_0* w_blocks, int6
     }
 }
 
-}  // namespace tona::models::audio::ops::detail
+}  // namespace tona::cpu::ops::detail
 
 #endif
 #endif

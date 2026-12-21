@@ -5,7 +5,7 @@
 
 #include <vector>
 
-namespace tona::models::audio::ops {
+namespace tona::cpu::ops {
 
 struct SdpaScratch {
     std::vector<float> scores;
@@ -55,4 +55,4 @@ void sdpa_relpos(const RelPosSdpaArgs& args);
 void sdpa_causal_gqa(const SdpaArgs& args);
 void sdpa_cross(const SdpaArgs& args);
 
-}  // namespace tona::models::audio::ops
+}  // namespace tona::cpu::ops

@@ -295,6 +295,34 @@ void test_file_marked_verified_rejects_deep_and_oversized_mark(const fs::path& d
     EXPECT(!in::file_marked_verified(model_path, e.files[0]));
 }
 
+// A file of several GB takes minutes to hash: the log shows its progress, a line per 10%. A sparse file of 1 GB
+// stands in (its bytes are zeros and cost no disk).
+void test_hashing_a_large_file_shows_progress(const fs::path& dir) {
+    constexpr uint64_t kSize = 1000ULL * 1000 * 1000;
+    const std::string chunk(1 << 20, '\0');
+    tona::update::Sha256 h;
+    for (uint64_t left = kSize; left > 0;) {
+        const uint64_t n = std::min<uint64_t>(left, chunk.size());
+        h.update(chunk.data(), n);
+        left -= n;
+    }
+    const auto d = h.finish();
+    in::CatalogEntry e;
+    e.id = "big", e.kind = "model", e.repo = "org/big", e.revision = std::string(40, 'c');
+    e.files = {{"big.gguf", kSize, tona::update::to_hex(d.data(), d.size()), "", "", ""}};
+    const fs::path models = dir / "mbig";
+    fs::create_directories(models / e.id);
+    std::ofstream(models / e.id / "big.gguf", std::ios::binary).close();
+    fs::resize_file(models / e.id / "big.gguf", kSize);
+    std::vector<std::string> lines;
+    const std::string err =
+        in::fetch_model(e, models.string(), in::ModelSource{}, "", [&](const std::string& l) { lines.push_back(l); });
+    EXPECT(err.empty());
+    int progress = 0;
+    for (const std::string& l : lines) progress += l.contains("0% of ") && l.contains("hashed");
+    EXPECT(progress == 9);  // 10% to 90%; the end is the line "ok"
+}
+
 }  // namespace
 
 int main() {
@@ -312,6 +340,7 @@ int main() {
             test_bytes_on_disk(dir.path());
             test_download_logs_a_line_per_ten_percent(dir.path());
             test_file_marked_verified_rejects_deep_and_oversized_mark(dir.path());
+            test_hashing_a_large_file_shows_progress(dir.path());
         });
     });
 }

@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace tona::models::audio::ops {
+namespace tona::cpu::ops {
 
 struct FoldedBatchNorm1d {
     std::vector<float> scale;
@@ -71,4 +71,4 @@ void conv1d_f32(const Conv1dArgs& args);
 // Depthwise (possibly dilated) 1D convolution with optional fused folded BatchNorm1d.
 void dw_conv1d_f32(const Conv1dArgs& args);
 
-}  // namespace tona::models::audio::ops
+}  // namespace tona::cpu::ops
