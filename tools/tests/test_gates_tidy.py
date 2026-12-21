@@ -251,6 +251,17 @@ def test_main_passes_on_clean_output(repo, monkeypatch, capsys):
     assert "tidy: ok (1 checked)" in capsys.readouterr().out
 
 
+def test_main_counts_findings_in_the_includers_of_a_changed_header(repo, monkeypatch, capsys):
+    # The header now returns a reference; the unchanged source that copies it gets the finding
+    write(repo, "engine/util.h", "#pragma once\n")
+    write(repo, "engine/a.cpp", '#include "util.h"\n')
+    commit_all(repo)
+    write_database(repo, ["engine/a.cpp"])
+    install_fake_llvm(repo, f"{repo}/engine/a.cpp:1:1: warning: copy [performance-x]")
+    assert run_main(monkeypatch, "engine/util.h") == 1
+    assert "1 finding(s)" in capsys.readouterr().err
+
+
 def test_main_with_a_header_only_file_lints_it_on_its_own(repo, monkeypatch, capsys):
     write(repo, "engine/lonely.h", "#pragma once\n")
     commit_all(repo)
