@@ -95,7 +95,7 @@ void test_accept_records_and_opens_the_gate(const fs::path& dir) {
     EXPECT(in::accept_policy(e, p, models, source_of(srv), {"weaker at Rust"}, answering(true, shown, asked)).empty());
     EXPECT(asked == 1 && has(shown, kText) && !has(shown, "<script>") && !has(shown, "changed since"));
     EXPECT(has(shown, "Tona does not host them") && has(shown, "responsible for passing the policy on"));
-    EXPECT(has(shown, "weaker at Rust") && has(shown, "Licence: Apache-2.0"));
+    EXPECT(has(shown, "weaker at Rust") && has(shown, "License: Apache-2.0"));
     const nlohmann::json j = recorded(models);
     EXPECT(j.value("policy_url", "") == p.url && j.value("model", "") == "mini" && j.value("repo", "") == "org/mini");
     EXPECT(j.value("revision", "") == e.revision && j.value("policy_sha256", "") == in::policy_hash(kText));
