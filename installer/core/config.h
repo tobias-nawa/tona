@@ -62,5 +62,8 @@ private:
 // Empty when `models_dir` can hold models of an installation in `root`; else why not. The install root, a folder above
 // it, and the app data folder (root/app) are refused: uninstall removes the root and must never take models with it.
 std::string models_dir_conflict(const std::string& root, const std::string& models_dir);
+// Empty when the downloads can go into `models_dir`: it conflicts with nothing (above), and it, or the nearest folder
+// that exists above it, is a folder Tona may write to. Else the reason in one sentence.
+std::string models_dir_problem(const std::string& root, const std::string& models_dir);
 
 }  // namespace tona::install

@@ -209,6 +209,14 @@ private:
     void options_changed();
     double planned_ram() const;
     void change_option_row(int dir);
+    // Options > Directory (tui_folder.cpp)
+    bool models_dir_editable() const;
+    bool options_on_folder() const;  // the cursor of the Options page is on the models folder, which can be changed
+    void start_models_dir_edit();
+    void apply_models_dir();
+    bool key_models_dir(const ftxui::Event& e);
+    ftxui::Element models_dir_value(bool here);
+    ftxui::Element install_dir_line();
     int advanced_rows() const;
     Limits limits_now() const { return st_.module ? st_.module->limits_for(st_.settings.model) : Limits{}; }
 

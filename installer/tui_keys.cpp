@@ -39,7 +39,9 @@ enum KeyLine {
     kPolicyLoading,
     kReviewDoneNoKey,  // no API key row on the page, so no [k]
     kPlan,
-    kNoSpaceNone  // nothing fits: no choice to move to or take
+    kNoSpaceNone,  // nothing fits: no choice to move to or take
+    kOptionsFolder,  // Options, cursor on the models folder
+    kFolderEdit      // Options, the folder is being typed
 };
 
 const std::vector<ui::KeyHint>& hints_for(int k) {
@@ -73,6 +75,8 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
         {{"Enter", "finish"}, {"l", "log"}},
         {{"Esc/w", "back"}},
         {{"p", "check again"}, {"Esc", "back"}, {"?", "help"}},
+        {{"↑↓", "row"}, {"Enter/Space/←→", "change folder"}, {"e", "more"}, {"Esc", "back"}, {"?", "help"}},
+        {{"", "type the folder"}, {"Enter", "check and set"}, {"Esc", "cancel"}},
     };
     return kTable[k];
 }
@@ -109,7 +113,7 @@ int Wizard::key_line(View v) const {
     int k = kMachine;
     switch (v) {
         case View::Options:
-            k = kOptions;
+            k = editing_ ? kFolderEdit : options_on_folder() ? kOptionsFolder : kOptions;
             break;
         case View::Help:
             k = kHelp;
@@ -211,6 +215,14 @@ const std::vector<HelpRow>& help_rows(int k) {
         /* kPlan */ {{"Esc ⌫ w", "back to the models"}},
         /* kNoSpaceNone */
         {{"p", "read the free space again"}, {"Esc ⌫", "back to the models"}, {"?", "this help"}},
+        /* kOptionsFolder */
+        {{"↑↓", "move between rows"},
+         {"Enter Space ←→", "type another models folder"},
+         {"e", "advanced engine tuning"},
+         {"Esc", "back to the models"},
+         {"?", "this help"}},
+        /* kFolderEdit */
+        {{"Enter", "check the folder and use it"}, {"Esc", "keep the old folder"}, {"⌫", "delete a character"}},
     };
     return kTable[static_cast<size_t>(k)];
 }

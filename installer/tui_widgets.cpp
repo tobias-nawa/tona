@@ -160,6 +160,24 @@ std::string pad(const std::string& s, int width) {
 
 std::string box(bool on) { return on ? "[x]" : "[ ]"; }
 std::string radio(bool on) { return on ? "(•)" : "( )"; }
+std::string radios(std::initializer_list<std::string_view> labels, int selected) {
+    std::string out;
+    int i = 0;
+    for (std::string_view label : labels) {
+        if (i) out += "  ";
+        out += ui::radio(i == selected) + " " + std::string(label);
+        ++i;
+    }
+    return out;
+}
+
+std::string radios(const std::vector<std::string>& labels, int selected) {
+    std::string out;
+    for (size_t i = 0; i < labels.size(); i++)
+        out += (i ? "  " : "") + ui::radio(static_cast<int>(i) == selected) + " " + labels[i];
+    return out;
+}
+
 std::string cursor(bool at) { return at ? "▸ " : "  "; }
 
 std::string bar(const std::vector<double>& parts, int width) {

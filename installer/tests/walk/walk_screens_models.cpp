@@ -8,6 +8,12 @@ namespace tona::walk {
 
 namespace {
 
+std::string repeat(const std::string& word, int n) {
+    std::string out;
+    for (int i = 0; i < n; i++) out += word;
+    return out;
+}
+
 in::Hardware pc_tight_disk() {
     in::Hardware h = pc_16gb();
     h.disk_free = static_cast<int64_t>(30e9);
@@ -49,6 +55,14 @@ std::vector<Screen> model_screens() {
     v.push_back(after("models/options", pc_16gb, "enter o"));
     v.push_back(after("models/options-key-off", pc_16gb, "enter o down down down down down down down down space"));
     v.push_back(after("models/options-help", pc_16gb, "enter o ?"));
+    v.push_back(after("models/options-room", pc_16gb, "enter o down down"));
+    v.push_back(after("models/options-directory-row", pc_16gb, "enter o down down down"));
+    v.push_back(after("models/options-directory", pc_16gb, "enter o down down down enter"));
+    v.back().probe_keys = false;  // a text field: every character acts, the footer says "type the folder"
+    v.push_back(after("models/options-directory-empty", pc_16gb,
+                      "enter o down down down enter " + repeat("backspace ", 160) + "enter"));
+    v.back().probe_keys = false;  // as models/options-directory
+    v.push_back(after("models/mac-options", mac, "enter o"));
     v.push_back(after("models/advanced", pc_16gb, "enter e"));
     v.push_back(after("models/short-of-space", pc_tight_disk, "enter down space"));
     v.push_back(after("space/not-enough", pc_tight_disk, "enter down space enter"));
