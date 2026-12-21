@@ -11,7 +11,7 @@ func TestAudit1097WebUIStateAndRoutingGuards(t *testing.T) {
 			file: "js/main.js",
 			snippets: []string{
 				"const [chat, canvasState] = await Promise.all([api.chat(id, ac.signal), canvas.fetch(id, ac.signal)]);",
-				"canvas.apply(id, chat.title, canvasState);",
+				"canvas.apply(id, displayTitle(chat.title), canvasState);",
 				"router.screenFor(\"notes\")",
 				"router.screenFor(\"documents\")",
 				"router.screenFor(\"sources\")",

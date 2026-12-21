@@ -10,6 +10,7 @@
 #include <unistd.h>
 #endif
 
+#include <csignal>
 #include <cstdio>
 #include <filesystem>
 #include <format>
@@ -19,6 +20,7 @@
 #include "core/catalog.h"
 #include "core/cli_plan.h"
 #include "core/exit_codes.h"
+#include "core/model_fetch.h"
 #include "core/policy/use_policy.h"
 #include "core/release_steps.h"
 #include "core/shell_path.h"
@@ -163,6 +165,45 @@ void print_headless_done(const Settings& s, const Target& t, const PathEnv& env)
 
 }  // namespace
 
+namespace {
+
+// Ctrl+C asks the running download to stop at its next chunk. A second Ctrl+C ends the program at once (the default
+// handler is back after the first), for a step that is not a download.
+class StopOnSignal {
+public:
+    StopOnSignal() {
+        download_stop() = false;
+        old_int_ = std::signal(SIGINT, on_signal);
+        old_term_ = std::signal(SIGTERM, on_signal);
+    }
+    ~StopOnSignal() {
+        std::signal(SIGINT, old_int_);
+        std::signal(SIGTERM, old_term_);
+    }
+    StopOnSignal(const StopOnSignal&) = delete;
+    StopOnSignal& operator=(const StopOnSignal&) = delete;
+
+private:
+    static void on_signal(int sig) {
+        download_stop() = true;
+        std::signal(sig, SIG_DFL);
+    }
+    using Handler = void (*)(int);
+    Handler old_int_, old_term_;
+};
+
+}  // namespace
+
+int run_steps_stoppable(const std::vector<Step>& st, const std::string& repo, std::FILE* err) {
+    int r = kExitOk;
+    {
+        const StopOnSignal stop_on_signal;
+        r = run_steps(st, repo, err);
+    }
+    if (r != kExitOk && download_stop()) std::fputs(download_stopped_text().c_str(), err);
+    return r;
+}
+
 int run_headless_plan(const Options& o, const Target& t, const Start& st, PlanDoc& plan, bool dry, std::FILE* err) {
     const PathEnv env = current_path_env();
     if (st.module) {
@@ -180,7 +221,7 @@ int run_headless_plan(const Options& o, const Target& t, const Start& st, PlanDo
         return code;
     }
     if (!check_headless_policies(st.settings, t)) return kExitFailed;
-    const int r = run_steps(plan.steps, t.dir());
+    const int r = run_steps_stoppable(plan.steps, t.dir(), stderr);
     if (r == kExitOk) print_headless_done(st.settings, t, env);
     return r;
 }

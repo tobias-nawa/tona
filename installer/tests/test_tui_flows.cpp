@@ -3,9 +3,13 @@
 // The 2-step wizard of `tona setup` operated by keys, end to end in the process: what a person sees after each key.
 // Covers Step 1 -> Step 2 -> `c` all models -> `o` options -> `e` advanced -> install -> Finish, cancel, errors,
 // Windows and Mac machines. Usage: test_tui_flows
+#include <atomic>
+#include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <string>
+#include <thread>
 
 #include "core/policy/use_policy.h"
 #include "headless.h"
@@ -81,14 +85,14 @@ void test_two_step_navigation_and_overlays() {
 
     // `o` options -> `e` advanced -> Esc -> Esc back to Step 2
     s.keys("o");
-    SEE(s, "Parallel agents");
+    NOT_SEE(s, "Parallel agents");  // Inkling runs one sequence on the AMD backend
     SEE(s, "Context per agent");
     SEE(s, "Room");
     SEE(s, "Directory");
     s.keys("e");
     SEE(s, "RAM limit of the engine");
     s.keys("esc");
-    SEE(s, "Parallel agents");
+    SEE(s, "Context per agent");
     s.keys("esc");
     SEE(s, "You chose");
 
@@ -138,10 +142,11 @@ void test_all_models_moves_toggles_and_details() {
     s.keys("space");  // untick it again
     SEE(s, "3 models");
     s.keys("i");  // details of focused model
-    SEE(s, "Anchor: measured on RX 9060 XT 16 GB");
+    SEE(s, "Writing speed: ");
+    SEE(s, "Reading speed: ");
     s.keys("esc");
     SEE(s, "You chose");
-    NOT_SEE(s, "Anchor:");
+    NOT_SEE(s, "Writing speed");
 }
 
 void test_step2_none_chosen_blocked() {
@@ -163,9 +168,7 @@ void test_options_and_advanced_controls() {
     EXPECT(s.wizard().settings().idle_unload);
     EXPECT(!s.wizard().settings().network);
     EXPECT(s.wizard().settings().api_key);
-    s.keys("right");  // Parallel agents 2 -> 3
-    EXPECT(s.wizard().settings().seqs == 3);
-    s.keys("down down right");  // Room balanced -> tona first
+    s.keys("down right");  // Room balanced -> tona first (no agents row for Inkling on this backend)
     EXPECT(s.wizard().settings().priority == "tona");
     s.keys("down down down space");  // Unload when idle -> off
     EXPECT(!s.wizard().settings().idle_unload);
@@ -182,7 +185,7 @@ void test_help_overlay() {
     Session s(amd_pc());
     s.keys("?");
     SEE(s, "Help");
-    SEE(s, "back, leave a field");
+    SEE(s, "tick or untick a choice");
     s.keys("enter");  // swallowed: help is not a page
     SEE(s, "Help");
     s.keys("esc");
@@ -241,6 +244,29 @@ void test_cancel() {
         s.wizard().wait_installed();
         SEE(s, "Tona is installed");
     }
+}
+
+// Ctrl+C ends the screen loop while a model downloads: the download is asked to stop at its next chunk, the partial
+// file stays, and the installation ends instead of running on to the end of the transfer.
+void test_ctrl_c_during_download_keeps_the_partial_file() {
+    Session s(amd_pc());
+    const TempDir dir("tui-ctrl-c-part");
+    const std::filesystem::path part = dir.path() / "model.gguf.part";
+    std::atomic<bool> downloading = false;
+    s.wizard().set_step_runner([&](const in::Step& st, const std::string&, const in::LineFn&) {
+        if (!st.title.starts_with("Fetch and verify")) return 0;
+        std::ofstream(part) << "partial bytes";
+        downloading = true;
+        while (!in::download_stop().load()) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        return 1;  // what a download returns when the flag is set
+    });
+    s.keys("enter enter");
+    while (!downloading) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    EXPECT(s.wizard().stop_running_install());
+    s.wizard().wait_installed();
+    EXPECT(std::filesystem::exists(part));
+    EXPECT(in::download_stopped_text().contains("the part already downloaded stay"));
+    in::download_stop() = false;
 }
 
 void test_failed_step_offers_resume() {
@@ -328,11 +354,11 @@ void test_advanced_ram_and_drafter_survive_step2_enter() {
     EXPECT(default_ram != 25.0);
 
     // Open Advanced (`e`), set custom RAM limit (25 GB) and change drafter (dflash -> none), return to Step 2
-    s.keys("e down down text:25 enter down down right esc");
+    s.keys("e down text:25 enter down down right esc");
     EXPECT(s.wizard().settings().ram_gb == 25.0);
     EXPECT(s.wizard().settings().drafter == "none");
 
-    // Opening Options (`o`) and changing an unrelated option (Parallel agents) keeps custom RAM and drafter
+    // Opening Options (`o`) and changing an unrelated option (context) keeps custom RAM and drafter
     s.keys("o right esc");
     EXPECT(s.wizard().settings().ram_gb == 25.0);
     EXPECT(s.wizard().settings().drafter == "none");
@@ -345,9 +371,9 @@ void test_advanced_ram_and_drafter_survive_step2_enter() {
 
     // Changing Room in Options resets custom RAM limit to the chosen room plan
     Session s2(amd_pc());
-    s2.keys("down space enter e down down text:25 enter esc");
+    s2.keys("down space enter e down text:25 enter esc");
     EXPECT(s2.wizard().settings().ram_gb == 25.0);
-    s2.keys("o down down right esc");  // Room: balanced -> tona first
+    s2.keys("o down right esc");  // Room: balanced -> tona first
     EXPECT(s2.wizard().settings().ram_gb != 25.0 && s2.wizard().settings().priority == "tona");
 }
 
@@ -396,6 +422,8 @@ void test_policy_prompt_and_headless_gate() {
         s.keys("down space enter enter");
         SEE(s, "Licenses");
         SEE(s, "could not be fetched");
+        SEE(s, "untick Inkling 2 Mini: setup goes on without it.");  // the way on without a network
+        NOT_SEE(s, "Accept these terms");
         s.keys("y enter");  // refused: policy was never fetched
         SEE(s, "could not be fetched");
         s.keys("esc");
@@ -419,6 +447,7 @@ void test_policy_prompt_and_headless_gate() {
         SEE(s, "    " + url);
         SEE(s, "The weights come from the publishers. Their terms bind you directly.");
         SEE(s, "If you open Tona's API to others, pass the terms on.");
+        SEE(s, "Accept these terms and install?");  // the footer answers it
         SEE(s, "Enter/y accept and install");
         NOT_SEE(s, body);
         NOT_SEE(s, "Known limitations");
@@ -454,6 +483,7 @@ int main() {
             test_help_overlay();
             test_confirm_runs_the_steps();
             test_cancel();
+            test_ctrl_c_during_download_keeps_the_partial_file();
             test_failed_step_offers_resume();
             test_not_enough_space();
             test_windows_machine();

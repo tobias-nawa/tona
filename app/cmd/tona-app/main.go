@@ -64,6 +64,7 @@ type options struct {
 	host, tlsCert, tlsKey, publicURL             string
 	newToken, open, printURL, portGiven          bool
 	serverOnly, lan, qr, showVersion             bool
+	verbose                                      bool
 }
 
 func main() {
@@ -122,6 +123,7 @@ func parseFlags(args []string) (options, error) {
 	fl.StringVar(&o.tlsCert, "tls-cert", "", "PEM certificate file for native HTTPS (pair with --tls-key)")
 	fl.StringVar(&o.tlsKey, "tls-key", "", "PEM private key file for native HTTPS (pair with --tls-cert)")
 	fl.StringVar(&o.publicURL, "public-url", "", "external reverse-proxy URL (e.g. https://tona.tailnet.ts.net)")
+	fl.BoolVar(&o.verbose, "verbose", false, "with url: also print what the sign-in link gives access to")
 	fl.BoolVar(&o.qr, "qr", false, "print a compact Unicode QR code for the sign-in URL")
 	fl.BoolVar(&o.showVersion, "version", false, "print version and exit")
 	if err := fl.Parse(args); err != nil {
@@ -363,6 +365,7 @@ func openIndex(dataDir string, eng *engine.Client, st appStores) (*index.Index, 
 	syncer := index.NewSyncer(ix, st.notes, st.chats)
 	syncer.SetDocuments(docIndexSource{st.docs})
 	syncer.SetSources(st.sources)
+	syncer.SetTodos(st.todos)
 	ctx, stop := context.WithCancel(context.Background())
 	synced := make(chan struct{})
 	go func() { syncer.Run(ctx, searchSyncEvery); close(synced) }()

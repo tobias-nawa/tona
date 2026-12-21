@@ -116,7 +116,16 @@ bool verify_and_mark(const fs::path& file, const fs::path& marked, const ModelFi
     const fs::path resolved = fs::canonical(file, ec);
     if (ec || fs::file_size(resolved, ec) != want.size) return false;
     out("  verifying SHA-256 of " + tot.label);
-    const auto step = [&](uint64_t n) { report_progress({Phase::Verify, tot.vf_base + n, tot.vf_total}); };
+    // A file of several GB takes minutes to hash: a line per 10% shows the log is alive (hashing runs at about
+    // 0.5 to 1 GB/s, so below 1 GB the whole check is over in seconds and one line is enough)
+    constexpr uint64_t kProgressLinesFrom = 1000ULL * 1000 * 1000;
+    int shown = 0;
+    const auto step = [&](uint64_t n) {
+        report_progress({Phase::Verify, tot.vf_base + n, tot.vf_total});
+        const int tenth = static_cast<int>(n * 10 / std::max<uint64_t>(want.size, 1));
+        if (want.size >= kProgressLinesFrom && tenth > shown && tenth < 10)
+            out(std::format("    {}0% of {} hashed", tenth, tot.label)), shown = tenth;
+    };
     if (sha256_of_file(resolved, step) != want.sha256) return false;
     tot.vf_base += want.size;
     const fs::path mark = mark_of(marked);
@@ -307,8 +316,19 @@ std::string default_model_base() {
     return "https://huggingface.co";
 }
 
+std::atomic<bool>& download_stop() {
+    static_assert(std::atomic<bool>::is_always_lock_free);
+    static std::atomic<bool> flag{false};
+    return flag;
+}
+
+std::string download_stopped_text() {
+    return "Stopped. Finished downloads and the part already downloaded stay; run tona setup again to continue.\n";
+}
+
 update::FetchConfig default_model_fetch() {
     update::FetchConfig c;
+    c.cancel = &download_stop();
 #ifdef TONA_E2E_PUBLIC_KEY
     c.allow_http_loopback = default_model_base().starts_with("http://127.0.0.1");
 #endif

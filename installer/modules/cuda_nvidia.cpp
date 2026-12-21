@@ -139,7 +139,8 @@ public:
         Machine m;
         m.gpu_gbs = cuda_gpu_gbs(g);
         m.units = cuda_gpu_units(g);
-        m.fast_gb = std::max(0.0, s.vram_gb - mem.vram_base_gb - (s.seqs - 1) * mem.vram_seq_gb);
+        const double room = s.vram_gb - mem.vram_base_gb - (s.seqs - 1) * mem.vram_seq_gb;
+        m.fast_gb = std::max(0.0, room), m.short_gb = std::max(0.0, -room);
         const double kv = s.ctx * KV_BYTES_PER_POS * s.seqs / GB;
         m.ram_gb = std::max(0.0, s.ram_gb - kv - mem.ram_overhead_gb);
         m.ram_gbs = h.ram_gbs;

@@ -3,10 +3,16 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"net/http"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/tobias-nawa/tona/app/internal/documents"
@@ -159,5 +165,50 @@ func TestTodosBadgeIgnoresWallClock(t *testing.T) {
 	}
 	if res.Counts.Today != 3 {
 		t.Fatalf("badge = %d, want 3", res.Counts.Today)
+	}
+}
+
+// A browser run that is cancelled or times out sends SIGTERM. The data folder must go with the process, or thousands
+// of them fill the inodes of a RAM-backed temp folder.
+func TestSignalRemovesTheDataFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a process cannot be sent SIGTERM on Windows")
+	}
+	bin := filepath.Join(t.TempDir(), "uifixture")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	for _, sig := range []os.Signal{syscall.SIGTERM, os.Interrupt} {
+		parent := t.TempDir()
+		cmd := exec.Command(bin, "-port", "0", "-control-port", "0", "-engine-port", "0", "-tmp-dir", parent)
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		line, err := bufio.NewReader(out).ReadString('\n')
+		if err != nil || !strings.HasPrefix(line, "ready ") {
+			_ = cmd.Process.Kill()
+			t.Fatalf("no ready line: %q %v", line, err)
+		}
+		if left, _ := os.ReadDir(parent); len(left) != 1 {
+			t.Fatalf("while running, %s holds %d entries, want 1", parent, len(left))
+		}
+		// What a restore leaves beside the data folder must go as well.
+		root, _ := os.ReadDir(parent)
+		if err := os.Mkdir(filepath.Join(parent, root[0].Name(), "data.pre-restore-20260101-000000"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Process.Signal(sig); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Wait(); err != nil {
+			t.Errorf("%v: the fixture exited with %v, want a clean exit", sig, err)
+		}
+		if left, _ := os.ReadDir(parent); len(left) != 0 {
+			t.Errorf("%v left %d entries in %s", sig, len(left), parent)
+		}
 	}
 }

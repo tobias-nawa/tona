@@ -19,7 +19,7 @@ import traceback
 from pathlib import Path
 
 from compose import side_by_side
-from harness import FAILURES, ROOT, VIEWPORTS, Checker, Fixture, fixture_binary
+from harness import FAILURES, ROOT, VIEWPORTS, Checker, Fixture, clear_stale_fixture_dirs, fixture_binary
 from shots_views import ALL as SHOTS_ONLY
 from views import ALL, Env
 
@@ -83,6 +83,7 @@ def main() -> int:
     from playwright.sync_api import sync_playwright
 
     binary = fixture_binary()
+    clear_stale_fixture_dirs()
     if args.shots:
         for old in args.shots.glob("*.png"):  # no picture of an earlier run stays
             old.unlink()

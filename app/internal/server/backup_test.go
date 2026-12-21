@@ -470,6 +470,9 @@ func TestBackupAPILiveRestoreWithClosedStores(t *testing.T) {
 		t.Fatalf("corrupt restore status = %d; want 400", badResp.StatusCode)
 	}
 	assertLiveNoteAndTodo(t, client, ts.URL, "Original live note", "Original live todo")
+	if !strings.Contains(string(restBody), `"restart_recommended":false`) {
+		t.Fatalf("a live restore must not ask for a restart: %s", restBody)
+	}
 	if h.closed != 2 || h.opened != 2 {
 		t.Fatalf("lifecycle counts closed=%d opened=%d; want 2, 2", h.closed, h.opened)
 	}

@@ -92,7 +92,7 @@ void test_step2_page(const std::string& step2) {
     // One table per chosen task, the recommended models ticked, nothing else on the page
     for (const char* s :
          {"Set up tona", "2 / 2", "You chose", "Coding", "Audio to text", "Download", "Speed", "Recommended",
-          "[x] Inkling 2 Mini", "Download: ", "500.0 GB free", "Enter install", "Space tick", "o options", "Esc back"})
+          "[x] Inkling 2 Mini", "Download: ", "500.0 GB free", "Enter install", "Space tick", "o options", "i details"})
         EXPECT(step2.contains(s));
     EXPECT(!step2.contains("…"));
     EXPECT(!step2.contains("OpenAI & Anthropic API") && !step2.contains("Estimated for this machine") &&
@@ -103,9 +103,11 @@ void test_step2_page(const std::string& step2) {
 
 void test_details_page(const std::string& details, const std::string& unit) {
     EXPECT(count(details, std::regex("[0-9]+–[0-9]+ " + unit)) == 2 && has_range(details, unit));
-    EXPECT(details.contains("Anchor: measured on RX 9060 XT 16 GB"));
-    EXPECT(details.contains("Inputs: "));
-    EXPECT(details.contains("±15 %"));
+    EXPECT(details.contains("Writing speed: ") && details.contains("Reading speed: "));
+    // what the number was built from is not for this page
+    for (const char* internal : {"Anchor", "Inputs", "Range", "±", "[measured]", "--thinking"})
+        EXPECT(!details.contains(internal));
+    EXPECT(details.contains("License: ") && !details.contains("Licence"));
 }
 
 void test_running_page(const std::string& run) {
@@ -117,20 +119,21 @@ void test_running_page(const std::string& run) {
     EXPECT(run.contains("Setting up Tona") && run.contains(kExpectedStep) && !run.contains("tona setup"));
     EXPECT(run.contains("✓  Download, verify and install the signed release"));
     EXPECT(run.contains("▸  Download and verify: Cohere"));
-    EXPECT(std::regex_search(run, std::regex("downloading +[█▒░]+ [0-9]+ %")));
-    EXPECT(std::regex_search(run, std::regex("\nTotal +[█▒░]+ 70 %  74\\.8 GB of 106\\.3 GB  .* left\n")));
+    EXPECT(std::regex_search(run, std::regex("downloading +[█▒░]+ [0-9]+%")));
+    EXPECT(std::regex_search(run, std::regex("\nTotal +[█▒░]+ 70%  74\\.8 GB of 106\\.3 GB  .* left\n")));
     EXPECT(run.contains("Ctrl+C stops now; finished downloads stay, the next run goes on"));
 }
 
 void test_options_page(const std::string& options, const std::string& advanced) {
-    EXPECT(options.contains("Parallel agents") && options.contains("Context per agent") && options.contains("Room") &&
+    // Inkling runs one sequence on the AMD backend, so there is no agents row
+    EXPECT(!options.contains("Parallel agents") && options.contains("Context per agent") && options.contains("Room") &&
            options.contains("Directory"));
     EXPECT(options.contains("Start at login") && options.contains("[ ] off"));
     EXPECT(options.contains("Unload when idle") && options.contains("[x] on"));
     EXPECT(options.contains("Server access") && options.contains("This PC (127.0.0.1)") &&
            options.contains("Network / LAN (0.0.0.0)"));
     EXPECT(options.contains("Port") && options.contains("API key"));
-    EXPECT(advanced.contains("Parallel agents") && advanced.contains("(•) 2"));
+    EXPECT(!advanced.contains("Parallel agents"));
     EXPECT(advanced.contains("Context per agent") && advanced.contains("(•) auto") && advanced.contains("256K"));
     EXPECT(advanced.contains("Default thinking effort") && !advanced.contains("Effort for Claude Code"));
 }
@@ -259,12 +262,10 @@ void test_room_marks_the_current_context() {
 void test_options_and_advanced_tuning() {
     using ftxui::Event;
     auto w = wizard_on_step2();
-    EXPECT(w->settings().seqs == 2 && w->settings().ctx_auto && w->settings().ctx >= 65536);
-    w->press(Event::Character('o'));  // open Options (cursor on Parallel agents)
-    w->press(Event::ArrowRight);      // 2 -> 3 agents
-    EXPECT(w->settings().seqs == 3 && w->settings().ctx_auto);
-    EXPECT(w->screen_text().contains("(•) 3"));
-    w->press(Event::ArrowDown);   // Context per agent
+    // Inkling runs one sequence on the AMD backend: the page has no agents row
+    EXPECT(w->settings().seqs == 1 && w->settings().ctx_auto && w->settings().ctx >= 65536);
+    w->press(Event::Character('o'));  // open Options (cursor on Context per agent)
+    EXPECT(!w->screen_text().contains("Parallel agents"));
     w->press(Event::ArrowRight);  // auto -> 64K
     EXPECT(!w->settings().ctx_auto && w->settings().ctx == 65536);
     w->press(Event::ArrowRight);  // 64K -> 128K
@@ -275,6 +276,17 @@ void test_options_and_advanced_tuning() {
     EXPECT(w->screen_text().contains("Options"));
     w->press(Event::Escape);  // back to Step 2
     EXPECT(w->screen_text().contains("You chose"));
+}
+
+// The details of an audio model name the time for an hour of audio, not a decode speed it does not have
+void test_audio_model_details() {
+    using ftxui::Event;
+    auto w = wizard_on_step2();
+    for (int i = 0; i < 4; i++) w->press(Event::ArrowDown);  // the first audio row, below the four coding models
+    w->press(Event::Character('i'));
+    const std::string s = w->screen_text();
+    EXPECT(s.contains("Cohere Transcribe 2.0") && s.contains("Speed: an hour of audio takes about "));
+    EXPECT(!s.contains("unknown") && !s.contains("Writing speed"));
 }
 
 void test_step1_sizes_and_no_color() {
@@ -327,6 +339,7 @@ int main() {
         test_mac_machine();
         test_room_marks_the_current_context();
         test_options_and_advanced_tuning();
+        test_audio_model_details();
         test_step2_detail_line_and_no_color();
         test_low_disk_shows_all_models_and_warns();
         test_step1_sizes_and_no_color();
