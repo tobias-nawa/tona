@@ -66,9 +66,11 @@ Example: tona api --show-key
 )"},
     {"models", R"(usage: tona models [--task ID] [--json]
        tona models get <model> [--yes] [--json]
-Lists the models: installed, to download, coming. `get` downloads one after showing its license and size.
+       tona models rm <model> [--yes]
+Lists the models: installed, to download, coming; one that does not fit this machine says how much memory it needs.
+`get` downloads one after showing its license and size, `rm` removes one from the disk after asking.
   --task ID   only the models for one task (coding, knowledge, documents, ...)
-  --yes       download without asking
+  --yes       download or remove without asking
   --json      JSON instead of text (get: one event per line)
 Example: tona models get coder-iq1_m
 )"},

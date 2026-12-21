@@ -37,12 +37,13 @@ Coding table appears only when page 1 shows a coding language, or when a chosen 
 the languages it has a test result for are ticked). In Advanced the drafter is named in plain words ("small helper model for
 Inkling 2 Mini"), and a RAM limit that differs from the room choice says which value the choice would give.
 
-A language without measurement says "still open". Download time assumes 100 Mbit/s. Speeds are ranges:
-[speed estimate](#speed-estimate).
+A language without measurement says "still open". Setup shows no download time estimate: the size is on the page, and the
+steps show the progress once the download runs. The list shows one approximate speed per model: [speed
+estimate](#speed-estimate).
 
 ### Hardware fit
 
-Tona sizes models continuously to your actual GPU VRAM and system RAM instead of fixed hardware buckets. All seven supported text models (**Inkling 2 Mini**, **Ornith 1.5 35B-A3B**, **Qwen4 35B-A3B**, **Coder**, **Ministral 3 14B Instruct**, **Nemotron 3.5 Bolt 74B**, and **Bienenelfe 1.1**) run across AMD HIP, NVIDIA CUDA, and Apple Metal, starting from 8 GB VRAM desktop GPUs and 16 GB Apple silicon Macs up to 32 GB+ GPUs and 64 GB+ workstations. Setup marks each model as **fits**, **fits with offload**, or **too large** for your machine and shows estimated speeds before you download.
+Tona sizes models continuously to your actual GPU VRAM and system RAM instead of fixed hardware buckets. All seven supported text models (**Inkling 2 Mini**, **Ornith 1.5 35B-A3B**, **Qwen4 35B-A3B**, **Coder**, **Ministral 3 14B Instruct**, **Nemotron 3.5 Bolt 74B**, and **Bienenelfe 1.1**) run across AMD HIP, NVIDIA CUDA, and Apple Metal, starting from 8 GB VRAM desktop GPUs and 16 GB Apple silicon Macs up to 32 GB+ GPUs and 64 GB+ workstations. The model lists show only models that fit your machine, with an estimated speed before you download; a model that is too large for it is not listed.
 
 **How the pick is made.** For every chosen language, setup scores each model that fits the machine as `Q x S^w x R`: `Q` is the smallest error share of any model in that language divided by the model's own (coding: unsolved exercises, knowledge: wrong answers, both smoothed as `(fails + 1) / (n + 2)`; audio: word error rate), `S` the speed on this machine divided by the fastest model's speed, raised to `w` (coding 0.5, knowledge 0.25, audio 0.1: how much waiting matters), and `R = 1 / (1 + contention)` the room the model leaves on the machine. The model with the best score in a language is recommended and ticked. Different winners are all recommended; a model that wins several languages appears once. The score is not shown. In the detail line the languages you chose are green; one where the model makes at least four times the smoothed errors of the best model is red and carries a `✗`. A chosen language without a test does not take part. Both speech-to-text models stay selectable via `--models`, `tona models get`, and `tona transcribe --model`.
 
@@ -64,6 +65,9 @@ Enter applies:
 - Add `~/.local/bin` to `PATH`. Shown only when the folder is missing from `PATH`; it names the files.
 - Add the desktop launcher for the Tona app (Linux `~/.local/share/applications/tona.desktop`, macOS `~/Applications/tona.app`,
   Windows Start Menu shortcut). Shown only in a release installation; `tona uninstall` removes it.
+- Linux: start the phone app helper (`tona-agent`) at every login. Shown only in a release installation. Without the tick
+  the helper is not enabled, and one an earlier setup enabled is switched off. macOS and Windows start it with the
+  server login entry.
 - Check for updates once a day. Shown only in a release installation ([update](update.md)).
 
 The PATH row adds one block between `# >>> tona >>>` and `# <<< tona <<<` to the profile of your login shell and of every
@@ -77,8 +81,10 @@ agents (Claude Code, OpenCode, Junie, Pi) and marks those not found on `PATH`.
 
 ### Speed estimate
 
-The list shows decode at 16K context as a range, `unknown` where the backend cannot estimate. `i` adds prefill, the
-inputs and the anchor. No exact number is shown.
+The list shows the middle of the decode range at 16K context as an approximate rate (`~126 tok/s`), `–` where the
+backend cannot estimate. `i` shows the details of the model: the writing speed (decode) and the reading speed (prefill)
+as ranges. For an audio model the list and the details say how long an hour of audio takes. The inputs of the estimate
+and the anchor machine are in the JSON plan (`--json`) and the report, not on a page.
 
 Decode of these models is bound by the bytes read per token. The estimate takes a rate measured on an anchor machine and
 multiplies it by the ratio of the seconds per token, anchor to this machine: dense weights and the experts that fit in
@@ -103,7 +109,10 @@ GPU memory at its bandwidth, the experts in RAM at the RAM bandwidth, the rest a
 (`installer/core/speed.cpp`, `project_load`): one pass reads the dense weights once, the union of the experts the agents
 route to (it grows with the agents) and every agent's KV cache. The rate of each agent is the anchor's rate times the
 ratio of the pass times; "together" is that times the agents. KV that takes the experts' room in RAM (PC) or in the GPU
-working set (Mac) moves experts to the drive, which shows as a step. The KV size per position of Ornith and Bolt is fitted
+working set (Mac) moves experts to the drive, which shows as a step. On the Mac the rate in the list is the one of the
+measured start (one agent, 32K); only the rate under the chosen settings takes that room. A dense model larger than the
+VRAM limit reads the part that does not fit from RAM for every token. Inkling runs one conversation at a time on AMD
+cards, so the Options page offers one agent for it. The KV size per position of Ornith and Bolt is fitted
 to their measured decode at 2K and 64K (`installer/modules/hip_gfx1200.cpp`); a new measured point replaces an estimate
 when it is added to the anchors (`data/modeldb/offer.json` rates; the Mac's in `installer/modules/metal_apple.cpp`).
 In `--json` the rates under the chosen settings are `models[].speed.settings` (`agents`, `context_tokens`, `per_agent`,
@@ -191,6 +200,7 @@ tona setup --print                                  # detect and recommend only
 | `--json`, `--dry-run`, `--print` | change nothing; `--json` prints only the JSON |
 | `--backend NAME` | set up this backend instead of the one the hardware picks; `cpu` (processor only, for tests) has no model in a release |
 | `--no-launcher` | release: no desktop launcher for the Tona app (the Finish screen asks; without a screen it is added) |
+| `--no-phone-app` | Linux release: `tona-agent` is not started at login (the Finish screen asks; without a screen it is enabled) |
 | `--no-service` | release: no service unit, login agent, or Windows HKCU `Run` entry (containers, CI) |
 | `--yes` | no questions; downloads exactly what is named, else the existing configuration, else the models the guided setup proposes on its first run (the one recommended coding model, plus audio to text with speaker labels and the document reader; knowledge stays off until named) |
 | `--help-dev` | the options for developers: `--repo`, `--release`, `--model-from`, `--dump-pages` (every page as text at 80 x 24) |

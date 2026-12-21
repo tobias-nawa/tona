@@ -29,6 +29,10 @@ std::string basis_text(offer::Basis b);
 // module has no estimate. No exact number is shown anywhere (docs/use/installer.md, "Speed estimate").
 std::string speed_text(const Estimate& e);
 // The one line of the model page that says which rate this is and for which machine
+// "~3.5 min": an hour of audio at `xrt` times real time, to the half minute below 10 minutes; "–" without a rate
+std::string hour_text(double xrt);
+// "~30 s": one page at `per_minute` pages per minute; "–" until the rate is measured in Tona
+std::string page_text(double per_minute);
 std::string speed_footer(bool mac);
 // "this PC" or "this Mac": what the screens call the machine the user sits at
 std::string this_machine(bool mac);

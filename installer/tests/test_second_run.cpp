@@ -259,7 +259,7 @@ void test_advanced_names_the_drafter_and_explains_the_ram_limit() {
     const std::string adv = r.w->screen_text();
     EXPECT(adv.contains("small helper model for Inkling 2 Mini") && !adv.contains("dflash"));
     EXPECT(adv.contains("RAM limit of the engine     58 GB (balanced would give "));
-    r.keys("down down");
+    r.keys("down");
     EXPECT(r.w->screen_text().contains("the room choice (balanced) would give"));
 }
 

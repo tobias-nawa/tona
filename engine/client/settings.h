@@ -30,6 +30,9 @@ struct SettingSpec {
     std::string conf_key;               // key in tona.conf for the extra (non-Settings) ones, else empty
 };
 
+// A number the user types: a port has no useful step, the arrows would need a thousand presses
+bool typed_number(const SettingSpec& spec);
+
 const std::vector<SettingSpec>& setting_specs();
 const SettingSpec* find_setting(const std::string& key);
 
@@ -40,6 +43,9 @@ struct Config {
     // Sets the context of "auto" after agents, context or the RAM limit changed (the backend module's plan); empty:
     // the context stays as it is
     std::function<void(install::Settings&)> resolve;
+    // Refuses a value this machine cannot have (graphics memory above the card); returns the reason, empty when fine.
+    // Empty function: no check (tests, remote)
+    std::function<std::string(const std::string& key, double value)> limit_check;
     // What the file held when this was loaded or last saved: save_config writes only what differs from it, on top of
     // the file as it is by then, so a model switched meanwhile (by `tona use`, the app) is not undone
     install::Settings base_s;
@@ -49,6 +55,9 @@ struct Config {
 // A resolver for this machine: detects the hardware once, on the first call, and uses its backend module
 std::function<void(install::Settings&)> local_resolver(const Env& env, std::string initial_use = {},
                                                        std::string initial_priority = {});
+
+// The check of this machine's limits: detects the hardware once, on the first call
+std::function<std::string(const std::string&, double)> local_limit_check(const Env& env);
 
 // What the Settings page proposes with key z. `settings` holds the values to fill in; graphics memory is left as it was
 // (vram_kept) when the card has less free than the field accepts.
@@ -65,6 +74,11 @@ struct Recommendation {
 // A graphics memory below the field's minimum is never proposed: the current value stays.
 Recommendation recommend_settings(const install::Hardware& hw, const install::Module& module,
                                   const install::Settings& current, double own_vram_bytes);
+
+// The config with the five values of the recommendation filled in (nothing is saved)
+Config with_recommendation(const Config& c, const Recommendation& rec);
+// The keys the recommendation sets, in the order the page lists them
+const std::vector<std::string>& recommendation_keys();
 
 Config load_config(const Env& env);
 // Writes the settings changed since the load (installer code for Settings, the extras as lines) into the file as it is

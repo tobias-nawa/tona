@@ -53,6 +53,8 @@ struct Settings {
     // Daily check for a new release (state.json of the install root, the same switch as key c in tona); on unless the
     // user says no: one line on the last page asks once. Not saved in tona.conf: state.json holds it.
     bool update_checks = true;
+    bool phone_login =
+        true;  // Linux release: tona-agent (the phone app helper) starts at every login (a row on the last page)
     bool desktop_launcher = true;  // release: the launcher of `tona app` (a row on the last question page)
 };
 

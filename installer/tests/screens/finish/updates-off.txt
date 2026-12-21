@@ -1,6 +1,6 @@
 Tona is installed                                                                                       all 9 steps done
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Last three things
+Last four things
 
   [x] Add ~/.local/bin to PATH in ~/.zshrc
       adds a marked block; tona uninstall removes it
@@ -8,11 +8,11 @@ Last three things
   [x] Add the desktop launcher for the Tona app
       ~/.local/share/applications/tona.desktop; tona uninstall removes it
 
+  [x] Start the phone app helper at every login
+      tona-agent, for the phone app; tona uninstall removes it
+
 ▸ [ ] Check for updates once a day
       only checks and tells you; nothing installs without your ok
-
-
-
 
 
 

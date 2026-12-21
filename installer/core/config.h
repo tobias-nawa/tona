@@ -42,6 +42,7 @@ std::string unique_tmp_path(const std::string& path);
 
 // Holds an exclusive lock on `path`.lock for its lifetime, so a read-modify-write of the file by two processes runs one
 // after the other. Waits up to about 10 s, then goes on without the lock (a stuck holder must not block settings).
+// The lock file is removed on release, so a save leaves nothing beside the settings.
 class FileLock {
 public:
     explicit FileLock(const std::string& path);
@@ -53,6 +54,7 @@ public:
 private:
     static constexpr long long kNone = -1;
     long long handle_ = kNone;
+    std::string lock_path_;
 };
 
 // Empty when `models_dir` can hold models of an installation in `root`; else why not. The install root, a folder above

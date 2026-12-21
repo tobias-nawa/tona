@@ -124,7 +124,6 @@
       "hw_class": "pc-12gb-vram-32gb-ram",
       "recommended": "inkling-2-mini-iq3_s",
       "alternative": "qwen4-35b-a3b",
-      "reason": "Inkling Mini: highest measured 6-language coding score (64/78, 32/32 tool calls, 60 tok/s decode, 932 tok/s 4K prefill on RTX 4070 Ti 12 GB). Qwen4 35B: C#/TS/Rust alternative (59/78 with thinking on, 42/78 direct; 124 tok/s decode, 2,356 tok/s 4K prefill on 12 GB VRAM + 32 GB RAM).",
       "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4070ti.md"
     },
     {
@@ -132,7 +131,6 @@
       "hw_class": "pc-16gb-vram-64gb-ram",
       "recommended": "inkling-2-mini-iq3_s",
       "alternative": "coder-iq1_m",
-      "reason": "Inkling Mini: highest measured 6-language coding score (64/78 across Python, JS, TS, Rust, Go, C#; 32/32 tool calls, 11.9 GB resident). Coder: C# specialist (10/10) for 64 GB RAM PCs.",
       "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
     },
     {
@@ -140,7 +138,6 @@
       "hw_class": "pc-16gb-vram-32gb-ram",
       "recommended": "inkling-2-mini-iq3_s",
       "alternative": "qwen4-35b-a3b",
-      "reason": "Inkling Mini: highest measured 6-language coding score (64/78) and 100% VRAM resident (11.9 GB) on 16 GB VRAM + 32 GB RAM. Qwen4 35B: C#/TS/Rust alternative (59/78 with thinking on, 42/78 direct; 32/32 tool calls).",
       "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
     },
     {
@@ -148,7 +145,6 @@
       "hw_class": "pc-24gb-vram-64gb-ram",
       "recommended": "inkling-2-mini-iq3_s",
       "alternative": "coder-iq1_m",
-      "reason": "Inkling Mini: highest measured 6-language coding score (64/78, 160 tok/s decode, 6,551 tok/s 4K prefill on RTX 4090 24 GB). Coder: C# specialist (10/10, 183 tok/s decode on 24 GB VRAM + 64 GB RAM).",
       "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4090.md"
     },
     {
@@ -156,7 +152,6 @@
       "hw_class": "pc-32gb-vram-64gb-ram",
       "recommended": "inkling-2-mini-iq3_s",
       "alternative": "coder-iq1_m",
-      "reason": "Inkling Mini: highest measured 6-language coding score (64/78, 191 tok/s decode, 7,894 tok/s 4K prefill on RTX 5090 32 GB). Coder: C# specialist (10/10, 304 tok/s decode, 4,202 tok/s 4K prefill on 32 GB VRAM + 64 GB+ RAM).",
       "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md"
     },
     {
@@ -164,7 +159,6 @@
       "hw_class": "mac-32gb",
       "recommended": "inkling-2-mini-iq3_s",
       "alternative": "ornith-1.5-35b-a3b",
-      "reason": "Inkling Mini: highest measured 6-language coding score (64/78, 11.9 GB resident, 27 tok/s decode on M1 Max 32 GB). Ornith 1.5: faster Metal decode (63 tok/s decode, 617 tok/s 4K prefill).",
       "source": "research/measurements/2026-12-07-final-sweep-m1max.md"
     },
     {
@@ -172,7 +166,6 @@
       "hw_class": "mac-64gb",
       "recommended": "inkling-2-mini-iq3_s",
       "alternative": "qwen4-35b-a3b",
-      "reason": "Inkling Mini: highest measured 6-language coding score (64/78, 11.9 GB resident). Qwen4 35B: C#/TS/Rust alternative (59/78 with thinking on, 42/78 direct; 1M context, Apache-2.0); rates scaled from M1 Max 32 GB measurements.",
       "source": "research/measurements/2026-12-07-final-sweep-m1max.md"
     },
     {
@@ -180,7 +173,6 @@
       "hw_class": "pc-12gb-vram-32gb-ram",
       "recommended": "ornith-1.5-35b-a3b",
       "alternative": "qwen4-35b-a3b",
-      "reason": "Ornith 1.5: 90.0% across DE/EN/FR/ES/IT (97.0% web search, 164 tok/s decode, 2,069 tok/s 4K prefill on RTX 4070 Ti 12 GB). Qwen4 35B: 90.2% across 5 languages (Apache-2.0, 124 tok/s decode, 2,356 tok/s 4K prefill on 12 GB + 32 GB RAM).",
       "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4070ti.md"
     },
     {
@@ -188,7 +180,6 @@
       "hw_class": "pc-16gb-vram-64gb-ram",
       "recommended": "ornith-1.5-35b-a3b",
       "alternative": "qwen4-35b-a3b",
-      "reason": "Ornith 1.5: 90.0% across DE/EN/FR/ES/IT (97.0% web search, 126 tok/s decode on RX 9060 XT). Qwen4 35B: 90.2% across 5 languages, highest closed-book knowledge (87.7%, Apache-2.0, 95 tok/s decode).",
       "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
     },
     {
@@ -196,7 +187,6 @@
       "hw_class": "pc-16gb-vram-32gb-ram",
       "recommended": "ornith-1.5-35b-a3b",
       "alternative": "bienenelfe-1.1-iq2_xs",
-      "reason": "Ornith 1.5: 90.0% across DE/EN/FR/ES/IT (21.7 GB) and fits 32 GB RAM. Bienenelfe 1.1 IQ2_XS: 21.3 GB Apache-2.0 German/English alternative (84.2%, 99.0% web search).",
       "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
     },
     {
@@ -204,7 +194,6 @@
       "hw_class": "pc-24gb-vram-64gb-ram",
       "recommended": "qwen4-35b-a3b",
       "alternative": "ornith-1.5-35b-a3b",
-      "reason": "Qwen4 35B: highest 5-language score (90.2% across DE/EN/FR/ES/IT, Apache-2.0, 266 tok/s decode, 6,517 tok/s 4K prefill on RTX 4090 24 GB). Ornith 1.5: fastest decode (391 tok/s, 11,200 tok/s 4K prefill, 90.0% across 5 languages).",
       "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4090.md"
     },
     {
@@ -212,7 +201,6 @@
       "hw_class": "pc-32gb-vram-64gb-ram",
       "recommended": "qwen4-35b-a3b",
       "alternative": "ornith-1.5-35b-a3b",
-      "reason": "Qwen4 35B: highest 5-language score (90.2% across DE/EN/FR/ES/IT, Apache-2.0, 313 tok/s decode, 7,835 tok/s 4K prefill on RTX 5090 32 GB). Ornith 1.5: fastest decode (494 tok/s, 13,382 tok/s 4K prefill, 90.0% across 5 languages).",
       "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md"
     },
     {
@@ -220,7 +208,6 @@
       "hw_class": "mac-32gb",
       "recommended": "ornith-1.5-35b-a3b",
       "alternative": "bienenelfe-1.1-iq2_xs",
-      "reason": "Ornith 1.5: 90.0% across DE/EN/FR/ES/IT (21.7 GB) and fastest on 32 GB unified memory (63 tok/s decode). Bienenelfe 1.1 IQ2_XS: 21.3 GB Apache-2.0 German/English alternative (84.2%, 42 tok/s decode).",
       "source": "research/measurements/2026-12-07-final-sweep-m1max.md"
     },
     {
@@ -228,7 +215,6 @@
       "hw_class": "mac-64gb",
       "recommended": "qwen4-35b-a3b",
       "alternative": "ornith-1.5-35b-a3b",
-      "reason": "Qwen4 35B: highest 5-language score (90.2% across DE/EN/FR/ES/IT, Apache-2.0, 1M context). Ornith 1.5: fastest decode (90.0% across 5 languages, 97.0% web search).",
       "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
     },
     {
@@ -236,7 +222,6 @@
       "hw_class": "pc-12gb-vram-32gb-ram",
       "recommended": "cohere-transcribe-2.0",
       "alternative": "parakeet-ultra",
-      "reason": "Cohere Transcribe 2.0: default on >= 24 GB RAM for its 14 supported languages (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS, Apache-2.0). Parakeet Ultra: fast 25-language European alternative and default on < 24 GB RAM or other EU languages (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS).",
       "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
     },
     {
@@ -244,7 +229,6 @@
       "hw_class": "pc-16gb-vram-64gb-ram",
       "recommended": "cohere-transcribe-2.0",
       "alternative": "parakeet-ultra",
-      "reason": "Cohere Transcribe 2.0: default on >= 24 GB RAM for its 14 supported languages (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS, Apache-2.0). Parakeet Ultra: fast 25-language European alternative and default on < 24 GB RAM or other EU languages (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS).",
       "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
     },
     {
@@ -252,7 +236,6 @@
       "hw_class": "pc-16gb-vram-32gb-ram",
       "recommended": "cohere-transcribe-2.0",
       "alternative": "parakeet-ultra",
-      "reason": "Cohere Transcribe 2.0: default on >= 24 GB RAM for its 14 supported languages (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS, Apache-2.0). Parakeet Ultra: fast 25-language European alternative and default on < 24 GB RAM or other EU languages (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS).",
       "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
     },
     {
@@ -260,7 +243,6 @@
       "hw_class": "pc-24gb-vram-64gb-ram",
       "recommended": "cohere-transcribe-2.0",
       "alternative": "parakeet-ultra",
-      "reason": "Cohere Transcribe 2.0: default on >= 24 GB RAM for its 14 supported languages (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS, Apache-2.0). Parakeet Ultra: fast 25-language European alternative and default on < 24 GB RAM or other EU languages (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS).",
       "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
     },
     {
@@ -268,7 +250,6 @@
       "hw_class": "pc-32gb-vram-64gb-ram",
       "recommended": "cohere-transcribe-2.0",
       "alternative": "parakeet-ultra",
-      "reason": "Cohere Transcribe 2.0: default on >= 24 GB RAM for its 14 supported languages (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS, Apache-2.0). Parakeet Ultra: fast 25-language European alternative and default on < 24 GB RAM or other EU languages (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS).",
       "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
     },
     {
@@ -276,7 +257,6 @@
       "hw_class": "mac-32gb",
       "recommended": "cohere-transcribe-2.0",
       "alternative": "parakeet-ultra",
-      "reason": "Cohere Transcribe 2.0: default on >= 24 GB RAM for its 14 supported languages (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS, Apache-2.0). Parakeet Ultra: fast 25-language European alternative and default on < 24 GB RAM or other EU languages (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS).",
       "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
     },
     {
@@ -284,56 +264,48 @@
       "hw_class": "mac-64gb",
       "recommended": "cohere-transcribe-2.0",
       "alternative": "parakeet-ultra",
-      "reason": "Cohere Transcribe 2.0: default on >= 24 GB RAM for its 14 supported languages (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS, Apache-2.0). Parakeet Ultra: fast 25-language European alternative and default on < 24 GB RAM or other EU languages (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS).",
       "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
     },
     {
       "task": "documents",
       "hw_class": "pc-12gb-vram-32gb-ram",
       "recommended": "mineru-2.5-pro",
-      "reason": "MinerU 2.5 Pro: 1.0% of characters wrong on 40 test pages, the best of five models tested; no content dropped, every invoice field exact. It runs on the processor beside the main model, 1.9 GB on disk.",
       "source": "research/measurements/2026-12-20-ocr-model-comparison.md"
     },
     {
       "task": "documents",
       "hw_class": "pc-16gb-vram-64gb-ram",
       "recommended": "mineru-2.5-pro",
-      "reason": "MinerU 2.5 Pro: 1.0% of characters wrong on 40 test pages, the best of five models tested; no content dropped, every invoice field exact. It runs on the processor beside the main model, 1.9 GB on disk.",
       "source": "research/measurements/2026-12-20-ocr-model-comparison.md"
     },
     {
       "task": "documents",
       "hw_class": "pc-16gb-vram-32gb-ram",
       "recommended": "mineru-2.5-pro",
-      "reason": "MinerU 2.5 Pro: 1.0% of characters wrong on 40 test pages, the best of five models tested; no content dropped, every invoice field exact. It runs on the processor beside the main model, 1.9 GB on disk.",
       "source": "research/measurements/2026-12-20-ocr-model-comparison.md"
     },
     {
       "task": "documents",
       "hw_class": "pc-24gb-vram-64gb-ram",
       "recommended": "mineru-2.5-pro",
-      "reason": "MinerU 2.5 Pro: 1.0% of characters wrong on 40 test pages, the best of five models tested; no content dropped, every invoice field exact. It runs on the processor beside the main model, 1.9 GB on disk.",
       "source": "research/measurements/2026-12-20-ocr-model-comparison.md"
     },
     {
       "task": "documents",
       "hw_class": "pc-32gb-vram-64gb-ram",
       "recommended": "mineru-2.5-pro",
-      "reason": "MinerU 2.5 Pro: 1.0% of characters wrong on 40 test pages, the best of five models tested; no content dropped, every invoice field exact. It runs on the processor beside the main model, 1.9 GB on disk.",
       "source": "research/measurements/2026-12-20-ocr-model-comparison.md"
     },
     {
       "task": "documents",
       "hw_class": "mac-32gb",
       "recommended": "mineru-2.5-pro",
-      "reason": "MinerU 2.5 Pro: 1.0% of characters wrong on 40 test pages, the best of five models tested; no content dropped, every invoice field exact. It runs on the processor beside the main model, 1.9 GB on disk.",
       "source": "research/measurements/2026-12-20-ocr-model-comparison.md"
     },
     {
       "task": "documents",
       "hw_class": "mac-64gb",
       "recommended": "mineru-2.5-pro",
-      "reason": "MinerU 2.5 Pro: 1.0% of characters wrong on 40 test pages, the best of five models tested; no content dropped, every invoice field exact. It runs on the processor beside the main model, 1.9 GB on disk.",
       "source": "research/measurements/2026-12-20-ocr-model-comparison.md"
     }
   ],
@@ -569,7 +541,7 @@
           "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md"
         },
         {
-          "text": "58/78 (74.4%) coding with --thinking on (32/78 first-try pass; C# 10/10, TS 8/10, Rust 8/10, Go 7/10, Py 12/18, JS 13/20)",
+          "text": "58/78 (74.4%) coding with thinking on (32/78 first-try pass; C# 10/10, TS 8/10, Rust 8/10, Go 7/10, Py 12/18, JS 13/20)",
           "brief": "58/78 coding (thinking on)",
           "basis": "measured",
           "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
@@ -577,7 +549,7 @@
       ],
       "weaknesses": [
         {
-          "text": "44.9% overall on the 6-language coding suite with thinking off (35/78: Go 2/10, Python 5/18); --thinking on reaches 58/78 at ~4x token cost",
+          "text": "44.9% overall on the 6-language coding suite with thinking off (35/78: Go 2/10, Python 5/18); thinking on reaches 58/78 at ~4x token cost",
           "brief": "direct-mode Go, Python",
           "basis": "measured",
           "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
@@ -725,7 +697,7 @@
           "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
         },
         {
-          "text": "59/78 (75.6%) coding with --thinking on (JS 15/20, C# 10/10, TS 8/10, Rust 8/10, Py 12/18, Go 6/10), 32/32 tool calls, and 1M native context",
+          "text": "59/78 (75.6%) coding with thinking on (JS 15/20, C# 10/10, TS 8/10, Rust 8/10, Py 12/18, Go 6/10), 32/32 tool calls, and 1M native context",
           "brief": "59/78 coding (thinking on), 1M ctx",
           "basis": "measured",
           "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
@@ -1497,10 +1469,11 @@
           "source": "data/modeldb/models/parakeet-ultra.json"
         }
       },
+      "word_error_pct": {"de": 3.99, "en": 4.5},
       "strengths": [
         {
-          "text": "3.99% DE / 4.50% EN FLEURS WER at 57.0x / 57.8x real-time on CPU (8 threads, 1.41 GB peak RSS)",
-          "brief": "57x RT CPU, 3.99% DE WER",
+          "text": "3.99% DE / 4.50% EN of words wrong on FLEURS at 57.0x / 57.8x real time on CPU (8 threads, 1.41 GB peak RSS)",
+          "brief": "57x real time, 3.99% DE words wrong",
           "basis": "measured",
           "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
         },
@@ -1513,8 +1486,8 @@
       ],
       "weaknesses": [
         {
-          "text": "Higher WER than Cohere Transcribe 2.0 (3.99% vs 2.56% DE, 4.50% vs 3.54% EN)",
-          "brief": "higher WER than Cohere",
+          "text": "More words wrong than Cohere Transcribe 2.0 (3.99% vs 2.56% DE, 4.50% vs 3.54% EN)",
+          "brief": "more words wrong than Cohere",
           "basis": "measured",
           "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
         }
@@ -1612,10 +1585,11 @@
           "source": "data/modeldb/models/cohere-transcribe-2.0.json"
         }
       },
+      "word_error_pct": {"de": 2.56, "en": 3.54},
       "strengths": [
         {
-          "text": "Lowest measured FLEURS WER: 2.56% DE / 3.54% EN across 60 paired clips (17.7x / 18.8x RT on CPU)",
-          "brief": "2.56% DE / 3.54% EN WER",
+          "text": "Fewest words wrong measured on FLEURS: 2.56% DE / 3.54% EN across 60 paired clips (17.7x / 18.8x real time on CPU)",
+          "brief": "2.56% DE / 3.54% EN words wrong",
           "basis": "measured",
           "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
         },
@@ -1628,7 +1602,7 @@
       ],
       "weaknesses": [
         {
-          "text": "3.2x slower on CPU (17.7x vs 57.0x RT) and larger (2.35 GB Q8_0, 2.69 GB peak RSS) than Parakeet Ultra",
+          "text": "3.2x slower on CPU (17.7x vs 57.0x real time) and larger (2.35 GB Q8_0, 2.69 GB peak RSS) than Parakeet Ultra",
           "brief": "2.35 GB, 18x RT CPU",
           "basis": "measured",
           "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"

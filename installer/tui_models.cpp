@@ -8,9 +8,11 @@
 #include <cstdlib>
 #include <format>
 
+#include "core/catalog.h"
 #include "core/context_plan.h"
 #include "core/describe.h"
 #include "core/room.h"
+#include "core/setup/recommend.h"
 #include "tui.h"
 #include "tui_widgets.h"
 
@@ -321,8 +323,28 @@ bool Wizard::key_models(const Event& e) {
     return true;
 }
 
+// Each row is estimated with the agents and context its own model would run with. The ticked model can run fewer
+// agents than a row's model (Inkling on the AMD backend runs one): its cap is not the row's, so the row starts from
+// the recommended agents instead
 Estimate Wizard::model_estimate(const std::string& id) const {
-    return st_.module ? st_.module->estimate(st_.h, s(), id) : Estimate{};
+    if (!st_.module) return {};
+    const int row_max = st_.module->limits_for(id).max_agents;
+    Settings row = s();
+    if (st_.module->limits_for(row.model).max_agents < row_max) row.seqs = st_.recommended.seqs;
+    row.seqs = std::clamp(row.seqs, 1, row_max);
+    if (row.ctx_auto && row.seqs != s().seqs) row.ctx = st_.module->auto_context(row);
+    return st_.module->estimate(st_.h, row, id);
+}
+
+// A chat model has a writing and a reading speed. An audio model has neither: it takes so long for an hour of audio,
+// the number its row in the list shows.
+std::vector<std::string> Wizard::speed_lines(const offer::ModelCard& c) const {
+    if (!is_audio_model(c.id)) return speed_detail_lines(model_estimate(c.id));
+    for (const RankedModel& m :
+         rank_task("transcription", st_.selection.knowledge_languages, st_.match.budget, offer::model_cards()).rows)
+        if (m.card->id == c.id && m.speed > 0)
+            return {"Speed: an hour of audio takes about " + hour_text(m.speed).substr(1) + " on this machine"};
+    return {};
 }
 
 Elements Wizard::details_rows() const {
@@ -330,7 +352,7 @@ Elements Wizard::details_rows() const {
     if (!c) return {};
     Elements l = {ui::title(std::format("{} · {}", c->name, size_text(static_cast<double>(model_bytes(c->id)))))};
     l.push_back(ui::blank());
-    for (const std::string& line : speed_detail_lines(model_estimate(c->id)))
+    for (const std::string& line : speed_lines(*c))
         for (Element& w : ui::wrap(line)) l.push_back(std::move(w));
     l.push_back(ui::blank());
     for (const std::string& line : detail_lines(*c))

@@ -29,6 +29,7 @@
 #include "update/install.h"
 #include "update/keys.h"
 #include "update/state.h"
+#include "update/switch.h"
 
 namespace fs = std::filesystem;
 
@@ -37,7 +38,6 @@ namespace tona::install {
 namespace {
 
 std::string key_path() { return native_path(config_dir() + "/api-key"); }
-
 std::optional<update::UpdateEnv> default_update_env(const Hardware& h, const Settings& s, const Target& t,
                                                     std::string& error) {
     update::UpdateEnv env;
@@ -57,7 +57,7 @@ int install_signed_release(const Hardware& h, const Settings& s, const ReleaseSo
     const auto env = src.update ? src.update : default_update_env(h, s, t, error);
     if (!env) return out("Nothing installed: " + error), 1;
     const update::CheckOutcome check = update::check_for_update(*env);
-    if (check.kind == update::CheckOutcome::Kind::Failed) return out("Nothing installed: " + check.error), 1;
+    if (check.kind == update::CheckOutcome::Kind::Failed) return out("Nothing installed: " + hinted(check.error)), 1;
     const update::Manifest& m = check.release.manifest;
     if (const std::string wrong = pinned_mismatch(env->base, m.version); !wrong.empty())
         return out("Nothing installed: " + wrong), 1;
@@ -166,6 +166,23 @@ Step desktop_launcher_step(const Target& t, const PathEnv& env) {
                 const std::string err = install_desktop_launcher(paths, out);
                 if (!err.empty() && out) out("desktop launcher skipped: " + err);
                 return 0;
+            }};
+}
+
+// Linux: the phone app helper has its own choice. Without the tick it is not enabled, and one an earlier setup
+// enabled is switched off
+Step phone_login_step(const Settings& s, const Target& t) {
+    const bool on = s.phone_login;
+    return {on ? "Start the phone app helper at every login (and now)" : "No phone app helper at login",
+            "(systemctl --user " + std::string(on ? "enable --now " : "disable --now ") + kAgentUnitName + ")", false,
+            [on = on, root = t.root](const LineFn& out) {
+                if (!update::systemd_user_available()) {
+                    if (out) out("warning: systemd --user is not available; the phone app helper is not set up");
+                    return 0;
+                }
+                const std::string err = set_agent_autostart(false, root, on, true, out);
+                if (!err.empty() && out) out("Failed: " + err);
+                return err.empty() ? 0 : 1;
             }};
 }
 
@@ -423,6 +440,7 @@ std::vector<Step> finish_steps(const Settings& s, const Target& t, const PathEnv
     if (s.shell && s.modify_path && !on_path(env.path, bin))
         st.push_back(t.windows ? user_path_step(bin, env.path) : path_step(bin, env));
     if (t.release && s.desktop_launcher) st.push_back(desktop_launcher_step(t, env));
+    if (phone_login_offered(t)) st.push_back(phone_login_step(s, t));
     if (t.release) st.push_back(update_checks_step(s, t));
     return st;
 }

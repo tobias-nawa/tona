@@ -213,7 +213,7 @@ void test_licence_app_and_model_output() {
         }
         // `tona licence <model>` stays unchanged; extra args are a usage error
         EXPECT(r.run({"licence", "coder-iq1_m"}, false) == kExitOk);
-        EXPECT(has(r.out.str(), "Licence: Qwen Community License 1.0"));
+        EXPECT(has(r.out.str(), "License: Qwen Community License 1.0"));
         EXPECT(!has(r.out.str(), "MIT third-party text"));
         EXPECT(r.run({"licence", "a", "b"}, false) == kExitUsage);
     }

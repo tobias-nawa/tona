@@ -395,8 +395,8 @@ def test_main_open_chat_orders_show_before_safe_canvas_and_guards_reload() -> No
         "openChat must guard background reload against user switch"
     )
     show_pos = body.find("view.show(chat)")
-    canvas_pos = body.find("canvas.apply(id, chat.title, canvasState)")
+    canvas_pos = body.find("canvas.apply(id, displayTitle(chat.title), canvasState)")
     assert show_pos != -1 and canvas_pos != -1 and show_pos < canvas_pos, "view.show(chat) must run before canvas.apply"
-    assert re.search(r"try\s*\{\s*canvas\.apply\(id, chat\.title, canvasState\);", body), (
+    assert re.search(r"try\s*\{\s*canvas\.apply\(id, displayTitle\(chat\.title\), canvasState\);", body), (
         "canvas.apply must be wrapped in try/catch"
     )

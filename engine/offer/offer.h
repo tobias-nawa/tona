@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace tona::offer {
@@ -55,7 +56,6 @@ struct Offer {
     std::string task, hw_class;
     std::string recommended;  // model id of the catalog (installer/core/catalog.h)
     std::string alternative;  // at most one; empty: none
-    Text reason;
     std::string source;
 };
 
@@ -114,10 +114,13 @@ struct ModelCard {
     License license;
     bool listed =
         true;  // false: not shown in the lists and not picked by name; the card still names licence and policy
-    std::vector<std::string> tasks;        // available tasks this model serves for continuous hardware-fit selection
-    std::vector<std::string> aliases;      // older short names ("Coder") that still select the model when typed
-    std::string maker;                     // who made it (vendor of the modeldb record): "Qwen", "NVIDIA"
-    std::vector<std::string> spoken;       // languages the maker lists (ISO 639-1); empty: no list recorded
+    std::vector<std::string> tasks;    // available tasks this model serves for continuous hardware-fit selection
+    std::vector<std::string> aliases;  // older short names ("Coder") that still select the model when typed
+    std::string maker;                 // who made it (vendor of the modeldb record): "Qwen", "NVIDIA"
+    std::vector<std::string> spoken;   // languages the maker lists (ISO 639-1); empty: no list recorded
+    // Speech-to-text models: share of words wrong per spoken language (ISO 639-1, percent). The ranking reads it; the
+    // remarks only display it (tools/gates/offer.py keeps the two equal).
+    std::vector<std::pair<std::string, double>> word_error_pct;
     std::optional<PageRate> page_rate;     // document readers: unset until measured in Tona
     std::optional<double> char_error_pct;  // document readers: share of characters wrong on the test pages
 

@@ -145,7 +145,8 @@ Machine machine_of(const Hardware& h, const Settings& s, const Gpu* g, const std
     Machine m;
     if (const AmdGpuSpec* spec = gpu_spec(g)) m.gpu_gbs = spec->gbs, m.units = spec->units;
     const auto& mem = model_memory_of(model);
-    m.fast_gb = std::max(0.0, s.vram_gb - mem.vram_base_gb - (s.seqs - 1) * VRAM_SEQ_GB);
+    const double room = s.vram_gb - mem.vram_base_gb - (s.seqs - 1) * VRAM_SEQ_GB;
+    m.fast_gb = std::max(0.0, room), m.short_gb = std::max(0.0, -room);
     m.ram_gb = std::max(0.0, s.ram_gb - kv_gb(s) - RAM_OVERHEAD_GB);
     m.ram_gbs = h.ram_gbs;
     m.drive_gbs = disk_mb_s(h) / 1000;
@@ -242,6 +243,11 @@ public:
         return best;
     }
 
+    // The engine runs Inkling with one sequence (engine/backends/hip/runtime/inkling/backend.h): more agents queue
+    int max_agents_of(const std::string& model) const override {
+        return model == "inkling-2-mini-iq3_s" ? 1 : kMaxAgents;
+    }
+
     Settings recommend(const Hardware& h) const override {
         Settings s;
         s.backend = "hip";
@@ -285,7 +291,7 @@ public:
         if (unpinned) m.decode_factor = UNPINNED_DECODE, m.prefill_factor = UNPINNED_PREFILL;
         const Anchor a = reference_anchor(*card, *r, *bytes);
         project(a, m, bytes->traffic, g && reference_class(h, *g), e);
-        project_load(a, m, bytes->traffic, {s.seqs, static_cast<double>(s.ctx)}, e);
+        project_load(a, m, bytes->traffic, {std::min(s.seqs, max_agents_of(model)), static_cast<double>(s.ctx)}, e);
         const double mb_s = disk_mb_s(h);
         const bool pinned = s.ram_gb - kv_gb(s) >= PIN_ALL_GB;
         e.pinned = s.ram_gb - kv_gb(s) >= pin_all_gb(model);

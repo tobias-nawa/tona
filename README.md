@@ -37,6 +37,15 @@ Windows (NVIDIA RTX 30 / 40 / 50 series or AMD Radeon RX 7700/7800 XT / 9060 XT 
 irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1 | iex
 ```
 
+To pass options to the setup (such as `--yes`, [installer.md](docs/use/installer.md)), use the script block form. A version goes in `TONA_VERSION`:
+
+```powershell
+$env:TONA_VERSION = 'v1.0.0'   # optional; the default is the latest release
+& ([scriptblock]::Create((irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1))) --yes
+```
+
+If the setup ends with an error, the one-line form stops with `tona: setup exited with code N` (the codes are in the [exit codes](docs/use/installer.md#exit-codes) of the setup). Saved as a file (`.\install.ps1 --yes`), the script returns that code as its own exit code.
+
 WSL2 (experimental):
 
 ```sh

@@ -1,0 +1,3307 @@
+{
+"s1-01-a-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "»Das ist der schwärzeste Undank, den ich all mein Lebtag erlebt habe. 'Lassen wir Effi leben', sagte er, 'meine schöne Cousine ... Wissen Sie, Innstetten, daß ich Sie am liebsten fordern und totschießen möchte? Denn Effi ist ein Engel, und Sie haben mich um diesen Engel gebracht.' Und dabei sah er so ernst und wehmütig aus, daß man's beinah hätte glauben können.«\n\n»Ich kann mir keine rechte Vorstellung von dem machen, was Sie anzudeuten belieben. Nicht, als ob ich nicht wüßte, was Sünde sei, das weiß ich auch; aber es ist doch ein Unterschied, ob man so hineingerät in allerlei schlechte Gedanken oder ob einem derlei Dinge zur halben oder auch wohl zur ganzen Lebensgewohnheit werden. Und nun gar im eigenen Hause ...«\n\n»Ach, Luise, was soll ich sagen. Daß ich trommle, sagt gerade genug. Du weißt seit Jahr und Tag, wie ich darüber denke. Damals, als Innstettens Brief kam, ein Blitz aus heiterem Himmel, damals war ich deiner Meinung. Aber das ist nun schon wieder eine halbe Ewigkeit her; soll ich hier bis an mein Lebensende den Großinquisitor spielen? Ich kann dir sagen, ich hab es seit langem satt ...«",
+"blocks": [
+{
+"type": "text",
+"bbox": [
+0.1,
+0.075,
+0.897,
+0.153
+],
+"angle": 0,
+"content": "»Das ist der schwärzeste Undank, den ich all mein Lebtag erlebt habe. 'Lassen wir Effi leben', sagte er, 'meine schöne Cousine ... Wissen Sie, Innstetten, daß ich Sie am liebsten fordern und totschießen möchte? Denn Effi ist ein Engel, und Sie haben mich um diesen Engel gebracht.' Und dabei sah er so ernst und wehmütig aus, daß man's beinah hätte glauben können.«",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.166,
+0.898,
+0.244
+],
+"angle": 0,
+"content": "»Ich kann mir keine rechte Vorstellung von dem machen, was Sie anzudeuten belieben. Nicht, als ob ich nicht wüßte, was Sünde sei, das weiß ich auch; aber es ist doch ein Unterschied, ob man so hineingerät in allerlei schlechte Gedanken oder ob einem derlei Dinge zur halben oder auch wohl zur ganzen Lebensgewohnheit werden. Und nun gar im eigenen Hause ...«",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.256,
+0.899,
+0.355
+],
+"angle": 0,
+"content": "»Ach, Luise, was soll ich sagen. Daß ich trommle, sagt gerade genug. Du weißt seit Jahr und Tag, wie ich darüber denke. Damals, als Innstettens Brief kam, ein Blitz aus heiterem Himmel, damals war ich deiner Meinung. Aber das ist nun schon wieder eine halbe Ewigkeit her; soll ich hier bis an mein Lebensende den Großinquisitor spielen? Ich kann dir sagen, ich hab es seit langem satt ...«",
+"merge_prev": false
+}
+]
+},
+"s1-02-a-en": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "They then sat down, and when her inquiries after Rosings were made, seemed in danger of sinking into total silence. It was absolutely necessary, therefore, to think of something; and in this emergency recollecting when she had seen him last in Hertfordshire, and feeling curious to know what he would say on the subject of their hasty departure, she observed,—\n\nHe then told her of Georgiana's delight in her acquaintance, and of her disappointment at its sudden interruption; which naturally leading to the cause of that interruption, she soon learnt that his resolution of following her from Derbyshire in quest of her sister had been formed before he quitted the inn, and that his gravity and thoughtfulness there had arisen from no other struggles than what such a purpose must comprehend.\n\nShe had never heard of his having had any relations, except a father and mother, both of whom had been dead many years. It was possible, however, that some of his companions in the —shire might be able to give more information; and though she was not very sanguine in expecting it, the application was a something to look forward to.",
+"blocks": [
+{
+"type": "text",
+"bbox": [
+0.103,
+0.074,
+0.897,
+0.152
+],
+"angle": 0,
+"content": "They then sat down, and when her inquiries after Rosings were made, seemed in danger of sinking into total silence. It was absolutely necessary, therefore, to think of something; and in this emergency recollecting when she had seen him last in Hertfordshire, and feeling curious to know what he would say on the subject of their hasty departure, she observed,—",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.103,
+0.165,
+0.897,
+0.263
+],
+"angle": 0,
+"content": "He then told her of Georgiana's delight in her acquaintance, and of her disappointment at its sudden interruption; which naturally leading to the cause of that interruption, she soon learnt that his resolution of following her from Derbyshire in quest of her sister had been formed before he quitted the inn, and that his gravity and thoughtfulness there had arisen from no other struggles than what such a purpose must comprehend.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.103,
+0.275,
+0.897,
+0.353
+],
+"angle": 0,
+"content": "She had never heard of his having had any relations, except a father and mother, both of whom had been dead many years. It was possible, however, that some of his companions in the —shire might be able to give more information; and though she was not very sanguine in expecting it, the application was a something to look forward to.",
+"merge_prev": false
+}
+]
+},
+"s1-03-b-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Umsatz nach Region und Quartal, 2026\n\n<table><tr><td rowspan=\"2\">Region</td><td colspan=\"3\">Umsatz in Mio. €</td><td rowspan=\"2\">Gesamt</td></tr><tr><td>Q1</td><td>Q2</td><td>Q3</td></tr><tr><td>Schleswig-Holstein</td><td>4.372,9</td><td>1.708,2</td><td>4.341,3</td><td>10.422,4</td></tr><tr><td>Rheinland-Pfalz</td><td>4.773,4</td><td>2.020,8</td><td>293,3</td><td>7.087,5</td></tr><tr><td>Sachsen</td><td>647,1</td><td>2.605,4</td><td>3.512,7</td><td>6.765,2</td></tr><tr><td>Mecklenburg-Vorpommern</td><td>3.614,8</td><td>725,2</td><td>2.429,3</td><td>6.769,3</td></tr><tr><td>Bayern</td><td>1.898,2</td><td>652,2</td><td>2.516,2</td><td>5.066,6</td></tr><tr><td>Thüringen</td><td>1.139,0</td><td>1.043,8</td><td>336,8</td><td>2.519,6</td></tr><tr><td>Niedersachsen</td><td>1.460,1</td><td>2.906,6</td><td>3.474,3</td><td>7.841,0</td></tr></table>\n\nAlle Werte sind gerundet auf eine Nachkommastelle.",
+"blocks": [
+{
+"type": "table_caption",
+"bbox": [
+0.102,
+0.074,
+0.603,
+0.096
+],
+"angle": 0,
+"content": "Umsatz nach Region und Quartal, 2026"
+},
+{
+"type": "table",
+"bbox": [
+0.102,
+0.109,
+0.897,
+0.374
+],
+"angle": 0,
+"content": "<table><tr><td rowspan=\"2\">Region</td><td colspan=\"3\">Umsatz in Mio. €</td><td rowspan=\"2\">Gesamt</td></tr><tr><td>Q1</td><td>Q2</td><td>Q3</td></tr><tr><td>Schleswig-Holstein</td><td>4.372,9</td><td>1.708,2</td><td>4.341,3</td><td>10.422,4</td></tr><tr><td>Rheinland-Pfalz</td><td>4.773,4</td><td>2.020,8</td><td>293,3</td><td>7.087,5</td></tr><tr><td>Sachsen</td><td>647,1</td><td>2.605,4</td><td>3.512,7</td><td>6.765,2</td></tr><tr><td>Mecklenburg-Vorpommern</td><td>3.614,8</td><td>725,2</td><td>2.429,3</td><td>6.769,3</td></tr><tr><td>Bayern</td><td>1.898,2</td><td>652,2</td><td>2.516,2</td><td>5.066,6</td></tr><tr><td>Thüringen</td><td>1.139,0</td><td>1.043,8</td><td>336,8</td><td>2.519,6</td></tr><tr><td>Niedersachsen</td><td>1.460,1</td><td>2.906,6</td><td>3.474,3</td><td>7.841,0</td></tr></table>"
+},
+{
+"type": "table_footnote",
+"bbox": [
+0.101,
+0.383,
+0.496,
+0.397
+],
+"angle": 0,
+"content": "Alle Werte sind gerundet auf eine Nachkommastelle."
+}
+]
+},
+"s1-04-b-en": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Revenue by region and quarter, 2026\n\n<table><tr><td rowspan=\"2\">Region</td><td colspan=\"3\">Revenue in £ million</td><td rowspan=\"2\">Total</td></tr><tr><td>Q1</td><td>Q2</td><td>Q3</td></tr><tr><td>Derbyshire</td><td>2,327.8</td><td>919.2</td><td>4,592.9</td><td>7,839.9</td></tr><tr><td>Cheshire</td><td>443.5</td><td>1,477.2</td><td>3,727.5</td><td>5,648.2</td></tr><tr><td>Norfolk</td><td>1,987.0</td><td>1,291.6</td><td>3,785.0</td><td>7,063.6</td></tr><tr><td>Devon</td><td>2,000.4</td><td>2,608.2</td><td>3,452.5</td><td>8,061.1</td></tr><tr><td>West Midlands</td><td>1,464.4</td><td>4,354.7</td><td>458.2</td><td>6,277.3</td></tr><tr><td>Kent</td><td>3,746.7</td><td>1,053.1</td><td>3,277.2</td><td>8,077.0</td></tr><tr><td>Somerset</td><td>2,716.8</td><td>2,585.2</td><td>2,449.9</td><td>7,751.9</td></tr></table>\n\nAll values are rounded to one decimal place.",
+"blocks": [
+{
+"type": "table_caption",
+"bbox": [
+0.102,
+0.074,
+0.577,
+0.098
+],
+"angle": 0,
+"content": "Revenue by region and quarter, 2026"
+},
+{
+"type": "table",
+"bbox": [
+0.102,
+0.109,
+0.897,
+0.374
+],
+"angle": 0,
+"content": "<table><tr><td rowspan=\"2\">Region</td><td colspan=\"3\">Revenue in £ million</td><td rowspan=\"2\">Total</td></tr><tr><td>Q1</td><td>Q2</td><td>Q3</td></tr><tr><td>Derbyshire</td><td>2,327.8</td><td>919.2</td><td>4,592.9</td><td>7,839.9</td></tr><tr><td>Cheshire</td><td>443.5</td><td>1,477.2</td><td>3,727.5</td><td>5,648.2</td></tr><tr><td>Norfolk</td><td>1,987.0</td><td>1,291.6</td><td>3,785.0</td><td>7,063.6</td></tr><tr><td>Devon</td><td>2,000.4</td><td>2,608.2</td><td>3,452.5</td><td>8,061.1</td></tr><tr><td>West Midlands</td><td>1,464.4</td><td>4,354.7</td><td>458.2</td><td>6,277.3</td></tr><tr><td>Kent</td><td>3,746.7</td><td>1,053.1</td><td>3,277.2</td><td>8,077.0</td></tr><tr><td>Somerset</td><td>2,716.8</td><td>2,585.2</td><td>2,449.9</td><td>7,751.9</td></tr></table>"
+},
+{
+"type": "table_footnote",
+"bbox": [
+0.1,
+0.382,
+0.437,
+0.399
+],
+"angle": 0,
+"content": "All values are rounded to one decimal place."
+}
+]
+},
+"s1-05-c-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "König Papierwaren KG\n\nLindenallee 87\n\n01067 Dresden\n\nJäger Gartenbedarf e.K.\n\nSchulstraße 83\n\n35390 Gießen\n\nRechnung\n\nRechnungsnummer: RE-2026-1690\n\nRechnungsdatum: 9. Oktober 2026\n\nKundennummer: K-37666\n\nZahlbar bis: 16. November 2026\n\nUSt-IdNr.: DE702143953\n\n<table><tr><td>Pos.</td><td>Beschreibung</td><td>Menge</td><td>Einzelpreis</td><td>Gesamt</td></tr><tr><td>1</td><td>Druckerpatrone schwarz</td><td>7</td><td>309,86 €</td><td>2.169,02 €</td></tr><tr><td>2</td><td>Schreibtischlampe LED</td><td>19</td><td>76,17 €</td><td>1.447,23 €</td></tr><tr><td>3</td><td>Aktenvernichter</td><td>7</td><td>302,39 €</td><td>2.116,73 €</td></tr><tr><td>4</td><td>Tischkalender 2027</td><td>8</td><td>172,96 €</td><td>1.383,68 €</td></tr><tr><td></td><td></td><td></td><td>Nettobetrag</td><td>7.116,66 €</td></tr><tr><td></td><td></td><td></td><td>Umsatzsteuer 19 %</td><td>1.352,17 €</td></tr><tr><td></td><td></td><td></td><td>Rechnungsbetrag</td><td>8.468,83 €</td></tr></table>\n\nBitte überweisen Sie den Rechnungsbetrag bis zum Fälligkeitsdatum.\n\nIBAN: DE90 4781 2763 7232 7872 32\n\nZahlbar ohne Abzug.",
+"blocks": [
+{
+"type": "header",
+"bbox": [
+0.101,
+0.073,
+0.261,
+0.086
+],
+"angle": 0,
+"content": "König Papierwaren KG"
+},
+{
+"type": "header",
+"bbox": [
+0.102,
+0.087,
+0.204,
+0.098
+],
+"angle": 0,
+"content": "Lindenallee 87"
+},
+{
+"type": "header",
+"bbox": [
+0.102,
+0.099,
+0.209,
+0.111
+],
+"angle": 0,
+"content": "01067 Dresden"
+},
+{
+"type": "text",
+"bbox": [
+0.101,
+0.165,
+0.304,
+0.182
+],
+"angle": 0,
+"content": "Jäger Gartenbedarf e.K.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.184,
+0.23,
+0.198
+],
+"angle": 0,
+"content": "Schulstraße 83",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.103,
+0.201,
+0.223,
+0.216
+],
+"angle": 0,
+"content": "35390 Gießen",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.102,
+0.26,
+0.286,
+0.289
+],
+"angle": 0,
+"content": "Rechnung"
+},
+{
+"type": "text",
+"bbox": [
+0.101,
+0.302,
+0.415,
+0.318
+],
+"angle": 0,
+"content": "Rechnungsnummer: RE-2026-1690",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.321,
+0.427,
+0.337
+],
+"angle": 0,
+"content": "Rechnungsdatum: 9. Oktober 2026",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.341,
+0.364,
+0.356
+],
+"angle": 0,
+"content": "Kundennummer: K-37666",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.361,
+0.457,
+0.376
+],
+"angle": 0,
+"content": "Zahlbar bis: 16. November 2026",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.38,
+0.413,
+0.394
+],
+"angle": 0,
+"content": "USt-IdNr.: DE702143953",
+"merge_prev": false
+},
+{
+"type": "table",
+"bbox": [
+0.102,
+0.418,
+0.898,
+0.62
+],
+"angle": 0,
+"content": "<table><tr><td>Pos.</td><td>Beschreibung</td><td>Menge</td><td>Einzelpreis</td><td>Gesamt</td></tr><tr><td>1</td><td>Druckerpatrone schwarz</td><td>7</td><td>309,86 €</td><td>2.169,02 €</td></tr><tr><td>2</td><td>Schreibtischlampe LED</td><td>19</td><td>76,17 €</td><td>1.447,23 €</td></tr><tr><td>3</td><td>Aktenvernichter</td><td>7</td><td>302,39 €</td><td>2.116,73 €</td></tr><tr><td>4</td><td>Tischkalender 2027</td><td>8</td><td>172,96 €</td><td>1.383,68 €</td></tr><tr><td></td><td></td><td></td><td>Nettobetrag</td><td>7.116,66 €</td></tr><tr><td></td><td></td><td></td><td>Umsatzsteuer 19 %</td><td>1.352,17 €</td></tr><tr><td></td><td></td><td></td><td>Rechnungsbetrag</td><td>8.468,83 €</td></tr></table>"
+},
+{
+"type": "text",
+"bbox": [
+0.1,
+0.673,
+0.674,
+0.689
+],
+"angle": 0,
+"content": "Bitte überweisen Sie den Rechnungsbetrag bis zum Fälligkeitsdatum.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.693,
+0.416,
+0.708
+],
+"angle": 0,
+"content": "IBAN: DE90 4781 2763 7232 7872 32",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.713,
+0.276,
+0.729
+],
+"angle": 0,
+"content": "Zahlbar ohne Abzug.",
+"merge_prev": false
+}
+]
+},
+"s1-06-c-en": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Calloway Garden Centre\n\nChurch Lane 36\n\nB2 4QA Birmingham\n\nMarlowe Printing Co.\n\nKing's Walk 4\n\nM1 1AE Manchester\n\nInvoice\n\nInvoice number: RE-2026-6770\n\nInvoice date: January 17, 2026\n\nCustomer number: K-76219\n\nPayment due: February 21, 2026\n\nVAT number: GB526984759\n\n<table><tr><td>No.</td><td>Description</td><td>Qty</td><td>Unit price</td><td>Total</td></tr><tr><td>1</td><td>Copy paper A4, 500 sheets</td><td>15</td><td>€78.43</td><td>€1,176.45</td></tr><tr><td>2</td><td>LED desk lamp</td><td>5</td><td>€170.02</td><td>€850.10</td></tr><tr><td>3</td><td>Desk calendar 2027</td><td>11</td><td>€148.55</td><td>€1,634.05</td></tr><tr><td>4</td><td>Black printer cartridge</td><td>18</td><td>€157.92</td><td>€2,842.56</td></tr><tr><td></td><td></td><td></td><td>Net amount</td><td>€6,503.16</td></tr><tr><td></td><td></td><td></td><td>VAT 20%</td><td>€1,300.63</td></tr><tr><td></td><td></td><td></td><td>Amount due</td><td>€7,803.79</td></tr></table>\n\nPlease transfer the amount due by the payment date.\n\nIBAN: GB11 WXYZ 6638 8043 0950 10\n\nPayable without deduction.",
+"blocks": [
+{
+"type": "header",
+"bbox": [
+0.101,
+0.073,
+0.271,
+0.086
+],
+"angle": 0,
+"content": "Calloway Garden Centre"
+},
+{
+"type": "header",
+"bbox": [
+0.102,
+0.087,
+0.213,
+0.098
+],
+"angle": 0,
+"content": "Church Lane 36"
+},
+{
+"type": "header",
+"bbox": [
+0.102,
+0.099,
+0.242,
+0.112
+],
+"angle": 0,
+"content": "B2 4QA Birmingham"
+},
+{
+"type": "text",
+"bbox": [
+0.101,
+0.166,
+0.276,
+0.182
+],
+"angle": 0,
+"content": "Marlowe Printing Co.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.103,
+0.184,
+0.217,
+0.199
+],
+"angle": 0,
+"content": "King's Walk 4",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.103,
+0.201,
+0.273,
+0.216
+],
+"angle": 0,
+"content": "M1 1AE Manchester",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.102,
+0.26,
+0.233,
+0.284
+],
+"angle": 0,
+"content": "Invoice"
+},
+{
+"type": "text",
+"bbox": [
+0.1,
+0.302,
+0.401,
+0.317
+],
+"angle": 0,
+"content": "Invoice number: RE-2026-6770",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.321,
+0.423,
+0.337
+],
+"angle": 0,
+"content": "Invoice date: January 17, 2026",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.341,
+0.351,
+0.356
+],
+"angle": 0,
+"content": "Customer number: K-76219",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.361,
+0.432,
+0.377
+],
+"angle": 0,
+"content": "Payment due: February 21, 2026",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.38,
+0.4,
+0.394
+],
+"angle": 0,
+"content": "VAT number: GB526984759",
+"merge_prev": false
+},
+{
+"type": "table",
+"bbox": [
+0.102,
+0.418,
+0.898,
+0.62
+],
+"angle": 0,
+"content": "<table><tr><td>No.</td><td>Description</td><td>Qty</td><td>Unit price</td><td>Total</td></tr><tr><td>1</td><td>Copy paper A4, 500 sheets</td><td>15</td><td>€78.43</td><td>€1,176.45</td></tr><tr><td>2</td><td>LED desk lamp</td><td>5</td><td>€170.02</td><td>€850.10</td></tr><tr><td>3</td><td>Desk calendar 2027</td><td>11</td><td>€148.55</td><td>€1,634.05</td></tr><tr><td>4</td><td>Black printer cartridge</td><td>18</td><td>€157.92</td><td>€2,842.56</td></tr><tr><td></td><td></td><td></td><td>Net amount</td><td>€6,503.16</td></tr><tr><td></td><td></td><td></td><td>VAT 20%</td><td>€1,300.63</td></tr><tr><td></td><td></td><td></td><td>Amount due</td><td>€7,803.79</td></tr></table>"
+},
+{
+"type": "text",
+"bbox": [
+0.1,
+0.673,
+0.541,
+0.689
+],
+"angle": 0,
+"content": "Please transfer the amount due by the payment date.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.693,
+0.428,
+0.708
+],
+"angle": 0,
+"content": "IBAN: GB11 WXYZ 6638 8043 0950 10",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.713,
+0.326,
+0.729
+],
+"angle": 0,
+"content": "Payable without deduction.",
+"merge_prev": false
+}
+]
+},
+"s1-07-d-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Ein Jahr im Überblick\n\nEinleitung\n\nÜbrigens befinde ich mich hier gar wohl. Die Einsamkeit ist meinem Herzen köstlicher Balsam in dieser paradiesischen Gegend, und diese Jahreszeit der Jugend wärmt mit aller Fülle mein oft schauderndes Herz. Jeder Baum, jede Hecke ist ein Strauß von Blüten, und man möchte zum Maienkäfer werden, um in dem Meer von Wohlgerüchen herumschweben und alle seine Nahrung darin finden zu können.\n\nHintergrund\n\n»Oder wenigstens das Rezept dazu; Wässer werden ja jetzt nachgemacht. Alle Wetter, Wiesike, das wär ein Geschäft, wenn wir hier so ein Sanatorium anlegen könnten: Friesack als Vergessenheitsquelle. Nun, vorläufig wollen wir's mit der Riviera versuchen. Mentone ist ja wohl Riviera? Die Kornpreise sind zwar in diesem Augenblicke wieder schlecht, aber was sein muß, muß sein. Ich werde mit meiner Frau darüber sprechen.«\n\nBeobachtungen\n\nEr sprach noch mehr dergleichen, allerhand Antibeamtliches, und entschuldigte sich von Zeit zu Zeit mit einem kurzen, verschiedentlich wiederkehrenden »Pardon, Innstetten«. Dieser nickte mechanisch zustimmend, war aber eigentlich wenig bei der Sache, sah vielmehr wie gebannt immer aufs neue nach dem drüben am Fenster rankenden wilden Wein hinüber, von dem Briest eben gesprochen, und während er dem nachhing, war es ihm, als säh' er wieder die rotblonden Mädchenköpfe zwischen den Weinranken und höre dabei den übermütigen Zuruf: »Effi, komm.«\n\nAusblick\n\n»Komm, Grete, auf ein Weilchen zu uns herein,« sagte Frau Samsa mit einem wehmütigen Lächeln, und Grete ging, nicht ohne nach der Leiche zurückzusehen, hinter den Eltern in das Schlafzimmer. Die Bedienerin schloß die Tür und öffnete gänzlich das Fenster. Trotz des frühen Morgens war der frischen Luft schon etwas Lauigkeit beigemischt. Es war eben schon Ende März.",
+"blocks": [
+{
+"type": "title",
+"bbox": [
+0.102,
+0.075,
+0.452,
+0.1
+],
+"angle": 0,
+"content": "Ein Jahr im Überblick"
+},
+{
+"type": "title",
+"bbox": [
+0.1,
+0.131,
+0.208,
+0.148
+],
+"angle": 0,
+"content": "Einleitung"
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.153,
+0.477,
+0.302
+],
+"angle": 0,
+"content": "Übrigens befinde ich mich hier gar wohl. Die Einsamkeit ist meinem Herzen köstlicher Balsam in dieser paradiesischen Gegend, und diese Jahreszeit der Jugend wärmt mit aller Fülle mein oft schauderndes Herz. Jeder Baum, jede Hecke ist ein Strauß von Blüten, und man möchte zum Maienkäfer werden, um in dem Meer von Wohlgerüchen herumschweben und alle seine Nahrung darin finden zu können.",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.1,
+0.314,
+0.227,
+0.331
+],
+"angle": 0,
+"content": "Hintergrund"
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.336,
+0.478,
+0.486
+],
+"angle": 0,
+"content": "»Oder wenigstens das Rezept dazu; Wässer werden ja jetzt nachgemacht. Alle Wetter, Wiesike, das wär ein Geschäft, wenn wir hier so ein Sanatorium anlegen könnten: Friesack als Vergessenheitsquelle. Nun, vorläufig wollen wir's mit der Riviera versuchen. Mentone ist ja wohl Riviera? Die Kornpreise sind zwar in diesem Augenblicke wieder schlecht, aber was sein muß, muß sein. Ich werde mit meiner Frau darüber sprechen.«",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.521,
+0.131,
+0.688,
+0.148
+],
+"angle": 0,
+"content": "Beobachtungen"
+},
+{
+"type": "text",
+"bbox": [
+0.52,
+0.153,
+0.899,
+0.352
+],
+"angle": 0,
+"content": "Er sprach noch mehr dergleichen, allerhand Antibeamtliches, und entschuldigte sich von Zeit zu Zeit mit einem kurzen, verschiedentlich wiederkehrenden »Pardon, Innstetten«. Dieser nickte mechanisch zustimmend, war aber eigentlich wenig bei der Sache, sah vielmehr wie gebannt immer aufs neue nach dem drüben am Fenster rankenden wilden Wein hinüber, von dem Briest eben gesprochen, und während er dem nachhing, war es ihm, als säh' er wieder die rotblonden Mädchenköpfe zwischen den Weinranken und höre dabei den übermütigen Zuruf: »Effi, komm.«",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.522,
+0.364,
+0.616,
+0.38
+],
+"angle": 0,
+"content": "Ausblick"
+},
+{
+"type": "text",
+"bbox": [
+0.52,
+0.386,
+0.899,
+0.535
+],
+"angle": 0,
+"content": "»Komm, Grete, auf ein Weilchen zu uns herein,« sagte Frau Samsa mit einem wehmütigen Lächeln, und Grete ging, nicht ohne nach der Leiche zurückzusehen, hinter den Eltern in das Schlafzimmer. Die Bedienerin schloß die Tür und öffnete gänzlich das Fenster. Trotz des frühen Morgens war der frischen Luft schon etwas Lauigkeit beigemischt. Es war eben schon Ende März.",
+"merge_prev": false
+}
+]
+},
+"s1-08-d-en": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "A Year in Review\n\nIntroduction\n\nHe recovered himself so quickly, however, that Mr. Lorry had doubts of his business eye. The arm of the golden giant in the hall was not more steady than he was, when he stopped under it to remark to them that he was not yet proof against slight surprises (if he ever would be), and that the rain had startled him.\n\nBackground\n\nThis time, Mr. Lorry feigned to go out when he could extract no answer from him, and, after remaining absent for an hour, returned. In the meanwhile, the Doctor had removed to the seat in the window, and had sat there looking down at the plane-tree; but, on Mr. Lorry's return, he slipped away to his bench.\n\nObservations\n\nWhen she came to that part of the letter in which her family were mentioned, in tones of such mortifying, yet merited, reproach, her sense of shame was severe. The justice of the charge struck her too forcibly for denial; and the circumstances to which he particularly alluded, as having passed at the Netherfield ball, and as confirming all his first disapprobation, could not have made a stronger impression on his mind than on hers.\n\nOutlook\n\nDeep ditches, double drawbridge, massive stone walls, eight great towers, cannon, muskets, fire and smoke. Through the fire and through the smoke-in the fire and in the smoke, for the sea cast him up against a cannon, and on the instant he became a cannonier-Defarge of the wine-shop worked like a manful soldier, Two fierce hours.",
+"blocks": [
+{
+"type": "title",
+"bbox": [
+0.101,
+0.077,
+0.376,
+0.101
+],
+"angle": 0,
+"content": "A Year in Review"
+},
+{
+"type": "title",
+"bbox": [
+0.1,
+0.131,
+0.232,
+0.147
+],
+"angle": 0,
+"content": "Introduction"
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.153,
+0.477,
+0.268
+],
+"angle": 0,
+"content": "He recovered himself so quickly, however, that Mr. Lorry had doubts of his business eye. The arm of the golden giant in the hall was not more steady than he was, when he stopped under it to remark to them that he was not yet proof against slight surprises (if he ever would be), and that the rain had startled him.",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.1,
+0.281,
+0.23,
+0.298
+],
+"angle": 0,
+"content": "Background"
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.303,
+0.478,
+0.419
+],
+"angle": 0,
+"content": "This time, Mr. Lorry feigned to go out when he could extract no answer from him, and, after remaining absent for an hour, returned. In the meanwhile, the Doctor had removed to the seat in the window, and had sat there looking down at the plane-tree; but, on Mr. Lorry's return, he slipped away to his bench.",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.522,
+0.131,
+0.664,
+0.147
+],
+"angle": 0,
+"content": "Observations"
+},
+{
+"type": "text",
+"bbox": [
+0.52,
+0.153,
+0.899,
+0.302
+],
+"angle": 0,
+"content": "When she came to that part of the letter in which her family were mentioned, in tones of such mortifying, yet merited, reproach, her sense of shame was severe. The justice of the charge struck her too forcibly for denial; and the circumstances to which he particularly alluded, as having passed at the Netherfield ball, and as confirming all his first disapprobation, could not have made a stronger impression on his mind than on hers.",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.522,
+0.314,
+0.608,
+0.33
+],
+"angle": 0,
+"content": "Outlook"
+},
+{
+"type": "text",
+"bbox": [
+0.52,
+0.336,
+0.899,
+0.452
+],
+"angle": 0,
+"content": "Deep ditches, double drawbridge, massive stone walls, eight great towers, cannon, muskets, fire and smoke. Through the fire and through the smoke-in the fire and in the smoke, for the sea cast him up against a cannon, and on the instant he became a cannonier-Defarge of the wine-shop worked like a manful soldier, Two fierce hours.",
+"merge_prev": false
+}
+]
+},
+"s1-09-e-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1273,
+"height": 1777,
+"markdown": "»Ja, Geert, wenn du nur ein bißchen Sehnsucht gehabt hättest, so hättest du mich nicht sechs Wochen mutterwindallein in Hohen-Cremmen sitzen lassen wie eine Witwe, und nichts da als Niemeyer und Jahnke und mal die Schwantikower. Und von den Rathenowern ist niemand gekommen, als ob sie sich vor mir gefürchtet hätten oder als ob ich zu alt geworden sei.«\n\n»Eine Geschichte mit Entsagung ist nie schlimm. Aber ehe Hertha nicht von den Stachelbeeren genommen, eher kann ich nicht anfangen - sie läßt ja kein Auge davon. Übrigens nimm, soviel du willst, wir können ja hinterher neue pflücken; nur wirf die Schalen weit weg oder noch besser, lege sie hier auf die Zeitungsbeilage, wir machen dann eine Tüte daraus und schaffen alles beiseite. Mama kann es nicht leiden, wenn die Schlusen so überall herumliegen, und sagt immer, man könne dabei ausgleiten und ein Bein brechen.«\n\nDa er durch die Linden mußte, um nach der Schenke zu kommen, wo sie den Körper hingelegt hatten, entsetzt' er sich vor dem sonst so geliebten Platze. Jene Schwelle, worauf die Nachbarskinder so oft gespielt hatten, war mit Blut besudelt. Liebe und Treue, die schönsten menschlichen Empfindungen, hatten sich in Gewalt und Mord verwandelt. Die starken Bäume standen ohne Laub und bereift, die schönen Hecken, die sich über die niedrige Kirchhofmauer wölbten, waren entblättert, und die Grabsteine sahen mit Schnee bedeckt durch die Lücken hervor.",
+"blocks": [
+{
+"type": "text",
+"bbox": [
+0.12,
+0.077,
+0.897,
+0.16
+],
+"angle": 0,
+"content": "»Ja, Geert, wenn du nur ein bißchen Sehnsucht gehabt hättest, so hättest du mich nicht sechs Wochen mutterwindallein in Hohen-Cremmen sitzen lassen wie eine Witwe, und nichts da als Niemeyer und Jahnke und mal die Schwantikower. Und von den Rathenowern ist niemand gekommen, als ob sie sich vor mir gefürchtet hätten oder als ob ich zu alt geworden sei.«",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.118,
+0.166,
+0.897,
+0.286
+],
+"angle": 0,
+"content": "»Eine Geschichte mit Entsagung ist nie schlimm. Aber ehe Hertha nicht von den Stachelbeeren genommen, eher kann ich nicht anfangen - sie läßt ja kein Auge davon. Übrigens nimm, soviel du willst, wir können ja hinterher neue pflücken; nur wirf die Schalen weit weg oder noch besser, lege sie hier auf die Zeitungsbeilage, wir machen dann eine Tüte daraus und schaffen alles beiseite. Mama kann es nicht leiden, wenn die Schlusen so überall herumliegen, und sagt immer, man könne dabei ausgleiten und ein Bein brechen.«",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.114,
+0.295,
+0.893,
+0.43
+],
+"angle": 0,
+"content": "Da er durch die Linden mußte, um nach der Schenke zu kommen, wo sie den Körper hingelegt hatten, entsetzt' er sich vor dem sonst so geliebten Platze. Jene Schwelle, worauf die Nachbarskinder so oft gespielt hatten, war mit Blut besudelt. Liebe und Treue, die schönsten menschlichen Empfindungen, hatten sich in Gewalt und Mord verwandelt. Die starken Bäume standen ohne Laub und bereift, die schönen Hecken, die sich über die niedrige Kirchhofmauer wölbten, waren entblättert, und die Grabsteine sahen mit Schnee bedeckt durch die Lücken hervor.",
+"merge_prev": false
+}
+]
+},
+"s1-10-f-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Auswärtsspiele in einer Saison: FC Bayern München (3 Saisons alle 17 Spiele, 16. August 1986 bis 13. Juni 1987; 25. August 2012 bis 18. Mai 2013 und 30. August 2025 bis 9. Mai 2026), Bayer 04 Leverkusen (2 Saisons alle 17 Spiele, 19. August 2023 bis 18. Mai 2024 und 23. August 2024 bis 17. Mai 2025)\n\nKöln verfügte 2017 über eine Kapazität von 32.500 Hotelbetten. 2017 verzeichnete Köln 124 Millionen Tagesgäste, die etwa 4,77 Mrd. Euro Umsatz in der Stadt tätigen und damit etwa 130 Millionen Euro Steuereinnahmen für die Stadt bedeuten. Dazu kamen 3,6 Millionen Hotelgäste mit 6,24 Millionen Übernachtungen. Den größten Anteil an den Hotelgästen haben mit 4,1 Millionen Übernachtungen die deutschen Besucher, gefolgt von Briten (217.000), Reisenden aus den USA (201.000) und Niederländern (171.000). Köln liegt bei Übernachtungen ausländischer Gäste mit 2,1 Millionen deutschlandweit auf Platz fünf.\n\nDa sich auch das Bundesamt für Naturschutz (BfN) nach den Grenzen der Einzelblätter richtet bzw. diese sogar vermessen hat, können die Flächenangaben des Handbuchs – 7539,0 km² für die Gesamtheide, 2090,2 km² für die Haupteinheit 640, 2165,4 km² für 641, 2049,8 km² für 642, 518,0 km² für 643 und 715,6 km² für 644 – als obsolet betrachtet werden.",
+"blocks": [
+{
+"type": "text",
+"bbox": [
+0.1,
+0.075,
+0.897,
+0.153
+],
+"angle": 0,
+"content": "Auswärtsspiele in einer Saison: FC Bayern München (3 Saisons alle 17 Spiele, 16. August 1986 bis 13. Juni 1987; 25. August 2012 bis 18. Mai 2013 und 30. August 2025 bis 9. Mai 2026), Bayer 04 Leverkusen (2 Saisons alle 17 Spiele, 19. August 2023 bis 18. Mai 2024 und 23. August 2024 bis 17. Mai 2025)",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.165,
+0.899,
+0.304
+],
+"angle": 0,
+"content": "Köln verfügte 2017 über eine Kapazität von 32.500 Hotelbetten. 2017 verzeichnete Köln 124 Millionen Tagesgäste, die etwa 4,77 Mrd. Euro Umsatz in der Stadt tätigen und damit etwa 130 Millionen Euro Steuereinnahmen für die Stadt bedeuten. Dazu kamen 3,6 Millionen Hotelgäste mit 6,24 Millionen Übernachtungen. Den größten Anteil an den Hotelgästen haben mit 4,1 Millionen Übernachtungen die deutschen Besucher, gefolgt von Briten (217.000), Reisenden aus den USA (201.000) und Niederländern (171.000). Köln liegt bei Übernachtungen ausländischer Gäste mit 2,1 Millionen deutschlandweit auf Platz fünf.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.316,
+0.899,
+0.396
+],
+"angle": 0,
+"content": "Da sich auch das Bundesamt für Naturschutz (BfN) nach den Grenzen der Einzelblätter richtet bzw. diese sogar vermessen hat, können die Flächenangaben des Handbuchs – 7539,0 km² für die Gesamtheide, 2090,2 km² für die Haupteinheit 640, 2165,4 km² für 641, 2049,8 km² für 642, 518,0 km² für 643 und 715,6 km² für 644 – als obsolet betrachtet werden.",
+"merge_prev": false
+}
+]
+},
+"s2-01-a-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Eng ist nun deine Wohnung, finster deine Stätte! Mit drei Schritten mess' ich dein Grab, o du, der du ehe so groß warst! Vier Steine mit moosigen Häupten sind dein einziges Gedächtnis; ein entblätterter Baum, langes Gras, das im Winde wispelt, deutet dem Auge des Jägers das Grab des mächtigen Morars. Keine Mutter hast du, dich zu beweinen, kein Mädchen mit Tränen der Liebe. Tot ist, die dich gebar, gefallen die Tochter von Morglan.\n\nAnnie wurde bei diesem Anblicke denn auch etwas redseliger, und ebenso zeigte sich Innstettens Stimmung gebessert, als es gleich danach klingelte und Geheimrat Rummschüttel eintrat. Ganz zufällig. Er sprach nur vor, ohne jede Ahnung, daß man nach ihm geschickt und um seinen Besuch gebeten habe. Mit den aufgelegten Kompressen war er zufrieden. »Lassen Sie noch etwas Bleiwasser holen und Annie morgen zu Hause bleiben. Überhaupt Ruhe.« Dann fragte er noch nach der gnädigen Frau und wie die Nachrichten aus Ems seien; er werde den andern Tag wiederkommen und nachsehen.\n\n»Sehr wahrscheinlich«, sagte Rummschüttel, der den Puls gefühlt und die Patientin leicht, aber doch scharf beobachtet hatte. »Sehr wahrscheinlich, meine gnädigste Frau.« Was er aber still zu sich selber sagte, das lautete: »Schulkrank und mit Virtuosität gespielt; Evastochter comme il faut.« Er ließ jedoch nichts davon merken, sondern sagte mit allem wünschenswerten Ernst: »Ruhe und Wärme sind das Beste, was ich anraten kann. Eine Medizin, übrigens nichts Schlimmes, wird das Weitere tun.«",
+"blocks": [
+{
+"type": "text",
+"bbox": [
+0.103,
+0.074,
+0.896,
+0.171
+],
+"angle": 0,
+"content": "Eng ist nun deine Wohnung, finster deine Stätte! Mit drei Schritten mess' ich dein Grab, o du, der du ehe so groß warst! Vier Steine mit moosigen Häupten sind dein einziges Gedächtnis; ein entblätterter Baum, langes Gras, das im Winde wispelt, deutet dem Auge des Jägers das Grab des mächtigen Morars. Keine Mutter hast du, dich zu beweinen, kein Mädchen mit Tränen der Liebe. Tot ist, die dich gebar, gefallen die Tochter von Morglan.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.103,
+0.185,
+0.896,
+0.322
+],
+"angle": 0,
+"content": "Annie wurde bei diesem Anblicke denn auch etwas redseliger, und ebenso zeigte sich Innstettens Stimmung gebessert, als es gleich danach klingelte und Geheimrat Rummschüttel eintrat. Ganz zufällig. Er sprach nur vor, ohne jede Ahnung, daß man nach ihm geschickt und um seinen Besuch gebeten habe. Mit den aufgelegten Kompressen war er zufrieden. »Lassen Sie noch etwas Bleiwasser holen und Annie morgen zu Hause bleiben. Überhaupt Ruhe.« Dann fragte er noch nach der gnädigen Frau und wie die Nachrichten aus Ems seien; er werde den andern Tag wiederkommen und nachsehen.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.103,
+0.336,
+0.896,
+0.453
+],
+"angle": 0,
+"content": "»Sehr wahrscheinlich«, sagte Rummschüttel, der den Puls gefühlt und die Patientin leicht, aber doch scharf beobachtet hatte. »Sehr wahrscheinlich, meine gnädigste Frau.« Was er aber still zu sich selber sagte, das lautete: »Schulkrank und mit Virtuosität gespielt; Evastochter comme il faut.« Er ließ jedoch nichts davon merken, sondern sagte mit allem wünschenswerten Ernst: »Ruhe und Wärme sind das Beste, was ich anraten kann. Eine Medizin, übrigens nichts Schlimmes, wird das Weitere tun.«",
+"merge_prev": false
+}
+]
+},
+"s2-02-a-en": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Elizabeth made no answer; and without attempting to persuade her Ladyship to return into the house, walked quietly into it herself. She heard the carriage drive away as she proceeded upstairs. Her mother impatiently met her at the door of her dressing-room, to ask why Lady Catherine would not come in again and rest herself.\n\n\"The letter, perhaps, began in bitterness, but it did not end so. The adieu is charity itself. But think no more of the letter. The feelings of the person who wrote and the person who received it are now so widely different from what they were then, that every unpleasant circumstance attending it ought to be forgotten. You must learn some of my philosophy. Think only of the past as its remembrance gives you pleasure.\"\n\nIt was an evening of no common delight to them all; the satisfaction of Miss Bennet's mind gave such a glow of sweet animation to her face, as made her look handsomer than ever. Kitty simpered and smiled, and hoped her turn was coming soon. Mrs. Bennet could not give her consent, or speak her approbation in terms warm enough to satisfy her feelings, though she talked to Bingley of nothing else, for half an hour; and when Mr. Bennet joined them at supper, his voice and manner plainly showed how really happy he was.",
+"blocks": [
+{
+"type": "text",
+"bbox": [
+0.103,
+0.074,
+0.896,
+0.152
+],
+"angle": 0,
+"content": "Elizabeth made no answer; and without attempting to persuade her Ladyship to return into the house, walked quietly into it herself. She heard the carriage drive away as she proceeded upstairs. Her mother impatiently met her at the door of her dressing-room, to ask why Lady Catherine would not come in again and rest herself.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.103,
+0.165,
+0.896,
+0.263
+],
+"angle": 0,
+"content": "\"The letter, perhaps, began in bitterness, but it did not end so. The adieu is charity itself. But think no more of the letter. The feelings of the person who wrote and the person who received it are now so widely different from what they were then, that every unpleasant circumstance attending it ought to be forgotten. You must learn some of my philosophy. Think only of the past as its remembrance gives you pleasure.\"",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.103,
+0.276,
+0.896,
+0.394
+],
+"angle": 0,
+"content": "It was an evening of no common delight to them all; the satisfaction of Miss Bennet's mind gave such a glow of sweet animation to her face, as made her look handsomer than ever. Kitty simpered and smiled, and hoped her turn was coming soon. Mrs. Bennet could not give her consent, or speak her approbation in terms warm enough to satisfy her feelings, though she talked to Bingley of nothing else, for half an hour; and when Mr. Bennet joined them at supper, his voice and manner plainly showed how really happy he was.",
+"merge_prev": false
+}
+]
+},
+"s2-03-a-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "»Nein, nein, die ist selber so was. Das mit dem schwarzen Huhn, das ist auch sowas; die darf nicht kommen. Nein, Johanna, Sie bleiben allein hier. Und wie gut, daß Sie die Läden nur angelegt. Stoßen Sie sie auf, recht laut, daß ich einen Ton höre, einen menschlichen Ton ... ich muß es so nennen, wenn es auch sonderbar klingt ... und dann machen Sie das Fenster ein wenig auf, daß ich Luft und Licht habe.« Johanna tat, wie ihr geheißen, und Effi fiel in ihre Kissen zurück und bald danach in einen lethargischen Schlaf.\n\nInnstetten bestätigte das eine wie das andere, und Effi suchte lachend darauf einzugehen, aber es gelang ihr nur mit Anstrengung, und wenn dann die Gäste gingen und Innstetten sich in sein Zimmer zurückzog, um noch einen Stoß Akten abzuarbeiten, so fühlte sie sich immer aufs neue von den alten Vorstellungen gequält, und es war ihr zu Sinn, als ob ihr ein Schatten nachginge.\n\nAm anderen Morgen sagte sie: »Das Wetter ist schön und mild, und ich hoffe, die Veranda nach der Plantage hinaus ist noch in gutem Stande, und wir können uns ins Freie setzen und da das Frühstück nehmen. In unsere Zimmer kommen wir ohnehin noch früh genug, und der Kessiner Winter ist wirklich um vier Wochen zu lang.«",
+"blocks": [
+{
+"type": "text",
+"bbox": [
+0.103,
+0.074,
+0.897,
+0.191
+],
+"angle": 0,
+"content": "»Nein, nein, die ist selber so was. Das mit dem schwarzen Huhn, das ist auch sowas; die darf nicht kommen. Nein, Johanna, Sie bleiben allein hier. Und wie gut, daß Sie die Läden nur angelegt. Stoßen Sie sie auf, recht laut, daß ich einen Ton höre, einen menschlichen Ton ... ich muß es so nennen, wenn es auch sonderbar klingt ... und dann machen Sie das Fenster ein wenig auf, daß ich Luft und Licht habe.« Johanna tat, wie ihr geheißen, und Effi fiel in ihre Kissen zurück und bald danach in einen lethargischen Schlaf.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.103,
+0.205,
+0.897,
+0.283
+],
+"angle": 0,
+"content": "Innstetten bestätigte das eine wie das andere, und Effi suchte lachend darauf einzugehen, aber es gelang ihr nur mit Anstrengung, und wenn dann die Gäste gingen und Innstetten sich in sein Zimmer zurückzog, um noch einen Stoß Akten abzuarbeiten, so fühlte sie sich immer aufs neue von den alten Vorstellungen gequält, und es war ihr zu Sinn, als ob ihr ein Schatten nachginge.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.103,
+0.296,
+0.897,
+0.374
+],
+"angle": 0,
+"content": "Am anderen Morgen sagte sie: »Das Wetter ist schön und mild, und ich hoffe, die Veranda nach der Plantage hinaus ist noch in gutem Stande, und wir können uns ins Freie setzen und da das Frühstück nehmen. In unsere Zimmer kommen wir ohnehin noch früh genug, und der Kessiner Winter ist wirklich um vier Wochen zu lang.«",
+"merge_prev": false
+}
+]
+},
+"s2-04-a-en": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "There was a table set out under a tree in front of the house, and the March Hare and the Hatter were having tea at it: a Dormouse was sitting between them, fast asleep, and the other two were using it as a cushion, resting their elbows on it, and talking over its head. “Very uncomfortable for the Dormouse,” thought Alice; “only, as it’s asleep, I suppose it doesn’t mind.”\n\n“It could not be otherwise,” said the prisoner. “All things have worked together as they have fallen out. It was the always-vain endeavour to discharge my poor mother’s trust that first brought my fatal presence near you. Good could never come of such evil, a happier end was not in nature to so unhappy a beginning. Be comforted, and forgive me. Heaven bless you!”\n\n“It is of the utmost importance to me (you know, Citizen, even better than I, of how much importance), that I should be able to communicate to Mr. Lorry of Tellson’s Bank, an English gentleman who is now in Paris, the simple fact, without comment, that I have been thrown into the prison of La Force. Will you cause that to be done for me?”",
+"blocks": [
+{
+"type": "text",
+"bbox": [
+0.103,
+0.074,
+0.896,
+0.152
+],
+"angle": 0,
+"content": "There was a table set out under a tree in front of the house, and the March Hare and the Hatter were having tea at it: a Dormouse was sitting between them, fast asleep, and the other two were using it as a cushion, resting their elbows on it, and talking over its head. “Very uncomfortable for the Dormouse,” thought Alice; “only, as it’s asleep, I suppose it doesn’t mind.”",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.103,
+0.165,
+0.896,
+0.243
+],
+"angle": 0,
+"content": "“It could not be otherwise,” said the prisoner. “All things have worked together as they have fallen out. It was the always-vain endeavour to discharge my poor mother’s trust that first brought my fatal presence near you. Good could never come of such evil, a happier end was not in nature to so unhappy a beginning. Be comforted, and forgive me. Heaven bless you!”",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.103,
+0.256,
+0.896,
+0.334
+],
+"angle": 0,
+"content": "“It is of the utmost importance to me (you know, Citizen, even better than I, of how much importance), that I should be able to communicate to Mr. Lorry of Tellson’s Bank, an English gentleman who is now in Paris, the simple fact, without comment, that I have been thrown into the prison of La Force. Will you cause that to be done for me?”",
+"merge_prev": false
+}
+]
+},
+"s2-05-a-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Effi war einverstanden, und Rummschüttel nahm Hut und Stock. Aber er trat noch einmal an das Fenster heran. »Ich höre von einer Terrassierung des Kreuzbergs sprechen, Gott segne die Stadtverwaltung, und wenn dann erst die kahle Stelle da hinten mehr in Grün stehen wird ... Eine reizende Wohnung. Ich könnte Sie fast beneiden ... Und was ich schon längst einmal sagen wollte, meine gnädige Frau, Sie schreiben mir immer einen so liebenswürdigen Brief. Nun, wer freute sich dessen nicht? Aber es ist doch jedesmal eine Mühe ... Schicken Sie mir doch einfach Roswitha.«\n\nDer Major hatte sich mittlerweile wieder zurechtgefunden und sagte in seinem alten Ton: »Ja, Gieshübler; der beste Kerl von der Welt und, wenn möglich, noch bessere Grundsätze. Aber am Ende woher? Warum? Weil er einen 'Verdruß' hat. Wer gerade gewachsen ist, ist für Leichtsinn. Überhaupt ohne Leichtsinn ist das ganze Leben keinen Schuß Pulver wert.«\n\nDie schwere Verwundung Gregors, an der er über einen Monat litt – der Apfel blieb, da ihn niemand zu entfernen wagte, als sichtbares Andenken im Fleische sitzen –, schien selbst den Vater daran erinnert zu haben, daß Gregor trotz seiner gegenwärtigen traurigen und ekelhaften Gestalt ein Familienglied war, das man nicht wie einen Feind behandeln durfte, sondern dem gegenüber es das Gebot der Familienpflicht war, den Widerwillen hinunterzuschlucken und zu dulden, nichts als dulden.",
+"blocks": [
+{
+"type": "text",
+"bbox": [
+0.1,
+0.075,
+0.897,
+0.21
+],
+"angle": 0,
+"content": "Effi war einverstanden, und Rummschüttel nahm Hut und Stock. Aber er trat noch einmal an das Fenster heran. »Ich höre von einer Terrassierung des Kreuzbergs sprechen, Gott segne die Stadtverwaltung, und wenn dann erst die kahle Stelle da hinten mehr in Grün stehen wird ... Eine reizende Wohnung. Ich könnte Sie fast beneiden ... Und was ich schon längst einmal sagen wollte, meine gnädige Frau, Sie schreiben mir immer einen so liebenswürdigen Brief. Nun, wer freute sich dessen nicht? Aber es ist doch jedesmal eine Mühe ... Schicken Sie mir doch einfach Roswitha.«",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.1,
+0.226,
+0.897,
+0.304
+],
+"angle": 0,
+"content": "Der Major hatte sich mittlerweile wieder zurechtgefunden und sagte in seinem alten Ton: »Ja, Gieshübler; der beste Kerl von der Welt und, wenn möglich, noch bessere Grundsätze. Aber am Ende woher? Warum? Weil er einen 'Verdruß' hat. Wer gerade gewachsen ist, ist für Leichtsinn. Überhaupt ohne Leichtsinn ist das ganze Leben keinen Schuß Pulver wert.«",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.1,
+0.317,
+0.897,
+0.433
+],
+"angle": 0,
+"content": "Die schwere Verwundung Gregors, an der er über einen Monat litt – der Apfel blieb, da ihn niemand zu entfernen wagte, als sichtbares Andenken im Fleische sitzen –, schien selbst den Vater daran erinnert zu haben, daß Gregor trotz seiner gegenwärtigen traurigen und ekelhaften Gestalt ein Familienglied war, das man nicht wie einen Feind behandeln durfte, sondern dem gegenüber es das Gebot der Familienpflicht war, den Widerwillen hinunterzuschlucken und zu dulden, nichts als dulden.",
+"merge_prev": false
+}
+]
+},
+"s2-06-b-en": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Revenue by region and quarter, 2026\n\n<table><tr><td rowspan=\"2\">Region</td><td colspan=\"3\">Revenue in £ million</td><td rowspan=\"2\">Total</td></tr><tr><td>Q1</td><td>Q2</td><td>Q3</td></tr><tr><td>Somerset</td><td>616.3</td><td>3,506.3</td><td>1,315.1</td><td>5,437.7</td></tr><tr><td>Devon</td><td>3,155.0</td><td>3,533.1</td><td>4,584.8</td><td>11,272.9</td></tr><tr><td>Dorset</td><td>1,150.0</td><td>3,419.4</td><td>380.7</td><td>4,950.1</td></tr><tr><td>Norfolk</td><td>1,897.4</td><td>785.8</td><td>3,135.6</td><td>5,818.8</td></tr><tr><td>West Midlands</td><td>2,673.3</td><td>2,324.7</td><td>2,412.0</td><td>7,410.0</td></tr><tr><td>Kent</td><td>3,995.0</td><td>1,353.6</td><td>3,275.7</td><td>8,624.3</td></tr><tr><td>Cornwall</td><td>2,901.9</td><td>1,646.1</td><td>4,760.1</td><td>9,308.1</td></tr></table>\n\nAll values are rounded to one decimal place.",
+"blocks": [
+{
+"type": "table_caption",
+"bbox": [
+0.102,
+0.074,
+0.577,
+0.098
+],
+"angle": 0,
+"content": "Revenue by region and quarter, 2026"
+},
+{
+"type": "table",
+"bbox": [
+0.102,
+0.109,
+0.897,
+0.374
+],
+"angle": 0,
+"content": "<table><tr><td rowspan=\"2\">Region</td><td colspan=\"3\">Revenue in £ million</td><td rowspan=\"2\">Total</td></tr><tr><td>Q1</td><td>Q2</td><td>Q3</td></tr><tr><td>Somerset</td><td>616.3</td><td>3,506.3</td><td>1,315.1</td><td>5,437.7</td></tr><tr><td>Devon</td><td>3,155.0</td><td>3,533.1</td><td>4,584.8</td><td>11,272.9</td></tr><tr><td>Dorset</td><td>1,150.0</td><td>3,419.4</td><td>380.7</td><td>4,950.1</td></tr><tr><td>Norfolk</td><td>1,897.4</td><td>785.8</td><td>3,135.6</td><td>5,818.8</td></tr><tr><td>West Midlands</td><td>2,673.3</td><td>2,324.7</td><td>2,412.0</td><td>7,410.0</td></tr><tr><td>Kent</td><td>3,995.0</td><td>1,353.6</td><td>3,275.7</td><td>8,624.3</td></tr><tr><td>Cornwall</td><td>2,901.9</td><td>1,646.1</td><td>4,760.1</td><td>9,308.1</td></tr></table>"
+},
+{
+"type": "table_footnote",
+"bbox": [
+0.1,
+0.382,
+0.437,
+0.399
+],
+"angle": 0,
+"content": "All values are rounded to one decimal place."
+}
+]
+},
+"s2-07-b-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Umsatz nach Region und Quartal, 2026\n\n<table><tr><td rowspan=\"2\">Region</td><td colspan=\"3\">Umsatz in Mio. €</td><td rowspan=\"2\">Gesamt</td></tr><tr><td>Q1</td><td>Q2</td><td>Q3</td></tr><tr><td>Nordrhein-Westfalen</td><td>4.620,1</td><td>1.651,6</td><td>1.023,5</td><td>7.295,2</td></tr><tr><td>Hessen</td><td>4.464,5</td><td>1.186,9</td><td>3.873,4</td><td>9.524,8</td></tr><tr><td>Niedersachsen</td><td>2.119,9</td><td>1.187,0</td><td>2.340,5</td><td>5.647,4</td></tr><tr><td>Mecklenburg-Vorpommern</td><td>4.732,5</td><td>3.921,3</td><td>3.446,9</td><td>12.100,7</td></tr><tr><td>Sachsen</td><td>3.114,5</td><td>798,0</td><td>4.685,9</td><td>8.598,4</td></tr><tr><td>Bayern</td><td>755,5</td><td>509,4</td><td>631,0</td><td>1.895,9</td></tr><tr><td>Schleswig-Holstein</td><td>1.068,6</td><td>1.417,4</td><td>2.642,8</td><td>5.128,8</td></tr></table>\n\nAlle Werte sind gerundet auf eine Nachkommastelle.",
+"blocks": [
+{
+"type": "table_caption",
+"bbox": [
+0.102,
+0.074,
+0.603,
+0.096
+],
+"angle": 0,
+"content": "Umsatz nach Region und Quartal, 2026"
+},
+{
+"type": "table",
+"bbox": [
+0.102,
+0.109,
+0.897,
+0.374
+],
+"angle": 0,
+"content": "<table><tr><td rowspan=\"2\">Region</td><td colspan=\"3\">Umsatz in Mio. €</td><td rowspan=\"2\">Gesamt</td></tr><tr><td>Q1</td><td>Q2</td><td>Q3</td></tr><tr><td>Nordrhein-Westfalen</td><td>4.620,1</td><td>1.651,6</td><td>1.023,5</td><td>7.295,2</td></tr><tr><td>Hessen</td><td>4.464,5</td><td>1.186,9</td><td>3.873,4</td><td>9.524,8</td></tr><tr><td>Niedersachsen</td><td>2.119,9</td><td>1.187,0</td><td>2.340,5</td><td>5.647,4</td></tr><tr><td>Mecklenburg-Vorpommern</td><td>4.732,5</td><td>3.921,3</td><td>3.446,9</td><td>12.100,7</td></tr><tr><td>Sachsen</td><td>3.114,5</td><td>798,0</td><td>4.685,9</td><td>8.598,4</td></tr><tr><td>Bayern</td><td>755,5</td><td>509,4</td><td>631,0</td><td>1.895,9</td></tr><tr><td>Schleswig-Holstein</td><td>1.068,6</td><td>1.417,4</td><td>2.642,8</td><td>5.128,8</td></tr></table>"
+},
+{
+"type": "table_footnote",
+"bbox": [
+0.101,
+0.383,
+0.496,
+0.397
+],
+"angle": 0,
+"content": "Alle Werte sind gerundet auf eine Nachkommastelle."
+}
+]
+},
+"s2-08-b-en": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Revenue by region and quarter, 2026\n\n<table><tr><td rowspan=\"2\">Region</td><td colspan=\"3\">Revenue in £ million</td><td rowspan=\"2\">Total</td></tr><tr><td>Q1</td><td>Q2</td><td>Q3</td></tr><tr><td>Devon</td><td>4,515.6</td><td>4,031.7</td><td>2,971.6</td><td>11,518.9</td></tr><tr><td>Norfolk</td><td>1,495.1</td><td>4,264.4</td><td>3,474.8</td><td>9,234.3</td></tr><tr><td>Cornwall</td><td>1,985.8</td><td>283.5</td><td>3,663.9</td><td>5,933.2</td></tr><tr><td>Lancashire</td><td>3,658.0</td><td>2,366.0</td><td>2,998.4</td><td>9,022.4</td></tr><tr><td>Cheshire</td><td>4,165.5</td><td>3,892.6</td><td>4,489.5</td><td>12,547.6</td></tr><tr><td>Dorset</td><td>3,060.6</td><td>3,990.7</td><td>4,181.9</td><td>11,233.2</td></tr><tr><td>Greater London</td><td>3,642.5</td><td>634.0</td><td>4,044.2</td><td>8,320.7</td></tr></table>\n\nAll values are rounded to one decimal place.",
+"blocks": [
+{
+"type": "table_caption",
+"bbox": [
+0.102,
+0.074,
+0.577,
+0.098
+],
+"angle": 0,
+"content": "Revenue by region and quarter, 2026"
+},
+{
+"type": "table",
+"bbox": [
+0.102,
+0.109,
+0.897,
+0.374
+],
+"angle": 0,
+"content": "<table><tr><td rowspan=\"2\">Region</td><td colspan=\"3\">Revenue in £ million</td><td rowspan=\"2\">Total</td></tr><tr><td>Q1</td><td>Q2</td><td>Q3</td></tr><tr><td>Devon</td><td>4,515.6</td><td>4,031.7</td><td>2,971.6</td><td>11,518.9</td></tr><tr><td>Norfolk</td><td>1,495.1</td><td>4,264.4</td><td>3,474.8</td><td>9,234.3</td></tr><tr><td>Cornwall</td><td>1,985.8</td><td>283.5</td><td>3,663.9</td><td>5,933.2</td></tr><tr><td>Lancashire</td><td>3,658.0</td><td>2,366.0</td><td>2,998.4</td><td>9,022.4</td></tr><tr><td>Cheshire</td><td>4,165.5</td><td>3,892.6</td><td>4,489.5</td><td>12,547.6</td></tr><tr><td>Dorset</td><td>3,060.6</td><td>3,990.7</td><td>4,181.9</td><td>11,233.2</td></tr><tr><td>Greater London</td><td>3,642.5</td><td>634.0</td><td>4,044.2</td><td>8,320.7</td></tr></table>"
+},
+{
+"type": "table_footnote",
+"bbox": [
+0.1,
+0.382,
+0.437,
+0.399
+],
+"angle": 0,
+"content": "All values are rounded to one decimal place."
+}
+]
+},
+"s2-09-b-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Umsatz nach Region und Quartal, 2026\n\n<table><tr><td rowspan=\"2\">Region</td><td colspan=\"3\">Umsatz in Mio. €</td><td rowspan=\"2\">Gesamt</td></tr><tr><td>Q1</td><td>Q2</td><td>Q3</td></tr><tr><td>Mecklenburg-Vorpommern</td><td>3.715,4</td><td>1.896,9</td><td>465,6</td><td>6.077,9</td></tr><tr><td>Sachsen-Anhalt</td><td>4.706,5</td><td>235,4</td><td>4.307,5</td><td>9.249,4</td></tr><tr><td>Thüringen</td><td>4.178,6</td><td>3.225,0</td><td>2.266,0</td><td>9.669,6</td></tr><tr><td>Rheinland-Pfalz</td><td>4.542,7</td><td>1.679,0</td><td>2.062,3</td><td>8.284,0</td></tr><tr><td>Baden-Württemberg</td><td>1.252,7</td><td>2.098,9</td><td>3.510,4</td><td>6.862,0</td></tr><tr><td>Bayern</td><td>2.371,1</td><td>2.016,3</td><td>1.090,1</td><td>5.477,5</td></tr><tr><td>Schleswig-Holstein</td><td>3.385,2</td><td>4.426,8</td><td>934,6</td><td>8.746,6</td></tr></table>\n\nAlle Werte sind gerundet auf eine Nachkommastelle.",
+"blocks": [
+{
+"type": "table_caption",
+"bbox": [
+0.101,
+0.074,
+0.604,
+0.096
+],
+"angle": 0,
+"content": "Umsatz nach Region und Quartal, 2026"
+},
+{
+"type": "table",
+"bbox": [
+0.102,
+0.109,
+0.897,
+0.374
+],
+"angle": 0,
+"content": "<table><tr><td rowspan=\"2\">Region</td><td colspan=\"3\">Umsatz in Mio. €</td><td rowspan=\"2\">Gesamt</td></tr><tr><td>Q1</td><td>Q2</td><td>Q3</td></tr><tr><td>Mecklenburg-Vorpommern</td><td>3.715,4</td><td>1.896,9</td><td>465,6</td><td>6.077,9</td></tr><tr><td>Sachsen-Anhalt</td><td>4.706,5</td><td>235,4</td><td>4.307,5</td><td>9.249,4</td></tr><tr><td>Thüringen</td><td>4.178,6</td><td>3.225,0</td><td>2.266,0</td><td>9.669,6</td></tr><tr><td>Rheinland-Pfalz</td><td>4.542,7</td><td>1.679,0</td><td>2.062,3</td><td>8.284,0</td></tr><tr><td>Baden-Württemberg</td><td>1.252,7</td><td>2.098,9</td><td>3.510,4</td><td>6.862,0</td></tr><tr><td>Bayern</td><td>2.371,1</td><td>2.016,3</td><td>1.090,1</td><td>5.477,5</td></tr><tr><td>Schleswig-Holstein</td><td>3.385,2</td><td>4.426,8</td><td>934,6</td><td>8.746,6</td></tr></table>"
+},
+{
+"type": "table_footnote",
+"bbox": [
+0.1,
+0.382,
+0.497,
+0.397
+],
+"angle": 0,
+"content": "Alle Werte sind gerundet auf eine Nachkommastelle."
+}
+]
+},
+"s2-10-b-en": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Revenue by region and quarter, 2026\n\n<table><tr><td rowspan=\"2\">Region</td><td colspan=\"3\">Revenue in £ million</td><td rowspan=\"2\">Total</td></tr><tr><td>Q1</td><td>Q2</td><td>Q3</td></tr><tr><td>Dorset</td><td>3,697.1</td><td>667.8</td><td>678.8</td><td>5,043.7</td></tr><tr><td>Kent</td><td>2,463.1</td><td>4,408.0</td><td>3,115.5</td><td>9,986.6</td></tr><tr><td>Greater London</td><td>3,227.5</td><td>3,880.7</td><td>1,873.5</td><td>8,981.7</td></tr><tr><td>Somerset</td><td>1,382.3</td><td>1,719.6</td><td>2,406.9</td><td>5,508.8</td></tr><tr><td>Devon</td><td>2,397.5</td><td>3,045.5</td><td>514.7</td><td>5,957.7</td></tr><tr><td>Norfolk</td><td>1,221.0</td><td>1,873.9</td><td>2,305.4</td><td>5,400.3</td></tr><tr><td>Yorkshire</td><td>1,995.8</td><td>3,159.9</td><td>554.6</td><td>5,710.3</td></tr></table>\n\nAll values are rounded to one decimal place.",
+"blocks": [
+{
+"type": "table_caption",
+"bbox": [
+0.102,
+0.074,
+0.577,
+0.098
+],
+"angle": 0,
+"content": "Revenue by region and quarter, 2026"
+},
+{
+"type": "table",
+"bbox": [
+0.102,
+0.109,
+0.898,
+0.374
+],
+"angle": 0,
+"content": "<table><tr><td rowspan=\"2\">Region</td><td colspan=\"3\">Revenue in £ million</td><td rowspan=\"2\">Total</td></tr><tr><td>Q1</td><td>Q2</td><td>Q3</td></tr><tr><td>Dorset</td><td>3,697.1</td><td>667.8</td><td>678.8</td><td>5,043.7</td></tr><tr><td>Kent</td><td>2,463.1</td><td>4,408.0</td><td>3,115.5</td><td>9,986.6</td></tr><tr><td>Greater London</td><td>3,227.5</td><td>3,880.7</td><td>1,873.5</td><td>8,981.7</td></tr><tr><td>Somerset</td><td>1,382.3</td><td>1,719.6</td><td>2,406.9</td><td>5,508.8</td></tr><tr><td>Devon</td><td>2,397.5</td><td>3,045.5</td><td>514.7</td><td>5,957.7</td></tr><tr><td>Norfolk</td><td>1,221.0</td><td>1,873.9</td><td>2,305.4</td><td>5,400.3</td></tr><tr><td>Yorkshire</td><td>1,995.8</td><td>3,159.9</td><td>554.6</td><td>5,710.3</td></tr></table>"
+},
+{
+"type": "table_footnote",
+"bbox": [
+0.1,
+0.382,
+0.437,
+0.399
+],
+"angle": 0,
+"content": "All values are rounded to one decimal place."
+}
+]
+},
+"s2-11-c-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Bäckerei Weiß OHG\n\nHauptstraße 81\n\n10115 Berlin\n\nSchröder Elektrotechnik GmbH\n\nHauptstraße 5\n\n35390 Gießen\n\nRechnung\n\nRechnungsnummer: RE-2026-1668\n\nRechnungsdatum: 12. September 2026\n\nKundennummer: K-67822\n\nZahlbar bis: 24. Oktober 2026\n\nUSt-IdNr.: DE222686470\n\n<table><tr><td>Pos.</td><td>Beschreibung</td><td>Menge</td><td>Einzelpreis</td><td>Gesamt</td></tr><tr><td>1</td><td>Bürostuhl Ergo</td><td>10</td><td>253,65 €</td><td>2.536,50 €</td></tr><tr><td>2</td><td>Druckerpatrone schwarz</td><td>17</td><td>81,87 €</td><td>1.391,79 €</td></tr><tr><td>3</td><td>Schreibtischlampe LED</td><td>15</td><td>164,66 €</td><td>2.469,90 €</td></tr><tr><td>4</td><td>Ordner breit, 10er Pack</td><td>18</td><td>339,64 €</td><td>6.113,52 €</td></tr><tr><td></td><td></td><td></td><td>Nettobetrag</td><td>12.511,71 €</td></tr><tr><td></td><td></td><td></td><td>Umsatzsteuer 19 %</td><td>2.377,22 €</td></tr><tr><td></td><td></td><td></td><td>Rechnungsbetrag</td><td>14.888,93 €</td></tr></table>\n\nBitte überweisen Sie den Rechnungsbetrag bis zum Fälligkeitsdatum.\n\nIBAN: DE33 3197 7784 1529 9770 06\n\nZahlbar ohne Abzug.",
+"blocks": [
+{
+"type": "header",
+"bbox": [
+0.101,
+0.073,
+0.244,
+0.086
+],
+"angle": 0,
+"content": "Bäckerei Weiß OHG"
+},
+{
+"type": "header",
+"bbox": [
+0.102,
+0.087,
+0.21,
+0.098
+],
+"angle": 0,
+"content": "Hauptstraße 81"
+},
+{
+"type": "header",
+"bbox": [
+0.102,
+0.099,
+0.19,
+0.111
+],
+"angle": 0,
+"content": "10115 Berlin"
+},
+{
+"type": "text",
+"bbox": [
+0.101,
+0.165,
+0.361,
+0.18
+],
+"angle": 0,
+"content": "Schröder Elektrotechnik GmbH",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.184,
+0.224,
+0.199
+],
+"angle": 0,
+"content": "Hauptstraße 5",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.201,
+0.223,
+0.216
+],
+"angle": 0,
+"content": "35390 Gießen",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.102,
+0.26,
+0.286,
+0.289
+],
+"angle": 0,
+"content": "Rechnung"
+},
+{
+"type": "text",
+"bbox": [
+0.1,
+0.302,
+0.415,
+0.318
+],
+"angle": 0,
+"content": "Rechnungsnummer: RE-2026-1668",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.321,
+0.462,
+0.337
+],
+"angle": 0,
+"content": "Rechnungsdatum: 12. September 2026",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.341,
+0.366,
+0.356
+],
+"angle": 0,
+"content": "Kundennummer: K-67822",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.361,
+0.437,
+0.376
+],
+"angle": 0,
+"content": "Zahlbar bis: 24. Oktober 2026",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.38,
+0.413,
+0.394
+],
+"angle": 0,
+"content": "USt-IdNr.: DE222686470",
+"merge_prev": false
+},
+{
+"type": "table",
+"bbox": [
+0.102,
+0.418,
+0.898,
+0.62
+],
+"angle": 0,
+"content": "<table><tr><td>Pos.</td><td>Beschreibung</td><td>Menge</td><td>Einzelpreis</td><td>Gesamt</td></tr><tr><td>1</td><td>Bürostuhl Ergo</td><td>10</td><td>253,65 €</td><td>2.536,50 €</td></tr><tr><td>2</td><td>Druckerpatrone schwarz</td><td>17</td><td>81,87 €</td><td>1.391,79 €</td></tr><tr><td>3</td><td>Schreibtischlampe LED</td><td>15</td><td>164,66 €</td><td>2.469,90 €</td></tr><tr><td>4</td><td>Ordner breit, 10er Pack</td><td>18</td><td>339,64 €</td><td>6.113,52 €</td></tr><tr><td></td><td></td><td></td><td>Nettobetrag</td><td>12.511,71 €</td></tr><tr><td></td><td></td><td></td><td>Umsatzsteuer 19 %</td><td>2.377,22 €</td></tr><tr><td></td><td></td><td></td><td>Rechnungsbetrag</td><td>14.888,93 €</td></tr></table>"
+},
+{
+"type": "text",
+"bbox": [
+0.1,
+0.673,
+0.674,
+0.689
+],
+"angle": 0,
+"content": "Bitte überweisen Sie den Rechnungsbetrag bis zum Fälligkeitsdatum.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.693,
+0.417,
+0.708
+],
+"angle": 0,
+"content": "IBAN: DE33 3197 7784 1529 9770 06",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.713,
+0.277,
+0.73
+],
+"angle": 0,
+"content": "Zahlbar ohne Abzug.",
+"merge_prev": false
+}
+]
+},
+"s2-12-c-en": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Ashby Tools plc\n\nMill Road 68\n\nB2 4QA Birmingham\n\nWhitcombe Electrical Ltd\n\nPark Terrace 44\n\nM1 1AE Manchester\n\nInvoice\n\nInvoice number: RE-2026-1822\n\nInvoice date: September 12, 2026\n\nCustomer number: K-35064\n\nPayment due: October 24, 2026\n\nVAT number: GB375537913\n\n<table><tr><td>No.</td><td>Description</td><td>Qty</td><td>Unit price</td><td>Total</td></tr><tr><td>1</td><td>Desk calendar 2027</td><td>10</td><td>€150.79</td><td>€1,507.90</td></tr><tr><td>2</td><td>LED desk lamp</td><td>8</td><td>€8.24</td><td>€65.92</td></tr><tr><td>3</td><td>Heavy duty hole punch</td><td>19</td><td>€133.85</td><td>€2,543.15</td></tr><tr><td>4</td><td>Ergonomic office chair</td><td>5</td><td>€301.64</td><td>€1,508.20</td></tr><tr><td></td><td></td><td></td><td>Net amount</td><td>€5,625.17</td></tr><tr><td></td><td></td><td></td><td>VAT 20%</td><td>€1,125.03</td></tr><tr><td></td><td></td><td></td><td>Amount due</td><td>€6,750.20</td></tr></table>\n\nPlease transfer the amount due by the payment date.\n\nIBAN: GB48 WXYZ 5600 7498 3080 20\n\nPayable without deduction.",
+"blocks": [
+{
+"type": "header",
+"bbox": [
+0.101,
+0.073,
+0.212,
+0.086
+],
+"angle": 0,
+"content": "Ashby Tools plc"
+},
+{
+"type": "header",
+"bbox": [
+0.103,
+0.087,
+0.19,
+0.098
+],
+"angle": 0,
+"content": "Mill Road 68"
+},
+{
+"type": "header",
+"bbox": [
+0.103,
+0.099,
+0.242,
+0.112
+],
+"angle": 0,
+"content": "B2 4QA Birmingham"
+},
+{
+"type": "text",
+"bbox": [
+0.1,
+0.165,
+0.308,
+0.18
+],
+"angle": 0,
+"content": "Whitcombe Electrical Ltd",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.103,
+0.184,
+0.236,
+0.198
+],
+"angle": 0,
+"content": "Park Terrace 44",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.103,
+0.201,
+0.273,
+0.215
+],
+"angle": 0,
+"content": "M1 1AE Manchester",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.102,
+0.26,
+0.233,
+0.284
+],
+"angle": 0,
+"content": "Invoice"
+},
+{
+"type": "text",
+"bbox": [
+0.1,
+0.302,
+0.401,
+0.317
+],
+"angle": 0,
+"content": "Invoice number: RE-2026-1822",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.321,
+0.448,
+0.337
+],
+"angle": 0,
+"content": "Invoice date: September 12, 2026",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.341,
+0.351,
+0.356
+],
+"angle": 0,
+"content": "Customer number: K-35064",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.361,
+0.423,
+0.376
+],
+"angle": 0,
+"content": "Payment due: October 24, 2026",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.38,
+0.4,
+0.394
+],
+"angle": 0,
+"content": "VAT number: GB375537913",
+"merge_prev": false
+},
+{
+"type": "table",
+"bbox": [
+0.102,
+0.418,
+0.898,
+0.62
+],
+"angle": 0,
+"content": "<table><tr><td>No.</td><td>Description</td><td>Qty</td><td>Unit price</td><td>Total</td></tr><tr><td>1</td><td>Desk calendar 2027</td><td>10</td><td>€150.79</td><td>€1,507.90</td></tr><tr><td>2</td><td>LED desk lamp</td><td>8</td><td>€8.24</td><td>€65.92</td></tr><tr><td>3</td><td>Heavy duty hole punch</td><td>19</td><td>€133.85</td><td>€2,543.15</td></tr><tr><td>4</td><td>Ergonomic office chair</td><td>5</td><td>€301.64</td><td>€1,508.20</td></tr><tr><td></td><td></td><td></td><td>Net amount</td><td>€5,625.17</td></tr><tr><td></td><td></td><td></td><td>VAT 20%</td><td>€1,125.03</td></tr><tr><td></td><td></td><td></td><td>Amount due</td><td>€6,750.20</td></tr></table>"
+},
+{
+"type": "text",
+"bbox": [
+0.1,
+0.673,
+0.541,
+0.689
+],
+"angle": 0,
+"content": "Please transfer the amount due by the payment date.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.693,
+0.429,
+0.708
+],
+"angle": 0,
+"content": "IBAN: GB48 WXYZ 5600 7498 3080 20",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.713,
+0.326,
+0.729
+],
+"angle": 0,
+"content": "Payable without deduction.",
+"merge_prev": false
+}
+]
+},
+"s2-13-c-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Bäckerei Weiß OHG\n\nSchulstraße 2\n\n80331 München\n\nJäger Gartenbedarf e.K.\n\nMühlenweg 18\n\n35390 Gießen\n\nRechnung\n\nRechnungsnummer: RE-2026-1053\n\nRechnungsdatum: 4. März 2026\n\nKundennummer: K-46076\n\nZahlbar bis: 10. April 2026\n\nUSt-IdNr.: DE577737467\n\n<table><tr><td>Pos.</td><td>Beschreibung</td><td>Menge</td><td>Einzelpreis</td><td>Gesamt</td></tr><tr><td>1</td><td>Druckerpatrone schwarz</td><td>13</td><td>61,01 €</td><td>793,13 €</td></tr><tr><td>2</td><td>Schreibtischlampe LED</td><td>20</td><td>5,05 €</td><td>101,00 €</td></tr><tr><td>3</td><td>Tischkalender 2027</td><td>9</td><td>5,50 €</td><td>49,50 €</td></tr><tr><td>4</td><td>Großraumlocher</td><td>17</td><td>206,49 €</td><td>3.510,33 €</td></tr><tr><td></td><td></td><td></td><td>Nettobetrag</td><td>4.453,96 €</td></tr><tr><td></td><td></td><td></td><td>Umsatzsteuer 19 %</td><td>846,25 €</td></tr><tr><td></td><td></td><td></td><td>Rechnungsbetrag</td><td>5.300,21 €</td></tr></table>\n\nBitte überweisen Sie den Rechnungsbetrag bis zum Fälligkeitsdatum.\n\nIBAN: DE50 9438 4631 9406 5169 72\n\nZahlbar ohne Abzug.",
+"blocks": [
+{
+"type": "header",
+"bbox": [
+0.101,
+0.073,
+0.244,
+0.086
+],
+"angle": 0,
+"content": "Bäckerei Weiß OHG"
+},
+{
+"type": "header",
+"bbox": [
+0.102,
+0.087,
+0.2,
+0.098
+],
+"angle": 0,
+"content": "Schulstraße 2"
+},
+{
+"type": "header",
+"bbox": [
+0.102,
+0.099,
+0.214,
+0.111
+],
+"angle": 0,
+"content": "80331 München"
+},
+{
+"type": "text",
+"bbox": [
+0.101,
+0.165,
+0.304,
+0.182
+],
+"angle": 0,
+"content": "Jäger Gartenbedarf e.K.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.184,
+0.226,
+0.199
+],
+"angle": 0,
+"content": "Mühlenweg 18",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.201,
+0.223,
+0.216
+],
+"angle": 0,
+"content": "35390 Gießen",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.102,
+0.26,
+0.286,
+0.289
+],
+"angle": 0,
+"content": "Rechnung"
+},
+{
+"type": "text",
+"bbox": [
+0.101,
+0.302,
+0.415,
+0.318
+],
+"angle": 0,
+"content": "Rechnungsnummer: RE-2026-1053",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.321,
+0.403,
+0.337
+],
+"angle": 0,
+"content": "Rechnungsdatum: 4. März 2026",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.341,
+0.364,
+0.356
+],
+"angle": 0,
+"content": "Kundennummer: K-46076",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.361,
+0.408,
+0.376
+],
+"angle": 0,
+"content": "Zahlbar bis: 10. April 2026",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.38,
+0.412,
+0.394
+],
+"angle": 0,
+"content": "USt-IdNr.: DE577737467",
+"merge_prev": false
+},
+{
+"type": "table",
+"bbox": [
+0.102,
+0.417,
+0.898,
+0.62
+],
+"angle": 0,
+"content": "<table><tr><td>Pos.</td><td>Beschreibung</td><td>Menge</td><td>Einzelpreis</td><td>Gesamt</td></tr><tr><td>1</td><td>Druckerpatrone schwarz</td><td>13</td><td>61,01 €</td><td>793,13 €</td></tr><tr><td>2</td><td>Schreibtischlampe LED</td><td>20</td><td>5,05 €</td><td>101,00 €</td></tr><tr><td>3</td><td>Tischkalender 2027</td><td>9</td><td>5,50 €</td><td>49,50 €</td></tr><tr><td>4</td><td>Großraumlocher</td><td>17</td><td>206,49 €</td><td>3.510,33 €</td></tr><tr><td></td><td></td><td></td><td>Nettobetrag</td><td>4.453,96 €</td></tr><tr><td></td><td></td><td></td><td>Umsatzsteuer 19 %</td><td>846,25 €</td></tr><tr><td></td><td></td><td></td><td>Rechnungsbetrag</td><td>5.300,21 €</td></tr></table>"
+},
+{
+"type": "text",
+"bbox": [
+0.1,
+0.673,
+0.674,
+0.689
+],
+"angle": 0,
+"content": "Bitte überweisen Sie den Rechnungsbetrag bis zum Fälligkeitsdatum.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.101,
+0.693,
+0.417,
+0.708
+],
+"angle": 0,
+"content": "IBAN: DE50 9438 4631 9406 5169 72",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.101,
+0.713,
+0.276,
+0.729
+],
+"angle": 0,
+"content": "Zahlbar ohne Abzug.",
+"merge_prev": false
+}
+]
+},
+"s2-14-c-en": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Harrow & Finch Ltd\n\nHigh Street 24\n\nEH1 1YZ Edinburgh\n\nCalloway Garden Centre\n\nVictoria Avenue 23\n\nM1 1AE Manchester\n\nInvoice\n\nInvoice number: RE-2026-7283\n\nInvoice date: June 20, 2026\n\nCustomer number: K-67894\n\nPayment due: July 17, 2026\n\nVAT number: GB309012253\n\n<table><tr><td>No.</td><td>Description</td><td>Qty</td><td>Unit price</td><td>Total</td></tr><tr><td>1</td><td>Lever arch files, pack of 10</td><td>1</td><td>€34.51</td><td>€34.51</td></tr><tr><td>2</td><td>Ergonomic office chair</td><td>14</td><td>€43.71</td><td>€611.94</td></tr><tr><td>3</td><td>Black printer cartridge</td><td>11</td><td>€26.15</td><td>€287.65</td></tr><tr><td>4</td><td>Paper shredder</td><td>5</td><td>€322.40</td><td>€1,612.00</td></tr><tr><td></td><td></td><td></td><td>Net amount</td><td>€2,546.10</td></tr><tr><td></td><td></td><td></td><td>VAT 20%</td><td>€509.22</td></tr><tr><td></td><td></td><td></td><td>Amount due</td><td>€3,055.32</td></tr></table>\n\nPlease transfer the amount due by the payment date.\n\nIBAN: GB49 WXYZ 6913 6728 6290 88\n\nPayable without deduction.",
+"blocks": [
+{
+"type": "header",
+"bbox": [
+0.101,
+0.073,
+0.236,
+0.086
+],
+"angle": 0,
+"content": "Harrow & Finch Ltd"
+},
+{
+"type": "header",
+"bbox": [
+0.103,
+0.087,
+0.203,
+0.099
+],
+"angle": 0,
+"content": "High Street 24"
+},
+{
+"type": "header",
+"bbox": [
+0.103,
+0.099,
+0.24,
+0.112
+],
+"angle": 0,
+"content": "EH1 1YZ Edinburgh"
+},
+{
+"type": "text",
+"bbox": [
+0.1,
+0.166,
+0.308,
+0.182
+],
+"angle": 0,
+"content": "Calloway Garden Centre",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.184,
+0.26,
+0.198
+],
+"angle": 0,
+"content": "Victoria Avenue 23",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.103,
+0.201,
+0.273,
+0.216
+],
+"angle": 0,
+"content": "M1 1AE Manchester",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.102,
+0.26,
+0.234,
+0.284
+],
+"angle": 0,
+"content": "Invoice"
+},
+{
+"type": "text",
+"bbox": [
+0.1,
+0.302,
+0.401,
+0.317
+],
+"angle": 0,
+"content": "Invoice number: RE-2026-7283",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.321,
+0.399,
+0.337
+],
+"angle": 0,
+"content": "Invoice date: June 20, 2026",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.341,
+0.352,
+0.356
+],
+"angle": 0,
+"content": "Customer number: K-67894",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.361,
+0.391,
+0.377
+],
+"angle": 0,
+"content": "Payment due: July 17, 2026",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.38,
+0.4,
+0.394
+],
+"angle": 0,
+"content": "VAT number: GB309012253",
+"merge_prev": false
+},
+{
+"type": "table",
+"bbox": [
+0.1,
+0.416,
+0.9,
+0.62
+],
+"angle": 0,
+"content": "<table><tr><td>No.</td><td>Description</td><td>Qty</td><td>Unit price</td><td>Total</td></tr><tr><td>1</td><td>Lever arch files, pack of 10</td><td>1</td><td>€34.51</td><td>€34.51</td></tr><tr><td>2</td><td>Ergonomic office chair</td><td>14</td><td>€43.71</td><td>€611.94</td></tr><tr><td>3</td><td>Black printer cartridge</td><td>11</td><td>€26.15</td><td>€287.65</td></tr><tr><td>4</td><td>Paper shredder</td><td>5</td><td>€322.40</td><td>€1,612.00</td></tr><tr><td></td><td></td><td></td><td>Net amount</td><td>€2,546.10</td></tr><tr><td></td><td></td><td></td><td>VAT 20%</td><td>€509.22</td></tr><tr><td></td><td></td><td></td><td>Amount due</td><td>€3,055.32</td></tr></table>"
+},
+{
+"type": "text",
+"bbox": [
+0.1,
+0.673,
+0.541,
+0.689
+],
+"angle": 0,
+"content": "Please transfer the amount due by the payment date.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.693,
+0.43,
+0.708
+],
+"angle": 0,
+"content": "IBAN: GB49 WXYZ 6913 6728 6290 88",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.713,
+0.326,
+0.729
+],
+"angle": 0,
+"content": "Payable without deduction.",
+"merge_prev": false
+}
+]
+},
+"s2-15-c-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Fischer & Göbel Werkzeuge\n\nWeißenburger Str. 88\n\n80331 München\n\nGrünwald Maschinenbau AG\n\nBahnhofstraße 76\n\n50667 Köln\n\nRechnung\n\nRechnungsnummer: RE-2026-3572\n\nRechnungsdatum: 12. September 2026\n\nKundennummer: K-68679\n\nZahlbar bis: 19. Oktober 2026\n\nUSt-IdNr.: DE173255232\n\n<table><tr><td>Pos.</td><td>Beschreibung</td><td>Menge</td><td>Einzelpreis</td><td>Gesamt</td></tr><tr><td>1</td><td>Kopierpapier A4, 500 Blatt</td><td>12</td><td>243,06 €</td><td>2.916,72 €</td></tr><tr><td>2</td><td>Schreibtischlampe LED</td><td>10</td><td>259,97 €</td><td>2.599,70 €</td></tr><tr><td>3</td><td>Druckerpatrone schwarz</td><td>10</td><td>75,34 €</td><td>753,40 €</td></tr><tr><td>4</td><td>Großraumlocher</td><td>15</td><td>10,24 €</td><td>153,60 €</td></tr><tr><td></td><td></td><td></td><td>Nettobetrag</td><td>6.423,42 €</td></tr><tr><td></td><td></td><td></td><td>Umsatzsteuer 19 %</td><td>1.220,45 €</td></tr><tr><td></td><td></td><td></td><td>Rechnungsbetrag</td><td>7.643,87 €</td></tr></table>\n\nBitte überweisen Sie den Rechnungsbetrag bis zum Fälligkeitsdatum.\n\nIBAN: DE92 8662 6086 9817 2522 81\n\nZahlbar ohne Abzug.",
+"blocks": [
+{
+"type": "header",
+"bbox": [
+0.1,
+0.073,
+0.295,
+0.086
+],
+"angle": 0,
+"content": "Fischer & Göbel Werkzeuge"
+},
+{
+"type": "header",
+"bbox": [
+0.102,
+0.087,
+0.25,
+0.098
+],
+"angle": 0,
+"content": "Weißenburger Str. 88"
+},
+{
+"type": "header",
+"bbox": [
+0.102,
+0.099,
+0.214,
+0.111
+],
+"angle": 0,
+"content": "80331 München"
+},
+{
+"type": "text",
+"bbox": [
+0.1,
+0.165,
+0.341,
+0.18
+],
+"angle": 0,
+"content": "Grünwald Maschinenbau AG",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.183,
+0.253,
+0.198
+],
+"angle": 0,
+"content": "Bahnhofstraße 76",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.201,
+0.2,
+0.216
+],
+"angle": 0,
+"content": "50667 Köln",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.102,
+0.26,
+0.286,
+0.289
+],
+"angle": 0,
+"content": "Rechnung"
+},
+{
+"type": "text",
+"bbox": [
+0.1,
+0.302,
+0.415,
+0.318
+],
+"angle": 0,
+"content": "Rechnungsnummer: RE-2026-3572",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.321,
+0.462,
+0.337
+],
+"angle": 0,
+"content": "Rechnungsdatum: 12. September 2026",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.341,
+0.364,
+0.356
+],
+"angle": 0,
+"content": "Kundennummer: K-68679",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.361,
+0.437,
+0.376
+],
+"angle": 0,
+"content": "Zahlbar bis: 19. Oktober 2026",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.38,
+0.413,
+0.394
+],
+"angle": 0,
+"content": "USt-IdNr.: DE173255232",
+"merge_prev": false
+},
+{
+"type": "table",
+"bbox": [
+0.1,
+0.416,
+0.9,
+0.621
+],
+"angle": 0,
+"content": "<table><tr><td>Pos.</td><td>Beschreibung</td><td>Menge</td><td>Einzelpreis</td><td>Gesamt</td></tr><tr><td>1</td><td>Kopierpapier A4, 500 Blatt</td><td>12</td><td>243,06 €</td><td>2.916,72 €</td></tr><tr><td>2</td><td>Schreibtischlampe LED</td><td>10</td><td>259,97 €</td><td>2.599,70 €</td></tr><tr><td>3</td><td>Druckerpatrone schwarz</td><td>10</td><td>75,34 €</td><td>753,40 €</td></tr><tr><td>4</td><td>Großraumlocher</td><td>15</td><td>10,24 €</td><td>153,60 €</td></tr><tr><td></td><td></td><td></td><td>Nettobetrag</td><td>6.423,42 €</td></tr><tr><td></td><td></td><td></td><td>Umsatzsteuer 19 %</td><td>1.220,45 €</td></tr><tr><td></td><td></td><td></td><td>Rechnungsbetrag</td><td>7.643,87 €</td></tr></table>"
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.673,
+0.674,
+0.689
+],
+"angle": 0,
+"content": "Bitte überweisen Sie den Rechnungsbetrag bis zum Fälligkeitsdatum.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.693,
+0.416,
+0.708
+],
+"angle": 0,
+"content": "IBAN: DE92 8662 6086 9817 2522 81",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.102,
+0.713,
+0.276,
+0.729
+],
+"angle": 0,
+"content": "Zahlbar ohne Abzug.",
+"merge_prev": false
+}
+]
+},
+"s2-16-d-en": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Notes from the Archive\n\nIntroduction\n\nBecause he had voluntarily relinquished a title that was distasteful to him, and a station that was distasteful to him, and had left his country—he submitted before the word emigrant in the present acceptance by the Tribunal was in use—to live by his own industry in England, rather than on the industry of the overladen people of France.\n\nBackground\n\n“That’s all, messieurs. I left at sunset (as I had been warned to do), and I walked on, that night and half next day, until I met (as I was warned I should) this comrade. With him, I came on, now riding and now walking, through the rest of yesterday and through last night. And here you see me!”\n\nObservations\n\n“Mr. Barsad is the best authority possible, sir,” said Sydney, “and I have it from Mr. Barsad’s communication to a friend and brother Sheep over a bottle of wine, that the arrest has taken place. He left the messengers at the gate, and saw them admitted by the porter. There is no earthly doubt that he is retaken.”\n\nOutlook\n\n“You ought to be ashamed of yourself,” said Alice, “a great girl like you,” (she might well say this), “to go on crying in this way! Stop this moment, I tell you!” But she went on all the same, shedding gallons of tears, until there was a large pool all round her, about four inches deep and reaching half down the hall.",
+"blocks": [
+{
+"type": "title",
+"bbox": [
+0.101,
+0.077,
+0.475,
+0.1
+],
+"angle": 0,
+"content": "Notes from the Archive"
+},
+{
+"type": "title",
+"bbox": [
+0.1,
+0.131,
+0.229,
+0.146
+],
+"angle": 0,
+"content": "Introduction"
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.153,
+0.477,
+0.269
+],
+"angle": 0,
+"content": "Because he had voluntarily relinquished a title that was distasteful to him, and a station that was distasteful to him, and had left his country—he submitted before the word emigrant in the present acceptance by the Tribunal was in use—to live by his own industry in England, rather than on the industry of the overladen people of France.",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.1,
+0.281,
+0.229,
+0.298
+],
+"angle": 0,
+"content": "Background"
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.303,
+0.476,
+0.402
+],
+"angle": 0,
+"content": "“That’s all, messieurs. I left at sunset (as I had been warned to do), and I walked on, that night and half next day, until I met (as I was warned I should) this comrade. With him, I came on, now riding and now walking, through the rest of yesterday and through last night. And here you see me!”",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.521,
+0.131,
+0.663,
+0.146
+],
+"angle": 0,
+"content": "Observations"
+},
+{
+"type": "text",
+"bbox": [
+0.52,
+0.153,
+0.898,
+0.268
+],
+"angle": 0,
+"content": "“Mr. Barsad is the best authority possible, sir,” said Sydney, “and I have it from Mr. Barsad’s communication to a friend and brother Sheep over a bottle of wine, that the arrest has taken place. He left the messengers at the gate, and saw them admitted by the porter. There is no earthly doubt that he is retaken.”",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.521,
+0.281,
+0.608,
+0.297
+],
+"angle": 0,
+"content": "Outlook"
+},
+{
+"type": "text",
+"bbox": [
+0.52,
+0.303,
+0.899,
+0.418
+],
+"angle": 0,
+"content": "“You ought to be ashamed of yourself,” said Alice, “a great girl like you,” (she might well say this), “to go on crying in this way! Stop this moment, I tell you!” But she went on all the same, shedding gallons of tears, until there was a large pool all round her, about four inches deep and reaching half down the hall.",
+"merge_prev": false
+}
+]
+},
+"s2-17-d-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Ein Jahr im Überblick\n\nEinleitung\n\nGieshübler hätte nun am liebsten gleich eine Liebeserklärung gemacht und gebeten, daß er als Cid oder irgend sonst ein Campeador für sie kämpfen und sterben könne. Da dies alles aber nicht ging und sein Herz es nicht mehr aushalten konnte, so stand er auf, suchte nach seinem Hut, den er auch glücklicherweise gleich fand, und zog sich, nach wiederholtem Handkuß, rasch zurück, ohne weiter ein Wort gesagt zu haben.\n\nHintergrund\n\n»Ja, lieber Freund, ich soll wiederkommen, und es ist sogar verabredet, daß ich spätestens in einer Woche wieder in Kessin bin. Aber ich könnte doch auch nicht wiederkommen. Muß ich Ihnen sagen, welche tausend Möglichkeiten es gibt ... Ich sehe, Sie wollen mir sagen, daß ich noch zu jung sei ..., auch Junge können sterben. Und dann so vieles andre noch. Und da will ich doch lieber Abschied nehmen von Ihnen, als wär es für immer.«\n\nBeobachtungen\n\nEr hält mich für einen Menschen von Sinn; und meine Anhänglichkeit zu Lotten, meine warme Freude, die ich an allen ihren Handlungen habe, vermehrt seinen Triumph, und er liebt sie nur desto mehr. Ob er sie nicht einmal mit keiner Eifersüchtelei peinigt, das lasse ich dahingestellt sein, wenigstens würd' ich an seinem Platz nicht ganz sicher vor diesem Teufel bleiben.\n\nAusblick\n\nWie mich die Gestalt verfolgt! Wachend und träumend füllt sie meine ganze Seele! Hier, wenn ich die Augen schließe, hier in meiner Stirne, wo die innere Sehkraft sich vereinigt, stehen ihre schwarzen Augen. Hier! Ich kann dir es nicht ausdrücken. Mache ich meine Augen zu, so sind sie da; wie ein Meer, wie ein Abgrund ruhen sie vor mir, in mir, füllen die Sinne meiner Stirn.",
+"blocks": [
+{
+"type": "title",
+"bbox": [
+0.102,
+0.075,
+0.452,
+0.1
+],
+"angle": 0,
+"content": "Ein Jahr im Überblick"
+},
+{
+"type": "title",
+"bbox": [
+0.1,
+0.131,
+0.208,
+0.148
+],
+"angle": 0,
+"content": "Einleitung"
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.153,
+0.477,
+0.302
+],
+"angle": 0,
+"content": "Gieshübler hätte nun am liebsten gleich eine Liebeserklärung gemacht und gebeten, daß er als Cid oder irgend sonst ein Campeador für sie kämpfen und sterben könne. Da dies alles aber nicht ging und sein Herz es nicht mehr aushalten konnte, so stand er auf, suchte nach seinem Hut, den er auch glücklicherweise gleich fand, und zog sich, nach wiederholtem Handkuß, rasch zurück, ohne weiter ein Wort gesagt zu haben.",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.1,
+0.314,
+0.227,
+0.331
+],
+"angle": 0,
+"content": "Hintergrund"
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.336,
+0.478,
+0.485
+],
+"angle": 0,
+"content": "»Ja, lieber Freund, ich soll wiederkommen, und es ist sogar verabredet, daß ich spätestens in einer Woche wieder in Kessin bin. Aber ich könnte doch auch nicht wiederkommen. Muß ich Ihnen sagen, welche tausend Möglichkeiten es gibt ... Ich sehe, Sie wollen mir sagen, daß ich noch zu jung sei ..., auch Junge können sterben. Und dann so vieles andre noch. Und da will ich doch lieber Abschied nehmen von Ihnen, als wär es für immer.«",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.521,
+0.131,
+0.687,
+0.148
+],
+"angle": 0,
+"content": "Beobachtungen"
+},
+{
+"type": "text",
+"bbox": [
+0.52,
+0.153,
+0.898,
+0.286
+],
+"angle": 0,
+"content": "Er hält mich für einen Menschen von Sinn; und meine Anhänglichkeit zu Lotten, meine warme Freude, die ich an allen ihren Handlungen habe, vermehrt seinen Triumph, und er liebt sie nur desto mehr. Ob er sie nicht einmal mit keiner Eifersüchtelei peinigt, das lasse ich dahingestellt sein, wenigstens würd' ich an seinem Platz nicht ganz sicher vor diesem Teufel bleiben.",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.521,
+0.297,
+0.616,
+0.313
+],
+"angle": 0,
+"content": "Ausblick"
+},
+{
+"type": "text",
+"bbox": [
+0.52,
+0.32,
+0.899,
+0.452
+],
+"angle": 0,
+"content": "Wie mich die Gestalt verfolgt! Wachend und träumend füllt sie meine ganze Seele! Hier, wenn ich die Augen schließe, hier in meiner Stirne, wo die innere Sehkraft sich vereinigt, stehen ihre schwarzen Augen. Hier! Ich kann dir es nicht ausdrücken. Mache ich meine Augen zu, so sind sie da; wie ein Meer, wie ein Abgrund ruhen sie vor mir, in mir, füllen die Sinne meiner Stirn.",
+"merge_prev": false
+}
+]
+},
+"s2-18-d-en": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Report on the Annual Meeting\n\nIntroduction\n\nMr. Bennet was so odd a mixture of quick parts, sarcastic humour, reserve, and caprice, that the experience of three-and-twenty years had been insufficient to make his wife understand his character. Her mind was less difficult to develop. She was a woman of mean understanding, little information, and uncertain temper. When she was discontented, she fancied herself nervous. The business of her life was to get her daughters married: its solace was visiting and news.\n\nBackground\n\nA sumptuous man was the Farmer-General. Thirty horses stood in his stables, twenty-four male domestics sat in his halls, six body-women waited on his wife. As one who pretended to do nothing but plunder and forage where he could, the Farmer-General—howsoever his matrimonial relations conduced to social morality—was at least the greatest reality among the personages who attended at the hotel of Monseigneur that day.\n\nObservations\n\n“And that’s the jury-box,” thought Alice, “and those twelve creatures,” (she was obliged to say “creatures,” you see, because some of them were animals, and some were birds,) “I suppose they are the jurors.” She said this last word two or three times over to herself, being rather proud of it: for she thought, and rightly too, that very few little girls of her age knew the meaning of it at all. However, “jury-men” would have done just as well.\n\nOutlook\n\nVery soon the Rabbit noticed Alice, as she went hunting about, and called out to her in an angry tone, “Why, Mary Ann, what are you doing out here? Run home this moment, and fetch me a pair of gloves and a fan! Quick, now!” And Alice was so much frightened that she ran off at once in the direction it pointed to, without trying to explain the mistake it had made.",
+"blocks": [
+{
+"type": "title",
+"bbox": [
+0.102,
+0.077,
+0.583,
+0.105
+],
+"angle": 0,
+"content": "Report on the Annual Meeting"
+},
+{
+"type": "title",
+"bbox": [
+0.101,
+0.131,
+0.229,
+0.147
+],
+"angle": 0,
+"content": "Introduction"
+},
+{
+"type": "text",
+"bbox": [
+0.1,
+0.153,
+0.477,
+0.318
+],
+"angle": 0,
+"content": "Mr. Bennet was so odd a mixture of quick parts, sarcastic humour, reserve, and caprice, that the experience of three-and-twenty years had been insufficient to make his wife understand his character. Her mind was less difficult to develop. She was a woman of mean understanding, little information, and uncertain temper. When she was discontented, she fancied herself nervous. The business of her life was to get her daughters married: its solace was visiting and news.",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.101,
+0.331,
+0.229,
+0.348
+],
+"angle": 0,
+"content": "Background"
+},
+{
+"type": "text",
+"bbox": [
+0.1,
+0.353,
+0.477,
+0.502
+],
+"angle": 0,
+"content": "A sumptuous man was the Farmer-General. Thirty horses stood in his stables, twenty-four male domestics sat in his halls, six body-women waited on his wife. As one who pretended to do nothing but plunder and forage where he could, the Farmer-General—howsoever his matrimonial relations conduced to social morality—was at least the greatest reality among the personages who attended at the hotel of Monseigneur that day.",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.522,
+0.131,
+0.662,
+0.147
+],
+"angle": 0,
+"content": "Observations"
+},
+{
+"type": "text",
+"bbox": [
+0.52,
+0.153,
+0.898,
+0.317
+],
+"angle": 0,
+"content": "“And that’s the jury-box,” thought Alice, “and those twelve creatures,” (she was obliged to say “creatures,” you see, because some of them were animals, and some were birds,) “I suppose they are the jurors.” She said this last word two or three times over to herself, being rather proud of it: for she thought, and rightly too, that very few little girls of her age knew the meaning of it at all. However, “jury-men” would have done just as well.",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.522,
+0.331,
+0.608,
+0.347
+],
+"angle": 0,
+"content": "Outlook"
+},
+{
+"type": "text",
+"bbox": [
+0.52,
+0.353,
+0.899,
+0.485
+],
+"angle": 0,
+"content": "Very soon the Rabbit noticed Alice, as she went hunting about, and called out to her in an angry tone, “Why, Mary Ann, what are you doing out here? Run home this moment, and fetch me a pair of gloves and a fan! Quick, now!” And Alice was so much frightened that she ran off at once in the direction it pointed to, without trying to explain the mistake it had made.",
+"merge_prev": false
+}
+]
+},
+"s2-19-d-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Bericht zur Jahrestagung\n\nEinleitung\n\nEffi brachte selber den Brief zur Post, als ob sie dadurch die Antwort beschleunigen könne, und am nächsten Vormittag traf denn auch das erbetene Telegramm von Innstetten ein: »Einverstanden mit allem.« Ihr Herz jubelte, sie eilte hinunter und auf den nächsten Droschkenstand zu: »Keithstraße Ic.« Und erst die Linden und dann die Tiergartenstraße hinunter flog die Droschke, und nun hielt sie vor der neuen Wohnung.\n\nHintergrund\n\n»Ich bitte Sie, Gieshübler! Sie, der Mann der Ästhetik. Es gibt nichts Unästhetischeres als einen Gesangsvortrag mit vollem Magen. Außerdem - und ich weiß, Sie sind ein Mann der ausgesuchten Küche, ja Gourmand -, außerdem schmeckt es besser, wenn man die Sache hinter sich hat. Erst Kunst und dann Nußeis, das ist die richtige Reihenfolge.«\n\nBeobachtungen\n\nÜber allen diesen Betrachtungen fühlte sie erst tief, ohne sich es deutlich zu machen, daß ihr herzliches, heimliches Verlangen sei, ihn für sich zu behalten, und sagte sich daneben, daß sie ihn nicht behalten könne, behalten dürfe; ihr reines, schönes, sonst so leichtes und leicht sich helfendes Gemüt empfand den Druck einer Schwermut, dem die Aussicht zum Glück verschlossen ist. Ihr Herz war gepreßt, und eine trübe Wolke lag über ihrem Auge.\n\nAusblick\n\nWas das für Menschen sind, deren ganze Seele auf dem Zeremoniell ruht, deren Dichten und Trachten jahrelang dahin geht, wie sie um einen Stuhl weiter hinauf bei Tische Angelegenheit hätten: nein, vielmehr häufen sich die Arbeiten, eben weil man über den kleinen Verdrießlichkeiten von Beförderung der wichtigen Sachen abgehalten wird. Vorige Woche gab es bei der Schlittenfahrt Händel, und der ganze Spaß wurde verdorben.",
+"blocks": [
+{
+"type": "title",
+"bbox": [
+0.102,
+0.077,
+0.511,
+0.104
+],
+"angle": 0,
+"content": "Bericht zur Jahrestagung"
+},
+{
+"type": "title",
+"bbox": [
+0.1,
+0.131,
+0.208,
+0.148
+],
+"angle": 0,
+"content": "Einleitung"
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.153,
+0.477,
+0.302
+],
+"angle": 0,
+"content": "Effi brachte selber den Brief zur Post, als ob sie dadurch die Antwort beschleunigen könne, und am nächsten Vormittag traf denn auch das erbetene Telegramm von Innstetten ein: »Einverstanden mit allem.« Ihr Herz jubelte, sie eilte hinunter und auf den nächsten Droschkenstand zu: »Keithstraße Ic.« Und erst die Linden und dann die Tiergartenstraße hinunter flog die Droschke, und nun hielt sie vor der neuen Wohnung.",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.1,
+0.314,
+0.227,
+0.331
+],
+"angle": 0,
+"content": "Hintergrund"
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.336,
+0.478,
+0.469
+],
+"angle": 0,
+"content": "»Ich bitte Sie, Gieshübler! Sie, der Mann der Ästhetik. Es gibt nichts Unästhetischeres als einen Gesangsvortrag mit vollem Magen. Außerdem - und ich weiß, Sie sind ein Mann der ausgesuchten Küche, ja Gourmand -, außerdem schmeckt es besser, wenn man die Sache hinter sich hat. Erst Kunst und dann Nußeis, das ist die richtige Reihenfolge.«",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.521,
+0.131,
+0.687,
+0.148
+],
+"angle": 0,
+"content": "Beobachtungen"
+},
+{
+"type": "text",
+"bbox": [
+0.52,
+0.152,
+0.898,
+0.318
+],
+"angle": 0,
+"content": "Über allen diesen Betrachtungen fühlte sie erst tief, ohne sich es deutlich zu machen, daß ihr herzliches, heimliches Verlangen sei, ihn für sich zu behalten, und sagte sich daneben, daß sie ihn nicht behalten könne, behalten dürfe; ihr reines, schönes, sonst so leichtes und leicht sich helfendes Gemüt empfand den Druck einer Schwermut, dem die Aussicht zum Glück verschlossen ist. Ihr Herz war gepreßt, und eine trübe Wolke lag über ihrem Auge.",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.522,
+0.331,
+0.615,
+0.347
+],
+"angle": 0,
+"content": "Ausblick"
+},
+{
+"type": "text",
+"bbox": [
+0.52,
+0.353,
+0.899,
+0.502
+],
+"angle": 0,
+"content": "Was das für Menschen sind, deren ganze Seele auf dem Zeremoniell ruht, deren Dichten und Trachten jahrelang dahin geht, wie sie um einen Stuhl weiter hinauf bei Tische Angelegenheit hätten: nein, vielmehr häufen sich die Arbeiten, eben weil man über den kleinen Verdrießlichkeiten von Beförderung der wichtigen Sachen abgehalten wird. Vorige Woche gab es bei der Schlittenfahrt Händel, und der ganze Spaß wurde verdorben.",
+"merge_prev": false
+}
+]
+},
+"s2-20-d-en": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Report on the Annual Meeting\n\nIntroduction\n\n“Yes, always,” she replied, without knowing what she said; for her thoughts had wandered far from the subject, as soon afterwards appeared by her suddenly exclaiming, “I remember hearing you once say, Mr. Darcy, that you hardly ever forgave;—that your resentment, once created, was unappeasable. You are very cautious, I suppose, as to its being created?”\n\nBackground\n\nElizabeth did not know what to make of it. Had she not seen him in Derbyshire, she might have supposed him capable of coming there with no other view than what was acknowledged; but she still thought him partial to Jane, and she wavered as to the greater probability of his coming there with his friend's permission, or being bold enough to come without it.\n\nObservations\n\n“Good night!” said the uncle. “I look to the pleasure of seeing you again in the morning. Good repose! Light Monsieur my nephew to his chamber there!—And burn Monsieur my nephew in his bed, if you will,” he added to himself, before he rang his little bell again, and summoned his valet to his own bedroom.\n\nOutlook\n\n“His pride,” said Miss Lucas, “does not offend me so much as pride often does, because there is an excuse for it. One cannot wonder that so very fine a young man, with family, fortune, everything in his favour, should think highly of himself. If I may so express it, he has a right to be proud.”",
+"blocks": [
+{
+"type": "title",
+"bbox": [
+0.102,
+0.077,
+0.583,
+0.105
+],
+"angle": 0,
+"content": "Report on the Annual Meeting"
+},
+{
+"type": "title",
+"bbox": [
+0.1,
+0.131,
+0.229,
+0.146
+],
+"angle": 0,
+"content": "Introduction"
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.153,
+0.477,
+0.286
+],
+"angle": 0,
+"content": "“Yes, always,” she replied, without knowing what she said; for her thoughts had wandered far from the subject, as soon afterwards appeared by her suddenly exclaiming, “I remember hearing you once say, Mr. Darcy, that you hardly ever forgave;—that your resentment, once created, was unappeasable. You are very cautious, I suppose, as to its being created?”",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.1,
+0.298,
+0.229,
+0.314
+],
+"angle": 0,
+"content": "Background"
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.32,
+0.478,
+0.451
+],
+"angle": 0,
+"content": "Elizabeth did not know what to make of it. Had she not seen him in Derbyshire, she might have supposed him capable of coming there with no other view than what was acknowledged; but she still thought him partial to Jane, and she wavered as to the greater probability of his coming there with his friend's permission, or being bold enough to come without it.",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.521,
+0.131,
+0.663,
+0.146
+],
+"angle": 0,
+"content": "Observations"
+},
+{
+"type": "text",
+"bbox": [
+0.52,
+0.153,
+0.898,
+0.268
+],
+"angle": 0,
+"content": "“Good night!” said the uncle. “I look to the pleasure of seeing you again in the morning. Good repose! Light Monsieur my nephew to his chamber there!—And burn Monsieur my nephew in his bed, if you will,” he added to himself, before he rang his little bell again, and summoned his valet to his own bedroom.",
+"merge_prev": false
+},
+{
+"type": "title",
+"bbox": [
+0.522,
+0.281,
+0.608,
+0.297
+],
+"angle": 0,
+"content": "Outlook"
+},
+{
+"type": "text",
+"bbox": [
+0.52,
+0.303,
+0.899,
+0.403
+],
+"angle": 0,
+"content": "“His pride,” said Miss Lucas, “does not offend me so much as pride often does, because there is an excuse for it. One cannot wonder that so very fine a young man, with family, fortune, everything in his favour, should think highly of himself. If I may so express it, he has a right to be proud.”",
+"merge_prev": false
+}
+]
+},
+"s2-21-e-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1730,
+"height": 2394,
+"markdown": "Frau von Briest sah, daß Effi erschöpft war und zu schlafen schien oder schlafen wollte. Sie erhob sich leise von ihrem Platz und ging. Indessen kaum daß sie fort war, erhob sich auch Effi und setzte sich an das offene Fenster, um noch einmal die kühle Nachtluft einzusaugen. Die Sterne flimmerten, und im Park regte sich kein Blatt. Aber je länger sie hinaushorchte, je deutlicher hörte sie wieder, daß es wie ein feines Rieseln auf die Platanen niederfiel. Ein Gefühl der Befreiung überkam sie. »Ruhe, Ruhe.«\n\nÜber das von den Sturmtagen her noch bewegte Meer goß die schon halb winterliche Novembersonne ihr fahles Licht aus, und die Brandung ging hoch. Dann und wann kam ein Windzug und trieb den Schaum bis dicht an sie heran. Strandhafer stand umher, und das helle Gelb der Immortellen hob sich, trotz der Farbenverwandtschaft, von dem gelben Sand, darauf sie wuchsen, scharf ab. Effi machte die Wirtin. »Es tut mir leid, Major, Ihnen diese Brötchen in einem Korbdeckel präsentieren zu müssen ...«\n\nZuerst wollte er mit dem unteren Teil seines Körpers aus dem Bett hinauskommen, aber dieser untere Teil, den er übrigens noch nicht gesehen hatte und von dem er sich auch keine rechte Vorstellung machen konnte, erwies sich als zu schwer beweglich; es ging so langsam; und als er schließlich, fast wild geworden, mit gesammelter Kraft, ohne Rücksicht sich vorwärtsstieß, hatte er die Richtung falsch gewählt, schlug an den unteren Bettpfosten heftig an, und der brennende Schmerz, den er empfand, belehrte ihn, daß gerade der untere Teil seines Körpers augenblicklich vielleicht der empfindlichste war.",
+"blocks": [
+{
+"type": "text",
+"bbox": [
+0.104,
+0.079,
+0.864,
+0.204
+],
+"angle": 0,
+"content": "Frau von Briest sah, daß Effi erschöpft war und zu schlafen schien oder schlafen wollte. Sie erhob sich leise von ihrem Platz und ging. Indessen kaum daß sie fort war, erhob sich auch Effi und setzte sich an das offene Fenster, um noch einmal die kühle Nachtluft einzusaugen. Die Sterne flimmerten, und im Park regte sich kein Blatt. Aber je länger sie hinaushorchte, je deutlicher hörte sie wieder, daß es wie ein feines Rieseln auf die Platanen niederfiel. Ein Gefühl der Befreiung überkam sie. »Ruhe, Ruhe.«",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.108,
+0.206,
+0.87,
+0.331
+],
+"angle": 0,
+"content": "Über das von den Sturmtagen her noch bewegte Meer goß die schon halb winterliche Novembersonne ihr fahles Licht aus, und die Brandung ging hoch. Dann und wann kam ein Windzug und trieb den Schaum bis dicht an sie heran. Strandhafer stand umher, und das helle Gelb der Immortellen hob sich, trotz der Farbenverwandtschaft, von dem gelben Sand, darauf sie wuchsen, scharf ab. Effi machte die Wirtin. »Es tut mir leid, Major, Ihnen diese Brötchen in einem Korbdeckel präsentieren zu müssen ...«",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.114,
+0.333,
+0.877,
+0.481
+],
+"angle": 0,
+"content": "Zuerst wollte er mit dem unteren Teil seines Körpers aus dem Bett hinauskommen, aber dieser untere Teil, den er übrigens noch nicht gesehen hatte und von dem er sich auch keine rechte Vorstellung machen konnte, erwies sich als zu schwer beweglich; es ging so langsam; und als er schließlich, fast wild geworden, mit gesammelter Kraft, ohne Rücksicht sich vorwärtsstieß, hatte er die Richtung falsch gewählt, schlug an den unteren Bettpfosten heftig an, und der brennende Schmerz, den er empfand, belehrte ihn, daß gerade der untere Teil seines Körpers augenblicklich vielleicht der empfindlichste war.",
+"merge_prev": false
+}
+]
+},
+"s2-22-e-en": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1714,
+"height": 2382,
+"markdown": "Mr. Bennet's emotions were much more tranquil on the occasion, and such as he did experience he pronounced to be of a most agreeable sort; for it gratified him, he said, to discover that Charlotte Lucas, whom he had been used to think tolerably sensible, was as foolish as his wife, and more foolish than his daughter!\n\nThey had not gone far before they saw the Mock Turtle in the distance, sitting sad and lonely on a little ledge of rock, and, as they came nearer, Alice could hear him sighing as if his heart would break. She pitied him deeply. \"What is his sorrow?\" she asked the Gryphon, and the Gryphon answered, very nearly in the same words as before, \"It's all his fancy, that: he hasn't got no sorrow, you know. Come on!\"\n\nElizabeth could not repress a smile at this, but she answered only by a slight inclination of the head. She saw that he wanted to engage her on the old subject of his grievances, and she was in no humour to indulge him. The rest of the evening passed with the appearance, on his side, of usual cheerfulness, but with no further attempt to distinguish Elizabeth; and they parted at last with mutual civility, and possibly a mutual desire of never meeting again.",
+"blocks": [
+{
+"type": "text",
+"bbox": [
+0.104,
+0.079,
+0.87,
+0.162
+],
+"angle": 0,
+"content": "Mr. Bennet's emotions were much more tranquil on the occasion, and such as he did experience he pronounced to be of a most agreeable sort; for it gratified him, he said, to discover that Charlotte Lucas, whom he had been used to think tolerably sensible, was as foolish as his wife, and more foolish than his daughter!",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.107,
+0.168,
+0.874,
+0.273
+],
+"angle": 0,
+"content": "They had not gone far before they saw the Mock Turtle in the distance, sitting sad and lonely on a little ledge of rock, and, as they came nearer, Alice could hear him sighing as if his heart would break. She pitied him deeply. \"What is his sorrow?\" she asked the Gryphon, and the Gryphon answered, very nearly in the same words as before, \"It's all his fancy, that: he hasn't got no sorrow, you know. Come on!\"",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.11,
+0.276,
+0.877,
+0.38
+],
+"angle": 0,
+"content": "Elizabeth could not repress a smile at this, but she answered only by a slight inclination of the head. She saw that he wanted to engage her on the old subject of his grievances, and she was in no humour to indulge him. The rest of the evening passed with the appearance, on his side, of usual cheerfulness, but with no further attempt to distinguish Elizabeth; and they parted at last with mutual civility, and possibly a mutual desire of never meeting again.",
+"merge_prev": false
+}
+]
+},
+"s2-23-e-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1724,
+"height": 2390,
+"markdown": "Sie sprachen noch eine Weile so weiter, wobei sie sich ihrer gemeinschaftlichen Schulstunden und einer ganzen Reihe Holzapfelscher Unpassendheiten mit Empörung und Behagen erinnerten. Ja, man konnte sich nicht genug tun damit, bis Hulda mit einem Male sagte: »Nun aber ist es höchste Zeit, Effi; du siehst ja aus, ja, wie sag ich nur, du siehst ja aus, wie wenn du vom Kirschenpflücken kämsst, alles zerknittert und zerknautscht; das Leinenzeug macht immer so viele Falten, und der große weiße Klappkragen ... ja, wahrhaftig, jetzt hab ich es, du siehst aus wie ein Schiffsjunge.«\n\nUnd nun erhob sie sich und trat in den Salon zurück, wo sie sichtlich froh war, einen Halt gewonnen und sich an dem Palisanderflügel entlangfühlen zu können. So kam sie bis an ihr nach rechts hin gelegenes Zimmer, und als sie hier, tappend und suchend, die Tür geöffnet und das Bett an der Wand gegenüber erreicht hatte, brach sie ohnmächtig zusammen.\n\nFrau von Padden, die darin mit feinem Instinkt etwas Anzügliches witterte, wollte für das Wasser eintreten, Crampas aber sprach mit immer wachsendem Redefluß weiter und lenkte die Aufmerksamkeit der Damen auf ein schönes Fräulein von Stojentin, »das ohne Zweifel die Ballkönigin« sei, wobei sein Blick übrigens Effi bewundernd streifte. Dann empfahl er sich rasch unter Verbeugung gegen alle drei. »Schöner Mann«, sagte die Padden. »Verkehrt er in Ihrem Hause?«",
+"blocks": [
+{
+"type": "text",
+"bbox": [
+0.104,
+0.079,
+0.87,
+0.224
+],
+"angle": 0,
+"content": "Sie sprachen noch eine Weile so weiter, wobei sie sich ihrer gemeinschaftlichen Schulstunden und einer ganzen Reihe Holzapfelscher Unpassendheiten mit Empörung und Behagen erinnerten. Ja, man konnte sich nicht genug tun damit, bis Hulda mit einem Male sagte: »Nun aber ist es höchste Zeit, Effi; du siehst ja aus, ja, wie sag ich nur, du siehst ja aus, wie wenn du vom Kirschenpflücken kämsst, alles zerknittert und zerknautscht; das Leinenzeug macht immer so viele Falten, und der große weiße Klappkragen ... ja, wahrhaftig, jetzt hab ich es, du siehst aus wie ein Schiffsjunge.«",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.108,
+0.226,
+0.872,
+0.311
+],
+"angle": 0,
+"content": "Und nun erhob sie sich und trat in den Salon zurück, wo sie sichtlich froh war, einen Halt gewonnen und sich an dem Palisanderflügel entlangfühlen zu können. So kam sie bis an ihr nach rechts hin gelegenes Zimmer, und als sie hier, tappend und suchend, die Tür geöffnet und das Bett an der Wand gegenüber erreicht hatte, brach sie ohnmächtig zusammen.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.113,
+0.314,
+0.877,
+0.441
+],
+"angle": 0,
+"content": "Frau von Padden, die darin mit feinem Instinkt etwas Anzügliches witterte, wollte für das Wasser eintreten, Crampas aber sprach mit immer wachsendem Redefluß weiter und lenkte die Aufmerksamkeit der Damen auf ein schönes Fräulein von Stojentin, »das ohne Zweifel die Ballkönigin« sei, wobei sein Blick übrigens Effi bewundernd streifte. Dann empfahl er sich rasch unter Verbeugung gegen alle drei. »Schöner Mann«, sagte die Padden. »Verkehrt er in Ihrem Hause?«",
+"merge_prev": false
+}
+]
+},
+"s2-24-e-en": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1489,
+"height": 2077,
+"markdown": "Mr. Lorry took the hesitating little hand that confidingly advanced to take his, and he put it with some ceremony to his lips. He then conducted the young lady straightway to her chair again, and, holding the chair-back with his left hand, and using his right by turns to rub his chin, pull his wig at the ears, or point what he said, stood looking down into her face while she sat looking up into his.\n\nThis time Alice waited patiently until it chose to speak again. In a minute or two the Caterpillar took the hookah out of its mouth and yawned once or twice, and shook itself. Then it got down off the mushroom, and crawled away in the grass, merely remarking as it went, \"One side will make you grow taller, and the other side will make you grow shorter.\"\n\nTheir conference was very short, but very decided. Almost at the first word, Monsieur Defarge started and became deeply attentive. It had not lasted a minute, when he nodded and went out. The gentleman then beckoned to the young lady, and they, too, went out. Madame Defarge knitted with nimble fingers and steady eyebrows, and saw nothing.",
+"blocks": [
+{
+"type": "text",
+"bbox": [
+0.104,
+0.077,
+0.876,
+0.181
+],
+"angle": 0,
+"content": "Mr. Lorry took the hesitating little hand that confidingly advanced to take his, and he put it with some ceremony to his lips. He then conducted the young lady straightway to her chair again, and, holding the chair-back with his left hand, and using his right by turns to rub his chin, pull his wig at the ears, or point what he said, stood looking down into her face while she sat looking up into his.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.106,
+0.187,
+0.877,
+0.269
+],
+"angle": 0,
+"content": "This time Alice waited patiently until it chose to speak again. In a minute or two the Caterpillar took the hookah out of its mouth and yawned once or twice, and shook itself. Then it got down off the mushroom, and crawled away in the grass, merely remarking as it went, \"One side will make you grow taller, and the other side will make you grow shorter.\"",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.108,
+0.277,
+0.88,
+0.358
+],
+"angle": 0,
+"content": "Their conference was very short, but very decided. Almost at the first word, Monsieur Defarge started and became deeply attentive. It had not lasted a minute, when he nodded and went out. The gentleman then beckoned to the young lady, and they, too, went out. Madame Defarge knitted with nimble fingers and steady eyebrows, and saw nothing.",
+"merge_prev": false
+}
+]
+},
+"s2-25-e-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1722,
+"height": 2388,
+"markdown": "Alles das ist vergänglich, aber keine Ewigkeit soll das glühende Leben auslöschen, das ich gestern auf deinen Lippen genoß, das ich in mir fühle! Sie liebt mich! Dieser Arm hat sie umfaßt, diese Lippen haben auf ihren Lippen gezittert, dieser Mund hat an dem ihrigen gestammelt. Sie ist mein! Du bist mein! Ja, Lotte, auf ewig.\n\nRummschüttel kam den zweiten Tag und dann jeden dritten, weil er sah, welche Verlegenheit sein Kommen der jungen Frau bereitete. Dies nahm ihn für sie ein, und sein Urteil stand ihm nach dem dritten Besuch fest: »Hier liegt etwas vor, was die Frau zwingt, so zu handeln, wie sie handelt.« Über solche Dinge den Empfindlichen zu spielen, lag längst hinter ihm.\n\n»Ach, dummes Zeug: alter Schiffskapitän mit Enkelin oder Nichte, die eines schönen Tages verschwand, und dann ein Chinese, der vielleicht ein Liebhaber war, und auf dem Flur ein kleiner Haifisch und ein Krokodil, beides an Strippen und immer in Bewegung. Wundervoll zu erzählen, aber nicht jetzt. Es spukt einem doch allerhand anderes im Kopf.« »Sie vergessen, es kann auch alles glatt ablaufen.«",
+"blocks": [
+{
+"type": "text",
+"bbox": [
+0.133,
+0.077,
+0.896,
+0.16
+],
+"angle": 0,
+"content": "Alles das ist vergänglich, aber keine Ewigkeit soll das glühende Leben auslöschen, das ich gestern auf deinen Lippen genoß, das ich in mir fühle! Sie liebt mich! Dieser Arm hat sie umfaßt, diese Lippen haben auf ihren Lippen gezittert, dieser Mund hat an dem ihrigen gestammelt. Sie ist mein! Du bist mein! Ja, Lotte, auf ewig.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.131,
+0.166,
+0.894,
+0.251
+],
+"angle": 0,
+"content": "Rummschüttel kam den zweiten Tag und dann jeden dritten, weil er sah, welche Verlegenheit sein Kommen der jungen Frau bereitete. Dies nahm ihn für sie ein, und sein Urteil stand ihm nach dem dritten Besuch fest: »Hier liegt etwas vor, was die Frau zwingt, so zu handeln, wie sie handelt.« Über solche Dinge den Empfindlichen zu spielen, lag längst hinter ihm.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.126,
+0.256,
+0.89,
+0.352
+],
+"angle": 0,
+"content": "»Ach, dummes Zeug: alter Schiffskapitän mit Enkelin oder Nichte, die eines schönen Tages verschwand, und dann ein Chinese, der vielleicht ein Liebhaber war, und auf dem Flur ein kleiner Haifisch und ein Krokodil, beides an Strippen und immer in Bewegung. Wundervoll zu erzählen, aber nicht jetzt. Es spukt einem doch allerhand anderes im Kopf.« »Sie vergessen, es kann auch alles glatt ablaufen.«",
+"merge_prev": false
+}
+]
+},
+"s2-26-f-en": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "The summit of Chimborazo in Ecuador is 2,168 m (7,113 ft) farther from Earth's centre (6,384.4 km or 3,967.1 mi) than that of Everest (6,382.3 km, 3,965.8 mi), because the Earth bulges at the equator. This is despite Chimborazo having a peak of 6,268 m (20,564.3 ft) above sea level versus Mount Everest's 8,848 m (29,028.9 ft).\n\nDue to climate change, the average temperature of deep water (more than 300 metres or 980 feet deep) increased from \\(4.4^{\\circ}\\mathrm{C}\\) (39.9 °F) in 1963 to \\(5.5^{\\circ}\\mathrm{C}\\) (41.9 °F) in 2016, while the average temperature of surface water (five metres or 16 feet deep) increased from \\(10.9^{\\circ}\\mathrm{C}\\) (51.6 °F) in 1970 to \\(12.9^{\\circ}\\mathrm{C}\\) (55.2 °F) in 2016 (up \\(2^{\\circ}\\mathrm{C}\\) or \\(3.6^{\\circ}\\mathrm{F}\\) in 46 years).\n\nMany of the highest mountains in the world are near Mount Everest, for example Lhotse, 8,516 m (27,940 ft); Nuptse, 7,855 m (25,771 ft), Changtse, 7,580 m (24,870 ft) and Khumbutse, 6,636 m (21,772 ft). On the southwest side, a major feature in the lower areas is the Khumbu icefall and glacier, an obstacle to climbers on those routes but also to the base camps.",
+"blocks": [
+{
+"type": "text",
+"bbox": [
+0.103,
+0.074,
+0.896,
+0.152
+],
+"angle": 0,
+"content": "The summit of Chimborazo in Ecuador is 2,168 m (7,113 ft) farther from Earth's centre (6,384.4 km or 3,967.1 mi) than that of Everest (6,382.3 km, 3,965.8 mi), because the Earth bulges at the equator. This is despite Chimborazo having a peak of 6,268 m (20,564.3 ft) above sea level versus Mount Everest's 8,848 m (29,028.9 ft).",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.103,
+0.166,
+0.896,
+0.243
+],
+"angle": 0,
+"content": "Due to climate change, the average temperature of deep water (more than 300 metres or 980 feet deep) increased from \\(4.4^{\\circ}\\mathrm{C}\\) (39.9 °F) in 1963 to \\(5.5^{\\circ}\\mathrm{C}\\) (41.9 °F) in 2016, while the average temperature of surface water (five metres or 16 feet deep) increased from \\(10.9^{\\circ}\\mathrm{C}\\) (51.6 °F) in 1970 to \\(12.9^{\\circ}\\mathrm{C}\\) (55.2 °F) in 2016 (up \\(2^{\\circ}\\mathrm{C}\\) or \\(3.6^{\\circ}\\mathrm{F}\\) in 46 years).",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.103,
+0.256,
+0.896,
+0.334
+],
+"angle": 0,
+"content": "Many of the highest mountains in the world are near Mount Everest, for example Lhotse, 8,516 m (27,940 ft); Nuptse, 7,855 m (25,771 ft), Changtse, 7,580 m (24,870 ft) and Khumbutse, 6,636 m (21,772 ft). On the southwest side, a major feature in the lower areas is the Khumbu icefall and glacier, an obstacle to climbers on those routes but also to the base camps.",
+"merge_prev": false
+}
+]
+},
+"s2-27-f-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "In Deutschland ging die Zahl der Betriebe um 3,8 Prozent auf 9242 zurück. Die Zahl der Beschäftigten sank um 1,4 Prozent, auf 235.200, die der Auszubildenden um 8 Prozent. 2020 gab es noch 10.181 handwerkliche Betriebe mit 35.000 Filialen (rund 45.000 Verkaufsstellen). Sie beschäftigten 255.300 Mitarbeiter, davon 13.411 Auszubildende. Der Gesamtumsatz betrug 14,45 Milliarden Euro ohne Mehrwertsteuer. Durchschnittlich hat jeder Betrieb 25,1 Mitarbeiter. Der durchschnittliche Jahresumsatz pro Betrieb betrug 1,419 Millionen Euro. (Stand: 31. Dezember 2020)\n\nGemäß dem Zensus 2022 waren mit Stand Mai 2022 : 30,1 % der Einwohner katholisch, 13,5 % evangelisch, und 56,4 % waren konfessionslos, gehörten einer anderen Glaubensgemeinschaft an oder machten keine Angabe. Der Anteil der evangelischen und katholischen Kirchenmitglieder an der Gesamtbevölkerung ist seitdem gesunken. Laut Statistik der Stadt Köln waren zum Jahresende 2025 25,6 % (282.100 der 1.100.076) Einwohner Kölns Mitglied der römisch-katholischen Kirche, 11,5 % der evangelischen und 62,9 % gehörten anderen Konfessionen oder Glaubensgemeinschaften an oder waren konfessionslos.\n\nDie Gesamtwirtschaftsleistung wird zu 2,1 Prozent im primären Wirtschaftssektor (Landwirtschaft), 24,4 Prozent im sekundären (Industrie) und 73,5 Prozent im tertiären (Dienstleistung) erbracht. 2014 verzeichnete Deutschland mit durchschnittlich etwa 42,6 Millionen sozialversicherungspflichtig Beschäftigten einen Höchststand. Die Zahl der Erwerbslosen lag im Schnitt 2014 bei 2,898 Millionen. Deutschland wies gemäß dem Statistischen Bundesamt 2019 eine Arbeitslosenquote von 5,6 Prozent auf. Ein wichtiger Faktor zur Schaffung neuer Arbeitsplätze ist das Unternehmer- und Gründertum, worüber unter anderem der jährliche KfW-Gründungsmonitor Auskunft gibt.",
+"blocks": [
+{
+"type": "text",
+"bbox": [
+0.099,
+0.075,
+0.899,
+0.213
+],
+"angle": 0,
+"content": "In Deutschland ging die Zahl der Betriebe um 3,8 Prozent auf 9242 zurück. Die Zahl der Beschäftigten sank um 1,4 Prozent, auf 235.200, die der Auszubildenden um 8 Prozent. 2020 gab es noch 10.181 handwerkliche Betriebe mit 35.000 Filialen (rund 45.000 Verkaufsstellen). Sie beschäftigten 255.300 Mitarbeiter, davon 13.411 Auszubildende. Der Gesamtumsatz betrug 14,45 Milliarden Euro ohne Mehrwertsteuer. Durchschnittlich hat jeder Betrieb 25,1 Mitarbeiter. Der durchschnittliche Jahresumsatz pro Betrieb betrug 1,419 Millionen Euro. (Stand: 31. Dezember 2020)",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.225,
+0.9,
+0.363
+],
+"angle": 0,
+"content": "Gemäß dem Zensus 2022 waren mit Stand Mai 2022 : 30,1 % der Einwohner katholisch, 13,5 % evangelisch, und 56,4 % waren konfessionslos, gehörten einer anderen Glaubensgemeinschaft an oder machten keine Angabe. Der Anteil der evangelischen und katholischen Kirchenmitglieder an der Gesamtbevölkerung ist seitdem gesunken. Laut Statistik der Stadt Köln waren zum Jahresende 2025 25,6 % (282.100 der 1.100.076) Einwohner Kölns Mitglied der römisch-katholischen Kirche, 11,5 % der evangelischen und 62,9 % gehörten anderen Konfessionen oder Glaubensgemeinschaften an oder waren konfessionslos.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.377,
+0.9,
+0.535
+],
+"angle": 0,
+"content": "Die Gesamtwirtschaftsleistung wird zu 2,1 Prozent im primären Wirtschaftssektor (Landwirtschaft), 24,4 Prozent im sekundären (Industrie) und 73,5 Prozent im tertiären (Dienstleistung) erbracht. 2014 verzeichnete Deutschland mit durchschnittlich etwa 42,6 Millionen sozialversicherungspflichtig Beschäftigten einen Höchststand. Die Zahl der Erwerbslosen lag im Schnitt 2014 bei 2,898 Millionen. Deutschland wies gemäß dem Statistischen Bundesamt 2019 eine Arbeitslosenquote von 5,6 Prozent auf. Ein wichtiger Faktor zur Schaffung neuer Arbeitsplätze ist das Unternehmer- und Gründertum, worüber unter anderem der jährliche KfW-Gründungsmonitor Auskunft gibt.",
+"merge_prev": false
+}
+]
+},
+"s2-28-f-en": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Coffee production attracted immigrants in search of better economic opportunities in the early 20th century. Mainly, these were Portuguese, Italian, Spanish, German, and Japanese nationals. For instance, São Paulo received approximately 733,000 immigrants in the 1890s, while only receiving approximately 201,000 immigrants in the six years before 1890. The production yield of coffee increased. In 1880, São Paulo produced 1.2 million bags (25% of total production), in 1888 2.6 million (40%), and in 1902 8 million bags (60%).\n\nTrans-Atlantic trade also resulted in increasing urbanization: in European countries facing the Atlantic, urbanization grew from \\(8\\%\\) in 1300, \\(10.1\\%\\) in 1500, to \\(24.5\\%\\) in 1850; in other European countries from \\(10\\%\\) in 1300, \\(11.4\\%\\) in 1500, to \\(17\\%\\) in 1850. Likewise, GDP doubled in Atlantic countries but rose by only \\(30\\%\\) in the rest of Europe. By the end of the 17th century, the volume of the Trans-Atlantic trade had surpassed that of the Mediterranean trade.\n\nEdinburgh has a high proportion of young adults, with \\(19.5\\%\\) of the population in their 20s (exceeded only by Aberdeen) and \\(15.2\\%\\) in their 30s which is the highest in Scotland. The proportion of Edinburgh's population born in the UK fell from \\(92\\%\\) to \\(84\\%\\) between 2001 and 2011, while the proportion of White Scottish-born fell from \\(78\\%\\) to \\(70\\%\\). Of those Edinburgh residents born in the UK, 335,000 or \\(83\\%\\) were born in Scotland, with 58,000 or \\(14\\%\\) being born in England.",
+"blocks": [
+{
+"type": "text",
+"bbox": [
+0.104,
+0.074,
+0.896,
+0.192
+],
+"angle": 0,
+"content": "Coffee production attracted immigrants in search of better economic opportunities in the early 20th century. Mainly, these were Portuguese, Italian, Spanish, German, and Japanese nationals. For instance, São Paulo received approximately 733,000 immigrants in the 1890s, while only receiving approximately 201,000 immigrants in the six years before 1890. The production yield of coffee increased. In 1880, São Paulo produced 1.2 million bags (25% of total production), in 1888 2.6 million (40%), and in 1902 8 million bags (60%).",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.104,
+0.205,
+0.896,
+0.303
+],
+"angle": 0,
+"content": "Trans-Atlantic trade also resulted in increasing urbanization: in European countries facing the Atlantic, urbanization grew from \\(8\\%\\) in 1300, \\(10.1\\%\\) in 1500, to \\(24.5\\%\\) in 1850; in other European countries from \\(10\\%\\) in 1300, \\(11.4\\%\\) in 1500, to \\(17\\%\\) in 1850. Likewise, GDP doubled in Atlantic countries but rose by only \\(30\\%\\) in the rest of Europe. By the end of the 17th century, the volume of the Trans-Atlantic trade had surpassed that of the Mediterranean trade.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.104,
+0.316,
+0.896,
+0.433
+],
+"angle": 0,
+"content": "Edinburgh has a high proportion of young adults, with \\(19.5\\%\\) of the population in their 20s (exceeded only by Aberdeen) and \\(15.2\\%\\) in their 30s which is the highest in Scotland. The proportion of Edinburgh's population born in the UK fell from \\(92\\%\\) to \\(84\\%\\) between 2001 and 2011, while the proportion of White Scottish-born fell from \\(78\\%\\) to \\(70\\%\\). Of those Edinburgh residents born in the UK, 335,000 or \\(83\\%\\) were born in Scotland, with 58,000 or \\(14\\%\\) being born in England.",
+"merge_prev": false
+}
+]
+},
+"s2-29-f-de": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "Die tiefste gemessene Temperatur auf der Zugspitze betrug am 14. Februar 1940 –35,6 °C. Der 5. Juli 1957 brachte die höchste; ihr Wert betrug 17,9 °C. Eine Sturmbö vom 12. Juni 1985 erreichte mit 335 km/h die höchste auf der Zugspitze gemessene Windgeschwindigkeit. Die höchste gemessene Schneehöhe war mit 7,80 m am 26. April 1980.\n\nBei der Reichstagswahl am 5. März 1933 erzielte die NSDAP im Wahlkreis Köln-Aachen 30 % (Zentrum 35,9 %); am 6. November 1932 waren es erst 17,4 % gewesen (Zentrum 39,3 %). Konrad Adenauer wurde nach der Machtergreifung der Nationalsozialisten am 13. März 1933 beurlaubt und am 17. Juli 1933 endgültig aus seinem Amt entlassen.\n\nEtwa 71,036 Millionen Personen in Deutschland besaßen zum Stichtag 31. Dezember 2025 die deutsche Staatsangehörigkeit. Dies entspricht 85,1 Prozent der Wohnbevölkerung. Hatten im Jahr 2017 rund 18,9 Millionen Personen (23 Prozent der Gesamtbevölkerung) einen Migrationshintergrund, waren es 2022 mit 23,8 Millionen Menschen 28,7 Prozent der Gesamtbevölkerung, die einen Migrationshintergrund hatten. Davon waren fast zwei Drittel Zugewanderte und mehr als die Hälfte deutsche Staatsangehörige.",
+"blocks": [
+{
+"type": "text",
+"bbox": [
+0.099,
+0.075,
+0.899,
+0.154
+],
+"angle": 0,
+"content": "Die tiefste gemessene Temperatur auf der Zugspitze betrug am 14. Februar 1940 –35,6 °C. Der 5. Juli 1957 brachte die höchste; ihr Wert betrug 17,9 °C. Eine Sturmbö vom 12. Juni 1985 erreichte mit 335 km/h die höchste auf der Zugspitze gemessene Windgeschwindigkeit. Die höchste gemessene Schneehöhe war mit 7,80 m am 26. April 1980.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.165,
+0.899,
+0.245
+],
+"angle": 0,
+"content": "Bei der Reichstagswahl am 5. März 1933 erzielte die NSDAP im Wahlkreis Köln-Aachen 30 % (Zentrum 35,9 %); am 6. November 1932 waren es erst 17,4 % gewesen (Zentrum 39,3 %). Konrad Adenauer wurde nach der Machtergreifung der Nationalsozialisten am 13. März 1933 beurlaubt und am 17. Juli 1933 endgültig aus seinem Amt entlassen.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.099,
+0.256,
+0.9,
+0.378
+],
+"angle": 0,
+"content": "Etwa 71,036 Millionen Personen in Deutschland besaßen zum Stichtag 31. Dezember 2025 die deutsche Staatsangehörigkeit. Dies entspricht 85,1 Prozent der Wohnbevölkerung. Hatten im Jahr 2017 rund 18,9 Millionen Personen (23 Prozent der Gesamtbevölkerung) einen Migrationshintergrund, waren es 2022 mit 23,8 Millionen Menschen 28,7 Prozent der Gesamtbevölkerung, die einen Migrationshintergrund hatten. Davon waren fast zwei Drittel Zugewanderte und mehr als die Hälfte deutsche Staatsangehörige.",
+"merge_prev": false
+}
+]
+},
+"s2-30-f-en": {
+"model": "mineru-2.5-pro",
+"page": 1,
+"width": 1191,
+"height": 1685,
+"markdown": "From 1952 to 1954, the Survey of India, using triangulation methods, determined that the height of Everest was 8,847.73 m (29,028 ft). In 1975 it was subsequently reaffirmed by a Chinese measurement of 8,848.13 m (29,029.30 ft). In both cases the snow cap, not the rock head, was measured.\n\nKeeping the tires correctly inflated can make a noticeable difference as to how the bike feels to ride. Bicycle tires usually have a marking on the sidewall indicating the pressure appropriate for that tire, from 100 to 1,400 kPa (15 to 200 psi). Over the longer term, tires wear out, after 1,500 to 5,000 kilometres (900 to 3,000 miles); with punctures often the most visible sign of a worn tire.\n\nThere is very little native flora or fauna on Everest. A type of moss grows at 6,480 metres (21,260 ft) on Mount Everest and it may be the highest altitude plant species. An alpine cushion plant called Arenaria is known to grow below 5,500 metres (18,000 ft) in the region. According to the study based on satellite data from 1993 to 2018, vegetation is expanding in the Everest region. Researchers have found plants in areas that were previously deemed bare.",
+"blocks": [
+{
+"type": "text",
+"bbox": [
+0.103,
+0.074,
+0.896,
+0.151
+],
+"angle": 0,
+"content": "From 1952 to 1954, the Survey of India, using triangulation methods, determined that the height of Everest was 8,847.73 m (29,028 ft). In 1975 it was subsequently reaffirmed by a Chinese measurement of 8,848.13 m (29,029.30 ft). In both cases the snow cap, not the rock head, was measured.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.103,
+0.165,
+0.896,
+0.262
+],
+"angle": 0,
+"content": "Keeping the tires correctly inflated can make a noticeable difference as to how the bike feels to ride. Bicycle tires usually have a marking on the sidewall indicating the pressure appropriate for that tire, from 100 to 1,400 kPa (15 to 200 psi). Over the longer term, tires wear out, after 1,500 to 5,000 kilometres (900 to 3,000 miles); with punctures often the most visible sign of a worn tire.",
+"merge_prev": false
+},
+{
+"type": "text",
+"bbox": [
+0.103,
+0.276,
+0.896,
+0.374
+],
+"angle": 0,
+"content": "There is very little native flora or fauna on Everest. A type of moss grows at 6,480 metres (21,260 ft) on Mount Everest and it may be the highest altitude plant species. An alpine cushion plant called Arenaria is known to grow below 5,500 metres (18,000 ft) in the region. According to the study based on satellite data from 1993 to 2018, vegetation is expanding in the Everest region. Researchers have found plants in areas that were previously deemed bare.",
+"merge_prev": false
+}
+]
+}
+}

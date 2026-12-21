@@ -58,9 +58,19 @@ def test_the_shipped_offer_passes_every_check_but_the_schema():
         + offer.check_models(root, data, catalog)
         + offer.check_offers(data)
         + offer.check_verdicts(data)
+        + offer.check_word_errors(data)
         + offer.check_licences(root, data)
     )
     assert problems == []
+
+
+def test_the_words_wrong_numbers_equal_what_the_remarks_show(data):
+    assert data["models"]["cohere-transcribe-2.0"]["word_error_pct"] == {"de": 2.56, "en": 3.54}
+    drifted = copy.deepcopy(data)
+    drifted["models"]["cohere-transcribe-2.0"]["word_error_pct"]["de"] = 9.0
+    problems = offer.check_word_errors(drifted)
+    assert len(problems) == 1 and "cohere-transcribe-2.0" in problems[0] and "de" in problems[0]
+    assert offer.check_word_errors(data) == []
 
 
 def test_the_shipped_offer_validates_against_its_schema():

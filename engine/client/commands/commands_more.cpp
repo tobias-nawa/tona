@@ -67,6 +67,14 @@ int try_live_use(const Env& env, Services& svc, const std::string& id, Io& io) {
     return kExitOk;
 }
 
+// tona use cannot load a side model: it names the command that reads with it
+std::string side_model_refusal(const std::string& id) {
+    const bool audio = install::is_audio_model(id);
+    return "tona use: " + id + " is " + (audio ? "an audio" : "a document") + " model; " +
+           (audio ? "audio models are used via tona transcribe" : "the document reader is used via tona ocr") +
+           ", not tona use";
+}
+
 }  // namespace
 
 int run_use(std::vector<std::string> args, const Env& env, Services& svc, Io& io) {
@@ -75,11 +83,7 @@ int run_use(std::vector<std::string> args, const Env& env, Services& svc, Io& io
     const std::string id = install::resolve_model(args[0]);
     if (id.empty()) return *io.err << fill(tr("use_unknown"), args[0]) << "\n", kExitUsage;
     if (install::is_side_model(id)) {
-        *io.err << "tona use: " << id << " is " << (install::is_audio_model(id) ? "an audio" : "a document")
-                << " model; "
-                << (install::is_audio_model(id) ? "audio models are used via tona transcribe"
-                                                : "the document reader is used via tona ocr")
-                << ", not tona use\n";
+        *io.err << side_model_refusal(id) << "\n";
         return kExitUsage;
     }
     const ServerView v = svc.status();
@@ -236,6 +240,7 @@ Services system_services(const Env& env, Control& control) {
     svc.status = [env] { return fetch_server_view(following_running_server(env).url(), load_local_api_key(env)); };
     svc.catalog = [env] { return installed_catalog(env); };
     svc.offer = [] { return build_offer(); };
+    svc.budget = [env] { return install::budget_of(install::detect(env.target().dir())); };
     svc.start_error = [env] { return last_start_error(env); };
     svc.doctor = [env](const install::Settings& s) { return run_checks(gather_facts(env, s)); };
     svc.live_switch = [env](const std::string& id) { return live_switch_model(env, id); };

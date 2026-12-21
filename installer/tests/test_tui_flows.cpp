@@ -84,14 +84,14 @@ void test_two_step_navigation_and_overlays() {
 
     // `o` options -> `e` advanced -> Esc -> Esc back to Step 2
     s.keys("o");
-    SEE(s, "Parallel agents");
+    NOT_SEE(s, "Parallel agents");  // Inkling runs one sequence on the AMD backend
     SEE(s, "Context per agent");
     SEE(s, "Room");
     SEE(s, "Directory");
     s.keys("e");
     SEE(s, "RAM limit of the engine");
     s.keys("esc");
-    SEE(s, "Parallel agents");
+    SEE(s, "Context per agent");
     s.keys("esc");
     SEE(s, "You chose");
 
@@ -141,10 +141,11 @@ void test_all_models_moves_toggles_and_details() {
     s.keys("space");  // untick it again
     SEE(s, "4 models");
     s.keys("i");  // details of focused model
-    SEE(s, "Anchor: measured on RX 9060 XT 16 GB");
+    SEE(s, "Writing speed: ");
+    SEE(s, "Reading speed: ");
     s.keys("esc");
     SEE(s, "You chose");
-    NOT_SEE(s, "Anchor:");
+    NOT_SEE(s, "Writing speed");
 }
 
 void test_step2_none_chosen_blocked() {
@@ -167,9 +168,7 @@ void test_options_and_advanced_controls() {
     EXPECT(s.wizard().settings().idle_unload);
     EXPECT(!s.wizard().settings().network);
     EXPECT(s.wizard().settings().api_key);
-    s.keys("right");  // Parallel agents 2 -> 3
-    EXPECT(s.wizard().settings().seqs == 3);
-    s.keys("down down right");  // Room balanced -> tona first
+    s.keys("down right");  // Room balanced -> tona first (no agents row for Inkling on this backend)
     EXPECT(s.wizard().settings().priority == "tona");
     s.keys("down down down space");  // Unload when idle -> off
     EXPECT(!s.wizard().settings().idle_unload);
@@ -332,11 +331,11 @@ void test_advanced_ram_and_drafter_survive_step2_enter() {
     EXPECT(default_ram != 25.0);
 
     // Open Advanced (`e`), set custom RAM limit (25 GB) and change drafter (dflash -> none), return to Step 2
-    s.keys("e down down text:25 enter down down right esc");
+    s.keys("e down text:25 enter down down right esc");
     EXPECT(s.wizard().settings().ram_gb == 25.0);
     EXPECT(s.wizard().settings().drafter == "none");
 
-    // Opening Options (`o`) and changing an unrelated option (Parallel agents) keeps custom RAM and drafter
+    // Opening Options (`o`) and changing an unrelated option (context) keeps custom RAM and drafter
     s.keys("o right esc");
     EXPECT(s.wizard().settings().ram_gb == 25.0);
     EXPECT(s.wizard().settings().drafter == "none");
@@ -349,9 +348,9 @@ void test_advanced_ram_and_drafter_survive_step2_enter() {
 
     // Changing Room in Options resets custom RAM limit to the chosen room plan
     Session s2(amd_pc());
-    s2.keys("down space enter e down down text:25 enter esc");
+    s2.keys("down space enter e down text:25 enter esc");
     EXPECT(s2.wizard().settings().ram_gb == 25.0);
-    s2.keys("o down down right esc");  // Room: balanced -> tona first
+    s2.keys("o down right esc");  // Room: balanced -> tona first
     EXPECT(s2.wizard().settings().ram_gb != 25.0 && s2.wizard().settings().priority == "tona");
 }
 

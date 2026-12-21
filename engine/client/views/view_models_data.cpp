@@ -46,7 +46,7 @@ std::string state_word(const UiState& s, const ModelRow& r) {
     if (!s.switching_to.empty() && r.card->id == s.switching_to)
         return tr("status_loading") + " " + std::format("{:.0f}%", 100 * s.server.load_fraction());
     if (r.loaded) return "running";
-    return r.section == ModelRow::Section::Installed ? "installed" : "download";
+    return r.section == ModelRow::Section::Installed ? "installed" : tr("row_to_download");
 }
 
 std::string needs_gb_text(double size_gb, bool one_memory) {
@@ -164,7 +164,16 @@ void fill_quality(li::Item& m, const ModelCard& c, bool knowledge_task) {
     m.quality_text = "open";
 }
 
-void fill_details(li::Item& m, const ModelCard& c) {
+// The names of the tasks a model is for: the tags the Status column no longer carries for a model not on the disk
+std::string task_names(const UiState& s, const ModelCard& c) {
+    std::string out;
+    for (const std::string& id : c.tasks)
+        for (const Task& t : s.offer.tasks)
+            if (t.id == id) out += (out.empty() ? "" : ", ") + t.label;
+    return out;
+}
+
+void fill_details(li::Item& m, const ModelCard& c, const std::string& tasks) {
     if (c.coming) {
         m.why = c.note;
         m.detail_summary = c.note;
@@ -180,10 +189,12 @@ void fill_details(li::Item& m, const ModelCard& c) {
     }
     m.why = c.strong.empty() ? "" : tr("card_good") + " " + join(c.strong);
     m.detail_summary = !c.strong.empty() ? tr("card_good") + " " + join(c.strong) : speed_sentence(c);
-    const std::string weak = !c.weak.empty() ? join(c.weak) : c.weak_note;
+    // The languages that were not measured have their own row ("Still open"); a weakness is only what was measured
+    const std::string weak = join(c.weak);
     m.detail_note = weak.empty() ? m.license : tr("card_weak") + " " + weak + " · " + m.license;
     m.facts.push_back({tr("card_good"), c.strong.empty() ? tr("card_open") : join(c.strong), install::Role::Ok});
-    m.facts.push_back({tr("card_weak"), weak.empty() ? tr("card_open") : weak, install::Role::Tight});
+    if (!tasks.empty()) m.facts.push_back({tr("card_tasks"), tasks, install::Role::Plain});
+    if (!weak.empty()) m.facts.push_back({tr("card_weak"), weak, install::Role::Tight});
     if (!c.open.empty()) m.facts.push_back({tr("card_open_langs"), join(c.open), install::Role::Dim});
     m.facts.push_back({tr("card_speed"), speed_sentence(c), install::Role::Plain});
 }
@@ -201,7 +212,7 @@ li::Item item_of(const UiState& s, const ModelRow& r, size_t index) {
     fill_quality(m, c, knowledge_filter_active(s));
     m.added = static_cast<int>(index), m.state = state_word(s, r);
     m.license = c.license.empty() ? "" : c.license + (c.license_checked ? "" : ", " + tr("card_license_unchecked"));
-    fill_details(m, c);
+    fill_details(m, c, task_names(s, c));
     return m;
 }
 
@@ -216,6 +227,7 @@ li::ListInput model_list_input(const UiState& s, const std::vector<ModelRow>& ro
     in.boxes = false;
     in.calm = true;
     in.status_col = "Status";
+    in.divider_label = tr("list_other_models");
     if (s.offer.fits_by_class) in.speed_col = "This Mac";
     for (size_t i = 0; i < s.offer.tasks.size(); i++) {
         const Task& t = s.offer.tasks[i];
