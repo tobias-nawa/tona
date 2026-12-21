@@ -3,8 +3,8 @@ Set up tona                                                    tona setup  2 / 2
 Options (defaults pre-selected, Esc to return)
 
   Context per agent   (•) auto  ( ) 64K  ( ) 128K  ( ) 256K
-  Room                ( ) work first  (•) balanced  ( ) tona first
-▸ Directory           ~/root/models  500.0 GB free
+▸ Room                ( ) work first  (•) balanced  ( ) tona first
+  Directory           ~/root/models  500.0 GB free
                       install folder ~/root (--install-dir)
   Start at login      [ ] off  background service
   Unload when idle    [x] on  frees VRAM after idle
@@ -12,8 +12,8 @@ Options (defaults pre-selected, Esc to return)
   Port                8662  free
   API key             [x] on  saved in ~/.config/tona/api-key
 
-Where the downloaded models go (--models-dir). Enter changes the folder. The
-install folder is set with --install-dir.
+How much memory tona may take (now 40 GB of 64 GB RAM). work first leaves most
+to your programs, tona first takes most.
 Press e for more engine tuning (RAM, VRAM, drafter, effort).
 
 
@@ -21,4 +21,4 @@ Press e for more engine tuning (RAM, VRAM, drafter, effort).
 
 
 ────────────────────────────────────────────────────────────────────────────────
-↑↓ row  Enter/Space/←→ change folder  e more  Esc back  ? help
+↑↓ row  ←→/Space change  e more  Enter/Esc back  ? help

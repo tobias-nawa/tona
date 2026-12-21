@@ -1,6 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Writes a file in one step: a temporary file next to it, flushed to the disk, then renamed over the target.
+#include <cerrno>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -14,12 +16,34 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <cerrno>
 #endif
 
 namespace fs = std::filesystem;
 
 namespace tona::install {
+
+namespace {
+// The system's own words (permission denied, read-only file system, no space) tell the user what to change.
+std::string failure(const fs::path& p, const char* what, int err) {
+    return p.string() + ": " + what + (err != 0 ? std::string(": ") + std::strerror(err) : std::string());
+}
+
+#ifndef _WIN32
+// 0 when every byte is written and flushed, else the errno of the first failure
+int write_all_synced(int fd, const std::string& text) {
+    size_t written = 0;
+    while (written < text.size()) {
+        const ssize_t n = ::write(fd, text.data() + written, text.size() - written);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return errno;
+        }
+        written += static_cast<size_t>(n);
+    }
+    return ::fsync(fd) == 0 ? 0 : errno;
+}
+#endif
+}  // namespace
 
 std::string write_atomic(const fs::path& path, const std::string& text, unsigned mode) {
     std::error_code ec;
@@ -30,7 +54,7 @@ std::string write_atomic(const fs::path& path, const std::string& text, unsigned
     fs::remove(tmp, ec);
     {
         std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) return tmp.string() + ": cannot create";
+        if (!f) return failure(tmp, "cannot create", errno);
         // A secret (mode without group and others) gets its owner-only ACL before it holds the first byte
         if ((mode & 077) == 0) {
             f.flush();
@@ -45,7 +69,7 @@ std::string write_atomic(const fs::path& path, const std::string& text, unsigned
         if (!f) {
             f.close();
             fs::remove(tmp, ec);
-            return tmp.string() + ": cannot write";
+            return failure(tmp, "cannot write", errno);
         }
     }
     fs::rename(tmp, path, ec);
@@ -57,23 +81,12 @@ std::string write_atomic(const fs::path& path, const std::string& text, unsigned
     return "";
 #else
     const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, static_cast<mode_t>(mode));
-    if (fd < 0) return tmp.string() + ": cannot create";
-    size_t written = 0;
-    bool ok = true;
-    while (written < text.size()) {
-        const ssize_t n = ::write(fd, text.data() + written, text.size() - written);
-        if (n < 0) {
-            if (errno == EINTR) continue;
-            ok = false;
-            break;
-        }
-        written += static_cast<size_t>(n);
-    }
-    ok = ok && ::fsync(fd) == 0;
+    if (fd < 0) return failure(tmp, "cannot create", errno);
+    const int write_errno = write_all_synced(fd, text);
     ::close(fd);
-    if (!ok) {
+    if (write_errno != 0) {
         ::unlink(tmp.c_str());
-        return tmp.string() + ": cannot write";
+        return failure(tmp, "cannot write", write_errno);
     }
     fs::rename(tmp, path, ec);
     if (ec) {

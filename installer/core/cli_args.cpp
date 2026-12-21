@@ -70,7 +70,8 @@ const char* const kUsageDev =
     "  --release          install the signed release even inside a checkout\n"
     "  --backend NAME     set up this backend instead of the one the hardware picks (cpu: processor only, for tests)\n"
     "  --no-service       release: write no service unit and no login agent (containers, CI)\n"
-    "  --model-from DIR   verify and link an existing model download instead of fetching it again\n"
+    "  --model-from DIR   verify and link an existing model download instead of fetching it again; the helper\n"
+    "                     model (drafter) is taken from DIR too when its files are there, else downloaded\n"
     "  --dump-pages       print every page and state of the guided setup as text at 80 x 24 (documentation)\n";
 
 namespace {

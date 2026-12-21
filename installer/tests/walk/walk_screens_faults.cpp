@@ -122,7 +122,6 @@ std::vector<Screen> fault_screens() {
     v.push_back(failing("fault/model-interrupted", Net::ModelCut, {"connection broke off"}));
     v.push_back(failing("fault/model-interrupted-help", Net::ModelCut, {"connection broke off"}, "?"));
     v.push_back(failing("fault/model-resumed", Net::ModelCut, {}, "enter"));
-    v.push_back(with_conf("old-config/models", "enter"));
     v.push_back(with_conf("old-config/advanced", "enter e"));
     v.push_back(second_run("second-run/models-on-disk", "enter"));
     v.push_back(second_run("second-run/done-kept", "enter" + downs(12) + " space enter enter", "enter"));

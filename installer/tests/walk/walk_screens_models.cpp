@@ -55,12 +55,12 @@ std::vector<Screen> model_screens() {
     v.push_back(after("models/options", pc_16gb, "enter o"));
     v.push_back(after("models/options-key-off", pc_16gb, "enter o down down down down down down down down space"));
     v.push_back(after("models/options-help", pc_16gb, "enter o ?"));
-    v.push_back(after("models/options-room", pc_16gb, "enter o down down"));
-    v.push_back(after("models/options-directory-row", pc_16gb, "enter o down down down"));
-    v.push_back(after("models/options-directory", pc_16gb, "enter o down down down enter"));
+    v.push_back(after("models/options-room", pc_16gb, "enter o down"));
+    v.push_back(after("models/options-directory-row", pc_16gb, "enter o down down"));
+    v.push_back(after("models/options-directory", pc_16gb, "enter o down down enter"));
     v.back().probe_keys = false;  // a text field: every character acts, the footer says "type the folder"
     v.push_back(after("models/options-directory-empty", pc_16gb,
-                      "enter o down down down enter " + repeat("backspace ", 160) + "enter"));
+                      "enter o down down enter " + repeat("backspace ", 160) + "enter"));
     v.back().probe_keys = false;  // as models/options-directory
     v.push_back(after("models/mac-options", mac, "enter o"));
     v.push_back(after("models/advanced", pc_16gb, "enter e"));
