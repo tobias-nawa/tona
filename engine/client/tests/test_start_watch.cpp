@@ -6,6 +6,7 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <thread>
 
@@ -174,12 +175,17 @@ void test_a_pid_file_that_is_rewritten_never_looks_gone() {
         }
     });
     int gone = 0;
+    std::string first_gone;  // what the pid file and the process looked like the first time it read Gone
     const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(700);
     while (std::chrono::steady_clock::now() < until)
-        if (server_pid_state(env, std::chrono::milliseconds(5000)) == PidState::Gone) gone++;
+        if (server_pid_state(env, std::chrono::milliseconds(5000)) == PidState::Gone && gone++ == 0)
+            first_gone = "pid file '" + tona::install::read_file(env.server_pid()) + "', process name '" +
+                         tona::install::process_name(pid) + "', alive " +
+                         std::to_string(tona::install::process_alive(pid));
     stop = true;
     writer.join();
     tona::install::terminate_process(pid, 2000);
+    if (gone != 0) std::fprintf(stderr, "read Gone %d times; first: %s\n", gone, first_gone.c_str());
     EXPECT(gone == 0);
 }
 
