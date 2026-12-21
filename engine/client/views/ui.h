@@ -5,6 +5,7 @@
 // are tested without a terminal.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -61,7 +62,9 @@ std::string win_key_event_to_bytes(const WinKeyEvent& ev, uint16_t& high_surroga
 enum class Modal { None, Help, Close, Confirm, Policy };
 
 // What a Confirm dialog asks for
-enum class Ask { None, SwitchModel, Restart, Update, Remove, StopServer, Download };
+// Recommendation: the five values of key z, before they are filled in. LeaveSettings: a key that leaves the page while
+// the settings are not saved.
+enum class Ask { None, SwitchModel, Restart, Update, Remove, StopServer, Download, Recommendation, LeaveSettings };
 
 enum class ActionKind {
     None,
@@ -111,12 +114,17 @@ struct AgentForm {
     std::string project;  // the project field takes text while it has the focus; digits and q do not switch tabs then
     bool all_tools = true;
     int effort = 1;  // 0 short (low), 1 medium, 2 long (high)
+    // Which of the four programs are on PATH, as the program last looked (it looks again before each key on this page)
+    std::array<bool, 4> installed{true, true, true, true};
 };
 
 struct SettingsForm {
     size_t group = 0;
     size_t row = 0;
     bool dirty = false;  // changed and not written yet
+    // A number being typed (port, limits): digits start it, Enter sets it, Esc drops it
+    bool editing = false;
+    std::string edit;
     // What this session did with the file: nothing, saved (the server still runs the old values), or saved and applied
     // by a restart. The page says "saved" only for the middle state.
     enum class Saved { Not, Saved, Applied } saved = Saved::Not;
@@ -166,8 +174,10 @@ struct UiState {
     // Cursors and forms
     ModelFilter filter;
     SettingsForm settings;
-    std::string ask_arg;         // model id of a switch or removal
-    std::string message;         // the line above the keys
+    std::string ask_arg;       // model id of a switch or removal
+    std::string message;       // the line above the keys
+    std::string message_seen;  // the message `message_since` counts from
+    long long message_since = 0;
     std::string loaded_id;       // catalog id of the model the server runs ("" if unknown)
     std::string job;             // a long action runs ("download ...")
     std::string switching_from;  // model id before a switch that is still loading ("" when none)
@@ -185,6 +195,8 @@ struct UiState {
     Tab tab = Tab::Start;
     Modal modal = Modal::None;
     Ask ask = Ask::None;
+    Key pending_key;                // LeaveSettings: the key that was held back, played again once it is settled
+    Recommendation recommendation;  // Recommendation: what key z proposes, for "Enter" to fill in
     int modal_cursor = 0;
     int policy_scroll = 0;  // first line shown in the use-policy dialog
     int project_view = 0;   // 0 all, else projects[project_view - 1]
@@ -245,10 +257,18 @@ std::vector<Conversation> running_conversations(const UiState& s);
 
 // The command `tona <agent> <dir>` that Enter on the Agents page runs, and its environment words (TONA_TOOLS, ...)
 std::string agent_name(int agent);
+std::string agent_label(int agent);  // "Claude Code", "Junie", "OpenCode", "Pi"
 bool agent_supports_tools(int agent);
 bool agent_supports_effort(int agent);
 // First installed agent on PATH in alphabetical order (claude, junie, opencode, pi), or 0 when none is found
+// A message ends after this many seconds. About 200 characters (the two rows the page gives it) at a reading speed of
+// 20 characters a second
+inline constexpr long long kMessageSeconds = 10;
+// Drops a message that has been on the screen for kMessageSeconds; `s.now` is the clock of the frame
+void age_message(UiState& s);
 int default_agent();
+// The agent on the Agents page is on PATH; the page says so and Enter does not leave the center for it when it is not
+bool agent_is_installed(const UiState& s);
 int default_agent(const std::function<bool(const std::string&)>& has_bin);
 std::string agent_command(const UiState& s);
 

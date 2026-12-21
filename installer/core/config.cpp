@@ -8,6 +8,7 @@
 #else
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -51,6 +52,7 @@ std::string unique_tmp_path(const std::string& path) {
 
 FileLock::FileLock(const std::string& path) {
     const std::string lock = path + ".lock";
+    lock_path_ = lock;
     std::error_code ec;
     fs::create_directories(fs::path(lock).parent_path(), ec);
     constexpr int kTries = 200;  // x 50 ms
@@ -65,16 +67,25 @@ FileLock::FileLock(const std::string& path) {
             ::Sleep(50);
     }
 #else
-    const int fd = ::open(lock.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
-    if (fd < 0) return;
     for (int i = 0; i < kTries; ++i) {
+        const int fd = ::open(lock.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+        if (fd < 0) return;
         if (::flock(fd, LOCK_EX | LOCK_NB) == 0) {
-            handle_ = fd;
-            return;
+            // The holder before us removes the file on release. A lock on that removed file would not exclude a
+            // later writer, which creates a new one: keep the lock only when the path still names this file.
+            struct stat on_disk;
+            struct stat opened;
+            if (::stat(lock.c_str(), &on_disk) == 0 && ::fstat(fd, &opened) == 0 && on_disk.st_ino == opened.st_ino &&
+                on_disk.st_dev == opened.st_dev) {
+                handle_ = fd;
+                return;
+            }
+            ::close(fd);
+            continue;
         }
+        ::close(fd);
         ::usleep(50'000);
     }
-    ::close(fd);
 #endif
 }
 
@@ -82,7 +93,9 @@ FileLock::~FileLock() {
     if (handle_ == kNone) return;
 #ifdef _WIN32
     ::CloseHandle(reinterpret_cast<HANDLE>(handle_));
+    ::DeleteFileA(lock_path_.c_str());  // fails while a waiting process has it open: that one removes it later
 #else
+    ::unlink(lock_path_.c_str());        // before the close, while the lock is held: a waiter then sees the file gone
     ::close(static_cast<int>(handle_));  // closing drops the flock
 #endif
 }

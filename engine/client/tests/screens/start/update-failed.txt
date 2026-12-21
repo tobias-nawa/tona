@@ -11,7 +11,7 @@
  Recent                                                                                                                 
    no request yet                                                                                                       
                                                                                                                         
- update check: server answered HTTP 404 Key u tries again.                                                              
+ No update information found. u tries again.                                                                            
                                                                                                                         
                                                                                                                         
                                                                                                                         
@@ -37,4 +37,4 @@
                                                                                                                         
                                                                                                                         
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- a agent  w switch model  u update  r restart  q close  ? help                                                          
+ a agent  w switch model  u update  r restart  x stop  l log  q close  ? help                                           

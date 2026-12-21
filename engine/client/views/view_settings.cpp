@@ -22,8 +22,11 @@ std::string value_label(const std::string& choice) {
     return t == "val_" + choice ? choice : t;
 }
 
-std::string value_text(const Config& c, const SettingSpec& spec) {
+std::string value_text(const Config& c, const SettingSpec& spec, const SettingsForm& f, bool focus) {
+    if (focus && f.editing)
+        return f.edit + "_" + (spec.unit.empty() ? "" : " " + spec.unit) + "  " + dim(tr("val_typing"));
     const std::string value = get_value(c, spec.key);
+    if (typed_number(spec)) return value + "  " + dim(tr("val_typed"));
     // An old config can hold 0 where the limit has a floor: "0 GB" reads as a limit of nothing. The arrows still work.
     if (spec.kind == Kind::Number && to_double(value) < spec.min) return "◀ " + tr("val_unset") + " ▶";
     if (spec.kind == Kind::Number) return "◀ " + value + (spec.unit.empty() ? "" : " " + spec.unit) + " ▶";
@@ -41,7 +44,7 @@ Lines right_pane(const UiState& s, const std::vector<const SettingSpec*>& rows) 
         const SettingSpec& spec = *rows[i];
         const bool focus = i == s.settings.row;
         const std::string label = cell(tr("set_" + spec.key), kLabelWidth);
-        const std::string row = label + " " + value_text(s.config, spec);
+        const std::string row = label + " " + value_text(s.config, spec, s.settings, focus);
         out.push_back(focus ? paint_selected(row, 57) : row);
         // the help of the row under the cursor only: the others are one line each
         if (focus)

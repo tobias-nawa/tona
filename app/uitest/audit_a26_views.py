@@ -334,14 +334,17 @@ def test_audit_a26_doc_chat_deleted_chat_recovery(env) -> None:
     _delete_current_chat(page, env)
 
     # Return to Documents: stale Continue button is gone and next question uses a new chat with context.
+    # The delete ends by opening a new chat; a click on a tab before that is overridden by it. The address names the
+    # new chat's screen once the view has settled.
+    page.wait_for_function("() => location.hash === '#/chat'", timeout=WAIT)
     if env.phone:
         env.to_list(page)
     page.click("#tab-documents")
     if env.phone:
         page.locator("#doc-rows .doc-row", has_text="Electricity Invoice March 2025").click()
     page.wait_for_selector("#doc-detail-body:not([hidden])", timeout=WAIT)
-    expect(
-        page.locator("#doc-chat-thread .doc-chat-continue").count() == 0,
+    wait_until(
+        lambda: page.locator("#doc-chat-thread .doc-chat-continue").count() == 0,
         "stale Continue in chat buttons cleared after delete",
     )
 
