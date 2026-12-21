@@ -29,10 +29,8 @@
       "min_pass": 24,
       "max_lang_slips": 0,
       "max_raw_tool_leaks": 0,
-      "server_args": [
-        "--mtp",
-        "work/models/qwen4-35b-a3b/mtp-Qwen4-35B-A3B-Q8_0.gguf"
-      ]
+      "catalog": "qwen4-35b-a3b",
+      "drafter": "mtp"
     },
     "ornith-1.5-35b-a3b": {
       "gguf_candidates": [
