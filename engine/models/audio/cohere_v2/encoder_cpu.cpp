@@ -7,7 +7,7 @@
 
 #include "cpu/ops/attn.h"
 #include "cpu/ops/conv.h"
-#include "cpu/ops/gemm_f16.h"
+#include "cpu/ops/gemm_blocked.h"
 #include "cpu/ops/gemm_q8.h"
 #include "cpu/ops/norm_act.h"
 
@@ -26,13 +26,13 @@ void linear_tensor(const float* x, int rows, const TensorInfo& w, const float* b
     } else if (w.type == 0) {
         const int64_t k = static_cast<int64_t>(w.dims[0]);
         const int64_t n = static_cast<int64_t>(w.dims[1]);
-        cpu::ops::gemm_f32(cpu::ops::GemmF32Args{x, reinterpret_cast<const float*>(w.data), bias, out, rows, k, n,
-                                                 run.n_threads, false});
+        cpu::ops::gemm_f32_blocked(cpu::ops::GemmF32Args{x, reinterpret_cast<const float*>(w.data), bias, out, rows, k,
+                                                         n, run.n_threads, false});
     } else if (w.type == 1) {
         const int64_t k = static_cast<int64_t>(w.dims[0]);
         const int64_t n = static_cast<int64_t>(w.dims[1]);
-        cpu::ops::gemm_f16(cpu::ops::GemmF16Args{x, reinterpret_cast<const uint16_t*>(w.data), bias, out, rows, k, n,
-                                                 run.n_threads, false});
+        cpu::ops::gemm_f16_blocked(cpu::ops::GemmF16Args{x, reinterpret_cast<const uint16_t*>(w.data), bias, out, rows,
+                                                         k, n, run.n_threads, false});
     } else {
         throw std::runtime_error("cohere_v2: unsupported weight tensor type for linear projection");
     }

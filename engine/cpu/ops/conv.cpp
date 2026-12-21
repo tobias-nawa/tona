@@ -7,7 +7,7 @@
 #include <limits>
 #include <stdexcept>
 
-#include "cpu/ops/gemm_f16.h"
+#include "cpu/ops/gemm_blocked.h"
 #include "cpu/team_pool.h"
 
 namespace tona::cpu::ops {
@@ -257,7 +257,8 @@ void dw_conv2d_3x3_s2_f32(const Conv2dArgs& args) {
 
 void pw_conv2d_1x1_f32(const Conv2dArgs& args) {
     const int64_t m = static_cast<int64_t>(args.h_in) * args.w_in;
-    gemm_f32(GemmF32Args{args.in, args.weight, args.bias, args.out, m, args.c_in, args.c_out, args.n_threads, false});
+    gemm_f32_blocked(
+        GemmF32Args{args.in, args.weight, args.bias, args.out, m, args.c_in, args.c_out, args.n_threads, false});
     if (args.relu) {
         const size_t total = static_cast<size_t>(m) * args.c_out;
         for (size_t i = 0; i < total; ++i) {
