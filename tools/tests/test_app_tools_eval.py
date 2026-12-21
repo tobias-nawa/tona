@@ -57,8 +57,17 @@ def _case(case_id: str) -> cases_mod.EvalCase:
     return next(c for c in cases_mod.CASES if c.case_id == case_id)
 
 
+def _production_chat() -> dict[str, Any]:
+    # The chat prompt and tool sets tona-app sends, exported from the Go code (app/internal/agent)
+    return json.loads((Path(BENCH_AGENT) / "app_tools_chat.json").read_text(encoding="utf-8"))
+
+
 def test_exact_production_schemas_and_prompts():
-    assert len(cases_mod.CHAT_TOOLS) == 18
+    chat = _production_chat()
+    assert chat["tools_full"] == cases_mod.CHAT_TOOLS
+    assert chat["tools_empty"] == cases_mod.EMPTY_CHAT_TOOLS
+    # A workspace without files sends fewer tools (#1513)
+    assert len(cases_mod.EMPTY_CHAT_TOOLS) < len(cases_mod.CHAT_TOOLS)
     assert len(cases_mod.NOTES_TOOLS) == 10
     chat_names = {t["function"]["name"] for t in cases_mod.CHAT_TOOLS}
     notes_names = {t["function"]["name"] for t in cases_mod.NOTES_TOOLS}
@@ -77,7 +86,7 @@ def test_exact_production_schemas_and_prompts():
     assert "series" in params["properties"]
 
     sys_prompt = cases_mod.chat_system("2026-12-08", "Europe/Berlin")
-    assert "Current date: 2026-12-08 (Europe/Berlin)." in sys_prompt
+    assert "Current date: Tuesday, 2026-12-08 (Europe/Berlin)." in sys_prompt
     assert "You are tona, a local assistant. Always reply in the user's language." in sys_prompt
     assert "You cannot open archives (.zip, .tar, .7z, .rar)" in sys_prompt
     assert "Call tools directly when needed" in sys_prompt
@@ -100,11 +109,15 @@ def test_exact_production_schemas_and_prompts():
     assert "2D array of cell strings" in table_tool["function"]["parameters"]["properties"]["rows"]["description"]
     doc_tool = next(t for t in cases_mod.CHAT_TOOLS if t["function"]["name"] == "query_documents")
     assert "description" in doc_tool["function"]["parameters"]["properties"]["mode"]
-    assert len(json.dumps(cases_mod.CHAT_TOOLS, separators=(",", ":"))) < 11500
+    # Budget for the schema text of the full set: the 31 tools measured 15151 bytes in
+    # research/measurements/2026-12-20-app-tools-eval.md; growth past it needs a new eval run
+    assert len(json.dumps(cases_mod.CHAT_TOOLS, separators=(",", ":"))) < 16000
 
 
 def test_suite_integrity_and_zero_tool_names_in_prompts():
-    assert 22 <= len(cases_mod.CASES) <= 24
+    # 24 full-workspace cases plus 4 empty-workspace cases (research/measurements/2026-12-20-app-tools-eval.md)
+    assert sum(c.workspace == "full" for c in cases_mod.CASES) == 24
+    assert sum(c.workspace == "empty" for c in cases_mod.CASES) == 4
     ids = [c.case_id for c in cases_mod.CASES]
     assert len(ids) == len(set(ids))
     langs = {c.lang for c in cases_mod.CASES}
@@ -424,7 +437,7 @@ def test_archive_negative_trigger_and_live_http_server(tmp_path: Path):
     report = json.loads(out_json.read_text(encoding="utf-8"))
     assert report["summary"]["total"] == len(cases_mod.CASES)
     assert report["summary"]["pass"] == len(cases_mod.CASES)
-    assert report["schema_tokens"]["chat_tool_count"] == 18
+    assert report["schema_tokens"]["chat_tool_count"] == len(cases_mod.CHAT_TOOLS)
     assert report["schema_tokens"]["notes_tool_count"] == 10
     assert report["schema_tokens"]["chat_tools_overhead"] > 0
     assert report["schema_tokens"]["notes_tools_overhead"] > 0

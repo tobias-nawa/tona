@@ -83,8 +83,9 @@ private:
     void do_update_key(const std::string& key);
     void do_launch_agent();
     void look_for_agents();
-    void do_recommendation();
-    void do_save();
+    void do_recommendation(const std::string& arg);
+    void apply_recommendation();
+    void do_save(bool leave = false);
     void do_quit(bool stop_server, const std::string& remember);
     void do_project_changed();
 

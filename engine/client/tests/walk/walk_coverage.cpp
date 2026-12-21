@@ -61,6 +61,10 @@ std::string name_of(Ask a) {
             return "question stop";
         case Ask::Download:
             return "question download";
+        case Ask::Recommendation:
+            return "question recommendation";
+        case Ask::LeaveSettings:
+            return "question leave settings";
     }
     return "";
 }

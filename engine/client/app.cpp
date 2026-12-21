@@ -277,6 +277,7 @@ void Center::tick() {
     ui_.width = ws.ws_col ? ws.ws_col : 80, ui_.height = ws.ws_row ? ws.ws_row : 24;
 #endif
     ui_.now = (long long)std::time(nullptr);
+    age_message(ui_);
     fill_from_feed(ui_, sh_);
     drain_posted();
     refresh_update();
@@ -321,7 +322,6 @@ void Center::read_keys() {
             if (key.code == KeyCode::Char && key.ch == 'q') apply({ActionKind::Quit, ""});
             continue;
         }
-        ui_.message.clear();
         look_for_agents();  // a program installed while the center runs shows on the page at the next key
         apply(handle_key(ui_, key));
     }
@@ -396,10 +396,10 @@ void Center::apply_page(const Action& a) {
             do_update_key(a.arg);
             break;
         case ActionKind::SaveConfig:
-            do_save();
+            do_save(a.arg == "leave");
             break;
         case ActionKind::ApplyRecommendation:
-            do_recommendation();
+            do_recommendation(a.arg);
             break;
         case ActionKind::LaunchAgent:
             do_launch_agent();

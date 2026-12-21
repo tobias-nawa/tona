@@ -275,6 +275,43 @@ void test_launcher_flag() {
 }
 #endif
 
+#ifdef __linux__
+// The phone app helper (tona-agent) is a row of its own where the release has it: ticked at first, absent without
+// the binary, and a step that enables or disables it only on Enter
+void test_phone_login_row_and_step() {
+    TempDir dir("finish-phone");
+    const fs::path& home = dir.path();
+    const std::string path_env = "/usr/bin:" + (home / ".local/bin").string();  // PATH row hidden
+    auto without = finished(home, true, path_env);
+    EXPECT(!without->screen_text().contains("phone app helper"));
+    fs::create_directories(home / "root/current/bin");
+    std::ofstream(home / "root/current/bin/tona-agent") << "#!/bin/sh\n";
+    auto with = finished(home, true, path_env);
+    EXPECT(with->screen_text().contains("[x] Start the phone app helper at every login"));
+    EXPECT(with->screen_text().contains("Last three things"));
+    with->press(Event::ArrowDown);
+    with->press(Event::Character(' '));
+    EXPECT(with->screen_text().contains("[ ] Start the phone app helper at every login"));
+
+    const in::Target t = in::release_target((home / "root").string());
+    in::Settings s;
+    in::PathEnv env;
+    env.home = home.string(), env.path = path_env;
+    const auto title_of = [&](const in::Settings& st) {
+        for (const in::Step& step : in::finish_steps(st, t, env))
+            if (step.title.contains("phone app helper")) return step.title;
+        return std::string();
+    };
+    EXPECT(title_of(s).starts_with("Start the phone app helper at every login"));
+    s.phone_login = false;
+    EXPECT(title_of(s) == "No phone app helper at login");
+    in::Options o;
+    std::string error;
+    const char* argv[] = {"tona setup", "--no-phone-app", "--yes"};
+    EXPECT(in::parse_args(3, argv, o, error) && o.no_phone_app);
+}
+#endif
+
 // A long Windows bin_dir (no ~ shortening) wraps across lines on What next instead of clipping at column 80
 void test_windows_long_path_hint_wraps() {
     TempDir dir("finish-win-wrap");
@@ -413,6 +450,7 @@ int main() {
 #ifdef __linux__
         test_launcher_row();
         test_launcher_flag();
+        test_phone_login_row_and_step();
 #endif
         test_find_setup_repo_ignores_cwd_and_release();
         test_wizard_concurrent_install_render();

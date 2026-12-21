@@ -40,6 +40,9 @@ World::World(std::string shims) : release_(tona::test::make_release("1.0.0", 7))
     // The service managers of the machine stay out of reach: the shims log and fail. Nothing else is on the path, so
     // the coding agents and tools of the machine do not show on the last page.
     tona::test::set_env("PATH", shims_.c_str());
+    // No user session, as on a CI machine: steps that need systemd --user skip with a warning, on every machine
+    tona::test::set_env("DBUS_SESSION_BUS_ADDRESS", "");
+    tona::test::set_env("XDG_RUNTIME_DIR", "");
     terms_.set("/terms", Route(kTermsPage));
     in::set_policy_source([this](const in::CatalogEntry& e) {
         const Terms t = terms_mode.load();
