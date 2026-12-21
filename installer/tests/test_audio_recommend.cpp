@@ -21,6 +21,22 @@ bool has_rec(const std::vector<in::SetupRec>& recs, const std::string& id, bool 
                        [&](const in::SetupRec& r) { return r.model_id == id && r.preselected == preselected; });
 }
 
+// The ranking reads the numbers of the card, not the words of its remarks: with every remark rewritten it ranks the
+// same
+void test_ranking_does_not_read_the_remark_text() {
+    const in::HwBudget pc32{16.0, 32.0, false, true};
+    std::vector<tona::offer::ModelCard> cards = tona::offer::model_cards();
+    for (tona::offer::ModelCard& c : cards)
+        for (tona::offer::Remark& r : c.strengths) r.text = "text for the page only";
+    const in::TaskTable before = in::rank_task("transcription", {"de", "en"}, pc32, tona::offer::model_cards());
+    const in::TaskTable after = in::rank_task("transcription", {"de", "en"}, pc32, cards);
+    EXPECT(before.rows.size() == 2 && after.rows.size() == before.rows.size());
+    for (size_t i = 0; i < before.rows.size() && i < after.rows.size(); ++i)
+        EXPECT(before.rows[i].card->id == after.rows[i].card->id &&
+               before.rows[i].recommended == after.rows[i].recommended);
+    EXPECT(before.rows[0].card->word_error_pct.size() == 2 && !before.rows[0].tests.empty());
+}
+
 void test_recommend_for_setup_and_explicit_override() {
     const in::HwBudget pc16{12.0, 16.0, false, true};
     const in::HwBudget pc32{16.0, 32.0, false, true};
@@ -132,6 +148,7 @@ void test_audio_only_vram_and_hdd_checks() {
 int main() {
     return run("audio_recommend", [] {
         test_recommend_for_setup_and_explicit_override();
+        test_ranking_does_not_read_the_remark_text();
         test_audio_only_vram_and_hdd_checks();
         return 0;
     });

@@ -354,6 +354,7 @@ open the app from a phone or tablet on the same LAN, or run it headless on a wor
 tona app --lan                                                  # desktop window + phone access on your LAN IP
 tona app --server-only --lan                                    # headless server; prints pairing URL and QR code
 tona app url --lan --qr                                         # print the LAN sign-in link and QR code anytime
+tona app url --verbose                                          # the link, then a note on what the link opens (the reusable token)
 ```
 
 Voice dictation in mobile browsers requires HTTPS. Two options provide TLS cleanly:
