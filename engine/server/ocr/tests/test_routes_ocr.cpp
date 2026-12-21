@@ -316,6 +316,7 @@ void test_model_reader_on_mini_pair() {
     EXPECT(tona::test::throws([&] { reader->read(page, "\nText Recognition:", 3); }));
     reader->set_cancel(nullptr);
     EXPECT(default_ocr_reader_factory()(files)->cache_bytes() == reader->cache_bytes());  // same reader as the factory
+    reader.reset();  // Windows refuses to delete a file that a loaded model still maps
     std::filesystem::remove(files.mmproj_gguf);
     EXPECT(tona::test::throws([&] { load_mineru_reader(files); }));
 }
