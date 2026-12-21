@@ -31,6 +31,7 @@
 #include "server/drafter_factory.h"
 #include "server/drafter_options.h"
 #include "server/http_util.h"
+#include "server/ocr/ocr_service.h"
 #include "server/ocr/routes_ocr.h"
 #include "server/request_guard.h"
 #include "server/server_context.h"
@@ -290,13 +291,15 @@ void register_routes(ServerContext& ctx, const std::string& model_path) {
     tona::server::register_ocr_routes(ctx);
 }
 
-bool has_installed_audio_model(const ServerOptions& opt) {
+// Without a chat model the server still runs for the speech and document routes when one of those models is installed
+bool has_installed_side_model(const ServerOptions& opt) {
     if (opt.models_dir.empty()) return false;
-    return !tona::audio::resolve_default_audio_model("parakeet-ultra", opt.models_dir).empty();
+    return !tona::audio::resolve_default_audio_model("parakeet-ultra", opt.models_dir).empty() ||
+           tona::server::find_ocr_model(opt.models_dir).has_value();
 }
 
 const char* route_summary(const ServerContext& ctx) {
-    if (ctx.audio_only) return "OpenAI: /v1/audio/transcriptions";
+    if (ctx.audio_only) return "OpenAI: /v1/audio/transcriptions, /v1/ocr";
     if (ctx.embedding) return "OpenAI: /v1/embeddings";
     return "Anthropic: /v1/messages, OpenAI: /v1/chat/completions";
 }
@@ -351,7 +354,7 @@ void init_server_config(ServerContext& ctx) {
 void log_server_banner(const ServerContext& ctx) {
     const ServerOptions& opt = ctx.opt;
     const size_t n_models = ctx.audio_only ? 0 : ctx.pool.size();
-    const char* mode_label = ctx.audio_only  ? "audio-only"
+    const char* mode_label = ctx.audio_only  ? "speech and documents only"
                              : opt.lazy_load ? "ready on demand (model unloaded)"
                                              : "loading ...";
     fprintf(stderr, "Tona (tona-server) on http://%s:%d (%s), %s, %s (%zu model%s)\n", opt.host.c_str(), opt.port,
@@ -368,7 +371,7 @@ static int run(int argc, char** argv) {
     ctx.opt.server_version = tona::server::detect_server_version(argv[0]);
     const ServerOptions& opt = ctx.opt;
     if (opt.model_path.empty()) {
-        if (!has_installed_audio_model(opt)) {
+        if (!has_installed_side_model(opt)) {
             fprintf(stderr, "Error: no model configured; run tona setup\n");
             return 2;
         }
