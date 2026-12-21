@@ -3,7 +3,7 @@
    Memory, priority │ Parallel agents    ◀ 2 ▶                                                                          
  ▸ Conversations    │ Context per agent  (•) auto (full speed)  ( ) 32K  ( ) 64                                         
    Access           │    Tokens each agent can hold. auto keeps the experts in                                          
-   Start, updates   │    RAM and takes the largest size that fits.                                                      
+   Closing          │    RAM and takes the largest size that fits.                                                      
    Power            │ Share experts      [x] on                                                                         
    More (experts)   │                                                                                                   
                     │                                                                                                   
@@ -37,4 +37,4 @@
  Command: tona config set context auto                                                                                  
                                                                                                                         
  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 
- ↑↓ row  ←→ change  Tab group  s save  z recommended  ? help                                                            
+ ↑↓ row  ←→ change  Tab group  s save  z recommended  r restart  v key  ? help                                          

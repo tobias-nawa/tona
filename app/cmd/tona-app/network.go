@@ -273,26 +273,6 @@ func signInURL(baseURL, token string) string {
 	return baseURL + "/#token=" + token
 }
 
-func showURL(o options) error {
-	plan, err := resolveNetPlan(o, detectLANIPs, os.Hostname)
-	if err != nil {
-		return err
-	}
-	token, err := server.LoadToken(o.tokenFile, o.newToken)
-	if err != nil {
-		return err
-	}
-	link := signInURL(plan.baseURL, token)
-	fmt.Println(link)
-	if o.qr {
-		if block := renderQR(link); block != "" {
-			fmt.Print(block)
-		}
-	}
-	fmt.Fprintln(os.Stderr, "Note: prints the reusable master access token (rotate with `tona app --new-token`). For single-use device pairing, open Settings -> Devices.")
-	return nil
-}
-
 func applyNetConfig(cfg *server.Config, plan netPlan, pairs *server.PairStore) {
 	cfg.AllowedHosts = plan.allowedHosts
 	cfg.PublicURL = plan.publicOrigin

@@ -12,6 +12,10 @@
 #ifdef _WIN32
 #include <windows.h>
 
+// tlhelp32.h needs the types of windows.h, so it stays in its own block after it
+#include <tlhelp32.h>
+
+#include <cctype>
 #include <cwchar>
 #include <filesystem>
 #endif
@@ -319,6 +323,37 @@ std::string process_name(uint32_t pid) {
         name = narrow(std::filesystem::path(std::wstring(buf, n)).filename().wstring());
     CloseHandle(h);
     return name;
+}
+
+uint32_t current_pid() { return GetCurrentProcessId(); }
+
+std::string process_path(uint32_t pid) {
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!h) return {};
+    wchar_t buf[32768];
+    DWORD n = static_cast<DWORD>(std::size(buf));
+    std::string path;
+    if (QueryFullProcessImageNameW(h, 0, buf, &n)) path = narrow(std::wstring(buf, n));
+    CloseHandle(h);
+    return path;
+}
+
+std::vector<uint32_t> process_ids_named(const std::string& exe_file) {
+    std::vector<uint32_t> pids;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return pids;
+    PROCESSENTRY32W pe{};
+    pe.dwSize = sizeof pe;
+    for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe)) {
+        const std::string name = narrow(pe.szExeFile);
+        if (name.size() == exe_file.size() &&
+            std::equal(name.begin(), name.end(), exe_file.begin(), [](char a, char b) {
+                return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+            }))
+            pids.push_back(pe.th32ProcessID);
+    }
+    CloseHandle(snap);
+    return pids;
 }
 
 bool terminate_process(uint32_t pid, int wait_ms) {

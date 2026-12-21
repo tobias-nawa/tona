@@ -164,7 +164,7 @@ Elements Wizard::step_detail(StepState st, size_t last_lines) {
         const int pct = percent_of(progress_);
         const char* what = progress_.phase == Phase::Download ? "downloading" : "verifying SHA-256";
         l.push_back(hbox({ui::dim(ui::pad("", kMark) + ui::pad(what, 18)), ui::progress_bar(pct, 30),
-                          ui::plain(std::format(" {} %", pct))}));
+                          ui::plain(std::format(" {}%", pct))}));
         l.push_back(ui::dim(ui::pad("", kMark) + progress_text(progress_, meters_[static_cast<int>(progress_.phase)])));
     } else if (st == StepState::Failed) {
         // The whole error, wrapped: the cause and the command to fix it must not be cut at the screen edge
@@ -220,7 +220,7 @@ Element Wizard::total_rows() {
     const bool fetching = has_progress_ && progress_.phase == Phase::Download;
     const uint64_t done = std::min(dl_total_, dl_base_ + (fetching ? progress_.done : dl_step_total_));
     const int pct = static_cast<int>(done * 100 / dl_total_);
-    std::string tail = std::format(" {} %  {} of {}", pct, size_text(double(done)), size_text(double(dl_total_)));
+    std::string tail = std::format(" {}%  {} of {}", pct, size_text(double(done)), size_text(double(dl_total_)));
     const double left = fetching ? total_meter_.remaining(dl_total_) : -1;
     if (left >= 0) tail += "  " + duration_text(left) + " left";
     std::string rule;

@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-#include "models/audio/ops/gemm_f16.h"
+#include "cpu/ops/gemm_f16.h"
 
 #include <algorithm>
 #include <stdexcept>
@@ -14,7 +14,7 @@
 #define TONA_AUDIO_F16C 1
 #endif
 
-namespace tona::models::audio::ops {
+namespace tona::cpu::ops {
 
 namespace {
 
@@ -250,4 +250,4 @@ void gemm_f32(const GemmF32Args& args) {
     });
 }
 
-}  // namespace tona::models::audio::ops
+}  // namespace tona::cpu::ops

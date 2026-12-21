@@ -201,7 +201,7 @@ Lines view_help(const UiState& s, int) {
     } else if (s.tab == Tab::Models) {
         row("Enter", tr("k_switch_to"), tr("help_asks")), row("d", tr("k_download")),
             row("x", tr("k_remove"), tr("help_asks"));
-        row("f t m", tr("help_filters")), row("/ s h", tr("help_list"));
+        row("f t m", tr("help_filters")), row("/ s", tr("help_list"));
     } else if (s.tab == Tab::Agents) {
         row("Tab", tr("k_field")), row("←→", tr("k_pick_space")), row("w", tr("k_take_suggestion")),
             row("Enter", tr("k_start"));
@@ -209,7 +209,7 @@ Lines view_help(const UiState& s, int) {
         row2("↑↓", tr("k_row"), "←→", tr("k_change"), 28);
         row2("Tab", tr("k_group"), "s", tr("k_save"), 28);
         row2("z", tr("k_recommended"), "r", tr("help_restart") + asks, 28);
-        row("w", tr("k_switch"));
+        row2("w", tr("k_switch"), "0-9", tr("k_type_number"), 28);
     }
     out.push_back(section_row(tr("help_everywhere")));
     // Two entries per row so that the page fits 80 x 24
