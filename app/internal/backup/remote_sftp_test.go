@@ -13,7 +13,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -189,7 +188,9 @@ func TestSFTPEncryptedKeyRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	privPEM, pubKey := generateTestEd25519Key(t, "ssh-key-pass")
 	srv := startTestSFTPServer(t, "tonauser", "", pubKey)
-	remoteDir := filepath.ToSlash(filepath.Join(srv.rootDir, "backups", "tona"))
+	// Relative to the server's working directory: an SFTP path is POSIX, and a Windows drive path ("C:/...") is not
+	// absolute to it, so the server would join it to its working directory again.
+	remoteDir := "backups/tona"
 
 	keyTarget, err := NewSFTPTarget(SFTPConfig{
 		Host: srv.host, Port: srv.port, Username: "tonauser",
