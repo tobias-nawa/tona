@@ -182,15 +182,23 @@ func TestResolveConfigDirIsTheFolderOfTheInstaller(t *testing.T) {
 func TestConfigPathAdoptsATokenFromTheLegacyFolder(t *testing.T) {
 	home, xdg := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", xdg)
-	legacy := filepath.Join(xdg, "tona", "app-token")
+	t.Setenv("AppData", xdg) // Windows: where os.UserConfigDir points
+	// The folder of earlier versions is wherever the platform's own config folder is: XDG_CONFIG_HOME on Linux,
+	// Library/Application Support below HOME on macOS, AppData on Windows
+	platform, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(platform, "tona", "app-token")
 	if err := os.MkdirAll(filepath.Dir(legacy), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(legacy, []byte("old-token"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(home, ".config", "tona", "app-token")
+	want := filepath.Join(ResolveConfigDir(currentEnv()), "app-token")
 	if got := ConfigPath("app-token"); got != want {
 		t.Fatalf("ConfigPath = %q, want %q", got, want)
 	}
