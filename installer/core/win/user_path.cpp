@@ -8,7 +8,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <string_view>
 #include <vector>
@@ -224,9 +226,12 @@ std::string update_file(const std::string& file, bool add, const std::string& di
     const std::string next = add ? path_value_with(old, dir) : path_value_without(old, dir);
     changed = next != old;
     if (!changed) return "";
+    errno = 0;
     std::ofstream out(file, std::ios::binary | std::ios::trunc);
     out << next << "\n";
-    return out ? "" : file + ": cannot write";
+    out.flush();
+    if (out) return "";
+    return file + ": cannot write" + (errno != 0 ? std::string(": ") + std::strerror(errno) : "");
 }
 
 }  // namespace

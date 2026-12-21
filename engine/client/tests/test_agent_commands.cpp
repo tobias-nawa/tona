@@ -256,6 +256,15 @@ void test_files_that_cannot_be_written_are_errors() {
     fs::create_directories(d + "/target/inside");
     EXPECT(has(write_file_atomic(d + "/target", "x"), "cannot replace"));  // a directory is not replaced by a file
     EXPECT(fs::exists(d + "/target/inside"));
+#ifndef _WIN32
+    if (::geteuid() != 0) {  // root ignores the folder mode
+        fs::create_directories(d + "/locked");
+        fs::permissions(d + "/locked", fs::perms::owner_read | fs::perms::owner_exec);
+        const std::string err = write_file_atomic(d + "/locked/x", "x");
+        fs::permissions(d + "/locked", fs::perms::owner_all);
+        EXPECT(has(err, "cannot write") && has(err, "Permission denied"));  // the reason comes from the system
+    }
+#endif
     EXPECT(!fs::exists(d + "/target." + std::to_string(pid()) + ".tmp"));  // the temporary file is gone again
     std::ofstream(d + "/file") << "a file where a directory is needed";
     EXPECT(!write_file_atomic(d + "/file/sub/x", "x").empty());
