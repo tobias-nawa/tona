@@ -10,6 +10,7 @@
 #include <cstring>
 #include <vector>
 
+#include "cpu/ops/gemm_blocked.h"
 #include "cpu/ops/gemm_f16.h"
 #include "gguf/quant.h"
 
@@ -54,12 +55,12 @@ void run_case(int64_t m, int64_t k, int64_t n, bool bias, bool accumulate, bool 
             GemmF16Args g;
             g.a = arows, g.w = w16.data(), g.bias = bias ? b.data() : nullptr, g.out = out;
             g.m = rows, g.k = k, g.n = n, g.n_threads = threads, g.accumulate = accumulate;
-            gemm_f16(g);
+            gemm_f16_blocked(g);
         } else {
             GemmF32Args g;
             g.a = arows, g.w = w32.data(), g.bias = bias ? b.data() : nullptr, g.out = out;
             g.m = rows, g.k = k, g.n = n, g.n_threads = threads, g.accumulate = accumulate;
-            gemm_f32(g);
+            gemm_f32_blocked(g);
         }
     };
     std::vector<float> ref = init, one = init, many = init;

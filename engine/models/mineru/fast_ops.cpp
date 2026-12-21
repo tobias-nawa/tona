@@ -4,7 +4,7 @@
 
 #include <stdexcept>
 
-#include "cpu/ops/gemm_f16.h"
+#include "cpu/ops/gemm_blocked.h"
 #include "cpu/ops/gemm_q8.h"
 
 namespace tona::mineru::fast {
@@ -41,7 +41,7 @@ void linear(const float* x, int64_t m, const TensorInfo& w, const TensorInfo* bi
         a.k = k;
         a.n = n;
         a.n_threads = threads;
-        cpu::ops::gemm_f16(a);
+        cpu::ops::gemm_f16_blocked(a);
     } else if (w.type == kTypeF32) {
         cpu::ops::GemmF32Args a;
         a.a = x;
@@ -52,7 +52,7 @@ void linear(const float* x, int64_t m, const TensorInfo& w, const TensorInfo* bi
         a.k = k;
         a.n = n;
         a.n_threads = threads;
-        cpu::ops::gemm_f32(a);
+        cpu::ops::gemm_f32_blocked(a);
     } else {
         throw std::runtime_error("MinerU: unsupported weight type " + std::to_string(w.type));
     }

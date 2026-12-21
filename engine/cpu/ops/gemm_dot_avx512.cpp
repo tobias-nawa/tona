@@ -189,9 +189,9 @@ void finish_full(const DotArgs& a, const Tile& t, const float* acc) {
     }
 }
 
-// The 4-column kernels of gemm_f16.cpp round the k tail of the first three rows of every group of four rows once (fused
-// multiply-add) when the group has at least three rows, and the others in two steps. The groups start at row 0 of the
-// call.
+// The k tail of the first three rows of every group of four rows is rounded once (fused multiply-add) when the group
+// has at least three rows, and the others in two steps. This is the rounding of the 4-column kernels of gemm_f16.cpp
+// when they are compiled with FMA contraction; the groups start at row 0 of the call.
 inline bool tail_is_fused(int64_t m, int64_t row) {
     const int64_t group_rows = std::min<int64_t>(4, m - row / 4 * 4);
     return row % 4 < 3 && group_rows >= 3;

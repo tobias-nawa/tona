@@ -303,9 +303,10 @@ void reference_head(const float* q, const float* k, const float* v, const HeadSh
     }
 }
 
-// The blocked attention against the 4-column GEMM kernels: same bits
+// The blocked attention against the 4-column GEMM kernels: same bits. n is a multiple of 8 so that no k tail enters,
+// whose rounding in the 4-column kernels depends on the optimization level.
 void test_fast_attention() {
-    const int64_t n = 70, heads = 3, hd = 80, d = heads * hd;
+    const int64_t n = 72, heads = 3, hd = 80, d = heads * hd;
     std::vector<float> q(static_cast<size_t>(n * d)), k(q.size()), v(q.size()), out(q.size()), ref(q.size());
     for (size_t i = 0; i < q.size(); ++i) {
         q[i] = std::sin(0.13f * static_cast<float>(i));

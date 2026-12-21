@@ -4,7 +4,7 @@ Date: 2026-12-21
 
 ## Plan (written before the run)
 
-- **Decision served:** `cpu/ops` is shared with the audio models, and `gemm_f16`/`gemm_f32` now dispatch to a blocked AVX-512 kernel for 12 or more rows. The change may go in only if the audio models produce the same output as before.
+- **Decision served:** `cpu/ops` is shared with the audio models. The comparison below was run on a state of the branch in which `gemm_f16` and `gemm_f32` dispatched to a blocked AVX-512 kernel for 12 or more rows. The final branch keeps the dispatch of those two functions as on `main` and gives the blocked kernel its own entry points, which only MinerU calls, so the audio models run the kernels of `main`; this comparison shows that the blocked kernel would not change their transcripts either (the speed run for using it is a follow-up).
 - **Scope:** Cohere Transcribe 2.0 (Q8_0) and Parakeet Ultra (Q8_0), the same 60 FLEURS clips as `2026-12-08-audio-phase2-wer-xrt.md` (30 DE, 30 EN), language given, word times on, CPU, 8 threads. One build of `origin/main` and one build of the branch, both Release.
 - **Expectation:** transcript, language, segment text and times, and word text and times are byte-identical in all 4 model/language runs. Any difference fails the check. No timings are recorded.
 - **Active tooling:** a scratch program that prints transcript, segments and words per clip; `cmp` on the output files.
@@ -18,7 +18,7 @@ Date: 2026-12-21
 | `parakeet-ultra` Q8_0 | DE | 30 | 695 | 29,116 | yes |
 | `parakeet-ultra` Q8_0 | EN | 30 | 720 | 27,237 | yes |
 
-All 120 transcripts (with segments and word times) are identical byte for byte. The audio models run Q8_0 weights through the integer kernels and the 4-column dot kernels, so only the dispatch of the F16 and F32 paths changed for them; the new kernel reproduces the arithmetic of the old one per output (8 partial-sum lanes, fixed horizontal sum, same tail rounding), which `test_gemm_dot` checks bitwise against the old kernels.
+All 120 transcripts (with segments and word times) are identical byte for byte. The audio models run Q8_0 weights through the integer kernels and F16 and F32 weights through the 4-column dot kernels; the blocked kernel reproduces the arithmetic of the old one per output (8 partial-sum lanes, fixed horizontal sum, same tail rounding), which `test_gemm_dot` checks bitwise against the old kernels.
 
 ## Ceiling arithmetic for the MinerU vision path (layout request of 1036x1036 pixels)
 

@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "cpu/ops/exp_f32.h"
-#include "cpu/ops/gemm_f16.h"
+#include "cpu/ops/gemm_blocked.h"
 #include "cpu/team_pool.h"
 #include "models/mineru/fast_ops.h"
 
@@ -101,7 +101,7 @@ void run_chunk(const Chunk& c) {
     g.k = hd;
     g.n = s.n;
     g.n_threads = s.threads;
-    cpu::ops::gemm_f32(g);
+    cpu::ops::gemm_f32_blocked(g);
     const float scale = 1.0f / std::sqrt(static_cast<float>(hd));
     constexpr int64_t kSide = 8;
     cpu::parallel_for((c.rows + kSide - 1) / kSide,
@@ -115,7 +115,7 @@ void run_chunk(const Chunk& c) {
     g.out = ob.data();
     g.k = s.n;
     g.n = hd;
-    cpu::ops::gemm_f32(g);
+    cpu::ops::gemm_f32_blocked(g);
     for (int64_t r = 0; r < c.rows; ++r) {
         std::copy_n(ob.begin() + r * hd, hd, c.out + (c.row0 + r) * d + c.head * hd);
     }
