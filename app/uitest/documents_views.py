@@ -134,6 +134,13 @@ def _check_attention_reorg_and_chat(env, page) -> None:
     expect("Electricity Invoice March 2025" in bubble, f"the document's title is referenced: {bubble!r}")
     for internal in ("(id: ", "Excerpt:", "Question:", "Folder:"):
         expect(internal not in bubble, f"{internal!r} stays out of the visible message: {bubble!r}")
+    # The chat stays in the recent list and says which document it is about.
+    title = "Document: Electricity Invoice March 2025"
+    wait_until(lambda: page.inner_text("#chat-title") == title, "chat title names the document")
+    env.to_list(page)
+    if page.locator("#tab-chats").is_visible():
+        page.click("#tab-chats")
+    expect(page.locator("#chat-list .item", has_text=title).count() == 1, "the document chat stays in the recent list")
 
 
 def test_documents(env) -> None:

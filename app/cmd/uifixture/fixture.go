@@ -295,6 +295,7 @@ func startFixtureOpts(dir string, port, ctlPort, enginePort int, opts fixtureOpt
 	if err != nil {
 		return nil, err
 	}
+	core.syncer.SetTodos(ws.todos)
 	schedApprovals := &schedule.Approvals{}
 	jobExec := &schedule.Executor{Store: ws.sched, Engine: core.client, Notes: core.notes, Documents: core.docs}
 	chatAgent := &agent.ChatRunner{
