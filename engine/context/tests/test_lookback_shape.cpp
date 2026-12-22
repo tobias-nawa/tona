@@ -132,6 +132,27 @@ void test_declined_batch_keeps_the_recall() {
     }
 }
 
+// One huge read, two in a row and a tool loop without an end: the window is never exceeded, the client's limit below it
+// does not matter, and no request changes the prompt behind the head outside a batch. Parallel reads, as in Claude
+// Code.
+void test_huge_reads_keep_the_hard_limit() {
+    for (const Agent a : {Agent::Claude, Agent::Pi}) {
+        for (const double share : {0.2, 0.3}) {  // each read of 20% or 30% of a small window; two in a row
+            for (const bool endless : {false, true}) {
+                Shape sh = shape_for(a, 32768);
+                sh.parallel_reads = true;
+                sh.client_limit = static_cast<size_t>(0.7 * 32768);
+                sh.tool_lo = sh.tool_hi = static_cast<size_t>(share * 32768);
+                if (endless) sh.turn_len = 100000;  // no final answer: a tool loop without an end
+                sh.min_requests = 60;
+                const Result r = run(sh);
+                report(a == Agent::Claude ? "claude-huge" : "pi-huge", sh, r);
+                CHECK(r.over_window == 0 && r.stray_changes == 0 && r.prefix_violations == 0);
+            }
+        }
+    }
+}
+
 void test_ledger_changes_keep_the_prefix() {
     for (const Agent a : {Agent::Claude, Agent::Pi}) {
         for (const size_t ctx : {size_t{16384}, size_t{32768}, size_t{92901}, size_t{262144}}) {
@@ -406,6 +427,7 @@ int main() {
         test_ledger_changes_keep_the_prefix();
         test_head_changes_only_at_batches();
         test_declined_batch_keeps_the_recall();
+        test_huge_reads_keep_the_hard_limit();
         test_client_limit_is_learned();
         test_hold_keeps_the_prefix();
         std::puts("test_lookback_shape: all checks passed");
