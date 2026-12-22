@@ -22,7 +22,7 @@ using tona::inkling::plan_vram;
 using tona::inkling::VramBudget;
 using tona::inkling::VramPlan;
 
-// Inkling-2-Mini IQ3_S realistic geometry (11.43 GB total: ~1.5 GB dense + ~9.5 GB experts, 24 KB/pos global KV)
+// Inkling-2-Mini IQ3_S realistic geometry (11.43 GB total: ~1.5 GB dense + ~9.5 GB experts, 32 KiB/pos global KV)
 VramBudget inkling_budget(double free_gb, double reserve_gb, int64_t wanted_ctx, bool drafter) {
     VramBudget b;
     b.free_vram = (int64_t)(free_gb * 1e9);
@@ -31,7 +31,7 @@ VramBudget inkling_budget(double free_gb, double reserve_gb, int64_t wanted_ctx,
     b.expert_weights = (int64_t)(9.5e9);
     b.fixed_buffers = (int64_t)(0.75e9);
     b.drafter_bytes = drafter ? (int64_t)(0.55e9) : 0;
-    b.bytes_per_pos = 24576;  // 6 global visits * 8 KV heads * 128 head_dim * 4 bytes
+    b.bytes_per_pos = 32768;  // 8 global visits * 8 KV heads * 128 head_dim * 4 bytes (K and V, FP16)
     b.wanted_ctx = wanted_ctx;
     b.n_expert = 128;
     return b;

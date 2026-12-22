@@ -27,7 +27,7 @@ constexpr int64_t kMiB = 1024ll * 1024ll;
 constexpr int64_t kGiB = 1024ll * kMiB;
 
 // Inkling-2-Mini IQ3_S geometry: ~1.5 GiB dense, ~9.5 GiB routed experts (128/layer), ~900 MiB state+work,
-// 640 MiB DSpark, 24 KiB/pos global KV.
+// 640 MiB DSpark, 32 KiB/pos global KV (8 global visits, FP16).
 tona::cuda::IkVramBudget inkling_budget(double free_gib, double reserve_mib, int64_t wanted_ctx, bool dspark) {
     tona::cuda::IkVramBudget b{};
     b.free_vram = (int64_t)(free_gib * (double)kGiB);
@@ -36,7 +36,7 @@ tona::cuda::IkVramBudget inkling_budget(double free_gib, double reserve_mib, int
     b.expert_weights = (int64_t)(9.50 * (double)kGiB);
     b.state_and_work = 900 * kMiB;
     b.drafter_vram = dspark ? 640 * kMiB : 0;
-    b.kv_per_pos = int64_t(24) * 1024;
+    b.kv_per_pos = int64_t(32) * 1024;
     b.wanted_ctx = wanted_ctx;
     b.native_ctx = 131072;
     b.n_expert = 128;

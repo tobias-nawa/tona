@@ -200,6 +200,9 @@ LiveSwitchResult live_switch_model(const Env& env, const std::string& model_id) 
         headers.emplace("Authorization", "Bearer " + key);
     const std::string payload = nlohmann::json({{"model", model_id}}).dump();
     const auto res = cli.Post("/admin/switch", headers, payload, "application/json");
+    // An accepted connection with no answer is a busy server, not a missing route: a restart would cut its work
+    if (!res && res.error() == httplib::Error::Read)
+        return {LiveSwitchStatus::Failed, "the server accepts connections but did not answer in 180 s: it is busy"};
     if (!res) return {LiveSwitchStatus::Unsupported, {}};
     if (res->status == 200) return {LiveSwitchStatus::Switched, {}};
     if (res->status == 404 || res->status == 405 || res->status == 501) return {LiveSwitchStatus::Unsupported, {}};

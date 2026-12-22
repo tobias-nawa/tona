@@ -83,9 +83,11 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 | 0 | ok |
 | 1 | the action failed (message on stderr) |
 | 2 | unknown command, option, key or value |
-| 3 | `status`: the server does not answer |
+| 3 | `status`, `ocr`, `transcribe`: nothing listens on the port (connection refused) |
 | 4 | `use`, `models get`, `models rm`, `config set agents\|context`, `update`, `uninstall`: a question and neither `--yes` nor a terminal or "yes" to answer it |
 | 5 | `doctor`: at least one check is `warn` |
+
+A server that accepts the connection and does not answer yet is busy (computing or loading a model), not stopped. `tona status` waits up to 10 s for it, then prints state `busy`; the agent launchers wait up to 30 s and never start a second server beside it; `tona ocr` and `tona transcribe` end with exit code 1 and say so.
 
 ## Shell completions
 

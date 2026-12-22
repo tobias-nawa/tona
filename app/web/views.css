@@ -280,7 +280,7 @@ dialog.wide .plainlist { max-height: 55vh; overflow-y: auto; margin-bottom: 16px
 
   #app[data-screen="chat"] .side, #app[data-screen="note"] .side, #app[data-screen="notechat"] .side,
   #app[data-screen="source"] .side, #app[data-screen="document"] .side, #app[data-screen="scheduled"] .side,
-  #app[data-screen="knowledge"] .side, #app[data-screen="search"] .side, #app[data-screen="settings"] .side,
+  #app[data-screen="knowledge"] .side, #app[data-screen="memory"] .side, #app[data-screen="search"] .side, #app[data-screen="settings"] .side,
   #app:not([data-screen="chat"]) .chat { display: none; }
   #app[data-screen="notes"] .side, #app[data-screen="documents"] .side, #app[data-screen="sources"] .side {
     flex: none; padding-bottom: 6px; border-bottom: 1px solid var(--line);
@@ -289,7 +289,8 @@ dialog.wide .plainlist { max-height: 55vh; overflow-y: auto; margin-bottom: 16px
   #app[data-screen="sources"] .side .rail-body, #app[data-screen="notes"] #new-chat,
   #app[data-screen="documents"] #new-chat, #app[data-screen="sources"] #new-chat,
   #app[data-screen="notes"] #knowledge-open, #app[data-screen="documents"] #knowledge-open,
-  #app[data-screen="sources"] #knowledge-open { display: none; }
+  #app[data-screen="sources"] #knowledge-open, #app[data-screen="notes"] #memory-open,
+  #app[data-screen="documents"] #memory-open, #app[data-screen="sources"] #memory-open { display: none; }
 
   #app[data-screen="notes"] #view-notes, #app[data-screen="note"] #view-notes, #app[data-screen="notechat"] #view-notes { display: flex; flex: 1; }
   #app[data-screen="notes"] #panel-notes { display: flex; width: 100%; border-right: 0; flex: 1; }
@@ -308,6 +309,7 @@ dialog.wide .plainlist { max-height: 55vh; overflow-y: auto; margin-bottom: 16px
   #app[data-screen="search"] #view-search,
   #app[data-screen="scheduled"] #scheduled-main,
   #app[data-screen="knowledge"] #knowledge-main,
+  #app[data-screen="memory"] #memory-main,
   #app[data-screen="settings"] #view-settings { display: flex; flex: 1; }
 
   .chat-head { padding: var(--sp-2) var(--sp-4) 0; }

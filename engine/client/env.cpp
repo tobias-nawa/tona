@@ -182,8 +182,10 @@ Env following_running_server(const Env& env) {
     if (!(std::ifstream(file) >> port) || port < 1 || port > 65535 || port == env.port) return env;
     // A server on the saved port means the restart happened: the note is old, and whatever answers on the old port
     // now is not the server it named
+    // A server of ours on the old port that is busy and does not answer still runs there: the note stays
+    const install::PortState old_state = install::probe_port(port);
     if (install::probe_port(env.port) == install::PortState::Ours ||
-        install::probe_port(port) != install::PortState::Ours) {
+        (old_state != install::PortState::Ours && old_state != install::PortState::Silent)) {
         std::error_code ec;
         fs::remove(file, ec);
         return env;

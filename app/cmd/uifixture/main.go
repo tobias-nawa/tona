@@ -8,7 +8,7 @@
 //
 // Pass 0 for any port to let the OS bind an ephemeral loopback port, or give explicit ports. It prints
 // "ready <sign-in link> control=<port> engine=<port>" once all three listeners are bound. POST
-// /engine?state=down|loading|up on the control port switches the fake engine. Nothing reaches the network, port 8662 is
+// /engine?state=down|loading|busy|up on the control port switches the fake engine. Nothing reaches the network, port 8662 is
 // refused.
 package main
 
@@ -54,6 +54,7 @@ type fakeEngine struct {
 	mu          sync.Mutex
 	state       string
 	lastChartID string
+	mem         memFixture
 	srv         *http.Server
 }
 
@@ -77,7 +78,9 @@ func (e *fakeEngine) set(state string) error {
 		e.addr = fmt.Sprintf("127.0.0.1:%d", e.port)
 	}
 	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if state == "loading" {
+		if state == "busy" {
+			<-r.Context().Done() // accepts the connection and never answers, like an engine that computes
+		} else if state == "loading" {
 			http.Error(w, `{"status":"loading"}`, http.StatusServiceUnavailable)
 		} else if e.handleRoute(w, r, state) {
 			return
@@ -107,17 +110,6 @@ func (e *fakeEngine) set(state string) error {
 	e.srv = srv
 	go func() { _ = srv.Serve(ln) }()
 	return nil
-}
-
-func waitCtx(ctx context.Context, d time.Duration) bool {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-t.C:
-		return true
-	}
 }
 
 func streamSlow(w http.ResponseWriter, r *http.Request) {
@@ -248,6 +240,10 @@ func controlServer(o controlOpts) *http.Server {
 			if err := o.app(r.URL.Query().Get("state")); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 			}
+			return
+		}
+		if r.URL.Path == "/memory" {
+			memoryControl(o.eng, w, r)
 			return
 		}
 		if r.URL.Path == "/batch-folder" {

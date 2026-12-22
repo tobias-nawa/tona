@@ -215,6 +215,7 @@ func (s *api) routeModules() []RouteModule {
 		routeModule{"web-search", s.webSearchRoutes},
 		routeModule{"knowledge-ledger", s.knowledgeRoutes},
 		routeModule{"knowledge", s.workspaceKnowledgeRoutes},
+		routeModule{"memory", s.memoryRoutes},
 		routeModule{"scope", s.scopeRoutes},
 		routeModule{"update-status", s.updateStatusRoutes},
 		routeModule{"licenses", s.licenseRoutes},

@@ -233,7 +233,9 @@ std::vector<Check> state_checks(const Facts& f) {
     std::vector<Check> out;
     const char* port_word = f.port_state == PortState::Free   ? "free"
                             : f.port_state == PortState::Ours ? "ours"
-                                                              : "busy";
+                            : f.port_state == PortState::Silent
+                                ? "accepts connections, no answer yet (a busy Tona server, or another program)"
+                                : "busy";
     if (f.running_port > 0) {
         out.push_back(check("port", false, std::format("{} saved, the server still runs on {}", f.port, f.running_port),
                             "tona restart"));

@@ -226,6 +226,27 @@ export const knowledgeApi = {
   mutateItem: (session, id, action) => json("POST", "/api/knowledge/ledger/item", { session, id, action }),
 };
 
+// Project memory (#1642): the lasting rules and decisions of one project. Entries are user data, always text.
+const mem = (key) => `/api/memory/projects/${sid(key)}`;
+export const memoryApi = {
+  projects: () => json("GET", "/api/memory/projects"),
+  get: (key) => json("GET", mem(key)),
+  setEnabled: (key, enabled) => json("PUT", mem(key), { enabled }),
+  add: (key, kind, text) => json("POST", `${mem(key)}/entries`, { kind, text }),
+  edit: (key, id, text) => json("PATCH", `${mem(key)}/entries/${sid(id)}`, { text }),
+  makeSure: (key, id) => json("PATCH", `${mem(key)}/entries/${sid(id)}`, { strength: "sure" }),
+  setDefault: (enabled) => json("PUT", "/api/memory/default", { enabled }),
+  remove: (key, id) => json("DELETE", `${mem(key)}/entries/${sid(id)}`),
+  // removeNow is the delete sent when the page closes: keepalive lets the request outlive the page.
+  removeNow: (key, id) => {
+    const init = { method: "DELETE", headers: { "X-Tona-App": "1" }, credentials: "same-origin", keepalive: true };
+    fetch(`${mem(key)}/entries/${sid(id)}`, init).catch(() => {});
+  },
+  removeAll: (key) => json("DELETE", mem(key)),
+  preview: (key, text) => json("POST", `${mem(key)}/preview`, { text }),
+  adopt: (key, from) => json("POST", `${mem(key)}/adopt`, { from }),
+};
+
 // Folder batch background jobs (#61).
 export const batchJobsApi = {
   preview: (body) => json("POST", "/api/batch-jobs/preview", body),

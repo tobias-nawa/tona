@@ -172,11 +172,11 @@ PortState cached_port_state(int port) {
 Element port_value_el(int port, bool here) {
     const PortState state = cached_port_state(port);
     const std::string num = std::format("{}  ", port);
-    const std::string status = state == PortState::Busy   ? std::format("in use → {}", next_free_port(port + 1))
+    const std::string status = port_taken(state)          ? std::format("in use → {}", next_free_port(port + 1))
                                : state == PortState::Ours ? "yours (running)"
                                                           : "free";
     if (here) return ui::plain(num + status);
-    return hbox({ui::plain(num), state == PortState::Busy ? ui::warn(status) : ui::good(status)});
+    return hbox({ui::plain(num), port_taken(state) ? ui::warn(status) : ui::good(status)});
 }
 
 bool port_key(const Event& e, bool& editing, std::string& edit, int& port) {

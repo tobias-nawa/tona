@@ -13,6 +13,7 @@
 #include "client/commands/doctor.h"
 #include "client/control.h"
 #include "client/offer.h"
+#include "client/reach.h"
 #include "client/settings.h"
 #include "client/views/server_view.h"
 #include "core/flow.h"
@@ -63,8 +64,22 @@ bool is_command(const std::string& word);
 // The real services of this machine
 Services system_services(const Env& env, Control& control);
 
-// GET /status of a server once; `up` false and `error` filled when it does not answer
-ServerView fetch_server_view(const std::string& url, const std::string& api_key = "");
+// GET /status of a server once; `up` false when it does not answer. A refused connection leaves `error` empty ("not
+// running"); a connection that is accepted and not answered within `read_s` seconds sets `silent` and says so in
+// `error`
+ServerView fetch_server_view(const std::string& url, const std::string& api_key = "", int read_s = 2);
+
+// The same, but a server that accepts and does not answer is waited for: up to `max_s` seconds in windows of
+// `window_s`, with `say` called once with the line that tells what is waited for. Ends with `silent` and the busy
+// message when no answer came, so "not running" is only ever said for a refused connection.
+ServerView fetch_server_view_waiting(const std::string& url, const std::string& api_key, int max_s, int window_s,
+                                     const std::function<void(const std::string&)>& say);
+
+// Exit code of a request without an answer: a server that accepts and stays silent is busy (failed), nothing listening
+// is down (kExitServerDown)
+inline int exit_for_no_answer(const httplib::Result& res) {
+    return reach_of(res) == Reach::Silent ? kExitFailed : kExitServerDown;
+}
 
 // The usage text
 std::string usage_text();

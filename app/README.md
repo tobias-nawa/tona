@@ -27,6 +27,7 @@ Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and
 | Canvas | versioned widgets per chat (text, table, chart from spreadsheets, calculator, clock, image, audio, transcript, key points), chat functions, SVG/PNG chart export, insert into note, audio time marks ([Canvas](#canvas)) |
 | Scheduled | one-off and recurring reminders, document deadlines, scheduled agent jobs with chat approval, 20-runs/day cap, run history, 1-click Undo, and persistent folder batch jobs with 3-sample preview ([Scheduled](#scheduled)) |
 | Knowledge | persistent workspace knowledge graph (`knowledge.db`, `/api/knowledge`) across `Organizations`, `People`, `Systems & projects`, and `Decisions`, with `Graph` and `Index` views, topic chat, and `Rebuild`/`Export`/`Reset` ([Knowledge](#knowledge)) |
+| Project memory | the lasting rules, decisions, facts, and dead ends of a coding project, kept by the engine and shown per project; entries are newest first with the chat they came from, a noted entry can be made firm, delete with undo, and a preview of what a new chat starts with ([Project memory](#project-memory)) |
 | Engine | Start in the chat banner, Start and Stop in Settings; progress while the model loads; the output and the log tail when a start fails ([Engine control](#engine-control)) |
 | Settings | engine address and state, appearance (`System`, `Light`, `Dark`), forgetting of unused sources, sign out |
 
@@ -175,6 +176,21 @@ The `Folder batch jobs` tab inside Scheduled runs a task across a local folder i
 | Topic inspector and chat | Click any topic to inspect its summary, connections, and grounded source excerpts, pin or unpin it (`POST /api/knowledge/entities/{id}/pin`), or ask questions scoped to that topic or the full graph (`POST /api/knowledge/ask`). |
 | Rebuild, Export, and Reset | Use `Rebuild` (`POST /api/knowledge/rebuild`) to re-index shared workspace items, `Export` (`GET /api/knowledge/export`) to download JSON, or `Reset` (`POST /api/knowledge/reset`) to clear `knowledge.db` without modifying notes, documents, chats, or sources. |
 | Lookback v2 ledger API | Engine Lookback v2 ledger endpoints are exposed separately under `/api/knowledge/graph` and `POST /api/knowledge/ledger/item` (proxying `/tona/v1/context/ledger`). |
+
+## Project memory
+
+`Project memory` in the sidebar (below `Knowledge`, which shows what Tona knows about your workspace; this page shows what a coding project asks every new chat to know) lists and edits the project memory of the engine through `/api/memory`. The app stores nothing of it: every call goes to `/tona/v1/memory` of the engine. It is off for a project until the switch `Remember across chats` is turned on (or `In all projects, also new ones`, which also covers future projects), and the page says what is stored before that. Nothing on the page asks for attention: the memory works by itself, and the page is for looking and correcting. Corrections also work in a chat ("forget that", "we use tabs now"). Entries are user data and are always drawn as text.
+
+| Part | Rule |
+|---|---|
+| Projects | A project appears by itself when a coding tool starts in its folder (for example `tona claude`); the picker shows the name and, for equal names, the folder. A project whose folder no longer exists is offered for `Take over` into the chosen project, after a confirmation. |
+| Strength | A `sure` rule is always used (`Always used`); a `noted` entry (`Used when it fits`, with the hint that Tona is not certain it was meant to last) is used only when it fits the request. `Make firm` turns a noted entry into a sure one. |
+| Entries | Add with a kind (rule, decision, fact, dead end; a search field shows above 20 entries), edit (the old text shows as replaced), delete waits 8 seconds and `Undo` only cancels it (it is sent at once when the page is left or closed, and the page says `Deleted` only after the engine answered). `Delete all` asks in the page and then says `Everything about <project> is deleted.` above the page; the project then leaves the list. |
+| Refused text | An entry that looks like a secret is refused with a plain sentence; the text is not stored anywhere. |
+| What a new chat starts with | `POST /tona/v1/memory/{key}/preview` for the typed request. |
+| States | No project yet, memory off, empty list, engine not running, engine busy, engine without project memory, errors. |
+| Scope | Chats of the app itself get no project memory in this version. |
+| Tests | `app/uitest/memory_views.py` runs against the fake engine. `app/uitest/memory_real.py` starts a real `tona-server` without a model and a real tona-app on private ports and clicks every control; `just test-ui` runs it when `work/build/engine/tona-server` or `TONA_REAL_SERVER` exists and prints one `SKIP` line otherwise. |
 
 ## Engine control
 

@@ -3,6 +3,9 @@
 #include "client/commands/commands.h"
 
 #include <algorithm>
+#include <chrono>
+#include <format>
+#include <functional>
 #include <ostream>
 
 #include "base/io/httplib_include.h"
@@ -12,6 +15,7 @@
 #include "client/commands/licence_app.h"
 #include "client/commands/update_notice.h"
 #include "client/detect_cmd.h"
+#include "client/reach.h"
 #include "client/server_log.h"
 #include "client/views/term.h"
 #include "client/views/text.h"
@@ -26,27 +30,56 @@ using nlohmann::json;
 
 namespace {
 constexpr size_t kMaxStatusBodyBytes = size_t(2) << 20;  // 2 MiB cap on /status JSON body
+std::string busy_message(int waited_s) {
+    return std::format("the server accepts connections but did not answer in {} s: it is busy or loading a model",
+                       waited_s);
+}
+
 }  // namespace
 
-ServerView fetch_server_view(const std::string& url, const std::string& api_key) {
+ServerView fetch_server_view(const std::string& url, const std::string& api_key, int read_s) {
     httplib::Client c(url);
-    c.set_connection_timeout(1, 0);
-    c.set_read_timeout(2, 0);
+    c.set_connection_timeout(std::chrono::milliseconds(kConnectTimeoutMs));
+    c.set_read_timeout(read_s, 0);
     httplib::Headers headers;
     if (!api_key.empty()) headers.emplace("Authorization", "Bearer " + api_key);
     auto res = c.Get("/status", headers);
     if (!res) {
-        // Nothing listens: Linux refuses at once, Windows lets the loopback connect time out after a second. Either is
-        // "not running", which the state line says; an error line next to it only confuses.
-        const bool absent =
-            res.error() == httplib::Error::Connection || res.error() == httplib::Error::ConnectionTimeout;
-        return parse_status({}, false, absent ? "" : httplib::to_string(res.error()));
+        // Nothing listens: the connection is refused, which is "not running" (the state line says it; an error line
+        // next to it only confuses). A connect that times out is a listener with a full queue: busy.
+        const Reach reach = reach_of(res);
+        if (reach == Reach::Silent) {
+            ServerView v = parse_status({}, false, busy_message(read_s));
+            v.silent = true;
+            return v;
+        }
+        return parse_status({}, false, reach == Reach::Absent ? "" : httplib::to_string(res.error()));
     }
     if (res->status != 200) return parse_status({}, false, "HTTP " + std::to_string(res->status));
     if (res->body.size() > kMaxStatusBodyBytes) return parse_status({}, false, "status response exceeds size limit");
     const json status = tona::safe_json_parse(res->body);
     if (status.is_discarded()) return parse_status({}, false, "answer is not JSON");
     return parse_status(status, true, "");
+}
+
+ServerView fetch_server_view_waiting(const std::string& url, const std::string& api_key, int max_s, int window_s,
+                                     const std::function<void(const std::string&)>& say) {
+    const auto t0 = std::chrono::steady_clock::now();
+    bool said = false;
+    for (;;) {
+        ServerView v = fetch_server_view(url, api_key, window_s);
+        const int waited = static_cast<int>(
+            std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - t0).count());
+        if (!v.silent) return v;
+        if (waited + window_s > max_s) {
+            v.error = busy_message(std::max(waited, window_s));
+            return v;
+        }
+        if (!said && say)
+            say(std::format(
+                "the server accepts connections but does not answer yet (busy or loading); waiting up to {} s", max_s));
+        said = true;
+    }
 }
 
 bool is_command(const std::string& word) {
@@ -144,7 +177,7 @@ json conversation_json(const Conversation& c) {
 
 // `start_failed`: nothing answers and the log of the last start ends in an error (the reason is in v.error)
 std::string state_word(const ServerView& v, bool start_failed = false) {
-    if (!v.up) return start_failed ? "failed" : "down";
+    if (!v.up) return start_failed ? "failed" : v.silent ? "busy" : "down";
     // A load that failed leaves no model behind: the server answers "unloaded" for the seconds until it ends
     if (!v.error.empty()) return "failed";
     if (v.unloaded) return "unloaded";

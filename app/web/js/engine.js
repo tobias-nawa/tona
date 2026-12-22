@@ -16,6 +16,7 @@ const SETTLE_MS = 60000;
 const STATUS_KEYS = {
   stopped: "engine.status_stopped",
   loading: "engine.status_loading",
+  busy: "engine.status_busy",
   running: "engine.status_running",
   coding: "engine.status_coding",
   idle: "engine.status_idle",
@@ -24,6 +25,9 @@ const STATUS_KEYS = {
 function engineState(s) {
   if (!s.running) {
     return t("engine.state_not_running", null, "not running");
+  }
+  if (s.busy) {
+    return t("engine.state_busy", null, "busy or still loading");
   }
   if (s.loading) {
     return t("engine.state_loading", null, "loading the model");
@@ -66,6 +70,9 @@ function describe(status, job, settled, paired = false) {
       : paired
         ? t("engine.banner_not_running_paired", null, "The Tona engine on your computer is not running.")
         : t("engine.banner_not_running", null, "The Tona engine is not running.");
+  }
+  if (status.busy) {
+    return t("engine.banner_busy", null, "Tona is busy or still loading. It answers as soon as it is ready.");
   }
   return status.loading ? t("engine.banner_loading", null, "The engine is loading its model.") : "";
 }
@@ -163,6 +170,8 @@ export class EngineControl {
     let state = "idle";
     if (this.engineDown) {
       state = "stopped";
+    } else if (this.engineBusy) {
+      state = "busy";
     } else if (this.engineLoading) {
       state = "loading";
     } else if (this.streaming) {
@@ -273,7 +282,8 @@ export class EngineControl {
     this.show(text && text + hint, down && control, log);
     this.seenStatus = true;
     this.engineDown = down;
-    this.engineLoading = Boolean(running || status.loading);
+    this.engineBusy = Boolean(status.busy);
+    this.engineLoading = Boolean(running || status.loading || status.busy);
     this.paintRailStatus();
     $("engine-btns").hidden = !control;
     $("engine-start-settings").disabled = status.running || running;
