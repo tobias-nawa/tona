@@ -13,6 +13,7 @@
 #include <cstdint>
 
 #include "backends/cuda/kernels/ik_common.h"
+#include "backends/cuda/kernels/ik_kv8.h"
 
 namespace tona::cuda {
 
@@ -27,6 +28,7 @@ struct IkClipArgs {
     float qk_clip, rel_clip, rms_eps;
     // The F16 cache of K and V written by the same block (null: not)
     uint16_t *kc = nullptr, *vc = nullptr;
+    uint8_t* kv8 = nullptr;  // the int8 cache of a global visit instead of kc and vc (kv_int8.h), no ring
     const int64_t* pos = nullptr;
     int ring = 0;       // slots of the ring (0: linear)
     bool fast = false;  // float sums of squares (wide passes); the narrow passes sum in double
@@ -83,6 +85,9 @@ static __global__ void k_ik_clip_qkvr(IkClipArgs a) {
         at = slot * a.n_head_kv * a.head_dim + (int64_t)(blockIdx.x - a.n_head) * a.head_dim + i;
         reinterpret_cast<__half*>(a.kc)[at] = __float2half(res);
     }
+    const int kvh = blockIdx.x - a.n_head;
+    uint8_t* const row8 = a.kv8 ? a.kv8 + (*a.pos + t) * tona::kv8::row_bytes(a.n_head_kv, a.head_dim) : nullptr;
+    if (row8) ik_kv8_store(res, {row8, a.n_head_kv, a.head_dim, kvh, false}, i);
     float* v = a.v + ((int64_t)t * a.n_head_kv + (blockIdx.x - a.n_head)) * a.head_dim;
     const float vv = v[i];
     const double vs =
@@ -90,6 +95,7 @@ static __global__ void k_ik_clip_qkvr(IkClipArgs a) {
     const float vres = vv * (1.0f / sqrtf((float)(vs / row.n) + a.rms_eps));
     v[i] = vres;
     if (a.vc) reinterpret_cast<__half*>(a.vc)[at] = __float2half(vres);
+    if (row8) ik_kv8_store(vres, {row8, a.n_head_kv, a.head_dim, kvh, true}, i);
 }
 
 inline void launch_ik_clip_qkvr(const IkClipArgs& a, cudaStream_t s) {
@@ -111,7 +117,8 @@ struct IkAttnArgs {
     const float* gate = nullptr;
     int8_t* xq = nullptr;
     kern::Q8Meta* meta = nullptr;
-    int n_split = kIkSplits;  // key splits per head; the passes of up to 8 tokens keep kIkSplits (bit-identity)
+    int n_split = kIkSplits;       // key splits per head; the passes of up to 8 tokens keep kIkSplits (bit-identity)
+    const uint8_t* kv8 = nullptr;  // the int8 cache of a global visit instead of kc and vc (kv_int8.h), no ring
 };
 
 __device__ inline float ik_bias(const IkAttnArgs& a, const float* r, int64_t dist) {
@@ -140,18 +147,34 @@ struct IkQuery {
 
 // The K and V row of one key as this lane reads them (4 of the 128 dims)
 struct IkKV {
-    uint2 k, v;
+    uint2 k, v;                            // 4 halves each; with the int8 cache the packed int8 in .x
+    float k_scale = 0.0f, v_scale = 0.0f;  // int8 cache only
 };
 
 __device__ inline IkKV ik_load_key(const IkAttnArgs& a, const IkQuery& qy, int64_t pos) {
     const int lane = threadIdx.x & 31;
+    if (a.kv8) {
+        const uint8_t* row = a.kv8 + pos * tona::kv8::row_bytes(a.n_head_kv, a.head_dim);
+        const IkKv8x4 k = ik_kv8_load4(row, a.n_head_kv, a.head_dim, qy.kvh, false, lane * 4);
+        const IkKv8x4 v = ik_kv8_load4(row, a.n_head_kv, a.head_dim, qy.kvh, true, lane * 4);
+        return {make_uint2(k.q, 0u), make_uint2(v.q, 0u), k.scale, v.scale};
+    }
     const int64_t base = ik_slot(a, pos) * a.n_head_kv * a.head_dim + (int64_t)qy.kvh * a.head_dim + lane * 4;
-    return {*reinterpret_cast<const uint2*>(a.kc + base), *reinterpret_cast<const uint2*>(a.vc + base)};
+    return {*reinterpret_cast<const uint2*>(a.kc + base), *reinterpret_cast<const uint2*>(a.vc + base), 0.0f, 0.0f};
 }
 
 __device__ inline void ik_warp_key(const IkAttnArgs& a, const IkQuery& qy, int64_t pos, const IkKV& kv, IkWarpAcc& w) {
-    const float2 k01 = __half22float2(*reinterpret_cast<const __half2*>(&kv.k.x));
-    const float2 k23 = __half22float2(*reinterpret_cast<const __half2*>(&kv.k.y));
+    float2 k01, k23, v01, v23;
+    if (a.kv8) {
+        const float4 k = ik_kv8_float4({kv.k.x, kv.k_scale}), v = ik_kv8_float4({kv.v.x, kv.v_scale});
+        k01 = make_float2(k.x, k.y), k23 = make_float2(k.z, k.w);
+        v01 = make_float2(v.x, v.y), v23 = make_float2(v.z, v.w);
+    } else {
+        k01 = __half22float2(*reinterpret_cast<const __half2*>(&kv.k.x));
+        k23 = __half22float2(*reinterpret_cast<const __half2*>(&kv.k.y));
+        v01 = __half22float2(*reinterpret_cast<const __half2*>(&kv.v.x));
+        v23 = __half22float2(*reinterpret_cast<const __half2*>(&kv.v.y));
+    }
     float dot = qy.q.x * k01.x + qy.q.y * k01.y + qy.q.z * k23.x + qy.q.w * k23.y;
     for (int o = 16; o > 0; o >>= 1) dot += __shfl_xor_sync(0xffffffffu, dot, o);
     const float lg =
@@ -160,8 +183,6 @@ __device__ inline void ik_warp_key(const IkAttnArgs& a, const IkQuery& qy, int64
          qy.sink);
     const float mn = fmaxf(w.m, lg);
     const float al = expf(w.m - mn), p = expf(lg - mn);
-    const float2 v01 = __half22float2(*reinterpret_cast<const __half2*>(&kv.v.x));
-    const float2 v23 = __half22float2(*reinterpret_cast<const __half2*>(&kv.v.y));
     w.s = w.s * al + p;
     w.o[0] = w.o[0] * al + p * v01.x;
     w.o[1] = w.o[1] * al + p * v01.y;

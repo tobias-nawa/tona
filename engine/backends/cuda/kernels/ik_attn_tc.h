@@ -72,6 +72,36 @@ __device__ inline void ik_tc_load_kv(const IkAttnArgs& a, const uint16_t* cache,
     asm volatile("cp.async.commit_group;\n");
 }
 
+// The same tile from the int8 cache (kv_int8.h): eight values of one key are dequantized to F16 and stored in the
+// swizzled place. A plain store, not cp.async: the wait and the barrier after it make the tile visible the same way.
+__device__ inline void ik_tc_load_kv8(const IkAttnArgs& a, bool is_v, int64_t kv_base, int cnt, int kvh, __half* tile) {
+    for (int idx = threadIdx.x; idx < kIkTcKeys * 16; idx += blockDim.x) {
+        const int r = idx >> 4, c8 = (idx & 15) << 3;
+        uint4 out = make_uint4(0u, 0u, 0u, 0u);
+        if (r < cnt) {
+            const uint8_t* row = a.kv8 + (kv_base + r) * tona::kv8::row_bytes(a.n_head_kv, a.head_dim);
+            const IkKv8x4 lo = ik_kv8_load4(row, a.n_head_kv, a.head_dim, kvh, is_v, c8);
+            const IkKv8x4 hi = ik_kv8_load4(row, a.n_head_kv, a.head_dim, kvh, is_v, c8 + 4);
+            const float4 f0 = ik_kv8_float4(lo), f1 = ik_kv8_float4(hi);
+            __half2 h[4] = {__floats2half2_rn(f0.x, f0.y), __floats2half2_rn(f0.z, f0.w), __floats2half2_rn(f1.x, f1.y),
+                            __floats2half2_rn(f1.z, f1.w)};
+            out = *reinterpret_cast<const uint4*>(h);
+        }
+        *reinterpret_cast<uint4*>(&tile[kern::tc_swz128(r, c8)]) = out;
+    }
+}
+
+// K (is_v false) or V of the keys of a tile from whichever cache the call has
+__device__ inline void ik_tc_load_tile(const IkAttnArgs& a, bool is_v, int64_t kv_base, int cnt, int kvh,
+                                       __half* tile) {
+    if (a.kv8) {
+        ik_tc_load_kv8(a, is_v, kv_base, cnt, kvh, tile);
+        asm volatile("cp.async.commit_group;\n");  // an empty group, so the waits below stay as they are
+    } else {
+        ik_tc_load_kv(a, is_v ? a.vc : a.kc, kv_base, cnt, kvh, tile);
+    }
+}
+
 __device__ inline void ik_tc_wait_loads() { asm volatile("cp.async.wait_all;\n"); }
 
 // Bias rows of the distances base_d - 31 + j, j < 64, as F16 (zero past the extent and below 0: masked anyway)
@@ -191,13 +221,13 @@ static __global__ void __launch_bounds__(64 * HG, 2) k_ik_attn_tc(IkAttnArgs a) 
     const int64_t n_tiles = (kv_end - kv_start + kIkTcKeys - 1) / kIkTcKeys;
     // K and V of a tile are fetched while the other half of the previous tile computes: K (next) during PV, V during QK
     ik_tc_load_rb(a, lo_q - kv_start, s.rb);
-    ik_tc_load_kv(a, a.kc, kv_start, (int)(kv_end - kv_start < kIkTcKeys ? kv_end - kv_start : kIkTcKeys), kvh, s.k);
+    ik_tc_load_tile(a, false, kv_start, (int)(kv_end - kv_start < kIkTcKeys ? kv_end - kv_start : kIkTcKeys), kvh, s.k);
     for (int64_t t = 0; t < n_tiles; ++t) {
         const int64_t kv_base = kv_start + t * kIkTcKeys;
         const int cnt = (int)(kv_end - kv_base < kIkTcKeys ? kv_end - kv_base : kIkTcKeys);
         ik_tc_wait_loads();
         __syncthreads();  // K and the bias rows of this tile are in; every warp is done with the previous PV
-        ik_tc_load_kv(a, a.vc, kv_base, cnt, kvh, s.v);
+        ik_tc_load_tile(a, true, kv_base, cnt, kvh, s.v);
         float sc[4][4];
         ik_tc_qk(qf, s.k, lane, sc);
         ik_tc_band(ra, s.rb, s.band[warp], qhalf, lane);
@@ -206,7 +236,7 @@ static __global__ void __launch_bounds__(64 * HG, 2) k_ik_attn_tc(IkAttnArgs a) 
         __syncthreads();  // V is in; every warp is done with K and the bias rows
         if (t + 1 < n_tiles) {
             const int64_t nb = kv_base + kIkTcKeys;
-            ik_tc_load_kv(a, a.kc, nb, (int)(kv_end - nb < kIkTcKeys ? kv_end - nb : kIkTcKeys), kvh, s.k);
+            ik_tc_load_tile(a, false, nb, (int)(kv_end - nb < kIkTcKeys ? kv_end - nb : kIkTcKeys), kvh, s.k);
             ik_tc_load_rb(a, lo_q - nb, s.rb);
         }
         uint32_t p_frag[2][4];

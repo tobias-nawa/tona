@@ -75,8 +75,12 @@ Measurements: `research/measurements/2026-11-30-cuda-expert-cache-4090.md`.
 
 ## Inkling-2-Mini
 
-`inkling2_loop` runs 100% VRAM resident on 16+ GB GPUs (`ik_vram_plan.h`; 11.4 GB for the IQ3_S file, with remaining
-VRAM used for context, about 40K tokens on 16 GB) and uses zero-copy mapped host-RAM expert spill on 8/12 GB GPUs
+`inkling2_loop` keeps the K and V of its global visits as int8 rows with one f32 scale per 32 values (18,432 bytes per
+position over the 8 global visits, F16 would be 32,768; `models/kv_int8.h`; the rings of the local visits and the
+drafter keep F16; `TONA_INKLING_KV=f16` selects F16 on every backend). The plan (`ik_vram_plan.h`) is the planner of
+HIP (`models/inkling/vram_plan.h`): all experts in VRAM when they fit with the wanted context, else the offload when it
+holds more context. The drafter's own KV (4,096 bytes per position) is counted per position. The kernels are not
+yet compiled or measured on NVIDIA. `inkling2_loop` uses zero-copy mapped host-RAM expert spill on 8/12 GB GPUs
 (prioritizing looped core layers in VRAM). One sequence, with the optional 3-layer DSpark speculative drafter
 (`ik_draft.h`), disabled by default on `<= 12 GB` CUDA cards (and skipped automatically when drafter VRAM would evict
 looped core experts; `TONA_CUDA_FORCE_DRAFTER=1` overrides); a token is one replayed CUDA graph. Passes of 2 to 8 tokens

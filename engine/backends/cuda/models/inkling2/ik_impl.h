@@ -45,7 +45,9 @@ struct IkQuantX {
 
 // The state of one visit: convolution histories of K, V, the attention output and the MoE output, and the KV cache
 struct IkSlot {
-    DevBuf hist_k, hist_v, hist_o, hist_f, kc, vc;
+    DevBuf hist_k, hist_v, hist_o, hist_f, kc,
+        vc;                                     // global visit with the int8 cache: kc and vc stay empty, kv8 is used
+    DevBuf kv8;                                 // [max_ctx][kv8::row_bytes] (models/kv_int8.h)
     DevBuf trail_k, trail_v, trail_o, trail_f;  // [taps - 1 + 8][channels] for zero-replay partial commit
     bool local = false;
 };
@@ -200,6 +202,7 @@ struct IkForward::Impl {
     int max_pass;                               // the widest pass: sizes buffers and the ring of the local layers
     int wddm_flush_stride = 0;                  // >0 under WDDM watchdog: flush stream every N visits on wide pass
     bool use_graph = true, warmed = false, capturing = false;
+    bool kv_int8 = false;    // the caches of the global visits are int8 (models/inkling/kv_format.h)
     bool wide_pass = false;  // the pass in flight has more than 8 tokens: GEMMs on F16 activations
     DevBuf pos_dev, saved, hist_mark;
     PinnedBuf host_rows, host_taus, host_pos, host_logits;

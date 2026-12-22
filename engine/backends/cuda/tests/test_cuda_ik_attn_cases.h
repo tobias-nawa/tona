@@ -9,11 +9,13 @@ struct AttnCase {
     int window;     // 0: global
     bool ring;
     int n_tok;
+    bool kv8 = false;  // the int8 cache (kv_int8.h): K and V on the grid of the cache, rows written by the host
 };
 
 struct AttnData {
     std::vector<float> q, r, sink, K, V, rel_bias;  // K, V: [position][n_kv x hd] already rounded to F16
     std::vector<uint16_t> kc, vc;                   // the cache as the kernel gets it (ring or linear)
+    std::vector<uint8_t> k8;                        // the int8 cache, one row per position (c.kv8)
 };
 
 AttnData make_data(const AttnCase& c, int ring_len) {
@@ -27,6 +29,14 @@ AttnData make_data(const AttnCase& c, int ring_len) {
     d.V.resize(d.K.size());
     for (auto* vec : {&d.K, &d.V})
         for (auto& x : *vec) x = round_f16(std::uniform_real_distribution<float>(-1, 1)(rng));
+    if (c.kv8) {  // the cache hands back what the host rounding gives; the kernel reads the host-written rows
+        const int64_t rb = tona::kv8::row_bytes(kNkv, kHd);
+        d.k8.assign((size_t)c.positions * (size_t)rb, 0);
+        for (int p = 0; p < c.positions; ++p)
+            tona::kv8::write_row(&d.K[(size_t)p * row], &d.V[(size_t)p * row], kNkv, kHd, d.k8.data() + p * rb);
+        tona::kv8::round_trip(d.K.data(), c.positions * kNkv, kHd);
+        tona::kv8::round_trip(d.V.data(), c.positions * kNkv, kHd);
+    }
     const int slots = ring_len ? ring_len : c.positions;
     d.kc.assign((size_t)slots * row, 0);
     d.vc = d.kc;
@@ -44,7 +54,7 @@ AttnData make_data(const AttnCase& c, int ring_len) {
 // The kernel for the tokens [t0, t0 + n) of the call
 std::vector<float> run_kernel(const AttnCase& c, const AttnData& d, int ring_len, int t0, int n) {
     DevBuf dq = upload(d.q), dr = upload(d.r), dsink = upload(d.sink), dk = upload(d.kc), dv = upload(d.vc),
-           db = upload(d.rel_bias);
+           db = upload(d.rel_bias), d8 = upload(d.k8);
     const size_t np = (size_t)n * kNh * kIkSplits;
     DevBuf po(np * kHd * 4), pm(np * 4), ps(np * 4), out((size_t)n * kNh * kHd * 4);
     IkAttnArgs a{dq.as<float>() + (size_t)t0 * kNh * kHd,
@@ -66,6 +76,7 @@ std::vector<float> run_kernel(const AttnCase& c, const AttnData& d, int ring_len
                  c.window,
                  ring_len,
                  (int64_t)(c.positions - c.n_tok + t0)};
+    if (c.kv8) a.kv8 = d8.as<uint8_t>();
     launch_ik_attention(a, nullptr);
     cuda_check(cudaDeviceSynchronize(), "sync");
     return download<float>(out, (size_t)n * kNh * kHd);
@@ -116,7 +127,7 @@ int check_attention_tc(const AttnCase& c, bool with_gate) {
     const AttnData d = make_data(c, ring_len);
     const auto gate = random_vec((size_t)c.n_tok * kNh * kHd, -3, 3);
     DevBuf dq = upload(d.q), dr = upload(d.r), dsink = upload(d.sink), dk = upload(d.kc), dv = upload(d.vc),
-           db = upload(d.rel_bias), dg = upload(gate), out((size_t)c.n_tok * kNh * kHd * 4);
+           db = upload(d.rel_bias), dg = upload(gate), d8 = upload(d.k8), out((size_t)c.n_tok * kNh * kHd * 4);
     IkAttnArgs a{dq.as<float>(),
                  dr.as<float>(),
                  dsink.as<float>(),
@@ -137,6 +148,7 @@ int check_attention_tc(const AttnCase& c, bool with_gate) {
                  ring_len,
                  (int64_t)(c.positions - c.n_tok)};
     if (with_gate) a.gate = dg.as<float>();
+    if (c.kv8) a.kv8 = d8.as<uint8_t>();
     launch_ik_attention_tc(a, nullptr);
     cuda_check(cudaDeviceSynchronize(), "sync");
     const auto got = download<float>(out, (size_t)c.n_tok * kNh * kHd);
