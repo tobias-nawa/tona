@@ -220,6 +220,10 @@ void Mega::drop_page_cache(bool release_maps) {
 
 Mega::~Mega() {
     (void)hipDeviceSynchronize();
+    if (env::text("TONA_PREFETCH_STATS") && stats_.prefetch_waits > 0)
+        std::fprintf(stderr, "prefetch: %lld settle waits, %lld over 50 ms, %.1f ms mean, %lld experts copied\n",
+                     (long long)stats_.prefetch_waits, (long long)stats_.prefetch_slow_waits,
+                     1e3 * stats_.prefetch_wait_s / (double)stats_.prefetch_waits, (long long)stats_.prefetched);
     if (cur_slot_ != 0 && cur_slot_ < (int)seq_host_.size()) {
         swap_seq(seq_host_[cur_slot_]);
         swap_seq(seq_host_[0]);
