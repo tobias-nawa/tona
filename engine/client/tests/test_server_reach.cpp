@@ -11,6 +11,7 @@
 #include "client/agents/agent_server.h"
 #include "client/commands/commands.h"
 #include "client/tests/client_testkit.h"
+#include "testing/free_port.h"
 #include "update/switch.h"
 
 using namespace tona::client;
@@ -51,17 +52,10 @@ private:
     int port_ = 0;
 };
 
-int free_port() {
-    httplib::Server probe;
-    const int port = probe.bind_to_any_port("127.0.0.1");
-    probe.stop();  // the destructor keeps the bound socket open: a port that "nobody listens on" would accept
-    return port;
-}
-
 double seconds_since(Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); }
 
 void test_nothing_listens_is_not_running() {
-    const int port = free_port();
+    const int port = tona::test::free_port();
     const auto t0 = Clock::now();
     const ServerView v = fetch_server_view("http://127.0.0.1:" + std::to_string(port));
     EXPECT(!v.up && !v.silent && v.error.empty());
@@ -100,7 +94,7 @@ void test_the_launcher_waits_for_a_busy_server() {
     SlowServer never(-1);
     std::ostringstream out2;
     EXPECT(!wait_while_busy(never.port(), "", 6, out2));
-    EXPECT(!wait_while_busy(free_port(), "", 6, out2));  // nothing listens: no wait
+    EXPECT(!wait_while_busy(tona::test::free_port(), "", 6, out2));  // nothing listens: no wait
 }
 
 void test_ocr_and_transcribe_say_busy_not_start() {
@@ -110,7 +104,7 @@ void test_ocr_and_transcribe_say_busy_not_start() {
     const auto res = cli.Get("/status");
     const std::string busy = no_answer_text(res, never.url(), 1);
     EXPECT(busy.contains("busy or loading") && !busy.contains("tona start"));
-    httplib::Client gone("http://127.0.0.1:" + std::to_string(free_port()));
+    httplib::Client gone("http://127.0.0.1:" + std::to_string(tona::test::free_port()));
     const auto refused = gone.Get("/status");
     EXPECT(no_answer_text(refused, "x", 1).contains("tona start"));
 }
@@ -120,7 +114,7 @@ void test_update_does_not_restart_a_busy_server() {
     // A listener that accepts and does not answer still holds the address, and a restart would cut its work
     EXPECT(tona::update::server_answers(never.url()));
     EXPECT(!tona::update::server_is_idle(never.url()));
-    const std::string gone = "http://127.0.0.1:" + std::to_string(free_port());
+    const std::string gone = "http://127.0.0.1:" + std::to_string(tona::test::free_port());
     EXPECT(!tona::update::server_answers(gone));
     EXPECT(tona::update::server_is_idle(gone));
 }
