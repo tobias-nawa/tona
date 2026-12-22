@@ -48,6 +48,7 @@ json run_query(const std::string& text, const std::vector<context::Message>& msg
                const std::vector<context::Section>& cand, const std::vector<std::vector<std::string>>& terms,
                const Opts& o, const context::TokenCounter& count) {
     std::vector<const std::vector<std::string>*> docs;
+    docs.reserve(terms.size());
     for (const auto& t : terms) docs.push_back(&t);
     const auto hits = context::recall_hits(docs, text, o.cover, o.min_terms, o.recall);
     const size_t budget = static_cast<size_t>(o.recall_frac * static_cast<double>(o.ctx));
@@ -96,7 +97,7 @@ std::vector<context::Message> read_messages(const json& cases, const std::string
 
 }  // namespace
 
-int main(int argc, char** argv) {
+int run(int argc, char** argv) {
     if (argc < 3) {
         std::fprintf(stderr, "Usage: tona-recall-probe CASES.json OUT.json [--cover X] [--min-terms N] ...\n");
         return 2;
@@ -112,6 +113,8 @@ int main(int argc, char** argv) {
     const auto count = replay::estimator(4.0);
     std::vector<uint64_t> hashes;
     std::vector<size_t> tokens;
+    hashes.reserve(msgs.size());
+    tokens.reserve(msgs.size());
     for (const auto& m : msgs) {
         hashes.push_back(context::hash_message(m));
         tokens.push_back(context::message_tokens(m, count));
@@ -120,6 +123,7 @@ int main(int argc, char** argv) {
     const size_t keep = sections.size() > o.tail ? sections.size() - o.tail : 0;
     sections.resize(keep);
     std::vector<std::vector<std::string>> terms;
+    terms.reserve(sections.size());
     for (const auto& s : sections) terms.push_back(context::section_terms(msgs, s.first, s.last, o.recall.words));
 
     json out = {{"sections", sections.size()}, {"queries", json::array()}};
@@ -132,4 +136,13 @@ int main(int argc, char** argv) {
     for (const auto& s : sections) out["section_list"].push_back({{"first", s.first}, {"last", s.last}});
     std::ofstream(argv[2]) << out.dump();
     return 0;
+}
+
+int main(int argc, char** argv) {
+    try {
+        return run(argc, argv);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "tona-recall-probe: %s\n", e.what());
+        return 1;
+    }
 }

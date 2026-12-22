@@ -154,6 +154,7 @@ std::vector<std::string> split_lines(std::string_view text) {
 namespace {
 
 // Function words of German requests. The umlauts are written as UTF-8 escapes, as the English-only gate asks.
+// clang-format off: one word per line keeps every line to one German word for the English-only gate
 constexpr std::string_view kGermanStop[] = {
     "der",
     "die",
@@ -197,7 +198,7 @@ constexpr std::string_view kGermanStop[] = {
     "was",
     "wer",
     "wann",
-    "f\xc3\xbcr",
+    "f\303\274r",
     "mit",
     "bei",
     "von",
@@ -207,8 +208,7 @@ constexpr std::string_view kGermanStop[] = {
     "aus",
     "nach",
     "vor",
-    "\xc3\xbc"
-    "ber",
+    "\303\274ber",
     "unter",
     "durch",
     "gegen",
@@ -234,6 +234,7 @@ constexpr std::string_view kGermanStop[] = {
     "alles",
     "sein",
 };
+// clang-format on
 
 bool is_german_stop_word(std::string_view w) {
     static const std::unordered_set<std::string_view> kSet(std::begin(kGermanStop), std::end(kGermanStop));
