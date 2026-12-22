@@ -13,6 +13,10 @@ add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/persist.cpp
     ${CMAKE_CURRENT_LIST_DIR}/session_budget.cpp
     ${CMAKE_CURRENT_LIST_DIR}/session.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/session_locate.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/session_archive.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/client_compact.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/ledger_guard.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tool_digest.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tool_mask.cpp
     ${CMAKE_CURRENT_LIST_DIR}/shape.cpp
@@ -43,6 +47,10 @@ tona_unit_test(lookback_ladder
 
 tona_unit_test(session_isolation
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_session_isolation.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})
+
+tona_unit_test(client_compact
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_compact.cpp
                LIBS tona_context ${TONA_THREAD_LIB})
 
 tona_unit_test(replay_v2

@@ -8,6 +8,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -15,7 +16,9 @@
 #include <string_view>
 #include <thread>
 
+#include "context/client_compact.h"
 #include "context/compactor.h"
+#include "context/ledger_guard.h"
 #include "server/api.h"
 #include "server/job.h"
 
@@ -29,12 +32,23 @@ enum class LookbackMode { Off, Auto, On };
 const char* lookback_mode_name(LookbackMode m);
 LookbackMode parse_lookback_mode(const char* raw);
 
+inline constexpr double kIdleDelayDerived = -1.0;
+inline constexpr double kIdleDelayMinS = 0.1;
+inline constexpr double kIdleDelayMaxS = 0.5;
+inline constexpr double kIdleDelayStartS = 0.25;
+inline constexpr double kIdleDelayGapShare = 0.2;
+inline constexpr size_t kIdleGapSamples = 8;
+
 struct ContextSettings {
     LookbackMode mode = LookbackMode::Auto;
     context::CompactParams params;
     size_t max_sessions = context::default_max_sessions();
     size_t step_tokens = 6000;
-    double idle_s = 5.0;
+    // Idle summaries start this long after the last request ended. Unset (negative), the delay is derived from the
+    // gaps between requests: 20% of their median, between 0.1 s and 0.5 s, 0.25 s until enough gaps are seen. A
+    // request cancels a running summary within one engine step, so a short delay costs little; TONA_LOOKBACK_IDLE_S
+    // sets a fixed delay.
+    double idle_s = kIdleDelayDerived;
     bool summaries = true;
     bool persist = true;
     std::string cache_dir;  // empty: default platform data dir (or TONA_LOOKBACK_CACHE_DIR)
@@ -98,13 +112,29 @@ public:
     static Request make_idle_request(std::vector<Message> msgs, int max_tokens);
 
     int64_t foreground_idle_ms() const;
+    // Milliseconds of quiet before an idle summary may start (fixed setting, or derived from recent request gaps)
+    int64_t idle_delay_ms() const;
     bool enabled() const { return set_.enabled(); }
     context::SessionStore& store() { return store_; }
     const context::SessionStore& store() const { return store_; }
     json status() const;
 
 private:
+    struct RewriteOutcome {
+        context::Ledger ledger;  // what the guard checks: session ledger plus the not yet extracted tail
+        bool rewritten = false;
+        bool replaced = false;  // the agent replaced its history with a summary
+        size_t head_last = 0;   // last message of the head (summary or Lookback's compacted head)
+    };
+
+    RewriteOutcome rewrite_history(Request& q, const context::SessionScope& scope, const context::CompactParams& params,
+                                   const context::TokenCounter& count, const context::ClientCompaction& cc);
+    void guard_summary_conversation(Request& q, size_t system_index, const context::SessionScope& scope,
+                                    const context::CompactParams& params, const context::TokenCounter& count);
+    void note_guard(const context::GuardResult& g);
+    json client_status() const;
     void leave_foreground();
+    void note_request_gap(std::chrono::steady_clock::time_point now);
     void loop();
     bool summarize_one();
     bool run_idle_job(ModelSlot& slot, std::vector<Message> msgs, int max_tokens, std::string& out);
@@ -123,10 +153,17 @@ private:
     std::atomic<int64_t> recalls_{0};
     std::atomic<int64_t> masked_tools_{0};
     std::atomic<int64_t> upgraded_summaries_{0};
+    std::atomic<int64_t> summary_requests_{0};  // agent compaction requests seen
+    std::atomic<int64_t> resumes_{0};           // first requests after an agent compaction
+    std::atomic<int64_t> side_requests_{0};     // helper requests kept out of the store
+    std::atomic<int64_t> guard_checked_{0};
+    std::atomic<int64_t> guard_missing_{0};
+    std::atomic<int64_t> guard_added_{0};
 
     mutable std::mutex fg_mu_;
     int active_fg_ = 0;
     std::chrono::steady_clock::time_point last_fg_end_ = std::chrono::steady_clock::now();
+    std::deque<int64_t> gaps_ms_;  // quiet time before each of the last requests (under fg_mu_)
 
     std::mutex bg_mu_;
     std::shared_ptr<Job> active_bg_job_;

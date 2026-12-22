@@ -1,0 +1,207 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// ContextHook::rewrite: Lookback's own compaction plus the handling of the agent's compaction (#1637): the request
+// that asks for a summary, the first request after it, and the helper requests that are no conversation.
+#include <algorithm>
+
+#include "base/env.h"
+#include "context/client_compact.h"
+#include "context/ledger_guard.h"
+#include "server/api_internal.h"
+#include "server/context/context_hook.h"
+#include "server/http_util.h"
+#include "server/request_options.h"
+#include "server/server_context.h"
+
+namespace tona::server {
+
+namespace {
+
+struct MultimodalView {
+    std::vector<Message> clean;
+    const std::vector<Message>* orig = nullptr;
+    bool active = false;
+    const std::vector<Message>& msgs() const { return active ? clean : *orig; }
+};
+
+// Unescapes literal "\x1f\x1f" -> "\x1f" and replaces active image marks with "[image]" for plain-text SessionStore.
+MultimodalView prepare_context_view(const Request& q) {
+    if (q.images.empty()) return {{}, &q.msgs, false};
+    std::vector<bool> used(std::min(q.images.size(), kMaxRequestImages), false);
+    MultimodalView mv{q.msgs, &q.msgs, true};
+    for (Message& m : mv.clean) {
+        if (m.content.contains('\x1f')) m.content = strip_image_marks(m.content, used, "[image]");
+    }
+    return mv;
+}
+
+size_t compaction_cut(const context::Snapshot& snap, const context::Compacted& c, const std::vector<Message>& clean) {
+    if (c.fresh) return c.frozen.cut;
+    if (snap.frozen.valid() && snap.frozen.cut <= clean.size()) return snap.frozen.cut;
+    if (!c.recalled.keys.empty()) return context::body_start(clean);
+    return 0;
+}
+
+// Restores multimodal marks on verbatim messages and escapes literal "\x1f" in synthetic or rewritten messages.
+void restore_multimodal_messages(const std::vector<Message>& orig, const MultimodalView& mv,
+                                 const context::Snapshot& snap, context::Compacted& c) {
+    if (!mv.active) return;
+    const size_t cut = std::min(compaction_cut(snap, c, mv.clean), mv.clean.size());
+    const size_t body = context::body_start(mv.clean);
+    const size_t tail_len = mv.clean.size() - cut;
+    const size_t tail_begin = c.msgs.size() >= tail_len ? c.msgs.size() - tail_len : c.msgs.size();
+    for (size_t i = 0; i < c.msgs.size(); i++) {
+        const size_t qi = i >= tail_begin ? cut + (i - tail_begin) : i;
+        const bool verbatim = (i >= tail_begin || i < body) && qi < orig.size() &&
+                              c.msgs[i].role == mv.clean[qi].role && c.msgs[i].content == mv.clean[qi].content;
+        c.msgs[i].content = verbatim ? orig[qi].content : escape_image_marks(c.msgs[i].content);
+    }
+}
+
+// All text of a separate summary conversation (pi, OpenCode): the serialized history sits in its user message
+std::string conversation_text(const std::vector<Message>& msgs) {
+    std::string text;
+    for (const auto& m : msgs) {
+        if (m.role != "system") text += m.content + "\n";
+    }
+    return text;
+}
+
+// Context size and output headroom of this request
+context::CompactParams request_params(context::CompactParams params, const ModelSlot& slot, const Request& q) {
+    if (slot.engine && slot.engine->max_ctx() > 0) params.n_ctx = static_cast<size_t>(slot.engine->max_ctx());
+    const bool deterministic = tona::env::flag("TONA_DETERMINISTIC");
+    params.reserved_output_tokens =
+        deterministic || params.n_ctx == 0
+            ? 0
+            : context::reserved_output_budget(q.thinking, q.think_budget, q.effort, q.max_tokens, params.n_ctx);
+    return params;
+}
+
+// The instruction of a compaction request, cut out of the history
+struct Instruction {
+    Message msg;
+    bool merged = false;  // it shared its user message with words of the user's own
+};
+
+Instruction take_instruction(Request& q, const context::ClientCompaction& cc) {
+    Instruction in;
+    Message& last = q.msgs.back();
+    in.msg = {"user", last.content.substr(cc.split), "", {}};
+    in.merged = !context::trim(std::string_view(last.content).substr(0, cc.split)).empty();
+    if (in.merged) {
+        last.content.resize(cc.split);
+    } else {
+        q.msgs.pop_back();
+    }
+    return in;
+}
+
+void restore_instruction(Request& q, Instruction in) { q.msgs.push_back(std::move(in.msg)); }
+
+// The chat templates take no two user messages in a row: the instruction goes back into the message it came from
+void merge_instruction(Request& q, bool merged) {
+    if (!merged || q.msgs.size() < 2 || q.msgs[q.msgs.size() - 2].role != "user") return;
+    q.msgs[q.msgs.size() - 2].content += "\n" + q.msgs.back().content;
+    q.msgs.pop_back();
+}
+
+}  // namespace
+
+// The OpenAI route's "no limit" value must stay the one the compactor ignores
+static_assert(kMaxTokensUnset == context::kMaxTokensUnset);
+
+void ContextHook::rewrite(const ModelSlot& slot, Request& q, const context::SessionScope& scope) {
+    if (!set_.enabled() || q.warm) return;
+    const context::ClientCompaction cc = context::detect_client_compaction(q.msgs);
+    if (cc.kind == context::CompactionKind::Side) {
+        side_requests_++;  // a helper request: no session, no ledger, no rewrite
+        return;
+    }
+    const context::CompactParams params = request_params(set_.params, slot, q);
+    if (params.n_ctx == 0) return;
+    const auto count = counter_of(slot);
+    if (cc.kind == context::CompactionKind::Request && cc.separate) {
+        summary_requests_++;
+        guard_summary_conversation(q, cc.index, scope, params, count);
+        return;
+    }
+    // The compaction request of an agent that asks inside the running conversation (Claude Code): its instruction text
+    // is not the user's, so Lookback never observes it; the ledger is added to it after the rewrite.
+    const bool asks = cc.kind == context::CompactionKind::Request && !q.msgs.empty();
+    Instruction instruction;
+    if (asks) {
+        summary_requests_++;
+        instruction = take_instruction(q, cc);
+    }
+    const RewriteOutcome out = rewrite_history(q, scope, params, count, cc);
+    const size_t budget = context::guard_budget_tokens(context::effective_ctx(params));
+    if (asks) {
+        const bool merged = instruction.merged;
+        restore_instruction(q, std::move(instruction));
+        note_guard(context::guard_instruction(out.ledger, q.msgs, q.msgs.size() - 1, budget, count));
+        merge_instruction(q, merged);
+    } else if (out.rewritten || out.replaced) {
+        if (out.replaced) resumes_++;
+        note_guard(context::guard_head(out.ledger, q.msgs, out.head_last, budget, count));
+    }
+}
+
+void ContextHook::note_guard(const context::GuardResult& g) {
+    guard_checked_ += static_cast<int64_t>(g.checked);
+    guard_missing_ += static_cast<int64_t>(g.missing);
+    guard_added_ += static_cast<int64_t>(g.added);
+}
+
+// Pi and OpenCode summarize in a conversation of their own. It never enters the store (it would evict or pollute the
+// real session); the ledger of the session it belongs to is added to its system prompt.
+void ContextHook::guard_summary_conversation(Request& q, size_t system_index, const context::SessionScope& scope,
+                                             const context::CompactParams& params, const context::TokenCounter& count) {
+    const std::string text = conversation_text(q.msgs);
+    const auto ledger = store_.ledger_for_conversation(scope, text);
+    if (!ledger) return;
+    const context::GuardResult g =
+        context::guard_missing(*ledger, context::normalize_for_match(text),
+                               context::guard_budget_tokens(context::effective_ctx(params)), count);
+    note_guard(g);
+    if (!g.block.empty() && system_index < q.msgs.size()) q.msgs[system_index].content += "\n\n" + g.block;
+}
+
+ContextHook::RewriteOutcome ContextHook::rewrite_history(Request& q, const context::SessionScope& scope,
+                                                         const context::CompactParams& params,
+                                                         const context::TokenCounter& count,
+                                                         const context::ClientCompaction& cc) {
+    RewriteOutcome out;
+    const MultimodalView mv = prepare_context_view(q);
+    const std::vector<Message>& view = mv.msgs();
+    const size_t overhead = count(q.tools.dump(-1, ' ', false, json::error_handler_t::replace)) + 64;
+    const context::Snapshot snap = store_.observe(view, count, scope);
+    out.ledger = context::guard_ledger(snap, view);
+    out.replaced = snap.history_replaced || snap.client_resume;
+    out.head_last = cc.kind == context::CompactionKind::Resume ? cc.index + cc.span - 1 : context::body_start(view);
+    context::Compacted c = context::compact(snap, view, overhead, params, count);
+    if (c.recall_changed && !c.fresh &&
+        store_.set_recalled(snap.id, c.recalled, snap.hashes.size(),
+                            context::prefix_hash(snap.hashes, snap.hashes.size()))) {
+        recalls_++;
+    }
+    store_.set_shape(snap.id, c.shape);
+    if (c.fresh) {
+        store_.set_frozen(snap.id, c.frozen);
+        compactions_++;
+        digests_ += static_cast<int64_t>(c.digests);
+        fprintf(stderr, "%s Lookback v2 compacted: %zu old sections, %zu kept, prompt ~%zu tokens\n", hms().c_str(),
+                c.sections_old, c.sections_kept, c.prompt_tokens);
+    }
+    if (c.masked_tools > 0) masked_tools_ += static_cast<int64_t>(c.masked_tools);
+    q.ckpt_msg = c.checkpoint_msg;
+    if (!c.rewritten) return out;
+    restore_multimodal_messages(q.msgs, mv, snap, c);
+    rewritten_++;
+    q.msgs = std::move(c.msgs);
+    out.rewritten = true;
+    out.head_last = context::body_start(q.msgs);
+    return out;
+}
+
+}  // namespace tona::server
