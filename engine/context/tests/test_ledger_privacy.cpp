@@ -152,17 +152,18 @@ void test_forget_scrubs_summaries() {
 // chunk that holds the sentence.
 void test_chunked_summary_keeps_finished_chunks() {
     std::vector<Message> sec;
+    sec.reserve(6);
     for (int i = 0; i < 6; i++) sec.push_back({"user", std::string(400, 'x'), "", {}});
     const auto whole = section_chunks(sec, 0, rough_tokens);
     CHECK(whole.size() == 1 && whole[0] == std::make_pair(size_t{0}, size_t{6}));
     const auto parts = section_chunks(sec, 250, rough_tokens);  // a message is about 106 tokens
     CHECK(parts.size() == 3);
-    size_t next = 0;
+    size_t at = 0;
     for (const auto& [first, last] : parts) {
-        CHECK(first == next && last > first);
-        next = last;
+        CHECK(first == at && last > first);
+        at = last;
     }
-    CHECK(next == sec.size());
+    CHECK(at == sec.size());
 
     TempDir tmp("chunks");
     auto persist = std::make_shared<PersistStore>(PersistConfig{true, tmp.path});
@@ -173,8 +174,12 @@ void test_chunked_summary_keeps_finished_chunks() {
         msgs.push_back({"assistant", "Answer " + std::to_string(i) + " " + std::string(300, 'a'), "", {}});
     }
     (void)store.observe(msgs, rough_tokens);
-    const auto work = store.next_work();
-    CHECK(work.has_value());
+    const auto next = store.next_work();
+    if (!next) {
+        CHECK(false);
+        return;
+    }
+    const auto& work = next;
     const std::string d1 =
         R"({"add":[{"kind":"fact","text":"Chunk one fact retry_limit_41"}],"section_summary":"One."})";
     const std::string d2 = std::string(R"({"add":[{"kind":"fact","text":"Chunk two fact )") + kSentence +
