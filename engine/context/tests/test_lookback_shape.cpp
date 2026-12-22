@@ -106,12 +106,32 @@ void test_head_changes_only_at_batches() {
                 report(a == Agent::Claude ? "claude-turns" : "pi-turns", sh, r);
                 CHECK(r.prefix_violations == 0);
                 CHECK(r.recall_alone == 0);
+                CHECK(r.stray_changes == 0);
                 CHECK(r.after_fresh == 0);  // a compaction brings its recall with it: one change, not two
                 CHECK(r.prefix_changes <= r.batches + r.compactions);
                 CHECK(r.batches > 0);
                 if (ctx >= 92901)
                     CHECK(r.min_batch_gap > sh.turn_len);  // small windows must batch at every other request
             }
+        }
+    }
+}
+
+// The client names its own limit below the window, so a batch that only that limit asks for may be declined (it does
+// not pay for itself). A recalled block must not be taken then: the prompt would change without a batch behind it.
+void test_declined_batch_keeps_the_recall() {
+    for (const Agent a : {Agent::Claude, Agent::Pi}) {
+        for (const double share : {0.45, 0.6, 0.75}) {
+            Shape sh = shape_for(a, 92901);
+            sh.min_requests = 120;
+            sh.recall_questions = true;
+            sh.tool_hi = 8000;
+            sh.client_limit = static_cast<size_t>(share * 92901);
+            const Result r = run(sh);
+            report(a == Agent::Claude ? "claude-limit" : "pi-limit", sh, r);
+            CHECK(r.stray_changes == 0);
+            CHECK(r.recall_alone == 0);
+            CHECK(r.prefix_violations == 0);
         }
     }
 }
@@ -389,6 +409,7 @@ int main() {
         test_trigger_is_derived();
         test_ledger_changes_keep_the_prefix();
         test_head_changes_only_at_batches();
+        test_declined_batch_keeps_the_recall();
         test_client_limit_is_learned();
         test_hold_keeps_the_prefix();
         std::puts("test_lookback_shape: all checks passed");

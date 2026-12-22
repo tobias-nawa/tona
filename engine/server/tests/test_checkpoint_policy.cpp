@@ -52,6 +52,10 @@ void expect_ratios(const CheckpointThresholds& t) {
     EXPECT(t.last_msg_min == 4 * t.tail_min);
     EXPECT(t.tail_max == 8 * t.tail_min);
     EXPECT(t.stash_min == std::min(CheckpointPolicy::kDefaultStashMin, t.tail_min));
+    // A prompt that starts cold ends its fixed head at the last message: that head is worth a fork's break-even, not
+    // the speculative one of a message in the middle of a conversation
+    EXPECT(t.last_msg_floor(true) == t.fork_min);
+    EXPECT(t.last_msg_floor(false) == t.last_msg_min);
 }
 
 void test_cold_start_and_deterministic() {

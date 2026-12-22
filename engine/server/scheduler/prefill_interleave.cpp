@@ -107,7 +107,7 @@ PrefillSession Generator::begin_prefill(const std::vector<int32_t>& prompt, cons
         CkKind kind;
     };
     std::array<Ck, 4> cks{{{plan.fork, th.fork_min, CkKind::fork},
-                           {last_message_start(prompt, from), th.last_msg_min, CkKind::fork},
+                           {last_message_start(prompt, from), th.last_msg_floor(from == 0), CkKind::fork},
                            {plan.hint, th.tail_min, CkKind::hint},
                            {plan.tail, th.tail_min, CkKind::tail}}};
     std::sort(cks.begin(), cks.end(), [](const Ck& a, const Ck& b) { return a.at < b.at; });
