@@ -13,10 +13,12 @@
 #include <cstddef>
 #include <cstdint>
 
-#if defined(__HIP__) || defined(__HIPCC__) || defined(__CUDACC__)
+#if defined(__HIPCC__) || defined(__CUDACC__)
 #define TONA_KV8_FN __host__ __device__ inline
+#define TONA_KV8_CONSTEXPR __host__ __device__ constexpr  // nvcc takes a constexpr function as host-only otherwise
 #else
 #define TONA_KV8_FN inline
+#define TONA_KV8_CONSTEXPR constexpr
 #endif
 
 namespace tona::kv8 {
@@ -25,26 +27,30 @@ constexpr int kGroup = 32;  // values per scale
 constexpr int kLevels = 127;
 
 // Bytes of one scale-less int8 vector (K or V of one head) and the number of scales it has
-constexpr int scales_per_vec(int hd) { return hd / kGroup; }
+TONA_KV8_CONSTEXPR int scales_per_vec(int hd) { return hd / kGroup; }
 
 // Row bytes of one position of one slot: int8 K and V of every head, then the f32 scales
-constexpr int64_t row_bytes(int nkv, int hd) {
+TONA_KV8_CONSTEXPR int64_t row_bytes(int nkv, int hd) {
     return (int64_t)nkv * 2 * hd + (int64_t)nkv * 2 * scales_per_vec(hd) * (int64_t)sizeof(float);
 }
 // The f16 row of the same slot, for the size comparison and the planner
-constexpr int64_t f16_row_bytes(int nkv, int hd) { return (int64_t)nkv * 2 * hd * 2; }
+TONA_KV8_CONSTEXPR int64_t f16_row_bytes(int nkv, int hd) { return (int64_t)nkv * 2 * hd * 2; }
 
 // Offsets in a row
-constexpr int64_t vec_offset(int hd, int head, bool is_v) { return (int64_t)head * 2 * hd + (is_v ? hd : 0); }
-constexpr int64_t scale_offset(int nkv, int hd, int head, bool is_v) {
+TONA_KV8_CONSTEXPR int64_t vec_offset(int hd, int head, bool is_v) { return (int64_t)head * 2 * hd + (is_v ? hd : 0); }
+TONA_KV8_CONSTEXPR int64_t scale_offset(int nkv, int hd, int head, bool is_v) {
     return (int64_t)nkv * 2 * hd + ((int64_t)head * 2 + (is_v ? 1 : 0)) * scales_per_vec(hd) * (int64_t)sizeof(float);
 }
 
 TONA_KV8_FN float scale_of(float max_abs) { return max_abs > 0.0f ? max_abs / (float)kLevels : 1.0f; }
 
-// rintf rounds to nearest even in the default mode on the host and on the device (v_rndne_f32), the rule of
-// quantize_q8_warp, so a tie lands on the same integer everywhere
-TONA_KV8_FN int8_t quantize(float x, float scale) { return (int8_t)(int)rintf(x / scale); }
+TONA_KV8_FN int8_t quantize(float x, float scale) {
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
+    return (int8_t)__float2int_rn(x / scale);  // the device intrinsic; the host pass below rounds the same way
+#else
+    return (int8_t)std::nearbyint(x / scale);
+#endif
+}
 
 TONA_KV8_FN float dequantize(int8_t q, float scale) { return (float)q * scale; }
 

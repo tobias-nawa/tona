@@ -72,8 +72,15 @@ __device__ inline void ik_tc_load_kv(const IkAttnArgs& a, const uint16_t* cache,
     asm volatile("cp.async.commit_group;\n");
 }
 
-// The same tile from the int8 cache (kv_int8.h): eight values of one key are dequantized to F16 and stored in the
-// swizzled place. A plain store, not cp.async: the wait and the barrier after it make the tile visible the same way.
+// The same tile from the int8 cache (kv_int8.h). Layout reasoning: the tile is read by ldmatrix, which expects row r of
+// the 128 dims at tc_swz128(r, c8) = r * 128 + (c8 ^ ((r & 7) * 8)): the 16 byte chunk c8 / 8 of a row moves to chunk
+// (c8 / 8) ^ (r & 7), so that the eight rows of an ldmatrix phase fall into eight different bank groups. The F16 loader
+// writes every chunk there with cp.async. This loader fills the same chunk, eight consecutive dims of one key, from
+// int8 values that are dequantized to F16 first, and uses the same function for the address, so the two caches give
+// byte-identical tiles; the order of the 8 values inside the chunk is the order of the dims (ik_kv8_load4 at c8 and
+// c8 + 4). test_cuda_ik_tile checks this with a distinct value for every key and dim.
+// Eight values of one key are dequantized to F16 and stored in the swizzled place. A plain store, not cp.async: the
+// wait and the barrier after it make the tile visible the same way.
 __device__ inline void ik_tc_load_kv8(const IkAttnArgs& a, bool is_v, int64_t kv_base, int cnt, int kvh, __half* tile) {
     for (int idx = threadIdx.x; idx < kIkTcKeys * 16; idx += blockDim.x) {
         const int r = idx >> 4, c8 = (idx & 15) << 3;
