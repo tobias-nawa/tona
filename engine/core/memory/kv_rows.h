@@ -125,7 +125,7 @@ constexpr BackendRow cuda_family(const Layout& l, bool mtp, int agents = kMaxAge
 // Metal: Qwen4 and the Coder add the raw f32 indexer key (512 bytes per layer, qwen4exp/seq.mm); the MTP layer there is
 // the same (the Ornith one is assumed equal: not read to the line)
 constexpr BackendRow metal_family(const Layout& l, int indexer_bytes, bool mtp) {
-    return {row_of(l, kOrnithFamilyMetal) + l.layers * indexer_bytes,
+    return {row_of(l, kOrnithFamilyMetal) + int64_t{l.layers} * indexer_bytes,
             mtp ? layer_of(l, kOrnithFamilyMetal) + indexer_bytes : 0,
             Placement::Unified,
             0.0,

@@ -55,30 +55,28 @@ bool in_vram(const std::string& backend, const std::string& model) {
 
 bool plan_in_range(int ctx) { return ctx >= 4096 && ctx <= 262144; }
 
+// One setup of the matrix: the plan is in range, a further agent keeps what a coding agent needs, the engine starts
+// with the dense weights and the cache in the card and the experts keep their minimum slots
+void check_one_setup(const char* backend, const std::string& model, double card, double ram, int want) {
+    const in::ModelMemoryProfile& mem = in::model_memory_of(model);
+    in::Settings s = settings(backend, model, card, ram, want);
+    s.seqs = in::fit_agents(backend, s, want);
+    s.ctx = in::plan_kv_context(backend, s);
+    EXPECT(s.seqs >= 1 && s.seqs <= std::min(want, in::kv_max_agents(backend, model)));
+    EXPECT(plan_in_range(s.ctx));
+    if (in_vram(backend, model) && s.seqs > 1) EXPECT(in::kv_expected_ctx(backend, s) >= in::kAgentContextMin);
+    if (!in_vram(backend, model) || s.vram_gb < mem.vram_min_gb(1) + 0.5) return;
+    EXPECT(expert_room_gb(s) >= mem.min_slots * mem.vram_slot_gb - 1e-9);
+    // a recommended context is the floor or more whenever the card can hold it for one agent
+    if (s.seqs == 1 && s.vram_gb - mem.vram_min_gb(1) >= 0.5) EXPECT(s.ctx >= 4096);
+}
+
 void test_plan_fits_and_leaves_the_experts_their_slots() {
-    for (const kv::Model& m : kv::kModels) {
-        const std::string model(m.id);
-        const in::ModelMemoryProfile& mem = in::model_memory_of(model);
+    for (const kv::Model& m : kv::kModels)
         for (const char* backend : {"hip", "cuda"})
             for (double card : {8.0, 12.0, 16.0, 24.0, 32.0})
                 for (double ram : {16.0, 32.0, 64.0})
-                    for (int want = 1; want <= 4; want++) {
-                        in::Settings s = settings(backend, model, card, ram, want);
-                        s.seqs = in::fit_agents(backend, s, want);
-                        s.ctx = in::plan_kv_context(backend, s);
-                        EXPECT(s.seqs >= 1 && s.seqs <= std::min(want, in::kv_max_agents(backend, model)));
-                        EXPECT(plan_in_range(s.ctx));
-                        // a further agent only where every agent keeps what a coding agent needs
-                        if (in_vram(backend, model) && s.seqs > 1)
-                            EXPECT(in::kv_expected_ctx(backend, s) >= in::kAgentContextMin);
-                        const bool capable = s.vram_gb >= mem.vram_min_gb(1) + 0.5;
-                        if (!in_vram(backend, model) || !capable) continue;
-                        // the engine starts: the dense weights and the cache fit, the experts keep their minimum
-                        EXPECT(expert_room_gb(s) >= mem.min_slots * mem.vram_slot_gb - 1e-9);
-                        // a recommended context is the floor or more whenever the card can hold it for one agent
-                        if (s.seqs == 1 && s.vram_gb - mem.vram_min_gb(1) >= 0.5) EXPECT(s.ctx >= 4096);
-                    }
-    }
+                    for (int want = 1; want <= 4; want++) check_one_setup(backend, std::string(m.id), card, ram, want);
 }
 
 void test_plan_is_monotonic() {
@@ -186,8 +184,7 @@ void test_agents_against_context() {
     in::Settings one = settings("cuda", "ornith-1.5-35b-a3b", 16, 64, 1);
     one.ctx = in::plan_kv_context("cuda", one);
     bool says_cost = false;
-    for (const in::Note& n : in::kv_context_notes("cuda", one))
-        says_cost |= n.text.find("each get about") != std::string::npos;
+    for (const in::Note& n : in::kv_context_notes("cuda", one)) says_cost |= n.text.contains("each get about");
     EXPECT(says_cost);
 }
 
