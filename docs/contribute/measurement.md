@@ -146,6 +146,27 @@ Run it on the backend's own hardware and its recommended model (`--model`). If B
 `engine/server/warm_up_text.cpp`, and a model of the backend alone can instead return true from
 `Backend::needs_warm_up()`. If the arms are equal, record that in the measurement file and leave the list as it is.
 
+## Document reading on arm64 (NEON GEMM)
+
+MinerU's vision encoder and the CPU audio models run `gemm_f16_blocked` / `gemm_f32_blocked`. On arm64 they use the NEON
+kernels in `engine/cpu/ops/gemm_neon.cpp`, which keep the summation order of the AVX2 and AVX-512 kernels. Metal does
+not serve these models, so a Mac reads documents on the CPU. Bit identity first, then speed, on the Mac:
+
+```sh
+ctest --test-dir work/build/engine -R "gemm_neon|gemm_dot|audio_ops" --output-on-failure
+```
+
+Speed is seconds per page of one run of `bench/ocr/run.py` over the same page set, before (a build of `main`) and after
+(this branch), 3 runs each, alternating, with the machine quiet (`tools/quiet_check.py` before and after). Prefill and
+decode rates do not apply: the unit is wall seconds per page, split into vision encoder and text decode if the run
+prints them.
+
+| Criterion | Rule |
+|---|---|
+| Pass | transcripts byte-identical between the builds, and seconds per page lower by more than the spread of the 3 runs |
+| Expected | ceiling about 0.8 TFLOPS fp32 NEON on 8 performance cores of an M1 Max (Firestorm core about 102 GFLOPS); the scalar path is far below it, so several times faster is plausible and unmeasured |
+| Drop | any transcript differs (bit identity broken), or no gain beyond the spread after the cause is measured (tile sizes `kMr`, `kNr`, `kBlockBytes`) |
+
 ## Before a gain is dropped
 
 A change that measured any gain (or a gain on some widths, workloads or rates and none on others) is dropped only after

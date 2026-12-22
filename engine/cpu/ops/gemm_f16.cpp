@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "cpu/ops/gemm_neon.h"
 #include "cpu/team_pool.h"
 #include "gguf/quant.h"
 
@@ -207,6 +208,10 @@ void run_f32_tile(const GemmF32Args& args, int64_t n0, int64_t nr) {
 void gemm_f16(const GemmF16Args& args) {
     if (!args.a || !args.w || !args.out) throw std::invalid_argument("gemm_f16: null pointer");
     if (args.m == 0 || args.n == 0) return;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    detail::gemm_neon_f16(args);
+    return;
+#endif
     const int64_t n_tiles = (args.n + kTileN - 1) / kTileN;
     const int64_t work = args.m * args.k * args.n;
     const int nt = (args.n_threads > 1 && work >= 131072 && n_tiles > 1)
@@ -230,6 +235,10 @@ void gemm_f16(const GemmF16Args& args) {
 void gemm_f32(const GemmF32Args& args) {
     if (!args.a || !args.w || !args.out) throw std::invalid_argument("gemm_f32: null pointer");
     if (args.m == 0 || args.n == 0) return;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    detail::gemm_neon_f32(args);
+    return;
+#endif
     const int64_t n_tiles = (args.n + kTileN - 1) / kTileN;
     const int64_t work = args.m * args.k * args.n;
     const int nt = (args.n_threads > 1 && work >= 131072 && n_tiles > 1)
