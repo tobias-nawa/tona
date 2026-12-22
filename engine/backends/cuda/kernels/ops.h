@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include "backends/cuda/kernels/dequant_elem.h"
+#include "backends/cuda/kernels/kv_split.h"
 
 namespace tona::cuda::kern {
 
@@ -153,7 +154,7 @@ struct AttnPrepArgs {
     const StepParams* step;
     float* q_out;
     float* gate_out;
-    __half* kv_k;  // [max_ctx, n_kv, head_dim]
+    __half* kv_k;  // [max_ctx, n_kv, head_dim]; with kv_k_cold: the cells below kv_hot
     __half* kv_v;  // [max_ctx, n_kv, head_dim]
     int n_head;
     int n_kv;
@@ -161,6 +162,9 @@ struct AttnPrepArgs {
     int rope_dims;
     float mscale;
     float eps;
+    __half* kv_k_cold = nullptr;  // cells from kv_hot on, in mapped pinned host memory (kv_split.h)
+    __half* kv_v_cold = nullptr;
+    int64_t kv_hot = kKvAllHot;
 };
 
 __device__ __forceinline__ void apply_head_norm_rope(const AttnPrepArgs& a, const float* in, const float* w, float* s_x,
@@ -223,10 +227,12 @@ static __global__ void k_attn_prep_kv(AttnPrepArgs a) {
     const float* vsrc = a.v_in + (static_cast<int64_t>(b) * a.n_kv + kvh) * hd;
     __shared__ float s_x[256];
     apply_head_norm_rope(a, ksrc, a.k_norm, s_x, pos);
-    const int64_t dst_off = (static_cast<int64_t>(pos) * a.n_kv + kvh) * hd;
+    const int64_t cell_elems = static_cast<int64_t>(a.n_kv) * hd;
+    __half* kdst = kv_cell_ptr(a.kv_k, a.kv_k_cold, a.kv_hot, pos, cell_elems) + kvh * hd;
+    __half* vdst = kv_cell_ptr(a.kv_v, a.kv_v_cold, a.kv_hot, pos, cell_elems) + kvh * hd;
     for (int i = tid; i < hd; i += blockDim.x) {
-        a.kv_k[dst_off + i] = __float2half(s_x[i]);
-        a.kv_v[dst_off + i] = __float2half(vsrc[i]);
+        kdst[i] = __float2half(s_x[i]);
+        vdst[i] = __float2half(vsrc[i]);
     }
 }
 

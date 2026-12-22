@@ -25,9 +25,14 @@ struct SeqState {
     Recurrent live;
     Recurrent backup;
     Recurrent saved;
-    std::vector<DevBuf> kv_k;  // per attention layer: [kv_cap, n_head_kv, head_dim] F16
+    std::vector<DevBuf> kv_k;  // per attention layer: [min(kv_cap, kv_hot), n_head_kv, head_dim] F16
     std::vector<DevBuf> kv_v;
-    int64_t kv_cap = 0;  // currently allocated KV cells (grows geometrically up to max_ctx)
+    // The cells from kv_hot on, per attention layer, in mapped pinned host memory that the kernels read in place
+    // (kv_plan.h); empty when the whole cache sits in VRAM
+    std::vector<PinnedBuf> kv_k_cold;
+    std::vector<PinnedBuf> kv_v_cold;
+    int64_t kv_hot = INT64_MAX;
+    int64_t kv_cap = 0;  // currently usable KV cells (grows geometrically up to max_ctx; the VRAM part stops at kv_hot)
     int64_t pos = 0;
     std::vector<int32_t> tokens;
     bool has_saved = false;
@@ -36,6 +41,25 @@ struct SeqState {
     int pending_nb = 0;
     int32_t pending_tokens[backend::BMAX] = {};
 };
+
+// The cold part of layer i as the kernels take it: null when the cache sits whole in VRAM
+inline __half* kv_cold_k(const SeqState& s, uint32_t i) {
+    return s.kv_k_cold.empty() ? nullptr : s.kv_k_cold[i].dev_as<__half>();
+}
+inline __half* kv_cold_v(const SeqState& s, uint32_t i) {
+    return s.kv_v_cold.empty() ? nullptr : s.kv_v_cold[i].dev_as<__half>();
+}
+// Sets the cold part and the split point of layer i in the argument struct of an attention kernel
+template <typename... Args>
+void bind_kv_cold(const SeqState& s, uint32_t i, Args&... args) {
+    ((args.kv_k_cold = kv_cold_k(s, i), args.kv_v_cold = kv_cold_v(s, i),
+      args.kv_hot = s.kv_k_cold.empty() ? INT64_MAX : s.kv_hot),
+     ...);
+}
+// Bytes of the cache in VRAM
+inline size_t seq_kv_vram_bytes(const SeqState& s, const SeqLayout& l) {
+    return static_cast<size_t>(std::min(s.kv_cap, s.kv_hot)) * l.kv_row();
+}
 
 struct Scratch {
     DevBuf step, nan_rows;

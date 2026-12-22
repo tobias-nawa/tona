@@ -14,9 +14,11 @@
 
 namespace tona::cuda {
 
-Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int seqs,
-               bool enable_mtp)
-    : dev_(dev), w_(w), h_(m.hp()), layout_(compute_seq_layout(h_)), max_ctx_(max_ctx) {
+Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m, const RunnerLimits& lim)
+    : dev_(dev), w_(w), h_(m.hp()), layout_(compute_seq_layout(h_)), max_ctx_(lim.max_ctx) {
+    const int seqs = lim.seqs;
+    const bool enable_mtp = lim.enable_mtp;
+    layout_.kv_hot = lim.kv_hot;
     q35_check_shapes(h_);
     kern::upload_quant_tables();
     use_graphs_ = (env::integer("TONA_CUDA_GRAPH", 1) != 0);

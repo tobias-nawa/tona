@@ -74,15 +74,16 @@ __device__ __forceinline__ void tc_load_q_tile(const AttnPrefillArgs& a, int q_b
     }
 }
 
-__device__ __forceinline__ void tc_load_kv_tile(const __half* kv, int kv_base, int cnt, int n_kv, int kvh,
+__device__ __forceinline__ void tc_load_kv_tile(const KvView& kv, int kv_base, int cnt, int n_kv, int kvh,
                                                 __half* s_kv) {
     for (int idx = threadIdx.x; idx < 32 * 32; idx += 128) {
         const int r = idx >> 5;
         const int c8 = (idx & 31) << 3;
         uint4 v{0, 0, 0, 0};
         if (r < cnt) {
-            const int64_t off = (static_cast<int64_t>(kv_base + r) * n_kv + kvh) * 256 + c8;
-            v = *reinterpret_cast<const uint4*>(kv + off);
+            const __half* row =
+                kv_cell_ptr(kv.hot, kv.cold, kv.hot_cells, kv_base + r, static_cast<int64_t>(n_kv) * 256);
+            v = *reinterpret_cast<const uint4*>(row + kvh * 256 + c8);
         }
         *reinterpret_cast<uint4*>(&s_kv[tc_swz(r, c8)]) = v;
     }
@@ -260,12 +261,12 @@ static __global__ void __launch_bounds__(128, 2) k_gqa_prefill_tc_256(AttnPrefil
 
     for (int kv_base = 0; kv_base < kv_end; kv_base += 32) {
         const int cnt = min(32, kv_end - kv_base);
-        tc_load_kv_tile(a.kv_k, kv_base, cnt, a.n_kv, kvh, s_kv);
+        tc_load_kv_tile({a.kv_k, a.kv_k_cold, a.kv_hot}, kv_base, cnt, a.n_kv, kvh, s_kv);
         __syncthreads();
         float s[4][4];
         tc_qk_gemm(s_q, s_kv, warp, lane, s);
         __syncthreads();
-        tc_load_kv_tile(a.kv_v, kv_base, cnt, a.n_kv, kvh, s_kv);
+        tc_load_kv_tile({a.kv_v, a.kv_v_cold, a.kv_hot}, kv_base, cnt, a.n_kv, kvh, s_kv);
         if (kv_base + 31 > full_end) tc_apply_causal(s, qpos0, kv_base, tid);
         uint32_t p_frag[2][4];
         tc_softmax_pack(s, m_max, l_sum, o, p_frag);

@@ -289,6 +289,7 @@ void PrefillEngine::run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx,
                           static_cast<int>(h_.rope_dims),
                           w_.rope_mscale(),
                           h_.rms_eps};
+    bind_kv_cold(seq, attn_idx, pa);
     kern::k_attn_prep_q<<<dim3(nh, n_tok), 256, 0, st>>>(pa);
     kern::k_attn_prep_kv<<<dim3(nkv, n_tok), 256, 0, st>>>(pa);
 
@@ -303,6 +304,7 @@ void PrefillEngine::run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx,
                                   hd,
                                   static_cast<int>(pos0),
                                   n_tok};
+        bind_kv_cold(seq, attn_idx, afa);
         if (flash_tc_) {
             kern::launch_gqa_prefill_tc_256(afa, st);
         } else {
@@ -320,6 +322,7 @@ void PrefillEngine::run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx,
                                 nkv,
                                 hd,
                                 n_tok};
+        bind_kv_cold(seq, attn_idx, da);
         kern::k_gqa_gen<<<dim3(nh, n_tok), 32, 0, st>>>(da);
     }
 

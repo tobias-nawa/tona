@@ -21,4 +21,11 @@ __host__ __device__ __forceinline__ T* kv_cell_ptr(T* hot_base, T* cold_base, in
     return cell < hot_cells ? hot_base + cell * cell_elems : cold_base + (cell - hot_cells) * cell_elems;
 }
 
+// Read side of one K or V tensor: the two parts and the split point
+struct KvView {
+    const __half* hot;
+    const __half* cold;
+    int64_t hot_cells;
+};
+
 }  // namespace tona::cuda::kern
