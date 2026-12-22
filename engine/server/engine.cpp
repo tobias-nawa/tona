@@ -405,10 +405,7 @@ bool Engine::prefill_job(Job& j, const std::vector<int>& busy) {
             j.info = prefill_with_images(j);
             return true;
         } catch (const std::exception& e) {
-            fprintf(stderr, "%s Request failed: %s\n", hms().c_str(), e.what());
-            if (guard.slot >= 0) gen_.recover();
-            if (j.attempt == 0 && !j.cancel) continue;
-            j.error = e.what(), close(j);
+            if (prefill_failed(j, e, guard.slot >= 0)) continue;
             return false;
         }
     }

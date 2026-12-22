@@ -14,6 +14,17 @@
 
 namespace tona::server {
 
+// A prefill that threw: true means try once more from scratch. A request stopped on purpose (the client went away, a
+// foreground request took over from idle work) closes as "cancelled" without a log line: nothing failed.
+bool Engine::prefill_failed(Job& j, const std::exception& e, bool had_slot) {
+    const bool stopped = dynamic_cast<const backend::PrefillAborted*>(&e) != nullptr;
+    if (!stopped) fprintf(stderr, "%s Request failed: %s\n", hms().c_str(), e.what());
+    if (had_slot) gen_.recover();
+    if (!stopped && j.attempt == 0 && !j.cancel) return true;
+    j.error = stopped ? "cancelled" : e.what(), close(j);
+    return false;
+}
+
 namespace {
 
 json status_entry(const Job& j, double now, int64_t prefill_done, int64_t prefill_total) {
