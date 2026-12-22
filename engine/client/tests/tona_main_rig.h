@@ -26,6 +26,7 @@
 #include "core/hw.h"
 #include "core/module.h"
 #include "core/release_steps.h"
+#include "testing/free_port.h"
 #include "update/fsutil.h"
 #include "update/manifest.h"
 
@@ -36,15 +37,7 @@ namespace fs = std::filesystem;
 // A port nobody listens on, taken once per process: other test runs on the machine (another checkout, a parallel
 // ctest) use the same program and a fixed port made the stub of one answer for the "server is down" cases of another
 inline int test_port() {
-    static const int port = [] {
-        httplib::Server probe;
-        const int free_port = probe.bind_to_any_port("127.0.0.1");
-        // The bound socket is released here: httplib sets SO_REUSEPORT, so a socket that stayed open (the destructor
-        // does not close it) shares the port with the stub that listens there later, and the kernel hands about half
-        // of the connections to a socket that never accepts them
-        probe.stop();
-        return free_port;
-    }();
+    static const int port = [] { return tona::test::free_port(); }();
     return port;
 }
 inline std::string g_tona;  // the built program, first argument of this test
