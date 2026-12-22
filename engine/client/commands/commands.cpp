@@ -39,14 +39,14 @@ std::string busy_message(int waited_s) {
 
 ServerView fetch_server_view(const std::string& url, const std::string& api_key, int read_s) {
     httplib::Client c(url);
-    c.set_connection_timeout(1, 0);
+    c.set_connection_timeout(0, kConnectTimeoutMs * 1000);
     c.set_read_timeout(read_s, 0);
     httplib::Headers headers;
     if (!api_key.empty()) headers.emplace("Authorization", "Bearer " + api_key);
     auto res = c.Get("/status", headers);
     if (!res) {
-        // Nothing listens: Linux refuses at once, Windows lets the loopback connect time out after a second. Either is
-        // "not running", which the state line says; an error line next to it only confuses.
+        // Nothing listens: the connection is refused, which is "not running" (the state line says it; an error line
+        // next to it only confuses). A connect that times out is a listener with a full queue: busy.
         const Reach reach = reach_of(res);
         if (reach == Reach::Silent) {
             ServerView v = parse_status({}, false, busy_message(read_s));

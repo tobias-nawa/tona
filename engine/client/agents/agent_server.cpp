@@ -49,7 +49,7 @@ int64_t json_i64(const json& obj, const char* key) {
 bool get(int port, const char* path, const httplib::Headers& headers, int timeout_s, std::string& body,
          Reach* reach = nullptr) {
     httplib::Client c("http://127.0.0.1:" + std::to_string(port));
-    c.set_connection_timeout(timeout_s, 0);
+    c.set_connection_timeout(0, std::max(timeout_s * 1000, kConnectTimeoutMs) * 1000);
     c.set_read_timeout(timeout_s, 0);
     const auto res = c.Get(path, headers);
     if (reach) *reach = reach_of(res);

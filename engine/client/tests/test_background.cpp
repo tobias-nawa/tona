@@ -4,6 +4,7 @@
 // a pid file that names another program, and the process helpers it stands on (installer/core/sys.h). The fake tona is
 // a script that becomes a copy of a fake server of ours (tests/fake_server.cpp) named tona-server, so the process
 // carries the name the stop insists on.
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <thread>
@@ -87,6 +88,17 @@ void test_start_stop() {
     wait_for_exit(pid);
     EXPECT(!ins::process_alive(pid) && !fs::exists(rig.env.server_pid()));
     EXPECT(stop_background(rig.env, rig.out) == 0 && rig.said() == "not running\n");
+}
+
+// A server that is ending stops answering before its port closes: the wait of `tona stop` goes on while the port
+// accepts connections without an answer, so the next `tona start` does not meet a dying server
+void test_stop_waits_while_the_port_is_silent() {
+    Rig rig;
+    EXPECT(start_background(rig.env, rig.out) == 0 && rig.said().empty());
+    std::atomic<int> probes{0};
+    ins::set_port_probe([&](int) { return ++probes < 4 ? ins::PortState::Silent : ins::PortState::Free; });
+    EXPECT(stop_background(rig.env, rig.out) == 0);
+    EXPECT(probes >= 4);
 }
 
 void test_foreign_pid_is_never_ended() {
@@ -187,6 +199,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
     return run("background", [] {
 #ifndef _WIN32
         test_start_stop();
+        test_stop_waits_while_the_port_is_silent();
         test_foreign_pid_is_never_ended();
         test_start_that_fails();
         test_start_that_fails_names_the_reason();

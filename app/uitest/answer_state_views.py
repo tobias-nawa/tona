@@ -6,6 +6,8 @@ sentence for an image the model cannot read."""
 from __future__ import annotations
 
 import base64
+import os
+from pathlib import Path
 
 from harness import expect, wait_until
 
@@ -149,10 +151,31 @@ def test_stopped_after_a_start_shows_start_within_seconds(env) -> None:
         expect(page.get_attribute("#rail-status", "data-state") == "stopped", "the rail says Stopped")
 
 
+def test_busy_engine_is_not_offered_a_start(env) -> None:
+    """An engine that accepts the connection and does not answer is busy: the page says so in plain words and has no
+    Start button, because a second engine beside it would fill the graphics memory."""
+    env.fx.engine("busy")
+    page = env.open()
+    page.wait_for_selector("#engine-banner:not([hidden])", timeout=20000)
+    wait_until(lambda: "busy" in page.inner_text("#engine-banner-text"), "the banner says busy", 20)
+    text = page.inner_text("#engine-banner-text")
+    expect("not running" not in text and "Starting" not in text, f"the banner does not claim a stop: {text!r}")
+    expect(page.locator("#engine-start").is_hidden(), "no Start button next to a busy engine")
+    shots = Path(os.environ.get("TONA_BUSY_SHOTS", ""))
+    if shots.name:
+        shots.mkdir(parents=True, exist_ok=True)
+        for width, height in ((1280, 800), (400, 820)):
+            page.set_viewport_size({"width": width, "height": height})
+            page.wait_for_timeout(300)
+            page.screenshot(path=str(shots / f"busy-banner-{width}.png"))
+    env.fx.engine("up")
+
+
 ANSWER_STATE = [
     test_failed_answer_has_one_final_state,
     test_image_without_vision_says_what_to_do,
     test_german_interface_translates_default_title_and_image_sentence,
     test_answer_cut_by_engine_stop_has_one_plain_line,
     test_stopped_after_a_start_shows_start_within_seconds,
+    test_busy_engine_is_not_offered_a_start,
 ]

@@ -8,7 +8,7 @@
 //
 // Pass 0 for any port to let the OS bind an ephemeral loopback port, or give explicit ports. It prints
 // "ready <sign-in link> control=<port> engine=<port>" once all three listeners are bound. POST
-// /engine?state=down|loading|up on the control port switches the fake engine. Nothing reaches the network, port 8662 is
+// /engine?state=down|loading|busy|up on the control port switches the fake engine. Nothing reaches the network, port 8662 is
 // refused.
 package main
 
@@ -77,7 +77,9 @@ func (e *fakeEngine) set(state string) error {
 		e.addr = fmt.Sprintf("127.0.0.1:%d", e.port)
 	}
 	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if state == "loading" {
+		if state == "busy" {
+			<-r.Context().Done() // accepts the connection and never answers, like an engine that computes
+		} else if state == "loading" {
 			http.Error(w, `{"status":"loading"}`, http.StatusServiceUnavailable)
 		} else if e.handleRoute(w, r, state) {
 			return

@@ -18,9 +18,20 @@ constexpr int kStatusBusyWaitS = 10;
 constexpr int kLauncherBusyWaitS = 30;
 constexpr int kBusyWindowS = 5;  // one request of such a wait
 
+// Connect limit for the local server. A closed local port is refused at once on Linux and macOS; Windows retries the
+// SYN and reports the refusal after about 2 s. A limit below that turns every stopped server into a timeout, so on
+// Windows it is 3 s: a refusal arrives before it, and what still times out is a listener whose accept queue is full.
+#ifdef _WIN32
+constexpr int kConnectTimeoutMs = 3000;
+constexpr int kPollConnectTimeoutMs = 3000;  // the poller runs on its own thread, so it can wait as long
+#else
+constexpr int kConnectTimeoutMs = 1000;
+constexpr int kPollConnectTimeoutMs = 300;  // four polls a second: a short wait, a refusal is at once
+#endif
+
 enum class Reach {
-    Absent,    // connection refused (at once on Linux and macOS, after the connect timeout on Windows loopback)
-    Silent,    // the connection was accepted and no answer came within the read timeout
+    Absent,    // connection refused
+    Silent,    // accepted and not answered: no answer within the read timeout, or a full accept queue (connect timeout)
     Failed,    // another transport error (the text is in httplib::to_string)
     Answered,  // an HTTP answer, whatever its status
 };
@@ -29,8 +40,8 @@ inline Reach reach_of(const httplib::Result& res) {
     if (res) return Reach::Answered;
     switch (res.error()) {
         case httplib::Error::Connection:
-        case httplib::Error::ConnectionTimeout:
             return Reach::Absent;
+        case httplib::Error::ConnectionTimeout:
         case httplib::Error::Read:
             return Reach::Silent;
         default:
