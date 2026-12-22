@@ -107,3 +107,30 @@ def test_backend_check_without_prefill_ignores_the_prefill_line():
     text = "\n".join(line for line in GOOD.splitlines() if not line.startswith("Prefill"))
     assert backend_mini_check.verdict(text, RULE, False) == []
     assert backend_mini_check.verdict(text, RULE, True)
+
+
+def test_llama_reference_fixture_and_tolerance():
+    import llama_reference as lr
+
+    ids = lr.token_ids()
+    assert ids == lr.token_ids() and len(ids) == lr.IDS["count"]
+    assert all(lr.IDS["low"] <= i < lr.IDS["high"] for i in ids)
+    fixture = json.loads((DATA / "expected" / "llama.json").read_text())
+    assert fixture["ids"] == lr.IDS and fixture["last"] == lr.LAST
+    assert set(fixture["models"]) == set(lr.SHAPE) - set(lr.UNPROVEN)
+    for model_id, entry in fixture["models"].items():
+        assert len(entry["top"]) == lr.LAST
+        for rows in entry["top"].values():
+            assert len(rows) == lr.TOP
+            assert [v for _, v in rows] == sorted((v for _, v in rows), reverse=True)
+        # derived from FP32 rounding: below 1e-3 of the largest logit, above one rounding of a single dot product
+        assert 2**-24 < lr.tolerance(model_id) < 1e-3
+
+
+def test_inkling_header_carries_no_vocabulary_of_the_publisher():
+    kvs, _ = headers.load_header(str(DATA / "inkling.header.gguf.xz"))
+    by_key = {kv.key: kv for kv in kvs}
+    assert len(by_key["tokenizer.ggml.merges"].raw) == 12  # element type and a count of 0
+    assert b"<tona_" in by_key["tokenizer.ggml.tokens"].raw
+    assert b"effort_map" not in by_key["tokenizer.chat_template"].raw
+    assert (DATA / "inkling.header.gguf.xz").stat().st_size < 200_000

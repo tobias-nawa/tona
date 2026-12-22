@@ -1,0 +1,66 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
+"""A tokenizer of our own for a mini model header, so the header carries no third-party vocabulary, merge list or chat
+template: the 256 byte tokens of the GPT-2 byte-to-unicode table, then placeholder tokens up to the size of the real
+vocabulary (the ids of the special tokens and the shape of the output matrix stay the same), no merges, a one-line
+chat template."""
+
+import struct
+
+from . import gguf_io
+
+TOKEN_KEYS = {"tokenizer.ggml.tokens", "tokenizer.ggml.token_type", "tokenizer.ggml.merges", "tokenizer.chat_template"}
+TEMPLATE = "{% for m in messages %}{{ m['role'] }}: {{ m['content'] }}\n{% endfor %}"
+NORMAL, CONTROL = 1, 3
+
+
+def byte_tokens() -> list[str]:
+    """The reversible byte-to-character table of GPT-2 (printable bytes map to themselves, the rest above U+0100)."""
+    keep = [*range(33, 127), *range(161, 173), *range(174, 256)]
+    chars, extra = {}, 0
+    for b in range(256):
+        if b in keep:
+            chars[b] = chr(b)
+        else:
+            chars[b] = chr(256 + extra)
+            extra += 1
+    return [chars[b] for b in range(256)]
+
+
+def replace_tokenizer(kvs: list[gguf_io.KV]) -> list[gguf_io.KV]:
+    """The key-values with the vocabulary, token types, merges and chat template replaced by synthetic ones."""
+    keys = {kv.key: kv for kv in kvs}
+    n = struct.unpack_from("<Q", keys["tokenizer.ggml.tokens"].raw, 4)[0]
+    specials = {
+        int.from_bytes(keys[k].raw[:4], "little")
+        for k in keys
+        if k.startswith("tokenizer.ggml.") and k.endswith("_token_id")
+    }
+    base = byte_tokens()
+    tokens = [base[i] if i < 256 else f"<tona_{i}>" for i in range(n)]
+    for i in specials:
+        if i >= 256:
+            tokens[i] = f"<tona_special_{i}>"
+    types = [CONTROL if i in specials else NORMAL for i in range(n)]
+    new = {
+        "tokenizer.ggml.tokens": gguf_io.KV(
+            "tokenizer.ggml.tokens",
+            gguf_io.ARR,
+            gguf_io.STR,
+            struct.pack("<IQ", gguf_io.STR, n) + b"".join(gguf_io.encode_scalar(gguf_io.STR, t) for t in tokens),
+        ),
+        "tokenizer.ggml.token_type": gguf_io.KV(
+            "tokenizer.ggml.token_type",
+            gguf_io.ARR,
+            gguf_io.I32,
+            struct.pack("<IQ", gguf_io.I32, n) + b"".join(struct.pack("<i", t) for t in types),
+        ),
+        "tokenizer.ggml.merges": gguf_io.KV(
+            "tokenizer.ggml.merges", gguf_io.ARR, gguf_io.STR, struct.pack("<IQ", gguf_io.STR, 0)
+        ),
+        "tokenizer.chat_template": gguf_io.KV(
+            "tokenizer.chat_template", gguf_io.STR, -1, gguf_io.encode_scalar(gguf_io.STR, TEMPLATE)
+        ),
+    }
+    out = [new.get(kv.key, kv) for kv in kvs]
+    return out

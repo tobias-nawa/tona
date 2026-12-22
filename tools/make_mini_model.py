@@ -24,7 +24,18 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from mini_model import gguf_io, headers, inkling2, kolibri1, ministral3, nemotron_h, qwen35moe, shapes, tensors
+from mini_model import (
+    gguf_io,
+    headers,
+    inkling2,
+    kolibri1,
+    ministral3,
+    nemotron_h,
+    qwen35moe,
+    shapes,
+    synthetic_tokenizer,
+    tensors,
+)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODELS = os.path.join(ROOT, "work", "models")
@@ -43,6 +54,7 @@ SOURCES = {"coder": DEFAULT_SOURCE, "coder-mtp": DEFAULT_MTP, "ornith": DEFAULT_
 ARCH_OF_ID = {"coder": "qwen4exp", "ornith": "qwen35moe", "bolt": "nemotron_h_moe", "qwen4": "qwen4exp",
               "inkling": "inkling2_loop", "ministral": "mistral3", "kolibri": "kolibri1"}  # fmt: skip
 # Qwen4's expert tensors are Q4_K, whose rows hold 256 values: the expert width is 256 (the Coder's mini has 128)
+SYNTHETIC_TOKENIZER = {"inkling"}  # headers that carry a tokenizer of our own, not the publisher's
 QWEN4_SHAPE = shapes.Shape(
     fused=True, n_used=8, expert_ff=256, shexp_ff=256, n_head=16, name="Mini Qwen4 (random weights)"
 )
@@ -73,9 +85,16 @@ def read_source(source: str) -> tuple[list[gguf_io.KV], list[gguf_io.SourceTenso
     return kvs, src_tensors
 
 
-def write_model(path: str, source: str, mtp: bool, shape: shapes.Shape, seed: int) -> None:
-    kvs, src_tensors = read_source(source)
+def role_types_of(src_tensors: list[gguf_io.SourceTensor], f32: bool) -> dict[str, list[int]]:
+    """Types per role; f32: every tensor F32, so that another engine has no activation quantization to differ in."""
     types = tensors.role_types(src_tensors)
+    tensors.FAST_F32 = f32
+    return {role: [0] for role in types} if f32 else types
+
+
+def write_model(path: str, source: str, mtp: bool, shape: shapes.Shape, seed: int, f32: bool = False) -> None:
+    kvs, src_tensors = read_source(source)
+    types = role_types_of(src_tensors, f32)
     n_blocks = shape.n_layer + (1 if mtp else 0)
     if mtp:
         planned = tensors.mtp_tensors(shape, types, seed, shape.n_expert)
@@ -90,24 +109,22 @@ def write_model(path: str, source: str, mtp: bool, shape: shapes.Shape, seed: in
     gguf_io.write_gguf(path, build_kvs(kvs, values), planned)
 
 
-def write_ornith(path: str, source: str, shape: qwen35moe.Shape, seed: int) -> None:
+def write_ornith(path: str, source: str, shape: qwen35moe.Shape, seed: int, f32: bool = False) -> None:
     kvs, src_tensors = read_source(source)
-    types = tensors.role_types(src_tensors)
+    types = role_types_of(src_tensors, f32)
     gguf_io.write_gguf(path, build_kvs(kvs, qwen35moe.overrides(shape)), qwen35moe.model_tensors(shape, types, seed))
 
 
 def write_bolt(path: str, source: str, shape: nemotron_h.Shape, seed: int, f32: bool = False) -> None:
     kvs, src_tensors = read_source(source)
-    types = tensors.role_types(src_tensors)
-    if f32:  # every tensor F32: the other engine then has no activation quantization to differ in
-        types = {role: [0] for role in types}
+    types = role_types_of(src_tensors, f32)
     gguf_io.write_gguf(path, build_kvs(kvs, nemotron_h.overrides(shape)), nemotron_h.model_tensors(shape, types, seed))
 
 
-def write_simple(path: str, source: str, module, shape, seed: int) -> None:
+def write_simple(path: str, source: str, module, shape, seed: int, f32: bool = False) -> None:
     """The architectures that have one file and no drafter: Ministral 3, Bienenelfe, Inkling 2."""
     kvs, src_tensors = read_source(source)
-    types = tensors.role_types(src_tensors)
+    types = role_types_of(src_tensors, f32)
     gguf_io.write_gguf(path, build_kvs(kvs, module.overrides(shape)), module.model_tensors(shape, types, seed))
 
 
@@ -125,7 +142,12 @@ def export_header(model_id: str, source: str | None, out: str | None) -> int:
         return 2
     dest = os.path.join(out or DATA, model_id + headers.SUFFIX)
     os.makedirs(os.path.dirname(dest), exist_ok=True)
-    size = headers.export_header(*read_source(source or SOURCES[model_id]), dest)
+    kvs, src_tensors = read_source(source or SOURCES[model_id])
+    if (
+        model_id in SYNTHETIC_TOKENIZER
+    ):  # the publisher's vocabulary is not ours to distribute (see data/mini-models/README.md)
+        kvs = synthetic_tokenizer.replace_tokenizer(kvs)
+    size = headers.export_header(kvs, src_tensors, dest)
     print(f"{dest}: {size} bytes")
     return 0
 
@@ -140,24 +162,28 @@ def header_id(path: str) -> str:
 def build_from_header(path: str, out: str | None, seed: int, f32: bool) -> int:
     """Builds the mini model of one header; the Coder also gets its MTP head from the header next to it."""
     model_id = header_id(path)
+    sfx = "-f32" if f32 else ""
     if model_id in SIMPLE:
         folder, name, module, shape = SIMPLE[model_id]
         out = out or os.path.join(MODELS, folder)
         os.makedirs(out, exist_ok=True)
-        write_simple(os.path.join(out, name), path, module, shape(), seed)
+        write_simple(os.path.join(out, name[: -len(".gguf")] + sfx + ".gguf"), path, module, shape(), seed, f32)
     elif model_id == "qwen4":
         out = out or os.path.join(MODELS, "mini-qwen4")
         os.makedirs(out, exist_ok=True)
-        write_model(os.path.join(out, "mini-qwen4.gguf"), path, False, QWEN4_SHAPE, seed)
+        write_model(os.path.join(out, f"mini-qwen4{sfx}.gguf"), path, False, QWEN4_SHAPE, seed, f32)
     elif model_id == "ornith":
         out = out or os.path.join(MODELS, "mini-ornith")
         os.makedirs(out, exist_ok=True)
-        write_ornith(os.path.join(out, "mini-ornith.gguf"), path, qwen35moe.Shape(), seed)
+        write_ornith(os.path.join(out, f"mini-ornith{sfx}.gguf"), path, qwen35moe.Shape(), seed, f32)
     elif model_id == "bolt":
         out = out or os.path.join(MODELS, "mini-bolt")
         os.makedirs(out, exist_ok=True)
-        name = "mini-bolt-f32.gguf" if f32 else "mini-bolt.gguf"
-        write_bolt(os.path.join(out, name), path, nemotron_h.Shape(), seed, f32)
+        write_bolt(os.path.join(out, f"mini-bolt{sfx}.gguf"), path, nemotron_h.Shape(), seed, f32)
+    elif f32:  # the Coder without its MTP head
+        out = out or os.path.join(MODELS, "mini")
+        os.makedirs(out, exist_ok=True)
+        write_model(os.path.join(out, "mini-f32.gguf"), path, False, shapes.Shape(), seed, True)
     else:
         out = out or os.path.join(MODELS, "mini")
         mtp = os.path.join(os.path.dirname(path), "coder-mtp" + headers.SUFFIX)
@@ -183,7 +209,9 @@ def main() -> int:
     ap.add_argument("--export-header", metavar="ID", help="write data/mini-models/ID.header.gguf.xz (--out: folder)")
     ap.add_argument("--from-header", metavar="FILE", help="build from a committed header instead of the big model")
     ap.add_argument(
-        "--f32", action="store_true", help="mini Bolt with F32 weights only (cross-checks against another engine)"
+        "--f32",
+        action="store_true",
+        help="F32 weights only (cross-checks against another engine, tools/llama_reference.py)",
     )
     a = ap.parse_args()
     if a.export_header:

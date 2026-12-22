@@ -13,10 +13,12 @@ import math
 import re
 from collections import Counter
 
-from . import blocks
+from . import blocks, fast
 from .gguf_io import OutTensor, SourceTensor
 from .shapes import Shape, ple_rows
 
+# Set by make_mini_model for the F32 variants (tools/llama_reference.py): large F32 tensors take the fast generator
+FAST_F32 = False
 GAIN = {
     "router": 4.0, "exps_in": 2.0, "exps_out": 1.0, "shexp_in": 2.0, "shexp_out": 1.0, "gate_inp_shexp": 1.0,
     "proj_in": 1.0, "proj_out": 1.0, "attn_out": 2.0, "hc": 1.0, "output": 15.0, "ple": 1.0,
@@ -60,6 +62,8 @@ class Builder:
 
     @staticmethod
     def _data(ttype: int, n: int, fan_in: int, gen: tuple, rng) -> bytes:
+        if FAST_F32 and ttype == blocks.F32 and gen[0] in ("g", "s") and n >= 1 << 16:
+            return fast.f32_bytes(rng, n, blocks.sigma_of(fan_in, gen[1]) if gen[0] == "g" else gen[1])
         if gen[0] == "norm":
             values = [1.0 + v for v in blocks.gaussian(rng, n, 0.02)]
         elif gen[0] == "uni":

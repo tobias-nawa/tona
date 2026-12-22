@@ -335,6 +335,37 @@ of prefill against decode at most 0.01 nat (`--no-prefill` where a backend has n
 does not support is reported as "not supported" and fails only with `--strict`. The deviation bound is two to three
 orders above the recorded runs on the mini Ornith and Bolt (`4e-6`, `7e-7`); tighten it to the first run on each backend.
 
+**Against an implementation outside this repository.** The tokens in `expected/cpu.json` come from our own CPU run, so
+they catch a change but not an error present from the start. `tools/llama_reference.py` (`just llama-reference`) runs
+the F32 variant of each mini model (`make_mini_model.py --f32`) on 176 fixed token ids, teacher-forced, in our CPU oracle
+(`tona-ref --ids IDS --last 24 --logits-out OUT`) and compares the five largest logits of the last 24 positions with
+`expected/llama.json`, recorded once with llama.cpp b12828 on the CPU (`tools/llama_logits_dump.cpp --kv-f32 --no-flash
+--mode cpu`, GPUs hidden). The tolerance is `8 * 2^-24 * sqrt(N * K)` of the largest logit (N sequential matrix
+products, K the longest dot product), from the FP32 rounding of dot products; it is not widened to pass. Never edit
+`llama.json` to make a difference go away: a difference is a finding about our reference or about llama.cpp, to be
+localized with `tona-logits-dump --trace` against `llama-logits-dump --trace` and `tools/trace_compare.py` (the Coder and
+Qwen4 oracles also trace `ffn_out-L`, `experts-L`, `router_gap-L` and `index_gap-L`; llama.cpp traces
+`ffn_moe_topk-L` and `ffn_moe_logits-L`).
+
+Measured on the F32 minis, worst relative deviation of the top logits against the tolerance: Coder 8.8e-7 (1.5e-4),
+Qwen4 8.0e-7 (1.5e-4), Ornith 3.6e-6 (9.8e-5), Bolt 2.6e-7 (8.8e-5), Inkling 8.0e-8 (1.5e-4), Ministral 1.6e-6 (7.2e-5).
+Two causes of earlier, larger differences are fixed in the recipe and stay documented here:
+
+- llama.cpp's fused attention kernel rounds the queries to F16 on the CPU: about 1e-3 of the logits on Ministral, and
+  the cause of the flips of near-tied expert choices that showed as large differences on Inkling. `--no-flash` removes
+  it; Ministral against the independent double-precision implementation `tools/reference_impls/ministral3.py` (written
+  from the YaRN and Llama 4 descriptions, no shared code) is 5e-7 for our CPU reference and 1.1e-6 for llama.cpp without
+  the fused kernel, 6e-4 with it.
+- Coder and Qwen4 choose the blocks of the indexer from ReLU scores. Blocks with a score of exactly 0 tie, and the two
+  engines break the tie differently (ours takes the lower block index; llama.cpp's `top_k` is unordered). With 176
+  positions and a selection of 16 blocks the choice begins at position 68, and every deviation above 1e-2 on those two
+  models started at a position and layer with an index gap of exactly 0. The reference therefore runs both models with
+  the selection off (`idx_top_k` 1024); the tie-break itself is not covered by an outside check.
+
+The check is not part of `just test`: it needs the F32 minis (about 4.7 GB under `work/models/`, generated in about 3
+minutes), and llama.cpp only to record. The Bienenelfe mini is unproven by it: llama.cpp b12828 does not load its dense
+leading layers and its shared K/V layer, and no independent double-precision implementation of it exists yet.
+
 **End to end without a GPU.** `tools/e2e_cpu.py` builds `tona` and `tona-server` with a throw-away signing key
 (`-DTONA_E2E_PUBLIC_KEY`) and a catalog that holds the mini Ornith model (`-DTONA_E2E_MODELS`), signs a release with that
 key (version `0.0.1-rc.1`, a prerelease), serves it and the model on 127.0.0.1 and runs `tona setup --backend cpu --yes --release`, `tona start

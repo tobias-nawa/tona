@@ -243,6 +243,11 @@ cross-check steps="6": build
 mini-gpu be *args: build
     {{env}} {{limited}} python3 tools/backend_mini_check.py --backend {{be}} --build {{build_dir}} {{args}}
 
+# Our CPU reference against llama.cpp on the F32 mini models (data/mini-models/expected/llama.json); a difference is a finding
+[group('deep')]
+llama-reference *args: build
+    {{env}} {{limited}} python3 tools/llama_reference.py compare --build {{build_dir}} {{args}}
+
 # The same gates on every file and the whole git history; may be red until the clean-up is done
 [group('deep')]
 lint-all: _configure _tidy_venv

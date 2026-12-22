@@ -111,8 +111,8 @@ SPDX-License-Identifier = "Apache-2.0"
 [[annotations]]
 path = "data/mini-models/inkling*"
 precedence = "override"
-SPDX-FileCopyrightText = "Copyright (c) Thinking Machines Lab"
-SPDX-License-Identifier = "Apache-2.0"
+SPDX-FileCopyrightText = "Copyright the Tona contributors"
+SPDX-License-Identifier = "MIT"
 
 [[annotations]]
 path = "release/licenses/**"
