@@ -28,7 +28,7 @@ using namespace tona::cpu::detail;
 // Integer partial sums are exact, so the result is bit-identical to the GPU. Per 8 sub-blocks (4 zmm): vpdpbusd gives
 // 16 sums over 4 values per zmm; unpack/add folds four zmm into the sums per 16-value half (lane 4g + k: group g of
 // zmm k).
-[[gnu::always_inline]] inline __m512i fold4(__m512i a, __m512i b, __m512i c, __m512i d) {
+TONA_ALWAYS_INLINE __m512i fold4(__m512i a, __m512i b, __m512i c, __m512i d) {
     const __m512i t1 = _mm512_add_epi32(_mm512_unpacklo_epi32(a, b), _mm512_unpackhi_epi32(a, b));
     const __m512i t2 = _mm512_add_epi32(_mm512_unpacklo_epi32(c, d), _mm512_unpackhi_epi32(c, d));
     return _mm512_add_epi32(_mm512_unpacklo_epi64(t1, t2), _mm512_unpackhi_epi64(t1, t2));
@@ -57,8 +57,8 @@ struct XGroup {
 
 // One row's dot-product and scale accumulation for 2 * NCH sub-blocks from s0.
 template <uint32_t T, int NB, int NCH>
-[[gnu::always_inline]] inline void accum_row_scales(const RowJob& j, int64_t s0, const Dec (&o)[NCH],
-                                                    const XGroup<NB>& xg, const __m256 (&sc)[4], __m256 (&acc)[NB]) {
+TONA_ALWAYS_INLINE void accum_row_scales(const RowJob& j, int64_t s0, const Dec (&o)[NCH], const XGroup<NB>& xg,
+                                         const __m256 (&sc)[4], __m256 (&acc)[NB]) {
     const __m512i zero = _mm512_setzero_si512();
     // Lane s of the group: lo of sub-block s (even: zmm s/2 group 0, odd: zmm (s-1)/2 group 2), then hi
     const __m512i perm = _mm512_setr_epi32(0, 8, 1, 9, 2, 10, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15);
@@ -91,8 +91,8 @@ template <uint32_t T, int NB, int NCH>
 }
 
 template <uint32_t T, int NB, int NCH>
-[[gnu::always_inline]] inline void accum_row(const RowJob& j, int64_t s0, const uint8_t* row, const Dec (&o)[NCH],
-                                             const XGroup<NB>& xg, __m256 (&acc)[NB]) {
+TONA_ALWAYS_INLINE void accum_row(const RowJob& j, int64_t s0, const uint8_t* row, const Dec (&o)[NCH],
+                                  const XGroup<NB>& xg, __m256 (&acc)[NB]) {
     __m256 sc[4];
     if constexpr (kOffsetFormat<T>)
         scales_bias8<T>(row, s0, sc[0], sc[1], sc[2], sc[3]);
@@ -102,8 +102,8 @@ template <uint32_t T, int NB, int NCH>
 }
 
 template <uint32_t T, int R, int NB>
-[[gnu::always_inline]] inline void group_step_pair(const RowJob& j, int64_t s0, int64_t r, const XGroup<NB>& xg,
-                                                   __m256 (&acc)[R][NB]) {
+TONA_ALWAYS_INLINE void group_step_pair(const RowJob& j, int64_t s0, int64_t r, const XGroup<NB>& xg,
+                                        __m256 (&acc)[R][NB]) {
 #pragma GCC unroll 2
     for (int i = 0; i < R; i += 2) {
         const uint8_t* row0 = j.w + (r + i) * j.row_bytes;
@@ -128,7 +128,7 @@ template <uint32_t T, int R, int NB>
 // One group of 2 * NCH sub-blocks from s0 (NCH = 4 except at the end of a row) for R rows and NB tokens; NCH is
 // fixed so the unpacked weights stay in registers
 template <uint32_t T, int R, int NB, int NCH>
-[[gnu::always_inline]] inline void group_step(const RowJob& j, int64_t s0, int64_t r, __m256 (&acc)[R][NB]) {
+TONA_ALWAYS_INLINE void group_step(const RowJob& j, int64_t s0, int64_t r, __m256 (&acc)[R][NB]) {
     XGroup<NB> xg;
 #pragma GCC unroll 4
     for (int b = 0; b < NB; b++) {

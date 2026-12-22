@@ -1,0 +1,24 @@
+{
+ "about": "ggml tensor types (ids as in tools/gguf_info.py) of the main weight files pinned in toolchain/models.toml, read from the GGUF tensor directories (tools/gguf_info.py FILE --json --tensors). tools/tests/test_backend_weight_types.py checks every tested model against the weight type list of each GPU backend that registers its architecture. Add the row when you pin a model.",
+ "models": {
+  "coder-iq1_m": {"arch": "qwen4exp", "types": [0, 1, 8, 12, 13, 14, 18, 20, 21, 22, 23, 30, 42]},
+  "ornith-1.5-35b-a3b": {"arch": "qwen35moe", "types": [0, 12, 14]},
+  "qwen4-35b-a3b": {"arch": "qwen4exp", "types": [0, 8, 12, 20, 30]},
+  "nemotron-bolt-74b-a9b-24gb": {"arch": "nemotron_h_moe", "types": [0, 8, 16, 40]},
+  "inkling-2-mini-iq3_s": {"arch": "inkling2_loop", "types": [0, 8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 30, 42]},
+  "ministral-3-14b": {"arch": "mistral3", "types": [0, 12, 14]},
+  "bienenelfe-1.1-iq2_xs": {"arch": "kolibri1", "types": [0, 8, 13, 14, 16, 17, 18, 19, 21, 22, 29]},
+  "bienenelfe-1.1-q4_k_m": {"arch": "kolibri1", "types": [0, 12, 14]},
+  "swift-iq2_xs": {"arch": "qwen4exp", "types": [0, 1, 8, 14, 16, 20, 21, 22, 23, 29, 30, 42]}
+ },
+ "unread": {
+  "coder-dmt-164": "unpublished Mac model, part 1 is not in a repository yet; read it where the file is",
+  "flash-next-512-q2_0": "unpublished, part 1 is not in a repository yet"
+ },
+ "cpu_only": {
+  "parakeet-ultra": "native CPU audio model, no GPU backend",
+  "cohere-transcribe-2.0": "native CPU audio model, no GPU backend",
+  "nemotron-3-diarization": "native CPU audio model, no GPU backend",
+  "mineru-2.5-pro": "native CPU document model, no GPU backend"
+ }
+}

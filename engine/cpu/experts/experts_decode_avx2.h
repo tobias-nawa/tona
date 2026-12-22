@@ -9,17 +9,10 @@
 #include <cstdint>
 #include <cstring>
 
+#include "cpu/always_inline.h"
 #include "gguf/quant_tables.h"
 #include "gguf/quant_tables_iq1s.h"
 #include "gguf/quant_tables_iq2xs.h"
-
-#ifndef TONA_ALWAYS_INLINE
-#if defined(_MSC_VER) && !defined(__clang__)
-#define TONA_ALWAYS_INLINE __forceinline
-#else
-#define TONA_ALWAYS_INLINE [[gnu::always_inline]] inline
-#endif
-#endif
 
 namespace tona::cpu::detail::avx2_dec {
 

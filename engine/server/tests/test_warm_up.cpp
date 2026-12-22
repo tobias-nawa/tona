@@ -20,6 +20,9 @@ int main() {
     check(t == warm_up_text(), "the text is fixed");
     check(!t.contains("<|") && !t.contains("<think>"), "no special-token marker");
     check(t.starts_with("int add_0("), "starts with code, never with a chat-template token");
+    // the backend list starts empty: no CUDA or Metal run is warmed up until its measurement is in
+    check(!warm_up_backend("cuda") && !warm_up_backend("metal") && !warm_up_backend("hip") && !warm_up_backend(""),
+          "no backend is listed for a warm-up of every model");
     tona::test::unset_env("TONA_WARMUP");
     check(warm_up_enabled(true), "on by default when backend needs warm-up");
     check(!warm_up_enabled(false), "off by default when backend does not need warm-up");

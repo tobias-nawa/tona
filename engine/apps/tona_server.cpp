@@ -216,8 +216,10 @@ void load_all(ServerContext& ctx, ModelSlot& c) {
         fprintf(stderr, "context: %lld of %lld requested fit in VRAM\n", (long long)c.backend->max_ctx(),
                 (long long)slot_ctx);
     c.gen = std::make_unique<tona::server::Generator>(*c.model, *c.backend, c.dfl.get(), *c.tok, *c.chat);
-    const double warm_s = tona::server::warm_up(
-        *c.gen, *c.tok, c.backend->needs_warm_up());  // before the engine thread: nothing else uses the generator
+    const bool warm = c.backend->needs_warm_up() ||
+                      tona::server::warm_up_backend(tona::backend::registry::pick(opt.backend, c.model->arch()).name);
+    const double warm_s =
+        tona::server::warm_up(*c.gen, *c.tok, warm);  // before the engine thread: nothing else uses the generator
     c.engine = std::make_unique<tona::server::Engine>(*c.gen, *c.tok);
     if (c.lifecycle) c.engine->set_pressure_unload([lc = c.lifecycle.get()] { lc->schedule_unload(); });
     attach_encoder(c, opt.backend);

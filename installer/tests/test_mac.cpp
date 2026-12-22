@@ -3,11 +3,13 @@
 // The Mac in the installer: the Metal module on an invented Apple silicon machine, the Mac's catalog entries (a file
 // that comes from another repository under the name the split loader needs, an entry not yet published is refused)
 // and the drafter that follows the model. Against a local server; nothing leaves the machine. Usage: test_mac REPO
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <regex>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "core/catalog.h"
 #include "core/config.h"
@@ -82,12 +84,76 @@ void test_limits() {
     EXPECT(m != nullptr);
     if (!m) return;
     const in::Limits l = m->limits();
-    EXPECT(l.max_agents == in::kMaxAgents && !l.auto_context && l.contexts.empty());
+    EXPECT(l.max_agents == in::kMaxAgents && l.auto_context && l.contexts.empty());
     in::Settings s = m->recommend(h);
     in::resolve_context(m, s);
-    EXPECT(s.seqs == 1 && s.ctx == 32768 && !s.ctx_auto);
+    EXPECT(s.seqs == 1 && s.ctx == 32768 && !s.ctx_auto);  // the start stays the measured one until "auto" is chosen
+    // only a count above the measured one draws the note
+    const auto unmeasured = [&](int seqs) {
+        in::Settings x = s;
+        x.seqs = seqs;
+        for (const in::Note& n : m->check(h, x))
+            if (n.text.contains("not measured")) return true;
+        return false;
+    };
+    EXPECT(!unmeasured(s.seqs) && unmeasured(s.seqs + 1));
     const std::string conf = in::render(s, "/nonexistent");
     EXPECT(conf.contains("TONA_CTX='32768'") && conf.contains("TONA_CTX_AUTO='0'") && conf.contains("TONA_SEQS='1'"));
+}
+
+// "auto" over the Mac classes (16, 24, 32, 64 GB) and every model with a Mac anchor: a step of the usual sizes, never
+// below the floor, never more than the room above the resident weights holds, more room never gives less context, more
+// agents never give more.
+void test_auto_context() {
+    const std::vector<std::string> models = {"coder-dmt-164",
+                                             "coder-iq1_m",
+                                             "ornith-1.5-35b-a3b",
+                                             "qwen4-35b-a3b",
+                                             "nemotron-bolt-74b-a9b-24gb",
+                                             "inkling-2-mini-iq3_s",
+                                             "bienenelfe-1.1-iq2_xs",
+                                             "ministral-3-14b"};
+    for (const std::string& model : models) {
+        int prev_ctx = 0;
+        for (const double gib : {16.0, 24.0, 32.0, 64.0}) {
+            const in::Hardware h = mac(gib);
+            const in::Module* m = in::find_module(h);
+            EXPECT(m != nullptr);
+            if (!m) return;
+            in::Settings s = m->recommend(h);
+            s.model = model;
+            int prev_seq_ctx = 1 << 30;
+            for (int seqs = 1; seqs <= in::kMaxAgents; seqs++) {
+                s.seqs = seqs;
+                const int ctx = m->auto_context(s);
+                const auto& steps = in::context_steps();
+                EXPECT(ctx == in::kContextFloor || std::find(steps.begin(), steps.end(), ctx) != steps.end());
+                EXPECT(ctx <= prev_seq_ctx);
+                prev_seq_ctx = ctx;
+                if (ctx > in::kContextFloor) {
+                    const double room_gb = std::min(s.vram_gb, s.ram_gb) * 1e9;
+                    EXPECT(static_cast<double>(ctx) * 35456.0 * seqs <= room_gb);
+                }
+            }
+            s.seqs = 1;
+            const int one = m->auto_context(s);
+            EXPECT(one >= prev_ctx);  // more memory, never less context
+            prev_ctx = one;
+        }
+    }
+    // on a 64 GB Mac the small models get past the floor, on 16 GB nothing does
+    const in::Hardware big = mac(64), small = mac(16);
+    in::Settings s = in::find_module(big)->recommend(big);
+    s.model = "ornith-1.5-35b-a3b";
+    EXPECT(in::find_module(big)->auto_context(s) > in::kContextFloor);
+    in::Settings t = in::find_module(small)->recommend(small);
+    t.model = "ornith-1.5-35b-a3b";
+    EXPECT(in::find_module(small)->auto_context(t) == in::kContextFloor);
+    // resolve_context applies it: "auto" set on the Mac is kept and the context follows the plan
+    in::Settings r = s;
+    r.ctx_auto = true;
+    in::resolve_context(in::find_module(big), r);
+    EXPECT(r.ctx_auto && r.ctx == in::find_module(big)->auto_context(s));
 }
 
 // The M1 Max 32 GB is the anchor: its range holds the measured rates, plus or minus 15 % with the drive known
@@ -259,6 +325,7 @@ int main(int argc, char** argv) {
             test_estimates();
             test_ornith_bolt_estimates();
             test_limits();
+            test_auto_context();
             test_split_names();
             test_mac_entries();
             test_unpublished_is_refused(dir.path());

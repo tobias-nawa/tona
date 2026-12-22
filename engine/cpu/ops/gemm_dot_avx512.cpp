@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "cpu/team_pool.h"
+#include "cpu/x86_features.h"
 
 namespace tona::cpu::ops::detail {
 
@@ -262,11 +263,7 @@ void run_task(const DotArgs& a, const Plan& p, int64_t task) {
 }  // namespace
 
 bool dot_avx512_available() {
-    static const bool ok = [] {
-        __builtin_cpu_init();
-        return __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512dq") &&
-               __builtin_cpu_supports("avx512vl");
-    }();
+    static const bool ok = detect_avx512().dot();
     return ok;
 }
 
