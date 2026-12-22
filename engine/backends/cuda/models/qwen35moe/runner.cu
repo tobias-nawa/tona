@@ -4,9 +4,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <stdexcept>
-#include <string>
 
 #include "backends/cuda/kernels/attn.h"
 #include "backends/cuda/kernels/decode_fast.h"
@@ -155,6 +153,7 @@ void Runner::encode_attn(int slot_idx, uint32_t l, uint32_t attn_idx, int nb) {
                           static_cast<int>(h_.rope_dims),
                           w_.rope_mscale(),
                           h_.rms_eps};
+    bind_kv_cold(slots_[slot_idx], attn_idx, pa);
     kern::k_attn_prep_q<<<dim3(h_.n_head, nb), 256, 0, st>>>(pa);
     kern::k_attn_prep_kv<<<dim3(h_.n_head_kv, nb), 256, 0, st>>>(pa);
 
@@ -169,6 +168,7 @@ void Runner::encode_attn(int slot_idx, uint32_t l, uint32_t attn_idx, int nb) {
                             static_cast<int>(h_.n_head_kv),
                             static_cast<int>(h_.head_dim),
                             nb};
+    bind_kv_cold(slots_[slot_idx], attn_idx, da);
     kern::launch_gqa_decode(da, st);
 
     const int aq = static_cast<int>(h_.n_head * h_.head_dim);

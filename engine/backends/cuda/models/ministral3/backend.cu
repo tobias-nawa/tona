@@ -64,7 +64,7 @@ int64_t fit_context(size_t usable_vram, const Mistral3Model& m, int64_t wanted, 
     const int64_t scratch = kScratchBytes * (chunk > ministral3::kM3PrefillChunk ? 2 : 1) + (160LL << 20);
     const int64_t fixed = static_cast<int64_t>(ministral3::Forward::weight_bytes(m)) + scratch;
     const int64_t avail = static_cast<int64_t>(usable_vram) - fixed;
-    const int64_t row = static_cast<int64_t>(ministral3::Forward::kv_row_bytes(m.hp()));
+    const int64_t row = static_cast<int64_t>(ministral3::Forward::plan_row_bytes(m.hp()));
     const int64_t fit = avail > 0 ? avail / row : 0;
     if (fit < 256) throw std::runtime_error("CUDA mistral3: insufficient VRAM for weights and minimum context");
     const int64_t cap = std::min<int64_t>(fit, static_cast<int64_t>(m.hp().native_context));
@@ -87,6 +87,7 @@ public:
         info_.name = dev_.arch_name;
         info_.vram_bytes = fw_->vram_bytes();
         info_.kv_bytes = static_cast<size_t>(max_ctx_) * fw_->kv_row_bytes();
+        info_.kv_format = fw_->kv_int8() ? "int8" : "F16";  // what Forward::alloc_buffers allocated
     }
 
     backend::Info info() const override { return info_; }

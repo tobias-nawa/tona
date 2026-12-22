@@ -15,6 +15,7 @@
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "models/inkling/inkling2_loop.h"
+#include "models/inkling/kv_format.h"
 
 namespace tona::metal {
 
@@ -74,6 +75,7 @@ public:
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated() + run_.dspark_bytes();
         info_.kv_bytes =
             (uint64_t)run_.seqs() * (2 * run_.layout().ring_bytes + (uint64_t)max_ctx_ * run_.layout().kv_row());
+        info_.kv_format = inkling::kv_format_for(m.hp()) == inkling::KvFormat::Int8 ? "int8" : "F16";
     }
 
     backend::Info info() const override { return info_; }

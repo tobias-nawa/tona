@@ -156,8 +156,9 @@ WSL2 runs through the Windows WDDM driver (`/dev/dxg`) and Hyper-V memory/I/O vi
 
 A Windows release ships three platforms per version (built by `scripts/release-build-windows.sh`): `windows-x86_64-cuda`
 (one build for NVIDIA RTX 30 series or newer GPUs), `windows-x86_64-hip` (one build for AMD RDNA3 `gfx1101` and RDNA4
-`gfx1200`/`gfx1201` GPUs), and `windows-x86_64` (CPU backend, for Windows PCs without a supported GPU). `tona setup`
-picks by the detected GPU and installs under `%LOCALAPPDATA%\tona`, the same layout as on Linux:
+`gfx1200`/`gfx1201` GPUs), and `windows-x86_64` (CPU backend, built for tests and for `tona setup --backend cpu`; a PC
+without a supported GPU is not supported, see [install.md](../install.md#use-tona)). `tona setup` picks by the
+detected GPU and installs under `%LOCALAPPDATA%\tona`, the same layout as on Linux:
 
 | Path | Content |
 |---|---|

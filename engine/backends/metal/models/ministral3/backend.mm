@@ -47,6 +47,7 @@ public:
         info_.name = device_name(dev_.dev());
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated();
         info_.kv_bytes = (uint64_t)run_.seqs() * (uint64_t)max_ctx_ * run_.layout().kv_row();
+        info_.kv_format = run_.layout().kv_format;
     }
 
     backend::Info info() const override { return info_; }

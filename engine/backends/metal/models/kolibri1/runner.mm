@@ -43,6 +43,7 @@ Layout layout_of(const Kolibri1Hparams& h, const Pass& pass) {
     Layout l;
     l.pool_block = h.pool_block;
     l.kv_stride = (uint64_t)2 * h.n_head_kv * KOLIBRI_NVFP4_HEAD_BYTES;
+    l.kv_format = "NVFP4";
     const uint64_t ring_b = (uint64_t)pass.rcap() * h.n_head_kv * h.head_dim * 4;
     const uint64_t raw_b = (uint64_t)pass.raw_cap() * h.head_dim * 4;
     for (uint32_t i = 0; i < h.n_layer; i++) {

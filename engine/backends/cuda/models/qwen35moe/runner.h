@@ -17,10 +17,19 @@
 
 namespace tona::cuda {
 
+// What the backend plans for the runner: the context, the sequences, the MTP head, and the cells of the KV cache per
+// attention layer that stay in VRAM (kv_plan.h; more than max_ctx: all of them)
+struct RunnerLimits {
+    int64_t max_ctx = 0;
+    int seqs = 1;
+    bool enable_mtp = false;
+    int64_t kv_hot = INT64_MAX;
+    bool kv_int8 = false;  // int8 rows (models/kv_int8.h) instead of F16 tensors
+};
+
 class Runner {
 public:
-    Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int seqs,
-           bool enable_mtp);
+    Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m, const RunnerLimits& lim);
 
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
     void commit(int m);
@@ -49,7 +58,13 @@ public:
     SeqState& cur_mut() { return slots_[cur_slot_]; }
     void invalidate_pass_window(int slot);
     bool ensure_kv_capacity(int slot_idx, int64_t needed_pos);
-    size_t slot_kv_bytes(int s) const { return static_cast<size_t>(slots_[s].kv_cap) * layout_.kv_row(); }
+    size_t slot_kv_bytes(int s) const { return seq_kv_vram_bytes(slots_[s], layout_); }
+    // Pinned host memory of the cold cells of all sequences
+    size_t kv_cold_bytes() const {
+        size_t n = 0;
+        for (const SeqState& s : slots_) n += kv_cold_total(s.kv_k_cold, s.kv_v_cold);
+        return n;
+    }
 
     int seqs() const { return static_cast<int>(slots_.size()); }
     int slot() const { return cur_slot_; }

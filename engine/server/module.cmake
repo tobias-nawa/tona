@@ -449,6 +449,8 @@ tona_unit_test(checkpoint_file SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_chec
     ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/image_tags.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/prefix_store.cpp)
 tona_unit_test(disk_writer SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_disk_writer.cpp
     ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/image_tags.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/prefix_store.cpp LIBS ${TONA_THREAD_LIB})
+tona_unit_test(disk_stale SOURCES ${CMAKE_CURRENT_LIST_DIR}/cache/tests/test_disk_stale.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/image_tags.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/prefix_store.cpp LIBS ${TONA_THREAD_LIB})
 tona_unit_test(prompt_cache
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_prompt_cache.cpp ${CMAKE_CURRENT_LIST_DIR}/engine.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/idle_recal.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/prefill_interleave.cpp
                ${CMAKE_CURRENT_LIST_DIR}/image_rows.cpp ${CMAKE_CURRENT_LIST_DIR}/engine_report.cpp

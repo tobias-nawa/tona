@@ -125,7 +125,7 @@ Facts gather_facts(const Env& env, const install::Settings& s) {
     // A server that answers has started: an old error line at the end of a quiet log is not its state
     if (f.port_state != PortState::Ours && f.running_port == 0) f.last_error = last_start_error(env);
     apply_hw_facts(h, f);
-    f.ram_limit_gb = s.ram_gb, f.vram_limit_gb = s.vram_gb;
+    f.ram_limit_gb = s.ram_gb, f.vram_limit_gb = static_cast<double>(s.vram_limit) * s.vram_gb;  // 0: no limit
     apply_plan_facts(h, s, f);
     f.key_path = resolve_local_api_key_file(env);
     f.key_needed = !f.key_path.empty();

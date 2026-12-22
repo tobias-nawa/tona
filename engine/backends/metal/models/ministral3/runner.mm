@@ -9,6 +9,7 @@
 
 #include "core/host_logits.h"
 #include "core/memory/snap_layout.h"
+#include "models/kv_int8.h"
 
 namespace tona::metal::m3 {
 
@@ -26,6 +27,12 @@ Layout layout_of(const Mistral3Hparams& h, const Pass& pass) {
     Layout l;
     l.n_layer = h.n_layer;
     l.kv_stride = (uint64_t)h.n_head_kv * h.head_dim * (pass.kv_fp16() ? 2u : 4u);
+    l.kv_format = pass.kv_fp16() ? "F16" : "F32";
+    if (pass.kv_int8()) {  // a row is K and V of every head plus the scales; kv_row() counts it as two strides
+        l.kv_stride = (uint64_t)tona::kv8::row_bytes((int)h.n_head_kv, (int)h.head_dim) / 2;
+        l.kv_format = "int8";
+        l.int8 = true;
+    }
     return l;
 }
 
@@ -237,6 +244,10 @@ void Runner::stash(backend::HostSnap& out) const {
     out.kv.resize((size_t)layout_.n_layer * 2 * kvb);
     uint8_t* p = out.kv.data();
     for (uint32_t l = 0; l < layout_.n_layer; l++) {
+        if (layout_.int8) {  // one buffer per layer holds K, V and the scales of every position
+            std::memcpy(p, s.st.kv_k[l].b.contents, 2 * kvb), p += 2 * kvb;
+            continue;
+        }
         std::memcpy(p, s.st.kv_k[l].b.contents, kvb), p += kvb;
         std::memcpy(p, s.st.kv_v[l].b.contents, kvb), p += kvb;
     }
@@ -261,6 +272,10 @@ void Runner::unstash(const backend::HostSnap& in) {
     const size_t kvb = (size_t)in.pos * layout_.kv_stride;
     const uint8_t* p = in.kv.data();
     for (uint32_t l = 0; l < layout_.n_layer; l++) {
+        if (layout_.int8) {
+            std::memcpy(s.st.kv_k[l].b.contents, p, 2 * kvb), p += 2 * kvb;
+            continue;
+        }
         std::memcpy(s.st.kv_k[l].b.contents, p, kvb), p += kvb;
         std::memcpy(s.st.kv_v[l].b.contents, p, kvb), p += kvb;
     }

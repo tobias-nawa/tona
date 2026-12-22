@@ -310,6 +310,8 @@ void check_multi_slot_models_list(httplib::Client& cli, const httplib::Headers& 
     const json& s1 = mj["data"][1];
     check(s0["id"] == "coder-iq1_m" && s0["loaded"].get<bool>() && s0["active"].get<bool>(), "slot A active/loaded");
     check(s0["meta"]["n_ctx"] == 262144 && s1["meta"]["n_ctx"] == 65536, "slot n_ctx reported");
+    // A backend that does not split reports the whole context as fast
+    check(s0["meta"]["kv_fast_ctx"] == 262144 && s1["meta"]["kv_fast_ctx"] == 65536, "slot kv_fast_ctx reported");
     check(s1["id"] == "ornith-1.5-35b-a3b" && !s1["loaded"].get<bool>() && !s1["active"].get<bool>(), "slot B idle");
 }
 

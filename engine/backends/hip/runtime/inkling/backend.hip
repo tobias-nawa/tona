@@ -13,6 +13,7 @@
 #include "core/memory/budget.h"
 #include "core/memory/priority.h"
 #include "core/memory/vram_reserve.h"
+#include "models/inkling/kv_format.h"
 #include "models/inkling/vram_plan.h"
 
 namespace tona::gpu::inkling {
@@ -93,6 +94,7 @@ backend::Info Backend::info() const {
     i.vram_bytes = fwd_->vram_bytes();
     i.pinned_bytes = fwd_->host_bytes();
     i.kv_bytes = (size_t)max_ctx_ * kv_row_;
+    i.kv_format = fwd_->kv_int8() ? "int8" : "F16";
     i.expert_slots = fwd_->vram_experts();
     return i;
 }
@@ -290,6 +292,12 @@ void Forward::export_kv(uint8_t* host, int64_t n_pos) const {
     for (uint32_t slot = 0; slot < slots_.size(); slot++) {
         const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
         if (h_.is_local(il)) continue;
+        if (slots_[slot].K8) {
+            const size_t n8 = (size_t)n_pos * (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim);
+            HIPCHECK(hipMemcpyAsync(host, slots_[slot].K8, n8, hipMemcpyDeviceToHost, st_));
+            host += n8;
+            continue;
+        }
         HIPCHECK(hipMemcpyAsync(host, slots_[slot].K, nb, hipMemcpyDeviceToHost, st_));
         host += nb;
         HIPCHECK(hipMemcpyAsync(host, slots_[slot].V, nb, hipMemcpyDeviceToHost, st_));
@@ -306,6 +314,12 @@ void Forward::import_kv(const uint8_t* host, int64_t n_pos) {
     for (uint32_t slot = 0; slot < slots_.size(); slot++) {
         const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
         if (h_.is_local(il)) continue;
+        if (slots_[slot].K8) {
+            const size_t n8 = (size_t)n_pos * (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim);
+            HIPCHECK(hipMemcpyAsync(slots_[slot].K8, host, n8, hipMemcpyHostToDevice, st_));
+            host += n8;
+            continue;
+        }
         HIPCHECK(hipMemcpyAsync(slots_[slot].K, host, nb, hipMemcpyHostToDevice, st_));
         host += nb;
         HIPCHECK(hipMemcpyAsync(slots_[slot].V, host, nb, hipMemcpyHostToDevice, st_));

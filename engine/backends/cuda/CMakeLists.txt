@@ -31,6 +31,7 @@ add_library(tona_backend_cuda STATIC
     models/qwen35moe/backend.cu
     models/qwen4exp/q4_weights.cu
     models/qwen4exp/q4_seq.cu
+    models/qwen4exp/q4_seq_snap.cu
     models/qwen4exp/q4_seq_promote.cu
     models/qwen4exp/q4_mtp.cu
     models/qwen4exp/q4_prefill.cu
@@ -67,6 +68,7 @@ add_library(tona_backend_cuda STATIC
     models/kolibri1/runner.cu
     models/kolibri1/backend.cu
     models/ministral3/forward.cu
+    models/ministral3/forward_kv.cu
     models/ministral3/backend.cu
     models/granite_docling/vision.cu
     models/granite_docling/forward.cu
@@ -142,7 +144,7 @@ set_tests_properties(cuda_matvec PROPERTIES LABELS gpu)
 set_tests_properties(cuda_deltanet PROPERTIES LABELS gpu)
 
 # The own tensor-core GEMMs of the prefill (dense matrices and grouped experts) against a host computation; need the GPU
-foreach(t ik_gemm ik_expert_gemm dense_gemm)
+foreach(t ik_gemm ik_expert_gemm dense_gemm kv_split kv_split_q4 kv_int8 kv_int8_state)
     add_executable(test_cuda_${t} tests/test_cuda_${t}.cu)
     target_include_directories(test_cuda_${t} PRIVATE ${PROJECT_SOURCE_DIR})
     target_link_libraries(test_cuda_${t} PRIVATE tona_backend_cuda)
@@ -165,6 +167,16 @@ target_link_libraries(test_cuda_ik_attn PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ik_attn PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_ik_attn COMMAND test_cuda_ik_attn)
 set_tests_properties(cuda_ik_attn PROPERTIES LABELS gpu)
+add_executable(test_cuda_ik_tile tests/test_cuda_ik_tile.cu)
+target_link_libraries(test_cuda_ik_tile PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_ik_tile PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_ik_tile COMMAND test_cuda_ik_tile)
+set_tests_properties(cuda_ik_tile PROPERTIES LABELS gpu)
+add_executable(test_cuda_ministral3_kv8 tests/test_cuda_ministral3_kv8.cu)
+target_link_libraries(test_cuda_ministral3_kv8 PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_ministral3_kv8 PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_ministral3_kv8 COMMAND test_cuda_ministral3_kv8)
+set_tests_properties(cuda_ministral3_kv8 PROPERTIES LABELS gpu)
 
 # Inkling depth attention and loop controller against the CPU reference; needs the GPU, no model file
 add_executable(test_cuda_ik_mix tests/test_cuda_ik_mix.cu)

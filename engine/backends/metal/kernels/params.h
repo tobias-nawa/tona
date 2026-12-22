@@ -351,6 +351,7 @@ static inline uint ink_attn_max_parts(uint pos0, uint nb, uint win, uint local) 
 struct InklingAttnParams {
     uint nh, nkv, hd, rel, extent, win, rcap, pos0, nb, local, parts;
     float scale;
+    uint kv8;  // the cache buffer holds int8 rows (models/kv_int8.h) that already hold every position of the pass
 };
 
 struct InklingRouteParams {
@@ -412,6 +413,11 @@ struct DsparkPickParams {
 // Ministral 3 kernels (kernels/ministral3.metal): NORM interleaved YaRN RoPE + Llama-4 query scale + KV store
 struct M3RopeParams {
     uint nh, nkv, hd, n_rot, nb;
+};
+
+// Ministral 3 int8 KV cache (kernels/ministral3_kv8.metal); n: tokens (commit) or cells (to_f16)
+struct M3Kv8Params {
+    uint nkv, hd, n, pos0;
 };
 
 struct M3SwigluParams {

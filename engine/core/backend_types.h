@@ -122,8 +122,12 @@ struct SnapLayout {
 struct Info {
     std::string name;  // e.g. "hip-gfx1200"
     size_t vram_bytes = 0, pinned_bytes = 0, kv_bytes = 0;
-    bool kv_host = false;  // KV in RAM instead of VRAM
-    int expert_slots = 0;  // experts per layer in fast memory
+    bool kv_host = false;        // KV in RAM instead of VRAM
+    int expert_slots = 0;        // experts per layer in fast memory
+    std::string kv_format = "";  // what the KV cache stores ("int8", "F16"); empty: the backend does not say
+    // Positions every attention layer reads from VRAM, so a client can use them at full speed; the rest of max_ctx is
+    // in pinned RAM behind the PCIe link. -1: the whole context is fast.
+    int64_t kv_fast_ctx = -1;
 };
 
 // Costs (ms) the server's width choice of speculative decoding weighs against the expected tokens: a pass of width 1 to

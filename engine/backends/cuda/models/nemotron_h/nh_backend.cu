@@ -6,8 +6,11 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/kv_env.h"
+#include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/nemotron_h/nh_draft.h"
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
 #include "backends/cuda/models/nemotron_h/nh_prefill.h"
@@ -63,18 +66,34 @@ public:
             nh_unsupported("the DFlash drafter with other settings than one slot and its feature layers");
         if (o.mtp) nh_unsupported("an external MTP head");
         const int seqs = nh_seqs_from_env();
-        const NhSeqLayout sl = compute_nh_seq_layout(m.hp(), m.layers());
+        const KvPlanOptions kv_opt = kv_options_from_env(dev_);
+        const NhSeqLayout sl = compute_nh_seq_layout(m.hp(), m.layers(), kv_opt.int8);
+        const bool kv_int8 = sl.kv_int8();
         const size_t est = o.drafter ? NhDrafter::estimate_bytes(*o.drafter) : 0;
         const size_t dr_res = est > kDrafterSlack ? est - kDrafterSlack : 0;
-        const OffloadLimits lim = nh_read_limits(dev_, max_ctx_, seqs, dr_res);
-        const NhOffloadPlan op = plan_nh_offload_vram(m.plan(), m.hp(), m.layers(), sl, lim);
+        OffloadLimits lim = nh_read_limits(dev_, max_ctx_, seqs, dr_res);
+        const size_t seqs_n = static_cast<size_t>(seqs);
+        int used = 0;  // experts a token uses in the MoE blocks
+        for (const NemotronLayer& l : m.layers()) used = std::max<int>(used, static_cast<int>(l.n_used));
+        const KvShape shape{seqs_n, 0, sl.kv_row_bytes, sl.kv_row_bytes, 0, used};
+        const NhOffloadPlan op = plan_lowering_ctx(
+            lim,
+            [&](const OffloadLimits& l) {
+                return plan_kv_split<NhOffloadPlan>(shape, l, kv_opt, [&](const OffloadLimits& h) {
+                    return plan_nh_offload_vram(m.plan(), m.hp(), m.layers(), sl, h);
+                });
+            },
+            [](const NhOffloadPlan& p) { return p.base.dense_fits; });
+        note_lowered_ctx("CUDA nemotron_h_moe", o.max_ctx, lim.max_ctx, seqs);
+        max_ctx_ = op.base.max_ctx;
+        log_kv_split(op.base, lim.max_ctx, sl.kv_row_bytes, kv_int8);
         if (!op.base.dense_fits) {
             throw std::runtime_error("CUDA nemotron_h_moe: dense weights + KV require " +
                                      std::to_string(op.base.fixed_vram_bytes / (1024 * 1024)) + " MiB VRAM, only " +
                                      std::to_string(op.base.usable_vram_bytes / (1024 * 1024)) + " MiB usable");
         }
         w_ = std::make_unique<NhWeights>(m, op);
-        run_ = std::make_unique<NhRunner>(dev_, *w_, m, max_ctx_, seqs);
+        run_ = std::make_unique<NhRunner>(dev_, *w_, m, max_ctx_, seqs, NhKvOptions{op.base.kv_hot, kv_int8});
         if (o.drafter) {
             const LcEmbed emb{w_->tok_embd().ptr(), w_->tok_embd().type, w_->tok_embd().row_bytes, m.hp().vocab};
             drafter_ = std::make_unique<NhDrafter>(*o.drafter, *w_, emb, run_->stream());
@@ -91,10 +110,12 @@ public:
         info_.name = dev_.arch_name;
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0) +
                            (drafter_ ? drafter_->bytes() : 0);
-        info_.pinned_bytes = w_->pinned_bytes();
-        info_.kv_bytes =
-            static_cast<size_t>(seqs) * (3 * sl.recurrent + static_cast<size_t>(max_ctx_) * sl.kv_row_bytes);
+        info_.pinned_bytes = w_->pinned_bytes() + run_->kv_cold_bytes();
+        info_.kv_bytes = static_cast<size_t>(seqs) *
+                         (3 * sl.recurrent + static_cast<size_t>(std::min(max_ctx_, op.base.kv_hot)) * sl.kv_row_bytes);
         info_.expert_slots = w_->min_slots();
+        info_.kv_format = kv_int8 ? "int8" : "F16";
+        info_.kv_fast_ctx = kv_fast_ctx_of(op.base);
     }
 
     backend::Info info() const override { return info_; }

@@ -20,7 +20,10 @@ namespace tona::ref {
 
 class Inkling2Oracle final : public Oracle {
 public:
+    // kv8: K and V of the global layers go through the int8 KV cache of the GPU backends (core/kv_int8.h) before the
+    // attention reads them. Default: TONA_REF_KV8
     explicit Inkling2Oracle(const Inkling2LoopModel& m);
+    Inkling2Oracle(const Inkling2LoopModel& m, bool kv8);
 
     std::vector<float> step(int32_t token, Trace* trace = nullptr) override;
     int64_t pos() const override { return pos_; }
@@ -47,6 +50,7 @@ private:
 
     const Inkling2LoopModel& m_;
     const Inkling2Hparams& h_;
+    bool kv8_ = false;
     int64_t pos_ = 0;
     float tau_ = 1.0f;
     Trace* trace_ = nullptr;

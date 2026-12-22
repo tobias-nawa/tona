@@ -22,7 +22,7 @@ using tona::inkling::plan_vram;
 using tona::inkling::VramBudget;
 using tona::inkling::VramPlan;
 
-// Inkling-2-Mini IQ3_S realistic geometry (11.43 GB total: ~1.5 GB dense + ~9.5 GB experts, 32 KiB/pos global KV)
+// Inkling-2-Mini IQ3_S realistic geometry (11.43 GB total: ~1.5 GB dense + ~9.5 GB experts, 32 KB/pos global KV, F16)
 VramBudget inkling_budget(double free_gb, double reserve_gb, int64_t wanted_ctx, bool drafter) {
     VramBudget b;
     b.free_vram = (int64_t)(free_gb * 1e9);
@@ -31,7 +31,7 @@ VramBudget inkling_budget(double free_gb, double reserve_gb, int64_t wanted_ctx,
     b.expert_weights = (int64_t)(9.5e9);
     b.fixed_buffers = (int64_t)(0.75e9);
     b.drafter_bytes = drafter ? (int64_t)(0.55e9) : 0;
-    b.bytes_per_pos = 32768;  // 8 global visits * 8 KV heads * 128 head_dim * 4 bytes (K and V, FP16)
+    b.bytes_per_pos = 32768;  // 8 global visits * 8 KV heads * 128 head_dim * 4 bytes (F16 K and V)
     b.wanted_ctx = wanted_ctx;
     b.n_expert = 128;
     return b;
@@ -76,11 +76,20 @@ void test_8gb_offload_dspark() {
     for (int il = 18; il < 24; il++) expect(p.vram_experts[(size_t)il] == 0, "8 GB offloads coda before core");
     expect(p.max_ctx == 8192, "8 GB honors 8192 context");
 
-    // Huge requested context on 8 GB is capped to <= 25 % of post-base VRAM so experts keep >= 75 %
+    // Huge requested context on 8 GB: the smallest offered context (65,536) first, then the experts in the core layers
     const VramPlan p_huge = plan_vram(inkling_budget(8.0, 1.07, 262144, true));
-    expect(p_huge.max_ctx < 262144 && p_huge.max_ctx >= 4096, "8 GB caps huge context to protect expert VRAM");
-    expect(p_huge.vram_experts_per_layer >= 35, "8 GB retains >= 35 expert slots/layer even with huge ctx request");
-    expect(p_huge.vram_experts[6] >= 70 && p_huge.vram_experts[0] == 0, "8 GB huge ctx still prioritizes looped core");
+    expect(p_huge.max_ctx == tona::inkling::kSmallestOfferedCtx,
+           "8 GB plans the smallest offered context for a huge request");
+    expect(p_huge.vram_experts_per_layer >= 20, "8 GB keeps >= 20 expert slots/layer next to that context");
+    expect(p_huge.vram_experts[6] >= 40 && p_huge.vram_experts[0] == 0, "8 GB huge ctx still prioritizes looped core");
+    // A card that cannot hold the smallest offered context next to the dense weights refuses
+    bool refused = false;
+    try {
+        (void)plan_vram(inkling_budget(5.0, 1.07, 262144, true));
+    } catch (const std::runtime_error&) {
+        refused = true;
+    }
+    expect(refused, "5 GB refuses a request whose smallest offered context does not fit");
 }
 
 void test_insufficient_vram_throws() {

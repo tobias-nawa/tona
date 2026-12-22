@@ -133,6 +133,11 @@ int64_t slot_n_ctx(const ServerContext& ctx, const ModelSlot& slot, bool loaded)
     return spec.n_ctx > 0 ? spec.n_ctx : ctx.opt.ctx;
 }
 
+// Positions at full speed; the rest of n_ctx sits in pinned RAM behind the PCIe link
+int64_t slot_kv_fast_ctx(const ServerContext& ctx, const ModelSlot& slot, bool loaded) {
+    return loaded && slot.engine ? slot.engine->kv_fast_ctx() : slot_n_ctx(ctx, slot, loaded);
+}
+
 void handle_health(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
     const auto slot_ptr = ctx.active();
     const ModelSlot& slot = *slot_ptr;
@@ -179,7 +184,7 @@ json model_entry_json(const ServerContext& ctx, const ModelSlot& slot, bool load
             {"loaded", loaded},
             {"active", ctx.pool.is_active(slot)},
             {"state", state_name},
-            {"meta", {{"n_ctx", n_ctx}}},
+            {"meta", {{"n_ctx", n_ctx}, {"kv_fast_ctx", slot_kv_fast_ctx(ctx, slot, loaded)}}},
             // llama.cpp's and OpenRouter's way of saying what a model reads, for clients that detect it
             {"architecture",
              {{"input_modalities", has_vision ? json::array({"text", "image"}) : json::array({"text"})},
@@ -245,17 +250,13 @@ bool exceeds_json_content_length(const ServerContext& ctx, const httplib::Reques
 
 // Only POST routes read a request body (through the bounded content reader or the audio multipart parser). A framed
 // body on any other method would be buffered by the HTTP layer up to its global payload limit, which the audio route
-// raises to the upload size, before a handler runs. The project memory routes take a small JSON body on PUT and PATCH
-// (never on DELETE); exceeds_json_content_length bounds it like the other JSON routes.
+// raises to the upload size, before a handler runs. The memory routes take a small JSON body on PUT and PATCH only.
 bool has_unexpected_body(const httplib::Request& req) {
     if (req.method == "POST") return false;
-    const bool memory_write =
-        (req.method == "PUT" || req.method == "PATCH") && req.path.rfind("/tona/v1/memory/", 0) == 0;
-    if (memory_write && !req.has_header("Transfer-Encoding")) return false;
+    if ((req.method == "PUT" || req.method == "PATCH") && req.path.rfind("/tona/v1/memory/", 0) == 0)
+        return req.has_header("Transfer-Encoding");
     if (req.has_header("Transfer-Encoding")) return true;
-    if (!req.has_header("Content-Length")) return false;
-    const std::string raw = req.get_header_value("Content-Length");
-    return raw != "0";
+    return req.has_header("Content-Length") && req.get_header_value("Content-Length") != "0";
 }
 
 }  // namespace

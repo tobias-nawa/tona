@@ -5,8 +5,11 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/kv_env.h"
+#include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_prefill.h"
 #include "backends/cuda/models/qwen4exp/q4_runner.h"
@@ -55,17 +58,32 @@ public:
         : dev_(init_device()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
         if (o.drafter || !o.feat_layers.empty()) q4_unsupported("the DFlash drafter");
         const int seqs = q4_seqs_from_env();
-        const Q4SeqLayout sl = compute_q4_seq_layout(m.hp());
-        const OffloadLimits lim = q4_read_limits(dev_, max_ctx_, seqs);
+        const KvPlanOptions kv_opt = kv_options_from_env(dev_);
+        const Q4SeqLayout sl = compute_q4_seq_layout(m.hp(), kv_opt.int8);
+        OffloadLimits lim = q4_read_limits(dev_, max_ctx_, seqs);
         const size_t mtp_wb = q4_mtp_weight_bytes(o.mtp);
-        const OffloadPlan op = plan_q4_offload_vram(m.plan(), m.hp(), sl, lim, mtp_wb);
+        const KvShape shape{
+            static_cast<size_t>(seqs), 0, sl.kv_row(), sl.kv_row(), 0, static_cast<int>(m.hp().n_expert_used)};
+        const OffloadPlan op = plan_lowering_ctx(
+            lim,
+            [&](const OffloadLimits& l) {
+                return plan_kv_split<OffloadPlan>(shape, l, kv_opt, [&](const OffloadLimits& h) {
+                    return plan_q4_offload_vram(m.plan(), m.hp(), sl, h, mtp_wb);
+                });
+            },
+            [](const OffloadPlan& p) { return p.dense_fits; });
+        note_lowered_ctx("CUDA qwen4exp", o.max_ctx, lim.max_ctx, seqs);
+        max_ctx_ = op.max_ctx;
+        log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);
         if (!op.dense_fits) {
             throw std::runtime_error("CUDA qwen4exp: dense weights + KV require " +
                                      std::to_string(op.fixed_vram_bytes / (1024 * 1024)) + " MiB VRAM, only " +
                                      std::to_string(op.usable_vram_bytes / (1024 * 1024)) + " MiB usable");
         }
         w_ = std::make_unique<Q4Weights>(m, o.mtp, op);
-        run_ = std::make_unique<Q4Runner>(dev_, *w_, m, max_ctx_, seqs, op.mtp_enabled && o.mtp != nullptr);
+        run_ = std::make_unique<Q4Runner>(
+            dev_, *w_, m,
+            Q4RunnerLimits{max_ctx_, seqs, op.mtp_enabled && o.mtp != nullptr, op.kv_hot, sl.kv_row8 > 0});
         if (op.prefill_chunk > 0) {
             pf_ = std::make_unique<Q4PrefillEngine>(m, *w_, op.prefill_chunk, max_ctx_, run_->stream(),
                                                     Q4PfPlan{op.ring_depth, op.ring_experts, op.sweep_chunks});
@@ -74,10 +92,13 @@ public:
         pass_costs_ = cuda_pass_costs_qwen4exp(w_->resident(), dev_.bw_gbps);
         info_.name = dev_.arch_name;
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0);
-        info_.pinned_bytes = w_->pinned_bytes();
-        info_.kv_bytes = static_cast<size_t>(seqs) * (3 * sl.recurrent + static_cast<size_t>(max_ctx_) * sl.kv_row() +
-                                                      sl.idx_pool_bytes(max_ctx_, m.hp().idx_block, m.hp().idx_dim));
+        info_.pinned_bytes = w_->pinned_bytes() + run_->kv_cold_bytes();
+        info_.kv_bytes = static_cast<size_t>(seqs) *
+                         (3 * sl.recurrent + static_cast<size_t>(std::min(max_ctx_, op.kv_hot)) * sl.kv_row() +
+                          sl.idx_pool_bytes(max_ctx_, m.hp().idx_block, m.hp().idx_dim));
         info_.expert_slots = w_->slots_per_layer();
+        info_.kv_format = sl.kv_row8 > 0 ? "int8" : "F16";
+        info_.kv_fast_ctx = kv_fast_ctx_of(op);
     }
 
     backend::Info info() const override { return info_; }

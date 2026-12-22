@@ -73,6 +73,7 @@ public:
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated();
         info_.kv_bytes =
             run_.seqs() * (3 * run_.layout().recurrent + max_ctx_ * run_.layout().kv_row() + 2 * run_.dring_bytes());
+        info_.kv_format = run_.layout().kv_format;
     }
 
     backend::Info info() const override { return info_; }

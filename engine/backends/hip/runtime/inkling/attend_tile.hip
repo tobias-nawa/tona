@@ -11,6 +11,7 @@
 
 #include "backends/hip/kernels/fattn_wave.h"
 #include "backends/hip/runtime/inkling/kernels.h"
+#include "backends/hip/runtime/inkling/kv8_dev.h"
 #include "backends/hip/runtime/inkling/reduce_dev.h"
 #include "base/env.h"
 
@@ -84,7 +85,7 @@ __device__ void load_keys(const AttendRel& a, const TileJob& j, int64_t k0, Tile
         if (pk <= j.key_hi) {
             const int64_t cell = a.ring ? pk % a.ring : pk;
             const int64_t at = cell * a.nkv * kD + (int64_t)j.kvh * kD + 4 * d4;
-            kk = load_f16x4(a.K + at);
+            kk = a.kv8 ? kv8_load4(kv8_row(a, pk), a, j.kvh, false, 4 * d4) : load_f16x4(a.K + at);
         }
         *reinterpret_cast<float4*>(&s.kv.k[key][4 * d4]) = kk;
     }
@@ -99,7 +100,7 @@ __device__ void load_values(const AttendRel& a, const TileJob& j, int64_t k0, Ti
         if (pk <= j.key_hi) {
             const int64_t cell = a.ring ? pk % a.ring : pk;
             const int64_t at = cell * a.nkv * kD + (int64_t)j.kvh * kD + 4 * d4;
-            vv = load_f16x4(a.V + at);
+            vv = a.kv8 ? kv8_load4(kv8_row(a, pk), a, j.kvh, true, 4 * d4) : load_f16x4(a.V + at);
         }
         *reinterpret_cast<float4*>(&s.kv.v[key][4 * d4]) = vv;
     }
@@ -214,10 +215,16 @@ __device__ __forceinline__ void stage_inkling_kv(const AttendRel& a, int kvh, in
         const int64_t pk = c0 + cc;
         tona::gpu::fa::half8 kh8 = {}, vh8 = {};
         if (pk <= k_hi) {
-            const int64_t cell = a.ring ? pk % a.ring : pk;
-            const int64_t at = (cell * a.nkv + kvh) * kD + gq * 8;
-            kh8 = *reinterpret_cast<const tona::gpu::fa::half8*>(a.K + at);
-            vh8 = *reinterpret_cast<const tona::gpu::fa::half8*>(a.V + at);
+            if (a.kv8) {
+                const uint8_t* r8 = kv8_row(a, pk);
+                kh8 = kv8_load8_f16(r8, a, kvh, false, gq * 8);
+                vh8 = kv8_load8_f16(r8, a, kvh, true, gq * 8);
+            } else {
+                const int64_t cell = a.ring ? pk % a.ring : pk;
+                const int64_t at = (cell * a.nkv + kvh) * kD + gq * 8;
+                kh8 = *reinterpret_cast<const tona::gpu::fa::half8*>(a.K + at);
+                vh8 = *reinterpret_cast<const tona::gpu::fa::half8*>(a.V + at);
+            }
         }
         *reinterpret_cast<tona::gpu::fa::half8*>(&Ks[cc * Geo::LQ + gq * 8]) = kh8;
 #pragma unroll

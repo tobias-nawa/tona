@@ -26,7 +26,7 @@ struct RingState {
 struct State {
     RingState live;
     RingState saved;
-    std::vector<Buf> global_kv;  // per global visit: max_ctx * 2 * nkv * hd halfs
+    std::vector<Buf> global_kv;  // per global visit: max_ctx rows of kv_visit_row_bytes (halfs, or int8 with scales)
 };
 
 struct BatchSlot {
@@ -122,6 +122,7 @@ private:
     bool gemm_ = false;
     bool moe_group_fast_ = true;
     bool attn_splitk_ = true;
+    bool kv8_ = false;  // the caches of the global visits hold int8 rows (models/inkling/kv_format.h)
 
     // Scratch buffers
     Buf cur_, prelude_, bank_out_, blocks_, bank_, msgs_, ain_, xn_;

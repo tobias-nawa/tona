@@ -1,0 +1,258 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+#include "core/setup/kv_plan.h"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <numeric>
+#include <vector>
+
+#include "backends/cuda/models/inkling2/ik_vram_plan.h"
+#include "core/context_plan.h"
+#include "core/memory/kv_rows.h"
+#include "core/memory/vram_reserve.h"
+#include "core/model_memory.h"
+#include "core/setup/inkling_geometry.h"
+#include "models/inkling/vram_plan.h"
+
+namespace tona::install {
+
+namespace {
+
+constexpr double GB = 1e9;
+// Smallest context the plan names when the card holds less than the floor; below it nothing starts (check() says so)
+constexpr int kContextGrain = 1024;
+constexpr int kContextBottom = 4096;
+
+kvrows::Backend backend_of(const std::string& name) {
+    return name == "cuda" ? kvrows::Backend::Cuda : name == "metal" ? kvrows::Backend::Metal : kvrows::Backend::Hip;
+}
+
+const kvrows::BackendRow& row_of(const std::string& backend, const std::string& model) {
+    return kvrows::row_for(kvrows::model_of(model), backend_of(backend));
+}
+
+// Graphics memory the cache of all agents may take: the card less the dense weights, the extra conversations' state
+// and the minimum of expert slots, and at most the model's share of the memory
+double vram_allowance_gb(const kvrows::BackendRow& r, const Settings& s, int agents) {
+    const ModelMemoryProfile& mem = model_memory_of(s);
+    const double base = mem.vram_base_gb + std::max(0, agents - 1) * mem.vram_seq_gb;
+    const double card = s.vram_gb - engine_reserve_gb();  // what the engine has: the free memory less its reserve
+    const double start_room = card - base - mem.min_slots * mem.vram_slot_gb;
+    double policy = card - base;
+    if (r.vram_share > 0) policy = r.vram_share * (card - (r.share_after_base ? mem.vram_base_gb : 0.0));
+    return std::max(0.0, std::min(start_room, policy));
+}
+
+// Models whose engine planner lowers a request to what the card holds: Inkling (vram_plan.h) and Ministral (what the
+// weights leave)
+bool engine_plans(const std::string& model) { return model == "inkling-2-mini-iq3_s" || model == "ministral-3-14b"; }
+
+bool in_vram(const kvrows::BackendRow& r) { return r.placement == kvrows::Placement::Vram; }
+
+// Longest context per agent in tokens that the card holds for this many agents
+double vram_ctx_max(const std::string& backend, const Settings& s, int agents) {
+    const kvrows::BackendRow& r = row_of(backend, s.model);
+    const double pos = kv_bytes_per_pos(backend, s.model, s.drafter) * std::max(1, agents);
+    return vram_allowance_gb(r, s, agents) * GB / pos;
+}
+
+constexpr int kTopContext = 262144;
+// The engine's own constants (backends/hip/runtime/inkling/forward.h kChunk, backends/cuda/models/inkling2/ik_forward.h
+// kIkMaxPass, ik_backend.cu kWorkspace and kDrafterVram)
+constexpr int kHipChunk = 1024;
+constexpr int kCudaPass = 512;
+constexpr int64_t kCudaWorkspace = 256ll << 20;
+constexpr int64_t kCudaDrafterVram = 640ll << 20;
+
+// Host RAM the engine may map for experts that stay out of the card: the RAM of the setup less the headroom it keeps
+// (backends/hip/runtime/inkling/backend.hip: 1 GiB)
+int64_t free_host_bytes(const Settings& s) {
+    return std::max<int64_t>(1, static_cast<int64_t>(s.ram_gb * GB) - (1024ll << 20));
+}
+
+}  // namespace
+
+// The context the engine's own planner gives for a request of `wanted` positions; 0 where the engine does not start.
+// Inkling: models/inkling/vram_plan.h on HIP and backends/cuda/models/inkling2/ik_vram_plan.h on CUDA, fed as the
+// backends feed them: the card as the cap, the engine's reserve floor, dense and expert bytes of the file, the buffers
+// by the shared functions (models/inkling/vram_geometry.h), the drafter as the backend counts it, and the cache row of
+// the main model. Ministral: the engine keeps what the weights leave, down to the position.
+int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes) {
+    const ModelMemoryProfile& mem = model_memory_of(s);
+    const kvrows::BackendRow& row = row_of(backend, s.model);
+    const int64_t card = static_cast<int64_t>(s.vram_gb * GB);
+    if (s.model != "inkling-2-mini-iq3_s")
+        return std::min<int64_t>(
+            wanted, std::max<int64_t>(0, (card - static_cast<int64_t>((mem.vram_base_gb + engine_reserve_gb()) * GB)) /
+                                             static_cast<int64_t>(kv_bytes_per_pos(backend, s.model, s.drafter))));
+    const InklingFiles& f = kInklingFiles;
+    const bool drafter = !(s.drafter == "none" || s.drafter.empty());
+    const int64_t reserve = backend::VramReserveConfig{}.floor_bytes;
+    const int64_t experts = std::accumulate(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end(), int64_t{0});
+    const std::vector<int64_t> per_layer(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
+    try {
+        if (backend == "cuda") {
+            tona::cuda::IkVramBudget b;
+            b.free_vram = card, b.reserve = reserve, b.dense_weights = f.dense_bytes, b.expert_weights = experts;
+            b.state_and_work = 2 * inkling::cuda_state_bytes(f.shape, kCudaPass) + kCudaWorkspace;
+            b.drafter_vram = drafter ? kCudaDrafterVram : 0, b.kv_per_pos = row_bytes > 0 ? row_bytes : row.pos_bytes;
+            b.wanted_ctx = wanted, b.native_ctx = f.native_ctx, b.n_expert = f.n_expert, b.n_layer = f.n_layer;
+            b.loop_start = f.loop_start, b.loop_end = f.loop_end, b.loop_count = f.loop_count;
+            b.layer_expert_bytes = per_layer;
+            b.free_host_ram = free_host_bytes(s);
+            return tona::cuda::plan_ik_vram(b).max_ctx;
+        }
+        tona::inkling::VramBudget b;
+        b.free_vram = card, b.reserve = reserve, b.non_expert_weights = f.dense_bytes, b.expert_weights = experts;
+        b.fixed_buffers = inkling::hip_fixed_buffer_bytes(f.shape, kHipChunk);
+        b.drafter_bytes =
+            drafter ? inkling::dspark_estimate_bytes(f.drafter_weights, f.drafter_kv_heads, f.drafter_key_length,
+                                                     f.drafter_window, f.drafter_max_block, wanted)
+                    : 0;
+        b.bytes_per_pos = row_bytes > 0 ? row_bytes : row.pos_bytes, b.wanted_ctx = wanted, b.n_expert = f.n_expert,
+        b.n_layer = f.n_layer;
+        b.loop_start = f.loop_start, b.loop_end = f.loop_end, b.free_host_ram = free_host_bytes(s);
+        b.layer_expert_bytes = per_layer;
+        return tona::inkling::plan_vram(b).max_ctx;
+    } catch (const std::exception&) {
+        return 0;  // the engine refuses to start: the card holds neither the weights nor 2,048 positions
+    }
+}
+
+namespace {
+
+// The request that makes the engine give its largest context: what the HIP planner lowers by itself is asked at the
+// top; the CUDA planner takes the full-VRAM layout only for a request that fits, so the largest fitting one is searched
+// with the planner itself (never below the request of the top)
+int engine_request(const std::string& backend, const Settings& s) {
+    const int64_t at_top = kv_engine_ctx(backend, s, kTopContext);
+    if (at_top == 0 && kv_engine_ctx(backend, s, kContextBottom) == 0) return kContextBottom;
+    int lo = kContextBottom, hi = kTopContext;
+    while (hi - lo > kContextGrain) {
+        const int mid = (lo + hi) / 2 / kContextGrain * kContextGrain;
+        (kv_engine_ctx(backend, s, mid) >= mid ? lo : hi) = mid;
+    }
+    return kv_engine_ctx(backend, s, lo) > at_top ? lo : kTopContext;
+}
+
+}  // namespace
+
+double kv_bytes_per_pos(const std::string& backend, const std::string& model, const std::string& drafter) {
+    const kvrows::BackendRow& r = row_of(backend, model);
+    return static_cast<double>(r.pos_bytes + (drafter == "none" || drafter.empty() ? 0 : r.drafter_bytes));
+}
+
+int kv_max_agents(const std::string& backend, const std::string& model) {
+    return std::clamp(row_of(backend, model).max_agents, 1, kMaxAgents);
+}
+
+// Context per agent for a cache in RAM: the largest step that fits above the pinned experts (plan_context). Where not
+// even the first step fits, the RAM limit is below the experts' and the cache is not what limits the context: the floor
+// is then the positions the setup hands out in total (kContextFloor per wanted agent), shared by the agents.
+static int ram_ctx(const std::string& backend, const Settings& s, int agents) {
+    const int stepped = plan_context(
+        {s.ram_gb, model_memory_of(s).pin_all_gb(), kv_bytes_per_pos(backend, s.model, s.drafter), agents});
+    if (stepped > kContextFloor) return stepped;
+    return std::max(kContextFloor, kContextFloor * (s.ram_gb >= kTwoAgentRamGb ? 2 : 1) / agents);
+}
+
+int plan_kv_context(const std::string& backend, const Settings& s) {
+    // audio models only: no cache to size (a file that names no model at all plans like the Coder, the table's default)
+    if (s.model.empty() && !s.models.empty()) return kTopContext;
+    const kvrows::BackendRow& r = row_of(backend, s.model);
+    const int agents = std::clamp(s.seqs, 1, kv_max_agents(backend, s.model));
+    if (!in_vram(r)) return ram_ctx(backend, s, agents);
+    if (engine_plans(s.model)) return engine_request(backend, s);
+    // The engine lowers a request that does not fit (backends/cuda/ctx_fit.h): ask for what the card holds
+    const int fit = static_cast<int>(std::min<double>(kTopContext, vram_ctx_max(backend, s, agents)));
+    return std::max(kContextBottom, fit / kContextGrain * kContextGrain);
+}
+
+int kv_expected_ctx(const std::string& backend, const Settings& s) {
+    if (backend != "hip" && backend != "cuda") return s.ctx;
+    if (s.model.empty() || !in_vram(row_of(backend, s.model))) return s.ctx;
+    const int agents = std::clamp(s.seqs, 1, kv_max_agents(backend, s.model));
+    if (engine_plans(s.model)) return static_cast<int>(kv_engine_ctx(backend, s, s.ctx));
+    return static_cast<int>(std::min<double>(s.ctx, vram_ctx_max(backend, s, agents)));
+}
+
+int fit_agents(const std::string& backend, const Settings& s, int wanted) {
+    const int cap = std::clamp(wanted, 1, kv_max_agents(backend, s.model));
+    if (!in_vram(row_of(backend, s.model))) {
+        // The cache is in RAM: the experts stay pinned first, so the RAM left decides how many agents get a usable
+        // context
+        int n = cap;
+        while (n > 1 && ram_ctx(backend, s, n) < kAgentContextMin) n--;
+        return n;
+    }
+    // The first agent takes what the card holds; another only while every agent keeps a context a coding agent can work
+    // in (its instructions and tools take a large part of less)
+    int n = cap;
+    while (n > 1 && vram_ctx_max(backend, s, n) < kAgentContextMin) n--;
+    return n;
+}
+
+// Smallest card memory in GB (steps of half a GB) for which the engine gives `ctx` positions per agent to these
+// settings
+static double memory_for_gb(const std::string& backend, const Settings& s, int ctx) {
+    Settings t = s;
+    for (int half = 8; half <= 256; half++) {
+        const double gb = half / 2.0;
+        t.vram_gb = gb;
+        t.ctx = plan_kv_context(backend, t);
+        if (kv_expected_ctx(backend, t) >= ctx) return gb;
+    }
+    return 128;
+}
+
+double engine_reserve_gb() { return static_cast<double>(backend::VramReserveConfig{}.floor_bytes) / GB; }
+
+int kv_card_context(const std::string& model, const std::string& drafter, double card_gb, double ram_gb) {
+    Settings s;
+    s.backend = "hip", s.model = model, s.seqs = 1;
+    s.vram_gb = std::floor(card_gb * 1.073741824 * 10) / 10;  // an idle card: the engine takes its reserve off
+    s.ram_gb = std::max(8.0, std::floor(ram_gb * 1.073741824 - 6));
+    s.drafter = drafter;
+    // The card has to hold the dense weights and the experts one token reads (the preflight's rule, model_memory.h):
+    // with less, every token reads experts from RAM, a speed nobody has measured. The engine's own planner may still
+    // start there with a smaller cache row, so a context from it is not a recommendation.
+    if (in_vram(row_of(s.backend, model)) && s.vram_gb - engine_reserve_gb() < model_memory_of(s).vram_min_gb(1))
+        return 0;
+    s.ctx = plan_kv_context(s.backend, s);
+    return kv_expected_ctx(s.backend, s);
+}
+
+std::vector<Note> kv_context_notes(const std::string& backend, const Settings& s) {
+    std::vector<Note> n;
+    if (s.model.empty() || !in_vram(row_of(backend, s.model))) return n;
+    const int agents = std::max(1, s.seqs);
+    const int ctx = kv_expected_ctx(backend, s);  // the report shows it against the request
+    if (ctx < kContextUseful)
+        n.push_back(
+            {true, std::format("This model does not fit in the graphics memory of the card: it needs about {:.1f} GB, "
+                               "the card gives {:.1f} GB. Choose a smaller model.",
+                               memory_for_gb(backend, s, kContextUseful), s.vram_gb)});
+    else if (ctx < kContextFloor)
+        n.push_back({false, std::format("about {}K of context: enough for chat and documents, too little for coding "
+                                        "agents (they need {}K, which takes about {:.1f} GB)",
+                                        ctx / 1024, kContextFloor / 1024, memory_for_gb(backend, s, kContextFloor))});
+    else if (ctx < kAgentContextMin)
+        n.push_back(
+            {false, std::format("the card holds a context of about {}K for {} {}; the engine lowers a larger one "
+                                "to that",
+                                ctx / 1024, agents, agents == 1 ? "agent" : "agents")});
+    const int most = kv_max_agents(backend, s.model);
+    if (agents < most && ctx >= kContextFloor) {
+        const double each = vram_ctx_max(backend, s, agents + 1);
+        n.push_back(
+            {false, std::format("{} agents would each get about {}K{}; set the agents in the setup to change it "
+                                "(a card with more memory holds more)",
+                                agents + 1, static_cast<int>(each / 1024),
+                                each < kAgentContextMin ? ", too little for a coding agent" : "")});
+    }
+    return n;
+}
+
+}  // namespace tona::install

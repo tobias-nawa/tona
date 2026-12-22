@@ -17,10 +17,24 @@
 
 namespace tona::cuda {
 
+struct Q4RunnerLimits {
+    int64_t max_ctx = 0;
+    int seqs = 1;
+    bool enable_mtp = false;
+    int64_t kv_hot = INT64_MAX;  // cells of every QSA layer in VRAM, the rest in pinned RAM (kv_plan.h)
+    bool kv_int8 = false;        // int8 rows (models/kv_int8.h) instead of F16 tensors
+};
+
 class Q4Runner {
 public:
-    Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpModel& m, int64_t max_ctx, int seqs,
-             bool enable_mtp);
+    Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpModel& m, const Q4RunnerLimits& lim);
+
+    // Pinned host memory of the cold KV cells of all sequences
+    size_t kv_cold_bytes() const {
+        size_t n = 0;
+        for (const Q4SeqState& s : slots_) n += kv_cold_total(s.kv_k_cold, s.kv_v_cold);
+        return n;
+    }
 
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
     void commit(int m);

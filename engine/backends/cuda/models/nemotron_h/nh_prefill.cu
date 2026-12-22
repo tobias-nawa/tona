@@ -253,9 +253,15 @@ void NhPrefillEngine::run_attn_layer(NhSeqState& seq, uint32_t l, uint32_t a_idx
     sp.pos = static_cast<int32_t>(pos0);
     sp.nb = n_tok;
     cuda_check(cudaMemcpyAsync(m_.step, &sp, sizeof(sp), cudaMemcpyHostToDevice, st), "nh pf step");
-    kern::k_kv_store_plain<<<dim3(nkv, n_tok), 128, 0, st>>>({m_.at_k, m_.at_v, seq.kv_k[a_idx].as<__half>(),
-                                                              seq.kv_v[a_idx].as<__half>(),
-                                                              static_cast<const kern::StepParams*>(m_.step), nkv, hd});
+    kern::KvStorePlainArgs ka{m_.at_k,
+                              m_.at_v,
+                              seq.kv_k[a_idx].as<__half>(),
+                              seq.kv_v[a_idx].as<__half>(),
+                              static_cast<const kern::StepParams*>(m_.step),
+                              nkv,
+                              hd};
+    bind_kv_cold(seq, a_idx, ka);
+    kern::k_kv_store_plain<<<dim3(nkv, n_tok), 128, 0, st>>>(ka);
 
     if (hd == 128) {
         kern::AttnPrefillArgs pa{m_.at_q,
@@ -267,6 +273,7 @@ void NhPrefillEngine::run_attn_layer(NhSeqState& seq, uint32_t l, uint32_t a_idx
                                  hd,
                                  static_cast<int>(pos0),
                                  n_tok};
+        bind_kv_cold(seq, a_idx, pa);
         kern::launch_gqa_prefill_tc_128(pa, st);
     } else {
         kern::AttnDecodeArgs da{m_.at_q,
@@ -280,6 +287,7 @@ void NhPrefillEngine::run_attn_layer(NhSeqState& seq, uint32_t l, uint32_t a_idx
                                 nkv,
                                 hd,
                                 n_tok};
+        bind_kv_cold(seq, a_idx, da);
         kern::k_gqa_plain_gen<<<dim3(nh, n_tok), 32, 0, st>>>(da);
     }
     const int total_aq = n_tok * aq;

@@ -45,6 +45,7 @@ public:
         info_.name = hip_arch_name();
         info_.vram_bytes = fw_->vram_bytes();
         info_.kv_bytes = (size_t)max_ctx_ * fw_->kv_row_bytes();
+        info_.kv_format = fw_->kv_int8() ? "int8" : "F16";  // what Forward::alloc_kv_and_scratch allocated
     }
 
     backend::Info info() const override { return info_; }

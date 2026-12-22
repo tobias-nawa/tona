@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
+#include "backends/cuda/kv_cold.h"
 #include "backends/cuda/lookahead.h"
 #include "backends/cuda/miss_promote.h"
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
@@ -31,8 +32,13 @@ struct NhSeqState {
     NhRecurrentViews live;
     NhRecurrentViews backup;
     NhRecurrentViews saved;
-    std::vector<DevBuf> kv_k;
+    std::vector<DevBuf> kv_k;  // the cells [0, min(max_ctx, kv_hot)) of each attention layer
     std::vector<DevBuf> kv_v;
+    std::vector<PinnedBuf> kv_k_cold;  // the cells from kv_hot on, mapped pinned host memory (kv_plan.h)
+    std::vector<PinnedBuf> kv_v_cold;
+    std::vector<int> kv_row8;  // per attention layer: bytes of an int8 row (models/kv_int8.h), 0: F16 tensors
+    int kv_row8_of(uint32_t i) const { return i < kv_row8.size() ? kv_row8[i] : 0; }
+    int64_t kv_hot = INT64_MAX;
     int64_t pos = 0;
     int64_t snap_pos = 0;
     bool has_saved = false;

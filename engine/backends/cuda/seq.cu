@@ -1,7 +1,9 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 #include <algorithm>
+#include <cstring>
 #include <stdexcept>
+#include <string>
 
 #include "backends/cuda/kv_realloc.h"
 #include "backends/cuda/seq.h"
@@ -32,6 +34,11 @@ Recurrent alloc_recurrent(const SeqLayout& l) {
         p += l.dn_conv_one;
     }
     return r;
+}
+
+void alloc_kv_cold(SeqState& s, const SeqLayout& l, int64_t max_ctx) {
+    alloc_kv_cold_layers(s.kv_k_cold, s.kv_v_cold, std::vector<size_t>(l.n_attn, l.kv_k_one()),
+                         std::vector<size_t>(l.n_attn, l.kv_v_one()), max_ctx - s.kv_hot);
 }
 
 int64_t kv_step_init_env() { return env::integer("TONA_KV_STEP_INIT", backend::kDefaultKvStepInit); }
@@ -107,11 +114,14 @@ SeqState make_seq(const Qwen35Hparams& h, const SeqLayout& l, int64_t max_ctx, c
     s.kv_k.resize(l.n_attn);
     s.kv_v.resize(l.n_attn);
     s.kv_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
-    const size_t kv_bytes = static_cast<size_t>(s.kv_cap) * l.kv_half_one;
+    s.kv_hot = std::max<int64_t>(0, l.kv_hot);
+    s.kv_row8 = l.kv_row8;
+    const size_t cells = static_cast<size_t>(std::min(s.kv_cap, s.kv_hot));
     for (uint32_t i = 0; i < l.n_attn; ++i) {
-        s.kv_k[i].alloc(kv_bytes);
-        s.kv_v[i].alloc(kv_bytes);
+        s.kv_k[i].alloc(cells * l.kv_k_one());
+        s.kv_v[i].alloc(cells * l.kv_v_one());
     }
+    if (s.kv_hot < max_ctx) alloc_kv_cold(s, l, max_ctx);
     clear_seq(s, st);
     return s;
 }
@@ -121,8 +131,11 @@ bool ensure_seq_kv(SeqState& s, const SeqLayout& l, int64_t needed_pos, int64_t 
     const int64_t new_cap = backend::kv_next_step(s.kv_cap, needed_pos, max_ctx, kv_step_init_env());
     if (new_cap <= s.kv_cap) return false;
     const int64_t live_pos = std::min(s.kv_cap, backend::live_kv_pos({s.pos, s.snap_pos, s.has_saved}));
-    const KvGrowSpec spec{l.n_attn, new_cap, static_cast<size_t>(new_cap) * l.kv_half_one,
-                          static_cast<size_t>(std::max<int64_t>(0, live_pos)) * l.kv_half_one};
+    const size_t cells = static_cast<size_t>(std::min(new_cap, s.kv_hot));
+    const size_t live = static_cast<size_t>(std::clamp<int64_t>(live_pos, 0, s.kv_hot));
+    const KvGrowSpec spec{l.n_attn,           new_cap, cells * l.kv_k_one(), live * l.kv_k_one(), cells * l.kv_v_one(),
+                          live * l.kv_v_one()};
+    const bool vram_grows = !s.kv_k.empty() && s.kv_k[0].bytes() < spec.new_bytes;
     grow_kv_layers(
         s.kv_k, s.kv_v, s.kv_cap, spec, [](size_t bytes) { return DevBuf(bytes); },
         [st](DevBuf& dst, const DevBuf& src, size_t bytes, bool is_k) {
@@ -130,14 +143,15 @@ bool ensure_seq_kv(SeqState& s, const SeqLayout& l, int64_t needed_pos, int64_t 
                        is_k ? "grow kv_k" : "grow kv_v");
             cuda_check(cudaStreamSynchronize(st), "grow kv sync");
         });
-    return true;
+    return vram_grows;
 }
 
 bool shrink_seq_kv(SeqState& s, const SeqLayout& l, int64_t max_ctx, cudaStream_t st) {
     (void)st;
     if (l.n_attn == 0) return false;
     const int64_t init_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
-    const KvShrinkSpec spec{init_cap, static_cast<size_t>(init_cap) * l.kv_half_one};
+    const size_t cells = static_cast<size_t>(std::min(init_cap, s.kv_hot));
+    const KvShrinkSpec spec{init_cap, cells * l.kv_k_one(), cells * l.kv_v_one()};
     return shrink_kv_layers(s.kv_k, s.kv_v, s.kv_cap, spec, [](size_t bytes) { return DevBuf(bytes); });
 }
 
@@ -172,18 +186,27 @@ void stash_seq(const SeqState& s, const SeqLayout& l, backend::HostSnap& out, cu
         cuda_check(cudaMemcpyAsync(out.state.data(), s.saved.blob.raw(), l.recurrent, cudaMemcpyDeviceToHost, st),
                    "stash state");
     }
-    const size_t kv_one = static_cast<size_t>(s.snap_pos) * l.kv_half_one;
-    out.kv.resize(static_cast<size_t>(l.n_attn) * 2 * kv_one);
+    // One layer in the snapshot: the K plane, then the V plane (int8 rows: K holds the whole row, V is empty)
+    const size_t cells = static_cast<size_t>(s.snap_pos),
+                 hot_cells = static_cast<size_t>(std::min(s.snap_pos, s.kv_hot));
+    const size_t k_one = cells * l.kv_k_one(), v_one = cells * l.kv_v_one();
+    const size_t k_hot = hot_cells * l.kv_k_one(), v_hot = hot_cells * l.kv_v_one();
+    out.kv.resize(static_cast<size_t>(l.n_attn) * (k_one + v_one));
     uint8_t* dst = out.kv.data();
-    for (uint32_t i = 0; i < l.n_attn; ++i) {
-        if (kv_one > 0) {
-            cuda_check(cudaMemcpyAsync(dst, s.kv_k[i].raw(), kv_one, cudaMemcpyDeviceToHost, st), "stash kv_k");
-            dst += kv_one;
-            cuda_check(cudaMemcpyAsync(dst, s.kv_v[i].raw(), kv_one, cudaMemcpyDeviceToHost, st), "stash kv_v");
-            dst += kv_one;
-        }
+    for (uint32_t i = 0; i < l.n_attn; ++i, dst += k_one + v_one) {
+        if (k_hot > 0)
+            cuda_check(cudaMemcpyAsync(dst, s.kv_k[i].raw(), k_hot, cudaMemcpyDeviceToHost, st), "stash kv_k");
+        if (v_hot > 0)
+            cuda_check(cudaMemcpyAsync(dst + k_one, s.kv_v[i].raw(), v_hot, cudaMemcpyDeviceToHost, st), "stash kv_v");
     }
     cuda_check(cudaStreamSynchronize(st), "stash sync");
+    if (cells > hot_cells) {  // the cold cells are in host memory: the kernels wrote them through the link
+        dst = out.kv.data();
+        for (uint32_t i = 0; i < l.n_attn; ++i, dst += k_one + v_one) {
+            std::memcpy(dst + k_hot, s.kv_k_cold[i].as<uint8_t>(), k_one - k_hot);
+            if (v_one > v_hot) std::memcpy(dst + k_one + v_hot, s.kv_v_cold[i].as<uint8_t>(), v_one - v_hot);
+        }
+    }
 }
 
 bool snap_fits_seq(const SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx) {
@@ -200,14 +223,23 @@ void unstash_seq(SeqState& s, const SeqLayout& l, const backend::HostSnap& in, i
                    "unstash saved");
         copy_recurrent(s.saved, s.live, st);
     }
-    const size_t kv_one = static_cast<size_t>(in.pos) * l.kv_half_one;
+    const size_t cells = static_cast<size_t>(in.pos), hot_cells = static_cast<size_t>(std::min(in.pos, s.kv_hot));
+    const size_t k_one = cells * l.kv_k_one(), v_one = cells * l.kv_v_one();
+    const size_t k_hot = hot_cells * l.kv_k_one(), v_hot = hot_cells * l.kv_v_one();
     const uint8_t* src = in.kv.data();
-    for (uint32_t i = 0; i < l.n_attn; ++i) {
-        if (kv_one > 0) {
-            cuda_check(cudaMemcpyAsync(s.kv_k[i].raw(), src, kv_one, cudaMemcpyHostToDevice, st), "unstash kv_k");
-            src += kv_one;
-            cuda_check(cudaMemcpyAsync(s.kv_v[i].raw(), src, kv_one, cudaMemcpyHostToDevice, st), "unstash kv_v");
-            src += kv_one;
+    for (uint32_t i = 0; i < l.n_attn; ++i, src += k_one + v_one) {
+        if (k_hot > 0)
+            cuda_check(cudaMemcpyAsync(s.kv_k[i].raw(), src, k_hot, cudaMemcpyHostToDevice, st), "unstash kv_k");
+        if (v_hot > 0)
+            cuda_check(cudaMemcpyAsync(s.kv_v[i].raw(), src + k_one, v_hot, cudaMemcpyHostToDevice, st),
+                       "unstash kv_v");
+    }
+    if (cells > hot_cells) {  // nothing of this slot is in flight: the stream drained at the last pass
+        cuda_check(cudaStreamSynchronize(st), "unstash cold sync");
+        src = in.kv.data();
+        for (uint32_t i = 0; i < l.n_attn; ++i, src += k_one + v_one) {
+            std::memcpy(s.kv_k_cold[i].as<uint8_t>(), src + k_hot, k_one - k_hot);
+            if (v_one > v_hot) std::memcpy(s.kv_v_cold[i].as<uint8_t>(), src + k_one + v_hot, v_one - v_hot);
         }
     }
     cuda_check(cudaStreamSynchronize(st), "unstash sync");

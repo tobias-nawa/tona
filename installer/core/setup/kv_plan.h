@@ -1,0 +1,66 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Context and agents of "auto" from the KV row of the model on the backend (engine/core/memory/kv_rows.h, the table the
+// backends' tests read) and from where that cache lives: pinned RAM for the Ornith family on HIP, graphics memory next
+// to the weights for CUDA, Inkling and Ministral.
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "core/plan.h"
+
+namespace tona::install {
+
+// KV bytes per context position of the model on the backend ("hip", "cuda", "metal"), with the drafter's cache when the
+// settings run one that grows with the context. The Coder's row for a model without one.
+double kv_bytes_per_pos(const std::string& backend, const std::string& model, const std::string& drafter);
+
+// Conversations the backend runs at once for the model
+int kv_max_agents(const std::string& backend, const std::string& model);
+
+// Context per agent to write for the settings (model, RAM, VRAM, agents, drafter). Where the cache is in RAM the
+// experts stay pinned first and the context is a step (plan_context). Where it is in graphics memory the engine plans
+// it continuously, so the value is the request that makes the engine give its largest context: its own planner is
+// called with the card's numbers (Inkling) or the card's share is divided by the row, never rounded to a step.
+int plan_kv_context(const std::string& backend, const Settings& s);
+
+// The context the engine's own planner gives for a request of `wanted` positions on the card of the settings (0: it
+// does not start). Inkling: the shared planners of the engine with the card's numbers; Ministral: what the weights
+// leave.
+//
+// `row_bytes` replaces the cache row of the table when it is not 0 (a format that the engine does not ship yet)
+int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes = 0);
+
+// The context per agent the engine will give for s.ctx on the card (what the setup shows as "about 93K"); s.ctx where
+// the card does not limit it
+int kv_expected_ctx(const std::string& backend, const Settings& s);
+
+// Smallest context per agent that a further agent may get: a coding agent's instructions and tools take a large part
+// of less
+inline constexpr int kAgentContextMin = 65536;
+
+// Graphics memory the engine keeps for the desktop at its start (core/memory/vram_reserve.h); the plans count the
+// card's free memory less this
+double engine_reserve_gb();
+
+// Below this context per agent the engine keeps too little for a conversation, or does not start: the model is not
+// offered on the card. Between it and kContextFloor the model stays, for chat and documents.
+inline constexpr int kContextUseful = 8192;
+
+// The context per agent one agent of `model` (with `drafter`) gets on a card of `card_gb` GiB with `ram_gb` GiB RAM as
+// the setup configures it (the card's memory less 1 GB, the RAM less 6 GB): the setup's choice of models asks it
+int kv_card_context(const std::string& model, const std::string& drafter, double card_gb, double ram_gb);
+
+// RAM limit from which the setup asks for two agents. Below the RAM that keeps all experts pinned, the cache does not
+// limit the context; the floor then is the positions the setup hands out in total (kContextFloor per wanted agent)
+inline constexpr double kTwoAgentRamGb = 24;
+
+// The most agents up to `wanted`. The first takes what the card holds; each further one only while all keep at least
+// kAgentContextMin; at least one
+int fit_agents(const std::string& backend, const Settings& s, int wanted);
+
+// What another agent would cost in context, so the user can decide (the report shows the context the engine gives)
+std::vector<Note> kv_context_notes(const std::string& backend, const Settings& s);
+
+}  // namespace tona::install

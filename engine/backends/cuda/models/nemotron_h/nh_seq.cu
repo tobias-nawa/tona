@@ -62,18 +62,22 @@ void nh_fill_cpu_weights(const int* ids, const float* ew, const std::vector<int>
 
 }  // namespace
 
-NhSeqState make_nh_seq(const NemotronHparams& h, const NhSeqLayout& layout, int64_t max_ctx, cudaStream_t st) {
+NhSeqState make_nh_seq(const NemotronHparams&, const NhSeqLayout& layout, int64_t max_ctx, cudaStream_t st) {
     NhSeqState s;
     init_nh_views(s.live, layout, st);
     init_nh_views(s.backup, layout, st);
     init_nh_views(s.saved, layout, st);
     s.kv_k.resize(layout.n_attn);
     s.kv_v.resize(layout.n_attn);
+    s.kv_hot = std::max<int64_t>(0, layout.kv_hot);
+    s.kv_row8 = layout.kv_row8;
     for (uint32_t i = 0; i < layout.n_attn; ++i) {
-        const size_t bytes = static_cast<size_t>(max_ctx) * layout.attn_kv[i] * h.head_dim * sizeof(uint16_t);
-        s.kv_k[i].alloc(bytes);
-        s.kv_v[i].alloc(bytes);
+        const size_t cells = static_cast<size_t>(std::min(max_ctx, s.kv_hot));
+        s.kv_k[i].alloc(cells * layout.kv_k_cell[i]);
+        s.kv_v[i].alloc(cells * layout.kv_v_cell[i]);
     }
+    if (s.kv_hot < max_ctx)
+        alloc_kv_cold_layers(s.kv_k_cold, s.kv_v_cold, layout.kv_k_cell, layout.kv_v_cell, max_ctx - s.kv_hot);
     return s;
 }
 
@@ -95,7 +99,7 @@ void clear_nh_seq(NhSeqState& s, cudaStream_t st) {
     s.snap_tokens.clear();
 }
 
-void stash_nh_seq(const NhSeqState& s, const NemotronHparams& h, const NhSeqLayout& layout, backend::HostSnap& out,
+void stash_nh_seq(const NhSeqState& s, const NemotronHparams&, const NhSeqLayout& layout, backend::HostSnap& out,
                   cudaStream_t st) {
     if (!s.has_saved) throw std::logic_error("CUDA nemotron_h_moe: stash without save_state");
     out.pos = s.snap_pos;
@@ -106,22 +110,33 @@ void stash_nh_seq(const NhSeqState& s, const NemotronHparams& h, const NhSeqLayo
                    "nh stash state");
     }
     const size_t n = static_cast<size_t>(s.snap_pos);
+    const size_t n_hot = static_cast<size_t>(std::min(s.snap_pos, s.kv_hot));
     out.kv.resize(n * layout.kv_row_bytes);
     size_t off = 0;
-    for (uint32_t i = 0; i < layout.n_attn; ++i) {
-        const size_t hb = n * layout.attn_kv[i] * h.head_dim * sizeof(uint16_t);
-        if (hb > 0) {
-            cuda_check(cudaMemcpyAsync(out.kv.data() + off, s.kv_k[i].raw(), hb, cudaMemcpyDeviceToHost, st),
+    for (uint32_t i = 0; i < layout.n_attn; ++i) {  // per layer: the K plane, then the V plane (empty for int8 rows)
+        const size_t kc = layout.kv_k_cell[i], vc = layout.kv_v_cell[i];
+        if (n_hot > 0 && kc > 0)
+            cuda_check(cudaMemcpyAsync(out.kv.data() + off, s.kv_k[i].raw(), n_hot * kc, cudaMemcpyDeviceToHost, st),
                        "nh stash k");
-            off += hb;
-            cuda_check(cudaMemcpyAsync(out.kv.data() + off, s.kv_v[i].raw(), hb, cudaMemcpyDeviceToHost, st),
-                       "nh stash v");
-            off += hb;
-        }
+        if (n_hot > 0 && vc > 0)
+            cuda_check(
+                cudaMemcpyAsync(out.kv.data() + off + n * kc, s.kv_v[i].raw(), n_hot * vc, cudaMemcpyDeviceToHost, st),
+                "nh stash v");
+        off += n * (kc + vc);
     }
     out.dring.clear();
     out.pool.clear();
     cuda_check(cudaStreamSynchronize(st), "nh stash sync");
+    if (n > n_hot) {  // the cold cells are in host memory: the kernels wrote them through the link
+        off = 0;
+        for (uint32_t i = 0; i < layout.n_attn; ++i) {
+            const size_t kc = layout.kv_k_cell[i], vc = layout.kv_v_cell[i];
+            std::memcpy(out.kv.data() + off + n_hot * kc, s.kv_k_cold[i].as<uint8_t>(), (n - n_hot) * kc);
+            if (vc > 0)
+                std::memcpy(out.kv.data() + off + n * kc + n_hot * vc, s.kv_v_cold[i].as<uint8_t>(), (n - n_hot) * vc);
+            off += n * (kc + vc);
+        }
+    }
 }
 
 void unstash_nh_seq(NhSeqState& s, const NemotronHparams& h, const NhSeqLayout& layout, const backend::HostSnap& in,
@@ -133,16 +148,28 @@ void unstash_nh_seq(NhSeqState& s, const NemotronHparams& h, const NhSeqLayout& 
         copy_nh_recurrent(s.saved, s.live, st);
     }
     const size_t n = static_cast<size_t>(in.pos);
+    const size_t n_hot = static_cast<size_t>(std::min(in.pos, s.kv_hot));
     size_t off = 0;
     for (uint32_t i = 0; i < layout.n_attn; ++i) {
-        const size_t hb = n * layout.attn_kv[i] * h.head_dim * sizeof(uint16_t);
-        if (hb > 0) {
-            cuda_check(cudaMemcpyAsync(s.kv_k[i].raw(), in.kv.data() + off, hb, cudaMemcpyHostToDevice, st),
+        const size_t kc = layout.kv_k_cell[i], vc = layout.kv_v_cell[i];
+        if (n_hot > 0 && kc > 0)
+            cuda_check(cudaMemcpyAsync(s.kv_k[i].raw(), in.kv.data() + off, n_hot * kc, cudaMemcpyHostToDevice, st),
                        "nh unstash k");
-            off += hb;
-            cuda_check(cudaMemcpyAsync(s.kv_v[i].raw(), in.kv.data() + off, hb, cudaMemcpyHostToDevice, st),
-                       "nh unstash v");
-            off += hb;
+        if (n_hot > 0 && vc > 0)
+            cuda_check(
+                cudaMemcpyAsync(s.kv_v[i].raw(), in.kv.data() + off + n * kc, n_hot * vc, cudaMemcpyHostToDevice, st),
+                "nh unstash v");
+        off += n * (kc + vc);
+    }
+    if (n > n_hot) {  // nothing of this slot is in flight: the stream drained at the last pass
+        cuda_check(cudaStreamSynchronize(st), "nh unstash cold sync");
+        off = 0;
+        for (uint32_t i = 0; i < layout.n_attn; ++i) {
+            const size_t kc = layout.kv_k_cell[i], vc = layout.kv_v_cell[i];
+            std::memcpy(s.kv_k_cold[i].as<uint8_t>(), in.kv.data() + off + n_hot * kc, (n - n_hot) * kc);
+            if (vc > 0)
+                std::memcpy(s.kv_v_cold[i].as<uint8_t>(), in.kv.data() + off + n * kc + n_hot * vc, (n - n_hot) * vc);
+            off += n * (kc + vc);
         }
     }
     cuda_check(cudaStreamSynchronize(st), "nh unstash sync");

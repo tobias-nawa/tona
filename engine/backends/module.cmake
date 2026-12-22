@@ -36,6 +36,12 @@ add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/cpu)
 option(TONA_BACKEND_CUDA "CUDA backend for NVIDIA GPUs (engine/backends/cuda/AGENTS.md)" OFF)
 tona_unit_test(cuda_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_plan.cpp LIBS tona_backend tona_model)
 tona_unit_test(inkling_cuda_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_cuda_plan.cpp LIBS tona_model)
+tona_unit_test(inkling_cuda_kv_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_cuda_kv_plan.cpp LIBS tona_model)
+tona_unit_test(setup_plan_matrix
+    SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_setup_plan_matrix.cpp ${PROJECT_SOURCE_DIR}/../installer/core/setup/kv_plan.cpp
+            ${PROJECT_SOURCE_DIR}/../installer/core/context_plan.cpp
+    LIBS tona_backend tona_model)
+target_include_directories(test_setup_plan_matrix PRIVATE ${PROJECT_SOURCE_DIR}/../installer)
 tona_unit_test(cuda_kolibri_ops SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kolibri_ops.cpp LIBS tona_cpu tona_backend)
 tona_unit_test(inkling_plan_matrix SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_plan_matrix.cpp
     LIBS tona_backend tona_model
@@ -46,6 +52,7 @@ tona_unit_test(cuda_granite_docling_plan
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_granite_docling_plan.cpp LIBS tona_model)
 tona_unit_test(cuda_graph_raii SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_graph_raii.cpp)
 tona_unit_test(cuda_kv_realloc SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kv_realloc.cpp)
+tona_unit_test(cuda_kv_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kv_plan.cpp LIBS tona_model)
 tona_unit_test(cuda_prefetch_filter
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_prefetch_filter.cpp LIBS tona_backend tona_model)
 tona_unit_test(cuda_shape_bounds

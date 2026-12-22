@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "backends/cuda/plan.h"
+#include "models/kv_int8.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
 
 namespace tona::cuda {
@@ -22,10 +23,17 @@ struct NhSeqLayout {
     size_t conv_one = 0;            // [(ssm_conv - 1) * conv_dim] f32
     size_t recurrent = 0;           // contiguous live/backup/saved blob
     std::vector<uint32_t> attn_kv;  // n_kv per attention layer
-    size_t kv_row_bytes = 0;        // sum over attention layers of 2 * n_kv * head_dim * sizeof(uint16_t)
+    int64_t kv_hot = INT64_MAX;     // cells of every attention layer in VRAM, the rest in pinned RAM (kv_plan.h)
+    // Bytes of one position in the K and the V tensor of each attention layer: F16 K and V of its n_kv heads, or with
+    // int8 rows (models/kv_int8.h) the whole row in K and nothing in V; kv_row8[i] is the int8 row bytes (0: F16)
+    std::vector<size_t> kv_k_cell, kv_v_cell;
+    std::vector<int> kv_row8;
+    size_t kv_row_bytes = 0;  // sum over attention layers of kv_k_cell + kv_v_cell
+    bool kv_int8() const { return !kv_row8.empty() && kv_row8[0] > 0; }
 };
 
-inline NhSeqLayout compute_nh_seq_layout(const NemotronHparams& h, const std::vector<NemotronLayer>& layers) {
+inline NhSeqLayout compute_nh_seq_layout(const NemotronHparams& h, const std::vector<NemotronLayer>& layers,
+                                         bool kv_int8 = false) {
     NhSeqLayout l;
     const Mamba2Dims m = h.mamba2();
     l.ssm_one = static_cast<size_t>(m.inner) * m.state * sizeof(float);
@@ -36,7 +44,15 @@ inline NhSeqLayout compute_nh_seq_layout(const NemotronHparams& h, const std::ve
         } else if (ly.kind == BoltBlockKind::Attention) {
             ++l.n_attn;
             l.attn_kv.push_back(ly.n_kv);
-            l.kv_row_bytes += 2 * static_cast<size_t>(ly.n_kv) * h.head_dim * sizeof(uint16_t);
+            const size_t half = static_cast<size_t>(ly.n_kv) * h.head_dim * sizeof(uint16_t);
+            const bool i8 = kv_int8 && h.head_dim % tona::kv8::kGroup == 0;
+            const int row8 =
+                i8 ? static_cast<int>(tona::kv8::row_bytes(static_cast<int>(ly.n_kv), static_cast<int>(h.head_dim)))
+                   : 0;
+            l.kv_row8.push_back(row8);
+            l.kv_k_cell.push_back(i8 ? static_cast<size_t>(row8) : half);
+            l.kv_v_cell.push_back(i8 ? 0 : half);
+            l.kv_row_bytes += l.kv_k_cell.back() + l.kv_v_cell.back();
         } else {
             ++l.n_moe;
         }
@@ -269,6 +285,8 @@ inline void nh_resolve_borrow_chunk(const NemotronHparams& h, uint32_t max_nkv, 
     }
 }
 
+inline OffloadPlan& base_of(NhOffloadPlan& p) { return p.base; }
+
 inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHparams& h,
                                           const std::vector<NemotronLayer>& layers, const NhSeqLayout& sl,
                                           const OffloadLimits& lim) {
@@ -278,8 +296,11 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
     const uint32_t max_nkv = nh_collect_moe_plans(layers, out);
 
     const size_t n_seq = static_cast<size_t>(std::max(1, lim.seqs));
+    const int64_t vram_cells = std::min(lim.max_ctx, lim.kv_hot);  // the cells beyond kv_hot are in pinned RAM
     const size_t state_kv =
-        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, lim.max_ctx)) * sl.kv_row_bytes);
+        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, vram_cells)) * sl.kv_row_bytes);
+    p.kv_hot = lim.kv_hot;
+    p.max_ctx = lim.max_ctx;
     size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
     if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);
     p.usable_vram_bytes = usable;

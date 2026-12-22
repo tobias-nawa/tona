@@ -16,7 +16,7 @@ Every `/tona/v1/*` JSON response carries `"api_version": "1"`.
 |---|---|---|
 | `GET /tona/v1/status` | Server state, active model, coding status, scheduler, Lookback, lifecycle, active job count | Readable on loopback without a key |
 | `GET /tona/v1/capabilities` | Backend name, hardware memory totals, registered models, skill availability | Readable on loopback without a key |
-| `GET /tona/v1/models` | List registered model slots with `task`, `loaded`, `active`, `state`, `n_ctx`, `vision` | Requires API key when configured |
+| `GET /tona/v1/models` | List registered model slots with `task`, `loaded`, `active`, `state`, `n_ctx`, `kv_fast_ctx`, `vision` | Requires API key when configured |
 | `POST /tona/v1/models/load` | Load the active model slot synchronously | Returns `501` if lifecycle is disabled, `503` on load error |
 | `POST /tona/v1/models/switch` | Hot-swap to `{"model": "<id>"}` (or `{"target": "coding"}` to yield) | Pass `"if_idle": true` to refuse with `409` while a coding agent is active; `"force": true` overrides |
 | `POST /tona/v1/models/unload` | Unload the active model immediately (`200`) or when idle (`202`) | Returns `501` if lifecycle is disabled |

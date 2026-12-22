@@ -18,6 +18,11 @@
 
 namespace tona::inkling {
 
+// The smallest context the setup offers (context_steps() in installer/core/context_plan.cpp). The offload plans this
+// much KV before it gives VRAM to experts, so a card that holds experts in host RAM still reaches the smallest offered
+// step.
+inline constexpr int64_t kSmallestOfferedCtx = 65536;
+
 struct VramBudget {
     int64_t free_vram = 0;           // free VRAM bytes (already capped by TONA_VRAM_GB if set)
     int64_t reserve = 0;             // desktop/safety reserve bytes
@@ -36,6 +41,7 @@ struct VramBudget {
     // per-layer expert costs directly so mixed-bpw GSQ-RCO layers never exceed exp_avail. When empty, falls back to a
     // uniform per-layer split of expert_weights.
     std::vector<int64_t> layer_expert_bytes;
+    int64_t min_ctx_offered = kSmallestOfferedCtx;  // context planned before experts get VRAM (at most wanted_ctx)
 };
 
 struct VramPlan {
@@ -170,17 +176,21 @@ inline VramPlan plan_offload(const VramBudget& b, int L, int64_t exp_total, int6
                              int64_t min_ctx) {
     const int64_t avail_offload = usable - base_no_exp;
     const int64_t fit_max = b.bytes_per_pos > 0 ? avail_offload / b.bytes_per_pos : b.wanted_ctx;
-    if (fit_max < min_ctx || b.n_expert <= 0 || exp_total <= 0) {
-        throw std::runtime_error(
-            std::format("Inkling: {:.1f} GiB of VRAM free, not enough for the dense weights and state",
-                        b.free_vram / 1073741824.0));
+    // The smallest offered context comes first: its KV is planned before any expert gets VRAM (all experts in host RAM
+    // is a valid plan). When even that does not fit next to the dense weights, the plan refuses.
+    const int64_t floor_ctx = std::max(min_ctx, std::min(b.wanted_ctx, b.min_ctx_offered));
+    if (fit_max < floor_ctx || b.n_expert <= 0 || exp_total <= 0) {
+        throw std::runtime_error(std::format(
+            "Inkling: {:.1f} GiB of VRAM free, not enough for the dense weights, the state and {} positions of context",
+            b.free_vram / 1073741824.0, floor_ctx));
     }
 
-    // Reserve KV cache for wanted_ctx (capped to at most 25 % of post-base VRAM when wanted_ctx > 4096 so experts keep
-    // at least 75 % of the remaining VRAM on 8-12 GB cards).
+    // Above the floor the KV takes at most 25 % of the post-base VRAM so that experts keep the rest (an unmeasured
+    // split: the speed cost of an expert slot against a context step has not been measured on the cards it matters
+    // for).
     int64_t ctx = std::min(b.wanted_ctx, fit_max);
-    if (b.bytes_per_pos > 0 && ctx > 4096) {
-        const int64_t kv_cap = std::max<int64_t>(4096, (avail_offload / 4) / b.bytes_per_pos);
+    if (b.bytes_per_pos > 0 && ctx > floor_ctx) {
+        const int64_t kv_cap = std::max<int64_t>(floor_ctx, (avail_offload / 4) / b.bytes_per_pos);
         ctx = std::min(ctx, kv_cap);
     }
     const int64_t kv_bytes = ctx * b.bytes_per_pos;

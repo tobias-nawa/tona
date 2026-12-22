@@ -6,8 +6,11 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/kv_env.h"
+#include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/qwen35moe/runner.h"
 #include "backends/cuda/plan.h"
 #include "backends/cuda/prefill.h"
@@ -56,16 +59,23 @@ public:
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
         if (o.mtp) unsupported("external MTP head");
         const int seqs = seqs_from_env();
-        const SeqLayout sl = compute_seq_layout(m.hp());
-        const OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
-        const OffloadPlan op = plan_offload_vram(m.plan(), m.hp(), sl, lim);
+        const KvPlanOptions kv_opt = kv_options_from_env(dev_);
+        const SeqLayout sl = compute_seq_layout(m.hp(), kv_opt.int8);
+        OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
+        const OffloadPlan op = plan_lowering_ctx(
+            lim, [&](const OffloadLimits& l) { return plan_offload_vram_split(m.plan(), m.hp(), sl, l, kv_opt); },
+            [](const OffloadPlan& p) { return p.dense_fits; });
+        note_lowered_ctx("CUDA backend", o.max_ctx, lim.max_ctx, seqs);
+        max_ctx_ = op.max_ctx;
+        log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);
         if (!op.dense_fits) {
             throw std::runtime_error("CUDA backend: dense weights + KV require " +
                                      std::to_string(op.fixed_vram_bytes / (1024 * 1024)) + " MiB VRAM, only " +
                                      std::to_string(op.usable_vram_bytes / (1024 * 1024)) + " MiB usable");
         }
         w_ = std::make_unique<Weights>(m, op);
-        run_ = std::make_unique<Runner>(dev_, *w_, m, max_ctx_, seqs, op.mtp_enabled);
+        run_ = std::make_unique<Runner>(dev_, *w_, m,
+                                        RunnerLimits{max_ctx_, seqs, op.mtp_enabled, op.kv_hot, sl.kv_row8 > 0});
         if (op.prefill_chunk > 0) {
             pf_ = std::make_unique<PrefillEngine>(*w_, m.hp(), op.prefill_chunk, run_->stream(), dev_.has_watchdog);
         }
@@ -73,8 +83,10 @@ public:
         pass_costs_ = cuda_pass_costs_qwen35(!w_->resident(), dev_.bw_gbps);
         info_.name = dev_.arch_name;
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0);
-        info_.pinned_bytes = w_->pinned_bytes();
+        info_.pinned_bytes = w_->pinned_bytes() + run_->kv_cold_bytes();
         info_.expert_slots = w_->slots_per_layer();
+        info_.kv_format = sl.kv_row8 > 0 ? "int8" : "F16";
+        info_.kv_fast_ctx = kv_fast_ctx_of(op);
         kv_pool_.init(seqs, backend::priority());
         const auto rsnap = cuda_startup_reserve(lim.free_vram, dev_.total_vram, dev_.has_watchdog, dev_.integrated);
         kv_pool_.set_vram_reserve_bytes(static_cast<size_t>(rsnap.effective_reserve_bytes),

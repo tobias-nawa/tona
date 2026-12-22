@@ -214,7 +214,11 @@ std::string plan_json(const PlanDoc& p) {
     j["space"] = {{"free_bytes", p.free_bytes},
                   {"buffer_bytes", kBufferBytes},
                   {"fits", p.to_load + kBufferBytes <= p.free_bytes}};
-    j["room"] = {{"ram_limit_gb", s.ram_gb}, {"vram_limit_gb", s.vram_gb}, {"use", s.use}, {"priority", s.priority}};
+    j["room"] = {{"ram_limit_gb", s.ram_gb},
+                 {"vram_limit_gb", s.vram_limit ? s.vram_gb : 0.0},
+                 {"vram_planned_gb", s.vram_gb},
+                 {"use", s.use},
+                 {"priority", s.priority}};
     json notes = json::array();
     for (const Note& n : p.notes) notes.push_back({{"error", n.warn}, {"text", n.text}});
     j["notes"] = notes;

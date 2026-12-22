@@ -116,7 +116,7 @@ std::string gpu_access_fix(const Hardware& h, const Module* module) {
     return h.wsl ? kDxgFix : kKfdFix;
 }
 
-std::string vram_limit_note(const Gpu* g, double limit_gb, double need_gb) {
+std::string vram_limit_note(const Gpu* g, double limit_gb, double need_gb, bool user_limit) {
     if (g) {
         const double total = static_cast<double>(g->vram_total) / 1e9, used = static_cast<double>(g->vram_used) / 1e9;
         // Busy: other programs hold memory (the desktop alone holds a few hundred MB) and the idle card would do
@@ -126,6 +126,9 @@ std::string vram_limit_note(const Gpu* g, double limit_gb, double need_gb) {
                 "that program, then run tona setup again.",
                 kBusyCardPrefix, used, nominal_vram_gb(static_cast<uint64_t>(g->vram_total)), need_gb);
     }
+    if (!user_limit)
+        return std::format("Only {:.1f} GB of graphics memory are free for the model, at least {:.1f} GB needed",
+                           std::max(0.0, limit_gb), need_gb);  // a small card minus the reserve is below zero
     return std::format("VRAM limit {:.1f} GB too small, at least {:.1f} GB needed", limit_gb, need_gb);
 }
 
