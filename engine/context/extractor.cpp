@@ -7,12 +7,35 @@
 #include <initializer_list>
 #include <unordered_set>
 
+#include "context/client_compact.h"
+
 namespace tona::context {
 
 namespace {
 
 bool contains_any(std::string_view low, std::initializer_list<const char*> needles) {
     return std::any_of(needles.begin(), needles.end(), [&](const char* k) { return low.contains(k); });
+}
+
+// Agents wrap their own notes (git status, attribution, file notes, hooks) into <system-reminder> blocks inside user
+// messages. They are not the user's words: a rule or goal mined from them is wrong from the first request on.
+std::string without_agent_reminders(const std::string& text) {
+    constexpr std::string_view kOpen = "<system-reminder>";
+    constexpr std::string_view kClose = "</system-reminder>";
+    std::string out;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        const size_t open = text.find(kOpen, pos);
+        if (open == std::string::npos) {
+            out.append(text, pos, std::string::npos);
+            break;
+        }
+        out.append(text, pos, open - pos);
+        const size_t close = text.find(kClose, open);
+        if (close == std::string::npos) break;  // an unclosed block runs to the end of the message
+        pos = close + kClose.size();
+    }
+    return out;
 }
 
 std::vector<std::string> split_sentences(std::string_view text) {
@@ -395,9 +418,18 @@ void extract_section(const std::vector<Message>& section, int section_id, Ledger
     bool first_user_in_session = (section_id == 1);
     for (size_t i = 0; i < section.size(); i++) {
         const Message& m = section[i];
+        // The agent's own summary restates what an earlier extraction already holds; the summarizer's wording is
+        // not the user's rule, and instruction-like lines in it must not become rules (#1637).
+        if (const size_t span = client_summary_span(section, i); span > 0) {
+            i += span - 1;
+            first_user_in_session = false;
+            continue;
+        }
         if (m.role == "user") {
-            extract_user_message(m.content, section_id, first_user_in_session, ledger);
-            extract_statement_message(m.content, section_id, default_scope, ledger);
+            const std::string words = without_agent_reminders(m.content);
+            if (trim(words).empty()) continue;
+            extract_user_message(words, section_id, first_user_in_session, ledger);
+            extract_statement_message(words, section_id, default_scope, ledger);
             first_user_in_session = false;
         } else if (m.role == "assistant") {
             extract_statement_message(m.content, section_id, default_scope, ledger);

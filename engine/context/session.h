@@ -43,6 +43,9 @@ struct SessionScope {
     std::string session_key;
 };
 
+// Length of the common prefix of two message-hash lists
+size_t common_prefix(const std::vector<uint64_t>& a, const std::vector<uint64_t>& b);
+
 uint64_t keyed_session_fingerprint(uint64_t tenant_hash, std::string_view session_key);
 uint64_t unscoped_session_fingerprint(uint64_t tenant_hash, const std::vector<Message>& msgs,
                                       const std::vector<uint64_t>& hashes);
@@ -77,6 +80,7 @@ struct ArchiveEntry {
     std::string summary;
     double score = 0.0;
     size_t chars = 0;
+    bool model = false;  // summary written by the model (else extractive digest or none)
 };
 
 using TermIndex = std::unordered_map<uint64_t, std::vector<std::string>>;
@@ -93,12 +97,17 @@ struct Snapshot {
     Recalled recalled;
     std::shared_ptr<const TermIndex> terms;
     std::shared_ptr<const std::vector<ArchiveEntry>> archive;
+    // Client-side compaction (/compact, the agent's own threshold, its reaction to a "prompt is too long" error):
+    // the history was replaced by a summary. `history_replaced` is structural, `client_resume` needs a known marker.
+    bool history_replaced = false;
+    bool client_resume = false;
 };
 
 struct SummaryWork {
     uint64_t session = 0;
     uint64_t key = 0;
     int section_id = 0;
+    bool archived = false;  // section left the live history (client compaction); only its summary is missing
     std::vector<Message> msgs;
     std::string ledger_listing;
     std::string previous;
@@ -147,6 +156,9 @@ public:
     // Read-only snapshot of active sessions' ledgers (ordered most recently updated first).
     // When `tenant_filter` is set, returns only sessions owned by that tenant_hash.
     std::vector<LedgerSessionSnapshot> ledger_sessions(std::optional<uint64_t> tenant_filter = std::nullopt) const;
+    // Ledger of the session of `scope`'s tenant that `text` (a serialized conversation, e.g. pi's summary request)
+    // belongs to, found by its first and last user message; nullopt when none or ambiguous. Never crosses tenants.
+    std::optional<Ledger> ledger_for_conversation(const SessionScope& scope, std::string_view text) const;
     // User-driven ledger mutation ("pin", "unpin", "forget") across live sessions and 0600 persisted sessions (#74).
     // When `expected_tenant` is set, rejects cross-tenant sessions as not found (never leaking existence).
     MutateResult mutate_ledger_item(std::string_view session_id, const std::string& item_id, LedgerAction action,
@@ -195,6 +207,7 @@ private:
         size_t archive_chars = 0;
         std::chrono::steady_clock::time_point seen = std::chrono::steady_clock::now();
         int64_t updated_epoch_s = 0;
+        uint64_t saved_stamp = 0;  // ledger state last written to disk
     };
 
     using SessionList = std::list<Session>;
@@ -203,13 +216,23 @@ private:
                                  const SessionScope& scope);
     void evict_oldest();
     void hydrate_if_ready(Session& s, const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes);
-    void extend(Session& s, const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes,
+    // Returns true when the incoming history replaced the stored one (client compaction)
+    bool extend(Session& s, const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes,
                 const TokenCounter& count);
+    std::optional<SummaryWork> archived_work(const Session& s) const;
+    bool store_archived_summary(Session& s, uint64_t key, SectionSummary& sm, const std::string& raw_diff,
+                                size_t ledger_cap);
     void archive_dropped(Session& s, size_t keep);
     void enforce_total_archive_cap(uint64_t active_id);
     void index_terms(Session& s);
     void prune_stale_terms(Session& s);
     void extract_closed(Session& s);
+    void extract_open_dropped(Session& s, size_t keep);
+    void save_if_changed(Session& s);
+    SessionList::iterator locate_unscoped(const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes,
+                                          const SessionScope& scope);
+    SessionList::iterator locate_by_kept_run(const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes,
+                                             const SessionScope& scope);
 
     size_t max_sessions_ = 16;
     size_t step_cap_ = 6000;
