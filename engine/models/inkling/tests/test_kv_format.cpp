@@ -1,0 +1,67 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// The KV format of Inkling 2 Mini: row sizes the planners use, the state tag, and that the model fingerprint (which
+// names the prompt-cache files) differs between the formats, so a state written in F16 is never read as int8.
+#include <cstdint>
+
+#include "gguf/hasher.h"
+#include "models/inkling/inkling2_loop.h"
+#include "models/inkling/kv_format.h"
+#include "testing/test_support.h"
+
+namespace {
+
+using namespace tona::inkling;
+
+// The shape of Inkling 2 Mini: 24 layers, core 6..18 three times, 6 global visits, 8 KV heads of 128
+tona::Inkling2Hparams real_shape() {
+    tona::Inkling2Hparams h;
+    h.n_layer = 24, h.n_head = 24, h.n_head_kv = 8, h.head_dim = 128;
+    h.loop_start = 6, h.loop_end = 18, h.loop_count = 3;
+    h.local.assign(24, true);
+    for (uint32_t l : {0u, 5u, 11u, 23u}) h.local[l] = false;
+    return h;
+}
+
+void test_row_sizes() {
+    const auto h = real_shape();
+    EXPECT(h.n_global_visits() == 6);
+    EXPECT(kv_bytes_per_position(h, KvFormat::F16) == 24576);
+    EXPECT(kv_bytes_per_position(h, KvFormat::Int8) == 13824);
+    // On a 16 GB card the KV bytes that hold 92,901 positions in F16 hold 165,000 and more in int8
+    const int64_t kv_bytes = int64_t{92901} * 24576;
+    EXPECT(kv_bytes / kv_bytes_per_position(h, KvFormat::Int8) >= 165000);
+}
+
+void test_head_size_without_groups_keeps_f16() {
+    auto h = real_shape();
+    h.head_dim = 100;
+    EXPECT(kv_format_for(h) == KvFormat::F16);
+    EXPECT(kv_format_for(real_shape()) == kv_format());
+}
+
+void test_state_tag_and_fingerprint() {
+    const auto h = real_shape();
+    EXPECT(kv_state_tag(h, KvFormat::F16) != kv_state_tag(h, KvFormat::Int8));
+    EXPECT(kv_state_tag(h, KvFormat::Int8) == kv_state_tag(h, KvFormat::Int8));
+    tona::Hasher a, b, c;
+    hash_kv_format(a, h, KvFormat::F16);
+    hash_kv_format(b, h, KvFormat::Int8);
+    hash_kv_format(c, h, KvFormat::Int8);
+    EXPECT(a.digest() != b.digest());
+    EXPECT(b.digest() == c.digest());
+    auto other = h;
+    other.n_head_kv = 4;
+    tona::Hasher d;
+    hash_kv_format(d, other, KvFormat::Int8);
+    EXPECT(b.digest() != d.digest());
+}
+
+}  // namespace
+
+int main() {
+    test_row_sizes();
+    test_head_size_without_groups_keeps_f16();
+    test_state_tag_and_fingerprint();
+    return tona::test::finish("kv_format");
+}
