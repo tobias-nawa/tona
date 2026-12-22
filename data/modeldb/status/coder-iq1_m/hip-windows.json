@@ -1,0 +1,16 @@
+{
+  "cells": {
+    "expert-placement": {
+      "state": "done",
+      "evidence": [
+        "toolchain/profiles/coder-iq1_m.bin"
+      ]
+    },
+    "warm-up": {
+      "state": "done",
+      "evidence": [
+        "engine/server/tests/test_warm_up.cpp"
+      ]
+    }
+  }
+}

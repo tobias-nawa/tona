@@ -1,0 +1,22 @@
+{
+  "cells": {
+    "measured-speed": {
+      "state": "done",
+      "evidence": [
+        "research/measurements/2026-12-16-windows-pin-stall.md"
+      ]
+    },
+    "expert-placement": {
+      "state": "done",
+      "evidence": [
+        "toolchain/profiles/ornith-1.5-35b-a3b.bin"
+      ]
+    },
+    "warm-up": {
+      "state": "done",
+      "evidence": [
+        "engine/server/tests/test_warm_up.cpp"
+      ]
+    }
+  }
+}

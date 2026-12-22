@@ -1,0 +1,14 @@
+{
+  "cells": {
+    "warm-up": {
+      "state": "done",
+      "evidence": [
+        "engine/server/tests/test_warm_up.cpp"
+      ]
+    },
+    "kv-context": {
+      "state": "in-work",
+      "ref": "#1636"
+    }
+  }
+}

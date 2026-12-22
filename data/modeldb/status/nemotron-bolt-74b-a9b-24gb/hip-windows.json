@@ -1,0 +1,16 @@
+{
+  "cells": {
+    "expert-placement": {
+      "state": "done",
+      "evidence": [
+        "toolchain/profiles/nemotron-bolt-74b-a9b-24gb.bin"
+      ]
+    },
+    "warm-up": {
+      "state": "done",
+      "evidence": [
+        "engine/server/tests/test_warm_up.cpp"
+      ]
+    }
+  }
+}

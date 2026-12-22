@@ -1,0 +1,10 @@
+{
+  "cells": {
+    "measured-speed": {
+      "state": "done",
+      "evidence": [
+        "research/measurements/2026-12-07-cuda-final-sweep-rtx4060ti.md"
+      ]
+    }
+  }
+}

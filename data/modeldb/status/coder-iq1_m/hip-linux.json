@@ -1,0 +1,28 @@
+{
+  "cells": {
+    "measured-speed": {
+      "state": "done",
+      "evidence": [
+        "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
+      ]
+    },
+    "expert-placement": {
+      "state": "done",
+      "evidence": [
+        "toolchain/profiles/coder-iq1_m.bin"
+      ]
+    },
+    "fixed-references": {
+      "state": "done",
+      "evidence": [
+        "scripts/golden.sh"
+      ]
+    },
+    "warm-up": {
+      "state": "done",
+      "evidence": [
+        "engine/server/tests/test_warm_up.cpp"
+      ]
+    }
+  }
+}

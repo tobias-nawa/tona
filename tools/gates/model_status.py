@@ -159,8 +159,8 @@ def state_of(std: dict, part: dict, derived: dict[str, bool]) -> str:
 
 
 def platform_problems(model_id: str, shared: dict, offer: dict) -> list[str]:
-    """A model offered for a Mac class runs on Metal; one offered for a PC class runs on a PC platform."""
-    wanted = {"mac": {"metal"}, "pc": {"hip-linux", "hip-windows", "cuda-linux", "cuda-windows"}}
+    """A model offered for a Mac class runs on Metal or CPU; one offered for a PC class on a GPU platform or CPU."""
+    wanted = {"mac": {"metal", "cpu"}, "pc": {"hip-linux", "hip-windows", "cuda-linux", "cuda-windows", "cpu"}}
     listed = set(shared.get("platforms", []))
     problems = []
     for item in offer.get("offers", []):

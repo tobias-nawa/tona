@@ -65,6 +65,10 @@ install *args:
 build:
     {{msvc_check}} {{env}} scripts/build-lock.sh {{build_dir}} cmake -S engine -B {{build_dir}} -G Ninja {{engine_flags}} >/dev/null && scripts/build-lock.sh {{build_dir}} cmake --build {{build_dir}}
 
+# Markdown table of one model's standards by platform, for its tracking issue (just model-status <id>)
+model-status model:
+    python3 tools/model_table.py --model {{model}}
+
 # Format the files changed since the base branch (clang-format, ruff format; same pinned versions as the gates)
 [group('every day')]
 fmt:

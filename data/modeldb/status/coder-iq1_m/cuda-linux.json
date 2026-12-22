@@ -1,0 +1,14 @@
+{
+  "cells": {
+    "measured-speed": {
+      "state": "done",
+      "evidence": [
+        "research/measurements/2026-12-08-cuda-coder-rtx5090.md"
+      ]
+    },
+    "kv-context": {
+      "state": "in-work",
+      "ref": "#1636"
+    }
+  }
+}
