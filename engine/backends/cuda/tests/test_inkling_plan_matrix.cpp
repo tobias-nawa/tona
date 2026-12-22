@@ -32,6 +32,10 @@
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "backends/cuda/plan.h"
 #include "core/memory/vram_reserve.h"
+#include "models/inkling/inkling2_loop.h"
+#if __has_include("models/inkling/kv_format.h")
+#include "models/inkling/kv_format.h"
+#endif
 #include "models/inkling/vram_plan.h"
 
 namespace {
@@ -102,15 +106,40 @@ struct Input {
 
 // Inkling-2-Mini IQ3_S (offer.json: inkling-2-mini-iq3_s, 11.43 GB file): ~1.5 GiB dense weights and ~9.5 GiB routed
 // experts (128 per layer, 24 layers; the middle 12 loop 3 times), ~0.9 GiB of chunk buffers and local KV rings,
-// ~0.6 GiB DSpark drafter and 24 KiB of global KV per position. These are the geometry of the planner tests
-// (hip/tests/test_inkling_vram_plan.cpp, cuda/tests/test_inkling_cuda_plan.cpp); the native context is 1,048,576.
+// ~0.6 GiB DSpark drafter and the global KV per position from the model code (kv_per_position below). These are the
+// geometry of the planner tests (hip/tests/test_inkling_vram_plan.cpp, cuda/tests/test_inkling_cuda_plan.cpp); the
+// native context is 1,048,576.
 constexpr int64_t kDense = 3 * kGiB / 2;
 constexpr int64_t kExperts = 19 * kGiB / 2;
 constexpr int64_t kFixed = 900 * kMiB;
 constexpr int64_t kDrafter = 640 * kMiB;
-constexpr int64_t kKvPerPos = int64_t{24} * 1024;
 constexpr int64_t kNativeCtx = 1048576;
 constexpr int kLayers = 24, kLoopStart = 6, kLoopEnd = 18, kExpertCount = 128;
+
+// The attention geometry of the shipped GGUF header: 24 layers, global layers 5, 11, 17 and 23, the middle 12 layers
+// loop 3 times, 8 KV heads of 128 values
+tona::Inkling2Hparams inkling_hparams() {
+    tona::Inkling2Hparams h;
+    h.n_layer = kLayers;
+    h.loop_start = kLoopStart, h.loop_end = kLoopEnd, h.loop_count = 3;
+    h.n_head_kv = 8, h.head_dim = 128;
+    h.local.assign(kLayers, true);
+    for (const size_t g : {5, 11, 17, 23}) h.local[g] = false;
+    return h;
+}
+
+// Bytes of global KV per context position, the number the backends pass to their planners. Without the shared
+// kv_format.h the row is F16 K and V per global visit (Forward::bytes_per_position, hip/runtime/inkling/decode.hip,
+// ik_kv_row_bytes in the CUDA backend); with it the matrix follows the format the backends use (int8 or F16).
+int64_t kv_per_position() {
+    const tona::Inkling2Hparams h = inkling_hparams();
+    check(h.n_global_visits() == 8, "Inkling reads 8 global visits per token");
+#if __has_include("models/inkling/kv_format.h")
+    return tona::inkling::kv_bytes_per_position(h);
+#else
+    return (int64_t)h.n_global_visits() * h.n_head_kv * h.head_dim * 4;
+#endif
+}
 // A card reports its memory minus what the firmware and driver keep; other programs hold `held_mb` of the rest
 constexpr int64_t kCardOverhead = 256 * kMiB;
 // Host RAM left for the engine: the system and a desktop take 4 GiB, the engine keeps 1 GiB of headroom
@@ -131,7 +160,7 @@ Outcome run_hip(const Input& in) {
     b.expert_weights = kExperts;
     b.fixed_buffers = kFixed;
     b.drafter_bytes = in.drafter ? kDrafter : 0;
-    b.bytes_per_pos = kKvPerPos;
+    b.bytes_per_pos = kv_per_position();
     b.wanted_ctx = in.wanted;
     b.n_expert = kExpertCount;
     b.free_host_ram = host_free(in);
@@ -164,7 +193,7 @@ Outcome run_cuda(const Input& in) {
     b.expert_weights = kExperts;
     b.state_and_work = kFixed;
     b.drafter_vram = in.drafter ? kDrafter : 0;
-    b.kv_per_pos = kKvPerPos;
+    b.kv_per_pos = kv_per_position();
     b.wanted_ctx = in.wanted;
     b.native_ctx = kNativeCtx;
     b.n_expert = kExpertCount;
@@ -194,28 +223,13 @@ struct Planner {
     std::function<Outcome(const Input&)> run;
 };
 
-// Known finding, reported and not fixed: on a 12 GB card with 1.5 GB or more held by others, both planners give a
-// context below the smallest step without refusing. Cause: the adaptive reserve grows by the memory held by others
-// although the free VRAM already excludes it, and plan_offload/plan_ik_vram cap the KV cache at 25 % of the VRAM left
-// after the dense weights. Changing either is a speed-relevant planner change that needs a GPU measurement. The
-// matrix fails when a known case stops occurring, so a fix removes this list.
-int g_known = 0;
-
 // Counts an assertion; true when it is violated
 bool violated(bool cond) {
     ++g_checks;
     return cond;
 }
 
-bool is_known_finding(const Input& in, const std::string& what) {
-    return what.starts_with("offered") && in.vram_gb == 12 && in.held_mb >= 1536 && in.ram_gb == 32;
-}
-
 void report(const std::string& planner, const Input& in, const Outcome& o, const std::string& what) {
-    if (is_known_finding(in, what)) {
-        ++g_known;
-        return;
-    }
     const std::string line =
         planner + " " + what + ": " + in.text() + " -> " + (o.ok ? "ctx " + std::to_string(o.ctx) : "refused") + " (" +
         o.why +
@@ -313,10 +327,8 @@ int run(int argc, char** argv) {
         }
         for (const Planner& pl : it->second) check_planner(pl, classes, min_step, cases);
     }
-    check(g_known > 0, "the known findings of the 12 GB class no longer occur: remove is_known_finding");
-    std::printf(
-        "plan matrix: %d cases, %d checks, %d failed, %d known findings (12 GB card), smallest context step %d\n",
-        cases, g_checks, g_fail, g_known, min_step);
+    std::printf("plan matrix: %d cases, %d checks, %d failed, smallest context step %d\n", cases, g_checks, g_fail,
+                min_step);
     return g_fail ? 1 : 0;
 }
 
