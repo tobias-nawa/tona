@@ -49,6 +49,9 @@ std::vector<std::string> terms(std::string_view text, const TermOptions& opts);
 // Sorted unique terms of the messages [first, last) (content and tool-call arguments): the recall index of a section
 std::vector<std::string> section_terms(const std::vector<Message>& msgs, size_t first, size_t last,
                                        const TermOptions& opts = {});
+// Adds the terms of search words (written by the model) to the sorted unique terms of a section
+void add_search_terms(std::vector<std::string>& sorted_terms, const std::vector<std::string>& words,
+                      const TermOptions& opts);
 // Verbatim high-signal anchors: file paths, snake/camel identifiers, error lines, CLI flags
 std::vector<std::string> anchors(std::string_view text, size_t max_anchors = 64);
 // File paths referenced in a tool call's arguments

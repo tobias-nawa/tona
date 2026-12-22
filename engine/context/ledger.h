@@ -56,6 +56,7 @@ struct DiffResult {
     int superseded = 0;
     int resolved = 0;
     std::string section_summary;
+    std::vector<std::string> search_words;  // optional "search_words" of the diff, secrets removed
     bool parsed_json = false;
 };
 

@@ -184,6 +184,11 @@ std::unordered_map<uint64_t, SectionSummary> parse_persisted_summaries(const jso
         sm.model = entry.value("model", false);
         sm.scope = entry.value("scope", "");
         sm.model_id = entry.value("model_id", "");
+        if (entry.contains("search_words") && entry["search_words"].is_array()) {
+            for (const auto& w : entry["search_words"]) {
+                if (w.is_string()) sm.search_words.push_back(w.get<std::string>());
+            }
+        }
         out[key] = std::move(sm);
     }
     return out;
@@ -306,6 +311,7 @@ bool PersistStore::save(uint64_t session_fp, const std::unordered_map<uint64_t, 
     for (const auto& [key, sm] : summaries) {
         json entry = {{"text", sm.text}, {"tokens", sm.tokens}, {"model", sm.model}, {"scope", sm.scope}};
         if (!sm.model_id.empty()) entry["model_id"] = sm.model_id;
+        if (!sm.search_words.empty()) entry["search_words"] = sm.search_words;
         sum_obj[hex64(key)] = std::move(entry);
     }
     const json doc = {{"version", kSchemaVersion},

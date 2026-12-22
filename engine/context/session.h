@@ -59,6 +59,9 @@ struct SectionSummary {
     bool model = false;
     std::string scope;
     std::string model_id;
+    // Words the model wrote to find this section again (other words, other language, code terms): search only, never
+    // part of a prompt (#1637)
+    std::vector<std::string> search_words = {};
 };
 
 struct Frozen {
@@ -257,6 +260,7 @@ private:
     static void scrub_partials(Session& s, const std::string& needle);
     void enforce_total_archive_cap(uint64_t active_id);
     void index_terms(Session& s);
+    void add_summary_words(Session& s, uint64_t key);
     TermOptions term_options_ = kRecallTerms;
     void prune_stale_terms(Session& s);
     void extract_closed(Session& s);

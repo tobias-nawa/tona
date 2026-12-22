@@ -155,6 +155,9 @@ void SessionStore::index_terms(Session& s) {
     for (const auto& sec : s.sections) {
         if (sec.closed && !idx->contains(sec.key)) {
             (*idx)[sec.key] = section_terms(s.msgs, sec.first, sec.last, term_options_);
+            if (const auto sm = s.summaries.find(sec.key); sm != s.summaries.end()) {
+                add_search_terms((*idx)[sec.key], sm->second.search_words, term_options_);
+            }
         }
     }
     s.terms = std::move(idx);

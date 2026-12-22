@@ -154,6 +154,16 @@ std::vector<std::string> section_terms(const std::vector<Message>& msgs, size_t 
     return out;
 }
 
+void add_search_terms(std::vector<std::string>& sorted_terms, const std::vector<std::string>& words,
+                      const TermOptions& opts) {
+    if (words.empty()) return;
+    std::string joined;
+    for (const auto& w : words) joined += w + "\n";
+    for (auto& t : terms(joined, opts)) sorted_terms.push_back(std::move(t));
+    std::sort(sorted_terms.begin(), sorted_terms.end());
+    sorted_terms.erase(std::unique(sorted_terms.begin(), sorted_terms.end()), sorted_terms.end());
+}
+
 std::vector<std::string> anchors(std::string_view text, size_t max_anchors) {
     std::vector<std::string> out;
     std::unordered_set<std::string> seen;

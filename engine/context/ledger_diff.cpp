@@ -6,6 +6,7 @@
 
 #include "base/json_safe.h"
 #include "context/ledger.h"
+#include "context/secrets.h"
 
 namespace tona::context {
 
@@ -114,9 +115,25 @@ json ledger_diff_json_schema() {
              {{"add", {{"type", "array"}, {"items", item_schema}}},
               {"supersede", {{"type", "array"}, {"items", supersede_schema}}},
               {"resolve", {{"type", "array"}, {"items", resolve_schema}}},
-              {"section_summary", {{"type", "string"}}}}},
+              {"section_summary", {{"type", "string"}}},
+              {"search_words", {{"type", "array"}, {"items", {{"type", "string"}}}}}}},
             {"required", {"add", "supersede", "resolve", "section_summary"}},
             {"additionalProperties", false}};
+}
+
+// The optional "search_words": at most kMaxSearchWords short words, none that looks like a secret
+std::vector<std::string> parse_search_words(const json& doc) {
+    constexpr size_t kMaxSearchWords = 16;
+    constexpr size_t kMaxWordBytes = 48;
+    std::vector<std::string> out;
+    if (!doc.contains("search_words") || !doc["search_words"].is_array()) return out;
+    for (const auto& w : doc["search_words"]) {
+        if (!w.is_string() || out.size() >= kMaxSearchWords) continue;
+        const std::string word = trim(w.get<std::string>());
+        if (word.empty() || word.size() > kMaxWordBytes || word.contains('\n') || contains_secret(word)) continue;
+        out.push_back(word);
+    }
+    return out;
 }
 
 void Ledger::apply_json_adds(const json& doc, int section_id, const std::string& scope, DiffResult& out) {
@@ -223,6 +240,7 @@ DiffResult Ledger::apply_json_diff(const std::string& raw, int section_id, const
             if (doc.contains("section_summary") && doc["section_summary"].is_string()) {
                 out.section_summary = trim(doc["section_summary"].get<std::string>());
             }
+            out.search_words = parse_search_words(doc);
             apply_json_adds(doc, section_id, default_scope, out);
             apply_json_supersedes(doc, section_id, default_scope, out);
             apply_json_resolves(doc, section_id, section_text, out);

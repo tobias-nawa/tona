@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "context/ledger.h"
 #include "context/rank.h"
 #include "context/session.h"
 
@@ -142,6 +143,19 @@ void test_current_request_and_request_sets() {
     CHECK(has(earlier[0], "parser") && !has(earlier[0], "again"));
 }
 
+void test_search_words_of_a_diff() {
+    Ledger ledger;
+    const auto diff = ledger.apply_json_diff(
+        R"({"add":[],"resolve":[],"section_summary":"x","search_words":["retries","api_key=sk-ABCDEFGHIJKLMNOPQRSTUVWX","limit"," ", 5]})",
+        1);
+    CHECK(diff.search_words.size() == 2);
+    CHECK(diff.search_words[0] == "retries" && diff.search_words[1] == "limit");
+    CHECK(ledger.apply_json_diff(R"({"add":[],"resolve":[],"section_summary":"x"})", 1).search_words.empty());
+    std::vector<std::string> sorted = {"limit", "parser"};
+    add_search_terms(sorted, {"Retries", "limit"}, TermOptions{});
+    CHECK(sorted == std::vector<std::string>({"limit", "parser", "retries"}));
+}
+
 void test_store_indexes_with_the_options() {
     SessionStore store(4, 6000);
     TermOptions o;
@@ -170,6 +184,7 @@ int main() {
     test_unicode_words();
     test_words_that_start_alike();
     test_words_of_most_requests_count_less();
+    test_search_words_of_a_diff();
     test_current_request_and_request_sets();
     test_cover_counts_known_words_only();
     test_store_indexes_with_the_options();

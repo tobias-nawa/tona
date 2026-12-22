@@ -264,6 +264,11 @@ void apply_diffs(Ledger& ledger, const std::vector<std::string>& raw_diffs, cons
         if (raw_diff.empty()) continue;
         const DiffResult diff = ledger.apply_json_diff(raw_diff, t.section_id, t.scope, t.section_text);
         if (!diff.section_summary.empty() && sm.text.empty()) sm.text = diff.section_summary;
+        for (const auto& w : diff.search_words) {
+            if (std::find(sm.search_words.begin(), sm.search_words.end(), w) == sm.search_words.end()) {
+                sm.search_words.push_back(w);
+            }
+        }
     }
 }
 
@@ -340,11 +345,21 @@ bool SessionStore::store_summary_parts(uint64_t id, uint64_t key, SectionSummary
     }
     s.partial.erase(key);
     s.summaries[key] = std::move(sm);
+    add_summary_words(s, key);
     s.updated_epoch_s = session_epoch_now_s();
     if (persist_ && persist_->active() && s.fingerprint != 0) {
         (void)persist_->save(s.fingerprint, s.summaries, s.ledger, s.updated_epoch_s, s.tenant_hash);
     }
     return true;
+}
+
+// The search words of a stored summary join the section's terms (the index is shared, so it is copied)
+void SessionStore::add_summary_words(Session& s, uint64_t key) {
+    const auto& words = s.summaries[key].search_words;
+    if (words.empty() || !s.terms || !s.terms->contains(key)) return;
+    auto idx = std::make_shared<TermIndex>(*s.terms);
+    add_search_terms((*idx)[key], words, term_options_);
+    s.terms = std::move(idx);
 }
 
 namespace {
