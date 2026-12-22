@@ -88,8 +88,8 @@ struct Model {
 };
 
 constexpr int kMaxAgentsAll = 4;
-constexpr double kInklingVramShare = 0.25;  // models/inkling/vram_plan.h plan_offload
-constexpr double kOrnithFamilyVramShare = 0.135;
+constexpr double kInklingVramShare = 0.25;        // models/inkling/vram_plan.h plan_offload
+constexpr double kOrnithFamilyVramShare = 0.135;  // core/memory/kv_place.h kOrnithFamilyKvPolicy once the split is in
 
 constexpr Layout kCoderLayout{12, 2, 256};
 constexpr Layout kOrnithLayout{10, 2, 256};  // Qwen4 has the same attention layers

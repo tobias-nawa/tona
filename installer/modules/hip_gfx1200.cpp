@@ -267,7 +267,7 @@ public:
             s.vram_gb = std::min(free_limit, total_cap);
         }
         s.drafter = default_drafter(s.model, s);
-        s.seqs = fit_agents("hip", s, s.ram_gb >= 24 ? 2 : 1);
+        s.seqs = fit_agents("hip", s, s.ram_gb >= kTwoAgentRamGb ? 2 : 1);
         s.ctx = auto_context(s);
         s.prompt_cache_gb = h.disk_free > 150 * GB ? 16 : 4;
         return s;

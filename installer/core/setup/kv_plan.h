@@ -40,6 +40,18 @@ int kv_expected_ctx(const std::string& backend, const Settings& s);
 // of less
 inline constexpr int kAgentContextMin = 65536;
 
+// Below this context per agent the engine keeps too little for a conversation, or does not start: the model is not
+// offered on the card. Between it and kContextFloor the model stays, for chat and documents.
+inline constexpr int kContextUseful = 8192;
+
+// The context per agent one agent of `model` (with `drafter`) gets on a card of `card_gb` GiB with `ram_gb` GiB RAM as
+// the setup configures it (the card's memory less 1 GB, the RAM less 6 GB): the setup's choice of models asks it
+int kv_card_context(const std::string& model, const std::string& drafter, double card_gb, double ram_gb);
+
+// RAM limit from which the setup asks for two agents. Below the RAM that keeps all experts pinned, the cache does not
+// limit the context; the floor then is the positions the setup hands out in total (kContextFloor per wanted agent)
+inline constexpr double kTwoAgentRamGb = 24;
+
 // The most agents up to `wanted`. The first takes what the card holds; each further one only while all keep at least
 // kAgentContextMin; at least one
 int fit_agents(const std::string& backend, const Settings& s, int wanted);

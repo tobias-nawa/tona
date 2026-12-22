@@ -28,6 +28,13 @@
 #include "models/qwen4exp/qwen4exp.h"
 #include "testing/test_support.h"
 
+// The KV split planner (feat/cuda-kv-split, rc.9) brings the policy of the Ornith family; with it in the tree, the
+// share of the setup's table must be that constant and no copy
+#if __has_include("core/memory/kv_place.h")
+#include "core/memory/kv_place.h"
+#define TONA_HAS_KV_PLACE 1
+#endif
+
 namespace {
 
 using namespace tona::cuda;
@@ -188,6 +195,12 @@ void test_lowering() {
 
 }  // namespace
 
+void test_split_policy_is_the_planners() {
+#ifdef TONA_HAS_KV_PLACE
+    EXPECT(tona::kvrows::kOrnithFamilyVramShare == tona::backend::kOrnithFamilyKvPolicy.vram_share);
+#endif
+}
+
 int main() {
     return tona::test::run("setup_plan_matrix", [] {
         test_layouts_from_the_hyperparameters();
@@ -195,5 +208,6 @@ int main() {
         test_cuda_plan_accepts_the_setup();
         test_inkling_shape_is_the_hyperparameters();
         test_lowering();
+        test_split_policy_is_the_planners();
     });
 }

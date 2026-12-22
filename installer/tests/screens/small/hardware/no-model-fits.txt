@@ -1,24 +1,24 @@
-tona setup                                                                 1 / 2
+Set up tona                                                    tona setup  1 / 3
 ────────────────────────────────────────────────────────────────────────────────
-Set up tona
-✓ AMD Radeon RX 7600 (8 GB VRAM) · 16 GB RAM
-! No model fits this machine: with 8 GB of graphics memory and 16 GB of RAM
-every model would keep less than 32K of context, too little for a coding
-agent. A card with 9 GB of graphics memory would do.
+Your machine
+Support         untested · AMD Radeon graphics card, with less than 8 GB
+                           graphics memory or 16 GB RAM.
+Graphics card   AMD Radeon RX 6500 XT · 4 GB                   ok
+Processor       AMD Ryzen 9 9950X · 16 cores                   ok
+Memory          16 GB                                          ok
+Free disk       60.0 GB under ~/root/models                    ok
+In use          1.6 GB by other programs, 2.7 GB free now      low
 
-Spoken languages
-▸ [ ] English   [ ] Deutsch   [ ] Français   [ ] Español   [ ] Italiano   + More
-
-Coding languages (optional)
-  [ ] Python       [ ] JS / TS      [ ] Rust         [ ] Go
-  [ ] C#           [x] None
-
-Knowledge (optional)
-  [ ] General questions and research
-
-
-
-
-
+Preflight
+✓ GPU & driver  AMD Radeon RX 6500 XT (untested)
+✓ Memory        16 GB RAM
+✓ Free disk     60.0 GB free
+✓ GPU access    /dev/kfd readable
+✓ Local port    port 8662 free
+! VRAM limit 2.0 GB too small, at least 5.5 GB needed
+· below 20 GB RAM the model is read from the drive while it answers: much
+slower (measured from 20 GB)
+· KV cache 3.6 GB for 1 agents with 256K context takes much RAM from the
+experts
 ────────────────────────────────────────────────────────────────────────────────
-Enter continue  Space toggle  ↑↓←→/Tab move  ? help  q quit
+Enter continue  ? help  q quit

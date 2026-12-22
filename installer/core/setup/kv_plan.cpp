@@ -147,13 +147,21 @@ int kv_max_agents(const std::string& backend, const std::string& model) {
     return std::clamp(row_of(backend, model).max_agents, 1, kMaxAgents);
 }
 
+// Context per agent for a cache in RAM: the largest step that fits above the pinned experts (plan_context). Where not
+// even the first step fits, the RAM limit is below the experts' and the cache is not what limits the context: the floor
+// is then the positions the setup hands out in total (kContextFloor per wanted agent), shared by the agents.
+static int ram_ctx(const std::string& backend, const Settings& s, int agents) {
+    const int stepped = plan_context(
+        {s.ram_gb, model_memory_of(s).pin_all_gb(), kv_bytes_per_pos(backend, s.model, s.drafter), agents});
+    if (stepped > kContextFloor) return stepped;
+    return std::max(kContextFloor, kContextFloor * (s.ram_gb >= kTwoAgentRamGb ? 2 : 1) / agents);
+}
+
 int plan_kv_context(const std::string& backend, const Settings& s) {
     if (s.model.empty()) return kTopContext;  // no language model: no cache to size
     const kvrows::BackendRow& r = row_of(backend, s.model);
     const int agents = std::clamp(s.seqs, 1, kv_max_agents(backend, s.model));
-    if (!in_vram(r))
-        return plan_context(
-            {s.ram_gb, model_memory_of(s).pin_all_gb(), kv_bytes_per_pos(backend, s.model, s.drafter), agents});
+    if (!in_vram(r)) return ram_ctx(backend, s, agents);
     if (engine_plans(s.model)) return engine_request(backend, s);
     // The engine lowers a request that does not fit (backends/cuda/ctx_fit.h): ask for what the card holds
     const int fit = static_cast<int>(std::min<double>(kTopContext, vram_ctx_max(backend, s, agents)));
@@ -174,9 +182,7 @@ int fit_agents(const std::string& backend, const Settings& s, int wanted) {
         // The cache is in RAM: the experts stay pinned first, so the RAM left decides how many agents get a usable
         // context
         int n = cap;
-        while (n > 1 && plan_context({s.ram_gb, model_memory_of(s).pin_all_gb(),
-                                      kv_bytes_per_pos(backend, s.model, s.drafter), n}) < kAgentContextMin)
-            n--;
+        while (n > 1 && ram_ctx(backend, s, n) < kAgentContextMin) n--;
         return n;
     }
     // The first agent takes what the card holds; another only while every agent keeps a context a coding agent can work
@@ -199,22 +205,30 @@ static double memory_for_gb(const std::string& backend, const Settings& s, int c
     return 128;
 }
 
+int kv_card_context(const std::string& model, const std::string& drafter, double card_gb, double ram_gb) {
+    Settings s;
+    s.backend = "hip", s.model = model, s.seqs = 1;
+    s.vram_gb = std::floor((card_gb * 1.073741824 - 1.0) * 10) / 10;
+    s.ram_gb = std::max(8.0, std::floor(ram_gb * 1.073741824 - 6));
+    s.drafter = drafter;
+    s.ctx = plan_kv_context(s.backend, s);
+    return kv_expected_ctx(s.backend, s);
+}
+
 std::vector<Note> kv_context_notes(const std::string& backend, const Settings& s) {
     std::vector<Note> n;
     if (s.model.empty() || !in_vram(row_of(backend, s.model))) return n;
     const int agents = std::max(1, s.seqs);
     const int ctx = kv_expected_ctx(backend, s);  // the report shows it against the request
-    if (ctx < kContextBottom / 2)
+    if (ctx < kContextUseful)
         n.push_back(
             {true, std::format("This model does not fit in the graphics memory of the card: it needs about {:.1f} GB, "
                                "the card gives {:.1f} GB. Choose a smaller model.",
-                               memory_for_gb(backend, s, kContextBottom / 2), s.vram_gb)});
+                               memory_for_gb(backend, s, kContextUseful), s.vram_gb)});
     else if (ctx < kContextFloor)
-        n.push_back(
-            {true, std::format("The graphics memory of the card leaves room for only about {}K of context with this "
-                               "model; a coding agent needs at least {}K, which takes about {:.1f} GB. Choose a "
-                               "smaller model or a card with more memory.",
-                               ctx / 1024, kContextFloor / 1024, memory_for_gb(backend, s, kContextFloor))});
+        n.push_back({false, std::format("about {}K of context: enough for chat and documents, too little for coding "
+                                        "agents (they need {}K, which takes about {:.1f} GB)",
+                                        ctx / 1024, kContextFloor / 1024, memory_for_gb(backend, s, kContextFloor))});
     else if (ctx < kAgentContextMin)
         n.push_back(
             {false, std::format("the card holds a context of about {}K for {} {}; the engine lowers a larger one "

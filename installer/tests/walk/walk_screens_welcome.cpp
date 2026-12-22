@@ -30,14 +30,14 @@ in::Hardware pc_small() {
     in::Hardware h = tt::amd_pc();
     h.ram_total = int64_t{16} << 30, h.ram_avail = static_cast<int64_t>(11e9);
     h.disk_free = static_cast<int64_t>(60e9);
-    h.gpus[0].name = "AMD Radeon RX 7700 XT", h.gpus[0].vram_total = int64_t{12} << 30;
+    h.gpus[0].name = "AMD Radeon RX 7600", h.gpus[0].vram_total = int64_t{8} << 30;
     return h;
 }
 
-// 8 GB of graphics memory, 16 GB RAM: no model keeps 32K of context (core/setup/kv_plan.h)
-in::Hardware pc_8gb() {
+// 4 GB of graphics memory: no model keeps 8K of context (core/setup/kv_plan.h), so none is offered
+in::Hardware pc_4gb() {
     in::Hardware h = pc_small();
-    h.gpus[0].name = "AMD Radeon RX 7600", h.gpus[0].vram_total = int64_t{8} << 30;
+    h.gpus[0].name = "AMD Radeon RX 6500 XT", h.gpus[0].vram_total = int64_t{4} << 30;
     return h;
 }
 
@@ -86,7 +86,8 @@ std::vector<Screen> welcome_screens() {
         },
         "");
     v.push_back(low_disk);
-    v.push_back(after("hardware/no-model-fits", pc_8gb, ""));
+    v.push_back(after("hardware/no-model-fits", pc_4gb, ""));
+    v.push_back(after("hardware/no-model-fits-tasks", pc_4gb, "enter"));
     v.push_back(after("no-card/page", pc_old_card, ""));
     v.push_back(after("no-card/report", pc_old_card, "b"));
     v.back().self = {"key b"};  // the report page does not send the reader to the key that opened it

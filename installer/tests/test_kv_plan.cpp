@@ -6,6 +6,7 @@
 // starts (the same arithmetic as the engine for the dense weights and the cache: backends/cuda/plan.h
 // plan_offload_vram, models/inkling/vram_plan.h; the engine side of that comparison is
 // engine/backends/cuda/tests/test_setup_plan_matrix.cpp).
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -195,8 +196,23 @@ in::Hardware pc(bool nvidia, double card_gib) {
     return h;
 }
 
-// A model that does not start on a card is never recommended there, and chosen by hand it is refused in plain words:
-// the notes say how much graphics memory it needs and what the card gives (#1638)
+// What the notes of a model on a card say: a warning that names the graphics memory under 8K, a note for chat and
+// documents from 8K to 32K
+void check_notes_of(const in::Settings& s) {
+    const int ctx = in::kv_expected_ctx(s.backend, s);
+    bool warned = false, says_memory = false, says_chat = false;
+    for (const in::Note& n : in::kv_context_notes(s.backend, s)) {
+        warned |= n.warn;
+        says_memory |= n.warn && n.text.contains("GB") && n.text.contains("graphics memory");
+        says_chat |= !n.warn && n.text.contains("enough for chat and documents");
+    }
+    EXPECT(warned == (ctx < in::kContextUseful));
+    EXPECT(!warned || says_memory);
+    EXPECT(says_chat == (ctx >= in::kContextUseful && ctx < in::kContextFloor));
+}
+
+// A model that does not start (under 8K) is never recommended, and chosen by hand it is refused in plain words: the
+// notes say how much graphics memory it needs and what the card gives. From 8K to 32K it stays, with a note (#1638)
 void test_models_that_do_not_start() {
     for (bool nvidia : {false, true})
         for (double card : {8.0, 12.0, 16.0, 24.0, 32.0}) {
@@ -205,20 +221,12 @@ void test_models_that_do_not_start() {
             EXPECT(m != nullptr);
             if (!m) continue;
             const in::Settings rec = m->recommend(h);
-            EXPECT(in::kv_expected_ctx(rec.backend, rec) >= in::kContextFloor);
+            EXPECT(in::kv_expected_ctx(rec.backend, rec) >= in::kContextUseful);
             for (const kv::Model& k : kv::kModels) {
                 in::Settings s = rec;
                 s.model = std::string(k.id), s.drafter = in::default_drafter(s.model, s);
                 s.seqs = in::fit_agents(s.backend, s, 1), s.ctx = in::plan_kv_context(s.backend, s);
-                if (!in_vram(s.backend, s.model)) continue;
-                const int ctx = in::kv_expected_ctx(s.backend, s);
-                bool warned = false, says_memory = false;
-                for (const in::Note& n : in::kv_context_notes(s.backend, s)) {
-                    warned |= n.warn;
-                    says_memory |= n.warn && n.text.contains("GB") && n.text.contains("graphics memory");
-                }
-                EXPECT(warned == (ctx < in::kContextFloor));
-                if (warned) EXPECT(says_memory);
+                if (in_vram(s.backend, s.model)) check_notes_of(s);
             }
         }
 }

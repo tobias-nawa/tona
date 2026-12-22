@@ -189,16 +189,10 @@ list::Fit fit_of_size(double size_gb, const HwBudget& budget) {
 
 namespace {
 
-// The engine's planners must leave a context a coding agent can work in (card memory less 1 GB, RAM less 6 GB)
-bool context_fits(const std::string& model, const HwBudget& b) {
-    if (b.one_memory || !b.has_gpu) return true;
-    Settings s;
-    s.backend = "hip", s.model = model, s.seqs = 1;
-    s.vram_gb = std::floor((b.vram_gb * 1.073741824 - 1.0) * 10) / 10;
-    s.ram_gb = std::max(8.0, std::floor(b.ram_gb * 1.073741824 - 6));
-    s.drafter = default_drafter(model, s);
-    s.ctx = plan_kv_context(s.backend, s);
-    return kv_expected_ctx(s.backend, s) >= kContextFloor;
+// The context per agent the engine gives on this machine; unified memory and no card are not limited by it
+int card_context(const std::string& model, const HwBudget& b) {
+    return b.one_memory || !b.has_gpu ? kContextFloor
+                                      : kv_card_context(model, default_drafter(model), b.vram_gb, b.ram_gb);
 }
 
 }  // namespace
@@ -207,7 +201,7 @@ list::Fit model_fit(const offer::ModelCard& card, const HwBudget& budget) {
     // the size the download, the plan and the pages use: the model with its drafter
     const uint64_t bytes = model_bytes(card.id);
     const list::Fit fit = fit_of_size(bytes > 0 ? static_cast<double>(bytes) / 1e9 : card.size_gb(), budget);
-    return fit != list::Fit::TooLarge && !context_fits(card.id, budget) ? list::Fit::TooLarge : fit;
+    return fit != list::Fit::TooLarge && card_context(card.id, budget) < kContextUseful ? list::Fit::TooLarge : fit;
 }
 
 int compare_task_quality(const std::string& task, const offer::ModelCard& a, const offer::ModelCard& b) {
@@ -226,6 +220,9 @@ int compare_task_quality(const std::string& task, const offer::ModelCard& a, con
 
 bool better_for_task(const std::string& task, const std::string& hw_class, const HwBudget& budget,
                      const offer::ModelCard& a, const offer::ModelCard& b) {
+    // a coding agent needs kContextFloor: a model that keeps less (still fine for chat and documents) comes behind
+    const bool ca = card_context(a.id, budget) >= kContextFloor, cb = card_context(b.id, budget) >= kContextFloor;
+    if (task == "coding" && ca != cb) return ca;
     if (const int q = compare_task_quality(task, a, b); q != 0) return q < 0;
     const bool pa = is_primary_offer_for(task, hw_class, a.id), pb = is_primary_offer_for(task, hw_class, b.id);
     if (pa != pb) return pa;

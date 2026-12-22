@@ -54,13 +54,13 @@ std::string no_model_note(const HwBudget& b) {
         if (!fitting_models("coding", more).empty())
             return std::format(
                 "No model fits this machine: with {:.0f} GB of graphics memory and {:.0f} GB of RAM every "
-                "model would keep less than 32K of context, too little for a coding agent. A card with "
+                "model would keep less than 8K of context. A card with "
                 "{} GB of graphics memory would do.",
                 b.vram_gb, b.ram_gb, gb);
     }
     return std::format(
         "No model fits this machine: with {:.0f} GB of graphics memory and {:.0f} GB of RAM every model "
-        "would keep less than 32K of context.",
+        "would keep less than 8K of context.",
         b.vram_gb, b.ram_gb);
 }
 
