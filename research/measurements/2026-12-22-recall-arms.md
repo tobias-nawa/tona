@@ -117,3 +117,60 @@ the general question fall to 10% or less without a loss elsewhere. Result: no ch
 are the words of the topic itself (the general question names the planted thing), so no frame rule removes them.
 Dropped; the code was not kept. The Italian and French general-question false alarms stay open and are reported as a
 limit of the word search alone; a judge on the top candidates (#1643) is the next step.
+
+## Decision: arms B and C dropped
+
+B (dictionaries): no gain on other words (0 to 2%), only same-word German (+8 to +20). C (static vectors): the same
+signal as D on other words, but a download of 13 to 52 MB; D (token table of the loaded model) is as good and free.
+Both dropped. The scripts stay as measurement tools (`recall_dict.py`, `recall_static.py`); share-alike dictionary
+data is never committed.
+
+## Candidate quality of the two-stage design (words F, token table of Inkling in best-match mode, both joined)
+
+Ranking without any threshold; hit at 1, 5 and 10 per group, tool: `recall_candidates.py` (candidate files for the
+decision model are written by it; set 1 = tuning, set 2 and the language sets = unseen).
+
+| Group | Set 1 F | Set 1 table | Set 1 joined | Set 2 F | Set 2 table | Set 2 joined | Languages F | Languages table | Languages joined |
+|---|---|---|---|---|---|---|---|---|---|
+| same word, at 1/5/10 | 97/100/100 | 95/99/99 | 97/100/100 | 100/100/100 | 100/100/100 | 100/100/100 | 98/100/100 | 100/100/100 | 99/100/100 |
+| other word form | 100/100/100 | 90/95/98 | 95/99/100 | 100/100/100 | 98/100/100 | 99/100/100 | 99/100/100 | 99/100/100 | 99/100/100 |
+| role | 54/63/85 | 35/61/82 | 35/61/88 | 100/100/100 | 83/90/95 | 92/95/95 | - | - | - |
+| other words | 11/17/23 | 15/26/38 | 10/23/35 | 13/21/21 | 24/40/45 | 20/38/43 | 44/80/81 | 56/97/100 | 56/97/100 |
+| other language (xlang, toen, cross) | 18/34/42 | 13/46/59 | 11/50/60 | 12/29/30 | 18/57/69 | 12/60/72 | 3/4/6 | 2/11/20 | 2/12/21 |
+
+Read:
+- Same word and other word form are solved at the candidate stage (hit at 5 is 99 to 100 everywhere). The 65% for
+  German same-word after the cover rule is not a ranking problem: the right section is ranked first in 96% of the
+  German requests. The cover rule drops it because German function words ("was", "hatten", "wir", "als", "vereinbart")
+  have no entry in the English stop list and count in the cover (unseen words weigh 0.4 each). A judge removes this.
+- Other words is the hard class on sets 1 and 2 (table at 10: 38 and 45%) and nearly solved on the language sets
+  (97 to 100% at 5 and 10). Reading 205 misses at 10 on sets 1 and 2: 142 (69%) have a routine work section
+  (write, rename, explain or read a file of the same domain) as their first candidate, because the generated
+  paraphrases ("border width", "stack tally", "preset nation" for the planted words) are far from the section words
+  and the domain nouns of the filler sections (store, report, balance) match better. The other 31% are paraphrases
+  with no shared meaning to a model without a language context. The language sets use closer pairs and shorter
+  filler, which is why they are higher.
+- The language crossing (a question in one language about a statement in another) stays low even at 10 (20 to 21% on
+  the language sets, 59 to 72% on sets 1 and 2 where only the two German-English facts are crossed).
+- Joining by rank fusion adds little over the better of the two for hit at 10 and does not lose the F strength for
+  same-word requests. Ceiling of the two-stage design with a perfect judge on 5 candidates: same, form, role 95 to
+  100%, other words 23 to 97% (set 1 to language sets), other language 12 to 60%.
+
+## Fallback for the words F as default (release condition: false alarms on general questions at most 10% in every language)
+
+No cover value reaches the false alarm target together with the F hit rate, but a stricter cover keeps every
+language below 10% and still beats the shipped words on the same-word and word-form classes everywhere. Set 2 and
+the language sets, first run, cover only changed:
+
+| Cover | same de/fr/es/it | form de/fr/es/it | none/general de/fr/es/it | set 2 same / inflect / role | same_de set 2 |
+|---|---|---|---|---|---|
+| shipped words | 8/50/29/92 | 0/0/0/12 | 0/0/0/0 | 38 / 0 / 23 | 8 |
+| F 0.50 | 65/100/100/100 | 62/100/100/100 | 0/25/0/75 | 99 / 95 / 97 | 78 |
+| F 0.55 | 38/94/96/100 | - | 0/17/0/17 | 90 / 86 / 93 | 53 |
+| F 0.575 | 19/81/85/100 | 17/77/83/100 | 0/17/0/17 | 89 / 85 / 92 | 32 |
+| F 0.59 | 19/77/62/100 | 17/73/58/100 | 0/8/0/0 | 82 / 79 / 68 | 24 |
+| F 0.60 | 19/77/60/100 | 17/73/56/100 | 0/8/0/0 | 68 / 67 / 68 | 24 |
+
+Fallback if the judge does not arrive: F with cover 0.59. It meets the false alarm target in every language and beats
+the shipped words on every same-word and word-form class, but it gives up half of the F gain in German (19% against
+65%) and Spanish (62 against 100). A request-statistics weight (`requests`) did not change these numbers.
