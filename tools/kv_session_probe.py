@@ -6,7 +6,8 @@
   probe    start tona-server on a model with a wanted context, wait until it is ready, record what the engine planned
            (context, KV format, bytes, where, cells in VRAM, resident size) as JSON, stop the server
   compare  `tona setup --dry-run --json` against those probe files: the card, the budget and the context agree
-  summary  steps.tsv of the session as one table (planned and measured minutes, disk, result)
+  summary  steps.tsv of the session as one table (planned and measured minutes, disk, result) and the last 30 log
+           lines of every failed step
 
 Standard library only. The server runs on a free port other than 8662, 8667, 8668 and 8080 and is stopped by its pid.
 """
@@ -178,6 +179,12 @@ def cmd_summary(a: argparse.Namespace) -> int:
         print("| " + " | ".join([r[0] + " " + r[1], *r[2:]]) + " |")
         total += float(r[4]) if len(r) > 4 and r[4] not in ("", "-") else 0.0
     print(f"\nTotal measured: {total:.0f} min")
+    logs = Path(a.steps).parent / "logs"
+    for r in rows:
+        if r[2].startswith("FAILED") and (logs / f"{r[0]}.log").exists():
+            tail = (logs / f"{r[0]}.log").read_text(errors="replace").splitlines()[-30:]
+            print(f"\n{r[0]}: {r[2]}, the last {len(tail)} lines of its log\n")
+            print("\n".join("    " + line for line in tail))
     return 0
 
 

@@ -54,3 +54,14 @@ def test_compare_finds_the_differences():
 def test_compare_names_a_missing_log_line():
     finds = k.compare(setup(), [{"tag": "x", "model": "m", "asked_context": 1}])
     assert finds == ["x: the engine log has no 'loaded' line"]
+
+
+def test_summary_prints_the_log_tail_of_a_failed_step(tmp_path, capsys):
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "a.log").write_text("\n".join(f"line {i}" for i in range(50)) + "\n")
+    steps = tmp_path / "steps.tsv"
+    steps.write_text("a\ttitle\tFAILED (time limit)\t5\t15\t0\t0\t90\nb\ttitle\tok\t1\t1\t0\t0\t90\n")
+    ns = type("N", (), {"steps": str(steps)})
+    assert k.cmd_summary(ns) == 0
+    out = capsys.readouterr().out
+    assert "line 49" in out and "line 19" not in out and "FAILED (time limit)" in out

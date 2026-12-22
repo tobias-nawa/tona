@@ -81,8 +81,10 @@ Inkling 2 Mini and Ministral 3 use the same row and the same function (`engine/m
 
 `scripts/cuda-kv-split-check.sh full` runs everything in one session and asks nothing. Results are in `work/rental-kv`
 (`table.md`, `steps.tsv`, `logs/`, `probe/`, `quality/`, `setup.json`); a second start skips passed steps and repeats failed
-ones, a step whose earlier step failed is blocked, and a model that does not fit the free disk is skipped in the table.
-Order, cheapest first (minutes are estimates, the script prints the measured ones and the disk change per step):
+ones, a step whose earlier step failed is blocked, and a step ends as FAILED at three times its planned minutes (`table.md`
+shows the last 30 log lines of every failed step). A crash, a hang or a full disk in one model never ends the session: the next
+model starts, and files of finished models are deleted when a download needs the room.
+Order, what could stop the release first (correctness, then context, then quality, speed last) (minutes are estimates, the script prints the measured ones and the disk change per step):
 
 | Group | Steps | Minutes | Disk (GB) |
 |---|---|---|---|
@@ -92,10 +94,9 @@ Order, cheapest first (minutes are estimates, the script prints the measured one
 | Kernels | split (Ornith, Bolt, Coder), int8, state, Inkling, Ministral | 13 | 0 |
 | Mini models | `tools/backend_mini_check.py --backend cuda`: all minis, the two tie models, Bienenelfe | 10 | 1 |
 | Setup | `tona setup --dry-run --json` | 1 | 0 |
-| Ministral, Inkling | download (20 each), two plans (5 each), CPU reference (10), quality gate (25) | 130 | 21 |
+| Ministral, Inkling | download (20 each), CPU reference (10), two plans (5 each), setup against the engine log (1), quality gate (25) | 130 | 21 |
 | Ornith, Bolt | the same | 130 | 45 |
 | Coder | the same, plus the drafter | 75 | 59 |
-| Setup against engine | `tools/kv_session_probe.py compare` | 1 | 0 |
 | Golden identity | whole record, split at 2K and 16K cells | 48 | 1 |
 | Speed | seven `scripts/ab.py` runs | 100 | 0 |
 

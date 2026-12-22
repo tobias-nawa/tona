@@ -11,7 +11,11 @@
 #   full   quick plus every model: download, plan, CPU reference, quality gate, golden, speed (about 7 h, 150 GB)
 # Nothing asks a question. Every step writes logs/<id>.log and, when it passes, done/<id>; a second start skips the done
 # steps and runs the failed ones again, so a lost connection or a reboot costs the running step only. A step whose
-# earlier step failed is blocked, not run. A model that does not fit the free disk is skipped with a line in the table.
+# earlier step failed is blocked, not run. No step ends the session: a crash, a hang (a step stops at three times its plan),
+# a full disk or a missing download marks that step FAILED (table.md shows the last 30 log lines) and the next model starts.
+# Files of finished models are deleted when a download needs the room. Order: what could stop the release first (kernel
+# tests, minis, the CPU reference per model), then the planned context, then quality, golden and speed last; the models run
+# one after the other from the smallest, so the table says after `quick` and two models whether the CUDA part works.
 # Results: one folder, KVRENT_OUT (default work/rental-kv): steps.tsv, table.md, logs/, probe/ (what the engine planned),
 # quality/ (reports and dumps), setup.json. Copy the folder back with `tar -C work -czf rental-kv.tgz rental-kv`.
 # Settings (all optional): KVRENT_OUT, KVRENT_BUILD (default work/build/cuda), KVRENT_ARCHS (default 89;120),
@@ -59,6 +63,13 @@ fi
 free_gb() { df -BG --output=avail "$out" | tail -1 | tr -dc 0-9; }
 used_gb() { df -BG --output=used "$out" | tail -1 | tr -dc 0-9; }
 
+# kill_tree <pid>: the process and everything it started (only processes of this session)
+kill_tree() {
+    local c
+    for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c"; done
+    kill -TERM "$1" 2>/dev/null || true
+}
+
 # step <id> <planned minutes> <planned GB> <title> <command...>; NEEDS="id id" names earlier steps that must have passed.
 step() {
     local id=$1 est=$2 gb=$3 title=$4
@@ -67,17 +78,30 @@ step() {
     for n in ${NEEDS:-}; do
         if [[ ! -e $out/done/$n ]]; then
             echo "== $id: blocked ($n has not passed)"
-            record "$id" "$title" BLOCKED "$est" 0 "$gb" 0
+            record "$id" "$title" "FAILED (blocked)" "$est" 0 "$gb" 0
             fail=1
             return 1
         fi
     done
     echo "== $id: $title"
-    local t0 u0 rc
+    local t0 u0 rc limit
+    limit=$(((est > 0 ? est : 1) * 3 * 60)) # three times the plan; a hung step ends as FAILED and the session goes on
     t0=$(date +%s)
     u0=$(used_gb)
-    ( "$@" ) >"$out/logs/$id.log" 2>&1
+    ( "$@" ) >"$out/logs/$id.log" 2>&1 &
+    local pid=$! res=FAILED
+    while kill -0 "$pid" 2>/dev/null; do
+        if (($(date +%s) - t0 > limit)); then
+            echo "time limit of $((limit / 60)) minutes reached, step stopped" >>"$out/logs/$id.log"
+            kill_tree "$pid"
+            res="FAILED (time limit)"
+            break
+        fi
+        sleep 5
+    done
+    wait "$pid" 2>/dev/null
     rc=$?
+    [[ $res == FAILED ]] || rc=124
     local mins disk
     mins=$(( ($(date +%s) - t0 + 30) / 60 ))
     disk=$(( $(used_gb) - u0 ))
@@ -86,7 +110,7 @@ step() {
         record "$id" "$title" ok "$est" "$mins" "$gb" "$disk"
     else
         tail -n 5 "$out/logs/$id.log"
-        record "$id" "$title" FAIL "$est" "$mins" "$gb" "$disk"
+        record "$id" "$title" "$res" "$est" "$mins" "$gb" "$disk"
         fail=1
     fi
     return "$rc"
@@ -214,6 +238,22 @@ quality_gate() { # quality_gate <model>: F16 cache (A) against int8 (B), every t
 # shellcheck disable=SC2329
 cpu_reference() { env "${kvvar[$1]}=int8" "$build/tona-check" "${path[$1]}" "The quick brown fox" --backend cuda -n 32; }
 
+# make_room <GB>: deletes the files of finished models, largest first, until the disk holds the download and a margin
+# shellcheck disable=SC2329
+make_room() {
+    local m
+    for m in coder bolt ornith inkling ministral; do
+        (($(free_gb) >= $1 + 25)) && return 0
+        [[ -n ${finished[$m]:-} && -n $(model_file "$m") ]] && rm -rf "${models_dir:?}/${cat[$m]}"
+    done
+    (($(free_gb) >= $1 + 25))
+}
+# shellcheck disable=SC2329
+setup_compare() { python3 "$probe" compare --setup "$out/setup.json" "$out/probe/$1"-*.json; }
+
+# Order by what could stop the release: correctness (the CPU reference), then the planned context, then quality; one
+# model after the other, so the table answers for Ministral and Inkling first. A model that fails goes on to the next.
+declare -A finished
 NEEDS="" step texts 1 1 "build the quality texts" build_texts
 for entry in ${KVRENT_MODELS:-ministral inkling ornith bolt coder}; do
     m=${entry%%=*}
@@ -221,22 +261,27 @@ for entry in ${KVRENT_MODELS:-ministral inkling ornith bolt coder}; do
     if [[ $entry == *=* ]]; then
         path[$m]=${entry#*=}
     else
-        if (($(free_gb) < gbs[$m] + 25)); then
+        # a model whose steps all ran and whose files were deleted for room is not downloaded again
+        if [[ -e $out/done/dl_$m && -z $(model_file "$m") ]]; then
+            if [[ -e $out/done/nll_$m && -e $out/done/plan_$m-f16 && -e $out/done/check_$m ]]; then continue; fi
+            rm -f "$out/done/dl_$m"
+        fi
+        if ! [[ -e $out/done/dl_$m ]] && ! make_room "${gbs[$m]}"; then
             skip_row "dl_$m" "download $m" "(disk: $(free_gb) GB free)" 20 "${gbs[$m]}"
+            fail=1
             continue
         fi
         NEEDS="" step "dl_$m" 20 "${gbs[$m]}" "download and verify $m (${gbs[$m]} GB)" download "$m" || continue
         path[$m]=$(model_file "$m")
     fi
+    NEEDS="build_tools dl_$m" step "check_$m" 10 0 "$m: tona-check against the CPU reference, int8" cpu_reference "$m"
     NEEDS="build_tools" step "plan_$m-int8" 5 0 "$m: planned context, int8 rows" plan_probe "$m" int8
     NEEDS="build_tools" step "plan_$m-f16" 5 0 "$m: planned context, F16 rows" plan_probe "$m" f16
-    NEEDS="build_tools dl_$m" step "check_$m" 10 0 "$m: tona-check against the CPU reference, int8" cpu_reference "$m"
+    NEEDS="setup_dry_run plan_$m-int8 plan_$m-f16" step "setup_compare_$m" 1 0 "$m: setup plan against the engine log" \
+        setup_compare "$m"
     NEEDS="build_tools texts" step "nll_$m" 25 1 "$m: int8 quality gate (code, English, German)" quality_gate "$m"
+    finished[$m]=1
 done
-
-# shellcheck disable=SC2329
-setup_compare() { python3 "$probe" compare --setup "$out/setup.json" "$out"/probe/*.json; }
-NEEDS="setup_dry_run" step setup_compare 1 0 "setup plan against the engine log" setup_compare
 
 # Tokens of the split cache against the whole cache (Coder, scripts/golden-server.sh): record whole, compare
 # with the split forced to 2,048 and 16,384 cells in VRAM. Speed: scripts/ab.py on the Coder, planned in the plan file.
