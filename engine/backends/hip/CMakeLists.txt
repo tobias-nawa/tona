@@ -341,6 +341,17 @@ if(EXISTS ${TONA_INKLING_MODEL})
     endif()
 endif()
 
+# Register spills of the shipped kernels on every architecture of this build, against the spill-limit comments next to
+# the kernels (scripts/kernel-regs.py). Runs over the objects of this build, so each compiler is held to its own result
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+    get_filename_component(TONA_HIP_LLVM_BIN "${CMAKE_HIP_COMPILER}" DIRECTORY)
+    add_test(NAME hip_kernel_spills
+             COMMAND ${CMAKE_COMMAND} -E env TONA_LLVM_BIN=${TONA_HIP_LLVM_BIN} ${Python3_EXECUTABLE} -I
+                     ${PROJECT_SOURCE_DIR}/../scripts/kernel-regs.py --check ${CMAKE_BINARY_DIR} ${TONA_HIP_ARCHS})
+    set_tests_properties(hip_kernel_spills PROPERTIES LABELS unit SKIP_RETURN_CODE 77)
+endif()
+
 tona_hip_exe(test_gpu_mamba tests/test_gpu_mamba.hip)
 target_include_directories(test_gpu_mamba PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/testing)
 target_link_libraries(test_gpu_mamba PRIVATE tona_gpu_probes tona_cpu)

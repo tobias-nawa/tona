@@ -90,9 +90,9 @@ def metadata(co):
 
 def built_objects(build):
     """Object files the build still produces; stale ones from removed sources would shadow renamed kernels.
-    A directory without build.ninja (objects copied from a Windows build) is searched for *.obj."""
+    A directory without build.ninja (objects copied from a Windows build) is searched for *.obj and *.o."""
     if not (Path(build) / "build.ninja").is_file():
-        return sorted(Path(build).rglob("*.obj"))
+        return sorted([*Path(build).rglob("*.obj"), *Path(build).rglob("*.o")])
     out = subprocess.run(
         ["ninja", "-C", str(build), "-t", "targets", "all"], check=True, capture_output=True, text=True
     )

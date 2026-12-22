@@ -59,7 +59,7 @@ __device__ __forceinline__ void mix_multi_norm(const DepthMix& a, const float (&
     }
 }
 
-// spill-limit: tona::gpu::inkling::k_depth_mix_multi vgpr=0 sgpr=0 scratch=320: local array indexed at run time lives
+// spill-limit: inkling::k_depth_mix_multi vgpr=0 sgpr=0 scratch=320: local array indexed at run time lives
 // in scratch, no register spilled
 __global__ void __launch_bounds__(kThreads) k_depth_mix_multi(DepthMix a) {
     __shared__ float inv[kMaxStates], prob[4][kMaxStates];

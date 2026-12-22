@@ -111,7 +111,7 @@ __device__ void qkvr_r(const QkvrFused& a, int h, int tid) {
 }
 
 // Grid (max(nh, nkv), 4), block (128): Q clip+tau, K conv+clip+kv, V conv+rms+kv, R clip+tau.
-// spill-limit: tona::gpu::inkling::k_qkvr_fused vgpr=0 sgpr=0 scratch=36: 36 bytes of scratch per lane, no register
+// spill-limit: inkling::k_qkvr_fused vgpr=0 sgpr=0 scratch=36: 36 bytes of scratch per lane, no register
 // spilled, cause not analyzed
 __global__ void __launch_bounds__(128) k_qkvr_fused(QkvrFused a) {
     const int h = blockIdx.x, tid = threadIdx.x;
@@ -134,7 +134,7 @@ __global__ void __launch_bounds__(kThreads)
     if (q) quantize_q8_warp(v, i, n, q, m);
 }
 
-// spill-limit: tona::gpu::inkling::k_conv_resid1 vgpr=0 sgpr=0 scratch=36: 36 bytes of scratch per lane, no register
+// spill-limit: inkling::k_conv_resid1 vgpr=0 sgpr=0 scratch=36: 36 bytes of scratch per lane, no register
 // spilled, cause not analyzed
 __global__ void __launch_bounds__(kThreads) k_conv_resid1(ConvResid1 a) {
     const int c = blockIdx.x * blockDim.x + threadIdx.x;
@@ -169,7 +169,7 @@ __global__ void __launch_bounds__(kThreads) k_situ_q8(Situ a, int8_t* q, tona::g
     if (q) quantize_q8_warp(v, i, total, q, m);
 }
 
-// spill-limit: tona::gpu::inkling::k_combine_conv_resid2 vgpr=0 sgpr=0 scratch=36: 36 bytes of scratch per lane, no
+// spill-limit: inkling::k_combine_conv_resid2 vgpr=0 sgpr=0 scratch=36: 36 bytes of scratch per lane, no
 // register spilled, cause not analyzed
 __global__ void __launch_bounds__(kThreads) k_combine_conv_resid2(CombineConvResid2 a) {
     const int c = blockIdx.x * blockDim.x + threadIdx.x;

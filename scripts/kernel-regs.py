@@ -19,7 +19,9 @@ The prefix matches the demangled kernel name; N, M and B bound the worst archite
 Windows compilers spill different kernels). A spill within its limit passes. A limit for a name that no kernel has
 fails; one for a kernel that does not spill in this build only prints a note.
 
-For a Windows build, copy its *.obj files (without build.ninja) into a directory and pass that directory.
+For a Windows build, copy its *.obj files (without build.ninja) into a directory and pass that directory. The tools
+come from TONA_LLVM_BIN (default: the ROCm LLVM of the repository toolchain); no llvm-readelf is needed. Exit 77: the
+build has no product kernels yet (ctest SKIP_RETURN_CODE).
 """
 
 import importlib.util
@@ -28,19 +30,32 @@ import sys
 import tempfile
 from pathlib import Path
 
-_spec = importlib.util.spec_from_file_location("isa_diff", Path(__file__).resolve().parent / "isa-diff.py")
-isa = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(isa)
+
+def _load(name, filename):
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent / filename)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+isa = _load("isa_diff", "isa-diff.py")
+notes = _load("amdgpu_notes", "amdgpu_notes.py")
+DEMANGLED = {}  # mangled kernel name -> demangled, from llvm-nm of each code object (llvm-cxxfilt is not in every ROCm)
 
 COLUMNS = ("vgpr_count", "sgpr_count", "vgpr_spill_count", "sgpr_spill_count", "private_segment_fixed_size")
 WIDTHS = (6, 6, 8, 8, 9)
 
 
+def collect_names(co):
+    mangled = isa.tool("llvm-nm", "-p", "--defined-only", str(co)).splitlines()
+    plain = isa.tool("llvm-nm", "-p", "--defined-only", "-C", str(co)).splitlines()
+    for a, b in zip(mangled, plain, strict=True):
+        DEMANGLED[a.split(maxsplit=2)[-1]] = b.split(maxsplit=2)[-1]
+
+
 def demangle(name):
-    if not name.startswith("_Z"):
-        return name
-    text = isa.tool("llvm-cxxfilt", name).strip().replace("(anonymous namespace)::", "")
-    return re.sub(r"^void tona::gpu::", "", text)
+    text = DEMANGLED.get(name, name).replace("(anonymous namespace)::", "")
+    return re.sub(r"^(void )?tona::gpu::", "", text)
 
 
 def short_name(name):
@@ -63,7 +78,8 @@ def profile(build, only=None):
         for obj in objects:
             co = isa.code_object(obj, Path(t))
             if co is not None:
-                for k, v in isa.metadata(co).items():
+                collect_names(co)
+                for k, v in notes.kernel_records(co).items():
                     out.setdefault(k, v)
     return out
 
@@ -127,6 +143,9 @@ def violations(worst, limits):
 
 def check(build, archs):
     rows, worst = worst_spills(build, archs)
+    if not worst:
+        print("no product kernels in the build yet (ctest skips)")
+        return 77
     print(f"{'arch':<8}{'kernel':<56}{'vspill':>8}{'sspill':>8}{'scratch':>9}")
     for arch, short, sp in sorted(rows):
         print(f"{arch:<8}{short[:55]:<56}{sp[0]:>8}{sp[1]:>8}{sp[2]:>9}")

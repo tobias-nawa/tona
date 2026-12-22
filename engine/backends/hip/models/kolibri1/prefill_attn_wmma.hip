@@ -304,7 +304,7 @@ __device__ __forceinline__ void stage_nvfp4_kv(const KolibriSparsePfArgs& a, int
 
 // Dense-prefix NVFP4 WMMA attention for tokens with pos0 + b + 1 <= topk + sink + recent:
 // 8 consecutive tokens per block share one LDS staging of 64 unpacked NVFP4 K/V cells (8x less unpack & HBM traffic).
-// spill-limit: tona::gpu::k_kolibri_sparse_ vgpr=155 sgpr=0 scratch=240: WMMA tiles of 8 tokens and their K/V cells
+// spill-limit: k_kolibri_sparse_ vgpr=155 sgpr=0 scratch=240: WMMA tiles of 8 tokens and their K/V cells
 // exceed 256 VGPRs
 __global__ void __launch_bounds__(256) k_kolibri_sparse_dense_wmma(KolibriSparsePfArgs a, int n_dense) {
     constexpr int W = 8, CCB = 64;
