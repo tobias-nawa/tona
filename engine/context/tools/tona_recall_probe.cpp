@@ -189,6 +189,7 @@ int run(int argc, char** argv) {
         context::RecallOptions ro = query_options(q, o.recall, alt_weight);
         if (o.request_weight) ro.requests = &requests;
         ro.word_scale = scale.empty() ? nullptr : &scale;
+        ro.scale_unseen_only = cases.value("word_scale_unseen", false);
         const std::string text =
             q.value("auto", false) ? context::current_request(msgs) : q.at("text").get<std::string>();
         json r = run_query(text, arc, o, ro, count);

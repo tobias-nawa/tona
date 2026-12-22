@@ -286,7 +286,8 @@ QueryMass query_mass(const std::vector<const std::vector<std::string>*>& docs, c
             if (d && word_weight(*d, t, opts) > 0.0) df++;
         }
         const double idf = std::log((n_docs + 1.0) / (static_cast<double>(df) + 1.0)) + 1.0;
-        m.idf[t] = (df > 0 ? idf : idf * unknown) * (1.0 - request_share(opts, t)) * scale_of(opts, t);
+        m.idf[t] = (df > 0 ? idf : idf * unknown) * (1.0 - request_share(opts, t)) *
+                   ((df > 0 && opts.scale_unseen_only) ? 1.0 : scale_of(opts, t));
         m.total += m.idf[t];
     }
     return m;

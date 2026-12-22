@@ -166,6 +166,7 @@ def run(probe, cases, session, out, extra):
         case["extra_terms"] = words
     if scale:
         case["word_scale"] = scale
+        case["word_scale_unseen"] = os.environ.get("SCALE_UNSEEN") == "1"
     cases.write_text(json.dumps(case))
     subprocess.run([str(probe), str(cases), str(out), *extra], check=True)
     res = {q["id"]: q for q in json.loads(out.read_text())["queries"]}

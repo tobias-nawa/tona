@@ -199,3 +199,27 @@ plus the language sessions l0..l11 listed by that function (sessions 0, 2, 4, 5,
 (`--half held`). The numbers above (all sessions) were looked at before the split and count as exploration only. Rule: at
 most two further variants (merge rank, merge rank with section words at full weight); if neither reaches the goal on the
 held-out half, the cover 0.59 fallback stays and the judge is the route.
+
+## Result: tokenizer word weight on the split language sessions (cover 0.50 unless noted; same word de/fr/es/it | general-question false alarms de/fr/es/it)
+
+Merge rank of the Ornith vocabulary as the rank (`--scale-by merges`), n = 12 requests per language and class in each half.
+
+| Setting | Tuning half: same | Tuning half: false alarms | Held-out half: same | Held-out half: false alarms |
+|---|---|---|---|---|
+| F | 67/100/100/100 | 0/0/0/100 | 62/100/100/100 | 0/50/0/50 |
+| F, merge rank, alpha 0.02 | 67/100/100/100 | 0/17/0/17 | - | - |
+| F, merge rank, alpha 0.05 | 75/92/100/100 | 0/0/0/17 | 75/79/100/100 | 0/50/0/0 |
+| F, merge rank, alpha 0.10 | 75/83/100/100 | 0/0/0/17 | - | - |
+| F, merge rank, scale only unseen words, alpha 0.05 | 67/100/100/100 | 0/17/0/100 | - | - |
+| F, merge rank, scale only unseen words, alpha 0.20 | 71/100/100/100 | 0/17/33/100 | - | - |
+| F, cover 0.59 (fallback) | 17/79/62/100 | 0/0/0/0 | 21/75/62/100 | 0/17/0/0 |
+
+Verdict: the goal (same word 95% or more in every language, false alarms at most 10%) is not reached by either
+variant on the tuning half, so the rule stops the sweep there; the held-out first run of the best tuning setting (merge
+rank, alpha 0.05) confirms it: German 75 and French 79 for the same word, French false alarm 50%. Dropped: the weight
+helps Italian (false alarms 100 to 0 or 17%) and German (+8 to +13 points), costs French same word (100 to 79 to 92) and
+does not remove the French false alarm; scaling only the unseen words changes the German function words but leaves
+the Italian false alarms. The code stays behind a case field (not an engine option) for later use with the trained
+judge. Fallback measured on the held-out half: cover 0.59 gives general-question false alarms 0/17/0/0, so French is
+still above 10% on 12 requests (2 hits); cover 0.60 is the next step if the judge does not arrive. Smoke set at cover
+0.59: same word 100% in Polish, Turkish, Russian, Japanese and Chinese.

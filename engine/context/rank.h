@@ -66,6 +66,7 @@ struct RecallOptions {
     // How much a query word counts against its idf (1 = fully): the caller derives it from how common the word is in
     // general, for instance from the tokenizer of the loaded model; words that are missing count fully.
     const std::unordered_map<std::string, double>* word_scale = nullptr;
+    bool scale_unseen_only = false;  // the scale applies only to words that no section holds
     const std::vector<std::vector<std::string>>* requests = nullptr;
     size_t min_requests = 4;
 };
