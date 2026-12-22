@@ -4,7 +4,7 @@
 // in pinned host memory, and the context the host RAM then allows (host-testable, no CUDA). The planner and its policy
 // are the ones of HIP (core/memory/kv_place.h): the first `hot` cells of every attention layer in VRAM, the kernels
 // read the rest in place over PCIe. A context that fits VRAM whole keeps its plan, byte for byte (kAuto), so only a
-// context that did not fit before changes.
+// context that did not fit before changes, or that fits but leaves the experts less room than a token needs.
 #pragma once
 #include <algorithm>
 #include <cstddef>
@@ -42,6 +42,7 @@ struct KvShape {
     size_t row = 0;      // bytes of one cell of one main buffer
     size_t seq_row = 0;  // bytes of one cell of all attention layers of one sequence
     size_t mtp_row = 0;  // bytes of one cell of an MTP buffer when it is not the main row (the MTP cache stays F16)
+    int min_slots = 0;   // experts a token uses: fewer slots per layer than this and every token misses (0: no check)
 };
 
 namespace detail {
@@ -82,7 +83,9 @@ Plan plan_kv_split(const KvShape& sh, const OffloadLimits& lim, const KvPlanOpti
     const OffloadPlan& wb = base_of(whole);
     if (opt.mode == KvSplitMode::kOff || sh.n_main == 0 || lim.max_ctx <= 0) return whole;
     const bool forced = opt.mode == KvSplitMode::kAlways || opt.vram_gb >= 0.0;
-    if (wb.dense_fits && !forced) return whole;
+    // A cache that fits whole but leaves the experts fewer slots than a token uses is split as well: the experts first
+    const bool starved = sh.min_slots > 0 && !wb.resident && wb.slots_per_layer < sh.min_slots;
+    if (wb.dense_fits && !forced && !starved) return whole;
 
     const size_t seqs = static_cast<size_t>(std::max(1, lim.seqs));
     const backend::KvLayout lay{sh.n_main, sh.n_mtp, lim.max_ctx, sh.row, sh.mtp_row};
@@ -113,8 +116,12 @@ Plan plan_kv_split(const KvShape& sh, const OffloadLimits& lim, const KvPlanOpti
 inline OffloadPlan plan_offload_vram_split(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl,
                                            const OffloadLimits& lim, const KvPlanOptions& opt = {}) {
     const size_t seqs = static_cast<size_t>(std::max(1, lim.seqs));
-    const KvShape sh{static_cast<size_t>(sl.n_attn) * seqs, (lim.enable_mtp && wp.mtp > 0) ? seqs : 0,
-                     sl.kv_k_one() + sl.kv_v_one(), sl.kv_row(), 2 * sl.kv_half_one};
+    const KvShape sh{static_cast<size_t>(sl.n_attn) * seqs,
+                     (lim.enable_mtp && wp.mtp > 0) ? seqs : 0,
+                     sl.kv_k_one() + sl.kv_v_one(),
+                     sl.kv_row(),
+                     2 * sl.kv_half_one,
+                     static_cast<int>(h.n_expert_used)};
     return plan_kv_split<OffloadPlan>(sh, lim, opt,
                                       [&](const OffloadLimits& l) { return plan_offload_vram(wp, h, sl, l); });
 }

@@ -3,8 +3,9 @@
 // The setup's context plan (installer/core/setup/kv_plan.cpp) against the planners of the engine, on cards of 8 to 32
 // GB and 1 to 4 agents: what the setup recommends must start (#1638).
 //   rows      the KV rows of core/memory/kv_rows.h equal what the engine computes from its own hparams
-//   cuda      plan_offload_vram (Ornith geometry) accepts the setup's context and agents with the experts' minimum
-//   slots inkling   models/inkling/vram_plan.h plan_vram keeps the setup's context (its offload branch, 25 % cap)
+//   cuda      the split planner inside the lowering (Ornith geometry) accepts the setup's context and agents with the
+//             experts' minimum slots
+//   inkling   models/inkling/vram_plan.h plan_vram keeps the setup's context (its offload branch, 25 % cap)
 //   lowering  plan_lowering_ctx lowers a request that does not fit to one that does, and leaves a fitting one alone
 // The dense numbers of the engine side are the Ornith geometry of test_cuda_plan.cpp; the installer's memory table is
 // the more cautious of the two, so the engine accepts with room. Source files of the installer are compiled in.
@@ -14,6 +15,7 @@
 #include <string>
 
 #include "backends/cuda/ctx_fit.h"
+#include "backends/cuda/kv_plan.h"
 #include "backends/cuda/plan.h"
 #include "core/context_plan.h"
 #include "core/memory/kv_rows.h"
@@ -129,23 +131,32 @@ void test_layouts_from_the_hyperparameters() {
 }
 
 void test_rows_equal_the_engine() {
-    const SeqLayout l = compute_seq_layout(ornith_hp());
+    // the default format of the CUDA cache is int8 (kKvInt8Default): 10 attention layers of 1,152 bytes
+    const SeqLayout l = compute_seq_layout(ornith_hp(), kKvInt8Default);
     EXPECT(static_cast<int64_t>(l.kv_row()) == kv::model_of(kOrnith).cuda.pos_bytes);
+    EXPECT(kv::model_of(kOrnith).cuda.pos_bytes == 10 * 1152);
+    EXPECT(static_cast<int64_t>(compute_seq_layout(ornith_hp(), false).kv_row()) == 10 * 2048);  // TONA_KV_FORMAT=f16
     EXPECT(kv::model_of(kOrnith).cuda.drafter_bytes ==
            static_cast<int64_t>(2 * ornith_hp().n_head_kv * ornith_hp().head_dim * 2));
 }
 
+// The planner of the backend (the split inside the lowering, as backends/cuda/models/qwen35moe/backend.cu composes
+// them) accepts every setup: the cache is a VRAM head plus pinned RAM, the experts keep their minimum slots
 void test_cuda_plan_accepts_the_setup() {
     const tona::Qwen35Hparams hp = ornith_hp();
-    const SeqLayout sl = compute_seq_layout(hp);
+    const SeqLayout sl = compute_seq_layout(hp, kKvInt8Default);
     const tona::WeightPlan wp = ornith_weights();
     for (double card : {8.0, 12.0, 16.0, 24.0, 32.0})
         for (int want = 1; want <= 4; want++) {
             const in::Settings s = setup_of("cuda", kOrnith, card, want);
             if (s.vram_gb < in::model_memory_of(kOrnith).vram_min_gb(1) + 0.5)
                 continue;  // no start at all: check() says so
-            const OffloadPlan op = plan_offload_vram(wp, hp, sl, limits_of(s, card));
-            EXPECT(op.dense_fits);
+            OffloadLimits lim = limits_of(s, card);
+            const KvPlanOptions opt;
+            const OffloadPlan op = plan_lowering_ctx(
+                lim, [&](const OffloadLimits& l) { return plan_offload_vram_split(wp, hp, sl, l, opt); },
+                [](const OffloadPlan& p) { return p.dense_fits; });
+            EXPECT(op.dense_fits && lim.max_ctx == s.ctx);  // the setup's context is not lowered by the engine
             EXPECT(op.resident || op.slots_per_layer >= in::model_memory_of(kOrnith).min_slots);
         }
 }
@@ -169,14 +180,18 @@ void test_inkling_shape_is_the_hyperparameters() {
     EXPECT(f.loop_count == static_cast<int>(h.loop_count));
 }
 
+// The lowering on the whole F16 cache (split off, TONA_KV_FORMAT=f16): 2 agents of 262,144 positions need
+// 2 * 262144 * 20480 B = 10.7 GB for the cache alone and do not fit a 12 GB card next to the dense weights
 void test_lowering() {
     const tona::Qwen35Hparams hp = ornith_hp();
-    const SeqLayout sl = compute_seq_layout(hp);
+    const SeqLayout sl = compute_seq_layout(hp, false);
     const tona::WeightPlan wp = ornith_weights();
     in::Settings s = setup_of("cuda", kOrnith, 12, 2);
     OffloadLimits lim = limits_of(s, 12);
-    lim.max_ctx = 262144, lim.seqs = 2;  // what the old setup asked for
-    const auto plan = [&](const OffloadLimits& l) { return plan_offload_vram(wp, hp, sl, l); };
+    lim.max_ctx = 262144, lim.seqs = 2;
+    KvPlanOptions off;
+    off.mode = KvSplitMode::kOff, off.int8 = false;
+    const auto plan = [&](const OffloadLimits& l) { return plan_offload_vram_split(wp, hp, sl, l, off); };
     EXPECT(!plan(lim).dense_fits);
     const OffloadPlan op = plan_lowering_ctx(lim, plan, [](const OffloadPlan& p) { return p.dense_fits; });
     EXPECT(op.dense_fits && lim.max_ctx < 262144 && lim.max_ctx >= kMinFitCtx && lim.max_ctx % kFitCtxGrain == 0);
@@ -184,13 +199,29 @@ void test_lowering() {
     more.max_ctx += kFitCtxGrain * 2;
     EXPECT(!plan(more).dense_fits || more.max_ctx > 262144);
     OffloadLimits fits = limits_of(s, 12);
-    const int64_t asked = fits.max_ctx;
+    fits.max_ctx = 16384, fits.seqs = 1;  // 16,384 * 20480 B = 0.3 GB
     plan_lowering_ctx(fits, plan, [](const OffloadPlan& p) { return p.dense_fits; });
-    EXPECT(fits.max_ctx == asked);
+    EXPECT(fits.max_ctx == 16384);
     OffloadLimits none = limits_of(s, 12);
     none.max_ctx = 262144, none.free_vram = 1 * kGiB, none.vram_cap_bytes = 0;
     const OffloadPlan nope = plan_lowering_ctx(none, plan, [](const OffloadPlan& p) { return p.dense_fits; });
     EXPECT(!nope.dense_fits && none.max_ctx == 262144);
+}
+
+// With the split the same request starts: 2 agents of 262,144 int8 positions are 2 * 262144 * 11520 B = 6.0 GB, which
+// the 58 GiB of free RAM hold as pinned memory, and the VRAM head leaves the dense weights and the experts' slots
+void test_split_keeps_the_request_the_lowering_would_cut() {
+    const tona::Qwen35Hparams hp = ornith_hp();
+    const SeqLayout sl = compute_seq_layout(hp, true);
+    const tona::WeightPlan wp = ornith_weights();
+    in::Settings s = setup_of("cuda", kOrnith, 12, 2);
+    OffloadLimits lim = limits_of(s, 12);
+    lim.max_ctx = 262144, lim.seqs = 2;
+    const KvPlanOptions opt;
+    const auto plan = [&](const OffloadLimits& l) { return plan_offload_vram_split(wp, hp, sl, l, opt); };
+    const OffloadPlan op = plan_lowering_ctx(lim, plan, [](const OffloadPlan& p) { return p.dense_fits; });
+    EXPECT(op.dense_fits && lim.max_ctx == 262144 && op.max_ctx == 262144);
+    EXPECT(op.kv_pinned_bytes <= 2ull * 262144 * 11520);
 }
 
 }  // namespace
@@ -208,6 +239,7 @@ int main() {
         test_cuda_plan_accepts_the_setup();
         test_inkling_shape_is_the_hyperparameters();
         test_lowering();
+        test_split_keeps_the_request_the_lowering_would_cut();
         test_split_policy_is_the_planners();
     });
 }

@@ -62,7 +62,8 @@ public:
         const Q4SeqLayout sl = compute_q4_seq_layout(m.hp(), kv_opt.int8);
         OffloadLimits lim = q4_read_limits(dev_, max_ctx_, seqs);
         const size_t mtp_wb = q4_mtp_weight_bytes(o.mtp);
-        const KvShape shape{static_cast<size_t>(seqs), 0, sl.kv_row(), sl.kv_row()};
+        const KvShape shape{
+            static_cast<size_t>(seqs), 0, sl.kv_row(), sl.kv_row(), 0, static_cast<int>(m.hp().n_expert_used)};
         const OffloadPlan op = plan_lowering_ctx(
             lim,
             [&](const OffloadLimits& l) {
