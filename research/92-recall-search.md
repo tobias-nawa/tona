@@ -14,6 +14,23 @@ a query word that no section holds counts 0.4 of its mass). Tuned on fact set 1,
 recorded sessions: `research/measurements/2026-12-22-recall-set2.md`. They are the default now. Where the text below
 says "german", read "unicode, start, unknown weight"; its numbers for the German cases are the old ones.
 
+## Update 2: languages and the four arms (2026-12-22)
+
+Measurements: [recall-arms](measurements/2026-12-22-recall-arms.md). Words without any language switch lift German,
+French, Spanish, Italian, mixed German-English text and the scripts of the smoke set; the English stop list is the only
+language-specific piece. What words alone do not reach: other words for the same thing, and a question in one language
+about a statement in another. Four ways to close that gap, measured on the same sessions:
+
+| Arm | Source and license | Download | Result |
+|---|---|---|---|
+| Model writes search words | the loaded model | none | offline run pending (needs the server) |
+| Dictionaries after word lookup | WordNet 3.0 (permissive), MCR Spanish and MultiWordNet Italian (CC BY 3.0), OpenThesaurus and OdeNet German (CC BY-SA, measurement only), WOLF French (CeCILL-C, measurement only) | 22 MB of word tables | no gain on other words |
+| Static multilingual vectors | potion-multilingual-128M (MIT), static-similarity-mrl-multilingual-v1 (Apache-2.0) | 13 to 52 MB cut and 8 bit | signal on other words, threshold does not transfer |
+| Token table of the loaded model | the GGUF itself | none, no extra RAM | strongest signal for other words, same threshold problem |
+
+Decision: none of the three offline arms goes into the product on its own; a judge over the top candidates (#1643) or
+the search words of arm A are the open routes.
+
 ## 0. Summary
 
 1. Today's recall is a word match with a 50% rule. [measured] On requests that use the words of the fact it finds the
