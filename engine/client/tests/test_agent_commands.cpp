@@ -53,7 +53,7 @@ void test_claude_settings_and_order() {
     EXPECT(env_of(cmd, "ANTHROPIC_DEFAULT_OPUS_MODEL") == "local-model");
     EXPECT(env_of(cmd, "ANTHROPIC_CUSTOM_MODEL_OPTION") == "local-model");
     EXPECT(env_of(cmd, "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME") == c.model_name);
-    EXPECT(env_of(cmd, "ANTHROPIC_CUSTOM_HEADERS") == "X-Tona-Project: shop");
+    EXPECT(env_of(cmd, "ANTHROPIC_CUSTOM_HEADERS") == "X-Tona-Project: shop\nX-Tona-Compact: 128000");
     EXPECT(env_of(cmd, "CLAUDE_CODE_MAX_CONTEXT_TOKENS") == "262144");
     EXPECT(env_of(cmd, "CLAUDE_CODE_AUTO_COMPACT_WINDOW") == "128k");
     const std::vector<std::string> head = {

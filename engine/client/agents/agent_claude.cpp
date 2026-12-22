@@ -14,6 +14,17 @@ constexpr const char* kLeanTools = "Bash,Read,Edit,Write,Glob,Grep";
 // From a context of 128K on Claude Code compacts at TONA_COMPACT; below it the window would exceed the context
 constexpr int64_t kCompactMinContext = 131072;
 
+// "128k" or "200000" as tokens; 0 when the text is not a size. The k and m suffixes are decimal.
+int64_t window_tokens(const std::string& text) {
+    if (text.empty() || text.size() > 12) return 0;
+    int64_t n = 0;
+    size_t i = 0;
+    for (; i < text.size() && text[i] >= '0' && text[i] <= '9'; i++) n = n * 10 + (text[i] - '0');
+    const std::string rest = text.substr(i);
+    if (i == 0 || (!rest.empty() && rest != "k" && rest != "K" && rest != "m" && rest != "M")) return 0;
+    return rest.empty() ? n : n * (rest[0] == 'k' || rest[0] == 'K' ? 1000 : 1000000);
+}
+
 }  // namespace
 
 // Claude Code over the Anthropic API. Everything the agent has (tools, MCP servers, skills) stays; only the title and
@@ -42,7 +53,11 @@ std::string claude_command(const AgentContext& c, const std::vector<std::string>
     set("CLAUDE_CODE_ENABLE_AWAY_SUMMARY", "0");
     set("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1");
     set("CLAUDE_CODE_GATEWAY_HINT_HEADERS", "1");
-    set("ANTHROPIC_CUSTOM_HEADERS", "X-Tona-Project: " + c.project);
+    // The server learns where this client compacts by itself (Lookback keeps its own limit below it)
+    std::string headers = "X-Tona-Project: " + c.project;
+    if (c.n_ctx >= kCompactMinContext && window_tokens(s.compact) > 0)
+        headers += "\nX-Tona-Compact: " + std::to_string(window_tokens(s.compact));
+    set("ANTHROPIC_CUSTOM_HEADERS", headers);
 
     out.args = {"--permission-mode", s.mode, "--append-system-prompt", c.hint_text};
     // Thinking level medium unless the call names one: 21/23 in 8 min against high 20/23 in 38 min
