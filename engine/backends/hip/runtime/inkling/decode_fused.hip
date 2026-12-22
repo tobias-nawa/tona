@@ -80,7 +80,7 @@ __device__ void qkvr_k(const QkvrFused& a, int h, int tid) {
         const int64_t pos = base + t;
         if (a.kv8_cache) {
             uint8_t* row = a.kv8_cache + pos * tona::kv8::row_bytes(a.nkv, a.hd);
-            kv8_store_wave(v * f, {row, a.nkv, a.hd, h, false}, tid, true);
+            kv8_store_wave(v * f, {row, a.nkv, a.hd, h, false, a.kv8_lv.at(false, pos), a.kv8_lv.rot}, tid, true);
             continue;
         }
         const int64_t cell = a.ring ? pos % a.ring : pos;
@@ -102,7 +102,7 @@ __device__ void qkvr_v(const QkvrFused& a, int h, int tid) {
         const int64_t pos = base + t;
         if (a.kv8_cache) {
             uint8_t* row = a.kv8_cache + pos * tona::kv8::row_bytes(a.nkv, a.hd);
-            kv8_store_wave(v * f, {row, a.nkv, a.hd, h, true}, tid, true);
+            kv8_store_wave(v * f, {row, a.nkv, a.hd, h, true, a.kv8_lv.at(true, pos), a.kv8_lv.rot}, tid, true);
             continue;
         }
         const int64_t cell = a.ring ? pos % a.ring : pos;

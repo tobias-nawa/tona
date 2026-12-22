@@ -217,7 +217,9 @@ __global__ void __launch_bounds__(256) k_m3_kv8_write(RopeKvArgs a) {
     uint8_t* row = a.kv8 + pos * tona::kv8::row_bytes(a.nkv, a.hd);
     for (int i0 = 0; i0 < n; i0 += 256) {
         const int i = i0 + (int)threadIdx.x;
-        tona::gpu::kv8_store_wave(i < n ? rows[i] : 0.0f, {row, a.nkv, a.hd, i / a.hd, is_v}, i % a.hd, i < n);
+        tona::gpu::kv8_store_wave(i < n ? rows[i] : 0.0f,
+                                  {row, a.nkv, a.hd, i / a.hd, is_v, a.kv8_lv.at(is_v, pos), a.kv8_lv.rot}, i % a.hd,
+                                  i < n);
     }
 }
 

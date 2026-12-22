@@ -21,8 +21,9 @@ __global__ void __launch_bounds__(kThreads) k_kv8_write(Kv8Write a) {
     uint8_t* row = a.cache + pos * tona::kv8::row_bytes(a.n_heads, a.head_dim);
     for (int i0 = 0; i0 < n; i0 += kThreads) {
         const int i = i0 + (int)threadIdx.x;
-        kv8_store_wave(i < n ? rows[i] : 0.0f, {row, a.n_heads, a.head_dim, i / a.head_dim, is_v}, i % a.head_dim,
-                       i < n);
+        kv8_store_wave(i < n ? rows[i] : 0.0f,
+                       {row, a.n_heads, a.head_dim, i / a.head_dim, is_v, a.kv8_lv.at(is_v, pos), a.kv8_lv.rot},
+                       i % a.head_dim, i < n);
     }
 }
 

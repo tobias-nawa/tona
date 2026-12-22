@@ -3,6 +3,8 @@
 // The int8 KV cache of Ministral 3 (models/kv_int8.h) at the real shapes (32 Q heads, 8 KV heads, head dim 128):
 //   1. The rows the write kernels produce are byte-identical to the host rounding when the rotation is the identity
 //      (n_rot 0), through both rope kernels (one token, a pass of 5 tokens), and within half a step with RoPE.
+//   1b. The 4-bit probe writes (models/kv_probe.h) round to 15 levels for K and/or V, for every row or a position
+//   range.
 //   2. Decode (tile kernel, scalar kernel) and prefill (WMMA kernel, scalar kernel) attention over int8 rows agree with
 //      the same kernels over an F16 cache that holds the dequantized values. Bound: 2e-3 of the largest magnitude of
 //      the F16 result (the F16 cache rounds the values once more, the int8 path reads them as f32 in the scalar
@@ -18,6 +20,7 @@
 #include <random>
 #include <vector>
 
+#include "backends/hip/kernels/kv8_probe.h"
 #include "backends/hip/models/ministral3/kernels.h"
 #include "backends/hip/tools/tona_hip_check.h"
 #include "models/kv_int8.h"
@@ -60,7 +63,7 @@ struct Written {
     std::vector<float> k, v;  // what went in
 };
 
-Written write_rows(int n, int64_t pos0, int n_rot) {
+Written write_rows(int n, int64_t pos0, int n_rot, const tona::gpu::Kv8Levels& lv = {}) {
     Written w;
     w.k = random_vec((size_t)n * kNkv * kHd, 2.0f), w.v = random_vec((size_t)n * kNkv * kHd, 1.0f);
     std::vector<float> q = random_vec((size_t)n * kNh * kHd, 1.0f);
@@ -83,8 +86,12 @@ Written write_rows(int n, int64_t pos0, int n_rot) {
                       n,
                       pos0,
                       0,
-                      0.0f};
+                      0.0f,
+                      nullptr,
+                      nullptr,
+                      {}};
     ra.kv8 = d8.get<uint8_t>();
+    ra.kv8_lv = lv;
     // more than one token takes the shared kernel, one token the per-head kernel
     m3::launch_rope_kv(ra, nullptr);
     m3::launch_kv8_write(ra, nullptr);
@@ -201,6 +208,104 @@ void check_attention(const char* what, Kernel kind, int nt, int64_t ctx) {
     compare(what, attend(kind, nt, pos0, q, d8, {}), attend(kind, nt, pos0, q, d8, {&dk, &dv}));
 }
 
+// The row of a token with each vector rounded to `kl` / `vl` levels (the host rule of models/kv_probe.h)
+std::vector<uint8_t> probe_row(const Written& w, int t, int kl, int vl) {
+    std::vector<uint8_t> row((size_t)tona::kv8::row_bytes(kNkv, kHd));
+    for (int h = 0; h < kNkv; h++)
+        for (int is_v = 0; is_v < 2; is_v++) {
+            const float* x = (is_v ? w.v : w.k).data() + ((size_t)t * kNkv + h) * kHd;
+            auto* q = reinterpret_cast<int8_t*>(row.data() + tona::kv8::vec_offset(kHd, h, is_v != 0));
+            auto* sc = reinterpret_cast<float*>(row.data() + tona::kv8::scale_offset(kNkv, kHd, h, is_v != 0));
+            for (int g = 0; g < kHd / tona::kv8::kGroup; g++) {
+                float m = 0.0f;
+                for (int j = 0; j < tona::kv8::kGroup; j++) m = std::max(m, std::fabs(x[g * 32 + j]));
+                sc[g] = tona::kv8::probe_scale(m, is_v ? vl : kl);
+                for (int j = 0; j < tona::kv8::kGroup; j++) q[g * 32 + j] = tona::kv8::quantize(x[g * 32 + j], sc[g]);
+            }
+        }
+    return row;
+}
+
+// The 4-bit probe: rows of the arms K8V4 and K4V4 and of a position range, byte-identical to the host rule
+void check_probe(const char* what, int kl, int vl, bool ranged) {
+    constexpr int n = 5, pos0 = 3;
+    tona::gpu::Kv8Levels lv;
+    Uploaded table(std::vector<uint8_t>{0, 0, 0, 0, 1, 1, 0, 0});  // positions 4 and 5 are inside the range
+    if (ranged) {
+        lv.low = table.get<uint8_t>(), lv.low_k = kl, lv.low_v = vl;
+    } else {
+        lv.k = kl, lv.v = vl;
+    }
+    const Written w = write_rows(n, pos0, 0, lv);
+    const int64_t rb = tona::kv8::row_bytes(kNkv, kHd);
+    int bad = 0;
+    for (int t = 0; t < n; ++t) {
+        const bool low = !ranged || (pos0 + t == 4 || pos0 + t == 5);
+        const auto want = probe_row(w, t, low ? kl : tona::kv8::kLevels, low ? vl : tona::kv8::kLevels);
+        bad += std::memcmp(w.rows.data() + (pos0 + t) * rb, want.data(), (size_t)rb) != 0;
+    }
+    std::printf("%-44s %d of %d tokens differ, %s\n", what, bad, n, bad ? "FAILED" : "ok");
+    fails += bad != 0;
+}
+
+// Orthonormal Hadamard transform of 32 values; it is its own inverse
+void host_hadamard32(float* a) {
+    for (int s = 1; s < 32; s <<= 1)
+        for (int j = 0; j < 32; ++j)
+            if (!(j & s)) {
+                const float u = a[j], v = a[j | s];
+                a[j] = u + v, a[j | s] = u - v;
+            }
+    for (int j = 0; j < 32; ++j) a[j] *= 0.17677669529663687f;
+}
+
+struct RotSums {
+    double dev_host = 0, host_x = 0, ref = 0;
+};
+
+// One group of 32: H^T round_7(H x) on the host against what the device wrote into the row
+void rot_group(const float* src, const uint8_t* row, int h, bool is_v, int g, RotSums& sums) {
+    float x[32], y[32], r[32];
+    for (int j = 0; j < 32; ++j) x[j] = y[j] = src[j];
+    host_hadamard32(y);
+    float m = 0;
+    for (int j = 0; j < 32; ++j) m = std::max(m, std::fabs(y[j]));
+    const float sc = tona::kv8::probe_scale(m, 7);
+    for (int j = 0; j < 32; ++j) r[j] = tona::kv8::dequantize(tona::kv8::quantize(y[j], sc), sc);
+    host_hadamard32(r);
+    for (int j = 0; j < 32; ++j) {
+        const float got = tona::kv8::read_value(row, kNkv, kHd, h, is_v, g * 32 + j);
+        sums.dev_host += (double)(got - r[j]) * (got - r[j]);
+        sums.host_x += (double)(r[j] - x[j]) * (r[j] - x[j]);
+        sums.ref += (double)x[j] * x[j];
+    }
+}
+
+// The probe's rotated arm: the rows hold H^T round_7(H x) of each group (orthonormal Hadamard over 32 values, then int8
+// again). The host rule uses another summation order, so a value on a rounding tie may differ by one 4-bit step: the
+// check is the rms of the difference against the rms of the 4-bit error itself, and that the rows are not just 8-bit.
+void check_probe_rot(const char* what) {
+    constexpr int n = 3, pos0 = 0;
+    tona::gpu::Kv8Levels lv;
+    lv.k = lv.v = 7, lv.rot = 32;
+    const Written w = write_rows(n, pos0, 0, lv);
+    const int64_t rb = tona::kv8::row_bytes(kNkv, kHd);
+    RotSums sums;
+    for (int t = 0; t < n; ++t)
+        for (int h = 0; h < kNkv; ++h)
+            for (int is_v = 0; is_v < 2; ++is_v)
+                for (int g = 0; g < kHd / 32; ++g)
+                    rot_group((is_v ? w.v : w.k).data() + ((size_t)t * kNkv + h) * kHd + g * 32,
+                              w.rows.data() + (pos0 + t) * rb, h, is_v != 0, g, sums);
+    const double d_dev_host = sums.dev_host, d_host_x = sums.host_x, ref = sums.ref;
+    const double rel_err = std::sqrt(d_host_x / ref), rel_diff = std::sqrt(d_dev_host / ref);
+    // 4-bit rounding error of a normal group is about 7 % of its rms; device and host differ far less than that
+    const bool ok = rel_err > 0.02 && rel_err < 0.2 && rel_diff < 0.25 * rel_err;
+    std::printf("%-44s 4-bit error %.3f of rms, device vs host %.4f of rms, %s\n", what, rel_err, rel_diff,
+                ok ? "ok" : "FAILED");
+    fails += !ok;
+}
+
 }  // namespace
 
 int main() {
@@ -208,6 +313,10 @@ int main() {
     check_rows("rows, identity rotation, 5 tokens", 5, true);
     check_rows("rows, RoPE, 1 token", 1, false);
     check_rows("rows, RoPE, 5 tokens", 5, false);
+    check_probe("probe K8V4, every row", 127, 7, false);
+    check_probe("probe K4V4, every row", 7, 7, false);
+    check_probe("probe K4V4, positions 4 and 5 only", 7, 7, true);
+    check_probe_rot("probe K4V4 with a Hadamard rotation of 32");
     check_attention("decode, tile kernel, 700 positions", Kernel::DecodeGqa, 1, 700);
     check_attention("decode, scalar kernel, 700 positions", Kernel::DecodeScalar, 1, 700);
     check_attention("prefill, WMMA kernel, 40 of 700", Kernel::PrefillWmma, 40, 700);

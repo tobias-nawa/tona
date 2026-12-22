@@ -50,6 +50,8 @@ private:
 
     const Inkling2LoopModel& m_;
     const Inkling2Hparams& h_;
+    int global_ordinal(
+        uint32_t slot) const;  // number of global visits before this slot (the 4-bit probe's layer number)
     bool kv8_ = false;
     int64_t pos_ = 0;
     float tau_ = 1.0f;
