@@ -33,11 +33,11 @@ def test_check_is_true_for_exit_zero_and_false_otherwise(tmp_path, capsys):
 
 def test_main_runs_every_mini_model_and_reports(monkeypatch, tmp_path, capsys):
     seen = []
-    monkeypatch.setattr(cb.mini_token_check, "build_model", lambda model_id, models: f"{models}/{model_id}.gguf")
+    monkeypatch.setattr(cb.mini_token_check, "build_model", lambda model_id, models, **_kw: f"{models}/{model_id}.gguf")
     monkeypatch.setattr(cb, "check", lambda exe, model, model_id, steps: seen.append(model_id) or model_id != "bolt")
     monkeypatch.setattr(sys, "argv", ["cpu_backend_check.py", "--build", str(tmp_path), "--models", "M"])
     assert cb.main() == 1
-    assert seen == ["coder", "ornith", "bolt"]
+    assert seen == list(cb.mini_token_check.MODELS)
     assert "cpu backend check: FAILED" in capsys.readouterr().out
     monkeypatch.setattr(cb, "check", lambda *_: True)
     assert cb.main() == 0

@@ -66,12 +66,12 @@ def test_code_object_unbundles_the_gfx1200_part(monkeypatch, tmp_path):
 
     def fake(name, *args):
         calls.append((name, args))
-        return ".hip_fatbin" if name == "llvm-readelf" else ""
+        return ".hip_fatbin" if name == "llvm-objdump" else ""
 
     monkeypatch.setattr(isa, "tool", fake)
     co = isa.code_object(Path("dir/a.o"), tmp_path)
     assert co == tmp_path / "a.o.co"
-    assert [c[0] for c in calls] == ["llvm-readelf", "llvm-objcopy", "clang-offload-bundler"]
+    assert [c[0] for c in calls] == ["llvm-objdump", "llvm-objcopy", "clang-offload-bundler"]
     assert f"--targets={isa.TARGET}" in calls[2][1]
 
 

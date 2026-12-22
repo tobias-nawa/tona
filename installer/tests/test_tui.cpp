@@ -243,7 +243,7 @@ void test_mac_machine() {
     const std::string advanced = page(dump, "Options (e)");
     EXPECT(advanced.contains("Parallel agents") && advanced.contains("(•) 1"));
     EXPECT(advanced.contains("Context per agent") && advanced.contains("(•) 32K") && advanced.contains("256K") &&
-           !advanced.contains(") auto"));
+           advanced.contains("( ) auto"));  // the Mac plans "auto" from its GPU working set; the start stays at 32K
     const std::string text = in::hardware_text(h, nullptr);
     EXPECT(text.contains("free under /Users/x/.local/share/tona") && !text.contains("(?"));
 }

@@ -18,6 +18,7 @@
 #include "core/model_fetch.h"
 #include "core/module.h"
 #include "core/release_steps.h"
+#include "core/setup/kv_plan.h"
 #include "testing/test_support.h"
 #include "update/tests/update_testkit.h"
 
@@ -132,7 +133,8 @@ void test_auto_context() {
                 prev_seq_ctx = ctx;
                 if (ctx > in::kContextFloor) {
                     const double room_gb = std::min(s.vram_gb, s.ram_gb) * 1e9;
-                    EXPECT(static_cast<double>(ctx) * 35456.0 * seqs <= room_gb);
+                    EXPECT(static_cast<double>(ctx) * in::kv_bytes_per_pos("metal", s.model, s.drafter) * seqs <=
+                           room_gb);
                 }
             }
             s.seqs = 1;
