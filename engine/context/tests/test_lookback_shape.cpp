@@ -163,7 +163,7 @@ void test_summaries_are_built_from_raw_history() {
         fresh++;
         const std::string& head = c.frozen.head.back().content;
         const std::string marker = "[Context compacted by Lookback v2";
-        CHECK(head.find(marker) != std::string::npos);
+        CHECK(head.contains(marker));
         CHECK(!head.substr(head.find(marker) + 1).contains(marker));
         // A summary of an earlier head would repeat its parts: every part appears once.
         for (const char* part : {"## Active ledger", "## Earlier sections", "### Section 1 ", "### Section 1\n"}) {
