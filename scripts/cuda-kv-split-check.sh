@@ -20,7 +20,7 @@
 # quality/ (reports and dumps), setup.json. Copy the folder back with `tar -C work -czf rental-kv.tgz rental-kv`.
 # Settings (all optional): KVRENT_OUT, KVRENT_BUILD (default work/build/cuda), KVRENT_ARCHS (default 89;120),
 # KVRENT_MODELS (default "ministral inkling ornith bolt coder"; name=PATH uses a file instead of a download),
-# KVRENT_PORT (default 8671), KVRENT_ABORT_MODELS (default "inkling ornith coder": the models of the disconnect step).
+# KVRENT_SOURCE (default engine), KVRENT_CMAKE_ARGS (extra CMake arguments), KVRENT_PORT (default 8671), KVRENT_ABORT_MODELS (default "inkling ornith coder": the models of the disconnect step).
 # Needs: an NVIDIA card with sm_89 or sm_120 (16 GB is the case that matters), CUDA 13.5 toolkit (the version of
 # scripts/ci-linux-cuda-toolchain.sh), 64 GB host RAM, 150 GB disk and the internet for full. The GPU lock is held for the
 # whole run. Do not use the machine otherwise while it runs (speed steps).
@@ -32,6 +32,8 @@ cd "$(dirname "$0")/.." || exit 2
 mode=${1:-quick}
 [[ $mode == quick || $mode == full ]] || { echo "usage: $0 [quick|full]"; exit 2; }
 build=${KVRENT_BUILD:-work/build/cuda}
+source_dir=${KVRENT_SOURCE:-engine}
+read -ra extra_cmake <<<"${KVRENT_CMAKE_ARGS:-}"
 archs=${KVRENT_ARCHS:-89;120}
 out=${KVRENT_OUT:-work/rental-kv}
 port=${KVRENT_PORT:-8671}
@@ -139,8 +141,8 @@ env_report() {
 env_final() { python3 tools/hw_report.py; python3 tools/quiet_check.py || echo "WARNING: the machine was not quiet"; }
 step env 1 0 "hardware, quiet check, toolkit" env_report
 
-NEEDS="" step configure 1 1 "configure CUDA ($archs)" cmake -S engine -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DTONA_BACKEND_CUDA=ON "-DTONA_CUDA_ARCHS=$archs"
+NEEDS="" step configure 1 1 "configure CUDA ($archs)" cmake -S "$source_dir" -B "$build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DTONA_BACKEND_CUDA=ON "-DTONA_CUDA_ARCHS=$archs" "${extra_cmake[@]}"
 tests=(test_cuda_kv_plan test_cuda_plan test_cuda_kv_split test_cuda_kv_split_q4 test_cuda_kv_int8 test_cuda_kv_int8_state
     test_cuda_ik_attn test_cuda_ik_tile test_cuda_ministral3_kv8 test_inkling_cuda_plan test_inkling_cuda_kv_plan
     test_inkling_plan_matrix test_kv_int8 test_kv_place_core)
