@@ -1,0 +1,162 @@
+{
+  "platforms": [
+    {"id": "hip-linux", "label": "HIP, Linux"},
+    {"id": "hip-windows", "label": "HIP, Windows"},
+    {"id": "cuda-linux", "label": "CUDA, Linux"},
+    {"id": "cuda-windows", "label": "CUDA, Windows"},
+    {"id": "metal", "label": "Metal, macOS"},
+    {"id": "cpu", "label": "CPU"}
+  ],
+  "standards": [
+    {
+      "id": "model-record",
+      "scope": "shared",
+      "level": "block",
+      "auto": "model-record",
+      "text": "The model has a record in data/modeldb/models/ with primary sources.",
+      "verify": "derived: the record named by the offer card exists (python3 tools/gates/modeldb_sync.py)",
+      "kinds": ["text", "documents", "speech", "embeddings"]
+    },
+    {
+      "id": "licence",
+      "scope": "shared",
+      "level": "block",
+      "auto": "licence",
+      "text": "The licence text was read from the rights holder and allows everyday use.",
+      "verify": "derived: license.verified in the record (python3 tools/gates/offer.py)",
+      "kinds": ["text", "documents", "speech", "embeddings"]
+    },
+    {
+      "id": "catalog-pin",
+      "scope": "shared",
+      "level": "block",
+      "auto": "catalog-pin",
+      "text": "The files are pinned with revision and SHA-256 in toolchain/models.toml.",
+      "verify": "derived: the model id is an entry with pinned files (python3 tools/gates/modeldb_sync.py)",
+      "kinds": ["text", "documents", "speech", "embeddings"]
+    },
+    {
+      "id": "cpu-reference",
+      "scope": "shared",
+      "level": "report",
+      "text": "An FP32 CPU reference of the architecture exists and its unit tests pass.",
+      "verify": "test: ctest -R <arch> (engine/models/<arch>/ tests); evidence is the test file",
+      "kinds": ["text", "documents", "speech", "embeddings"]
+    },
+    {
+      "id": "chat-format",
+      "scope": "shared",
+      "level": "report",
+      "text": "The chat format and the parser for tool calls and reasoning have unit tests.",
+      "verify": "test: ctest -R chat; evidence is the test file",
+      "kinds": ["text"]
+    },
+    {
+      "id": "tokenizer",
+      "scope": "shared",
+      "level": "report",
+      "text": "The tokenizer reproduces the reference tokens on a fixed text set.",
+      "verify": "test: tokenizer golden in engine/models/<arch>/ tests; evidence is the test file",
+      "kinds": ["text", "documents", "speech", "embeddings"]
+    },
+    {
+      "id": "gpu-cross-check",
+      "scope": "platform",
+      "level": "report",
+      "text": "The platform matches the CPU reference: top-1, logit deviation, prefill against decode.",
+      "verify": "command: tona-check with TONA_DETERMINISTIC=1; evidence is a measurement file with the output",
+      "kinds": ["text", "documents", "speech", "embeddings"]
+    },
+    {
+      "id": "fixed-references",
+      "scope": "platform",
+      "level": "report",
+      "text": "Fixed reference tokens (goldens) are recorded for this platform and checked in CI or by the maintainer.",
+      "verify": "test: just test-gpu golden tests; evidence is the golden file or its test",
+      "kinds": ["text", "documents", "speech", "embeddings"]
+    },
+    {
+      "id": "kv-context",
+      "scope": "platform",
+      "level": "report",
+      "text": "The context the platform offers is set by memory use, not by a fixed cap, and the KV format matches the other platforms.",
+      "verify": "measurement: context at the memory budget of each hardware class; evidence is a measurement file",
+      "kinds": ["text"]
+    },
+    {
+      "id": "long-context",
+      "scope": "platform",
+      "level": "report",
+      "text": "A needle at full context is found, past any sliding window.",
+      "verify": "command: tona-check needle retrieval; evidence is a measurement file",
+      "kinds": ["text"]
+    },
+    {
+      "id": "prompt-cache",
+      "scope": "platform",
+      "level": "report",
+      "text": "A repeated prompt prefix is reused and gives the same tokens as a cold run.",
+      "verify": "test: prompt-cache test of the platform; evidence is the test or a measurement file",
+      "kinds": ["text"]
+    },
+    {
+      "id": "drafting",
+      "scope": "platform",
+      "level": "report",
+      "text": "Speculative drafting gives the same tokens as plain decoding, with measured per-width costs.",
+      "verify": "command: greedy plain against speculative comparison; evidence is a measurement file",
+      "kinds": ["text"],
+      "features": ["drafter"]
+    },
+    {
+      "id": "tool-calls",
+      "scope": "platform",
+      "level": "report",
+      "text": "The tool-call set returns valid calls at the rate recorded for the other platforms.",
+      "verify": "measurement: the 32 tool-call JSON cases; evidence is a measurement file",
+      "kinds": ["text"]
+    },
+    {
+      "id": "json-output",
+      "scope": "platform",
+      "level": "report",
+      "text": "Constrained JSON output is valid on every request of the test set.",
+      "verify": "test: server API JSON test on the platform; evidence is the test or a measurement file",
+      "kinds": ["text"]
+    },
+    {
+      "id": "images",
+      "scope": "platform",
+      "level": "report",
+      "text": "Image input gives the answers of the CPU reference on the test images.",
+      "verify": "test: vision cross-check; evidence is the test or a measurement file",
+      "kinds": ["text", "documents"],
+      "features": ["vision"]
+    },
+    {
+      "id": "expert-placement",
+      "scope": "platform",
+      "level": "report",
+      "text": "Experts are placed in VRAM and RAM by a profile of this model.",
+      "verify": "command: scripts/make_expert_profile.py output in toolchain/profiles/; evidence is the profile or a measurement file",
+      "kinds": ["text"],
+      "moe": true
+    },
+    {
+      "id": "warm-up",
+      "scope": "platform",
+      "level": "report",
+      "text": "The first request after the start is not slower than the later ones by more than the recorded warm-up.",
+      "verify": "measurement: first against third request; evidence is a measurement file",
+      "kinds": ["text", "documents", "speech", "embeddings"]
+    },
+    {
+      "id": "measured-speed",
+      "scope": "platform",
+      "level": "report",
+      "text": "Decode and prefill rates are measured in three quiet rounds and listed in BENCHMARKS.md.",
+      "verify": "measurement: research/measurements file and a row in BENCHMARKS.md; evidence is the measurement file",
+      "kinds": ["text", "documents", "speech", "embeddings"]
+    }
+  ]
+}
