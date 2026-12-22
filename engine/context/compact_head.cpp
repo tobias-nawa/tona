@@ -264,6 +264,16 @@ std::string recall_text(const RecallCand& c, size_t cap_tokens,
     return "### Earlier section (clipped)\n" + clip_middle(orig, cap_tokens * 2, cap_tokens) + "\n";
 }
 
+RecallOptions recall_options(const CompactParams& p) {
+    RecallOptions o;
+    o.words = p.recall_words;
+    o.cover_known_only = p.recall_cover_known;
+    o.shared_start = p.recall_shared_start;
+    o.contained = p.recall_contained;
+    o.unknown_weight = p.recall_unknown_weight;
+    return o;
+}
+
 Recalled update_recall(const Snapshot& snap, const std::vector<Message>& msgs, size_t cut,
                        const std::unordered_map<std::string, std::string>& sup_anchors, const CompactParams& p,
                        const TokenCounter& count) {
@@ -273,8 +283,7 @@ Recalled update_recall(const Snapshot& snap, const std::vector<Message>& msgs, s
     std::vector<const std::vector<std::string>*> docs;
     docs.reserve(cands.size());
     for (const auto& c : cands) docs.push_back(c.terms);
-    const auto hits = recall_hits(docs, current_request(msgs), p.recall_cover, 2,
-                                  RecallOptions{p.recall_words, p.recall_cover_known});
+    const auto hits = recall_hits(docs, current_request(msgs), p.recall_cover, 2, recall_options(p));
     size_t added = 0;
     for (const auto& h : hits) {
         if (added >= p.recall_sections || rec.tokens >= budget) break;

@@ -33,10 +33,14 @@ struct CompactParams {
     double recall_cover = 0.50;
     size_t recall_sections = 3;
     // How the words of a request and of the archived sections are formed, and how the share found is counted (#1637,
-    // tools/compaction/recall_bench.py). All off: the plain words. TONA_LOOKBACK_RECALL_WORDS switches them on.
-    TermOptions recall_words;
+    // research/92-recall-search.md). None of it depends on a language. TONA_LOOKBACK_RECALL_WORDS=plain gives the
+    // plain ASCII words of earlier versions; a list switches single options on from there.
+    TermOptions recall_words = kRecallTerms;
     bool recall_cover_known = false;
-    bool mask_tools = true;  // Stage-1 observation masking of oversized old tool outputs (0 LLM calls)
+    bool recall_shared_start = true;     // words that start alike match (retry, retries; Rechnung, Rechnungen)
+    bool recall_contained = false;       // a word inside another matches (merged, gemerged)
+    double recall_unknown_weight = 0.4;  // share of its mass that a query word counts when no section holds it
+    bool mask_tools = true;              // Stage-1 observation masking of oversized old tool outputs (0 LLM calls)
     double mask_trigger =
         0.0;  // explicit upper bound of the mask batch trigger as a share of effective_ctx; 0: the trigger
     // Cost of one withheld token relative to one recomputed token (derive_thresholds). Below 1 favors fewer, larger

@@ -39,6 +39,7 @@ struct Shape {
     bool hook_guard = false;        // add the ledger block after compact() on every request, as the hook did before
     size_t turn_len = 4;            // requests per user message; a very large value gives one long turn
     bool recall_questions = false;  // the user asks about files of earlier turns, so that recall has something to find
+    bool recall_words = true;       // the language-free word search (false: the plain words of earlier versions)
 };
 
 // Scales the tool sizes of the captures (2K to 8K tokens) down for small windows so one output stays below a tenth.
@@ -49,6 +50,17 @@ inline Shape shape_for(Agent a, size_t n_ctx) {
     s.tool_hi = std::min<size_t>(8000, n_ctx / 10);
     s.tool_lo = std::max<size_t>(s.tool_hi / 4, 200);
     return s;
+}
+
+// The plain ASCII words of earlier versions
+inline void use_plain_words(CompactParams& p) {
+    p.recall_words = TermOptions{};
+    p.recall_shared_start = false;
+    p.recall_unknown_weight = 1.0;
+}
+
+inline void use_term_options(SessionStore& store, const Shape& sh) {
+    if (!sh.recall_words) store.set_term_options(TermOptions{});
 }
 
 struct Step {
@@ -318,6 +330,7 @@ inline Result run(const Shape& sh, bool use_shape = true) {
     Result r;
     const TokenCounter count = tokens_of;
     SessionStore store(4, 6000);
+    use_term_options(store, sh);
     std::vector<Message> prev;
     size_t prev_hint = 0;
     size_t last_batch = 0;
@@ -326,6 +339,7 @@ inline Result run(const Shape& sh, bool use_shape = true) {
         CompactParams p;
         p.n_ctx = sh.n_ctx;
         p.reserved_output_tokens = sh.n_ctx / 10;
+        if (!sh.recall_words) use_plain_words(p);
         const size_t overhead = 2000;
         const Snapshot snap = store.observe(msgs, count, SessionScope{1, "s"});
         Compacted c = compact(snap, msgs, overhead, p, count);

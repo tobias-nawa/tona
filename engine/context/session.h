@@ -242,7 +242,7 @@ private:
     static void scrub_archive(Session& s, const std::string& needle);
     void enforce_total_archive_cap(uint64_t active_id);
     void index_terms(Session& s);
-    TermOptions term_options_;
+    TermOptions term_options_ = kRecallTerms;
     void prune_stale_terms(Session& s);
     void extract_closed(Session& s);
     void extract_open_dropped(Session& s, size_t keep);

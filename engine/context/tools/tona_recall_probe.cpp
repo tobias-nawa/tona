@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: MIT
 // Offline recall probe for Lookback (#1637): which archived sections does the word search bring back for a request?
 // Usage: tona-recall-probe CASES.json OUT.json [--cover X] [--min-terms N] [--sections N] [--tail N] [--ctx N]
-//   [--split-identifiers 0|1] [--stem 0|1] [--german 0|1] [--cover-known 0|1]  (options, each off by default)
-//   CASES.json: {"messages": [...], "queries": [{"id": "...", "text": "..."}]}, messages as tona-compact-replay reads
-//   them. Sections are cut as the engine cuts them; the last --tail sections stay out as the verbatim tail, all earlier
-//   closed sections are archived and searched with recall_hits on the engine's term sets.
+//   [--split-identifiers 0|1] [--stem 0|1] [--unicode 0|1] [--shared-start 0|1] [--contained 0|1] [--cover-known 0|1]
+//   (options, each off by default) CASES.json: {"messages": [...], "queries": [{"id": "...", "text": "..."}]}, messages
+//   as tona-compact-replay reads them. Sections are cut as the engine cuts them; the last --tail sections stay out as
+//   the verbatim tail, all earlier closed sections are archived and searched with recall_hits on the engine's term
+//   sets. Optional: "extra_terms": {"<section index>": ["word", ...]} adds search-only words to a section, and a query
+//   may carry "alts": {"<word>": ["other", ...]} with "alt_weight" in the case file (other words for a query word).
 //   OUT.json: per query the sections that update_recall would take (up to --sections, within the recall budget of
 //   recall_frac * --ctx) with first/last message, cover, matched terms and tokens added, plus the ranked top 30 and the
 //   list of archived sections (section_list).
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -44,13 +47,21 @@ json ranked_json(const std::vector<context::RecallHit>& hits, const std::vector<
 }
 
 // Same selection loop as update_recall (compact_head.cpp): a section whose text would not fit the budget is skipped
-json run_query(const std::string& text, const std::vector<context::Message>& msgs,
-               const std::vector<context::Section>& cand, const std::vector<std::vector<std::string>>& terms,
-               const Opts& o, const context::TokenCounter& count) {
+struct Archive {
+    const std::vector<context::Message>& msgs;
+    const std::vector<context::Section>& cand;
+    const std::vector<std::vector<std::string>>& terms;
+};
+
+json run_query(const std::string& text, const Archive& arc, const Opts& o, const context::RecallOptions& recall,
+               const context::TokenCounter& count) {
+    const auto& msgs = arc.msgs;
+    const auto& cand = arc.cand;
+    const auto& terms = arc.terms;
     std::vector<const std::vector<std::string>*> docs;
     docs.reserve(terms.size());
     for (const auto& t : terms) docs.push_back(&t);
-    const auto hits = context::recall_hits(docs, text, o.cover, o.min_terms, o.recall);
+    const auto hits = context::recall_hits(docs, text, o.cover, o.min_terms, recall);
     const size_t budget = static_cast<size_t>(o.recall_frac * static_cast<double>(o.ctx));
     const size_t cap = std::max<size_t>(budget / o.sections, 1);
     json taken = json::array();
@@ -79,13 +90,47 @@ bool set_option(Opts& o, const std::string& k, double v) {
         {"--ctx", [&] { o.ctx = static_cast<size_t>(v); }},
         {"--split-identifiers", [&] { o.recall.words.split_identifiers = v != 0; }},
         {"--stem", [&] { o.recall.words.stem = v != 0; }},
-        {"--german", [&] { o.recall.words.german = v != 0; }},
+        {"--unicode", [&] { o.recall.words.unicode = v != 0; }},
+        {"--shared-start", [&] { o.recall.shared_start = v != 0; }},
+        {"--contained", [&] { o.recall.contained = v != 0; }},
         {"--cover-known", [&] { o.recall.cover_known_only = v != 0; }},
+        {"--unknown-weight", [&] { o.recall.unknown_weight = v; }},
     };
     const auto it = setters.find(k);
     if (it == setters.end()) return false;
     it->second();
     return true;
+}
+
+// Search-only words of a section go through the same term pipeline as its text
+void add_extra_terms(const json& cases, const context::TermOptions& words,
+                     std::vector<std::vector<std::string>>& terms) {
+    if (!cases.contains("extra_terms")) return;
+    for (const auto& [key, list] : cases.at("extra_terms").items()) {
+        const size_t idx = std::strtoul(key.c_str(), nullptr, 10);
+        if (idx >= terms.size()) continue;
+        for (const auto& w : list) {
+            for (auto& t : context::terms(w.get<std::string>(), words)) terms[idx].push_back(std::move(t));
+        }
+        std::sort(terms[idx].begin(), terms[idx].end());
+        terms[idx].erase(std::unique(terms[idx].begin(), terms[idx].end()), terms[idx].end());
+    }
+}
+
+// The options of one query: the alternatives are keyed by the processed form of the query word
+context::RecallOptions query_options(const json& q, const context::RecallOptions& base, double weight) {
+    context::RecallOptions r = base;
+    r.alt_weight = weight;
+    if (!q.contains("alts")) return r;
+    for (const auto& [word, list] : q.at("alts").items()) {
+        const auto key = context::terms(word, base.words);
+        if (key.size() != 1) continue;
+        for (const auto& a : list) {
+            for (auto& t : context::terms(a.get<std::string>(), base.words))
+                r.alternatives[key[0]].push_back(std::move(t));
+        }
+    }
+    return r;
 }
 
 std::vector<context::Message> read_messages(const json& cases, const std::string& scratch) {
@@ -125,10 +170,13 @@ int run(int argc, char** argv) {
     std::vector<std::vector<std::string>> terms;
     terms.reserve(sections.size());
     for (const auto& s : sections) terms.push_back(context::section_terms(msgs, s.first, s.last, o.recall.words));
+    add_extra_terms(cases, o.recall.words, terms);
+    const double alt_weight = cases.value("alt_weight", 0.6);
 
     json out = {{"sections", sections.size()}, {"queries", json::array()}};
     for (const auto& q : cases.at("queries")) {
-        json r = run_query(q.at("text"), msgs, sections, terms, o, count);
+        json r =
+            run_query(q.at("text"), Archive{msgs, sections, terms}, o, query_options(q, o.recall, alt_weight), count);
         r["id"] = q.at("id");
         out["queries"].push_back(std::move(r));
     }

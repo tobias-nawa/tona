@@ -363,13 +363,20 @@ void test_recall_words_env() {
     };
     set(nullptr);
     auto p = ContextSettings::from_env(16384).params;
-    CHECK(!p.recall_words.split_identifiers && !p.recall_words.stem && !p.recall_words.german && !p.recall_cover_known);
+    CHECK(p.recall_words == context::kRecallTerms && p.recall_shared_start && !p.recall_contained);
+    CHECK(!p.recall_cover_known && p.recall_unknown_weight == 0.4);
+    set("plain");
+    p = ContextSettings::from_env(16384).params;
+    CHECK(p.recall_words == context::TermOptions{} && !p.recall_shared_start && p.recall_unknown_weight == 1.0);
     set("identifiers,known");
     p = ContextSettings::from_env(16384).params;
-    CHECK(p.recall_words.split_identifiers && !p.recall_words.stem && !p.recall_words.german && p.recall_cover_known);
-    set("stem,german");
+    CHECK(p.recall_words.split_identifiers && !p.recall_words.stem && !p.recall_words.unicode);
+    CHECK(p.recall_cover_known);
+    set("stem,unicode,start,inside,unknown=0.5");
     p = ContextSettings::from_env(16384).params;
-    CHECK(!p.recall_words.split_identifiers && p.recall_words.stem && p.recall_words.german && !p.recall_cover_known);
+    CHECK(!p.recall_words.split_identifiers && p.recall_words.stem && p.recall_words.unicode);
+    CHECK(p.recall_shared_start && p.recall_contained && !p.recall_cover_known);
+    CHECK(p.recall_unknown_weight == 0.5);
     set(nullptr);
 }
 

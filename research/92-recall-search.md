@@ -8,6 +8,12 @@ works, not how much real use it covers).
 Marking: **[src]** page opened and read by me; **[agent]** read by a research agent, numbers not re-opened; **[code]**
 our source; **[measured]**; **[estimate]** own arithmetic.
 
+Update, same day: the German option and the German stop word list of the first run were replaced by options that
+need no language (UTF-8 words with case folding, character pairs for Han, kana and Thai, words that start alike match,
+a query word that no section holds counts 0.4 of its mass). Tuned on fact set 1, run once on a second set and on the
+recorded sessions: `research/measurements/2026-12-22-recall-set2.md`. They are the default now. Where the text below
+says "german", read "unicode, start, unknown weight"; its numbers for the German cases are the old ones.
+
 ## 0. Summary
 
 1. Today's recall is a word match with a 50% rule. [measured] On requests that use the words of the fact it finds the

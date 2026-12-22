@@ -60,16 +60,38 @@ void test_stemming_maps_forms_to_one_word() {
     CHECK(terms("class", o) == std::vector<std::string>{"class"});
 }
 
-void test_german_words() {
+void test_unicode_words() {
     TermOptions o;
-    o.german = true;
-    const auto t = terms("Für den Bereich gilt: Blockgröße ist 500", o);
-    CHECK(has(t, "blockgröße"));
-    CHECK(has(t, "bereich"));
-    CHECK(!has(t, "für"));
-    CHECK(!has(t, "den"));
-    CHECK(has(terms("Prüfprotokoll", o), "prüfprotokoll"));
-    CHECK(!has(terms("Prüfprotokoll"), "prüfprotokoll"));  // plain: split at the umlaut
+    o.unicode = true;
+    // umlauts, accents and Cyrillic letters stay inside a word, and capitals fold to lowercase
+    CHECK(has(terms("Pr\303\274fprotokoll", o), "pr\303\274fprotokoll"));
+    CHECK(!has(terms("Pr\303\274fprotokoll"), "pr\303\274fprotokoll"));  // plain: split at the umlaut
+    CHECK(has(terms("\303\211v\303\251nement", o), "\303\251v\303\251nement"));
+    CHECK(has(terms("\320\240\320\265\321\202\321\200\320\260\320\271", o),
+              "\321\200\320\265\321\202\321\200\320\260\320\271"));
+    CHECK(has(terms("Ekran\304\261", o), "ekran\304\261"));
+    // a run of Han characters gives overlapping pairs; punctuation of that script separates
+    const auto zh = terms("\345\217\221\347\245\250\345\257\274\345\207\272\343\200\202", o);
+    CHECK(zh.size() == 3);
+    CHECK(has(zh, "\345\217\221\347\245\250"));
+    CHECK(has(zh, "\345\257\274\345\207\272"));
+}
+
+void test_words_that_start_alike() {
+    const std::vector<std::string> d0 = {"export", "invoice", "retry", "unlimited"};
+    const std::vector<std::string> d1 = {"parser", "report"};
+    const std::vector<const std::vector<std::string>*> docs = {&d0, &d1};
+    RecallOptions o;
+    CHECK(recall_hits(docs, "retries exports", 0.5, 2, o).empty());
+    o.shared_start = true;
+    const auto hits = recall_hits(docs, "retries exports", 0.5, 2, o);
+    CHECK(hits.size() == 1);
+    CHECK(hits[0].cand == 0);
+    CHECK(recall_hits(docs, "expert reporting", 0.5, 2, o).empty());  // export and expert share three letters only
+    o.shared_start = false;
+    o.contained = true;
+    CHECK(recall_hits(docs, "limited invoices", 0.5, 2, o).size() == 1);  // inside unlimited and invoice+s
+    CHECK(recall_hits(docs, "unlimited", 0.5, 1, o).size() == 1);
 }
 
 void test_cover_counts_known_words_only() {
@@ -111,7 +133,8 @@ int main() {
     test_defaults_are_the_plain_words();
     test_identifier_parts();
     test_stemming_maps_forms_to_one_word();
-    test_german_words();
+    test_unicode_words();
+    test_words_that_start_alike();
     test_cover_counts_known_words_only();
     test_store_indexes_with_the_options();
     std::puts("recall_words: ok");

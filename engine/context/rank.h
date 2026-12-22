@@ -5,6 +5,7 @@
 #pragma once
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "context/features.h"
@@ -49,6 +50,16 @@ struct RecallOptions {
     // The share of the request that has to be found counts only words that occur in at least one archived section: a
     // word that is in none of them (filler, another language, a paraphrase) cannot name a section
     bool cover_known_only = false;
+    // Share of its IDF mass that a query word counts when no section has it (1: as before, 0: like cover_known_only)
+    double unknown_weight = 1.0;
+    // Other words for a query word (a synonym, the same word in the other language), keyed by the processed query
+    // term. A query word that is missing from a section but has an alternative there counts with `alt_weight`.
+    std::unordered_map<std::string, std::vector<std::string>> alternatives;
+    double alt_weight = 0.6;
+    // Word forms without a language: two words match when they start alike (retry, retries; Rechnung, Rechnungen) or
+    // when one sits inside the other (merged, gemerged; export, Rechnungsexport)
+    bool shared_start = false;
+    bool contained = false;
 };
 
 struct RecallHit {

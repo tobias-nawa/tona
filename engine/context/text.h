@@ -32,9 +32,16 @@ std::vector<std::string> split_lines(std::string_view text);
 struct TermOptions {
     bool split_identifiers = false;  // snake_case and camelCase words also give their parts (retry_limit: retry, limit)
     bool stem = false;               // light English stemming (limits, limited, limiting: limit)
-    bool german = false;             // German stop words, and UTF-8 letters stay inside a word
+    bool unicode = false;  // words of any script: UTF-8 letters, case folding, character pairs for Han/kana/Thai
     bool operator==(const TermOptions&) const = default;
 };
+
+// Length of a word in code points, and how many code points two words share at their start
+size_t code_points(std::string_view w);
+size_t common_start(std::string_view a, std::string_view b);
+
+// The words recall uses unless told otherwise: identifier parts and words of any script (#1637)
+inline constexpr TermOptions kRecallTerms{true, false, true};
 
 // Normalized lowercase words (length >= 3, stop words excluded) for BM25 and overlap scoring
 std::vector<std::string> terms(std::string_view text);

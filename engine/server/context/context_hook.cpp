@@ -58,11 +58,16 @@ LookbackMode parse_lookback_mode(const char* raw) {
 }
 
 // TONA_LOOKBACK_RECALL_WORDS: comma list of identifiers (split snake_case and camelCase), stem (light English
-// stemming), german (German stop words, UTF-8 letters) and known (the share found counts words that occur in the
+// stemming), unicode (words of any script, case folding, character pairs for Han/kana/Thai), start (words that start
+// alike match), inside (a word inside another matches), unknown=<n> (share of its mass that a word no section
+// holds counts) and known (the share found counts words that occur in the
 // archive)
 namespace {
 
 void parse_recall_words(std::string_view list, context::CompactParams& p) {
+    p.recall_words = {};
+    p.recall_shared_start = false;
+    p.recall_unknown_weight = 1.0;
     while (!list.empty()) {
         const size_t cut = std::min(list.find(','), list.size());
         const std::string_view w = list.substr(0, cut);
@@ -70,8 +75,14 @@ void parse_recall_words(std::string_view list, context::CompactParams& p) {
             p.recall_words.split_identifiers = true;
         else if (w == "stem")
             p.recall_words.stem = true;
-        else if (w == "german")
-            p.recall_words.german = true;
+        else if (w == "unicode")
+            p.recall_words.unicode = true;
+        else if (w == "start")
+            p.recall_shared_start = true;
+        else if (w == "inside")
+            p.recall_contained = true;
+        else if (w.starts_with("unknown="))
+            p.recall_unknown_weight = std::strtod(std::string(w.substr(8)).c_str(), nullptr);
         else if (w == "known")
             p.recall_cover_known = true;
         list.remove_prefix(std::min(cut + 1, list.size()));

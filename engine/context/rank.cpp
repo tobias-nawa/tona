@@ -209,19 +209,71 @@ struct QueryMass {
     double total = 0.0;
 };
 
-QueryMass query_mass(const std::vector<const std::vector<std::string>*>& docs, const std::vector<std::string>& q,
-                     bool known_only) {
-    std::unordered_map<std::string, size_t> df;
-    for (const auto* d : docs) {
-        if (!d) continue;
-        for (const auto& t : *d) df[t]++;
+// Words of at least four characters match when they share at least three quarters of the shorter one at the start
+// (and not fewer than four characters)
+bool starts_alike(const std::string& t, const std::string& d) {
+    const size_t shorter = std::min(code_points(t), code_points(d));
+    if (shorter < 4) return false;
+    return common_start(t, d) >= std::max<size_t>(4, (shorter * 3 + 3) / 4);
+}
+
+// Bytes of the first `n` code points of a UTF-8 word
+size_t start_bytes(const std::string& w, size_t n) {
+    size_t i = 0;
+    for (size_t k = 0; k < n && i < w.size(); k++) {
+        const unsigned char b = static_cast<unsigned char>(w[i]);
+        i += b >= 0xF0U ? 4 : b >= 0xE0U ? 3 : b >= 0xC0U ? 2 : 1;
     }
+    return std::min(i, w.size());
+}
+
+bool has_similar_word(const std::vector<std::string>& doc, const std::string& t, const RecallOptions& opts) {
+    if (opts.shared_start && code_points(t) >= 4) {
+        const std::string head = t.substr(0, start_bytes(t, 4));
+        for (auto it = std::lower_bound(doc.begin(), doc.end(), head); it != doc.end() && it->starts_with(head); ++it) {
+            if (starts_alike(t, *it)) return true;
+        }
+    }
+    if (!opts.contained) return false;
+    for (const auto& d : doc) {
+        const std::string& shorter = d.size() < t.size() ? d : t;
+        const std::string& longer = d.size() < t.size() ? t : d;
+        if (code_points(shorter) >= 5 && shorter.size() < longer.size() && longer.find(shorter) != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 1 for a query word that the section holds (or a similar one), `alt_weight` when only one of its alternatives is
+// there, else 0
+double word_weight(const std::vector<std::string>& doc, const std::string& t, const RecallOptions& opts) {
+    if (std::binary_search(doc.begin(), doc.end(), t)) return 1.0;
+    if ((opts.shared_start || opts.contained) && has_similar_word(doc, t, opts)) return 1.0;
+    const auto it = opts.alternatives.find(t);
+    if (it == opts.alternatives.end()) return 0.0;
+    for (const auto& a : it->second) {
+        if (std::binary_search(doc.begin(), doc.end(), a)) return opts.alt_weight;
+    }
+    return 0.0;
+}
+
+// The sections that hold a query word (or a similar one) decide its IDF. A word that no section has (filler, another
+// language, a paraphrase) counts `unknown_weight` of the mass it would get, so that filler of any language costs
+// little while the words that name a section still carry the share.
+QueryMass query_mass(const std::vector<const std::vector<std::string>*>& docs, const std::vector<std::string>& q,
+                     const RecallOptions& opts) {
     QueryMass m;
     const double n_docs = static_cast<double>(docs.size());
+    const double unknown = opts.cover_known_only ? 0.0 : opts.unknown_weight;
     for (const auto& t : q) {
-        const double idf = std::log((n_docs + 1.0) / (static_cast<double>(df[t]) + 1.0)) + 1.0;
-        m.idf[t] = idf;
-        if (!known_only || df[t] > 0) m.total += idf;
+        size_t df = 0;
+        for (const auto* d : docs) {
+            if (d && word_weight(*d, t, opts) > 0.0) df++;
+        }
+        const double idf = std::log((n_docs + 1.0) / (static_cast<double>(df) + 1.0)) + 1.0;
+        m.idf[t] = df > 0 ? idf : idf * unknown;
+        m.total += m.idf[t];
     }
     return m;
 }
@@ -232,7 +284,7 @@ std::vector<RecallHit> recall_hits(const std::vector<const std::vector<std::stri
                                    double min_cover, size_t min_terms, const RecallOptions& opts) {
     const auto q = term_set(query, opts.words);
     if (docs.empty() || q.size() < min_terms) return {};
-    const QueryMass m = query_mass(docs, q, opts.cover_known_only);
+    const QueryMass m = query_mass(docs, q, opts);
     if (m.total <= 0.0) return {};
 
     std::vector<RecallHit> hits;
@@ -241,8 +293,9 @@ std::vector<RecallHit> recall_hits(const std::vector<const std::vector<std::stri
         double mass = 0.0;
         size_t matched = 0;
         for (const auto& t : q) {
-            if (std::binary_search(docs[i]->begin(), docs[i]->end(), t)) {
-                mass += m.idf.at(t);
+            const double w = word_weight(*docs[i], t, opts);
+            if (w > 0.0) {
+                mass += w * m.idf.at(t);
                 matched++;
             }
         }

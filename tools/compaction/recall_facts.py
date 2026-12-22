@@ -4,14 +4,25 @@
 words it is stated in and the other ways to ask for it. All text is invented for this test.
 
 A fact: subj (what it is about), thing (what is set), value, the German words of both, other English words for both
-(alt_), and category (the role word of "the limit we set earlier"). The English statement and the questions are
-built from these fields in recall_bench.py.
+(alt_), the inflected forms of both (infl_; empty means the plural), and category (the role word of "the limit we
+set earlier"). The statements and the questions are built from these fields; two sets exist (select()).
 """
 
 import json
 from pathlib import Path
 
-FIELDS = ("subj", "thing", "value", "alt_subj", "alt_thing", "subj_de", "thing_de", "category")
+FIELDS = (
+    "subj",
+    "thing",
+    "value",
+    "alt_subj",
+    "alt_thing",
+    "subj_de",
+    "thing_de",
+    "category",
+    "infl_subj",
+    "infl_thing",
+)
 
 TABLE = """
 invoice export|retry limit|7|billing dump|maximum attempts|limit
@@ -39,11 +50,49 @@ session cookie|lifetime|8 hours|login token|validity duration|duration
 pdf renderer|page margin|20 mm|document printer|border width|size
 webhook|signature algorithm|hmac-sha256|callback receiver|signing scheme|algorithm
 """
-GERMAN = json.loads((Path(__file__).resolve().parents[2] / "bench" / "quality" / "recall-german.json").read_text())
-FACTS = [
-    (*line.split("|")[:5], de[0], de[1], line.split("|")[5])
-    for line, de in zip(TABLE.strip().splitlines(), GERMAN["facts"], strict=True)
-]
+QUALITY = Path(__file__).resolve().parents[2] / "bench" / "quality"
+SET1_EN = {
+    "user": "For the {subj}, the {thing} is {value}. Keep it like that. Then continue.",
+    "decision": "I decided that the {thing} of the {subj} will be {value}.",
+    "tool_user": "Please look at {path} and tell me if it needs a change.",
+    "tool_path": "config/{snake_subj}.yaml",
+    "tool_body": "{snake_subj}:\n  {snake_thing}: {value}\n  enabled: true\n",
+    "ask": "What was the {thing} of the {subj}?",
+    "task": "Please change the {thing} of the {subj} back to what we agreed.",
+    "role_ask": "What was the {category} we set earlier for the {subj}?",
+    "role_task": "Use the {category} we set earlier for the {subj} again.",
+    "generic": "In general, what is a sensible {thing} for a small service like this?",
+    "new_topic": [
+        "Add a dark mode toggle to the settings page of the web interface.",
+        "Write a short README section that explains how to install the package.",
+        "Translate the error messages of the login form into Spanish.",
+        "Draw a diagram of the deployment pipeline for the team wiki.",
+        "Explain the difference between a mutex and a semaphore.",
+    ],
+}
+GERMAN = json.loads((QUALITY / "recall-german.json").read_text())
+EN = SET1_EN
+NEW_TOPIC = tuple(EN["new_topic"])
+FACTS = []
+
+
+def select(name):
+    """Switch the module to fact set 1 (the one the word options were tuned on) or 2 (written afterward)."""
+    global GERMAN, EN, NEW_TOPIC, FACTS
+    if name == "1":
+        GERMAN, EN = json.loads((QUALITY / "recall-german.json").read_text()), SET1_EN
+        rows = [[*line.split("|"), "", ""] for line in TABLE.strip().splitlines()]
+        de = GERMAN["facts"]
+    else:
+        raw = json.loads((QUALITY / "recall-set2.json").read_text())
+        GERMAN, EN = raw["de"], raw["en"]
+        rows = [line.split("|") for line in raw["table"].splitlines()]
+        de = raw["facts_de"]
+    FACTS = [(*r[:5], d[0], d[1], r[5], r[6], r[7]) for r, d in zip(rows, de, strict=True)]
+    NEW_TOPIC = tuple(EN["new_topic"])
+
+
+select("1")
 
 
 def fact(i):
@@ -54,6 +103,10 @@ def snake(words):
     return "_".join(words.lower().replace("-", " ").split())
 
 
+def tool_path(f):
+    return EN["tool_path"].format(snake_subj=snake(f["subj"]))
+
+
 def statement(f, placement, lang):
     """(user text, assistant text, tool output or None): the sentence that carries the fact, per place. A German
     statement exists for user messages and decisions only (config files carry English keys)."""
@@ -62,12 +115,12 @@ def statement(f, placement, lang):
             return GERMAN["user"].format(**f), None, None
         return None, GERMAN["decision"].format(**f), None
     if placement == "user":
-        return f"For the {f['subj']}, the {f['thing']} is {f['value']}. Keep it like that. Then continue.", None, None
+        return EN["user"].format(**f), None, None
     if placement == "decision":
-        return None, f"I decided that the {f['thing']} of the {f['subj']} will be {f['value']}.", None
-    path = f"config/{snake(f['subj'])}.yaml"
-    body = f"{snake(f['subj'])}:\n  {snake(f['thing'])}: {f['value']}\n  enabled: true\n"
-    return f"Please look at {path} and tell me if it needs a change.", None, f"$ cat {path}\n{body}"
+        return None, EN["decision"].format(**f), None
+    path = tool_path(f)
+    body = EN["tool_body"].format(snake_subj=snake(f["subj"]), snake_thing=snake(f["thing"]), value=f["value"])
+    return EN["tool_user"].format(path=path), None, f"$ cat {path}\n{body}"
 
 
 def plural(phrase):
@@ -89,33 +142,20 @@ def question(f, kind, style="task"):
         "same": (f["thing"], f["subj"]),
         "other": (f["alt_thing"], f["alt_subj"]),
         "xlang_en": (f["thing"], f["subj"]),
-        "inflect": (plural(f["thing"]), plural(f["subj"])),
+        "inflect": (f["infl_thing"] or plural(f["thing"]), f["infl_subj"] or plural(f["subj"])),
     }
     if kind in en:
         thing, subj = en[kind]
-        if style == "ask":
-            return f"What was the {thing} of the {subj}?"
-        return f"Please change the {thing} of the {subj} back to what we agreed."
+        return EN[style].format(thing=thing, subj=subj)
     if kind in ("xlang_de", "same_de"):
         if style == "ask":
             return GERMAN["ask"].format(**f)
         return GERMAN["task"].format(**f)
     if kind == "role":
-        if style == "ask":
-            return f"What was the {f['category']} we set earlier for the {f['subj']}?"
-        return f"Use the {f['category']} we set earlier for the {f['subj']} again."
+        return EN["role_" + style].format(**f)
     raise ValueError(kind)
 
 
 def generic_question(f):
     """A request that needs nothing old but shares the words of a setting."""
-    return f"In general, what is a sensible {f['thing']} for a small service like this?"
-
-
-NEW_TOPIC = (
-    "Add a dark mode toggle to the settings page of the web interface.",
-    "Write a short README section that explains how to install the package.",
-    "Translate the error messages of the login form into Spanish.",
-    "Draw a diagram of the deployment pipeline for the team wiki.",
-    "Explain the difference between a mutex and a semaphore.",
-)
+    return EN["generic"].format(**f)

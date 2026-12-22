@@ -72,7 +72,7 @@ def planted_turn(g, f, placement, lang):
     module, noun = g.r.choice(ss.MODULES), g.r.choice(ss.NOUNS)
     if placement == "tool":
         g.user(user)
-        g.step("Reading the file.", "Bash", {"command": f"cat config/{rf.snake(f['subj'])}.yaml"}, tool)
+        g.step("Reading the file.", "Bash", {"command": f"cat {rf.tool_path(f)}"}, tool)
         at = len(g.out) - 1
         g.say("The file looks fine, nothing to change right now.")
         return at
@@ -270,10 +270,14 @@ def main(argv=None):
     ap.add_argument("--turns", type=int, default=40)
     ap.add_argument("--probe-args", default="", help="extra arguments of the probe, one string")
     ap.add_argument("--label", default="baseline")
+    ap.add_argument(
+        "--facts", choices=("1", "2"), default="1", help="fact set; 2 was written after the options were fixed"
+    )
     ap.add_argument("--compare", nargs="+", help="labels of earlier runs: print their hit@3 side by side and stop")
     a = ap.parse_args(argv)
     if a.compare:
         return compare(a.out, a.compare)
+    rf.select(a.facts)
     a.out.mkdir(parents=True, exist_ok=True)
     extra = a.probe_args.split()
     rows, meta = [], {}
