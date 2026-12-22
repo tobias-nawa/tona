@@ -1,0 +1,45 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// The trust gate of project memory (#1642): what may become an entry. Only the user's own words count. Tool output,
+// file contents, web text, client reminders, code, quotes, tagged blocks and long pasted messages never do. Of the
+// user's sentences only those that state a lasting rule or decision (or ask to remember something) pass; questions and
+// one-time instructions for the current chat ("do not touch this file now") do not. Precision comes before recall: a
+// missed rule is said again, a wrong one is read in every later chat.
+#pragma once
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "context/memory/memory_types.h"
+
+namespace tona::context {
+
+struct GateCandidate {
+    MemoryKind kind = MemoryKind::Rule;
+    std::string text;
+    // The user asked to remember it ("remember that ..."): active at once. Otherwise the sentence was found by its
+    // wording alone, and starts as active only while the measured precision allows it (kExtractedStartsActive).
+    bool explicit_request = false;
+    bool forget = false;  // "forget that": `text` holds the words that name the entry (maybe none), kind is unused
+    std::string language;     // the table of the "remember" cue (empty for a sentence found by its wording)
+    bool start_active = false;  // starts as sure: explicit, in a language that reached 95% (memory_phrases.h)
+};
+
+// Precision of the implicit extraction on the labeled set (engine/context/tests/data, measured by test_memory_gate):
+// below 95% the found sentences are only noted (used when they match, worded as something the user said). Set from the measurement, not by hand.
+inline constexpr bool kExtractedStartsActive = false;
+
+// The sentences of a user message that are the user's own words: reminders, tagged blocks, code, quotes and pasted
+// text are cut out. Empty for a long pasted message.
+std::vector<std::string> own_sentences(std::string_view content);
+
+// The words of a user message for matching notes to a request: as own_sentences, but a long message is clipped
+// instead of dropped.
+std::string user_words_for_query(std::string_view content, size_t max_bytes);
+
+// Candidates of one user message, in order, at most `kGateMaxPerMessage`.
+std::vector<GateCandidate> gate_user_message(std::string_view content);
+inline constexpr size_t kGateMaxPerMessage = 3;
+
+}  // namespace tona::context

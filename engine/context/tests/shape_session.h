@@ -7,12 +7,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <set>
 #include <string>
 #include <vector>
 
 #include "context/compactor.h"
 #include "context/ledger_guard.h"
+#include "context/memory/project_memory.h"
 #include "context/session.h"
 
 namespace tona::context::shape_test {
@@ -39,6 +41,10 @@ struct Shape {
     bool hook_guard = false;        // add the ledger block after compact() on every request, as the hook did before
     size_t turn_len = 4;            // requests per user message; a very large value gives one long turn
     bool recall_questions = false;  // the user asks about files of earlier turns, so that recall has something to find
+    // Project memory (#1642) as the hook applies it: begin before Lookback, the block after it, chosen at an event
+    ProjectMemory* memory = nullptr;
+    MemoryScope memory_scope;
+    std::function<void(size_t)> before_request;  // called with the index of each request, before it is built
 };
 
 // Scales the tool sizes of the captures (2K to 8K tokens) down for small windows so one output stays below a tenth.
@@ -327,11 +333,18 @@ inline Result run(const Shape& sh, bool use_shape = true) {
         p.n_ctx = sh.n_ctx;
         p.reserved_output_tokens = sh.n_ctx / 10;
         const size_t overhead = 2000;
+        if (sh.before_request) sh.before_request(r.requests);
+        std::vector<Message> client = msgs;
+        MemoryPass pass;
+        if (sh.memory) pass = sh.memory->begin(client, sh.memory_scope);
+        p.reserved_output_tokens += pass.reserved_tokens;
         const Snapshot snap = store.observe(msgs, count, SessionScope{1, "s"});
         Compacted c = compact(snap, msgs, overhead, p, count);
         store_results(store, snap, c, use_shape);
-        const std::vector<Message> sent = sent_prompt(sh, snap, msgs, c, p);
+        std::vector<Message> sent = sent_prompt(sh, snap, msgs, c, p);
         const bool first = r.requests == 0;
+        if (sh.memory) sh.memory->finish(pass, sent, sh.memory_scope, flags_of(c, first).event, effective_ctx(p), count);
+        const size_t shifted = sh.memory && !sent.empty() && sent.front().role == "system" ? 1 : 0;
         if (!extends(prev, sent)) r.prefix_changes++;
         if (prev_fresh && !c.fresh && !extends(prev, sent)) r.after_fresh++;
         prev_fresh = c.fresh;
@@ -339,7 +352,7 @@ inline Result run(const Shape& sh, bool use_shape = true) {
         check_verbatim(msgs, sent, r);
         check_structure(msgs, sent, r);
         if (!c.fresh && !c.recall_changed && c.mask_batch && prev_hint > 0) check_hint(prev, sent, prev_hint, r);
-        prev_hint = c.checkpoint_msg;
+        prev_hint = c.checkpoint_msg > 0 ? c.checkpoint_msg + shifted : 0;
         if (prev_hint > 0) r.ckpt_hints++;
         size_t raw = overhead;
         for (const auto& x : msgs) raw += message_tokens(x, count);

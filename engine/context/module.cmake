@@ -25,8 +25,19 @@ add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/shape.cpp
     ${CMAKE_CURRENT_LIST_DIR}/last_resort.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compact_head.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/compactor.cpp)
+    ${CMAKE_CURRENT_LIST_DIR}/compactor.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/private_file.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/memory/memory_types.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/memory/memory_filters.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/memory/memory_words.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/memory/memory_phrases.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/memory/memory_gate.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/memory/memory_store.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/memory/memory_select.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/memory/memory_marker.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/memory/project_memory.cpp)
 target_include_directories(tona_context PUBLIC ${PROJECT_SOURCE_DIR})
+target_link_libraries(tona_context PUBLIC tona_base_project_key)
 
 tona_unit_test(context_v2
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_v2.cpp
@@ -78,3 +89,20 @@ add_test(NAME compact_replay_cli
                  --cpu-only --replay $<TARGET_FILE:tona-compact-replay>
                  --out ${CMAKE_BINARY_DIR}/compact-replay-test --seeds 1 --budgets 4000 --turns 12 --result-chars 300)
 set_tests_properties(compact_replay_cli PROPERTIES LABELS unit)
+
+tona_unit_test(memory_gate
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_memory_gate.cpp
+               LIBS tona_context ${TONA_THREAD_LIB}
+               ARGS ${CMAKE_CURRENT_LIST_DIR}/tests/data)
+
+tona_unit_test(memory_store
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_memory_store.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})
+
+tona_unit_test(project_memory
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_project_memory.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})
+
+tona_unit_test(project_memory_shape
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_project_memory_shape.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})

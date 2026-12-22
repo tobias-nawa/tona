@@ -3,6 +3,9 @@
 # Shared base libraries and tests of the environment, platform and IO utilities (base/; other sources are part of tona_model)
 add_library(tona_base_sha256 STATIC ${CMAKE_CURRENT_LIST_DIR}/sha256.cpp)
 target_include_directories(tona_base_sha256 PUBLIC ${PROJECT_SOURCE_DIR})
+add_library(tona_base_project_key STATIC ${CMAKE_CURRENT_LIST_DIR}/project_key.cpp)
+target_link_libraries(tona_base_project_key PUBLIC tona_base_sha256)
+tona_unit_test(project_key SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_project_key.cpp LIBS tona_base_project_key)
 tona_unit_test(sha256 SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_sha256.cpp LIBS tona_base_sha256)
 tona_unit_test(runtime_env SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_runtime_env.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core_layout.cpp LIBS ${TONA_THREAD_LIB})

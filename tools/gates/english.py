@@ -30,6 +30,7 @@ UMLAUT = re.compile(r"[äöüÄÖÜß]")
 # installer. Everything else is English, the screens included.
 GERMAN_OK_PATHS = (
     "scripts/bench-long-code.txt",
+    "engine/context/memory/memory_phrases.cpp",  # the phrase tables of project memory, one per language
     *THIRD_PARTY,
     *TEST_PATHS,
     "research/2026-11-25-ornith-license.md",
