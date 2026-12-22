@@ -77,7 +77,9 @@ void test_16gb_issue() {
 }  // namespace
 
 int main() {
-    test_cards();
-    test_16gb_issue();
-    return tona::test::finish("kv_plan");
+    return tona::test::guard("kv_plan", [] {
+        test_cards();
+        test_16gb_issue();
+        return tona::test::finish("kv_plan");
+    });
 }

@@ -4,6 +4,7 @@
 #include <cstring>
 #include <format>
 #include <stdexcept>
+#include <type_traits>
 
 #include "backends/hip/kernels/forward_util.h"
 #include "backends/hip/platform/hip_device.h"
@@ -285,23 +286,39 @@ void Forward::import_state(const uint8_t* host) {
     HIPCHECK(hipStreamSynchronize(st_));
 }
 
+namespace {
+
+// One global slot between the device and the host cache: an int8 slot is one buffer of n8 bytes, an F16 slot is K then
+// V of nb bytes each. A const host pointer reads the host (import), a mutable one writes it (export). Returns the host
+// pointer behind the slot.
+template <class Slot, class Host>
+Host* copy_global_slot(const Slot& s, Host* host, size_t n8, size_t nb, hipStream_t st) {
+    auto copy = [&](auto* dev, size_t n) {
+        if constexpr (std::is_const_v<Host>)
+            HIPCHECK(hipMemcpyAsync(dev, host, n, hipMemcpyHostToDevice, st));
+        else
+            HIPCHECK(hipMemcpyAsync(host, dev, n, hipMemcpyDeviceToHost, st));
+        host += n;
+    };
+    if (s.K8) {
+        copy(s.K8, n8);
+    } else {
+        copy(s.K, nb);
+        copy(s.V, nb);
+    }
+    return host;
+}
+
+}  // namespace
+
 void Forward::export_kv(uint8_t* host, int64_t n_pos) const {
     if (n_pos <= 0) return;
     const uint32_t n_core = h_.loop_end - h_.loop_start;
     const size_t nb = (size_t)n_pos * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
+    const size_t n8 = (size_t)n_pos * (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim);
     for (uint32_t slot = 0; slot < slots_.size(); slot++) {
         const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
-        if (h_.is_local(il)) continue;
-        if (slots_[slot].K8) {
-            const size_t n8 = (size_t)n_pos * (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim);
-            HIPCHECK(hipMemcpyAsync(host, slots_[slot].K8, n8, hipMemcpyDeviceToHost, st_));
-            host += n8;
-            continue;
-        }
-        HIPCHECK(hipMemcpyAsync(host, slots_[slot].K, nb, hipMemcpyDeviceToHost, st_));
-        host += nb;
-        HIPCHECK(hipMemcpyAsync(host, slots_[slot].V, nb, hipMemcpyDeviceToHost, st_));
-        host += nb;
+        if (!h_.is_local(il)) host = copy_global_slot(slots_[slot], host, n8, nb, st_);
     }
     if (dspark_) dspark_->export_kv(host, n_pos, st_);
     HIPCHECK(hipStreamSynchronize(st_));
@@ -311,19 +328,10 @@ void Forward::import_kv(const uint8_t* host, int64_t n_pos) {
     if (n_pos <= 0) return;
     const uint32_t n_core = h_.loop_end - h_.loop_start;
     const size_t nb = (size_t)n_pos * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
+    const size_t n8 = (size_t)n_pos * (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim);
     for (uint32_t slot = 0; slot < slots_.size(); slot++) {
         const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
-        if (h_.is_local(il)) continue;
-        if (slots_[slot].K8) {
-            const size_t n8 = (size_t)n_pos * (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim);
-            HIPCHECK(hipMemcpyAsync(slots_[slot].K8, host, n8, hipMemcpyHostToDevice, st_));
-            host += n8;
-            continue;
-        }
-        HIPCHECK(hipMemcpyAsync(slots_[slot].K, host, nb, hipMemcpyHostToDevice, st_));
-        host += nb;
-        HIPCHECK(hipMemcpyAsync(slots_[slot].V, host, nb, hipMemcpyHostToDevice, st_));
-        host += nb;
+        if (!h_.is_local(il)) host = copy_global_slot(slots_[slot], host, n8, nb, st_);
     }
     if (dspark_) dspark_->import_kv(host, n_pos, st_);
     HIPCHECK(hipStreamSynchronize(st_));

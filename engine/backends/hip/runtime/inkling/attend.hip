@@ -102,6 +102,21 @@ struct WaveJob {
     float sink, scale;
 };
 
+// The key row p of the job's KV head, four values per lane
+__device__ float4 wave_key4(const AttendRel& a, const WaveJob& w, int64_t p, int lane) {
+    return a.kv8 ? kv8_load4(kv8_row(a, p), a, w.kvh, false, 4 * lane)
+                 : load_f16x4(a.K + (a.ring ? p % a.ring : p) * w.row + (int64_t)w.kvh * a.hd + 4 * lane);
+}
+
+// scale q.k plus the relative bias of the key jj of the tile, summed over the wave's lanes
+__device__ float wave_key_logit(const AttendRel& a, const WaveJob& w, const float* rs, float4 k, int jj, int lane) {
+    const int64_t dist = w.pos - (w.first + w.j0 + jj);
+    float s = (w.q4.x * k.x + w.q4.y * k.y + w.q4.z * k.z + w.q4.w * k.w) * w.scale;
+    if (lane < a.rel && dist < a.extent) s += a.rel_bias[dist * a.rel + lane] * rs[lane];
+    for (int off = kWave / 2; off > 0; off /= 2) s += __shfl_xor(s, off, kWave);
+    return s;
+}
+
 // The logits of the tile's keys, one key per wave and step; a wave's 32 lanes read the key's 128 floats (one coalesced
 // 512 B load) and one reduction gives scale q.k and the bias together
 __device__ void wave_logits(const AttendRel& a, const WaveJob& w, const float* rs, float* lg) {
@@ -109,20 +124,13 @@ __device__ void wave_logits(const AttendRel& a, const WaveJob& w, const float* r
     for (int j = wave; j < w.cnt; j += kKeysAhead * kWaves) {
         float4 kk[kKeysAhead];
 #pragma unroll
-        for (int u = 0; u < kKeysAhead; u++) {
-            const int64_t p = w.first + w.j0 + j + u * kWaves;
-            if (j + u * kWaves < w.cnt)
-                kk[u] = a.kv8 ? kv8_load4(kv8_row(a, p), a, w.kvh, false, 4 * lane)
-                              : load_f16x4(a.K + (a.ring ? p % a.ring : p) * w.row + (int64_t)w.kvh * a.hd + 4 * lane);
-        }
+        for (int u = 0; u < kKeysAhead; u++)
+            if (j + u * kWaves < w.cnt) kk[u] = wave_key4(a, w, w.first + w.j0 + j + u * kWaves, lane);
 #pragma unroll
         for (int u = 0; u < kKeysAhead; u++) {
             const int jj = j + u * kWaves;
             if (jj >= w.cnt) break;
-            const int64_t dist = w.pos - (w.first + w.j0 + jj);
-            float s = (w.q4.x * kk[u].x + w.q4.y * kk[u].y + w.q4.z * kk[u].z + w.q4.w * kk[u].w) * w.scale;
-            if (lane < a.rel && dist < a.extent) s += a.rel_bias[dist * a.rel + lane] * rs[lane];
-            for (int off = kWave / 2; off > 0; off /= 2) s += __shfl_xor(s, off, kWave);
+            const float s = wave_key_logit(a, w, rs, kk[u], jj, lane);
             if (lane == 0) lg[jj] = s - w.sink;
         }
     }

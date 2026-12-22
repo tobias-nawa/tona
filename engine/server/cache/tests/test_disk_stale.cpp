@@ -83,7 +83,7 @@ std::string prefix_of(uint64_t fp) {
 
 void test_old_fingerprint_leaves_with_the_limit() {
     const tona::test::TempDir tmp("tona-disk-stale");
-    const fs::path dir = tmp.path();
+    const fs::path& dir = tmp.path();
     const SnapLayout layout{{32, 32}, 2, 16, 4};
     const std::vector<float> logits(kVocab, 0.5f);
     const auto t1 = tokens_of(160, 7, 4), t2 = tokens_of(160, 7, 5);
@@ -92,7 +92,7 @@ void test_old_fingerprint_leaves_with_the_limit() {
         std::vector<SharedSnap> ram;
         ram.reserve(2);
         ram.push_back(dedup_insert(r1, {}, layout, kFpOld, 16));
-        std::vector<SharedSnap*> peers = {&ram[0]};
+        std::vector<SharedSnap*> peers = {ram.data()};
         ram.push_back(dedup_insert(r2, peers, layout, kFpOld, 16));
         DiskCacheWriter old_writer;
         old_writer.start(dir.string(), kFpOld, 1.0, {}, layout, 16);

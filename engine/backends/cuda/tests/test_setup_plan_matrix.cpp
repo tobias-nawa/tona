@@ -134,8 +134,9 @@ void test_rows_equal_the_engine() {
     // the default format of the CUDA cache is int8 (kKvInt8Default): 10 attention layers of 1,152 bytes
     const SeqLayout l = compute_seq_layout(ornith_hp(), kKvInt8Default);
     EXPECT(static_cast<int64_t>(l.kv_row()) == kv::model_of(kOrnith).cuda.pos_bytes);
-    EXPECT(kv::model_of(kOrnith).cuda.pos_bytes == 10 * 1152);
-    EXPECT(static_cast<int64_t>(compute_seq_layout(ornith_hp(), false).kv_row()) == 10 * 2048);  // TONA_KV_FORMAT=f16
+    EXPECT(kv::model_of(kOrnith).cuda.pos_bytes == int64_t{10} * 1152);
+    EXPECT(static_cast<int64_t>(compute_seq_layout(ornith_hp(), false).kv_row()) ==
+           int64_t{10} * 2048);  // TONA_KV_FORMAT=f16
     EXPECT(kv::model_of(kOrnith).cuda.drafter_bytes ==
            static_cast<int64_t>(2 * ornith_hp().n_head_kv * ornith_hp().head_dim * 2));
 }
