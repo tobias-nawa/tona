@@ -15,6 +15,7 @@
 #include "core/flow.h"
 #include "core/memory/kv_rows.h"
 #include "core/model_memory.h"
+#include "core/module.h"
 #include "core/setup/kv_plan.h"
 #include "testing/test_support.h"
 
@@ -151,18 +152,75 @@ void test_plan_never_below_the_engine_of_today() {
     EXPECT(compared > 10);
 }
 
+// Measured on a 16 GB Radeon (HIP, one sequence, startup log): the context the engine gave for the F16 and the int8
+// cache, with and without the drafter. The usable memory there is the card less the engine's 1 GiB reserve (15.95 GB).
+void test_measured_16gb_card() {
+    struct Case {
+        bool drafter;
+        int64_t row;
+        int64_t measured;
+    };
+    const Case cases[] = {{true, 32768, 92901}, {true, 18432, 165157}, {false, 32768, 130040}, {false, 18432, 231183}};
+    in::Settings s = settings("hip", "inkling-2-mini-iq3_s", 16, 64, 1);
+    s.vram_gb = 15.95 + 1.073741824;
+    for (const Case& c : cases) {
+        s.drafter = c.drafter ? in::default_drafter(s.model, s) : "none";
+        EXPECT(c.drafter == (s.drafter != "none"));
+        const double got = static_cast<double>(in::kv_engine_ctx("hip", s, 262144, c.row));
+        EXPECT(std::abs(got - static_cast<double>(c.measured)) <= 0.03 * static_cast<double>(c.measured));
+    }
+}
+
 // The coarse steps lost a third of the context on a 16 GB AMD card for Inkling: 64K written where the engine gives
-// about 90K. The plan asks for the top there and says what the engine gives.
+// about 90K. The plan never asks for less than the engine gives for the top request, and says what it gives.
 void test_inkling_on_16_gb() {
     in::Settings s = settings("hip", "inkling-2-mini-iq3_s", 16, 64, 1);
     s.ctx = in::plan_kv_context("hip", s);
-    EXPECT(s.ctx == 262144);
     const int shown = in::kv_expected_ctx("hip", s);
     EXPECT(shown > 65536 && shown < 262144);
-    EXPECT(shown % 1024 != 0 || shown > 80000);
+    EXPECT(shown >= in::kv_engine_ctx("hip", s, 262144));
     in::Settings c = settings("cuda", "inkling-2-mini-iq3_s", 16, 64, 1);
     c.ctx = in::plan_kv_context("cuda", c);
     EXPECT(in::kv_expected_ctx("cuda", c) > 65536);
+}
+
+in::Hardware pc(bool nvidia, double card_gib) {
+    in::Hardware h;
+    h.os = "linux", h.cpu_vendor = "AuthenticAMD", h.cpu_family = 26, h.avx2 = h.avx512 = h.avx512_vnni = true;
+    h.ram_total = int64_t{64} << 30, h.disk_free = static_cast<int64_t>(1.2e12), h.kfd_access = true;
+    in::Gpu g;
+    g.vendor = nvidia ? "NVIDIA" : "AMD", g.arch = nvidia ? "sm89" : "gfx1200";
+    g.vram_total = static_cast<int64_t>(card_gib * 1073741824.0);
+    h.gpus = {g};
+    return h;
+}
+
+// A model that does not start on a card is never recommended there, and chosen by hand it is refused in plain words:
+// the notes say how much graphics memory it needs and what the card gives (#1638)
+void test_models_that_do_not_start() {
+    for (bool nvidia : {false, true})
+        for (double card : {8.0, 12.0, 16.0, 24.0, 32.0}) {
+            const in::Hardware h = pc(nvidia, card);
+            const in::Module* m = in::find_module(h);
+            EXPECT(m != nullptr);
+            if (!m) continue;
+            const in::Settings rec = m->recommend(h);
+            EXPECT(in::kv_expected_ctx(rec.backend, rec) >= in::kContextFloor);
+            for (const kv::Model& k : kv::kModels) {
+                in::Settings s = rec;
+                s.model = std::string(k.id), s.drafter = in::default_drafter(s.model, s);
+                s.seqs = in::fit_agents(s.backend, s, 1), s.ctx = in::plan_kv_context(s.backend, s);
+                if (!in_vram(s.backend, s.model)) continue;
+                const int ctx = in::kv_expected_ctx(s.backend, s);
+                bool warned = false, says_memory = false;
+                for (const in::Note& n : in::kv_context_notes(s.backend, s)) {
+                    warned |= n.warn;
+                    says_memory |= n.warn && n.text.contains("GB") && n.text.contains("graphics memory");
+                }
+                EXPECT(warned == (ctx < in::kContextFloor));
+                if (warned) EXPECT(says_memory);
+            }
+        }
 }
 
 // One agent first, a second only if both keep 65,536
@@ -212,7 +270,9 @@ int main() {
             test_the_cases_of_the_audit();
             test_plan_never_below_the_engine_of_today();
             test_inkling_on_16_gb();
+            test_measured_16gb_card();
             test_agents_against_context();
+            test_models_that_do_not_start();
             test_plan_fits_and_leaves_the_experts_their_slots();
             test_plan_is_monotonic();
         });

@@ -19,6 +19,7 @@
 #include "base/env.h"
 #include "gguf/quant.h"
 #include "models/binder.h"
+#include "models/inkling/vram_geometry.h"
 
 namespace tona::gpu::inkling {
 
@@ -65,10 +66,10 @@ const float* DSpark::upload_f32(const TensorInfo* t) {
 size_t DSpark::estimate_bytes(const Gguf& g, int64_t max_ctx) {
     size_t w = 0;
     for (const TensorInfo& t : g.tensors()) w += t.bytes;
-    const int64_t kv =
-        read_dspark_u32(g, "dflash.attention.head_count_kv") * read_dspark_u32(g, "dflash.attention.key_length");
-    const int64_t swa = read_dspark_u32(g, "dflash.attention.sliding_window") + kMaxBlock;
-    return w + (size_t)(2 * swa + max_ctx) * kv * 4 + (32ULL << 20);
+    return (size_t)tona::inkling::dspark_estimate_bytes(
+        (int64_t)w, read_dspark_u32(g, "dflash.attention.head_count_kv"),
+        read_dspark_u32(g, "dflash.attention.key_length"), read_dspark_u32(g, "dflash.attention.sliding_window"),
+        kMaxBlock, max_ctx);
 }
 
 void DSpark::load_weights(const Gguf& g) {

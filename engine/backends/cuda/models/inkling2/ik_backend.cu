@@ -19,6 +19,7 @@
 #include "backends/cuda/vram_tick.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "models/inkling/vram_geometry.h"
 
 namespace tona::cuda {
 
@@ -29,15 +30,12 @@ namespace {
 constexpr size_t kWorkspace = 256ull << 20;
 constexpr size_t kDrafterVram = 640ull << 20;  // DSpark Q8_0 weights (~504 MiB) + draft KV caches + scratch
 
-// Bytes of the state outside the global caches (see ik_state.cu) and of one position of them
+// Bytes of the state outside the global caches (see ik_state.cu) for a pass of `pass` tokens
 size_t ik_state_bytes(const Inkling2Hparams& h, int pass) {
-    const size_t kv = (size_t)h.n_head_kv * h.head_dim, hist = (size_t)(h.conv - 1);
-    size_t n = 0;
-    for (const Inkling2Visit& v : h.schedule()) {
-        n += hist * (2 * kv + 2 * h.d) * 4;
-        if (h.is_local(v.layer)) n += (size_t)(h.window + pass) * kv * 2 * 2;
-    }
-    return n;
+    inkling::BufferShape s;
+    s.d = h.d, s.n_head_kv = h.n_head_kv, s.head_dim = h.head_dim, s.conv = h.conv, s.window = h.window;
+    s.visits = h.n_visits(), s.global_visits = h.n_global_visits();
+    return static_cast<size_t>(inkling::cuda_state_bytes(s, pass));
 }
 
 size_t ik_kv_row_bytes(const Inkling2Hparams& h) {

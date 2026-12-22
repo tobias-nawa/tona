@@ -18,6 +18,7 @@
 #include "core/context_plan.h"
 #include "core/memory/kv_rows.h"
 #include "core/model_memory.h"
+#include "core/setup/inkling_geometry.h"
 #include "core/setup/kv_plan.h"
 #include "models/inkling/inkling2_loop.h"
 #include "models/inkling/vram_plan.h"
@@ -142,24 +143,23 @@ void test_cuda_plan_accepts_the_setup() {
         }
 }
 
-void test_inkling_planner_keeps_the_context() {
-    const in::ModelMemoryProfile& mem = in::model_memory_of("inkling-2-mini-iq3_s");
-    for (const char* backend : {"hip", "cuda"})
-        for (double card : {8.0, 12.0, 16.0, 24.0, 32.0}) {
-            const in::Settings s = setup_of(backend, "inkling-2-mini-iq3_s", card, 1);
-            if (s.vram_gb < mem.vram_min_gb(1) + 0.5) continue;
-            tona::inkling::VramBudget b;
-            b.free_vram = static_cast<int64_t>(s.vram_gb * 1e9);
-            b.non_expert_weights = static_cast<int64_t>(mem.vram_base_gb * 1e9);
-            b.expert_weights = kv::kInklingGeometry.expert_bytes;
-            b.drafter_bytes = 0;
-            b.bytes_per_pos = static_cast<int64_t>(kv::model_of("inkling-2-mini-iq3_s").hip.pos_bytes);
-            b.wanted_ctx = s.ctx, b.n_expert = 128, b.n_layer = 24, b.loop_start = 6, b.loop_end = 18;
-            const tona::inkling::VramPlan p = tona::inkling::plan_vram(b);
-            EXPECT(p.max_ctx >= std::min<int64_t>(s.ctx, 4096));
-            // the setup shows what this planner gives (the drafter's cache per position is counted in the row)
-            EXPECT(in::kv_expected_ctx(backend, s) <= p.max_ctx || std::string(backend) == "cuda");
-        }
+// The buffer shape of the setup is the one of the hyperparameters of the file: visits, global visits and the sizes
+void test_inkling_shape_is_the_hyperparameters() {
+    tona::Inkling2Hparams h;
+    h.n_layer = 24, h.d = 2304, h.vocab = 201024, h.n_head = 24, h.n_head_kv = 8, h.head_dim = 128, h.window = 1024;
+    h.conv = 4, h.n_expert = 128, h.n_used = 8, h.expert_ff = 1152, h.loop_start = 6, h.loop_end = 18;
+    h.loop_count = 3, h.gate_rank = 64;
+    h.local.assign(24, true);
+    for (int l : {5, 11, 17, 23}) h.local[static_cast<size_t>(l)] = false;
+    const tona::install::InklingFiles& f = tona::install::kInklingFiles;
+    const tona::inkling::BufferShape& s = f.shape;
+    EXPECT(s.d == h.d && s.n_head == h.n_head && s.n_head_kv == h.n_head_kv && s.head_dim == h.head_dim);
+    EXPECT(s.expert_ff == h.expert_ff && s.gate_rank == h.gate_rank && s.n_used == h.n_used && s.conv == h.conv);
+    EXPECT(s.window == h.window && s.vocab == h.vocab);
+    EXPECT(s.visits == h.n_visits() && s.global_visits == h.n_global_visits());
+    EXPECT(f.n_expert == static_cast<int>(h.n_expert) && f.n_layer == static_cast<int>(h.n_layer));
+    EXPECT(f.loop_start == static_cast<int>(h.loop_start) && f.loop_end == static_cast<int>(h.loop_end));
+    EXPECT(f.loop_count == static_cast<int>(h.loop_count));
 }
 
 void test_lowering() {
@@ -193,7 +193,7 @@ int main() {
         test_layouts_from_the_hyperparameters();
         test_rows_equal_the_engine();
         test_cuda_plan_accepts_the_setup();
-        test_inkling_planner_keeps_the_context();
+        test_inkling_shape_is_the_hyperparameters();
         test_lowering();
     });
 }

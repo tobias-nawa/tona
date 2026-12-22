@@ -146,18 +146,6 @@ constexpr BackendRow nvfp4(Placement p) { return {int64_t{4} * 576, 0, p, 0.0, f
 // DSpark: one global layer of 8 KV heads in FP16 (backends/hip/runtime/inkling/dspark.hip)
 constexpr int64_t kInklingDrafterRow = row_bytes_f16(8, 128);
 
-// What the planners of Inkling take besides the row: routed expert bytes of the shipped file (sum of the *_exps
-// tensors), experts and layers, the looped layers and the native context
-struct InklingGeometry {
-    int64_t expert_bytes;
-    int n_expert;
-    int n_layer;
-    int loop_start;
-    int loop_end;
-    int64_t native_ctx;
-};
-inline constexpr InklingGeometry kInklingGeometry{9523298304, 128, 24, 6, 18, 1048576};
-
 // Bolt: the LiLiCorr drafter keeps a fixed ring (window 1,024), nothing that grows with the context. With a drafter the
 // HIP Mega runtime runs one sequence (runtime/mega_build_slots.cpp: "if (drafter_) n_seqs_ = 1") and CUDA the same
 // (nemotron_h/nh_backend.cu), so HIP and CUDA say one; the Metal backend takes TONA_SEQS as given. Inkling: one

@@ -28,7 +28,9 @@ int plan_kv_context(const std::string& backend, const Settings& s);
 // The context the engine's own planner gives for a request of `wanted` positions on the card of the settings (0: it
 // does not start). Inkling: the shared planners of the engine with the card's numbers; Ministral: what the weights
 // leave.
-int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wanted);
+//
+// `row_bytes` replaces the cache row of the table when it is not 0 (a format that the engine does not ship yet)
+int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes = 0);
 
 // The context per agent the engine will give for s.ctx on the card (what the setup shows as "about 93K"); s.ctx where
 // the card does not limit it

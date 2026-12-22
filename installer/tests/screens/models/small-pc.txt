@@ -3,7 +3,7 @@ Set up tona                                                                     
 You chose  Spoken: English
 
       Coding                                                           Download                Speed
-▸ [x] Inkling 2 Mini                                      Recommended   11.9 GB             ~9 tok/s
+▸ [x] Inkling 2 Mini                                      Recommended   11.9 GB            ~42 tok/s
       Audio to text                                                    Download   1 h of audio takes
   [x] Cohere Transcribe 2.0                               Recommended    2.4 GB             ~3.5 min
   [ ] Moondream Parakeet Ultra                                           0.7 GB               ~1 min

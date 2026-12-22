@@ -1,0 +1,40 @@
+tona setup                                                                                                         1 / 2
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Set up tona
+✓ AMD Radeon RX 7600 (8 GB VRAM) · 16 GB RAM
+! No model fits this machine: with 8 GB of graphics memory and 16 GB of RAM every model would keep less than 32K of
+context, too little for a coding agent. A card with 9 GB of graphics memory would do.
+
+Spoken languages
+▸ [ ] English   [ ] Deutsch   [ ] Français   [ ] Español   [ ] Italiano   + More
+
+Coding languages (optional)
+  [ ] Python       [ ] JS / TS      [ ] Rust         [ ] Go
+  [ ] C#           [x] None
+
+Knowledge (optional)
+  [ ] General questions and research
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Enter continue  Space toggle  ↑↓←→/Tab move  ? help  q quit

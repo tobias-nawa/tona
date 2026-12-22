@@ -10,7 +10,9 @@
 #include <utility>
 
 #include "core/catalog.h"
+#include "core/context_plan.h"
 #include "core/exit_codes.h"
+#include "core/setup/kv_plan.h"
 #include "core/setup/recommend.h"
 #include "core/space.h"
 
@@ -185,10 +187,27 @@ list::Fit fit_of_size(double size_gb, const HwBudget& budget) {
     return list::fit_for(size_gb, budget.ram_gb, budget.vram_gb, budget.one_memory, false);
 }
 
+namespace {
+
+// The engine's planners must leave a context a coding agent can work in (card memory less 1 GB, RAM less 6 GB)
+bool context_fits(const std::string& model, const HwBudget& b) {
+    if (b.one_memory || !b.has_gpu) return true;
+    Settings s;
+    s.backend = "hip", s.model = model, s.seqs = 1;
+    s.vram_gb = std::floor((b.vram_gb * 1.073741824 - 1.0) * 10) / 10;
+    s.ram_gb = std::max(8.0, std::floor(b.ram_gb * 1.073741824 - 6));
+    s.drafter = default_drafter(model, s);
+    s.ctx = plan_kv_context(s.backend, s);
+    return kv_expected_ctx(s.backend, s) >= kContextFloor;
+}
+
+}  // namespace
+
 list::Fit model_fit(const offer::ModelCard& card, const HwBudget& budget) {
     // the size the download, the plan and the pages use: the model with its drafter
     const uint64_t bytes = model_bytes(card.id);
-    return fit_of_size(bytes > 0 ? static_cast<double>(bytes) / 1e9 : card.size_gb(), budget);
+    const list::Fit fit = fit_of_size(bytes > 0 ? static_cast<double>(bytes) / 1e9 : card.size_gb(), budget);
+    return fit != list::Fit::TooLarge && !context_fits(card.id, budget) ? list::Fit::TooLarge : fit;
 }
 
 int compare_task_quality(const std::string& task, const offer::ModelCard& a, const offer::ModelCard& b) {
