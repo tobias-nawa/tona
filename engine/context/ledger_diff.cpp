@@ -1,6 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Structured JSON diff schema and parser for Lookback v2 Ledger (#74, #278).
+#include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <unordered_set>
 
@@ -134,6 +136,23 @@ std::vector<std::string> parse_search_words(const json& doc) {
         out.push_back(word);
     }
     return out;
+}
+
+void merge_search_words(std::vector<std::string>& into, const std::vector<std::string>& more) {
+    const auto lower = [](std::string w) {
+        std::transform(w.begin(), w.end(), w.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return w;
+    };
+    for (const auto& w : more) {
+        if (into.size() >= kMaxSummarySearchWords) break;
+        const std::string lw = lower(w);
+        const bool seen = std::any_of(into.begin(), into.end(), [&](const std::string& o) { return lower(o) == lw; });
+        if (!seen) into.push_back(w);
+    }
+    std::string joined;
+    for (const auto& w : into) joined += (joined.empty() ? "" : " ") + w;
+    if (contains_secret(joined)) into.clear();
 }
 
 void Ledger::apply_json_adds(const json& doc, int section_id, const std::string& scope, DiffResult& out) {

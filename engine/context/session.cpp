@@ -264,11 +264,7 @@ void apply_diffs(Ledger& ledger, const std::vector<std::string>& raw_diffs, cons
         if (raw_diff.empty()) continue;
         const DiffResult diff = ledger.apply_json_diff(raw_diff, t.section_id, t.scope, t.section_text);
         if (!diff.section_summary.empty() && sm.text.empty()) sm.text = diff.section_summary;
-        for (const auto& w : diff.search_words) {
-            if (std::find(sm.search_words.begin(), sm.search_words.end(), w) == sm.search_words.end()) {
-                sm.search_words.push_back(w);
-            }
-        }
+        merge_search_words(sm.search_words, diff.search_words);
     }
 }
 

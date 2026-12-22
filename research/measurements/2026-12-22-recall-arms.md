@@ -308,3 +308,45 @@ English false alarms, read request by request (the 11 English requests that fire
 Cause: there is no single one. In 8 of the 11 the shared words are frame words of requests (how, for, please, write, add, need, with, the) that meet a short section of the English filler work (for example "Please make audit faster for large entry files.", "Please write the rules export for rule data."), whose few words are almost all frame words, so a request that shares 3 of 5 of them reaches the cover. In 3 the shared words are domain nouns of the planted facts (service, production). A stop list of English frame words would be one fix, but it is the frame-word rule that was tried and dropped (the section "Drop record: frame words by statistics"), and a language-specific list is excluded by the language direction. No fix was proposed or tuned. The judge model of #1643 decides "fits or not" for the candidates this search produces, and takes over these cases.
 
 First run on a fresh set (30 new English requests, 15 general and 15 new, written for this check, after the cover choice, `bench/quality/recall-negatives-fresh-en.json`; no tuning was done before it), cover 0.50, 12 sessions: 16 of 360 trials fire (4.4%), 4 of 30 requests (2 general, 2 new), mean 857 tokens at a false alarm and at most 2081. Within the limit of 10%, and consistent with the first-run half of the main set (8/360). The choosing-half result of 16% is the high end.
+
+## Drop record: no recall for a section whose words the prompt already holds (idea ii)
+
+What the code does today: `update_recall` takes candidates from the closed sections before the cut (the part that left the
+verbatim window) and from the archive, and skips only the sections that are already in the recalled block. The verbatim
+window is outside the candidates by construction. A section whose summary or digest stands in the frozen head can still be
+recalled (the verbatim text then comes in addition to the summary), and nothing compares the words of a candidate with the
+text the prompt carries.
+
+Plan: an option that skips a candidate when the share of its words that the verbatim part of the prompt holds reaches a
+threshold. The share counts each word by its rarity among the candidates (the idf of the search), the prompt words are those
+of the messages after the compacted head except the newest user message (the request itself; the steps after it count, they
+carry the tool output that read the same files). Tested offline in the probe on the 8 recorded sessions (153 model calls,
+30 new user requests, cover 0.50, words F) and on the planted-fact benches (sets 1 and 2, 12 sessions each). The head of the
+real engine (summaries, ledger block) is not modeled offline; only the verbatim tail is.
+
+Results (the share of the 63 sections taken at the 30 new requests): median 0.30, maximum 0.65; 20 sections at 0.4 or more,
+5 at 0.5, 3 at 0.6, none at 0.7. At all 285 taken sections of the 153 calls: median 0.36, 42 at 0.5 or more, none at 0.7.
+No section in the recorded sessions is in the prompt as a whole or nearly so.
+
+| Threshold | calls that recall something | new requests that recall something | tokens at the new requests | set 1 same-word hit at 3 | set 2 same-word hit at 3 |
+|---|---|---|---|---|---|
+| off (cover 0.50, words F) | 119 of 153 | 25 of 30 | 70,253 | 100% | 100% / 98.8% (ask / task) |
+| 0.8 and above | 119 | 25 | 70,253 | 100% | unchanged |
+| 0.6 | 115 | 23 | 66,262 | 78.6% | 100% / 98.8% |
+| 0.5 | 110 | 23 | 65,925 | 45.2% | 59.5% / 58.3% |
+| 0.4 | 95 | 21 | 52,023 | 32.1% | 36.9% |
+| 0.3 | 52 | 18 | 39,730 | 31.0% | 31.0% |
+
+The shipped words (`plain`) recall in 74 calls and in 25 of 30 new requests at cover 0.50 (66,702 tokens at the new
+requests). The earlier table of this file already gave 25 of 30 for both; the "22" of its drop rule text is not
+reproduced by any run here (not checked where it came from).
+
+Read: where the threshold removes anything in the real sessions (0.6 and below), it removes planted facts in the bench in the
+same range (78.6% at 0.6, 45.2% at 0.5 on set 1), because the filler work of the bench repeats the vocabulary of the planted
+sections as much as the real sessions repeat theirs; the word share cannot tell "the same content is in the prompt" from
+"the same project vocabulary is in the prompt". Where it loses no planted fact (0.8 and above), it changes nothing in the real
+sessions. Drop condition (no planted fact lost) is met only by a threshold that does nothing. Dropped; the code (option,
+share function, probe flag) is removed. What stays open is the question for the part this test does not see: whether the
+summary or the ledger block of the head already holds the section's facts. That needs the live prompt of the engine, not
+the offline probe, and a measure better than shared words (the judge of #1643 fits: "is this fact already in the text
+above").

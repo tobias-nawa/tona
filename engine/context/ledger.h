@@ -51,6 +51,13 @@ struct AddSpec {
     bool model_added = false;
 };
 
+// The search words of a section summary written in chunks: the words of every chunk's diff, no duplicates (case
+// ignored), at most kMaxSummarySearchWords (two chunks' worth of one diff's 16). The merged list is checked for secrets
+// once more as one text, because words from different chunks can form one together; if it trips, the list is dropped
+// (the words only serve the search).
+constexpr size_t kMaxSummarySearchWords = 32;
+void merge_search_words(std::vector<std::string>& into, const std::vector<std::string>& more);
+
 struct DiffResult {
     int added = 0;
     int superseded = 0;
