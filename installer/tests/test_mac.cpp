@@ -88,6 +88,15 @@ void test_limits() {
     in::Settings s = m->recommend(h);
     in::resolve_context(m, s);
     EXPECT(s.seqs == 1 && s.ctx == 32768 && !s.ctx_auto);  // the start stays the measured one until "auto" is chosen
+    // only a count above the measured one draws the note
+    const auto unmeasured = [&](int seqs) {
+        in::Settings x = s;
+        x.seqs = seqs;
+        for (const in::Note& n : m->check(h, x))
+            if (n.text.contains("not measured")) return true;
+        return false;
+    };
+    EXPECT(!unmeasured(s.seqs) && unmeasured(s.seqs + 1));
     const std::string conf = in::render(s, "/nonexistent");
     EXPECT(conf.contains("TONA_CTX='32768'") && conf.contains("TONA_CTX_AUTO='0'") && conf.contains("TONA_SEQS='1'"));
 }

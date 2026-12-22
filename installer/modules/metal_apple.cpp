@@ -29,6 +29,11 @@ constexpr double GB = 1e9;
 constexpr double kAnchorRamGb = 32 * 1.073741824;
 constexpr double kMinRamGb = 15.0;
 constexpr double kMinGpuGb = 10.0;
+// Conversations at once that the Mac recommends and counts as measured. One: more than one shrinks the expert arena
+// of every start (research/measurements/2026-11-28-mac-multi-decode.md: Coder 14.6 to 13.2 GB at two). Raising this to
+// the PC default (2) is the one line to change once `scripts/ab.py` with TONA_SEQS=2 against 1 passes on the Mac; the
+// page limit (kMaxAgents) already allows four.
+constexpr int kMeasuredSeqs = 1;
 // Measured on the M1 Max 32 GB, server with --ctx 32768. coder-dmt-164 with the MTP-164 drafter: bench-set decode
 // (medians of 6 rounds: code 35.1, text 26.2), prefill of a 2048-token prompt 224.8 tok/s. coder-iq1_m with
 // mtp-q8_0, the start the release installs: decode 17.9 tok/s at 2K and 16K of code, prefill 136.2 tok/s at 16K, all
@@ -160,10 +165,10 @@ public:
         s.ram_gb = std::max(8.0, std::floor(h.ram_total / GB - 6));
         if (const Gpu* g = pick(h)) s.vram_gb = std::floor(static_cast<double>(g->vram_total) / GB * 10) / 10;
         s.drafter = default_drafter(s.model, s);
-        s.seqs = 1;          // the one setup measured on the Mac (limits() below holds what the pages offer)
-        s.ctx = 32768;       // the context of every server measurement on the Mac
-        s.ctx_auto = false;  // the start stays at the measured size; "auto" is the user's choice (auto_context())
-        s.oea = false;       // shared experts of parallel conversations: HIP backend only
+        s.seqs = kMeasuredSeqs;  // limits() below holds what the pages offer
+        s.ctx = 32768;           // the context of every server measurement on the Mac
+        s.ctx_auto = false;      // the start stays at the measured size; "auto" is the user's choice (auto_context())
+        s.oea = false;           // shared experts of parallel conversations: HIP backend only
         s.prompt_cache_gb = h.disk_free > 150 * GB ? 16 : 4;
         return s;
     }
@@ -214,7 +219,7 @@ public:
         if (const Gpu* g = pick(h); g && g->vram_total / GB < kMinGpuGb)
             n.push_back({true, std::format("GPU working set {:.1f} GB: at least {:.0f} GB needed for the Mac models",
                                            g->vram_total / GB, kMinGpuGb)});
-        if (s.seqs > 1) n.push_back({false, "more than one conversation is not measured on the Mac"});
+        if (s.seqs > kMeasuredSeqs) n.push_back({false, "more than one conversation is not measured on the Mac"});
         return n;
     }
 
