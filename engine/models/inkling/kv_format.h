@@ -19,13 +19,10 @@ namespace tona::inkling {
 
 using KvFormat = tona::kv8::StateFormat;
 
-// The configured format: int8 unless TONA_INKLING_KV is "f16" (read once)
+// The configured format: int8 unless TONA_INKLING_KV is "f16" (read at every model load)
 inline KvFormat kv_format() {
-    static const KvFormat f = [] {
-        const char* e = tona::env::text("TONA_INKLING_KV");
-        return e && std::strcmp(e, "f16") == 0 ? KvFormat::F16 : KvFormat::Int8;
-    }();
-    return f;
+    const char* e = tona::env::text("TONA_INKLING_KV");
+    return e && std::strcmp(e, "f16") == 0 ? KvFormat::F16 : KvFormat::Int8;
 }
 
 // The int8 cache needs head groups of 32; another head size keeps F16
