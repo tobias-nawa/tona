@@ -58,6 +58,7 @@ struct ReleaseRig {
         svc.doctor = [](const tona::install::Settings&) { return std::vector<Check>{{"binaries", true, "ok", ""}}; };
         io.out = &out;
         io.err = &err;
+        io.running_version = installed_ver;
     }
 
     void write_state(const tona::update::State& st) const {
