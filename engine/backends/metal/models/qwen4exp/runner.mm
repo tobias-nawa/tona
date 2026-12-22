@@ -35,7 +35,7 @@ void finish(id<MTLCommandBuffer> cb) { [cb commit], [cb waitUntilCompleted], che
 Runner::Runner(Device& dev, Weights& w, const Qwen4ExpModel& m, const RunnerOptions& o)
     : dev_(dev),
       pass_(dev, w, m, o.mtp, o.max_ctx, o.chunk),
-      layout_(seq_layout(m.hp())),
+      layout_(seq_layout(m.hp(), pass_.kv_fp16())),
       max_ctx_(o.max_ctx),
       vocab_(m.hp().vocab),
       chunk_(o.chunk),
@@ -62,7 +62,7 @@ Runner::Runner(Device& dev, Weights& w, const Qwen4ExpModel& m, const RunnerOpti
     }
     for (int i = 0; i < o.seqs; i++) {
         slots_.push_back(std::make_unique<Slot>());
-        slots_.back()->st = make_seq(dev, m.hp(), o.max_ctx, o.mtp ? 1 : 0);
+        slots_.back()->st = make_seq(dev, m.hp(), o.max_ctx, o.mtp ? 1 : 0, pass_.kv_fp16());
     }
 }
 

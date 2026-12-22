@@ -89,9 +89,9 @@ Pass::Pass(Device& dev, Weights& w, const Qwen4ExpModel& m, const MtpHead* mtp, 
           per_token(pool_cap_ / 32),
           per_token((uint64_t)h.ple_heads * ceil_div(ple_.row_bytes, 4)),
           per_token(used),
-          dev.floats((uint64_t)BMAX * h.n_head_kv * h.head_dim),
-          dev.floats((uint64_t)BMAX * h.n_head_kv * h.head_dim),
-          dev.floats((uint64_t)BMAX * h.idx_dim)};
+          dev.floats((uint64_t)(kv_fp16_ ? cap_ : BMAX) * h.n_head_kv * h.head_dim),
+          dev.floats((uint64_t)(kv_fp16_ ? cap_ : BMAX) * h.n_head_kv * h.head_dim),
+          per_token(h.idx_dim)};
     int n_dn = 0, n_qsa = 0;
     for (uint32_t l = 0; l < h.n_layer; l++) slot_of_layer_.push_back(h.is_qsa(l) ? n_qsa++ : n_dn++);
     mb_.slot = n_qsa;

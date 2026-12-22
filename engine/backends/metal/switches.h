@@ -43,8 +43,9 @@ inline uint32_t attn_slice_from_env() {
     return AttnSliceSizer::align_fixed(
         (uint32_t)std::clamp<int64_t>(raw, AttnSliceSizer::kAlign, AttnSliceSizer::kMaxSlice));
 }
-// TONA_METAL_KV_FP16=1: store Ornith and Bolt KV caches in IEEE FP16 (half4) instead of f32 (half the cache memory and
-// read bytes with hardware half4->float4 widening on Apple silicon; off by default pending Rule 3 and speed A/B)
+// TONA_METAL_KV_FP16=1: K and V caches of Ornith, Bolt and Qwen4 in IEEE FP16 (half4, widened in hardware) instead
+// of f32: half the cache memory, stash and read bytes. Stored conversations of the other format do not load: the KV row
+// size is part of the cache fingerprint.
 inline bool kv_fp16_from_env() { return env::integer("TONA_METAL_KV_FP16", 0) != 0; }
 // TONA_METAL_FAST_ROLLBACK=0: copy recurrent live<->backup buffers with blit encoders instead of split-buffer
 // read/write + pointer swap (for 100% bit-exact A/B)

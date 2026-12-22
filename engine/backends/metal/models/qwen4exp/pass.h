@@ -33,7 +33,8 @@ struct Scratch {
     Buf tscore, bits;                                  // prefill: indexer scores and block bitmaps per token
     Buf ple_stage;                                     // the n-gram rows of the pass, copied from the mapping
     Buf glist;                                         // the experts the pass uses (moe_group), for mvg
-    Buf k_tmp, v_tmp, idx_k_tmp;                       // batched multi-sequence decode KV / indexer K staging
+    Buf k_tmp, v_tmp;  // K and V in f32 before they go to the cache: batched decode, or every pass with a half cache
+    Buf idx_k_tmp;     // [nb][idx dim] raw indexer keys of the pass (the pool reads them, then the ring keeps the last)
 };
 
 // Inputs of the DeltaNet recurrence of nb tokens: qkv [nb][ch], alpha and beta [nb][v heads]
@@ -131,6 +132,7 @@ public:
     // After commit(m < nb) restored the DeltaNet state (restore_after): the recurrence of the first m tokens again
     void replay_dn(id<MTLComputeCommandEncoder> enc, SeqState& st, int m);
     int mtp_part() const { return std::min(MTP_PART, cap_); }
+    bool kv_fp16() const { return kv_fp16_; }
 
 private:
     void mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb);
@@ -152,6 +154,8 @@ private:
     void deltanet(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn& in);
     void dn_recur(Dispatch& d, const Layer& L, int i, Recurrent& r, const DnIn& in, const Buf& out);
     void qsa_kv(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn& in);
+    void raw_keys(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn& in);
+    void kv_store(Dispatch& d, int i, SeqState& st, int64_t pos, int row0, int nb);
     void qsa(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn& in);
     void qsa_attend(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn& in);
     void qsa_select(Dispatch& d, int i, SeqState& st, const PassIn& in);
@@ -179,6 +183,7 @@ private:
     uint32_t gemm_split_ = 0;
     bool pending_combine_ = false;
     bool mma_ = mma_from_env();
+    bool kv_fp16_ = kv_fp16_from_env();          // TONA_METAL_KV_FP16: K and V caches in IEEE half
     int mma_tokens_ = mma_tokens_from_env();     // most tokens of one MMA dispatch
     bool mv5_ = mv5_from_env();                  // TONA_METAL_MV5
     uint32_t mvg_split_ = mvg_split_from_env();  // TONA_METAL_MVG_SPLIT
