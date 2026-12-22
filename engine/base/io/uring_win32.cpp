@@ -85,13 +85,19 @@ void DirectRows::read(const int64_t* rows, size_t n, uint8_t* out) {
     HANDLE h = static_cast<HANDLE>(sq_ptr_);
     const size_t win = std::min<size_t>(kWindow, std::max<size_t>(1, depth_));
     std::vector<Pending> pend(win);
-    for (Pending& p : pend) p.ov.hEvent = CreateEventA(nullptr, TRUE, FALSE, nullptr);
+    for (Pending& p : pend) {
+        p.ov.hEvent = CreateEventA(nullptr, TRUE, FALSE, nullptr);
+        // without an event GetOverlappedResult waits on the file handle and can return for another request
+        if (!p.ov.hEvent)
+            throw std::runtime_error(std::format("DirectRows: CreateEvent failed (error {})", GetLastError()));
+    }
     size_t waited = 0;
     size_t issued = 0;
     try {
         issue_all(h, pend, Rows{base_, rb_, rows, n, out}, waited, issued);
     } catch (...) {
-        CancelIoEx(h, nullptr);  // the requests in flight write into `out` and `pend`, which go out of scope
+        // only the requests of this call: another thread may read through the same handle
+        for (size_t k = waited; k < issued; k++) CancelIoEx(h, &pend[k % win].ov);
         for (; waited < issued; waited++) {
             DWORD got = 0;
             GetOverlappedResult(h, &pend[waited % win].ov, &got, TRUE);
