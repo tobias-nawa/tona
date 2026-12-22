@@ -47,6 +47,9 @@ struct Shape {
     std::function<void(size_t)> before_request;  // called with the index of each request, before it is built
     bool recall_words = true;  // the language-free word search (false: the plain words of earlier versions)
     size_t client_limit = 0;   // the size where the client compacts by itself (X-Tona-Compact), 0: unknown
+    bool parallel_reads =
+        false;              // the reads of one step are parallel calls of one assistant message, as in Claude Code
+    bool pay_check = true;  // CompactParams::pay_check
 };
 
 // Scales the tool sizes of the captures (2K to 8K tokens) down for small windows so one output stays below a tenth.
@@ -134,10 +137,24 @@ private:
                             {}});
         }
         const size_t reads = 1 + rng_.next(2);
+        std::vector<Message> parallel;
+        Message calls{"assistant", "", "", {}};
         for (size_t k = 0; k < reads; k++) {
             const size_t f = rng_.next(8);
             const size_t tok = sh_.tool_lo + rng_.next(sh_.tool_hi - sh_.tool_lo + 1);
-            call(hist, tool_name("Read", "read"), {{key(), path(f)}}, file_text(f, tok));
+            if (!sh_.parallel_reads) {
+                call(hist, tool_name("Read", "read"), {{key(), path(f)}}, file_text(f, tok));
+                continue;
+            }
+            const std::string id = "toolu_" + std::to_string(ids_++);
+            calls.calls.push_back({id, tool_name("Read", "read"), json{{key(), path(f)}}});
+            Message tool{"tool", file_text(f, tok), "", {}};
+            tool.call_id = id;
+            parallel.push_back(std::move(tool));
+        }
+        if (sh_.parallel_reads) {
+            hist.push_back(std::move(calls));
+            for (auto& m : parallel) hist.push_back(std::move(m));
         }
         if (rng_.next(3) == 0) {
             const size_t f = rng_.next(8);
@@ -385,6 +402,7 @@ inline Result run(const Shape& sh, bool use_shape = true) {
         p.reserved_output_tokens = sh.n_ctx / 10;
         if (!sh.recall_words) use_plain_words(p);
         p.client_compact_tokens = sh.client_limit;
+        p.pay_check = sh.pay_check;
         const size_t overhead = 2000;
         const MemoryPass pass = memory_begin(sh, msgs, p, r.requests);
         const Snapshot snap = store.observe(msgs, count, SessionScope{1, "s"});
