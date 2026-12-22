@@ -7,6 +7,7 @@
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -199,9 +200,41 @@ void qsa_case(const Shape& sh, int64_t ctx, int64_t hot, bool prefill, bool spar
                   std::string("qsa ") + (prefill ? "prefill " : "decode ") + (sparse ? "sparse" : "dense"), hot);
 }
 
+// The device rounding of models/kv_int8.h against the host's on ties and near ties: Inkling, Ministral and the three
+// models of this build write their rows through the same function, so a tie that rounds differently shows here.
+__global__ void k_quantize_ties(const float* x, float scale, int8_t* q, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) q[i] = tona::kv8::quantize(x[i], scale);
+}
+
+void tie_case() {
+    std::vector<float> x;
+    for (int k = -254; k <= 254; k++) {
+        const float t = 0.5f * static_cast<float>(k);  // exact halves: -127.0 .. 127.0 and the ties between
+        x.push_back(t);
+        x.push_back(std::nextafter(t, 1e9f));
+        x.push_back(std::nextafter(t, -1e9f));
+    }
+    const int n = static_cast<int>(x.size());
+    DevBuf dx(x.size() * sizeof(float)), dq(x.size());
+    cuda_check(cudaMemcpy(dx.raw(), x.data(), x.size() * sizeof(float), cudaMemcpyHostToDevice), "ties in");
+    k_quantize_ties<<<(n + 127) / 128, 128>>>(static_cast<const float*>(dx.raw()), 1.0f, static_cast<int8_t*>(dq.raw()),
+                                              n);
+    cuda_check(cudaDeviceSynchronize(), "ties");
+    std::vector<int8_t> q(x.size());
+    cuda_check(cudaMemcpy(q.data(), dq.raw(), q.size(), cudaMemcpyDeviceToHost), "ties out");
+    int wrong = 0;
+    for (size_t i = 0; i < x.size(); i++) wrong += q[i] != tona::kv8::quantize(x[i], 1.0f);
+    if (wrong != 0) {
+        std::printf("FAIL ties: %d of %d values round differently on the device\n", wrong, n);
+        g_failed++;
+    }
+}
+
 }  // namespace
 
 int main() {
+    tie_case();
     for (const int64_t hot : {int64_t{37}, int64_t{1000}, int64_t{1024}, int64_t{4093}}) {
         for (const int nb : {1, 4}) decode_case({16, 2, 256}, 4200, hot, nb);
         decode_case({16, 2, 256}, hot + 5, hot, 1);
