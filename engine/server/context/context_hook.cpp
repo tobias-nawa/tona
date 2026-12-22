@@ -243,6 +243,7 @@ json ContextHook::status() const {
             {"idle_jobs", idle_jobs_.load()},
             {"idle_cancelled", idle_cancelled_.load()},
             {"recalls", recalls_.load()},
+            {"head_changes_without_batch", stray_changes_.load()},
             {"masked_tools", masked_tools_.load()},
             {"upgraded_summaries", upgraded_summaries_.load()},
             {"idle_delay_ms", idle_delay_ms()},

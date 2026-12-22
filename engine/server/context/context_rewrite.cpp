@@ -217,6 +217,7 @@ ContextHook::RewriteOutcome ContextHook::rewrite_history(Request& q, const conte
         fprintf(stderr, "%s Lookback v2 compacted: %zu old sections, %zu kept, prompt ~%zu tokens\n", hms().c_str(),
                 c.sections_old, c.sections_kept, c.prompt_tokens);
     }
+    if (c.stray_change) stray_changes_++;
     if (c.masked_tools > 0) masked_tools_ += static_cast<int64_t>(c.masked_tools);
     out.guard = c.guard;
     out.guard_event = c.guard_event;

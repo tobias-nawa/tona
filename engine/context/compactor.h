@@ -25,6 +25,12 @@ struct CompactParams {
     // Tokens at which the client compacts by itself, as it counts them (0: no limit, for clients with their own
     // compaction switched off). The trigger stays one step of growth below it.
     size_t client_compact_tokens = 0;
+    // Share of the usable window above which the first client replacement counts as its own limit, an automatic
+    // compaction comes late in the window, a /compact of the user at any size. Recorded Inkling sessions: Claude Code
+    // compacted by itself at 65% of the usable window, pi's user /compact came at 15%; 80% would not trust Claude Code.
+    double client_near_share = 0.5;
+    // User turns of growth a compaction leaves between its prompt and the trigger (0: keep the full tail budget)
+    double room_turns = 5.0;
     double summary_frac = 0.20;  // budget share for active ledger + ranked section summaries
     double tail_frac = 0.25;     // budget share for verbatim protected tail
     bool ranking = true;         // false: newest sections first (ablation)
@@ -83,6 +89,9 @@ struct Compacted {
     Thresholds thresholds;
     GuardResult guard;         // what the ledger guard found at this request (empty when the stored block was kept)
     bool guard_event = false;  // the block was computed anew at this request (a batch event)
+    // The prompt changed behind the head with no batch, compaction or client resume at this request (a recall change or
+    // a guard block): the engine rule is that this never happens; /status counts it and it must stay 0.
+    bool stray_change = false;
 };
 
 Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t overhead_tokens,

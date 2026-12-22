@@ -39,6 +39,7 @@ struct Shape {
     bool hook_guard = false;        // add the ledger block after compact() on every request, as the hook did before
     size_t turn_len = 4;            // requests per user message; a very large value gives one long turn
     bool recall_questions = false;  // the user asks about files of earlier turns, so that recall has something to find
+    size_t client_limit = 0;        // the size where the client compacts by itself (X-Tona-Compact), 0: unknown
 };
 
 // Scales the tool sizes of the captures (2K to 8K tokens) down for small windows so one output stays below a tenth.
@@ -171,6 +172,8 @@ struct Result {
     size_t after_fresh = 0;   // requests right after a compaction whose prompt does not extend the compaction's
     size_t recall_alone = 0;  // requests whose recalled block changed without a batch, a compaction or a client resume
     size_t recall_changes = 0;
+    size_t stray_changes =
+        0;  // requests that changed the prompt behind the head outside a batch (Compacted::stray_change)
     size_t min_batch_gap = 1000000;  // fewest requests between two batches of ours
     size_t fits_broken = 0;          // requests that fit as sent by the client but not after the rewrite
     double reused_share() const { return sent == 0 ? 0.0 : static_cast<double>(reused) / static_cast<double>(sent); }
@@ -254,6 +257,7 @@ inline void record(Result& r, const Compacted& c, const Sent& m, size_t eff, boo
     if (c.guard_event) r.guard_events++, r.guard_added += c.guard.added;
     if (flags_of(c, false).batch) r.batches++;
     if (c.recall_changed) r.recall_changes++;
+    if (c.stray_change) r.stray_changes++;
 }
 
 // Counts the request in `r` when the newest user message is missing or a call and its result are separated.
@@ -344,6 +348,7 @@ inline Result run(const Shape& sh, bool use_shape = true) {
         CompactParams p;
         p.n_ctx = sh.n_ctx;
         p.reserved_output_tokens = sh.n_ctx / 10;
+        p.client_compact_tokens = sh.client_limit;
         const size_t overhead = 2000;
         const Snapshot snap = store.observe(msgs, count, SessionScope{1, "s"});
         Compacted c = compact(snap, msgs, overhead, p, count);

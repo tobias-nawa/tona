@@ -166,6 +166,7 @@ private:
     std::atomic<int64_t> idle_jobs_{0};
     std::atomic<int64_t> idle_cancelled_{0};
     std::atomic<int64_t> recalls_{0};
+    std::atomic<int64_t> stray_changes_{0};  // prompts changed behind the head with no batch; must stay 0
     std::atomic<int64_t> masked_tools_{0};
     std::atomic<int64_t> upgraded_summaries_{0};
     std::atomic<int64_t> summary_requests_{0};  // agent compaction requests seen
