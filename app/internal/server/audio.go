@@ -99,10 +99,7 @@ func allowedAudio(filename, contentType string) bool {
 
 func writeTranscribeErr(w http.ResponseWriter, err error) {
 	var he *engine.HTTPError
-	var ce *engine.AudioConvertError
 	switch {
-	case errors.As(err, &ce):
-		writeError(w, http.StatusUnprocessableEntity, "audio_convert", ce.Msg)
 	case errors.Is(err, engine.ErrNotRunning):
 		writeError(w, http.StatusServiceUnavailable, "engine_down", "The Tona engine is not running.")
 	case errors.Is(err, engine.ErrAudioUnavailable):

@@ -15,6 +15,12 @@ import (
 )
 
 // imageConvertTimeout bounds one heif-convert or sips run; a 100 MP HEIC decodes in a few seconds.
+// errCannotConfine means the kernel lacks a protection the decoder must run under; the decoder did not start.
+var errCannotConfine = errors.New("cannot isolate the photo decoder")
+
+// confineConverters is true in every build; tests that use fake converter scripts from outside the system paths turn it off.
+var confineConverters = true
+
 var imageConvertTimeout = 20 * time.Second
 
 const (
@@ -76,16 +82,25 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 
 // runImageConverter starts the tool directly (no shell) in the staging directory with a minimal
 // environment, a time limit, and capped diagnostics.
-func runImageConverter(ctx context.Context, tool string, args []string, tmpDir string) error {
+func runImageConverter(ctx context.Context, tool string, args []string, tmpDir, input, outDir string) error {
 	cctx, cancel := context.WithTimeout(ctx, imageConvertTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, tool, args...)
+	cmd, err := confinedCommand(cctx, tool, args, input, outDir)
+	if err != nil {
+		return err
+	}
 	cmd.Dir = tmpDir
 	cmd.Env = converterEnv(tmpDir)
 	cmd.WaitDelay = imageConvertWaitDelay
 	var out cappedBuffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Run(); err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			if ce := confineError(ee.ExitCode(), strings.TrimSpace(out.buf.String())); ce != nil {
+				return ce
+			}
+		}
 		if msg := strings.TrimSpace(out.buf.String()); msg != "" {
 			return errors.New(msg)
 		}
