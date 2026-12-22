@@ -92,6 +92,24 @@ std::vector<Message> summary_request(const std::vector<Message>& section, const 
     return {{"system", kSystem, "", {}}, {"user", user, "", {}}};
 }
 
+std::vector<std::pair<size_t, size_t>> section_chunks(const std::vector<Message>& section, size_t chunk_tokens,
+                                                      const TokenCounter& count) {
+    std::vector<std::pair<size_t, size_t>> out;
+    size_t first = 0;
+    size_t used = 0;
+    for (size_t i = 0; i < section.size(); i++) {
+        const size_t t = message_tokens(section[i], count);
+        if (chunk_tokens > 0 && i > first && used + t > chunk_tokens) {
+            out.emplace_back(first, i);
+            first = i;
+            used = 0;
+        }
+        used += t;
+    }
+    if (first < section.size()) out.emplace_back(first, section.size());
+    return out;
+}
+
 std::string artifact_trail(const std::vector<Message>& section) {
     const Trail t = collect_trail(section);
     std::string out;

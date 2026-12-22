@@ -195,6 +195,22 @@ std::vector<LedgerSessionSnapshot> SessionStore::ledger_sessions(std::optional<u
     return out;
 }
 
+// The first chunk of an unfinished summary that holds the sentence (as written, or escaped in the model's JSON) is
+// dropped with every later one, which keeps the order; the idle job summarizes them again.
+void SessionStore::scrub_partials(Session& s, const std::string& needle) {
+    if (needle.empty()) return;
+    std::string escaped = json(needle).dump();
+    escaped = escaped.substr(1, escaped.size() - 2);
+    for (auto& [key, part] : s.partial) {
+        for (size_t i = 0; i < part.raws.size(); i++) {
+            if (part.raws[i].contains(needle) || part.raws[i].contains(escaped)) {
+                part.raws.resize(i);
+                break;
+            }
+        }
+    }
+}
+
 // The archived original chat keeps what the client sent; the forgotten sentence is replaced there too, so recall
 // cannot bring it back. What the client keeps in its own history is outside Lookback.
 void SessionStore::scrub_archive(Session& s, const std::string& needle) {
@@ -224,6 +240,7 @@ MutateResult SessionStore::mutate_ledger_item(std::string_view session_id, const
         if (res.ok) {
             scrub_summaries(s.summaries, res.erased);
             scrub_archive(s, res.erased);
+            scrub_partials(s, res.erased);
             s.frozen = Frozen{};
             s.recalled = Recalled{};
             s.updated_epoch_s = session_epoch_now_s();

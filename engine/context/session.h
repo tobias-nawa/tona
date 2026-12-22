@@ -119,6 +119,11 @@ struct SummaryWork {
     bool is_upgrade = false;
 };
 
+struct PartialChunks {
+    size_t n_chunks = 0;
+    std::vector<std::string> raws;
+};
+
 struct LedgerSessionSnapshot {
     uint64_t id = 0;
     uint64_t fingerprint = 0;
@@ -166,6 +171,14 @@ public:
     // Stores a section summary and applies the model's structured JSON diff to the session ledger.
     bool store_summary(uint64_t id, uint64_t key, SectionSummary sm, const std::string& raw_diff,
                        size_t ledger_cap = 8000);
+    // The same for a section that was summarized in chunks: every chunk's diff is applied, in order.
+    bool store_summary_parts(uint64_t id, uint64_t key, SectionSummary sm, const std::vector<std::string>& raw_diffs,
+                             size_t ledger_cap = 8000);
+
+    // Finished chunks of a section summary (the model's raw output per chunk, in order), kept in RAM only until the
+    // section is complete, so that several short pauses add up. Counted only for the same number of chunks.
+    std::vector<std::string> partial_chunks(uint64_t id, uint64_t key, size_t n_chunks) const;
+    void add_partial_chunk(uint64_t id, uint64_t key, size_t n_chunks, std::string raw);
 
     // Read-only snapshot of active sessions' ledgers (ordered most recently updated first).
     // When `tenant_filter` is set, returns only sessions owned by that tenant_hash.
@@ -213,6 +226,7 @@ private:
         std::unordered_map<uint64_t, SectionSummary> summaries;
         std::unordered_set<uint64_t> extracted;
         std::unordered_set<uint64_t> upgrade_attempted;
+        std::unordered_map<uint64_t, PartialChunks> partial;  // unfinished chunked summaries, never written to disk
         Ledger ledger;
         Frozen frozen;
         Recalled recalled;
@@ -236,10 +250,11 @@ private:
     bool extend(Session& s, const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes,
                 const TokenCounter& count);
     std::optional<SummaryWork> archived_work(const Session& s) const;
-    bool store_archived_summary(Session& s, uint64_t key, SectionSummary& sm, const std::string& raw_diff,
+    bool store_archived_summary(Session& s, uint64_t key, SectionSummary& sm, const std::vector<std::string>& raw_diffs,
                                 size_t ledger_cap);
     void archive_dropped(Session& s, size_t keep);
     static void scrub_archive(Session& s, const std::string& needle);
+    static void scrub_partials(Session& s, const std::string& needle);
     void enforce_total_archive_cap(uint64_t active_id);
     void index_terms(Session& s);
     TermOptions term_options_ = kRecallTerms;

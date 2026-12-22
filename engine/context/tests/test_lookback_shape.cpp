@@ -135,10 +135,11 @@ void test_ledger_changes_keep_the_prefix() {
 
 // The size that was sent just before the client replaced its history with a summary is where that client compacts: the
 // limit is learned once and stays with the session, so Lookback acts below it from then on.
-void test_client_limit_is_learned() {
+// `near`: the first replacement came late in the window, so it counts at once; otherwise it waits for a second one.
+void client_limit_case(size_t n_ctx, bool near) {
     SessionStore store(4, 600);
     CompactParams p;
-    p.n_ctx = 20000;
+    p.n_ctx = n_ctx;
     const auto step = [&](const std::vector<Message>& msgs) {
         const Snapshot snap = store.observe(msgs, tokens_of, SessionScope{1, "s"});
         const Compacted c = compact(snap, msgs, 100, p, tokens_of);
@@ -161,13 +162,13 @@ void test_client_limit_is_learned() {
                                     {"user", "Continue.", "", {}}};
     const Compacted resumed = step(summary);
     CHECK(resumed.shape.client_limit == sent_before);
-    CHECK(resumed.thresholds.client == 0);
+    CHECK(resumed.thresholds.client == (near ? sent_before : 0));
     for (size_t i = 0; i < 3; i++) {
         summary.push_back({"assistant", "Working. " + std::string(2400, 'b'), "", {}});
         summary.push_back({"user", "More.", "", {}});
         last = step(summary);
     }
-    CHECK(last.thresholds.client == 0);
+    CHECK(last.thresholds.client == (near ? sent_before : 0));
     CHECK(last.shape.last_sent < sent_before);
     // A second replacement, at a smaller size (an early compaction): the largest prompt that went through counts
     std::vector<Message> second = {{"user", "Summary two. " + std::string(1500, 't'), "", {}},
@@ -177,7 +178,7 @@ void test_client_limit_is_learned() {
     const Compacted again = step(second);
     CHECK(again.shape.client_limit == std::max(sent_before, sent_second));
     CHECK(again.thresholds.client == again.shape.client_limit);  // used from the second one on
-    CHECK(again.thresholds.trigger < sent_before);
+    if (near) CHECK(again.thresholds.trigger <= sent_before);    // else the floor of the trigger may lie above it
     last = again;
     // A limit the client names itself (X-Tona-Compact) is not replaced by what is learned
     CompactParams named = p;
@@ -205,7 +206,9 @@ void test_hold_keeps_the_prefix() {
             const Snapshot snap = store.observe(msgs, tokens_of, SessionScope{1, "s"});
             CompactParams held = p;
             held.hold = true;
-            const Snapshot peek = *store.peek(msgs, tokens_of, SessionScope{1, "s"});
+            const auto peeked = store.peek(msgs, tokens_of, SessionScope{1, "s"});
+            CHECK(peeked.has_value());
+            const Snapshot& peek = *peeked;
             const Compacted h = compact(peek, msgs, 2000, held, tokens_of);
             const Compacted c = compact(snap, msgs, 2000, p, tokens_of);
             store_results(store, snap, c, true);
@@ -221,6 +224,11 @@ void test_hold_keeps_the_prefix() {
         CHECK(held_batches == 0);
         CHECK(held_changes == 0);
     }
+}
+
+void test_client_limit_is_learned() {
+    client_limit_case(40000, false);  // a replacement at 35% of the window: maybe the user's /compact
+    client_limit_case(16000, true);   // late in the window: the client's own limit
 }
 
 // The trigger is the window minus one step of growth; the model and client limits only lower it.
