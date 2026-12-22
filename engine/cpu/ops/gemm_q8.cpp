@@ -8,7 +8,16 @@
 #include <stdexcept>
 
 #include "cpu/team_pool.h"
+#include "cpu/x86_features.h"
 #include "gguf/quant.h"
+
+// gemm_q8_avx512.cpp is compiled with -mavx512vnni (GCC and clang, also clang on Windows); MSVC defines no
+// __AVX512VNNI__ for it, so that file stays empty there
+#if !defined(_MSC_VER) || defined(__clang__)
+#define TONA_Q8_AVX512_COMPILED 1
+#else
+#define TONA_Q8_AVX512_COMPILED 0
+#endif
 
 #if (defined(__x86_64__) || defined(_M_X64)) && defined(__AVX2__)
 #include <immintrin.h>
@@ -121,7 +130,7 @@ Q8Kernel resolve_kernel(Q8Kernel req) {
 }
 
 void run_tile(const GemmQ8Args& args, const BlockQ8_0* w_blocks, int64_t n0, int64_t nr, Q8Kernel kind) {
-#if (defined(__x86_64__) || defined(_M_X64)) && !defined(_MSC_VER)
+#if (defined(__x86_64__) || defined(_M_X64)) && TONA_Q8_AVX512_COMPILED
     if (kind == Q8Kernel::Avx512Vnni && has_q8_avx512_vnni()) {
         detail::gemm_q8_tile_avx512(args, w_blocks, n0, nr);
         return;
@@ -175,12 +184,8 @@ void quantize_row(const float* src, int64_t k, int8_t* dst_q, float* dst_d) {
 }  // namespace
 
 bool has_q8_avx512_vnni() {
-#if (defined(__x86_64__) || defined(_M_X64)) && !defined(_MSC_VER)
-    static const bool supported = [] {
-        __builtin_cpu_init();
-        return __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512bw") &&
-               __builtin_cpu_supports("avx512vl") && __builtin_cpu_supports("avx512vnni");
-    }();
+#if (defined(__x86_64__) || defined(_M_X64)) && TONA_Q8_AVX512_COMPILED
+    static const bool supported = detect_avx512().q8();
     return supported;
 #else
     return false;

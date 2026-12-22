@@ -142,7 +142,7 @@ WSL2 runs through the Windows WDDM driver (`/dev/dxg`) and Hyper-V memory/I/O vi
 | Compiler flags | `-march=${TONA_MARCH} -Wall -Wextra -Werror` | `/W4 /utf-8 /EHsc /bigobj /Zc:preprocessor` |
 | Row reads (`DirectRows`, PLE table) | io_uring, `engine/base/io/uring.cpp` | `ReadFile` with `OVERLAPPED` and `FILE_FLAG_NO_BUFFERING`, `engine/base/io/uring_win32.cpp` |
 | Model mapping (`engine/gguf/gguf.cpp`) | `mmap` | `CreateFileMappingA` and `MapViewOfFile` |
-| CPU experts | AVX-512 + AVX2 runtime dispatch (`engine/cpu/experts/experts.cpp`, `experts_avx2.cpp`) | AVX2 + FMA + BMI2 + F16C (`engine/cpu/experts/experts_avx2.cpp`, `/arch:AVX2 /fp:precise`) |
+| CPU experts and document GEMM | AVX-512 + AVX2 runtime dispatch (`engine/cpu/experts/experts.cpp`, `experts_avx2.cpp`, `engine/cpu/ops/gemm_dot_avx512.cpp`) | the same dispatch (`engine/cpu/x86_features.h` reads CPUID and XCR0, since MSVC has no `__builtin_cpu_supports`); AVX2 + FMA + BMI2 + F16C elsewhere |
 | RAM accounting (`engine/core/memory/budget.h`) | `/proc`, cgroups | `GlobalMemoryStatusEx` and `GetProcessMemoryInfo` (`engine/base/mem_win32.h`) |
 | Page prefetch (`engine/models/qwen4exp/ple_prefetch.h`) | `madvise` | `PrefetchVirtualMemory` |
 | Install root and config | `~/.local/share/tona`, `~/.config/tona` | `%LOCALAPPDATA%\tona` |

@@ -14,6 +14,12 @@ set(TONA_CPU_OPS_SOURCES
 if(NOT MSVC AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
     list(APPEND TONA_CPU_OPS_SOURCES ${CMAKE_CURRENT_LIST_DIR}/gemm_q8_avx512.cpp
          ${CMAKE_CURRENT_LIST_DIR}/gemm_dot_avx512.cpp ${CMAKE_CURRENT_LIST_DIR}/exp_avx512.cpp)
+elseif(MSVC AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|ARM64|aarch64)$")
+    # The blocked GEMM of the document reader. Not the Q8 VNNI tile (needs -mavx512vnni) and not exp_avx512, which
+    # reproduces glibc's expf and would change the numbers of MSVC's expf.
+    list(APPEND TONA_CPU_OPS_SOURCES ${CMAKE_CURRENT_LIST_DIR}/gemm_dot_avx512.cpp)
+    set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/gemm_dot_avx512.cpp PROPERTIES COMPILE_OPTIONS
+        "/arch:AVX2;/fp:precise")
 endif()
 
 add_library(tona_cpu_ops ${TONA_CPU_OPS_SOURCES})
@@ -21,6 +27,8 @@ target_include_directories(tona_cpu_ops PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(tona_cpu_ops PUBLIC tona_cpu tona_model)
 if(NOT MSVC AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
     # gemm_blocked.cpp (MinerU only) picks the blocked kernel when the CPU has AVX-512 at run time
+    target_compile_definitions(tona_cpu_ops PRIVATE TONA_CPU_OPS_DOT_AVX512 TONA_CPU_OPS_EXP_AVX512)
+elseif(MSVC AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|ARM64|aarch64)$")
     target_compile_definitions(tona_cpu_ops PRIVATE TONA_CPU_OPS_DOT_AVX512)
 endif()
 
