@@ -16,7 +16,6 @@ using tona::server::ChatFormat;
 using tona::server::json;
 using tona::server::Message;
 using tona::server::MessageSeams;
-using tona::server::ToolCall;
 
 namespace {
 
@@ -28,18 +27,20 @@ struct Facts {
     bool answer_opener;
 };
 
-const std::array<Facts, 8> kFacts = {{
-    {tona::ChatFamily::Qwen3Coder, {"<|im_start|>"}, true},
-    {tona::ChatFamily::Qwen35, {"<|im_start|>"}, true},
-    {tona::ChatFamily::Qwen4, {"<|im_start|>"}, true},
-    {tona::ChatFamily::Nemotron, {"<|im_start|>"}, true},
-    {tona::ChatFamily::Kolibri, {"<|im_start|>"}, true},
-    {tona::ChatFamily::GraniteDocling, {"<|start_of_role|>"}, true},
-    {tona::ChatFamily::Inkling,
-     {"<|message_user|>", "<|message_model|>", "<|message_system|>", "<|message_tool|>"},
-     false},
-    {tona::ChatFamily::Mistral3, {"[SYSTEM_PROMPT]", "[INST]", "[TOOL_RESULTS]"}, false},
-}};
+std::vector<Facts> facts() {
+    return {
+        {tona::ChatFamily::Qwen3Coder, {"<|im_start|>"}, true},
+        {tona::ChatFamily::Qwen35, {"<|im_start|>"}, true},
+        {tona::ChatFamily::Qwen4, {"<|im_start|>"}, true},
+        {tona::ChatFamily::Nemotron, {"<|im_start|>"}, true},
+        {tona::ChatFamily::Kolibri, {"<|im_start|>"}, true},
+        {tona::ChatFamily::GraniteDocling, {"<|start_of_role|>"}, true},
+        {tona::ChatFamily::Inkling,
+         {"<|message_user|>", "<|message_model|>", "<|message_system|>", "<|message_tool|>"},
+         false},
+        {tona::ChatFamily::Mistral3, {"[SYSTEM_PROMPT]", "[INST]", "[TOOL_RESULTS]"}, false},
+    };
+}
 
 constexpr int32_t kFiller = 1000;
 
@@ -50,33 +51,39 @@ struct Tokens {
     std::vector<size_t> marker;  // marker[i]: the first token of the text that holds "ZQ<i>Q"
 };
 
+std::string marker_text(size_t i) { return "ZQ" + std::to_string(i) + "Q"; }
+
+// Template text: an id for each opener, a filler token for 4 characters of other text; records where markers start
+void scan_scaffold(const Facts& f, const std::string& text, Tokens& t) {
+    size_t run = 0;
+    for (size_t at = 0; at < text.size();) {
+        int found = -1;
+        for (size_t k = 0; k < f.openers.size(); k++)
+            if (text.compare(at, f.openers[k].size(), f.openers[k]) == 0) found = static_cast<int>(k);
+        for (size_t i = 0; i < t.marker.size(); i++)
+            if (text.compare(at, marker_text(i).size(), marker_text(i)) == 0) t.marker[i] = t.ids.size();
+        if (found >= 0) {
+            t.ids.push_back(found + 1);
+            at += f.openers[static_cast<size_t>(found)].size();
+            run = 0;
+        } else {
+            if (run++ % 4 == 0) t.ids.push_back(kFiller);
+            at++;
+        }
+    }
+}
+
 Tokens tokenize(const Facts& f, const ChatFormat& fmt, const std::vector<Message>& msgs) {
     Tokens t;
     t.marker.assign(msgs.size(), 0);
     for (const auto& piece : fmt.render_pieces(msgs, json::array(), false, "")) {
-        if (piece.content) {
-            for (size_t i = 0; i < msgs.size(); i++)
-                if (piece.text.find("ZQ" + std::to_string(i) + "Q") != std::string::npos) t.marker[i] = t.ids.size();
-            t.ids.insert(t.ids.end(), std::max<size_t>(1, piece.text.size() / 4), kFiller);
+        if (!piece.content) {
+            scan_scaffold(f, piece.text, t);
             continue;
         }
-        size_t run = 0;  // characters of text that are not an opener, 4 to a token
-        for (size_t at = 0; at < piece.text.size();) {
-            int found = -1;
-            for (size_t k = 0; k < f.openers.size(); k++)
-                if (piece.text.compare(at, f.openers[k].size(), f.openers[k]) == 0) found = static_cast<int>(k);
-            for (size_t i = 0; i < msgs.size(); i++)
-                if (piece.text.compare(at, std::to_string(i).size() + 3, "ZQ" + std::to_string(i) + "Q") == 0)
-                    t.marker[i] = t.ids.size();
-            if (found >= 0) {
-                t.ids.push_back(found + 1);
-                at += f.openers[static_cast<size_t>(found)].size();
-                run = 0;
-            } else {
-                if (run++ % 4 == 0) t.ids.push_back(kFiller);
-                at++;
-            }
-        }
+        for (size_t i = 0; i < msgs.size(); i++)
+            if (piece.text.contains(marker_text(i))) t.marker[i] = t.ids.size();
+        t.ids.insert(t.ids.end(), std::max<size_t>(1, piece.text.size() / 4), kFiller);
     }
     return t;
 }
@@ -164,6 +171,6 @@ void test_family(const Facts& f) {
 
 int main() {
     return tona::test::run("test_message_seams", [] {
-        for (const Facts& f : kFacts) test_family(f);
+        for (const Facts& f : facts()) test_family(f);
     });
 }
