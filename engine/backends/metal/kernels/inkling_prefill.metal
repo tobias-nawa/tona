@@ -17,7 +17,10 @@ static inline void ink_load_kv_tile_h(device const half* kv_ring, device const f
         const uint r = idx >> 5u, col4 = idx & 31u, p = in.c0 + r;
         half4 v = half4(0.h);
         if (p <= in.last_pos) {
-            if (p < P.pos0) {
+            if (P.kv8 != 0u) {
+                const InkKv8Vec e = ink_kv8_vec(kv_ring, P, p, in.kvh, in.is_v);
+                v = half4(float4(((device const char4*)e.q)[col4]) * e.s[col4 >> 3u]);
+            } else if (p < P.pos0) {
                 const ulong slot = P.local ? ulong(p % P.rcap) : ulong(p);
                 const ulong base = slot * 2u * P.nkv + (in.is_v ? P.nkv : 0u);
                 v = ((device const half4*)(kv_ring + (base + in.kvh) * 128u))[col4];

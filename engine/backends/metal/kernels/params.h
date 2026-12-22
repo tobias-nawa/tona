@@ -351,6 +351,7 @@ static inline uint ink_attn_max_parts(uint pos0, uint nb, uint win, uint local) 
 struct InklingAttnParams {
     uint nh, nkv, hd, rel, extent, win, rcap, pos0, nb, local, parts;
     float scale;
+    uint kv8;  // the cache buffer holds int8 rows (models/kv_int8.h) that already hold every position of the pass
 };
 
 struct InklingRouteParams {

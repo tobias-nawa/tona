@@ -14,7 +14,7 @@ namespace tona::metal::ink {
 
 struct Layout {
     uint64_t ring_bytes = 0;  // local_kv + hist_k + hist_v + hist_o + hist_f
-    uint64_t kv_stride = 0;   // bytes per global token per global visit (2 * nkv * hd * 2)
+    uint64_t kv_stride = 0;   // bytes per global token per global visit (models/inkling/kv_format.h)
     uint32_t n_global = 0;
     uint64_t kv_row() const { return kv_stride * n_global; }
 };
