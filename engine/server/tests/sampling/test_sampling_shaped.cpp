@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -279,6 +280,34 @@ void test_shape_arithmetic() {
     EXPECT(h.shape(s, row, 6)[3] == 6.0f / 2.0f - (0.25f + 0.5f));
 }
 
+// A prompt that lists many tokens takes the dense pass over the row, a short one the sparse walk: both must give the
+// floats of repetition_penalized() for every token, including zeros, negative zero, infinities and NaN
+void test_dense_and_sparse_prompt_penalty_agree() {
+    constexpr size_t V = 2048;
+    std::vector<float> row(V);
+    for (size_t i = 0; i < V; i++) row[i] = static_cast<float>((i * 7919) % 401) / 20.0f - 10.0f;
+    row[0] = 0.0f, row[1] = -0.0f, row[2] = INFINITY, row[3] = -INFINITY, row[4] = NAN, row[5] = 1e-40f;
+    for (const size_t listed : {size_t{8}, size_t{V / 32}, size_t{V / 16}, size_t{V / 2}, V}) {
+        std::vector<int32_t> prompt;
+        for (size_t i = 0; i < listed; i++) prompt.push_back(static_cast<int32_t>((i * 5) % V));
+        server::Sampling s;
+        s.repetition_penalty = 1.3f;
+        server::TokenHistory h;
+        h.start(s, V, prompt);
+        std::vector<uint8_t> in(V, 0);
+        for (const int32_t t : prompt) in[t] = 1;
+        const float* o = h.shape(s, row.data(), V);
+        for (size_t i = 0; i < V; i++) {
+            const float want = in[i] ? tona::logit::repetition_penalized(row[i], 1.3f) : row[i];
+            if (std::isnan(want)) {
+                EXPECT(std::isnan(o[i]));
+            } else {
+                EXPECT(std::memcmp(&o[i], &want, sizeof want) == 0);
+            }
+        }
+    }
+}
+
 void test_min_p_cuts_by_the_largest_probability() {
     server::Sampling s;
     s.temperature = 2.0f, s.min_p = 0.5f;
@@ -369,6 +398,7 @@ int main() {
         const auto p = dir.path() / "tiny.gguf";
         write_tiny_vocab(p);
         test_shape_arithmetic();
+        test_dense_and_sparse_prompt_penalty_agree();
         test_min_p_cuts_by_the_largest_probability();
         test_unset_request_is_the_plain_path();
         test_greedy_with_drafts_equals_the_reference(p.string());
