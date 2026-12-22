@@ -119,3 +119,29 @@ at the sustained 24 TFLOPS that is 1.35 s. This card starts no other work of the
 kernel do not overlap, see `2026-12-22-windows-prefetch-copy.md`), so the two add: 2.3 s against 2.7 s measured, 85% of
 that ceiling. On a card where the copy engine overlaps with compute the ceiling is the larger of the two, about 1.35 s,
 and 2.7 s would be half of it; this is not measured.
+
+### Qwen4 prefill read the per-layer embedding table from disk one row at a time
+
+Cause: Qwen4 keeps a 12.6 GB table of per-layer embedding rows in the file (the 12.5 GB of dense weights are this
+table; the other dense tensors are 2.2 GB, the experts 18.1 GB). `embed_tokens()` reads the rows of the prompt with
+`DirectRows`. On Linux that is an io_uring ring with up to 256 requests in flight; the Windows stand-in issued one
+synchronous `ReadFile` per row. When the rows are not in the file cache each read costs the disk latency of the VM
+(Page Reads/sec 400 to 580, process working set and page faults flat, which is why they looked like "pages that do not
+stay": the pages stayed, the reads were for rows not yet read). The cache holds only what other models left room for:
+the standby list was constant at 36.9 GB.
+
+Fix: `base/io/uring_win32.cpp` keeps a window of 64 overlapped reads in flight (the handle is opened with
+`FILE_FLAG_OVERLAPPED`; on an error the requests in flight are cancelled and drained before the buffers go away).
+
+Qwen4 server, cache evicted by running the Bolt and Bienenelfe benches first, three distinct prompts in one server:
+
+| Request | Before (single reads) | After (64 in flight) |
+|---|---|---|
+| 1st, about 4K tokens | 68.1 s (3,749 tokens) | 9.2 s (4,277 tokens) |
+| 2nd | 51.1 s (3,777) | 7.3 s (4,409) |
+| 3rd | 82.1 s (4,182) | 3.9 s (4,550) |
+| Model load | 152.6 s | 170.6 s (cold disk) |
+
+With the file in the cache the same prompts take 3.1 to 3.4 s (3,749 to 4,182 tokens) both before and after. The
+last row is cold-disk time at 0.16 GB/s and is not a product number. The prefill of the first request after a cold
+start is still limited by the disk; the table is read as the prompts need it.
