@@ -34,6 +34,10 @@ MODELS = {
     "coder": ("mini", "mini.gguf"),
     "ornith": ("mini-ornith", "mini-ornith.gguf"),
     "bolt": ("mini-bolt", "mini-bolt.gguf"),
+    "qwen4": ("mini-qwen4", "mini-qwen4.gguf"),
+    "inkling": ("mini-inkling", "mini-inkling.gguf"),
+    "ministral": ("mini-ministral", "mini-ministral.gguf"),
+    "kolibri": ("mini-bienenelfe", "mini-bienenelfe.gguf"),
 }
 SEED = 1
 TOP_LINE = re.compile(r"^  top: (\d+) ", re.MULTILINE)
@@ -48,10 +52,20 @@ def sha256_file(path: str) -> str:
     return h.hexdigest()
 
 
-def build_model(model_id: str, models: str) -> str:
-    """Builds the mini model of one header into the models directory and returns the file."""
+def up_to_date(path: str, header: str) -> bool:
+    """The file exists and is newer than the header and the generator: building it again gives the same bytes."""
+    tools = os.path.dirname(os.path.abspath(__file__))
+    sources = [header, make_mini_model.__file__]
+    sources += [os.path.join(tools, "mini_model", f) for f in os.listdir(os.path.join(tools, "mini_model"))]
+    return os.path.exists(path) and os.path.getmtime(path) > max(os.path.getmtime(s) for s in sources)
+
+
+def build_model(model_id: str, models: str, reuse: bool = False) -> str:
+    """Builds the mini model of one header and returns the file (reuse keeps a current one)."""
     folder, name = MODELS[model_id]
     header = os.path.join(make_mini_model.DATA, model_id + ".header.gguf.xz")
+    if reuse and up_to_date(os.path.join(models, folder, name), header):
+        return os.path.join(models, folder, name)
     make_mini_model.build_from_header(header, os.path.join(models, folder), SEED, False)
     return os.path.join(models, folder, name)
 

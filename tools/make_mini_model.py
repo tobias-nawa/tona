@@ -7,9 +7,10 @@ role from its tensor directory. Same seed, same bytes. For host logic, determini
 speed or quality (docs/contribute/testing.md).
 
 Usage: tools/make_mini_model.py --from-header data/mini-models/ID.header.gguf.xz [--out DIR] [--seed N]
-           ID: coder (writes mini and mini-mtp, reads coder-mtp next to it), ornith, bolt; needs no big model
+           ID: coder (writes mini and mini-mtp, reads coder-mtp next to it), ornith, bolt, qwen4, inkling, ministral,
+           kolibri (Bienenelfe); needs no big model
        tools/make_mini_model.py --export-header ID [--source MODEL.gguf]   writes data/mini-models/ID.header.gguf.xz
-           ID: coder, coder-mtp, ornith, bolt; needs the big model in work/models/
+           ID: coder, coder-mtp, ornith, bolt, qwen4, inkling, ministral, kolibri; needs the model in work/models/
        tools/make_mini_model.py [--source TARGET.gguf] [--mtp-source MTP.gguf] [--out DIR] [--seed N]
        tools/make_mini_model.py --arch qwen35moe [--source ORNITH.gguf] [--out DIR] [--seed N]   (mini Ornith)
        tools/make_mini_model.py --arch nemotron_h_moe [--source BOLT.gguf] [--out DIR] [--seed N]   (mini Bolt)
@@ -23,7 +24,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from mini_model import gguf_io, headers, nemotron_h, qwen35moe, shapes, tensors
+from mini_model import gguf_io, headers, inkling2, kolibri1, ministral3, nemotron_h, qwen35moe, shapes, tensors
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODELS = os.path.join(ROOT, "work", "models")
@@ -32,8 +33,19 @@ DEFAULT_MTP = os.path.join(MODELS, "draft", "mtp-Qwen3.8-Flash-Next-Q8_0.gguf")
 DEFAULT_BOLT = os.path.join(MODELS, "nemotron-bolt-74b-a9b-24gb", "NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB.gguf")
 DEFAULT_ORNITH = os.path.join(MODELS, "ornith-1.5-35b-a3b", "Ornith-1.5-35B-Q4_K_M.gguf")
 DATA = os.path.join(ROOT, "data", "mini-models")
-SOURCES = {"coder": DEFAULT_SOURCE, "coder-mtp": DEFAULT_MTP, "ornith": DEFAULT_ORNITH, "bolt": DEFAULT_BOLT}
-ARCH_OF_ID = {"coder": "qwen4exp", "ornith": "qwen35moe", "bolt": "nemotron_h_moe"}
+DEFAULT_QWEN4 = os.path.join(MODELS, "qwen4-35b-a3b", "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf")
+DEFAULT_INKLING = os.path.join(MODELS, "inkling-2-mini", "Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf")
+DEFAULT_MINISTRAL = os.path.join(MODELS, "ministral-3-14b-instruct-2512-q4_k_m.gguf")
+DEFAULT_KOLIBRI = os.path.join(MODELS, "kolibri-1.1", "Kolibri-1.1-IQ2_XS-GSQ-RCO-2.25bpw.gguf")
+SOURCES = {"coder": DEFAULT_SOURCE, "coder-mtp": DEFAULT_MTP, "ornith": DEFAULT_ORNITH, "bolt": DEFAULT_BOLT,
+           "qwen4": DEFAULT_QWEN4, "inkling": DEFAULT_INKLING, "ministral": DEFAULT_MINISTRAL,
+           "kolibri": DEFAULT_KOLIBRI}  # fmt: skip
+ARCH_OF_ID = {"coder": "qwen4exp", "ornith": "qwen35moe", "bolt": "nemotron_h_moe", "qwen4": "qwen4exp",
+              "inkling": "inkling2_loop", "ministral": "mistral3", "kolibri": "kolibri1"}  # fmt: skip
+# Qwen4's expert tensors are Q4_K, whose rows hold 256 values: the expert width is 256 (the Coder's mini has 128)
+QWEN4_SHAPE = shapes.Shape(
+    fused=True, n_used=8, expert_ff=256, shexp_ff=256, n_head=16, name="Mini Qwen4 (random weights)"
+)
 MTP_EXPERTS = 128  # differs from the target's 64 on purpose: the drafter has its own expert count
 
 
@@ -69,7 +81,13 @@ def write_model(path: str, source: str, mtp: bool, shape: shapes.Shape, seed: in
         planned = tensors.mtp_tensors(shape, types, seed, shape.n_expert)
     else:
         planned = tensors.target_tensors(shape, types, seed)
-    gguf_io.write_gguf(path, build_kvs(kvs, shapes.overrides(shape, n_blocks, mtp)), planned)
+    values = shapes.overrides(shape, n_blocks, mtp)
+    recurrent = "qwen4exp.attention.recurrent_layers"  # the Qwen4 target carries it, the Coder's target does not
+    if not any(kv.key == "general.description" for kv in kvs):
+        values.pop("general.description", None)
+    if not mtp and any(kv.key == recurrent for kv in kvs):
+        values[recurrent] = [not shape.is_qsa(layer) for layer in range(shape.n_layer)]
+    gguf_io.write_gguf(path, build_kvs(kvs, values), planned)
 
 
 def write_ornith(path: str, source: str, shape: qwen35moe.Shape, seed: int) -> None:
@@ -84,6 +102,21 @@ def write_bolt(path: str, source: str, shape: nemotron_h.Shape, seed: int, f32: 
     if f32:  # every tensor F32: the other engine then has no activation quantization to differ in
         types = {role: [0] for role in types}
     gguf_io.write_gguf(path, build_kvs(kvs, nemotron_h.overrides(shape)), nemotron_h.model_tensors(shape, types, seed))
+
+
+def write_simple(path: str, source: str, module, shape, seed: int) -> None:
+    """The architectures that have one file and no drafter: Ministral 3, Bienenelfe, Inkling 2."""
+    kvs, src_tensors = read_source(source)
+    types = tensors.role_types(src_tensors)
+    gguf_io.write_gguf(path, build_kvs(kvs, module.overrides(shape)), module.model_tensors(shape, types, seed))
+
+
+# model id -> folder, file name, module and shape of the architectures written by write_simple
+SIMPLE = {
+    "ministral": ("mini-ministral", "mini-ministral.gguf", ministral3, ministral3.Shape),
+    "kolibri": ("mini-bienenelfe", "mini-bienenelfe.gguf", kolibri1, kolibri1.Shape),
+    "inkling": ("mini-inkling", "mini-inkling.gguf", inkling2, inkling2.Shape),
+}
 
 
 def export_header(model_id: str, source: str | None, out: str | None) -> int:
@@ -107,7 +140,16 @@ def header_id(path: str) -> str:
 def build_from_header(path: str, out: str | None, seed: int, f32: bool) -> int:
     """Builds the mini model of one header; the Coder also gets its MTP head from the header next to it."""
     model_id = header_id(path)
-    if model_id == "ornith":
+    if model_id in SIMPLE:
+        folder, name, module, shape = SIMPLE[model_id]
+        out = out or os.path.join(MODELS, folder)
+        os.makedirs(out, exist_ok=True)
+        write_simple(os.path.join(out, name), path, module, shape(), seed)
+    elif model_id == "qwen4":
+        out = out or os.path.join(MODELS, "mini-qwen4")
+        os.makedirs(out, exist_ok=True)
+        write_model(os.path.join(out, "mini-qwen4.gguf"), path, False, QWEN4_SHAPE, seed)
+    elif model_id == "ornith":
         out = out or os.path.join(MODELS, "mini-ornith")
         os.makedirs(out, exist_ok=True)
         write_ornith(os.path.join(out, "mini-ornith.gguf"), path, qwen35moe.Shape(), seed)

@@ -10,6 +10,10 @@ xz-compressed: metadata, tokenizer, chat template and tensor directory. No weigh
 | `coder-mtp.header.gguf.xz` | `ggml-org/Qwen3.8-Flash-Next-GGUF` @ `91fb00353e766eb43944ed223665ea4fb87dad47`, `mtp-Qwen3.8-Flash-Next-Q8_0.gguf` | Qwen Community License 1.0 | same |
 | `ornith.header.gguf.xz` | `ornith-ai/Ornith-1.5-35B-A3B-GGUF` @ `12393612fd4f730ff5aadc23e9b8f9648aa49ceb`, `Ornith-1.5-35B-Q4_K_M.gguf` | MIT, Copyright (c) 2026 deepreinforce.ai | [licenses/mit-ornith.txt](licenses/mit-ornith.txt) |
 | `bolt.header.gguf.xz` | `nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-GGUF` @ `e0fecb69cb3e5e4c5e8a056fa2aec98c78e91246`, `NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB.gguf` | OpenMDW-1.1 | [licenses/openmdw-1.1.txt](licenses/openmdw-1.1.txt) |
+| `qwen4.header.gguf.xz` | `ggml-org/Qwen4-35B-A3B-GGUF` @ `06c1bf24df22f0045948928730f4ac8169a81f30`, `Qwen4-35B-A3B-Q4_K_M` parts 1 to 3 (tensor directory) | Apache-2.0 | [LICENSES/Apache-2.0.txt](../../LICENSES/Apache-2.0.txt) |
+| `inkling.header.gguf.xz` | `ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF` @ `f0da1097633dd7c2f5733e4077cff861be122245`, `Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf` | Apache-2.0 plus the publisher's Model Acceptable Use Policy | same |
+| `ministral.header.gguf.xz` | `mistralai/Ministral-3-14B-Instruct-2512-GGUF` @ `74fac473c43357d7fb2671713608183cc72496d0`, `Ministral-3-14B-Instruct-2512-Q4_K_M.gguf` | Apache-2.0 | same |
+| `kolibri.header.gguf.xz` | `Aleph-Alpha/Bienenelfe-1.1-GGUF` @ `cb4221b53ebed8ef81fa90f2047cb909e7938d3c`, `Bienenelfe-1.1-IQ2_XS-GSQ-RCO-2.25bpw.gguf` | Apache-2.0 | same |
 
 The files match the pins in [toolchain/models.toml](../../toolchain/models.toml) (size and SHA-256 checked before the
 export). The keys `general.license*`, `general.repo_url` and `general.quantized_by` of the source stay in each header;
@@ -25,4 +29,8 @@ texts are copied unchanged from the publisher's repository.
   ship no license file; the text comes from the publisher's code repository `ornith-ai/Ornith-1` and the declaration
   is in the GGUF metadata ([evidence](../../research/2026-11-25-ornith-license.md)). The licenses of the model it builds
   on are not stated.
+- **Apache-2.0.** Distribution is allowed with a copy of the license and the notices of origin, which stay in the
+  header keys (`LICENSES/Apache-2.0.txt` is the text). The Inkling header holds the tokenizer and the tensor directory
+  only; the use policy of the publisher binds whoever uses the model and is accepted before a download
+  (`data/modeldb/offer.json` `use_policy`).
 - **OpenMDW-1.1.** Distribution is allowed if a copy of the agreement and the notices of origin stay with it.

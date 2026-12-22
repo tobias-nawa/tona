@@ -238,6 +238,11 @@ coverage base="":
 cross-check steps="6": build
     {{env}} {{limited}} {{build_dir}}/tona-check {{model}} "The capital of France is" -n {{steps}}
 
+# Every mini model against the CPU reference on a GPU backend (hip, cuda or metal): top-1, deviation, widths, prefill; no model download
+[group('deep')]
+mini-gpu be *args: build
+    {{env}} {{limited}} python3 tools/backend_mini_check.py --backend {{be}} --build {{build_dir}} {{args}}
+
 # The same gates on every file and the whole git history; may be red until the clean-up is done
 [group('deep')]
 lint-all: _configure _tidy_venv

@@ -287,17 +287,19 @@ Reference architecture, random weights (12 layers, 64 experts, full vocabulary, 
 MB, loads in 0.1 s.
 
 ```sh
-python3 tools/get_model.py mini                   # work/models/mini/mini.gguf and mini-mtp.gguf; also mini-ornith, mini-bolt
+python3 tools/get_model.py mini                   # work/models/mini/mini.gguf and mini-mtp.gguf; also mini-ornith, mini-bolt,
+                                                  # mini-qwen4, mini-inkling, mini-ministral, mini-bienenelfe
 tona-hip-gen work/models/mini/mini.gguf "Write a function" -n 32 --mega --check 4
 GOLDEN_MODEL=mini scripts/golden.sh record        # references in work/golden/mini/
 GOLDEN_MODEL=mini scripts/golden.sh compare       # also GOLDEN_PLAN=cpu and GOLDEN_MODE=prefill
 GOLDEN_MODEL=mini scripts/golden-server.sh compare   # both APIs, MTP head of the mini model
 scripts/extra-slots-check.sh work/build/engine       # extra expert slots in the prefill workspace: same answers with and without
-python3 tools/mini_token_check.py compare --build work/build/cpu   # CPU token check on all three mini models, no GPU (`just test` runs it after the build)
+python3 tools/mini_token_check.py compare --build work/build/cpu   # CPU token check on all seven mini models, no GPU (`just test` runs it after the build)
+just mini-gpu hip                                 # the same models on a GPU backend against the CPU reference (hip, cuda, metal)
 ```
 
 The mini models are built from the headers in `data/mini-models/` (tokenizer, template, metadata and tensor
-directory of the real models, 1.6 to 2.3 MB each, xz, under the models' own licenses: [README](../../data/mini-models/README.md)), so no big model is needed. Building the four files takes 4 s;
+directory of the real models, 1.2 to 2.3 MB each, xz, under the models' own licenses: [README](../../data/mini-models/README.md)), so no big model is needed. Building the files takes 4 s per model;
 the same seed gives the same bytes.
 
 **Token check.** `just test` builds `tona-ref`, builds the mini models and compares the greedy token ids and the
@@ -305,9 +307,33 @@ logits of every step of two prompts (128 tokens each) with `data/mini-models/exp
 4 threads plus 28 s for a cold build. CI runs it as `mini-tokens`. The result does not depend on the thread count or on
 `-march` (tested: 1, 2, 4, 16 threads; `x86-64-v3` and `znver5`).
 
-**The `cpu` backend.** `tools/cpu_backend_check.py` runs `tona-check --backend cpu` on the same three mini models: every
+**The `cpu` backend.** `tools/cpu_backend_check.py` runs `tona-check --backend cpu` on the same mini models: every
 step's top-1 equals the reference's, and the same tokens in passes of random width, with partial commits, a save point
 and a stash round trip on two slots, give bit-identical rows. `just test` and CI (`mini-tokens`) run it.
+
+**What each mini model covers.** Every offered architecture has one, with the shapes of the real model scaled down so that
+a run of 128 tokens reaches the special parts:
+
+| Mini model | Architecture | Covered by the 128-token run |
+|---|---|---|
+| `mini` (Coder), `mini-qwen4` | `qwen4exp` | gated residuals, DeltaNet and indexer attention, PLE; Qwen4 with its merged tensors (`hc_*_down_inject`, `attn_qkv_gate`, `ssm_beta_alpha`) and Q4_K experts |
+| `mini-ornith` | `qwen35moe` | DeltaNet, gated attention, MoE, embedded MTP layer |
+| `mini-bolt` | `nemotron_h_moe` | Mamba-2, latent MoE, attention |
+| `mini-inkling` | `inkling2_loop` | 12 layers, a core of two blocks run twice (loop controllers, state per visit), local layers (window 32) and global layers, relative bias without RoPE, depth attention, fused gate and up experts, log scale from position 64 |
+| `mini-ministral` | `mistral3` | dense attention, YaRN with the Llama-4 temperature scale from position 64 |
+| `mini-bienenelfe` | `kolibri1` | window layers (32) and sparse layers, a pool layer (blocks of 4), a layer that reads the K/V of another, two dense layers, shared expert, norms after every sub-block |
+
+Not covered: the IQ1 and IQ2_XS quant types of the Inkling and Bienenelfe experts (the generator writes the nearest type
+it can, `tools/mini_model/tensors.py` `SUBSTITUTE`), vision, the drafters of Inkling (DSpark) and Qwen4 (MTP head), and
+every length beyond a few hundred positions.
+
+**The backend check.** `tools/backend_mini_check.py` (`just mini-gpu hip|cuda|metal`) runs `tona-check --backend NAME` with
+`TONA_DETERMINISTIC=1` on every mini model. The reference is the CPU oracle in f32, so no file is recorded per backend and
+the result does not depend on the KV format of a backend. One rule per backend, the same on every model: top-1 equal in
+every step, worst relative deviation of the logits at most `1e-3`, 0 rows of the widths run not bit-identical, `max |d nll|`
+of prefill against decode at most 0.01 nat (`--no-prefill` where a backend has no prefill kernels). A model that a backend
+does not support is reported as "not supported" and fails only with `--strict`. The deviation bound is two to three
+orders above the recorded runs on the mini Ornith and Bolt (`4e-6`, `7e-7`); tighten it to the first run on each backend.
 
 **End to end without a GPU.** `tools/e2e_cpu.py` builds `tona` and `tona-server` with a throw-away signing key
 (`-DTONA_E2E_PUBLIC_KEY`) and a catalog that holds the mini Ornith model (`-DTONA_E2E_MODELS`), signs a release with that

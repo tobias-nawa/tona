@@ -41,6 +41,7 @@ class Shape:
     ple_ngram: int = 3
     ple_conv: int = 4
     ple_primes: tuple[int, ...] = PLE_PRIMES  # one hash table size per head
+    fused: bool = False  # Qwen4 files merge down and inject, qkv and gate, beta and alpha into one tensor each
     name: str = "Mini model (random weights)"
     size_label: str = "mini"
 
