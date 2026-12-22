@@ -2,7 +2,7 @@
 
 Status: kernels, plans and tests are written. The split and plan code builds with nvcc 13.5.37 (the version pinned in
 `scripts/ci-linux-cuda-toolchain.sh`) for `sm_80`, `sm_86`, `sm_89` and `sm_120` without warnings; the int8 code passes the
-clang CUDA front end for `sm_89`. Nothing ran on a card. Run `scripts/cuda-kv-split-check.sh full`, then replace this plan
+clang CUDA front end for `sm_89`. Nothing ran on a card. Run `scripts/cuda-kv-split-check.sh full` (one session, steps below), then replace this plan
 block with the results, the `tools/hw_report.py` and `tools/quiet_check.py` output before and after, and add the rows to
 [BENCHMARKS.md](../../BENCHMARKS.md).
 
@@ -71,9 +71,40 @@ default in its backend (`kv_options_from_env(dev, false)`), the others stay int8
 | Always against auto | 262,144, 16 GB and 24 GB cards | auto unchanged; always frees VRAM for slots | decide the default by decode at 4K and 64K | keep auto |
 | RSS after load | forced split | grows by the cold bytes (cudaHostAlloc commits pages) | within 5% of `kv_cold_bytes` | counts against the RAM budget as is |
 
+Inkling 2 Mini and Ministral 3 use the same row and the same function (`engine/models/kv_int8.h`); their kernel tests
+(`test_cuda_ik_attn`, `test_cuda_ik_tile`, `test_cuda_ministral3_kv8`), plans (`test_inkling_*`) and R1 to R2 apply to them with
+`TONA_INKLING_KV` and `TONA_MINISTRAL_KV` as the format variable; their plans for context 262,144 are read from the server log
+(`tools/kv_session_probe.py probe`) in both formats. The device rounding of ties is a test of its own
+(`test_cuda_kv_int8`, ties and the values next to them against the host).
+
+## Session on the rented card
+
+`scripts/cuda-kv-split-check.sh full` runs everything in one session and asks nothing. Results are in `work/rental-kv`
+(`table.md`, `steps.tsv`, `logs/`, `probe/`, `quality/`, `setup.json`); a second start skips passed steps and repeats failed
+ones, a step whose earlier step failed is blocked, and a model that does not fit the free disk is skipped in the table.
+Order, cheapest first (minutes are estimates, the script prints the measured ones and the disk change per step):
+
+| Group | Steps | Minutes | Disk (GB) |
+|---|---|---|---|
+| Environment, configure | hardware report, quiet check, CMake | 2 | 1 |
+| Build | plan and kernel tests (30), engine tools (15) | 45 | 15 |
+| Plans and host tests | seven tests without GPU work | 7 | 0 |
+| Kernels | split (Ornith, Bolt, Coder), int8, state, Inkling, Ministral | 13 | 0 |
+| Mini models | `tools/backend_mini_check.py --backend cuda`: all minis, the two tie models, Bienenelfe | 10 | 1 |
+| Setup | `tona setup --dry-run --json` | 1 | 0 |
+| Ministral, Inkling | download (20 each), two plans (5 each), CPU reference (10), quality gate (25) | 130 | 21 |
+| Ornith, Bolt | the same | 130 | 45 |
+| Coder | the same, plus the drafter | 75 | 59 |
+| Setup against engine | `tools/kv_session_probe.py compare` | 1 | 0 |
+| Golden identity | whole record, split at 2K and 16K cells | 48 | 1 |
+| Speed | seven `scripts/ab.py` runs | 100 | 0 |
+
+About 9 hours and 150 GB for the whole list on a card of 16 GB; the session needs about 64 GB of host RAM for the Coder.
+`quick` stops after the setup step (about 1 hour, 15 GB). The comparison of setup and engine checks the backend name, the
+VRAM budget of the setup against the VRAM the engine uses, and that the engine plans at least the context the setup offers.
+
 Cards and host: one 16 GB card of Ada or Blackwell class (`sm_89` or `sm_120`) is the case that matters; a 24 GB card is
-needed only for always against auto. At least 64 GB of host RAM for `full`. Expected run time (estimate, not measured): `quick`
-about 30 minutes (build included), `full` about 4 hours with the three models. Windows (WDDM) limits of mapped pinned memory are not covered: run `quick` there.
+needed only for always against auto. At least 64 GB of host RAM for `full`. Expected run time (estimate, not measured): see the session table. Windows (WDDM) limits of mapped pinned memory are not covered: run `quick` there.
 
 ## Prior art
 

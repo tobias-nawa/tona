@@ -1,127 +1,282 @@
 #!/usr/bin/env bash
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-# KV cache of the CUDA models (int8 rows, VRAM part plus pinned host part): builds the CUDA engine, runs the kernel and
-# plan tests, checks that a forced split gives the tokens of the whole cache, runs the int8 quality gate and measures the
-# speed. One line per step, a summary at the end, exit 1 if a step fails.
+# One session on a rented NVIDIA card for the KV cache of the CUDA models: int8 rows and the VRAM plus pinned RAM split
+# of Ornith, Bolt and the Coder, int8 rows of Inkling 2 Mini and Ministral 3. Builds the CUDA engine, runs the plan and
+# kernel tests, the mini-model check, `tona setup --dry-run --json`, then per model the download, the plan the engine
+# makes for the real context, the check against the CPU reference and the int8 quality gate; `full` adds the golden
+# identity of the split and the speed A/B.
 # Usage: scripts/cuda-kv-split-check.sh [quick|full]   (default quick)
-#   quick  build, unit and kernel tests (split and int8), forced-split identity, RSS after load  (about 30 min)
-#   full   quick plus golden identity on the Coder, the int8 quality gate and the speed A/B on the model files (about 4 h)
-# Models for the quality gate and the speed steps: KVQ_MODELS="ornith=PATH bolt=PATH coder=PATH" (GGUF files).
-# Needs: an NVIDIA card (sm_89 or sm_120), CUDA toolkit 12.6 or newer, 64 GB host RAM or more for full, one card in the
-# machine (the GPU lock is held for the whole run). 16 GB VRAM is the case that matters; a 24 GB card adds the always
-# split against auto comparison. Do not use the machine otherwise while it runs (speed steps).
-# Measurement plan and pass criteria: research/measurements/2026-12-22-cuda-kv-split.md
+#   quick  environment, build, plan and kernel tests, mini models, setup dry run         (about 1 h, 15 GB of disk)
+#   full   quick plus every model: download, plan, CPU reference, quality gate, golden, speed (about 7 h, 150 GB)
+# Nothing asks a question. Every step writes logs/<id>.log and, when it passes, done/<id>; a second start skips the done
+# steps and runs the failed ones again, so a lost connection or a reboot costs the running step only. A step whose
+# earlier step failed is blocked, not run. A model that does not fit the free disk is skipped with a line in the table.
+# Results: one folder, KVRENT_OUT (default work/rental-kv): steps.tsv, table.md, logs/, probe/ (what the engine planned),
+# quality/ (reports and dumps), setup.json. Copy the folder back with `tar -C work -czf rental-kv.tgz rental-kv`.
+# Settings (all optional): KVRENT_OUT, KVRENT_BUILD (default work/build/cuda), KVRENT_ARCHS (default 89;120),
+# KVRENT_MODELS (default "ministral inkling ornith bolt coder"; name=PATH uses a file instead of a download),
+# KVRENT_PORT (default 8671).
+# Needs: an NVIDIA card with sm_89 or sm_120 (16 GB is the case that matters), CUDA 13.5 toolkit (the version of
+# scripts/ci-linux-cuda-toolchain.sh), 64 GB host RAM, 150 GB disk and the internet for full. The GPU lock is held for the
+# whole run. Do not use the machine otherwise while it runs (speed steps).
+# Plan, pass rules and the minutes per step: research/measurements/2026-12-22-cuda-kv-split.md
 set -uo pipefail
 # shellcheck source=/dev/null
 source "$(dirname "$0")/gpu-lock.sh"
 cd "$(dirname "$0")/.." || exit 2
 mode=${1:-quick}
 [[ $mode == quick || $mode == full ]] || { echo "usage: $0 [quick|full]"; exit 2; }
-build=${KVSPLIT_BUILD:-work/build/cuda}
-archs=${KVSPLIT_ARCHS:-89;120}
+build=${KVRENT_BUILD:-work/build/cuda}
+archs=${KVRENT_ARCHS:-89;120}
+out=${KVRENT_OUT:-work/rental-kv}
+port=${KVRENT_PORT:-8671}
+models_dir=work/models # scripts/ab.py and golden-server.sh read their model files from here
+probe=tools/kv_session_probe.py
+mkdir -p "$out"/{logs,done,probe,quality}
+touch "$out/steps.tsv"
 fail=0
-declare -a summary
 
-step() { # step <name> <command...>
-    local name=$1
-    shift
-    echo "== $name"
-    # shellcheck disable=SC2034  # read at the end
-    if "$@"; then summary+=("ok    $name"); else summary+=("FAIL  $name"); fail=1; fi
+# A rented container has no user systemd: golden-server.sh and ab.py start the server through `systemd-run --user
+# --scope -p MemoryMax=...`; the shim runs the command without the memory limit then.
+if ! systemd-run --user --scope -q true 2>/dev/null; then
+    mkdir -p "$out/shim"
+    cat >"$out/shim/systemd-run" <<'SHIM'
+#!/usr/bin/env bash
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        --user | --scope | -q) shift ;;
+        -p) shift 2 ;;
+        *) break ;;
+    esac
+done
+exec "$@"
+SHIM
+    chmod +x "$out/shim/systemd-run"
+    export PATH="$PWD/$out/shim:$PATH"
+fi
+
+free_gb() { df -BG --output=avail "$out" | tail -1 | tr -dc 0-9; }
+used_gb() { df -BG --output=used "$out" | tail -1 | tr -dc 0-9; }
+
+# step <id> <planned minutes> <planned GB> <title> <command...>; NEEDS="id id" names earlier steps that must have passed.
+step() {
+    local id=$1 est=$2 gb=$3 title=$4
+    shift 4
+    if [[ -e $out/done/$id ]]; then echo "== $id: done before"; return 0; fi
+    for n in ${NEEDS:-}; do
+        if [[ ! -e $out/done/$n ]]; then
+            echo "== $id: blocked ($n has not passed)"
+            record "$id" "$title" BLOCKED "$est" 0 "$gb" 0
+            fail=1
+            return 1
+        fi
+    done
+    echo "== $id: $title"
+    local t0 u0 rc
+    t0=$(date +%s)
+    u0=$(used_gb)
+    ( "$@" ) >"$out/logs/$id.log" 2>&1
+    rc=$?
+    local mins disk
+    mins=$(( ($(date +%s) - t0 + 30) / 60 ))
+    disk=$(( $(used_gb) - u0 ))
+    if ((rc == 0)); then
+        touch "$out/done/$id"
+        record "$id" "$title" ok "$est" "$mins" "$gb" "$disk"
+    else
+        tail -n 5 "$out/logs/$id.log"
+        record "$id" "$title" FAIL "$est" "$mins" "$gb" "$disk"
+        fail=1
+    fi
+    return "$rc"
 }
 
-python3 tools/hw_report.py || true
-python3 tools/quiet_check.py || echo "WARNING: the machine is not quiet; speed steps are not valid"
-
-step "configure" cmake -S engine -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DTONA_BACKEND_CUDA=ON \
-    "-DTONA_CUDA_ARCHS=$archs"
-step "build" cmake --build "$build" --target test_cuda_kv_plan test_cuda_plan test_cuda_kv_split test_cuda_kv_split_q4 \
-    test_cuda_kv_int8 test_cuda_kv_int8_state tona-server tona-check tona-width-nll
-step "plan tests (no GPU)" "$build/test_cuda_kv_plan"
-step "kernel identity, Ornith and Bolt (split equals whole)" "$build/test_cuda_kv_split"
-step "kernel identity, Coder" "$build/test_cuda_kv_split_q4"
-step "int8 kernels against the oracle rounding, all paths, split equals whole" "$build/test_cuda_kv_int8"
-step "int8 snapshot, restore, copy between sequences, other format refused" "$build/test_cuda_kv_int8_state"
-
-# shellcheck disable=SC2329  # called through step
-rss_after_load() { # the pinned part is committed at start: RSS must grow by about the cold bytes, no more
-    local log=work/tmp/kvsplit-rss.log
-    mkdir -p work/tmp
-    TONA_KV_SPLIT=1 TONA_KV_VRAM_GB=0.5 "$build/tona-server" --model "${KVSPLIT_MODEL:?set KVSPLIT_MODEL}" \
-        --port "${KVSPLIT_PORT:-8671}" >"$log" 2>&1 &
-    local pid=$!
-    for _ in $(seq 1 600); do grep -q "listening" "$log" && break; sleep 1; done
-    grep "KV cache" "$log"
-    grep VmRSS "/proc/$pid/status"
-    kill "$pid"
-    wait "$pid" 2>/dev/null
-    grep -q "in pinned RAM" "$log"
+# record <id> <title> <result> <planned min> <min> <planned GB> <disk GB>: one row per id, the last run wins
+record() {
+    local tmp="$out/steps.tsv.new"
+    grep -v "^$1"$'\t' "$out/steps.tsv" >"$tmp" || true
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$(free_gb)" >>"$tmp"
+    mv "$tmp" "$out/steps.tsv"
 }
-if [[ -n ${KVSPLIT_MODEL:-} ]]; then step "split reported and RSS after load" rss_after_load; fi
 
-# The int8 quality gate. Texts: code (the Python standard library corpus and the engine sources), English (docs) and
-# German (the handbook pages of bench/agent/fixtures). A runs the F16 cache, B the int8 cache (the tool sets the
-# variable before it creates B); every token teacher-forced, one line per token, evaluated by scripts/nll-compare.py
-# with the rule of docs/backends/README.md#checks item 2 on the mean of -log p of B minus A.
+skip_row() { record "$1" "$2" "SKIPPED $3" "$4" 0 "$5" 0; }
+
+# Environment, build and the tests that need no model
 # shellcheck disable=SC2329  # called through step
-build_texts() {
-    local d=work/quality/kv8
-    mkdir -p "$d"
-    cat bench/corpus/python-stdlib-3.14.txt >"$d/code.txt"
-    cat engine/server/*.cpp >>"$d/code.txt"
+env_report() {
+    python3 tools/hw_report.py
+    python3 tools/quiet_check.py || echo "WARNING: the machine is not quiet; speed steps are not valid"
+    nvidia-smi
+    nvcc --version
+    df -h "$out" "$models_dir" 2>/dev/null || df -h "$out"
+}
+# shellcheck disable=SC2329
+env_final() { python3 tools/hw_report.py; python3 tools/quiet_check.py || echo "WARNING: the machine was not quiet"; }
+step env 1 0 "hardware, quiet check, toolkit" env_report
+
+NEEDS="" step configure 1 1 "configure CUDA ($archs)" cmake -S engine -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DTONA_BACKEND_CUDA=ON "-DTONA_CUDA_ARCHS=$archs"
+tests=(test_cuda_kv_plan test_cuda_plan test_cuda_kv_split test_cuda_kv_split_q4 test_cuda_kv_int8 test_cuda_kv_int8_state
+    test_cuda_ik_attn test_cuda_ik_tile test_cuda_ministral3_kv8 test_inkling_cuda_plan test_inkling_cuda_kv_plan
+    test_inkling_plan_matrix test_kv_int8 test_kv_place_core)
+NEEDS="configure" step build_tests 30 10 "build the plan and kernel tests" cmake --build "$build" --target "${tests[@]}"
+NEEDS="configure" step build_tools 15 5 "build tona-server, tona-check, tona-width-nll, tona" \
+    cmake --build "$build" --target tona-server tona-check tona-width-nll tona
+
+for t in test_cuda_kv_plan test_cuda_plan test_inkling_cuda_plan test_inkling_cuda_kv_plan test_inkling_plan_matrix \
+    test_kv_int8 test_kv_place_core; do
+    NEEDS="build_tests" step "$t" 1 0 "plan and host test $t (no GPU work)" "$build/$t"
+done
+NEEDS="build_tests" step kernels_split 3 0 "split equals whole, Ornith and Bolt kernels" "$build/test_cuda_kv_split"
+NEEDS="build_tests" step kernels_split_q4 2 0 "split equals whole, Coder kernels" "$build/test_cuda_kv_split_q4"
+NEEDS="build_tests" step kernels_int8 3 0 "int8 kernels against the host rounding, Ornith, Bolt, Coder" "$build/test_cuda_kv_int8"
+NEEDS="build_tests" step kernels_int8_state 2 0 "int8 snapshot, restore, copy, other format refused" \
+    "$build/test_cuda_kv_int8_state"
+NEEDS="build_tests" step kernels_inkling 3 0 "Inkling int8 attention and tile kernels" bash -c \
+    "'$build/test_cuda_ik_attn' && '$build/test_cuda_ik_tile'"
+NEEDS="build_tests" step kernels_ministral 2 0 "Ministral int8 write, attention and F16 view kernels" \
+    "$build/test_cuda_ministral3_kv8"
+
+# The mini models need no download. `just mini-gpu cuda` runs this script after a build of its own; the build tree here
+# is the one of this session. Models that the backend does not support are reported as "not supported" in the log.
+# shellcheck disable=SC2329
+mini_gpu() {
+    python3 tools/backend_mini_check.py --backend cuda --build "$build" | tee "$out/quality/mini-gpu.txt"
+    grep -i "not supported" "$out/quality/mini-gpu.txt" || true
+}
+NEEDS="build_tools" step mini_gpu 10 1 "mini models on CUDA: all models, the two tie models and Bienenelfe" mini_gpu
+
+# shellcheck disable=SC2329
+setup_dry_run() { # the sandbox home keeps the real one untouched
+    local home
+    home=$(mktemp -d "$out/home.XXXXXX")
+    HOME=$home "$build/tona" setup --dry-run --json >"$out/setup.json"
+    local rc=$?
+    rm -rf "$home"
+    python3 - "$out/setup.json" <<'EOF'
+import json, sys
+j = json.load(open(sys.argv[1]))
+print("backend", j["hardware"]["backend"], "class", j["hardware"]["class"], "budget GB", j["room"]["vram_limit_gb"])
+EOF
+    return "$rc"
+}
+NEEDS="build_tools" step setup_dry_run 1 0 "tona setup --dry-run --json on this card" setup_dry_run
+
+if [[ $mode == quick ]]; then
+    echo
+    python3 "$probe" summary "$out/steps.tsv" | tee "$out/table.md"
+    exit "$fail"
+fi
+
+# Models
+# Per model: catalog id, GB of the files, the variable that selects the KV format (F16 with =f16), minutes planned for
+# download, plan probes, CPU reference and quality gate (not measured; the table shows the measured ones afterwards).
+declare -A cat=([ministral]=ministral-3-14b [inkling]=inkling-2-mini-iq3_s [ornith]=ornith-1.5-35b-a3b
+    [bolt]=nemotron-bolt-74b-a9b-24gb [coder]=coder-iq1_m)
+declare -A gbs=([ministral]=9 [inkling]=12 [ornith]=22 [bolt]=23 [coder]=59)
+declare -A kvvar=([ministral]=TONA_MINISTRAL_KV [inkling]=TONA_INKLING_KV [ornith]=TONA_KV_FORMAT [bolt]=TONA_KV_FORMAT
+    [coder]=TONA_KV_FORMAT)
+declare -A path
+
+model_file() { find "$models_dir/${cat[$1]}" -name '*.gguf' 2>/dev/null | sort | head -1; }
+
+# shellcheck disable=SC2329
+download() { python3 tools/get_model.py "${cat[$1]}" --dest "$models_dir"; }
+
+# shellcheck disable=SC2329
+build_texts() { # code: Python standard library and the engine server; English: docs; German: the handbook pages
+    local d=$out/quality
+    cat bench/corpus/python-stdlib-3.14.txt engine/server/*.cpp >"$d/code.txt"
     cat docs/*.md docs/*/*.md >"$d/english.txt"
     cat bench/agent/fixtures/handbook_pages_part*.py >"$d/german.txt"
 }
-# shellcheck disable=SC2329  # called through step
-quality_gate() { # quality_gate <name> <model file>
-    local name=$1 model=$2 d=work/quality/kv8 ok=0
+
+# shellcheck disable=SC2329
+plan_probe() { # plan_probe <model> <format>: what the engine plans for 262,144 positions with this format
+    local m=$1 f=$2
+    python3 "$probe" probe --server "$build/tona-server" --model "${path[$m]}" --name "$m" --tag "$m-$f" --port "$port" \
+        --env "${kvvar[$m]}=$f" --out "$out/probe/$m-$f.json"
+}
+
+# shellcheck disable=SC2329
+quality_gate() { # quality_gate <model>: F16 cache (A) against int8 (B), every token teacher-forced, three texts
+    local m=$1 d=$out/quality ok=0
     for t in code english german; do
-        TONA_KV_FORMAT=f16 TONA_DETERMINISTIC=1 "$build/tona-width-nll" "$model" --env TONA_KV_FORMAT=int8 --same-width \
-            -w 4 -n 10000 --ctx 10240 --seq "$d/$name-$t.seq" "$d/$t.txt" >"$d/$name-$t.dump" || ok=1
-        rm -f "$d/$name-$t.seq"
-        python3 scripts/nll-compare.py "$d/$name-$t.dump" | tee "$d/$name-$t.report" || ok=1
+        env "${kvvar[$m]}=f16" TONA_DETERMINISTIC=1 "$build/tona-width-nll" "${path[$m]}" --env "${kvvar[$m]}=int8" \
+            --same-width -w 4 -n 10000 --ctx 10240 --seq "$d/$m-$t.seq" "$d/$t.txt" >"$d/$m-$t.dump" || ok=1
+        rm -f "$d/$m-$t.seq"
+        python3 scripts/nll-compare.py "$d/$m-$t.dump" | tee "$d/$m-$t.report" || ok=1
     done
     return "$ok"
 }
-# shellcheck disable=SC2329  # called through step
-check_cpu_reference() { # tona-check against the CPU reference with the int8 cache
-    TONA_KV_FORMAT=int8 "$build/tona-check" "$2" "The quick brown fox" --backend cuda -n 32
-}
 
-if [[ $mode == full ]]; then
-    step "build the quality texts" build_texts
-    for entry in ${KVQ_MODELS:-}; do
-        step "tona-check against the CPU reference, int8, ${entry%%=*}" check_cpu_reference "${entry%%=*}" "${entry#*=}"
-        step "int8 quality gate (NLL), ${entry%%=*}" quality_gate "${entry%%=*}" "${entry#*=}"
-    done
-    # Tokens of the split cache against the whole cache: record whole (TONA_KV_SPLIT=0), compare with the split
-    # forced to 2,048 and to 16,384 cells in VRAM (the split point inside the prompts of the cases)
+# shellcheck disable=SC2329
+cpu_reference() { env "${kvvar[$1]}=int8" "$build/tona-check" "${path[$1]}" "The quick brown fox" --backend cuda -n 32; }
+
+NEEDS="" step texts 1 1 "build the quality texts" build_texts
+for entry in ${KVRENT_MODELS:-ministral inkling ornith bolt coder}; do
+    m=${entry%%=*}
+    [[ -n ${cat[$m]:-} ]] || { echo "unknown model $m"; fail=1; continue; }
+    if [[ $entry == *=* ]]; then
+        path[$m]=${entry#*=}
+    else
+        if (($(free_gb) < gbs[$m] + 25)); then
+            skip_row "dl_$m" "download $m" "(disk: $(free_gb) GB free)" 20 "${gbs[$m]}"
+            continue
+        fi
+        NEEDS="" step "dl_$m" 20 "${gbs[$m]}" "download and verify $m (${gbs[$m]} GB)" download "$m" || continue
+        path[$m]=$(model_file "$m")
+    fi
+    NEEDS="build_tools" step "plan_$m-int8" 5 0 "$m: planned context, int8 rows" plan_probe "$m" int8
+    NEEDS="build_tools" step "plan_$m-f16" 5 0 "$m: planned context, F16 rows" plan_probe "$m" f16
+    NEEDS="build_tools dl_$m" step "check_$m" 10 0 "$m: tona-check against the CPU reference, int8" cpu_reference "$m"
+    NEEDS="build_tools texts" step "nll_$m" 25 1 "$m: int8 quality gate (code, English, German)" quality_gate "$m"
+done
+
+# shellcheck disable=SC2329
+setup_compare() { python3 "$probe" compare --setup "$out/setup.json" "$out"/probe/*.json; }
+NEEDS="setup_dry_run" step setup_compare 1 0 "setup plan against the engine log" setup_compare
+
+# Tokens of the split cache against the whole cache (Coder, scripts/golden-server.sh): record whole, compare
+# with the split forced to 2,048 and 16,384 cells in VRAM. Speed: scripts/ab.py on the Coder, planned in the plan file.
+# shellcheck disable=SC2329
+golden_files() { # the Coder and its drafter where golden-server.sh and ab.py look for them
+    python3 tools/get_model.py mtp-q8_0 --dest "$models_dir"
+    mkdir -p "$models_dir/draft"
+    ln -sf "$PWD/$models_dir/mtp-q8_0/mtp-Qwen3.8-Flash-Next-Q8_0.gguf" "$models_dir/draft/"
+}
+if [[ -n ${path[coder]:-} ]]; then
     export GOLDEN_CASES=base,reuse
-    step "golden record, whole cache" env TONA_KV_SPLIT=0 scripts/golden-server.sh record "$build"
-    step "golden compare, split at 2K cells" env TONA_KV_SPLIT=1 TONA_KV_VRAM_GB=0.1 scripts/golden-server.sh compare "$build"
-    step "golden compare, split at 16K cells" env TONA_KV_SPLIT=1 TONA_KV_VRAM_GB=0.5 scripts/golden-server.sh compare "$build"
-    # Speed: fitting context (must not change), beyond the fast range (cost of the cold cells), always against auto
+    NEEDS="build_tools dl_coder" step golden_files 3 1 "the Coder drafter for the golden and speed steps" golden_files
+    NEEDS="golden_files" step golden_whole 15 1 "golden record, whole cache" env TONA_KV_SPLIT=0 \
+        scripts/golden-server.sh record "$build"
+    NEEDS="golden_whole" step golden_2k 15 0 "golden compare, split at 2K cells" env TONA_KV_SPLIT=1 TONA_KV_VRAM_GB=0.1 \
+        scripts/golden-server.sh compare "$build"
+    NEEDS="golden_whole" step golden_16k 15 0 "golden compare, split at 16K cells" env TONA_KV_SPLIT=1 TONA_KV_VRAM_GB=0.5 \
+        scripts/golden-server.sh compare "$build"
     ab_build=$(basename "$build")
+    ab() { # ab <id> <minutes> <title> <ab.py arguments...>
+        local id=$1 est=$2 title=$3
+        shift 3
+        NEEDS="golden_files" step "$id" "$est" 0 "$title" scripts/ab.py --a "$ab_build" --b "$ab_build" "$@"
+    }
     common=(--workload "short,long" --ctx "32768,262144" --max-rounds 12)
-    step "speed, auto against off at a context that fits (no slowdown)" \
-        scripts/ab.py --a "$ab_build" --b "$ab_build" --a-env TONA_KV_SPLIT=0 --b-env TONA_KV_SPLIT=auto "${common[@]}"
-    step "speed, split at 16K cells against whole cache at 64K (cost of the cold cells)" \
-        scripts/ab.py --a "$ab_build" --b "$ab_build" --a-env TONA_KV_SPLIT=0 --b-env TONA_KV_SPLIT=1 \
-        --b-env TONA_KV_VRAM_GB=0.5 --workload ctx --ctx 65536 --max-rounds 12
-    step "speed, always against auto at 262144" \
-        scripts/ab.py --a "$ab_build" --b "$ab_build" --a-env TONA_KV_SPLIT=auto --b-env TONA_KV_SPLIT=1 "${common[@]}"
-    # int8 against F16, decode, at 2K and 16K (whole cache in VRAM) and 64K (split at 16K cells), then always against auto
+    ab speed_auto_off 20 "speed, auto against off at a context that fits (no slowdown)" --a-env TONA_KV_SPLIT=0 \
+        --b-env TONA_KV_SPLIT=auto "${common[@]}"
+    ab speed_split_16k 15 "speed, split at 16K cells against the whole cache at 64K" --a-env TONA_KV_SPLIT=0 \
+        --b-env TONA_KV_SPLIT=1 --b-env TONA_KV_VRAM_GB=0.5 --workload ctx --ctx 65536 --max-rounds 12
+    ab speed_always_auto 20 "speed, always against auto at 262144" --a-env TONA_KV_SPLIT=auto --b-env TONA_KV_SPLIT=1 \
+        "${common[@]}"
     for ctx in 2048 16384 65536; do
-        step "speed, F16 against int8 at $ctx" \
-            scripts/ab.py --a "$ab_build" --b "$ab_build" --a-env TONA_KV_FORMAT=f16 --b-env TONA_KV_FORMAT=int8 \
-            --workload ctx --ctx "$ctx" --max-rounds 12
+        ab "speed_f16_int8_$ctx" 12 "speed, F16 against int8 at $ctx" --a-env TONA_KV_FORMAT=f16 \
+            --b-env TONA_KV_FORMAT=int8 --workload ctx --ctx "$ctx" --max-rounds 12
     done
-    step "speed, int8 always against auto at 65536" \
-        scripts/ab.py --a "$ab_build" --b "$ab_build" --a-env TONA_KV_SPLIT=auto --b-env TONA_KV_SPLIT=1 \
-        --workload ctx --ctx 65536 --max-rounds 12
+    ab speed_int8_split 12 "speed, int8 always against auto at 65536" --a-env TONA_KV_SPLIT=auto \
+        --b-env TONA_KV_SPLIT=1 --workload ctx --ctx 65536 --max-rounds 12
 fi
 
+NEEDS="" step env_final 1 0 "hardware and quiet check after the run" env_final
 echo
-printf '%s\n' "${summary[@]}"
+python3 "$probe" summary "$out/steps.tsv" | tee "$out/table.md"
 exit "$fail"
