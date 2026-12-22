@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "backends/cuda/lru_cache.h"
 #include "backends/cuda/prefill_scratch.h"
 #include "core/backend_types.h"
 #include "core/memory/vram_reserve.h"
@@ -54,10 +55,11 @@ inline int wddm_flush_layers(int64_t wait_ms) { return static_cast<int>(std::cla
 struct SeqLayout {
     uint32_t n_dn = 0;
     uint32_t n_attn = 0;
-    size_t dn_state_one = 0;  // bytes of one DeltaNet layer state [v_heads, S, S] f32
-    size_t dn_conv_one = 0;   // bytes of one DeltaNet layer conv window [K-1, ch] f32
-    size_t recurrent = 0;     // all DeltaNet layers (state + conv) once
-    size_t kv_half_one = 0;   // bytes of one position of K (or V) in one attention layer (F16)
+    size_t dn_state_one = 0;     // bytes of one DeltaNet layer state [v_heads, S, S] f32
+    size_t dn_conv_one = 0;      // bytes of one DeltaNet layer conv window [K-1, ch] f32
+    size_t recurrent = 0;        // all DeltaNet layers (state + conv) once
+    size_t kv_half_one = 0;      // bytes of one position of K (or V) in one attention layer (F16)
+    int64_t kv_hot = INT64_MAX;  // cells of every attention layer in VRAM, the rest in pinned RAM (kv_plan.h)
     size_t kv_row() const { return static_cast<size_t>(n_attn) * 2 * kv_half_one; }
 };
 
@@ -132,6 +134,7 @@ inline size_t cuda_startup_reserve_bytes(size_t free_vram, size_t total_vram, bo
 
 struct OffloadLimits {
     int64_t max_ctx = 4096;
+    int64_t kv_hot = INT64_MAX;  // cells of every attention layer that sit in VRAM; more than max_ctx: all of them
     int seqs = 1;
     size_t free_vram = 0;
     size_t reserve_vram = kVramReserveBytes;
@@ -157,6 +160,9 @@ struct OffloadPlan {
     size_t prefill_scratch_bytes = 0;
     size_t prefill_pool_bytes = 0;
     size_t pinned_ram_bytes = 0;
+    size_t kv_pinned_bytes = 0;  // the cold cells of the KV cache (kv_plan.h), not in pinned_ram_bytes
+    int64_t kv_hot = INT64_MAX;
+    int64_t max_ctx = 0;  // the context the plan holds: the request, less what the RAM allows (kv_plan.h)
     int slots_per_layer = 0;
     int n_expert = 0;
     int prefill_chunk = 0;
@@ -375,8 +381,11 @@ inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& 
     OffloadPlan p;
     p.n_expert = static_cast<int>(h.n_expert);
     const size_t n_seq = static_cast<size_t>(std::max(1, lim.seqs));
+    const int64_t vram_cells = std::min(lim.max_ctx, lim.kv_hot);
     const size_t state_kv =
-        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, lim.max_ctx)) * sl.kv_row());
+        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, vram_cells)) * sl.kv_row());
+    p.kv_hot = lim.kv_hot;
+    p.max_ctx = lim.max_ctx;
     size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
     if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);
     p.usable_vram_bytes = usable;
@@ -402,83 +411,6 @@ inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& 
     resolve_borrow_and_slots(wp, h, base_fixed, lim, p);
     return p;
 }
-
-// Per-layer fixed-capacity LRU slot cache mapping expert IDs [0..n_expert) to VRAM slots [0..n_slots).
-class LruCache {
-public:
-    LruCache() = default;
-    LruCache(int n_expert, int n_slots) { reset(n_expert, n_slots); }
-
-    void reset(int n_expert, int n_slots) {
-        n_expert_ = n_expert;
-        n_slots_ = std::clamp(n_slots, 0, n_expert);
-        exp_to_slot_.assign(n_expert_, -1);
-        slot_to_exp_.assign(n_slots_, -1);
-        slot_stamp_.assign(n_slots_, 0);
-        stamp_ = 0;
-        empty_count_ = 0;
-        for (int s = 0; s < n_slots_; ++s) {
-            exp_to_slot_[s] = s;
-            slot_to_exp_[s] = s;
-            slot_stamp_[s] = ++stamp_;
-        }
-    }
-
-    void invalidate_all() {
-        std::fill(exp_to_slot_.begin(), exp_to_slot_.end(), -1);
-        std::fill(slot_to_exp_.begin(), slot_to_exp_.end(), -1);
-        std::fill(slot_stamp_.begin(), slot_stamp_.end(), 0);
-        stamp_ = 0;
-        empty_count_ = n_slots_;
-    }
-
-    int lookup(int exp_id) const { return (exp_id >= 0 && exp_id < n_expert_) ? exp_to_slot_[exp_id] : -1; }
-
-    void touch_slot(int slot) {
-        if (slot >= 0 && slot < n_slots_) slot_stamp_[slot] = ++stamp_;
-    }
-
-    // Pick least-recently-used slot whose current expert is not pinned in pinned_exp[0..n_expert)
-    // and not already reserved in taken_slots[0..n_slots).
-    int pick_victim(const std::vector<uint8_t>& pinned_exp, const std::vector<uint8_t>* taken_slots = nullptr) const {
-        int best = -1;
-        uint64_t best_stamp = UINT64_MAX;
-        for (int s = 0; s < n_slots_; ++s) {
-            if (taken_slots && s < static_cast<int>(taken_slots->size()) && (*taken_slots)[s]) continue;
-            const int e = slot_to_exp_[s];
-            if (e >= 0 && e < static_cast<int>(pinned_exp.size()) && pinned_exp[e]) continue;
-            if (slot_stamp_[s] < best_stamp) {
-                best_stamp = slot_stamp_[s];
-                best = s;
-            }
-        }
-        return best;
-    }
-
-    void install(int slot, int exp_id) {
-        if (slot < 0 || slot >= n_slots_ || exp_id < 0 || exp_id >= n_expert_) return;
-        const int old = slot_to_exp_[slot];
-        if (old < 0 && empty_count_ > 0) --empty_count_;
-        if (old >= 0 && old < n_expert_) exp_to_slot_[old] = -1;
-        slot_to_exp_[slot] = exp_id;
-        exp_to_slot_[exp_id] = slot;
-        slot_stamp_[slot] = ++stamp_;
-    }
-
-    int n_expert() const { return n_expert_; }
-    int n_slots() const { return n_slots_; }
-    bool has_empty() const { return empty_count_ > 0; }
-    int slot_expert(int slot) const { return slot_to_exp_[slot]; }
-
-private:
-    int n_expert_ = 0;
-    int n_slots_ = 0;
-    int empty_count_ = 0;
-    std::vector<int> exp_to_slot_;
-    std::vector<int> slot_to_exp_;
-    std::vector<uint64_t> slot_stamp_;
-    uint64_t stamp_ = 0;
-};
 
 // Track GPU timeout aborts: two timeouts within kStallWindowSec (60 s) signal fatal stall (EXIT_GPU_STALLED).
 struct WatchdogTracker {
