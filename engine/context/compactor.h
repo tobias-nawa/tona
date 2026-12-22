@@ -5,6 +5,7 @@
 #pragma once
 
 #include <limits>
+#include <string>
 
 #include "context/ledger_guard.h"
 #include "context/rank.h"
@@ -92,11 +93,12 @@ struct Compacted {
     bool recall_changed = false;
     bool recall_pending =
         false;  // a recall change is waiting for the next batch: it would change the prompt before one is due
-    size_t prompt_tokens = 0;  // the prompt that is sent: overhead, frozen head, recall, masks, verbatim tail
-    ShapeState shape;          // session state to store after the call (ContextHook: SessionStore::set_shape)
-    size_t recall_anchor = 0;  // client index the recalled block sits before (0: right after the frozen head)
-    LadderStats ladder;        // steps of the last resort taken for this request
-    bool mask_batch = false;   // new masks were added: the sent prompt changed inside the tail (documented event)
+    size_t raw_prompt_tokens = 0;  // the prompt as the client sent it (overhead plus all messages), before any change
+    size_t prompt_tokens = 0;      // the prompt that is sent: overhead, frozen head, recall, masks, verbatim tail
+    ShapeState shape;              // session state to store after the call (ContextHook: SessionStore::set_shape)
+    size_t recall_anchor = 0;      // client index the recalled block sits before (0: right after the frozen head)
+    LadderStats ladder;            // steps of the last resort taken for this request
+    bool mask_batch = false;       // new masks were added: the sent prompt changed inside the tail (documented event)
     Thresholds thresholds;
     GuardResult guard;         // what the ledger guard found at this request (empty when the stored block was kept)
     bool guard_event = false;  // the block was computed anew at this request (a batch event)
@@ -104,6 +106,10 @@ struct Compacted {
     // a guard block): the engine rule is that this never happens; /status counts it and it must stay 0.
     bool stray_change = false;
 };
+
+// The log line of an event that changes the prompt behind the head (empty when the request had none): its kind and the
+// tokens before and after, so that a reader of the log sees what happened (/status only counts).
+std::string batch_log_line(const Compacted& c, bool client_event);
 
 Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t overhead_tokens,
                   const CompactParams& p, const TokenCounter& count);

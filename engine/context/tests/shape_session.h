@@ -207,6 +207,7 @@ struct Result {
     size_t after_fresh = 0;   // requests right after a compaction whose prompt does not extend the compaction's
     size_t recall_alone = 0;  // requests whose recalled block changed without a batch, a compaction or a client resume
     size_t recall_changes = 0;
+    size_t unlogged = 0;  // batches or compactions without a log line (batch_log_line)
     size_t stray_changes =
         0;  // requests that changed the prompt behind the head outside a batch (Compacted::stray_change)
     size_t min_batch_gap = 1000000;  // fewest requests between two batches of ours
@@ -293,6 +294,7 @@ inline void record(Result& r, const Compacted& c, const Sent& m, size_t eff, boo
     if (flags_of(c, false).batch) r.batches++;
     if (c.recall_changed) r.recall_changes++;
     if (c.stray_change) r.stray_changes++;
+    if ((c.mask_batch || c.fresh) && batch_log_line(c, false).empty()) r.unlogged++;
 }
 
 // Counts the request in `r` when the newest user message is missing or a call and its result are separated.

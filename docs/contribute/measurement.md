@@ -184,6 +184,14 @@ all four steps, done in this order and recorded in the measurement file:
 The plan's keep threshold decides only after these steps. Who reviews a change checks that a dropped gain has its drop
 record; a drop without one is sent back.
 
+## Lookback sessions
+
+The computed tokens of an agent session follow the number of steps the agent takes, so two runs with the same settings
+differ by 30% or more. Compare `scripts/lookback_excess.py` per run directory (server log plus `dump/*.json` of the
+requests): `excess` is what was computed again beyond the new client text (`excess_client` after the client's own
+compaction, `excess_engine` after our batches), and `ttft_per_req` is the seconds to the first token per request.
+Report n runs per arm.
+
 ## Scale run
 
 At least every three days and before every release, on `main`, with a plan. Recipes: all five golden checks (prefill
