@@ -49,4 +49,22 @@ std::string percent_encode(const std::string& text) {
     return out;
 }
 
+std::string text_field(const nlohmann::json& j, const char* key) {
+    if (!j.is_object()) return {};
+    const auto it = j.find(key);
+    return it != j.end() && it->is_string() ? it->get<std::string>() : std::string{};
+}
+
+bool flag_field(const nlohmann::json& j, const char* key) {
+    if (!j.is_object()) return false;
+    const auto it = j.find(key);
+    return it != j.end() && it->is_boolean() && it->get<bool>();
+}
+
+nlohmann::json array_field(const nlohmann::json& j, const char* key) {
+    if (!j.is_object()) return nlohmann::json::array();
+    const auto it = j.find(key);
+    return it != j.end() && it->is_array() ? *it : nlohmann::json::array();
+}
+
 }  // namespace tona::client

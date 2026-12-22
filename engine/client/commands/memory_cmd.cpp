@@ -60,7 +60,8 @@ MemoryAnswer call(const Ctx& c, const std::string& method, const std::string& su
 // Prints why a call failed; returns the exit code
 int failed(const Ctx& c, const MemoryAnswer& a) {
     if (!a.reached) return *c.io.err << "tona: the server does not answer (tona status)\n", kExitServerDown;
-    std::string why = a.body.is_object() ? a.body.value("reason", a.body.value("error", "")) : "";
+    std::string why = text_field(a.body, "reason");
+    if (why.empty()) why = text_field(a.body, "error");
     *c.io.err << "tona: refused (HTTP " << a.status << (why.empty() ? "" : ", " + why) << ")\n";
     return kExitFailed;
 }
@@ -70,12 +71,12 @@ int cmd_list(const Ctx& c) {
     if (!ok(a)) return failed(c, a);
     if (c.as_json) return *c.io.out << a.body.dump(2) << "\n", kExitOk;
     const json& p = a.body;
-    *c.io.out << p.value("name", "") << "  " << p.value("path", "") << "\n"
-              << "memory: " << (p.value("enabled", false) ? "on" : "off") << "\n";
-    for (const json& e : p.value("entries", json::array())) {
-        if (e.value("status", "") != "active") continue;
-        *c.io.out << e.value("id", "") << "\t" << e.value("kind", "") << "\t" << e.value("strength", "") << "\t"
-                  << e.value("date", "") << "\t" << e.value("text", "") << "\n";
+    *c.io.out << text_field(p, "name") << "  " << text_field(p, "path") << "\n"
+              << "memory: " << (flag_field(p, "enabled") ? "on" : "off") << "\n";
+    for (const json& e : array_field(p, "entries")) {
+        if (text_field(e, "status") != "active") continue;
+        *c.io.out << text_field(e, "id") << "\t" << text_field(e, "kind") << "\t" << text_field(e, "strength") << "\t"
+                  << text_field(e, "date") << "\t" << text_field(e, "text") << "\n";
     }
     footer(c);
     return kExitOk;
@@ -98,7 +99,7 @@ int cmd_add(const Ctx& c, const std::vector<std::string>& args) {
     const MemoryAnswer a = call(c, "POST", c.key + "/entries", {{"kind", args[1]}, {"text", joined(args, 2)}});
     if (!ok(a)) return failed(c, a);
     if (c.as_json) return *c.io.out << a.body.dump(2) << "\n", kExitOk;
-    *c.io.out << "saved as " << a.body.value("id", "") << "\n";
+    *c.io.out << "saved as " << text_field(a.body, "id") << "\n";
     footer(c);
     return kExitOk;
 }

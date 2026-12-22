@@ -240,6 +240,37 @@ StoreResult MemoryStore::set_enabled(uint64_t tenant, const std::string& key, bo
     return save_locked(tenant, work);
 }
 
+namespace {
+
+// The same statement is in the project already: a noted entry becomes sure when it is said again in another chat or by
+// hand. Returns true when the statement was found (and `result` says what happened to the file)
+bool merge_same_statement(MemoryProject& work, const NewEntry& e, std::string* id, bool& changed) {
+    const std::string same = lower_squeezed(e.text);
+    for (auto& old : work.entries) {
+        if (old.status == MemoryStatus::Replaced || lower_squeezed(old.text) != same) continue;
+        if (id) *id = old.id;
+        const bool again = old.strength == MemoryStrength::Noted &&
+                           (e.strength == MemoryStrength::Sure || (!e.session.empty() && e.session != old.session));
+        if (again) old.strength = MemoryStrength::Sure;
+        changed = again;
+        return true;
+    }
+    return false;
+}
+
+// A new statement on the subject of an older one of the same kind replaces it
+void supersede(MemoryProject& work, const MemoryEntry& entry) {
+    for (auto& old : work.entries) {
+        if (old.status == MemoryStatus::Active && old.kind == entry.kind &&
+            word_overlap(old.text, entry.text) >= kSameStatement) {
+            old.status = MemoryStatus::Replaced;
+            old.superseded_by = entry.id;
+        }
+    }
+}
+
+}  // namespace
+
 StoreResult MemoryStore::add(uint64_t tenant, const std::string& key, const NewEntry& in, std::string* id) {
     const std::lock_guard<std::mutex> lock(mu_);
     const MemoryProject* cur = load_locked(tenant, key);
@@ -253,17 +284,8 @@ StoreResult MemoryStore::add(uint64_t tenant, const std::string& key, const NewE
         if (!e.by_hand) return StoreResult::Erased;
         drop_hash(work, e.text);
     }
-    const std::string same = lower_squeezed(e.text);
-    for (auto& old : work.entries) {
-        if (old.status == MemoryStatus::Replaced || lower_squeezed(old.text) != same) continue;
-        if (id) *id = old.id;
-        // The same statement again, in another chat or by hand, makes a noted entry sure
-        const bool again = old.strength == MemoryStrength::Noted &&
-                           (e.strength == MemoryStrength::Sure || (!e.session.empty() && e.session != old.session));
-        if (!again) return StoreResult::Ok;
-        old.strength = MemoryStrength::Sure;
-        return save_locked(tenant, work);
-    }
+    bool changed = false;
+    if (merge_same_statement(work, e, id, changed)) return changed ? save_locked(tenant, work) : StoreResult::Ok;
     if (!make_room(work, e.strength == MemoryStrength::Noted)) return StoreResult::Full;
     MemoryEntry entry;
     entry.id = "M" + std::to_string(work.next_id++);
@@ -272,13 +294,7 @@ StoreResult MemoryStore::add(uint64_t tenant, const std::string& key, const NewE
     entry.date = today();
     entry.session = e.session;
     entry.strength = e.strength;
-    for (auto& old : work.entries) {
-        if (old.status == MemoryStatus::Active && old.kind == entry.kind &&
-            word_overlap(old.text, entry.text) >= kSameStatement) {
-            old.status = MemoryStatus::Replaced;
-            old.superseded_by = entry.id;
-        }
-    }
+    supersede(work, entry);
     work.entries.push_back(entry);
     if (const StoreResult r = save_locked(tenant, work); r != StoreResult::Ok) return r;
     if (id) *id = entry.id;
@@ -311,6 +327,33 @@ StoreResult MemoryStore::make_sure(uint64_t tenant, const std::string& key, cons
     return save_locked(tenant, work);
 }
 
+namespace {
+
+// The entry a "forget" means: the best word match, or (no words) the newest of this chat. Empty when unsure: a weak
+// match, or two that come close.
+const MemoryEntry* best_match(const MemoryProject& p, const std::string& words, const std::string& session) {
+    double best = 0.0, second = 0.0;
+    const MemoryEntry* pick = nullptr;
+    for (const auto& e : p.entries) {
+        if (e.status != MemoryStatus::Active) continue;
+        // With no words the newest entry of this chat is meant (the entries are in the order they were made)
+        const double score =
+            words.empty() ? (!session.empty() && e.session == session ? 1.0 : 0.0) : word_overlap(e.text, words);
+        if (score <= 0.0) continue;
+        if (words.empty() || score > best) {
+            second = words.empty() ? 0.0 : best;
+            best = score;
+            pick = &e;
+        } else {
+            second = std::max(second, score);
+        }
+    }
+    if (!pick || (!words.empty() && (best < kForgetMatch || best < second * kForgetMargin))) return nullptr;
+    return pick;
+}
+
+}  // namespace
+
 std::string MemoryStore::forget_best(uint64_t tenant, const std::string& key, const std::string& words,
                                      const std::string& session) {
     std::string id;
@@ -318,24 +361,8 @@ std::string MemoryStore::forget_best(uint64_t tenant, const std::string& key, co
         const std::lock_guard<std::mutex> lock(mu_);
         const MemoryProject* cur = load_locked(tenant, key);
         if (!cur || !cur->enabled) return {};
-        double best = 0.0, second = 0.0;
-        const MemoryEntry* pick = nullptr;
-        for (const auto& e : cur->entries) {
-            if (e.status != MemoryStatus::Active) continue;
-            // With no words the newest entry of this chat is meant (the entries are in the order they were made)
-            const double score =
-                words.empty() ? (!session.empty() && e.session == session ? 1.0 : 0.0) : word_overlap(e.text, words);
-            if (score <= 0.0) continue;
-            if (words.empty() || score > best) {
-                second = words.empty() ? 0.0 : best;
-                best = score;
-                pick = &e;
-            } else {
-                second = std::max(second, score);
-            }
-        }
-        // Unsure which one is meant (a weak match, or two that come close): change nothing
-        if (!pick || (!words.empty() && (best < kForgetMatch || best < second * kForgetMargin))) return {};
+        const MemoryEntry* pick = best_match(*cur, words, session);
+        if (!pick) return {};
         id = pick->id;
     }
     return erase(tenant, key, id) == StoreResult::Ok ? id : std::string{};
@@ -371,18 +398,12 @@ StoreResult MemoryStore::erase_project(uint64_t tenant, const std::string& key) 
     return StoreResult::Ok;
 }
 
-StoreResult MemoryStore::adopt(uint64_t tenant, const std::string& to, const std::string& from,
-                               const std::function<bool(const std::string&)>& folder_exists) {
-    const std::lock_guard<std::mutex> lock(mu_);
-    const MemoryProject* dst = load_locked(tenant, to);
-    const MemoryProject* src = load_locked(tenant, from);
-    if (!dst || !src || to == from) return StoreResult::NotFound;
-    if (!dst->enabled) return StoreResult::Disabled;
-    if (src->path.empty() || folder_exists(src->path)) return StoreResult::StillThere;
-    MemoryProject work = *dst;
-    const MemoryProject old = *src;
+namespace {
+
+// Copies the entries of `old` into `work` under new ids, each statement once
+void copy_entries(MemoryProject& work, const MemoryProject& old) {
     std::map<std::string, std::string> renamed;
-    std::set<std::string> have;  // an entry that exists in both projects is kept once
+    std::set<std::string> have;
     for (const auto& e : work.entries)
         if (e.status == MemoryStatus::Active) have.insert(lower_squeezed(e.text));
     for (const auto& e : old.entries) {
@@ -395,6 +416,21 @@ StoreResult MemoryStore::adopt(uint64_t tenant, const std::string& to, const std
     for (auto& e : work.entries) {
         if (const auto it = renamed.find(e.superseded_by); it != renamed.end()) e.superseded_by = it->second;
     }
+}
+
+}  // namespace
+
+StoreResult MemoryStore::adopt(uint64_t tenant, const std::string& to, const std::string& from,
+                               const std::function<bool(const std::string&)>& folder_exists) {
+    const std::lock_guard<std::mutex> lock(mu_);
+    const MemoryProject* dst = load_locked(tenant, to);
+    const MemoryProject* src = load_locked(tenant, from);
+    if (!dst || !src || to == from) return StoreResult::NotFound;
+    if (!dst->enabled) return StoreResult::Disabled;
+    if (src->path.empty() || folder_exists(src->path)) return StoreResult::StillThere;
+    MemoryProject work = *dst;
+    const MemoryProject old = *src;
+    copy_entries(work, old);
     if (work.entries.size() > kMemoryMaxEntries) return StoreResult::Full;
     if (const StoreResult r = save_locked(tenant, work); r != StoreResult::Ok) return r;
     std::error_code ec;

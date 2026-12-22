@@ -13,7 +13,7 @@
 
 namespace tona::server::tests {
 
-void test_project_memory_hook();  // test_context_memory.cpp
+void test_project_memory_hook();  // context/tests/test_context_memory.cpp
 
 namespace {
 

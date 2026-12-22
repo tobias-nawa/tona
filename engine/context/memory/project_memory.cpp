@@ -112,6 +112,42 @@ std::vector<ProjectView> ProjectMemory::projects(uint64_t tenant) const {
     return out;
 }
 
+namespace {
+
+// The agent's own summary of an earlier chat is no sentence of the user
+std::unordered_set<const Message*> summary_messages(const std::vector<Message>& msgs) {
+    std::unordered_set<const Message*> summaries;
+    for (size_t i = 0; i < msgs.size(); i++) {
+        if (const size_t span = client_summary_span(msgs, i); span > 0) {
+            for (size_t k = 0; k < span && i + k < msgs.size(); k++) summaries.insert(&msgs[i + k]);
+        }
+    }
+    return summaries;
+}
+
+}  // namespace
+
+// "Remember ..." and "forget ..." act at once; every other sentence of the user waits for the judge
+void ProjectMemory::queue_for_judge(const std::string& content, const std::vector<GateCandidate>& found,
+                                    const MemoryScope& scope, uint64_t conversation) {
+    for (const std::string& sentence : judge_sentences(content)) {
+        const bool handled = std::any_of(found.begin(), found.end(), [&](const GateCandidate& g) {
+            return (g.explicit_request || g.forget) && sentence.find(after_first_char(g.text)) != std::string::npos;
+        });
+        if (!handled) queue_.push({scope.tenant, scope.key, hex(conversation), sentence});
+    }
+}
+
+void ProjectMemory::store_candidate(const MemoryScope& scope, const GateCandidate& g, uint64_t conversation) {
+    NewEntry e;
+    e.kind = g.kind;
+    e.text = g.text;
+    e.session = hex(conversation);
+    e.strength = g.start_active ? MemoryStrength::Sure : MemoryStrength::Noted;
+    if (store_.add(scope.tenant, scope.key, e) != StoreResult::Ok) return;
+    (e.strength == MemoryStrength::Sure ? added_sure_ : added_noted_)++;
+}
+
 void ProjectMemory::scan(const std::vector<Message>& msgs, const MemoryScope& scope, uint64_t conversation) {
     std::vector<std::pair<uint64_t, const Message*>> fresh;
     {
@@ -126,40 +162,16 @@ void ProjectMemory::scan(const std::vector<Message>& msgs, const MemoryScope& sc
             if (c.scanned.insert(h).second) fresh.emplace_back(h, &msgs[i]);
         }
     }
-    // The agent's own summary of an earlier chat is no sentence of the user
-    std::unordered_set<const Message*> summaries;
-    for (size_t i = 0; i < msgs.size(); i++) {
-        if (const size_t span = client_summary_span(msgs, i); span > 0) {
-            for (size_t k = 0; k < span && i + k < msgs.size(); k++) summaries.insert(&msgs[i + k]);
-        }
-    }
+    const auto summaries = summary_messages(msgs);
     std::reverse(fresh.begin(), fresh.end());  // oldest first: a later sentence may replace an earlier one
     for (const auto& [h, m] : fresh) {
         if (summaries.contains(m)) continue;
         const std::vector<GateCandidate> found = gate_user_message(m->content);
-        if (judge_enabled_) {
-            // "Remember ..." and "forget ..." act at once; every other sentence of the user waits for the judge
-            for (const std::string& sentence : judge_sentences(m->content)) {
-                const bool handled = std::any_of(found.begin(), found.end(), [&](const GateCandidate& g) {
-                    return (g.explicit_request || g.forget) &&
-                           sentence.find(after_first_char(g.text)) != std::string::npos;
-                });
-                if (!handled) queue_.push({scope.tenant, scope.key, hex(conversation), sentence});
-            }
-        }
+        if (judge_enabled_) queue_for_judge(m->content, found, scope, conversation);
         for (const GateCandidate& g : found) {
             if (judge_enabled_ && !g.explicit_request && !g.forget) continue;
-            if (g.forget) {
-                forget(scope, g, conversation, h);
-                continue;
-            }
-            NewEntry e;
-            e.kind = g.kind;
-            e.text = g.text;
-            e.session = hex(conversation);
-            e.strength = g.start_active ? MemoryStrength::Sure : MemoryStrength::Noted;
-            if (store_.add(scope.tenant, scope.key, e) != StoreResult::Ok) continue;
-            (e.strength == MemoryStrength::Sure ? added_sure_ : added_noted_)++;
+            if (g.forget) forget(scope, g, conversation, h);
+            else store_candidate(scope, g, conversation);
         }
     }
 }

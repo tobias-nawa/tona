@@ -60,6 +60,37 @@ std::vector<const MemoryEntry*> active_entries(const MemoryProject& p, bool alwa
     return out;
 }
 
+// The words of each entry, and in how many entries each word stands
+struct PoolWords {
+    std::vector<std::set<std::string>> sets;
+    std::unordered_map<std::string, size_t> df;
+};
+
+PoolWords pool_words(const std::vector<std::string>& docs) {
+    PoolWords w;
+    w.sets.resize(docs.size());
+    for (size_t i = 0; i < docs.size(); i++) {
+        const auto t = terms(docs[i]);
+        w.sets[i] = std::set<std::string>(t.begin(), t.end());
+        for (const auto& word : w.sets[i]) w.df[word]++;
+    }
+    return w;
+}
+
+// How much of the request an entry shares: rare words in a pool of four or more count double, a word only this entry
+// has one more
+size_t match_weight(const PoolWords& w, size_t entry, const std::set<std::string>& query, size_t pool_size) {
+    size_t weight = 0;
+    for (const auto& word : query) {
+        if (!w.sets[entry].contains(word)) continue;
+        const size_t df = w.df.at(word);
+        const bool rare = static_cast<double>(df) <= kRareShare * static_cast<double>(pool_size);
+        weight += rare && pool_size >= 4 ? 2 : 1;
+        if (df == 1) weight++;
+    }
+    return weight;
+}
+
 // Entries ranked for the request; only those that share enough with it.
 std::vector<const MemoryEntry*> matching(const std::vector<const MemoryEntry*>& pool, const std::string& query) {
     std::vector<const MemoryEntry*> out;
@@ -67,27 +98,13 @@ std::vector<const MemoryEntry*> matching(const std::vector<const MemoryEntry*>& 
     std::vector<std::string> docs;
     docs.reserve(pool.size());
     for (const auto* e : pool) docs.push_back(e->text);
-    std::vector<std::set<std::string>> sets(pool.size());
-    std::unordered_map<std::string, size_t> df;
-    for (size_t i = 0; i < pool.size(); i++) {
-        const auto t = terms(docs[i]);
-        sets[i] = std::set<std::string>(t.begin(), t.end());
-        for (const auto& w : sets[i]) df[w]++;
-    }
+    const PoolWords words = pool_words(docs);
     const auto qt = terms(query);
     const std::set<std::string> q(qt.begin(), qt.end());
     const std::vector<double> rel = bm25(docs, query);
     std::vector<std::pair<double, size_t>> scored;
-    for (size_t i = 0; i < pool.size(); i++) {
-        size_t weight = 0;
-        for (const auto& w : q) {
-            if (!sets[i].contains(w)) continue;
-            const bool rare = static_cast<double>(df[w]) <= kRareShare * static_cast<double>(pool.size());
-            weight += rare && pool.size() >= 4 ? 2 : 1;
-            if (df[w] == 1) weight++;
-        }
-        if (weight >= kNeededMatchWeight && rel[i] > 0.0) scored.emplace_back(rel[i], i);
-    }
+    for (size_t i = 0; i < pool.size(); i++)
+        if (match_weight(words, i, q, pool.size()) >= kNeededMatchWeight && rel[i] > 0.0) scored.emplace_back(rel[i], i);
     std::stable_sort(scored.begin(), scored.end(), [&](const auto& a, const auto& b) {
         return a.first != b.first ? a.first > b.first : pool[a.second]->id < pool[b.second]->id;
     });

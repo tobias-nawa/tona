@@ -22,4 +22,9 @@ MemoryAnswer memory_call(int port, const std::string& api_key, const std::string
 // %XX for every byte that is not a letter, a digit or one of "-._~/": a path travels in a header this way
 std::string percent_encode(const std::string& text);
 
+// Fields of an answer that may have another shape than expected: a missing or foreign-typed one gives the fallback
+std::string text_field(const nlohmann::json& j, const char* key);
+bool flag_field(const nlohmann::json& j, const char* key);
+nlohmann::json array_field(const nlohmann::json& j, const char* key);
+
 }  // namespace tona::client

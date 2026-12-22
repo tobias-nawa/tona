@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <iterator>
 
 #include "context/secrets.h"
 
@@ -12,22 +13,19 @@ namespace tona::context {
 
 namespace {
 
+// Length and first bits of a UTF-8 sequence from its lead byte; 0 for a byte that cannot lead one
+size_t lead_length(unsigned char c, uint32_t& cp) {
+    if (c < 0x80) return cp = c, 1;
+    if ((c & 0xE0) == 0xC0) return cp = c & 0x1F, 2;
+    if ((c & 0xF0) == 0xE0) return cp = c & 0x0F, 3;
+    if ((c & 0xF8) == 0xF0) return cp = c & 0x07, 4;
+    return 0;
+}
+
 // Decodes one UTF-8 sequence at `i`; returns false for an invalid one.
 bool decode(std::string_view s, size_t& i, uint32_t& cp) {
-    const auto c = static_cast<unsigned char>(s[i]);
-    size_t len = 1;
-    if (c < 0x80) {
-        cp = c;
-    } else if ((c & 0xE0) == 0xC0) {
-        len = 2, cp = c & 0x1F;
-    } else if ((c & 0xF0) == 0xE0) {
-        len = 3, cp = c & 0x0F;
-    } else if ((c & 0xF8) == 0xF0) {
-        len = 4, cp = c & 0x07;
-    } else {
-        return false;
-    }
-    if (i + len > s.size()) return false;
+    const size_t len = lead_length(static_cast<unsigned char>(s[i]), cp);
+    if (len == 0 || i + len > s.size()) return false;
     for (size_t k = 1; k < len; k++) {
         const auto cc = static_cast<unsigned char>(s[i + k]);
         if ((cc & 0xC0) != 0x80) return false;
@@ -39,17 +37,26 @@ bool decode(std::string_view s, size_t& i, uint32_t& cp) {
     return true;
 }
 
+struct CodeRange {
+    uint32_t lo, hi;
+};
+
+// Code points that draw nothing or change how text reads
+constexpr CodeRange kHiddenRanges[] = {
+    {0x007F, 0x009F},    // delete and the C1 controls
+    {0x200B, 0x200F},    // zero-width space and joiners, direction marks
+    {0x202A, 0x202E},    // bidirectional embeddings and overrides
+    {0x2060, 0x206F},    // word joiner, invisible operators, bidirectional isolates
+    {0xFE00, 0xFE0D},    // variation selectors (FE0E and FE0F belong to emoji)
+    {0xFFF9, 0xFFFB},    // interlinear annotation
+    {0xE0000, 0xE0FFF},  // tag characters and variation selector supplement
+};
+
 bool hidden_code_point(uint32_t cp) {
     if (cp < 0x20) return cp != '\n' && cp != '\t';
-    if (cp >= 0x7F && cp <= 0x9F) return true;
     if (cp == 0x00AD || cp == 0x061C || cp == 0x180E || cp == 0xFEFF) return true;
-    if (cp >= 0x200B && cp <= 0x200F) return true;    // zero-width space and joiners, direction marks
-    if (cp >= 0x202A && cp <= 0x202E) return true;    // bidirectional embeddings and overrides
-    if (cp >= 0x2060 && cp <= 0x206F) return true;    // word joiner, invisible operators, bidirectional isolates
-    if (cp >= 0xFE00 && cp <= 0xFE0D) return true;    // variation selectors (FE0E and FE0F belong to emoji)
-    if (cp >= 0xFFF9 && cp <= 0xFFFB) return true;    // interlinear annotation
-    if (cp >= 0xE0000 && cp <= 0xE0FFF) return true;  // tag characters and variation selector supplement
-    return false;
+    return std::any_of(std::begin(kHiddenRanges), std::end(kHiddenRanges),
+                       [cp](const CodeRange& r) { return cp >= r.lo && cp <= r.hi; });
 }
 
 }  // namespace
@@ -72,24 +79,34 @@ bool has_hidden_chars(std::string_view text) {
 
 namespace {
 
+// A value of eight characters or more that has hyphens between words or a digit: a passphrase, not a plain word
+bool looks_like_secret_value(std::string_view value) {
+    const size_t hyphens = static_cast<size_t>(std::count(value.begin(), value.end(), '-'));
+    const bool digit = value.find_first_of("0123456789") != std::string_view::npos;
+    return value.size() >= 8 && (hyphens >= 2 || (digit && hyphens >= 1));
+}
+
+// The value after a secret word: past blanks, colons, equals signs, quotes and an "is" or "ist"
+std::string_view value_after(const std::string& low, size_t i) {
+    while (i < low.size() && (low[i] == ' ' || low[i] == ':' || low[i] == '=' || low[i] == '"')) i++;
+    for (const std::string_view is : {"is ", "ist "})
+        if (low.compare(i, is.size(), is) == 0) {
+            i += is.size();
+            break;
+        }
+    size_t e = i;
+    while (e < low.size() && low[e] != ' ' && low[e] != ',' && low[e] != ';') e++;
+    return std::string_view(low).substr(i, e - i);
+}
+
 // "the password is correct-horse-battery-staple": a secret word, "is" or "=", then a value that is no plain word
 bool secret_stated_in_words(std::string_view text) {
     std::string low;
     for (const char c : text) low.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
     for (const std::string_view name :
          {"password", "passwort", "passphrase", "passwd", "secret", "geheim", "token", "pin"}) {
-        for (size_t at = low.find(name); at != std::string::npos; at = low.find(name, at + 1)) {
-            size_t i = at + name.size();
-            while (i < low.size() && (low[i] == ' ' || low[i] == ':' || low[i] == '=' || low[i] == '"')) i++;
-            if (low.compare(i, 3, "is ") == 0) i += 3;
-            if (low.compare(i, 4, "ist ") == 0) i += 4;
-            size_t e = i;
-            while (e < low.size() && low[e] != ' ' && low[e] != ',' && low[e] != ';') e++;
-            const std::string_view value(low.data() + i, e - i);
-            const size_t hyphens = static_cast<size_t>(std::count(value.begin(), value.end(), '-'));
-            const bool digit = value.find_first_of("0123456789") != std::string_view::npos;
-            if (value.size() >= 8 && (hyphens >= 2 || (digit && hyphens >= 1))) return true;
-        }
+        for (size_t at = low.find(name); at != std::string::npos; at = low.find(name, at + 1))
+            if (looks_like_secret_value(value_after(low, at + name.size()))) return true;
     }
     return false;
 }

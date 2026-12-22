@@ -16,10 +16,12 @@
 // --out (default stdout): "id, mass, top, p per option in the file's order, tokens, seconds" per line, with a # header.
 //   mass is the probability the model gave to the options together, top the token it preferred (an answer outside the
 //   options shows there).
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -45,6 +47,26 @@ struct Options {
     std::string chat_suffix;
 };
 
+struct Flag {
+    enum class Kind { Switch, Text, Number };
+    const char* name;
+    Kind kind;
+    bool Options::*on = nullptr;
+    std::string Options::*text = nullptr;
+};
+
+const Flag kFlags[] = {
+    {"--bos", Flag::Kind::Switch, &Options::bos, nullptr},
+    {"--chat", Flag::Kind::Switch, &Options::chat, nullptr},
+    {"--chat-suffix", Flag::Kind::Text, nullptr, &Options::chat_suffix},
+    {"--template", Flag::Kind::Text, nullptr, &Options::tmpl},
+    {"--options", Flag::Kind::Text, nullptr, &Options::options},
+    {"--in", Flag::Kind::Text, nullptr, &Options::in},
+    {"--out", Flag::Kind::Text, nullptr, &Options::out},
+    {"--backend", Flag::Kind::Text, nullptr, &Options::backend},
+    {"--ctx", Flag::Kind::Number},
+};
+
 Options parse(int argc, char** argv) {
     if (argc < 2)
         throw std::invalid_argument("usage: tona-option-probs MODEL.gguf --template F --options F --in F [...]");
@@ -53,26 +75,15 @@ Options parse(int argc, char** argv) {
     for (int i = 2; i < argc; i++) {
         const std::string a = argv[i];
         const bool has_value = i + 1 < argc;
-        if (a == "--bos")
-            o.bos = true;
-        else if (a == "--chat")
-            o.chat = true;
-        else if (a == "--chat-suffix" && has_value)
-            o.chat_suffix = argv[++i];
-        else if (a == "--template" && has_value)
-            o.tmpl = argv[++i];
-        else if (a == "--options" && has_value)
-            o.options = argv[++i];
-        else if (a == "--in" && has_value)
-            o.in = argv[++i];
-        else if (a == "--out" && has_value)
-            o.out = argv[++i];
-        else if (a == "--backend" && has_value)
-            o.backend = argv[++i];
-        else if (a == "--ctx" && has_value)
-            o.ctx = tona::tools::parse_int64(argv[++i]);
-        else
+        const auto flag = std::find_if(std::begin(kFlags), std::end(kFlags), [&](const Flag& f) { return a == f.name; });
+        if (flag != std::end(kFlags) && flag->kind == Flag::Kind::Switch) {
+            o.*(flag->on) = true;
+        } else if (flag != std::end(kFlags) && has_value) {
+            if (flag->kind == Flag::Kind::Text) o.*(flag->text) = argv[++i];
+            else o.ctx = tona::tools::parse_int64(argv[++i]);
+        } else {
             throw std::invalid_argument("unknown argument " + a);
+        }
     }
     if (o.tmpl.empty() || o.options.empty() || o.in.empty())
         throw std::invalid_argument("--template, --options and --in are needed");
@@ -176,32 +187,19 @@ OptionList read_options(const Tokenizer& tok, const std::string& path) {
     return o;
 }
 
-int run(int argc, char** argv) {
-    const Options o = parse(argc, argv);
-    tona::backend::register_builtin();
-    const auto model = tona::load_model(o.model);
-    const Tokenizer tok(model->gguf());
-    const OptionList opts = read_options(tok, o.options);
-    std::string tmpl_text = read_file(o.tmpl);
-    if (o.chat) {
-        // The placeholders stay literal in the rendered conversation, so the shared-prefix split works as before
-        const tona::server::Message user{"user", tmpl_text, "", {}, ""};
-        tmpl_text = tona::server::render_chat(tona::server::chat_format(model->chat_family()), {user},
-                                              tona::server::json::array(), false) +
-                    o.chat_suffix;
-    }
-    const Template tpl = split_template(tmpl_text);
-    tona::backend::CreateOptions co;
-    co.max_ctx = o.ctx;
-    const auto be = tona::backend::registry::create(o.backend, *model, co);
-    tona::backend::OptionScorer scorer(*be, model->dims().vocab, opts.tokens);
-    std::vector<int32_t> prefix;
-    if (o.bos && tok.bos() >= 0) prefix.push_back(tok.bos());
-    for (const int32_t id : tok.encode(tpl.prefix, Tokenizer::Special::all)) prefix.push_back(id);
-    scorer.set_prefix(prefix);
-    std::fprintf(stderr, "backend %s, prefix %zu tokens, prefix reused: %s\n", be->info().name.c_str(), prefix.size(),
-                 scorer.reuses_prefix() ? "yes" : "no (this backend has no save point)");
+// The template text: as the file has it, or (--chat) as the content of one user message in the chat format of the model
+std::string template_text(const Options& o, const tona::ModelBase& model) {
+    std::string text = read_file(o.tmpl);
+    if (!o.chat) return text;
+    // The placeholders stay literal in the rendered conversation, so the shared-prefix split works as before
+    const tona::server::Message user{"user", text, "", {}, ""};
+    return tona::server::render_chat(tona::server::chat_format(model.chat_family()), {user},
+                                     tona::server::json::array(), false) +
+           o.chat_suffix;
+}
 
+void score_lines(const Options& o, const Tokenizer& tok, const Template& tpl, const OptionList& opts,
+                 tona::backend::OptionScorer& scorer) {
     std::ofstream file;
     if (!o.out.empty()) file.open(o.out);
     std::ostream& out = o.out.empty() ? std::cout : file;
@@ -225,6 +223,26 @@ int run(int argc, char** argv) {
         for (const double p : s.p) out << '\t' << p;
         out << '\t' << rest.size() << '\t' << sec << '\n';
     }
+}
+
+int run(int argc, char** argv) {
+    const Options o = parse(argc, argv);
+    tona::backend::register_builtin();
+    const auto model = tona::load_model(o.model);
+    const Tokenizer tok(model->gguf());
+    const OptionList opts = read_options(tok, o.options);
+    const Template tpl = split_template(template_text(o, *model));
+    tona::backend::CreateOptions co;
+    co.max_ctx = o.ctx;
+    const auto be = tona::backend::registry::create(o.backend, *model, co);
+    tona::backend::OptionScorer scorer(*be, model->dims().vocab, opts.tokens);
+    std::vector<int32_t> prefix;
+    if (o.bos && tok.bos() >= 0) prefix.push_back(tok.bos());
+    for (const int32_t id : tok.encode(tpl.prefix, Tokenizer::Special::all)) prefix.push_back(id);
+    scorer.set_prefix(prefix);
+    std::fprintf(stderr, "backend %s, prefix %zu tokens, prefix reused: %s\n", be->info().name.c_str(), prefix.size(),
+                 scorer.reuses_prefix() ? "yes" : "no (this backend has no save point)");
+    score_lines(o, tok, tpl, opts, scorer);
     return 0;
 }
 

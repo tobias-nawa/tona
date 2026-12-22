@@ -32,7 +32,7 @@ void fill_project(AgentContext& c, int port, const std::string& api_key, const s
     c.project_path = percent_encode(id.path);
     // The server lists the project from this first request on; asking it now tells the hint whether the memory is on
     const MemoryAnswer a = memory_call(port, api_key, "GET", "/tona/v1/memory/" + id.key, {}, 2);
-    c.project_memory = a.reached && a.status == 200 && a.body.is_object() && a.body.value("enabled", false);
+    c.project_memory = a.reached && a.status == 200 && flag_field(a.body, "enabled");
 }
 
 }  // namespace tona::client
