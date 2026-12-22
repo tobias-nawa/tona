@@ -18,15 +18,19 @@ What Tona reads without extra software, per platform. `-` means not supported on
   codecs and AAC to the operating system decoder (AudioToolbox, Media Foundation).
 - WebM is read for Opus audio only (mono or stereo, no lacing); recordings with a damaged end are decoded up to the
   damage.
-- AAC on Linux uses a decoder library the system already has, never one that Tona ships. The engine opens
-  `libfdk-aac.so.2` at run time from the system library folders only (never a path from the environment or the working
-  directory), declares the few functions itself, checks the library version, and passes it single access units that
-  Tona's own MP4 and ADTS readers cut out. Fedora installs `fdk-aac-free` with its audio system; on Debian and Ubuntu
-  install `libfdk-aac2`. Without the library, AAC gets one sentence that names the package and the formats that work.
-- The decoder library runs in a forked child process of the server with no_new_privs, resource limits, and a seccomp
-  filter that allows only memory management, futex, read, write, and exit. It sends decoded frames through a pipe; the
-  server checks every record. A crash in the library ends the child, not the server. If the system cannot set this up,
-  AAC is refused with one sentence.
+- AAC on Linux uses a decoder library the system already has, never one that Tona ships. Tona's own MP4 and ADTS
+  readers cut out single access units; a helper process (`tona --tona-aac-helper`, the `tona` program next to
+  `tona-server`) opens `libfdk-aac.so.2` and decodes them. The server never loads the library itself.
+- The helper is started with `posix_spawn`: a fresh process image without the server's memory, threads, GPU mappings,
+  keys, or descriptors, a clean environment, and one socket as stdin and stdout. It sets no_new_privs and resource
+  limits, opens the library from the system library folders only (never a path from the environment or the working
+  directory; folder and file must be root-owned and not writable by others), checks the library version and struct
+  layout, and then installs a seccomp filter that allows only memory management, futex, read, write, and exit. The
+  server validates every record that comes back and ends the helper at a time limit. If the helper cannot start or
+  cannot restrict itself, AAC is refused with one sentence.
+- The library: Fedora installs `fdk-aac-free` with its audio system. On Debian and Ubuntu install `libfdk-aac2` (Debian:
+  `non-free` section; Ubuntu: `universe`). Without it, AAC gets one sentence that names the package and the formats
+  that work.
 - In `tona-app`, a recording the engine refuses (AAC without the library) is decoded by the browser instead: the page
   reads it with WebCodecs in pieces (Chromium and Firefox) or `decodeAudioData` (the whole decoded file must fit, so
   long files are refused with a sentence), shows progress, can be cancelled with the close button, and uploads a 16 kHz

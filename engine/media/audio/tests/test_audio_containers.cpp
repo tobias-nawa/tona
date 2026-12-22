@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: MIT
 // Unit tests for the in-process AIFF, CAF, and ALAC-in-M4A readers: exact results against reference WAV files made
 // from the same synthetic signal, malformed and truncated inputs, size caps, and seeded byte mutation.
-#ifdef __linux__
-#include <fcntl.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#endif
-
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -19,7 +13,6 @@
 #include <string>
 #include <vector>
 
-#include "media/audio/aac_isolate.h"
 #include "media/audio/aac_system.h"
 #include "media/audio/container_decode.h"
 #include "testing/test_support.h"
@@ -212,7 +205,7 @@ void test_aac_system_library(const std::filesystem::path& dir) {
     const auto reference = decode_audio_to_pcm16k(read_file(dir, "sine_440hz.wav"), "a.wav");
     EXPECT(reference.ok());
     // Library missing: one plain sentence, no crash, nothing named that Tona does not use.
-    const AacLoadOptions none{{"/nonexistent"}, true, true};
+    const AacLoadOptions none{{"/nonexistent"}, true, true, {}};
     for (const auto& r :
          {decode_aac_mp4(m4a, kMaxDecodedSamples, none), decode_aac_adts(adts, kMaxDecodedSamples, none)}) {
         EXPECT(!r.ok() && r.error.kind == AudioErrorKind::UnsupportedFormat);
@@ -225,8 +218,8 @@ void test_aac_system_library(const std::filesystem::path& dir) {
     std::error_code ec;
     std::filesystem::copy_file("/lib64/libm.so.6", tmp.path() / "libfdk-aac.so.2", ec);
     if (!ec) {
-        EXPECT(!aac_system_available({{tmp.path().string()}, false, true}));
-        EXPECT(!aac_system_available({{tmp.path().string()}, true, true}));
+        EXPECT(!aac_system_available({{tmp.path().string()}, false, true, {}}));
+        EXPECT(!aac_system_available({{tmp.path().string()}, true, true, {}}));
     }
     // Version rules: only the AAC decoder module, 3.0 to 3.2, with a version string that matches the number.
     EXPECT(aac_version_accepted({3, 0x03020000, "3.2.0"}) && aac_version_accepted({3, 0x03000000, "3.0.0"}));
@@ -253,60 +246,7 @@ void test_aac_system_library(const std::filesystem::path& dir) {
     EXPECT(!decode_aac_adts(adts.substr(0, 5), kMaxDecodedSamples).ok());
 }
 
-#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__)
-void test_isolation() {
-    using namespace tona::audio::isolate;
-    const Emit sink = [](const int16_t*, int, int, int) { return true; };
-    // A clean child that streams two blocks.
-    int blocks = 0;
-    const auto good = run(
-        [](const Emit& emit) {
-            const int16_t pcm[8] = {1, 2, 3, 4, 5, 6, 7, 8};
-            return emit(pcm, 4, 2, 16000) && emit(pcm, 2, 2, 16000) ? 0 : 1;
-        },
-        [&](const int16_t* p, int f, int c, int r) {
-            blocks++;
-            return p[0] == 1 && f > 0 && c == 2 && r == 16000;
-        });
-    EXPECT(good == Outcome::Ok && blocks == 2);
-    // The child may not open files or sockets: the filter kills it and the parent reports damaged input.
-    EXPECT(run([](const Emit&) { return ::open("/etc/passwd", 0) >= 0 ? 0 : 1; }, sink) == Outcome::Damaged);
-    EXPECT(run([](const Emit&) { return ::socket(2, 1, 0) >= 0 ? 0 : 1; }, sink) == Outcome::Damaged);
-    // A crash and a hang end the child, not the caller.
-    EXPECT(run([](const Emit&) -> int { std::abort(); }, sink) == Outcome::Damaged);
-    Limits quick;
-    quick.wall_ms = 300;
-    EXPECT(run(
-               [](const Emit&) -> int {
-                   for (;;) {
-                   }
-               },
-               sink, quick) == Outcome::Damaged);
-    // The parent stops the stream when the sink says so.
-    EXPECT(run(
-               [](const Emit& e) {
-                   const int16_t p[2] = {0, 0};
-                   while (e(p, 1, 2, 16000)) {
-                   }
-                   return 0;
-               },
-               [](const int16_t*, int, int, int) { return false; }) == Outcome::Stopped);
-    // A block that claims more frames than allowed is refused.
-    Limits tiny;
-    tiny.max_frames_per_record = 1;
-    EXPECT(run(
-               [](const Emit& e) {
-                   const int16_t p[4] = {0, 0, 0, 0};
-                   return e(p, 2, 2, 16000) ? 0 : 1;
-               },
-               sink, tiny) == Outcome::Damaged);
-}
-#endif
-
 void test_aac_and_other_codecs_are_named(const std::filesystem::path& dir) {
-#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__)
-    test_isolation();
-#endif
     test_aac_system_library(dir);
     // An AIFC file with a codec this reader does not know is named, not guessed.
     const auto odd = decode_aiff_caf_pcm16k(aiff(signal(64), "AIFC", "ulaw", false), kMaxDecodedSamples);
@@ -369,7 +309,7 @@ void mutate_and_decode(const std::string& original, int kind, uint32_t seed) {
         for (int f = 0; f < flips; f++) m[next_rand(state) % m.size()] = static_cast<char>(next_rand(state));
         if (round % 4 == 0) m.resize(next_rand(state) % m.size());
         // Small cap: a mutated file must fail or finish fast, and never allocate beyond it.
-        const auto r = kind == 3   ? decode_aac_adts(m, 1 << 16, AacLoadOptions{{}, true, false})
+        const auto r = kind == 3   ? decode_aac_adts(m, 1 << 16, AacLoadOptions{{}, true, false, {}})
                        : kind == 2 ? decode_webm_pcm16k(m, 1 << 16)
                        : kind == 1 ? decode_aiff_caf_pcm16k(m, 1 << 16)
                                    : decode_mp4_pcm16k(m, 1 << 16);

@@ -2,17 +2,15 @@
 // SPDX-License-Identifier: MIT
 #include "media/audio/aac_isolate.h"
 
-#include <vector>
+#include "media/audio/aac_proto.h"
 
 #ifdef __linux__
+#include <dirent.h>
 #include <fcntl.h>
-#include <linux/audit.h>
-#include <linux/filter.h>
-#include <linux/seccomp.h>
 #include <poll.h>
-#include <sys/prctl.h>
-#include <sys/resource.h>
-#include <sys/syscall.h>
+#include <spawn.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -20,7 +18,7 @@
 #include <cerrno>
 #include <chrono>
 #include <csignal>
-#include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #endif
 
@@ -28,172 +26,240 @@ namespace tona::audio::isolate {
 
 #ifndef __linux__
 
-Outcome run(const std::function<int(const Emit&)>&, const Emit&, const Limits&) { return Outcome::Unavailable; }
+std::string default_helper() { return {}; }
+Outcome run(const Job&, const Emit&, const Limits&) { return Outcome::Unavailable; }
 
 #else
 
 namespace {
 
-constexpr int kExitCannotIsolate = 126;
+namespace aac = tona::audio::aac;
 
-#if defined(__x86_64__)
-constexpr uint32_t kAudit = AUDIT_ARCH_X86_64;
-#elif defined(__aarch64__)
-constexpr uint32_t kAudit = AUDIT_ARCH_AARCH64;
-#else
-constexpr uint32_t kAudit = 0;
-#endif
+constexpr size_t kInputChunk = 256U << 10;
 
-const std::vector<int>& allowed_syscalls() {
-    static const std::vector<int> list = {
-        SYS_read,
-        SYS_write,
-        SYS_close,
-        SYS_mmap,
-        SYS_munmap,
-        SYS_mremap,
-        SYS_mprotect,
-        SYS_brk,
-        SYS_madvise,
-        SYS_futex,
-        SYS_exit,
-        SYS_exit_group,
-        SYS_rt_sigreturn,
-        SYS_rt_sigprocmask,
-        SYS_clock_gettime,
-        SYS_getrandom,
-        SYS_sched_yield,
-        SYS_restart_syscall,
-        SYS_gettid,
-        SYS_getpid,
-#ifdef SYS_set_robust_list
-        SYS_set_robust_list,
+// Descriptors the helper must not inherit: everything above stderr.
+void add_close_actions(posix_spawn_file_actions_t* fa) {
+#if defined(__GLIBC__) && defined(__GLIBC_PREREQ)
+#if __GLIBC_PREREQ(2, 34)
+    posix_spawn_file_actions_addclosefrom_np(fa, 3);
+    return;
 #endif
-#ifdef SYS_rseq
-        SYS_rseq,
 #endif
-    };
-    return list;
-}
-
-bool install_seccomp() {
-    if (kAudit == 0) return false;
-    const auto& list = allowed_syscalls();
-    std::vector<sock_filter> f;
-    f.push_back(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, arch)));
-    f.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, kAudit, 1, 0));
-    f.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS));
-    f.push_back(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, nr)));
-    for (const int nr : list) {
-        f.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, static_cast<uint32_t>(nr), 0, 1));
-        f.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
+    std::vector<int> fds;
+    if (DIR* d = ::opendir("/proc/self/fd")) {
+        const int own = ::dirfd(d);
+        while (const dirent* e = ::readdir(d)) {
+            const int fd = static_cast<int>(std::strtol(e->d_name, nullptr, 10));
+            if (fd > 2 && fd != own) fds.push_back(fd);
+        }
+        ::closedir(d);
     }
-    f.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS));
-    sock_fprog prog{static_cast<unsigned short>(f.size()), f.data()};
-    return prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0 && prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog) == 0;
+    for (const int fd : fds) posix_spawn_file_actions_addclose(fa, fd);
 }
 
-bool set_limits(const Limits& l) {
-    const rlimit as{l.address_space_bytes, l.address_space_bytes};
-    const rlimit cpu{l.cpu_seconds, l.cpu_seconds};
-    const rlimit zero{0, 0};
-    return setrlimit(RLIMIT_AS, &as) == 0 && setrlimit(RLIMIT_CPU, &cpu) == 0 && setrlimit(RLIMIT_CORE, &zero) == 0 &&
-           setrlimit(RLIMIT_FSIZE, &zero) == 0 && setrlimit(RLIMIT_NPROC, &zero) == 0;
+pid_t spawn_helper(const Job& job, int child_fd) {
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_adddup2(&fa, child_fd, 0);
+    posix_spawn_file_actions_adddup2(&fa, child_fd, 1);
+    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
+    add_close_actions(&fa);
+    std::vector<std::string> args{job.helper};
+    args.insert(args.end(), job.args.begin(), job.args.end());
+    std::vector<char*> argv;
+    argv.reserve(args.size() + 1);
+    for (std::string& a : args) argv.push_back(a.data());
+    argv.push_back(nullptr);
+    char lc[] = "LC_ALL=C";
+    char* envp[] = {lc, nullptr};
+    pid_t pid = -1;
+    if (posix_spawn(&pid, job.helper.c_str(), &fa, nullptr, argv.data(), envp) != 0) pid = -1;
+    posix_spawn_file_actions_destroy(&fa);
+    return pid;
 }
 
-bool write_all(int fd, const void* p, size_t n) {
-    const auto* b = static_cast<const char*>(p);
-    while (n > 0) {
-        const ssize_t w = ::write(fd, b, n);
-        if (w < 0 && errno == EINTR) continue;
-        if (w <= 0) return false;
-        b += w;
-        n -= static_cast<size_t>(w);
+// Input side: the config, then units, as long as there is room in one chunk.
+class Feeder {
+public:
+    explicit Feeder(const Job& job) : job_(job) {
+        put32(static_cast<uint32_t>(job.asc.size()));
+        buf_ += job.asc;
     }
-    return true;
-}
+    bool pending() const { return pos_ < buf_.size(); }
+    const char* data() const { return buf_.data() + pos_; }
+    size_t size() const { return buf_.size() - pos_; }
+    void consumed(size_t n) { pos_ += n; }
+    // Refills the buffer when it is empty; false once the end marker is queued and sent.
+    void refill() {
+        if (pending() || done_) return;
+        buf_.clear();
+        pos_ = 0;
+        std::string unit;
+        while (buf_.size() < kInputChunk) {
+            if (!job_.next_unit(unit)) {
+                put32(aac::kEndOfUnits);
+                done_ = true;
+                return;
+            }
+            put32(static_cast<uint32_t>(unit.size()));
+            buf_ += unit;
+        }
+    }
 
-struct Header {
-    int32_t frames;    // 0 ends the stream
-    int32_t channels;  // at the end: the child's status
-    int32_t rate;
+private:
+    void put32(uint32_t v) { buf_.append(reinterpret_cast<const char*>(&v), sizeof v); }
+    const Job& job_;
+    std::string buf_;
+    size_t pos_ = 0;
+    bool done_ = false;
 };
 
-[[noreturn]] void child_main(int wfd, const std::function<int(const Emit&)>& child, const Limits& l) {
-    // Resource limits first, then the filter; a failure of either means nothing is decoded.
-    if (!set_limits(l) || !install_seccomp()) _exit(kExitCannotIsolate);
-    const Emit emit = [wfd](const int16_t* pcm, int frames, int channels, int rate) {
-        const Header h{frames, channels, rate};
-        return write_all(wfd, &h, sizeof h) &&
-               write_all(wfd, pcm, static_cast<size_t>(frames) * static_cast<size_t>(channels) * sizeof(int16_t));
-    };
-    const int status = child(emit);
-    const Header end{0, status, 0};
-    _exit(write_all(wfd, &end, sizeof end) ? 0 : 1);
-}
-
-enum class ReadResult { Done, Timeout, Closed };
-
-ReadResult read_exact(int fd, void* p, size_t n, std::chrono::steady_clock::time_point deadline) {
-    auto* b = static_cast<char*>(p);
-    while (n > 0) {
-        const auto left =
-            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
-        if (left.count() <= 0) return ReadResult::Timeout;
-        pollfd pf{fd, POLLIN, 0};
-        const int pr = ::poll(&pf, 1, static_cast<int>(std::min<long long>(left.count(), 1000)));
-        if (pr < 0 && errno == EINTR) continue;
-        if (pr <= 0) continue;
-        const ssize_t r = ::read(fd, b, n);
-        if (r < 0 && errno == EINTR) continue;
-        if (r <= 0) return ReadResult::Closed;
-        b += r;
-        n -= static_cast<size_t>(r);
-    }
-    return ReadResult::Done;
-}
-
-Outcome parent_read(int rfd, const Emit& on_frame, const Limits& l) {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(l.wall_ms);
-    std::vector<int16_t> buf(static_cast<size_t>(l.max_frames_per_record) * static_cast<size_t>(l.max_channels));
-    for (;;) {
-        Header h{};
-        if (read_exact(rfd, &h, sizeof h, deadline) != ReadResult::Done) return Outcome::Damaged;
-        if (h.frames == 0) return h.channels == 0 ? Outcome::Ok : Outcome::Damaged;
-        if (h.frames < 0 || h.frames > l.max_frames_per_record || h.channels < 1 || h.channels > l.max_channels) {
-            return Outcome::Damaged;
+// Output side: validates records and passes them on.
+class Reader {
+public:
+    explicit Reader(const Emit& emit) : emit_(emit) {}
+    void add(const char* p, size_t n) { buf_.append(p, n); }
+    // Handles every complete record; returns Ok while more is expected.
+    enum class State { More, Finished, Damaged, Stopped };
+    State parse(bool& status_ok) {
+        for (;;) {
+            if (buf_.size() < sizeof(aac::FrameHeader)) return State::More;
+            aac::FrameHeader h{};
+            std::memcpy(&h, buf_.data(), sizeof h);
+            if (h.frames == 0) {
+                status_ok = h.channels == 0;
+                return State::Finished;
+            }
+            if (h.frames < 0 || h.frames > aac::kMaxRecordFrames || h.channels < 1 ||
+                h.channels > aac::kMaxRecordChannels) {
+                return State::Damaged;
+            }
+            const size_t bytes = static_cast<size_t>(h.frames) * static_cast<size_t>(h.channels) * sizeof(int16_t);
+            if (buf_.size() < sizeof h + bytes) return State::More;
+            std::vector<int16_t> pcm(bytes / sizeof(int16_t));
+            std::memcpy(pcm.data(), buf_.data() + sizeof h, bytes);
+            buf_.erase(0, sizeof h + bytes);
+            if (!emit_(pcm.data(), h.frames, h.channels, h.rate)) return State::Stopped;
         }
-        const size_t n = static_cast<size_t>(h.frames) * static_cast<size_t>(h.channels);
-        if (read_exact(rfd, buf.data(), n * sizeof(int16_t), deadline) != ReadResult::Done) return Outcome::Damaged;
-        if (!on_frame(buf.data(), h.frames, h.channels, h.rate)) return Outcome::Stopped;
     }
+
+private:
+    const Emit& emit_;
+    std::string buf_;
+};
+
+struct Pump {
+    int fd;
+    Feeder feeder;
+    Reader reader;
+    std::chrono::steady_clock::time_point deadline;
+};
+
+void send_some(Pump& p) {
+    const ssize_t w = ::send(p.fd, p.feeder.data(), p.feeder.size(), MSG_NOSIGNAL | MSG_DONTWAIT);
+    if (w > 0) p.feeder.consumed(static_cast<size_t>(w));
+}
+
+// Reads what the helper sent. Returns false when the exchange is over; `result` then holds the outcome.
+bool receive_some(Pump& p, Outcome& result) {
+    char buf[1 << 16];
+    const ssize_t r = ::recv(p.fd, buf, sizeof buf, MSG_DONTWAIT);
+    if (r < 0 && (errno == EAGAIN || errno == EINTR)) return true;
+    if (r <= 0) {
+        result = Outcome::Damaged;  // the helper ended before its closing record
+        return false;
+    }
+    p.reader.add(buf, static_cast<size_t>(r));
+    bool ok = false;
+    switch (p.reader.parse(ok)) {
+        case Reader::State::More:
+            return true;
+        case Reader::State::Finished:
+            result = ok ? Outcome::Ok : Outcome::Damaged;
+            return false;
+        case Reader::State::Stopped:
+            result = Outcome::Stopped;
+            return false;
+        case Reader::State::Damaged:
+            break;
+    }
+    result = Outcome::Damaged;
+    return false;
+}
+
+// One round of poll, send, and receive. Returns false when the exchange is over.
+bool pump_once(Pump& p, Outcome& result) {
+    p.feeder.refill();
+    const auto left =
+        std::chrono::duration_cast<std::chrono::milliseconds>(p.deadline - std::chrono::steady_clock::now());
+    if (left.count() <= 0) {
+        result = Outcome::Damaged;
+        return false;
+    }
+    pollfd pf{p.fd, static_cast<short>(POLLIN | (p.feeder.pending() ? POLLOUT : 0)), 0};
+    const int pr = ::poll(&pf, 1, static_cast<int>(std::min<long long>(left.count(), 1000)));
+    if (pr < 0 && errno != EINTR) {
+        result = Outcome::Damaged;
+        return false;
+    }
+    if ((pf.revents & POLLOUT) != 0) send_some(p);
+    if ((pf.revents & (POLLIN | POLLHUP | POLLERR)) == 0) return true;
+    return receive_some(p, result);
+}
+
+Outcome exchange(int fd, const Job& job, const Emit& on_frame, const Limits& limits) {
+    Pump p{fd, Feeder(job), Reader(on_frame),
+           std::chrono::steady_clock::now() + std::chrono::milliseconds(limits.wall_ms)};
+    Outcome result = Outcome::Damaged;
+    while (pump_once(p, result)) {
+    }
+    return result;
 }
 
 }  // namespace
 
-Outcome run(const std::function<int(const Emit&)>& child, const Emit& on_frame, const Limits& limits) {
-    int fds[2];
-    if (::pipe2(fds, O_CLOEXEC) != 0) return Outcome::Unavailable;
-    const pid_t pid = ::fork();
+std::string default_helper() {
+    char buf[4096];
+    const ssize_t n = ::readlink("/proc/self/exe", buf, sizeof buf - 1);
+    if (n <= 0) return {};
+    std::string dir(buf, static_cast<size_t>(n));
+    const size_t slash = dir.rfind('/');
+    if (slash == std::string::npos) return {};
+    return dir.substr(0, slash) + "/tona";
+}
+
+bool usable_helper(const std::string& path) {
+    struct stat st{};
+    return !path.empty() && ::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && (st.st_mode & S_IXUSR) != 0 &&
+           (st.st_mode & S_IWOTH) == 0;
+}
+
+// The helper's exit status refines what the exchange saw.
+Outcome with_exit_status(Outcome out, int status) {
+    const bool exited = WIFEXITED(status);
+    if (exited && WEXITSTATUS(status) == aac::kExitLibraryMissing) return Outcome::LibraryMissing;
+    if (exited && WEXITSTATUS(status) == aac::kExitCannotIsolate) return Outcome::Unavailable;
+    if (out == Outcome::Ok && !(exited && WEXITSTATUS(status) == 0)) return Outcome::Damaged;
+    return out;
+}
+
+Outcome run(const Job& job, const Emit& on_frame, const Limits& limits) {
+    if (!usable_helper(job.helper)) return Outcome::Unavailable;
+    int sv[2];
+    if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) != 0) return Outcome::Unavailable;
+    const pid_t pid = spawn_helper(job, sv[1]);
+    ::close(sv[1]);
     if (pid < 0) {
-        ::close(fds[0]);
-        ::close(fds[1]);
+        ::close(sv[0]);
         return Outcome::Unavailable;
     }
-    if (pid == 0) {
-        ::close(fds[0]);
-        child_main(fds[1], child, limits);
-    }
-    ::close(fds[1]);
-    Outcome out = parent_read(fds[0], on_frame, limits);
-    ::close(fds[0]);
+    const Outcome out = exchange(sv[0], job, on_frame, limits);
+    ::close(sv[0]);
     if (out != Outcome::Ok) ::kill(pid, SIGKILL);
     int status = 0;
     while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
     }
-    if (WIFEXITED(status) && WEXITSTATUS(status) == kExitCannotIsolate) return Outcome::Unavailable;
-    if (out == Outcome::Ok && !(WIFEXITED(status) && WEXITSTATUS(status) == 0)) return Outcome::Damaged;
-    return out;
+    return with_exit_status(out, status);
 }
 
 #endif

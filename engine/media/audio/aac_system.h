@@ -20,8 +20,10 @@ struct AacLoadOptions {
     std::vector<std::string> dirs;
     // The system rule: the library and its folder belong to root and are not writable by others.
     bool require_root_owner = true;
-    // Decode in a sandboxed child process (Linux). Only tests turn this off, to run under sanitizers.
+    // Decode in the helper process (Linux). Only tests turn this off, to run the library under sanitizers.
     bool isolate = true;
+    // The helper program; empty means `tona` next to the running executable. Tests give their own.
+    std::string helper;
 };
 
 // A library version the decoder module accepts: module "AAC Decoder Lib", major version 3, minor 0 to 2.
@@ -32,7 +34,7 @@ struct AacLibVersion {
 };
 bool aac_version_accepted(const AacLibVersion& v);
 
-// True when a usable library was found (loads it on first use).
+// True when the helper starts and finds a usable library.
 bool aac_system_available(const AacLoadOptions& opts = {});
 
 // AAC in an MP4/M4A track, and AAC in ADTS frames. When the library is missing or unusable the error is the one plain

@@ -64,7 +64,7 @@ add_library(tona_client STATIC ${TONA_CLIENT_SOURCES})
 target_include_directories(tona_client PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(tona_client PUBLIC tona_install_core tona_update tona_watermark ${TONA_THREAD_LIB} ${TONA_NET_LIB} ${TONA_WINDOW_LIBS})
 add_executable(tona ${PROJECT_SOURCE_DIR}/apps/tona.cpp)
-target_link_libraries(tona PRIVATE tona_client tona_setup)
+target_link_libraries(tona PRIVATE tona_client tona_setup tona_aac_helper)
 tona_embed_win32_manifest(tona)
 tona_unit_test(client_update SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_update.cpp LIBS tona_client)
 tona_unit_test(agent_commands SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_agent_commands.cpp LIBS tona_client)
@@ -85,6 +85,11 @@ tona_unit_test(update_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_update_cm
 tona_unit_test(tona_main SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_tona_main.cpp LIBS tona_client ARGS
     $<TARGET_FILE:tona>)
 add_dependencies(test_tona_main tona)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # The AAC tests start `tona --tona-aac-helper` from their own folder.
+    add_dependencies(test_audio_containers tona)
+    add_dependencies(test_audio_aac_isolation tona)
+endif()
 tona_unit_test(tona_main_help SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_tona_main_help.cpp LIBS tona_client ARGS
     $<TARGET_FILE:tona>)
 add_dependencies(test_tona_main_help tona)

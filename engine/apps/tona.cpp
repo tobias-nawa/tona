@@ -22,6 +22,7 @@
 #endif
 
 #include <cstdio>
+#include <cstring>
 #include <exception>
 #include <filesystem>
 #include <iostream>
@@ -39,6 +40,8 @@
 #include "client/control.h"
 #include "client/foreground.h"
 #include "core/sys.h"
+#include "media/audio/aac_helper.h"
+#include "media/audio/aac_proto.h"
 #include "setup.h"
 
 namespace {
@@ -210,6 +213,9 @@ int run_app(int argc, char** argv) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    // The AAC helper mode (media/audio/aac_helper.h): first, before anything else is initialized.
+    if (argc >= 2 && std::strcmp(argv[1], tona::audio::aac::kHelperArg) == 0)
+        return tona::audio::aac::aac_helper_main(argc, argv);
 #ifdef _WIN32
     // Prevent DLL search-order hijacking from the current working directory.
     (void)SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);

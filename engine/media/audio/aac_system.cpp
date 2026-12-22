@@ -4,166 +4,27 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
-#include <functional>
 #include <memory>
-#include <mutex>
 
+#include "media/audio/aac_helper.h"
 #include "media/audio/aac_isolate.h"
+#include "media/audio/aac_lib.h"
+#include "media/audio/aac_proto.h"
 #include "media/audio/container_decode.h"
 #include "media/audio/mp4_demux.h"
-
-#ifdef __linux__
-#include <dlfcn.h>
-#include <sys/stat.h>
-#endif
 
 namespace tona::audio {
 
 namespace {
 
-#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
-constexpr bool kSanitizerBuild = true;
-#else
-constexpr bool kSanitizerBuild = false;
-#endif
-
-constexpr int kModuleAacDec = 3;  // FDK_AACDEC in FDK_audio.h
-constexpr size_t kMaxAccessUnit = 64U << 10;
-constexpr int kMaxConsecutiveErrors = 16;
 constexpr size_t kMaxAdtsFrames = 8U << 20;
-constexpr int kTtMp4Raw = 0;  // TRANSPORT_TYPE TT_MP4_RAW
-constexpr int kAacDecOk = 0;  // AAC_DECODER_ERROR
-constexpr int kMaxChannels = 8;
-constexpr int kMaxFrameSamples = 2048;  // per channel after SBR
-constexpr int kLibInfoSlots = 32;       // FDK_MODULE_LAST
-
-// FDK_audio.h LIB_INFO and aacdecoder_lib.h CStreamInfo (the three leading fields), as laid out by fdk-aac 2.0.x.
-struct LibInfo {
-    const char* title;
-    const char* build_date;
-    const char* build_time;
-    int module_id;
-    int version;
-    unsigned flags;
-    char version_str[32];
-};
-struct StreamInfo {
-    int sample_rate;
-    int frame_size;
-    int num_channels;
-};
-
-using OpenFn = void* (*)(int, unsigned);
-using CloseFn = void (*)(void*);
-using ConfigRawFn = int (*)(void*, unsigned char**, const unsigned*);
-using FillFn = int (*)(void*, unsigned char**, const unsigned*, unsigned*);
-using DecodeFn = int (*)(void*, int16_t*, int, unsigned);
-using InfoFn = StreamInfo* (*)(void*);
-using LibInfoFn = int (*)(LibInfo*);
-
-struct Api {
-    OpenFn open = nullptr;
-    CloseFn close = nullptr;
-    ConfigRawFn config_raw = nullptr;
-    FillFn fill = nullptr;
-    DecodeFn decode = nullptr;
-    InfoFn info = nullptr;
-};
-
-const char* const kLibName = "libfdk-aac.so.2";
-
-std::vector<std::string> system_dirs() {
-    return {"/usr/lib64", "/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib",
-            "/lib64",     "/lib/x86_64-linux-gnu",     "/lib/aarch64-linux-gnu",     "/lib"};
-}
-
-#ifdef __linux__
-
-bool trusted(const std::string& path, bool dir, bool require_root) {
-    struct stat st{};
-    if (::stat(path.c_str(), &st) != 0) return false;
-    if (dir ? !S_ISDIR(st.st_mode) : !S_ISREG(st.st_mode)) return false;
-    if ((st.st_mode & (S_IWGRP | S_IWOTH)) != 0) return false;
-    return !require_root || st.st_uid == 0;
-}
-
-template <class F>
-bool bind(void* h, const char* name, F& out) {
-    out = reinterpret_cast<F>(::dlsym(h, name));
-    return out != nullptr;
-}
-
-bool load_api(void* h, Api& api, LibInfoFn& info_fn) {
-    return bind(h, "aacDecoder_Open", api.open) && bind(h, "aacDecoder_Close", api.close) &&
-           bind(h, "aacDecoder_ConfigRaw", api.config_raw) && bind(h, "aacDecoder_Fill", api.fill) &&
-           bind(h, "aacDecoder_DecodeFrame", api.decode) && bind(h, "aacDecoder_GetStreamInfo", api.info) &&
-           bind(h, "aacDecoder_GetLibInfo", info_fn);
-}
-
-// Opens the first trusted copy in `dirs` whose symbols and version fit. Never consults the environment or the
-// working directory: every path is absolute and built from the fixed or caller-given folder list.
-bool open_library(const AacLoadOptions& opts, Api& api) {
-    const std::vector<std::string> dirs = opts.dirs.empty() ? system_dirs() : opts.dirs;
-    for (const std::string& dir : dirs) {
-        const std::string path = dir + "/" + kLibName;
-        if (!trusted(dir, true, opts.require_root_owner) || !trusted(path, false, opts.require_root_owner)) continue;
-        void* h = ::dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
-        if (h == nullptr) continue;
-        Api candidate;
-        LibInfoFn info_fn = nullptr;
-        if (!load_api(h, candidate, info_fn)) continue;
-        std::vector<LibInfo> infos(kLibInfoSlots);
-        std::memset(infos.data(), 0, infos.size() * sizeof(LibInfo));
-        if (info_fn(infos.data()) != 0) continue;
-        for (const LibInfo& i : infos) {
-            if (i.module_id != kModuleAacDec) continue;
-            AacLibVersion v{i.module_id, i.version,
-                            std::string(i.version_str, strnlen(i.version_str, sizeof(i.version_str)))};
-            if (!aac_version_accepted(v)) continue;
-            api = candidate;
-            return true;
-        }
-    }
-    return false;
-}
-
-#else
-
-bool open_library(const AacLoadOptions&, Api&) { return false; }
-
-#endif
-
-// The default library is loaded once; a call with its own folders loads fresh (tests).
-bool get_api(const AacLoadOptions& opts, Api& api) {
-    if (!opts.dirs.empty()) return open_library(opts, api);
-    static std::once_flag once;
-    static Api cached;
-    static bool ok = false;
-    std::call_once(once, [] { ok = open_library({}, cached); });
-    api = cached;
-    return ok;
-}
-
-struct Decoder {
-    const Api& api;
-    void* h = nullptr;
-    explicit Decoder(const Api& a) : api(a) { h = api.open(kTtMp4Raw, 1); }
-    Decoder(const Decoder&) = delete;
-    Decoder& operator=(const Decoder&) = delete;
-    ~Decoder() {
-        if (h != nullptr) api.close(h);
-    }
-};
 
 AudioResult<std::vector<float>> fail(AudioError e) {
     AudioResult<std::vector<float>> r;
     r.error = std::move(e);
     return r;
 }
-
-AudioResult<std::vector<float>> damaged();
 
 AudioError aac_isolation_error() {
     return {AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
@@ -174,49 +35,6 @@ AudioError aac_isolation_error() {
 AudioResult<std::vector<float>> damaged() {
     return fail({AudioErrorKind::InvalidInput, "audio_decode_failed",
                  "Could not read the AAC audio: it is damaged or uses a profile the system decoder does not support."});
-}
-
-// Receives decoded 16-bit frames; returns false to stop.
-using FrameSink = std::function<bool(const int16_t*, int frames, int channels, int rate)>;
-
-enum class LoopResult { Ok, Damaged, Stopped };
-
-bool stream_info_fits(const StreamInfo* info) {
-    return info != nullptr && info->num_channels >= 1 && info->num_channels <= kMaxChannels && info->frame_size >= 1 &&
-           info->frame_size <= kMaxFrameSamples && info->sample_rate >= kMinSampleRate &&
-           info->sample_rate <= kMaxSampleRate;
-}
-
-// One access unit through the library. Returns false when the unit could not be decoded.
-bool decode_unit(const Api& api, void* h, std::string_view au, std::vector<int16_t>& pcm) {
-    auto* buf = reinterpret_cast<unsigned char*>(const_cast<char*>(au.data()));
-    const auto size = static_cast<unsigned>(au.size());
-    unsigned valid = size;
-    return api.fill(h, &buf, &size, &valid) == kAacDecOk &&
-           api.decode(h, pcm.data(), static_cast<int>(pcm.size()), 0) == kAacDecOk;
-}
-
-LoopResult run_decoder(const Api& api, const std::vector<std::string_view>& units, const std::string& asc,
-                       const FrameSink& emit) {
-    Decoder dec(api);
-    if (dec.h == nullptr || asc.empty()) return LoopResult::Damaged;
-    auto conf = reinterpret_cast<unsigned char*>(const_cast<char*>(asc.data()));
-    const auto conf_len = static_cast<unsigned>(asc.size());
-    if (api.config_raw(dec.h, &conf, &conf_len) != kAacDecOk) return LoopResult::Damaged;
-    std::vector<int16_t> pcm(static_cast<size_t>(kMaxChannels) * kMaxFrameSamples);
-    int errors = 0;
-    for (const std::string_view au : units) {
-        if (au.empty() || au.size() > kMaxAccessUnit) continue;
-        if (!decode_unit(api, dec.h, au, pcm)) {
-            if (++errors > kMaxConsecutiveErrors) return LoopResult::Damaged;
-            continue;
-        }
-        errors = 0;
-        const StreamInfo* info = api.info(dec.h);
-        if (!stream_info_fits(info)) return LoopResult::Damaged;
-        if (!emit(pcm.data(), info->frame_size, info->num_channels, info->sample_rate)) return LoopResult::Stopped;
-    }
-    return LoopResult::Ok;
 }
 
 class Collector {
@@ -235,10 +53,10 @@ public:
         too_long_ = true;
         return false;
     }
-    AudioResult<std::vector<float>> finish(LoopResult r) {
+    AudioResult<std::vector<float>> finish(aac::Loop r) {
         AudioResult<std::vector<float>> res;
         if (too_long_ || (sink_ && !sink_->finish())) return fail(audio_too_long_error());
-        if (r != LoopResult::Ok || !sink_) return damaged();
+        if (r != aac::Loop::Ok || !sink_) return damaged();
         res.value = std::move(sink_->output());
         if (res.value.empty()) return damaged();
         return res;
@@ -252,26 +70,72 @@ private:
     std::vector<float> fl_;
 };
 
+std::vector<std::string> helper_args(const AacLoadOptions& opts, bool probe) {
+    std::vector<std::string> args{aac::kHelperArg};
+    if (probe) args.emplace_back("--probe");
+    for (const std::string& d : opts.dirs) {
+        args.emplace_back("--lib-dir");
+        args.push_back(d);
+    }
+    if (!opts.require_root_owner) args.emplace_back("--any-owner");
+    return args;
+}
+
+std::string helper_path(const AacLoadOptions& opts) {
+    return opts.helper.empty() ? isolate::default_helper() : opts.helper;
+}
+
+AudioResult<std::vector<float>> decode_in_helper(const std::vector<std::string_view>& units, const std::string& asc,
+                                                 Collector& col, const AacLoadOptions& opts) {
+    size_t next = 0;
+    isolate::Job job;
+    job.helper = helper_path(opts);
+    job.args = helper_args(opts, false);
+    job.asc = asc;
+    job.next_unit = [&](std::string& unit) {
+        if (next >= units.size()) return false;
+        unit.assign(units[next++]);
+        return true;
+    };
+    const auto out =
+        isolate::run(job, [&](const int16_t* p, int f, int c, int rate) { return col.add(p, f, c, rate); });
+    switch (out) {
+        case isolate::Outcome::LibraryMissing:
+            return fail(aac_unsupported_error());
+        case isolate::Outcome::Unavailable:
+            return fail(aac_isolation_error());
+        case isolate::Outcome::Ok:
+            return col.finish(aac::Loop::Ok);
+        case isolate::Outcome::Stopped:
+            return col.finish(aac::Loop::Stopped);
+        case isolate::Outcome::Damaged:
+            break;
+    }
+    return col.finish(aac::Loop::Damaged);
+}
+
+// In-process route: tests that run under sanitizers, and nothing else.
+AudioResult<std::vector<float>> decode_in_process(const std::vector<std::string_view>& units, const std::string& asc,
+                                                  Collector& col, const AacLoadOptions& opts) {
+    aac::Api api;
+    if (!aac::open_library(opts.dirs, opts.require_root_owner, api)) return fail(aac_unsupported_error());
+    size_t next = 0;
+    const aac::Loop r = aac::run_decoder(
+        api, asc,
+        [&](std::string& unit) {
+            if (next >= units.size()) return false;
+            unit.assign(units[next++]);
+            return true;
+        },
+        [&](const int16_t* p, int f, int c, int rate) { return col.add(p, f, c, rate); });
+    return col.finish(r);
+}
+
 AudioResult<std::vector<float>> decode_units(const std::vector<std::string_view>& units, const std::string& asc,
                                              size_t max_out, const AacLoadOptions& opts) {
-    Api api;
     if (asc.empty()) return damaged();
-    if (!get_api(opts, api)) return fail(aac_unsupported_error());
     Collector col(std::min(max_out, kMaxDecodedSamples));
-    LoopResult r = LoopResult::Damaged;
-    // Sanitizer builds map huge address ranges that the child's limits and filter would refuse; they decode in process.
-    if (opts.isolate && !kSanitizerBuild) {
-        using isolate::Outcome;
-        const auto out = isolate::run(
-            [&](const isolate::Emit& emit) { return run_decoder(api, units, asc, emit) == LoopResult::Ok ? 0 : 1; },
-            [&](const int16_t* p, int f, int c, int rate) { return col.add(p, f, c, rate); });
-        if (out == Outcome::Unavailable) return fail(aac_isolation_error());
-        r = out == Outcome::Ok ? LoopResult::Ok : (out == Outcome::Stopped ? LoopResult::Stopped : LoopResult::Damaged);
-    } else {
-        r = run_decoder(api, units, asc,
-                        [&](const int16_t* p, int f, int c, int rate) { return col.add(p, f, c, rate); });
-    }
-    return col.finish(r);
+    return opts.isolate ? decode_in_helper(units, asc, col, opts) : decode_in_process(units, asc, col, opts);
 }
 
 // Variable-length descriptor size: 1 to 4 bytes of 7 bits, high bit set while more follow.
@@ -288,20 +152,18 @@ bool desc_size(std::string_view d, size_t& pos, size_t& size) {
 
 }  // namespace
 
-bool aac_version_accepted(const AacLibVersion& v) {
-    if (v.module_id != kModuleAacDec) return false;
-    const int major = (v.version >> 24) & 0xFF;
-    const int minor = (v.version >> 16) & 0xFF;
-    const int patch = (v.version >> 8) & 0xFF;
-    char want[32];
-    std::snprintf(want, sizeof(want), "%d.%d.%d", major, minor, patch);
-    // The version string proves the struct layout was read correctly; both must agree.
-    return v.version_str == want && major == 3 && minor <= 2;
-}
-
 bool aac_system_available(const AacLoadOptions& opts) {
-    Api api;
-    return get_api(opts, api);
+    if (!opts.isolate) {
+        aac::Api api;
+        return aac::open_library(opts.dirs, opts.require_root_owner, api);
+    }
+    isolate::Job job;
+    job.helper = helper_path(opts);
+    job.args = helper_args(opts, true);
+    job.asc = std::string("\x12\x10", 2);
+    job.next_unit = [](std::string&) { return false; };
+    const auto out = isolate::run(job, [](const int16_t*, int, int, int) { return true; });
+    return out != isolate::Outcome::LibraryMissing && out != isolate::Outcome::Unavailable;
 }
 
 std::string asc_from_adts(const unsigned char* h) {
