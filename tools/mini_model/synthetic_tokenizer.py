@@ -46,12 +46,34 @@ def vocabulary(n: int, specials: set[int]) -> tuple[list[str], list[int]]:
     return tokens, [CONTROL if i in specials else NORMAL for i in range(n)]
 
 
-def replace_tokenizer(kvs: list[gguf_io.KV]) -> list[gguf_io.KV]:
+def move_specials(kvs: list[gguf_io.KV], n: int, unpadded: int | None) -> list[gguf_io.KV]:
+    """The key-values for a vocabulary of n tokens: the special tokens move to its end, the size keys follow."""
+    n_tok = unpadded or n  # the token list has the unpadded size; the output matrix has the padded one
+    ids = sorted({int.from_bytes(kv.raw[:4], "little") for kv in kvs if kv.key.endswith("_token_id") and kv.vtype == 4})
+    high = [i for i in ids if i >= 256]
+    moved = {i: i if i < 256 else n_tok - len(high) + high.index(i) for i in ids}
+    sizes = {"vocab_size": n, "vocab_size_unpadded": unpadded or n}
+    out = []
+    for kv in kvs:
+        if kv.key.endswith("_token_id") and kv.vtype == 4:
+            kv = gguf_io.KV(kv.key, kv.vtype, kv.elem, struct.pack("<I", moved[int.from_bytes(kv.raw[:4], "little")]))
+        elif kv.vtype == 4 and kv.key.rsplit(".", 1)[-1] in sizes:
+            kv = gguf_io.KV(kv.key, kv.vtype, kv.elem, struct.pack("<I", sizes[kv.key.rsplit(".", 1)[-1]]))
+        out.append(kv)
+    return out
+
+
+def replace_tokenizer(
+    kvs: list[gguf_io.KV], n_vocab: int | None = None, unpadded: int | None = None
+) -> list[gguf_io.KV]:
     """The key-values with the vocabulary, token types, merges and chat template replaced by synthetic ones."""
     keys = {kv.key: kv for kv in kvs}
     if "tokenizer.ggml.tokens" not in keys:  # a source without a vocabulary has nothing to replace
         return kvs
-    n = struct.unpack_from("<Q", keys["tokenizer.ggml.tokens"].raw, 4)[0]
+    if n_vocab:  # a small vocabulary for a test model; the ids and sizes of the source no longer fit
+        kvs = move_specials(kvs, n_vocab, unpadded)
+        keys = {kv.key: kv for kv in kvs}
+    n = (unpadded or n_vocab) or struct.unpack_from("<Q", keys["tokenizer.ggml.tokens"].raw, 4)[0]
     tokens, types = vocabulary(n, special_ids(keys))
     new = {
         "tokenizer.ggml.tokens": gguf_io.KV(

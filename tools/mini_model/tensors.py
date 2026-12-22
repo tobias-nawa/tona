@@ -98,7 +98,7 @@ def qsa(b: Builder, s: Shape, p: str, layer: int) -> None:
     b.add(p + "attn_q_norm.weight", [hd], ("norm",), layer)
     b.add(p + "attn_k_norm.weight", [hd], ("norm",), layer)
     b.add(p + "indexer.q_proj.weight", [d, s.idx_heads * s.idx_dim], ("g", GAIN["proj_in"]), layer)
-    b.add(p + "indexer.k_proj.weight", [d, s.idx_dim], ("g", GAIN["proj_in"]), layer)
+    b.add(p + "indexer.k_proj.weight", [d, s.idx_dim], ("s", 0.0) if s.idx_zero else ("g", GAIN["proj_in"]), layer)
     b.add(p + "indexer.q_norm.weight", [s.idx_dim], ("norm",), layer)
     b.add(p + "indexer.k_norm.weight", [s.idx_dim], ("norm",), layer)
 

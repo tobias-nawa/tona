@@ -243,7 +243,7 @@ cross-check steps="6": build
 mini-gpu be *args: build
     {{env}} {{limited}} python3 tools/backend_mini_check.py --backend {{be}} --build {{build_dir}} {{args}}
 
-# Our CPU reference against llama.cpp on the F32 mini models (data/mini-models/expected/llama.json); a difference is a finding
+# Our CPU reference against llama.cpp on the F32 mini models (data/mini-models/expected/llama.json); `just test` runs it too; a difference is a finding
 [group('deep')]
 llama-reference *args: build
     {{env}} {{limited}} python3 tools/llama_reference.py compare --build {{build_dir}} {{args}}
@@ -315,6 +315,7 @@ _mini-check:
     scripts/build-lock.sh work/build/cpu cmake --build work/build/cpu --target tona-ref tona-check
     OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} python3 tools/mini_token_check.py compare --tokens-only --build work/build/cpu
     python3 tools/cpu_backend_check.py --build work/build/cpu
+    OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} python3 tools/llama_reference.py compare --build work/build/cpu
 
 # Installer build and tests (CI job `installer`; no toolchain)
 [private]

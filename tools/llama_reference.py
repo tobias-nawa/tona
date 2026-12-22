@@ -22,10 +22,10 @@ from the shape of each mini model. Standard library only.
 
 import argparse
 import array
-import dataclasses
 import json
 import math
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -37,7 +37,21 @@ import make_mini_model
 import mini_token_check
 
 EXPECTED = os.path.join(make_mini_model.DATA, "expected", "llama.json")
-IDS = {"seed": 7, "count": 176, "low": 1000, "high": 30000}  # 176 > 8 + 128 + 16: the sparse layers select
+IDS = {
+    "seed": 7,
+    "count": 176,
+    "low": 16,
+    "high": 400,
+}  # ids of ordinary tokens; 176 > 8 + 16 * 4: the sparse layers select
+# model id -> seed of the weights; left out: the seed of the token check (see MIN_GAP).
+SEEDS: dict[str, int] = {"coder": 34, "qwen4": 55}
+# The Coder and Qwen4 choose experts from a router and blocks from an indexer. Another engine agrees only if no choice
+# is decided by a rounding: the weights are the seeds (of 100) whose smallest margin over the 176 steps and every
+# layer is largest, 4.3e-4 and 5.8e-4 relative to the largest logit or score. The F32 rounding of one score is
+# 2^-24 * sqrt(768) = 1.7e-6, so MIN_GAP is 230 times that; a changed generator or sequence that closes the gap fails.
+MIN_GAP = 4e-4
+SELECTING = {"coder", "qwen4"}
+MARGINS = re.compile(r"margins router (\S+) index (\S+)")
 LAST = 24
 TOP = 5
 U = 2.0**-24
@@ -48,11 +62,9 @@ TOL_FACTOR = 8
 # `blk.9.attn_k.weight` of the layer that shares the K/V of layer 4): no outside reference exists for it
 UNPROVEN = {"kolibri": "llama.cpp b12828 cannot load the dense layers and the shared K/V layer"}
 SHAPE = {
-    "coder": (12 * 10 + 2, 768), "qwen4": (12 * 10 + 2, 768), "ornith": (8 * 10 + 2, 512), "bolt": (8 * 8 + 2, 512),
-    "inkling": (18 * 10 + 2, 512), "ministral": (6 * 7 + 2, 512), "kolibri": (10 * 10 + 2, 768),
+    "coder": (4 * 10 + 2, 768), "qwen4": (4 * 10 + 2, 768), "ornith": (4 * 10 + 2, 512), "bolt": (8 * 8 + 2, 512),
+    "inkling": (18 * 10 + 2, 512), "ministral": (3 * 7 + 2, 512), "kolibri": (10 * 10 + 2, 768),
 }  # fmt: skip
-FOLDER = {"coder": "mini", "ornith": "mini-ornith", "bolt": "mini-bolt", "qwen4": "mini-qwen4",
-          "inkling": "mini-inkling", "ministral": "mini-ministral", "kolibri": "mini-bienenelfe"}  # fmt: skip
 
 
 def tolerance(model_id: str) -> float:
@@ -91,36 +103,35 @@ def top_k(row: array.array, k: int) -> list[tuple[int, float]]:
     return best
 
 
-# The two QSA models (Coder, Qwen4) with the block selection of the indexer off: llama.cpp and our reference choose
-# differently between blocks whose scores are exactly equal (ReLU scores of 0, a tie at 0 in the mini shape), and
-# with 176 positions the selection of 16 blocks begins at position 68. See docs/contribute/testing.md.
-NO_SELECTION = {"coder", "qwen4"}
-TOP_K_OFF = 1024
-
-
 def f32_model(model_id: str, models: str) -> str:
+    """The compact F32 test model of one architecture (a few tens of MB, written in well under a second)."""
     header = os.path.join(make_mini_model.DATA, model_id + ".header.gguf.xz")
-    out = os.path.join(models, FOLDER[model_id] + "-f32")
-    if model_id in NO_SELECTION:
-        path = os.path.join(out, FOLDER[model_id] + "-f32-nosel.gguf")
-        if not mini_token_check.up_to_date(path, header):
-            os.makedirs(out, exist_ok=True)
-            base = make_mini_model.QWEN4_SHAPE if model_id == "qwen4" else make_mini_model.shapes.Shape()
-            shape = dataclasses.replace(base, idx_top_k=TOP_K_OFF)
-            make_mini_model.write_model(path, header, False, shape, mini_token_check.SEED, True)
-        return path
-    path = os.path.join(out, FOLDER[model_id] + "-f32.gguf")
+    path = os.path.join(models, "mini-compact", model_id + ".gguf")
     if not mini_token_check.up_to_date(path, header):
-        make_mini_model.build_from_header(header, out, mini_token_check.SEED, True)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        make_mini_model.write_compact(model_id, header, path, SEEDS.get(model_id, mini_token_check.SEED))
     return path
 
 
-def run_tona(build: str, model: str, ids_file: str, out: str) -> None:
+def run_tona(build: str, model: str, ids_file: str, out: str, margins: bool = False) -> str:
+    """Runs the CPU reference on the ids; returns its stderr (the margins, if asked)."""
     exe = os.path.join(build, "tona-ref.exe" if os.name == "nt" else "tona-ref")
-    cmd = [exe, model, "-", "--ids", ids_file, "--last", str(LAST), "--logits-out", out]
+    cmd = [exe, model, "-", "--ids", ids_file, "--last", str(LAST), "--logits-out", out] + (
+        ["--margins"] if margins else []
+    )
     r = subprocess.run(cmd, capture_output=True, env=dict(os.environ, TONA_DETERMINISTIC="1"), check=False)
     if r.returncode:
         raise SystemExit(f"tona-ref failed ({r.returncode}) on {model}:\n{r.stderr.decode(errors='replace')[-1500:]}")
+    return r.stderr.decode(errors="replace")
+
+
+def gap_findings(model_id: str, text: str) -> list[str]:
+    """The choices of the router and the indexer must not be decided by a rounding (see MIN_GAP)."""
+    m = MARGINS.search(text)
+    if not m:
+        return [f"{model_id}: tona-ref printed no margins"]
+    return [f"{model_id}: smallest {what} margin {float(v):.2e} < {MIN_GAP:.0e}"
+            for what, v in (("router", m[1]), ("indexer", m[2])) if float(v) < MIN_GAP]  # fmt: skip
 
 
 def llama_copy(model: str) -> str:
@@ -188,16 +199,40 @@ def record(a, ids: list[str], ids_file: str, out: str) -> int:
     return 0
 
 
+PREFIX_IDS = 64  # past the 32-key window of the mini, so that the window layers drop keys
+
+
+def prefix_check(a, ids_file: str, out: str) -> bool:
+    """Bienenelfe: no engine loads it, so the part the publisher describes (the layers before the first sparse layer) is
+    compared with tools/reference_impls/kolibri1.py, a double-precision implementation that shares no code with ours."""
+    short = os.path.join(os.path.dirname(ids_file), "kolibri-ids.txt")
+    with open(ids_file) as f, open(short, "w") as g:
+        g.write(" ".join(f.read().split()[:PREFIX_IDS]))
+    model = f32_model("kolibri", a.models)
+    residuals = out + ".residuals"
+    exe = os.path.join(a.build, "tona-ref.exe" if os.name == "nt" else "tona-ref")
+    cmd = [exe, model, "-", "--ids", short, "--last", str(LAST), "--logits-out", out, "--residuals-out", residuals]
+    subprocess.run(cmd, capture_output=True, env=dict(os.environ, TONA_DETERMINISTIC="1"), check=True)
+    ref = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reference_impls", "kolibri1.py")
+    r = subprocess.run(
+        [sys.executable, ref, model, short, residuals, "--last", str(LAST)], capture_output=True, text=True, check=False
+    )
+    print("kolibri: " + r.stdout.strip().splitlines()[-1] + " (the sparse layers and the logits stay unproven)")
+    return r.returncode == 0
+
+
 def compare(a, ids: list[str], ids_file: str, out: str) -> int:
     with open(EXPECTED) as f:
         expected = json.load(f)
     bad = 0
     for model_id in ids:
         if model_id in UNPROVEN:
-            print(f"{model_id}: unproven ({UNPROVEN[model_id]})")
+            print(f"{model_id}: unproven by llama.cpp ({UNPROVEN[model_id]})")
+            bad += not prefix_check(a, ids_file, out) if model_id == "kolibri" else 0
             continue
-        run_tona(a.build, f32_model(model_id, a.models), ids_file, out)
+        text = run_tona(a.build, f32_model(model_id, a.models), ids_file, out, model_id in SELECTING)
         found, worst = judge(model_id, expected["models"][model_id], read_dump(out))
+        found += gap_findings(model_id, text) if model_id in SELECTING else []
         state = "FAILED" if found else "ok"
         print(f"{model_id}: {state} (worst relative deviation {worst:.2e}, tolerance {tolerance(model_id):.2e})")
         for line in found[:5]:

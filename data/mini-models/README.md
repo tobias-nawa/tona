@@ -34,3 +34,6 @@ texts are copied unchanged from the publisher's repository.
   tokenizer of every one is our own (`tools/mini_model/synthetic_tokenizer.py`, byte tokens and placeholders) because the publisher's use policy
   is not a license we can redistribute under.
 - **OpenMDW-1.1.** Distribution is allowed if a copy of the agreement and the notices of origin stay with it.
+
+The two tie models `coder-ties` and `qwen4-ties` have no header of their own: they are built from the Coder and Qwen4 headers with
+all indexer keys set to zero, so every block of the indexer scores exactly 0 (`tools/make_mini_model.py`, `TIES`).

@@ -3,15 +3,17 @@
 """The mini models of every architecture in the offer: the generators cover every tensor role of the committed header,
 the recorded references name every mini model, and the backend check parses what tona-check prints."""
 
+import dataclasses
 import json
 import re
+import struct
 from pathlib import Path
 
 import backend_mini_check
 import make_mini_model
 import mini_token_check
 import pytest
-from mini_model import headers, inkling2, kolibri1, ministral3, tensors
+from mini_model import gguf_io, headers, inkling2, kolibri1, ministral3, tensors
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "data" / "mini-models"
@@ -53,7 +55,8 @@ def test_unwritable_quant_types_are_replaced_in_the_role_list():
 def test_every_mini_model_has_a_header_and_a_recorded_reference():
     want = json.loads((DATA / "expected" / "cpu.json").read_text())["models"]
     for model_id in mini_token_check.MODELS:
-        assert (DATA / f"{model_id}.header.gguf.xz").exists(), model_id
+        base = make_mini_model.TIES[model_id][0] if model_id in make_mini_model.TIES else model_id
+        assert (DATA / f"{base}.header.gguf.xz").exists(), model_id
         assert model_id in want, f"{model_id}: record again (python3 tools/mini_token_check.py record)"
         assert len(want[model_id]["runs"]) == len(mini_token_check.PROMPTS)
 
@@ -135,3 +138,60 @@ def test_no_header_carries_a_vocabulary_of_a_publisher(name):
     assert b"<tona_" in by_key["tokenizer.ggml.tokens"].raw
     assert by_key["tokenizer.chat_template"].raw.endswith(b"{% endfor %}")
     assert (DATA / name).stat().st_size < 200_000
+
+
+@pytest.mark.parametrize("model_id", sorted(make_mini_model.COMPACT))
+def test_compact_models_are_small_and_their_vocabulary_matches(model_id, tmp_path):
+    path = tmp_path / "m.gguf"
+    make_mini_model.write_compact(model_id, str(DATA / f"{model_id}.header.gguf.xz"), str(path), SEED)
+    assert path.stat().st_size < 64 * 1024 * 1024
+    kvs, _ = gguf_io.read_header(str(path))
+    by_key = {kv.key: kv for kv in kvs}
+    n_tokens = struct.unpack_from("<Q", by_key["tokenizer.ggml.tokens"].raw, 4)[0]
+    sizes = [int.from_bytes(kv.raw[:4], "little") for k, kv in by_key.items() if k.endswith(".vocab_size")]
+    unpadded = [int.from_bytes(kv.raw[:4], "little") for k, kv in by_key.items() if k.endswith("vocab_size_unpadded")]
+    # the token list is the unpadded vocabulary; llama.cpp refuses a list of another size
+    assert n_tokens == (unpadded or sizes or [make_mini_model.COMPACT_VOCAB])[0] and all(s >= n_tokens for s in sizes)
+    for k, kv in by_key.items():
+        if k.endswith("_token_id") and kv.vtype == 4:
+            assert int.from_bytes(kv.raw[:4], "little") < n_tokens, k
+    assert make_mini_model.VOCAB is None  # the switch is reset after writing
+
+
+def test_tie_models_have_zero_indexer_keys_and_nothing_else_zero():
+    for model_id, (base, shape) in make_mini_model.TIES.items():
+        _, src = headers.load_header(str(DATA / f"{base}.header.gguf.xz"))
+        out = tensors.target_tensors(dataclasses.replace(shape, idx_zero=True), tensors.role_types(src), SEED)
+        keys = [t for t in out if "indexer.k_proj" in t.name]
+        assert keys and not any(any(bytes(t.make())) for t in keys), model_id
+        queries = [t for t in out if "indexer.q_proj" in t.name]
+        assert queries and all(any(bytes(t.make())) for t in queries), model_id
+
+
+def test_llama_reference_margins_and_the_seeds_that_give_them():
+    import llama_reference as lr
+
+    assert {"coder", "qwen4"} == lr.SELECTING and set(lr.SEEDS) == lr.SELECTING
+    # 230 times the F32 rounding of one score of 768 terms
+    assert lr.MIN_GAP > 200 * 2**-24 * 768**0.5
+    assert lr.gap_findings("coder", "margins router 4.4e-04 index 4.3e-04") == []
+    assert len(lr.gap_findings("coder", "margins router 1e-05 index 0")) == 2
+    assert lr.gap_findings("coder", "nothing")
+
+
+def test_ties_models_differ_from_their_base_only_in_the_indexer_keys():
+    for model_id, (base, _) in make_mini_model.TIES.items():
+        assert base in mini_token_check.MODELS and mini_token_check.MODELS[model_id][0] == "mini-ties"
+
+
+def test_count_index_ties_reads_a_trace(tmp_path):
+    import count_index_ties
+
+    def record(pos, name, values):
+        raw = name.encode()
+        return struct.pack("<II", pos, len(raw)) + raw + struct.pack(f"<I{len(values)}f", len(values), *values)
+
+    path = tmp_path / "t.bin"
+    path.write_bytes(record(7, "index_gap-1", [0.0]) + record(7, "index_gap-2", [0.25]) + record(7, "l_out-1", [1.0]))
+    assert [(p, n, list(v)) for p, n, v in count_index_ties.records(str(path))][1] == (7, "index_gap-2", [0.25])
+    assert count_index_ties.main([str(path)]) == 0

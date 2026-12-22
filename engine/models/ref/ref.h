@@ -26,7 +26,8 @@ struct Trace {
     // want_moe is set: the data a draft-side helper is distilled from
     bool want_moe = false;
     std::vector<std::vector<float>> moe_x, moe_routed, moe_shared;
-    std::vector<float> router_gap;  // per layer (Coder, Qwen4): logit k minus logit k + 1 of the chosen experts
+    std::vector<float> router_gap;  // per layer (Coder, Qwen4): logit k minus logit k + 1 of the chosen experts,
+                                    // relative to the largest
     // Named intermediate tensors ("l_out-<slot>", llama.cpp's cb names), filled only if want_named is set: the data of
     // the block-wise comparison against another engine (Inkling oracle)
     // The visits of a step in execution order as the oracle ran them (Inkling): the check of the shared schedule

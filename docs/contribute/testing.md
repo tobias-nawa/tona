@@ -294,7 +294,7 @@ GOLDEN_MODEL=mini scripts/golden.sh record        # references in work/golden/mi
 GOLDEN_MODEL=mini scripts/golden.sh compare       # also GOLDEN_PLAN=cpu and GOLDEN_MODE=prefill
 GOLDEN_MODEL=mini scripts/golden-server.sh compare   # both APIs, MTP head of the mini model
 scripts/extra-slots-check.sh work/build/engine       # extra expert slots in the prefill workspace: same answers with and without
-python3 tools/mini_token_check.py compare --build work/build/cpu   # CPU token check on all seven mini models, no GPU (`just test` runs it after the build)
+python3 tools/mini_token_check.py compare --build work/build/cpu   # CPU token check on all nine mini models, no GPU (`just test` runs it after the build; the seven models and the two tie models)
 just mini-gpu hip                                 # the same models on a GPU backend against the CPU reference (hip, cuda, metal)
 ```
 
@@ -336,20 +336,22 @@ does not support is reported as "not supported" and fails only with `--strict`. 
 orders above the recorded runs on the mini Ornith and Bolt (`4e-6`, `7e-7`); tighten it to the first run on each backend.
 
 **Against an implementation outside this repository.** The tokens in `expected/cpu.json` come from our own CPU run, so
-they catch a change but not an error present from the start. `tools/llama_reference.py` (`just llama-reference`) runs
-the F32 variant of each mini model (`make_mini_model.py --f32`) on 176 fixed token ids, teacher-forced, in our CPU oracle
-(`tona-ref --ids IDS --last 24 --logits-out OUT`) and compares the five largest logits of the last 24 positions with
-`expected/llama.json`, recorded once with llama.cpp b12828 on the CPU (`tools/llama_logits_dump.cpp --kv-f32 --no-flash
---mode cpu`, GPUs hidden). The tolerance is `8 * 2^-24 * sqrt(N * K)` of the largest logit (N sequential matrix
-products, K the longest dot product), from the FP32 rounding of dot products; it is not widened to pass. Never edit
-`llama.json` to make a difference go away: a difference is a finding about our reference or about llama.cpp, to be
-localized with `tona-logits-dump --trace` against `llama-logits-dump --trace` and `tools/trace_compare.py` (the Coder and
-Qwen4 oracles also trace `ffn_out-L`, `experts-L`, `router_gap-L` and `index_gap-L`; llama.cpp traces
-`ffn_moe_topk-L` and `ffn_moe_logits-L`).
+they catch a change but not an error present from the start. `tools/llama_reference.py` (`just llama-reference`, also part
+of `just test`, about 9 s) writes a compact F32 variant of each mini model (`make_mini_model.write_compact`: 512 tokens
+in the vocabulary, 3 to 4 layers or fewer experts, 11 to 51 MB, written in under a second), runs it on 176 fixed token
+ids, teacher-forced, in our CPU oracle (`tona-ref --ids IDS --last 24 --logits-out OUT`) and compares the five largest
+logits of the last 24 positions with `expected/llama.json`, recorded once with llama.cpp b12828 on the CPU
+(`tools/llama_logits_dump.cpp --kv-f32 --no-flash --mode cpu`, GPUs hidden; build it with `scripts/build-llama-logits-dump.sh`).
+The tolerance is `8 * 2^-24 * sqrt(N * K)` of the largest logit (N sequential matrix products, K
+the longest dot product), from the FP32 rounding of dot products; it is not widened to pass. Never edit `llama.json` to
+make a difference go away: a difference is a finding about our reference or about llama.cpp, to be localized with
+`tona-logits-dump --trace` against `llama-logits-dump --trace` and `tools/trace_compare.py` (the Coder and Qwen4 oracles
+also trace `ffn_out-L`, `experts-L`, `router_gap-L` and `index_gap-L`; llama.cpp traces `ffn_moe_topk-L` and
+`ffn_moe_logits-L`).
 
-Measured on the F32 minis, worst relative deviation of the top logits against the tolerance: Coder 8.8e-7 (1.5e-4),
-Qwen4 8.0e-7 (1.5e-4), Ornith 3.6e-6 (9.8e-5), Bolt 2.6e-7 (8.8e-5), Inkling 8.0e-8 (1.5e-4), Ministral 1.6e-6 (7.2e-5).
-Two causes of earlier, larger differences are fixed in the recipe and stay documented here:
+Measured on the compact F32 minis, worst relative deviation of the top logits against the tolerance: Coder 5.0e-7
+(8.6e-5), Qwen4 4.9e-7 (8.6e-5), Ornith 2.2e-6 (7.0e-5), Bolt 4.0e-7 (8.8e-5), Inkling 1.7e-6 (1.5e-4), Ministral
+2.5e-6 (5.2e-5). Causes of earlier, larger differences are fixed in the recipe and stay documented here:
 
 - llama.cpp's fused attention kernel rounds the queries to F16 on the CPU: about 1e-3 of the logits on Ministral, and
   the cause of the flips of near-tied expert choices that showed as large differences on Inkling. `--no-flash` removes
@@ -357,14 +359,31 @@ Two causes of earlier, larger differences are fixed in the recipe and stay docum
   from the YaRN and Llama 4 descriptions, no shared code) is 5e-7 for our CPU reference and 1.1e-6 for llama.cpp without
   the fused kernel, 6e-4 with it.
 - Coder and Qwen4 choose the blocks of the indexer from ReLU scores. Blocks with a score of exactly 0 tie, and the two
-  engines break the tie differently (ours takes the lower block index; llama.cpp's `top_k` is unordered). With 176
-  positions and a selection of 16 blocks the choice begins at position 68, and every deviation above 1e-2 on those two
-  models started at a position and layer with an index gap of exactly 0. The reference therefore runs both models with
-  the selection off (`idx_top_k` 1024); the tie-break itself is not covered by an outside check.
+  engines break the tie differently (ours takes the lower block index; llama.cpp's `top_k` is unordered). Every deviation
+  above 1e-2 on the old full-size minis started at a position and layer with an index gap of exactly 0. The comparison
+  now keeps the selection on and uses weights without ties: seeds 34 (Coder) and 55 (Qwen4), the best of 100 by the
+  smallest margin over all 176 steps and every layer. The smallest margin of the router and of the indexer is at least
+  4.3e-4 relative to the largest logit or score, 230 times the F32 rounding of one score (`2^-24 * sqrt(768)`), and
+  `tona-ref --margins` prints it on every run; the comparison fails below `MIN_GAP` = 4e-4.
 
-The check is not part of `just test`: it needs the F32 minis (about 4.7 GB under `work/models/`, generated in about 3
-minutes), and llama.cpp only to record. The Bienenelfe mini is unproven by it: llama.cpp b12828 does not load its dense
-leading layers and its shared K/V layer, and no independent double-precision implementation of it exists yet.
+**The tie rule.** Which blocks win when scores are equal is not defined by any publisher: the Qwen4 serving code (vLLM
+`qsa_indexer`, FlashInfer top-k) has no tie handling, the Bienenelfe serving code says "ties at the boundary go to the
+lowest indices". Tona's rule on every platform is: the lower block index first. HIP (`prefill_topk.hip`, `topk_dev.h`),
+CUDA (`k_qsa_topk_blocks`) and Metal (`idx_select`, `idx_top_r`) keep it by reading; only HIP has a kernel test of ties.
+The mini models `coder-ties` and `qwen4-ties` pin it end to end: the indexer keys are all zero, so every block scores
+exactly 0 and every selection beyond the first 16 blocks (position 68) is a tie. `just test` records their tokens on the
+CPU (changing the rule changes them), and `just mini-gpu hip|cuda|metal` runs them like every other mini model against the
+f32 CPU oracle. They cover a context start (all blocks selected, no tie decision), the middle, and the end of a 217
+position run (about 54 blocks, 16 selected).
+
+**Bienenelfe.** llama.cpp b12828 does not load the mini (dense leading layers and the shared K/V layer). The part the
+publisher describes is compared with `tools/reference_impls/kolibri1.py`: embedding, the four window layers before the
+first sparse one (grouped-query attention over a 32-key window, q and k RMSNorm, NeoX rotary pairs, sandwich norms), the
+two dense layers, the sigmoid router with selection bias and the ungated shared expert, in double precision from the
+descriptions, no shared code. The residual after each of those layers matches ours to 2.9e-7 (tolerance 7.0e-5) over 64
+positions. Unproven, because the descriptions do not define them: how the pooled keys of the indexer are formed (mean
+before or after the K normalization), the first stage of the selection for contexts shorter than the pool, the softmax
+scale of the sparse layers, and with them the sparse layers, the layers that read another layer's K/V, and the logits.
 
 **End to end without a GPU.** `tools/e2e_cpu.py` builds `tona` and `tona-server` with a throw-away signing key
 (`-DTONA_E2E_PUBLIC_KEY`) and a catalog that holds the mini Ornith model (`-DTONA_E2E_MODELS`), signs a release with that

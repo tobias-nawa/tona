@@ -252,12 +252,12 @@ std::vector<float> Qwen4ExpOracle::moe(uint32_t l, const std::vector<float>& x, 
 
 namespace {
 
-// The margin of the choice: the k-th and (k+1)-th largest router logits, for the check that a rounding of that size
-// cannot change the choice
+// The margin of the choice: the k-th minus the (k+1)-th largest router logit, relative to the largest, for the check
+// that a rounding of that size cannot change the choice
 void note_router_gap(std::vector<float> sorted, size_t k, Trace& trace) {
     if (k == 0 || k >= sorted.size()) return;
     std::partial_sort(sorted.begin(), sorted.begin() + (std::ptrdiff_t)(k + 1), sorted.end(), std::greater<float>());
-    trace.router_gap.push_back(sorted[k - 1] - sorted[k]);
+    trace.router_gap.push_back((sorted[k - 1] - sorted[k]) / std::max(std::fabs(sorted[0]), 1e-30f));
 }
 
 }  // namespace

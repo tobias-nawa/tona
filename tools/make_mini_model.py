@@ -74,9 +74,16 @@ def build_kvs(source: list[gguf_io.KV], values: dict) -> list[gguf_io.KV]:
     return out
 
 
+# (tokens, padded size or None) while a compact test model is written: the vocabulary then has that many tokens
+VOCAB: tuple[int, int | None] | None = None
+
+
 def read_source(source: str) -> tuple[list[gguf_io.KV], list[gguf_io.SourceTensor]]:
     if source.endswith(headers.SUFFIX):
-        return headers.load_header(source)
+        kvs, src_tensors = headers.load_header(source)
+        if VOCAB:
+            kvs = synthetic_tokenizer.replace_tokenizer(kvs, VOCAB[0], VOCAB[1])
+        return kvs, src_tensors
     kvs, src_tensors = gguf_io.read_header(source)
     if "-00001-of-0000" in source:  # split model: the PLE table lives in the later parts
         n = int(source.rsplit("-of-0000", 1)[1].split(".", maxsplit=1)[0])
@@ -189,6 +196,55 @@ def build_from_header(path: str, out: str | None, seed: int, f32: bool) -> int:
         mtp = os.path.join(os.path.dirname(path), "coder-mtp" + headers.SUFFIX)
         write_coder(out, path, mtp, seed)
     return 0
+
+
+# model id -> (header id, shape): the Coder and Qwen4 with zero indexer keys. Every block scores exactly 0, so every
+# selection is a tie and the answer shows which blocks a backend keeps (the lowest indexes, as the CPU reference)
+TIES = {"coder-ties": ("coder", shapes.Shape()), "qwen4-ties": ("qwen4", QWEN4_SHAPE)}
+
+
+def write_ties(model_id: str, header_dir: str, path: str, seed: int, f32: bool = False) -> None:
+    base, shape = TIES[model_id]
+    write_model(path, os.path.join(header_dir, base + headers.SUFFIX), False,
+                dataclasses.replace(shape, idx_zero=True), seed, f32)  # fmt: skip
+
+
+COMPACT_VOCAB = 512
+
+# Test models of a few MB for the comparison with another engine: a vocabulary of 512 tokens, fewer layers, experts and
+# heads. Per model id: the writer, the base shape and the fields that change.
+_QSA = dict(n_layer=4, n_expert=16, n_used=4, expert_ff=64, shexp_ff=64, idx_top_k=16)  # 4 blocks of 4 cells
+COMPACT = {
+    "coder": ("model", shapes.Shape, _QSA),
+    "qwen4": ("model", lambda: QWEN4_SHAPE, _QSA),
+    "ornith": ("ornith", qwen35moe.Shape, dict(n_layer=4, n_head=4, n_expert=16, n_used=4, expert_ff=64, shexp_ff=64)),
+    "bolt": ("bolt", nemotron_h.Shape, dict(experts=(8, 6, 10), used=(2, 2, 3), expert_ff=(64, 128, 64), shexp_ff=128)),
+    "ministral": ("simple", ministral3.Shape, dict(n_layer=3)),
+    "inkling": ("simple", inkling2.Shape, dict(n_expert=8, n_used=2, expert_ff=64)),
+    "kolibri": ("simple", kolibri1.Shape, dict(n_expert=16, expert_ff=64, shexp_ff=64, dense_ff=128)),
+}  # fmt: skip
+COMPACT_PADDED = {"inkling": (COMPACT_VOCAB + 64, COMPACT_VOCAB)}
+
+
+def write_compact(model_id: str, header: str, path: str, seed: int) -> None:
+    """The F32 test model of one architecture with a small vocabulary, written next to path."""
+    global VOCAB
+    kind, base, change = COMPACT[model_id]
+    padded, unpadded = COMPACT_PADDED.get(model_id, (COMPACT_VOCAB, None))
+    shape = dataclasses.replace(base(), vocab=padded, **change)
+    VOCAB = (padded, unpadded)
+    try:
+        if kind == "model":
+            write_model(path, header, False, shape, seed, True)
+        elif kind == "ornith":
+            write_ornith(path, header, shape, seed, True)
+        elif kind == "bolt":
+            write_bolt(path, header, shape, seed, True)
+        else:
+            module = {"ministral": ministral3, "inkling": inkling2, "kolibri": kolibri1}[model_id]
+            write_simple(path, header, module, shape, seed, True)
+    finally:
+        VOCAB = None
 
 
 def write_coder(out: str, source: str, mtp_source: str, seed: int) -> None:

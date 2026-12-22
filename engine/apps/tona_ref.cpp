@@ -41,6 +41,7 @@ using Clock = std::chrono::steady_clock;
 struct Options {
     int n_gen = 8;
     int top = 5;
+    bool margins = false;
     int max_tokens = 256;
     bool hash = false;
     const char* teacher = nullptr;
@@ -48,11 +49,15 @@ struct Options {
     const char* logits_out = nullptr;
     int last = 64;
     const char* experts_out = nullptr;
+    const char* residuals_out = nullptr;  // with --ids: the residual after every layer of the last positions
 };
 
 Options parse_options(int argc, char** argv) {
     Options o;
-    for (int i = 2; i < argc; i++) o.hash = o.hash || !std::strcmp(argv[i], "--hash");
+    for (int i = 2; i < argc; i++) {
+        o.hash = o.hash || !std::strcmp(argv[i], "--hash");
+        o.margins = o.margins || !std::strcmp(argv[i], "--margins");
+    }
     for (int i = 2; i + 1 < argc; i++) {
         if (!std::strcmp(argv[i], "-n"))
             o.n_gen = tona::tools::parse_int(argv[i + 1]);
@@ -68,6 +73,8 @@ Options parse_options(int argc, char** argv) {
             o.logits_out = argv[i + 1];
         else if (!std::strcmp(argv[i], "--last"))
             o.last = tona::tools::parse_int(argv[i + 1]);
+        else if (!std::strcmp(argv[i], "--residuals-out"))
+            o.residuals_out = argv[i + 1];
         else if (!std::strcmp(argv[i], "--experts"))
             o.experts_out = argv[i + 1];
     }
@@ -155,6 +162,19 @@ int run_generate(tona::ref::Oracle& fw, const tona::Tokenizer& tok, const char* 
     return 0;
 }
 
+// The smallest margins of the selections over the steps (oracles that report them: router of the MoE block of the Coder
+// and Qwen4 as the k-th minus the (k+1)-th logit, block selection of the indexer relative to the largest score). A
+// margin of 0 is an exact tie; a rounding of the scores must stay far below the margin for the selection to be the
+// same on every engine.
+struct Margins {
+    float router = INFINITY, index = INFINITY;
+    void add(const tona::ref::Trace& tr) {
+        for (float g : tr.router_gap) router = std::min(router, g);
+        for (const auto& [name, v] : tr.named)
+            if (name.starts_with("index_gap-")) index = std::min(index, v[0]);
+    }
+};
+
 // Teacher-forced token ids, the logits of the last o.last positions to a file
 int run_ids(tona::ref::Oracle& fw, const Options& o) {
     std::ifstream f(o.ids_file);
@@ -164,9 +184,17 @@ int run_ids(tona::ref::Oracle& fw, const Options& o) {
     if (ids.empty() || !o.logits_out) throw std::runtime_error("--ids needs ids and --logits-out");
     const size_t first = ids.size() > (size_t)o.last ? ids.size() - (size_t)o.last : 0;
     std::ofstream out(o.logits_out, std::ios::binary);
+    std::ofstream res;
+    if (o.residuals_out) res.open(o.residuals_out, std::ios::binary);
+    Margins margins;
     for (size_t i = 0; i < ids.size(); i++) {
-        const std::vector<float> row = fw.step(ids[i]);
+        tona::ref::Trace tr;
+        tr.want_moe = tr.want_named = o.margins;
+        const std::vector<float> row = fw.step(ids[i], o.margins || o.residuals_out ? &tr : nullptr);
+        margins.add(tr);
         if (i < first) continue;
+        for (const auto& layer : tr.residual)
+            res.write(reinterpret_cast<const char*>(layer.data()), (std::streamsize)(layer.size() * sizeof(float)));
         if (i == first) {
             const uint32_t head[2] = {(uint32_t)row.size(), (uint32_t)(ids.size() - first)};
             out.write(reinterpret_cast<const char*>(head), sizeof head);
@@ -175,6 +203,7 @@ int run_ids(tona::ref::Oracle& fw, const Options& o) {
         out.write(reinterpret_cast<const char*>(&index), sizeof index);
         out.write(reinterpret_cast<const char*>(row.data()), (std::streamsize)(row.size() * sizeof(float)));
     }
+    if (o.margins) std::fprintf(stderr, "margins router %g index %g\n", margins.router, margins.index);
     return out ? 0 : 1;
 }
 
