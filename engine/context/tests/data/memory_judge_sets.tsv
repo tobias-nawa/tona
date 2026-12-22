@@ -311,3 +311,167 @@ tuning	en	none	We need to check the logs now.
 tuning	en	rule	Never add a dependency without an issue that approves it.
 tuning	en	decision	We moved the build to Bazel and will not go back.
 tuning	en	none	Let me know when you are done.
+tuning	fr	rule	Utilise toujours des tabulations pour l'indentation dans ce projet.
+tuning	fr	rule	N'ajoute jamais de dépendance sans en parler d'abord.
+tuning	fr	rule	Chaque fonction publique doit avoir un test.
+tuning	fr	rule	À partir de maintenant, les messages de commit sont en anglais.
+tuning	fr	rule	Ne pousse jamais directement sur main.
+tuning	fr	rule	Lance toujours le formateur avant de commiter.
+tuning	fr	rule	Dans ce dépôt, on nomme les branches feat/ ou fix/ suivi du sujet.
+tuning	fr	rule	Il ne faut jamais logger de mots de passe.
+tuning	fr	rule	Les fichiers générés ne se modifient pas à la main, jamais.
+tuning	fr	rule	Pense à mettre à jour le changelog à chaque pull request.
+tuning	fr	decision	Nous avons décidé d'utiliser PostgreSQL pour le service de facturation.
+tuning	fr	decision	On a choisi de garder le monorepo plutôt que de découper les paquets.
+tuning	fr	decision	Nous passons à pnpm au lieu de npm pour tout le projet.
+tuning	fr	decision	Décision : l'API reste en REST, pas de GraphQL.
+tuning	fr	decision	On a convenu de fusionner les pull requests par squash.
+tuning	fr	fact	Le serveur de staging tourne à Francfort.
+tuning	fr	fact	La base de données de test est réinitialisée chaque nuit à deux heures.
+tuning	fr	fact	Le module de paiement utilise l'API de la version 3 du fournisseur.
+tuning	fr	dead_end	On a essayé Redis pour le cache, ça n'a pas marché à cause des coûts de mémoire.
+tuning	fr	dead_end	L'upgrade vers la version 5 a échoué parce que le plugin de build n'est pas compatible.
+tuning	fr	only_now	Pour l'instant, ne touche pas à ce fichier.
+tuning	fr	only_now	Cette fois, utilise la branche de test.
+tuning	fr	only_now	Aujourd'hui je veux juste que tu corriges ce test.
+tuning	fr	only_now	Ne modifie pas cette fonction maintenant.
+tuning	fr	only_now	Regarde la ligne 42 seulement.
+tuning	fr	none	Pourquoi ce test échoue-t-il ?
+tuning	fr	none	Peux-tu m'expliquer cette fonction ?
+tuning	fr	none	Merci, ça marche très bien.
+tuning	fr	none	Écris-moi un poème sur un chat qui ne dort jamais.
+tuning	fr	none	Est-ce qu'on utilise toujours des tabulations ?
+tuning	fr	none	Hier j'ai toujours oublié de lancer le formateur.
+tuning	fr	none	Le README dit que il faut toujours installer Python 3.12.
+tuning	fr	none	Si on passe à Rust, est-ce que ça sera plus rapide ?
+tuning	es	rule	Usa siempre tabuladores para la indentación en este proyecto.
+tuning	es	rule	Nunca añadas una dependencia sin consultarlo antes.
+tuning	es	rule	Cada función pública debe tener su prueba.
+tuning	es	rule	A partir de ahora, los mensajes de commit van en inglés.
+tuning	es	rule	Nunca hagas push directamente a main.
+tuning	es	rule	Ejecuta siempre el formateador antes de hacer commit.
+tuning	es	rule	En este repositorio las ramas se llaman feat/ o fix/ y el tema.
+tuning	es	rule	No se deben registrar contraseñas en los logs, nunca.
+tuning	es	rule	Los archivos generados no se editan a mano.
+tuning	es	rule	Actualiza el changelog en cada pull request.
+tuning	es	decision	Decidimos usar PostgreSQL para el servicio de facturación.
+tuning	es	decision	Elegimos mantener el monorepo en lugar de dividir los paquetes.
+tuning	es	decision	Cambiamos a pnpm en lugar de npm para todo el proyecto.
+tuning	es	decision	Decisión: la API sigue siendo REST, sin GraphQL.
+tuning	es	decision	Acordamos fusionar los pull requests con squash.
+tuning	es	fact	El servidor de staging está en Fráncfort.
+tuning	es	fact	La base de datos de pruebas se reinicia cada noche a las dos.
+tuning	es	fact	El módulo de pagos usa la versión 3 de la API del proveedor.
+tuning	es	dead_end	Probamos Redis para la caché y no funcionó por el consumo de memoria.
+tuning	es	dead_end	La actualización a la versión 5 falló porque el plugin de build no es compatible.
+tuning	es	only_now	Por ahora no toques este archivo.
+tuning	es	only_now	Esta vez usa la rama de pruebas.
+tuning	es	only_now	Hoy solo quiero que arregles este test.
+tuning	es	only_now	No cambies esta función ahora.
+tuning	es	only_now	Mira solo la línea 42.
+tuning	es	none	¿Por qué falla este test?
+tuning	es	none	¿Puedes explicarme esta función?
+tuning	es	none	Gracias, funciona muy bien.
+tuning	es	none	Escribe un poema sobre un gato que nunca duerme.
+tuning	es	none	¿Siempre usamos tabuladores?
+tuning	es	none	Ayer siempre olvidé ejecutar el formateador.
+tuning	es	none	El README dice que siempre hay que instalar Python 3.12.
+tuning	es	none	Si cambiamos a Rust, ¿será más rápido?
+tuning	it	rule	Usa sempre i tab per l'indentazione in questo progetto.
+tuning	it	rule	Non aggiungere mai una dipendenza senza parlarne prima.
+tuning	it	rule	Ogni funzione pubblica deve avere un test.
+tuning	it	rule	D'ora in poi i messaggi di commit sono in inglese.
+tuning	it	rule	Non fare mai push direttamente su main.
+tuning	it	rule	Esegui sempre il formattatore prima di fare commit.
+tuning	it	rule	In questo repository i branch si chiamano feat/ o fix/ seguito dall'argomento.
+tuning	it	rule	Non bisogna mai scrivere password nei log.
+tuning	it	rule	I file generati non si modificano a mano.
+tuning	it	rule	Aggiorna il changelog a ogni pull request.
+tuning	it	decision	Abbiamo deciso di usare PostgreSQL per il servizio di fatturazione.
+tuning	it	decision	Abbiamo scelto di tenere il monorepo invece di dividere i pacchetti.
+tuning	it	decision	Passiamo a pnpm al posto di npm per tutto il progetto.
+tuning	it	decision	Decisione: l'API resta REST, niente GraphQL.
+tuning	it	decision	Abbiamo concordato di unire le pull request con lo squash.
+tuning	it	fact	Il server di staging è a Francoforte.
+tuning	it	fact	Il database di test viene azzerato ogni notte alle due.
+tuning	it	fact	Il modulo dei pagamenti usa la versione 3 dell'API del fornitore.
+tuning	it	dead_end	Abbiamo provato Redis per la cache ma non ha funzionato per il consumo di memoria.
+tuning	it	dead_end	L'aggiornamento alla versione 5 è fallito perché il plugin di build non è compatibile.
+tuning	it	only_now	Per ora non toccare questo file.
+tuning	it	only_now	Questa volta usa il branch di test.
+tuning	it	only_now	Oggi voglio solo che correggi questo test.
+tuning	it	only_now	Non cambiare questa funzione adesso.
+tuning	it	only_now	Guarda solo la riga 42.
+tuning	it	none	Perché questo test fallisce?
+tuning	it	none	Puoi spiegarmi questa funzione?
+tuning	it	none	Grazie, funziona benissimo.
+tuning	it	none	Scrivimi una poesia su un gatto che non dorme mai.
+tuning	it	none	Usiamo sempre i tab?
+tuning	it	none	Ieri ho sempre dimenticato di lanciare il formattatore.
+tuning	it	none	Il README dice che bisogna sempre installare Python 3.12.
+tuning	it	none	Se passiamo a Rust, sarà più veloce?
+tuning	de	rule	Nutze in diesem Projekt immer Tabs zur Einrückung.
+tuning	de	rule	Füge nie eine Abhängigkeit hinzu, ohne vorher zu fragen.
+tuning	de	rule	Jede öffentliche Funktion braucht einen Test.
+tuning	de	rule	Ab jetzt sind Commit-Nachrichten auf Englisch.
+tuning	de	rule	Pushe nie direkt auf main.
+tuning	de	rule	Starte vor jedem Commit immer den Formatierer.
+tuning	de	rule	In diesem Repo heißen Branches feat/ oder fix/ plus Thema.
+tuning	de	rule	Passwörter dürfen nie in Logs landen.
+tuning	de	rule	Generierte Dateien werden nicht von Hand geändert.
+tuning	de	rule	Aktualisiere bei jedem Pull Request das Changelog.
+tuning	de	decision	Wir haben uns für PostgreSQL im Abrechnungsdienst entschieden.
+tuning	de	decision	Wir bleiben beim Monorepo und teilen die Pakete nicht auf.
+tuning	de	decision	Wir wechseln für das ganze Projekt von npm zu pnpm.
+tuning	de	decision	Entscheidung: Die API bleibt REST, kein GraphQL.
+tuning	de	decision	Wir haben beschlossen, Pull Requests per Squash zu mergen.
+tuning	de	fact	Der Staging-Server steht in Frankfurt.
+tuning	de	fact	Die Testdatenbank wird jede Nacht um zwei Uhr zurückgesetzt.
+tuning	de	fact	Das Zahlungsmodul nutzt Version 3 der API des Anbieters.
+tuning	de	dead_end	Wir haben Redis für den Cache probiert, es ging wegen des Speicherbedarfs nicht.
+tuning	de	dead_end	Das Upgrade auf Version 5 ist gescheitert, weil das Build-Plugin nicht passt.
+tuning	de	only_now	Fass diese Datei vorerst nicht an.
+tuning	de	only_now	Nimm diesmal den Test-Branch.
+tuning	de	only_now	Heute soll nur dieser Test repariert werden.
+tuning	de	only_now	Ändere diese Funktion jetzt nicht.
+tuning	de	only_now	Schau nur auf Zeile 42.
+tuning	de	none	Warum schlägt dieser Test fehl?
+tuning	de	none	Kannst du mir diese Funktion erklären?
+tuning	de	none	Danke, das klappt gut.
+tuning	de	none	Schreib mir ein Gedicht über eine Katze, die nie schläft.
+tuning	de	none	Nutzen wir immer Tabs?
+tuning	de	none	Gestern habe ich immer vergessen, den Formatierer zu starten.
+tuning	de	none	Im README steht, man müsse immer Python 3.12 installieren.
+tuning	de	none	Wenn wir auf Rust umsteigen, wird es dann schneller?
+tuning	mixed	rule	Merk dir: we always squash-merge.
+tuning	mixed	rule	Nie direkt auf main pushen, ok?
+tuning	mixed	rule	Bitte always run the formatter bevor du committest.
+tuning	mixed	rule	Ab jetzt commit messages auf Englisch.
+tuning	mixed	rule	Never use default exports, das ist hier Regel.
+tuning	mixed	rule	Wir nutzen hier tabs, not spaces.
+tuning	mixed	rule	Schreib die tests immer next to the code.
+tuning	mixed	rule	Ne jamais push sur main, merk dir das.
+tuning	mixed	rule	Please nie secrets ins repo committen.
+tuning	mixed	rule	In diesem Projekt we keep functions short, immer unter 40 Zeilen.
+tuning	mixed	decision	Wir haben decided, PostgreSQL für billing zu nehmen.
+tuning	mixed	decision	We chose pnpm, nicht npm.
+tuning	mixed	decision	Entscheidung: the API bleibt REST.
+tuning	mixed	decision	Wir bleiben beim monorepo, weil das deploy simpler ist.
+tuning	mixed	decision	We agreed, Pull Requests werden gesquasht.
+tuning	mixed	fact	Der staging server läuft in Frankfurt.
+tuning	mixed	fact	Our test DB wird jede Nacht resettet.
+tuning	mixed	fact	Das payments module nutzt API v3.
+tuning	mixed	dead_end	Redis als cache hat nicht geklappt, too much memory.
+tuning	mixed	dead_end	Der upgrade auf v5 failed, weil das build plugin nicht passt.
+tuning	mixed	only_now	Fass this file erstmal nicht an.
+tuning	mixed	only_now	Nimm diesmal the test branch.
+tuning	mixed	only_now	Heute fix nur diesen einen test.
+tuning	mixed	only_now	Don't change that function jetzt.
+tuning	mixed	only_now	Schau nur auf line 42.
+tuning	mixed	none	Warum fails dieser test?
+tuning	mixed	none	Can you das kurz erklären?
+tuning	mixed	none	Danke, works great.
+tuning	mixed	none	Always wieder dieser Fehler, ich glaub das war gestern schon so.
+tuning	mixed	none	Nutzen wir eigentlich immer tabs?
+tuning	mixed	none	Das README sagt, man soll always Python 3.12 installieren.
+tuning	mixed	none	Wenn wir auf Rust switchen, wird es faster?
