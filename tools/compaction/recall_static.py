@@ -117,11 +117,20 @@ class StaticEmbedder:
             raise ValueError(f"unknown mode {mode}")
         self.mode, self.components, self.idf = mode, components, idf
         self.table = Table(table_dir, table)
-        self.tok = Tokenizer.from_file(str(Path(table_dir) / "tokenizer.json"))
+        tok = Tokenizer.from_file(str(Path(table_dir) / "tokenizer.json"))
+        # tokenizers 1.0 separates the editable Tokenizer from the compiled one that encodes
+        self.tok = tok.compile() if hasattr(tok, "compile") else tok
         self.name = f"static-{Path(table_dir).name}-{self.table.kind}-{mode}-c{components}{'' if idf else '-noidf'}"
 
+    def encode_batch(self, texts):
+        if hasattr(self.tok, "no_truncation"):  # older tokenizers: switch off padding and truncation in the file
+            self.tok.no_truncation()
+            self.tok.no_padding()
+            return self.tok.encode_batch(texts, add_special_tokens=False)
+        return self.tok.encode_batch(texts, add_special_tokens=False, padding=None, truncation=None)
+
     def token_ids(self, texts):
-        enc = self.tok.encode_batch(list(texts), add_special_tokens=False)
+        enc = self.encode_batch(list(texts))
         return [np.asarray(e.ids[:MAX_TOKENS], dtype=np.int64) for e in enc]
 
     def idf_weights(self, section_ids):
