@@ -122,8 +122,9 @@ __device__ void qkvr_r(const QkvrFused& a, int h, int tid) {
 }
 
 // Grid (max(nh, nkv), 4), block (128): Q clip+tau, K conv+clip+kv, V conv+rms+kv, R clip+tau.
-// spill-limit: inkling::k_qkvr_fused vgpr=0 sgpr=0 scratch=36: 36 bytes of scratch per lane, no register
-// spilled, cause not analyzed
+// spill-limit: inkling::k_qkvr_fused vgpr=0 sgpr=3 scratch=36: 36 bytes of scratch per lane; the int8 cache branch
+// (kv8_store_wave in qkvr_k and qkvr_v) takes the scalar registers from 100 to 107 and spills 3 of them into vector
+// lanes (no scratch added; measured on gfx1200 with ROCm 10.1)
 __global__ void __launch_bounds__(128) k_qkvr_fused(QkvrFused a) {
     const int h = blockIdx.x, tid = threadIdx.x;
     if (blockIdx.y == 0) {
