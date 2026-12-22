@@ -245,7 +245,7 @@ bool is_stale_resurrection(const std::vector<LedgerItem>& items, const std::stri
 
 std::string Ledger::add_or_update(const AddSpec& spec) {
     const std::string text = clip(trim(spec.text), kMaxItemText);
-    if (text.empty() || is_work_log_noise(spec.kind, text)) return "";
+    if (text.empty() || is_work_log_noise(spec.kind, text) || refuses(text)) return "";
     const std::string norm_subj = normalize_key(spec.subject);
     const std::string scope = trim(spec.scope);
     std::vector<std::string> item_anchors = merge_anchors(spec.anchors, text);
@@ -430,15 +430,6 @@ bool Ledger::set_pinned(const std::string& id, bool pinned) {
     if (!item) return false;
     if (pinned && item->status != LedgerStatus::Active) return false;
     item->pinned = pinned;
-    return true;
-}
-
-bool Ledger::forget_by_id(const std::string& id, const std::string& reason) {
-    LedgerItem* item = find_mut(id);
-    if (!item) return false;
-    item->status = LedgerStatus::Resolved;
-    item->pinned = false;
-    item->reason = reason.empty() ? "forgotten by user" : reason;
     return true;
 }
 

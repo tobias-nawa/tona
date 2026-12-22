@@ -362,7 +362,11 @@ void place_recall(Compacted& r, const Snapshot& snap, const std::vector<Message>
 void take_recall(Compacted& r, const Snapshot& snap, Recalled next, bool adopt) {
     const bool changes = next.keys.size() != snap.recalled.keys.size();
     r.recall_pending = changes && !adopt && !snap.recalled.keys.empty();
-    r.recalled = r.recall_pending ? snap.recalled : std::move(next);
+    if (r.recall_pending) {
+        r.recalled = snap.recalled;
+    } else {
+        r.recalled = std::move(next);
+    }
     r.recall_changed = changes && !r.recall_pending;
 }
 
@@ -383,6 +387,21 @@ bool apply_head(Compacted& r, const Snapshot& snap, const std::vector<Message>& 
     r.rewritten = true;
     r.prompt_tokens = r.prompt_tokens - std::min(r.prompt_tokens, f.head_tokens) + head_cost(f, r.recalled, count);
     return true;
+}
+
+void recall_for_fresh(Compacted& c, const Snapshot& snap, const std::vector<Message>& msgs, const CompactParams& p,
+                      const TokenCounter& count) {
+    if (!p.recall) return;
+    Snapshot none = snap;
+    none.recalled = Recalled{};
+    Recalled rec = update_recall(none, msgs, c.frozen.cut, snap.ledger.superseded_anchors(), p, count);
+    if (rec.keys.empty()) return;
+    c.recalled = std::move(rec);
+    c.recall_changed = true;
+    place_recall(c, snap, msgs, c.frozen.cut);
+    const size_t anchor = resolve_anchor(c.shape, snap, msgs, c.frozen.cut);
+    c.recall_anchor = anchor > c.frozen.cut && anchor < msgs.size() ? anchor : 0;
+    c.msgs = assemble(c.frozen, c.recalled, msgs, anchor);
 }
 
 }  // namespace tona::context

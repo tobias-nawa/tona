@@ -47,6 +47,7 @@ struct CompactParams {
     // Each kept output is recomputed after every batch, so a long window raises the cost of a batch.
     size_t mask_keep_recent_tools = 2;
     size_t mask_min_chars = 1500;
+    bool hold = false;              // a client compaction request follows: no new batch, summary or recall change
     bool pay_check = true;          // a batch that only the client's limit asks for must pay for itself
     bool mask_newest_first = true;  // a batch masks the newest eligible outputs first: less of the prompt is recomputed
     RankWeights weights;

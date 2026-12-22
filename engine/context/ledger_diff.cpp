@@ -252,7 +252,12 @@ json Ledger::to_json() const {
     }
     json cnt = json::object();
     for (const auto& [k, v] : counters_) cnt[std::to_string(k)] = v;
-    return {{"items", std::move(items_arr)}, {"counters", std::move(cnt)}};
+    json out = {{"items", std::move(items_arr)}, {"counters", std::move(cnt)}};
+    if (salt_ != 0) {
+        out["salt"] = std::to_string(salt_);
+        out["forgotten"] = json(std::vector<std::string>(forgotten_.begin(), forgotten_.end()));
+    }
+    return out;
 }
 
 namespace {
@@ -294,6 +299,11 @@ Ledger Ledger::from_json(const json& doc) {
                 out.counters_[key] = v.get<int>();
             }
         }
+    }
+    if (doc.contains("salt") && doc["salt"].is_string()) {
+        const std::string s = doc["salt"].get<std::string>();
+        std::from_chars(s.data(), s.data() + s.size(), out.salt_);
+        for (const auto& h : read_string_array(doc, "forgotten")) out.forgotten_.insert(h);
     }
     if (!doc.contains("items") || !doc["items"].is_array()) return out;
     for (const auto& e : doc["items"]) {

@@ -122,6 +122,7 @@ bool try_compaction(Work& w) {
     c.recalled = Recalled{};
     c.recall_anchor = 0;
     c.shape.recall_at = 0;
+    recall_for_fresh(c, snap, w.msgs, w.p, w.count);
     const size_t head_all =
         std::accumulate(snap.tokens.begin(), snap.tokens.begin() + static_cast<ptrdiff_t>(cut), size_t{0});
     const size_t all = std::accumulate(snap.tokens.begin(), snap.tokens.end(), size_t{0});
@@ -199,16 +200,19 @@ size_t next_change(Compacted& r, const Snapshot& snap, const std::vector<Message
 // history; it is learned once and then keeps the trigger below it.
 Thresholds learn_thresholds(Compacted& r, const Snapshot& snap, const std::vector<Message>& msgs,
                             const CompactParams& p, size_t eff) {
-    // An explicit limit (X-Tona-Compact) is the client's own word; otherwise it is learned: the size sent just before
-    // the client replaced its history. Every batch of ours that passes without the client compacting raises it by one
-    // request of growth, so that a compaction that came early (one large output) does not pin it for the session.
+    // An explicit limit (X-Tona-Compact) is the client's own word; otherwise it is learned: the largest size sent
+    // before the client replaced its history. One replacement says little (the user may have asked for it, and a
+    // large output may have made the client compact early), so the limit is used from the second one on. Every batch of
+    // ours that passes without the client compacting raises it by one request of growth.
     CompactParams limited = p;
     if (p.client_compact_tokens == 0) {
         if (snap.history_replaced && snap.shape.last_sent > 0) {
-            r.shape.client_limit = snap.shape.last_sent;
+            r.shape.client_base = std::max(r.shape.client_base, snap.shape.last_sent);
             r.shape.client_events++;
+            r.shape.client_limit = r.shape.client_base;
         }
-        if (r.shape.client_limit > 0) limited.client_compact_tokens = r.shape.client_limit;
+        if (r.shape.client_events >= 2 && r.shape.client_limit > 0)
+            limited.client_compact_tokens = r.shape.client_limit;
     }
     return derive_thresholds(eff, growth_estimate(r, snap, tail_origin(r, snap, msgs)), limited);
 }
@@ -285,7 +289,7 @@ void run_batches(Work& w) {
 
 // Every batch of ours that passes without the client compacting raises the learned limit by one request of growth.
 void probe_client_limit(Compacted& r, const Snapshot& snap) {
-    if (r.shape.client_limit == 0 || r.shape.client_events != 1 || snap.history_replaced) return;
+    if (r.shape.client_events < 2 || snap.history_replaced) return;
     if (r.mask_batch || r.fresh) {
         r.shape.client_limit = std::min(r.shape.client_limit + r.thresholds.growth, r.thresholds.hard);
     }
@@ -308,9 +312,9 @@ Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t
     r.prompt_tokens += w.guard;
     r.thresholds = learn_thresholds(r, snap, msgs, p, w.eff);
     reapply_masks(r, snap, msgs, p.mask_tools);
-    adopt_recall_at_batch(w, overhead_tokens + raw);
+    if (!p.hold) adopt_recall_at_batch(w, overhead_tokens + raw);
     if (p.mask_tools) note_rereads(make_view(r, snap, msgs), r.shape);
-    run_batches(w);
+    if (!p.hold) run_batches(w);
     apply_guard(r, snap, msgs, p, count, w.guard);
     if (r.prompt_tokens > w.eff) last_resort(w);
     prune_masks(r.shape, snap.hashes);

@@ -168,6 +168,7 @@ struct Result {
     size_t prefix_changes = 0;     // requests whose prompt does not extend the one before
     size_t batches = 0;
     size_t compactions = 0;
+    size_t after_fresh = 0;   // requests right after a compaction whose prompt does not extend the compaction's
     size_t recall_alone = 0;  // requests whose recalled block changed without a batch, a compaction or a client resume
     size_t recall_changes = 0;
     size_t min_batch_gap = 1000000;  // fewest requests between two batches of ours
@@ -293,10 +294,10 @@ inline std::vector<Message> sent_prompt(const Shape& sh, const Snapshot& snap, c
 
 // Hands the results of compact() back to the store as ContextHook::rewrite does.
 inline void store_results(SessionStore& store, const Snapshot& snap, const Compacted& c, [[maybe_unused]] bool shape) {
-    if (c.recall_changed && !c.fresh) {
+    if (c.fresh) store.set_frozen(snap.id, c.frozen);
+    if (c.recall_changed && (!c.fresh || !c.recalled.keys.empty())) {
         store.set_recalled(snap.id, c.recalled, snap.hashes.size(), prefix_hash(snap.hashes, snap.hashes.size()));
     }
-    if (c.fresh) store.set_frozen(snap.id, c.frozen);
 #ifndef TONA_SHAPE_MAIN
     if (shape) store.set_shape(snap.id, c.shape);
 #endif
@@ -320,6 +321,7 @@ inline Result run(const Shape& sh, bool use_shape = true) {
     std::vector<Message> prev;
     size_t prev_hint = 0;
     size_t last_batch = 0;
+    bool prev_fresh = false;
     for (const auto& msgs : Script(sh).build()) {
         CompactParams p;
         p.n_ctx = sh.n_ctx;
@@ -331,6 +333,8 @@ inline Result run(const Shape& sh, bool use_shape = true) {
         const std::vector<Message> sent = sent_prompt(sh, snap, msgs, c, p);
         const bool first = r.requests == 0;
         if (!extends(prev, sent)) r.prefix_changes++;
+        if (prev_fresh && !c.fresh && !extends(prev, sent)) r.after_fresh++;
+        prev_fresh = c.fresh;
         if (!flags_of(c, first).event && !extends(prev, sent)) r.prefix_violations++;
         check_verbatim(msgs, sent, r);
         check_structure(msgs, sent, r);

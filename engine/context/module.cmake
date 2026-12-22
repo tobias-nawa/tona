@@ -6,6 +6,8 @@ add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/section.cpp
     ${CMAKE_CURRENT_LIST_DIR}/ledger.cpp
     ${CMAKE_CURRENT_LIST_DIR}/ledger_diff.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/ledger_privacy.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/secrets.cpp
     ${CMAKE_CURRENT_LIST_DIR}/extractor.cpp
     ${CMAKE_CURRENT_LIST_DIR}/summary.cpp
     ${CMAKE_CURRENT_LIST_DIR}/features.cpp
@@ -48,6 +50,10 @@ tona_unit_test(lookback_shape
 
 tona_unit_test(lookback_ladder
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lookback_ladder.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})
+
+tona_unit_test(ledger_privacy
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_ledger_privacy.cpp
                LIBS tona_context ${TONA_THREAD_LIB})
 
 tona_unit_test(session_isolation

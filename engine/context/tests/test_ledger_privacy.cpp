@@ -1,0 +1,212 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Forgetting a ledger item erases it, and values that look like secrets never enter the ledger.
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "context/extractor.h"
+#include "context/ledger.h"
+#include "context/persist.h"
+#include "context/session.h"
+
+namespace {
+
+using namespace tona::context;
+namespace fs = std::filesystem;
+
+void require(bool cond, const char* expr) {
+    if (!cond) {
+        std::fprintf(stderr, "CHECK FAILED: %s\n", expr);
+        std::abort();
+    }
+}
+
+#define CHECK(expr) require((expr), #expr)
+
+size_t rough_tokens(const std::string& s) { return (s.size() + 3) / 4; }
+
+struct TempDir {
+    fs::path path;
+    explicit TempDir(const std::string& tag) {
+        path = fs::current_path() / ("tmp_ledger_privacy_" + tag);
+        std::error_code ec;
+        fs::remove_all(path, ec);
+    }
+    ~TempDir() {
+        std::error_code ec;
+        fs::remove_all(path, ec);
+    }
+    TempDir(const TempDir&) = delete;
+    TempDir& operator=(const TempDir&) = delete;
+};
+
+std::string hex_fp(uint64_t fp) {
+    std::ostringstream oss;
+    oss << std::hex << std::setfill('0') << std::setw(16) << fp;
+    return oss.str();
+}
+
+std::string read_all(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+std::string dir_text(const fs::path& dir) {
+    std::string all;
+    for (const auto& e : fs::directory_iterator(dir)) all += read_all(e.path());
+    return all;
+}
+
+const char* kSentence = "Decision: store audit logs in audit_v2.log.";
+
+std::vector<Message> history(size_t extra) {
+    std::vector<Message> msgs = {
+        {"system", "System.", "", {}},
+        {"user", "Rule: never modify legacy_db.sql.", "", {}},
+        {"assistant", kSentence, "", {}},
+        {"user", "Next step.", "", {}},
+    };
+    for (size_t i = 0; i < extra; i++) msgs.push_back({"assistant", "Working on step " + std::to_string(i), "", {}});
+    return msgs;
+}
+
+// Forget erases the item, not only hides it; the client sends the sentence again with every request and it stays gone.
+void test_forget_erases_and_stays_gone() {
+    TempDir tmp("forget");
+    auto persist = std::make_shared<PersistStore>(PersistConfig{true, tmp.path});
+    SessionStore store(4, 20, 4 << 20, persist);
+    (void)store.observe(history(0), rough_tokens);
+    auto sessions = store.ledger_sessions();
+    CHECK(sessions.size() == 1);
+    std::string id;
+    for (const auto& it : sessions[0].ledger.items()) {
+        if (it.text.contains("audit_v2.log")) id = it.id;
+    }
+    CHECK(!id.empty());
+    const std::string sid = hex_fp(sessions[0].fingerprint);
+    CHECK(dir_text(tmp.path).contains("audit_v2.log"));
+
+    CHECK(store.mutate_ledger_item(sid, id, LedgerAction::Forget).ok);
+    const auto live = store.ledger_sessions();
+    CHECK(!live[0].ledger.to_json().dump().contains("audit_v2"));
+    CHECK(!dir_text(tmp.path).contains("audit_v2"));  // rewritten at once
+    const LedgerItem* tomb = live[0].ledger.find(id);
+    CHECK(tomb != nullptr && tomb->status == LedgerStatus::Resolved && tomb->text.empty() && tomb->anchors.empty() &&
+          tomb->subject.empty());
+
+    // The same history again, with one more message: extraction must not bring the sentence back
+    (void)store.observe(history(1), rough_tokens);
+    (void)store.observe(history(2), rough_tokens);
+    const auto again = store.ledger_sessions();
+    CHECK(!again[0].ledger.to_json().dump().contains("audit_v2"));
+    CHECK(!again[0].ledger.render().contains("audit_v2"));
+    CHECK(!dir_text(tmp.path).contains("audit_v2"));
+    CHECK(again[0].ledger.render().contains("legacy_db.sql"));  // other items stay
+
+    // A fresh process: the tombstone lives on disk, the sentence does not
+    SessionStore cold(4, 20, 4 << 20, persist);
+    (void)cold.observe(history(3), rough_tokens);
+    CHECK(!cold.ledger_sessions()[0].ledger.to_json().dump().contains("audit_v2"));
+}
+
+// A forgotten sentence leaves the section summaries too.
+void test_forget_scrubs_summaries() {
+    TempDir tmp("summary");
+    auto persist = std::make_shared<PersistStore>(PersistConfig{true, tmp.path});
+    SessionStore store(4, 20, 4 << 20, persist);
+    std::vector<Message> msgs = history(0);
+    for (int i = 0; i < 8; i++) {
+        msgs.push_back({"user", "Question " + std::to_string(i) + " " + std::string(300, 'q'), "", {}});
+        msgs.push_back({"assistant", "Answer " + std::to_string(i) + " " + std::string(300, 'a'), "", {}});
+    }
+    (void)store.observe(msgs, rough_tokens);
+    bool stored = false;
+    while (const auto w = store.next_work()) {
+        SectionSummary sm{std::string("Earlier: ") + kSentence + "\nOther line stays.", 0, true, "", ""};
+        stored = store.store_summary(w->session, w->key, std::move(sm), "", 8000) || stored;
+    }
+    CHECK(stored);
+    CHECK(dir_text(tmp.path).contains("audit_v2.log"));
+    const auto sessions = store.ledger_sessions();
+    std::string id;
+    for (const auto& it : sessions[0].ledger.items()) {
+        if (it.text.contains("audit_v2.log")) id = it.id;
+    }
+    CHECK(!id.empty());
+    CHECK(store.mutate_ledger_item(hex_fp(sessions[0].fingerprint), id, LedgerAction::Forget).ok);
+    CHECK(!dir_text(tmp.path).contains("audit_v2"));
+}
+
+std::vector<Message> edit_result(const std::string& result) {
+    Message call{"assistant", "", "", {}};
+    call.calls.push_back({"c1", "Edit", json{{"file_path", "config.py"}}});
+    Message res{"tool", result, "", {}};
+    res.call_id = "c1";
+    return {{"user", "Change the config.", "", {}}, call, res};
+}
+
+std::string ledger_text(const Ledger& l) { return l.to_json().dump(); }
+
+// Assignments in the output of an edit tool become facts, except for secrets.
+void test_secrets_never_enter_the_ledger() {
+    Ledger l;
+    extract_section(edit_result("API_KEY = " + std::string("sk-") +
+                                "live-9f8e7d6c5b4a39281706f5e4d3c2b1a0\n"
+                                "DB_PASSWORD = hunter2hunter2\n"
+                                "GITHUB_TOKEN = " +
+                                std::string("ghp") +
+                                "_abcdefghijklmnopqrstuvwxyz0123456789\n"
+                                "AWS_ID = " +
+                                std::string("AKIA") +
+                                "IOSFODNN7EXAMPLE\n"
+                                "export STRIPE_SECRET=" +
+                                std::string("rk_") +
+                                "live_00112233445566778899\n"
+                                "RETRY_LIMIT = 250\n"),
+                    1, l);
+    const std::string all = ledger_text(l);
+    CHECK(!all.contains("sk-live"));
+    CHECK(!all.contains("hunter2"));
+    CHECK(!all.contains("ghp_abc"));
+    CHECK(!all.contains("" + std::string("AKIA") + "IOSFODNN7EXAMPLE"));
+    CHECK(!all.contains("rk_live"));
+    CHECK(all.contains("RETRY_LIMIT"));  // ordinary assignments still work
+
+    // No kind of item takes them, also from the model diff
+    Ledger m;
+    m.add_or_update({LedgerKind::Fact,
+                     "",
+                     "The token is " + std::string("ghp") + "_abcdefghijklmnopqrstuvwxyz0123456789",
+                     {},
+                     "",
+                     1});
+    m.add_or_update({LedgerKind::Decision, "", "Use password = hunter2hunter2 for the database", {}, "", 1});
+    m.add_or_update({LedgerKind::Rule,
+                     "",
+                     "Key " + std::string("sk-") + "live-9f8e7d6c5b4a39281706f5e4d3c2b1a0 is the live key",
+                     {},
+                     "",
+                     1});
+    CHECK(!ledger_text(m).contains("ghp_abc"));
+    CHECK(!ledger_text(m).contains("hunter2"));
+    CHECK(!ledger_text(m).contains("sk-live"));
+    CHECK(m.add_or_update({LedgerKind::Fact, "", "The cache directory is work/cache.", {}, "", 1}) != "");
+}
+
+}  // namespace
+
+int main() {
+    test_forget_erases_and_stays_gone();
+    test_forget_scrubs_summaries();
+    test_secrets_never_enter_the_ledger();
+    std::printf("ledger_privacy ok\n");
+    return 0;
+}

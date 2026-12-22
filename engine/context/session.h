@@ -133,6 +133,7 @@ struct MutateResult {
     bool session_found = false;
     bool item_found = false;
     LedgerItem item;
+    std::string erased;  // the text a forget removed, for scrubbing what was written around it
 };
 
 class SessionStore {
@@ -238,6 +239,7 @@ private:
     bool store_archived_summary(Session& s, uint64_t key, SectionSummary& sm, const std::string& raw_diff,
                                 size_t ledger_cap);
     void archive_dropped(Session& s, size_t keep);
+    static void scrub_archive(Session& s, const std::string& needle);
     void enforce_total_archive_cap(uint64_t active_id);
     void index_terms(Session& s);
     TermOptions term_options_;
