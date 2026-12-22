@@ -153,7 +153,7 @@ void test_ministral_think_block_is_reasoning() {
 }
 
 void test_ministral_call_inside_an_open_think_block() {
-    const std::string call = "[TOOL_CALLS]f[ARGS]{\"a\": \"1\"}";
+    const std::string call = R"([TOOL_CALLS]f[ARGS]{"a": "1"})";
     for (const size_t step : kSteps) {
         const auto m = tona::ChatFamily::Mistral3;
         const Result end = run(m, true, tools_of("f"), "[THINK]plan " + call, step);

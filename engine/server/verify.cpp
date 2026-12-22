@@ -202,7 +202,14 @@ int Generator::accept_constrained(Stream& s, schema::JsonSchemaConstrainer& base
         base_cur = std::move(cur), s.schema_in_think = in_think;
         return a;
     }
-    if (!s.greedy) return accept_constrained_sampled(s, base_cur, lg, next);
+    return s.greedy ? accept_constrained_greedy(s, base_cur, lg, next)
+                    : accept_constrained_sampled(s, base_cur, lg, next);
+}
+
+int Generator::accept_constrained_greedy(Stream& s, schema::JsonSchemaConstrainer& base_cur, const float* lg,
+                                         int32_t& next) {
+    const size_t V = m_.dims().vocab;
+    const std::vector<int32_t>& blk = s.blk;
     schema::JsonSchemaConstrainer cur = base_cur;
     bool in_think = s.schema_in_think;
     const int rows = static_cast<int>(blk.size());

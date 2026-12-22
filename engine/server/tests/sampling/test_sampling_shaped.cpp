@@ -5,9 +5,9 @@
 // token at a time. Greedy output with drafts must equal the reference token for token; sampled output with drafts must
 // have the distribution of the reference (the model's), computed here by enumeration.
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -195,7 +195,10 @@ private:
     std::vector<int32_t> empty_;
 };
 
-const std::vector<int32_t> kPrompt = {1, 2};
+const std::vector<int32_t>& prompt_tokens() {
+    static const std::vector<int32_t> p = {1, 2};
+    return p;
+}
 
 std::vector<float> row_of(int32_t last) {
     std::vector<float> r(VOCAB);
@@ -215,7 +218,7 @@ server::Sampling shaped_sampling() {
 // What the model alone would give: one token at a time, the penalties from the tokens so far
 server::Dist reference_dist(const server::Sampling& s, const std::vector<int32_t>& out, int32_t last) {
     server::TokenHistory h;
-    h.start(s, VOCAB, kPrompt);
+    h.start(s, VOCAB, prompt_tokens());
     for (const int32_t t : out) h.add(t);
     const std::vector<float> r = row_of(last);
     return server::make_dist(h.shape(s, r.data(), VOCAB), VOCAB, s);
@@ -224,9 +227,9 @@ server::Dist reference_dist(const server::Sampling& s, const std::vector<int32_t
 std::vector<int32_t> reference_greedy(server::Sampling s, int n) {
     s.temperature = 0;
     server::TokenHistory h;
-    h.start(s, VOCAB, kPrompt);
+    h.start(s, VOCAB, prompt_tokens());
     std::vector<int32_t> out;
-    int32_t last = kPrompt.back();
+    int32_t last = prompt_tokens().back();
     for (int i = 0; i < n; i++) {
         const std::vector<float> r = row_of(last);
         last = server::argmax(h.shape(s, r.data(), VOCAB), VOCAB);
@@ -241,7 +244,7 @@ struct Rig {
         : model(gguf), tok(model.gguf()), be(d), gen(model, be, nullptr, tok, chat) {}
     std::vector<int32_t> run(const server::Sampling& s, int n) {
         be.use_slot(0);
-        gen.prefill(kPrompt);
+        gen.prefill(prompt_tokens());
         std::vector<int32_t> out;
         auto st = gen.begin(
             n,
@@ -289,6 +292,7 @@ void test_dense_and_sparse_prompt_penalty_agree() {
     row[0] = 0.0f, row[1] = -0.0f, row[2] = INFINITY, row[3] = -INFINITY, row[4] = NAN, row[5] = 1e-40f;
     for (const size_t listed : {size_t{8}, size_t{V / 32}, size_t{V / 16}, size_t{V / 2}, V}) {
         std::vector<int32_t> prompt;
+        prompt.reserve(listed);
         for (size_t i = 0; i < listed; i++) prompt.push_back(static_cast<int32_t>((i * 5) % V));
         server::Sampling s;
         s.repetition_penalty = 1.3f;
@@ -302,7 +306,7 @@ void test_dense_and_sparse_prompt_penalty_agree() {
             if (std::isnan(want)) {
                 EXPECT(std::isnan(o[i]));
             } else {
-                EXPECT(std::memcmp(&o[i], &want, sizeof want) == 0);
+                EXPECT(std::bit_cast<uint32_t>(o[i]) == std::bit_cast<uint32_t>(want));
             }
         }
     }
@@ -355,7 +359,7 @@ void test_sampled_distribution_with_drafts(const std::string& gguf) {
     const server::Sampling s = shaped_sampling();
     std::map<std::pair<int32_t, int32_t>, double> want12;
     std::map<int32_t, double> want3;
-    const server::Dist d1 = reference_dist(s, {}, kPrompt.back());
+    const server::Dist d1 = reference_dist(s, {}, prompt_tokens().back());
     for (size_t i = 0; i < d1.tok.size(); i++) {
         const server::Dist d2 = reference_dist(s, {d1.tok[i]}, d1.tok[i]);
         for (size_t j = 0; j < d2.tok.size(); j++) {

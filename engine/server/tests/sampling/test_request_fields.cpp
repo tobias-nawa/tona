@@ -57,7 +57,7 @@ void test_every_read_field_is_listed() {
     check(src / "api_anthropic.cpp", tona::server::read_fields(false), "anthropic");
     // read_sampling serves both APIs: its fields must be listed for both
     for (const std::string& k : keys_read(read_file(src / "api.cpp"))) {
-        const bool sampling = k.find("penalty") != std::string::npos || k == "min_p" || k == "logit_bias";
+        const bool sampling = k.contains("penalty") || k == "min_p" || k == "logit_bias";
         if (sampling)
             EXPECT(tona::server::read_fields(true).contains(k) && tona::server::read_fields(false).contains(k));
     }

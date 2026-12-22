@@ -105,7 +105,7 @@ std::vector<ChatPiece> Mistral3Format::forced_call_pieces(const std::string& nam
 }
 
 // Text goes out as reasoning inside [THINK]...[/THINK] (the tags themselves are dropped) and as answer text outside
-void Mistral3Parser::emit_text(std::vector<Event>& out, std::string s) {
+void Mistral3Parser::emit_text(std::vector<Event>& out, std::string s) const {
     if (s.empty()) return;
     out.push_back({in_think_ ? Event::thinking : Event::text, std::move(s), {}});
 }

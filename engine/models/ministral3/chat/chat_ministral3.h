@@ -34,7 +34,7 @@ public:
 
 private:
     bool offers(const std::string& name) const;
-    void emit_text(std::vector<Event>& out, std::string s);
+    void emit_text(std::vector<Event>& out, std::string s) const;
     size_t partial_tag_len() const;
     std::string buf_;
     bool in_think_ = false;  // inside [THINK]...[/THINK]: text is reasoning

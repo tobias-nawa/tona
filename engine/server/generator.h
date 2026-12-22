@@ -406,6 +406,7 @@ private:
     int accept_greedy_shaped(Stream& s, const float* lg, int32_t& next);
     int accept_constrained(Stream& s, schema::JsonSchemaConstrainer& base_cur, const float* lg, int32_t& next);
     int accept_constrained_sampled(Stream& s, schema::JsonSchemaConstrainer& base_cur, const float* lg, int32_t& next);
+    int accept_constrained_greedy(Stream& s, schema::JsonSchemaConstrainer& base_cur, const float* lg, int32_t& next);
     void ensure_schema_vocab();
     int32_t init_stream_first_token(Stream& s);
     void advance_schema(schema::JsonSchemaConstrainer& cur, bool& in_think, int32_t token) const;
