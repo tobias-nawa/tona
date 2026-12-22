@@ -600,3 +600,28 @@ and context-pruning plugins; Terminal-Bench was not searched by name).
 5. A cheap first experiment needs no engine change: on the captured and on recorded real sessions, compute the demand-event
    counts of 10.5 per tool result and check how many later turns depend on results with count 0 (how much a count-based
    drop would have cost).
+
+---
+
+## 11. Agent-side compaction handled in the engine (#1637)
+
+Measured on a replay of a real Claude Code 2.1.354 `/compact` against Inkling 2 Mini (12 requests, structure only; the
+bodies stay out of the repo). Claude Code and pi keep going after their own compaction with a history the engine has never
+seen, so everything Lookback knew stayed in the engine and never reached the model again.
+
+| Finding | Consequence in code |
+|---|---|
+| The compaction request is the running history plus one instruction (about 6 KB) as the last user text; the server merges it into the user's last message when that was a user text | detected by marker and length, split at the marker, taken out of what Lookback observes; the ledger goes in front of it |
+| The request after it opens with a summary (14 KB) and the old last answer; the session ID in `metadata.user_id` is unchanged | the same session continues; the guard checks the ledger against the sent prompt verbatim and adds what the summary dropped |
+| `metadata.user_id` is a JSON object (device, account, session ID); the tenant hash included all of it, so the ledger endpoint (which sends no body) listed none of those sessions | the JSON is the agent's bookkeeping: its session ID becomes the session key, the tenant is the API key plus a plain user label only |
+| First user turns open with `<system-reminder>` blocks (git status, attribution, file notes) | the extractor skips them: in the replay they had become 4 rules and the goal |
+| The summary and the instruction contained "Do NOT", "MUST", "use": 9 of 17 ledger items came from the instruction text | summary messages and instructions never reach the extractor |
+| pi and OpenCode summarize in a conversation of their own (summarizer system prompt, clipped transcript) | no session, no eviction; the ledger of the matching session is added to its system prompt; pi's kept recent messages find the session after the summary |
+| Junie sends a summarizer request per step and no history compaction | side request: never observed |
+
+Decisions: (1) markers sit in one table with agent and version (`engine/context/client_compact.cpp`) and the replaced history
+is also found by structure (shorter history, opens with a long user message); a marker only switches Lookback behavior.
+(2) The guard block sits at the end of the head (the agent's summary or Lookback's own head): that is the latest position
+that stays identical on every later request. A block near the end would move with each request and re-prefill everything
+behind it. (3) Rules and decisions are compared and added verbatim with their source turn; a paraphrase counts as missing.
+(4) Section summaries are never built from an earlier summary.
