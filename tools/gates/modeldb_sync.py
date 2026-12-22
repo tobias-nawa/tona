@@ -311,12 +311,13 @@ def check(root: Path) -> list[str]:
     return problems
 
 
-def open_points(root: Path) -> int:
+def open_points(root: Path) -> str:
     """Applicable standards of offered models that are not done: reported, never blocking (see model_status.py)."""
     offer = json.loads((root / "data/modeldb/offer.json").read_text(encoding="utf-8"))
     catalog = tomllib.loads((root / "toolchain/models.toml").read_text(encoding="utf-8"))
     records, _ = load_records(root, load_allowed_tasks(root))
-    return sum(len(model_status.gap_lines(root, m, offer, catalog, records)) for m in offered_ids(offer))
+    lines = [x for m in offered_ids(offer) for x in model_status.gap_lines(root, m, offer, catalog, records)]
+    return model_status.counts_text(model_status.state_counts(lines)) if lines else ""
 
 
 def main() -> int:
@@ -335,7 +336,7 @@ def main() -> int:
     print("modeldb-sync: ok")
     gaps = open_points(Path(ap.parse_args().root))
     if gaps:
-        print(f"modeldb-sync: {gaps} open point(s) in the model status (python3 tools/model_table.py --gaps)")
+        print(f"modeldb-sync: not done in the model status: {gaps} (python3 tools/model_table.py --gaps)")
     return 0
 
 

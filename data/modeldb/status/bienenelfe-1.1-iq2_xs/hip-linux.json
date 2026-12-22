@@ -15,6 +15,16 @@
     "expert-placement": {
       "state": "not-useful",
       "reason": "All 19.2 GB of experts fit pinned in 32 GB RAM; only a 16 GB RAM machine would gain."
+    },
+    "prompt-cache": {
+      "state": "unproven"
+    },
+    "kv-context": {
+      "state": "unproven"
+    },
+    "fixed-references": {
+      "state": "missing",
+      "ref": "#1638"
     }
   }
 }

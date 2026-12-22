@@ -12,6 +12,12 @@
     "cuda-windows"
   ],
   "cells": {
+    "cpu-reference": {
+      "state": "done",
+      "evidence": [
+        "data/mini-models/expected"
+      ]
+    },
     "chat-format": {
       "state": "done",
       "evidence": [
@@ -29,6 +35,9 @@
       "evidence": [
         "engine/server/tests/test_json_schema.cpp"
       ]
+    },
+    "tokenizer": {
+      "state": "unproven"
     }
   }
 }

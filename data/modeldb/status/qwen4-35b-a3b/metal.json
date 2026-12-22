@@ -11,6 +11,20 @@
       "evidence": [
         "toolchain/profiles/qwen4-35b-a3b.bin"
       ]
+    },
+    "prompt-cache": {
+      "state": "unproven"
+    },
+    "drafting": {
+      "state": "unproven"
+    },
+    "warm-up": {
+      "state": "missing",
+      "ref": "#1638"
+    },
+    "kv-context": {
+      "state": "missing",
+      "ref": "#1638"
     }
   }
 }

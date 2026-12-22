@@ -17,6 +17,16 @@
       "evidence": [
         "engine/server/tests/test_warm_up.cpp"
       ]
+    },
+    "prompt-cache": {
+      "state": "unproven"
+    },
+    "drafting": {
+      "state": "unproven"
+    },
+    "kv-context": {
+      "state": "missing",
+      "ref": "#1638"
     }
   }
 }

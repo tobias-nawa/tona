@@ -5,6 +5,20 @@
       "evidence": [
         "research/measurements/2026-12-07-cuda-final-sweep-rtx4060ti.md"
       ]
+    },
+    "prompt-cache": {
+      "state": "unproven"
+    },
+    "warm-up": {
+      "state": "missing",
+      "ref": "#1638"
+    },
+    "kv-context": {
+      "state": "unproven"
+    },
+    "fixed-references": {
+      "state": "missing",
+      "ref": "#1638"
     }
   }
 }

@@ -72,8 +72,8 @@
       "id": "cpu-reference",
       "scope": "shared",
       "level": "report",
-      "text": "An FP32 CPU reference of the architecture exists and its unit tests pass.",
-      "verify": "test: ctest -R <arch> (engine/models/<arch>/ tests); evidence is the test file",
+      "text": "An FP32 CPU reference of the architecture exists and a unit test checks it against values that do not come from the reference itself.",
+      "verify": "test: a test in engine/models/<arch>/tests/ that compares the reference with HF or llama.cpp values, a fixture of them, or fixed tokens of a mini model (data/mini-models/expected); a test that only loads the model or reads its hyperparameters is no proof; evidence is that test file",
       "kinds": [
         "text",
         "documents",
@@ -95,8 +95,8 @@
       "id": "tokenizer",
       "scope": "shared",
       "level": "report",
-      "text": "The tokenizer reproduces the reference tokens on a fixed text set.",
-      "verify": "test: tokenizer golden in engine/models/<arch>/ tests; evidence is the test file",
+      "text": "The tokenizer of the model gives the same ids as the model maker's tokenizer on a fixed text set.",
+      "verify": "test: engine/gguf/tests/tokenizer_vs_hf.py or tokenizer_vs_llamacpp.py with this model's vocabulary, the text set and the result kept as a test fixture or measurement file; the synthetic vocabulary test in engine/gguf/tests/test_tokenizer.cpp is no proof for one model; evidence is that file",
       "kinds": [
         "text",
         "documents",

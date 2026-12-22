@@ -6,9 +6,27 @@
         "research/measurements/2026-12-08-cuda-coder-rtx5090.md"
       ]
     },
+    "prompt-cache": {
+      "state": "unproven"
+    },
+    "drafting": {
+      "state": "unproven"
+    },
+    "warm-up": {
+      "state": "missing",
+      "ref": "#1638"
+    },
     "kv-context": {
       "state": "in-work",
       "ref": "#1636"
+    },
+    "images": {
+      "state": "missing",
+      "ref": "#1638"
+    },
+    "expert-placement": {
+      "state": "missing",
+      "ref": "#1638"
     }
   }
 }

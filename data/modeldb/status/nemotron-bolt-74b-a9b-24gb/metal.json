@@ -11,6 +11,20 @@
       "evidence": [
         "toolchain/profiles/nemotron-bolt-74b-a9b-24gb.bin"
       ]
+    },
+    "prompt-cache": {
+      "state": "unproven"
+    },
+    "drafting": {
+      "state": "unproven"
+    },
+    "warm-up": {
+      "state": "missing",
+      "ref": "#1638"
+    },
+    "kv-context": {
+      "state": "missing",
+      "ref": "#1638"
     }
   }
 }

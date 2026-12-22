@@ -12,9 +12,23 @@
         "engine/server/tests/test_warm_up.cpp"
       ]
     },
+    "prompt-cache": {
+      "state": "unproven"
+    },
+    "drafting": {
+      "state": "unproven"
+    },
     "kv-context": {
       "state": "in-work",
       "ref": "#1636"
+    },
+    "fixed-references": {
+      "state": "missing",
+      "ref": "#1638"
+    },
+    "expert-placement": {
+      "state": "missing",
+      "ref": "#1638"
     }
   }
 }

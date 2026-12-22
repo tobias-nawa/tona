@@ -54,15 +54,20 @@ command or test that verifies it. The state of every point lives in the reposito
    `python3 tools/model_table.py --write`.
 4. **Claim a point:** comment in the tracking issue, and set the cell to `{"state": "in-work", "ref": "#<issue or pull request>"}`
    in a small pull request. A claim without a pull request or activity for 14 days is freed: a maintainer resets it to
-   `open` and says so in the issue.
-5. **Close a point:** `done` with evidence, at least one file of the repository (a test, a measurement file, a golden).
+   its earlier state (`missing`, `unproven` or `unknown`) and says so in the issue.
+5. **States of a point that is not done:** `missing` is a known gap and links its issue (build it). `unproven` means the
+   code has it and the proof is missing: run the command or test in the standard's "How it is verified" column and file
+   the result. `unknown` is the state of a cell without an entry: check it first, then set the real state. A point is
+   `unproven` only when the audit or a pull request shows the code path; otherwise it stays `unknown`.
+   `python3 tools/model_table.py --gaps` lists them.
+6. **Close a point:** `done` with evidence, at least one file of the repository (a test, a measurement file, a golden).
    `not-useful` with a reason of a full sentence. Do not write `done` for what no file shows.
-6. **Hardware you do not have:** the platform stays `open` in your pull request. Name it under `Open points:`. The person
-   who owns that hardware runs the command of the standard and sends the output as a measurement file, or the
+7. **Hardware you do not have:** the platform keeps its state (`missing`, `unproven` or `unknown`) in your pull
+   request. Name it under `Open points:`. The person who owns that hardware runs the command of the standard and sends the output as a measurement file, or the
    maintainers run it ([backends README](../backends/README.md#tiers)).
 
 What the check does (`python3 tools/gates/modeldb_sync.py`, part of `just lint`): an offered model has `shared.json` and
-a file for each platform it is offered on; every cell is well formed (`done` has existing evidence, `in-work` has a
-reference, `not-useful` has a reason); standards of level `block` must be done. Open points of level `report` are counted
-and listed by `python3 tools/model_table.py --gaps`, not failed. A new standard starts as `report` and becomes `block`
+a file for each platform it is offered on; every cell is well formed (`done` has existing evidence, `in-work` and `missing` have a
+reference, `not-useful` has a reason); standards of level `block` must be done. Points of level `report` that are not done are counted apart
+by state and listed by `python3 tools/model_table.py --gaps`, not failed. A new standard starts as `report` and becomes `block`
 when every model has met it.

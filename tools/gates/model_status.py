@@ -4,13 +4,17 @@
 
 Data: data/modeldb/standards.json (platforms and standards) and data/modeldb/status/<model id>/<part>.json, where the
 part is `shared` (model-wide work and the model's kind, MoE flag, features and platforms) or a platform id. One file per
-part, so two contributors on one model never edit the same file. A cell is open, in-work, done or not-useful.
+part, so two contributors on one model never edit the same file. A cell is one of:
+missing (a known gap, with the issue that holds it), unproven (the code has it, the proof is missing: the command or
+test of the standard's `verify` would prove it), unknown (nothing known; also the state of a cell without an entry),
+in-work (with the issue or pull request), done (with evidence) or not-useful (with a reason).
 
 Derived, never typed: standards with an `auto` name get their state from the repository (record, licence, catalog).
 
 Blocks: a malformed cell, a typed cell for a derived standard, an unknown standard or platform, a model offered without
 a `shared.json`, an offered model whose platform list misses the platform of an offer, and every applicable standard
-of level `block` that is not done or not useful. Reports only: standards of level `report` that are open or in work.
+of level `block` that is not done or not useful. Reports only: standards of level `report` that are not done, counted
+apart by state.
 A new standard starts at `report`; promoting it to `block` is one edit of standards.json once every model is done.
 """
 
@@ -20,7 +24,8 @@ from pathlib import Path
 
 from offer import offered_ids
 
-STATES = ("open", "in-work", "done", "not-useful")
+STATES = ("missing", "unproven", "unknown", "in-work", "done", "not-useful")
+CLOSED = ("done", "not-useful")
 REF = re.compile(r"^#[0-9]+$")
 MIN_REASON_WORDS = 3
 KINDS = ("text", "documents", "speech", "embeddings")
@@ -90,8 +95,8 @@ def cell_problems(where: str, cell: object, root: Path) -> list[str]:
     state, ref = cell["state"], cell.get("ref")
     if ref is not None and not (isinstance(ref, str) and REF.match(ref)):
         return [f"{where}: ref {ref!r} must be an issue or pull request number like #123"]
-    if state == "in-work" and ref is None:
-        return [f"{where}: in-work needs the ref of the issue or pull request that holds the work"]
+    if state in ("in-work", "missing") and ref is None:
+        return [f"{where}: {state} needs the ref of the issue or pull request that holds it"]
     if state == "not-useful" and len(str(cell.get("reason", "")).split()) < MIN_REASON_WORDS:
         return [f"{where}: not-useful needs a reason of a full sentence"]
     return evidence_problems(where, cell, root) if state == "done" else []
@@ -146,16 +151,16 @@ def model_problems(
     for std in std_data["standards"]:
         if std["level"] == "block" and applies(std, shared):
             for part in ["shared"] if std["scope"] == "shared" else shared.get("platforms", []):
-                if state_of(std, parts.get(part, {}), derived) not in ("done", "not-useful"):
+                if state_of(std, parts.get(part, {}), derived) not in CLOSED:
                     problems.append(f"{where}/{part}.json: standard {std['id']!r} must be done or not-useful")
     return problems
 
 
 def state_of(std: dict, part: dict, derived: dict[str, bool]) -> str:
     if "auto" in std:
-        return "done" if derived[std["auto"]] else "open"
+        return "done" if derived[std["auto"]] else "missing"
     cell = (part.get("cells") or {}).get(std["id"])
-    return cell.get("state", "open") if isinstance(cell, dict) else "open"
+    return cell.get("state", "unknown") if isinstance(cell, dict) else "unknown"
 
 
 def platform_problems(model_id: str, shared: dict, offer: dict) -> list[str]:
@@ -198,7 +203,7 @@ def check(root: Path, offer: dict, catalog: dict, records: dict[str, dict]) -> l
 
 
 def gap_lines(root: Path, model_id: str, offer: dict, catalog: dict, records: dict[str, dict]) -> list[str]:
-    """One line per applicable point that is open or in work (what the check only reports)."""
+    """One line per applicable point that is not closed (what the check only reports): model, part, standard, state."""
     std_data = load_standards(root)
     parts = load_status(root)[0].get(model_id)
     if std_data is None or parts is None:
@@ -211,6 +216,16 @@ def gap_lines(root: Path, model_id: str, offer: dict, catalog: dict, records: di
             continue
         for part in ["shared"] if std["scope"] == "shared" else shared.get("platforms", []):
             state = state_of(std, parts.get(part, {}), derived)
-            if state not in ("done", "not-useful"):
+            if state not in CLOSED:
                 lines.append(f"{model_id} {part} {std['id']} {state}")
     return lines
+
+
+def state_counts(lines: list[str]) -> dict[str, int]:
+    """Number of not-closed points per state, from gap_lines."""
+    found = [line.rsplit(" ", 1)[1] for line in lines]
+    return {state: found.count(state) for state in STATES if state not in CLOSED}
+
+
+def counts_text(counts: dict[str, int]) -> str:
+    return ", ".join(f"{n} {state.replace('-', ' ')}" for state, n in counts.items())

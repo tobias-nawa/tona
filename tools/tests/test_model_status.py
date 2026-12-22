@@ -57,8 +57,8 @@ def test_valid_status_passes_and_gaps_are_only_reported(repo: Path):
     assert problems(repo) == []
     offer, catalog, records = model_status_render.load_inputs(repo)
     lines = model_status.gap_lines(repo, MODEL, offer, catalog, records)
-    assert f"{MODEL} shared cpu-reference open" in lines
-    assert f"{MODEL} hip-linux gpu-cross-check open" in lines
+    assert f"{MODEL} shared cpu-reference unknown" in lines
+    assert f"{MODEL} hip-linux gpu-cross-check unknown" in lines
     assert not any("experts" in line or "images" in line for line in lines)  # do not apply to this model
 
 
@@ -86,6 +86,7 @@ def test_block_standard_open_blocks(repo: Path):
         ({"state": "done", "evidence": ["no/such/file.md"]}, "no file of the repository"),
         ({"state": "done", "evidence": ["../outside"]}, "no file of the repository"),
         ({"state": "in-work"}, "in-work needs the ref"),
+        ({"state": "missing"}, "missing needs the ref"),
         ({"state": "in-work", "ref": "soon"}, "like #123"),
         ({"state": "not-useful", "reason": "no"}, "full sentence"),
         ({"state": "bogus"}, "needs a state"),
@@ -102,6 +103,7 @@ def test_valid_cells_pass(repo: Path):
         "gpu-cross-check": {"state": "in-work", "ref": "#99"},
     }
     put(repo, "hip-linux", {"cells": cells})
+    model_status_render_write(repo)
     assert problems(repo) == []
 
 
@@ -158,3 +160,44 @@ def test_shipped_standards_are_well_formed():
         assert s["level"] in ("block", "report")
         assert s["text"].endswith(".") and s["verify"]
         assert set(s.get("kinds", model_status.KINDS)) <= set(model_status.KINDS)
+
+
+def test_missing_unproven_and_unknown_are_counted_apart(repo: Path):
+    put(repo, "hip-linux", {"cells": {"must-have": done(), "gpu-cross-check": {"state": "missing", "ref": "#1638"}}})
+    put(repo, "shared", {"kind": "text", "platforms": ["hip-linux"], "cells": {"cpu-reference": {"state": "unproven"}}})
+    model_status_render_write(repo)
+    assert problems(repo) == []
+    offer, catalog, records = model_status_render.load_inputs(repo)
+    lines = model_status.gap_lines(repo, MODEL, offer, catalog, records)
+    counts = model_status.state_counts(lines)
+    assert counts == {"missing": 1, "unproven": 1, "unknown": 0, "in-work": 0}
+    assert model_status.counts_text(counts) == "1 missing, 1 unproven, 0 unknown, 0 in work"
+    table = model_status_render.model_table(repo, MODEL, offer, catalog, records)
+    assert "| `gpu-cross-check` | - | missing #1638 |" in table
+    assert "| `cpu-reference` | unproven | - |" in table
+
+
+def test_the_old_open_state_is_gone(repo: Path):
+    put(repo, "hip-linux", {"cells": {"must-have": done(), "gpu-cross-check": {"state": "open"}}})
+    assert any("needs a state" in p for p in problems(repo))
+
+
+def test_overview_stays_readable_with_30_models_and_6_platforms(tmp_path: Path):
+    """Synthetic data, never committed: the overview has one row per model and a fixed number of columns."""
+    platforms = ["hip-linux", "hip-windows", "cuda-linux", "cuda-windows", "metal", "cpu"]
+    offer = {"models": {}, "offers": []}
+    for i in range(30):
+        mid = f"synthetic-model-{i:02d}-iq3_s"
+        offer["models"][mid] = {"modeldb": mid, "tasks": ["coding"], "listed": True}
+        write_json(
+            tmp_path / f"data/modeldb/status/{mid}/shared.json",
+            {"kind": "text", "moe": True, "features": ["vision"], "platforms": platforms},
+        )
+        for p in platforms:
+            write_json(tmp_path / f"data/modeldb/status/{mid}/{p}.json", {"cells": {}})
+    write_json(tmp_path / "data/modeldb/standards.json", json.loads((ROOT / "data/modeldb/standards.json").read_text()))
+    text = model_status_render.overview(tmp_path, offer, {}, {})
+    rows = [line for line in text.split("## Models")[1].splitlines() if line.startswith("| `synthetic")]
+    assert len(rows) == 30
+    assert all(r.count("|") == 13 for r in rows)  # model, shared, 6 platforms, 4 state counts
+    assert max(len(r) for r in rows) < 150
