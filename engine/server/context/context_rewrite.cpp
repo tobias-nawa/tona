@@ -136,7 +136,11 @@ void ContextHook::rewrite(const ModelSlot& slot, Request& q, const context::Sess
         summary_requests_++;
         instruction = take_instruction(q, cc);
     }
-    const RewriteOutcome out = rewrite_history(q, scope, params, count);
+    // The client replaces its history with the summary right after: nothing is batched for this request, so that
+    // it reuses what the previous request computed
+    context::CompactParams held = params;
+    held.hold = asks;
+    const RewriteOutcome out = rewrite_history(q, scope, held, count);
     const size_t budget = context::guard_budget_tokens(context::effective_ctx(params));
     if (asks) {
         const bool merged = instruction.merged;
@@ -198,15 +202,17 @@ ContextHook::RewriteOutcome ContextHook::rewrite_history(Request& q, const conte
     out.ledger = context::guard_ledger(snap, view);
     out.replaced = snap.history_replaced || snap.client_resume;
     context::Compacted c = context::compact(snap, view, overhead, params, count);
-    if (c.recall_changed && !c.fresh &&
+    if (c.fresh) {
+        store_.set_frozen(snap.id, c.frozen);
+        compactions_++;
+    }
+    if (c.recall_changed && (!c.fresh || !c.recalled.keys.empty()) &&
         store_.set_recalled(snap.id, c.recalled, snap.hashes.size(),
                             context::prefix_hash(snap.hashes, snap.hashes.size()))) {
         recalls_++;
     }
     store_.set_shape(snap.id, c.shape);
     if (c.fresh) {
-        store_.set_frozen(snap.id, c.frozen);
-        compactions_++;
         digests_ += static_cast<int64_t>(c.digests);
         fprintf(stderr, "%s Lookback v2 compacted: %zu old sections, %zu kept, prompt ~%zu tokens\n", hms().c_str(),
                 c.sections_old, c.sections_kept, c.prompt_tokens);

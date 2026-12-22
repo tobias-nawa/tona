@@ -348,6 +348,11 @@ bool ContextHook::summarize_one() {
         return store_.store_summary(work->session, work->key, std::move(sm), "", set_.ledger_cap_chars);
     }
 
+    // A coding agent that is in the middle of its tool loop (the activity tracker keeps it active for 30 s after a tool
+    // call) asks again within seconds, and a model summary takes longer: it would be cancelled every time, and only
+    // cost energy. The model summaries run in the pause after a turn ended.
+    if (ctx_.coding.active()) return false;
+
     std::string out;
     if (!run_idle_job(slot,
                       context::summary_request(work->msgs, work->ledger_listing, set_.transcript_chars, work->previous),

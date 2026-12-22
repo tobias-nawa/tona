@@ -104,6 +104,7 @@ void test_head_changes_only_at_batches() {
             report(a == Agent::Claude ? "claude-turns" : "pi-turns", sh, r);
             CHECK(r.prefix_violations == 0);
             CHECK(r.recall_alone == 0);
+            CHECK(r.after_fresh == 0);  // a compaction brings its recall with it: one change, not two
             CHECK(r.prefix_changes <= r.batches + r.compactions);
             CHECK(r.batches > 0);
             if (ctx >= 92901) CHECK(r.min_batch_gap > sh.turn_len);  // small windows must batch at every other request
@@ -150,27 +151,72 @@ void test_client_limit_is_learned() {
     CHECK(last.shape.client_limit == 0);  // the client has not compacted yet
     const size_t sent_before = last.shape.last_sent;
     CHECK(sent_before > 12000);
+    // One replacement says little: the user may have asked for it. The limit is stored but not used yet.
     std::vector<Message> summary = {{"user", "Summary of the session so far. " + std::string(1500, 's'), "", {}},
                                     {"assistant", "Understood.", "", {}},
                                     {"user", "Continue.", "", {}}};
     const Compacted resumed = step(summary);
     CHECK(resumed.shape.client_limit == sent_before);
+    CHECK(resumed.thresholds.client == 0);
     for (size_t i = 0; i < 3; i++) {
         summary.push_back({"assistant", "Working. " + std::string(2400, 'b'), "", {}});
         summary.push_back({"user", "More.", "", {}});
         last = step(summary);
     }
-    CHECK(last.shape.client_limit == sent_before);  // kept with the session
-    CHECK(last.thresholds.trigger < sent_before);
+    CHECK(last.thresholds.client == 0);
+    CHECK(last.shape.last_sent < sent_before);
+    // A second replacement, at a smaller size (an early compaction): the largest prompt that went through counts
+    std::vector<Message> second = {{"user", "Summary two. " + std::string(1500, 't'), "", {}},
+                                   {"assistant", "Understood.", "", {}},
+                                   {"user", "Continue.", "", {}}};
+    const size_t sent_second = last.shape.last_sent;
+    const Compacted again = step(second);
+    CHECK(again.shape.client_limit == std::max(sent_before, sent_second));
+    CHECK(again.thresholds.client == again.shape.client_limit);  // used from the second one on
+    CHECK(again.thresholds.trigger < sent_before);
+    last = again;
     // A limit the client names itself (X-Tona-Compact) is not replaced by what is learned
     CompactParams named = p;
     named.client_compact_tokens = 9000;
-    const Snapshot snap_named = store.observe(summary, tokens_of, SessionScope{1, "s"});
-    const Compacted cn = compact(snap_named, summary, 100, named, tokens_of);
+    const Snapshot snap_named = store.observe(second, tokens_of, SessionScope{1, "s"});
+    const Compacted cn = compact(snap_named, second, 100, named, tokens_of);
     CHECK(cn.thresholds.client == 9000);
     // Without a learned limit the trigger stays at the window minus one step
     CompactParams free_p = p;
     CHECK(derive_thresholds(effective_ctx(free_p), 500, free_p).trigger > sent_before);
+}
+
+// A client compaction request follows at once: it sends what the request before it computed, plus the instruction.
+void test_hold_keeps_the_prefix() {
+    for (const Agent a : {Agent::Claude, Agent::Pi}) {
+        Shape sh = shape_for(a, 32768);
+        sh.min_requests = 60;
+        SessionStore store(4, 6000);
+        size_t held_batches = 0, held_changes = 0, checked = 0;
+        std::vector<Message> prev;
+        for (const auto& msgs : Script(sh).build()) {
+            CompactParams p;
+            p.n_ctx = sh.n_ctx;
+            p.reserved_output_tokens = sh.n_ctx / 10;
+            const Snapshot snap = store.observe(msgs, tokens_of, SessionScope{1, "s"});
+            CompactParams held = p;
+            held.hold = true;
+            const Snapshot peek = *store.peek(msgs, tokens_of, SessionScope{1, "s"});
+            const Compacted h = compact(peek, msgs, 2000, held, tokens_of);
+            const Compacted c = compact(snap, msgs, 2000, p, tokens_of);
+            store_results(store, snap, c, true);
+            if (!prev.empty() && !c.fresh) {
+                checked++;
+                held_batches += h.mask_batch || h.fresh;
+                const std::vector<Message>& hs = h.rewritten ? h.msgs : msgs;
+                held_changes += !extends(prev, hs);
+            }
+            prev = c.rewritten ? c.msgs : msgs;
+        }
+        CHECK(checked > 20);
+        CHECK(held_batches == 0);
+        CHECK(held_changes == 0);
+    }
 }
 
 // The trigger is the window minus one step of growth; the model and client limits only lower it.
@@ -329,6 +375,7 @@ int main() {
         test_ledger_changes_keep_the_prefix();
         test_head_changes_only_at_batches();
         test_client_limit_is_learned();
+        test_hold_keeps_the_prefix();
         std::puts("test_lookback_shape: all checks passed");
         return 0;
     } catch (const std::exception& e) {

@@ -70,7 +70,8 @@ struct ShapeState {
     // client never reaches its own threshold (0: the client did not compact in this session yet).
     size_t last_sent = 0;
     size_t client_limit = 0;
-    size_t client_events = 0;  // times the client compacted by itself; the limit is probed upward only until the second
+    size_t client_base = 0;    // the largest prompt the client sent before it replaced its history
+    size_t client_events = 0;  // times the client replaced its history; the limit is used from the second on
 
     LadderStats ladder;  // cumulative
     ShapeStats stats() const { return {masked_total, rereads, batches, ladder}; }
