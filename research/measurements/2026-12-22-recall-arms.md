@@ -107,3 +107,13 @@ dropped for tool-driven sessions. The cause is in the query, not in the wording 
 message carry file names and tool output that match sections that read the same files. Next idea (ii) (no recall for a
 section whose content is still in the prompt, or whose words come from the tool steps of the current request only) is
 not yet measured.
+
+## Drop record: frame words by statistics
+
+Option tried: a query word that more than a share of the archived sections hold counts nothing (shares 0.25, 0.33 and
+0.5, sessions with 8 sections or more), as a language-free stop rule. Expectation: Italian and French false alarms on
+the general question fall to 10% or less without a loss elsewhere. Result: no change for Italian (75%) and French
+(25%); set 2 same_de 78 to 72 (0.25 and 0.33) or 76 (0.5), none/general 0 to 3%. The matched words of the false alarms
+are the words of the topic itself (the general question names the planted thing), so no frame rule removes them.
+Dropped; the code was not kept. The Italian and French general-question false alarms stay open and are reported as a
+limit of the word search alone; a judge on the top candidates (#1643) is the next step.
