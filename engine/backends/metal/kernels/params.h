@@ -415,6 +415,11 @@ struct M3RopeParams {
     uint nh, nkv, hd, n_rot, nb;
 };
 
+// Ministral 3 int8 KV cache (kernels/ministral3_kv8.metal); n: tokens (commit) or cells (to_f16)
+struct M3Kv8Params {
+    uint nkv, hd, n, pos0;
+};
+
 struct M3SwigluParams {
     uint rows, k, row_bytes;
 };
