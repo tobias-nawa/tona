@@ -275,6 +275,7 @@ def main(argv=None):
     ap.add_argument("--words", type=Path, help="JSON {seed: {section index: [search words]}} from recall_words_gen.py")
     ap.add_argument("--scale-gguf", type=Path, help="tokenizer of this model weights the query words (recall_scale.py)")
     ap.add_argument("--scale-alpha", type=float, default=0.0)
+    ap.add_argument("--scale-by", choices=("id", "merges"), default="id")
     ap.add_argument("--label", default="baseline")
     ap.add_argument(
         "--facts", choices=("1", "2"), default="1", help="fact set; 2 was written after the options were fixed"
@@ -296,7 +297,9 @@ def main(argv=None):
         if a.words:
             case["extra_terms"] = json.loads(a.words.read_text()).get(str(seed), {})
         if a.scale_gguf:
-            case["word_scale"] = rs.scales([q["text"] for q in qs], a.scale_gguf, TOKENIZE, a.scale_alpha)
+            case["word_scale"] = rs.scales(
+                [q["text"] for q in qs], a.scale_gguf, TOKENIZE, a.scale_alpha, by=a.scale_by
+            )
         cases.write_text(json.dumps(case))
         res = run_probe(a.probe, cases, a.out / f"s{seed}.{a.label}.json", extra)
         rel = run_probe(a.probe, cases, a.out / f"s{seed}.relaxed.json", ["--cover", "0", "--min-terms", "1"])
