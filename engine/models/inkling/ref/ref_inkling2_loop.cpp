@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include "base/env.h"
+#include "models/kv_int8.h"
 
 namespace tona::ref {
 
@@ -33,7 +34,13 @@ void jitter(std::vector<float>& row, int32_t token) {
 
 }  // namespace
 
-Inkling2Oracle::Inkling2Oracle(const Inkling2LoopModel& m) : m_(m), h_(m.hp()) { reset(); }
+Inkling2Oracle::Inkling2Oracle(const Inkling2LoopModel& m) : Inkling2Oracle(m, env::flag("TONA_REF_KV8")) {}
+
+Inkling2Oracle::Inkling2Oracle(const Inkling2LoopModel& m, bool kv8) : m_(m), h_(m.hp()), kv8_(kv8) {
+    if (kv8_ && h_.head_dim % kv8::kGroup != 0)
+        throw std::invalid_argument("the int8 KV cache needs a head size that is a multiple of 32");
+    reset();
+}
 
 void Inkling2Oracle::reset() {
     pos_ = 0;
@@ -146,6 +153,10 @@ std::vector<float> Inkling2Oracle::attention(uint32_t slot, uint32_t ip, const s
         for (auto* vec : {&q, &k, &v})
             for (auto& x : *vec) x = round_f16(x);  // llama.cpp's flash attention takes Q, and keeps K and V, in F16
     if (!emu) round_kv_f16(k, v);
+    if (kv8_ && !L.local) {  // the rings of the local layers stay F16 on the GPU
+        kv8::round_trip(k.data(), (int)nkv, (int)hd);
+        kv8::round_trip(v.data(), (int)nkv, (int)hd);
+    }
     S.k.insert(S.k.end(), k.begin(), k.end());
     S.v.insert(S.v.end(), v.begin(), v.end());
 
