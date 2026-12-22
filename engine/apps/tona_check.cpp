@@ -96,14 +96,16 @@ struct Tally {
     double worst = 0;
 };
 
-// Compares one step and prints it; returns the backend's top-1
-int compare(const float* be, const std::vector<float>& ref, int32_t token, Tally& t) {
+// Compares one step and prints it; returns the backend's top-1. Only the first `vocab` entries count: an oracle may
+// return padded rows (Inkling: -inf beyond the tokenizer), which would make every relative deviation zero.
+int compare(const float* be, const std::vector<float>& ref, size_t vocab, int32_t token, Tally& t) {
+    const size_t n = std::min(ref.size(), vocab);
     double max_diff = 0, max_ref = 0;
-    for (size_t i = 0; i < ref.size(); i++) {
+    for (size_t i = 0; i < n; i++) {
         max_diff = std::max(max_diff, (double)std::fabs(be[i] - ref[i]));
         max_ref = std::max(max_ref, (double)std::fabs(ref[i]));
     }
-    const int tb = argmax(be, ref.size()), tr = argmax(ref.data(), ref.size());
+    const int tb = argmax(be, n), tr = argmax(ref.data(), n);
     const double rel = max_diff / std::max(max_ref, 1e-30);
     std::fprintf(stderr, "  step %d (token %d): max |d| %.4f (relative %.2e), top-1 backend %d CPU %d%s\n", t.steps,
                  token, max_diff, rel, tb, tr, tb == tr ? "" : "  <-- differs");
@@ -290,7 +292,7 @@ int prefill_quality(tona::backend::Backend& be, const Trace& tr, int n, size_t v
     t.steps = n;
     for (size_t i = n; i < tr.seq.size(); i++) {
         const float* lg = be.forward(&tr.seq[i], 1);
-        compare(lg, tr.logits[i], tr.seq[i], t);
+        compare(lg, tr.logits[i], vocab, tr.seq[i], t);
         be.commit(1);
     }
     std::fprintf(stderr,
@@ -365,7 +367,7 @@ int run(int argc, char** argv) {
         std::vector<float> rl;
         if (o.ref_steps < 0 || (int64_t)i < o.ref_steps) {
             rl = ref_step(ref, token, trace_out);
-            next = compare(lg, rl, token, t);
+            next = compare(lg, rl, vocab, token, t);
         } else {
             next = argmax(lg, vocab);
         }

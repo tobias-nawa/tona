@@ -7,7 +7,8 @@ Existing files (e.g. from another engine's model directory) are linked after ver
   tools/get_model.py coder-iq1_m --from /path/to/models/coder-IQ1_M
 Otherwise a download from Hugging Face with resume (.part). Standard library only.
   tools/get_model.py --list   catalog as JSON (for tona setup): title, kind, size and presence per entry
-  tools/get_model.py mini | mini-ornith | mini-bolt   builds a mini model from the committed header (no download)
+  tools/get_model.py mini | mini-ornith | mini-bolt | mini-qwen4 | mini-inkling | mini-ministral | mini-bienenelfe
+      builds a mini model from the committed header (no download)
 """
 
 import argparse
@@ -23,7 +24,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 CHUNK = 16 << 20
-MINI_HEADERS = {"mini": "coder", "mini-ornith": "ornith", "mini-bolt": "bolt"}  # name -> header in data/mini-models/
+# name -> header in data/mini-models/
+MINI_HEADERS = {"mini": "coder", "mini-ornith": "ornith", "mini-bolt": "bolt", "mini-qwen4": "qwen4",
+                "mini-inkling": "inkling", "mini-ministral": "ministral", "mini-bienenelfe": "kolibri"}  # fmt: skip
 
 
 def sha256_file(path: Path) -> str:
