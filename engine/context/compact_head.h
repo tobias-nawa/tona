@@ -19,8 +19,9 @@ bool compact_fresh(Compacted& r, const Snapshot& snap, const std::vector<Message
                    const TokenCounter& count, size_t cut);
 
 // Applies the frozen head and the recalled block of the session, if any. Updates r.msgs, r.prompt_tokens, r.recalled,
-// and r.shape.recall_at. Returns false when the session has neither.
+// and r.shape.recall_at. Returns false when the session has neither. A change of the recalled set moves text in the
+// middle of the prompt, so it is only taken (adopt_recall) at a batch event; otherwise r.recall_pending says it waits.
 bool apply_head(Compacted& r, const Snapshot& snap, const std::vector<Message>& msgs, const CompactParams& p,
-                const TokenCounter& count);
+                const TokenCounter& count, bool adopt_recall);
 
 }  // namespace tona::context

@@ -29,9 +29,11 @@ void require(bool cond, const char* expr) {
 void report(const char* label, const Shape& sh, const Result& r) {
     std::printf(
         "%s ctx=%zu requests=%zu reused=%.1f%% used=%.1f%% max_sent=%zu eff=%zu batches=%zu compactions=%zu "
-        "prefix_violations=%zu prefix_changes=%zu over_window=%zu guard_events=%zu guard_added=%zu\n",
+        "prefix_violations=%zu prefix_changes=%zu over_window=%zu guard_events=%zu guard_added=%zu recall_changes=%zu "
+        "recall_alone=%zu min_batch_gap=%zu\n",
         label, sh.n_ctx, r.requests, 100.0 * r.reused_share(), 100.0 * r.used_share(), r.max_sent, r.eff, r.batches,
-        r.compactions, r.prefix_violations, r.prefix_changes, r.over_window, r.guard_events, r.guard_added);
+        r.compactions, r.prefix_violations, r.prefix_changes, r.over_window, r.guard_events, r.guard_added,
+        r.recall_changes, r.recall_alone, r.min_batch_gap);
     std::fflush(stdout);
 }
 
@@ -88,6 +90,27 @@ void test_one_long_turn() {
 
 // Ledger items change between requests (decisions in the steps): the block of missing items is part of the head and
 // stays the same until the next batch, so the sent prompt only grows at the end between events.
+// When the client only appends, the prompt changes behind the head at a batch and nowhere else: a change of the
+// recalled set, a guard block or a summary waits for the batch that is due, and a batch does not follow the one before
+// within a turn. Many turns, questions that return to files of earlier turns.
+void test_head_changes_only_at_batches() {
+    for (const Agent a : {Agent::Claude, Agent::Pi}) {
+        for (const size_t ctx : {size_t{32768}, size_t{92901}}) {
+            Shape sh = shape_for(a, ctx);
+            sh.min_requests = 120;
+            sh.recall_questions = true;
+            sh.ledger_changes = true;
+            const Result r = run(sh);
+            report(a == Agent::Claude ? "claude-turns" : "pi-turns", sh, r);
+            CHECK(r.prefix_violations == 0);
+            CHECK(r.recall_alone == 0);
+            CHECK(r.prefix_changes <= r.batches + r.compactions);
+            CHECK(r.batches > 0);
+            if (ctx >= 92901) CHECK(r.min_batch_gap > sh.turn_len);  // small windows must batch at every other request
+        }
+    }
+}
+
 void test_ledger_changes_keep_the_prefix() {
     for (const Agent a : {Agent::Claude, Agent::Pi}) {
         for (const size_t ctx : {size_t{16384}, size_t{32768}, size_t{92901}, size_t{262144}}) {
@@ -139,6 +162,12 @@ void test_client_limit_is_learned() {
     }
     CHECK(last.shape.client_limit == sent_before);  // kept with the session
     CHECK(last.thresholds.trigger < sent_before);
+    // A limit the client names itself (X-Tona-Compact) is not replaced by what is learned
+    CompactParams named = p;
+    named.client_compact_tokens = 9000;
+    const Snapshot snap_named = store.observe(summary, tokens_of, SessionScope{1, "s"});
+    const Compacted cn = compact(snap_named, summary, 100, named, tokens_of);
+    CHECK(cn.thresholds.client == 9000);
     // Without a learned limit the trigger stays at the window minus one step
     CompactParams free_p = p;
     CHECK(derive_thresholds(effective_ctx(free_p), 500, free_p).trigger > sent_before);
@@ -298,6 +327,7 @@ int main() {
         test_one_long_turn();
         test_trigger_is_derived();
         test_ledger_changes_keep_the_prefix();
+        test_head_changes_only_at_batches();
         test_client_limit_is_learned();
         std::puts("test_lookback_shape: all checks passed");
         return 0;

@@ -35,9 +35,10 @@ struct Shape {
     size_t min_requests = 30;
     size_t tool_lo = 2000;  // tokens of one tool output
     size_t tool_hi = 8000;
-    bool ledger_changes = false;  // some steps state a decision: the ledger grows between requests
-    bool hook_guard = false;      // add the ledger block after compact() on every request, as the hook did before
-    size_t turn_len = 4;          // requests per user message; a very large value gives one long turn
+    bool ledger_changes = false;    // some steps state a decision: the ledger grows between requests
+    bool hook_guard = false;        // add the ledger block after compact() on every request, as the hook did before
+    size_t turn_len = 4;            // requests per user message; a very large value gives one long turn
+    bool recall_questions = false;  // the user asks about files of earlier turns, so that recall has something to find
 };
 
 // Scales the tool sizes of the captures (2K to 8K tokens) down for small windows so one output stays below a tenth.
@@ -66,7 +67,10 @@ public:
         size_t turn = 0;
         while (out.size() < sh_.min_requests || raw < 3 * sh_.n_ctx) {
             if (out.size() % sh_.turn_len == 0) {
-                hist.push_back({"user", "Turn " + std::to_string(turn++) + ": continue with the next change.", "", {}});
+                const std::string ask = sh_.recall_questions && turn > 3
+                                            ? ": look again at " + path(rng_.next(8)) + " and compare its functions."
+                                            : ": continue with the next change.";
+                hist.push_back({"user", "Turn " + std::to_string(turn++) + ask, "", {}});
             }
             add_step(hist, out.size() % sh_.turn_len == sh_.turn_len - 1);
             raw = 0;
@@ -164,7 +168,10 @@ struct Result {
     size_t prefix_changes = 0;     // requests whose prompt does not extend the one before
     size_t batches = 0;
     size_t compactions = 0;
-    size_t fits_broken = 0;  // requests that fit as sent by the client but not after the rewrite
+    size_t recall_alone = 0;  // requests whose recalled block changed without a batch, a compaction or a client resume
+    size_t recall_changes = 0;
+    size_t min_batch_gap = 1000000;  // fewest requests between two batches of ours
+    size_t fits_broken = 0;          // requests that fit as sent by the client but not after the rewrite
     double reused_share() const { return sent == 0 ? 0.0 : static_cast<double>(reused) / static_cast<double>(sent); }
     double used_share() const {
         return requests == 0 || eff == 0 ? 0.0 : static_cast<double>(sent) / static_cast<double>(requests * eff);
@@ -245,6 +252,7 @@ inline void record(Result& r, const Compacted& c, const Sent& m, size_t eff, boo
     if (c.fresh) r.compactions++;
     if (c.guard_event) r.guard_events++, r.guard_added += c.guard.added;
     if (flags_of(c, false).batch) r.batches++;
+    if (c.recall_changed) r.recall_changes++;
 }
 
 // Counts the request in `r` when the newest user message is missing or a call and its result are separated.
@@ -294,6 +302,16 @@ inline void store_results(SessionStore& store, const Snapshot& snap, const Compa
 #endif
 }
 
+// Counts a recalled block that changed alone, and the gap to the batch or compaction before.
+inline void note_events(Result& r, const Compacted& c, const Snapshot& snap, size_t& last_batch) {
+    if (c.recall_changed && !c.fresh && !c.mask_batch && !snap.history_replaced && !snap.recalled.keys.empty()) {
+        r.recall_alone++;  // a recalled block that was there changed: text moves behind the head
+    }
+    if (!c.mask_batch && !c.fresh) return;
+    if (last_batch > 0) r.min_batch_gap = std::min(r.min_batch_gap, r.requests - last_batch);
+    last_batch = r.requests;
+}
+
 // Feeds the session through the store as the hook does. `use_shape` is false for the reference version.
 inline Result run(const Shape& sh, bool use_shape = true) {
     Result r;
@@ -301,6 +319,7 @@ inline Result run(const Shape& sh, bool use_shape = true) {
     SessionStore store(4, 6000);
     std::vector<Message> prev;
     size_t prev_hint = 0;
+    size_t last_batch = 0;
     for (const auto& msgs : Script(sh).build()) {
         CompactParams p;
         p.n_ctx = sh.n_ctx;
@@ -322,6 +341,7 @@ inline Result run(const Shape& sh, bool use_shape = true) {
         for (const auto& x : msgs) raw += message_tokens(x, count);
         const size_t eff = effective_ctx(p);
         record(r, c, measure(sent, prev, overhead, first), eff, raw <= eff);
+        note_events(r, c, snap, last_batch);
         prev = sent;
     }
     return r;

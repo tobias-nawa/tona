@@ -55,8 +55,9 @@ size_t apply_masks(const MaskView& v, const ShapeState& st, size_t& sent_tokens)
 struct MaskLimits {
     size_t target = 0;  // stop when the sent prompt is at or below this
     int max_rank = kMaskCurrent;
-    size_t min_chars = 0;    // outputs up to this size stay
-    size_t keep_recent = 0;  // the newest outputs, masked only at rank kMaskKept and above
+    size_t min_chars = 0;       // outputs up to this size stay
+    size_t keep_recent = 0;     // the newest outputs, masked only at rank kMaskKept and above
+    bool newest_first = false;  // inside a rank the newest outputs go first: the batch changes the prompt late
 };
 
 // Adds masks in plan order, up to limits.max_rank, until sent_tokens <= limits.target. Returns the new masks.

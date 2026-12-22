@@ -43,6 +43,8 @@ struct CompactParams {
     // Each kept output is recomputed after every batch, so a long window raises the cost of a batch.
     size_t mask_keep_recent_tools = 2;
     size_t mask_min_chars = 1500;
+    bool pay_check = true;          // a batch that only the client's limit asks for must pay for itself
+    bool mask_newest_first = true;  // a batch masks the newest eligible outputs first: less of the prompt is recomputed
     RankWeights weights;
 };
 
@@ -70,6 +72,8 @@ struct Compacted {
     size_t masked_tools = 0;
     Recalled recalled;
     bool recall_changed = false;
+    bool recall_pending =
+        false;  // a recall change is waiting for the next batch: it would change the prompt before one is due
     size_t prompt_tokens = 0;  // the prompt that is sent: overhead, frozen head, recall, masks, verbatim tail
     ShapeState shape;          // session state to store after the call (ContextHook: SessionStore::set_shape)
     size_t recall_anchor = 0;  // client index the recalled block sits before (0: right after the frozen head)

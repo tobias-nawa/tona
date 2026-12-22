@@ -35,6 +35,10 @@ bool can_advance_cut(size_t cut, size_t body, size_t msg_count, bool frozen, con
     return cut > f.cut || (ctx_shrunk && cut == f.cut);
 }
 
+// Turns of growth a batch must leave between the prompt it sends and the trigger: with less, the next batch follows
+// within one turn of this one and the prompt changes twice for the room of one.
+constexpr size_t kBatchMinTurns = 3;
+
 // Everything one compact() call works on.
 struct Work {
     Compacted& r;
@@ -85,6 +89,7 @@ void mask_to(Work& w, int max_rank, size_t target, size_t min_chars) {
     lim.max_rank = max_rank;
     lim.min_chars = min_chars;
     lim.keep_recent = w.p.mask_keep_recent_tools;
+    lim.newest_first = w.p.mask_newest_first;
     const MaskView v = make_view(w.r, w.snap, w.msgs);
     const size_t added = mask_batch(v, w.r.shape, w.r.prompt_tokens, lim, w.count);
     if (added == 0) return;
@@ -184,6 +189,7 @@ namespace {
 size_t next_change(Compacted& r, const Snapshot& snap, const std::vector<Message>& msgs, const CompactParams& p) {
     if (!p.mask_tools) return 0;
     MaskLimits lim;
+    lim.newest_first = p.mask_newest_first;
     lim.min_chars = p.mask_min_chars;
     lim.keep_recent = p.mask_keep_recent_tools;
     return first_change(make_view(r, snap, msgs), r.shape, lim);
@@ -193,10 +199,96 @@ size_t next_change(Compacted& r, const Snapshot& snap, const std::vector<Message
 // history; it is learned once and then keeps the trigger below it.
 Thresholds learn_thresholds(Compacted& r, const Snapshot& snap, const std::vector<Message>& msgs,
                             const CompactParams& p, size_t eff) {
-    if (snap.history_replaced && snap.shape.last_sent > 0) r.shape.client_limit = snap.shape.last_sent;
+    // An explicit limit (X-Tona-Compact) is the client's own word; otherwise it is learned: the size sent just before
+    // the client replaced its history. Every batch of ours that passes without the client compacting raises it by one
+    // request of growth, so that a compaction that came early (one large output) does not pin it for the session.
     CompactParams limited = p;
-    if (r.shape.client_limit > 0) limited.client_compact_tokens = r.shape.client_limit;
+    if (p.client_compact_tokens == 0) {
+        if (snap.history_replaced && snap.shape.last_sent > 0) {
+            r.shape.client_limit = snap.shape.last_sent;
+            r.shape.client_events++;
+        }
+        if (r.shape.client_limit > 0) limited.client_compact_tokens = r.shape.client_limit;
+    }
     return derive_thresholds(eff, growth_estimate(r, snap, tail_origin(r, snap, msgs)), limited);
+}
+
+// A change of the recalled set moves text behind the head, so the next request would recompute almost everything for
+// it. It is taken when a batch is due anyway (or the client replaced its history): one change instead of two.
+void adopt_recall_at_batch(Work& w, size_t before_head) {
+    Compacted& r = w.r;
+    if (!r.recall_pending) return;
+    const size_t due = w.p.mask_tools ? r.thresholds.mask_trigger : r.thresholds.trigger;
+    if (!(w.snap.history_replaced || r.prompt_tokens > due)) return;
+    r.prompt_tokens = before_head;
+    apply_head(r, w.snap, w.msgs, w.p, w.count, true);
+    r.prompt_tokens += w.guard;
+    reapply_masks(r, w.snap, w.msgs, w.p.mask_tools);
+}
+
+// A batch that only the client's own limit asks for must pay for itself: what it frees, in turns of growth, against
+// what it makes the engine compute again (everything behind the first masked output). The alternative is that the
+// client compacts by itself at its limit L: it then sends a new head of about h tokens and grows back to L, which costs
+// about g * L / (L - h) per turn. The batch costs (t - h) / n per turn for n turns of room (n = freed / g). Without the
+// window pressing (the prompt is below `hard`), a batch that costs more than that is not started.
+bool batch_pays(Work& w) {
+    const Thresholds& th = w.r.thresholds;
+    Compacted trial = w.r;
+    Work wt{trial, w.snap, w.msgs, w.p, w.count, w.overhead, w.eff, w.guard};
+    mask_to(wt, kMaskCurrent, th.target, w.p.mask_min_chars);
+    if (trial.prompt_tokens >= w.r.prompt_tokens) return false;
+    const double freed = static_cast<double>(w.r.prompt_tokens - trial.prompt_tokens);
+    size_t d = 0;
+    while (d < w.r.msgs.size() && d < trial.msgs.size() && w.r.msgs[d].content == trial.msgs[d].content) d++;
+    double head = static_cast<double>(w.overhead);
+    for (size_t i = 0; i < d; i++) head += static_cast<double>(message_tokens(w.r.msgs[i], w.count));
+    const double g = std::max(1.0, static_cast<double>(std::max(w.r.shape.mean_growth, size_t{1})));
+    const double limit = static_cast<double>(th.client);
+    const double turns = freed / g;
+    const double batch_cost = (static_cast<double>(trial.prompt_tokens) - head) / std::max(turns, 1e-9);
+    const double client_cost = limit > head ? g * limit / (limit - head) : g;
+    if (batch_cost > client_cost) return false;
+    w.r = std::move(trial);
+    return true;
+}
+
+// Only the client's own limit asks for a batch (the window does not press): it starts when it pays.
+bool client_batch_declined(Work& w, bool batch_due) {
+    const Thresholds& th = w.r.thresholds;
+    const bool client_only = th.client > 0 && th.trigger < th.hard && w.r.prompt_tokens <= th.hard;
+    return w.p.pay_check && client_only && batch_due && !batch_pays(w);
+}
+
+// A batch that leaves less than kBatchMinTurns of room is followed by another one within a turn: the prompt is changed
+// once now, by the deeper step, and not twice.
+bool compaction_wanted(const Compacted& r) {
+    const Thresholds& th = r.thresholds;
+    const bool shallow = r.mask_batch && r.prompt_tokens + kBatchMinTurns * th.growth > th.trigger;
+    return r.prompt_tokens > th.trigger || shallow;
+}
+
+// Mask batch and compaction of one request, at the thresholds of `w.r`.
+void run_batches(Work& w) {
+    Compacted& r = w.r;
+    const CompactParams& p = w.p;
+    const Thresholds& th = r.thresholds;
+    const bool batch_due = p.mask_tools && r.prompt_tokens > th.mask_trigger;
+    if (client_batch_declined(w, batch_due)) return;
+    if (batch_due && !r.mask_batch) mask_to(w, kMaskCurrent, th.target, p.mask_min_chars);
+    const bool summarized = compaction_wanted(r) && try_compaction(w);
+    if (summarized && p.mask_tools && r.prompt_tokens > th.mask_trigger) {
+        mask_to(w, kMaskCurrent, th.target, p.mask_min_chars);
+    }
+    // The newest outputs, then the errors of the current loop, go only when the window would not hold the prompt.
+    if (p.mask_tools && r.prompt_tokens > th.trigger) mask_to(w, kMaskKept, th.target, p.mask_min_chars);
+}
+
+// Every batch of ours that passes without the client compacting raises the learned limit by one request of growth.
+void probe_client_limit(Compacted& r, const Snapshot& snap) {
+    if (r.shape.client_limit == 0 || r.shape.client_events != 1 || snap.history_replaced) return;
+    if (r.mask_batch || r.fresh) {
+        r.shape.client_limit = std::min(r.shape.client_limit + r.thresholds.growth, r.thresholds.hard);
+    }
 }
 
 }  // namespace
@@ -209,22 +301,16 @@ Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t
     const size_t raw = std::accumulate(snap.tokens.begin(), snap.tokens.end(), size_t{0});
     r.shape.observe(raw);
     r.prompt_tokens = overhead_tokens + raw;
-    apply_head(r, snap, msgs, p, count);
+    apply_head(r, snap, msgs, p, count, false);
     Work w{r, snap, msgs, p, count, overhead_tokens, effective_ctx(p)};
     if (w.eff == 0) return r;
     w.guard = guard_reserved_tokens(r);
     r.prompt_tokens += w.guard;
     r.thresholds = learn_thresholds(r, snap, msgs, p, w.eff);
-    const Thresholds& th = r.thresholds;
-
     reapply_masks(r, snap, msgs, p.mask_tools);
+    adopt_recall_at_batch(w, overhead_tokens + raw);
     if (p.mask_tools) note_rereads(make_view(r, snap, msgs), r.shape);
-    if (p.mask_tools && r.prompt_tokens > th.mask_trigger) mask_to(w, kMaskCurrent, th.target, p.mask_min_chars);
-    if (r.prompt_tokens > th.trigger && try_compaction(w) && p.mask_tools && r.prompt_tokens > th.mask_trigger) {
-        mask_to(w, kMaskCurrent, th.target, p.mask_min_chars);
-    }
-    // The newest outputs, then the errors of the current loop, go only when the window would not hold the prompt.
-    if (p.mask_tools && r.prompt_tokens > th.trigger) mask_to(w, kMaskKept, th.target, p.mask_min_chars);
+    run_batches(w);
     apply_guard(r, snap, msgs, p, count, w.guard);
     if (r.prompt_tokens > w.eff) last_resort(w);
     prune_masks(r.shape, snap.hashes);
@@ -236,6 +322,7 @@ Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t
         r.prompt_tokens = overhead_tokens + raw;
     }
     r.checkpoint_msg = next_change(r, snap, msgs, p);
+    probe_client_limit(r, snap);
     r.shape.last_sent = r.prompt_tokens;
     return r;
 }

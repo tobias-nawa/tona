@@ -150,7 +150,9 @@ std::vector<Candidate> plan(const MaskView& v, const ShapeState& st, const MaskL
         const auto it = by_idx.find(i);
         out.push_back({i, rank_of(in, stale, it == by_idx.end() ? nullptr : it->second, i, k >= kept_from)});
     }
-    std::stable_sort(out.begin(), out.end(), [](const Candidate& a, const Candidate& b) { return a.rank < b.rank; });
+    std::stable_sort(out.begin(), out.end(), [&lim](const Candidate& a, const Candidate& b) {
+        return a.rank != b.rank ? a.rank < b.rank : (lim.newest_first && a.idx > b.idx);
+    });
     return out;
 }
 

@@ -23,6 +23,9 @@ void ShapeState::observe(size_t raw_tokens) {
     } else {
         growth -= growth / kGrowthDecayDiv;
     }
+    // Mean growth per request: an eighth of the difference, so a large output counts as much as it happens
+    const size_t step = raw_tokens > last_raw && last_raw > 0 ? raw_tokens - last_raw : 0;
+    mean_growth = mean_growth + step / kGrowthDecayDiv - mean_growth / kGrowthDecayDiv;
     last_raw = raw_tokens;
 }
 
@@ -48,6 +51,9 @@ Thresholds derive_thresholds(size_t eff, size_t growth, const CompactParams& p) 
     t.trigger = static_cast<size_t>(trigger);
     t.mask_trigger = static_cast<size_t>(mask);
     t.target = static_cast<size_t>(std::max(mask - n * g, p.tail_frac * mask));
+    t.hard = static_cast<size_t>(e - g);
+    t.growth = static_cast<size_t>(g);
+    t.client = p.client_compact_tokens;
     t.turns = static_cast<size_t>(n);
     return t;
 }

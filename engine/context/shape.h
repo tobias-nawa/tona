@@ -48,6 +48,7 @@ struct ShapeState {
     std::unordered_map<uint64_t, size_t> masked;
     size_t last_raw = 0;     // unmasked history tokens at the previous request
     size_t growth = 0;       // peak of the per-request growth with decay, tokens
+    size_t mean_growth = 0;  // running mean of the per-request growth, tokens (the cost of a turn)
     uint64_t recall_at = 0;  // hash of the message the recalled block sits before
     size_t batches = 0;      // mask batches so far
     size_t masked_total = 0;
@@ -69,6 +70,7 @@ struct ShapeState {
     // client never reaches its own threshold (0: the client did not compact in this session yet).
     size_t last_sent = 0;
     size_t client_limit = 0;
+    size_t client_events = 0;  // times the client compacted by itself; the limit is probed upward only until the second
 
     LadderStats ladder;  // cumulative
     ShapeStats stats() const { return {masked_total, rereads, batches, ladder}; }
@@ -81,6 +83,9 @@ struct Thresholds {
     size_t mask_trigger = 0;  // a mask batch starts above this sent size
     size_t target = 0;        // a mask batch frees down to this size
     size_t turns = 0;         // turns of room between two batches at the observed growth
+    size_t hard = 0;          // the sent prompt must stay below this: the window less one request
+    size_t growth = 0;        // tokens one request adds, as used for the thresholds
+    size_t client = 0;        // where the client compacts by itself (0: unknown); the trigger sits one request below
 };
 
 // Derives the thresholds for a window of `eff` tokens and a per-request growth of `growth` tokens.

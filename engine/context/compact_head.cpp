@@ -170,7 +170,9 @@ Frozen build_frozen(const Snapshot& snap, const std::vector<Message>& msgs, size
 // messages before it keep their position when the block is added: only the tail after the anchor is recomputed.
 std::vector<Message> assemble(const Frozen& f, const Recalled& rec, const std::vector<Message>& msgs, size_t anchor) {
     std::vector<Message> out = f.head;
-    const bool tail_user = f.cut < msgs.size() && msgs[f.cut].role == "user";
+    // A system head needs no turn between it and the first user message: without the ack that message keeps its place
+    const bool tail_user =
+        f.cut < msgs.size() && msgs[f.cut].role == "user" && !(!f.head.empty() && f.head.back().role == "system");
     const bool inner = !rec.text.empty() && anchor > f.cut && anchor < msgs.size();
     if (!rec.text.empty() && !inner) {
         out.push_back({"assistant", kAck, "", {}});
@@ -354,15 +356,24 @@ void place_recall(Compacted& r, const Snapshot& snap, const std::vector<Message>
 
 }  // namespace
 
+// The first recalled block goes before the newest user turn, so only that turn is computed again; a change of a block
+// that is already there moves text from an older turn, and waits for the batch (`adopt`).
+void take_recall(Compacted& r, const Snapshot& snap, Recalled next, bool adopt) {
+    const bool changes = next.keys.size() != snap.recalled.keys.size();
+    r.recall_pending = changes && !adopt && !snap.recalled.keys.empty();
+    r.recalled = r.recall_pending ? snap.recalled : std::move(next);
+    r.recall_changed = changes && !r.recall_pending;
+}
+
 bool apply_head(Compacted& r, const Snapshot& snap, const std::vector<Message>& msgs, const CompactParams& p,
-                const TokenCounter& count) {
+                const TokenCounter& count, bool adopt_recall) {
     const bool frozen = snap.frozen.valid() && snap.frozen.cut <= msgs.size();
     const bool archived = (snap.archive && !snap.archive->empty()) || !snap.recalled.keys.empty();
     if (!frozen && !(p.recall && archived)) return false;
     const Frozen f = frozen ? snap.frozen : system_head(snap, msgs);
     const auto sup_anchors = snap.ledger.superseded_anchors();
-    r.recalled = p.recall ? update_recall(snap, msgs, f.cut, sup_anchors, p, count) : snap.recalled;
-    r.recall_changed = r.recalled.keys.size() != snap.recalled.keys.size();
+    take_recall(r, snap, p.recall ? update_recall(snap, msgs, f.cut, sup_anchors, p, count) : snap.recalled,
+                adopt_recall);
     if (!frozen && r.recalled.keys.empty()) return false;
     place_recall(r, snap, msgs, f.cut);
     const size_t anchor = resolve_anchor(r.shape, snap, msgs, f.cut);
