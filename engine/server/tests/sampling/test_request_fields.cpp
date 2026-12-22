@@ -49,6 +49,26 @@ void check(const fs::path& file, const std::set<std::string>& known, const char*
     }
 }
 
+// Every other source file of the server: a read there must be listed, wherever the code moves to. The session scope
+// (user, metadata, prompt_cache_key) lives under context/ and must keep at least one read, so that a move out of that
+// directory fails here instead of leaving the scan blind.
+void check_every_other_file(const fs::path& src, const std::set<std::string>& both) {
+    // The bodies of other endpoints (embeddings, the memory API, the status and Tona v1 routes) have their own fields
+    static const std::set<std::string> kOtherEndpoints = {"embeddings.cpp", "memory_routes.cpp", "routes_status.cpp",
+                                                          "routes_v1.cpp",  "api_openai.cpp",    "api_anthropic.cpp",
+                                                          "api.cpp"};
+    bool scope_reads = false;
+    for (const fs::directory_entry& e : fs::recursive_directory_iterator(src)) {
+        const fs::path& f = e.path();
+        if (f.extension() != ".cpp" || f.string().contains("/tests/") ||
+            kOtherEndpoints.contains(f.filename().string()))
+            continue;
+        check(f, both, "either", false);
+        if (f.parent_path().filename() == "context" && !keys_read(read_file(f)).empty()) scope_reads = true;
+    }
+    EXPECT(scope_reads);
+}
+
 void test_every_read_field_is_listed() {
     const fs::path src = TONA_SERVER_SRC;
     std::set<std::string> both = tona::server::read_fields(true);
@@ -61,10 +81,8 @@ void test_every_read_field_is_listed() {
         if (sampling)
             EXPECT(tona::server::read_fields(true).contains(k) && tona::server::read_fields(false).contains(k));
     }
-    check(src / "api.cpp", both, "either");                    // read_sampling and the checks serve both APIs
-    check(src / "context/context_scope.cpp", both, "either");  // session scope: user, metadata, prompt_cache_key
-    for (const char* f : {"routes_openai.cpp", "routes_anthropic.cpp", "routes_common.cpp", "job.cpp"})
-        check(src / f, both, "either", false);  // read none today; a read added there must be listed
+    check(src / "api.cpp", both, "either");  // read_sampling and the checks serve both APIs
+    check_every_other_file(src, both);
 }
 
 // The scan itself: it must see the reads it is meant to see
