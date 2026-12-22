@@ -30,6 +30,8 @@ Every `/tona/v1/*` JSON response carries `"api_version": "1"`.
 | `GET /tona/v1/context/ledger` | Export Lookback v2 ledger entries (`?status=active&include_persisted=1`) | Returns hashed session IDs and structured entries only |
 | `POST /tona/v1/context/ledger/item` | Mutate a ledger item (`{"session", "id", "action": "pin"|"unpin"|"forget"}`) | Returns `409` when Lookback is disabled or item is not active |
 
+`forget` erases the item and its text from Lookback's session file, summaries and archive, and keeps a salted hash so the sentence is not taken up again. The coding agent keeps its own history file and sends it with every request; Tona cannot erase that file.
+
 ### Model task metadata
 
 `GET /tona/v1/models`, `GET /tona/v1/status`, and `GET /tona/v1/capabilities` report each model's `task` from explicit metadata in this order:
