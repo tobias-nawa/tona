@@ -41,7 +41,9 @@ in::Settings settings(const std::string& backend, const std::string& model, doub
 // Graphics memory the engine has left for experts after the dense weights, the conversations' state and their cache
 double expert_room_gb(const in::Settings& s) {
     const in::ModelMemoryProfile& mem = in::model_memory_of(s.model);
-    const double kv = s.seqs * s.ctx * in::kv_bytes_per_pos(s.backend, s.model, s.drafter) / GB;
+    // the context the engine gives, not the one asked for
+    const double kv =
+        s.seqs * in::kv_expected_ctx(s.backend, s) * in::kv_bytes_per_pos(s.backend, s.model, s.drafter) / GB;
     return s.vram_gb - mem.vram_base_gb - (s.seqs - 1) * mem.vram_seq_gb - kv;
 }
 
@@ -51,11 +53,7 @@ bool in_vram(const std::string& backend, const std::string& model) {
     return r.placement == kv::Placement::Vram;
 }
 
-bool plan_in_steps(int ctx) {
-    for (int c : in::context_steps())
-        if (c == ctx) return true;
-    return ctx >= 4096 && ctx <= in::kContextFloor;
-}
+bool plan_in_range(int ctx) { return ctx >= 4096 && ctx <= 262144; }
 
 void test_plan_fits_and_leaves_the_experts_their_slots() {
     for (const kv::Model& m : kv::kModels) {
@@ -69,7 +67,10 @@ void test_plan_fits_and_leaves_the_experts_their_slots() {
                         s.seqs = in::fit_agents(backend, s, want);
                         s.ctx = in::plan_kv_context(backend, s);
                         EXPECT(s.seqs >= 1 && s.seqs <= std::min(want, in::kv_max_agents(backend, model)));
-                        EXPECT(plan_in_steps(s.ctx));
+                        EXPECT(plan_in_range(s.ctx));
+                        // a further agent only where every agent keeps what a coding agent needs
+                        if (in_vram(backend, model) && s.seqs > 1)
+                            EXPECT(in::kv_expected_ctx(backend, s) >= in::kAgentContextMin);
                         const bool capable = s.vram_gb >= mem.vram_min_gb(1) + 0.5;
                         if (!in_vram(backend, model) || !capable) continue;
                         // the engine starts: the dense weights and the cache fit, the experts keep their minimum
@@ -128,6 +129,68 @@ void test_the_cases_of_the_audit() {
     EXPECT(in::plan_kv_context("hip", hip) == 262144);
 }
 
+// #1638: the installer must not cut below what the engine can give. Today's setup asked for the top and let the
+// engine lower it; the plan never gives less than the engine's own planner returns for that request, and shows the
+// number the engine will give.
+void test_plan_never_below_the_engine_of_today() {
+    int compared = 0;
+    for (const char* model : {"inkling-2-mini-iq3_s", "ministral-3-14b"})
+        for (const char* backend : {"hip", "cuda"})
+            for (double card : {8.0, 12.0, 16.0, 24.0, 32.0})
+                for (double ram : {16.0, 32.0, 64.0}) {
+                    in::Settings s = settings(backend, model, card, ram, 1);
+                    const int64_t today = in::kv_engine_ctx(backend, s, 262144);
+                    s.ctx = in::plan_kv_context(backend, s);
+                    const int64_t now = in::kv_engine_ctx(backend, s, s.ctx);
+                    if (today > 0) {
+                        EXPECT(now >= today);
+                        compared++;
+                    } else {
+                        EXPECT(plan_in_range(s.ctx));
+                    }
+                    EXPECT(in::kv_expected_ctx(backend, s) == now);
+                }
+    EXPECT(compared > 10);
+}
+
+// The coarse steps lost a third of the context on a 16 GB AMD card for Inkling: 64K written where the engine gives
+// about 90K. The plan asks for the top there and says what the engine gives.
+void test_inkling_on_16_gb() {
+    in::Settings s = settings("hip", "inkling-2-mini-iq3_s", 16, 64, 1);
+    s.ctx = in::plan_kv_context("hip", s);
+    EXPECT(s.ctx == 262144);
+    const int shown = in::kv_expected_ctx("hip", s);
+    EXPECT(shown > 65536 && shown < 262144);
+    EXPECT(shown % 1024 != 0 || shown > 80000);
+    in::Settings c = settings("cuda", "inkling-2-mini-iq3_s", 16, 64, 1);
+    c.ctx = in::plan_kv_context("cuda", c);
+    EXPECT(in::kv_expected_ctx("cuda", c) > 65536);
+}
+
+// One agent first, a second only if both keep 65,536
+void test_agents_against_context() {
+    for (double card : {12.0, 16.0, 24.0, 32.0}) {
+        in::Settings s = settings("cuda", "ornith-1.5-35b-a3b", card, 64, 4);
+        const int n = in::fit_agents("cuda", s, 4);
+        s.seqs = n;
+        s.ctx = in::plan_kv_context("cuda", s);
+        EXPECT(n == 1 || in::kv_expected_ctx("cuda", s) >= in::kAgentContextMin);
+        if (n == 1) {
+            s.seqs = 2;
+            EXPECT(in::kv_expected_ctx("cuda", s) < in::kAgentContextMin || in::kv_max_agents("cuda", s.model) < 2);
+        }
+    }
+    in::Settings small = settings("cuda", "ornith-1.5-35b-a3b", 8, 64, 1);
+    EXPECT(in::fit_agents("cuda", small, 2) == 1);
+    // The notes name the way to more agents and what it costs
+    in::Settings one = settings("cuda", "ornith-1.5-35b-a3b", 16, 64, 1);
+    one.ctx = in::plan_kv_context("cuda", one);
+    bool says_cost = false;
+    for (const in::Note& n : in::kv_context_notes("cuda", one))
+        says_cost |= n.text.find("each get about") != std::string::npos;
+    EXPECT(says_cost);
+}
+
 // A row is the one number the setup and the engine tests read: the F16 and int8 rows of the Ornith family
 void test_rows_follow_the_layouts() {
     EXPECT(kv::model_of("ornith-1.5-35b-a3b").cuda.pos_bytes == 20480);
@@ -137,6 +200,10 @@ void test_rows_follow_the_layouts() {
     EXPECT(kv::model_of("nemotron-bolt-74b-a9b-24gb").cuda.pos_bytes == 8192);
     EXPECT(kv::model_of("inkling-2-mini-iq3_s").cuda.pos_bytes == 32768);
     EXPECT(kv::model_of("ministral-3-14b").hip.pos_bytes == 163840);
+    // Bolt runs one conversation with its drafter on HIP and CUDA (runtime/mega_build_slots.cpp,
+    // nemotron_h/nh_backend.cu)
+    EXPECT(in::kv_max_agents("cuda", "nemotron-bolt-74b-a9b-24gb") == 1);
+    EXPECT(in::kv_max_agents("hip", "nemotron-bolt-74b-a9b-24gb") == 1);
 }
 
 }  // namespace
@@ -146,6 +213,9 @@ int main() {
         return run("kv_plan", [&] {
             test_rows_follow_the_layouts();
             test_the_cases_of_the_audit();
+            test_plan_never_below_the_engine_of_today();
+            test_inkling_on_16_gb();
+            test_agents_against_context();
             test_plan_fits_and_leaves_the_experts_their_slots();
             test_plan_is_monotonic();
         });

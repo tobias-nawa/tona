@@ -19,16 +19,30 @@ double kv_bytes_per_pos(const std::string& backend, const std::string& model, co
 // Conversations the backend runs at once for the model
 int kv_max_agents(const std::string& backend, const std::string& model);
 
-// Largest context per agent for the settings (model, RAM, VRAM, agents, drafter), by step: where the cache is in RAM
-// the experts stay pinned first (plan_context); where it is in graphics memory, the card keeps the minimum of expert
-// slots the engine needs and the cache takes at most its share of the memory. Below kContextFloor only where the card
-// cannot hold the floor (the engine lowers the context in that case too).
+// Context per agent to write for the settings (model, RAM, VRAM, agents, drafter). Where the cache is in RAM the
+// experts stay pinned first and the context is a step (plan_context). Where it is in graphics memory the engine plans
+// it continuously, so the value is the request that makes the engine give its largest context: its own planner is
+// called with the card's numbers (Inkling) or the card's share is divided by the row, never rounded to a step.
 int plan_kv_context(const std::string& backend, const Settings& s);
 
-// The most agents up to `wanted` for which the card still holds kContextFloor each; at least one
+// The context the engine's own planner gives for a request of `wanted` positions on the card of the settings (0: it
+// does not start). Inkling: the shared planners of the engine with the card's numbers; Ministral: what the weights
+// leave.
+int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wanted);
+
+// The context per agent the engine will give for s.ctx on the card (what the setup shows as "about 93K"); s.ctx where
+// the card does not limit it
+int kv_expected_ctx(const std::string& backend, const Settings& s);
+
+// Smallest context per agent that a further agent may get: a coding agent's instructions and tools take a large part
+// of less
+inline constexpr int kAgentContextMin = 65536;
+
+// The most agents up to `wanted`. The first takes what the card holds; each further one only while all keep at least
+// kAgentContextMin; at least one
 int fit_agents(const std::string& backend, const Settings& s, int wanted);
 
-// A warning when the card cannot hold the floor of the context for the agents set (the engine then starts with less)
+// What another agent would cost in context, so the user can decide (the report shows the context the engine gives)
 std::vector<Note> kv_context_notes(const std::string& backend, const Settings& s);
 
 }  // namespace tona::install

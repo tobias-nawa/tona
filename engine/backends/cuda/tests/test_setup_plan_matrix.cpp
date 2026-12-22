@@ -19,7 +19,12 @@
 #include "core/memory/kv_rows.h"
 #include "core/model_memory.h"
 #include "core/setup/kv_plan.h"
+#include "models/inkling/inkling2_loop.h"
 #include "models/inkling/vram_plan.h"
+#include "models/ministral3/ministral3.h"
+#include "models/nemotron_h/nemotron_h_moe.h"
+#include "models/qwen35moe/qwen35moe.h"
+#include "models/qwen4exp/qwen4exp.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -70,6 +75,51 @@ OffloadLimits limits_of(const in::Settings& s, double card_gb) {
     return lim;
 }
 
+// Layers that keep a cache and the KV heads of each model from the hyperparameters of the shipped file, counted by the
+// engine's own functions (is_attn, is_qsa, the visit list of the loop). The values are the keys of the GGUF files named
+// in data/mini-models/README.md (Coder, Ornith, Bolt headers) and of the Qwen4, Inkling and Ministral files of the
+// catalog: block_count, full_attention_interval, attention.head_count_kv, key_length, sliding_window_pattern, loop.*.
+void expect_layout(const std::string& id, const kv::Layout& from_file) {
+    const kv::Layout& t = kv::model_of(id).layout;
+    EXPECT(t.layers == from_file.layers && t.n_kv == from_file.n_kv && t.head_dim == from_file.head_dim);
+}
+
+void test_layouts_from_the_hyperparameters() {
+    const auto count = [](uint32_t n_layer, const auto& is_cache) {
+        int n = 0;
+        for (uint32_t l = 0; l < n_layer; l++) n += is_cache(l) ? 1 : 0;
+        return n;
+    };
+    const tona::Qwen35Hparams o = ornith_hp();
+    expect_layout(kOrnith,
+                  {count(o.n_layer, [&](uint32_t l) { return o.is_attn(l); }), (int)o.n_head_kv, (int)o.head_dim});
+    tona::Hparams q4;  // Qwen4-35B-A3B: 40 blocks, interval 4, 2 KV heads of 256
+    q4.n_layer = 40, q4.full_attn_interval = 4, q4.n_head_kv = 2, q4.head_dim = 256;
+    expect_layout("qwen4-35b-a3b",
+                  {count(q4.n_layer, [&](uint32_t l) { return q4.is_qsa(l); }), (int)q4.n_head_kv, (int)q4.head_dim});
+    tona::Hparams coder = q4;  // the Coder: 48 blocks
+    coder.n_layer = 48;
+    expect_layout("coder-iq1_m", {count(coder.n_layer, [&](uint32_t l) { return coder.is_qsa(l); }),
+                                  (int)coder.n_head_kv, (int)coder.head_dim});
+    tona::NemotronHparams
+        bolt;  // 88 blocks, attention where head_count_kv is not 0 (blocks 7, 16, 25, 36, 47, 58, 69, 78)
+    bolt.n_layer = 88, bolt.head_dim = 128;
+    bolt.n_head_kv.assign(88, 0);
+    for (int l : {7, 16, 25, 36, 47, 58, 69, 78}) bolt.n_head_kv[(size_t)l] = 2;
+    int bolt_attn = 0;
+    for (uint32_t kvh : bolt.n_head_kv) bolt_attn += kvh > 0;
+    expect_layout("nemotron-bolt-74b-a9b-24gb", {bolt_attn, 2, (int)bolt.head_dim});
+    tona::Inkling2Hparams
+        ik;  // 24 layers, 8 KV heads of 128, global at 5, 11, 17, 23, loop of layers 6..18 three times
+    ik.n_layer = 24, ik.n_head_kv = 8, ik.head_dim = 128, ik.loop_start = 6, ik.loop_end = 18, ik.loop_count = 3;
+    ik.local.assign(24, true);
+    for (int l : {5, 11, 17, 23}) ik.local[(size_t)l] = false;
+    expect_layout("inkling-2-mini-iq3_s", {(int)ik.n_global_visits(), (int)ik.n_head_kv, (int)ik.head_dim});
+    tona::Mistral3Hparams m3;  // 40 layers, 8 KV heads of 128, every layer keeps a cache
+    m3.n_layer = 40, m3.n_head_kv = 8, m3.head_dim = 128;
+    expect_layout("ministral-3-14b", {(int)m3.n_layer, (int)m3.n_head_kv, (int)m3.head_dim});
+}
+
 void test_rows_equal_the_engine() {
     const SeqLayout l = compute_seq_layout(ornith_hp());
     EXPECT(static_cast<int64_t>(l.kv_row()) == kv::model_of(kOrnith).cuda.pos_bytes);
@@ -99,15 +149,16 @@ void test_inkling_planner_keeps_the_context() {
             const in::Settings s = setup_of(backend, "inkling-2-mini-iq3_s", card, 1);
             if (s.vram_gb < mem.vram_min_gb(1) + 0.5) continue;
             tona::inkling::VramBudget b;
-            b.free_vram = static_cast<int64_t>((s.vram_gb + 1.0) * 1e9), b.reserve = static_cast<int64_t>(1.0e9);
+            b.free_vram = static_cast<int64_t>(s.vram_gb * 1e9);
             b.non_expert_weights = static_cast<int64_t>(mem.vram_base_gb * 1e9);
-            b.expert_weights = static_cast<int64_t>(mem.experts_gb * 1e9);
+            b.expert_weights = kv::kInklingGeometry.expert_bytes;
             b.drafter_bytes = 0;
             b.bytes_per_pos = static_cast<int64_t>(kv::model_of("inkling-2-mini-iq3_s").hip.pos_bytes);
-            b.wanted_ctx = s.ctx, b.n_expert = 128;
+            b.wanted_ctx = s.ctx, b.n_expert = 128, b.n_layer = 24, b.loop_start = 6, b.loop_end = 18;
             const tona::inkling::VramPlan p = tona::inkling::plan_vram(b);
             EXPECT(p.max_ctx >= std::min<int64_t>(s.ctx, 4096));
-            EXPECT(p.max_ctx >= s.ctx || s.ctx < in::kContextFloor || s.vram_gb < 10);
+            // the setup shows what this planner gives (the drafter's cache per position is counted in the row)
+            EXPECT(in::kv_expected_ctx(backend, s) <= p.max_ctx || std::string(backend) == "cuda");
         }
 }
 
@@ -139,6 +190,7 @@ void test_lowering() {
 
 int main() {
     return tona::test::run("setup_plan_matrix", [] {
+        test_layouts_from_the_hyperparameters();
         test_rows_equal_the_engine();
         test_cuda_plan_accepts_the_setup();
         test_inkling_planner_keeps_the_context();

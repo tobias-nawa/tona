@@ -6,9 +6,11 @@
 #include <cmath>
 #include <format>
 
+#include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "core/context_plan.h"
 #include "core/memory/kv_rows.h"
 #include "core/model_memory.h"
+#include "models/inkling/vram_plan.h"
 
 namespace tona::install {
 
@@ -38,6 +40,10 @@ double vram_allowance_gb(const kvrows::BackendRow& r, const Settings& s, int age
     return std::max(0.0, std::min(start_room, policy));
 }
 
+// Models whose engine planner lowers a request to what the card holds: Inkling (vram_plan.h) and Ministral (what the
+// weights leave)
+bool engine_plans(const std::string& model) { return model == "inkling-2-mini-iq3_s" || model == "ministral-3-14b"; }
+
 bool in_vram(const kvrows::BackendRow& r) { return r.placement == kvrows::Placement::Vram; }
 
 // Longest context per agent in tokens that the card holds for this many agents
@@ -45,6 +51,63 @@ double vram_ctx_max(const std::string& backend, const Settings& s, int agents) {
     const kvrows::BackendRow& r = row_of(backend, s.model);
     const double pos = kv_bytes_per_pos(backend, s.model, s.drafter) * std::max(1, agents);
     return vram_allowance_gb(r, s, agents) * GB / pos;
+}
+
+constexpr int kTopContext = 262144;
+
+// The context the engine's own planner gives for a request of `wanted` positions; 0 where the engine does not start.
+// Inkling: models/inkling/vram_plan.h on HIP and backends/cuda/models/inkling2/ik_vram_plan.h on CUDA with the card's
+// memory, the dense weights and state (the model's base), the expert bytes of the file and the cache row. Ministral:
+// the engine keeps what the weights leave, down to the position.
+// Host RAM the engine may map for experts that stay out of the card: the RAM of the setup less the headroom it keeps
+// (backends/hip/runtime/inkling/backend.hip: 1 GiB)
+int64_t free_host_bytes(const Settings& s) {
+    return std::max<int64_t>(1, static_cast<int64_t>(s.ram_gb * GB) - (1024ll << 20));
+}
+
+}  // namespace
+
+int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wanted) {
+    const ModelMemoryProfile& mem = model_memory_of(s);
+    const int64_t pos = static_cast<int64_t>(kv_bytes_per_pos(backend, s.model, s.drafter));
+    const int64_t card = static_cast<int64_t>(s.vram_gb * GB);
+    const int64_t base = static_cast<int64_t>(mem.vram_base_gb * GB);
+    if (s.model != "inkling-2-mini-iq3_s") return std::min<int64_t>(wanted, std::max<int64_t>(0, (card - base) / pos));
+    const kvrows::InklingGeometry& g = kvrows::kInklingGeometry;
+    try {
+        if (backend == "cuda") {
+            tona::cuda::IkVramBudget b;
+            b.free_vram = card, b.dense_weights = base, b.expert_weights = g.expert_bytes, b.kv_per_pos = pos;
+            b.wanted_ctx = wanted, b.native_ctx = g.native_ctx, b.n_expert = g.n_expert, b.n_layer = g.n_layer;
+            b.loop_start = g.loop_start, b.loop_end = g.loop_end, b.loop_count = 3;
+            b.free_host_ram = free_host_bytes(s);
+            return tona::cuda::plan_ik_vram(b).max_ctx;
+        }
+        tona::inkling::VramBudget b;
+        b.free_vram = card, b.non_expert_weights = base, b.expert_weights = g.expert_bytes, b.bytes_per_pos = pos;
+        b.wanted_ctx = wanted, b.n_expert = g.n_expert, b.n_layer = g.n_layer;
+        b.loop_start = g.loop_start, b.loop_end = g.loop_end;
+        b.free_host_ram = free_host_bytes(s);
+        return tona::inkling::plan_vram(b).max_ctx;
+    } catch (const std::exception&) {
+        return 0;  // the engine refuses to start: the card holds neither the weights nor 2,048 positions
+    }
+}
+
+namespace {
+
+// The request that makes the engine give its largest context: what the HIP planner lowers by itself is asked at the
+// top; the CUDA planner takes the full-VRAM layout only for a request that fits, so the largest fitting one is searched
+// with the planner itself (never below the request of the top)
+int engine_request(const std::string& backend, const Settings& s) {
+    const int64_t at_top = kv_engine_ctx(backend, s, kTopContext);
+    if (at_top == 0 && kv_engine_ctx(backend, s, kContextBottom) == 0) return kContextBottom;
+    int lo = kContextBottom, hi = kTopContext;
+    while (hi - lo > kContextGrain) {
+        const int mid = (lo + hi) / 2 / kContextGrain * kContextGrain;
+        (kv_engine_ctx(backend, s, mid) >= mid ? lo : hi) = mid;
+    }
+    return kv_engine_ctx(backend, s, lo) > at_top ? lo : kTopContext;
 }
 
 }  // namespace
@@ -59,37 +122,66 @@ int kv_max_agents(const std::string& backend, const std::string& model) {
 }
 
 int plan_kv_context(const std::string& backend, const Settings& s) {
-    if (s.model.empty()) return context_steps().back();  // no language model: no cache to size
+    if (s.model.empty()) return kTopContext;  // no language model: no cache to size
     const kvrows::BackendRow& r = row_of(backend, s.model);
     const int agents = std::clamp(s.seqs, 1, kv_max_agents(backend, s.model));
     if (!in_vram(r))
         return plan_context(
             {s.ram_gb, model_memory_of(s).pin_all_gb(), kv_bytes_per_pos(backend, s.model, s.drafter), agents});
-    const double fit = vram_ctx_max(backend, s, agents);
-    const std::vector<int>& steps = context_steps();
-    for (auto it = steps.rbegin(); it != steps.rend(); ++it)
-        if (fit >= *it) return *it;
-    if (fit >= kContextFloor) return kContextFloor;
-    return std::max(kContextBottom, static_cast<int>(fit / kContextGrain) * kContextGrain);
+    if (engine_plans(s.model)) return engine_request(backend, s);
+    // The engine lowers a request that does not fit (backends/cuda/ctx_fit.h): ask for what the card holds
+    const int fit = static_cast<int>(std::min<double>(kTopContext, vram_ctx_max(backend, s, agents)));
+    return std::max(kContextBottom, fit / kContextGrain * kContextGrain);
+}
+
+int kv_expected_ctx(const std::string& backend, const Settings& s) {
+    if (backend != "hip" && backend != "cuda") return s.ctx;
+    if (s.model.empty() || !in_vram(row_of(backend, s.model))) return s.ctx;
+    const int agents = std::clamp(s.seqs, 1, kv_max_agents(backend, s.model));
+    if (engine_plans(s.model)) return static_cast<int>(kv_engine_ctx(backend, s, s.ctx));
+    return static_cast<int>(std::min<double>(s.ctx, vram_ctx_max(backend, s, agents)));
 }
 
 int fit_agents(const std::string& backend, const Settings& s, int wanted) {
     const int cap = std::clamp(wanted, 1, kv_max_agents(backend, s.model));
-    if (!in_vram(row_of(backend, s.model))) return cap;
+    if (!in_vram(row_of(backend, s.model))) {
+        // The cache is in RAM: the experts stay pinned first, so the RAM left decides how many agents get a usable
+        // context
+        int n = cap;
+        while (n > 1 && plan_context({s.ram_gb, model_memory_of(s).pin_all_gb(),
+                                      kv_bytes_per_pos(backend, s.model, s.drafter), n}) < kAgentContextMin)
+            n--;
+        return n;
+    }
+    // The first agent takes what the card holds; another only while every agent keeps a context a coding agent can work
+    // in (its instructions and tools take a large part of less)
     int n = cap;
-    while (n > 1 && vram_ctx_max(backend, s, n) < kContextFloor) n--;
+    while (n > 1 && vram_ctx_max(backend, s, n) < kAgentContextMin) n--;
     return n;
 }
 
 std::vector<Note> kv_context_notes(const std::string& backend, const Settings& s) {
     std::vector<Note> n;
     if (s.model.empty() || !in_vram(row_of(backend, s.model))) return n;
-    const double fit = vram_ctx_max(backend, s, std::max(1, s.seqs));
-    if (fit < kContextFloor)
+    const int agents = std::max(1, s.seqs);
+    const int ctx = kv_expected_ctx(backend, s);  // the report shows it against the request
+    if (ctx < 2048)
         n.push_back(
-            {false,
-             std::format("the card holds a context of about {}K for {} {}; the engine lowers a larger one to that",
-                         static_cast<int>(fit / 1024), s.seqs, s.seqs == 1 ? "agent" : "agents")});
+            {true, "the card cannot hold the weights and 2K of context for this setup; the engine does not start"});
+    else if (ctx < kAgentContextMin)
+        n.push_back(
+            {false, std::format("the card holds a context of about {}K for {} {}; the engine lowers a larger one "
+                                "to that",
+                                ctx / 1024, agents, agents == 1 ? "agent" : "agents")});
+    const int most = kv_max_agents(backend, s.model);
+    if (agents < most && ctx > 0) {
+        const double each = vram_ctx_max(backend, s, agents + 1);
+        n.push_back(
+            {false, std::format("{} agents would each get about {}K{}; set the agents in the setup to change it "
+                                "(a card with more memory holds more)",
+                                agents + 1, static_cast<int>(each / 1024),
+                                each < kAgentContextMin ? ", too little for a coding agent" : "")});
+    }
     return n;
 }
 
