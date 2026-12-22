@@ -54,7 +54,7 @@ SOURCES = {"coder": DEFAULT_SOURCE, "coder-mtp": DEFAULT_MTP, "ornith": DEFAULT_
 ARCH_OF_ID = {"coder": "qwen4exp", "ornith": "qwen35moe", "bolt": "nemotron_h_moe", "qwen4": "qwen4exp",
               "inkling": "inkling2_loop", "ministral": "mistral3", "kolibri": "kolibri1"}  # fmt: skip
 # Qwen4's expert tensors are Q4_K, whose rows hold 256 values: the expert width is 256 (the Coder's mini has 128)
-SYNTHETIC_TOKENIZER = {"inkling"}  # headers that carry a tokenizer of our own, not the publisher's
+SYNTHETIC_TOKENIZER = set(SOURCES)  # every header carries a tokenizer of our own, not the publisher's
 QWEN4_SHAPE = shapes.Shape(
     fused=True, n_used=8, expert_ff=256, shexp_ff=256, n_head=16, name="Mini Qwen4 (random weights)"
 )

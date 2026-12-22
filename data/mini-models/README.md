@@ -30,7 +30,7 @@ texts are copied unchanged from the publisher's repository.
   is in the GGUF metadata ([evidence](../../research/2026-11-25-ornith-license.md)). The licenses of the model it builds
   on are not stated.
 - **Apache-2.0.** Distribution is allowed with a copy of the license and the notices of origin, which stay in the
-  header keys (`LICENSES/Apache-2.0.txt` is the text). The Inkling header carries no vocabulary, merge list or chat template of the publisher: its tokenizer is
-  our own (`tools/mini_model/synthetic_tokenizer.py`, byte tokens and placeholders) because the publisher's use policy
+  header keys (`LICENSES/Apache-2.0.txt` is the text). Since the headers were regenerated no header carries a vocabulary, merge list or chat template of a publisher: the
+  tokenizer of every one is our own (`tools/mini_model/synthetic_tokenizer.py`, byte tokens and placeholders) because the publisher's use policy
   is not a license we can redistribute under.
 - **OpenMDW-1.1.** Distribution is allowed if a copy of the agreement and the notices of origin stay with it.

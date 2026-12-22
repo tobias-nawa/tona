@@ -127,10 +127,11 @@ def test_llama_reference_fixture_and_tolerance():
         assert 2**-24 < lr.tolerance(model_id) < 1e-3
 
 
-def test_inkling_header_carries_no_vocabulary_of_the_publisher():
-    kvs, _ = headers.load_header(str(DATA / "inkling.header.gguf.xz"))
+@pytest.mark.parametrize("name", sorted(p.name for p in DATA.glob("*.header.gguf.xz")))
+def test_no_header_carries_a_vocabulary_of_a_publisher(name):
+    kvs, _ = headers.load_header(str(DATA / name))
     by_key = {kv.key: kv for kv in kvs}
     assert len(by_key["tokenizer.ggml.merges"].raw) == 12  # element type and a count of 0
     assert b"<tona_" in by_key["tokenizer.ggml.tokens"].raw
-    assert b"effort_map" not in by_key["tokenizer.chat_template"].raw
-    assert (DATA / "inkling.header.gguf.xz").stat().st_size < 200_000
+    assert by_key["tokenizer.chat_template"].raw.endswith(b"{% endfor %}")
+    assert (DATA / name).stat().st_size < 200_000

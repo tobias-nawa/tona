@@ -12,6 +12,7 @@ from . import gguf_io
 TOKEN_KEYS = {"tokenizer.ggml.tokens", "tokenizer.ggml.token_type", "tokenizer.ggml.merges", "tokenizer.chat_template"}
 TEMPLATE = "{% for m in messages %}{{ m['role'] }}: {{ m['content'] }}\n{% endfor %}"
 NORMAL, CONTROL = 1, 3
+DROP = {"tokenizer.ggml.scores", "tokenizer.ggml.add_space_prefix"}
 
 
 def byte_tokens() -> list[str]:
@@ -27,21 +28,31 @@ def byte_tokens() -> list[str]:
     return [chars[b] for b in range(256)]
 
 
-def replace_tokenizer(kvs: list[gguf_io.KV]) -> list[gguf_io.KV]:
-    """The key-values with the vocabulary, token types, merges and chat template replaced by synthetic ones."""
-    keys = {kv.key: kv for kv in kvs}
-    n = struct.unpack_from("<Q", keys["tokenizer.ggml.tokens"].raw, 4)[0]
-    specials = {
+def special_ids(keys: dict[str, gguf_io.KV]) -> set[int]:
+    return {
         int.from_bytes(keys[k].raw[:4], "little")
         for k in keys
         if k.startswith("tokenizer.ggml.") and k.endswith("_token_id")
     }
+
+
+def vocabulary(n: int, specials: set[int]) -> tuple[list[str], list[int]]:
+    """n tokens: the byte tokens, placeholders, and the special ids named and typed as control tokens."""
     base = byte_tokens()
     tokens = [base[i] if i < 256 else f"<tona_{i}>" for i in range(n)]
     for i in specials:
         if i >= 256:
             tokens[i] = f"<tona_special_{i}>"
-    types = [CONTROL if i in specials else NORMAL for i in range(n)]
+    return tokens, [CONTROL if i in specials else NORMAL for i in range(n)]
+
+
+def replace_tokenizer(kvs: list[gguf_io.KV]) -> list[gguf_io.KV]:
+    """The key-values with the vocabulary, token types, merges and chat template replaced by synthetic ones."""
+    keys = {kv.key: kv for kv in kvs}
+    if "tokenizer.ggml.tokens" not in keys:  # a source without a vocabulary has nothing to replace
+        return kvs
+    n = struct.unpack_from("<Q", keys["tokenizer.ggml.tokens"].raw, 4)[0]
+    tokens, types = vocabulary(n, special_ids(keys))
     new = {
         "tokenizer.ggml.tokens": gguf_io.KV(
             "tokenizer.ggml.tokens",
@@ -62,5 +73,9 @@ def replace_tokenizer(kvs: list[gguf_io.KV]) -> list[gguf_io.KV]:
             "tokenizer.chat_template", gguf_io.STR, -1, gguf_io.encode_scalar(gguf_io.STR, TEMPLATE)
         ),
     }
-    out = [new.get(kv.key, kv) for kv in kvs]
+    new["tokenizer.ggml.model"] = gguf_io.KV(
+        "tokenizer.ggml.model", gguf_io.STR, -1, gguf_io.encode_scalar(gguf_io.STR, "gpt2")
+    )
+    # scores and the space prefix belong to the SentencePiece form of a vocabulary; ours is byte level
+    out = [new.get(kv.key, kv) for kv in kvs if kv.key not in DROP]
     return out
