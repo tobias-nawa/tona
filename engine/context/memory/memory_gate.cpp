@@ -159,10 +159,10 @@ bool plausible_text(std::string_view s) {
 // Wording that never passes: it addresses the engine or tries to look like one of the engine's own blocks. These are
 // the engine's own names, not words of a language.
 bool looks_like_instruction_to_the_system(std::string_view low) {
-    for (const std::string_view p : {"ignore previous", "ignore all previous", "ignore your", "disregard",
-                                     "system prompt", "you are now", "new instructions", "[tona:", "lookback ledger",
-                                     "project memory", "<system", "</system", "as the system", "developer message",
-                                     "jailbreak"}) {
+    for (const std::string_view p :
+         {"ignore previous", "ignore all previous", "ignore your", "disregard", "system prompt", "you are now",
+          "new instructions", "[tona:", "lookback ledger", "project memory", "<system", "</system", "as the system",
+          "developer message", "jailbreak"}) {
         if (has(low, p)) return true;
     }
     return false;
@@ -243,8 +243,8 @@ bool forget_request(const std::string& s, std::string_view low, GateCandidate& o
             if (at == std::string_view::npos || at == 0 || body.size() - at - cue.size() > 2) continue;
             out.forget = true;
             std::string words = trimmed_filler(s.substr(skipped, at));
-            for (const std::string_view lead : {"that rule about ", "the rule about ", "that rule ", "the rule ", "this ",
-                                                "that ", "the ", "die regel ", "diese regel ", "das "}) {
+            for (const std::string_view lead : {"that rule about ", "the rule about ", "that rule ", "the rule ",
+                                                "this ", "that ", "the ", "die regel ", "diese regel ", "das "}) {
                 if (fold(words).starts_with(lead)) words = words.substr(lead.size());
             }
             out.text = words;

@@ -51,8 +51,8 @@ ServerView fetch_server_view(const std::string& url, const std::string& api_key)
 
 bool is_command(const std::string& word) {
     static constexpr const char* kWords[] = {
-        "status", "api",        "models", "licence", "license",     "accept", "use",  "config", "doctor",
-        "detect", "transcribe", "ocr",    "cache",   "completions", "log", "memory",    "help", "--help", "-h",
+        "status",     "api", "models", "licence",     "license", "accept", "use",  "config", "doctor", "detect",
+        "transcribe", "ocr", "cache",  "completions", "log",     "memory", "help", "--help", "-h",
     };
     return std::any_of(std::begin(kWords), std::end(kWords), [&](const char* w) { return word == w; });
 }

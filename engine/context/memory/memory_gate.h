@@ -21,13 +21,14 @@ struct GateCandidate {
     // The user asked to remember it ("remember that ..."): active at once. Otherwise the sentence was found by its
     // wording alone, and starts as active only while the measured precision allows it (kExtractedStartsActive).
     bool explicit_request = false;
-    bool forget = false;  // "forget that": `text` holds the words that name the entry (maybe none), kind is unused
-    std::string language;     // the table of the "remember" cue (empty for a sentence found by its wording)
+    bool forget = false;   // "forget that": `text` holds the words that name the entry (maybe none), kind is unused
+    std::string language;  // the table of the "remember" cue (empty for a sentence found by its wording)
     bool start_active = false;  // starts as sure: explicit, in a language that reached 95% (memory_phrases.h)
 };
 
 // Precision of the implicit extraction on the labeled set (engine/context/tests/data, measured by test_memory_gate):
-// below 95% the found sentences are only noted (used when they match, worded as something the user said). Set from the measurement, not by hand.
+// below 95% the found sentences are only noted (used when they match, worded as something the user said). Set from the
+// measurement, not by hand.
 inline constexpr bool kExtractedStartsActive = false;
 
 // The sentences of a user message that are the user's own words: reminders, tagged blocks, code, quotes and pasted

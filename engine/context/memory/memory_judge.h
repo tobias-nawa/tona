@@ -17,9 +17,9 @@ enum class JudgeClass { Rule, Decision, Fact, DeadEnd, OnlyNow, None };
 inline constexpr size_t kJudgeClasses = 6;
 
 struct JudgeAnswer {
-    bool ok = false;                          // false: the judge could not answer (no model loaded, busy, too long)
-    double p[kJudgeClasses] = {};             // sums to 1 when ok
-    double tokens = 0;                        // tokens spent, for the cost report
+    bool ok = false;               // false: the judge could not answer (no model loaded, busy, too long)
+    double p[kJudgeClasses] = {};  // sums to 1 when ok
+    double tokens = 0;             // tokens spent, for the cost report
 };
 
 class MemoryJudge {

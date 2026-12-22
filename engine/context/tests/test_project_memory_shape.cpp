@@ -43,11 +43,11 @@ void test_head_changes_only_at_batches() {
             const Result with = run(sh);
             Shape plain = shape_for(a, ctx);
             const Result without = run(plain);
-            std::printf("%s ctx=%zu requests=%zu batches=%zu compactions=%zu prefix_violations=%zu reused=%.1f%% "
-                        "(without memory %.1f%%) over_window=%zu\n",
-                        a == Agent::Claude ? "claude" : "pi", ctx, with.requests, with.batches, with.compactions,
-                        with.prefix_violations, 100.0 * with.reused_share(), 100.0 * without.reused_share(),
-                        with.over_window);
+            std::printf(
+                "%s ctx=%zu requests=%zu batches=%zu compactions=%zu prefix_violations=%zu reused=%.1f%% "
+                "(without memory %.1f%%) over_window=%zu\n",
+                a == Agent::Claude ? "claude" : "pi", ctx, with.requests, with.batches, with.compactions,
+                with.prefix_violations, 100.0 * with.reused_share(), 100.0 * without.reused_share(), with.over_window);
             CHECK(with.requests >= 30);
             CHECK(with.prefix_violations == 0);
             CHECK(with.over_window == 0);

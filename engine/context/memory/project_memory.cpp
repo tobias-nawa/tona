@@ -141,7 +141,8 @@ void ProjectMemory::scan(const std::vector<Message>& msgs, const MemoryScope& sc
             // "Remember ..." and "forget ..." act at once; every other sentence of the user waits for the judge
             for (const std::string& sentence : judge_sentences(m->content)) {
                 const bool handled = std::any_of(found.begin(), found.end(), [&](const GateCandidate& g) {
-                    return (g.explicit_request || g.forget) && sentence.find(after_first_char(g.text)) != std::string::npos;
+                    return (g.explicit_request || g.forget) &&
+                           sentence.find(after_first_char(g.text)) != std::string::npos;
                 });
                 if (!handled) queue_.push({scope.tenant, scope.key, hex(conversation), sentence});
             }

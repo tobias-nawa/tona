@@ -164,8 +164,8 @@ MemoryStore::MemoryStore(fs::path dir) : dir_(std::move(dir)) {}
 
 std::string MemoryStore::today() const {
     if (today_) return today_();
-    return iso_date(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
-                        .count());
+    return iso_date(
+        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count());
 }
 
 fs::path MemoryStore::file_for(uint64_t tenant, const std::string& key) const {
@@ -323,8 +323,8 @@ std::string MemoryStore::forget_best(uint64_t tenant, const std::string& key, co
         for (const auto& e : cur->entries) {
             if (e.status != MemoryStatus::Active) continue;
             // With no words the newest entry of this chat is meant (the entries are in the order they were made)
-            const double score = words.empty() ? (!session.empty() && e.session == session ? 1.0 : 0.0)
-                                               : word_overlap(e.text, words);
+            const double score =
+                words.empty() ? (!session.empty() && e.session == session ? 1.0 : 0.0) : word_overlap(e.text, words);
             if (score <= 0.0) continue;
             if (words.empty() || score > best) {
                 second = words.empty() ? 0.0 : best;

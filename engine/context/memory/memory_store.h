@@ -20,7 +20,20 @@
 
 namespace tona::context {
 
-enum class StoreResult { Ok, NotFound, Disabled, Empty, TooLong, Secret, Hidden, Erased, Full, BadKey, Failed, StillThere };
+enum class StoreResult {
+    Ok,
+    NotFound,
+    Disabled,
+    Empty,
+    TooLong,
+    Secret,
+    Hidden,
+    Erased,
+    Full,
+    BadKey,
+    Failed,
+    StillThere
+};
 
 const char* store_result_reason(StoreResult r);  // empty, too_long, secret, ... (the `reason` of a 422)
 

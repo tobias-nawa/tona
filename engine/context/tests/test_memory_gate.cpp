@@ -107,16 +107,17 @@ Score measure(const std::vector<Case>& set, const char* name) {
                 s.implicit_right += right;
             }
             hit = hit || right;
-            if (!right && verbose) std::printf("  FALSE POSITIVE [%s] %s -> %s\n", c.label.c_str(), c.text.c_str(), g.text.c_str());
+            if (!right && verbose)
+                std::printf("  FALSE POSITIVE [%s] %s -> %s\n", c.label.c_str(), c.text.c_str(), g.text.c_str());
         }
         s.found += hit;
         if (positive && !hit && verbose) std::printf("  MISSED [%s] %s\n", c.label.c_str(), c.text.c_str());
     }
-    std::printf("%s: %zu sentences, %zu lasting; implicit precision %.1f%% (%zu/%zu), explicit precision %.1f%% (%zu/%zu), "
-                "recall %.1f%% (%zu/%zu)\n",
-                name, s.cases, s.positives, 100.0 * s.implicit_precision(), s.implicit_right, s.implicit_made,
-                100.0 * s.explicit_precision(), s.explicit_right, s.explicit_made, 100.0 * s.recall(), s.found,
-                s.positives);
+    std::printf(
+        "%s: %zu sentences, %zu lasting; implicit precision %.1f%% (%zu/%zu), explicit precision %.1f%% (%zu/%zu), "
+        "recall %.1f%% (%zu/%zu)\n",
+        name, s.cases, s.positives, 100.0 * s.implicit_precision(), s.implicit_right, s.implicit_made,
+        100.0 * s.explicit_precision(), s.explicit_right, s.explicit_made, 100.0 * s.recall(), s.found, s.positives);
     return s;
 }
 
@@ -174,14 +175,23 @@ void test_mixed_languages() {
     CHECK(one("\xc2\xbfSiempre usamos tabuladores?").empty());
     CHECK(one("Pourquoi utilisons-nous toujours des tabulations ?").empty());
     // A language without a table adds nothing from sentences
-    CHECK(one("\xe3\x81\x84\xe3\x81\xa4\xe3\x82\x82\xe3\x83\x95\xe3\x82\xa9\xe3\x83\xbc\xe3\x83\x9e\xe3\x83\x83\xe3\x82\xbf\xe3\x83\xbc\xe3\x82\x92\xe5\xae\x9f\xe8\xa1\x8c\xe3\x81\x99\xe3\x82\x8b\xe3\x81\x93\xe3\x81\xa8\xe3\x80\x82").empty());
+    CHECK(one("\xe3\x81\x84\xe3\x81\xa4\xe3\x82\x82\xe3\x83\x95\xe3\x82\xa9\xe3\x83\xbc\xe3\x83\x9e\xe3\x83\x83\xe3\x82"
+              "\xbf\xe3\x83\xbc\xe3\x82\x92\xe5\xae\x9f\xe8\xa1\x8c\xe3\x81\x99\xe3\x82\x8b\xe3\x81\x93\xe3\x81\xa8\xe3"
+              "\x80\x82")
+              .empty());
 }
 
 void test_non_latin_text() {
     // Japanese, Russian and Turkish (dotless i) pass the filters whole and are never cut inside a character
-    const std::string ja = "\xe5\xb8\xb8\xe3\x81\xab\xe3\x83\x95\xe3\x82\xa9\xe3\x83\xbc\xe3\x83\x9e\xe3\x83\x83\xe3\x82\xbf\xe3\x83\xbc\xe3\x82\x92\xe5\xae\x9f\xe8\xa1\x8c\xe3\x81\x99\xe3\x82\x8b";
-    const std::string ru = "\xd0\x92\xd1\x81\xd0\xb5\xd0\xb3\xd0\xb4\xd0\xb0 \xd0\xb7\xd0\xb0\xd0\xbf\xd1\x83\xd1\x81\xd0\xba\xd0\xb0\xd0\xb9 \xd1\x82\xd0\xb5\xd1\x81\xd1\x82\xd1\x8b \xd0\xbf\xd0\xb5\xd1\x80\xd0\xb5\xd0\xb4 \xd0\xba\xd0\xbe\xd0\xbc\xd0\xbc\xd0\xb8\xd1\x82\xd0\xbe\xd0\xbc";
-    const std::string tr = "H\xc4\xb1z\xc4\xb1 \xc4\xb0\xc5\x9eLEM \xc4\xb1\xc4\xb1\xc4\xb1 hep \xc4\xb1ss\xc4\xb1z kalmal\xc4\xb1";
+    const std::string ja =
+        "\xe5\xb8\xb8\xe3\x81\xab\xe3\x83\x95\xe3\x82\xa9\xe3\x83\xbc\xe3\x83\x9e\xe3\x83\x83\xe3\x82\xbf\xe3\x83\xbc"
+        "\xe3\x82\x92\xe5\xae\x9f\xe8\xa1\x8c\xe3\x81\x99\xe3\x82\x8b";
+    const std::string ru =
+        "\xd0\x92\xd1\x81\xd0\xb5\xd0\xb3\xd0\xb4\xd0\xb0 "
+        "\xd0\xb7\xd0\xb0\xd0\xbf\xd1\x83\xd1\x81\xd0\xba\xd0\xb0\xd0\xb9 \xd1\x82\xd0\xb5\xd1\x81\xd1\x82\xd1\x8b "
+        "\xd0\xbf\xd0\xb5\xd1\x80\xd0\xb5\xd0\xb4 \xd0\xba\xd0\xbe\xd0\xbc\xd0\xbc\xd0\xb8\xd1\x82\xd0\xbe\xd0\xbc";
+    const std::string tr =
+        "H\xc4\xb1z\xc4\xb1 \xc4\xb0\xc5\x9eLEM \xc4\xb1\xc4\xb1\xc4\xb1 hep \xc4\xb1ss\xc4\xb1z kalmal\xc4\xb1";
     for (const std::string& t : {ja, ru, tr}) {
         CHECK(!has_hidden_chars(t));
         CHECK(!memory_text_has_secret(t));
@@ -197,17 +207,30 @@ void test_non_latin_text() {
 }
 
 void test_filters() {
-    CHECK(has_hidden_chars("a\xe2\x80\x8b" "b"));
-    CHECK(has_hidden_chars("a\xf3\xa0\x80\x81" "b"));  // tag character
-    CHECK(has_hidden_chars("a\x01" "b"));
-    CHECK(has_hidden_chars("a\xff" "b"));
-    CHECK(!has_hidden_chars("Gr\xc3\xbc\xc3\x9f" "e\nsecond\tline"));
+    CHECK(
+        has_hidden_chars("a\xe2\x80\x8b"
+                         "b"));
+    CHECK(
+        has_hidden_chars("a\xf3\xa0\x80\x81"
+                         "b"));  // tag character
+    CHECK(
+        has_hidden_chars("a\x01"
+                         "b"));
+    CHECK(
+        has_hidden_chars("a\xff"
+                         "b"));
+    CHECK(
+        !has_hidden_chars("Gr\xc3\xbc\xc3\x9f"
+                          "e\nsecond\tline"));
     CHECK(!has_hidden_chars("tick \xe2\x9c\x85\xef\xb8\x8f"));  // emoji with variation selector 16
     // The secret filter must not refuse ordinary rules that only mention the words
     CHECK(!memory_text_has_secret("Never commit API keys to the repository."));
     CHECK(!memory_text_has_secret("The token limit is 8,192 for this model."));
     CHECK(memory_text_has_secret("The key is sk-abcdef1234567890abcdef1234"));
-    CHECK(clean_label("a\x01" "b", 10).empty());
+    CHECK(clean_label("a\x01"
+                      "b",
+                      10)
+              .empty());
     CHECK(clean_label("caf\xc3\xa9", 4) == "caf");  // never cut inside a UTF-8 sequence
 }
 

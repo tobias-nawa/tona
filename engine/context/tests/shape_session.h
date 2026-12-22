@@ -343,7 +343,8 @@ inline Result run(const Shape& sh, bool use_shape = true) {
         store_results(store, snap, c, use_shape);
         std::vector<Message> sent = sent_prompt(sh, snap, msgs, c, p);
         const bool first = r.requests == 0;
-        if (sh.memory) sh.memory->finish(pass, sent, sh.memory_scope, flags_of(c, first).event, effective_ctx(p), count);
+        if (sh.memory)
+            sh.memory->finish(pass, sent, sh.memory_scope, flags_of(c, first).event, effective_ctx(p), count);
         const size_t shifted = sh.memory && !sent.empty() && sent.front().role == "system" ? 1 : 0;
         if (!extends(prev, sent)) r.prefix_changes++;
         if (prev_fresh && !c.fresh && !extends(prev, sent)) r.after_fresh++;

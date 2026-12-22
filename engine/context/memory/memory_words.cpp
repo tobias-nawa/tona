@@ -24,9 +24,8 @@ std::string without_tagged_blocks(const std::string& text) {
         const size_t lt = text.find('<', pos);
         if (lt == std::string::npos) break;
         size_t name_end = lt + 1;
-        while (name_end < text.size() &&
-               (std::isalnum(static_cast<unsigned char>(text[name_end])) != 0 || text[name_end] == '-' ||
-                text[name_end] == '_' || text[name_end] == ':'))
+        while (name_end < text.size() && (std::isalnum(static_cast<unsigned char>(text[name_end])) != 0 ||
+                                          text[name_end] == '-' || text[name_end] == '_' || text[name_end] == ':'))
             name_end++;
         const size_t gt = text.find('>', name_end);
         if (name_end == lt + 1 || gt == std::string::npos || gt - lt > 200) {
@@ -80,8 +79,8 @@ std::string without_long_quotes(const std::string& line) {
         const char* open;
         const char* close;
     };
-    static constexpr Pair kPairs[] = {{"\"", "\""}, {"\xe2\x80\x9c", "\xe2\x80\x9d"}, {"\xc2\xab", "\xc2\xbb"},
-                                      {"\xe2\x80\x9e", "\xe2\x80\x9c"}};
+    static constexpr Pair kPairs[] = {
+        {"\"", "\""}, {"\xe2\x80\x9c", "\xe2\x80\x9d"}, {"\xc2\xab", "\xc2\xbb"}, {"\xe2\x80\x9e", "\xe2\x80\x9c"}};
     std::string out = line;
     for (const Pair& p : kPairs) {
         size_t from = 0;
@@ -108,15 +107,17 @@ bool announces_paste(const std::string& line) {
     for (const char c : line) low.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
     const size_t end = low.find_last_not_of(" \t");
     if (end == std::string::npos || low[end] != ':') return false;
-    for (const char* cue : {"here is", "here's", "here are", "diff", "log", "output", "error", "trace", "paste", "mail",
-                            "email", "article", "readme", "text", "message", "document", "page", "result", "hier ist",
-                            "hier sind", "ausgabe", "fehler"}) {
+    for (const char* cue : {"here is", "here's", "here are", "diff",      "log",     "output", "error",   "trace",
+                            "paste",   "mail",   "email",    "article",   "readme",  "text",   "message", "document",
+                            "page",    "result", "hier ist", "hier sind", "ausgabe", "fehler"}) {
         if (low.find(cue) != std::string::npos) return true;
     }
     return false;
 }
 
-bool diff_line(const std::string& line) { return line.starts_with("+ ") || line.starts_with("+++") || line.starts_with("@@"); }
+bool diff_line(const std::string& line) {
+    return line.starts_with("+ ") || line.starts_with("+++") || line.starts_with("@@");
+}
 
 std::string without_pasted_blocks(const std::string& text) {
     const bool is_diff = text.find("\n+ ") != std::string::npos || text.find("\n@@") != std::string::npos;

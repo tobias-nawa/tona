@@ -107,8 +107,9 @@ std::string hint_text(int port, bool memory) {
                        p + "; pick another port for them.";
     // Only when the memory is on for this project: with it off, the prompt stays as it was
     if (memory)
-        text += " The user keeps notes for this project; start the first message of a helper that must work without "
-                "them with [tona:no-memory].";
+        text +=
+            " The user keeps notes for this project; start the first message of a helper that must work without "
+            "them with [tona:no-memory].";
     return text;
 }
 

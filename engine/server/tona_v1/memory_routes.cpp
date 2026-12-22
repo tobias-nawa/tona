@@ -100,7 +100,8 @@ int status_of(context::StoreResult r) {
 }
 
 void refuse(httplib::Response& res, context::StoreResult r) {
-    fail(res, status_of(r), r == context::StoreResult::NotFound ? "not_found" : "refused", context::store_result_reason(r));
+    fail(res, status_of(r), r == context::StoreResult::NotFound ? "not_found" : "refused",
+         context::store_result_reason(r));
 }
 
 // 200 with the changed project, as GET /tona/v1/memory/{key} answers it

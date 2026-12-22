@@ -139,9 +139,7 @@ ContextHook::ContextHook(ServerContext& ctx, ContextSettings s)
       set_(std::move(s)),
       store_(set_.max_sessions, set_.step_tokens, context::default_archive_cap(), make_persist_store(set_)),
       memory_(memory_dir(set_)),
-      th_([this] {
-          loop();
-      }) {
+      th_([this] { loop(); }) {
     // The loaded model judges what the user's own sentences say, in idle time (TONA_MEMORY_JUDGE=0 leaves it to the
     // phrase tables alone: the sentences they find become noted entries)
     memory_.set_judge_enabled(set_.summaries && tona::env::integer("TONA_MEMORY_JUDGE", 1) != 0);

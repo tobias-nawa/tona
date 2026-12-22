@@ -24,9 +24,9 @@ struct RememberCue {
 struct PhraseTable {
     const char* language;  // ISO 639-1
     bool explicit_active;
-    std::vector<std::string_view> lasting;       // always, never, every time, from now on, in this project
-    std::vector<std::string_view> one_time;      // now, today, this file, this time
-    std::vector<std::string_view> question;      // words that open a question (a question mark counts in every language)
+    std::vector<std::string_view> lasting;   // always, never, every time, from now on, in this project
+    std::vector<std::string_view> one_time;  // now, today, this file, this time
+    std::vector<std::string_view> question;  // words that open a question (a question mark counts in every language)
     std::vector<std::string_view> hypothetical;  // what if, maybe
     std::vector<std::string_view> reported;      // the docs say, according to, never mind
     std::vector<std::string_view> narrative;     // I, my, he, she at the start: a story, not a rule

@@ -39,8 +39,10 @@ int main(int argc, char** argv) {
         bool ok = true;
         for (size_t& a : at) {
             a = line.find('\t', from);
-            if (a == std::string::npos) ok = false;
-            else from = a + 1;
+            if (a == std::string::npos)
+                ok = false;
+            else
+                from = a + 1;
         }
         if (!ok) continue;
         const auto found = tona::context::gate_user_message(unescape(line.substr(at[2] + 1)));

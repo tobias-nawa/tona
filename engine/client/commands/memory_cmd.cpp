@@ -87,7 +87,8 @@ int cmd_enable(const Ctx& c, bool enabled, bool all) {
                                : call(c, "PUT", c.key, {{"enabled", enabled}, {"name", c.name}, {"path", c.path}});
     if (!ok(a)) return failed(c, a);
     if (c.as_json) return *c.io.out << a.body.dump(2) << "\n", kExitOk;
-    *c.io.out << "project memory " << (enabled ? "on" : "off") << (all ? " for every project\n" : " for this project\n");
+    *c.io.out << "project memory " << (enabled ? "on" : "off")
+              << (all ? " for every project\n" : " for this project\n");
     footer(c);
     return kExitOk;
 }
@@ -151,7 +152,8 @@ int run_memory(std::vector<std::string> args, const Env& env, Io& io) {
     }
     if (word == "add") return cmd_add(c, args);
     if (word == "delete") return cmd_delete(c, args);
-    if (word == "sure" && args.size() == 2) return cmd_entry(c, "PATCH", args[1], {{"strength", "sure"}}, "kept as sure:");
+    if (word == "sure" && args.size() == 2)
+        return cmd_entry(c, "PATCH", args[1], {{"strength", "sure"}}, "kept as sure:");
     if (word == "adopt") return cmd_adopt(c, args);
     return usage_error(*io.err, "memory", "unknown action '" + word + "' (list, on, off, add, delete, sure, adopt)");
 }

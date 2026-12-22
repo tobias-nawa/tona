@@ -43,11 +43,11 @@ bool hidden_code_point(uint32_t cp) {
     if (cp < 0x20) return cp != '\n' && cp != '\t';
     if (cp >= 0x7F && cp <= 0x9F) return true;
     if (cp == 0x00AD || cp == 0x061C || cp == 0x180E || cp == 0xFEFF) return true;
-    if (cp >= 0x200B && cp <= 0x200F) return true;  // zero-width space and joiners, direction marks
-    if (cp >= 0x202A && cp <= 0x202E) return true;  // bidirectional embeddings and overrides
-    if (cp >= 0x2060 && cp <= 0x206F) return true;  // word joiner, invisible operators, bidirectional isolates
-    if (cp >= 0xFE00 && cp <= 0xFE0D) return true;  // variation selectors (FE0E and FE0F belong to emoji)
-    if (cp >= 0xFFF9 && cp <= 0xFFFB) return true;  // interlinear annotation
+    if (cp >= 0x200B && cp <= 0x200F) return true;    // zero-width space and joiners, direction marks
+    if (cp >= 0x202A && cp <= 0x202E) return true;    // bidirectional embeddings and overrides
+    if (cp >= 0x2060 && cp <= 0x206F) return true;    // word joiner, invisible operators, bidirectional isolates
+    if (cp >= 0xFE00 && cp <= 0xFE0D) return true;    // variation selectors (FE0E and FE0F belong to emoji)
+    if (cp >= 0xFFF9 && cp <= 0xFFFB) return true;    // interlinear annotation
     if (cp >= 0xE0000 && cp <= 0xE0FFF) return true;  // tag characters and variation selector supplement
     return false;
 }
@@ -76,7 +76,8 @@ namespace {
 bool secret_stated_in_words(std::string_view text) {
     std::string low;
     for (const char c : text) low.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-    for (const std::string_view name : {"password", "passwort", "passphrase", "passwd", "secret", "geheim", "token", "pin"}) {
+    for (const std::string_view name :
+         {"password", "passwort", "passphrase", "passwd", "secret", "geheim", "token", "pin"}) {
         for (size_t at = low.find(name); at != std::string::npos; at = low.find(name, at + 1)) {
             size_t i = at + name.size();
             while (i < low.size() && (low[i] == ' ' || low[i] == ':' || low[i] == '=' || low[i] == '"')) i++;

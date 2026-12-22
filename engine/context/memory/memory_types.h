@@ -42,8 +42,8 @@ struct MemoryProject {
     std::string path;  // folder, as the launcher sent it: shown to the user, never opened by the server
     bool enabled = false;
     int next_id = 1;
-    std::string salt;                  // random, for the hashes of erased texts
-    std::vector<std::string> erased;   // salted hashes of erased texts: extraction cannot bring them back
+    std::string salt;                 // random, for the hashes of erased texts
+    std::vector<std::string> erased;  // salted hashes of erased texts: extraction cannot bring them back
     std::vector<MemoryEntry> entries;
 };
 

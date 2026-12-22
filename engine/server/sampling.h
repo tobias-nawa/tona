@@ -41,9 +41,9 @@ struct Sampling {
     // Text mark (watermark/mark.h): set by the server for sampled requests; start_in_think: the answer begins inside
     // the <think> block, which is never marked. Direct users of the generator (tools, goldens) leave it off.
     bool mark = false, start_in_think = false;
-    // Option probabilities (project memory judge, #1642): when `option_tokens` is set, the probabilities of these tokens
-    // at the first answer position are written to `*option_out` from the logits of the prompt's last position. The
-    // job still samples its token as usual (the judge asks for one). Not part of any API.
+    // Option probabilities (project memory judge, #1642): when `option_tokens` is set, the probabilities of these
+    // tokens at the first answer position are written to `*option_out` from the logits of the prompt's last position.
+    // The job still samples its token as usual (the judge asks for one). Not part of any API.
     std::vector<int32_t> option_tokens;
     std::shared_ptr<tona::backend::OptionScore> option_out;
 };

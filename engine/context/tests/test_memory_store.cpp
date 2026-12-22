@@ -100,10 +100,13 @@ void test_dedupe_and_replacement() {
     MemoryStore st(s.dir / "projects");
     CHECK(st.set_enabled(1, kKeyA, true) == StoreResult::Ok);
     std::string a, b, c;
-    CHECK(st.add(1, kKeyA, entry(MemoryKind::Decision, "We use PostgreSQL for the billing service."), &a) == StoreResult::Ok);
-    CHECK(st.add(1, kKeyA, entry(MemoryKind::Decision, "we use  postgresql for the billing service."), &b) == StoreResult::Ok);
+    CHECK(st.add(1, kKeyA, entry(MemoryKind::Decision, "We use PostgreSQL for the billing service."), &a) ==
+          StoreResult::Ok);
+    CHECK(st.add(1, kKeyA, entry(MemoryKind::Decision, "we use  postgresql for the billing service."), &b) ==
+          StoreResult::Ok);
     CHECK(a == b && st.get(1, kKeyA)->entries.size() == 1);
-    CHECK(st.add(1, kKeyA, entry(MemoryKind::Decision, "We use MySQL for the billing service."), &c) == StoreResult::Ok);
+    CHECK(st.add(1, kKeyA, entry(MemoryKind::Decision, "We use MySQL for the billing service."), &c) ==
+          StoreResult::Ok);
     const auto p = st.get(1, kKeyA);
     CHECK(p->entries.size() == 2);
     CHECK(p->entries[0].status == MemoryStatus::Replaced && p->entries[0].superseded_by == c);
@@ -152,14 +155,16 @@ void test_noted_and_sure() {
     CHECK(st.get(1, kKeyA)->entries[1].strength == MemoryStrength::Sure);
     // The noted entries have a cap: the oldest goes
     for (size_t i = 0; i < kMemoryMaxNoted + 5; i++) {
-        NewEntry n = entry(MemoryKind::Rule, "Note number " + std::to_string(i) + " about unrelated thing " +
-                                                 std::string(1, static_cast<char>('a' + i % 26)) + std::to_string(i * 7),
+        NewEntry n = entry(MemoryKind::Rule,
+                           "Note number " + std::to_string(i) + " about unrelated thing " +
+                               std::string(1, static_cast<char>('a' + i % 26)) + std::to_string(i * 7),
                            false);
         n.strength = MemoryStrength::Noted;
         (void)st.add(1, kKeyA, n);
     }
     size_t noted = 0;
-    for (const auto& e : st.get(1, kKeyA)->entries) noted += e.strength == MemoryStrength::Noted && e.status == MemoryStatus::Active;
+    for (const auto& e : st.get(1, kKeyA)->entries)
+        noted += e.strength == MemoryStrength::Noted && e.status == MemoryStatus::Active;
     CHECK(noted <= kMemoryMaxNoted);
 }
 
@@ -168,7 +173,8 @@ void test_forget_best() {
     MemoryStore st(s.dir / "projects");
     CHECK(st.set_enabled(1, kKeyA, true) == StoreResult::Ok);
     CHECK(st.add(1, kKeyA, entry(MemoryKind::Rule, "Use tabs for indentation in this repo.", true)) == StoreResult::Ok);
-    CHECK(st.add(1, kKeyA, entry(MemoryKind::Rule, "Run the formatter before every commit here.", true)) == StoreResult::Ok);
+    CHECK(st.add(1, kKeyA, entry(MemoryKind::Rule, "Run the formatter before every commit here.", true)) ==
+          StoreResult::Ok);
     // Nothing close: nothing changes
     CHECK(st.forget_best(1, kKeyA, "the deployment pipeline", "").empty());
     CHECK(st.get(1, kKeyA)->entries.size() == 2);
@@ -177,7 +183,8 @@ void test_forget_best() {
     CHECK(st.get(1, kKeyA)->entries.size() == 1);
     CHECK(!anywhere_below(s.dir, "tabs for indentation"));
     // Two that fit equally: nothing is deleted
-    CHECK(st.add(1, kKeyA, entry(MemoryKind::Rule, "Run the linter before every merge here.", true)) == StoreResult::Ok);
+    CHECK(st.add(1, kKeyA, entry(MemoryKind::Rule, "Run the linter before every merge here.", true)) ==
+          StoreResult::Ok);
     CHECK(st.forget_best(1, kKeyA, "run before every here", "").empty());
     CHECK(st.get(1, kKeyA)->entries.size() == 2);
 }
@@ -224,14 +231,16 @@ void test_caps() {
             for (; n > 0; n /= 26) w.push_back(static_cast<char>('a' + n % 26));
             return w;
         };
-        std::string text = "Fact " + word(i + 1) + " " + word(i * 31 + 7) + " " + word(i * 17 + 3) + " " + word(i * 13 + 5);
+        std::string text =
+            "Fact " + word(i + 1) + " " + word(i * 31 + 7) + " " + word(i * 17 + 3) + " " + word(i * 13 + 5);
         for (int k = 0; k < 30; k++) text += " lorem ipsum";
         last = st.add(1, kKeyA, entry(MemoryKind::Fact, text));
         added += last == StoreResult::Ok;
     }
     CHECK(last == StoreResult::Full);
     CHECK(st.get(1, kKeyA)->entries.size() <= kMemoryMaxEntries && added > 100);
-    for (const auto& de : fs::directory_iterator(s.dir / "projects")) CHECK(fs::file_size(de.path()) <= kMemoryMaxFileBytes);
+    for (const auto& de : fs::directory_iterator(s.dir / "projects"))
+        CHECK(fs::file_size(de.path()) <= kMemoryMaxFileBytes);
 }
 
 void test_erase_project_and_adopt() {

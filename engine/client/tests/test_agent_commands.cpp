@@ -52,7 +52,8 @@ void test_project_memory_headers_and_hint() {
            "X-Tona-Compact: 128000");
     AgentCommand pi;
     EXPECT(pi_command(c, {}, pi).empty());
-    EXPECT(env_of(pi, "TONA_PROJECT_KEY") == "00000000000000a1" && env_of(pi, "TONA_PROJECT_PATH") == "%2Fhome%2Fme%2Fshop");
+    EXPECT(env_of(pi, "TONA_PROJECT_KEY") == "00000000000000a1" &&
+           env_of(pi, "TONA_PROJECT_PATH") == "%2Fhome%2Fme%2Fshop");
     AgentCommand oc;
     EXPECT(opencode_command(c, {}, oc).empty());
     EXPECT(env_of(oc, "TONA_PROJECT_KEY") == "00000000000000a1");

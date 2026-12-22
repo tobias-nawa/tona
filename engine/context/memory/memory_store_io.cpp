@@ -81,13 +81,10 @@ bool project_from_json(const std::string& raw, uint64_t tenant, const std::strin
     return true;
 }
 
-
-
 std::string hex16(uint64_t v) {
     std::ostringstream oss;
     oss << std::hex << std::setfill('0') << std::setw(16) << v;
     return oss.str();
 }
-
 
 }  // namespace tona::context

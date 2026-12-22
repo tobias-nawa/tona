@@ -47,7 +47,6 @@ std::string without_project_key(const std::string& headers, std::string* key = n
     return out;
 }
 
-
 constexpr int kPort = 8676;
 #ifdef _WIN32
 std::string g_self_exe;
@@ -470,7 +469,8 @@ void test_key_none_and_project_sanitization() {
     EXPECT(rig.run({"claude", bad_proj.string()}) == 0);
     const std::string hdr = rig.env_of("claude", "ANTHROPIC_CUSTOM_HEADERS");
     EXPECT(!hdr.contains('\r') &&
-           without_project_key(hdr) == "X-Tona-Project: projX-Injected: yes\nX-Tona-Compact: 128000");  // one line per header
+           without_project_key(hdr) ==
+               "X-Tona-Project: projX-Injected: yes\nX-Tona-Compact: 128000");  // one line per header
 #endif
 }
 

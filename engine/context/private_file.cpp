@@ -94,7 +94,6 @@ bool write_private_atomic(const fs::path& target, const std::string& payload) {
     return true;
 }
 
-
 bool make_private_dir(const fs::path& dir) {
     std::error_code ec;
 #ifdef _WIN32

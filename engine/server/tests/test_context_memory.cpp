@@ -64,7 +64,7 @@ struct Rig {
 void test_headers_become_the_project() {
     const context::SessionScope s = scope_for(kKeyA);
     CHECK(s.project_key == kKeyA && s.project_path == "/home/me/shop");
-    CHECK(scope_for("not-a-key").project_key.empty());   // only 16 hex digits count
+    CHECK(scope_for("not-a-key").project_key.empty());  // only 16 hex digits count
     CHECK(scope_for(nullptr).project_key.empty());
     // A path with a right-to-left override or a line break is dropped, not repaired
     CHECK(scope_for(kKeyA, "%2Fhome%E2%80%AEevil").project_path.empty());
@@ -88,7 +88,8 @@ void test_a_decision_of_chat_one_is_known_in_chat_two() {
     rig.hook.rewrite(*rig.ctx.active(), marked, s);
     CHECK(!marked.msgs.front().content.contains("PostgreSQL") && !marked.msgs[1].content.contains("tona:no-memory"));
     // Another project of the same tenant sees nothing; a request without a key is left as it is
-    CHECK(rig.system_of(chat("Which database does the billing service use?"), scope_for(kKeyB)) == "You are a coding agent.");
+    CHECK(rig.system_of(chat("Which database does the billing service use?"), scope_for(kKeyB)) ==
+          "You are a coding agent.");
     Request nokey = chat("[tona:no-memory] hello there");
     rig.hook.rewrite(*rig.ctx.active(), nokey, scope_for(nullptr));
     CHECK(nokey.msgs[1].content == "[tona:no-memory] hello there");

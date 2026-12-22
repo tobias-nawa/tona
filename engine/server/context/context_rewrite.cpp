@@ -173,8 +173,8 @@ void ContextHook::rewrite(const ModelSlot& slot, Request& q, const context::Sess
     held.hold = asks;
     if (!asks) held.reserved_output_tokens += pass.reserved_tokens;
     const RewriteOutcome out = rewrite_history(q, scope, held, count);
-    if (!asks) memory_.finish(pass, q.msgs, mscope, out.guard_event || out.replaced, context::effective_ctx(params),
-                                count);
+    if (!asks)
+        memory_.finish(pass, q.msgs, mscope, out.guard_event || out.replaced, context::effective_ctx(params), count);
     const size_t budget = context::guard_budget_tokens(context::effective_ctx(params));
     if (asks) {
         const bool merged = instruction.merged;

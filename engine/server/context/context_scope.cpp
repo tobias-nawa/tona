@@ -135,10 +135,10 @@ void read_project_headers(const httplib::Request& req, context::SessionScope& sc
     const std::string key = trim_ascii(req.get_header_value("X-Tona-Project-Key"));
     if (!tona::base::valid_project_key(key)) return;
     scope.project_key = key;
-    scope.project_path = context::clean_label(percent_decoded(req.get_header_value("X-Tona-Project-Path")),
-                                              context::kMemoryMaxPath);
-    scope.project_name = context::clean_label(percent_decoded(req.get_header_value("X-Tona-Project")),
-                                              context::kMemoryMaxName);
+    scope.project_path =
+        context::clean_label(percent_decoded(req.get_header_value("X-Tona-Project-Path")), context::kMemoryMaxPath);
+    scope.project_name =
+        context::clean_label(percent_decoded(req.get_header_value("X-Tona-Project")), context::kMemoryMaxName);
 }
 
 }  // namespace
