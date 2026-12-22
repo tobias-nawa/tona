@@ -223,3 +223,44 @@ the Italian false alarms. The code stays behind a case field (not an engine opti
 judge. Fallback measured on the held-out half: cover 0.59 gives general-question false alarms 0/17/0/0, so French is
 still above 10% on 12 requests (2 hits); cover 0.60 is the next step if the judge does not arrive. Smoke set at cover
 0.59: same word 100% in Polish, Turkish, Russian, Japanese and Chinese.
+
+## Cover choice: false alarms on 360 realistic general and no-match requests, and what a false alarm costs (2026-12-22, evening)
+
+Data: `bench/quality/recall-negatives.json` (60 requests per language group de, en, es, fr, it, mixed: 30 general, 30 no-match,
+in ordinary wording, written for this check; 30 per language and half; halves fixed by `recall_negatives.py split`). Every request runs against
+the 12 language sessions, so one request gives 12 trials; the table shows false alarms / trials [95% interval of the trials], and the
+number of distinct requests (of 30 per language and half) that fire in at least one session. Trials of one request are not independent: the interval is too narrow
+in that sense; the request counts show the real spread. Choosing half = the half used to choose, first run = the other half, read once.
+
+| Lang | Half | cover 0.5 | cover 0.55 | cover 0.59 | cover 0.6 | cover 0.65 |
+|---|---|---|---|---|---|---|
+| de | choose | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 |
+| de | first | 8/360 [1, 4]; 2 of 30 | 6/360 [1, 4]; 2 of 30 | 1/360 [0, 2]; 1 of 30 | 1/360 [0, 2]; 1 of 30 | 0/360 [0, 1]; 0 of 30 |
+| en | choose | 59/360 [13, 21]; 9 of 30 | 35/360 [7, 13]; 6 of 30 | 30/360 [6, 12]; 3 of 30 | 29/360 [6, 11]; 3 of 30 | 22/360 [4, 9]; 2 of 30 |
+| en | first | 8/360 [1, 4]; 2 of 30 | 1/360 [0, 2]; 1 of 30 | 1/360 [0, 2]; 1 of 30 | 1/360 [0, 2]; 1 of 30 | 0/360 [0, 1]; 0 of 30 |
+| es | choose | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 |
+| es | first | 4/360 [0, 3]; 3 of 30 | 2/360 [0, 2]; 2 of 30 | 1/360 [0, 2]; 1 of 30 | 1/360 [0, 2]; 1 of 30 | 0/360 [0, 1]; 0 of 30 |
+| fr | choose | 7/360 [1, 4]; 2 of 30 | 2/360 [0, 2]; 1 of 30 | 2/360 [0, 2]; 1 of 30 | 2/360 [0, 2]; 1 of 30 | 0/360 [0, 1]; 0 of 30 |
+| fr | first | 6/360 [1, 4]; 2 of 30 | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 |
+| it | choose | 3/360 [0, 2]; 1 of 30 | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 |
+| it | first | 1/360 [0, 2]; 1 of 30 | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 |
+| mixed | choose | 5/360 [1, 3]; 3 of 30 | 3/360 [0, 2]; 2 of 30 | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 |
+| mixed | first | 1/360 [0, 2]; 1 of 30 | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 | 0/360 [0, 1]; 0 of 30 |
+
+Cost of a false alarm (all 4,320 trials per cover; tokens of the recall block the probe adds): cover 0.50: 102 false alarms, mean 978, maximum 2,617 tokens; 0.55: 49, mean 780, max 2,081; 0.59: 35, mean 781, max 2,021; 0.60: 34, mean 744, max 1,989; 0.65: 22, mean 777, max 1,989. The recall block enters the prompt only at a batch (checked by `test_lookback_shape`); a false alarm therefore costs one change of the prompt head at that batch (the cached prefix after the block is computed again) and about 780 tokens of context until the next batch that drops it.
+
+The gain side (hit at 3, same word and other word form, before the choice; tuning = fact set 1 and the tuning half of the language sessions, first run = fact set 2 and the held-out half; n = 24 requests per language and class in each half):
+
+| Cover | Set 1 same / inflect / same_de / role | Tuning half same de/fr/es/it | Held-out half same de/fr/es/it | Set 2 same / inflect / same_de / role |
+|---|---|---|---|---|
+| 0.50 | 100 / 100 / 64 / 36 | 67/100/100/100 | 62/100/100/100 | 99 / 95 / 78 / 97 |
+| 0.55 | 100 / 100 / 31 / 25 | 42/96/92/100 | 33/92/100/100 | 90 / 86 / 53 / 93 |
+| 0.59 | 99 / 98 / 22 / 18 | 17/79/62/100 | 21/75/62/100 | 82 / 79 / 24 / 68 |
+| 0.60 | 98 / 97 / 22 / 18 | 17/79/62/100 | 21/75/58/100 | 68 / 67 / 24 / 68 |
+| 0.65 | 94 / 90 / 17 / 12 | 4/67/33/100 | 0/50/29/100 | 65 / 64 / 8 / 64 |
+
+Read:
+- The false alarms on the templated bench class (Italian 75%, French 25%) were an artifact of the template: its general question names the planted thing ("quale valore per {thing}"), so the topic words are in the section. With requests in ordinary wording cover 0.50 gives 0 to 2% of the trials in German, Spanish, French, Italian and mixed text on the first-run half (8/360 in German, 4 in Spanish, 6 in French, 1 in Italian and in mixed text), and 0 to 1.5% on the choosing half except French 2% and mixed 1.4%.
+- English is the language that fires: 59/360 trials (16%, [13, 21], 9 of 30 requests) at cover 0.50 on the choosing half, 8/360 on the first-run half; 35/360 (10%) at 0.55; 30/360 (8%) at 0.59, then 22/360 (6%) at 0.65. The sessions of this bench carry English filler work sections, so general English questions share words with them.
+- Cover costs German same word: 62 to 67% at 0.50, 33 to 42% at 0.55, 17 to 21% at 0.59 (the loss of the main language). The decision between 0.50 and 0.59 is therefore between a measured English false alarm rate of 8 to 16% on the choosing half (2% on the first-run half) and a loss of 40 to 45 points of German same-word hits. No change of the cover default beyond 0.59 was made by this measurement; the choice is the coordinator's.
+

@@ -63,10 +63,6 @@ struct RecallOptions {
     // Term sets of the earlier user requests of the session. A query word that most of them contain (the wording a
     // tool-driven session repeats) counts by one minus its share of the requests; fewer than `min_requests` of them
     // switch this off.
-    // How much a query word counts against its idf (1 = fully): the caller derives it from how common the word is in
-    // general, for instance from the tokenizer of the loaded model; words that are missing count fully.
-    const std::unordered_map<std::string, double>* word_scale = nullptr;
-    bool scale_unseen_only = false;  // the scale applies only to words that no section holds
     const std::vector<std::vector<std::string>>* requests = nullptr;
     size_t min_requests = 4;
 };

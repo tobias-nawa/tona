@@ -258,12 +258,6 @@ double word_weight(const std::vector<std::string>& doc, const std::string& t, co
     return 0.0;
 }
 
-double scale_of(const RecallOptions& opts, const std::string& t) {
-    if (!opts.word_scale) return 1.0;
-    const auto it = opts.word_scale->find(t);
-    return it == opts.word_scale->end() ? 1.0 : it->second;
-}
-
 // The share of the earlier requests that contain the word (0 without enough requests)
 double request_share(const RecallOptions& opts, const std::string& t) {
     if (!opts.requests || opts.requests->size() < opts.min_requests) return 0.0;
@@ -286,8 +280,7 @@ QueryMass query_mass(const std::vector<const std::vector<std::string>*>& docs, c
             if (d && word_weight(*d, t, opts) > 0.0) df++;
         }
         const double idf = std::log((n_docs + 1.0) / (static_cast<double>(df) + 1.0)) + 1.0;
-        m.idf[t] = (df > 0 ? idf : idf * unknown) * (1.0 - request_share(opts, t)) *
-                   ((df > 0 && opts.scale_unseen_only) ? 1.0 : scale_of(opts, t));
+        m.idf[t] = (df > 0 ? idf : idf * unknown) * (1.0 - request_share(opts, t));
         m.total += m.idf[t];
     }
     return m;
