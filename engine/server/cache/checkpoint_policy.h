@@ -17,6 +17,12 @@ struct CheckpointThresholds {
     size_t tail_max = 8192;      // max remaining suffix tokens treated as a fixed tail
     size_t stash_min = 1024;     // min conversation length worth stashing into RAM
 
+    // Fewest computed tokens before the start of the last message that justify a checkpoint there. A prompt that is
+    // computed from nothing ends its fixed head at that message (system prompt and tools, then the first request), and
+    // the next conversation of the same client, or the same one after the client replaced its history, starts from it;
+    // that is a fork's break-even. In the middle of a conversation the checkpoint is speculative and needs more.
+    size_t last_msg_floor(bool cold_prompt) const { return cold_prompt ? fork_min : last_msg_min; }
+
     bool operator==(const CheckpointThresholds&) const = default;
 };
 
