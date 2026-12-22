@@ -26,6 +26,7 @@
 #include "core/hw.h"
 #include "core/module.h"
 #include "core/release_steps.h"
+#include "testing/free_port.h"
 #include "update/fsutil.h"
 #include "update/manifest.h"
 
@@ -36,12 +37,7 @@ namespace fs = std::filesystem;
 // A port nobody listens on, taken once per process: other test runs on the machine (another checkout, a parallel
 // ctest) use the same program and a fixed port made the stub of one answer for the "server is down" cases of another
 inline int test_port() {
-    static const int port = [] {
-        httplib::Server probe;
-        const int p = probe.bind_to_any_port("127.0.0.1");
-        probe.stop();  // the destructor keeps the socket open, and a listening port is not "down"
-        return p;
-    }();
+    static const int port = [] { return tona::test::free_port(); }();
     return port;
 }
 inline std::string g_tona;  // the built program, first argument of this test
@@ -112,6 +108,12 @@ struct Rig {
 #else
         return run_posix(args, target, root_dir, with_dbus, with_install_env);
 #endif
+    }
+
+    // A run against the stub server that must find it up
+    Result run_up(const std::string& args, const fs::path& exe = {}, const fs::path& install = {},
+                  bool with_install_env = true) const {
+        return run(args, exe, install, false, with_install_env);
     }
 
 #ifdef _WIN32
