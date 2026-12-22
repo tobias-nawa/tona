@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <string>
 
+#include "media/audio/aac_system.h"
 #include "media/audio/alac_decode.h"
 #include "media/audio/mp4_demux.h"
 
@@ -19,10 +20,11 @@ AudioError audio_too_long_error() {
     return {AudioErrorKind::PayloadTooLarge, "audio_too_long", "Decoded audio exceeds maximum supported duration"};
 }
 
-AudioError aac_unavailable_error() {
-    return {AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
-            "AAC audio cannot be decoded by the built-in decoder on Linux. The Tona app converts it when ffmpeg is "
-            "installed; otherwise convert the file to WAV, MP3, FLAC, OGG Vorbis, or OGG Opus."};
+AudioError aac_unsupported_error() {
+    return {
+        AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
+        "AAC audio is not readable on this system: install the fdk-aac library (fdk-aac-free on Fedora, libfdk-aac2 "
+        "on Debian and Ubuntu), or convert the file to WAV, MP3, FLAC, OGG, or WebM with Opus."};
 }
 
 namespace {
@@ -73,7 +75,7 @@ AudioResult<std::vector<float>> decode_mp4_pcm16k(std::string_view bytes, size_t
     Mp4AudioTrack track;
     std::string why;
     if (!parse_mp4_audio(bytes, track, why)) return failure(invalid(why));
-    if (track.codec == "mp4a") return failure(aac_unavailable_error());
+    if (track.codec == "mp4a") return decode_aac_mp4(bytes, max_output_samples);
     if (track.codec != "alac") {
         return failure({AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
                         "Unsupported audio codec '" + track.codec +
@@ -94,7 +96,7 @@ AudioResult<std::vector<float>> decode_container_pcm16k(std::string_view bytes, 
         case AudioContainer::AiffCaf:
             return decode_aiff_caf_pcm16k(bytes, max_output_samples);
         case AudioContainer::AacAdts:
-            return failure(aac_unavailable_error());
+            return decode_aac_adts(bytes, max_output_samples);
         default:
             return failure({AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
                             std::string("Unsupported audio format (") + container_name(container) + ")."});

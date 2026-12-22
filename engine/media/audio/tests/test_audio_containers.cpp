@@ -2,6 +2,12 @@
 // SPDX-License-Identifier: MIT
 // Unit tests for the in-process AIFF, CAF, and ALAC-in-M4A readers: exact results against reference WAV files made
 // from the same synthetic signal, malformed and truncated inputs, size caps, and seeded byte mutation.
+#ifdef __linux__
+#include <fcntl.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -13,6 +19,8 @@
 #include <string>
 #include <vector>
 
+#include "media/audio/aac_isolate.h"
+#include "media/audio/aac_system.h"
 #include "media/audio/container_decode.h"
 #include "testing/test_support.h"
 
@@ -171,17 +179,165 @@ void test_dispatch_through_decode_audio(const std::filesystem::path& dir) {
     EXPECT(decode_audio_to_pcm16k(aiff(signal(2205), "AIFF", "", false), "a.aiff").ok());
 }
 
+// The steady middle of the tone: the codec adds delay and padding at both ends.
+double rms_mid(const std::vector<float>& x) {
+    double sum = 0.0;
+    for (size_t i = 600; i < 1800; i++) sum += static_cast<double>(x[i]) * x[i];
+    return std::sqrt(sum / 1200.0);
+}
+
+double tone_power(const std::vector<float>& x, double hz) {
+    double re = 0.0;
+    double im = 0.0;
+    for (size_t i = 0; i < x.size(); i++) {
+        const double ph = 2.0 * std::numbers::pi * hz * static_cast<double>(i) / 16000.0;
+        re += static_cast<double>(x[i]) * std::cos(ph);
+        im += static_cast<double>(x[i]) * std::sin(ph);
+    }
+    return re * re + im * im;
+}
+
+void check_aac_result(const AudioResult<std::vector<float>>& r, const std::vector<float>& reference) {
+    EXPECT(r.ok() && r.value.size() > 2000);
+    if (!r.ok()) return;
+    for (float x : r.value) EXPECT(std::isfinite(x) && std::fabs(x) <= 1.0f);
+    EXPECT(tone_power(r.value, 440.0) > 20.0 * tone_power(r.value, 1000.0));
+    // The level matches the lossless recording of the same tone within the codec's tolerance.
+    EXPECT(std::fabs(rms_mid(r.value) / rms_mid(reference) - 1.0) < 0.15);
+}
+
+void test_aac_system_library(const std::filesystem::path& dir) {
+    const std::string m4a = read_file(dir, "sine_440hz.m4a");
+    const std::string adts = read_file(dir, "sine_aac.aac");
+    const auto reference = decode_audio_to_pcm16k(read_file(dir, "sine_440hz.wav"), "a.wav");
+    EXPECT(reference.ok());
+    // Library missing: one plain sentence, no crash, nothing named that Tona does not use.
+    const AacLoadOptions none{{"/nonexistent"}, true, true};
+    for (const auto& r :
+         {decode_aac_mp4(m4a, kMaxDecodedSamples, none), decode_aac_adts(adts, kMaxDecodedSamples, none)}) {
+        EXPECT(!r.ok() && r.error.kind == AudioErrorKind::UnsupportedFormat);
+        EXPECT(r.error.message.starts_with("AAC audio is not readable on this system") &&
+               !r.error.message.contains("ffmpeg"));
+    }
+    // A file with the right name that is not the AAC library is refused (symbols missing); one owned by a user is
+    // refused under the system rule.
+    tona::test::TempDir tmp("aaclib");
+    std::error_code ec;
+    std::filesystem::copy_file("/lib64/libm.so.6", tmp.path() / "libfdk-aac.so.2", ec);
+    if (!ec) {
+        EXPECT(!aac_system_available({{tmp.path().string()}, false, true}));
+        EXPECT(!aac_system_available({{tmp.path().string()}, true, true}));
+    }
+    // Version rules: only the AAC decoder module, 3.0 to 3.2, with a version string that matches the number.
+    EXPECT(aac_version_accepted({3, 0x03020000, "3.2.0"}) && aac_version_accepted({3, 0x03000000, "3.0.0"}));
+    EXPECT(!aac_version_accepted({3, 0x03030000, "3.3.0"}) && !aac_version_accepted({3, 0x04000000, "4.0.0"}));
+    EXPECT(!aac_version_accepted({3, 0x03020000, "3.1.0"}) && !aac_version_accepted({4, 0x03020000, "3.2.0"}));
+    EXPECT(!aac_version_accepted({3, 0x03020000, ""}));
+    // The configuration parsers.
+    const unsigned char hdr[7] = {0xFF, 0xF1, 0x50, 0x80, 0x00, 0x1F, 0xFC};  // LC, 44.1 kHz, stereo
+    EXPECT(asc_from_adts(hdr) == std::string("\x12\x10", 2));
+    const unsigned char bad[7] = {0xFF, 0xF1, 0x7C, 0x00, 0, 0, 0};
+    EXPECT(asc_from_adts(bad).empty());
+    EXPECT(asc_from_esds(std::string("\0\0\0\0\x03\x16\0\1\0\x04\x11\x40\x15\0\0\0\0\0\0\0\0\0\0\0\x05\x02\x12\x10",
+                                     28)) == std::string("\x12\x10", 2));
+    EXPECT(asc_from_esds("\0\0\0\0\x03").empty() && asc_from_esds("").empty());
+
+    if (!aac_system_available()) {
+        std::fprintf(stderr, "note: no system AAC library, decoding checks skipped\n");
+        return;
+    }
+    check_aac_result(decode_mp4_pcm16k(m4a, kMaxDecodedSamples), reference.value);
+    check_aac_result(decode_audio_to_pcm16k(adts, "a.aac"), reference.value);
+    EXPECT(decode_mp4_pcm16k(m4a, 100).error.kind == AudioErrorKind::PayloadTooLarge);
+    EXPECT(decode_aac_adts(adts, 100).error.kind == AudioErrorKind::PayloadTooLarge);
+    EXPECT(!decode_aac_adts(adts.substr(0, 5), kMaxDecodedSamples).ok());
+}
+
+#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__)
+void test_isolation() {
+    using namespace tona::audio::isolate;
+    const Emit sink = [](const int16_t*, int, int, int) { return true; };
+    // A clean child that streams two blocks.
+    int blocks = 0;
+    const auto good = run(
+        [](const Emit& emit) {
+            const int16_t pcm[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+            return emit(pcm, 4, 2, 16000) && emit(pcm, 2, 2, 16000) ? 0 : 1;
+        },
+        [&](const int16_t* p, int f, int c, int r) {
+            blocks++;
+            return p[0] == 1 && f > 0 && c == 2 && r == 16000;
+        });
+    EXPECT(good == Outcome::Ok && blocks == 2);
+    // The child may not open files or sockets: the filter kills it and the parent reports damaged input.
+    EXPECT(run([](const Emit&) { return ::open("/etc/passwd", 0) >= 0 ? 0 : 1; }, sink) == Outcome::Damaged);
+    EXPECT(run([](const Emit&) { return ::socket(2, 1, 0) >= 0 ? 0 : 1; }, sink) == Outcome::Damaged);
+    // A crash and a hang end the child, not the caller.
+    EXPECT(run([](const Emit&) -> int { std::abort(); }, sink) == Outcome::Damaged);
+    Limits quick;
+    quick.wall_ms = 300;
+    EXPECT(run(
+               [](const Emit&) -> int {
+                   for (;;) {
+                   }
+               },
+               sink, quick) == Outcome::Damaged);
+    // The parent stops the stream when the sink says so.
+    EXPECT(run(
+               [](const Emit& e) {
+                   const int16_t p[2] = {0, 0};
+                   while (e(p, 1, 2, 16000)) {
+                   }
+                   return 0;
+               },
+               [](const int16_t*, int, int, int) { return false; }) == Outcome::Stopped);
+    // A block that claims more frames than allowed is refused.
+    Limits tiny;
+    tiny.max_frames_per_record = 1;
+    EXPECT(run(
+               [](const Emit& e) {
+                   const int16_t p[4] = {0, 0, 0, 0};
+                   return e(p, 2, 2, 16000) ? 0 : 1;
+               },
+               sink, tiny) == Outcome::Damaged);
+}
+#endif
+
 void test_aac_and_other_codecs_are_named(const std::filesystem::path& dir) {
-    const std::string aac = read_file(dir, "sine_440hz.m4a");
-    const auto r = decode_mp4_pcm16k(aac, kMaxDecodedSamples);
-    EXPECT(!r.ok() && r.error.kind == AudioErrorKind::UnsupportedFormat);
-    EXPECT(r.error.message.starts_with("AAC audio"));
-    EXPECT(r.error.message.contains("ffmpeg"));
-    EXPECT(decode_container_pcm16k("\xff\xf1xxxx", AudioContainer::AacAdts, kMaxDecodedSamples).error.message ==
-           aac_unavailable_error().message);
+#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__)
+    test_isolation();
+#endif
+    test_aac_system_library(dir);
     // An AIFC file with a codec this reader does not know is named, not guessed.
     const auto odd = decode_aiff_caf_pcm16k(aiff(signal(64), "AIFC", "ulaw", false), kMaxDecodedSamples);
     EXPECT(!odd.ok() && odd.error.kind == AudioErrorKind::UnsupportedFormat && odd.error.message.contains("ulaw"));
+}
+
+void test_webm_opus(const std::filesystem::path& dir) {
+    const std::string webm = read_file(dir, "sine_opus.webm");
+    const auto got = decode_audio_to_pcm16k(webm, "a.webm");
+    const auto ref = decode_audio_to_pcm16k(read_file(dir, "sine_opus_ref.opus"), "a.opus");
+    EXPECT(got.ok() && ref.ok() && !got.value.empty());
+    // The same Opus packets through the Ogg path and the WebM path give the same samples (Ogg trims the end).
+    const size_t n = std::min(got.value.size(), ref.value.size());
+    EXPECT(n > 5000 && got.value.size() >= ref.value.size() && got.value.size() - ref.value.size() < 400);
+    for (size_t i = 0; i + 100 < n; i++)
+        EXPECT(std::fabs(got.value[i] - ref.value[i]) < 1e-4f);  // the tail depends on the trim
+    // A live recording: unknown-size segment and clusters, stereo.
+    const auto live = decode_webm_pcm16k(read_file(dir, "sine_opus_live.webm"), kMaxDecodedSamples);
+    EXPECT(live.ok() && live.value.size() > 5000);
+    // Cut anywhere after the headers: what was written is decoded, nothing crashes.
+    for (size_t cut = webm.size() / 2; cut < webm.size(); cut += 53) {
+        const auto r = decode_webm_pcm16k(webm.substr(0, cut), kMaxDecodedSamples);
+        EXPECT(r.ok() || r.error.kind != AudioErrorKind::None);
+    }
+    EXPECT(!decode_webm_pcm16k(webm.substr(0, 40), kMaxDecodedSamples).ok());
+    EXPECT(decode_webm_pcm16k(webm, 100).error.kind == AudioErrorKind::PayloadTooLarge);
+    std::string other = webm;
+    other.replace(other.find("A_OPUS"), 6, "A_FLAC");
+    const auto r = decode_webm_pcm16k(other, kMaxDecodedSamples);
+    EXPECT(!r.ok() && r.error.kind == AudioErrorKind::UnsupportedFormat && r.error.message.contains("A_FLAC"));
+    EXPECT(!decode_webm_pcm16k(std::string("\x1a\x45\xdf\xa3\x80", 5), kMaxDecodedSamples).ok());
 }
 
 void test_caps_and_malformed() {
@@ -205,7 +361,7 @@ uint32_t next_rand(uint32_t& state) {
     return state >> 8;
 }
 
-void mutate_and_decode(const std::string& original, bool caf_or_aiff, uint32_t seed) {
+void mutate_and_decode(const std::string& original, int kind, uint32_t seed) {
     uint32_t state = seed;
     for (int round = 0; round < 400; round++) {
         std::string m = original;
@@ -213,7 +369,10 @@ void mutate_and_decode(const std::string& original, bool caf_or_aiff, uint32_t s
         for (int f = 0; f < flips; f++) m[next_rand(state) % m.size()] = static_cast<char>(next_rand(state));
         if (round % 4 == 0) m.resize(next_rand(state) % m.size());
         // Small cap: a mutated file must fail or finish fast, and never allocate beyond it.
-        const auto r = caf_or_aiff ? decode_aiff_caf_pcm16k(m, 1 << 16) : decode_mp4_pcm16k(m, 1 << 16);
+        const auto r = kind == 3   ? decode_aac_adts(m, 1 << 16, AacLoadOptions{{}, true, false})
+                       : kind == 2 ? decode_webm_pcm16k(m, 1 << 16)
+                       : kind == 1 ? decode_aiff_caf_pcm16k(m, 1 << 16)
+                                   : decode_mp4_pcm16k(m, 1 << 16);
         if (r.ok()) {
             EXPECT(r.value.size() <= (1U << 16));
             for (float x : r.value) EXPECT(std::isfinite(x));
@@ -222,11 +381,15 @@ void mutate_and_decode(const std::string& original, bool caf_or_aiff, uint32_t s
 }
 
 void test_mutation_and_truncation(const std::filesystem::path& dir) {
-    mutate_and_decode(read_file(dir, "sine_alac_stereo16.m4a"), false, 1);
-    mutate_and_decode(read_file(dir, "sine_alac_mono24.m4a"), false, 2);
-    mutate_and_decode(read_file(dir, "sine_alac_stereo16.caf"), true, 3);
-    mutate_and_decode(aiff(signal(300), "AIFC", "sowt", true), true, 4);
-    mutate_and_decode(caf_lpcm(signal(300), true), true, 5);
+    mutate_and_decode(read_file(dir, "sine_alac_stereo16.m4a"), 0, 1);
+    mutate_and_decode(read_file(dir, "sine_alac_mono24.m4a"), 0, 2);
+    mutate_and_decode(read_file(dir, "sine_alac_stereo16.caf"), 1, 3);
+    mutate_and_decode(aiff(signal(300), "AIFC", "sowt", true), 1, 4);
+    mutate_and_decode(caf_lpcm(signal(300), true), 1, 5);
+    mutate_and_decode(read_file(dir, "sine_opus.webm"), 2, 6);
+    mutate_and_decode(read_file(dir, "sine_opus_live.webm"), 2, 7);
+    mutate_and_decode(read_file(dir, "sine_440hz.m4a"), 0, 8);
+    mutate_and_decode(read_file(dir, "sine_aac.aac"), 3, 9);
     const std::string m4a = read_file(dir, "sine_alac_stereo16.m4a");
     for (size_t n = 0; n < m4a.size(); n += 97) EXPECT(decode_mp4_pcm16k(m4a.substr(0, n), 1 << 16).ok() || true);
     for (size_t n = 0; n + 1 < m4a.size() / 2; n += 211) EXPECT(!decode_mp4_pcm16k(m4a.substr(0, n), 1 << 16).ok());
@@ -243,6 +406,7 @@ int main(int argc, char** argv) {
         test_alac_matches_reference(dir);
         test_dispatch_through_decode_audio(dir);
         test_aac_and_other_codecs_are_named(dir);
+        test_webm_opus(dir);
         test_mutation_and_truncation(dir);
     });
 }

@@ -258,9 +258,8 @@ AudioResult<std::vector<float>> decode_caf(std::string_view bytes, size_t max_ou
         return decode_alac_packets_pcm16k(info.cookie, packets, max_out);
     }
     if (info.format == "aac ") {
-        AudioResult<std::vector<float>> res;
-        res.error = aac_unavailable_error();
-        return res;
+        return failure(aac_unsupported_error().kind, "unsupported_audio_format",
+                       "AAC in a CAF file is not readable here. Convert the file to WAV, FLAC, or MP3.");
     }
     return failure(AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
                    "Unsupported CAF codec '" + info.format + "'. Convert the file to WAV, FLAC, or MP3.");

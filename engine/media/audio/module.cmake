@@ -34,12 +34,18 @@ add_library(tona_audio
     ${CMAKE_CURRENT_LIST_DIR}/container_decode.cpp
     ${CMAKE_CURRENT_LIST_DIR}/aiff_caf_decode.cpp
     ${CMAKE_CURRENT_LIST_DIR}/alac_decode.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/aac_system.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/aac_isolate.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/webm_decode.cpp
     ${CMAKE_CURRENT_LIST_DIR}/mp4_demux.cpp
     ${CMAKE_CURRENT_LIST_DIR}/diarize_merge.cpp
     ${CMAKE_CURRENT_LIST_DIR}/format.cpp
     ${CMAKE_CURRENT_LIST_DIR}/service.cpp)
 target_include_directories(tona_audio PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(tona_audio PUBLIC tona_model tona_audio_models PRIVATE Opus::opus)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_libraries(tona_audio PUBLIC ${CMAKE_DL_LIBS})
+endif()
 if(APPLE)
     target_link_libraries(tona_audio PUBLIC "-framework AudioToolbox" "-framework CoreFoundation")
 elseif(WIN32)

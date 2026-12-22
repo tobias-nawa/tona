@@ -105,11 +105,11 @@ AudioError make_unsupported_error(AudioContainer container) {
             "Unsupported audio format (" + label +
                 "). Built-in decoding supports WAV, MP3, FLAC, OGG Vorbis, OGG Opus, M4A, AAC, and MP4."};
 #else
-    return {
-        AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
-        "Unsupported audio format (" + label +
-            "). Built-in decoding on Linux supports WAV, MP3, FLAC, OGG Vorbis, OGG Opus, AIFF, CAF, and ALAC in M4A. "
-            "Convert this file to one of them before transcribing."};
+    return {AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
+            "Unsupported audio format (" + label +
+                "). Built-in decoding on Linux supports WAV, MP3, FLAC, OGG Vorbis, OGG Opus, AIFF, CAF, WebM with "
+                "Opus, and ALAC in M4A. "
+                "Convert this file to one of them before transcribing."};
 #endif
 }
 
@@ -193,6 +193,7 @@ AudioResult<std::vector<float>> decode_native_audio(std::string_view bytes, cons
             res.error = {AudioErrorKind::InvalidInput, "invalid_wav", "Input is not a valid RIFF/WAVE file"};
             return res;
         case AudioContainer::WebmMkv:
+            return decode_webm_pcm16k(bytes, max_output_samples);
         case AudioContainer::Unknown:
             res.error = make_unsupported_error(container);
             return res;

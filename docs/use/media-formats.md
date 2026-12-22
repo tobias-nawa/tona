@@ -10,24 +10,25 @@ What Tona reads without extra software, per platform. `-` means not supported on
 | AIFF, AIFC (PCM and float) | yes | yes | yes |
 | CAF (PCM, ALAC) | yes | yes | yes |
 | M4A and MP4 with ALAC (lossless) | yes | yes | yes |
-| M4A, MP4, AAC (`.aac`) with AAC | with `ffmpeg` installed, through the app only | yes (Media Foundation) | yes (AudioToolbox) |
-| WebM, MKV | - | - | - |
+| M4A, MP4, AAC (`.aac`) with AAC | with the system `fdk-aac` library, or in the browser for uploads | yes (Media Foundation) | yes (AudioToolbox) |
+| WebM with Opus | yes | yes | yes |
+| WebM or MKV with other codecs, MKV | - | - | - |
 
-- AIFF, CAF, and ALAC are read by Tona itself on every platform; macOS and Windows hand other AIFF-C codecs and
-  AAC to the operating system decoder (AudioToolbox, Media Foundation).
-- On Linux the engine reads WAV, MP3, FLAC, OGG, AIFF, CAF, and ALAC itself. It has no AAC decoder and answers an AAC
-  file with the message `AAC audio cannot be decoded by the built-in decoder on Linux ...`.
-- `tona-app` (upload, documents, folder jobs) converts such a recording to 16 kHz mono WAV with `ffmpeg` when it is
-  installed and sends the WAV. Without `ffmpeg` it says: install the `ffmpeg` package (`sudo dnf install ffmpeg-free`
-  or `sudo apt install ffmpeg`) or convert the file. `tona transcribe` and direct API calls get the engine message.
-- The `ffmpeg` call uses no shell, one fixed input name in a private staging folder, only the local file protocol,
-  the demuxer chosen from the file's first bytes, the native AAC decoder, the first audio stream only, a limit of
-  two hours of audio, a capped output size, a five minute time limit, and a minimal environment.
+- AIFF, CAF, ALAC, and WebM with Opus are read by Tona itself on every platform; macOS and Windows hand other AIFF-C
+  codecs and AAC to the operating system decoder (AudioToolbox, Media Foundation).
+- WebM is read for Opus audio only (mono or stereo, no lacing); recordings with a damaged end are decoded up to the
+  damage.
+- AAC on Linux uses a decoder library the system already has, never one that Tona ships. The engine opens
+  `libfdk-aac.so.2` at run time from the system library folders only (never a path from the environment or the working
+  directory), declares the few functions itself, checks the library version, and passes it single access units that
+  Tona's own MP4 and ADTS readers cut out. Fedora installs `fdk-aac-free` with its audio system; on Debian and Ubuntu
+  install `libfdk-aac2`. Without the library, AAC gets one sentence that names the package and the formats that work.
+- The AAC decoder library is the only code that sees untrusted AAC data outside Tona's own parsers. It runs in the
+  server process without an extra sandbox; see the security notes in the pull request text.
 
-Why AAC is not built into the Linux engine: an own AAC decoder or a bundled one would ship code that decodes AAC, and
-the AAC patent pool (Via LA) still lists AAC licenses; no licensor states that AAC-LC patents have expired, so the
-project does not ship an AAC decoder. Fedora ships `ffmpeg-free` and leaves out codecs with patent questions; the user's
-own `ffmpeg` is a program the user installed and chose.
+Why AAC is not built into the engine: an own or bundled AAC decoder would ship code that decodes AAC, and the AAC patent
+pool (Via LA) still lists AAC licenses; no licensor states that AAC-LC patents have expired. Using a library the user's
+distribution installed is the same position as using the operating system decoder on macOS and Windows.
 
 ## Photos
 

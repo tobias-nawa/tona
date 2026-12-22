@@ -29,12 +29,14 @@ private:
 };
 
 AudioError audio_too_long_error();
-// The shared message for AAC on a platform without an AAC decoder; the app matches its "AAC audio" prefix.
-AudioError aac_unavailable_error();
+// The message for AAC where no decoder is built in (Linux); macOS and Windows decode AAC with the OS.
+AudioError aac_unsupported_error();
 
 AudioResult<std::vector<float>> decode_aiff_caf_pcm16k(std::string_view bytes, size_t max_output_samples);
 // True when the first audio track of an MP4/M4A file is ALAC.
 bool mp4_holds_alac(std::string_view bytes);
+// Opus audio in WebM/Matroska (what browsers record).
+AudioResult<std::vector<float>> decode_webm_pcm16k(std::string_view bytes, size_t max_output_samples);
 AudioResult<std::vector<float>> decode_mp4_pcm16k(std::string_view bytes, size_t max_output_samples);
 AudioResult<std::vector<float>> decode_alac_packets_pcm16k(std::string_view cookie,
                                                            const std::vector<std::string_view>& packets,
