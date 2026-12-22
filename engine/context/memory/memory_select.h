@@ -1,0 +1,38 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// What a new chat gets from the project memory (#1642): active rules always; decisions, facts and dead ends when they
+// match the request (BM25 and shared terms, as Lookback ranks its sections). Replaced entries never. Age
+// does not change the rank. The budget is half of the guard budget, so that the session ledger keeps its priority.
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "context/memory/memory_types.h"
+#include "context/text.h"
+
+namespace tona::context {
+
+struct MemoryPick {
+    std::string id;
+    bool always = false;  // a rule; else it matched the request
+};
+
+struct MemoryBlock {
+    std::string text;  // empty when nothing is selected
+    std::vector<MemoryPick> picks;
+    size_t tokens = 0;
+    size_t omitted = 0;  // active rules that did not fit the budget (reported in the status)
+};
+
+// Budget of the block: half of the ledger guard's budget for a window of `effective_ctx` tokens.
+size_t memory_budget_tokens(size_t effective_ctx);
+
+// The same project, query and budget always give the same block, byte for byte.
+MemoryBlock select_memory(const MemoryProject& project, const std::string& query, size_t budget_tokens,
+                          const TokenCounter& count);
+
+// The text of the entries as a block, without selecting (the preview of the app uses it with its own picks).
+std::string render_memory_block(const std::vector<const MemoryEntry*>& entries);
+
+}  // namespace tona::context

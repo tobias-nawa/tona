@@ -6,6 +6,7 @@
 // values cannot leak into the active prompt.
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -50,11 +51,19 @@ struct AddSpec {
     bool model_added = false;
 };
 
+// The search words of a section summary written in chunks: the words of every chunk's diff, no duplicates (case
+// ignored), at most kMaxSummarySearchWords (two chunks' worth of one diff's 16). The merged list is checked for secrets
+// once more as one text, because words from different chunks can form one together; if it trips, the list is dropped
+// (the words only serve the search).
+constexpr size_t kMaxSummarySearchWords = 32;
+void merge_search_words(std::vector<std::string>& into, const std::vector<std::string>& more);
+
 struct DiffResult {
     int added = 0;
     int superseded = 0;
     int resolved = 0;
     std::string section_summary;
+    std::vector<std::string> search_words;  // optional "search_words" of the diff, secrets removed
     bool parsed_json = false;
 };
 
@@ -107,7 +116,12 @@ public:
     // User-driven ledger control (#74): pins/unpins an active item against budget eviction, or forgets an item so it is
     // excluded from active prompts and cannot be resurrected.
     bool set_pinned(const std::string& id, bool pinned);
+    // Forgetting erases the item (text, subject, anchors, reason); only a salted hash of the text stays so that the
+    // history the client sends again cannot bring it back.
     bool forget_by_id(const std::string& id, const std::string& reason = "forgotten by user");
+    bool is_forgotten(std::string_view text) const;
+    // True when the text must not enter the ledger: a secret value, or a sentence the user forgot.
+    bool refuses(std::string_view text) const;
 
     // Map of superseded verbatim anchor -> replacing ID (for scrubbing stale lines from historical section summaries).
     std::unordered_map<std::string, std::string> superseded_anchors() const;
@@ -134,6 +148,8 @@ private:
 
     std::vector<LedgerItem> items_;
     std::unordered_map<int, int> counters_;
+    uint64_t salt_ = 0;                          // per ledger, set at the first forget
+    std::unordered_set<std::string> forgotten_;  // salted hashes of forgotten texts
 };
 
 }  // namespace tona::context

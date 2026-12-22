@@ -343,7 +343,8 @@ void handle_count_tokens(ServerContext& ctx, const httplib::Request& req, httpli
     const auto lease = acquire_request_lease(ctx, slot, res, false);
     if (!lease) return;
     try {
-        const Request q = from_anthropic(body, ctx.opt.think_default);
+        Request q = from_anthropic(body, ctx.opt.think_default);
+        if (ctx.context) ctx.context->preview(*slot, q, session_scope_from_request(req, body, false));
         if (!slot->tok || !slot->chat)
             return send_error(res, 503, anthropic_error("overloaded_error", "model engine not ready"));
         res.set_content(

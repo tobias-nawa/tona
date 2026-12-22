@@ -21,17 +21,10 @@ double ms_since(std::chrono::steady_clock::time_point t) {
 
 }  // namespace
 
-// The follow-up request continues the messages of the warm-up, not its end: the template closes the last message
-// (<|im_end|>\n) and opens the answer (<|im_start|>assistant\n...), tokens the follow-up does not have. So the
-// head ends before the closing of the last message, minus the seam margin of the fork checkpoint (16 tokens: the
-// last words of the head can be merged differently with what follows). 0: no such place.
-size_t Generator::warm_cut(const std::vector<int32_t>& prompt) const {
-    constexpr size_t margin = 16, closing = 2;
-    if (im_start_ < 0) return 0;
-    for (size_t i = prompt.size(); i-- > 0;)
-        if (prompt[i] == im_start_) return i > closing + margin ? i - closing - margin : 0;
-    return 0;
-}
+// The follow-up request continues the messages of the warm-up, not its end: the template closes the last message and
+// opens the answer (when it has an opener), which the follow-up does not have. The head ends before them
+// (MessageSeams), minus the seam margin of the fork checkpoint. 0: no such place.
+size_t Generator::warm_cut(const std::vector<int32_t>& prompt) const { return seams_.warm_cut(prompt, 16); }
 
 // Stores the state at the end of the computed part. On the SSD only: a RAM copy of every warm-up would push the
 // conversations in use out of the stash. Without an SSD directory the stash is the only place for it.

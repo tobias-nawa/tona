@@ -13,6 +13,7 @@
 #include "base/progress.h"
 #include "core/host_trace.h"
 #include "core/memory/budget.h"
+#include "core/option_probs.h"
 #include "server/generator_env.h"
 #include "watermark/detect.h"
 
@@ -45,6 +46,10 @@ Generator::Generator(const ModelBase& m, backend::Backend& be, ref::DFlash* dfl,
     reset_calib();
     ram_gb_ = backend::prompt_ram_gb();
     im_start_ = tok.find(std::string(chat.turn_start()));
+    for (const std::string_view open : chat.message_openers())
+        if (const int32_t id = tok.find(std::string(open)); id >= 0) seams_.openers.push_back(id);
+    seams_.answer_opener = !chat.answer_opener().empty() && tok.find(std::string(chat.answer_opener())) >= 0;
+    seams_.closing = chat.closing_tokens();
     wm_tables_ = watermark::gate_tables(tok);
     init_fingerprint();
     pass_cost_.bind_cache({fingerprint_, backend_.info().name, default_pass_cost_build_id()});
@@ -114,6 +119,8 @@ Stop Generator::generate(int max_tokens, const std::function<bool(int32_t)>& on_
 
 int32_t Generator::init_stream_first_token(Stream& s) {
     const size_t V = m_.dims().vocab;
+    if (!s.smp.option_tokens.empty() && s.smp.option_out)
+        *s.smp.option_out = tona::backend::option_softmax(last_logits_.data(), V, s.smp.option_tokens);
     if (s.smp.schema) {
         ensure_schema_vocab();
         s.schema_cur.emplace(s.smp.schema);

@@ -193,6 +193,19 @@ Generator::Source Generator::find_source(const std::vector<int32_t>& prompt) con
     return src;
 }
 
+namespace {
+
+// Where the next Lookback batch changes the prompt: the state up to there is the longest one that batch can reuse.
+// Only where it saves at least a tail's worth of recompute and clear of the other checkpoints (0: none).
+size_t hint_checkpoint(size_t hint, size_t best_len, size_t prompt_size, std::array<size_t, 2> others, size_t gap) {
+    constexpr size_t margin = 16;  // tokens at the seam can be merged differently
+    const auto apart = [&](size_t other) { return other == 0 || hint + gap <= other || other + gap <= hint; };
+    const bool usable = hint > margin && hint + margin < prompt_size && hint >= best_len + gap;
+    return usable && apart(others[0]) && apart(others[1]) ? hint - margin : 0;
+}
+
+}  // namespace
+
 // Two kinds of intermediate checkpoint besides the one at the start of the last message.
 // Fixed end behind growing content (the auto-mode reviewer: rules, action log, then the same question; new actions
 // come before the question): if the prompt deviates from a stashed one only far behind what can be reused, the rest
@@ -202,7 +215,8 @@ Generator::Source Generator::find_source(const std::vector<int32_t>& prompt) con
 // Fork: a long common start with another conversation and separate ways afterwards (Claude Code in another project:
 // same system prompt up to the working directory; a reset conversation). A checkpoint there saves the next new
 // conversation its start, also across a restart (SSD).
-Generator::CheckpointPlan Generator::plan_checkpoints(const std::vector<int32_t>& prompt, size_t best_len) const {
+Generator::CheckpointPlan Generator::plan_checkpoints(const std::vector<int32_t>& prompt, size_t best_len,
+                                                      size_t hint) const {
     size_t lcp = 0, tail = 0;
     auto consider = [&](const std::vector<int32_t>& t) {
         const size_t n = std::min(t.size(), prompt.size());
@@ -220,6 +234,7 @@ Generator::CheckpointPlan Generator::plan_checkpoints(const std::vector<int32_t>
         plan.tail = prompt.size() - tail - margin;
     if (slots_ >= 2 && lcp >= best_len + th.fork_min && lcp > margin) plan.fork = lcp - margin;
     if (plan.tail && plan.fork + th.tail_min > plan.tail) plan.tail = 0;  // same place: the one at the fork stays
+    if (slots_ >= 2) plan.hint = hint_checkpoint(hint, best_len, prompt.size(), {plan.fork, plan.tail}, th.tail_min);
     return plan;
 }
 
@@ -313,13 +328,9 @@ size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
     return 0;
 }
 
-// Start of the last message: the second-to-last <|im_start|> (the last one opens the answer); 0: none
+// Start of the last message before the answer (MessageSeams: the openers of the format); 0: none
 size_t Generator::last_message_start(const std::vector<int32_t>& prompt, size_t from) const {
-    if (im_start_ < 0 || slots_ < 2) return 0;
-    int seen = 0;
-    for (size_t i = prompt.size(); i-- > from;)
-        if (prompt[i] == im_start_ && ++seen == 2) return i;
-    return 0;
+    return slots_ < 2 ? 0 : seams_.last_message_start(prompt, from);
 }
 
 size_t Generator::save_seam(const std::vector<int32_t>& prompt) const {
@@ -333,14 +344,14 @@ size_t Generator::save_seam(const std::vector<int32_t>& prompt) const {
 // Computes the prompt up to `at`, stashes a checkpoint there and returns the new `from`. All of it goes through the
 // prefill, as in a cold run of the whole prompt, so a hit on the checkpoint computes the same bits as that run.
 // The state has no logits: it continues longer prompts only
-size_t Generator::checkpoint_at(const std::vector<int32_t>& prompt, size_t from, size_t at, bool tail,
+size_t Generator::checkpoint_at(const std::vector<int32_t>& prompt, size_t from, size_t at, CkKind kind,
                                 PrefillInfo& info) {
     run_prompt(prompt.data() + from, at - from, false);
     backend_.save_state();
     snap_logits().clear();
     const auto ts = Clock::now();
-    stash_current(true, tail);
-    if (!tail)  // the one before the fixed end moves with every request, it does not go to the SSD
+    stash_current(true, kind == CkKind::tail, kind == CkKind::hint);
+    if (kind == CkKind::fork)  // the ones that move with every request do not go to the SSD
         for (const Stashed& e : stash_)
             if (e.ckpt && e.tokens().size() == at) disk_write(e);
     trim_stash();
@@ -354,22 +365,23 @@ size_t Generator::write_checkpoints(const std::vector<int32_t>& prompt, size_t f
                                     PrefillInfo& info) {
     struct Ck {
         size_t at, min;
-        bool tail;
+        CkKind kind;
     };
     const CheckpointThresholds th = checkpoint_thresholds();
-    std::array<Ck, 3> cks{{{plan.fork, th.fork_min, false},
-                           {last_message_start(prompt, from), th.last_msg_min, false},
-                           {plan.tail, th.tail_min, true}}};
+    std::array<Ck, 4> cks{{{plan.fork, th.fork_min, CkKind::fork},
+                           {last_message_start(prompt, from), th.last_msg_min, CkKind::fork},
+                           {plan.hint, th.tail_min, CkKind::hint},
+                           {plan.tail, th.tail_min, CkKind::tail}}};
     std::sort(cks.begin(), cks.end(), [](const Ck& a, const Ck& b) { return a.at < b.at; });
     for (const Ck& c : cks)
         if (c.at && c.at >= from + c.min) {
-            from = checkpoint_at(prompt, from, c.at, c.tail, info);
-            if (c.tail) info.tail = true;
+            from = checkpoint_at(prompt, from, c.at, c.kind, info);
+            if (c.kind == CkKind::tail) info.tail = true;
         }
     return from;
 }
 
-PrefillInfo Generator::prefill(const std::vector<int32_t>& prompt) {
+PrefillInfo Generator::prefill(const std::vector<int32_t>& prompt, size_t hint) {
     tona::nan::new_epoch();  // a request: every NaN site may report once more
     const auto t0 = Clock::now();
     if ((int64_t)prompt.size() >= max_ctx_)
@@ -378,7 +390,7 @@ PrefillInfo Generator::prefill(const std::vector<int32_t>& prompt) {
     if (pending() && dfl_) backend_.draft(pending(), nullptr, 0), pending() = 0;
     auto secs = [&] { return std::chrono::duration<double>(Clock::now() - t0).count(); };
     Source src = find_source(prompt);
-    const CheckpointPlan plan = plan_checkpoints(prompt, src.len);
+    const CheckpointPlan plan = plan_checkpoints(prompt, src.len, hint);
     PrefillInfo info;
     load_disk_checkpoint(prompt, src, info);
     // Behind a checkpoint the rest stays in the prefill however short it is: a cold run of the whole prompt prefilled

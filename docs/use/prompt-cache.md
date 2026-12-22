@@ -22,6 +22,7 @@ state exist:
 | State | Made by | Last token | Logits stored | Continues |
 |---|---|---|---|---|
 | checkpoint inside a prompt (fork, start of the last message, head of a warm-up, slice boundary of an interrupted warm-up) | `Generator::checkpoint_at`, `prefill_warm` | through the prefill, like in a cold run | no | every longer prompt that starts with it |
+| checkpoint before the first message the next Lookback mask batch changes (`Request::ckpt_msg`) | `Generator::plan_checkpoints`, `checkpoint_at` | through the prefill | no, RAM only | prompts that keep everything before that message; one per conversation, the next hint replaces it; skipped when the RAM budget is short |
 | end of a prompt (every request, second stage of a warm-up) | `Generator::prefill` | through `forward` | yes | longer prompts (not canonical, see below) and exactly this prompt again |
 
 A checkpoint inside a prompt that ended in a forward token would round that one position differently from a cold run;

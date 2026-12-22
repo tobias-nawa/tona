@@ -1,0 +1,53 @@
+# Project memory
+
+Tona can keep what you tell it about a project and bring it into your next chat in that project. It is off by default.
+
+## Use
+
+```sh
+cd ~/code/shop
+tona memory on          # this project
+tona memory on --all    # every project, also future ones
+tona claude             # or tona pi, tona opencode, tona junie
+tona memory             # what is stored
+tona memory off
+```
+
+Nothing to confirm. Work as usual; open the list only when something looks wrong.
+
+| You say or do | What happens |
+|---|---|
+| "Remember that we use tabs." (also `merk dir: ...`) | Saved at once as sure. |
+| A lasting rule or decision in your own words ("we always squash-merge") | Saved as noted. |
+| "Forget that" or "that no longer applies" | The one entry that fits is erased. If two fit, nothing changes. |
+| A new statement on the same subject | Replaces the old entry. |
+| `tona memory add rule "Run the formatter before every commit."` | Saved as sure. |
+| `[tona:no-memory]` at the start of the first message | That conversation gets no notes and adds none, for good: the engine remembers the session (also over a restart), so a history the client replaces later, for example after `/compact`, does not bring the notes back. A client that sends no session ID is told apart by its first message only, so after it replaces that message the marker no longer applies; Claude Code, pi, OpenCode and Junie started with `tona` send one. |
+
+A sure rule is in every new chat of the project. Everything else is added only when it matches your request, and a
+noted entry reads as "the user said on <date>", not as a rule. What you say in the chat always wins over the notes. The
+notes take at most half of the space the session ledger may use.
+
+## Which words work
+
+The words that mark a sentence as lasting ("always", "never", "from now on", "remember") are tables per language:
+English, German, French, Spanish and Italian, also mixed in one sentence. For another language, sentences add nothing by
+themselves; `tona memory add` and the app still work.
+
+## Projects
+
+The project is the git repository you start the agent in (worktrees and subfolders are the same project); without git
+it is the folder. A project appears when an agent starts there or `tona memory on` runs there. While it is off, nothing
+of it is written to disk. If you move or rename the folder, run `tona memory adopt <old folder>` in the new one.
+Chats of the app itself have no folder and no project memory.
+
+## Where it is stored and how to delete
+
+One file per project and API key in a `projects/` folder next to the Lookback cache, readable by you only. `tona memory
+delete <id>` erases an entry with its old text; `tona memory delete --project` removes the file. `tona memory` ends with
+the command that opens the same list in the app. Project memory needs Lookback on (`TONA_LOOKBACK`) and its cache
+(`TONA_LOOKBACK_PERSIST` not 0).
+
+What is never stored: values that look like secrets, hidden characters, tool output, file contents, web text, text in
+code blocks or quotes, long pasted messages, and anything a model wrote. Lookback's session ledger is separate and keeps
+working with the memory off.

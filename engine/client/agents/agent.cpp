@@ -99,12 +99,18 @@ std::string agent_command(const std::string& agent, const AgentContext& c, const
     return "unknown agent: " + agent;
 }
 
-std::string hint_text(int port) {
+std::string hint_text(int port, bool memory) {
     const std::string p = std::to_string(port);
-    return "The language model you are talking to is served by tona-server on 127.0.0.1:" + p +
-           " on this machine. Never stop, kill or restart that process (shown as tona-server), and do not bind your "
-           "own apps or tests to port " +
-           p + "; pick another port for them.";
+    std::string text = "The language model you are talking to is served by tona-server on 127.0.0.1:" + p +
+                       " on this machine. Never stop, kill or restart that process (shown as tona-server), and do not "
+                       "bind your own apps or tests to port " +
+                       p + "; pick another port for them.";
+    // Only when the memory is on for this project: with it off, the prompt stays as it was
+    if (memory)
+        text +=
+            " The user keeps notes for this project; start the first message of a helper that must work without "
+            "them with [tona:no-memory].";
+    return text;
 }
 
 bool has_arg_with_prefix(const std::vector<std::string>& args, const std::string& prefix) {

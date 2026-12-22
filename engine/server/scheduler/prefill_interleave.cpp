@@ -74,7 +74,7 @@ void recover_admit_failure(Generator& gen, const std::vector<int>& busy) {
 
 }  // namespace
 
-PrefillSession Generator::begin_prefill(const std::vector<int32_t>& prompt, const std::vector<int>& busy) {
+PrefillSession Generator::begin_prefill(const std::vector<int32_t>& prompt, const std::vector<int>& busy, size_t hint) {
     tona::nan::new_epoch();
     PrefillSession s;
     s.t0 = Clock::now();
@@ -88,7 +88,7 @@ PrefillSession Generator::begin_prefill(const std::vector<int32_t>& prompt, cons
     s.prompt = prompt;
 
     Source src = find_source(prompt);
-    const CheckpointPlan plan = plan_checkpoints(prompt, src.len);
+    const CheckpointPlan plan = plan_checkpoints(prompt, src.len, hint);
     load_disk_checkpoint(prompt, src, s.info);
     const bool after_ckpt = src.pick == 2 && stash_[src.stash].ckpt;
     const size_t from = restore_source(src, s.info);
@@ -104,11 +104,12 @@ PrefillSession Generator::begin_prefill(const std::vector<int32_t>& prompt, cons
     const CheckpointThresholds th = checkpoint_thresholds();
     struct Ck {
         size_t at, min;
-        bool tail;
+        CkKind kind;
     };
-    std::array<Ck, 3> cks{{{plan.fork, th.fork_min, false},
-                           {last_message_start(prompt, from), th.last_msg_min, false},
-                           {plan.tail, th.tail_min, true}}};
+    std::array<Ck, 4> cks{{{plan.fork, th.fork_min, CkKind::fork},
+                           {last_message_start(prompt, from), th.last_msg_min, CkKind::fork},
+                           {plan.hint, th.tail_min, CkKind::hint},
+                           {plan.tail, th.tail_min, CkKind::tail}}};
     std::sort(cks.begin(), cks.end(), [](const Ck& a, const Ck& b) { return a.at < b.at; });
 
     const bool pf_on = backend_.prefill_chunk() > 0;
@@ -117,7 +118,8 @@ PrefillSession Generator::begin_prefill(const std::vector<int32_t>& prompt, cons
     for (const Ck& c : cks) {
         if (c.at && c.at >= cur + c.min) {
             PrefillSegment seg;
-            seg.from = cur, seg.to = c.at, seg.save_ckpt = true, seg.ckpt_tail = c.tail;
+            seg.from = cur, seg.to = c.at, seg.save_ckpt = true, seg.ckpt_tail = c.kind == CkKind::tail,
+            seg.ckpt_hint = c.kind == CkKind::hint;
             push_segment(s.segs, prompt, seg, pf_min, pf_on);
             cur = c.at;
         }
@@ -164,8 +166,8 @@ void Generator::finish_prefill_segment(PrefillSession& s) {
         backend_.save_state();
         snap_logits().clear();
         const auto ts = Clock::now();
-        stash_current(true, seg.ckpt_tail);
-        if (!seg.ckpt_tail) {
+        stash_current(true, seg.ckpt_tail, seg.ckpt_hint);
+        if (!seg.ckpt_tail && !seg.ckpt_hint) {
             for (const Stashed& e : stash_)
                 if (e.ckpt && e.tokens().size() == seg.to) disk_write(e);
         }
@@ -333,7 +335,7 @@ void Engine::admit_interleaved_prefills() {
         }
         const std::vector<int> busy = busy_slots();
         try {
-            PrefillSession sess = gen_.begin_prefill(jp->prompt, busy);
+            PrefillSession sess = gen_.begin_prefill(jp->prompt, busy, jp->ckpt_at);
             jp->live_t0 = tona::progress::now();
             tona::progress::prefill(0, 0);
             jp->live_state = 1;

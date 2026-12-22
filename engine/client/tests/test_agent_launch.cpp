@@ -18,6 +18,7 @@
 #include "base/io/httplib_include.h"
 #include "client/agents/agent_launch.h"
 #include "client/tests/client_testkit.h"
+#include "client/tests/launch_headers.h"
 
 using namespace tona::client;
 using namespace tona::test;
@@ -223,7 +224,7 @@ void test_claude_in_a_folder_with_spaces() {
     EXPECT(rig.file_of("claude", "pwd") == rig.project.string());
     EXPECT(rig.env_of("claude", "ANTHROPIC_BASE_URL") == "http://127.0.0.1:8676");
     EXPECT(rig.env_of("claude", "ANTHROPIC_AUTH_TOKEN") == "secretkey");  // the newline of the key file is gone
-    EXPECT(rig.env_of("claude", "ANTHROPIC_CUSTOM_HEADERS") == "X-Tona-Project: my project");
+    EXPECT(project_headers_ok(rig.env_of("claude", "ANTHROPIC_CUSTOM_HEADERS"), "X-Tona-Project: my project"));
     EXPECT(rig.env_of("claude", "CLAUDE_CODE_MAX_CONTEXT_TOKENS") == "262144");
     EXPECT(rig.control.starts == 0 && rig.question.empty());
     EXPECT(fs::exists(rig.repo / "work/tona/agent-hint.md"));
@@ -235,7 +236,7 @@ void test_no_folder_runs_in_the_current_directory() {
     fs::current_path(rig.project);
     EXPECT(rig.run({"claude", "-r"}) == 0);
     EXPECT(rig.file_of("claude", "cwd") == rig.project.string());
-    EXPECT(rig.env_of("claude", "ANTHROPIC_CUSTOM_HEADERS") == "X-Tona-Project: my project");
+    EXPECT(project_headers_ok(rig.env_of("claude", "ANTHROPIC_CUSTOM_HEADERS"), "X-Tona-Project: my project"));
     EXPECT(rig.args_of("claude").back() == "-r");  // not a folder: an option of the agent
     EXPECT(rig.run({"claude", "no-such-folder", "-p"}) == 0);
     EXPECT(rig.args_of("claude")[rig.args_of("claude").size() - 2] == "no-such-folder");  // goes to the agent as it is
@@ -443,7 +444,7 @@ void test_key_none_and_project_sanitization() {
     fs::create_directories(bad_proj);
     EXPECT(rig.run({"claude", bad_proj.string()}) == 0);
     const std::string hdr = rig.env_of("claude", "ANTHROPIC_CUSTOM_HEADERS");
-    EXPECT(!hdr.contains('\r') && !hdr.contains('\n') && hdr == "X-Tona-Project: projX-Injected: yes");
+    EXPECT(!hdr.contains('\r') && project_headers_ok(hdr, "X-Tona-Project: projX-Injected: yes"));
 #endif
 }
 

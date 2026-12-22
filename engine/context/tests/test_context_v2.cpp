@@ -216,6 +216,7 @@ void test_tool_pair_integrity_prefix_stability_and_summary_store() {
     p.trigger = 0.50;
     p.summary_frac = 0.30;
     p.tail_frac = 0.25;
+    p.mask_tools = false;  // this test covers the compaction path; masks would bring the prompt below the trigger first
 
     const Snapshot snap0 = store.observe(msgs, count);
     CHECK(store.sessions() == 1);

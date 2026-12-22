@@ -45,8 +45,9 @@ struct Job {
     // role main / subagent / auxiliary (the auto-mode reviewer) / warm (max_tokens 0); priority: auxiliary before main
     // before subagent before warm
     std::string project, session, agent, role = "main";
-    bool warm = false;  // warm-up: computes the prompt and stores checkpoints, generates nothing
-    bool idle = false;  // background Lookback job: lowest priority, runs only when idle
+    size_t ckpt_at = 0;  // token position of Request::ckpt_msg in prompt (0: none)
+    bool warm = false;   // warm-up: computes the prompt and stores checkpoints, generates nothing
+    bool idle = false;   // background Lookback job: lowest priority, runs only when idle
     int prio() const { return idle ? 4 : warm ? 3 : role == "auxiliary" ? 0 : role == "subagent" ? 2 : 1; }
     // Warm-up result: prompt tokens the stored state covers now (all of them unless a real request interrupted it)
     size_t warm_done = 0;

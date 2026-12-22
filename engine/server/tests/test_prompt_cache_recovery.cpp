@@ -420,6 +420,50 @@ void test_image_digest_disk(const fs::path& base, const tona::ModelBase& model, 
 
 }  // namespace
 
+// Lookback hint: the prompt cache keeps a checkpoint just before the first message the next mask batch changes, so a
+// request that diverges there continues from it. A newer hint of the session replaces the older one.
+void test_hint_checkpoint(const tona::ModelBase& model, const tona::Tokenizer& tok,
+                          const tona::server::ChatFormat& chat) {
+    const EnvGuard g_res("TONA_TEST_STASH_RESERVE_GB", "0");
+    const EnvGuard g_ram("TONA_PROMPT_RAM_GB", "1");
+    const EnvGuard g_disk("TONA_PROMPT_CACHE", nullptr);
+    RecoveryBackend be(tona::test::lc::VOCAB, 8192);
+    Generator gen(model, be, nullptr, tok, chat);
+    const auto p = make_prompt(3000, 1);
+    const PrefillInfo first = gen.prefill(p, 1500);
+    EXPECT(first.ckpt == 1500 - 16);
+    EXPECT(!first.tail);
+    auto changed = std::vector<int32_t>(p.begin(), p.begin() + 1500 - 16);
+    for (const int32_t t : make_prompt(1600, 12)) changed.push_back(t);
+    const PrefillInfo second = gen.prefill(changed, 2000);
+    EXPECT(second.reused == 1500 - 16);
+    const int before = gen.stashed();
+    const PrefillInfo third = gen.prefill(changed, 0);
+    EXPECT(third.reused == changed.size());
+    EXPECT(gen.stashed() == before);
+    const PrefillInfo none = gen.prefill(make_prompt(3000, 20), 3500);  // no hint inside a prompt of this size
+    EXPECT(none.ckpt == 0);
+}
+
+// A Lookback summary job (idle time, one slot) interrupts the live conversation, which is stashed. At its end the
+// engine drops its state: it is not stashed again when the next request arrives, where it would take RAM from the
+// conversations.
+void test_idle_job_leaves_no_stash(const tona::ModelBase& model, const tona::Tokenizer& tok,
+                                   const tona::server::ChatFormat& chat) {
+    const EnvGuard g_res("TONA_TEST_STASH_RESERVE_GB", "0");
+    const EnvGuard g_ram("TONA_PROMPT_RAM_GB", "1");
+    const EnvGuard g_disk("TONA_PROMPT_CACHE", nullptr);
+    RecoveryBackend be(tona::test::lc::VOCAB, 8192);
+    Generator gen(model, be, nullptr, tok, chat);
+    const auto conversation = make_prompt(3000, 1);
+    gen.prefill(conversation);
+    gen.prefill(make_prompt(2500, 7));  // the summary prompt
+    EXPECT(gen.stashed() == 1);
+    gen.discard_running();  // Engine::finish of an idle job
+    EXPECT(gen.prefill(conversation).reused == conversation.size());
+    EXPECT(gen.stashed() == 1);
+}
+
 int main() {
     return tona::test::run("test_prompt_cache_recovery", [] {
         const tona::test::TempDir tmp("prompt-cache-recovery");
@@ -436,5 +480,7 @@ int main() {
         test_image_digest_slot(*model, tok, chat);
         test_image_digest_parked(*model, tok, chat);
         test_image_digest_disk(tmp.path(), *model, tok, chat);
+        test_hint_checkpoint(*model, tok, chat);
+        test_idle_job_leaves_no_stash(*model, tok, chat);
     });
 }

@@ -17,6 +17,12 @@ namespace tona::context {
 std::vector<Message> summary_request(const std::vector<Message>& section, const std::string& ledger_listing,
                                      size_t transcript_chars, const std::string& previous = "");
 
+// Splits a section into runs of whole messages of about `chunk_tokens` tokens (a message above that is a run of its
+// own), as [first, last) message ranges. `chunk_tokens` 0 gives the whole section as one run. Every run is summarized
+// by its own short request, so that a pause too short for the whole section still finishes some of it.
+std::vector<std::pair<size_t, size_t>> section_chunks(const std::vector<Message>& section, size_t chunk_tokens,
+                                                      const TokenCounter& count);
+
 // Files edited and read, commands run, and error lines extracted deterministically from tool calls and results.
 std::string artifact_trail(const std::vector<Message>& section);
 

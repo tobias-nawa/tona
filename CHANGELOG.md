@@ -30,6 +30,10 @@ under `research/`, the code of the engine, and measured speeds.
 
 ## [Unreleased]
 
+### Added
+
+- Project memory (off by default): `tona memory on` keeps your lasting rules and decisions of a project and brings them into new chats of that project; `tona memory` lists, adds, deletes and switches it, and `[tona:no-memory]` starts a clean helper chat.
+
 ## [1.0.0-rc.8] - 2026-12-22
 
 Eighth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.8`). It contains everything listed under

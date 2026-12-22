@@ -245,9 +245,13 @@ bool exceeds_json_content_length(const ServerContext& ctx, const httplib::Reques
 
 // Only POST routes read a request body (through the bounded content reader or the audio multipart parser). A framed
 // body on any other method would be buffered by the HTTP layer up to its global payload limit, which the audio route
-// raises to the upload size, before a handler runs.
+// raises to the upload size, before a handler runs. The project memory routes take a small JSON body on PUT and PATCH
+// (never on DELETE); exceeds_json_content_length bounds it like the other JSON routes.
 bool has_unexpected_body(const httplib::Request& req) {
     if (req.method == "POST") return false;
+    const bool memory_write =
+        (req.method == "PUT" || req.method == "PATCH") && req.path.rfind("/tona/v1/memory/", 0) == 0;
+    if (memory_write && !req.has_header("Transfer-Encoding")) return false;
     if (req.has_header("Transfer-Encoding")) return true;
     if (!req.has_header("Content-Length")) return false;
     const std::string raw = req.get_header_value("Content-Length");

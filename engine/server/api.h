@@ -32,6 +32,9 @@ inline constexpr int kMaxTokensUnset = std::numeric_limits<int>::max();
 struct Request {
     // 8-byte aligned fields first to avoid excessive padding (clang-analyzer-optin.performance.Padding)
     uint64_t seed = 0;  // 0: random
+    // Lookback: index in msgs of the first message the next mask batch would change (0: none); the prompt cache keeps
+    // a checkpoint just before it (Generator::plan_checkpoints)
+    size_t ckpt_msg = 0;
     json tools = json::array();
     // OpenAI response_format (text, json_object, json_schema): compiled at parse time so invalid schemas return 400
     std::shared_ptr<const schema::CompiledSchema> response_schema;
