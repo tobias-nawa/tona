@@ -71,7 +71,7 @@ Technical details live in [how-it-works.md](../how-it-works.md#how-the-engine-co
 - Desktop memory protection: keeps a VRAM reserve for the desktop (default 1,024 MB on HIP, adjusted dynamically by `AdaptiveVramReserve` on HIP and CUDA; [environment.md](environment.md#backend)) and parks idle KV slots under sustained desktop VRAM pressure. On Apple Metal, the arena governor (`TONA_METAL_ARENA_GOVERN`, on by default) releases and reloads unified-memory blocks under macOS memory pressure. On AMD HIP, opt-in elastic slot release (`TONA_VRAM_GOVERNOR=1`, off by default) returns expert-slot VRAM while running; full chunked eviction across the core slot pool remains experimental ([vram-giveback.md](../architecture/vram-giveback.md)).
 - `TONA_FREE_CUS` leaves compute units to the desktop at a cost in speed; `TONA_CLOCK_HOLD` keeps the GPU clock up between
   requests; both off by default.
-- The unit limits memory (`MemoryMax`, no swap) and restarts a failed server at most three times in ten minutes.
+- The unit limits memory (`MemoryMax`, no swap) and restarts a failed server at most three times in ten minutes. On macOS and Windows `tona start --foreground` restarts a crashed server by the same rule, without the memory cap ([server-restart.md](../architecture/server-restart.md)).
 - The measurement queue waits while a monitor is on and stops a GPU job within one second when the user returns
   ([shared-machine.md](../contribute/shared-machine.md)).
 

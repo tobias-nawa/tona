@@ -57,8 +57,9 @@ void drain(Job& j, const std::function<bool(const std::string&)>& on_piece, cons
 // cancelled; the prefill still runs to the end and leaves its checkpoint behind.
 bool wait_started(Job& j, const std::function<bool()>& ping);
 
-// Installs SIGINT/SIGTERM (POSIX self-pipe) or SetConsoleCtrlHandler (Windows) and invokes on_stop() from a watcher
-// thread so HTTP shutdown and RAII teardown run cleanly without blocking inside a signal handler.
+// Installs SIGINT/SIGTERM (POSIX self-pipe) or SetConsoleCtrlHandler and the stop event of the supervisor (Windows) and
+// invokes on_stop() from a watcher thread so HTTP shutdown and RAII teardown run cleanly without blocking inside a
+// signal handler.
 class SignalStopGuard {
 public:
     explicit SignalStopGuard(std::function<void()> on_stop);

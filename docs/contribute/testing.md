@@ -311,8 +311,10 @@ and a stash round trip on two slots, give bit-identical rows. `just test` and CI
 
 **End to end without a GPU.** `tools/e2e_cpu.py` builds `tona` and `tona-server` with a throw-away signing key
 (`-DTONA_E2E_PUBLIC_KEY`) and a catalog that holds the mini Ornith model (`-DTONA_E2E_MODELS`), signs a release with that
-key (version `0.0.1-rc.1`, a prerelease), serves it and the model on 127.0.0.1 and runs `tona setup --backend cpu --yes --release`, `tona start
---foreground`, one chat request, the stop and `tona uninstall --yes --models`. CMake refuses both options together with
+key (version `0.0.1-rc.1`, a prerelease), serves it and the model on 127.0.0.1 and runs `tona setup --backend cpu --yes --release`, `tona start`, one chat request, a kill of the server (it must come
+back under the same supervisor, 30 s later, and answer), `tona stop` (graceful: the log ends with `Stopped:`, nothing
+starts again) and `tona uninstall --yes --models`. `--crash-loop` kills the server twice more and expects the supervisor
+to give up with the reason in `tona status` ([server-restart.md](../architecture/server-restart.md)). CMake refuses both options together with
 `TONA_RELEASE`, so no release trusts the key (`tools/tests/test_e2e_guard.py`); the unit tests check that an ordinary
 build trusts only the two keys of `engine/update/keys.h`. CI runs it as `e2e-cpu` (Linux), in `engine-macos` and in
 `engine-windows`. The server answers like GitHub releases: files only under `/download/v<version>/` behind a redirect,

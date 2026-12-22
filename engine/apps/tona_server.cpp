@@ -416,6 +416,9 @@ static int run(int argc, char** argv) {
         http.join();
     }
     tona::server::shutdown_server(ctx);
+    // The last line of a stop that ran its teardown; a server that was ended at once never writes it
+    // (tools/e2e_lifecycle.py)
+    fprintf(stderr, "Stopped: the server finished its shutdown\n");
     return rc;
 }
 

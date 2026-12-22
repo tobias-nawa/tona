@@ -23,6 +23,7 @@
 #include <utility>
 
 #include "base/env.h"
+#include "base/stop_event.h"
 
 namespace tona::server {
 
@@ -224,8 +225,14 @@ SignalStopGuard::SignalStopGuard(std::function<void()> on_stop) : on_stop_(std::
     if (!event_) return;
     g_stop_event.store(static_cast<HANDLE>(event_), std::memory_order_release);
     SetConsoleCtrlHandler(on_win_ctrl, TRUE);
-    watcher_ = std::thread([this] {
-        WaitForSingleObject(static_cast<HANDLE>(event_), INFINITE);
+    // The supervisor of `tona start --foreground` asks for a stop with a named event (base/stop_event.h): the server
+    // has no console to send a console event to
+    HANDLE asked = base::open_stop_event_from_env();
+    watcher_ = std::thread([this, asked] {
+        HANDLE handles[2] = {static_cast<HANDLE>(event_), asked};
+        const DWORD woke = WaitForMultipleObjects(asked ? 2 : 1, handles, FALSE, INFINITE);
+        if (woke == WAIT_OBJECT_0 + 1) g_win_signaled.store(true, std::memory_order_release);
+        if (asked) CloseHandle(asked);
         if (g_win_signaled.load(std::memory_order_acquire) && on_stop_) on_stop_();
     });
 #else

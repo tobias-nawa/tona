@@ -89,6 +89,11 @@ PidState server_pid_state(const Env& env, std::chrono::milliseconds max_age) {
                                                                                                  : PidState::Gone;
 }
 
+bool server_restarting(const Env& env) {
+    std::error_code ec;
+    return env.background() && fs::exists(env.server_restarting(), ec);
+}
+
 bool server_ended_without_stop(const Env& env) {
     return env.background() && server_pid_state(env, kStartWatchWait) == PidState::Gone;
 }
@@ -98,8 +103,13 @@ bool is_our_process_name(const std::string& name) {
 }
 
 int start_background(const Env& env, std::ostream& out) {
-    if (live_pid(env)) return out << "already running\n", 0;
     std::error_code ec;
+    if (const uint32_t running = live_pid(env)) {
+        if (!server_restarting(env)) return out << "already running\n", 0;
+        // The supervisor waits to start a crashed server again: this start is the start it would make
+        (void)install::terminate_process(running, kStopWaitMs);
+        fs::remove(env.server_restarting(), ec);
+    }
     fs::create_directories(env.state_dir, ec);
     fs::remove(env.server_pid(), ec);  // a pid left over from before a reboot
     const uint32_t pid = install::spawn_detached({env.launcher(), "start", "--foreground"},

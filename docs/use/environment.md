@@ -41,7 +41,7 @@ of a 48-minute stash hang ([measurement](../../research/measurements/2026-11-01-
 **Copy time limits (`engine/base/stall.h`, `engine/backends/hip/platform/guarded_copy.cpp`).** Stash and restore copies run through pinned bounce
 buffers (4 x 16 MB); the engine thread waits at most `2 s + chunk / 250 MB/s` per chunk. On a stall the stash gives its
 memory back and waits up to 60 s (`STALL_GRACE_S`); if the copy ends, the stash is dropped (restore: the prompt is computed
-anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, and `Restart=on-failure` restarts it.
+anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, and `Restart=on-failure` (macOS and Windows: the supervisor of `tona start --foreground`) restarts it.
 
 ## gpu (megakernel)
 
@@ -293,6 +293,7 @@ Read by `tona` (`engine/update/config.cpp`); see [update.md](update.md).
 |---|---|---|---|
 | `TONA_UPDATE_BASE` | text | `https://github.com/tobias-nawa/tona/releases` | Source of manifests and assets: `https://...` or `http://127.0.0.1:<port>/...` (tests), no trailing slash or query; anything else disables the updater and says why. |
 | `TONA_INSTALL_DIR` | text | `$XDG_DATA_HOME/tona`, else `~/.local/share/tona` | Install root; also the test whether `tona` runs from a release installation (updates are offered only from `<root>/versions/`). |
+| `TONA_STOP_EVENT` | text | unset | Windows only, set by `tona start --foreground`: the name of the event (`Local\TonaStop-<pid>`) that asks the server to stop as SIGTERM does on Linux. Another name is ignored. |
 
 ## the `tona` command
 

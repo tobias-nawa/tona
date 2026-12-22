@@ -29,6 +29,7 @@ set(TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/views/text.cpp ${CMAKE_CURRENT
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_pi.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_server.cpp
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_launch.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_folder.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/service_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/foreground.cpp ${CMAKE_CURRENT_LIST_DIR}/background.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/supervisor.cpp ${CMAKE_CURRENT_LIST_DIR}/supervisor_run.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/update_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/update_notice.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/licence_app.cpp
@@ -75,6 +76,7 @@ tona_unit_test(manage_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_manage_cm
 tona_unit_test(manage_paths SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_manage_paths.cpp LIBS tona_client)
 # The server that test_background starts is a program of ours (tests/fake_server.cpp), copied as tona-server
 add_executable(fake_server ${CMAKE_CURRENT_LIST_DIR}/tests/fake_server.cpp)
+tona_unit_test(supervisor SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_supervisor.cpp LIBS tona_client)
 tona_unit_test(background SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_background.cpp LIBS tona_client ARGS
     $<TARGET_FILE:fake_server>)
 add_dependencies(test_background fake_server)
