@@ -1,8 +1,10 @@
-# CUDA KV split: plan (not yet measured)
+# CUDA KV cache: int8 rows and the split (plan, not yet measured)
 
-Status: kernels and plans are written and compile for `sm_89` and `sm_120`; nothing ran on a card. Run
-`scripts/cuda-kv-split-check.sh full`, then replace this plan block with the results, the `tools/hw_report.py` and
-`tools/quiet_check.py` output before and after, and add the rows to [BENCHMARKS.md](../../BENCHMARKS.md).
+Status: kernels, plans and tests are written. The split and plan code builds with nvcc 13.5.37 (the version pinned in
+`scripts/ci-linux-cuda-toolchain.sh`) for `sm_80`, `sm_86`, `sm_89` and `sm_120` without warnings; the int8 code passes the
+clang CUDA front end for `sm_89`. Nothing ran on a card. Run `scripts/cuda-kv-split-check.sh full`, then replace this plan
+block with the results, the `tools/hw_report.py` and `tools/quiet_check.py` output before and after, and add the rows to
+[BENCHMARKS.md](../../BENCHMARKS.md).
 
 ## Question
 
@@ -18,27 +20,51 @@ no slowdown where the whole cache fits?
 | Plan | charges `max_ctx * row` of every sequence to VRAM; no fit, no start | split always, policy 128,000 cells and 13.5% of free VRAM |
 | Ornith at 262,144 cells | 5.4 GB of F16 KV on 16 GB takes the room of expert slots; fails on 8 to 12 GB | works on 8 GB |
 
-## Design numbers (Ornith, 10 attention layers plus the MTP layer, 262,144 cells, cells in VRAM by the 13.5% rule)
+## Design numbers (Ornith, 10 attention layers plus the MTP layer, 262,144 cells, split forced)
 
-| Free VRAM (GB) | HIP int8 | CUDA F16 |
+Cells of every attention layer that stay in VRAM, from the planner (`plan_offload_vram_split` with the Ornith weight sizes of
+`test_cuda_kv_plan`; card size less 200 MiB; policy 128,000 cells and 13.5% of the free VRAM). The MTP cache stays F16.
+
+| Card (GB) | F16 rows (2,048 B per layer) | int8 rows (1,152 B per layer) |
 |---|---|---|
-| 8 | 54,784 | 19,200 |
-| 12 | 101,632 | 45,568 |
-| 15 | 128,000 | 65,536 |
-| 22 | 128,000 | 111,616 |
-| 30 | 128,000 | 128,000 |
+| 8 | 49,920 | 88,576 |
+| 10 | 64,000 | 113,920 |
+| 12 | 78,080 | 128,000 |
+| 16 | 106,496 | 128,000 |
+| 24 | 128,000 | 128,000 |
 
-F16 rows need 1.78 times the VRAM for the same cells and move 1.78 times the bytes per cold cell. Decision: the split
-first, in F16 (bit-exact, no quality gate, gives the usable context on every card). int8 rows second, as a separate PR with
-the quality gate of rule 3 (`tona-check` NLL, symmetric language set), because they change the numbers and touch every
-attention kernel. Mode `TONA_KV_SPLIT=auto` (default) splits only when the whole cache does not fit, so contexts that fit
-run the old path; `=1` applies the policy at every context (frees VRAM for expert slots); `=0` never splits.
+Cold cells per token: 48K cold cells read 1.0 GB in F16 and 0.55 GB in int8 (1.78 times less on the link and in pinned RAM).
+With `auto` (default) a cache that fits whole is not split; the format applies to it as well.
+
+## Decision rules (written before any run)
+
+Default format is int8 for the three models if every rule below holds; a model that fails R1 or R2 keeps F16 by its own
+default in its backend (`kv_options_from_env(dev, false)`), the others stay int8.
+
+- **R1 quality** (`tona-width-nll`, A = F16 cache, B = int8 cache, 10,000 teacher-forced tokens each of code, English and
+  German, `scripts/nll-compare.py`, rule of `docs/backends/README.md#checks` item 2 on the mean of -log p of B minus A, per
+  text): upper end of the 95% interval below 0.01 nats passes; mean below 0.01 with the upper end above is undecided, then
+  `scripts/bench-effort.py medium` once on both formats and the model passes if the score is within the 1 to 2 of 46 that
+  the reference varies; a mean at or above 0.01 fails. All three texts must pass. KL and top-1 are reported. The German set is
+  the 10 pages of the handbook fixtures (about 9,000 tokens), so its interval is wider.
+- **R1b correctness** (`tona-check` against the CPU reference, 32 steps): the F16 cache must be at its recorded deviation; the
+  int8 cache is judged by R1, not by the tolerance of the F16 check, because the CPU reference keeps K and V in F16.
+- **R2 speed** (decode, `scripts/ab.py --workload ctx`, 12 rounds at most, alternating): at 2K and 16K (cache whole in VRAM)
+  int8 is within 2% of F16 or faster; the dequantize on load must not cost more than 2% (stability allowance). At 64K
+  (split at 16K cells) int8 is faster than F16, expectation 1.3 to 1.78 times the cold-read time saved; if it is not faster
+  the cold read is not the limit and F16 stays for the split case.
+- **R3 split cost**: unchanged rule of the table below, with the int8 row sizes.
+- **R4 always against auto** at 65,536 with int8: decide the default of `TONA_KV_SPLIT` by decode; `auto` stays unless
+  `always` wins by 3% or more at 2K and 16K.
+- A model that passes R1 but is slower than F16 by more than 2% at 2K or 16K gets int8 for the split case only (format chosen
+  per plan: F16 when the whole cache fits); that variant is a separate change and its own measurement.
 
 ## Steps, expectation, criteria
 
 | Step | Size | Expectation | Pass | Drop |
 |---|---|---|---|---|
 | Kernel identity (`test_cuda_kv_split`, `_q4`) | split at 37, 1000, 1024, 4093 cells; decode, prefill, write | bit-equal | all equal | any difference |
+| int8 kernels (`test_cuda_kv_int8`, `_state`) | the same split points; all read paths, both write kernels, snapshot, restore, copy, other format refused | halves paths equal the F16 cache of the oracle values bit for bit, float paths within 2e-3, split equals whole bit for bit, write kernels equal the oracle rows | all equal | any difference |
 | Golden identity, split forced at 2K and 16K cells against whole | Coder, base and reuse cases | byte-equal | equal | any difference |
 | Fitting context, auto against off | 32K, 12 rounds at most | no change | equal within the margin of `ab.py` | slower than the margin |
 | Cold cost | 64K context, 16K cells hot, 48K cold | cold read per token = cold cells x row / link rate: Ornith 48K x 20,480 B (10 layers) = 1.0 GB, about 50 ms at 20 GB/s (PCIe 4.0 x16), about 3 times that on PCIe 3.0 x8 | measured within 1.5 times the estimate | more than 2 times: stage tiles with `cp.async`, then re-measure |
@@ -46,8 +72,8 @@ run the old path; `=1` applies the policy at every context (frees VRAM for exper
 | RSS after load | forced split | grows by the cold bytes (cudaHostAlloc commits pages) | within 5% of `kv_cold_bytes` | counts against the RAM budget as is |
 
 Cards and host: one 16 GB card of Ada or Blackwell class (`sm_89` or `sm_120`) is the case that matters; a 24 GB card is
-needed only for always against auto. At least 64 GB of host RAM for `full`. Expected run time: `quick` about 15 minutes
-(build included), `full` about 2 hours. Windows (WDDM) limits of mapped pinned memory are not covered: run `quick` there.
+needed only for always against auto. At least 64 GB of host RAM for `full`. Expected run time (estimate, not measured): `quick`
+about 30 minutes (build included), `full` about 4 hours with the three models. Windows (WDDM) limits of mapped pinned memory are not covered: run `quick` there.
 
 ## Prior art
 

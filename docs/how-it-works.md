@@ -134,7 +134,9 @@ Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`,
   context +52% (Ornith after 16K) to +187% (after 128K), Bolt +22% after 64K. Up to 1M positions run with `TONA_SEQS=1`
   (Coder: decode 56.5, prefill 1,073 tok/s at 1M); retrieval of the latest of several revisions of a fact is 51% at 64K and
   39% at 1M, a model limit that YaRN (off) and a larger indexer top-k do not fix. The layer-by-layer prefill stages the KV
-  of the running layer in borrowed slots (`TONA_KV_STAGE`).
+  of the running layer in borrowed slots (`TONA_KV_STAGE`). CUDA holds the same int8 rows for Ornith, Bolt and the Coder
+  and keeps the first cells in VRAM only when the whole cache does not fit ([CUDA](backends/cuda.md#kv-split-ornith-bolt-coder));
+  `kv_fast_ctx` in `/v1/models` is the number of positions that decode reads at full speed.
 - **Desktop on the same GPU:** at most 32 KB LDS per block (55 KB hung). `TONA_FREE_CUS` frees compute units: 4 CUs give a
   98% canary frame rate at decode -4.4%, prefill -6.0%.
 - **int8 rounding:** with and without speculation the output is equal in float, in int8 not always bit-identical.

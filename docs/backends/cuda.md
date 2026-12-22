@@ -75,16 +75,24 @@ Measurements: `research/measurements/2026-11-30-cuda-expert-cache-4090.md`.
 
 ## KV split (Ornith, Bolt, Coder)
 
-When the whole F16 KV cache does not fit next to the weights, the first cells of every attention layer stay in VRAM and
-the rest sit in mapped pinned RAM, which the kernels read in place over PCIe (`kernels/kv_split.h`, plan in `kv_plan.h`).
-The context is no longer cut by VRAM; free RAM limits it (the pinned bytes are counted before the experts are pinned).
-Contexts that fit run the unsplit path. Positions below the split are as fast as before; beyond it, decode pays the link
-rate for the cold cells. Inkling, Ministral 3 and Bienenelfe have no split.
+The cache holds int8 rows, the row of HIP (`engine/models/kv_int8.h`): K and V of every head as int8 with one F32 scale
+per 32 values, 1,152 bytes per layer for Ornith and the Coder, 576 for Bolt (F16 needs 2,048 and 1,024). The attention
+kernels dequantize on the load; the write kernels quantize with the same functions as the CPU oracle. The rows of the MTP
+caches stay F16.
+
+When the whole cache does not fit next to the weights, the first cells of every attention layer stay in VRAM and the rest
+sit in mapped pinned RAM, which the kernels read in place over PCIe (`kernels/kv_split.h`, plan in `kv_plan.h`). The cold
+cells hold the same rows, so int8 also cuts the link traffic by 1.78. The context is no longer cut by VRAM; free RAM limits
+it (the pinned bytes are counted before the experts are pinned). Contexts that fit run unsplit. Positions below the split
+are as fast as before; beyond it, decode pays the link rate for the cold cells. `/status` and `/v1/models` report the
+cells that stay in VRAM as `kv_fast_ctx` next to `n_ctx`. A stored conversation of the other row format is refused (the
+prompt-cache fingerprint contains the row size). Inkling, Ministral 3 and Bienenelfe have no split.
 
 | Variable | Default | Effect |
 |---|---|---|
 | `TONA_KV_SPLIT` | `auto` | `0` never splits, `1` splits by the HIP policy at every context, `auto` splits only when the cache does not fit |
 | `TONA_KV_VRAM_GB` | off | VRAM for the cache in GB (sets the split point; for tests) |
+| `TONA_KV_FORMAT` | `int8` | `f16` keeps F16 K and V tensors (bit-exact with the CPU F16 path, 1.78 times the bytes) |
 
 Plan and numbers: `research/measurements/2026-12-22-cuda-kv-split.md`; check: `scripts/cuda-kv-split-check.sh`.
 
