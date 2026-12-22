@@ -105,6 +105,14 @@ set_target_properties(test_qsa_gather PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAK
 add_test(NAME qsa_gather COMMAND test_qsa_gather)
 set_tests_properties(qsa_gather PROPERTIES LABELS gpu)
 
+add_executable(test_ple_ahead ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ple_ahead.mm)
+target_include_directories(test_ple_ahead PRIVATE ${PROJECT_SOURCE_DIR})
+target_compile_options(test_ple_ahead PRIVATE -fobjc-arc)
+target_link_libraries(test_ple_ahead PRIVATE tona_backend_metal "-framework Metal" "-framework Foundation")
+set_target_properties(test_ple_ahead PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME ple_ahead COMMAND test_ple_ahead)
+set_tests_properties(ple_ahead PROPERTIES LABELS gpu)
+
 add_executable(test_inkling2_metal ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_inkling2_metal.cpp)
 target_include_directories(test_inkling2_metal PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(test_inkling2_metal PRIVATE tona_cpu tona_backends)

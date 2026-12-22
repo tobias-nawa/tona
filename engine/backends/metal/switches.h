@@ -66,6 +66,9 @@ inline bool kv_fp16_from_env() { return env::integer("TONA_METAL_KV_FP16", 1) !=
 // (research/measurements/2026-12-22-mac-qwen4-64k-prefill-stall.md). TONA_METAL_QSA_GATHER=0 is the way back to
 // attend_t.
 inline bool qsa_gather_from_env() { return env::integer("TONA_METAL_QSA_GATHER", 1) != 0; }
+// TONA_METAL_PLE_AHEAD=0: copy a prefill chunk's n-gram rows when the chunk starts instead of on a host thread during
+// the chunk before (models/qwen4exp/ple_ahead.h); the same bytes either way
+inline bool ple_ahead_from_env() { return env::integer("TONA_METAL_PLE_AHEAD", 1) != 0; }
 // TONA_METAL_FAST_ROLLBACK=0: copy recurrent live<->backup buffers with blit encoders instead of split-buffer
 // read/write + pointer swap (for 100% bit-exact A/B)
 inline bool fast_rollback_from_env() { return env::integer("TONA_METAL_FAST_ROLLBACK", 1) != 0; }

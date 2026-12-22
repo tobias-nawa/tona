@@ -272,7 +272,8 @@ void Runner::prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<floa
     const Arena::PassScope arena_pass(arena_);
     std::vector<int32_t> history(s.tokens);
     history.insert(history.end(), tok, tok + nb);
-    const PassIn in{tok, nb, s.pos, &history, Buf{}, true, nll != nullptr};
+    PassIn in{tok, nb, s.pos, &history, Buf{}, true, nll != nullptr};
+    in.next = tok + nb, in.next_nb = (int)std::min<int64_t>(chunk_, total - (int64_t)at - nb);  // tok runs to the end
     // The target's h before the chunk for its first MTP entry, before the chunk overwrites the residual
     std::vector<float> h0;
     bool stale = false;
@@ -325,6 +326,11 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
     Slot& s = cur();
     ensure_slot_kv(s, s.pos + n);
     chunk_index_ = 0;
+    // The copy of the next chunk's rows ends with the prefill, on an exception too: nothing writes the spare after
+    struct StopAhead {
+        Pass& p;
+        ~StopAhead() { p.stop_ple_ahead(); }
+    } stop_ahead{pass_};
     for (int at = 0; at < n; at += chunk_, chunk_index_++) {
         if (aborted()) throw backend::PrefillAborted();  // at a chunk boundary the slot is consistent as it is
         prefill_chunk(s, tok + at, std::min(chunk_, n - at), nll, at, n);

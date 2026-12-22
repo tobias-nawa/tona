@@ -97,10 +97,61 @@ above the memory bound. Next step: a kernel over each token's own cells (`attend
 Layer starts, unchecked estimate: about 2.4 GFLOP per token in the projections of the 40 layers, 1.0 to 1.2 s per
 chunk at 4 to 5 TFLOPS; measured 2.58 s.
 
+### 4. attend_g and the 64K prompt in the server (FP16 K/V, MTP Q8_0)
+
+68,301 prompt tokens, 1 output token, one request per server, attend_t (`TONA_METAL_QSA_GATHER=0`) and attend_g
+interleaved on one binary, `TONA_METAL_CB_LOG=2`. AC power, battery 38 to 51%, no thermal warning; experts 0.71 to
+1.59 s per chunk in every run (no slow phase). Quiet check before: load 4.35 (warning); after: other programs 13.9% of
+the CPU threads, load 10.19 (warning).
+
+| Run | First token (s) | Attention GPU s | GPU idle in chunks (s) | Longest buffer (ms) | Cancelled |
+|---|---|---|---|---|---|
+| attend_t, 1 | 343.2 | 135.1 | 33.1 | 276 | 0 |
+| attend_g, 1 | 203.5 | 33.7 | 16.9 | 105 | 0 |
+| attend_t, 2 | 327.5 | 134.0 | 29.9 | 276 | 0 |
+| attend_g, 2 | 244.1 | 33.6 | 31.3 | 106 | 0 |
+
+The GPU work of the two attend_g runs is the same (179.5 against 179.7 s); the second waited 24 s more before the
+chunks' first command buffers and 14 s more between buffers. The same prompt with an animated window of our own:
+382.5 s, no cancelled buffer, in a slow phase (experts over 1.6 s in 33 of 34 chunks).
+
+### 5. Where the layer starts go (TONA_METAL_PROFILE=1, 4K prefill, GPU s per 2048-token chunk)
+
+| Part | s | FLOP per token | TFLOPS |
+|---|---|---|---|
+| gated read, up projection (low rank 256 to 4 x 2048, 80 per token) | 0.73 | 336 M | 0.94 |
+| DeltaNet projections (30 layers) | 0.88 | 2.02 G | 4.7 |
+| QSA and indexer projections (10 layers) | 0.25 | 0.57 G | 4.7 |
+| router | 0.22 | 42 M | 0.4 |
+| gated read, down projection | 0.21 | 336 M | 3.4 |
+| DeltaNet scan | 0.17 | | |
+| gated read, inject, norm, mix | 0.15 | | |
+| PLE | 0.06 | | |
+
+3.3 GFLOP per token: 1.45 s per chunk at the 4.7 TFLOPS the projections reach, 49 s per 68K prompt against 86 s
+measured.
+
+### 6. The n-gram rows of the next chunk on a host thread (`TONA_METAL_PLE_AHEAD`)
+
+The model with its n-gram table (160,003,584 rows of 72 bytes, 11.5 GB) is 32.9 GB on a 32 GB Mac: a chunk's 32,768
+rows come from the SSD. Copying them when the chunk starts held its first command buffer back. The rows of chunk n+1
+are now copied while the GPU computes chunk n, into a second staging buffer of 2.4 MB. 16K tona-bench (warm-up and
+one round, 16 chunks), off and on interleaved, two rounds each, median per chunk:
+
+| Memory | Prefetch | Before the first commit (ms) | Idle between buffers (ms) | Whole chunk (ms) | Prefill (tok/s) |
+|---|---|---|---|---|---|
+| as found | off | 2,785 / 2,560 | 1,014 / 1,102 | 8,900 / 8,557 | 229.7 / 231.0 |
+| as found | on | 5 / 5 | 303 / 304 | 5,223 / 5,219 | 369.8 / 370.8 |
+| 6 GB held by a test program | off | 2,890 / 2,353 | 1,091 / 900 | 9,038 / 8,193 | 225.9 / 238.4 |
+| 6 GB held by a test program | on | 5 / 5 | 303 / 302 | 5,225 / 5,212 | 358.4 / 370.3 |
+
+The first chunk of a prompt has no prefetch (max 2.6 to 4.0 s). Identical NLL of every token with and without
+(`tona-width-nll --env TONA_METAL_PLE_AHEAD=0`, deterministic): 10,000 tokens in chunks of 2048, 1,500 tokens in one
+chunk, 10,000 tokens in chunks of 512. Mini Coder, Ornith and Bolt logs and the MTP dump as before; cancel matrix and
+second slot: same answers; an abort after 5 chunks of a 43K prompt: no chunk after it, the next request as fresh.
+
 ## Open
 
-- The attention sizer's slices take 1.3 to 1.8 times its 0.25 s target in the fast state; a per-slice log
-  (`TONA_METAL_CB_LOG=2`) is built for the analysis.
 - 64K with the display animated, same prompt: cancels, chunk retries, seconds until the first token.
 - 64K in the fast state with a quiet check before and after: the seconds a user waits.
 - Seconds from a client stop until the server takes the next request, main against the branch.

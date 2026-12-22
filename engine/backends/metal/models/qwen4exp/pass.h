@@ -7,11 +7,13 @@
 #pragma once
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "backends/metal/attn_slice.h"
 #include "backends/metal/device.h"
 #include "backends/metal/matmul.h"
+#include "backends/metal/models/qwen4exp/ple_ahead.h"
 #include "backends/metal/models/qwen4exp/seq.h"
 #include "backends/metal/switches.h"
 #include "backends/metal/weights.h"
@@ -60,6 +62,9 @@ struct PassIn {
     bool mix_head = false;                          // gated read of the head without logits (for head())
     const BatchSlot* batch = nullptr;
     int n_batch = 0;  // > 0: batched multi-sequence decode over batch[0..n_batch), sum(nb) == in.nb
+    const int32_t* next =
+        nullptr;  // prefill: the next chunk's tokens, whose n-gram rows are copied ahead (ple_ahead.h)
+    int next_nb = 0;
 };
 
 // One MTP pass: entries [pos, pos + nb) of the MTP head (engine/backends/hip/runtime/mega_build_mtp.cpp). The caller
@@ -131,6 +136,10 @@ public:
     const int32_t* route_ids() const { return s_.ids.i32(); }
     const float* route_weights() const { return s_.ew.f32(); }
     Buf residual() const { return s_.R; }  // [nb][hc][d] of the last pass of the target: its h
+    // Ends a copy of the next chunk's rows (an abort, the end of a prefill)
+    void stop_ple_ahead() {
+        if (ple_ahead_) ple_ahead_->stop();
+    }
     // Read-ahead of the n-gram rows of seq[from, to) (seq from its start or with the n-gram's predecessors) for the
     // next target pass, while the MTP head drafts it (backend/ple_prefetch.h)
     void prefetch_rows(const int32_t* seq, int64_t from, int64_t to);
@@ -169,6 +178,8 @@ private:
     void moe(Dispatch& d, const Layer& L, int nb);
     void group(Dispatch& d, uint32_t n_expert, uint32_t slots);
     void shared_expert(Dispatch& d, const Layer& L, int nb);
+    std::vector<int32_t> next_rows(const PassIn& in) const;
+    void stage_rows(const PassIn& in, const std::vector<int32_t>& rows, backend::PleStats::Copy& timed);
     void write_inputs(const PassIn& in);
     void append_positions(int slot, int64_t pos, int nb, int row0);
     void write_positions(int64_t pos, int nb);  // RoPE tables, completed blocks, tails of the indexer cells
@@ -203,6 +214,7 @@ private:
     backend::PleStats ple_stats_;          // TONA_PLE_STATS
     double rows_s_ = 0, positions_s_ = 0;  // TONA_GPU_GAPS
     Scratch s_;
+    std::unique_ptr<PleAhead> ple_ahead_;  // after s_: its thread ends before the scratch goes
     struct BlockDone {
         int slot = 0;
         int64_t pos = 0;
