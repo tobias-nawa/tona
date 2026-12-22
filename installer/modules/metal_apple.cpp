@@ -183,7 +183,7 @@ public:
     // even the first step fits, the floor of 32K stays, the context of every Mac measurement.
     int auto_context(const Settings& s) const override {
         const double room_gb = s.vram_gb > 0 ? std::min(s.vram_gb, s.ram_gb) : s.ram_gb;
-        return plan_context({room_gb, resident_gb(s.model), KV_BYTES_PER_POS, s.seqs});
+        return plan_context({room_gb, resident_gb(s.model), kv_bytes_per_pos("metal", s.model, s.drafter), s.seqs});
     }
 
     // The offer data's rates are the reference PC's. The Mac's own measurements, scaled to this chip, are these; a
