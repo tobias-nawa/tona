@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "models/chat/chat_tokens.h"
+#include "server/api_internal.h"
 #include "server/http_util.h"
 #include "server/prompt_images.h"
 #include "server/schema/json_schema.h"
@@ -82,13 +83,16 @@ std::string client_of(const httplib::Request& req) {
 
 }  // namespace
 
-void check_request_fields(const ModelSlot& slot, const httplib::Request& req, httplib::Response& res,
-                          const Request& q) {
+void check_request_fields(const ModelSlot& slot, const Request& q) {
     if (slot.tok) check_logit_bias(q, slot.tok->n_vocab());
-    if (q.ignored_fields.empty()) return;
+}
+
+void note_ignored_fields(const httplib::Request& req, httplib::Response& res, const json& body, bool openai) {
+    const std::vector<std::string> fields = ignored_fields_of(body, openai);
+    if (fields.empty()) return;
     std::string list;
     const std::string client = client_of(req);
-    for (const std::string& f : q.ignored_fields) {
+    for (const std::string& f : fields) {
         const std::string name = ascii_safe(f, 64);  // client text: into a log line and a header
         log_ignored_field(client, name);
         if (list.size() < 512) list += (list.empty() ? "" : ", ") + name;

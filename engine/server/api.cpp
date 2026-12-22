@@ -10,6 +10,7 @@
 #include <stdexcept>
 
 #include "server/api_internal.h"
+#include "server/schema/json_schema.h"
 
 namespace tona::server {
 
@@ -325,6 +326,40 @@ void read_sampling(Request& q, const json& r) {
     read_logit_bias(q, r);
 }
 
+void set_response_schema(Request& q, const json& schema, const std::string& name) {
+    q.response_format = ResponseFormatKind::json_schema;
+    q.response_schema_name = name;
+    q.response_schema = schema::compile_json_schema(schema);
+}
+
+void check_response_format_compat(const Request& q) {
+    if (!q.response_schema) return;
+    if (q.force_tool) throw std::invalid_argument("response format: cannot combine with a forced tool_choice");
+    if (!q.prefill.empty() && !schema::JsonSchemaConstrainer(q.response_schema).can_accept(q.prefill))
+        throw std::invalid_argument("response format: the assistant prefill does not match the schema");
+}
+
+void read_output_format(Request& q, const json& r) {
+    const json* f = nullptr;
+    std::string where = "output_config.format";
+    if (const auto oc = r.find("output_config"); oc != r.end() && oc->is_object() && oc->contains("format"))
+        f = &(*oc)["format"];
+    if (!f || f->is_null()) {
+        const auto old = r.find("output_format");  // the beta name of the same field
+        if (old == r.end() || old->is_null()) return;
+        f = &*old, where = "output_format";
+    }
+    if (!f->is_object() || !f->contains("type") || !(*f)["type"].is_string())
+        throw std::invalid_argument(where + ": expected an object with a type");
+    const std::string type = (*f)["type"].get<std::string>();
+    if (type != "json_schema")
+        throw std::invalid_argument(where + ".type: unsupported type '" + type + "', only json_schema is supported");
+    if (!f->contains("schema") || !(*f)["schema"].is_object())
+        throw std::invalid_argument(where + ".schema: expected an object");
+    set_response_schema(q, (*f)["schema"], "output");
+    q.response_schema_strict = true;  // the Anthropic API always follows the schema
+}
+
 void check_logit_bias(const Request& q, int32_t n_vocab) {
     for (const auto& [id, bias] : q.logit_bias)
         if (id >= n_vocab)
@@ -357,9 +392,6 @@ void reject_openai(const json& r) {
 void reject_anthropic(const json& r) {
     if (r.contains("mcp_servers") && r["mcp_servers"].is_array() && !r["mcp_servers"].empty())
         throw std::invalid_argument("mcp_servers: not supported");
-    const auto oc = r.find("output_config");
-    if (oc != r.end() && oc->is_object() && oc->contains("format") && !(*oc)["format"].is_null())
-        throw std::invalid_argument("output_config.format: not supported");
 }
 
 }  // namespace
@@ -369,8 +401,9 @@ void reject_unsupported_fields(const json& r, bool openai) {
     openai ? reject_openai(r) : reject_anthropic(r);
 }
 
-std::vector<std::string> ignored_fields_of(const json& r, bool openai) {
-    // What the request parsers and the routes read (api_openai.cpp, api_anthropic.cpp, context_hook.cpp session scope)
+const std::set<std::string>& read_fields(bool openai) {
+    // What the request parsers and the routes read (api_openai.cpp, api_anthropic.cpp, context_hook.cpp session scope);
+    // test_request_fields fails when a source file reads a body field that is missing here
     static const std::set<std::string> kOpenai = {"messages",
                                                   "model",
                                                   "max_tokens",
@@ -415,6 +448,7 @@ std::vector<std::string> ignored_fields_of(const json& r, bool openai) {
                                                      "tool_choice",
                                                      "thinking",
                                                      "output_config",
+                                                     "output_format",
                                                      "metadata",
                                                      "min_p",
                                                      "presence_penalty",
@@ -423,9 +457,13 @@ std::vector<std::string> ignored_fields_of(const json& r, bool openai) {
                                                      "repeat_penalty",
                                                      "logit_bias",
                                                      "mcp_servers"};
+    return openai ? kOpenai : kAnthropic;
+}
+
+std::vector<std::string> ignored_fields_of(const json& r, bool openai) {
     std::vector<std::string> out;
     if (!r.is_object()) return out;
-    const auto& known = openai ? kOpenai : kAnthropic;
+    const auto& known = read_fields(openai);
     for (const auto& [key, v] : r.items())
         if (!known.contains(key) && !v.is_null()) out.push_back(key);
     if (openai && r.contains("chat_template_kwargs") && r["chat_template_kwargs"].is_object())

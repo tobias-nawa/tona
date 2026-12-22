@@ -43,9 +43,6 @@ struct Request {
     std::vector<std::string> stops;
     // logit_bias of the request: (token id, bias); the ids are checked against the vocabulary by check_logit_bias
     std::vector<std::pair<int32_t, float>> logit_bias;
-    // Top-level fields (and chat_template_kwargs keys) the request carried that the server reads nowhere: harmless
-    // ones are accepted, named in the response header X-Tona-Ignored-Fields and logged once per client and field
-    std::vector<std::string> ignored_fields;
     std::string model;  // requested model id (empty or "default" -> active default slot in ModelPool)
     // Effort as in Anthropic: low, medium, high, xhigh, max (OpenAI: reasoning_effort). It acts through the line in
     // the template (chat_qwen3_render.cpp) and the thinking budget per level (tona-server, TONA_THINK_BUDGET)

@@ -69,7 +69,7 @@ Every `/tona/v1/*` JSON response carries `"api_version": "1"`.
 ### Request fields
 
 Fields the server reads, per route. Everything else is named in the response header `X-Tona-Ignored-Fields` (comma
-separated, also `chat_template_kwargs.<key>`) and logged once per client (`User-Agent`) and field; the request still runs.
+separated, also `chat_template_kwargs.<key>`; streaming responses too) and logged once per client (`User-Agent`) and field; the request still runs.
 Fields that would change the meaning of the answer get `400` with the field name.
 
 | Field | `/v1/chat/completions` | `/v1/messages` | Notes |
@@ -82,7 +82,8 @@ Fields that would change the meaning of the answer get `400` with the field name
 | `n`, `best_of` | only 1 (or unset) | - | other values: `400` |
 | `logprobs`, `top_logprobs` | not supported | - | `true` or a number above 0: `400`; `false`, `0` and `null` pass |
 | `functions` | not supported | - | a non-empty list: `400` (send `tools`) |
-| `mcp_servers`, `output_config.format` | - | not supported | `400` |
+| `output_config.format` (older name `output_format`) | - | `json_schema` | Same path as `response_format` `json_schema`: the answer follows the schema, after the thinking block when thinking is on, streaming or not. Other types, a missing `schema`, an unsupported schema, a forced `tool_choice` or a prefill that does not fit: `400` with the reason |
+| `mcp_servers` | - | not supported | `400` |
 | `user`, `metadata`, `prompt_cache_key`, `stream_options` | yes | `metadata` | session scope and usage; not an error to leave out |
 
 Order of the steps for one token, as in vLLM's sampler (`logit_bias`, then the penalties, then temperature, `min_p`,
@@ -98,7 +99,7 @@ the quality. Greedy requests with penalties check the rows of a block one after 
 Tool calls: a call the model writes before it closes its thinking block (`</think>`, `[/THINK]`, or an unclosed block
 before a call block) is a call when it is complete, names an offered tool and ends the output. A tag that is only
 mentioned, a call that more text follows, a call to a tool that was not offered and a truncated call stay thinking. A
-request without tools never gets a call.
+request without tools never gets a call. Ministral's `[THINK]...[/THINK]` is reasoning, like `<think>` for the other families.
 
 ### Coding-agent conflict errors (`409`)
 

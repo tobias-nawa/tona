@@ -67,9 +67,7 @@ void read_json_schema_format(Request& q, const json& rf) {
     }
     if (!js.contains("schema") || !js["schema"].is_object())
         throw std::invalid_argument("response_format.json_schema.schema: expected an object");
-    q.response_format = ResponseFormatKind::json_schema;
-    q.response_schema_name = js["name"].get<std::string>();
-    q.response_schema = schema::compile_json_schema(js["schema"]);
+    set_response_schema(q, js["schema"], js["name"].get<std::string>());
 }
 
 void read_response_format(Request& q, const json& r) {
@@ -89,13 +87,6 @@ void read_response_format(Request& q, const json& r) {
     } else {
         throw std::invalid_argument("response_format.type: unsupported type '" + type + "'");
     }
-}
-
-void check_response_format_compat(const Request& q) {
-    if (!q.response_schema) return;
-    if (q.force_tool) throw std::invalid_argument("response_format: cannot combine with forced tool_choice");
-    if (!q.prefill.empty() && !schema::JsonSchemaConstrainer(q.response_schema).can_accept(q.prefill))
-        throw std::invalid_argument("response_format: assistant prefill does not match schema");
 }
 
 void read_tools(Request& q, const json& r) {
@@ -124,7 +115,6 @@ void read_tools(Request& q, const json& r) {
 Request from_openai(const json& r, bool think_default) {
     Request q;
     reject_unsupported_fields(r, true);
-    q.ignored_fields = ignored_fields_of(r, true);
     if (r.contains("model") && r["model"].is_string()) q.model = r["model"].get<std::string>();
     for (const auto& m : r.at("messages")) {
         Message x = read_message(m, q.images);

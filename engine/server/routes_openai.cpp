@@ -55,7 +55,7 @@ bool parse_request(const ServerContext& ctx, const ModelSlot& slot, const Parsed
     try {
         if (in.body.is_discarded()) throw std::invalid_argument("invalid JSON request");
         q = from_openai(in.body, ctx.opt.think_default);
-        check_request_fields(slot, in.req, res, q);
+        check_request_fields(slot, q);
         tag_origin(job, in.req, in.body);
         q.effort = role_effort(job.role, q.effort);
         if (ctx.context) ctx.context->rewrite(slot, q, session_scope_from_request(in.req, in.body, true));
@@ -299,6 +299,7 @@ void handle_completions(ServerContext& ctx, const httplib::Request& req, httplib
                           : std::shared_ptr<ContextHook::ForegroundGuard>{};
     const json body = json::parse(req.body, nullptr, false);
     const ParsedHttp in{req, body};
+    note_ignored_fields(req, res, body, true);
     const auto slot = resolve_request_slot(ctx, body, res, true);
     if (!slot) return;
     const std::string smodel = slot_model_id(ctx, *slot);

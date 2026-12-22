@@ -509,6 +509,8 @@ tona_unit_test(generator_serial
                ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
                ${PROJECT_SOURCE_DIR}/base/progress.cpp LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB})
 target_link_options(test_generator_serial PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+tona_unit_test(request_fields SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/sampling/test_request_fields.cpp LIBS tona_chat_lib)
+target_compile_definitions(test_request_fields PRIVATE TONA_SERVER_SRC="${CMAKE_CURRENT_LIST_DIR}")
 tona_unit_test(sampling_shaped
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/sampling/test_sampling_shaped.cpp ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/pass_cost_model.cpp
                ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp

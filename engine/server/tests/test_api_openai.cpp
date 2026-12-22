@@ -304,7 +304,6 @@ void test_client_shapes_still_parse() {
     const std::vector<std::string> named = tona::server::ignored_fields_of(pi, true);
     EXPECT((named == std::vector<std::string>{"store", "parallel_tool_calls", "service_tier", "verbosity",
                                               "chat_template_kwargs.preserve_thinking"}));
-    EXPECT(from_openai(pi, false).ignored_fields == named);
 }
 
 }  // namespace

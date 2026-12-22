@@ -257,8 +257,11 @@ void test_sampling_extensions_and_refusals() {
         "min_p": 0.1, "presence_penalty": 1, "repetition_penalty": 1.05, "logit_bias": {"3": 5}})"),
                                      false);
     EXPECT(q.min_p == 0.1f && q.presence_penalty == 1.0f && q.repetition_penalty == 1.05f && q.logit_bias.size() == 1);
-    for (const char* bad : {R"("min_p": 2)", R"("mcp_servers": [{"name": "m"}])",
-                            R"("output_config": {"format": {"type": "json_schema"}})"})
+    for (const char* bad :
+         {R"("min_p": 2)", R"("mcp_servers": [{"name": "m"}])",
+          R"("output_config": {"format": {"type": "json_schema"}})", R"("output_config": {"format": {"type": "text"}})",
+          R"("output_config": {"format": {"type": "json_schema", "schema": {"type": "string", "format": "date"}}})",
+          R"("output_config": {"format": "json"})"})
         EXPECT(throws([&] {
             (void)from_anthropic(json::parse(R"({"max_tokens": 10, "messages": [{"role": "user", "content": "x"}],)" +
                                              std::string(bad) + "}"),
@@ -276,10 +279,45 @@ void test_claude_code_shape_still_parses() {
         "context_management": {"edits": []}, "temperature": 1, "top_k": 20})");
     const Request q = from_anthropic(body, false);
     EXPECT(q.thinking && q.effort == "medium" && q.tools.size() == 1);
-    EXPECT(q.ignored_fields == std::vector<std::string>{"context_management"});
+    EXPECT(tona::server::ignored_fields_of(body, false) == std::vector<std::string>{"context_management"});
     const json plain = J(R"({"model": "m", "max_tokens": 5, "messages": [{"role": "user", "content": "x"}],
         "stop_sequences": ["a"], "tool_choice": {"type": "auto"}})");
-    EXPECT(from_anthropic(plain, false).ignored_fields.empty());
+    EXPECT(tona::server::ignored_fields_of(plain, false).empty());
+}
+
+// output_config.format (Anthropic structured outputs) takes the path of OpenAI's response_format json_schema:
+// with and without thinking, streaming or not, the request carries the compiled schema
+void test_output_config_format() {
+    const std::string schema = R"("output_config": {"format": {"type": "json_schema", "schema": {"type": "object",
+        "properties": {"a": {"type": "string"}}, "required": ["a"], "additionalProperties": false}}})";
+    for (const char* extra :
+         {R"("thinking": {"type": "disabled"})", R"("thinking": {"type": "enabled", "budget_tokens": 2000})",
+          R"("thinking": {"type": "adaptive"}, "stream": true)", R"("stream": true)"}) {
+        const Request q =
+            from_anthropic(json::parse(R"({"max_tokens": 50, "messages": [{"role": "user", "content": "x"}], )" +
+                                       schema + ", " + extra + "}"),
+                           false);
+        EXPECT(q.response_format == tona::server::ResponseFormatKind::json_schema && q.response_schema != nullptr);
+        EXPECT(q.response_schema_strict);
+    }
+    // with an effort next to it, as Claude Code sends it
+    const Request both = from_anthropic(
+        J(R"({"max_tokens": 5, "messages": [{"role": "user", "content": "x"}], "thinking": {"type": "adaptive"},
+            "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": {"type": "object"}}}})"),
+        false);
+    EXPECT(both.response_schema != nullptr && both.effort == "low" && both.thinking);
+    // The shared check: a forced tool call and a schema cannot combine
+    EXPECT(throws([&] {
+        (void)from_anthropic(json::parse(R"({"max_tokens": 5, "messages": [{"role": "user", "content": "x"}],
+            "tools": [{"name": "f", "input_schema": {"type": "object"}}], "tool_choice": {"type": "tool", "name": "f"}, )" +
+                                         schema + "}"),
+                             false);
+    }));
+    // null means unset
+    EXPECT(from_anthropic(J(R"({"max_tokens": 5, "messages": [{"role": "user", "content": "x"}],
+        "output_config": {"format": null}})"),
+                          false)
+               .response_schema == nullptr);
 }
 
 }  // namespace
@@ -301,5 +339,6 @@ int main() {
         test_malformed_requests_throw();
         test_sampling_extensions_and_refusals();
         test_claude_code_shape_still_parses();
+        test_output_config_format();
     });
 }
