@@ -29,7 +29,7 @@ constexpr size_t kMaxStatusBytes = size_t(2) << 20;  // 2 MiB cap on /status JSO
 class StatusPoller {
 public:
     StatusPoller(Shared& sh, const PollerConfig& cfg) : sh_(sh), cfg_(cfg), client_(cfg.url) {
-        client_.set_connection_timeout(0, client::kPollConnectTimeoutMs * 1000);
+        client_.set_connection_timeout(std::chrono::milliseconds(client::kPollConnectTimeoutMs));
         client_.set_read_timeout(2, 0);
     }
 

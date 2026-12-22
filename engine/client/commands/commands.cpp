@@ -39,7 +39,7 @@ std::string busy_message(int waited_s) {
 
 ServerView fetch_server_view(const std::string& url, const std::string& api_key, int read_s) {
     httplib::Client c(url);
-    c.set_connection_timeout(0, kConnectTimeoutMs * 1000);
+    c.set_connection_timeout(std::chrono::milliseconds(kConnectTimeoutMs));
     c.set_read_timeout(read_s, 0);
     httplib::Headers headers;
     if (!api_key.empty()) headers.emplace("Authorization", "Bearer " + api_key);
