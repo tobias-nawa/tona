@@ -5,8 +5,9 @@
 Covers what is special about the architecture: window layers with RoPE beside sparse (indexed, no RoPE) layers, a pool
 layer that scores key blocks, a sparse layer that reads the K/V of an earlier one (no K/V tensors of its own), two
 leading dense layers, sigmoid-routed MoE with a selection bias and an ungated shared expert, and the norms after every
-sub-block. The window is 32 keys (the real 513), the pool blocks hold 4 keys and the indexer keeps 16, so that runs of
-128 tokens reach the window edge, the pool and the selection; the 8 sink and 128 recent keys are fixed by the format.
+sub-block. The window is 32 keys (the real 513), the pool blocks hold 4 keys, the pool 160 keys and the indexer keeps
+16, so that runs of 176 tokens reach the window edge, the pool and the selection; the 8 sink and 128 recent keys are
+fixed by the format.
 Names and shape rules: engine/models/kolibri1/kolibri1.cpp.
 """
 
@@ -38,7 +39,10 @@ class Shape:
     shexp_ff: int = 256
     index_topk: int = 16
     pool_block: int = 4
-    pool_blocks: int = 4
+    # 160 keys, the model's 1024 blocks of 16 scaled down: up to 160 keys the pool is every key and the indexer scores
+    # token by token, beyond that blocks of 4 are summarized. It lies just above the 152 keys (16 + 8 sinks + 128
+    # recent) from which the selection starts, so a run of 176 keys sees the selection on both sides of the switch.
+    pool_blocks: int = 40
     name: str = "Mini Bienenelfe (random weights)"
     size_label: str = "mini"
 

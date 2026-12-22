@@ -195,3 +195,12 @@ def test_count_index_ties_reads_a_trace(tmp_path):
     path.write_bytes(record(7, "index_gap-1", [0.0]) + record(7, "index_gap-2", [0.25]) + record(7, "l_out-1", [1.0]))
     assert [(p, n, list(v)) for p, n, v in count_index_ties.records(str(path))][1] == (7, "index_gap-2", [0.25])
     assert count_index_ties.main([str(path)]) == 0
+
+
+def test_bienenelfe_switch_of_the_pool_lies_inside_the_selection_run():
+    """The model switches from token-by-token scoring to block summaries at pool_blocks * pool_block keys (16,384);
+    the mini scales that down to just above the start of the selection, so a run sees the selection on both sides."""
+    s = kolibri1.Shape()
+    select_from = s.index_topk + 8 + 128  # keys: below this every key is attended
+    switch = s.pool_blocks * s.pool_block
+    assert select_from < switch < 176

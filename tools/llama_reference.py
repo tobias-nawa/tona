@@ -72,10 +72,10 @@ def tolerance(model_id: str) -> float:
     return TOL_FACTOR * U * math.sqrt(n * k)
 
 
-def token_ids() -> list[int]:
+def token_ids(count: int | None = None) -> list[int]:
     """A fixed pseudo-random sequence of ordinary tokens (no special tokens in any of the vocabularies)."""
     state, out = IDS["seed"], []
-    for _ in range(IDS["count"]):
+    for _ in range(count or IDS["count"]):
         state = (state * 1103515245 + 12345) % (1 << 31)
         out.append(IDS["low"] + state % (IDS["high"] - IDS["low"]))
     return out
@@ -200,24 +200,32 @@ def record(a, ids: list[str], ids_file: str, out: str) -> int:
 
 
 PREFIX_IDS = 64  # past the 32-key window of the mini, so that the window layers drop keys
+FULL_IDS = 256  # past the pool of 160 keys and 64 blocks of 4: both stages of the key selection, with the pool trimmed
 
 
 def prefix_check(a, ids_file: str, out: str) -> bool:
-    """Bienenelfe: no engine loads it, so the part the publisher describes (the layers before the first sparse layer) is
-    compared with tools/reference_impls/kolibri1.py, a double-precision implementation that shares no code with ours."""
+    """Bienenelfe: no engine loads it, so it is compared with tools/reference_impls/kolibri1.py, a double-precision
+    implementation that shares no code with ours: the layers before the first sparse one by default, all layers and the
+    logits over FULL_IDS positions with --kolibri-full (about 2 minutes of Python)."""
     short = os.path.join(os.path.dirname(ids_file), "kolibri-ids.txt")
-    with open(ids_file) as f, open(short, "w") as g:
-        g.write(" ".join(f.read().split()[:PREFIX_IDS]))
+    with open(short, "w") as g:
+        if a.kolibri_full:
+            g.write(" ".join(map(str, token_ids(FULL_IDS))))
+        else:
+            with open(ids_file) as f:
+                g.write(" ".join(f.read().split()[:PREFIX_IDS]))
     model = f32_model("kolibri", a.models)
     residuals = out + ".residuals"
     exe = os.path.join(a.build, "tona-ref.exe" if os.name == "nt" else "tona-ref")
     cmd = [exe, model, "-", "--ids", short, "--last", str(LAST), "--logits-out", out, "--residuals-out", residuals]
     subprocess.run(cmd, capture_output=True, env=dict(os.environ, TONA_DETERMINISTIC="1"), check=True)
     ref = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reference_impls", "kolibri1.py")
-    r = subprocess.run(
-        [sys.executable, ref, model, short, residuals, "--last", str(LAST)], capture_output=True, text=True, check=False
+    cmd = [sys.executable, ref, model, short, residuals, "--last", str(LAST)] + (
+        ["--full", out] if a.kolibri_full else []
     )
-    print("kolibri: " + r.stdout.strip().splitlines()[-1] + " (the sparse layers and the logits stay unproven)")
+    r = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    note = "" if a.kolibri_full else " (the sparse layers and the logits stay unproven here: --kolibri-full)"
+    print("kolibri: " + r.stdout.strip().splitlines()[-1] + note)
     return r.returncode == 0
 
 
@@ -249,6 +257,7 @@ def main() -> int:
     ap.add_argument("--models", default=make_mini_model.MODELS)
     ap.add_argument("--only", default=",".join(SHAPE))
     ap.add_argument("--llama-dump", default=None)
+    ap.add_argument("--kolibri-full", action="store_true", help="Bienenelfe: all layers and the logits, 256 positions")
     a = ap.parse_args()
     ids_file = os.path.join(a.models, "llama-reference-ids.txt")
     os.makedirs(a.models, exist_ok=True)

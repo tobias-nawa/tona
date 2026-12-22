@@ -321,7 +321,7 @@ a run of 128 tokens reaches the special parts:
 | `mini-bolt` | `nemotron_h_moe` | Mamba-2, latent MoE, attention |
 | `mini-inkling` | `inkling2_loop` | 12 layers, a core of two blocks run twice (loop controllers, state per visit), local layers (window 32) and global layers, relative bias without RoPE, depth attention, fused gate and up experts, log scale from position 64 |
 | `mini-ministral` | `mistral3` | dense attention, YaRN with the Llama-4 temperature scale from position 64 |
-| `mini-bienenelfe` | `kolibri1` | window layers (32) and sparse layers, a pool layer (blocks of 4), a layer that reads the K/V of another, two dense layers, shared expert, norms after every sub-block |
+| `mini-bienenelfe` | `kolibri1` | window layers (32) and sparse layers, a pool layer (160 keys, blocks of 4: the switch from token scores to block means lies inside a 176-token run that already selects), a layer that reads the K/V of another, two dense layers, shared expert, norms after every sub-block |
 
 Not covered: the IQ1 and IQ2_XS quant types of the Inkling and Bienenelfe experts (the generator writes the nearest type
 it can, `tools/mini_model/tensors.py` `SUBSTITUTE`), vision, the drafters of Inkling (DSpark) and Qwen4 (MTP head), and
@@ -376,14 +376,20 @@ CPU (changing the rule changes them), and `just mini-gpu hip|cuda|metal` runs th
 f32 CPU oracle. They cover a context start (all blocks selected, no tie decision), the middle, and the end of a 217
 position run (about 54 blocks, 16 selected).
 
-**Bienenelfe.** llama.cpp b12828 does not load the mini (dense leading layers and the shared K/V layer). The part the
-publisher describes is compared with `tools/reference_impls/kolibri1.py`: embedding, the four window layers before the
-first sparse one (grouped-query attention over a 32-key window, q and k RMSNorm, NeoX rotary pairs, sandwich norms), the
-two dense layers, the sigmoid router with selection bias and the ungated shared expert, in double precision from the
-descriptions, no shared code. The residual after each of those layers matches ours to 2.9e-7 (tolerance 7.0e-5) over 64
-positions. Unproven, because the descriptions do not define them: how the pooled keys of the indexer are formed (mean
-before or after the K normalization), the first stage of the selection for contexts shorter than the pool, the softmax
-scale of the sparse layers, and with them the sparse layers, the layers that read another layer's K/V, and the logits.
+**Bienenelfe.** llama.cpp b12828 does not load the mini (dense leading layers and the shared K/V layer), so it is compared
+with `tools/reference_impls/kolibri1.py`: a double-precision implementation written from the model card, the GGUF keys
+and the publisher's serving code (aleph-alpha-inference at `31f8bd12`), with no shared code. `just test` runs it up to the
+first sparse layer over 64 positions (embedding, window layers with q and k RMSNorm and NeoX rotary pairs, sandwich
+norms, the two dense layers, the sigmoid router with selection bias, the ungated shared expert; 2.9e-7). `python3
+tools/llama_reference.py compare --only kolibri --kolibri-full` (about 80 s) runs all ten layers and the logits over 256
+positions: 4.7e-7 for the residual of every layer and for the logits (tolerance 7.0e-5). That covers the sparse layers:
+NoPE, K and V in NVFP4, routing queries and keys in NVFP4, the pool of every key up to `candidate_block_size *
+candidate_top_k_blocks` keys (16,384 in the model, 160 in the mini) and of the best blocks of NVFP4 block means beyond,
+sinks 8, recent 128, the best `index_topk` keys of the pool in between, ties to the lower index, and the layer that reads
+the K/V and the pool of an earlier one. Of the stage-one details only the mean before the NVFP4 rounding and the pool
+itself change the result in the mini (checked by changing them); the score of the open last block and the rounding of the
+routing keys in stage two do not. The scale of the NVFP4 groups (E4M3 of amax / 6) is the public recipe, not a line of the
+serving code.
 
 **End to end without a GPU.** `tools/e2e_cpu.py` builds `tona` and `tona-server` with a throw-away signing key
 (`-DTONA_E2E_PUBLIC_KEY`) and a catalog that holds the mini Ornith model (`-DTONA_E2E_MODELS`), signs a release with that

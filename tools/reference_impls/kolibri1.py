@@ -1,29 +1,50 @@
 #!/usr/bin/env python3
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""Bienenelfe (GGUF architecture kolibri1) in double precision up to the first sparse layer, standard library only.
+"""Bienenelfe (GGUF architecture kolibri1) in double precision, standard library only.
 
 Written from the publisher's model card (Aleph Alpha, Bienenelfe 1.1), the sizes and flags stored in the GGUF
-(`kolibri1.*` keys), and the descriptions in the publisher's serving code (aleph-alpha-inference: sandwich norms around
-attention and FFN, per-head RMSNorm of q and k, RoPE on the sliding-window layers only, sigmoid-logit-add routing). It
-shares no code with the engine.
+(`kolibri1.*` keys), and the publisher's serving code (aleph-alpha-inference at 31f8bd12, cited below). It shares no
+  code
+with the engine.
 
-What this proves: the embedding, the sliding-window layers (grouped-query attention over the last `sliding_window`
-positions including the current one, q and k RMSNorm, NeoX rotary pairs, softmax scale 1/sqrt(head_dim)), the sandwich
-norms, the dense feed-forward of the leading layers, the sigmoid router (top-k over logit + bias, weights are the
-unbiased sigmoid of the chosen logits, not normalized) and the ungated shared expert. It compares the residual after
-each of those layers with `tona-ref --residuals-out`.
+Window layers (all layers before the first sparse one, and every window layer after it): grouped-query attention over
+  the
+last `sliding_window` positions including the current one, q and k RMSNorm per head, NeoX rotary pairs, softmax scale
+head_dim^-0.5 (bienenelfe1.py `self.scaling = self.head_dim**-0.5`), sandwich norms (post_attn_norm and post_ffn_norm
+before the residual add), the dense feed-forward of the leading layers, the sigmoid router (top-k over logit + bias,
+  ties
+to the lower index, weights are the unbiased sigmoid of the chosen logits, not normalized: routing.py) and the ungated
+shared expert.
 
-What is not covered, and why (each point is missing from the published description, so nothing is guessed):
-  - the sparse layers (indexer): the model card says only "each query attends to 2,048 selected keys"; the serving code
-    gives the sink count (8), the recent window (128), the lowest-index rule on ties and the ReLU sum over the heads of
-    the first K/V group, but not how the pooled keys are formed (mean before or after the K normalization), whether the
-    first stage runs for contexts shorter than the pool, or the softmax scale of the sparse layers;
-  - the layers that read another layer's K/V (same reason), and the logits that depend on them.
-The comparison therefore stops at the input of the first sparse layer.
+Sparse layers (`--full`), as far as the serving code defines them:
+  - no RoPE and no window (bienenelfe1.py: `if is_full_attention: self.rotary_emb = None`); q and k are normalized per
+    head before the attention call, so the routing keys are the normalized K of KV head 0;
+  - the routing queries are the first 12 query heads (vllm_backend.py `route_q`, `GROUP_HEADS = 12`: the first KV group
+    of the model, 48 heads / 4 KV heads; the mini has 12 heads, so all of them), the
+    routing keys the keys of KV head 0 (summary_cache.py: "route_k ... the keys of the model's KV head 0");
+  - score = head_dim^-0.5 / n_route * sum over the routing heads of ReLU(q . k) (summary_scan.py `weight`; the factor
+    does not change a ranking);
+  - up to `pool_blocks * pool_block` keys (index_pool_size, 16,384 in the model) the pool is every key and a query
+    scores
+    token by token ("Such a row's source pool is the identity over its context"); beyond that each block of
+    `pool_block` keys is summarized by the NVFP4 mean of its routing keys (summary_cache.py: "the NVFP4 mean of the
+    routing keys", the FP32 sum of the open block is kept as `partial`, so the mean is taken before the rounding), the
+    best `pool_blocks` blocks (a partial last block competes with score 0, a guess: the file does not say) form the
+      pool;
+  - the best `index_topk` tokens of the pool outside the first 8 (sinks) and the last 128 (recent) keys, plus those
+    (sparse_layout.py, decode_selection.py "mode 2"), ties to the lowest index (decode_selection.py);
+  - K and V are held in NVFP4 (nvfp4_attention.py: "dequantizes it into FP16 MMA fragments"), q is not; the routing
+    keys and queries are scored as NVFP4 ("block-scaled NVFP4 dot product", summary_scan.py);
+  - a sparse layer that owns no K/V reads those of `kv_source_map[layer]` and the pool of the last pool layer before it
+    (sparse_layout.py: "The other sparse layers select from the pool of the last indexer before them").
+NVFP4 is the public format: groups of 16, elements E2M1, scale E4M3 = amax / 6 (the serving code does not define the
+rounding of the scale; this is the usual recipe and the place a mismatch would first show).
 
-Usage: kolibri1.py MODEL-F32.gguf IDS.txt OURS.bin [--last K]
-       OURS.bin: `tona-ref MODEL - --ids IDS.txt --last K --logits-out X --residuals-out OURS.bin`
+Compares the residual after each layer (and with --full the logits) with `tona-ref --residuals-out`.
+
+Usage: kolibri1.py MODEL-F32.gguf IDS.txt OURS.bin [--last K] [--full [LOGITS.bin]]
+       OURS.bin: `tona-ref MODEL - --ids IDS.txt --last K --logits-out LOGITS.bin --residuals-out OURS.bin`
 Prints the worst deviation per layer relative to the largest residual entry of the position; exit status 1 above TOL.
 """
 
@@ -34,6 +55,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import kolibri1_sparse as sparse
 from ministral3 import read_gguf  # the GGUF reader is generic
 
 # 8 * 2^-24 * sqrt(N * K) as in tools/llama_reference.py, N <= 4 layers of 10 sequential products, K <= 512
@@ -58,6 +80,13 @@ class Model:
         assert not m["kolibri1.expert_weights_norm"]
         self.k = [[] for _ in range(self.n_layer)]
         self.v = [[] for _ in range(self.n_layer)]
+        self.src = list(m["kolibri1.attention.kv_source_map"])
+        self.pool_block = m["kolibri1.attention.indexer.candidate_block_size"]
+        self.pool_blocks = m["kolibri1.attention.indexer.candidate_top_k_blocks"]
+        self.index_topk = m["kolibri1.attention.indexer.top_k"]
+        self.is_pool = [bool(v) for v in m["kolibri1.attention.indexer.types"]]
+        self.k0 = [[] for _ in range(self.n_layer)]  # raw routing keys (KV head 0) of the layers that own K/V
+        self.pool = {}  # position -> pool mask of the last pool layer
 
     def w(self, name: str):
         if name not in self.cache:
@@ -103,6 +132,41 @@ class Model:
             ctx += [sum(e[t] / z * vals[t][g * self.hd + j] for t in range(len(e))) for j in range(self.hd)]
         return ctx
 
+    def heads_of(self, x, n_heads: int, name: str):
+        """Per-head RMSNorm of a projection."""
+        return [y for i in range(n_heads) for y in self.rms(x[i * self.hd : (i + 1) * self.hd], name)]
+
+    def rope_heads(self, x, n_heads: int, pos: int):
+        return [y for i in range(n_heads) for y in self.rope(x[i * self.hd : (i + 1) * self.hd], pos)]
+
+    def attention(self, layer: int, p: str, h, pos: int) -> list[float]:
+        """The attention sub-layer up to the output projection (before the post norm)."""
+        q = self.heads_of(self.matvec(p + "attn_q.weight", h), self.n_head, p + "attn_q_norm.weight")
+        if self.is_window[layer]:
+            k, v = (self.matvec(p + n, h) for n in ("attn_k.weight", "attn_v.weight"))
+            k = self.rope_heads(self.heads_of(k, self.n_kv, p + "attn_k_norm.weight"), self.n_kv, pos)
+            self.k[layer].append(k)
+            self.v[layer].append(v)
+            return self.matvec(p + "attn_output.weight", self.attend(layer, self.rope_heads(q, self.n_head, pos)))
+        src = self.src[layer]
+        if src == layer:  # owns K/V: NoPE, normalized keys; the cache is NVFP4, the routing keys stay raw
+            k, v = (self.matvec(p + n, h) for n in ("attn_k.weight", "attn_v.weight"))
+            k = self.heads_of(k, self.n_kv, p + "attn_k_norm.weight")
+            self.k0[layer].append(k[: self.hd])
+            self.k[layer].append(sparse.nvfp4(k))
+            self.v[layer].append(sparse.nvfp4(v))
+        return self.matvec(p + "attn_output.weight", self.sparse_context(layer, q, pos))
+
+    def sparse_context(self, layer: int, q, pos: int) -> list[float]:
+        src, n, hd = self.src[layer], pos + 1, self.hd
+        n_route = min(12, self.n_head)  # vllm_backend.py GROUP_HEADS = 12: n_head / n_kv of the model (48 / 4)
+        flat = sparse.nvfp4(q[: n_route * hd])
+        q_route = [flat[i * hd : (i + 1) * hd] for i in range(n_route)]
+        if self.is_pool[layer]:
+            self.pool[pos] = sparse.stage_one(q_route, self.k0[src], n, self.pool_block, self.pool_blocks, hd)
+        cells = sparse.select(q_route, self.k0[src], n, self.pool[pos], self.index_topk, hd)
+        return sparse.attend(q, self.k[src], self.v[src], cells, (self.n_head, self.n_kv, hd))
+
     def swiglu(self, x, gate, up, down, expert=None):
         a, b = self.matvec(gate, x, expert), self.matvec(up, x, expert)
         return self.matvec(down, [u / (1 + math.exp(-u)) * v for u, v in zip(a, b, strict=True)], expert)
@@ -130,20 +194,7 @@ class Model:
         for layer in range(upto):
             p = f"blk.{layer}."
             h = self.rms(x, p + "attn_norm.weight")
-            q, k, v = (self.matvec(p + n, h) for n in ("attn_q.weight", "attn_k.weight", "attn_v.weight"))
-            q = [
-                y
-                for i in range(self.n_head)
-                for y in self.rope(self.rms(q[i * self.hd : (i + 1) * self.hd], p + "attn_q_norm.weight"), pos)
-            ]
-            k = [
-                y
-                for i in range(self.n_kv)
-                for y in self.rope(self.rms(k[i * self.hd : (i + 1) * self.hd], p + "attn_k_norm.weight"), pos)
-            ]
-            self.k[layer].append(k)
-            self.v[layer].append(v)
-            a = self.matvec(p + "attn_output.weight", self.attend(layer, q))
+            a = self.attention(layer, p, h, pos)
             a = self.rms(a, p + "post_attention_norm.weight")
             x = [u + v for u, v in zip(x, a, strict=True)]
             f = self.rms(self.ffn(layer, self.rms(x, p + "ffn_norm.weight")), p + "post_ffw_norm.weight")
@@ -152,32 +203,56 @@ class Model:
         return out
 
 
-def main() -> int:
-    model, ids_file, ours = sys.argv[1:4]
-    last = int(sys.argv[sys.argv.index("--last") + 1]) if "--last" in sys.argv else 24
-    with open(ids_file) as f:
-        ids = [int(t) for t in f.read().split()]
-    m = Model(model)
-    upto = m.is_window.index(False)  # layers before the first sparse layer
+def read_floats(path: str) -> array.array:
     raw = array.array("f")
-    with open(ours, "rb") as f:
+    with open(path, "rb") as f:
         raw.frombytes(f.read())
-    d = len(m.w("token_embd.weight")[0]) // m.meta["kolibri1.vocab_size"]
-    per_step = m.n_layer * d
-    worst = [0.0] * upto
+    return raw
+
+
+def relative(a, b) -> float:
+    """Largest difference between two vectors relative to the largest entry of the second."""
+    return max(abs(x - y) for x, y in zip(a, b, strict=True)) / max(map(abs, b))
+
+
+def compare(m: "Model", ids: list[int], last: int, upto: int, files: tuple) -> tuple[list[float], float]:
+    """Worst deviation per layer and of the logits (when a logits file is given) over the last positions."""
+    raw, theirs = (read_floats(f) if f else None for f in files)
+    vocab = m.meta["kolibri1.vocab_size"]
+    d = len(m.w("token_embd.weight")[0]) // vocab
+    worst, worst_logit = [0.0] * upto, 0.0
     for pos, tok in enumerate(ids):
         res = m.step(tok, pos, upto)
         if pos < len(ids) - last:
             continue
-        base = (pos - (len(ids) - last)) * per_step
+        row = pos - (len(ids) - last)
         for layer in range(upto):
-            mine = raw[base + layer * d : base + (layer + 1) * d]
-            scale = max(abs(v) for v in res[layer])
-            worst[layer] = max(worst[layer], max(abs(a - b) for a, b in zip(mine, res[layer], strict=True)) / scale)
+            at = row * m.n_layer * d + layer * d
+            worst[layer] = max(worst[layer], relative(raw[at : at + d], res[layer]))
+        if theirs is not None:
+            logits = m.matvec("output.weight", m.rms(res[-1], "output_norm.weight"))
+            at = 2 + row * (vocab + 1) + 1  # 2 header words, then per row an index and the logits
+            worst_logit = max(worst_logit, relative(theirs[at : at + vocab], logits))
+    return worst, worst_logit
+
+
+def main() -> int:
+    model, ids_file, ours = sys.argv[1:4]
+    last = int(sys.argv[sys.argv.index("--last") + 1]) if "--last" in sys.argv else 24
+    full = "--full" in sys.argv
+    logits_file = sys.argv[sys.argv.index("--full") + 1] if full and sys.argv[-1] != "--full" else None
+    with open(ids_file) as f:
+        ids = [int(t) for t in f.read().split()]
+    m = Model(model)
+    upto = m.n_layer if full else m.is_window.index(False)  # without --full: the layers before the first sparse layer
+    worst, worst_logit = compare(m, ids, last, upto, (ours, logits_file))
     for layer, dev in enumerate(worst):
         print(f"layer {layer}: worst relative deviation {dev:.2e} (tolerance {TOL:.2e})")
-    bad = any(dev > TOL for dev in worst)
-    print("kolibri1 reference up to the first sparse layer:", "DIFFERS" if bad else "identical within the tolerance")
+    if logits_file:
+        print(f"logits: worst relative deviation {worst_logit:.2e} (tolerance {TOL:.2e})")
+    bad = any(dev > TOL for dev in worst) or worst_logit > TOL
+    where = "all layers" if full else "up to the first sparse layer"
+    print(f"kolibri1 reference, {where}:", "DIFFERS" if bad else "identical within the tolerance")
     return 1 if bad else 0
 
 
