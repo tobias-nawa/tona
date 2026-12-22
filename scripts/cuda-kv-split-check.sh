@@ -150,6 +150,62 @@ NEEDS="configure" step build_tests 30 10 "build the plan and kernel tests" cmake
 NEEDS="configure" step build_tools 15 5 "build tona-server, tona-check, tona-tokenize, tona-prefill-ab, tona-width-nll, tona" \
     cmake --build "$build" --target tona-server tona-check tona-tokenize tona-prefill-ab tona-width-nll tona
 
+# The model files and their downloads come first because the first thing after the build is a quality check that needs a
+# model: tona-width-nll, never run on a card before this session, on 1,024 tokens of one short text. A fault in it shows in
+# the first ten minutes, not after the kernel tests.
+# Models
+# Per model: catalog id, GB of the files, the variable that selects the KV format (F16 with =f16), minutes planned for
+# download, plan probes, CPU reference and quality gate (not measured; the table shows the measured ones afterwards).
+declare -A cat=([ministral]=ministral-3-14b [inkling]=inkling-2-mini-iq3_s [ornith]=ornith-1.5-35b-a3b
+    [bolt]=nemotron-bolt-74b-a9b-24gb [coder]=coder-iq1_m)
+declare -A gbs=([ministral]=9 [inkling]=12 [ornith]=22 [bolt]=23 [coder]=59)
+declare -A kvvar=([ministral]=TONA_MINISTRAL_KV [inkling]=TONA_INKLING_KV [ornith]=TONA_KV_FORMAT [bolt]=TONA_KV_FORMAT
+    [coder]=TONA_KV_FORMAT)
+declare -A path finished
+
+model_file() { find "$models_dir/${cat[$1]}" -name '*.gguf' 2>/dev/null | sort | head -1; }
+
+# shellcheck disable=SC2329
+download() { python3 tools/get_model.py "${cat[$1]}" --dest "$models_dir"; }
+
+# make_room <GB>: deletes the files of finished models, largest first, until the disk holds the download and a margin
+# shellcheck disable=SC2329
+make_room() {
+    local m
+    for m in coder bolt ornith inkling ministral; do
+        (($(free_gb) >= $1 + 25)) && return 0
+        [[ -n ${finished[$m]:-} && -n $(model_file "$m") ]] && rm -rf "${models_dir:?}/${cat[$m]}"
+    done
+    (($(free_gb) >= $1 + 25))
+}
+# shellcheck disable=SC2329
+width_smoke() { # the same call as the quality gate, small: F16 cache from the environment (A), int8 from --env (B)
+    local m=$1 d=$out/quality
+    head -c 8000 bench/corpus/python-stdlib-3.14.txt >"$d/smoke.txt"
+    env TONA_DETERMINISTIC=1 "${kvvar[$m]}=f16" "$build/tona-width-nll" "${path[$m]}" --prefill --env "${kvvar[$m]}=int8" \
+        -n 1024 --ctx 1536 --seq "$d/$m-smoke.seq" --tail-out "$d/$m-smoke.dump" "$d/smoke.txt" >"$d/$m-smoke.prefill"
+    local rc=$?
+    rm -f "$d/$m-smoke.seq"
+    ((rc == 0)) && python3 scripts/nll-compare.py "$d/$m-smoke.dump"
+}
+smoke_model=
+for entry in ${KVRENT_MODELS:-ministral inkling ornith bolt coder}; do
+    [[ ${entry%%=*} == ministral || ${entry%%=*} == inkling ]] && { smoke_model=$entry; break; }
+done
+if [[ -n $smoke_model ]]; then
+    m=${smoke_model%%=*}
+    if [[ $smoke_model == *=* ]]; then
+        path[$m]=${smoke_model#*=}
+    elif make_room "${gbs[$m]}" && NEEDS="build_tools" step "dl_$m" 20 "${gbs[$m]}" "download and verify $m (${gbs[$m]} GB)" \
+        download "$m"; then
+        path[$m]=$(model_file "$m")
+    fi
+    if [[ -n ${path[$m]:-} ]]; then
+        NEEDS="build_tools dl_$m" step width_smoke 5 0 "$m: tona-width-nll on 1,024 tokens, F16 against int8 (first check of the tool)" \
+            width_smoke "$m"
+    fi
+fi
+
 # The tests sit in the tree where their module builds them (host tests at the top, kernel tests in backends/cuda); a name
 # that is not built stops the step with a message instead of a shell error.
 # shellcheck disable=SC2329
@@ -211,21 +267,6 @@ if [[ $mode == quick ]]; then
     exit "$fail"
 fi
 
-# Models
-# Per model: catalog id, GB of the files, the variable that selects the KV format (F16 with =f16), minutes planned for
-# download, plan probes, CPU reference and quality gate (not measured; the table shows the measured ones afterwards).
-declare -A cat=([ministral]=ministral-3-14b [inkling]=inkling-2-mini-iq3_s [ornith]=ornith-1.5-35b-a3b
-    [bolt]=nemotron-bolt-74b-a9b-24gb [coder]=coder-iq1_m)
-declare -A gbs=([ministral]=9 [inkling]=12 [ornith]=22 [bolt]=23 [coder]=59)
-declare -A kvvar=([ministral]=TONA_MINISTRAL_KV [inkling]=TONA_INKLING_KV [ornith]=TONA_KV_FORMAT [bolt]=TONA_KV_FORMAT
-    [coder]=TONA_KV_FORMAT)
-declare -A path
-
-model_file() { find "$models_dir/${cat[$1]}" -name '*.gguf' 2>/dev/null | sort | head -1; }
-
-# shellcheck disable=SC2329
-download() { python3 tools/get_model.py "${cat[$1]}" --dest "$models_dir"; }
-
 # shellcheck disable=SC2329
 build_texts() { # code: Python standard library and the engine server; English: docs; German: the handbook pages
     local d=$out/quality
@@ -284,22 +325,11 @@ abort_probe() { # a client leaves 5 s into a prompt of 60,000 tokens: seconds un
 # shellcheck disable=SC2329
 cpu_reference() { env "${kvvar[$1]}=int8" "$build/tona-check" "${path[$1]}" "The quick brown fox" --backend cuda -n 32; }
 
-# make_room <GB>: deletes the files of finished models, largest first, until the disk holds the download and a margin
-# shellcheck disable=SC2329
-make_room() {
-    local m
-    for m in coder bolt ornith inkling ministral; do
-        (($(free_gb) >= $1 + 25)) && return 0
-        [[ -n ${finished[$m]:-} && -n $(model_file "$m") ]] && rm -rf "${models_dir:?}/${cat[$m]}"
-    done
-    (($(free_gb) >= $1 + 25))
-}
 # shellcheck disable=SC2329
 setup_compare() { python3 "$probe" compare --setup "$out/setup.json" "$out/probe/$1"-int8.json "$out/probe/$1"-f16.json; }
 
 # Order by what could stop the release: correctness (the CPU reference), then the planned context, then quality; one
 # model after the other, so the table answers for Ministral and Inkling first. A model that fails goes on to the next.
-declare -A finished
 NEEDS="" step texts 1 1 "build the quality texts" build_texts
 for entry in ${KVRENT_MODELS:-ministral inkling ornith bolt coder}; do
     m=${entry%%=*}
