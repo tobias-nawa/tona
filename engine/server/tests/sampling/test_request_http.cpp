@@ -36,7 +36,6 @@ int32_t script(const std::vector<int32_t>& h, uint64_t) {
         case THINK_END:
             return JUNK;
         case JUNK:
-            return END;
         case ANSWER:
             return END;
         default:
