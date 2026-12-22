@@ -1,9 +1,9 @@
 tona setup                                                                                                         2 / 3
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Set up tona
-! AMD Radeon RX 6500 XT (4 GB VRAM) · 16 GB RAM · Esc: what to check
-! No model fits this machine: with 4 GB of graphics memory and 16 GB of RAM every model would keep less than 8K of
-context. A card with 5 GB of graphics memory would do.
+! AMD Radeon RX 550 (2 GB VRAM) · 16 GB RAM · Esc: what to check
+! No model fits this machine: with 2 GB of graphics memory and 16 GB of RAM every model would keep less than 8K of
+context. A card with 4 GB of graphics memory would do.
 
 Spoken languages
 ▸ [ ] English   [ ] Deutsch   [ ] Français   [ ] Español   [ ] Italiano   + More

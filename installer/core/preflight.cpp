@@ -125,7 +125,7 @@ std::string vram_limit_note(const Gpu* g, double limit_gb, double need_gb, bool 
     }
     if (!user_limit)
         return std::format("Only {:.1f} GB of graphics memory are free for the model, at least {:.1f} GB needed",
-                           limit_gb, need_gb);
+                           std::max(0.0, limit_gb), need_gb);  // a small card minus the reserve is below zero
     return std::format("VRAM limit {:.1f} GB too small, at least {:.1f} GB needed", limit_gb, need_gb);
 }
 

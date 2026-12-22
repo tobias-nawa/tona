@@ -15,8 +15,8 @@ Preflight
 ✓ GPU access    /dev/kfd readable
 ✓ Local port    port 8662 free
 · below 20 GB RAM the model is read from the drive while it answers: much slower (measured from 20 GB)
-· about 22K of context: enough for chat and documents, too little for coding agents (they need 32K, which takes about
-8.5 GB)
+
+
 
 
 
