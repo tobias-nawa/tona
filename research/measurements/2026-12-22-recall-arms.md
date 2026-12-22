@@ -174,3 +174,21 @@ the language sets, first run, cover only changed:
 Fallback if the judge does not arrive: F with cover 0.59. It meets the false alarm target in every language and beats
 the shipped words on every same-word and word-form class, but it gives up half of the F gain in German (19% against
 65%) and Spanish (62 against 100). A request-statistics weight (`requests`) did not change these numbers.
+
+## Plan: word weight from the tokenizer of the loaded model (written before the run, first numbers below)
+
+Idea: in a BPE vocabulary a word that is one early token is common in every language the model knows; such a word
+counts little in the cover (`recall_scale.py`: scale 1 for words of several tokens, min(1, id / (alpha * vocabulary))
+for one token; query side only, `RecallOptions::word_scale`). Tuning: alpha on set 1 and the language sets,
+first run on set 2. Goal: same word at 95% or more in all languages and false alarms on general questions at most
+10%, at cover 0.50, so that this replaces the cover 0.59 fallback.
+Expectation: German same word 65 to 90, Italian and French general false alarms at most 10%, no loss in French,
+Spanish, Italian. Drop: any language loses more than 5 points of same-word hit, or a general question stays above 10%.
+
+First numbers (Ornith tokenizer, language sets, cover 0.50; same word de/fr/es/it, general false alarms de/fr/es/it,
+same/mixed): F 65/100/100/100, 0/25/0/75, 75; alpha 0.05: 75/85/100/100, 0/25/0/8, 71; alpha 0.10: 71/77/100/100,
+0/25/0/8, 54; alpha 0.20: 71/71/100/92, 0/25/8/8, 54. Read: Italian general false alarms fall from 75 to 8% and
+German rises by 6 to 10 points, but French loses 15 to 29 points and its false alarm stays at 25%, and the mixed class
+loses. Does not meet the goal yet. Open: the token id is only a rank proxy (in the Inkling vocabulary the whole-word
+tokens sit in one block that starts at id 149,900, so ids are not comparable across models), the weight also lowers the
+topic words that are common technical words ("limit", "journal", "timeout" are single early tokens).

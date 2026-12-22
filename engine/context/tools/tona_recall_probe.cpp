@@ -181,11 +181,14 @@ int run(int argc, char** argv) {
     json out = {{"sections", sections.size()}, {"queries", json::array()}};
     const Archive arc{msgs, sections, terms};
     std::vector<std::vector<std::string>> requests;
+    std::unordered_map<std::string, double> scale;
+    for (const auto& [w, v] : cases.value("word_scale", json::object()).items()) scale[w] = v.get<double>();
     if (o.request_weight)
         requests = context::request_term_sets(msgs, o.recall.words, cases.value("query_in_messages", false));
     for (const auto& q : cases.at("queries")) {
         context::RecallOptions ro = query_options(q, o.recall, alt_weight);
         if (o.request_weight) ro.requests = &requests;
+        ro.word_scale = scale.empty() ? nullptr : &scale;
         const std::string text =
             q.value("auto", false) ? context::current_request(msgs) : q.at("text").get<std::string>();
         json r = run_query(text, arc, o, ro, count);
