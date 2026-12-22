@@ -271,7 +271,7 @@ void Forward::emit_add_norm_q8(float* res, const float* add, const float* w, int
 void Forward::emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int n_logits) {
     const int d = static_cast<int>(h_.d), ff = static_cast<int>(h_.d_ff);
     const int nh = static_cast<int>(h_.n_head), nkv = static_cast<int>(h_.n_head_kv);
-    const int hd = static_cast<int>(h_.head_dim), nrot = static_cast<int>(h_.n_rot);
+    const int hd = static_cast<int>(h_.head_dim);
     float* xd = x_.as<float>();
     float* xnd = xn_.as<float>();
     int8_t* xqd = xq_.as<int8_t>();
@@ -384,7 +384,7 @@ void Forward::run_narrow_batch(const int32_t* tokens, int n, int n_logits, float
 void Forward::run_wide(const int32_t* tokens, int n, int n_logits, float* logits_out) {
     const int d = static_cast<int>(h_.d), ff = static_cast<int>(h_.d_ff);
     const int nh = static_cast<int>(h_.n_head), nkv = static_cast<int>(h_.n_head_kv);
-    const int hd = static_cast<int>(h_.head_dim), nrot = static_cast<int>(h_.n_rot);
+    const int hd = static_cast<int>(h_.head_dim);
     float* he = host_emb_.as<float>();
     for (int t = 0; t < n; ++t) {
         dequant_token_row(*m_.tok_embd(), h_.vocab, h_.d, tokens[t], he + static_cast<size_t>(t) * d);
