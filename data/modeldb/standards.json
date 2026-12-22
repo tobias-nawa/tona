@@ -72,8 +72,8 @@
       "id": "cpu-reference",
       "scope": "shared",
       "level": "report",
-      "text": "An FP32 CPU reference of the architecture exists and a unit test checks it against values that do not come from the reference itself.",
-      "verify": "test: a test in engine/models/<arch>/tests/ that compares the reference with HF or llama.cpp values, a fixture of them, or fixed tokens of a mini model (data/mini-models/expected); a test that only loads the model or reads its hyperparameters is no proof; evidence is that test file",
+      "text": "An FP32 CPU reference of the architecture exists and a unit test checks it against values from the maker's reference implementation.",
+      "verify": "test: a test in engine/models/<arch>/tests/ that compares the reference with HF or llama.cpp values or a fixture of them (the MinerU parity test is the pattern); tests on random weights, hand-computed single operations and expected tokens that our own CPU run produced are regression tests, no proof; evidence is that test file",
       "kinds": [
         "text",
         "documents",

@@ -13,12 +13,6 @@
     "metal"
   ],
   "cells": {
-    "cpu-reference": {
-      "state": "done",
-      "evidence": [
-        "engine/models/qwen35moe/tests/test_qwen35moe.cpp"
-      ]
-    },
     "chat-format": {
       "state": "done",
       "evidence": [
@@ -38,6 +32,9 @@
       ]
     },
     "tokenizer": {
+      "state": "unproven"
+    },
+    "cpu-reference": {
       "state": "unproven"
     }
   }

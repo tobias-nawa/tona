@@ -7,10 +7,7 @@
   ],
   "cells": {
     "cpu-reference": {
-      "state": "done",
-      "evidence": [
-        "engine/models/audio/tests/test_cohere_mini.cpp"
-      ]
+      "state": "unproven"
     }
   }
 }

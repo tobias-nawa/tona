@@ -12,12 +12,6 @@
     "metal"
   ],
   "cells": {
-    "cpu-reference": {
-      "state": "done",
-      "evidence": [
-        "engine/models/nemotron_h/tests/test_nemotron_h.cpp"
-      ]
-    },
     "chat-format": {
       "state": "done",
       "evidence": [
@@ -37,6 +31,9 @@
       ]
     },
     "tokenizer": {
+      "state": "unproven"
+    },
+    "cpu-reference": {
       "state": "unproven"
     }
   }

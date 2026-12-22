@@ -10,12 +10,6 @@
     "metal"
   ],
   "cells": {
-    "cpu-reference": {
-      "state": "done",
-      "evidence": [
-        "engine/models/ministral3/tests/test_ministral3.cpp"
-      ]
-    },
     "chat-format": {
       "state": "done",
       "evidence": [
@@ -35,6 +29,9 @@
       ]
     },
     "tokenizer": {
+      "state": "unproven"
+    },
+    "cpu-reference": {
       "state": "unproven"
     }
   }

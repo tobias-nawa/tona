@@ -12,12 +12,6 @@
     "metal"
   ],
   "cells": {
-    "cpu-reference": {
-      "state": "done",
-      "evidence": [
-        "engine/models/inkling/tests/test_ref_inkling_ops.cpp"
-      ]
-    },
     "chat-format": {
       "state": "done",
       "evidence": [
@@ -37,6 +31,9 @@
       ]
     },
     "tokenizer": {
+      "state": "unproven"
+    },
+    "cpu-reference": {
       "state": "unproven"
     }
   }

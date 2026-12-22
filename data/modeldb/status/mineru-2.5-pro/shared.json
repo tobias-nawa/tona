@@ -9,7 +9,7 @@
     "cpu-reference": {
       "state": "done",
       "evidence": [
-        "engine/models/mineru/tests/test_mineru_oracle.cpp"
+        "engine/models/mineru/tests/test_mineru_parity.cpp"
       ]
     }
   }

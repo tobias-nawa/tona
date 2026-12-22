@@ -10,12 +10,6 @@
     "metal"
   ],
   "cells": {
-    "cpu-reference": {
-      "state": "done",
-      "evidence": [
-        "engine/models/kolibri1/tests/test_kolibri1.cpp"
-      ]
-    },
     "chat-format": {
       "state": "done",
       "evidence": [
@@ -35,6 +29,9 @@
       ]
     },
     "tokenizer": {
+      "state": "unproven"
+    },
+    "cpu-reference": {
       "state": "unproven"
     }
   }
