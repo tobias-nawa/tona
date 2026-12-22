@@ -29,9 +29,9 @@ void require(bool cond, const char* expr) {
 void report(const char* label, const Shape& sh, const Result& r) {
     std::printf(
         "%s ctx=%zu requests=%zu reused=%.1f%% used=%.1f%% max_sent=%zu eff=%zu batches=%zu compactions=%zu "
-        "prefix_violations=%zu over_window=%zu\n",
+        "prefix_violations=%zu prefix_changes=%zu over_window=%zu guard_events=%zu guard_added=%zu\n",
         label, sh.n_ctx, r.requests, 100.0 * r.reused_share(), 100.0 * r.used_share(), r.max_sent, r.eff, r.batches,
-        r.compactions, r.prefix_violations, r.over_window);
+        r.compactions, r.prefix_violations, r.prefix_changes, r.over_window, r.guard_events, r.guard_added);
     std::fflush(stdout);
 }
 
@@ -84,6 +84,64 @@ void test_one_long_turn() {
             CHECK(r.compactions >= 1);
         }
     }
+}
+
+// Ledger items change between requests (decisions in the steps): the block of missing items is part of the head and
+// stays the same until the next batch, so the sent prompt only grows at the end between events.
+void test_ledger_changes_keep_the_prefix() {
+    for (const Agent a : {Agent::Claude, Agent::Pi}) {
+        for (const size_t ctx : {size_t{16384}, size_t{32768}, size_t{92901}, size_t{262144}}) {
+            Shape sh = shape_for(a, ctx);
+            sh.turn_len = 100000;
+            sh.min_requests = 100;
+            sh.ledger_changes = true;
+            const Result r = run(sh);
+            report(a == Agent::Claude ? "claude-ledger" : "pi-ledger", sh, r);
+            CHECK(r.prefix_violations == 0);
+            CHECK(r.over_window == 0);
+            CHECK(r.guard_added > 0);  // the block is really part of the head
+            CHECK(r.guard_events <= r.batches + r.compactions + 1);
+        }
+    }
+}
+
+// The size that was sent just before the client replaced its history with a summary is where that client compacts: the
+// limit is learned once and stays with the session, so Lookback acts below it from then on.
+void test_client_limit_is_learned() {
+    SessionStore store(4, 600);
+    CompactParams p;
+    p.n_ctx = 20000;
+    const auto step = [&](const std::vector<Message>& msgs) {
+        const Snapshot snap = store.observe(msgs, tokens_of, SessionScope{1, "s"});
+        const Compacted c = compact(snap, msgs, 100, p, tokens_of);
+        store.set_shape(snap.id, c.shape);
+        return c;
+    };
+    std::vector<Message> hist = {{"user", "Fix the parser.", "", {}}};
+    Compacted last;
+    for (size_t i = 0; i < 12; i++) {
+        hist.push_back({"assistant", "Reading file " + std::to_string(i) + ". " + std::string(4800, 'a'), "", {}});
+        hist.push_back({"user", "Next step " + std::to_string(i) + ".", "", {}});
+        last = step(hist);
+    }
+    CHECK(last.shape.client_limit == 0);  // the client has not compacted yet
+    const size_t sent_before = last.shape.last_sent;
+    CHECK(sent_before > 12000);
+    std::vector<Message> summary = {{"user", "Summary of the session so far. " + std::string(1500, 's'), "", {}},
+                                    {"assistant", "Understood.", "", {}},
+                                    {"user", "Continue.", "", {}}};
+    const Compacted resumed = step(summary);
+    CHECK(resumed.shape.client_limit == sent_before);
+    for (size_t i = 0; i < 3; i++) {
+        summary.push_back({"assistant", "Working. " + std::string(2400, 'b'), "", {}});
+        summary.push_back({"user", "More.", "", {}});
+        last = step(summary);
+    }
+    CHECK(last.shape.client_limit == sent_before);  // kept with the session
+    CHECK(last.thresholds.trigger < sent_before);
+    // Without a learned limit the trigger stays at the window minus one step
+    CompactParams free_p = p;
+    CHECK(derive_thresholds(effective_ctx(free_p), 500, free_p).trigger > sent_before);
 }
 
 // The trigger is the window minus one step of growth; the model and client limits only lower it.
@@ -239,6 +297,8 @@ int main() {
         test_shape_of_both_agents_at_all_windows();
         test_one_long_turn();
         test_trigger_is_derived();
+        test_ledger_changes_keep_the_prefix();
+        test_client_limit_is_learned();
         std::puts("test_lookback_shape: all checks passed");
         return 0;
     } catch (const std::exception& e) {

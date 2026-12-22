@@ -103,8 +103,20 @@ uint64_t tenant_hash_for_request(const httplib::Request& req, std::string_view u
     return hash_tenant_identity(extract_auth_credential(req), split_user_id(trim_ascii(user_id)).user);
 }
 
+namespace {
+
+// X-Tona-Compact: a plain number of tokens; anything else is ignored
+size_t compact_header(const httplib::Request& req) {
+    const std::string v = trim_ascii(req.get_header_value("X-Tona-Compact"));
+    if (v.empty() || v.size() > 9 || v.find_first_not_of("0123456789") != std::string::npos) return 0;
+    return static_cast<size_t>(std::stoull(v));
+}
+
+}  // namespace
+
 context::SessionScope session_scope_from_request(const httplib::Request& req, const json& body, bool openai_format) {
     context::SessionScope scope;
+    scope.client_compact = compact_header(req);
     const std::string token = extract_auth_credential(req);
     const UserIdentity who = split_user_id(extract_user_id(body, openai_format));
     scope.tenant_hash = hash_tenant_identity(token, who.user);

@@ -58,6 +58,18 @@ struct ShapeState {
     std::unordered_map<std::string, size_t> masked_at;
     std::unordered_set<uint64_t> pinned;
 
+    // Block of ledger items the visible history lost (ledger_guard.h). It is part of the head and stays the same until
+    // the next batch event, so the head, and with it every token behind it, does not change between batches.
+    std::string guard_text;
+    size_t guard_tokens = 0;  // tokens the block adds to the prompt (0: no block)
+    uint64_t guard_key = 0;   // hash of the head message the block sits in, before the block (0: not computed yet)
+
+    // The prompt size sent with the last request, and where the client compacts by itself: the size that was sent just
+    // before the history was replaced by the client's summary. Lookback keeps its trigger below it from then on, so the
+    // client never reaches its own threshold (0: the client did not compact in this session yet).
+    size_t last_sent = 0;
+    size_t client_limit = 0;
+
     LadderStats ladder;  // cumulative
     ShapeStats stats() const { return {masked_total, rereads, batches, ladder}; }
     // Records the unmasked history size of the current request and updates the growth estimate.

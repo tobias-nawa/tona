@@ -55,7 +55,9 @@ GuardResult guard_head(const Ledger& ledger, std::vector<Message>& msgs, size_t 
 
 // Same check for a compaction request: the block goes in front of the instruction message (`index`), which stays the
 // last thing the model reads, so the answer keeps the format the agent asked for.
+// `stored` is the block the head already holds (compact_guard.h); it does not count as visible, so the summarizer gets
+// the items in front of its instruction as well.
 GuardResult guard_instruction(const Ledger& ledger, std::vector<Message>& msgs, size_t index, size_t budget_tokens,
-                              const TokenCounter& count);
+                              const TokenCounter& count, std::string_view stored = {});
 
 }  // namespace tona::context

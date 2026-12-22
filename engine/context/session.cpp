@@ -106,19 +106,7 @@ void SessionStore::save_if_changed(Session& s) {
     }
 }
 
-Snapshot SessionStore::observe(const std::vector<Message>& msgs, const TokenCounter& count, const SessionScope& scope) {
-    std::vector<uint64_t> hashes;
-    hashes.reserve(msgs.size());
-    for (const auto& m : msgs) hashes.push_back(hash_message(m));
-    std::lock_guard lk(mu_);
-    const auto it = locate(msgs, hashes, scope);
-    sessions_.splice(sessions_.end(), sessions_, it);
-    Session& s = *it;
-    const bool replaced = extend(s, msgs, hashes, count);
-    save_if_changed(s);
-    s.seen = std::chrono::steady_clock::now();
-    s.updated_epoch_s = session_epoch_now_s();
-
+Snapshot SessionStore::snapshot_of(const Session& s) {
     Snapshot snap;
     snap.id = s.id;
     snap.hashes = s.hashes;
@@ -132,8 +120,60 @@ Snapshot SessionStore::observe(const std::vector<Message>& msgs, const TokenCoun
     snap.shape = s.shape;
     snap.terms = s.terms;
     snap.archive = s.archive;
+    return snap;
+}
+
+Snapshot SessionStore::observe(const std::vector<Message>& msgs, const TokenCounter& count, const SessionScope& scope) {
+    std::vector<uint64_t> hashes;
+    hashes.reserve(msgs.size());
+    for (const auto& m : msgs) hashes.push_back(hash_message(m));
+    std::lock_guard lk(mu_);
+    const auto it = locate(msgs, hashes, scope);
+    sessions_.splice(sessions_.end(), sessions_, it);
+    Session& s = *it;
+    const bool replaced = extend(s, msgs, hashes, count);
+    save_if_changed(s);
+    s.seen = std::chrono::steady_clock::now();
+    s.updated_epoch_s = session_epoch_now_s();
+
+    Snapshot snap = snapshot_of(s);
     snap.history_replaced = replaced;
     snap.client_resume = detect_client_compaction(msgs).kind == CompactionKind::Resume;
+    return snap;
+}
+
+std::optional<Snapshot> SessionStore::peek(const std::vector<Message>& msgs, const TokenCounter& count,
+                                           const SessionScope& scope) {
+    std::vector<uint64_t> hashes;
+    hashes.reserve(msgs.size());
+    for (const auto& m : msgs) hashes.push_back(hash_message(m));
+    std::lock_guard lk(mu_);
+    SessionList::iterator it = sessions_.end();
+    if (!scope.session_key.empty()) {
+        if (const auto k = keyed_.find(ScopedKey{scope.tenant_hash, scope.session_key}); k != keyed_.end())
+            it = k->second;
+    } else {
+        it = locate_unscoped(msgs, hashes, scope);
+    }
+    if (it == sessions_.end()) return std::nullopt;
+    const Session& s = *it;
+    Snapshot snap = snapshot_of(s);
+    const size_t keep = common_prefix(s.hashes, hashes);
+    snap.history_replaced = keep < s.msgs.size() && (structurally_replaced(s.msgs, msgs, keep) ||
+                                                     detect_client_compaction(msgs).kind == CompactionKind::Resume);
+    snap.client_resume = detect_client_compaction(msgs).kind == CompactionKind::Resume;
+    snap.hashes = hashes;
+    snap.tokens.assign(s.tokens.begin(), s.tokens.begin() + static_cast<ptrdiff_t>(keep));
+    for (size_t i = keep; i < msgs.size(); i++) snap.tokens.push_back(message_tokens(msgs[i], count));
+    snap.sections = split_sections(msgs, snap.hashes, snap.tokens, body_start(msgs), step_cap_);
+    snap.extracted.clear();
+    for (const Section& sec : snap.sections) {
+        if (s.extracted.contains(sec.key)) snap.extracted.insert(sec.key);
+    }
+    if (snap.frozen.valid() && snap.frozen.prefix != prefix_hash(snap.hashes, snap.frozen.cut)) {
+        snap.frozen = Frozen{};
+        snap.recalled = Recalled{};
+    }
     return snap;
 }
 

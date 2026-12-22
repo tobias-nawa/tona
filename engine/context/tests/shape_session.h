@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "context/compactor.h"
+#include "context/ledger_guard.h"
 #include "context/session.h"
 
 namespace tona::context::shape_test {
@@ -34,7 +35,9 @@ struct Shape {
     size_t min_requests = 30;
     size_t tool_lo = 2000;  // tokens of one tool output
     size_t tool_hi = 8000;
-    size_t turn_len = 4;  // requests per user message; a very large value gives one long turn
+    bool ledger_changes = false;  // some steps state a decision: the ledger grows between requests
+    bool hook_guard = false;      // add the ledger block after compact() on every request, as the hook did before
+    size_t turn_len = 4;          // requests per user message; a very large value gives one long turn
 };
 
 // Scales the tool sizes of the captures (2K to 8K tokens) down for small windows so one output stays below a tenth.
@@ -101,6 +104,12 @@ private:
     // One agent step: read one or two files, sometimes edit one (its earlier reads become stale), sometimes run a
     // failing build, and every fourth request ends the turn with a final answer.
     void add_step(std::vector<Message>& hist, bool final_step) {
+        if (sh_.ledger_changes && ids_ % 3 == 0) {
+            hist.push_back({"assistant",
+                            "I decided to use helper_" + std::to_string(ids_) + " instead of the old code path.",
+                            "",
+                            {}});
+        }
         const size_t reads = 1 + rng_.next(2);
         for (size_t k = 0; k < reads; k++) {
             const size_t f = rng_.next(8);
@@ -150,6 +159,9 @@ struct Result {
     size_t broken_pairs = 0;       // requests with a tool result without its call or a call without a result
     size_t ckpt_hints = 0;         // requests that carried a checkpoint hint
     size_t ckpt_early = 0;         // mask batches that changed a message before the hint of the request before
+    size_t guard_events = 0;       // requests that computed the ledger block anew
+    size_t guard_added = 0;        // ledger items those blocks added
+    size_t prefix_changes = 0;     // requests whose prompt does not extend the one before
     size_t batches = 0;
     size_t compactions = 0;
     size_t fits_broken = 0;  // requests that fit as sent by the client but not after the rewrite
@@ -231,6 +243,7 @@ inline void record(Result& r, const Compacted& c, const Sent& m, size_t eff, boo
     if (m.tokens > eff) r.over_window++;
     if (raw_fits && m.tokens > eff) r.fits_broken++;
     if (c.fresh) r.compactions++;
+    if (c.guard_event) r.guard_events++, r.guard_added += c.guard.added;
     if (flags_of(c, false).batch) r.batches++;
 }
 
@@ -259,8 +272,30 @@ inline void check_hint(const std::vector<Message>& prev, const std::vector<Messa
     if (d < hint) r.ckpt_early++;
 }
 
+// What the hook sends: the rewritten history, with the ledger block added after compact() when `hook_guard` asks for
+// the behavior from before the block became part of the shape.
+inline std::vector<Message> sent_prompt(const Shape& sh, const Snapshot& snap, const std::vector<Message>& msgs,
+                                        const Compacted& c, const CompactParams& p) {
+    std::vector<Message> sent = c.rewritten ? c.msgs : msgs;
+    if (sh.hook_guard && (c.rewritten || snap.history_replaced || snap.client_resume)) {
+        guard_head(guard_ledger(snap, msgs), sent, body_start(sent), guard_budget_tokens(effective_ctx(p)), tokens_of);
+    }
+    return sent;
+}
+
+// Hands the results of compact() back to the store as ContextHook::rewrite does.
+inline void store_results(SessionStore& store, const Snapshot& snap, const Compacted& c, [[maybe_unused]] bool shape) {
+    if (c.recall_changed && !c.fresh) {
+        store.set_recalled(snap.id, c.recalled, snap.hashes.size(), prefix_hash(snap.hashes, snap.hashes.size()));
+    }
+    if (c.fresh) store.set_frozen(snap.id, c.frozen);
+#ifndef TONA_SHAPE_MAIN
+    if (shape) store.set_shape(snap.id, c.shape);
+#endif
+}
+
 // Feeds the session through the store as the hook does. `use_shape` is false for the reference version.
-inline Result run(const Shape& sh, [[maybe_unused]] bool use_shape = true) {
+inline Result run(const Shape& sh, bool use_shape = true) {
     Result r;
     const TokenCounter count = tokens_of;
     SessionStore store(4, 6000);
@@ -273,15 +308,10 @@ inline Result run(const Shape& sh, [[maybe_unused]] bool use_shape = true) {
         const size_t overhead = 2000;
         const Snapshot snap = store.observe(msgs, count, SessionScope{1, "s"});
         Compacted c = compact(snap, msgs, overhead, p, count);
-        if (c.recall_changed && !c.fresh) {
-            store.set_recalled(snap.id, c.recalled, snap.hashes.size(), prefix_hash(snap.hashes, snap.hashes.size()));
-        }
-        if (c.fresh) store.set_frozen(snap.id, c.frozen);
-#ifndef TONA_SHAPE_MAIN
-        if (use_shape) store.set_shape(snap.id, c.shape);
-#endif
-        const std::vector<Message>& sent = c.rewritten ? c.msgs : msgs;
+        store_results(store, snap, c, use_shape);
+        const std::vector<Message> sent = sent_prompt(sh, snap, msgs, c, p);
         const bool first = r.requests == 0;
+        if (!extends(prev, sent)) r.prefix_changes++;
         if (!flags_of(c, first).event && !extends(prev, sent)) r.prefix_violations++;
         check_verbatim(msgs, sent, r);
         check_structure(msgs, sent, r);

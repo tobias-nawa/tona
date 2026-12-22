@@ -68,7 +68,9 @@ std::string conversation_text(const std::vector<Message>& msgs) {
 }
 
 // Context size and output headroom of this request
-context::CompactParams request_params(context::CompactParams params, const ModelSlot& slot, const Request& q) {
+context::CompactParams request_params(context::CompactParams params, const ModelSlot& slot, const Request& q,
+                                      const context::SessionScope& scope) {
+    if (params.client_compact_tokens == 0) params.client_compact_tokens = scope.client_compact;
     if (slot.engine && slot.engine->max_ctx() > 0) params.n_ctx = static_cast<size_t>(slot.engine->max_ctx());
     const bool deterministic = tona::env::flag("TONA_DETERMINISTIC");
     params.reserved_output_tokens =
@@ -118,7 +120,7 @@ void ContextHook::rewrite(const ModelSlot& slot, Request& q, const context::Sess
         side_requests_++;  // a helper request: no session, no ledger, no rewrite
         return;
     }
-    const context::CompactParams params = request_params(set_.params, slot, q);
+    const context::CompactParams params = request_params(set_.params, slot, q, scope);
     if (params.n_ctx == 0) return;
     const auto count = counter_of(slot);
     if (cc.kind == context::CompactionKind::Request && cc.separate) {
@@ -134,17 +136,35 @@ void ContextHook::rewrite(const ModelSlot& slot, Request& q, const context::Sess
         summary_requests_++;
         instruction = take_instruction(q, cc);
     }
-    const RewriteOutcome out = rewrite_history(q, scope, params, count, cc);
+    const RewriteOutcome out = rewrite_history(q, scope, params, count);
     const size_t budget = context::guard_budget_tokens(context::effective_ctx(params));
     if (asks) {
         const bool merged = instruction.merged;
         restore_instruction(q, std::move(instruction));
-        note_guard(context::guard_instruction(out.ledger, q.msgs, q.msgs.size() - 1, budget, count));
+        note_guard(context::guard_instruction(out.ledger, q.msgs, q.msgs.size() - 1, budget, count, out.guard_text));
         merge_instruction(q, merged);
-    } else if (out.rewritten || out.replaced) {
+    } else {
         if (out.replaced) resumes_++;
-        note_guard(context::guard_head(out.ledger, q.msgs, out.head_last, budget, count));
+        if (out.guard_event) note_guard(out.guard);
     }
+}
+
+void ContextHook::preview(const ModelSlot& slot, Request& q, const context::SessionScope& scope) {
+    if (!set_.enabled() || q.warm || context::detect_client_compaction(q.msgs).kind != context::CompactionKind::None) {
+        return;
+    }
+    const context::CompactParams params = request_params(set_.params, slot, q, scope);
+    if (params.n_ctx == 0) return;
+    const auto count = counter_of(slot);
+    const MultimodalView mv = prepare_context_view(q);
+    const std::vector<Message>& view = mv.msgs();
+    const auto snap = store_.peek(view, count, scope);
+    if (!snap) return;
+    const size_t overhead = count(q.tools.dump(-1, ' ', false, json::error_handler_t::replace)) + 64;
+    context::Compacted c = context::compact(*snap, view, overhead, params, count);
+    if (!c.rewritten) return;
+    restore_multimodal_messages(q.msgs, mv, *snap, c);
+    q.msgs = std::move(c.msgs);
 }
 
 void ContextHook::note_guard(const context::GuardResult& g) {
@@ -169,8 +189,7 @@ void ContextHook::guard_summary_conversation(Request& q, size_t system_index, co
 
 ContextHook::RewriteOutcome ContextHook::rewrite_history(Request& q, const context::SessionScope& scope,
                                                          const context::CompactParams& params,
-                                                         const context::TokenCounter& count,
-                                                         const context::ClientCompaction& cc) {
+                                                         const context::TokenCounter& count) {
     RewriteOutcome out;
     const MultimodalView mv = prepare_context_view(q);
     const std::vector<Message>& view = mv.msgs();
@@ -178,7 +197,6 @@ ContextHook::RewriteOutcome ContextHook::rewrite_history(Request& q, const conte
     const context::Snapshot snap = store_.observe(view, count, scope);
     out.ledger = context::guard_ledger(snap, view);
     out.replaced = snap.history_replaced || snap.client_resume;
-    out.head_last = cc.kind == context::CompactionKind::Resume ? cc.index + cc.span - 1 : context::body_start(view);
     context::Compacted c = context::compact(snap, view, overhead, params, count);
     if (c.recall_changed && !c.fresh &&
         store_.set_recalled(snap.id, c.recalled, snap.hashes.size(),
@@ -194,13 +212,15 @@ ContextHook::RewriteOutcome ContextHook::rewrite_history(Request& q, const conte
                 c.sections_old, c.sections_kept, c.prompt_tokens);
     }
     if (c.masked_tools > 0) masked_tools_ += static_cast<int64_t>(c.masked_tools);
+    out.guard = c.guard;
+    out.guard_event = c.guard_event;
+    out.guard_text = c.shape.guard_text;
     q.ckpt_msg = c.checkpoint_msg;
     if (!c.rewritten) return out;
     restore_multimodal_messages(q.msgs, mv, snap, c);
     rewritten_++;
     q.msgs = std::move(c.msgs);
     out.rewritten = true;
-    out.head_last = context::body_start(q.msgs);
     return out;
 }
 

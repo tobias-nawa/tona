@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <numeric>
 
+#include "context/compact_guard.h"
 #include "context/compact_head.h"
 #include "context/last_resort.h"
 #include "context/tool_mask.h"
@@ -43,6 +44,7 @@ struct Work {
     const TokenCounter& count;
     size_t overhead = 0;
     size_t eff = 0;
+    size_t guard = 0;  // tokens of the stored ledger block, part of every prompt that is sent
 };
 
 bool has_frozen(const Snapshot& snap, const std::vector<Message>& msgs) {
@@ -118,7 +120,7 @@ bool try_compaction(Work& w) {
     const size_t head_all =
         std::accumulate(snap.tokens.begin(), snap.tokens.begin() + static_cast<ptrdiff_t>(cut), size_t{0});
     const size_t all = std::accumulate(snap.tokens.begin(), snap.tokens.end(), size_t{0});
-    c.prompt_tokens = w.overhead + all - head_all + head_cost(c.frozen, c.recalled, w.count);
+    c.prompt_tokens = w.overhead + all - head_all + head_cost(c.frozen, c.recalled, w.count) + w.guard;
     reapply_masks(c, snap, w.msgs, w.p.mask_tools);
     if (c.prompt_tokens >= w.r.prompt_tokens) return false;
     w.r = std::move(c);
@@ -187,6 +189,16 @@ size_t next_change(Compacted& r, const Snapshot& snap, const std::vector<Message
     return first_change(make_view(r, snap, msgs), r.shape, lim);
 }
 
+// Thresholds of this request. Where the client compacts by itself is the size sent just before it replaced its
+// history; it is learned once and then keeps the trigger below it.
+Thresholds learn_thresholds(Compacted& r, const Snapshot& snap, const std::vector<Message>& msgs,
+                            const CompactParams& p, size_t eff) {
+    if (snap.history_replaced && snap.shape.last_sent > 0) r.shape.client_limit = snap.shape.last_sent;
+    CompactParams limited = p;
+    if (r.shape.client_limit > 0) limited.client_compact_tokens = r.shape.client_limit;
+    return derive_thresholds(eff, growth_estimate(r, snap, tail_origin(r, snap, msgs)), limited);
+}
+
 }  // namespace
 
 Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t overhead_tokens,
@@ -200,7 +212,9 @@ Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t
     apply_head(r, snap, msgs, p, count);
     Work w{r, snap, msgs, p, count, overhead_tokens, effective_ctx(p)};
     if (w.eff == 0) return r;
-    r.thresholds = derive_thresholds(w.eff, growth_estimate(r, snap, tail_origin(r, snap, msgs)), p);
+    w.guard = guard_reserved_tokens(r);
+    r.prompt_tokens += w.guard;
+    r.thresholds = learn_thresholds(r, snap, msgs, p, w.eff);
     const Thresholds& th = r.thresholds;
 
     reapply_masks(r, snap, msgs, p.mask_tools);
@@ -211,6 +225,7 @@ Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t
     }
     // The newest outputs, then the errors of the current loop, go only when the window would not hold the prompt.
     if (p.mask_tools && r.prompt_tokens > th.trigger) mask_to(w, kMaskKept, th.target, p.mask_min_chars);
+    apply_guard(r, snap, msgs, p, count, w.guard);
     if (r.prompt_tokens > w.eff) last_resort(w);
     prune_masks(r.shape, snap.hashes);
     // A request that fits as the client sent it is never made too large by a recalled block.
@@ -221,6 +236,7 @@ Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t
         r.prompt_tokens = overhead_tokens + raw;
     }
     r.checkpoint_msg = next_change(r, snap, msgs, p);
+    r.shape.last_sent = r.prompt_tokens;
     return r;
 }
 

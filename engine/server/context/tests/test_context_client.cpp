@@ -281,6 +281,72 @@ void test_idle_delay() {
     CHECK(fixed.idle_delay_ms() == 2000);
 }
 
+// A history of `steps` read calls with large results, as the agent sends it after that many steps
+json long_history(const char* session, size_t steps) {
+    json msgs = json::array();
+    msgs.push_back(text_msg("user", "Read the files one after the other."));
+    for (size_t i = 0; i < steps; i++) {
+        const std::string id = "t" + std::to_string(i);
+        msgs.push_back({{"role", "assistant"},
+                        {"content", json::array({{{"type", "tool_use"},
+                                                  {"id", id},
+                                                  {"name", "Read"},
+                                                  {"input", {{"file_path", "src/f" + std::to_string(i) + ".py"}}}}})}});
+        msgs.push_back({{"role", "user"},
+                        {"content", json::array({{{"type", "tool_result"},
+                                                  {"tool_use_id", id},
+                                                  {"content", "file " + std::to_string(i) + " " + pad(3000)}}})}});
+    }
+    return {{"model", "m"},
+            {"max_tokens", 256},
+            {"system", "You are a coding agent."},
+            {"metadata", {{"user_id", std::string(R"({"session_id":")") + session + R"("})"}}},
+            {"messages", msgs}};
+}
+
+std::string joined(const Request& q) {
+    std::string out;
+    for (const auto& m : q.msgs) out += m.role + ":" + m.content + "\n";
+    return out;
+}
+
+// Counting a prompt (count_tokens) shows what the next request would send, and changes nothing: the store, the masks
+// and the prompt of the next request stay as they are without the count.
+void test_preview_changes_nothing() {
+    ServerContext ctx_a, ctx_b;
+    ContextSettings set = test_settings();
+    set.params.n_ctx = 8000;
+    ContextHook counted(ctx_a, set), plain(ctx_b, set);
+    const auto scope = session_scope_from_request(claude_http("s"), long_history("sess-P", 3), false);
+    for (size_t steps : {size_t{3}, size_t{6}, size_t{9}}) {
+        Request a = from_anthropic(long_history("sess-P", steps), true),
+                b = from_anthropic(long_history("sess-P", steps), true);
+        counted.rewrite(*ctx_a.active(), a, scope);
+        plain.rewrite(*ctx_b.active(), b, scope);
+        CHECK(joined(a) == joined(b));
+    }
+    const size_t sessions = counted.store().sessions();
+    Request next_raw = from_anthropic(long_history("sess-P", 12), true);
+    Request peek = next_raw;
+    counted.preview(*ctx_a.active(), peek, scope);
+    CHECK(joined(peek) != joined(next_raw));  // the masks of the session are in the counted prompt
+    CHECK(counted.store().sessions() == sessions);
+    counted.preview(*ctx_a.active(), peek, scope);  // twice: still nothing changes
+    Request a = next_raw, b = next_raw;
+    counted.rewrite(*ctx_a.active(), a, scope);
+    plain.rewrite(*ctx_b.active(), b, scope);
+    CHECK(joined(a) == joined(b));
+    CHECK(counted.store().sessions() == plain.store().sessions());
+
+    // A session the store does not know: counted as it is, and no session appears
+    const auto other = session_scope_from_request(claude_http("x"), long_history("sess-Q", 3), false);
+    Request unknown = from_anthropic(long_history("sess-Q", 12), true);
+    const std::string before = joined(unknown);
+    counted.preview(*ctx_a.active(), unknown, other);
+    CHECK(joined(unknown) == before);
+    CHECK(counted.store().sessions() == plain.store().sessions());
+}
+
 }  // namespace
 
 void test_client_compaction_hook() {
@@ -290,6 +356,7 @@ void test_client_compaction_hook() {
     test_claude_scope_and_tenant();
     test_guard_after_own_compaction();
     test_idle_delay();
+    test_preview_changes_nothing();
 }
 
 }  // namespace tona::server::tests

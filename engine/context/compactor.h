@@ -6,6 +6,7 @@
 
 #include <limits>
 
+#include "context/ledger_guard.h"
 #include "context/rank.h"
 #include "context/session.h"
 #include "context/shape.h"
@@ -75,6 +76,8 @@ struct Compacted {
     LadderStats ladder;        // steps of the last resort taken for this request
     bool mask_batch = false;   // new masks were added: the sent prompt changed inside the tail (documented event)
     Thresholds thresholds;
+    GuardResult guard;         // what the ledger guard found at this request (empty when the stored block was kept)
+    bool guard_event = false;  // the block was computed anew at this request (a batch event)
 };
 
 Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t overhead_tokens,

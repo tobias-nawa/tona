@@ -653,6 +653,24 @@ verbatim after the summary, the last steps stay verbatim, call and result pairs 
 a section like any other. The synthetic sessions with one turn of 100 steps at 16K, 32K, 92,901 and 262,144 keep the
 prefix stable between events, never exceed the window and reuse 60 % to 87 % of the prompt.
 
+The ledger block stays with the shape: the items of the ledger that the visible history lost (rules, decisions, facts)
+are computed at a batch event (a compaction, a client summary, a mask batch) and stored with the session shape. Every
+request between two events puts the same block into the same head message, so the head and every token behind it stay as
+they were, and the block counts in the prompt size before the thresholds are compared. An item that goes missing between
+two events (a section that an idle summary extracted after the compaction) is added at the next event, at most one batch
+later; an item stated in the visible history is never missing, because compaction and masking are events. The test with
+one turn of 100 steps and decisions that change the ledger between requests showed 9 prefix violations at 16K when the
+block was added after `compact()` on every request, and none with the block in the shape.
+
+Where a client compacts: the size that was sent just before the history was replaced by the client's own summary is its
+threshold. It is learned once per session (`ShapeState::client_limit`) and the trigger stays one step of growth below it,
+so the client never gets there. `tona claude` also sends the window it sets (`X-Tona-Compact`), which holds from the first
+request. A per-model reliable fill (`reliable_fill_tokens`) stays unset: the single-question hit rates of Inkling are 86%,
+83%, 79% and 85% at 16K, 32K, 48K and 64K, so no fall is visible.
+
+Counting (`/v1/messages/count_tokens`) shows the prompt that the next request would send: a read-only lookup of the
+session and a pure `compact()`; no session is created or changed.
+
 Last resort: when masks and compaction leave the prompt above the window (one long turn, parallel calls, one result larger
 than the window), a model-free ladder runs: mask every older output including the current turn, cut the largest outputs to
 head and tail with the way to get them back, reduce the oldest finished steps of the current turn to a digest (every call

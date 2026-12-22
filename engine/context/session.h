@@ -42,6 +42,8 @@ size_t default_max_sessions();
 struct SessionScope {
     uint64_t tenant_hash = 0;
     std::string session_key;
+    // Tokens at which the client compacts by itself, when it says so (X-Tona-Compact, set by `tona claude`); 0: unknown
+    size_t client_compact = 0;
 };
 
 // Length of the common prefix of two message-hash lists
@@ -143,6 +145,10 @@ public:
 
     // Registers or continues a session within `scope` and runs deterministic extraction on newly closed sections.
     Snapshot observe(const std::vector<Message>& msgs, const TokenCounter& count, const SessionScope& scope = {});
+    // The snapshot observe() would return for `msgs`, without changing anything: no session is created, touched or
+    // extended, no ledger item is extracted. Empty when no session matches. For counting a prompt (count_tokens).
+    std::optional<Snapshot> peek(const std::vector<Message>& msgs, const TokenCounter& count,
+                                 const SessionScope& scope);
     // Installs a compacted frozen head if its cut and prefix hash still match the live session.
     bool set_frozen(uint64_t id, Frozen f);
     // Installs recalled archive text if the expected snapshot length and prefix hash still match the live session.
@@ -218,6 +224,7 @@ private:
 
     using SessionList = std::list<Session>;
 
+    static Snapshot snapshot_of(const Session& s);
     SessionList::iterator locate(const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes,
                                  const SessionScope& scope);
     void evict_oldest();

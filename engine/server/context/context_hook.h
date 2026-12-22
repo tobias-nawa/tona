@@ -100,6 +100,11 @@ public:
     // Rewrites q.msgs when the session has a frozen head or exceeds the trigger threshold. Thread-safe.
     void rewrite(const ModelSlot& slot, Request& q, const context::SessionScope& scope = {});
 
+    // The same rewrite for counting: q.msgs becomes the history that rewrite() would send next, and nothing in the
+    // store or the hook changes. A request of an unknown session, a compaction request and a helper request stay as
+    // they are.
+    void preview(const ModelSlot& slot, Request& q, const context::SessionScope& scope = {});
+
     // True only when no foreground request is active, idle pause has elapsed, and the slot is already Loaded without a
     // pending unload. Never triggers an on-demand model load.
     bool can_run_background(const ModelSlot& slot) const;
@@ -123,12 +128,14 @@ private:
     struct RewriteOutcome {
         context::Ledger ledger;  // what the guard checks: session ledger plus the not yet extracted tail
         bool rewritten = false;
-        bool replaced = false;  // the agent replaced its history with a summary
-        size_t head_last = 0;   // last message of the head (summary or Lookback's compacted head)
+        bool replaced = false;       // the agent replaced its history with a summary
+        context::GuardResult guard;  // what the guard found when it computed its block at this request
+        bool guard_event = false;
+        std::string guard_text;  // the block the head holds
     };
 
     RewriteOutcome rewrite_history(Request& q, const context::SessionScope& scope, const context::CompactParams& params,
-                                   const context::TokenCounter& count, const context::ClientCompaction& cc);
+                                   const context::TokenCounter& count);
     void guard_summary_conversation(Request& q, size_t system_index, const context::SessionScope& scope,
                                     const context::CompactParams& params, const context::TokenCounter& count);
     void note_guard(const context::GuardResult& g);

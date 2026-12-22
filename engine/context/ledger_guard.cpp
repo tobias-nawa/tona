@@ -170,9 +170,15 @@ GuardResult guard_head(const Ledger& ledger, std::vector<Message>& msgs, size_t 
 }
 
 GuardResult guard_instruction(const Ledger& ledger, std::vector<Message>& msgs, size_t index, size_t budget_tokens,
-                              const TokenCounter& count) {
+                              const TokenCounter& count, std::string_view stored) {
     if (index >= msgs.size()) return {};
     std::vector<Message> visible(msgs.begin(), msgs.begin() + static_cast<ptrdiff_t>(index));
+    if (!stored.empty()) {
+        for (Message& m : visible) {
+            const size_t at = m.content.find(stored);
+            if (at != std::string::npos) m.content.erase(at, stored.size());
+        }
+    }
     GuardResult r = guard_missing(ledger, prompt_match_text(visible), budget_tokens, count);
     if (r.block.empty()) return r;
     msgs[index].content = r.block + "\n" + msgs[index].content;
