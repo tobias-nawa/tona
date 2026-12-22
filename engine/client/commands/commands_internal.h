@@ -20,6 +20,7 @@ int run_completions(const std::vector<std::string>& args, Io& io);
 int run_transcribe(const std::vector<std::string>& args, const Env& env, Io& io);
 int run_ocr(const std::vector<std::string>& args, const Env& env, Io& io);
 int run_cache(std::vector<std::string> args, Io& io);
+int run_memory(std::vector<std::string> args, const Env& env, Io& io);
 int run_log(const std::vector<std::string>& args, const Env& env, Io& io);
 
 }  // namespace tona::client

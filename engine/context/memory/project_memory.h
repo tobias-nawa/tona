@@ -58,6 +58,9 @@ public:
     // Before Lookback sees the request: takes the marker out and adds what the user's words say to the store.
     MemoryPass begin(std::vector<Message>& msgs, const MemoryScope& scope);
 
+    // Takes the marker out of a request that takes no part otherwise (helper and summary requests, Lookback off).
+    void remove_marker(std::vector<Message>& msgs, const MemoryScope& scope);
+
     // After Lookback: puts the block into the system message. `event` says that the head of the prompt was rebuilt at
     // this request. `effective_ctx` is the window the prompt may fill.
     void finish(const MemoryPass& pass, std::vector<Message>& msgs, const MemoryScope& scope, bool event,

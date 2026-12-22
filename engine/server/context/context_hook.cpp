@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
 
 #include "base/env.h"
+#include "base/lookback_paths.h"
 #include "base/sha256.h"
 #include "context/ledger.h"
 #include "context/persist.h"
@@ -25,6 +27,13 @@ std::string lower_str(const char* raw) {
     std::string s(raw);
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return s;
+}
+
+// The project files sit in a folder of their own next to the session store (the store never reads below it). With
+// persistence off there is no folder, so no project memory.
+std::filesystem::path memory_dir(const ContextSettings& s) {
+    if (!s.persist) return {};
+    return (s.cache_dir.empty() ? tona::base::lookback_cache_dir() : std::filesystem::path(s.cache_dir)) / "projects";
 }
 
 std::shared_ptr<context::PersistStore> make_persist_store(const ContextSettings& s) {
@@ -127,6 +136,7 @@ ContextHook::ContextHook(ServerContext& ctx, ContextSettings s)
     : ctx_(ctx),
       set_(std::move(s)),
       store_(set_.max_sessions, set_.step_tokens, context::default_archive_cap(), make_persist_store(set_)),
+      memory_(memory_dir(set_)),
       th_([this] { loop(); }) {}
 
 ContextHook::~ContextHook() {
@@ -244,7 +254,8 @@ json ContextHook::status() const {
             {"masked_tools", masked_tools_.load()},
             {"upgraded_summaries", upgraded_summaries_.load()},
             {"idle_delay_ms", idle_delay_ms()},
-            {"client_compaction", client_status()}};
+            {"client_compaction", client_status()},
+            {"project_memory", memory_.status()}};
 }
 
 void ContextHook::loop() {

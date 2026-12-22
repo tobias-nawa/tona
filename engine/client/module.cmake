@@ -26,7 +26,7 @@ set(TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/views/text.cpp ${CMAKE_CURRENT
     ${CMAKE_CURRENT_LIST_DIR}/poller.cpp ${CMAKE_CURRENT_LIST_DIR}/server_log.cpp ${CMAKE_CURRENT_LIST_DIR}/down_findings.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent.cpp
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_claude.cpp
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_opencode.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_junie.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/agents/agent_pi.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_server.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/agents/agent_pi.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_server.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_project.cpp ${CMAKE_CURRENT_LIST_DIR}/memory_api.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/memory_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_launch.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_folder.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/service_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/foreground.cpp ${CMAKE_CURRENT_LIST_DIR}/background.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/update_cmd.cpp
@@ -62,7 +62,7 @@ else()
 endif()
 add_library(tona_client STATIC ${TONA_CLIENT_SOURCES})
 target_include_directories(tona_client PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(tona_client PUBLIC tona_install_core tona_update tona_watermark ${TONA_THREAD_LIB} ${TONA_NET_LIB} ${TONA_WINDOW_LIBS})
+target_link_libraries(tona_client PUBLIC tona_install_core tona_update tona_watermark tona_base_project_key ${TONA_THREAD_LIB} ${TONA_NET_LIB} ${TONA_WINDOW_LIBS})
 add_executable(tona ${PROJECT_SOURCE_DIR}/apps/tona.cpp)
 target_link_libraries(tona PRIVATE tona_client tona_setup)
 tona_embed_win32_manifest(tona)

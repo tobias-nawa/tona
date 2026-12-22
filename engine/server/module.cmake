@@ -13,6 +13,7 @@ set(TONA_SERVER_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tona_v1/ledger_export.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/tona_v1/memory_routes.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tona_v1/routes_v1.cpp
     ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp ${CMAKE_CURRENT_LIST_DIR}/request_guard.cpp
     ${CMAKE_CURRENT_LIST_DIR}/cli/server_cli.cpp
@@ -371,6 +372,7 @@ tona_unit_test(context_hook
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_hook.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_images.cpp
                ${CMAKE_CURRENT_LIST_DIR}/context/tests/test_context_client.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_memory.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_shutdown.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
@@ -395,6 +397,7 @@ tona_unit_test(tona_v1
                ${CMAKE_CURRENT_LIST_DIR}/tests/test_tona_v1_ledger_tenant.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/ledger_export.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tona_v1/memory_routes.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/routes_v1.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
                ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp

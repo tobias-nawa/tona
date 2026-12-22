@@ -19,6 +19,7 @@
 #include "context/client_compact.h"
 #include "context/compactor.h"
 #include "context/ledger_guard.h"
+#include "context/memory/project_memory.h"
 #include "server/api.h"
 #include "server/job.h"
 
@@ -123,6 +124,12 @@ public:
     context::SessionStore& store() { return store_; }
     const context::SessionStore& store() const { return store_; }
     json status() const;
+    // Project memory (#1642): the store of the notes, behind the same tenant as the sessions
+    context::ProjectMemory& memory() { return memory_; }
+    const context::ProjectMemory& memory() const { return memory_; }
+    // The window and the counter the preview of a project's notes uses
+    size_t memory_window(const ModelSlot& slot) const;
+    context::TokenCounter memory_counter(const ModelSlot& slot) const { return counter_of(slot); }
 
 private:
     struct RewriteOutcome {
@@ -150,6 +157,7 @@ private:
     ServerContext& ctx_;
     ContextSettings set_;
     context::SessionStore store_;
+    context::ProjectMemory memory_;
 
     std::atomic<int64_t> compactions_{0};
     std::atomic<int64_t> rewritten_{0};

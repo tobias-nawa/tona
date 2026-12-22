@@ -12,6 +12,9 @@
 #include "server/server_context.h"
 
 namespace tona::server::tests {
+
+void test_project_memory_hook();  // test_context_memory.cpp
+
 namespace {
 
 void require(bool cond, const char* expr, int line) {
@@ -357,6 +360,7 @@ void test_client_compaction_hook() {
     test_guard_after_own_compaction();
     test_idle_delay();
     test_preview_changes_nothing();
+    test_project_memory_hook();
 }
 
 }  // namespace tona::server::tests

@@ -28,7 +28,10 @@ json opencode_config(const AgentContext& c) {
     // A long prefill sends no chunk for minutes and OpenCode aborts after 5 minutes by default: timeouts off
     const json options = {{"baseURL", "http://127.0.0.1:" + std::to_string(c.port) + "/v1"},
                           {"apiKey", "{env:TONA_API_KEY}"},
-                          {"headers", {{"X-Tona-Project", "{env:TONA_PROJECT}"}}},
+                          {"headers",
+                           {{"X-Tona-Project", "{env:TONA_PROJECT}"},
+                            {"X-Tona-Project-Key", "{env:TONA_PROJECT_KEY}"},
+                            {"X-Tona-Project-Path", "{env:TONA_PROJECT_PATH}"}}},
                           {"timeout", false},
                           {"headerTimeout", false},
                           {"chunkTimeout", false}};
@@ -58,6 +61,8 @@ std::string opencode_command(const AgentContext& c, const std::vector<std::strin
     out.program = "opencode";
     out.env.emplace_back("TONA_API_KEY", c.key);
     out.env.emplace_back("TONA_PROJECT", c.project);
+    out.env.emplace_back("TONA_PROJECT_KEY", c.project_key);
+    out.env.emplace_back("TONA_PROJECT_PATH", c.project_path);
     // The lean profile skips the scan of ~/.claude and ~/.agents for skills (about 4.2K tokens)
     if (c.settings.tools == "lean") {
         out.env.emplace_back("OPENCODE_DISABLE_EXTERNAL_SKILLS", "1");

@@ -44,6 +44,9 @@ struct AgentContext {
     std::string model_name = "Local model (tona)";
     std::vector<AgentModel> models;  // all installed/registered models from /v1/models (empty -> single model_id)
     std::string project;             // folder name of the working directory, sent as X-Tona-Project
+    std::string project_key;         // key of the project (git root), sent as X-Tona-Project-Key; empty: none
+    std::string project_path;        // its path, percent-encoded, sent as X-Tona-Project-Path
+    bool project_memory = false;     // the project memory is on for it, so the hint names the marker
     std::string hint_file;           // the note every agent gets in its instructions (write_hint)
     std::string hint_text;           // the same text
     std::string state_dir;           // junie-models/ lives here
@@ -78,7 +81,8 @@ std::string agent_command(const std::string& agent, const AgentContext& c, const
 
 // The note in the instructions: never stop the server or take its port. An agent once took the server for a leftover
 // process of its own app and killed it (2026-11-03).
-std::string hint_text(int port);
+// `memory`: the project memory is on, so one more sentence names the marker for clean subagents
+std::string hint_text(int port, bool memory = false);
 
 // True if an argument of the user starts with `prefix` ("--effort" also covers "--effort=high")
 bool has_arg_with_prefix(const std::vector<std::string>& args, const std::string& prefix);

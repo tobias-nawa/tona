@@ -16,6 +16,7 @@
 #include <thread>
 
 #include "base/io/httplib_include.h"
+#include "base/project_key.h"
 #include "client/agents/agent_launch.h"
 #include "client/tests/client_testkit.h"
 
@@ -25,6 +26,27 @@ namespace fs = std::filesystem;
 using nlohmann::json;
 
 namespace {
+
+// The headers without the key and path lines of project memory (#1642), whose values depend on the folder; the key
+// must be 16 hex digits, and the path is percent-encoded so that it never holds a line break.
+std::string without_project_key(const std::string& headers, std::string* key = nullptr) {
+    std::string out;
+    size_t at = 0;
+    while (at <= headers.size()) {
+        size_t end = headers.find('\n', at);
+        if (end == std::string::npos) end = headers.size();
+        const std::string line = headers.substr(at, end - at);
+        at = end + 1;
+        if (line.starts_with("X-Tona-Project-Key: ")) {
+            if (key) *key = line.substr(20);
+            continue;
+        }
+        if (line.starts_with("X-Tona-Project-Path: ")) continue;
+        out += (out.empty() ? "" : "\n") + line;
+    }
+    return out;
+}
+
 
 constexpr int kPort = 8676;
 #ifdef _WIN32
@@ -223,7 +245,10 @@ void test_claude_in_a_folder_with_spaces() {
     EXPECT(rig.file_of("claude", "pwd") == rig.project.string());
     EXPECT(rig.env_of("claude", "ANTHROPIC_BASE_URL") == "http://127.0.0.1:8676");
     EXPECT(rig.env_of("claude", "ANTHROPIC_AUTH_TOKEN") == "secretkey");  // the newline of the key file is gone
-    EXPECT(rig.env_of("claude", "ANTHROPIC_CUSTOM_HEADERS") == "X-Tona-Project: my project\nX-Tona-Compact: 128000");
+    std::string key;
+    EXPECT(without_project_key(rig.env_of("claude", "ANTHROPIC_CUSTOM_HEADERS"), &key) ==
+           "X-Tona-Project: my project\nX-Tona-Compact: 128000");
+    EXPECT(key.size() == 16 && tona::base::valid_project_key(key));
     EXPECT(rig.env_of("claude", "CLAUDE_CODE_MAX_CONTEXT_TOKENS") == "262144");
     EXPECT(rig.control.starts == 0 && rig.question.empty());
     EXPECT(fs::exists(rig.repo / "work/tona/agent-hint.md"));
@@ -235,7 +260,8 @@ void test_no_folder_runs_in_the_current_directory() {
     fs::current_path(rig.project);
     EXPECT(rig.run({"claude", "-r"}) == 0);
     EXPECT(rig.file_of("claude", "cwd") == rig.project.string());
-    EXPECT(rig.env_of("claude", "ANTHROPIC_CUSTOM_HEADERS") == "X-Tona-Project: my project\nX-Tona-Compact: 128000");
+    EXPECT(without_project_key(rig.env_of("claude", "ANTHROPIC_CUSTOM_HEADERS")) ==
+           "X-Tona-Project: my project\nX-Tona-Compact: 128000");
     EXPECT(rig.args_of("claude").back() == "-r");  // not a folder: an option of the agent
     EXPECT(rig.run({"claude", "no-such-folder", "-p"}) == 0);
     EXPECT(rig.args_of("claude")[rig.args_of("claude").size() - 2] == "no-such-folder");  // goes to the agent as it is
@@ -444,7 +470,7 @@ void test_key_none_and_project_sanitization() {
     EXPECT(rig.run({"claude", bad_proj.string()}) == 0);
     const std::string hdr = rig.env_of("claude", "ANTHROPIC_CUSTOM_HEADERS");
     EXPECT(!hdr.contains('\r') &&
-           hdr == "X-Tona-Project: projX-Injected: yes\nX-Tona-Compact: 128000");  // one line per header
+           without_project_key(hdr) == "X-Tona-Project: projX-Injected: yes\nX-Tona-Compact: 128000");  // one line per header
 #endif
 }
 

@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <cctype>
 
+#include "base/project_key.h"
 #include "base/sha256.h"
+#include "context/memory/memory_filters.h"
 #include "server/context/context_hook.h"
 #include "server/http_util.h"
 
@@ -112,11 +114,39 @@ size_t compact_header(const httplib::Request& req) {
     return static_cast<size_t>(std::stoull(v));
 }
 
+// A header value written with %XX escapes (a path can hold any byte); a broken escape is kept as it is
+std::string percent_decoded(std::string_view s) {
+    std::string out;
+    for (size_t i = 0; i < s.size(); i++) {
+        const auto hex = [](char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; };
+        if (s[i] == '%' && i + 2 < s.size() && hex(s[i + 1]) && hex(s[i + 2])) {
+            out.push_back(static_cast<char>(std::stoi(std::string(s.substr(i + 1, 2)), nullptr, 16)));
+            i += 2;
+        } else {
+            out.push_back(s[i]);
+        }
+    }
+    return out;
+}
+
+// The project of the launcher. What a header says is untrusted: the key must be 16 hex digits, the name and the path
+// lose control and hidden characters and are cut at a character boundary. The server never opens the path.
+void read_project_headers(const httplib::Request& req, context::SessionScope& scope) {
+    const std::string key = trim_ascii(req.get_header_value("X-Tona-Project-Key"));
+    if (!tona::base::valid_project_key(key)) return;
+    scope.project_key = key;
+    scope.project_path = context::clean_label(percent_decoded(req.get_header_value("X-Tona-Project-Path")),
+                                              context::kMemoryMaxPath);
+    scope.project_name = context::clean_label(percent_decoded(req.get_header_value("X-Tona-Project")),
+                                              context::kMemoryMaxName);
+}
+
 }  // namespace
 
 context::SessionScope session_scope_from_request(const httplib::Request& req, const json& body, bool openai_format) {
     context::SessionScope scope;
     scope.client_compact = compact_header(req);
+    read_project_headers(req, scope);
     const std::string token = extract_auth_credential(req);
     const UserIdentity who = split_user_id(extract_user_id(body, openai_format));
     scope.tenant_hash = hash_tenant_identity(token, who.user);

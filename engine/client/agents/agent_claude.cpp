@@ -55,6 +55,8 @@ std::string claude_command(const AgentContext& c, const std::vector<std::string>
     set("CLAUDE_CODE_GATEWAY_HINT_HEADERS", "1");
     // The server learns where this client compacts by itself (Lookback keeps its own limit below it)
     std::string headers = "X-Tona-Project: " + c.project;
+    if (!c.project_key.empty())
+        headers += "\nX-Tona-Project-Key: " + c.project_key + "\nX-Tona-Project-Path: " + c.project_path;
     if (c.n_ctx >= kCompactMinContext && window_tokens(s.compact) > 0)
         headers += "\nX-Tona-Compact: " + std::to_string(window_tokens(s.compact));
     set("ANTHROPIC_CUSTOM_HEADERS", headers);

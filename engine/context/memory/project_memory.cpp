@@ -150,6 +150,11 @@ void ProjectMemory::forget(const MemoryScope& scope, const GateCandidate& g, uin
     if (!id.empty()) forgotten_++;
 }
 
+void ProjectMemory::remove_marker(std::vector<Message>& msgs, const MemoryScope& scope) {
+    if (scope.key.empty() || !base::valid_project_key(scope.key)) return;
+    if (take_no_memory_marker(msgs)) markers_++;
+}
+
 MemoryPass ProjectMemory::begin(std::vector<Message>& msgs, const MemoryScope& scope) {
     MemoryPass pass;
     // A request without a project key is left exactly as it is, marker included

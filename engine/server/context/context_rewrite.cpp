@@ -80,6 +80,22 @@ context::CompactParams request_params(context::CompactParams params, const Model
     return params;
 }
 
+// Who asks, for project memory: the project the launcher named, under the tenant of the request. The folder name is
+// the display name when the launcher sent only the path.
+context::MemoryScope memory_scope_of(const context::SessionScope& scope) {
+    context::MemoryScope m;
+    m.tenant = scope.tenant_hash;
+    m.key = scope.project_key;
+    m.path = scope.project_path;
+    m.name = scope.project_name;
+    if (m.name.empty() && !m.path.empty()) {
+        const size_t cut = m.path.find_last_of("/\\");
+        m.name = cut == std::string::npos ? m.path : m.path.substr(cut + 1);
+    }
+    m.session = scope.session_key;
+    return m;
+}
+
 // The instruction of a compaction request, cut out of the history
 struct Instruction {
     Message msg;
@@ -113,18 +129,28 @@ void merge_instruction(Request& q, bool merged) {
 // The OpenAI route's "no limit" value must stay the one the compactor ignores
 static_assert(kMaxTokensUnset == context::kMaxTokensUnset);
 
+size_t ContextHook::memory_window(const ModelSlot& slot) const {
+    context::CompactParams p = set_.params;
+    if (slot.engine && slot.engine->max_ctx() > 0) p.n_ctx = static_cast<size_t>(slot.engine->max_ctx());
+    return p.n_ctx == 0 ? 0 : context::effective_ctx(p);
+}
+
 void ContextHook::rewrite(const ModelSlot& slot, Request& q, const context::SessionScope& scope) {
-    if (!set_.enabled() || q.warm) return;
+    if (q.warm) return;
+    const context::MemoryScope mscope = memory_scope_of(scope);
+    // Lookback off: project memory is off with it, but the marker still never reaches the model
+    if (!set_.enabled()) return memory_.remove_marker(q.msgs, mscope);
     const context::ClientCompaction cc = context::detect_client_compaction(q.msgs);
     if (cc.kind == context::CompactionKind::Side) {
         side_requests_++;  // a helper request: no session, no ledger, no rewrite
-        return;
+        return memory_.remove_marker(q.msgs, mscope);
     }
     const context::CompactParams params = request_params(set_.params, slot, q, scope);
-    if (params.n_ctx == 0) return;
+    if (params.n_ctx == 0) return memory_.remove_marker(q.msgs, mscope);
     const auto count = counter_of(slot);
     if (cc.kind == context::CompactionKind::Request && cc.separate) {
         summary_requests_++;
+        memory_.remove_marker(q.msgs, mscope);
         guard_summary_conversation(q, cc.index, scope, params, count);
         return;
     }
@@ -136,11 +162,17 @@ void ContextHook::rewrite(const ModelSlot& slot, Request& q, const context::Sess
         summary_requests_++;
         instruction = take_instruction(q, cc);
     }
+    // Project memory: the marker goes, what the user said is read, and the notes of this chat are counted into the
+    // window. The agent's own compaction request gets no notes.
+    const context::MemoryPass pass = memory_.begin(q.msgs, mscope);
     // The client replaces its history with the summary right after: nothing is batched for this request, so that
     // it reuses what the previous request computed
     context::CompactParams held = params;
     held.hold = asks;
+    if (!asks) held.reserved_output_tokens += pass.reserved_tokens;
     const RewriteOutcome out = rewrite_history(q, scope, held, count);
+    if (!asks) memory_.finish(pass, q.msgs, mscope, out.guard_event || out.replaced, context::effective_ctx(params),
+                                count);
     const size_t budget = context::guard_budget_tokens(context::effective_ctx(params));
     if (asks) {
         const bool merged = instruction.merged;
@@ -161,14 +193,17 @@ void ContextHook::preview(const ModelSlot& slot, Request& q, const context::Sess
     if (params.n_ctx == 0) return;
     const auto count = counter_of(slot);
     const MultimodalView mv = prepare_context_view(q);
+    const context::MemoryScope mscope = memory_scope_of(scope);
     const std::vector<Message>& view = mv.msgs();
     const auto snap = store_.peek(view, count, scope);
-    if (!snap) return;
+    if (!snap) return memory_.peek(q.msgs, mscope, context::effective_ctx(params), count);
     const size_t overhead = count(q.tools.dump(-1, ' ', false, json::error_handler_t::replace)) + 64;
     context::Compacted c = context::compact(*snap, view, overhead, params, count);
-    if (!c.rewritten) return;
-    restore_multimodal_messages(q.msgs, mv, *snap, c);
-    q.msgs = std::move(c.msgs);
+    if (c.rewritten) {
+        restore_multimodal_messages(q.msgs, mv, *snap, c);
+        q.msgs = std::move(c.msgs);
+    }
+    memory_.peek(q.msgs, mscope, context::effective_ctx(params), count);
 }
 
 void ContextHook::note_guard(const context::GuardResult& g) {

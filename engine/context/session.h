@@ -44,6 +44,11 @@ struct SessionScope {
     std::string session_key;
     // Tokens at which the client compacts by itself, when it says so (X-Tona-Compact, set by `tona claude`); 0: unknown
     size_t client_compact = 0;
+    // The project the launcher runs in (X-Tona-Project-Key, -Project, -Project-Path; #1642); empty: none, so no project
+    // memory. The key is checked to be 16 hex digits, the name and the path are cleaned and cut.
+    std::string project_key{};
+    std::string project_name{};
+    std::string project_path{};
 };
 
 // Length of the common prefix of two message-hash lists
