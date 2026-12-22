@@ -14,6 +14,8 @@
 #include "backends/cuda/models/ministral3/shape_check.h"
 #include "core/backend.h"
 #include "gguf/quant.h"
+#include "models/kv_int8.h"
+#include "models/ministral3/kv_format.h"
 #include "models/ref/ref_ops.h"
 
 namespace tona::cuda::ministral3 {
@@ -57,7 +59,14 @@ const float* upload_norm(const TensorInfo& t, uint8_t* arena_base, size_t& off, 
 }  // namespace
 
 size_t Forward::kv_row_bytes(const Mistral3Hparams& h) {
-    return static_cast<size_t>(h.n_layer) * 2 * h.n_head_kv * h.head_dim * sizeof(__half);
+    return static_cast<size_t>(tona::ministral3::kv_bytes_per_position(h));
+}
+
+// Bytes per context position the planner reserves: the cache, and with int8 rows the F16 view of one layer that the
+// prefill attention reads
+size_t Forward::plan_row_bytes(const Mistral3Hparams& h) {
+    const bool int8 = tona::ministral3::kv_format_for(h) == tona::ministral3::KvFormat::Int8;
+    return kv_row_bytes(h) + (int8 ? 2 * h.n_head_kv * h.head_dim * sizeof(__half) : 0);
 }
 
 size_t Forward::weight_bytes(const Mistral3Model& m) {
@@ -148,16 +157,25 @@ void Forward::alloc_and_upload_weights() {
 }
 
 void Forward::alloc_buffers() {
-    const size_t kv_per_layer = static_cast<size_t>(max_ctx_) * h_.n_head_kv * h_.head_dim * sizeof(__half);
-    kv_arena_.alloc(static_cast<size_t>(h_.n_layer) * 2 * kv_per_layer);
-    vram_bytes_ += kv_arena_.bytes();
     kc_.resize(h_.n_layer);
     vc_.resize(h_.n_layer);
-    uint8_t* kp = kv_arena_.as<uint8_t>();
-    for (uint32_t l = 0; l < h_.n_layer; ++l) {
-        kc_[l] = reinterpret_cast<__half*>(kp + static_cast<size_t>(l) * 2 * kv_per_layer);
-        vc_[l] = reinterpret_cast<__half*>(kp + (static_cast<size_t>(l) * 2 + 1) * kv_per_layer);
+    if (tona::ministral3::kv_format_for(h_) == tona::ministral3::KvFormat::Int8) {
+        kv8_layer_bytes_ = static_cast<size_t>(max_ctx_) *
+                           tona::kv8::row_bytes(static_cast<int>(h_.n_head_kv), static_cast<int>(h_.head_dim));
+        kv_arena_.alloc(static_cast<size_t>(h_.n_layer) * kv8_layer_bytes_);
+        kv8_ = kv_arena_.as<uint8_t>();
+        kv_scratch_.alloc(2 * static_cast<size_t>(max_ctx_) * h_.n_head_kv * h_.head_dim * sizeof(__half));
+        vram_bytes_ += kv_scratch_.bytes();
+    } else {
+        const size_t kv_per_layer = static_cast<size_t>(max_ctx_) * h_.n_head_kv * h_.head_dim * sizeof(__half);
+        kv_arena_.alloc(static_cast<size_t>(h_.n_layer) * 2 * kv_per_layer);
+        uint8_t* kp = kv_arena_.as<uint8_t>();
+        for (uint32_t l = 0; l < h_.n_layer; ++l) {
+            kc_[l] = reinterpret_cast<__half*>(kp + static_cast<size_t>(l) * 2 * kv_per_layer);
+            vc_[l] = reinterpret_cast<__half*>(kp + (static_cast<size_t>(l) * 2 + 1) * kv_per_layer);
+        }
     }
+    vram_bytes_ += kv_arena_.bytes();
 
     const size_t nc = static_cast<size_t>(prefill_chunk_);
     const size_t qd = static_cast<size_t>(h_.n_head) * h_.head_dim;
@@ -264,13 +282,23 @@ void Forward::emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int
         mv(L.q, xnd, q_.as<float>(), nb);
         mv(L.k, xnd, k_.as<float>(), nb);
         mv(L.v, xnd, v_.as<float>(), nb);
-        launch_rope_kv(
-            {q_.as<float>(), k_.as<float>(), v_.as<float>(), kc_[l], vc_[l], inv_freq_dev_.as<double>(), pos_dev, nh,
-             nkv, hd, nrot, nb, pos0, static_cast<int64_t>(h_.yarn_orig_ctx), h_.attn_temp_scale},
-            st_);
-        launch_attn_decode({q_.as<float>(), kc_[l], vc_[l], part_o_.as<float>(), part_m_.as<float>(),
-                            part_s_.as<float>(), attn_o_.as<float>(), pos_dev, nh, nkv, hd, nb, attn_splits_, pos0},
-                           st_);
+        rope_and_store(l, nb, pos0, pos_dev);
+        AttnDecArgs da{q_.as<float>(),
+                       kc_[l],
+                       vc_[l],
+                       part_o_.as<float>(),
+                       part_m_.as<float>(),
+                       part_s_.as<float>(),
+                       attn_o_.as<float>(),
+                       pos_dev,
+                       nh,
+                       nkv,
+                       hd,
+                       nb,
+                       attn_splits_,
+                       pos0};
+        da.kv8 = kv8_ ? kv8_layer(l) : nullptr;
+        launch_attn_decode(da, st_);
         kern::launch_quantize_q8(attn_o_.as<float>(), xqd, md, nh * hd, nb, st_);
         mv(L.o, attn_o_.as<float>(), xnd, nb);
         emit_add_norm_q8(xd, xnd, L.ffn_norm, nb);
@@ -381,12 +409,11 @@ void Forward::run_wide(const int32_t* tokens, int n, int n_logits, float* logits
         proj(L.q, q_.as<float>());
         proj(L.k, k_.as<float>());
         proj(L.v, v_.as<float>());
-        launch_rope_kv(
-            {q_.as<float>(), k_.as<float>(), v_.as<float>(), kc_[l], vc_[l], inv_freq_dev_.as<double>(), nullptr, nh,
-             nkv, hd, nrot, n, pos_, static_cast<int64_t>(h_.yarn_orig_ctx), h_.attn_temp_scale},
-            st_);
+        rope_and_store(l, n, pos_, nullptr);
+        const __half *pk = nullptr, *pv = nullptr;
+        prefill_kv(l, pos_ + n, pk, pv);
         kern::launch_gqa_prefill_tc_128(
-            {q_.as<float>(), kc_[l], vc_[l], attn_o_.as<float>(), nh, nkv, hd, static_cast<int>(pos_), n}, st_);
+            {q_.as<float>(), pk, pv, attn_o_.as<float>(), nh, nkv, hd, static_cast<int>(pos_), n}, st_);
         launch_f32_to_f16(attn_o_.as<float>(), x16d, static_cast<int64_t>(n) * nh * hd, st_);
         if (use_fp8_) launch_f16_to_fp8_rows(x16d, x8d, sxd, n, nh * hd, st_);
         proj(L.o, xnd);
@@ -431,30 +458,6 @@ void Forward::run(const int32_t* tokens, int n, int n_logits, float* logits_out)
         float* out = nl > 0 ? logits_out + static_cast<size_t>(n_logits - rem_after - nl) * h_.vocab : nullptr;
         run_wide(tokens + off, c, nl, out);
     }
-}
-
-void Forward::export_kv(uint8_t* dst, int64_t n_pos) const {
-    const size_t bytes = static_cast<size_t>(n_pos) * h_.n_head_kv * h_.head_dim * sizeof(__half);
-    size_t off = 0;
-    for (uint32_t l = 0; l < h_.n_layer; ++l) {
-        cuda_check(cudaMemcpyAsync(dst + off, kc_[l], bytes, cudaMemcpyDeviceToHost, st_), "export k");
-        off += bytes;
-        cuda_check(cudaMemcpyAsync(dst + off, vc_[l], bytes, cudaMemcpyDeviceToHost, st_), "export v");
-        off += bytes;
-    }
-    cuda_check(cudaStreamSynchronize(st_), "export kv sync");
-}
-
-void Forward::import_kv(const uint8_t* src, int64_t n_pos) {
-    const size_t bytes = static_cast<size_t>(n_pos) * h_.n_head_kv * h_.head_dim * sizeof(__half);
-    size_t off = 0;
-    for (uint32_t l = 0; l < h_.n_layer; ++l) {
-        cuda_check(cudaMemcpyAsync(kc_[l], src + off, bytes, cudaMemcpyHostToDevice, st_), "import k");
-        off += bytes;
-        cuda_check(cudaMemcpyAsync(vc_[l], src + off, bytes, cudaMemcpyHostToDevice, st_), "import v");
-        off += bytes;
-    }
-    cuda_check(cudaStreamSynchronize(st_), "import kv sync");
 }
 
 }  // namespace tona::cuda::ministral3
