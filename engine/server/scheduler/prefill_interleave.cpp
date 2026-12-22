@@ -403,7 +403,13 @@ void Engine::step_interleaved_prefill() {
     const double budget_ms = interleave_slice_budget_ms(yield_ms_, explicit_yield_ms_, act_.size(), prefills_.size());
     double took = 0.0;
     try {
+        const Job& j = *prefills_[idx].job;
+        const backend::ScopedPrefillAbort stop(gen_.backend(), [&j] { return j.cancel.load(); });
         took = gen_.step_prefill(prefills_[idx].session, budget_ms);
+    } catch (const backend::PrefillAborted&) {
+        prune_cancelled_prefills();  // the job is cancelled: its slot is reset, the job closed as cancelled
+        run_interleaved_decode(0.0, budget_ms);
+        return;
     } catch (const std::exception& e) {
         fprintf(stderr, "%s Prefill slice failed: %s\n", hms().c_str(), e.what());
         ActivePrefill failed = std::move(prefills_[idx]);

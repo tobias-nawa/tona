@@ -401,6 +401,7 @@ bool Engine::prefill_job(Job& j, const std::vector<int>& busy) {
             gen_.select_slot(j.prompt, busy);
             prefilling_slots_.push_back(guard.slot = gen_.backend().slot());
             j.live_t0 = tona::progress::now(), tona::progress::prefill(0, 0), j.live_state = 1;
+            const backend::ScopedPrefillAbort stop(gen_.backend(), [&j] { return j.cancel.load(); });
             j.info = prefill_with_images(j);
             return true;
         } catch (const std::exception& e) {

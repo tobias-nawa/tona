@@ -11,6 +11,7 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -153,6 +154,12 @@ struct PrefillYield {
     double budget_ms = 0;
     bool fixed_window = false;
     std::function<double()> clock_ms;  // optional clock in ms (tests); empty uses steady_clock
+};
+
+// Thrown by Backend::prefill when the predicate of set_prefill_abort said stop: the client cancelled. Not an error: the
+// engine closes the request as cancelled, never retries it and never reports a failed pass.
+struct PrefillAborted : std::runtime_error {
+    PrefillAborted() : std::runtime_error("cancelled") {}
 };
 
 // Extensible base for all model backends (text, embedding, vision, audio).

@@ -92,6 +92,25 @@ bool use_layer_yield(const backend::Backend& be, bool has_yield, bool has_abort,
 // (SlicePlan): whole kernel chunks, so the chunks are those of one call and the tokens do not change. When the backend
 // supports layer-boundary yielding and no fixed slice or warm-up abort is active, the full stretch enters one call so
 // layered prefill keeps full chunk size while yielding between layers.
+namespace {
+
+// One slice through the backend. A warm-up's abort inside it returns false with the tokens of the chunks the backend
+// finished in `done`; a request's abort goes up to the engine, which closes it as cancelled.
+bool prefill_slice(backend::Backend& b, const int32_t* ids, size_t k, bool warm, size_t& done) {
+    const int64_t p0 = b.pos();
+    try {
+        b.prefill(ids, (int)k);
+        done = k;
+        return true;
+    } catch (const backend::PrefillAborted&) {
+        if (!warm) throw;
+        done = (size_t)(b.pos() - p0);
+        return false;
+    }
+}
+
+}  // namespace
+
 size_t Generator::prefill_slices(const int32_t* ids, size_t m) {
     const bool slice_tokens = (yield_ || abort_) && !use_layer_yield(backend_, (bool)yield_, (bool)abort_, pf_slice_);
     static const bool dbg = tona::env::flag("TONA_PF_DEBUG");
@@ -101,11 +120,17 @@ size_t Generator::prefill_slices(const int32_t* ids, size_t m) {
                             : std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count();
     };
     const ScopedPrefillYield yield_guard(backend_, yield_, slice_budget_ms_, pf_slice_ > 0, slice_clock_);
+    // A warm-up also stops inside a slice; a request's own abort is set by the engine around the whole prefill
+    const backend::ScopedPrefillAbort abort_guard(backend_, abort_);
     size_t i = 0;
     while (i < m) {
         const size_t k = slice_tokens ? plan.next(m - i) : (m - i);
         const double t0 = now_ms();
-        backend_.prefill(ids + i, (int)k);
+        size_t done = 0;
+        if (!prefill_slice(backend_, ids + i, k, (bool)abort_, done)) {
+            i += done, aborted_ = true;
+            break;
+        }
         const double took = now_ms() - t0;
         plan.done(k, took);
         ckpt_policy_.observe_prefill(k, took * 1e-3);
