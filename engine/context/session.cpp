@@ -321,6 +321,7 @@ Snapshot SessionStore::observe(const std::vector<Message>& msgs, const TokenCoun
     snap.ledger = s.ledger;
     snap.frozen = s.frozen;
     snap.recalled = s.recalled;
+    snap.shape = s.shape;
     snap.terms = s.terms;
     snap.archive = s.archive;
     return snap;
@@ -350,6 +351,14 @@ bool SessionStore::set_recalled(uint64_t id, Recalled r, size_t expected_len, ui
     }
     s.archive = std::move(arc);
     s.recalled = std::move(r);
+    return true;
+}
+
+bool SessionStore::set_shape(uint64_t id, ShapeState st) {
+    std::lock_guard lk(mu_);
+    const auto it = by_id_.find(id);
+    if (it == by_id_.end()) return false;
+    it->second->shape = std::move(st);
     return true;
 }
 

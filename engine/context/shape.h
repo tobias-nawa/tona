@@ -1,0 +1,86 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Prompt shape for Lookback (#1637): which tool outputs are masked is session state, applied identically on every
+// request, so consecutive prompts stay exact prefix extensions between two batches. A batch (new masks or a new
+// compaction) starts only when the prompt that is really sent passes a threshold derived from the context and the
+// observed growth, and frees enough room for several turns.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace tona::context {
+
+struct CompactParams;
+
+// Steps of the last resort (last_resort.h) that were needed so the prompt fits the window.
+struct LadderStats {
+    size_t masks = 0;         // older tool outputs masked, including the current turn
+    size_t clips = 0;         // large tool outputs cut to head and tail
+    size_t dropped = 0;       // finished steps of the current turn reduced to a digest
+    size_t newest_clips = 0;  // newest tool results cut because they alone did not fit
+    size_t any() const { return masks + clips + dropped + newest_clips; }
+    void add(const LadderStats& o) {
+        masks += o.masks;
+        clips += o.clips;
+        dropped += o.dropped;
+        newest_clips += o.newest_clips;
+    }
+};
+
+// Counters for ContextHook::status (field names: masked_items, rereads, mask_batches, ladder_masks, ladder_clips,
+// ladder_dropped, ladder_newest_clips).
+struct ShapeStats {
+    size_t masked_items = 0;  // tool outputs masked so far, summed over batches
+    size_t rereads = 0;       // reads of a path after its earlier read was masked (a miss; the new copy is pinned)
+    size_t mask_batches = 0;  // batches that added masks
+    LadderStats ladder;
+};
+
+// ShapeState::recall_at values below a message hash: 0 not decided, 1 the recalled block sits right after the head.
+inline constexpr uint64_t kRecallAfterHead = 1;
+
+struct ShapeState {
+    // Message hash -> token count of the placeholder that replaces the message (frozen once chosen).
+    std::unordered_map<uint64_t, size_t> masked;
+    size_t last_raw = 0;     // unmasked history tokens at the previous request
+    size_t growth = 0;       // peak of the per-request growth with decay, tokens
+    uint64_t recall_at = 0;  // hash of the message the recalled block sits before
+    size_t batches = 0;      // mask batches so far
+    size_t masked_total = 0;
+    size_t rereads = 0;
+    // Path -> history length when a read of it was masked. A later read of the same path is a re-read: the agent needed
+    // the content back. Its message hash goes to `pinned`, and pinned outputs are masked last, for the whole session
+    // (fault-driven pinning as in Pichay, arXiv 2603.09023).
+    std::unordered_map<std::string, size_t> masked_at;
+    std::unordered_set<uint64_t> pinned;
+
+    LadderStats ladder;  // cumulative
+    ShapeStats stats() const { return {masked_total, rereads, batches, ladder}; }
+    // Records the unmasked history size of the current request and updates the growth estimate.
+    void observe(size_t raw_tokens);
+};
+
+struct Thresholds {
+    size_t trigger = 0;       // compaction starts above this sent size
+    size_t mask_trigger = 0;  // a mask batch starts above this sent size
+    size_t target = 0;        // a mask batch frees down to this size
+    size_t turns = 0;         // turns of room between two batches at the observed growth
+};
+
+// Derives the thresholds for a window of `eff` tokens and a per-request growth of `growth` tokens.
+//   g       = clamp(growth, 1, eff / 4)
+//   trigger = min(eff - g, p.trigger * eff)                the sent prompt stays one request below the window
+//   n       = sqrt(2 * m / (w * g)), m = mask_trigger      turns between batches, w = p.batch_weight
+//   target  = max(m - n * g, p.tail_frac * m)
+// n minimizes the tokens that are wasted per turn: a batch recomputes about m tokens and serves n turns (m / n per
+// turn), while masked tokens that the model could still use average n * g / 2 over the cycle. Setting the derivative
+// of m / n + w * n * g / 2 to zero gives n = sqrt(2 m / (w g)). The same trade-off, tuned from measured step growth, is
+// made by OpenCode (reserve from p99 step growth) and TokenPilot (arXiv 2606.17016: batch rewrites keep the prefix
+// stable between batches).
+Thresholds derive_thresholds(size_t eff, size_t growth, const CompactParams& p);
+
+}  // namespace tona::context

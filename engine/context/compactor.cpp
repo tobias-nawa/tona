@@ -5,385 +5,13 @@
 #include <algorithm>
 #include <numeric>
 
-#include "context/extractor.h"
-#include "context/summary.h"
-#include "context/tool_digest.h"
+#include "context/compact_head.h"
+#include "context/last_resort.h"
+#include "context/tool_mask.h"
 
 namespace tona::context {
 
 namespace {
-
-constexpr const char* kAck = "Understood. I will continue from this active ledger and compacted context.";
-
-std::string join_text(const std::vector<Message>& msgs, size_t first, size_t last, size_t chars) {
-    std::string out;
-    for (size_t i = first; i < last && i < msgs.size(); i++) out += transcript(msgs[i], chars);
-    return out;
-}
-
-size_t tail_start(const Snapshot& snap, const std::vector<Message>& msgs, size_t budget, size_t floor) {
-    size_t cut = snap.sections.back().first;
-    size_t used = snap.sections.back().tokens;
-    for (size_t i = snap.sections.size() - 1; i-- > 0;) {
-        if (used + snap.sections[i].tokens > budget || snap.sections[i].first < floor) break;
-        used += snap.sections[i].tokens;
-        cut = snap.sections[i].first;
-    }
-    return align_tail_cut(msgs, cut, floor);
-}
-
-std::string relevance_query(const std::vector<Message>& msgs, size_t from) {
-    std::string q;
-    size_t n = 0;
-    for (size_t i = msgs.size(); i-- > from && n < 6; n++) q.insert(0, transcript(msgs[i], 600));
-    return clip(q, 4000);
-}
-
-// Builds an up-to-date ledger including any unextracted (e.g. open tail) sections so recent reversals immediately
-// supersede older items and scrub stale lines from older summaries.
-Ledger effective_ledger(const Snapshot& snap, const std::vector<Message>& msgs) {
-    Ledger out = snap.ledger;
-    for (size_t idx = 0; idx < snap.sections.size(); idx++) {
-        const Section& sec = snap.sections[idx];
-        if (snap.extracted.contains(sec.key)) continue;
-        const std::vector<Message> part(msgs.begin() + static_cast<ptrdiff_t>(sec.first),
-                                        msgs.begin() + static_cast<ptrdiff_t>(sec.last));
-        extract_section(part, static_cast<int>(idx) + 1, out);
-    }
-    return out;
-}
-
-struct Entry {
-    size_t section = 0;
-    std::string text;
-    size_t tokens = 0;
-    bool digest = false;
-};
-
-Entry make_entry(const Snapshot& snap, const std::vector<Message>& msgs, size_t s,
-                 const std::unordered_map<std::string, std::string>& sup_anchors, const TokenCounter& count) {
-    const Section& sec = snap.sections[s];
-    Entry e;
-    e.section = s;
-    const auto it = snap.summaries.find(sec.key);
-    std::string body;
-    if (it != snap.summaries.end() && !it->second.text.empty()) {
-        body = it->second.text;
-    } else {
-        const std::vector<Message> part(msgs.begin() + static_cast<ptrdiff_t>(sec.first),
-                                        msgs.begin() + static_cast<ptrdiff_t>(sec.last));
-        body = digest(part);
-        e.digest = true;
-    }
-    body = scrub_superseded(body, sup_anchors);
-    e.text = "### Section " + std::to_string(s + 1) +
-             (it != snap.summaries.end() && !it->second.scope.empty() ? " (" + it->second.scope + ")" : "") + "\n" +
-             body + "\n";
-    e.tokens = count(e.text);
-    return e;
-}
-
-std::vector<size_t> select_entries(const Snapshot& snap, const std::vector<Message>& msgs,
-                                   const std::vector<Entry>& entries, const Ledger& ledger, const CompactParams& p,
-                                   size_t budget) {
-    std::vector<size_t> chosen;
-    if (!p.ranking) {
-        size_t used = 0;
-        for (size_t i = entries.size(); i-- > 0;) {
-            if (used + entries[i].tokens <= budget) {
-                used += entries[i].tokens;
-                chosen.push_back(i);
-            }
-        }
-    } else {
-        const HistoryIndex index(msgs, snap.sections, ledger.superseded_sections());
-        std::vector<Candidate> cands;
-        cands.reserve(entries.size());
-        for (const auto& e : entries) {
-            const Section& sec = snap.sections[e.section];
-            Candidate c;
-            c.section = e.section;
-            c.summary = e.text;
-            c.tokens = e.tokens;
-            c.items = anchors(clip_middle(join_text(msgs, sec.first, sec.last, 4000), 24000, 8000), 40);
-            c.was_selected =
-                std::find(snap.frozen.keys.begin(), snap.frozen.keys.end(), sec.key) != snap.frozen.keys.end();
-            c.f = index.features(e.section);
-            cands.push_back(std::move(c));
-        }
-        const auto ranked =
-            rank_sections(msgs, snap.sections, cands, relevance_query(msgs, snap.sections.back().first), p.weights);
-        chosen = select_by_value(ranked, cands, budget, p.weights);
-    }
-    std::sort(chosen.begin(), chosen.end());
-    return chosen;
-}
-
-std::string context_text(const std::string& rendered_ledger, const std::vector<Entry>& entries,
-                         const std::vector<size_t>& chosen, size_t left_out) {
-    std::string out =
-        "[Context compacted by Lookback v2. Only currently active rules, decisions, facts, and file states appear "
-        "below; superseded items are excluded. Recent turns follow verbatim.]\n\n";
-    if (!rendered_ledger.empty()) out += "## Active ledger\n" + rendered_ledger + "\n";
-    if (!chosen.empty()) {
-        out += "## Earlier sections (oldest first)\n";
-        for (const size_t i : chosen) out += entries[i].text;
-    }
-    if (left_out > 0) out += "\n(" + std::to_string(left_out) + " older sections omitted.)\n";
-    return out;
-}
-
-Frozen build_frozen(const Snapshot& snap, const std::vector<Message>& msgs, size_t cut, const std::string& text,
-                    const std::vector<uint64_t>& keys) {
-    Frozen f;
-    f.cut = cut;
-    f.prefix = prefix_hash(snap.hashes, cut);
-    f.keys = keys;
-    const size_t body = body_start(msgs);
-    f.head.assign(msgs.begin(), msgs.begin() + static_cast<ptrdiff_t>(body));
-    f.head.push_back({"user", text, "", {}});
-    f.head_tokens = std::accumulate(snap.tokens.begin(), snap.tokens.begin() + static_cast<ptrdiff_t>(cut), size_t{0});
-    return f;
-}
-
-std::vector<Message> assemble(const Frozen& f, const Recalled& rec, const std::vector<Message>& msgs) {
-    std::vector<Message> out = f.head;
-    const bool tail_user = f.cut < msgs.size() && msgs[f.cut].role == "user";
-    if (!rec.text.empty()) {
-        out.push_back({"assistant", kAck, "", {}});
-        out.push_back({"user", rec.text, "", {}});
-        if (tail_user) out.push_back({"assistant", "Noted. I will use the recalled context.", "", {}});
-    } else if (tail_user) {
-        out.push_back({"assistant", kAck, "", {}});
-    }
-    out.insert(out.end(), msgs.begin() + static_cast<ptrdiff_t>(f.cut), msgs.end());
-    return out;
-}
-
-size_t head_cost(const Frozen& f, const Recalled& rec, const TokenCounter& count) {
-    size_t n = 40 + rec.tokens;
-    for (const auto& m : f.head) n += 6 + count(m.content);
-    return n;
-}
-
-struct RecallCand {
-    uint64_t key = 0;
-    const std::vector<std::string>* terms = nullptr;
-    const Message* first = nullptr;
-    size_t n = 0;
-    std::string summary;
-};
-
-std::vector<RecallCand> recall_candidates(const Snapshot& snap, const std::vector<Message>& msgs, size_t cut) {
-    std::vector<RecallCand> out;
-    const size_t body = body_start(msgs);
-    const auto add = [&](uint64_t key, const Message* first, size_t n, std::string summary) {
-        if (!snap.terms) return;
-        const auto t = snap.terms->find(key);
-        const auto& rk = snap.recalled.keys;
-        if (t == snap.terms->end() || std::find(rk.begin(), rk.end(), key) != rk.end()) return;
-        out.push_back({key, &t->second, first, n, std::move(summary)});
-    };
-    for (const auto& sec : snap.sections) {
-        if (!sec.closed || sec.first < body || sec.last > cut) continue;
-        const auto it = snap.summaries.find(sec.key);
-        add(sec.key, &msgs[sec.first], sec.last - sec.first, it == snap.summaries.end() ? "" : it->second.text);
-    }
-    if (snap.archive) {
-        for (const auto& e : *snap.archive) add(e.key, e.msgs.data(), e.msgs.size(), e.summary);
-    }
-    return out;
-}
-
-std::string current_request(const std::vector<Message>& msgs) {
-    size_t from = msgs.size();
-    while (from > 0 && !(msgs[from - 1].role == "user" && !msgs[from - 1].content.empty())) from--;
-    std::string q;
-    for (size_t i = from > 0 ? from - 1 : 0; i < msgs.size(); i++) q += transcript(msgs[i], 800);
-    return clip(q, 3000);
-}
-
-std::string recall_text(const RecallCand& c, size_t cap_tokens,
-                        const std::unordered_map<std::string, std::string>& sup_anchors, const TokenCounter& count) {
-    std::string orig;
-    for (size_t i = 0; i < c.n; i++) orig += transcript(c.first[i], 1500);
-    orig = scrub_superseded(orig, sup_anchors);
-    if (count(orig) <= cap_tokens) return "### Earlier section (verbatim)\n" + orig + "\n";
-    if (!c.summary.empty()) return "### Earlier section (summary)\n" + scrub_superseded(c.summary, sup_anchors) + "\n";
-    return "### Earlier section (clipped)\n" + clip_middle(orig, cap_tokens * 2, cap_tokens) + "\n";
-}
-
-Recalled update_recall(const Snapshot& snap, const std::vector<Message>& msgs, size_t cut,
-                       const std::unordered_map<std::string, std::string>& sup_anchors, const CompactParams& p,
-                       const TokenCounter& count) {
-    Recalled rec = snap.recalled;
-    const size_t budget = static_cast<size_t>(p.recall_frac * static_cast<double>(effective_ctx(p)));
-    const auto cands = recall_candidates(snap, msgs, cut);
-    std::vector<const std::vector<std::string>*> docs;
-    docs.reserve(cands.size());
-    for (const auto& c : cands) docs.push_back(c.terms);
-    const auto hits = recall_hits(docs, current_request(msgs), p.recall_cover, 2);
-    size_t added = 0;
-    for (const auto& h : hits) {
-        if (added >= p.recall_sections || rec.tokens >= budget) break;
-        const std::string t =
-            recall_text(cands[h.cand], std::max<size_t>(budget / p.recall_sections, 1), sup_anchors, count);
-        const size_t n = count(t);
-        if (rec.tokens + n > budget) continue;
-        if (rec.text.empty()) rec.text = "[Recalled context: earlier work relevant to the current request]\n\n";
-        rec.text += t;
-        rec.tokens += n;
-        rec.keys.push_back(cands[h.cand].key);
-        added++;
-    }
-    return rec;
-}
-
-bool compact_fresh(Compacted& r, const Snapshot& snap, const std::vector<Message>& msgs, const CompactParams& p,
-                   const TokenCounter& count, size_t cut) {
-    const size_t body = body_start(msgs);
-    Ledger ledger = effective_ledger(snap, msgs);
-    const auto sup_anchors = ledger.superseded_anchors();
-
-    std::vector<Entry> entries;
-    for (size_t s = 0; s < snap.sections.size() && snap.sections[s].last <= cut; s++) {
-        if (snap.sections[s].first >= body) entries.push_back(make_entry(snap, msgs, s, sup_anchors, count));
-    }
-    if (entries.empty()) return false;
-
-    // Continuous budget formula: active ledger gets up to 55% of summary_budget (clamped to [220, 2200] tokens)
-    // so tight 4K budgets keep every active rule/decision without starving ranked sections.
-    const size_t eff_ctx = effective_ctx(p);
-    const size_t summary_budget = static_cast<size_t>(p.summary_frac * static_cast<double>(eff_ctx));
-    const size_t ledger_tokens_cap = std::clamp(summary_budget * 55 / 100, size_t{220}, size_t{2200});
-    ledger.enforce_budget(ledger_tokens_cap * 4);
-    const std::string rendered_ledger = ledger.render(ledger_tokens_cap * 4);
-    const size_t ledger_tokens = count(rendered_ledger);
-    const size_t section_budget = summary_budget > ledger_tokens ? summary_budget - ledger_tokens : 0;
-
-    const auto chosen = select_entries(snap, msgs, entries, ledger, p, section_budget);
-    std::vector<uint64_t> keys;
-    keys.reserve(chosen.size());
-    for (const size_t i : chosen) keys.push_back(snap.sections[entries[i].section].key);
-
-    const std::string text = context_text(rendered_ledger, entries, chosen, entries.size() - chosen.size());
-    r.frozen = build_frozen(snap, msgs, cut, text, keys);
-    r.frozen.built_n_ctx = eff_ctx;
-    r.msgs = assemble(r.frozen, Recalled{}, msgs);
-    r.rewritten = true;
-    r.fresh = true;
-    r.sections_old = entries.size();
-    r.sections_kept = chosen.size();
-    r.digests =
-        static_cast<size_t>(std::count_if(chosen.begin(), chosen.end(), [&](size_t i) { return entries[i].digest; }));
-    return true;
-}
-
-Frozen system_head(const Snapshot& snap, const std::vector<Message>& msgs) {
-    Frozen f;
-    f.cut = body_start(msgs);
-    f.prefix = prefix_hash(snap.hashes, f.cut);
-    f.head.assign(msgs.begin(), msgs.begin() + static_cast<ptrdiff_t>(f.cut));
-    f.head_tokens =
-        std::accumulate(snap.tokens.begin(), snap.tokens.begin() + static_cast<ptrdiff_t>(f.cut), size_t{0});
-    return f;
-}
-
-bool apply_head(Compacted& r, const Snapshot& snap, const std::vector<Message>& msgs, const CompactParams& p,
-                const TokenCounter& count) {
-    const bool frozen = snap.frozen.valid() && snap.frozen.cut <= msgs.size();
-    const bool archived = (snap.archive && !snap.archive->empty()) || !snap.recalled.keys.empty();
-    if (!frozen && !(p.recall && archived)) return false;
-    const Frozen f = frozen ? snap.frozen : system_head(snap, msgs);
-    const auto sup_anchors = snap.ledger.superseded_anchors();
-    r.recalled = p.recall ? update_recall(snap, msgs, f.cut, sup_anchors, p, count) : snap.recalled;
-    r.recall_changed = r.recalled.keys.size() != snap.recalled.keys.size();
-    if (!frozen && r.recalled.keys.empty()) return false;
-    r.msgs = assemble(f, r.recalled, msgs);
-    r.rewritten = true;
-    r.prompt_tokens = r.prompt_tokens - std::min(r.prompt_tokens, f.head_tokens) + head_cost(f, r.recalled, count);
-    return true;
-}
-
-std::string tool_label_for(const std::vector<Message>& msgs, size_t tool_idx) {
-    const std::string& call_id = msgs[tool_idx].call_id;
-    for (size_t i = tool_idx; i-- > 0;) {
-        if (msgs[i].role == "user") break;
-        if (msgs[i].role != "assistant" || msgs[i].calls.empty()) continue;
-        const ToolCall* match = nullptr;
-        if (!call_id.empty()) {
-            for (const auto& c : msgs[i].calls) {
-                if (c.id == call_id) {
-                    match = &c;
-                    break;
-                }
-            }
-        }
-        if (!match && msgs[i].calls.size() == 1) match = &msgs[i].calls.front();
-        if (!match) continue;
-        const auto paths = call_paths(*match);
-        if (!paths.empty()) return match->name + "(" + paths.front() + ")";
-        return match->name.empty() ? "tool" : match->name;
-    }
-    return "tool";
-}
-
-// Stage-1 deterministic observation masking: replaces oversized old tool outputs with a 1-line placeholder while
-// preserving recent tool outputs and all user/assistant turns verbatim (0 LLM calls).
-size_t mask_old_tool_outputs(std::vector<Message>& msgs, size_t from_idx, size_t keep_recent, size_t min_chars) {
-    std::vector<size_t> tool_indices;
-    for (size_t i = from_idx; i < msgs.size(); i++) {
-        if (msgs[i].role == "tool") tool_indices.push_back(i);
-    }
-    if (tool_indices.size() <= keep_recent) return 0;
-    const size_t mask_end = tool_indices.size() - keep_recent;
-    size_t masked = 0;
-    for (size_t k = 0; k < mask_end; k++) {
-        const size_t idx = tool_indices[k];
-        const size_t orig_chars = msgs[idx].content.size();
-        if (orig_chars <= min_chars) continue;
-        const std::string label = tool_label_for(msgs, idx);
-        msgs[idx].content = compress_tool_output(label, msgs[idx].content);
-        masked++;
-    }
-    return masked;
-}
-
-size_t total_msg_tokens(const std::vector<Message>& msgs, const TokenCounter& count) {
-    size_t sum = 0;
-    for (const auto& m : msgs) sum += message_tokens(m, count);
-    return sum;
-}
-
-void apply_tail_mask(Compacted& r, size_t cut, size_t orig_size, size_t overhead_tokens, const CompactParams& p,
-                     const TokenCounter& count) {
-    if (!p.mask_tools) return;
-    const size_t tail_len = orig_size > cut ? orig_size - cut : 0;
-    const size_t tail_from = r.msgs.size() > tail_len ? r.msgs.size() - tail_len : 0;
-    const size_t masked = mask_old_tool_outputs(r.msgs, tail_from, p.mask_keep_recent_tools, p.mask_min_chars);
-    if (masked > 0) {
-        r.masked_tools = masked;
-        r.prompt_tokens = overhead_tokens + total_msg_tokens(r.msgs, count);
-    }
-}
-
-bool try_stage1_mask(Compacted& r, bool frozen, size_t overhead_tokens, const CompactParams& p,
-                     const TokenCounter& count) {
-    const double eff_ctx = static_cast<double>(effective_ctx(p));
-    const double trigger_toks = p.trigger * eff_ctx;
-    const double mask_toks = p.mask_trigger * eff_ctx;
-    if (!p.mask_tools || frozen || static_cast<double>(r.prompt_tokens) <= mask_toks ||
-        static_cast<double>(r.prompt_tokens) > trigger_toks) {
-        return false;
-    }
-    const size_t masked = mask_old_tool_outputs(r.msgs, body_start(r.msgs), p.mask_keep_recent_tools, p.mask_min_chars);
-    if (masked > 0) {
-        r.masked_tools = masked;
-        r.rewritten = true;
-        r.prompt_tokens = overhead_tokens + total_msg_tokens(r.msgs, count);
-    }
-    return true;
-}
 
 double effort_reserve_fraction(std::string_view effort) {
     const std::string low = to_lower(trim(effort));
@@ -404,6 +32,131 @@ bool can_advance_cut(size_t cut, size_t body, size_t msg_count, bool frozen, con
     if (cut <= body || cut >= msg_count) return false;
     if (!frozen) return true;
     return cut > f.cut || (ctx_shrunk && cut == f.cut);
+}
+
+// Everything one compact() call works on.
+struct Work {
+    Compacted& r;
+    const Snapshot& snap;
+    const std::vector<Message>& msgs;
+    const CompactParams& p;
+    const TokenCounter& count;
+    size_t overhead = 0;
+    size_t eff = 0;
+};
+
+bool has_frozen(const Snapshot& snap, const std::vector<Message>& msgs) {
+    return snap.frozen.valid() && snap.frozen.cut <= msgs.size();
+}
+
+// Index in the client's list where the verbatim tail of the sent prompt begins.
+size_t tail_origin(const Compacted& c, const Snapshot& snap, const std::vector<Message>& msgs) {
+    if (c.fresh) return c.frozen.cut;
+    return has_frozen(snap, msgs) ? snap.frozen.cut : body_start(msgs);
+}
+
+MaskView make_view(Compacted& c, const Snapshot& snap, const std::vector<Message>& msgs) {
+    MaskView v;
+    v.sent = &c.msgs;
+    v.orig_from = tail_origin(c, snap, msgs);
+    v.orig = &msgs;
+    v.hashes = &snap.hashes;
+    v.tokens = &snap.tokens;
+    v.gap = c.recall_anchor > 0 ? 2 : 0;
+    v.gap_at = c.recall_anchor;
+    v.sent_from = c.msgs.size() - v.gap - (msgs.size() - v.orig_from);
+    return v;
+}
+
+// Tokens one request adds: the observed growth, or before any was observed the largest message of the tail.
+size_t growth_estimate(const Compacted& c, const Snapshot& snap, size_t from) {
+    if (c.shape.growth > 0) return c.shape.growth;
+    size_t biggest = 0;
+    for (size_t i = from; i < snap.tokens.size(); i++) biggest = std::max(biggest, snap.tokens[i]);
+    return biggest;
+}
+
+// Adds masks for the oldest outputs of the ranks up to `max_rank` until the sent prompt is at `target`.
+void mask_to(Work& w, int max_rank, size_t target, size_t min_chars) {
+    MaskLimits lim;
+    lim.target = target;
+    lim.max_rank = max_rank;
+    lim.min_chars = min_chars;
+    lim.keep_recent = w.p.mask_keep_recent_tools;
+    const MaskView v = make_view(w.r, w.snap, w.msgs);
+    const size_t added = mask_batch(v, w.r.shape, w.r.prompt_tokens, lim, w.count);
+    if (added == 0) return;
+    w.r.masked_tools += added;
+    w.r.mask_batch = true;
+    w.r.rewritten = true;
+}
+
+void reapply_masks(Compacted& c, const Snapshot& snap, const std::vector<Message>& msgs, bool enabled) {
+    if (!enabled) return;
+    const MaskView v = make_view(c, snap, msgs);
+    if (apply_masks(v, c.shape, c.prompt_tokens) > 0) c.rewritten = true;
+}
+
+size_t newest_user_index(const std::vector<Message>& msgs) {
+    for (size_t i = msgs.size(); i-- > 0;) {
+        if (msgs[i].role == "user" && !msgs[i].content.empty()) return i;
+    }
+    return 0;
+}
+
+// Replaces the head by a new summary (a batch event) when that sends fewer tokens than the current prompt.
+bool try_compaction(Work& w) {
+    const Snapshot& snap = w.snap;
+    if (snap.sections.size() < 2) return false;
+    const bool frozen = has_frozen(snap, w.msgs);
+    const size_t body = body_start(w.msgs);
+    // The newest user message stays verbatim: a summary may cover earlier turns, never the one in progress.
+    const size_t cut =
+        std::min(tail_start(snap, w.msgs, static_cast<size_t>(w.p.tail_frac * static_cast<double>(w.eff)),
+                            frozen ? snap.frozen.cut : body),
+                 newest_user_index(w.msgs));
+    const bool ctx_shrunk = frozen && frozen_head_shrunk(snap.frozen, w.eff, w.p.summary_frac, w.count);
+    if (!can_advance_cut(cut, body, w.msgs.size(), frozen, snap.frozen, ctx_shrunk)) return false;
+    Compacted c = w.r;
+    if (!compact_fresh(c, snap, w.msgs, w.p, w.count, cut)) return false;
+    c.recall_changed = !snap.recalled.keys.empty();
+    c.recalled = Recalled{};
+    c.recall_anchor = 0;
+    c.shape.recall_at = 0;
+    const size_t head_all =
+        std::accumulate(snap.tokens.begin(), snap.tokens.begin() + static_cast<ptrdiff_t>(cut), size_t{0});
+    const size_t all = std::accumulate(snap.tokens.begin(), snap.tokens.end(), size_t{0});
+    c.prompt_tokens = w.overhead + all - head_all + head_cost(c.frozen, c.recalled, w.count);
+    reapply_masks(c, snap, w.msgs, w.p.mask_tools);
+    if (c.prompt_tokens >= w.r.prompt_tokens) return false;
+    w.r = std::move(c);
+    return true;
+}
+
+// The prompt still does not fit: mask every older output including those of the current turn, then clip, drop steps of
+// the current turn, and clip the newest results (last_resort.h). Deterministic and without a model.
+void last_resort(Work& w) {
+    Compacted& r = w.r;
+    if (w.p.mask_tools) {
+        const size_t before = r.masked_tools;
+        mask_to(w, kMaskPinned, w.eff, 0);
+        r.ladder.masks = r.masked_tools - before;
+    }
+    if (r.prompt_tokens > w.eff) {
+        LadderInput in;
+        in.window = w.eff;
+        in.protected_head = r.fresh                      ? r.frozen.head.size()
+                            : has_frozen(w.snap, w.msgs) ? w.snap.frozen.head.size()
+                                                         : body_start(w.msgs);
+        const LadderStats st = run_last_resort(r.msgs, r.prompt_tokens, in, w.count);
+        r.ladder.clips = st.clips;
+        r.ladder.dropped = st.dropped;
+        r.ladder.newest_clips = st.newest_clips;
+    }
+    if (r.ladder.any() > 0) {
+        r.rewritten = true;
+        r.shape.ladder.add(r.ladder);
+    }
 }
 
 }  // namespace
@@ -436,32 +189,33 @@ Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t
                   const CompactParams& p, const TokenCounter& count) {
     Compacted r;
     r.msgs = msgs;
-    r.prompt_tokens = overhead_tokens + std::accumulate(snap.tokens.begin(), snap.tokens.end(), size_t{0});
-    const size_t all = r.prompt_tokens - overhead_tokens;
-    const bool frozen = apply_head(r, snap, msgs, p, count) && snap.frozen.valid() && snap.frozen.cut <= msgs.size();
+    r.shape = snap.shape;
+    const size_t raw = std::accumulate(snap.tokens.begin(), snap.tokens.end(), size_t{0});
+    r.shape.observe(raw);
+    r.prompt_tokens = overhead_tokens + raw;
+    apply_head(r, snap, msgs, p, count);
+    Work w{r, snap, msgs, p, count, overhead_tokens, effective_ctx(p)};
+    if (w.eff == 0) return r;
+    r.thresholds = derive_thresholds(w.eff, growth_estimate(r, snap, tail_origin(r, snap, msgs)), p);
+    const Thresholds& th = r.thresholds;
 
-    if (try_stage1_mask(r, frozen, overhead_tokens, p, count)) return r;
-
-    const size_t eff_ctx = effective_ctx(p);
-    const double trigger_toks = p.trigger * static_cast<double>(eff_ctx);
-    if (snap.sections.size() < 2 || static_cast<double>(r.prompt_tokens) <= trigger_toks) {
-        if (frozen) apply_tail_mask(r, snap.frozen.cut, msgs.size(), overhead_tokens, p, count);
-        return r;
+    reapply_masks(r, snap, msgs, p.mask_tools);
+    if (p.mask_tools) note_rereads(make_view(r, snap, msgs), r.shape);
+    if (p.mask_tools && r.prompt_tokens > th.mask_trigger) mask_to(w, kMaskCurrent, th.target, p.mask_min_chars);
+    if (r.prompt_tokens > th.trigger && try_compaction(w) && p.mask_tools && r.prompt_tokens > th.mask_trigger) {
+        mask_to(w, kMaskCurrent, th.target, p.mask_min_chars);
     }
-
-    const size_t body = body_start(msgs);
-    const size_t cut = tail_start(snap, msgs, static_cast<size_t>(p.tail_frac * static_cast<double>(eff_ctx)),
-                                  frozen ? snap.frozen.cut : body);
-    const bool ctx_shrunk = frozen && frozen_head_shrunk(snap.frozen, eff_ctx, p.summary_frac, count);
-    if (!can_advance_cut(cut, body, msgs.size(), frozen, snap.frozen, ctx_shrunk)) return r;
-    const bool had_recall = !snap.recalled.keys.empty();
-    if (!compact_fresh(r, snap, msgs, p, count, cut)) return r;
-    r.recalled = Recalled{};
-    r.recall_changed = had_recall;
-    const size_t head_all =
-        std::accumulate(snap.tokens.begin(), snap.tokens.begin() + static_cast<ptrdiff_t>(cut), size_t{0});
-    r.prompt_tokens = overhead_tokens + all - head_all + head_cost(r.frozen, r.recalled, count);
-    apply_tail_mask(r, cut, msgs.size(), overhead_tokens, p, count);
+    // The newest outputs, then the errors of the current loop, go only when the window would not hold the prompt.
+    if (p.mask_tools && r.prompt_tokens > th.trigger) mask_to(w, kMaskKept, th.target, p.mask_min_chars);
+    if (r.prompt_tokens > w.eff) last_resort(w);
+    prune_masks(r.shape, snap.hashes);
+    // A request that fits as the client sent it is never made too large by a recalled block.
+    if (!r.fresh && r.prompt_tokens > w.eff && overhead_tokens + raw <= w.eff) {
+        r.msgs = msgs;
+        r.rewritten = false;
+        r.recall_anchor = 0;
+        r.prompt_tokens = overhead_tokens + raw;
+    }
     return r;
 }
 

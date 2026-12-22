@@ -1,0 +1,264 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Synthetic coding-agent sessions with the shape of Claude Code (Read/Edit/Write/Bash, file_path) and pi (read/edit/
+// write/bash, path), and a runner that feeds them through SessionStore and compact() like ContextHook::rewrite does.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "context/compactor.h"
+#include "context/session.h"
+
+namespace tona::context::shape_test {
+
+enum class Agent { Claude, Pi };
+
+inline size_t tokens_of(const std::string& s) { return (s.size() + 3) / 4; }
+
+struct Lcg {
+    uint64_t s = 88172645463325252ULL;
+    size_t next(size_t n) {
+        s = s * 6364136223846793005ULL + 1442695040888963407ULL;
+        return static_cast<size_t>((s >> 33) % n);
+    }
+};
+
+struct Shape {
+    Agent agent = Agent::Claude;
+    size_t n_ctx = 92901;
+    size_t min_requests = 30;
+    size_t tool_lo = 2000;  // tokens of one tool output
+    size_t tool_hi = 8000;
+};
+
+// Scales the tool sizes of the captures (2K to 8K tokens) down for small windows so one output stays below a tenth.
+inline Shape shape_for(Agent a, size_t n_ctx) {
+    Shape s;
+    s.agent = a;
+    s.n_ctx = n_ctx;
+    s.tool_hi = std::min<size_t>(8000, n_ctx / 10);
+    s.tool_lo = std::max<size_t>(s.tool_hi / 4, 200);
+    return s;
+}
+
+struct Step {
+    std::vector<Message> add;  // messages of one request
+};
+
+class Script {
+public:
+    explicit Script(const Shape& sh) : sh_(sh) {}
+
+    // All requests of the session, each the full history at that point.
+    std::vector<std::vector<Message>> build() {
+        std::vector<std::vector<Message>> out;
+        std::vector<Message> hist;
+        size_t raw = 0;
+        size_t turn = 0;
+        while (out.size() < sh_.min_requests || raw < 3 * sh_.n_ctx) {
+            if (out.size() % 4 == 0) {
+                hist.push_back({"user", "Turn " + std::to_string(turn++) + ": continue with the next change.", "", {}});
+            }
+            add_step(hist, out.size() % 4 == 3);
+            raw = 0;
+            for (const auto& m : hist) raw += tokens_of(m.content) + 6;
+            out.push_back(hist);
+            if (out.size() > 400) break;
+        }
+        return out;
+    }
+
+private:
+    std::string tool_name(const char* claude, const char* pi) const { return sh_.agent == Agent::Claude ? claude : pi; }
+    const char* key() const { return sh_.agent == Agent::Claude ? "file_path" : "path"; }
+
+    std::string path(size_t i) const { return "src/module_" + std::to_string(i) + ".cpp"; }
+
+    std::string file_text(size_t f, size_t tokens) {
+        std::string t;
+        const std::string head = "// " + path(f) + " version " + std::to_string(version_[f % 8]) + "\n";
+        t = head;
+        size_t n = 0;
+        while (t.size() < tokens * 4)
+            t += "int fn_" + std::to_string(f) + "_" + std::to_string(n++) + "(int x) { return x + 1; }\n";
+        return t;
+    }
+
+    void call(std::vector<Message>& hist, const std::string& name, json args, const std::string& out) {
+        const std::string id = "toolu_" + std::to_string(ids_++);
+        hist.push_back({"assistant", "", "", {{id, name, std::move(args)}}});
+        Message tool{"tool", out, "", {}};
+        tool.call_id = id;
+        hist.push_back(std::move(tool));
+    }
+
+    // One agent step: read one or two files, sometimes edit one (its earlier reads become stale), sometimes run a
+    // failing build, and every fourth request ends the turn with a final answer.
+    void add_step(std::vector<Message>& hist, bool final_step) {
+        const size_t reads = 1 + rng_.next(2);
+        for (size_t k = 0; k < reads; k++) {
+            const size_t f = rng_.next(8);
+            const size_t tok = sh_.tool_lo + rng_.next(sh_.tool_hi - sh_.tool_lo + 1);
+            call(hist, tool_name("Read", "read"), {{key(), path(f)}}, file_text(f, tok));
+        }
+        if (rng_.next(3) == 0) {
+            const size_t f = rng_.next(8);
+            version_[f]++;
+            call(hist, tool_name("Edit", "edit"), {{key(), path(f)}, {"old", "a"}, {"new", "b"}},
+                 "The file was updated.");
+        }
+        if (rng_.next(5) == 0) {
+            call(hist, tool_name("Bash", "bash"), {{"command", "make"}},
+                 "make: error: build failed\n" + std::string(sh_.tool_lo * 4, 'e'));
+        }
+        if (final_step) hist.push_back({"assistant", "Done with this change.", "", {}});
+    }
+
+    Shape sh_;
+    Lcg rng_;
+    size_t ids_ = 0;
+    size_t version_[8] = {};
+};
+
+inline bool same_message(const Message& a, const Message& b) {
+    if (a.role != b.role || a.content != b.content || a.call_id != b.call_id || a.calls.size() != b.calls.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < a.calls.size(); i++) {
+        if (a.calls[i].name != b.calls[i].name || a.calls[i].args != b.calls[i].args) return false;
+    }
+    return true;
+}
+
+struct Result {
+    size_t requests = 0;
+    size_t sent = 0;    // tokens sent in total
+    size_t reused = 0;  // tokens of the common prefix with the previous sent prompt, in total
+    size_t max_sent = 0;
+    size_t eff = 0;
+    size_t over_window = 0;        // requests whose sent prompt exceeds the window
+    size_t prefix_violations = 0;  // requests without a documented event whose prompt is not an extension
+    size_t last_call_masked = 0;   // outputs of the last call that were not sent verbatim
+    size_t errors_masked = 0;      // error outputs of the current loop that were not sent verbatim
+    size_t batches = 0;
+    size_t compactions = 0;
+    size_t fits_broken = 0;  // requests that fit as sent by the client but not after the rewrite
+    double reused_share() const { return sent == 0 ? 0.0 : static_cast<double>(reused) / static_cast<double>(sent); }
+    double used_share() const {
+        return requests == 0 || eff == 0 ? 0.0 : static_cast<double>(sent) / static_cast<double>(requests * eff);
+    }
+};
+
+inline size_t current_loop(const std::vector<Message>& m) {
+    size_t i = m.size();
+    while (i > 0 && !(m[i - 1].role == "user" && !m[i - 1].content.empty())) i--;
+    return i;
+}
+
+struct Sent {
+    size_t tokens = 0;
+    size_t reused = 0;
+};
+
+// Tokens of the sent list and of its common prefix with the previous one (the fixed overhead counts as reused).
+inline Sent measure(const std::vector<Message>& sent, const std::vector<Message>& prev, size_t overhead, bool first) {
+    const TokenCounter count = tokens_of;
+    Sent out{overhead, first ? 0 : overhead};
+    bool diverged = first;
+    for (size_t q = 0; q < sent.size(); q++) {
+        const size_t t = message_tokens(sent[q], count);
+        out.tokens += t;
+        if (!diverged && q < prev.size() && same_message(sent[q], prev[q])) {
+            out.reused += t;
+        } else {
+            diverged = true;
+        }
+    }
+    return out;
+}
+
+// The outputs of the last call and the error outputs of the current loop must reach the model unchanged.
+inline void check_verbatim(const std::vector<Message>& msgs, const std::vector<Message>& sent, Result& r) {
+    const size_t loop = current_loop(msgs);
+    size_t last_group = msgs.size();
+    while (last_group > 0 && msgs[last_group - 1].role == "tool") last_group--;
+    for (const auto& m : sent) {
+        if (m.role != "tool") continue;
+        for (size_t i = last_group; i < msgs.size(); i++) {
+            if (msgs[i].call_id == m.call_id && m.content != msgs[i].content) r.last_call_masked++;
+        }
+        for (size_t i = loop; i < last_group; i++) {
+            const bool changed = msgs[i].call_id == m.call_id && m.content != msgs[i].content;
+            if (changed && msgs[i].content.contains("error")) r.errors_masked++;
+        }
+    }
+}
+
+inline bool extends(const std::vector<Message>& prev, const std::vector<Message>& sent) {
+    return prev.size() <= sent.size() && std::equal(prev.begin(), prev.end(), sent.begin(), same_message);
+}
+
+struct Flags {
+    bool event = false;  // a documented event: a compaction, a mask batch, a recall change, or the first request
+    bool batch = false;
+};
+
+inline Flags flags_of(const Compacted& c, bool first) {
+#ifdef TONA_SHAPE_MAIN
+    return {c.fresh || c.recall_changed || first, c.masked_tools > 0};  // the old masks were no documented event
+#else
+    return {c.fresh || c.mask_batch || c.recall_changed || first, c.mask_batch};
+#endif
+}
+
+// Adds the counters of one request to the result.
+inline void record(Result& r, const Compacted& c, const Sent& m, size_t eff, bool raw_fits) {
+    r.requests++;
+    r.sent += m.tokens;
+    r.reused += m.reused;
+    r.max_sent = std::max(r.max_sent, m.tokens);
+    r.eff = eff;
+    if (m.tokens > eff) r.over_window++;
+    if (raw_fits && m.tokens > eff) r.fits_broken++;
+    if (c.fresh) r.compactions++;
+    if (flags_of(c, false).batch) r.batches++;
+}
+
+// Feeds the session through the store as the hook does. `use_shape` is false for the reference version.
+inline Result run(const Shape& sh, [[maybe_unused]] bool use_shape = true) {
+    Result r;
+    const TokenCounter count = tokens_of;
+    SessionStore store(4, 6000);
+    std::vector<Message> prev;
+    for (const auto& msgs : Script(sh).build()) {
+        CompactParams p;
+        p.n_ctx = sh.n_ctx;
+        p.reserved_output_tokens = sh.n_ctx / 10;
+        const size_t overhead = 2000;
+        const Snapshot snap = store.observe(msgs, count, SessionScope{1, "s"});
+        Compacted c = compact(snap, msgs, overhead, p, count);
+        if (c.recall_changed && !c.fresh) {
+            store.set_recalled(snap.id, c.recalled, snap.hashes.size(), prefix_hash(snap.hashes, snap.hashes.size()));
+        }
+        if (c.fresh) store.set_frozen(snap.id, c.frozen);
+#ifndef TONA_SHAPE_MAIN
+        if (use_shape) store.set_shape(snap.id, c.shape);
+#endif
+        const std::vector<Message>& sent = c.rewritten ? c.msgs : msgs;
+        const bool first = r.requests == 0;
+        if (!flags_of(c, first).event && !extends(prev, sent)) r.prefix_violations++;
+        check_verbatim(msgs, sent, r);
+        size_t raw = overhead;
+        for (const auto& x : msgs) raw += message_tokens(x, count);
+        const size_t eff = effective_ctx(p);
+        record(r, c, measure(sent, prev, overhead, first), eff, raw <= eff);
+        prev = sent;
+    }
+    return r;
+}
+
+}  // namespace tona::context::shape_test

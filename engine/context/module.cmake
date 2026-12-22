@@ -14,6 +14,10 @@ add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/session_budget.cpp
     ${CMAKE_CURRENT_LIST_DIR}/session.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tool_digest.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/tool_mask.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/shape.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/last_resort.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/compact_head.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compactor.cpp)
 target_include_directories(tona_context PUBLIC ${PROJECT_SOURCE_DIR})
 
@@ -27,6 +31,14 @@ tona_unit_test(context_prod
 
 tona_unit_test(lookback_v25
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lookback_v25.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})
+
+tona_unit_test(lookback_shape
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lookback_shape.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})
+
+tona_unit_test(lookback_ladder
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lookback_ladder.cpp
                LIBS tona_context ${TONA_THREAD_LIB})
 
 tona_unit_test(session_isolation

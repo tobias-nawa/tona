@@ -21,6 +21,7 @@
 
 #include "context/ledger.h"
 #include "context/section.h"
+#include "context/shape.h"
 
 namespace tona::context {
 
@@ -91,6 +92,7 @@ struct Snapshot {
     Ledger ledger;
     Frozen frozen;
     Recalled recalled;
+    ShapeState shape;
     std::shared_ptr<const TermIndex> terms;
     std::shared_ptr<const std::vector<ArchiveEntry>> archive;
 };
@@ -136,6 +138,9 @@ public:
     bool set_frozen(uint64_t id, Frozen f);
     // Installs recalled archive text if the expected snapshot length and prefix hash still match the live session.
     bool set_recalled(uint64_t id, Recalled r, size_t expected_len, uint64_t expected_prefix);
+
+    // Stores the prompt shape state (masked tool outputs, growth estimate, recall anchor) of the session.
+    bool set_shape(uint64_t id, ShapeState st);
 
     // Returns the oldest closed section without a model/extractive summary in the most recent session.
     std::optional<SummaryWork> next_work() const;
@@ -190,6 +195,7 @@ private:
         Ledger ledger;
         Frozen frozen;
         Recalled recalled;
+        ShapeState shape;
         std::shared_ptr<TermIndex> terms = std::make_shared<TermIndex>();
         std::shared_ptr<std::vector<ArchiveEntry>> archive = std::make_shared<std::vector<ArchiveEntry>>();
         size_t archive_chars = 0;

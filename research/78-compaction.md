@@ -600,3 +600,60 @@ and context-pruning plugins; Terminal-Bench was not searched by name).
 5. A cheap first experiment needs no engine change: on the captured and on recorded real sessions, compute the demand-event
    counts of 10.5 per tool result and check how many later turns depend on results with count 0 (how much a count-based
    drop would have cost).
+
+---
+
+## 11. Prompt shape in batches (#1637)
+
+Cause found in code and reproduced by an offline replay of two captured agent sessions (nine turns each, window 92,901):
+the compaction trigger compared the history before masks with 75 % of the window, and the mask window (the last six tool
+outputs) moved on every request, so the middle of the prompt changed on each request. The sent prompt stayed below 47K
+tokens and most requests recomputed 20K to 36K tokens.
+
+Change: the set of masked messages is session state (by message hash) and is applied identically on each request; new
+masks and new compactions start only when the prompt that is really sent passes a threshold (`engine/context/shape.h`).
+
+| Quantity | Formula |
+|---|---|
+| g | clamp(observed peak growth per request, 1, eff / 4); before any growth was observed the largest message of the tail |
+| trigger | min(eff - g, 0.74 * eff) |
+| n (turns per batch) | sqrt(2 m / (w g)), m = mask trigger, w = 0.5 |
+| target | max(m - n g, tail share * m) |
+
+A batch recomputes about m tokens and serves n turns (m / n per turn); masked tokens that the model could still use average
+n g / 2 over the cycle. Minimizing m / n + w n g / 2 gives n. w below 1 prefers fewer, larger batches; 0.5 gave the fewest
+recomputed tokens on the two replays (0.25 gained under 3 % more). Prior art: OpenCode sizes its reserve from measured step
+growth (section 1); TokenPilot (arXiv 2606.17016) keeps the prefix stable between batches.
+
+Masking order: stale file contents (a later edit, write, or full read of the same path) first, then other outputs oldest
+first, then the current version of each file, then the newest two outputs, then error outputs of the current loop and
+re-read pinned outputs. The outputs of the last call are never masked. A masked output names the tool, the path, the size
+and how to read it again. A read of a path whose earlier read was masked counts as a re-read; its output is pinned for the
+session (fault-driven pinning, Pichay arXiv 2603.09023).
+
+Replay (token counter of 2.8 characters per token, prefix reuse by exact message equality, no model summaries). "After
+head checkpoint" is the cost when a changed prompt resumes at the head, as the engine does today after a change in the
+middle; "at divergence" is the cost with a checkpoint at the first changed token:
+
+| Session | Version | Requests | Computed, at divergence | Computed, after head checkpoint | Reused share | Largest prompt |
+|---|---|---|---|---|---|---|
+| Claude Code, 9 turns | before | 30 | 507,895 | 538,416 | 55.3 % | 47,069 |
+| Claude Code, 9 turns | after | 30 | 212,571 | 240,529 | 84.1 % | 62,609 |
+| pi, 9 turns | before | 46 | 760,695 | 821,956 | 48.4 % | 46,563 |
+| pi, 9 turns | after | 46 | 200,706 | 211,516 | 88.0 % | 62,351 |
+
+Client thresholds: at a window of 92,901 Claude Code compacted itself at 69K to 74K reported tokens and pi at 79K to 82K.
+The trigger share of 0.74 of the usable window keeps the largest prompt at 62.6K. Raising the share to 0.90 gives 64.7K
+(Claude Code) and 71.3K (pi) and saves under 1 % (Claude Code) and 2 % (pi) of computed tokens, so moving the client
+thresholds up would gain little for the prefill; it would only let the model see more of the history.
+
+Last resort: when masks and compaction leave the prompt above the window (one long turn, parallel calls, one result larger
+than the window), a model-free ladder runs: mask every older output including the current turn, cut the largest outputs to
+head and tail with the way to get them back, reduce the oldest finished steps of the current turn to a digest (every call
+and result pair stays), and cut the newest results by what is missing. System messages, the frozen head, and user
+messages are never changed, and the newest user message is never summarized. If the system prompt and tools alone exceed
+the window, the prompt is left as it is and the server's error stays.
+
+Limit: the cost left is the re-prefill of everything after the first changed message in each batch (about 20K to 26K
+tokens per batch in the replays). The numbers come from two captures and an estimated token count; the engine's measured
+prefill and the answer quality are not covered.
