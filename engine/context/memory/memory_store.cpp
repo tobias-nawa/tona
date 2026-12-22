@@ -14,6 +14,7 @@
 #include "base/project_key.h"
 #include "base/sha256.h"
 #include "context/memory/memory_filters.h"
+#include "context/memory/memory_store_io.h"
 #include "context/private_file.h"
 #include "context/text.h"
 
@@ -23,7 +24,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int kSchemaVersion = 1;
 // How many hashes of erased texts a project keeps: one per deleted entry, the oldest go first.
 constexpr size_t kMaxErased = 1000;
 // Two entries of one kind with at least this share of their words in common are one statement said twice.
@@ -32,12 +32,6 @@ constexpr size_t kMinWordsToCompare = 3;
 // A "forget that" names an entry when this share of the words is shared, and no other entry comes close.
 constexpr double kForgetMatch = 0.3;
 constexpr double kForgetMargin = 1.5;
-
-std::string hex16(uint64_t v) {
-    std::ostringstream oss;
-    oss << std::hex << std::setfill('0') << std::setw(16) << v;
-    return oss.str();
-}
 
 std::string lower_squeezed(const std::string& text) { return to_lower(squeeze_blanks(text)); }
 
@@ -71,71 +65,6 @@ double word_overlap(const std::string& a, const std::string& b) {
     size_t common = 0;
     for (const auto& w : sa) common += sb.contains(w);
     return static_cast<double>(common) / static_cast<double>(sa.size() + sb.size() - common);
-}
-
-json entry_json(const MemoryEntry& e) {
-    return {{"id", e.id},
-            {"kind", memory_kind_name(e.kind)},
-            {"text", e.text},
-            {"date", e.date},
-            {"session", e.session},
-            {"strength", memory_strength_name(e.strength)},
-            {"status", memory_status_name(e.status)},
-            {"replaced", e.replaced},
-            {"superseded_by", e.superseded_by}};
-}
-
-bool entry_from_json(const json& j, MemoryEntry& e) {
-    if (!j.is_object()) return false;
-    e.id = j.value("id", "");
-    e.text = j.value("text", "");
-    e.date = j.value("date", "");
-    e.session = j.value("session", "");
-    e.replaced = j.value("replaced", "");
-    e.superseded_by = j.value("superseded_by", "");
-    return !e.id.empty() && parse_memory_kind(j.value("kind", ""), e.kind) &&
-           parse_memory_strength(j.value("strength", "sure"), e.strength) &&
-           parse_memory_status(j.value("status", ""), e.status);
-}
-
-std::string project_json(uint64_t tenant, const MemoryProject& p) {
-    json entries = json::array();
-    for (const auto& e : p.entries) entries.push_back(entry_json(e));
-    const json doc = {{"version", kSchemaVersion},
-                      {"tenant_hash", hex16(tenant)},
-                      {"key", p.key},
-                      {"name", p.name},
-                      {"path", p.path},
-                      {"enabled", p.enabled},
-                      {"next_id", p.next_id},
-                      {"salt", p.salt},
-                      {"erased", p.erased},
-                      {"entries", std::move(entries)}};
-    return doc.dump(-1, ' ', false, json::error_handler_t::replace);
-}
-
-bool parse_project(const std::string& raw, uint64_t tenant, const std::string& key, MemoryProject& out) {
-    const json doc = json::parse(raw, nullptr, false);
-    if (doc.is_discarded() || !doc.is_object() || doc.value("version", 0) != kSchemaVersion) return false;
-    if (doc.value("tenant_hash", "") != hex16(tenant) || doc.value("key", "") != key) return false;
-    out = MemoryProject{};
-    out.key = key;
-    out.name = doc.value("name", "");
-    out.path = doc.value("path", "");
-    out.enabled = doc.value("enabled", false);
-    out.next_id = std::max(1, doc.value("next_id", 1));
-    out.salt = doc.value("salt", "");
-    if (doc.contains("erased") && doc["erased"].is_array()) {
-        for (const auto& h : doc["erased"])
-            if (h.is_string()) out.erased.push_back(h.get<std::string>());
-    }
-    if (doc.contains("entries") && doc["entries"].is_array()) {
-        for (const auto& j : doc["entries"]) {
-            MemoryEntry e;
-            if (entry_from_json(j, e)) out.entries.push_back(std::move(e));
-        }
-    }
-    return true;
 }
 
 StoreResult check_text(std::string& text) {
@@ -251,14 +180,14 @@ MemoryProject* MemoryStore::load_locked(uint64_t tenant, const std::string& key)
     if (!in) return nullptr;
     const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     Slot slot;
-    if (!parse_project(raw, tenant, key, slot.project)) return nullptr;
+    if (!project_from_json(raw, tenant, key, slot.project)) return nullptr;
     slot.loaded = true;
     return &(cache_[id] = std::move(slot)).project;
 }
 
 StoreResult MemoryStore::save_locked(uint64_t tenant, MemoryProject& p) const {
     if (!make_private_dir(dir_)) return StoreResult::Failed;
-    const std::string payload = project_json(tenant, p);
+    const std::string payload = project_to_json(tenant, p);
     if (payload.size() > kMemoryMaxFileBytes) return StoreResult::Full;
     if (!write_private_atomic(file_for(tenant, p.key), payload)) return StoreResult::Failed;
     Slot slot;
