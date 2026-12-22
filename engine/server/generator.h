@@ -172,10 +172,11 @@ public:
     int32_t think_end_token() const { return think_end_; }
 
     // Compute the prompt to the end; afterwards the logits of the last token are ready
-    PrefillInfo prefill(const std::vector<int32_t>& prompt);
+    // hint: token position of the first message the next Lookback batch would change (0: none), see plan_checkpoints
+    PrefillInfo prefill(const std::vector<int32_t>& prompt, size_t hint = 0);
     // Incremental chunked prefill (#3): prepares a session on a free slot, steps one bounded chunk at a time, and
     // preserves bit-identical chunk/checkpoint boundaries with prefill().
-    PrefillSession begin_prefill(const std::vector<int32_t>& prompt, const std::vector<int>& busy);
+    PrefillSession begin_prefill(const std::vector<int32_t>& prompt, const std::vector<int>& busy, size_t hint = 0);
     double step_prefill(PrefillSession& s, double budget_ms);
     void finish_prefill_to_logits(const PrefillSession& s);
     void abort_prefill(PrefillSession& s, bool recover = false);
@@ -288,6 +289,7 @@ private:
         uint64_t used = 0;
         bool ckpt = false;  // checkpoint (start of the last message or before the fixed end)
         bool tail = false;  // checkpoint before the fixed end: a longer one that continues it replaces it
+        bool hint = false;  // checkpoint where the next Lookback batch changes the prompt: the next hint replaces it
         int hits = 0;       // times fetched; an end that continues an older one inherits its count
         const std::vector<int32_t>& tokens() const { return snap.local.tokens; }
         const std::vector<backend::ImageTag>& images() const { return snap.local.image_tags; }
@@ -297,9 +299,10 @@ private:
         int pick = -1;
         size_t stash = 0, len = 0;
     };
+    enum class CkKind { fork, tail, hint };
     // Positions for intermediate checkpoints (0: none)
     struct CheckpointPlan {
-        size_t tail = 0, fork = 0;
+        size_t tail = 0, fork = 0, hint = 0;
     };
 
     // --- setup (generator.cpp)
@@ -329,18 +332,19 @@ private:
     bool usable(size_t len, bool logits, const std::vector<int32_t>& prompt) const {
         return logits || len < prompt.size();
     }
-    CheckpointPlan plan_checkpoints(const std::vector<int32_t>& prompt, size_t best_len) const;
+    CheckpointPlan plan_checkpoints(const std::vector<int32_t>& prompt, size_t best_len, size_t hint) const;
     void load_disk_checkpoint(const std::vector<int32_t>& prompt, Source& src, PrefillInfo& info);
     size_t restore_source(const Source& src, PrefillInfo& info);
     size_t restore_chosen(const Source& src, PrefillInfo& info);
     size_t last_message_start(const std::vector<int32_t>& prompt, size_t from) const;
     size_t save_seam(const std::vector<int32_t>& prompt) const;
-    size_t checkpoint_at(const std::vector<int32_t>& prompt, size_t from, size_t at, bool tail, PrefillInfo& info);
+    size_t checkpoint_at(const std::vector<int32_t>& prompt, size_t from, size_t at, CkKind kind, PrefillInfo& info);
     size_t write_checkpoints(const std::vector<int32_t>& prompt, size_t from, const CheckpointPlan& plan,
                              PrefillInfo& info);
     void finish_prefill_segment(PrefillSession& s);
     bool touch_stashed(const std::vector<int32_t>& t, const std::vector<backend::ImageTag>& images, bool ckpt);
-    void stash_current(bool ckpt = false, bool tail = false);
+    static bool replaceable_by(const Stashed& s, bool tail, bool hint);
+    void stash_current(bool ckpt = false, bool tail = false, bool hint = false);
     void trim_stash();
     bool evict_one();  // the least valuable entry except keep_; false if there is none
     double stash_held_bytes(bool evictable = false) const;

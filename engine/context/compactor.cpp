@@ -177,6 +177,18 @@ size_t reserved_output_budget(bool thinking, int think_budget, std::string_view 
     return std::min(think_need, max_reserve);
 }
 
+namespace {
+
+size_t next_change(Compacted& r, const Snapshot& snap, const std::vector<Message>& msgs, const CompactParams& p) {
+    if (!p.mask_tools) return 0;
+    MaskLimits lim;
+    lim.min_chars = p.mask_min_chars;
+    lim.keep_recent = p.mask_keep_recent_tools;
+    return first_change(make_view(r, snap, msgs), r.shape, lim);
+}
+
+}  // namespace
+
 Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t overhead_tokens,
                   const CompactParams& p, const TokenCounter& count) {
     Compacted r;
@@ -208,6 +220,7 @@ Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t
         r.recall_anchor = 0;
         r.prompt_tokens = overhead_tokens + raw;
     }
+    r.checkpoint_msg = next_change(r, snap, msgs, p);
     return r;
 }
 

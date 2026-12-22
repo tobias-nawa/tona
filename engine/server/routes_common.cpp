@@ -1,5 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <utility>
@@ -45,10 +46,32 @@ std::vector<int32_t> prompt_of(const ModelSlot& slot, const Request& q) {
         .ids;
 }
 
+namespace {
+
+// Token position where message q.ckpt_msg starts to matter: the prompt is encoded again with that message replaced
+// and the first token that differs is where a later change of the message would leave the cached state. 0 when the
+// message holds an image or the hint is not usable.
+size_t checkpoint_position(const ModelSlot& slot, const Request& q, const std::vector<int32_t>& ids) {
+    if (q.ckpt_msg == 0 || q.ckpt_msg >= q.msgs.size() || !q.images.empty()) return 0;
+    try {
+        Request probe = q;
+        probe.msgs[q.ckpt_msg].content = "\x01";
+        const PromptIds other = encode_prompt(*slot.tok, request_pieces(*slot.chat, probe), probe, setup_of(slot),
+                                              prompt_token_limit(slot, false));
+        return static_cast<size_t>(std::mismatch(ids.begin(), ids.end(), other.ids.begin(), other.ids.end()).first -
+                                   ids.begin());
+    } catch (const std::exception&) {
+        return 0;
+    }
+}
+
+}  // namespace
+
 void fill_prompt(const ModelSlot& slot, const Request& q, Job& job) {
     PromptIds p =
         encode_prompt(*slot.tok, request_pieces(*slot.chat, q), q, setup_of(slot), prompt_token_limit(slot, false));
     if (!p.spans.empty() && !slot.vision_encoder) throw ImageEncoderMissing();
+    job.ckpt_at = checkpoint_position(slot, q, p.ids);
     job.prompt = std::move(p.ids), job.spans = std::move(p.spans), job.images = q.images;
 }
 

@@ -345,6 +345,7 @@ void ContextHook::rewrite(const ModelSlot& slot, Request& q, const context::Sess
                 c.sections_old, c.sections_kept, c.prompt_tokens);
     }
     if (c.masked_tools > 0) masked_tools_ += static_cast<int64_t>(c.masked_tools);
+    q.ckpt_msg = c.checkpoint_msg;
     if (!c.rewritten) return;
     restore_multimodal_messages(q.msgs, mv, snap, c);
     rewritten_++;

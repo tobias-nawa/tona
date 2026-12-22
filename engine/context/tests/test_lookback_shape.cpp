@@ -55,6 +55,8 @@ void test_shape_of_both_agents_at_all_windows() {
             CHECK(r.batches >= 1);
             CHECK(r.user_dropped == 0);
             CHECK(r.broken_pairs == 0);
+            CHECK(r.ckpt_early == 0);
+            CHECK(r.ckpt_hints > 0);
         }
     }
 }
@@ -77,6 +79,8 @@ void test_one_long_turn() {
             CHECK(r.last_call_masked == 0);
             CHECK(r.user_dropped == 0);
             CHECK(r.broken_pairs == 0);
+            CHECK(r.ckpt_early == 0);
+            CHECK(r.ckpt_hints > 0);
             CHECK(r.compactions >= 1);
         }
     }

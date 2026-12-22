@@ -369,7 +369,8 @@ bool Engine::interrupted(const Job& j) {
 // The prompt through the generator; the rows of its images are at the backend for the time of the prefill
 PrefillInfo Engine::prefill_with_images(Job& j) {
     auto run = [&] {
-        return j.warm ? gen_.prefill_warm(j.prompt, [this, &j] { return interrupted(j); }) : gen_.prefill(j.prompt);
+        return j.warm ? gen_.prefill_warm(j.prompt, [this, &j] { return interrupted(j); })
+                      : gen_.prefill(j.prompt, j.ckpt_at);
     };
     if (j.spans.empty()) return run();
     if (!image_rows_) throw std::runtime_error("this server has no image encoder");

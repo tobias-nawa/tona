@@ -224,6 +224,15 @@ size_t mask_batch(const MaskView& v, ShapeState& st, size_t& sent_tokens, const 
     return added;
 }
 
+size_t first_change(const MaskView& v, const ShapeState& st, const MaskLimits& lim) {
+    size_t first = 0;
+    for (const Candidate& c : plan(v, st, lim)) {
+        if (c.rank > kMaskCurrent) continue;
+        if (first == 0 || v.sent_pos(c.idx) < first) first = v.sent_pos(c.idx);
+    }
+    return first;
+}
+
 void note_rereads(const MaskView& v, ShapeState& st) {
     if (st.masked_at.empty()) return;
     for (const auto& a : collect_accesses(*v.orig, v.orig_from)) {

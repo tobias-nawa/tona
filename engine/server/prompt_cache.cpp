@@ -187,15 +187,19 @@ bool Generator::touch_stashed(const std::vector<int32_t>& t, const std::vector<b
 // Checkpoint of the running conversation into RAM; short conversations are not worth it (recomputed in under 1 s).
 // A stashed end replaces older ends it continues and inherits their count: the main history keeps its hits, while
 // the changing ends of review requests (they continue no older end) stay at 0 and are evicted first.
-void Generator::stash_current(bool ckpt, bool tail) {
+// A plain end is replaced by any longer state that continues it, a checkpoint only by one of its own kind.
+bool Generator::replaceable_by(const Stashed& s, bool tail, bool hint) {
+    return !s.ckpt || (tail && s.tail) || (hint && s.hint);
+}
+
+void Generator::stash_current(bool ckpt, bool tail, bool hint) {
     if (slots_ < 2 || !backend_.has_state() || backend_.snap_tokens().size() < checkpoint_thresholds().stash_min)
         return;
     const auto& t = backend_.snap_tokens();
     const std::vector<backend::ImageTag> images = image_tags_upto(slot_images(), t.size());
     if (touch_stashed(t, images, ckpt)) return;
     auto is_old = [&](const Stashed& s) {
-        const bool replaceable = !s.ckpt || (tail && s.tail);
-        return replaceable && s.used != keep_ && is_strict_prefix(s.tokens(), t);
+        return replaceable_by(s, tail, hint) && s.used != keep_ && is_strict_prefix(s.tokens(), t);
     };
     const backend::SnapLayout layout = backend_.snap_layout();
     std::vector<const SharedSnap*> surviving;
@@ -228,7 +232,7 @@ void Generator::stash_current(bool ckpt, bool tail) {
     ckpt_policy_.observe_stash(stash_s);
     Stashed& dst = stash_.emplace_back();
     dst.snap = std::move(shared);
-    dst.ckpt = ckpt, dst.tail = tail, dst.hits = hits;
+    dst.ckpt = ckpt, dst.tail = tail, dst.hint = hint, dst.hits = hits;
     dst.logits = snap_logits();
     dst.used = ++clock_;
     sync_stash_stats();

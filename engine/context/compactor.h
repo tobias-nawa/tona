@@ -63,6 +63,9 @@ struct Compacted {
     size_t sections_old = 0;
     size_t sections_kept = 0;
     size_t digests = 0;
+    // Index in the sent list of the first message the next mask batch would change (0: none): the engine keeps a
+    // checkpoint of the prompt cache just before it, so that batch re-prefills only from there
+    size_t checkpoint_msg = 0;
     size_t masked_tools = 0;
     Recalled recalled;
     bool recall_changed = false;

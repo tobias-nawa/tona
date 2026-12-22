@@ -148,6 +148,8 @@ struct Result {
     size_t errors_masked = 0;      // error outputs of the current loop that were not sent verbatim
     size_t user_dropped = 0;       // requests whose newest user message is not sent verbatim
     size_t broken_pairs = 0;       // requests with a tool result without its call or a call without a result
+    size_t ckpt_hints = 0;         // requests that carried a checkpoint hint
+    size_t ckpt_early = 0;         // mask batches that changed a message before the hint of the request before
     size_t batches = 0;
     size_t compactions = 0;
     size_t fits_broken = 0;  // requests that fit as sent by the client but not after the rewrite
@@ -250,12 +252,20 @@ inline void check_structure(const std::vector<Message>& msgs, const std::vector<
     if (broken) r.broken_pairs++;
 }
 
+// A mask batch must leave every message before the previous request's checkpoint hint unchanged.
+inline void check_hint(const std::vector<Message>& prev, const std::vector<Message>& sent, size_t hint, Result& r) {
+    size_t d = 0;
+    while (d < prev.size() && d < sent.size() && same_message(prev[d], sent[d])) d++;
+    if (d < hint) r.ckpt_early++;
+}
+
 // Feeds the session through the store as the hook does. `use_shape` is false for the reference version.
 inline Result run(const Shape& sh, [[maybe_unused]] bool use_shape = true) {
     Result r;
     const TokenCounter count = tokens_of;
     SessionStore store(4, 6000);
     std::vector<Message> prev;
+    size_t prev_hint = 0;
     for (const auto& msgs : Script(sh).build()) {
         CompactParams p;
         p.n_ctx = sh.n_ctx;
@@ -275,6 +285,9 @@ inline Result run(const Shape& sh, [[maybe_unused]] bool use_shape = true) {
         if (!flags_of(c, first).event && !extends(prev, sent)) r.prefix_violations++;
         check_verbatim(msgs, sent, r);
         check_structure(msgs, sent, r);
+        if (!c.fresh && !c.recall_changed && c.mask_batch && prev_hint > 0) check_hint(prev, sent, prev_hint, r);
+        prev_hint = c.checkpoint_msg;
+        if (prev_hint > 0) r.ckpt_hints++;
         size_t raw = overhead;
         for (const auto& x : msgs) raw += message_tokens(x, count);
         const size_t eff = effective_ctx(p);

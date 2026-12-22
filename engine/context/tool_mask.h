@@ -63,6 +63,10 @@ struct MaskLimits {
 size_t mask_batch(const MaskView& v, ShapeState& st, size_t& sent_tokens, const MaskLimits& lim,
                   const TokenCounter& count);
 
+// Index in the sent list of the first message the next batch can mask (0: none): the oldest output that is not
+// masked yet and of a rank the batch reaches (up to kMaskCurrent).
+size_t first_change(const MaskView& v, const ShapeState& st, const MaskLimits& lim);
+
 // Marks reads that repeat a path whose earlier read was masked (a miss) as pinned and counts them.
 void note_rereads(const MaskView& v, ShapeState& st);
 
