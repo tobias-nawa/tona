@@ -143,6 +143,9 @@ func convertViaExternalTool(
 	defer cleanup()
 
 	if err := runImageConverter(ctx, tool, argsFn(inPath, outPath), tmpDir); err != nil {
+		if runtime.GOOS == "linux" && isMissingHEVCOutput(err.Error()) {
+			return nil, fmt.Errorf("%s", linuxHEICMessage(strings.ToUpper(strings.TrimPrefix(ext, "."))))
+		}
 		return nil, fmt.Errorf("convert %s via %s failed: %w", ext, tool, err)
 	}
 	picked := pickConvertedPNGPath(tmpDir, outPath)

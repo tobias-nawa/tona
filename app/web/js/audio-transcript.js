@@ -7,7 +7,7 @@ import { insertAtCursor } from "./audio-dictate.js";
 import { t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
-const AUDIO_EXTS = /\.(wav|mp3|m4a|ogg|opus|flac|mp4|webm)$/i;
+const AUDIO_EXTS = /\.(wav|mp3|m4a|aac|aiff|aif|caf|ogg|opus|flac|mp4|webm)$/i;
 const MAX_AUDIO_BYTES = 256 * 1024 * 1024;
 
 export function isAudioFile(file) {

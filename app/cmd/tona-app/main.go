@@ -186,6 +186,7 @@ func openStores(dataDir string) (appStores, error) {
 	// HEIC conversion stages user images for an external decoder; keep them in a private folder that
 	// backups skip (".tona-tmp-" prefix) instead of the shared system temp directory.
 	extract.SetConverterTempRoot(filepath.Join(dataDir, ".tona-tmp-convert"))
+	engine.SetAudioTempRoot(filepath.Join(dataDir, ".tona-tmp-convert"))
 	store, err := chats.Open(filepath.Join(dataDir, "chats"))
 	if err != nil {
 		return appStores{}, err

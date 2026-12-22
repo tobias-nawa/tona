@@ -48,8 +48,8 @@ type Transcript struct {
 	Segments []TranscriptSegment `json:"segments,omitempty"`
 }
 
-// Transcribe streams a multipart/form-data upload to POST /v1/audio/transcriptions without buffering the file in RAM.
-func (c *Client) Transcribe(ctx context.Context, tr TranscribeRequest) (*Transcript, error) {
+// transcribeOnce streams a multipart/form-data upload to POST /v1/audio/transcriptions without buffering the file in RAM.
+func (c *Client) transcribeOnce(ctx context.Context, tr TranscribeRequest) (*Transcript, error) {
 	if tr.Body == nil {
 		return nil, errors.New("audio body is required")
 	}

@@ -21,6 +21,7 @@ var langPattern = regexp.MustCompile(`^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})?$`)
 
 var audioExts = map[string]bool{
 	".wav": true, ".mp3": true, ".m4a": true, ".ogg": true, ".opus": true, ".flac": true, ".mp4": true, ".webm": true,
+	".aac": true, ".m4b": true, ".aiff": true, ".aif": true, ".caf": true,
 }
 
 func (s *api) audioRoutes(r RouteRegistrar) {
@@ -58,7 +59,7 @@ func (s *api) transcribeAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !allowedAudio(hdr.Filename, hdr.Header.Get("Content-Type")) {
-		writeError(w, http.StatusBadRequest, "bad_audio", "Unsupported audio format. Use WAV, MP3, M4A, OGG, FLAC, or MP4.")
+		writeError(w, http.StatusBadRequest, "bad_audio", "Unsupported audio format. Use WAV, MP3, M4A, AAC, AIFF, CAF, OGG, FLAC, or MP4.")
 		return
 	}
 	lang := strings.TrimSpace(r.FormValue("language"))
@@ -98,7 +99,10 @@ func allowedAudio(filename, contentType string) bool {
 
 func writeTranscribeErr(w http.ResponseWriter, err error) {
 	var he *engine.HTTPError
+	var ce *engine.AudioConvertError
 	switch {
+	case errors.As(err, &ce):
+		writeError(w, http.StatusUnprocessableEntity, "audio_convert", ce.Msg)
 	case errors.Is(err, engine.ErrNotRunning):
 		writeError(w, http.StatusServiceUnavailable, "engine_down", "The Tona engine is not running.")
 	case errors.Is(err, engine.ErrAudioUnavailable):
