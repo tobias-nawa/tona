@@ -128,6 +128,24 @@ Rules:
 - Who queues or reviews a run checks the size block, including runs planned by someone else or by an agent; a number
   is not passed on unchecked.
 
+## First-request warm-up
+
+HIP warms the server up after the load (`server/warm_up.h`); CUDA and Metal do not, because nobody has measured whether
+their first request pays a one-time start. Same build in both arms, warm-up off against on, with no discarded request
+in between, so the first request of every start is the measured one:
+
+```sh
+scripts/ab.py --a engine --b engine --a-env TONA_WARMUP=0 --b-env TONA_WARMUP=1 \
+    --workload server --targets 2000:200 --start-warmup off --round-warmup off --no-warmup \
+    --primary prefill --margin 2 --expect 'prefill:+0..+25%' --expect 'decode:-1..+1%' \
+    --expect-source 'first request against later requests on HIP, 2026-12-01-coder-prefill-states.md' \
+    --why-size 'one 2K prompt per start shows the cold start of the first request; 200 tokens check decode'
+```
+
+Run it on the backend's own hardware and its recommended model (`--model`). If B prefills faster than A beyond the 2% margin, the backend pays a start: add its registry name to `kWarmUpBackends` in
+`engine/server/warm_up_text.cpp`, and a model of the backend alone can instead return true from
+`Backend::needs_warm_up()`. If the arms are equal, record that in the measurement file and leave the list as it is.
+
 ## Before a gain is dropped
 
 A change that measured any gain (or a gain on some widths, workloads or rates and none on others) is dropped only after
