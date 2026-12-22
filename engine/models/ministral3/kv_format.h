@@ -1,0 +1,54 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// How Ministral 3 stores K and V, the same on every backend: int8 with one f32 scale per 32 values (models/kv_int8.h)
+// by default, F16 with TONA_MINISTRAL_KV=f16. Every layer attends over every position, so unlike a model with
+// local layers the rounding is not diluted by a window: the quality checks of the plan decide the default. The
+// format sets the row size, so each backend's context planner reads it from here, and it is part of the model
+// fingerprint, so a saved state of one format never matches a server of the other.
+#pragma once
+
+#include <cstdint>
+#include <cstring>
+
+#include "base/env.h"
+#include "gguf/hasher.h"
+#include "models/kv_int8.h"
+#include "models/ministral3/ministral3.h"
+
+namespace tona::ministral3 {
+
+using KvFormat = tona::kv8::StateFormat;
+
+// The configured format: int8 unless TONA_MINISTRAL_KV is "f16" (read once)
+inline KvFormat kv_format() {
+    static const KvFormat f = [] {
+        const char* e = tona::env::text("TONA_MINISTRAL_KV");
+        return e && std::strcmp(e, "f16") == 0 ? KvFormat::F16 : KvFormat::Int8;
+    }();
+    return f;
+}
+
+// The int8 cache needs head groups of 32; another head size keeps F16
+inline KvFormat kv_format_for(const Mistral3Hparams& h) {
+    return h.head_dim % tona::kv8::kGroup == 0 ? kv_format() : KvFormat::F16;
+}
+
+// Bytes of one position of one layer (K and V of every head)
+inline int64_t layer_row_bytes(const Mistral3Hparams& h, KvFormat f) {
+    return f == KvFormat::Int8 ? tona::kv8::row_bytes((int)h.n_head_kv, (int)h.head_dim)
+                               : tona::kv8::f16_row_bytes((int)h.n_head_kv, (int)h.head_dim);
+}
+
+// Bytes of one context position over all layers: the number the planners use as bytes_per_pos
+inline int64_t kv_bytes_per_position(const Mistral3Hparams& h, KvFormat f) {
+    return (int64_t)h.n_layer * layer_row_bytes(h, f);
+}
+inline int64_t kv_bytes_per_position(const Mistral3Hparams& h) { return kv_bytes_per_position(h, kv_format_for(h)); }
+
+// The format and the layout into a fingerprint
+inline void hash_kv_format(tona::Hasher& h, const Mistral3Hparams& hp, KvFormat f) {
+    h.value((uint32_t)f);
+    h.value(tona::kv8::layout_fingerprint(f, (int)hp.n_head_kv, (int)hp.head_dim));
+}
+
+}  // namespace tona::ministral3

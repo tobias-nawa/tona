@@ -9,6 +9,7 @@
 #include <cstdint>
 
 #include "backends/hip/models/ministral3/kernels.h"
+#include "backends/hip/models/ministral3/kv8_read.h"
 #include "base/env.h"
 
 namespace tona::gpu::ministral3 {
@@ -45,7 +46,12 @@ __device__ __forceinline__ void stage_kv_tile(const AttnArgs& a, int kvh, int64_
         const int t = idx >> 4;
         const int d8 = (idx & 15) * 8;
         uint4 kv = make_uint4(0, 0, 0, 0), vv = make_uint4(0, 0, 0, 0);
-        if (t < cnt) {
+        if (t < cnt && a.kv8) {
+            const uint8_t* const r = kv8_row(a, pb + t);
+            const Kv8Half8 k8 = kv8_load8_f16(r, a, kvh, false, d8), v8 = kv8_load8_f16(r, a, kvh, true, d8);
+            kv = *reinterpret_cast<const uint4*>(&k8);
+            vv = *reinterpret_cast<const uint4*>(&v8);
+        } else if (t < cnt) {
             const int64_t off = ((pb + t) * a.nkv + kvh) * 128 + d8;
             kv = *reinterpret_cast<const uint4*>(a.kc + off);
             vv = *reinterpret_cast<const uint4*>(a.vc + off);

@@ -7,6 +7,7 @@
 
 #include "backends/hip/kernels/fattn_wave.h"
 #include "backends/hip/models/ministral3/kernels.h"
+#include "backends/hip/models/ministral3/kv8_read.h"
 #include "base/env.h"
 
 namespace tona::gpu::ministral3 {
@@ -25,7 +26,12 @@ __device__ __forceinline__ void stage_f16(const AttnArgs& a, int kvh, _Float16* 
         const int it = threadIdx.x + i * THREADS;
         const int cc = it % CCB, gq = it / CCB;
         half8 kh8 = {}, vh8 = {};
-        if (cc < cn) {
+        if (cc < cn && a.kv8) {
+            const uint8_t* const r = kv8_row(a, c0 + cc);
+            const Kv8Half8 k8 = kv8_load8_f16(r, a, kvh, false, gq * 8), v8 = kv8_load8_f16(r, a, kvh, true, gq * 8);
+            kh8 = *reinterpret_cast<const half8*>(&k8);
+            vh8 = *reinterpret_cast<const half8*>(&v8);
+        } else if (cc < cn) {
             const int64_t off = ((c0 + cc) * a.nkv + kvh) * HD + gq * 8;
             kh8 = *reinterpret_cast<const half8*>(a.kc + off);
             vh8 = *reinterpret_cast<const half8*>(a.vc + off);
