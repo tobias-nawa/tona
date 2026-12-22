@@ -40,7 +40,7 @@ if(NOT APPLE OR TONA_BACKEND_METAL)
     target_link_libraries(tona-memory-gate PRIVATE tona_context)
     # Judgments by option probabilities over a prompt template (#1642): one forward pass per line
     add_executable(tona-option-probs ${CMAKE_CURRENT_LIST_DIR}/tona_option_probs.cpp)
-    target_link_libraries(tona-option-probs PRIVATE tona_cpu tona_backend tona_backends)
+    target_link_libraries(tona-option-probs PRIVATE tona_cpu tona_backend tona_backends tona_chat_lib)
 endif()
 
 if(TARGET tona_gpu)

@@ -4,7 +4,9 @@
 // of a list of option tokens after one forward pass over a prompt template. The shared start of the template is run once
 // per file and restored from the backend's save point. Usage:
 //   tona-option-probs MODEL.gguf --template FILE --options FILE --in FILE [--out FILE] [--backend NAME|auto] [--ctx N]
-//                     [--bos]
+//                     [--bos] [--chat [--chat-suffix TEXT]]
+// --chat: the template file is the content of one user message; the prompt is built with the chat format of the
+//   loaded model (thinking off), ends at the start of the assistant turn, and --chat-suffix TEXT follows it.
 // --template: the prompt, with {{text}} and optionally {{context}} where each line's fields go. Everything before the
 //   first placeholder is the shared prefix (end it with a line break so that both token lists join the same way).
 //   Chat markers of the model go into the file as text; special tokens inside a line's fields stay plain text.
@@ -27,6 +29,7 @@
 #include "core/option_probs.h"
 #include "core/registry.h"
 #include "gguf/tokenizer.h"
+#include "models/chat/chat_format.h"
 #include "models/model_registry.h"
 
 namespace {
@@ -37,6 +40,8 @@ struct Options {
     std::string model, tmpl, options, in, out, backend = "auto";
     int64_t ctx = 4096;
     bool bos = false;
+    bool chat = false;
+    std::string chat_suffix;
 };
 
 Options parse(int argc, char** argv) {
@@ -47,6 +52,8 @@ Options parse(int argc, char** argv) {
         const std::string a = argv[i];
         const bool has_value = i + 1 < argc;
         if (a == "--bos") o.bos = true;
+        else if (a == "--chat") o.chat = true;
+        else if (a == "--chat-suffix" && has_value) o.chat_suffix = argv[++i];
         else if (a == "--template" && has_value) o.tmpl = argv[++i];
         else if (a == "--options" && has_value) o.options = argv[++i];
         else if (a == "--in" && has_value) o.in = argv[++i];
@@ -160,7 +167,14 @@ int run(int argc, char** argv) {
     const auto model = tona::load_model(o.model);
     const Tokenizer tok(model->gguf());
     const OptionList opts = read_options(tok, o.options);
-    const Template tpl = split_template(read_file(o.tmpl));
+    std::string tmpl_text = read_file(o.tmpl);
+    if (o.chat) {
+        // The placeholders stay literal in the rendered conversation, so the shared-prefix split works as before
+        const tona::server::Message user{"user", tmpl_text, "", {}, ""};
+        tmpl_text = tona::server::render_chat(tona::server::chat_format(model->chat_family()), {user}, tona::server::json::array(),
+                                              false) + o.chat_suffix;
+    }
+    const Template tpl = split_template(tmpl_text);
     tona::backend::CreateOptions co;
     co.max_ctx = o.ctx;
     const auto be = tona::backend::registry::create(o.backend, *model, co);
