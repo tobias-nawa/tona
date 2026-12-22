@@ -55,7 +55,7 @@ struct Io {
     bool err_tty = false;
     // The running version for the update notice; empty = from the program path, then the build version (tests set it
     // because a release-configured test binary carries a build version of its own)
-    std::string running_version;
+    std::string running_version{};
 };
 
 // args without the program name ("status", "--json", ...). Returns an ExitCode.
