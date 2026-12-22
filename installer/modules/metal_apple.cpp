@@ -13,6 +13,7 @@
 
 #include "core/catalog.h"
 #include "core/flow.h"
+#include "core/model_memory.h"
 #include "core/module.h"
 #include "core/pkgs.h"
 #include "core/speed.h"
@@ -120,6 +121,16 @@ Anchor anchor_of(const MacAnchor& a) {
     return r;
 }
 
+// GPU working set at which the model keeps its dense weights, buffers, and all experts resident (the KV cache comes on
+// top): the measured fixed part plus every expert of the anchor, else the model's own profile.
+double resident_gb(const std::string& model) {
+    const auto* a =
+        std::find_if(std::begin(ANCHORS), std::end(ANCHORS), [&](const MacAnchor& x) { return model == x.model; });
+    if (a != std::end(ANCHORS)) return a->fixed_gb + a->traffic.experts_gb;
+    const ModelMemoryProfile& mem = model_memory_of(model);
+    return mem.vram_base_gb + mem.experts_gb;
+}
+
 int macos_major(const Hardware& h) {
     const std::string v = h.distro_name.substr(std::min(h.distro_name.size(), std::string("macOS ").size()));
     return v.empty() || !std::isdigit(static_cast<unsigned char>(v[0])) ? 0 : std::stoi(v);
@@ -151,15 +162,25 @@ public:
         s.drafter = default_drafter(s.model, s);
         s.seqs = 1;          // the one setup measured on the Mac (limits() below holds what the pages offer)
         s.ctx = 32768;       // the context of every server measurement on the Mac
-        s.ctx_auto = false;  // "auto" has no Mac plan: the measured size stays
+        s.ctx_auto = false;  // the start stays at the measured size; "auto" is the user's choice (auto_context())
         s.oea = false;       // shared experts of parallel conversations: HIP backend only
         s.prompt_cache_gb = h.disk_free > 150 * GB ? 16 : 4;
         return s;
     }
 
     // Stepped dynamic KV starts at 16K per slot and grows geometrically on demand, so multi-agent and longer contexts
-    // no longer reserve full max_ctx upfront; "auto" has no Mac plan yet. The Metal server reads no VRAM limit.
-    Limits limits() const override { return {kMaxAgents, {}, false, false}; }
+    // no longer reserve full max_ctx upfront. The Metal server reads no VRAM limit.
+    Limits limits() const override { return {kMaxAgents, {}, true, false}; }
+
+    // "auto": the experts and dense weights first (every GB of KV cache takes a GB of the expert arena, and an expert
+    // read from the SSD costs decode speed), then the largest context for all agents in the room that is left. The
+    // room is the smaller of the GPU working set the setup reads (what Apple lets the GPU hold) and the RAM limit
+    // (total less the share kept for other programs), so a Mac that runs other work keeps its headroom. Where not
+    // even the first step fits, the floor of 32K stays, the context of every Mac measurement.
+    int auto_context(const Settings& s) const override {
+        const double room_gb = s.vram_gb > 0 ? std::min(s.vram_gb, s.ram_gb) : s.ram_gb;
+        return plan_context({room_gb, resident_gb(s.model), KV_BYTES_PER_POS, s.seqs});
+    }
 
     // The offer data's rates are the reference PC's. The Mac's own measurements, scaled to this chip, are these; a
     // model without one has no estimate.

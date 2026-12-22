@@ -254,12 +254,11 @@ void test_mac_context_32k_and_auto_rejection() {
     EXPECT(set_value(c, "context", "32K").empty() && c.s.ctx == 32768 && !c.s.ctx_auto);
     EXPECT(get_value(c, "context") == "32K");
 
-    // Setting context=auto when auto_context is false returns an explicit error and preserves state
-    const std::string err = set_value(c, "context", "auto");
-    EXPECT(!err.empty() && has(err, "auto is not supported") && has(err, "32K"));
-    EXPECT(c.s.ctx == 32768 && !c.s.ctx_auto);
+    // "auto" works on the Mac: the plan of the Metal module, never below the 32K floor, and it is stored
+    EXPECT(set_value(c, "context", "auto").empty() && c.s.ctx_auto && c.s.ctx >= 32768);
+    EXPECT(get_value(c, "context") == "auto");
+    EXPECT(set_value(c, "context", "32K").empty() && c.s.ctx == 32768 && !c.s.ctx_auto);
 
-    // Same rejection through `tona config set context auto` without writing tona.conf
     TempDir dir("settings-mac-ctx");
     fs::create_directories(dir.path() / "work");
     const Env env = Env::for_checkout(dir.path().string());
@@ -269,10 +268,8 @@ void test_mac_context_32k_and_auto_rejection() {
     svc.status = [] { return parse_status({}, false, "refused"); };
     std::ostringstream out, err_out;
     Io io{&out, &err_out, nullptr};
-    EXPECT(run_command({"config", "set", "context", "auto"}, env, svc, io) == kExitUsage);
-    EXPECT(has(err_out.str(), "auto is not supported"));
-    const tona::install::Settings after = load_settings(env);
-    EXPECT(after.ctx == 32768 && !after.ctx_auto);
+    EXPECT(run_command({"config", "set", "context", "auto"}, env, svc, io) == kExitOk);
+    EXPECT(load_settings(env).ctx_auto);
     EXPECT(run_command({"config", "set", "context", "64K"}, env, svc, io) == kExitOk);
     EXPECT(run_command({"config", "set", "context", "32K"}, env, svc, io) == kExitOk);
     EXPECT(load_settings(env).ctx == 32768 && !load_settings(env).ctx_auto);

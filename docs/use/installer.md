@@ -142,10 +142,10 @@ return when needed, so the defaults rarely need tuning.
 | Field | Values | Default |
 |---|---|---|
 | Parallel agents | 1 to 4 | 2 (Mac: 1) |
-| Context per agent | auto, 64K, 128K, 256K (Mac: 64K, 128K, 256K; auto disabled) | auto (Mac: 32K) |
+| Context per agent | auto, 64K, 128K, 256K | auto (Mac: 32K, the measured start) |
 
 Auto keeps the RAM the experts need to stay pinned (31.6 GB for the Coder) and gives each agent the largest context that
-fits in the rest, at least 32K. A fixed size is used as chosen; if the experts then do not fit, the Options step says so.
+fits in the rest, at least 32K. On a Mac the experts and dense weights stay in the smaller of the GPU working set and the RAM limit, and the context takes what is left. A fixed size is used as chosen; if the experts then do not fit, the Options step says so.
 The speed line under the memory bars follows both fields. Same settings in `tona config`: `agents`, `context`
 ([client](client.md)).
 
