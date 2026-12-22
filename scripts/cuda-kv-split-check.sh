@@ -145,24 +145,38 @@ NEEDS="" step configure 1 1 "configure CUDA ($archs)" cmake -S "$source_dir" -B 
     -DCMAKE_BUILD_TYPE=Release -DTONA_BACKEND_CUDA=ON "-DTONA_CUDA_ARCHS=$archs" "${extra_cmake[@]}"
 tests=(test_cuda_kv_plan test_cuda_plan test_cuda_kv_split test_cuda_kv_split_q4 test_cuda_kv_int8 test_cuda_kv_int8_state
     test_cuda_ik_attn test_cuda_ik_tile test_cuda_ministral3_kv8 test_inkling_cuda_plan test_inkling_cuda_kv_plan
-    test_inkling_plan_matrix test_kv_int8 test_kv_place_core)
+    test_inkling_plan_matrix test_setup_plan_matrix test_kv_int8 test_kv_place_core)
 NEEDS="configure" step build_tests 30 10 "build the plan and kernel tests" cmake --build "$build" --target "${tests[@]}"
-NEEDS="configure" step build_tools 15 5 "build tona-server, tona-check, tona-tokenize, tona-prefill-ab, tona" \
-    cmake --build "$build" --target tona-server tona-check tona-tokenize tona-prefill-ab tona
+NEEDS="configure" step build_tools 15 5 "build tona-server, tona-check, tona-tokenize, tona-prefill-ab, tona-width-nll, tona" \
+    cmake --build "$build" --target tona-server tona-check tona-tokenize tona-prefill-ab tona-width-nll tona
 
-for t in test_cuda_kv_plan test_cuda_plan test_inkling_cuda_plan test_inkling_cuda_kv_plan test_inkling_plan_matrix \
+# The tests sit in the tree where their module builds them (host tests at the top, kernel tests in backends/cuda); a name
+# that is not built stops the step with a message instead of a shell error.
+# shellcheck disable=SC2329
+run_test() {
+    local bin
+    bin=$(find "$build" -maxdepth 3 -name "$1" -type f -perm -u+x | head -1)
+    [[ -n $bin ]] || { echo "$1 is not built in $build"; return 1; }
+    shift
+    "$bin" "$@"
+}
+root=$(dirname "$source_dir") # the offer data and the installer sources the plan tests read
+for t in test_cuda_kv_plan test_cuda_plan test_inkling_cuda_plan test_inkling_cuda_kv_plan test_setup_plan_matrix \
     test_kv_int8 test_kv_place_core; do
-    NEEDS="build_tests" step "$t" 1 0 "plan and host test $t (no GPU work)" "$build/$t"
+    NEEDS="build_tests" step "$t" 1 0 "plan and host test $t (no GPU work)" run_test "$t"
 done
-NEEDS="build_tests" step kernels_split 3 0 "split equals whole, Ornith and Bolt kernels" "$build/test_cuda_kv_split"
-NEEDS="build_tests" step kernels_split_q4 2 0 "split equals whole, Coder kernels" "$build/test_cuda_kv_split_q4"
-NEEDS="build_tests" step kernels_int8 3 0 "int8 kernels against the host rounding, Ornith, Bolt, Coder" "$build/test_cuda_kv_int8"
+NEEDS="build_tests" step test_inkling_plan_matrix 1 0 "plan and host test test_inkling_plan_matrix (no GPU work)" \
+    run_test test_inkling_plan_matrix "$root/data/modeldb/offer.json" "$root/installer/core/context_plan.cpp"
+NEEDS="build_tests" step kernels_split 3 0 "split equals whole, Ornith and Bolt kernels" run_test test_cuda_kv_split
+NEEDS="build_tests" step kernels_split_q4 2 0 "split equals whole, Coder kernels" run_test test_cuda_kv_split_q4
+NEEDS="build_tests" step kernels_int8 3 0 "int8 kernels against the host rounding, Ornith, Bolt, Coder" \
+    run_test test_cuda_kv_int8
 NEEDS="build_tests" step kernels_int8_state 2 0 "int8 snapshot, restore, copy, other format refused" \
-    "$build/test_cuda_kv_int8_state"
+    run_test test_cuda_kv_int8_state
 NEEDS="build_tests" step kernels_inkling 3 0 "Inkling int8 attention and tile kernels" bash -c \
-    "'$build/test_cuda_ik_attn' && '$build/test_cuda_ik_tile'"
+    "$(declare -f run_test); build='$build'; run_test test_cuda_ik_attn && run_test test_cuda_ik_tile"
 NEEDS="build_tests" step kernels_ministral 2 0 "Ministral int8 write, attention and F16 view kernels" \
-    "$build/test_cuda_ministral3_kv8"
+    run_test test_cuda_ministral3_kv8
 
 # The mini models need no download. `just mini-gpu cuda` runs this script after a build of its own; the build tree here
 # is the one of this session. Models that the backend does not support are reported as "not supported" in the log.
@@ -170,6 +184,8 @@ NEEDS="build_tests" step kernels_ministral 2 0 "Ministral int8 write, attention 
 mini_gpu() {
     python3 tools/backend_mini_check.py --backend cuda --build "$build" | tee "$out/quality/mini-gpu.txt"
     grep -i "not supported" "$out/quality/mini-gpu.txt" || true
+    # a machine without a usable card prints "identical" for a run in which no model ran
+    ! grep -qiE "driver version is insufficient|no CUDA|no device" "$out/quality/mini-gpu.txt"
 }
 NEEDS="build_tools" step mini_gpu 10 1 "mini models on CUDA: all models, the two tie models and Bienenelfe" mini_gpu
 
@@ -240,6 +256,25 @@ quality_gate() { # quality_gate <model>: F16 cache (A) against int8 (B) on three
     return "$ok"
 }
 
+# tona-prefill-ab handles the qwen4exp family; Inkling and Ministral go through tona-width-nll, which keeps one backend
+# resident at a time (A with the F16 cache from the environment, B with int8 from --env) and writes the teacher-forced
+# tail in the format scripts/nll-compare.py reads. The prefill part prints text, position and both NLLs; the mean of
+# their difference is the prefill score.
+# shellcheck disable=SC2329
+quality_gate_seq() { # quality_gate_seq <model>
+    local m=$1 d=$out/quality ok=0 t n
+    for t in code english german; do
+        if [[ $t == german ]]; then n=3000; else n=10000; fi
+        env TONA_DETERMINISTIC=1 "${kvvar[$m]}=f16" "$build/tona-width-nll" "${path[$m]}" --prefill --env "${kvvar[$m]}=int8" \
+            -n "$n" --ctx $((n + 512)) --seq "$d/$m-$t.seq" --tail-out "$d/$m-$t.dump" "$d/$t.txt" >"$d/$m-$t.prefill" || ok=1
+        rm -f "$d/$m-$t.seq"
+        awk '{ d += $4 - $3; n++ } END { if (n) printf "prefill %s: mean nll(int8) - nll(F16) %.5f over %d tokens\n", FILENAME, d / n, n }' \
+            "$d/$m-$t.prefill" | tee "$d/$m-$t.prefill.report"
+        python3 scripts/nll-compare.py "$d/$m-$t.dump" | tee "$d/$m-$t.report" || ok=1
+    done
+    return "$ok"
+}
+
 # shellcheck disable=SC2329
 abort_probe() { # a client leaves 5 s into a prompt of 60,000 tokens: seconds until the server answers the next request
     python3 "$probe" abort --server "$build/tona-server" --model "${path[$1]}" --name "$1" --tag "$1-abort" \
@@ -294,7 +329,8 @@ for entry in ${KVRENT_MODELS:-ministral inkling ornith bolt coder}; do
         NEEDS="build_tools dl_$m" step "abort_$m" 8 0 "$m: client leaves 5 s into a 60K prompt, seconds to the next answer" \
             abort_probe "$m"
     fi
-    NEEDS="build_tools texts" step "nll_$m" 25 1 "$m: int8 quality gate (code, English, German)" quality_gate "$m"
+    NEEDS="build_tools texts" step "nll_$m" 25 1 "$m: int8 quality gate (code, English, German)" \
+        "$(if [[ $m == ministral || $m == inkling ]]; then echo quality_gate_seq; else echo quality_gate; fi)" "$m"
     finished[$m]=1
 done
 

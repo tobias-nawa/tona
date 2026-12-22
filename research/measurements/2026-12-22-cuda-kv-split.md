@@ -41,7 +41,7 @@ With `auto` (default) a cache that fits whole is not split; the format applies t
 Default format is int8 for the three models if every rule below holds; a model that fails R1 or R2 keeps F16 by its own
 default in its backend (`kv_options_from_env(dev, false)`), the others stay int8.
 
-- **R1 quality** (`tona-prefill-ab`, A = F16 cache, B = int8 cache: a prefill of 16,384 tokens in one call, then 10,000 teacher-forced
+- **R1 quality** (`tona-prefill-ab` for Ornith, Bolt and the Coder; `tona-width-nll --prefill --seq` for Inkling and Ministral, which keeps one backend resident and scores the prefill and a 256-token tail, A = F16 cache, B = int8 cache: a prefill of 16,384 tokens in one call, then 10,000 teacher-forced
   tokens one at a time, on code and English; 3,000 and 5,000 on the German set, `scripts/nll-compare.py`, rule of `docs/backends/README.md#checks` item 2 on the mean of -log p of B minus A, per
   text): upper end of the 95% interval below 0.01 nats passes; mean below 0.01 with the upper end above is undecided, then
   `scripts/bench-effort.py medium` once on both formats and the model passes if the score is within the 1 to 2 of 46 that

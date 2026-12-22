@@ -60,8 +60,10 @@ if(WIN32 OR (APPLE AND TONA_BACKEND_METAL))
     target_link_libraries(tona-bench PRIVATE tona_cpu tona_backends)
 endif()
 
-if(APPLE AND TONA_BACKEND_METAL)
-    # Quality of a lossy pass variant, teacher-forced against passes of 1 token (docs/backends/README.md#checks)
+if(TONA_BACKEND_CUDA OR (APPLE AND TONA_BACKEND_METAL))
+    # Quality of a lossy pass variant, teacher-forced against passes of 1 token (docs/backends/README.md#checks); the
+    # sequential --prefill mode keeps one backend resident at a time, which the models that tona-prefill-ab does not
+    # handle (Inkling, Ministral) need on a 16 GB card
     add_executable(tona-width-nll ${CMAKE_CURRENT_LIST_DIR}/tona_width_nll.cpp)
     target_link_libraries(tona-width-nll PRIVATE tona_cpu tona_backends)
 endif()
