@@ -55,6 +55,14 @@ body:
         - Not sure
     validations:
       required: true
+  - type: textarea
+    id: platforms
+    attributes:
+      label: Platforms you can build and test, and where you want help
+      description: "Which of HIP on Linux, HIP on Windows, CUDA on Linux, CUDA on Windows, Metal and CPU you can build and run on your own hardware, and which you cannot. Others can take the rest (docs/contribute/add-a-model.md#sharing-the-work-on-one-model)."
+      placeholder: "I can test: CUDA on Linux. Help wanted: Metal, HIP on Windows."
+    validations:
+      required: false
   - type: checkboxes
     id: ai
     attributes:

@@ -1,0 +1,9 @@
+{
+  "kind": "speech",
+  "moe": false,
+  "features": [],
+  "platforms": [
+    "cpu"
+  ],
+  "cells": {}
+}

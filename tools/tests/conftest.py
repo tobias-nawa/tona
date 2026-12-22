@@ -25,6 +25,12 @@ def _no_pull_request_env(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _gpu_free_check_off(monkeypatch):
+    """What the real card holds must not decide a unit test: the check has its own tests with fake readings."""
+    monkeypatch.setenv("TONA_GPU_FREE_CHECK", "0")
+
+
+@pytest.fixture(autouse=True)
 def _desktop_guard_off(monkeypatch):
     """The tests run on a desktop with its monitors on; the guard has its own tests with a fake /sys/class/drm."""
     monkeypatch.setenv("TONA_DESKTOP_GUARD", "off")
