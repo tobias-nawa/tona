@@ -3,7 +3,9 @@
 package main
 
 import (
+	"encoding/binary"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -99,10 +101,41 @@ func (e *fakeEngine) handleAudio(w http.ResponseWriter, r *http.Request, state s
 		return
 	}
 	defer func() { _ = r.MultipartForm.RemoveAll() }()
+	if !e.readableAudio(w, r) {
+		return
+	}
 	diarize := strings.EqualFold(r.FormValue("diarize"), "true")
 	if diarize {
 		_, _ = w.Write([]byte(`{"text":"Let us review the Q3 deployment timeline. The release candidate is ready for final QA on Thursday.","language":"en","duration":28.5,"segments":[{"start":0.0,"end":13.4,"text":"Let us review the Q3 deployment timeline.","speaker":"Speaker 1"},{"start":14.0,"end":28.5,"text":"The release candidate is ready for final QA on Thursday.","speaker":"Speaker 2"}]}`))
 		return
 	}
 	_, _ = w.Write([]byte(`{"text":"Check the quarterly forecast before Friday.","language":"en","duration":3.4,"segments":[{"start":0.0,"end":3.4,"text":"Check the quarterly forecast before Friday."}]}`))
+}
+
+// readableAudio plays an engine without an AAC decoder (Linux without the system library): only 16 kHz mono 16-bit WAV
+// is read; any other recording gets the engine's own refusal, so the page has to decode it itself.
+func (e *fakeEngine) readableAudio(w http.ResponseWriter, r *http.Request) bool {
+	f, _, err := r.FormFile("file")
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"message":"missing file"}}`))
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	head := make([]byte, 44)
+	n, _ := io.ReadFull(f, head)
+	if n < 44 || string(head[:4]) != "RIFF" || string(head[8:12]) != "WAVE" {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"code":"unsupported_audio_format","message":"AAC audio is not readable on this system: install the fdk-aac library."}}`))
+		return false
+	}
+	channels := binary.LittleEndian.Uint16(head[22:24])
+	rate := binary.LittleEndian.Uint32(head[24:28])
+	bits := binary.LittleEndian.Uint16(head[34:36])
+	if channels != 1 || rate != 16000 || bits != 16 {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"code":"audio_decode_failed","message":"not a 16 kHz mono 16-bit WAV"}}`))
+		return false
+	}
+	return true
 }

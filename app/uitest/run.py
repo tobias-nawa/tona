@@ -89,7 +89,8 @@ def main() -> int:
         for old in args.shots.glob("*.png"):  # no picture of an earlier run stays
             old.unlink()
     with sync_playwright() as pw:
-        browser = pw.chromium.launch()
+        installed = os.environ.get("TONA_UITEST_CHROMIUM")  # a system browser, for checks that need its codecs
+        browser = pw.chromium.launch(executable_path=installed) if installed else pw.chromium.launch()
         checker = Checker(browser.new_context().new_page(), args.update, args.shots)
         if not checker.compared and not note_platform(checker, args.update):
             return 2

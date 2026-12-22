@@ -145,3 +145,29 @@ func TestAudioTranscribeErrorsAndValidation(t *testing.T) {
 		t.Fatalf("missing guard header: %d", res.Code)
 	}
 }
+
+// A format the engine cannot read on this system reaches the page under its own code, so the page can decode the
+// file itself and send a WAV instead.
+func TestAudioUnsupportedFormatKeepsItsCode(t *testing.T) {
+	eng := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"error":{"code":"unsupported_audio_format","message":"AAC audio is not readable on this system."}}`)
+	}))
+	defer eng.Close()
+	f := newFixture(t, eng.URL, "")
+	res := f.do(t, buildAudioReq(t, f, "talk.m4a", []byte("\x00\x00\x00\x18ftypM4A "), nil))
+	if res.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("status %d: %s", res.Code, res.Body)
+	}
+	var body struct {
+		Error   string `json:"error"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Error != "unsupported_audio_format" || !strings.Contains(body.Message, "AAC audio is not readable") {
+		t.Fatalf("body %+v", body)
+	}
+}

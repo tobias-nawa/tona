@@ -25,17 +25,33 @@ if(TARGET opus AND NOT MSVC)
     target_compile_options(opus PRIVATE -Wno-error)
 endif()
 
+# The AAC helper process (tona --tona-aac-helper): small on purpose, linked into the user program `tona` without the
+# audio models, and into tona_audio for the tests.
+add_library(tona_aac_helper STATIC ${CMAKE_CURRENT_LIST_DIR}/aac_lib.cpp ${CMAKE_CURRENT_LIST_DIR}/aac_helper.cpp)
+target_include_directories(tona_aac_helper PUBLIC ${PROJECT_SOURCE_DIR})
+target_link_libraries(tona_aac_helper PUBLIC ${CMAKE_DL_LIBS})
+
 add_library(tona_audio
     ${CMAKE_CURRENT_LIST_DIR}/wav.cpp
     ${CMAKE_CURRENT_LIST_DIR}/native_decode.cpp
     ${CMAKE_CURRENT_LIST_DIR}/opus_decode.cpp
     ${PROJECT_SOURCE_DIR}/third_party/audio_codecs_impl.cpp
     ${CMAKE_CURRENT_LIST_DIR}/platform_decode.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/container_decode.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/aiff_caf_decode.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/alac_decode.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/aac_system.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/aac_isolate.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/webm_decode.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/mp4_demux.cpp
     ${CMAKE_CURRENT_LIST_DIR}/diarize_merge.cpp
     ${CMAKE_CURRENT_LIST_DIR}/format.cpp
     ${CMAKE_CURRENT_LIST_DIR}/service.cpp)
 target_include_directories(tona_audio PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(tona_audio PUBLIC tona_model tona_audio_models PRIVATE Opus::opus)
+target_link_libraries(tona_audio PUBLIC tona_model tona_audio_models tona_aac_helper PRIVATE Opus::opus)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_libraries(tona_audio PUBLIC ${CMAKE_DL_LIBS})
+endif()
 if(APPLE)
     target_link_libraries(tona_audio PUBLIC "-framework AudioToolbox" "-framework CoreFoundation")
 elseif(WIN32)
@@ -44,6 +60,15 @@ endif()
 
 tona_unit_test(audio_wav SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_wav.cpp LIBS tona_audio
                ARGS ${PROJECT_SOURCE_DIR}/testing/fuzz/seeds/audio)
+tona_unit_test(audio_containers SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_containers.cpp LIBS tona_audio
+               ARGS ${PROJECT_SOURCE_DIR}/testing/fuzz/seeds/audio)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # The AAC helper with the test-only options (the shipped `tona` refuses them).
+    add_executable(tona_aac_test_helper ${CMAKE_CURRENT_LIST_DIR}/tests/aac_test_helper.cpp)
+    target_link_libraries(tona_aac_test_helper PRIVATE tona_aac_helper)
+    tona_unit_test(audio_aac_isolation SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_aac_isolation.cpp LIBS tona_audio
+                   ARGS ${PROJECT_SOURCE_DIR}/testing/fuzz/seeds/audio)
+endif()
 tona_unit_test(audio_opus SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_opus.cpp LIBS tona_audio Opus::opus)
 tona_unit_test(audio_diarize SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_diarize.cpp LIBS tona_audio)
 tona_unit_test(audio_format SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_format.cpp LIBS tona_audio)

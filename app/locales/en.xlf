@@ -7535,6 +7535,30 @@
         <source>No speech was detected in the recording.</source>
       </segment>
     </unit>
+    <unit id="audio.browser_unreadable">
+      <notes>
+        <note category="context">Error when neither the engine nor the browser can read a recording.</note>
+      </notes>
+      <segment>
+        <source>This browser cannot read this recording either. Convert the file to WAV, MP3, or FLAC, or open Tona in another browser.</source>
+      </segment>
+    </unit>
+    <unit id="audio.browser_too_long">
+      <notes>
+        <note category="context">Error when a recording is too long to read in the browser. {minutes} is its length.</note>
+      </notes>
+      <segment>
+        <source>This recording ({minutes} minutes) is too long for this browser to read. Convert it to WAV, MP3, or FLAC, or split it.</source>
+      </segment>
+    </unit>
+    <unit id="audio.browser_decoding">
+      <notes>
+        <note category="context">Progress text while the browser reads a recording the engine cannot read. {name} is the file, {percent} the progress.</note>
+      </notes>
+      <segment>
+        <source>Reading {name} in this browser: {percent}%</source>
+      </segment>
+    </unit>
     <unit id="audio.err_transcribe">
       <notes>
         <note category="context">Fallback error when audio transcription fails.</note>
