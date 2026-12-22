@@ -342,6 +342,7 @@ __device__ __forceinline__ InkRowCtx load_ink_row_ctx(const AttendRel& a, int to
 namespace tona::gpu::inkling {
 namespace {
 
+// spill-limit: inkling::k_attend_wmma vgpr=137 sgpr=0 scratch=416: the Ozaki split doubles the live WMMA fragments
 template <bool kOzaki>
 __global__ void __launch_bounds__(kWmmaWaves * 32) k_attend_wmma(AttendRel a) {
     using Geo = tona::gpu::fw::Geo<kD, kWmmaCcb>;

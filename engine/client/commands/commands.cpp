@@ -400,7 +400,7 @@ int run_command(const std::vector<std::string>& args, const Env& env, Services& 
         rc = cmd_accept(rest, env, svc, io);
     else
         rc = dispatch_more(word, rest, env, svc, io);
-    if (rc != kExitUsage && io.err) maybe_emit_update_notice(args, env, *io.err, io.err_tty);
+    if (rc != kExitUsage && io.err) maybe_emit_update_notice(args, env, *io.err, io.err_tty, io.running_version);
     return rc;
 }
 

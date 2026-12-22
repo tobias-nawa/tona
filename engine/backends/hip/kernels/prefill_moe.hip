@@ -188,6 +188,8 @@ __global__ void __launch_bounds__(TPB) k_moe_sum(MoeSumArgs a) {
     }
 }
 
+// spill-limit: k_moe_sum_res_norm16 vgpr=0 sgpr=0 scratch=80: local array indexed at run time lives in
+// scratch, no register spilled
 __global__ void __launch_bounds__(TPB) k_moe_sum_res_norm16(MoeSumResNormArgs a) {
     constexpr int MAX_Q = 4;  // 4 * 256 * 4 = 4096 floats
     __shared__ float red[TPB / WAVE];

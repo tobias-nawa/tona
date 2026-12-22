@@ -130,7 +130,11 @@ int main(int argc, char** argv) {
         fprintf(stderr, "Usage: tona-hip-expert-check MODEL.gguf\n");
         return 2;
     }
+#ifdef _WIN32
+    _putenv_s("TONA_Q8_LANES", "8");
+#else
     setenv("TONA_Q8_LANES", "8", 1);
+#endif
     tona::Gguf g(argv[1]);
     std::mt19937 rng(11);
     std::normal_distribution<float> nd(0.0f, 1.0f);

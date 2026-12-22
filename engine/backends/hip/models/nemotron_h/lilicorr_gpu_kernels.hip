@@ -135,6 +135,8 @@ __device__ __forceinline__ double topk_sum_exp(const float* lg, int64_t v0, int6
 }
 
 // Stage 1: kTopkSplits blocks per slot scan contiguous vocab slices in parallel with scalar cutoff filtering
+// spill-limit: lc::k_lc_topk_part vgpr=0 sgpr=0 scratch=272: local array indexed at run time lives in
+// scratch, no register spilled
 __global__ void __launch_bounds__(kTopkTpb) k_lc_topk_part(TopkArgs a) {
     __shared__ TopkItem sh_top[kTopkTpb][kMaxTopK];
     __shared__ double sh_z[kTopkTpb];
@@ -169,6 +171,8 @@ __global__ void __launch_bounds__(kTopkTpb) k_lc_topk_part(TopkArgs a) {
 }
 
 // Stage 2: 1 wave per slot merges the kTopkSplits partial top-K lists and double-precision logsumexp
+// spill-limit: lc::k_lc_topk_finish vgpr=0 sgpr=0 scratch=144: local array indexed at run time lives in
+// scratch, no register spilled
 __global__ void __launch_bounds__(WAVE) k_lc_topk_finish(TopkArgs a) {
     __shared__ TopkItem sh_top[kTopkSplits][kMaxTopK];
     __shared__ double sh_z[kTopkSplits];
