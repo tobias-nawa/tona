@@ -3,6 +3,7 @@
 #include "context/compactor.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <numeric>
 
 #include "context/compact_guard.h"
@@ -349,6 +350,23 @@ bool stray_change(const Compacted& r, const Snapshot& snap) {
 
 }  // namespace
 
+std::string batch_log_line(const Compacted& c, bool client_event) {
+    const char* kind = nullptr;
+    if (c.fresh) {
+        kind = "compacted";
+    } else if (c.mask_batch) {
+        kind = "mask batch";
+    } else if (c.guard_event || (c.recall_changed && !c.recalled.keys.empty())) {
+        kind = client_event ? "client resume" : "recall change";
+    }
+    if (!kind) return {};
+    char buf[200];
+    snprintf(buf, sizeof buf,
+             "Lookback v2 %s: prompt %zu -> %zu tokens, %zu old sections, %zu kept, %zu tool outputs masked", kind,
+             c.raw_prompt_tokens, c.prompt_tokens, c.sections_old, c.sections_kept, c.masked_tools);
+    return buf;
+}
+
 Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t overhead_tokens,
                   const CompactParams& p, const TokenCounter& count) {
     Compacted r;
@@ -357,6 +375,7 @@ Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t
     const size_t raw = std::accumulate(snap.tokens.begin(), snap.tokens.end(), size_t{0});
     r.shape.observe(raw);
     r.prompt_tokens = overhead_tokens + raw;
+    r.raw_prompt_tokens = r.prompt_tokens;
     apply_head(r, snap, msgs, p, count, false);
     Work w{r, snap, msgs, p, count, overhead_tokens, effective_ctx(p)};
     if (w.eff == 0) return r;

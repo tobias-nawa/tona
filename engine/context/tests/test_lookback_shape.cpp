@@ -153,6 +153,33 @@ void test_huge_reads_keep_the_hard_limit() {
     }
 }
 
+// Every event that changes the prompt behind the head writes one log line with its kind and the tokens before and
+// after.
+void test_every_batch_has_a_log_line() {
+    Compacted c;
+    CHECK(batch_log_line(c, false).empty());
+    c.raw_prompt_tokens = 70255;
+    c.prompt_tokens = 23369;
+    c.mask_batch = true;
+    c.masked_tools = 17;
+    const std::string mask = batch_log_line(c, false);
+    CHECK(mask.find("mask batch") != std::string::npos);
+    CHECK(mask.find("70255 -> 23369") != std::string::npos);
+    c.fresh = true;
+    CHECK(batch_log_line(c, false).find("compacted") != std::string::npos);
+    Compacted g;
+    g.guard_event = true;
+    CHECK(batch_log_line(g, false).find("recall change") != std::string::npos);
+    CHECK(batch_log_line(g, true).find("client resume") != std::string::npos);
+    for (const Agent a : {Agent::Claude, Agent::Pi}) {
+        Shape sh = shape_for(a, 32768);
+        sh.min_requests = 80;
+        const Result r = run(sh);
+        CHECK(r.batches + r.compactions > 0);
+        CHECK(r.unlogged == 0);
+    }
+}
+
 void test_ledger_changes_keep_the_prefix() {
     for (const Agent a : {Agent::Claude, Agent::Pi}) {
         for (const size_t ctx : {size_t{16384}, size_t{32768}, size_t{92901}, size_t{262144}}) {
@@ -428,6 +455,7 @@ int main() {
         test_head_changes_only_at_batches();
         test_declined_batch_keeps_the_recall();
         test_huge_reads_keep_the_hard_limit();
+        test_every_batch_has_a_log_line();
         test_client_limit_is_learned();
         test_hold_keeps_the_prefix();
         std::puts("test_lookback_shape: all checks passed");

@@ -212,11 +212,9 @@ ContextHook::RewriteOutcome ContextHook::rewrite_history(Request& q, const conte
         recalls_++;
     }
     store_.set_shape(snap.id, c.shape);
-    if (c.fresh) {
-        digests_ += static_cast<int64_t>(c.digests);
-        fprintf(stderr, "%s Lookback v2 compacted: %zu old sections, %zu kept, prompt ~%zu tokens\n", hms().c_str(),
-                c.sections_old, c.sections_kept, c.prompt_tokens);
-    }
+    if (c.fresh) digests_ += static_cast<int64_t>(c.digests);
+    const std::string line = context::batch_log_line(c, snap.history_replaced || snap.client_resume);
+    if (!line.empty()) fprintf(stderr, "%s %s\n", hms().c_str(), line.c_str());
     if (c.stray_change) stray_changes_++;
     if (c.masked_tools > 0) masked_tools_ += static_cast<int64_t>(c.masked_tools);
     out.guard = c.guard;
