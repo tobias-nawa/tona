@@ -18,6 +18,7 @@
 #include "client/tests/client_testkit.h"
 #include "core/port.h"
 #include "core/sys.h"
+#include "update/script_service.h"
 
 using namespace tona::client;
 using namespace tona::test;
@@ -182,6 +183,54 @@ void test_macos_start_stale_pid_identity_and_cleanup() {
     EXPECT(run_service_command(env, "start", out) == 1 && out.str().contains("did not start"));
     EXPECT(!fs::exists(env.server_pid()));
 }
+// The supervisor waits to start a crashed server again (server.restarting): the process of the pid file is alive, the
+// server is not. A start is then the start it would make, not "already running"; the updater sees the server as gone.
+void test_start_while_the_supervisor_waits() {
+    Rig rig;
+    EXPECT(start_background(rig.env, rig.out) == 0 && rig.said().empty());
+    const uint32_t first = static_cast<uint32_t>(std::stoul(ins::trim(ins::read_file(rig.env.server_pid()))));
+    tona::update::ScriptService service;
+    service.pid_file = rig.env.server_pid();
+    EXPECT(tona::update::script_service_alive(service) && !server_restarting(rig.env));
+    std::ofstream(rig.env.server_restarting()) << "the server ended; it is started again\n";
+    EXPECT(server_restarting(rig.env) && !tona::update::script_service_alive(service));
+    EXPECT(start_background(rig.env, rig.out) == 0 && rig.said().empty());  // not "already running"
+    const uint32_t second = static_cast<uint32_t>(std::stoul(ins::trim(ins::read_file(rig.env.server_pid()))));
+    wait_for_exit(first);
+    EXPECT(second != first && !ins::process_alive(first) && ins::process_alive(second));
+    EXPECT(!server_restarting(rig.env) && tona::update::script_service_alive(service));
+    EXPECT(stop_background(rig.env, rig.out) == 0);
+}
+
+void test_macos_start_while_the_supervisor_waits() {
+    TempDir dir("macos-start-restarting");
+    QuickSurviveWait survive;
+    QuickStartWatch watch;
+    const fs::path root = dir.path() / "root";
+    fs::create_directories(root / "current/bin");
+    fs::copy_file(g_fake_server, root / "current/bin/tona-server");
+    Env env = Env::for_release(root.string());
+    env.macos = true, env.no_systemd = true;
+    env.state_dir = (dir.path() / "state").string();
+    fs::create_directories(env.state_dir);
+    std::ofstream(root / "current/bin/tona")
+        << "#!/bin/sh\n[ \"$1 $2\" = \"start --foreground\" ] || exit 2\n"
+        << "echo $$ > " << env.server_pid() << "\nexec " << (root / "current/bin/tona-server").string() << " 30\n";
+    fs::permissions(root / "current/bin/tona", fs::perms::owner_all);
+    std::ostringstream out;
+    EXPECT(run_service_command(env, "start", out) == 0);
+    const std::string first = ins::trim(ins::read_file(env.server_pid()));
+    out.str("");
+    EXPECT(run_service_command(env, "start", out) == 0 && out.str() == "already running\n");
+    std::ofstream(env.server_restarting()) << "the server ended; it is started again\n";
+    out.str("");
+    EXPECT(run_service_command(env, "start", out) == 0 && !out.str().contains("already running"));
+    EXPECT(ins::trim(ins::read_file(env.server_pid())) != first && !fs::exists(env.server_restarting()));
+    wait_for_exit(static_cast<uint32_t>(std::stoul(first)));
+    EXPECT(!ins::process_alive(static_cast<uint32_t>(std::stoul(first))));
+    out.str("");
+    EXPECT(run_service_command(env, "stop", out) == 0);
+}
 #endif
 
 void test_names() {
@@ -205,6 +254,8 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
         test_start_that_fails_names_the_reason();
         test_windows_release_service_and_control();
         test_macos_start_stale_pid_identity_and_cleanup();
+        test_start_while_the_supervisor_waits();
+        test_macos_start_while_the_supervisor_waits();
 #endif
         test_names();
     });

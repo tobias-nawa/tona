@@ -17,10 +17,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <thread>
 
 #include "backends/builtin.h"
 #include "base/env.h"
+#ifndef _WIN32
+#include "base/parent_watch.h"
+#endif
 #include "base/progress.h"
 #include "base/runtime_env.h"
 #include "core/registry.h"
@@ -398,6 +402,15 @@ static int run(int argc, char** argv) {
     int rc = 0;
     {
         tona::server::SignalStopGuard sig_guard([&ctx] { tona::server::stop_server(ctx); });
+#ifndef _WIN32
+        // Started by the supervisor of `tona start --foreground`: stop the same way when it ends without a stop request
+        std::optional<tona::base::ParentWatch> parent_watch;
+        if (const int fd = tona::base::parent_pipe_from_env(); fd >= 0)
+            parent_watch.emplace(fd, [&ctx] {
+                fprintf(stderr, "tona: the supervisor of the server ended; stopping\n");
+                tona::server::stop_server(ctx);
+            });
+#endif
         std::thread http([&] { ctx.svr.listen_after_bind(); });
         log_server_banner(ctx);
         if (!ctx.audio_only && !opt.lazy_load) {
@@ -416,6 +429,9 @@ static int run(int argc, char** argv) {
         http.join();
     }
     tona::server::shutdown_server(ctx);
+    // The last line of a stop that ran its teardown; a server that was ended at once never writes it
+    // (tools/e2e_lifecycle.py)
+    fprintf(stderr, "Stopped: the server finished its shutdown\n");
     return rc;
 }
 

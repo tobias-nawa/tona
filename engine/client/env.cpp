@@ -216,20 +216,23 @@ std::string Env::launcher() const {
 
 std::string Env::server_log() const { return state_dir + "/server.log"; }
 std::string Env::server_pid() const { return state_dir + "/server.pid"; }
+std::string Env::server_restarting() const { return state_dir + "/server.restarting"; }
 
 namespace {
 
 // macOS has no systemd: the server runs as a background process of the user, started as the unit starts it
 // (`tona start --foreground`). That process writes its own pid file, so this start and the LaunchAgent give the same
-// state for `tona stop`.
+// state for `tona stop`. A supervisor that waits to start a crashed server again (the file server.restarting) is ended
+// first: this start is the start it would make.
 std::string macos_start(const Env& e) {
     return std::format(
         "mkdir -p {0} && pid=$(cat {1} 2>/dev/null); name=$(ps -p \"$pid\" -o comm= 2>/dev/null | sed 's#.*/##'); "
         "if [ -n \"$pid\" ] && kill -0 \"$pid\" 2>/dev/null && "
-        "{{ [ \"$name\" = tona-server ] || [ \"$name\" = tona ]; }}; then echo 'already running'; "
-        "else rm -f {1}; TONA_INSTALL_DIR={2} nohup {3} start --foreground >>{4} 2>&1 </dev/null & fi",
+        "{{ [ \"$name\" = tona-server ] || [ \"$name\" = tona ]; }} && [ ! -e {5} ]; then echo 'already running'; "
+        "else [ -e {5} ] && [ -n \"$pid\" ] && kill \"$pid\" 2>/dev/null; rm -f {5}; sleep 0.2; "
+        "rm -f {1}; TONA_INSTALL_DIR={2} nohup {3} start --foreground >>{4} 2>&1 </dev/null & fi",
         install::quote(e.state_dir), install::quote(e.server_pid()), install::quote(e.root),
-        install::quote(e.launcher()), install::quote(e.server_log()));
+        install::quote(e.launcher()), install::quote(e.server_log()), install::quote(e.server_restarting()));
 }
 
 }  // namespace

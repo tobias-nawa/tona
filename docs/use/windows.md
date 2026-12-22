@@ -174,13 +174,13 @@ keep "command tona" ticked on the last page); `tona uninstall` removes the entry
 |---|---|
 | `tona app` | opens the local chat and notes app (`tona-app.exe`) in a native desktop window (or from the Start Menu `tona` shortcut) |
 | `tona setup` | detects the GPU (`nvidia-smi` for NVIDIA, DXGI for AMD RDNA3/RDNA4), picks the matching backend, installs the release and models |
-| `tona start` | runs `tona start --foreground` as a detached background process of your user, output in `state\server.log`; the server is its child in a job object, so ending it ends the server |
-| `tona stop` | ends the process named by `state\server.pid` if it is still a `tona` or `tona-server`, else says "not running" |
+| `tona start` | runs `tona start --foreground` as a detached background process of your user, output in `state\server.log`; that process stays as the supervisor and the server is its child in a job object, so ending the supervisor ends the server |
+| `tona stop` | asks the supervisor named by `state\server.pid` (if it is still a `tona` or `tona-server`) to stop the server, waits up to 25 s, then ends the process; says "not running" when there is none |
 | `tona autostart on` | a value `Tona` in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` starts `tona start` at login |
 | `tona update --check` | looks for a new release (signed manifest), installs nothing |
 | `tona uninstall --yes` | stops the server, removes the Run value, settings and the install folder except `models\`; the program files of the running `tona.exe` go a few seconds after it ends |
 
-Stopping ends the process at once (no graceful shutdown); checkpoints on the SSD are written during the session.
+A crashed server is started again 30 s later, at most 3 starts in 10 minutes (the rule of the systemd unit on Linux); after that `tona status` names the reason and `state\server.log` has it. `tona stop`, `tona restart`, the control center, the updater and `tona uninstall` never restart it. The stop is graceful: the server finishes its teardown, so queued prompt checkpoints reach the SSD. Details: [server-restart.md](../architecture/server-restart.md).
 
 ### Runtime files
 
