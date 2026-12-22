@@ -3,6 +3,7 @@
 # Engine-side context compaction (Lookback v2, #74): pure C++ library, unit tests, and replay tool.
 add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/text.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/words.cpp
     ${CMAKE_CURRENT_LIST_DIR}/section.cpp
     ${CMAKE_CURRENT_LIST_DIR}/ledger.cpp
     ${CMAKE_CURRENT_LIST_DIR}/ledger_diff.cpp

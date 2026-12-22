@@ -269,6 +269,7 @@ def main(argv=None):
     ap.add_argument("--sessions", type=int, default=12)
     ap.add_argument("--turns", type=int, default=40)
     ap.add_argument("--probe-args", default="", help="extra arguments of the probe, one string")
+    ap.add_argument("--words", type=Path, help="JSON {seed: {section index: [search words]}} from recall_words_gen.py")
     ap.add_argument("--label", default="baseline")
     ap.add_argument(
         "--facts", choices=("1", "2"), default="1", help="fact set; 2 was written after the options were fixed"
@@ -286,7 +287,10 @@ def main(argv=None):
         qs = build_queries(seed, facts)
         place_of = {p["at"]: p["placement"] for p in facts}
         cases = a.out / f"s{seed}.json"
-        cases.write_text(json.dumps({"messages": msgs, "queries": [{"id": q["id"], "text": q["text"]} for q in qs]}))
+        case = {"messages": msgs, "queries": [{"id": q["id"], "text": q["text"]} for q in qs]}
+        if a.words:
+            case["extra_terms"] = json.loads(a.words.read_text()).get(str(seed), {})
+        cases.write_text(json.dumps(case))
         res = run_probe(a.probe, cases, a.out / f"s{seed}.{a.label}.json", extra)
         rel = run_probe(a.probe, cases, a.out / f"s{seed}.relaxed.json", ["--cover", "0", "--min-terms", "1"])
         for r in score_session(qs, res, rel):
