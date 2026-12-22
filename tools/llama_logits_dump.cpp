@@ -7,6 +7,9 @@
 // Usage: llama-logits-dump MODEL.gguf IDS.txt OUT.bin [--last K] [--mode hip-cpu-experts|cpu|hip] [--threads N]
 //   hip-cpu-experts: attention, DeltaNet and the rest on the GPU, the routed experts in RAM (the way a 16 GB card runs
 //   a 35B MoE); cpu: everything on the CPU (the baseline whose distance to the GPU modes is llama.cpp's own noise).
+//   --kv-f32: keep K and V in F32 (llama.cpp's default F16 cache rounds them, which is a deviation of its own of about
+//   1e-3 of the logits; the F32 reference check of tools/llama_reference.py needs this).
+//   --no-flash: without the fused attention kernel, which rounds the queries to F16 on the CPU.
 //   --no-repack: keep the CPU weights unrepacked (another summation order, a second CPU mode for the noise floor).
 //   --trace OUT.bin --trace-pos P[,P...]: also writes the intermediate tensors named by the graph callback (cb names)
 //   at the given positions (layer outputs, attention and MoE outputs, Q/K/V/R), for the block-wise comparison
@@ -36,7 +39,7 @@ std::vector<llama_token> read_ids(const char* path) {
 struct Options {
     const char *model = nullptr, *ids = nullptr, *out = nullptr, *mode = "hip-cpu-experts", *trace = nullptr;
     int last = 64, threads = 6;
-    bool repack = true;
+    bool repack = true, kv_f32 = false, flash = true;
     std::set<size_t> trace_pos;
 };
 
@@ -48,17 +51,44 @@ struct Tracer {
 };
 
 bool wanted(const char* name) {
-    static const char* const kinds[] = {"l_out-", "ffn_inp-", "attn_out-", "ffn_out-",   "Qcur-",
-                                        "Kcur-",  "Vcur-",    "Rcur-",     "result_norm"};
+    static const char* const kinds[] = {"l_out-", "ffn_inp-", "attn_out-",   "ffn_out-",      "Qcur-",          "Kcur-",
+                                        "Vcur-",  "Rcur-",    "result_norm", "ffn_moe_topk-", "ffn_moe_logits-"};
     for (const char* k : kinds)
         if (!std::strncmp(name, k, std::strlen(k))) return true;
     return false;
+}
+
+void write_record(Tracer* tr, size_t p, const char* name, const float* v, size_t n) {
+    const uint32_t head[2] = {(uint32_t)p, (uint32_t)std::strlen(name)};
+    const uint32_t count = (uint32_t)n;
+    tr->out.write(reinterpret_cast<const char*>(head), sizeof head);
+    tr->out.write(name, head[1]);
+    tr->out.write(reinterpret_cast<const char*>(&count), sizeof count);
+    tr->out.write(reinterpret_cast<const char*>(v), (std::streamsize)(n * 4));
+}
+
+bool in_chunk(const Tracer* tr, size_t p) { return p >= tr->chunk_first && p < tr->chunk_first + tr->chunk_len; }
+
+// The chosen expert ids are a view into the sorted ids: per token, ne[0] ids at stride nb[1]; written as floats so the
+// record format stays one kind
+void trace_ids(ggml_tensor* t, Tracer* tr) {
+    for (size_t p : tr->pos) {
+        if (!in_chunk(tr, p)) continue;
+        std::vector<int32_t> raw((size_t)t->ne[0]);
+        ggml_backend_tensor_get(t, raw.data(), (p - tr->chunk_first) * t->nb[1], raw.size() * 4);
+        const std::vector<float> buf(raw.begin(), raw.end());
+        write_record(tr, p, t->name, buf.data(), buf.size());
+    }
 }
 
 bool trace_cb(ggml_tensor* t, bool ask, void* user) {
     auto* tr = static_cast<Tracer*>(user);
     if (!wanted(t->name)) return ask ? false : true;
     if (ask) return true;
+    if (t->type == GGML_TYPE_I32 && !std::strncmp(t->name, "ffn_moe_topk-", 13)) {
+        trace_ids(t, tr);
+        return true;
+    }
     // the token dimension is the last one that is not 1; the chunk's tokens are all in this tensor
     int nd = 0;
     for (int i = 0; i < GGML_MAX_DIMS; i++)
@@ -68,24 +98,26 @@ bool trace_cb(ggml_tensor* t, bool ask, void* user) {
     const size_t row = ggml_nbytes(t) / tr->chunk_len;
     std::vector<float> buf(row / 4);
     for (size_t p : tr->pos) {
-        if (p < tr->chunk_first || p >= tr->chunk_first + tr->chunk_len) continue;
+        if (!in_chunk(tr, p)) continue;
         ggml_backend_tensor_get(t, buf.data(), (p - tr->chunk_first) * row, row);
-        const uint32_t head[2] = {(uint32_t)p, (uint32_t)std::strlen(t->name)};
-        const uint32_t count = (uint32_t)buf.size();
-        tr->out.write(reinterpret_cast<const char*>(head), sizeof head);
-        tr->out.write(t->name, head[1]);
-        tr->out.write(reinterpret_cast<const char*>(&count), sizeof count);
-        tr->out.write(reinterpret_cast<const char*>(buf.data()), (std::streamsize)row);
+        write_record(tr, p, t->name, buf.data(), buf.size());
     }
     return true;
+}
+
+// The options without a value
+bool parse_flag(const char* arg, Options& o) {
+    if (!std::strcmp(arg, "--no-repack")) return !(o.repack = false);
+    if (!std::strcmp(arg, "--no-flash")) return !(o.flash = false);
+    if (!std::strcmp(arg, "--kv-f32")) return o.kv_f32 = true;
+    return false;
 }
 
 bool parse(int argc, char** argv, Options& o) {
     if (argc < 4) return false;
     o.model = argv[1], o.ids = argv[2], o.out = argv[3];
     for (int i = 4; i < argc; i += 2) {
-        if (!std::strcmp(argv[i], "--no-repack")) {
-            o.repack = false;
+        if (parse_flag(argv[i], o)) {
             i--;
             continue;
         }
@@ -105,6 +137,15 @@ bool parse(int argc, char** argv, Options& o) {
             return false;
     }
     return true;
+}
+
+llama_context_params context_params(const Options& o, size_t n_ids) {
+    llama_context_params cp = llama_context_default_params();
+    cp.n_ctx = (uint32_t)n_ids + 16, cp.n_batch = 512, cp.n_ubatch = 512;
+    cp.n_threads = cp.n_threads_batch = o.threads;
+    if (o.kv_f32) cp.type_k = cp.type_v = GGML_TYPE_F32;
+    if (!o.flash) cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
+    return cp;
 }
 
 }  // namespace
@@ -128,9 +169,7 @@ int main(int argc, char** argv) {
     if (!std::strcmp(o.mode, "hip-cpu-experts")) mp.tensor_buft_overrides = cpu_experts;
     llama_model* model = llama_model_load_from_file(o.model, mp);
     if (!model) return 1;
-    llama_context_params cp = llama_context_default_params();
-    cp.n_ctx = (uint32_t)ids.size() + 16, cp.n_batch = 512, cp.n_ubatch = 512;
-    cp.n_threads = cp.n_threads_batch = o.threads;
+    llama_context_params cp = context_params(o, ids.size());
     Tracer tracer;
     if (o.trace) {
         tracer.out.open(o.trace, std::ios::binary);

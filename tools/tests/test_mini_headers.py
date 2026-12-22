@@ -86,9 +86,10 @@ def test_unknown_model_id_is_refused(tmp_path):
 
 def test_committed_headers_match_the_checked_models():
     for model_id in mini_token_check.MODELS:
-        kvs, tensors = headers.load_header(str(DATA / (model_id + headers.SUFFIX)))
+        base = make_mini_model.TIES[model_id][0] if model_id in make_mini_model.TIES else model_id
+        kvs, tensors = headers.load_header(str(DATA / (base + headers.SUFFIX)))
         arch = next(k for k in kvs if k.key == "general.architecture")
-        assert arch.raw[8:].decode() == make_mini_model.ARCH_OF_ID[model_id]
+        assert arch.raw[8:].decode() == make_mini_model.ARCH_OF_ID[base]
         assert tensors
     expected = json.loads((DATA / "expected" / "cpu.json").read_text())
     assert set(expected["models"]) == set(mini_token_check.MODELS)

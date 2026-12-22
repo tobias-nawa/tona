@@ -238,6 +238,16 @@ coverage base="":
 cross-check steps="6": build
     {{env}} {{limited}} {{build_dir}}/tona-check {{model}} "The capital of France is" -n {{steps}}
 
+# Every mini model against the CPU reference on a GPU backend (hip, cuda or metal): top-1, deviation, widths, prefill; no model download
+[group('deep')]
+mini-gpu be *args: build
+    {{env}} {{limited}} python3 tools/backend_mini_check.py --backend {{be}} --build {{build_dir}} {{args}}
+
+# Our CPU reference against llama.cpp on the F32 mini models (data/mini-models/expected/llama.json); `just test` runs it too; a difference is a finding
+[group('deep')]
+llama-reference *args: build
+    {{env}} {{limited}} python3 tools/llama_reference.py compare --build {{build_dir}} {{args}}
+
 # The same gates on every file and the whole git history; may be red until the clean-up is done
 [group('deep')]
 lint-all: _configure _tidy_venv
@@ -313,6 +323,7 @@ _mini-check:
     scripts/build-lock.sh work/build/cpu cmake --build work/build/cpu --target tona-ref tona-check
     OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} python3 tools/mini_token_check.py compare --tokens-only --build work/build/cpu
     python3 tools/cpu_backend_check.py --build work/build/cpu
+    OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} python3 tools/llama_reference.py compare --build work/build/cpu
 
 # Installer build and tests (CI job `installer`; no toolchain)
 [private]
