@@ -29,6 +29,7 @@ public:
     ~Engine();
     void submit(std::shared_ptr<Job> j);
     int64_t max_ctx() const { return gen_.max_ctx(); }
+    int64_t kv_fast_ctx() const { return gen_.kv_fast_ctx(); }
     // Image encoder of the loaded tower, once at start before the first request; without one, a job with images fails
     void set_image_encoder(std::shared_ptr<vision::ImageEncoder> enc, int width);
     // Callback invoked asynchronously on sustained critical OS memory pressure while idle.

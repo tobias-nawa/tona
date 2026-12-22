@@ -133,6 +133,11 @@ int64_t slot_n_ctx(const ServerContext& ctx, const ModelSlot& slot, bool loaded)
     return spec.n_ctx > 0 ? spec.n_ctx : ctx.opt.ctx;
 }
 
+// Positions at full speed; the rest of n_ctx sits in pinned RAM behind the PCIe link
+int64_t slot_kv_fast_ctx(const ServerContext& ctx, const ModelSlot& slot, bool loaded) {
+    return loaded && slot.engine ? slot.engine->kv_fast_ctx() : slot_n_ctx(ctx, slot, loaded);
+}
+
 void handle_health(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
     const auto slot_ptr = ctx.active();
     const ModelSlot& slot = *slot_ptr;
@@ -179,7 +184,7 @@ json model_entry_json(const ServerContext& ctx, const ModelSlot& slot, bool load
             {"loaded", loaded},
             {"active", ctx.pool.is_active(slot)},
             {"state", state_name},
-            {"meta", {{"n_ctx", n_ctx}}},
+            {"meta", {{"n_ctx", n_ctx}, {"kv_fast_ctx", slot_kv_fast_ctx(ctx, slot, loaded)}}},
             // llama.cpp's and OpenRouter's way of saying what a model reads, for clients that detect it
             {"architecture",
              {{"input_modalities", has_vision ? json::array({"text", "image"}) : json::array({"text"})},

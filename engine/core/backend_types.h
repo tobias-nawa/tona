@@ -124,6 +124,10 @@ struct Info {
     size_t vram_bytes = 0, pinned_bytes = 0, kv_bytes = 0;
     bool kv_host = false;  // KV in RAM instead of VRAM
     int expert_slots = 0;  // experts per layer in fast memory
+    // Positions every attention layer reads from VRAM, so a client can use them at full speed; the rest of max_ctx is
+    // in pinned RAM behind the PCIe link. -1: the whole context is fast.
+    int64_t kv_fast_ctx = -1;
+    std::string kv_format{};  // "int8" or "f16"; empty: int8 (the HIP default)
 };
 
 // Costs (ms) the server's width choice of speculative decoding weighs against the expected tokens: a pass of width 1 to

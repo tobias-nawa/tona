@@ -227,6 +227,11 @@ public:
     void set_prompt_images(std::vector<backend::ImageTag> tags) { want_images_ = std::move(tags); }
 
     int64_t max_ctx() const { return max_ctx_; }
+    // Positions at full speed (the rest of max_ctx is in pinned RAM); the whole context when the backend does not split
+    int64_t kv_fast_ctx() const {
+        const int64_t f = backend_.info().kv_fast_ctx;
+        return f < 0 ? max_ctx_ : std::min(f, max_ctx_);
+    }
     // Forget the running conversation without stashing it (the warm-up after the load): position 0, nothing in the
     // prompt cache, the drafter fed. The next prompt starts from scratch like on a server nobody used yet.
     void discard_running() {
