@@ -31,8 +31,19 @@ Thresholds derive_thresholds(size_t eff, size_t growth, const CompactParams& p) 
     if (eff == 0) return t;
     const double e = static_cast<double>(eff);
     const double g = std::clamp(static_cast<double>(growth), 1.0, e / 4.0);
-    const double trigger = std::min(e - g, p.trigger * e);
-    const double mask = std::min(trigger, p.mask_trigger * e);
+    double trigger = e - g;
+    if (p.trigger > 0.0) {
+        trigger = std::min(trigger, p.trigger * e);
+    } else {
+        if (p.reliable_fill_tokens > 0) trigger = std::min(trigger, static_cast<double>(p.reliable_fill_tokens));
+        if (p.client_compact_tokens > 0) {
+            trigger = std::min(trigger, static_cast<double>(p.client_compact_tokens) - g);
+        }
+    }
+    // Below the head and the verbatim tail a compaction cannot free anything
+    trigger = std::max(trigger, (p.summary_frac + p.tail_frac) * e);
+    trigger = std::min(trigger, e - g);
+    const double mask = p.mask_trigger > 0.0 ? std::min(trigger, p.mask_trigger * e) : trigger;
     const double n = std::max(1.0, std::sqrt(2.0 * mask / (g * std::max(p.batch_weight, 0.01))));
     t.trigger = static_cast<size_t>(trigger);
     t.mask_trigger = static_cast<size_t>(mask);

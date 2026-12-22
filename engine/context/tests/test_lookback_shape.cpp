@@ -53,7 +53,54 @@ void test_shape_of_both_agents_at_all_windows() {
             CHECK(r.last_call_masked == 0);
             CHECK(r.errors_masked == 0);
             CHECK(r.batches >= 1);
+            CHECK(r.user_dropped == 0);
+            CHECK(r.broken_pairs == 0);
         }
+    }
+}
+
+// A coding agent works 100 steps on one user message: the turn in progress is compacted too.
+void test_one_long_turn() {
+    for (const Agent a : {Agent::Claude, Agent::Pi}) {
+        for (const size_t ctx : {size_t{16384}, size_t{32768}, size_t{92901}, size_t{262144}}) {
+            Shape sh = shape_for(a, ctx);
+            sh.turn_len = 100000;
+            sh.min_requests = 100;
+            const Result r = run(sh);
+            report(a == Agent::Claude ? "claude-long" : "pi-long", sh, r);
+            CHECK(r.requests >= 100);
+            CHECK(r.reused_share() >= 0.55);  // 13 to 23 compactions in 100 steps, each one recomputes the head
+            CHECK(r.used_share() >= (ctx <= 16384 ? 0.48 : 0.38));
+            CHECK(r.prefix_violations == 0);
+            CHECK(r.over_window == 0);
+            CHECK(r.fits_broken == 0);
+            CHECK(r.last_call_masked == 0);
+            CHECK(r.user_dropped == 0);
+            CHECK(r.broken_pairs == 0);
+            CHECK(r.compactions >= 1);
+        }
+    }
+}
+
+// The trigger is the window minus one step of growth; the model and client limits only lower it.
+void test_trigger_is_derived() {
+    for (const size_t ctx : {size_t{16384}, size_t{32768}, size_t{92901}, size_t{262144}}) {
+        CompactParams p;
+        p.n_ctx = ctx;
+        p.reserved_output_tokens = ctx / 10;
+        const size_t eff = effective_ctx(p);
+        const size_t g = ctx / 20;
+        const Thresholds free_t = derive_thresholds(eff, g, p);
+        CHECK(free_t.trigger == eff - g);
+        p.reliable_fill_tokens = eff / 2;
+        CHECK(derive_thresholds(eff, g, p).trigger == eff / 2);
+        p.reliable_fill_tokens = 0;
+        p.client_compact_tokens = eff * 3 / 4;
+        CHECK(derive_thresholds(eff, g, p).trigger + 1 >= eff * 3 / 4 - g);
+        CHECK(derive_thresholds(eff, g, p).trigger <= eff * 3 / 4 - g);
+        p.client_compact_tokens = 0;
+        p.trigger = 0.6;
+        CHECK(derive_thresholds(eff, g, p).trigger == static_cast<size_t>(0.6 * static_cast<double>(eff)));
     }
 }
 
@@ -161,8 +208,10 @@ void test_summaries_are_built_from_raw_history() {
         if (!c.fresh) continue;
         store.set_frozen(snap.id, c.frozen);
         fresh++;
-        const std::string& head = c.frozen.head.back().content;
         const std::string marker = "[Context compacted by Lookback v2";
+        std::string head;
+        for (const Message& m : c.frozen.head)
+            if (m.content.contains(marker)) head = m.content;
         CHECK(head.contains(marker));
         CHECK(!head.substr(head.find(marker) + 1).contains(marker));
         // A summary of an earlier head would repeat its parts: every part appears once.
@@ -184,6 +233,8 @@ int main() {
         test_reread_of_a_masked_file_pins_the_new_copy();
         test_summaries_are_built_from_raw_history();
         test_shape_of_both_agents_at_all_windows();
+        test_one_long_turn();
+        test_trigger_is_derived();
         std::puts("test_lookback_shape: all checks passed");
         return 0;
     } catch (const std::exception& e) {

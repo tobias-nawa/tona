@@ -616,7 +616,7 @@ masks and new compactions start only when the prompt that is really sent passes 
 | Quantity | Formula |
 |---|---|
 | g | clamp(observed peak growth per request, 1, eff / 4); before any growth was observed the largest message of the tail |
-| trigger | min(eff - g, 0.74 * eff) |
+| trigger | eff - g; lowered only by a per-model reliable fill (model data), by the client's own compaction threshold minus g while that client still compacts, or by an explicit setting |
 | n (turns per batch) | sqrt(2 m / (w g)), m = mask trigger, w = 0.5 |
 | target | max(m - n g, tail share * m) |
 
@@ -638,14 +638,20 @@ middle; "at divergence" is the cost with a checkpoint at the first changed token
 | Session | Version | Requests | Computed, at divergence | Computed, after head checkpoint | Reused share | Largest prompt |
 |---|---|---|---|---|---|---|
 | Claude Code, 9 turns | before | 30 | 507,895 | 538,416 | 55.3 % | 47,069 |
-| Claude Code, 9 turns | after | 30 | 212,571 | 240,529 | 84.1 % | 62,609 |
+| Claude Code, 9 turns | after | 30 | 214,030 | 235,490 | 85.2 % | 64,722 |
 | pi, 9 turns | before | 46 | 760,695 | 821,956 | 48.4 % | 46,563 |
-| pi, 9 turns | after | 46 | 200,706 | 211,516 | 88.0 % | 62,351 |
+| pi, 9 turns | after | 46 | 198,372 | 202,904 | 89.9 % | 76,814 |
 
 Client thresholds: at a window of 92,901 Claude Code compacted itself at 69K to 74K reported tokens and pi at 79K to 82K.
-The trigger share of 0.74 of the usable window keeps the largest prompt at 62.6K. Raising the share to 0.90 gives 64.7K
-(Claude Code) and 71.3K (pi) and saves under 1 % (Claude Code) and 2 % (pi) of computed tokens, so moving the client
-thresholds up would gain little for the prefill; it would only let the model see more of the history.
+The trigger has no fixed share: with the window as the only limit the replays keep the largest prompt at 64.7K (Claude
+Code) and 76.8K (pi) of 84.7K. A fixed share only moved the computed tokens by 1 % to 2 % in either direction (shares of
+0.70, 0.74 and 0.90 were tried), so the limit comes from the window and the observed growth, and from a model's reliable
+fill or a client's own threshold only when those are known.
+
+Compaction inside one turn: a coding agent works 50 to 100 steps on one user message. The newest user message stays
+verbatim after the summary, the last steps stay verbatim, call and result pairs stay complete, and the older steps become
+a section like any other. The synthetic sessions with one turn of 100 steps at 16K, 32K, 92,901 and 262,144 keep the
+prefix stable between events, never exceed the window and reuse 60 % to 87 % of the prompt.
 
 Last resort: when masks and compaction leave the prompt above the window (one long turn, parallel calls, one result larger
 than the window), a model-free ladder runs: mask every older output including the current turn, cut the largest outputs to

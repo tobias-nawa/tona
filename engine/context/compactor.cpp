@@ -97,24 +97,16 @@ void reapply_masks(Compacted& c, const Snapshot& snap, const std::vector<Message
     if (apply_masks(v, c.shape, c.prompt_tokens) > 0) c.rewritten = true;
 }
 
-size_t newest_user_index(const std::vector<Message>& msgs) {
-    for (size_t i = msgs.size(); i-- > 0;) {
-        if (msgs[i].role == "user" && !msgs[i].content.empty()) return i;
-    }
-    return 0;
-}
-
 // Replaces the head by a new summary (a batch event) when that sends fewer tokens than the current prompt.
 bool try_compaction(Work& w) {
     const Snapshot& snap = w.snap;
     if (snap.sections.size() < 2) return false;
     const bool frozen = has_frozen(snap, w.msgs);
     const size_t body = body_start(w.msgs);
-    // The newest user message stays verbatim: a summary may cover earlier turns, never the one in progress.
-    const size_t cut =
-        std::min(tail_start(snap, w.msgs, static_cast<size_t>(w.p.tail_frac * static_cast<double>(w.eff)),
-                            frozen ? snap.frozen.cut : body),
-                 newest_user_index(w.msgs));
+    // A cut inside the turn in progress is allowed: the newest user message is kept verbatim after the summary
+    // (build_frozen) and the tail keeps the last steps with their call and result pairs.
+    const size_t cut = tail_start(snap, w.msgs, static_cast<size_t>(w.p.tail_frac * static_cast<double>(w.eff)),
+                                  frozen ? snap.frozen.cut : body);
     const bool ctx_shrunk = frozen && frozen_head_shrunk(snap.frozen, w.eff, w.p.summary_frac, w.count);
     if (!can_advance_cut(cut, body, w.msgs.size(), frozen, snap.frozen, ctx_shrunk)) return false;
     Compacted c = w.r;

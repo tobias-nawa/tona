@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,7 @@ struct Shape {
     size_t min_requests = 30;
     size_t tool_lo = 2000;  // tokens of one tool output
     size_t tool_hi = 8000;
+    size_t turn_len = 4;  // requests per user message; a very large value gives one long turn
 };
 
 // Scales the tool sizes of the captures (2K to 8K tokens) down for small windows so one output stays below a tenth.
@@ -60,10 +62,10 @@ public:
         size_t raw = 0;
         size_t turn = 0;
         while (out.size() < sh_.min_requests || raw < 3 * sh_.n_ctx) {
-            if (out.size() % 4 == 0) {
+            if (out.size() % sh_.turn_len == 0) {
                 hist.push_back({"user", "Turn " + std::to_string(turn++) + ": continue with the next change.", "", {}});
             }
-            add_step(hist, out.size() % 4 == 3);
+            add_step(hist, out.size() % sh_.turn_len == sh_.turn_len - 1);
             raw = 0;
             for (const auto& m : hist) raw += tokens_of(m.content) + 6;
             out.push_back(hist);
@@ -144,6 +146,8 @@ struct Result {
     size_t prefix_violations = 0;  // requests without a documented event whose prompt is not an extension
     size_t last_call_masked = 0;   // outputs of the last call that were not sent verbatim
     size_t errors_masked = 0;      // error outputs of the current loop that were not sent verbatim
+    size_t user_dropped = 0;       // requests whose newest user message is not sent verbatim
+    size_t broken_pairs = 0;       // requests with a tool result without its call or a call without a result
     size_t batches = 0;
     size_t compactions = 0;
     size_t fits_broken = 0;  // requests that fit as sent by the client but not after the rewrite
@@ -228,6 +232,24 @@ inline void record(Result& r, const Compacted& c, const Sent& m, size_t eff, boo
     if (flags_of(c, false).batch) r.batches++;
 }
 
+// Counts the request in `r` when the newest user message is missing or a call and its result are separated.
+inline void check_structure(const std::vector<Message>& msgs, const std::vector<Message>& sent, Result& r) {
+    size_t nu = msgs.size();
+    while (nu > 0 && !(msgs[nu - 1].role == "user" && !msgs[nu - 1].content.empty())) nu--;
+    const bool found = nu > 0 && std::any_of(sent.begin(), sent.end(), [&](const Message& m) {
+                           return m.role == "user" && m.content == msgs[nu - 1].content;
+                       });
+    if (!found) r.user_dropped++;
+    std::set<std::string> open;
+    bool broken = false;
+    for (const Message& m : sent) {
+        for (const auto& c : m.calls) open.insert(c.id);
+        if (m.role == "tool" && open.erase(m.call_id) == 0) broken = true;
+    }
+    if (!open.empty()) broken = true;
+    if (broken) r.broken_pairs++;
+}
+
 // Feeds the session through the store as the hook does. `use_shape` is false for the reference version.
 inline Result run(const Shape& sh, [[maybe_unused]] bool use_shape = true) {
     Result r;
@@ -252,6 +274,7 @@ inline Result run(const Shape& sh, [[maybe_unused]] bool use_shape = true) {
         const bool first = r.requests == 0;
         if (!flags_of(c, first).event && !extends(prev, sent)) r.prefix_violations++;
         check_verbatim(msgs, sent, r);
+        check_structure(msgs, sent, r);
         size_t raw = overhead;
         for (const auto& x : msgs) raw += message_tokens(x, count);
         const size_t eff = effective_ctx(p);

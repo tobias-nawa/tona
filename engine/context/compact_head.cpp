@@ -137,6 +137,17 @@ std::string context_text(const std::string& rendered_ledger, const std::vector<E
     return out;
 }
 
+// The newest user message when a compaction cut falls behind it (the cut is inside the turn in progress), else none.
+const Message* kept_request(const std::vector<Message>& msgs, size_t body, size_t cut) {
+    for (size_t i = cut; i-- > body;) {
+        if (msgs[i].role != "user" || msgs[i].content.empty()) continue;
+        for (size_t j = cut; j < msgs.size(); j++)
+            if (msgs[j].role == "user" && !msgs[j].content.empty()) return nullptr;
+        return &msgs[i];
+    }
+    return nullptr;
+}
+
 Frozen build_frozen(const Snapshot& snap, const std::vector<Message>& msgs, size_t cut, const std::string& text,
                     const std::vector<uint64_t>& keys) {
     Frozen f;
@@ -146,6 +157,11 @@ Frozen build_frozen(const Snapshot& snap, const std::vector<Message>& msgs, size
     const size_t body = body_start(msgs);
     f.head.assign(msgs.begin(), msgs.begin() + static_cast<ptrdiff_t>(body));
     f.head.push_back({"user", text, "", {}});
+    // The request being worked on stays verbatim after the summary; call and result pairs follow from the cut
+    if (const Message* req = kept_request(msgs, body, cut)) {
+        f.head.push_back({"assistant", kAck, "", {}});
+        f.head.push_back(*req);
+    }
     f.head_tokens = std::accumulate(snap.tokens.begin(), snap.tokens.begin() + static_cast<ptrdiff_t>(cut), size_t{0});
     return f;
 }

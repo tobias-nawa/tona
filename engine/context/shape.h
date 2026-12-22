@@ -73,7 +73,10 @@ struct Thresholds {
 
 // Derives the thresholds for a window of `eff` tokens and a per-request growth of `growth` tokens.
 //   g       = clamp(growth, 1, eff / 4)
-//   trigger = min(eff - g, p.trigger * eff)                the sent prompt stays one request below the window
+//   trigger = eff - g                                      the sent prompt stays one request below the window
+//             lowered by p.reliable_fill_tokens (model data) and by p.client_compact_tokens - g (a client that
+//             compacts by itself), both only when set; an explicit p.trigger * eff replaces these two limits
+//             floor (summary_frac + tail_frac) * eff, because a compaction cannot go below the head and the tail
 //   n       = sqrt(2 * m / (w * g)), m = mask_trigger      turns between batches, w = p.batch_weight
 //   target  = max(m - n * g, p.tail_frac * m)
 // n minimizes the tokens that are wasted per turn: a batch recomputes about m tokens and serves n turns (m / n per

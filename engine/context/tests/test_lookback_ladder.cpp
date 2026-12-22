@@ -3,6 +3,7 @@
 // Last resort of Lookback (#1637): sessions that the normal batch cannot shrink (one long turn, parallel calls, one
 // result larger than the window, a large system prompt plus tools) still fit the window, keep every tool call and
 // result pair, and leave the system prompt and the newest user message alone.
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -84,6 +85,14 @@ size_t total(const std::vector<Message>& m, size_t overhead) {
     return n;
 }
 
+bool has_user(const std::vector<Message>& sent, const std::vector<Message>& orig) {
+    size_t nu = orig.size();
+    while (nu > 0 && !(orig[nu - 1].role == "user" && !orig[nu - 1].content.empty())) nu--;
+    return nu > 0 && std::any_of(sent.begin(), sent.end(), [&](const Message& m) {
+               return m.role == "user" && m.content == orig[nu - 1].content;
+           });
+}
+
 void run_case(const Case& c, bool fits_expected, bool mask_tools = true) {
     SessionStore store(4, 6000);
     CompactParams p;
@@ -100,13 +109,9 @@ void run_case(const Case& c, bool fits_expected, bool mask_tools = true) {
                 r.ladder.newest_clips);
     std::fflush(stdout);
     CHECK(valid_structure(sent));
-    if (!mask_tools && total(c.msgs, c.overhead) > eff) CHECK(r.ladder.clips + r.ladder.dropped > 0);
+    if (!mask_tools && total(c.msgs, c.overhead) > eff) CHECK(r.ladder.clips + r.ladder.dropped > 0 || r.fresh);
     CHECK(sent.front().role == c.msgs.front().role && sent.front().content == c.msgs.front().content);
-    size_t nu = c.msgs.size();
-    while (nu > 0 && !(c.msgs[nu - 1].role == "user" && !c.msgs[nu - 1].content.empty())) nu--;
-    bool found = false;
-    for (const auto& m : sent) found = found || (m.role == "user" && m.content == c.msgs[nu - 1].content);
-    CHECK(found);
+    CHECK(has_user(sent, c.msgs));
     CHECK(sent.back().role == c.msgs.back().role);
     if (fits_expected) {
         CHECK(tokens <= eff);
