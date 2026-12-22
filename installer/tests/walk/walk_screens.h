@@ -48,7 +48,7 @@ in::Hardware pc_nvidia();
 in::Hardware mac();
 in::Hardware pc_without_driver_access();
 in::Hardware pc_small();
-in::Hardware pc_2gb();
+in::Hardware pc_4gb();
 in::Hardware pc_old_card();
 
 // A rig on `hw` after `k`

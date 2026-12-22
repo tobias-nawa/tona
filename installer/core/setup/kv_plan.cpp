@@ -215,6 +215,11 @@ int kv_card_context(const std::string& model, const std::string& drafter, double
     s.vram_gb = std::floor(card_gb * 1.073741824 * 10) / 10;  // an idle card: the engine takes its reserve off
     s.ram_gb = std::max(8.0, std::floor(ram_gb * 1.073741824 - 6));
     s.drafter = drafter;
+    // The card has to hold the dense weights and the experts one token reads (the preflight's rule, model_memory.h):
+    // with less, every token reads experts from RAM, a speed nobody has measured. The engine's own planner may still
+    // start there with a smaller cache row, so a context from it is not a recommendation.
+    if (in_vram(row_of(s.backend, model)) && s.vram_gb - engine_reserve_gb() < model_memory_of(s).vram_min_gb(1))
+        return 0;
     s.ctx = plan_kv_context(s.backend, s);
     return kv_expected_ctx(s.backend, s);
 }

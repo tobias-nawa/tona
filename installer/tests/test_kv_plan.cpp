@@ -304,6 +304,20 @@ void test_rows_follow_the_layouts() {
 
 }  // namespace
 
+// An int8 row shrinks the cache, not the dense weights and the experts one token reads: the card still has to hold
+// vram_min_gb (3.4 + 8 * 0.055 = 3.84 GB for Inkling, plus the engine's reserve), as the preflight asks. The engine's
+// own planner starts on a smaller card, but nobody measured its speed there, so the setup offers no context.
+void test_no_context_below_the_expert_floor() {
+    const std::string kInkling = "inkling-2-mini-iq3_s";
+    const double need = in::model_memory_of(kInkling).vram_min_gb(1) + in::engine_reserve_gb();
+    for (double card : {3.0, 4.0, 5.0, 6.0, 8.0}) {
+        const bool holds = std::floor(card * 1.073741824 * 10) / 10 >= need;
+        EXPECT((in::kv_card_context(kInkling, "none", card, 32) > 0) == holds);
+    }
+    EXPECT(in::kv_card_context(kInkling, "none", 4, 32) == 0);
+    EXPECT(in::kv_card_context(kInkling, "none", 6, 32) >= in::kContextUseful);
+}
+
 int main() {
     return tona::test::guard("kv_plan", [&] {
         return run("kv_plan", [&] {
@@ -316,6 +330,7 @@ int main() {
             test_models_that_do_not_start();
             test_plan_fits_and_leaves_the_experts_their_slots();
             test_plan_is_monotonic();
+            test_no_context_below_the_expert_floor();
         });
     });
 }
