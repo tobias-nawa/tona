@@ -11,6 +11,7 @@
 #include "client/agents/agent_server.h"
 #include "client/commands/commands.h"
 #include "client/tests/client_testkit.h"
+#include "update/switch.h"
 
 using namespace tona::client;
 using namespace tona::test;
@@ -102,6 +103,28 @@ void test_the_launcher_waits_for_a_busy_server() {
     EXPECT(!wait_while_busy(free_port(), "", 6, out2));  // nothing listens: no wait
 }
 
+void test_ocr_and_transcribe_say_busy_not_start() {
+    SlowServer never(-1);
+    httplib::Client cli(never.url());
+    cli.set_read_timeout(1, 0);
+    const auto res = cli.Get("/status");
+    const std::string busy = no_answer_text(res, never.url(), 1);
+    EXPECT(busy.contains("busy or loading") && !busy.contains("tona start"));
+    httplib::Client gone("http://127.0.0.1:" + std::to_string(free_port()));
+    const auto refused = gone.Get("/status");
+    EXPECT(no_answer_text(refused, "x", 1).contains("tona start"));
+}
+
+void test_update_does_not_restart_a_busy_server() {
+    SlowServer never(-1);
+    // A listener that accepts and does not answer still holds the address, and a restart would cut its work
+    EXPECT(tona::update::server_answers(never.url()));
+    EXPECT(!tona::update::server_is_idle(never.url()));
+    const std::string gone = "http://127.0.0.1:" + std::to_string(free_port());
+    EXPECT(!tona::update::server_answers(gone));
+    EXPECT(tona::update::server_is_idle(gone));
+}
+
 }  // namespace
 
 int main() {
@@ -110,5 +133,7 @@ int main() {
         test_a_slow_answer_is_waited_for_and_named();
         test_a_server_that_never_answers_is_busy_not_down();
         test_the_launcher_waits_for_a_busy_server();
+        test_ocr_and_transcribe_say_busy_not_start();
+        test_update_does_not_restart_a_busy_server();
     });
 }

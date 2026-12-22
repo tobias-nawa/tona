@@ -3759,6 +3759,14 @@
         <source>not running</source>
       </segment>
     </unit>
+    <unit id="engine.state_busy">
+      <notes>
+        <note category="context">Engine state line in Settings while the engine accepts connections and does not answer in time.</note>
+      </notes>
+      <segment>
+        <source>busy, no answer yet</source>
+      </segment>
+    </unit>
     <unit id="engine.state_loading">
       <notes>
         <note category="context">Engine state line in Settings while loading a model.</note>
@@ -3837,6 +3845,14 @@
       </notes>
       <segment>
         <source>The Tona engine on your computer is not running.</source>
+      </segment>
+    </unit>
+    <unit id="engine.banner_busy">
+      <notes>
+        <note category="context">Banner message while the engine accepts connections but does not answer in time (it computes or loads).</note>
+      </notes>
+      <segment>
+        <source>The engine accepts connections but does not answer yet. It is busy or loading.</source>
       </segment>
     </unit>
     <unit id="engine.banner_loading">

@@ -177,13 +177,12 @@ bool server_answers(int port, const std::string& key) {
 }
 
 std::optional<bool> server_up_or_busy(int port, const std::string& key, std::ostream& out, std::ostream& err) {
-    constexpr int kWaitS = 30;
     const Reach reach = server_reach(port, key);
     if (reach == Reach::Answered) return true;
     if (reach != Reach::Silent) return std::nullopt;
     // A second server beside one that only computes would fail on the port or double the memory
-    if (wait_while_busy(port, key, kWaitS, out)) return true;
-    err << "tona: tona-server accepts connections but did not answer in " << kWaitS
+    if (wait_while_busy(port, key, kLauncherBusyWaitS, out)) return true;
+    err << "tona: tona-server accepts connections but did not answer in " << kLauncherBusyWaitS
         << " s: it is busy or loading a model, not stopped. Try again in a moment (tona status).\n";
     return false;
 }

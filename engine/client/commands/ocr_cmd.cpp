@@ -23,6 +23,7 @@
 #include "client/commands/ocr_markdown.h"
 #include "client/commands/ocr_parse_proc.h"
 #include "client/commands/ocr_table_join.h"
+#include "client/reach.h"
 #include "client/views/term.h"
 #include "core/sys.h"
 #include "third_party/nlohmann/json.hpp"
@@ -209,9 +210,8 @@ int post_ocr_page(const OcrClientCtx& ctx, const PageInput& page, int page_num, 
             err = "server response exceeded 16 MiB limit";
             return kExitFailed;
         }
-        err =
-            "server not reachable at " + ctx.base_url + " (" + httplib::to_string(res.error()) + "); run `tona start`";
-        return kExitServerDown;
+        err = no_answer_text(res, ctx.base_url, 600);
+        return exit_for_no_answer(res);
     }
     if (res->body.size() > kMaxOcrResponseBytes) {
         err = "server response exceeded 16 MiB limit";

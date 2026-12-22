@@ -378,6 +378,9 @@ func engineError(w http.ResponseWriter, err error) {
 	case errors.Is(err, engine.ErrNotRunning):
 		writeError(w, http.StatusServiceUnavailable, "engine_down",
 			"The Tona engine is not running. Start it with: tona start")
+	case errors.Is(err, engine.ErrBusy):
+		writeError(w, http.StatusServiceUnavailable, "engine_busy",
+			"The engine accepts connections but does not answer yet: it is busy or loading. Send again in a minute.")
 	case errors.As(err, &he) && he.Loading():
 		writeError(w, http.StatusServiceUnavailable, "engine_loading",
 			"The engine is still loading its model. Send again in a minute.")

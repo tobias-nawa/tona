@@ -240,9 +240,8 @@ Services system_services(const Env& env, Control& control) {
     svc.control = &control;
     // A server that accepts and does not answer (busy, loading) is waited for and then called busy, never "not running"
     svc.status = [env] {
-        return fetch_server_view_waiting(following_running_server(env).url(), load_local_api_key(env), kBusyWaitSeconds,
-                                         kBusyWindowSeconds,
-                                         [](const std::string& line) { std::cerr << line << "\n"; });
+        return fetch_server_view_waiting(following_running_server(env).url(), load_local_api_key(env), kStatusBusyWaitS,
+                                         kBusyWindowS, [](const std::string& line) { std::cerr << line << "\n"; });
     };
     svc.catalog = [env] { return installed_catalog(env); };
     svc.offer = [] { return build_offer(); };

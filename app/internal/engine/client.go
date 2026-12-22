@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -23,6 +24,10 @@ const DefaultURL = "http://127.0.0.1:8662"
 
 // ErrNotRunning means nothing answers at the engine address.
 var ErrNotRunning = errors.New("the Tona engine is not running")
+
+// ErrBusy means something accepts connections at the engine address and does not answer in time: the engine computes
+// or loads a model. It is not "not running": nothing may start a second engine because of it.
+var ErrBusy = errors.New("the Tona engine accepts connections but does not answer yet")
 
 // ErrContextTooLong means the conversation exceeded the active model's context window (n_ctx).
 var ErrContextTooLong = errors.New("prompt exceeds model context limit")
@@ -411,11 +416,7 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 	c.applyHeaders(ctx, req, method, path, body != nil)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		var op *net.OpError
-		if errors.As(err, &op) && op.Op == "dial" {
-			return nil, ErrNotRunning
-		}
-		return nil, err
+		return nil, c.classify(err)
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		defer resp.Body.Close()
@@ -443,4 +444,23 @@ func errorMessage(r io.Reader) string {
 		return body.Error.Message
 	}
 	return strings.TrimSpace(string(raw))
+}
+
+// classify names the failure of a request. Only a refused connection (or a dial that fails the same way) means that
+// nothing runs. A dial that times out on loopback means a full accept queue on Linux and macOS (the engine is busy);
+// Windows lets the loopback connect of a closed port time out, so there it still reads as "not running". A request
+// that was sent and not answered in time is a busy engine.
+func (c *Client) classify(err error) error {
+	var op *net.OpError
+	dial := errors.As(err, &op) && op.Op == "dial"
+	timeout := errors.Is(err, context.DeadlineExceeded) || os.IsTimeout(err)
+	switch {
+	case dial && timeout && runtime.GOOS != "windows" && isLoopback(c.base.Hostname()):
+		return ErrBusy
+	case dial:
+		return ErrNotRunning
+	case timeout:
+		return ErrBusy
+	}
+	return err
 }

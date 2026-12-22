@@ -25,6 +25,9 @@ function engineState(s) {
   if (!s.running) {
     return t("engine.state_not_running", null, "not running");
   }
+  if (s.busy) {
+    return t("engine.state_busy", null, "busy, no answer yet");
+  }
   if (s.loading) {
     return t("engine.state_loading", null, "loading the model");
   }
@@ -66,6 +69,9 @@ function describe(status, job, settled, paired = false) {
       : paired
         ? t("engine.banner_not_running_paired", null, "The Tona engine on your computer is not running.")
         : t("engine.banner_not_running", null, "The Tona engine is not running.");
+  }
+  if (status.busy) {
+    return t("engine.banner_busy", null, "The engine accepts connections but does not answer yet. It is busy or loading.");
   }
   return status.loading ? t("engine.banner_loading", null, "The engine is loading its model.") : "";
 }
@@ -273,7 +279,7 @@ export class EngineControl {
     this.show(text && text + hint, down && control, log);
     this.seenStatus = true;
     this.engineDown = down;
-    this.engineLoading = Boolean(running || status.loading);
+    this.engineLoading = Boolean(running || status.loading || status.busy);
     this.paintRailStatus();
     $("engine-btns").hidden = !control;
     $("engine-start-settings").disabled = status.running || running;

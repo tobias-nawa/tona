@@ -22,15 +22,13 @@ bool server_answers(int port, const std::string& key = "");
 // One /status request: Absent (nothing listens), Silent (accepted, no answer within `timeout_s`), Answered
 Reach server_reach(int port, const std::string& key = "", int timeout_s = 1);
 
-// Window of one request while a busy server is waited for
-constexpr int kBusyWindowS = 5;
-
 // For a server that accepts and does not answer: waits up to `max_s` seconds (saying so once on `out`). True when it
 // answered meanwhile; false when it stayed silent or nothing listens.
 bool wait_while_busy(int port, const std::string& key, int max_s, std::ostream& out);
 
-// The launcher's check: true when the server answers (also after waiting up to 30 s for one that accepts and answers
-// late), false with a "busy, not stopped" line on `err` when it stays silent, nullopt when nothing listens (start one)
+// The launcher's check: true when the server answers (also after waiting up to kLauncherBusyWaitS for one that accepts
+// and answers late), false with a "busy, not stopped" line on `err` when it stays silent, nullopt when nothing listens
+// (start one)
 std::optional<bool> server_up_or_busy(int port, const std::string& key, std::ostream& out, std::ostream& err);
 
 // The engine state of /status: "idle", "prefill", "decode"; empty when no server answers

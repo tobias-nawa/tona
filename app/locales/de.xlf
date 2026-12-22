@@ -4228,6 +4228,15 @@
         <target>nicht gestartet</target>
       </segment>
     </unit>
+    <unit id="engine.state_busy">
+      <notes>
+        <note category="context">Engine state line in Settings while the engine accepts connections and does not answer in time.</note>
+      </notes>
+      <segment>
+        <source>busy, no answer yet</source>
+        <target>beschäftigt, noch keine Antwort</target>
+      </segment>
+    </unit>
     <unit id="engine.state_loading">
       <notes>
         <note category="context">Engine state line in Settings while loading a model.</note>
@@ -4316,6 +4325,15 @@
       <segment>
         <source>The Tona engine on your computer is not running.</source>
         <target>Die Tona-Engine auf deinem Computer läuft nicht.</target>
+      </segment>
+    </unit>
+    <unit id="engine.banner_busy">
+      <notes>
+        <note category="context">Banner message while the engine accepts connections but does not answer in time (it computes or loads).</note>
+      </notes>
+      <segment>
+        <source>The engine accepts connections but does not answer yet. It is busy or loading.</source>
+        <target>Die Engine nimmt Verbindungen an, antwortet aber noch nicht. Sie ist beschäftigt oder lädt.</target>
       </segment>
     </unit>
     <unit id="engine.banner_loading">
