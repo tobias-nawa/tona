@@ -10,6 +10,7 @@
 #include <string>
 
 #include "context/memory/memory_gate.h"
+#include "context/memory/memory_judge_prompt.h"
 
 namespace {
 
@@ -29,7 +30,8 @@ std::string unescape(const std::string& s) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 2) return std::fprintf(stderr, "usage: tona-memory-gate SETS.tsv\n"), 2;
+    if (argc == 2 && std::string(argv[1]) == "--prompt") return std::cout << tona::context::kJudgePrompt << "\n", 0;
+    if (argc != 2) return std::fprintf(stderr, "usage: tona-memory-gate SETS.tsv | --prompt\n"), 2;
     std::ifstream in(argv[1]);
     if (!in) return std::fprintf(stderr, "cannot read %s\n", argv[1]), 2;
     size_t row = 0;

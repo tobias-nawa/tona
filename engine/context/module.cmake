@@ -109,6 +109,10 @@ tona_unit_test(memory_gate
                LIBS tona_context ${TONA_THREAD_LIB}
                ARGS ${CMAKE_CURRENT_LIST_DIR}/tests/data)
 
+tona_unit_test(memory_paste
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_memory_paste.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})
+
 tona_unit_test(memory_store
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_memory_store.cpp
                LIBS tona_context ${TONA_THREAD_LIB})

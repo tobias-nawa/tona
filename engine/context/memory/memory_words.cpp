@@ -14,6 +14,10 @@ namespace {
 // A message longer than this, or with more lines, is a paste (a log, a diff, an article), not an instruction.
 constexpr size_t kMaxOwnChars = 1500;
 constexpr size_t kMaxOwnLines = 30;
+// A single line longer than this is a pasted text (minified code, a long log line), not something the user typed
+constexpr size_t kMaxOwnLine = 600;
+// A paragraph of this many lines or more without a blank line is a paste (a list, a log, a table), not a rule
+constexpr size_t kMaxParagraphLines = 8;
 // A quoted span at least this long is somebody's sentence, not a quoted name.
 constexpr size_t kQuoteSpan = 25;
 
@@ -101,15 +105,57 @@ std::string without_long_quotes(const std::string& line) {
     return out;
 }
 
+// A line a program wrote: a timestamp or level at the start, a stack frame, an error class, a path with a line number
+bool starts_with_timestamp(const std::string& t) {
+    const auto digit = [&](size_t i) { return i < t.size() && std::isdigit(static_cast<unsigned char>(t[i])) != 0; };
+    if (digit(0) && digit(1) && digit(2) && digit(3) && t.size() > 4 && (t[4] == '-' || t[4] == '/')) return true;
+    return digit(0) && digit(1) && t.size() > 2 && t[2] == ':' && digit(3) && digit(4);
+}
+
+bool has_path_with_line(const std::string& t) {
+    for (size_t at = t.find(':'); at != std::string::npos; at = t.find(':', at + 1)) {
+        const bool digit_after = at + 1 < t.size() && std::isdigit(static_cast<unsigned char>(t[at + 1])) != 0;
+        size_t dot = at;
+        while (dot > 0 && t[dot - 1] != ' ' && t[dot - 1] != '.') dot--;
+        const bool ext = dot > 1 && t[dot - 1] == '.' && at > dot;
+        if (digit_after && ext) return true;
+    }
+    return false;
+}
+
+bool log_line(const std::string& line) {
+    const size_t f = line.find_first_not_of(" \t");
+    if (f == std::string::npos) return false;
+    const std::string t = line.substr(f);
+    if (starts_with_timestamp(t) || t.front() == '[') {
+        if (t.front() != '[' || t.find(']') < 12) return true;
+    }
+    if (t.starts_with("at ") && t.find(':') != std::string::npos) return true;
+    for (const char* cue : {"Traceback (most recent", "Exception in thread", "Caused by:", "panic:", "npm ERR",
+                            "fatal:", "File \"", "error[E", "warning:", "ERROR", "WARN", "FATAL", "INFO ", "DEBUG"}) {
+        if (t.starts_with(cue)) return true;
+    }
+    if (t.find("Error:") != std::string::npos || t.find("Exception:") != std::string::npos) return true;
+    if (t.find("0x") != std::string::npos && t.find("0x") + 8 < t.size()) return true;
+    return has_path_with_line(t);
+}
+
 // Text that the user announces as pasted ("Here is the diff:", "The log says:") runs to the next blank line.
 bool announces_paste(const std::string& line) {
     std::string low;
     for (const char c : line) low.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-    const size_t end = low.find_last_not_of(" \t");
-    if (end == std::string::npos || low[end] != ':') return false;
-    for (const char* cue : {"here is", "here's", "here are", "diff",      "log",     "output", "error",   "trace",
-                            "paste",   "mail",   "email",    "article",   "readme",  "text",   "message", "document",
-                            "page",    "result", "hier ist", "hier sind", "ausgabe", "fehler"}) {
+    size_t end = low.find_last_not_of(" \t");
+    if (end == std::string::npos) return false;
+    // A colon in any script: ASCII, full-width (Chinese, Japanese) or Armenian-style marks are not needed here
+    const bool colon = low[end] == ':' || (end >= 2 && low.compare(end - 2, 3, "\xef\xbc\x9a") == 0);
+    if (!colon) return false;
+    for (const char* cue :
+         {"here is",   "here's",    "here are",    "diff",   "log",      "output",    "error",    "trace",  "paste",
+          "mail",      "email",     "article",     "readme", "text",     "message",   "document", "page",   "result",
+          "hier ist",  "hier sind", "ausgabe",     "fehler", "voici",    "journal",   "sortie",   "erreur", "message",
+          "résultat",  "aquí está", "aquí tienes", "salida", "registro", "resultado", "ecco",     "uscita", "errore",
+          "risultato", "вот",       "ошибк",       "вывод",  "лог",      "ログ",      "エラー",   "出力",   "以下",
+          "日志",      "错误",      "输出",        "如下"}) {
         if (low.find(cue) != std::string::npos) return true;
     }
     return false;
@@ -119,7 +165,35 @@ bool diff_line(const std::string& line) {
     return line.starts_with("+ ") || line.starts_with("+++") || line.starts_with("@@");
 }
 
-std::string without_pasted_blocks(const std::string& text) {
+std::string without_long_paragraphs(const std::string& text) {
+    std::string out;
+    std::string para;
+    size_t lines = 0;
+    const auto flush = [&] {
+        if (lines < kMaxParagraphLines) out += para;
+        para.clear();
+        lines = 0;
+    };
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        size_t nl = text.find('\n', pos);
+        if (nl == std::string::npos) nl = text.size();
+        const std::string line = text.substr(pos, nl - pos);
+        pos = nl + 1;
+        if (line.find_first_not_of(" \t") == std::string::npos) {
+            flush();
+            out += line + "\n";
+            continue;
+        }
+        para += line + "\n";
+        lines++;
+    }
+    flush();
+    return out;
+}
+
+std::string without_pasted_blocks(const std::string& input) {
+    const std::string text = without_long_paragraphs(input);
     const bool is_diff = text.find("\n+ ") != std::string::npos || text.find("\n@@") != std::string::npos;
     std::string out;
     bool pasted = false;
@@ -133,7 +207,8 @@ std::string without_pasted_blocks(const std::string& text) {
             pasted = false;
         } else if (announces_paste(line)) {
             pasted = true;
-        } else if (!pasted && !(is_diff && (diff_line(line) || line.starts_with("- ")))) {
+        } else if (!pasted && line.size() <= kMaxOwnLine && !log_line(line) &&
+                   !(is_diff && (diff_line(line) || line.starts_with("- ")))) {
             out += line + "\n";
         }
     }
