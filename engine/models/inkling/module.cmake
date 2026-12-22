@@ -13,4 +13,5 @@ list(APPEND TONA_MODEL_CHAT_SOURCES
 tona_unit_test(ref_inkling_ops SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_ref_inkling_ops.cpp LIBS tona_cpu)
 tona_unit_test(inkling2_loop SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_inkling2_loop.cpp LIBS tona_cpu)
 tona_unit_test(kv_format SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_format.cpp LIBS tona_model)
+tona_unit_test(kv_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_plan.cpp LIBS tona_model)
 tona_unit_test(chat_inkling SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_chat_inkling.cpp LIBS tona_chat_lib)

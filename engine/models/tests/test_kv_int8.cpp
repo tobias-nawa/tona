@@ -30,9 +30,9 @@ void test_row_sizes() {
     // 8 heads x (K + V) x 128 int8 = 2048 B, plus 8 x 2 x 4 f32 scales = 256 B
     EXPECT(row_bytes(kNkv, kHd) == 2304);
     EXPECT(f16_row_bytes(kNkv, kHd) == 4096);
-    // The 6 global visits of Inkling 2 Mini: 24,576 B in F16, 13,824 B in int8, 1.125 bytes per value
-    EXPECT(6 * f16_row_bytes(kNkv, kHd) == 24576);
-    EXPECT(6 * row_bytes(kNkv, kHd) == 13824);
+    // The 8 global visits of Inkling 2 Mini: 32,768 B in F16, 18,432 B in int8, 1.125 bytes per value
+    EXPECT(8 * f16_row_bytes(kNkv, kHd) == 32768);
+    EXPECT(8 * row_bytes(kNkv, kHd) == 18432);
     EXPECT(row_bytes(kNkv, kHd) * 8 == (int64_t)kNkv * 2 * kHd * 9);
     // Offsets: heads do not overlap and the scales sit behind all vectors
     EXPECT(vec_offset(kHd, 0, true) == 128 && vec_offset(kHd, 1, false) == 256);

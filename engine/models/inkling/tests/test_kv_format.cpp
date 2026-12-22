@@ -13,23 +13,24 @@ namespace {
 
 using namespace tona::inkling;
 
-// The shape of Inkling 2 Mini: 24 layers, core 6..18 three times, 6 global visits, 8 KV heads of 128
+// The shape of Inkling 2 Mini: 24 layers, core 6..18 three times, 8 global visits (4 layers, 2 of them in the core), 8
+// KV heads of 128
 tona::Inkling2Hparams real_shape() {
     tona::Inkling2Hparams h;
     h.n_layer = 24, h.n_head = 24, h.n_head_kv = 8, h.head_dim = 128;
     h.loop_start = 6, h.loop_end = 18, h.loop_count = 3;
     h.local.assign(24, true);
-    for (uint32_t l : {0u, 5u, 11u, 23u}) h.local[l] = false;
+    for (uint32_t l : {2u, 8u, 14u, 22u}) h.local[l] = false;  // 2 in the prelude and coda, 2 in the core
     return h;
 }
 
 void test_row_sizes() {
     const auto h = real_shape();
-    EXPECT(h.n_global_visits() == 6);
-    EXPECT(kv_bytes_per_position(h, KvFormat::F16) == 24576);
-    EXPECT(kv_bytes_per_position(h, KvFormat::Int8) == 13824);
+    EXPECT(h.n_global_visits() == 8);
+    EXPECT(kv_bytes_per_position(h, KvFormat::F16) == 32768);
+    EXPECT(kv_bytes_per_position(h, KvFormat::Int8) == 18432);
     // On a 16 GB card the KV bytes that hold 92,901 positions in F16 hold 165,000 and more in int8
-    const int64_t kv_bytes = int64_t{92901} * 24576;
+    const int64_t kv_bytes = int64_t{92901} * 32768;
     EXPECT(kv_bytes / kv_bytes_per_position(h, KvFormat::Int8) >= 165000);
 }
 

@@ -9,13 +9,13 @@
 // No HIP or CUDA headers: unit tests cover the arithmetic without a GPU.
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
-#if defined(__HIPCC__) || defined(__CUDACC__)
+#if defined(__HIP__) || defined(__HIPCC__) || defined(__CUDACC__)
 #define TONA_KV8_FN __host__ __device__ inline
 #else
-#include <cmath>
 #define TONA_KV8_FN inline
 #endif
 
@@ -42,13 +42,9 @@ constexpr int64_t scale_offset(int nkv, int hd, int head, bool is_v) {
 
 TONA_KV8_FN float scale_of(float max_abs) { return max_abs > 0.0f ? max_abs / (float)kLevels : 1.0f; }
 
-TONA_KV8_FN int8_t quantize(float x, float scale) {
-#if defined(__HIPCC__) || defined(__CUDACC__)
-    return (int8_t)__float2int_rn(x / scale);
-#else
-    return (int8_t)std::nearbyint(x / scale);
-#endif
-}
+// rintf rounds to nearest even in the default mode on the host and on the device (v_rndne_f32), the rule of
+// quantize_q8_warp, so a tie lands on the same integer everywhere
+TONA_KV8_FN int8_t quantize(float x, float scale) { return (int8_t)(int)rintf(x / scale); }
 
 TONA_KV8_FN float dequantize(int8_t q, float scale) { return (float)q * scale; }
 

@@ -75,7 +75,7 @@ add_library(tona_gpu STATIC
     models/qwen35moe/kernel.hip kernels/mega_weight_kernels.hip
     kernels/gemm/gemm_f16.hip kernels/gemm/gemm_q.hip
     kernels/gemm/gemm_fp8.hip kernels/gemm/gemm_dequant.hip
-    runtime/inkling/kernels.hip runtime/inkling/attend.hip runtime/inkling/attend_tile.hip
+    runtime/inkling/kernels.hip runtime/inkling/kv8_write.hip runtime/inkling/attend.hip runtime/inkling/attend_tile.hip
     runtime/inkling/ctl_fused.hip runtime/inkling/decode_fused.hip
     runtime/inkling/dspark_kernels.hip runtime/inkling/dspark.hip
     runtime/inkling/moe_kernels.hip runtime/inkling/moe.hip

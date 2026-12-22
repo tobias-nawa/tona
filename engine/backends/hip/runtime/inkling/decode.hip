@@ -13,6 +13,7 @@
 #include "backends/hip/runtime/inkling/forward.h"
 #include "backends/hip/runtime/inkling/kernels.h"
 #include "backends/hip/runtime/inkling/prof.h"
+#include "models/inkling/kv_format.h"
 
 namespace tona::gpu::inkling {
 
@@ -67,9 +68,14 @@ int64_t Forward::fp8_core_bytes(const Inkling2LoopModel& m) {
     return (int64_t)(h.loop_end - h.loop_start) * per_layer;
 }
 
+uint8_t* Forward::alloc_kv8(size_t cells) {
+    const size_t row = (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim);
+    return reinterpret_cast<uint8_t*>(alloc(cells * row / sizeof(float)));
+}
+
 int64_t Forward::bytes_per_position(const Inkling2LoopModel& m) {
     const Inkling2Hparams& h = m.hp();
-    return (int64_t)h.n_global_visits() * h.n_head_kv * h.head_dim * 4;
+    return tona::inkling::kv_bytes_per_position(h);
 }
 
 // Everything one token does on the device: norm of the embedding row, the 48 visits, the head

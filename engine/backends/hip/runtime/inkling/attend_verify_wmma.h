@@ -25,10 +25,16 @@ __device__ __forceinline__ void stage_inkling_kv_ccb(const AttendRel& a, int kvh
         const int64_t pk = c0 + cc;
         tona::gpu::fa::half8 kh8 = {}, vh8 = {};
         if (pk <= k_hi) {
-            const int64_t cell = a.ring ? pk % a.ring : pk;
-            const int64_t at = (cell * a.nkv + kvh) * kD + gq * 8;
-            kh8 = *reinterpret_cast<const tona::gpu::fa::half8*>(a.K + at);
-            vh8 = *reinterpret_cast<const tona::gpu::fa::half8*>(a.V + at);
+            if (a.kv8) {
+                const uint8_t* r8 = kv8_row(a, pk);
+                kh8 = kv8_load8_f16(r8, a, kvh, false, gq * 8);
+                vh8 = kv8_load8_f16(r8, a, kvh, true, gq * 8);
+            } else {
+                const int64_t cell = a.ring ? pk % a.ring : pk;
+                const int64_t at = (cell * a.nkv + kvh) * kD + gq * 8;
+                kh8 = *reinterpret_cast<const tona::gpu::fa::half8*>(a.K + at);
+                vh8 = *reinterpret_cast<const tona::gpu::fa::half8*>(a.V + at);
+            }
         }
         *reinterpret_cast<tona::gpu::fa::half8*>(&Ks[cc * Geo::LQ + gq * 8]) = kh8;
 #pragma unroll

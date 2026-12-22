@@ -1,0 +1,83 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// The context planner of Inkling 2 Mini (vram_plan.h) with the row of each KV format (kv_format.h): the same card
+// holds 1.78 times the positions with int8 rows, the experts in VRAM stay the same, and nothing exceeds the budget.
+// Cards of 8, 12, 16 and 24 GB, wanted context 262,144.
+#include <cstdint>
+
+#include "models/inkling/kv_format.h"
+#include "models/inkling/vram_plan.h"
+#include "testing/test_support.h"
+
+namespace {
+
+using namespace tona::inkling;
+
+tona::Inkling2Hparams real_shape() {
+    tona::Inkling2Hparams h;
+    h.n_layer = 24, h.n_head = 24, h.n_head_kv = 8, h.head_dim = 128;
+    h.loop_start = 6, h.loop_end = 18, h.loop_count = 3;
+    h.local.assign(24, true);
+    for (uint32_t l : {2u, 8u, 14u, 22u}) h.local[l] = false;  // 2 in the prelude and coda, 2 in the core
+    return h;
+}
+
+// Geometry of the IQ3_S file as in the planner tests of the backends: 1.5 GB dense, 9.5 GB experts, 0.75 GB buffers
+VramBudget budget(double card_gb, KvFormat f) {
+    VramBudget b;
+    b.free_vram = (int64_t)(card_gb * 1e9) - (int64_t)(0.5e9);  // a desktop holds some of the card
+    b.reserve = (int64_t)1.0e9;
+    b.non_expert_weights = (int64_t)1.5e9;
+    b.expert_weights = (int64_t)9.5e9;
+    b.fixed_buffers = (int64_t)0.75e9;
+    b.drafter_bytes = (int64_t)0.55e9;
+    b.bytes_per_pos = kv_bytes_per_position(real_shape(), f);
+    b.wanted_ctx = 262144;
+    b.n_expert = 128;
+    b.free_host_ram = 40ll << 30;
+    return b;
+}
+
+void test_cards() {
+    for (double gb : {8.0, 12.0, 16.0, 24.0}) {
+        const VramBudget bf = budget(gb, KvFormat::F16), bi = budget(gb, KvFormat::Int8);
+        const VramPlan pf = plan_vram(bf), pi = plan_vram(bi);
+        EXPECT(pi.max_ctx >= pf.max_ctx);
+        EXPECT(pi.vram_experts == pf.vram_experts || pi.vram_experts_per_layer >= pf.vram_experts_per_layer);
+        // Inside the budget: experts in VRAM plus the KV rows of the planned context
+        const int64_t base = bi.non_expert_weights + bi.fixed_buffers + bi.drafter_bytes;
+        EXPECT((int64_t)pi.vram_expert_bytes + pi.max_ctx * bi.bytes_per_pos + base <= bi.free_vram - bi.reserve);
+        EXPECT(pi.max_ctx >= kSmallestOfferedCtx &&
+               pf.max_ctx >= kSmallestOfferedCtx);  // the smallest step comes first
+        if (pf.max_ctx > kSmallestOfferedCtx &&
+            pf.max_ctx < 262144) {  // limited by the KV share: 32,768 / 18,432 = 1.778
+            const double ratio = (double)pi.max_ctx / (double)pf.max_ctx;
+            EXPECT(ratio > 1.77 && ratio < 1.79);
+            EXPECT(pi.vram_experts == pf.vram_experts);  // the KV share in bytes is unchanged
+        } else if (pf.max_ctx == 262144) {
+            EXPECT(pi.max_ctx == 262144);
+        } else {  // F16 sits on the floor: int8 gives the same context and keeps at least as many experts in VRAM
+            EXPECT(pi.vram_experts_per_layer >= pf.vram_experts_per_layer);
+        }
+    }
+}
+
+// The card of the issue: the context of 92,901 positions in F16 becomes about 165,000 in int8
+void test_16gb_issue() {
+    VramBudget b = budget(16.0, KvFormat::F16);
+    // The share the planner gives the KV on that card: avail / 4 bytes, as in plan_offload
+    const int64_t avail = (b.free_vram - b.reserve) - (b.non_expert_weights + b.fixed_buffers + b.drafter_bytes);
+    const int64_t kv_share = avail / 4;
+    const int64_t f16_ctx = kv_share / 32768, i8_ctx = kv_share / 18432;
+    EXPECT(i8_ctx * 32768 > f16_ctx * 18432 * 1.77);
+    VramBudget bi = budget(16.0, KvFormat::Int8);
+    EXPECT(plan_vram(bi).max_ctx == std::min<int64_t>(262144, i8_ctx) || plan_vram(bi).max_ctx > plan_vram(b).max_ctx);
+}
+
+}  // namespace
+
+int main() {
+    test_cards();
+    test_16gb_issue();
+    return tona::test::finish("kv_plan");
+}

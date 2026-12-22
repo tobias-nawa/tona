@@ -19,6 +19,7 @@
 #include "backends/hip/runtime/inkling/kernels.h"
 #include "backends/hip/tools/tona_hip_check.h"
 #include "models/inkling/ref/ref_inkling_ops.h"
+#include "models/kv_int8.h"
 #include "models/ref/ref_ops.h"
 
 namespace gi = tona::gpu::inkling;
@@ -53,13 +54,13 @@ struct Dev {
     }
 };
 
-void compare(const char* what, const Vec& got, const Vec& want) {
+void compare(const char* what, const Vec& got, const Vec& want, float bound = 2e-4f) {
     float mx = 0, diff = 0;
     for (size_t i = 0; i < want.size(); i++) {
         mx = std::max(mx, std::fabs(want[i]));
         diff = std::max(diff, std::fabs(got[i] - want[i]));
     }
-    const bool ok = diff <= 2e-4f * std::max(mx, 1e-3f);
+    const bool ok = diff <= bound * std::max(mx, 1e-3f);
     std::printf("%-34s max|ref| %.4g  max diff %.3g  %s\n", what, mx, diff, ok ? "ok" : "FAILED");
     if (!ok) fails++;
 }
@@ -286,7 +287,7 @@ void test_small_ops() {
 }
 
 // `tokens` queries at positions pos0 ..; the cache of positions 0..pos0+tokens-1 (ring > 0: kept at pos % ring)
-void test_attend(const char* name, int64_t pos0, int tokens, int64_t window, int64_t ring) {
+void test_attend(const char* name, int64_t pos0, int tokens, int64_t window, int64_t ring, bool kv8 = false) {
     const int nh = 24, nkv = 8, hd = 128, rel = 16, extent = 1024, kv = nkv * hd;
     const int64_t last = pos0 + tokens - 1;
     const Vec q = random_vec(tokens * nh * hd, 3.0f), r = random_vec(tokens * nh * rel, 2.0f);
@@ -294,6 +295,10 @@ void test_attend(const char* name, int64_t pos0, int tokens, int64_t window, int
     Vec K = random_vec((last + 1) * kv), V = random_vec((last + 1) * kv);
     for (float& x : K) x = (float)(_Float16)x;
     for (float& x : V) x = (float)(_Float16)x;
+    if (kv8) {  // what the int8 cache hands back; the write kernel fills the cache below
+        tona::kv8::round_trip(K.data(), (int)(K.size() / hd), hd);
+        tona::kv8::round_trip(V.data(), (int)(V.size() / hd), hd);
+    }
     std::vector<_Float16> Kc, Vc;
     if (ring) {
         Kc.assign(ring * kv, (_Float16)0.0f), Vc.assign(ring * kv, (_Float16)0.0f);
@@ -309,9 +314,18 @@ void test_attend(const char* name, int64_t pos0, int tokens, int64_t window, int
     CHECK(hipMemcpy(dK.get(), Kc.data(), Kc.size() * sizeof(_Float16), hipMemcpyHostToDevice));
     CHECK(hipMemcpy(dV.get(), Vc.data(), Vc.size() * sizeof(_Float16), hipMemcpyHostToDevice));
     Dev dq(q), dr(r), dsink(sink), drb(rb), out(tokens * nh * hd);
-    gi::attend_rel({dq.f(), dr.f(), dsink.f(), drb.f(), dK.get<_Float16>(), dV.get<_Float16>(), out.f(), nh, nkv, hd,
-                    rel, extent, tokens, pos0, window, ring},
-                   nullptr);
+    gi::AttendRel ar{
+        dq.f(), dr.f(), dsink.f(), drb.f(), dK.get<_Float16>(), dV.get<_Float16>(), out.f(), nh, nkv, hd, rel, extent,
+        tokens, pos0,   window,    ring};
+    const int64_t n_pos = last + 1;
+    DeviceBuffer d8(std::max<size_t>(1, (size_t)(n_pos * tona::kv8::row_bytes(nkv, hd))));
+    if (kv8) {  // the cache is written by the kernel from the unrounded rows (random again, then rounded on the host)
+        Vec Ku = K, Vu = V;  // already on the grid of the cache, so the write must reproduce them exactly
+        Dev dk(Ku), dvv(Vu);
+        gi::kv8_write({d8.get<uint8_t>(), dk.f(), dvv.f(), nkv, hd, (int)n_pos, 0}, nullptr);
+        ar.kv8 = d8.get<uint8_t>();
+    }
+    gi::attend_rel(ar, nullptr);
     Vec want;
     for (int t = 0; t < tokens; t++) {
         Vec bias(extent * nh);
@@ -326,7 +340,28 @@ void test_attend(const char* name, int64_t pos0, int tokens, int64_t window, int
             tona::ref::attend_rel({nh, nkv, hd, extent, first, pos}, &q[t * nh * hd], K, V, bias.data(), &sink[t * nh]);
         want.insert(want.end(), o.begin(), o.end());
     }
-    compare(name, out.read(), want);
+    compare(name, out.read(), want, kv8 ? 2e-3f : 2e-4f);  // the WMMA kernels take the dequantized values as f16
+}
+
+// The write kernel against the host rows of models/kv_int8.h: every byte equal, also for rows with an outlier
+void test_kv8_write(int tokens, int64_t pos0) {
+    const int nkv = 8, hd = 128, kv = nkv * hd;
+    Vec K = random_vec(tokens * kv, 2.0f), V = random_vec(tokens * kv, 30.0f);
+    K[5] = 900.0f, V[kv + 77] = -4000.0f, K[kv - 1] = 0.0f;
+    for (int i = 0; i < 32; i++) K[2 * kv / 4 + i] = 0.0f;  // an all-zero group: scale 1
+    const int64_t row = tona::kv8::row_bytes(nkv, hd);
+    DeviceBuffer d8((size_t)((pos0 + tokens) * row));
+    CHECK(hipMemset(d8.get(), 0, (size_t)((pos0 + tokens) * row)));
+    Dev dk(K), dv(V);
+    gi::kv8_write({d8.get<uint8_t>(), dk.f(), dv.f(), nkv, hd, tokens, pos0}, nullptr);
+    CHECK(hipDeviceSynchronize());
+    std::vector<uint8_t> got((size_t)((pos0 + tokens) * row)), want(got.size(), 0);
+    CHECK(hipMemcpy(got.data(), d8.get(), got.size(), hipMemcpyDeviceToHost));
+    for (int t = 0; t < tokens; t++)
+        tona::kv8::write_row(&K[(size_t)t * kv], &V[(size_t)t * kv], nkv, hd, want.data() + (pos0 + t) * row);
+    const bool ok = got == want;
+    std::printf("%-34s %s\n", "kv8_write (bytes = host rows)", ok ? "ok" : "FAILED");
+    if (!ok) fails++;
 }
 
 }  // namespace
@@ -350,6 +385,12 @@ int main() {
     test_attend("attend_rel (global, 100 tokens, 3000)", 3000, 100, 0, 0);
     test_attend("attend_rel (ring, 100 tokens, 2000)", 2000, 100, 1024, 1280);
     test_attend("attend_rel (global, 13 tokens, 0)", 0, 13, 0, 0);
+    test_kv8_write(1, 0);
+    test_kv8_write(40, 3);
+    test_attend("attend_rel int8 (global, pos 2999)", 2999, 1, 0, 0, true);
+    test_attend("attend_rel int8 (global, 7 tokens)", 2500, 7, 0, 0, true);
+    test_attend("attend_rel int8 (global, 100 tokens)", 3000, 100, 0, 0, true);
+    test_attend("attend_rel int8 (global, 13 tokens, 0)", 0, 13, 0, 0, true);
     std::printf(fails ? "FAILED: %d\n" : "all passed\n", fails);
     return fails != 0;
 }

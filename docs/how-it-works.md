@@ -135,6 +135,10 @@ Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`,
   (Coder: decode 56.5, prefill 1,073 tok/s at 1M); retrieval of the latest of several revisions of a fact is 51% at 64K and
   39% at 1M, a model limit that YaRN (off) and a larger indexer top-k do not fix. The layer-by-layer prefill stages the KV
   of the running layer in borrowed slots (`TONA_KV_STAGE`).
+- **Inkling KV format:** the global visits keep K and V as int8 with one f32 scale per 32 values (`engine/models/kv_int8.h`,
+  18,432 bytes per position over 8 visits instead of 32,768 in F16, the same row on HIP, CUDA and Metal); the local rings
+  and the DSpark cache stay F16. `TONA_INKLING_KV=f16` selects F16. The format is part of the model fingerprint, so a
+  prompt-cache file of the other format is not read. `TONA_REF_KV8=1` makes the CPU oracle round the same way.
 - **Desktop on the same GPU:** at most 32 KB LDS per block (55 KB hung). `TONA_FREE_CUS` frees compute units: 4 CUs give a
   98% canary frame rate at decode -4.4%, prefill -6.0%.
 - **int8 rounding:** with and without speculation the output is equal in float, in int8 not always bit-identical.

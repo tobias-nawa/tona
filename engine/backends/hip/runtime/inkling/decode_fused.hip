@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "backends/hip/runtime/inkling/kernels.h"
+#include "backends/hip/runtime/inkling/kv8_write.h"
 #include "backends/hip/runtime/inkling/reduce_dev.h"
 
 namespace tona::gpu::inkling {
@@ -77,6 +78,11 @@ __device__ void qkvr_k(const QkvrFused& a, int h, int tid) {
                                   a.k_in[(int64_t)t * kv + c], c, t);
         const float f = a.qk_clip / fmaxf(sqrtf(block_sum(v * v)), a.qk_clip);
         const int64_t pos = base + t;
+        if (a.kv8_cache) {
+            uint8_t* row = a.kv8_cache + pos * tona::kv8::row_bytes(a.nkv, a.hd);
+            kv8_store_wave(v * f, {row, a.nkv, a.hd, h, false}, tid, true);
+            continue;
+        }
         const int64_t cell = a.ring ? pos % a.ring : pos;
         a.K_cache[cell * kv + c] = (_Float16)(v * f);
     }
@@ -94,6 +100,11 @@ __device__ void qkvr_v(const QkvrFused& a, int h, int tid) {
                                   a.v_in[(int64_t)t * kv + c], c, t);
         const float f = 1.0f / sqrtf(block_sum(v * v) / a.hd + a.rms_eps);
         const int64_t pos = base + t;
+        if (a.kv8_cache) {
+            uint8_t* row = a.kv8_cache + pos * tona::kv8::row_bytes(a.nkv, a.hd);
+            kv8_store_wave(v * f, {row, a.nkv, a.hd, h, true}, tid, true);
+            continue;
+        }
         const int64_t cell = a.ring ? pos % a.ring : pos;
         a.V_cache[cell * kv + c] = (_Float16)(v * f);
     }

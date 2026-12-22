@@ -159,10 +159,11 @@ void publish_loaded_config(ServerContext& ctx, const ModelSlot& c, const ModelSl
         ctx.config["warmup_stashed"] = c.gen->stashed();  // 0: the warm-up leaves nothing in the prompt cache
     }
     fprintf(stderr,
-            "loaded %s in %.1f s: context %lld (KV int8 %.2f GB in %s), VRAM %.2f GB, %d expert slots per layer, "
+            "loaded %s in %.1f s: context %lld (KV%s%s %.2f GB in %s), VRAM %.2f GB, %d expert slots per layer, "
             "%.1f GB pinned\n",
-            ctx.pool.identity_of(c).id.c_str(), load_s, (long long)have_ctx, info.kv_bytes / 1e9,
-            info.kv_host ? "RAM" : "VRAM", info.vram_bytes / 1e9, info.expert_slots, info.pinned_bytes / 1e9);
+            ctx.pool.identity_of(c).id.c_str(), load_s, (long long)have_ctx, info.kv_format.empty() ? "" : " ",
+            info.kv_format.c_str(), info.kv_bytes / 1e9, info.kv_host ? "RAM" : "VRAM", info.vram_bytes / 1e9,
+            info.expert_slots, info.pinned_bytes / 1e9);
 }
 
 // Loads the model, drafter, backend, generator and engine into slot c, then publishes the numbers for /status

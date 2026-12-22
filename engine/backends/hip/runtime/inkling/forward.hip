@@ -15,6 +15,7 @@
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "gguf/quant.h"
+#include "models/inkling/kv_format.h"
 
 namespace tona::gpu::inkling {
 
@@ -125,8 +126,10 @@ void Forward::alloc_slots(int64_t max_ctx) {
         s.hist_k = base, s.hist_v = base + hist * kv, s.hist_o = base + 2 * hist * kv, s.hist_f = s.hist_o + hist * d;
         const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
         const size_t cells = h_.is_local(il) ? h_.window + (size_t)chunk_ : (size_t)max_ctx;
-        s.K = reinterpret_cast<_Float16*>(alloc(cells * kv / 2));
-        s.V = reinterpret_cast<_Float16*>(alloc(cells * kv / 2));
+        const bool int8 = kv8_ && !h_.is_local(il);
+        s.K = int8 ? nullptr : reinterpret_cast<_Float16*>(alloc(cells * kv / 2));
+        s.V = int8 ? nullptr : reinterpret_cast<_Float16*>(alloc(cells * kv / 2));
+        s.K8 = int8 ? alloc_kv8(cells) : nullptr;
     }
 }
 
@@ -141,6 +144,7 @@ Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
       fast_(env::integer("TONA_INKLING_FAST", 1) != 0 && fast_moe_ready(h_, w_)),
       graph_on_(fast_ && env::integer("TONA_INKLING_GRAPH", 1) != 0) {
     try {
+        kv8_ = tona::inkling::kv_format_for(h_) == tona::inkling::KvFormat::Int8;
         qa_ = fast_ && quantize_q8_len_supported(h_.d) && env::integer("TONA_INKLING_QA", 1) != 0;
         fuse_ = fast_ ? (unsigned)env::integer("TONA_INKLING_FUSE", 185) : 0;
         alloc_buffers();

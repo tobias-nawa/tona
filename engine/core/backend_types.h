@@ -122,8 +122,9 @@ struct SnapLayout {
 struct Info {
     std::string name;  // e.g. "hip-gfx1200"
     size_t vram_bytes = 0, pinned_bytes = 0, kv_bytes = 0;
-    bool kv_host = false;  // KV in RAM instead of VRAM
-    int expert_slots = 0;  // experts per layer in fast memory
+    bool kv_host = false;        // KV in RAM instead of VRAM
+    int expert_slots = 0;        // experts per layer in fast memory
+    std::string kv_format = "";  // what the KV cache stores ("int8", "F16"); empty: the backend does not say
 };
 
 // Costs (ms) the server's width choice of speculative decoding weighs against the expected tokens: a pass of width 1 to

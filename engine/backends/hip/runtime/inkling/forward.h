@@ -95,10 +95,12 @@ private:
     using Ptr = const float*;
     struct Slot {
         float *hist_k, *hist_v, *hist_o, *hist_f;  // [taps-1][channels]
-        _Float16 *K, *V;                           // [ring or max_ctx][n_head_kv x head_dim]
+        _Float16 *K, *V;                           // [ring or max_ctx][n_head_kv x head_dim]; null for an int8 global
+        uint8_t* K8 = nullptr;                     // int8 cache of a global visit [max_ctx][kv8::row_bytes] (kv8_)
     };
 
     float* alloc(size_t floats);
+    uint8_t* alloc_kv8(size_t cells);  // the int8 cache of one global visit
     void release() noexcept;
     void alloc_buffers();
     void alloc_slots(int64_t max_ctx);
@@ -185,6 +187,12 @@ private:
     ihipStream_t* st_ = nullptr;  // the stream of every launch: the default one, the capture stream during a capture
     unsigned fuse_ = 0;
     bool fast_, graph_on_, decoding_ = false, verifying_ = false, warm_ = false;
+
+public:
+    bool kv_int8() const { return kv8_; }
+
+private:
+    bool kv8_ = false;  // the caches of the global visits are int8 (models/inkling/kv_format.h)
     bool share_x_ = false;
     const float* xh_src_ = nullptr;
     int xh_n_ = 0;
