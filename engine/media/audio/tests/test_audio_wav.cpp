@@ -330,7 +330,7 @@ void test_native_codec_fixtures(const std::filesystem::path& fixture_dir) {
 #else
     EXPECT(!r_m4a.ok() && r_m4a.error.kind == AudioErrorKind::UnsupportedFormat);
     EXPECT(r_m4a.error.code == "unsupported_audio_format");
-    EXPECT(!r_m4a.error.message.contains("ffmpeg"));
+    EXPECT(r_m4a.error.message.starts_with("AAC audio"));
 #endif
 }
 

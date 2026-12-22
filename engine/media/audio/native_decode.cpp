@@ -11,6 +11,7 @@
 #include <string>
 #include <utility>
 
+#include "media/audio/container_decode.h"
 #include "media/audio/opus_decode.h"
 
 namespace tona::audio {
@@ -104,10 +105,11 @@ AudioError make_unsupported_error(AudioContainer container) {
             "Unsupported audio format (" + label +
                 "). Built-in decoding supports WAV, MP3, FLAC, OGG Vorbis, OGG Opus, M4A, AAC, and MP4."};
 #else
-    return {AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
-            "Unsupported audio format (" + label +
-                "). Built-in decoding on Linux supports WAV, MP3, FLAC, OGG Vorbis, and OGG Opus. Convert this file "
-                "to WAV, MP3, FLAC, OGG Vorbis, or OGG Opus before transcribing."};
+    return {
+        AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
+        "Unsupported audio format (" + label +
+            "). Built-in decoding on Linux supports WAV, MP3, FLAC, OGG Vorbis, OGG Opus, AIFF, CAF, and ALAC in M4A. "
+            "Convert this file to one of them before transcribing."};
 #endif
 }
 
@@ -174,9 +176,18 @@ AudioResult<std::vector<float>> decode_native_audio(std::string_view bytes, cons
             return decode_opus_pcm16k(bytes, max_output_samples);
         case AudioContainer::Mp3:
             return decode_mp3_pcm16k(bytes, max_output_samples);
+        case AudioContainer::AiffCaf: {
+            // The in-process reader is the same on every platform; macOS and Windows keep their OS decoder for the
+            // codecs it does not read (for example u-law AIFF-C) and for any file it refuses.
+            AudioResult<std::vector<float>> own = decode_aiff_caf_pcm16k(bytes, max_output_samples);
+            if (own.ok() || own.error.kind != AudioErrorKind::UnsupportedFormat) return own;
+            return decode_platform_pcm16k(bytes, filename, container, max_output_samples);
+        }
         case AudioContainer::Mp4M4a:
+            // ALAC is read in-process everywhere (Media Foundation has no ALAC decoder); AAC goes to the platform.
+            if (mp4_holds_alac(bytes)) return decode_mp4_pcm16k(bytes, max_output_samples);
+            return decode_platform_pcm16k(bytes, filename, container, max_output_samples);
         case AudioContainer::AacAdts:
-        case AudioContainer::AiffCaf:
             return decode_platform_pcm16k(bytes, filename, container, max_output_samples);
         case AudioContainer::Wav:
             res.error = {AudioErrorKind::InvalidInput, "invalid_wav", "Input is not a valid RIFF/WAVE file"};

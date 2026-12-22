@@ -31,6 +31,10 @@ add_library(tona_audio
     ${CMAKE_CURRENT_LIST_DIR}/opus_decode.cpp
     ${PROJECT_SOURCE_DIR}/third_party/audio_codecs_impl.cpp
     ${CMAKE_CURRENT_LIST_DIR}/platform_decode.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/container_decode.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/aiff_caf_decode.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/alac_decode.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/mp4_demux.cpp
     ${CMAKE_CURRENT_LIST_DIR}/diarize_merge.cpp
     ${CMAKE_CURRENT_LIST_DIR}/format.cpp
     ${CMAKE_CURRENT_LIST_DIR}/service.cpp)
@@ -43,6 +47,8 @@ elseif(WIN32)
 endif()
 
 tona_unit_test(audio_wav SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_wav.cpp LIBS tona_audio
+               ARGS ${PROJECT_SOURCE_DIR}/testing/fuzz/seeds/audio)
+tona_unit_test(audio_containers SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_containers.cpp LIBS tona_audio
                ARGS ${PROJECT_SOURCE_DIR}/testing/fuzz/seeds/audio)
 tona_unit_test(audio_opus SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_opus.cpp LIBS tona_audio Opus::opus)
 tona_unit_test(audio_diarize SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_diarize.cpp LIBS tona_audio)

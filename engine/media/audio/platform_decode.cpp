@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "media/audio/container_decode.h"
 #include "media/audio/native_decode.h"
 
 #if defined(__APPLE__)
@@ -414,16 +415,11 @@ AudioResult<std::vector<float>> decode_platform_pcm16k(std::string_view bytes, c
 
 #else
 
-AudioResult<std::vector<float>> decode_platform_pcm16k(std::string_view /*bytes*/, const std::string& /*filename*/,
-                                                       AudioContainer container, size_t /*max_output_samples*/) {
-    // No MIT/BSD/Apache-2.0 AAC/M4A decoder exists on Linux without copyleft (FAAD2 GPL, FFmpeg LGPL/GPL) or
-    // non-free licenses (fdk-aac). Report supported built-in formats honestly.
-    AudioResult<std::vector<float>> res;
-    res.error = {AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
-                 std::string("Unsupported audio format (") + container_name(container) +
-                     "). Built-in decoding on Linux supports WAV, MP3, FLAC, OGG Vorbis, and OGG Opus. Convert this "
-                     "file to WAV, MP3, FLAC, OGG Vorbis, or OGG Opus before transcribing."};
-    return res;
+AudioResult<std::vector<float>> decode_platform_pcm16k(std::string_view bytes, const std::string& /*filename*/,
+                                                       AudioContainer container, size_t max_output_samples) {
+    // No permissively licensed AAC decoder with a clear patent position exists (docs/use/media-formats.md), so AAC
+    // is reported with a pointer to the converter the app uses. AIFF, CAF, and ALAC are read in-process.
+    return decode_container_pcm16k(bytes, container, max_output_samples);
 }
 
 #endif
