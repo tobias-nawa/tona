@@ -7,6 +7,8 @@ s).
 Rows and notes from before 2026-11-04 use the old names (`ie-*`, `IE_*`); since then the names are `tona-*` and `TONA_*`.
 Rows and linked measurement files from before 2026-12-11 refer to Bienenelfe 1.1 under its previous Aleph Alpha name (Kolibri 1.1).
 
+Needle rows (`bench/needle`) from before 2026-12-22 used another wording, one shared conversation per text and a 24-token answer limit; their hit rates are not comparable with runs of the changed test (#1637).
+
 Ornith and Bolt rows on Tona before the layered-prefill fix of 2026-11-20 (row "Why is Bolt not deterministic"): a
 prompt that the default plan prefilled layer by layer in several chunks (Ornith above about 6K tokens; Bolt only with
 more than about 120 expert slots free) ran with a wrong input norm. Prefill rates and A/B ratios of such runs hold (both

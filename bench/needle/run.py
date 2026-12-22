@@ -3,10 +3,12 @@
 # SPDX-License-Identifier: MIT
 """Greedy needle test in the chat format against a running server.
 
-One conversation per text: the first user message holds the document and the first question, every further question
-is a new turn (the server continues from the state it holds, so the document is computed once). Per text: the
-"single" needles one by one, then the "multi" needles in one answer. One JSONL line per needle; a finished text is
-skipped on a second call, so a run can be resumed.
+Every question is its own request against the same document: [document message, assistant acknowledgement, question].
+Earlier questions and answers are not in the history, so a refusal or a cut answer cannot spoil the next question
+(#1637). The server writes a checkpoint at the start of the last message, so the document prefix comes from the prompt
+cache and a question costs a few dozen prompt tokens. Per text: the "single" needles one by one, then the "multi"
+needles in one block answer. One JSONL line per needle with its outcome (outcome.py), plus one line per block with the
+full answer and reasoning; a finished text is skipped on a second call, so a run can be resumed.
 
     run.py --url http://127.0.0.1:8096 --pool corp/code.txt --length 131072 --texts 0,1,2,3 --label off --out out/
 """
@@ -14,15 +16,31 @@ skipped on a second call, so a run can be resumed.
 import argparse
 import json
 import random
-import re
 import sys
 import time
 import urllib.error
 import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import haystack
+import outcome
+
+# A model that thinks first spends 100 to 1,000 tokens before the number (Inkling 2 Mini: about 500, one in 80 above
+# 1,536) and up to 6,000 on a block of 20. 24 tokens cut every such answer (#1637).
+MAX_SINGLE = 4096
+MAX_BLOCK = 12000
+ACK = "Understood. Ask your question about the file."
+
+
+@dataclass
+class Reply:
+    content: str
+    reasoning: str
+    finish: str | None
+    completion_tokens: int | None
+    timings: dict
 
 
 def post(url: str, path: str, body: dict) -> dict:
@@ -48,56 +66,62 @@ def model_name(url: str) -> str:
     return _MODEL[url]
 
 
-def chat(url: str, messages: list[dict], max_tokens: int) -> tuple[str, dict, float]:
-    body = {
-        "model": model_name(url),
-        "messages": messages,
-        "max_tokens": max_tokens,
-        "temperature": 0,
-        "chat_template_kwargs": {"enable_thinking": False},
-    }
+def chat(url: str, messages: list[dict], max_tokens: int, thinking: str) -> Reply:
+    body = {"model": model_name(url), "messages": messages, "max_tokens": max_tokens, "temperature": 0}
+    if thinking != "auto":  # auto: leave the switch to the model's template
+        body["chat_template_kwargs"] = {"enable_thinking": thinking == "on"}
     t0 = time.time()
     resp = post(url, "/v1/chat/completions", body)
-    return resp["choices"][0]["message"]["content"], resp["timings"], time.time() - t0
+    choice = resp["choices"][0]
+    msg = choice["message"]
+    timings = {**resp.get("timings", {}), "wall_s": time.time() - t0}
+    reasoning = msg.get("reasoning_content") or msg.get("reasoning") or ""
+    done = (resp.get("usage") or {}).get("completion_tokens", timings.get("predicted_n"))
+    return Reply(msg.get("content") or "", reasoning, choice.get("finish_reason"), done, timings)
 
 
-def count_tokens(url: str, text: str) -> int:
-    body = {"model": model_name(url), "max_tokens": 1, "messages": [{"role": "user", "content": text}]}
+def count_tokens(url: str, messages: list[dict]) -> int:
+    body = {"model": model_name(url), "max_tokens": 1, "messages": messages}
     return post(url, "/v1/messages/count_tokens", body)["input_tokens"]
 
 
-def first_message(doc: str, question: str) -> str:
-    return f"Here is a long source file.\n\n```\n{doc}\n```\n\n{question}"
+def document_message(doc: str) -> str:
+    return f"Here is a long source file.\n\n```\n{doc}\n```"
+
+
+def conversation(doc: str, question: str) -> list[dict]:
+    """The document in a message of its own: the last message is the question, so the prefix is shared."""
+    return [
+        {"role": "user", "content": document_message(doc)},
+        {"role": "assistant", "content": ACK},
+        {"role": "user", "content": question},
+    ]
 
 
 def fit_document(url: str, units: list[str], seed: int, target: int, needles: list) -> str:
-    """Document whose first message (with the longest question) is within 0.3 % of `target` tokens."""
+    """Document whose first request (with the longest question) is within 0.3 % of `target` tokens."""
     probe = "".join(units[:200])[:400_000]
-    ratio = len(probe) / count_tokens(url, probe)  # characters per token
+    ratio = len(probe) / count_tokens(url, [{"role": "user", "content": probe}])  # characters per token
     chars = int(target * ratio)
     question = haystack.multi_question(needles, seed)
     for _ in range(6):
         doc = haystack.build_document(units, seed, chars, needles)
-        n = count_tokens(url, first_message(doc, question))
+        n = count_tokens(url, conversation(doc, question))
         if abs(n - target) <= target * 0.003:
             return doc
         chars = int(chars * target / n)
     return doc
 
 
-def ask(url: str, history: list[dict], question: str, doc: str | None, max_tokens: int) -> tuple[str, dict]:
-    content = first_message(doc, question) if doc is not None else question
-    messages = [*history, {"role": "user", "content": content}]
-    answer, timings, wall = chat(url, messages, max_tokens)
-    history += [messages[-1], {"role": "assistant", "content": answer}]
-    timings["wall_s"] = wall
-    return answer, timings
-
-
-def record(meta: dict, n: haystack.Needle, hit: bool, answer: str, t: dict) -> dict:
-    keep = {k: t.get(k) for k in ("prompt_n", "cache_n", "prompt_ms", "predicted_n", "predicted_per_second", "wall_s")}
+def record(meta: dict, n: haystack.Needle, result: str, extra: dict) -> dict:
     fields = {"needle": n.name, "mode": n.mode, "bin": n.bin, "frac": round(n.frac, 4), "code": n.code}
-    return {**meta, **fields, "hit": hit, "answer": answer.strip()[:400], **keep}
+    return {**meta, **fields, "outcome": result, "hit": result == "correct", **extra}
+
+
+def timing_fields(rep: Reply) -> dict:
+    t = rep.timings
+    keep = {k: t.get(k) for k in ("prompt_n", "cache_n", "prompt_ms", "predicted_n", "predicted_per_second", "wall_s")}
+    return {**keep, "completion_tokens": rep.completion_tokens, "finish_reason": rep.finish}
 
 
 def run_text(args: argparse.Namespace, units: list[str], idx: int, out) -> None:
@@ -106,45 +130,59 @@ def run_text(args: argparse.Namespace, units: list[str], idx: int, out) -> None:
     meta = {"label": args.label, "length": args.length, "text": idx, "hard": args.hard}
     singles = [n for n in needles if n.mode == "single"]
     random.Random(f"order-{idx}").shuffle(singles)
-    history: list[dict] = []
     first_prompt = None
+    asked = 0
     for n in singles:
-        answer, t = ask(args.url, history, haystack.single_question(n), doc if not history else None, 24)
-        first_prompt = first_prompt or (t["prompt_n"] + t["cache_n"])
-        hit = n.code in re.findall(r"\d+", answer)
-        out.write(json.dumps(record(meta, n, hit, answer, t)) + "\n")
+        rep = chat(args.url, conversation(doc, haystack.single_question(n)), args.max_single, args.thinking)
+        first_prompt = first_prompt or (rep.timings["prompt_n"] + rep.timings["cache_n"])
+        result = outcome.classify_single(rep.content, rep.finish, n.code)
+        extra = {"answer": rep.content.strip()[:4000], "reasoning": rep.reasoning, **timing_fields(rep)}
+        out.write(json.dumps(record(meta, n, result, extra)) + "\n")
         out.flush()
-        check_reuse(args, t, first_prompt, len(history))
+        check_reuse(args, rep.timings, first_prompt, asked)
+        asked += 1
     multi = [n for n in needles if n.mode == "multi"]
-    answer, t = ask(args.url, history, haystack.multi_question(multi, idx), None, 700)
-    found = haystack.parse_multi(answer)
-    for n in multi:
-        out.write(json.dumps(record(meta, n, found.get(n.name) == n.code, answer, t)) + "\n")
+    rep = chat(args.url, conversation(doc, haystack.multi_question(multi, idx)), args.max_block, args.thinking)
+    check_reuse(args, rep.timings, first_prompt, asked)
+    block = {**meta, "block": True, "answer": rep.content.strip(), "reasoning": rep.reasoning, **timing_fields(rep)}
+    out.write(json.dumps(block) + "\n")
+    for n, result in outcome.classify_block(rep.content, rep.finish, multi).items():
+        by_name = next(m for m in multi if m.name == n)
+        extra = {"finish_reason": rep.finish, "completion_tokens": rep.completion_tokens}
+        out.write(json.dumps(record(meta, by_name, result, extra)) + "\n")
     out.write(json.dumps({**meta, "done": True, "prompt_tokens": first_prompt}) + "\n")
     out.flush()
 
 
-def check_reuse(args: argparse.Namespace, t: dict, first_prompt: int, history_len: int) -> None:
-    """From the second turn on the document must come from the cache; otherwise every question costs a prefill."""
-    if history_len < 4 or t["prompt_n"] <= 0.1 * first_prompt:
+def check_reuse(args: argparse.Namespace, t: dict, first_prompt: int, asked: int) -> None:
+    """From the second request on the document must come from the cache; otherwise every question costs a prefill."""
+    if asked < 1 or t["prompt_n"] <= 0.1 * first_prompt:
         return
-    msg = f"turn {history_len // 2 + 1} computed {t['prompt_n']} of {first_prompt} tokens: no prefix reuse"
+    msg = f"request {asked + 1} computed {t['prompt_n']} of {first_prompt} tokens: no prefix reuse"
     if args.require_cache:
         raise SystemExit("ERROR: " + msg)
     print("WARNING: " + msg, file=sys.stderr, flush=True)
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--url", default="http://127.0.0.1:8096")
     ap.add_argument("--pool", required=True, help="text with '// ===== path =====' file headers (corpus.py)")
-    ap.add_argument("--length", type=int, required=True, help="tokens of the first message")
+    ap.add_argument("--length", type=int, required=True, help="tokens of the first request")
     ap.add_argument("--texts", default="0,1,2", help="seeds of the texts, comma separated")
     ap.add_argument("--label", required=True, help="name of the variant (file name and column in the report)")
     ap.add_argument("--out", required=True, type=Path)
-    ap.add_argument("--hard", action="store_true", help="decoys: old revisions and a lookalike vault per needle")
-    ap.add_argument("--require-cache", action="store_true", help="abort when a later turn recomputes the document")
-    args = ap.parse_args()
+    ap.add_argument("--hard", action="store_true", help="decoys: old revisions and a lookalike shelf per needle")
+    ap.add_argument("--require-cache", action="store_true", help="abort when a later request recomputes the document")
+    ap.add_argument("--max-single", type=int, default=MAX_SINGLE, help="token limit of a single answer")
+    ap.add_argument("--max-block", type=int, default=MAX_BLOCK, help="token limit of the block answer (20 needles)")
+    ap.add_argument(
+        "--thinking",
+        choices=["off", "on", "auto"],
+        default="off",
+        help="enable_thinking of the template; auto sends nothing (a model that thinks anyway needs the limits above)",
+    )
+    args = ap.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     units = haystack.split_pool(Path(args.pool).read_text())
     for idx in [int(x) for x in args.texts.split(",")]:

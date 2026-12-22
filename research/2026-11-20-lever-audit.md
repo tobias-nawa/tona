@@ -338,3 +338,5 @@ From `research/papers.md`, section 2026-11-20 (arXiv 2026-11-16 to 17 complete, 
 | G-MTP 2611.25813 | Ornith 2.1 and Coder, MTP head | clustered vocabulary projection to compare with the rank-128 scorer |
 | SGLang #51531, vLLM #68337 | GDN state precision | argues against a 16-bit DeltaNet state; supports leaving the STEPQuant row closed |
 | DTS 2611.25938 | Ornith 2.2, long prefill attention | training-free block-sparse prefill, NC; Llama-3.1-8B only |
+
+> Note (#1637): `bench/needle` was changed after this was measured (neutral wording, one independent request per question, larger token limits, outcomes counted apart). Needle hit rates in this file are not comparable with runs of the changed test; the numbers above are unchanged.
