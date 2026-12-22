@@ -51,6 +51,8 @@ void footer(const Ctx& c) {
     if (!c.as_json) *c.io.out << "Open it in the app: " << kAppCommand << "\n";
 }
 
+bool ok(const MemoryAnswer& a) { return a.reached && a.status >= 200 && a.status < 300; }
+
 MemoryAnswer call(const Ctx& c, const std::string& method, const std::string& suffix, const json& body = json()) {
     return memory_call(c.env.port, c.api_key, method, "/tona/v1/memory/" + suffix, body);
 }
@@ -65,7 +67,7 @@ int failed(const Ctx& c, const MemoryAnswer& a) {
 
 int cmd_list(const Ctx& c) {
     const MemoryAnswer a = call(c, "GET", c.key);
-    if (!a.reached || a.status != 200) return failed(c, a);
+    if (!ok(a)) return failed(c, a);
     if (c.as_json) return *c.io.out << a.body.dump(2) << "\n", kExitOk;
     const json& p = a.body;
     *c.io.out << p.value("name", "") << "  " << p.value("path", "") << "\n"
@@ -83,7 +85,7 @@ int cmd_enable(const Ctx& c, bool enabled, bool all) {
     // The folder's name and path go with the switch, so the app lists the project by its folder
     const MemoryAnswer a = all ? call(c, "PUT", "default", {{"enabled", enabled}})
                                : call(c, "PUT", c.key, {{"enabled", enabled}, {"name", c.name}, {"path", c.path}});
-    if (!a.reached || a.status != 200) return failed(c, a);
+    if (!ok(a)) return failed(c, a);
     if (c.as_json) return *c.io.out << a.body.dump(2) << "\n", kExitOk;
     *c.io.out << "project memory " << (enabled ? "on" : "off") << (all ? " for every project\n" : " for this project\n");
     footer(c);
@@ -93,7 +95,7 @@ int cmd_enable(const Ctx& c, bool enabled, bool all) {
 int cmd_add(const Ctx& c, const std::vector<std::string>& args) {
     if (args.size() < 3) return usage_error(*c.io.err, "memory", "add rule|decision|fact|dead_end <text>");
     const MemoryAnswer a = call(c, "POST", c.key + "/entries", {{"kind", args[1]}, {"text", joined(args, 2)}});
-    if (!a.reached || a.status != 200) return failed(c, a);
+    if (!ok(a)) return failed(c, a);
     if (c.as_json) return *c.io.out << a.body.dump(2) << "\n", kExitOk;
     *c.io.out << "saved as " << a.body.value("id", "") << "\n";
     footer(c);
@@ -102,7 +104,7 @@ int cmd_add(const Ctx& c, const std::vector<std::string>& args) {
 
 int cmd_entry(const Ctx& c, const std::string& method, const std::string& id, const json& body, const char* done) {
     const MemoryAnswer a = call(c, method, c.key + "/entries/" + id, body);
-    if (!a.reached || a.status != 200) return failed(c, a);
+    if (!ok(a)) return failed(c, a);
     if (c.as_json) return *c.io.out << a.body.dump(2) << "\n", kExitOk;
     *c.io.out << done << " " << id << "\n";
     footer(c);
@@ -112,7 +114,7 @@ int cmd_entry(const Ctx& c, const std::string& method, const std::string& id, co
 int cmd_delete(const Ctx& c, std::vector<std::string>& args) {
     if (take_flag(args, "--project")) {
         const MemoryAnswer a = call(c, "DELETE", c.key);
-        if (!a.reached || a.status != 200) return failed(c, a);
+        if (!ok(a)) return failed(c, a);
         if (!c.as_json) *c.io.out << "removed the memory of this project\n";
         footer(c);
         return kExitOk;
@@ -126,7 +128,7 @@ int cmd_adopt(const Ctx& c, const std::vector<std::string>& args) {
     if (args.size() != 2) return usage_error(*c.io.err, "memory", "adopt <old folder>");
     const std::string from = base::project_identity(fs::path(args[1])).key;
     const MemoryAnswer a = call(c, "POST", c.key + "/adopt", {{"from", from}});
-    if (!a.reached || a.status != 200) return failed(c, a);
+    if (!ok(a)) return failed(c, a);
     if (!c.as_json) *c.io.out << "took over the entries of " << args[1] << "\n";
     footer(c);
     return kExitOk;

@@ -382,7 +382,11 @@ StoreResult MemoryStore::adopt(uint64_t tenant, const std::string& to, const std
     MemoryProject work = *dst;
     const MemoryProject old = *src;
     std::map<std::string, std::string> renamed;
+    std::set<std::string> have;  // an entry that exists in both projects is kept once
+    for (const auto& e : work.entries)
+        if (e.status == MemoryStatus::Active) have.insert(lower_squeezed(e.text));
     for (const auto& e : old.entries) {
+        if (e.status == MemoryStatus::Active && !have.insert(lower_squeezed(e.text)).second) continue;
         MemoryEntry n = e;
         n.id = "M" + std::to_string(work.next_id++);
         renamed[e.id] = n.id;

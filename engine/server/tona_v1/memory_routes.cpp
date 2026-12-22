@@ -99,9 +99,22 @@ int status_of(context::StoreResult r) {
     }
 }
 
-void answer(httplib::Response& res, context::StoreResult r, const json& ok_body = {{"ok", true}}) {
-    if (r == context::StoreResult::Ok) return reply(res, 200, ok_body);
+void refuse(httplib::Response& res, context::StoreResult r) {
     fail(res, status_of(r), r == context::StoreResult::NotFound ? "not_found" : "refused", context::store_result_reason(r));
+}
+
+// 200 with the changed project, as GET /tona/v1/memory/{key} answers it
+void answer_project(const Call& c, const std::string& key, context::StoreResult r) {
+    if (r != context::StoreResult::Ok) return refuse(c.res, r);
+    const auto p = c.memory->store().get(c.tenant, key);
+    if (!p) return fail(c.res, 404, "not_found");
+    reply(c.res, 200, project_json(*p, p->enabled));
+}
+
+// 204 with no body
+void answer_empty(httplib::Response& res, context::StoreResult r) {
+    if (r != context::StoreResult::Ok) return refuse(res, r);
+    res.status = 204;
 }
 
 void list_projects(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
@@ -125,8 +138,9 @@ void put_default(ServerContext& ctx, const httplib::Request& req, httplib::Respo
     json body;
     if (!open_call(ctx, req, res, c) || !read_body(req, res, body)) return;
     if (!body.contains("enabled") || !body["enabled"].is_boolean()) return fail(res, 400, "bad_request");
-    answer(res, c.memory->store().set_default(c.tenant, body["enabled"].get<bool>()),
-           {{"default_enabled", body["enabled"]}});
+    const context::StoreResult r = c.memory->store().set_default(c.tenant, body["enabled"].get<bool>());
+    if (r != context::StoreResult::Ok) return refuse(res, r);
+    reply(res, 200, {{"default_enabled", c.memory->store().default_enabled(c.tenant)}});
 }
 
 void get_project(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
@@ -154,14 +168,19 @@ void put_project(ServerContext& ctx, const httplib::Request& req, httplib::Respo
         label.path = context::clean_label(body["path"].get<std::string>(), context::kMemoryMaxPath);
     if (body.contains("name") && body["name"].is_string())
         label.name = context::clean_label(body["name"].get<std::string>(), context::kMemoryMaxName);
-    answer(res, c.memory->store().set_enabled(c.tenant, key, body["enabled"].get<bool>(), label),
-           {{"key", key}, {"enabled", body["enabled"]}});
+    const context::StoreResult r = c.memory->store().set_enabled(c.tenant, key, body["enabled"].get<bool>(), label);
+    if (r != context::StoreResult::Ok) return refuse(res, r);
+    // Off and never written: nothing on disk, so the answer is built from what the server knows
+    if (const auto p = c.memory->store().get(c.tenant, key)) return reply(res, 200, project_json(*p, p->enabled));
+    context::MemoryProject empty;
+    empty.key = key, empty.name = label.name, empty.path = label.path;
+    reply(res, 200, project_json(empty, c.memory->store().effective_enabled(c.tenant, key)));
 }
 
 void delete_project(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
     Call c{ctx, req, res};
     if (!open_call(ctx, req, res, c)) return;
-    answer(res, c.memory->store().erase_project(c.tenant, req.matches[1]));
+    answer_empty(res, c.memory->store().erase_project(c.tenant, req.matches[1]));
 }
 
 void post_entry(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
@@ -176,7 +195,11 @@ void post_entry(ServerContext& ctx, const httplib::Request& req, httplib::Respon
     e.by_hand = true;
     std::string id;
     const context::StoreResult r = c.memory->store().add(c.tenant, req.matches[1], e, &id);
-    answer(res, r, {{"id", id}});
+    if (r != context::StoreResult::Ok) return refuse(res, r);
+    const auto p = c.memory->store().get(c.tenant, req.matches[1]);
+    for (const auto& entry : p ? p->entries : std::vector<context::MemoryEntry>{})
+        if (entry.id == id) return reply(res, 201, entry_json(entry));
+    fail(res, 500, "internal");
 }
 
 void patch_entry(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
@@ -185,16 +208,17 @@ void patch_entry(ServerContext& ctx, const httplib::Request& req, httplib::Respo
     if (!open_call(ctx, req, res, c) || !read_body(req, res, body)) return;
     const std::string key = req.matches[1], id = req.matches[2];
     if (body.contains("text") && body["text"].is_string())
-        return answer(res, c.memory->store().edit(c.tenant, key, id, body["text"].get<std::string>()));
+        return answer_project(c, key, c.memory->store().edit(c.tenant, key, id, body["text"].get<std::string>()));
     if (body.contains("strength") && body["strength"] == "sure")
-        return answer(res, c.memory->store().make_sure(c.tenant, key, id));
+        return answer_project(c, key, c.memory->store().make_sure(c.tenant, key, id));
     fail(res, 400, "bad_request");
 }
 
 void delete_entry(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
     Call c{ctx, req, res};
     if (!open_call(ctx, req, res, c)) return;
-    answer(res, c.memory->store().erase(c.tenant, req.matches[1], req.matches[2]));
+    const std::string key = req.matches[1];
+    answer_project(c, key, c.memory->store().erase(c.tenant, key, req.matches[2]));
 }
 
 void post_preview(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
@@ -225,7 +249,8 @@ void post_adopt(ServerContext& ctx, const httplib::Request& req, httplib::Respon
         std::error_code ec;
         return !path.empty() && std::filesystem::exists(std::filesystem::path(path), ec);
     };
-    answer(res, c.memory->store().adopt(c.tenant, req.matches[1], body["from"].get<std::string>(), exists));
+    const std::string key = req.matches[1];
+    answer_project(c, key, c.memory->store().adopt(c.tenant, key, body["from"].get<std::string>(), exists));
 }
 
 }  // namespace
