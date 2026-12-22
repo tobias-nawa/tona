@@ -91,8 +91,64 @@ Reason in git history: `ee45c282` set the default to 0 on Windows because `hipMe
 - `ctest -L unit` (256 tests; tree = `main` at `42479e27` plus the two counters of this change; single-arch `gfx1101`, `ninja -k 0 all`): 237 passed, 19 did not. Not run (18): `client_app_cli` and `client_save` do not compile (`test_client_app_cli.cpp:29` and `test_client_save.cpp:59` stop on `-Werror,-Wunused-function`: `touch_file`, `put_model_file`); `tona-hip-expert-check` does not compile (`tona_expert_check.hip:133` uses `setenv`, which Windows does not have); the executables of `cpu_experts`, `cpu_experts_avx2`, `gemm_dot`, `exp`, `audio_ops`, `parakeet_mini`, `cohere_mini`, `nemotron_diar_mini` and `audio_gguf_validation` fail to link (only the `test_exp` link error was read: undefined `__cpu_model` and `__cpu_indicator_init` from `gemm_dot_avx512.cpp`, compiler-rt builtins missing in this hand-made configuration); the causes for `mineru_load`, `mineru_oracle`, `backend_registry`, `audio_service`, `routes_audio`, `routes_ocr`, `ocr_real_pages` and `tona_v1` were not read. Failed (1): `client_update_notice` (6 expectations on the error text, `test_client_update_notice.cpp:148`). None of these touch the files of this change; they are open for a separate issue. All GPU unit tests that were built passed.
 - Inkling 2 Mini IQ3_S (`tona-server --ctx 140000`, no drafter, 12.7 GiB card, nothing else on the GPU): `inkling offload: core 128/128, outer 74/128 experts/layer in VRAM (8.54 GB total), 1.88 GB in host RAM`; planned context 77796 of 140000 requested (KV int8 2.55 GB in VRAM, VRAM 12.25 GB, 100 expert slots per layer, 1.9 GB pinned); loaded in 7.0 s; one request of 29 prompt tokens (0.7 s) and 200 tokens decoded at 25.5 and 25.6 tok/s (decode, one sequence, no drafter). The answers are plain code text.
 
+## Drop record: two transfers that need no second submission
+
+The probe shows that nothing of the process starts while a kernel runs, which rules out every copy with a submission of its own. Two paths without one were weighed and not built.
+
+- **A, the running kernel copies.** A few workgroups of the persistent kernel read the experts of layer l + 1 from pinned host memory and write them into the slots, driven by the mailbox. The mechanism exists: `op_expert_copy` (`kernels/ops/mega_op_wait.h`) copies `n_miss` experts from the pinned refill buffer into slots, and the planner already lets the kernel read pinned experts in place (`P.gd`, "read by the GPU over PCIe" in the bench line). A would use the first with the pinned experts as the source.
+- **B, the CPU writes into graphics memory** through a large BAR, with store order and a flush before the slot is published. It needs a host pointer to device memory, which neither the allocation flags used here nor the HIP calls of this runtime are known to give on Windows (not tried, see the probe below).
+
+Upper bound, from the runs above (decode, `TONA_PREFETCH=8` against off):
+
+| Repeat | Misses per token, off | Misses per token, prefetch on | Removed | Upper bound |
+|---|---|---|---|---|
+| 0 (cold) | 44.6 (5713 of 128 tokens) | 9.2 (1182) | 35.4 (79%) | about 1.2 ms of 35.9 ms per token, 3.4% |
+| 1 (steady) | 3.7 (468) | 3.4 (440) | 0.3 | about 0.01 ms, 0.04% |
+
+- Measured: the miss counts (the hits and misses of the `generated ids hash` lines), the token times, the prefetch of 15037 experts in the whole run (`TONA_PREFETCH_STATS`).
+- Estimated: 46 us saved per removed miss (average of the planner's CPU and GPU-direct prices minus 12 us for a hit; the CPU part overlaps with GPU work, so the real gain is lower) and 3.4 MB per expert (71 MB read over PCIe per token divided by 20.8 experts, from the bench line). With these, a prefetch of about 59 experts per token moves about 200 MB per token against about 55 MB for the GPU-direct reads it replaces: about three times the PCIe traffic, which competes with the reads of the running layer.
+- On Linux the same prefetch gains 2.5% on the Coder (with `TONA_FILL=2` in both arms) ([2026-10-24-misses.md](2026-10-24-misses.md), 64.6 against 63.0 tok/s).
+- Drop reason: nothing in steady decode, below 3.4% in cold decode before the added PCIe traffic; A and B share this bound.
+- Look again if a driver or card lets a copy overlap a running kernel (run the probe below), or if a model has many misses in steady decode.
+
+Probe, to rebuild it: a HIP program that starts a kernel which spins on `wall_clock64()` for a fixed count of ticks (and stops earlier when a host flag asks it to; 100 ticks of milliseconds is about 200 ms of wall time on the V710), waits through a host-coherent flag until the kernel has started, then submits the copy (a `hipMemcpyAsync` of 2 MiB from `hipHostMalloc` mapped memory on a second non-blocking stream, or a 16-block copy kernel) and records with `hipEventQuery` when the copy completes against when the kernel ends. Variants: one block, half and full grid; null or non-blocking stream for the spin kernel; the environment variables of the table. For A, the same kernel with workgroups 1.. waiting for a host flag and then copying a pinned buffer to device memory with a release fence and a system-scope counter, checked byte for byte afterwards. For B, print `isLargeBar` and the managed-memory attributes of `hipDeviceProp_t`, allocate with `hipMalloc` and `hipExtMallocWithFlags` (fine-grained, uncached, contiguous), read `hipPointerGetAttributes().hostPointer`, and write through it only inside `__try`. Neither A nor B was run.
+
 ## Decision
 
 Keep the expert prefetch off on Windows HIP (the default of #1315). It cannot overlap with the polling kernel on the Radeon PRO V710 under driver 32.0.31019.6049, and with the yield shortened it still loses 70% of the decode. The comment in `setup_cpu_mode()` names the measured cause. `TONA_PREFETCH` stays as an override. Other Windows GPUs (RX 7700/7800 XT, RX 9060 XT, RX 9070, native instead of virtual functions) were not measured; the probe can be run on them to see whether a copy overlaps there (the same spin-kernel and copy test, no engine needed).
 
 Linux code paths are unchanged apart from two counters in `prefetch_settle()` that are read only with `TONA_PREFETCH_STATS`.
+
+## Tick rate of wall_clock64 and the watchdog margin
+
+Every time limit of the kernels is a count of `wall_clock64` ticks computed from `hipDeviceAttributeWallClockRate`. The probe spin of 100 reported ms took about 200 ms on the V710 (one run each of two probes), so the device clock may tick at half the reported rate there. Each limit then lasts twice as long in wall time:
+
+| Limit | Code | Reported | At half rate |
+|---|---|---|---|
+| Pass budget plus grace | `mega_kernel.h` `init_ctx`, `wait_clock.h` (`kDeadlineGraceMs`) | 1,500 + 300 ms | 3.0 + 0.6 s, after the 2 s reset of the driver |
+| Kernel timeout (`TONA_MEGA_TIMEOUT_MS`, default 1000) | `mega_launch.cpp` `scalars_for` | 1 s | 2 s |
+| Wait for the host (`HOST_WAIT_MS`), yield, 50 ms margin before the deadline | `mega_op_wait.h` | 1 s, 100 ms, 50 ms | 2 s, 200 ms, 100 ms |
+| Matvec chain timeout (`CHAIN_TIMEOUT_MS`) | `matvec.hip`, `matvec_barrier.h` | 100 ms | 200 ms |
+| Barrier gap histogram, `us_ticks`, eviction credit (Linux only) | `wait_clock.h`, `matvec_barrier.h` | exact | gaps and credit read at half |
+| Clock hold chunk | `clock_hold.cpp` | 250 ms | 500 ms, still under the limit |
+| Printed times (`mega_abort.cpp`, `mega_serve.cpp`, `mega_mtp.cpp`, profiler) | `1e3 / wall_khz_` | exact | half of the real time |
+
+Speeds in tok/s are timed by the host and do not change. Fix: `platform/wall_clock_rate.cpp` runs a short kernel once per process (three runs of 20 reported ms, bounded to 400 ms of host time, median), compares its ticks with the host's steady clock, and uses the measured rate when it differs by more than 5% and lies within a factor of 5 of the reported one; it prints one line when it does. `choose_wall_khz` holds the rule and has a unit test (`wall_clock_rate`). Mega, the matvec chain and the clock hold use it.
+
+## Plan for a Windows AMD session (V710, gfx1101)
+
+Measured so far on this card: one model with speed runs (Ornith Q4_K_M, 511-token prompt, context 2048, no drafter), one Inkling 2 Mini request, the unit tests. Rule for every item: baseline first on the same code, three runs with spread, same ids hash where `TONA_DETERMINISTIC=1`, prefill and decode named apart, no build or download during a timed run, `quiet_check` before and after. Keep a gain that holds in 3 runs (also small ones); otherwise write a drop record. "Native" marks what also says something about a native RDNA4 card; "V710" marks what only concerns this virtual one.
+
+| # | Item | Minutes | How | Pass or drop | Says something about |
+|---|---|---|---|---|---|
+| 1 | Tick rate and watchdog margin | 15 | Start a server with the new code on Ornith and read the `wall clock:` line; forced abort with the existing test switches (`TONA_TEST_FREEZE_MS`, `TONA_TEST_FREEZE_ALL`, `TONA_TEST_FREEZE_GEN`) and a pass budget below the driver limit | Measured rate within 5% of 2x or of 1x; the clean abort comes before the driver reset | V710 (native: confirms the rate rule) |
+| 2 | Baselines of the five models with their default drafters (Ornith, Inkling 2 Mini, Qwen4, Bienenelfe, Bolt) | 60 | `scripts/ab.py` short prompt; 16K and 64K where the context fits the card; decode, prefill separately | Table of tok/s with spread; ids hash identical across runs | both |
+| 3 | Yield length alone | 20 | `TONA_MEGA_YIELD_MS` 50, 100 (default), 200, 400 with prefetch off, on Ornith and Inkling | Keep a value that is faster in 3 runs without a desktop stall | V710 (WDDM yield) |
+| 4 | Loop unroll in `matvec_wide.h:71` | 20 | The `#pragma unroll 2` is off on `_WIN32` and on `TONA_HIP_RDNA3`; the commit that added the `_WIN32` test (`ee45c282`) gives no reason. Build with the test removed for `_WIN32` only, compare decode and prefill | Keep if faster in 3 runs and tokens identical, else record why it stays off | native RDNA3, V710 |
+| 5 | Memory with KV VMM off, long prompts | 20 | 64K prompt on each model, VRAM from the server log, context planned | Context and speed per model against the 12.7 GiB card | V710 |
+| 6 | CPU expert threads on this CPU | 20 | Thread count of the CPU expert pool (the planner value against 2 smaller and 1 larger; the switch is found in `engine/cpu/team_pool.cpp` before the run) on Inkling | A value that is faster in 3 runs | V710 host CPU |
+| 7 | Launch and flush cost per pass | 15 | Per-pass time from the stats at short outputs against the pass count; `hipStreamQuery(nullptr)` flush on and off (`mega_launch.cpp`) | Gain in 3 runs | V710 (WDDM) |
+| 8 | Real agent session against the server | 25 | Replay of recorded requests; delete the bodies (private paths) from the VM afterwards | No abort, no stall, stable speed over the session | both |
+| 9 | Newer driver and HIP runtime, only with 45 minutes left | 45 | Record the old versions and the way back first; repeat the copy probe and `TONA_KV_VMM=1` | Copy overlaps or KV VMM loads: look at prefetch and VMM again | V710 and driver |
+
+Order by value per minute: 1, 2, 3, 5, 4, 6, 7, 8, 9. Downloads start first and no timed run overlaps them.

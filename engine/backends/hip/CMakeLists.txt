@@ -59,7 +59,7 @@ set(TONA_GPU_CPP_SOURCES
     runtime/mega_serve.cpp runtime/mega_tap.cpp
     runtime/evict_counter.cpp runtime/mega_abort.cpp
     models/qwen4exp/mega_mtp.cpp runtime/mega_state.cpp
-    platform/guarded_copy.cpp platform/clock_hold.cpp
+    platform/guarded_copy.cpp platform/clock_hold.cpp platform/wall_clock_rate.cpp
     register.cpp platform/device_probe.cpp
     models/nemotron_h/state.cpp models/nemotron_h/moe_prefill.cpp models/nemotron_h/moe.cpp
     models/nemotron_h/program.cpp models/nemotron_h/blocks.cpp models/nemotron_h/buffers.cpp

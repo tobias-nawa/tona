@@ -11,6 +11,7 @@
 
 #include "backends/hip/kernels/matvec/matvec.h"
 #include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/platform/wall_clock_rate.h"
 #include "base/env.h"
 
 namespace tona::gpu {
@@ -266,8 +267,8 @@ MatvecChain::MatvecChain(const std::vector<MatvecTask>& tasks, const std::vector
     upload(&d_tasks_, dev.data(), dev.size() * sizeof(DevTask));
     upload(&d_phase_start_, phase_start.data(), phase_start.size() * sizeof(int));
     max_blocks_ = resident_blocks();
-    if (hipDeviceGetAttribute(&wall_khz_, hipDeviceAttributeWallClockRate, 0) != hipSuccess || wall_khz_ <= 0)
-        throw std::runtime_error("MatvecChain: clock rate of wall_clock64 unknown");
+    wall_khz_ = tona::gpu::wall_clock_khz();
+    if (wall_khz_ <= 0) throw std::runtime_error("MatvecChain: clock rate of wall_clock64 unknown");
     if (hipMalloc(&d_bar_, 64) != hipSuccess || hipMemset(d_bar_, 0, 64) != hipSuccess)
         throw std::runtime_error("MatvecChain: cannot create the barrier");
 }
