@@ -15,7 +15,7 @@
 #include "client/commands/ocr_cmd.h"
 #include "client/commands/ocr_input.h"
 #include "client/commands/ocr_parse_proc.h"
-#include "client/tests/ocr_testkit.h"
+#include "client/tests/ocr/ocr_testkit.h"
 #include "core/sys.h"
 #include "testing/test_support.h"
 #include "third_party/nlohmann/json.hpp"

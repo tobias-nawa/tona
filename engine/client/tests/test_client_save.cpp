@@ -18,7 +18,7 @@
 #include "client/foreground.h"
 #include "client/settings.h"
 #include "client/tests/client_testkit.h"
-#include "client/tests/ocr_testkit.h"
+#include "client/tests/ocr/ocr_testkit.h"
 #include "core/catalog.h"
 #include "core/config.h"
 #include "core/release_steps.h"
