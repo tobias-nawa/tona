@@ -33,7 +33,29 @@ def vocabulary_size(gguf):
     return _SIZES[gguf]
 
 
-def scales(texts, gguf, tokenize_bin, alpha, floor=0.0):
+_RANKS = {}
+
+
+def merge_ranks(gguf):
+    """{token id: index of the merge that makes the token}; tokens without a merge (bytes, added words) are absent."""
+    if gguf not in _RANKS:
+        from gguf import GGUFReader
+
+        fields = GGUFReader(str(gguf), "r").fields
+        tokens = [
+            bytes(fields["tokenizer.ggml.tokens"].parts[i]).decode("utf8", "replace")
+            for i in fields["tokenizer.ggml.tokens"].data
+        ]
+        merges = [
+            bytes(fields["tokenizer.ggml.merges"].parts[i]).decode("utf8", "replace")
+            for i in fields["tokenizer.ggml.merges"].data
+        ]
+        index = {m.replace(" ", "", 1): r for r, m in enumerate(merges)}
+        _RANKS[gguf] = ({i: index[t] for i, t in enumerate(tokens) if t in index}, len(merges))
+    return _RANKS[gguf]
+
+
+def scales(texts, gguf, tokenize_bin, alpha, floor=0.0, by="id"):
     """{word: scale} for the words of the texts; alpha 0 switches the weighting off (empty result)."""
     if alpha <= 0:
         return {}
