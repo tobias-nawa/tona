@@ -323,6 +323,8 @@ void test_q4_plan() {
     EXPECT(uma.dense_fits && uma.resident && uma.mtp_enabled);
     EXPECT(uma.slots_per_layer == static_cast<int>(hp.n_expert));
     EXPECT(!uma.pin_experts && !uma.host_embd && !uma.borrow_prefill_scratch);
+
+    test_plan_nh::test_q4_kv_split(hp, wp, sl, mtp_wb);
 }
 
 void test_q4_resident_mtp_plan() {

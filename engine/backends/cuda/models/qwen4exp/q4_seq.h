@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
+#include "backends/cuda/kv_cold.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_weights.h"
 #include "backends/cuda/offload.h"
@@ -33,8 +34,11 @@ struct Q4SeqState {
     Q4Recurrent live;
     Q4Recurrent backup;
     Q4Recurrent saved;
-    std::vector<DevBuf> kv_k;  // per QSA layer: [max_ctx, n_head_kv, head_dim] F16
+    std::vector<DevBuf> kv_k;  // per QSA layer: [min(max_ctx, kv_hot), n_head_kv, head_dim] F16
     std::vector<DevBuf> kv_v;
+    std::vector<PinnedBuf> kv_k_cold;  // the cells from kv_hot on, mapped pinned host memory (kv_plan.h)
+    std::vector<PinnedBuf> kv_v_cold;
+    int64_t kv_hot = INT64_MAX;
     std::vector<DevBuf> idx_pool;  // per QSA layer: [max_blocks, idx_dim] F32
     int64_t pos = 0;
     std::vector<int32_t> tokens;

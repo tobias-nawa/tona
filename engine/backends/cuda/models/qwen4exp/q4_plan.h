@@ -90,13 +90,14 @@ inline void q4_check_runner_shapes(const Hparams& h, bool has_mtp = false, uint3
 struct Q4SeqLayout {
     uint32_t n_dn = 0;
     uint32_t n_qsa = 0;
-    size_t dn_state_one = 0;    // [dn_v_heads, S, S] f32
-    size_t dn_conv_one = 0;     // [dn_conv - 1, ch] f32
-    size_t ple_hist_bytes = 0;  // [(ple_conv - 1) * ple_ngram, n_hc * d] f32
-    size_t idx_raw_one = 0;     // [idx_block, idx_dim] f32
-    size_t recurrent = 0;       // contiguous live/backup/saved blob
-    size_t kv_half_one = 0;     // one pos of K (or V) in one QSA layer (F16)
-    size_t idx_pool_one = 0;    // [max_blocks, idx_dim] f32 per QSA layer (computed per max_ctx)
+    size_t dn_state_one = 0;     // [dn_v_heads, S, S] f32
+    size_t dn_conv_one = 0;      // [dn_conv - 1, ch] f32
+    size_t ple_hist_bytes = 0;   // [(ple_conv - 1) * ple_ngram, n_hc * d] f32
+    size_t idx_raw_one = 0;      // [idx_block, idx_dim] f32
+    size_t recurrent = 0;        // contiguous live/backup/saved blob
+    size_t kv_half_one = 0;      // one pos of K (or V) in one QSA layer (F16)
+    int64_t kv_hot = INT64_MAX;  // cells of every QSA layer in VRAM, the rest in pinned RAM (kv_plan.h)
+    size_t idx_pool_one = 0;     // [max_blocks, idx_dim] f32 per QSA layer (computed per max_ctx)
     size_t kv_row() const { return static_cast<size_t>(n_qsa) * 2 * kv_half_one; }
     size_t idx_pool_bytes(int64_t max_ctx, uint32_t idx_block, uint32_t idx_dim) const {
         const size_t n_blk = static_cast<size_t>(std::max<int64_t>(1, max_ctx) / std::max<uint32_t>(1, idx_block) + 1);
@@ -290,8 +291,11 @@ inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, 
     OffloadPlan p;
     p.n_expert = static_cast<int>(h.n_expert);
     const size_t n_seq = static_cast<size_t>(std::max(1, lim.seqs));
+    const int64_t vram_cells = std::min(lim.max_ctx, lim.kv_hot);  // the cells beyond kv_hot are in pinned RAM
+    p.kv_hot = lim.kv_hot;
+    p.max_ctx = lim.max_ctx;
     const size_t state_kv =
-        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, lim.max_ctx)) * sl.kv_row() +
+        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, vram_cells)) * sl.kv_row() +
                  sl.idx_pool_bytes(lim.max_ctx, h.idx_block, h.idx_dim));
     size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
     if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);

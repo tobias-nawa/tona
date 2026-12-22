@@ -7,6 +7,8 @@
 
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/kv_env.h"
+#include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_prefill.h"
 #include "backends/cuda/models/qwen4exp/q4_runner.h"
@@ -58,14 +60,20 @@ public:
         const Q4SeqLayout sl = compute_q4_seq_layout(m.hp());
         const OffloadLimits lim = q4_read_limits(dev_, max_ctx_, seqs);
         const size_t mtp_wb = q4_mtp_weight_bytes(o.mtp);
-        const OffloadPlan op = plan_q4_offload_vram(m.plan(), m.hp(), sl, lim, mtp_wb);
+        const KvShape shape{static_cast<size_t>(seqs), 0, sl.kv_row(), sl.kv_row()};
+        const OffloadPlan op = plan_kv_split<OffloadPlan>(
+            shape, lim, kv_options_from_env(dev_),
+            [&](const OffloadLimits& l) { return plan_q4_offload_vram(m.plan(), m.hp(), sl, l, mtp_wb); });
+        max_ctx_ = op.max_ctx;
+        log_kv_split(op, lim.max_ctx, sl.kv_row());
         if (!op.dense_fits) {
             throw std::runtime_error("CUDA qwen4exp: dense weights + KV require " +
                                      std::to_string(op.fixed_vram_bytes / (1024 * 1024)) + " MiB VRAM, only " +
                                      std::to_string(op.usable_vram_bytes / (1024 * 1024)) + " MiB usable");
         }
         w_ = std::make_unique<Q4Weights>(m, o.mtp, op);
-        run_ = std::make_unique<Q4Runner>(dev_, *w_, m, max_ctx_, seqs, op.mtp_enabled && o.mtp != nullptr);
+        run_ = std::make_unique<Q4Runner>(
+            dev_, *w_, m, Q4RunnerLimits{max_ctx_, seqs, op.mtp_enabled && o.mtp != nullptr, op.kv_hot});
         if (op.prefill_chunk > 0) {
             pf_ = std::make_unique<Q4PrefillEngine>(m, *w_, op.prefill_chunk, max_ctx_, run_->stream(),
                                                     Q4PfPlan{op.ring_depth, op.ring_experts, op.sweep_chunks});
@@ -74,9 +82,10 @@ public:
         pass_costs_ = cuda_pass_costs_qwen4exp(w_->resident(), dev_.bw_gbps);
         info_.name = dev_.arch_name;
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0);
-        info_.pinned_bytes = w_->pinned_bytes();
-        info_.kv_bytes = static_cast<size_t>(seqs) * (3 * sl.recurrent + static_cast<size_t>(max_ctx_) * sl.kv_row() +
-                                                      sl.idx_pool_bytes(max_ctx_, m.hp().idx_block, m.hp().idx_dim));
+        info_.pinned_bytes = w_->pinned_bytes() + run_->kv_cold_bytes();
+        info_.kv_bytes = static_cast<size_t>(seqs) *
+                         (3 * sl.recurrent + static_cast<size_t>(std::min(max_ctx_, op.kv_hot)) * sl.kv_row() +
+                          sl.idx_pool_bytes(max_ctx_, m.hp().idx_block, m.hp().idx_dim));
         info_.expert_slots = w_->slots_per_layer();
     }
 
