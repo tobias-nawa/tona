@@ -240,7 +240,7 @@ tona_unit_test(request_http
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
                ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
                ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp
                ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp

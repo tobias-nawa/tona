@@ -61,8 +61,8 @@ void test_every_read_field_is_listed() {
         if (sampling)
             EXPECT(tona::server::read_fields(true).contains(k) && tona::server::read_fields(false).contains(k));
     }
-    check(src / "api.cpp", both, "either");                   // read_sampling and the checks serve both APIs
-    check(src / "context/context_hook.cpp", both, "either");  // session scope: user, metadata, prompt_cache_key
+    check(src / "api.cpp", both, "either");                    // read_sampling and the checks serve both APIs
+    check(src / "context/context_scope.cpp", both, "either");  // session scope: user, metadata, prompt_cache_key
     for (const char* f : {"routes_openai.cpp", "routes_anthropic.cpp", "routes_common.cpp", "job.cpp"})
         check(src / f, both, "either", false);  // read none today; a read added there must be listed
 }
