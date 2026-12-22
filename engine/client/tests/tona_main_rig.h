@@ -38,7 +38,9 @@ namespace fs = std::filesystem;
 inline int test_port() {
     static const int port = [] {
         httplib::Server probe;
-        return probe.bind_to_any_port("127.0.0.1");
+        const int p = probe.bind_to_any_port("127.0.0.1");
+        probe.stop();  // the destructor keeps the socket open, and a listening port is not "down"
+        return p;
     }();
     return port;
 }
@@ -110,17 +112,6 @@ struct Rig {
 #else
         return run_posix(args, target, root_dir, with_dbus, with_install_env);
 #endif
-    }
-
-    // A run against the stub server that must find it up. The program waits 1 s for the connection and 2 s for the
-    // answer of the server it probes; on a machine under load (CI, several builds) the stub thread can miss that, and
-    // "not answering" is then the correct answer of the program, so the run is repeated a few times before it counts
-    Result run_up(const std::string& args, const fs::path& exe = {}, const fs::path& install = {},
-                  bool with_install_env = true) const {
-        constexpr int kTries = 6;
-        Result r;
-        for (int i = 0; i < kTries && r.code != 0; ++i) r = run(args, exe, install, false, with_install_env);
-        return r;
     }
 
 #ifdef _WIN32

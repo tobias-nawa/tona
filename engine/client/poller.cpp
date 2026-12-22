@@ -41,7 +41,8 @@ public:
             const bool up = poll_once(t);
             if (!start_checked) {
                 start_checked = true;
-                if (!up && cfg_.local) cfg_.start();
+                // A server that accepts and answers late (busy, loading) is not started a second time
+                if (!up && cfg_.local && !silent_) cfg_.start();
             }
             if (*cfg_.show_log && Clock::now() >= next_log) {
                 next_log = Clock::now() + std::chrono::seconds(1);
@@ -57,6 +58,7 @@ private:
         httplib::Headers headers;
         if (!cfg_.api_key.empty()) headers.emplace("Authorization", "Bearer " + cfg_.api_key);
         auto res = client_.Get("/status", headers);
+        silent_ = !res && res.error() == httplib::Error::Read;
         std::lock_guard lk(sh_.mu);
         store_status(res);
         sh_.rate.push_back(sample_rates(t));
@@ -92,8 +94,9 @@ private:
                 sh_.error = "status response is not valid JSON";  // not the parser's message: nobody can act on it
             }
         } else {
-            sh_.error =
-                sanitize_terminal_text(res ? std::format("HTTP {}", res->status) : httplib::to_string(res.error()));
+            sh_.error = silent_ ? "busy or loading, no answer yet"
+                                : sanitize_terminal_text(res ? std::format("HTTP {}", res->status)
+                                                             : httplib::to_string(res.error()));
         }
     }
 
@@ -164,6 +167,7 @@ private:
     Shared& sh_;
     const PollerConfig& cfg_;
     httplib::Client client_;
+    bool silent_ = false;  // the last poll connected and got no answer in time
     // per running request (id): (time, decode tokens) of the last second
     std::map<int64_t, std::deque<std::pair<double, double>>> windows_;
 };

@@ -65,6 +65,7 @@ struct KvPoolView {
 
 struct ServerView {
     bool up = false;         // /status answered
+    bool silent = false;     // not up, but the port accepts connections: the server is busy or loading and answers late
     bool ready = false;      // model loaded
     bool unloaded = false;   // server idle with model unloaded (state == "unloaded")
     std::string state;       // lifecycle state from /status ("unloaded", "loading", "loaded", ...)

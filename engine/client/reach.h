@@ -1,0 +1,32 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// What a request to the local server tells: nothing listens, a listener accepts and does not answer in time, or it
+// answered. Only the first may be called "not running": a server that computes on every core or loads a model keeps
+// the connection and answers late.
+#pragma once
+
+#include "base/io/httplib_include.h"
+
+namespace tona::client {
+
+enum class Reach {
+    Absent,    // connection refused (at once on Linux and macOS, after the connect timeout on Windows loopback)
+    Silent,    // the connection was accepted and no answer came within the read timeout
+    Failed,    // another transport error (the text is in httplib::to_string)
+    Answered,  // an HTTP answer, whatever its status
+};
+
+inline Reach reach_of(const httplib::Result& res) {
+    if (res) return Reach::Answered;
+    switch (res.error()) {
+        case httplib::Error::Connection:
+        case httplib::Error::ConnectionTimeout:
+            return Reach::Absent;
+        case httplib::Error::Read:
+            return Reach::Silent;
+        default:
+            return Reach::Failed;
+    }
+}
+
+}  // namespace tona::client

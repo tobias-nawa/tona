@@ -39,20 +39,24 @@ bool is_tona_status_response(const std::string& body) {
     return j.is_object() && j.contains("ready") && j["ready"].is_boolean();
 }
 
-bool probe_tona_http(int port) {
+enum class Probe { Ours, Other, Silent, Absent };
+
+// Other: something answered, but not as a Tona server. Silent: the connection was accepted and no answer came within
+// the read timeout (httplib reports that as a read error). Absent: nothing listens.
+Probe probe_tona_http(int port) {
     // The URL form: the (host, port) constructor of httplib trips a GCC array-bounds false positive with -Werror
     httplib::Client c("http://127.0.0.1:" + std::to_string(port));
     c.set_connection_timeout(0, 300000);
     c.set_read_timeout(1, 0);
     // Probe unauthenticated /health and loopback /status only; never send Authorization to an unverified listener.
     const auto h = c.Get("/health");
-    if (!h) return false;
+    if (!h) return h.error() == httplib::Error::Read ? Probe::Silent : Probe::Absent;
     if (h->body.size() <= kMaxProbeBodyBytes && tona::check_json_depth(h->body) &&
         update::is_tona_health_response(h->status, h->body))
-        return true;
-    if (h->status != 404 && h->status != 405) return false;
+        return Probe::Ours;
+    if (h->status != 404 && h->status != 405) return Probe::Other;
     const auto r = c.Get("/status");
-    return r && r->status == 200 && is_tona_status_response(r->body);
+    return r && r->status == 200 && is_tona_status_response(r->body) ? Probe::Ours : Probe::Other;
 }
 
 #ifndef _WIN32
@@ -91,7 +95,10 @@ void set_port_probe(std::function<PortState(int)> probe) { probe_override() = st
 
 PortState probe_port(int port) {
     if (probe_override()) return probe_override()(port);
-    if (probe_tona_http(port)) return PortState::Ours;
+    const Probe probe = probe_tona_http(port);
+    if (probe == Probe::Ours) return PortState::Ours;
+    if (probe == Probe::Silent) return PortState::Silent;
+    if (probe == Probe::Other) return PortState::Busy;
     // A bind test calls the closed connections of a server that just stopped (TIME_WAIT) "another program". With
     // SO_REUSEADDR the bind would pass them, but on macOS and the BSDs that flag also lets a bind to 127.0.0.1 succeed
     // beside a listener on all addresses, a real conflict. A connect answers the question itself on both: a listener
@@ -115,7 +122,7 @@ PortState probe_port(int port, const std::string& /*api_key*/) { return probe_po
 
 int next_free_port(int from) {
     for (int p = from; p < from + kSearch && p <= 65535; p++)
-        if (probe_port(p) != PortState::Busy) return p;
+        if (const PortState s = probe_port(p); s == PortState::Free || s == PortState::Ours) return p;
     return from;
 }
 

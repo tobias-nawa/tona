@@ -37,7 +37,7 @@ void test_without_a_terminal_the_centre_prints_the_status() {
         EXPECT(has(down.out, url()));
     }
     StubServer stub;
-    const Result up = rig.run_up("status");
+    const Result up = rig.run("status");
     EXPECT(up.code == 0 && has(up.out, std::to_string(test_port())));
 }
 
@@ -47,7 +47,7 @@ void test_an_agent_and_the_service_commands() {
     StubServer stub;
     // The test splits its command line at spaces, so the folder has none
     fs::create_directories(rig.dir.path() / "myproject");
-    const Result run = rig.run_up("claude " + (rig.dir.path() / "myproject").string() + " -p hi");
+    const Result run = rig.run("claude " + (rig.dir.path() / "myproject").string() + " -p hi");
     EXPECT(run.code == 0);
     EXPECT(has(rig.calls(), "claude --permission-mode acceptEdits"));
     EXPECT(has(rig.calls(), (rig.dir.path() / "myproject").string()));  // the folder it ran in
@@ -236,7 +236,7 @@ void test_app_command() {
 void test_custom_install_dir_without_env() {
     Rig rig("main-custom-root");
     StubServer stub;
-    const Result up = rig.run_up("status", {}, {}, false);
+    const Result up = rig.run("status", {}, {}, false, false);
     EXPECT(up.code == 0 && has(up.out, std::to_string(test_port())));
     const Result ver = rig.run("--version", {}, {}, false, false);
     EXPECT(ver.code == 0 && ver.out.starts_with("tona 0.0.1 "));

@@ -81,6 +81,7 @@ add_dependencies(test_background fake_server)
 tona_unit_test(start_watch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_start_watch.cpp LIBS tona_client ARGS
     $<TARGET_FILE:fake_server>)
 add_dependencies(test_start_watch fake_server)
+tona_unit_test(server_reach SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_server_reach.cpp LIBS tona_client)
 tona_unit_test(update_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_update_cmd.cpp LIBS tona_client)
 tona_unit_test(tona_main SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_tona_main.cpp LIBS tona_client ARGS
     $<TARGET_FILE:tona>)

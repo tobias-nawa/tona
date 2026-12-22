@@ -63,8 +63,19 @@ bool is_command(const std::string& word);
 // The real services of this machine
 Services system_services(const Env& env, Control& control);
 
-// GET /status of a server once; `up` false and `error` filled when it does not answer
-ServerView fetch_server_view(const std::string& url, const std::string& api_key = "");
+// GET /status of a server once; `up` false when it does not answer. A refused connection leaves `error` empty ("not
+// running"); a connection that is accepted and not answered within `read_s` seconds sets `silent` and says so in
+// `error`
+ServerView fetch_server_view(const std::string& url, const std::string& api_key = "", int read_s = 2);
+
+constexpr int kBusyWaitSeconds = 30;   // how long a server that accepts and does not answer is waited for
+constexpr int kBusyWindowSeconds = 5;  // one request of that wait
+
+// The same, but a server that accepts and does not answer is waited for: up to `max_s` seconds in windows of
+// `window_s`, with `say` called once with the line that tells what is waited for. Ends with `silent` and the busy
+// message when no answer came, so "not running" is only ever said for a refused connection.
+ServerView fetch_server_view_waiting(const std::string& url, const std::string& api_key, int max_s, int window_s,
+                                     const std::function<void(const std::string&)>& say);
 
 // The usage text
 std::string usage_text();

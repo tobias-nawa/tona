@@ -63,6 +63,9 @@ std::optional<PreflightItem> access_item(const Hardware& h, const Module* module
 
 PreflightItem port_item(int port, PortState state) {
     if (state == PortState::Busy) return {"Local port", std::format("port {} in use", port), false};
+    if (state == PortState::Silent)
+        return {"Local port", std::format("port {} in use, no answer (a busy Tona server or another program)", port),
+                false};
     if (state == PortState::Ours) return {"Local port", std::format("port {} (Tona running)", port), true};
     return {"Local port", std::format("port {} free", port), true};
 }

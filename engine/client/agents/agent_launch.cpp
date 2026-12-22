@@ -70,7 +70,7 @@ std::string env_or(const char* name, const std::string& fallback) {
 
 // Starts the server if none answers. Returns false when it could not; `started` says whether this call started it.
 bool ensure_server(const Env& env, Control& control, LaunchIo& io, bool& started, const std::string& api_key) {
-    if (server_answers(env.port, api_key)) return true;
+    if (const auto up = server_up_or_busy(env.port, api_key, *io.out, *io.err)) return *up;
     *io.out << "tona-server is not running, starting it ...\n";
     if (const std::string err = control.start(); !err.empty()) return *io.err << "tona: " << err << "\n", false;
     started = true;
