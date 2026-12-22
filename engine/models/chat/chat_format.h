@@ -6,6 +6,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -42,6 +43,14 @@ public:
     // The token that opens the answer when the rendered prompt ends with a generation prompt (the answer's opener is
     // the last opener of the prompt); empty when the prompt ends with the last message and the model writes the opener
     virtual std::string_view answer_opener() const { return turn_start(); }
+    // What the model's turn starts with when it answers without thinking, after the rendered prompt (thinking off): the
+    // text that the model would write first and that the template does not render. Empty when the prompt already ends
+    // inside the turn (an im_start family ends with the assistant opener) or the model starts the answer itself
+    // (Mistral after [/INST]). Anything that reads the first token of the answer (the option scoring of the memory
+    // judge and tona-option-probs) renders the prompt, appends this, and reads there. nullopt: the format cannot say
+    // where the answer starts, so nothing reads an answer in it. The test test_answer_start checks it for every format
+    // against the way the format renders a finished conversation.
+    virtual std::optional<std::string> answer_start() const { return std::string(); }
     // Tokens that close a message before the next opener (<|im_end|> and the newline); the warm-up ends before them
     virtual size_t closing_tokens() const { return 2; }
     virtual std::vector<std::string_view> stop_texts() const = 0;  // end of the model's turn

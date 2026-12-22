@@ -3,6 +3,7 @@
 // ContextHook::rewrite: Lookback's own compaction plus the handling of the agent's compaction (#1637): the request
 // that asks for a summary, the first request after it, and the helper requests that are no conversation.
 #include <algorithm>
+#include <optional>
 
 #include "base/env.h"
 #include "context/client_compact.h"
@@ -281,7 +282,10 @@ constexpr double kJudgeMinMass = 0.5;
 
 context::JudgeAnswer ContextHook::judge_sentence(ModelSlot& slot, std::string_view sentence) {
     context::JudgeAnswer out;
-    if (!slot.tok) return out;
+    if (!slot.tok || !slot.chat) return out;
+    // Where the answer starts is the format's to say; a format that cannot says nothing, and the judge stays off there
+    const std::optional<std::string> start = slot.chat->answer_start();
+    if (!start) return out;
     std::vector<int32_t> letters;
     for (const char c : kJudgeLetters) {
         const std::vector<int32_t> ids = slot.tok->encode(std::string(1, c), tona::Tokenizer::Special::none);
@@ -291,6 +295,7 @@ context::JudgeAnswer ContextHook::judge_sentence(ModelSlot& slot, std::string_vi
     Request q;
     q.msgs.push_back({"user", context::judge_prompt(sentence), "", {}});
     q.thinking = false;
+    q.forced = *start;
     q.max_tokens = 1;
     q.temperature = 0;
     const auto score = std::make_shared<tona::backend::OptionScore>();
