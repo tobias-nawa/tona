@@ -82,6 +82,7 @@ public:
                                         static_cast<size_t>(rsnap.observed_other_bytes), rsnap.adaptive);
         sync_kv_pool();
         info_.kv_bytes = static_cast<size_t>(seqs) * (3 * sl.recurrent) + kv_pool_.vram_kv_bytes();
+        info_.kv_format = "F16";  // kv_half_one of the plan: n_head_kv * head_dim * sizeof(uint16_t)
     }
 
     backend::Info info() const override { return info_; }

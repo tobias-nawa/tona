@@ -74,6 +74,7 @@ public:
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes();
         info_.pinned_bytes = w_->pinned_bytes();
         info_.kv_bytes = static_cast<size_t>(seqs) * (2 * sl.state_bytes + sl.kv_total_bytes);
+        info_.kv_format = "NVFP4";  // kv_own_row of the plan: 2 * n_kv * kNvfp4HeadBytes
         info_.expert_slots = w_->slots_per_layer();
     }
 

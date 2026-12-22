@@ -78,6 +78,7 @@ public:
         info_.kv_bytes = static_cast<size_t>(seqs) * (3 * sl.recurrent + static_cast<size_t>(max_ctx_) * sl.kv_row() +
                                                       sl.idx_pool_bytes(max_ctx_, m.hp().idx_block, m.hp().idx_dim));
         info_.expert_slots = w_->slots_per_layer();
+        info_.kv_format = "F16";  // kv_half_one of the plan: n_head_kv * head_dim * sizeof(uint16_t)
     }
 
     backend::Info info() const override { return info_; }

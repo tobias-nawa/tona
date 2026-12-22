@@ -78,6 +78,7 @@ void Qwen4ExpProgram::alloc_step_buffers() {
 void Qwen4ExpProgram::setup_kv() {
     const Dims& s = dm_;
     g_.kv_row_ = (int64_t)s.nkv * 2 * s.hd + (int64_t)s.nkv * 2 * (s.hd / 32) * (int64_t)sizeof(float);
+    g_.kv_format_ = "int8";
     int n_qsa = 0;
     for (uint32_t l = 0; l < h_.n_layer; l++) n_qsa += h_.is_qsa(l);
     g_.kv_bytes_ = (size_t)n_qsa * g_.max_ctx_ * g_.kv_row_;

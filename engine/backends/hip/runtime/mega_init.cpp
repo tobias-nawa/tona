@@ -346,6 +346,8 @@ void Mega::release_host() noexcept {
     free_host(dparams_host_), free_host(in2_host_), free_host(mparams_host_), free_host(mtp_in_host_);
 }
 
-backend::Info Mega::info() const { return {hip_arch_name(), vram_, pin_bytes_, kv_bytes_, kv_host_, slots_}; }
+backend::Info Mega::info() const {
+    return {hip_arch_name(), vram_, pin_bytes_, kv_bytes_, kv_host_, slots_, kv_format_};
+}
 
 }  // namespace tona::gpu

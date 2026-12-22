@@ -26,6 +26,7 @@ Layout layout_of(const Mistral3Hparams& h, const Pass& pass) {
     Layout l;
     l.n_layer = h.n_layer;
     l.kv_stride = (uint64_t)h.n_head_kv * h.head_dim * (pass.kv_fp16() ? 2u : 4u);
+    l.kv_format = pass.kv_fp16() ? "F16" : "F32";
     return l;
 }
 

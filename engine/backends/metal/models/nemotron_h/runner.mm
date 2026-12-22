@@ -50,6 +50,7 @@ Layout layout_of(const NemotronHMoeModel& m, bool kv_fp16) {
                 throw std::runtime_error("Metal: nemotron_h attention layers of different KV widths");
             l.kv = (uint64_t)L.n_kv * h.head_dim * elem;
             l.n_attn++;
+            l.kv_format = kv_fp16 ? "F16" : "F32";
         } else if (L.kind == BoltBlockKind::Mamba2) {
             l.recurrent += (D.inner * D.state + (D.conv - 1) * D.conv_dim()) * 4;
         }

@@ -125,6 +125,7 @@ public:
         kv_pool_.init(run_.seqs(), backend::priority());
         sync_kv_pool();
         info_.kv_bytes = run_.seqs() * (3 * run_.layout().recurrent) + kv_pool_.vram_kv_bytes();
+        info_.kv_format = "F32";  // the K and V buffers of the sequence are float (alloc_qsa_bufs in seq.mm)
     }
 
     backend::Info info() const override { return info_; }

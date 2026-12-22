@@ -95,6 +95,7 @@ public:
         info_.kv_bytes =
             static_cast<size_t>(seqs) * (3 * sl.recurrent + static_cast<size_t>(max_ctx_) * sl.kv_row_bytes);
         info_.expert_slots = w_->min_slots();
+        info_.kv_format = "F16";  // kv_row_bytes of the plan: 2 * n_kv * head_dim * sizeof(uint16_t)
     }
 
     backend::Info info() const override { return info_; }
