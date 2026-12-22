@@ -161,6 +161,10 @@ def test_busy_engine_is_not_offered_a_start(env) -> None:
     text = page.inner_text("#engine-banner-text")
     expect("not running" not in text and "Starting" not in text, f"the banner does not claim a stop: {text!r}")
     expect(page.locator("#engine-start").is_hidden(), "no Start button next to a busy engine")
+    expect("busy or still loading" in text, f"plain words: {text!r}")
+    if not env.phone:
+        expect(page.get_attribute("#rail-status", "data-state") == "busy", "the rail says Busy")
+        expect(page.inner_text("#rail-status-text") == "Busy", "the rail label is Busy, not Loading")
     shots = Path(os.environ.get("TONA_BUSY_SHOTS", ""))
     if shots.name:
         shots.mkdir(parents=True, exist_ok=True)

@@ -156,9 +156,11 @@
 .rail-status[data-state="stopped"] { color: var(--danger); }
 .rail-status[data-state="stopped"] .status-dot { background: var(--danger); }
 .rail-status[data-state="loading"],
+.rail-status[data-state="busy"],
 .rail-status[data-state="running"],
 .rail-status[data-state="coding"] { color: var(--teal); }
 .rail-status[data-state="loading"] .status-dot,
+.rail-status[data-state="busy"] .status-dot,
 .rail-status[data-state="running"] .status-dot,
 .rail-status[data-state="coding"] .status-dot {
   background: var(--teal); animation: tona-pulse 1.4s ease-in-out infinite;

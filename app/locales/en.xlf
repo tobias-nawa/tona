@@ -3703,6 +3703,14 @@
         <source>Stopped</source>
       </segment>
     </unit>
+    <unit id="engine.status_busy">
+      <notes>
+        <note category="context">Compact rail indicator label when the engine accepts connections and does not answer yet.</note>
+      </notes>
+      <segment>
+        <source>Busy</source>
+      </segment>
+    </unit>
     <unit id="engine.status_loading">
       <notes>
         <note category="context">Compact rail indicator label when the engine is loading a model.</note>
@@ -3764,7 +3772,7 @@
         <note category="context">Engine state line in Settings while the engine accepts connections and does not answer in time.</note>
       </notes>
       <segment>
-        <source>busy, no answer yet</source>
+        <source>busy or still loading</source>
       </segment>
     </unit>
     <unit id="engine.state_loading">
@@ -3852,7 +3860,7 @@
         <note category="context">Banner message while the engine accepts connections but does not answer in time (it computes or loads).</note>
       </notes>
       <segment>
-        <source>The engine accepts connections but does not answer yet. It is busy or loading.</source>
+        <source>Tona is busy or still loading. It answers as soon as it is ready.</source>
       </segment>
     </unit>
     <unit id="engine.banner_loading">
