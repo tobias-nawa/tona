@@ -81,6 +81,15 @@ void test_plan_fits_and_leaves_the_experts_their_slots() {
                     for (int want = 1; want <= 4; want++) check_one_setup(backend, std::string(m.id), card, ram, want);
 }
 
+// What the user gets must never fall when memory grows or agents leave. The request that the setup writes can fall:
+// for Inkling the planner asks for the largest request that fits the card whole when that gives more than the engine's
+// own lowering of the top request (engine_request), and the top request otherwise, so the number written moves while
+// the context the engine realizes (kv_expected_ctx) only grows.
+int realized(const char* backend, in::Settings& s) {
+    s.ctx = in::plan_kv_context(backend, s);
+    return in::kv_expected_ctx(backend, s);
+}
+
 void test_plan_is_monotonic() {
     for (const kv::Model& m : kv::kModels) {
         const std::string model(m.id);
@@ -88,24 +97,24 @@ void test_plan_is_monotonic() {
             int prev_card = 0;
             for (double card : {8.0, 12.0, 16.0, 24.0, 32.0}) {
                 in::Settings s = settings(backend, model, card, 64, 1);
-                s.ctx = in::plan_kv_context(backend, s);
-                EXPECT(s.ctx >= prev_card);
-                prev_card = s.ctx;
+                const int got = realized(backend, s);
+                EXPECT(got >= prev_card);
+                prev_card = got;
             }
             int prev_ram = 0;
             for (double ram : {16.0, 32.0, 64.0, 128.0}) {
                 in::Settings s = settings(backend, model, 16, ram, 1);
-                s.ctx = in::plan_kv_context(backend, s);
-                EXPECT(s.ctx >= prev_ram);
-                prev_ram = s.ctx;
+                const int got = realized(backend, s);
+                EXPECT(got >= prev_ram);
+                prev_ram = got;
             }
             int prev_agents = 1 << 30;
             for (int n = 1; n <= 4; n++) {
                 in::Settings s = settings(backend, model, 16, 64, n);
                 s.seqs = std::min(n, in::kv_max_agents(backend, model));
-                s.ctx = in::plan_kv_context(backend, s);
-                EXPECT(s.ctx <= prev_agents);
-                prev_agents = s.ctx;
+                const int got = realized(backend, s);
+                EXPECT(got <= prev_agents);
+                prev_agents = got;
             }
         }
     }
@@ -117,7 +126,11 @@ void test_the_cases_of_the_audit() {
     in::Settings s = settings("cuda", "ornith-1.5-35b-a3b", 12, 64, 2);
     s.seqs = in::fit_agents("cuda", s, 2);
     s.ctx = in::plan_kv_context("cuda", s);
-    EXPECT(s.ctx < 262144);
+    // The cache of the Ornith family is a VRAM head plus pinned RAM, so the card does not cut the context: two agents
+    // of the planned context take s.seqs * ctx * 11,520 B (kv_rows.h) of RAM, which the 58 GB of the setup hold, and
+    // the experts keep their slots
+    EXPECT(plan_in_range(s.ctx));
+    EXPECT(s.seqs * static_cast<double>(s.ctx) * kv::model_of("ornith-1.5-35b-a3b").cuda.pos_bytes / GB <= s.ram_gb);
     EXPECT(expert_room_gb(s) >= 8 * 0.068);
     for (const char* backend : {"hip", "cuda"})
         for (const char* model : {"inkling-2-mini-iq3_s", "ministral-3-14b"})
@@ -254,25 +267,35 @@ void test_agents_against_context() {
             EXPECT(in::kv_expected_ctx("cuda", s) < in::kAgentContextMin || in::kv_max_agents("cuda", s.model) < 2);
         }
     }
-    in::Settings small = settings("cuda", "ornith-1.5-35b-a3b", 8, 64, 1);
-    EXPECT(in::fit_agents("cuda", small, 2) == 1);
-    // The notes name the way to more agents and what it costs
-    in::Settings one = settings("cuda", "ornith-1.5-35b-a3b", 16, 64, 1);
-    one.ctx = in::plan_kv_context("cuda", one);
-    bool says_cost = false;
-    for (const in::Note& n : in::kv_context_notes("cuda", one)) says_cost |= n.text.contains("each get about");
-    EXPECT(says_cost);
+    // The cache is in RAM on CUDA too: the card does not limit the agents, the RAM does (ram_ctx), so a second agent is
+    // kept exactly when two agents keep a usable context
+    in::Settings small = settings("cuda", "ornith-1.5-35b-a3b", 8, 64, 2);
+    const int fitted = in::fit_agents("cuda", small, 2);
+    small.seqs = 2, small.ctx = in::plan_kv_context("cuda", small);
+    EXPECT((fitted == 2) == (small.ctx >= in::kAgentContextMin));
+    // A model whose cache is in the card names the way to more agents and what it costs
+    for (const kv::Model& m : kv::kModels) {
+        if (!in_vram("cuda", std::string(m.id)) || in::kv_max_agents("cuda", std::string(m.id)) < 2) continue;
+        in::Settings one = settings("cuda", std::string(m.id), 16, 64, 1);
+        one.ctx = in::plan_kv_context("cuda", one);
+        bool says_cost = false;
+        for (const in::Note& n : in::kv_context_notes("cuda", one)) says_cost |= n.text.contains("each get about");
+        EXPECT(says_cost);
+    }
 }
 
-// A row is the one number the setup and the engine tests read: the F16 and int8 rows of the Ornith family
+// A row is the one number the setup and the engine tests read. int8 row of one layer = n_kv * 2 * head_dim bytes of
+// values + n_kv * 2 * (head_dim / 32) * 4 bytes of scales: 2 heads of 256 give 1,024 + 128 = 1,152; 2 heads of 128 give
+// 512 + 64 = 576; 8 heads of 128 give 2,048 + 256 = 2,304. Times the layers that keep a cache: Ornith 10 * 1,152,
+// Coder 12 * 1,152, Bolt 8 * 576, Inkling 8 visits * 2,304, Ministral 40 * 2,304
 void test_rows_follow_the_layouts() {
-    EXPECT(kv::model_of("ornith-1.5-35b-a3b").cuda.pos_bytes == 20480);
+    EXPECT(kv::model_of("ornith-1.5-35b-a3b").cuda.pos_bytes == 11520);
     EXPECT(kv::model_of("ornith-1.5-35b-a3b").hip.pos_bytes == 11520);
-    EXPECT(kv::model_of("coder-iq1_m").cuda.pos_bytes == 24576 && kv::model_of("coder-iq1_m").hip.pos_bytes == 13824);
+    EXPECT(kv::model_of("coder-iq1_m").cuda.pos_bytes == 13824 && kv::model_of("coder-iq1_m").hip.pos_bytes == 13824);
     EXPECT(kv::model_of("nemotron-bolt-74b-a9b-24gb").hip.pos_bytes == 4608);
-    EXPECT(kv::model_of("nemotron-bolt-74b-a9b-24gb").cuda.pos_bytes == 8192);
-    EXPECT(kv::model_of("inkling-2-mini-iq3_s").cuda.pos_bytes == 32768);
-    EXPECT(kv::model_of("ministral-3-14b").hip.pos_bytes == 163840);
+    EXPECT(kv::model_of("nemotron-bolt-74b-a9b-24gb").cuda.pos_bytes == 4608);
+    EXPECT(kv::model_of("inkling-2-mini-iq3_s").cuda.pos_bytes == 18432);
+    EXPECT(kv::model_of("ministral-3-14b").hip.pos_bytes == 92160);
     // Bolt runs one conversation with its drafter on HIP and CUDA (runtime/mega_build_slots.cpp,
     // nemotron_h/nh_backend.cu)
     EXPECT(in::kv_max_agents("cuda", "nemotron-bolt-74b-a9b-24gb") == 1);
