@@ -38,7 +38,12 @@ namespace fs = std::filesystem;
 inline int test_port() {
     static const int port = [] {
         httplib::Server probe;
-        return probe.bind_to_any_port("127.0.0.1");
+        const int free_port = probe.bind_to_any_port("127.0.0.1");
+        // The bound socket is released here: httplib sets SO_REUSEPORT, so a socket that stayed open (the destructor
+        // does not close it) shares the port with the stub that listens there later, and the kernel hands about half
+        // of the connections to a socket that never accepts them
+        probe.stop();
+        return free_port;
     }();
     return port;
 }
@@ -112,15 +117,10 @@ struct Rig {
 #endif
     }
 
-    // A run against the stub server that must find it up. The program waits 1 s for the connection and 2 s for the
-    // answer of the server it probes; on a machine under load (CI, several builds) the stub thread can miss that, and
-    // "not answering" is then the correct answer of the program, so the run is repeated a few times before it counts
+    // A run against the stub server that must find it up
     Result run_up(const std::string& args, const fs::path& exe = {}, const fs::path& install = {},
                   bool with_install_env = true) const {
-        constexpr int kTries = 6;
-        Result r;
-        for (int i = 0; i < kTries && r.code != 0; ++i) r = run(args, exe, install, false, with_install_env);
-        return r;
+        return run(args, exe, install, false, with_install_env);
     }
 
 #ifdef _WIN32
