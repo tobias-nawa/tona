@@ -43,10 +43,11 @@ inline uint32_t attn_slice_from_env() {
     return AttnSliceSizer::align_fixed(
         (uint32_t)std::clamp<int64_t>(raw, AttnSliceSizer::kAlign, AttnSliceSizer::kMaxSlice));
 }
-// TONA_METAL_KV_FP16=1: K and V caches of Ornith, Bolt and Qwen4 in IEEE FP16 (half4, widened in hardware) instead
-// of f32: half the cache memory, stash and read bytes. Stored conversations of the other format do not load: the KV row
-// size is part of the cache fingerprint.
-inline bool kv_fp16_from_env() { return env::integer("TONA_METAL_KV_FP16", 0) != 0; }
+// TONA_METAL_KV_FP16: K and V caches of Ornith, Bolt and Qwen4 in IEEE FP16 (half4, widened in hardware) instead of
+// f32: half the cache memory, stash and read bytes. On by default: quality check passed and decode +4.8% (Ornith) and
+// +2.6% (Bolt) at 64K (research/measurements/2026-12-02-mac-metal-fp16-kv.md); 0 brings f32 back (for bit-exact A/B).
+// Stored conversations of the other format do not load: the KV row size is part of the cache fingerprint.
+inline bool kv_fp16_from_env() { return env::integer("TONA_METAL_KV_FP16", 1) != 0; }
 // TONA_METAL_FAST_ROLLBACK=0: copy recurrent live<->backup buffers with blit encoders instead of split-buffer
 // read/write + pointer swap (for 100% bit-exact A/B)
 inline bool fast_rollback_from_env() { return env::integer("TONA_METAL_FAST_ROLLBACK", 1) != 0; }
