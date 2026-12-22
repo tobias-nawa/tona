@@ -36,6 +36,8 @@ Every `/tona/v1/*` JSON response carries `"api_version": "1"`.
 | `PATCH`, `DELETE /tona/v1/memory/{key}/entries/{id}` | `{text}` or `{strength: "sure"}`; `DELETE` erases the entry and its old text | |
 | `POST /tona/v1/memory/{key}/preview`, `/adopt` | `{text}` gives the entries a request would get; `{from}` takes over a project whose folder is gone | |
 
+`forget` erases the item and its text from Lookback's session file, summaries and archive, and keeps a salted hash so the sentence is not taken up again. The coding agent keeps its own history file and sends it with every request; Tona cannot erase that file.
+
 ### Model task metadata
 
 `GET /tona/v1/models`, `GET /tona/v1/status`, and `GET /tona/v1/capabilities` report each model's `task` from explicit metadata in this order:

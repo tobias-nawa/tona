@@ -95,6 +95,8 @@ ContextSettings ContextSettings::from_env(int64_t n_ctx) {
         s.idle_s = std::max(0.0, tona::env::number("TONA_LOOKBACK_IDLE_S", kIdleDelayStartS));
     }
     s.summaries = tona::env::integer("TONA_LOOKBACK_SUMMARIES", 1) != 0;
+    s.chunk_tokens = static_cast<size_t>(
+        std::max<int64_t>(0, tona::env::integer("TONA_LOOKBACK_CHUNK_TOKENS", static_cast<int64_t>(s.chunk_tokens))));
     if (tona::env::text("TONA_LOOKBACK_PERSIST") != nullptr) {
         s.persist = tona::env::integer("TONA_LOOKBACK_PERSIST", 1) != 0;
     } else {
@@ -375,28 +377,61 @@ bool ContextHook::summarize_one() {
     // cost energy. The model summaries run in the pause after a turn ended.
     if (ctx_.coding.active()) return false;
 
+    const auto chunks = context::section_chunks(work->msgs, set_.chunk_tokens, counter_of(slot));
+    std::vector<std::string> outs = store_.partial_chunks(work->session, work->key, chunks.size());
+    if (outs.size() < chunks.size()) {
+        if (!summarize_chunk(slot, *work, chunks, outs)) return false;
+        if (outs.size() < chunks.size()) return true;  // the rest follows in the next pause
+    }
+    return finish_summary(slot, *work, sm, outs);
+}
+
+// One chunk of a section summary; a finished chunk is kept, so a cancelled job loses at most the chunk it was on.
+bool ContextHook::summarize_chunk(ModelSlot& slot, const context::SummaryWork& work,
+                                  const std::vector<std::pair<size_t, size_t>>& chunks,
+                                  std::vector<std::string>& outs) {
+    const auto [first, last] = chunks[outs.size()];
+    const std::vector<Message> part(work.msgs.begin() + static_cast<ptrdiff_t>(first),
+                                    work.msgs.begin() + static_cast<ptrdiff_t>(last));
+    std::string previous = work.previous;
+    if (!outs.empty()) {
+        context::Ledger probe;
+        const auto prior = probe.apply_json_diff(outs.back(), work.section_id);
+        if (!prior.section_summary.empty()) previous = prior.section_summary;
+    }
     std::string out;
-    if (!run_idle_job(slot,
-                      context::summary_request(work->msgs, work->ledger_listing, set_.transcript_chars, work->previous),
-                      1024, out)) {
+    if (!run_idle_job(slot, context::summary_request(part, work.ledger_listing, set_.transcript_chars, previous), 1024,
+                      out)) {
         return false;
     }
+    store_.add_partial_chunk(work.session, work.key, chunks.size(), out);
+    outs.push_back(std::move(out));
+    return true;
+}
 
+// All chunks are done: the summary is their texts in order plus the trail of the whole section; every diff is applied.
+bool ContextHook::finish_summary(ModelSlot& slot, const context::SummaryWork& work, context::SectionSummary sm,
+                                 const std::vector<std::string>& outs) {
     std::string section_text;
-    for (const auto& m : work->msgs) section_text += context::transcript(m, 1500);
-    context::Ledger probe;
-    const auto diff = probe.apply_json_diff(out, work->section_id, context::scope_of(out, work->msgs), section_text);
-    sm.scope = context::scope_of(diff.section_summary, work->msgs);
-    sm.model = diff.parsed_json || !diff.section_summary.empty();
+    for (const auto& m : work.msgs) section_text += context::transcript(m, 1500);
+    std::string joined;
+    bool parsed = false;
+    for (const auto& out : outs) {
+        context::Ledger probe;
+        const auto diff = probe.apply_json_diff(out, work.section_id, "", section_text);
+        parsed = parsed || diff.parsed_json || !diff.section_summary.empty();
+        if (!diff.section_summary.empty()) joined += (joined.empty() ? "" : "\n") + diff.section_summary;
+    }
+    sm.scope = context::scope_of(joined, work.msgs);
+    sm.model = parsed;
     if (sm.model) {
         sm.model_id = slot_model_id(ctx_, slot);
-        if (work->is_upgrade) upgraded_summaries_++;
+        if (work.is_upgrade) upgraded_summaries_++;
     }
-    sm.text = diff.section_summary.empty() ? context::digest(work->msgs)
-                                           : diff.section_summary + "\n" + context::artifact_trail(work->msgs);
+    sm.text = joined.empty() ? context::digest(work.msgs) : joined + "\n" + context::artifact_trail(work.msgs);
     if (!sm.model) digests_++;
     sections_summarized_++;
-    return store_.store_summary(work->session, work->key, std::move(sm), out, set_.ledger_cap_chars);
+    return store_.store_summary_parts(work.session, work.key, std::move(sm), outs, set_.ledger_cap_chars);
 }
 
 }  // namespace tona::server

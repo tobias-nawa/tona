@@ -196,14 +196,21 @@ size_t next_change(Compacted& r, const Snapshot& snap, const std::vector<Message
     return first_change(make_view(r, snap, msgs), r.shape, lim);
 }
 
+// Share of the usable window above which one replacement is taken as the client's own limit: an automatic compaction
+// comes late in the window, a /compact of the user at any size. The recorded Inkling sessions have two points: Claude
+// Code compacted by itself at 65% of the usable window, and pi's user /compact came at 15%. The boundary is between
+// them; 80% would not have trusted Claude Code.
+constexpr double kNearWindowShare = 0.5;
+
 // Thresholds of this request. Where the client compacts by itself is the size sent just before it replaced its
 // history; it is learned once and then keeps the trigger below it.
 Thresholds learn_thresholds(Compacted& r, const Snapshot& snap, const std::vector<Message>& msgs,
                             const CompactParams& p, size_t eff) {
     // An explicit limit (X-Tona-Compact) is the client's own word; otherwise it is learned: the largest size sent
-    // before the client replaced its history. One replacement says little (the user may have asked for it, and a
-    // large output may have made the client compact early), so the limit is used from the second one on. Every batch of
-    // ours that passes without the client compacting raises it by one request of growth.
+    // before the client replaced its history. One replacement far below the window says little (the user may have asked
+    // for it, and a large output may have made the client compact early), so it is used from the second one on, or at
+    // once when it came near the window. Every batch of ours that passes without the client compacting raises it by one
+    // request of growth.
     CompactParams limited = p;
     if (p.client_compact_tokens == 0) {
         if (snap.history_replaced && snap.shape.last_sent > 0) {
@@ -211,8 +218,10 @@ Thresholds learn_thresholds(Compacted& r, const Snapshot& snap, const std::vecto
             r.shape.client_events++;
             r.shape.client_limit = r.shape.client_base;
         }
-        if (r.shape.client_events >= 2 && r.shape.client_limit > 0)
-            limited.client_compact_tokens = r.shape.client_limit;
+        r.shape.client_trusted =
+            r.shape.client_limit > 0 && (r.shape.client_events >= 2 || static_cast<double>(r.shape.client_base) >=
+                                                                           kNearWindowShare * static_cast<double>(eff));
+        if (r.shape.client_trusted) limited.client_compact_tokens = r.shape.client_limit;
     }
     return derive_thresholds(eff, growth_estimate(r, snap, tail_origin(r, snap, msgs)), limited);
 }
@@ -289,7 +298,7 @@ void run_batches(Work& w) {
 
 // Every batch of ours that passes without the client compacting raises the learned limit by one request of growth.
 void probe_client_limit(Compacted& r, const Snapshot& snap) {
-    if (r.shape.client_events < 2 || snap.history_replaced) return;
+    if (!r.shape.client_trusted || snap.history_replaced) return;
     if (r.mask_batch || r.fresh) {
         r.shape.client_limit = std::min(r.shape.client_limit + r.thresholds.growth, r.thresholds.hard);
     }

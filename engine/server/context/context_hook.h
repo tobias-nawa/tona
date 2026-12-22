@@ -56,6 +56,10 @@ struct ContextSettings {
     std::string cache_dir;  // empty: default platform data dir (or TONA_LOOKBACK_CACHE_DIR)
     size_t min_model_tokens = 300;
     size_t transcript_chars = 12000;
+    // A model summary of a section runs in chunks of about this many tokens, each its own short request that is kept
+    // when a later one is cancelled (about 1 s of prefill and 2 s of output on the recorded Inkling runs: the
+    // transcript limit over 8). TONA_LOOKBACK_CHUNK_TOKENS sets it; 0 summarizes the whole section in one request.
+    size_t chunk_tokens = 1500;
     size_t ledger_cap_chars = 12000;
 
     bool enabled() const { return mode != LookbackMode::Off; }
@@ -157,6 +161,10 @@ private:
     void note_request_gap(std::chrono::steady_clock::time_point now);
     void loop();
     bool summarize_one();
+    bool summarize_chunk(ModelSlot& slot, const context::SummaryWork& work,
+                         const std::vector<std::pair<size_t, size_t>>& chunks, std::vector<std::string>& outs);
+    bool finish_summary(ModelSlot& slot, const context::SummaryWork& work, context::SectionSummary sm,
+                        const std::vector<std::string>& outs);
     bool run_idle_job(ModelSlot& slot, std::vector<Message> msgs, int max_tokens, std::string& out);
     // The same for any request; `prepare` may change the job before it is submitted
     bool run_idle_request(ModelSlot& slot, const Request& q, const std::function<void(Job&)>& prepare,
