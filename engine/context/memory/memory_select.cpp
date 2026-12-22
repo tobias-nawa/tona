@@ -104,7 +104,8 @@ std::vector<const MemoryEntry*> matching(const std::vector<const MemoryEntry*>& 
     const std::vector<double> rel = bm25(docs, query);
     std::vector<std::pair<double, size_t>> scored;
     for (size_t i = 0; i < pool.size(); i++)
-        if (match_weight(words, i, q, pool.size()) >= kNeededMatchWeight && rel[i] > 0.0) scored.emplace_back(rel[i], i);
+        if (match_weight(words, i, q, pool.size()) >= kNeededMatchWeight && rel[i] > 0.0)
+            scored.emplace_back(rel[i], i);
     std::stable_sort(scored.begin(), scored.end(), [&](const auto& a, const auto& b) {
         return a.first != b.first ? a.first > b.first : pool[a.second]->id < pool[b.second]->id;
     });

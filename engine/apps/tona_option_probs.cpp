@@ -51,8 +51,8 @@ struct Flag {
     enum class Kind { Switch, Text, Number };
     const char* name;
     Kind kind;
-    bool Options::*on = nullptr;
-    std::string Options::*text = nullptr;
+    bool Options::* on = nullptr;
+    std::string Options::* text = nullptr;
 };
 
 const Flag kFlags[] = {
@@ -75,12 +75,15 @@ Options parse(int argc, char** argv) {
     for (int i = 2; i < argc; i++) {
         const std::string a = argv[i];
         const bool has_value = i + 1 < argc;
-        const auto flag = std::find_if(std::begin(kFlags), std::end(kFlags), [&](const Flag& f) { return a == f.name; });
+        const auto flag =
+            std::find_if(std::begin(kFlags), std::end(kFlags), [&](const Flag& f) { return a == f.name; });
         if (flag != std::end(kFlags) && flag->kind == Flag::Kind::Switch) {
             o.*(flag->on) = true;
         } else if (flag != std::end(kFlags) && has_value) {
-            if (flag->kind == Flag::Kind::Text) o.*(flag->text) = argv[++i];
-            else o.ctx = tona::tools::parse_int64(argv[++i]);
+            if (flag->kind == Flag::Kind::Text)
+                o.*(flag->text) = argv[++i];
+            else
+                o.ctx = tona::tools::parse_int64(argv[++i]);
         } else {
             throw std::invalid_argument("unknown argument " + a);
         }

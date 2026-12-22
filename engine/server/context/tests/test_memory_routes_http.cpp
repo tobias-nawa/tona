@@ -108,15 +108,20 @@ void test_memory_routes_http() {
         CHECK_M(answer(cli.Put(base + "default", hdr, R"({"enabled":true})", kJson), 200)["default_enabled"] == true);
         CHECK_M(answer(cli.Put(base + "default", hdr, R"({"enabled":false})", kJson), 200)["default_enabled"] == false);
         // One project on, with the name and folder the CLI sends, and an old one whose folder is gone
-        const json on = answer(cli.Put(proj, hdr, R"({"enabled":true,"name":"shop","path":"/home/me/shop"})", kJson), 200);
+        const json on =
+            answer(cli.Put(proj, hdr, R"({"enabled":true,"name":"shop","path":"/home/me/shop"})", kJson), 200);
         CHECK_M(on["enabled"] == true && on["key"] == kKey);
-        answer(cli.Put(base + kOld, hdr, json({{"enabled", true}, {"name", "shop"}, {"path", gone}}).dump(), kJson), 200);
+        answer(cli.Put(base + kOld, hdr, json({{"enabled", true}, {"name", "shop"}, {"path", gone}}).dump(), kJson),
+               200);
         // Add, edit, make firm, preview, delete an entry
-        const json made = answer(cli.Post(proj + "/entries", hdr, R"({"kind":"rule","text":"Always use tabs."})", kJson), 201);
+        const json made =
+            answer(cli.Post(proj + "/entries", hdr, R"({"kind":"rule","text":"Always use tabs."})", kJson), 201);
         const std::string id = made["id"];
         CHECK_M(!id.empty());
-        answer(cli.Post(base + kOld + "/entries", hdr, R"({"kind":"fact","text":"Staging runs in Frankfurt."})", kJson), 201);
-        const json edited = answer(cli.Patch(proj + "/entries/" + id, hdr, R"({"text":"Always use tabs in C files."})", kJson), 200);
+        answer(cli.Post(base + kOld + "/entries", hdr, R"({"kind":"fact","text":"Staging runs in Frankfurt."})", kJson),
+               201);
+        const json edited =
+            answer(cli.Patch(proj + "/entries/" + id, hdr, R"({"text":"Always use tabs in C files."})", kJson), 200);
         CHECK_M(entry_id_of(edited, "in C files") == id);
         const json firm = answer(cli.Patch(proj + "/entries/" + id, hdr, R"({"strength":"sure"})", kJson), 200);
         CHECK_M(firm["entries"][0]["strength"] == "sure");

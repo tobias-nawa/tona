@@ -444,7 +444,8 @@ void test_key_none_and_project_sanitization() {
     fs::create_directories(bad_proj);
     EXPECT(rig.run({"claude", bad_proj.string()}) == 0);
     const std::string hdr = rig.env_of("claude", "ANTHROPIC_CUSTOM_HEADERS");
-    EXPECT(!hdr.contains('\r') && project_headers_ok(hdr, "X-Tona-Project: projX-Injected: yes"));  // one line per header
+    EXPECT(!hdr.contains('\r') &&
+           project_headers_ok(hdr, "X-Tona-Project: projX-Injected: yes"));  // one line per header
 #endif
 }
 

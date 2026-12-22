@@ -30,7 +30,7 @@ UMLAUT = re.compile(r"[äöüÄÖÜß]")
 # installer. Everything else is English, the screens included.
 GERMAN_OK_PATHS = (
     "scripts/bench-long-code.txt",
-    "engine/context/memory/memory_words.cpp",   # words that mark pasted text, in the languages the memory knows
+    "engine/context/memory/memory_words.cpp",  # words that mark pasted text, in the languages the memory knows
     "engine/context/memory/memory_phrases.cpp",  # the phrase tables of project memory, one per language
     *THIRD_PARTY,
     *TEST_PATHS,

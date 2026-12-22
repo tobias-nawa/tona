@@ -170,8 +170,10 @@ void ProjectMemory::scan(const std::vector<Message>& msgs, const MemoryScope& sc
         if (judge_enabled_) queue_for_judge(m->content, found, scope, conversation);
         for (const GateCandidate& g : found) {
             if (judge_enabled_ && !g.explicit_request && !g.forget) continue;
-            if (g.forget) forget(scope, g, conversation, h);
-            else store_candidate(scope, g, conversation);
+            if (g.forget)
+                forget(scope, g, conversation, h);
+            else
+                store_candidate(scope, g, conversation);
         }
     }
 }

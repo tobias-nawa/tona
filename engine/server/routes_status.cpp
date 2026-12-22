@@ -249,7 +249,8 @@ bool exceeds_json_content_length(const ServerContext& ctx, const httplib::Reques
 // (never on DELETE); exceeds_json_content_length bounds it like the other JSON routes.
 bool has_unexpected_body(const httplib::Request& req) {
     if (req.method == "POST") return false;
-    const bool memory_write = (req.method == "PUT" || req.method == "PATCH") && req.path.rfind("/tona/v1/memory/", 0) == 0;
+    const bool memory_write =
+        (req.method == "PUT" || req.method == "PATCH") && req.path.rfind("/tona/v1/memory/", 0) == 0;
     if (memory_write && !req.has_header("Transfer-Encoding")) return false;
     if (req.has_header("Transfer-Encoding")) return true;
     if (!req.has_header("Content-Length")) return false;

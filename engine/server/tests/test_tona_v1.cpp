@@ -469,7 +469,6 @@ void test_context_ledger_active_and_persisted() {
 }
 
 }  // namespace
-
 namespace tona::server {
 void test_context_ledger_tenant_isolation();
 void test_memory_routes_http();
