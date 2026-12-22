@@ -218,4 +218,29 @@ std::string transcript(const Message& m, size_t result_chars) {
     return out;
 }
 
+std::string current_request(const std::vector<Message>& msgs) {
+    size_t from = msgs.size();
+    while (from > 0 && !(msgs[from - 1].role == "user" && !msgs[from - 1].content.empty())) from--;
+    std::string q;
+    for (size_t i = from > 0 ? from - 1 : 0; i < msgs.size(); i++) q += transcript(msgs[i], 800);
+    return clip(q, 3000);
+}
+
+std::vector<std::vector<std::string>> request_term_sets(const std::vector<Message>& msgs, const TermOptions& opts,
+                                                        bool skip_newest) {
+    constexpr size_t kRequestChars = 2000;  // a pasted log must not decide which words are common
+    std::vector<std::vector<std::string>> out;
+    size_t newest = msgs.size();
+    while (skip_newest && newest > 0 && !(msgs[newest - 1].role == "user" && !msgs[newest - 1].content.empty()))
+        newest--;
+    for (size_t i = 0; i < msgs.size(); i++) {
+        if (msgs[i].role != "user" || msgs[i].content.empty() || (skip_newest && i + 1 == newest)) continue;
+        auto t = terms(clip(msgs[i].content, kRequestChars), opts);
+        std::sort(t.begin(), t.end());
+        t.erase(std::unique(t.begin(), t.end()), t.end());
+        out.push_back(std::move(t));
+    }
+    return out;
+}
+
 }  // namespace tona::context

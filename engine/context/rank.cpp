@@ -258,6 +258,14 @@ double word_weight(const std::vector<std::string>& doc, const std::string& t, co
     return 0.0;
 }
 
+// The share of the earlier requests that contain the word (0 without enough requests)
+double request_share(const RecallOptions& opts, const std::string& t) {
+    if (!opts.requests || opts.requests->size() < opts.min_requests) return 0.0;
+    size_t n = 0;
+    for (const auto& r : *opts.requests) n += std::binary_search(r.begin(), r.end(), t) ? 1 : 0;
+    return static_cast<double>(n) / static_cast<double>(opts.requests->size());
+}
+
 // The sections that hold a query word (or a similar one) decide its IDF. A word that no section has (filler, another
 // language, a paraphrase) counts `unknown_weight` of the mass it would get, so that filler of any language costs
 // little while the words that name a section still carry the share.
@@ -272,7 +280,7 @@ QueryMass query_mass(const std::vector<const std::vector<std::string>*>& docs, c
             if (d && word_weight(*d, t, opts) > 0.0) df++;
         }
         const double idf = std::log((n_docs + 1.0) / (static_cast<double>(df) + 1.0)) + 1.0;
-        m.idf[t] = df > 0 ? idf : idf * unknown;
+        m.idf[t] = (df > 0 ? idf : idf * unknown) * (1.0 - request_share(opts, t));
         m.total += m.idf[t];
     }
     return m;

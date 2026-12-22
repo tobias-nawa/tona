@@ -108,6 +108,40 @@ void test_cover_counts_known_words_only() {
     CHECK(hits[0].matched == 2);
 }
 
+void test_words_of_most_requests_count_less() {
+    const std::vector<std::string> d0 = {"export", "files", "invoice", "notes", "read", "retry"};
+    const std::vector<std::string> d1 = {"files", "notes", "parser", "read", "report"};
+    const std::vector<const std::vector<std::string>*> docs = {&d0, &d1};
+    // the wording of a tool-driven session: every request reads files and writes notes, only the names differ
+    const std::vector<std::vector<std::string>> reqs = {{"files", "notes", "read", "scan"},
+                                                        {"files", "notes", "read", "tidy"},
+                                                        {"files", "notes", "parser", "read"},
+                                                        {"files", "notes", "read", "tool"}};
+    const std::string q = "read files notes export";
+    RecallOptions o;
+    CHECK(recall_hits(docs, q, 0.5, 2, o).size() == 2);  // both sections match the repeated wording
+    o.requests = &reqs;
+    const auto hits = recall_hits(docs, q, 0.5, 2, o);
+    CHECK(hits.size() == 1);  // only the section that holds the word that differs is left
+    CHECK(hits[0].cand == 0);
+    o.min_requests = 5;  // too few requests: no statistics
+    CHECK(recall_hits(docs, q, 0.5, 2, o).size() == 2);
+}
+
+void test_current_request_and_request_sets() {
+    const std::vector<Message> msgs = {{"user", "Read the parser", "", {}},
+                                       {"assistant", "ok", "", {}},
+                                       {"user", "Read the parser again", "", {}},
+                                       {"assistant", "done", "", {}}};
+    const std::string q = current_request(msgs);
+    CHECK(q.find("again") != std::string::npos);
+    CHECK(q.find("done") != std::string::npos);
+    CHECK(request_term_sets(msgs, TermOptions{}, false).size() == 2);
+    const auto earlier = request_term_sets(msgs, TermOptions{}, true);
+    CHECK(earlier.size() == 1);
+    CHECK(has(earlier[0], "parser") && !has(earlier[0], "again"));
+}
+
 void test_store_indexes_with_the_options() {
     SessionStore store(4, 6000);
     TermOptions o;
@@ -135,6 +169,8 @@ int main() {
     test_stemming_maps_forms_to_one_word();
     test_unicode_words();
     test_words_that_start_alike();
+    test_words_of_most_requests_count_less();
+    test_current_request_and_request_sets();
     test_cover_counts_known_words_only();
     test_store_indexes_with_the_options();
     std::puts("recall_words: ok");

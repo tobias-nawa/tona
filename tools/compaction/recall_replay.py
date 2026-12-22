@@ -9,7 +9,8 @@ only the compacted part is archived). The probe runs once with the shipped word 
 the report lists per request what each setting would add, with the first words of every section, so a human can judge
 whether it was useful.
 
-Usage: recall_replay.py --probe PROBE --out DIR --options "--stem --german ..." DUMPDIR [DUMPDIR ...]
+Usage: recall_replay.py --probe PROBE --out DIR [--setting "label=probe args" ...] DUMPDIR [DUMPDIR ...]
+The setting "plain" (no probe arguments) is always run first.
 """
 
 import argparse
@@ -92,17 +93,31 @@ def excerpt(msgs, sec, width=200):
     return " | ".join(parts)[: width * 3]
 
 
+def model_calls(flat):
+    """Indexes at which the model is called: after a user message or a tool result (the request ends there)."""
+    return [i for i in range(1, len(flat) + 1) if flat[i - 1]["role"] in ("user", "tool")]
+
+
 def replay_session(binary, name, messages, out, settings):
-    flat, requests = convert(messages)
-    rows, lines = [], [f"## {name}: {len(flat)} messages, {len(requests)} user requests\n"]
-    for k, at in enumerate(requests):
+    """One probe run per model call, with the query the engine builds itself (newest user message and what follows)."""
+    flat, user_requests = convert(messages)
+    firsts = set(user_requests)
+    rows, lines = [], [f"## {name}: {len(flat)} messages\n"]
+    for k, at in enumerate(model_calls(flat)):
         if at < 8:
             continue
-        query = flat[at]["content"]
         cases = out / f"{name}.{k}.json"
-        cases.write_text(json.dumps({"messages": flat[:at], "queries": [{"id": "q", "text": query}]}))
-        lines.append(f"### request {k} (message {at}): {' '.join(query.split())[:160]}")
-        row = {"session": name, "request": k, "at": at}
+        cases.write_text(
+            json.dumps(
+                {
+                    "messages": flat[:at],
+                    "queries": [{"id": "q", "auto": True}],
+                    "query_in_messages": True,
+                }
+            )
+        )
+        row = {"session": name, "call": k, "at": at, "new_user_request": (at - 1) in firsts}
+        lines.append(f"### call {k} (messages {at}){' NEW REQUEST' if row['new_user_request'] else ''}")
         for label, extra in settings.items():
             dest = out / f"{name}.{k}.{label}.json"
             subprocess.run([str(binary), str(cases), str(dest), *extra], check=True)
@@ -121,11 +136,20 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--probe", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
-    ap.add_argument("--options", default="--split-identifiers 1 --stem 1 --german 1 --cover 0.40")
+    ap.add_argument(
+        "--setting",
+        action="append",
+        default=[],
+        metavar="LABEL=ARGS",
+        help='probe arguments of one setting, e.g. "words=--unicode 1 --shared-start 1"',
+    )
     ap.add_argument("dumps", nargs="+", type=Path)
     a = ap.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
-    settings = {"shipped": [], "options": a.options.split()}
+    settings = {"plain": []}
+    for item in a.setting:
+        label, _, args = item.partition("=")
+        settings[label] = args.split()
     rows, lines = [], []
     for d in a.dumps:
         r, ln = replay_session(a.probe, d.parent.name + "-" + d.name, load_session(d), a.out, settings)
@@ -133,8 +157,11 @@ def main(argv=None):
         lines += ln
     (a.out / "replay.json").write_text(json.dumps(rows))
     (a.out / "replay.txt").write_text("\n".join(lines) + "\n")
-    changed = sum(1 for r in rows if r["shipped"]["taken"] != r["options"]["taken"])
-    print(f"{len(rows)} requests, recalled sections differ in {changed}; reading file {a.out / 'replay.txt'}")
+    print(f"{len(rows)} model calls")
+    for label in settings:
+        fired = sum(1 for r in rows if r[label]["taken"])
+        tok = sum(r[label]["tokens"] for r in rows) / max(len(rows), 1)
+        print(f"{label:<12} recalls something in {fired} calls, {tok:.0f} tokens added per call on average")
     return 0
 
 

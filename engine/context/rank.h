@@ -60,6 +60,11 @@ struct RecallOptions {
     // when one sits inside the other (merged, gemerged; export, Rechnungsexport)
     bool shared_start = false;
     bool contained = false;
+    // Term sets of the earlier user requests of the session. A query word that most of them contain (the wording a
+    // tool-driven session repeats) counts by one minus its share of the requests; fewer than `min_requests` of them
+    // switch this off.
+    const std::vector<std::vector<std::string>>* requests = nullptr;
+    size_t min_requests = 4;
 };
 
 struct RecallHit {

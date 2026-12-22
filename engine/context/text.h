@@ -57,6 +57,12 @@ std::vector<std::string> call_paths(const ToolCall& c);
 // UTF-8-safe clipping from the end or middle
 std::string clip(std::string_view s, size_t max_bytes);
 std::string clip_middle(std::string_view s, size_t head_bytes, size_t tail_bytes);
+// The text a recall search starts from: the newest user message and everything after it, clipped
+std::string current_request(const std::vector<Message>& msgs);
+// Term sets (sorted, unique) of the user messages. With `skip_newest` the newest one is left out: it is the request
+// itself, whose words must not count against it.
+std::vector<std::vector<std::string>> request_term_sets(const std::vector<Message>& msgs, const TermOptions& opts,
+                                                        bool skip_newest);
 // Compact readable transcript of one message (with tool calls and clipped tool output)
 std::string transcript(const Message& m, size_t result_chars = 1500);
 

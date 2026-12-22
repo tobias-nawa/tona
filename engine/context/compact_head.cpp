@@ -246,14 +246,6 @@ std::vector<RecallCand> recall_candidates(const Snapshot& snap, const std::vecto
     return out;
 }
 
-std::string current_request(const std::vector<Message>& msgs) {
-    size_t from = msgs.size();
-    while (from > 0 && !(msgs[from - 1].role == "user" && !msgs[from - 1].content.empty())) from--;
-    std::string q;
-    for (size_t i = from > 0 ? from - 1 : 0; i < msgs.size(); i++) q += transcript(msgs[i], 800);
-    return clip(q, 3000);
-}
-
 std::string recall_text(const RecallCand& c, size_t cap_tokens,
                         const std::unordered_map<std::string, std::string>& sup_anchors, const TokenCounter& count) {
     std::string orig;
@@ -283,7 +275,13 @@ Recalled update_recall(const Snapshot& snap, const std::vector<Message>& msgs, s
     std::vector<const std::vector<std::string>*> docs;
     docs.reserve(cands.size());
     for (const auto& c : cands) docs.push_back(c.terms);
-    const auto hits = recall_hits(docs, current_request(msgs), p.recall_cover, 2, recall_options(p));
+    std::vector<std::vector<std::string>> requests;
+    RecallOptions ro = recall_options(p);
+    if (p.recall_request_weight) {
+        requests = request_term_sets(msgs, p.recall_words, true);
+        ro.requests = &requests;
+    }
+    const auto hits = recall_hits(docs, current_request(msgs), p.recall_cover, 2, ro);
     size_t added = 0;
     for (const auto& h : hits) {
         if (added >= p.recall_sections || rec.tokens >= budget) break;

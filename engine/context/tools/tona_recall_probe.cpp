@@ -6,11 +6,14 @@
 //   (options, each off by default) CASES.json: {"messages": [...], "queries": [{"id": "...", "text": "..."}]}, messages
 //   as tona-compact-replay reads them. Sections are cut as the engine cuts them; the last --tail sections stay out as
 //   the verbatim tail, all earlier closed sections are archived and searched with recall_hits on the engine's term
-//   sets. Optional: "extra_terms": {"<section index>": ["word", ...]} adds search-only words to a section, and a query
-//   may carry "alts": {"<word>": ["other", ...]} with "alt_weight" in the case file (other words for a query word).
-//   OUT.json: per query the sections that update_recall would take (up to --sections, within the recall budget of
-//   recall_frac * --ctx) with first/last message, cover, matched terms and tokens added, plus the ranked top 30 and the
-//   list of archived sections (section_list).
+//   sets. A query with "auto": true takes its text as the engine does (the newest user message and what follows it)
+//   and "query_in_messages": true in the case file says that this message is the last user message of "messages"
+//   (--request-weight 1 then leaves it out of the word statistics of the earlier requests). Optional: "extra_terms":
+//   {"<section index>": ["word", ...]} adds search-only words to a section, and a query may carry "alts": {"<word>":
+//   ["other", ...]} with "alt_weight" in the case file (other words for a query word). OUT.json: per query the sections
+//   that update_recall would take (up to --sections, within the recall budget of recall_frac * --ctx) with first/last
+//   message, cover, matched terms and tokens added, plus the ranked top 30 and the list of archived sections
+//   (section_list).
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -35,6 +38,7 @@ struct Opts {
     double recall_frac = 0.10;
     context::RecallOptions recall;
     size_t step_cap = 6000;  // SessionStore default
+    bool request_weight = false;
 };
 
 json ranked_json(const std::vector<context::RecallHit>& hits, const std::vector<context::Section>& cand, size_t n) {
@@ -95,6 +99,7 @@ bool set_option(Opts& o, const std::string& k, double v) {
         {"--contained", [&] { o.recall.contained = v != 0; }},
         {"--cover-known", [&] { o.recall.cover_known_only = v != 0; }},
         {"--unknown-weight", [&] { o.recall.unknown_weight = v; }},
+        {"--request-weight", [&] { o.request_weight = v != 0; }},
     };
     const auto it = setters.find(k);
     if (it == setters.end()) return false;
@@ -174,9 +179,16 @@ int run(int argc, char** argv) {
     const double alt_weight = cases.value("alt_weight", 0.6);
 
     json out = {{"sections", sections.size()}, {"queries", json::array()}};
+    const Archive arc{msgs, sections, terms};
+    std::vector<std::vector<std::string>> requests;
+    if (o.request_weight)
+        requests = context::request_term_sets(msgs, o.recall.words, cases.value("query_in_messages", false));
     for (const auto& q : cases.at("queries")) {
-        json r =
-            run_query(q.at("text"), Archive{msgs, sections, terms}, o, query_options(q, o.recall, alt_weight), count);
+        context::RecallOptions ro = query_options(q, o.recall, alt_weight);
+        if (o.request_weight) ro.requests = &requests;
+        const std::string text =
+            q.value("auto", false) ? context::current_request(msgs) : q.at("text").get<std::string>();
+        json r = run_query(text, arc, o, ro, count);
         r["id"] = q.at("id");
         out["queries"].push_back(std::move(r));
     }
