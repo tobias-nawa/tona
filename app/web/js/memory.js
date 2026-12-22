@@ -6,10 +6,10 @@
 import { api, ApiError, memoryApi } from "./api.js";
 import { onLocaleChange, t } from "./i18n.js";
 import { hideState, reasonText, showError, showMsg, showState } from "./memory-chrome.js";
-import { el, groupSections, useRows } from "./memory-render.js";
+import { el, groupSections } from "./memory-render.js";
+import { previewMethods } from "./memory-preview.js";
 
 const $ = (id) => document.getElementById(id);
-const PREVIEW_DELAY_MS = 250;
 const UNDO_MS = 8000; // the undo time of a delete, as fixed in the memory contract
 const SEARCH_FROM = 20; // a search field shows when a project has more entries than this
 
@@ -62,12 +62,14 @@ export class ProjectMemory {
   }
 
   async openView() {
+    this.setDone("");
     this.onOpenView();
     await this.load();
   }
 
   // leave sends a delete that still waits for its undo time; nothing stays behind in the page.
   leave() {
+    this.setDone("");
     this.sendPendingNow();
     this.setMsg("");
   }
@@ -165,6 +167,7 @@ export class ProjectMemory {
   }
 
   async pick(key) {
+    this.setDone("");
     this.sendPendingNow();
     this.setMsg("");
     this.editingID = "";
@@ -432,13 +435,23 @@ export class ProjectMemory {
 
   async wipe() {
     $("mem-wipe-dialog").close();
+    const name = this.detail?.name || this.current()?.name || "";
+    let done = false;
     await this.guard(async () => {
       await memoryApi.removeAll(this.key);
-      this.setMsg(t("memory.wiped"));
       this.editingID = "";
+      done = true;
     });
+    if (!done) return;
     await this.load();
     this.setMsg(t("memory.wiped"));
+    this.setDone(t("memory.wiped_all", { name }));
+  }
+
+  // setDone writes the line above the page that says a delete worked; the project may be gone from the list by then.
+  setDone(text) {
+    $("mem-done").textContent = text;
+    $("mem-done").hidden = !text;
   }
 
   askAdopt(from) {
@@ -464,34 +477,6 @@ export class ProjectMemory {
     });
     await this.load();
   }
-
-  // What a new chat starts with.
-
-  previewLater() {
-    clearTimeout(this.previewTimer);
-    this.previewTimer = setTimeout(() => this.previewNow(), PREVIEW_DELAY_MS);
-  }
-
-  async previewNow() {
-    const d = this.detail;
-    if (!d || !d.enabled) return;
-    const seq = ++this.previewSeq;
-    let res;
-    try {
-      res = await memoryApi.preview(this.key, $("mem-req").value);
-    } catch {
-      if (seq === this.previewSeq) {
-        $("mem-use").replaceChildren();
-        $("mem-sum").textContent = t("memory.preview_failed");
-      }
-      return;
-    }
-    if (seq !== this.previewSeq) return;
-    const byID = new Map((d.entries || []).map((e) => [e.id, e]));
-    const rows = useRows(res.entries || [], byID);
-    if (!rows.length) rows.push(el("li", "mem-use-row muted", t("memory.use_none")));
-    $("mem-use").replaceChildren(...rows);
-    const total = this.entries().length;
-    $("mem-sum").textContent = t("memory.use_summary", { used: (res.entries || []).length, total, tokens: res.tokens || 0 });
-  }
 }
+
+Object.assign(ProjectMemory.prototype, previewMethods);

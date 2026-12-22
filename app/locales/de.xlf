@@ -11671,6 +11671,15 @@
         <target>Der Schalter darüber gilt nur für dieses Projekt und hat Vorrang vor diesem.</target>
       </segment>
     </unit>
+    <unit id="memory.wiped_all">
+      <notes>
+        <note category="context">Line above the page after delete all. {name} is the name of the project.</note>
+      </notes>
+      <segment>
+        <source>Everything about {name} is deleted.</source>
+        <target>Alles über {name} ist gelöscht.</target>
+      </segment>
+    </unit>
     <unit id="memory.undone">
       <notes>
         <note category="context">Status line after undo.</note>

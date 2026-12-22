@@ -24,6 +24,7 @@
 .mem-label { font-size: 13px; font-weight: 500; color: var(--ink-soft); }
 .mem-select { max-width: 100%; min-width: 0; }
 .mem-notice { margin: 0; }
+.mem-inner .mem-done { margin: 0; font-weight: 500; }
 .mem-tag { align-self: flex-start; font-size: 12px; font-weight: 500; color: var(--muted); }
 .mem-tag.is-sure { color: var(--ink-soft); }
 .mem-search { margin-top: var(--sp-2); }

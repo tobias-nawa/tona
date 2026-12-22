@@ -185,11 +185,12 @@ The `Folder batch jobs` tab inside Scheduled runs a task across a local folder i
 |---|---|
 | Projects | A project appears by itself when a coding tool starts in its folder (for example `tona claude`); the picker shows the name and, for equal names, the folder. A project whose folder no longer exists is offered for `Take over` into the chosen project, after a confirmation. |
 | Strength | A `sure` rule is always used (`Always used`); a `noted` entry (`Used when it fits`, with the hint that Tona is not certain it was meant to last) is used only when it fits the request. `Make firm` turns a noted entry into a sure one. |
-| Entries | Add with a kind (rule, decision, fact, dead end; a search field shows above 20 entries), edit (the old text shows as replaced), delete with `Undo` (adds the entry again through the API; the text is held only until the page is left). `Delete all` asks in the page. |
+| Entries | Add with a kind (rule, decision, fact, dead end; a search field shows above 20 entries), edit (the old text shows as replaced), delete waits 8 seconds and `Undo` only cancels it (it is sent at once when the page is left or closed, and the page says `Deleted` only after the engine answered). `Delete all` asks in the page and then says `Everything about <project> is deleted.` above the page; the project then leaves the list. |
 | Refused text | An entry that looks like a secret is refused with a plain sentence; the text is not stored anywhere. |
 | What a new chat starts with | `POST /tona/v1/memory/{key}/preview` for the typed request. |
 | States | No project yet, memory off, empty list, engine not running, engine busy, engine without project memory, errors. |
 | Scope | Chats of the app itself get no project memory in this version. |
+| Tests | `app/uitest/memory_views.py` runs against the fake engine. `app/uitest/memory_real.py` starts a real `tona-server` without a model and a real tona-app on private ports and clicks every control; `just test-ui` runs it when `work/build/engine/tona-server` or `TONA_REAL_SERVER` exists and prints one `SKIP` line otherwise. |
 
 ## Engine control
 

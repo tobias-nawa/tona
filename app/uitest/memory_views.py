@@ -212,6 +212,10 @@ def test_memory_actions(env) -> None:
         lambda: "Ask before" not in "".join(_fake(env)["texts"]) and "All text" not in "".join(_fake(env)["texts"]),
         "all text erased",
     )
+    wait_until(
+        lambda: page.inner_text("#mem-done") == "Everything about garden-planner is deleted.",
+        "the page says that delete all worked",
+    )
     _clean(env)
 
 

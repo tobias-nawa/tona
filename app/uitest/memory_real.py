@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: MIT
 """The project memory page against the real engine routes (#1642): a real tona-server without a model, a real tona-app,
 a headless Chromium, every button once. The fake engine of the other UI tests cannot find a mismatch between the page
-and the engine, so this run exists next to them. It is not part of `just test-ui`: it needs a tona-server binary.
+and the engine, so this run exists next to them. `just test-ui` runs it when a tona-server is there
+(work/build/engine/tona-server or TONA_REAL_SERVER) and prints one SKIP line when not.
 
     TONA_REAL_SERVER=<tona-server> work/venv-ui/bin/python app/uitest/memory_real.py [--phone]
 
@@ -31,6 +32,7 @@ PROJECT = "0123456789abcdef"
 OLD_PROJECT = "fedcba9876543210"
 WAIT = 15000
 # Built from parts so that no secret scanner sees a literal one in this file.
+NOTED = "Prefer small functions."
 SECRET = "pass" + "word = " + "hunter2" * 2
 
 
@@ -48,29 +50,43 @@ def texts_in_engine() -> str:
     return json.dumps(engine_call("GET", PROJECT))
 
 
-def start_programs(server: Path) -> list[subprocess.Popen]:
-    shutil.rmtree(WORK, ignore_errors=True)
-    for sub in ("home", "data", "lookback", "folder"):
-        (WORK / sub).mkdir(parents=True)
-    env = {
+def program_env() -> dict[str, str]:
+    return {
         **os.environ,
         "HOME": str(WORK / "home"),
         "XDG_DATA_HOME": str(WORK / "home" / "data"),
         "XDG_CONFIG_HOME": str(WORK / "home" / "cfg"),
         "TONA_LOOKBACK_CACHE_DIR": str(WORK / "lookback"),
     }
-    eng = subprocess.Popen(
+
+
+def start_engine(server: Path) -> subprocess.Popen:
+    return subprocess.Popen(
         [str(server), "/nonexistent.gguf", "--backend", "cpu", "--host", "127.0.0.1", "--port", str(ENGINE_PORT),
          "--allow-no-auth", "--lazy-load"],
-        env=env, stdout=(WORK / "server.log").open("w"), stderr=subprocess.STDOUT,
+        env=program_env(), stdout=(WORK / "server.log").open("a"), stderr=subprocess.STDOUT,
     )  # fmt: skip
-    app = subprocess.Popen(
+
+
+def start_app() -> subprocess.Popen:
+    return subprocess.Popen(
         [str(ROOT / "work" / "tona-app-real"), "--port", str(APP_PORT), "--engine", f"http://127.0.0.1:{ENGINE_PORT}",
          "--data-dir", str(WORK / "data"), "--token-file", str(WORK / "home" / "app-token"),
          "--engine-control", "off", "--print-url"],
-        env=env, stdout=subprocess.PIPE, text=True,
+        env=program_env(), stdout=subprocess.PIPE, text=True,
     )  # fmt: skip
-    return [eng, app]
+
+
+def make_one_entry_noted(text: str) -> None:
+    """The memory store file of the project, with one entry marked noted: only the judge writes such entries, and no
+    model runs here. The server is stopped while the file changes."""
+    files = list((WORK / "lookback" / "projects").glob(f"*-{PROJECT}.json"))
+    expect(len(files) == 1, f"one store file of the project, found {len(files)}")
+    doc = json.loads(files[0].read_text())
+    hit = [e for e in doc["entries"] if e["text"] == text]
+    expect(len(hit) == 1, "the entry to mark as noted is in the store file")
+    hit[0]["strength"] = "noted"
+    files[0].write_text(json.dumps(doc))
 
 
 def wait_engine() -> None:
@@ -94,6 +110,7 @@ def seed() -> None:
         ("dead_end", "Weather data from the old service failed."),
     ]:
         engine_call("POST", f"{PROJECT}/entries", {"kind": kind, "text": text})
+    engine_call("POST", f"{PROJECT}/entries", {"kind": "rule", "text": NOTED})
     engine_call("PUT", OLD_PROJECT, {"enabled": True, "name": "old-shop", "path": str(WORK / "gone")})
     engine_call("POST", f"{OLD_PROJECT}/entries", {"kind": "rule", "text": "Ask before adding a package."})
 
@@ -143,10 +160,10 @@ def buttons(page) -> None:
     page.click("#mem-default")
     wait_until(lambda: page.get_attribute("#mem-default", "aria-checked") == "false", "all projects off")
     # add, refused secret, edit
-    page.fill("#mem-text", "Prefer small functions.")
+    page.fill("#mem-text", "Keep the watering plan simple.")
     page.click("#mem-add-btn")
-    wait_until(lambda: "Prefer small functions." in rows(page), "add shows the entry")
-    expect("Prefer small functions." in texts_in_engine(), "add reached the engine")
+    wait_until(lambda: "Keep the watering plan simple." in rows(page), "add shows the entry")
+    expect("Keep the watering plan simple." in texts_in_engine(), "add reached the engine")
     page.fill("#mem-text", SECRET)
     page.click("#mem-add-btn")
     wait_until(
@@ -164,12 +181,13 @@ def buttons(page) -> None:
     page.locator("#mem-list [data-act=save]").click()
     wait_until(lambda: "The database is Postgres." in rows(page), "edit shows the new text")
     expect("Replaced: The database is SQLite." in page.inner_text("#mem-list"), "the old text shows as replaced")
-    # make firm (an entry that is noted): the engine marks entries made by hand as sure, so only the call is checked
-    # when a noted entry exists
-    noted = page.locator("#mem-list [data-act=firm]")
-    if noted.count():
-        noted.first.click()
-        wait_until(lambda: page.locator("#mem-list [data-act=firm]").count() == noted.count() - 1, "make firm")
+    # make firm: the noted rule becomes a sure one in the engine
+    row = f'#mem-list li:has-text("{NOTED}")'
+    expect(page.locator(f"{row} .mem-tag:not(.is-sure)").count() == 1, "the noted rule is labeled")
+    page.locator(f"{row} [data-act=firm]").click()
+    wait_until(lambda: page.locator(f"{row} [data-act=firm]").count() == 0, "make firm removes the button")
+    entry = next(e for e in engine_call("GET", PROJECT)["entries"] if e["text"] == NOTED)
+    expect(entry["strength"] == "sure", f"make firm reached the engine: {entry['strength']}")
     # delete with undo, then delete for real
     target = "The test server has 8 GB of memory."
     page.locator(f'#mem-list li:has-text("{target}") [data-act=delete]').click()
@@ -204,20 +222,39 @@ def wipe(page) -> None:
     wait_until(lambda: not engine_call("GET", "projects")["projects"], "delete all removed the project in the engine")
     wait_until(lambda: page.locator("#mem-state:not([hidden])").count() > 0, "the page says there is no project yet")
     expect("No project yet" in page.inner_text("#mem-state"), "the page names the state")
+    done = page.inner_text("#mem-done")
+    expect(done == "Everything about shop is deleted.", f"the page says it worked: {done!r}")
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--phone", action="store_true")
-    args = ap.parse_args()
-    server = Path(os.environ.get("TONA_REAL_SERVER", ""))
-    expect(server.is_file(), "set TONA_REAL_SERVER to a tona-server binary")
+def build_app() -> None:
+    """tona-app of this checkout, next to the fixture build; the pinned Go toolchain, two threads at most."""
+    env = {**os.environ, "GOMAXPROCS": "2"}
+    subprocess.run(
+        [str(ROOT / "scripts" / "go.sh"), "-C", "app", "build", "-o", "../work/tona-app-real", "./cmd/tona-app"],
+        cwd=ROOT, env=env, check=True,
+    )  # fmt: skip
+
+
+def run(server: Path, phone: bool) -> bool:
+    """One run at one width; True when every button worked."""
     from playwright.sync_api import sync_playwright
 
-    procs = start_programs(server)
+    build_app()
+    shutil.rmtree(WORK, ignore_errors=True)
+    for sub in ("home", "data", "lookback", "folder"):
+        (WORK / sub).mkdir(parents=True)
+    procs: list[subprocess.Popen] = []
     try:
+        engine = start_engine(server)
+        procs.append(engine)
         wait_engine()
         seed()
+        engine.terminate()
+        engine.wait(timeout=20)
+        make_one_entry_noted(NOTED)
+        procs[0] = start_engine(server)
+        wait_engine()
+        procs.append(start_app())
         token = ""
         for _ in range(100):
             tokfile = WORK / "home" / "app-token"
@@ -229,28 +266,54 @@ def main() -> int:
         time.sleep(1)
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
-            size = {"width": 400, "height": 800} if args.phone else {"width": 1280, "height": 800}
+            size = {"width": 400, "height": 800} if phone else {"width": 1280, "height": 800}
             page = browser.new_context(viewport=size, locale="en-US").new_page()
             sign_in(page, token)
-            open_page(page, args.phone)
-            adopt_first = page.locator("#mem-adopt:not([hidden])").count() > 0
-            if not adopt_first:
+            open_page(page, phone)
+            if page.locator("#mem-adopt:not([hidden])").count() == 0:
                 pick(page, "shop")
             buttons(page)
             adopt(page)
             wipe(page)
             browser.close()
-        print("ok    memory page against the real server", "(phone)" if args.phone else "(desktop)")
-        return 0
+        print("ok    memory page against the real server", "(phone)" if phone else "(desktop)")
+        return True
     except Exception as err:
         import traceback
 
         traceback.print_exc()
         print(f"FAIL  memory page against the real server: {str(err)[:200]}")
-        return 1
+        return False
     finally:
         for p in procs:
             p.terminate()
+
+
+def find_server() -> Path | None:
+    """TONA_REAL_SERVER, else the engine build of this checkout."""
+    given = os.environ.get("TONA_REAL_SERVER")
+    for path in ([Path(given)] if given else []) + [ROOT / "work" / "build" / "engine" / "tona-server"]:
+        if path.is_file():
+            return path
+    return None
+
+
+def run_both() -> bool:
+    """The step of just test-ui: both widths, or one clear line when there is no server binary."""
+    server = find_server()
+    if server is None:
+        print("SKIP  memory page against the real server: no tona-server (build the engine or set TONA_REAL_SERVER)")
+        return True
+    return all([run(server, False), run(server, True)])
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--phone", action="store_true")
+    args = ap.parse_args()
+    server = find_server()
+    expect(server is not None, "set TONA_REAL_SERVER to a tona-server binary")
+    return 0 if run(server, args.phone) else 1
 
 
 if __name__ == "__main__":

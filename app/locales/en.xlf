@@ -10375,6 +10375,14 @@
         <source>The switch above is for this project only and wins over this one.</source>
       </segment>
     </unit>
+    <unit id="memory.wiped_all">
+      <notes>
+        <note category="context">Line above the page after delete all. {name} is the name of the project.</note>
+      </notes>
+      <segment>
+        <source>Everything about {name} is deleted.</source>
+      </segment>
+    </unit>
     <unit id="memory.undone">
       <notes>
         <note category="context">Status line after undo.</note>
