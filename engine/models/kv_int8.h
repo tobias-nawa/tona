@@ -44,13 +44,9 @@ TONA_KV8_CONSTEXPR int64_t scale_offset(int nkv, int hd, int head, bool is_v) {
 
 TONA_KV8_FN float scale_of(float max_abs) { return max_abs > 0.0f ? max_abs / (float)kLevels : 1.0f; }
 
-TONA_KV8_FN int8_t quantize(float x, float scale) {
-#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
-    return (int8_t)__float2int_rn(x / scale);  // the device intrinsic; the host pass below rounds the same way
-#else
-    return (int8_t)std::nearbyint(x / scale);
-#endif
-}
+// rintf rounds to nearest even in host and device code (the device maps it to cvt.rni and v_rndne_f32), and it needs no
+// device-only intrinsic, so the same function compiles in a host translation unit and in a .cu or HIP file
+TONA_KV8_FN int8_t quantize(float x, float scale) { return (int8_t)(int)rintf(x / scale); }
 
 TONA_KV8_FN float dequantize(int8_t q, float scale) { return (float)q * scale; }
 
@@ -88,7 +84,7 @@ TONA_KV8_FN float read_value(const uint8_t* r, int nkv, int hd, int head, bool i
 TONA_KV8_FN void round_trip(float* x, int n_vec, int hd) {
     for (int i = 0; i < n_vec; i++)
         for (int g = 0; g < hd / kGroup; g++) {
-            float* p = x + (int64_t)i * hd + g * kGroup;
+            float* p = x + (int64_t)i * hd + (int64_t)g * kGroup;
             float m = 0.0f;
             for (int j = 0; j < kGroup; j++) m = (p[j] < 0.0f ? -p[j] : p[j]) > m ? (p[j] < 0.0f ? -p[j] : p[j]) : m;
             const float sc = scale_of(m);

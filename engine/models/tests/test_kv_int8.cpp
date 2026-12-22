@@ -65,9 +65,9 @@ void test_round_trip_error_bound() {
     for (int i = 0; i < kNkv; i++)
         for (int gi = 0; gi < kHd / kGroup; gi++) {
             float m = 0.0f;
-            for (int j = 0; j < kGroup; j++) m = std::fmax(m, std::fabs(x[(size_t)(i * kHd + gi * kGroup + j)]));
+            for (int j = 0; j < kGroup; j++) m = std::fmax(m, std::fabs(x[(size_t)i * kHd + (size_t)gi * kGroup + j]));
             for (int j = 0; j < kGroup; j++) {
-                const size_t at = (size_t)(i * kHd + gi * kGroup + j);
+                const size_t at = (size_t)i * kHd + (size_t)gi * kGroup + j;
                 EXPECT(std::fabs(x[at] - y[at]) <= scale_of(m) * 0.5f * 1.0001f);
             }
         }

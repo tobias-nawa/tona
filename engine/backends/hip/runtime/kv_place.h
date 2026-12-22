@@ -10,10 +10,10 @@ namespace tona::gpu {
 
 struct KvSplit : backend::KvSplit {
     KvSplit() = default;
-    KvSplit(const backend::KvSplit& p) : backend::KvSplit(p) {}
+    explicit KvSplit(const backend::KvSplit& p) : backend::KvSplit(p) {}
 
     static KvSplit plan(size_t n_main, size_t n_mtp, int64_t max_ctx, size_t row, size_t budget) {
-        return backend::KvSplit::plan({n_main, n_mtp, max_ctx, row}, budget);
+        return KvSplit(backend::KvSplit::plan({n_main, n_mtp, max_ctx, row}, budget));
     }
     static size_t default_budget(size_t n_main, size_t n_mtp, int64_t max_ctx, size_t row, int64_t free_bytes,
                                  int64_t reserve_bytes) {

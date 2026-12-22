@@ -198,7 +198,8 @@ void test_int8_rows() {
     const Qwen35Hparams hp = ornith_hp();
     const SeqLayout f16 = compute_seq_layout(hp), i8 = compute_seq_layout(hp, true);
     EXPECT(i8.kv_row8 == 1152 && i8.kv_row8 == tona::kv8::row_bytes(2, 256));
-    EXPECT(f16.kv_row() == 10 * 2048 && i8.kv_row() == 10 * 1152);  // 20,480 against 11,520 bytes per cell
+    EXPECT(f16.kv_row() == size_t{10} * 2048 &&
+           i8.kv_row() == size_t{10} * 1152);  // 20,480 against 11,520 bytes per cell
     EXPECT(i8.kv_k_one() == 1152 && i8.kv_v_one() == 0 && f16.kv_v_one() == 1024);
     EXPECT(i8.kv_half_one == f16.kv_half_one);  // the MTP cache keeps its F16 row
     const WeightPlan wp = ornith_wp();
@@ -229,13 +230,14 @@ void test_bolt_int8_row() {
 }  // namespace
 
 int main() {
-    test_fitting_context_is_untouched();
-    test_context_that_did_not_fit_gets_a_head();
-    test_ram_cuts_the_context_not_the_run();
-    test_always_and_override();
-    test_two_sequences_share_the_budget();
-    test_bolt_split();
-    test_int8_rows();
-    test_bolt_int8_row();
-    return tona::test::finish("cuda_kv_plan");
+    return tona::test::run("cuda_kv_plan", [] {
+        test_fitting_context_is_untouched();
+        test_context_that_did_not_fit_gets_a_head();
+        test_ram_cuts_the_context_not_the_run();
+        test_always_and_override();
+        test_two_sequences_share_the_budget();
+        test_bolt_split();
+        test_int8_rows();
+        test_bolt_int8_row();
+    });
 }
