@@ -24,6 +24,7 @@ import recall_bench as rb
 import recall_langs as rl
 
 DATA = Path(__file__).resolve().parents[2] / "bench" / "quality" / "recall-negatives.json"
+DATA_FILE = [DATA]  # replaced by --data
 WORDS = ["--split-identifiers", "1", "--unicode", "1", "--shared-start", "1", "--unknown-weight", "0.4"]
 
 
@@ -37,7 +38,7 @@ def split(items, name):
 
 def requests():
     """[(id, language, class, half, text)]"""
-    data = json.loads(DATA.read_text())
+    data = json.loads(DATA_FILE[0].read_text())
     out = []
     for lang, classes in sorted(data.items()):
         for kind, items in sorted(classes.items()):
@@ -47,38 +48,52 @@ def requests():
     return out
 
 
-def run(probe, out, cover, sessions):
+def run(probe, out, cover, sessions, extra=()):
     reqs = requests()
-    res = defaultdict(lambda: {"trials": 0, "fired": 0, "tokens": [], "distinct": set(), "n": set()})
+    res = defaultdict(
+        lambda: {"trials": 0, "fired": 0, "tokens": [], "distinct": set(), "n": set(), "per": defaultdict(int)}
+    )
     for key, (msgs, _qs) in sessions.items():
         cases = out / f"{key}.neg.json"
         cases.write_text(json.dumps({"messages": msgs, "queries": [{"id": r[0], "text": r[4]} for r in reqs]}))
-        got = rb.run_probe(probe, cases, out / f"{key}.neg.{cover}.json", [*WORDS, "--cover", str(cover)])
+        got = rb.run_probe(probe, cases, out / f"{key}.neg.{cover}.json", [*WORDS, "--cover", str(cover), *extra])
         by_id = {q["id"]: q for q in got["queries"]}
         for rid, lang, kind, half, _t in reqs:
             cell = res[(lang, kind, half)]
             cell["trials"] += 1
             cell["n"].add(rid)
+            cell["per"][rid] += 0
             if by_id[rid]["taken"]:
                 cell["fired"] += 1
                 cell["tokens"].append(by_id[rid]["tokens"])
                 cell["distinct"].add(rid)
+                cell["per"][rid] += 1
     return res
+
+
+def bootstrap(per, trials_per_request, rounds=2000):
+    """95% interval of the false alarm rate, resampling whole requests (their trials are not independent)."""
+    r = random.Random("bootstrap")
+    counts = list(per.values())
+    rates = sorted(sum(r.choice(counts) for _ in counts) / (len(counts) * trials_per_request) for _ in range(rounds))
+    return 100 * rates[int(0.025 * rounds)], 100 * rates[int(0.975 * rounds)]
 
 
 def table(cover, res):
     lines = [
         f"### cover {cover}",
         "",
-        "| Lang | Class | Half | fired / trials [95%] | requests that fire | tokens per false alarm (mean, max) |",
+        "| Lang | Class | Half | fired / trials, rate [95% by request] | requests that fire | "
+        "tokens per false alarm (mean, max) |",
         "|---|---|---|---|---|---|",
     ]
     for (lang, kind, half), c in sorted(res.items()):
-        lo, hi = rb.wilson(c["fired"], c["trials"])
+        lo, hi = bootstrap(c["per"], c["trials"] // len(c["n"]))
         tok = c["tokens"]
         cost = f"{sum(tok) / len(tok):.0f} / {max(tok)}" if tok else "-"
         lines.append(
-            f"| {lang} | {kind} | {half} | {c['fired']} / {c['trials']} [{100 * lo:.0f}, {100 * hi:.0f}] | "
+            f"| {lang} | {kind} | {half} | {c['fired']} / {c['trials']}, {100 * c['fired'] / c['trials']:.1f}% "
+            f"[{lo:.1f}, {hi:.1f}] | "
             f"{len(c['distinct'])} of {len(c['n'])} | {cost} |"
         )
     return "\n".join(lines) + "\n"
@@ -90,12 +105,16 @@ def main(argv=None):
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--covers", nargs="+", default=["0.5", "0.55", "0.59", "0.6", "0.65"])
     ap.add_argument("--sessions", type=int, default=12)
+    ap.add_argument("--extra", default="", help="more probe arguments, one string")
+    ap.add_argument("--data", type=Path, default=DATA, help="request file, same format as recall-negatives.json")
+    ap.add_argument("--tag", default="")
     a = ap.parse_args(argv)
+    DATA_FILE[0] = a.data
     a.out.mkdir(parents=True, exist_ok=True)
     sessions = {k: v for k, v in rl.sessions(a.sessions).items() if k.startswith("l")}
     for cover in a.covers:
-        text = table(cover, run(a.probe, a.out, cover, sessions))
-        (a.out / f"negatives.{cover}.md").write_text(text)
+        text = table(cover, run(a.probe, a.out, cover, sessions, a.extra.split()))
+        (a.out / f"negatives.{cover}{a.tag}.md").write_text(text)
         print(text, flush=True)
     return 0
 

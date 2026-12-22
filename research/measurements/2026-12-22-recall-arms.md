@@ -264,3 +264,47 @@ Read:
 - English is the language that fires: 59/360 trials (16%, [13, 21], 9 of 30 requests) at cover 0.50 on the choosing half, 8/360 on the first-run half; 35/360 (10%) at 0.55; 30/360 (8%) at 0.59, then 22/360 (6%) at 0.65. The sessions of this bench carry English filler work sections, so general English questions share words with them.
 - Cover costs German same word: 62 to 67% at 0.50, 33 to 42% at 0.55, 17 to 21% at 0.59 (the loss of the main language). The decision between 0.50 and 0.59 is therefore between a measured English false alarm rate of 8 to 16% on the choosing half (2% on the first-run half) and a loss of 40 to 45 points of German same-word hits. No change of the cover default beyond 0.59 was made by this measurement; the choice is the coordinator's.
 
+
+## Decision: default cover 0.50, intervals by request, English false alarms
+
+Decision: the default cover of the recall search is 0.50 (`CompactParams::recall_cover`; env `TONA_LOOKBACK_RECALL_COVER` overrides it).
+
+- On the first-run half every language is at or below 2% of the trials (limit 10%).
+- Cover 0.59 would cost German 40 to 45 points of same-word recall (62% to 21% on the held-out half).
+- A false alarm costs about 980 tokens at a batch (mean at 0.50; at most 2617) and happens once per batch, while a miss costs the answer.
+
+Weak side: English on the choosing half is 59/360 trials (16%), 9 of 30 requests; both halves together 67/720 trials (9%). English is close to the limit.
+
+Intervals: the 360 trials of a language and half are 30 requests times 12 sessions, so the trials are not independent. `recall_negatives.py` now reports a bootstrap over the requests (2000 resamples of whole requests, 95%), not Wilson over the trials. Per language group at cover 0.50, 15 requests per class and half (choosing / first-run half, rate of the 180 trials, interval by request):
+
+| Group | Choosing half | First-run half |
+|---|---|---|
+| en general | 16.1% [0, 34] | 3.9% [0, 12] |
+| en new | 16.7% [3, 36] | 0.6% [0, 2] |
+| de general / new | 0% / 0% | 2.2% [0, 7] / 2.2% [0, 7] |
+| fr general / new | 3.9% [0, 11] / 0% | 1.1% [0, 3] / 2.2% [0, 7] |
+| es general / new | 0% / 0% | 1.7% [0, 4] / 0.6% [0, 2] |
+| it general / new | 0% / 1.7% [0, 5] | 0% / 0.6% [0, 2] |
+| mixed general / new | 1.7% [0, 4] / 1.1% [0, 3] | 0% / 0.6% [0, 2] |
+
+The intervals of the English choosing half reach 34 to 36%, because 3 to 6 of 15 requests carry all of the false alarms.
+
+English false alarms, read request by request (the 11 English requests that fire at 0.50 on either half, the shared words with the section that was taken):
+
+| Request | Sessions that fire (of 12) | Shared words |
+|---|---|---|
+| Which log level should a small service run at in production? | 12 | production, service, small (of a section that describes the service) |
+| What is seed data for, and how do you keep it maintainable? | 9 | and, for, how, keep |
+| How do union types differ from enums in TypeScript? | 8 | from, how |
+| Please explain how to name test functions so a failure is self-explanatory. | 7 | explain, failure, how, name, please |
+| Write a test for the new parse_address function, please. | 12 | for, please, the, write |
+| We need an auditor role with read-only access to all reports. | 12 | need, read, with |
+| Add a test checking that logout destroys the session. | 2 | add, the |
+| Generate TypeScript types for the weather API response. | 2 | for |
+| Let's add an XML export format, including a schema file. | 1 | add |
+| Write a small CLI that lists all invoices of one customer. | 1 | write, small |
+| Can you write a function that reads semicolon-separated CSV files? | 1 | write |
+
+Cause: there is no single one. In 8 of the 11 the shared words are frame words of requests (how, for, please, write, add, need, with, the) that meet a short section of the English filler work (for example "Please make audit faster for large entry files.", "Please write the rules export for rule data."), whose few words are almost all frame words, so a request that shares 3 of 5 of them reaches the cover. In 3 the shared words are domain nouns of the planted facts (service, production). A stop list of English frame words would be one fix, but it is the frame-word rule that was tried and dropped (the section "Drop record: frame words by statistics"), and a language-specific list is excluded by the language direction. No fix was proposed or tuned. The judge model of #1643 decides "fits or not" for the candidates this search produces, and takes over these cases.
+
+First run on a fresh set (30 new English requests, 15 general and 15 new, written for this check, after the cover choice, `bench/quality/recall-negatives-fresh-en.json`; no tuning was done before it), cover 0.50, 12 sessions: 16 of 360 trials fire (4.4%), 4 of 30 requests (2 general, 2 new), mean 857 tokens at a false alarm and at most 2081. Within the limit of 10%, and consistent with the first-run half of the main set (8/360). The choosing-half result of 16% is the high end.

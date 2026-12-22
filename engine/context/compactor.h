@@ -30,9 +30,9 @@ struct CompactParams {
     bool ranking = true;         // false: newest sections first (ablation)
     bool recall = true;
     double recall_frac = 0.10;
-    // 0.59: general questions in French and Italian fire at most 10% of the time (0.50: 25% and 75%), see
-    // research/measurements/2026-12-22-recall-arms.md
-    double recall_cover = 0.59;
+    // 0.50: general and no-match requests fire in at most 2% of the trials in every language on the first-run half, and
+    // German same-word recall stays at 62% (0.59 gives 21%); research/measurements/2026-12-22-recall-arms.md
+    double recall_cover = 0.50;
     size_t recall_sections = 3;
     // How the words of a request and of the archived sections are formed, and how the share found is counted (#1637,
     // research/92-recall-search.md). None of it depends on a language. TONA_LOOKBACK_RECALL_WORDS=plain gives the
