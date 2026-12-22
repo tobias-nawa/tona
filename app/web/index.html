@@ -32,6 +32,7 @@
 <link rel="stylesheet" href="/todos.css">
 <link rel="stylesheet" href="/backup.css">
 <link rel="stylesheet" href="/onboarding.css">
+<link rel="stylesheet" href="/memory.css">
 <script type="module" src="/js/main.js"></script>
 </head>
 <body>
@@ -240,6 +241,10 @@
         <button id="knowledge-open" class="nav-row" type="button" title="Knowledge" data-i18n-title="nav.knowledge" hidden>
           <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="4.5" cy="4.5" r="1.5"/><circle cx="11.5" cy="4.5" r="1.5"/><circle cx="8" cy="11.5" r="1.5"/><path d="M5.7 5.5l1.6 4.7M10.3 5.5l-1.6 4.7M6 4.5h4"/></svg>
           <span class="nav-label" data-i18n="nav.knowledge">Knowledge</span>
+        </button>
+        <button id="memory-open" class="nav-row" type="button" title="Project memory" data-i18n-title="nav.project_memory" hidden>
+          <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h8v11L8 11l-4 2.5z"/></svg>
+          <span class="nav-label" data-i18n="nav.project_memory">Project memory</span>
         </button>
       </div>
 
@@ -1304,6 +1309,90 @@
       </aside>
     </section>
 
+    <section id="memory-main" class="mem-main" aria-labelledby="mem-heading">
+      <div class="mem-inner">
+        <button id="mem-back" class="pback phone" type="button" data-i18n="nav.menu">Menu</button>
+        <header class="mem-head">
+          <div class="mem-title">
+            <h2 id="mem-heading" data-i18n="memory.title">Project memory</h2>
+            <p id="mem-sub" class="muted small mem-sub"></p>
+          </div>
+          <div id="mem-switch-wrap" class="mem-switches" hidden>
+            <div class="mem-switch">
+              <span id="mem-switch-label" data-i18n="memory.switch">Remember across chats</span>
+              <button id="mem-enabled" class="toggle" type="button" role="switch" aria-checked="false" aria-labelledby="mem-switch-label">
+                <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+              </button>
+            </div>
+            <div class="mem-switch">
+              <span id="mem-default-label" data-i18n="memory.default_switch">In all projects, also new ones</span>
+              <button id="mem-default" class="toggle" type="button" role="switch" aria-checked="false" aria-labelledby="mem-default-label">
+                <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+              </button>
+            </div>
+            <p id="mem-default-note" class="muted small mem-default-note" hidden data-i18n="memory.default_note">The switch above is for this project only and wins over this one.</p>
+          </div>
+        </header>
+        <p id="mem-correct" class="muted small mem-correct" hidden data-i18n="memory.correct_in_chat">You can also correct it in a chat: say "forget that" or "we use tabs now".</p>
+        <div id="mem-picker-wrap" class="mem-picker" hidden>
+          <label for="mem-project" class="mem-label" data-i18n="memory.project">Project</label>
+          <select id="mem-project" class="settings-select mem-select"></select>
+        </div>
+        <p id="mem-error" class="notice mem-notice" role="alert" hidden></p>
+        <section id="mem-state" class="mem-state" aria-live="polite" hidden>
+          <h3 id="mem-state-title"></h3>
+          <p id="mem-state-text"></p>
+          <p id="mem-state-extra" class="muted small" hidden></p>
+          <button id="mem-state-action" class="ghost" type="button" hidden></button>
+        </section>
+        <section id="mem-adopt" class="mem-block" aria-labelledby="mem-adopt-title" hidden>
+          <h3 id="mem-adopt-title" data-i18n="memory.adopt_title">A project folder moved</h3>
+          <ul id="mem-adopt-list" class="mem-rows"></ul>
+        </section>
+        <div id="mem-body" hidden>
+          <section id="mem-off" class="mem-state" aria-labelledby="mem-off-title" hidden>
+            <h3 id="mem-off-title" data-i18n="memory.off_title">The memory of this project is off</h3>
+            <p data-i18n="memory.off_what">When it is on, Tona keeps the rules and decisions that you state in chats about this project and uses them in your next chats about it.</p>
+            <p data-i18n="memory.off_stored">It stores the sentence, its date, and the chat it came from. Everything stays on this computer. Tona never stores file contents, program output, web pages, or anything that looks like a password or key.</p>
+            <p class="muted small" data-i18n="memory.off_auto">Once it is on, Tona picks lasting rules and decisions from your own sentences by itself. Nothing asks you for a confirmation.</p>
+          </section>
+          <form id="mem-add" class="mem-add" autocomplete="off">
+            <label for="mem-text" class="sr" data-i18n="memory.new_entry">New entry</label>
+            <input id="mem-text" class="mem-input" type="text" maxlength="2000" placeholder="Add something Tona should remember" data-i18n-placeholder="memory.add_placeholder">
+            <label for="mem-kind" class="sr" data-i18n="memory.kind">Kind</label>
+            <select id="mem-kind" class="settings-select mem-select">
+              <option value="rule" data-i18n="memory.kind_rule">Rule</option>
+              <option value="decision" data-i18n="memory.kind_decision">Decision</option>
+              <option value="fact" data-i18n="memory.kind_fact">Fact</option>
+              <option value="dead_end" data-i18n="memory.kind_dead_end">Dead end</option>
+            </select>
+            <button id="mem-add-btn" class="send" type="submit" data-i18n="memory.add">Add</button>
+          </form>
+          <div id="mem-msg" class="mem-msg" role="status" aria-live="polite">
+            <span id="mem-msg-text"></span>
+            <button id="mem-undo" class="quiet-btn" type="button" data-i18n="memory.undo" hidden>Undo</button>
+          </div>
+          <p id="mem-empty" class="mem-empty" hidden data-i18n="memory.empty">Nothing is remembered yet. Tona notes lasting rules and decisions from your chats by itself. You can also add one above, or say it in a chat: Remember that all text in the code is in English.</p>
+          <div id="mem-search-wrap" class="mem-search" hidden>
+            <label for="mem-search" class="sr" data-i18n="memory.search">Search entries</label>
+            <input id="mem-search" class="mem-input" type="search" maxlength="200" placeholder="Search entries" data-i18n-placeholder="memory.search">
+          </div>
+          <p id="mem-nomatch" class="mem-empty" hidden data-i18n="memory.no_match">No entry matches.</p>
+          <div id="mem-list"></div>
+          <section id="mem-try" class="mem-try" aria-labelledby="mem-try-title">
+            <h3 id="mem-try-title" data-i18n="memory.try_title">What a new chat starts with</h3>
+            <p id="mem-try-note" class="muted small" data-i18n="memory.try_note">Type a request and see which entries Tona would use.</p>
+            <label for="mem-req" class="sr" data-i18n="memory.request">Request</label>
+            <input id="mem-req" class="mem-input" type="text" maxlength="500" placeholder="For example: Add a table for the watering plan" data-i18n-placeholder="memory.request_placeholder">
+            <ul id="mem-use" class="mem-rows"></ul>
+            <p id="mem-sum" class="muted small" role="status"></p>
+          </section>
+          <p class="muted small mem-scope" data-i18n="memory.app_chats">Chats in this app have no project memory yet. It works in coding tools that you start with Tona.</p>
+        </div>
+        <p class="mem-foot"><button id="mem-wipe" class="btn btn-secondary btn-danger-ghost" type="button" hidden data-i18n="memory.wipe">Delete all memory of this project</button></p>
+      </div>
+    </section>
+
     <section id="view-settings" class="workspace-sheet" aria-labelledby="settings-title">
       <nav class="settings-nav" aria-label="Settings categories" data-i18n-aria="settings.categories_aria">
         <span class="settings-nav-title" data-i18n="nav.settings">Settings</span>
@@ -1730,6 +1819,24 @@
     <button class="ghost" type="button" id="backup-restore-cancel" data-i18n="common.close">Close</button>
     <button class="ghost" type="button" id="backup-verify-btn" data-i18n="backup.verify_btn">Verify</button>
     <button class="danger" type="button" id="backup-restore-confirm" data-i18n="backup.restore_workspace_btn" disabled>Restore workspace</button>
+  </div>
+</dialog>
+
+<dialog id="mem-wipe-dialog" aria-labelledby="mem-wipe-title">
+  <h2 id="mem-wipe-title" data-i18n="memory.wipe_title">Delete all memory of this project?</h2>
+  <p id="mem-wipe-text"></p>
+  <div class="btns">
+    <button class="ghost" type="button" id="mem-wipe-cancel" data-i18n="common.cancel">Cancel</button>
+    <button class="danger" type="button" id="mem-wipe-confirm" data-i18n="common.delete">Delete</button>
+  </div>
+</dialog>
+
+<dialog id="mem-adopt-dialog" aria-labelledby="mem-adopt-dlg-title">
+  <h2 id="mem-adopt-dlg-title" data-i18n="memory.adopt_dialog_title">Take over these entries?</h2>
+  <p id="mem-adopt-dlg-text"></p>
+  <div class="btns">
+    <button class="ghost" type="button" id="mem-adopt-cancel" data-i18n="common.cancel">Cancel</button>
+    <button class="send" type="button" id="mem-adopt-confirm" data-i18n="memory.adopt_confirm">Take over</button>
   </div>
 </dialog>
 

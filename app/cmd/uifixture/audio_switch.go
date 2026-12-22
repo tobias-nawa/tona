@@ -35,7 +35,7 @@ func (e *fakeEngine) handleRoute(w http.ResponseWriter, r *http.Request, state s
 		e.handleLedger(w, state)
 		return true
 	default:
-		return false
+		return e.mem.handle(w, r)
 	}
 }
 

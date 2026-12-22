@@ -54,6 +54,7 @@ type fakeEngine struct {
 	mu          sync.Mutex
 	state       string
 	lastChartID string
+	mem         memFixture
 	srv         *http.Server
 }
 
@@ -109,17 +110,6 @@ func (e *fakeEngine) set(state string) error {
 	e.srv = srv
 	go func() { _ = srv.Serve(ln) }()
 	return nil
-}
-
-func waitCtx(ctx context.Context, d time.Duration) bool {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-t.C:
-		return true
-	}
 }
 
 func streamSlow(w http.ResponseWriter, r *http.Request) {
@@ -250,6 +240,10 @@ func controlServer(o controlOpts) *http.Server {
 			if err := o.app(r.URL.Query().Get("state")); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 			}
+			return
+		}
+		if r.URL.Path == "/memory" {
+			memoryControl(o.eng, w, r)
 			return
 		}
 		if r.URL.Path == "/batch-folder" {

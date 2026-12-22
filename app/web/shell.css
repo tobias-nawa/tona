@@ -79,6 +79,7 @@
 #app[data-section="sources"] #tab-sources,
 #app[data-section="scheduled"] #scheduled-open,
 #app[data-section="knowledge"] #knowledge-open,
+#app[data-section="memory"] #memory-open,
 #app[data-section="settings"] #settings-open {
   background: var(--active);
   border-color: var(--active-border);
@@ -93,6 +94,7 @@
 #app[data-section="sources"] #tab-sources .ic,
 #app[data-section="scheduled"] #scheduled-open .ic,
 #app[data-section="knowledge"] #knowledge-open .ic,
+#app[data-section="memory"] #memory-open .ic,
 #app[data-section="settings"] #settings-open .ic {
   color: var(--petrol);
 }
@@ -192,7 +194,8 @@
   .chat,
   .workspace-sheet,
   .sched-main,
-  .kg-main {
+  .kg-main,
+  .mem-main {
     background: var(--sheet-bg);
     border-radius: var(--r-md);
     box-shadow: var(--card-shadow);
@@ -213,6 +216,7 @@
   #app[data-section="sources"] #view-sources { display: flex; }
   #app[data-section="scheduled"] #scheduled-main { display: flex; }
   #app[data-section="knowledge"] #knowledge-main { display: flex; }
+  #app[data-section="memory"] #memory-main { display: flex; }
   #app[data-section="settings"] #view-settings { display: flex; }
 
   /* Desktop Canvas lives in unified shell gutter; first widget card flush at y = 44px */

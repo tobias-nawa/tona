@@ -11275,5 +11275,842 @@
         <target>Datei</target>
       </segment>
     </unit>
+    <unit id="nav.project_memory">
+      <notes>
+        <note category="context">Sidebar row and tooltip of the page that lists what Tona remembers per project. Keep short.</note>
+      </notes>
+      <segment>
+        <source>Project memory</source>
+        <target>Projektgedächtnis</target>
+      </segment>
+    </unit>
+    <unit id="memory.title">
+      <notes>
+        <note category="context">Heading of the project memory page.</note>
+      </notes>
+      <segment>
+        <source>Project memory</source>
+        <target>Projektgedächtnis</target>
+      </segment>
+    </unit>
+    <unit id="memory.switch">
+      <notes>
+        <note category="context">Label of the switch that turns the memory of one project on or off.</note>
+      </notes>
+      <segment>
+        <source>Remember across chats</source>
+        <target>Chatübergreifend merken</target>
+      </segment>
+    </unit>
+    <unit id="memory.project">
+      <notes>
+        <note category="context">Label of the project picker.</note>
+      </notes>
+      <segment>
+        <source>Project</source>
+        <target>Projekt</target>
+      </segment>
+    </unit>
+    <unit id="memory.project_line">
+      <notes>
+        <note category="context">Line under the page heading, followed by the folder path and the next sentence. {name} is the project name.</note>
+      </notes>
+      <segment>
+        <source>Project: {name}.</source>
+        <target>Projekt: {name}.</target>
+      </segment>
+    </unit>
+    <unit id="memory.stored_here">
+      <notes>
+        <note category="context">Second part of the line under the page heading.</note>
+      </notes>
+      <segment>
+        <source>Stored only on this computer.</source>
+        <target>Nur auf diesem Computer gespeichert.</target>
+      </segment>
+    </unit>
+    <unit id="memory.loading">
+      <notes>
+        <note category="context">Shown while the list of projects loads.</note>
+      </notes>
+      <segment>
+        <source>Loading the project memory...</source>
+        <target>Das Projektgedächtnis wird geladen ...</target>
+      </segment>
+    </unit>
+    <unit id="memory.none_title">
+      <notes>
+        <note category="context">Heading of the empty state when the engine knows no project.</note>
+      </notes>
+      <segment>
+        <source>No project yet</source>
+        <target>Noch kein Projekt</target>
+      </segment>
+    </unit>
+    <unit id="memory.none_text">
+      <notes>
+        <note category="context">Empty state: how a project appears. Keep the literal command tona claude.</note>
+      </notes>
+      <segment>
+        <source>A project appears here by itself when you start a coding tool with Tona in its folder, for example with tona claude.</source>
+        <target>Ein Projekt erscheint hier von selbst, wenn du ein Coding-Werkzeug mit Tona in seinem Ordner startest, zum Beispiel mit tona claude.</target>
+      </segment>
+    </unit>
+    <unit id="memory.none_extra">
+      <notes>
+        <note category="context">Small line below the empty state.</note>
+      </notes>
+      <segment>
+        <source>Nothing is stored for a project until you switch its memory on.</source>
+        <target>Für ein Projekt wird nichts gespeichert, bis du sein Gedächtnis einschaltest.</target>
+      </segment>
+    </unit>
+    <unit id="memory.offline_title">
+      <notes>
+        <note category="context">Heading when the project memory cannot be read because the engine is stopped.</note>
+      </notes>
+      <segment>
+        <source>The engine is not running</source>
+        <target>Die Engine läuft nicht</target>
+      </segment>
+    </unit>
+    <unit id="memory.offline_text">
+      <notes>
+        <note category="context">Explains the stopped engine state.</note>
+      </notes>
+      <segment>
+        <source>Start it to see and change the project memory. Nothing is lost while it is off.</source>
+        <target>Starte sie, um das Projektgedächtnis zu sehen und zu ändern. Solange sie aus ist, geht nichts verloren.</target>
+      </segment>
+    </unit>
+    <unit id="memory.start_engine">
+      <notes>
+        <note category="context">Button of the stopped engine state.</note>
+      </notes>
+      <segment>
+        <source>Start the engine</source>
+        <target>Engine starten</target>
+      </segment>
+    </unit>
+    <unit id="memory.busy_title">
+      <notes>
+        <note category="context">Heading when the engine does not answer in time.</note>
+      </notes>
+      <segment>
+        <source>The engine is busy</source>
+        <target>Die Engine ist beschäftigt</target>
+      </segment>
+    </unit>
+    <unit id="memory.busy_text">
+      <notes>
+        <note category="context">Explains the busy engine state.</note>
+      </notes>
+      <segment>
+        <source>It is answering or loading a model. Try again in a moment.</source>
+        <target>Sie beantwortet gerade etwas oder lädt ein Modell. Versuche es gleich noch einmal.</target>
+      </segment>
+    </unit>
+    <unit id="memory.try_again">
+      <notes>
+        <note category="context">Retry button of an error or busy state.</note>
+      </notes>
+      <segment>
+        <source>Try again</source>
+        <target>Erneut versuchen</target>
+      </segment>
+    </unit>
+    <unit id="memory.unavailable_title">
+      <notes>
+        <note category="context">Heading when the engine is too old for the feature.</note>
+      </notes>
+      <segment>
+        <source>This engine has no project memory</source>
+        <target>Diese Engine hat kein Projektgedächtnis</target>
+      </segment>
+    </unit>
+    <unit id="memory.unavailable_text">
+      <notes>
+        <note category="context">Explains the too old engine state.</note>
+      </notes>
+      <segment>
+        <source>Update Tona to use the project memory.</source>
+        <target>Aktualisiere Tona, um das Projektgedächtnis zu nutzen.</target>
+      </segment>
+    </unit>
+    <unit id="memory.unreachable_title">
+      <notes>
+        <note category="context">Heading when the app itself does not answer.</note>
+      </notes>
+      <segment>
+        <source>tona-app is not reachable</source>
+        <target>tona-app ist nicht erreichbar</target>
+      </segment>
+    </unit>
+    <unit id="memory.error_title">
+      <notes>
+        <note category="context">Heading of a generic read error.</note>
+      </notes>
+      <segment>
+        <source>The project memory could not be read</source>
+        <target>Das Projektgedächtnis konnte nicht gelesen werden</target>
+      </segment>
+    </unit>
+    <unit id="memory.error_text">
+      <notes>
+        <note category="context">Body of a generic read error.</note>
+      </notes>
+      <segment>
+        <source>Something went wrong. Try again.</source>
+        <target>Etwas ist schiefgelaufen. Versuche es erneut.</target>
+      </segment>
+    </unit>
+    <unit id="memory.error_save">
+      <notes>
+        <note category="context">Error line after a failed change.</note>
+      </notes>
+      <segment>
+        <source>The change was not saved. Try again.</source>
+        <target>Die Änderung wurde nicht gespeichert. Versuche es erneut.</target>
+      </segment>
+    </unit>
+    <unit id="memory.off_title">
+      <notes>
+        <note category="context">Heading of the explanation shown before the memory is switched on.</note>
+      </notes>
+      <segment>
+        <source>The memory of this project is off</source>
+        <target>Das Gedächtnis dieses Projekts ist aus</target>
+      </segment>
+    </unit>
+    <unit id="memory.off_what">
+      <notes>
+        <note category="context">Explains what the project memory does.</note>
+      </notes>
+      <segment>
+        <source>When it is on, Tona keeps the rules and decisions that you state in chats about this project and uses them in your next chats about it.</source>
+        <target>Wenn es an ist, merkt sich Tona die Regeln und Entscheidungen, die du in Chats zu diesem Projekt nennst, und nutzt sie in deinen nächsten Chats dazu.</target>
+      </segment>
+    </unit>
+    <unit id="memory.off_stored">
+      <notes>
+        <note category="context">Explains what is stored and what never is.</note>
+      </notes>
+      <segment>
+        <source>It stores the sentence, its date, and the chat it came from. Everything stays on this computer. Tona never stores file contents, program output, web pages, or anything that looks like a password or key.</source>
+        <target>Es speichert den Satz, sein Datum und den Chat, aus dem er stammt. Alles bleibt auf diesem Computer. Tona speichert nie Dateiinhalte, Programmausgaben, Webseiten oder etwas, das wie ein Passwort oder Schlüssel aussieht.</target>
+      </segment>
+    </unit>
+    <unit id="memory.edit">
+      <notes>
+        <note category="context">Row button that edits an entry.</note>
+      </notes>
+      <segment>
+        <source>Edit</source>
+        <target>Ändern</target>
+      </segment>
+    </unit>
+    <unit id="memory.edit_aria">
+      <notes>
+        <note category="context">Accessible name of the Edit button. {text} is the start of the entry.</note>
+      </notes>
+      <segment>
+        <source>Edit: {text}</source>
+        <target>Ändern: {text}</target>
+      </segment>
+    </unit>
+    <unit id="memory.delete_aria">
+      <notes>
+        <note category="context">Accessible name of the Delete button. {text} is the start of the entry.</note>
+      </notes>
+      <segment>
+        <source>Delete: {text}</source>
+        <target>Löschen: {text}</target>
+      </segment>
+    </unit>
+    <unit id="memory.edit_field">
+      <notes>
+        <note category="context">Accessible name of the field that edits an entry.</note>
+      </notes>
+      <segment>
+        <source>Edit entry</source>
+        <target>Eintrag ändern</target>
+      </segment>
+    </unit>
+    <unit id="memory.save">
+      <notes>
+        <note category="context">Button that saves an edited entry.</note>
+      </notes>
+      <segment>
+        <source>Save</source>
+        <target>Speichern</target>
+      </segment>
+    </unit>
+    <unit id="memory.new_entry">
+      <notes>
+        <note category="context">Accessible name of the field for a new entry.</note>
+      </notes>
+      <segment>
+        <source>New entry</source>
+        <target>Neuer Eintrag</target>
+      </segment>
+    </unit>
+    <unit id="memory.add_placeholder">
+      <notes>
+        <note category="context">Placeholder of the field for a new entry.</note>
+      </notes>
+      <segment>
+        <source>Add something Tona should remember</source>
+        <target>Etwas hinzufügen, das sich Tona merken soll</target>
+      </segment>
+    </unit>
+    <unit id="memory.kind">
+      <notes>
+        <note category="context">Accessible name of the kind picker.</note>
+      </notes>
+      <segment>
+        <source>Kind</source>
+        <target>Art</target>
+      </segment>
+    </unit>
+    <unit id="memory.kind_rule">
+      <notes>
+        <note category="context">Kind of an entry.</note>
+      </notes>
+      <segment>
+        <source>Rule</source>
+        <target>Regel</target>
+      </segment>
+    </unit>
+    <unit id="memory.kind_decision">
+      <notes>
+        <note category="context">Kind of an entry.</note>
+      </notes>
+      <segment>
+        <source>Decision</source>
+        <target>Entscheidung</target>
+      </segment>
+    </unit>
+    <unit id="memory.kind_fact">
+      <notes>
+        <note category="context">Kind of an entry.</note>
+      </notes>
+      <segment>
+        <source>Fact</source>
+        <target>Fakt</target>
+      </segment>
+    </unit>
+    <unit id="memory.kind_dead_end">
+      <notes>
+        <note category="context">Kind of an entry: something that was tried and failed.</note>
+      </notes>
+      <segment>
+        <source>Dead end</source>
+        <target>Sackgasse</target>
+      </segment>
+    </unit>
+    <unit id="memory.add">
+      <notes>
+        <note category="context">Button that adds an entry.</note>
+      </notes>
+      <segment>
+        <source>Add</source>
+        <target>Hinzufügen</target>
+      </segment>
+    </unit>
+    <unit id="memory.added">
+      <notes>
+        <note category="context">Status line after adding an entry.</note>
+      </notes>
+      <segment>
+        <source>Added.</source>
+        <target>Hinzugefügt.</target>
+      </segment>
+    </unit>
+    <unit id="memory.saved">
+      <notes>
+        <note category="context">Status line after editing an entry.</note>
+      </notes>
+      <segment>
+        <source>Saved. The old version is no longer used.</source>
+        <target>Gespeichert. Die alte Fassung wird nicht mehr genutzt.</target>
+      </segment>
+    </unit>
+    <unit id="memory.deleted">
+      <notes>
+        <note category="context">Status line after deleting an entry; an Undo button follows.</note>
+      </notes>
+      <segment>
+        <source>Deleted.</source>
+        <target>Gelöscht.</target>
+      </segment>
+    </unit>
+    <unit id="memory.undo">
+      <notes>
+        <note category="context">Button that cancels a delete that has not been sent yet.</note>
+      </notes>
+      <segment>
+        <source>Undo</source>
+        <target>Rückgängig</target>
+      </segment>
+    </unit>
+    <unit id="memory.deleting">
+      <notes>
+        <note category="context">Status line while a delete waits for its undo time; an Undo button follows.</note>
+      </notes>
+      <segment>
+        <source>Deleting.</source>
+        <target>Wird gelöscht.</target>
+      </segment>
+    </unit>
+    <unit id="memory.default_note">
+      <notes>
+        <note category="context">Line under the two switches while the switch for all projects is on.</note>
+      </notes>
+      <segment>
+        <source>The switch above is for this project only and wins over this one.</source>
+        <target>Der Schalter darüber gilt nur für dieses Projekt und hat Vorrang vor diesem.</target>
+      </segment>
+    </unit>
+    <unit id="memory.undone">
+      <notes>
+        <note category="context">Status line after undo.</note>
+      </notes>
+      <segment>
+        <source>Undone.</source>
+        <target>Rückgängig gemacht.</target>
+      </segment>
+    </unit>
+    <unit id="memory.refused_secret">
+      <notes>
+        <note category="context">Status line when an entry is refused as a possible secret.</note>
+      </notes>
+      <segment>
+        <source>Not saved: this looks like a password or key.</source>
+        <target>Nicht gespeichert: Das sieht nach einem Passwort oder Schlüssel aus.</target>
+      </segment>
+    </unit>
+    <unit id="memory.refused_too_long">
+      <notes>
+        <note category="context">Status line when an entry is too long.</note>
+      </notes>
+      <segment>
+        <source>Not saved: this is too long. Keep an entry to a sentence or two.</source>
+        <target>Nicht gespeichert: Das ist zu lang. Halte einen Eintrag bei ein bis zwei Sätzen.</target>
+      </segment>
+    </unit>
+    <unit id="memory.refused_empty">
+      <notes>
+        <note category="context">Status line when the entry is empty.</note>
+      </notes>
+      <segment>
+        <source>Write something first.</source>
+        <target>Schreibe zuerst etwas.</target>
+      </segment>
+    </unit>
+    <unit id="memory.refused_other">
+      <notes>
+        <note category="context">Status line when an entry is refused for another reason.</note>
+      </notes>
+      <segment>
+        <source>Not saved: Tona did not accept this entry.</source>
+        <target>Nicht gespeichert: Tona hat diesen Eintrag nicht angenommen.</target>
+      </segment>
+    </unit>
+    <unit id="memory.replaced">
+      <notes>
+        <note category="context">Label before the old text of an edited entry.</note>
+      </notes>
+      <segment>
+        <source>Replaced:</source>
+        <target>Ersetzt:</target>
+      </segment>
+    </unit>
+    <unit id="memory.group_rules">
+      <notes>
+        <note category="context">Group heading.</note>
+      </notes>
+      <segment>
+        <source>Rules</source>
+        <target>Regeln</target>
+      </segment>
+    </unit>
+    <unit id="memory.group_rules_note">
+      <notes>
+        <note category="context">Note under the Rules heading.</note>
+      </notes>
+      <segment>
+        <source>Firm rules go into every new chat</source>
+        <target>Feste Regeln gehen in jeden neuen Chat</target>
+      </segment>
+    </unit>
+    <unit id="memory.group_decisions">
+      <notes>
+        <note category="context">Group heading.</note>
+      </notes>
+      <segment>
+        <source>Decisions</source>
+        <target>Entscheidungen</target>
+      </segment>
+    </unit>
+    <unit id="memory.group_decisions_note">
+      <notes>
+        <note category="context">Note under the Decisions heading.</note>
+      </notes>
+      <segment>
+        <source>Used when they fit the request</source>
+        <target>Genutzt, wenn sie zur Anfrage passen</target>
+      </segment>
+    </unit>
+    <unit id="memory.group_facts">
+      <notes>
+        <note category="context">Group heading.</note>
+      </notes>
+      <segment>
+        <source>Facts</source>
+        <target>Fakten</target>
+      </segment>
+    </unit>
+    <unit id="memory.group_facts_note">
+      <notes>
+        <note category="context">Note under the Facts heading.</note>
+      </notes>
+      <segment>
+        <source>Used when they fit the request</source>
+        <target>Genutzt, wenn sie zur Anfrage passen</target>
+      </segment>
+    </unit>
+    <unit id="memory.group_dead_ends">
+      <notes>
+        <note category="context">Group heading.</note>
+      </notes>
+      <segment>
+        <source>Dead ends</source>
+        <target>Sackgassen</target>
+      </segment>
+    </unit>
+    <unit id="memory.group_dead_ends_note">
+      <notes>
+        <note category="context">Note under the Dead ends heading.</note>
+      </notes>
+      <segment>
+        <source>What did not work, and why</source>
+        <target>Was nicht funktioniert hat, und warum</target>
+      </segment>
+    </unit>
+    <unit id="memory.empty">
+      <notes>
+        <note category="context">Empty list state.</note>
+      </notes>
+      <segment>
+        <source>Nothing is remembered yet. Tona notes lasting rules and decisions from your chats by itself. You can also add one above, or say it in a chat: Remember that all text in the code is in English.</source>
+        <target>Noch nichts gemerkt. Tona notiert dauerhafte Regeln und Entscheidungen aus deinen Chats von selbst. Du kannst auch oben eine hinzufügen oder es im Chat sagen: Merke dir, dass aller Text im Code Englisch ist.</target>
+      </segment>
+    </unit>
+    <unit id="memory.try_title">
+      <notes>
+        <note category="context">Heading of the preview block.</note>
+      </notes>
+      <segment>
+        <source>What a new chat starts with</source>
+        <target>Womit ein neuer Chat startet</target>
+      </segment>
+    </unit>
+    <unit id="memory.try_note">
+      <notes>
+        <note category="context">Note of the preview block.</note>
+      </notes>
+      <segment>
+        <source>Type a request and see which entries Tona would use.</source>
+        <target>Tippe eine Anfrage und sieh, welche Einträge Tona nutzen würde.</target>
+      </segment>
+    </unit>
+    <unit id="memory.request">
+      <notes>
+        <note category="context">Accessible name of the preview field.</note>
+      </notes>
+      <segment>
+        <source>Request</source>
+        <target>Anfrage</target>
+      </segment>
+    </unit>
+    <unit id="memory.request_placeholder">
+      <notes>
+        <note category="context">Placeholder of the preview field.</note>
+      </notes>
+      <segment>
+        <source>For example: Add a table for the watering plan</source>
+        <target>Zum Beispiel: Lege eine Tabelle für den Gießplan an</target>
+      </segment>
+    </unit>
+    <unit id="memory.use_always">
+      <notes>
+        <note category="context">Why a rule is used in every chat. {kind} is the kind name.</note>
+      </notes>
+      <segment>
+        <source>{kind}, always</source>
+        <target>{kind}, immer</target>
+      </segment>
+    </unit>
+    <unit id="memory.use_match">
+      <notes>
+        <note category="context">Why an entry is used.</note>
+      </notes>
+      <segment>
+        <source>Fits the request</source>
+        <target>Passt zur Anfrage</target>
+      </segment>
+    </unit>
+    <unit id="memory.use_none">
+      <notes>
+        <note category="context">Shown when no entry would be used.</note>
+      </notes>
+      <segment>
+        <source>Nothing yet.</source>
+        <target>Noch nichts.</target>
+      </segment>
+    </unit>
+    <unit id="memory.use_summary">
+      <notes>
+        <note category="context">Summary under the preview list.</note>
+      </notes>
+      <segment>
+        <source>Entries used: {used} of {total}, about {tokens} tokens.</source>
+        <target>Genutzte Einträge: {used} von {total}, etwa {tokens} Tokens.</target>
+      </segment>
+    </unit>
+    <unit id="memory.preview_failed">
+      <notes>
+        <note category="context">Shown when the preview call fails.</note>
+      </notes>
+      <segment>
+        <source>The preview is not available right now.</source>
+        <target>Die Vorschau ist gerade nicht verfügbar.</target>
+      </segment>
+    </unit>
+    <unit id="memory.app_chats">
+      <notes>
+        <note category="context">One short note about the scope of the project memory.</note>
+      </notes>
+      <segment>
+        <source>Chats in this app get no project memory yet; it applies to coding tools that you start with Tona.</source>
+        <target>Chats in dieser App bekommen noch kein Projektgedächtnis; es gilt für Coding-Werkzeuge, die du mit Tona startest.</target>
+      </segment>
+    </unit>
+    <unit id="memory.wipe">
+      <notes>
+        <note category="context">Button that opens the delete all confirmation.</note>
+      </notes>
+      <segment>
+        <source>Delete all memory of this project</source>
+        <target>Gesamtes Gedächtnis dieses Projekts löschen</target>
+      </segment>
+    </unit>
+    <unit id="memory.wipe_title">
+      <notes>
+        <note category="context">Title of the delete all confirmation.</note>
+      </notes>
+      <segment>
+        <source>Delete all memory of this project?</source>
+        <target>Das gesamte Gedächtnis dieses Projekts löschen?</target>
+      </segment>
+    </unit>
+    <unit id="memory.wipe_text">
+      <notes>
+        <note category="context">Body of the delete all confirmation. {name} is the project name.</note>
+      </notes>
+      <segment>
+        <source>This erases every entry of {name}, including replaced texts and suggestions. It cannot be undone.</source>
+        <target>Das löscht jeden Eintrag von {name}, auch ersetzte Texte und Vorschläge. Es lässt sich nicht rückgängig machen.</target>
+      </segment>
+    </unit>
+    <unit id="memory.wiped">
+      <notes>
+        <note category="context">Status line after delete all.</note>
+      </notes>
+      <segment>
+        <source>All entries deleted.</source>
+        <target>Alle Einträge gelöscht.</target>
+      </segment>
+    </unit>
+    <unit id="memory.adopt_title">
+      <notes>
+        <note category="context">Heading of the block that offers to take over entries of a project whose folder is gone.</note>
+      </notes>
+      <segment>
+        <source>A project folder moved</source>
+        <target>Ein Projektordner wurde verschoben</target>
+      </segment>
+    </unit>
+    <unit id="memory.adopt_gone">
+      <notes>
+        <note category="context">Line of a project whose folder is gone. {path} is a folder path.</note>
+      </notes>
+      <segment>
+        <source>The folder {path} no longer exists.</source>
+        <target>Der Ordner {path} existiert nicht mehr.</target>
+      </segment>
+    </unit>
+    <unit id="memory.adopt_button">
+      <notes>
+        <note category="context">Button that takes over the entries into the chosen project. {name} is its name.</note>
+      </notes>
+      <segment>
+        <source>Take over into {name}</source>
+        <target>In {name} übernehmen</target>
+      </segment>
+    </unit>
+    <unit id="memory.adopt_dialog_title">
+      <notes>
+        <note category="context">Title of the take over confirmation.</note>
+      </notes>
+      <segment>
+        <source>Take over these entries?</source>
+        <target>Diese Einträge übernehmen?</target>
+      </segment>
+    </unit>
+    <unit id="memory.adopt_text">
+      <notes>
+        <note category="context">Body of the take over confirmation. {path} is a folder, {count} a number, {name} the target project.</note>
+      </notes>
+      <segment>
+        <source>The folder {path} no longer exists. Its {count} entries move into {name}.</source>
+        <target>Der Ordner {path} existiert nicht mehr. Seine {count} Einträge wandern nach {name}.</target>
+      </segment>
+    </unit>
+    <unit id="memory.adopt_confirm">
+      <notes>
+        <note category="context">Confirm button of the take over dialog.</note>
+      </notes>
+      <segment>
+        <source>Take over</source>
+        <target>Übernehmen</target>
+      </segment>
+    </unit>
+    <unit id="memory.adopted">
+      <notes>
+        <note category="context">Status line after taking over.</note>
+      </notes>
+      <segment>
+        <source>Entries taken over.</source>
+        <target>Einträge übernommen.</target>
+      </segment>
+    </unit>
+    <unit id="memory.from_chat">
+      <notes>
+        <note category="context">Meta line of an entry that came from a chat. {date} is a short date.</note>
+      </notes>
+      <segment>
+        <source>From the chat of {date}.</source>
+        <target>Aus dem Chat vom {date}.</target>
+      </segment>
+    </unit>
+    <unit id="memory.added_by_you">
+      <notes>
+        <note category="context">Meta line of an entry that was added by hand. {date} is a short date.</note>
+      </notes>
+      <segment>
+        <source>Added by you, {date}.</source>
+        <target>Von dir hinzugefügt, {date}.</target>
+      </segment>
+    </unit>
+    <unit id="memory.noted">
+      <notes>
+        <note category="context">Quiet label of an entry that Tona noted but is not certain about.</note>
+      </notes>
+      <segment>
+        <source>Used when it fits</source>
+        <target>Genutzt, wenn es passt</target>
+      </segment>
+    </unit>
+    <unit id="memory.noted_hint">
+      <notes>
+        <note category="context">Tooltip of the label of a noted entry.</note>
+      </notes>
+      <segment>
+        <source>Tona is not certain that this was meant to last.</source>
+        <target>Tona ist nicht sicher, dass das auf Dauer gemeint war.</target>
+      </segment>
+    </unit>
+    <unit id="memory.always">
+      <notes>
+        <note category="context">Quiet label of a firm rule.</note>
+      </notes>
+      <segment>
+        <source>Always used</source>
+        <target>Immer genutzt</target>
+      </segment>
+    </unit>
+    <unit id="memory.make_firm">
+      <notes>
+        <note category="context">Row button that turns a noted entry into a firm one.</note>
+      </notes>
+      <segment>
+        <source>Make firm</source>
+        <target>Fest übernehmen</target>
+      </segment>
+    </unit>
+    <unit id="memory.make_firm_aria">
+      <notes>
+        <note category="context">Accessible name of the Make firm button. {text} is the start of the entry.</note>
+      </notes>
+      <segment>
+        <source>Make firm: {text}</source>
+        <target>Fest übernehmen: {text}</target>
+      </segment>
+    </unit>
+    <unit id="memory.made_firm">
+      <notes>
+        <note category="context">Status line after Make firm.</note>
+      </notes>
+      <segment>
+        <source>Made firm.</source>
+        <target>Fest übernommen.</target>
+      </segment>
+    </unit>
+    <unit id="memory.default_switch">
+      <notes>
+        <note category="context">Label of the switch for every project that has no setting of its own.</note>
+      </notes>
+      <segment>
+        <source>In all projects, also new ones</source>
+        <target>In allen Projekten, auch neuen</target>
+      </segment>
+    </unit>
+    <unit id="memory.correct_in_chat">
+      <notes>
+        <note category="context">Hint under the switches.</note>
+      </notes>
+      <segment>
+        <source>You can also correct it in a chat: say "forget that" or "we use tabs now".</source>
+        <target>Du kannst es auch im Chat korrigieren: sage „vergiss das“ oder „wir nehmen jetzt Tabs“.</target>
+      </segment>
+    </unit>
+    <unit id="memory.search">
+      <notes>
+        <note category="context">Placeholder and accessible name of the search field.</note>
+      </notes>
+      <segment>
+        <source>Search entries</source>
+        <target>Einträge durchsuchen</target>
+      </segment>
+    </unit>
+    <unit id="memory.no_match">
+      <notes>
+        <note category="context">Shown when the search finds nothing.</note>
+      </notes>
+      <segment>
+        <source>No entry matches.</source>
+        <target>Kein Eintrag passt.</target>
+      </segment>
+    </unit>
+    <unit id="memory.off_auto">
+      <notes>
+        <note category="context">Explains that nothing needs confirmation.</note>
+      </notes>
+      <segment>
+        <source>Once it is on, Tona picks lasting rules and decisions from your own sentences by itself. Nothing asks you for a confirmation.</source>
+        <target>Sobald es an ist, wählt Tona dauerhafte Regeln und Entscheidungen aus deinen eigenen Sätzen von selbst aus. Nichts fragt dich nach einer Bestätigung.</target>
+      </segment>
+    </unit>
   </file>
 </xliff>

@@ -6,7 +6,7 @@
 // goes through the router like any click.
 
 const WITH_ID = new Set(["notes", "documents", "sources"]);
-const PLAIN = new Set(["todos", "scheduled", "knowledge", "settings"]);
+const PLAIN = new Set(["todos", "scheduled", "knowledge", "memory", "settings"]);
 const SETTLE_MS = 80; // a view that loads in two steps (the list, then the item) becomes one history entry
 
 const isPhone = () => !window.matchMedia("(min-width: 761px)").matches;

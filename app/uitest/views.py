@@ -27,6 +27,7 @@ from i18n_audit import I18N_AUDIT
 from i18n_views import I18N
 from knowledge_views import KNOWLEDGE
 from live_views import LIVE
+from memory_views import MEMORY
 from model_picker_views import PICKER
 from paired_static import STATIC
 from paired_views import PAIRED
@@ -473,6 +474,7 @@ ALL = [
     *SCHEDULER,
     *THINKING,
     *KNOWLEDGE,
+    *MEMORY,
     *UX_POLISH,
     *TAB_SYNC,
     *VIEW_URLS,
