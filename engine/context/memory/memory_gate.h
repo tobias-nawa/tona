@@ -38,6 +38,12 @@ std::vector<std::string> own_sentences(std::string_view content);
 // instead of dropped.
 std::string user_words_for_query(std::string_view content, size_t max_bytes);
 
+// The sentences of a user message that the judge looks at: the user's own sentences that could state something lasting
+// (no question, long enough, no secret, no hidden characters, nothing that addresses the system), at most
+// `kJudgeMaxPerMessage`. The text is the user's sentence as it stands, so that the stored text is checked against it.
+std::vector<std::string> judge_sentences(std::string_view content);
+inline constexpr size_t kJudgeMaxPerMessage = 6;
+
 // Candidates of one user message, in order, at most `kGateMaxPerMessage`.
 std::vector<GateCandidate> gate_user_message(std::string_view content);
 inline constexpr size_t kGateMaxPerMessage = 3;

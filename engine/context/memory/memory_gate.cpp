@@ -275,6 +275,17 @@ bool classify(const std::string& raw, GateCandidate& out) {
 
 }  // namespace
 
+std::vector<std::string> judge_sentences(std::string_view content) {
+    std::vector<std::string> out;
+    for (const std::string& raw : own_sentences(content)) {
+        const std::string s = without_tag_question(raw);
+        if (!plausible_text(s) || question(s, fold(s)) || looks_like_instruction_to_the_system(fold(s))) continue;
+        out.push_back(s);
+        if (out.size() >= kJudgeMaxPerMessage) break;
+    }
+    return out;
+}
+
 std::vector<GateCandidate> gate_user_message(std::string_view content) {
     std::vector<GateCandidate> out;
     for (const std::string& s : own_sentences(content)) {

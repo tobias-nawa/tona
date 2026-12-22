@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "context/memory/memory_gate.h"
+#include "context/memory/memory_judge_queue.h"
 #include "context/memory/memory_select.h"
 #include "context/memory/memory_store.h"
 
@@ -79,6 +80,17 @@ public:
     MemoryBlock preview(uint64_t tenant, const std::string& key, const std::string& text, size_t effective_ctx,
                         const TokenCounter& count) const;
 
+    // The judge: while one is set, sentences found by wording alone wait for it instead of becoming noted entries. The
+    // server calls judge_idle() when it is idle; `stop` says that a request came in.
+    void set_judge_enabled(bool on) { judge_enabled_ = on; }
+    size_t judge_waiting() const { return queue_.size(); }
+    template <typename Stop>
+    size_t judge_idle(MemoryJudge& judge, const JudgeThresholds& t, size_t max_items, Stop stop) {
+        const size_t added = queue_.run(judge, t, store_, max_items, stop);
+        judged_added_ += static_cast<int64_t>(added);
+        return added;
+    }
+
     // Counters for the status of the server.
     json status() const;
 
@@ -111,6 +123,9 @@ private:
     std::atomic<int64_t> added_noted_{0};
     std::atomic<int64_t> forgotten_{0};
     std::atomic<int64_t> omitted_{0};
+    std::atomic<int64_t> judged_added_{0};
+    bool judge_enabled_ = false;
+    JudgeQueue queue_;
 };
 
 }  // namespace tona::context

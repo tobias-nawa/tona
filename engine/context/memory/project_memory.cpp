@@ -13,6 +13,17 @@ namespace tona::context {
 
 namespace {
 
+// The text without its first character (a gate candidate starts with a capital the sentence may not have)
+std::string after_first_char(const std::string& s) {
+    size_t i = 1;
+    while (i < s.size() && (static_cast<unsigned char>(s[i]) & 0xC0) == 0x80) i++;
+    return s.substr(std::min(i, s.size()));
+}
+
+}  // namespace
+
+namespace {
+
 // Conversations kept in RAM, and projects announced since the start
 constexpr size_t kMaxConversations = 256;
 constexpr size_t kMaxSeenProjects = 256;
@@ -125,7 +136,18 @@ void ProjectMemory::scan(const std::vector<Message>& msgs, const MemoryScope& sc
     std::reverse(fresh.begin(), fresh.end());  // oldest first: a later sentence may replace an earlier one
     for (const auto& [h, m] : fresh) {
         if (summaries.contains(m)) continue;
-        for (const GateCandidate& g : gate_user_message(m->content)) {
+        const std::vector<GateCandidate> found = gate_user_message(m->content);
+        if (judge_enabled_) {
+            // "Remember ..." and "forget ..." act at once; every other sentence of the user waits for the judge
+            for (const std::string& sentence : judge_sentences(m->content)) {
+                const bool handled = std::any_of(found.begin(), found.end(), [&](const GateCandidate& g) {
+                    return (g.explicit_request || g.forget) && sentence.find(after_first_char(g.text)) != std::string::npos;
+                });
+                if (!handled) queue_.push({scope.tenant, scope.key, hex(conversation), sentence});
+            }
+        }
+        for (const GateCandidate& g : found) {
+            if (judge_enabled_ && !g.explicit_request && !g.forget) continue;
             if (g.forget) {
                 forget(scope, g, conversation, h);
                 continue;
@@ -251,6 +273,8 @@ json ProjectMemory::status() const {
             {"entries_added_sure", added_sure_.load()},
             {"entries_added_noted", added_noted_.load()},
             {"entries_forgotten", forgotten_.load()},
+            {"judge_waiting", queue_.size()},
+            {"entries_added_by_judge", judged_added_.load()},
             {"rules_not_fitting", omitted_.load()}};
 }
 

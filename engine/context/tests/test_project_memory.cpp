@@ -298,6 +298,59 @@ void test_chat_found_sentences_are_noted() {
     CHECK(sent[0].content == "You are a coding agent.");
 }
 
+// A judge that says what the test wants for a sentence
+struct FakeJudge : MemoryJudge {
+    JudgeAnswer answer;
+    int calls = 0;
+    JudgeAnswer judge(std::string_view) override {
+        calls++;
+        return answer;
+    }
+    const char* name() const override { return "fake"; }
+};
+
+JudgeAnswer lasting(JudgeClass c, double p) {
+    JudgeAnswer a;
+    a.ok = true;
+    a.p[static_cast<size_t>(c)] = p;
+    a.p[static_cast<size_t>(JudgeClass::None)] = 1.0 - p;
+    return a;
+}
+
+void test_the_judge_decides_found_sentences() {
+    Scratch s("pm-judge");
+    ProjectMemory pm(s.dir / "projects");
+    pm.set_judge_enabled(true);
+    enable(pm);
+    request(pm, chat("Nous utilisons toujours des tabulations dans ce projet. Remember that we deploy on Fridays only."),
+            scope(1, kKeyA, "j1"));
+    // The "remember" sentence acted at once; the other one waits
+    CHECK(entry_count(pm) == 1 && pm.judge_waiting() == 1);
+    FakeJudge judge;
+    judge.answer = lasting(JudgeClass::Rule, 0.97);
+    CHECK(pm.judge_idle(judge, JudgeThresholds{}, 8, [] { return false; }) == 1 && judge.calls == 1);
+    const auto p = pm.store().get(1, kKeyA);
+    CHECK(p->entries.size() == 2);
+    CHECK(p->entries[1].strength == MemoryStrength::Sure && p->entries[1].text.find("tabulations") != std::string::npos);
+    // Unsure: noted. Only for now or none: nothing. A judge that cannot answer keeps the sentence waiting.
+    request(pm, chat("We prefer short commit titles in this repository."), scope(1, kKeyA, "j2"));
+    judge.answer = lasting(JudgeClass::Decision, 0.7);
+    CHECK(pm.judge_idle(judge, JudgeThresholds{}, 8, [] { return false; }) == 1);
+    CHECK(pm.store().get(1, kKeyA)->entries.back().strength == MemoryStrength::Noted);
+    request(pm, chat("Keep the demo branch as it is for the moment."), scope(1, kKeyA, "j3"));
+    judge.answer = lasting(JudgeClass::OnlyNow, 0.9);
+    judge.answer.p[static_cast<size_t>(JudgeClass::None)] = 0.1;
+    CHECK(pm.judge_idle(judge, JudgeThresholds{}, 8, [] { return false; }) == 0 && pm.judge_waiting() == 0);
+    request(pm, chat("We always review database migrations twice."), scope(1, kKeyA, "j4"));
+    judge.answer.ok = false;
+    CHECK(pm.judge_idle(judge, JudgeThresholds{}, 8, [] { return false; }) == 0 && pm.judge_waiting() == 1);
+    // A request that comes in stops it before the first call
+    judge.answer = lasting(JudgeClass::Rule, 0.99);
+    const int before = judge.calls;
+    CHECK(pm.judge_idle(judge, JudgeThresholds{}, 8, [] { return true; }) == 0 && judge.calls == before);
+    CHECK(pm.judge_waiting() == 1);
+}
+
 void test_peek_matches_the_request() {
     Scratch s("pm-peek");
     ProjectMemory pm(s.dir / "projects");
@@ -333,6 +386,7 @@ int main() {
     test_other_tenant_and_project_get_nothing();
     test_erase_and_resend();
     test_chat_found_sentences_are_noted();
+    test_the_judge_decides_found_sentences();
     test_peek_matches_the_request();
     test_marker_function();
     std::printf("project memory tests passed\n");
