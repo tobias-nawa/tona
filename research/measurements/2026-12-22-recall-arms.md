@@ -88,3 +88,22 @@ Verdicts against the rules above:
   rule or a trained judge (#1643) on top of the top 3 candidates.
 - No arm recovers the cross class (`cross`, `toen`: 0 to 19%): a question in one language about a statement in another
   is out of reach for static tables built on word pieces here.
+
+## Results: request statistics on recorded tool-driven sessions (8 sessions, 153 model calls, 30 new user requests)
+
+Query built as the engine builds it (`current_request`: newest user message and the steps after it, clipped to 3000
+characters), one probe run per model call, all archived sections but the last three searchable.
+
+| Setting | calls that recall something | selection changes | tokens added at the changes | new requests that recall something |
+|---|---|---|---|---|
+| shipped words | 74 of 153 | 71 | 119,000 | 25 of 30 |
+| F | 119 of 153 | 72 | 172,000 | 25 of 30 |
+| F plus `requests` | 119 of 153 | 75 | 168,000 | 25 of 30 |
+
+Read: with the engine's own query, F recalls in 78% of the model calls against 48% for the shipped words and adds 44%
+more tokens at the points where the selection changes. Weighting by the share of earlier requests (`requests`) changes
+the tokens by 2% and the firing by nothing. Drop rule (firing 22 to 15 or fewer on the new requests) is not met:
+dropped for tool-driven sessions. The cause is in the query, not in the wording statistics: the steps after the user
+message carry file names and tool output that match sections that read the same files. Next idea (ii) (no recall for a
+section whose content is still in the prompt, or whose words come from the tool steps of the current request only) is
+not yet measured.
