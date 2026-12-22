@@ -9,6 +9,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -127,6 +128,11 @@ public:
     // Project memory (#1642): the store of the notes, behind the same tenant as the sessions
     context::ProjectMemory& memory() { return memory_; }
     const context::ProjectMemory& memory() const { return memory_; }
+    // The judge of project memory (#1642): one idle forward pass over a sentence of the user and the class letters, read as
+    // option probabilities. `ok` is false when the model is busy, not loaded, or a request came in.
+    context::JudgeAnswer judge_sentence(ModelSlot& slot, std::string_view sentence);
+    // Judges what waits in the queue while the server is idle; returns how many entries it added.
+    size_t judge_idle_pass();
     // The window and the counter the preview of a project's notes uses
     size_t memory_window(const ModelSlot& slot) const;
     context::TokenCounter memory_counter(const ModelSlot& slot) const { return counter_of(slot); }
@@ -152,6 +158,9 @@ private:
     void loop();
     bool summarize_one();
     bool run_idle_job(ModelSlot& slot, std::vector<Message> msgs, int max_tokens, std::string& out);
+    // The same for any request; `prepare` may change the job before it is submitted
+    bool run_idle_request(ModelSlot& slot, const Request& q, const std::function<void(Job&)>& prepare,
+                          std::string& out);
     static context::TokenCounter counter_of(const ModelSlot& slot);
 
     ServerContext& ctx_;

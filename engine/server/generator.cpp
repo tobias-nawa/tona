@@ -13,6 +13,7 @@
 #include "base/progress.h"
 #include "core/host_trace.h"
 #include "core/memory/budget.h"
+#include "core/option_probs.h"
 #include "server/generator_env.h"
 #include "watermark/detect.h"
 
@@ -118,6 +119,8 @@ Stop Generator::generate(int max_tokens, const std::function<bool(int32_t)>& on_
 
 int32_t Generator::init_stream_first_token(Stream& s) {
     const size_t V = m_.dims().vocab;
+    if (!s.smp.option_tokens.empty() && s.smp.option_out)
+        *s.smp.option_out = tona::backend::option_softmax(last_logits_.data(), V, s.smp.option_tokens);
     if (s.smp.schema) {
         ensure_schema_vocab();
         s.schema_cur.emplace(s.smp.schema);

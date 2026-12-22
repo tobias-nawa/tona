@@ -124,7 +124,7 @@ private:
     std::atomic<int64_t> forgotten_{0};
     std::atomic<int64_t> omitted_{0};
     std::atomic<int64_t> judged_added_{0};
-    bool judge_enabled_ = false;
+    std::atomic<bool> judge_enabled_{false};
     JudgeQueue queue_;
 };
 

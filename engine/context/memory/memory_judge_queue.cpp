@@ -2,7 +2,16 @@
 // SPDX-License-Identifier: MIT
 #include "context/memory/memory_judge_queue.h"
 
+#include "base/env.h"
+
 namespace tona::context {
+
+JudgeThresholds judge_thresholds_from_env() {
+    JudgeThresholds t;
+    t.sure = tona::env::number("TONA_MEMORY_JUDGE_SURE", t.sure);
+    t.noted = tona::env::number("TONA_MEMORY_JUDGE_NOTED", t.noted);
+    return t;
+}
 
 JudgeVerdict verdict_of(const JudgeAnswer& a, const JudgeThresholds& t) {
     JudgeVerdict v;

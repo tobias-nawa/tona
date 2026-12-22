@@ -38,9 +38,14 @@ public:
 
 // The judge needs a sure class above this probability to store a sentence as sure, a noted one above `noted`, and
 // nothing below. Calibrated per judge on the first set; `sure` is raised until precision reaches 95%.
+//
+// Until a judge is calibrated on a labeled set, nothing it finds is sure: `sure` above 1 cannot be reached. The
+// calibrated values come from the stage run per model (TONA_MEMORY_JUDGE_SURE and _NOTED set them).
 struct JudgeThresholds {
-    double sure = 0.9;
-    double noted = 0.6;
+    double sure = 2.0;
+    double noted = 0.7;
 };
+
+JudgeThresholds judge_thresholds_from_env();
 
 }  // namespace tona::context

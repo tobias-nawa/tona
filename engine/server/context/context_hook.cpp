@@ -137,7 +137,13 @@ ContextHook::ContextHook(ServerContext& ctx, ContextSettings s)
       set_(std::move(s)),
       store_(set_.max_sessions, set_.step_tokens, context::default_archive_cap(), make_persist_store(set_)),
       memory_(memory_dir(set_)),
-      th_([this] { loop(); }) {}
+      th_([this] {
+          loop();
+      }) {
+    // The loaded model judges what the user's own sentences say, in idle time (TONA_MEMORY_JUDGE=0 leaves it to the
+    // phrase tables alone: the sentences they find become noted entries)
+    memory_.set_judge_enabled(set_.summaries && tona::env::integer("TONA_MEMORY_JUDGE", 1) != 0);
+}
 
 ContextHook::~ContextHook() {
     {
@@ -271,6 +277,7 @@ void ContextHook::loop() {
         try {
             while (!quit_ && summarize_one()) {
             }
+            if (!quit_) judge_idle_pass();
         } catch (const std::exception& e) {
             fprintf(stderr, "%s Lookback v2 idle summary failed: %s\n", hms().c_str(), e.what());
         }
@@ -299,6 +306,11 @@ static bool idle_preempted(const ModelSlot& slot, bool quit, int64_t idle_ms, bo
 }
 
 bool ContextHook::run_idle_job(ModelSlot& slot, std::vector<Message> msgs, int max_tokens, std::string& out) {
+    return run_idle_request(slot, make_idle_request(std::move(msgs), max_tokens), nullptr, out);
+}
+
+bool ContextHook::run_idle_request(ModelSlot& slot, const Request& q, const std::function<void(Job&)>& prepare,
+                                   std::string& out) {
     // Non-blocking lease: succeeds ONLY if already Loaded and not draining; never triggers a load (#311)
     ModelLifecycle::Lease lease;
     if (slot.lifecycle) {
@@ -307,11 +319,10 @@ bool ContextHook::run_idle_job(ModelSlot& slot, std::vector<Message> msgs, int m
     }
     if (!slot.engine || !slot.tok || !slot.chat) return false;
 
-    const Request q = make_idle_request(std::move(msgs), max_tokens);
-
     auto job = std::make_shared<Job>();
     job->prompt = prompt_of(slot, q);
     configure_job(*job, q);
+    if (prepare) prepare(*job);
     job->idle = true;
     job->role = "idle";
     idle_jobs_++;

@@ -298,6 +298,9 @@ void test_chat_found_sentences_are_noted() {
     CHECK(sent[0].content == "You are a coding agent.");
 }
 
+// Thresholds as a calibrated judge would have them (the defaults never say sure)
+const JudgeThresholds kCalibrated{0.9, 0.6};
+
 // A judge that says what the test wants for a sentence
 struct FakeJudge : MemoryJudge {
     JudgeAnswer answer;
@@ -328,26 +331,26 @@ void test_the_judge_decides_found_sentences() {
     CHECK(entry_count(pm) == 1 && pm.judge_waiting() == 1);
     FakeJudge judge;
     judge.answer = lasting(JudgeClass::Rule, 0.97);
-    CHECK(pm.judge_idle(judge, JudgeThresholds{}, 8, [] { return false; }) == 1 && judge.calls == 1);
+    CHECK(pm.judge_idle(judge, kCalibrated, 8, [] { return false; }) == 1 && judge.calls == 1);
     const auto p = pm.store().get(1, kKeyA);
     CHECK(p->entries.size() == 2);
     CHECK(p->entries[1].strength == MemoryStrength::Sure && p->entries[1].text.find("tabulations") != std::string::npos);
     // Unsure: noted. Only for now or none: nothing. A judge that cannot answer keeps the sentence waiting.
     request(pm, chat("We prefer short commit titles in this repository."), scope(1, kKeyA, "j2"));
     judge.answer = lasting(JudgeClass::Decision, 0.7);
-    CHECK(pm.judge_idle(judge, JudgeThresholds{}, 8, [] { return false; }) == 1);
+    CHECK(pm.judge_idle(judge, kCalibrated, 8, [] { return false; }) == 1);
     CHECK(pm.store().get(1, kKeyA)->entries.back().strength == MemoryStrength::Noted);
     request(pm, chat("Keep the demo branch as it is for the moment."), scope(1, kKeyA, "j3"));
     judge.answer = lasting(JudgeClass::OnlyNow, 0.9);
     judge.answer.p[static_cast<size_t>(JudgeClass::None)] = 0.1;
-    CHECK(pm.judge_idle(judge, JudgeThresholds{}, 8, [] { return false; }) == 0 && pm.judge_waiting() == 0);
+    CHECK(pm.judge_idle(judge, kCalibrated, 8, [] { return false; }) == 0 && pm.judge_waiting() == 0);
     request(pm, chat("We always review database migrations twice."), scope(1, kKeyA, "j4"));
     judge.answer.ok = false;
-    CHECK(pm.judge_idle(judge, JudgeThresholds{}, 8, [] { return false; }) == 0 && pm.judge_waiting() == 1);
+    CHECK(pm.judge_idle(judge, kCalibrated, 8, [] { return false; }) == 0 && pm.judge_waiting() == 1);
     // A request that comes in stops it before the first call
     judge.answer = lasting(JudgeClass::Rule, 0.99);
     const int before = judge.calls;
-    CHECK(pm.judge_idle(judge, JudgeThresholds{}, 8, [] { return true; }) == 0 && judge.calls == before);
+    CHECK(pm.judge_idle(judge, kCalibrated, 8, [] { return true; }) == 0 && judge.calls == before);
     CHECK(pm.judge_waiting() == 1);
 }
 
