@@ -60,7 +60,7 @@ Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`,
 - **History drafts (all models, `engine/server/suffix.*`, arXiv 2411.04975):** if the last `TONA_SUFFIX_MIN` = 8 tokens
   occurred before, what followed is the draft. Bolt relies on it.
 - **Ornith:** the model's own MTP layer (`blk.40`) is the drafter, 2.1 to 2.4 tokens per pass on code.
-- **Sampling:** `temperature`, `top_p`, `top_k`, `seed` from the request; default is Qwen's recommendation (thinking T 1.0,
+- **Sampling:** `temperature`, `top_p`, `top_k`, `min_p`, `seed`, the penalties and `logit_bias` from the request ([fields](use/api.md#request-fields)); default is Qwen's recommendation (thinking T 1.0,
   top_p 0.95, top_k 20; otherwise 0.7 / 0.8 / 20), because greedy makes thinking loop; `TONA_TEMPERATURE=0` makes greedy
   the default. Speculative sampling is exact (accept with min(1, p/q), else draw from max(0, p - q)).
 - **Verify passes** of up to 8 tokens (`TONA_DRAFT_N` = 7); with `TONA_DETERMINISTIC=1` 4 tokens and 3 drafts.

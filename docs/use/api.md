@@ -66,6 +66,40 @@ Every `/tona/v1/*` JSON response carries `"api_version": "1"`.
 | `POST /v1/messages/count_tokens` | Anthropic | Exact prompt token count for the active or requested model |
 | `POST /v1/watermark/detect` | Tona | Watermark score for `{"text": "..."}` using the loaded tokenizer |
 
+### Request fields
+
+Fields the server reads, per route. Everything else is named in the response header `X-Tona-Ignored-Fields` (comma
+separated, also `chat_template_kwargs.<key>`) and logged once per client (`User-Agent`) and field; the request still runs.
+Fields that would change the meaning of the answer get `400` with the field name.
+
+| Field | `/v1/chat/completions` | `/v1/messages` | Notes |
+|---|---|---|---|
+| `temperature`, `top_p`, `top_k`, `seed`, `stream`, `stop` / `stop_sequences`, `max_tokens` | yes | yes | `max_completion_tokens` also on OpenAI |
+| `presence_penalty`, `frequency_penalty` | yes | yes (extension) | -2 to 2; 0 is off. Subtracted from the logit of every token that occurred in the answer: once (presence) or per occurrence (frequency) |
+| `repetition_penalty`, `repeat_penalty` | yes | yes (extension) | above 0 up to 2; 1 is off. Positive logits are divided, negative ones multiplied, for every token of the prompt and the answer. Both names mean the same; sending both is a `400` |
+| `min_p` | yes | yes (extension) | 0 to 1; 0 is off. Drops tokens whose probability is below `min_p` times the largest one, after temperature and before `top_k` and `top_p` |
+| `logit_bias` | yes | yes (extension) | `{"<token id>": -100 to 100}`, at most 1024 entries; an id outside the vocabulary is a `400` |
+| `n`, `best_of` | only 1 (or unset) | - | other values: `400` |
+| `logprobs`, `top_logprobs` | not supported | - | `true` or a number above 0: `400`; `false`, `0` and `null` pass |
+| `functions` | not supported | - | a non-empty list: `400` (send `tools`) |
+| `mcp_servers`, `output_config.format` | - | not supported | `400` |
+| `user`, `metadata`, `prompt_cache_key`, `stream_options` | yes | `metadata` | session scope and usage; not an error to leave out |
+
+Order of the steps for one token, as in vLLM's sampler (`logit_bias`, then the penalties, then temperature, `min_p`,
+`top_k`, `top_p`): `logit_bias`; repetition penalty; frequency penalty; presence penalty; temperature; `min_p`; `top_k`;
+`top_p`; draw. With temperature 0 the largest logit after the penalties wins. A request that sets none of them takes the
+plain path: no logits are copied, and tokens and speed are unchanged.
+
+Speculative decoding stays exact: each row of a draft block is judged with the tokens drafted before it, so the output
+distribution (sampling) or the tokens (temperature 0) are the ones of the model without drafts. The drafter proposes from
+its own unpenalized distribution; a penalty that moves the target away from it lowers the share of accepted drafts, not
+the quality. Greedy requests with penalties check the rows of a block one after the other instead of in parallel.
+
+Tool calls: a call the model writes before it closes its thinking block (`</think>`, `[/THINK]`, or an unclosed block
+before a call block) is a call when it is complete, names an offered tool and ends the output. A tag that is only
+mentioned, a call that more text follows, a call to a tool that was not offered and a truncated call stay thinking. A
+request without tools never gets a call.
+
 ### Coding-agent conflict errors (`409`)
 
 When a request with `X-Tona-Client: app` arrives on `/v1/*` while a coding agent holds the GPU exclusively (and `X-Tona-Force: 1` is not set), `tona-server` responds with HTTP `409`, response header `X-Tona-Error-Code: coding_active`, and a protocol-compliant nested error envelope.
