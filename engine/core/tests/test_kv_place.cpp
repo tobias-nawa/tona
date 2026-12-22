@@ -78,11 +78,25 @@ void test_pinned_ram() {
     EXPECT(max_ctx_for_cold_ram({0, 0, ctx, row16}, 0, 0, ctx) == ctx);
 }
 
+// int8 rows next to an MTP cache that keeps F16 rows (CUDA): the MTP bytes use their own row
+void test_mtp_row() {
+    const size_t row8 = kv_row_int8(2, 256), row16 = kv_row_f16(2, 256);
+    const KvLayout same{10, 1, ctx, row8}, own{10, 1, ctx, row8, row16};
+    EXPECT(same.mtp_bytes_per_cell() == row8 && own.mtp_bytes_per_cell() == row16);
+    const KvPolicy pol{128000, 0.135};
+    const size_t want_same = KvSplit::default_budget(same, 100 * G, 0, pol);
+    const size_t want_own = KvSplit::default_budget(own, 100 * G, 0, pol);
+    EXPECT(want_own - want_same == (size_t)ctx * (row16 - row8));
+    EXPECT(KvSplit::plan(own, want_own).hot >= 128000 && KvSplit::plan(same, want_same).hot >= 128000);
+    EXPECT(max_ctx_for_cold_ram(own, 0, 2 * (size_t)G, ctx) < max_ctx_for_cold_ram(same, 0, 2 * (size_t)G, ctx));
+}
+
 }  // namespace
 
 int main() {
     test_plan_shapes();
     test_policy_budgets();
     test_pinned_ram();
+    test_mtp_row();
     return tona::test::finish("kv_place");
 }

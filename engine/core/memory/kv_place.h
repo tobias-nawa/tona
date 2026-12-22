@@ -13,6 +13,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "models/kv_int8.h"
+
 namespace tona::backend {
 
 // What a model tells the planner: n_main buffers that follow the hot head (the attention layers of every sequence),
@@ -23,6 +25,8 @@ struct KvLayout {
     size_t n_mtp = 0;
     int64_t max_ctx = 0;
     size_t row = 0;
+    size_t mtp_row = 0;  // bytes of one position of an MTP buffer when it differs from the main rows (0: the same)
+    size_t mtp_bytes_per_cell() const { return mtp_row > 0 ? mtp_row : row; }
 };
 
 // How a backend sizes the VRAM share of the KV cache when nothing sets it: enough for `cover_cells` positions of every
@@ -42,8 +46,9 @@ inline constexpr KvPolicy kOrnithFamilyKvPolicy{128000, 0.135};
 // Bytes of one position of one attention layer, K and V together: F16 rows, and int8 rows with one F32 scale per 32
 // values (the Ornith, Bolt and Coder cache on HIP; 1.125 bytes per value).
 inline constexpr size_t kv_row_f16(size_t n_kv, size_t head_dim) { return n_kv * 2 * head_dim * 2; }
+// The int8 row is defined once, in models/kv_int8.h, which the GPU kernels and the CPU oracle share
 inline constexpr size_t kv_row_int8(size_t n_kv, size_t head_dim) {
-    return n_kv * 2 * head_dim + n_kv * 2 * (head_dim / 32) * sizeof(float);
+    return static_cast<size_t>(tona::kv8::row_bytes(static_cast<int>(n_kv), static_cast<int>(head_dim)));
 }
 
 struct KvSplit {
@@ -65,7 +70,7 @@ struct KvSplit {
     size_t cold_bytes(const KvLayout& l) const {
         const int64_t hot_cells = std::clamp<int64_t>(hot, 0, l.max_ctx);
         const size_t main = l.n_main * static_cast<size_t>(l.max_ctx - hot_cells) * l.row;
-        return main + (mtp_host ? l.n_mtp * static_cast<size_t>(l.max_ctx) * l.row : 0);
+        return main + (mtp_host ? l.n_mtp * static_cast<size_t>(l.max_ctx) * l.mtp_bytes_per_cell() : 0);
     }
 
     // The MTP layer first (a whole buffer, or RAM if the budget does not even hold it), then as many cells of the main
@@ -73,17 +78,18 @@ struct KvSplit {
     static KvSplit plan(const KvLayout& l, size_t budget) {
         constexpr int64_t kMinCells = 2048;
         KvSplit p;
-        const size_t buf = (size_t)l.max_ctx * l.row, total = (l.n_main + l.n_mtp) * buf;
+        const size_t buf = (size_t)l.max_ctx * l.row, mtp_buf = (size_t)l.max_ctx * l.mtp_bytes_per_cell();
+        const size_t total = l.n_main * buf + l.n_mtp * mtp_buf;
         if (budget >= total || l.n_main == 0) {
             p.hot = l.max_ctx, p.host_frac = 0.0;
             return p;
         }
-        p.mtp_host = l.n_mtp > 0 && budget < l.n_mtp * buf;
-        const size_t left = p.mtp_host ? budget : budget - l.n_mtp * buf;
+        p.mtp_host = l.n_mtp > 0 && budget < l.n_mtp * mtp_buf;
+        const size_t left = p.mtp_host ? budget : budget - l.n_mtp * mtp_buf;
         int64_t cells = (int64_t)(left / l.n_main / l.row) / 256 * 256;
         p.hot = cells < kMinCells ? 0 : std::min(cells, l.max_ctx);
         const double in_vram =
-            (double)l.n_main * (double)p.hot * (double)l.row + (p.mtp_host ? 0.0 : (double)l.n_mtp * buf);
+            (double)l.n_main * (double)p.hot * (double)l.row + (p.mtp_host ? 0.0 : (double)l.n_mtp * mtp_buf);
         p.host_frac = 1.0 - in_vram / (double)total;
         return p;
     }
@@ -91,8 +97,8 @@ struct KvSplit {
     // VRAM for the KV cache when nothing sets it: the policy's cover_cells of every main buffer and the whole MTP
     // buffers, capped at the policy's share of the VRAM that is free after the reserve.
     static size_t default_budget(const KvLayout& l, int64_t free_bytes, int64_t reserve_bytes, const KvPolicy& pol) {
-        const size_t want =
-            (l.n_main * (size_t)std::min(pol.cover_cells, l.max_ctx) + l.n_mtp * (size_t)l.max_ctx) * l.row;
+        const size_t want = l.n_main * (size_t)std::min(pol.cover_cells, l.max_ctx) * l.row +
+                            l.n_mtp * (size_t)l.max_ctx * l.mtp_bytes_per_cell();
         const size_t cap =
             (size_t)std::max<int64_t>(0, (int64_t)(pol.vram_share * (double)(free_bytes - reserve_bytes)));
         return std::min(want, cap);
@@ -102,7 +108,7 @@ struct KvSplit {
 // The longest context whose cold cells fit `ram_bytes` of pinned RAM next to a hot head of `hot` cells, rounded down to
 // 256 cells; `want` when it fits entirely. The cold part of an MTP layer in RAM is counted too.
 inline int64_t max_ctx_for_cold_ram(const KvLayout& l, int64_t hot, size_t ram_bytes, int64_t want) {
-    const size_t per_cell = (l.n_main + (hot <= 0 ? l.n_mtp : 0)) * l.row;
+    const size_t per_cell = l.n_main * l.row + (hot <= 0 ? l.n_mtp * l.mtp_bytes_per_cell() : 0);
     if (per_cell == 0) return want;
     const int64_t cold_cells = static_cast<int64_t>(ram_bytes / per_cell);
     return std::min<int64_t>(want, (std::max<int64_t>(0, hot) + cold_cells) / 256 * 256);
