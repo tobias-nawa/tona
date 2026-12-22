@@ -6,7 +6,7 @@
 //   tona-option-probs MODEL.gguf --template FILE --options FILE --in FILE [--out FILE] [--backend NAME|auto] [--ctx N]
 //                     [--bos] [--chat [--chat-suffix TEXT]]
 // --chat: the template file is the content of one user message; the prompt is built with the chat format of the
-//   loaded model (thinking off), ends at the start of the assistant turn, and --chat-suffix TEXT follows it.
+//   loaded model (thinking off) and the start of its answer (ChatFormat::answer_start); --chat-suffix TEXT follows.
 // --template: the prompt, with {{text}} and optionally {{context}} where each line's fields go. Everything before the
 //   first placeholder is the shared prefix (end it with a line break so that both token lists join the same way).
 //   Chat markers of the model go into the file as text; special tokens inside a line's fields stay plain text.
@@ -196,9 +196,11 @@ std::string template_text(const Options& o, const tona::ModelBase& model) {
     if (!o.chat) return text;
     // The placeholders stay literal in the rendered conversation, so the shared-prefix split works as before
     const tona::server::Message user{"user", text, "", {}, ""};
-    return tona::server::render_chat(tona::server::chat_format(model.chat_family()), {user},
-                                     tona::server::json::array(), false) +
-           o.chat_suffix;
+    const tona::server::ChatFormat& fmt = tona::server::chat_format(model.chat_family());
+    // Where the model's answer starts is the format's: the same text the memory judge in the server reads after
+    const std::optional<std::string> start = fmt.answer_start();
+    if (!start) throw std::invalid_argument("this chat format has no answer start, so --chat cannot read an answer");
+    return tona::server::render_chat(fmt, {user}, tona::server::json::array(), false) + *start + o.chat_suffix;
 }
 
 void score_lines(const Options& o, const Tokenizer& tok, const Template& tpl, const OptionList& opts,
