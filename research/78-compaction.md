@@ -671,6 +671,19 @@ request. A per-model reliable fill (`reliable_fill_tokens`) stays unset: the sin
 Counting (`/v1/messages/count_tokens`) shows the prompt that the next request would send: a read-only lookup of the
 session and a pure `compact()`; no session is created or changed.
 
+Idle summaries and the live conversation: a summary job has a prompt that shares nothing with the conversation. With one
+slot it makes the engine stash the conversation (a copy out of the GPU, needed) and, when the next request arrives, its own
+state was stashed as well (a second copy and RAM taken from the conversations in use). The engine now forgets the slot of an
+idle job at its end. The tokens the next request computes do not change by this (the conversation comes back from the
+stash), so it explains time and RAM, not the 70% median after a compaction: a compaction replaces the head of the prompt,
+the new prompt shares only the system prompt and tools with the stored one, and that is what is reused.
+
+Message seams come from the chat format (`message_openers`, `answer_opener`, `closing_tokens`). With `<|im_start|>` every
+message and the answer open with the same token, so the second-to-last one is the start of the last message. For Inkling
+(`<|message_user|>` opens user messages only) and Ministral (`[INST]`) the prompt ends with the last message and the model
+writes its own opener, so the last opener is the last message; the old rule put the seam before the last user message, or
+nowhere in a loop of tool steps after one user message, and cut the warm-up head before the whole loop.
+
 Last resort: when masks and compaction leave the prompt above the window (one long turn, parallel calls, one result larger
 than the window), a model-free ladder runs: mask every older output including the current turn, cut the largest outputs to
 head and tail with the way to get them back, reduce the oldest finished steps of the current turn to a digest (every call
