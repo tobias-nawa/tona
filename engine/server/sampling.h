@@ -31,10 +31,16 @@ namespace tona::server {
 struct Sampling {
     // 8-byte aligned fields first to avoid excessive struct padding
     std::shared_ptr<const schema::CompiledSchema> schema;  // nullptr: unconstrained (zero overhead)
-    std::string schema_prefill;                            // assistant prefill already emitted before the first token
-    uint64_t seed = 0;                                     // 0: random
+    // logit_bias of the request: (token id, added to the logit), ids already checked against the vocabulary
+    std::shared_ptr<const std::vector<std::pair<int32_t, float>>> logit_bias;
+    std::string schema_prefill;  // assistant prefill already emitted before the first token
+    uint64_t seed = 0;           // 0: random
     float temperature = 0, top_p = 1;
     int top_k = 0;
+    // Keep tokens whose probability is at least min_p times the largest one (after temperature); 0: off
+    float min_p = 0;
+    // Penalties over the tokens seen so far (logit_shaping.h). Defaults mean off, and then no row is touched.
+    float presence_penalty = 0, frequency_penalty = 0, repetition_penalty = 1;
     // Thinking budget: the answer starts inside the <think> block; after this many tokens in it the engine appends
     // Qwen's closing sentence and </think> (budget forcing, as llama.cpp --reasoning-budget). -1: unlimited
     int think_budget = -1;
@@ -46,9 +52,14 @@ struct Sampling {
     // The job still samples its token as usual (the judge asks for one). Not part of any API.
     std::vector<int32_t> option_tokens;
     std::shared_ptr<tona::backend::OptionScore> option_out;
+    // Some step edits the logits of a row before the distribution is made (penalties, logit_bias)
+    bool shaped() const {
+        return presence_penalty != 0 || frequency_penalty != 0 || repetition_penalty != 1 ||
+               (logit_bias && !logit_bias->empty());
+    }
 };
 
-// Distribution over the candidates after temperature, top_k and top_p
+// Distribution over the candidates after temperature, min_p, top_k and top_p
 struct Dist {
     std::vector<int32_t> tok;
     std::vector<double> p;  // sums to 1; descending out of make_dist, not after the text mark reweighted it

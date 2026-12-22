@@ -3,9 +3,12 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <mutex>
+#include <set>
 #include <utility>
 
 #include "models/chat/chat_tokens.h"
+#include "server/api_internal.h"
 #include "server/http_util.h"
 #include "server/prompt_images.h"
 #include "server/schema/json_schema.h"
@@ -73,6 +76,51 @@ void fill_prompt(const ModelSlot& slot, const Request& q, Job& job) {
     if (!p.spans.empty() && !slot.vision_encoder) throw ImageEncoderMissing();
     job.ckpt_at = checkpoint_position(slot, q, p.ids);
     job.prompt = std::move(p.ids), job.spans = std::move(p.spans), job.images = q.images;
+}
+
+namespace {
+
+// Client text in a log line or a header: printable ASCII, at most max bytes
+std::string ascii_safe(std::string s, size_t max) {
+    if (s.size() > max) s.resize(max);
+    for (char& c : s)
+        if (static_cast<unsigned char>(c) < 0x20 || static_cast<unsigned char>(c) >= 0x7f) c = '?';
+    return s;
+}
+
+// Once per client and field: the same agent sends the same fields with every request
+void log_ignored_field(const std::string& client, const std::string& field) {
+    static std::mutex mu;
+    static std::set<std::string> seen;
+    constexpr size_t kMaxSeen = 1024;
+    const std::scoped_lock lock(mu);
+    if (seen.size() >= kMaxSeen || !seen.insert(client + '\n' + field).second) return;
+    std::fprintf(stderr, "tona-server: request field '%s' from client '%s' is accepted and has no effect\n",
+                 field.c_str(), client.c_str());
+}
+
+std::string client_of(const httplib::Request& req) {
+    const std::string ua = ascii_safe(req.get_header_value("User-Agent"), 64);
+    return ua.empty() ? "unknown" : ua;
+}
+
+}  // namespace
+
+void check_request_fields(const ModelSlot& slot, const Request& q) {
+    if (slot.tok) check_logit_bias(q, slot.tok->n_vocab());
+}
+
+void note_ignored_fields(const httplib::Request& req, httplib::Response& res, const json& body, bool openai) {
+    const std::vector<std::string> fields = ignored_fields_of(body, openai);
+    if (fields.empty()) return;
+    std::string list;
+    const std::string client = client_of(req);
+    for (const std::string& f : fields) {
+        const std::string name = ascii_safe(f, 64);  // client text: into a log line and a header
+        log_ignored_field(client, name);
+        if (list.size() < 512) list += (list.empty() ? "" : ", ") + name;
+    }
+    res.set_header("X-Tona-Ignored-Fields", list);
 }
 
 json vision_json(const ModelSlot& slot) {

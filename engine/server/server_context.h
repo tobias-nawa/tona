@@ -119,6 +119,11 @@ struct ImageEncoderMissing : std::runtime_error {
     ImageEncoderMissing() : std::runtime_error("this server build cannot encode images yet") {}
 };
 void fill_prompt(const ModelSlot& slot, const Request& q, Job& job);
+// Checks the request against the model's vocabulary (logit_bias ids); std::invalid_argument: HTTP 400
+void check_request_fields(const ModelSlot& slot, const Request& q);
+// Tells the client which top-level fields of the body were accepted without effect: response header
+// X-Tona-Ignored-Fields, and one log line per client (User-Agent) and field. Call before the response starts.
+void note_ignored_fields(const httplib::Request& req, httplib::Response& res, const json& body, bool openai);
 // "vision" object of /status and /v1/models
 json vision_json(const ModelSlot& slot);
 // Effective public model ID for a slot (slot.id when non-empty and not "default", else global model_id())

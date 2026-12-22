@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <map>
+#include <memory>
 
 #include "base/env.h"
 
@@ -52,6 +53,10 @@ Sampling sampling_of(const Request& q, const ChatFormat* chat) {
     s.top_p = q.top_p > 0 && q.top_p <= 1 ? q.top_p : 1;
     s.top_k = std::max(0, q.top_k);
     s.seed = q.seed;
+    s.min_p = q.min_p, s.presence_penalty = q.presence_penalty, s.frequency_penalty = q.frequency_penalty;
+    s.repetition_penalty = q.repetition_penalty;
+    if (!q.logit_bias.empty())
+        s.logit_bias = std::make_shared<const std::vector<std::pair<int32_t, float>>>(q.logit_bias);
     if (q.temperature >= 0) {
         s.temperature = q.temperature;
     } else if (!std::isnan(t_env)) {

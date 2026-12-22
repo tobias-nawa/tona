@@ -33,14 +33,23 @@ public:
 
 class Mistral3Parser final : public OutputParser {
 public:
-    Mistral3Parser() = default;
+    // tools: the offered tools; a call inside an unclosed [THINK] block counts only for one of them
+    explicit Mistral3Parser(json tools = json::array()) : tools_(std::move(tools)) {}
     std::vector<Event> feed(const std::string& piece) override;
     std::vector<Event> finish() override;
     bool truncated() const override { return truncated_; }
 
 private:
+    bool offers(const std::string& name) const;
+    void emit_text(std::vector<Event>& out, std::string s) const;
+    size_t partial_tag_len() const;
     std::string buf_;
+    bool in_think_ = false;  // inside [THINK]...[/THINK]: text is reasoning
+    json tools_;
     bool in_tools_ = false;
+    // [TOOL_CALLS] came inside an open [THINK] block: it is text unless a complete call to an offered tool ends the
+    // output
+    bool held_in_think_ = false;
     bool truncated_ = false;
 };
 

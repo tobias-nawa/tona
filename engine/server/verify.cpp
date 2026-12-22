@@ -56,10 +56,12 @@ int Generator::accept_sampled(Stream& s, const float* lg, int32_t& next) {
     const std::vector<int32_t>& blk = s.blk;
     std::uniform_real_distribution<double> uni(0, 1);
     watermark::Cursor cur = s.wm_base;
+    TentativeTokens tent(s.hist, s.smp.shaped());
     int a = 0;
     while (true) {
         if (s.wm) cur.advance(wm_tables_, blk[a]);
-        Dist D = make_dist(lg + a * V, V, s.smp);
+        if (a > 0) tent.add(blk[a]);
+        Dist D = make_dist(shaped_row(s, lg + a * V, V), V, s.smp);
         const Dist D0 = wm_stats_on() ? D : Dist{};
         mark_dist(s, cur, D, true);
         if (a + 1 >= (int)blk.size()) {
@@ -147,11 +149,13 @@ int Generator::accept_constrained_sampled(Stream& s, schema::JsonSchemaConstrain
     watermark::Cursor wm_cur = s.wm_base;
     schema::JsonSchemaConstrainer cur = base_cur;
     bool in_think = s.schema_in_think;
+    TentativeTokens tent(s.hist, s.smp.shaped());
     int a = 0;
     while (true) {
         if (s.wm) wm_cur.advance(wm_tables_, blk[a]);
+        if (a > 0) tent.add(blk[a]);
         advance_schema(cur, in_think, blk[a]);
-        const float* row = lg + static_cast<size_t>(a) * V;
+        const float* row = shaped_row(s, lg + static_cast<size_t>(a) * V, V);
         Dist D = in_think ? make_dist(row, V, s.smp) : make_constrained_dist(s, cur, row);
         const Dist D0 = wm_stats_on() ? D : Dist{};
         mark_dist(s, wm_cur, D, true);
@@ -185,8 +189,10 @@ int Generator::accept_constrained(Stream& s, schema::JsonSchemaConstrainer& base
         schema::JsonSchemaConstrainer cur = base_cur;
         bool in_think = s.schema_in_think;
         const int a = static_cast<int>(blk.size()) - 1;
+        TentativeTokens tent(s.hist, s.smp.shaped());
         for (int i = 0; i <= a; i++) advance_schema(cur, in_think, blk[i]);
-        const float* row = lg + static_cast<size_t>(a) * V;
+        for (int i = 1; i <= a; i++) tent.add(blk[i]);
+        const float* row = shaped_row(s, lg + static_cast<size_t>(a) * V, V);
         if (!s.forced.empty())
             next = s.forced.front(), s.forced.pop_front();
         else if (in_think)
@@ -196,14 +202,23 @@ int Generator::accept_constrained(Stream& s, schema::JsonSchemaConstrainer& base
         base_cur = std::move(cur), s.schema_in_think = in_think;
         return a;
     }
-    if (!s.greedy) return accept_constrained_sampled(s, base_cur, lg, next);
+    return s.greedy ? accept_constrained_greedy(s, base_cur, lg, next)
+                    : accept_constrained_sampled(s, base_cur, lg, next);
+}
+
+int Generator::accept_constrained_greedy(Stream& s, schema::JsonSchemaConstrainer& base_cur, const float* lg,
+                                         int32_t& next) {
+    const size_t V = m_.dims().vocab;
+    const std::vector<int32_t>& blk = s.blk;
     schema::JsonSchemaConstrainer cur = base_cur;
     bool in_think = s.schema_in_think;
     const int rows = static_cast<int>(blk.size());
+    TentativeTokens tent(s.hist, s.smp.shaped());
     int a = 0;
     while (true) {
+        if (a > 0) tent.add(blk[a]);
         advance_schema(cur, in_think, blk[a]);
-        const float* row = lg + static_cast<size_t>(a) * V;
+        const float* row = shaped_row(s, lg + static_cast<size_t>(a) * V, V);
         const int32_t best = in_think ? argmax(row, V) : pick_constrained_greedy(s, cur, row);
         if (a + 1 < rows && best == blk[a + 1]) {
             a++;
@@ -220,6 +235,25 @@ int Generator::accept_constrained(Stream& s, schema::JsonSchemaConstrainer& base
     return a;
 }
 
+// Greedy with penalties or logit_bias: the rows depend on the drafted tokens before them, so they are judged in order
+// (no parallel scan); the same walk as the plain one, on the shaped rows
+int Generator::accept_greedy_shaped(Stream& s, const float* lg, int32_t& next) {
+    const size_t V = m_.dims().vocab;
+    const std::vector<int32_t>& blk = s.blk;
+    TentativeTokens tent(s.hist, true);
+    int a = 0;
+    while (true) {
+        if (a > 0) tent.add(blk[a]);
+        const int32_t best = argmax(shaped_row(s, lg + static_cast<size_t>(a) * V, V), V);
+        if (a + 1 < static_cast<int>(blk.size()) && best == blk[a + 1]) {
+            a++;
+            continue;
+        }
+        next = best;
+        return a;
+    }
+}
+
 // Number of accepted drafts; next is the token after them (from the logits of the last accepted position)
 int Generator::accept_drafts(Stream& s, const float* lg, int32_t& next) {
     if (s.schema_cur.has_value()) return accept_constrained(s, *s.schema_cur, lg, next);
@@ -227,13 +261,17 @@ int Generator::accept_drafts(Stream& s, const float* lg, int32_t& next) {
     const std::vector<int32_t>& blk = s.blk;
     if (s.forcing) {
         const int a = (int)blk.size() - 1;
+        TentativeTokens tent(s.hist, s.smp.shaped());
+        for (int i = 1; i <= a; i++) tent.add(blk[i]);
+        const float* row = shaped_row(s, lg + a * V, V);
         if (!s.forced.empty())
             next = s.forced.front(), s.forced.pop_front();
         else
-            next = s.greedy ? argmax(lg + a * V, V) : sample(make_dist(lg + a * V, V, s.smp), s.rng);
+            next = s.greedy ? argmax(row, V) : sample(make_dist(row, V, s.smp), s.rng);
         return a;
     }
     if (!s.greedy) return accept_sampled(s, lg, next);
+    if (s.smp.shaped()) return accept_greedy_shaped(s, lg, next);
     // The rows of the block are independent: scan them all in parallel (the trace of a decode cycle showed 0.3 ms of
     // serial scans after the logits, research/measurements/2026-11-17-b1-cycle-breakdown.md), then accept in order.
     // Same tokens; only the rows that are used are reported for NaN, as before.
@@ -309,6 +347,7 @@ bool Generator::emit_accepted(Stream& s, int a) {
             s.why = Stop::callback, s.done = true;
             return false;
         }
+        if (s.smp.shaped()) s.hist.add(t);
         if (++s.n >= s.max_tokens) {
             s.why = Stop::length, s.done = true;
             return false;
