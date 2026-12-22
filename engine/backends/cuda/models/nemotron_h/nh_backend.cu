@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/models/nemotron_h/nh_draft.h"
@@ -66,8 +67,12 @@ public:
         const NhSeqLayout sl = compute_nh_seq_layout(m.hp(), m.layers());
         const size_t est = o.drafter ? NhDrafter::estimate_bytes(*o.drafter) : 0;
         const size_t dr_res = est > kDrafterSlack ? est - kDrafterSlack : 0;
-        const OffloadLimits lim = nh_read_limits(dev_, max_ctx_, seqs, dr_res);
-        const NhOffloadPlan op = plan_nh_offload_vram(m.plan(), m.hp(), m.layers(), sl, lim);
+        OffloadLimits lim = nh_read_limits(dev_, max_ctx_, seqs, dr_res);
+        const NhOffloadPlan op = plan_lowering_ctx(
+            lim, [&](const OffloadLimits& l) { return plan_nh_offload_vram(m.plan(), m.hp(), m.layers(), sl, l); },
+            [](const NhOffloadPlan& p) { return p.base.dense_fits; });
+        note_lowered_ctx("CUDA nemotron_h_moe", o.max_ctx, lim.max_ctx, seqs);
+        max_ctx_ = lim.max_ctx;
         if (!op.base.dense_fits) {
             throw std::runtime_error("CUDA nemotron_h_moe: dense weights + KV require " +
                                      std::to_string(op.base.fixed_vram_bytes / (1024 * 1024)) + " MiB VRAM, only " +

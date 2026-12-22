@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
@@ -56,9 +57,13 @@ public:
         if (o.drafter || !o.feat_layers.empty()) q4_unsupported("the DFlash drafter");
         const int seqs = q4_seqs_from_env();
         const Q4SeqLayout sl = compute_q4_seq_layout(m.hp());
-        const OffloadLimits lim = q4_read_limits(dev_, max_ctx_, seqs);
+        OffloadLimits lim = q4_read_limits(dev_, max_ctx_, seqs);
         const size_t mtp_wb = q4_mtp_weight_bytes(o.mtp);
-        const OffloadPlan op = plan_q4_offload_vram(m.plan(), m.hp(), sl, lim, mtp_wb);
+        const OffloadPlan op = plan_lowering_ctx(
+            lim, [&](const OffloadLimits& l) { return plan_q4_offload_vram(m.plan(), m.hp(), sl, l, mtp_wb); },
+            [](const OffloadPlan& p) { return p.dense_fits; });
+        note_lowered_ctx("CUDA qwen4exp", o.max_ctx, lim.max_ctx, seqs);
+        max_ctx_ = lim.max_ctx;
         if (!op.dense_fits) {
             throw std::runtime_error("CUDA qwen4exp: dense weights + KV require " +
                                      std::to_string(op.fixed_vram_bytes / (1024 * 1024)) + " MiB VRAM, only " +

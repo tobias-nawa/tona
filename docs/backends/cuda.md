@@ -134,6 +134,12 @@ ctest --test-dir work/build/cuda -R cuda --output-on-failure
 - **Dynamic KV and decode splits:** Sequence state uses Stepped Dynamic `KvPool` (`engine/core/memory/kv_pool.h`).
   Decode GQA picks one split count per kernel family at startup (`split_pick.h`, `attn_calib.cu`; `TONA_CUDA_ATTN_SPLITS`
   and `TONA_CUDA_QSA_SPLITS` override; `TONA_DETERMINISTIC=1` skips calibration) so output widths stay bit-identical.
+- **Context that does not fit:** The KV cache of Ornith, Qwen4, the Coder and Bolt sits in VRAM next to the weights, per
+  conversation. When the dense weights and the cache for the requested context do not fit, the start lowers the context
+  to the largest one that does (`ctx_fit.h`, steps of 256 positions, at least 2,048), prints `context lowered from X to Y`
+  and the server reports the gap in `/status`; below 2,048 the start fails with `dense weights + KV require ...`. The
+  setup plans the context and the agents from the same rows (`engine/core/memory/kv_rows.h`, `installer/core/setup/kv_plan.cpp`),
+  so a recommended setup starts without the lowering.
 - **Embedded MTP (`mtp.cu`, `kernels/mtp_ops.h`):** Enabled automatically when the model carries an MTP layer
   (`TONA_CUDA_MTP=0` disables), using `backend::MtpVocabMap` (`MtpList::Wide` 41,500 static rows + `TONA_MTP_DYN=8192`
   dynamic ring, or `TONA_MTP_VOCAB=full`) and calibrated `pass_costs()`.

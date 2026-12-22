@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/models/qwen35moe/runner.h"
@@ -57,8 +58,12 @@ public:
         if (o.mtp) unsupported("external MTP head");
         const int seqs = seqs_from_env();
         const SeqLayout sl = compute_seq_layout(m.hp());
-        const OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
-        const OffloadPlan op = plan_offload_vram(m.plan(), m.hp(), sl, lim);
+        OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
+        const OffloadPlan op = plan_lowering_ctx(
+            lim, [&](const OffloadLimits& l) { return plan_offload_vram(m.plan(), m.hp(), sl, l); },
+            [](const OffloadPlan& p) { return p.dense_fits; });
+        note_lowered_ctx("CUDA backend", o.max_ctx, lim.max_ctx, seqs);
+        max_ctx_ = lim.max_ctx;
         if (!op.dense_fits) {
             throw std::runtime_error("CUDA backend: dense weights + KV require " +
                                      std::to_string(op.fixed_vram_bytes / (1024 * 1024)) + " MiB VRAM, only " +
