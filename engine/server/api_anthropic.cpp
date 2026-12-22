@@ -122,6 +122,8 @@ void read_thinking(Request& q, const json& r, bool think_default) {
 
 Request from_anthropic(const json& r, bool think_default) {
     Request q;
+    reject_unsupported_fields(r, false);
+    q.ignored_fields = ignored_fields_of(r, false);
     if (r.contains("model") && r["model"].is_string()) q.model = r["model"].get<std::string>();
     read_messages(q, r);
     read_tools(q, r);

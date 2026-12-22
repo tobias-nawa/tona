@@ -55,6 +55,7 @@ bool parse_request(const ServerContext& ctx, const ModelSlot& slot, const Parsed
     try {
         if (in.body.is_discarded()) throw std::invalid_argument("invalid JSON request");
         q = from_openai(in.body, ctx.opt.think_default);
+        check_request_fields(slot, in.req, res, q);
         tag_origin(job, in.req, in.body);
         q.effort = role_effort(job.role, q.effort);
         if (ctx.context) ctx.context->rewrite(slot, q, session_scope_from_request(in.req, in.body, true));

@@ -46,6 +46,7 @@
 #include "server/cache/prefix_store.h"
 #include "server/disk_writer.h"
 #include "server/run_split.h"
+#include "server/sample/logit_shaping.h"
 #include "server/sampling.h"
 #include "server/scheduler/pass_cost_model.h"
 #include "server/schema/json_schema.h"
@@ -89,6 +90,7 @@ struct Stream {
     backend::MtpPick ch_pk;
     std::function<bool(int32_t)> on_token;
     Sampling smp;
+    TokenHistory hist;                     // answer tokens so far, for the penalties (empty without them)
     std::unordered_set<uint64_t> wm_seen;  // contexts marked so far
     std::mt19937_64 rng;
     std::deque<int32_t> forced;
@@ -122,6 +124,11 @@ struct Stream {
     bool ch_probe = false, ch_multi = false;
     bool schema_in_think = false;  // defer schema masking until think_end_ closes <think>
 };
+
+// The logits of a row with logit_bias and the penalties applied; the row itself when the request sets none
+inline const float* shaped_row(Stream& s, const float* row, size_t V) {
+    return s.smp.shaped() ? s.hist.shape(s.smp, row, V) : row;
+}
 
 // Stashed state of a parked mid-generation conversation (in RAM or spilled to a temporary .park SSD file).
 struct ParkedSnap {
@@ -396,6 +403,7 @@ private:
     void post(Stream& s, const float* lg, double ms_fw);  // verify, commit, emit
     int accept_drafts(Stream& s, const float* lg, int32_t& next);
     int accept_sampled(Stream& s, const float* lg, int32_t& next);
+    int accept_greedy_shaped(Stream& s, const float* lg, int32_t& next);
     int accept_constrained(Stream& s, schema::JsonSchemaConstrainer& base_cur, const float* lg, int32_t& next);
     int accept_constrained_sampled(Stream& s, schema::JsonSchemaConstrainer& base_cur, const float* lg, int32_t& next);
     void ensure_schema_vocab();

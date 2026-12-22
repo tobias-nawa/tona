@@ -6,6 +6,7 @@
 #include <string>
 
 #include "server/api.h"
+#include "server/api_internal.h"
 #include "testing/test_support.h"
 
 using tona::server::from_anthropic;
@@ -251,6 +252,36 @@ void test_malformed_requests_throw() {
     }
 }
 
+void test_sampling_extensions_and_refusals() {
+    const Request q = from_anthropic(J(R"({"max_tokens": 10, "messages": [{"role": "user", "content": "x"}],
+        "min_p": 0.1, "presence_penalty": 1, "repetition_penalty": 1.05, "logit_bias": {"3": 5}})"),
+                                     false);
+    EXPECT(q.min_p == 0.1f && q.presence_penalty == 1.0f && q.repetition_penalty == 1.05f && q.logit_bias.size() == 1);
+    for (const char* bad : {R"("min_p": 2)", R"("mcp_servers": [{"name": "m"}])",
+                            R"("output_config": {"format": {"type": "json_schema"}})"})
+        EXPECT(throws([&] {
+            (void)from_anthropic(json::parse(R"({"max_tokens": 10, "messages": [{"role": "user", "content": "x"}],)" +
+                                             std::string(bad) + "}"),
+                                 false);
+        }));
+}
+
+// Claude Code: metadata, thinking, effort and the context management it sends must not fail; what is not read is named
+void test_claude_code_shape_still_parses() {
+    const json body = J(R"({"model": "claude-x", "max_tokens": 32000, "stream": true,
+        "system": [{"type": "text", "text": "S"}],
+        "messages": [{"role": "user", "content": [{"type": "text", "text": "a", "cache_control": {"type": "ephemeral"}}]}],
+        "tools": [{"name": "Read", "description": "d", "input_schema": {"type": "object"}}],
+        "metadata": {"user_id": "u"}, "thinking": {"type": "adaptive"}, "output_config": {"effort": "medium"},
+        "context_management": {"edits": []}, "temperature": 1, "top_k": 20})");
+    const Request q = from_anthropic(body, false);
+    EXPECT(q.thinking && q.effort == "medium" && q.tools.size() == 1);
+    EXPECT(q.ignored_fields == std::vector<std::string>{"context_management"});
+    const json plain = J(R"({"model": "m", "max_tokens": 5, "messages": [{"role": "user", "content": "x"}],
+        "stop_sequences": ["a"], "tool_choice": {"type": "auto"}})");
+    EXPECT(from_anthropic(plain, false).ignored_fields.empty());
+}
+
 }  // namespace
 
 int main() {
@@ -268,5 +299,7 @@ int main() {
         test_thinking_settings();
         test_tool_choice_and_prefill();
         test_malformed_requests_throw();
+        test_sampling_extensions_and_refusals();
+        test_claude_code_shape_still_parses();
     });
 }

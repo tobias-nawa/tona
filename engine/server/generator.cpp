@@ -120,10 +120,11 @@ int32_t Generator::init_stream_first_token(Stream& s) {
         s.schema_in_think = s.smp.start_in_think && think_end_ >= 0;
         if (!s.schema_in_think && !s.smp.schema_prefill.empty()) s.schema_cur->advance(s.smp.schema_prefill);
     }
+    const float* row = shaped_row(s, last_logits_.data(), V);
     if (s.schema_cur && !s.schema_in_think)
-        return s.greedy ? pick_constrained_greedy(s, *s.schema_cur, last_logits_.data())
-                        : sample(make_constrained_dist(s, *s.schema_cur, last_logits_.data()), s.rng);
-    return s.greedy ? argmax(last_logits_.data(), V) : sample(make_dist(last_logits_.data(), V, s.smp), s.rng);
+        return s.greedy ? pick_constrained_greedy(s, *s.schema_cur, row)
+                        : sample(make_constrained_dist(s, *s.schema_cur, row), s.rng);
+    return s.greedy ? argmax(row, V) : sample(make_dist(row, V, s.smp), s.rng);
 }
 
 std::unique_ptr<Stream> Generator::begin(int max_tokens, std::function<bool(int32_t)> on_token, const Sampling& smp,
@@ -143,6 +144,7 @@ std::unique_ptr<Stream> Generator::begin(int max_tokens, std::function<bool(int3
     // Text mark: sampled prose only. The first token has no context and is drawn as before.
     s.wm = smp.mark && !s.greedy;
     s.wm_base.in_think = smp.start_in_think;
+    if (smp.shaped()) s.hist.start(smp, m_.dims().vocab, backend_.tokens());
     s.last = init_stream_first_token(s);
     // Thinking budget: count tokens in the <think> block; when it runs out, think_force_ follows in passes of at most
     // n_draft + 1 tokens. The check is per accepted token, so a pass overshoots by at most 8 tokens (in SGLang drafts
@@ -171,6 +173,7 @@ bool Generator::pre(Stream& s) {
         s.why = Stop::callback;
         return false;
     }
+    if (s.smp.shaped()) s.hist.add(s.last);
     if (++s.n >= s.max_tokens) return false;
     // Context: the draft block (up to n_draft + 1) must still fit
     if (backend_.pos() + n_draft_max() + 1 >= max_ctx_) return false;

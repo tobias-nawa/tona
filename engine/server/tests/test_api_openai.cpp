@@ -5,6 +5,7 @@
 #include <string>
 
 #include "server/api.h"
+#include "server/api_internal.h"
 #include "testing/test_support.h"
 
 using tona::server::from_openai;
@@ -247,6 +248,65 @@ void test_deeply_nested_tool_call_arguments_safe() {
     EXPECT(q.msgs[1].calls[0].args.is_object() && q.msgs[1].calls[0].args.empty());
 }
 
+void test_sampling_extensions() {
+    const Request q =
+        with(R"("presence_penalty": 0.5, "frequency_penalty": -1, "repetition_penalty": 1.1, "min_p": 0.05,
+        "logit_bias": {"15": -100, "7": 2.5}, "top_k": 40)");
+    EXPECT(q.presence_penalty == 0.5f && q.frequency_penalty == -1.0f && q.repetition_penalty == 1.1f);
+    EXPECT(q.min_p == 0.05f && q.logit_bias.size() == 2 && q.logit_bias[0].first == 15 &&
+           q.logit_bias[0].second == -100.0f);
+    // llama.cpp and Ollama call the repetition penalty repeat_penalty
+    EXPECT(with(R"("repeat_penalty": 1.2)").repetition_penalty == 1.2f);
+    EXPECT(throws([] { with(R"("repeat_penalty": 1.2, "repetition_penalty": 1.2)"); }));
+    // Unset, null and the neutral values of the OpenAI clients are the plain path
+    const Request plain = with(R"("presence_penalty": 0, "frequency_penalty": null, "logit_bias": {}, "min_p": null)");
+    EXPECT(plain.presence_penalty == 0 && plain.frequency_penalty == 0 && plain.repetition_penalty == 1 &&
+           plain.logit_bias.empty());
+    for (const char* bad :
+         {R"("presence_penalty": 2.5)", R"("presence_penalty": "1")", R"("frequency_penalty": -2.1)",
+          R"("repetition_penalty": 0)", R"("repetition_penalty": 2.5)", R"("min_p": 1.5)", R"("min_p": -0.1)",
+          R"("logit_bias": [1])", R"("logit_bias": {"abc": 1})", R"("logit_bias": {"-3": 1})",
+          R"("logit_bias": {"5": 101})", R"("logit_bias": {"5": "1"})", R"("presence_penalty": 1e999)"})
+        EXPECT(throws([&] { with(bad); }));
+    // The vocabulary check needs the tokenizer
+    const Request b = with(R"("logit_bias": {"5": 1, "999": 1})");
+    EXPECT(throws([&] { tona::server::check_logit_bias(b, 999); }));
+    tona::server::check_logit_bias(b, 1000);
+}
+
+void test_fields_that_change_the_meaning_are_refused() {
+    with(R"("n": 1, "logprobs": false, "top_logprobs": null, "best_of": 1)");
+    with(R"("n": null, "logprobs": null, "top_logprobs": 0)");
+    for (const char* bad :
+         {R"("n": 2)", R"("n": 0)", R"("n": "1")", R"("best_of": 3)", R"("logprobs": true)", R"("logprobs": 5)",
+          R"("top_logprobs": 3)", R"("functions": [{"name": "f", "parameters": {}}])"})
+        EXPECT(throws([&] { with(bad); }));
+    with(R"("functions": [])");
+}
+
+// The bodies the coding agents and SDKs send must keep working (no 400), and what is not read is named
+void test_client_shapes_still_parse() {
+    // OpenCode (@ai-sdk/openai-compatible): sampling set, usage in the stream
+    const json opencode = J(R"({"model": "m", "messages": [{"role": "user", "content": "x"}], "max_tokens": 8192,
+        "temperature": 0.6, "top_p": 0.95, "frequency_penalty": 0, "presence_penalty": 0, "stream": true,
+        "stream_options": {"include_usage": true},
+        "tools": [{"type": "function", "function": {"name": "f", "description": "d", "parameters": {"type": "object"}}}],
+        "tool_choice": "auto", "user": "u1"})");
+    EXPECT(from_openai(opencode, false).tools.size() == 1);
+    EXPECT(tona::server::ignored_fields_of(opencode, true).empty());
+    // pi and the OpenAI SDK: store, parallel_tool_calls, service_tier and friends are accepted and named
+    const json pi = J(R"({"model": "m", "messages": [{"role": "user", "content": "x"}], "stream": true,
+        "stream_options": {"include_usage": true}, "store": false, "max_completion_tokens": 16384,
+        "parallel_tool_calls": true, "prompt_cache_key": "k", "service_tier": "auto", "verbosity": "low",
+        "reasoning_effort": "high", "n": 1, "logprobs": null, "metadata": {"a": "b"},
+        "chat_template_kwargs": {"enable_thinking": true, "preserve_thinking": true}})");
+    EXPECT(from_openai(pi, false).max_tokens == 16384);
+    const std::vector<std::string> named = tona::server::ignored_fields_of(pi, true);
+    EXPECT((named == std::vector<std::string>{"store", "parallel_tool_calls", "service_tier", "verbosity",
+                                              "chat_template_kwargs.preserve_thinking"}));
+    EXPECT(from_openai(pi, false).ignored_fields == named);
+}
+
 }  // namespace
 
 int main() {
@@ -266,5 +326,8 @@ int main() {
         test_malformed_requests_throw();
         test_tools_validation();
         test_deeply_nested_tool_call_arguments_safe();
+        test_sampling_extensions();
+        test_fields_that_change_the_meaning_are_refused();
+        test_client_shapes_still_parse();
     });
 }

@@ -123,6 +123,8 @@ void read_tools(Request& q, const json& r) {
 
 Request from_openai(const json& r, bool think_default) {
     Request q;
+    reject_unsupported_fields(r, true);
+    q.ignored_fields = ignored_fields_of(r, true);
     if (r.contains("model") && r["model"].is_string()) q.model = r["model"].get<std::string>();
     for (const auto& m : r.at("messages")) {
         Message x = read_message(m, q.images);

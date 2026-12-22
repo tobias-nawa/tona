@@ -66,7 +66,16 @@ void check_max_tokens(Request& q);
 // entry, more than 16 entries, or an entry over 256 bytes: every stop is searched on every generated token.
 void add_stops(Request& q, const json& value, const char* field);
 
-// Sampling fields shared by both APIs
+// Sampling fields shared by both APIs: temperature, top_p, top_k, seed, stream and the extensions min_p,
+// presence_penalty, frequency_penalty, repetition_penalty (also repeat_penalty) and logit_bias. A value out of range or
+// of the wrong type throws std::invalid_argument (HTTP 400) with the field name.
 void read_sampling(Request& q, const json& r);
+
+// Fields that would change the meaning of the request and are not supported (n above 1, best_of, logprobs, the legacy
+// functions, ...) throw std::invalid_argument. api: "openai" or "anthropic".
+void reject_unsupported_fields(const json& r, bool openai);
+
+// Names the top-level fields (and chat_template_kwargs keys) that the server accepts without acting on them
+std::vector<std::string> ignored_fields_of(const json& r, bool openai);
 
 }  // namespace tona::server

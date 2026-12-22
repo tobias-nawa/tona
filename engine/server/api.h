@@ -3,9 +3,11 @@
 // Requests of the Anthropic and OpenAI APIs -> messages in the chat template's format (server/chat)
 #pragma once
 
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "media/image/image_decode.h"
@@ -39,6 +41,11 @@ struct Request {
     // Images in the order they appear; a message's content refers to image i by the mark image_mark(i)
     std::vector<ImagePart> images;
     std::vector<std::string> stops;
+    // logit_bias of the request: (token id, bias); the ids are checked against the vocabulary by check_logit_bias
+    std::vector<std::pair<int32_t, float>> logit_bias;
+    // Top-level fields (and chat_template_kwargs keys) the request carried that the server reads nowhere: harmless
+    // ones are accepted, named in the response header X-Tona-Ignored-Fields and logged once per client and field
+    std::vector<std::string> ignored_fields;
     std::string model;  // requested model id (empty or "default" -> active default slot in ModelPool)
     // Effort as in Anthropic: low, medium, high, xhigh, max (OpenAI: reasoning_effort). It acts through the line in
     // the template (chat_qwen3_render.cpp) and the thinking budget per level (tona-server, TONA_THINK_BUDGET)
@@ -53,6 +60,9 @@ struct Request {
     int max_tokens = 4096;              // kMaxTokensUnset: no limit given
     float temperature = -1, top_p = 1;  // -1: not given (server default TONA_TEMPERATURE)
     int top_k = 0;
+    float min_p = 0;                                    // 0: off
+    float presence_penalty = 0, frequency_penalty = 0;  // 0: off, OpenAI range -2 to 2
+    float repetition_penalty = 1;                       // 1: off, vLLM and llama.cpp range (0, 2]
     ResponseFormatKind response_format = ResponseFormatKind::text;
     // 1-byte fields
     bool thinking = false;
@@ -71,6 +81,9 @@ std::vector<ChatPiece> request_pieces(const ChatFormat& fmt, const Request& q);
 // The text of the forced start: the format's call syntax for a tool_choice, else q.forced (fmt null: q.forced)
 std::string forced_text(const ChatFormat* fmt, const Request& q);
 void prime(OutputParser& p, const Request& q, const ChatFormat* fmt = nullptr);
+
+// Rejects a logit_bias id that is not a token of the model (HTTP 400); call once the tokenizer is known
+void check_logit_bias(const Request& q, int32_t n_vocab);
 
 // Maximum images permitted in a single request (enforced at parse time and during prompt encoding).
 inline constexpr size_t kMaxRequestImages = 10;

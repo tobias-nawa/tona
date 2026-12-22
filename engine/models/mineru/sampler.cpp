@@ -7,6 +7,8 @@
 #include <limits>
 #include <numeric>
 
+#include "base/logit_penalty.h"
+
 namespace tona::mineru {
 
 Sampler::Sampler(const Sampling& s, const std::vector<int32_t>& prompt)
@@ -21,7 +23,7 @@ void Sampler::penalize(std::vector<float>& logits) const {
         for (int32_t t : seq_) {
             if (t < 0 || static_cast<size_t>(t) >= logits.size() || seen[t]) continue;
             seen[t] = 1;
-            logits[t] = logits[t] > 0.0f ? logits[t] / s_.repetition_penalty : logits[t] * s_.repetition_penalty;
+            logits[t] = tona::logit::repetition_penalized(logits[t], s_.repetition_penalty);
         }
     }
     if (s_.presence_penalty != 0.0f || s_.frequency_penalty != 0.0f) {
@@ -31,7 +33,7 @@ void Sampler::penalize(std::vector<float>& logits) const {
         for (size_t i = seq_.size() - window; i < seq_.size(); ++i) ++count[seq_[i]];
         for (const auto& [t, c] : count) {
             if (t >= 0 && static_cast<size_t>(t) < logits.size()) {
-                logits[t] -= static_cast<float>(c) * s_.frequency_penalty + s_.presence_penalty;
+                logits[t] = tona::logit::count_penalized(logits[t], c, s_.presence_penalty, s_.frequency_penalty);
             }
         }
     }
