@@ -48,5 +48,26 @@ int main() {
     EXPECT(KvSplit::default_budget(10, 1, 70000, row, 15 * G, reserve) == (size_t)11 * 70000 * row);  // all fits
     const KvSplit q = KvSplit::plan(10, 1, ctx, row, want);
     EXPECT(q.hot >= 127744 && q.hot <= 128000 && !q.mtp_host);
+
+    // The head gives way to the experts: 6 GB free, 1.07 GB reserve, a pass needs 0.5 GB of slots, so 4.43 GB are left
+    // above the minimum. A wish below it is kept, a wish above it is cut to it
+    constexpr int64_t gb = 1000000000;
+    const size_t slots = 500000000;
+    EXPECT(KvSplit::keep_expert_minimum(1 * gb, 6 * gb, 1070000000, slots) == 1 * gb);
+    EXPECT(KvSplit::keep_expert_minimum(5 * gb, 6 * gb, 1070000000, slots) == 4430000000ull);
+    // the edge: a wish of exactly the room, one byte less of free memory, nothing left above the minimum, below the
+    // reserve
+    EXPECT(KvSplit::keep_expert_minimum(4430000000ull, 6 * gb, 1070000000, slots) == 4430000000ull);
+    EXPECT(KvSplit::keep_expert_minimum(4430000000ull, 6 * gb - 1, 1070000000, slots) == 4429999999ull);
+    EXPECT(KvSplit::keep_expert_minimum(1 * gb, 1570000000, 1070000000, slots) == 0);
+    EXPECT(KvSplit::keep_expert_minimum(1 * gb, 1 * gb, 1070000000, slots) == 0);
+    // Ornith (row 1152 B, 10 layers, 262,144 cells) on 3 GB free: the wish of 2 GB would give 2e9 / 10 / 1152 = 173,611
+    // cells, floored to 256: 173,568; the room is 3 - 1.07 - 0.5 = 1.43 GB, which holds 1.43e9 / 10 / 1152 = 124,131
+    // cells, floored to 256: 123,904. The rest of the cache is in RAM
+    p = KvSplit::plan(10, 0, ctx, row, 2 * gb);
+    EXPECT(p.hot == 173568);
+    p = KvSplit::plan(10, 0, ctx, row, KvSplit::keep_expert_minimum(2 * gb, 3 * gb, 1070000000, slots));
+    EXPECT(p.hot == 123904 && p.host_frac > 0.5);
+
     return tona::test::finish("kv_place");
 }

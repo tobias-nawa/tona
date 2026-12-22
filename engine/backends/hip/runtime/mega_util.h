@@ -49,7 +49,8 @@ int64_t vram_free_sysfs();
 // Where the KV cache of the n_main attention layers (and the MTP layer, if there is one) lives: the first cells of
 // every layer in VRAM within a budget, the rest in pinned RAM (kv_place.h). The budget: TONA_KV_VRAM_GB, else a share
 // of the VRAM that is free now minus the adaptive VRAM reserve of the priority (TONA_VRAM_RESERVE_MB sets the floor).
-KvSplit plan_kv_split(size_t n_main, size_t n_mtp, int64_t max_ctx, int64_t row, size_t tona_vram = 0);
+KvSplit plan_kv_split(size_t n_main, size_t n_mtp, int64_t max_ctx, int64_t row, size_t tona_vram = 0,
+                      size_t min_slot_bytes = 0);
 
 // Number of CUs the megakernel leaves to the desktop (TONA_FREE_CUS)
 int free_cus();

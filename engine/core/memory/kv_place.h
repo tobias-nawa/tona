@@ -103,6 +103,15 @@ struct KvSplit {
             (size_t)std::max<int64_t>(0, (int64_t)(pol.vram_share * (double)(free_bytes - reserve_bytes)));
         return std::min(want, cap);
     }
+
+    // The head gives way to the experts: a budget never takes the memory that the slots of one token need
+    // (min_slot_bytes = the slots of one pass across all layers, n_expert_used each). What is left above that minimum
+    // is all the head may use; the rest of the cache goes to pinned RAM. 0 when not even the minimum fits: the slot
+    // planner then reports the error with the numbers.
+    static size_t keep_expert_minimum(size_t budget, int64_t free_bytes, int64_t reserve_bytes, size_t min_slot_bytes) {
+        const int64_t room = free_bytes - reserve_bytes - static_cast<int64_t>(min_slot_bytes);
+        return std::min(budget, static_cast<size_t>(std::max<int64_t>(0, room)));
+    }
 };
 
 // The longest context whose cold cells fit `ram_bytes` of pinned RAM next to a hot head of `hot` cells, rounded down to

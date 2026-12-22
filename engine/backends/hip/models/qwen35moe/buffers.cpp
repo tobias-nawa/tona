@@ -8,6 +8,7 @@
 #include "backends/hip/kernels/mega_ops.h"
 #include "backends/hip/models/qwen35moe/kernel_set.h"
 #include "backends/hip/models/qwen35moe/program.h"
+#include "backends/hip/runtime/expert_parts.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
 
@@ -71,7 +72,8 @@ void Qwen35MoeProgram::setup_kv() {
         g_.kv_host_ = force == 1;
         return;
     }
-    g_.kv_split_ = plan_kv_split(kv_main_, g_.mtp_on_ ? 1 : 0, g_.max_ctx_, g_.kv_row_, g_.vram_);
+    g_.kv_split_ = plan_kv_split(kv_main_, g_.mtp_on_ ? 1 : 0, g_.max_ctx_, g_.kv_row_, g_.vram_,
+                                 min_slot_bytes(g_.moe_, g_.h_.n_layer));
     g_.kv_host_ = g_.kv_split_.host_frac > 0.0;
 }
 

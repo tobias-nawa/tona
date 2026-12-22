@@ -55,15 +55,20 @@ VramSysfs vram_info_sysfs() {
 
 int64_t vram_free_sysfs() { return vram_info_sysfs().free; }
 
-KvSplit plan_kv_split(size_t n_main, size_t n_mtp, int64_t max_ctx, int64_t row, size_t tona_vram) {
+KvSplit plan_kv_split(size_t n_main, size_t n_mtp, int64_t max_ctx, int64_t row, size_t tona_vram,
+                      size_t min_slot_bytes) {
     const VramSysfs vm = vram_info_sysfs();
     const auto rcfg = backend::VramReserveConfig::from_env(backend::priority(), vm.total);
     const int64_t reserve = backend::startup_vram_reserve_bytes(rcfg, vm.free, static_cast<int64_t>(tona_vram));
     int64_t free_b = vm.free;
     if (backend::vram_limit_gb() >= 0) free_b = std::min(free_b, (int64_t)(backend::vram_limit_gb() * 1e9));
     const double gb = env::number("TONA_KV_VRAM_GB", -1.0);
-    const size_t budget =
-        gb >= 0 ? (size_t)(gb * 1e9) : KvSplit::default_budget(n_main, n_mtp, max_ctx, (size_t)row, free_b, reserve);
+    // Not asked for by TONA_KV_VRAM_GB: the head leaves the experts of one pass their slots (the slot planner throws
+    // below n_expert_used, backends/hip/runtime/mega_build_slots.cpp)
+    const size_t budget = gb >= 0 ? (size_t)(gb * 1e9)
+                                  : KvSplit::keep_expert_minimum(
+                                        KvSplit::default_budget(n_main, n_mtp, max_ctx, (size_t)row, free_b, reserve),
+                                        free_b, reserve, min_slot_bytes);
     const KvSplit p = KvSplit::plan(n_main, n_mtp, max_ctx, (size_t)row, budget);
     std::fprintf(stderr,
                  "KV cache: budget %.2f GB (VRAM free %.2f GB, %.2f GB per layer at %lld cells): %lld of %lld cells of "
