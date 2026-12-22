@@ -286,6 +286,25 @@ void test_small_ops() {
     compare("tau_scale", dv.read(), v);
 }
 
+struct CacheSpan {
+    int64_t pos0, last, window, ring;
+    int kv;
+};
+
+// The device cache of positions 0..last as F16: whole, or (ring > 0) the window's positions at pos % ring
+void fill_cache(const Vec& K, const Vec& V, const CacheSpan& c, std::vector<_Float16>& Kc, std::vector<_Float16>& Vc) {
+    if (!c.ring) {
+        Kc.resize(K.size()), Vc.resize(V.size());
+        for (size_t i = 0; i < K.size(); i++) Kc[i] = (_Float16)K[i], Vc[i] = (_Float16)V[i];
+        return;
+    }
+    Kc.assign(c.ring * c.kv, (_Float16)0.0f), Vc.assign(c.ring * c.kv, (_Float16)0.0f);
+    for (int64_t p = std::max<int64_t>(0, c.pos0 - c.window + 1); p <= c.last; p++)
+        for (int i = 0; i < c.kv; i++)
+            Kc[(p % c.ring) * c.kv + i] = (_Float16)K[p * c.kv + i],
+                                     Vc[(p % c.ring) * c.kv + i] = (_Float16)V[p * c.kv + i];
+}
+
 // `tokens` queries at positions pos0 ..; the cache of positions 0..pos0+tokens-1 (ring > 0: kept at pos % ring)
 void test_attend(const char* name, int64_t pos0, int tokens, int64_t window, int64_t ring, bool kv8 = false) {
     const int nh = 24, nkv = 8, hd = 128, rel = 16, extent = 1024, kv = nkv * hd;
@@ -300,15 +319,7 @@ void test_attend(const char* name, int64_t pos0, int tokens, int64_t window, int
         tona::kv8::round_trip(V.data(), (int)(V.size() / hd), hd);
     }
     std::vector<_Float16> Kc, Vc;
-    if (ring) {
-        Kc.assign(ring * kv, (_Float16)0.0f), Vc.assign(ring * kv, (_Float16)0.0f);
-        for (int64_t p = std::max<int64_t>(0, pos0 - window + 1); p <= last; p++)
-            for (int i = 0; i < kv; i++)
-                Kc[(p % ring) * kv + i] = (_Float16)K[p * kv + i], Vc[(p % ring) * kv + i] = (_Float16)V[p * kv + i];
-    } else {
-        Kc.resize(K.size()), Vc.resize(V.size());
-        for (size_t i = 0; i < K.size(); i++) Kc[i] = (_Float16)K[i], Vc[i] = (_Float16)V[i];
-    }
+    fill_cache(K, V, {pos0, last, window, ring, kv}, Kc, Vc);
     DeviceBuffer dK(std::max<size_t>(Kc.size(), 1) * sizeof(_Float16));
     DeviceBuffer dV(std::max<size_t>(Vc.size(), 1) * sizeof(_Float16));
     CHECK(hipMemcpy(dK.get(), Kc.data(), Kc.size() * sizeof(_Float16), hipMemcpyHostToDevice));
@@ -320,8 +331,7 @@ void test_attend(const char* name, int64_t pos0, int tokens, int64_t window, int
     const int64_t n_pos = last + 1;
     DeviceBuffer d8(std::max<size_t>(1, (size_t)(n_pos * tona::kv8::row_bytes(nkv, hd))));
     if (kv8) {  // the cache is written by the kernel from the unrounded rows (random again, then rounded on the host)
-        Vec Ku = K, Vu = V;  // already on the grid of the cache, so the write must reproduce them exactly
-        Dev dk(Ku), dvv(Vu);
+        Dev dk(K), dvv(V);  // already on the grid of the cache, so the write must reproduce them exactly
         gi::kv8_write({d8.get<uint8_t>(), dk.f(), dvv.f(), nkv, hd, (int)n_pos, 0}, nullptr);
         ar.kv8 = d8.get<uint8_t>();
     }

@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
+#include "testing/test_guard.h"
 
 namespace {
 
@@ -83,10 +84,12 @@ void test_drafter_kv_counts_per_position() {
 }  // namespace
 
 int main() {
-    test_same_plan_as_hip();
-    test_int8_row_gives_more_context();
-    test_drafter_kv_counts_per_position();
-    if (fails) return 1;
-    std::printf("test_inkling_cuda_kv_plan: all ok\n");
-    return 0;
+    return tona::test::guard("test_inkling_cuda_kv_plan", [] {
+        test_same_plan_as_hip();
+        test_int8_row_gives_more_context();
+        test_drafter_kv_counts_per_position();
+        if (fails) return 1;
+        std::printf("test_inkling_cuda_kv_plan: all ok\n");
+        return 0;
+    });
 }
