@@ -44,6 +44,13 @@ struct RankedSection {
     SectionFeatures f;
 };
 
+struct RecallOptions {
+    TermOptions words;
+    // The share of the request that has to be found counts only words that occur in at least one archived section: a
+    // word that is in none of them (filler, another language, a paraphrase) cannot name a section
+    bool cover_known_only = false;
+};
+
 struct RecallHit {
     size_t cand = 0;
     double cover = 0.0;
@@ -57,6 +64,6 @@ std::vector<RankedSection> rank_sections(const std::vector<Message>& msgs, const
 std::vector<size_t> select_by_value(const std::vector<RankedSection>& ranked, const std::vector<Candidate>& cands,
                                     size_t budget, const RankWeights& w);
 std::vector<RecallHit> recall_hits(const std::vector<const std::vector<std::string>*>& docs, const std::string& query,
-                                   double min_cover, size_t min_terms);
+                                   double min_cover, size_t min_terms, const RecallOptions& opts = {});
 
 }  // namespace tona::context

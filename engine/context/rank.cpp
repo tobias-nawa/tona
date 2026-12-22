@@ -49,8 +49,8 @@ std::vector<double> demand_events(const std::vector<Message>& msgs, const std::v
     return out;
 }
 
-std::vector<std::string> term_set(std::string_view text) {
-    std::vector<std::string> t = terms(text);
+std::vector<std::string> term_set(std::string_view text, const TermOptions& opts = {}) {
+    std::vector<std::string> t = terms(text, opts);
     std::sort(t.begin(), t.end());
     t.erase(std::unique(t.begin(), t.end()), t.end());
     return t;
@@ -201,26 +201,39 @@ std::vector<size_t> select_by_value(const std::vector<RankedSection>& ranked, co
     return chosen;
 }
 
-std::vector<RecallHit> recall_hits(const std::vector<const std::vector<std::string>*>& docs, const std::string& query,
-                                   double min_cover, size_t min_terms) {
-    const auto q = term_set(query);
-    if (docs.empty() || q.size() < min_terms) return {};
+namespace {
 
+// IDF mass per query word over the archived sections, and the mass the share found is measured against
+struct QueryMass {
+    std::unordered_map<std::string, double> idf;
+    double total = 0.0;
+};
+
+QueryMass query_mass(const std::vector<const std::vector<std::string>*>& docs, const std::vector<std::string>& q,
+                     bool known_only) {
     std::unordered_map<std::string, size_t> df;
     for (const auto* d : docs) {
         if (!d) continue;
         for (const auto& t : *d) df[t]++;
     }
-
-    double total_idf = 0.0;
-    std::unordered_map<std::string, double> q_idf;
+    QueryMass m;
     const double n_docs = static_cast<double>(docs.size());
     for (const auto& t : q) {
         const double idf = std::log((n_docs + 1.0) / (static_cast<double>(df[t]) + 1.0)) + 1.0;
-        q_idf[t] = idf;
-        total_idf += idf;
+        m.idf[t] = idf;
+        if (!known_only || df[t] > 0) m.total += idf;
     }
-    if (total_idf <= 0.0) return {};
+    return m;
+}
+
+}  // namespace
+
+std::vector<RecallHit> recall_hits(const std::vector<const std::vector<std::string>*>& docs, const std::string& query,
+                                   double min_cover, size_t min_terms, const RecallOptions& opts) {
+    const auto q = term_set(query, opts.words);
+    if (docs.empty() || q.size() < min_terms) return {};
+    const QueryMass m = query_mass(docs, q, opts.cover_known_only);
+    if (m.total <= 0.0) return {};
 
     std::vector<RecallHit> hits;
     for (size_t i = 0; i < docs.size(); i++) {
@@ -229,11 +242,11 @@ std::vector<RecallHit> recall_hits(const std::vector<const std::vector<std::stri
         size_t matched = 0;
         for (const auto& t : q) {
             if (std::binary_search(docs[i]->begin(), docs[i]->end(), t)) {
-                mass += q_idf[t];
+                mass += m.idf.at(t);
                 matched++;
             }
         }
-        const double cover = mass / total_idf;
+        const double cover = mass / m.total;
         if (matched >= min_terms && cover >= min_cover) hits.push_back({i, cover, matched});
     }
     std::stable_sort(hits.begin(), hits.end(),

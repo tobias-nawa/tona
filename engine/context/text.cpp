@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <unordered_set>
 
 namespace tona::context {
@@ -150,21 +151,202 @@ std::vector<std::string> split_lines(std::string_view text) {
     return out;
 }
 
-std::vector<std::string> terms(std::string_view text) {
-    std::vector<std::string> out;
+namespace {
+
+// Function words of German requests. The umlauts are written as UTF-8 escapes, as the English-only gate asks.
+constexpr std::string_view kGermanStop[] = {
+    "der",
+    "die",
+    "das",
+    "den",
+    "dem",
+    "des",
+    "ein",
+    "eine",
+    "einen",
+    "einem",
+    "einer",
+    "und",
+    "oder",
+    "aber",
+    "ist",
+    "sind",
+    "war",
+    "waren",
+    "wird",
+    "werden",
+    "wurde",
+    "hat",
+    "haben",
+    "hatte",
+    "hatten",
+    "nicht",
+    "auch",
+    "noch",
+    "wir",
+    "ihr",
+    "sie",
+    "ich",
+    "mir",
+    "uns",
+    "bitte",
+    "wieder",
+    "welchen",
+    "welche",
+    "wie",
+    "was",
+    "wer",
+    "wann",
+    "f\xc3\xbcr",
+    "mit",
+    "bei",
+    "von",
+    "zur",
+    "zum",
+    "auf",
+    "aus",
+    "nach",
+    "vor",
+    "\xc3\xbc"
+    "ber",
+    "unter",
+    "durch",
+    "gegen",
+    "ohne",
+    "bis",
+    "als",
+    "dass",
+    "wenn",
+    "dann",
+    "nur",
+    "sehr",
+    "schon",
+    "kann",
+    "soll",
+    "muss",
+    "gilt",
+    "dies",
+    "diese",
+    "dieser",
+    "dieses",
+    "mehr",
+    "alle",
+    "alles",
+    "sein",
+};
+
+bool is_german_stop_word(std::string_view w) {
+    static const std::unordered_set<std::string_view> kSet(std::begin(kGermanStop), std::end(kGermanStop));
+    return kSet.contains(w);
+}
+
+bool ends_with(const std::string& w, std::string_view s) { return w.size() >= s.size() && w.ends_with(s); }
+
+bool is_vowel(char c) { return std::strchr("aeiou", c) != nullptr; }
+
+// Plural: ies to y, sses to ss, a final s unless it ends ss, us or is
+void strip_plural(std::string& w) {
+    if (w.size() >= 5 && ends_with(w, "ies")) {
+        w.replace(w.size() - 3, 3, "y");
+    } else if (w.size() >= 5 && ends_with(w, "sses")) {
+        w.resize(w.size() - 2);
+    } else if (w.size() >= 4 && w.back() == 's' && !ends_with(w, "ss") && !ends_with(w, "us") && !ends_with(w, "is")) {
+        w.pop_back();
+    }
+}
+
+// ing and ed (a doubled consonant before ing goes: running, run)
+void strip_verb_ending(std::string& w) {
+    if (w.size() >= 6 && ends_with(w, "ing")) {
+        w.resize(w.size() - 3);
+        const size_t n = w.size();
+        if (n >= 3 && w[n - 1] == w[n - 2] && !is_vowel(w.back())) w.pop_back();
+    } else if (w.size() >= 5 && ends_with(w, "ed")) {
+        w.resize(w.size() - 2);
+    }
+}
+
+// Light English stemmer: plural, ing, ed, final e. Both sides of a match go through it, so it only has to map the
+// forms of one word to one string, not to a dictionary stem.
+std::string stem_english(std::string w) {
+    strip_plural(w);
+    strip_verb_ending(w);
+    if (w.size() >= 5 && w.back() == 'e') w.pop_back();
+    return w;
+}
+
+bool is_word_byte(unsigned char c, bool utf8) { return std::isalnum(c) != 0 || c == '_' || (utf8 && c >= 0x80); }
+
+std::string lower_word(std::string_view raw, bool utf8) {
+    return utf8 ? to_lower(raw) : [&] {
+        std::string s(raw);
+        for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return s;
+    }();
+}
+
+// Parts of an identifier: boundaries at '_', a lower-to-upper change and a letter-digit change
+std::vector<std::string> identifier_parts(std::string_view raw, bool utf8) {
+    std::vector<std::string> parts;
     std::string cur;
     const auto flush = [&] {
-        if (cur.size() >= 3 && !is_stop_word(cur)) out.push_back(cur);
+        if (!cur.empty()) parts.push_back(lower_word(cur, utf8));
         cur.clear();
     };
-    for (const unsigned char c : text) {
-        if (std::isalnum(c) != 0 || c == '_') {
-            cur.push_back(static_cast<char>(std::tolower(c)));
-        } else {
+    for (size_t i = 0; i < raw.size(); i++) {
+        const unsigned char c = static_cast<unsigned char>(raw[i]);
+        if (c == '_') {
             flush();
+            continue;
         }
+        if (!cur.empty()) {
+            const unsigned char p = static_cast<unsigned char>(cur.back());
+            const bool camel = std::islower(p) != 0 && std::isupper(c) != 0;
+            const bool digit = (std::isdigit(p) != 0) != (std::isdigit(c) != 0) && c < 0x80 && p < 0x80;
+            if (camel || digit) flush();
+        }
+        cur.push_back(static_cast<char>(c));
     }
     flush();
+    return parts;
+}
+
+}  // namespace
+
+std::vector<std::string> terms(std::string_view text, const TermOptions& o) {
+    std::vector<std::string> out;
+    const auto emit = [&](std::string w) {
+        if (w.size() < 3 || is_stop_word(w) || (o.german && is_german_stop_word(w))) return;
+        out.push_back(o.stem ? stem_english(std::move(w)) : std::move(w));
+    };
+    size_t i = 0;
+    while (i < text.size()) {
+        while (i < text.size() && !is_word_byte(static_cast<unsigned char>(text[i]), o.german)) i++;
+        const size_t start = i;
+        while (i < text.size() && is_word_byte(static_cast<unsigned char>(text[i]), o.german)) i++;
+        if (i == start) continue;
+        const std::string_view raw = text.substr(start, i - start);
+        emit(lower_word(raw, o.german));
+        if (!o.split_identifiers) continue;
+        const auto parts = identifier_parts(raw, o.german);
+        if (parts.size() > 1)
+            for (const auto& p : parts) emit(p);
+    }
+    return out;
+}
+
+std::vector<std::string> terms(std::string_view text) { return terms(text, TermOptions{}); }
+
+std::vector<std::string> section_terms(const std::vector<Message>& msgs, size_t first, size_t last,
+                                       const TermOptions& opts) {
+    std::string text;
+    for (size_t i = first; i < last && i < msgs.size(); i++) {
+        text += msgs[i].content + "\n";
+        for (const auto& c : msgs[i].calls) text += c.args.dump() + "\n";
+    }
+    std::vector<std::string> out = terms(text, opts);
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
     return out;
 }
 

@@ -30,6 +30,10 @@ tona_unit_test(context_v2
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_v2.cpp
                LIBS tona_context ${TONA_THREAD_LIB})
 
+tona_unit_test(recall_words
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_recall_words.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})
+
 tona_unit_test(context_prod
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_prod.cpp
                LIBS tona_context ${TONA_THREAD_LIB})
@@ -65,6 +69,11 @@ add_executable(tona-compact-replay
     ${CMAKE_CURRENT_LIST_DIR}/tools/compact_replay/replay_io.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tools/compact_replay/replay_variants.cpp)
 target_link_libraries(tona-compact-replay PRIVATE tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+
+add_executable(tona-recall-probe
+    ${CMAKE_CURRENT_LIST_DIR}/tools/tona_recall_probe.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/tools/compact_replay/replay_io.cpp)
+target_link_libraries(tona-recall-probe PRIVATE tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME compact_replay_cli

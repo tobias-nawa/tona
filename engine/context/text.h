@@ -28,8 +28,20 @@ std::string trim(std::string_view s);
 std::string to_lower(std::string_view s);
 std::vector<std::string> split_lines(std::string_view text);
 
+// How the words of a text are formed for recall. All off: the plain words (the default of every caller).
+struct TermOptions {
+    bool split_identifiers = false;  // snake_case and camelCase words also give their parts (retry_limit: retry, limit)
+    bool stem = false;               // light English stemming (limits, limited, limiting: limit)
+    bool german = false;             // German stop words, and UTF-8 letters stay inside a word
+    bool operator==(const TermOptions&) const = default;
+};
+
 // Normalized lowercase words (length >= 3, stop words excluded) for BM25 and overlap scoring
 std::vector<std::string> terms(std::string_view text);
+std::vector<std::string> terms(std::string_view text, const TermOptions& opts);
+// Sorted unique terms of the messages [first, last) (content and tool-call arguments): the recall index of a section
+std::vector<std::string> section_terms(const std::vector<Message>& msgs, size_t first, size_t last,
+                                       const TermOptions& opts = {});
 // Verbatim high-signal anchors: file paths, snake/camel identifiers, error lines, CLI flags
 std::vector<std::string> anchors(std::string_view text, size_t max_anchors = 64);
 // File paths referenced in a tool call's arguments

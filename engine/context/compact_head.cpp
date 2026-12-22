@@ -273,7 +273,8 @@ Recalled update_recall(const Snapshot& snap, const std::vector<Message>& msgs, s
     std::vector<const std::vector<std::string>*> docs;
     docs.reserve(cands.size());
     for (const auto& c : cands) docs.push_back(c.terms);
-    const auto hits = recall_hits(docs, current_request(msgs), p.recall_cover, 2);
+    const auto hits = recall_hits(docs, current_request(msgs), p.recall_cover, 2,
+                                  RecallOptions{p.recall_words, p.recall_cover_known});
     size_t added = 0;
     for (const auto& h : hits) {
         if (added >= p.recall_sections || rec.tokens >= budget) break;

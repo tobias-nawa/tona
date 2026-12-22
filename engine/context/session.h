@@ -139,6 +139,8 @@ class SessionStore {
 public:
     SessionStore(size_t max_sessions, size_t step_cap, size_t archive_chars = default_archive_cap(),
                  std::shared_ptr<PersistStore> persist = nullptr, size_t total_archive_chars = 0);
+    // How the terms of a section are formed for recall; set once before the first request (the index is not rebuilt).
+    void set_term_options(const TermOptions& o) { term_options_ = o; }
     // Non-copyable: keyed_ and by_id_ store SessionList::iterator into sessions_.
     SessionStore(const SessionStore&) = delete;
     SessionStore& operator=(const SessionStore&) = delete;
@@ -238,6 +240,7 @@ private:
     void archive_dropped(Session& s, size_t keep);
     void enforce_total_archive_cap(uint64_t active_id);
     void index_terms(Session& s);
+    TermOptions term_options_;
     void prune_stale_terms(Session& s);
     void extract_closed(Session& s);
     void extract_open_dropped(Session& s, size_t keep);

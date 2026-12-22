@@ -32,6 +32,10 @@ struct CompactParams {
     double recall_frac = 0.10;
     double recall_cover = 0.50;
     size_t recall_sections = 3;
+    // How the words of a request and of the archived sections are formed, and how the share found is counted (#1637,
+    // tools/compaction/recall_bench.py). All off: the plain words. TONA_LOOKBACK_RECALL_WORDS switches them on.
+    TermOptions recall_words;
+    bool recall_cover_known = false;
     bool mask_tools = true;  // Stage-1 observation masking of oversized old tool outputs (0 LLM calls)
     double mask_trigger =
         0.0;  // explicit upper bound of the mask batch trigger as a share of effective_ctx; 0: the trigger

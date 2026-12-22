@@ -349,7 +349,32 @@ void test_preview_changes_nothing() {
 
 }  // namespace
 
+// TONA_LOOKBACK_RECALL_WORDS switches the word options of recall on one by one; unset, all stay off (#1637)
+void test_recall_words_env() {
+    const auto set = [](const char* v) {
+#ifdef _WIN32
+        _putenv_s("TONA_LOOKBACK_RECALL_WORDS", v ? v : "");
+#else
+        if (v)
+            setenv("TONA_LOOKBACK_RECALL_WORDS", v, 1);
+        else
+            unsetenv("TONA_LOOKBACK_RECALL_WORDS");
+#endif
+    };
+    set(nullptr);
+    auto p = ContextSettings::from_env(16384).params;
+    CHECK(!p.recall_words.split_identifiers && !p.recall_words.stem && !p.recall_words.german && !p.recall_cover_known);
+    set("identifiers,known");
+    p = ContextSettings::from_env(16384).params;
+    CHECK(p.recall_words.split_identifiers && !p.recall_words.stem && !p.recall_words.german && p.recall_cover_known);
+    set("stem,german");
+    p = ContextSettings::from_env(16384).params;
+    CHECK(!p.recall_words.split_identifiers && p.recall_words.stem && p.recall_words.german && !p.recall_cover_known);
+    set(nullptr);
+}
+
 void test_client_compaction_hook() {
+    test_recall_words_env();
     test_claude_compaction_cycle();
     test_openai_summary_conversation_and_side_requests();
     test_quoted_marker_keeps_history();
