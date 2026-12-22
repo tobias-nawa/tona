@@ -237,7 +237,7 @@ inline void test_attn_slice_alignment_and_env() {
 inline void test_attn_slice_failed() {
     using tona::metal::AttnSliceSizer;
     AttnSliceSizer fresh;
-    fresh.failed(65536, 2048, 2.175);  // the 64K prefill buffer of 2026-12-22-mac-metal-fp16-kv-default.md
+    fresh.failed(65536, 2048, 2.175);  // a 2.2 s buffer at 64K, 4 times the 0.5 s limit
     const uint32_t a = fresh.next(65536, 2048);
     EXPECT(a <= 2048.0 * 0.25 / 2.175 + AttnSliceSizer::kAlign && a >= AttnSliceSizer::kMinSlice);
     AttnSliceSizer learned;

@@ -31,7 +31,7 @@ void finish(id<MTLCommandBuffer> cb) {
 
 // Parts of a prefill layer that start a command buffer of their own, and its kind (see by_layer). Every long part is
 // cut out: at 2048 tokens the mixer, the attention with its projection and the experts each took 0.4 to 0.8 s in one
-// buffer (research/measurements/2026-12-22-mac-metal-fp16-kv-default.md). Buffers of one queue run in commit order,
+// buffer (research/measurements/2026-12-22-mac-qwen4-64k-prefill-stall.md). Buffers of one queue run in commit order,
 // so the cuts change no result.
 int Runner::prefill_cut(const char* name) {
     static constexpr struct {
@@ -60,6 +60,8 @@ void Runner::by_layer(SeqState& st, const PassIn& in) {
     double t_first = 0;
     CbDrainGuard drain;
     pass_.attend_slices.clear(), pass_.select_slices.clear();
+    std::vector<size_t> part_end;  // cbs.size() after each part: the queue reaches at most 3 layers ahead
+    bool stopped = false;
     // The long parts of a layer start a command buffer of their own: each attention and select slice and the experts
     {
         ComputeEncoderGuard enc_guard{enc};
@@ -80,6 +82,7 @@ void Runner::by_layer(SeqState& st, const PassIn& in) {
                                  return enc;
                              }};
         for (uint32_t part = 0; part < layers + 2; part++) {
+            if ((stopped = stop_before(part, cbs, part_end))) break;
             cb = prefill_cb();
             enc = [cb computeCommandEncoder];
             if (cb_log_) enc.label = [NSString stringWithFormat:@"layer %u", part];
@@ -91,11 +94,26 @@ void Runner::by_layer(SeqState& st, const PassIn& in) {
             else
                 pass_.finish(enc, st, in);
             enc_guard.end(), [cb commit], drain.track(cb), cbs.push_back(cb), kinds.push_back(kind);
+            part_end.push_back(cbs.size());
             if (part == 0) t_first = GpuGaps::now();
         }
     }
+    if (stopped) {
+        for (id<MTLCommandBuffer> c : cbs) [c waitUntilCompleted];
+        drain.disarm();
+        throw backend::PrefillAborted();  // chunk_with_retry restores the chunk's start
+    }
     wait_chunk(cbs, kinds, in.nb, {t_enter, t_first, GpuGaps::now()});
     drain.disarm();
+}
+
+// An abort stops at a layer boundary instead of after the chunk (17 s at 43K): wait for the part 3 back, so the GPU
+// still has work queued, then ask
+bool Runner::stop_before(uint32_t part, const std::vector<id<MTLCommandBuffer>>& cbs,
+                         const std::vector<size_t>& part_end) const {
+    if (part < 3 || !abort_) return false;
+    [cbs[part_end[part - 3] - 1] waitUntilCompleted];
+    return aborted();
 }
 
 // With TONA_METAL_CB_LOG every prefill buffer reports its encoders' state on an error (labels: the part names)
@@ -170,6 +188,16 @@ void Runner::log_chunk(const ChunkStats& k, const std::vector<id<MTLCommandBuffe
                  (cbs.front().GPUStartTime - t.first) * 1e3, (GpuGaps::now() - k.prev_end) * 1e3);
 }
 
+// A slice's sizer learns from its GPU time; TONA_METAL_CB_LOG=2 prints it
+void Runner::learn_slice(AttnSliceSizer& sizer, const Pass::SliceRec& rec, id<MTLCommandBuffer> cb, int kind) const {
+    const double gpu = cb.GPUEndTime - cb.GPUStartTime;
+    if (cb_slices_)
+        std::fprintf(stderr, "Metal: %s slice of %u tokens at %llu: %.1f ms GPU, sizer %.3e s per token and position\n",
+                     kind == 1 ? "attention" : "indexer", rec.tok, (unsigned long long)rec.pos, gpu * 1e3,
+                     sizer.rate());
+    if (gpu > 0) sizer.observe(rec.pos, rec.tok, gpu);
+}
+
 // Waits on a prefill chunk's command buffers: the sizers learn from each slice's GPU time; the 0.5 s check and
 // TONA_METAL_CB_LOG. A buffer macOS cancelled shrinks its sizer, then PrefillCancelled goes up to chunk_with_retry.
 void Runner::wait_chunk(const std::vector<id<MTLCommandBuffer>>& cbs, const std::vector<int>& kinds, int nb,
@@ -190,7 +218,7 @@ void Runner::wait_chunk(const std::vector<id<MTLCommandBuffer>>& cbs, const std:
             continue;
         }
         k.add(cb, kinds[c]);
-        if (sizer && cb.GPUEndTime > cb.GPUStartTime) sizer->observe(rec.pos, rec.tok, cb.GPUEndTime - cb.GPUStartTime);
+        if (sizer) learn_slice(*sizer, rec, cb, kinds[c]);
     }
     if (!err.empty()) throw PrefillCancelled("Metal: prefill command buffer cancelled (" + err + ")");
     if (cb_log_) log_chunk(k, cbs, nb, t);
@@ -198,6 +226,11 @@ void Runner::wait_chunk(const std::vector<id<MTLCommandBuffer>>& cbs, const std:
         slow_cb_warned_ = true;
         std::fprintf(stderr, "Metal: a prefill command buffer took %.0f ms, over the 0.5 s limit\n", k.longest * 1e3);
     }
+}
+
+// A pause between two tries of a chunk that a cancelled request ends at once (10 ms steps)
+void Runner::pause_unless_aborted(int ms) const {
+    for (int t = 0; t < ms && !aborted(); t += 10) std::this_thread::sleep_for(std::chrono::milliseconds(10));
 }
 
 // The chunk's passes; after a cancelled command buffer the recurrent state goes back to the chunk's start (the backup
@@ -217,13 +250,18 @@ void Runner::chunk_with_retry(Slot& s, const PassIn& in) {
                     by_layer(s.st, in);
             }
             return;
+        } catch (const backend::PrefillAborted&) {
+            blit(s.st.backup, s.st.live);  // the slot as at the chunk's start
+            throw;
         } catch (const PrefillCancelled& e) {
+            if (aborted()) blit(s.st.backup, s.st.live), throw backend::PrefillAborted();
             if (tries == kTries)
                 throw std::runtime_error(std::string(e.what()) + ", " + std::to_string(kTries) + " times in a row");
             std::fprintf(stderr, "%s; the chunk at position %lld again (try %d of %d)\n", e.what(), (long long)in.pos,
                          tries + 1, kTries);
             blit(s.st.backup, s.st.live);
-            std::this_thread::sleep_for(std::chrono::milliseconds(100 << (tries - 1)));
+            pause_unless_aborted(100 << (tries - 1));
+            if (aborted()) throw backend::PrefillAborted();
         }
     }
 }
@@ -287,8 +325,10 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
     Slot& s = cur();
     ensure_slot_kv(s, s.pos + n);
     chunk_index_ = 0;
-    for (int at = 0; at < n; at += chunk_, chunk_index_++)
+    for (int at = 0; at < n; at += chunk_, chunk_index_++) {
+        if (aborted()) throw backend::PrefillAborted();  // at a chunk boundary the slot is consistent as it is
         prefill_chunk(s, tok + at, std::min(chunk_, n - at), nll, at, n);
+    }
 }
 
 }  // namespace tona::metal

@@ -273,10 +273,9 @@ void Pass::qsa_attend(Dispatch& d, const Layer& L, int i, SeqState& st, const Pa
 }
 
 // Prefill: the scores of all tokens as matrix products, then per token its top blocks as a bitmap (qsa_prefill.metal)
-// Score and select read pos / blk pool rows per token: at 64K one chunk of 2048 tokens took 2.2 s in one command
-// buffer, over the 0.5 s limit (research/measurements/2026-12-22-mac-metal-fp16-kv-default.md). So they run in slices
-// of their own command buffer, sized from the measured GPU time like the attention; every token computes the same as
-// before.
+// Score and select read pos / blk pool rows per token, so their time grows with the context (0.37 s per 2048-token
+// chunk at 62K, research/measurements/2026-12-22-mac-qwen4-64k-prefill-stall.md). They run in slices of their own
+// command buffer, sized from the measured GPU time like the attention; every token computes the same as in one piece.
 void Pass::qsa_select(Dispatch& d, int i, SeqState& st, const PassIn& in) {
     const Hparams& h = h_;
     const uint32_t blk = h.idx_block, q_row = h.idx_heads * h.idx_dim, bm_row = pool_cap_ / 32;

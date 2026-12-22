@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -68,6 +69,7 @@ public:
     // n tokens of the current slot through the prefill kernels, accepted at once; nll: -log p of each next token
     void prefill(const int32_t* tok, int n, std::vector<float>* nll);
     int chunk() const { return chunk_; }
+    void set_abort(std::function<bool()> stop) { abort_ = std::move(stop); }
     void reset();
     void save_state();
     void load_state();
@@ -132,6 +134,8 @@ private:
     id<MTLCommandBuffer> prefill_cb() const;
     static std::string faulted_encoders(NSError* error);
     const bool cb_log_ = env::flag("TONA_METAL_CB_LOG");
+    // TONA_METAL_CB_LOG=2: also one line per attention and indexer slice (tokens, position, GPU ms, the sizer's rate)
+    const bool cb_slices_ = env::integer("TONA_METAL_CB_LOG", 0) >= 2;
     void blit(const Recurrent& from, Recurrent& to);
     void check_idle(const char* what) const;
     void ensure_slot_kv(Slot& s, int64_t needed_pos) {
@@ -157,6 +161,12 @@ private:
     bool slow_cb_warned_ = false;
     TestCancel test_cancel_ = test_cancel_from_env();  // TONA_METAL_TEST_CANCEL
     int chunk_index_ = 0;                              // of the chunk in prefill, per prefill call
+    std::function<bool()> abort_;                      // Backend::set_prefill_abort
+    bool aborted() const { return abort_ && abort_(); }
+    void pause_unless_aborted(int ms) const;
+    bool stop_before(uint32_t part, const std::vector<id<MTLCommandBuffer>>& cbs,
+                     const std::vector<size_t>& part_end) const;
+    void learn_slice(AttnSliceSizer& sizer, const Pass::SliceRec& rec, id<MTLCommandBuffer> cb, int kind) const;
     std::vector<std::unique_ptr<Slot>> slots_;
     std::unique_ptr<Profiler> prof_;  // TONA_METAL_PROFILE
     std::unique_ptr<MtpVocab> mvocab_;
