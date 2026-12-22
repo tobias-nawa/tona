@@ -248,6 +248,7 @@ static void test_format_facts() {
     expect("turn start", f.turn_start() == "<|im_start|>");
     expect("stop texts", f.stop_texts().size() == 2 && f.stop_texts()[0] == "<|im_end|>");
     expect("think end", f.think_end() == "</think>");
+    expect("qwen opens thinking in the prompt", f.think_open().empty());
     expect("think close without the sentence", f.think_close(false) == "\n</think>\n\n");
     expect("think close with the sentence", f.think_close(true).starts_with("\n\nConsidering the limited time") &&
                                                 f.think_close(true).ends_with("</think>\n\n"));

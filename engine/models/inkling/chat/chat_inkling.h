@@ -35,6 +35,7 @@ public:
     // A thinking block ends like every block: the model goes on with a text block of its own
     std::string_view think_end() const override { return "<|end_message|>"; }
     std::string think_close(bool with_message) const override;
+    std::string_view think_open() const override { return "<|content_thinking|>"; }
     // A call is  <|message_model|> NAME <|content_invoke_tool_json|>  and the JSON; without a name the model chooses it
     std::string forced_call(const std::string& name) const override;
     std::vector<ChatPiece> forced_call_pieces(const std::string& name) const override;

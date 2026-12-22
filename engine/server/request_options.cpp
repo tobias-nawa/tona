@@ -98,4 +98,12 @@ void configure_job(Job& job, const Request& q, const ChatFormat* chat) {
     job.stops = q.stops;
 }
 
+void cap_think_budget(Job& job, int max_tokens, bool model_opens_think) {
+    const bool reserve = tona::env::integer("TONA_THINK_RESERVE", 0) != 0;  // read per request: a getenv
+    const bool unasked_off = reserve && model_opens_think && job.max_tokens != kMaxTokensUnset;
+    if (!job.thinking && !unasked_off) return;
+    const int cap = max_tokens - std::min(2048, max_tokens / 4);
+    job.smp.think_budget = job.smp.think_budget < 0 ? cap : std::min(job.smp.think_budget, cap);
+}
+
 }  // namespace tona::server

@@ -57,6 +57,13 @@ Generator::Generator(const ModelBase& m, backend::Backend& be, ref::DFlash* dfl,
     if (!disk_dir_.empty()) progress::begin("Checkpoints from the SSD"), disk_scan();
 }
 
+// Start values of Stream::think_left and think_carry. A budget on a format whose model opens thinking itself, without
+// the prompt opening the block (TONA_THINK_RESERVE), counts from the model's open token, so an answer that never thinks
+// is not cut.
+static std::pair<int, int> think_counters(int budget, bool wait_for_open) {
+    return budget >= 0 && wait_for_open ? std::pair{-1, budget} : std::pair{budget, -1};
+}
+
 Generator::~Generator() { pass_cost_.save_cache_if_dirty(); }
 
 void Generator::init_stop_tokens(const Tokenizer& tok, const ChatFormat& chat) {
@@ -67,6 +74,7 @@ void Generator::init_stop_tokens(const Tokenizer& tok, const ChatFormat& chat) {
     // Closing text when the thinking budget is reached; TONA_THINK_FORCE_MSG=0: only the end of the block, without the
     // sentence that asks the model to answer now (the format's own text, e.g. server/chat_qwen3_render.cpp)
     think_end_ = tok.find(std::string(chat.think_end()));
+    think_open_ = chat.think_open().empty() ? -1 : tok.find(std::string(chat.think_open()));
     think_force_ = tok.encode(chat.think_close(tona::env::integer("TONA_THINK_FORCE_MSG", 1) != 0));
     if (const std::string_view suf = chat.ephemeral_suffix(); !suf.empty()) ephemeral_suffix_ = tok.encode(suf, true);
 }
@@ -156,7 +164,8 @@ std::unique_ptr<Stream> Generator::begin(int max_tokens, std::function<bool(int3
     // Thinking budget: count tokens in the <think> block; when it runs out, think_force_ follows in passes of at most
     // n_draft + 1 tokens. The check is per accepted token, so a pass overshoots by at most 8 tokens (in SGLang drafts
     // slipped past the logit processor: budget 200, ~1400 tokens, SGLang issue 25536)
-    s.think_left = think_end_ >= 0 ? smp.think_budget : -1;
+    std::tie(s.think_left, s.think_carry) =
+        think_counters(think_end_ >= 0 ? smp.think_budget : -1, !smp.start_in_think && think_open_ >= 0);
     if (FILE* dl = draft_log()) std::fprintf(dl, "R\n"), std::fflush(dl);
     log_prompt_tokens(backend_.tokens());
     if (!calib_keep() && !backend::deterministic()) {

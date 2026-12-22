@@ -112,7 +112,7 @@ struct Stream {
     int max_tokens = 0;
     Stop why = Stop::length;
     int32_t last = -1;
-    int n = 0, think_left = -1;
+    int n = 0, think_left = -1, think_carry = -1;  // carry >= 0, left < 0: waits for think_open; -2: armed
     int nd = 0;
     int prev_n = 3;  // block size and accepted + 1 in the last pass: expectation for the other conversations
     int ch_best = 0, ch_i = 0, ch_nmax = 0, ch_no = 0, ch_slots = 1;
@@ -176,8 +176,8 @@ public:
     ~Generator();
     Generator(const Generator&) = delete;
     Generator& operator=(const Generator&) = delete;
-    // The token that closes a thinking block in this model family (-1: none in the vocabulary)
-    int32_t think_end_token() const { return think_end_; }
+    int32_t think_end_token() const { return think_end_; }       // closes a thinking block (-1: none in the vocabulary)
+    bool writes_think_open() const { return think_open_ >= 0; }  // the model opens thinking itself, even when off
 
     // Compute the prompt to the end; afterwards the logits of the last token are ready
     // hint: token position of the first message the next Lookback batch would change (0: none), see plan_checkpoints
@@ -475,7 +475,7 @@ private:
     double slice_budget_ms_ = kPrefillYieldMs;
     CheckpointPolicy ckpt_policy_;
     // The 4-byte and 1-byte members last, so the class has no padding between members (clang-analyzer Padding)
-    int32_t think_end_ = -1;                    // the format's think_end() as a token
+    int32_t think_end_ = -1, think_open_ = -1;  // the format's think_end() and think_open() as tokens
     std::array<int, backend::SMAX> pending_{};  // tokens of the last pass the drafter has not been fed yet, per slot
     // Slots including the running one (TONA_PROMPT_SLOTS; 1: only the running one). 4 were too few: 6 conversations in
     // turn took 97 s instead of 4.7 s of prefill (research/measurements/2026-10-26-conversations-16.md)

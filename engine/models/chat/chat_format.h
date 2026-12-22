@@ -57,6 +57,9 @@ public:
     virtual std::string_view think_end() const = 0;                // closes the thinking block
     // Text that ends thinking when the budget is reached; with_message: the sentence that asks the model to answer now
     virtual std::string think_close(bool with_message) const = 0;
+    // The token with which the model itself opens a thinking block, also when thinking is off in the request (Inkling:
+    // the lowest effort level does not switch thinking off); empty: the prompt opens the block or none exists
+    virtual std::string_view think_open() const { return {}; }
     // The start of an answer that begins with a tool call, scaffold text after the prompt: name empty means any tool.
     // The default is the Qwen tool-call syntax, which Qwen and Nemotron share.
     virtual std::string forced_call(const std::string& name) const;

@@ -10,6 +10,7 @@
 #include "core/memory/priority.h"
 #include "server/cache/image_tags.h"
 #include "server/http_util.h"
+#include "server/request_options.h"
 #include "server/scheduler/stop_match.h"
 
 namespace tona::server {
@@ -477,13 +478,7 @@ void Engine::start_generation(std::shared_ptr<Job> jp) {
     j.cv.notify_all();
     const int room = (int)(gen_.max_ctx() - (int64_t)j.prompt.size() - 4);
     const int max_tokens = std::max(1, std::min(j.max_tokens, room));
-    // Room for the answer: thinking ends at max_tokens - min(2048, max_tokens / 4) at the latest, otherwise high
-    // effort on hard tasks thinks past Claude Code's limit (8,192) and no code arrives
-    // (research/measurements/2026-10-26-effort.md: 8 of 23 tasks above 8,000 thinking tokens)
-    if (j.thinking) {
-        const int cap = max_tokens - std::min(2048, max_tokens / 4);
-        j.smp.think_budget = j.smp.think_budget < 0 ? cap : std::min(j.smp.think_budget, cap);
-    }
+    cap_think_budget(j, max_tokens, gen_.writes_think_open());
     for (const auto& s : j.stops) a->hold = std::max(a->hold, s.size());
     a->in_think = j.thinking;
     a->t0 = std::chrono::steady_clock::now();

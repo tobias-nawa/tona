@@ -62,6 +62,11 @@ public:
 
 class FakeChat final : public server::ChatFormat {
 public:
+    FakeChat() = default;
+    // Thinking tokens by their text: the model writes `open` itself (empty: the prompt opens), `end` closes, `close` is
+    // forced when the thinking budget runs out
+    FakeChat(std::string open, std::string end, std::string close)
+        : open_(std::move(open)), end_(std::move(end)), close_(std::move(close)) {}
     std::vector<server::ChatPiece> render_pieces(const std::vector<server::Message>&, const server::json&, bool,
                                                  const std::string&) const override {
         return {};
@@ -69,8 +74,12 @@ public:
     std::unique_ptr<server::OutputParser> make_parser(bool, const server::json&) const override { return nullptr; }
     std::string_view turn_start() const override { return ""; }
     std::vector<std::string_view> stop_texts() const override { return {}; }
-    std::string_view think_end() const override { return ""; }
-    std::string think_close(bool) const override { return ""; }
+    std::string_view think_end() const override { return end_; }
+    std::string think_close(bool) const override { return close_; }
+    std::string_view think_open() const override { return open_; }
+
+private:
+    std::string open_, end_, close_;
 };
 
 // Deterministic toy backend: token at position p always predicts next_tok(slot, p), and the MTP head proposes the same
@@ -275,6 +284,64 @@ void test_history_draft_has_no_virtual_ids(const std::string& gguf_path) {
     EXPECT(checked > 0);
 }
 
+// The fake model emits ids 1..31 in turn. Thinking opens with id 8 ("i") and ends with id 20 ("u"); the forced close is
+// "ug". The budget counts tokens after the model's own opening token and forces the close at the budget, also when
+// drafts are accepted several to a pass; a reply that never opens thinking is not cut.
+struct ThinkRun {
+    std::vector<int32_t> emitted;
+    int widest = 0;
+};
+
+ThinkRun run_think(const std::string& gguf_path, const char* open, int budget, bool start_in_think, int max_tok) {
+    FakeModel m(gguf_path);
+    Tokenizer tok(m.gguf());
+    FakeChat chat(open, "u", "ug");
+    FakeBackend be(false);
+    server::Generator gen(m, be, nullptr, tok, chat);
+    ThinkRun r;
+    be.use_slot(0);
+    gen.prefill({1, 2});
+    server::Sampling smp;
+    smp.think_budget = budget, smp.start_in_think = start_in_think;
+    auto st = gen.begin(max_tok, [&r](int32_t t) { return r.emitted.push_back(t), true; }, smp);
+    std::vector<server::Stream*> live{st.get()};
+    while (!st->done) gen.advance(live);
+    for (const auto& c : be.calls())
+        for (const int w : c) r.widest = std::max(r.widest, w);
+    return r;
+}
+
+// Index of the forced close "u" "g" (ids 20 and 6, never adjacent in the fake's own sequence), -1 if absent
+int forced_at(const std::vector<int32_t>& v) {
+    for (size_t i = 0; i + 1 < v.size(); i++)
+        if (v[i] == 20 && v[i + 1] == 6) return (int)i;
+    return -1;
+}
+
+void test_think_reserve(const std::string& gguf_path) {
+    const ThinkRun ref = run_think(gguf_path, "", -1, false, 120);
+    const auto at = [&](int32_t id) {
+        return (int)(std::find(ref.emitted.begin(), ref.emitted.end(), id) - ref.emitted.begin());
+    };
+    const int open = at(8), end = at(20);
+    EXPECT(open < end && end < 60 && ref.widest > 1);  // the fake accepts drafts: the budget is checked per token
+    // Waiting for the model's own opening token: the 5 tokens after it are thinking, the close follows
+    const ThinkRun cut = run_think(gguf_path, "i", 5, false, 120);
+    EXPECT(std::equal(ref.emitted.begin(), ref.emitted.begin() + open + 6, cut.emitted.begin()));
+    const int forced = forced_at(cut.emitted);  // "u" then "g", at most one pass of drafts after the budget
+    EXPECT(forced >= open + 6 && forced <= open + 6 + 8 && forced_at(ref.emitted) < 0);
+    EXPECT(cut.widest > 1);
+    // Without the model's own token the count starts at the first token (a prompt-opened block)
+    const ThinkRun prompt = run_think(gguf_path, "", 5, true, 120);
+    EXPECT(forced_at(prompt.emitted) >= 5 && forced_at(prompt.emitted) <= 5 + 8);
+    // A reply that ends before the model opens thinking is sent whole
+    const ThinkRun brief = run_think(gguf_path, "i", 5, false, open);
+    EXPECT(brief.emitted == std::vector<int32_t>(ref.emitted.begin(), ref.emitted.begin() + open));
+    // A block that closes by itself within the budget is not cut, and the next block gets what is left
+    const ThinkRun roomy = run_think(gguf_path, "i", 1000, false, 120);
+    EXPECT(roomy.emitted == ref.emitted);
+}
+
 }  // namespace
 
 int main() {
@@ -284,5 +351,6 @@ int main() {
         write_tiny_vocab(p);
         test_serial_vs_shared(p.string());
         test_history_draft_has_no_virtual_ids(p.string());
+        test_think_reserve(p.string());
     });
 }

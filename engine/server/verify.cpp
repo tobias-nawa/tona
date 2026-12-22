@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <utility>
 #include <vector>
 
 #include "base/env.h"
@@ -18,9 +19,12 @@ namespace tona::server {
 
 // Thinking budget: counts tokens inside <think>; when it runs out, the closing text follows as forced tokens
 void Generator::count_think(Stream& s, int32_t token) {
-    if (s.think_left < 0) return;
-    if (token == think_end_)
-        s.think_left = -1;
+    if (s.think_left < 0) {
+        if (s.think_carry >= 0 && token == think_open_) s.think_left = std::exchange(s.think_carry, -2);
+        return;
+    }
+    if (token == think_end_)  // carry -2: waiting mode, the next block of the reply gets what is left
+        s.think_carry = s.think_carry == -2 ? s.think_left : -1, s.think_left = -1;
     else if (--s.think_left <= 0)
         s.think_left = -1, s.forced.assign(think_force_.begin(), think_force_.end());
 }

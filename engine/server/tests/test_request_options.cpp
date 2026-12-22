@@ -117,6 +117,32 @@ void test_thinking_budget() {
     EXPECT(configured(q)->smp.think_budget == -1);  // no thinking, no budget
 }
 
+// TONA_THINK_RESERVE: the room for the answer that thinking already gets is also kept when thinking is off in the
+// request, the model opens thinking itself, and the client gave max_tokens
+void test_think_reserve() {
+    Request q = request(false);
+    q.max_tokens = 1536;
+    auto budget = [&](bool opens, int max_tokens) {
+        const auto j = configured(q);
+        tona::server::cap_think_budget(*j, max_tokens, opens);
+        return j->smp.think_budget;
+    };
+    tona::test::unset_env("TONA_THINK_RESERVE");
+    EXPECT(budget(true, 1536) == -1);  // off: no change
+    tona::test::set_env("TONA_THINK_RESERVE", "1");
+    EXPECT(budget(true, 1536) == 1152);     // 1536 - 1536 / 4
+    EXPECT(budget(false, 1536) == -1);      // the prompt, not the model, opens thinking: nothing to count
+    EXPECT(budget(true, 100000) == 97952);  // the answer room stops at 2048
+    q.max_tokens = tona::server::kMaxTokensUnset;
+    EXPECT(budget(true, 1536) == -1);  // the client gave no max_tokens: nothing changes
+    q.max_tokens = 1536, q.thinking = true, q.think_budget = 500;
+    EXPECT(budget(true, 1536) == 500);  // the client's own budget stays when it is smaller
+    q.think_budget = 5000;
+    EXPECT(budget(false, 1536) == 1152);  // thinking on: the existing cap, with or without the switch
+    tona::test::unset_env("TONA_THINK_RESERVE");
+    EXPECT(budget(false, 1536) == 1152);
+}
+
 // TONA_ROLE_EFFORT="subagent=low,auxiliary=bogus,main"
 void test_role_effort() {
     EXPECT(tona::server::role_effort("subagent", "xhigh") == "low");
@@ -153,6 +179,7 @@ int main(int argc, char** argv) {
         test_copied_fields();
         test_warm_up_job();
         test_thinking_budget();
+        test_think_reserve();
         test_role_effort();
     });
 }
