@@ -21,8 +21,10 @@
 #include <string>
 #include <vector>
 
+#include "apps/bench_tokens.h"
 #include "backends/builtin.h"
 #include "core/registry.h"
+#include "gguf/tokenizer.h"
 #include "models/model_registry.h"
 #include "models/qwen4exp/qwen4exp.h"
 
@@ -64,8 +66,6 @@ Options parse(int argc, char** argv) {
 
 double now_s() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
-int32_t argmax(const float* v, size_t n) { return (int32_t)(std::max_element(v, v + n) - v); }
-
 struct Round {
     double prefill_tps = 0, decode_tps = 0, pass_ms = 0, fill_ms = 0, step_ms = 0;
 };
@@ -80,11 +80,9 @@ void run_head(tona::backend::Backend& be, const Options& o, int32_t next, Round&
     r.step_ms += (now_s() - t0) * 1e3;
 }
 
-// Prompt tokens: a fixed spread over the vocabulary, the same in every round
-Round one_round(tona::backend::Backend& be, const Options& o, size_t vocab) {
+Round one_round(tona::backend::Backend& be, const Options& o, const tona::bench::Vocab& vocab) {
     be.reset();
-    std::vector<int32_t> prompt(o.prefill);
-    for (int i = 0; i < o.prefill; i++) prompt[i] = (int32_t)((uint64_t)(i + 1) * 2654435761u % vocab);
+    const std::vector<int32_t> prompt = tona::bench::prompt(o.prefill, vocab);
     Round r;
     double t0 = now_s();
     be.prefill(prompt.data(), o.prefill, nullptr);
@@ -96,7 +94,7 @@ Round one_round(tona::backend::Backend& be, const Options& o, size_t vocab) {
     for (int i = 0; i < passes; i++) {
         const double tp = now_s();
         const float* lg = be.forward(tok.data(), o.width);
-        for (int b = 0; b < o.width; b++) tok[b] = argmax(lg + (size_t)b * vocab, vocab);
+        for (int b = 0; b < o.width; b++) tok[b] = tona::bench::pick(lg + (size_t)b * vocab.row, vocab);
         be.commit(o.width);
         t_pass += now_s() - tp;
         if (!o.mtp.empty()) run_head(be, o, tok[o.width - 1], r);
@@ -127,7 +125,8 @@ int run(int argc, char** argv) {
         co.mtp = head.get();
     auto be = tona::backend::registry::create(o.backend, model, co);
     if (!o.mtp.empty() && !be->has_mtp()) throw std::invalid_argument("--mtp: the backend has no MTP head");
-    const size_t vocab = (size_t)model.lm_head()->dims[1];
+    const tona::bench::Vocab vocab =
+        tona::bench::vocab_of((size_t)model.lm_head()->dims[1], (size_t)tona::Tokenizer(model.gguf()).n_vocab());
     std::printf("Backend %s, prefill %d, decode %d in passes of %d, %d rounds\n", be->info().name.c_str(), o.prefill,
                 o.decode, o.width, o.rounds);
     std::vector<double> pre, dec, pms, fms, sms;

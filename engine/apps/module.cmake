@@ -77,6 +77,15 @@ if(TARGET tona-check)
     set_tests_properties(cpu_backend PROPERTIES LABELS unit TIMEOUT 1500)
 endif()
 
+# tona-bench's prompt and picks stay inside the tokenizer's tokens; then the bench itself on the mini Coder, on the cpu
+# backend so that it runs without a GPU
+tona_unit_test(bench_tokens SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_bench_tokens.cpp)
+if(TARGET tona-bench)
+    add_test(NAME bench_mini COMMAND tona-bench ${CMAKE_BINARY_DIR}/mini-models/mini/mini.gguf --backend cpu -p 48 -d 2
+        -r 1 --ctx 128)
+    set_tests_properties(bench_mini PROPERTIES LABELS unit TIMEOUT 600)
+endif()
+
 # The commit a build was made from, next to the binary (scripts/ab_plan.py reads tona-server.commit)
 if(TARGET tona-server)
     tona_embed_win32_manifest(tona-server)
