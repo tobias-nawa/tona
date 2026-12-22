@@ -15,6 +15,13 @@ public:
                                          const std::string& effort) const override;
     std::unique_ptr<OutputParser> make_parser(bool thinking, const json& tools) const override;
     std::string_view turn_start() const override { return "[INST]"; }
+    // User turns, tool results and the system prompt open with a tag; an answer has none and the prompt ends with the
+    // closing tag of the last message
+    std::vector<std::string_view> message_openers() const override {
+        return {"[SYSTEM_PROMPT]", "[INST]", "[TOOL_RESULTS]"};
+    }
+    std::string_view answer_opener() const override { return ""; }
+    size_t closing_tokens() const override { return 0; }
     std::vector<std::string_view> stop_texts() const override { return {"</s>"}; }
     std::string_view think_end() const override { return "[/THINK]"; }
     std::string think_close(bool with_message) const override;

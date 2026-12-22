@@ -45,6 +45,10 @@ Generator::Generator(const ModelBase& m, backend::Backend& be, ref::DFlash* dfl,
     reset_calib();
     ram_gb_ = backend::prompt_ram_gb();
     im_start_ = tok.find(std::string(chat.turn_start()));
+    for (const std::string_view open : chat.message_openers())
+        if (const int32_t id = tok.find(std::string(open)); id >= 0) seams_.openers.push_back(id);
+    seams_.answer_opener = !chat.answer_opener().empty() && tok.find(std::string(chat.answer_opener())) >= 0;
+    seams_.closing = chat.closing_tokens();
     wm_tables_ = watermark::gate_tables(tok);
     init_fingerprint();
     pass_cost_.bind_cache({fingerprint_, backend_.info().name, default_pass_cost_build_id()});

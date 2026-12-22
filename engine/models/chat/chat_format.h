@@ -36,6 +36,14 @@ public:
 
     // Token texts of the format (looked up in the vocabulary once, at load)
     virtual std::string_view turn_start() const = 0;  // opens a message; the checkpoint seams sit before it
+    // Every token that opens a message of any role (system, user, assistant, tool); the seams of the prompt cache and
+    // the warm-up sit before the last of them. Default: turn_start(), which opens every message in the im_start family.
+    virtual std::vector<std::string_view> message_openers() const { return {turn_start()}; }
+    // The token that opens the answer when the rendered prompt ends with a generation prompt (the answer's opener is
+    // the last opener of the prompt); empty when the prompt ends with the last message and the model writes the opener
+    virtual std::string_view answer_opener() const { return turn_start(); }
+    // Tokens that close a message before the next opener (<|im_end|> and the newline); the warm-up ends before them
+    virtual size_t closing_tokens() const { return 2; }
     virtual std::vector<std::string_view> stop_texts() const = 0;  // end of the model's turn
     virtual std::string_view think_end() const = 0;                // closes the thinking block
     // Text that ends thinking when the budget is reached; with_message: the sentence that asks the model to answer now

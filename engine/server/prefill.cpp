@@ -328,13 +328,9 @@ size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
     return 0;
 }
 
-// Start of the last message: the second-to-last <|im_start|> (the last one opens the answer); 0: none
+// Start of the last message before the answer (MessageSeams: the openers of the format); 0: none
 size_t Generator::last_message_start(const std::vector<int32_t>& prompt, size_t from) const {
-    if (im_start_ < 0 || slots_ < 2) return 0;
-    int seen = 0;
-    for (size_t i = prompt.size(); i-- > from;)
-        if (prompt[i] == im_start_ && ++seen == 2) return i;
-    return 0;
+    return slots_ < 2 ? 0 : seams_.last_message_start(prompt, from);
 }
 
 size_t Generator::save_seam(const std::vector<int32_t>& prompt) const {

@@ -43,6 +43,7 @@
 #include "models/model_base.h"
 #include "models/nemotron_h/dflash.h"
 #include "server/cache/checkpoint_policy.h"
+#include "server/cache/message_seams.h"
 #include "server/cache/prefix_store.h"
 #include "server/disk_writer.h"
 #include "server/run_split.h"
@@ -465,7 +466,8 @@ private:
     // Slots including the running one (TONA_PROMPT_SLOTS; 1: only the running one). 4 were too few: 6 conversations in
     // turn took 97 s instead of 4.7 s of prefill (research/measurements/2026-10-26-conversations-16.md)
     int slots_ = 16;
-    int32_t im_start_ = -1;  // token <|im_start|>: message boundaries
+    int32_t im_start_ = -1;  // the format's turn_start() token
+    MessageSeams seams_;     // the message boundaries of the format
     // Draft from the history instead of the drafter if the end of the text occurred before with this many tokens
     // (TONA_SUFFIX_MIN, default 8; 0: off)
     int sfx_min_ = 8;
