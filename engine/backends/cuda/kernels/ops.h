@@ -10,7 +10,7 @@
 #include <cstdint>
 
 #include "backends/cuda/kernels/dequant_elem.h"
-#include "backends/cuda/kernels/kv_split.h"
+#include "backends/cuda/kernels/kv_int8_dev.h"
 
 namespace tona::cuda::kern {
 
@@ -165,6 +165,7 @@ struct AttnPrepArgs {
     __half* kv_k_cold = nullptr;  // cells from kv_hot on, in mapped pinned host memory (kv_split.h)
     __half* kv_v_cold = nullptr;
     int64_t kv_hot = kKvAllHot;
+    int kv_row8 = 0;  // bytes of an int8 row (kv_int8_dev.h): kv_k holds K and V of every head, kv_v is unused
 };
 
 __device__ __forceinline__ void apply_head_norm_rope(const AttnPrepArgs& a, const float* in, const float* w, float* s_x,
@@ -227,6 +228,14 @@ static __global__ void k_attn_prep_kv(AttnPrepArgs a) {
     const float* vsrc = a.v_in + (static_cast<int64_t>(b) * a.n_kv + kvh) * hd;
     __shared__ float s_x[256];
     apply_head_norm_rope(a, ksrc, a.k_norm, s_x, pos);
+    if (a.kv_row8 > 0) {  // int8 row: one thread per group of 32 values
+        if (tid < hd / tona::kv8::kGroup) {
+            const KvRowOut out{reinterpret_cast<uint8_t*>(a.kv_k), reinterpret_cast<uint8_t*>(a.kv_k_cold), a.kv_hot,
+                               a.kv_row8};
+            kv8_store_head(out.row(pos), s_x, vsrc, {a.n_kv, hd, kvh}, tid);
+        }
+        return;
+    }
     const int64_t cell_elems = static_cast<int64_t>(a.n_kv) * hd;
     __half* kdst = kv_cell_ptr(a.kv_k, a.kv_k_cold, a.kv_hot, pos, cell_elems) + kvh * hd;
     __half* vdst = kv_cell_ptr(a.kv_v, a.kv_v_cold, a.kv_hot, pos, cell_elems) + kvh * hd;

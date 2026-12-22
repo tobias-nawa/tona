@@ -24,6 +24,7 @@ struct RunnerLimits {
     int seqs = 1;
     bool enable_mtp = false;
     int64_t kv_hot = INT64_MAX;
+    bool kv_int8 = false;  // int8 rows (models/kv_int8.h) instead of F16 tensors
 };
 
 class Runner {
@@ -61,7 +62,7 @@ public:
     // Pinned host memory of the cold cells of all sequences
     size_t kv_cold_bytes() const {
         size_t n = 0;
-        for (const SeqState& s : slots_) n += kv_cold_total(s.kv_k_cold);
+        for (const SeqState& s : slots_) n += kv_cold_total(s.kv_k_cold, s.kv_v_cold);
         return n;
     }
 

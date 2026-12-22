@@ -33,6 +33,8 @@ struct SeqState {
     std::vector<PinnedBuf> kv_k_cold;
     std::vector<PinnedBuf> kv_v_cold;
     int64_t kv_hot = INT64_MAX;
+    int kv_row8 = 0;  // bytes of an int8 row of one layer (models/kv_int8.h), 0: F16 tensors; fixed by the layout
+    int kv_row8_of(uint32_t) const { return kv_row8; }
     int64_t kv_cap = 0;  // currently usable KV cells (grows geometrically up to max_ctx; the VRAM part stops at kv_hot)
     int64_t pos = 0;
     std::vector<int32_t> tokens;

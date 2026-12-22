@@ -178,16 +178,18 @@ Q4SeqState make_q4_seq(const Hparams& h, const Q4SeqLayout& l, int64_t max_ctx, 
     s.kv_v.resize(l.n_qsa);
     s.idx_pool.resize(l.n_qsa);
     s.kv_hot = std::max<int64_t>(0, l.kv_hot);
-    const size_t kv_bytes = static_cast<size_t>(std::min(max_ctx, s.kv_hot)) * l.kv_half_one;
+    s.kv_row8 = l.kv_row8;
+    const size_t cells = static_cast<size_t>(std::min(max_ctx, s.kv_hot));
     const size_t pool_bytes =
         static_cast<size_t>(max_ctx / std::max<uint32_t>(1, h.idx_block) + 1) * h.idx_dim * sizeof(float);
     for (uint32_t i = 0; i < l.n_qsa; ++i) {
-        s.kv_k[i].alloc(kv_bytes);
-        s.kv_v[i].alloc(kv_bytes);
+        s.kv_k[i].alloc(cells * l.kv_k_one());
+        s.kv_v[i].alloc(cells * l.kv_v_one());
         s.idx_pool[i].alloc(pool_bytes);
     }
     if (s.kv_hot < max_ctx) {
-        alloc_kv_cold_layers(s.kv_k_cold, s.kv_v_cold, std::vector<size_t>(l.n_qsa, l.kv_half_one), max_ctx - s.kv_hot);
+        alloc_kv_cold_layers(s.kv_k_cold, s.kv_v_cold, std::vector<size_t>(l.n_qsa, l.kv_k_one()),
+                             std::vector<size_t>(l.n_qsa, l.kv_v_one()), max_ctx - s.kv_hot);
     }
     clear_q4_seq(s, st);
     return s;

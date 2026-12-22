@@ -65,24 +65,26 @@ public:
             nh_unsupported("the DFlash drafter with other settings than one slot and its feature layers");
         if (o.mtp) nh_unsupported("an external MTP head");
         const int seqs = nh_seqs_from_env();
-        const NhSeqLayout sl = compute_nh_seq_layout(m.hp(), m.layers());
+        const KvPlanOptions kv_opt = kv_options_from_env(dev_);
+        const NhSeqLayout sl = compute_nh_seq_layout(m.hp(), m.layers(), kv_opt.int8);
+        const bool kv_int8 = sl.kv_int8();
         const size_t est = o.drafter ? NhDrafter::estimate_bytes(*o.drafter) : 0;
         const size_t dr_res = est > kDrafterSlack ? est - kDrafterSlack : 0;
         const OffloadLimits lim = nh_read_limits(dev_, max_ctx_, seqs, dr_res);
         const size_t seqs_n = static_cast<size_t>(seqs);
         const KvShape shape{seqs_n, 0, sl.kv_row_bytes, sl.kv_row_bytes};
-        const NhOffloadPlan op = plan_kv_split<NhOffloadPlan>(
-            shape, lim, kv_options_from_env(dev_),
-            [&](const OffloadLimits& l) { return plan_nh_offload_vram(m.plan(), m.hp(), m.layers(), sl, l); });
+        const NhOffloadPlan op = plan_kv_split<NhOffloadPlan>(shape, lim, kv_opt, [&](const OffloadLimits& l) {
+            return plan_nh_offload_vram(m.plan(), m.hp(), m.layers(), sl, l);
+        });
         max_ctx_ = op.base.max_ctx;
-        log_kv_split(op.base, lim.max_ctx, sl.kv_row_bytes);
+        log_kv_split(op.base, lim.max_ctx, sl.kv_row_bytes, kv_int8);
         if (!op.base.dense_fits) {
             throw std::runtime_error("CUDA nemotron_h_moe: dense weights + KV require " +
                                      std::to_string(op.base.fixed_vram_bytes / (1024 * 1024)) + " MiB VRAM, only " +
                                      std::to_string(op.base.usable_vram_bytes / (1024 * 1024)) + " MiB usable");
         }
         w_ = std::make_unique<NhWeights>(m, op);
-        run_ = std::make_unique<NhRunner>(dev_, *w_, m, max_ctx_, seqs, op.base.kv_hot);
+        run_ = std::make_unique<NhRunner>(dev_, *w_, m, max_ctx_, seqs, NhKvOptions{op.base.kv_hot, kv_int8});
         if (o.drafter) {
             const LcEmbed emb{w_->tok_embd().ptr(), w_->tok_embd().type, w_->tok_embd().row_bytes, m.hp().vocab};
             drafter_ = std::make_unique<NhDrafter>(*o.drafter, *w_, emb, run_->stream());
@@ -103,6 +105,8 @@ public:
         info_.kv_bytes = static_cast<size_t>(seqs) *
                          (3 * sl.recurrent + static_cast<size_t>(std::min(max_ctx_, op.base.kv_hot)) * sl.kv_row_bytes);
         info_.expert_slots = w_->min_slots();
+        info_.kv_format = kv_int8 ? "int8" : "f16";
+        info_.kv_fast_ctx = kv_fast_ctx_of(op.base);
     }
 
     backend::Info info() const override { return info_; }

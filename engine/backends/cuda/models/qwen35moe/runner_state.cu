@@ -15,7 +15,7 @@
 namespace tona::cuda {
 
 Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m, const RunnerLimits& lim)
-    : dev_(dev), w_(w), h_(m.hp()), layout_(compute_seq_layout(h_)), max_ctx_(lim.max_ctx) {
+    : dev_(dev), w_(w), h_(m.hp()), layout_(compute_seq_layout(h_, lim.kv_int8)), max_ctx_(lim.max_ctx) {
     const int seqs = lim.seqs;
     const bool enable_mtp = lim.enable_mtp;
     layout_.kv_hot = lim.kv_hot;

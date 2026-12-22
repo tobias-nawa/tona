@@ -68,7 +68,7 @@ void Q4Runner::exec_layer_hit(uint32_t l, int nb) {
 }
 
 Q4Runner::Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpModel& m, const Q4RunnerLimits& lim)
-    : dev_(dev), w_(w), model_(m), h_(m.hp()), layout_(compute_q4_seq_layout(h_)), max_ctx_(lim.max_ctx) {
+    : dev_(dev), w_(w), model_(m), h_(m.hp()), layout_(compute_q4_seq_layout(h_, lim.kv_int8)), max_ctx_(lim.max_ctx) {
     const int seqs = lim.seqs;
     const bool enable_mtp = lim.enable_mtp;
     layout_.kv_hot = lim.kv_hot;

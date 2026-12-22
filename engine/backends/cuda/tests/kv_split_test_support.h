@@ -56,13 +56,12 @@ struct KvPair {
         std::memset(cold.as<uint8_t>(), 0, cold.bytes());
         if (fill) load(*fill);
     }
-    void load(const std::vector<__half>& v) {
-        const auto* p = reinterpret_cast<const uint8_t*>(v.data());
-        cuda_check(cudaMemcpy(flat.raw(), p, v.size() * sizeof(__half), cudaMemcpyHostToDevice), "flat");
-        cuda_check(cudaMemcpy(hot.raw(), p, static_cast<size_t>(hot_cells) * cell_bytes, cudaMemcpyHostToDevice),
-                   "hot");
-        std::memcpy(cold.as<uint8_t>(), p + static_cast<size_t>(hot_cells) * cell_bytes,
-                    v.size() * sizeof(__half) - static_cast<size_t>(hot_cells) * cell_bytes);
+    void load(const std::vector<__half>& v) { load_raw(reinterpret_cast<const uint8_t*>(v.data()), v.size() * 2); }
+    void load_raw(const uint8_t* p, size_t bytes) {
+        const size_t hot_bytes = static_cast<size_t>(hot_cells) * cell_bytes;
+        cuda_check(cudaMemcpy(flat.raw(), p, bytes, cudaMemcpyHostToDevice), "flat");
+        cuda_check(cudaMemcpy(hot.raw(), p, hot_bytes, cudaMemcpyHostToDevice), "hot");
+        std::memcpy(cold.as<uint8_t>(), p + hot_bytes, bytes - hot_bytes);
     }
     // The cache as one array again: VRAM part first, then the host part
     std::vector<uint8_t> joined(int64_t ctx) const {

@@ -20,10 +20,16 @@ namespace kern {
 struct MatvecArgs;
 }
 
+// How the KV cache is held: the cells of every attention layer in VRAM (the rest in pinned RAM) and the row format
+struct NhKvOptions {
+    int64_t hot = INT64_MAX;
+    bool int8 = false;  // int8 rows (models/kv_int8.h) instead of F16 tensors
+};
+
 class NhRunner {
 public:
     NhRunner(const DeviceInfo& dev, const NhWeights& w, const NemotronHMoeModel& m, int64_t max_ctx, int seqs,
-             int64_t kv_hot = INT64_MAX);
+             const NhKvOptions& kv = {});
 
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
     void commit(int m);
@@ -52,7 +58,7 @@ public:
     // Pinned host memory of the cold cells of all sequences
     size_t kv_cold_bytes() const {
         size_t n = 0;
-        for (const NhSeqState& s : slots_) n += kv_cold_total(s.kv_k_cold);
+        for (const NhSeqState& s : slots_) n += kv_cold_total(s.kv_k_cold, s.kv_v_cold);
         return n;
     }
     size_t allocated_bytes() const { return alloc_bytes_; }

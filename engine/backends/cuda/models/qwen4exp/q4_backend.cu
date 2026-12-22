@@ -57,15 +57,16 @@ public:
         : dev_(init_device()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
         if (o.drafter || !o.feat_layers.empty()) q4_unsupported("the DFlash drafter");
         const int seqs = q4_seqs_from_env();
-        const Q4SeqLayout sl = compute_q4_seq_layout(m.hp());
+        const KvPlanOptions kv_opt = kv_options_from_env(dev_);
+        const Q4SeqLayout sl = compute_q4_seq_layout(m.hp(), kv_opt.int8);
         const OffloadLimits lim = q4_read_limits(dev_, max_ctx_, seqs);
         const size_t mtp_wb = q4_mtp_weight_bytes(o.mtp);
         const KvShape shape{static_cast<size_t>(seqs), 0, sl.kv_row(), sl.kv_row()};
-        const OffloadPlan op = plan_kv_split<OffloadPlan>(
-            shape, lim, kv_options_from_env(dev_),
-            [&](const OffloadLimits& l) { return plan_q4_offload_vram(m.plan(), m.hp(), sl, l, mtp_wb); });
+        const OffloadPlan op = plan_kv_split<OffloadPlan>(shape, lim, kv_opt, [&](const OffloadLimits& l) {
+            return plan_q4_offload_vram(m.plan(), m.hp(), sl, l, mtp_wb);
+        });
         max_ctx_ = op.max_ctx;
-        log_kv_split(op, lim.max_ctx, sl.kv_row());
+        log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);
         if (!op.dense_fits) {
             throw std::runtime_error("CUDA qwen4exp: dense weights + KV require " +
                                      std::to_string(op.fixed_vram_bytes / (1024 * 1024)) + " MiB VRAM, only " +
@@ -73,7 +74,8 @@ public:
         }
         w_ = std::make_unique<Q4Weights>(m, o.mtp, op);
         run_ = std::make_unique<Q4Runner>(
-            dev_, *w_, m, Q4RunnerLimits{max_ctx_, seqs, op.mtp_enabled && o.mtp != nullptr, op.kv_hot});
+            dev_, *w_, m,
+            Q4RunnerLimits{max_ctx_, seqs, op.mtp_enabled && o.mtp != nullptr, op.kv_hot, sl.kv_row8 > 0});
         if (op.prefill_chunk > 0) {
             pf_ = std::make_unique<Q4PrefillEngine>(m, *w_, op.prefill_chunk, max_ctx_, run_->stream(),
                                                     Q4PfPlan{op.ring_depth, op.ring_experts, op.sweep_chunks});
@@ -87,6 +89,8 @@ public:
                          (3 * sl.recurrent + static_cast<size_t>(std::min(max_ctx_, op.kv_hot)) * sl.kv_row() +
                           sl.idx_pool_bytes(max_ctx_, m.hp().idx_block, m.hp().idx_dim));
         info_.expert_slots = w_->slots_per_layer();
+        info_.kv_format = sl.kv_row8 > 0 ? "int8" : "f16";
+        info_.kv_fast_ctx = kv_fast_ctx_of(op);
     }
 
     backend::Info info() const override { return info_; }

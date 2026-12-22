@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "backends/cuda/plan.h"
+#include "models/kv_int8.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
 
 namespace tona::cuda {
@@ -23,10 +24,16 @@ struct NhSeqLayout {
     size_t recurrent = 0;           // contiguous live/backup/saved blob
     std::vector<uint32_t> attn_kv;  // n_kv per attention layer
     int64_t kv_hot = INT64_MAX;     // cells of every attention layer in VRAM, the rest in pinned RAM (kv_plan.h)
-    size_t kv_row_bytes = 0;        // sum over attention layers of 2 * n_kv * head_dim * sizeof(uint16_t)
+    // Bytes of one position in the K and the V tensor of each attention layer: F16 K and V of its n_kv heads, or with
+    // int8 rows (models/kv_int8.h) the whole row in K and nothing in V; kv_row8[i] is the int8 row bytes (0: F16)
+    std::vector<size_t> kv_k_cell, kv_v_cell;
+    std::vector<int> kv_row8;
+    size_t kv_row_bytes = 0;  // sum over attention layers of kv_k_cell + kv_v_cell
+    bool kv_int8() const { return !kv_row8.empty() && kv_row8[0] > 0; }
 };
 
-inline NhSeqLayout compute_nh_seq_layout(const NemotronHparams& h, const std::vector<NemotronLayer>& layers) {
+inline NhSeqLayout compute_nh_seq_layout(const NemotronHparams& h, const std::vector<NemotronLayer>& layers,
+                                         bool kv_int8 = false) {
     NhSeqLayout l;
     const Mamba2Dims m = h.mamba2();
     l.ssm_one = static_cast<size_t>(m.inner) * m.state * sizeof(float);
@@ -37,7 +44,15 @@ inline NhSeqLayout compute_nh_seq_layout(const NemotronHparams& h, const std::ve
         } else if (ly.kind == BoltBlockKind::Attention) {
             ++l.n_attn;
             l.attn_kv.push_back(ly.n_kv);
-            l.kv_row_bytes += 2 * static_cast<size_t>(ly.n_kv) * h.head_dim * sizeof(uint16_t);
+            const size_t half = static_cast<size_t>(ly.n_kv) * h.head_dim * sizeof(uint16_t);
+            const bool i8 = kv_int8 && h.head_dim % tona::kv8::kGroup == 0;
+            const int row8 =
+                i8 ? static_cast<int>(tona::kv8::row_bytes(static_cast<int>(ly.n_kv), static_cast<int>(h.head_dim)))
+                   : 0;
+            l.kv_row8.push_back(row8);
+            l.kv_k_cell.push_back(i8 ? static_cast<size_t>(row8) : half);
+            l.kv_v_cell.push_back(i8 ? 0 : half);
+            l.kv_row_bytes += l.kv_k_cell.back() + l.kv_v_cell.back();
         } else {
             ++l.n_moe;
         }

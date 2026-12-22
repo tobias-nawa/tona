@@ -38,6 +38,8 @@ struct Q4SeqState {
     std::vector<DevBuf> kv_v;
     std::vector<PinnedBuf> kv_k_cold;  // the cells from kv_hot on, mapped pinned host memory (kv_plan.h)
     std::vector<PinnedBuf> kv_v_cold;
+    int kv_row8 = 0;  // bytes of an int8 row of one layer (models/kv_int8.h), 0: F16 tensors; fixed by the layout
+    int kv_row8_of(uint32_t) const { return kv_row8; }
     int64_t kv_hot = INT64_MAX;
     std::vector<DevBuf> idx_pool;  // per QSA layer: [max_blocks, idx_dim] F32
     int64_t pos = 0;

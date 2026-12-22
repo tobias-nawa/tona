@@ -12,6 +12,7 @@
 
 #include "backends/cuda/kernels/q4_idx_ring.h"
 #include "backends/cuda/plan.h"
+#include "models/kv_int8.h"
 #include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::cuda {
@@ -98,14 +99,18 @@ struct Q4SeqLayout {
     size_t kv_half_one = 0;      // one pos of K (or V) in one QSA layer (F16)
     int64_t kv_hot = INT64_MAX;  // cells of every QSA layer in VRAM, the rest in pinned RAM (kv_plan.h)
     size_t idx_pool_one = 0;     // [max_blocks, idx_dim] f32 per QSA layer (computed per max_ctx)
-    size_t kv_row() const { return static_cast<size_t>(n_qsa) * 2 * kv_half_one; }
+    int kv_row8 = 0;             // bytes of one int8 row (models/kv_int8.h) of one layer; 0: F16 tensors
+    // Bytes of one position in the K and in the V tensor of one layer (int8: K holds the whole row, V nothing)
+    size_t kv_k_one() const { return kv_row8 > 0 ? static_cast<size_t>(kv_row8) : kv_half_one; }
+    size_t kv_v_one() const { return kv_row8 > 0 ? 0 : kv_half_one; }
+    size_t kv_row() const { return static_cast<size_t>(n_qsa) * (kv_k_one() + kv_v_one()); }
     size_t idx_pool_bytes(int64_t max_ctx, uint32_t idx_block, uint32_t idx_dim) const {
         const size_t n_blk = static_cast<size_t>(std::max<int64_t>(1, max_ctx) / std::max<uint32_t>(1, idx_block) + 1);
         return static_cast<size_t>(n_qsa) * n_blk * idx_dim * sizeof(float);
     }
 };
 
-inline Q4SeqLayout compute_q4_seq_layout(const Hparams& h) {
+inline Q4SeqLayout compute_q4_seq_layout(const Hparams& h, bool kv_int8 = false) {
     Q4SeqLayout l;
     for (uint32_t i = 0; i < h.n_layer; ++i) {
         if (h.is_qsa(i)) {
@@ -123,6 +128,8 @@ inline Q4SeqLayout compute_q4_seq_layout(const Hparams& h) {
     l.recurrent = static_cast<size_t>(l.n_dn) * (l.dn_state_one + l.dn_conv_one) + l.ple_hist_bytes +
                   static_cast<size_t>(l.n_qsa) * l.idx_raw_one;
     l.kv_half_one = static_cast<size_t>(h.n_head_kv) * h.head_dim * sizeof(uint16_t);
+    if (kv_int8 && h.head_dim % tona::kv8::kGroup == 0)
+        l.kv_row8 = static_cast<int>(tona::kv8::row_bytes(static_cast<int>(h.n_head_kv), static_cast<int>(h.head_dim)));
     return l;
 }
 

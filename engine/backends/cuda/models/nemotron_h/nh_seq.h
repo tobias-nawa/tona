@@ -36,6 +36,8 @@ struct NhSeqState {
     std::vector<DevBuf> kv_v;
     std::vector<PinnedBuf> kv_k_cold;  // the cells from kv_hot on, mapped pinned host memory (kv_plan.h)
     std::vector<PinnedBuf> kv_v_cold;
+    std::vector<int> kv_row8;  // per attention layer: bytes of an int8 row (models/kv_int8.h), 0: F16 tensors
+    int kv_row8_of(uint32_t i) const { return i < kv_row8.size() ? kv_row8[i] : 0; }
     int64_t kv_hot = INT64_MAX;
     int64_t pos = 0;
     int64_t snap_pos = 0;

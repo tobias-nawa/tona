@@ -14,6 +14,7 @@
 #include "backends/cuda/prefill_scratch.h"
 #include "core/backend_types.h"
 #include "core/memory/vram_reserve.h"
+#include "models/kv_int8.h"
 #include "models/model_base.h"
 #include "models/qwen35moe/qwen35moe.h"
 
@@ -59,11 +60,15 @@ struct SeqLayout {
     size_t dn_conv_one = 0;      // bytes of one DeltaNet layer conv window [K-1, ch] f32
     size_t recurrent = 0;        // all DeltaNet layers (state + conv) once
     size_t kv_half_one = 0;      // bytes of one position of K (or V) in one attention layer (F16)
+    int kv_row8 = 0;             // bytes of one int8 row (models/kv_int8.h) of one layer; 0: F16 tensors
     int64_t kv_hot = INT64_MAX;  // cells of every attention layer in VRAM, the rest in pinned RAM (kv_plan.h)
-    size_t kv_row() const { return static_cast<size_t>(n_attn) * 2 * kv_half_one; }
+    // Bytes of one position in the K tensor and in the V tensor of one layer (int8: K holds the whole row, V nothing)
+    size_t kv_k_one() const { return kv_row8 > 0 ? static_cast<size_t>(kv_row8) : kv_half_one; }
+    size_t kv_v_one() const { return kv_row8 > 0 ? 0 : kv_half_one; }
+    size_t kv_row() const { return static_cast<size_t>(n_attn) * (kv_k_one() + kv_v_one()); }
 };
 
-inline SeqLayout compute_seq_layout(const Qwen35Hparams& h) {
+inline SeqLayout compute_seq_layout(const Qwen35Hparams& h, bool kv_int8 = false) {
     SeqLayout l;
     for (uint32_t i = 0; i < h.n_layer; ++i) {
         if (h.is_attn(i)) {
@@ -78,6 +83,8 @@ inline SeqLayout compute_seq_layout(const Qwen35Hparams& h) {
     l.dn_conv_one = static_cast<size_t>(h.dn_conv > 1 ? h.dn_conv - 1 : 0) * ch * sizeof(float);
     l.recurrent = static_cast<size_t>(l.n_dn) * (l.dn_state_one + l.dn_conv_one);
     l.kv_half_one = static_cast<size_t>(h.n_head_kv) * h.head_dim * sizeof(uint16_t);
+    if (kv_int8 && h.head_dim % tona::kv8::kGroup == 0)
+        l.kv_row8 = static_cast<int>(tona::kv8::row_bytes(static_cast<int>(h.n_head_kv), static_cast<int>(h.head_dim)));
     return l;
 }
 

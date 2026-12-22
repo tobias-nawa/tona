@@ -207,6 +207,7 @@ struct KvStorePlainArgs {
     __half* kv_k_cold = nullptr;  // cells from kv_hot on, in mapped pinned host memory (kv_split.h)
     __half* kv_v_cold = nullptr;
     int64_t kv_hot = kKvAllHot;
+    int kv_row8 = 0;  // bytes of an int8 row (kv_int8_dev.h): kv_k holds K and V of every head, kv_v is unused
 };
 
 // Store plain F16 K/V rows (no RoPE, no QK-norm) into kv_k/kv_v at step->pos + b. Grid: (n_kv, nb), block = 128.
@@ -215,6 +216,14 @@ static __global__ void k_kv_store_plain(KvStorePlainArgs a) {
     const int b = blockIdx.y;
     const int pos = a.step->pos + b;
     const int64_t src_off = (static_cast<int64_t>(b) * a.n_kv + kvh) * a.hd;
+    if (a.kv_row8 > 0) {  // int8 row: one thread per group of 32 values
+        if (threadIdx.x < a.hd / tona::kv8::kGroup) {
+            const KvRowOut out{reinterpret_cast<uint8_t*>(a.kv_k), reinterpret_cast<uint8_t*>(a.kv_k_cold), a.kv_hot,
+                               a.kv_row8};
+            kv8_store_head(out.row(pos), a.k_in + src_off, a.v_in + src_off, {a.n_kv, a.hd, kvh}, threadIdx.x);
+        }
+        return;
+    }
     const int64_t cell_elems = static_cast<int64_t>(a.n_kv) * a.hd;
     __half* kdst = kv_cell_ptr(a.kv_k, a.kv_k_cold, a.kv_hot, pos, cell_elems) + kvh * a.hd;
     __half* vdst = kv_cell_ptr(a.kv_v, a.kv_v_cold, a.kv_hot, pos, cell_elems) + kvh * a.hd;
@@ -341,13 +350,11 @@ static __global__ void k_gqa_plain_gen(AttnDecodeArgs a) {
     float* op = a.out + (static_cast<int64_t>(b) * a.n_head + qh) * a.head_dim;
     float m_max = -INFINITY;
     float l_sum = 0.0f;
+    const KvRef kv = kv_ref_of(a, a.n_kv, a.head_dim);
     for (int i = lane; i < a.head_dim; i += 32) op[i] = 0.0f;
     for (int t = 0; t < ctx_b; ++t) {
-        const int64_t cell_elems = static_cast<int64_t>(a.n_kv) * a.head_dim;
-        const __half* kp = kv_cell_ptr(a.kv_k, a.kv_k_cold, a.kv_hot, t, cell_elems) + kvh * a.head_dim;
-        const __half* vp = kv_cell_ptr(a.kv_v, a.kv_v_cold, a.kv_hot, t, cell_elems) + kvh * a.head_dim;
         float dot = 0.0f;
-        for (int i = lane; i < a.head_dim; i += 32) dot = fmaf(qp[i] * qscale, __half2float(kp[i]), dot);
+        for (int i = lane; i < a.head_dim; i += 32) dot = fmaf(qp[i] * qscale, kv.load1(false, t, kvh, i), dot);
 #pragma unroll
         for (int off = 16; off > 0; off >>= 1) dot += __shfl_xor_sync(0xFFFFFFFFu, dot, off);
         float p = 0.0f;
@@ -361,7 +368,7 @@ static __global__ void k_gqa_plain_gen(AttnDecodeArgs a) {
             p = expf(dot - m_max);
             l_sum += p;
         }
-        for (int i = lane; i < a.head_dim; i += 32) op[i] = fmaf(p, __half2float(vp[i]), op[i]);
+        for (int i = lane; i < a.head_dim; i += 32) op[i] = fmaf(p, kv.load1(true, t, kvh, i), op[i]);
     }
     const float inv = (l_sum > 0.0f) ? (1.0f / l_sum) : 0.0f;
     for (int i = lane; i < a.head_dim; i += 32) op[i] *= inv;

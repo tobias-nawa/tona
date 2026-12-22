@@ -11,7 +11,7 @@
 #include <cmath>
 #include <cstdint>
 
-#include "backends/cuda/kernels/kv_split.h"
+#include "backends/cuda/kernels/kv_int8_dev.h"
 #include "backends/cuda/kernels/ops.h"
 #include "base/env.h"
 
@@ -87,21 +87,19 @@ struct AttnDecodeArgs {
     const __half* kv_k_cold = nullptr;  // cells from kv_hot on, in mapped pinned host memory (kv_split.h)
     const __half* kv_v_cold = nullptr;
     int64_t kv_hot = kKvAllHot;
+    int kv_row8 = 0;  // bytes of an int8 row (kv_int8_dev.h); 0: F16 tensors kv_k and kv_v
 };
 
 template <int HD, int TileC>
 __device__ __forceinline__ void stage_f16_tile(const AttnDecodeArgs& a, int kvh, int base, int cnt,
                                                __half (&s_k)[TileC][HD], __half (&s_v)[TileC][HD]) {
     constexpr int kVecs = HD / 8;  // 8 halfs = 16 bytes (uint4)
+    const KvRef kv = kv_ref_of(a, a.n_kv, HD);
     for (int idx = threadIdx.x; idx < cnt * kVecs; idx += blockDim.x) {
         const int t = idx / kVecs;
         const int v = idx % kVecs;
-        const int64_t cell_elems = static_cast<int64_t>(a.n_kv) * HD;
-        const int64_t in_cell = static_cast<int64_t>(kvh) * HD + v * 8;
-        *reinterpret_cast<uint4*>(&s_k[t][v * 8]) =
-            *reinterpret_cast<const uint4*>(kv_cell_ptr(a.kv_k, a.kv_k_cold, a.kv_hot, base + t, cell_elems) + in_cell);
-        *reinterpret_cast<uint4*>(&s_v[t][v * 8]) =
-            *reinterpret_cast<const uint4*>(kv_cell_ptr(a.kv_v, a.kv_v_cold, a.kv_hot, base + t, cell_elems) + in_cell);
+        *reinterpret_cast<uint4*>(&s_k[t][v * 8]) = kv.load8(false, base + t, kvh, v * 8);
+        *reinterpret_cast<uint4*>(&s_v[t][v * 8]) = kv.load8(true, base + t, kvh, v * 8);
     }
 }
 
@@ -274,15 +272,13 @@ static __global__ void k_gqa_gen(AttnDecodeArgs a) {
     const float qscale = rsqrtf(static_cast<float>(hd));
     const float* qp = a.q + (static_cast<int64_t>(b) * a.n_head + qh) * hd;
     float* op = a.out + (static_cast<int64_t>(b) * a.n_head + qh) * hd;
+    const KvRef kv = kv_ref_of(a, a.n_kv, hd);
     float m_max = -INFINITY;
     float l_sum = 0.0f;
     for (int i = 0; i < hd; ++i) op[i] = 0.0f;
     for (int c = 0; c < ctx_b; ++c) {
-        const int64_t cell_elems = static_cast<int64_t>(a.n_kv) * hd;
-        const __half* kc = kv_cell_ptr(a.kv_k, a.kv_k_cold, a.kv_hot, c, cell_elems) + kvh * hd;
-        const __half* vc = kv_cell_ptr(a.kv_v, a.kv_v_cold, a.kv_hot, c, cell_elems) + kvh * hd;
         float dot = 0.0f;
-        for (int i = 0; i < hd; ++i) dot += qp[i] * __half2float(kc[i]);
+        for (int i = 0; i < hd; ++i) dot += qp[i] * kv.load1(false, c, kvh, i);
         dot *= qscale;
         float p = 0.0f;
         if (dot > m_max) {
@@ -295,7 +291,7 @@ static __global__ void k_gqa_gen(AttnDecodeArgs a) {
             p = expf(dot - m_max);
             l_sum += p;
         }
-        for (int i = 0; i < hd; ++i) op[i] = fmaf(p, __half2float(vc[i]), op[i]);
+        for (int i = 0; i < hd; ++i) op[i] = fmaf(p, kv.load1(true, c, kvh, i), op[i]);
     }
     const float inv = (l_sum > 0.0f) ? (1.0f / l_sum) : 0.0f;
     for (int i = 0; i < hd; ++i) op[i] *= inv;

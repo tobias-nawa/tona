@@ -1,10 +1,10 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// How much of the F16 KV cache of the attention layers (Ornith, Bolt, Coder) sits in VRAM and how much in pinned host
-// memory, and the context the host RAM then allows (host-testable, no CUDA). The planner and its policy are the ones of
-// HIP (core/memory/kv_place.h): the first `hot` cells of every attention layer in VRAM, the kernels read the rest in
-// place over PCIe. A context that fits VRAM whole keeps its plan, byte for byte (kAuto), so only a context that did not
-// fit before changes.
+// How much of the KV cache (F16 or int8 rows) of the attention layers (Ornith, Bolt, Coder) sits in VRAM and how much
+// in pinned host memory, and the context the host RAM then allows (host-testable, no CUDA). The planner and its policy
+// are the ones of HIP (core/memory/kv_place.h): the first `hot` cells of every attention layer in VRAM, the kernels
+// read the rest in place over PCIe. A context that fits VRAM whole keeps its plan, byte for byte (kAuto), so only a
+// context that did not fit before changes.
 #pragma once
 #include <algorithm>
 #include <cstddef>
@@ -15,6 +15,11 @@
 
 namespace tona::cuda {
 
+// The format of the cache (models/kv_int8.h for int8). int8 is the HIP row: 1.78 times fewer bytes, so 1.78 times more
+// cells in the same VRAM and in the same PCIe time. The default is a decision of the quality gate of
+// scripts/cuda-kv-split-check.sh (research/measurements/2026-12-22-cuda-kv-split.md).
+inline constexpr bool kKvInt8Default = true;
+
 enum class KvSplitMode {
     kOff,     // never split: a context that does not fit VRAM fails as before
     kAuto,    // split only when the whole cache does not fit VRAM next to the dense weights
@@ -23,7 +28,8 @@ enum class KvSplitMode {
 
 struct KvPlanOptions {
     KvSplitMode mode = KvSplitMode::kAuto;
-    double vram_gb = -1.0;  // TONA_KV_VRAM_GB: the VRAM of the cache in GB (>= 0 sets the budget)
+    double vram_gb = -1.0;       // TONA_KV_VRAM_GB: the VRAM of the cache in GB (>= 0 sets the budget)
+    bool int8 = kKvInt8Default;  // TONA_KV_FORMAT=int8|f16
 };
 
 inline OffloadPlan& base_of(OffloadPlan& p) { return p; }
@@ -35,6 +41,7 @@ struct KvShape {
     size_t n_mtp = 0;    // MTP buffers that stay whole in VRAM
     size_t row = 0;      // bytes of one cell of one main buffer
     size_t seq_row = 0;  // bytes of one cell of all attention layers of one sequence
+    size_t mtp_row = 0;  // bytes of one cell of an MTP buffer when it is not the main row (the MTP cache stays F16)
 };
 
 namespace detail {
@@ -78,7 +85,7 @@ Plan plan_kv_split(const KvShape& sh, const OffloadLimits& lim, const KvPlanOpti
     if (wb.dense_fits && !forced) return whole;
 
     const size_t seqs = static_cast<size_t>(std::max(1, lim.seqs));
-    const backend::KvLayout lay{sh.n_main, sh.n_mtp, lim.max_ctx, sh.row};
+    const backend::KvLayout lay{sh.n_main, sh.n_mtp, lim.max_ctx, sh.row, sh.mtp_row};
     const size_t budget =
         opt.vram_gb >= 0.0
             ? static_cast<size_t>(opt.vram_gb * 1e9)
@@ -107,7 +114,7 @@ inline OffloadPlan plan_offload_vram_split(const WeightPlan& wp, const Qwen35Hpa
                                            const OffloadLimits& lim, const KvPlanOptions& opt = {}) {
     const size_t seqs = static_cast<size_t>(std::max(1, lim.seqs));
     const KvShape sh{static_cast<size_t>(sl.n_attn) * seqs, (lim.enable_mtp && wp.mtp > 0) ? seqs : 0,
-                     2 * sl.kv_half_one, sl.kv_row()};
+                     sl.kv_k_one() + sl.kv_v_one(), sl.kv_row(), 2 * sl.kv_half_one};
     return plan_kv_split<OffloadPlan>(sh, lim, opt,
                                       [&](const OffloadLimits& l) { return plan_offload_vram(wp, h, sl, l); });
 }

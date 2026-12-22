@@ -192,6 +192,40 @@ void test_bolt_split() {
            same.base.fixed_vram_bytes == whole.base.fixed_vram_bytes);
 }
 
+// int8 rows (models/kv_int8.h): the HIP row, 1,152 bytes per Ornith layer, so the same budget holds 1.78 times the
+// cells; the MTP cache stays F16 and whole
+void test_int8_rows() {
+    const Qwen35Hparams hp = ornith_hp();
+    const SeqLayout f16 = compute_seq_layout(hp), i8 = compute_seq_layout(hp, true);
+    EXPECT(i8.kv_row8 == 1152 && i8.kv_row8 == tona::kv8::row_bytes(2, 256));
+    EXPECT(f16.kv_row() == 10 * 2048 && i8.kv_row() == 10 * 1152);  // 20,480 against 11,520 bytes per cell
+    EXPECT(i8.kv_k_one() == 1152 && i8.kv_v_one() == 0 && f16.kv_v_one() == 1024);
+    EXPECT(i8.kv_half_one == f16.kv_half_one);  // the MTP cache keeps its F16 row
+    const WeightPlan wp = ornith_wp();
+    const OffloadLimits lim = card(8, 262144);  // below the 128,000-cell policy cap in both formats
+    KvPlanOptions always;
+    always.mode = KvSplitMode::kAlways;
+    always.int8 = false;
+    const OffloadPlan a16 = plan_offload_vram_split(wp, hp, f16, lim, always);
+    always.int8 = true;
+    const OffloadPlan a8 = plan_offload_vram_split(wp, hp, i8, lim, always);
+    EXPECT(a16.dense_fits && a8.dense_fits && a8.kv_hot > a16.kv_hot * 3 / 2 && a8.kv_hot < a16.kv_hot * 2);
+    EXPECT(a8.kv_pinned_bytes == i8.kv_row() * static_cast<size_t>(262144 - a8.kv_hot));
+    EXPECT(a8.kv_pinned_bytes < a16.kv_pinned_bytes);  // less PCIe traffic and less pinned RAM for the same context
+}
+
+// Bolt: the int8 row of a layer with 2 KV heads of 128 is 576 bytes, 1.78 times less than F16 (1,024)
+void test_bolt_int8_row() {
+    tona::NemotronHparams h;
+    h.head_dim = 128;
+    tona::NemotronLayer ly;
+    ly.kind = tona::BoltBlockKind::Attention;
+    ly.n_kv = 2;
+    const NhSeqLayout l16 = compute_nh_seq_layout(h, {ly}), l8 = compute_nh_seq_layout(h, {ly}, true);
+    EXPECT(l16.kv_row_bytes == 1024 && l8.kv_row_bytes == 576 && l8.kv_row8[0] == 576 && l8.kv_v_cell[0] == 0);
+    EXPECT(l8.kv_row_bytes == static_cast<size_t>(tona::kv8::row_bytes(2, 128)));
+}
+
 }  // namespace
 
 int main() {
@@ -201,5 +235,7 @@ int main() {
     test_always_and_override();
     test_two_sequences_share_the_budget();
     test_bolt_split();
+    test_int8_rows();
+    test_bolt_int8_row();
     return tona::test::finish("cuda_kv_plan");
 }
