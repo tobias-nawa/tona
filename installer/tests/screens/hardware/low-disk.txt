@@ -15,7 +15,7 @@ Preflight
 ✓ GPU access    /dev/kfd readable
 ✓ Local port    port 8662 free
 · below 20 GB RAM the model is read from the drive while it answers: much slower (measured from 20 GB)
-
+· the card holds a context of about 19K for 1 agent; the engine lowers a larger one to that
 
 
 

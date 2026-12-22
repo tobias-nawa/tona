@@ -15,6 +15,7 @@
 #include "core/pkgs.h"
 #include "core/release_steps.h"
 #include "core/room.h"
+#include "core/setup/kv_plan.h"
 #include "core/steps.h"
 #include "core/sys.h"
 #include "core/unit.h"
@@ -57,8 +58,13 @@ void test_recommendation(const Module& m) {
     expect(sb.ram_gb == 60 && ss.ram_gb == 27, "RAM limit: installed minus 6 GB, rounded down");
     expect(sb.vram_gb > 14.5 && sb.vram_gb < 15.5, "VRAM limit: free minus reserve");
     expect(sb.ctx_auto && ss.ctx_auto, "the context is auto by default");
-    expect(sb.ctx == 262144 && ss.ctx >= kContextFloor, "auto: 256K at 64 GB, valid context at 32 GB");
-    expect(sb.seqs == 2 && ss.seqs == 2, "two agents from 24 GB");
+    // the recommended model (Inkling) keeps its cache in graphics memory and runs one conversation
+    // (core/setup/kv_plan.h)
+    expect(sb.ctx == plan_kv_context("hip", sb) && ss.ctx >= kContextFloor, "auto: the plan of the model's cache row");
+    expect(sb.seqs == kv_max_agents("hip", sb.model) && ss.seqs == sb.seqs, "agents as the model runs");
+    Settings coder = sb;
+    coder.model = CODER, coder.seqs = 2, coder.ctx = plan_kv_context("hip", coder);
+    expect(coder.ctx == 262144, "Coder (cache in RAM): 256K at 64 GB");
 }
 
 // "auto" keeps the experts pinned first (RAM limit above 31.6 GB), then takes the largest context for all agents
@@ -68,7 +74,7 @@ void test_auto_context(const Module& m) {
     for (double ram : {58.0, 40.0, 38.0, 34.0, 33.0, 32.0, 27.0}) {
         s.ram_gb = ram, s.seqs = 2, s.ctx_auto = true;
         resolve_context(&m, s);
-        const double kv = s.ctx * 0.23e9 / 16384 * s.seqs / 1e9;
+        const double kv = s.ctx * kv_bytes_per_pos("hip", CODER, s.drafter) * s.seqs / 1e9;
         expect(s.ctx >= kContextFloor, "auto never goes below the floor");
         expect(ram < 31.6 || s.ctx == kContextFloor || ram - kv >= 31.6, "auto keeps the experts pinned");
         expect(s.ctx == 262144 || s.ctx == kContextFloor || ram - kv * 2 < 31.6 || s.ctx == 131072 || s.ctx == 65536,
@@ -79,7 +85,8 @@ void test_auto_context(const Module& m) {
     s.seqs = 1, resolve_context(&m, s);
     expect(s.ctx == 262144, "38 GB, 1 agent: 256K");
     s.seqs = 4, resolve_context(&m, s);
-    expect(s.ctx == 65536 && s.ram_gb - s.ctx * 0.23e9 / 16384 * 4 / 1e9 >= 31.6, "38 GB, 4 agents: 64K");
+    expect(s.ctx == 65536 && s.ram_gb - s.ctx * kv_bytes_per_pos("hip", CODER, s.drafter) * 4 / 1e9 >= 31.6,
+           "38 GB, 4 agents: 64K");
     s.ram_gb = 27, resolve_context(&m, s);
     expect(s.ctx == kContextFloor, "below the pin limit: the floor");
     s.ctx_auto = false, s.ctx = 262144, s.ram_gb = 38, s.seqs = 2, resolve_context(&m, s);
@@ -113,7 +120,7 @@ void test_checks(const Module& m) {
     expect(find_module(gfx1201) && find_module(gfx1201)->name() == "hip-gfx1200", "gfx1201 is picked by hip module");
     expect(!has_error(m, gfx1201, sb), "gfx1201 check passes cleanly");
     Settings low = sb;
-    low.vram_gb = 4;
+    low.vram_gb = 3;
     expect(has_error(m, big, low), "VRAM limit below the minimum: error");
 }
 
@@ -123,7 +130,9 @@ bool contains(const Range& r, double v) { return r.lo <= v && v <= r.hi; }
 // the reference PC
 void test_estimate_contains_the_card(const Module& m) {
     const Hardware big = ref_pc(66);
-    const Settings s = m.recommend(big);
+    Settings s = m.recommend(big);
+    // the setup of the card measurements: two conversations at 256K (hip_gfx1200.cpp REFERENCE_RAM_FOR_EXPERTS_GB)
+    s.seqs = 2, s.ctx = 262144;
     for (const tona::offer::ModelCard& c : tona::offer::model_cards()) {
         const tona::offer::Rate* r = c.rate_at(kListContext);
         if (!r || !r->decode_tps) continue;

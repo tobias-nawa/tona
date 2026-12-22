@@ -12,10 +12,12 @@
 #include "core/describe.h"
 #include "core/flow.h"
 #include "core/hw/hw_amd.h"
+#include "core/memory/kv_rows.h"
 #include "core/model_memory.h"
 #include "core/module.h"
 #include "core/pkgs.h"
 #include "core/preflight.h"
+#include "core/setup/kv_plan.h"
 #include "core/speed.h"
 #include "core/sys.h"
 
@@ -26,15 +28,13 @@ namespace tona::install {
 namespace {
 
 constexpr double GB = 1e9;
-// int8 KV cache per conversation and context position (12 QSA layers; 0.23 GB at 16K, gpu/mega.hip)
-constexpr double KV_BYTES_PER_POS = 0.23e9 / 16384;
 // KV bytes read per token and position for the two models whose KV size is not in the code: fitted to their measured
 // decode at 2K and 64K context (data/modeldb/offer.json rates, one agent): the extra seconds per position times the
 // card's 315 GB/s. Ornith (1/114.3 -> 1/64.7 s over 62,000 positions) gives 34 KB, Bolt (1/40.1 -> 1/36.3) 13 KB.
 constexpr double KV_ORNITH = 34e3, KV_BOLT = 13e3;
 // The Coder: its decode is flat from 2K to 64K (70.6, 67.8, 74.1 tok/s, same file) and on the Mac from 2K to 16K, so
 // the 14 KB of cache per position are not read in full (sparse attention); no read cost until a measurement shows one.
-// The cache size still takes RAM (kv_gb).
+// The cache size still takes RAM (kv_ram_gb).
 constexpr double KV_READ_CODER = 0;
 // Extra VRAM per additional concurrent conversation (measured with TONA_VRAM_LOG=1)
 constexpr double VRAM_SEQ_GB = 0.422;
@@ -127,7 +127,13 @@ double pin_all_gb(const std::string& model) {
     return bytes == std::end(MODEL_BYTES) ? PIN_ALL_GB : bytes->traffic.experts_gb + RAM_OVERHEAD_GB;
 }
 
-double kv_gb(const Settings& s) { return s.ctx * KV_BYTES_PER_POS * s.seqs / GB; }
+// RAM the KV cache of all agents takes: the row of the model (core/memory/kv_rows.h); none for a model whose cache sits
+// in graphics memory (Inkling, Ministral)
+double kv_ram_gb(const Settings& s, const std::string& model) {
+    const auto& row = kvrows::row_for(kvrows::model_of(model), kvrows::Backend::Hip);
+    if (row.placement == kvrows::Placement::Vram) return 0;
+    return s.ctx * kv_bytes_per_pos("hip", model, s.drafter) * s.seqs / GB;
+}
 
 const AmdGpuSpec* gpu_spec(const Gpu* g) {
     if (!g) return nullptr;
@@ -147,7 +153,7 @@ Machine machine_of(const Hardware& h, const Settings& s, const Gpu* g, const std
     const auto& mem = model_memory_of(model);
     const double room = s.vram_gb - mem.vram_base_gb - (s.seqs - 1) * VRAM_SEQ_GB;
     m.fast_gb = std::max(0.0, room), m.short_gb = std::max(0.0, -room);
-    m.ram_gb = std::max(0.0, s.ram_gb - kv_gb(s) - RAM_OVERHEAD_GB);
+    m.ram_gb = std::max(0.0, s.ram_gb - kv_ram_gb(s, model) - RAM_OVERHEAD_GB);
     m.ram_gbs = h.ram_gbs;
     m.drive_gbs = disk_mb_s(h) / 1000;
     return m;
@@ -210,10 +216,10 @@ void check_experts(const Hardware& h, const Settings& s, const ModelMemoryProfil
         n.push_back({false, std::format("below a RAM limit of ~{:.0f} GB part of the model is read from the drive: "
                                         "about 40 % slower than from {:.0f} GB",
                                         pin_gb, pin_gb)});
-    if (kv_gb(s) > 0.25 * s.ram_gb)
+    if (kv_ram_gb(s, s.model) > 0.25 * s.ram_gb)
         n.push_back(
             {false, std::format("KV cache {:.1f} GB for {} agents with {}K context takes much RAM from the experts",
-                                kv_gb(s), s.seqs, s.ctx / 1024)});
+                                kv_ram_gb(s, s.model), s.seqs, s.ctx / 1024)});
     const double mb_s = disk_mb_s(h);
     if (mb_s >= HDD_MAX_MB_S) return;
     if (s.ram_gb < pin_gb)
@@ -243,10 +249,9 @@ public:
         return best;
     }
 
-    // The engine runs Inkling with one sequence (engine/backends/hip/runtime/inkling/backend.h): more agents queue
-    int max_agents_of(const std::string& model) const override {
-        return model == "inkling-2-mini-iq3_s" ? 1 : kMaxAgents;
-    }
+    // Inkling and Ministral run one sequence (engine/backends/hip/runtime/inkling/backend.h, ministral3 seqs()): more
+    // agents queue; the numbers are in core/memory/kv_rows.h
+    int max_agents_of(const std::string& model) const override { return kv_max_agents("hip", model); }
 
     Settings recommend(const Hardware& h) const override {
         Settings s;
@@ -262,7 +267,7 @@ public:
             s.vram_gb = std::min(free_limit, total_cap);
         }
         s.drafter = default_drafter(s.model, s);
-        s.seqs = s.ram_gb >= 24 ? 2 : 1;
+        s.seqs = fit_agents("hip", s, s.ram_gb >= 24 ? 2 : 1);
         s.ctx = auto_context(s);
         s.prompt_cache_gb = h.disk_free > 150 * GB ? 16 : 4;
         return s;
@@ -270,9 +275,7 @@ public:
 
     // Experts first (every GB of KV cache is a GB less for pinned experts, decode 0.6x without them), then the
     // largest context for all agents in the RAM that is left
-    int auto_context(const Settings& s) const override {
-        return plan_context({s.ram_gb, model_memory_of(s).pin_all_gb(), KV_BYTES_PER_POS, s.seqs});
-    }
+    int auto_context(const Settings& s) const override { return plan_kv_context("hip", s); }
 
     Estimate estimate(const Hardware& h, const Settings& s, const std::string& model) const override {
         Estimate e;
@@ -287,14 +290,14 @@ public:
         }
         const Gpu* g = pick(h);
         Machine m = machine_of(h, s, g, model);
-        const bool unpinned = model == CURVE_MODEL && s.ram_gb - kv_gb(s) < PIN_ALL_GB;
+        const bool unpinned = model == CURVE_MODEL && s.ram_gb - kv_ram_gb(s, model) < PIN_ALL_GB;
         if (unpinned) m.decode_factor = UNPINNED_DECODE, m.prefill_factor = UNPINNED_PREFILL;
         const Anchor a = reference_anchor(*card, *r, *bytes);
         project(a, m, bytes->traffic, g && reference_class(h, *g), e);
         project_load(a, m, bytes->traffic, {std::min(s.seqs, max_agents_of(model)), static_cast<double>(s.ctx)}, e);
         const double mb_s = disk_mb_s(h);
-        const bool pinned = s.ram_gb - kv_gb(s) >= PIN_ALL_GB;
-        e.pinned = s.ram_gb - kv_gb(s) >= pin_all_gb(model);
+        const bool pinned = s.ram_gb - kv_ram_gb(s, model) >= PIN_ALL_GB;
+        e.pinned = s.ram_gb - kv_ram_gb(s, model) >= pin_all_gb(model);
         e.load_s = disk_at(mb_s, pinned ? &DiskPoint::load_pinned_s : &DiskPoint::load_unpinned_s);
         return e;
     }
@@ -308,6 +311,7 @@ public:
         const double need = std::min(kMinVramGb + std::max(0, s.seqs - 1) * mem.vram_seq_gb, mem.vram_min_gb(s.seqs));
         if (s.vram_gb < need) n.push_back({true, vram_limit_note(pick(h), s.vram_gb, need)});
         check_experts(h, s, mem, n);
+        for (Note& x : kv_context_notes("hip", s)) n.push_back(std::move(x));
         if (s.ram_gb * GB > h.ram_total - 2 * GB) n.push_back({true, kRamForSystemNote});
         return n;
     }
