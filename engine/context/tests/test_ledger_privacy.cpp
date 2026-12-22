@@ -3,6 +3,7 @@
 // Forgetting a ledger item erases it, and values that look like secrets never enter the ledger.
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -198,15 +199,20 @@ void test_secrets_never_enter_the_ledger() {
     CHECK(!ledger_text(m).contains("ghp_abc"));
     CHECK(!ledger_text(m).contains("hunter2"));
     CHECK(!ledger_text(m).contains("sk-live"));
-    CHECK(m.add_or_update({LedgerKind::Fact, "", "The cache directory is work/cache.", {}, "", 1}) != "");
+    CHECK(!m.add_or_update({LedgerKind::Fact, "", "The cache directory is work/cache.", {}, "", 1}).empty());
 }
 
 }  // namespace
 
 int main() {
-    test_forget_erases_and_stays_gone();
-    test_forget_scrubs_summaries();
-    test_secrets_never_enter_the_ledger();
-    std::printf("ledger_privacy ok\n");
-    return 0;
+    try {
+        test_forget_erases_and_stays_gone();
+        test_forget_scrubs_summaries();
+        test_secrets_never_enter_the_ledger();
+        std::printf("ledger_privacy ok\n");
+        return 0;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "ledger_privacy exception: %s\n", e.what());
+        return 1;
+    }
 }

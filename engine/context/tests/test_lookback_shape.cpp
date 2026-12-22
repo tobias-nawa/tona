@@ -201,7 +201,9 @@ void test_hold_keeps_the_prefix() {
             const Snapshot snap = store.observe(msgs, tokens_of, SessionScope{1, "s"});
             CompactParams held = p;
             held.hold = true;
-            const Snapshot peek = *store.peek(msgs, tokens_of, SessionScope{1, "s"});
+            const auto peeked = store.peek(msgs, tokens_of, SessionScope{1, "s"});
+            CHECK(peeked.has_value());
+            const Snapshot& peek = *peeked;
             const Compacted h = compact(peek, msgs, 2000, held, tokens_of);
             const Compacted c = compact(snap, msgs, 2000, p, tokens_of);
             store_results(store, snap, c, true);
