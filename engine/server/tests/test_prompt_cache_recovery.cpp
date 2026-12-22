@@ -445,6 +445,25 @@ void test_hint_checkpoint(const tona::ModelBase& model, const tona::Tokenizer& t
     EXPECT(none.ckpt == 0);
 }
 
+// A Lookback summary job (idle time, one slot) interrupts the live conversation, which is stashed. At its end the
+// engine drops its state: it is not stashed again when the next request arrives, where it would take RAM from the
+// conversations.
+void test_idle_job_leaves_no_stash(const tona::ModelBase& model, const tona::Tokenizer& tok,
+                                   const tona::server::ChatFormat& chat) {
+    const EnvGuard g_res("TONA_TEST_STASH_RESERVE_GB", "0");
+    const EnvGuard g_ram("TONA_PROMPT_RAM_GB", "1");
+    const EnvGuard g_disk("TONA_PROMPT_CACHE", nullptr);
+    RecoveryBackend be(tona::test::lc::VOCAB, 8192);
+    Generator gen(model, be, nullptr, tok, chat);
+    const auto conversation = make_prompt(3000, 1);
+    gen.prefill(conversation);
+    gen.prefill(make_prompt(2500, 7));  // the summary prompt
+    EXPECT(gen.stashed() == 1);
+    gen.discard_running();  // Engine::finish of an idle job
+    EXPECT(gen.prefill(conversation).reused == conversation.size());
+    EXPECT(gen.stashed() == 1);
+}
+
 int main() {
     return tona::test::run("test_prompt_cache_recovery", [] {
         const tona::test::TempDir tmp("prompt-cache-recovery");
@@ -462,5 +481,6 @@ int main() {
         test_image_digest_parked(*model, tok, chat);
         test_image_digest_disk(tmp.path(), *model, tok, chat);
         test_hint_checkpoint(*model, tok, chat);
+        test_idle_job_leaves_no_stash(*model, tok, chat);
     });
 }

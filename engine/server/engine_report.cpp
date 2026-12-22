@@ -153,6 +153,12 @@ void Engine::finish(Act& a) {
             j.out_tokens / std::max(j.gen_s, 1e-9), tpp, (long long)sp, (long long)np,
             sp ? (double)st.sfx_tokens / sp : 0.0, j.cancel ? ", cancelled" : "", describe_thinking(j).c_str(),
             decode_diag(a).c_str());
+    // A Lookback summary has no later request that starts from its prompt: its state is dropped here and not stashed
+    // when the next request arrives, which would copy it out of the GPU and take RAM from the conversations in use
+    if (j.idle) {
+        gen_.backend().use_slot(st.slot);
+        gen_.discard_running();
+    }
     record(j, tpp);
     close(j);
     a.job.reset();
