@@ -19,7 +19,9 @@ A new standard starts at `report`; promoting it to `block` is one edit of standa
 """
 
 import json
+import lzma
 import re
+import struct
 from pathlib import Path
 
 from offer import offered_ids
@@ -32,6 +34,7 @@ KINDS = ("text", "documents", "speech", "embeddings")
 FEATURES = ("drafter", "vision")
 OFFER_TASK_KIND = {"coding": "text", "knowledge": "text", "documents": "documents", "transcription": "speech"}
 STATUS_DIR = "data/modeldb/status"
+AUTO = ("model-record", "licence", "catalog-pin", "mini-reference", "outside-reference")
 
 
 def load_standards(root: Path) -> dict | None:
@@ -63,12 +66,39 @@ def applies(std: dict, shared: dict) -> bool:
     return all(f in shared.get("features", []) for f in std.get("features", []))
 
 
+REPO = Path(__file__).resolve().parents[2]
+MINI = "data/mini-models"
+
+
+def mini_archs(fixture: str, root: Path = REPO) -> set[str]:
+    """GGUF architectures that have a mini model with values recorded in data/mini-models/expected/<fixture>."""
+    path = root / MINI / "expected" / fixture
+    if not path.is_file():
+        return set()
+    archs = set()
+    for mini_id in json.loads(path.read_text(encoding="utf-8")).get("models", {}):
+        header = root / MINI / f"{mini_id}.header.gguf.xz"
+        if header.is_file():
+            with lzma.open(header, "rb") as f:
+                head = f.read(256)
+            # the first key-value of a header is general.architecture: key length, key, type, value length, value
+            klen = struct.unpack_from("<Q", head, 24)[0]
+            vlen = struct.unpack_from("<Q", head, 24 + 8 + klen + 4)[0]
+            archs.add(head[24 + 8 + klen + 12 : 24 + 8 + klen + 12 + vlen].decode())
+    return archs
+
+
 def derive(auto: str, model_id: str, offer: dict, catalog: dict, records: dict[str, dict]) -> bool:
     """State of a derived standard: true is done."""
     card = offer.get("models", {}).get(model_id, {})
     record = records.get(card.get("modeldb", ""))
     if auto == "model-record":
         return record is not None
+    arch = (record or {}).get("architecture", {}).get("gguf_arch")
+    if auto == "mini-reference":
+        return arch in mini_archs("cpu.json")
+    if auto == "outside-reference":
+        return arch in mini_archs("llama.json")
     if auto == "licence":
         return bool(record and (record.get("license") or {}).get("verified") is True)
     entry = catalog.get(model_id)
@@ -179,7 +209,7 @@ def platform_problems(model_id: str, shared: dict, offer: dict) -> list[str]:
 
 
 def derived_states(model_id: str, offer: dict, catalog: dict, records: dict[str, dict]) -> dict[str, bool]:
-    return {a: derive(a, model_id, offer, catalog, records) for a in ("model-record", "licence", "catalog-pin")}
+    return {a: derive(a, model_id, offer, catalog, records) for a in AUTO}
 
 
 def check(root: Path, offer: dict, catalog: dict, records: dict[str, dict]) -> list[str]:

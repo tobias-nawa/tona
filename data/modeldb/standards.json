@@ -82,6 +82,22 @@
       ]
     },
     {
+      "id": "mini-reference",
+      "scope": "shared",
+      "level": "report",
+      "auto": "mini-reference",
+      "text": "A small test model of the architecture exists and the CPU reference runs it in the unit tests against recorded tokens and logits.",
+      "verify": "derived: the architecture has a mini model in data/mini-models/expected/cpu.json (python3 tools/mini_token_check.py)"
+    },
+    {
+      "id": "outside-reference",
+      "scope": "shared",
+      "level": "report",
+      "auto": "outside-reference",
+      "text": "The CPU reference matches an implementation outside this repository on the small test model within a tolerance derived from FP32 rounding.",
+      "verify": "derived: the architecture has values in data/mini-models/expected/llama.json (just llama-reference); an architecture the outside engine cannot load stays missing"
+    },
+    {
       "id": "chat-format",
       "scope": "shared",
       "level": "report",

@@ -21,6 +21,8 @@ Cell `n/m`: n points done or not useful of m that apply. The table of one model:
 | `licence` | shared | The licence text was read from the rights holder and allows everyday use. | derived: license.verified in the record (python3 tools/gates/offer.py) | block |
 | `catalog-pin` | shared | The files are pinned with revision and SHA-256 in toolchain/models.toml. | derived: the model id is an entry with pinned files (python3 tools/gates/modeldb_sync.py) | block |
 | `cpu-reference` | shared | An FP32 CPU reference of the architecture exists and a unit test checks it against values from the maker's reference implementation. | test: a test in engine/models/<arch>/tests/ that compares the reference with HF or llama.cpp values or a fixture of them (the MinerU parity test is the pattern); tests on random weights, hand-computed single operations and expected tokens that our own CPU run produced are regression tests, no proof; evidence is that test file | report |
+| `mini-reference` | shared | A small test model of the architecture exists and the CPU reference runs it in the unit tests against recorded tokens and logits. | derived: the architecture has a mini model in data/mini-models/expected/cpu.json (python3 tools/mini_token_check.py) | report |
+| `outside-reference` | shared | The CPU reference matches an implementation outside this repository on the small test model within a tolerance derived from FP32 rounding. | derived: the architecture has values in data/mini-models/expected/llama.json (just llama-reference); an architecture the outside engine cannot load stays missing | report |
 | `chat-format` | shared | The chat format and the parser for tool calls and reasoning have unit tests. | test: ctest -R chat; evidence is the test file | report |
 | `tokenizer` | shared | The tokenizer of the model gives the same ids as the model maker's tokenizer on a fixed text set. | test: engine/gguf/tests/tokenizer_vs_hf.py or tokenizer_vs_llamacpp.py with this model's vocabulary, the text set and the result kept as a test fixture or measurement file; the synthetic vocabulary test in engine/gguf/tests/test_tokenizer.cpp is no proof for one model; evidence is that file | report |
 | `tool-calls` | shared | The tool-call parser and forced tool choice of the chat format have unit tests. | test: ctest -R chat_families; evidence is the test file | report |
@@ -40,14 +42,14 @@ Cell `n/m`: n points done or not useful of m that apply. The table of one model:
 
 | Model | Shared | hip-linux | hip-windows | cuda-linux | cuda-windows | metal | cpu | Missing | Unproven | Unknown | In work |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|
-| `inkling-2-mini-iq3_s` | 6/8 | 2/9 | 1/9 | 1/9 | 0/9 | 1/9 | - | 15 | 12 | 11 | 4 |
-| `qwen4-35b-a3b` | 6/8 | 3/9 | 2/9 | 1/9 | 0/9 | 2/9 | - | 9 | 13 | 15 | 2 |
-| `coder-iq1_m` | 6/8 | 4/10 | 2/10 | 1/10 | 0/10 | - | - | 9 | 11 | 13 | 2 |
-| `ornith-1.5-35b-a3b` | 6/8 | 3/10 | 3/10 | 1/10 | 0/10 | 2/10 | - | 11 | 13 | 17 | 2 |
-| `bienenelfe-1.1-iq2_xs` | 6/8 | 3/8 | 2/8 | 1/8 | 0/8 | 0/8 | - | 10 | 12 | 14 | 0 |
-| `cohere-transcribe-2.0` | 3/5 | - | - | - | - | - | 1/4 | 0 | 1 | 4 | 0 |
-| `parakeet-ultra` | 3/5 | - | - | - | - | - | 1/4 | 0 | 0 | 5 | 0 |
-| `mineru-2.5-pro` | 4/5 | - | - | - | - | - | 0/4 | 0 | 0 | 5 | 0 |
-| `nemotron-bolt-74b-a9b-24gb` | 6/8 | 4/9 | 2/9 | 1/9 | 0/9 | 2/9 | - | 9 | 13 | 14 | 2 |
-| `ministral-3-14b` | 6/8 | 2/7 | 1/7 | 1/7 | 0/7 | 1/7 | - | 11 | 7 | 10 | 4 |
-| `nemotron-3-diarization` | 3/5 | - | - | - | - | - | 1/4 | 0 | 0 | 5 | 0 |
+| `inkling-2-mini-iq3_s` | 6/10 | 2/9 | 1/9 | 1/9 | 0/9 | 1/9 | - | 17 | 12 | 11 | 4 |
+| `qwen4-35b-a3b` | 7/10 | 3/9 | 2/9 | 1/9 | 0/9 | 2/9 | - | 10 | 13 | 15 | 2 |
+| `coder-iq1_m` | 6/10 | 4/10 | 2/10 | 1/10 | 0/10 | - | - | 11 | 11 | 13 | 2 |
+| `ornith-1.5-35b-a3b` | 7/10 | 3/10 | 3/10 | 1/10 | 0/10 | 2/10 | - | 12 | 13 | 17 | 2 |
+| `bienenelfe-1.1-iq2_xs` | 6/10 | 3/8 | 2/8 | 1/8 | 0/8 | 0/8 | - | 12 | 12 | 14 | 0 |
+| `cohere-transcribe-2.0` | 3/7 | - | - | - | - | - | 1/4 | 2 | 1 | 4 | 0 |
+| `parakeet-ultra` | 3/7 | - | - | - | - | - | 1/4 | 2 | 0 | 5 | 0 |
+| `mineru-2.5-pro` | 4/7 | - | - | - | - | - | 0/4 | 2 | 0 | 5 | 0 |
+| `nemotron-bolt-74b-a9b-24gb` | 7/10 | 4/9 | 2/9 | 1/9 | 0/9 | 2/9 | - | 10 | 13 | 14 | 2 |
+| `ministral-3-14b` | 6/10 | 2/7 | 1/7 | 1/7 | 0/7 | 1/7 | - | 13 | 7 | 10 | 4 |
+| `nemotron-3-diarization` | 3/7 | - | - | - | - | - | 1/4 | 2 | 0 | 5 | 0 |
