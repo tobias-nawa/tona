@@ -105,6 +105,9 @@ func writeTranscribeErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, engine.ErrAudioUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "audio_unavailable",
 			"Speech transcription is not ready yet. Install a speech model or start Tona first.")
+	case engine.IsUnsupportedAudio(err):
+		errors.As(err, &he)
+		writeError(w, http.StatusUnsupportedMediaType, engine.UnsupportedAudioCode, he.Message)
 	case errors.As(err, &he):
 		if he.Status >= 400 && he.Status < 500 {
 			writeError(w, he.Status, "transcribe_failed", he.Message)

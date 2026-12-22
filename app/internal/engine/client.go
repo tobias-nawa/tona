@@ -31,6 +31,8 @@ var ErrContextTooLong = errors.New("prompt exceeds model context limit")
 type HTTPError struct {
 	Status  int
 	Message string
+	// Code is the engine's error code (such as unsupported_audio_format); empty when the body had none.
+	Code string
 }
 
 func (e *HTTPError) Error() string {
@@ -433,14 +435,21 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 // errorMessage reads the message of an OpenAI or Anthropic error body, capped so a broken engine cannot flood the
 // app.
 func errorMessage(r io.Reader) string {
+	msg, _ := errorMessageCode(r)
+	return msg
+}
+
+// errorMessageCode returns the engine's error message and, when the body has one, its error code.
+func errorMessageCode(r io.Reader) (string, string) {
 	raw, _ := io.ReadAll(io.LimitReader(r, 16<<10))
 	var body struct {
 		Error struct {
 			Message string `json:"message"`
+			Code    string `json:"code"`
 		} `json:"error"`
 	}
 	if json.Unmarshal(raw, &body) == nil && body.Error.Message != "" {
-		return body.Error.Message
+		return body.Error.Message, body.Error.Code
 	}
-	return strings.TrimSpace(string(raw))
+	return strings.TrimSpace(string(raw)), ""
 }

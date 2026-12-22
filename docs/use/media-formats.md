@@ -10,7 +10,7 @@ What Tona reads without extra software, per platform. `-` means not supported on
 | AIFF, AIFC (PCM and float) | yes | yes | yes |
 | CAF (PCM, ALAC) | yes | yes | yes |
 | M4A and MP4 with ALAC (lossless) | yes | yes | yes |
-| M4A, MP4, AAC (`.aac`) with AAC | with the system `fdk-aac` library, or in the browser for uploads | yes (Media Foundation) | yes (AudioToolbox) |
+| M4A, MP4, AAC (`.aac`) with AAC | with the system `fdk-aac` library; in the app also through the browser | yes (Media Foundation) | yes (AudioToolbox) |
 | WebM with Opus | yes | yes | yes |
 | WebM or MKV with other codecs, MKV | - | - | - |
 
@@ -23,8 +23,15 @@ What Tona reads without extra software, per platform. `-` means not supported on
   directory), declares the few functions itself, checks the library version, and passes it single access units that
   Tona's own MP4 and ADTS readers cut out. Fedora installs `fdk-aac-free` with its audio system; on Debian and Ubuntu
   install `libfdk-aac2`. Without the library, AAC gets one sentence that names the package and the formats that work.
-- The AAC decoder library is the only code that sees untrusted AAC data outside Tona's own parsers. It runs in the
-  server process without an extra sandbox; see the security notes in the pull request text.
+- The decoder library runs in a forked child process of the server with no_new_privs, resource limits, and a seccomp
+  filter that allows only memory management, futex, read, write, and exit. It sends decoded frames through a pipe; the
+  server checks every record. A crash in the library ends the child, not the server. If the system cannot set this up,
+  AAC is refused with one sentence.
+- In `tona-app`, a recording the engine refuses (AAC without the library) is decoded by the browser instead: the page
+  reads it with WebCodecs in pieces (Chromium and Firefox) or `decodeAudioData` (the whole decoded file must fit, so
+  long files are refused with a sentence), shows progress, can be cancelled with the close button, and uploads a 16 kHz
+  mono WAV. This covers the transcript panel, dictation, and Documents uploads (the WAV becomes the next version of the
+  document). Folder jobs and schedules have no browser and use the system library.
 
 Why AAC is not built into the engine: an own or bundled AAC decoder would ship code that decodes AAC, and the AAC patent
 pool (Via LA) still lists AAC licenses; no licensor states that AAC-LC patents have expired. Using a library the user's
