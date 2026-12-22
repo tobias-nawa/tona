@@ -43,7 +43,7 @@
 
 A scratch probe (not in the repo) starts a spin kernel that stops itself after 100 device-clock ms (one block or a full grid, bounded far below the 2 s watchdog), waits until the kernel reports that it started, then submits a 2 MiB host-to-device copy of pinned memory (`hipHostMalloc`, mapped) on a second non-blocking stream and records when the copy is complete. Without a running kernel the HIP log shows the same copy submitted in 0.14 ms and the stream idle right after.
 
-- The device clock runs at half the rate that `hipDeviceAttributeWallClockRate` reports: a kernel that spins for 50, 100, 150 and 200 device-clock ms takes about 100, 200, 300 and 400 ms of wall time. `TONA_MEGA_YIELD_MS=100` is therefore a yield after about 200 ms on this card, one yield and not two as the 2026-12-16 file assumed. The 2 s watchdog is not at risk.
+- The completion of a kernel is seen late: a kernel that spins for 50, 100, 200, 400 and 500 device-clock ms is complete after about 105, 205, 410, 616 and 715 ms of wall time (the device clock itself is exact, 100005 kHz measured against the host clock, see below). So `TONA_MEGA_YIELD_MS=100` is a yield that the host sees after about 205 ms, one yield and not two as the 2026-12-16 file assumed.
 - In every variant the copy completes only when the kernel ends (about 165 to 180 ms after the submit, kernel end at about 180 to 200 ms), also with a kernel of one block that leaves 26 of 27 CUs idle.
 
 | Variant | Copy completes while the kernel runs? |
@@ -119,21 +119,25 @@ Keep the expert prefetch off on Windows HIP (the default of #1315). It cannot ov
 
 Linux code paths are unchanged apart from two counters in `prefetch_settle()` that are read only with `TONA_PREFETCH_STATS`.
 
-## Tick rate of wall_clock64 and the watchdog margin
+## Tick rate of wall_clock64: exact; run time limit of a kernel with a copy pending: between 500 and 550 ms
 
-Every time limit of the kernels is a count of `wall_clock64` ticks computed from `hipDeviceAttributeWallClockRate`. The probe spin of 100 reported ms took about 200 ms on the V710 (one run each of two probes), so the device clock may tick at half the reported rate there. Each limit then lasts twice as long in wall time:
+An earlier reading of the probe (a 100 ms spin complete after 200 ms) suggested that the device clock runs at half the reported rate, which would double every time limit counted in `wall_clock64` ticks. That was wrong. `platform/wall_clock_rate.cpp` measures the tick rate against the host's steady clock (three kernels of 20 reported ms, the host sees the start and end flags through mapped memory, median): reported 100000 kHz, measured 100005 and 100004 kHz in two runs. The ticks are exact; what is late is the signal that the kernel is complete. The measurement stays in the engine as a guard (it changes the rate only if it differs from the reported one by more than 5% and by less than a factor of 5, and logs that once); `TONA_WALL_CLOCK_LOG=1` prints the numbers.
 
-| Limit | Code | Reported | At half rate |
+Kernel run limit (probe, one block, `copy_probe 0 2 2048 <spin> 0 1`, nothing else on the GPU):
+
+| Spin (device ms) | Completion seen after (wall ms) | Tries | Result |
 |---|---|---|---|
-| Pass budget plus grace | `mega_kernel.h` `init_ctx`, `wait_clock.h` (`kDeadlineGraceMs`) | 1,500 + 300 ms | 3.0 + 0.6 s, after the 2 s reset of the driver |
-| Kernel timeout (`TONA_MEGA_TIMEOUT_MS`, default 1000) | `mega_launch.cpp` `scalars_for` | 1 s | 2 s |
-| Wait for the host (`HOST_WAIT_MS`), yield, 50 ms margin before the deadline | `mega_op_wait.h` | 1 s, 100 ms, 50 ms | 2 s, 200 ms, 100 ms |
-| Matvec chain timeout (`CHAIN_TIMEOUT_MS`) | `matvec.hip`, `matvec_barrier.h` | 100 ms | 200 ms |
-| Barrier gap histogram, `us_ticks`, eviction credit (Linux only) | `wait_clock.h`, `matvec_barrier.h` | exact | gaps and credit read at half |
-| Clock hold chunk | `clock_hold.cpp` | 250 ms | 500 ms, still under the limit |
-| Printed times (`mega_abort.cpp`, `mega_serve.cpp`, `mega_mtp.cpp`, profiler) | `1e3 / wall_khz_` | exact | half of the real time |
+| 200 | 410 | 3 | complete |
+| 400 | 616 | 3 | complete |
+| 450 | 666 | 2 | complete |
+| 500 | 715 | 2 | complete |
+| 550 | 2099 | 1 | killed after 2 s, device time 0 |
+| 600 | 2100, 2107, 11052 | 3 | killed after 2 s (third try 11 s) |
+| 800, 1000 | not run: the display driver was gone | | HIP error 100 after the resets |
 
-Speeds in tok/s are timed by the host and do not change. Fix: `platform/wall_clock_rate.cpp` runs a short kernel once per process (three runs of 20 reported ms, bounded to 400 ms of host time, median), compares its ticks with the host's steady clock, and uses the measured rate when it differs by more than 5% and lies within a factor of 5 of the reported one; it prints one line when it does. `choose_wall_khz` holds the rule and has a unit test (`wall_clock_rate`). Mega, the matvec chain and the clock hold use it.
+The completion is seen at the spin time plus about the same again up to 200 ms, then plus about 215 ms. In this probe a kernel that runs 550 ms or longer is not completed at all and the driver resets the GPU after the 2 s of the watchdog (system event: the display driver `amduw23g`, id 3081). After three resets the GPU device was in an error state (device manager code 22) and no process could open it (HIP error 100); `az vm restart` brought it back.
+
+Counter-evidence from the engine: the diagnostic build (`-DTONA_WAIT_DIAG=ON`) with `TONA_TEST_FREEZE_MS=1000 TONA_TEST_FREEZE_ALL=1` keeps the Mega kernel busy for 1,000 ms without a yield, with the default pass budget and with `TONA_MEGA_BUDGET_MS=150`. Neither run produced a driver event or a reset; both ended with `error: gpu::Mega: no message from router 21 at position 83, no step recorded` (exit 2). The probe killed the GPU with a second-stream copy pending behind the running kernel; the engine run had none pending. So the 500 ms is a limit of a kernel with other queued work of the process behind it, not shown for a lone kernel (not tested further to avoid another reset). The engine's pass budget (1,500 ms plus 300 ms grace), `HOST_WAIT_MS` (1,000 ms) and `TONA_MEGA_TIMEOUT_MS` (1,000 ms) are above 500 ms; only the host waits yield (every 100 ms). With the prefetch off (the Windows default) no copy is pending behind the Mega kernel on the compute queue, which is consistent with no reset in the whole session; the prefill copy stream was not tested with a long kernel.
 
 ## Plan for a Windows AMD session (V710, gfx1101)
 
