@@ -3,6 +3,7 @@
 #include "media/audio/aac_isolate.h"
 
 #include "media/audio/aac_proto.h"
+#include "media/audio/wav.h"
 
 #ifdef __linux__
 #include <dirent.h>
@@ -130,8 +131,9 @@ public:
                 status_ok = h.channels == 0;
                 return State::Finished;
             }
+            // The helper is untrusted once it has seen hostile audio: every number is checked here again.
             if (h.frames < 0 || h.frames > aac::kMaxRecordFrames || h.channels < 1 ||
-                h.channels > aac::kMaxRecordChannels) {
+                h.channels > aac::kMaxRecordChannels || h.rate < kMinSampleRate || h.rate > kMaxSampleRate) {
                 return State::Damaged;
             }
             const size_t bytes = static_cast<size_t>(h.frames) * static_cast<size_t>(h.channels) * sizeof(int16_t);
@@ -147,6 +149,8 @@ private:
     const Emit& emit_;
     std::string buf_;
 };
+
+constexpr int kExitGraceMs = 2000;  // time a helper gets to exit after its closing record
 
 struct Pump {
     int fd;
@@ -243,6 +247,25 @@ Outcome with_exit_status(Outcome out, int status) {
     return out;
 }
 
+// Waits for the helper to end. After a clean closing record it gets a short grace time; a helper that is still there
+// after that (or that ended the exchange badly) is killed. Returns false when it had to be killed after a good record.
+bool reap(pid_t pid, bool graceful, int& status) {
+    bool clean = true;
+    if (graceful) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(kExitGraceMs);
+        pid_t r = 0;
+        while ((r = ::waitpid(pid, &status, WNOHANG)) == 0 && std::chrono::steady_clock::now() < until) {
+            ::usleep(1000);
+        }
+        if (r == pid) return true;
+        clean = false;
+    }
+    ::kill(pid, SIGKILL);
+    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    return clean;
+}
+
 Outcome run(const Job& job, const Emit& on_frame, const Limits& limits) {
     if (!usable_helper(job.helper)) return Outcome::Unavailable;
     int sv[2];
@@ -255,10 +278,8 @@ Outcome run(const Job& job, const Emit& on_frame, const Limits& limits) {
     }
     const Outcome out = exchange(sv[0], job, on_frame, limits);
     ::close(sv[0]);
-    if (out != Outcome::Ok) ::kill(pid, SIGKILL);
     int status = 0;
-    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-    }
+    if (!reap(pid, out == Outcome::Ok, status)) return Outcome::Damaged;
     return with_exit_status(out, status);
 }
 

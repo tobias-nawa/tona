@@ -18,7 +18,8 @@ bool apply_process_limits(const SandboxLimits& limits);
 // Installs the seccomp filter. After this call the process can no longer open files or sockets.
 bool install_syscall_filter();
 
-// Entry point of the helper mode; argv as passed to main.
-int aac_helper_main(int argc, char** argv);
+// Entry point of the helper mode; argv as passed to main. `--lib-dir` and `--any-owner` weaken the library checks and
+// are accepted only when `test_options` is set, which only the test helper program does.
+int aac_helper_main(int argc, char** argv, bool test_options = false);
 
 }  // namespace tona::audio::aac

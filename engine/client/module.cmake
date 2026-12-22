@@ -87,8 +87,8 @@ tona_unit_test(tona_main SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_tona_main.
 add_dependencies(test_tona_main tona)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The AAC tests start `tona --tona-aac-helper` from their own folder.
-    add_dependencies(test_audio_containers tona)
-    add_dependencies(test_audio_aac_isolation tona)
+    add_dependencies(test_audio_containers tona tona_aac_test_helper)
+    add_dependencies(test_audio_aac_isolation tona tona_aac_test_helper)
 endif()
 tona_unit_test(tona_main_help SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_tona_main_help.cpp LIBS tona_client ARGS
     $<TARGET_FILE:tona>)

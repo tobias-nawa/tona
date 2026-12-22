@@ -5,12 +5,16 @@
 // sandbox functions and the real spawn code run against hostile child behavior.
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <linux/futex.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -106,6 +110,19 @@ int speaking_child(const std::string& mode) {
         send_end(0);
         return 0;
     }
+    if (mode.starts_with("rate")) {  // a block with a hostile sample rate, then a clean end
+        const int rates[] = {0, -1, 1, 2147483647};
+        const aac::FrameHeader h{4, 2, rates[mode[4] - '0']};
+        (void)!::write(1, &h, sizeof h);
+        (void)!::write(1, pcm, sizeof pcm);
+        send_end(0);
+        return 0;
+    }
+    if (mode == "linger") {  // a clean closing record, then it never exits (sleeping does not use CPU time)
+        send_end(0);
+        const int word = 0;
+        for (;;) ::syscall(SYS_futex, &word, FUTEX_WAIT, 0, nullptr, nullptr, 0);
+    }
     if (mode == "big") {
         (void)!::write(1, &too_big, sizeof too_big);
         return 0;
@@ -122,6 +139,16 @@ int test_child(const std::string& mode, const std::string& arg) {
         return 0;
     }
     if (!aac::apply_process_limits({}) || !aac::install_syscall_filter()) return aac::kExitCannotIsolate;
+    if (mode == "mmapx" || mode == "mprotectx" || mode == "mmaprw") {
+        const long len = 4096;
+        void* m = reinterpret_cast<void*>(
+            ::syscall(SYS_mmap, nullptr, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+        if (mode == "mmapx")
+            ::syscall(SYS_mmap, nullptr, len, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (mode == "mprotectx") ::syscall(SYS_mprotect, m, len, PROT_READ | PROT_EXEC);
+        send_end(0);  // only reached when the filter let the call through
+        return 0;
+    }
     const bool hostile = mode == "open" || mode == "socket" || mode == "abort" || mode == "loop";
     return hostile ? hostile_child(mode) : speaking_child(mode);
 }
@@ -164,11 +191,48 @@ void test_what_the_child_may_do() {
     EXPECT(run_child("loop", sink, "", quick) == iso::Outcome::Damaged);
     EXPECT(run_child("stream", [](const int16_t*, int, int, int) { return false; }) == iso::Outcome::Stopped);
     EXPECT(run_child("big", sink) == iso::Outcome::Damaged);
+    // The server does not trust the helper's numbers: a hostile sample rate never reaches the sink.
+    int calls = 0;
+    for (const char* mode : {"rate0", "rate1", "rate2", "rate3"}) {
+        const auto out = run_child(mode, [&](const int16_t*, int, int, int) {
+            calls++;
+            return true;
+        });
+        EXPECT(out == iso::Outcome::Damaged);
+    }
+    EXPECT(calls == 0);
+    // A helper that sends its closing record and then hangs is killed after a short grace time.
+    const auto t0 = std::chrono::steady_clock::now();
+    EXPECT(run_child("linger", sink) == iso::Outcome::Damaged);
+    EXPECT(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(20));
+    // After the library is loaded, no code may be mapped or made executable.
+    EXPECT(run_child("mmaprw", sink) == iso::Outcome::Ok);
+    EXPECT(run_child("mmapx", sink) == iso::Outcome::Damaged);
+    EXPECT(run_child("mprotectx", sink) == iso::Outcome::Damaged);
     // A helper that does not exist: fail closed.
     iso::Job none;
     none.helper = "/nonexistent/tona";
     none.next_unit = [](std::string&) { return false; };
     EXPECT(iso::run(none, sink) == iso::Outcome::Unavailable);
+}
+
+// "Available" needs a positive answer from a helper that really loaded the library and isolated itself.
+void test_probe_needs_a_positive_answer() {
+    AacLoadOptions broken{{}, true, true, {}};
+    for (const char* prog : {"/bin/true", "/bin/false"}) {
+        broken.helper = prog;
+        EXPECT(!aac_system_available(broken));
+    }
+}
+
+// The shipped helper takes no test options: a library folder or an owner check cannot be chosen from outside.
+void test_shipped_helper_refuses_test_options() {
+    iso::Job job;
+    job.helper = std::filesystem::path(self_path()).parent_path() / "tona";
+    job.args = {aac::kHelperArg, "--any-owner", "--lib-dir", "/nonexistent"};
+    job.asc = "xx";
+    job.next_unit = [](std::string&) { return false; };
+    EXPECT(iso::run(job, [](const int16_t*, int, int, int) { return true; }) == iso::Outcome::Damaged);
 }
 
 // The helper is a fresh process image: a secret in the server's memory is not in the helper's.
@@ -219,6 +283,8 @@ int main(int argc, char** argv) {
     return tona::test::run("test_aac_isolation", [&] {
         test_what_the_child_may_do();
         test_child_cannot_see_parent_memory();
+        test_probe_needs_a_positive_answer();
+        test_shipped_helper_refuses_test_options();
         if (!dir.empty()) test_busy_server(dir);
     });
 }

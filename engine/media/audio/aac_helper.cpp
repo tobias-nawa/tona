@@ -13,6 +13,7 @@
 #include <linux/audit.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
@@ -41,10 +42,8 @@ const std::vector<int>& allowed_syscalls() {
         SYS_read,
         SYS_write,
         SYS_close,
-        SYS_mmap,
         SYS_munmap,
         SYS_mremap,
-        SYS_mprotect,
         SYS_brk,
         SYS_madvise,
         SYS_futex,
@@ -98,14 +97,14 @@ struct Options {
     std::vector<std::string> dirs;
 };
 
-bool parse_args(int argc, char** argv, Options& o) {
+bool parse_args(int argc, char** argv, bool test_options, Options& o) {
     for (int i = 2; i < argc; i++) {
         const std::string a = argv[i];
         if (a == "--probe") {
             o.probe = true;
-        } else if (a == "--any-owner") {
+        } else if (test_options && a == "--any-owner") {
             o.require_root = false;
-        } else if (a == "--lib-dir" && i + 1 < argc) {
+        } else if (test_options && a == "--lib-dir" && i + 1 < argc) {
             o.dirs.emplace_back(argv[++i]);
         } else {
             return false;
@@ -155,6 +154,16 @@ bool install_syscall_filter() {
     f.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, kAudit, 1, 0));
     f.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS));
     f.push_back(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, nr)));
+    // The library is loaded before the filter: nothing may map or make memory executable afterward. Argument 2 of
+    // mmap and mprotect is the protection; its low 32 bits are the C int.
+    for (const int nr : {SYS_mmap, SYS_mprotect}) {
+        f.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, static_cast<uint32_t>(nr), 0, 4));
+        f.push_back(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, args) + 2 * sizeof(uint64_t)));
+        f.push_back(BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, PROT_EXEC, 1, 0));
+        f.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
+        f.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS));
+        f.push_back(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, nr)));
+    }
     for (const int nr : allowed_syscalls()) {
         f.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, static_cast<uint32_t>(nr), 0, 1));
         f.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
@@ -164,15 +173,18 @@ bool install_syscall_filter() {
     return prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog) == 0;
 }
 
-int aac_helper_main(int argc, char** argv) {
+int aac_helper_main(int argc, char** argv, bool test_options) {
     Options opt;
-    if (!parse_args(argc, argv, opt)) return kExitBadInput;
+    if (!parse_args(argc, argv, test_options, opt)) return kExitBadInput;
     // Order matters: limits first, the library is opened while files are still reachable, the filter comes last.
     if (!apply_process_limits({})) return kExitCannotIsolate;
     Api api;
     if (!open_library(opt.dirs, opt.require_root, api)) return kExitLibraryMissing;
     if (!install_syscall_filter()) return kExitCannotIsolate;
-    if (opt.probe) return kExitOk;
+    if (opt.probe) {  // a positive answer: the library is loaded and the filter is on
+        const FrameHeader end{0, 0, 0};
+        return write_all(&end, sizeof end) ? kExitOk : kExitBadInput;
+    }
     std::string asc;
     if (!read_asc(asc)) return kExitBadInput;
     const Loop r = run_decoder(api, asc, next_unit, emit_block);
@@ -184,7 +196,7 @@ int aac_helper_main(int argc, char** argv) {
 
 bool apply_process_limits(const SandboxLimits&) { return false; }
 bool install_syscall_filter() { return false; }
-int aac_helper_main(int, char**) { return kExitCannotIsolate; }
+int aac_helper_main(int, char**, bool) { return kExitCannotIsolate; }
 
 #endif
 

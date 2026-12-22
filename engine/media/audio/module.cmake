@@ -63,6 +63,9 @@ tona_unit_test(audio_wav SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_wav.
 tona_unit_test(audio_containers SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_audio_containers.cpp LIBS tona_audio
                ARGS ${PROJECT_SOURCE_DIR}/testing/fuzz/seeds/audio)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # The AAC helper with the test-only options (the shipped `tona` refuses them).
+    add_executable(tona_aac_test_helper ${CMAKE_CURRENT_LIST_DIR}/tests/aac_test_helper.cpp)
+    target_link_libraries(tona_aac_test_helper PRIVATE tona_aac_helper)
     tona_unit_test(audio_aac_isolation SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_aac_isolation.cpp LIBS tona_audio
                    ARGS ${PROJECT_SOURCE_DIR}/testing/fuzz/seeds/audio)
 endif()

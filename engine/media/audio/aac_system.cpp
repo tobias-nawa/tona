@@ -163,7 +163,7 @@ bool aac_system_available(const AacLoadOptions& opts) {
     job.asc = std::string("\x12\x10", 2);
     job.next_unit = [](std::string&) { return false; };
     const auto out = isolate::run(job, [](const int16_t*, int, int, int) { return true; });
-    return out != isolate::Outcome::LibraryMissing && out != isolate::Outcome::Unavailable;
+    return out == isolate::Outcome::Ok;  // anything else, including a helper that died, is not available
 }
 
 std::string asc_from_adts(const unsigned char* h) {

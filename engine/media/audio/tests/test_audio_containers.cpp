@@ -199,13 +199,20 @@ void check_aac_result(const AudioResult<std::vector<float>>& r, const std::vecto
     EXPECT(std::fabs(rms_mid(r.value) / rms_mid(reference) - 1.0) < 0.15);
 }
 
+// The helper that accepts the test-only options; it sits next to the test program.
+std::string test_helper() {
+    std::error_code ec;
+    const auto self = std::filesystem::read_symlink("/proc/self/exe", ec);  // Linux only; elsewhere unused
+    return ec ? std::string() : (self.parent_path() / "tona_aac_test_helper").string();
+}
+
 void test_aac_system_library(const std::filesystem::path& dir) {
     const std::string m4a = read_file(dir, "sine_440hz.m4a");
     const std::string adts = read_file(dir, "sine_aac.aac");
     const auto reference = decode_audio_to_pcm16k(read_file(dir, "sine_440hz.wav"), "a.wav");
     EXPECT(reference.ok());
     // Library missing: one plain sentence, no crash, nothing named that Tona does not use.
-    const AacLoadOptions none{{"/nonexistent"}, true, true, {}};
+    const AacLoadOptions none{{"/nonexistent"}, true, true, test_helper()};
     for (const auto& r :
          {decode_aac_mp4(m4a, kMaxDecodedSamples, none), decode_aac_adts(adts, kMaxDecodedSamples, none)}) {
         EXPECT(!r.ok() && r.error.kind == AudioErrorKind::UnsupportedFormat);
@@ -218,8 +225,8 @@ void test_aac_system_library(const std::filesystem::path& dir) {
     std::error_code ec;
     std::filesystem::copy_file("/lib64/libm.so.6", tmp.path() / "libfdk-aac.so.2", ec);
     if (!ec) {
-        EXPECT(!aac_system_available({{tmp.path().string()}, false, true, {}}));
-        EXPECT(!aac_system_available({{tmp.path().string()}, true, true, {}}));
+        EXPECT(!aac_system_available({{tmp.path().string()}, false, true, test_helper()}));
+        EXPECT(!aac_system_available({{tmp.path().string()}, true, true, test_helper()}));
     }
     // Version rules: only the AAC decoder module, 3.0 to 3.2, with a version string that matches the number.
     EXPECT(aac_version_accepted({3, 0x03020000, "3.2.0"}) && aac_version_accepted({3, 0x03000000, "3.0.0"}));
