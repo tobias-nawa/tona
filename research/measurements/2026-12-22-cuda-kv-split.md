@@ -41,8 +41,8 @@ With `auto` (default) a cache that fits whole is not split; the format applies t
 Default format is int8 for the three models if every rule below holds; a model that fails R1 or R2 keeps F16 by its own
 default in its backend (`kv_options_from_env(dev, false)`), the others stay int8.
 
-- **R1 quality** (`tona-width-nll`, A = F16 cache, B = int8 cache, 10,000 teacher-forced tokens each of code, English and
-  German, `scripts/nll-compare.py`, rule of `docs/backends/README.md#checks` item 2 on the mean of -log p of B minus A, per
+- **R1 quality** (`tona-prefill-ab`, A = F16 cache, B = int8 cache: a prefill of 16,384 tokens in one call, then 10,000 teacher-forced
+  tokens one at a time, on code and English; 3,000 and 5,000 on the German set, `scripts/nll-compare.py`, rule of `docs/backends/README.md#checks` item 2 on the mean of -log p of B minus A, per
   text): upper end of the 95% interval below 0.01 nats passes; mean below 0.01 with the upper end above is undecided, then
   `scripts/bench-effort.py medium` once on both formats and the model passes if the score is within the 1 to 2 of 46 that
   the reference varies; a mean at or above 0.01 fails. All three texts must pass. KL and top-1 are reported. The German set is
@@ -94,7 +94,7 @@ Order, what could stop the release first (correctness, then context, then qualit
 | Kernels | split (Ornith, Bolt, Coder), int8, state, Inkling, Ministral | 13 | 0 |
 | Mini models | `tools/backend_mini_check.py --backend cuda`: all minis, the two tie models, Bienenelfe | 10 | 1 |
 | Setup | `tona setup --dry-run --json` | 1 | 0 |
-| Ministral, Inkling | download (20 each), CPU reference (10), two plans (5 each), setup against the engine log (1), quality gate (25) | 130 | 21 |
+| Ministral, Inkling | download (20 each), CPU reference (10), disconnect step (8, Inkling), two plans (5 each), setup against the engine log (1), quality gate (25) | 130 | 21 |
 | Ornith, Bolt | the same | 130 | 45 |
 | Coder | the same, plus the drafter | 75 | 59 |
 | Golden identity | whole record, split at 2K and 16K cells | 48 | 1 |
@@ -103,6 +103,12 @@ Order, what could stop the release first (correctness, then context, then qualit
 About 9 hours and 150 GB for the whole list on a card of 16 GB; the session needs about 64 GB of host RAM for the Coder.
 `quick` stops after the setup step (about 1 hour, 15 GB). The comparison of setup and engine checks the backend name, the
 VRAM budget of the setup against the VRAM the engine uses, and that the engine plans at least the context the setup offers.
+
+Disconnect step (`tools/kv_session_probe.py abort`, Inkling, Ornith and Coder; `KVRENT_ABORT_MODELS` changes the list): a client
+sends a streamed request with a prompt of about 60,000 tokens (counted by `/v1/messages/count_tokens`) and closes the connection
+5 s later; the result is the seconds until the server answers the next short request, next to the same request on an idle
+server. Expectation: the server drops the prompt at the disconnect, so the next answer comes within one prefill chunk of the
+disconnect; a value near the full prefill time means the server keeps working for the client that left.
 
 Cards and host: one 16 GB card of Ada or Blackwell class (`sm_89` or `sm_120`) is the case that matters; a 24 GB card is
 needed only for always against auto. At least 64 GB of host RAM for `full`. Expected run time (estimate, not measured): see the session table. Windows (WDDM) limits of mapped pinned memory are not covered: run `quick` there.

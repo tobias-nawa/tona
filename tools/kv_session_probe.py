@@ -6,6 +6,7 @@
   probe    start tona-server on a model with a wanted context, wait until it is ready, record what the engine planned
            (context, KV format, bytes, where, cells in VRAM, resident size) as JSON, stop the server
   compare  `tona setup --dry-run --json` against those probe files: the card, the budget and the context agree
+  abort    a client disconnects 5 s into a prompt of about 60,000 tokens; seconds until the next request is answered
   summary  steps.tsv of the session as one table (planned and measured minutes, disk, result) and the last 30 log
            lines of every failed step
 
@@ -13,6 +14,7 @@ Standard library only. The server runs on a free port other than 8662, 8667, 866
 """
 
 import argparse
+import http.client
 import json
 import os
 import re
@@ -120,6 +122,78 @@ def cmd_probe(a: argparse.Namespace) -> int:
     return 1 if "error" in result or "context" not in result else 0
 
 
+def post_json(port: int, path: str, body: dict, timeout: float = 900) -> tuple[int, dict]:
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    conn.request("POST", path, json.dumps(body), {"Content-Type": "application/json"})
+    r = conn.getresponse()
+    data = r.read()
+    conn.close()
+    return r.status, json.loads(data) if data else {}
+
+
+def prompt_of_tokens(port: int, corpus: Path, want: int) -> tuple[str, int]:
+    """Text from the corpus that the server counts as about `want` tokens (count_tokens, two rounds of scaling)."""
+    raw = corpus.read_text(errors="replace")
+    chars = want * 3
+    for _ in range(3):
+        text = raw[:chars]
+        body = {"model": "m", "messages": [{"role": "user", "content": text}]}
+        _, r = post_json(port, "/v1/messages/count_tokens", body)
+        n = int(r["input_tokens"])
+        if abs(n - want) <= want // 30:
+            break
+        chars = int(chars * want / n)
+    return text, n
+
+
+def start_server(a: argparse.Namespace, log: Path) -> subprocess.Popen:
+    env = dict(os.environ, TONA_DETERMINISTIC="1")
+    for item in a.env:
+        key, _, value = item.partition("=")
+        env[key] = value
+    with open(log, "w") as lf:
+        cmd = [a.server, a.model, "--port", str(a.port), "--ctx", str(a.ctx)]
+        return subprocess.Popen(cmd, env=env, stdout=lf, stderr=subprocess.STDOUT)
+
+
+def small_request(port: int) -> float:
+    t0 = time.time()
+    body = {"model": "m", "messages": [{"role": "user", "content": "Say OK."}], "max_tokens": 4}
+    status, _ = post_json(port, "/v1/chat/completions", body)
+    if status != 200:
+        raise RuntimeError(f"the next request answered {status}")
+    return time.time() - t0
+
+
+def cmd_abort(a: argparse.Namespace) -> int:
+    if a.port in FORBIDDEN_PORTS:
+        print(f"port {a.port} belongs to a running service", file=sys.stderr)
+        return 2
+    proc = start_server(a, Path(a.out).with_suffix(".log"))
+    result: dict = {"tag": a.tag, "model": a.name, "disconnect_after_s": a.after}
+    try:
+        if error := wait_ready(proc, f"http://127.0.0.1:{a.port}", a.timeout):
+            result["error"] = error
+        else:
+            text, n = prompt_of_tokens(a.port, Path(a.corpus), a.tokens)
+            result["prompt_tokens"] = n
+            result["steady_request_s"] = round(small_request(a.port), 2)
+            conn = http.client.HTTPConnection("127.0.0.1", a.port, timeout=60)
+            body = {"model": "m", "stream": True, "max_tokens": 16, "messages": [{"role": "user", "content": text}]}
+            conn.request("POST", "/v1/chat/completions", json.dumps(body), {"Content-Type": "application/json"})
+            time.sleep(a.after)
+            conn.sock.close()  # the client is gone while the prompt is still being processed
+            result["next_request_s"] = round(small_request(a.port), 2)
+            result["steady_request_s_after"] = round(small_request(a.port), 2)
+    except (OSError, RuntimeError, KeyError, ValueError) as e:
+        result["error"] = f"{type(e).__name__}: {e}"
+    finally:
+        stop(proc)
+    Path(a.out).write_text(json.dumps(result, indent=1) + "\n")
+    print(json.dumps(result))
+    return 1 if "error" in result else 0
+
+
 def setup_models(setup: dict) -> dict:
     """model id -> context_tokens of the settings that tona setup would start it with"""
     out = {}
@@ -202,6 +276,16 @@ def main() -> int:
     p.add_argument("--env", action="append", default=[], help="NAME=VALUE for the server")
     p.add_argument("--out", required=True, help="result JSON; the server log is written next to it")
     p.set_defaults(fn=cmd_probe)
+    b = sub.add_parser("abort")
+    for arg in ("--server", "--model", "--name", "--tag", "--out", "--corpus"):
+        b.add_argument(arg, required=True)
+    b.add_argument("--ctx", type=int, default=98304)
+    b.add_argument("--tokens", type=int, default=60000)
+    b.add_argument("--after", type=float, default=5.0, help="seconds into the prompt when the client disconnects")
+    b.add_argument("--port", type=int, default=8671)
+    b.add_argument("--timeout", type=int, default=1800)
+    b.add_argument("--env", action="append", default=[])
+    b.set_defaults(fn=cmd_abort)
     c = sub.add_parser("compare")
     c.add_argument("--setup", required=True)
     c.add_argument("probes", nargs="+")

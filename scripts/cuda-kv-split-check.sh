@@ -20,7 +20,7 @@
 # quality/ (reports and dumps), setup.json. Copy the folder back with `tar -C work -czf rental-kv.tgz rental-kv`.
 # Settings (all optional): KVRENT_OUT, KVRENT_BUILD (default work/build/cuda), KVRENT_ARCHS (default 89;120),
 # KVRENT_MODELS (default "ministral inkling ornith bolt coder"; name=PATH uses a file instead of a download),
-# KVRENT_PORT (default 8671).
+# KVRENT_PORT (default 8671), KVRENT_ABORT_MODELS (default "inkling ornith coder": the models of the disconnect step).
 # Needs: an NVIDIA card with sm_89 or sm_120 (16 GB is the case that matters), CUDA 13.5 toolkit (the version of
 # scripts/ci-linux-cuda-toolchain.sh), 64 GB host RAM, 150 GB disk and the internet for full. The GPU lock is held for the
 # whole run. Do not use the machine otherwise while it runs (speed steps).
@@ -145,8 +145,8 @@ tests=(test_cuda_kv_plan test_cuda_plan test_cuda_kv_split test_cuda_kv_split_q4
     test_cuda_ik_attn test_cuda_ik_tile test_cuda_ministral3_kv8 test_inkling_cuda_plan test_inkling_cuda_kv_plan
     test_inkling_plan_matrix test_kv_int8 test_kv_place_core)
 NEEDS="configure" step build_tests 30 10 "build the plan and kernel tests" cmake --build "$build" --target "${tests[@]}"
-NEEDS="configure" step build_tools 15 5 "build tona-server, tona-check, tona-width-nll, tona" \
-    cmake --build "$build" --target tona-server tona-check tona-width-nll tona
+NEEDS="configure" step build_tools 15 5 "build tona-server, tona-check, tona-tokenize, tona-prefill-ab, tona" \
+    cmake --build "$build" --target tona-server tona-check tona-tokenize tona-prefill-ab tona
 
 for t in test_cuda_kv_plan test_cuda_plan test_inkling_cuda_plan test_inkling_cuda_kv_plan test_inkling_plan_matrix \
     test_kv_int8 test_kv_place_core; do
@@ -224,15 +224,24 @@ plan_probe() { # plan_probe <model> <format>: what the engine plans for 262,144 
 }
 
 # shellcheck disable=SC2329
-quality_gate() { # quality_gate <model>: F16 cache (A) against int8 (B), every token teacher-forced, three texts
-    local m=$1 d=$out/quality ok=0
+quality_gate() { # quality_gate <model>: F16 cache (A) against int8 (B) on three texts, prefill then teacher-forced tail
+    local m=$1 d=$out/quality ok=0 t p n
     for t in code english german; do
-        env "${kvvar[$m]}=f16" TONA_DETERMINISTIC=1 "$build/tona-width-nll" "${path[$m]}" --env "${kvvar[$m]}=int8" \
-            --same-width -w 4 -n 10000 --ctx 10240 --seq "$d/$m-$t.seq" "$d/$t.txt" >"$d/$m-$t.dump" || ok=1
-        rm -f "$d/$m-$t.seq"
+        # the German set (the handbook pages, about 9,000 tokens) is shorter than the others
+        if [[ $t == german ]]; then p=3000 n=5000; else p=16384 n=10000; fi
+        "$build/tona-tokenize" "${path[$m]}" "$d/$t.txt" >"$d/$m-$t.ids" || { ok=1; continue; }
+        env TONA_DETERMINISTIC=1 "$build/tona-prefill-ab" "${path[$m]}" --env-a "${kvvar[$m]}=f16" \
+            --env-b "${kvvar[$m]}=int8" -p "$p" -n "$n" --ctx $((p + n + 2048)) "$d/$m-$t.ids" >"$d/$m-$t.dump" || ok=1
+        rm -f "$d/$m-$t.ids"
         python3 scripts/nll-compare.py "$d/$m-$t.dump" | tee "$d/$m-$t.report" || ok=1
     done
     return "$ok"
+}
+
+# shellcheck disable=SC2329
+abort_probe() { # a client leaves 5 s into a prompt of 60,000 tokens: seconds until the server answers the next request
+    python3 "$probe" abort --server "$build/tona-server" --model "${path[$1]}" --name "$1" --tag "$1-abort" \
+        --port "$port" --corpus bench/corpus/python-stdlib-3.14.txt --out "$out/probe/$1-abort.json"
 }
 
 # shellcheck disable=SC2329
@@ -249,7 +258,7 @@ make_room() {
     (($(free_gb) >= $1 + 25))
 }
 # shellcheck disable=SC2329
-setup_compare() { python3 "$probe" compare --setup "$out/setup.json" "$out/probe/$1"-*.json; }
+setup_compare() { python3 "$probe" compare --setup "$out/setup.json" "$out/probe/$1"-int8.json "$out/probe/$1"-f16.json; }
 
 # Order by what could stop the release: correctness (the CPU reference), then the planned context, then quality; one
 # model after the other, so the table answers for Ministral and Inkling first. A model that fails goes on to the next.
@@ -279,6 +288,10 @@ for entry in ${KVRENT_MODELS:-ministral inkling ornith bolt coder}; do
     NEEDS="build_tools" step "plan_$m-f16" 5 0 "$m: planned context, F16 rows" plan_probe "$m" f16
     NEEDS="setup_dry_run plan_$m-int8 plan_$m-f16" step "setup_compare_$m" 1 0 "$m: setup plan against the engine log" \
         setup_compare "$m"
+    if [[ " ${KVRENT_ABORT_MODELS:-inkling ornith coder} " == *" $m "* ]]; then
+        NEEDS="build_tools dl_$m" step "abort_$m" 8 0 "$m: client leaves 5 s into a 60K prompt, seconds to the next answer" \
+            abort_probe "$m"
+    fi
     NEEDS="build_tools texts" step "nll_$m" 25 1 "$m: int8 quality gate (code, English, German)" quality_gate "$m"
     finished[$m]=1
 done
