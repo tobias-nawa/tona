@@ -3,7 +3,7 @@
 # Backend-neutral runtime (core/): the registry (tona_backend), suffix speculation (tona_spec) and the tests of the
 # memory, expert and speculation logic
 # Backend selection (core/registry.h): every program that creates a backend links this and registers its backends
-add_library(tona_backend ${CMAKE_CURRENT_LIST_DIR}/registry.cpp ${CMAKE_CURRENT_LIST_DIR}/memory/vram_reserve.cpp)
+add_library(tona_backend ${CMAKE_CURRENT_LIST_DIR}/registry.cpp ${CMAKE_CURRENT_LIST_DIR}/option_probs.cpp ${CMAKE_CURRENT_LIST_DIR}/memory/vram_reserve.cpp)
 target_include_directories(tona_backend PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(tona_backend PUBLIC tona_model)
 tona_unit_test(backend_registry SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_backend_registry.cpp
@@ -46,3 +46,4 @@ tona_unit_test(ram_governor SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_ram_gov
 set_tests_properties(env_budget_unlimited PROPERTIES LABELS unit)
 tona_unit_test(route_policy SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_route_policy.cpp ARGS
     ${PROJECT_SOURCE_DIR}/testing/data/route_ref.txt)
+tona_unit_test(option_probs SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_option_probs.cpp)

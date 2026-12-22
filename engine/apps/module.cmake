@@ -35,6 +35,9 @@ if(NOT APPLE OR TONA_BACKEND_METAL)
     target_link_libraries(tona-check PRIVATE tona_cpu tona_backend tona_backends)
     add_executable(tona-gen ${CMAKE_CURRENT_LIST_DIR}/tona_gen.cpp)
     target_link_libraries(tona-gen PRIVATE tona_cpu tona_backends)
+    # Judgments by option probabilities over a prompt template (#1642): one forward pass per line
+    add_executable(tona-option-probs ${CMAKE_CURRENT_LIST_DIR}/tona_option_probs.cpp)
+    target_link_libraries(tona-option-probs PRIVATE tona_cpu tona_backend tona_backends)
 endif()
 
 if(TARGET tona_gpu)
