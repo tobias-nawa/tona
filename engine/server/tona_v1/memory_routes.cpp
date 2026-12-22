@@ -75,10 +75,14 @@ json entry_json(const context::MemoryEntry& e) {
             {"replaced", e.replaced}};
 }
 
-json project_json(const context::MemoryProject& p, bool enabled) {
+// Project memory works through Lookback: with Lookback off nothing is read or written, and the answer says so
+bool lookback_on(const Call& c) { return c.ctx.context && c.ctx.context->enabled(); }
+
+json project_json(const Call& c, const context::MemoryProject& p, bool enabled) {
     json entries = json::array();
     for (const auto& e : p.entries) entries.push_back(entry_json(e));
-    return {{"key", p.key}, {"name", p.name}, {"path", p.path}, {"enabled", enabled}, {"entries", entries}};
+    return {{"key", p.key},       {"name", p.name},     {"path", p.path},
+            {"enabled", enabled}, {"entries", entries}, {"lookback_enabled", lookback_on(c)}};
 }
 
 int status_of(context::StoreResult r) {
@@ -109,7 +113,7 @@ void answer_project(const Call& c, const std::string& key, context::StoreResult 
     if (r != context::StoreResult::Ok) return refuse(c.res, r);
     const auto p = c.memory->store().get(c.tenant, key);
     if (!p) return fail(c.res, 404, "not_found");
-    reply(c.res, 200, project_json(*p, p->enabled));
+    reply(c.res, 200, project_json(c, *p, p->enabled));
 }
 
 // 204 with no body
@@ -131,7 +135,10 @@ void list_projects(ServerContext& ctx, const httplib::Request& req, httplib::Res
                             {"sure", v.sure},
                             {"noted", v.noted}});
     }
-    reply(res, 200, {{"default_enabled", c.memory->store().default_enabled(c.tenant)}, {"projects", projects}});
+    reply(res, 200,
+          {{"default_enabled", c.memory->store().default_enabled(c.tenant)},
+           {"lookback_enabled", lookback_on(c)},
+           {"projects", projects}});
 }
 
 void put_default(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
@@ -148,13 +155,13 @@ void get_project(ServerContext& ctx, const httplib::Request& req, httplib::Respo
     Call c{ctx, req, res};
     if (!open_call(ctx, req, res, c)) return;
     const std::string key = req.matches[1];
-    if (const auto p = c.memory->store().get(c.tenant, key)) return reply(res, 200, project_json(*p, p->enabled));
+    if (const auto p = c.memory->store().get(c.tenant, key)) return reply(res, 200, project_json(c, *p, p->enabled));
     context::MemoryProject empty;  // no file: listed from the running server only, or unknown
     const context::ProjectLabel label = c.memory->label_of(c.tenant, key);
     empty.key = key;
     empty.name = label.name;
     empty.path = label.path;
-    reply(res, 200, project_json(empty, c.memory->store().default_enabled(c.tenant)));
+    reply(res, 200, project_json(c, empty, c.memory->store().default_enabled(c.tenant)));
 }
 
 void put_project(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
@@ -172,10 +179,10 @@ void put_project(ServerContext& ctx, const httplib::Request& req, httplib::Respo
     const context::StoreResult r = c.memory->store().set_enabled(c.tenant, key, body["enabled"].get<bool>(), label);
     if (r != context::StoreResult::Ok) return refuse(res, r);
     // Off and never written: nothing on disk, so the answer is built from what the server knows
-    if (const auto p = c.memory->store().get(c.tenant, key)) return reply(res, 200, project_json(*p, p->enabled));
+    if (const auto p = c.memory->store().get(c.tenant, key)) return reply(res, 200, project_json(c, *p, p->enabled));
     context::MemoryProject empty;
     empty.key = key, empty.name = label.name, empty.path = label.path;
-    reply(res, 200, project_json(empty, c.memory->store().effective_enabled(c.tenant, key)));
+    reply(res, 200, project_json(c, empty, c.memory->store().effective_enabled(c.tenant, key)));
 }
 
 void delete_project(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {

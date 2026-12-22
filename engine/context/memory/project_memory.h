@@ -21,6 +21,7 @@
 
 #include "context/memory/memory_gate.h"
 #include "context/memory/memory_judge_queue.h"
+#include "context/memory/memory_nomem.h"
 #include "context/memory/memory_select.h"
 #include "context/memory/memory_store.h"
 
@@ -113,7 +114,12 @@ private:
     std::string query_of(const std::vector<Message>& msgs) const;
     void put_block(std::vector<Message>& msgs, const std::string& block) const;
 
+    // True when the request belongs to a session that asked for no memory, or asks now (the marker is cut out).
+    // `id` is the session as the request came in, before the marker left the first message.
+    bool no_memory(std::vector<Message>& msgs, const MemoryScope& scope);
+
     MemoryStore store_;
+    NoMemorySessions nomem_;
     mutable std::mutex mu_;
     std::unordered_map<uint64_t, Conversation> conversations_;
     uint64_t tick_ = 0;

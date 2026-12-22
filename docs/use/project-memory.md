@@ -22,7 +22,7 @@ Nothing to confirm. Work as usual; open the list only when something looks wrong
 | "Forget that" or "that no longer applies" | The one entry that fits is erased. If two fit, nothing changes. |
 | A new statement on the same subject | Replaces the old entry. |
 | `tona memory add rule "Run the formatter before every commit."` | Saved as sure. |
-| `[tona:no-memory]` at the start of the first message | That conversation gets no notes and adds none. |
+| `[tona:no-memory]` at the start of the first message | That conversation gets no notes and adds none, for good: the engine remembers the session (also over a restart), so a history the client replaces later, for example after `/compact`, does not bring the notes back. A client that sends no session ID is told apart by its first message only, so after it replaces that message the marker no longer applies; Claude Code, pi, OpenCode and Junie started with `tona` send one. |
 
 A sure rule is in every new chat of the project. Everything else is added only when it matches your request, and a
 noted entry reads as "the user said on <date>", not as a rule. What you say in the chat always wins over the notes. The

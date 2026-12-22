@@ -159,6 +159,44 @@ void test_block_stays_until_a_batch() {
     CHECK(after[0].content == at_batch[0].content);
 }
 
+// A session that asked for no memory stays clean: when the client replaces its history (no marker in the new first
+// message), and over a restart of the server. Without a session key the first user message names the conversation, so
+// a replaced first message is a new conversation (docs/use/project-memory.md says so).
+void test_marker_stays() {
+    Scratch s("pm-marker-stays");
+    const std::string asked = "[tona:no-memory] Check the build.";
+    {
+        ProjectMemory pm(s.dir / "projects");
+        enable(pm);
+        NewEntry rule;
+        rule.kind = MemoryKind::Rule;
+        rule.text = "Always run the formatter before you commit.";
+        rule.by_hand = true;
+        CHECK(pm.store().add(1, kKeyA, rule) == StoreResult::Ok);
+        CHECK(request(pm, chat(asked), scope(1, kKeyA, "sess"))[0].content == "You are a coding agent.");
+        // The client's /compact: a summary replaces the history, the marker is gone, the session key is the same
+        const std::vector<Message> compacted = {{"system", "You are a coding agent.", "", {}},
+                                                {"user", "Summary of the work so far: the build is red.", "", {}},
+                                                {"user", "Go on.", "", {}}};
+        const auto after = request(pm, compacted, scope(1, kKeyA, "sess"));
+        CHECK(after[0].content == "You are a coding agent.");
+        // Another session of the same project still gets the notes
+        CHECK(request(pm, chat("Check the build."), scope(1, kKeyA, "other"))[0].content.find("formatter") !=
+              std::string::npos);
+        // The same marker without a session key: the first message names the conversation
+        CHECK(request(pm, chat(asked), scope())[0].content == "You are a coding agent.");
+        const auto no_key_compacted = request(pm, compacted, scope());
+        CHECK(no_key_compacted[0].content.find("formatter") != std::string::npos);  // documented: a new conversation
+    }
+    // A restart: a new object on the same folder
+    ProjectMemory again(s.dir / "projects");
+    const std::vector<Message> replaced = {{"system", "You are a coding agent.", "", {}},
+                                           {"user", "A different first message.", "", {}}};
+    CHECK(request(again, replaced, scope(1, kKeyA, "sess"))[0].content == "You are a coding agent.");
+    CHECK(request(again, replaced, scope(2, kKeyA, "sess"))[0].content ==
+          "You are a coding agent.");  // tenant 2: no project
+}
+
 void test_marker() {
     Scratch s("pm-marker");
     ProjectMemory pm(s.dir / "projects");
@@ -390,6 +428,7 @@ int main() {
     test_forget_in_the_chat();
     test_block_stays_until_a_batch();
     test_marker();
+    test_marker_stays();
     test_poisoned_input_creates_nothing();
     test_lookalike_entry_stays_a_note();
     test_other_tenant_and_project_get_nothing();

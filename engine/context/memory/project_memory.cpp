@@ -52,7 +52,18 @@ const Message* last_user(const std::vector<Message>& msgs) {
 
 }  // namespace
 
-ProjectMemory::ProjectMemory(std::filesystem::path dir) : store_(std::move(dir)) {}
+ProjectMemory::ProjectMemory(std::filesystem::path dir) : store_(dir), nomem_(std::move(dir)) {}
+
+bool ProjectMemory::no_memory(std::vector<Message>& msgs, const MemoryScope& scope) {
+    const uint64_t id = conversation_id(msgs, scope);  // before the marker leaves the first message
+    const bool marker = take_no_memory_marker(msgs);
+    if (marker) {
+        markers_++;
+        const auto project = store_.get(scope.tenant, scope.key);
+        nomem_.add(id, project && project->enabled);  // a project that is off writes nothing
+    }
+    return marker || nomem_.contains(id);
+}
 
 uint64_t ProjectMemory::conversation_id(const std::vector<Message>& msgs, const MemoryScope& scope) const {
     uint64_t h = hash64(scope.key, hash64(hex(scope.tenant)));
@@ -189,15 +200,14 @@ void ProjectMemory::forget(const MemoryScope& scope, const GateCandidate& g, uin
 
 void ProjectMemory::remove_marker(std::vector<Message>& msgs, const MemoryScope& scope) {
     if (scope.key.empty() || !base::valid_project_key(scope.key)) return;
-    if (take_no_memory_marker(msgs)) markers_++;
+    (void)no_memory(msgs, scope);
 }
 
 MemoryPass ProjectMemory::begin(std::vector<Message>& msgs, const MemoryScope& scope) {
     MemoryPass pass;
     // A request without a project key is left exactly as it is, marker included
     if (scope.key.empty() || !base::valid_project_key(scope.key)) return pass;
-    pass.marker = take_no_memory_marker(msgs);
-    if (pass.marker) markers_++;
+    pass.marker = no_memory(msgs, scope);
     if (pass.marker || !store_.active()) return pass;
     announce(scope);
     auto project = store_.get(scope.tenant, scope.key);
@@ -261,7 +271,7 @@ void ProjectMemory::finish(const MemoryPass& pass, std::vector<Message>& msgs, c
 void ProjectMemory::peek(std::vector<Message>& msgs, const MemoryScope& scope, size_t effective_ctx,
                          const TokenCounter& count) {
     if (scope.key.empty() || !base::valid_project_key(scope.key)) return;
-    if (take_no_memory_marker(msgs) || !store_.active()) return;
+    if (no_memory(msgs, scope) || !store_.active()) return;
     const auto project = store_.get(scope.tenant, scope.key);
     if (!project || !project->enabled) return;
     const uint64_t id = conversation_id(msgs, scope);

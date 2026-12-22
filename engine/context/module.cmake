@@ -38,6 +38,7 @@ add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_store_io.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_select.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_marker.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/memory/memory_nomem.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/project_memory.cpp)
 target_include_directories(tona_context PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(tona_context PUBLIC tona_base_project_key)

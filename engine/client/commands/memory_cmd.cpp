@@ -66,6 +66,12 @@ int failed(const Ctx& c, const MemoryAnswer& a) {
     return kExitFailed;
 }
 
+// Project memory runs through Lookback: say so when Lookback is off (the answers of the engine carry the field)
+void lookback_note(const Ctx& c, const json& body) {
+    if (body.is_object() && body.contains("lookback_enabled") && body["lookback_enabled"] == false)
+        *c.io.out << "Lookback is off, so project memory does nothing (set TONA_LOOKBACK=on and restart the server).\n";
+}
+
 int cmd_list(const Ctx& c) {
     const MemoryAnswer a = call(c, "GET", c.key);
     if (!ok(a)) return failed(c, a);
@@ -73,6 +79,7 @@ int cmd_list(const Ctx& c) {
     const json& p = a.body;
     *c.io.out << text_field(p, "name") << "  " << text_field(p, "path") << "\n"
               << "memory: " << (flag_field(p, "enabled") ? "on" : "off") << "\n";
+    lookback_note(c, p);
     for (const json& e : array_field(p, "entries")) {
         if (text_field(e, "status") != "active") continue;
         *c.io.out << text_field(e, "id") << "\t" << text_field(e, "kind") << "\t" << text_field(e, "strength") << "\t"
@@ -90,6 +97,7 @@ int cmd_enable(const Ctx& c, bool enabled, bool all) {
     if (c.as_json) return *c.io.out << a.body.dump(2) << "\n", kExitOk;
     *c.io.out << "project memory " << (enabled ? "on" : "off")
               << (all ? " for every project\n" : " for this project\n");
+    lookback_note(c, a.body);
     footer(c);
     return kExitOk;
 }

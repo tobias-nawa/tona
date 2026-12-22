@@ -103,7 +103,8 @@ void test_memory_routes_http() {
         const std::string proj = base + kKey;
         const std::string gone = "/nonexistent-folder-" + std::to_string(nonce);
 
-        CHECK_M(answer(cli.Get(base + "projects", hdr), 200)["projects"].empty());
+        const json listing = answer(cli.Get(base + "projects", hdr), 200);
+        CHECK_M(listing["projects"].empty() && listing["lookback_enabled"] == true);
         // The switch for every project, then back
         CHECK_M(answer(cli.Put(base + "default", hdr, R"({"enabled":true})", kJson), 200)["default_enabled"] == true);
         CHECK_M(answer(cli.Put(base + "default", hdr, R"({"enabled":false})", kJson), 200)["default_enabled"] == false);
