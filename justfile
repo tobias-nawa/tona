@@ -245,6 +245,14 @@ lint-all: _configure _tidy_venv
     {{pre_commit}} run gitleaks-history --hook-stage manual
     python3 tools/gates/openmp.py {{build_dir}}
     python3 tools/gates/tidy.py --all --engine-db {{build_dir}} --installer-db {{installer_dir}}
+    just --justfile {{quote(justfile())}} tidy-host
+
+# The clang-tidy job of CI on every file: the distribution's clang-tidy over the host-only sources, which includes the CUDA and Metal tests that compile on any host and that `just lint` skips on Linux (needs clang-tidy and run-clang-tidy of the distribution; run before a release candidate)
+[group('deep')]
+tidy-host:
+    env -i PATH=/usr/bin:/bin HOME="$HOME" cmake -S engine -B work/build/engine-sys -G Ninja -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
+    env -i PATH=/usr/bin:/bin HOME="$HOME" cmake -S installer -B work/build/installer-sys -G Ninja >/dev/null
+    env -i PATH=/usr/bin:/bin HOME="$HOME" python3 tools/gates/tidy.py --system --all -j4 --engine-db work/build/engine-sys --installer-db work/build/installer-sys
 
 # Usage of RAM, the model's page cache and VRAM
 [group('machine')]

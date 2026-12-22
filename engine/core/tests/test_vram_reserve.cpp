@@ -145,6 +145,34 @@ void test_small_8gb_vs_large_32gb_caps() {
     EXPECT(startup_vram_reserve_bytes(cfg32, 26 * GiB, 0) == 6 * GiB + 512 * MiB);
 }
 
+// What the reserve keeps free at the start for cards with other programs holding graphics memory (a browser with
+// video, a call, an IDE). The reserve follows the memory held by others: held + 15 % (256 to 512 MiB), never below the
+// floor, never above half the card. The free memory the engine sees already excludes what is held, so a card with 3 GiB
+// held leaves the engine total - 3 GiB - (3 GiB + 460 MiB): the desktop is allowed to double. The numbers are the
+// situations of the planner matrix (engine/backends/cuda/tests/test_inkling_plan_matrix.cpp, #1630).
+void test_reserve_on_cards_with_memory_held_by_others() {
+    struct Case {
+        int64_t card, held, want_reserve;
+    };
+    const Case cases[] = {
+        {8 * GiB, 512 * MiB, 1024 * MiB},    // under the floor: the floor
+        {12 * GiB, 512 * MiB, 1024 * MiB},   // 512 + 256 = 768 MiB: the floor
+        {12 * GiB, 1536 * MiB, 1792 * MiB},  // 1536 + 256
+        {12 * GiB, 3 * GiB, 3532 * MiB},     // 3072 + 15 % (460 MiB)
+        {16 * GiB, 3 * GiB, 3532 * MiB},    {16 * GiB, 512 * MiB, 1024 * MiB}, {24 * GiB, 3 * GiB, 3532 * MiB},
+        {8 * GiB, 3 * GiB, 3532 * MiB},     {8 * GiB, 6 * GiB, 4 * GiB},  // the cap of half the card
+    };
+    for (const Case& c : cases) {
+        VramReserveConfig cfg;
+        cfg.floor_bytes = 1024 * MiB;
+        cfg.total_vram_bytes = c.card;
+        const int64_t reserve = startup_vram_reserve_bytes(cfg, c.card - c.held, 0);
+        EXPECT(reserve / MiB == c.want_reserve / MiB);
+        EXPECT(reserve >= cfg.floor_bytes);  // never below the fixed minimum
+        EXPECT(reserve <= c.card / 2 || reserve == cfg.floor_bytes);
+    }
+}
+
 void test_unified_deterministic_and_env_overrides() {
     // Unified memory (Apple Silicon / integrated GPU) passes through at floor with adaptive=false.
     {
@@ -268,6 +296,7 @@ int main() {
         test_fast_grow_and_margin_bounds();
         test_slow_decay_and_no_thrashing();
         test_small_8gb_vs_large_32gb_caps();
+        test_reserve_on_cards_with_memory_held_by_others();
         test_unified_deterministic_and_env_overrides();
         test_kv_pool_and_governor_integration();
         test_edge_cases();
