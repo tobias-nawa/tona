@@ -336,6 +336,7 @@ void ContextHook::rewrite(const ModelSlot& slot, Request& q, const context::Sess
                             context::prefix_hash(snap.hashes, snap.hashes.size()))) {
         recalls_++;
     }
+    store_.set_shape(snap.id, c.shape);
     if (c.fresh) {
         store_.set_frozen(snap.id, c.frozen);
         compactions_++;
