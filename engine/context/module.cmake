@@ -17,6 +17,7 @@ add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/session.cpp
     ${CMAKE_CURRENT_LIST_DIR}/session_locate.cpp
     ${CMAKE_CURRENT_LIST_DIR}/session_archive.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/session_partial.cpp
     ${CMAKE_CURRENT_LIST_DIR}/client_compact.cpp
     ${CMAKE_CURRENT_LIST_DIR}/ledger_guard.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compact_guard.cpp

@@ -252,6 +252,21 @@ bool needs_model_summary(const std::unordered_map<uint64_t, SectionSummary>& sum
     return it == summaries.end() || (!it->second.model && !attempted.contains(key));
 }
 
+struct DiffTarget {
+    int section_id = 0;
+    std::string scope;
+    std::string section_text;
+};
+
+// Applies every chunk's diff to the ledger; the first section summary seen becomes the text when there is none.
+void apply_diffs(Ledger& ledger, const std::vector<std::string>& raw_diffs, const DiffTarget& t, SectionSummary& sm) {
+    for (const auto& raw_diff : raw_diffs) {
+        if (raw_diff.empty()) continue;
+        const DiffResult diff = ledger.apply_json_diff(raw_diff, t.section_id, t.scope, t.section_text);
+        if (!diff.section_summary.empty() && sm.text.empty()) sm.text = diff.section_summary;
+    }
+}
+
 }  // namespace
 
 // Sections that left the live history keep their messages in the archive; the model still summarizes them (in idle
@@ -276,19 +291,16 @@ std::optional<SummaryWork> SessionStore::archived_work(const Session& s) const {
 }
 
 // Stores the summary of an archived section: applies its ledger diff and keeps the text with the archive entry
-bool SessionStore::store_archived_summary(Session& s, uint64_t key, SectionSummary& sm, const std::string& raw_diff,
-                                          size_t ledger_cap) {
+bool SessionStore::store_archived_summary(Session& s, uint64_t key, SectionSummary& sm,
+                                          const std::vector<std::string>& raw_diffs, size_t ledger_cap) {
     if (!s.archive) return false;
     const auto at =
         std::find_if(s.archive->begin(), s.archive->end(), [&](const ArchiveEntry& e) { return e.key == key; });
     if (at == s.archive->end()) return false;
-    if (!raw_diff.empty()) {
-        std::string section_text;
-        for (const auto& m : at->msgs) section_text += transcript(m, 1500);
-        const int section_id = kArchivedSectionBase + static_cast<int>(at - s.archive->begin());
-        const DiffResult diff = s.ledger.apply_json_diff(raw_diff, section_id, sm.scope, section_text);
-        if (!diff.section_summary.empty() && sm.text.empty()) sm.text = diff.section_summary;
-    }
+    std::string section_text;
+    for (const auto& m : at->msgs) section_text += transcript(m, 1500);
+    const int section_id = kArchivedSectionBase + static_cast<int>(at - s.archive->begin());
+    apply_diffs(s.ledger, raw_diffs, {section_id, sm.scope, section_text}, sm);
     if (ledger_cap > 0) s.ledger.enforce_budget(ledger_cap);
     auto copy = std::make_shared<std::vector<ArchiveEntry>>(*s.archive);
     const size_t idx = static_cast<size_t>(at - s.archive->begin());
@@ -300,6 +312,11 @@ bool SessionStore::store_archived_summary(Session& s, uint64_t key, SectionSumma
 
 bool SessionStore::store_summary(uint64_t id, uint64_t key, SectionSummary sm, const std::string& raw_diff,
                                  size_t ledger_cap) {
+    return store_summary_parts(id, key, std::move(sm), {raw_diff}, ledger_cap);
+}
+
+bool SessionStore::store_summary_parts(uint64_t id, uint64_t key, SectionSummary sm,
+                                       const std::vector<std::string>& raw_diffs, size_t ledger_cap) {
     std::lock_guard lk(mu_);
     const auto sit = by_id_.find(id);
     if (sit == by_id_.end()) return false;
@@ -309,16 +326,11 @@ bool SessionStore::store_summary(uint64_t id, uint64_t key, SectionSummary sm, c
     if (at != s.sections.end()) {
         const int section_id = static_cast<int>(at - s.sections.begin()) + 1;
         const std::string scope = sm.scope;
-        if (!raw_diff.empty()) {
-            std::string section_text;
-            for (size_t i = at->first; i < at->last && i < s.msgs.size(); i++) {
-                section_text += transcript(s.msgs[i], 1500);
-            }
-            const DiffResult diff = s.ledger.apply_json_diff(raw_diff, section_id, scope, section_text);
-            if (!diff.section_summary.empty() && sm.text.empty()) sm.text = diff.section_summary;
-        }
+        std::string section_text;
+        for (size_t i = at->first; i < at->last && i < s.msgs.size(); i++) section_text += transcript(s.msgs[i], 1500);
+        apply_diffs(s.ledger, raw_diffs, {section_id, scope, section_text}, sm);
         if (ledger_cap > 0) s.ledger.enforce_budget(ledger_cap);
-    } else if (!store_archived_summary(s, key, sm, raw_diff, ledger_cap)) {
+    } else if (!store_archived_summary(s, key, sm, raw_diffs, ledger_cap)) {
         return false;
     }
     if (sm.model) {
@@ -326,6 +338,7 @@ bool SessionStore::store_summary(uint64_t id, uint64_t key, SectionSummary sm, c
     } else {
         s.upgrade_attempted.insert(key);
     }
+    s.partial.erase(key);
     s.summaries[key] = std::move(sm);
     s.updated_epoch_s = session_epoch_now_s();
     if (persist_ && persist_->active() && s.fingerprint != 0) {

@@ -15,6 +15,7 @@
 #include "context/ledger.h"
 #include "context/persist.h"
 #include "context/session.h"
+#include "context/summary.h"
 
 namespace {
 
@@ -146,6 +147,64 @@ void test_forget_scrubs_summaries() {
     CHECK(!dir_text(tmp.path).contains("audit_v2"));
 }
 
+// A section is summarized in chunks; finished chunks survive until the section is complete, and a forget drops the
+// chunk that holds the sentence.
+void test_chunked_summary_keeps_finished_chunks() {
+    std::vector<Message> sec;
+    for (int i = 0; i < 6; i++) sec.push_back({"user", std::string(400, 'x'), "", {}});
+    const auto whole = section_chunks(sec, 0, rough_tokens);
+    CHECK(whole.size() == 1 && whole[0] == std::make_pair(size_t{0}, size_t{6}));
+    const auto parts = section_chunks(sec, 250, rough_tokens);  // a message is about 106 tokens
+    CHECK(parts.size() == 3);
+    size_t next = 0;
+    for (const auto& [first, last] : parts) {
+        CHECK(first == next && last > first);
+        next = last;
+    }
+    CHECK(next == sec.size());
+
+    TempDir tmp("chunks");
+    auto persist = std::make_shared<PersistStore>(PersistConfig{true, tmp.path});
+    SessionStore store(4, 20, 4 << 20, persist);
+    std::vector<Message> msgs = history(0);
+    for (int i = 0; i < 8; i++) {
+        msgs.push_back({"user", "Question " + std::to_string(i) + " " + std::string(300, 'q'), "", {}});
+        msgs.push_back({"assistant", "Answer " + std::to_string(i) + " " + std::string(300, 'a'), "", {}});
+    }
+    (void)store.observe(msgs, rough_tokens);
+    const auto work = store.next_work();
+    CHECK(work.has_value());
+    const std::string d1 =
+        R"({"add":[{"kind":"fact","text":"Chunk one fact retry_limit_41"}],"section_summary":"One."})";
+    const std::string d2 = std::string(R"({"add":[{"kind":"fact","text":"Chunk two fact )") + kSentence +
+                           R"("}],"section_summary":"Two."})";
+    CHECK(store.partial_chunks(work->session, work->key, 3).empty());
+    store.add_partial_chunk(work->session, work->key, 3, d1);
+    store.add_partial_chunk(work->session, work->key, 3, d2);
+    CHECK(store.partial_chunks(work->session, work->key, 3).size() == 2);
+    CHECK(store.partial_chunks(work->session, work->key, 4).empty());  // another plan: nothing counts
+
+    // Forget of a sentence that sits in the second chunk drops that chunk, the first stays
+    const auto sessions = store.ledger_sessions();
+    CHECK(!sessions.empty());
+    std::string id;
+    for (const auto& it : sessions[0].ledger.items()) {
+        if (it.text.contains("audit_v2.log")) id = it.id;
+    }
+    CHECK(!id.empty());
+    CHECK(store.mutate_ledger_item(hex_fp(sessions[0].fingerprint), id, LedgerAction::Forget).ok);
+    CHECK(store.partial_chunks(work->session, work->key, 3).size() == 1);
+
+    // The summary of the finished section applies every diff of its chunks
+    store.add_partial_chunk(work->session, work->key, 3, d2);
+    SectionSummary sm{"One.\nTwo.", 0, true, "", ""};
+    const std::vector<std::string> outs = {d1, R"({"add":[{"kind":"fact","text":"Chunk two fact port_9143"}]})"};
+    CHECK(store.store_summary_parts(work->session, work->key, sm, outs, 8000));
+    CHECK(store.partial_chunks(work->session, work->key, 3).empty());
+    const std::string ledger = store.ledger_sessions()[0].ledger.render();
+    CHECK(ledger.contains("retry_limit_41") && ledger.contains("port_9143"));
+}
+
 std::vector<Message> edit_result(const std::string& result) {
     Message call{"assistant", "", "", {}};
     call.calls.push_back({"c1", "Edit", json{{"file_path", "config.py"}}});
@@ -208,6 +267,7 @@ int main() {
     try {
         test_forget_erases_and_stays_gone();
         test_forget_scrubs_summaries();
+        test_chunked_summary_keeps_finished_chunks();
         test_secrets_never_enter_the_ledger();
         std::printf("ledger_privacy ok\n");
         return 0;
