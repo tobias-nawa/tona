@@ -33,6 +33,41 @@ under `research/`, the code of the engine, and measured speeds.
 ### Added
 
 - Project memory (off by default): `tona memory on` keeps your lasting rules and decisions of a project and brings them into new chats of that project; `tona memory` lists, adds, deletes and switches it, and `[tona:no-memory]` starts a clean helper chat.
+- The app has a page for project memory: switch it on per project, see what Tona kept, delete single entries or all of
+  them. It says when Lookback is off.
+- Lookback keeps long sessions going: it summarizes sections in chunks that survive a cancelled idle job, finds earlier
+  sections by their words in any language, and keeps a ledger of your decisions. It changes the prompt only at a
+  batch, learns the context limit of your client and compacts inside one very long turn.
+- Sampling: presence, frequency and repetition penalty, `min_p` and `logit_bias`. The server lists the request fields it
+  accepts without effect in the header `X-Tona-Ignored-Fields` on every route and maps `output_config.format` to a JSON
+  schema.
+- Audio and video: WebM with Opus or AAC, AIFF, CAF and ALAC in M4A are read on every platform; the app decodes AAC in
+  the browser when the engine cannot.
+- The model status tells missing, unproven and unknown points apart, per platform.
+
+### Changed
+
+- Setup plans the context from the memory the engine really has: the free graphics memory less the engine's own
+  reserve, and for models that keep their cache in main memory the RAM above the pinned experts. It writes no graphics
+  memory limit any more; set one with `tona config set vram_gb <GB>` and remove it with `tona config set vram_gb auto`.
+  An older limit that only equalled the card size less 1 GB is dropped once, and setup says so.
+- A model that does not fit a card is refused with the memory it needs; models with 8K to 32K of context stay in the
+  list with a note.
+- Inkling 2 Mini and Ministral 3 keep their cache in 8 bit, so the same card holds a longer context. On NVIDIA cards
+  Ornith, the Coder and Bolt place the cache in main memory like on AMD cards.
+- A busy engine is no longer reported as stopped in the app, `tona update`, `tona ocr` and `tona transcribe`; the app
+  says "Busy".
+
+### Fixed
+
+- The server ends when its supervisor ends without a stop, and a crashed server restarts on macOS and Windows and
+  stops gracefully on Windows.
+- The AAC decoder runs in a spawned helper that is treated as hostile after hostile audio.
+- Ministral thinking blocks come back as reasoning, not as answer text; a tool call written inside a thinking block is
+  recognized.
+- The app no longer converts audio with ffmpeg on Linux and confines `heif-convert`.
+- Windows with a Radeon card: prefill reads the experts' embedding rows with 64 requests in flight, and the
+  second-generation f16 GEMM no longer spills registers on gfx11.
 
 ## [1.0.0-rc.8] - 2026-12-22
 
