@@ -25,7 +25,6 @@ import re
 import sys
 import tarfile
 import urllib.request
-import xml.etree.ElementTree as ET
 import zipfile
 from collections import defaultdict
 from pathlib import Path
@@ -78,6 +77,8 @@ def read_lines(path):
 
 
 def clean(word):
+    if not word:
+        return None
     w = re.sub(r"\(.*?\)", "", word).strip().lower()
     return w if re.fullmatch(r"[^\W\d_]{3,}", w) else None
 
@@ -107,11 +108,14 @@ def parse_wordnet(tar_path):
     return syn, senses, rank
 
 
+TAB_CODE = {"fr": "fra", "es": "spa", "it": "ita"}  # codes inside the .tab files
+
+
 def parse_tab(path, lang):
     syn = defaultdict(list)
     for line in read_lines(path):
         p = line.rstrip("\n").split("\t")
-        if len(p) == 3 and p[1] == f"{lang}:lemma" and (w := clean(p[2])):
+        if len(p) == 3 and p[1] == f"{TAB_CODE[lang]}:lemma" and (w := clean(p[2])):
             syn[p[0]].append(w)
     return syn
 
@@ -123,16 +127,18 @@ def parse_odenet(path, ili_path):
         p = line.rstrip("\n").split("\t")
         if len(p) == 2 and p[0].startswith("i"):
             ili[p[0]] = p[1]
+    # The source file has a stray closing tag, so a strict XML parser stops; patterns read it as text instead.
+    text = "\n".join(read_lines(path))
     to_pwn, syn = {}, defaultdict(list)
-    for _, el in ET.iterparse(path):
-        if el.tag == "Synset" and el.get("ili") in ili:
-            to_pwn[el.get("id")] = ili[el.get("ili")]
-        elif el.tag == "LexicalEntry":
-            w = clean(el.find("Lemma").get("writtenForm"))
-            for s in el.findall("Sense"):
-                if w:
-                    syn[s.get("synset")].append(w)
-        el.clear()
+    for sid, ili_id in re.findall(r'<Synset id="([^"]+)" ili="([^"]*)"', text):
+        if ili_id in ili:
+            to_pwn[sid] = ili[ili_id]
+    for entry in text.split("<LexicalEntry ")[1:]:
+        m = re.search(r'writtenForm="([^"]*)"', entry)
+        w = clean(m.group(1)) if m else None
+        if w:
+            for sid in re.findall(r'<Sense id="[^"]*" synset="([^"]+)"', entry):
+                syn[sid].append(w)
     out = defaultdict(list)
     for sid, words in syn.items():
         if sid in to_pwn:
