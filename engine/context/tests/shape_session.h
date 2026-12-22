@@ -313,6 +313,24 @@ inline void note_events(Result& r, const Compacted& c, const Snapshot& snap, siz
     last_batch = r.requests;
 }
 
+// Prefix and content checks of one request against the one before it.
+inline void check_request(Result& r, const std::vector<Message>& msgs, const std::vector<Message>& prev,
+                          const std::vector<Message>& sent, const Compacted& c, bool prev_fresh) {
+    const bool same_prefix = extends(prev, sent);
+    if (!same_prefix) r.prefix_changes++;
+    if (prev_fresh && !c.fresh && !same_prefix) r.after_fresh++;
+    if (!flags_of(c, r.requests == 0).event && !same_prefix) r.prefix_violations++;
+    check_verbatim(msgs, sent, r);
+    check_structure(msgs, sent, r);
+}
+
+// Tokens of the whole raw history, as the client would send it.
+inline size_t raw_tokens(const std::vector<Message>& msgs, size_t overhead, const TokenCounter& count) {
+    size_t raw = overhead;
+    for (const auto& x : msgs) raw += message_tokens(x, count);
+    return raw;
+}
+
 // Feeds the session through the store as the hook does. `use_shape` is false for the reference version.
 inline Result run(const Shape& sh, bool use_shape = true) {
     Result r;
@@ -332,19 +350,13 @@ inline Result run(const Shape& sh, bool use_shape = true) {
         store_results(store, snap, c, use_shape);
         const std::vector<Message> sent = sent_prompt(sh, snap, msgs, c, p);
         const bool first = r.requests == 0;
-        if (!extends(prev, sent)) r.prefix_changes++;
-        if (prev_fresh && !c.fresh && !extends(prev, sent)) r.after_fresh++;
+        check_request(r, msgs, prev, sent, c, prev_fresh);
         prev_fresh = c.fresh;
-        if (!flags_of(c, first).event && !extends(prev, sent)) r.prefix_violations++;
-        check_verbatim(msgs, sent, r);
-        check_structure(msgs, sent, r);
         if (!c.fresh && !c.recall_changed && c.mask_batch && prev_hint > 0) check_hint(prev, sent, prev_hint, r);
         prev_hint = c.checkpoint_msg;
         if (prev_hint > 0) r.ckpt_hints++;
-        size_t raw = overhead;
-        for (const auto& x : msgs) raw += message_tokens(x, count);
         const size_t eff = effective_ctx(p);
-        record(r, c, measure(sent, prev, overhead, first), eff, raw <= eff);
+        record(r, c, measure(sent, prev, overhead, first), eff, raw_tokens(msgs, overhead, count) <= eff);
         note_events(r, c, snap, last_batch);
         prev = sent;
     }
