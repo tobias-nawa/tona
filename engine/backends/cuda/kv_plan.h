@@ -26,6 +26,17 @@ struct KvPlanOptions {
     double vram_gb = -1.0;  // TONA_KV_VRAM_GB: the VRAM of the cache in GB (>= 0 sets the budget)
 };
 
+inline OffloadPlan& base_of(OffloadPlan& p) { return p; }
+
+// What a model tells the split about its cache: the buffers that follow the hot head and the bytes of one cell of all
+// layers of one sequence
+struct KvShape {
+    size_t n_main = 0;   // attention layers of all sequences (uniform rows), or one buffer per sequence
+    size_t n_mtp = 0;    // MTP buffers that stay whole in VRAM
+    size_t row = 0;      // bytes of one cell of one main buffer
+    size_t seq_row = 0;  // bytes of one cell of all attention layers of one sequence
+};
+
 namespace detail {
 
 inline size_t saturating_sub(size_t a, size_t b) { return a > b ? a - b : 0; }
@@ -37,71 +48,68 @@ inline size_t kv_cold_ram_budget(const OffloadLimits& lim) {
     return saturating_sub(avail, cuda_host_headroom_bytes(lim.total_ram_bytes, lim.priority));
 }
 
-struct KvTry {
-    OffloadLimits lim;
-    OffloadPlan plan;
-    size_t cold = 0;
-};
-
-// One plan for a given hot head: the context cut to what the RAM holds, the cold cells taken off the RAM that the
-// expert pinning may use
-inline KvTry try_kv_head(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl, const OffloadLimits& lim,
-                         int64_t hot, size_t ram) {
-    const backend::KvLayout lay{static_cast<size_t>(sl.n_attn) * static_cast<size_t>(std::max(1, lim.seqs)), 0,
-                                lim.max_ctx, 2 * sl.kv_half_one};
-    KvTry t;
-    t.lim = lim;
-    t.lim.kv_hot = hot;
-    t.lim.max_ctx = backend::max_ctx_for_cold_ram(lay, hot, ram, lim.max_ctx);
-    const backend::KvLayout fit{lay.n_main, 0, t.lim.max_ctx, lay.row};
-    backend::KvSplit s;
-    s.hot = hot;
-    t.cold = s.cold_bytes(fit);
-    t.lim.free_ram_bytes = saturating_sub(lim.free_ram_bytes, t.cold);
-    if (lim.ram_cap_bytes > 0) t.lim.ram_cap_bytes = std::max<size_t>(1, saturating_sub(lim.ram_cap_bytes, t.cold));
-    t.plan = plan_offload_vram(wp, h, sl, t.lim);
-    t.plan.kv_pinned_bytes = t.cold;
-    return t;
+// The limits for a given hot head: the context cut to what the RAM holds, the cold cells taken off the RAM that the
+// expert pinning may use. Returns the pinned bytes of the cold cells.
+inline size_t limits_for_head(const KvShape& sh, const OffloadLimits& lim, int64_t hot, size_t ram,
+                              OffloadLimits& out) {
+    const size_t seqs = static_cast<size_t>(std::max(1, lim.seqs));
+    const backend::KvLayout lay{sh.n_main, 0, lim.max_ctx, sh.row};
+    out = lim;
+    out.kv_hot = hot;
+    out.max_ctx = backend::max_ctx_for_cold_ram(lay, hot, ram, lim.max_ctx);
+    const size_t cold = seqs * static_cast<size_t>(out.max_ctx - std::clamp<int64_t>(hot, 0, out.max_ctx)) * sh.seq_row;
+    out.free_ram_bytes = saturating_sub(lim.free_ram_bytes, cold);
+    if (lim.ram_cap_bytes > 0) out.ram_cap_bytes = std::max<size_t>(1, saturating_sub(lim.ram_cap_bytes, cold));
+    return cold;
 }
 
 }  // namespace detail
 
-// plan_offload_vram with the KV split: the plan of the whole cache when it fits (or the mode is kOff); otherwise the
-// largest hot head that the policy budget and the VRAM after the dense weights hold, with the context cut to what the
-// RAM holds. A plan that does not fit even with an empty head is returned as the whole-cache plan, so the error stays
-// the one that names the VRAM missing.
-inline OffloadPlan plan_offload_vram_split(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl,
-                                           const OffloadLimits& lim, const KvPlanOptions& opt = {}) {
-    OffloadPlan whole = plan_offload_vram(wp, h, sl, lim);
-    if (opt.mode == KvSplitMode::kOff || sl.n_attn == 0 || lim.max_ctx <= 0) return whole;
+// A model's offload plan with the KV split: the plan of the whole cache when it fits (or the mode is kOff); otherwise
+// the largest hot head that the policy budget and the VRAM after the dense weights hold, with the context cut to what
+// the RAM holds. A plan that does not fit even with an empty head is returned as the whole-cache plan, so the error
+// stays the one that names the VRAM missing. plan_fn(limits) is the model's own planner.
+template <class Plan, class PlanFn>
+Plan plan_kv_split(const KvShape& sh, const OffloadLimits& lim, const KvPlanOptions& opt, PlanFn&& plan_fn) {
+    Plan whole = plan_fn(lim);
+    const OffloadPlan& wb = base_of(whole);
+    if (opt.mode == KvSplitMode::kOff || sh.n_main == 0 || lim.max_ctx <= 0) return whole;
     const bool forced = opt.mode == KvSplitMode::kAlways || opt.vram_gb >= 0.0;
-    if (whole.dense_fits && !forced) return whole;
+    if (wb.dense_fits && !forced) return whole;
 
-    const size_t n_main = static_cast<size_t>(sl.n_attn) * static_cast<size_t>(std::max(1, lim.seqs));
-    const size_t layer_row = 2 * sl.kv_half_one;
-    const size_t n_mtp = (lim.enable_mtp && wp.mtp > 0) ? static_cast<size_t>(std::max(1, lim.seqs)) : 0;
-    const backend::KvLayout lay{n_main, n_mtp, lim.max_ctx, layer_row};
-    const size_t usable = whole.usable_vram_bytes;
+    const size_t seqs = static_cast<size_t>(std::max(1, lim.seqs));
+    const backend::KvLayout lay{sh.n_main, sh.n_mtp, lim.max_ctx, sh.row};
     const size_t budget =
         opt.vram_gb >= 0.0
             ? static_cast<size_t>(opt.vram_gb * 1e9)
-            : backend::KvSplit::default_budget(lay, static_cast<int64_t>(usable + lim.reserve_vram),
+            : backend::KvSplit::default_budget(lay, static_cast<int64_t>(wb.usable_vram_bytes + lim.reserve_vram),
                                                static_cast<int64_t>(lim.reserve_vram), backend::kOrnithFamilyKvPolicy);
     int64_t hot = backend::KvSplit::plan(lay, budget).hot;
     const size_t ram = detail::kv_cold_ram_budget(lim);
     for (int round = 0; round < 3; ++round) {
-        detail::KvTry t = detail::try_kv_head(wp, h, sl, lim, hot, ram);
-        if (t.plan.dense_fits) {
-            t.plan.kv_hot = hot;
-            return t.plan;
-        }
+        OffloadLimits head;
+        const size_t cold = detail::limits_for_head(sh, lim, hot, ram, head);
+        Plan p = plan_fn(head);
+        OffloadPlan& pb = base_of(p);
+        pb.kv_pinned_bytes = cold;
+        if (pb.dense_fits) return p;
         // Still short of VRAM: take the missing bytes out of the head
-        const size_t deficit = detail::saturating_sub(t.plan.fixed_vram_bytes, t.plan.usable_vram_bytes);
-        const int64_t cells = static_cast<int64_t>((deficit + n_main * layer_row - 1) / (n_main * layer_row));
+        const size_t deficit = detail::saturating_sub(pb.fixed_vram_bytes, pb.usable_vram_bytes);
+        const int64_t cells = static_cast<int64_t>((deficit + seqs * sh.seq_row - 1) / (seqs * sh.seq_row));
         if (hot <= 0) break;
         hot = std::max<int64_t>(0, (hot - cells) / 256 * 256);
     }
     return whole;
+}
+
+// The Ornith family (qwen35moe): attention layers of equal rows, an MTP layer per sequence
+inline OffloadPlan plan_offload_vram_split(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl,
+                                           const OffloadLimits& lim, const KvPlanOptions& opt = {}) {
+    const size_t seqs = static_cast<size_t>(std::max(1, lim.seqs));
+    const KvShape sh{static_cast<size_t>(sl.n_attn) * seqs, (lim.enable_mtp && wp.mtp > 0) ? seqs : 0,
+                     2 * sl.kv_half_one, sl.kv_row()};
+    return plan_kv_split<OffloadPlan>(sh, lim, opt,
+                                      [&](const OffloadLimits& l) { return plan_offload_vram(wp, h, sl, l); });
 }
 
 }  // namespace tona::cuda

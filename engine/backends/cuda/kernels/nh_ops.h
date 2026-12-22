@@ -204,6 +204,9 @@ struct KvStorePlainArgs {
     const StepParams* step;
     int n_kv;
     int hd;
+    __half* kv_k_cold = nullptr;  // cells from kv_hot on, in mapped pinned host memory (kv_split.h)
+    __half* kv_v_cold = nullptr;
+    int64_t kv_hot = kKvAllHot;
 };
 
 // Store plain F16 K/V rows (no RoPE, no QK-norm) into kv_k/kv_v at step->pos + b. Grid: (n_kv, nb), block = 128.
@@ -212,10 +215,12 @@ static __global__ void k_kv_store_plain(KvStorePlainArgs a) {
     const int b = blockIdx.y;
     const int pos = a.step->pos + b;
     const int64_t src_off = (static_cast<int64_t>(b) * a.n_kv + kvh) * a.hd;
-    const int64_t dst_off = (static_cast<int64_t>(pos) * a.n_kv + kvh) * a.hd;
+    const int64_t cell_elems = static_cast<int64_t>(a.n_kv) * a.hd;
+    __half* kdst = kv_cell_ptr(a.kv_k, a.kv_k_cold, a.kv_hot, pos, cell_elems) + kvh * a.hd;
+    __half* vdst = kv_cell_ptr(a.kv_v, a.kv_v_cold, a.kv_hot, pos, cell_elems) + kvh * a.hd;
     for (int i = threadIdx.x; i < a.hd; i += blockDim.x) {
-        a.kv_k[dst_off + i] = __float2half_rn(a.k_in[src_off + i]);
-        a.kv_v[dst_off + i] = __float2half_rn(a.v_in[src_off + i]);
+        kdst[i] = __float2half_rn(a.k_in[src_off + i]);
+        vdst[i] = __float2half_rn(a.v_in[src_off + i]);
     }
 }
 
@@ -338,8 +343,9 @@ static __global__ void k_gqa_plain_gen(AttnDecodeArgs a) {
     float l_sum = 0.0f;
     for (int i = lane; i < a.head_dim; i += 32) op[i] = 0.0f;
     for (int t = 0; t < ctx_b; ++t) {
-        const __half* kp = a.kv_k + (static_cast<int64_t>(t) * a.n_kv + kvh) * a.head_dim;
-        const __half* vp = a.kv_v + (static_cast<int64_t>(t) * a.n_kv + kvh) * a.head_dim;
+        const int64_t cell_elems = static_cast<int64_t>(a.n_kv) * a.head_dim;
+        const __half* kp = kv_cell_ptr(a.kv_k, a.kv_k_cold, a.kv_hot, t, cell_elems) + kvh * a.head_dim;
+        const __half* vp = kv_cell_ptr(a.kv_v, a.kv_v_cold, a.kv_hot, t, cell_elems) + kvh * a.head_dim;
         float dot = 0.0f;
         for (int i = lane; i < a.head_dim; i += 32) dot = fmaf(qp[i] * qscale, __half2float(kp[i]), dot);
 #pragma unroll

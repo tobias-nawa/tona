@@ -61,9 +61,7 @@ public:
     // Pinned host memory of the cold cells of all sequences
     size_t kv_cold_bytes() const {
         size_t n = 0;
-        for (const SeqState& s : slots_) {
-            for (const PinnedBuf& b : s.kv_k_cold) n += 2 * b.bytes();
-        }
+        for (const SeqState& s : slots_) n += kv_cold_total(s.kv_k_cold);
         return n;
     }
 

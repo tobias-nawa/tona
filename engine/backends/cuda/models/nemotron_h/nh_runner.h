@@ -22,7 +22,8 @@ struct MatvecArgs;
 
 class NhRunner {
 public:
-    NhRunner(const DeviceInfo& dev, const NhWeights& w, const NemotronHMoeModel& m, int64_t max_ctx, int seqs);
+    NhRunner(const DeviceInfo& dev, const NhWeights& w, const NemotronHMoeModel& m, int64_t max_ctx, int seqs,
+             int64_t kv_hot = INT64_MAX);
 
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
     void commit(int m);
@@ -48,6 +49,12 @@ public:
     const NhSeqState& cur() const { return slots_[cur_slot_]; }
     const NhSeqState& at(int s) const { return slots_[s]; }
     const NhSeqLayout& layout() const { return layout_; }
+    // Pinned host memory of the cold cells of all sequences
+    size_t kv_cold_bytes() const {
+        size_t n = 0;
+        for (const NhSeqState& s : slots_) n += kv_cold_total(s.kv_k_cold);
+        return n;
+    }
     size_t allocated_bytes() const { return alloc_bytes_; }
     int64_t router_nans() const { return nan_rows_; }
     bool nan_reported() const { return nan_reported_; }

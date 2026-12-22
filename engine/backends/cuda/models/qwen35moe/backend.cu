@@ -8,6 +8,7 @@
 
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/kv_env.h"
 #include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/qwen35moe/runner.h"
 #include "backends/cuda/plan.h"
@@ -50,28 +51,6 @@ OffloadLimits read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
     return lim;
 }
 
-// TONA_KV_SPLIT=0 never splits, =1 splits at every context, otherwise (auto) only a context that does not fit VRAM;
-// TONA_KV_VRAM_GB sets the VRAM of the cache. An integrated GPU shares its memory with the host: nothing to split.
-KvPlanOptions kv_options(const DeviceInfo& dev) {
-    KvPlanOptions o;
-    const int64_t mode = env::integer("TONA_KV_SPLIT", -1);
-    o.mode = mode == 0 ? KvSplitMode::kOff : (mode == 1 ? KvSplitMode::kAlways : KvSplitMode::kAuto);
-    o.vram_gb = env::number("TONA_KV_VRAM_GB", -1.0);
-    if (dev.integrated) o.mode = KvSplitMode::kOff;
-    return o;
-}
-
-void log_kv_plan(const OffloadPlan& op, int64_t asked, const SeqLayout& sl) {
-    if (op.kv_pinned_bytes == 0 && op.max_ctx == asked) return;
-    std::fprintf(stderr,
-                 "KV cache: %lld of %lld cells of every attention layer in VRAM (%.2f GB per sequence), the rest in "
-                 "pinned RAM (%.2f GB)%s\n",
-                 static_cast<long long>(std::min(op.kv_hot, op.max_ctx)), static_cast<long long>(op.max_ctx),
-                 static_cast<double>(std::min(op.kv_hot, op.max_ctx)) * static_cast<double>(sl.kv_row()) / 1e9,
-                 static_cast<double>(op.kv_pinned_bytes) / 1e9,
-                 op.max_ctx < asked ? ", the context is cut to what the free RAM holds" : "");
-}
-
 class CudaBackend final : public backend::Backend {
 public:
     CudaBackend(const Qwen35MoeModel& m, const backend::CreateOptions& o)
@@ -81,9 +60,9 @@ public:
         const int seqs = seqs_from_env();
         const SeqLayout sl = compute_seq_layout(m.hp());
         const OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
-        const OffloadPlan op = plan_offload_vram_split(m.plan(), m.hp(), sl, lim, kv_options(dev_));
+        const OffloadPlan op = plan_offload_vram_split(m.plan(), m.hp(), sl, lim, kv_options_from_env(dev_));
         max_ctx_ = op.max_ctx;
-        log_kv_plan(op, lim.max_ctx, sl);
+        log_kv_split(op, lim.max_ctx, sl.kv_row());
         if (!op.dense_fits) {
             throw std::runtime_error("CUDA backend: dense weights + KV require " +
                                      std::to_string(op.fixed_vram_bytes / (1024 * 1024)) + " MiB VRAM, only " +

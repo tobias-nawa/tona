@@ -22,6 +22,7 @@ struct NhSeqLayout {
     size_t conv_one = 0;            // [(ssm_conv - 1) * conv_dim] f32
     size_t recurrent = 0;           // contiguous live/backup/saved blob
     std::vector<uint32_t> attn_kv;  // n_kv per attention layer
+    int64_t kv_hot = INT64_MAX;     // cells of every attention layer in VRAM, the rest in pinned RAM (kv_plan.h)
     size_t kv_row_bytes = 0;        // sum over attention layers of 2 * n_kv * head_dim * sizeof(uint16_t)
 };
 
@@ -269,6 +270,8 @@ inline void nh_resolve_borrow_chunk(const NemotronHparams& h, uint32_t max_nkv, 
     }
 }
 
+inline OffloadPlan& base_of(NhOffloadPlan& p) { return p.base; }
+
 inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHparams& h,
                                           const std::vector<NemotronLayer>& layers, const NhSeqLayout& sl,
                                           const OffloadLimits& lim) {
@@ -278,8 +281,11 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
     const uint32_t max_nkv = nh_collect_moe_plans(layers, out);
 
     const size_t n_seq = static_cast<size_t>(std::max(1, lim.seqs));
+    const int64_t vram_cells = std::min(lim.max_ctx, lim.kv_hot);  // the cells beyond kv_hot are in pinned RAM
     const size_t state_kv =
-        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, lim.max_ctx)) * sl.kv_row_bytes);
+        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, vram_cells)) * sl.kv_row_bytes);
+    p.kv_hot = lim.kv_hot;
+    p.max_ctx = lim.max_ctx;
     size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
     if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);
     p.usable_vram_bytes = usable;

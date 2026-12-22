@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: MIT
 // Host-side tests of the CUDA KV split plan: when it applies, how much stays in VRAM, what the RAM allows.
 #include <cstdint>
+#include <vector>
 
 #include "backends/cuda/kv_plan.h"
+#include "backends/cuda/models/nemotron_h/nh_plan.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -134,6 +136,62 @@ void test_two_sequences_share_the_budget() {
     EXPECT(two.kv_pinned_bytes > one.kv_pinned_bytes);  // both sequences keep the full context
 }
 
+// Bolt: 8 attention layers of 2 KV heads of 128, one buffer of 8,192 bytes per cell and sequence
+void test_bolt_split() {
+    tona::NemotronHparams h;
+    h.n_layer = 88;
+    h.d = 4096;
+    h.vocab = 131072;
+    h.n_head = 32;
+    h.head_dim = 128;
+    h.ssm_inner = 8192;
+    h.ssm_heads = 128;
+    h.ssm_state = 128;
+    h.ssm_groups = 8;
+    h.ssm_conv = 4;
+    h.latent = 1024;
+    h.shexp_ff = 5376;
+    h.n_expert_max = 496;
+    h.expert_scale = 5.0f;
+    tona::TensorInfo up_t{}, down_t{};
+    up_t.bytes = down_t.bytes = 256ull * 1024 * 1024;
+    std::vector<tona::NemotronLayer> layers(88);
+    for (uint32_t l = 0; l < 88; ++l) {
+        if (l < 40) {
+            layers[l].kind = tona::BoltBlockKind::Mamba2;
+        } else if (l < 48) {
+            layers[l].kind = tona::BoltBlockKind::Attention;
+            layers[l].n_kv = 2;
+        } else {
+            layers[l].kind = tona::BoltBlockKind::Moe;
+            layers[l].n_expert = (l % 2 == 0) ? 256 : 496;
+            layers[l].n_used = 16;
+            layers[l].expert_ff = 2048;
+            layers[l].moe.up_exps = &up_t;
+            layers[l].moe.down_exps = &down_t;
+        }
+    }
+    const NhSeqLayout sl = compute_nh_seq_layout(h, layers);
+    tona::WeightPlan wp;
+    wp.embedding = 570ull * 1024 * 1024;
+    wp.dense = 7200ull * 1024 * 1024;
+    wp.dense_lm_head = 570ull * 1024 * 1024;
+    wp.experts = 14000ull * 1024 * 1024;
+    const KvShape shape{1, 0, sl.kv_row_bytes, sl.kv_row_bytes};
+    auto plan = [&](const OffloadLimits& l) { return plan_nh_offload_vram(wp, h, layers, sl, l); };
+
+    OffloadLimits lim = card(10, 262144);  // 2.1 GB of KV next to 7.2 GB of dense weights: does not fit 10 GB
+    EXPECT(!plan(lim).base.dense_fits);
+    const NhOffloadPlan p = plan_kv_split<NhOffloadPlan>(shape, lim, {}, plan);
+    EXPECT(p.base.dense_fits && p.base.kv_hot > 0 && p.base.kv_hot < 262144 && p.base.max_ctx == 262144);
+    EXPECT(p.base.kv_pinned_bytes == sl.kv_row_bytes * static_cast<size_t>(262144 - p.base.kv_hot));
+
+    lim = card(24, 16384);  // fits whole: the plan is the old one
+    const NhOffloadPlan whole = plan(lim), same = plan_kv_split<NhOffloadPlan>(shape, lim, {}, plan);
+    EXPECT(same.base.kv_pinned_bytes == 0 && same.base.slots_per_layer == whole.base.slots_per_layer &&
+           same.base.fixed_vram_bytes == whole.base.fixed_vram_bytes);
+}
+
 }  // namespace
 
 int main() {
@@ -142,5 +200,6 @@ int main() {
     test_ram_cuts_the_context_not_the_run();
     test_always_and_override();
     test_two_sequences_share_the_budget();
+    test_bolt_split();
     return tona::test::finish("cuda_kv_plan");
 }

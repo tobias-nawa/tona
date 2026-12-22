@@ -36,21 +36,8 @@ Recurrent alloc_recurrent(const SeqLayout& l) {
     return r;
 }
 
-// The cells from kv_hot on, all at once: the base address stays fixed, so the kernels and graphs keep their pointers.
-// cudaHostAlloc commits the pages, so the plan counted them against the free RAM (kv_plan.h).
 void alloc_kv_cold(SeqState& s, const SeqLayout& l, int64_t max_ctx) {
-    const size_t bytes = static_cast<size_t>(max_ctx - s.kv_hot) * l.kv_half_one;
-    s.kv_k_cold.resize(l.n_attn);
-    s.kv_v_cold.resize(l.n_attn);
-    try {
-        for (uint32_t i = 0; i < l.n_attn; ++i) {
-            s.kv_k_cold[i].alloc_mapped(bytes);
-            s.kv_v_cold[i].alloc_mapped(bytes);
-        }
-    } catch (const std::exception& e) {
-        throw std::runtime_error("CUDA backend: cannot pin " + std::to_string(2 * l.n_attn * bytes >> 20) +
-                                 " MiB of host memory for the part of the KV cache beyond VRAM (" + e.what() + ")");
-    }
+    alloc_kv_cold_layers(s.kv_k_cold, s.kv_v_cold, std::vector<size_t>(l.n_attn, l.kv_half_one), max_ctx - s.kv_hot);
 }
 
 int64_t kv_step_init_env() { return env::integer("TONA_KV_STEP_INIT", backend::kDefaultKvStepInit); }
