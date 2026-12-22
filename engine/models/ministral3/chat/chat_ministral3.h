@@ -35,9 +35,9 @@ public:
 private:
     bool offers(const std::string& name) const;
     void emit_text(std::vector<Event>& out, std::string s);
-    bool in_think() const;
+    size_t partial_tag_len() const;
     std::string buf_;
-    std::string seen_;  // text emitted so far: tells whether a [THINK] block is open
+    bool in_think_ = false;  // inside [THINK]...[/THINK]: text is reasoning
     json tools_;
     bool in_tools_ = false;
     // [TOOL_CALLS] came inside an open [THINK] block: it is text unless a complete call to an offered tool ends the

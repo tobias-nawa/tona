@@ -137,22 +137,37 @@ void test_inkling_block_header_ends_unclosed_thinking() {
     }
 }
 
+// [THINK]...[/THINK] is reasoning, as <think> is for the other families (tags dropped), in every chunking
+void test_ministral_think_block_is_reasoning() {
+    for (const size_t step : kSteps) {
+        const auto m = tona::ChatFamily::Mistral3;
+        const Result plain = run(m, true, tools_of("f"), "[THINK]plan[/THINK]answer", step);
+        EXPECT(plain.thinking == "plan" && plain.text == "answer" && plain.calls.empty());
+        const Result none = run(m, true, tools_of("f"), "answer only", step);
+        EXPECT(none.thinking.empty() && none.text == "answer only");
+        const Result brackets = run(m, true, tools_of("f"), "[THINK]a [x] [/y][/THINK]b [z]", step);
+        EXPECT(brackets.thinking == "a [x] [/y]" && brackets.text == "b [z]");
+        const Result unclosed = run(m, true, tools_of("f"), "[THINK]plan [", step);
+        EXPECT(unclosed.thinking == "plan [" && unclosed.text.empty());
+    }
+}
+
 void test_ministral_call_inside_an_open_think_block() {
     const std::string call = "[TOOL_CALLS]f[ARGS]{\"a\": \"1\"}";
     for (const size_t step : kSteps) {
         const auto m = tona::ChatFamily::Mistral3;
         const Result end = run(m, true, tools_of("f"), "[THINK]plan " + call, step);
-        EXPECT(end.calls.size() == 1 && end.calls[0].args["a"] == "1" && end.text == "[THINK]plan ");
+        EXPECT(end.calls.size() == 1 && end.calls[0].args["a"] == "1" && end.thinking == "plan " && end.text.empty());
         const Result mention = run(m, true, tools_of("f"), "[THINK]maybe [TOOL_CALLS] later[/THINK]answer", step);
-        EXPECT(mention.calls.empty() && mention.text == "[THINK]maybe [TOOL_CALLS] later[/THINK]answer");
+        EXPECT(mention.calls.empty() && mention.thinking == "maybe [TOOL_CALLS] later" && mention.text == "answer");
         const Result closed = run(m, true, tools_of("f"), "[THINK]plan[/THINK]" + call, step);
-        EXPECT(closed.calls.size() == 1 && closed.text == "[THINK]plan[/THINK]");
+        EXPECT(closed.calls.size() == 1 && closed.thinking == "plan" && closed.text.empty());
         const Result unknown = run(m, true, tools_of("g"), "[THINK]plan " + call, step);
-        EXPECT(unknown.calls.empty() && unknown.text == "[THINK]plan " + call);
+        EXPECT(unknown.calls.empty() && unknown.thinking == "plan " + call && unknown.text.empty());
         const Result off = run(m, true, json::array(), "[THINK]plan " + call, step);
         EXPECT(off.calls.empty());
         const Result cut = run(m, true, tools_of("f"), "[THINK]plan [TOOL_CALLS]f[ARGS]{\"a\": ", step);
-        EXPECT(cut.calls.empty() && cut.text == "[THINK]plan [TOOL_CALLS]f[ARGS]{\"a\": ");
+        EXPECT(cut.calls.empty() && cut.thinking == "plan [TOOL_CALLS]f[ARGS]{\"a\": " && cut.text.empty());
     }
 }
 
@@ -164,6 +179,7 @@ int main() {
         test_text_that_only_mentions_a_tag_stays_thinking();
         test_no_call_for_an_unknown_tool_a_truncated_call_or_no_tools();
         test_inkling_block_header_ends_unclosed_thinking();
+        test_ministral_think_block_is_reasoning();
         test_ministral_call_inside_an_open_think_block();
     });
 }

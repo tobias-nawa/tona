@@ -104,15 +104,23 @@ std::vector<ChatPiece> Mistral3Format::forced_call_pieces(const std::string& nam
     return {{std::string(kToolCallsTag), false}, {name, true}, {std::string(kArgsTag), false}};
 }
 
+// Text goes out as reasoning inside [THINK]...[/THINK] (the tags themselves are dropped) and as answer text outside
 void Mistral3Parser::emit_text(std::vector<Event>& out, std::string s) {
     if (s.empty()) return;
-    seen_ += s;
-    out.push_back({Event::text, std::move(s), {}});
+    out.push_back({in_think_ ? Event::thinking : Event::text, std::move(s), {}});
 }
 
-bool Mistral3Parser::in_think() const {
-    const size_t open = seen_.rfind(kThinkOpen), close = seen_.rfind(kThinkClose);
-    return open != std::string::npos && (close == std::string::npos || close < open);
+// Length of the tail of buf_ that may still grow into one of the tags. They start with the ASCII '[', so a cut there
+// never lands inside a multi-byte UTF-8 sequence and ordinary text streams without delay.
+size_t Mistral3Parser::partial_tag_len() const {
+    size_t hold = 0;
+    for (const std::string_view tag : {kToolCallsTag, kThinkOpen, kThinkClose})
+        for (size_t k = std::min(tag.size() - 1, buf_.size()); k > hold; --k)
+            if (std::string_view(buf_).substr(buf_.size() - k) == tag.substr(0, k)) {
+                hold = k;
+                break;
+            }
+    return hold;
 }
 
 std::vector<OutputParser::Event> Mistral3Parser::feed(const std::string& piece) {
@@ -124,32 +132,30 @@ std::vector<OutputParser::Event> Mistral3Parser::feed(const std::string& piece) 
             const size_t e = buf_.find(kThinkClose);
             if (e == std::string::npos) return out;
             // The block closed before the output ended: the tag was only text of the thinking
-            emit_text(out, buf_.substr(0, e + kThinkClose.size()));
+            emit_text(out, buf_.substr(0, e));
             buf_.erase(0, e + kThinkClose.size());
-            in_tools_ = held_in_think_ = false;
+            in_tools_ = held_in_think_ = in_think_ = false;
             continue;
         }
-        const size_t pos = buf_.find(kToolCallsTag);
-        if (pos != std::string::npos) {
-            emit_text(out, buf_.substr(0, pos));
+        size_t pos = std::string::npos;
+        std::string_view tag;
+        for (const std::string_view t : {kToolCallsTag, kThinkOpen, kThinkClose})
+            if (const size_t p = buf_.find(t); p < pos) pos = p, tag = t;
+        if (pos == std::string::npos) {
+            emit_text(out, buf_.substr(0, buf_.size() - partial_tag_len()));
+            buf_.erase(0, buf_.size() - partial_tag_len());
+            return out;
+        }
+        emit_text(out, buf_.substr(0, pos));
+        if (tag == kToolCallsTag) {
             buf_.erase(0, pos);
             in_tools_ = true;
-            held_in_think_ = in_think();
+            held_in_think_ = in_think_;
             if (!held_in_think_) return out;
             continue;
         }
-        // Hold back only a suffix that could still grow into [TOOL_CALLS]. It starts with the ASCII '[', so the cut
-        // never lands inside a multi-byte UTF-8 sequence and ordinary text streams without delay.
-        size_t hold = 0;
-        for (size_t k = std::min(kToolCallsTag.size() - 1, buf_.size()); k > 0; --k) {
-            if (std::string_view(buf_).substr(buf_.size() - k) == kToolCallsTag.substr(0, k)) {
-                hold = k;
-                break;
-            }
-        }
-        emit_text(out, buf_.substr(0, buf_.size() - hold));
-        buf_.erase(0, buf_.size() - hold);
-        return out;
+        in_think_ = tag == kThinkOpen;
+        buf_.erase(0, pos + tag.size());
     }
 }
 
