@@ -29,6 +29,12 @@ Every `/tona/v1/*` JSON response carries `"api_version": "1"`.
 | `DELETE /tona/v1/jobs/:id` | Cancel a queued or running background job | Returns `{"api_version": "1", "cancelled": true|false, "job": {...}}` |
 | `GET /tona/v1/context/ledger` | Export Lookback v2 ledger entries (`?status=active&include_persisted=1`) | Returns hashed session IDs and structured entries only |
 | `POST /tona/v1/context/ledger/item` | Mutate a ledger item (`{"session", "id", "action": "pin"|"unpin"|"forget"}`) | Returns `409` when Lookback is disabled or item is not active |
+| `GET /tona/v1/memory/projects` | Project memory: `{default_enabled, projects: [{key, name, path, enabled, entries}]}` | Same authentication as the ledger; separate per API key ([project-memory.md](project-memory.md)) |
+| `PUT /tona/v1/memory/default` | `{enabled}`: the setting of every project without its own | |
+| `GET`, `PUT`, `DELETE /tona/v1/memory/{key}` | The project's entries; `{enabled}` switches it; `DELETE` removes its file | `key` is 16 hex digits |
+| `POST /tona/v1/memory/{key}/entries` | `{kind, text}` with kind `rule`, `decision`, `fact` or `dead_end`; `422` with `reason` `secret`, `too_long`, `empty`, `hidden`, `erased` or `full` | |
+| `PATCH`, `DELETE /tona/v1/memory/{key}/entries/{id}` | `{text}` or `{strength: "sure"}`; `DELETE` erases the entry and its old text | |
+| `POST /tona/v1/memory/{key}/preview`, `/adopt` | `{text}` gives the entries a request would get; `{from}` takes over a project whose folder is gone | |
 
 ### Model task metadata
 
