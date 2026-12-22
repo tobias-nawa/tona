@@ -106,6 +106,7 @@ export class ProjectMemory {
       const list = await memoryApi.projects();
       this.projects = list.projects || [];
       this.defaultEnabled = Boolean(list.default_enabled);
+      this.showLookback(list.lookback_enabled);
     } catch (err) {
       this.failed(err);
       return;
@@ -137,6 +138,7 @@ export class ProjectMemory {
   }
 
   failed(err) {
+    this.showLookback(undefined);
     this.detail = null;
     const code = err?.code || "";
     const retry = { label: t("memory.try_again"), run: () => this.load() };
@@ -208,6 +210,7 @@ export class ProjectMemory {
     const d = this.detail;
     const entries = this.entries();
     this.renderHead(proj, d);
+    this.showLookback(d.lookback_enabled);
     this.renderAdopt(proj);
     $("mem-body").hidden = false;
     $("mem-off").hidden = d.enabled;
@@ -446,6 +449,11 @@ export class ProjectMemory {
     await this.load();
     this.setMsg(t("memory.wiped"));
     this.setDone(t("memory.wiped_all", { name }));
+  }
+
+  // showLookback says that Lookback is off; an engine that does not report it shows nothing.
+  showLookback(flag) {
+    $("mem-lookback").hidden = flag !== false;
   }
 
   // setDone writes the line above the page that says a delete worked; the project may be gone from the list by then.

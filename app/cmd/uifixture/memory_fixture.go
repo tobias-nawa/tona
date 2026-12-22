@@ -40,8 +40,10 @@ type memFixture struct {
 	dir      string
 	projects []*memProject
 	deflt    bool
-	next     int
-	calls    []string
+	// lookbackOff makes the answers say that Lookback is off, as the engine does when it runs with TONA_LOOKBACK=off
+	lookbackOff bool
+	next        int
+	calls       []string
 }
 
 var memSecretRe = regexp.MustCompile(`(?i)(password|passwd|secret|token|api.?key)\s*(is|=|:)`)
@@ -87,6 +89,10 @@ func (m *memFixture) reset(scenario string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.projects, m.next, m.calls, m.deflt = nil, 0, nil, false
+	m.lookbackOff = scenario == "lookback-off"
+	if m.lookbackOff {
+		scenario = "default"
+	}
 	switch scenario {
 	case "none":
 	case "off":
@@ -167,7 +173,8 @@ func (m *memFixture) detail(p *memProject) map[string]any {
 	if entries == nil {
 		entries = []memEntry{}
 	}
-	return map[string]any{"key": p.Key, "name": p.Name, "path": p.Path, "enabled": p.Enabled, "entries": entries}
+	return map[string]any{"key": p.Key, "name": p.Name, "path": p.Path, "enabled": p.Enabled, "entries": entries,
+		"lookback_enabled": !m.lookbackOff}
 }
 
 // handle answers /tona/v1/memory/... ; the first return value is false when the path is not a memory path.
@@ -181,7 +188,7 @@ func (m *memFixture) handle(w http.ResponseWriter, r *http.Request) bool {
 	m.calls = append(m.calls, r.Method+" "+r.URL.Path)
 	parts := strings.Split(rest, "/")
 	if rest == "projects" && r.Method == http.MethodGet {
-		memJSON(w, http.StatusOK, map[string]any{"default_enabled": m.deflt, "projects": m.projectRows()})
+		memJSON(w, http.StatusOK, map[string]any{"default_enabled": m.deflt, "lookback_enabled": !m.lookbackOff, "projects": m.projectRows()})
 		return true
 	}
 	if rest == "default" && r.Method == http.MethodPut {

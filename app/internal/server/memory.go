@@ -117,7 +117,11 @@ func (s *api) getMemoryProjects(w http.ResponseWriter, r *http.Request) {
 	for _, p := range list.Projects {
 		rows = append(rows, memoryProjectRow{MemoryProject: p, FolderMissing: folderMissing(p.Path)})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"default_enabled": list.DefaultEnabled, "projects": rows})
+	out := map[string]any{"default_enabled": list.DefaultEnabled, "projects": rows}
+	if list.LookbackEnabled != nil {
+		out["lookback_enabled"] = *list.LookbackEnabled
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *api) putMemoryDefault(w http.ResponseWriter, r *http.Request) {

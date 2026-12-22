@@ -10383,6 +10383,30 @@
         <source>Everything about {name} is deleted.</source>
       </segment>
     </unit>
+    <unit id="memory.lookback_title">
+      <notes>
+        <note category="context">Heading of the notice shown while the engine runs with Lookback off.</note>
+      </notes>
+      <segment>
+        <source>Lookback is off, so the project memory is off</source>
+      </segment>
+    </unit>
+    <unit id="memory.lookback_text">
+      <notes>
+        <note category="context">Explains why the memory does nothing while Lookback is off.</note>
+      </notes>
+      <segment>
+        <source>The project memory works through Lookback, the part of Tona that keeps the history of your chats. While Lookback is off, nothing is read or stored.</source>
+      </segment>
+    </unit>
+    <unit id="memory.lookback_how">
+      <notes>
+        <note category="context">What the user can do about it. TONA_LOOKBACK=off is the literal environment setting and stays untranslated.</note>
+      </notes>
+      <segment>
+        <source>To turn it on, remove TONA_LOOKBACK=off from the settings of the engine and start the engine again.</source>
+      </segment>
+    </unit>
     <unit id="memory.undone">
       <notes>
         <note category="context">Status line after undo.</note>

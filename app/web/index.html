@@ -1340,6 +1340,11 @@
         </div>
         <p id="mem-error" class="notice mem-notice" role="alert" hidden></p>
         <p id="mem-done" class="mem-done" role="status" hidden></p>
+        <section id="mem-lookback" class="mem-state" aria-labelledby="mem-lookback-title" hidden>
+          <h3 id="mem-lookback-title" data-i18n="memory.lookback_title">Lookback is off, so the project memory is off</h3>
+          <p data-i18n="memory.lookback_text">The project memory works through Lookback, the part of Tona that keeps the history of your chats. While Lookback is off, nothing is read or stored.</p>
+          <p class="muted small" data-i18n="memory.lookback_how">To turn it on, remove TONA_LOOKBACK=off from the settings of the engine and start the engine again.</p>
+        </section>
         <section id="mem-state" class="mem-state" aria-live="polite" hidden>
           <h3 id="mem-state-title"></h3>
           <p id="mem-state-text"></p>

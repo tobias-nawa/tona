@@ -107,6 +107,28 @@ func TestMemoryProjectsMarkAMissingFolder(t *testing.T) {
 	}
 }
 
+func TestMemorySaysWhenLookbackIsOff(t *testing.T) {
+	h, cookie, _ := memoryApp(t, func(r *http.Request) (int, string) {
+		if r.URL.Path == "/tona/v1/memory/projects" {
+			return 200, `{"default_enabled":false,"lookback_enabled":false,"projects":[]}`
+		}
+		return 200, `{"key":"a","name":"n","path":"","enabled":true,"entries":[],"lookback_enabled":false}`
+	})
+	for _, path := range []string{"/api/memory/projects", "/api/memory/projects/a"} {
+		rec := getAPI(h, cookie, path)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"lookback_enabled":false`) {
+			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestMemoryOmitsLookbackWhenTheEngineDoesNotSay(t *testing.T) {
+	h, cookie, _ := memoryApp(t, func(*http.Request) (int, string) { return 200, `{"default_enabled":false,"projects":[]}` })
+	if rec := getAPI(h, cookie, "/api/memory/projects"); strings.Contains(rec.Body.String(), "lookback_enabled") {
+		t.Fatalf("invented a field: %s", rec.Body.String())
+	}
+}
+
 func strconvQuote(s string) string { b, _ := json.Marshal(s); return string(b) }
 
 func TestMemoryAdoptChecksItsInput(t *testing.T) {

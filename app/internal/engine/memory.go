@@ -29,8 +29,10 @@ type MemoryProject struct {
 // MemoryProjects is the answer of GET /tona/v1/memory/projects: the setting for every project without its own, and
 // the projects.
 type MemoryProjects struct {
-	DefaultEnabled bool            `json:"default_enabled"`
-	Projects       []MemoryProject `json:"projects"`
+	DefaultEnabled bool `json:"default_enabled"`
+	// LookbackEnabled is nil for an engine that does not say; false means that Lookback is off and so is the memory.
+	LookbackEnabled *bool           `json:"lookback_enabled,omitempty"`
+	Projects        []MemoryProject `json:"projects"`
 }
 
 // MemoryEntry is one remembered item of a project. Strength is "sure" (acts as written) or "noted" (Tona is not
@@ -54,6 +56,8 @@ type MemoryDetail struct {
 	Path    string        `json:"path"`
 	Enabled bool          `json:"enabled"`
 	Entries []MemoryEntry `json:"entries"`
+	// LookbackEnabled as in MemoryProjects.
+	LookbackEnabled *bool `json:"lookback_enabled,omitempty"`
 }
 
 // MemoryUse is one entry a new chat would start with and why: always (a rule) or match (it fits the request).

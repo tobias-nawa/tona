@@ -387,6 +387,22 @@ def test_memory_engine_busy_for_real(env) -> None:
     env.fx.engine("up")
 
 
+def test_memory_lookback_off(env) -> None:
+    """Lookback off: the page says that the memory is off with it and what to do; Lookback on shows no notice."""
+    env.errors = []
+    page = _page(env)
+    _open(env, page)
+    expect(page.locator("#mem-lookback").is_hidden(), "no notice while Lookback is on")
+    _scenario(env, "lookback-off")
+    _leave_and_return(env, page)
+    expect(page.locator("#mem-lookback").is_visible(), "the notice shows while Lookback is off")
+    text = page.inner_text("#mem-lookback")
+    expect("Lookback is off" in text and "TONA_LOOKBACK=off" in text, f"it says what to do: {text!r}")
+    _check(env, page, "memory-lookback-off", "lookback-off")
+    _scenario(env, "default")
+    _clean(env)
+
+
 def test_memory_default_switch(env) -> None:
     """The switch for all projects turns the memory on for every project, also future ones."""
     env.errors = []
@@ -461,6 +477,7 @@ MEMORY = [
     test_memory_engine_states,
     test_memory_engine_busy_for_real,
     test_memory_default_switch,
+    test_memory_lookback_off,
     test_memory_entries_are_text,
     test_memory_long_and_many,
     *MEMORY_MORE,
