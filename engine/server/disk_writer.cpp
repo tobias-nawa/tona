@@ -82,9 +82,24 @@ struct DiskInventory {
     uintmax_t total = 0;
 };
 
-DiskInventory scan_disk_inventory(const std::string& dir, uint64_t fp) {
+// The fingerprint a cache file carries in the first 16 characters of its name ("<fp>-<hash>.bin"), 0 when it has none
+uint64_t name_fingerprint(const std::string& name) {
+    if (name.size() < 17 || name[16] != '-') return 0;
+    uint64_t v = 0;
+    for (size_t i = 0; i < 16; ++i) {
+        const char c = name[i];
+        const int d = c >= '0' && c <= '9' ? c - '0' : (c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1);
+        if (d < 0) return 0;
+        v = (v << 4) | static_cast<uint64_t>(d);
+    }
+    return v;
+}
+
+// Every .bin and .seg of the folder counts toward the limit, those of another fingerprint as well (another model, or
+// this model before its cache format changed). A .bin keeps the segments named in it under its own fingerprint, so when
+// the limit evicts it its segments go with it and nothing of an old format stays on the disk.
+DiskInventory scan_disk_inventory(const std::string& dir) {
     DiskInventory inv;
-    const std::string fp_prefix = std::format("{:016x}-", fp);
     std::error_code ec;
     for (const auto& f : std::filesystem::directory_iterator(dir, ec)) {
         const auto ext = f.path().extension();
@@ -96,14 +111,15 @@ DiskInventory scan_disk_inventory(const std::string& dir, uint64_t fp) {
         const std::string name = f.path().filename().string();
         inv.total += sz;
         if (ext == ".seg") {
-            if (name.starts_with(fp_prefix)) inv.seg_files[name] = {p, sz};
+            inv.seg_files[name] = {p, sz};
             continue;
         }
         const auto mtime = f.last_write_time(fec);
         if (fec) continue;
         BinFile bf{mtime, p, name, sz, {}};
+        const uint64_t fp = name_fingerprint(name);
         std::vector<SegHash> ids;
-        if (read_checkpoint_seg_refs(p, fp, ids)) {
+        if (fp != 0 && read_checkpoint_seg_refs(p, fp, ids)) {
             for (const SegHash& id : ids) {
                 const std::string sn = segment_filename(fp, id);
                 bf.seg_names.push_back(sn);
@@ -310,9 +326,12 @@ void DiskCacheWriter::process_job(Job& job) {
 // Makes room: deletes orphaned .seg files first, then the longest unused .bin files (modification time, renewed on
 // read) along with any .seg files whose on-disk refcount drops to zero, until the deduplicated limit holds.
 std::vector<std::string> DiskCacheWriter::prune_files(const std::string& keep_path) const {
-    DiskInventory inv = scan_disk_inventory(dir_, fingerprint_);
+    DiskInventory inv = scan_disk_inventory(dir_);
+    // Orphans are only dropped for this fingerprint: a segment of another one may be in flight (written before its
+    // .bin)
+    const std::string own_prefix = std::format("{:016x}-", fingerprint_);
     for (const auto& [name, sf] : inv.seg_files) {
-        if (inv.seg_refs[name] == 0) drop_file_and_account(sf.path, sf.size, inv.total);
+        if (name.starts_with(own_prefix) && inv.seg_refs[name] == 0) drop_file_and_account(sf.path, sf.size, inv.total);
     }
     const std::string keep_name = base_name(keep_path);
     std::sort(inv.bins.begin(), inv.bins.end(), [](const BinFile& a, const BinFile& b) { return a.mtime < b.mtime; });
