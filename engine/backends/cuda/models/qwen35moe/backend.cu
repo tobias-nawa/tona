@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/kv_env.h"
@@ -60,8 +61,11 @@ public:
         const int seqs = seqs_from_env();
         const KvPlanOptions kv_opt = kv_options_from_env(dev_);
         const SeqLayout sl = compute_seq_layout(m.hp(), kv_opt.int8);
-        const OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
-        const OffloadPlan op = plan_offload_vram_split(m.plan(), m.hp(), sl, lim, kv_opt);
+        OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
+        const OffloadPlan op = plan_lowering_ctx(
+            lim, [&](const OffloadLimits& l) { return plan_offload_vram_split(m.plan(), m.hp(), sl, l, kv_opt); },
+            [](const OffloadPlan& p) { return p.dense_fits; });
+        note_lowered_ctx("CUDA backend", o.max_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.max_ctx;
         log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);
         if (!op.dense_fits) {

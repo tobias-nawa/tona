@@ -362,7 +362,8 @@ void test_command_links_and_path_hint(const fs::path& dir) {
 void test_conf_round_trip() {
     in::Settings s;
     // All of Settings is in the file: `tona start` starts the server from it
-    s.model = "ornith-1.5-35b-a3b", s.drafter = "mtp", s.ram_gb = 48, s.vram_gb = 14.5, s.seqs = 3, s.ctx = 131072;
+    s.model = "ornith-1.5-35b-a3b", s.drafter = "mtp", s.ram_gb = 48, s.vram_gb = 14.5, s.vram_limit = true, s.seqs = 3,
+    s.ctx = 131072;
     s.clock_hold = true, s.oea = false, s.role_effort = "aux=low";
     const std::string full = in::render_release_conf(s);
     const in::Values v = in::parse_values(full);

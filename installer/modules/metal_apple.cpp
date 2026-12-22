@@ -15,6 +15,7 @@
 #include "core/flow.h"
 #include "core/module.h"
 #include "core/pkgs.h"
+#include "core/setup/kv_plan.h"
 #include "core/speed.h"
 #include "core/sys.h"
 
@@ -35,9 +36,6 @@ constexpr double kMinGpuGb = 10.0;
 // set the experts do not get (dense weights, KV, buffers): coder-iq1_m 26.8 GB working set less the 10.8 GB expert
 // budget of that start (same file); coder-dmt-164 keeps its 17 GB of experts resident (unverified: no start log of
 // the split). Bytes per token as the Coder's (docs/backends/hip-rx9060xt.md), dmt-164 with its 17 GB of experts.
-// Metal QSA KV cache and indexer per conversation and position (engine/backends/metal/seq.mm, FP16 KV #308):
-// 13 QSA layers (12 target + 1 MTP), fp16 K and V (half of f32: 2 * 256) + raw/pooled indexer = 35,456 B/pos.
-constexpr double KV_BYTES_PER_POS = 35456.0;
 // Effective KV read cost per position on Metal (FP16 KV, 2026-12-02-mac-metal-fp16-kv.md and
 // 2026-12-07-final-sweep-m1max.md): Ornith 22.5 KB/pos reproduces 62.7 -> 52.1 tok/s (+0.5%); Bolt 42 KB/pos accounts
 // for ALU-bound Metal attention and reproduces both the 2026-12-07 512p->16K sweep (24.1 -> 21.4 tok/s) and the
@@ -97,7 +95,8 @@ const Chip* find_chip(const std::string& cpu) {
 Machine machine_of(const Hardware& h, const Settings& s, double fixed_gb) {
     Machine m;
     // `fixed_gb` holds the KV cache of the measured start (one agent, 32K); a larger cache takes the experts' room
-    const double kv_gb = (s.ctx * s.seqs - 32768.0) * KV_BYTES_PER_POS / GB;
+    // Per model row of the Metal cache (f32, core/memory/kv_rows.h); the measured start held 32K of one agent
+    const double kv_gb = (s.ctx * s.seqs - 32768.0) * kv_bytes_per_pos("metal", s.model, s.drafter) / GB;
     if (const Chip* c = find_chip(h.cpu)) m.gpu_gbs = c->peak_gbs * GPU_READ_SHARE, m.units = c->cores;
     m.fast_gb = std::max(0.0, s.vram_gb - fixed_gb - kv_gb);
     if (h.disk_speed.expert_mb_s > 0) m.drive_gbs = h.disk_speed.expert_mb_s / 1000;

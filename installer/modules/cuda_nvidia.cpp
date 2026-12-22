@@ -15,6 +15,7 @@
 #include "core/module.h"
 #include "core/pkgs.h"
 #include "core/preflight.h"
+#include "core/setup/kv_plan.h"
 #include "core/speed.h"
 #include "core/sys.h"
 
@@ -23,7 +24,6 @@ namespace tona::install {
 namespace {
 
 constexpr double GB = 1e9;
-constexpr double KV_BYTES_PER_POS = 0.23e9 / 16384;
 // Lowest compute capability the build targets (TONA_CUDA_ARCHS default "80;86;89;120")
 constexpr int kMinSm = 80;
 // Hard floor allows 8 GB GPUs (~6.0-6.5 GB free after desktop) running Inkling/Ornith with host expert offload
@@ -106,24 +106,21 @@ public:
         s.model = primary_model(default_selection(budget_of(h)));
         // RAM: everything except 6 GB for system and desktop (as on the reference backend)
         s.ram_gb = std::max(8.0, std::floor(h.ram_total / GB - 6));
-        // VRAM: what is free now minus a 0.64 GB reserve, capped at total minus 1.0 GB so doctor passes when vram_used
-        // == 0
-        if (const Gpu* g = pick(h)) {
-            const double free_limit = std::floor((g->vram_total - g->vram_used) / GB * 10 - 6.4) / 10;
-            const double total_cap = std::floor((g->vram_total / GB - 1.0) * 10) / 10;
-            s.vram_gb = std::min(free_limit, total_cap);
-        }
+        // VRAM: what is free now; no limit is written, the engine takes the free memory at its start less its reserve
+        if (const Gpu* g = pick(h)) s.vram_gb = std::floor((g->vram_total - g->vram_used) / GB * 10) / 10;
         s.drafter = default_drafter(s.model, s);
-        s.seqs = s.ram_gb >= 24 ? 2 : 1;
+        s.seqs = fit_agents("cuda", s, s.ram_gb >= kTwoAgentRamGb ? 2 : 1);
         s.ctx = auto_context(s);
         s.prompt_cache_gb = h.disk_free > 150 * GB ? 16 : 4;
         return s;
     }
 
-    int auto_context(const Settings& s) const override {
-        const auto& mem = model_memory_of(s);
-        return plan_context({s.ram_gb, mem.pin_all_gb(), KV_BYTES_PER_POS, s.seqs});
-    }
+    // Conversations per model: Inkling and Ministral run one (core/memory/kv_rows.h)
+    int max_agents_of(const std::string& model) const override { return kv_max_agents("cuda", model); }
+
+    // The cache of every agent sits in graphics memory next to the weights (until the KV split of the CUDA backend):
+    // the largest context the card holds while the experts keep the slots the engine needs (core/setup/kv_plan.h)
+    int auto_context(const Settings& s) const override { return plan_kv_context("cuda", s); }
 
     Estimate estimate(const Hardware& h, const Settings& s, const std::string& model) const override {
         Estimate e;
@@ -139,10 +136,10 @@ public:
         Machine m;
         m.gpu_gbs = cuda_gpu_gbs(g);
         m.units = cuda_gpu_units(g);
-        const double room = s.vram_gb - mem.vram_base_gb - (s.seqs - 1) * mem.vram_seq_gb;
+        const double room = s.vram_gb - engine_reserve_gb() - mem.vram_base_gb - (s.seqs - 1) * mem.vram_seq_gb;
         m.fast_gb = std::max(0.0, room), m.short_gb = std::max(0.0, -room);
-        const double kv = s.ctx * KV_BYTES_PER_POS * s.seqs / GB;
-        m.ram_gb = std::max(0.0, s.ram_gb - kv - mem.ram_overhead_gb);
+        // the cache is in graphics memory here, so it takes no RAM; the context plan keeps its share of the card small
+        m.ram_gb = std::max(0.0, s.ram_gb - mem.ram_overhead_gb);
         m.ram_gbs = h.ram_gbs;
         m.drive_gbs = h.disk_speed.measured ? h.disk_speed.seq_mb_s / 1000.0 : 2.6;
         const bool same_class = g && g->vram_total >= 22 * GB && h.ram_total >= 45 * GB;
@@ -159,13 +156,16 @@ public:
         if (!h.avx2) n.push_back({true, "this CPU has no AVX2 (x86-64-v3 required): " + h.cpu});
         const auto& mem = model_memory_of(s);
         const double need = std::min(kMinVramGb + std::max(0, s.seqs - 1) * mem.vram_seq_gb, mem.vram_min_gb(s.seqs));
-        if (g && s.vram_gb < need) n.push_back({true, vram_limit_note(g, s.vram_gb, need)});
+        if (g && s.vram_gb - engine_reserve_gb() < need)
+            n.push_back({true, vram_limit_note(g, s.vram_gb - engine_reserve_gb(), need, s.vram_limit)});
+        if (s.vram_dropped) n.push_back({false, kVramDecidedNote});
         if (mem.experts_gb > 0 && s.ram_gb < 20)
             n.push_back({false, "below 20 GB RAM the model is read from the drive while it answers: much slower"});
         else if (mem.experts_gb > 0 && s.ram_gb < mem.pin_all_gb())
             n.push_back({false, std::format("below a RAM limit of ~{:.0f} GB part of the model is read from the drive: "
                                             "slower",
                                             mem.pin_all_gb())});
+        for (Note& x : kv_context_notes("cuda", s)) n.push_back(std::move(x));
         if (s.ram_gb * GB > h.ram_total - 2 * GB) n.push_back({true, kRamForSystemNote});
         return n;
     }

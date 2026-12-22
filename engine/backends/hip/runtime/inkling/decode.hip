@@ -14,6 +14,7 @@
 #include "backends/hip/runtime/inkling/kernels.h"
 #include "backends/hip/runtime/inkling/prof.h"
 #include "models/inkling/kv_format.h"
+#include "models/inkling/vram_geometry.h"
 
 namespace tona::gpu::inkling {
 
@@ -52,13 +53,11 @@ std::vector<int64_t> Forward::layer_expert_weight_bytes(const Inkling2LoopModel&
 
 int64_t Forward::fixed_bytes(const Inkling2LoopModel& m, int chunk_w) {
     const Inkling2Hparams& h = m.hp();
-    const int64_t kv = (int64_t)h.n_head_kv * h.head_dim, d = h.d, T = chunk_w;
-    const int64_t local = h.n_visits() - h.n_global_visits();
-    const int64_t max_in = (int64_t)std::max<size_t>(
-        {2 * (size_t)h.d, (size_t)h.n_head * h.head_dim, (size_t)h.expert_ff, (size_t)h.gate_rank});
-    const int64_t chunk = T * 4 * (60 * d + h.n_used * (2 * d + 3 * h.expert_ff) + 3 * max_in / 2);  // work buffers
-    return local * (h.window + T) * kv * 4 + (int64_t)h.n_visits() * (h.conv - 1) * (2 * kv + 2 * d) * 8 + chunk +
-           (int64_t)h.vocab * 4;
+    tona::inkling::BufferShape s;
+    s.d = h.d, s.n_head = h.n_head, s.n_head_kv = h.n_head_kv, s.head_dim = h.head_dim, s.expert_ff = h.expert_ff;
+    s.gate_rank = h.gate_rank, s.n_used = h.n_used, s.conv = h.conv, s.window = h.window, s.vocab = h.vocab;
+    s.visits = h.n_visits(), s.global_visits = h.n_global_visits();
+    return tona::inkling::hip_fixed_buffer_bytes(s, chunk_w);
 }
 
 int64_t Forward::fp8_core_bytes(const Inkling2LoopModel& m) {

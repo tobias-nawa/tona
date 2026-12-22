@@ -43,6 +43,27 @@ std::string gpu_label(const Gpu* g) {
     return name.starts_with(g->vendor) ? name : g->vendor + " " + name;
 }
 
+// A card where no model keeps a context a coding agent can work in (core/setup/kv_plan.h): what is missing, in plain
+// words
+std::string no_model_note(const HwBudget& b) {
+    if (!b.has_gpu || b.one_memory || !fitting_models("coding", b).empty() || !fitting_models("knowledge", b).empty())
+        return "";
+    HwBudget more = b;
+    for (int gb = static_cast<int>(b.vram_gb) + 1; gb <= 64; gb++) {
+        more.vram_gb = gb;
+        if (!fitting_models("coding", more).empty())
+            return std::format(
+                "No model fits this machine: with {:.0f} GB of graphics memory and {:.0f} GB of RAM every "
+                "model would keep less than 8K of context. A card with "
+                "{} GB of graphics memory would do.",
+                b.vram_gb, b.ram_gb, gb);
+    }
+    return std::format(
+        "No model fits this machine: with {:.0f} GB of graphics memory and {:.0f} GB of RAM every model "
+        "would keep less than 8K of context.",
+        b.vram_gb, b.ram_gb);
+}
+
 std::string gpu_text(const Gpu* g) {
     if (!g) return "none found";
     return std::format("{} · {:.0f} GB", gpu_label(g), nominal_vram_gb(g->vram_total));
@@ -201,6 +222,8 @@ Element Wizard::tasks_body() {
     // A second run says what is there already: it is not a first install
     if (const std::string v = installed_version(target_); !v.empty())  // one readlink, only on this page
         l.push_back(ui::dim("Installed: tona " + v + (st_.had_conf ? ", your choices from the last setup" : "")));
+    if (const std::string why = no_model_note(st_.match.budget); !why.empty())
+        for (const std::string& line : ui::wrap_lines("! " + why, std::max(40, cols_ - 2))) l.push_back(ui::bad(line));
     l.push_back(ui::blank());
     append_spoken_chips(l, st_.selection, more_languages_, cursor_, cols_);
     l.push_back(ui::blank());

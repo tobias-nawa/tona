@@ -134,7 +134,7 @@ void test_continuous_hw_fit() {
     };
     const StrVec i_only{"inkling-2-mini-iq3_s"};
     const StrVec io{"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"}, iq{"inkling-2-mini-iq3_s", "qwen4-35b-a3b"};
-    for (double v : {8.0, 12.0}) check(ref_pc(16, v), i_only, "PC 8-12/16");
+    for (double v : {4.0, 8.0, 12.0}) check(ref_pc(16, v), v < 5 ? StrVec{} : i_only, "PC 4-12/16 (4: under 8K)");
     check(ref_pc(24.0, 16), io, "PC 16/24");
     check(ref_pc(32.0, 16), iq, "PC 16/32");
     for (double v : {16.0, 24.0, 32.0}) check(ref_pc(64, v), iq, "PC 64 GB");

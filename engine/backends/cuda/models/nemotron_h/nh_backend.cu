@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/kv_env.h"
@@ -70,12 +71,18 @@ public:
         const bool kv_int8 = sl.kv_int8();
         const size_t est = o.drafter ? NhDrafter::estimate_bytes(*o.drafter) : 0;
         const size_t dr_res = est > kDrafterSlack ? est - kDrafterSlack : 0;
-        const OffloadLimits lim = nh_read_limits(dev_, max_ctx_, seqs, dr_res);
+        OffloadLimits lim = nh_read_limits(dev_, max_ctx_, seqs, dr_res);
         const size_t seqs_n = static_cast<size_t>(seqs);
         const KvShape shape{seqs_n, 0, sl.kv_row_bytes, sl.kv_row_bytes};
-        const NhOffloadPlan op = plan_kv_split<NhOffloadPlan>(shape, lim, kv_opt, [&](const OffloadLimits& l) {
-            return plan_nh_offload_vram(m.plan(), m.hp(), m.layers(), sl, l);
-        });
+        const NhOffloadPlan op = plan_lowering_ctx(
+            lim,
+            [&](const OffloadLimits& l) {
+                return plan_kv_split<NhOffloadPlan>(shape, l, kv_opt, [&](const OffloadLimits& h) {
+                    return plan_nh_offload_vram(m.plan(), m.hp(), m.layers(), sl, h);
+                });
+            },
+            [](const NhOffloadPlan& p) { return p.base.dense_fits; });
+        note_lowered_ctx("CUDA nemotron_h_moe", o.max_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.base.max_ctx;
         log_kv_split(op.base, lim.max_ctx, sl.kv_row_bytes, kv_int8);
         if (!op.base.dense_fits) {

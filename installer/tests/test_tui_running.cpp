@@ -93,7 +93,7 @@ void test_no_server_says_not_started() {
 
 void test_changed_settings_are_named_in_plain_words() {
     in::Settings a, b = a;
-    b.port = a.port + 1, b.network = true, b.vram_gb = a.vram_gb + 1;
+    b.port = a.port + 1, b.network = true, b.vram_gb = a.vram_gb + 1, b.vram_limit = true;
     b.languages = {"python"};  // steers setup only: the server does not read it
     const std::vector<std::string> names = in::server_changes(a, b, "");
     EXPECT((names == std::vector<std::string>{"port", "network access", "VRAM limit"}));

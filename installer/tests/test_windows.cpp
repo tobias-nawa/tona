@@ -104,8 +104,8 @@ void test_module() {
     EXPECT(m && m->name() == "cuda");
     if (!m) return;
     const in::Settings s = m->recommend(h);
-    // decimal GB, as TONA_VRAM_GB: (97887 - 441) MiB minus a reserve of 0.64 GB
-    EXPECT(s.vram_gb > 100 && s.vram_gb < 102 && s.ram_gb > 130 && s.shell);
+    // decimal GB, what is free: (97887 - 441) MiB; no limit is written, the engine takes its reserve off at its start
+    EXPECT(s.vram_gb > 102 && s.vram_gb < 103 && !s.vram_limit && s.ram_gb > 130 && s.shell);
     for (const in::Note& n : m->check(h, s)) EXPECT(!n.warn);
     // Linux also has a signed CUDA release (linux-x86_64-cuda), with shell profile setup enabled
     in::Hardware linux_box = h;
@@ -434,19 +434,20 @@ void test_windows_path_steps_and_advice() {
     }
 }
 
-void test_vram_recommendation_respects_doctor_cap() {
+void test_vram_recommendation_writes_no_limit() {
     for (const double gib : {16.0, 24.0}) {
         in::Hardware amd = radeon_v710();
         amd.gpus[0].vram_total = static_cast<int64_t>(gib * kGiB);
         amd.gpus[0].vram_used = 0;  // Windows AMD / headless Linux GPUs report 0 used
         const in::Settings sa = in::hip_gfx1200_module().recommend(amd);
-        EXPECT(sa.vram_gb <= static_cast<double>(amd.gpus[0].vram_total) / 1e9 - 1.0);
+        EXPECT(!sa.vram_limit);  // no limit written: nothing for `tona doctor` to find above the card
+        EXPECT(!in::render(sa, "root").contains("TONA_VRAM_GB"));
 
         in::Hardware nv = rtx_pro_6000();
         nv.gpus[0].vram_total = static_cast<int64_t>(gib * kGiB);
         nv.gpus[0].vram_used = 0;
         const in::Settings sn = in::cuda_nvidia_module().recommend(nv);
-        EXPECT(sn.vram_gb <= static_cast<double>(nv.gpus[0].vram_total) / 1e9 - 1.0);
+        EXPECT(!sn.vram_limit);
     }
 }
 
@@ -458,7 +459,7 @@ int main() {
             test_detection_rows();
             test_module();
             test_windows_amd_hip();
-            test_vram_recommendation_respects_doctor_cap();
+            test_vram_recommendation_writes_no_limit();
             test_windows_path_steps_and_advice();
             test_class_of_a_big_machine();
             test_text();

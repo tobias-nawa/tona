@@ -1,0 +1,189 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// KV cache bytes per context position of every model Tona offers, on each GPU backend, and the number of conversations
+// each backend runs for it: one table that the setup (installer/core/setup/kv_plan.cpp) and the tests of the backends
+// read, so a change of a cache format is one edit here. Backend-free math, no includes beyond the standard library.
+//
+// A row is derived from the attention layout of the model (layers that keep a cache, KV heads, head size) and the
+// element format of the backend, with the same formulas as the engine's buffers:
+//   HIP     int8 with one f32 scale per 32 values: models/qwen35moe/buffers.cpp, qwen4exp/buffers.cpp,
+//           nemotron_h/buffers.cpp; FP16 for Inkling (runtime/inkling/decode.hip) and Ministral (ministral3/forward.h);
+//           NVFP4 for Bienenelfe (kolibri1/buffers.cpp)
+//   CUDA    F16: backends/cuda/plan.h SeqLayout::kv_row (Ornith, Coder, Qwen4), nemotron_h/nh_plan.h, ik_backend.cu,
+//           ministral3/forward.cu, kolibri1/plan.h
+//   Metal   f32 (FP16 only with TONA_METAL_KV_FP16=1): qwen35moe/runner.mm, qwen4exp/seq.mm (plus the raw indexer key),
+//           nemotron_h/pass.h
+// The layouts are the hyperparameters of the shipped files; engine/backends/cuda/tests/test_setup_plan_matrix.cpp
+// derives each from them with the engine's own functions (is_attn, is_qsa, the visit list of the loop) and the Ornith
+// CUDA row from compute_seq_layout. A cache format or placement that changes is one line in the block "formats and
+// placements" below:
+//   feat/cuda-kv-split    kOrnithFamilyCuda = Fmt::Int8, kOrnithFamilyCudaPlaceIsSplit = 1
+//   feat/inkling-kv-int8  kInkling{Hip,Cuda} = Fmt::Int8; later kMinistral{Hip,Cuda} = Fmt::Int8
+#pragma once
+
+#include <cstdint>
+#include <string_view>
+
+namespace tona::kvrows {
+
+enum class Backend { Hip, Cuda, Metal };
+
+// Where the cache of a conversation lives, which decides what limits the context
+//   Ram     pinned host memory (HIP Ornith family: the hot head in VRAM is a few percent of the cache)
+//   Vram    all cells in graphics memory next to the weights: the card limits the context
+//   Split   a VRAM head and pinned RAM for the rest (as Ram for the context, see backends/hip/runtime/kv_place.h)
+//   Unified one memory (Metal): the working set limits the context
+enum class Placement { Ram, Vram, Split, Unified };
+
+enum class Fmt { Int8, F16, F32 };
+
+constexpr int64_t row_bytes_f16(int n_kv, int head_dim) { return int64_t{n_kv} * 2 * head_dim * 2; }
+constexpr int64_t row_bytes_f32(int n_kv, int head_dim) { return int64_t{n_kv} * 2 * head_dim * 4; }
+// int8 values and one f32 scale per 32 of them, K and V
+constexpr int64_t row_bytes_int8(int n_kv, int head_dim) {
+    return int64_t{n_kv} * 2 * head_dim + int64_t{n_kv} * 2 * (head_dim / 32) * 4;
+}
+
+constexpr int64_t row_bytes(Fmt f, int n_kv, int head_dim) {
+    return f == Fmt::Int8  ? row_bytes_int8(n_kv, head_dim)
+           : f == Fmt::F16 ? row_bytes_f16(n_kv, head_dim)
+                           : row_bytes_f32(n_kv, head_dim);
+}
+
+// Formats and placements, one line each (Hip, Cuda, Metal)
+inline constexpr Fmt kOrnithFamilyHip = Fmt::Int8;
+inline constexpr Fmt kOrnithFamilyCuda = Fmt::F16;
+inline constexpr Fmt kOrnithFamilyMetal = Fmt::F32;
+inline constexpr Fmt kInklingHip = Fmt::F16;
+inline constexpr Fmt kInklingCuda = Fmt::F16;
+inline constexpr Fmt kMinistralHip = Fmt::F16;
+inline constexpr Fmt kMinistralCuda = Fmt::F16;
+// The CUDA Ornith family: Vram today; Split once the backend places the cache like HIP (then the RAM limits the
+// context)
+inline constexpr int kOrnithFamilyCudaPlaceIsSplit = 0;
+
+struct Layout {
+    int layers;  // attention layers that keep a cache (Inkling: global visits of the looped stack, Ministral: all)
+    int n_kv;
+    int head_dim;
+};
+
+struct BackendRow {
+    int64_t pos_bytes;      // KV bytes per context position, all layers of the main model
+    int64_t drafter_bytes;  // the drafter's cache per position when it has one that grows with the context
+    Placement placement;
+    // The share of the graphics memory the cache may take when `placement` is Vram, so the experts keep the rest
+    // (the planners of the engine: models/inkling/vram_plan.h offload branch 25 % of what is left after the dense
+    // weights; backends/hip/runtime/kv_place.h kOrnithFamilyKv 13.5 % of the free memory); 0: no share, the
+    // engine's rule is "all that is left" (Ministral)
+    double vram_share;
+    bool share_after_base;  // the share applies to the memory after the dense weights, else to all of it
+    int max_agents;         // conversations the backend runs at once for this model
+};
+
+struct Model {
+    std::string_view id;
+    Layout layout;
+    BackendRow hip, cuda, metal;
+};
+
+constexpr int kMaxAgentsAll = 4;
+constexpr double kInklingVramShare = 0.25;        // models/inkling/vram_plan.h plan_offload
+constexpr double kOrnithFamilyVramShare = 0.135;  // core/memory/kv_place.h kOrnithFamilyKvPolicy once the split is in
+
+constexpr Layout kCoderLayout{12, 2, 256};
+constexpr Layout kOrnithLayout{10, 2, 256};  // Qwen4 has the same attention layers
+constexpr Layout kBoltLayout{8, 2, 128};
+constexpr Layout kInklingLayout{8, 8, 128};  // 4 global layers, two of them in the loop of 3 visits: 8 visits
+constexpr Layout kMinistralLayout{40, 8, 128};
+// 4 owning sparse layers with 4 KV heads; NVFP4 takes 72 bytes per head and layer for K and V each (576 per layer)
+constexpr Layout kBienenelfeLayout{4, 4, 128};
+
+constexpr int64_t row_of(const Layout& l, Fmt f) { return l.layers * row_bytes(f, l.n_kv, l.head_dim); }
+// One layer of the family's layout: the MTP head
+constexpr int64_t layer_of(const Layout& l, Fmt f) { return row_bytes(f, l.n_kv, l.head_dim); }
+
+// The Ornith family on HIP keeps the cache in pinned RAM (a hot head in VRAM); on CUDA it is in graphics memory until
+// the KV split of the CUDA backend lands
+constexpr BackendRow hip_ram(const Layout& l, bool mtp) {
+    return {row_of(l, kOrnithFamilyHip),
+            mtp ? layer_of(l, kOrnithFamilyHip) : 0,
+            Placement::Ram,
+            0.0,
+            false,
+            kMaxAgentsAll};
+}
+constexpr BackendRow cuda_family(const Layout& l, bool mtp, int agents = kMaxAgentsAll) {
+    const bool split = kOrnithFamilyCudaPlaceIsSplit != 0;
+    return {row_of(l, kOrnithFamilyCuda),
+            mtp ? layer_of(l, kOrnithFamilyCuda) : 0,
+            split ? Placement::Split : Placement::Vram,
+            split ? 0.0 : kOrnithFamilyVramShare,
+            false,
+            agents};
+}
+// Metal: Qwen4 and the Coder add the raw f32 indexer key (512 bytes per layer, qwen4exp/seq.mm); the MTP layer there is
+// the same (the Ornith one is assumed equal: not read to the line)
+constexpr BackendRow metal_family(const Layout& l, int indexer_bytes, bool mtp) {
+    return {row_of(l, kOrnithFamilyMetal) + int64_t{l.layers} * indexer_bytes,
+            mtp ? layer_of(l, kOrnithFamilyMetal) + indexer_bytes : 0,
+            Placement::Unified,
+            0.0,
+            false,
+            kMaxAgentsAll};
+}
+// Rows that the engine plans itself (Inkling: models/inkling/vram_plan.h and the CUDA counterpart, Ministral: all that
+// is left after the weights); `share` is the planner's cap for the cache
+constexpr BackendRow engine_vram(const Layout& l, Fmt f, int64_t drafter, double share, bool after_base) {
+    return {row_of(l, f), drafter, Placement::Vram, share, after_base, 1};
+}
+constexpr BackendRow unified(const Layout& l, Fmt f, int64_t drafter) {
+    return {row_of(l, f), drafter, Placement::Unified, 0.0, false, kMaxAgentsAll};
+}
+// Bienenelfe: NVFP4 on every backend
+constexpr BackendRow nvfp4(Placement p) { return {int64_t{4} * 576, 0, p, 0.0, false, kMaxAgentsAll}; }
+
+// DSpark: one global layer of 8 KV heads in FP16 (backends/hip/runtime/inkling/dspark.hip)
+constexpr int64_t kInklingDrafterRow = row_bytes_f16(8, 128);
+
+// Bolt: the LiLiCorr drafter keeps a fixed ring (window 1,024), nothing that grows with the context. With a drafter the
+// HIP Mega runtime runs one sequence (runtime/mega_build_slots.cpp: "if (drafter_) n_seqs_ = 1") and CUDA the same
+// (nemotron_h/nh_backend.cu), so HIP and CUDA say one; the Metal backend takes TONA_SEQS as given. Inkling: one
+// conversation on HIP and CUDA (backend.h, ik_backend.cu); the Metal engine clamps to one only while a drafter runs
+// (inkling2/backend.mm seqs_from_env), so the table keeps the engine's maximum there. Ministral: one on HIP and CUDA.
+inline constexpr Model kModels[] = {
+    {"coder-iq1_m", kCoderLayout, hip_ram(kCoderLayout, true), cuda_family(kCoderLayout, true),
+     metal_family(kCoderLayout, 512, true)},
+    {"ornith-1.5-35b-a3b", kOrnithLayout, hip_ram(kOrnithLayout, true), cuda_family(kOrnithLayout, true),
+     metal_family(kOrnithLayout, 0, true)},
+    {"qwen4-35b-a3b", kOrnithLayout, hip_ram(kOrnithLayout, true), cuda_family(kOrnithLayout, true),
+     metal_family(kOrnithLayout, 512, true)},
+    {"nemotron-bolt-74b-a9b-24gb",
+     kBoltLayout,
+     {row_of(kBoltLayout, kOrnithFamilyHip), 0, Placement::Ram, 0.0, false, 1},
+     cuda_family(kBoltLayout, false, 1),
+     metal_family(kBoltLayout, 0, false)},
+    {"inkling-2-mini-iq3_s", kInklingLayout,
+     engine_vram(kInklingLayout, kInklingHip, kInklingDrafterRow, kInklingVramShare, true),
+     engine_vram(kInklingLayout, kInklingCuda, kInklingDrafterRow, kInklingVramShare, true),
+     unified(kInklingLayout, Fmt::F16, kInklingDrafterRow)},
+    {"ministral-3-14b", kMinistralLayout, engine_vram(kMinistralLayout, kMinistralHip, 0, 0.0, true),
+     engine_vram(kMinistralLayout, kMinistralCuda, 0, 0.0, true), unified(kMinistralLayout, Fmt::F16, 0)},
+    {"bienenelfe-1.1-iq2_xs", kBienenelfeLayout, nvfp4(Placement::Vram), nvfp4(Placement::Vram),
+     nvfp4(Placement::Unified)},
+    {"bienenelfe-1.1-q4_k_m", kBienenelfeLayout, nvfp4(Placement::Vram), nvfp4(Placement::Vram),
+     nvfp4(Placement::Unified)},
+};
+
+// The row of a model on a backend; the Coder's for an id without one (as the installer's memory table)
+constexpr const Model& model_of(std::string_view id) {
+    for (const Model& m : kModels)
+        if (m.id == id) return m;
+    return kModels[0];
+}
+
+constexpr const BackendRow& row_for(const Model& m, Backend b) {
+    return b == Backend::Hip ? m.hip : b == Backend::Cuda ? m.cuda : m.metal;
+}
+
+}  // namespace tona::kvrows

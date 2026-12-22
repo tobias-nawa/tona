@@ -7,6 +7,7 @@
 #include "core/context_plan.h"
 #include "core/flow.h"
 #include "core/room.h"
+#include "core/setup/kv_plan.h"
 #include "core/speed.h"
 
 namespace tona::install {
@@ -53,7 +54,8 @@ std::string hardware_text(const Hardware& h, const Module* m) {
 std::string settings_text(const Settings& s) {
     std::string o;
     o += std::format("RAM limit        {:g} GB (page cache included)\n", s.ram_gb);
-    o += std::format("VRAM limit       {:g} GB\n", s.vram_gb);
+    o += s.vram_limit ? std::format("VRAM limit       {:g} GB\n", s.vram_gb)
+                      : std::string("VRAM limit       none (the engine takes what is free)\n");
     const std::vector<std::string> all = models_of(s);
     o += std::format("Model            {}{}\n", s.model, all.size() > 1 ? " (starts the server)" : "");
     if (all.size() > 1) o += std::format("Also downloaded  {}\n", join_list({all.begin() + 1, all.end()}));
@@ -61,7 +63,13 @@ std::string settings_text(const Settings& s) {
     o += std::format("Use              {}, priority in a shortage: {}\n", s.use, s.priority);
     o += std::format("Drafter          {}\n", s.drafter);
     o += std::format("Agents           {} in parallel\n", s.seqs);
-    o += std::format("Context          {} per agent{}\n", context_text(s.ctx), s.ctx_auto ? " (auto)" : "");
+    const int real = kv_expected_ctx(s.backend, s);
+    if (real > 0 && real < s.ctx)
+        o += std::format(
+            "Context          about {}K per agent ({} requested, the engine lowers it to what the card holds)\n",
+            real / 1024, context_text(s.ctx));
+    else
+        o += std::format("Context          {} per agent{}\n", context_text(s.ctx), s.ctx_auto ? " (auto)" : "");
     o += std::format("Port             {}\n", s.port);
     o += std::format("Effort           {}{}\n", s.effort, s.role_effort.empty() ? "" : ", per role " + s.role_effort);
     o += std::format("OEA              {}\n", s.oea ? "on" : "off");

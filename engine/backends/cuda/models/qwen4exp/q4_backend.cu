@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/kv_env.h"
@@ -59,12 +60,18 @@ public:
         const int seqs = q4_seqs_from_env();
         const KvPlanOptions kv_opt = kv_options_from_env(dev_);
         const Q4SeqLayout sl = compute_q4_seq_layout(m.hp(), kv_opt.int8);
-        const OffloadLimits lim = q4_read_limits(dev_, max_ctx_, seqs);
+        OffloadLimits lim = q4_read_limits(dev_, max_ctx_, seqs);
         const size_t mtp_wb = q4_mtp_weight_bytes(o.mtp);
         const KvShape shape{static_cast<size_t>(seqs), 0, sl.kv_row(), sl.kv_row()};
-        const OffloadPlan op = plan_kv_split<OffloadPlan>(shape, lim, kv_opt, [&](const OffloadLimits& l) {
-            return plan_q4_offload_vram(m.plan(), m.hp(), sl, l, mtp_wb);
-        });
+        const OffloadPlan op = plan_lowering_ctx(
+            lim,
+            [&](const OffloadLimits& l) {
+                return plan_kv_split<OffloadPlan>(shape, l, kv_opt, [&](const OffloadLimits& h) {
+                    return plan_q4_offload_vram(m.plan(), m.hp(), sl, h, mtp_wb);
+                });
+            },
+            [](const OffloadPlan& p) { return p.dense_fits; });
+        note_lowered_ctx("CUDA qwen4exp", o.max_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.max_ctx;
         log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);
         if (!op.dense_fits) {

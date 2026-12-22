@@ -192,7 +192,8 @@ void check_depth_monotonic(const in::Module& m, const in::Hardware& h, const std
         const in::Estimate e = m.estimate(h, s, model);
         EXPECT(e.prefill_at_load.hi > 0 && e.prefill_at_load.lo > 0);
         const double cur = mid(e.prefill_at_load);
-        if (prev > 0) EXPECT(cur < prev);
+        // a model that runs one conversation at once (core/memory/kv_rows.h) has the same rate for every agent count
+        if (prev > 0) EXPECT(m.limits_for(model).max_agents == 1 ? cur <= prev : cur < prev);
         prev = cur;
     }
 }
@@ -412,7 +413,8 @@ void check_agent_monotonic(const in::Module& m, const in::Hardware& h, const std
         const in::Estimate e = m.estimate(h, s, model);
         EXPECT(e.per_agent.hi > 0 && e.per_agent.lo > 0);
         const double cur = mid(e.per_agent);
-        if (prev > 0) EXPECT(cur < prev);
+        // a model that runs one conversation at once (core/memory/kv_rows.h) has the same rate for every agent count
+        if (prev > 0) EXPECT(m.limits_for(model).max_agents == 1 ? cur <= prev : cur < prev);
         prev = cur;
     }
 }
