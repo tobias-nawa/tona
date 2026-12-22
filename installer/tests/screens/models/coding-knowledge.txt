@@ -6,7 +6,7 @@ You chose  Spoken: English
 ▸ [x] Inkling 2 Mini  also in Knowledge                   Recommended   11.9 GB            ~74 tok/s
   [x] Ornith 1.5 35B  also in Knowledge                                 21.7 GB           ~127 tok/s
   [ ] Qwen4 35B  also in Knowledge                                      34.9 GB            ~95 tok/s
-  [ ] Qwen3.8 Flash Next Coder                                          62.5 GB            ~97 tok/s
+  [ ] Qwen3.8 Flash Next Coder                                          62.5 GB            ~98 tok/s
       Knowledge                                                        Download                Speed
   [x] Ornith 1.5 35B  also in Coding                      Recommended   21.7 GB           ~127 tok/s
   [x] Inkling 2 Mini  also in Coding                                    11.9 GB            ~74 tok/s

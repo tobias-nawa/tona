@@ -54,7 +54,8 @@ std::string hardware_text(const Hardware& h, const Module* m) {
 std::string settings_text(const Settings& s) {
     std::string o;
     o += std::format("RAM limit        {:g} GB (page cache included)\n", s.ram_gb);
-    o += std::format("VRAM limit       {:g} GB\n", s.vram_gb);
+    o += s.vram_limit ? std::format("VRAM limit       {:g} GB\n", s.vram_gb)
+                      : std::string("VRAM limit       none (the engine takes what is free)\n");
     const std::vector<std::string> all = models_of(s);
     o += std::format("Model            {}{}\n", s.model, all.size() > 1 ? " (starts the server)" : "");
     if (all.size() > 1) o += std::format("Also downloaded  {}\n", join_list({all.begin() + 1, all.end()}));

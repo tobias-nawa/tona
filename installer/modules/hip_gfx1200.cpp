@@ -44,8 +44,8 @@ constexpr double kMinVramGb = 5.5;
 // The setup of every rate on the models' cards (docs/backends/hip-rx9060xt.md), named here once
 constexpr const char* MEASURED_SETUP = "RX 9060 XT 16 GB, Ryzen 9 9950X, 64 GB DDR5-6000";
 
-// VRAM limit recommend() gives the 16 GB reference PC (two conversations), so its estimate matches the card's rate
-constexpr double REFERENCE_VRAM_LIMIT_GB = 14.8;
+// vram_gb recommend() gives the 16 GB reference PC (its free memory), so its estimate matches the card's rate
+constexpr double REFERENCE_VRAM_LIMIT_GB = 15.5;
 
 // From this RAM limit (KV cache already taken off) the engine pins all experts (backend/budget.h); below it they come
 // through the page cache. Measured on the Coder, decode code and prefill at 31.5 GB against 58 GB: 53.5 / 89.2 and
@@ -151,7 +151,7 @@ Machine machine_of(const Hardware& h, const Settings& s, const Gpu* g, const std
     Machine m;
     if (const AmdGpuSpec* spec = gpu_spec(g)) m.gpu_gbs = spec->gbs, m.units = spec->units;
     const auto& mem = model_memory_of(model);
-    const double room = s.vram_gb - mem.vram_base_gb - (s.seqs - 1) * VRAM_SEQ_GB;
+    const double room = s.vram_gb - engine_reserve_gb() - mem.vram_base_gb - (s.seqs - 1) * VRAM_SEQ_GB;
     m.fast_gb = std::max(0.0, room), m.short_gb = std::max(0.0, -room);
     m.ram_gb = std::max(0.0, s.ram_gb - kv_ram_gb(s, model) - RAM_OVERHEAD_GB);
     m.ram_gbs = h.ram_gbs;
@@ -161,8 +161,8 @@ Machine machine_of(const Hardware& h, const Settings& s, const Gpu* g, const std
 
 Anchor reference_anchor(const offer::ModelCard& card, const offer::Rate& r, const ModelBytes& bytes) {
     Anchor a;
-    const double ref_fast =
-        std::max(0.0, REFERENCE_VRAM_LIMIT_GB - model_memory_of(bytes.id).vram_base_gb - VRAM_SEQ_GB);
+    const double ref_fast = std::max(
+        0.0, REFERENCE_VRAM_LIMIT_GB - engine_reserve_gb() - model_memory_of(bytes.id).vram_base_gb - VRAM_SEQ_GB);
     a.machine = {315, 32, ref_fast, REFERENCE_RAM_FOR_EXPERTS_GB, REFERENCE_RAM_GBS, REFERENCE_DRIVE_GBS, 1, 1};
     a.decode = r.decode_tps.value_or(0), a.prefill = r.prefill_tps.value_or(0), a.context_tokens = r.context_tokens;
     a.label = MEASURED_SETUP;
@@ -259,13 +259,8 @@ public:
         s.model = primary_model(default_selection(budget_of(h)));
         // RAM: everything except 6 GB for system and desktop (the same MemoryMax as in just and the service)
         s.ram_gb = std::max(8.0, std::floor(h.ram_total / GB - 6));
-        // VRAM: what is free now minus a 0.64 GB reserve, capped at total minus 1.0 GB so doctor passes when vram_used
-        // == 0
-        if (const Gpu* g = pick(h)) {
-            const double free_limit = std::floor((g->vram_total - g->vram_used) / GB * 10 - 6.4) / 10;
-            const double total_cap = std::floor((g->vram_total / GB - 1.0) * 10) / 10;
-            s.vram_gb = std::min(free_limit, total_cap);
-        }
+        // VRAM: what is free now; no limit is written, the engine takes the free memory at its start less its reserve
+        if (const Gpu* g = pick(h)) s.vram_gb = std::floor((g->vram_total - g->vram_used) / GB * 10) / 10;
         s.drafter = default_drafter(s.model, s);
         s.seqs = fit_agents("hip", s, s.ram_gb >= kTwoAgentRamGb ? 2 : 1);
         s.ctx = auto_context(s);
@@ -309,7 +304,9 @@ public:
         check_gpu_access(h, n);
         const auto& mem = model_memory_of(s);
         const double need = std::min(kMinVramGb + std::max(0, s.seqs - 1) * mem.vram_seq_gb, mem.vram_min_gb(s.seqs));
-        if (s.vram_gb < need) n.push_back({true, vram_limit_note(pick(h), s.vram_gb, need)});
+        if (s.vram_gb - engine_reserve_gb() < need)
+            n.push_back({true, vram_limit_note(pick(h), s.vram_gb - engine_reserve_gb(), need, s.vram_limit)});
+        if (s.vram_dropped) n.push_back({false, kVramDecidedNote});
         check_experts(h, s, mem, n);
         for (Note& x : kv_context_notes("hip", s)) n.push_back(std::move(x));
         if (s.ram_gb * GB > h.ram_total - 2 * GB) n.push_back({true, kRamForSystemNote});

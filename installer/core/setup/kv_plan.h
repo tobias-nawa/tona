@@ -40,6 +40,10 @@ int kv_expected_ctx(const std::string& backend, const Settings& s);
 // of less
 inline constexpr int kAgentContextMin = 65536;
 
+// Graphics memory the engine keeps for the desktop at its start (core/memory/vram_reserve.h); the plans count the
+// card's free memory less this
+double engine_reserve_gb();
+
 // Below this context per agent the engine keeps too little for a conversation, or does not start: the model is not
 // offered on the card. Between it and kContextFloor the model stays, for chat and documents.
 inline constexpr int kContextUseful = 8192;

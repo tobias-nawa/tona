@@ -38,9 +38,10 @@ const kvrows::BackendRow& row_of(const std::string& backend, const std::string& 
 double vram_allowance_gb(const kvrows::BackendRow& r, const Settings& s, int agents) {
     const ModelMemoryProfile& mem = model_memory_of(s);
     const double base = mem.vram_base_gb + std::max(0, agents - 1) * mem.vram_seq_gb;
-    const double start_room = s.vram_gb - base - mem.min_slots * mem.vram_slot_gb;
-    double policy = s.vram_gb - base;
-    if (r.vram_share > 0) policy = r.vram_share * (s.vram_gb - (r.share_after_base ? mem.vram_base_gb : 0.0));
+    const double card = s.vram_gb - engine_reserve_gb();  // what the engine has: the free memory less its reserve
+    const double start_room = card - base - mem.min_slots * mem.vram_slot_gb;
+    double policy = card - base;
+    if (r.vram_share > 0) policy = r.vram_share * (card - (r.share_after_base ? mem.vram_base_gb : 0.0));
     return std::max(0.0, std::min(start_room, policy));
 }
 
@@ -84,7 +85,7 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
     const int64_t card = static_cast<int64_t>(s.vram_gb * GB);
     if (s.model != "inkling-2-mini-iq3_s")
         return std::min<int64_t>(
-            wanted, std::max<int64_t>(0, (card - static_cast<int64_t>(mem.vram_base_gb * GB)) /
+            wanted, std::max<int64_t>(0, (card - static_cast<int64_t>((mem.vram_base_gb + engine_reserve_gb()) * GB)) /
                                              static_cast<int64_t>(kv_bytes_per_pos(backend, s.model, s.drafter))));
     const InklingFiles& f = kInklingFiles;
     const bool drafter = !(s.drafter == "none" || s.drafter.empty());
@@ -158,7 +159,8 @@ static int ram_ctx(const std::string& backend, const Settings& s, int agents) {
 }
 
 int plan_kv_context(const std::string& backend, const Settings& s) {
-    if (s.model.empty()) return kTopContext;  // no language model: no cache to size
+    // audio models only: no cache to size (a file that names no model at all plans like the Coder, the table's default)
+    if (s.model.empty() && !s.models.empty()) return kTopContext;
     const kvrows::BackendRow& r = row_of(backend, s.model);
     const int agents = std::clamp(s.seqs, 1, kv_max_agents(backend, s.model));
     if (!in_vram(r)) return ram_ctx(backend, s, agents);
@@ -205,10 +207,12 @@ static double memory_for_gb(const std::string& backend, const Settings& s, int c
     return 128;
 }
 
+double engine_reserve_gb() { return static_cast<double>(backend::VramReserveConfig{}.floor_bytes) / GB; }
+
 int kv_card_context(const std::string& model, const std::string& drafter, double card_gb, double ram_gb) {
     Settings s;
     s.backend = "hip", s.model = model, s.seqs = 1;
-    s.vram_gb = std::floor((card_gb * 1.073741824 - 1.0) * 10) / 10;
+    s.vram_gb = std::floor(card_gb * 1.073741824 * 10) / 10;  // an idle card: the engine takes its reserve off
     s.ram_gb = std::max(8.0, std::floor(ram_gb * 1.073741824 - 6));
     s.drafter = drafter;
     s.ctx = plan_kv_context(s.backend, s);

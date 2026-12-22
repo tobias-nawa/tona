@@ -56,7 +56,7 @@ void test_recommendation(const Module& m) {
     const Hardware big = ref_pc(66), small = ref_pc(33.6);
     const Settings sb = m.recommend(big), ss = m.recommend(small);
     expect(sb.ram_gb == 60 && ss.ram_gb == 27, "RAM limit: installed minus 6 GB, rounded down");
-    expect(sb.vram_gb > 14.5 && sb.vram_gb < 15.5, "VRAM limit: free minus reserve");
+    expect(sb.vram_gb > 15.4 && sb.vram_gb < 15.6 && !sb.vram_limit, "VRAM: what is free, no limit written");
     expect(sb.ctx_auto && ss.ctx_auto, "the context is auto by default");
     // the recommended model (Inkling) keeps its cache in graphics memory and runs one conversation
     // (core/setup/kv_plan.h)

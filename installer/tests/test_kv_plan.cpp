@@ -155,6 +155,8 @@ void test_plan_never_below_the_engine_of_today() {
 
 // Measured on a 16 GB Radeon (HIP, one sequence, startup log): the context the engine gave for the F16 and the int8
 // cache, with and without the drafter. The usable memory there is the card less the engine's 1 GiB reserve (15.95 GB).
+in::Hardware pc(bool nvidia, double card_gib);
+
 void test_measured_16gb_card() {
     struct Case {
         bool drafter;
@@ -162,8 +164,16 @@ void test_measured_16gb_card() {
         int64_t measured;
     };
     const Case cases[] = {{true, 32768, 92901}, {true, 18432, 165157}, {false, 32768, 130040}, {false, 18432, 231183}};
-    in::Settings s = settings("hip", "inkling-2-mini-iq3_s", 16, 64, 1);
-    s.vram_gb = 15.95 + 1.073741824;
+    // The card as the engine finds it: 17.02 GB free at its start; the setup writes no limit, it plans with the free
+    // memory the hardware reports and the engine's own reserve
+    in::Hardware h = pc(false, 16);
+    h.gpus[0].vram_total = static_cast<int64_t>(17.17e9), h.gpus[0].vram_used = static_cast<int64_t>(0.15e9);
+    const in::Module* m = in::find_module(h);
+    EXPECT(m != nullptr);
+    if (!m) return;
+    in::Settings s = m->recommend(h);
+    EXPECT(!s.vram_limit && std::abs(s.vram_gb - 17.0) < 0.1);
+    s.model = "inkling-2-mini-iq3_s", s.seqs = 1, s.ram_gb = 58;
     for (const Case& c : cases) {
         s.drafter = c.drafter ? in::default_drafter(s.model, s) : "none";
         EXPECT(c.drafter == (s.drafter != "none"));

@@ -3,6 +3,7 @@
 #include "core/start.h"
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <utility>
 
@@ -119,7 +120,7 @@ void reconcile_backend(const Options& o, Start& st) {
     const std::string mod_backend = !st.module->alias().empty() ? st.module->alias() : st.module->name();
     if (o.backend.empty() && st.settings.backend == mod_backend) return;
     st.settings.backend = mod_backend;
-    st.settings.vram_gb = st.recommended.vram_gb;
+    st.settings.vram_gb = st.recommended.vram_gb, st.settings.vram_limit = false;
     // Non-catalog backends (such as cpu) cannot reuse an LLM or drafter configured for another backend
     if (resolve_model(st.recommended.model).empty()) {
         st.settings.model = st.recommended.model;
@@ -160,21 +161,28 @@ int blocking(const std::vector<Note>& notes) {
     return (int)std::ranges::count_if(notes, [](const Note& n) { return n.warn; });
 }
 
-// The VRAM limit is what the card had free when setup ran: a run on a busy card wrote a limit the model cannot start
-// with, and the file brings it back on every later run. Such a limit gives way to what is free now; a limit the model
-// starts with stays (the user may have set it lower on purpose).
+// Setup writes no VRAM limit any more: the engine takes the free memory at its start less its reserve. An older setup
+// wrote one, and two kinds can stand in the file: floor((total - 1) * 10) / 10, which depends on the card alone and was
+// no choice of the user (dropped, `vram_dropped` says it once), and "free memory then less 0.64 GB", which cannot be
+// told from a limit the user chose (kept). A kept limit the model cannot start with gives way to what is free now.
 void refresh_vram_limit(Start& st) {
     if (!st.had_conf || !st.module) return;
     // Unified memory: the server reads no VRAM limit, so a value from the file only skewed the estimates
     if (!st.module->limits().vram_limit) {
-        st.settings.vram_gb = st.recommended.vram_gb;
+        st.settings.vram_gb = st.recommended.vram_gb, st.settings.vram_limit = false;
+        return;
+    }
+    if (!st.settings.vram_limit) return;
+    if (const Gpu* g = st.module->pick(st.h);
+        g && std::abs(st.settings.vram_gb - std::floor((g->vram_total / 1e9 - 1.0) * 10) / 10) < 0.05) {
+        st.settings.vram_gb = st.recommended.vram_gb, st.settings.vram_limit = false, st.settings.vram_dropped = true;
         return;
     }
     if (st.settings.vram_gb >= st.recommended.vram_gb) return;
     Settings now = st.settings;
     now.vram_gb = st.recommended.vram_gb;
     if (blocking(st.module->check(st.h, now)) < blocking(st.module->check(st.h, st.settings)))
-        st.settings.vram_gb = now.vram_gb;
+        st.settings.vram_gb = now.vram_gb, st.settings.vram_limit = false;
 }
 
 }  // namespace
