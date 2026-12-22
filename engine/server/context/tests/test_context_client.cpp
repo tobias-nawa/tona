@@ -110,12 +110,11 @@ void test_claude_compaction_cycle() {
     CHECK(req.msgs.size() == before);
     CHECK(req.msgs.back().content.ends_with(pad(1600)));  // the instruction stays the last thing the model reads
     // The history shown to the model holds every rule verbatim, so nothing is added twice
-    CHECK(req.msgs.back().content.find("Lookback ledger") == std::string::npos);
+    CHECK(!req.msgs.back().content.contains("Lookback ledger"));
     // Nothing of the instruction became a rule, task or section
     for (const auto& s : hook.store().ledger_sessions()) {
         for (const auto& it : s.ledger.items()) {
-            CHECK(it.text.find("TEXT ONLY") == std::string::npos &&
-                  it.text.find("keep every user message") == std::string::npos);
+            CHECK(!it.text.contains("TEXT ONLY") && !it.text.contains("keep every user message"));
         }
     }
     CHECK(hook.status()["client_compaction"]["summary_requests"].get<int64_t>() == 1);
@@ -134,7 +133,7 @@ void test_claude_compaction_cycle() {
     Request r1 = from_anthropic(resume, true);
     hook.rewrite(*ctx.active(), r1, scope);
     const std::string head = block_of(r1);
-    CHECK(head.find(kRule) != std::string::npos && head.find(kDecision) != std::string::npos);
+    CHECK(head.contains(kRule) && head.contains(kDecision));
     CHECK(hook.status()["client_compaction"]["resumes"].get<int64_t>() == 1);
 
     // The next requests of the continued session see the same head: the prefix stays the same
@@ -155,9 +154,9 @@ void test_claude_compaction_cycle() {
     Request r4 = from_anthropic(resume, true);
     hook.rewrite(*ctx.active(), r4, scope);
     const std::string& last = r4.msgs.back().content;
-    CHECK(last.find("[Lookback ledger") == 0 && last.find(kRule) != std::string::npos);
+    CHECK(last.find("[Lookback ledger") == 0 && last.contains(kRule));
     CHECK(last.find("[Lookback ledger") < last.find("CRITICAL: Respond with TEXT ONLY.") && last.ends_with(pad(1600)));
-    CHECK(block_of(r4).find(kRule) != std::string::npos);  // the head keeps its block as well
+    CHECK(block_of(r4).contains(kRule));  // the head keeps its block as well
 }
 
 void test_openai_summary_conversation_and_side_requests() {
@@ -186,7 +185,7 @@ void test_openai_summary_conversation_and_side_requests() {
     Request s = from_openai(sum, true);
     hook.rewrite(*ctx.active(), s, scope);
     CHECK(hook.store().sessions() == 1);  // the summary conversation is no session and evicts none
-    CHECK(s.msgs[0].content.find(kRule) != std::string::npos);
+    CHECK(s.msgs[0].content.contains(kRule));
 
     // A helper request (Junie step summary) is never observed
     json side = {{"model", "m"},
@@ -216,7 +215,7 @@ void test_quoted_marker_keeps_history() {
     CHECK(hook.status()["client_compaction"]["summary_requests"].get<int64_t>() == 0);
     bool rule = false;
     for (const auto& s : hook.store().ledger_sessions()) {
-        for (const auto& it : s.ledger.items()) rule = rule || it.text.find("Never rename x.py") != std::string::npos;
+        for (const auto& it : s.ledger.items()) rule = rule || it.text.contains("Never rename x.py");
     }
     CHECK(rule);
 }

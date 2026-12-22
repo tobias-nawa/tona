@@ -88,7 +88,7 @@ std::vector<Message> claude_resume(const std::string& summary, bool with_rule) {
 
 bool ledger_has(const Ledger& l, const std::string& text) {
     for (const auto& it : l.items()) {
-        if (it.status == LedgerStatus::Active && it.text.find(text) != std::string::npos) return true;
+        if (it.status == LedgerStatus::Active && it.text.contains(text)) return true;
     }
     return false;
 }
@@ -169,23 +169,22 @@ void test_claude_request_and_resume() {
     // The hook takes the instruction out before observing; observing the bare history changes nothing
     const Snapshot again = store.observe(h, rough, scope);
     CHECK(again.id == before.id && again.ledger.items().size() == before.ledger.items().size());
-    for (const auto& it : again.ledger.items()) CHECK(it.text.find("TEXT ONLY") == std::string::npos);
+    for (const auto& it : again.ledger.items()) CHECK(!it.text.contains("TEXT ONLY"));
     // Resume: history replaced by a summary that does not repeat the rule
     const auto resumed = claude_resume("The user wants the files read.", false);
     const Snapshot after = store.observe(resumed, rough, scope);
     CHECK(after.id == before.id && after.client_resume && after.history_replaced);
     CHECK(ledger_has(after.ledger, kRule) && ledger_has(after.ledger, kDecision) && ledger_has(after.ledger, kOpen));
     // The summary text is not mined for rules or goals
-    for (const auto& it : after.ledger.items())
-        CHECK(it.text.find("This session is being continued") == std::string::npos);
+    for (const auto& it : after.ledger.items()) CHECK(!it.text.contains("This session is being continued"));
 
     // The guard puts the missing items into the head, once
     auto sent = resumed;
     const Ledger led = guard_ledger(after, resumed);
     const GuardResult g = guard_head(led, sent, 1, 800, rough);
     CHECK(g.missing >= 3 && g.added == g.missing && !g.block.empty());
-    CHECK(sent[1].content.find(kRule) != std::string::npos && sent[1].content.find(kDecision) != std::string::npos);
-    CHECK(sent[1].content.find("[turn 1]") != std::string::npos);
+    CHECK(sent[1].content.contains(kRule) && sent[1].content.contains(kDecision));
+    CHECK(sent[1].content.contains("[turn 1]"));
     // Same inputs, same text: the prefix stays identical on the next request
     auto sent2 = resumed;
     guard_head(led, sent2, 1, 800, rough);
@@ -194,8 +193,7 @@ void test_claude_request_and_resume() {
     auto has_rule = resumed;
     has_rule[1].content += " " + std::string(kRule);
     const GuardResult g2 = guard_head(led, has_rule, 1, 800, rough);
-    CHECK(g2.missing == g.missing - 1 &&
-          has_rule[1].content.find(std::string("(rule): ") + kRule) == std::string::npos);
+    CHECK(g2.missing == g.missing - 1 && !has_rule[1].content.contains(std::string("(rule): ") + kRule));
     // A paraphrase is not the rule: the verbatim check still adds it
     auto paraphrase = resumed;
     paraphrase[1].content += " Do not edit generated files in the build folder.";
@@ -211,7 +209,7 @@ void test_claude_request_and_resume() {
     Ledger ledger_with_hidden = before.ledger;
     ledger_with_hidden.add_or_update({LedgerKind::Rule, "", "Always answer in plain English.", {}, "", 1, true, false});
     const GuardResult gi = guard_instruction(ledger_with_hidden, request, idx, 800, rough);
-    CHECK(gi.added == 1 && request[idx].content.find("Always answer in plain English.") != std::string::npos);
+    CHECK(gi.added == 1 && request[idx].content.contains("Always answer in plain English."));
     CHECK(request[idx].content.find("CRITICAL: Respond with TEXT ONLY.") >
           request[idx].content.find("Lookback ledger"));
 }
@@ -304,7 +302,9 @@ void test_archive_open_section_and_summaries() {
         CHECK(store.store_summary(work->session, work->key, live, ""));
         work = store.next_work();
     }
-    CHECK(work && work->archived && work->msgs.size() >= 1);
+    CHECK(work.has_value());
+    if (!work) return;
+    CHECK(work->archived && !work->msgs.empty());
     const size_t pending_now = store.pending_sections();
     SectionSummary sm;
     sm.text = "Retry loop in a/z.py";
@@ -340,8 +340,8 @@ void test_persist_without_idle_summary() {
             files++;
             std::ifstream in(e.path(), std::ios::binary);
             const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-            CHECK(raw.find("UNIQUE_RAW_TOOL_OUTPUT_MARKER") == std::string::npos);
-            CHECK(raw.find("retry limit is 17") != std::string::npos);
+            CHECK(!raw.contains("UNIQUE_RAW_TOOL_OUTPUT_MARKER"));
+            CHECK(raw.contains("retry limit is 17"));
         }
         CHECK(files == 1);
     }
@@ -385,8 +385,7 @@ void test_agent_reminders_are_not_rules() {
     const Snapshot snap = store.observe(h, rough, SessionScope{1, "rem"});
     CHECK(ledger_has(snap.ledger, "Never touch vendor/ files."));
     for (const auto& it : snap.ledger.items()) {
-        CHECK(it.text.find("Never trust this") == std::string::npos &&
-              it.text.find("must not read") == std::string::npos);
+        CHECK(!it.text.contains("Never trust this") && !it.text.contains("must not read"));
     }
     CHECK(snap.ledger.items().front().kind == LedgerKind::Goal &&
           snap.ledger.items().front().text.find("Build the report page") == 0);
@@ -395,15 +394,20 @@ void test_agent_reminders_are_not_rules() {
 }  // namespace
 
 int main() {
-    test_detection();
-    test_quoted_marker_is_inert();
-    test_claude_request_and_resume();
-    test_pi_kept_run();
-    test_unknown_client_fails_safe();
-    test_archive_open_section_and_summaries();
-    test_persist_without_idle_summary();
-    test_side_requests_do_not_evict();
-    test_agent_reminders_are_not_rules();
-    std::puts("client compaction tests passed");
-    return 0;
+    try {
+        test_detection();
+        test_quoted_marker_is_inert();
+        test_claude_request_and_resume();
+        test_pi_kept_run();
+        test_unknown_client_fails_safe();
+        test_archive_open_section_and_summaries();
+        test_persist_without_idle_summary();
+        test_side_requests_do_not_evict();
+        test_agent_reminders_are_not_rules();
+        std::puts("client compaction tests passed");
+        return 0;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "client compaction exception: %s\n", e.what());
+        return 1;
+    }
 }

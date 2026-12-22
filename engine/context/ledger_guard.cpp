@@ -104,13 +104,13 @@ std::string prompt_match_text(const std::vector<Message>& msgs) {
 
 bool item_in_prompt(const LedgerItem& item, const std::string& norm_prompt) {
     const std::string text = normalize_for_match(strip_ellipsis(item.text));
-    if (!text.empty() && text.size() >= kMinVerbatimChars && norm_prompt.find(text) != std::string::npos) return true;
+    if (!text.empty() && text.size() >= kMinVerbatimChars && norm_prompt.contains(text)) return true;
     const bool derived = item.kind == LedgerKind::Fact && !item.anchors.empty();
-    if (!derived) return !text.empty() && norm_prompt.find(text) != std::string::npos;
+    if (!derived) return !text.empty() && norm_prompt.contains(text);
     const size_t n = std::min(item.anchors.size(), kMaxAnchorsChecked);
     for (size_t i = 0; i < n; i++) {
         const std::string a = normalize_for_match(item.anchors[i]);
-        if (a.empty() || norm_prompt.find(a) == std::string::npos) return false;
+        if (a.empty() || !norm_prompt.contains(a)) return false;
     }
     return true;
 }
