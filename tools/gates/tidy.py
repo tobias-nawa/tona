@@ -112,6 +112,7 @@ PLATFORM_ONLY = {
         "engine/client/window/window_macos.mm",
         "engine/cpu/experts/experts_unsupported.cpp",
         "engine/base/io/uring_pread.cpp",
+        "engine/cpu/ops/gemm_neon.cpp",
         "engine/apps/tona_bench.cpp",
         "engine/apps/tona_width_nll.cpp",
     ),
