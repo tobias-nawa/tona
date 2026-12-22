@@ -21,6 +21,8 @@ supervisor read them. Code: [`engine/client/supervisor.h`](../../engine/client/s
 While the supervisor waits for the pause, `state/server.restarting` exists: `tona start` ends the waiting supervisor and
 starts at once, and the updater counts the server as ended (a unit in auto-restart is not active either).
 
+If the supervisor itself ends without a stop (`kill -9`, a crash), the server ends too: on POSIX the server watches a pipe whose write end only the supervisor holds (`TONA_PARENT_PIPE`, `engine/base/parent_watch.h`; it also covers a supervisor that ended before the watch began) and runs the normal graceful stop when it closes; on Windows the job ends it.
+
 Everything that ends the server on purpose ends the supervisor: `tona stop`, the updater and uninstall send SIGTERM to the
 pid of `server.pid` (Windows: set the stop event, below). The supervisor passes the stop on, waits at most 20 s for the
 server, then ends it. `tona stop` waits 30 s in all, so it sees the supervisor go.
@@ -77,11 +79,8 @@ Linux caps the server at the RAM limit of `tona.conf` (`MemoryMax`, soft `Memory
 | Windows | `JOBOBJECT_EXTENDED_LIMIT_INFORMATION.JobMemoryLimit` on the existing job | one line, but it limits commit charge: an allocation fails instead of the server being ended, and pinned GPU host memory counts. Needs a trial on a Windows machine with the largest model before it is worth it. No soft limit like `MemoryHigh`. |
 | macOS | none found | launchd resource limits do not cap resident memory on current macOS (unchecked here); the arena governor already reacts to memory pressure. |
 
-Recommendation: do not build either now; try the Windows job limit on the VM if a server is ever seen to exceed its limit.
+Decision: neither is built. The server already keeps to `TONA_RAM_GB` itself, and the Windows job limit fails allocations (including pinned GPU memory) instead of throttling, so it can break a working server; it is tried on the Windows VM only if a server is ever seen to exceed its limit.
 
 ## Open points
 
-- A supervisor that is killed outright (`kill -9`) leaves its server running on macOS (no parent-death signal there);
-  Linux ends the server with the parent (`PR_SET_PDEATHSIG`), Windows through the job. `tona start` then finds the port
-  taken by a server of ours.
 - The Windows code (job, stop event, console events) compiles only on Windows and is checked by `tools/e2e_cpu.py` there.

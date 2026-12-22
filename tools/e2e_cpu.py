@@ -13,8 +13,8 @@ What runs, in this order:
   4. `tona setup --backend cpu --yes --release`: verifies the signature and the hashes, installs, fetches the model
   5. `tona start` from the installation, one chat request through the API: a non-empty answer
   6. the server is ended with a kill: it comes back by itself (the supervisor of `tona start --foreground`; systemd does
-     the same on a Linux with a user service manager) and answers again; with --crash-loop it is ended twice more and
-     the end is the supervisor giving up with the reason in `tona status`
+     the same on a Linux with a user service manager) and answers again; with --crash-loop it is ended three more
+     times and the end is the supervisor giving up with the reason in `tona status`
   7. `tona stop`: the server ends gracefully (its prompt checkpoints are on disk, none half written), frees its port
      and is not started again
   8. `tona uninstall --yes --models`: the installation is gone
@@ -339,13 +339,38 @@ def check_recommendation(plan_json: str) -> None:
     print(f"   plan: RAM limit {room['ram_limit_gb']} GB, VRAM limit {room['vram_limit_gb']} GB")
 
 
+def lifecycle_stages(
+    stage: Stage, installed: Path, env: dict[str, str], work: Path, port: int, crash_loop: bool
+) -> None:
+    """The kill, the restart, the stop of the running server (tools/e2e_lifecycle.py)."""
+    log = e2e_lifecycle.state_dir(work) / "server.log"
+    stage.run("kill the server: it comes back", lambda: e2e_lifecycle.ended_by_a_kill_comes_back(work, port, log))
+    stage.run("one chat request after the restart", lambda: chat(port))
+    stage.run(
+        "kill the supervisor: the server ends with it",
+        lambda: e2e_lifecycle.supervisor_kill_ends_the_server(work, port, log),
+    )
+    stage.run("tona start again", lambda: run([str(installed), "start"], env, "tona start"))
+    stage.run("wait until ready again", lambda: e2e_lifecycle.wait_ready(port, log))
+    sup = e2e_lifecycle.the_server(e2e_lifecycle.state_dir(work), log)[0]
+    if crash_loop:
+        stage.run(
+            "kill it three times: the supervisor gives up",
+            lambda: e2e_lifecycle.crash_loop_ends_in_a_reason(work, installed, env, port, log, sup),
+        )
+    else:
+        stage.run(
+            "tona stop: graceful, not restarted", lambda: e2e_lifecycle.graceful_stop(installed, env, work, port, log)
+        )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--work", default=str(ROOT / "work" / "e2e"))
     ap.add_argument("--build", default=None, help="build directory (default: <work>/build)")
     ap.add_argument("--cmake-arg", action="append", default=[])
     ap.add_argument(
-        "--crash-loop", action="store_true", help="end the server three times: the limit stops the restarts"
+        "--crash-loop", action="store_true", help="end the server three times more: the limit stops the restarts"
     )
     a = ap.parse_args()
     work = Path(a.work).resolve()
@@ -390,17 +415,7 @@ def main() -> int:
     stage.run("tona start", lambda: run([str(installed), "start"], env, "tona start"))
     stage.run("wait until ready", lambda: e2e_lifecycle.wait_ready(port, log))
     stage.run("one chat request", lambda: chat(port))
-    sup = stage.run("kill the server: it comes back", lambda: e2e_lifecycle.ended_by_a_kill_comes_back(work, port, log))
-    stage.run("one chat request after the restart", lambda: chat(port))
-    if a.crash_loop:
-        stage.run(
-            "kill it twice more: the supervisor gives up",
-            lambda: e2e_lifecycle.crash_loop_ends_in_a_reason(work, installed, env, port, log, sup),
-        )
-    else:
-        stage.run(
-            "tona stop: graceful, not restarted", lambda: e2e_lifecycle.graceful_stop(installed, env, work, port, log)
-        )
+    lifecycle_stages(stage, installed, env, work, port, a.crash_loop)
     stage.run("tona setup again over the installation", lambda: run(setup_command(installed, port), env, "tona setup"))
     stage.run(
         "tona uninstall --yes --models",

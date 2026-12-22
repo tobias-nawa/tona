@@ -10,6 +10,7 @@
 #include "base/stop_event.h"
 #include "core/sys.h"
 #else
+#include <fcntl.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -17,9 +18,8 @@
 #include <cerrno>
 #include <cstring>
 #include <thread>
-#ifdef __linux__
-#include <sys/prctl.h>
-#endif
+
+#include "base/parent_watch.h"
 #endif
 
 #include <algorithm>
@@ -69,18 +69,13 @@ void install_stop_handlers() {
 }
 
 // Child side of the fork. The server must not outlive this process: a supervisor that is killed outright (not stopped)
-// would leave a server that nobody restarts and that blocks the port. Linux ends it with the parent (PDEATHSIG); macOS
-// has no such call.
-[[noreturn]] void exec_server(const std::vector<std::string>& argv, pid_t parent) {
+// would leave a server that nobody restarts and that blocks the port. The server gets the read end of a pipe whose
+// write end only this process holds (base/parent_watch.h); it stops itself when the pipe closes.
+[[noreturn]] void exec_server(const std::vector<std::string>& argv, int parent_pipe_read) {
     sigset_t none;
     sigemptyset(&none);
     sigprocmask(SIG_SETMASK, &none, nullptr);
-#ifdef __linux__
-    prctl(PR_SET_PDEATHSIG, SIGTERM);
-    if (getppid() != parent) _exit(1);  // the parent ended between fork and prctl
-#else
-    (void)parent;
-#endif
+    setenv(base::kParentPipeEnv, std::to_string(parent_pipe_read).c_str(), 1);
     std::vector<char*> args;
     args.reserve(argv.size() + 1);
     for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
@@ -94,6 +89,7 @@ void install_stop_handlers() {
 
 struct PosixChild {
     pid_t pid = -1;
+    int parent_pipe = -1;  // write end; closes with this process
 };
 
 std::optional<ChildExit> reap(PosixChild& c, milliseconds ms) {
@@ -116,10 +112,20 @@ SupervisorHooks posix_hooks(const std::vector<std::string>& argv, PosixChild& c,
                             const std::string& log_file, const std::string& restarting_file) {
     SupervisorHooks h = base_hooks(err, log_file, restarting_file);
     h.spawn = [&argv, &c, &err] {
-        const pid_t parent = getpid();
+        if (c.parent_pipe >= 0) close(c.parent_pipe);
+        c.parent_pipe = -1;
+        int p[2];
+        if (pipe(p) != 0)
+            return err << "tona: cannot start " << argv[0] << ": " << std::strerror(errno) << std::endl, false;
+        fcntl(p[1], F_SETFD, FD_CLOEXEC);  // the server must not hold the write end, or the pipe would never close
         const pid_t pid = fork();
-        if (pid < 0) return err << "tona: cannot start " << argv[0] << ": " << std::strerror(errno) << std::endl, false;
-        if (pid == 0) exec_server(argv, parent);
+        if (pid < 0) {
+            err << "tona: cannot start " << argv[0] << ": " << std::strerror(errno) << std::endl;
+            return close(p[0]), close(p[1]), false;
+        }
+        if (pid == 0) exec_server(argv, p[0]);
+        close(p[0]);
+        c.parent_pipe = p[1];
         c.pid = pid;
         return true;
     };

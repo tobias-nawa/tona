@@ -136,15 +136,25 @@ def ended_by_a_kill_comes_back(work: Path, port: int, log: Path) -> int:
     return sup
 
 
-def crash_loop_ends_in_a_reason(work: Path, exe: Path, env: dict[str, str], port: int, log: Path, sup: int) -> None:
-    """Two more kills: three starts within ten minutes, so the supervisor gives up. `tona status` names why and where
-    the log is; nothing answers and nothing is left running."""
+def supervisor_kill_ends_the_server(work: Path, port: int, log: Path) -> None:
+    """The supervisor is killed without a chance to clean up: the server ends too and frees its port."""
     state = state_dir(work)
-    for i in range(2):
+    sup, server = the_server(state, log)
+    kill_hard(sup)
+    wait_for("the end of the server after its supervisor was killed", lambda: not alive(server), 30, log)
+    wait_for("the port to be free", lambda: not port_open(port), 10, log)
+    print(f"   supervisor {sup} killed, server {server} ended with it")
+
+
+def crash_loop_ends_in_a_reason(work: Path, exe: Path, env: dict[str, str], port: int, log: Path, sup: int) -> None:
+    """Three kills of a fresh supervisor: three starts within ten minutes, so it gives up.
+    `tona status` names why and where the log is; nothing answers and nothing is left running."""
+    state = state_dir(work)
+    for i in range(3):
         _, pid = the_server(state, log)
         kill_hard(pid)
         wait_for("the end of the killed server", lambda p=pid: not alive(p), 10, log)
-        if i == 0:
+        if i < 2:
             wait_ready(port, log, READY_SECONDS + 60)
     wait_for("the supervisor to give up", lambda: not alive(sup), 20, log)
     r = subprocess.run([str(exe), "status"], env=env, capture_output=True, text=True, timeout=60, check=False)

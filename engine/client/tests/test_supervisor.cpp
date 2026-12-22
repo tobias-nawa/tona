@@ -263,6 +263,18 @@ void test_a_server_that_fails_every_time_is_given_up_on() {
     EXPECT(text.rfind("Error:") > text.find("starting it again"));  // the line that says why is the last one
 }
 
+// The server gets the read end of the pipe that closes with the supervisor (base/parent_watch.h)
+void test_the_server_gets_the_parent_pipe() {
+    TempDir d("supervisor-run");
+    const fs::path out = d.path() / "fd";
+    const std::string s = script(d.path(), "server", "echo \"$TONA_PARENT_PIPE\" > " + out.string());
+    std::ostringstream err;
+    EXPECT(run_supervised({s}, "/nonexistent/server.log", "", quick(), err) == 0);
+    std::ifstream in(out);
+    int fd = 0;
+    EXPECT((in >> fd) && fd > 2);
+}
+
 void test_a_program_that_is_not_there() {
     std::ostringstream err;
     RestartLimits l = quick();
@@ -347,6 +359,7 @@ int main() {
         test_a_crash_comes_back_and_a_clean_end_stays_ended();
         test_a_signal_death_comes_back();
         test_a_server_that_fails_every_time_is_given_up_on();
+        test_the_server_gets_the_parent_pipe();
         test_a_program_that_is_not_there();
         test_a_stop_is_passed_on_and_not_restarted();
         test_a_stop_in_the_pause_between_two_starts();
