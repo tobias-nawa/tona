@@ -192,3 +192,10 @@ German rises by 6 to 10 points, but French loses 15 to 29 points and its false a
 loses. Does not meet the goal yet. Open: the token id is only a rank proxy (in the Inkling vocabulary the whole-word
 tokens sit in one block that starts at id 149,900, so ids are not comparable across models), the weight also lowers the
 topic words that are common technical words ("limit", "journal", "timeout" are single early tokens).
+
+Split before the sweep (fixed in `recall_langs.py split_half`, seed "langs-split"): the word weight is tuned on fact set 1
+plus the language sessions l0..l11 listed by that function (sessions 0, 1, 2, 3, 7 and 8 on the first run of the code;
+`--half tune`); the first run for the verdict is fact set 2 plus the other six sessions and the five smoke sessions
+(`--half held`). The numbers above (all sessions) were looked at before the split and count as exploration only. Rule: at
+most two further variants (merge rank, merge rank with section words at full weight); if neither reaches the goal on the
+held-out half, the cover 0.59 fallback stays and the judge is the route.

@@ -145,6 +145,12 @@ def build_smoke(lang, seed):
     return g.out, [{"id": f"{c}-{k}", "kind": c, "text": t, "gold": a} for k, (c, t, a) in enumerate(queries)]
 
 
+def split_half(n):
+    """The tuning half of the n mixed-language sessions (fixed seed); all other sessions and the smoke sessions are
+    the held-out half, whose first run is the one that counts."""
+    return {f"l{i}" for i in random.Random("langs-split").sample(range(n), n // 2)}
+
+
 def sessions(n):
     """{key: (messages, queries)}: n mixed-language sessions l0.., and one smoke session per language."""
     out = {f"l{seed}": build(seed) for seed in range(n)}
@@ -194,6 +200,7 @@ def main(argv=None):
     ap.add_argument("--label", default="run")
     ap.add_argument("--sessions", type=int, default=12)
     ap.add_argument("--probe-args", default="")
+    ap.add_argument("--half", choices=("all", "tune", "held"), default="all", help="session half, see split_half")
     ap.add_argument("--scale-gguf", type=Path)
     ap.add_argument("--scale-alpha", type=float, default=0.0)
     ap.add_argument("--scale-by", choices=("id", "merges"), default="id")
@@ -206,7 +213,10 @@ def main(argv=None):
     rows = []
     words = json.loads(a.words.read_text()) if a.words else {}
     tok = Path(os.environ.get("TONA_BUILD_DIR", "work/build/cpu")) / "tona-tokenize"
+    tune = split_half(a.sessions)
     for key, (msgs, qs) in sessions(a.sessions).items():
+        if (a.half == "tune") != (key in tune) and a.half != "all":
+            continue
         scale = (
             rs.scales([q["text"] for q in qs], a.scale_gguf, tok, a.scale_alpha, by=a.scale_by) if a.scale_gguf else {}
         )
