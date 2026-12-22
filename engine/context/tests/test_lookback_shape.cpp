@@ -163,14 +163,14 @@ void test_every_batch_has_a_log_line() {
     c.mask_batch = true;
     c.masked_tools = 17;
     const std::string mask = batch_log_line(c, false);
-    CHECK(mask.find("mask batch") != std::string::npos);
-    CHECK(mask.find("70255 -> 23369") != std::string::npos);
+    CHECK(mask.contains("mask batch"));
+    CHECK(mask.contains("70255 -> 23369"));
     c.fresh = true;
-    CHECK(batch_log_line(c, false).find("compacted") != std::string::npos);
+    CHECK(batch_log_line(c, false).contains("compacted"));
     Compacted g;
     g.guard_event = true;
-    CHECK(batch_log_line(g, false).find("recall change") != std::string::npos);
-    CHECK(batch_log_line(g, true).find("client resume") != std::string::npos);
+    CHECK(batch_log_line(g, false).contains("recall change"));
+    CHECK(batch_log_line(g, true).contains("client resume"));
     for (const Agent a : {Agent::Claude, Agent::Pi}) {
         Shape sh = shape_for(a, 32768);
         sh.min_requests = 80;
