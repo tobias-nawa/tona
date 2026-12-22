@@ -241,8 +241,8 @@ void Mega::prefetch_settle(uint32_t l, const std::vector<int>& uni) {
     const double waited = seconds_since<std::chrono::steady_clock>(t0);
     stats_.prefetch_wait_s += waited;
     stats_.prefetch_waits++;
-    // Over 50 ms is a copy that waited for a kernel yield (100 ms of kernel time, about 200 ms on the Windows card of
-    // #1316), not for the PCIe transfer (a slot takes well under 1 ms)
+    // Over 50 ms is a copy that waited for a kernel yield (100 ms of kernel time, seen complete after about 200 ms on
+    // the Windows card of #1316), not for the PCIe transfer (a slot takes well under 1 ms)
     stats_.prefetch_slow_waits += waited > 0.05;
     pre_busy_[l] = 0;
     static const bool check = env::text("TONA_PREFETCH_CHECK") != nullptr;

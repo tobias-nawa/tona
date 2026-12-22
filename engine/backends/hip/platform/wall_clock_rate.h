@@ -1,9 +1,9 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // The rate of wall_clock64 in kHz. Every time limit of the kernels (pass budget, yield, barrier and host waits, the
-// grace before the driver watchdog) is counted in these ticks. hipDeviceAttributeWallClockRate is what the driver
-// reports; on the Radeon PRO V710 under Windows the clock ran at half of it (a spin of 100 reported ms took 200 ms),
-// which turns a clean abort at 1.8 s into one at 3.6 s, after the 2 s reset of the driver
+// grace before the driver watchdog) is counted in these ticks, so a wrong reported rate would move all of them.
+// hipDeviceAttributeWallClockRate is what the driver reports; on the Radeon PRO V710 under Windows it matched the
+// host clock (100005 kHz measured against 100000 reported), so this is a guard that changes nothing there
 // (research/measurements/2026-12-22-windows-prefetch-copy.md).
 #pragma once
 

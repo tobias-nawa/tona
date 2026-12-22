@@ -10,6 +10,8 @@
 #include <mutex>
 #include <thread>
 
+#include "base/env.h"
+
 namespace tona::gpu {
 
 namespace {
@@ -98,6 +100,9 @@ int wall_clock_khz() {
                          "wall clock: the device reports %d kHz but ticks at %d kHz (measured against the host "
                          "clock); the kernel time limits use the measured rate\n",
                          reported, khz);
+        else if (tona::env::integer("TONA_WALL_CLOCK_LOG", 0) > 0)
+            std::fprintf(stderr, "wall clock: reported %d kHz, measured %.0f kHz, using %d kHz\n", reported, measured,
+                         khz);
     });
     return khz;
 }
