@@ -1,0 +1,58 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// The KV format of Ministral 3: the row sizes the planners use, that a head size without groups of 32 keeps F16, and
+// that the model fingerprint (which names the prompt-cache files) differs between the formats, so a state written in
+// F16 is never read as int8.
+#include <cstdint>
+
+#include "gguf/hasher.h"
+#include "models/ministral3/kv_format.h"
+#include "testing/test_support.h"
+
+namespace {
+
+using namespace tona::ministral3;
+
+// Ministral 3 14B: 40 layers, 8 KV heads of 128
+tona::Mistral3Hparams real_shape() {
+    tona::Mistral3Hparams h;
+    h.n_layer = 40, h.n_head = 32, h.n_head_kv = 8, h.head_dim = 128;
+    return h;
+}
+
+void test_row_sizes() {
+    const auto h = real_shape();
+    EXPECT(kv_bytes_per_position(h, KvFormat::F16) == 163840);
+    EXPECT(kv_bytes_per_position(h, KvFormat::Int8) == 92160);
+    EXPECT(layer_row_bytes(h, KvFormat::Int8) == 2304);
+}
+
+void test_head_size_without_groups_keeps_f16() {
+    auto h = real_shape();
+    h.head_dim = 100;
+    EXPECT(kv_format_for(h) == KvFormat::F16);
+    EXPECT(kv_format_for(real_shape()) == kv_format());
+}
+
+void test_fingerprint() {
+    const auto h = real_shape();
+    tona::Hasher a, b, c, d;
+    hash_kv_format(a, h, KvFormat::F16);
+    hash_kv_format(b, h, KvFormat::Int8);
+    hash_kv_format(c, h, KvFormat::Int8);
+    EXPECT(a.digest() != b.digest());
+    EXPECT(b.digest() == c.digest());
+    auto other = h;
+    other.n_head_kv = 4;
+    hash_kv_format(d, other, KvFormat::Int8);
+    EXPECT(b.digest() != d.digest());
+}
+
+}  // namespace
+
+int main() {
+    test_row_sizes();
+    test_head_size_without_groups_keeps_f16();
+    test_fingerprint();
+    return tona::test::finish("ministral3_kv_format");
+}

@@ -29,6 +29,7 @@ Layout layout_of(const GraniteDoclingHparams& h, const Pass& pass) {
     Layout l;
     l.n_layer = h.n_layer;
     l.kv_stride = static_cast<uint64_t>(h.n_head_kv) * h.head_dim * (pass.kv_fp16() ? 2u : 4u);
+    l.kv_format = pass.kv_fp16() ? "F16" : "F32";
     return l;
 }
 

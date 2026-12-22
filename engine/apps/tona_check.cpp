@@ -242,12 +242,24 @@ double trace_nll(const Trace& tr, int i, size_t vocab) {
     return tona::backend::neg_log_p(tr.logits[i].data(), vocab, tr.seq[i + 1]);
 }
 
+// TONA_CHECK_NLL=FILE: one line "pos nll" per prefilled position, the input of scripts/nll-pair.py, so two settings of
+// the same backend (for example TONA_INKLING_KV=f16 and int8) compare on the same text
+void dump_nll(const std::vector<float>& nll, int n) {
+    const char* path = std::getenv("TONA_CHECK_NLL");
+    if (!path) return;
+    std::FILE* f = std::fopen(path, "w");
+    if (!f) throw std::runtime_error(std::string("cannot write ") + path);
+    for (int i = 0; i + 1 < n; i++) std::fprintf(f, "%d %.6f\n", i, nll[(size_t)i]);
+    std::fclose(f);
+}
+
 // Prefill, then the rest of the trace token by token against the width-1 run; the -log p of the prefilled tokens
 int prefill_quality(tona::backend::Backend& be, const Trace& tr, int n, size_t vocab) {
     be.use_slot(0);
     be.reset();
     std::vector<float> nll;
     be.prefill(tr.seq.data(), n, &nll);
+    dump_nll(nll, n);
     // The maximum alone cannot tell a tie (one spike) from a drift: also the means of both paths, how many tokens
     // differ by more than 0.01 nat (the rule of thumb in docs/backends/README.md) and the first of them
     double nll_diff = 0, sum_pre = 0, sum_dec = 0, sum_abs = 0;

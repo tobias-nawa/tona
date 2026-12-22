@@ -14,7 +14,9 @@ namespace tona::metal::m3 {
 
 struct Layout {
     uint32_t n_layer = 0;
-    uint64_t kv_stride = 0;  // bytes per position of K (or V) in one layer
+    uint64_t kv_stride = 0;      // bytes per position of K (or V) in one layer
+    const char* kv_format = "";  // what the cache stores, set where the cache is sized (Info::kv_format)
+    bool int8 = false;           // one buffer of int8 rows per layer (kv_stride is half a row), no separate V buffer
     uint64_t kv_row() const { return (uint64_t)n_layer * 2 * kv_stride; }
 };
 

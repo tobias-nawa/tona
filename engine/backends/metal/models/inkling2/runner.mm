@@ -9,6 +9,7 @@
 
 #include "base/nan_guard.h"
 #include "core/host_logits.h"
+#include "models/inkling/kv_format.h"
 
 namespace tona::metal::ink {
 
@@ -42,7 +43,7 @@ void blit_rings(id<MTLCommandBuffer> cb, const RingState& from, RingState& to) {
 Layout layout_of(const Inkling2Hparams& h, const Pass& pass) {
     Layout l;
     const uint64_t kv_dim = (uint64_t)h.n_head_kv * h.head_dim;
-    l.kv_stride = kv_dim * 4;
+    l.kv_stride = (uint64_t)inkling::visit_row_bytes(h, inkling::kv_format_for(h));
     const uint64_t loc_b = (uint64_t)pass.rcap() * kv_dim * 4;
     const uint64_t conv_b = (uint64_t)pass.hcap() * (2 * kv_dim + 2 * (uint64_t)h.d) * 4;
     for (const Inkling2Visit& v : h.schedule()) {

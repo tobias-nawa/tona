@@ -19,6 +19,7 @@
 #include "backends/cuda/vram_tick.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "models/inkling/kv_format.h"
 
 namespace tona::cuda {
 
@@ -27,7 +28,7 @@ namespace {
 // Scratch vectors, quantized inputs and CUDA graphs (dev.free_vram already excludes the live CUDA context, and
 // TONA_VRAM_RESERVE_MB separately reserves desktop/driver headroom).
 constexpr size_t kWorkspace = 256ull << 20;
-constexpr size_t kDrafterVram = 640ull << 20;  // DSpark Q8_0 weights (~504 MiB) + draft KV caches + scratch
+constexpr size_t kDrafterVram = 640ull << 20;  // DSpark Q8_0 weights (~504 MiB) + scratch, without the draft KV
 
 // Bytes of the state outside the global caches (see ik_state.cu) and of one position of them
 size_t ik_state_bytes(const Inkling2Hparams& h, int pass) {
@@ -40,11 +41,13 @@ size_t ik_state_bytes(const Inkling2Hparams& h, int pass) {
     return n;
 }
 
-size_t ik_kv_row_bytes(const Inkling2Hparams& h) {
-    size_t globals = 0;
-    for (const Inkling2Visit& v : h.schedule()) globals += !h.is_local(v.layer);
-    return globals * 2 * h.n_head_kv * h.head_dim * 2;
+// The DSpark drafter keeps F16 K and V of its one global layer for every context position (IkDrafter::kv_row_bytes),
+// with the KV head count and head size of the target
+size_t ik_drafter_kv_row_bytes(const Inkling2Hparams& h) {
+    return 2 * (size_t)h.n_head_kv * h.head_dim * sizeof(__half);
 }
+
+size_t ik_kv_row_bytes(const Inkling2Hparams& h) { return (size_t)inkling::kv_bytes_per_position(h); }
 
 // Weights on the device: every tensor but the token embedding (a host lookup)
 size_t ik_weight_bytes(const Inkling2LoopModel& m) {
@@ -80,7 +83,7 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
     b.expert_weights = (int64_t)exp_w;
     b.state_and_work = (int64_t)(2 * ik_state_bytes(h, pass) + kWorkspace);
     b.drafter_vram = has_drafter ? (int64_t)kDrafterVram : 0;
-    b.kv_per_pos = (int64_t)ik_kv_row_bytes(h);
+    b.kv_per_pos = (int64_t)ik_kv_row_bytes(h) + (has_drafter ? (int64_t)ik_drafter_kv_row_bytes(h) : 0);
     b.wanted_ctx = wanted;
     b.native_ctx = (int64_t)h.native_context;
     b.n_expert = (int)h.n_expert;
@@ -183,9 +186,11 @@ public:
         info_.name = dev_.arch_name;
         const size_t host_b = fw_->host_bytes();
         info_.vram_bytes = ik_weight_bytes(m) - host_b + 2 * ik_state_bytes(h_, chunk_) +
-                           (size_t)max_ctx_ * ik_kv_row_bytes(h_) + (dr_ ? kDrafterVram : 0);
+                           (size_t)max_ctx_ * ik_kv_row_bytes(h_) +
+                           (dr_ ? kDrafterVram + (size_t)max_ctx_ * ik_drafter_kv_row_bytes(h_) : 0);
         info_.pinned_bytes = host_b;
         info_.kv_bytes = (size_t)max_ctx_ * ik_kv_row_bytes(h_);
+        info_.kv_format = inkling::kv_format_for(h_) == inkling::KvFormat::Int8 ? "int8" : "F16";
         info_.expert_slots = fw_->vram_experts();
         if (host_b > 0) {
             const int core_e = (h_.loop_start < plan_.vram_experts_by_layer.size())

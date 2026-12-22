@@ -73,6 +73,7 @@ public:
         // The MTP layer's K and V are one more attention layer per slot
         const uint64_t kv_row = run_.layout().kv_row() + (run_.has_mtp() ? 2 * run_.layout().kv : 0);
         info_.kv_bytes = run_.seqs() * (3 * run_.layout().recurrent + max_ctx_ * kv_row);
+        info_.kv_format = run_.layout().kv_format;
     }
 
     backend::Info info() const override { return info_; }

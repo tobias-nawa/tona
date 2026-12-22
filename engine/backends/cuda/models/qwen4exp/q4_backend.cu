@@ -89,7 +89,7 @@ public:
                          (3 * sl.recurrent + static_cast<size_t>(std::min(max_ctx_, op.kv_hot)) * sl.kv_row() +
                           sl.idx_pool_bytes(max_ctx_, m.hp().idx_block, m.hp().idx_dim));
         info_.expert_slots = w_->slots_per_layer();
-        info_.kv_format = sl.kv_row8 > 0 ? "int8" : "f16";
+        info_.kv_format = sl.kv_row8 > 0 ? "int8" : "F16";
         info_.kv_fast_ctx = kv_fast_ctx_of(op);
     }
 

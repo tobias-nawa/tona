@@ -12,6 +12,7 @@
 #include "backends/metal/kernels/params.h"
 #include "backends/metal/models/inkling2/shape_check.h"
 #include "base/env.h"
+#include "models/inkling/kv_format.h"
 
 namespace tona::metal::ink {
 
@@ -42,6 +43,7 @@ Pass::Pass(Device& dev, Weights& w, const Inkling2LoopModel& m, int64_t max_ctx,
     mvc_.n_used = h_.n_used;
     moe_group_fast_ = env::integer("TONA_METAL_MOE_GROUP_FAST", 1) != 0;
     attn_splitk_ = env::integer("TONA_METAL_INK_SPLITK", 1) != 0;
+    kv8_ = inkling::kv_format_for(h_) == inkling::KvFormat::Int8;
 
     const uint64_t d = h_.d, nq = (uint64_t)h_.n_head * h_.head_dim, nkv = (uint64_t)h_.n_head_kv * h_.head_dim;
     const uint64_t used = h_.n_used;
@@ -70,8 +72,8 @@ Pass::Pass(Device& dev, Weights& w, const Inkling2LoopModel& m, int64_t max_ctx,
 State Pass::make_state() {
     State s;
     const uint64_t kv_dim = (uint64_t)h_.n_head_kv * h_.head_dim;
-    const uint64_t loc_f = (uint64_t)rcap_ * kv_dim;      // 2 * kv_dim halfs == kv_dim floats
-    const uint64_t glob_f = (uint64_t)max_ctx_ * kv_dim;  // 2 * kv_dim halfs == kv_dim floats
+    const uint64_t loc_f = (uint64_t)rcap_ * kv_dim;  // 2 * kv_dim halfs == kv_dim floats
+    const uint64_t glob_f = (uint64_t)max_ctx_ * inkling::visit_row_bytes(h_, inkling::kv_format_for(h_)) / 4;
     const uint64_t hkv_f = (uint64_t)hcap_ * kv_dim, hd_f = (uint64_t)hcap_ * h_.d;
     const uint32_t nv = (uint32_t)sched_.size();
     s.live.hist_k.resize(nv), s.live.hist_v.resize(nv), s.live.hist_o.resize(nv), s.live.hist_f.resize(nv);
@@ -217,6 +219,17 @@ void run_ink_attend_kernel(Dispatch& d, std::initializer_list<Buf> bufs, const I
               n1(32ull * (nh / nkv)));
     }
 }
+struct AttnCache {
+    bool local, kv8;
+    uint32_t cells;  // positions of the cache buffer: the ring or the context
+};
+
+InklingAttnParams ink_attn_params(const Inkling2Hparams& h, AttnCache c, int64_t pos, int nb) {
+    return {h.n_head,       h.n_head_kv,       h.head_dim,     h.rel,
+            h.rel_extent,   h.window,          c.cells,        (uint32_t)pos,
+            (uint32_t)nb,   c.local ? 1u : 0u, INK_ATTN_PARTS, 1.0f / std::sqrt((float)h.head_dim),
+            c.kv8 ? 1u : 0u};
+}
 }  // namespace
 
 void Pass::attend_all(Dispatch& d, State& st, const PassIn& in, const Inkling2Layer& L, uint32_t slot) {
@@ -229,18 +242,13 @@ void Pass::attend_all(Dispatch& d, State& st, const PassIn& in, const Inkling2La
         const Buf kb = k_.at((uint64_t)s.row0 * nkv * hd * 4), vb = v_.at((uint64_t)s.row0 * nkv * hd * 4);
         const Buf r_b = r_.at((uint64_t)s.row0 * nh * h_.rel * 4), sb = sink_.at((uint64_t)s.row0 * nh * 4);
         const Buf& kvb = L.local ? s.st->live.local_kv[kvi] : s.st->global_kv[kvi];
-        const InklingAttnParams p{nh,
-                                  nkv,
-                                  hd,
-                                  h_.rel,
-                                  h_.rel_extent,
-                                  h_.window,
-                                  L.local ? rcap_ : (uint32_t)max_ctx_,
-                                  (uint32_t)s.pos,
-                                  (uint32_t)s.nb,
-                                  L.local ? 1u : 0u,
-                                  INK_ATTN_PARTS,
-                                  1.0f / std::sqrt((float)hd)};
+        const bool kv8 = kv8_ && !L.local;
+        const InklingAttnParams p =
+            ink_attn_params(h_, {L.local, kv8, L.local ? rcap_ : (uint32_t)max_ctx_}, s.pos, s.nb);
+        if (kv8) {  // every position of the pass goes into the cache first, the attention then reads only the cache
+            d.run("inkling_kv_commit8", {kb, vb, kvb}, p, MTLSizeMake(s.nb, nkv, 2), n1(32));
+            bar(d);
+        }
         if (attn_splitk_ && !gemm_ && s.nb <= BMAX && hd == 128u) {
             const uint32_t max_parts =
                 ink_attn_max_parts((uint32_t)s.pos, (uint32_t)s.nb, h_.window, L.local ? 1u : 0u);
@@ -252,6 +260,7 @@ void Pass::attend_all(Dispatch& d, State& st, const PassIn& in, const Inkling2La
             run_ink_attend_kernel(d, {qb, r_b, sb, rb, kvb, kb, vb, ob}, p, tiled_pf);
             bar(d);
         }
+        if (kv8) return;
         const uint32_t nw = L.local ? std::min<uint32_t>((uint32_t)s.nb, rcap_) : (uint32_t)s.nb;
         d.run("inkling_kv_commit", {kb, vb, kvb}, p, n1(ceil_div((uint64_t)nw * nkv * hd, 256)), n1(256));
     };

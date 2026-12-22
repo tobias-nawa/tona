@@ -19,6 +19,7 @@
 #include "backends/cuda/kernels/ik_attn.h"
 #include "backends/cuda/kernels/ik_attn_tc.h"
 #include "models/inkling/ref/ref_inkling_ops.h"
+#include "models/kv_int8.h"
 
 namespace {
 
@@ -121,6 +122,53 @@ int check_gate_mul(int64_t n) {
     return worst < 4e-7 ? 0 : 1;
 }
 
+// The clip kernel's int8 write: what the cache hands back is within one step of the clipped K and V the kernel returns
+int check_clip_kv8(int n_tok) {
+    auto q = random_vec((size_t)n_tok * kNh * kHd, -3, 3), k = random_vec((size_t)n_tok * kNkv * kHd, -3, 3);
+    auto v = random_vec((size_t)n_tok * kNkv * kHd, -3, 3), r = random_vec((size_t)n_tok * kNh * kRel, -2, 2);
+    const auto qs = random_vec((size_t)kNh * kHd, 0.5f, 1.5f), rs = random_vec((size_t)kNh * kRel, 0.5f, 1.5f);
+    const int64_t rb = tona::kv8::row_bytes(kNkv, kHd);
+    const int64_t pos0 = 5;
+    DevBuf dq = upload(q), dk = upload(k), dv = upload(v), dr = upload(r), dqs = upload(qs), drs = upload(rs);
+    DevBuf d8((size_t)((pos0 + n_tok) * rb)), dpos(8);
+    cuda_check(cudaMemset(d8.raw(), 0, d8.bytes()), "zero");
+    cuda_check(cudaMemcpy(dpos.raw(), &pos0, 8, cudaMemcpyHostToDevice), "pos");
+    IkClipArgs a{dq.as<float>(),
+                 dk.as<float>(),
+                 dv.as<float>(),
+                 dr.as<float>(),
+                 dqs.as<float>(),
+                 drs.as<float>(),
+                 nullptr,
+                 n_tok,
+                 kNh,
+                 kNkv,
+                 kHd,
+                 kRel,
+                 22.63f,
+                 8.0f,
+                 1e-6f};
+    a.kv8 = d8.as<uint8_t>(), a.pos = dpos.as<int64_t>();
+    launch_ik_clip_qkvr(a, nullptr);
+    cuda_check(cudaDeviceSynchronize(), "sync");
+    const auto k_out = download<float>(dk, k.size()), v_out = download<float>(dv, v.size());
+    const auto cache = download<uint8_t>(d8, d8.bytes());
+    int bad = 0;
+    for (int t = 0; t < n_tok; ++t)
+        for (int h = 0; h < kNkv; ++h)
+            for (int d = 0; d < kHd; ++d) {
+                const uint8_t* row = cache.data() + (pos0 + t) * rb;
+                const size_t at = ((size_t)t * kNkv + h) * kHd + d;
+                const float* sc_k = reinterpret_cast<const float*>(row + tona::kv8::scale_offset(kNkv, kHd, h, false));
+                const float* sc_v = reinterpret_cast<const float*>(row + tona::kv8::scale_offset(kNkv, kHd, h, true));
+                bad += std::fabs(tona::kv8::read_value(row, kNkv, kHd, h, false, d) - k_out[at]) > sc_k[d / 32] * 0.51f;
+                bad += std::fabs(tona::kv8::read_value(row, kNkv, kHd, h, true, d) - v_out[at]) > sc_v[d / 32] * 0.51f;
+            }
+    std::printf("clip kernel int8 write, %d tokens: %d values off by more than half a step, %s\n", n_tok, bad,
+                bad ? "FAILED" : "ok");
+    return bad ? 1 : 0;
+}
+
 }  // namespace
 
 // The attention cases continue in the same translation unit (file length limit)
@@ -140,6 +188,14 @@ int main() {
     fails += check_attention_tc({"local, short context", 300, 1024, true, 100}, false);
     fails += check_attention_tc({"global", 3000, 0, false, 130}, true);
     fails += check_attention_tc({"global, one token", 3000, 0, false, 1}, false);
+    // The int8 cache of the global visits (kv_int8.h): the SIMT and the tensor-core kernel read rows written by the
+    // host
+    fails += check_attention({"global int8", 3000, 0, false, 1, true});
+    fails += check_attention({"global int8, call of 8", 3000, 0, false, 8, true});
+    fails += check_attention({"global int8, long context", 200000, 0, false, 2, true});
+    fails += check_attention_tc({"global int8", 3000, 0, false, 130, true}, true);
+    fails += check_attention_tc({"global int8, one token", 3000, 0, false, 1, true}, false);
+    fails += check_clip_kv8(1) + check_clip_kv8(8);
     std::printf(fails ? "test_cuda_ik_attn: %d FAILED\n" : "test_cuda_ik_attn: ok\n", fails);
     return fails ? 1 : 0;
 }

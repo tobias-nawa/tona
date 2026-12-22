@@ -75,14 +75,14 @@ add_library(tona_gpu STATIC
     models/qwen35moe/kernel.hip kernels/mega_weight_kernels.hip
     kernels/gemm/gemm_f16.hip kernels/gemm/gemm_q.hip
     kernels/gemm/gemm_fp8.hip kernels/gemm/gemm_dequant.hip
-    runtime/inkling/kernels.hip runtime/inkling/attend.hip runtime/inkling/attend_tile.hip
+    runtime/inkling/kernels.hip runtime/inkling/kv8_write.hip runtime/inkling/attend.hip runtime/inkling/attend_tile.hip
     runtime/inkling/ctl_fused.hip runtime/inkling/decode_fused.hip
     runtime/inkling/dspark_kernels.hip runtime/inkling/dspark.hip
     runtime/inkling/moe_kernels.hip runtime/inkling/moe.hip
     runtime/inkling/weights.hip runtime/inkling/forward.hip runtime/inkling/decode.hip
     runtime/inkling/expert_mv.hip runtime/inkling/visit.hip runtime/inkling/backend.hip
     models/ministral3/kernels.hip models/ministral3/decode_kernels.hip
-    models/ministral3/prefill_fattn.hip models/ministral3/forward.hip models/ministral3/backend.hip
+    models/ministral3/prefill_fattn.hip models/ministral3/forward.hip models/ministral3/forward_kv.hip models/ministral3/backend.hip
     models/granite_docling/kernels.hip models/granite_docling/decode_kernels.hip
     models/granite_docling/prefill_fattn.hip models/granite_docling/vision_hip.hip
     models/granite_docling/forward.hip models/granite_docling/forward_vision.hip
@@ -316,6 +316,12 @@ target_include_directories(test_gpu_inkling_ops PRIVATE ${PROJECT_SOURCE_DIR} ${
 target_link_libraries(test_gpu_inkling_ops PRIVATE tona_gpu tona_cpu)
 add_test(NAME gpu_inkling_ops COMMAND test_gpu_inkling_ops)
 set_tests_properties(gpu_inkling_ops PROPERTIES LABELS gpu)
+
+tona_hip_exe(test_gpu_ministral3_kv8 tests/test_gpu_ministral3_kv8.hip)
+target_include_directories(test_gpu_ministral3_kv8 PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_gpu_ministral3_kv8 PRIVATE tona_gpu tona_cpu)
+add_test(NAME gpu_ministral3_kv8 COMMAND test_gpu_ministral3_kv8)
+set_tests_properties(gpu_ministral3_kv8 PROPERTIES LABELS gpu)
 
 if(EXISTS ${TONA_INKLING_MODEL})
     tona_hip_exe(test_gpu_inkling_forward tests/test_gpu_inkling_forward.cpp)

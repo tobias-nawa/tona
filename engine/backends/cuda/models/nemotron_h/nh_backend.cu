@@ -105,7 +105,7 @@ public:
         info_.kv_bytes = static_cast<size_t>(seqs) *
                          (3 * sl.recurrent + static_cast<size_t>(std::min(max_ctx_, op.base.kv_hot)) * sl.kv_row_bytes);
         info_.expert_slots = w_->min_slots();
-        info_.kv_format = kv_int8 ? "int8" : "f16";
+        info_.kv_format = kv_int8 ? "int8" : "F16";
         info_.kv_fast_ctx = kv_fast_ctx_of(op.base);
     }
 

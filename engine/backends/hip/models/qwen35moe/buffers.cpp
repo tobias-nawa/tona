@@ -61,6 +61,7 @@ void Qwen35MoeProgram::alloc_mixer_buffers() {
 void Qwen35MoeProgram::setup_kv() {
     const Dims& s = dm_;
     g_.kv_row_ = (int64_t)s.nkv * 2 * s.hd + (int64_t)s.nkv * 2 * (s.hd / 32) * (int64_t)sizeof(float);
+    g_.kv_format_ = "int8";
     int n_attn = 0;
     for (uint32_t l = 0; l < h_.n_layer; l++) n_attn += h_.is_attn(l);
     kv_main_ = (size_t)n_attn;

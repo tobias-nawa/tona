@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "backends/hip/kernels/matvec/matvec.h"
+#include "models/ministral3/kv_format.h"
 #include "models/ministral3/ministral3.h"
 
 namespace tona::gpu::ministral3 {
@@ -52,9 +53,9 @@ public:
     int prefill_chunk() const { return prefill_chunk_; }
 
     static size_t weight_bytes(const Mistral3Model& m);
-    static size_t kv_row_bytes(const Mistral3Hparams& h) {
-        return (size_t)h.n_layer * 2 * h.n_head_kv * h.head_dim * sizeof(_Float16);
-    }
+    static size_t kv_row_bytes(const Mistral3Hparams& h) { return (size_t)tona::ministral3::kv_bytes_per_position(h); }
+    bool kv_int8() const { return kv8_ != nullptr; }
+    void rope_and_store(uint32_t l, int n, int64_t pos, const int64_t* pos_dev);
     static size_t fp8_weight_scratch_bytes(const Mistral3Hparams& h) {
         const size_t qd = (size_t)h.n_head * h.head_dim;
         const size_t kvd = (size_t)h.n_head_kv * h.head_dim;
@@ -113,6 +114,9 @@ private:
     // FP16 KV caches: [n_layer][max_ctx * n_kv * hd] each for K and V
     _Float16* kv_buf_ = nullptr;
     std::vector<_Float16*> kc_, vc_;
+    uint8_t* kv8_ = nullptr;  // int8 cache of every layer, [layer][max_ctx][row_bytes]; null: F16 in kc_ and vc_
+    int64_t kv8_layer_bytes_ = 0;
+    uint8_t* kv8_layer(uint32_t l) const { return kv8_ ? kv8_ + (int64_t)l * kv8_layer_bytes_ : nullptr; }
 
     // Scratch buffers (sized for prefill_chunk_)
     float *x_ = nullptr, *xn_ = nullptr, *q_ = nullptr, *k_ = nullptr, *v_ = nullptr;

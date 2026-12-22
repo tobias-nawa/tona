@@ -55,6 +55,7 @@ void NemotronHProgram::alloc_mixer_buffers() {
 void NemotronHProgram::setup_kv() {
     const Dims& s = dm_;
     g_.kv_row_ = (int64_t)s.nkv * 2 * s.hd + (int64_t)s.nkv * 2 * (s.hd / 32) * (int64_t)sizeof(float);
+    g_.kv_format_ = "int8";
     kv_main_ = (size_t)m_.count(BoltBlockKind::Attention);
     g_.kv_bytes_ = kv_main_ * g_.max_ctx_ * g_.kv_row_;
     const int64_t force = env::integer("TONA_KV_HOST", -1);

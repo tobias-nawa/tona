@@ -50,6 +50,7 @@ Layout layout_of(const Qwen35Hparams& h, bool kv_fp16) {
         l.recurrent += ((uint64_t)h.dn_v_heads * 128 * 128 + (uint64_t)(h.dn_conv - 1) * ch) * 4;
     }
     l.kv = (uint64_t)h.n_head_kv * h.head_dim * (kv_fp16 ? 2 : 4);
+    l.kv_format = kv_fp16 ? "F16" : "F32";
     return l;
 }
 

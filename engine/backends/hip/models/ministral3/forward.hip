@@ -15,6 +15,8 @@
 #include "base/env.h"
 #include "core/memory/budget.h"
 #include "core/memory/priority.h"
+#include "models/kv_int8.h"
+#include "models/ministral3/kv_format.h"
 #include "models/ref/ref_ops.h"
 
 namespace tona::gpu::ministral3 {
@@ -107,7 +109,8 @@ void Forward::release() noexcept {
     auto freeh = [](auto*& p) {
         if (p) (void)hipHostFree(p), p = nullptr;
     };
-    freep(w_arena_), freep(inv_freq_dev_), freep(kv_buf_), freep(x_), freep(xn_), freep(q_), freep(k_), freep(v_);
+    freep(w_arena_), freep(inv_freq_dev_), freep(kv_buf_), freep(kv8_), freep(x_), freep(xn_), freep(q_), freep(k_),
+        freep(v_);
     freep(attn_o_), freep(g_), freep(u_), freep(act_), freep(logits_), freep(part_o_), freep(part_m_), freep(part_s_);
     freep(x16_), freep(x8_), freep(w8_), freep(sx_), freep(sw_), freep(xq_buf_), freep(xq_meta_), freep(pos_dev_);
     freeh(host_emb_pin_), freeh(host_pos_pin_), freeh(host_logits_pin_);
@@ -138,12 +141,17 @@ void Forward::upload_weights() {
 }
 
 void Forward::alloc_kv_and_scratch() {
-    const size_t one_kv = (size_t)max_ctx_ * h_.n_head_kv * h_.head_dim;
-    kv_buf_ = static_cast<_Float16*>(alloc_dev((size_t)h_.n_layer * 2 * one_kv * sizeof(_Float16), vram_bytes_));
     kc_.resize(h_.n_layer), vc_.resize(h_.n_layer);
-    for (uint32_t l = 0; l < h_.n_layer; ++l) {
-        kc_[l] = kv_buf_ + (size_t)(2 * l) * one_kv;
-        vc_[l] = kv_buf_ + (size_t)(2 * l + 1) * one_kv;
+    if (tona::ministral3::kv_format_for(h_) == tona::ministral3::KvFormat::Int8) {
+        kv8_layer_bytes_ = max_ctx_ * tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim);
+        kv8_ = static_cast<uint8_t*>(alloc_dev((size_t)h_.n_layer * (size_t)kv8_layer_bytes_, vram_bytes_));
+    } else {
+        const size_t one_kv = (size_t)max_ctx_ * h_.n_head_kv * h_.head_dim;
+        kv_buf_ = static_cast<_Float16*>(alloc_dev((size_t)h_.n_layer * 2 * one_kv * sizeof(_Float16), vram_bytes_));
+        for (uint32_t l = 0; l < h_.n_layer; ++l) {
+            kc_[l] = kv_buf_ + (size_t)(2 * l) * one_kv;
+            vc_[l] = kv_buf_ + (size_t)(2 * l + 1) * one_kv;
+        }
     }
     attn_splits_ = hip_ministral3_attn_splits(hip_mp_count());
     const int64_t env_chunk = env::integer("TONA_M3_CHUNK", 0);
@@ -269,13 +277,11 @@ void Forward::record_decode_step(int64_t cur_pos, const int64_t* pos_dev, bool w
         mv(L.q, xn_, q_, true);
         mv(L.k, xn_, k_, true);
         mv(L.v, xn_, v_, true);
-        launch_rope_kv({q_, k_, v_, kc_[l], vc_[l], inv_freq_dev_, nh, nkv, hd, (int)h_.n_rot, 1, cur_pos,
-                        (int64_t)h_.yarn_orig_ctx, h_.attn_temp_scale, pos_dev},
-                       st_);
+        rope_and_store(l, 1, cur_pos, pos_dev);
         const bool o_q8 = matvec_q8_direct_supported(L.o.type);
-        const AttnArgs aa{q_,      kc_[l],  vc_[l],  part_o_, part_m_, part_s_, o_q8 ? nullptr : attn_o_,
-                          nullptr, nh,      nkv,     hd,      1,       splits,  cur_pos,
-                          pos_dev, xq_buf_, xq_meta_};
+        AttnArgs aa{q_, kc_[l], vc_[l],  part_o_, part_m_, part_s_, o_q8 ? nullptr : attn_o_, nullptr, nh, nkv, hd,
+                    1,  splits, cur_pos, pos_dev, xq_buf_, xq_meta_};
+        aa.kv8 = kv8_layer(l);
         bool o_xq = true;
         if (!launch_attn_decode_gqa(aa, st_)) {
             AttnArgs la = aa;
@@ -354,11 +360,10 @@ void Forward::run_narrow_legacy(int64_t cur_pos, bool want_logits) {
         mv(L.q, xn_, q_, q8_a);
         mv(L.k, xn_, k_, q8_a);
         mv(L.v, xn_, v_, q8_a);
-        launch_rope_kv({q_, k_, v_, kc_[l], vc_[l], inv_freq_dev_, nh, nkv, hd, (int)h_.n_rot, 1, cur_pos,
-                        (int64_t)h_.yarn_orig_ctx, h_.attn_temp_scale},
-                       st_);
-        launch_attn_decode(
-            {q_, kc_[l], vc_[l], part_o_, part_m_, part_s_, attn_o_, nullptr, nh, nkv, hd, 1, splits, cur_pos}, st_);
+        rope_and_store(l, 1, cur_pos, nullptr);
+        AttnArgs da{q_, kc_[l], vc_[l], part_o_, part_m_, part_s_, attn_o_, nullptr, nh, nkv, hd, 1, splits, cur_pos};
+        da.kv8 = kv8_layer(l);
+        launch_attn_decode(da, st_);
         const bool q8_o = maybe_quantize_q8(attn_o_, (int64_t)nh * hd, {xq_buf_, xq_meta_}, st_);
         mv(L.o, attn_o_, xn_, q8_o);
         launch_add(x_, xn_, d, st_);
@@ -407,10 +412,10 @@ void Forward::run_wide_attn(uint32_t l, int n) {
                             fp8_on_ ? sx_ : nullptr, d, n, h_.rms_eps},
                            st_);
     proj_fp8_qkv(L, n);
-    launch_rope_kv({q_, k_, v_, kc_[l], vc_[l], inv_freq_dev_, nh, nkv, hd, (int)h_.n_rot, n, pos_,
-                    (int64_t)h_.yarn_orig_ctx, h_.attn_temp_scale},
-                   st_);
-    launch_attn_prefill({q_, kc_[l], vc_[l], nullptr, nullptr, nullptr, nullptr, x16_, nh, nkv, hd, n, 1, pos_}, st_);
+    rope_and_store(l, n, pos_, nullptr);
+    AttnArgs pa{q_, kc_[l], vc_[l], nullptr, nullptr, nullptr, nullptr, x16_, nh, nkv, hd, n, 1, pos_};
+    pa.kv8 = kv8_layer(l);
+    launch_attn_prefill(pa, st_);
     if (fp8_out_ && (qd % 64 == 0) && (L.o.out >= 512)) {
         to_fp8_rows({x16_, qd, n, qd, x8_, qd, sx_}, st_);
         proj_fp8_prequant(L.o, xn_, n);
@@ -472,28 +477,6 @@ void Forward::run(const int32_t* tokens, int n, int n_logits, float* logits_out)
         run_wide(tokens + off, c, nl, out);
     }
     if (n_logits == 0) HIPCHECK(hipStreamSynchronize(st_));
-}
-
-void Forward::export_kv(uint8_t* dst, int64_t n_pos) const {
-    if (n_pos <= 0) return;
-    HIPCHECK(hipStreamSynchronize(st_));
-    const size_t bytes = (size_t)n_pos * h_.n_head_kv * h_.head_dim * sizeof(_Float16);
-    for (uint32_t l = 0; l < h_.n_layer; ++l) {
-        HIPCHECK(hipMemcpy(dst, kc_[l], bytes, hipMemcpyDeviceToHost));
-        HIPCHECK(hipMemcpy(dst + bytes, vc_[l], bytes, hipMemcpyDeviceToHost));
-        dst += 2 * bytes;
-    }
-}
-
-void Forward::import_kv(const uint8_t* src, int64_t n_pos) {
-    if (n_pos <= 0) return;
-    HIPCHECK(hipStreamSynchronize(st_));
-    const size_t bytes = (size_t)n_pos * h_.n_head_kv * h_.head_dim * sizeof(_Float16);
-    for (uint32_t l = 0; l < h_.n_layer; ++l) {
-        HIPCHECK(hipMemcpy(kc_[l], src, bytes, hipMemcpyHostToDevice));
-        HIPCHECK(hipMemcpy(vc_[l], src + bytes, bytes, hipMemcpyHostToDevice));
-        src += 2 * bytes;
-    }
 }
 
 }  // namespace tona::gpu::ministral3

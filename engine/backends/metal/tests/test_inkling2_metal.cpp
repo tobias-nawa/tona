@@ -3,7 +3,7 @@
 // End-to-end Metal GPU verification for Inkling-2-Mini (ArchId::Inkling2Loop):
 //   1. Synthesizes a mini 8-layer looped Inkling2 GGUF (local + global + dynamic conv + 3 core passes + non-empty bank
 //      + depth attention + SITU MoE + softcap + vocab_real padding + tau > 1 for pos >= 8)
-//   2. Verifies Metal decode against CPU Inkling2Oracle (with TONA_REF_F16KV=1)
+//   2. Verifies Metal decode against CPU Inkling2Oracle (int8 KV with TONA_REF_KV8=1, F16 with TONA_INKLING_KV=f16)
 //   3. Verifies width 1..8 bit-identity, rollback, save/load, stash/unstash, byte-equal prefill cuts, 2-slot multi
 #include <algorithm>
 #include <cmath>
@@ -91,7 +91,7 @@ std::vector<uint8_t> make_q8_0(size_t n, std::mt19937& rng, float sd) {
     return out;
 }
 
-constexpr uint64_t D = 64, VOCAB = 64, REAL = 58, NH = 6, NKV = 2, HD = 64, WIN = 16, REL = 16, CONV = 4;
+constexpr uint64_t D = 64, VOCAB = 64, REAL = 58, NH = 6, NKV = 2, HD = 128, WIN = 16, REL = 16, CONV = 4;
 constexpr uint64_t E = 8, FF = 64, RANK = 32, LAYERS = 8;
 
 void add_layer(std::vector<TensorSpec>& ts, uint32_t l, bool local, bool core, std::mt19937& rng) {
@@ -367,7 +367,11 @@ void check_prefill_and_multislot(const tona::Inkling2LoopModel& model, tona::bac
 
 int main() {
     setenv("TONA_DETERMINISTIC", "1", 1);
-    setenv("TONA_REF_F16KV", "1", 1);
+    // Head size 128 is a multiple of 32, so the cache is int8 (the real path of the product) unless TONA_INKLING_KV=f16
+    // asks for the F16 control; the oracle then rounds the same way
+    const char* kvf = std::getenv("TONA_INKLING_KV");
+    const bool f16 = kvf != nullptr && std::string(kvf) == "f16";
+    setenv(f16 ? "TONA_REF_F16KV" : "TONA_REF_KV8", "1", 1);
     setenv("TONA_SEQS", "2", 1);
     setenv("TONA_PREFILL_CHUNK", "256", 1);
     const std::string path = "tona_test_mini_inkling2.gguf";

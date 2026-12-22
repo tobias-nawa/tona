@@ -10,6 +10,7 @@
 #include "backends/cuda/kernels/ik_gemm.h"
 #include "backends/cuda/models/inkling2/ik_impl.h"
 #include "backends/cuda/models/inkling2/ik_shape_check.h"
+#include "models/inkling/kv_format.h"
 
 namespace tona::cuda {
 
@@ -37,6 +38,7 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_
       max_pass(max_pass_),
       wddm_flush_stride(std::max(0, wddm_flush_stride_)) {
     ik_check_shapes(h);
+    kv_int8 = inkling::kv_format_for(h) == inkling::KvFormat::Int8;
     pos_dev.alloc(8);
     row_part_buf.alloc(4 * kIkRowPartFloats * sizeof(float));
     use_graph = !env::flag("TONA_IK_GRAPH_OFF");
@@ -64,6 +66,10 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_
         s.trail_f.alloc(trail * h.d * 4);
         s.local = h.is_local(v.layer);
         const size_t rows = s.local ? (size_t)ring_len : (size_t)max_ctx;
+        if (kv_int8 && !s.local) {
+            s.kv8.alloc(rows * (size_t)kv8::row_bytes((int)h.n_head_kv, (int)h.head_dim));
+            continue;
+        }
         s.kc.alloc(rows * kv * 2);
         s.vc.alloc(rows * kv * 2);
     }

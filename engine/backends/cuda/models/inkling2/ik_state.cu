@@ -7,6 +7,7 @@
 
 #include "backends/cuda/models/inkling2/ik_impl.h"
 #include "backends/cuda/models/inkling2/ik_shape_check.h"
+#include "models/inkling/kv_format.h"
 
 namespace tona::cuda {
 
@@ -99,7 +100,8 @@ void scatter(const DevBuf& block, const std::vector<DevBuf*>& bufs, cudaStream_t
 size_t IkForward::state_bytes() const { return total_bytes(p_->state_bufs()); }
 
 size_t IkForward::kv_row_bytes() const {
-    return p_->global_slots().size() * 2 * p_->h.n_head_kv * p_->h.head_dim * sizeof(uint16_t);
+    return (size_t)inkling::kv_bytes_per_position(p_->h,
+                                                  p_->kv_int8 ? inkling::KvFormat::Int8 : inkling::KvFormat::F16);
 }
 
 int64_t IkForward::max_ctx() const { return p_->max_ctx; }
@@ -129,20 +131,34 @@ void IkForward::import_saved(const uint8_t* host) {
 
 void IkForward::export_kv(uint8_t* host, int64_t n_pos) const {
     const size_t row = (size_t)p_->h.n_head_kv * p_->h.head_dim * sizeof(uint16_t), n = (size_t)n_pos * row;
-    for (IkSlot* s : p_->global_slots())
+    for (IkSlot* s : p_->global_slots()) {
+        if (p_->kv_int8) {
+            const size_t n8 = (size_t)n_pos * (size_t)kv8::row_bytes((int)p_->h.n_head_kv, (int)p_->h.head_dim);
+            cuda_check(cudaMemcpy(host, s->kv8.raw(), n8, cudaMemcpyDeviceToHost), "export kv");
+            host += n8;
+            continue;
+        }
         for (const DevBuf* b : {&s->kc, &s->vc}) {
             cuda_check(cudaMemcpy(host, b->raw(), n, cudaMemcpyDeviceToHost), "export kv");
             host += n;
         }
+    }
 }
 
 void IkForward::import_kv(const uint8_t* host, int64_t n_pos) {
     const size_t row = (size_t)p_->h.n_head_kv * p_->h.head_dim * sizeof(uint16_t), n = (size_t)n_pos * row;
-    for (IkSlot* s : p_->global_slots())
+    for (IkSlot* s : p_->global_slots()) {
+        if (p_->kv_int8) {
+            const size_t n8 = (size_t)n_pos * (size_t)kv8::row_bytes((int)p_->h.n_head_kv, (int)p_->h.head_dim);
+            cuda_check(cudaMemcpy(s->kv8.raw(), host, n8, cudaMemcpyHostToDevice), "import kv");
+            host += n8;
+            continue;
+        }
         for (const DevBuf* b : {&s->kc, &s->vc}) {
             cuda_check(cudaMemcpy(b->raw(), host, n, cudaMemcpyHostToDevice), "import kv");
             host += n;
         }
+    }
 }
 
 void IkForward::mark_hist() {

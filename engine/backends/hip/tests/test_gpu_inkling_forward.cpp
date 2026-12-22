@@ -32,6 +32,7 @@
 #include "gguf/gguf.h"
 #include "gguf/tokenizer.h"
 #include "models/inkling/inkling2_loop.h"
+#include "models/inkling/kv_format.h"
 #include "models/inkling/ref/ref_inkling2_loop.h"
 
 namespace {
@@ -248,7 +249,8 @@ int run_test(const Args& a) {
     for (size_t i = 0; (int)ids.size() < a.tokens; i++) ids.push_back(ids[i]);
     ids.resize(a.tokens);
     const tona::Inkling2LoopModel model(a.model);
-    tona::ref::Inkling2Oracle oracle(model);
+    // The oracle rounds the global K and V the way the GPU cache does (TONA_INKLING_KV=f16: it does not)
+    tona::ref::Inkling2Oracle oracle(model, tona::inkling::kv_format_for(model.hp()) == tona::inkling::KvFormat::Int8);
     tona::gpu::inkling::Forward gpu(model, std::max(a.tokens, 64));
     std::printf("tokens %zu, chunk %d, VRAM %.2f GiB\n", ids.size(), a.chunk, gpu.vram_bytes() / 1073741824.0);
     if (a.verify > 0) {

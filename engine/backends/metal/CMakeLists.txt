@@ -26,7 +26,7 @@ set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_metal)
 
 set(TONA_METAL_KERNELS all.metal params.h decode.metal decode_dot.metal decode_dot_k.metal decode_dot_bolt.metal decode_dot_iq.metal matvec.metal matvec_mma.metal gemm_load.metal gemm_load_iq.metal gemm_moe.metal gemm.metal dequant_f16.metal moe_table.metal ops.metal deltanet.metal qsa.metal qsa_prefill.metal moe.metal
     ple.metal mtp_pick.metal dense.metal attend_group.metal attend_prefill.metal attend_prefill_f16.metal mamba2.metal mamba2_ssd.metal dflash.metal
-    lilicorr.metal kolibri.metal kolibri_attn.metal kolibri_prefill.metal inkling.metal inkling_prefill.metal dspark.metal ministral3.metal
+    lilicorr.metal kolibri.metal kolibri_attn.metal kolibri_prefill.metal inkling.metal inkling_prefill.metal dspark.metal ministral3.metal ministral3_kv8.metal
     granite_docling.metal granite_docling_vision.metal)
 list(TRANSFORM TONA_METAL_KERNELS PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/kernels/)
 set(TONA_METAL_GEN ${CMAKE_CURRENT_BINARY_DIR}/metal-gen)
@@ -87,7 +87,8 @@ target_include_directories(test_ministral3_metal PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(test_ministral3_metal PRIVATE tona_cpu tona_backend tona_backend_metal)
 set_target_properties(test_ministral3_metal PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 add_test(NAME ministral3_metal COMMAND test_ministral3_metal)
-set_tests_properties(ministral3_metal PROPERTIES LABELS gpu)
+add_test(NAME ministral3_metal_f16 COMMAND test_ministral3_metal f16)
+set_tests_properties(ministral3_metal ministral3_metal_f16 PROPERTIES LABELS gpu)
 
 add_executable(test_metal_fp16_audit ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_metal_fp16_audit.mm)
 target_include_directories(test_metal_fp16_audit PRIVATE ${PROJECT_SOURCE_DIR})

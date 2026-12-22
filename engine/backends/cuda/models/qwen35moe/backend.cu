@@ -81,7 +81,7 @@ public:
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0);
         info_.pinned_bytes = w_->pinned_bytes() + run_->kv_cold_bytes();
         info_.expert_slots = w_->slots_per_layer();
-        info_.kv_format = sl.kv_row8 > 0 ? "int8" : "f16";
+        info_.kv_format = sl.kv_row8 > 0 ? "int8" : "F16";
         info_.kv_fast_ctx = kv_fast_ctx_of(op);
         kv_pool_.init(seqs, backend::priority());
         const auto rsnap = cuda_startup_reserve(lim.free_vram, dev_.total_vram, dev_.has_watchdog, dev_.integrated);
