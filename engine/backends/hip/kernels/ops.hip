@@ -185,6 +185,7 @@ __global__ void k_head_norm_rope(HeadNormRopeKernelArgs a) {
     rope_dev(h, a.n_rot, a.pos, a.base);
 }
 
+// spill-limit: tona::gpu::ops::k_idx_pool vgpr=0 sgpr=2 scratch=0: one scalar register of the pooling loop spills
 __global__ void k_idx_pool(IdxPoolArgs a) {
     __shared__ float buf[1024];
     const int dim = a.dim, blk = a.blk;

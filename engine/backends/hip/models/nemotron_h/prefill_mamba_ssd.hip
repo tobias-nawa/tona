@@ -294,6 +294,8 @@ __device__ void state_io(const SsdArgs& a, int h, float8 (&st)[SN / 16], bool st
 }
 
 // One block per head: the chunks one after the other
+// spill-limit: tona::gpu::k_ssd_scan vgpr=27 sgpr=23 scratch=100: the chunk state of a head is carried across the scan
+// loop
 __global__ void __launch_bounds__(SNT) k_ssd_scan(SsdArgs a) {
     __shared__ SsdLds L;
     const int h = blockIdx.x, g = h / (a.heads / a.groups);

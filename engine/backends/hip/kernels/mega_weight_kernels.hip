@@ -91,6 +91,8 @@ __device__ __forceinline__ void q2_pack(const float (&v)[64], float best_d, uint
     }
 }
 
+// spill-limit: tona::gpu::k_q8_to_q2 vgpr=0 sgpr=0 scratch=272: local array indexed at run time lives in scratch, no
+// register spilled
 __global__ void k_q8_to_q2(const uint8_t* src, uint8_t* dst, const Q2Dims a) {
     const int64_t b = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (b >= a.nblk) return;
@@ -104,6 +106,8 @@ __global__ void k_q8_to_q2(const uint8_t* src, uint8_t* dst, const Q2Dims a) {
     q2_pack(v, best_d, dst + e * a.ebytes + i * a.rb + (int64_t)j * 18);
 }
 
+// spill-limit: tona::gpu::k_f16_to_q2 vgpr=0 sgpr=0 scratch=272: local array indexed at run time lives in scratch, no
+// register spilled
 __global__ void k_f16_to_q2(const _Float16* src, uint8_t* dst, const Q2Dims a) {
     const int64_t b = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (b >= a.nblk) return;

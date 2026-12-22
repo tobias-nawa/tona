@@ -177,6 +177,8 @@ struct ChainSync {
     uint64_t timeout_ticks;
 };
 
+// spill-limit: tona::gpu::k_chain_persistent vgpr=0 sgpr=0 scratch=72: 72 bytes of scratch with ROCm 7.2.1 on gfx1101,
+// cause not analyzed
 __global__ void __launch_bounds__(WAVE* ROWS_PER_BLOCK) __attribute__((amdgpu_waves_per_eu(CHAIN_WAVES)))
 k_chain_persistent(const DevTask* __restrict__ tasks, const int* __restrict__ phase_start, int n_phases, unsigned* bar,
                    ChainSync sync) {

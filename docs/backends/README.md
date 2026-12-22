@@ -111,6 +111,11 @@ conversation). Without it a backend may round wide passes differently; quality i
    with the comparison version; name every rate (decode or prefill).
 5. **Supported backends unchanged:** `bench-set` on each affected profile before and after any shared change: same tokens, speed within
    spread.
+6. **Register spills:** configure a build with every release architecture (`TONA_HIP_ARCHS="gfx1101;gfx1200;gfx1201"`),
+   build the HIP objects, and run `scripts/kernel-regs.py --check BUILD_DIR`. It lists every kernel that spills and
+   fails when one spills more than its `spill-limit` comment next to the kernel allows (default zero, reason required).
+   Windows builds are checked by copying their `*.obj` files into a directory and passing it with `gfx1101`: the ROCm
+   7.2.1 compiler spills kernels that the Linux compiler does not.
 
 `tona-server`, `tona-gen` (greedy generation) and `tona-check` (any backend against `cpu/ref_*.cpp`) select through the
 registry; `tona-hip-gen` and the other `tona-hip-*` tools run the HIP backend only.

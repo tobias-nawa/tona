@@ -327,6 +327,8 @@ __device__ __forceinline__ void wy_scan_update_state(const _Float16* Ktc, const 
 
 // Kernel 2: zero-LDS, zero-barrier recurrent state loop per (V-head j, V-half vh).
 // Each of the 4 waves owns 16 V-cols x all 128 K-rows in float8 S[8], keeping S, sf, and Delta in registers.
+// spill-limit: tona::gpu::k_dn_wy_scan vgpr=33 sgpr=0 scratch=136: 33 VGPRs spill with ROCm 7.2.1 on gfx1101, cause not
+// analyzed
 __global__ void __launch_bounds__(WY_SCAN_TPB) k_dn_wy_scan(DnWyArgs a) {
     const int j = blockIdx.x, vh = blockIdx.y, kh_idx = j % a.nk;
     const int lane = threadIdx.x & 31, wave = threadIdx.x >> 5;

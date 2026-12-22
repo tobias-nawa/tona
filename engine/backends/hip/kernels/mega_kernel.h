@@ -209,6 +209,10 @@ __device__ __forceinline__ void signal_bypass_done(MegaParams* P) {
     }
 }
 
+// Register spills of the persistent kernel are measured per toolchain in
+// research/measurements/2026-10-28-mega-spills.md spill-limit: k_mega<1, vgpr=329 sgpr=217 scratch=976: the state of a
+// whole decode pass lives in one wave spill-limit: k_mega<4, vgpr=906 sgpr=208 scratch=960: as k_mega<1, four chains in
+// flight spill-limit: k_mega<8, vgpr=1413 sgpr=957 scratch=992: as k_mega<1, eight chains in flight
 template <int NB, KernelProfile Prof>
 __global__ void __launch_bounds__(THREADS) __attribute__((amdgpu_waves_per_eu(CHAIN_WAVES)))
 k_mega(const MegaOp* __restrict__ ops, const DevTask* __restrict__ tasks, MegaParams* P, unsigned* bar,
