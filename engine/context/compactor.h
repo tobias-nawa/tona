@@ -30,9 +30,20 @@ struct CompactParams {
     bool ranking = true;         // false: newest sections first (ablation)
     bool recall = true;
     double recall_frac = 0.10;
+    // 0.50: general and no-match requests fire in at most 2% of the trials in every language on the first-run half, and
+    // German same-word recall stays at 62% (0.59 gives 21%); research/measurements/2026-12-22-recall-arms.md
     double recall_cover = 0.50;
     size_t recall_sections = 3;
-    bool mask_tools = true;  // Stage-1 observation masking of oversized old tool outputs (0 LLM calls)
+    // How the words of a request and of the archived sections are formed, and how the share found is counted (#1637,
+    // research/92-recall-search.md). None of it depends on a language. TONA_LOOKBACK_RECALL_WORDS=plain gives the
+    // plain ASCII words of earlier versions; a list switches single options on from there.
+    TermOptions recall_words = kRecallTerms;
+    bool recall_cover_known = false;
+    bool recall_shared_start = true;     // words that start alike match (retry, retries; Rechnung, Rechnungen)
+    bool recall_request_weight = false;  // words that most earlier requests of the session contain count less
+    bool recall_contained = false;       // a word inside another matches (merged, gemerged)
+    double recall_unknown_weight = 0.4;  // share of its mass that a query word counts when no section holds it
+    bool mask_tools = true;              // Stage-1 observation masking of oversized old tool outputs (0 LLM calls)
     double mask_trigger =
         0.0;  // explicit upper bound of the mask batch trigger as a share of effective_ctx; 0: the trigger
     // Cost of one withheld token relative to one recomputed token (derive_thresholds). Below 1 favors fewer, larger

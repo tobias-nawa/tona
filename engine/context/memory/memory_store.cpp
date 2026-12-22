@@ -56,9 +56,12 @@ std::string iso_date(int64_t epoch_s) {
     return buf;
 }
 
+// Words of any script, no identifier parts: two statements that share most of them say the same
+constexpr TermOptions kOverlapTerms{false, false, true};
+
 double word_overlap(const std::string& a, const std::string& b) {
-    const auto ta = terms(a);
-    const auto tb = terms(b);
+    const auto ta = terms(a, kOverlapTerms);
+    const auto tb = terms(b, kOverlapTerms);
     const std::set<std::string> sa(ta.begin(), ta.end());
     const std::set<std::string> sb(tb.begin(), tb.end());
     if (sa.empty() || sb.empty() || (sa.size() < kMinWordsToCompare && sb.size() < kMinWordsToCompare)) return 0.0;

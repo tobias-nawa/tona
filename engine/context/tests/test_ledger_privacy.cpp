@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Forgetting a ledger item erases it, and values that look like secrets never enter the ledger.
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -205,6 +206,58 @@ void test_chunked_summary_keeps_finished_chunks() {
     CHECK(ledger.contains("retry_limit_41") && ledger.contains("port_9143"));
 }
 
+// The search words of the chunks of one section merge: no duplicates, a count limit, a secret check of the merged list,
+// and a forget removes the words that sit inside the erased sentence.
+void test_search_words_of_chunks() {
+    std::vector<std::string> words = {"retries"};
+    merge_search_words(words, {"Retries", "backoff", "limit"});
+    CHECK((words == std::vector<std::string>{"retries", "backoff", "limit"}));
+    std::vector<std::string> many;
+    for (int i = 0; i < 40; i++) many.push_back("w" + std::to_string(i));
+    merge_search_words(words, many);
+    merge_search_words(words, {"later"});
+    CHECK(words.size() == kMaxSummarySearchWords);
+    CHECK(std::find(words.begin(), words.end(), "later") == words.end());
+    std::vector<std::string> split = {"api_key"};  // harmless alone, a secret once joined with the next chunk's word
+    merge_search_words(split, {"=sk-ABCDEFGHIJKLMNOPQRSTUVWX"});
+    CHECK(split.empty());
+
+    TempDir tmp("words");
+    auto persist = std::make_shared<PersistStore>(PersistConfig{true, tmp.path});
+    SessionStore store(4, 20, 4 << 20, persist);
+    std::vector<Message> msgs = history(0);
+    for (int i = 0; i < 8; i++) {
+        msgs.push_back({"user", "Question " + std::to_string(i) + " " + std::string(300, 'q'), "", {}});
+        msgs.push_back({"assistant", "Answer " + std::to_string(i) + " " + std::string(300, 'a'), "", {}});
+    }
+    (void)store.observe(msgs, rough_tokens);
+    const auto work = store.next_work();
+    CHECK(work.has_value());
+    const std::string d1 =
+        R"({"add":[{"kind":"fact","text":"Chunk one fact retry_limit_41"}],"section_summary":"One.",)"
+        R"("search_words":["retry_limit_41","backoff"]})";
+    const std::string d2 = std::string(R"({"add":[{"kind":"fact","text":"Chunk two fact )") + kSentence +
+                           R"("}],"section_summary":"Two.","search_words":["backoff","audit_v2.log","spool"]})";
+    SectionSummary sm{"One.\nTwo.", 0, true, "", ""};
+    CHECK(store.store_summary_parts(work->session, work->key, sm, {d1, d2}, 8000));
+    const std::string disk = dir_text(tmp.path);
+    CHECK(disk.contains("retry_limit_41") && disk.contains("spool") && disk.contains("audit_v2.log"));
+    CHECK(disk.find("backoff") == disk.rfind("backoff") || disk.find("\"backoff\"") == disk.rfind("\"backoff\""));
+
+    const auto sessions = store.ledger_sessions();
+    std::vector<std::string> ids;
+    for (const auto& it : sessions[0].ledger.items()) {
+        if (it.text.contains("audit_v2.log")) ids.push_back(it.id);
+    }
+    CHECK(!ids.empty());
+    for (const auto& id : ids) {
+        CHECK(store.mutate_ledger_item(hex_fp(sessions[0].fingerprint), id, LedgerAction::Forget).ok);
+    }
+    const std::string after = dir_text(tmp.path);
+    CHECK(!after.contains("audit_v2"));
+    CHECK(after.contains("spool"));
+}
+
 std::vector<Message> edit_result(const std::string& result) {
     Message call{"assistant", "", "", {}};
     call.calls.push_back({"c1", "Edit", json{{"file_path", "config.py"}}});
@@ -267,6 +320,7 @@ int main() {
     try {
         test_forget_erases_and_stays_gone();
         test_forget_scrubs_summaries();
+        test_search_words_of_chunks();
         test_chunked_summary_keeps_finished_chunks();
         test_secrets_never_enter_the_ledger();
         std::printf("ledger_privacy ok\n");

@@ -3,6 +3,7 @@
 # Engine-side context compaction (Lookback v2, #74): pure C++ library, unit tests, and replay tool.
 add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/text.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/words.cpp
     ${CMAKE_CURRENT_LIST_DIR}/section.cpp
     ${CMAKE_CURRENT_LIST_DIR}/ledger.cpp
     ${CMAKE_CURRENT_LIST_DIR}/ledger_diff.cpp
@@ -47,6 +48,10 @@ tona_unit_test(context_v2
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_v2.cpp
                LIBS tona_context ${TONA_THREAD_LIB})
 
+tona_unit_test(recall_words
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_recall_words.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})
+
 tona_unit_test(context_prod
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_prod.cpp
                LIBS tona_context ${TONA_THREAD_LIB})
@@ -87,6 +92,11 @@ add_executable(tona-compact-replay
     ${CMAKE_CURRENT_LIST_DIR}/tools/compact_replay/replay_variants.cpp)
 target_link_libraries(tona-compact-replay PRIVATE tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 
+add_executable(tona-recall-probe
+    ${CMAKE_CURRENT_LIST_DIR}/tools/tona_recall_probe.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/tools/compact_replay/replay_io.cpp)
+target_link_libraries(tona-recall-probe PRIVATE tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME compact_replay_cli
          COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/../tools/compaction/run_b3_ab.py
@@ -101,6 +111,10 @@ tona_unit_test(memory_gate
 
 tona_unit_test(memory_store
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_memory_store.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})
+
+tona_unit_test(memory_select
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_memory_select.cpp
                LIBS tona_context ${TONA_THREAD_LIB})
 
 tona_unit_test(project_memory

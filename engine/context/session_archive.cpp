@@ -23,18 +23,6 @@ size_t section_chars(const std::vector<Message>& msgs) {
     return n;
 }
 
-std::vector<std::string> sorted_terms(const std::vector<Message>& msgs, size_t first, size_t last) {
-    std::string text;
-    for (size_t i = first; i < last && i < msgs.size(); i++) {
-        text += msgs[i].content + "\n";
-        for (const auto& c : msgs[i].calls) text += c.args.dump() + "\n";
-    }
-    std::vector<std::string> out = terms(text);
-    std::sort(out.begin(), out.end());
-    out.erase(std::unique(out.begin(), out.end()), out.end());
-    return out;
-}
-
 // Evicts lowest-score archive entries from a single victim session with one copy instead of O(K * M) copies.
 bool evict_archive_from_victim(std::shared_ptr<std::vector<ArchiveEntry>>& arc_ptr, size_t& session_chars,
                                size_t& total_chars, size_t cap) {
@@ -166,7 +154,10 @@ void SessionStore::index_terms(Session& s) {
     }
     for (const auto& sec : s.sections) {
         if (sec.closed && !idx->contains(sec.key)) {
-            (*idx)[sec.key] = sorted_terms(s.msgs, sec.first, sec.last);
+            (*idx)[sec.key] = section_terms(s.msgs, sec.first, sec.last, term_options_);
+            if (const auto sm = s.summaries.find(sec.key); sm != s.summaries.end()) {
+                add_search_terms((*idx)[sec.key], sm->second.search_words, term_options_);
+            }
         }
     }
     s.terms = std::move(idx);

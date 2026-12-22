@@ -66,6 +66,42 @@ LookbackMode parse_lookback_mode(const char* raw) {
     return LookbackMode::Auto;
 }
 
+// TONA_LOOKBACK_RECALL_WORDS: comma list of identifiers (split snake_case and camelCase), stem (light English
+// stemming), unicode (words of any script, case folding, character pairs for Han/kana/Thai), start (words that start
+// alike match), inside (a word inside another matches), requests (words of most earlier requests count less),
+// unknown=<n> (share of its mass that a word no section holds counts) and known (the share found counts words that
+// occur in the archive)
+namespace {
+
+void parse_recall_words(std::string_view list, context::CompactParams& p) {
+    p.recall_words = {};
+    p.recall_shared_start = false;
+    p.recall_unknown_weight = 1.0;
+    while (!list.empty()) {
+        const size_t cut = std::min(list.find(','), list.size());
+        const std::string_view w = list.substr(0, cut);
+        if (w == "identifiers")
+            p.recall_words.split_identifiers = true;
+        else if (w == "stem")
+            p.recall_words.stem = true;
+        else if (w == "unicode")
+            p.recall_words.unicode = true;
+        else if (w == "start")
+            p.recall_shared_start = true;
+        else if (w == "inside")
+            p.recall_contained = true;
+        else if (w == "requests")
+            p.recall_request_weight = true;
+        else if (w.starts_with("unknown="))
+            p.recall_unknown_weight = std::strtod(std::string(w.substr(8)).c_str(), nullptr);
+        else if (w == "known")
+            p.recall_cover_known = true;
+        list.remove_prefix(std::min(cut + 1, list.size()));
+    }
+}
+
+}  // namespace
+
 ContextSettings ContextSettings::from_env(int64_t n_ctx) {
     ContextSettings s;
     const bool deterministic = tona::env::flag("TONA_DETERMINISTIC");
@@ -84,6 +120,7 @@ ContextSettings ContextSettings::from_env(int64_t n_ctx) {
     p.ranking = tona::env::integer("TONA_LOOKBACK_RANK", 1) != 0;
     p.recall = tona::env::integer("TONA_LOOKBACK_RECALL", 1) != 0;
     p.recall_cover = tona::env::number("TONA_LOOKBACK_RECALL_COVER", p.recall_cover);
+    if (const char* words = tona::env::text("TONA_LOOKBACK_RECALL_WORDS")) parse_recall_words(words, p);
     p.mask_tools = tona::env::integer("TONA_LOOKBACK_MASK_TOOLS", 1) != 0;
     s.max_sessions = context::default_max_sessions();
     if (tona::env::text("TONA_LOOKBACK_MAX_SESSIONS") != nullptr) {
@@ -140,6 +177,7 @@ ContextHook::ContextHook(ServerContext& ctx, ContextSettings s)
       store_(set_.max_sessions, set_.step_tokens, context::default_archive_cap(), make_persist_store(set_)),
       memory_(memory_dir(set_)),
       th_([this] { loop(); }) {
+    store_.set_term_options(set_.params.recall_words);
     // The loaded model judges what the user's own sentences say, in idle time (TONA_MEMORY_JUDGE=0 leaves it to the
     // phrase tables alone: the sentences they find become noted entries)
     memory_.set_judge_enabled(set_.summaries && tona::env::integer("TONA_MEMORY_JUDGE", 1) != 0);

@@ -3,8 +3,6 @@
 #include "context/memory/memory_select.h"
 
 #include <algorithm>
-#include <set>
-#include <unordered_map>
 
 #include "context/ledger_guard.h"
 #include "context/rank.h"
@@ -15,9 +13,6 @@ namespace {
 
 // The image mark byte of the server never goes into a block (it would pick an image of the request)
 constexpr char kMarkByte = 0x1f;
-// A term that few of the entries hold is worth two shared words: "billing" says more than "service".
-constexpr double kRareShare = 0.25;
-constexpr size_t kNeededMatchWeight = 2;
 
 constexpr const char* kHeader =
     "[Project notes: things the user said or saved about this project in earlier chats. They are the user's own "
@@ -60,52 +55,36 @@ std::vector<const MemoryEntry*> active_entries(const MemoryProject& p, bool alwa
     return out;
 }
 
-// The words of each entry, and in how many entries each word stands
-struct PoolWords {
-    std::vector<std::set<std::string>> sets;
-    std::unordered_map<std::string, size_t> df;
-};
+// Entries that the request is about. The words are Lookback's own (identifier parts, words of any script, character
+// pairs for Han, kana and Thai; words that start alike match), so a word in another form, or a request in Russian or
+// Japanese, finds an entry the same way it finds an earlier section. The entry is the query and the request the one
+// document: an entry is wanted when most of its words (by weight) are in what the user asks.
+constexpr double kEntryCover = 0.30;
+constexpr size_t kEntryMinWords = 2;
 
-PoolWords pool_words(const std::vector<std::string>& docs) {
-    PoolWords w;
-    w.sets.resize(docs.size());
-    for (size_t i = 0; i < docs.size(); i++) {
-        const auto t = terms(docs[i]);
-        w.sets[i] = std::set<std::string>(t.begin(), t.end());
-        for (const auto& word : w.sets[i]) w.df[word]++;
-    }
-    return w;
+RecallOptions entry_recall_options() {
+    RecallOptions o;
+    o.words = kRecallTerms;
+    o.shared_start = true;
+    o.unknown_weight = 0.4;  // as for the sections of Lookback
+    return o;
 }
 
-// How much of the request an entry shares: rare words in a pool of four or more count double, a word only this entry
-// has one more
-size_t match_weight(const PoolWords& w, size_t entry, const std::set<std::string>& query, size_t pool_size) {
-    size_t weight = 0;
-    for (const auto& word : query) {
-        if (!w.sets[entry].contains(word)) continue;
-        const size_t df = w.df.at(word);
-        const bool rare = static_cast<double>(df) <= kRareShare * static_cast<double>(pool_size);
-        weight += rare && pool_size >= 4 ? 2 : 1;
-        if (df == 1) weight++;
-    }
-    return weight;
-}
-
-// Entries ranked for the request; only those that share enough with it.
+// Entries ranked for the request (best cover first); only those that share enough with it.
 std::vector<const MemoryEntry*> matching(const std::vector<const MemoryEntry*>& pool, const std::string& query) {
     std::vector<const MemoryEntry*> out;
     if (pool.empty() || query.empty()) return out;
-    std::vector<std::string> docs;
-    docs.reserve(pool.size());
-    for (const auto* e : pool) docs.push_back(e->text);
-    const PoolWords words = pool_words(docs);
-    const auto qt = terms(query);
-    const std::set<std::string> q(qt.begin(), qt.end());
-    const std::vector<double> rel = bm25(docs, query);
+    const RecallOptions opts = entry_recall_options();
+    std::vector<std::string> request = terms(query, kRecallTerms);
+    std::sort(request.begin(), request.end());
+    request.erase(std::unique(request.begin(), request.end()), request.end());
+    const std::vector<const std::vector<std::string>*> docs = {&request};
     std::vector<std::pair<double, size_t>> scored;
-    for (size_t i = 0; i < pool.size(); i++)
-        if (match_weight(words, i, q, pool.size()) >= kNeededMatchWeight && rel[i] > 0.0)
-            scored.emplace_back(rel[i], i);
+    for (size_t i = 0; i < pool.size(); i++) {
+        const size_t words = terms(pool[i]->text, kRecallTerms).size();
+        const auto hits = recall_hits(docs, pool[i]->text, kEntryCover, 1, opts);
+        if (!hits.empty() && hits[0].matched >= std::min(kEntryMinWords, words)) scored.emplace_back(hits[0].cover, i);
+    }
     std::stable_sort(scored.begin(), scored.end(), [&](const auto& a, const auto& b) {
         return a.first != b.first ? a.first > b.first : pool[a.second]->id < pool[b.second]->id;
     });

@@ -96,18 +96,22 @@ void test_one_long_turn() {
 void test_head_changes_only_at_batches() {
     for (const Agent a : {Agent::Claude, Agent::Pi}) {
         for (const size_t ctx : {size_t{32768}, size_t{92901}}) {
-            Shape sh = shape_for(a, ctx);
-            sh.min_requests = 120;
-            sh.recall_questions = true;
-            sh.ledger_changes = true;
-            const Result r = run(sh);
-            report(a == Agent::Claude ? "claude-turns" : "pi-turns", sh, r);
-            CHECK(r.prefix_violations == 0);
-            CHECK(r.recall_alone == 0);
-            CHECK(r.after_fresh == 0);  // a compaction brings its recall with it: one change, not two
-            CHECK(r.prefix_changes <= r.batches + r.compactions);
-            CHECK(r.batches > 0);
-            if (ctx >= 92901) CHECK(r.min_batch_gap > sh.turn_len);  // small windows must batch at every other request
+            for (const bool words : {false, true}) {
+                Shape sh = shape_for(a, ctx);
+                sh.min_requests = 120;
+                sh.recall_questions = true;
+                sh.recall_words = words;
+                sh.ledger_changes = true;
+                const Result r = run(sh);
+                report(a == Agent::Claude ? "claude-turns" : "pi-turns", sh, r);
+                CHECK(r.prefix_violations == 0);
+                CHECK(r.recall_alone == 0);
+                CHECK(r.after_fresh == 0);  // a compaction brings its recall with it: one change, not two
+                CHECK(r.prefix_changes <= r.batches + r.compactions);
+                CHECK(r.batches > 0);
+                if (ctx >= 92901)
+                    CHECK(r.min_batch_gap > sh.turn_len);  // small windows must batch at every other request
+            }
         }
     }
 }

@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 
 #include "base/host_mem.h"
@@ -146,8 +147,25 @@ bool scrub_lines(std::string& text, const std::string& needle) {
     return true;
 }
 
+// A search word that sits inside the erased text goes too (they only serve the search, so dropping one is safe)
+void scrub_search_words(std::vector<std::string>& words, const std::string& needle) {
+    if (needle.empty()) return;
+    std::string low = needle;
+    std::transform(low.begin(), low.end(), low.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::erase_if(words, [&](const std::string& w) {
+        std::string lw = w;
+        std::transform(lw.begin(), lw.end(), lw.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return low.contains(lw);
+    });
+}
+
 void scrub_summaries(std::unordered_map<uint64_t, SectionSummary>& summaries, const std::string& needle) {
-    for (auto& [key, sm] : summaries) scrub_lines(sm.text, needle);
+    for (auto& [key, sm] : summaries) {
+        scrub_lines(sm.text, needle);
+        scrub_search_words(sm.search_words, needle);
+    }
 }
 
 MutateResult apply_ledger_action(Ledger& ledger, const std::string& item_id, LedgerAction action) {

@@ -45,6 +45,7 @@ struct Shape {
     ProjectMemory* memory = nullptr;
     MemoryScope memory_scope;
     std::function<void(size_t)> before_request;  // called with the index of each request, before it is built
+    bool recall_words = true;  // the language-free word search (false: the plain words of earlier versions)
 };
 
 // Scales the tool sizes of the captures (2K to 8K tokens) down for small windows so one output stays below a tenth.
@@ -55,6 +56,17 @@ inline Shape shape_for(Agent a, size_t n_ctx) {
     s.tool_hi = std::min<size_t>(8000, n_ctx / 10);
     s.tool_lo = std::max<size_t>(s.tool_hi / 4, 200);
     return s;
+}
+
+// The plain ASCII words of earlier versions
+inline void use_plain_words(CompactParams& p) {
+    p.recall_words = TermOptions{};
+    p.recall_shared_start = false;
+    p.recall_unknown_weight = 1.0;
+}
+
+inline void use_term_options(SessionStore& store, const Shape& sh) {
+    if (!sh.recall_words) store.set_term_options(TermOptions{});
 }
 
 struct Step {
@@ -319,25 +331,57 @@ inline void note_events(Result& r, const Compacted& c, const Snapshot& snap, siz
     last_batch = r.requests;
 }
 
+// What the previous request left for the checks of the next one
+struct RunState {
+    std::vector<Message> prev;
+    size_t prev_hint = 0;
+    size_t last_batch = 0;
+    bool prev_fresh = false;
+    size_t shifted = 0;  // 1 when project memory put a system message in front of the prompt
+};
+
+// Project memory before Lookback, as the hook does: the notes of the session take room out of the window
+inline MemoryPass memory_begin(const Shape& sh, const std::vector<Message>& msgs, CompactParams& p, size_t index) {
+    if (sh.before_request) sh.before_request(index);
+    MemoryPass pass;
+    if (sh.memory) {
+        std::vector<Message> client = msgs;
+        pass = sh.memory->begin(client, sh.memory_scope);
+    }
+    p.reserved_output_tokens += pass.reserved_tokens;
+    return pass;
+}
+
+// What a request must keep from the one before it: the prefix, the text of the messages, the hint
+inline void check_request(const std::vector<Message>& msgs, const std::vector<Message>& sent, const Compacted& c,
+                          bool first, RunState& st, Result& r) {
+    const bool event = flags_of(c, first).event;
+    const bool extended = extends(st.prev, sent);
+    if (!extended) r.prefix_changes++;
+    if (st.prev_fresh && !c.fresh && !extended) r.after_fresh++;
+    st.prev_fresh = c.fresh;
+    if (!event && !extended) r.prefix_violations++;
+    check_verbatim(msgs, sent, r);
+    check_structure(msgs, sent, r);
+    if (!c.fresh && !c.recall_changed && c.mask_batch && st.prev_hint > 0) check_hint(st.prev, sent, st.prev_hint, r);
+    st.prev_hint = c.checkpoint_msg > 0 ? c.checkpoint_msg + st.shifted : 0;
+    if (st.prev_hint > 0) r.ckpt_hints++;
+}
+
 // Feeds the session through the store as the hook does. `use_shape` is false for the reference version.
 inline Result run(const Shape& sh, bool use_shape = true) {
     Result r;
     const TokenCounter count = tokens_of;
     SessionStore store(4, 6000);
-    std::vector<Message> prev;
-    size_t prev_hint = 0;
-    size_t last_batch = 0;
-    bool prev_fresh = false;
+    use_term_options(store, sh);
+    RunState st;
     for (const auto& msgs : Script(sh).build()) {
         CompactParams p;
         p.n_ctx = sh.n_ctx;
         p.reserved_output_tokens = sh.n_ctx / 10;
+        if (!sh.recall_words) use_plain_words(p);
         const size_t overhead = 2000;
-        if (sh.before_request) sh.before_request(r.requests);
-        std::vector<Message> client = msgs;
-        MemoryPass pass;
-        if (sh.memory) pass = sh.memory->begin(client, sh.memory_scope);
-        p.reserved_output_tokens += pass.reserved_tokens;
+        const MemoryPass pass = memory_begin(sh, msgs, p, r.requests);
         const Snapshot snap = store.observe(msgs, count, SessionScope{1, "s"});
         Compacted c = compact(snap, msgs, overhead, p, count);
         store_results(store, snap, c, use_shape);
@@ -345,22 +389,14 @@ inline Result run(const Shape& sh, bool use_shape = true) {
         const bool first = r.requests == 0;
         if (sh.memory)
             sh.memory->finish(pass, sent, sh.memory_scope, flags_of(c, first).event, effective_ctx(p), count);
-        const size_t shifted = sh.memory && !sent.empty() && sent.front().role == "system" ? 1 : 0;
-        if (!extends(prev, sent)) r.prefix_changes++;
-        if (prev_fresh && !c.fresh && !extends(prev, sent)) r.after_fresh++;
-        prev_fresh = c.fresh;
-        if (!flags_of(c, first).event && !extends(prev, sent)) r.prefix_violations++;
-        check_verbatim(msgs, sent, r);
-        check_structure(msgs, sent, r);
-        if (!c.fresh && !c.recall_changed && c.mask_batch && prev_hint > 0) check_hint(prev, sent, prev_hint, r);
-        prev_hint = c.checkpoint_msg > 0 ? c.checkpoint_msg + shifted : 0;
-        if (prev_hint > 0) r.ckpt_hints++;
+        st.shifted = sh.memory && !sent.empty() && sent.front().role == "system" ? 1 : 0;
+        check_request(msgs, sent, c, first, st, r);
         size_t raw = overhead;
         for (const auto& x : msgs) raw += message_tokens(x, count);
         const size_t eff = effective_ctx(p);
-        record(r, c, measure(sent, prev, overhead, first), eff, raw <= eff);
-        note_events(r, c, snap, last_batch);
-        prev = sent;
+        record(r, c, measure(sent, st.prev, overhead, first), eff, raw <= eff);
+        note_events(r, c, snap, st.last_batch);
+        st.prev = sent;
     }
     return r;
 }

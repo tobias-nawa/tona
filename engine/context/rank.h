@@ -5,6 +5,7 @@
 #pragma once
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "context/features.h"
@@ -44,6 +45,28 @@ struct RankedSection {
     SectionFeatures f;
 };
 
+struct RecallOptions {
+    TermOptions words;
+    // The share of the request that has to be found counts only words that occur in at least one archived section: a
+    // word that is in none of them (filler, another language, a paraphrase) cannot name a section
+    bool cover_known_only = false;
+    // Share of its IDF mass that a query word counts when no section has it (1: as before, 0: like cover_known_only)
+    double unknown_weight = 1.0;
+    // Other words for a query word (a synonym, the same word in the other language), keyed by the processed query
+    // term. A query word that is missing from a section but has an alternative there counts with `alt_weight`.
+    std::unordered_map<std::string, std::vector<std::string>> alternatives;
+    double alt_weight = 0.6;
+    // Word forms without a language: two words match when they start alike (retry, retries; Rechnung, Rechnungen) or
+    // when one sits inside the other (merged, gemerged; export, Rechnungsexport)
+    bool shared_start = false;
+    bool contained = false;
+    // Term sets of the earlier user requests of the session. A query word that most of them contain (the wording a
+    // tool-driven session repeats) counts by one minus its share of the requests; fewer than `min_requests` of them
+    // switch this off.
+    const std::vector<std::vector<std::string>>* requests = nullptr;
+    size_t min_requests = 4;
+};
+
 struct RecallHit {
     size_t cand = 0;
     double cover = 0.0;
@@ -57,6 +80,6 @@ std::vector<RankedSection> rank_sections(const std::vector<Message>& msgs, const
 std::vector<size_t> select_by_value(const std::vector<RankedSection>& ranked, const std::vector<Candidate>& cands,
                                     size_t budget, const RankWeights& w);
 std::vector<RecallHit> recall_hits(const std::vector<const std::vector<std::string>*>& docs, const std::string& query,
-                                   double min_cover, size_t min_terms);
+                                   double min_cover, size_t min_terms, const RecallOptions& opts = {});
 
 }  // namespace tona::context

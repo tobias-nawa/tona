@@ -1,0 +1,15 @@
+{
+ "note": "Ten sentences in four meanings, English, German and French, for the first look of recall_tokvec.py --selftest (test data only).",
+ "sentences": [
+  {"meaning": "cache", "lang": "en", "text": "The cache is cleared after every deployment of the service."},
+  {"meaning": "cache", "lang": "de", "text": "Der Zwischenspeicher wird nach jedem Einsatz des Dienstes geleert."},
+  {"meaning": "cache", "lang": "fr", "text": "Le cache est vidé après chaque déploiement du service."},
+  {"meaning": "password", "lang": "en", "text": "The password must have at least twelve characters."},
+  {"meaning": "password", "lang": "de", "text": "Das Kennwort muss mindestens zwölf Zeichen lang sein."},
+  {"meaning": "password", "lang": "fr", "text": "Le mot de passe doit contenir au moins douze caractères."},
+  {"meaning": "database", "lang": "en", "text": "We moved the customer records to a new database server."},
+  {"meaning": "database", "lang": "de", "text": "Wir haben die Kundendaten auf einen neuen Datenbankserver verschoben."},
+  {"meaning": "weather", "lang": "en", "text": "Tomorrow it will rain in the morning and clear up later."},
+  {"meaning": "weather", "lang": "fr", "text": "Demain il pleuvra le matin puis le ciel se dégagera."}
+ ]
+}

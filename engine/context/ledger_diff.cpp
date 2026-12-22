@@ -1,11 +1,14 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Structured JSON diff schema and parser for Lookback v2 Ledger (#74, #278).
+#include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <unordered_set>
 
 #include "base/json_safe.h"
 #include "context/ledger.h"
+#include "context/secrets.h"
 
 namespace tona::context {
 
@@ -114,9 +117,42 @@ json ledger_diff_json_schema() {
              {{"add", {{"type", "array"}, {"items", item_schema}}},
               {"supersede", {{"type", "array"}, {"items", supersede_schema}}},
               {"resolve", {{"type", "array"}, {"items", resolve_schema}}},
-              {"section_summary", {{"type", "string"}}}}},
+              {"section_summary", {{"type", "string"}}},
+              {"search_words", {{"type", "array"}, {"items", {{"type", "string"}}}}}}},
             {"required", {"add", "supersede", "resolve", "section_summary"}},
             {"additionalProperties", false}};
+}
+
+// The optional "search_words": at most kMaxSearchWords short words, none that looks like a secret
+std::vector<std::string> parse_search_words(const json& doc) {
+    constexpr size_t kMaxSearchWords = 16;
+    constexpr size_t kMaxWordBytes = 48;
+    std::vector<std::string> out;
+    if (!doc.contains("search_words") || !doc["search_words"].is_array()) return out;
+    for (const auto& w : doc["search_words"]) {
+        if (!w.is_string() || out.size() >= kMaxSearchWords) continue;
+        const std::string word = trim(w.get<std::string>());
+        if (word.empty() || word.size() > kMaxWordBytes || word.contains('\n') || contains_secret(word)) continue;
+        out.push_back(word);
+    }
+    return out;
+}
+
+void merge_search_words(std::vector<std::string>& into, const std::vector<std::string>& more) {
+    const auto lower = [](std::string w) {
+        std::transform(w.begin(), w.end(), w.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return w;
+    };
+    for (const auto& w : more) {
+        if (into.size() >= kMaxSummarySearchWords) break;
+        const std::string lw = lower(w);
+        const bool seen = std::any_of(into.begin(), into.end(), [&](const std::string& o) { return lower(o) == lw; });
+        if (!seen) into.push_back(w);
+    }
+    std::string joined;
+    for (const auto& w : into) joined += (joined.empty() ? "" : " ") + w;
+    if (contains_secret(joined)) into.clear();
 }
 
 void Ledger::apply_json_adds(const json& doc, int section_id, const std::string& scope, DiffResult& out) {
@@ -223,6 +259,7 @@ DiffResult Ledger::apply_json_diff(const std::string& raw, int section_id, const
             if (doc.contains("section_summary") && doc["section_summary"].is_string()) {
                 out.section_summary = trim(doc["section_summary"].get<std::string>());
             }
+            out.search_words = parse_search_words(doc);
             apply_json_adds(doc, section_id, default_scope, out);
             apply_json_supersedes(doc, section_id, default_scope, out);
             apply_json_resolves(doc, section_id, section_text, out);
