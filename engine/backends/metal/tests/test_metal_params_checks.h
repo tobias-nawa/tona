@@ -232,6 +232,21 @@ inline void test_attn_slice_alignment_and_env() {
     tona::test::unset_env("TONA_METAL_ATTN_SLICE");
 }
 
+// A cancelled command buffer shrinks the next slice at that depth below the 0.25 s target, from the first sample on
+// and after a learned rate that predicted it short
+inline void test_attn_slice_failed() {
+    using tona::metal::AttnSliceSizer;
+    AttnSliceSizer fresh;
+    fresh.failed(65536, 2048, 2.175);  // the 64K prefill buffer of 2026-12-22-mac-metal-fp16-kv-default.md
+    const uint32_t a = fresh.next(65536, 2048);
+    EXPECT(a <= 2048.0 * 0.25 / 2.175 + AttnSliceSizer::kAlign && a >= AttnSliceSizer::kMinSlice);
+    AttnSliceSizer learned;
+    learned.observe(1024, 2048, 0.001);  // fast at a shallow depth: the next would be a full slice
+    EXPECT(learned.next(65536, 2048) == 2048u);
+    learned.failed(65536, 2048, std::nan(""));  // no GPU time from the failed buffer: 0.8 s assumed
+    EXPECT(learned.next(65536, 2048) <= 2048.0 * 0.25 / 0.8);
+}
+
 inline void test_mv_experts_params() {
     using tona::metal::make_mv_experts_params;
     using tona::metal::MvExpertsSpec;
@@ -371,6 +386,7 @@ inline void run_all() {
     test_dflash_max_parts_boundaries();
     test_ple_ring_rollback_matches_single_token();
     test_attn_slice_alignment_and_env();
+    test_attn_slice_failed();
     test_mv_experts_params();
     test_arena_txn_lru_rollback();
     test_arena_txn_lru_commit_and_evict_rollback();

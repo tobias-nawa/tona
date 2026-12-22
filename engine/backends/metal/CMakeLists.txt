@@ -8,7 +8,7 @@ add_library(tona_backend_metal STATIC
     arena.mm arena_cold.mm arena_govern.mm arena_purge.mm backend.mm device.mm keepalive.mm matmul.mm mtp_vocab.mm
     profile.mm register.mm weights.mm
     models/qwen4exp/backend.mm models/qwen4exp/pass.mm models/qwen4exp/pass_layers.mm models/qwen4exp/pass_mtp.mm
-    models/qwen4exp/runner.mm models/qwen4exp/runner_cold.mm models/qwen4exp/runner_mtp.mm models/qwen4exp/seq.mm
+    models/qwen4exp/runner.mm models/qwen4exp/runner_cold.mm models/qwen4exp/runner_prefill.mm models/qwen4exp/runner_mtp.mm models/qwen4exp/seq.mm
     models/qwen35moe/backend.mm models/qwen35moe/pass.mm models/qwen35moe/pass_mtp.mm models/qwen35moe/runner.mm
     models/qwen35moe/runner_mtp.mm
     models/nemotron_h/backend.mm models/nemotron_h/pass.mm models/nemotron_h/pass_blocks.mm models/nemotron_h/runner.mm

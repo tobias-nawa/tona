@@ -273,15 +273,29 @@ void Pass::qsa_attend(Dispatch& d, const Layer& L, int i, SeqState& st, const Pa
 }
 
 // Prefill: the scores of all tokens as matrix products, then per token its top blocks as a bitmap (qsa_prefill.metal)
+// Score and select read pos / blk pool rows per token: at 64K one chunk of 2048 tokens took 2.2 s in one command
+// buffer, over the 0.5 s limit (research/measurements/2026-12-22-mac-metal-fp16-kv-default.md). So they run in slices
+// of their own command buffer, sized from the measured GPU time like the attention; every token computes the same as
+// before.
 void Pass::qsa_select(Dispatch& d, int i, SeqState& st, const PassIn& in) {
     const Hparams& h = h_;
-    const uint32_t nb = in.nb, blk = h.idx_block, n_pool = (uint32_t)((in.pos + nb) / blk);
-    if (n_pool == 0) return;  // every cell of the chunk is in a block in progress
-    const ScoreTParams sp{h.idx_dim, h.idx_heads, h.idx_heads * h.idx_dim, pool_cap_, (uint32_t)in.pos, nb, blk};
-    d.run("idx_score_t", {s_.qi, st.idx_pool[i], s_.tscore}, sp, MTLSizeMake(ceil_div(n_pool, 32), ceil_div(nb, 8), 1),
-          n1(128));
-    const SelectParams cp{(uint32_t)in.pos, blk, h.idx_top_k / blk, pool_cap_, pool_cap_ / 32};
-    d.run("idx_select", {s_.tscore, s_.bits}, cp, n1(nb), n1(1024));
+    const uint32_t blk = h.idx_block, q_row = h.idx_heads * h.idx_dim, bm_row = pool_cap_ / 32;
+    for (uint32_t t = 0; t < (uint32_t)in.nb;) {
+        const uint64_t pos = (uint64_t)in.pos + t;
+        const uint32_t sl = select_sizer_.next(pos, (uint32_t)in.nb - t);
+        const uint32_t n_pool = (uint32_t)((pos + sl) / blk);
+        if (n_pool > 0) {  // else every cell of the slice is in a block in progress
+            select_slices.push_back({pos, sl});
+            part(d, "select");
+            const Buf score = s_.tscore.at((uint64_t)t * pool_cap_ * 4);
+            const ScoreTParams sp{h.idx_dim, h.idx_heads, q_row, pool_cap_, (uint32_t)pos, sl, blk};
+            d.run("idx_score_t", {s_.qi.at((uint64_t)t * q_row * 4), st.idx_pool[i], score}, sp,
+                  MTLSizeMake(ceil_div(n_pool, 32), ceil_div(sl, 8), 1), n1(128));
+            const SelectParams cp{(uint32_t)pos, blk, h.idx_top_k / blk, pool_cap_, bm_row};
+            d.run("idx_select", {score, s_.bits.at((uint64_t)t * bm_row * 4)}, cp, n1(sl), n1(1024));
+        }
+        t += sl;
+    }
 }
 
 // Prefill: attention in tiles of 8 tokens × 3 query heads of one KV head
@@ -305,7 +319,7 @@ void Pass::attend_tiles(Dispatch& d, int i, SeqState& st, const PassIn& in) {
     // Adaptive slices sized by GPU command-buffer time (#179), each its own command buffer in prefill
     for (uint32_t t = 0; t < (uint32_t)in.nb;) {
         const uint32_t sl = attn_sizer_.next((uint64_t)in.pos + t, (uint32_t)in.nb - t);
-        attend_pos = (uint64_t)in.pos + t, attend_tok = sl;
+        attend_slices.push_back({(uint64_t)in.pos + t, sl});
         if (t > 0) part(d, "attend");
         if (dense_prefix) {
             const AttnPParams dp{h.n_head, h.n_head_kv, hd, 2 * nq, nq, (uint32_t)in.pos, t, (uint32_t)in.nb, p.scale};

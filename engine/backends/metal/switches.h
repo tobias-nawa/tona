@@ -4,6 +4,7 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 
 #include "backends/metal/attn_slice.h"
 #include "base/env.h"
@@ -31,6 +32,18 @@ inline int attn_mb_from_env(int def, int max_b) {
     return (int)std::clamp<int64_t>(env::integer("TONA_METAL_ATTN_MB", def), 1, max_b);
 }
 // TONA_METAL_FUSE_ADD=0: keep residual add, scale, and RMSNorm as separate dispatches (for bit-exact A/B)
+// TONA_METAL_TEST_CANCEL=KIND:CHUNK:COUNT (tests only): in Qwen4 prefill, the first command buffer of kind KIND (0
+// layer part, 1 attention, 2 experts, 3 ends, 4 indexer) in chunk CHUNK (0-based, per prefill call) counts as cancelled
+// by macOS, COUNT times in a row: tests the retry of a chunk without a real cancel
+struct TestCancel {
+    int kind = -1, chunk = 0, left = 0;
+};
+inline TestCancel test_cancel_from_env() {
+    TestCancel t;
+    if (const char* v = env::text("TONA_METAL_TEST_CANCEL"))
+        if (std::sscanf(v, "%d:%d:%d", &t.kind, &t.chunk, &t.left) != 3) t = TestCancel{};
+    return t;
+}
 inline bool fuse_add_from_env() { return env::integer("TONA_METAL_FUSE_ADD", 1) != 0; }
 // TONA_METAL_PREFILL_TILED=0: dense prefill attention through attend_t (Ornith) and attend_flat (Bolt) instead of the
 // tiled FlashAttention kernel (kernels/attend_prefill.metal); for A/B and quality checks

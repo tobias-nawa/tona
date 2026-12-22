@@ -110,9 +110,15 @@ public:
     int cap() const { return cap_; }
     // Profiling (profile.h): called at every part boundary, returns the encoder of the next part
     std::function<id<MTLComputeCommandEncoder>(const char*)> split;
-    uint64_t attend_pos = 0;
-    uint32_t attend_tok = 0;
+    // Prefill slices in encoding order, one per command buffer of the attention or of the indexer's score and select:
+    // the sizers learn from each buffer's GPU time with its own position and size
+    struct SliceRec {
+        uint64_t pos;
+        uint32_t tok;
+    };
+    std::vector<SliceRec> attend_slices, select_slices;
     AttnSliceSizer& attn_sizer() { return attn_sizer_; }
+    AttnSliceSizer& select_sizer() { return select_sizer_; }
     uint32_t layers() const { return h_.n_layer; }
     // MTP (pass_mtp.mm): its buffers, written by the caller before mtp()
     MtpBufs& mtp_bufs() { return mb_; }
@@ -188,6 +194,7 @@ private:
     bool mv5_ = mv5_from_env();                  // TONA_METAL_MV5
     uint32_t mvg_split_ = mvg_split_from_env();  // TONA_METAL_MVG_SPLIT
     AttnSliceSizer attn_sizer_{attn_slice_from_env()};
+    AttnSliceSizer select_sizer_;          // the indexer's cost grows with the position like the attention's
     uint32_t cell_cap_;                    // indexer cells one token can have
     Buf attn_part_;                        // decode attention: [head][part][hd | max | sum] (attend_part)
     uint32_t pool_cap_;                    // indexer blocks one token can have, rounded up to whole tiles of 32
