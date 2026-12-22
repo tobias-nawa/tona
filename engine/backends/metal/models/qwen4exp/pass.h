@@ -190,6 +190,7 @@ private:
     bool pending_combine_ = false;
     bool mma_ = mma_from_env();
     bool kv_fp16_ = kv_fp16_from_env();          // TONA_METAL_KV_FP16: K and V caches in IEEE half
+    bool qsa_gather_ = qsa_gather_from_env();    // TONA_METAL_QSA_GATHER: attend_g in prefill
     int mma_tokens_ = mma_tokens_from_env();     // most tokens of one MMA dispatch
     bool mv5_ = mv5_from_env();                  // TONA_METAL_MV5
     uint32_t mvg_split_ = mvg_split_from_env();  // TONA_METAL_MVG_SPLIT

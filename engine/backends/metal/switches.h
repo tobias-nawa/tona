@@ -61,6 +61,11 @@ inline uint32_t attn_slice_from_env() {
 // +2.6% (Bolt) at 64K (research/measurements/2026-12-02-mac-metal-fp16-kv.md); 0 brings f32 back (for bit-exact A/B).
 // Stored conversations of the other format do not load: the KV row size is part of the cache fingerprint.
 inline bool kv_fp16_from_env() { return env::integer("TONA_METAL_KV_FP16", 1) != 0; }
+// Qwen4's QSA prefill attention over each token's own cells (attend_g) instead of the union of a tile of 8 tokens
+// (attend_t), which at 64K is 2.5 to 3 times the work: 34 instead of 134 GPU seconds for a 68K prompt
+// (research/measurements/2026-12-22-mac-qwen4-64k-prefill-stall.md). TONA_METAL_QSA_GATHER=0 is the way back to
+// attend_t.
+inline bool qsa_gather_from_env() { return env::integer("TONA_METAL_QSA_GATHER", 1) != 0; }
 // TONA_METAL_FAST_ROLLBACK=0: copy recurrent live<->backup buffers with blit encoders instead of split-buffer
 // read/write + pointer swap (for 100% bit-exact A/B)
 inline bool fast_rollback_from_env() { return env::integer("TONA_METAL_FAST_ROLLBACK", 1) != 0; }

@@ -24,7 +24,7 @@ target_link_libraries(tona_backend_metal PUBLIC tona_model "-framework Metal" "-
 set_property(GLOBAL APPEND PROPERTY TONA_REGISTERED_BACKENDS tona::metal)
 set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_metal)
 
-set(TONA_METAL_KERNELS all.metal params.h decode.metal decode_dot.metal decode_dot_k.metal decode_dot_bolt.metal decode_dot_iq.metal matvec.metal matvec_mma.metal gemm_load.metal gemm_load_iq.metal gemm_moe.metal gemm.metal dequant_f16.metal moe_table.metal ops.metal deltanet.metal qsa.metal qsa_prefill.metal moe.metal
+set(TONA_METAL_KERNELS all.metal params.h decode.metal decode_dot.metal decode_dot_k.metal decode_dot_bolt.metal decode_dot_iq.metal matvec.metal matvec_mma.metal gemm_load.metal gemm_load_iq.metal gemm_moe.metal gemm.metal dequant_f16.metal moe_table.metal ops.metal deltanet.metal qsa.metal qsa_prefill.metal qsa_gather.metal moe.metal
     ple.metal mtp_pick.metal dense.metal attend_group.metal attend_prefill.metal attend_prefill_f16.metal mamba2.metal mamba2_ssd.metal dflash.metal
     lilicorr.metal kolibri.metal kolibri_attn.metal kolibri_prefill.metal inkling.metal inkling_prefill.metal dspark.metal ministral3.metal
     granite_docling.metal granite_docling_vision.metal)
@@ -96,6 +96,14 @@ target_link_libraries(test_metal_fp16_audit PRIVATE tona_backend_metal "-framewo
 set_target_properties(test_metal_fp16_audit PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 add_test(NAME metal_fp16_audit COMMAND test_metal_fp16_audit)
 set_tests_properties(metal_fp16_audit PROPERTIES LABELS gpu)
+
+add_executable(test_qsa_gather ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_qsa_gather.mm)
+target_include_directories(test_qsa_gather PRIVATE ${PROJECT_SOURCE_DIR})
+target_compile_options(test_qsa_gather PRIVATE -fobjc-arc)
+target_link_libraries(test_qsa_gather PRIVATE tona_backend_metal "-framework Metal" "-framework Foundation")
+set_target_properties(test_qsa_gather PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME qsa_gather COMMAND test_qsa_gather)
+set_tests_properties(qsa_gather PROPERTIES LABELS gpu)
 
 add_executable(test_inkling2_metal ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_inkling2_metal.cpp)
 target_include_directories(test_inkling2_metal PRIVATE ${PROJECT_SOURCE_DIR})

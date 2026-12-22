@@ -297,6 +297,15 @@ void Pass::qsa_select(Dispatch& d, int i, SeqState& st, const PassIn& in) {
     }
 }
 
+// attend_g for this shape, nullptr for attend_t. attend_g holds a token's blocks and cells in threadgroup memory: at
+// most 2056 cells (QG_CELLS, top_k plus one block in progress) in blocks of at least 4, 8 to 16 query heads per KV head
+static const char* gather_kernel(const Hparams& h, bool on, bool fp16) {
+    const uint32_t group = h.n_head / h.n_head_kv;
+    if (!on || group < 8 || group > 16 || h.idx_block < 4 || h.idx_top_k + h.idx_block > 2056) return nullptr;
+    if (group > 8) return fp16 ? "attend_g2_f16" : "attend_g2";
+    return fp16 ? "attend_g_f16" : "attend_g";
+}
+
 // Prefill: attention in tiles of 8 tokens × 3 query heads of one KV head
 void Pass::attend_tiles(Dispatch& d, int i, SeqState& st, const PassIn& in) {
     const Hparams& h = h_;
@@ -315,6 +324,7 @@ void Pass::attend_tiles(Dispatch& d, int i, SeqState& st, const PassIn& in) {
                   0,
                   1.0f / std::sqrt((float)hd)};
     const bool dense_prefix = mma_ && (uint64_t)in.pos + (uint64_t)in.nb <= h.idx_top_k;
+    const char* g_kernel = gather_kernel(h, qsa_gather_, kv_fp16_);
     // Adaptive slices sized by GPU command-buffer time (#179), each its own command buffer in prefill
     for (uint32_t t = 0; t < (uint32_t)in.nb;) {
         const uint32_t sl = attn_sizer_.next((uint64_t)in.pos + t, (uint32_t)in.nb - t);
@@ -325,6 +335,11 @@ void Pass::attend_tiles(Dispatch& d, int i, SeqState& st, const PassIn& in) {
             d.run(kv_fp16_ ? "attend_prefill_256_g_f16" : "attend_prefill_256_g",
                   {s_.qfull, st.kv_k[i], st.kv_v[i], s_.o}, dp,
                   MTLSizeMake(ceil_div(sl, 8), h.n_head_kv, ceil_div(group, 8)), n1(512));
+        } else if (g_kernel) {
+            p.t_base = t;
+            // One token and KV head per threadgroup, the query heads of the group together (qsa_gather.metal)
+            d.run(g_kernel, {s_.qfull, st.kv_k[i], st.kv_v[i], s_.bits, s_.o}, p, MTLSizeMake(sl, h.n_head_kv, 1),
+                  n1(128));
         } else {
             p.t_base = t;
             // One query head per threadgroup (qsa_prefill.metal)
