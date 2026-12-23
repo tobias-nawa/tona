@@ -50,6 +50,7 @@ inline void ik_set_ring(const Inkling2LoopModel& m, IkVramBudget& b) {
     }
     const double link = host_copy_bytes_per_s();
     b.ring_bytes = [s, link](const std::vector<int>& slots) { return inkling::ring_need(s, slots, link).bytes; };
+    b.ring_parts = [s, link](const std::vector<int>& slots) { return inkling::ring_need(s, slots, link).parts; };
     b.ring_copy_seconds = [s, link](const std::vector<int>& slots) {
         return inkling::ring_need(s, slots, link).copy_seconds;
     };

@@ -31,6 +31,31 @@ void test_bytes_fall_with_the_parts() {
     EXPECT(ring_bytes(71, 16, 2.28e6) < quarter);
 }
 
+void test_threshold_from_the_rates() {
+    // uniform share: the missing count cancels, tokens = n_expert x direct / (copy x n_used)
+    EXPECT(ring_min_tokens(70, 128, 8, 10e9, 8.4e9) == 20);
+    // the picks of the missing experts are few (share 0.15): reading them directly pays up to more tokens
+    EXPECT(ring_min_tokens(44, 128, 8, 10e9, 8.4e9, 0.15) == 44);
+    EXPECT(ring_min_tokens(44, 128, 8, 3.5e9, 8.4e9, 0.15) == 16);  // a slower direct read: the ring pays sooner
+    EXPECT(ring_min_tokens(0, 128, 8, 10e9, 8.4e9) == 1);
+}
+
+// For every link rate the engine measures, its ring is never larger than the ring the plan reserved for the slowest
+// link
+void test_engine_ring_never_exceeds_the_reserved_one() {
+    const double eb = 2.28e6, missing_bytes = 2.37e9;
+    const int most_missing = 71;
+    const size_t visits = 12;
+    const int planned =
+        ring_parts(ring_copy_seconds(missing_bytes, 6.0e9), visits);  // the slowest link the plan assumes
+    const double reserved = ring_bytes(most_missing, planned, eb);
+    for (double link = 2.0e9; link <= 60.0e9; link *= 1.25) {
+        const int measured = ring_parts(ring_copy_seconds(missing_bytes, link), visits);
+        EXPECT(ring_bytes(most_missing, ring_parts_used(measured, planned), eb) <= reserved);
+    }
+    EXPECT(ring_parts_used(1, 3) == 3 && ring_parts_used(5, 3) == 5 && ring_parts_used(0, 0) == 1);
+}
+
 void test_units_and_tables() {
     const std::vector<int> missing(12, 70);
     EXPECT(ring_units(missing, 1) == (size_t)24);
@@ -84,6 +109,8 @@ int main() {
     test_ring_copy_narrows_the_gain_of_the_wide_pass();
     test_parts_follow_the_unit_time();
     test_bytes_fall_with_the_parts();
+    test_threshold_from_the_rates();
+    test_engine_ring_never_exceeds_the_reserved_one();
     test_units_and_tables();
     test_pass_seconds();
     return tona::test::finish("host_ring");

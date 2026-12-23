@@ -55,8 +55,9 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
     b.held_by_others = dev.integrated ? -1 : b.total_vram - (int64_t)dev.free_vram;
     b.dense_weights = (int64_t)(total_w - exp_w);
     b.expert_weights = (int64_t)exp_w;
-    b.state_and_work = (int64_t)(2 * ik_state_bytes(h, pass) + ik_work_bytes(h, pass, has_drafter));
-    b.drafter_vram = has_drafter ? (int64_t)kDrafterVram : 0;
+    b.state_and_work = inkling::cuda_fixed_bytes(ik_buffer_shape(h), pass, has_drafter ? inkling::kDsparkTargets : 0,
+                                                 has_drafter, ik_dense_rounding_bytes(m));
+    b.drafter_vram = has_drafter ? inkling::kCudaDrafterWeightBytes + inkling::kCudaDrafterExtraBytes : 0;
     b.kv_per_pos = (int64_t)ik_kv_row_bytes(h) + (has_drafter ? (int64_t)ik_drafter_kv_row_bytes(h) : 0);
     b.wanted_ctx = wanted;
     b.native_ctx = (int64_t)h.native_context;
@@ -78,7 +79,7 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
         b.dense_fp8_bytes = inkling::cuda_fp8_bytes(ik_buffer_shape(h), pass),
         b.fp8_prefill_gain = inkling::kCudaFp8PrefillGain;
     b.decode_loss = ik_decode_loss(h, b, dev);
-    ik_set_ring(m, b);
+    if (env::integer("TONA_IK_HOST_RING", 1) != 0) ik_set_ring(m, b);  // no ring, no bytes for it
     b.can_map_host = dev.can_map_host;
     if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
     b.free_host_ram = inkling::free_host_bytes_after_headroom(host_ram);
@@ -155,30 +156,30 @@ public:
         // the graphs), then the free memory is measured and the rows get what is left above the reserve
         const int64_t planned_ctx = max_ctx_;
         IkMemStages stages;
-        fw_ = std::make_unique<IkForward>(
-            m, max_ctx_, chunk_, plan_.vram_experts_per_layer, plan_.vram_experts_by_layer,
-            IkForwardFlags{dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0, true, plan_.fp8_dense});
+        fw_ =
+            std::make_unique<IkForward>(m, max_ctx_, chunk_, plan_.vram_experts_per_layer, plan_.vram_experts_by_layer,
+                                        IkForwardFlags{dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0, true,
+                                                       plan_.fp8_dense, plan_.ring_parts});
         vram_tick_.init(dev_);
-        stages.mark("state", ik_state_bytes(h_, chunk_));
+        const IkStagePlan sp = ik_stage_plan(m, h_, chunk_, use_drafter_ && o.drafter, plan_.vram_expert_bytes);
+        stages.mark("state", sp.state);
         if (use_drafter_ && o.drafter) {
             dr_ = std::make_unique<IkDrafter>(*o.drafter, m, fw_->kv_rows());
             fw_->set_feat_taps(dr_->target_layers());
         }
-        stages.mark("drafter", dr_ ? kDrafterVram : 0);
+        stages.mark("drafter", sp.drafter);
         if (dr_ && env::flag("TONA_CUDA_ALLOC_CHECK"))
             std::fprintf(
                 stderr,
                 "cuda inkling2: drafter holds %zu MiB in weights and rings (the stage above is what the card took)\n",
                 dr_->vram_bytes() >> 20);
         fw_->warm();
-        stages.mark("weights and pass buffers", ik_weight_bytes(m) - ik_expert_weight_bytes(m) +
-                                                    (size_t)plan_.vram_expert_bytes +
-                                                    ik_work_bytes(h_, chunk_, dr_ != nullptr));
+        stages.mark("weights and pass buffers", sp.weights);
         fw_->warm_graphs();
-        stages.mark("graphs", 0);
+        stages.mark("graphs", sp.graphs);
         fw_->prepare_snapshots();  // the buffers a request would allocate
         if (dr_) dr_->save(static_cast<cudaStream_t>(fw_->stream_raw()));
-        stages.mark("snapshots", ik_state_bytes(h_, chunk_));  // the plan counts the state twice
+        stages.mark("snapshots", sp.snapshots);
         if (env::flag("TONA_CUDA_ALLOC_CHECK"))
             std::fprintf(stderr, "cuda inkling2: load stages: %s; the plan saw %zu MiB free and %lld positions\n",
                          stages.text().c_str(), (size_t)dev_.free_vram >> 20, (long long)planned_ctx);

@@ -25,6 +25,9 @@ struct IkVramBudget {
     // device bytes of the host-expert ring for `slots` experts per layer (host_ring_plan.h ring_need): the ring is
     // allocated after the weights, so its bytes come out of what the experts and the cache share; empty: none
     std::function<int64_t(const std::vector<int>&)> ring_bytes;
+    // parts per layer of that ring at the link the plan assumed: the engine's ring is at least as fine
+    // (ring_parts_used)
+    std::function<int(const std::vector<int>&)> ring_parts;
     // seconds the link needs for the missing bytes of one pass (the ring's copy), for the pass choice
     std::function<double(const std::vector<int>&)> ring_copy_seconds;
     // bytes of the FP8 attention copies when every expert is resident (vram_geometry.h cuda_fp8_bytes), 0 when the card
@@ -58,6 +61,7 @@ struct IkVramPlan {
     int64_t host_expert_bytes = 0;
     std::vector<int> vram_experts_by_layer;  // empty: uniform vram_experts_per_layer
     bool fp8_dense = false;                  // the FP8 attention copies are made (every expert resident and they pay)
+    int ring_parts = 1;                      // parts per layer of the host-expert ring the plan reserved bytes for
 };
 
 inline void check_ik_host_offload(const IkVramBudget& b, int64_t host_bytes) {
@@ -128,12 +132,14 @@ inline IkVramPlan plan_ik_vram(const IkVramBudget& b) {
     const bool fp8 = ik_keep_fp8(b, s, p);
     if (p.max_ctx < kMinCtx) p.max_ctx = std::min(kMinCtx, native);
     check_ik_host_offload(b, (int64_t)p.host_expert_bytes);
+    const int ring_parts = b.ring_parts ? b.ring_parts(p.vram_experts) : 1;
     return {p.max_ctx,
             p.vram_experts_per_layer,
             (int64_t)p.vram_expert_bytes,
             (int64_t)p.host_expert_bytes,
             std::move(p.vram_experts),
-            fp8};
+            fp8,
+            ring_parts};
 }
 
 // Per-call token stride of IkCudaBackend::prefill(). Under TONA_DETERMINISTIC=1 without NLL, stay in narrow passes

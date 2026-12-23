@@ -147,7 +147,7 @@ set_tests_properties(cuda_matvec PROPERTIES LABELS gpu)
 set_tests_properties(cuda_deltanet PROPERTIES LABELS gpu)
 
 # The own tensor-core GEMMs of the prefill (dense matrices and grouped experts) against a host computation; need the GPU
-foreach(t ik_gemm ik_expert_gemm dense_gemm kv_split kv_split_q4 kv_int8 kv_int8_state)
+foreach(t ik_gemm ik_ring ik_expert_gemm dense_gemm kv_split kv_split_q4 kv_int8 kv_int8_state)
     add_executable(test_cuda_${t} tests/test_cuda_${t}.cu)
     target_include_directories(test_cuda_${t} PRIVATE ${PROJECT_SOURCE_DIR})
     target_link_libraries(test_cuda_${t} PRIVATE tona_backend_cuda)
@@ -164,6 +164,9 @@ add_test(NAME cuda_ik_conv COMMAND test_cuda_ik_conv)
 set_tests_properties(cuda_ik_conv PROPERTIES LABELS gpu)
 
 # Inkling attention kernels (clips, windowed and global attention with sink) against the CPU reference; needs the GPU
+add_executable(bench_cuda_ik_attn tests/bench_cuda_ik_attn.cu)
+target_link_libraries(bench_cuda_ik_attn PRIVATE tona_backend_cuda)
+set_target_properties(bench_cuda_ik_attn PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_executable(test_cuda_ik_attn tests/test_cuda_ik_attn.cu)
 target_include_directories(test_cuda_ik_attn PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 target_link_libraries(test_cuda_ik_attn PRIVATE tona_backend_cuda)

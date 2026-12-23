@@ -45,6 +45,12 @@ inline double ring_bytes(int most_missing, int parts, double expert_bytes) {
     return 2.0 * (double)ring_part_experts(most_missing, parts) * expert_bytes;
 }
 
+// Parts the engine uses when the plan reserved memory for `planned`. Bytes fall as parts grow (ring_bytes), so the ring
+// is never larger than the reserved one only if the engine takes at least the planned parts: max, not min. A faster
+// link than the plan assumed pays 0.12 ms per extra part (kRingUnitSeconds); the context the setup promised comes
+// first.
+inline int ring_parts_used(int measured, int planned) { return std::max(std::max(1, measured), std::max(1, planned)); }
+
 // Parts in a pass, from the missing experts of each visit that has any (gate and down tensors each)
 inline size_t ring_units(const std::vector<int>& missing_per_visit, int parts) {
     size_t u = 0;
@@ -55,6 +61,19 @@ inline size_t ring_units(const std::vector<int>& missing_per_visit, int parts) {
 
 // One pointer per expert for every part and each of the two slots, in one allocation
 inline double ring_table_bytes(size_t units, int n_expert) { return (double)units * 2.0 * (double)n_expert * 8.0; }
+
+// Tokens of a pass from which the ring pays against reading the missing experts straight from mapped host memory: the
+// ring copies all the missing bytes of a layer once at `copy_rate`; the direct read fetches the experts the pass picks
+// on them, n_used x tokens x host_pick_share picks of one expert's bytes each, at `direct_rate`. Equal at
+//   tokens = missing x direct_rate / (copy_rate x n_used x host_pick_share).
+// `host_pick_share` is the share of the router's picks that land on the missing experts (the router's own count when
+// known, else the uniform share missing / n_expert); `missing` the mean number of missing experts of a layer.
+inline int ring_min_tokens(double missing, int n_expert, int n_used, double direct_rate, double copy_rate,
+                           double host_pick_share = 0.0) {
+    const double share = host_pick_share > 0.0 ? host_pick_share : missing / std::max(1, n_expert);
+    if (missing <= 0.0 || n_used <= 0 || share <= 0.0 || copy_rate <= 0.0 || direct_rate <= 0.0) return 1;
+    return std::max(1, (int)std::ceil(missing * direct_rate / (copy_rate * n_used * share)));
+}
 
 // Seconds the link needs for the missing bytes of one pass
 inline double ring_copy_seconds(double missing_bytes_per_pass, double link_bytes_per_second) {
