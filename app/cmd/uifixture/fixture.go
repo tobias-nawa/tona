@@ -132,6 +132,8 @@ type coreStores struct {
 type fixtureOpts struct {
 	lanTest bool
 	fresh   bool
+	// stdinEOF ends the fixture, and removes its folder, when its standard input closes: the caller died.
+	stdinEOF bool
 }
 
 func openEmptyCore(dir string) (*chats.Store, *notes.Store, *documents.Store, error) {

@@ -133,6 +133,9 @@ A bound on the maximum per-token difference (0.01 nat) cannot hold for FP8 prefi
 check is the interval of the mean difference over blocks of 64 tokens within 1% of the mean nll, with FP8 off for
 Ministral.
 
+Prose, 8,452 tokens (same card, wide prefill against the same tokens one by one): FP8 on mean +0.00090, 95% interval over
+blocks of 64 tokens [-0.00141, +0.00327]; FP8 off mean -0.00026, [-0.00089, +0.00037].
+
 Code, 7,338 tokens, 95% interval of the mean difference over blocks of 64 tokens: FP8 on mean +0.00275, [-0.00011,
 +0.00578] (upper limit below 0.01, the accepted rule); FP8 off mean -0.00062, [-0.00138, +0.00015]. With only the output
 projections in F16 (`TONA_M3_FP8_OUT=0`), code 2,869 tokens: mean +0.00342, [-0.00009, +0.00641], mean |d nll| 0.030
@@ -141,6 +144,13 @@ against 0.036 (all FP8) and 0.012 (FP8 off); prose 2,530 tokens: mean -0.00315, 
 
 Prefill speed, Ministral 3 14B Q4_K_M, 4,095 prompt tokens, warm rounds (prefill rate in tokens per second of the whole
 prompt in one call, `tona-hip-bench`, one start): FP8 on 2,365 (2,366 / 2,362 / 2,365), FP8 off 1,653 (3 equal rounds).
+
+Real Inkling-2-Mini (IQ3_S) on HIP, default settings (int4 KV, wide pass), the same method: code 3,380 tokens mean
+-0.00260, 95% interval over blocks of 64 tokens [-0.01104, +0.00606]; prose 2,979 tokens mean +0.00038, [-0.00625,
++0.00648]. No one-sided shift. The Inkling mini shows prefill minus decode +4.23 [+1.28, +6.73] on the same card; the CPU
+oracle alone (int8 rounding against exact, `tona-check --noise 1`, same prompt and positions) moves the mini by +5.78
+[+2.38, +8.78] at a mean nll of 15.4, so that shift is the mini's amplification of rounding and the check gives it no
+prefill verdict, by the rule that no verdict follows where the oracle alone moves the mean nll by more than the limit.
 
 Wide pass (64 tokens in one prefill pass), layer by layer on the card's own inputs, oracle without activation rounding
 (the wide pass takes F16 or FP8 inputs): FP8 off, attention clean 5.9e-4 to 1.0e-3, with 1% in the attention output 1.0e-2

@@ -86,7 +86,8 @@ func (s *api) prepareChatPrompt(r *http.Request, c chats.Chat, req sendMessageRe
 	promptLocal := turnLocal || (!paired && chatLocal)
 	reqCtx := engine.WithForceContext(r.Context(), req.force)
 	reqCtx = engine.WithReasoningEffortContext(reqCtx, req.effort)
-	reqCtx = engine.WithScopedSessionID(reqCtx, "tona-chat-"+c.ID, sessionLocal)
+	reqCtx = engine.WithScopedSessionID(reqCtx, engine.ChatSessionName(c.ID), sessionLocal)
+	reqCtx = engine.WithChatID(reqCtx, c.ID)
 	reqCtx = websearch.WithLocalScope(reqCtx, promptLocal)
 	if paired {
 		reqCtx = agent.WithPairedDevice(reqCtx)

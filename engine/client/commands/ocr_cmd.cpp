@@ -293,8 +293,8 @@ bool render_single_pdf_page(const fs::path& parse_bin, const std::string& pdf_by
     }
     if (res.exit_code != 0) {
         const std::string detail_msg = top::sanitize_terminal_text(install::trim(res.stderr_data));
-        err = "tona-parse failed to render PDF page " + std::to_string(page_num) +
-              (detail_msg.empty() ? "" : ": " + detail_msg);
+        err = "tona-parse failed to render PDF page " + std::to_string(page_num) + ": " +
+              (detail_msg.empty() ? detail::describe_silent_parse_exit(res.exit_code) : detail_msg);
         return false;
     }
     return parse_rendered_page(res.stdout_data, page_num, page_out, page_count_out, err);

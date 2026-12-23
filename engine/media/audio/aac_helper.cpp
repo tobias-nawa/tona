@@ -192,7 +192,7 @@ int aac_helper_main(int argc, char** argv, bool test_options) {
     return write_all(&end, sizeof end) ? kExitOk : kExitBadInput;
 }
 
-#else
+#elif !defined(_WIN32)
 
 bool apply_process_limits(const SandboxLimits&) { return false; }
 bool install_syscall_filter() { return false; }

@@ -4,9 +4,11 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <numeric>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -23,32 +25,54 @@ inline double quantile(std::vector<double> v, double q) {
 }
 
 // 95% interval of the mean of `d` by a block bootstrap: neighboring tokens are not independent, so whole blocks of 64
-// tokens are resampled (the method of research/measurements/2026-12-05-hip-prefill-all-models-9060xt.md); 1,000
-// resamples with a fixed seed
+// tokens (the last one may be shorter) are resampled, 4,000 draws with a fixed seed. The same statistic as boot() in
+// scripts/nll-compare.py (blocks, draws and the percentile ranks are the same; the random generators differ, so the
+// two intervals agree to the bootstrap's own noise, not digit for digit)
 inline std::pair<double, double> block_interval(const std::vector<double>& d) {
-    constexpr size_t kBlock = 64, kResamples = 1000;
-    const size_t nb = std::max<size_t>(1, d.size() / kBlock);
-    std::vector<double> sums(nb, 0.0);
-    for (size_t i = 0; i < nb * kBlock && i < d.size(); i++) sums[i / kBlock] += d[i];
+    constexpr size_t kBlock = 64, kDraws = 4000;
+    const size_t nb = std::max<size_t>(1, (d.size() + kBlock - 1) / kBlock);
+    std::vector<double> sums(nb, 0.0), sizes(nb, 0.0);
+    for (size_t i = 0; i < d.size(); i++) sums[i / kBlock] += d[i], sizes[i / kBlock] += 1;
     std::mt19937 rng(1);
     std::vector<double> means;
-    for (size_t r = 0; r < kResamples; r++) {
-        double t = 0;
-        for (size_t b = 0; b < nb; b++) t += sums[rng() % nb];
-        means.push_back(t / (double)(nb * kBlock));
+    for (size_t r = 0; r < kDraws; r++) {
+        double total = 0, n = 0;
+        for (size_t b = 0; b < nb; b++) {
+            const size_t pick = rng() % nb;
+            total += sums[pick], n += sizes[pick];
+        }
+        means.push_back(total / n);
     }
-    return {quantile(means, 0.025), quantile(means, 0.975)};
+    std::sort(means.begin(), means.end());
+    return {means[(size_t)(0.025 * kDraws)], means[(size_t)(0.975 * kDraws)]};
 }
 
 // TONA_CHECK_NLL=FILE: one line "pos nll" per prefilled position, the input of scripts/nll-pair.py, so two settings of
-// the same backend (for example TONA_INKLING_KV=f16 and int8) compare on the same text
-inline void dump_nll(const std::vector<float>& nll, int n) {
-    const char* path = std::getenv("TONA_CHECK_NLL");
+// the same backend (for example TONA_KV_FORMAT=f16 and int8) compare on the same text
+inline void dump_nll(const std::vector<float>& nll, int n, const char* variable = "TONA_CHECK_NLL") {
+    const char* path = std::getenv(variable);
     if (!path) return;
     std::FILE* f = std::fopen(path, "w");
     if (!f) throw std::runtime_error(std::string("cannot write ") + path);
     for (int i = 0; i + 1 < n; i++) std::fprintf(f, "%d %.6f\n", i, nll[(size_t)i]);
     std::fclose(f);
+}
+
+// Card minus oracle -log p of the prompt tokens, step by step; `ref` is NaN where the oracle did not run
+inline void report_card_vs_oracle(const std::vector<double>& card, const std::vector<double>& ref) {
+    std::vector<double> d;
+    double mean_ref = 0;
+    for (size_t i = 0; i < card.size() && i < ref.size(); i++) {
+        if (std::isnan(ref[i])) continue;
+        d.push_back(card[i] - ref[i]), mean_ref += ref[i];
+    }
+    if (d.empty()) return;
+    const auto [lo, hi] = block_interval(d);
+    std::fprintf(
+        stderr,
+        "Card minus oracle nll: mean %+.5f, 95%% interval over blocks of 64 tokens [%+.5f, %+.5f], %zu tokens, "
+        "mean nll of the oracle %.5f\n",
+        std::accumulate(d.begin(), d.end(), 0.0) / (double)d.size(), lo, hi, d.size(), mean_ref / (double)d.size());
 }
 
 }  // namespace tona::check

@@ -31,12 +31,18 @@ constexpr const char* kFirstRun =
     "TONA_PORT=8662\nTONA_MODEL_ID=ornith-1.5-35b-a3b\nTONA_MODELS='ornith-1.5-35b-a3b,cohere-transcribe-2.0'\nTONA_"
     "LANGS=\nTONA_KNOWLEDGE_LANGS=en\nTONA_DOCUMENTS=off\n";
 
+// The target takes its config path from HOME, so HOME must point into the test's own folder first. Made while HOME
+// still named the previous test's folder, it wrote its files there again after that folder was removed.
+in::Target target_in(const fs::path& dir) {
+    set_home(dir);
+    return in::release_target((dir / "root").string());
+}
+
 // The wizard as `tona setup` starts it on a target with `conf` (and the marker of an unfinished run) in place
 struct Run {
     explicit Run(const std::string& name, const std::string& conf, const std::string& marker = "",
                  const in::Hardware& h = amd_pc())
-        : dir(name), target(in::release_target((dir.path() / "root").string())) {
-        set_home(dir.path());
+        : dir(name), target(target_in(dir.path())) {
         set_env("LC_ALL", "en_US.UTF-8");  // the first-run spoken languages come from the locale
         st.h = h;
         st.module = in::find_module(h);

@@ -250,7 +250,7 @@ void Engine::loop() {
         try {
             mark_recal_busy();
             poll_pressure(false);
-            gen_.park_idle_if_requested(busy_slots());
+            gen_.park_idle_if_requested(busy_slots()), serve_forgets();
         } catch (const std::exception& e) {
             fprintf(stderr, "%s Idle housekeeping failed: %s\n", hms().c_str(), e.what());
         }
@@ -406,7 +406,7 @@ bool Engine::prefill_job(Job& j, const std::vector<int>& busy) {
             }
         } guard{prefilling_slots_};
         try {
-            gen_.select_slot(j.prompt, busy);
+            gen_.chat.next = j.mark, gen_.select_slot(j.prompt, busy);
             prefilling_slots_.push_back(guard.slot = gen_.backend().slot());
             j.live_t0 = tona::progress::now(), tona::progress::prefill(0, 0), j.live_state = 1;
             const backend::ScopedPrefillAbort stop(gen_.backend(), [&j] { return j.cancel.load(); });

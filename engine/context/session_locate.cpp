@@ -4,6 +4,7 @@
 // kept-run match that finds a session again after the agent replaced its history with a summary (#1637).
 #include <algorithm>
 
+#include "context/chat_tag.h"
 #include "context/client_compact.h"
 #include "context/persist.h"
 #include "context/session.h"
@@ -106,9 +107,13 @@ void SessionStore::evict_oldest() {
             break;
         }
     }
-    if (!victim->session_key.empty()) keyed_.erase(ScopedKey{victim->tenant_hash, victim->session_key});
-    by_id_.erase(victim->id);
-    sessions_.erase(victim);
+    erase_session(victim);
+}
+
+void SessionStore::erase_session(SessionList::iterator it) {
+    if (!it->session_key.empty()) keyed_.erase(ScopedKey{it->tenant_hash, it->session_key});
+    by_id_.erase(it->id);
+    sessions_.erase(it);
 }
 
 // Agents without a session ID: the longest prefix overlap, else the kept messages next to a summary
@@ -120,6 +125,7 @@ SessionStore::SessionList::iterator SessionStore::locate_unscoped(const std::vec
     const size_t body = body_start(msgs);
     for (auto it = sessions_.begin(); it != sessions_.end(); ++it) {
         if (it->tenant_hash != scope.tenant_hash || !it->session_key.empty()) continue;
+        if (scope.chat_tag != 0 && it->chat_tag != 0 && it->chat_tag != scope.chat_tag) continue;  // another chat
         const size_t cp = common_prefix(it->hashes, hashes);
         if (unscoped_prefix_matches(it->hashes, hashes, body, cp) && cp > best_overlap) {
             best_overlap = cp;
@@ -145,8 +151,16 @@ SessionStore::SessionList::iterator SessionStore::locate(const std::vector<Messa
     fresh.id = next_id_++;
     fresh.tenant_hash = scope.tenant_hash;
     fresh.session_key = scope.session_key;
-    fresh.fingerprint = !scope.session_key.empty() ? keyed_session_fingerprint(scope.tenant_hash, scope.session_key)
-                                                   : unscoped_session_fingerprint(scope.tenant_hash, msgs, hashes);
+    fresh.chat_tag = scope.chat_tag;
+    // A chat without a session key but with a tag keeps its own file, so that two local chats with the same beginning
+    // never share one and deleting one leaves the other
+    if (!scope.session_key.empty()) {
+        fresh.fingerprint = keyed_session_fingerprint(scope.tenant_hash, scope.session_key);
+    } else if (scope.chat_tag != 0) {
+        fresh.fingerprint = keyed_session_fingerprint(scope.tenant_hash, "chat:" + chat_tag_hex(scope.chat_tag));
+    } else {
+        fresh.fingerprint = unscoped_session_fingerprint(scope.tenant_hash, msgs, hashes);
+    }
     if (persist_ && persist_->active() && fresh.fingerprint != 0) {
         (void)persist_->load(fresh.fingerprint, fresh.summaries, fresh.ledger, fresh.tenant_hash);
     }

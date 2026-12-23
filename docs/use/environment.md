@@ -22,9 +22,8 @@ and not `0`. Measurement switches and test hooks are listed at the end ([Diagnos
 
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
-| `TONA_CTX_AUTO` | flag | off | Set by the setup when the context is left on `auto`: Inkling on HIP then takes the context of the loss-share formula (all experts resident, plus at most 2.9 % decode time for more context); a context set by hand is never changed. Not meant to be set by hand. |
-| `TONA_MINISTRAL_KV` | `f16`, `int8`, `k8v4` | per platform | Cache format of Ministral 3. HIP starts with `k8v4` (keys 8 bit, values 4 bit, 71,680 bytes per position), CUDA and Metal with `int8` (92,160); `f16` takes 163,840. The format is part of the saved-chat fingerprint: a chat saved in another format is refused and the prompt is computed again. |
-| `TONA_INKLING_KV` | `f16`, `int8`, `int4` | per platform | Cache format of the global visits of Inkling 2 Mini. HIP and Metal start with `int4` (10,240 bytes per position), CUDA with `int8`. |
+| `TONA_CTX_AUTO` | flag | 1 | Written and read by the installer and `tona config` only: 1 means `TONA_CTX` was chosen by "auto" and is recomputed when agents or the RAM limit change. Inkling on HIP then takes the context of the loss-share formula (all experts resident, plus at most 2.9 % decode time for more context); a context set by hand is never changed. The server reads `--ctx`. Not meant to be set by hand. |
+| `TONA_KV_FORMAT` | `auto`, `f16`, `int8`, `int4`, `k8v4` | `auto` | Cache format of the chat models, one setting for every model and platform (the reader and speech models have no such cache). A value that the loaded model does not support on this platform starts the model in its own format and says so in one line; an unknown word stops the start. The format is part of the saved-chat fingerprint: a chat saved in another format is refused and the prompt is computed again. Start formats and bytes per position: see the table below. |
 | `TONA_BACKEND` | text | `auto` | Backend to create (`hip`, ...); `auto` takes the best tier for the model among those that accept the machine, then `engine/backends/auto_order.txt`; `--backend` wins; an unknown name stops the start and lists candidates. |
 | `TONA_METAL_SOURCES` | text | unset | Metal, development: kernel source directory (`engine/backends/metal/kernels`) compiled at start instead of `tona.metallib`. |
 | `TONA_DETERMINISTIC` | flag | off | Every batch width computes bit-identically (passes up to 4 tokens, no wide kernel). |
@@ -32,6 +31,16 @@ and not `0`. Measurement switches and test hooks are listed at the end ([Diagnos
 | `TONA_RAM_GB` | number | unset | RAM the engine may hold (pinned experts, KV in RAM, conversation buffers); unset: unlimited. |
 | `TONA_VRAM_GB` | number | unset | VRAM the engine may use instead of "all except the reserve". |
 | `TONA_PROMPT_RAM_GB` | number | 12, or derived from `TONA_RAM_GB` | Upper bound of RAM for stored conversations; `0` stores none. |
+
+Start format of `TONA_KV_FORMAT=auto` (bytes per context position in brackets) and the formats a model takes:
+
+| Model | AMD | NVIDIA | Mac | CPU | Takes |
+|---|---|---|---|---|---|
+| Ornith, Qwen4, Coder, Bolt | int8 | int8 | f16 | f32 (reference) | AMD int8; NVIDIA int8, f16; Mac f16 |
+| Inkling 2 Mini | int4 (10,240) | int8 (18,432) | int4 (10,240) | f32 (reference) | f16, int8, int4 |
+| Ministral 3 | k8v4 (71,680) | k8v4 (71,680) | int8 (92,160) | f32 (reference) | f16, int8, k8v4 |
+| Bienenelfe | nvfp4 | nvfp4 | nvfp4 | nvfp4 | its own format only |
+
 
 **Stored conversations (`engine/core/memory/priority.h`, `engine/server/prompt_cache.cpp`).** A conversation is stored only if its copy
 (`stash_bytes`) is at most `TONA_PROMPT_RAM_GB` and, plus a reserve of 8 GB (`TONA_PRIORITY` balanced; work 10, tona 6), fits the free RAM: the
@@ -66,7 +75,6 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_QUEUE_SPACERS` | integer | 2 | Idle HIP streams (0 to 8) created at load; with 2, 2,000-token prefill is 7-8% faster, cause unknown ([measurement](../../research/measurements/2026-11-12-prefill-bimodal.md)). |
 | `TONA_USERPTR_THP` | integer | 1 | Align userptr pins to 2 MB and madvise huge pages, so page migration stops fewer queues ([measurement](../../research/measurements/2026-11-11-evict.md)); 0: 4 KB pages. Needs THP `madvise` or `always`; the start log warns below 90% on huge pages. |
 | `TONA_KEEP_CACHE` | flag | off | Keep the page cache and file mappings of the dense weights after upload. |
-| `TONA_CTX_AUTO` | flag | 1 | Written and read by the installer and `tona config` only: 1 means `TONA_CTX` was chosen by "auto" and is recomputed when agents or the RAM limit change. The server reads `--ctx`. |
 | `TONA_SEQS` | integer | 2 | Sequence slots (1 to the compile-time maximum); forced to 1 with a drafter or `TONA_STATE_HOST`. Metal and CUDA: default 1, at most 4. |
 | `TONA_PREFILL_CHUNK` | integer | 2048 | Prefill chunk in tokens, multiple of 128, 0 to 8192. Metal: multiple of 32, at most 4096; 0 prefills through decode passes of 8. |
 | `TONA_ROPE_YARN` | text | off | `off` or a YaRN factor above 1 (e.g. `4`) for the RoPE of the QSA and MTP layers (`engine/models/rope_yarn.h`); `off` is bit-identical to no switch; anything else is a start error. |
@@ -187,7 +195,7 @@ Single-kernel path (`engine/backends/hip/kernels/matvec/matvec.hip`, `forward*.h
 |---|---|---|---|
 | `OMP_NUM_THREADS` | text (OpenMP) | physical cores | Threads of every OpenMP team. `tona-server` and `tona-hip-gen` set it at start (6 on the 9600X, 16 on the 9950X) via the one-time restart below (`engine/base/runtime_env.h`); your value stays. Not set on macOS. |
 | `OMP_WAIT_POLICY` | text (OpenMP) | `passive` | Set by the same restart if neither this nor `GOMP_SPINCOUNT` is set; waiting threads sleep, so a pre-empted team member gets its slice (decode at 130K with 8 busy threads 62 instead of 38 tok/s). `active`: old behavior. |
-| `TONA_MINERU_THREADS` | integer | a quarter of the logical cores, 1 to 8 | Threads of the MinerU document reader (`engine/models/mineru/`) when the caller does not set a count. Answers are identical for any count. |
+| `TONA_READER_THREADS` | integer | a quarter of the logical cores, 1 to 8 | Threads of the document reader (`engine/models/mineru/`) when the caller does not set a count. Answers are identical for any count. |
 | `HSA_USERPTR_FOR_PAGED_MEM` | text (ROCm) | `0` | Set to `0` by the same restart if unset: `hipHostMalloc` memory becomes a kernel GTT buffer that page migration cannot invalidate, so the driver stops evicting queues under page-cache pressure ([measurement](../../research/measurements/2026-11-01-slow-decode.md)). The GTT is half the RAM (`mem_info_gtt_total`): pins are capped to what is left (log `host memory: pinned experts limited ...`); if the fixed buffers alone do not fit, the start fails naming this variable. `1`: userptr. The start log says `host memory: GTT` or `userptr`. |
 
 ## server
@@ -318,6 +326,10 @@ Read by `tona` when it starts a coding agent ([client.md](client.md#coding-agent
 
 Measurement switches, probes and test hooks; none is needed in normal operation. A trailing name in brackets is the tool or
 build flag it needs.
+
+Cache format on a Mac:
+
+- `TONA_METAL_KV_FP16=0`: hold the K and V caches of Ornith, Bolt and Qwen4 in f32 instead of the default f16 (bit-exact A/B only; a stored chat of the other format does not load).
 
 Megakernel and GPU:
 

@@ -5,25 +5,26 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 
 #include "backends/cuda/device.h"
 #include "backends/cuda/kv_plan.h"
 #include "base/env.h"
+#include "models/kv_choice.h"
 
 namespace tona::cuda {
 
 // TONA_KV_SPLIT=0 never splits, =1 splits at every context, otherwise (auto) only a context that does not fit VRAM;
-// TONA_KV_VRAM_GB sets the VRAM of the cache; TONA_KV_FORMAT=f16 keeps F16 rows instead of the int8 rows of HIP. An
-// integrated GPU shares its memory with the host: nothing to split.
-inline KvPlanOptions kv_options_from_env(const DeviceInfo& dev, bool int8_default = kKvInt8Default) {
+// TONA_KV_VRAM_GB sets the VRAM of the cache; TONA_KV_FORMAT (models/kv_choice.h) picks the rows through the row of the
+// model: int8 or F16, another value starts the model in its own default and says so once. An integrated GPU shares its
+// memory with the host: nothing to split.
+inline KvPlanOptions kv_options_from_env(const DeviceInfo& dev, const tona::kv8::ModelFormats& model) {
     KvPlanOptions o;
-    o.int8 = int8_default;
     const int64_t mode = env::integer("TONA_KV_SPLIT", -1);
     o.mode = mode == 0 ? KvSplitMode::kOff : (mode == 1 ? KvSplitMode::kAlways : KvSplitMode::kAuto);
     o.vram_gb = env::number("TONA_KV_VRAM_GB", -1.0);
-    const char* fmt = env::text("TONA_KV_FORMAT");  // int8 (the HIP row) or f16
-    if (fmt != nullptr) o.int8 = std::strcmp(fmt, "f16") != 0;
+    const tona::kv8::Resolved format = tona::kv8::resolve_from_env(model, tona::KvPlatform::Cuda);
+    if (!format.notice.empty()) std::fprintf(stderr, "%s\n", format.notice.c_str());
+    o.int8 = format.format == tona::kv8::StateFormat::Int8;
     if (dev.integrated) o.mode = KvSplitMode::kOff;
     return o;
 }

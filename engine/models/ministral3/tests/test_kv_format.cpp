@@ -32,10 +32,10 @@ void test_row_sizes() {
 // The platform's default: K8V4 on HIP (proven there), int8 on the others until they have their proof
 void test_platform_default() {
     EXPECT(kv_default(KvPlatform::Hip) == KvFormat::K8V4);
-    EXPECT(kv_default(KvPlatform::Cuda) == KvFormat::Int8);
+    EXPECT(kv_default(KvPlatform::Cuda) == KvFormat::K8V4);
     EXPECT(kv_default(KvPlatform::Metal) == KvFormat::Int8);
     EXPECT(kv_default(KvPlatform::Cpu) == KvFormat::Int8);
-    EXPECT(kv_format_for(real_shape(), KvPlatform::Hip) == KvFormat::K8V4 || tona::env::text("TONA_MINISTRAL_KV"));
+    EXPECT(kv_format_for(real_shape(), KvPlatform::Hip) == KvFormat::K8V4 || tona::env::text("TONA_KV_FORMAT"));
 }
 
 void test_head_size_without_groups_keeps_f16() {
@@ -52,7 +52,7 @@ void test_head_size_without_groups_keeps_f16() {
 void test_old_chat_format_is_not_found() {
     const auto h = real_shape();
     const auto digest_with = [&](const char* kv) {
-        tona::test::ScopedEnv e("TONA_MINISTRAL_KV", kv);
+        tona::test::ScopedEnv e("TONA_KV_FORMAT", kv);
         tona::Hasher x;
         hash_kv_format(x, h, kv_format_for(h));
         return x.digest();
@@ -89,6 +89,21 @@ void test_fingerprint() {
         }
 }
 
+// The table behind TONA_KV_FORMAT (models/kv_choice.h): the starts of the platforms, and int4 gives the start and one
+// notice (4-bit keys lose quality on prose)
+void test_choice_table() {
+    using tona::kv8::Request;
+    using tona::kv8::resolve;
+    EXPECT(resolve(kFormats, KvPlatform::Hip, Request::Auto).format == KvFormat::K8V4);
+    EXPECT(resolve(kFormats, KvPlatform::Cuda, Request::Auto).format == KvFormat::K8V4);
+    EXPECT(resolve(kFormats, KvPlatform::Metal, Request::K8V4).format == KvFormat::K8V4);
+    const auto i4 = resolve(kFormats, KvPlatform::Hip, Request::Int4);
+    EXPECT(i4.format == KvFormat::K8V4);
+    EXPECT(i4.notice ==
+           "Ministral 3 does not support TONA_KV_FORMAT=int4 on AMD; it supports f16, int8 and k8v4 and uses "
+           "k8v4.");
+}
+
 }  // namespace
 
 int main() {
@@ -97,5 +112,6 @@ int main() {
     test_head_size_without_groups_keeps_f16();
     test_fingerprint();
     test_old_chat_format_is_not_found();
+    test_choice_table();
     return tona::test::finish("ministral3_kv_format");
 }

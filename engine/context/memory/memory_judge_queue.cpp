@@ -38,6 +38,13 @@ void JudgeQueue::push(JudgeItem item) {
     items_.push_back(std::move(item));
 }
 
+void JudgeQueue::erase_chat(std::optional<uint64_t> tenant, const std::string& chat) {
+    const std::lock_guard<std::mutex> lock(mu_);
+    std::erase_if(items_, [&](const JudgeItem& i) {
+        return (!tenant || i.tenant == *tenant) && (chat.empty() ? !i.chat.empty() : i.chat == chat);
+    });
+}
+
 size_t JudgeQueue::size() const {
     const std::lock_guard<std::mutex> lock(mu_);
     return items_.size();
@@ -67,6 +74,7 @@ bool JudgeQueue::apply(const JudgeAnswer& a, const JudgeThresholds& t, const Jud
     e.opening = item.opening;
     e.attached = item.attached;
     e.session = item.session;
+    e.chat = item.chat;
     return store.add(item.tenant, item.key, e) == StoreResult::Ok;
 }
 

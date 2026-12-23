@@ -397,6 +397,11 @@ func (c *Client) applyHeaders(ctx context.Context, req *http.Request, method, pa
 		if sid := sessionIDFromContext(ctx); sid != "" {
 			req.Header.Set("X-Tona-Session", sid)
 		}
+		// The chat's own id, also for a chat that sends no session ID: the engine hashes it into a tag so that deleting
+		// the chat finds what it stored for it (#1644). It never selects a Lookback session by itself.
+		if cid := chatIDFromContext(ctx); cid != "" {
+			req.Header.Set("X-Tona-Chat", cid)
+		}
 	}
 	if backgroundFromContext(ctx) {
 		req.Header.Set("X-Tona-Priority", "background")

@@ -32,7 +32,7 @@ uint32_t quant_kv_bits(Device& dev, const Inkling2Hparams& h) {
     const inkling::KvFormat f = inkling::kv_format_for(h);
     if (!tona::kv8::is_quantized(f)) return 0u;
     if (dev.pipe("inkling_kv_commit8").threadExecutionWidth != 32)
-        throw std::runtime_error(std::string("TONA_INKLING_KV=") + tona::kv8::state_name(f) +
+        throw std::runtime_error(std::string("TONA_KV_FORMAT=") + tona::kv8::state_name(f) +
                                  " needs SIMD groups of 32 lanes on this GPU; use f16");
     return (uint32_t)tona::kv8::row_format_of(f).k_bits;
 }

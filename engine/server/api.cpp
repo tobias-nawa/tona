@@ -411,8 +411,8 @@ void reject_unsupported_fields(const json& r, bool openai) {
 }
 
 const std::set<std::string>& read_fields(bool openai) {
-    // What the request parsers and the routes read (api_openai.cpp, api_anthropic.cpp, context_hook.cpp session scope);
-    // test_request_fields fails when a source file reads a body field that is missing here
+    // What the request parsers and the routes read (api_openai.cpp, api_anthropic.cpp, context_hook.cpp session scope,
+    // job.cpp tona_store); test_request_fields fails when a source file reads a body field that is missing here
     static const std::set<std::string> kOpenai = {"messages",
                                                   "model",
                                                   "max_tokens",
@@ -442,7 +442,8 @@ const std::set<std::string>& read_fields(bool openai) {
                                                   "functions",
                                                   "user",
                                                   "metadata",
-                                                  "prompt_cache_key"};
+                                                  "prompt_cache_key",
+                                                  "tona_store"};
     static const std::set<std::string> kAnthropic = {"messages",
                                                      "model",
                                                      "system",
@@ -465,7 +466,8 @@ const std::set<std::string>& read_fields(bool openai) {
                                                      "repetition_penalty",
                                                      "repeat_penalty",
                                                      "logit_bias",
-                                                     "mcp_servers"};
+                                                     "mcp_servers",
+                                                     "tona_store"};
     return openai ? kOpenai : kAnthropic;
 }
 

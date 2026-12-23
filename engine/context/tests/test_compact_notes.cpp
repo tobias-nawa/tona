@@ -148,7 +148,9 @@ void test_later_question_gets_a_note() {
 // A later section changes the decision of `target` (the model supersedes it); the ledger goes on. Returns the old ids.
 std::vector<std::string> change_decision(Rig& rig, size_t target) {
     std::vector<std::string> old_ids;  // the extractor and the model's diff both made an item of the sentence
-    for (const auto& it : rig.store.observe(rig.msgs, tokens_of).ledger.items()) {
+    const auto snapshot =
+        rig.store.observe(rig.msgs, tokens_of);  // named: gcc 14 does not extend a temporary in a range
+    for (const auto& it : snapshot.ledger.items()) {
         if (it.status == LedgerStatus::Active && it.text.contains(statement(target, 0))) old_ids.push_back(it.id);
     }
     CHECK(!old_ids.empty());

@@ -64,8 +64,19 @@ int64_t read_updated_epoch(const fs::path& p) {
     std::string buf(256, '\0');
     in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
     buf.resize(static_cast<size_t>(in.gcount()));
-    const size_t k = buf.find("\"updated_epoch_s\"");
-    if (k == std::string::npos) return 0;
+    size_t k = buf.find("\"updated_epoch_s\"");
+    if (k == std::string::npos) {
+        // The keys are sorted, so the stamp sits near the end behind the summaries and the ledger
+        in.clear();
+        in.seekg(0, std::ios::end);
+        const std::streamoff size = in.tellg();
+        in.seekg(std::max<std::streamoff>(0, size - 160));
+        buf.assign(160, '\0');
+        in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+        buf.resize(static_cast<size_t>(in.gcount()));
+        k = buf.find("\"updated_epoch_s\"");
+        if (k == std::string::npos) return 0;
+    }
     const size_t colon = buf.find(':', k);
     if (colon == std::string::npos) return 0;
     size_t i = colon + 1;
@@ -204,7 +215,7 @@ std::vector<PersistedLedgerSession> PersistStore::load_all_ledgers(std::optional
 }
 
 bool PersistStore::save(uint64_t session_fp, const std::unordered_map<uint64_t, SectionSummary>& summaries,
-                        const Ledger& ledger, int64_t now_epoch_s, uint64_t tenant_hash) const {
+                        const Ledger& ledger, int64_t now_epoch_s, uint64_t tenant_hash, uint64_t chat_tag) const {
     if (!ensure_dir()) return false;
     const int64_t ts = now_epoch_s > 0 ? now_epoch_s : unix_now_s();
     json sum_obj = json::object();
@@ -214,11 +225,12 @@ bool PersistStore::save(uint64_t session_fp, const std::unordered_map<uint64_t, 
         if (!sm.search_words.empty()) entry["search_words"] = sm.search_words;
         sum_obj[hex64(key)] = std::move(entry);
     }
-    const json doc = {{"version", kSchemaVersion},
-                      {"updated_epoch_s", ts},
-                      {"tenant_hash", hex64(tenant_hash)},
-                      {"summaries", std::move(sum_obj)},
-                      {"ledger", ledger.to_json()}};
+    json doc = {{"version", kSchemaVersion},
+                {"updated_epoch_s", ts},
+                {"tenant_hash", hex64(tenant_hash)},
+                {"summaries", std::move(sum_obj)},
+                {"ledger", ledger.to_json()}};
+    if (chat_tag != 0) doc["chat_tag"] = hex64(chat_tag);
     const std::string payload = doc.dump(-1, ' ', false, json::error_handler_t::replace);
     if (!write_private_atomic(file_for(session_fp), payload)) return false;
     (void)prune(ts);
@@ -258,6 +270,41 @@ size_t PersistStore::prune(int64_t now_epoch_s) const {
         removed++;
     }
     return removed;
+}
+
+namespace {
+
+// True when the file at path is a Lookback file of this tenant (no tenant: any) that belongs to chat_tag (0 = any
+// chat).
+bool belongs_to_chat(const fs::path& path, std::optional<uint64_t> tenant_hash, uint64_t chat_tag) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const json doc = json::parse(raw, nullptr, false);
+    if (doc.is_discarded() || !doc.is_object()) return false;
+    uint64_t tenant = 0, tag = 0;
+    if (!parse_tenant_hash(doc, tenant) || (tenant_hash && tenant != *tenant_hash)) return false;
+    if (doc.contains("chat_tag") && doc["chat_tag"].is_string()) parse_hex64(doc["chat_tag"].get<std::string>(), tag);
+    return chat_tag == 0 || tag == chat_tag;
+}
+
+}  // namespace
+
+std::vector<uint64_t> PersistStore::erase_chat(std::optional<uint64_t> tenant_hash, uint64_t chat_tag) const {
+    std::vector<uint64_t> gone;
+    if (dir_.empty()) return gone;
+    std::error_code ec;
+    if (!fs::exists(dir_, ec)) return gone;
+    for (const auto& entry : fs::directory_iterator(dir_, ec)) {
+        if (ec) break;
+        uint64_t fp = 0;
+        if (!entry.is_regular_file(ec) || entry.path().extension() != ".json" ||
+            !parse_hex64(entry.path().stem().string(), fp))
+            continue;
+        if (!belongs_to_chat(entry.path(), tenant_hash, chat_tag)) continue;
+        if (fs::remove(entry.path(), ec)) gone.push_back(fp);
+    }
+    return gone;
 }
 
 size_t PersistStore::clear_all() const {

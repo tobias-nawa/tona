@@ -84,7 +84,8 @@ struct Probe {
 #ifdef TONA_PROBE_HAS_NOTES
         out["notes"] = c.shape.notes.size();
         json items = json::array();
-        for (const auto& it : store.observe(msgs, count).ledger.items())
+        const auto snapshot = store.observe(msgs, count);  // named: gcc 14 does not extend a temporary in a range
+        for (const auto& it : snapshot.ledger.items())
             if (it.status == context::LedgerStatus::Active) items.push_back(it.text);
         out["ledger_texts"] = std::move(items);
         out["note_tokens"] = context::notes_reserved_tokens(c.shape);

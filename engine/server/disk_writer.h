@@ -17,6 +17,8 @@
 #include <vector>
 
 #include "core/backend_types.h"
+#include "server/cache/chat_tags.h"
+#include "server/cache/forget_files.h"
 #include "server/cache/prefix_store.h"
 
 namespace tona::server {
@@ -87,6 +89,10 @@ public:
                                     const std::vector<backend::ImageTag>& want = {}) const;
     // Removes a broken/unusable entry from the in-memory index.
     void erase(const std::string& path);
+    // Whose conversation a write is (called under the writer's lock, on the thread that writes); nostore refuses it
+    void set_mark_source(std::function<ChatMark()> f);
+    // A deleted chat: its files go, and the entries of them. `all`: every file of ours in the folder.
+    ForgetStats forget(uint64_t tag, bool all);
     size_t count() const;
 
 private:
@@ -107,6 +113,8 @@ private:
                                        const std::vector<backend::ImageTag>& images);
     bool seal(const std::string& path, bool ok, const std::vector<int32_t>& tokens, bool logits,
               const std::vector<backend::ImageTag>& images);
+    void note_owner(const std::string& path, const Tags& tags, const SharedSnap* snap) const;
+    bool forgotten(const std::string& path) const;
     bool has_locked(const std::string& path, const std::vector<int32_t>& tokens,
                     const std::vector<backend::ImageTag>& images) const;
     void worker_loop();
@@ -132,6 +140,8 @@ private:
     backend::SnapLayout layout_;
     size_t min_prefix_tokens_ = kDefaultMinPrefixTokens;
     std::vector<OnDisk> entries_;
+    std::shared_ptr<TagIndex> index_;
+    std::function<ChatMark()> mark_;
     std::vector<Pending> pending_;
     std::deque<Job> queue_;
     bool running_ = false;

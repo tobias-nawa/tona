@@ -42,6 +42,7 @@ add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_gate.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_overlap.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_store.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/memory/memory_store_forget.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_store_io.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_select.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_marker.cpp
@@ -64,6 +65,10 @@ tona_unit_test(context_prod
 
 tona_unit_test(lookback_v25
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lookback_v25.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})
+
+tona_unit_test(chat_forget
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_chat_forget.cpp
                LIBS tona_context ${TONA_THREAD_LIB})
 
 tona_unit_test(compact_notes

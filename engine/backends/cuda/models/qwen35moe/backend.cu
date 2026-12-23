@@ -21,6 +21,7 @@
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
 #include "core/memory/kv_pool.h"
+#include "models/model_registry.h"
 
 namespace tona::cuda {
 
@@ -60,7 +61,8 @@ public:
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
         if (o.mtp) unsupported("external MTP head");
         const int seqs = seqs_from_env();
-        const KvPlanOptions kv_opt = kv_options_from_env(dev_);
+        const KvPlanOptions kv_opt =
+            kv_options_from_env(dev_, tona::model_descriptor(tona::ArchId::Qwen35Moe).kv_formats);
         const SeqLayout sl = compute_seq_layout(m.hp(), kv_opt.int8);
         OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
         const OffloadPlan op = plan_lowering_ctx(

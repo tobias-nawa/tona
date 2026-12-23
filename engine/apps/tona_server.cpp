@@ -302,6 +302,7 @@ void register_routes(ServerContext& ctx, const std::string& model_path) {
         }
     }
     tona::server::register_audio_routes(ctx);
+    tona::server::register_forget_routes(ctx);
     tona::server::register_ocr_routes(ctx);
 }
 

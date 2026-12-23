@@ -9,6 +9,7 @@
 #include <functional>
 #include <stdexcept>
 
+#include "base/env.h"
 #include "base/nan_guard.h"
 #include "gguf/quant.h"
 #include "models/qwen4exp/ple.h"
@@ -309,6 +310,22 @@ std::vector<float> Qwen4ExpOracle::moe_split(uint32_t l, const std::vector<float
     return y;
 }
 
+namespace {
+
+// Test only: layer l starts from the residual a backend had (Trace::forced_residual)
+void force_input(const Trace* trace, uint32_t l, std::vector<float>& R) {
+    if (trace && l > 0 && l <= trace->forced_residual.size()) R = trace->forced_residual[l - 1];
+}
+
+// Test only: the mixer output of layer TONA_REF_FAULT_LAYER times TONA_REF_FAULT_SCALE while set_fault(true)
+void apply_fault(uint32_t l, std::vector<float>& y) {
+    if (!fault_on() || l != (uint32_t)env::integer("TONA_REF_FAULT_LAYER", -1)) return;
+    const char* sc = env::text("TONA_REF_FAULT_SCALE");
+    for (float& v : y) v *= sc ? (float)std::atof(sc) : 1.0f;
+}
+
+}  // namespace
+
 std::vector<float> Qwen4ExpOracle::step(int32_t token, Trace* trace) {
     if (token < 0 || token >= (int32_t)h_.vocab) throw std::runtime_error("ref::step: token outside the vocabulary");
     const int64_t d = h_.d, hc = h_.n_hc;
@@ -322,6 +339,7 @@ std::vector<float> Qwen4ExpOracle::step(int32_t token, Trace* trace) {
     std::vector<float> mixed, inject;
     for (uint32_t l = 0; l < h_.n_layer; l++) {
         const Layer& L = m_.layers()[l];
+        force_input(trace, l, R);
         // PLE also runs when its layer is skipped: its history must see every token
         if (l == h_.ple_layer) ple(R);
         if (!draft_.keep.empty() && !draft_.keep[l]) {
@@ -330,7 +348,8 @@ std::vector<float> Qwen4ExpOracle::step(int32_t token, Trace* trace) {
         }
 
         hc_mix(R, L.gr_attn, mixed, &inject);
-        const auto y = h_.is_qsa(l) ? qsa(l, mixed) : deltanet(l, mixed);
+        auto y = h_.is_qsa(l) ? qsa(l, mixed) : deltanet(l, mixed);
+        apply_fault(l, y);
         hc_combine(R, y, inject);
 
         hc_mix(R, L.gr_ffn, mixed, &inject);

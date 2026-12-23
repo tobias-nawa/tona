@@ -413,4 +413,30 @@ StopSaved Generator::persist_on_stop(const StopSaveLimits& lim) {
     return StopSaver(*this, lim).run();
 }
 
+// RAM and slots of a deleted chat; the files are the writer's (DiskCacheWriter::forget). A stash entry or an idle slot
+// that more than one chat holds keeps the others and only loses this tag; one that no chat holds goes.
+ForgetCounts Generator::forget(uint64_t tag, bool all, const std::vector<int>& busy) {
+    ForgetCounts n;
+    std::erase_if(stash_, [&](Stashed& e) {
+        const bool gone = ChatSlots::release(e.mark.tags, tag, all) || all;
+        n.stash += gone;
+        return gone;
+    });
+    for (int s = 0; s < backend_.seqs(); s++) {
+        if (std::find(busy.begin(), busy.end(), s) != busy.end() || !backend_.slot_active(s)) continue;
+        if (!ChatSlots::release(chat.slot[s].mark.tags, tag, all) && !all) continue;
+        backend_.use_slot(s);
+        slot_rewinds(s);
+        if (!backend_.deactivate_slot(s)) backend_.reset();
+        pending_[static_cast<size_t>(s)] = 0;
+        snap_logits_[s].clear();
+        chat.slot[s] = {};
+        n.slots++;
+    }
+    sync_stash_stats();
+    const ForgetStats st = disk_writer_.forget(tag, all);
+    n.files = st.files, n.failed = st.failed, n.bytes = st.bytes;
+    return n;
+}
+
 }  // namespace tona::server
