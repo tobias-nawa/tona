@@ -16,6 +16,8 @@
 #include <vector>
 
 #include "backends/hip/runtime/inkling/weights.h"
+#include "base/env.h"
+#include "core/backend_types.h"
 #include "models/inkling/inkling2_loop.h"
 
 // The HIP types by name only: the test and the server include this header in plain C++ units
@@ -120,6 +122,14 @@ private:
     const std::vector<float>& decode(int32_t token);
     void decode_body();
     void capture_decode();
+    // TONA_DETERMINISTIC=1: a pass of several tokens and a prefill without NLL run the tokens one by one through the
+    // decode pass, so every token is computed with the arithmetic of the width-1 pass whatever the width or the cut.
+    // TONA_INKLING_DET_STEPS=0 keeps the wide kernels in that mode (to test them). Read once at construction.
+    const bool det_steps_ = backend::deterministic() && env::integer("TONA_INKLING_DET_STEPS", 1) != 0;
+    std::vector<float> det_rows_;
+    float* feat_stage_ = nullptr;
+    const std::vector<float>& verify_by_steps(const int32_t* tokens, int n);
+    void prefill_by_steps(const int32_t* tokens, int n);
     const std::vector<float>& verify_graph(const int32_t* tokens, int n);
     void verify_dispatch(int n);
     void verify_body();
