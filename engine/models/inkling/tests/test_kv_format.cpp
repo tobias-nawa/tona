@@ -29,9 +29,11 @@ void test_row_sizes() {
     EXPECT(h.n_global_visits() == 8);
     EXPECT(kv_bytes_per_position(h, KvFormat::F16) == 32768);
     EXPECT(kv_bytes_per_position(h, KvFormat::Int8) == 18432);
+    EXPECT(kv_bytes_per_position(h, KvFormat::Int4) == 10240);  // 4 bit for K and V
     // On a 16 GB card the KV bytes that hold 92,901 positions in F16 hold 165,000 and more in int8
     const int64_t kv_bytes = int64_t{92901} * 32768;
     EXPECT(kv_bytes / kv_bytes_per_position(h, KvFormat::Int8) >= 165000);
+    EXPECT(kv_bytes / kv_bytes_per_position(h, KvFormat::Int4) >= 297000);  // before the 4,096 bytes of the drafter
 }
 
 void test_head_size_without_groups_keeps_f16() {

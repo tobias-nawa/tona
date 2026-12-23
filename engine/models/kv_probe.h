@@ -39,7 +39,7 @@ namespace tona::kv8 {
 constexpr int kProbeLowLevels = 7;  // 15 levels, -7..7
 
 // The scale of a group with the largest magnitude m at `levels` levels per sign: the one rounding rule of the probe
-TONA_KV8_FN float probe_scale(float m, int levels) { return m > 0.0f ? m / (float)levels : 1.0f; }
+TONA_KV8_FN float probe_scale(float m, int levels) { return scale_of(m, levels); }
 
 struct Probe {
     bool k_low = false, v_low = false;  // the arm: K and/or V of the layers in `layers` take the low levels
@@ -142,16 +142,7 @@ inline int oracle_levels(int layer, bool is_v) {
     return p.arm_levels(layer, is_v);
 }
 
-// x [n_vec][hd] replaced by what a cache with `levels` per sign would hand back (round_trip for another level count)
-inline void round_trip_levels(float* x, int n_vec, int hd, int levels) {
-    for (int i = 0; i < n_vec; i++)
-        for (int g = 0; g < hd / kGroup; g++) {
-            float* p = x + (int64_t)i * hd + g * kGroup;
-            float m = 0.0f;
-            for (int j = 0; j < kGroup; j++) m = std::fabs(p[j]) > m ? std::fabs(p[j]) : m;
-            const float sc = probe_scale(m, levels);
-            for (int j = 0; j < kGroup; j++) p[j] = dequantize(quantize(p[j], sc), sc);
-        }
-}
+// x [n_vec][hd] replaced by what a cache with `levels` per sign would hand back
+inline void round_trip_levels(float* x, int n_vec, int hd, int levels) { round_trip(x, n_vec, hd, levels); }
 
 }  // namespace tona::kv8

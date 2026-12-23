@@ -1,10 +1,10 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // How Inkling 2 Mini stores the K and V of its global visits, the same on every backend: int8 with one f32 scale per 32
-// values (models/kv_int8.h) by default, F16 with TONA_INKLING_KV=f16. The rings of the local visits (1,024 positions)
-// stay F16 either way. The format sets the row size, so the context planner of each backend reads it from here, and it
-// is part of every saved state (stash, prompt cache, session file), which is refused when it was written in the other
-// format.
+// values (models/kv_int8.h) by default, F16 with TONA_INKLING_KV=f16, 4 bit for K and V with TONA_INKLING_KV=int4. The
+// rings of the local visits (1,024 positions) stay F16 either way. The format sets the row size, so the context planner
+// of each backend reads it from here, and it is part of every saved state (stash, prompt cache, session file), which is
+// refused when it was written in the other format.
 #pragma once
 
 #include <cstdint>
@@ -19,10 +19,11 @@ namespace tona::inkling {
 
 using KvFormat = tona::kv8::StateFormat;
 
-// The configured format: int8 unless TONA_INKLING_KV is "f16" (read at every model load)
+// The configured format: int8 unless TONA_INKLING_KV is "f16" or "int4" (K4V4) (read at every model load)
 inline KvFormat kv_format() {
     const char* e = tona::env::text("TONA_INKLING_KV");
-    return e && std::strcmp(e, "f16") == 0 ? KvFormat::F16 : KvFormat::Int8;
+    if (e && std::strcmp(e, "f16") == 0) return KvFormat::F16;
+    return e && std::strcmp(e, "int4") == 0 ? KvFormat::Int4 : KvFormat::Int8;
 }
 
 // The int8 cache needs head groups of 32; another head size keeps F16
@@ -32,8 +33,9 @@ inline KvFormat kv_format_for(const Inkling2Hparams& h) {
 
 // Bytes of one position of one global visit (K and V of every head)
 inline int64_t visit_row_bytes(const Inkling2Hparams& h, KvFormat f) {
-    return f == KvFormat::Int8 ? tona::kv8::row_bytes((int)h.n_head_kv, (int)h.head_dim)
-                               : tona::kv8::f16_row_bytes((int)h.n_head_kv, (int)h.head_dim);
+    return tona::kv8::is_quantized(f)
+               ? tona::kv8::row_bytes((int)h.n_head_kv, (int)h.head_dim, tona::kv8::row_format_of(f))
+               : tona::kv8::f16_row_bytes((int)h.n_head_kv, (int)h.head_dim);
 }
 
 // Bytes of one context position over all global visits: the number the planners use as bytes_per_pos

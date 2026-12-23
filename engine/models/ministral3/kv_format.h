@@ -1,10 +1,11 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // How Ministral 3 stores K and V, the same on every backend: int8 with one f32 scale per 32 values (models/kv_int8.h)
-// by default, F16 with TONA_MINISTRAL_KV=f16. Every layer attends over every position, so unlike a model with
-// local layers the rounding is not diluted by a window: the quality checks of the plan decide the default. The
-// format sets the row size, so each backend's context planner reads it from here, and it is part of the model
-// fingerprint, so a saved state of one format never matches a server of the other.
+// by default, F16 with TONA_MINISTRAL_KV=f16, int4 with TONA_MINISTRAL_KV=int4 (K 8 bit and V 4 bit: the quality
+// runs held K at 8 bit because 4-bit keys lose on prose, KvFormat::K8V4). Every layer attends over every position, so
+// unlike a model with local layers the rounding is not diluted by a window: the quality checks of the plan decide the
+// default. The format sets the row size, so each backend's context planner reads it from here, and it is part of the
+// model fingerprint, so a saved state of one format never matches a server of the other.
 #pragma once
 
 #include <cstdint>
@@ -19,10 +20,11 @@ namespace tona::ministral3 {
 
 using KvFormat = tona::kv8::StateFormat;
 
-// The configured format: int8 unless TONA_MINISTRAL_KV is "f16" (read at every model load)
+// The configured format: int8 unless TONA_MINISTRAL_KV is "f16" or "int4" (read at every model load)
 inline KvFormat kv_format() {
     const char* e = tona::env::text("TONA_MINISTRAL_KV");
-    return e && std::strcmp(e, "f16") == 0 ? KvFormat::F16 : KvFormat::Int8;
+    if (e && std::strcmp(e, "f16") == 0) return KvFormat::F16;
+    return e && std::strcmp(e, "int4") == 0 ? KvFormat::K8V4 : KvFormat::Int8;
 }
 
 // The int8 cache needs head groups of 32; another head size keeps F16
@@ -32,8 +34,9 @@ inline KvFormat kv_format_for(const Mistral3Hparams& h) {
 
 // Bytes of one position of one layer (K and V of every head)
 inline int64_t layer_row_bytes(const Mistral3Hparams& h, KvFormat f) {
-    return f == KvFormat::Int8 ? tona::kv8::row_bytes((int)h.n_head_kv, (int)h.head_dim)
-                               : tona::kv8::f16_row_bytes((int)h.n_head_kv, (int)h.head_dim);
+    return tona::kv8::is_quantized(f)
+               ? tona::kv8::row_bytes((int)h.n_head_kv, (int)h.head_dim, tona::kv8::row_format_of(f))
+               : tona::kv8::f16_row_bytes((int)h.n_head_kv, (int)h.head_dim);
 }
 
 // Bytes of one context position over all layers: the number the planners use as bytes_per_pos

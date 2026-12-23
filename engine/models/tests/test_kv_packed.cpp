@@ -1,0 +1,165 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// The packed KV row (models/kv_int8.h with a RowFormat): sizes, offsets, the nibbles, that a 4-bit row holds bit for
+// bit the values the debug probe rounds to (so the quality runs of the probe carry over to the real format), the golden
+// vector from an independent implementation, and the state tags that keep one format from being read as another.
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <set>
+#include <vector>
+
+#include "models/kv_int8.h"
+#include "models/kv_probe.h"
+#include "models/kv_row_ref.h"
+#include "models/tests/kv_row_golden.h"
+#include "testing/test_support.h"
+
+namespace {
+
+using namespace tona::kv8;
+
+constexpr int kNkv = 8, kHd = 128;  // Inkling 2 Mini and Ministral 3
+
+// Values of mixed size: a group of ordinary values, a large one, a tiny one, an all-zero one
+std::vector<float> mixed(int n, uint32_t seed) {
+    std::vector<float> x((size_t)n);
+    uint32_t s = seed;
+    for (int i = 0; i < n; i++) {
+        s = s * 1664525u + 1013904223u;
+        const float u = ((float)(s >> 8) / 16777216.0f - 0.5f) * 2.0f;
+        const int g = (i / kGroup) % 4;
+        x[(size_t)i] = g == 0 ? 3.0f * u : g == 1 ? 900.0f * u : g == 2 ? 1e-4f * u : 0.0f;
+    }
+    return x;
+}
+
+bool same_bits(const std::vector<float>& a, const std::vector<float>& b) {
+    return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0;
+}
+
+void test_sizes() {
+    EXPECT(row_bytes(kNkv, kHd) == 2304);  // int8, as before
+    EXPECT(row_bytes(kNkv, kHd, kInt4) == 1280);
+    EXPECT(row_bytes(kNkv, kHd, kK8V4) == 1792);
+    EXPECT(row_bytes(kNkv, kHd, kInt8) == row_bytes(kNkv, kHd));
+    EXPECT(8 * row_bytes(kNkv, kHd, kInt4) == 10240);   // Inkling: 8 global visits
+    EXPECT(40 * row_bytes(kNkv, kHd, kK8V4) == 71680);  // Ministral 3: 40 layers
+    // K, V of every head and the scales tile the row without a gap or an overlap
+    for (RowFormat f : {kInt8, kInt4, kK8V4}) {
+        int64_t at = 0;
+        for (int h = 0; h < kNkv; h++)
+            for (bool is_v : {false, true}) {
+                EXPECT(vec_offset(kHd, h, is_v, f) == at);
+                at += vec_bytes(kHd, f.bits(is_v));
+            }
+        EXPECT(scale_offset(kNkv, kHd, 0, false, f) == at);
+        EXPECT(scale_offset(kNkv, kHd, kNkv - 1, true, f) + 4 * scales_per_vec(kHd) == row_bytes(kNkv, kHd, f));
+    }
+}
+
+void test_nibbles() {
+    for (int q = -7; q <= 7; q++)
+        for (int d = 0; d < 4; d++) {
+            const uint8_t before[2] = {0xa5, 0x5a};  // the neighbors stay as they are
+            uint8_t vec[2] = {before[0], before[1]};
+            store_q(vec, 4, d, (int8_t)q);
+            EXPECT(load_q(vec, 4, d) == q);
+            for (int o = 0; o < 4; o++)
+                if (o != d) EXPECT(load_q(vec, 4, o) == load_q(before, 4, o));
+        }
+    const uint8_t b[1] = {0x9e};  // low nibble 0xe = -2, high nibble 0x9 = -7
+    EXPECT(load_q(b, 4, 0) == -2 && load_q(b, 4, 1) == -7);
+    const uint8_t b8[1] = {0xfe};
+    EXPECT(load_q(b8, 8, 0) == -2);
+}
+
+// A row of a 4-bit format holds exactly what the probe's rounding gives, in the same float bits
+void test_equals_probe() {
+    for (uint32_t seed : {1u, 2u, 3u, 77u}) {
+        const auto k = mixed(kNkv * kHd, seed), v = mixed(kNkv * kHd, seed + 100);
+        for (RowFormat f : {kInt8, kInt4, kK8V4}) {
+            auto pk = k, pv = v;
+            round_trip_levels(pk.data(), kNkv, kHd, levels_of(f.k_bits));
+            round_trip_levels(pv.data(), kNkv, kHd, levels_of(f.v_bits));
+            std::vector<uint8_t> row((size_t)row_bytes(kNkv, kHd, f), 0xcc);  // garbage must not matter
+            write_row(k.data(), v.data(), kNkv, kHd, row.data(), f);
+            std::vector<float> gk((size_t)kNkv * kHd), gv(gk.size());
+            for (int h = 0; h < kNkv; h++)
+                for (int d = 0; d < kHd; d++) {
+                    gk[(size_t)(h * kHd + d)] = read_value(row.data(), {kNkv, kHd, f}, h, false, d);
+                    gv[(size_t)(h * kHd + d)] = read_value(row.data(), {kNkv, kHd, f}, h, true, d);
+                }
+            EXPECT(same_bits(gk, pk));
+            EXPECT(same_bits(gv, pv));
+            auto ok = k, ov = v;  // the oracle's helper goes through the same bytes
+            round_trip_row(ok.data(), ov.data(), kNkv, kHd, f);
+            EXPECT(same_bits(ok, pk) && same_bits(ov, pv));
+            // a value read back is a fixed point: writing it again gives the same bytes
+            std::vector<uint8_t> again(row.size(), 0x33);
+            write_row(gk.data(), gv.data(), kNkv, kHd, again.data(), f);
+            EXPECT(again == row);
+        }
+    }
+}
+
+// The stored 4-bit values stay in -7..7 and the extreme of a group reaches 7
+void test_four_bit_range() {
+    const auto k = mixed(kNkv * kHd, 9);
+    std::vector<uint8_t> row((size_t)row_bytes(kNkv, kHd, kInt4));
+    write_row(k.data(), k.data(), kNkv, kHd, row.data(), kInt4);
+    for (int h = 0; h < kNkv; h++)
+        for (int g = 0; g < kHd / kGroup; g++) {
+            int top = 0;
+            for (int j = 0; j < kGroup; j++) {
+                const int q = load_q(row.data() + vec_offset(kHd, h, false, kInt4), 4, g * kGroup + j);
+                EXPECT(q >= -7 && q <= 7);
+                top = std::abs(q) > top ? std::abs(q) : top;
+            }
+            const bool zero_group = (g % 4) == 3;
+            EXPECT(zero_group ? top == 0 : top == 7);
+        }
+}
+
+void test_golden() {
+    namespace g = golden;
+    std::vector<float> k(sizeof(g::kK) / 4), v(k.size());
+    std::memcpy(k.data(), g::kK, sizeof(g::kK));
+    std::memcpy(v.data(), g::kV, sizeof(g::kV));
+    struct Case {
+        RowFormat f;
+        const uint8_t* want;
+        size_t n;
+    };
+    for (const Case& c : {Case{kInt8, g::kRowK8V8, sizeof(g::kRowK8V8)}, Case{kInt4, g::kRowK4V4, sizeof(g::kRowK4V4)},
+                          Case{kK8V4, g::kRowK8V4, sizeof(g::kRowK8V4)}}) {
+        EXPECT(c.n == (size_t)row_bytes(g::kNkv, g::kHd, c.f));
+        std::vector<uint8_t> row(c.n, 0xee);
+        write_row(k.data(), v.data(), g::kNkv, g::kHd, row.data(), c.f);
+        EXPECT(std::memcmp(row.data(), c.want, c.n) == 0);
+    }
+}
+
+void test_state_formats() {
+    std::set<uint64_t> seen;
+    for (StateFormat f : {StateFormat::F16, StateFormat::Int8, StateFormat::Int4, StateFormat::K8V4}) {
+        EXPECT(seen.insert(layout_fingerprint(f, kNkv, kHd)).second);  // every format has its own
+        EXPECT(layout_fingerprint(f, kNkv, kHd) == layout_fingerprint(f, kNkv, kHd));
+    }
+    EXPECT(row_format_of(StateFormat::Int4) == kInt4 && row_format_of(StateFormat::K8V4) == kK8V4);
+    EXPECT(row_format_of(StateFormat::Int8) == kInt8);
+    EXPECT(is_quantized(StateFormat::Int4) && !is_quantized(StateFormat::F16));
+}
+
+}  // namespace
+
+int main() {
+    test_sizes();
+    test_nibbles();
+    test_equals_probe();
+    test_four_bit_range();
+    test_golden();
+    test_state_formats();
+    return tona::test::finish("kv_packed");
+}
