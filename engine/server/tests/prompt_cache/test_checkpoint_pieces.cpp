@@ -6,6 +6,7 @@
 #include <sys/resource.h>
 #endif
 
+#include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
@@ -14,6 +15,7 @@
 #include <iterator>
 #include <limits>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "gguf/tokenizer.h"
@@ -152,6 +154,33 @@ void test_failed_write_leaves_no_file(const fs::path& base) {
     EXPECT(count_ext(dir, ".bin") == 1 && count_ext(dir, ".tmp") == 0 && writer.count() == 1);
 }
 
+// A file that would take longer to write than the tokens take to compute again is not written: the running mean rate
+// of the pieces so far decides (a fake slow disk: every read takes 2 ms), and no file stays
+void test_slow_disk_cancels_by_budget(const fs::path& base) {
+    const fs::path dir = base / "budget";
+    fs::create_directories(dir);
+    const auto h = make_snap();
+    DiskCacheWriter writer;
+    writer.start(dir.string(), 7, 1.0, {});
+    int reads = 0;
+    auto write_with = [&](double budget_s) {
+        KvPieces kv = pieces_of(h, 0, &reads);
+        kv.adaptive = {std::numeric_limits<double>::min(), kPlaneRow, kPlaneRow};
+        kv.budget_s = budget_s;
+        const auto slow = kv.rows;
+        kv.rows = [slow](size_t plane, size_t row0, size_t rows, uint8_t* scratch) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            return slow(plane, row0, rows, scratch);
+        };
+        return writer.write_now(h.tokens, h.image_tags, false,
+                                [&](const std::string& tmp) { return write_checkpoint_pieces(tmp, 7, {}, h, kv); });
+    };
+    EXPECT(!write_with(0.001));  // 2 planes x kPos pieces of 2 ms each against a budget of 1 ms
+    EXPECT(count_ext(dir, ".bin") == 0 && count_ext(dir, ".tmp") == 0 && reads == 1);
+    EXPECT(write_with(60.0));  // the same disk, a budget that holds
+    EXPECT(count_ext(dir, ".bin") == 1 && count_ext(dir, ".tmp") == 0);
+}
+
 // A snapshot of `n` tokens that shares its first 1000 tokens with the others and has its own rest
 tona::backend::HostSnap shared_head_snap(size_t n, int variant) {
     tona::backend::HostSnap h;
@@ -284,6 +313,33 @@ void test_failed_read_leaves_no_file(const fs::path& base, const Env& e) {
     EXPECT(count_ext(dir, ".bin") == 0 && count_ext(dir, ".tmp") == 0 && gen.on_disk() == 0);
 }
 
+// Another stream or a queued request (Generator::set_others_wait): the write does not start, and one that arrives
+// between two pieces stops it; no file stays either way, and the same prompt is written once nobody waits
+void test_others_wait_cancels_write(const fs::path& base, const Env& e) {
+    const fs::path dir = base / "others";
+    fs::create_directories(dir);
+    const EnvVar prompt_cache("TONA_PROMPT_CACHE", dir.c_str());
+    const EnvVar free_ram("TONA_TEST_FREE_RAM_GB", std::to_string(tona::backend::transient_floor_gb() + 0.5).c_str());
+    const auto prompt = prompt_of(3000);
+    RecoveryBackend be(tona::test::lc::VOCAB, 4096);
+    be.enable_pieces();
+    Generator gen(e.model, be, nullptr, e.tok, e.chat);
+    gen.set_others_wait([] { return true; });  // a stream decodes: not even the first piece
+    gen.prefill_warm(prompt, [] { return false; });
+    gen.flush_disk();
+    EXPECT(be.row_reads() == 0 && count_ext(dir, ".bin") == 0 && count_ext(dir, ".tmp") == 0);
+    const int before = be.row_reads();
+    gen.set_others_wait([&] { return be.row_reads() >= before + 2; });  // a request arrives after the second piece
+    gen.prefill_warm(prompt, [] { return false; });
+    gen.flush_disk();
+    EXPECT(be.row_reads() == before + 2 && gen.on_disk() == 0);
+    EXPECT(count_ext(dir, ".bin") == 0 && count_ext(dir, ".tmp") == 0);
+    gen.set_others_wait(nullptr);
+    gen.prefill_warm(prompt, [] { return false; });
+    gen.flush_disk();
+    EXPECT(gen.on_disk() == 1 && count_ext(dir, ".bin") == 1);
+}
+
 }  // namespace
 
 int main() {
@@ -302,5 +358,7 @@ int main() {
         test_queued_and_direct_writes_do_not_race(tmp.path());
         test_generator_writes_in_pieces(tmp.path(), env);
         test_failed_read_leaves_no_file(tmp.path(), env);
+        test_slow_disk_cancels_by_budget(tmp.path());
+        test_others_wait_cancels_write(tmp.path(), env);
     });
 }

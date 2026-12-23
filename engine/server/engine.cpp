@@ -45,6 +45,7 @@ Engine::Engine(Generator& gen, const tona::Tokenizer& tok)
       explicit_yield_ms_(tona::env::text("TONA_PREFILL_YIELD_MS") != nullptr),
       hold_(HoldController::from_env(gen.backend())) {
     init_idle_recal();
+    gen_.set_others_wait([this] { return others_wait(); });
     th_ = std::thread([this] { loop(); });
 }
 
@@ -56,6 +57,7 @@ Engine::~Engine() {
     }
     cv_.notify_all();
     th_.join();
+    gen_.set_others_wait(nullptr);
 }
 
 void Engine::submit(std::shared_ptr<Job> j) {

@@ -63,6 +63,7 @@ struct PiecesJob {
     const std::vector<backend::ImageTag>& images;
     const std::vector<float>& logits;
     PieceLimits limits;
+    double budget_s;  // the file is worth writing only if it takes less than computing its tokens again
     std::function<bool()> cancel;
 };
 
@@ -78,7 +79,7 @@ bool write_in_pieces(const PiecesJob& j) {
     }
     head.image_tags = j.images;
     KvPieces kv;
-    kv.adaptive = j.limits;
+    kv.adaptive = j.limits, kv.budget_s = j.budget_s;
     for (const size_t w : j.be.stash_plane_bytes()) kv.planes.push_back({w, static_cast<size_t>(head.pos)});
     kv.rows = [&](size_t plane, size_t row0, size_t rows, uint8_t* scratch) {
         return j.be.stash_kv_rows(plane, row0, rows, scratch);
@@ -101,6 +102,26 @@ bool write_in_pieces(const PiecesJob& j) {
 // (MessageSeams), minus the seam margin of the fork checkpoint. 0: no such place.
 size_t Generator::warm_cut(const std::vector<int32_t>& prompt) const { return seams_.warm_cut(prompt, 16); }
 
+// The file through one small buffer. Nobody else waits for it: it does not start while a stream decodes or a real
+// request is queued, it stops between two pieces when one arrives (no file, the next checkpoint tries again), and when
+// the running mean rate says it takes longer than computing the tokens again.
+bool Generator::disk_write_in_pieces(double free, const std::vector<backend::ImageTag>& images) {
+    const size_t n = backend_.snap_tokens().size();
+    const double head = head_bytes(backend_);
+    const PieceLimits limits =
+        piece_limits(backend_, free, head, pass_cost_.predict(1, 1, static_cast<int64_t>(n)) / 1e3);
+    const double need = head + static_cast<double>(limits.min_bytes);
+    if (!backend::transient_fits(need, free)) {
+        log_skip_once(transient_skip_logged_, n, need, free);
+        return false;
+    }
+    const auto others = [this] { return others_wait_ && others_wait_(); };
+    if (others()) return false;
+    return write_in_pieces({backend_, disk_writer_, fingerprint_, images, snap_logits(), limits,
+                            static_cast<double>(n) / ckpt_policy_.prefill_tok_s(),
+                            [this, others] { return (abort_ && abort_()) || others(); }});
+}
+
 // The saved state to the SSD without a stash entry. A snapshot that fits the stash rule is copied as before; one that
 // does not (the stash reserve asks for more free RAM than a machine has next to its model) is a transient copy: it
 // needs the peak of the copy plus the transient floor (priority.h), is the only one in existence (the writer thread
@@ -115,19 +136,11 @@ bool Generator::disk_only_write() {
     const double free = backend::free_ram_bytes();
     const bool whole = backend::stash_fits(bytes, ram_gb_, free, 0);
     // A backend that reads its restore point in pieces needs the head and one piece, not the conversation
-    const bool pieces = !whole && reads_in_pieces(backend_);
-    const PieceLimits limits = pieces
-                                   ? piece_limits(backend_, free, head_bytes(backend_),
-                                                  pass_cost_.predict(1, 1, static_cast<int64_t>(tokens.size())) / 1e3)
-                                   : PieceLimits{};
-    const double need = pieces ? head_bytes(backend_) + static_cast<double>(limits.min_bytes) : bytes;
-    if (!whole && !backend::transient_fits(need, free)) {
-        log_skip_once(transient_skip_logged_, tokens.size(), need, free);
+    if (!whole && reads_in_pieces(backend_)) return disk_write_in_pieces(free, images);
+    if (!whole && !backend::transient_fits(bytes, free)) {
+        log_skip_once(transient_skip_logged_, tokens.size(), bytes, free);
         return false;
     }
-    if (pieces)
-        return write_in_pieces({backend_, disk_writer_, fingerprint_, images, snap_logits(), limits,
-                                [this] { return abort_ && abort_(); }});
     if (!whole && !disk_writer_.transient_free()) return false;  // another copy is being written: not a RAM reason
     backend::HostSnap snap;
     try {

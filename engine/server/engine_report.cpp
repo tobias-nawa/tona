@@ -308,4 +308,11 @@ void Engine::poll_pressure(bool idle) {
     }
 }
 
+// One conversation decodes or a real request waits: a checkpoint file in pieces (disk_only_write) does not start or go
+// on
+bool Engine::others_wait() {
+    std::lock_guard lk(mu_);
+    return !act_.empty() || std::any_of(q_.begin(), q_.end(), [](const auto& q) { return !q->warm; });
+}
+
 }  // namespace tona::server

@@ -391,4 +391,12 @@ void Generator::select_slot(const std::vector<int32_t>& prompt, const std::vecto
     slot_used_[best] = ++clock_;
 }
 
+void Generator::reset_pass_costs_for_recalibration(bool keep_current) {
+    pass_cost_.reset_for_recalibration(keep_current);
+}
+
+bool Generator::apply_pass_cost_calibration(const PassCostFit& cal, bool persist) {
+    return pass_cost_.apply_calibration(cal, persist);
+}
+
 }  // namespace tona::server
