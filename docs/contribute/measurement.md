@@ -119,6 +119,9 @@ Every plan carries a size block before the run is queued, also for generation ru
    matters and the spread (for example: a mean with sd *s* over *n* samples has an interval of about ±2*s*/√*n*; zero
    failures in *n* trials bound the rate below 3/*n*).
 3. **Cost:** GPU or machine time of that size.
+4. **Stop rule:** what ends the run early, checked about every minute by the script or its watcher: the proof is there,
+   the proof can no longer come, or the first error. A run does not go on to its planned size after its question is
+   answered.
 
 Rules:
 
