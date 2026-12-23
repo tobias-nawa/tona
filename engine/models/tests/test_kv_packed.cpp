@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// The packed KV row (models/kv_int8.h with a RowFormat): sizes, offsets, the nibbles, that a 4-bit row holds bit for
-// bit the values the debug probe rounds to (so the quality runs of the probe carry over to the real format), the golden
+// The packed KV row (models/kv_int8.h with a RowFormat): sizes, offsets, the nibbles, that a row holds bit for
+// bit the values of the level rounding (round_trip, the model of the CPU oracle), the golden
 // vector from an independent implementation, and the state tags that keep one format from being read as another.
 #include <algorithm>
 #include <cmath>
@@ -12,7 +12,6 @@
 #include <vector>
 
 #include "models/kv_int8.h"
-#include "models/kv_probe.h"
 #include "models/kv_row_ref.h"
 #include "models/tests/kv_row_golden.h"
 #include "testing/test_support.h"
@@ -76,14 +75,14 @@ void test_nibbles() {
     EXPECT(load_q(b8, 8, 0) == -2);
 }
 
-// A row of a 4-bit format holds exactly what the probe's rounding gives, in the same float bits
-void test_equals_probe() {
+// A row of any format holds exactly what the level rounding gives, in the same float bits
+void test_equals_rounding() {
     for (uint32_t seed : {1u, 2u, 3u, 77u}) {
         const auto k = mixed(kNkv * kHd, seed), v = mixed(kNkv * kHd, seed + 100);
         for (RowFormat f : {kInt8, kInt4, kK8V4}) {
             auto pk = k, pv = v;
-            round_trip_levels(pk.data(), kNkv, kHd, levels_of(f.k_bits));
-            round_trip_levels(pv.data(), kNkv, kHd, levels_of(f.v_bits));
+            round_trip(pk.data(), kNkv, kHd, levels_of(f.k_bits));
+            round_trip(pv.data(), kNkv, kHd, levels_of(f.v_bits));
             std::vector<uint8_t> row((size_t)row_bytes(kNkv, kHd, f), 0xcc);  // garbage must not matter
             write_row(k.data(), v.data(), kNkv, kHd, row.data(), f);
             std::vector<float> gk((size_t)kNkv * kHd), gv(gk.size());
@@ -204,7 +203,7 @@ void test_state_formats() {
 int main() {
     test_sizes();
     test_nibbles();
-    test_equals_probe();
+    test_equals_rounding();
     test_four_bit_range();
     test_golden();
     test_device_lane_scheme();

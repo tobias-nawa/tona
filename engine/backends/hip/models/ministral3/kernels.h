@@ -30,7 +30,6 @@ struct RopeKvArgs {
     // The int8 cache of the layer (kv_int8.h) instead of kc and vc: the rope kernel then leaves the rotated K in k, and
     // launch_kv8_write quantizes k and v into the rows
     uint8_t* kv8 = nullptr;
-    Kv8Levels kv8_lv;                                 // 127 as shipped; the 4-bit probe sets it per layer (kv8_probe.h)
     tona::kv8::RowFormat kv8_fmt = tona::kv8::kInt8;  // bits of K and V in the rows
 };
 

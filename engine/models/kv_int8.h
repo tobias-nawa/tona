@@ -8,7 +8,7 @@
 // multiple of 32.
 // Rounding: scale = max|x| / levels of the 32 values (1 for an all-zero group; 127 levels for 8 bit, 7 for 4 bit),
 // q = round-to-nearest-even(x / scale), read back as q * scale. Device code and host code call the same functions, so a
-// write and a read cannot round apart, and a 4-bit row holds exactly the values the debug probe (kv_probe.h) rounds to.
+// write and a read cannot round apart, and the CPU oracle rounds through the same bytes.
 // No HIP or CUDA headers: unit tests cover the arithmetic without a GPU.
 #pragma once
 

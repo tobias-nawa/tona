@@ -10,7 +10,6 @@
 #include <vector>
 
 #include "models/kv_int8.h"
-#include "models/kv_probe.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -80,14 +79,14 @@ void test_round_trip_error_bound() {
     EXPECT(std::memcmp(y.data(), z.data(), y.size() * sizeof(float)) == 0);
 }
 
-// The 4-bit probe: 15 levels per group (-7..7), the 127-level call equals round_trip, a stored value is a fixed point
-void test_probe_rounding() {
+// 4-bit levels: 15 per group (-7..7), the 127-level call equals round_trip, a stored value is a fixed point
+void test_four_bit_rounding() {
     const auto x = ramp(kNkv * kHd, 3.0f, 11);
     auto a = x, b = x, c = x;
     round_trip(a.data(), kNkv, kHd);
-    round_trip_levels(b.data(), kNkv, kHd, kLevels);
+    round_trip(b.data(), kNkv, kHd, kLevels);
     EXPECT(std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0);
-    round_trip_levels(c.data(), kNkv, kHd, kProbeLowLevels);
+    round_trip(c.data(), kNkv, kHd, kLevels4);
     for (int i = 0; i < kNkv; i++)
         for (int gi = 0; gi < kHd / kGroup; gi++) {
             float m = 0.0f;
@@ -98,39 +97,11 @@ void test_probe_rounding() {
                 EXPECT(std::fabs(x[at] - c[at]) <= m / 7.0f * 0.5f * 1.0001f);
                 steps = std::max(steps, (int)std::lround(std::fabs(c[at]) / (m / 7.0f)));
             }
-            EXPECT(steps <= kProbeLowLevels);
+            EXPECT(steps <= kLevels4);
         }
     auto d = c;
-    round_trip_levels(d.data(), kNkv, kHd, kProbeLowLevels);
+    round_trip(d.data(), kNkv, kHd, kLevels4);
     EXPECT(std::memcmp(c.data(), d.data(), c.size() * sizeof(float)) == 0);
-}
-
-// The switch: arms K8V4 and K4V4, a layer list, position ranges
-void test_probe_switch() {
-    const Probe plain = parse_probe(nullptr, nullptr, nullptr);
-    EXPECT(plain.arm_levels(3, false) == kLevels && plain.arm_levels(3, true) == kLevels);
-    const Probe v4 = parse_probe("k8v4", nullptr, nullptr);
-    EXPECT(v4.arm_levels(0, false) == kLevels && v4.arm_levels(0, true) == 7);
-    const Probe both = parse_probe("k4v4", "1,5", nullptr);
-    EXPECT(both.arm_levels(1, false) == 7 && both.arm_levels(5, true) == 7);
-    EXPECT(both.arm_levels(0, false) == kLevels && both.arm_levels(2, true) == kLevels);
-    const Probe u = parse_probe("k8v8", nullptr, nullptr, nullptr, "3K,5-6V,9KV");  // units ignore the arm
-    EXPECT(u.arm_levels(3, false) == 7 && u.arm_levels(3, true) == kLevels);
-    EXPECT(u.arm_levels(5, true) == 7 && u.arm_levels(6, true) == 7 && u.arm_levels(7, true) == kLevels);
-    EXPECT(u.arm_levels(5, false) == kLevels && u.arm_levels(9, false) == 7 && u.arm_levels(9, true) == 7);
-    EXPECT(parse_probe("k4v4", nullptr, nullptr, "32").rot == 32);
-    bool threw = false;
-    try {
-        (void)parse_probe("k2v2", nullptr, nullptr);
-    } catch (const std::runtime_error&) {
-        threw = true;
-    }
-    EXPECT(threw);
-    Probe r = parse_probe("k4v4", nullptr, nullptr);  // ranges are filled by hand: the parser reads a file
-    r.has_ranges = true, r.ranges = {{100, 200}, {300, 310}};
-    EXPECT(r.write_levels(0, false, 99) == kLevels && r.write_levels(0, false, 100) == 7);
-    EXPECT(r.write_levels(0, true, 199) == 7 && r.write_levels(0, true, 200) == kLevels);
-    EXPECT(r.write_levels(0, true, 305) == 7 && r.write_levels(0, true, 310) == kLevels);
 }
 
 // The write path (write_row) and the read path (read_value) give what round_trip, the oracle's model, gives
@@ -175,8 +146,7 @@ int main() {
     test_round_trip_error_bound();
     test_read_equals_write();
     test_group_isolation();
-    test_probe_rounding();
-    test_probe_switch();
+    test_four_bit_rounding();
     test_state_format_tag();
     return tona::test::finish("kv_int8");
 }
