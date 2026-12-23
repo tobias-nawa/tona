@@ -123,7 +123,6 @@ bool Generator::disk_write_in_pieces(double free, const std::vector<backend::Ima
     }
     if (others_wait_ && others_wait_()) return false;
     pieces_.reset();  // one at a time
-    const double recompute_s = static_cast<double>(n) / ckpt_policy_.prefill_tok_s();
     PiecesJob::Spec spec{disk_writer_, fingerprint_, snap_logits(), {}, {}, backend_.slot()};
     try {
         backend_.stash_head(spec.head);
@@ -133,7 +132,7 @@ bool Generator::disk_write_in_pieces(double free, const std::vector<backend::Ima
     spec.head.image_tags = images;
     for (const size_t w : backend_.stash_plane_bytes())
         spec.kv.planes.push_back({w, static_cast<size_t>(spec.head.pos)});
-    spec.kv.adaptive = limits, spec.kv.budget_s = recompute_s;
+    spec.kv.adaptive = limits, spec.kv.budget_s = recompute_s(n);
     spec.kv.rows = [this](size_t plane, size_t row0, size_t rows, uint8_t* scratch) {
         return backend_.stash_kv_rows(plane, row0, rows, scratch);
     };
@@ -174,7 +173,7 @@ void Generator::pieces_pump(bool idle) {
 size_t Generator::restore_mapped(const Source& src, PrefillInfo& info) {
     MappedLoad& m = *src.mapped;
     const auto ts = std::chrono::steady_clock::now();
-    stash_current();
+    keep_current();
     trim_stash();
     const double bytes = static_cast<double>(m.snap.kv_size());
     try {
@@ -229,6 +228,53 @@ bool Generator::disk_only_write(double pause_s) {
         return true;
     }
     return disk_writer_.enqueue_transient(std::move(snap), snap_logits());
+}
+
+// Seconds to compute `tokens` again. Before a prefill was measured (a start that read its conversation from the SSD)
+// the prior of the thresholds can lie far above a large model's rate, which would end a file before its time: no
+// limit then, as with the missing disk rate (the write is the measurement).
+double Generator::recompute_s(size_t tokens) const {
+    if (!ckpt_policy_.has_prefill()) return std::numeric_limits<double>::infinity();
+    return static_cast<double>(tokens) / ckpt_policy_.prefill_tok_s();
+}
+
+// The running conversation leaves its slot (another one is restored or begins there). The RAM stash takes it if it
+// can; otherwise it goes to the SSD before its rows are overwritten, unless a file there already holds it nearly to
+// its end: only the tokens no file holds decide, and the write must take less time than computing them again. The
+// request that takes the slot waits at most that long; a file in pieces that does not end by then is dropped (its
+// temp file goes with it). Every outcome is one log line.
+void Generator::keep_current() {
+    if (stash_current() || disk_dir_.empty()) return;
+    const std::vector<int32_t>& t = backend_.snap_tokens();
+    const std::vector<backend::ImageTag> images = image_tags_upto(slot_images(), t.size());
+    if (disk_writer_.has_or_pending(t, images)) return;
+    const std::optional<OnDisk> held = disk_writer_.find_best(t, 0, images);
+    const size_t open = t.size() - (held ? held->tokens.size() : 0);
+    const double bytes = static_cast<double>(backend_.stash_bytes()) + snap_logits().size() * sizeof(float);
+    if (!ckpt_policy_.write_pays(bytes, open, disk_writer_.write_bytes_s())) {
+        fprintf(stderr,
+                "Conversation of %zu tokens not saved: writing it costs more than computing the %zu tokens no "
+                "file holds\n",
+                t.size(), open);
+        return;
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto until = t0 + std::chrono::duration<double>(recompute_s(open));
+    std::function<bool()> engine_wait = std::move(others_wait_);  // the waiting request is the one that takes the slot
+    // A stop ends the write, and the half file goes, as in the stop pieces
+    others_wait_ = [this, until] {
+        return halting_.load(std::memory_order_acquire) || std::chrono::steady_clock::now() >= until;
+    };
+    const size_t n = t.size();
+    bool ok = disk_only_write();
+    while (ok && pieces_ && std::chrono::steady_clock::now() < until) pieces_pump(true);
+    if (pieces_) pieces_.reset(), ok = false;
+    others_wait_ = std::move(engine_wait);
+    if (ok)
+        fprintf(stderr, "Conversation of %zu tokens not stashed, saved to the SSD instead in %.0f ms\n", n,
+                ms_since(t0));
+    else
+        fprintf(stderr, "Conversation of %zu tokens not saved: the SSD write did not start or end in time\n", n);
 }
 
 // The checkpoint at `at` tokens of a fork: the stash entry when the stash took it, otherwise a transient snapshot

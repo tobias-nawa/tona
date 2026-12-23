@@ -57,6 +57,7 @@ bool Engine::halt() {
         std::lock_guard lk(mu_);
         quit_ = true;
     }
+    gen_.halt();  // a conversation being written to the SSD before its slot is reused ends now
     cv_.notify_all();
     if (th_.joinable()) th_.join();
     return stopped_idle_;

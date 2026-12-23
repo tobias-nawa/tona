@@ -356,7 +356,7 @@ size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
         const ScopedKeep keep_guard(keep_);
         keep_ = stash_[src.stash].used = ++clock_;  // mark: stash_current moves and deletes entries
         stash_[src.stash].hits++;
-        stash_current();
+        keep_current();
         const auto it = std::find_if(stash_.begin(), stash_.end(), [&](const Stashed& s) { return s.used == keep_; });
         if (it == stash_.end()) {
             keep_ = 0;
@@ -379,7 +379,7 @@ size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
         info.swap_ms = ms_since(ts);
         return backend_.tokens().size();
     }
-    stash_current();
+    keep_current();
     trim_stash();
     info.swap_ms = ms_since(ts);
     info.slot = -1;
