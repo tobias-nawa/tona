@@ -30,6 +30,11 @@ under `research/`, the code of the engine, and measured speeds.
 
 ## [Unreleased]
 
+## [1.0.0-rc.9] - 2026-12-23
+
+Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It contains everything listed under
+1.0.0-rc.8 (which was not signed) and earlier, plus these changes:
+
 ### Added
 
 - Project memory (off by default): `tona memory on` keeps your lasting rules and decisions of a project and brings them into new chats of that project; `tona memory` lists, adds, deletes and switches it, and `[tona:no-memory]` starts a clean helper chat.
@@ -44,16 +49,25 @@ under `research/`, the code of the engine, and measured speeds.
 - Audio and video: WebM with Opus or AAC, AIFF, CAF and ALAC in M4A are read on every platform; the app decodes AAC in
   the browser when the engine cannot.
 - The model status tells missing, unproven and unknown points apart, per platform.
+- DECIDE AT THE FREEZE: Inkling keeps its cache in 4 bit; context on the 16 GB card: <measured context>.
+- DECIDE AT THE FREEZE: Chats are kept on the SSD on Macs with 32 GB, so a long chat stays warm after other chats
+  pushed it out of memory.
 
 ### Changed
 
+- Inkling 2 Mini keeps room for its answer: when you set a `max_tokens` limit and thinking is off, Inkling still starts
+  thinking on its own, and thinking now ends in time for the answer. In a test of 122 questions, 8 replies ended
+  without an answer before and none now. `TONA_THINK_RESERVE=0` switches it off.
+- DECIDE AT THE FREEZE: Ministral 3 <what changes>.
 - Setup plans the context from the memory the engine really has: the free graphics memory less the engine's own
   reserve, and for models that keep their cache in main memory the RAM above the pinned experts. It writes no graphics
   memory limit any more; set one with `tona config set vram_gb <GB>` and remove it with `tona config set vram_gb auto`.
   An older limit that only equalled the card size less 1 GB is dropped once, and setup says so.
 - A model that does not fit a card is refused with the memory it needs; models with 8K to 32K of context stay in the
   list with a note.
-- Inkling 2 Mini and Ministral 3 keep their cache in 8 bit, so the same card holds a longer context. On NVIDIA cards
+- Inkling 2 Mini and Ministral 3 keep their cache in 8 bit, so the same card holds a longer context. Their answers
+  differ slightly from before, because the cache holds fewer digits; `TONA_INKLING_KV=f16` and
+  `TONA_MINISTRAL_KV=f16` bring the old cache back. On NVIDIA cards
   Ornith, the Coder and Bolt place the cache in main memory like on AMD cards.
 - A busy engine is no longer reported as stopped in the app, `tona update`, `tona ocr` and `tona transcribe`; the app
   says "Busy".
@@ -66,6 +80,14 @@ under `research/`, the code of the engine, and measured speeds.
 - Ministral thinking blocks come back as reasoning, not as answer text; a tool call written inside a thinking block is
   recognized.
 - The app no longer converts audio with ffmpeg on Linux and confines `heif-convert`.
+- Macs: Qwen4 with a long prompt no longer fails when macOS cancels a command buffer; the first token after a prompt
+  of 68K tokens comes after about 192 s instead of 335 s.
+- Macs keep the K and V cache in FP16 by default; chats stored by older versions are computed again.
+- A request you cancel during a long prompt stops the prefill at once, on every platform, without an error in the log.
+- Project memory works on Windows: the word lists were read as empty text with the Microsoft compiler.
+- AAC audio gives the same samples with every build of the decoder library: its limiter, loudness normalization and
+  dynamic range control are off. The error message names `libfdk-aac2` and `libfdk-aac2t64` for Debian and Ubuntu.
+- Windows: WebM audio, the text warm-up and the process tests build with the Microsoft compiler.
 - Windows with a Radeon card: prefill reads the experts' embedding rows with 64 requests in flight, and the
   second-generation f16 GEMM no longer spills registers on gfx11.
 
