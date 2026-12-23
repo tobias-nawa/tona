@@ -155,9 +155,23 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
 // read as the engine reads it, so the loss and the positions agree)
 static void hip_engine_terms(const Settings& s, tona::inkling::VramBudget& b) {
     const backend::ShippedExpertProfile& shipped = backend::inkling_mini_profile();
+    const InklingFiles& f = kInklingFiles;
     b.runtime_bytes = inkling::kHipRuntimeBytes;
     b.auto_ctx = s.ctx_auto;
     b.cold_share = backend::default_pick_order(shipped.key, shipped, [](const std::string&) {}).cold_share;
+    // the price of an expert in host RAM: the card's memory rate and its link (the engine measures both at its start;
+    // the setup takes the card's table row and the link it reports, the reference card's when unknown)
+    inkling::HostReadShape shape;
+    shape.n_layer = f.n_layer, shape.loop_start = f.loop_start, shape.loop_end = f.loop_end;
+    shape.loop_count = f.loop_count, shape.n_expert = f.n_expert, shape.n_used = static_cast<int>(f.shape.n_used);
+    shape.dense_bytes = f.dense_bytes;
+    shape.layer_expert_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
+    const double device = (s.gpu_gbs > 0 ? s.gpu_gbs : inkling::kHipReferenceDeviceGbs) * 1e9;
+    const double link =
+        (s.host_link_gbs > 0 ? s.host_link_gbs * 1e9
+                             : pcie_bytes_per_s(inkling::kHipReferenceLinkGen, inkling::kHipReferenceLinkWidth)) *
+        inkling::kHipCopyLinkShare;
+    b.decode_loss = inkling::make_decode_loss(std::move(shape), device, link, b.cold_share);
 }
 
 // The CUDA engine's context: with `cuda_pass` 0 the pass it chooses (ik_choose_pass, models/inkling/pass_choice.h): the

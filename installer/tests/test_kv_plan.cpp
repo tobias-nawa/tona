@@ -218,11 +218,12 @@ void test_inkling_default_format_per_platform() {
         double card_gib;
         int64_t int4_full_request, int8_full_request, planned_int4;
     };
-    // "auto" (the setup's default): the engine takes the context at which every expert fits plus what the loss rule of
-    // 2.9 % pays for, counted on the router's picks (vram_plan.h plan_default_context)
-    const Want want[] = {{8, 106257, 89557, 262144},
-                         {12, 137817, 107119, 262144},
-                         {16, 262144, 226886, 262144},
+    // "auto" (the setup's default): the engine takes the context at which every expert fits plus what the loss of 2.9 %
+    // pays for, priced per layer and visit on the card's memory and link (vram_plan.h plan_exact_context); a card that
+    // loses more than that at the smallest offered context keeps that context
+    const Want want[] = {{8, 65536, 65536, 262144},
+                         {12, 65536, 65536, 262144},
+                         {16, 262144, 209474, 262144},
                          {24, 262144, 262144, 262144},
                          {32, 262144, 262144, 262144}};
     for (const Want& w : want) {

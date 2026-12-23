@@ -66,6 +66,8 @@ void test_cuda_work_bytes_against_the_card() {
 
 }  // namespace
 
+tona::inkling::HostReadShape inkling_read_shape();
+
 // The setup counts the whole runtime figure in the card it plans with; the engine measures the card after its probe (so
 // the probe's part is gone from the free memory) and counts the late part itself. Both ways plan the same positions on
 // 8, 12, 16 and 24 GB cards, with the share of picks of the profile that ships with the model.
@@ -85,6 +87,7 @@ void test_runtime_split_between_setup_and_engine() {
         b.loop_start = f.loop_start, b.loop_end = f.loop_end, b.fixed_buffers = 1 << 30;
         b.bytes_per_pos = b.cap_bytes_per_pos = 10240, b.wanted_ctx = 262144, b.free_host_ram = 64ll << 30;
         b.auto_ctx = true, b.cold_share = cold;
+        b.decode_loss = tona::inkling::make_decode_loss(inkling_read_shape(), 315e9, 55.7e9, cold);
         const int64_t card = static_cast<int64_t>(card_gib * (1 << 30));
         tona::inkling::VramBudget setup = b, engine = b;
         setup.free_vram = card, setup.runtime_bytes = tona::inkling::kHipRuntimeBytes;
@@ -111,11 +114,9 @@ void test_lasting_choices_ignore_what_is_free() {
     }
 }
 
-tona::inkling::HostReadShape inkling_read_shape();
-
 // The exact rule of "auto" (vram_plan.h plan_exact_context): the loss recomputed from the final allocation stays within
-// the limit beyond the placement at the base context, for cards of 8, 12 and 16 GB, with a table where a double count
-// of the cold share would show (the coldest expert takes no picks at all) and without one.
+// the limit (2.9 % against all experts resident, or the loss at the base context), for cards of 8, 12 and 16 GB, with a
+// table where a double count of the cold share would show (the coldest expert takes no picks at all) and without one.
 void test_auto_context_keeps_the_loss_within_the_limit() {
     const in::InklingFiles& f = in::kInklingFiles;
     const tona::inkling::HostReadShape shape = inkling_read_shape();
@@ -141,8 +142,7 @@ void test_auto_context_keeps_the_loss_within_the_limit() {
             tona::inkling::VramBudget at_base = b;
             at_base.auto_ctx = false, at_base.wanted_ctx = base;
             const double base_loss = b.decode_loss(tona::inkling::plan_vram(at_base).vram_experts);
-            EXPECT(1.0 - b.decode_loss(p.vram_experts) >=
-                   (1.0 - base_loss) * (1.0 - tona::inkling::kContextLossShare) - 1e-9);
+            EXPECT(b.decode_loss(p.vram_experts) <= std::max(base_loss, tona::inkling::kContextLossShare) + 1e-9);
             EXPECT(p.max_ctx >= base);
         }
     }
