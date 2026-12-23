@@ -97,8 +97,11 @@ AudioResult<std::vector<float>> decode_in_helper(const std::vector<std::string_v
         unit.assign(units[next++]);
         return true;
     };
-    const auto out =
-        isolate::run(job, [&](const int16_t* p, int f, int c, int rate) { return col.add(p, f, c, rate); });
+    size_t input_bytes = asc.size();
+    for (const std::string_view u : units) input_bytes += u.size();
+    const auto out = isolate::run(
+        job, [&](const int16_t* p, int f, int c, int rate) { return col.add(p, f, c, rate); },
+        isolate::limits_for(input_bytes));
     switch (out) {
         case isolate::Outcome::LibraryMissing:
             return fail(aac_unsupported_error());
@@ -162,7 +165,7 @@ bool aac_system_available(const AacLoadOptions& opts) {
     job.args = helper_args(opts, true);
     job.asc = std::string("\x12\x10", 2);
     job.next_unit = [](std::string&) { return false; };
-    const auto out = isolate::run(job, [](const int16_t*, int, int, int) { return true; });
+    const auto out = isolate::run(job, [](const int16_t*, int, int, int) { return true; }, isolate::limits_for(0));
     return out == isolate::Outcome::Ok;  // anything else, including a helper that died, is not available
 }
 

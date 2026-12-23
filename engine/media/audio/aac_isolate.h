@@ -7,6 +7,8 @@
 // helper at a wall-clock limit. Where the helper cannot be started the call fails closed.
 #pragma once
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -31,6 +33,18 @@ struct Job {
 struct Limits {
     int wall_ms = 300000;
 };
+
+// The wall-clock budget from the input size: the time the helper needs to start plus the time to decode `input_bytes`
+// at the slowest rate still accepted. Measured on Windows 11 with the Media Foundation helper: 4.9 MB of AAC-LC
+// (557 s of audio) decoded in 1.0 s, about 4.8 MB/s including the start. The floor is 1/20 of that, so a slow or busy
+// machine is not cut off, while a helper that has stopped is ended in minutes at most, not after a fixed five.
+inline constexpr size_t kMinDecodeBytesPerSecond = 240 * 1024;
+inline constexpr int kHelperStartupMs = 10000;
+
+inline Limits limits_for(size_t input_bytes) {
+    const size_t decode_ms = input_bytes * 1000 / kMinDecodeBytesPerSecond;
+    return Limits{static_cast<int>(std::min<size_t>(kHelperStartupMs + decode_ms, 24ULL * 3600 * 1000))};
+}
 
 // The helper program that belongs to this process: `tona` in the folder of the running executable. Empty when the
 // folder cannot be determined.
