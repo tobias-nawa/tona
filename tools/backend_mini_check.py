@@ -22,6 +22,7 @@ Rule per backend (the same on every model; `TONA_DETERMINISTIC=1` is set):
 """
 
 import argparse
+import dataclasses
 import os
 import re
 import subprocess
@@ -53,6 +54,17 @@ CALIBRATION_PROMPTS = (
     "Explain in three sentences why the sky is blue.",
     "Translate to German: The quick brown fox jumps over the lazy dog.",
     "def fib(n):",
+)
+# The mini Inkling cannot carry a logits bound through the int8 activation rounding of the fast decode path: the
+# rounding alone moves its logits by 0.3 to 0.4 relative on the same experts (research/measurements). Its HIP check runs
+# the decode path without int8 inputs (TONA_INKLING_FAST=0), with the oracle running the experts the GPU picked
+# (test_gpu_inkling_forward, TONA_TAP_FAST=1): a router near-tie that flips is fine only below twice the key shift of
+# the rounding, a flip at a larger margin fails, and the logits stay within NOISE_FACTOR times the recorded residual.
+INKLING_FORCED_ENV = {"TONA_INKLING_FAST": "0", "TONA_TAP_FAST": "1", "TONA_DETERMINISTIC": "1"}
+INKLING_RESIDUAL: dict[str, float] = {}  # backend -> largest relative logits residual over CALIBRATION_PROMPTS
+INKLING_TOKENS = 24
+FORCED = re.compile(
+    r"^fast path: (\d+) visits, (\d+) flips, (\d+) at a margin .*worst logits relative ([0-9.e+-]+);", re.M
 )
 PROMPT = mini_token_check.PROMPTS[0]
 STEPS = 192  # 25 prompt tokens plus 192 steps pass the 152 keys that the sparse layers of Bienenelfe always read
@@ -114,15 +126,28 @@ def limits_for(exe: str, backend: str, model_id: str, model: str, steps: int):
     return extra, NOISE_FACTOR * rel, absolute  # tona-check applies the factor 2 of the flip arithmetic itself
 
 
-def run_one(exe: str, backend: str, model: str, steps: int, prefill: bool, limits=None):
+@dataclasses.dataclass
+class RunSpec:
+    exe: str
+    backend: str
+    model: str
+    steps: int
+    prefill: bool
+    limits: tuple | None = None  # (env, relative bound, flip margin) of limits_for
+    ref_steps: int | None = None  # steps compared with the CPU oracle (None: all)
+
+
+def run_one(spec: RunSpec):
     """(status, text, relative bound or None)"""
-    cmd = [exe, model, PROMPT, "--backend", backend, "-n", str(steps), "--widths", str(WIDTHS_SEED)]
-    if prefill:
+    cmd = [spec.exe, spec.model, PROMPT, "--backend", spec.backend, "-n", str(spec.steps), "--widths", str(WIDTHS_SEED)]
+    if spec.prefill:
         cmd += ["--prefill", str(PREFILL_SEED)]
+    if spec.ref_steps is not None:
+        cmd += ["--ref", str(spec.ref_steps)]
     env = dict(os.environ, TONA_DETERMINISTIC="1", TONA_SEQS="2")
     bound = None
-    if limits:
-        extra, bound, absolute = limits
+    if spec.limits:
+        extra, bound, absolute = spec.limits
         env.update(extra)
         cmd += ["--flip-margin", repr(absolute)]
     r = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
@@ -159,6 +184,43 @@ def calibrate(exe: str, backend: str, model_id: str, model: str, steps: int) -> 
         print(f"{model_id}: {prompt[:40]!r}: relative {rels[-1]:.3e}, absolute {abss[-1]:.3e}")
     print(f'RESIDUAL[("{backend}", "{model_id}")] = ({max(rels):.3e}, {max(abss):.3e})')
     return 0
+
+
+def inkling_forced(build: str, model: str, prompts: tuple[str, ...]) -> list[tuple[str, int, int, float]]:
+    """(prompt, flips, flips at a large margin, worst relative logits) per prompt; empty without the program."""
+    exe = os.path.join(build, "test_gpu_inkling_forward")
+    if not os.path.exists(exe):
+        return []
+    found = []
+    for prompt in prompts:
+        env = dict(os.environ, TONA_TAP_PROMPT=prompt, **INKLING_FORCED_ENV)
+        r = subprocess.run([exe, model, str(INKLING_TOKENS)], capture_output=True, text=True, env=env, check=False)
+        m = FORCED.search(r.stdout + r.stderr)
+        if not m:
+            raise RuntimeError("test_gpu_inkling_forward gave no result: " + (r.stdout + r.stderr).strip()[-300:])
+        found.append((prompt, int(m[2]), int(m[3]), float(m[4])))
+    return found
+
+
+def check_inkling(a: argparse.Namespace, model: str) -> int:
+    """The forced-routing check of the mini Inkling on HIP; 1 on a failure. With --calibrate it prints the residual."""
+    runs = inkling_forced(a.build, model, CALIBRATION_PROMPTS if a.calibrate else (PROMPT,))
+    if not runs:
+        print("inkling: test_gpu_inkling_forward is not built, forced-routing check skipped")
+        return 0
+    worst = max(r[3] for r in runs)
+    if a.calibrate:
+        print(f'INKLING_RESIDUAL["{a.backend}"] = {worst:.3e}')
+        return 0
+    bound = NOISE_FACTOR * INKLING_RESIDUAL[a.backend] if a.backend in INKLING_RESIDUAL else None
+    problems = [f"{r[2]} flips at a large margin" for r in runs if r[2]]
+    if bound is not None and worst > bound:
+        problems.append(f"logits relative {worst:.2e} > {bound:.2e}")
+    verdict_text = "FAILED " + "; ".join(problems) if problems else "ok"
+    print(
+        f"inkling (forced routing, no int8 inputs): {verdict_text} | flips {sum(r[1] for r in runs)}, worst {worst:.2e}"
+    )
+    return int(bool(problems))
 
 
 def report(model_id: str, a: argparse.Namespace, status: str, text: str, bound: float | None = None) -> int:
@@ -202,9 +264,13 @@ def main() -> int:
             bad += calibrate(exe, a.backend, model_id, model, a.steps)
             continue
         limits = limits_for(exe, a.backend, model_id, model, a.steps)
-        status, text, bound = run_one(exe, a.backend, model, a.steps, not a.no_prefill, limits)
+        forced = a.backend == "hip" and model_id == "inkling"  # compared by check_inkling, not against the exact oracle
+        spec = RunSpec(exe, a.backend, model, a.steps, not a.no_prefill, limits, 0 if forced else None)
+        status, text, bound = run_one(spec)
         compared += status != "unsupported"
         bad += report(model_id, a, status, text, bound)
+    if a.backend == "hip" and "inkling" in ids:
+        bad += check_inkling(a, mini_token_check.build_model("inkling", a.models, reuse=True))
     return int(bool(bad)) if a.calibrate else conclude(a.backend, bad, compared, len(ids))
 
 
