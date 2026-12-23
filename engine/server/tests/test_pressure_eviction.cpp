@@ -221,6 +221,15 @@ void test_unload_only_when_it_frees_enough() {
     mac.unified_heap_bytes = 20ull << 30;
     EXPECT(mac.host_bytes_freed_by_unload() == (20ull << 30));
     EXPECT(critical_idle_unloads(mac));
+    // A Mac with an expert arena: 6 GB of buffers and 18 GB of arena are heap, 30 GB of file windows are not
+    tona::backend::Info arena{"mock-pressure"};
+    arena.vram_bytes = 54ull << 30;
+    arena.unified_heap_bytes = (6ull + 18ull) << 30;
+    EXPECT(arena.host_bytes_freed_by_unload() == (24ull << 30));
+    EXPECT(critical_idle_unloads(arena));
+    // The same Mac counting only the buffers frees too little to cover 1 GB, as the first version did
+    arena.unified_heap_bytes = 512ull << 20;
+    EXPECT(!critical_idle_unloads(arena));
 }
 
 }  // namespace

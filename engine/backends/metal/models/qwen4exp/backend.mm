@@ -122,7 +122,7 @@ public:
         if (Arena* a = w_.arena()) a->load(dev_, w_.mapped_bytes(), w_.mapped_bytes() + dev_.allocated());
         info_.name = device_name(dev_.dev());
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated();
-        info_.unified_heap_bytes = dev_.allocated();
+        info_.unified_heap_bytes = dev_.allocated() + w_.arena_bytes();  // the arena is heap, the mapped files are not
         kv_pool_.init(run_.seqs(), backend::priority());
         sync_kv_pool();
         info_.kv_bytes = run_.seqs() * (3 * run_.layout().recurrent) + kv_pool_.vram_kv_bytes();
