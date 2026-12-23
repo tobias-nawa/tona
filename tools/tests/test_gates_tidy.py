@@ -367,6 +367,18 @@ def test_system_mode_leaves_out_what_the_host_database_lacks(repo, capsys):
     assert "1 source(s) not in work/build/engine" in capsys.readouterr().err
 
 
+def test_a_new_source_the_database_does_not_list_asks_to_run_cmake_again(repo, capsys):
+    write(repo, "engine/a.cpp")
+    write(repo, "engine/new_test.cpp")
+    write_database(repo, ["engine/a.cpp"])
+    with pytest.raises(SystemExit):
+        tidy.check_database("work/build/engine", ["engine/new_test.cpp"])
+    assert "run cmake again" in capsys.readouterr().err
+    with pytest.raises(SystemExit):  # system mode leaves out only the GPU backends' sources, not a stale database
+        tidy.host_only("work/build/engine", ["engine/a.cpp", "engine/new_test.cpp"])
+    assert "run cmake again" in capsys.readouterr().err
+
+
 def test_check_tidy_result_fails_closed_on_signal_kill_and_error_without_diagnostics(capsys):
     with pytest.raises(SystemExit) as sig_stop:
         tidy.check_tidy_result(-9, "partial output\n")

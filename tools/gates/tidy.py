@@ -259,7 +259,7 @@ def check_database(db: str, sources: list[str]) -> None:
     for s in sources:
         # Exact path: a database from another checkout (a worktree shares work/) would lint nothing and pass.
         if str(repo_root() / s) not in known:
-            die(f"tidy: {s} is not in {path}; configure again (cmake -S ... -B {db})")
+            die(f"tidy: {s} is not in {path}: run cmake again (cmake -S ... -B {db}) so the database lists new files")
 
 
 def tidy_header(tc: Toolchain, db: str, header: str, header_filter: str) -> tuple[int, str]:
@@ -382,6 +382,11 @@ def host_only(db: str, files: list[str]) -> list[str]:
     known = database_files(db)
     root = repo_root()
     kept = [f for f in files if is_header(f) or str(root / f) in known]
+    # Only the GPU backends' sources may be missing (their toolchain builds them); any other source the database lacks
+    # means it is older than the file, and linting nothing must not pass
+    check_database(
+        db, [f for f in files if not is_header(f) and f not in kept and not f.startswith("engine/backends/")]
+    )
     skipped = len(files) - len(kept)
     if skipped:
         print(
