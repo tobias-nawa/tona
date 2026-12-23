@@ -141,7 +141,15 @@ void Forward::moe(const DevLayer& L, uint32_t slot) {
     const int n = (int)h_.n_used;
     mm(L.router, y_, router_);
     prof_->mark("mv_router");
-    route({router_, L.router_bias, idx_dev_, w_dev_, (int)h_.n_expert, n, T_, kRouterEps, h_.expert_scale}, st_);
+    route({router_, L.router_bias, idx_dev_, w_dev_, (int)h_.n_expert, n, T_, kRouterEps, h_.expert_scale,
+           picks_.row((int)slot)},
+          st_);
+    if (expert_tap_) {
+        HIPCHECK(hipStreamSynchronize(st_));
+        std::vector<int32_t> idx(T_ * n);
+        HIPCHECK(hipMemcpy(idx.data(), idx_dev_, idx.size() * sizeof(int32_t), hipMemcpyDeviceToHost));
+        expert_tap_(idx.data() + (size_t)(T_ - 1) * n, n);
+    }
     if (tap_) {
         std::vector<int32_t> idx(T_ * n);
         HIPCHECK(hipMemcpy(idx.data(), idx_dev_, idx.size() * sizeof(int32_t), hipMemcpyDeviceToHost));

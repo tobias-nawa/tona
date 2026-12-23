@@ -108,15 +108,17 @@ void test_limits() {
 // The Inkling row on Metal is 4 bit by default (models/inkling/kv_platform.h, 10,240 bytes per position over 8 global
 // visits; int8 18,432). The setup still writes 32K on a Mac (TONA_CTX_AUTO=0), so the default changes only the room:
 // what the engine would give for the full native request, pinned per Mac class with the drafter of the recommended
-// setup (DSpark): 4 bit lifts a 16 GB Mac from 115,994 to 208,790 positions; from 24 GB on both reach the native
-// 262,144. TONA_INKLING_KV=int8 stays possible: the same call with its row gives the int8 context. Calculated by the
-// planner; the measured run is in research/measurements/2026-12-23-mac-inkling-kv-int4.md.
+// setup (DSpark). The weights, buffers and cache share one pool, the smaller of the GPU working set and the RAM limit
+// (the machine less the engine's reserve): a 16 GB Mac has 13 GB of it, the weights and buffers need 13.3 GB with the
+// drafter, so the engine does not start there (0; the offer data starts at 32 GB). From 24 GB on both rows reach the
+// native 262,144. TONA_INKLING_KV=int8 stays possible: the same call with its row gives the int8 context. Calculated by
+// the planner; the measured run is in research/measurements/2026-12-23-mac-inkling-kv-int4.md.
 void test_inkling_4bit_context() {
     struct Want {
         double gib;
         int64_t int4, int8;
     };
-    const Want want[] = {{16, 208790, 115994}, {24, 262144, 262144}, {32, 262144, 262144}, {64, 262144, 262144}};
+    const Want want[] = {{16, 0, 0}, {24, 262144, 262144}, {32, 262144, 262144}, {64, 262144, 262144}};
     for (const Want& w : want) {
         const in::Hardware h = mac(w.gib);
         in::Settings s = in::metal_apple_module().recommend(h);
@@ -170,13 +172,13 @@ void test_auto_context() {
         }
     }
     // on a 64 GB Mac the small models get past the floor, on 16 GB nothing does
-    const in::Hardware big = mac(64), small = mac(16);
+    const in::Hardware big = mac(64), tiny = mac(16);
     in::Settings s = in::find_module(big)->recommend(big);
     s.model = "ornith-1.5-35b-a3b";
     EXPECT(in::find_module(big)->auto_context(s) > in::kContextFloor);
-    in::Settings t = in::find_module(small)->recommend(small);
+    in::Settings t = in::find_module(tiny)->recommend(tiny);
     t.model = "ornith-1.5-35b-a3b";
-    EXPECT(in::find_module(small)->auto_context(t) == in::kContextFloor);
+    EXPECT(in::find_module(tiny)->auto_context(t) == in::kContextFloor);
     // resolve_context applies it: "auto" set on the Mac is kept and the context follows the plan
     in::Settings r = s;
     r.ctx_auto = true;

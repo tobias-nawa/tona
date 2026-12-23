@@ -20,41 +20,6 @@
 
 namespace tona::gpu {
 
-VramSysfs vram_info_sysfs() {
-#ifdef _WIN32
-    size_t free_b = 0, total_b = 0;
-    HIPCHECK(hipMemGetInfo(&free_b, &total_b));
-    const int64_t total = static_cast<int64_t>(total_b);
-    const int64_t free_v = static_cast<int64_t>(free_b);
-    return {total, std::max<int64_t>(0, total - free_v), free_v};
-#else
-    auto read_file = [](const std::filesystem::path& path) -> int64_t {
-        std::ifstream in(path);
-        long long v = -1;
-        if (!(in >> v)) v = -1;
-        return v;
-    };
-    int dev = 0;
-    char pci_buf[64] = {};
-    if (hipGetDevice(&dev) == hipSuccess && hipDeviceGetPCIBusId(pci_buf, sizeof(pci_buf), dev) == hipSuccess) {
-        if (const auto card = find_drm_card_by_pci(pci_buf)) {
-            const int64_t total = read_file(*card / "device" / "mem_info_vram_total");
-            const int64_t used = read_file(*card / "device" / "mem_info_vram_used");
-            if (total > 0 && used >= 0) return {total, used, std::max<int64_t>(0, total - used)};
-        }
-    }
-    for (int card = 0; card < 8; card++) {
-        const std::filesystem::path base = std::format("/sys/class/drm/card{}/device", card);
-        const int64_t total = read_file(base / "mem_info_vram_total");
-        const int64_t used = read_file(base / "mem_info_vram_used");
-        if (total > (4LL << 30) && used >= 0) return {total, used, std::max<int64_t>(0, total - used)};
-    }
-    throw std::runtime_error("gpu::Mega: cannot read the VRAM usage from sysfs");
-#endif
-}
-
-int64_t vram_free_sysfs() { return vram_info_sysfs().free; }
-
 KvSplit plan_kv_split(size_t n_main, size_t n_mtp, int64_t max_ctx, int64_t row, size_t tona_vram,
                       size_t min_slot_bytes) {
     const VramSysfs vm = vram_info_sysfs();

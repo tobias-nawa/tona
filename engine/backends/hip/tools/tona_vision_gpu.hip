@@ -59,20 +59,20 @@ int main(int argc, char** argv) {
                 b.max_tokens = int(std::strtol(argv[i], nullptr, 10));
         }
         const Plan plan = plan_image(img.w, img.h, tower.dims(), b);
-        const Image small = resize_bicubic(img, plan.px_w, plan.px_h);
+        const Image tiny = resize_bicubic(img, plan.px_w, plan.px_h);
         auto t0 = std::chrono::steady_clock::now();
         HipEncoder enc(tower, stream ? TowerPlacement::Streamed : TowerPlacement::Resident);
         printf("load %.2f s, resident %.0f MB\n", seconds_since(t0), double(enc.resident_bytes()) / 1e6);
-        enc.encode(small, plan);  // warm-up (kernels, allocator)
+        enc.encode(tiny, plan);  // warm-up (kernels, allocator)
         std::vector<float> gpu;
         for (int run = 0; run < 3; run++) {
             t0 = std::chrono::steady_clock::now();
-            gpu = enc.encode(small, plan);
+            gpu = enc.encode(tiny, plan);
             printf("image %dx%d -> %dx%d, %d tokens, gpu encode %.3f s\n", img.w, img.h, plan.px_w, plan.px_h,
                    plan.tokens(), seconds_since(t0));
         }
         t0 = std::chrono::steady_clock::now();
-        const std::vector<float> ref = encode_ref(tower, small, plan);
+        const std::vector<float> ref = encode_ref(tower, tiny, plan);
         printf("cpu reference %.1f s\n", seconds_since(t0));
         report(gpu, ref, tower.dims().proj_dim);
     } catch (const std::exception& e) {

@@ -153,7 +153,8 @@ offer::Level level_of(const std::string& model, const std::string& language) {
 // The recommended model of the audio table among those that fit; the first fitting one when none is
 std::string recommended_transcription(const Selection& sel, const std::vector<std::string>& fitting,
                                       const HwBudget& budget) {
-    for (const RankedModel& m : rank_task("transcription", sel.knowledge_languages, budget, offer::model_cards()).rows)
+    const auto ranked = rank_task("transcription", sel.knowledge_languages, budget, offer::model_cards());
+    for (const RankedModel& m : ranked.rows)
         if (m.recommended && contains(fitting, m.card->id)) return m.card->id;
     return fitting.front();
 }

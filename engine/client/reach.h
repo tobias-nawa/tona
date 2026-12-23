@@ -31,9 +31,9 @@ namespace tona::client {
 // How long a server that accepts connections and does not answer is waited for, by purpose. A command people run to
 // look (tona status) does not make them wait; a launcher that needs the server waits for it, because starting a second
 // one beside a busy one would fill the graphics memory.
-constexpr int kStatusBusyWaitS = 10;
-constexpr int kLauncherBusyWaitS = 30;
 constexpr int kBusyWindowS = 5;  // one request of such a wait
+constexpr int kStatusBusyWaitS = 2 * kBusyWindowS;
+constexpr int kLauncherBusyWaitS = 6 * kBusyWindowS;
 
 // Connect limit for the local server: a refusal arrives at once, so a connect that is still pending after this is a
 // listener with a full accept queue. Windows retries the SYN to a closed loopback port and reports the refusal only
@@ -142,7 +142,14 @@ inline Reach reach_of(const httplib::Result& res) {
 // reach_of() for a request to the local server on `port`: a refusal with a listener on the port is a busy server
 inline Reach reach_of(const httplib::Result& res, int port) {
     const Reach r = reach_of(res);
-    return r == Reach::Absent && port > 0 && local_listener_exists(port) ? Reach::Silent : r;
+#ifdef __APPLE__
+    // macOS also resets the connection to a full accept queue after the connect; the client then fails writing the
+    // request (measured on macOS 27: 5 of 12 test runs with 4 in parallel)
+    const bool refused = r == Reach::Absent || (!res && res.error() == httplib::Error::Write);
+#else
+    const bool refused = r == Reach::Absent;
+#endif
+    return refused && port > 0 && local_listener_exists(port) ? Reach::Silent : r;
 }
 
 // The error line of a request that got no answer. Only a refused connection says to start the server; one that was

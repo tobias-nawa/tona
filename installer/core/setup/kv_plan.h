@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "core/plan.h"
+#include "models/context_floors.h"
+#include "models/inkling/vram_constants.h"
 
 namespace tona::install {
 
@@ -30,7 +32,8 @@ int plan_kv_context(const std::string& backend, const Settings& s);
 // leave.
 //
 // `row_bytes` replaces the cache row of the table when it is not 0 (a format that the engine does not ship yet)
-int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes = 0);
+int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes = 0,
+                      int cuda_pass = inkling::kCudaDefaultPass);
 
 // The context per agent the engine will give for s.ctx on the card (what the setup shows as "about 93K"); s.ctx where
 // the card does not limit it
@@ -38,18 +41,29 @@ int kv_expected_ctx(const std::string& backend, const Settings& s);
 
 // Smallest context per agent that a further agent may get: a coding agent's instructions and tools take a large part
 // of less
-inline constexpr int kAgentContextMin = 65536;
+inline constexpr int kAgentContextMin = static_cast<int>(kAgentContextMinTokens);
 
-// Graphics memory the engine keeps for the desktop at its start (core/memory/vram_reserve.h); the plans count the
-// card's free memory less this
-double engine_reserve_gb();
+// Graphics memory the engine keeps for the desktop at its start: the function the engine calls
+// (startup_vram_reserve_bytes, core/memory/vram_reserve.h) with the card's total memory and the free memory measured
+// now, so the larger of its floor and the programs' use plus the margin, capped. The plans count the card's free
+// memory less this. Without a total (a Mac, unknown card) it is the floor.
+double engine_reserve_gb(const Settings& s);
+
+// RAM limit the setup writes for a machine with `total_gb` GB of RAM: what the engine's own rule leaves
+// (effective_ram_reserve_gb: its policy reserve, at most a fifth of the RAM, at least 2 GB), at least 8 GB
+double engine_ram_limit_gb(double total_gb);
+
+// One plain sentence when the programs open now hold at least twice the engine's floor of graphics memory; empty
+// otherwise. Closing them gives more context.
+std::string desktop_use_note(const Settings& s);
 
 // Below this context per agent the engine keeps too little for a conversation, or does not start: the model is not
 // offered on the card. Between it and kContextFloor the model stays, for chat and documents.
 inline constexpr int kContextUseful = 8192;
 
 // The context per agent one agent of `model` (with `drafter`) gets on a card of `card_gb` GiB with `ram_gb` GiB RAM as
-// the setup configures it (the card's memory less 1 GB, the RAM less 6 GB): the setup's choice of models asks it
+// the setup configures it (the card's memory less 1 GB, the RAM limit of engine_ram_limit_gb): the setup's choice of
+// models asks it
 int kv_card_context(const std::string& model, const std::string& drafter, double card_gb, double ram_gb);
 
 // RAM limit from which the setup asks for two agents. Below the RAM that keeps all experts pinned, the cache does not

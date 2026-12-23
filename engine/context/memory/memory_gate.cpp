@@ -303,7 +303,7 @@ JudgeMessage judge_message(std::string_view content) {
         if (!joined.empty()) joined += ' ';
         joined += raw;
     }
-    if (own.size() > 1 && joined.size() <= kJudgeContextBytes) out.context = std::move(joined);
+    if (own.size() > 1 && utf8_length(joined) <= kJudgeContextChars) out.context = std::move(joined);
     return out;
 }
 

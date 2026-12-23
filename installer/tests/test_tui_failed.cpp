@@ -29,8 +29,10 @@ void test_plan_per_kind() {
     for (K k : {K::Gated, K::DiskFull, K::NoPermission, K::Network, K::HashMismatch, K::Other})
         EXPECT(in::failed_plan(k, false).preselect == 0);
     // a retry that cannot work is not offered at all for a gated model; the way out is another selection
-    for (C c : in::failed_plan(K::Gated, true).choices) EXPECT(c != C::Resume && c != C::DownloadAgain);
-    for (C c : in::failed_plan(K::DiskFull, false).choices) EXPECT(c != C::Resume);
+    const auto gated = in::failed_plan(K::Gated, true);
+    for (C c : gated.choices) EXPECT(c != C::Resume && c != C::DownloadAgain);
+    const auto full = in::failed_plan(K::DiskFull, false);
+    for (C c : full.choices) EXPECT(c != C::Resume);
 }
 
 // The sentence about kept files is said only when bytes are on disk

@@ -241,8 +241,8 @@ void test_a_busy_card_writes_nothing_that_blocks_a_later_start() {
     in::Settings on_busy = first.st.settings, on_free = later.st.settings;
     on_busy.model = on_free.model = "inkling-2-mini-iq3_s", on_busy.seqs = on_free.seqs = 1;
     on_busy.drafter = on_free.drafter = "none";
-    const int64_t small = in::kv_engine_ctx("hip", on_busy, 262144), large = in::kv_engine_ctx("hip", on_free, 262144);
-    EXPECT(small > 0 && small < large);
+    const int64_t tiny = in::kv_engine_ctx("hip", on_busy, 262144), large = in::kv_engine_ctx("hip", on_free, 262144);
+    EXPECT(tiny < large);  // the engine's reserve is 9 GB and a half of the card at most: it may give nothing
 }
 
 // A Mac with 32 GB unified memory (GPU working set 78%)

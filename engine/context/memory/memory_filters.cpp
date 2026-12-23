@@ -61,11 +61,14 @@ bool hidden_code_point(uint32_t cp) {
 
 }  // namespace
 
-bool text_too_long(std::string_view text) {
-    if (text.size() > kMemoryMaxTextBytes) return true;
+size_t utf8_length(std::string_view text) {
     size_t chars = 0;
     for (const char c : text) chars += (static_cast<unsigned char>(c) & 0xC0) != 0x80;
-    return chars > kMemoryMaxTextChars;
+    return chars;
+}
+
+bool text_too_long(std::string_view text) {
+    return text.size() > kMemoryMaxTextBytes || utf8_length(text) > kMemoryMaxTextChars;
 }
 
 bool has_hidden_chars(std::string_view text) {

@@ -17,13 +17,28 @@ inline constexpr size_t kMemoryMaxTextBytes = 1600;  // 400 characters of any sc
 inline constexpr size_t kMemoryMaxEntries = 500;
 // Noted entries are cheap to make, so there are few: past this the oldest noted one goes.
 inline constexpr size_t kMemoryMaxNoted = 100;
-inline constexpr size_t kMemoryMaxFileBytes = size_t{256} * 1024;
+// The other fields of one entry as JSON (keys, id, kind, date, session hash, strength, status, ids), measured with
+// every field filled in test_memory_store, rounded up
+inline constexpr size_t kMemoryEntryOverheadBytes = 512;
+// Hashes of erased texts that a project keeps, and one hash as JSON (hex digits, quotes, comma)
+inline constexpr size_t kMemoryMaxErased = 1000;
+inline constexpr size_t kMemoryErasedJsonBytes = 80;
+inline constexpr size_t kMemoryFileHeaderBytes = 4096;  // name, path, salt, flags
+// The largest file a project can need: every entry at its longest, with the text it replaced (an edit keeps it), plus
+// the erased hashes. A file over this is not written.
+inline constexpr size_t kMemoryMaxFileBytes =
+    kMemoryMaxEntries * (2 * kMemoryMaxTextBytes + kMemoryEntryOverheadBytes) +
+    kMemoryMaxErased * kMemoryErasedJsonBytes + kMemoryFileHeaderBytes;
 inline constexpr size_t kMemoryMaxName = 120;
 inline constexpr size_t kMemoryMaxPath = 400;
 
 // True when the text is longer than the limit: counted in characters, so that Japanese or Russian text is not
 // refused earlier than Latin text, and never cut.
 bool text_too_long(std::string_view text);
+
+// Characters (code points) of UTF-8 text: the unit for limits, so that a script of three-byte characters gets the same
+// room as Latin text.
+size_t utf8_length(std::string_view text);
 
 // True when the text carries a character that is invisible or changes how text reads: zero-width and bidirectional
 // controls, Unicode tag characters, variation selectors other than the emoji ones, C0 and C1 controls except newline

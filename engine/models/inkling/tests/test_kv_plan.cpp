@@ -3,9 +3,11 @@
 // The context planner of Inkling 2 Mini (vram_plan.h) with the row of each KV format (kv_format.h): the same card
 // holds 1.78 times the positions with int8 rows, the experts in VRAM stay the same, and nothing exceeds the budget.
 // Cards of 8, 12, 16 and 24 GB, wanted context 262,144.
+#include <cmath>
 #include <cstdint>
 
 #include "models/inkling/kv_format.h"
+#include "models/inkling/vram_geometry.h"
 #include "models/inkling/vram_plan.h"
 #include "testing/test_support.h"
 
@@ -74,12 +76,103 @@ void test_16gb_issue() {
     EXPECT(plan_vram(bi).max_ctx == std::min<int64_t>(262144, i8_ctx) || plan_vram(bi).max_ctx > plan_vram(b).max_ctx);
 }
 
+// The drafter's cache grows with the context. A 12 GiB card plans fewer positions than asked for (about 156,000 of
+// 262,144 at the geometry of the IQ3_S file with int4 rows); charging the drafter's cache for the asked context instead
+// of the planned one takes about 0.43 GB from the experts
+void test_drafter_charged_per_planned_position() {
+    const int64_t gib = 1ll << 30, weights = 469395584, nkv = 8, key = 128, window = 1024, block = 8;
+    BufferShape shape{2304, 24, 8, 128, 1152, 64, 8, 4, 1024, 201024, 48, 8};
+    VramBudget b;
+    b.free_vram = 11 * gib + gib * 7 / 10, b.reserve = gib + 256 * (1ll << 20);
+    b.non_expert_weights = 963655680, b.expert_weights = 9523298304;
+    b.fixed_buffers = hip_fixed_buffer_bytes(shape, 1024);
+    b.bytes_per_pos = 10240;
+    b.wanted_ctx = 262144, b.n_expert = 128, b.free_host_ram = 40 * gib;
+    const int64_t drafter_fixed = dspark_fixed_bytes(weights, nkv, key, window, block);
+    const int64_t drafter_row = dspark_bytes_per_position(nkv, key);
+    EXPECT(drafter_row == 4096);
+    EXPECT(dspark_estimate_bytes(weights, nkv, key, window, block, 1000) == drafter_fixed + 1000 * drafter_row);
+
+    VramBudget asked = b;  // before: the cache of the asked context sits in the fixed bytes
+    asked.drafter_bytes = dspark_estimate_bytes(weights, nkv, key, window, block, b.wanted_ctx);
+    VramBudget planned = b;  // now: per position, next to the main rows
+    planned.drafter_bytes = drafter_fixed, planned.bytes_per_pos += drafter_row;
+    const VramPlan pa = plan_vram(asked), pp = plan_vram(planned);
+    EXPECT(pa.max_ctx < b.wanted_ctx && pp.max_ctx < b.wanted_ctx);  // the card cannot hold the asked context
+    EXPECT(pp.vram_expert_bytes > pa.vram_expert_bytes);
+    EXPECT(pp.vram_experts_per_layer >= pa.vram_experts_per_layer + 4);
+    // What the plan charges is what the backend allocates: fixed part, the rows and the drafter's cache of the planned
+    // context
+    const int64_t used = (int64_t)pp.vram_expert_bytes + b.non_expert_weights + b.fixed_buffers + drafter_fixed +
+                         pp.max_ctx * (10240 + drafter_row);
+    EXPECT(used <= b.free_vram - b.reserve);
+}
+
+// The context of "auto" over card sizes from 6 to 32 GB in 1 GB steps: never less when the card grows, never more than
+// asked, never below the smallest offered context when the dense weights fit, and a context set by hand wins.
+void test_default_context_over_cards() {
+    int64_t last = 0;
+    for (int gb = 6; gb <= 32; gb++) {
+        VramBudget b = budget(gb, KvFormat::Int4);
+        b.auto_ctx = true;
+        const int64_t d = plan_default_context(b);
+        EXPECT(d >= last);
+        EXPECT(d <= b.wanted_ctx);
+        last = d;
+        const VramPlan pa = plan_vram(b);
+        // the formula gives the context (the card may hold less after the dense weights), the experts take the rest
+        EXPECT(pa.max_ctx >= std::min(d, kSmallestOfferedCtx) && pa.max_ctx <= d);
+        EXPECT((int64_t)pa.vram_expert_bytes + pa.max_ctx * b.bytes_per_pos + b.non_expert_weights + b.fixed_buffers +
+                   b.drafter_bytes <=
+               b.free_vram - b.reserve);
+        // by hand the request wins as far as the cards allows, whatever the loss share says
+        VramBudget hand = b;
+        hand.auto_ctx = false;
+        hand.loss_share = 0.0;
+        EXPECT(plan_vram(hand).max_ctx == plan_vram(budget(gb, KvFormat::Int4)).max_ctx);
+        // a share of 0 loss keeps all experts resident as long as they fit beside the smallest context
+        VramBudget none = b;
+        none.loss_share = 0.0;
+        EXPECT(plan_default_context(none) <= d);
+    }
+    VramBudget big = budget(32, KvFormat::Int4);
+    big.auto_ctx = true;
+    EXPECT(plan_vram(big).max_ctx == big.wanted_ctx);
+    VramBudget small_wanted = budget(16, KvFormat::Int4);
+    small_wanted.auto_ctx = true;
+    small_wanted.wanted_ctx = 65536;
+    EXPECT(plan_vram(small_wanted).max_ctx <= 65536);
+}
+
+// Skewed picks (a small share of the picks on the coldest experts) give the automatic context more room
+void test_skewed_picks() {
+    VramBudget b = budget(12, KvFormat::Int4);
+    b.auto_ctx = true;
+    const int64_t uniform = plan_default_context(b);
+    b.cold_share.assign(129, 0.0);
+    for (int n = 1; n <= 128; n++) b.cold_share[(size_t)n] = std::pow((double)n / 128.0, 2.0);
+    EXPECT(plan_default_context(b) >= uniform);
+    // skewed picks keep the context monotone in the card, also where experts are missing already at the floor
+    int64_t last = 0;
+    for (double gb = 6.0; gb <= 32.0; gb += 0.5) {
+        VramBudget c = budget(gb, KvFormat::Int4);
+        c.auto_ctx = true;
+        c.cold_share = b.cold_share;
+        const int64_t ctx = plan_default_context(c);
+        EXPECT(ctx >= last);
+        last = ctx;
+    }
+}
+
 }  // namespace
 
 int main() {
     return tona::test::guard("kv_plan", [] {
         test_cards();
         test_16gb_issue();
+        test_drafter_charged_per_planned_position();
+        test_default_context_over_cards();
+        test_skewed_picks();
         return tona::test::finish("kv_plan");
     });
 }

@@ -10,18 +10,24 @@
 #include <vector>
 
 #include "models/inkling/inkling2_loop.h"
+#include "models/inkling/vram_constants.h"
 #include "models/ref/ref.h"
 
 namespace tona::cuda {
 
-constexpr int kIkMaxPass = 512;      // tokens of one forward pass (the prefill chunk), default
-constexpr int kIkWidestPass = 4096;  // upper bound of the widest pass (TONA_IK_MAX_PASS)
+constexpr int kIkMaxPass = tona::inkling::kCudaDefaultPass;  // tokens of one forward pass (the prefill chunk), default
+constexpr int kIkWidestPass = 4096;                          // upper bound of the widest pass (TONA_IK_MAX_PASS)
+
+struct IkForwardFlags {
+    int wddm_flush_stride = 0;  // >0 under a display watchdog: flush the stream every N visits of a wide pass
+    bool defer_kv = false;      // the global caches start small; IkForward::resize_kv gives them their size
+};
 
 class IkForward {
 public:
     // max_ctx: positions of the global layers' KV cache; vram_experts < 0 keeps all experts in VRAM
     IkForward(const Inkling2LoopModel& m, int64_t max_ctx, int max_pass = kIkMaxPass, int vram_experts = -1,
-              std::vector<int> vram_experts_by_layer = {}, int wddm_flush_stride = 0);
+              std::vector<int> vram_experts_by_layer = {}, IkForwardFlags flags = {});
     ~IkForward();
     IkForward(const IkForward&) = delete;
     IkForward& operator=(const IkForward&) = delete;
@@ -39,6 +45,17 @@ public:
     void set_pos(int64_t p);  // back to an earlier position (the caches of later positions are stale)
     // Uploads every weight and runs one token (then reset), so a lack of memory shows at the start
     void warm();
+    // defer_kv: the global caches start with the rows the warm-up passes need; resize_kv gives them their size once
+    // everything else is allocated and the free memory is measured (the graphs are dropped: capture them again)
+    void warm_graphs();        // captures the graphs of decode, verify and prefill chunks (after resize_kv again)
+    void prepare_snapshots();  // allocates the save and history-mark buffers now
+    void seal();               // from here no request allocates: a shape without a graph runs eagerly
+    uint64_t allocs_since_seal() const;
+    int64_t kv_rows() const;          // positions the global caches hold now
+    std::string work_report() const;  // every work buffer of 1 MiB or more by name, for the plan formula
+    size_t work_bytes() const;        // the scratch vectors, quantized inputs, work lists and FP8 copies held now
+    size_t kv_bytes_held() const;
+    void resize_kv(int64_t rows);
 
     // The state of a sequence besides the global KV caches (convolution histories, rings of the local layers) and the
     // global caches by position. A save point lives on the device; export and import move it through the host.

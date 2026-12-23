@@ -16,12 +16,23 @@
 #include <stdexcept>
 #include <vector>
 
+#include "models/context_floors.h"
+
 namespace tona::inkling {
 
-// The smallest context the setup offers (context_steps() in installer/core/context_plan.cpp). The offload plans this
-// much KV before it gives VRAM to experts, so a card that holds experts in host RAM still reaches the smallest offered
-// step.
-inline constexpr int64_t kSmallestOfferedCtx = 65536;
+// kSmallestOfferedCtx (models/context_floors.h) is planned as KV before experts get VRAM, so a card that holds experts
+// in host RAM still reaches the smallest offered step.
+using ::tona::kSmallestOfferedCtx;
+
+// Policy: the decode time a short chat may lose to get more context than the card holds beside all experts (the
+// accepted loss of 2.9 % for more context). Expert slots that move to host RAM pay for the extra context with it.
+inline constexpr double kContextLossShare = 0.029;
+// Decode speed lost per unit of the share of the router's picks that go to experts in host RAM (HIP, gfx1200, drafter
+// on): short prompts of 8 kinds, 12.6 % of the expert bytes missing in index order (so 12.6 % of the picks), 6.2 % less
+// decode tok/s, so 0.49; the 16K prompt lost 3.8 % per pass (0.30), so the short chat is the case the rule protects.
+// Measured 2026-12-23, research/measurements/2026-12-23-hip-vram-accounting.md. Not measured on CUDA: the HIP value is
+// used there.
+inline constexpr double kLossPerMissingShare = 0.49;
 
 struct VramBudget {
     int64_t free_vram = 0;           // free VRAM bytes (already capped by TONA_VRAM_GB if set)
@@ -30,7 +41,7 @@ struct VramBudget {
     int64_t expert_weights = 0;      // total routed MoE expert weights across all physical layers
     int64_t fixed_buffers = 0;       // chunk work buffers, local KV rings, conv states
     int64_t drafter_bytes = 0;       // optional DSpark drafter VRAM (0 when no drafter)
-    int64_t bytes_per_pos = 0;       // global KV cache bytes per context position
+    int64_t bytes_per_pos = 0;       // global KV cache bytes per context position (all caches that grow with it)
     int64_t wanted_ctx = 0;          // requested context length
     int n_expert = 0;                // routed experts per physical layer (128 for Inkling-2-Mini)
     int64_t free_host_ram = 0;       // available host RAM bytes for offloaded experts (0 = unchecked)
@@ -42,6 +53,15 @@ struct VramBudget {
     // uniform per-layer split of expert_weights.
     std::vector<int64_t> layer_expert_bytes;
     int64_t min_ctx_offered = kSmallestOfferedCtx;  // context planned before experts get VRAM (at most wanted_ctx)
+    int64_t cap_bytes_per_pos = 0;                  // bytes per position the 25 % cache share counts; 0 = bytes_per_pos
+    int64_t runtime_bytes = 0;  // device memory the runtime and loaded code objects hold beside our buffers
+    bool auto_ctx = false;  // the user left the context on auto: plan_default_context sets it; false: wanted_ctx wins
+    double loss_share = kContextLossShare;  // decode share a short chat may lose for more context
+    double loss_per_missing_share =
+        kLossPerMissingShare;  // decode loss per unit of the share of picks that go to host RAM
+    // cold_share[n]: share of the router's picks on the n least picked experts of a layer (pick_order.h); empty:
+    // every expert counts the same, so n experts take n / n_expert of the picks
+    std::vector<double> cold_share = {};
 };
 
 struct VramPlan {
@@ -156,6 +176,64 @@ inline std::vector<int> allocate_core_first_bytes(int L, int E, int core_start, 
     return out;
 }
 
+// Total routed expert bytes of the budget (per-layer sizes when given)
+inline int64_t expert_total_bytes(const VramBudget& b) {
+    return (int)b.layer_expert_bytes.size() == std::max(1, b.n_layer)
+               ? std::accumulate(b.layer_expert_bytes.begin(), b.layer_expert_bytes.end(), int64_t{0})
+               : b.expert_weights;
+}
+
+namespace detail {
+
+// Share of the router's picks on the x least picked experts of a layer (x between table entries is interpolated);
+// without a table every expert counts the same, so x of n_expert experts take x / n_expert.
+inline double cold_share_at(const std::vector<double>& table, int n_expert, double x) {
+    if (table.size() < 2) return n_expert > 0 ? std::clamp(x / n_expert, 0.0, 1.0) : 0.0;
+    const double top = (double)(table.size() - 1);
+    const double c = std::clamp(x, 0.0, top);
+    const size_t lo = (size_t)c, hi = std::min(lo + 1, table.size() - 1);
+    return table[lo] + (table[hi] - table[lo]) * (c - (double)lo);
+}
+
+// How many more experts per layer may move to host RAM, beyond the n_base that are missing already, while the picks
+// they take stay within pick_budget: the next coldest experts, found by bisection on the (monotone) table.
+inline double extra_missing_experts(const VramBudget& b, double n_base, double pick_budget) {
+    const double E = (double)b.n_expert;
+    const double limit = cold_share_at(b.cold_share, b.n_expert, n_base) + pick_budget;
+    double lo = n_base, hi = E;
+    for (int i = 0; i < 40; i++) {
+        const double mid = 0.5 * (lo + hi);
+        (cold_share_at(b.cold_share, b.n_expert, mid) <= limit ? lo : hi) = mid;
+    }
+    return lo - n_base;
+}
+
+}  // namespace detail
+
+// The context of "auto": the context at which every expert still fits (at least the smallest offered context, which is
+// planned first), plus the positions that the experts moved to host RAM pay for: the next coldest experts, as many as
+// take at most loss_share / loss_per_missing_share of the router's picks, counted on top of the experts that are
+// missing at that context already. Continuous and monotone in the free VRAM; wanted_ctx and the VRAM left after the
+// dense weights cap it.
+inline int64_t plan_default_context(const VramBudget& b) {
+    const int64_t row = b.bytes_per_pos;
+    if (row <= 0 || b.loss_per_missing_share <= 0.0 || b.n_expert <= 0) return b.wanted_ctx;
+    const int64_t exp_total = expert_total_bytes(b);
+    const int64_t avail =
+        b.free_vram - b.reserve - b.runtime_bytes - b.non_expert_weights - b.fixed_buffers - b.drafter_bytes;
+    const int64_t floor_ctx =
+        std::max<int64_t>(std::min<int64_t>(b.wanted_ctx, 256), std::min(b.wanted_ctx, b.min_ctx_offered));
+    const int64_t all_resident = (avail - exp_total) / row;
+    const int64_t base_ctx = std::max(floor_ctx, all_resident);
+    // experts per layer already missing at the base context (the card cannot hold them next to that many positions)
+    const double resident =
+        exp_total > 0 ? std::clamp((double)(avail - base_ctx * row) / (double)exp_total, 0.0, 1.0) : 1.0;
+    const double n_base = (1.0 - resident) * (double)b.n_expert;
+    const double more = detail::extra_missing_experts(b, n_base, b.loss_share / b.loss_per_missing_share);
+    const int64_t paid = (int64_t)(more / (double)b.n_expert * (double)exp_total / (double)row);
+    return std::min({b.wanted_ctx, avail / row, base_ctx + paid});
+}
+
 namespace detail {
 
 // All routed experts stay in VRAM; the context is whatever the remaining VRAM holds, up to wanted_ctx.
@@ -190,9 +268,11 @@ inline VramPlan plan_offload(const VramBudget& b, int L, int64_t exp_total, int6
     // for).
     int64_t ctx = std::min(b.wanted_ctx, fit_max);
     if (b.bytes_per_pos > 0 && ctx > floor_ctx) {
-        const int64_t kv_cap = std::max<int64_t>(floor_ctx, (avail_offload / 4) / b.bytes_per_pos);
+        const int64_t cap_row = b.cap_bytes_per_pos > 0 ? b.cap_bytes_per_pos : b.bytes_per_pos;
+        const int64_t kv_cap = std::max<int64_t>(floor_ctx, (avail_offload / 4) / cap_row);
         ctx = std::min(ctx, kv_cap);
     }
+    if (b.auto_ctx) ctx = std::max(floor_ctx, std::min(plan_default_context(b), fit_max));
     const int64_t kv_bytes = ctx * b.bytes_per_pos;
     const int64_t exp_avail = std::max<int64_t>(0, avail_offload - kv_bytes);
     const std::vector<int64_t> per_exp = resolve_per_expert_bytes(b, L);
@@ -224,12 +304,9 @@ inline VramPlan plan_offload(const VramBudget& b, int L, int64_t exp_total, int6
 // - the offload cannot be planned (host RAM too small): keep the all-in-VRAM layout with its smaller context.
 inline VramPlan plan_vram(const VramBudget& b) {
     const int L = std::max(1, b.n_layer);
-    const int64_t exp_total =
-        (int)b.layer_expert_bytes.size() == L
-            ? std::accumulate(b.layer_expert_bytes.begin(), b.layer_expert_bytes.end(), int64_t{0})
-            : b.expert_weights;
+    const int64_t exp_total = expert_total_bytes(b);
     const int64_t min_ctx = std::min<int64_t>(b.wanted_ctx, 256);
-    const int64_t usable = b.free_vram - b.reserve;
+    const int64_t usable = b.free_vram - b.reserve - b.runtime_bytes;
     const int64_t base_no_exp = b.non_expert_weights + b.fixed_buffers + b.drafter_bytes;
     const int64_t avail_full = usable - base_no_exp - exp_total;
     const int64_t fit_full = b.bytes_per_pos > 0 ? avail_full / b.bytes_per_pos : b.wanted_ctx;

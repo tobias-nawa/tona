@@ -86,7 +86,7 @@ struct IkFp8Mat {
 
 struct IkForward::Impl {
     Impl(const Inkling2LoopModel& model, int64_t max_ctx, int max_pass, int vram_experts = -1,
-         std::vector<int> vram_experts_by_layer = {}, int wddm_flush_stride = 0);
+         std::vector<int> vram_experts_by_layer = {}, IkForwardFlags flags = {});
     ~Impl();
     void reset();
     void invalidate_graphs();
@@ -134,6 +134,7 @@ struct IkForward::Impl {
     std::vector<float> step(int32_t token, ref::Trace* tr);
     void run(const int32_t* tokens, int n, int n_log, float* out, ref::Trace* tr, bool force_wide = false);
     void warm_up();
+    void warm_graphs();
     struct TokSpan {
         int first, n;  // tokens of the pass
     };
@@ -171,6 +172,7 @@ struct IkForward::Impl {
     const Inkling2Hparams& h;
     std::vector<Inkling2Visit> sched;
     int64_t max_ctx;
+    int64_t kv_rows = 0;  // positions the global caches hold now (fewer than max_ctx until IkForward::resize_kv)
     int64_t pos = 0;
     int nt = 1, n_logits = 1, tok_off = 0;  // tokens of the pass in flight, logits wanted, offset into the block states
     ref::Trace* trace = nullptr;
@@ -202,7 +204,9 @@ struct IkForward::Impl {
     int max_pass;                               // the widest pass: sizes buffers and the ring of the local layers
     int wddm_flush_stride = 0;                  // >0 under WDDM watchdog: flush stream every N visits on wide pass
     bool use_graph = true, warmed = false, capturing = false;
-    bool kv_int8 = false;  // the caches of the global visits are quantized rows (models/inkling/kv_format.h)
+    bool sealed = false;  // after the load: a pass shape without a graph runs eagerly, none is captured (no allocation)
+    uint64_t sealed_allocs = 0;  // dev_alloc_count() at the seal
+    bool kv_int8 = false;        // the caches of the global visits are quantized rows (models/inkling/kv_format.h)
     tona::kv8::StateFormat kv_fmt = tona::kv8::StateFormat::F16;  // which rows: int8, int4 (K4V4)
     bool wide_pass = false;  // the pass in flight has more than 8 tokens: GEMMs on F16 activations
     DevBuf pos_dev, saved, hist_mark;

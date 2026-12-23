@@ -13,7 +13,8 @@ namespace tona::base {
 // the supervisor waits for it: the second is longer, so the asker sees the supervisor go and does not end it while it
 // still waits for the server. `tona stop` and the updater wait 30 s in all (background.cpp, script_service.h).
 inline constexpr int kServerStopGraceMs = 20000;
-inline constexpr int kAskedStopWaitMs = 25000;
+inline constexpr int kServerKillWaitMs = 5000;  // after the grace the supervisor ends the server and waits this long
+inline constexpr int kAskedStopWaitMs = kServerStopGraceMs + kServerKillWaitMs;
 
 }  // namespace tona::base
 

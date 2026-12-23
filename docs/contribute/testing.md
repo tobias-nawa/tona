@@ -329,11 +329,15 @@ every length beyond a few hundred positions.
 
 **The backend check.** `tools/backend_mini_check.py` (`just mini-gpu hip|cuda|metal`) runs `tona-check --backend NAME` with
 `TONA_DETERMINISTIC=1` on every mini model. The reference is the CPU oracle in f32, so no file is recorded per backend and
-the result does not depend on the KV format of a backend. One rule per backend, the same on every model: top-1 equal in
-every step, worst relative deviation of the logits at most `1e-3`, 0 rows of the widths run not bit-identical, `max |d nll|`
-of prefill against decode at most 0.01 nat (`--no-prefill` where a backend has no prefill kernels). A model that a backend
-does not support is reported as "not supported" and fails only with `--strict`. The deviation bound is two to three
-orders above the recorded runs on the mini Ornith and Bolt (`4e-6`, `7e-7`); tighten it to the first run on each backend.
+the result does not depend on the KV format of a backend. Verdicts: 0 rows of the widths run not bit-identical; prefill
+against decode, where the 95% interval of the mean nll difference (blocks of 64 tokens) lies within 1% of the model's mean
+nll (`--no-prefill` where a backend has no prefill kernels; Ministral runs with its FP8 matrices off, the FP8 path is
+judged on the real model); and the layer check of the model where one exists (Ministral and Inkling on HIP: each layer of
+the oracle runs on the card's own input and an injected 1% error must fail). A model without one prints "no layer check
+for X on this backend". The free-running comparison with the oracle (top-1, relative deviation) is printed without a
+verdict: on the mini models the rounding of the activations alone moves the logits by 0.04 to 1.1 relative on the CPU, see
+`research/measurements/2026-12-23-mini-check-bounds.md`. A model that a backend does not support is reported as "not
+supported" and fails only with `--strict`.
 
 **Against an implementation outside this repository.** The tokens in `expected/cpu.json` come from our own CPU run, so
 they catch a change but not an error present from the start. `tools/llama_reference.py` (`just llama-reference`, also part

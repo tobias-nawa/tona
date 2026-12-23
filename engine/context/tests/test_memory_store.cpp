@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // The files of project memory (#1642): separation of tenants and projects, erase (the text is in no file afterwards),
 // caps, permissions, and the refusal of texts that must not be kept.
+#include <cstdint>
 #include <string>
 
 #ifndef _WIN32
@@ -10,6 +11,7 @@
 
 #include "context/memory/memory_filters.h"
 #include "context/memory/memory_store.h"
+#include "context/memory/memory_store_io.h"
 #include "context/tests/memory_testkit.h"
 #include "testing/sanitizer.h"
 
@@ -165,7 +167,8 @@ void test_noted_and_sure() {
         (void)st.add(1, kKeyA, n);
     }
     size_t noted = 0;
-    for (const auto& e : must(st.get(1, kKeyA)).entries)
+    const auto project = st.get(1, kKeyA);
+    for (const auto& e : must(project).entries)
         noted += e.strength == MemoryStrength::Noted && e.status == MemoryStatus::Active;
     CHECK(noted <= kMemoryMaxNoted);
 }
@@ -266,6 +269,50 @@ void test_erase_project_and_adopt() {
     CHECK(!anywhere_below(s.dir, "changelog"));
 }
 
+// A project of the most entries, each as long as an entry may be in a script with three-byte characters, still saves:
+// the file cap follows from the entry caps (memory_filters.h), not the other way round.
+void test_a_full_project_saves() {
+    Scratch s("mem-full");
+    MemoryStore st(s.dir / "projects");
+    CHECK(st.set_enabled(1, kKeyA, true, {"repo", "/work/repo"}) == StoreResult::Ok);
+    uint64_t rng = 12345;  // characters drawn from the 20,992 Han characters: two entries share almost no word
+    for (size_t i = 0; i < kMemoryMaxEntries; i++) {
+        std::string text;
+        for (size_t j = 0; j < kMemoryMaxTextChars; j++) {
+            rng = rng * 6364136223846793005ull + 1442695040888963407ull;
+            const auto cp = static_cast<uint32_t>(0x4E00 + (rng >> 33) % 20992);
+            text += static_cast<char>(0xE0 | (cp >> 12));
+            text += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+            text += static_cast<char>(0x80 | (cp & 0x3F));
+        }
+        CHECK(st.add(1, kKeyA, entry(MemoryKind::Fact, text)) == StoreResult::Ok);
+    }
+    CHECK(must(st.get(1, kKeyA)).entries.size() == kMemoryMaxEntries);
+}
+
+// The fixed part of an entry and of an erased hash stay inside the constants the file cap is made of
+void test_file_cap_overheads() {
+    MemoryProject p;
+    p.key = kKeyA;
+    MemoryEntry e;
+    e.id = "M99999";
+    e.kind = MemoryKind::DeadEnd;
+    e.date = "2026-12-23";
+    e.session = "0123456789abcdef";
+    e.strength = MemoryStrength::Noted;
+    e.status = MemoryStatus::Replaced;
+    e.superseded_by = "M99999";
+    p.entries.push_back(e);
+    const size_t with_entry = project_to_json(1, p).size();
+    p.entries.clear();
+    CHECK(with_entry - project_to_json(1, p).size() <= kMemoryEntryOverheadBytes);
+    p.salt = std::string("0123456789abcdef0123456789abcdef");
+    p.erased = {erased_hash(p.salt, "a"), erased_hash(p.salt, "b")};
+    const size_t two = project_to_json(1, p).size();
+    p.erased.clear();
+    CHECK((two - project_to_json(1, p).size()) / 2 <= kMemoryErasedJsonBytes);
+}
+
 }  // namespace
 
 int main() {
@@ -280,6 +327,8 @@ int main() {
     test_default_setting();
     test_erased_text_does_not_come_back();
     test_caps();
+    test_a_full_project_saves();
+    test_file_cap_overheads();
     test_erase_project_and_adopt();
     std::printf("memory store tests passed\n");
     return 0;

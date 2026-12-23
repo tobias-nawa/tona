@@ -112,6 +112,12 @@ struct FreshPagesAllocator : Base {
         return static_cast<T*>(p);
     }
 
+#if defined(__cpp_lib_allocate_at_least)
+    // libc++ allocates a vector through allocate_at_least, which std::allocator provides: without this one the block
+    // would come from the base and go back through deallocate below, to munmap
+    std::allocation_result<T*> allocate_at_least(size_t n) { return {allocate(n), n}; }
+#endif
+
     void deallocate(T* p, size_t n) {
         if (n * sizeof(T) < fresh_block_bytes()) return Base::deallocate(p, n);
 #if defined(_WIN32)

@@ -53,9 +53,9 @@ constexpr const char* CODER = "coder-iq1_m";
 double mid(const Range& r) { return (r.lo + r.hi) / 2; }
 
 void test_recommendation(const Module& m) {
-    const Hardware big = ref_pc(66), small = ref_pc(33.6);
-    const Settings sb = m.recommend(big), ss = m.recommend(small);
-    expect(sb.ram_gb == 60 && ss.ram_gb == 27, "RAM limit: installed minus 6 GB, rounded down");
+    const Hardware big = ref_pc(66), tiny = ref_pc(33.6);
+    const Settings sb = m.recommend(big), ss = m.recommend(tiny);
+    expect(sb.ram_gb == 58 && ss.ram_gb == 26, "RAM limit: installed minus the engine reserve, rounded down");
     expect(sb.vram_gb > 15.4 && sb.vram_gb < 15.6 && !sb.vram_limit, "VRAM: what is free, no limit written");
     expect(sb.ctx_auto && ss.ctx_auto, "the context is auto by default");
     // the recommended model (Inkling) keeps its cache in graphics memory and runs one conversation
@@ -132,7 +132,7 @@ void test_estimate_contains_the_card(const Module& m) {
     const Hardware big = ref_pc(66);
     Settings s = m.recommend(big);
     // the setup of the card measurements: two conversations at 256K (hip_gfx1200.cpp REFERENCE_RAM_FOR_EXPERTS_GB)
-    s.seqs = 2, s.ctx = 262144;
+    s.seqs = 2, s.ctx = 262144, s.vram_used_gb = 0;  // the card's rates: nothing else open
     for (const tona::offer::ModelCard& c : tona::offer::model_cards()) {
         const tona::offer::Rate* r = c.rate_at(kListContext);
         if (!r || !r->decode_tps) continue;
@@ -149,9 +149,9 @@ void test_estimate_contains_the_card(const Module& m) {
 
 // Less memory bandwidth, less RAM, a slower drive: a lower range
 void test_estimate_follows_the_machine(const Module& m) {
-    const Hardware big = ref_pc(66), small = ref_pc(33.6);
-    const Settings sb = m.recommend(big), ss = m.recommend(small);
-    const Estimate eb = m.estimate(big, sb, CODER), es = m.estimate(small, ss, CODER);
+    const Hardware big = ref_pc(66), tiny = ref_pc(33.6);
+    const Settings sb = m.recommend(big), ss = m.recommend(tiny);
+    const Estimate eb = m.estimate(big, sb, CODER), es = m.estimate(tiny, ss, CODER);
     expect(mid(eb.decode) > mid(es.decode), "less RAM: slower");
     Hardware slow_ram = big;
     slow_ram.ram_gbs = big.ram_gbs / 2;
@@ -196,10 +196,10 @@ void test_estimate_without_card(const Module& m) {
 // Drives emulated as in research/measurements/2026-10-27-ram-limit.md: a HDD cannot serve unpinned experts, with
 // pins it only starts slowly.
 void test_drive(const Module& m) {
-    const Hardware big = ref_pc(66), small = ref_pc(33.6);
-    Settings sb = m.recommend(big), ss = m.recommend(small);
+    const Hardware big = ref_pc(66), tiny = ref_pc(33.6);
+    Settings sb = m.recommend(big), ss = m.recommend(tiny);
     sb.model = CODER, ss.model = CODER;
-    Hardware hdd_small = small, hdd_big = big;
+    Hardware hdd_small = tiny, hdd_big = big;
     hdd_small.disk_speed = hdd_big.disk_speed = {true, 200, 160000, 87, ""};
     expect(has_error(m, hdd_small, ss), "HDD below the pin limit: error");
     expect(!has_error(m, hdd_big, sb), "HDD with all experts pinned: no error");
@@ -362,11 +362,11 @@ void test_audit_modules_and_room() {
 
     // room_plan picks the largest discrete GPU, not the first
     Hardware multi = ref_pc(66);
-    Gpu small = multi.gpus[0];
-    small.vram_total = static_cast<int64_t>(8LL << 30);
+    Gpu tiny = multi.gpus[0];
+    tiny.vram_total = static_cast<int64_t>(8LL << 30);
     Gpu big = multi.gpus[0];
     big.vram_total = static_cast<int64_t>(24LL << 30);
-    multi.gpus = {small, big};
+    multi.gpus = {tiny, big};
     expect(room_plan(multi, false, Priority::Balanced, 20).vram_total == 24, "room_plan picks largest discrete GPU");
     // From a byte count, as a running server reports it: the size on the box
     expect(nominal_ram_gb(static_cast<uint64_t>(62.2 * 1073741824.0)) == 64, "RAM on the box");
