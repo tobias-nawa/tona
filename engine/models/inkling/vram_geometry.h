@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <format>
+#include <string>
 
 namespace tona::inkling {
 
@@ -23,6 +25,11 @@ struct BufferShape {
     int64_t vocab = 0;          // rows of the output head (201,024)
     int64_t visits = 0;         // layer visits of one token (48)
     int64_t global_visits = 0;  // of them with global attention (8)
+    int64_t rel = 0;            // rank of the relative bias (16); Metal work buffers
+    int64_t vocab_real = 0;     // tokens of the tokenizer (200,058); rows of the embedding table
+    int64_t res_block = 0;      // visits per block of the depth attention (6)
+    int64_t n_layer = 0;        // physical layers (24)
+    int64_t n_expert = 0;       // routed experts per layer (128)
 };
 
 // HIP: work buffers of a chunk of `chunk_w` tokens, the local rings of the KV, the convolution histories and the logits
@@ -43,12 +50,82 @@ inline int64_t cuda_state_bytes(const BufferShape& s, int pass) {
     return s.visits * hist * (2 * kv + 2 * s.d) * 4 + local * (s.window + pass) * kv * 2 * 2;
 }
 
-// DSpark drafter on the device: weights, its caches for `max_ctx` positions and the sliding window, and scratch
-// (backends/hip/runtime/inkling/dspark.hip DSpark::estimate_bytes)
+// Metal: what the load holds beside the weights and the global caches, for passes of `chunk` tokens and one slot
+// (backends/metal/models/inkling2/pass.mm Pass::Pass and make_state): the work buffers (floats per token times the
+// chunk), the fixed ones (router offsets, split-K parts, padded logits), the local rings and histories of the state,
+// live and saved, and the host-visible logits of every slot (runner.mm). The token embedding is not here: Metal
+// gathers its rows from the file mapping (pass.mm), so it counts with the weights (metal_embedding_bytes). The
+// attention partial count 64 and its 130 floats per part are those of kernels/params.h (INK_ATTN_PARTS); the 4 slots
+// are backend::SMAX.
+inline int64_t metal_fixed_buffer_bytes(const BufferShape& s, int chunk) {
+    constexpr int64_t kBmax = 8, kAttnParts = 64, kPartFloats = 130, kFloat = 4, kSlots = 4;
+    const int64_t nq = s.n_head * s.head_dim, nkv = s.n_head_kv * s.head_dim;
+    const int64_t max_blk = s.res_block > 0 ? s.n_layer / s.res_block + 2 : 0;
+    const int64_t per_token = 4 * s.d + 2 * max_blk * s.d + 4 * s.d + 3 * s.d + (2 * s.d + s.gate_rank + 2 * s.d) + nq +
+                              4 * nkv + 2 * s.n_head_kv * s.conv + s.n_head * s.rel + s.n_head + 2 * nq + 2 * s.d +
+                              4 * s.d + s.n_expert + 2 * s.n_used + s.n_used * 2 * s.expert_ff +
+                              s.n_used * s.expert_ff + s.n_used * s.d + 2 + 2 * s.n_used;
+    const int64_t pass_cap = std::max<int64_t>(chunk, kBmax);
+    const int64_t fixed = 1 + (s.n_expert + 1) + kBmax * s.n_head * kAttnParts * kPartFloats +
+                          (s.vocab > s.vocab_real ? std::max<int64_t>(kBmax, 64) * s.vocab : 0);
+    const int64_t kv = nkv, hist = (s.conv > 0 ? s.conv - 1 : 0) + kBmax, ring = s.window + kBmax;
+    const int64_t local = s.visits - s.global_visits;
+    const int64_t state = s.visits * (4 * hist * kv + 4 * hist * s.d) * kFloat + local * 2 * ring * kv * kFloat;
+    return (per_token * pass_cap + fixed + kBmax * kSlots * s.vocab_real) * kFloat + state;
+}
+
+// Metal: the rows of the token embedding, read from the file mapping as BF16 (2 bytes a value); the loader maps them
+// with the other tensors, but the planners' dense weights leave them out because HIP and CUDA look them up on the host
+inline int64_t metal_embedding_bytes(const BufferShape& s) { return s.vocab * s.d * 2; }
+
+// Metal: the scratch of the DSpark drafter and the feature buffer of the target layers it reads, for passes of `cap`
+// tokens (backends/metal/models/inkling2/dspark.mm alloc_scratch, runner set_feat_targets): the context and KV
+// temporaries and the feature buffer grow with the pass, the block buffers do not. The 8 is DSpark's kMaxBlock, the 64
+// attention parts and 130 floats per part are those of kernels/params.h (DSPARK_ATTN_PARTS).
+struct DsparkShape {
+    int64_t ff = 0, targets = 0, kv_dim = 0, key_length = 0;
+};
+inline int64_t metal_dspark_scratch_bytes(const BufferShape& s, const DsparkShape& dr, int64_t cap) {
+    constexpr int64_t kBlock = 8, kParts = 64, kPartFloats = 130, kFloat = 4;
+    const int64_t nq = s.n_head * s.head_dim;
+    const int64_t floats = cap * (s.d + dr.kv_dim + dr.key_length) + kBlock * s.vocab + s.vocab +
+                           kBlock * (3 * s.d + 2 * nq + 2 * dr.kv_dim + 2 * dr.ff) +
+                           kBlock * s.n_head * kParts * kPartFloats + dr.targets * cap * s.d;
+    return floats * kFloat;
+}
+
+// Unified memory (Metal): what one pool holds for the model, the smaller of the GPU working set and the RAM left
+// after the engine's reserve
+inline int64_t unified_pool_bytes(int64_t working_set, int64_t ram_total, int64_t ram_reserve) {
+    return std::max<int64_t>(0, std::min(working_set, ram_total - ram_reserve));
+}
+
+// The sentence the Metal backend throws when the load holds more than the pool; empty when it fits
+inline std::string unified_pool_refusal(int64_t needed, int64_t pool) {
+    if (needed <= pool) return "";
+    return std::format(
+        "Metal backend (inkling2_loop): this model needs {:.1f} GB of memory to start (weights, buffers and the first "
+        "part of the context), and this Mac can give it {:.1f} GB; use a smaller model or a Mac with more memory",
+        static_cast<double>(needed) / 1e9, static_cast<double>(pool) / 1e9);
+}
+
+// DSpark drafter on the device, split like the main model's cache: a fixed part (weights, the rings of the
+// sliding-window layers, scratch) and the bytes of its one global layer per context position (K and V in F16). The
+// planner charges the per-position part with the context it plans, not with the context that was asked for
+// (backends/hip/runtime/inkling/dspark.hip DSpark::fixed_bytes and kv_bytes_per_position)
+inline constexpr int64_t kDsparkScratchEstimate = 32ll << 20;  // HIP scratch; Metal sums its shapes instead
+
+inline int64_t dspark_fixed_bytes(int64_t weight_bytes, int64_t n_head_kv, int64_t key_length, int64_t window,
+                                  int64_t max_block) {
+    return weight_bytes + 2 * (window + max_block) * n_head_kv * key_length * 4 + kDsparkScratchEstimate;
+}
+
+inline int64_t dspark_bytes_per_position(int64_t n_head_kv, int64_t key_length) { return n_head_kv * key_length * 4; }
+
 inline int64_t dspark_estimate_bytes(int64_t weight_bytes, int64_t n_head_kv, int64_t key_length, int64_t window,
                                      int64_t max_block, int64_t max_ctx) {
-    const int64_t kv = n_head_kv * key_length;
-    return weight_bytes + (2 * (window + max_block) + max_ctx) * kv * 4 + (32ll << 20);
+    return dspark_fixed_bytes(weight_bytes, n_head_kv, key_length, window, max_block) +
+           max_ctx * dspark_bytes_per_position(n_head_kv, key_length);
 }
 
 }  // namespace tona::inkling

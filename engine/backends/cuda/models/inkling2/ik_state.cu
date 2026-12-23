@@ -3,7 +3,11 @@
 // State of an IkForward sequence outside a pass: save point, host export and import, rollback of the convolution
 // histories, warm-up. The state is the convolution histories of every visit slot and the rings of the local layers;
 // the global caches hold one row per position and are only ever appended, so going back is a position.
+#include <algorithm>
 #include <cstring>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "backends/cuda/models/inkling2/ik_impl.h"
 #include "backends/cuda/models/inkling2/ik_shape_check.h"
@@ -101,7 +105,78 @@ size_t IkForward::state_bytes() const { return total_bytes(p_->state_bufs()); }
 
 size_t IkForward::kv_row_bytes() const { return (size_t)inkling::kv_bytes_per_position(p_->h, p_->kv_fmt); }
 
+int64_t IkForward::pos() const { return p_->pos; }
+void IkForward::reset() { p_->reset(); }
+void IkForward::prof_clear() { p_->prof.clear(); }
+
+int IkForward::max_pass() const { return p_->max_pass; }
+IkForward::~IkForward() = default;
 int64_t IkForward::max_ctx() const { return p_->max_ctx; }
+
+int64_t IkForward::kv_rows() const { return p_->kv_rows; }
+
+std::string IkForward::work_report() const {
+    std::vector<std::pair<std::string, size_t>> v;
+    for (const auto& kv : p_->scratch_) v.emplace_back(kv.first, kv.second.bytes());
+    v.emplace_back("gpairs", p_->gpairs.bytes());
+    v.emplace_back("gtasks", p_->gtasks.bytes());
+    v.emplace_back("feat_buf", p_->feat_buf.bytes());
+    const std::pair<const char*, const IkQuantX*> qs[] = {
+        {"qx_in", &p_->qx_in},   {"qx_o", &p_->qx_o},       {"qx_y", &p_->qx_y},
+        {"qx_act", &p_->qx_act}, {"qx_head", &p_->qx_head}, {"qx_head_wide", &p_->qx_head_wide}};
+    for (const auto& [name, q] : qs) v.emplace_back(std::string(name), q->xq.bytes() + q->meta.bytes() + q->xh.bytes());
+    std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+    std::string s = "pass " + std::to_string(p_->max_pass) + ":";
+    for (const auto& [name, bytes] : v)
+        if (bytes >= (1u << 20)) s += " " + name + "=" + std::to_string(bytes >> 10) + "KiB";
+    return s;
+}
+
+size_t IkForward::work_bytes() const {
+    size_t n = p_->gpairs.bytes() + p_->gtasks.bytes() + p_->gcount.bytes() + p_->feat_buf.bytes();
+    for (const auto& kv : p_->scratch_) n += kv.second.bytes();
+    for (const IkQuantX* q : {&p_->qx_in, &p_->qx_o, &p_->qx_y, &p_->qx_act, &p_->qx_head, &p_->qx_head_wide})
+        n += q->xq.bytes() + q->meta.bytes() + q->xh.bytes();
+    return n;
+}
+
+size_t IkForward::kv_bytes_held() const {
+    size_t n = 0;
+    for (const IkSlot& s : p_->slots)
+        if (!s.local) n += s.kv8.bytes() + s.kc.bytes() + s.vc.bytes();
+    return n;
+}
+
+void IkForward::warm_graphs() { p_->warm_graphs(); }
+
+void IkForward::prepare_snapshots() {
+    save();
+    mark_hist();
+    reset();
+}
+
+void IkForward::seal() {
+    p_->sealed = true;
+    p_->sealed_allocs = dev_alloc_count().load();
+}
+
+uint64_t IkForward::allocs_since_seal() const { return dev_alloc_count().load() - p_->sealed_allocs; }
+
+void IkForward::resize_kv(int64_t rows) {
+    cuda_check(cudaStreamSynchronize(p_->st), "resize kv");
+    p_->invalidate_graphs();  // the graphs hold the old cache addresses
+    const size_t kv = (size_t)p_->h.n_head_kv * p_->h.head_dim;
+    for (IkSlot& s : p_->slots) {
+        if (s.local) continue;
+        if (p_->kv_int8)
+            s.kv8.alloc((size_t)rows * (size_t)kv8::row_bytes((int)p_->h.n_head_kv, (int)p_->h.head_dim,
+                                                              kv8::row_format_of(p_->kv_fmt)));
+        else
+            s.kc.alloc((size_t)rows * kv * 2), s.vc.alloc((size_t)rows * kv * 2);
+    }
+    p_->kv_rows = rows;
+    p_->max_ctx = rows;
+}
 
 void IkForward::set_pos(int64_t pos) { p_->pos = pos; }
 
@@ -269,7 +344,30 @@ void IkForward::Impl::warm_up() {
     reset();
     run(toks.data(), 1, 1, lg.data(), nullptr);
     reset();
+    // The shapes the server sends and the buffers they need: a prefill chunk without logits, the narrow passes
+    for (int n = 128; n <= wide; n *= 2) run(toks.data(), n, 0, lg.data(), nullptr), reset();
+    run(toks.data(), 8, 0, lg.data(), nullptr);
+    reset();
     warmed = true;
+}
+
+// Captures the graphs of the shapes the server uses (decode, verify, prefill chunks), so a request captures none
+void IkForward::Impl::warm_graphs() {
+    const int wide = (int)std::min<int64_t>(max_pass, max_ctx);
+    const std::vector<int32_t> toks((size_t)max_pass, 0);
+    std::vector<float> lg((size_t)8 * h.vocab);
+    for (int n = 1; n <= 8; ++n)
+        for (int n_log : {0, n}) {
+            if (n_log == 0 && n > 1) continue;  // a short tail of a prompt is rare: it runs without a graph
+            run(toks.data(), n, n_log, lg.data(), nullptr);
+            reset();
+            run(toks.data(), n, n_log, lg.data(), nullptr);  // the first call captures, the second replays
+            reset();
+        }
+    for (int n = 128; n <= wide; n *= 2) {
+        run(toks.data(), n, 0, lg.data(), nullptr);
+        reset();
+    }
 }
 
 }  // namespace tona::cuda

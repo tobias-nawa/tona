@@ -2,7 +2,7 @@ Set up tona                                                                     
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Advanced
 ▸ Context per agent           (•) auto  ( ) 64K  ( ) 128K  ( ) 256K
-  RAM limit of the engine     62 GB (balanced would give 40 GB)
+  RAM limit of the engine     60 GB (balanced would give 40 GB)
   VRAM limit of the engine    none (free memory, decided at the start)
   Drafter                     small helper model for Inkling 2 Mini
   Default thinking effort     medium

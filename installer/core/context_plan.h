@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/plan.h"
+#include "models/context_floors.h"
 
 namespace tona::install {
 
@@ -15,12 +16,16 @@ class Module;
 
 // Lowest context "auto" gives: a coding agent's system prompt and tool definitions take about 20,000 tokens
 // (docs/contribute/development.md), so 32K leaves 12K to work in; a smaller context cannot hold a task
-constexpr int kContextFloor = 32768;
+constexpr int kContextFloor = static_cast<int>(kContextFloorTokens);
 constexpr int kMaxAgents = 4;
 
 // What the user can pick besides "auto", smallest first; 256K is the maximum of every model Tona offers. "auto"
 // gives the floor where not even the first step fits.
 const std::vector<int>& context_steps();
+
+// What the number of the context means: it is fitted again at every start of the engine
+inline constexpr const char* kContextNowText =
+    "This is the context with the programs that are open now; the engine fits it again at every start.";
 
 // Initial stepped RAM KV size for lazy cold slots (Stage 2b, #32: 16K -> 32K -> ... -> max_ctx)
 constexpr int kDynamicKvInit = 16384;

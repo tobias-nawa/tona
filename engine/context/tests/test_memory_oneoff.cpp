@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "context/memory/memory_filters.h"
 #include "context/memory/memory_gate.h"
 #include "context/memory/memory_judge_prompt.h"
 #include "context/tests/memory_testkit.h"
@@ -73,8 +74,20 @@ void test_message_without_a_second_sentence() {
     CHECK(!judge_message("Fix the test. Keep it short.").asks);
     CHECK(judge_message("Fix the test. Keep it short.").context == "Fix the test. Keep it short.");
     // A message too long to show is judged without it
-    const std::string filler(kJudgeContextBytes, 'x');
+    const std::string filler(kJudgeContextChars, 'x');
     CHECK(judge_message("Why? " + filler + " Keep it short.").context.empty());
+}
+
+// The room for the message is counted in characters: a Japanese message as long as a Latin one still reaches the judge
+void test_context_counts_characters() {
+    std::string ja = "請求サービスはどのデータベースを使っていますか？";
+    while (utf8_length(ja) < 500) ja += "あ";  // under the line cap of the pre-filter
+    ja += "一言で答えてください。";
+    CHECK(ja.size() > kJudgeContextChars);  // more bytes than the limit, fewer characters
+    CHECK(!judge_message(ja).context.empty());
+    std::string latin = "Which database does it use? ";
+    while (latin.size() < 500) latin += 'x';
+    CHECK(!judge_message(latin + " Answer in one word.").context.empty());
 }
 
 // Question marks of other scripts end a sentence and mark a question
@@ -102,6 +115,7 @@ int main(int argc, char** argv) try {
     test_pairs(argv[1]);
     test_message_without_a_second_sentence();
     test_question_marks_of_other_scripts();
+    test_context_counts_characters();
     test_placeholders_in_user_text();
     std::printf("memory one-off tests passed\n");
     return 0;

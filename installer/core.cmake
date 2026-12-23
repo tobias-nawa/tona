@@ -58,6 +58,8 @@ endif()
 foreach(f registry hip_gfx1200 metal_apple cuda_nvidia cpu)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/modules/${f}.cpp)
 endforeach()
+# The engine's reserve function (startup_vram_reserve_bytes): the setup counts the card as the engine does
+list(APPEND TONA_CORE_SOURCES ${TONA_REPO_DIR}/engine/core/memory/vram_reserve.cpp)
 add_library(tona_install_core STATIC ${TONA_CORE_SOURCES} ${CATALOG_DATA} ${DESKTOP_ICONS_DATA})
 target_include_directories(tona_install_core PUBLIC ${TONA_INSTALLER_DIR})
 target_include_directories(tona_install_core SYSTEM PUBLIC ${TONA_REPO_DIR}/engine/third_party)

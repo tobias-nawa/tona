@@ -1,8 +1,10 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Adaptive VRAM reserve from observed desktop use (issue #180, research/90-adaptive-parameters-audit.md):
-// Tracks VRAM held by the desktop compositor, browser, and other apps and raises the effective reserve immediately
-// above the configured floor, decaying slowly after a calm window. Pure host module: unit-tested without a GPU.
+// Tracks VRAM held by the desktop compositor, browser, and other apps. The effective reserve is the memory that stays
+// free as room for their growth: max(floor, margin of their use), where the margin is 15% clamped to 256 to 512 MiB.
+// Their use itself is not part of it, because the free figure already excludes it. Pure host module: unit-tested
+// without a GPU.
 #pragma once
 
 #include <cstdint>
@@ -81,7 +83,7 @@ private:
     bool has_sample_ = false;
 };
 
-// One-shot startup helper: evaluates max(floor, observed_other + margin) clamped to the config cap.
+// One-shot startup helper: evaluates max(floor, margin(observed_other)) clamped to the config cap.
 // Returns floor unchanged when unified == true, adaptive == false, or total_vram_bytes <= 0.
 int64_t startup_vram_reserve_bytes(const VramReserveConfig& cfg, int64_t free_vram_bytes, int64_t tona_vram_bytes = 0);
 

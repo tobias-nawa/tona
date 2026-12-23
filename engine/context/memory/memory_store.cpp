@@ -24,12 +24,12 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// How many hashes of erased texts a project keeps: one per deleted entry, the oldest go first.
-constexpr size_t kMaxErased = 1000;
-// Two entries of one kind with at least this share of their words in common are one statement said twice.
+// Two entries of one kind with at least this share of their words in common are one statement said twice. By design,
+// not measured (research/2026-12-23-memory-thresholds.md).
 constexpr double kSameStatement = 0.6;
 constexpr size_t kMinWordsToCompare = 3;
-// A "forget that" names an entry when this share of the words is shared, and no other entry comes close.
+// A "forget that" names an entry when this share of the words is shared, and no other entry comes close (the best must
+// score kForgetMargin times the second). By design, not measured (research/2026-12-23-memory-thresholds.md).
 constexpr double kForgetMatch = 0.3;
 constexpr double kForgetMargin = 1.5;
 
@@ -89,7 +89,7 @@ void forget_text(MemoryProject& p, const std::string& text) {
     if (text.empty()) return;
     if (p.salt.empty()) p.salt = random_salt();
     p.erased.push_back(erased_hash(p.salt, text));
-    if (p.erased.size() > kMaxErased) p.erased.erase(p.erased.begin(), p.erased.end() - kMaxErased);
+    if (p.erased.size() > kMemoryMaxErased) p.erased.erase(p.erased.begin(), p.erased.end() - kMemoryMaxErased);
 }
 
 bool erased_before(const MemoryProject& p, const std::string& text) {

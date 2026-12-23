@@ -6,6 +6,8 @@
 #include <cmath>
 #include <format>
 
+#include "models/context_floors.h"
+
 namespace tona::install {
 
 namespace {
@@ -302,6 +304,12 @@ void project_load(const Anchor& a, const Machine& m, const Traffic& t, const Loa
     e.per_agent = {each * (1 - width), each * (1 + width)};
     e.together = {e.per_agent.lo * load.agents, e.per_agent.hi * load.agents};
     e.width_load = width;
+    const Load normal{load.agents, std::min(load.context, static_cast<double>(kAgentPromptTokens))};
+    if (normal.context < load.context) {
+        const double each_normal = decode_per_agent_tps(a, use, t, normal);
+        e.per_agent_normal = {each_normal * (1 - width), each_normal * (1 + width)};
+        e.together_normal = {e.per_agent_normal.lo * load.agents, e.per_agent_normal.hi * load.agents};
+    }
     const double pf_load = prefill_tps_at_depth(a, use, t, load.context);
     if (pf_load > 0) {
         const double pf_w = prefill_load_width(fit_prefill_curve(a, t), e, load.context);

@@ -54,7 +54,9 @@ struct JudgeMessage {
     bool asks = false;
 };
 JudgeMessage judge_message(std::string_view content);
-inline constexpr size_t kJudgeContextBytes = 700;
+// Counted in characters, not bytes: Japanese gets the room Latin text gets (a token is about four Latin characters, but
+// about one of Japanese: the tokenizer is not at hand in this layer, so the limit is the one for the wider script).
+inline constexpr size_t kJudgeContextChars = 700;
 
 // Candidates of one user message, in order, at most `kGateMaxPerMessage`.
 std::vector<GateCandidate> gate_user_message(std::string_view content);

@@ -11,7 +11,7 @@
 namespace tona::install {
 
 const std::vector<int>& context_steps() {
-    static const std::vector<int> steps = {65536, 131072, 262144};
+    static const std::vector<int> steps(kContextSteps.begin(), kContextSteps.end());
     return steps;
 }
 

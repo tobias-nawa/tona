@@ -55,7 +55,7 @@ double mid(const Range& r) { return (r.lo + r.hi) / 2; }
 void test_recommendation(const Module& m) {
     const Hardware big = ref_pc(66), small = ref_pc(33.6);
     const Settings sb = m.recommend(big), ss = m.recommend(small);
-    expect(sb.ram_gb == 60 && ss.ram_gb == 27, "RAM limit: installed minus 6 GB, rounded down");
+    expect(sb.ram_gb == 58 && ss.ram_gb == 26, "RAM limit: installed minus the engine reserve, rounded down");
     expect(sb.vram_gb > 15.4 && sb.vram_gb < 15.6 && !sb.vram_limit, "VRAM: what is free, no limit written");
     expect(sb.ctx_auto && ss.ctx_auto, "the context is auto by default");
     // the recommended model (Inkling) keeps its cache in graphics memory and runs one conversation
@@ -132,7 +132,7 @@ void test_estimate_contains_the_card(const Module& m) {
     const Hardware big = ref_pc(66);
     Settings s = m.recommend(big);
     // the setup of the card measurements: two conversations at 256K (hip_gfx1200.cpp REFERENCE_RAM_FOR_EXPERTS_GB)
-    s.seqs = 2, s.ctx = 262144;
+    s.seqs = 2, s.ctx = 262144, s.vram_used_gb = 0;  // the card's rates: nothing else open
     for (const tona::offer::ModelCard& c : tona::offer::model_cards()) {
         const tona::offer::Rate* r = c.rate_at(kListContext);
         if (!r || !r->decode_tps) continue;

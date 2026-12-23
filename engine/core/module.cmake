@@ -40,6 +40,7 @@ tona_unit_test(expert_host SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_expert_h
 tona_unit_test(expert_tiers SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_expert_tiers.cpp)
 tona_unit_test(vram_governor SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_vram_governor.cpp)
 tona_unit_test(vram_reserve SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_vram_reserve.cpp LIBS tona_backend)
+tona_unit_test(kv_fit SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_fit.cpp LIBS tona_backend)
 tona_unit_test(vram_monitor SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_vram_monitor.cpp LIBS tona_backend)
 tona_unit_test(env_budget SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_env_budget.cpp ARGS limited)
 add_test(NAME env_budget_unlimited COMMAND test_env_budget unlimited)
