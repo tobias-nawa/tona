@@ -28,6 +28,19 @@ void Forward::tap_at(TapStage stage, int n) {
     if (stage == TapStage::Down) tap_vec(xn_, n, tap_down_), tap_residual();
 }
 
+void Forward::tap_wide(bool layer_end, int n) {
+    if (!tap_) return;
+    const size_t count = (size_t)n * h_.d;
+    std::vector<float> x(count), pending(count);
+    HIPCHECK(hipStreamSynchronize(st_));
+    HIPCHECK(hipMemcpy(x.data(), x_, count * sizeof(float), hipMemcpyDeviceToHost));
+    if (layer_end) {
+        HIPCHECK(hipMemcpy(pending.data(), xn_, count * sizeof(float), hipMemcpyDeviceToHost));
+        for (size_t i = 0; i < count; i++) x[i] += pending[i];
+    }
+    (layer_end ? *tap_ : tap_mid_).push_back(std::move(x));
+}
+
 // x_ holds the residual before the down projection of the layer, which sits in xn_ and is added by the next kernel
 void Forward::tap_residual() {
     std::vector<float> x(h_.d), dn(h_.d);

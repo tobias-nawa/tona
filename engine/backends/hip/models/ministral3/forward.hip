@@ -439,6 +439,7 @@ void Forward::run_wide_ffn(uint32_t l, int n) {
     launch_add_rmsnorm_fp8({x_, xn_, L.ffn_norm, need_f16 ? x16_ : nullptr, fp8_on_ ? x8_ : nullptr,
                             fp8_on_ ? sx_ : nullptr, d, n, h_.rms_eps},
                            st_);
+    tap_wide(false, n);
     proj_prefill(L.gate, g_, n, true);
     proj_prefill(L.up, u_, n, true);
     const bool down_fp8 = fp8_out_ && (ff % 64 == 0) && (L.down.out >= 512);
@@ -457,7 +458,10 @@ void Forward::run_wide(const int32_t* tokens, int n, int n_logits, float* logits
         std::memcpy(host_emb_.data() + (size_t)t * d, e.data(), (size_t)d * 4);
     }
     HIPCHECK(hipMemcpyAsync(x_, host_emb_.data(), host_emb_.size() * 4, hipMemcpyHostToDevice, st_));
-    for (uint32_t l = 0; l < h_.n_layer; ++l) run_wide_attn(l, n), run_wide_ffn(l, n);
+    for (uint32_t l = 0; l < h_.n_layer; ++l) {
+        run_wide_attn(l, n), run_wide_ffn(l, n);
+        tap_wide(true, n);
+    }
     launch_add(x_, xn_, (int64_t)n * d, st_);
     for (int t = n - n_logits; t < n; ++t) {
         launch_rmsnorm({x_ + (size_t)t * d, out_norm_, xn_, nullptr, d, 1, h_.rms_eps}, st_);
