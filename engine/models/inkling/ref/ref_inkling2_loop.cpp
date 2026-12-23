@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <stdexcept>
 
 #include "base/env.h"
@@ -193,7 +194,20 @@ std::vector<float> Inkling2Oracle::moe(uint32_t ip, const Vec& x, Trace* trace) 
     const Inkling2Layer& L = m_.layers()[ip];
     const MoeWeights& w = L.moe;
     const Vec logits = mv(*w.router, x);
-    const Routing route = route_sigmoid_eps(logits, weights(*w.router_bias).data(), h_.n_used, 1e-20f, h_.expert_scale);
+    Routing route = route_sigmoid_eps(logits, weights(*w.router_bias).data(), h_.n_used, 1e-20f, h_.expert_scale);
+    if (trace) {
+        const float* bias = weights(*w.router_bias).data();
+        std::vector<float> key(logits.size());
+        for (size_t e = 0; e < key.size(); e++) key[e] = sigmoid(logits[e]) + bias[e];
+        std::vector<float> sorted = key;
+        std::partial_sort(sorted.begin(), sorted.begin() + h_.n_used + 1, sorted.end(), std::greater<float>());
+        trace->router_margin.push_back(sorted[h_.n_used - 1] - sorted[h_.n_used]);
+        trace->router_key.push_back(std::move(key));
+    }
+    if (trace && trace->experts.size() < trace->forced_experts.size()) {
+        trace->routed_experts.push_back(route.experts);
+        route = route_forced(logits, trace->forced_experts[trace->experts.size()], 1e-20f, h_.expert_scale);
+    }
     const int64_t ff = h_.expert_ff, d = h_.d;
     Vec out(d, 0.0f), gu(2 * ff), act(ff), y(d);
     for (size_t i = 0; i < route.experts.size(); i++) {
@@ -203,6 +217,8 @@ std::vector<float> Inkling2Oracle::moe(uint32_t ip, const Vec& x, Trace* trace) 
         for (int64_t j = 0; j < d; j++) out[j] += route.weights[i] * y[j];
     }
     if (trace) trace->experts.push_back(route.experts);
+    if (fault_on() && (int64_t)ip == env::integer("TONA_REF_FAULT_LAYER", -1))  // test-only, see ref_ops.h
+        for (float& v : out) v *= (float)env::number("TONA_REF_FAULT_SCALE", 1.0);
     return out;
 }
 
