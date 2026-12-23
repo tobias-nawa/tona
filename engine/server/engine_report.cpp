@@ -138,13 +138,14 @@ std::string Engine::decode_diag(const Act& a) const {
     return std::format(
         "\n  DIAG hits {} misses {} cpu_experts {} ({:.1f}/pass) gpu_direct {} fills {} yields {} launches {} "
         "wait {:.0f} ms read {:.0f} ms cpu {:.0f} ms select {:.0f} ms fill {:.0f} ms prefetch_wait {:.0f} ms "
-        "prefetched {} used {} mtp_stale {} mtp_dyn {} early {}/{}",
+        "prefetched {} used {} mtp_stale {} mtp_dyn {} early {}/{} upload {:.1f} MB pass {:.1f} ms",
         n.expert_hits - o.expert_hits, n.expert_misses - o.expert_misses, n.cpu_experts - o.cpu_experts,
         (n.cpu_experts - o.cpu_experts) / passes, n.gpu_direct - o.gpu_direct, n.fills - o.fills, n.yields - o.yields,
         n.launches - o.launches, (n.wait_s - o.wait_s) * 1e3, (n.read_s - o.read_s) * 1e3, (n.cpu_s - o.cpu_s) * 1e3,
         (n.select_s - o.select_s) * 1e3, (n.fill_s - o.fill_s) * 1e3, (n.prefetch_wait_s - o.prefetch_wait_s) * 1e3,
         n.prefetched - o.prefetched, n.prefetch_used - o.prefetch_used, n.mtp_stale - o.mtp_stale,
-        n.mtp_dyn - o.mtp_dyn, n.early_hits - o.early_hits, n.early_misses - o.early_misses);
+        n.mtp_dyn - o.mtp_dyn, n.early_hits - o.early_hits, n.early_misses - o.early_misses,
+        (n.upload_bytes - o.upload_bytes) / 1048576.0, a.job->gen_s * 1e3 / passes);
 }
 
 void Engine::finish(Act& a) {
