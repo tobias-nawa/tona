@@ -37,20 +37,13 @@ struct PassTradeoff {
     bool wide_pays = false;
 };
 
-// `missing_narrow` and `missing_wide`: routed experts per layer in host RAM under each pass. `cold_share`: the share of
-// the router's picks on the coldest n experts of a layer (pick_order.h); empty counts every expert the same. The loss
-// per share of picks is the one the context rule uses (the budget's loss_per_missing_share, default
-// kLossPerMissingShare); the wide pass also has to keep the decode loss it causes inside the planner's own limit
-// (kContextLossShare).
-inline PassTradeoff wide_pass_tradeoff(int n_expert, double missing_narrow, double missing_wide,
-                                       const std::vector<double>& cold_share,
-                                       double loss_per_missing_share = kLossPerMissingShare,
-                                       const PassRates& rates = {}) {
+// `loss_narrow` and `loss_wide`: the decode share lost under the placement each pass leaves (host_read_price.h
+// make_decode_loss over the plan's slots per layer). The wide pass also has to keep the loss it adds inside the
+// planner's own limit (kContextLossShare).
+inline PassTradeoff pass_tradeoff(double loss_narrow, double loss_wide, const PassRates& rates = {}) {
     PassTradeoff t;
     t.prefill_seconds_saved = rates.prompt_tokens / rates.prefill_narrow - rates.prompt_tokens / rates.prefill_wide;
-    const double extra_picks = std::max(0.0, detail::cold_share_at(cold_share, n_expert, missing_wide) -
-                                                 detail::cold_share_at(cold_share, n_expert, missing_narrow));
-    const double decode_share_lost = loss_per_missing_share * extra_picks;
+    const double decode_share_lost = std::max(0.0, loss_wide - loss_narrow);
     t.decode_seconds_lost = decode_share_lost * rates.answer_tokens / rates.decode;
     t.wide_pays = t.prefill_seconds_saved > t.decode_seconds_lost && decode_share_lost <= kContextLossShare;
     return t;

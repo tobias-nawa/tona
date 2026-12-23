@@ -3,6 +3,7 @@
 // The context the setup shows for an automatic setting (core/setup/kv_plan.cpp kv_shown_ctx), and the CUDA work buffers
 // the planner counts (models/inkling/vram_geometry.h cuda_work_bytes) against the sizes the 16 GB card allocated.
 #include <cmath>
+#include <numeric>
 #include <string>
 #include <vector>
 
@@ -110,6 +111,43 @@ void test_lasting_choices_ignore_what_is_free() {
     }
 }
 
+tona::inkling::HostReadShape inkling_read_shape();
+
+// The exact rule of "auto" (vram_plan.h plan_exact_context): the loss recomputed from the final allocation stays within
+// the limit beyond the placement at the base context, for cards of 8, 12 and 16 GB, with a table where a double count
+// of the cold share would show (the coldest expert takes no picks at all) and without one.
+void test_auto_context_keeps_the_loss_within_the_limit() {
+    const in::InklingFiles& f = in::kInklingFiles;
+    const tona::inkling::HostReadShape shape = inkling_read_shape();
+    std::vector<double> zero_first(129);
+    for (int n = 0; n <= 128; n++)
+        zero_first[(size_t)n] = n <= 1 ? 0.0 : (n - 1) / 127.0 * 1.0;  // the coldest takes nothing
+    for (const std::vector<double>& cold : {std::vector<double>{}, zero_first}) {
+        for (const double gb : {8.0, 12.0, 16.0}) {
+            tona::inkling::VramBudget b;
+            b.free_vram = static_cast<int64_t>(gb * 1e9), b.reserve = 1ll << 30;
+            b.non_expert_weights = f.dense_bytes, b.fixed_buffers = 1ll << 30, b.drafter_bytes = 640ll << 20;
+            b.expert_weights = std::accumulate(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end(), int64_t{0});
+            b.bytes_per_pos = 22526, b.wanted_ctx = 262144, b.n_expert = f.n_expert, b.n_layer = f.n_layer;
+            b.loop_start = f.loop_start, b.loop_end = f.loop_end;
+            b.layer_expert_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
+            b.cold_share = cold, b.auto_ctx = true;
+            b.decode_loss = tona::inkling::make_decode_loss(shape, 448e9, 5.3e9, cold);
+            const tona::inkling::VramPlan p = tona::inkling::plan_vram(b);
+            // the base: the context at which every expert is resident, at least the smallest offered one
+            const int64_t avail = b.free_vram - b.reserve - b.non_expert_weights - b.fixed_buffers - b.drafter_bytes;
+            const int64_t base = std::max<int64_t>(tona::kSmallestOfferedCtx,
+                                                   (avail - tona::inkling::expert_total_bytes(b)) / b.bytes_per_pos);
+            tona::inkling::VramBudget at_base = b;
+            at_base.auto_ctx = false, at_base.wanted_ctx = base;
+            const double base_loss = b.decode_loss(tona::inkling::plan_vram(at_base).vram_experts);
+            EXPECT(1.0 - b.decode_loss(p.vram_experts) >=
+                   (1.0 - base_loss) * (1.0 - tona::inkling::kContextLossShare) - 1e-9);
+            EXPECT(p.max_ctx >= base);
+        }
+    }
+}
+
 // Slots per layer of the plan's core-first allocation with `total` expert slots on the card: the looped core fills
 // first
 std::vector<int> core_first_slots(const tona::inkling::HostReadShape& s, int total) {
@@ -182,6 +220,7 @@ int main() {
             test_cuda_work_bytes_against_the_card();
             test_runtime_split_between_setup_and_engine();
             test_lasting_choices_ignore_what_is_free();
+            test_auto_context_keeps_the_loss_within_the_limit();
             test_host_read_price_core_costs_more();
             test_host_read_rate_of_the_two_starts();
         });

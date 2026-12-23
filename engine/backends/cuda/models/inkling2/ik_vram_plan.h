@@ -5,6 +5,7 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -18,9 +19,11 @@ struct IkVramBudget {
     int64_t free_vram = 0;
     int64_t reserve = 0;
     bool auto_ctx = false;  // the user left the context on auto: the loss rule sets it (plan_default_context)
-    double loss_per_missing_share = 0.0;  // decode speed lost per unit share of picks in host RAM (host_read_price.h)
-    int64_t total_vram = 0;               // the whole card, 0 when unknown
-    int64_t held_by_others = -1;          // bytes other programs hold, -1 when unknown
+    // decode speed lost with `slots` experts per layer on the card (host_read_price.h make_decode_loss); empty: the
+    // planner's constant rule
+    std::function<double(const std::vector<int>&)> decode_loss;
+    int64_t total_vram = 0;       // the whole card, 0 when unknown
+    int64_t held_by_others = -1;  // bytes other programs hold, -1 when unknown
     int64_t dense_weights = 0;
     int64_t expert_weights = 0;
     int64_t state_and_work = 0;
@@ -83,7 +86,7 @@ inline IkVramPlan plan_ik_vram(const IkVramBudget& b) {
     s.bytes_per_pos = b.kv_per_pos, s.wanted_ctx = b.wanted_ctx > 0 ? std::min(b.wanted_ctx, native) : native;
     s.n_expert = b.n_expert, s.free_host_ram = b.free_host_ram, s.cold_share = b.cold_share;
     s.auto_ctx = b.auto_ctx;
-    if (b.loss_per_missing_share > 0.0) s.loss_per_missing_share = b.loss_per_missing_share;
+    s.decode_loss = b.decode_loss;
     if (b.n_layer > 0) s.n_layer = b.n_layer, s.loop_start = b.loop_start, s.loop_end = b.loop_end;
     if ((int)b.layer_expert_bytes.size() == s.n_layer) s.layer_expert_bytes = b.layer_expert_bytes;
     tona::inkling::VramPlan p = tona::inkling::plan_vram(s);

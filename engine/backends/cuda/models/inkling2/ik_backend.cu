@@ -34,19 +34,21 @@ namespace tona::cuda {
 
 namespace {
 
-// The decode speed one unit of picks in host RAM costs on this card (models/inkling/host_read_price.h): the bytes of a
-// token's picks over the rate at which the card reads mapped host memory (measured at the start), against the time of a
-// token with every expert resident. A rate that could not be measured counts as almost nothing, so no expert is moved
-// for context.
-double ik_loss_per_missing_share(const Inkling2Hparams& h, const IkVramBudget& b, const DeviceInfo& dev) {
+// The decode speed lost with a placement of experts (models/inkling/host_read_price.h): the picks that miss in each
+// layer over its visits, at the rate the card reads mapped host memory (measured at the start) times the share a decode
+// pass reaches, against the time of a token with every expert resident. A rate that could not be measured counts as
+// almost nothing, so no expert is moved for context.
+std::function<double(const std::vector<int>&)> ik_decode_loss(const Inkling2Hparams& h, const IkVramBudget& b,
+                                                              const DeviceInfo& dev) {
     inkling::HostReadShape s;
     s.n_layer = b.n_layer, s.loop_start = b.loop_start, s.loop_end = b.loop_end, s.loop_count = b.loop_count;
     s.n_expert = b.n_expert, s.n_used = (int)h.n_used, s.dense_bytes = b.dense_weights;
     s.layer_expert_bytes = b.layer_expert_bytes;
     const double measured = host_read_bytes_per_s();
     constexpr double kUnmeasured = 1e6;  // bytes per second: a price so high that the rule keeps every expert
-    return inkling::loss_per_missing_share(
-        s, dev.bw_gbps * 1e9, (measured > 0.0 ? measured : kUnmeasured) * inkling::kDecodeBandwidthShare, b.cold_share);
+    return inkling::make_decode_loss(std::move(s), dev.bw_gbps * 1e9,
+                                     (measured > 0.0 ? measured : kUnmeasured) * inkling::kDecodeBandwidthShare,
+                                     b.cold_share);
 }
 
 IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,
@@ -86,7 +88,7 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
     }
     b.cold_share = ik_expert_order(m).cold_share;
     b.auto_ctx = env::integer("TONA_CTX_AUTO", 0) != 0;
-    b.loss_per_missing_share = ik_loss_per_missing_share(h, b, dev);
+    b.decode_loss = ik_decode_loss(h, b, dev);
     b.can_map_host = dev.can_map_host;
     if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
     b.free_host_ram = inkling::free_host_bytes_after_headroom(host_ram);
@@ -129,22 +131,19 @@ int ik_choose_pass(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wa
     const int forced = (int)env::integer("TONA_IK_PREFILL_CHUNK", 0);
     if (forced) return std::clamp(forced, 128, kIkWidestPass);
     if (dev.has_watchdog && dev.total_vram <= (9ULL << 30)) return kIkMaxPass;
-    const int n_expert = (int)m.hp().n_expert;
-    auto missing = [&](int pass) {
+    // the placement each pass leaves, and what it costs in decode speed
+    auto placed = [&](int pass) {
         try {
-            return (double)(n_expert - ik_make_plan(m, dev, wanted, pass, has_drafter).vram_experts_per_layer);
+            return ik_make_plan(m, dev, wanted, pass, has_drafter).vram_experts_by_layer;
         } catch (const std::runtime_error&) {
-            return -1.0;  // the card does not start with this pass
+            return std::vector<int>{};  // the card does not start with this pass
         }
     };
-    const double narrow = missing(kIkMaxPass), wide = missing(kIkDefaultPass);
-    if (wide < 0.0) return kIkMaxPass;
-    if (narrow < 0.0) return kIkDefaultPass;
-    const IkVramBudget price = ik_make_budget(m, dev, wanted, kIkDefaultPass, has_drafter);
-    return tona::inkling::wide_pass_tradeoff(n_expert, narrow, wide, price.cold_share, price.loss_per_missing_share)
-                   .wide_pays
-               ? kIkDefaultPass
-               : kIkMaxPass;
+    const std::vector<int> narrow = placed(kIkMaxPass), wide = placed(kIkDefaultPass);
+    if (wide.empty()) return kIkMaxPass;
+    if (narrow.empty()) return kIkDefaultPass;
+    const auto loss = ik_make_budget(m, dev, wanted, kIkDefaultPass, has_drafter).decode_loss;
+    return tona::inkling::pass_tradeoff(loss(narrow), loss(wide)).wide_pays ? kIkDefaultPass : kIkMaxPass;
 }
 
 class IkCudaBackend final : public backend::Backend {

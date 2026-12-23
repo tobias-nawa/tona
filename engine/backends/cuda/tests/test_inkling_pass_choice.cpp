@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
+#include "models/inkling/host_read_price.h"
 #include "models/inkling/pass_choice.h"
 #include "testing/test_support.h"
 
@@ -27,36 +28,48 @@ tona::cuda::IkVramBudget budget(int64_t free_mib, int64_t state_and_work_mib) {
     return b;
 }
 
-double missing(int64_t free_mib, int64_t state_and_work_mib) {
-    return kExperts - tona::cuda::plan_ik_vram(budget(free_mib, state_and_work_mib)).vram_experts_per_layer;
+tona::inkling::HostReadShape shape() {
+    tona::inkling::HostReadShape s;
+    s.n_layer = 24, s.loop_start = 6, s.loop_end = 18, s.loop_count = 3, s.n_expert = kExperts, s.n_used = 8;
+    s.dense_bytes = 919 * kMiB;
+    s.layer_expert_bytes.assign(24, int64_t{9728} * kMiB / 24);
+    return s;
+}
+
+// the decode share lost under the placement the planner leaves with `state_and_work_mib` of buffers
+double loss(int64_t free_mib, int64_t state_and_work_mib, const std::vector<double>& cold = {}) {
+    const auto fn = tona::inkling::make_decode_loss(shape(), 448e9, 5.3e9, cold);
+    return fn(tona::cuda::plan_ik_vram(budget(free_mib, state_and_work_mib)).vram_experts_by_layer);
 }
 
 void test_cards_of_8_12_16_gb() {
     for (const int64_t free_mib : {7500, 11500, 15300}) {
-        const double narrow = missing(free_mib, 743), wide = missing(free_mib, 743 + 219 + 80);
+        const double narrow = loss(free_mib, 743), wide = loss(free_mib, 743 + 219 + 80);
         EXPECT(wide >= narrow);
-        const auto t = tona::inkling::wide_pass_tradeoff(kExperts, narrow, wide, {});
+        const auto t = tona::inkling::pass_tradeoff(narrow, wide);
         EXPECT(t.prefill_seconds_saved > 1.0 && t.prefill_seconds_saved < 2.0);  // 17,000 tokens: 10.3 s against 9.0 s
-        // 300 MiB are about 4 of 128 experts per layer: a few thousandths of the decode time
+        // 300 MiB are about 4 of 128 outer experts per layer: a small part of the decode time
         EXPECT(t.decode_seconds_lost < 0.5);
-        EXPECT(t.wide_pays);
+        // the wide pass pays unless its added loss passes the planner's own limit (a card of 12 GB with most of the
+        // experts already missing loses 3.5 % more with it)
+        EXPECT(t.wide_pays ==
+               (t.prefill_seconds_saved > t.decode_seconds_lost && wide - narrow <= tona::inkling::kContextLossShare));
     }
 }
 
 void test_a_hot_loss_keeps_the_narrow_pass() {
-    // 40 more experts per layer missing with the wide pass, 1 % of the picks each: the decode loss exceeds the prefill
-    // gain
-    std::vector<double> steep(kExperts + 1, 1.0);
-    for (int n = 0; n <= 100; n++) steep[n] = 0.01 * n;  // every cold expert takes 1 % of the picks
-    EXPECT(!tona::inkling::wide_pass_tradeoff(kExperts, 20.0, 60.0, steep).wide_pays);
-    EXPECT(tona::inkling::wide_pass_tradeoff(kExperts, 20.0, 21.0, steep).wide_pays);
-    // the planner's own limit for the decode loss holds the wide pass back as well
-    EXPECT(!tona::inkling::wide_pass_tradeoff(kExperts, 0.0, 12.0, {}).wide_pays);
+    // a loss that the wide pass adds above the planner's own limit holds it back, whatever the prefill gain
+    EXPECT(!tona::inkling::pass_tradeoff(0.0, 0.2).wide_pays);
+    // a loss that costs more seconds over the answer than the prefill saves (1.3 s) keeps 512 as well
+    tona::inkling::PassRates long_answer;
+    long_answer.answer_tokens = 20000.0;
+    EXPECT(!tona::inkling::pass_tradeoff(0.0, 0.02, long_answer).wide_pays);
+    EXPECT(tona::inkling::pass_tradeoff(0.0, 0.001).wide_pays);
     // the rates are inputs: a prefill that gains nothing from the wide pass (experts in host RAM wait per chunk) keeps
     // 512
     tona::inkling::PassRates flat;
     flat.prefill_wide = flat.prefill_narrow;
-    EXPECT(!tona::inkling::wide_pass_tradeoff(kExperts, 0.0, 0.0, {}, 0.49, flat).wide_pays);
+    EXPECT(!tona::inkling::pass_tradeoff(0.0, 0.0, flat).wide_pays);
 }
 
 }  // namespace
