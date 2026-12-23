@@ -21,6 +21,9 @@ inline constexpr double kCudaPrefillRateWide = 1889.0;
 // Decode rate of the same card with every expert resident (2026-11-30 forward measurement at 512 context, without the
 // drafter, so the answer time is an upper bound and the loss of missing experts is counted high)
 inline constexpr double kCudaDecodeRate = 74.0;
+// Prefill speed that the FP8 attention copies give (rate with them over rate without, minus one); to be measured
+// (ABBA at 17,000 prompt tokens), 0 until then: the copies are made only where they cost no context
+inline constexpr double kCudaFp8PrefillGain = 0.0;
 // The request the comparison is made for: the prompt length of the prefill measurement and an answer of 1,000 tokens
 inline constexpr double kTypicalPromptTokens = 17000.0;
 inline constexpr double kTypicalAnswerTokens = 1000.0;

@@ -12,6 +12,7 @@
 
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/host_read.h"
 #include "backends/cuda/models/inkling2/ik_draft.h"
 #include "backends/cuda/models/inkling2/ik_expert_order.h"
@@ -72,6 +73,9 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
     }
     b.cold_share = ik_expert_order(m).cold_share;
     b.auto_ctx = env::integer("TONA_CTX_AUTO", 0) != 0;
+    if (dense_fp8_enabled())
+        b.dense_fp8_bytes = inkling::cuda_fp8_bytes(ik_buffer_shape(h), pass),
+        b.fp8_prefill_gain = inkling::kCudaFp8PrefillGain;
     b.decode_loss = ik_decode_loss(h, b, dev);
     ik_set_ring(m, b);
     b.can_map_host = dev.can_map_host;
@@ -150,9 +154,9 @@ public:
         // the graphs), then the free memory is measured and the rows get what is left above the reserve
         const int64_t planned_ctx = max_ctx_;
         IkMemStages stages;
-        fw_ =
-            std::make_unique<IkForward>(m, max_ctx_, chunk_, plan_.vram_experts_per_layer, plan_.vram_experts_by_layer,
-                                        IkForwardFlags{dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0, true});
+        fw_ = std::make_unique<IkForward>(
+            m, max_ctx_, chunk_, plan_.vram_experts_per_layer, plan_.vram_experts_by_layer,
+            IkForwardFlags{dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0, true, plan_.fp8_dense});
         vram_tick_.init(dev_);
         stages.mark("state", ik_state_bytes(h_, chunk_));
         if (use_drafter_ && o.drafter) {

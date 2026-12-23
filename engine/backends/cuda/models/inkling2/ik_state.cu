@@ -371,10 +371,17 @@ void IkForward::Impl::warm_up() {
     auto note = [&](const char* what, int n) {
         if (!check) return;
         const size_t f = free_now();
-        size_t fp8 = 0;
+        size_t fp8 = 0, rawb = 0, f32b = 0, bf16b = 0, scr = 0;
         for (const auto& kv : fp8_w_) fp8 += kv.second.w8.bytes() + kv.second.sw.bytes();
-        std::fprintf(stderr, "cuda inkling2: warm-up %s %d: %lld MiB taken, FP8 copies %zu MiB\n", what, n,
-                     (long long)(last > f ? (last - f) >> 20 : 0), fp8 >> 20);
+        for (const auto& kv : raw_) rawb += kv.second.bytes();
+        for (const auto& kv : f32_) f32b += kv.second.bytes();
+        for (const auto& kv : bf16_) bf16b += kv.second.bytes();
+        for (const auto& kv : scratch_) scr += kv.second.bytes();
+        std::fprintf(stderr,
+                     "cuda inkling2: warm-up %s %d: %lld MiB taken, FP8 copies %zu MiB, uploaded tensors %zu MiB, F32 "
+                     "copies %zu MiB, BF16 copies %zu MiB, scratch %zu MiB\n",
+                     what, n, (long long)(last > f ? (last - f) >> 20 : 0), fp8 >> 20, rawb >> 20, f32b >> 20,
+                     bf16b >> 20, scr >> 20);
         last = f;
     };
     run(toks.data(), wide, std::min(8, wide), lg.data(), nullptr);
