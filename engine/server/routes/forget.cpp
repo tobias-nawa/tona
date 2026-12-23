@@ -7,6 +7,7 @@
 #include "server/cache/chat_tags.h"
 #include "server/cache/forget_files.h"
 #include "server/checkpoint_file.h"
+#include "server/context/context_hook.h"
 #include "server/server_context.h"
 
 namespace tona::server {
@@ -21,6 +22,7 @@ void forget_error(httplib::Response& res, int status, const char* code, const st
 }
 
 struct Target {
+    std::string name;  // the session name; empty for all
     uint64_t tag = 0;
     bool all = false;
 };
@@ -34,14 +36,14 @@ std::optional<Target> parse_target(const httplib::Request& req, httplib::Respons
         return forget_error(res, 400, "invalid_request", "give either \"session\" or \"all\": true"), std::nullopt;
     if (has_all) {
         if (body["all"] != true) return forget_error(res, 400, "invalid_request", "\"all\" must be true"), std::nullopt;
-        return Target{0, true};
+        return Target{"", 0, true};
     }
     if (!body["session"].is_string())
         return forget_error(res, 400, "invalid_request", "\"session\" must be a string"), std::nullopt;
     const std::string name = body["session"].get<std::string>();
     if (name.empty() || name.size() > kMaxSessionBytes)
         return forget_error(res, 400, "invalid_request", "\"session\" must hold 1 to 128 bytes"), std::nullopt;
-    return Target{chat_tag(name), false};
+    return Target{name, chat_tag(name), false};
 }
 
 }  // namespace
@@ -59,6 +61,12 @@ void register_forget_routes(ServerContext& ctx) {
             sum.stash += n->stash, sum.slots += n->slots, sum.files += n->files, sum.failed += n->failed;
             sum.bytes += n->bytes;
         }
+        // Lookback summaries, ledger and project memory of the chat (engine/context)
+        ContextHook::Forgotten lb;
+        if (ctx.context) {
+            const uint64_t tenant = tenant_hash_for_request(req, "");
+            lb = t->all ? ctx.context->forget_all(tenant) : ctx.context->forget_session(tenant, t->name);
+        }
         // The files of models that are not loaded
         const char* dir = tona::env::text("TONA_PROMPT_CACHE");
         if (dir && *dir) {
@@ -67,8 +75,10 @@ void register_forget_routes(ServerContext& ctx) {
                 t->all ? forget_all_files(*index, dir, DISK_MAGIC, SEG_MAGIC) : forget_tag_files(*index, dir, t->tag);
             sum.files += st.files, sum.failed += st.failed, sum.bytes += st.bytes;
         }
-        const json answer = {{"files", sum.files}, {"stash", sum.stash}, {"bytes", sum.bytes}, {"slot", sum.slots > 0},
-                             {"slots", sum.slots}, {"lookback", 0},      {"memory", 0},        {"all", t->all}};
+        const json answer = {
+            {"files", sum.files}, {"stash", sum.stash},      {"bytes", sum.bytes},  {"slot", sum.slots > 0},
+            {"slots", sum.slots}, {"lookback", lb.lookback}, {"memory", lb.memory}, {"memory_kept", lb.memory_kept},
+            {"all", t->all}};
         if (sum.failed > 0) {
             json err = {
                 {"error", {{"code", "partial"}, {"message", std::format("{} files could not be removed", sum.failed)}}},
