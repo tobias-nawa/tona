@@ -5,6 +5,8 @@
 // the connection and answers late.
 #pragma once
 
+#include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -12,6 +14,11 @@
 #include "base/io/httplib_include.h"
 #ifdef _WIN32
 #include <windows.h>
+#endif
+#ifdef __APPLE__
+#include <arpa/inet.h>
+#include <libproc.h>
+#include <sys/proc_info.h>
 #endif
 #ifdef _WIN32
 #include <iphlpapi.h>
@@ -50,11 +57,42 @@ inline void fast_refusal([[maybe_unused]] httplib::Client& c) {
 #endif
 }
 
+#ifdef __APPLE__
+// A TCP socket in LISTEN on the port in one of the processes this user may inspect (libproc, as lsof reads it); the
+// server runs as the user who asks
+inline bool macos_listener_on(int port) {
+    std::vector<pid_t> pids(static_cast<size_t>(std::max(proc_listallpids(nullptr, 0), 0)) + 64);
+    const int n = proc_listallpids(pids.data(), static_cast<int>(pids.size() * sizeof(pid_t)));
+    for (int i = 0; i < n; ++i) {
+        const int bytes = proc_pidinfo(pids[i], PROC_PIDLISTFDS, 0, nullptr, 0);
+        if (bytes <= 0) continue;
+        std::vector<proc_fdinfo> fds(static_cast<size_t>(bytes) / sizeof(proc_fdinfo) + 16);
+        const int got =
+            proc_pidinfo(pids[i], PROC_PIDLISTFDS, 0, fds.data(), static_cast<int>(fds.size() * sizeof(proc_fdinfo)));
+        for (int k = 0; k < got / static_cast<int>(sizeof(proc_fdinfo)); ++k) {
+            socket_fdinfo si{};
+            if (fds[k].proc_fdtype != PROX_FDTYPE_SOCKET ||
+                proc_pidfdinfo(pids[i], fds[k].proc_fd, PROC_PIDFDSOCKETINFO, &si, sizeof si) != sizeof si ||
+                si.psi.soi_kind != SOCKINFO_TCP)
+                continue;
+            const tcp_sockinfo& t = si.psi.soi_proto.pri_tcp;
+            if (t.tcpsi_state == TSI_S_LISTEN && ntohs(static_cast<uint16_t>(t.tcpsi_ini.insi_lport)) == port)
+                return true;
+        }
+    }
+    return false;
+}
+#endif
+
 // True when a socket listens on this port of the local machine. Windows answers a connect to a listener whose accept
 // queue is full with a refusal (measured: after 2 s, at once with fast_refusal), the same as a closed port, where Linux
-// and macOS drop the SYN and the connect times out. So a refusal there is only "not running" when no listener exists.
-// Elsewhere a refusal is a refusal.
+// drops the SYN and the connect times out. macOS answers it with a reset or a refusal (measured on macOS 27: both,
+// at once), which the HTTP client reports as the same connection error as a closed port. So a refusal there is only
+// "not running" when no listener exists. Elsewhere a refusal is a refusal.
 inline bool local_listener_exists([[maybe_unused]] int port) {
+#ifdef __APPLE__
+    return macos_listener_on(port);
+#endif
 #ifdef _WIN32
     ULONG size = 0;
     GetExtendedTcpTable(nullptr, &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_LISTENER, 0);

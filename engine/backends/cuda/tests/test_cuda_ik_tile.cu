@@ -22,11 +22,12 @@ namespace {
 using namespace tona::cuda;
 constexpr int kNkv = 8, kHd = 128, kKeys = kIkTcKeys;
 
+template <class Fm>
 __global__ void k_tiles(IkAttnArgs a, int kvh, int cnt, uint16_t* out) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
     __shared__ __half tile[kKeys * 128];
     for (int is_v = 0; is_v < 2; ++is_v) {
-        ik_tc_load_tile(a, is_v != 0, 0, cnt, kvh, tile);
+        ik_tc_load_tile<Fm>(a, is_v != 0, 0, cnt, kvh, tile);
         ik_tc_wait_loads();
         __syncthreads();
         for (int i = threadIdx.x; i < kKeys * 128; i += blockDim.x)
@@ -36,13 +37,19 @@ __global__ void k_tiles(IkAttnArgs a, int kvh, int cnt, uint16_t* out) {
 #endif
 }
 
-std::vector<uint16_t> run(const IkAttnArgs& a, int kvh, int cnt) {
+template <class Fm>
+std::vector<uint16_t> run_fmt(const IkAttnArgs& a, int kvh, int cnt) {
     DevBuf d(2 * kKeys * 128 * 2);
-    k_tiles<<<1, 128>>>(a, kvh, cnt, d.as<uint16_t>());
+    k_tiles<Fm><<<1, 128>>>(a, kvh, cnt, d.as<uint16_t>());
     cuda_check(cudaDeviceSynchronize(), "tiles");
     std::vector<uint16_t> out(2 * kKeys * 128);
     cuda_check(cudaMemcpy(out.data(), d.raw(), out.size() * 2, cudaMemcpyDeviceToHost), "download");
     return out;
+}
+
+// The tile of a call whose rows have the format of a.kv8_fmt (the instance the launchers pick)
+std::vector<uint16_t> run(const IkAttnArgs& a, int kvh, int cnt) {
+    return a.kv8_fmt == tona::kv8::kInt4 ? run_fmt<IkFmtI4>(a, kvh, cnt) : run_fmt<IkFmtI8>(a, kvh, cnt);
 }
 
 // Integers in [-63, 63]: distinct for 127 of the 128 dims of a key and different for every key, and far enough apart

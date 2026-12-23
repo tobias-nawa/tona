@@ -196,7 +196,15 @@ bool Backend::draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<fl
 void Backend::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
     if (pending_ != 0) throw std::logic_error("Inkling backend: prefill before the commit of the last pass");
     if ((int64_t)tokens_.size() + n > max_ctx_) throw std::runtime_error("Inkling backend: context full");
-    fwd_->prefill(tokens, n, nll);
+    const int64_t p0 = fwd_->pos();
+    fwd_->set_stop(&prefill_abort());
+    try {
+        fwd_->prefill(tokens, n, nll);
+    } catch (const backend::PrefillAborted&) {
+        // The chunks done are in the caches: the token list follows them, so pos() is that of a chunk boundary
+        tokens_.insert(tokens_.end(), tokens, tokens + (fwd_->pos() - p0));
+        throw;
+    }
     tokens_.insert(tokens_.end(), tokens, tokens + n);
 }
 

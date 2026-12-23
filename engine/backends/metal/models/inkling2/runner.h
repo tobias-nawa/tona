@@ -37,7 +37,7 @@ struct RunnerCfg {
     const Gguf* drafter = nullptr;
 };
 
-class Runner {
+class Runner : public backend::PrefillStop {
 public:
     Runner(Device& dev, Weights& w, const Inkling2LoopModel& m, const RunnerCfg& cfg);
 

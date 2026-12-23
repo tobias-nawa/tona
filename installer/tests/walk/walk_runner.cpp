@@ -148,7 +148,12 @@ void Rig::terms(Terms t) {
 
 void Rig::settle() {
     // The steps end or wait on the gate: both leave the screen as it stays. The wizard has no signal for it.
-    for (int i = 0; i < 2000; i++) {
+    // A step that has not settled is a broken world or a very slow machine; a screen taken before it settled would be
+    // reported as findings of the screen, so the wait ends in an error with the screen, not in a silent return. The
+    // limit is a deadline, not a count of polls: a loaded machine runs fewer polls in the same time.
+    constexpr std::chrono::seconds kSettleLimit{120};
+    const auto deadline = std::chrono::steady_clock::now() + kSettleLimit;
+    while (std::chrono::steady_clock::now() < deadline) {
         const std::string text = wizard_->screen_text();
         // a verification follows its finished download on the screen: the first frame must not end the wait
         const bool waiting = phase_ == in::Phase::Verify
@@ -159,6 +164,7 @@ void Rig::settle() {
         if (hold_ && text.contains("Stopped, see the log")) throw std::runtime_error("the held run stopped:\n" + text);
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
+    throw std::runtime_error("the step did not settle in time:\n" + wizard_->screen_text());
 }
 
 void Rig::finish() {

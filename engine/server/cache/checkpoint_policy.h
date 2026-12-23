@@ -54,6 +54,7 @@ public:
     static constexpr double kMinRateTokS = 1.0;
     static constexpr double kMaxRateTokS = 1e6;
     static constexpr double kMaxStashSampleS = 30.0;
+    static constexpr double kMinDiskSampleS = 1e-4;
 
     void observe_prefill(size_t tokens, double seconds) {
         if (tokens < kMinPrefillSampleTokens || !std::isfinite(seconds) || seconds < kMinPrefillSampleS) return;
@@ -67,6 +68,21 @@ public:
         const double clamped = std::clamp(seconds, kMinStashSampleS, kMaxStashSampleS);
         stash_s_ = has_stash_ ? (1.0 - kEmaAlpha) * stash_s_ + kEmaAlpha * clamped : clamped;
         has_stash_ = true;
+    }
+
+    // The disk rate (bytes/s) of the checkpoint files: a read is the measurement that counts; until one was made the
+    // rate of the last file this process wrote stands in (same disk, page cache included, so a first estimate only)
+    void observe_disk(double bytes, double seconds, bool is_read) {
+        if (!std::isfinite(seconds) || seconds < kMinDiskSampleS || bytes <= 0 || (has_disk_read_ && !is_read)) return;
+        const double rate = bytes / seconds;
+        disk_bytes_s_ = has_disk_read_ && is_read ? (1.0 - kEmaAlpha) * disk_bytes_s_ + kEmaAlpha * rate : rate;
+        has_disk_ = true, has_disk_read_ = has_disk_read_ || is_read;
+    }
+    // Reading a file of `bytes` takes less time than computing `tokens` again. Both rates must be measured, else the
+    // answer is yes (the first read is the measurement).
+    bool load_pays(double bytes, size_t tokens) const {
+        if (!has_disk_ || !has_prefill_) return true;
+        return bytes / disk_bytes_s_ < static_cast<double>(tokens) / prefill_tok_s_;
     }
 
     CheckpointThresholds thresholds(bool deterministic = false) const {
@@ -90,6 +106,8 @@ private:
     double stash_s_ = kPriorStashS;
     bool has_prefill_ = false;
     bool has_stash_ = false;
+    double disk_bytes_s_ = 0;
+    bool has_disk_ = false, has_disk_read_ = false;
 };
 
 }  // namespace tona::server

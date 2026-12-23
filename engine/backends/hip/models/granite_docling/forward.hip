@@ -316,7 +316,9 @@ void Forward::decode_layer(uint32_t l, int64_t cur_pos, const int64_t* pos_dev, 
 
 void Forward::record_decode_step(int64_t cur_pos, const int64_t* pos_dev, bool with_logits) {
     const int d = (int)h_.d;
-    const int splits = pos_dev ? attn_splits_ : ((cur_pos + 1 >= 64) ? attn_splits_ : 1);
+    // One split count for every pass and position: the key chunks and their merge order fix the rounding of the
+    // softmax sums (docs/backends/README.md#bit-identity)
+    const int splits = attn_splits_;
     for (uint32_t l = 0; l < h_.n_layer; ++l) decode_layer(l, cur_pos, pos_dev, splits);
     if (with_logits) {
         const bool lm_q8 = matvec_q8_direct_supported(lm_head_.type);

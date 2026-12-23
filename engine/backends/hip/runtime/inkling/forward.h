@@ -70,6 +70,9 @@ public:
     // n tokens from the next position in chunks, without logits; nll (n entries): -log p of tokens[i + 1] after token i
     // (the last entry stays 0), which runs the output head on every row: for quality checks, not for serving
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll = nullptr);
+    // Backend::prefill_abort(): asked before each chunk (each token of prefill_by_steps); pos() is then the consumed
+    // part
+    void set_stop(const std::function<bool()>* stop) { stop_ = stop; }
     // n <= kVerify tokens in one pass with the logits of every token [n][vocab]; save() before and restore() after take
     // the state back to the save point (the caches' extra positions are overwritten by the next pass)
     static constexpr int kVerify = 8;
@@ -187,6 +190,7 @@ private:
     const Inkling2LoopModel& m_;
     const Inkling2Hparams& h_;
     Weights w_;
+    const std::function<bool()>* stop_ = nullptr;
     int64_t pos_ = 0, max_ctx_;
     int chunk_ = kChunk;
     Tap tap_;

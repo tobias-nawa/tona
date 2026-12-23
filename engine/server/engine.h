@@ -89,6 +89,8 @@ private:
     bool prefill_failed(Job& j, const std::exception& e, bool had_slot);
     PrefillInfo prefill_with_images(Job& j);
     bool interrupted(const Job& j);
+    bool others_wait();
+    void pump_pieces();
     void finish_warm(Job& j);
     void start_generation(std::shared_ptr<Job> jp);
     bool on_token(Act& a, int32_t t);

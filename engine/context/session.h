@@ -75,6 +75,8 @@ struct Frozen {
     std::vector<Message> head;
     std::vector<uint64_t> keys;
     size_t head_tokens = 0;
+    std::vector<std::string> ledger_ids;  // items the head ledger shows
+    size_t ledger_tokens = 0;  // of head_tokens, the active ledger text (the guard budget is what this leaves)
     size_t built_n_ctx = 0;
     bool valid() const { return cut > 0; }
 };
@@ -91,6 +93,7 @@ struct ArchiveEntry {
     std::string summary;
     double score = 0.0;
     size_t chars = 0;
+    size_t tokens = 0;   // counted when the section was seen live: no bytes-per-token guess
     bool model = false;  // summary written by the model (else extractive digest or none)
 };
 
@@ -121,7 +124,7 @@ struct SummaryWork {
     int section_id = 0;
     bool archived = false;  // section left the live history (client compaction); only its summary is missing
     std::vector<Message> msgs;
-    std::string ledger_listing;
+    Ledger ledger;  // the active items are listed in the summary request, clipped to its room (ledger_listing_for)
     std::string previous;
     size_t tokens = 0;
     bool is_upgrade = false;
@@ -177,11 +180,9 @@ public:
     std::optional<SummaryWork> next_work() const;
 
     // Stores a section summary and applies the model's structured JSON diff to the session ledger.
-    bool store_summary(uint64_t id, uint64_t key, SectionSummary sm, const std::string& raw_diff,
-                       size_t ledger_cap = 8000);
+    bool store_summary(uint64_t id, uint64_t key, SectionSummary sm, const std::string& raw_diff);
     // The same for a section that was summarized in chunks: every chunk's diff is applied, in order.
-    bool store_summary_parts(uint64_t id, uint64_t key, SectionSummary sm, const std::vector<std::string>& raw_diffs,
-                             size_t ledger_cap = 8000);
+    bool store_summary_parts(uint64_t id, uint64_t key, SectionSummary sm, const std::vector<std::string>& raw_diffs);
 
     // Finished chunks of a section summary (the model's raw output per chunk, in order), kept in RAM only until the
     // section is complete, so that several short pauses add up. Counted only for the same number of chunks.
@@ -258,8 +259,8 @@ private:
     bool extend(Session& s, const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes,
                 const TokenCounter& count);
     std::optional<SummaryWork> archived_work(const Session& s) const;
-    bool store_archived_summary(Session& s, uint64_t key, SectionSummary& sm, const std::vector<std::string>& raw_diffs,
-                                size_t ledger_cap);
+    bool store_archived_summary(Session& s, uint64_t key, SectionSummary& sm,
+                                const std::vector<std::string>& raw_diffs);
     void archive_dropped(Session& s, size_t keep);
     static void scrub_archive(Session& s, const std::string& needle);
     static void scrub_partials(Session& s, const std::string& needle);

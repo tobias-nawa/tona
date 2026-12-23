@@ -46,8 +46,15 @@ public:
     virtual void set_prefill_yield(const PrefillYield&) {}
     // Stop predicate for the next prefill() calls (empty: none). Called on the prefill thread only, up to once per
     // layer, so it must be cheap and must not block; when it returns true the backend stops at its next safe boundary,
-    // leaves the slot as at a chunk boundary or as reset, and throws PrefillAborted.
-    virtual void set_prefill_abort(std::function<bool()>) {}
+    // leaves the slot as at a chunk boundary or as reset, and throws PrefillAborted. The base keeps the predicate;
+    // every chunk loop of a prefill() calls throw_if_prefill_aborted() at its chunk boundary
+    // (tools/tests/test_prefill_abort.py).
+    virtual void set_prefill_abort(std::function<bool()> stop) { prefill_abort_ = std::move(stop); }
+    const std::function<bool()>& prefill_abort() const { return prefill_abort_; }
+    bool prefill_abort_requested() const { return prefill_abort_ && prefill_abort_(); }
+    void throw_if_prefill_aborted() const {
+        if (prefill_abort_requested()) throw PrefillAborted();
+    }
     // Rows of the images in the next prefill (for the virtual ids in its tokens, core/image_rows.h); nullptr clears.
     // A backend that cannot take images returns false and the server refuses image requests for it
     virtual bool set_image_rows(const ImageRows* rows) {
@@ -114,6 +121,7 @@ public:
     virtual bool needs_warm_up() const { return false; }
 
 private:
+    std::function<bool()> prefill_abort_;
     bool stash_capable() const {
         return has_state() || snap_layout().splittable() || state_bytes() > 0 || kv_row_bytes() > 0 ||
                stash_bytes() > 0;

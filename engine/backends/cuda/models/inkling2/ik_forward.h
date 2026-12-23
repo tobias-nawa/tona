@@ -47,11 +47,13 @@ public:
     void warm();
     // defer_kv: the global caches start with the rows the warm-up passes need; resize_kv gives them their size once
     // everything else is allocated and the free memory is measured (the graphs are dropped: capture them again)
-    void warm_graphs();  // captures the graphs of decode, verify and prefill chunks (after resize_kv again)
-    void seal();         // from here no request allocates: a shape without a graph runs eagerly
+    void warm_graphs();        // captures the graphs of decode, verify and prefill chunks (after resize_kv again)
+    void prepare_snapshots();  // allocates the save and history-mark buffers now
+    void seal();               // from here no request allocates: a shape without a graph runs eagerly
     uint64_t allocs_since_seal() const;
-    int64_t kv_rows() const;    // positions the global caches hold now
-    size_t work_bytes() const;  // the scratch vectors, quantized inputs, work lists and FP8 copies held now
+    int64_t kv_rows() const;          // positions the global caches hold now
+    std::string work_report() const;  // every work buffer of 1 MiB or more by name, for the plan formula
+    size_t work_bytes() const;        // the scratch vectors, quantized inputs, work lists and FP8 copies held now
     size_t kv_bytes_held() const;
     void resize_kv(int64_t rows);
 

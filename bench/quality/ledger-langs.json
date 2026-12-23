@@ -1,0 +1,39 @@
+{
+  "note": "Wordings for tools/compaction/ledger_bench.py: a decision, the question about it, and the wording of a later change, in six languages. {thing} is taken from 'things' of the same language, {key} is an identifier, {value} a code.",
+  "en": {
+    "things": ["retry limit", "cache size", "request timeout", "batch size", "log retention"],
+    "decision": "Decision: the {thing} of {key} is {value}.",
+    "question": "What is the {thing} of {key}?",
+    "change": "After the review {key} keeps its {thing} at {value} from now on."
+  },
+  "de": {
+    "things": ["Wiederholungsgrenze", "Zwischenspeichergroesse", "Zeitlimit", "Stapelgroesse", "Aufbewahrungsdauer"],
+    "decision": "Entscheidung: die {thing} von {key} ist {value}.",
+    "question": "Wie lautet die {thing} von {key}?",
+    "change": "Nach der Pruefung behaelt {key} bei der {thing} ab jetzt {value}."
+  },
+  "fr": {
+    "things": ["limite de reessais", "taille du cache", "delai de requete", "taille de lot", "duree de conservation"],
+    "decision": "Decision : la {thing} de {key} vaut {value}.",
+    "question": "Quelle est la {thing} de {key} ?",
+    "change": "Apres la revue, {key} garde desormais pour la {thing} la valeur {value}."
+  },
+  "es": {
+    "things": ["limite de reintentos", "tamano de cache", "tiempo de espera", "tamano de lote", "retencion de registros"],
+    "decision": "Decision: el {thing} de {key} es {value}.",
+    "question": "Cual es el {thing} de {key}?",
+    "change": "Tras la revision, {key} mantiene en el {thing} el valor {value} a partir de ahora."
+  },
+  "ru": {
+    "things": ["предел повторов", "размер кэша", "тайм-аут запроса", "размер пакета", "срок хранения журнала"],
+    "decision": "Решение: {thing} для {key} равен {value}.",
+    "question": "Чему равен {thing} для {key}?",
+    "change": "После проверки для {key} теперь действует {thing}: {value}."
+  },
+  "ja": {
+    "things": ["再試行回数の上限", "キャッシュの大きさ", "要求のタイムアウト", "バッチの大きさ", "ログの保存期間"],
+    "decision": "決定: {key} の{thing}は {value} です。",
+    "question": "{key} の{thing}はいくつですか。",
+    "change": "レビューの後、{key} の{thing}は今後 {value} になります。"
+  }
+}

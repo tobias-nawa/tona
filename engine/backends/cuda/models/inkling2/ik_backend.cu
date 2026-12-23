@@ -14,6 +14,8 @@
 #include "backends/cuda/device.h"
 #include "backends/cuda/models/inkling2/ik_draft.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"
+#include "backends/cuda/models/inkling2/ik_geometry.h"
+#include "backends/cuda/models/inkling2/ik_mem_stages.h"
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "backends/cuda/plan.h"
 #include "backends/cuda/vram_tick.h"
@@ -27,43 +29,6 @@
 namespace tona::cuda {
 
 namespace {
-
-// Scratch vectors, quantized inputs and CUDA graphs (dev.free_vram already excludes the live CUDA context, and
-// TONA_VRAM_RESERVE_MB separately reserves desktop/driver headroom).
-constexpr size_t kWorkspace = static_cast<size_t>(inkling::kCudaWorkspaceBytes);
-constexpr size_t kDrafterVram = static_cast<size_t>(inkling::kCudaDrafterVramBytes);
-
-// Bytes of the state outside the global caches (see ik_state.cu) for a pass of `pass` tokens
-size_t ik_state_bytes(const Inkling2Hparams& h, int pass) {
-    inkling::BufferShape s;
-    s.d = h.d, s.n_head_kv = h.n_head_kv, s.head_dim = h.head_dim, s.conv = h.conv, s.window = h.window;
-    s.visits = h.n_visits(), s.global_visits = h.n_global_visits();
-    return static_cast<size_t>(inkling::cuda_state_bytes(s, pass));
-}
-
-// The DSpark drafter keeps F16 K and V of its one global layer for every context position (IkDrafter::kv_row_bytes),
-// with the KV head count and head size of the target
-size_t ik_drafter_kv_row_bytes(const Inkling2Hparams& h) {
-    return 2 * (size_t)h.n_head_kv * h.head_dim * sizeof(__half);
-}
-
-size_t ik_kv_row_bytes(const Inkling2Hparams& h) { return (size_t)inkling::kv_bytes_per_position(h); }
-
-// Weights on the device: every tensor but the token embedding (a host lookup)
-size_t ik_weight_bytes(const Inkling2LoopModel& m) {
-    size_t n = 0;
-    for (const TensorInfo& t : m.gguf().tensors()) n += t.bytes;
-    return n - m.tok_embd()->bytes;
-}
-
-size_t ik_expert_weight_bytes(const Inkling2LoopModel& m) {
-    size_t n = 0;
-    for (const Inkling2Layer& L : m.layers()) {
-        if (L.moe.gate_exps) n += L.moe.gate_exps->bytes;
-        if (L.moe.down_exps) n += L.moe.down_exps->bytes;
-    }
-    return n;
-}
 
 IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,
                             bool has_drafter = false) {
@@ -175,20 +140,26 @@ public:
         // Everything but the KV rows first (weights, experts, drafter, state, the work buffers of every pass shape and
         // the graphs), then the free memory is measured and the rows get what is left above the reserve
         const int64_t planned_ctx = max_ctx_;
+        IkMemStages stages;
         fw_ =
             std::make_unique<IkForward>(m, max_ctx_, chunk_, plan_.vram_experts_per_layer, plan_.vram_experts_by_layer,
                                         IkForwardFlags{dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0, true});
         vram_tick_.init(dev_);
+        stages.mark("state");
         if (use_drafter_ && o.drafter) {
             dr_ = std::make_unique<IkDrafter>(*o.drafter, m, fw_->kv_rows());
             fw_->set_feat_taps(dr_->target_layers());
         }
+        stages.mark("drafter");
         fw_->warm();
+        stages.mark("weights and pass buffers");
         fw_->warm_graphs();
-        fw_->save();  // the snapshot buffers a request would allocate
-        fw_->mark_hist();
+        stages.mark("graphs");
+        fw_->prepare_snapshots();  // the buffers a request would allocate
         if (dr_) dr_->save(static_cast<cudaStream_t>(fw_->stream_raw()));
-        fw_->reset();
+        stages.mark("snapshots");
+        if (env::flag("TONA_CUDA_ALLOC_CHECK"))
+            std::fprintf(stderr, "cuda inkling2: load stages: %s\n", stages.text().c_str());
         fit_kv(planned_ctx);
         fw_->seal();
         logits_.resize((size_t)backend::BMAX * h_.vocab_real);
@@ -217,12 +188,11 @@ public:
     // cache addresses, so they are captured again once the rows have their size.
     void fit_kv(int64_t planned) {
         size_t free_b = 0, total_b = 0;
-        cuda_check(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
+        cuda_check(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");  // everything but the KV rows is in
         const int64_t row = (int64_t)ik_kv_row_bytes(h_) + (dr_ ? (int64_t)ik_drafter_kv_row_bytes(h_) : 0);
         const int64_t held = (int64_t)(fw_->kv_bytes_held() + (dr_ ? dr_->kv_bytes_held() : 0));
         const int64_t reserve = (int64_t)cuda_startup_reserve_bytes(free_b + (size_t)held, dev_.total_vram,
                                                                     dev_.has_watchdog, dev_.integrated);
-        // the small caches go back to the pool when the real ones are allocated
         const int64_t avail = (int64_t)free_b + held;
         const backend::KvFit fit = backend::kv_rows_that_fit(planned, avail, reserve, row);
         if (fit.rows < 1) throw std::runtime_error("CUDA inkling2_loop: no room for a KV cache above the reserve");
@@ -231,8 +201,9 @@ public:
         max_ctx_ = fw_->max_ctx();
         fw_->warm_graphs();
         fw_->reset();
-        std::fprintf(stderr, "cuda inkling2: work buffers %zu MiB (plan %lld MiB)\n", fw_->work_bytes() >> 20,
-                     (long long)(kWorkspace >> 20));
+        std::fprintf(stderr, "cuda inkling2: work buffers %zu MiB (plan %lld MiB)%s%s\n", fw_->work_bytes() >> 20,
+                     (long long)(kWorkspace >> 20), env::flag("TONA_CUDA_ALLOC_CHECK") ? "; " : "",
+                     env::flag("TONA_CUDA_ALLOC_CHECK") ? fw_->work_report().c_str() : "");
         cuda_check(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
         measured_vram_ = dev_.free_vram > free_b ? dev_.free_vram - free_b : 0;  // free before the load less after
         std::fprintf(
@@ -284,6 +255,7 @@ public:
         const int chunk = ik_prefill_step_chunk(chunk_, nll != nullptr, det, backend::BMAX);
         const bool force_wide = nll != nullptr || !det;
         for (int i = 0; i < n; i += chunk) {
+            throw_if_prefill_aborted();
             const int c = std::min(chunk, n - i);
             const int64_t p0 = pos();
             padded_.resize((size_t)c * h_.vocab);

@@ -430,6 +430,7 @@ void KolibriPrefillEngine::prefill(KolibriSeqState& st, KolibriOffload* offload,
     const DevMat& emb = w_.tok_embd();
 
     for (int off = 0; off < n; off += chunk_) {
+        if (backend::prefill_stop_requested(stop_)) throw backend::PrefillAborted();
         const int m = std::min(chunk_, n - off);
         std::memcpy(h_toks_.as<int32_t>(), tokens + off, static_cast<size_t>(m) * sizeof(int32_t));
         cuda_check(cudaMemcpyAsync(toks_.raw(), h_toks_.as<void>(), static_cast<size_t>(m) * sizeof(int32_t),

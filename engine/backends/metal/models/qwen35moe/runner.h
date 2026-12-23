@@ -35,7 +35,7 @@ struct Layout {
     uint64_t kv_row() const { return (uint64_t)n_attn * 2 * kv; }
 };
 
-class Runner {
+class Runner : public backend::PrefillStop {
 public:
     Runner(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int seqs, int chunk);
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok, bool backup);

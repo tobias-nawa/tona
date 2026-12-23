@@ -3,8 +3,10 @@
 """Shared fixtures: the gate scripts are plain modules next to each other, the others have no package either."""
 
 import importlib.util
+import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -70,3 +72,19 @@ def write(root: Path, name: str, text: str = "") -> Path:
 def commit_all(root: Path, message: str = "x") -> None:
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", message)
+
+
+@pytest.fixture
+def path_without(tmp_path: Path) -> Callable[[str], str]:
+    """A PATH of links to every program of the host except one, so a test does not see that tool."""
+
+    def build(name: str) -> str:
+        links = tmp_path / f"path-without-{name}"
+        links.mkdir()
+        for folder in map(Path, os.environ["PATH"].split(os.pathsep)):
+            for tool in folder.iterdir() if folder.is_dir() else ():
+                if tool.name != name and not (links / tool.name).is_symlink():
+                    (links / tool.name).symlink_to(tool)
+        return str(links)
+
+    return build

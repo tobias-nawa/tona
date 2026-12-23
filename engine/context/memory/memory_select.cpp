@@ -95,7 +95,9 @@ std::vector<const MemoryEntry*> matching(const std::vector<const MemoryEntry*>& 
 
 }  // namespace
 
-size_t memory_budget_tokens(size_t effective_ctx) { return guard_budget_tokens(effective_ctx) / 2; }
+// One token of memory notes per 50 tokens of the window (2%): half of what the guard block got before the one ledger
+// budget; without floor and ceiling, the notes themselves are bounded by what the project memory holds.
+size_t memory_budget_tokens(size_t effective_ctx) { return effective_ctx / 50; }
 
 std::string render_memory_block(const std::vector<const MemoryEntry*>& entries) {
     if (entries.empty()) return {};

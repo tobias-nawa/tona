@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "context/ledger.h"
 #include "context/text.h"
 
 namespace tona::context {
@@ -16,6 +17,21 @@ namespace tona::context {
 // matching ledger_diff_json_schema().
 std::vector<Message> summary_request(const std::vector<Message>& section, const std::string& ledger_listing,
                                      size_t transcript_chars, const std::string& previous = "");
+
+// Tokens the model may write for one section summary (the max_tokens of the request)
+inline constexpr size_t kSummaryAnswerTokens = 1024;
+
+// The summary request of a chunk with the ledger listing clipped to what is left of the window (n_ctx) after the
+// request without a listing and the answer: the listing never makes the request too large for the window.
+std::vector<Message> summary_request_in(const std::vector<Message>& section, const Ledger& ledger,
+                                        size_t transcript_chars, const std::string& previous, size_t n_ctx,
+                                        const TokenCounter& count);
+
+// The active ledger items as the listing of a summary request, within `room_tokens`: pinned items and rules first, then
+// the items whose words fit the text of the section (an item the model has to supersede is one that the section talks
+// about), then the rest. Items that are left out stay active and unchanged.
+std::string ledger_listing_for(const Ledger& ledger, std::string_view section_text, size_t room_tokens,
+                               const TokenCounter& count);
 
 // Splits a section into runs of whole messages of about `chunk_tokens` tokens (a message above that is a run of its
 // own), as [first, last) message ranges. `chunk_tokens` 0 gives the whole section as one run. Every run is summarized

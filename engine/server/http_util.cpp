@@ -101,6 +101,12 @@ void log_refused(const Job& j, size_t prompt_tokens, int64_t max_ctx) {
     fprintf(stderr, "%s %s\n", hms().c_str(), refused_row(j, prompt_tokens, max_ctx).c_str());
 }
 
+std::function<bool()> client_alive(const httplib::Request& req) {
+    return [closed = req.is_connection_closed] { return !closed(); };
+}
+
+void log_stopped(const Job& j, size_t done) { fprintf(stderr, "%s %s\n", hms().c_str(), stopped_row(j, done).c_str()); }
+
 void dump_request(const httplib::Request& req) {
     const char* dd = tona::env::text("TONA_DUMP_DIR");
     if (!dd || !*dd) return;
@@ -143,7 +149,7 @@ struct ParkedWatch {
 void drain(Job& j, const std::function<bool(const std::string&)>& on_piece, const std::function<bool()>& alive,
            const std::function<bool()>& on_parked) {
     const int64_t ping_ms = std::max<int64_t>(10, tona::env::integer("TONA_PARKED_PING_MS", 5000));
-    const auto wait_ms = std::chrono::milliseconds(std::min<int64_t>(500, ping_ms));
+    const auto wait_ms = std::min(kAliveCheckInterval, std::chrono::milliseconds(ping_ms));
     auto last = std::chrono::steady_clock::now();
     ParkedWatch pw{ping_ms, last, false};
     while (true) {
@@ -168,7 +174,7 @@ void drain(Job& j, const std::function<bool(const std::string&)>& on_piece, cons
             j.cancel = true;
             return;
         }
-        if (!fin && now - last >= std::chrono::milliseconds(500)) {
+        if (!fin && now - last >= kAliveCheckInterval) {
             last = now;
             if (!alive()) {
                 j.cancel = true;
@@ -178,11 +184,17 @@ void drain(Job& j, const std::function<bool(const std::string&)>& on_piece, cons
     }
 }
 
-bool wait_started(Job& j, const std::function<bool()>& ping) {
+bool wait_started(Job& j, const std::function<bool()>& ping, const std::function<bool()>& alive,
+                  std::chrono::milliseconds check, std::chrono::milliseconds ping_every) {
     std::unique_lock lk(j.mu);
-    while (!j.cv.wait_for(lk, std::chrono::seconds(5), [&] { return j.started; })) {
+    auto last_ping = std::chrono::steady_clock::now();
+    while (!j.cv.wait_for(lk, check, [&] { return j.started; })) {
         lk.unlock();
-        const bool ok = ping();
+        bool ok = !alive || alive();
+        if (ok && std::chrono::steady_clock::now() - last_ping >= ping_every) {
+            ok = ping();
+            last_ping = std::chrono::steady_clock::now();
+        }
         lk.lock();
         if (!ok) {
             j.cancel = true;

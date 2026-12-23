@@ -83,6 +83,7 @@ void SessionStore::archive_dropped(Session& s, size_t keep) {
             entry.model = it->second.model;
         }
         entry.chars = section_chars(entry.msgs);
+        entry.tokens = sec.tokens;
         total_chars += entry.chars;
         arc->push_back(std::move(entry));
     }

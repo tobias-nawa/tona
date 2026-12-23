@@ -13,6 +13,7 @@
 
 #include "core/backend_types.h"
 #include "gguf/hasher.h"
+#include "server/cache/kv_pieces.h"
 #include "server/cache/prefix_store.h"
 
 namespace tona::server {
@@ -90,19 +91,12 @@ std::string segment_path(const std::string& dir, uint64_t fingerprint, const Seg
 bool write_checkpoint(const std::string& path, uint64_t fingerprint, const std::vector<float>& logits,
                       const backend::HostSnap& snap);
 
-// The KV part of a checkpoint as planes of rows, in file order (HostSnap::kv is the planes one after another). `rows`
-// returns the bytes of rows [row0, row0 + rows) of a plane: in `scratch` (room for max(piece_bytes, one row)) or in
-// memory that stays valid until the next call. With piece_bytes == 0 every plane is read as one piece and no scratch
-// exists (the whole snapshot is the case of one piece per plane).
-struct KvPlane {
-    size_t row_bytes = 0, rows = 0;
-};
-using KvRows = std::function<const uint8_t*(size_t plane, size_t row0, size_t rows, uint8_t* scratch)>;
-struct KvPieces {
-    std::vector<KvPlane> planes;
-    KvRows rows;
-    size_t piece_bytes = 0;
-};
+// The two ends of a checkpoint file around its KV rows: header, tokens, logits and state; then pool, drafter ring and
+// image tags. write_checkpoint_pieces is head, planes, tail; a job over several calls (cache/pieces_job.h) is the same
+// with the planes in steps. `n_kv` is the sum of the plane bytes.
+void put_checkpoint_head(NewFile& out, uint64_t fingerprint, const std::vector<float>& logits,
+                         const backend::HostSnap& head, size_t n_kv);
+bool put_checkpoint_tail(NewFile& out, const backend::HostSnap& head);
 
 // The checkpoint of `head` (everything but head.kv) with its KV read in pieces: the bytes of write_checkpoint, in the
 // same order. false if the write or a read failed or `cancel` returned true between two pieces; the caller removes the
