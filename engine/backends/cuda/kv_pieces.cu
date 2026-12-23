@@ -33,77 +33,139 @@ private:
     cudaEvent_t ev_[2] = {};
 };
 
-// bytes from device memory to dst: chunk i is copied into buffer i % 2 while chunk i - 1 goes on to dst
-void d2h(uint8_t* dst, const uint8_t* dev, size_t bytes, cudaStream_t st) {
-    if (bytes == 0) return;
-    KvStage& g = KvStage::get();
-    const size_t n = (bytes + kStageChunkBytes - 1) / kStageChunkBytes;
-    const auto chunk = [&](size_t i) { return std::min(kStageChunkBytes, bytes - i * kStageChunkBytes); };
-    const auto drain = [&](size_t i) {
-        cuda_check(cudaEventSynchronize(g.ev(i % 2)), "kv stage wait");
-        std::memcpy(dst + i * kStageChunkBytes, g.buf(i % 2), chunk(i));
-    };
-    for (size_t i = 0; i < n; ++i) {
-        cuda_check(cudaMemcpyAsync(g.buf(i % 2), dev + i * kStageChunkBytes, chunk(i), cudaMemcpyDeviceToHost, st),
-                   "kv read");
-        cuda_check(cudaEventRecord(g.ev(i % 2), st), "kv stage record");
-        if (i > 0) drain(i - 1);
-    }
-    drain(n - 1);
-}
-
-// bytes from src to device memory: the CPU fills buffer i % 2 once the copy that last used it is done
-void h2d(uint8_t* dev, const uint8_t* src, size_t bytes, cudaStream_t st) {
-    if (bytes == 0) return;
-    KvStage& g = KvStage::get();
-    const size_t n = (bytes + kStageChunkBytes - 1) / kStageChunkBytes;
-    for (size_t i = 0; i < n; ++i) {
-        const size_t len = std::min(kStageChunkBytes, bytes - i * kStageChunkBytes);
-        if (i >= 2) cuda_check(cudaEventSynchronize(g.ev(i % 2)), "kv stage wait");
-        std::memcpy(g.buf(i % 2), src + i * kStageChunkBytes, len);
-        cuda_check(cudaMemcpyAsync(dev + i * kStageChunkBytes, g.buf(i % 2), len, cudaMemcpyHostToDevice, st),
-                   "kv write");
-        cuda_check(cudaEventRecord(g.ev(i % 2), st), "kv stage record");
-    }
-    cuda_check(cudaStreamSynchronize(st), "kv write sync");
-}
+// A run of bytes in VRAM and the host memory it is copied from or to
+struct Span {
+    uint8_t* dev;
+    uint8_t* host;
+    size_t bytes;
+};
 
 // The part of [row0, row0 + rows) that lies in VRAM, in rows
 size_t hot_part(const KvPlane& p, size_t row0, size_t rows) {
     return p.hot_rows <= row0 ? 0 : std::min(rows, p.hot_rows - row0);
 }
 
+// The spans of a plane's rows [row0, row0 + rows) in VRAM (hot) and in pinned host memory (cold), with the host side at
+// `host`
+void add_plane(const KvPlane& p, size_t row0, size_t rows, uint8_t* host, std::vector<Span>& hot,
+               std::vector<Span>& cold) {
+    const size_t h = hot_part(p, row0, rows);
+    if (h > 0) hot.push_back({p.hot + row0 * p.row, host, h * p.row});
+    if (h < rows) cold.push_back({p.cold + (row0 + h - p.hot_rows) * p.row, host + h * p.row, (rows - h) * p.row});
+}
+
+// Walks the spans as one byte stream and hands out up to `cap` bytes at a time, as pieces of single spans: a staging
+// chunk holds the tail of one plane and the head of the next, so the ring never stops at a plane boundary
+class Walker {
+public:
+    explicit Walker(const std::vector<Span>& s) : s_(s) {}
+    // f(span, offset in span, length, offset in chunk) for each piece; returns the bytes taken
+    template <class F>
+    size_t take(size_t cap, F&& f) {
+        size_t got = 0;
+        while (got < cap && i_ < s_.size()) {
+            const size_t len = std::min(cap - got, s_[i_].bytes - off_);
+            if (len > 0) f(s_[i_], off_, len, got);
+            got += len, off_ += len;
+            if (off_ >= s_[i_].bytes) ++i_, off_ = 0;
+        }
+        return got;
+    }
+
+private:
+    const std::vector<Span>& s_;
+    size_t i_ = 0, off_ = 0;
+};
+
+size_t total_bytes(const std::vector<Span>& s) {
+    size_t n = 0;
+    for (const Span& x : s) n += x.bytes;
+    return n;
+}
+
+// VRAM to host: chunk c is gathered into buffer c % 2 while the CPU spreads chunk c - 1 from the other buffer
+void d2h(const std::vector<Span>& spans, cudaStream_t st) {
+    const size_t bytes = total_bytes(spans);
+    if (bytes == 0) return;
+    KvStage& g = KvStage::get();
+    struct Piece {
+        uint8_t* host;
+        size_t at, len;
+    };
+    std::vector<Piece> pieces[2];
+    Walker w(spans);
+    const size_t n = (bytes + kStageChunkBytes - 1) / kStageChunkBytes;
+    const auto drain = [&](size_t c) {
+        cuda_check(cudaEventSynchronize(g.ev(c % 2)), "kv stage wait");
+        for (const Piece& p : pieces[c % 2]) std::memcpy(p.host, g.buf(c % 2) + p.at, p.len);
+    };
+    for (size_t c = 0; c < n; ++c) {
+        pieces[c % 2].clear();
+        w.take(kStageChunkBytes, [&](const Span& sp, size_t o, size_t len, size_t at) {
+            cuda_check(cudaMemcpyAsync(g.buf(c % 2) + at, sp.dev + o, len, cudaMemcpyDeviceToHost, st), "kv read");
+            pieces[c % 2].push_back({sp.host + o, at, len});
+        });
+        cuda_check(cudaEventRecord(g.ev(c % 2), st), "kv stage record");
+        if (c > 0) drain(c - 1);
+    }
+    drain(n - 1);
+}
+
+// Host to VRAM: the CPU fills buffer c % 2 once the copies that last used it are done
+void h2d(const std::vector<Span>& spans, cudaStream_t st) {
+    const size_t bytes = total_bytes(spans);
+    if (bytes == 0) return;
+    KvStage& g = KvStage::get();
+    Walker w(spans);
+    const size_t n = (bytes + kStageChunkBytes - 1) / kStageChunkBytes;
+    for (size_t c = 0; c < n; ++c) {
+        if (c >= 2) cuda_check(cudaEventSynchronize(g.ev(c % 2)), "kv stage wait");
+        w.take(kStageChunkBytes, [&](const Span& sp, size_t o, size_t len, size_t at) {
+            std::memcpy(g.buf(c % 2) + at, sp.host + o, len);
+            cuda_check(cudaMemcpyAsync(sp.dev + o, g.buf(c % 2) + at, len, cudaMemcpyHostToDevice, st), "kv write");
+        });
+        cuda_check(cudaEventRecord(g.ev(c % 2), st), "kv stage record");
+    }
+}
+
+// Rows of the planes between VRAM / pinned host memory and `host`, plane after plane. `to_host` false: the other way,
+// where `host` is only read (the callers hold it const).
+void copy_planes(const std::vector<KvPlane>& planes, size_t row0, size_t rows, uint8_t* host, bool to_host,
+                 cudaStream_t st) {
+    std::vector<Span> hot, cold;
+    for (const KvPlane& p : planes) {
+        add_plane(p, row0, rows, host, hot, cold);
+        host += rows * p.row;
+    }
+    if (to_host) {
+        d2h(hot, st);
+        cuda_check(cudaStreamSynchronize(st), "kv read sync");  // the cold rows were written by passes on this stream
+        for (const Span& c : cold) std::memcpy(c.host, c.dev, c.bytes);
+        return;
+    }
+    h2d(hot, st);
+    cuda_check(cudaStreamSynchronize(st),
+               "kv write sync");  // also: nothing of this slot is in flight for the cold rows
+    for (const Span& c : cold) std::memcpy(c.dev, c.host, c.bytes);
+}
+
 }  // namespace
 
 const uint8_t* kv_plane_read(const KvPlane& p, size_t row0, size_t rows, uint8_t* dst, cudaStream_t st) {
-    const size_t hot = hot_part(p, row0, rows);
-    d2h(dst, p.hot + row0 * p.row, hot * p.row, st);
-    cuda_check(cudaStreamSynchronize(st), "kv read sync");  // the cold rows were written by passes on this stream
-    if (hot < rows) std::memcpy(dst + hot * p.row, p.cold + (row0 + hot - p.hot_rows) * p.row, (rows - hot) * p.row);
+    copy_planes({p}, row0, rows, dst, true, st);
     return dst;
 }
 
 void kv_plane_write(const KvPlane& p, size_t row0, size_t rows, const uint8_t* src, cudaStream_t st) {
-    const size_t hot = hot_part(p, row0, rows);
-    h2d(p.hot + row0 * p.row, src, hot * p.row, st);
-    if (hot < rows) {  // nothing of this slot is in flight: the stream drained at the last pass
-        cuda_check(cudaStreamSynchronize(st), "kv write cold sync");
-        std::memcpy(p.cold + (row0 + hot - p.hot_rows) * p.row, src + hot * p.row, (rows - hot) * p.row);
-    }
+    copy_planes({p}, row0, rows, const_cast<uint8_t*>(src), false, st);
 }
 
 void kv_planes_read(const std::vector<KvPlane>& planes, size_t rows, uint8_t* dst, cudaStream_t st) {
-    for (const KvPlane& p : planes) {
-        kv_plane_read(p, 0, rows, dst, st);
-        dst += rows * p.row;
-    }
+    copy_planes(planes, 0, rows, dst, true, st);
 }
 
 void kv_planes_write(const std::vector<KvPlane>& planes, size_t rows, const uint8_t* src, cudaStream_t st) {
-    for (const KvPlane& p : planes) {
-        kv_plane_write(p, 0, rows, src, st);
-        src += rows * p.row;
-    }
+    copy_planes(planes, 0, rows, const_cast<uint8_t*>(src), false, st);
 }
 
 }  // namespace tona::cuda
