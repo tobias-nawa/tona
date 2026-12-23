@@ -11,6 +11,7 @@
 #include "backends/metal/host_math.h"
 #include "backends/metal/metal.h"
 #include "backends/metal/models/inkling2/runner.h"
+#include "backends/metal/pool_check.h"
 #include "backends/metal/switches.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -77,24 +78,7 @@ public:
         dev_.dequant_scratch(kDequantGemmLimitBytes);  // the prefill GEMM would allocate it at the first prompt
         info_.name = device_name(dev_.dev());
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated() + run_.dspark_bytes();
-        // One pool for the weights, buffers and cache: the smaller of the GPU working set and the RAM left after the
-        // engine's reserve. A load that holds more is refused with a plain sentence instead of swapping the Mac.
-        if (env::integer("TONA_METAL_POOL_CHECK", 1) != 0) {
-            const double ram_gb = backend::total_ram_bytes() / 1e9;
-            const int64_t pool = inkling::unified_pool_bytes(
-                (int64_t)dev_.dev().recommendedMaxWorkingSetSize, (int64_t)backend::total_ram_bytes(),
-                (int64_t)(backend::effective_ram_reserve_gb(backend::priority(), ram_gb) * 1e9));
-            if (inkling::unified_pool_short((int64_t)info_.vram_bytes, pool)) {
-                backend::MemoryRefusal r;
-                r.model = "Inkling";
-                r.what = "memory";
-                r.machine = "Mac";
-                r.limit = backend::MemoryLimit::SystemGrant;
-                r.needed_bytes = (int64_t)info_.vram_bytes;
-                r.free_bytes = r.total_bytes = pool;
-                throw std::runtime_error(backend::memory_refusal_text(r));
-            }
-        }
+        refuse_if_pool_short("Inkling", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize);
         kv_pool_.init(run_.seqs(), backend::priority());
         sync_kv_pool();
         info_.kv_bytes = (uint64_t)run_.seqs() * 2 * run_.layout().ring_bytes + kv_pool_.vram_kv_bytes();

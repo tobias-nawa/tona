@@ -10,6 +10,7 @@
 #include "backends/metal/host_math.h"
 #include "backends/metal/metal.h"
 #include "backends/metal/models/ministral3/runner.h"
+#include "backends/metal/pool_check.h"
 #include "base/env.h"
 #include "core/host_logits.h"
 
@@ -48,6 +49,8 @@ public:
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated();
         info_.kv_bytes = (uint64_t)run_.seqs() * (uint64_t)max_ctx_ * run_.layout().kv_row();
         info_.kv_format = run_.layout().kv_format;
+        refuse_if_pool_short("Ministral 3", (int64_t)info_.vram_bytes,
+                             (int64_t)dev_.dev().recommendedMaxWorkingSetSize);
     }
 
     backend::Info info() const override { return info_; }

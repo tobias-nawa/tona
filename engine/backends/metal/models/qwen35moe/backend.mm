@@ -11,6 +11,7 @@
 #include "backends/metal/host_math.h"
 #include "backends/metal/metal.h"
 #include "backends/metal/models/qwen35moe/runner.h"
+#include "backends/metal/pool_check.h"
 #include "backends/metal/switches.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -74,6 +75,7 @@ public:
         const uint64_t kv_row = run_.layout().kv_row() + (run_.has_mtp() ? 2 * run_.layout().kv : 0);
         info_.kv_bytes = run_.seqs() * (3 * run_.layout().recurrent + max_ctx_ * kv_row);
         info_.kv_format = run_.layout().kv_format;
+        refuse_if_pool_short("Ornith", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize);
     }
 
     backend::Info info() const override { return info_; }
