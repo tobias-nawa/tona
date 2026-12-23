@@ -12,6 +12,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "context/ledger_dup.h"
 #include "context/text.h"
 
 namespace tona::context {
@@ -36,8 +37,9 @@ struct LedgerItem {
     int t_invalid = 0;   // section index where superseded or resolved (0 while active)
     std::string superseded_by;
     std::string reason;
-    bool pinned = false;       // true for deterministic user goals and rules
-    bool model_added = false;  // true when added by LLM JSON diff (evicted before verbatim extracted items)
+    bool pinned = false;        // true for deterministic user goals and rules
+    bool model_added = false;   // true when added by LLM JSON diff (evicted before verbatim extracted items)
+    mutable WordSet dup_words;  // the words of `text` for the duplicate check, refreshed when the text changes
 };
 
 struct AddSpec {

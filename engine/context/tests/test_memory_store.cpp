@@ -13,6 +13,7 @@
 #include "context/memory/memory_store.h"
 #include "context/memory/memory_store_io.h"
 #include "context/tests/memory_testkit.h"
+#include "testing/sanitizer.h"
 
 namespace {
 
@@ -237,7 +238,11 @@ void test_caps() {
         };
         std::string text =
             "Fact " + word(i + 1) + " " + word(i * 31 + 7) + " " + word(i * 17 + 3) + " " + word(i * 13 + 5);
-        for (int k = 0; k < 30; k++) text += " lorem ipsum";
+        // Under AddressSanitizer an add costs the square of the entries, so three-byte letters fill the file cap with
+        // about half the entries; the cap of 500 entries is the other branch and runs in the normal build
+        const bool san = tona::test::kAddressSanitized;
+        for (int k = 0; k < (san ? 55 : 30); k++)
+            text += san ? " \xE3\x81\x82\xE3\x81\x84\xE3\x81\x86\xE3\x81\x88\xE3\x81\x8A" : " lorem ipsum";
         last = st.add(1, kKeyA, entry(MemoryKind::Fact, text));
         added += last == StoreResult::Ok;
     }

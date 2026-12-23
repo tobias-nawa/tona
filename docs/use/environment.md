@@ -23,6 +23,8 @@ and not `0`. Measurement switches and test hooks are listed at the end ([Diagnos
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
 | `TONA_CTX_AUTO` | flag | off | Set by the setup when the context is left on `auto`: Inkling on HIP then takes the context of the loss-share formula (all experts resident, plus at most 2.9 % decode time for more context); a context set by hand is never changed. Not meant to be set by hand. |
+| `TONA_MINISTRAL_KV` | `f16`, `int8`, `k8v4` | per platform | Cache format of Ministral 3. HIP starts with `k8v4` (keys 8 bit, values 4 bit, 71,680 bytes per position), CUDA and Metal with `int8` (92,160); `f16` takes 163,840. The format is part of the saved-chat fingerprint: a chat saved in another format is refused and the prompt is computed again. |
+| `TONA_INKLING_KV` | `f16`, `int8`, `int4` | per platform | Cache format of the global visits of Inkling 2 Mini. HIP and Metal start with `int4` (10,240 bytes per position), CUDA with `int8`. |
 | `TONA_BACKEND` | text | `auto` | Backend to create (`hip`, ...); `auto` takes the best tier for the model among those that accept the machine, then `engine/backends/auto_order.txt`; `--backend` wins; an unknown name stops the start and lists candidates. |
 | `TONA_METAL_SOURCES` | text | unset | Metal, development: kernel source directory (`engine/backends/metal/kernels`) compiled at start instead of `tona.metallib`. |
 | `TONA_DETERMINISTIC` | flag | off | Every batch width computes bit-identically (passes up to 4 tokens, no wide kernel). |
@@ -105,7 +107,7 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_PRE_BACK` | integer | 1 | 0 puts prefetched experts at the front of the LRU list. |
 | `TONA_EXPERT_POLICY` | text | `lru` | VRAM cache eviction: `lru` or `classlru` (4 classes by recency and frequency, half-life 128 tokens; `engine/core/experts/class_lru.h`). Megakernel only. |
 | `TONA_SHARE_WAIT` | integer | 1 | 0 computes the shared expert in moe.gate_up instead of during the host wait. |
-| `TONA_EXPERT_PROFILE` | text | unset | File with per-expert use counts; seeds the VRAM cache and pinned set. |
+| `TONA_EXPERT_PROFILE` | text | unset | File with per-expert use counts; seeds the VRAM cache and pinned set, and on HIP Inkling decides which experts stay in VRAM (default: the profile that ships with the model; `none`: index order). |
 | `TONA_EXPERT_PROFILE_OUT` | text | unset | File for the accumulated counts at exit. Metal: arena only (`TONA_METAL_ARENA_GB=auto`); SIGINT/SIGTERM write it and end the server. |
 | `TONA_TIERS` | integer | 1 | With a profile and `TONA_RAM_GB`: pin the most used experts when at least 70% of expert bytes fit; below that nothing is pinned. 0: off ([expert-tiers.md](../architecture/expert-tiers.md)). |
 | `TONA_TIERS_MIN_FRACTION` | number | 0.7 | Smallest share of expert bytes worth pinning in part. |

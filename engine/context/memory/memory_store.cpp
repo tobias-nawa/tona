@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdio>
 #include <fstream>
+#include <functional>
 #include <iomanip>
 #include <random>
 #include <set>
@@ -14,6 +15,7 @@
 #include "base/project_key.h"
 #include "base/sha256.h"
 #include "context/memory/memory_filters.h"
+#include "context/memory/memory_overlap.h"
 #include "context/memory/memory_store_io.h"
 #include "context/private_file.h"
 #include "context/text.h"
@@ -27,7 +29,6 @@ namespace {
 // Two entries of one kind with at least this share of their words in common are one statement said twice. By design,
 // not measured (research/2026-12-23-memory-thresholds.md).
 constexpr double kSameStatement = 0.6;
-constexpr size_t kMinWordsToCompare = 3;
 // A "forget that" names an entry when this share of the words is shared, and no other entry comes close (the best must
 // score kForgetMargin times the second). By design, not measured (research/2026-12-23-memory-thresholds.md).
 constexpr double kForgetMatch = 0.3;
@@ -54,20 +55,6 @@ std::string iso_date(int64_t epoch_s) {
     char buf[48];  // room for any int, so the compiler sees no truncation
     std::snprintf(buf, sizeof buf, "%04d-%02d-%02d", static_cast<int>(y), static_cast<int>(m), static_cast<int>(d));
     return buf;
-}
-
-// Words of any script, no identifier parts: two statements that share most of them say the same
-constexpr TermOptions kOverlapTerms{false, false, true};
-
-double word_overlap(const std::string& a, const std::string& b) {
-    const auto ta = terms(a, kOverlapTerms);
-    const auto tb = terms(b, kOverlapTerms);
-    const std::set<std::string> sa(ta.begin(), ta.end());
-    const std::set<std::string> sb(tb.begin(), tb.end());
-    if (sa.empty() || sb.empty() || (sa.size() < kMinWordsToCompare && sb.size() < kMinWordsToCompare)) return 0.0;
-    size_t common = 0;
-    for (const auto& w : sa) common += sb.contains(w);
-    return static_cast<double>(common) / static_cast<double>(sa.size() + sb.size() - common);
 }
 
 StoreResult check_text(std::string& text) {
@@ -245,6 +232,21 @@ StoreResult MemoryStore::set_enabled(uint64_t tenant, const std::string& key, bo
 
 namespace {
 
+// Another chat said what the entry says: it becomes a second source. An entry without a known chat stays without
+bool add_source(MemoryEntry& old, const std::string& chat) {
+    const bool new_source = !chat.empty() && !old.chat.empty() && chat != old.chat &&
+                            std::find(old.also.begin(), old.also.end(), chat) == old.also.end();
+    if (new_source) old.also.push_back(chat);
+    return new_source;
+}
+
+// A noted entry becomes sure when a sure one says it, or another conversation says it as a plain sentence
+bool said_again(const MemoryEntry& old, const NewEntry& e) {
+    if (old.strength != MemoryStrength::Noted) return false;
+    return e.strength == MemoryStrength::Sure ||
+           (!e.opening && !e.attached && !e.session.empty() && e.session != old.session);
+}
+
 // The same statement is in the project already: a noted entry becomes sure when it is said again in another chat or by
 // hand. Returns true when the statement was found (and `result` says what happened to the file)
 bool merge_same_statement(MemoryProject& work, const NewEntry& e, std::string* id, bool& changed) {
@@ -252,13 +254,13 @@ bool merge_same_statement(MemoryProject& work, const NewEntry& e, std::string* i
     for (auto& old : work.entries) {
         if (old.status == MemoryStatus::Replaced || lower_squeezed(old.text) != same) continue;
         if (id) *id = old.id;
-        const bool again = old.strength == MemoryStrength::Noted &&
-                           (e.strength == MemoryStrength::Sure ||
-                            (!e.opening && !e.attached && !e.session.empty() && e.session != old.session));
+        const bool again = said_again(old, e);
         if (again) old.strength = MemoryStrength::Sure;
         const bool asked = (e.kept || e.by_hand) && !old.kept;
         if (asked) old.kept = true;
-        changed = again || asked;
+        // another chat said it too: the entry now has two sources and outlives the deletion of either
+        const bool other = add_source(old, e.chat);
+        changed = again || asked || other;
         return true;
     }
     return false;
@@ -266,9 +268,10 @@ bool merge_same_statement(MemoryProject& work, const NewEntry& e, std::string* i
 
 // A new statement on the subject of an older one of the same kind replaces it
 void supersede(MemoryProject& work, const MemoryEntry& entry) {
+    const std::vector<uint64_t> mine = word_bag(entry.text);
     for (auto& old : work.entries) {
         if (old.status == MemoryStatus::Active && old.kind == entry.kind &&
-            word_overlap(old.text, entry.text) >= kSameStatement) {
+            bag_overlap(words_of(old), mine) >= kSameStatement) {
             old.status = MemoryStatus::Replaced;
             old.superseded_by = entry.id;
         }

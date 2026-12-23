@@ -113,9 +113,20 @@ void test_project_memory() {
     // The same statement may come back from another chat: nothing was added to the erased hashes
     CHECK(st.add(kTenant, kProject, note(MemoryKind::Decision, "The exporter writes cents as integers.", b, false)) ==
           StoreResult::Ok);
+    // Two chats state the same note and it is merged into one entry: deleting one of them leaves it for the other
+    const std::string c = chat_tag_hex(chat_tag_of("tona-chat-cccc"));
+    const std::string twice = "The importer rejects files above ten megabytes.";
+    CHECK(st.add(kTenant, kProject, note(MemoryKind::Fact, twice, b, false)) == StoreResult::Ok);
+    CHECK(st.add(kTenant, kProject, note(MemoryKind::Fact, twice, c, false)) == StoreResult::Ok);
+    CHECK(st.forget_chat(kTenant, b).removed == 2);  // the vendor and cents notes of b; the shared note stays
+    CHECK(anywhere_below(tmp.dir, "above ten megabytes"));
+    CHECK(st.forget_chat(kTenant, c).removed == 1);  // the last source goes, the entry with it
+    CHECK(!anywhere_below(tmp.dir, "above ten megabytes"));
     // Delete all: every entry with a tag that the user did not ask for goes
+    CHECK(st.add(kTenant, kProject, note(MemoryKind::Fact, "The vendor folder holds generated code.", b, false)) ==
+          StoreResult::Ok);
     const ChatForgot all = st.forget_chat(kTenant, "");
-    CHECK(all.removed == 2 && all.kept == 1);
+    CHECK(all.removed == 1 && all.kept == 1);
     CHECK(!anywhere_below(tmp.dir, "vendor folder holds"));
     // Another tenant keeps its notes
     CHECK(st.set_enabled(kTenant + 1, kProject, true, {"repo", "/work/repo"}) == StoreResult::Ok);

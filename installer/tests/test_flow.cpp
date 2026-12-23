@@ -32,6 +32,7 @@
 #include "core/space.h"
 #include "core/unit.h"
 #include "port_guard.h"
+#include "sized_file.h"
 
 using namespace tona::install;
 
@@ -379,18 +380,7 @@ void present_files_body() {
         const CatalogEntry* e = find_entry(id);
         for (const ModelFile& f : e->files) {
             std::filesystem::create_directories(dir / id);
-            const std::filesystem::path p = dir / id / f.name();
-            std::ofstream(p).close();
-#ifdef _WIN32
-            // Mark sparse on NTFS so resize_file to ~55 GB allocates zero disk clusters
-            HANDLE h = CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-            if (h != INVALID_HANDLE_VALUE) {
-                DWORD bytes = 0;
-                DeviceIoControl(h, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &bytes, nullptr);
-                CloseHandle(h);
-            }
-#endif
-            std::filesystem::resize_file(p, f.size);  // sparse: no disk used
+            tona::test::make_sized_file(dir / id / f.name(), f.size);  // sparse: no disk used
         }
     }
     const LoadSplit all = model_split("coder-iq1_m", dir.string());

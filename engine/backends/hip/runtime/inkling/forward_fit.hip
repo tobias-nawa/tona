@@ -13,11 +13,18 @@
 
 namespace tona::gpu::inkling {
 
+// What all programs hold on the card at a step of the load: probe, weights, buffers (fit) tell where the memory goes
+void Forward::log_vram_reading(const char* when) const {
+    std::fprintf(stderr, "VRAM: all programs hold %.0f MiB after %s\n", (double)vram_info_sysfs().used / 1048576.0,
+                 when);
+}
+
 // The context the card holds right now: the free memory (every program counted, platform/vram_sysfs.h) less the reserve
 // less what is still to come (the rest of the fixed buffers, the drafter's weights and rings, its feature buffers),
 // over the bytes one position takes in the main and the drafter cache. Never more than planned.
 int64_t Forward::fit_context(const CtxLimit& lim, const Gguf* drafter) const {
     if (lim.reserve_bytes <= 0) return lim.planned;
+    log_vram_reading("the buffers");
     const int64_t free_b = vram_info_sysfs().free;  // system view: the desktop's memory is not free
     const int64_t drafter_fixed = drafter ? (int64_t)DSpark::fixed_bytes(*drafter) : 0;
     const int64_t drafter_row = drafter ? DSpark::kv_bytes_per_position(*drafter) : 0;

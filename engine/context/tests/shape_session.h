@@ -5,6 +5,7 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -208,8 +209,9 @@ struct Result {
     size_t after_fresh = 0;   // requests right after a compaction whose prompt does not extend the compaction's
     size_t recall_alone = 0;  // requests whose recalled block changed without a batch, a compaction or a client resume
     size_t recall_changes = 0;
-    size_t ledger_items = 0;  // most items the session ledger held (all states)
-    size_t unlogged = 0;      // batches or compactions without a log line (batch_log_line)
+    double observe_ms = 0, compact_ms = 0, fresh_ms = 0;  // product time: observe, compact, compact of fresh ones
+    size_t ledger_items = 0;                              // most items the session ledger held (all states)
+    size_t unlogged = 0;                                  // batches or compactions without a log line (batch_log_line)
     size_t stray_changes =
         0;  // requests that changed the prompt behind the head outside a batch (Compacted::stray_change)
     size_t min_batch_gap = 1000000;  // fewest requests between two batches of ours
@@ -409,8 +411,13 @@ inline Result run(const Shape& sh, bool use_shape = true) {
         p.pay_check = sh.pay_check;
         const size_t overhead = 2000;
         const MemoryPass pass = memory_begin(sh, msgs, p, r.requests);
+        const auto t0 = std::chrono::steady_clock::now();
         const Snapshot snap = store.observe(msgs, count, SessionScope{1, "s"});
+        const auto t1 = std::chrono::steady_clock::now();
         Compacted c = compact(snap, msgs, overhead, p, count);
+        const auto t2 = std::chrono::steady_clock::now();
+        const auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+        r.observe_ms += ms(t0, t1), r.compact_ms += ms(t1, t2), r.fresh_ms += c.fresh ? ms(t1, t2) : 0.0;
         store_results(store, snap, c, use_shape);
         std::vector<Message> sent = sent_prompt(sh, snap, msgs, c, p);
         const bool first = r.requests == 0;

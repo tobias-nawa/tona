@@ -15,6 +15,7 @@
 #include <memory>
 #include <vector>
 
+#include "backends/hip/runtime/inkling/pick_counts.h"
 #include "backends/hip/runtime/inkling/weights.h"
 #include "base/env.h"
 #include "core/backend_types.h"
@@ -133,6 +134,7 @@ private:
     void alloc_buffers();
     void alloc_slots(int64_t max_ctx);
     int64_t fit_context(const CtxLimit& lim, const Gguf* drafter) const;
+    void log_vram_reading(const char* when) const;
     void mv(const DevMat& m, const float* x, float* y);
     void mm(const DevMat& m, const float* x, float* y);
     void note(const char* name, uint32_t slot, const float* p, size_t n);
@@ -202,6 +204,7 @@ private:
     int chunk_ = kChunk;
     Tap tap_;
     ExpertTap expert_tap_;
+    PickCounts picks_;  // router picks per layer and expert, when TONA_EXPERT_PROFILE_OUT is set
     std::unique_ptr<Prof> prof_;
     std::unique_ptr<DSpark> dspark_;
     std::vector<Slot> slots_;
