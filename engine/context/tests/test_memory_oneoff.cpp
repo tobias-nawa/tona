@@ -86,7 +86,7 @@ void test_context_counts_characters() {
     CHECK(ja.size() > kJudgeContextChars);  // more bytes than the limit, fewer characters
     CHECK(!judge_message(ja).context.empty());
     std::string latin = "Which database does it use? ";
-    while (latin.size() < 500) latin += "x";
+    while (latin.size() < 500) latin += 'x';
     CHECK(!judge_message(latin + " Answer in one word.").context.empty());
 }
 
