@@ -419,6 +419,7 @@ void test_card_check() {
     s.backend = "cuda", s.model = "inkling-2-mini-iq3_s", s.seqs = 1, s.ram_gb = 58;
     s.drafter = in::default_drafter(s.model, s);
     s.vram_total_gb = 16311.0 * 1.048576 / 1000, s.vram_used_gb = 0, s.vram_gb = s.vram_total_gb;
+    s.ctx_auto = false;  // the measured plan is the one for the number asked, not the automatic rule
     int64_t last = 1ll << 40;
     for (const int pass : {512, 1024, 2048}) {
         const int64_t int8 = in::kv_engine_ctx("cuda", s, 262144, 18432, pass);
@@ -427,6 +428,10 @@ void test_card_check() {
         EXPECT(in::kv_engine_ctx("cuda", s, 262144, 10240, pass) == 262144);
         last = int8;
     }
+    // the automatic rule gives at least what the request alone gives (it may let the coldest experts leave for more)
+    const int64_t fixed = in::kv_engine_ctx("cuda", s, 262144, 18432, 512);
+    s.ctx_auto = true;
+    EXPECT(in::kv_engine_ctx("cuda", s, 262144, 18432, 512) >= fixed);
 }
 
 // The Metal load of Inkling with the first KV step (16,384 positions) at the pass width of a 32 GB Mac, summed from

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 
 #include "backends/cuda/host_read.h"
@@ -55,6 +56,8 @@ double measure() {
     if (sink) cudaFree(sink);
     if (host) cudaFreeHost(host);
     (void)cudaGetLastError();
+    std::fprintf(stderr, "cuda host read: mapped memory read at %.2f GB/s (best of %d, %zu MiB)\n", best / 1e9,
+                 kRepetitions, kBytes >> 20);
     return best;
 }
 

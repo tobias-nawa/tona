@@ -14,6 +14,7 @@
 #include "backends/cuda/device.h"
 #include "backends/cuda/host_read.h"
 #include "backends/cuda/models/inkling2/ik_draft.h"
+#include "backends/cuda/models/inkling2/ik_expert_order.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"
 #include "backends/cuda/models/inkling2/ik_geometry.h"
 #include "backends/cuda/models/inkling2/ik_mem_stages.h"
@@ -44,8 +45,8 @@ double ik_loss_per_missing_share(const Inkling2Hparams& h, const IkVramBudget& b
     s.layer_expert_bytes = b.layer_expert_bytes;
     const double measured = host_read_bytes_per_s();
     constexpr double kUnmeasured = 1e6;  // bytes per second: a price so high that the rule keeps every expert
-    return inkling::loss_per_missing_share(s, dev.bw_gbps * 1e9,
-                                           (measured > 0.0 ? measured : kUnmeasured) * inkling::kDecodeBandwidthShare);
+    return inkling::loss_per_missing_share(
+        s, dev.bw_gbps * 1e9, (measured > 0.0 ? measured : kUnmeasured) * inkling::kDecodeBandwidthShare, b.cold_share);
 }
 
 IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,
@@ -83,6 +84,7 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
         if (L.moe.down_exps) lb += (int64_t)L.moe.down_exps->bytes;
         b.layer_expert_bytes.push_back(lb);
     }
+    b.cold_share = ik_expert_order(m).cold_share;
     b.auto_ctx = env::integer("TONA_CTX_AUTO", 0) != 0;
     b.loss_per_missing_share = ik_loss_per_missing_share(h, b, dev);
     b.can_map_host = dev.can_map_host;
@@ -138,8 +140,11 @@ int ik_choose_pass(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wa
     const double narrow = missing(kIkMaxPass), wide = missing(kIkDefaultPass);
     if (wide < 0.0) return kIkMaxPass;
     if (narrow < 0.0) return kIkDefaultPass;
-    const double loss = ik_make_budget(m, dev, wanted, kIkDefaultPass, has_drafter).loss_per_missing_share;
-    return tona::inkling::wide_pass_tradeoff(n_expert, narrow, wide, {}, loss).wide_pays ? kIkDefaultPass : kIkMaxPass;
+    const IkVramBudget price = ik_make_budget(m, dev, wanted, kIkDefaultPass, has_drafter);
+    return tona::inkling::wide_pass_tradeoff(n_expert, narrow, wide, price.cold_share, price.loss_per_missing_share)
+                   .wide_pays
+               ? kIkDefaultPass
+               : kIkMaxPass;
 }
 
 class IkCudaBackend final : public backend::Backend {

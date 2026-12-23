@@ -35,6 +35,7 @@ struct IkVramBudget {
     int loop_count = 1;
     std::vector<int64_t> layer_expert_bytes;  // optional per-layer bytes (mixed-bpw GGUF); empty = uniform
     int64_t free_host_ram = 0;                // 0 = unchecked
+    std::vector<double> cold_share;  // share of picks on the n least picked experts (pick_order.h); empty: n / E
     bool can_map_host = true;
 };
 
@@ -80,7 +81,7 @@ inline IkVramPlan plan_ik_vram(const IkVramBudget& b) {
     s.free_vram = b.free_vram, s.reserve = b.reserve, s.non_expert_weights = b.dense_weights;
     s.expert_weights = b.expert_weights, s.fixed_buffers = b.state_and_work, s.drafter_bytes = b.drafter_vram;
     s.bytes_per_pos = b.kv_per_pos, s.wanted_ctx = b.wanted_ctx > 0 ? std::min(b.wanted_ctx, native) : native;
-    s.n_expert = b.n_expert, s.free_host_ram = b.free_host_ram;
+    s.n_expert = b.n_expert, s.free_host_ram = b.free_host_ram, s.cold_share = b.cold_share;
     s.auto_ctx = b.auto_ctx;
     if (b.loss_per_missing_share > 0.0) s.loss_per_missing_share = b.loss_per_missing_share;
     if (b.n_layer > 0) s.n_layer = b.n_layer, s.loop_start = b.loop_start, s.loop_end = b.loop_end;
