@@ -425,6 +425,20 @@ void Ledger::enforce_budget(size_t max_chars) {
     }
 }
 
+size_t Ledger::byte_cap_for(size_t max_tokens, const TokenCounter& count) const {
+    const std::string whole = render();
+    size_t tokens = count(whole);
+    if (tokens <= max_tokens || whole.empty()) return 0;
+    size_t cap = std::max<size_t>(whole.size() * max_tokens / tokens, 1);
+    while (cap > 1) {
+        tokens = count(render(cap));
+        if (tokens <= max_tokens) break;
+        const size_t next = cap * max_tokens / tokens;  // below cap, as tokens > max_tokens
+        cap = next > 1 ? next - 1 : 1;
+    }
+    return cap;
+}
+
 bool Ledger::set_pinned(const std::string& id, bool pinned) {
     LedgerItem* item = find_mut(id);
     if (!item) return false;

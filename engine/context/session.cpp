@@ -284,7 +284,7 @@ std::optional<SummaryWork> SessionStore::archived_work(const Session& s) const {
         w.archived = true;
         w.is_upgrade = s.summaries.contains(e.key);
         w.msgs = e.msgs;
-        w.tokens = (e.chars + 3) / 4;
+        w.tokens = e.tokens;
         w.ledger_listing = s.ledger.listing();
         return w;
     }

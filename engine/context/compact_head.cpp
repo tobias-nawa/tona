@@ -312,13 +312,14 @@ bool compact_fresh(Compacted& r, const Snapshot& snap, const std::vector<Message
     }
     if (entries.empty()) return false;
 
-    // Continuous budget formula: active ledger gets up to 55% of summary_budget (clamped to [220, 2200] tokens)
-    // so tight 4K budgets keep every active rule/decision without starving ranked sections.
+    // Continuous budget formula: active ledger gets up to 55% of summary_budget so tight 4K budgets keep every active
+    // rule/decision without starving ranked sections. Tokens are counted: the bytes per token of the ledger's own text
+    // decide how many bytes that is.
     const size_t eff_ctx = effective_ctx(p);
     const size_t summary_budget = static_cast<size_t>(p.summary_frac * static_cast<double>(eff_ctx));
-    const size_t ledger_tokens_cap = std::clamp(summary_budget * 55 / 100, size_t{220}, size_t{2200});
-    ledger.enforce_budget(ledger_tokens_cap * 4);
-    const std::string rendered_ledger = ledger.render(ledger_tokens_cap * 4);
+    const size_t ledger_tokens_cap = summary_budget * 55 / 100;
+    ledger.enforce_budget(ledger.byte_cap_for(ledger_tokens_cap, count));
+    const std::string rendered_ledger = ledger.render(ledger.byte_cap_for(ledger_tokens_cap, count));
     const size_t ledger_tokens = count(rendered_ledger);
     const size_t section_budget = summary_budget > ledger_tokens ? summary_budget - ledger_tokens : 0;
 

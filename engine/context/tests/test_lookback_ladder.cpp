@@ -4,6 +4,7 @@
 // result larger than the window, a large system prompt plus tools) still fit the window, keep every tool call and
 // result pair, and leave the system prompt and the newest user message alone.
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -12,6 +13,8 @@
 #include <vector>
 
 #include "context/compactor.h"
+#include "context/last_resort.h"
+#include "context/ledger.h"
 #include "context/session.h"
 #include "shape_session.h"
 
@@ -163,11 +166,78 @@ void test_all_windows() {
     }
 }
 
+// The cut is sized with the bytes per token of the message itself: English prose and code are denser than 4 bytes per
+// token, Russian and Japanese sparser. Whatever the density, the newest result is cut once to just fit, neither
+// short of the window nor far below it.
+void test_density_of_the_text() {
+    for (const double bytes_per_token : {2.6, 3.0, 4.7, 6.5, 7.8}) {
+        const TokenCounter count = [bytes_per_token](const std::string& s) {
+            return static_cast<size_t>(std::ceil(static_cast<double>(s.size()) / bytes_per_token));
+        };
+        const size_t window = 8192;
+        std::vector<Message> m = {{"system", "System.", "", {}}, {"user", "Read the file.", "", {}}};
+        Message a{"assistant", "", "", {}};
+        a.calls.push_back({"c1", "Read", {{"file_path", "src/big.cpp"}}});
+        m.push_back(a);
+        Message t{"tool", body("big", 3 * window), "", {}};
+        t.content.resize(static_cast<size_t>(3.0 * static_cast<double>(window) * bytes_per_token), 'x');
+        t.call_id = "c1";
+        m.push_back(t);
+        size_t prompt = 0;
+        for (const auto& x : m) prompt += message_tokens(x, count);
+        LadderInput in;
+        in.window = window;
+        in.protected_head = 2;
+        const LadderStats st = run_last_resort(m, prompt, in, count);
+        size_t counted = 0;
+        for (const auto& x : m) counted += message_tokens(x, count);
+        std::printf("density %.1f bytes per token: prompt %zu of window %zu, newest clips %zu\n", bytes_per_token,
+                    counted, window, st.newest_clips);
+        CHECK(counted == prompt);
+        CHECK(counted <= window);
+        CHECK(counted >= window - window / 10);
+    }
+}
+
+// The byte cap of a ledger comes from the ledger's own bytes per token: whatever the script, the rendered text stays
+// within the token budget and is not much smaller than it.
+void test_ledger_cap_in_tokens() {
+    const std::vector<std::pair<std::string, double>> scripts = {{"retry limit of the invoice export is seven ", 3.0},
+                                                                 {"Wiederholungsgrenze des Rechnungsexports ", 4.7},
+                                                                 {"предел повторных попыток экспорта счетов ", 7.8},
+                                                                 {"請求書のエクスポートの再試行回数の上限 ", 6.2}};
+    for (const auto& [unit, bytes_per_token] : scripts) {
+        const TokenCounter count = [bytes_per_token](const std::string& t) {
+            return static_cast<size_t>(std::ceil(static_cast<double>(t.size()) / bytes_per_token));
+        };
+        Ledger l;
+        for (int i = 0; i < 60; i++) {
+            std::string distinct;  // items that share most words would merge into one
+            for (int k = 0; k < 5; k++) {
+                for (int c = 0; c < 6; c++) distinct += static_cast<char>('a' + (i * (k + 3) + c * (i + k + 1)) % 26);
+                distinct += ' ';
+            }
+            l.add_or_update({LedgerKind::OpenTask, "", unit + distinct, {}, "", i + 1, false});
+        }
+        const size_t budget = 300;
+        const size_t cap = l.byte_cap_for(budget, count);
+        const size_t used = count(l.render(cap));
+        std::printf("ledger cap %.1f bytes per token: %zu bytes, %zu of %zu tokens\n", bytes_per_token, cap, used,
+                    budget);
+        CHECK(cap > 0);
+        CHECK(used <= budget);
+        CHECK(used >= budget - budget / 4);  // eviction is by whole items: the last one that fits may leave a gap
+        CHECK(l.byte_cap_for(100000, count) == 0);  // everything fits: no cap
+    }
+}
+
 }  // namespace
 
 int main() {
     try {
         test_all_windows();
+        test_density_of_the_text();
+        test_ledger_cap_in_tokens();
         std::puts("test_lookback_ladder: all checks passed");
         return 0;
     } catch (const std::exception& e) {

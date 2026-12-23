@@ -91,6 +91,7 @@ struct ArchiveEntry {
     std::string summary;
     double score = 0.0;
     size_t chars = 0;
+    size_t tokens = 0;   // counted when the section was seen live: no bytes-per-token guess
     bool model = false;  // summary written by the model (else extractive digest or none)
 };
 
