@@ -252,6 +252,7 @@ Read by `engine/backends/cuda/` ([cuda.md](../backends/cuda.md)).
 |---|---|---|---|
 | `TONA_CUDA_DEVICE` | integer | 0 | CUDA device index (clamped to `[0, count - 1]`). |
 | `TONA_CUDA_WAIT_MS` | integer | 100 | Device polling wait cap in ms (clamped to `[10, 500]` under a display watchdog). |
+| `TONA_CUDA_ALLOC_CHECK` | flag | off | Inkling on CUDA: print the number of device allocations a request made after the load at each reset (expected 0). |
 | `TONA_CUDA_MTP` | flag | 1 | Enable embedded MTP speculative decoding (`0` disables). |
 | `TONA_CUDA_GRAPH` | flag | 1 | Enable CUDA graph capture for decode (`0` disables). |
 | `TONA_CUDA_HOST_EMBD` | flag | 1 | Map token embeddings in pinned host memory (`cudaHostAllocMapped`) when supported. |
