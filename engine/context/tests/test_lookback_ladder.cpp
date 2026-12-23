@@ -20,6 +20,7 @@
 #include "context/session.h"
 #include "context/summary.h"
 #include "shape_session.h"
+#include "testing/sanitizer.h"
 
 namespace {
 
@@ -336,7 +337,11 @@ void test_listing_keeps_the_item_a_section_changes() {
 void test_budget_time_with_many_items() {
     const TokenCounter count = [](const std::string& t) { return (t.size() + 3) / 4; };
     Ledger l;
-    for (int i = 0; i < 2000; i++) {
+    // Every add compares the new text with all items: the work grows with the square of the count, so a sanitized run
+    // (about 100 times slower) takes a fifth of the items
+    const int items = tona::test::kAddressSanitized ? 400 : 2000;
+    if (tona::test::kAddressSanitized) tona::test::note_skipped_under_asan("2000 ledger items", "400 items instead");
+    for (int i = 0; i < items; i++) {
         l.add_or_update({LedgerKind::Decision,
                          "",
                          "decision " + std::to_string(i * 7919) + " about module_" + std::to_string(i * 31) +
@@ -352,7 +357,7 @@ void test_budget_time_with_many_items() {
     l.enforce_budget(cap);
     const auto t2 = std::chrono::steady_clock::now();
     const auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
-    std::printf("2000 items: byte_cap_for %.2f ms, enforce_budget %.2f ms\n", ms(t0, t1), ms(t1, t2));
+    std::printf("%d items: byte_cap_for %.2f ms, enforce_budget %.2f ms\n", items, ms(t0, t1), ms(t1, t2));
     CHECK(ms(t0, t2) < 5000.0);
 }
 
