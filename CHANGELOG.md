@@ -64,9 +64,12 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 - On AMD cards the experts that the router picks most often stay in graphics memory when a card cannot hold all of
   them; before, the first ones by index stayed. On an RX 9060 XT (other programs held 1.66 GiB) the automatic context
   grows from 158,988 to 230,210 positions at the same speed within 2% (ms per pass 0.4% lower, decode 2.0% lower in
-  tok/s). DECIDE AT THE FREEZE (new proof against all experts resident): that comparison was against a start that
-  already missed experts, and the rule is now exact (at most 2.9% decode against all experts resident), so the number
-  becomes smaller. At a requested 262,144 positions decode is 6.6% faster (`research/measurements/2026-12-23-expert-order.md`).
+  tok/s).
+  A separate check of the exact rule, which allows at most 2.9% decode against all experts resident: On an RX 9060 XT
+  with 1.1 GiB used by other programs, Inkling 2 Mini chose 248,374 positions and took 1.8% more time per pass than
+  with nearly all experts on the card (32.66 against 33.26 ms per pass, 2 to 8 prompts;
+  `research/measurements/2026-12-23-hip-auto-context-proof.md`). At a requested 262,144 positions decode is 6.6%
+  faster (`research/measurements/2026-12-23-expert-order.md`).
   The card can hold 262,144 positions when asked, and 165,000 with an 8 bit cache
   (`research/measurements/2026-12-23-hip-vram-accounting.md`).
 - On NVIDIA cards that cannot hold all experts the same order makes Inkling 2 Mini answer 31% faster: decode goes from
@@ -93,9 +96,8 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 - A conversation survives a stop and a restart of the server: when it stops, Tona writes the conversation in graphics
   memory and the entries of the memory cache that are not on the SSD yet, newest first, for at most about 17 s (five
   sixths of the 20 s stop time), and a file is written only when that is cheaper than computing it again. A second stop
-  signal ends the stop at once without saving (`docs/architecture/server-restart.md`). DECIDE AT THE FREEZE (numbers
-  need their measurement file): on AMD cards the first token after a restart takes 0.4 to 0.7 s instead of 2.7 to 6.1 s
-  at 8,400 to 10,900 tokens.
+  signal ends the stop at once without saving (`docs/architecture/server-restart.md`). On AMD cards the first token after a restart takes 0.4 to 0.7 s instead of 2.7 to 6.1 s
+  at 8,400 to 10,900 tokens (`research/measurements/2026-12-23-hip-stop-save.md`).
 - DECIDE AT THE FREEZE (Mac proof pending): Chats are kept on the SSD on Macs with 32 GB, so a long chat stays warm
   after other chats pushed it out of memory.
 
