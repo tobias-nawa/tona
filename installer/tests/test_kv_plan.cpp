@@ -393,6 +393,25 @@ void test_reserve_follows_the_desktop_use() {
     EXPECT(std::abs(in::engine_reserve_gb(mac) - floor_gb) < 1e-9 && in::desktop_use_note(mac).empty());
 }
 
+// A real 16,311 MiB NVIDIA card with nothing open (measured: the engine plans 238,903 positions for int8 rows with
+// its headless floor of 768 MiB). The setup's floor is 1 GiB (the watchdog case), so it gives 222,011 at the engine's
+// base pass of 512 tokens: 7 % under, never over. A wider pass costs state, so the context never grows with it. Int4
+// rows reach the 262,144 cap.
+void test_card_check() {
+    in::Settings s;
+    s.backend = "cuda", s.model = "inkling-2-mini-iq3_s", s.seqs = 1, s.ram_gb = 58;
+    s.drafter = in::default_drafter(s.model, s);
+    s.vram_total_gb = 16311.0 * 1.048576 / 1000, s.vram_used_gb = 0, s.vram_gb = s.vram_total_gb;
+    int64_t last = 1ll << 40;
+    for (const int pass : {512, 1024, 2048}) {
+        const int64_t int8 = in::kv_engine_ctx("cuda", s, 262144, 18432, pass);
+        EXPECT(int8 <= last && int8 <= 238903);
+        if (pass == 512) EXPECT(int8 > 238903 * 0.9);
+        EXPECT(in::kv_engine_ctx("cuda", s, 262144, 10240, pass) == 262144);
+        last = int8;
+    }
+}
+
 int main() {
     return tona::test::guard("kv_plan", [&] {
         return run("kv_plan", [&] {
@@ -408,6 +427,7 @@ int main() {
             test_plan_is_monotonic();
             test_no_context_below_the_expert_floor();
             test_reserve_follows_the_desktop_use();
+            test_card_check();
         });
     });
 }

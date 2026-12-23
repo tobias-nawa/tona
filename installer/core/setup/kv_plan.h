@@ -10,6 +10,7 @@
 
 #include "core/plan.h"
 #include "models/context_floors.h"
+#include "models/inkling/vram_constants.h"
 
 namespace tona::install {
 
@@ -31,7 +32,8 @@ int plan_kv_context(const std::string& backend, const Settings& s);
 // leave.
 //
 // `row_bytes` replaces the cache row of the table when it is not 0 (a format that the engine does not ship yet)
-int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes = 0);
+int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes = 0,
+                      int cuda_pass = inkling::kCudaDefaultPass);
 
 // The context per agent the engine will give for s.ctx on the card (what the setup shows as "about 93K"); s.ctx where
 // the card does not limit it

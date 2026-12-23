@@ -17,6 +17,11 @@ inline constexpr int64_t kSmallestOfferedCtx = 65536;
 inline constexpr std::array<int64_t, 3> kContextSteps = {kSmallestOfferedCtx, kSmallestOfferedCtx * 2,
                                                          kSmallestOfferedCtx * 4};
 
+// What a coding agent has put into the context before the first word of the user: its system prompt and tool
+// definitions (docs/contribute/development.md). A normal request runs at about this fill; the speed estimate shows it
+// beside the full context.
+inline constexpr int64_t kAgentPromptTokens = 20000;
+
 // What "auto" gives where not even the smallest step fits: half of it, 12K of work space beside the instructions
 inline constexpr int64_t kContextFloorTokens = kSmallestOfferedCtx / 2;
 

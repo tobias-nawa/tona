@@ -99,8 +99,15 @@ std::string class_title(const offer::HwClass& c, bool exact, bool mac) {
 
 std::string load_speed_text(const Estimate& e) {
     if (e.per_agent.hi <= 0) return "unknown";
-    std::string t = dashed(e.per_agent) + " tok/s";
-    if (e.agents > 1) t += " each, " + dashed(e.together) + " together";
+    // A normal request first, then the full context: both are true
+    const bool both = e.per_agent_normal.hi > 0 && dashed(e.per_agent_normal) != dashed(e.per_agent);
+    const Range& first = both ? e.per_agent_normal : e.per_agent;
+    std::string t = dashed(first) + " tok/s";
+    if (e.agents > 1) t += " each, " + dashed(both ? e.together_normal : e.together) + " together";
+    if (both) {
+        t += ", " + dashed(e.per_agent) + " when the context is full";
+        if (e.agents > 1) t += " (" + dashed(e.together) + " together)";
+    }
     return t;
 }
 

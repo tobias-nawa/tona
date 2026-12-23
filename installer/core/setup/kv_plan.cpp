@@ -70,7 +70,7 @@ int64_t free_host_bytes(const Settings& s) { return inkling::free_host_bytes_aft
 // backends feed them: the card as the cap, the engine's reserve floor, dense and expert bytes of the file, the buffers
 // by the shared functions (models/inkling/vram_geometry.h), the drafter as the backend counts it, and the cache row of
 // the main model. Ministral: the engine keeps what the weights leave, down to the position.
-int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes) {
+int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes, int cuda_pass) {
     const ModelMemoryProfile& mem = model_memory_of(s);
     const kvrows::BackendRow& row = row_of(backend, s.model);
     const int64_t card = static_cast<int64_t>(s.vram_gb * GB);
@@ -87,8 +87,7 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
         if (backend == "cuda") {
             tona::cuda::IkVramBudget b;
             b.free_vram = card, b.reserve = reserve, b.dense_weights = f.dense_bytes, b.expert_weights = experts;
-            b.state_and_work =
-                2 * inkling::cuda_state_bytes(f.shape, inkling::kCudaDefaultPass) + inkling::kCudaWorkspaceBytes;
+            b.state_and_work = 2 * inkling::cuda_state_bytes(f.shape, cuda_pass) + inkling::kCudaWorkspaceBytes;
             b.drafter_vram = drafter ? inkling::kCudaDrafterVramBytes : 0,
             b.kv_per_pos = row_bytes > 0 ? row_bytes : row.pos_bytes;
             b.wanted_ctx = wanted, b.native_ctx = f.native_ctx, b.n_expert = f.n_expert, b.n_layer = f.n_layer;

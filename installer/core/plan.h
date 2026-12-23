@@ -83,6 +83,9 @@ struct Estimate {
     // `load_context` tokens per agent. Scaled from the anchor's measured points by the KV cache, expert union, and
     // prefill depth curve; hi == 0 without an estimate.
     Range per_agent, together, prefill_at_load;
+    // The same decode rates with only the agent's own prompt in the context (a normal request); per_agent and together
+    // are at `load_context`, a full context. hi == 0 when load_context is not above that fill.
+    Range per_agent_normal, together_normal;
     int agents = 1;
     uint32_t load_context = 0;
     double width_load = 0;  // half width of per_agent and together
