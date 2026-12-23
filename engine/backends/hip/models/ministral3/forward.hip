@@ -418,6 +418,7 @@ void Forward::run_wide_attn(uint32_t l, int n) {
     launch_add_rmsnorm_fp8({x_, l > 0 ? xn_ : nullptr, L.attn_norm, need_f16 ? x16_ : nullptr, fp8_on_ ? x8_ : nullptr,
                             fp8_on_ ? sx_ : nullptr, d, n, h_.rms_eps},
                            st_);
+    fault_fp8_row(l, n, d);
     proj_fp8_qkv(L, n);
     rope_and_store(l, n, pos_, nullptr);
     AttnArgs pa{q_, kc_[l], vc_[l], nullptr, nullptr, nullptr, nullptr, x16_, nh, nkv, hd, n, 1, pos_};
