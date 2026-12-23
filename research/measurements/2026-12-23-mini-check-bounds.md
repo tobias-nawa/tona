@@ -133,6 +133,9 @@ A bound on the maximum per-token difference (0.01 nat) cannot hold for FP8 prefi
 check is the interval of the mean difference over blocks of 64 tokens within 1% of the mean nll, with FP8 off for
 Ministral.
 
+Prose, 8,452 tokens (same card, wide prefill against the same tokens one by one): FP8 on mean +0.00090, 95% interval over
+blocks of 64 tokens [-0.00141, +0.00327]; FP8 off mean -0.00026, [-0.00089, +0.00037].
+
 Code, 7,338 tokens, 95% interval of the mean difference over blocks of 64 tokens: FP8 on mean +0.00275, [-0.00011,
 +0.00578] (upper limit below 0.01, the accepted rule); FP8 off mean -0.00062, [-0.00138, +0.00015]. With only the output
 projections in F16 (`TONA_M3_FP8_OUT=0`), code 2,869 tokens: mean +0.00342, [-0.00009, +0.00641], mean |d nll| 0.030
