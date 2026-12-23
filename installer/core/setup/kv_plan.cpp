@@ -19,7 +19,6 @@
 #include "core/memory/priority.h"
 #include "core/memory/vram_reserve.h"
 #include "core/model_memory.h"
-#include "core/module.h"
 #include "core/pcie_rate.h"
 #include "core/setup/inkling_geometry.h"
 #include "models/context_floors.h"
@@ -291,11 +290,26 @@ int kv_max_agents(const std::string& backend, const std::string& model) {
 // Context per agent for a cache in RAM: the largest context that fits above the pinned experts (plan_context). Where
 // not even the first step fits, the RAM limit is below the experts' and the cache is not what limits the context: the
 // floor is then the positions the setup hands out in total (kContextFloor per wanted agent), shared by the agents.
-static int ram_ctx(const std::string& backend, const Settings& s, int agents) {
+static int ram_only_ctx(const std::string& backend, const Settings& s, int agents) {
     const int stepped = plan_context(
         {s.ram_gb, model_memory_of(s).pin_all_gb(), kv_bytes_per_pos(backend, s.model, s.drafter), agents});
     if (stepped > kContextFloor) return stepped;
     return std::max(kContextFloor, kContextFloor * (s.ram_gb >= kTwoAgentRamGb ? 2 : 1) / agents);
+}
+
+// Context the graphics memory holds for the bytes per position that always live there (the indexer pools of Qwen4 and
+// the Coder), next to a cache that sits in RAM or split: the card less the dense weights and the experts' minimum
+// slots, divided by the pools of all agents. The RAM limit above stays; the smaller of the two decides.
+static int ram_ctx(const std::string& backend, const Settings& s, int agents) {
+    const int by_ram = ram_only_ctx(backend, s, agents);
+    const kvrows::BackendRow& r = row_of(backend, s.model);
+    const bool drafting = !(s.drafter == "none" || s.drafter.empty());
+    const int64_t pool = r.vram_only_bytes + (drafting ? r.drafter_vram_bytes : 0);
+    if (pool <= 0) return by_ram;
+    const double room_gb = vram_allowance_gb(row_of(backend, s.model), s, agents);
+    if (room_gb <= 0) return by_ram;  // the card does not hold the model at all: check() says so, not the context
+    const double by_vram = room_gb * GB / (pool * std::max(1, agents));
+    return static_cast<int>(std::min<double>(by_ram, by_vram));
 }
 
 int plan_kv_context(const std::string& backend, const Settings& s) {
@@ -406,37 +420,27 @@ int kv_card_context(const std::string& model, const std::string& drafter, double
     return kv_expected_ctx(s.backend, s);
 }
 
-namespace {
-
-// The context of the Mac as the settings give it (vram_gb: the GPU working set, ram_gb: the RAM limit)
-int unified_context(const Settings& s) {
+int kv_unified_context(const Settings& s, double resident_gb) {
     if (engine_plans(s.model))
         return static_cast<int>(std::min<int64_t>(kv_engine_ctx("metal", s, kTopContext), kTopContext));
-    // The other models have no planner of their own on the Mac: the weights the model keeps resident
-    // (metal_resident_gb) and the cache come out of the one pool, as the Mac's "auto" context counts them, but without
-    // its floor: where not even the first position fits, the model does not start
+    // The other models have no planner of their own on the Mac: the weights the model keeps resident and the cache
+    // come out of the one pool, as the Mac's "auto" context counts them, but without its floor: where not even the
+    // first position fits, the model does not start
     if (kvrows::model_of(s.model).id != s.model) return kContextFloor;  // no cache row: an audio or document model
     const double pos = kv_bytes_per_pos("metal", s.model, s.drafter);
-    const double left = (std::min(s.vram_gb, s.ram_gb) - metal_resident_gb(s.model)) * GB;
+    const double left = (std::min(s.vram_gb, s.ram_gb) - resident_gb) * GB;
     return pos > 0 ? static_cast<int>(std::clamp(left / pos, 0.0, static_cast<double>(kTopContext))) / kContextGrain *
                          kContextGrain
                    : kContextFloor;
 }
 
-}  // namespace
-
-int kv_unified_context(const std::string& model, const std::string& drafter, double working_set_gib, double ram_gib) {
+int kv_unified_context(const std::string& model, const std::string& drafter, double working_set_gib, double ram_gib,
+                       double resident_gb) {
     Settings s;
     s.backend = "metal", s.model = model, s.seqs = 1, s.drafter = drafter;
     s.vram_gb = std::floor(working_set_gib * 1.073741824 * 10) / 10;
     s.ram_gb = engine_ram_limit_gb(ram_gib * 1.073741824);
-    return unified_context(s);
-}
-
-int64_t kv_start_context(const std::string& backend, const Settings& s) {
-    if (s.model.empty()) return 0;
-    if (backend == "metal") return unified_context(s);
-    return kv_expected_ctx(backend, s);
+    return kv_unified_context(s, resident_gb);
 }
 
 std::vector<Note> kv_context_notes(const std::string& backend, const Settings& s) {

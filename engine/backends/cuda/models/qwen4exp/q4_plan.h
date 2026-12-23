@@ -14,6 +14,7 @@
 #include "backends/cuda/kernels/q4_idx_ring.h"
 #include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/plan.h"
+#include "core/memory/kv_rows.h"
 #include "models/kv_int8.h"
 #include "models/qwen4exp/qwen4exp.h"
 
@@ -107,8 +108,8 @@ struct Q4SeqLayout {
     size_t kv_v_one() const { return kv_row8 > 0 ? 0 : kv_half_one; }
     size_t kv_row() const { return static_cast<size_t>(n_qsa) * (kv_k_one() + kv_v_one()); }
     size_t idx_pool_bytes(int64_t max_ctx, uint32_t idx_block, uint32_t idx_dim) const {
-        const size_t n_blk = static_cast<size_t>(std::max<int64_t>(1, max_ctx) / std::max<uint32_t>(1, idx_block) + 1);
-        return static_cast<size_t>(n_qsa) * n_blk * idx_dim * sizeof(float);
+        return static_cast<size_t>(n_qsa) * static_cast<size_t>(tona::kvrows::indexer_pool_total(
+                                                max_ctx, static_cast<int>(idx_block), static_cast<int>(idx_dim)));
     }
 };
 

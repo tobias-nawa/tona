@@ -265,6 +265,7 @@ EXPECTED = {
     "ubuntu-no-gpu": {"shared", "hip", "installer"},
     "coverage": {"shared", "hip", "cuda", "installer"},
     "ui-app": {"app"},
+    "app-windows": {"app"},
     "backup-remote-integration": {"app"},
     "fullstack-e2e": {"shared", "app"},
     "engine-sanitizers": {"parsers"},

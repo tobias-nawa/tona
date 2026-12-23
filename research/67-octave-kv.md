@@ -88,3 +88,5 @@ Our open retrieval gap is at 512K and 1M: needle hard 19/40 and 15/40 in both ar
 
 - vLLM #59773, #59774, #67844 (Octave KV, RDNA4 kernels), llama.cpp #32247, #32519, #32520, arXiv 2611.21917 (blind heads); own: `research/measurements/2026-11-15-multi-arch-f1-fattn.md`, BENCHMARKS.md rows 2026-10-29, 2026-10-30, 2026-11-14, 2026-11-15.
 - Not read in full: the Octave kernels' source, the blind-heads paper body (abstract-level summary only via page extraction). The "-37 %" is the #32247 q8_0 idle-100K number on one machine, not #32519.
+
+> Note (#1637): `bench/needle` was changed after this was measured (neutral wording, one independent request per question, larger token limits, outcomes counted apart). Needle hit rates in this file are not comparable with runs of the changed test; the numbers above are unchanged.

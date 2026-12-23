@@ -375,6 +375,37 @@ void test_generator_adapts_slow_vs_fast() {
     }
 }
 
+// What the thresholds do not do: a checkpoint is written inside a prefill, at a fork with another conversation, at the
+// start of the last message or at a hint. A conversation that continues with more tokens than tail_min, all of them in
+// the last message, gets none at its end (its displacement write is the SSD file of keep_current instead).
+void test_continuation_gets_no_checkpoint() {
+    const tona::test::TempDir dir("ckpt-policy-cont");
+    const std::string model_path = tona::test::lc::write_tiny_bolt(dir, "tiny.gguf");
+    const auto model = tona::load_model(model_path);
+    const tona::Tokenizer tok(model->gguf());
+    const tona::server::ChatFormat& chat = tona::server::chat_format(model->chat_family());
+    const SnapLayout layout{{16, 16}, 2, 8, 4};
+    EnvGuard g_ram("TONA_PROMPT_RAM_GB", "0.5");
+    EnvGuard g_res("TONA_TEST_STASH_RESERVE_GB", "0");
+    EnvGuard g_disk("TONA_PROMPT_CACHE", nullptr);
+
+    double clk = 0.0;
+    RateBackend be(tona::test::lc::VOCAB, 8192, layout, clk, 1.0 / 6.0, 100.0);
+    Generator gen(*model, be, nullptr, tok, chat);
+    gen.set_slice_clock([&] { return clk; });
+    auto p1 = make_seq(1400, 1);
+    gen.prefill(p1);
+    // Only the prefill is measured, no stash: the stash time keeps its prior, so tail_min follows the prefill rate
+    EXPECT(gen.checkpoint_policy().has_prefill() && !gen.checkpoint_policy().has_stash());
+    const size_t tail_min = gen.checkpoint_thresholds().tail_min;
+    EXPECT(tail_min > CheckpointPolicy::kMinTailTokens);
+    auto p2 = p1;
+    for (size_t i = 0; i < tail_min + 600; ++i) p2.push_back(static_cast<int32_t>(i % 7 + 1));
+    const auto info = gen.prefill(p2);
+    EXPECT(info.reused == p1.size());
+    EXPECT(info.ckpt == 0 && !info.tail);
+}
+
 }  // namespace
 
 int main() {
@@ -384,5 +415,6 @@ int main() {
         test_monotonicity_and_bounds();
         test_ema_and_invalid_samples();
         test_generator_adapts_slow_vs_fast();
+        test_continuation_gets_no_checkpoint();
     });
 }

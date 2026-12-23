@@ -26,6 +26,7 @@
 // placements" below.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <string_view>
 
@@ -111,6 +112,14 @@ struct BackendRow {
     double vram_share;
     bool share_after_base;  // the share applies to the memory after the dense weights, else to all of it
     int max_agents;         // conversations the backend runs at once for this model
+    // Bytes per position that live in graphics memory whatever `placement` says: the pooled indexer rows of Qwen4 and
+    // the Coder (the engines allocate them in VRAM only, beside the split or RAM-backed cache). Counted against the
+    // card and never against the RAM limit.
+    int64_t vram_only_bytes = 0;
+    // The same for the drafter, while one runs: its pool and, where the engine keeps the MTP layer's K and V whole in
+    // graphics memory (CUDA: backends/cuda/models/qwen4exp/q4_mtp.cu, core/memory/kv_place.h "MTP layer stays whole"),
+    // those too, so `drafter_bytes` then holds nothing and the RAM side does not count them
+    int64_t drafter_vram_bytes = 0;
 };
 
 struct Model {
@@ -135,6 +144,13 @@ constexpr Indexer kQsaIndexer{128, 4};
 constexpr Indexer kNoIndexer{0, 1};
 constexpr int64_t indexer_pool_bytes(const Indexer& x) { return int64_t{x.dim} * 4 / x.block; }
 constexpr int64_t indexer_raw_bytes(const Indexer& x) { return int64_t{x.dim} * 4; }
+// Pool bytes of one layer for max_ctx positions: one row per full block plus the one in progress. The CUDA planner
+// (backends/cuda/models/qwen4exp/q4_plan.h idx_pool_bytes) and the setup both take their pool size from here.
+constexpr int64_t indexer_pool_total(int64_t max_ctx, int block, int dim) {
+    return (std::max<int64_t>(1, max_ctx) / std::max(1, block) + 1) * dim * 4;
+}
+// Per position over the layers that carry a pool: every cache layer (the MTP layer's own pool is the drafter's)
+constexpr int64_t indexer_vram_only(const Layout& l, const Indexer& x) { return l.layers * indexer_pool_bytes(x); }
 
 constexpr Layout kCoderLayout{12, 2, 256};
 constexpr Layout kOrnithLayout{10, 2, 256};  // Qwen4 has the same attention layers
@@ -150,22 +166,28 @@ constexpr int64_t layer_of(const Layout& l, Fmt f) { return row_bytes(f, l.n_kv,
 
 // The Ornith family keeps the cache in pinned RAM with a hot head in VRAM on HIP and, when the whole cache does not fit
 // the card, on CUDA
-constexpr BackendRow hip_ram(const Layout& l, bool mtp) {
+// `mtp_whole`: the MTP layer's K and V stay whole in VRAM (qwen35moe: plan_kv_split puts the MTP layer first in the
+// budget, in RAM only when the budget cannot hold it); otherwise they follow the main cache into RAM (qwen4exp:
+// kv_host_ above 0.4 GB)
+constexpr BackendRow hip_ram(const Layout& l, bool mtp, const Indexer& x = kNoIndexer, bool mtp_whole = false) {
+    const int64_t mtp_kv = mtp ? layer_of(l, kOrnithFamilyHip) : 0;
     return {row_of(l, kOrnithFamilyHip),
-            mtp ? layer_of(l, kOrnithFamilyHip) : 0,
+            mtp_whole ? 0 : mtp_kv,
             Placement::Ram,
             0.0,
             false,
-            kMaxAgentsAll};
+            kMaxAgentsAll,
+            indexer_vram_only(l, x),
+            (mtp_whole ? mtp_kv : 0) + (mtp ? indexer_pool_bytes(x) : 0)};
 }
-constexpr BackendRow cuda_family(const Layout& l, bool mtp, int agents = kMaxAgentsAll) {
+constexpr BackendRow cuda_family(const Layout& l, bool mtp, int agents = kMaxAgentsAll, const Indexer& x = kNoIndexer) {
     const bool split = kOrnithFamilyCudaPlaceIsSplit != 0;
     return {row_of(l, kOrnithFamilyCuda),
-            mtp ? layer_of(l, Fmt::F16) : 0,  // the MTP cache stays F16 (backends/cuda/kv_plan.h KvShape::mtp_row)
-            split ? Placement::Split : Placement::Vram,
-            split ? 0.0 : kOrnithFamilyVramShare,
-            false,
-            agents};
+            // the MTP cache (F16, KvShape::mtp_row) is whole in VRAM: with the split it is drafter_vram_bytes, else it
+            // is the cache the rows count against the card
+            !split && mtp ? layer_of(l, Fmt::F16) : 0, split ? Placement::Split : Placement::Vram,
+            split ? 0.0 : kOrnithFamilyVramShare, false, agents, indexer_vram_only(l, x),
+            mtp ? (split ? layer_of(l, Fmt::F16) : 0) + indexer_pool_bytes(x) : 0};
 }
 // Metal: Qwen4 and the Coder keep the pooled indexer rows next to every cache layer, and their MTP layer the raw key
 // too (qwen4exp/seq.mm: "raw only for the MTP head's layers"); the cache format is the start format of the family row
@@ -197,12 +219,12 @@ constexpr int64_t kInklingDrafterRow = row_bytes_f16(8, 128);
 // conversation on HIP and CUDA (backend.h, ik_backend.cu); the Metal engine clamps to one only while a drafter runs
 // (inkling2/backend.mm seqs_from_env), so the table keeps the engine's maximum there. Ministral: one on HIP and CUDA.
 inline constexpr Model kModels[] = {
-    {"coder-iq1_m", kCoderLayout, hip_ram(kCoderLayout, true), cuda_family(kCoderLayout, true),
-     metal_family(kCoderLayout, kQsaIndexer, true)},
-    {"ornith-1.5-35b-a3b", kOrnithLayout, hip_ram(kOrnithLayout, true), cuda_family(kOrnithLayout, true),
-     metal_family(kOrnithLayout, kNoIndexer, true)},
-    {"qwen4-35b-a3b", kOrnithLayout, hip_ram(kOrnithLayout, true), cuda_family(kOrnithLayout, true),
-     metal_family(kOrnithLayout, kQsaIndexer, true)},
+    {"coder-iq1_m", kCoderLayout, hip_ram(kCoderLayout, true, kQsaIndexer),
+     cuda_family(kCoderLayout, true, kMaxAgentsAll, kQsaIndexer), metal_family(kCoderLayout, kQsaIndexer, true)},
+    {"ornith-1.5-35b-a3b", kOrnithLayout, hip_ram(kOrnithLayout, true, kNoIndexer, true),
+     cuda_family(kOrnithLayout, true), metal_family(kOrnithLayout, kNoIndexer, true)},
+    {"qwen4-35b-a3b", kOrnithLayout, hip_ram(kOrnithLayout, true, kQsaIndexer),
+     cuda_family(kOrnithLayout, true, kMaxAgentsAll, kQsaIndexer), metal_family(kOrnithLayout, kQsaIndexer, true)},
     {"nemotron-bolt-74b-a9b-24gb",
      kBoltLayout,
      {row_of(kBoltLayout, kOrnithFamilyHip), 0, Placement::Ram, 0.0, false, 1},

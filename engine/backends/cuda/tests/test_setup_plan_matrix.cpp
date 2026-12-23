@@ -16,6 +16,10 @@
 
 #include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/kv_plan.h"
+#include "backends/cuda/models/inkling2/ik_geometry.h"
+#include "backends/cuda/models/kolibri1/plan.h"
+#include "backends/cuda/models/nemotron_h/nh_plan.h"
+#include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "backends/cuda/plan.h"
 #include "core/context_plan.h"
 #include "core/memory/kv_rows.h"
@@ -24,6 +28,7 @@
 #include "core/setup/kv_plan.h"
 #include "models/inkling/inkling2_loop.h"
 #include "models/inkling/vram_plan.h"
+#include "models/ministral3/kv_format.h"
 #include "models/ministral3/ministral3.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
 #include "models/qwen35moe/qwen35moe.h"
@@ -137,8 +142,92 @@ void test_rows_equal_the_engine() {
     EXPECT(kv::model_of(kOrnith).cuda.pos_bytes == int64_t{10} * 1152);
     EXPECT(static_cast<int64_t>(compute_seq_layout(ornith_hp(), false).kv_row()) ==
            int64_t{10} * 2048);  // TONA_KV_FORMAT=f16
-    EXPECT(kv::model_of(kOrnith).cuda.drafter_bytes ==
+    EXPECT(kv::model_of(kOrnith).cuda.drafter_vram_bytes ==
            static_cast<int64_t>(2 * ornith_hp().n_head_kv * ornith_hp().head_dim * 2));
+}
+
+// Bytes per position of every row of the table against the layout function of the engine that owns the model. The
+// check runs over kModels itself: a model added to the table without a line here fails, it is never skipped (#1641).
+// `kv` is the cache the table counts per position (split or RAM-backed rows included), `pools` the bytes that live in
+// graphics memory only (the indexer pools).
+struct EngineRow {
+    int64_t kv = -1, drafter = 0, pools = 0, drafter_pool = 0;
+};
+
+EngineRow engine_row_of(const std::string_view id) {
+    EngineRow r;
+    constexpr int64_t kProbe = 1 << 16;  // positions apart; the pool of a block is the slope, not the +1 block
+    const auto q4 = [&](uint32_t n_layer, bool mtp) {
+        tona::Hparams h;  // Qwen4 and the Coder: interval 4, 2 KV heads of 256, indexer of 128 values per 4 positions
+        h.n_layer = n_layer, h.full_attn_interval = 4, h.n_head_kv = 2, h.head_dim = 256;
+        h.idx_dim = 128, h.idx_block = 4;
+        const Q4SeqLayout sl = compute_q4_seq_layout(h, kKvInt8Default);
+        r.kv = static_cast<int64_t>(sl.kv_row());
+        r.drafter = mtp ? static_cast<int64_t>(2 * sl.kv_half_one) : 0;
+        const int64_t main = static_cast<int64_t>(sl.idx_pool_bytes(2 * kProbe, h.idx_block, h.idx_dim)) -
+                             static_cast<int64_t>(sl.idx_pool_bytes(kProbe, h.idx_block, h.idx_dim));
+        const int64_t mtp_pool = kv::indexer_pool_total(2 * kProbe, h.idx_block, h.idx_dim) -
+                                 kv::indexer_pool_total(kProbe, h.idx_block, h.idx_dim);
+        r.pools = main / kProbe;
+        r.drafter_pool = mtp ? mtp_pool / kProbe : 0;
+    };
+    if (id == kOrnith) {
+        const SeqLayout l = compute_seq_layout(ornith_hp(), kKvInt8Default);
+        r.kv = static_cast<int64_t>(l.kv_row()), r.drafter = 2 * 2 * 256 * 2;
+    } else if (id == "qwen4-35b-a3b") {
+        q4(40, true);
+    } else if (id == "coder-iq1_m") {
+        q4(48, true);
+    } else if (id == "nemotron-bolt-74b-a9b-24gb") {
+        tona::NemotronHparams h;
+        h.head_dim = 128;
+        std::vector<tona::NemotronLayer> layers(88);
+        for (int l : {7, 16, 25, 36, 47, 58, 69, 78})
+            layers[(size_t)l].kind = tona::BoltBlockKind::Attention, layers[(size_t)l].n_kv = 2;
+        r.kv = static_cast<int64_t>(compute_nh_seq_layout(h, layers, kKvInt8Default).kv_row_bytes);
+    } else if (id == "inkling-2-mini-iq3_s") {
+        tona::Inkling2Hparams h;
+        h.n_layer = 24, h.n_head_kv = 8, h.head_dim = 128, h.loop_start = 6, h.loop_end = 18, h.loop_count = 3;
+        h.local.assign(24, true);
+        for (int l : {5, 11, 17, 23}) h.local[(size_t)l] = false;
+        r.kv = static_cast<int64_t>(ik_kv_row_bytes(h)), r.drafter = static_cast<int64_t>(ik_drafter_kv_row_bytes(h));
+    } else if (id == "ministral-3-14b") {
+        tona::Mistral3Hparams h;
+        h.n_layer = 40, h.n_head_kv = 8, h.head_dim = 128;
+        r.kv = tona::ministral3::kv_bytes_per_position(h, tona::ministral3::kKvDefaultCuda);
+    } else if (id.starts_with("bienenelfe")) {
+        tona::Kolibri1Hparams h;
+        h.n_layer = 8, h.n_head_kv = 4, h.head_dim = 128, h.window = 513, h.pool_block = 16;
+        h.is_window = {1, 1, 1, 1, 0, 0, 0, 0};
+        h.kv_source = {0, 1, 2, 3, 4, 5, 6, 7};
+        r.kv = static_cast<int64_t>(kolibri::compute_kolibri_seq_layout(h, kProbe).kv_row_bytes);
+    }
+    return r;
+}
+
+void test_every_row_equals_its_engine() {
+    for (const kv::Model& m : kv::kModels) {
+        const EngineRow e = engine_row_of(m.id);
+        EXPECT(e.kv >= 0);  // a model without a comparer above fails here
+        EXPECT(m.cuda.pos_bytes == e.kv);
+        // the drafter's K and V and its pool, wherever the table counts them (RAM side or card only)
+        EXPECT(m.cuda.drafter_bytes + m.cuda.drafter_vram_bytes == e.drafter + e.drafter_pool);
+        EXPECT(m.cuda.vram_only_bytes == e.pools);
+        // HIP runs the same qwen4exp pools in graphics memory (backends/hip/runtime/mega_build_bufs.cpp
+        // alloc_idx_pool through alloc_kv_vram_buf, for every attention layer and the MTP layer)
+        EXPECT(m.hip.vram_only_bytes == e.pools);
+        // The drafter of the family rows on HIP: the int8 layer row of the engine (qwen4exp/qwen35moe setup_kv, K and V
+        // with a scale per 32 values), in VRAM for qwen35moe (the Ornith) and in RAM for qwen4exp, plus the pool
+        if (e.drafter > 0 && m.id != "inkling-2-mini-iq3_s") {
+            const int64_t hip_layer = int64_t{m.layout.n_kv} * 2 * m.layout.head_dim +
+                                      int64_t{m.layout.n_kv} * 2 * (m.layout.head_dim / 32) * 4;
+            EXPECT(m.hip.drafter_bytes + m.hip.drafter_vram_bytes == hip_layer + e.drafter_pool);
+            EXPECT((m.hip.drafter_vram_bytes > e.drafter_pool) == (m.id == kOrnith));
+        } else {
+            EXPECT(m.hip.drafter_vram_bytes == e.drafter_pool);
+        }
+        EXPECT(m.metal.vram_only_bytes == 0);  // unified memory: the pools are inside pos_bytes already
+    }
 }
 
 // The planner of the backend (the split inside the lowering, as backends/cuda/models/qwen35moe/backend.cu composes
@@ -227,6 +316,40 @@ void test_split_keeps_the_request_the_lowering_would_cut() {
 
 }  // namespace
 
+// The table puts the MTP layer's K and V of the Ornith on HIP in graphics memory (drafter_vram_bytes). That is what
+// plan_kv_split does unless its budget cannot hold the layer. The budget is built as in backends/hip/runtime/
+// mega_alloc.cpp: default_budget (128,000 cells of every main layer and the whole MTP layer, at most 13.5 % of what is
+// free after the reserve), then keep_expert_minimum. The free memory is the card less the dense weights of the setup's
+// memory profile, the reserve is engine_reserve_gb, and the minimum is the profile's slots of one pass. Cards from the
+// smallest that starts the model to 32 GB: the MTP layer of one sequence (the plan is per sequence, mega_alloc.cpp
+// passes no agent count) must stay in VRAM, at 81,920 positions as at the top context.
+void test_hip_ornith_mtp_layer_stays_in_vram() {
+#ifdef TONA_HAS_KV_PLACE
+    using tona::backend::KvLayout;
+    using tona::backend::KvSplit;
+    const kv::Layout& lay = kv::model_of(kOrnith).layout;
+    const int64_t row = int64_t{lay.n_kv} * 2 * lay.head_dim + int64_t{lay.n_kv} * 2 * (lay.head_dim / 32) * 4;
+    for (const int64_t ctx : {int64_t{81920}, int64_t{262144}})
+        for (double card : {8.0, 12.0, 16.0, 24.0, 32.0}) {
+            in::Settings s;
+            s.backend = "hip", s.model = kOrnith;
+            s.vram_gb = std::floor((card * kMemoryOfCard - 1.0) * 10) / 10;
+            const in::ModelMemoryProfile& mem = in::model_memory_of(s);
+            if (s.vram_gb < mem.vram_min_gb(1) + 0.5) continue;  // the model does not start
+            const auto free_b = static_cast<int64_t>((s.vram_gb - mem.vram_base_gb) * 1e9);
+            const auto reserve = static_cast<int64_t>(in::engine_reserve_gb(s) * 1e9);
+            const auto min_slot = static_cast<size_t>(mem.min_slots * mem.vram_slot_gb * 1e9);
+            const KvLayout l{static_cast<size_t>(lay.layers), 1, ctx, static_cast<size_t>(row), 0};
+            const size_t budget = KvSplit::keep_expert_minimum(
+                KvSplit::default_budget(l, free_b, reserve, tona::backend::kOrnithFamilyKvPolicy), free_b, reserve,
+                min_slot);
+            const KvSplit p = KvSplit::plan(l, budget);
+            EXPECT(!p.mtp_host);
+            EXPECT(budget >= static_cast<size_t>(ctx) * static_cast<size_t>(row));  // room for the whole MTP layer
+        }
+#endif
+}
+
 void test_split_policy_is_the_planners() {
 #ifdef TONA_HAS_KV_PLACE
     EXPECT(tona::kvrows::kOrnithFamilyVramShare == tona::backend::kOrnithFamilyKvPolicy.vram_share);
@@ -237,10 +360,12 @@ int main() {
     return tona::test::run("setup_plan_matrix", [] {
         test_layouts_from_the_hyperparameters();
         test_rows_equal_the_engine();
+        test_every_row_equals_its_engine();
         test_cuda_plan_accepts_the_setup();
         test_inkling_shape_is_the_hyperparameters();
         test_lowering();
         test_split_keeps_the_request_the_lowering_would_cut();
+        test_hip_ornith_mtp_layer_stays_in_vram();
         test_split_policy_is_the_planners();
     });
 }

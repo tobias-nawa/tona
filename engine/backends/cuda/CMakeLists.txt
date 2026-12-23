@@ -61,6 +61,7 @@ add_library(tona_backend_cuda STATIC
     models/inkling2/ik_state.cu
     models/inkling2/ik_prefill.cu
     models/inkling2/ik_host_ring.cu
+    models/inkling2/ik_host_probe.cu
     models/inkling2/ik_draft.cu
     models/inkling2/ik_backend.cu
     models/kolibri1/weights.cu
