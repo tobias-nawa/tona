@@ -12,7 +12,7 @@ namespace tona::context {
 
 namespace {
 
-using List = std::vector<std::string_view> PhraseTable::*;
+using List = std::initializer_list<std::string_view> PhraseTable::*;
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || (c & 0x80) != 0; }
 
@@ -83,7 +83,7 @@ std::string without_tag_question(std::string s) {
 }
 
 bool question(std::string_view s, std::string_view low) {
-    if (s.find('?') != std::string_view::npos || s.find("\xc2\xbf") != std::string_view::npos) return true;
+    if (s.contains('?') || s.contains("\xc2\xbf")) return true;
     if (low.starts_with("do not ") || low.starts_with("don't ")) return false;
     return any_starts(&PhraseTable::question, low);
 }

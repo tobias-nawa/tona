@@ -31,7 +31,7 @@ std::vector<std::string> judged(const Request& q) {
 }
 
 bool has(const std::vector<std::string>& v, const std::string& part) {
-    return std::any_of(v.begin(), v.end(), [&](const std::string& s) { return s.find(part) != std::string::npos; });
+    return std::any_of(v.begin(), v.end(), [&](const std::string& s) { return s.contains(part); });
 }
 
 void expect(bool ok, const char* what, const std::vector<std::string>& seen) {
@@ -87,10 +87,12 @@ void test_pi_and_opencode() {
 
 }  // namespace
 
-int main() {
+int main() try {
     test_claude_code();
     test_pi_and_opencode();
     if (g_fail) return 1;
     std::printf("memory request tests passed\n");
     return 0;
+} catch (...) {
+    return 2;
 }

@@ -35,7 +35,7 @@ size_t tokens_of(const std::string& t) { return t.size() / 4 + 1; }
 
 bool finds(const MemoryProject& p, const std::string& request, const char* id) {
     const MemoryBlock b = select_memory(p, request, 2000, tokens_of);
-    return b.text.find(std::string("- ") + id + " ") != std::string::npos;
+    return b.text.contains(std::string("- ") + id + " ");
 }
 
 void test_other_word_forms() {

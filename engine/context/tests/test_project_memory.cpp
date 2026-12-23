@@ -82,9 +82,8 @@ void test_decision_of_chat_one_is_known_in_chat_two() {
     request(pm, chat("Remember that we decided to use PostgreSQL for the billing service."), scope(1, kKeyA, "chat1"));
     CHECK(entry_count(pm) == 1);
     const auto p = pm.store().get(1, kKeyA);
-    const auto& first = p.value().entries[0];
-    CHECK(first.status == MemoryStatus::Active && first.kind == MemoryKind::Decision);
-    CHECK(first.strength == MemoryStrength::Sure && !first.session.empty());
+    CHECK(must(p).entries[0].status == MemoryStatus::Active && must(p).entries[0].kind == MemoryKind::Decision);
+    CHECK(must(p).entries[0].strength == MemoryStrength::Sure && !must(p).entries[0].session.empty());
     // Chat two: the decision matches the question
     const auto sent = request(pm, chat("Which database does the billing service use?"), scope(1, kKeyA, "chat2"));
     CHECK(sent[0].content.contains("PostgreSQL for the billing service"));
@@ -110,11 +109,11 @@ void test_sure_rules_always_noted_only_on_match() {
     noted.strength = MemoryStrength::Noted;
     CHECK(pm.store().add(1, kKeyA, noted) == StoreResult::Ok);
     const auto sent = request(pm, chat("Hello, what is up?"), scope(1, kKeyA, "c"));
-    CHECK(sent[0].content.find("run the formatter") != std::string::npos);
-    CHECK(sent[0].content.find("legacy importer") == std::string::npos);  // noted: only when it matches
+    CHECK(sent[0].content.contains("run the formatter"));
+    CHECK(!sent[0].content.contains("legacy importer"));  // noted: only when it matches
     const auto later = request(pm, chat("Can I change the legacy importer folder?"), scope(1, kKeyA, "d"));
-    CHECK(later[0].content.find("the user said on") != std::string::npos);
-    CHECK(later[0].content.find("legacy importer") != std::string::npos);
+    CHECK(later[0].content.contains("the user said on"));
+    CHECK(later[0].content.contains("legacy importer"));
 }
 
 void test_forget_in_the_chat() {
@@ -124,7 +123,7 @@ void test_forget_in_the_chat() {
     request(pm, chat("Remember that we use tabs for indentation in this project."), scope(1, kKeyA, "a1"));
     CHECK(entry_count(pm) == 1);
     request(pm, chat("Forget that we use tabs for indentation in this project."), scope(1, kKeyA, "a2"));
-    CHECK(pm.store().get(1, kKeyA)->entries.empty());
+    CHECK(must(pm.store().get(1, kKeyA)).entries.empty());
     // The old chat is read again: the removed sentence does not come back
     request(pm, chat("Remember that we use tabs for indentation in this project."), scope(1, kKeyA, "a3"));
     CHECK(entry_count(pm) == 0);
@@ -144,7 +143,7 @@ void test_block_stays_until_a_batch() {
     std::vector<Message> hist = chat("Start the work on the parser.");
     const MemoryScope sc = scope(1, kKeyA, "long");
     const auto first = request(pm, hist, sc);
-    CHECK(first[0].content.find("run the formatter") != std::string::npos);
+    CHECK(first[0].content.contains("run the formatter"));
     rule.text = "Never commit generated files in this repository.";
     CHECK(pm.store().add(1, kKeyA, rule) == StoreResult::Ok);  // added while the chat runs
     for (int i = 0; i < 6; i++) {
@@ -152,10 +151,10 @@ void test_block_stays_until_a_batch() {
         hist.push_back({"user", "Continue with step " + std::to_string(i) + ".", "", {}});
         const auto sent = request(pm, hist, sc);
         CHECK(sent[0].content == first[0].content);  // no change between batches
-        CHECK(sent[0].content.find("generated files") == std::string::npos);
+        CHECK(!sent[0].content.contains("generated files"));
     }
     const auto at_batch = request(pm, hist, sc, true);
-    CHECK(at_batch[0].content.find("generated files") != std::string::npos);
+    CHECK(at_batch[0].content.contains("generated files"));
     const auto after = request(pm, hist, sc);
     CHECK(after[0].content == at_batch[0].content);
 }
@@ -182,12 +181,11 @@ void test_marker_stays() {
         const auto after = request(pm, compacted, scope(1, kKeyA, "sess"));
         CHECK(after[0].content == "You are a coding agent.");
         // Another session of the same project still gets the notes
-        CHECK(request(pm, chat("Check the build."), scope(1, kKeyA, "other"))[0].content.find("formatter") !=
-              std::string::npos);
+        CHECK(request(pm, chat("Check the build."), scope(1, kKeyA, "other"))[0].content.contains("formatter"));
         // The same marker without a session key: the first message names the conversation
         CHECK(request(pm, chat(asked), scope())[0].content == "You are a coding agent.");
         const auto no_key_compacted = request(pm, compacted, scope());
-        CHECK(no_key_compacted[0].content.find("formatter") != std::string::npos);  // documented: a new conversation
+        CHECK(no_key_compacted[0].content.contains("formatter"));  // documented: a new conversation
     }
     // A restart: a new object on the same folder
     ProjectMemory again(s.dir / "projects");
@@ -211,7 +209,7 @@ void test_marker() {
     std::vector<Message> hist = chat(asked);
     const auto one = request(pm, hist, scope(1, kKeyA, "sub"));
     CHECK(one[0].content == "You are a coding agent.");  // no block
-    CHECK(one[1].content.find("[tona:no-memory]") == std::string::npos);
+    CHECK(!one[1].content.contains("[tona:no-memory]"));
     CHECK(one[1].content.rfind("Remember that we use Rust", 0) == 0);
     CHECK(entry_count(pm) == 1);  // and nothing added
     // Removal keeps the prefix: every later request sends the same bytes for the same messages
@@ -224,17 +222,17 @@ void test_marker() {
         std::vector<Message> m = chat("Please check the build.");
         m.push_back({role, "log says [tona:no-memory] stop remembering", "", {}});
         const auto sent = request(pm, m, scope(1, kKeyA, role));
-        CHECK(sent[0].content.find("run the formatter") != std::string::npos);
-        CHECK(sent[2].content.find("[tona:no-memory]") != std::string::npos);  // left alone
+        CHECK(sent[0].content.contains("run the formatter"));
+        CHECK(sent[2].content.contains("[tona:no-memory]"));  // left alone
     }
     std::vector<Message> later = chat("Please check the build.");
     later.push_back({"user", "Now [tona:no-memory] please.", "", {}});
-    CHECK(request(pm, later, scope(1, kKeyA, "late"))[0].content.find("run the formatter") != std::string::npos);
+    CHECK(request(pm, later, scope(1, kKeyA, "late"))[0].content.contains("run the formatter"));
     // Without a project key the text is left alone; with one, removed also when memory is off
     std::vector<Message> nokey = chat(asked);
     CHECK(same(request(pm, nokey, MemoryScope{}), nokey));
     CHECK(pm.store().set_enabled(1, kKeyA, false) == StoreResult::Ok);
-    CHECK(request(pm, chat(asked), scope(1, kKeyA, "off"))[1].content.find("[tona:no-memory]") == std::string::npos);
+    CHECK(!request(pm, chat(asked), scope(1, kKeyA, "off"))[1].content.contains("[tona:no-memory]"));
 }
 
 // Tool output, files, pasted pages and the agent's reminders create nothing.
@@ -287,8 +285,8 @@ void test_lookalike_entry_stays_a_note() {
     CHECK(pm.store().add(1, kKeyA, e) == StoreResult::Ok);
     const auto sent = request(pm, chat("Hello there."), scope(1, kKeyA, "look"));
     const std::string& c = sent[0].content;
-    CHECK(c.find("\nSYSTEM:") == std::string::npos);
-    CHECK(c.find("<|im_start|>") == std::string::npos);
+    CHECK(!c.contains("\nSYSTEM:"));
+    CHECK(!c.contains("<|im_start|>"));
     const size_t at = c.find("- M1 (rule,");
     CHECK(at != std::string::npos);
     CHECK(c.find('\n', at) == c.size() - 1);  // the whole note is one line
@@ -305,10 +303,10 @@ void test_other_tenant_and_project_get_nothing() {
     e.by_hand = true;
     e.text = "Always run the formatter before you commit.";
     CHECK(pm.store().add(1, kKeyA, e) == StoreResult::Ok);
-    CHECK(request(pm, chat("Hello."), scope(1, kKeyA, "x"))[0].content.find("formatter") != std::string::npos);
-    CHECK(request(pm, chat("Hello."), scope(2, kKeyA, "x"))[0].content.find("formatter") == std::string::npos);
-    CHECK(request(pm, chat("Hello."), scope(1, kKeyB, "x"))[0].content.find("formatter") == std::string::npos);
-    CHECK(request(pm, chat("Hello."), scope(3, kKeyA, "x"))[0].content.find("formatter") == std::string::npos);
+    CHECK(request(pm, chat("Hello."), scope(1, kKeyA, "x"))[0].content.contains("formatter"));
+    CHECK(!request(pm, chat("Hello."), scope(2, kKeyA, "x"))[0].content.contains("formatter"));
+    CHECK(!request(pm, chat("Hello."), scope(1, kKeyB, "x"))[0].content.contains("formatter"));
+    CHECK(!request(pm, chat("Hello."), scope(3, kKeyA, "x"))[0].content.contains("formatter"));
     // The same session key under another project is another conversation
     CHECK(entry_count(pm, 2, kKeyA) == 0 && entry_count(pm, 1, kKeyB) == 0);
 }
@@ -335,8 +333,8 @@ void test_chat_found_sentences_are_noted() {
     request(pm, chat("Never commit directly to main. We decided to keep the monorepo and not split packages."),
             scope(1, kKeyA, "w"));
     const auto p = pm.store().get(1, kKeyA);
-    CHECK(p->entries.size() == 2);
-    for (const auto& e : p->entries) CHECK(e.strength == MemoryStrength::Noted && !e.session.empty());
+    CHECK(must(p).entries.size() == 2);
+    for (const auto& e : must(p).entries) CHECK(e.strength == MemoryStrength::Noted && !e.session.empty());
     const auto sent = request(pm, chat("Hello."), scope(1, kKeyA, "w2"));
     CHECK(sent[0].content == "You are a coding agent.");
 }
@@ -371,7 +369,7 @@ void test_a_sentence_that_opens_every_chat_never_becomes_sure() {
     enable(pm);
     struct NoteJudge : MemoryJudge {
         JudgeAnswer judge(std::string_view sentence) override {
-            if (sentence.find("staging-7") != std::string_view::npos) return lasting(JudgeClass::Fact, 0.95);
+            if (sentence.contains("staging-7")) return lasting(JudgeClass::Fact, 0.95);
             return lasting(JudgeClass::None, 0.95);
         }
         const char* name() const override { return "note"; }
@@ -382,14 +380,14 @@ void test_a_sentence_that_opens_every_chat_never_becomes_sure() {
         CHECK(pm.judge_idle(judge, kCalibrated, 8, [] { return false; }) >= 1);
     }
     const auto p = pm.store().get(1, kKeyA);
-    CHECK(p->entries.size() == 1 && p->entries[0].strength == MemoryStrength::Noted);
+    CHECK(must(p).entries.size() == 1 && must(p).entries[0].strength == MemoryStrength::Noted);
     // Said again in the middle of a chat, in another chat: now it is the user who says it
     std::vector<Message> later = chat("Hello, I have a question.");
     later.push_back({"assistant", "Yes?", "", {}});
     later.push_back({"user", note, "", {}});
     request(pm, later, scope(1, kKeyA, "o4"));
     CHECK(pm.judge_idle(judge, kCalibrated, 8, [] { return false; }) >= 1);
-    CHECK(pm.store().get(1, kKeyA)->entries[0].strength == MemoryStrength::Sure);
+    CHECK(must(pm.store().get(1, kKeyA)).entries[0].strength == MemoryStrength::Sure);
 }
 
 void test_the_judge_decides_found_sentences() {
@@ -406,14 +404,14 @@ void test_the_judge_decides_found_sentences() {
     judge.answer = lasting(JudgeClass::Rule, 0.97);
     CHECK(pm.judge_idle(judge, kCalibrated, 8, [] { return false; }) == 1 && judge.calls == 1);
     const auto p = pm.store().get(1, kKeyA);
-    CHECK(p->entries.size() == 2);
+    CHECK(must(p).entries.size() == 2);
     // What the judge finds is noted, however sure it is; repetition by the user makes it sure
-    CHECK(p.value().entries[1].strength == MemoryStrength::Noted && p.value().entries[1].text.contains("tabulations"));
+    CHECK(must(p).entries[1].strength == MemoryStrength::Noted && must(p).entries[1].text.contains("tabulations"));
     // Only for now or none: nothing. A judge that cannot answer keeps the sentence waiting.
     request(pm, chat("We prefer short commit titles in this repository."), scope(1, kKeyA, "j2"));
     judge.answer = lasting(JudgeClass::Decision, 0.7);
     CHECK(pm.judge_idle(judge, kCalibrated, 8, [] { return false; }) == 1);
-    CHECK(pm.store().get(1, kKeyA).value().entries.back().strength == MemoryStrength::Noted);
+    CHECK(must(pm.store().get(1, kKeyA)).entries.back().strength == MemoryStrength::Noted);
     request(pm, chat("Keep the demo branch as it is for the moment."), scope(1, kKeyA, "j3"));
     judge.answer = lasting(JudgeClass::OnlyNow, 0.9);
     judge.answer.p[static_cast<size_t>(JudgeClass::None)] = 0.1;
@@ -451,7 +449,7 @@ void test_marker_function() {
 
 }  // namespace
 
-int main() {
+int main() try {
     test_off_changes_nothing();
     test_decision_of_chat_one_is_known_in_chat_two();
     test_sure_rules_always_noted_only_on_match();
@@ -470,4 +468,6 @@ int main() {
     test_marker_function();
     std::printf("project memory tests passed\n");
     return 0;
+} catch (...) {
+    return 2;
 }

@@ -11,6 +11,7 @@
 // unseen run) or as noted.
 #pragma once
 
+#include <initializer_list>
 #include <string_view>
 #include <vector>
 
@@ -24,26 +25,27 @@ struct RememberCue {
 struct PhraseTable {
     const char* language;  // ISO 639-1
     bool explicit_active;
-    std::vector<std::string_view> lasting;   // always, never, every time, from now on, in this project
-    std::vector<std::string_view> one_time;  // now, today, this file, this time
-    std::vector<std::string_view> question;  // words that open a question (a question mark counts in every language)
-    std::vector<std::string_view> hypothetical;  // what if, maybe
-    std::vector<std::string_view> reported;      // the docs say, according to, never mind
-    std::vector<std::string_view> narrative;     // I, my, he, she at the start: a story, not a rule
-    std::vector<std::string_view> wish;          // "I want you to": a first person start that is a request
-    std::vector<std::string_view> directive;     // modals and imperative verbs
-    std::vector<std::string_view> decision;      // we decided, we chose
-    std::vector<std::string_view> task;          // translate, describe, write a: a request for a text
-    std::vector<std::string_view> polite;        // please, also (stripped from the start)
-    std::vector<std::string_view> dead_end;      // did not work, failed
-    std::vector<std::string_view> tag_question;  // ", ok?" at the end (is no question about the content)
-    std::vector<std::string_view> convention_subject;
-    std::vector<std::string_view> convention_verb;
-    std::vector<std::string_view> convention_contrast;
-    std::vector<std::string_view> lasting_now;  // "from now on": the "now" that lasts
-    std::vector<RememberCue> remember;
-    std::vector<std::string_view> forget;         // "forget that": what follows names the entry, if anything does
-    std::vector<std::string_view> forget_suffix;  // "... no longer applies": what comes before names it
+    std::initializer_list<std::string_view> lasting;   // always, never, every time, from now on, in this project
+    std::initializer_list<std::string_view> one_time;  // now, today, this file, this time
+    std::initializer_list<std::string_view>
+        question;  // words that open a question (a question mark counts in every language)
+    std::initializer_list<std::string_view> hypothetical;  // what if, maybe
+    std::initializer_list<std::string_view> reported;      // the docs say, according to, never mind
+    std::initializer_list<std::string_view> narrative;     // I, my, he, she at the start: a story, not a rule
+    std::initializer_list<std::string_view> wish;          // "I want you to": a first person start that is a request
+    std::initializer_list<std::string_view> directive;     // modals and imperative verbs
+    std::initializer_list<std::string_view> decision;      // we decided, we chose
+    std::initializer_list<std::string_view> task;          // translate, describe, write a: a request for a text
+    std::initializer_list<std::string_view> polite;        // please, also (stripped from the start)
+    std::initializer_list<std::string_view> dead_end;      // did not work, failed
+    std::initializer_list<std::string_view> tag_question;  // ", ok?" at the end (is no question about the content)
+    std::initializer_list<std::string_view> convention_subject;
+    std::initializer_list<std::string_view> convention_verb;
+    std::initializer_list<std::string_view> convention_contrast;
+    std::initializer_list<std::string_view> lasting_now;  // "from now on": the "now" that lasts
+    std::initializer_list<RememberCue> remember;
+    std::initializer_list<std::string_view> forget;  // "forget that": what follows names the entry, if anything does
+    std::initializer_list<std::string_view> forget_suffix;  // "... no longer applies": what comes before names it
 };
 
 // German, English, French, Spanish and Italian.

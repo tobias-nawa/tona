@@ -10,6 +10,7 @@
 #include <functional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "context/compactor.h"
@@ -79,7 +80,7 @@ struct Step {
 
 class Script {
 public:
-    explicit Script(const Shape& sh) : sh_(sh) {}
+    explicit Script(Shape sh) : sh_(std::move(sh)) {}
 
     // All requests of the session, each the full history at that point.
     std::vector<std::vector<Message>> build() {

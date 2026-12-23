@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 
 namespace tona::context::memory_test {
@@ -20,6 +21,16 @@ inline void require(bool cond, const char* expr) {
         std::fprintf(stderr, "CHECK FAILED: %s\n", expr);
         std::abort();
     }
+}
+
+// The value of an optional that a test reads next: absent ends the test with a message (a plain `.value()` is flagged)
+template <class T>
+const T& must(const std::optional<T>& o) {
+    if (!o.has_value()) {
+        std::fprintf(stderr, "CHECK FAILED: the value is missing\n");
+        std::abort();
+    }
+    return *o;
 }
 
 #define CHECK(expr) ::tona::context::memory_test::require((expr), #expr)
@@ -47,7 +58,7 @@ inline bool anywhere_below(const fs::path& dir, const std::string& needle) {
         if (!de.is_regular_file(ec)) continue;
         std::ifstream in(de.path(), std::ios::binary);
         const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        if (raw.find(needle) != std::string::npos) return true;
+        if (raw.contains(needle)) return true;
     }
     return false;
 }

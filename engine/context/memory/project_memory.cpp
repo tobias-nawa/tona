@@ -52,7 +52,7 @@ const Message* last_user(const std::vector<Message>& msgs) {
 
 }  // namespace
 
-ProjectMemory::ProjectMemory(std::filesystem::path dir) : store_(dir), nomem_(std::move(dir)) {}
+ProjectMemory::ProjectMemory(const std::filesystem::path& dir) : store_(dir), nomem_(dir) {}
 
 bool ProjectMemory::no_memory(std::vector<Message>& msgs, const MemoryScope& scope) {
     const uint64_t id = conversation_id(msgs, scope);  // before the marker leaves the first message
@@ -143,7 +143,7 @@ void ProjectMemory::queue_for_judge(const std::string& content, const std::vecto
                                     const MemoryScope& scope, uint64_t conversation, bool opening) {
     for (const std::string& sentence : judge_sentences(content)) {
         const bool handled = std::any_of(found.begin(), found.end(), [&](const GateCandidate& g) {
-            return (g.explicit_request || g.forget) && sentence.find(after_first_char(g.text)) != std::string::npos;
+            return (g.explicit_request || g.forget) && sentence.contains(after_first_char(g.text));
         });
         if (!handled) queue_.push({scope.tenant, scope.key, hex(conversation), sentence, opening});
     }

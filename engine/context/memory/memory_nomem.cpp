@@ -24,7 +24,7 @@ std::string hex(uint64_t v) {
 
 }  // namespace
 
-NoMemorySessions::NoMemorySessions(std::filesystem::path dir) {
+NoMemorySessions::NoMemorySessions(const std::filesystem::path& dir) {
     if (dir.empty()) return;
     file_ = dir / "no-memory-sessions.json";
     std::ifstream in(file_, std::ios::binary);

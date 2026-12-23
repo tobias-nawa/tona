@@ -52,7 +52,7 @@ struct ProjectView {
 class ProjectMemory {
 public:
     // `dir`: folder of the project files; empty switches the feature off.
-    explicit ProjectMemory(std::filesystem::path dir);
+    explicit ProjectMemory(const std::filesystem::path& dir);
 
     MemoryStore& store() { return store_; }
     const MemoryStore& store() const { return store_; }

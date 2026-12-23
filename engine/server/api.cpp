@@ -80,7 +80,7 @@ void validate_role(std::string_view role) {
 // What a client adds to the conversation on its own (date, git status, hook output) is not the user's: inside a user
 // turn it carries the mark that every client already uses for its own notes, so that project memory and Lookback cut it
 static std::string as_client_note(const std::string& text) {
-    if (text.find("<system-reminder>") != std::string::npos) return text;
+    if (text.contains("<system-reminder>")) return text;
     return "<system-reminder>\n" + text + "\n</system-reminder>";
 }
 
