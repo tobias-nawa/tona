@@ -244,6 +244,19 @@ void test_aac_in_process(const std::string& m4a, const std::string& adts, const 
 }
 #endif
 
+#if defined(__APPLE__)
+// The system decoder (AudioToolbox) keeps the cap on the output and refuses cut or empty input; Windows runs the
+// same checks through its helper process in test_aac_media_foundation
+void check_platform_aac_limits(const std::string& m4a, const std::string& adts) {
+    const auto capped_m4a = decode_platform_pcm16k(m4a, "a.m4a", AudioContainer::Mp4M4a, 100);
+    const auto capped_adts = decode_platform_pcm16k(adts, "a.aac", AudioContainer::AacAdts, 100);
+    EXPECT(capped_m4a.error.kind == AudioErrorKind::PayloadTooLarge);
+    EXPECT(capped_adts.error.kind == AudioErrorKind::PayloadTooLarge);
+    EXPECT(!decode_platform_pcm16k(adts.substr(0, 5), "a.aac", AudioContainer::AacAdts, kMaxDecodedSamples).ok());
+    EXPECT(!decode_platform_pcm16k(std::string(), "a.m4a", AudioContainer::Mp4M4a, kMaxDecodedSamples).ok());
+}
+#endif
+
 #if defined(_WIN32)
 // Windows decodes AAC with the Media Foundation transform in the helper process (aac_isolate_win.cpp): the same tone
 // and level as the fdk-aac path, the same cap on the output. The test helper program carries the same decoder as
@@ -313,6 +326,7 @@ void test_aac_system_library(const std::filesystem::path& dir) {
     // macOS reads AAC through AudioToolbox (platform_decode.cpp): the same tone and level as the fdk-aac path
     check_aac_result(decode_audio_to_pcm16k(m4a, "a.m4a"), reference.value);
     check_aac_result(decode_audio_to_pcm16k(adts, "a.aac"), reference.value);
+    check_platform_aac_limits(m4a, adts);
     return;
 #endif
 #if defined(__linux__)
@@ -407,8 +421,8 @@ void mutate_and_decode(const std::string& original, int kind, uint32_t seed) {
         for (int f = 0; f < flips; f++) m[next_rand(state) % m.size()] = static_cast<char>(next_rand(state));
         if (round % 4 == 0) m.resize(next_rand(state) % m.size());
         // Small cap: a mutated file must fail or finish fast, and never allocate beyond it.
-#if defined(_WIN32)
-        // AAC goes through Media Foundation here, with the same small cap
+#if defined(_WIN32) || defined(__APPLE__)
+        // AAC goes through the system decoder here (Media Foundation, AudioToolbox), with the same small cap
         const auto r = kind == 4   ? decode_platform_pcm16k(m, "a.m4a", AudioContainer::Mp4M4a, 1 << 16)
                        : kind == 3 ? decode_platform_pcm16k(m, "a.aac", AudioContainer::AacAdts, 1 << 16)
                        : kind == 2 ? decode_webm_pcm16k(m, 1 << 16)
