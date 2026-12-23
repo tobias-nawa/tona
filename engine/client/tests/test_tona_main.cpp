@@ -42,6 +42,27 @@ void test_without_a_terminal_the_centre_prints_the_status() {
 }
 
 #ifndef _WIN32
+#ifdef __APPLE__
+// macOS has no systemd: `tona start` runs the real `tona start --foreground` in the background, which writes
+// server.pid before it becomes the server. The stand-in stays until it is stopped, because a server that ends at once
+// counts as "did not start" (watch_start in commands/service_cmd.cpp).
+void check_macos_service(Rig& rig) {
+    install_server(rig, "trap 'kill $p 2>/dev/null; exit 0' TERM\nsleep 30 &\np=$!\nwait $p\n");
+    const fs::path pid_file = rig.dir.path() / "state/tona/server.pid";
+    const std::string started = "started on port " + std::to_string(test_port());
+    const Result start = rig.run("start");
+    EXPECT(start.code == 0 && has(start.out, started) && fs::exists(pid_file));
+    if (!has(start.out, started)) std::fprintf(stderr, "tona start said: %s\n", start.out.c_str());
+    const Result restart = rig.run("restart");  // a real restart of the running stand-in
+    EXPECT(restart.code == 0 && has(restart.out, started) && fs::exists(pid_file));
+    if (!has(restart.out, started)) std::fprintf(stderr, "tona restart said: %s\n", restart.out.c_str());
+    const Result stop = rig.run("stop");
+    EXPECT(stop.code == 0 && !fs::exists(pid_file));
+    if (stop.code != 0 || fs::exists(pid_file)) std::fprintf(stderr, "tona stop said: %s\n", stop.out.c_str());
+    EXPECT(!has(rig.calls(), "systemctl"));
+}
+#endif
+
 void test_an_agent_and_the_service_commands() {
     Rig rig("main-agent");
     StubServer stub;
@@ -54,16 +75,7 @@ void test_an_agent_and_the_service_commands() {
     EXPECT(fs::exists(rig.dir.path() / "state/tona/agent-hint.md"));  // the release keeps its state in the user's home
 
 #ifdef __APPLE__
-    // macOS has no systemd: `tona start` runs the real `tona start --foreground` in the background, which writes
-    // server.pid before it becomes the server (here a stand-in that ends at once)
-    install_server(rig, "exit 0\n");
-    const fs::path pid_file = rig.dir.path() / "state/tona/server.pid";
-    const Result start = rig.run("start");
-    EXPECT(start.code == 0 && has(start.out, "started on port " + std::to_string(test_port())) && fs::exists(pid_file));
-    const Result restart = rig.run("restart");  // the pid names nothing that runs: "not running", then a start
-    EXPECT(restart.code == 0 && has(restart.out, "started on port " + std::to_string(test_port())) &&
-           fs::exists(pid_file));
-    EXPECT(!has(rig.calls(), "systemctl"));
+    check_macos_service(rig);
 #else
     std::error_code ec;
     const bool host_has_systemd = fs::is_directory("/run/systemd/system", ec);

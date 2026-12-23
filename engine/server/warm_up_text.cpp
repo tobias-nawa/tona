@@ -1,5 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
+#include <array>
 #include <string>
 #include <string_view>
 
@@ -19,7 +20,7 @@ std::string warm_up_text() {
 namespace {
 
 // The registry names measured to need it. CUDA and Metal are not listed until the check in measurement.md has run.
-constexpr std::string_view kWarmUpBackends[] = {};
+constexpr std::array<std::string_view, 0> kWarmUpBackends{};
 
 }  // namespace
 

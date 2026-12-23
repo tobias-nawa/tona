@@ -6,6 +6,7 @@
 #include <opus.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -44,7 +45,7 @@ struct Elem {
 bool read_id(std::string_view d, size_t pos, uint32_t& id, size_t& len) {
     if (pos >= d.size()) return false;
     const auto b = static_cast<uint8_t>(d[pos]);
-    len = static_cast<size_t>(__builtin_clz(static_cast<unsigned>(b) << 24 | 0x00FFFFFFU)) + 1;
+    len = static_cast<size_t>(std::countl_zero(b)) + 1;
     if (b == 0 || len > 4 || pos + len > d.size()) return false;
     id = 0;
     for (size_t i = 0; i < len; i++) id = (id << 8) | static_cast<uint8_t>(d[pos + i]);
@@ -55,7 +56,7 @@ bool read_size(std::string_view d, size_t pos, uint64_t& size, size_t& len) {
     if (pos >= d.size()) return false;
     const auto b = static_cast<uint8_t>(d[pos]);
     if (b == 0) return false;
-    len = static_cast<size_t>(__builtin_clz(static_cast<unsigned>(b) << 24 | 0x00FFFFFFU)) + 1;
+    len = static_cast<size_t>(std::countl_zero(b)) + 1;
     if (len > 8 || pos + len > d.size()) return false;
     uint64_t v = b & (0xFFU >> len);
     bool all_ones = v == (0xFFU >> len);

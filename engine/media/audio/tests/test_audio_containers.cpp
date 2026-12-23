@@ -172,11 +172,12 @@ void test_dispatch_through_decode_audio(const std::filesystem::path& dir) {
     EXPECT(decode_audio_to_pcm16k(aiff(signal(2205), "AIFF", "", false), "a.aiff").ok());
 }
 
-// The steady middle of the tone: the codec adds delay and padding at both ends.
+// The steady middle of the tone: the codec adds delay and padding at both ends (up to about 1000 samples at 16 kHz
+// before the tone is at full level, measured on Fedora and Debian).
 double rms_mid(const std::vector<float>& x) {
     double sum = 0.0;
-    for (size_t i = 600; i < 1800; i++) sum += static_cast<double>(x[i]) * x[i];
-    return std::sqrt(sum / 1200.0);
+    for (size_t i = 1200; i < 2000; i++) sum += static_cast<double>(x[i]) * x[i];
+    return std::sqrt(sum / 800.0);
 }
 
 double tone_power(const std::vector<float>& x, double hz) {
@@ -199,19 +200,23 @@ void check_aac_result(const AudioResult<std::vector<float>>& r, const std::vecto
     EXPECT(std::fabs(rms_mid(r.value) / rms_mid(reference) - 1.0) < 0.15);
 }
 
+#if defined(__linux__)
 // The helper that accepts the test-only options; it sits next to the test program.
 std::string test_helper() {
     std::error_code ec;
     const auto self = std::filesystem::read_symlink("/proc/self/exe", ec);  // Linux only; elsewhere unused
     return ec ? std::string() : (self.parent_path() / "tona_aac_test_helper").string();
 }
+#endif
 
 void test_aac_system_library(const std::filesystem::path& dir) {
     const std::string m4a = read_file(dir, "sine_440hz.m4a");
     const std::string adts = read_file(dir, "sine_aac.aac");
     const auto reference = decode_audio_to_pcm16k(read_file(dir, "sine_440hz.wav"), "a.wav");
     EXPECT(reference.ok());
-    // Library missing: one plain sentence, no crash, nothing named that Tona does not use.
+#if defined(__linux__)
+    // The spawned fdk-aac helper and the system library are Linux only. Library missing: one plain sentence, no
+    // crash, nothing named that Tona does not use.
     const AacLoadOptions none{{"/nonexistent"}, true, true, test_helper()};
     for (const auto& r :
          {decode_aac_mp4(m4a, kMaxDecodedSamples, none), decode_aac_adts(adts, kMaxDecodedSamples, none)}) {
@@ -228,6 +233,7 @@ void test_aac_system_library(const std::filesystem::path& dir) {
         EXPECT(!aac_system_available({{tmp.path().string()}, false, true, test_helper()}));
         EXPECT(!aac_system_available({{tmp.path().string()}, true, true, test_helper()}));
     }
+#endif
     // Version rules: only the AAC decoder module, 3.0 to 3.2, with a version string that matches the number.
     EXPECT(aac_version_accepted({3, 0x03020000, "3.2.0"}) && aac_version_accepted({3, 0x03000000, "3.0.0"}));
     EXPECT(!aac_version_accepted({3, 0x03030000, "3.3.0"}) && !aac_version_accepted({3, 0x04000000, "4.0.0"}));
@@ -242,6 +248,12 @@ void test_aac_system_library(const std::filesystem::path& dir) {
                                      28)) == std::string("\x12\x10", 2));
     EXPECT(asc_from_esds("\0\0\0\0\x03").empty() && asc_from_esds("").empty());
 
+#if defined(__APPLE__)
+    // macOS reads AAC through AudioToolbox (platform_decode.cpp): the same tone and level as the fdk-aac path
+    check_aac_result(decode_audio_to_pcm16k(m4a, "a.m4a"), reference.value);
+    check_aac_result(decode_audio_to_pcm16k(adts, "a.aac"), reference.value);
+    return;
+#endif
     if (!aac_system_available()) {
         std::fprintf(stderr, "note: no system AAC library, decoding checks skipped\n");
         return;

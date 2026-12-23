@@ -17,7 +17,9 @@ if(NOT APPLE AND NOT MSVC)
         tona_unit_test(omp_guard SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_omp_guard.cpp LIBS OpenMP::OpenMP_CXX)
     endif()
 endif()
-tona_unit_test(parent_watch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_parent_watch.cpp LIBS ${TONA_THREAD_LIB})
+if(NOT WIN32)  # parent_watch.h is POSIX only: on Windows the supervisor's job ends the server
+    tona_unit_test(parent_watch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_parent_watch.cpp LIBS ${TONA_THREAD_LIB})
+endif()
 tona_unit_test(stall SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_stall.cpp)
 tona_unit_test(progress SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_progress.cpp ${CMAKE_CURRENT_LIST_DIR}/progress.cpp
     LIBS ${TONA_THREAD_LIB})

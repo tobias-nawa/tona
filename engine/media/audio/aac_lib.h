@@ -26,6 +26,8 @@ struct Api {
         int num_channels;
     };
     StreamInfo* (*info)(void*) = nullptr;
+    // aacDecoder_SetParam; null in a library that lacks it (decoding then goes on with the library defaults).
+    int (*set_param)(void*, int, int) = nullptr;
 };
 
 // The system folders searched when `dirs` is empty.

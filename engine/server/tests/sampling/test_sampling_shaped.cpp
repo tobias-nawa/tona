@@ -57,11 +57,11 @@ float base_logit(int32_t last, int32_t v) {
 }
 
 // How the drafter's proposal relates to the model: close, or the opposite
-enum class Drafter { near, far };
+enum class Drafter { close, opposite };
 
 float draft_logit(Drafter d, int32_t last, int32_t v) {
     const float b = base_logit(last, v);
-    return d == Drafter::near ? 0.6f * b : (v == EOS_ID ? -30.0f : -b);
+    return d == Drafter::close ? 0.6f * b : (v == EOS_ID ? -30.0f : -b);
 }
 
 class FakeModel final : public ModelBase {
@@ -344,7 +344,7 @@ void test_greedy_with_drafts_equals_the_reference(const std::string& gguf) {
     // The penalties change the argmax, otherwise the test would not show a thing
     server::Sampling plain;
     EXPECT(reference_greedy(plain, 40) != want);
-    for (const Drafter d : {Drafter::near, Drafter::far}) {
+    for (const Drafter d : {Drafter::close, Drafter::opposite}) {
         Rig rig(gguf, d);
         EXPECT(rig.run(s, 40) == want);
         EXPECT(rig.be.max_width() > 2);  // drafts were verified, the test is not about single tokens
@@ -369,7 +369,7 @@ void test_sampled_distribution_with_drafts(const std::string& gguf) {
         }
     }
     constexpr int kRuns = 12000;
-    for (const Drafter d : {Drafter::near, Drafter::far}) {
+    for (const Drafter d : {Drafter::close, Drafter::opposite}) {
         Rig rig(gguf, d);
         std::map<std::pair<int32_t, int32_t>, int> got12;
         std::map<int32_t, int> got3;
