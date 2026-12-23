@@ -49,8 +49,12 @@ inline constexpr int kAgentContextMin = static_cast<int>(kAgentContextMinTokens)
 // memory less this. Without a total (a Mac, unknown card) it is the floor.
 double engine_reserve_gb(const Settings& s);
 
-// One plain sentence when the programs open now hold so much that the engine's reserve is at least twice its floor;
-// empty otherwise. Closing them gives more context.
+// RAM limit the setup writes for a machine with `total_gb` GB of RAM: what the engine's own rule leaves
+// (effective_ram_reserve_gb: its policy reserve, at most a fifth of the RAM, at least 2 GB), at least 8 GB
+double engine_ram_limit_gb(double total_gb);
+
+// One plain sentence when the programs open now hold at least twice the engine's floor of graphics memory; empty
+// otherwise. Closing them gives more context.
 std::string desktop_use_note(const Settings& s);
 
 // Below this context per agent the engine keeps too little for a conversation, or does not start: the model is not
@@ -58,7 +62,8 @@ std::string desktop_use_note(const Settings& s);
 inline constexpr int kContextUseful = 8192;
 
 // The context per agent one agent of `model` (with `drafter`) gets on a card of `card_gb` GiB with `ram_gb` GiB RAM as
-// the setup configures it (the card's memory less 1 GB, the RAM less 6 GB): the setup's choice of models asks it
+// the setup configures it (the card's memory less 1 GB, the RAM limit of engine_ram_limit_gb): the setup's choice of
+// models asks it
 int kv_card_context(const std::string& model, const std::string& drafter, double card_gb, double ram_gb);
 
 // RAM limit from which the setup asks for two agents. Below the RAM that keeps all experts pinned, the cache does not

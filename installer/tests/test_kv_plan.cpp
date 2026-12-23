@@ -385,9 +385,15 @@ void test_reserve_follows_the_desktop_use() {
             std::fprintf(stderr, "reserve table: card %.0f GB, open programs %.1f GB: reserve %.2f GB, context %d\n",
                          card, used, reserve, ctx);
             last_ctx = ctx, last_reserve = reserve;
-            EXPECT(in::desktop_use_note(s).empty() == (reserve < 2 * floor_gb));
+            EXPECT(in::desktop_use_note(s).empty() == (used < 2 * floor_gb));
         }
     }
+    // The CUDA engine keeps 768 MiB on a card without a screen and 1 GiB with one
+    in::Settings nv;
+    nv.backend = "cuda", nv.vram_total_gb = 16.0, nv.vram_used_gb = 0.5;
+    const double shown = in::engine_reserve_gb(nv);
+    nv.vram_headless = true;
+    EXPECT(std::abs(shown * 768 / 1024 - in::engine_reserve_gb(nv)) < 1e-9);
     in::Settings mac;
     mac.vram_gb = 24;
     EXPECT(std::abs(in::engine_reserve_gb(mac) - floor_gb) < 1e-9 && in::desktop_use_note(mac).empty());

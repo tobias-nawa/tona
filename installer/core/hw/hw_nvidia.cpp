@@ -47,6 +47,9 @@ void apply_nvidia_rows(std::vector<Gpu>& gpus, const std::vector<parse::NvidiaRo
         g->name = row.name, g->vram_total = row.total_mib << 20, g->vram_used = row.used_mib << 20;
         g->arch = row.arch;
         if (row.pci_device) g->pci_device = row.pci_device;
+#ifndef _WIN32
+        g->headless = row.headless;  // Windows always has the display driver watchdog on the card
+#endif
     }
 }
 

@@ -257,8 +257,8 @@ public:
         Settings s;
         s.backend = "hip";
         s.model = primary_model(default_selection(budget_of(h)));
-        // RAM: everything except 6 GB for system and desktop (the same MemoryMax as in just and the service)
-        s.ram_gb = std::max(8.0, std::floor(h.ram_total / GB - 6));
+        // RAM: what the engine's own reserve rule leaves for the system and the desktop
+        s.ram_gb = engine_ram_limit_gb(h.ram_total / GB);
         // VRAM: what is free now; no limit is written, the engine takes the free memory at its start less its reserve
         if (const Gpu* g = pick(h)) {
             s.vram_gb = std::floor((g->vram_total - g->vram_used) / GB * 10) / 10;

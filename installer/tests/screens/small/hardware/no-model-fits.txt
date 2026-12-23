@@ -15,7 +15,7 @@ Preflight
 ✓ Free disk     60.0 GB free
 ✓ GPU access    /dev/kfd readable
 ✓ Local port    port 8662 free
-! Only 0.7 GB of graphics memory are free for the model, at least 5.5 GB
+! Only 1.5 GB of graphics memory are free for the model, at least 5.5 GB
 needed
 · below 20 GB RAM the model is read from the drive while it answers: much
 slower (measured from 20 GB)

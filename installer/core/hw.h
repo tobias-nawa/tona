@@ -20,6 +20,7 @@ struct Gpu {
     std::string arch;                       // e.g. "gfx1200" (AMD, KFD topology), "sm120" (NVIDIA), "apple-m1-max"
     int64_t vram_total = 0, vram_used = 0;  // bytes; used includes the desktop; Apple: the GPU working set
     bool integrated = false;
+    bool headless = false;  // NVIDIA on Linux: no screen is attached (the engine keeps a smaller reserve)
 };
 
 struct Hardware {

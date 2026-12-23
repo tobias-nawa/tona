@@ -104,13 +104,14 @@ public:
         Settings s;
         s.backend = "cuda";
         s.model = primary_model(default_selection(budget_of(h)));
-        // RAM: everything except 6 GB for system and desktop (as on the reference backend)
-        s.ram_gb = std::max(8.0, std::floor(h.ram_total / GB - 6));
+        // RAM: what the engine's own reserve rule leaves for the system and the desktop
+        s.ram_gb = engine_ram_limit_gb(h.ram_total / GB);
         // VRAM: what is free now; no limit is written, the engine takes the free memory at its start less its reserve
         if (const Gpu* g = pick(h)) {
             s.vram_gb = std::floor((g->vram_total - g->vram_used) / GB * 10) / 10;
             s.vram_total_gb = static_cast<double>(g->vram_total) / GB;
             s.vram_used_gb = static_cast<double>(std::max<int64_t>(0, g->vram_used)) / GB;
+            s.vram_headless = g->headless;
         }
         s.drafter = default_drafter(s.model, s);
         s.seqs = fit_agents("cuda", s, s.ram_gb >= kTwoAgentRamGb ? 2 : 1);

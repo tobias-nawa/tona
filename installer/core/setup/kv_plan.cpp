@@ -9,8 +9,10 @@
 #include <vector>
 
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
+#include "backends/cuda/plan.h"
 #include "core/context_plan.h"
 #include "core/memory/kv_rows.h"
+#include "core/memory/priority.h"
 #include "core/memory/vram_reserve.h"
 #include "core/model_memory.h"
 #include "core/setup/inkling_geometry.h"
@@ -73,14 +75,20 @@ int64_t free_host_bytes(const Settings& s) { return inkling::free_host_bytes_aft
 int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes, int cuda_pass) {
     const ModelMemoryProfile& mem = model_memory_of(s);
     const kvrows::BackendRow& row = row_of(backend, s.model);
-    const int64_t card = static_cast<int64_t>(s.vram_gb * GB);
+    // Unified memory: the weights, the cache and every other buffer share one pool, the smaller of what the GPU may
+    // hold (the working set) and the RAM limit (the machine less the engine's reserve). Nothing is kept apart for a
+    // second tier, and no experts wait in host RAM.
+    const bool unified = backend == "metal";
+    const int64_t card =
+        static_cast<int64_t>((unified && s.ram_gb > 0 ? std::min(s.vram_gb, s.ram_gb) : s.vram_gb) * GB);
     if (s.model != "inkling-2-mini-iq3_s")
         return std::min<int64_t>(
             wanted, std::max<int64_t>(0, (card - static_cast<int64_t>((mem.vram_base_gb + engine_reserve_gb(s)) * GB)) /
                                              static_cast<int64_t>(kv_bytes_per_pos(backend, s.model, s.drafter))));
     const InklingFiles& f = kInklingFiles;
     const bool drafter = !(s.drafter == "none" || s.drafter.empty());
-    const auto reserve = static_cast<int64_t>(engine_reserve_gb(s) * GB);
+    const auto reserve = unified ? int64_t{0} : static_cast<int64_t>(engine_reserve_gb(s) * GB);
+    const int64_t host_ram = unified ? 1 : free_host_bytes(s);  // 1 byte: no host tier, an offload is refused
     const int64_t experts = std::accumulate(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end(), int64_t{0});
     const std::vector<int64_t> per_layer(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
     try {
@@ -105,7 +113,7 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
                     : 0;
         b.bytes_per_pos = row_bytes > 0 ? row_bytes : row.pos_bytes, b.wanted_ctx = wanted, b.n_expert = f.n_expert,
         b.n_layer = f.n_layer;
-        b.loop_start = f.loop_start, b.loop_end = f.loop_end, b.free_host_ram = free_host_bytes(s);
+        b.loop_start = f.loop_start, b.loop_end = f.loop_end, b.free_host_ram = host_ram;
         b.layer_expert_bytes = per_layer;
         return tona::inkling::plan_vram(b).max_ctx;
     } catch (const std::exception&) {
@@ -201,7 +209,13 @@ static double memory_for_gb(const std::string& backend, const Settings& s, int c
 
 namespace {
 backend::VramReserveConfig reserve_config_of(const Settings& s) {
-    return backend::VramReserveConfig::from_env(backend::priority(), static_cast<int64_t>(s.vram_total_gb * GB));
+    const auto total = static_cast<int64_t>(s.vram_total_gb * GB);
+    if (s.backend != "cuda") return backend::VramReserveConfig::from_env(backend::priority(), total);
+    // The CUDA engine keeps its own floor, smaller on a card without a screen (cuda_startup_reserve)
+    backend::VramReserveConfig cfg = backend::VramReserveConfig::from_env(
+        backend::priority(), total, false, tona::cuda::cuda_default_reserve_mb(!s.vram_headless));
+    cfg.floor_bytes = std::max<int64_t>(128ll << 20, cfg.floor_bytes);
+    return cfg;
 }
 }  // namespace
 
@@ -211,10 +225,14 @@ double engine_reserve_gb(const Settings& s) {
     return static_cast<double>(backend::startup_vram_reserve_bytes(cfg, free_bytes)) / GB;
 }
 
+double engine_ram_limit_gb(double total_gb) {
+    return std::max(8.0, std::floor(total_gb - backend::effective_ram_reserve_gb(backend::priority(), total_gb)));
+}
+
 std::string desktop_use_note(const Settings& s) {
     const backend::VramReserveConfig cfg = reserve_config_of(s);
-    // Large: the engine's reserve is at least twice its floor
-    if (s.vram_total_gb <= 0 || engine_reserve_gb(s) < 2.0 * static_cast<double>(cfg.floor_bytes) / GB) return "";
+    // Large: the programs hold at least twice the engine's floor, memory that an idle card would give to the context
+    if (s.vram_total_gb <= 0 || s.vram_used_gb < 2.0 * static_cast<double>(cfg.floor_bytes) / GB) return "";
     return std::format(
         "Programs that are open now hold {:.1f} GB of the graphics memory, so the context shown is "
         "smaller than on an idle card. Closing them gives more context.",
@@ -225,7 +243,7 @@ int kv_card_context(const std::string& model, const std::string& drafter, double
     Settings s;
     s.backend = "hip", s.model = model, s.seqs = 1;
     s.vram_gb = std::floor(card_gb * 1.073741824 * 10) / 10;  // an idle card: the engine takes its reserve off
-    s.ram_gb = std::max(8.0, std::floor(ram_gb * 1.073741824 - 6));
+    s.ram_gb = engine_ram_limit_gb(ram_gb * 1.073741824);
     s.drafter = drafter;
     // The card has to hold the dense weights and the experts one token reads (the preflight's rule, model_memory.h):
     // with less, every token reads experts from RAM, a speed nobody has measured. The engine's own planner may still
