@@ -50,9 +50,8 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   schema.
 - The audio readers decode WebM with Opus, AIFF, CAF and ALAC in M4A on every platform, and AAC (M4A and ADTS) on
   Linux with a system library and on Windows through Media Foundation; the unit tests on Windows and Linux decode the
-  files and check the damaged and cut ones. The app decodes AAC in the browser when the engine cannot. DECIDE AT THE
-  FREEZE (Mac test log): macOS reads AAC with the system decoder; the claim waits for the Mac test run that shows
-  `audio_containers` passed and not skipped.
+  files and check the damaged and cut ones. The app decodes AAC in the browser when the engine cannot. On a Mac the unit test decodes M4A and AAC through AudioToolbox and survives cut and mutated files
+  (`research/measurements/2026-12-23-mac-audio-containers.md`).
 - The model status tells missing, unproven and unknown points apart, per platform.
 - Inkling 2 Mini keeps its cache in 4 bit on AMD cards and on Macs; NVIDIA cards keep 8 bit by default, because the
   4 bit cache slows a decode pass on a long context by more than the 3% limit; `TONA_KV_FORMAT=int4` selects it there
@@ -98,8 +97,11 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   sixths of the 20 s stop time), and a file is written only when that is cheaper than computing it again. A second stop
   signal ends the stop at once without saving (`docs/architecture/server-restart.md`). On AMD cards the first token after a restart takes 0.4 to 0.7 s instead of 2.7 to 6.1 s
   at 8,400 to 10,900 tokens (`research/measurements/2026-12-23-hip-stop-save.md`).
-- DECIDE AT THE FREEZE (Mac proof pending): Chats are kept on the SSD on Macs with 32 GB, so a long chat stays warm
-  after other chats pushed it out of memory.
+- When memory is short, a chat that another one displaces is kept on the SSD and comes back in 193 ms instead of being
+  computed again (15,191 tokens on a Mac with 32 GB; before 125.9 s, and 1,793.7 s at 80K tokens;
+  `research/measurements/2026-12-23-mac-displaced-chat-ssd.md`). On a Mac, a conversation also survives a stop and a
+  restart: 8,392, 9,830 and 8,134 tokens come back from the SSD in 79, 106 and 252 ms with equal answers
+  (`research/measurements/2026-12-23-mac-ssd-stop-restart.md`).
 
 ### Changed
 
