@@ -1,8 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Top-level app dialogs, modal focus trapping, and global keyboard shortcuts.
-import { memoryApi } from "./api.js";
-
 const $ = (id) => document.getElementById(id);
 const activeModals = new Set();
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -83,17 +81,8 @@ export function wireDialogs(deps) {
       view.notice(err.message);
     }
   });
-  $("delete").addEventListener("click", async () => {
-    // Notes the user asked for stay when a chat goes; say so only when a project keeps notes at all
-    $("delete-memory-note").hidden = true;
-    $("delete-dialog").showModal();
-    try {
-      const list = await memoryApi.projects();
-      $("delete-memory-note").hidden = !(list.default_enabled || (list.projects || []).some((p) => p.enabled));
-    } catch {
-      $("delete-memory-note").hidden = true;
-    }
-  });
+  $("delete").addEventListener("click", () => $("delete-dialog").showModal());
+
   $("delete-cancel").addEventListener("click", () => $("delete-dialog").close());
   $("delete-confirm").addEventListener("click", async () => {
     $("delete-dialog").close();
