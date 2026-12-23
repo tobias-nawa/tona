@@ -60,6 +60,13 @@ inline double cuda_pass_compute_seconds(int width) {
     return width / (width >= kCudaFullCardPass ? kCudaPrefillRateWide : kCudaPrefillRateNarrow);
 }
 
+// Wide graphs captured at a pass width: 128, 256, ... up to the width (ik_state.cu warm_graphs)
+inline int cuda_wide_graph_count(int width) {
+    int n = 0;
+    for (int w = 128; w <= width; w *= 2) ++n;
+    return n;
+}
+
 struct PassTradeoff {
     double prefill_seconds_saved = 0.0;  // of the typical request, wide against narrow
     double decode_seconds_lost = 0.0;    // experts missing with the wide pass that the narrow pass keeps

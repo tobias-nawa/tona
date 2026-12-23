@@ -18,6 +18,7 @@ struct RingShape {
     std::vector<int64_t> layer_bytes;   // gate and down bytes of each layer's experts
     std::vector<int64_t> tensor_bytes;  // the larger of the two tensors of each layer
     // visits of a layer in one pass: the looped core runs loop_count times, the outer layers once
+    int wide_graphs = 0;              // captured graphs of the wide passes (pass_choice.h cuda_wide_graph_count)
     double pass_compute_seconds = 0;  // one prefill pass of the chosen width at the all-resident rate
     int visits(int layer) const { return layer >= loop_start && layer < loop_end ? std::max(1, loop_count) : 1; }
 };
@@ -62,8 +63,9 @@ inline RingNeed ring_need(const RingShape& s, const std::vector<int>& slots, dou
     r.copy_seconds = ring_copy_seconds(missing_bytes, link);
     r.parts =
         link > 0 ? ring_parts({r.copy_seconds, eb, shared_bytes, s.pass_compute_seconds, visits, most_missing}) : 1;
-    r.bytes =
-        (int64_t)(ring_bytes(most_missing, r.parts, eb) + ring_table_bytes(ring_units(per_visit, r.parts), s.n_expert));
+    const size_t units = ring_units(per_visit, r.parts);
+    r.bytes = (int64_t)(ring_bytes(most_missing, r.parts, eb) + ring_table_bytes(units, s.n_expert)) +
+              (int64_t)units * s.wide_graphs * kRingGraphBytesPerUnit;
     return r;
 }
 
