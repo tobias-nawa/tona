@@ -4,6 +4,7 @@
 // Plain data types shared by the store, the extraction gate, the selection and the routes.
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,6 +34,10 @@ struct MemoryEntry {
     MemoryStatus status = MemoryStatus::Active;
     std::string replaced;       // the text before the last edit, until the entry is deleted
     std::string superseded_by;  // id of the entry that replaced this one (status Replaced)
+    // The distinct words of `text` as sorted hashes, for the comparison of statements; filled when first needed and
+    // again when the text changed (memory_store.cpp)
+    mutable std::vector<uint64_t> words;
+    mutable size_t words_of_text = 0;
 };
 
 // One project of one tenant, as stored in its file.

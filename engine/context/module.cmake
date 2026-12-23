@@ -40,6 +40,7 @@ add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_phrases_more.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_judge_queue.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_gate.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/memory/memory_overlap.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_store.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_store_io.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_select.cpp

@@ -10,6 +10,7 @@
 
 #include "context/tool_digest.h"
 #include "context/tool_mask.h"
+#include "shape_grid.h"
 #include "shape_session.h"
 
 namespace {
@@ -30,10 +31,10 @@ void report(const char* label, const Shape& sh, const Result& r) {
     std::printf(
         "%s ctx=%zu requests=%zu reused=%.1f%% used=%.1f%% max_sent=%zu eff=%zu batches=%zu compactions=%zu "
         "prefix_violations=%zu prefix_changes=%zu over_window=%zu guard_events=%zu guard_added=%zu recall_changes=%zu "
-        "recall_alone=%zu min_batch_gap=%zu ledger_items=%zu\n",
+        "recall_alone=%zu min_batch_gap=%zu ledger_items=%zu observe_ms=%.0f compact_ms=%.0f fresh_ms=%.0f\n",
         label, sh.n_ctx, r.requests, 100.0 * r.reused_share(), 100.0 * r.used_share(), r.max_sent, r.eff, r.batches,
         r.compactions, r.prefix_violations, r.prefix_changes, r.over_window, r.guard_events, r.guard_added,
-        r.recall_changes, r.recall_alone, r.min_batch_gap, r.ledger_items);
+        r.recall_changes, r.recall_alone, r.min_batch_gap, r.ledger_items, r.observe_ms, r.compact_ms, r.fresh_ms);
     std::fflush(stdout);
 }
 
@@ -42,7 +43,9 @@ void report(const char* label, const Shape& sh, const Result& r) {
 // window, with prefix breaks between batches in every session.
 void test_shape_of_both_agents_at_all_windows() {
     for (const Agent a : {Agent::Claude, Agent::Pi}) {
+        size_t variant = 0;
         for (const size_t ctx : {size_t{16384}, size_t{32768}, size_t{92901}, size_t{262144}}) {
+            if (!take(a, variant++, {0, 1, 2, 3}, {0}, true)) continue;
             const Shape sh = shape_for(a, ctx);
             const Result r = run(sh);
             report(a == Agent::Claude ? "claude" : "pi", sh, r);
@@ -66,13 +69,15 @@ void test_shape_of_both_agents_at_all_windows() {
 // A coding agent works 100 steps on one user message: the turn in progress is compacted too.
 void test_one_long_turn() {
     for (const Agent a : {Agent::Claude, Agent::Pi}) {
+        size_t variant = 0;
         for (const size_t ctx : {size_t{16384}, size_t{32768}, size_t{92901}, size_t{262144}}) {
+            if (!take(a, variant++, {0, 3}, {}, true)) continue;
             Shape sh = shape_for(a, ctx);
             sh.turn_len = 100000;
-            sh.min_requests = 100;
+            sh.min_requests = steps(100);
             const Result r = run(sh);
             report(a == Agent::Claude ? "claude-long" : "pi-long", sh, r);
-            CHECK(r.requests >= 100);
+            CHECK(r.requests >= steps(100));
             CHECK(r.reused_share() >= 0.55);  // 13 to 23 compactions in 100 steps, each one recomputes the head
             CHECK(r.used_share() >= (ctx <= 16384 ? 0.48 : 0.38));
             CHECK(r.prefix_violations == 0);
@@ -95,10 +100,12 @@ void test_one_long_turn() {
 // within a turn. Many turns, questions that return to files of earlier turns.
 void test_head_changes_only_at_batches() {
     for (const Agent a : {Agent::Claude, Agent::Pi}) {
+        size_t variant = 0;
         for (const size_t ctx : {size_t{32768}, size_t{92901}}) {
             for (const bool words : {false, true}) {
+                if (!take(a, variant++, {1, 2}, {0}, false)) continue;
                 Shape sh = shape_for(a, ctx);
-                sh.min_requests = 120;
+                sh.min_requests = steps(120);
                 sh.recall_questions = true;
                 sh.recall_words = words;
                 sh.ledger_changes = true;
@@ -121,12 +128,15 @@ void test_head_changes_only_at_batches() {
 // not pay for itself). A recalled block must not be taken then: the prompt would change without a batch behind it.
 void test_declined_batch_keeps_the_recall() {
     for (const Agent a : {Agent::Claude, Agent::Pi}) {
+        size_t variant = 0;
         for (const double share : {0.45, 0.6, 0.75}) {
-            Shape sh = shape_for(a, 92901);
-            sh.min_requests = 120;
+            if (!take(a, variant++, {0, 2}, {1}, false)) continue;
+            const size_t window = grid() == Grid::Sanitized ? 32768 : 92901;  // the limit is a share of the window
+            Shape sh = shape_for(a, window);
+            sh.min_requests = steps(120);
             sh.recall_questions = true;
             sh.tool_hi = 8000;
-            sh.client_limit = static_cast<size_t>(share * 92901);
+            sh.client_limit = static_cast<size_t>(share * static_cast<double>(window));
             const Result r = run(sh);
             report(a == Agent::Claude ? "claude-limit" : "pi-limit", sh, r);
             CHECK(r.stray_changes == 0);
@@ -141,14 +151,16 @@ void test_declined_batch_keeps_the_recall() {
 // Code.
 void test_huge_reads_keep_the_hard_limit() {
     for (const Agent a : {Agent::Claude, Agent::Pi}) {
+        size_t variant = 0;
         for (const double share : {0.2, 0.3}) {  // each read of 20% or 30% of a small window; two in a row
             for (const bool endless : {false, true}) {
+                if (!take(a, variant++, {1, 2}, {1}, false)) continue;
                 Shape sh = shape_for(a, 32768);
                 sh.parallel_reads = true;
                 sh.client_limit = static_cast<size_t>(0.7 * 32768);
                 sh.tool_lo = sh.tool_hi = static_cast<size_t>(share * 32768);
                 if (endless) sh.turn_len = 100000;  // no final answer: a tool loop without an end
-                sh.min_requests = 60;
+                sh.min_requests = steps(60);
                 const Result r = run(sh);
                 report(a == Agent::Claude ? "claude-huge" : "pi-huge", sh, r);
                 CHECK(r.over_window == 0 && r.stray_changes == 0 && r.prefix_violations == 0);
@@ -176,8 +188,9 @@ void test_every_batch_has_a_log_line() {
     CHECK(batch_log_line(g, false).contains("recall change"));
     CHECK(batch_log_line(g, true).contains("client resume"));
     for (const Agent a : {Agent::Claude, Agent::Pi}) {
+        if (!take(a, 0, {0}, {0}, false)) continue;
         Shape sh = shape_for(a, 32768);
-        sh.min_requests = 80;
+        sh.min_requests = steps(80);
         const Result r = run(sh);
         CHECK(r.batches + r.compactions > 0);
         CHECK(r.unlogged == 0);
@@ -186,10 +199,12 @@ void test_every_batch_has_a_log_line() {
 
 void test_ledger_changes_keep_the_prefix() {
     for (const Agent a : {Agent::Claude, Agent::Pi}) {
+        size_t variant = 0;
         for (const size_t ctx : {size_t{16384}, size_t{32768}, size_t{92901}, size_t{262144}}) {
+            if (!take(a, variant++, {0, 3}, {0}, true)) continue;
             Shape sh = shape_for(a, ctx);
             sh.turn_len = 100000;
-            sh.min_requests = 100;
+            sh.min_requests = steps(100);
             sh.ledger_changes = true;
             const Result r = run(sh);
             report(a == Agent::Claude ? "claude-ledger" : "pi-ledger", sh, r);
@@ -262,8 +277,9 @@ void client_limit_case(size_t n_ctx, bool close_to) {
 // A client compaction request follows at once: it sends what the request before it computed, plus the instruction.
 void test_hold_keeps_the_prefix() {
     for (const Agent a : {Agent::Claude, Agent::Pi}) {
+        if (!take(a, 0, {0}, {0}, false)) continue;
         Shape sh = shape_for(a, 32768);
-        sh.min_requests = 60;
+        sh.min_requests = steps(60);
         SessionStore store(4, 6000);
         size_t held_batches = 0, held_changes = 0, checked = 0;
         std::vector<Message> prev;
@@ -447,6 +463,7 @@ void test_summaries_are_built_from_raw_history() {
 
 int main() {
     try {
+        note_grid();
         test_stale_files_are_masked_before_current_ones();
         test_reread_of_a_masked_file_pins_the_new_copy();
         test_summaries_are_built_from_raw_history();
