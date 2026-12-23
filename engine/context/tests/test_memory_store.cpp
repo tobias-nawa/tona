@@ -166,7 +166,8 @@ void test_noted_and_sure() {
         (void)st.add(1, kKeyA, n);
     }
     size_t noted = 0;
-    for (const auto& e : must(st.get(1, kKeyA)).entries)
+    const auto project = st.get(1, kKeyA);
+    for (const auto& e : must(project).entries)
         noted += e.strength == MemoryStrength::Noted && e.status == MemoryStatus::Active;
     CHECK(noted <= kMemoryMaxNoted);
 }

@@ -283,7 +283,8 @@ void tick_audio_defaults(Selection& sel, const std::vector<SetupRec>& recs, cons
 
 void tick_document_defaults(Selection& sel, const HwBudget& budget) {
     if (std::ranges::any_of(sel.models, [](const std::string& id) { return is_document_model(id); })) return;
-    for (const RankedModel& m : rank_task("documents", {}, budget, offer::model_cards()).rows)
+    const auto ranked = rank_task("documents", {}, budget, offer::model_cards());
+    for (const RankedModel& m : ranked.rows)
         if (m.recommended && toggle_model(sel, m.card->id, budget)) return;
 }
 
