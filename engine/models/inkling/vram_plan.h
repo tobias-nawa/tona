@@ -54,7 +54,7 @@ struct VramBudget {
     // The price of an expert in host RAM (host_read_price.h make_decode_loss): the decode share lost with `slots`
     // experts of each layer on the card, summed over the layers' visits and the picks that miss in each. Without it no
     // expert is moved to host RAM for context.
-    std::function<double(const std::vector<int>&)> decode_loss;
+    std::function<double(const std::vector<int>&)> decode_loss = nullptr;
     // cold_share[n]: share of the router's picks on the n least picked experts of a layer (pick_order.h); empty:
     // every expert counts the same, so n experts take n / n_expert of the picks
     std::vector<double> cold_share = {};

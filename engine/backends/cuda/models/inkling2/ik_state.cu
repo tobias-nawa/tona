@@ -4,6 +4,7 @@
 // histories, warm-up. The state is the convolution histories of every visit slot and the rings of the local layers;
 // the global caches hold one row per position and are only ever appended, so going back is a position.
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <utility>
@@ -358,15 +359,37 @@ void IkForward::Impl::warm_up() {
     const int wide = (int)std::min<int64_t>(max_pass, max_ctx);  // the KV cache holds max_ctx positions
     const std::vector<int32_t> toks((size_t)max_pass, 0);
     std::vector<float> lg((size_t)8 * h.vocab);
+    // under TONA_CUDA_ALLOC_CHECK: the device memory each warm-up pass takes, and the FP8 copies of dense weights so
+    // far
+    const bool check = env::flag("TONA_CUDA_ALLOC_CHECK");
+    auto free_now = [] {
+        size_t f = 0, t = 0;
+        (void)cudaMemGetInfo(&f, &t);
+        return f;
+    };
+    size_t last = check ? free_now() : 0;
+    auto note = [&](const char* what, int n) {
+        if (!check) return;
+        const size_t f = free_now();
+        size_t fp8 = 0;
+        for (const auto& kv : fp8_w_) fp8 += kv.second.w8.bytes() + kv.second.sw.bytes();
+        std::fprintf(stderr, "cuda inkling2: warm-up %s %d: %lld MiB taken, FP8 copies %zu MiB\n", what, n,
+                     (long long)(last > f ? (last - f) >> 20 : 0), fp8 >> 20);
+        last = f;
+    };
     run(toks.data(), wide, std::min(8, wide), lg.data(), nullptr);
+    note("wide pass", wide);
     reset();
     run(toks.data(), 8, 8, lg.data(), nullptr);  // the narrow passes allocate their buffers after the wide one
+    note("verify pass", 8);
     reset();
     run(toks.data(), 1, 1, lg.data(), nullptr);
+    note("decode pass", 1);
     reset();
     // The shapes the server sends and the buffers they need: a prefill chunk without logits, the narrow passes
-    for (int n = 128; n <= wide; n *= 2) run(toks.data(), n, 0, lg.data(), nullptr), reset();
+    for (int n = 128; n <= wide; n *= 2) run(toks.data(), n, 0, lg.data(), nullptr), note("prefill chunk", n), reset();
     run(toks.data(), 8, 0, lg.data(), nullptr);
+    note("short chunk", 8);
     reset();
     warmed = true;
 }

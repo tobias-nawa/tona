@@ -121,6 +121,9 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     budget.cold_share = tona::inkling::expert_pick_order(m).cold_share;
     budget.decode_loss = decode_loss_of(m, budget, total_w - exp_w);
     out.vram = tona::inkling::plan_vram(budget);
+    if (budget.decode_loss && out.vram.offload())
+        std::fprintf(stderr, "inkling plan: predicted decode loss %.2f %% against every expert resident\n",
+                     100.0 * budget.decode_loss(out.vram.vram_experts));
     out.reserve = reserve;
     if (!out.vram.offload()) {
         const int64_t spare = (free_vram - reserve) - (total_w + fixed_1024 + drf + out.vram.max_ctx * kv_per_pos);
