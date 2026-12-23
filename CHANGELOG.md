@@ -141,6 +141,9 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 
 ### Fixed
 
+- On Windows, `tona ocr` failed with "cannot start tona-parse: error 203" because the confined reader process got no
+  `LOCALAPPDATA`; it now gets one. DECIDE AT THE FREEZE: since which release (wording from the check of when the fault
+  started).
 - The server ends when its supervisor ends without a stop, and a crashed server restarts on macOS and Windows and stops
   gracefully on Windows.
 - On Linux, AAC files are decoded in a separate, locked-down process, so a harmful file cannot reach the server.
