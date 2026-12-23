@@ -45,6 +45,9 @@ struct NewEntry {
     // The user typed it in the app or with `tona memory add`: it is sure, and it also overrides the hash of an erased
     // text. An entry that comes out of a chat never does.
     bool by_hand = false;
+    // The sentence came from the first user message of its chat. The same sentence in the first message of every chat
+    // is what a client writes on its own, not what a user says again: it never becomes sure by repetition.
+    bool opening = false;
 };
 
 struct ProjectLabel {

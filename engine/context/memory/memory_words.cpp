@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 
+#include "context/agent_text.h"
 #include "context/memory/memory_filters.h"
 #include "context/memory/memory_gate.h"
 
@@ -263,7 +264,8 @@ std::vector<std::string> own_sentences(std::string_view content) {
     std::vector<std::string> out;
     if (content.size() > kMaxOwnChars) return out;
     if (static_cast<size_t>(std::count(content.begin(), content.end(), '\n')) >= kMaxOwnLines) return out;
-    const std::string text = without_pasted_blocks(without_fences(without_tagged_blocks(std::string(content))));
+    const std::string text =
+        without_pasted_blocks(without_fences(without_tagged_blocks(without_agent_reminders(std::string(content)))));
     size_t pos = 0;
     while (pos < text.size()) {
         size_t nl = text.find('\n', pos);
@@ -277,7 +279,8 @@ std::vector<std::string> own_sentences(std::string_view content) {
 }
 
 std::string user_words_for_query(std::string_view content, size_t max_bytes) {
-    const std::string text = without_pasted_blocks(without_fences(without_tagged_blocks(std::string(content))));
+    const std::string text =
+        without_pasted_blocks(without_fences(without_tagged_blocks(without_agent_reminders(std::string(content)))));
     std::string out;
     size_t pos = 0;
     while (pos < text.size() && out.size() < max_bytes) {

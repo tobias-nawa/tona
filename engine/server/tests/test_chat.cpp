@@ -164,7 +164,8 @@ static void test_claude_code_request() {
     const auto q = tona::server::from_anthropic(req, false);
     expect("system prompt from blocks",
            q.msgs.size() == 4 && q.msgs[0].role == "system" && q.msgs[0].content == "S1\nS2");
-    expect("mid-history system message as user text", q.msgs[1].role == "user" && q.msgs[1].content == "a\n\nContext");
+    expect("mid-history system message as user text",
+           q.msgs[1].role == "user" && q.msgs[1].content == "a\n\n<system-reminder>\nContext\n</system-reminder>");
     expect("adaptive thinking, effort medium", q.thinking && q.effort == "medium");
     expect("renders", !tona::server::render_chat(fmt(), q.msgs, q.tools, q.thinking, q.effort).empty());
 }

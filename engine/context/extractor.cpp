@@ -7,6 +7,7 @@
 #include <initializer_list>
 #include <unordered_set>
 
+#include "context/agent_text.h"
 #include "context/client_compact.h"
 
 namespace tona::context {
@@ -15,27 +16,6 @@ namespace {
 
 bool contains_any(std::string_view low, std::initializer_list<const char*> needles) {
     return std::any_of(needles.begin(), needles.end(), [&](const char* k) { return low.contains(k); });
-}
-
-// Agents wrap their own notes (git status, attribution, file notes, hooks) into <system-reminder> blocks inside user
-// messages. They are not the user's words: a rule or goal mined from them is wrong from the first request on.
-std::string without_agent_reminders(const std::string& text) {
-    constexpr std::string_view kOpen = "<system-reminder>";
-    constexpr std::string_view kClose = "</system-reminder>";
-    std::string out;
-    size_t pos = 0;
-    while (pos < text.size()) {
-        const size_t open = text.find(kOpen, pos);
-        if (open == std::string::npos) {
-            out.append(text, pos, std::string::npos);
-            break;
-        }
-        out.append(text, pos, open - pos);
-        const size_t close = text.find(kClose, open);
-        if (close == std::string::npos) break;  // an unclosed block runs to the end of the message
-        pos = close + kClose.size();
-    }
-    return out;
 }
 
 std::vector<std::string> split_sentences(std::string_view text) {

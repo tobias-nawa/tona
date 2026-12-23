@@ -8,7 +8,6 @@ namespace tona::context {
 
 JudgeThresholds judge_thresholds_from_env() {
     JudgeThresholds t;
-    t.sure = tona::env::number("TONA_MEMORY_JUDGE_SURE", t.sure);
     t.noted = tona::env::number("TONA_MEMORY_JUDGE_NOTED", t.noted);
     return t;
 }
@@ -30,7 +29,6 @@ JudgeVerdict verdict_of(const JudgeAnswer& a, const JudgeThresholds& t) {
              : best == JudgeClass::Decision ? MemoryKind::Decision
              : best == JudgeClass::Fact     ? MemoryKind::Fact
                                             : MemoryKind::DeadEnd;
-    v.strength = lasting >= t.sure ? MemoryStrength::Sure : MemoryStrength::Noted;
     return v;
 }
 
@@ -65,7 +63,8 @@ bool JudgeQueue::apply(const JudgeAnswer& a, const JudgeThresholds& t, const Jud
     NewEntry e;
     e.kind = v.kind;
     e.text = item.sentence;
-    e.strength = v.strength;
+    e.strength = MemoryStrength::Noted;
+    e.opening = item.opening;
     e.session = item.session;
     return store.add(item.tenant, item.key, e) == StoreResult::Ok;
 }

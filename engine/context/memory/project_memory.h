@@ -105,9 +105,10 @@ private:
     };
 
     uint64_t conversation_id(const std::vector<Message>& msgs, const MemoryScope& scope) const;
+    // `opening`: the message is the first user message of its chat (NewEntry::opening)
     void queue_for_judge(const std::string& content, const std::vector<GateCandidate>& found, const MemoryScope& scope,
-                         uint64_t conversation);
-    void store_candidate(const MemoryScope& scope, const GateCandidate& g, uint64_t conversation);
+                         uint64_t conversation, bool opening);
+    void store_candidate(const MemoryScope& scope, const GateCandidate& g, uint64_t conversation, bool opening);
     void scan(const std::vector<Message>& msgs, const MemoryScope& scope, uint64_t conversation);
     void forget(const MemoryScope& scope, const GateCandidate& g, uint64_t conversation, uint64_t message);
     Conversation& conversation_locked(uint64_t id);
