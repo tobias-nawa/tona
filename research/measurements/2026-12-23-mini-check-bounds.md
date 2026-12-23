@@ -225,6 +225,19 @@ Price (decode, width 1, ms per pass, four ABBA blocks on the loaded machine): me
 planes), +0.8%; the block interval is wide because of one foreign outlier. Widths 2, 3 and 4 give 0 of 16 differing
 positions against width 1.
 
+### Price of the two planes on the real Coder
+
+Decode, 92 slots, width 1, ms per pass, ABBA blocks on a quiet machine (hc8, planes, planes, hc8):
+
+| Block | hc8 | Two planes | Planes slower by |
+|---|---|---|---|
+| 1 | 23.32, 23.26 | 23.55, 23.67 | +1.37% |
+| 2 | 23.35, 23.30 | 23.45, 23.49 | +0.62% |
+
+Mean +1.00% [-3.78, +5.78] over two blocks (t interval, 1 degree of freedom); the spread inside a block is below 0.4%.
+Widths 2, 3 and 4 give 0 differing positions against passes of one token. The earlier four blocks under foreign load
+(median +0.8%) agree.
+
 ## Qwen4 mini on HIP: layer check and the real model
 
 The layer check of the Qwen4 mini (random weights, 113 steps, the card's own residual forced into the oracle) gives a
