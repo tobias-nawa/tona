@@ -80,3 +80,21 @@ Test conditions: see `python3 tools/hw_report.py` below (before and after, the d
 - RAM: 60.5 GiB, 36.9 GiB available before the run; Fedora Linux 44, kernel 7.3.4
 - Quiet check: warning, 1.51 GiB of VRAM held by others (the desktop)
 ```
+
+## Checkpoint in pieces: piece size and budget (Inkling, HIP)
+
+Finding: with tight RAM the job in pieces was dropped on Inkling, Ornith and Coder ("pieces file not written") and in
+the agent case (8.4K tokens system part) request 2 recomputed everything (4.12 s). Cause 1: the first piece (start of the
+read) set the projected time. Cause 2: each piece pays about 20 ms fixed (device copy and wait, write call), above the
+12.5 ms pause, so "pause x mean rate" kept the pieces at one row (about 340 KB, 16 MB/s) and the projection (7.6 s) went
+over the time to compute again (5.0 s).
+
+Fix: first piece apart; pieces double until two sizes are seen, then least squares of time = fixed + bytes x per_byte
+sets the size (pause or twice the fixed cost, whichever is longer); the budget compares busy time only (the wall clock
+is no limit).
+
+Result on the merged state, quiet card, same binary: agent case time to first token of request 2 0.30 s with RAM for the
+whole file and 0.39 s with the file mapped from the SSD (free RAM forced to 0.6 GB above the floor), against 4.12 to
+4.22 s computing it again. Byte proof of the file in pieces against the whole file: Inkling 4 bit (644696324 B) and
+8 bit (718432516 B) and Ministral (1202066452 B) identical; Ornith, Bolt, Coder write a different file kind by design
+(transient, one file) and every restart reuses all 13046, 13050 and 13046 tokens from the SSD.
