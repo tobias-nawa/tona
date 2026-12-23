@@ -156,7 +156,8 @@ private:
     std::vector<std::vector<float>> tap_gate_, tap_up_, tap_down_;  // gate, up and down output of each layer
     void tap_vec(const float* p, int n, std::vector<std::vector<float>>& dst) const;
     enum class TapStage { Mid, GateUp, Down };
-    void tap_at(TapStage stage, int n);  // no-op unless set_residual_tap is on
+    void tap_at(TapStage stage, int n);    // no-op unless set_residual_tap is on
+    void tap_wide(bool layer_end, int n);  // wide pass: [n x d] after the attention (false) or after the layer (true)
     void tap_residual();
     std::vector<float> copy_x() const;
     std::vector<float> host_emb_;
