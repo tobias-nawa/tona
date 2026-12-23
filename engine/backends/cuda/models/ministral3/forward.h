@@ -13,6 +13,7 @@
 
 #include "backends/cuda/device.h"
 #include "backends/cuda/kernels/dequant_q8.h"
+#include "backends/cuda/kv_plane_widths.h"
 #include "models/ministral3/ministral3.h"
 
 namespace tona::cuda::ministral3 {
@@ -57,8 +58,11 @@ public:
     static size_t weight_bytes(const Mistral3Model& m);
 
     void run(const int32_t* tokens, int n, int n_logits, float* logits_out);
+    // The cache as planes of the saved conversation (kv_pieces.h): K then V of every layer, or one int8 row per layer
+    std::vector<KvPlane> kv_planes() const;
     void export_kv(uint8_t* dst, int64_t n_pos) const;
     void import_kv(const uint8_t* src, int64_t n_pos);
+    void export_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* dst) const;
 
 private:
     void alloc_and_upload_weights();

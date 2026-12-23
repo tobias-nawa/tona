@@ -10,6 +10,7 @@
 #include "backends/cuda/kernels/dequant_q8.h"
 #include "backends/cuda/kernels/mamba2.h"
 #include "backends/cuda/kernels/ops.h"
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/nemotron_h/nh_runner.h"
 #include "base/env.h"
 #include "base/stall.h"
@@ -256,6 +257,17 @@ void NhRunner::load_state() {
 }
 
 void NhRunner::stash(backend::HostSnap& out) const { stash_nh_seq(slots_[cur_slot_], h_, layout_, out, stream_.get()); }
+
+void NhRunner::stash_head(backend::HostSnap& out) const {
+    stash_nh_seq_head(slots_[cur_slot_], h_, layout_, out, stream_.get());
+}
+
+std::vector<size_t> NhRunner::stash_plane_bytes() const { return kv_widths(layout_); }
+
+const uint8_t* NhRunner::stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const {
+    kv_plane_read(nh_kv_planes(slots_[cur_slot_], layout_).at(plane), row0, rows, scratch, stream_.get());
+    return scratch;
+}
 
 size_t NhRunner::stash_bytes() const {
     const NhSeqState& s = slots_[cur_slot_];
