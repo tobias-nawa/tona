@@ -90,6 +90,13 @@ public:
     size_t host_bytes() const { return w_.host_bytes; }
     int vram_experts() const { return w_.vram_experts; }
     void set_tap(Tap t) { tap_ = std::move(t); }
+    // Test only: called with the experts the router chose for the last token of every visit, on the fast path too (the
+    // graph is off while it is set, since the indices are read back after each router)
+    using ExpertTap = std::function<void(const int32_t* experts, int n)>;
+    void set_expert_tap(ExpertTap t) {
+        expert_tap_ = std::move(t);
+        graph_on_ = graph_on_ && !expert_tap_;
+    }
 
     // VRAM the caches and the weights take, for the choice of the context before the weights go up: the weights (all
     // tensors but the embedding), split into routed experts and non-expert weights, the buffers independent of the
@@ -182,6 +189,7 @@ private:
     int64_t pos_ = 0, max_ctx_;
     int chunk_ = kChunk;
     Tap tap_;
+    ExpertTap expert_tap_;
     std::unique_ptr<Prof> prof_;
     std::unique_ptr<DSpark> dspark_;
     std::vector<Slot> slots_;
