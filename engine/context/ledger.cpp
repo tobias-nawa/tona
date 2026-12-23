@@ -170,12 +170,37 @@ void append_unique_anchors(std::vector<std::string>& dst, const std::vector<std:
     }
 }
 
+// Tokens that carry a digit (values, ports, versions, identifiers with a number). Two decisions that differ in one of
+// them state different things, however alike the words around them are; digits need no language
+std::set<std::string> digit_tokens(std::string_view text) {
+    std::set<std::string> out;
+    std::string cur;
+    bool digit = false;
+    const auto flush = [&] {
+        if (digit) out.insert(cur);
+        cur.clear();
+        digit = false;
+    };
+    for (const char ch : text) {
+        const auto c = static_cast<unsigned char>(ch);
+        if (std::isalnum(c) || c >= 0x80) {
+            cur += ch;
+            digit = digit || std::isdigit(c);
+        } else {
+            flush();
+        }
+    }
+    flush();
+    return out;
+}
+
 LedgerItem* find_duplicate_item(std::vector<LedgerItem>& items, LedgerKind kind, const std::string& scope,
                                 const std::string& text) {
     for (auto& existing : items) {
         if (existing.status != LedgerStatus::Active || existing.kind != kind) continue;
         if (!same_scope(existing.scope, scope)) continue;
-        if (trigram_sim(existing.text, text) >= 0.85) return &existing;
+        if (trigram_sim(existing.text, text) >= 0.85 && digit_tokens(existing.text) == digit_tokens(text))
+            return &existing;
     }
     return nullptr;
 }
