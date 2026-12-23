@@ -216,10 +216,23 @@ const std::vector<float>& Forward::verify_by_steps(const int32_t* tokens, int n)
     return det_rows_;
 }
 
+void Forward::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
+    if (nll) backend::check_prompt_ids(tokens, n, h_.vocab_real, false, "inkling::Forward prefill");
+    if (nll) nll->assign(n > 1 ? static_cast<size_t>(n - 1) : 0, 0.0f);
+    if (det_steps_ && !nll) return prefill_by_steps(tokens, n);
+    for (int i = 0; i < n; i += chunk_) {
+        if (backend::prefill_stop_requested(stop_)) throw backend::PrefillAborted();
+        const int c = std::min(chunk_, n - i);
+        run(tokens + i, c, Logits::None, nll != nullptr);
+        if (nll) head_nll(tokens, n, i, c, nll->data());
+    }
+}
+
 // A prefill without NLL one token at a time through the decode pass: the state after it is that of decoding the
 // tokens, whatever the cuts of the prompt were (a cached prefix and a cold run end in the same bytes)
 void Forward::prefill_by_steps(const int32_t* tokens, int n) {
     for (int i = 0; i < n; i++) {
+        if (backend::prefill_stop_requested(stop_)) throw backend::PrefillAborted();
         step(tokens[i]);
         if (dspark_) dspark_->inject(feat_buf_, 1, 1, pos_ - 1, st_);
     }

@@ -351,6 +351,53 @@ void test_request_abort_inside_prefill(Harness& h, const char* interleave) {
     EXPECT(!out.empty() && next->error.empty());
 }
 
+// A backend that asks the base predicate at each chunk boundary of one prefill() call (the contract of every backend)
+class ChunkLoopBackend final : public PreemptBackend {
+public:
+    ChunkLoopBackend() : PreemptBackend(2, VOCAB, 4096, false) { chunk = 64; }
+    void prefill(const int32_t* tok, int n, std::vector<float>* nll) override {
+        for (int at = 0; at < n; at += chunk) {
+            throw_if_prefill_aborted();
+            PreemptBackend::prefill(tok + at, std::min(chunk, n - at), nll);
+        }
+    }
+};
+
+// A predicate that says stop at the second chunk boundary of one call: the slot stands at the first chunk boundary, and
+// the same prompt computed again from there equals one computed in a fresh slot
+void test_base_predicate_stops_at_a_chunk_boundary(Harness& h) {
+    const auto pb = make_prompt(320, 5);
+    ChunkLoopBackend be;
+    int asked = 0;
+    be.set_prefill_abort([&] { return ++asked >= 2; });
+    bool thrown = false;
+    try {
+        be.prefill(pb.data(), (int)pb.size(), nullptr);
+    } catch (const tona::backend::PrefillAborted&) {
+        thrown = true;
+    }
+    EXPECT(thrown && be.pos() == 64 && be.tokens().size() == 64);
+    be.set_prefill_abort({});
+    be.prefill(pb.data() + 64, (int)pb.size() - 64, nullptr);
+    ChunkLoopBackend fresh;
+    fresh.prefill(pb.data(), (int)pb.size(), nullptr);
+    EXPECT(be.tokens() == fresh.tokens() && be.state_of(0) == fresh.state_of(0));
+    (void)h;
+}
+
+// A warm-up that is stopped inside a prefill() call keeps the chunks the backend finished, and the next prefill goes on
+void test_warmup_abort_in_the_second_chunk(Harness& h) {
+    const auto pb = make_prompt(320, 9);
+    ChunkLoopBackend be;
+    Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+    gen.select_slot(pb, {});
+    int asked = 0;
+    const auto info = gen.prefill_warm(pb, [&] { return ++asked >= 3; });
+    EXPECT(info.aborted && info.done > 0 && info.done < pb.size());
+    EXPECT(info.done % 64 == 0 && (size_t)be.pos() == info.done);
+    EXPECT(std::equal(be.tokens().begin(), be.tokens().end(), pb.begin()));
+}
+
 }  // namespace
 
 int main() {
@@ -362,5 +409,7 @@ int main() {
         test_warmup_abort_keeps_token_slices(h);
         test_request_abort_inside_prefill(h, "0");
         test_request_abort_inside_prefill(h, "1");
+        test_base_predicate_stops_at_a_chunk_boundary(h);
+        test_warmup_abort_in_the_second_chunk(h);
     });
 }

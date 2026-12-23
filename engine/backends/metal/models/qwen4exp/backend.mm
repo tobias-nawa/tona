@@ -169,6 +169,11 @@ public:
         run_.reset();
         sync_kv_pool();
     }
+    bool kv_reserve(int64_t positions) override {
+        const bool ok = run_.kv_reserve(positions);
+        sync_kv_pool();
+        return ok;
+    }
     // A failed pass may have written part of the state: start over (the generator re-sends the prompt)
     void recover() override {
         run_.reset();

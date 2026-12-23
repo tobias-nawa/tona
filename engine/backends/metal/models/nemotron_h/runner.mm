@@ -318,8 +318,10 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
     Slot& s = cur();
     const int64_t end = s.pos + n;
     const int64_t win0 = dflash_ ? (dflash_->swa() > 0 ? std::max<int64_t>(s.pos, end - dflash_->swa()) : s.pos) : end;
-    for (int at = 0; at < n; at += chunk_)
+    for (int at = 0; at < n; at += chunk_) {
+        if (aborted()) throw backend::PrefillAborted();  // between chunks nothing is in flight
         prefill_chunk(s, {tok + at, std::min(chunk_, n - at), nll, (size_t)at, n, win0});
+    }
 }
 
 void Runner::draft(int m, const float* emb, int nb) {

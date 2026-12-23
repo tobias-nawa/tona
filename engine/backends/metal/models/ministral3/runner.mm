@@ -212,7 +212,10 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
     dev_.touch();
     if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
     Slot& s = cur();
-    for (int at = 0; at < n; at += chunk_) prefill_chunk(s, tok + at, std::min(chunk_, n - at), nll, at, n);
+    for (int at = 0; at < n; at += chunk_) {
+        if (aborted()) throw backend::PrefillAborted();  // between chunks nothing is in flight
+        prefill_chunk(s, tok + at, std::min(chunk_, n - at), nll, at, n);
+    }
 }
 
 void Runner::reset() {

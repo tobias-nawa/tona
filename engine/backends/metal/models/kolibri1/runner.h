@@ -29,7 +29,7 @@ struct Slot {
     bool snap = false;
 };
 
-class Runner {
+class Runner : public backend::PrefillStop {
 public:
     Runner(Device& dev, Weights& w, const Kolibri1Model& m, int64_t max_ctx, int seqs, int chunk);
 

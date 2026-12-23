@@ -14,7 +14,8 @@ add_library(tona_backend_metal STATIC
     models/nemotron_h/backend.mm models/nemotron_h/pass.mm models/nemotron_h/pass_blocks.mm models/nemotron_h/runner.mm
     models/nemotron_h/dflash.mm models/nemotron_h/lilicorr.mm
     models/kolibri1/backend.mm models/kolibri1/pass.mm models/kolibri1/runner.mm
-    models/inkling2/backend.mm models/inkling2/dspark.mm models/inkling2/pass.mm models/inkling2/runner.mm
+    models/inkling2/backend.mm models/inkling2/dspark.mm models/inkling2/kv_step.mm models/inkling2/pass.mm
+    models/inkling2/runner.mm
     models/ministral3/backend.mm models/ministral3/pass.mm models/ministral3/runner.mm
     models/granite_docling/backend.mm models/granite_docling/pass.mm models/granite_docling/runner.mm
     models/granite_docling/vision_metal.mm)
