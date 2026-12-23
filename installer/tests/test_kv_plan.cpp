@@ -183,13 +183,16 @@ void test_measured_16gb_card() {
     // The card as the engine finds it: 17.02 GB free at its start; the setup writes no limit, it plans with the free
     // memory the hardware reports and the engine's own reserve
     in::Hardware h = pc(false, 16);
-    h.gpus[0].vram_total = static_cast<int64_t>(17.17e9), h.gpus[0].vram_used = static_cast<int64_t>(0.15e9);
+    // the engine's 17.02 GB are free after its runtime loaded: the card the setup sees holds that runtime as well
+    h.gpus[0].vram_total = static_cast<int64_t>(17.17e9) + tona::inkling::kHipRuntimeBytes;
+    h.gpus[0].vram_used = static_cast<int64_t>(0.15e9);
     const in::Module* m = in::find_module(h);
     EXPECT(m != nullptr);
     if (!m) return;
     in::Settings s = m->recommend(h);
-    EXPECT(!s.vram_limit && std::abs(s.vram_gb - 17.0) < 0.1);
+    EXPECT(!s.vram_limit && std::abs(s.vram_gb - 17.2) < 0.1);
     s.model = "inkling-2-mini-iq3_s", s.seqs = 1, s.ram_gb = 58;
+    s.ctx_auto = false;  // these were measured with the full request, not the loss rule
     for (const Case& c : cases) {
         s.drafter = c.drafter ? in::default_drafter(s.model, s) : "none";
         EXPECT(c.drafter == (s.drafter != "none"));
@@ -215,9 +218,11 @@ void test_inkling_default_format_per_platform() {
         double card_gib;
         int64_t int4_full_request, int8_full_request, planned_int4;
     };
-    const Want want[] = {{8, 112935, 65536, 262144},
-                         {12, 217915, 121064, 262144},
-                         {16, 262144, 179386, 262144},
+    // "auto" (the setup's default): the engine takes the context at which every expert fits plus what the loss rule of
+    // 2.9 % pays for, counted on the router's picks (vram_plan.h plan_default_context)
+    const Want want[] = {{8, 106257, 89557, 262144},
+                         {12, 137817, 107119, 262144},
+                         {16, 262144, 226886, 262144},
                          {24, 262144, 262144, 262144},
                          {32, 262144, 262144, 262144}};
     for (const Want& w : want) {

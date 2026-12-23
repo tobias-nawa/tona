@@ -4,7 +4,10 @@
 // the planner counts (models/inkling/vram_geometry.h cuda_work_bytes) against the sizes the 16 GB card allocated.
 #include <cmath>
 #include <string>
+#include <vector>
 
+#include "core/experts/inkling_mini_profile.h"
+#include "core/experts/pick_order.h"
 #include "core/flow.h"
 #include "core/module.h"
 #include "core/setup/inkling_geometry.h"
@@ -12,6 +15,7 @@
 #include "models/context_floors.h"
 #include "models/inkling/vram_constants.h"
 #include "models/inkling/vram_geometry.h"
+#include "models/inkling/vram_plan.h"
 #include "testing/test_support.h"
 
 namespace in = tona::install;
@@ -60,11 +64,40 @@ void test_cuda_work_bytes_against_the_card() {
 
 }  // namespace
 
+// The setup counts the whole runtime figure in the card it plans with; the engine measures the card after its probe (so
+// the probe's part is gone from the free memory) and counts the late part itself. Both ways plan the same positions on
+// 8, 12, 16 and 24 GB cards, with the share of picks of the profile that ships with the model.
+void test_runtime_split_between_setup_and_engine() {
+    const in::InklingFiles& f = in::kInklingFiles;
+    const std::vector<double> cold =
+        tona::backend::default_pick_order(tona::backend::inkling_mini_profile().key,
+                                          tona::backend::inkling_mini_profile(), [](const std::string&) {})
+            .cold_share;
+    EXPECT(cold.size() == static_cast<size_t>(f.n_expert) + 1);
+    const int64_t probe = tona::inkling::kHipRuntimeBytes - tona::inkling::kHipLateRuntimeBytes;
+    for (const double card_gib : {8.0, 12.0, 16.0, 24.0}) {
+        tona::inkling::VramBudget b;
+        b.reserve = 1 << 30, b.non_expert_weights = f.dense_bytes, b.n_expert = f.n_expert, b.n_layer = f.n_layer;
+        for (const int64_t e : f.layer_expert_bytes) b.expert_weights += e;
+        b.layer_expert_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
+        b.loop_start = f.loop_start, b.loop_end = f.loop_end, b.fixed_buffers = 1 << 30;
+        b.bytes_per_pos = b.cap_bytes_per_pos = 10240, b.wanted_ctx = 262144, b.free_host_ram = 64ll << 30;
+        b.auto_ctx = true, b.cold_share = cold;
+        const int64_t card = static_cast<int64_t>(card_gib * (1 << 30));
+        tona::inkling::VramBudget setup = b, engine = b;
+        setup.free_vram = card, setup.runtime_bytes = tona::inkling::kHipRuntimeBytes;
+        engine.free_vram = card - probe, engine.runtime_bytes = tona::inkling::kHipLateRuntimeBytes;
+        EXPECT(tona::inkling::plan_vram(setup).max_ctx == tona::inkling::plan_vram(engine).max_ctx);
+        EXPECT(tona::inkling::plan_vram(setup).max_ctx >= 2048);
+    }
+}
+
 int main() {
     return tona::test::guard("kv_shown", [&] {
         return run("kv_shown", [&] {
             test_shown_context_never_above_the_engine();
             test_cuda_work_bytes_against_the_card();
+            test_runtime_split_between_setup_and_engine();
         });
     });
 }

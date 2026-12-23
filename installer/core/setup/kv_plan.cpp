@@ -12,6 +12,8 @@
 #include "backends/cuda/plan.h"
 #include "backends/metal/host_math.h"
 #include "core/context_plan.h"
+#include "core/experts/inkling_mini_profile.h"
+#include "core/experts/pick_order.h"
 #include "core/memory/kv_rows.h"
 #include "core/memory/priority.h"
 #include "core/memory/vram_reserve.h"
@@ -126,6 +128,17 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
 
 }  // namespace
 
+// What the HIP engine plans with beyond the card's bytes: the device memory its runtime takes before the engine ever
+// ran (the engine measures it after the probe, the setup has to count it), "auto" when the user left the context there,
+// and the share of the router's picks that the experts missing from VRAM take (the profile that ships with the model,
+// read as the engine reads it, so the loss and the positions agree)
+static void hip_engine_terms(const Settings& s, tona::inkling::VramBudget& b) {
+    const backend::ShippedExpertProfile& shipped = backend::inkling_mini_profile();
+    b.runtime_bytes = inkling::kHipRuntimeBytes;
+    b.auto_ctx = s.ctx_auto;
+    b.cold_share = backend::default_pick_order(shipped.key, shipped, [](const std::string&) {}).cold_share;
+}
+
 // The context the engine's own planner gives for a request of `wanted` positions; 0 where the engine does not start.
 // Inkling: models/inkling/vram_plan.h on HIP and backends/cuda/models/inkling2/ik_vram_plan.h on CUDA, fed as the
 // backends feed them: the card as the cap, the engine's reserve floor, dense and expert bytes of the file, the buffers
@@ -156,6 +169,7 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
                        cuda_budget(s, card, reserve, wanted, row_bytes > 0 ? row_bytes : row.pos_bytes, cuda_pass))
                 .max_ctx;
         tona::inkling::VramBudget b;
+        if (backend == "hip") hip_engine_terms(s, b);
         b.free_vram = card, b.reserve = reserve, b.non_expert_weights = f.dense_bytes, b.expert_weights = experts;
         if (unified) b.non_expert_weights += inkling::metal_embedding_bytes(f.shape);  // mapped with the weights
         b.fixed_buffers = fixed_buffer_bytes(f, unified, s.vram_gb);
