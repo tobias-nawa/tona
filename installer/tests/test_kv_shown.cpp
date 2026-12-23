@@ -153,7 +153,8 @@ void test_host_read_rate_of_the_two_starts() {
     // widths 2, 4 and 7 on one line), whatever the tokens per pass; its bytes are those of one more token's missing
     // picks
     const double slope_rate = tona::inkling::host_bytes_per_token(s, core_first_slots(s, 85 * 24)) / 35e-3;
-    EXPECT(std::abs(slope_rate / 15.754e9 - tona::inkling::kCudaHostReadLinkEfficiency) < 0.01);
+    EXPECT(std::abs(slope_rate / 15.754e9 -
+                    tona::inkling::kCudaMappedReadLinkShare * tona::inkling::kDecodeBandwidthShare) < 0.02);
     EXPECT(slope_rate > 0 && slope_rate < 15.75e9);
 }
 

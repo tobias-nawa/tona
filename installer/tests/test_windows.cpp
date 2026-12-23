@@ -24,6 +24,7 @@
 #include "core/hw/hw_nvidia.h"
 #include "core/module.h"
 #include "core/parse.h"
+#include "core/pcie_rate.h"
 #include "core/pkgs.h"
 #include "core/release_steps.h"
 #include "core/report.h"
@@ -57,6 +58,23 @@ in::Hardware rtx_pro_6000() {
         in::parse::nvidia_rows("NVIDIA RTX PRO 6000 Blackwell Server Edition, 97887, 441, 12.0, 0x2BB510DE\n");
     in::apply_nvidia_rows(h.gpus, rows, true);
     return h;
+}
+
+void test_link_rows() {
+    // the slot's link: two plain numbers per card, anything else leaves it unknown
+    std::vector<in::Gpu> sysfs(1);
+    sysfs[0].vendor = "NVIDIA";
+    in::apply_link_rows(sysfs, "4, 8\n");
+    EXPECT(sysfs[0].pcie_gen == 4 && sysfs[0].pcie_width == 8);
+    std::vector<in::Gpu> other(1);
+    other[0].vendor = "NVIDIA";
+    in::apply_link_rows(other, "GeForce RTX 4090, 24564, 1021\n");
+    EXPECT(other[0].pcie_gen == 0 && other[0].pcie_width == 0);
+    in::apply_link_rows(other, "[N/A], [N/A]\n");
+    EXPECT(other[0].pcie_gen == 0);
+    EXPECT(std::abs(tona::pcie_bytes_per_s(4, 8) - 15.754e9) < 0.01e9 &&
+           std::abs(tona::pcie_bytes_per_s(5, 16) - 63.0e9) < 0.1e9 &&
+           std::abs(tona::pcie_bytes_per_s(2, 16) - 8.0e9) < 0.01e9 && tona::pcie_bytes_per_s(0, 8) == 0.0);
 }
 
 void test_detection_rows() {
@@ -457,6 +475,7 @@ int main() {
     return tona::test::guard("windows", [&] {
         return run("windows", [&] {
             test_detection_rows();
+            test_link_rows();
             test_module();
             test_windows_amd_hip();
             test_vram_recommendation_writes_no_limit();

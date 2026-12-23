@@ -44,7 +44,8 @@ double ik_loss_per_missing_share(const Inkling2Hparams& h, const IkVramBudget& b
     s.layer_expert_bytes = b.layer_expert_bytes;
     const double measured = host_read_bytes_per_s();
     constexpr double kUnmeasured = 1e6;  // bytes per second: a price so high that the rule keeps every expert
-    return inkling::loss_per_missing_share(s, dev.bw_gbps * 1e9, measured > 0.0 ? measured : kUnmeasured);
+    return inkling::loss_per_missing_share(s, dev.bw_gbps * 1e9,
+                                           (measured > 0.0 ? measured : kUnmeasured) * inkling::kDecodeBandwidthShare);
 }
 
 IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,

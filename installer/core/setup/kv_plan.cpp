@@ -134,12 +134,12 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
     // a card whose bandwidth is not known plans as the card of the reference start (448 GB/s)
     const double device_bytes_per_s = (s.gpu_gbs > 0 ? s.gpu_gbs : inkling::kCudaReferenceDeviceGbs) * 1e9;
     // the card's own host read rate is measured by the engine at its start; the setup takes the link the card reports
-    // (reference link when it does not) times the share of it that a kernel reaches
+    // (reference link when it does not) times the share of it that a kernel reads at, times the share a pass reaches
     const double link = s.host_link_gbs > 0
                             ? s.host_link_gbs * 1e9
                             : pcie_bytes_per_s(inkling::kCudaReferenceLinkGen, inkling::kCudaReferenceLinkWidth);
-    b.loss_per_missing_share =
-        inkling::loss_per_missing_share(shape, device_bytes_per_s, link * inkling::kCudaHostReadLinkEfficiency);
+    b.loss_per_missing_share = inkling::loss_per_missing_share(
+        shape, device_bytes_per_s, link * inkling::kCudaMappedReadLinkShare * inkling::kDecodeBandwidthShare);
     return b;
 }
 

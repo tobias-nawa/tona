@@ -39,9 +39,11 @@ inline double dense_bytes_per_token(const HostReadShape& s) {
     return s.n_layer > 0 ? (double)s.dense_bytes * visits / s.n_layer : 0.0;
 }
 
-// Share of the device bandwidth that a decode pass reaches (CUDA, 16 GB NVIDIA card, 448 GB/s, drafter on, all experts
-// resident, 2026-12-23): 1.0 GB of picks and 1.9 GB of dense weights per token in 13.1 ms (24.7 ms per pass at 1.88
-// tokens per pass) is 237 GB/s.
+// Share of the bandwidth of the memory it reads that a decode pass reaches (CUDA, 16 GB NVIDIA card, 448 GB/s, drafter
+// on, all experts resident, 2026-12-23): 1.25 GB of picks and 1.93 GB of dense weights per token in 13.1 ms (24.7 ms
+// per pass at 1.88 tokens per pass) is 243 GB/s, 0.53 of 448. The same share holds for experts in host RAM: each added
+// draft position costs 35 ms at 85 slots (decode-width run), the bytes of one token's missing picks over 35 ms are 5.2
+// GB/s, 0.52 of the 10 GB/s that a kernel reads mapped host memory at. One share for both memories.
 inline constexpr double kDecodeBandwidthShare = 0.53;
 
 // Seconds of one token with every expert on the card
