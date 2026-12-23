@@ -317,7 +317,6 @@ private:
     struct CheckpointPlan {
         size_t tail = 0, fork = 0, hint = 0;
     };
-
     // --- setup (generator.cpp)
     void init_stop_tokens(const Tokenizer& tok, const ChatFormat& chat);
     void read_env();
@@ -371,6 +370,8 @@ private:
     void disk_scan();
     void disk_write(const Stashed& s);
     void disk_write(backend::HostSnap snap, std::vector<float> logits);
+    bool disk_only_write();        // the saved state to the SSD alone, true if queued; see prefill_warm.cpp
+    void ckpt_to_disk(size_t at);  // the checkpoint of `at` tokens: its stash entry, else a transient snapshot
     bool disk_read(const OnDisk& d, backend::HostSnap& snap, std::vector<float>& logits) const;
     int pick_resume_slot(const std::vector<int>& busy);
     std::vector<float>& snap_logits() { return snap_logits_[backend_.slot()]; }
@@ -482,17 +483,16 @@ private:
     int slots_ = 16;
     int32_t im_start_ = -1;  // the format's turn_start() token
     MessageSeams seams_;     // the message boundaries of the format
-    // Draft from the history instead of the drafter if the end of the text occurred before with this many tokens
-    // (TONA_SUFFIX_MIN, default 8; 0: off)
+    // Draft from the history instead of the drafter if the end of the text occurred before this long (TONA_SUFFIX_MIN;
+    // 0: off)
     int sfx_min_ = 8;
     int pf_min_ = 32;   // prompts with more new tokens go through the prefill (TONA_PREFILL_MIN)
     int pf_slice_ = 0;  // tokens per slice (TONA_PREFILL_SLICE); 0: by time, slice_budget_ms_
     bool full_ = true;  // the last pass accepted all drafts: next drafter block is large
     bool gate_ = true;  // cycle gate of DFlash: backend default, TONA_DRAFT_GATE
-    // Measured without gain, off by default (TONA_MTP_MULTI=1 turns it on)
-    bool mtp_multi_ = tona::env::flag("TONA_MTP_MULTI");
+    bool mtp_multi_ = tona::env::flag("TONA_MTP_MULTI");  // measured without gain, off by default
     std::atomic<int> idle_parks_{0};
-    bool stash_skip_logged_ = false;  // the "not stashed" reason is logged once
+    bool transient_skip_logged_ = false, stash_skip_logged_ = false;  // each reason is logged once
     bool aborted_ = false;
     bool serial_multi_ = false;  // forward_multi runs one pass per slot (PassCosts::serial_multi)
 };

@@ -50,6 +50,11 @@ public:
     bool has_or_pending(const std::vector<int32_t>& tokens, const std::vector<backend::ImageTag>& images = {}) const;
     // Queues a checkpoint write to the background thread. Returns false if disabled, duplicate, or queue is full.
     bool enqueue(backend::HostSnap snap, std::vector<float> logits);
+    // A snapshot that lives only for this write: at most one at a time (transient_free), written whole without the
+    // copies of the shared-segment split, freed right after the write. False if refused like enqueue.
+    bool enqueue_transient(backend::HostSnap snap, std::vector<float> logits);
+    // True if no transient snapshot is queued or being written and the queue has room
+    bool transient_free() const;
     // Queues a shared-prefix snapshot without copying its refcounted segments.
     bool enqueue_shared(SharedSnap snap, std::vector<float> logits);
 
@@ -66,6 +71,7 @@ private:
         std::string path;
         SharedSnap snap;
         std::vector<float> logits;
+        bool transient = false;
     };
     struct Pending {
         std::string path;
@@ -73,6 +79,7 @@ private:
         std::vector<backend::ImageTag> images;
     };
 
+    bool enqueue_shared(SharedSnap snap, std::vector<float> logits, bool transient);
     bool has_locked(const std::string& path, const std::vector<int32_t>& tokens,
                     const std::vector<backend::ImageTag>& images) const;
     void worker_loop();
@@ -95,6 +102,7 @@ private:
     bool running_ = false;
     bool stop_ = false;
     bool writing_ = false;
+    bool transient_ = false;  // a transient snapshot is queued or being written
 };
 
 }  // namespace tona::server

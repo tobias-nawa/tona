@@ -167,10 +167,7 @@ void Generator::finish_prefill_segment(PrefillSession& s) {
         snap_logits().clear();
         const auto ts = Clock::now();
         stash_current(true, seg.ckpt_tail, seg.ckpt_hint);
-        if (!seg.ckpt_tail && !seg.ckpt_hint) {
-            for (const Stashed& e : stash_)
-                if (e.ckpt && e.tokens().size() == seg.to) disk_write(e);
-        }
+        if (!seg.ckpt_tail && !seg.ckpt_hint) ckpt_to_disk(seg.to);
         trim_stash();
         s.info.swap_ms += ms_since(ts);
         s.info.ckpt = seg.to;
