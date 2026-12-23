@@ -86,8 +86,10 @@ goes (not examined). The file was read whole, not mapped, in all three pairs (th
 
 Conditions: `tools/hw_report.py` and `tools/quiet_check.py` ran before and after: both said "do not measure" (other
 programs used 27.0 % and 28.6 % of all CPU threads, 6.4 GiB swap in use, 1.1 GiB VRAM held by others, load average
-3.6 over one minute); the cold times equal those of the afternoon runs (4.1 to 4.2 s), so the load did not show in the
-cold arm, but it was not a quiet machine.
+3.6 over one minute). The CPU load was a test of ours (a CPU-only run of a small test model at low priority, started
+by the same session) that overlapped the three pairs. The cold times equal those of the afternoon runs (4.1 to
+4.2 s), so the load did not show in the cold arm; whether it touched the 1.7 s of the restored request is not known.
+The pairs are to be repeated without a second job before the numbers go into a table that decides something.
 
 ## Conditions
 
