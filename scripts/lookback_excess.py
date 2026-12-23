@@ -14,28 +14,67 @@ TTFT = the prefill seconds the server logs for each request (all requests, side 
 import glob
 import hashlib
 import json
+import os
 import re
 import sys
+import time
 from collections import Counter
 
+import lookback_pairing as pairing
+
 REQ = re.compile(
-    r"^(\d\d:\d\d:\d\d) Request \[(\w+)\]: (\d+) prompt tokens(?: \((\d+) reused, (\d+) computed in ([\d.]+) (m?s))?"
+    r"^(\d\d):(\d\d):(\d\d) Request \[(\w+)\]: (\d+) prompt tokens"
+    r"(?: \((\d+) reused, (\d+) computed in ([\d.]+) (m?s).*?\), (\d+) tokens in ([\d.]+) s)?"
 )
+REFUSED = re.compile(r"^(\d\d):(\d\d):(\d\d) Request \[(\w*)\]: refused, (\d+) prompt tokens")
 
 
-def log_rows(path):
+def seconds_of_day(m):
+    return int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3])
+
+
+def log_rows(path, with_refused=False):
+    """Request rows of the server log; refused requests (HTTP 400) too when asked, marked refused=True."""
     rows = []
     with open(path, errors="replace") as f:
         lines = f.read().splitlines()
     for line in lines:
         m = REQ.match(line)
-        if not m:
+        if m:
+            p = int(m[5])
+            s = float(m[8] or 0) / (1000 if m[9] == "ms" else 1)
+            rows.append(
+                dict(
+                    t=line[:8],
+                    end_s=seconds_of_day(m),
+                    label=m[4],
+                    prompt=p,
+                    reused=int(m[6] or 0),
+                    computed=int(m[7] or p),
+                    ttft=s,
+                    gen=int(m[10] or 0),
+                    gen_s=float(m[11] or 0),
+                    refused=False,
+                )
+            )
             continue
-        p = int(m[3])
-        r = int(m[4] or 0)
-        c = int(m[5] or p)
-        s = float(m[6] or 0) / (1000 if m[7] == "ms" else 1)
-        rows.append(dict(t=m[1], label=m[2], prompt=p, reused=r, computed=c, ttft=s))
+        m = REFUSED.match(line) if with_refused else None
+        if m:
+            p = int(m[5])
+            rows.append(
+                dict(
+                    t=line[:8],
+                    end_s=seconds_of_day(m),
+                    label=m[4],
+                    prompt=p,
+                    reused=0,
+                    computed=0,
+                    ttft=0.0,
+                    gen=0,
+                    gen_s=0.0,
+                    refused=True,
+                )
+            )
     return rows
 
 
@@ -103,10 +142,10 @@ def analyse(rows, bodies):
 
 
 def total(out, key, keep=lambda e: True):
-    return sum(e[key] for e in out if keep(e))
+    return sum(e.get(key, 0) for e in out if keep(e))
 
 
-def summary(out, ratio):
+def summary(out, ratio, refused=0):
     n = max(len(out), 1)
     return dict(
         n=len(out),
@@ -123,14 +162,59 @@ def summary(out, ratio):
         ttft_per_req=round(total(out, "ttft") / n, 2),
         over5=round(100 * sum(e["ttft"] > 5 for e in out) / n),
         ratio=round(ratio, 3),
+        refused=refused,
+        summaries=sum(1 for e in out if e.get("summary")),
+        summary_gen=total(out, "gen", lambda e: e.get("summary")),
+        summary_gen_s=round(total(out, "gen_s", lambda e: e.get("summary"))),
+        busy_s=round(total(out, "ttft") + total(out, "gen_s")),
     )
 
 
+SUMMARY_MARKS = ("Respond with TEXT ONLY. Do NOT call any tools", "context summarization assistant")
+
+
+def is_summary(body):
+    """The client's own compaction: a text-only summary in the last message (Claude Code) or a summarizer (pi)."""
+    last = json.dumps(body["messages"][-1]) if body.get("messages") else ""
+    return any(m in last or m in json.dumps(body.get("system", "")) for m in SUMMARY_MARKS)
+
+
+def dump_info(path):
+    with open(path) as f:
+        body = json.load(f)
+    chars = len(json.dumps(body.get("system", "")) + json.dumps(body.get("tools", "")) + json.dumps(body["messages"]))
+    t = os.stat(path).st_mtime
+    lt = time.localtime(t)
+    arrival = lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec + t % 1
+    return dict(arrival_s=arrival, chars=chars, info=body_info(body), summary=is_summary(body))
+
+
+def start_of(r):
+    return r["end_s"] - r["ttft"] - r["gen_s"]
+
+
+def refusals(rows, d):
+    """Requests of the run that were refused: their log rows, or, in an older log without them, the POST statuses."""
+    refused = [r for r in rows if r["refused"]]
+    if refused:
+        return len(refused), True
+    return sum(1 for st in pairing.post_statuses(d + "/server.log") if st != 200), False
+
+
 def load(d):
-    rows = [r for r in log_rows(d + "/server.log") if r["label"] != "idle"]
-    files = sorted(glob.glob(d + "/dump/*.json"))
-    assert len(rows) == len(files), (d, len(rows), len(files))
-    return rows, [body_info(json.load(open(f))) for f in files]
+    """(rows, bodies, refused) of a run directory; refused requests are left out of rows and bodies."""
+    rows = [r for r in log_rows(d + "/server.log", with_refused=True) if r["label"] != "idle"]
+    dumps = [dump_info(f) for f in sorted(glob.glob(d + "/dump/*.json"))]
+    n_refused, has_rows = refusals(rows, d)
+    if not n_refused and len(rows) == len(dumps):
+        pair = list(range(len(rows)))
+    else:
+        rows.sort(key=lambda r: r["end_s"] if r["refused"] else start_of(r))
+        pair = pairing.pair(rows, dumps, 0 if has_rows else n_refused, check=has_rows)
+    kept = [(r, dumps[i]) for r, i in zip(rows, pair, strict=True) if not r["refused"]]
+    for r, x in kept:
+        r["summary"] = x["summary"]
+    return [r for r, _ in kept], [x["info"] for _, x in kept], n_refused
 
 
 if __name__ == "__main__":
@@ -150,11 +234,17 @@ if __name__ == "__main__":
         "ttft_per_req",
         "over5",
         "ratio",
+        "refused",
+        "summaries",
+        "summary_gen",
+        "summary_gen_s",
+        "busy_s",
     ]
     print("run".ljust(22), *[c.rjust(9) for c in cols])
     for d in [a for a in sys.argv[1:] if not a.startswith("--")]:
-        out, ratio = analyse(*load(d))
-        s = summary(out, ratio)
+        rows, bodies, refused = load(d)
+        out, ratio = analyse(rows, bodies)
+        s = summary(out, ratio, refused)
         print("/".join(d.rstrip("/").split("/")[-2:]).ljust(22), *[str(s[c]).rjust(9) for c in cols])
         if detail:
             for e in out:

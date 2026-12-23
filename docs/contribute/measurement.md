@@ -151,7 +151,10 @@ The computed tokens of an agent session follow the number of steps the agent tak
 differ by 30% or more. Compare `scripts/lookback_excess.py` per run directory (server log plus `dump/*.json` of the
 requests): `excess` is what was computed again beyond the new client text (`excess_client` after the client's own
 compaction, `excess_engine` after our batches), and `ttft_per_req` is the seconds to the first token per request.
-Report n runs per arm.
+`refused` counts requests the server refused (prompt longer than the window; their dumps are left out, paired by size
+and time, and the script stops when that pairing is not unique), `summaries`, `summary_gen` and `summary_gen_s` are the
+client's own compaction requests and the tokens and seconds they generated, and `busy_s` is the prefill plus generation
+seconds of the session. Report n runs per arm.
 
 ## Scale run
 
