@@ -44,6 +44,7 @@
 #include "models/nemotron_h/dflash.h"
 #include "server/cache/checkpoint_policy.h"
 #include "server/cache/message_seams.h"
+#include "server/cache/pieces_job.h"
 #include "server/cache/prefix_store.h"
 #include "server/disk_writer.h"
 #include "server/run_split.h"
@@ -221,6 +222,13 @@ public:
     // window)
     void set_yield(std::function<void(double)> f) { yield_ = std::move(f); }
     void set_others_wait(std::function<bool()> f) { others_wait_ = std::move(f); }
+    // The checkpoint file over many calls (prefill_warm.cpp): one piece per pump, many if `idle`
+    bool pieces_open() const { return pieces_ != nullptr; }
+    void pieces_pump(bool idle);
+    // A reset, unstash, new restore point or recovery of `slot` (all if < 0) ends its job first
+    void slot_rewinds(int slot) {
+        if (pieces_ && (slot < 0 || pieces_->slot() == slot)) pieces_.reset();
+    }
     std::function<void(double)> take_yield() { return std::exchange(yield_, nullptr); }
     void set_slice_budget(double ms) { slice_budget_ms_ = ms; }
     double slice_budget_ms() const { return slice_budget_ms_; }
@@ -244,17 +252,7 @@ public:
     }
     // Forget the running conversation without stashing it (the warm-up after the load): position 0, nothing in the
     // prompt cache, the drafter fed. The next prompt starts from scratch like on a server nobody used yet.
-    void discard_running() {
-        if (pending() && dfl_) backend_.draft(pending(), nullptr, 0);
-        pending() = 0;
-        if (backend_.pos() > 0 || backend_.has_state()) backend_.reset();
-        snap_logits().clear();
-        // TONA_DETERMINISTIC carries the draft calibration, the probe counter and the block size from one request to
-        // the next (finish); the warm-up must not leave its values behind, or the first request would draft other
-        // widths than on a server nobody used and sampled answers (the pass structure sets the draws) would differ
-        reset_calib(), probe_ = 0, full_ = true;
-        passes_ = gen_tokens_ = sfx_passes_ = sfx_tokens_ = 0;
-    }
+    void discard_running();
     // The draft state that TONA_DETERMINISTIC carries from request to request: probe counter, block size flag and what
     // the calibrations predict (for the test that the warm-up leaves a fresh generator's values)
     std::array<double, 6> draft_state() const {
@@ -264,6 +262,7 @@ public:
     // After an exception: reset the megakernel; the next prefill computes from scratch
     void recover() {
         pending() = 0;
+        slot_rewinds(-1);
         backend_.recover();
     }
     double tokens_per_pass() const { return passes_ ? (double)gen_tokens_ / passes_ : 0; }
@@ -468,9 +467,10 @@ private:
     double disk_gb_ = 16;
     uint64_t fingerprint_ = 0;
     DiskCacheWriter disk_writer_;
+    std::unique_ptr<PiecesJob> pieces_;  // after disk_writer_: dropped first
     std::function<void(double)> yield_;
-    // others_wait_: a stream decodes or a real request waits, so a long checkpoint write does not start and stops
     std::function<bool()> abort_;  // warm-up only: true ends the computation at the next slice boundary
+    // A stream decodes or a real request waits: a checkpoint write does not start and goes one piece at a time
     std::function<bool()> others_wait_;
     std::function<double()> slice_clock_;
     double slice_budget_ms_ = kPrefillYieldMs;

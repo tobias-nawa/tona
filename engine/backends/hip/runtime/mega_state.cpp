@@ -220,7 +220,9 @@ std::vector<size_t> Mega::stash_plane_bytes() const { return std::vector<size_t>
 
 // Rows [row0, row0 + rows) of QSA layer `plane`: the VRAM part through the bounce buffers of GuardedCopy (pinned, a
 // time limit per chunk, never a blocking HIP call), the pinned-RAM part of a split layer by memcpy or, when the piece
-// lies wholly there, in place. Only the engine thread calls it, between passes, as stash() does.
+// lies wholly there, in place. Only the engine thread calls it, between passes, as stash() does: no kernel runs or
+// waits for the CPU then (a pass has read back its tokens before the engine thread goes on), and the rows below the
+// restore point come from passes that are complete. The wait for idle streams below makes that a check, not a hope.
 const uint8_t* Mega::stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const {
     const auto qsa = qsa_bufs();
     uint8_t* hptr = !kv_hptr_.empty() ? kv_hptr_[plane] : nullptr;
@@ -228,8 +230,11 @@ const uint8_t* Mega::stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8
     const size_t hot = hptr ? kv_vram_bytes(plane, qsa.size(), snap_pos_) : b0 + len;
     if (hptr && b0 >= hot) return hptr + (b0 - hot);
     const size_t dev_len = std::min(len, hot - b0);
+    GuardedCopy& gc = GuardedCopy::get();
+    if (!gc.wait_idle({nullptr, pre_st_, pf_cs_}, backend::STREAM_IDLE_S, nullptr))
+        throw backend::CopyStalled("gpu::Mega: stash stalled");
     const std::vector<GuardedCopy::Region> regions{{scratch, qsa[plane].first + b0, dev_len}};
-    if (!GuardedCopy::get().to_host(regions, [] {})) throw backend::CopyStalled("gpu::Mega: stash copy stalled");
+    if (!gc.to_host(regions, [] {})) throw backend::CopyStalled("gpu::Mega: stash copy stalled");
     if (dev_len < len) std::memcpy(scratch + dev_len, hptr, len - dev_len);
     return scratch;
 }

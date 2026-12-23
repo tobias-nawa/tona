@@ -235,6 +235,7 @@ void Engine::admit_pending() {
 
 void Engine::loop() {
     while (true) {
+        pump_pieces();
         if (act_.empty() && parked_.empty() && prefills_.empty()) {
             try {
                 if (!wait_for_work()) break;

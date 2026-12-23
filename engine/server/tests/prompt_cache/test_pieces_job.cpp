@@ -1,0 +1,170 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Issue #1644: the checkpoint file written over many calls (Generator::pieces_pump, cache/pieces_job.h) goes on between
+// passes, has the bytes of the whole snapshot, and ends with no file when anything changes under it.
+#include <memory>
+#include <stdexcept>
+
+#include "models/model_registry.h"
+#include "server/tests/prompt_cache/pieces_fixture.h"
+
+using tona::test::RecoveryBackend;
+using namespace tona::server;
+using namespace pieces_fixture;
+
+namespace {
+
+// Another stream or a queued request (Generator::set_others_wait): the write does not start; one that arrives between
+// two pieces leaves the job open, it goes on one piece per pass with decode passes between them, and the file has the
+// bytes of the whole snapshot of the prompt (the rows below the restore point do not change)
+void test_job_goes_on_between_passes(const fs::path& base, const Env& e) {
+    const JobEnv je(base, "others");
+    const fs::path& dir = je.dir;
+    const auto prompt = prompt_of(3000);
+    RecoveryBackend be(tona::test::lc::VOCAB, 4096);
+    be.enable_pieces();
+    Generator gen(e.model, be, nullptr, e.tok, e.chat);
+    gen.set_others_wait([] { return true; });  // a stream decodes: not even the first piece
+    gen.prefill_warm(prompt, [] { return false; });
+    gen.flush_disk();
+    EXPECT(be.row_reads() == 0 && !gen.pieces_open() && count_ext(dir, ".bin") == 0 && count_ext(dir, ".tmp") == 0);
+    const int before = be.row_reads();
+    gen.set_others_wait([&] { return be.row_reads() >= before + 2; });  // a request arrives after the second piece
+    gen.prefill_warm(prompt, [] { return false; });
+    EXPECT(be.row_reads() >= before + 2 && gen.pieces_open() && count_ext(dir, ".tmp") == 1 &&
+           count_ext(dir, ".bin") == 0);
+    for (int i = 0; i < 100000 && gen.pieces_open(); ++i) {
+        const int reads = be.row_reads();
+        decode_pass(be);
+        gen.pieces_pump(false);
+        EXPECT(be.row_reads() <= reads + 1);  // one piece per pass
+    }
+    gen.flush_disk();
+    EXPECT(!gen.pieces_open() && gen.on_disk() == 1 && count_ext(dir, ".tmp") == 0);
+    EXPECT(file_equals_whole(dir, base / "others-whole.bin", prompt));
+}
+
+// A generator whose warm-up of a 3000-token prompt left its job open after the first piece
+struct OpenJob {
+    JobEnv je;
+    RecoveryBackend be;
+    std::unique_ptr<Generator> gen;
+    OpenJob(const fs::path& base, const char* name, const Env& e) : je(base, name), be(tona::test::lc::VOCAB, 4096) {
+        be.enable_pieces();
+        gen = std::make_unique<Generator>(e.model, be, nullptr, e.tok, e.chat);
+        gen->set_others_wait([this] { return be.row_reads() >= 1; });
+        gen->prefill_warm(prompt_of(3000), [] { return false; });
+        EXPECT(gen->pieces_open() && count_ext(je.dir, ".tmp") == 1);
+    }
+    // The job is gone and left no file, nothing on disk
+    bool ended() {
+        gen->flush_disk();
+        return !gen->pieces_open() && count_ext(je.dir, ".tmp") == 0 && count_ext(je.dir, ".bin") == 0 &&
+               gen->on_disk() == 0;
+    }
+};
+
+// Reset, then the same tokens again: valid rows, but not the restore point of the job
+void test_end_by_reset_and_same_prompt(const fs::path& base, const Env& e) {
+    OpenJob o(base, "end-reset", e);
+    const auto prompt = prompt_of(3000);
+    o.gen->discard_running();
+    EXPECT(o.ended());
+    o.be.prefill(prompt.data(), static_cast<int>(prompt.size()), nullptr);
+    o.gen->pieces_pump(true);
+    EXPECT(o.ended());
+}
+
+// Another prompt on the slot replaces the restore point
+void test_end_by_other_prompt(const fs::path& base, const Env& e) {
+    OpenJob o(base, "end-other", e);
+    o.gen->set_others_wait([] { return true; });  // the prefill starts no file of its own
+    auto other = prompt_of(3500);
+    other[0] = 99;
+    o.gen->prefill(other);
+    o.gen->set_others_wait(nullptr);
+    o.gen->pieces_pump(true);
+    EXPECT(!o.gen->pieces_open() && count_ext(o.je.dir, ".tmp") == 0);
+}
+
+void test_end_by_recovery(const fs::path& base, const Env& e) {
+    OpenJob o(base, "end-recover", e);
+    o.gen->recover();
+    EXPECT(o.ended());
+}
+
+// The backend's tokens are not the job's: a rewind that no hook knows about
+void test_end_by_foreign_tokens(const fs::path& base, const Env& e) {
+    OpenJob o(base, "end-tokens", e);
+    o.be.reset();
+    o.gen->pieces_pump(true);
+    EXPECT(o.ended());
+}
+
+// Free RAM falls under the floor while the job waits
+void test_end_by_low_ram(const fs::path& base, const Env& e) {
+    OpenJob o(base, "end-ram", e);
+    const EnvVar low("TONA_TEST_FREE_RAM_GB", "0.01");
+    o.gen->pieces_pump(true);
+    EXPECT(o.ended());
+}
+
+// The generator goes away with the job open: no half file
+void test_end_by_destruction(const fs::path& base, const Env& e) {
+    OpenJob o(base, "end-destroy", e);
+    o.gen.reset();
+    EXPECT(count_ext(o.je.dir, ".tmp") == 0 && count_ext(o.je.dir, ".bin") == 0);
+}
+
+// The job's own limits: the clock ends it, and a piece that cannot be read ends it with no file
+void test_job_deadline_and_read_failure(const fs::path& base) {
+    const fs::path dir = base / "job-limits";
+    fs::create_directories(dir);
+    const auto h = make_snap();
+    DiskCacheWriter writer;
+    writer.start(dir.string(), 7, 1.0, {});
+    int reads = 0;
+    const auto spec = [&](double deadline_s, bool fail) {
+        PiecesJob::Spec s{writer, 7, {}, tona::backend::HostSnap{}, pieces_of(h, 64, &reads), 0, deadline_s};
+        s.head = h, s.head.kv.clear();
+        if (fail)
+            s.kv.rows = [](size_t, size_t, size_t, uint8_t*) -> const uint8_t* { throw std::runtime_error("read"); };
+        return s;
+    };
+    {
+        auto j = PiecesJob::open(spec(0.0, false));
+        EXPECT(j && j->expired() && j->step() == PiecesJob::Step::Dropped);
+        j.reset();
+        EXPECT(count_ext(dir, ".bin") == 0 && count_ext(dir, ".tmp") == 0 && writer.count() == 0);
+    }
+    {
+        auto j = PiecesJob::open(spec(60.0, true));
+        EXPECT(j && j->step() == PiecesJob::Step::Dropped);
+        EXPECT(count_ext(dir, ".bin") == 0 && count_ext(dir, ".tmp") == 0 && writer.count() == 0);
+    }
+    auto j = PiecesJob::open(spec(60.0, false));
+    int steps = 0;
+    while (j && j->step() == PiecesJob::Step::More) ++steps;
+    EXPECT(steps > 1 && count_ext(dir, ".bin") == 1 && count_ext(dir, ".tmp") == 0 && writer.count() == 1);
+}
+
+}  // namespace
+
+int main() {
+    tona::test::set_env("TONA_TEST_STASH_RESERVE_GB", "100");
+    return tona::test::run("test_pieces_job", [] {
+        const tona::test::TempDir tmp("pieces-job");
+        const std::string model_path = tona::test::lc::write_tiny_bolt(tmp, "tiny.gguf");
+        const auto model = tona::load_model(model_path);
+        const tona::Tokenizer tok(model->gguf());
+        const Env env{*model, tok, tona::server::chat_format(model->chat_family())};
+        test_job_goes_on_between_passes(tmp.path(), env);
+        test_end_by_reset_and_same_prompt(tmp.path(), env);
+        test_end_by_other_prompt(tmp.path(), env);
+        test_end_by_recovery(tmp.path(), env);
+        test_end_by_foreign_tokens(tmp.path(), env);
+        test_end_by_low_ram(tmp.path(), env);
+        test_end_by_destruction(tmp.path(), env);
+        test_job_deadline_and_read_failure(tmp.path());
+    });
+}

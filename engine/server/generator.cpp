@@ -399,4 +399,17 @@ bool Generator::apply_pass_cost_calibration(const PassCostFit& cal, bool persist
     return pass_cost_.apply_calibration(cal, persist);
 }
 
+void Generator::discard_running() {
+    if (pending() && dfl_) backend_.draft(pending(), nullptr, 0);
+    pending() = 0;
+    slot_rewinds(backend_.slot());
+    if (backend_.pos() > 0 || backend_.has_state()) backend_.reset();
+    snap_logits().clear();
+    // TONA_DETERMINISTIC carries the draft calibration, the probe counter and the block size from one request to
+    // the next (finish); the warm-up must not leave its values behind, or the first request would draft other
+    // widths than on a server nobody used and sampled answers (the pass structure sets the draws) would differ
+    reset_calib(), probe_ = 0, full_ = true;
+    passes_ = gen_tokens_ = sfx_passes_ = sfx_tokens_ = 0;
+}
+
 }  // namespace tona::server

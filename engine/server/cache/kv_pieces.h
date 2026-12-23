@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <utility>
 #include <vector>
 
 #include "server/cache/new_file.h"
@@ -32,30 +33,53 @@ struct KvPieces {
     double budget_s = 0;  // > 0: false once the file would take longer than this at the running mean rate
 };
 
-// The KV planes in file order, piece by piece. With adaptive limits the next piece is what the running mean rate over
-// the file so far allows within the pause (cache/piece_size.h). false: cancelled between two pieces, or the file would
-// take longer than kv.budget_s at that rate; a failed read throws.
+// The KV planes in file order, one piece per step(). With adaptive limits the next piece is what the running mean rate
+// over the file so far allows within the pause (cache/piece_size.h). A failed read throws.
+class PieceWriter {
+public:
+    explicit PieceWriter(KvPieces kv) : kv_(std::move(kv)) {
+        piece_ = kv_.adaptive.pause_s > 0 ? kv_.adaptive.min_bytes : kv_.piece_bytes;
+        for (const KvPlane& pl : kv_.planes) total_ += pl.row_bytes * pl.rows;
+        skip_empty();
+    }
+    bool done() const { return plane_ >= kv_.planes.size(); }
+    size_t written() const { return done_; }
+    size_t total() const { return total_; }
+
+    // One piece to `out`. false: at the running mean rate the whole file would take longer than kv.budget_s
+    bool step(NewFile& out) {
+        const KvPlane& pl = kv_.planes[plane_];
+        const size_t per = piece_ ? std::max<size_t>(1, piece_ / pl.row_bytes) : pl.rows;
+        const size_t n = std::min(per, pl.rows - row_), bytes = n * pl.row_bytes;
+        if (piece_ && scratch_.size() < bytes) scratch_.resize(bytes);
+        const auto t0 = std::chrono::steady_clock::now();
+        out.put(kv_.rows(plane_, row_, n, scratch_.data()), bytes);
+        busy_ += std::max(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), 1e-9);
+        done_ += bytes, row_ += n;
+        skip_empty();
+        if (kv_.budget_s > 0 && busy_ * static_cast<double>(total_) / static_cast<double>(done_) > kv_.budget_s)
+            return false;
+        if (kv_.adaptive.pause_s > 0) piece_ = next_piece_bytes(static_cast<double>(done_) / busy_, kv_.adaptive);
+        return true;
+    }
+
+private:
+    void skip_empty() {
+        while (plane_ < kv_.planes.size() && row_ >= kv_.planes[plane_].rows) ++plane_, row_ = 0;
+    }
+    KvPieces kv_;
+    std::vector<uint8_t> scratch_;
+    size_t plane_ = 0, row_ = 0, piece_ = 0, total_ = 0, done_ = 0;
+    double busy_ = 0;  // seconds spent in reads and writes of pieces
+};
+
+// All planes at once. false: cancelled between two pieces, or over the budget
 inline bool put_planes(NewFile& out, const KvPieces& kv, const std::function<bool()>& cancel) {
-    std::vector<uint8_t> scratch;
-    const bool adaptive = kv.adaptive.pause_s > 0;
-    size_t piece = adaptive ? kv.adaptive.min_bytes : kv.piece_bytes, total = 0, done = 0;
-    for (const KvPlane& pl : kv.planes) total += pl.row_bytes * pl.rows;
-    double busy = 0;  // seconds spent in reads and writes of pieces
-    for (size_t p = 0; p < kv.planes.size(); ++p) {
-        const KvPlane& pl = kv.planes[p];
-        for (size_t row = 0; row < pl.rows && out.ok();) {
-            if (cancel && cancel()) return false;
-            const size_t per = piece ? std::max<size_t>(1, piece / pl.row_bytes) : pl.rows;
-            const size_t n = std::min(per, pl.rows - row), bytes = n * pl.row_bytes;
-            if (piece && scratch.size() < bytes) scratch.resize(bytes);
-            const auto t0 = std::chrono::steady_clock::now();
-            out.put(kv.rows(p, row, n, scratch.data()), bytes);
-            busy += std::max(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), 1e-9);
-            done += bytes, row += n;
-            if (kv.budget_s > 0 && busy * static_cast<double>(total) / static_cast<double>(done) > kv.budget_s)
-                return false;
-            if (adaptive) piece = next_piece_bytes(static_cast<double>(done) / busy, kv.adaptive);
-        }
+    PieceWriter w(kv);
+    while (!w.done() && out.ok()) {
+        if (cancel && cancel()) return false;
+        if (!w.step(out)) return false;
+        out.release();
     }
     return true;
 }

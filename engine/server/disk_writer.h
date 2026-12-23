@@ -59,6 +59,13 @@ public:
     // no file left, if disabled, duplicate, or `write` failed.
     bool write_now(const std::vector<int32_t>& tokens, const std::vector<backend::ImageTag>& images, bool logits,
                    const std::function<bool(const std::string&)>& write);
+    // A file written over several calls on the calling thread (cache/pieces_job.h): open_file reserves the name like
+    // write_now and returns the path, the caller writes `path`.tmp and ends with close_file, which renames and indexes
+    // it (ok) or removes it. The file lock is held only inside close_file, never between the calls.
+    std::optional<std::string> open_file(const std::vector<int32_t>& tokens,
+                                         const std::vector<backend::ImageTag>& images);
+    bool close_file(const std::string& path, bool ok, const std::vector<int32_t>& tokens, bool logits,
+                    const std::vector<backend::ImageTag>& images);
     // True if no transient snapshot is queued or being written and the queue has room
     bool transient_free() const;
     // Queues a shared-prefix snapshot without copying its refcounted segments.
@@ -86,6 +93,10 @@ private:
     };
 
     bool enqueue_shared(SharedSnap snap, std::vector<float> logits, bool transient);
+    std::optional<std::string> reserve(const std::vector<int32_t>& tokens,
+                                       const std::vector<backend::ImageTag>& images);
+    bool seal(const std::string& path, bool ok, const std::vector<int32_t>& tokens, bool logits,
+              const std::vector<backend::ImageTag>& images);
     bool has_locked(const std::string& path, const std::vector<int32_t>& tokens,
                     const std::vector<backend::ImageTag>& images) const;
     void worker_loop();

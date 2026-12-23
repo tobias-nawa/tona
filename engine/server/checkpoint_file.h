@@ -91,6 +91,13 @@ std::string segment_path(const std::string& dir, uint64_t fingerprint, const Seg
 bool write_checkpoint(const std::string& path, uint64_t fingerprint, const std::vector<float>& logits,
                       const backend::HostSnap& snap);
 
+// The two ends of a checkpoint file around its KV rows: header, tokens, logits and state; then pool, drafter ring and
+// image tags. write_checkpoint_pieces is head, planes, tail; a job over several calls (cache/pieces_job.h) is the same
+// with the planes in steps. `n_kv` is the sum of the plane bytes.
+void put_checkpoint_head(NewFile& out, uint64_t fingerprint, const std::vector<float>& logits,
+                         const backend::HostSnap& head, size_t n_kv);
+bool put_checkpoint_tail(NewFile& out, const backend::HostSnap& head);
+
 // The checkpoint of `head` (everything but head.kv) with its KV read in pieces: the bytes of write_checkpoint, in the
 // same order. false if the write or a read failed or `cancel` returned true between two pieces; the caller removes the
 // file then.

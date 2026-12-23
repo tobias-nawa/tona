@@ -304,6 +304,7 @@ size_t Generator::restore_source(const Source& src, PrefillInfo& info) {
         fprintf(stderr, "Restore failed: %s; the prompt is computed from the start\n", e.what());
         keep_ = 0;
         info.slot = -1;
+        slot_rewinds(backend_.slot());
         backend_.reset();  // the stalled copy has ended (CopyStalled is thrown only then), so this cannot hang on it
     }
     // Whatever was restored is a verified prefix of the prompt: from here the slot holds the prompt's images
@@ -314,6 +315,7 @@ size_t Generator::restore_source(const Source& src, PrefillInfo& info) {
 size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
     if (src.pick == 0) return backend_.tokens().size();
     if (src.pick == 1) {
+        slot_rewinds(backend_.slot());
         backend_.load_state();  // end of the previous prompt
         return backend_.tokens().size();
     }
@@ -329,9 +331,11 @@ size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
         if (it == stash_.end()) {
             keep_ = 0;
             info.slot = -1;
+            slot_rewinds(backend_.slot());
             backend_.reset();
             return 0;
         }
+        slot_rewinds(backend_.slot());
         if (it->snap.shared()) {
             const backend::HostSnap full = materialize_snap(it->snap, backend_.snap_layout());
             backend_.unstash(full);
@@ -349,6 +353,7 @@ size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
     trim_stash();
     info.swap_ms = ms_since(ts);
     info.slot = -1;
+    slot_rewinds(backend_.slot());
     if (backend_.pos() > 0 || backend_.has_state()) backend_.reset();
     return 0;
 }
@@ -372,6 +377,7 @@ size_t Generator::save_seam(const std::vector<int32_t>& prompt) const {
 size_t Generator::checkpoint_at(const std::vector<int32_t>& prompt, size_t from, size_t at, CkKind kind,
                                 PrefillInfo& info) {
     run_prompt(prompt.data() + from, at - from, false);
+    slot_rewinds(backend_.slot());
     backend_.save_state();
     snap_logits().clear();
     const auto ts = Clock::now();
@@ -432,6 +438,7 @@ PrefillInfo Generator::prefill(const std::vector<int32_t>& prompt, size_t hint) 
     if (seam > 0) {
         if (written < seam) {
             run_prompt(prompt.data() + written, seam - written, false, true);
+            slot_rewinds(backend_.slot());
             backend_.save_state();
             snap_logits().clear();
         }
@@ -439,6 +446,7 @@ PrefillInfo Generator::prefill(const std::vector<int32_t>& prompt, size_t hint) 
         run_prompt(prompt.data() + tail_from, prompt.size() - tail_from, true, true);
     } else {
         run_prompt(prompt.data() + written, prompt.size() - written, true, after_ckpt || written > from);
+        slot_rewinds(backend_.slot());
         backend_.save_state();
         snap_logits() = last_logits_;
     }
