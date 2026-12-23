@@ -31,12 +31,15 @@ size_t piece_bytes_for(double free_bytes) {
     return static_cast<size_t>(std::clamp(room, kMin, kMax));
 }
 
-bool reads_in_pieces(const backend::Backend& be) {
-    const backend::SnapLayout layout = be.snap_layout();
-    return be.stash_in_pieces() && layout.splittable() && layout.pool_planes == 0;
-}
+bool reads_in_pieces(const backend::Backend& be) { return be.stash_in_pieces() && !be.stash_plane_bytes().empty(); }
 
-double head_bytes(const backend::Backend& be) { return static_cast<double>(be.state_bytes() + be.dring_bytes()); }
+// What stays in RAM next to one piece: everything of the restore point except its KV rows (state, pool, dring)
+double head_bytes(const backend::Backend& be) {
+    size_t row = 0;
+    for (const size_t w : be.stash_plane_bytes()) row += w;
+    const size_t kv = row * be.snap_tokens().size(), all = be.stash_bytes();
+    return static_cast<double>(all > kv ? all - kv : 0);
+}
 
 void log_skip_once(bool& logged, size_t tokens, double need, double free) {
     if (!logged)
@@ -70,7 +73,7 @@ bool write_in_pieces(const PiecesJob& j) {
     head.image_tags = j.images;
     KvPieces kv;
     kv.piece_bytes = j.piece_bytes;
-    for (const size_t w : j.be.snap_layout().kv_plane_bytes) kv.planes.push_back({w, static_cast<size_t>(head.pos)});
+    for (const size_t w : j.be.stash_plane_bytes()) kv.planes.push_back({w, static_cast<size_t>(head.pos)});
     kv.rows = [&](size_t plane, size_t row0, size_t rows, uint8_t* scratch) {
         return j.be.stash_kv_rows(plane, row0, rows, scratch);
     };

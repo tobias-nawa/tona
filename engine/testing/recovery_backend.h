@@ -60,8 +60,8 @@ public:
     }
     // Two KV planes of row_ / 2 bytes whose bytes depend on plane, row and offset, readable in pieces
     void enable_pieces() { pieces_ = true; }
-    backend::SnapLayout snap_layout() const override {
-        return pieces_ ? backend::SnapLayout{{row_ / 2, row_ / 2}, 0, 0, 0} : backend::SnapLayout{};
+    std::vector<size_t> stash_plane_bytes() const override {
+        return pieces_ ? std::vector<size_t>{row_ / 2, row_ / 2} : std::vector<size_t>{};
     }
     bool stash_in_pieces() const override { return pieces_; }
     void stash_head(HostSnap& out) const override {

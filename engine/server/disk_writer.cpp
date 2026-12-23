@@ -314,6 +314,7 @@ bool DiskCacheWriter::write_segments(const SharedSnap& snap) const {
 }
 
 void DiskCacheWriter::process_job(Job& job) {
+    const std::lock_guard<std::mutex> files(file_mu_);
     const std::string tmp = job.path + ".tmp";
     // Segment files are named by the token ids alone, so a prefix with images would be shared by images that only
     // agree on the 30-bit ids; such checkpoints are written whole
@@ -363,6 +364,7 @@ bool DiskCacheWriter::write_now(const std::vector<int32_t>& tokens, const std::v
         if (has_locked(path, tokens, images)) return false;
         pending_.push_back({path, tokens, images});
     }
+    const std::lock_guard<std::mutex> files(file_mu_);
     const std::string tmp = path + ".tmp";
     std::error_code ec;
     bool ok = write(tmp);

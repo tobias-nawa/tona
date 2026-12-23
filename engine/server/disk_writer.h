@@ -95,6 +95,10 @@ private:
                  std::vector<backend::ImageTag> images);
     std::vector<std::string> prune_files(const std::string& keep_path) const;
 
+    // The file work of the writer thread and of write_now: segments, file, rename, prune, index. prune_files treats a
+    // segment without a .bin as an orphan, so the two must never interleave. The engine thread waits at most for the
+    // file the writer thread is writing.
+    std::mutex file_mu_;
     mutable std::mutex mu_;
     std::condition_variable cv_;
     std::condition_variable done_cv_;

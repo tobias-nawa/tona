@@ -32,13 +32,16 @@ public:
     virtual void unstash(const HostSnap&) { throw std::runtime_error("backend: unstash is not supported"); }
     virtual bool snap_fits(const HostSnap&) const { return false; }
     // Optional: the restore point in pieces, so a file can be written through a small buffer and the size of the
-    // conversation no longer matters. Only for a splittable snap_layout() without pool planes. stash_head fills what
-    // stash() fills except `kv` (left empty); stash_kv_rows returns the bytes of rows [row0, row0 + rows) of KV plane
-    // `plane` (rows x snap_layout().kv_plane_bytes[plane] bytes, the same bytes stash() puts there): either in
-    // `scratch` (room for them) or in memory that stays valid until the next call. The restore point must not change
-    // between the calls (no save_state, no rewind below snap_tokens().size()). Default: not supported, the caller keeps
-    // the whole-snapshot path.
+    // conversation no longer matters. stash_head fills what stash() fills except `kv` (left empty; state, pool and
+    // dring are small and stay in RAM); stash_plane_bytes() lists the bytes of one row of each KV plane in the order
+    // stash() puts the planes into HostSnap::kv (plane after plane, each with snap_tokens().size() rows);
+    // stash_kv_rows returns the bytes of rows [row0, row0 + rows) of one plane, the same bytes stash() puts there:
+    // either in `scratch` (room for them) or in memory that stays valid until the next call. The restore point must
+    // not change between the calls (no save_state, no rewind below snap_tokens().size()). Default: not supported, the
+    // caller keeps the whole-snapshot path. The planes need not be a snap_layout(): that one also decides prefix
+    // sharing between checkpoints.
     virtual bool stash_in_pieces() const { return false; }
+    virtual std::vector<size_t> stash_plane_bytes() const { return {}; }
     virtual void stash_head(HostSnap&) const { throw std::runtime_error("backend: stash_head is not supported"); }
     virtual const uint8_t* stash_kv_rows(size_t, size_t, size_t, uint8_t*) const {
         throw std::runtime_error("backend: stash_kv_rows is not supported");

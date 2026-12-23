@@ -123,6 +123,60 @@ void test_failed_write_leaves_no_file(const fs::path& base) {
     EXPECT(count_ext(dir, ".bin") == 1 && count_ext(dir, ".tmp") == 0 && writer.count() == 1);
 }
 
+// A snapshot of `n` tokens that shares its first 1000 tokens with the others and has its own rest
+tona::backend::HostSnap shared_head_snap(size_t n, int variant) {
+    tona::backend::HostSnap h;
+    for (size_t i = 0; i < n; ++i)
+        h.tokens.push_back(static_cast<int32_t>(i < 1000 ? 10 + i % 7 : 100 + variant * 3 + i % 5));
+    h.pos = static_cast<int64_t>(n);
+    h.state.assign(64, 1);
+    h.kv.resize(2 * n * kPlaneRow);
+    for (size_t i = 0; i < h.kv.size(); ++i)
+        h.kv[i] = static_cast<uint8_t>(i * 7 + i / 131 + (i % (n * kPlaneRow) >= 1000 * kPlaneRow ? variant : 0));
+    return h;
+}
+
+// A queued write with shared segments and write_now at the same time, the disk limit reached: every file left reads
+// back (a segment written for a file whose .bin is not there yet must not be pruned as an orphan)
+void test_queued_and_direct_writes_do_not_race(const fs::path& base) {
+    const fs::path dir = base / "race";
+    fs::create_directories(dir);
+    const tona::backend::SnapLayout layout{{kPlaneRow, kPlaneRow}, 0, 0, 0};
+    DiskCacheWriter writer;
+    writer.start(dir.string(), 7, 0.02, {}, layout);
+    // The queued file is large (its segments take a while to write), the direct ones small and quick: each of their
+    // prunes runs while the queued file has its segments but no .bin yet
+    constexpr size_t kBig = 24000, kSmall = 1500;
+    for (int i = 0; i < 6; ++i) {
+        writer.enqueue(shared_head_snap(kBig, 100 + i), {});
+        for (int k = 0; k < 30; ++k) {
+            const auto h = shared_head_snap(kSmall, i * 100 + k);
+            KvPieces kv;
+            kv.piece_bytes = 4096;
+            kv.planes = {{kPlaneRow, kSmall}, {kPlaneRow, kSmall}};
+            kv.rows = [&](size_t plane, size_t row0, size_t rows, uint8_t* scratch) {
+                std::memcpy(scratch, h.kv.data() + (plane * kSmall + row0) * kPlaneRow, rows * kPlaneRow);
+                return scratch;
+            };
+            writer.write_now(h.tokens, {}, false,
+                             [&](const std::string& tmp) { return write_checkpoint_pieces(tmp, 7, {}, h, kv); });
+        }
+    }
+    writer.flush();
+    size_t bins = 0;
+    for (const auto& f : fs::directory_iterator(dir)) {
+        if (f.path().extension() != ".bin") continue;
+        ++bins;
+        std::vector<int32_t> tokens;
+        std::vector<float> logits;
+        bool has_logits = false;
+        EXPECT(read_checkpoint_tokens(f.path().string(), 7, tokens, has_logits));
+        tona::backend::HostSnap got;
+        EXPECT(read_checkpoint(f.path().string(), {7, tokens, 16, 64, &layout}, logits, got));
+    }
+    EXPECT(bins >= 1 && count_ext(dir, ".tmp") == 0);
+}
+
 struct Env {
     const tona::ModelBase& model;
     const tona::Tokenizer& tok;
@@ -214,6 +268,7 @@ int main() {
         const Env env{*model, tok, tona::server::chat_format(model->chat_family())};
         test_same_bytes_for_every_piece_size(tmp.path());
         test_failed_write_leaves_no_file(tmp.path());
+        test_queued_and_direct_writes_do_not_race(tmp.path());
         test_generator_writes_in_pieces(tmp.path(), env);
         test_failed_read_leaves_no_file(tmp.path(), env);
     });
