@@ -27,7 +27,7 @@ inline int parent_pipe_from_env() {
     const char* v = std::getenv(kParentPipeEnv);
     if (!v || !*v || std::string(v).find_first_not_of("0123456789") != std::string::npos || std::string(v).size() > 6)
         return -1;
-    const int fd = std::atoi(v);
+    const int fd = static_cast<int>(std::strtol(v, nullptr, 10));
     return fd > 2 && fcntl(fd, F_GETFD) != -1 ? fd : -1;
 }
 

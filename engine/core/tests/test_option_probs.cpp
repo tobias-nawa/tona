@@ -56,10 +56,12 @@ void test_option_outside_the_row_throws() {
 
 }  // namespace
 
-int main() {
+int main() try {
     test_renormalized_over_the_options();
     test_stable_with_large_logits();
     test_option_outside_the_row_throws();
     std::puts("option probs tests passed");
     return 0;
+} catch (...) {
+    return 2;
 }

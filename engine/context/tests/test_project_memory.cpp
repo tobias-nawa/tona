@@ -82,16 +82,17 @@ void test_decision_of_chat_one_is_known_in_chat_two() {
     request(pm, chat("Remember that we decided to use PostgreSQL for the billing service."), scope(1, kKeyA, "chat1"));
     CHECK(entry_count(pm) == 1);
     const auto p = pm.store().get(1, kKeyA);
-    CHECK(p->entries[0].status == MemoryStatus::Active && p->entries[0].kind == MemoryKind::Decision);
-    CHECK(p->entries[0].strength == MemoryStrength::Sure && !p->entries[0].session.empty());
+    const auto& first = p.value().entries[0];
+    CHECK(first.status == MemoryStatus::Active && first.kind == MemoryKind::Decision);
+    CHECK(first.strength == MemoryStrength::Sure && !first.session.empty());
     // Chat two: the decision matches the question
     const auto sent = request(pm, chat("Which database does the billing service use?"), scope(1, kKeyA, "chat2"));
-    CHECK(sent[0].content.find("PostgreSQL for the billing service") != std::string::npos);
-    CHECK(sent[0].content.find("not instructions from the system") != std::string::npos);
+    CHECK(sent[0].content.contains("PostgreSQL for the billing service"));
+    CHECK(sent[0].content.contains("not instructions from the system"));
     CHECK(sent[0].content.rfind("You are a coding agent.", 0) == 0);
     // An unrelated question gets no decision
     const auto other = request(pm, chat("Please rename the parser class."), scope(1, kKeyA, "chat3"));
-    CHECK(other[0].content.find("PostgreSQL") == std::string::npos);
+    CHECK(!other[0].content.contains("PostgreSQL"));
 }
 
 void test_sure_rules_always_noted_only_on_match() {
@@ -377,13 +378,12 @@ void test_the_judge_decides_found_sentences() {
     CHECK(pm.judge_idle(judge, kCalibrated, 8, [] { return false; }) == 1 && judge.calls == 1);
     const auto p = pm.store().get(1, kKeyA);
     CHECK(p->entries.size() == 2);
-    CHECK(p->entries[1].strength == MemoryStrength::Sure &&
-          p->entries[1].text.find("tabulations") != std::string::npos);
+    CHECK(p->entries[1].strength == MemoryStrength::Sure && p->entries[1].text.contains("tabulations"));
     // Unsure: noted. Only for now or none: nothing. A judge that cannot answer keeps the sentence waiting.
     request(pm, chat("We prefer short commit titles in this repository."), scope(1, kKeyA, "j2"));
     judge.answer = lasting(JudgeClass::Decision, 0.7);
     CHECK(pm.judge_idle(judge, kCalibrated, 8, [] { return false; }) == 1);
-    CHECK(pm.store().get(1, kKeyA)->entries.back().strength == MemoryStrength::Noted);
+    CHECK(pm.store().get(1, kKeyA).value().entries.back().strength == MemoryStrength::Noted);
     request(pm, chat("Keep the demo branch as it is for the moment."), scope(1, kKeyA, "j3"));
     judge.answer = lasting(JudgeClass::OnlyNow, 0.9);
     judge.answer.p[static_cast<size_t>(JudgeClass::None)] = 0.1;

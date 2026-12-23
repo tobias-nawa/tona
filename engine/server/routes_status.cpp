@@ -253,7 +253,7 @@ bool exceeds_json_content_length(const ServerContext& ctx, const httplib::Reques
 // raises to the upload size, before a handler runs. The memory routes take a small JSON body on PUT and PATCH only.
 bool has_unexpected_body(const httplib::Request& req) {
     if (req.method == "POST") return false;
-    if ((req.method == "PUT" || req.method == "PATCH") && req.path.rfind("/tona/v1/memory/", 0) == 0)
+    if ((req.method == "PUT" || req.method == "PATCH") && req.path.starts_with("/tona/v1/memory/"))
         return req.has_header("Transfer-Encoding");
     if (req.has_header("Transfer-Encoding")) return true;
     return req.has_header("Content-Length") && req.get_header_value("Content-Length") != "0";

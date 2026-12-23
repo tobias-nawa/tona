@@ -11,11 +11,11 @@
 #include "core/sys.h"
 #else
 #include <fcntl.h>
-#include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <cerrno>
+#include <csignal>
 #include <cstring>
 #include <thread>
 
@@ -48,7 +48,7 @@ SupervisorHooks base_hooks(std::ostream& err, const std::string& log_file, const
             std::filesystem::remove(restarting_file, ec);
     };
     h.now = [] { return SupClock::now(); };
-    h.log = [&err](const std::string& line) { err << line << std::endl; };
+    h.log = [&err](const std::string& line) { err << line << '\n'; };
     h.log_hint = "log: " + install::short_path(log_file);  // "~/..." survives the shortening of paths in `tona status`
     h.reason = [log_file] { return shorten_error(last_error_of_file(log_file), 0); };
     return h;
@@ -115,12 +115,11 @@ SupervisorHooks posix_hooks(const std::vector<std::string>& argv, PosixChild& c,
         if (c.parent_pipe >= 0) close(c.parent_pipe);
         c.parent_pipe = -1;
         int p[2];
-        if (pipe(p) != 0)
-            return err << "tona: cannot start " << argv[0] << ": " << std::strerror(errno) << std::endl, false;
+        if (pipe(p) != 0) return err << "tona: cannot start " << argv[0] << ": " << std::strerror(errno) << '\n', false;
         fcntl(p[1], F_SETFD, FD_CLOEXEC);  // the server must not hold the write end, or the pipe would never close
         const pid_t pid = fork();
         if (pid < 0) {
-            err << "tona: cannot start " << argv[0] << ": " << std::strerror(errno) << std::endl;
+            err << "tona: cannot start " << argv[0] << ": " << std::strerror(errno) << '\n';
             return close(p[0]), close(p[1]), false;
         }
         if (pid == 0) exec_server(argv, p[0]);
@@ -177,7 +176,7 @@ struct WinChild {
 bool spawn_in_job(const std::vector<std::string>& argv, WinChild& c, std::ostream& err) {
     std::error_code ec;
     if (argv.empty() || !std::filesystem::is_regular_file(argv[0], ec))
-        return err << "tona: cannot start " << (argv.empty() ? std::string("server") : argv[0]) << std::endl, false;
+        return err << "tona: cannot start " << (argv.empty() ? std::string("server") : argv[0]) << '\n', false;
     std::string cmd = install::join_win_cmdline(argv);
     STARTUPINFOA si{};
     si.cb = sizeof si;
@@ -187,9 +186,9 @@ bool spawn_in_job(const std::vector<std::string>& argv, WinChild& c, std::ostrea
     PROCESS_INFORMATION pi{};
     if (!CreateProcessA(argv[0].c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW,
                         nullptr, nullptr, &si, &pi))
-        return err << "tona: cannot start " << argv[0] << ": error " << GetLastError() << std::endl, false;
+        return err << "tona: cannot start " << argv[0] << ": error " << GetLastError() << '\n', false;
     if (!AssignProcessToJobObject(c.job, pi.hProcess)) {
-        err << "tona: cannot assign the server to a job: error " << GetLastError() << std::endl;
+        err << "tona: cannot assign the server to a job: error " << GetLastError() << '\n';
         TerminateProcess(pi.hProcess, 1);
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
@@ -239,7 +238,7 @@ int run_windows(const std::vector<std::string>& argv, const std::string& log_fil
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION lim{};
     lim.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     if (!c.stop || !c.job || !SetInformationJobObject(c.job, JobObjectExtendedLimitInformation, &lim, sizeof lim)) {
-        err << "tona: cannot set up the supervisor of the server: error " << GetLastError() << std::endl;
+        err << "tona: cannot set up the supervisor of the server: error " << GetLastError() << '\n';
         return 1;
     }
     g_stop_event = c.stop;

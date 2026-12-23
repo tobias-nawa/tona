@@ -238,7 +238,7 @@ bool has_similar_word(const std::vector<std::string>& doc, const std::string& t,
     for (const auto& d : doc) {
         const std::string& shorter = d.size() < t.size() ? d : t;
         const std::string& longer = d.size() < t.size() ? t : d;
-        if (code_points(shorter) >= 5 && shorter.size() < longer.size() && longer.find(shorter) != std::string::npos) {
+        if (code_points(shorter) >= 5 && shorter.size() < longer.size() && longer.contains(shorter)) {
             return true;
         }
     }
