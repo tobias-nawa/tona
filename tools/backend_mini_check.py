@@ -9,9 +9,10 @@ the backend and needs no recorded file.
 
 Usage: tools/backend_mini_check.py --backend hip|cuda|metal [--build DIR] [--only coder,inkling]
            [--steps N] [--no-prefill] [--strict]
-DIR holds tona-check of a build with that backend (default work/build/engine). Exit 1 on any failure, 2 when a program
-or a model is missing. Standard library only. A model of the list that a backend does not support yet is reported as
-"not supported" (tona-check exits 2 with the backend's own message) and does not fail the run unless --strict.
+DIR holds tona-check of a build with that backend (default work/build/engine). Exit 1 on any failure, 2 when a
+program or a model is missing or when no model was compared. Standard library only. A model of the list that a
+backend does not support yet is reported as "not supported" (tona-check exits 2 with the backend's own message) and
+does not fail the run unless --strict.
 
 Rule per backend (the same on every model; `TONA_DETERMINISTIC=1` is set):
   top-1 equal in every step                     (tona-check exit code)
@@ -75,7 +76,7 @@ def run_one(exe: str, backend: str, model: str, steps: int, prefill: bool) -> tu
 
 
 def report(model_id: str, a: argparse.Namespace, status: str, text: str) -> int:
-    """Prints the line of one model; 1 when it counts as a failure."""
+    """Prints the line of one model; 1 when it counts as a failure (a model that was not compared is not "ok")."""
     if status == "unsupported":
         print(f"{model_id}: not supported on {a.backend} ({text})")
         return int(a.strict)
@@ -106,13 +107,25 @@ def main() -> int:
     if not ids:
         print(f"--only names no mini model (known: {', '.join(mini_token_check.MODELS)})", file=sys.stderr)
         return 2
-    bad = 0
+    bad = compared = 0
     for model_id in ids:
         model = mini_token_check.build_model(model_id, a.models, reuse=True)
         status, text = run_one(exe, a.backend, model, a.steps, not a.no_prefill)
+        compared += status != "unsupported"
         bad += report(model_id, a, status, text)
-    print(f"backend mini check ({a.backend}):", "FAILED" if bad else "identical")
-    return 1 if bad else 0
+    return conclude(a.backend, bad, compared, len(ids))
+
+
+def conclude(backend: str, bad: int, compared: int, total: int) -> int:
+    """The last line and the exit code: 1 on a failure, 2 when no model was compared (nothing to call identical)."""
+    if bad:
+        print(f"backend mini check ({backend}): FAILED")
+        return 1
+    if not compared:
+        print(f"backend mini check ({backend}): nothing compared, no model of the list runs on this backend")
+        return 2
+    print(f"backend mini check ({backend}): identical on {compared} of {total} models")
+    return 0
 
 
 if __name__ == "__main__":
