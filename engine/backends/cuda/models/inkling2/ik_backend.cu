@@ -141,21 +141,24 @@ public:
             std::make_unique<IkForward>(m, max_ctx_, chunk_, plan_.vram_experts_per_layer, plan_.vram_experts_by_layer,
                                         IkForwardFlags{dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0, true});
         vram_tick_.init(dev_);
-        stages.mark("state");
+        stages.mark("state", ik_state_bytes(h_, chunk_));
         if (use_drafter_ && o.drafter) {
             dr_ = std::make_unique<IkDrafter>(*o.drafter, m, fw_->kv_rows());
             fw_->set_feat_taps(dr_->target_layers());
         }
-        stages.mark("drafter");
+        stages.mark("drafter", dr_ ? kDrafterVram : 0);
         fw_->warm();
-        stages.mark("weights and pass buffers");
+        stages.mark("weights and pass buffers", ik_weight_bytes(m) - ik_expert_weight_bytes(m) +
+                                                    (size_t)plan_.vram_expert_bytes +
+                                                    ik_work_bytes(h_, chunk_, dr_ != nullptr));
         fw_->warm_graphs();
-        stages.mark("graphs");
+        stages.mark("graphs", 0);
         fw_->prepare_snapshots();  // the buffers a request would allocate
         if (dr_) dr_->save(static_cast<cudaStream_t>(fw_->stream_raw()));
-        stages.mark("snapshots");
+        stages.mark("snapshots", ik_state_bytes(h_, chunk_));  // the plan counts the state twice
         if (env::flag("TONA_CUDA_ALLOC_CHECK"))
-            std::fprintf(stderr, "cuda inkling2: load stages: %s\n", stages.text().c_str());
+            std::fprintf(stderr, "cuda inkling2: load stages: %s; the plan saw %zu MiB free and %lld positions\n",
+                         stages.text().c_str(), (size_t)dev_.free_vram >> 20, (long long)planned_ctx);
         fit_kv(planned_ctx);
         fw_->seal();
         logits_.resize((size_t)backend::BMAX * h_.vocab_real);
