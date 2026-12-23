@@ -302,8 +302,8 @@ size_t Runner::stash_bytes() const {
 
 bool Runner::snap_fits(const backend::HostSnap& in) const {
     if (in.pos < 0 || in.pos > max_ctx_ || in.tokens.size() != (size_t)in.pos) return false;
-    if (in.pos == 0) return in.state.empty() && in.kv.empty() && in.pool.empty();
-    return in.state.size() == state_bytes() && in.kv.size() == (size_t)in.pos * kv_row_bytes() && in.pool.empty();
+    if (in.pos == 0) return in.state.empty() && in.kv_size() == 0 && in.pool.empty();
+    return in.state.size() == state_bytes() && in.kv_size() == (size_t)in.pos * kv_row_bytes() && in.pool.empty();
 }
 
 void Runner::stash(backend::HostSnap& out) const {
@@ -386,7 +386,7 @@ void Runner::unstash(const backend::HostSnap& in) {
     }
     if (dspark_) s.dspark_saved.assign(src, src + dspark_->state_bytes());
     const size_t kv_each = (size_t)in.pos * layout_.kv_stride;
-    const uint8_t* ksrc = in.kv.data();
+    const uint8_t* ksrc = in.kv_data();
     for (Buf& b : s.st.global_kv) {
         std::memcpy(b.b.contents, ksrc, kv_each);
         ksrc += kv_each;

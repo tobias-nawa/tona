@@ -216,10 +216,9 @@ public:
     // busy, never a running stream) to RAM and release its slot. True if one was parked.
     bool park_idle_if_requested(const std::vector<int>& busy);
     int idle_parks() const { return idle_parks_.load(); }  // conversations parked this way since the start
-    // Sliced prefill: if yield is set, prefill computes long prompts in slices and calls yield in between so other
-    // conversations keep running; afterwards the same slot is active. A slice takes about slice_budget_ms_ (server/
-    // run_split.h); TONA_PREFILL_SLICE > 0 fixes the tokens per slice. yield(ms): the others decode for ms (0: own
-    // window)
+    // Sliced prefill: with yield set, long prompts are computed in slices (about slice_budget_ms_, server/run_split.h;
+    // TONA_PREFILL_SLICE > 0 fixes the tokens per slice) and yield(ms) runs between them, so other conversations keep
+    // running (0: own window); afterwards the same slot is active
     void set_yield(std::function<void(double)> f) { yield_ = std::move(f); }
     void set_others_wait(std::function<bool()> f) { others_wait_ = std::move(f); }
     // The checkpoint file over many calls (prefill_warm.cpp): one piece per pump, many if `idle`
@@ -302,10 +301,11 @@ private:
         const std::vector<int32_t>& tokens() const { return snap.local.tokens; }
         const std::vector<backend::ImageTag>& images() const { return snap.local.image_tags; }
     };
-    // Where a new prompt continues from: pick -1 scratch, 0 running tokens, 1 checkpoint, 2 stashed conversation
+    // Where a new prompt continues from: pick -1 scratch, 0 running tokens, 1 checkpoint, 2 stash, 3 mapped file
     struct Source {
         int pick = -1;
         size_t stash = 0, len = 0;
+        std::shared_ptr<MappedLoad> mapped;  // pick 3: a file on the SSD, restored from its mapping
     };
     enum class CkKind { fork, tail, hint };
     // Positions for intermediate checkpoints (0: none)
@@ -366,6 +366,7 @@ private:
     void disk_write(const Stashed& s);
     void disk_write(backend::HostSnap snap, std::vector<float> logits);
     bool disk_write_in_pieces(double free, const std::vector<backend::ImageTag>& images);
+    size_t restore_mapped(const Source& src, PrefillInfo& info);
     bool disk_only_write();        // the saved state to the SSD alone, true if queued; see prefill_warm.cpp
     void ckpt_to_disk(size_t at);  // the checkpoint of `at` tokens: its stash entry, else a transient snapshot
     bool disk_read(const OnDisk& d, backend::HostSnap& snap, std::vector<float>& logits) const;

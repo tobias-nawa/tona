@@ -15,6 +15,7 @@
 #include "gguf/tokenizer.h"
 #include "models/chat/chat_format.h"
 #include "models/model_base.h"
+#include "server/cache/checkpoint_put.h"
 #include "server/checkpoint_file.h"
 #include "server/engine.h"
 #include "testing/lilicorr_fixture.h"

@@ -84,10 +84,12 @@ public:
         tokens_ = snap_tokens_ = in.tokens;
         has_saved_ = true;
         unstash_count_++;
+        restored_kv_.assign(in.kv_data(), in.kv_data() + in.kv_size());
     }
+    const std::vector<uint8_t>& restored_kv() const { return restored_kv_; }
     bool snap_fits(const HostSnap& in) const override {
         return in.pos >= 0 && in.pos <= max_ctx_ && in.state.size() == 64 &&
-               in.kv.size() == static_cast<size_t>(in.pos) * row_;
+               in.kv_size() == static_cast<size_t>(in.pos) * row_;
     }
     size_t state_bytes() const override { return 64; }
     size_t dring_bytes() const override { return 0; }
@@ -106,6 +108,7 @@ private:
     tona::backend::Stats stats_;
     bool has_saved_ = false;
     int unstash_count_ = 0;
+    std::vector<uint8_t> restored_kv_;  // what the last unstash got, for the tests of the mapped load
     bool pieces_ = false, fail_rows_ = false;
     mutable int stash_calls_ = 0, row_reads_ = 0;
 };

@@ -130,6 +130,42 @@ void test_job_survives_a_longer_snapshot(const fs::path& base, const Env& e) {
     EXPECT(file_equals_whole(o.je.dir, base / "survive-whole.bin", prompt_of(3000)));
 }
 
+// A file larger than the free RAM is restored from its mapping: the slot gets the same rows as from a whole load, a
+// shortened file is refused before anything is mapped, and nothing stays mapped or half restored
+void test_mapped_load_equals_whole_load(const fs::path& base, const Env& e) {
+    const JobEnv je(base, "mapped");
+    const auto prompt = prompt_of(3000);
+    {
+        RecoveryBackend be(tona::test::lc::VOCAB, 8192);
+        be.enable_pieces();
+        Generator gen(e.model, be, nullptr, e.tok, e.chat);
+        gen.prefill_warm(prompt, [] { return false; });
+        gen.flush_disk();
+        EXPECT(gen.on_disk() == 1);
+    }
+    auto longer = prompt;
+    longer.insert(longer.end(), 50, 12);
+    const auto restore = [&](const char* free_gb, std::vector<uint8_t>& kv) {
+        const EnvVar free_ram("TONA_TEST_FREE_RAM_GB", free_gb);
+        RecoveryBackend be(tona::test::lc::VOCAB, 8192);
+        be.enable_pieces();
+        Generator gen(e.model, be, nullptr, e.tok, e.chat);
+        const PrefillInfo info = gen.prefill(longer);
+        kv = be.restored_kv();
+        return info.reused;
+    };
+    std::vector<uint8_t> whole, mapped;
+    EXPECT(restore("1000", whole) == prompt.size() && whole.size() == prompt.size() * 256);
+    // Room for the copied parts (about 14 KB) above the floor, not for the 768 KB file
+    const std::string tight = std::to_string(tona::backend::transient_floor_gb() + 0.0002);
+    EXPECT(restore(tight.c_str(), mapped) == prompt.size());
+    EXPECT(!mapped.empty() && mapped == whole);
+    for (const auto& f : fs::directory_iterator(je.dir))
+        if (f.path().extension() == ".bin") fs::resize_file(f.path(), fs::file_size(f.path()) - 1);
+    std::vector<uint8_t> none;
+    EXPECT(restore(tight.c_str(), none) == 0 && none.empty());
+}
+
 // The job's own limits: the clock ends it, and a piece that cannot be read ends it with no file
 void test_job_deadline_and_read_failure(const fs::path& base) {
     const fs::path dir = base / "job-limits";
@@ -239,6 +275,7 @@ int main() {
         test_end_by_low_ram(tmp.path(), env);
         test_end_by_destruction(tmp.path(), env);
         test_job_survives_a_longer_snapshot(tmp.path(), env);
+        test_mapped_load_equals_whole_load(tmp.path(), env);
         test_third_request_reuses_the_file(tmp.path(), env);
         test_load_refused_falls_back_to_computing(tmp.path(), env);
         test_load_pays_formula();

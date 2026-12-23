@@ -147,6 +147,36 @@ void Generator::pieces_pump(bool idle) {
     }
 }
 
+// The conversation of a mapped file into the slot: the running one is stashed first, the rows are copied from the
+// mapping by the backend (a piece at a time, read ahead since the mapping, cache given back after), and the mapping
+// ends here so that nothing keeps the file open (Windows cannot replace or delete it meanwhile). A copy that fails
+// leaves the slot empty, never half filled.
+size_t Generator::restore_mapped(const Source& src, PrefillInfo& info) {
+    MappedLoad& m = *src.mapped;
+    const auto ts = std::chrono::steady_clock::now();
+    stash_current();
+    trim_stash();
+    const double bytes = static_cast<double>(m.snap.kv_size());
+    try {
+        slot_rewinds(backend_.slot());
+        backend_.unstash(m.snap);
+    } catch (...) {
+        m = MappedLoad{};
+        slot_rewinds(backend_.slot());
+        backend_.reset();
+        throw;
+    }
+    if (m.drop_cache) m.drop_cache();
+    static std::atomic_flag logged;  // the first one only: the line tells a proof which path restored the slot
+    if (!logged.test_and_set())
+        fprintf(stderr, "Checkpoint of %zu tokens restored from its mapping on the SSD\n", m.snap.tokens.size());
+    snap_logits() = std::move(m.logits);
+    m = MappedLoad{};
+    ckpt_policy_.observe_disk(bytes, ms_since(ts) * 1e-3, true);
+    info.slot = 1, info.swap_ms = ms_since(ts);
+    return backend_.tokens().size();
+}
+
 // The saved state to the SSD without a stash entry. A snapshot that fits the stash rule is copied as before; one that
 // does not (the stash reserve asks for more free RAM than a machine has next to its model) is a transient copy: it
 // needs the peak of the copy plus the transient floor (priority.h), is the only one in existence (the writer thread

@@ -155,7 +155,7 @@ public:
     size_t stash_bytes() const override { return has_saved_ ? snap_tokens_.size() * fw_->kv_row_bytes() : 0; }
     void unstash(const backend::HostSnap& s) override {
         if (!snap_fits(s)) throw std::runtime_error("HIP mistral3: incompatible snapshot");
-        fw_->import_kv(s.kv.data(), s.pos);
+        fw_->import_kv(s.kv_data(), s.pos);
         tokens_ = snap_tokens_ = s.tokens;
         fw_->set_pos(s.pos);
         has_saved_ = true;
@@ -163,7 +163,7 @@ public:
     }
     bool snap_fits(const backend::HostSnap& s) const override {
         return s.pos >= 0 && s.pos <= max_ctx_ && s.tokens.size() == (size_t)s.pos && s.state.empty() &&
-               s.kv.size() == (size_t)s.pos * fw_->kv_row_bytes();
+               s.kv_size() == (size_t)s.pos * fw_->kv_row_bytes();
     }
     size_t kv_row_bytes() const override { return fw_->kv_row_bytes(); }
 

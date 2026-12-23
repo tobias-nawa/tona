@@ -23,6 +23,7 @@
 #include "gguf/tokenizer.h"
 #include "models/chat/chat_format.h"
 #include "models/model_registry.h"
+#include "server/cache/checkpoint_put.h"
 #include "server/checkpoint_file.h"
 #include "server/disk_writer.h"
 #include "server/engine.h"

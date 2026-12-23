@@ -436,7 +436,7 @@ size_t Runner::stash_bytes() const {
 bool Runner::snap_fits(const backend::HostSnap& in) const {
     if (!in.dring.empty() && in.dring.size() != dring_bytes()) return false;
     return in.commit == 0 && in.parity == 0 && backend::snap_pos_ok(in, max_ctx_) &&
-           in.state.size() == layout_.recurrent + 4 && in.kv.size() == (size_t)in.pos * layout_.kv_row() &&
+           in.state.size() == layout_.recurrent + 4 && in.kv_size() == (size_t)in.pos * layout_.kv_row() &&
            in.pool.empty();
 }
 
@@ -447,7 +447,7 @@ void Runner::unstash(const backend::HostSnap& in) {
     const uint8_t* p = in.state.data();
     for (const Buf& b : buffers(s.st.saved)) std::memcpy(b.b.contents, p, b.b.length), p += b.b.length;
     const uint64_t kvb = in.pos * layout_.kv;
-    const uint8_t* k = in.kv.data();
+    const uint8_t* k = in.kv_data();
     for (uint32_t i = 0; i < layout_.n_attn; i++) {
         std::memcpy(s.st.kv_k[i].b.contents, k, kvb), k += kvb;
         std::memcpy(s.st.kv_v[i].b.contents, k, kvb), k += kvb;
