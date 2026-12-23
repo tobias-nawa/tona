@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "core/backend.h"
 #include "models/ref/ref.h"
 
 namespace tona::check {
@@ -26,6 +27,14 @@ struct TraceFile {
         if (fp) std::fclose(fp);
     }
 };
+
+// Width limit of one slot's share of a pass: BMAX when the backend runs each slot in its own pass
+// (PassCosts::serial_multi), else what is left of the one shared pass of BMAX tokens after `used` tokens, keeping one
+// token for each slot still to come
+inline int pass_cap(const tona::backend::Backend& be, size_t used, int slots_after) {
+    const tona::backend::PassCosts* costs = be.pass_costs();
+    return costs && costs->serial_multi ? tona::backend::BMAX : tona::backend::BMAX - (int)used - slots_after;
+}
 
 inline std::vector<float> ref_step(tona::ref::Oracle& ref, int32_t token, TraceFile& out) {
     if (!out.fp) return ref.step(token);

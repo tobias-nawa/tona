@@ -196,7 +196,7 @@ int widths(tona::backend::Backend& be, const Trace& tr, unsigned seed, size_t vo
         for (int s = 0; s < k; s++) {
             const size_t left = tr.seq.size() - lanes[s].p;
             if (left == 0) continue;
-            const int nb = (int)std::min<size_t>(left, 1 + rng() % tona::backend::BMAX);
+            const int nb = (int)std::min<size_t>(left, 1 + rng() % tona::check::pass_cap(be, tok.size(), k - 1 - s));
             slots.push_back(s), n.push_back(nb);
             tok.insert(tok.end(), tr.seq.begin() + lanes[s].p, tr.seq.begin() + lanes[s].p + nb);
         }
