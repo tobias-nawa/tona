@@ -105,7 +105,7 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_PRE_BACK` | integer | 1 | 0 puts prefetched experts at the front of the LRU list. |
 | `TONA_EXPERT_POLICY` | text | `lru` | VRAM cache eviction: `lru` or `classlru` (4 classes by recency and frequency, half-life 128 tokens; `engine/core/experts/class_lru.h`). Megakernel only. |
 | `TONA_SHARE_WAIT` | integer | 1 | 0 computes the shared expert in moe.gate_up instead of during the host wait. |
-| `TONA_EXPERT_PROFILE` | text | unset | File with per-expert use counts; seeds the VRAM cache and pinned set. |
+| `TONA_EXPERT_PROFILE` | text | unset | File with per-expert use counts; seeds the VRAM cache and pinned set, and on HIP Inkling decides which experts stay in VRAM (default: the profile that ships with the model; `none`: index order). |
 | `TONA_EXPERT_PROFILE_OUT` | text | unset | File for the accumulated counts at exit. Metal: arena only (`TONA_METAL_ARENA_GB=auto`); SIGINT/SIGTERM write it and end the server. |
 | `TONA_TIERS` | integer | 1 | With a profile and `TONA_RAM_GB`: pin the most used experts when at least 70% of expert bytes fit; below that nothing is pinned. 0: off ([expert-tiers.md](../architecture/expert-tiers.md)). |
 | `TONA_TIERS_MIN_FRACTION` | number | 0.7 | Smallest share of expert bytes worth pinning in part. |
