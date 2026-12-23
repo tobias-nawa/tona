@@ -4,6 +4,8 @@
 // headers that only pass a pointer need nothing else.
 #pragma once
 
+#include "models/arch.h"
+
 namespace tona::gpu {
 
 // Experts per layer that the kernels, the mailbox and the host buffers of the Coder are sized for.
@@ -17,6 +19,13 @@ constexpr int MEGA_MAX_EXPERTS_WIDE = 512;
 // The size class a model with n experts per layer runs in
 constexpr int expert_cap(unsigned n) {
     return n <= (unsigned)MEGA_MAX_EXPERTS ? MEGA_MAX_EXPERTS : MEGA_MAX_EXPERTS_WIDE;
+}
+
+// Whether the host sizes the mailbox for MEGA_MAX_EXPERTS_WIDE rows. The kernels of Nemotron and Kolibri 1.1 are
+// compiled for the wide rows whatever the expert count, so their mailbox must be wide as well: a Kolibri file with at
+// most 256 experts (a mini model) otherwise gets narrow rows that the wide kernel reads and writes past their end.
+constexpr bool mailbox_wide(ArchId arch, unsigned n_expert) {
+    return n_expert > (unsigned)MEGA_MAX_EXPERTS || arch == ArchId::NemotronHMoe || arch == ArchId::Kolibri1;
 }
 
 template <int MaxE>
