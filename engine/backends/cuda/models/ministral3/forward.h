@@ -51,7 +51,9 @@ public:
 
     static size_t kv_row_bytes(const Mistral3Hparams& h);
     static size_t plan_row_bytes(const Mistral3Hparams& h);
-    bool kv_int8() const { return kv8_ != nullptr; }
+    bool kv_int8() const { return kv8_ != nullptr; }  // the cache is quantized rows (8 or 4 bit)
+    tona::kv8::StateFormat kv_state_format() const { return kv_fmt_; }
+    tona::kv8::RowFormat kv_row_format() const { return tona::kv8::row_format_of(kv_fmt_); }
     static size_t weight_bytes(const Mistral3Model& m);
 
     void run(const int32_t* tokens, int n, int n_logits, float* logits_out);
@@ -93,6 +95,7 @@ private:
     DevBuf kv_scratch_;       // int8 cache only: F16 K and V of one layer for the prefill attention
     uint8_t* kv8_ = nullptr;  // int8 rows of every layer, [layer][max_ctx][row_bytes]; null: F16 in kc_ and vc_
     size_t kv8_layer_bytes_ = 0;
+    tona::kv8::StateFormat kv_fmt_ = tona::kv8::StateFormat::F16;
     DevBuf inv_freq_dev_;
     DevBuf pos_dev_;
     DevBuf x_, xn_, q_, k_, v_, attn_o_, g_, u_, act_, logits_;

@@ -86,9 +86,10 @@ __device__ inline void ik_tc_load_kv8(const IkAttnArgs& a, bool is_v, int64_t kv
         const int r = idx >> 4, c8 = (idx & 15) << 3;
         uint4 out = make_uint4(0u, 0u, 0u, 0u);
         if (r < cnt) {
-            const uint8_t* row = a.kv8 + (kv_base + r) * tona::kv8::row_bytes(a.n_head_kv, a.head_dim);
-            const IkKv8x4 lo = ik_kv8_load4(row, a.n_head_kv, a.head_dim, kvh, is_v, c8);
-            const IkKv8x4 hi = ik_kv8_load4(row, a.n_head_kv, a.head_dim, kvh, is_v, c8 + 4);
+            const tona::kv8::RowShape shape{a.n_head_kv, a.head_dim, a.kv8_fmt};
+            const uint8_t* row = a.kv8 + (kv_base + r) * tona::kv8::row_bytes(a.n_head_kv, a.head_dim, a.kv8_fmt);
+            const IkKv8x4 lo = ik_kv8_load4(row, shape, kvh, is_v, c8);
+            const IkKv8x4 hi = ik_kv8_load4(row, shape, kvh, is_v, c8 + 4);
             const float4 f0 = ik_kv8_float4(lo), f1 = ik_kv8_float4(hi);
             __half2 h[4] = {__floats2half2_rn(f0.x, f0.y), __floats2half2_rn(f0.z, f0.w), __floats2half2_rn(f1.x, f1.y),
                             __floats2half2_rn(f1.z, f1.w)};
