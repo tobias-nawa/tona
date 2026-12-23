@@ -297,6 +297,8 @@ void Engine::prune_cancelled_prefills() {
             continue;
         }
         const int slot = it->session.slot;
+        if (slot >= 0) gen_.backend().use_slot(slot);
+        log_stopped(*it->job, slot >= 0 ? (size_t)std::max<int64_t>(0, gen_.backend().pos()) : 0);
         gen_.abort_prefill(it->session);
         if (slot >= 0) std::erase(prefilling_slots_, slot);
         it->job->error = "cancelled";
