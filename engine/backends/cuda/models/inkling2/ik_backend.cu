@@ -13,6 +13,7 @@
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/host_read.h"
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/inkling2/ik_draft.h"
 #include "backends/cuda/models/inkling2/ik_expert_order.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"
@@ -343,19 +344,26 @@ public:
     const std::vector<int32_t>& snap_tokens() const override { return snap_tokens_; }
     const std::vector<int32_t>& snap_tokens_of(int) const override { return snap_tokens_; }
 
+    // The file goes through a small buffer: head = saved states, planes = global visits, then the DSpark drafter
+    std::vector<KvPlane> kv_planes() const { return ik_kv_planes(*fw_, dr_.get()); }
     void stash(backend::HostSnap& s) const override {
+        stash_head(s);
+        s.kv.resize((size_t)s.pos * kv_row_bytes());
+        kv_planes_read(kv_planes(), (size_t)s.pos, s.kv.data(), static_cast<cudaStream_t>(fw_->stream_raw()));
+    }
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override { return kv_plane_widths(kv_planes()); }
+    void stash_head(backend::HostSnap& s) const override {
         if (!has_saved_) throw std::logic_error("CUDA inkling2_loop: stash without save_state");
         auto st = static_cast<cudaStream_t>(fw_->stream_raw());
         s.pos = (int64_t)snap_tokens_.size();
         s.tokens = snap_tokens_;
         s.state.resize(state_bytes());
-        fw_->export_saved(s.state.data());
-        if (dr_) dr_->export_saved(s.state.data() + fw_->state_bytes(), st);
-        s.kv.resize((size_t)s.pos * kv_row_bytes());
-        fw_->export_kv(s.kv.data(), s.pos);
-        if (dr_ && s.pos > 0) dr_->export_kv(s.kv.data() + (size_t)s.pos * fw_->kv_row_bytes(), s.pos, st);
-        s.dring.clear();
-        s.pool.clear();
+        ik_export_saved(*fw_, dr_.get(), s.state.data(), st);
+        s.kv.clear(), s.dring.clear(), s.pool.clear();
+    }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override {
+        return kv_plane_read(kv_planes().at(plane), row0, rows, scratch, static_cast<cudaStream_t>(fw_->stream_raw()));
     }
     size_t stash_bytes() const override {
         return has_saved_ ? state_bytes() + snap_tokens_.size() * kv_row_bytes() : 0;
@@ -363,14 +371,10 @@ public:
     void unstash(const backend::HostSnap& s) override {
         if (!snap_fits(s)) throw std::runtime_error("CUDA inkling2_loop: incompatible snapshot");
         auto st = static_cast<cudaStream_t>(fw_->stream_raw());
-        fw_->import_saved(s.state.data());
-        fw_->import_kv(s.kv.data(), s.pos);
+        ik_import_saved(*fw_, dr_.get(), s.state.data(), st);
+        kv_planes_write(kv_planes(), (size_t)s.pos, s.kv_data(), st);
         fw_->restore();
-        if (dr_) {
-            dr_->import_saved(s.state.data() + fw_->state_bytes(), st);
-            if (s.pos > 0) dr_->import_kv(s.kv.data() + (size_t)s.pos * fw_->kv_row_bytes(), s.pos, st);
-            dr_->restore(st);
-        }
+        if (dr_) dr_->restore(st);
         tokens_ = snap_tokens_ = s.tokens;
         fw_->set_pos(s.pos);
         has_saved_ = true;
@@ -380,7 +384,7 @@ public:
     }
     bool snap_fits(const backend::HostSnap& s) const override {
         return s.pos >= 0 && s.pos <= max_ctx_ && s.tokens.size() == (size_t)s.pos && s.state.size() == state_bytes() &&
-               s.kv.size() == (size_t)s.pos * kv_row_bytes();
+               s.kv_size() == (size_t)s.pos * kv_row_bytes();
     }
     size_t state_bytes() const override { return fw_->state_bytes() + (dr_ ? dr_->state_bytes() : 0); }
     size_t dring_bytes() const override { return 0; }

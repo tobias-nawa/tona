@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/inkling2/ik_impl.h"
 #include "backends/cuda/models/inkling2/ik_shape_check.h"
 #include "models/inkling/kv_format.h"
@@ -202,38 +203,21 @@ void IkForward::import_saved(const uint8_t* host) {
     cuda_check(cudaMemcpy(p_->saved.raw(), host, state_bytes(), cudaMemcpyHostToDevice), "import state");
 }
 
-void IkForward::export_kv(uint8_t* host, int64_t n_pos) const {
-    const size_t row = (size_t)p_->h.n_head_kv * p_->h.head_dim * sizeof(uint16_t), n = (size_t)n_pos * row;
-    for (IkSlot* s : p_->global_slots()) {
+std::vector<KvPlane> IkForward::kv_planes() const {
+    const std::vector<IkSlot*> slots = p_->global_slots();
+    const std::vector<size_t> w =
+        kv_uniform_widths(slots.size(), p_->kv_int8, slots.empty() ? 0 : kv_row_bytes() / slots.size());
+    std::vector<KvPlane> v;
+    size_t i = 0;
+    for (IkSlot* s : slots) {
         if (p_->kv_int8) {
-            const size_t n8 = (size_t)n_pos * (size_t)kv8::row_bytes((int)p_->h.n_head_kv, (int)p_->h.head_dim,
-                                                                     kv8::row_format_of(p_->kv_fmt));
-            cuda_check(cudaMemcpy(host, s->kv8.raw(), n8, cudaMemcpyDeviceToHost), "export kv");
-            host += n8;
+            v.push_back({s->kv8.as<uint8_t>(), nullptr, w[i++], SIZE_MAX});
             continue;
         }
-        for (const DevBuf* b : {&s->kc, &s->vc}) {
-            cuda_check(cudaMemcpy(host, b->raw(), n, cudaMemcpyDeviceToHost), "export kv");
-            host += n;
-        }
+        v.push_back({s->kc.as<uint8_t>(), nullptr, w[i++], SIZE_MAX});
+        v.push_back({s->vc.as<uint8_t>(), nullptr, w[i++], SIZE_MAX});
     }
-}
-
-void IkForward::import_kv(const uint8_t* host, int64_t n_pos) {
-    const size_t row = (size_t)p_->h.n_head_kv * p_->h.head_dim * sizeof(uint16_t), n = (size_t)n_pos * row;
-    for (IkSlot* s : p_->global_slots()) {
-        if (p_->kv_int8) {
-            const size_t n8 = (size_t)n_pos * (size_t)kv8::row_bytes((int)p_->h.n_head_kv, (int)p_->h.head_dim,
-                                                                     kv8::row_format_of(p_->kv_fmt));
-            cuda_check(cudaMemcpy(s->kv8.raw(), host, n8, cudaMemcpyHostToDevice), "import kv");
-            host += n8;
-            continue;
-        }
-        for (const DevBuf* b : {&s->kc, &s->vc}) {
-            cuda_check(cudaMemcpy(b->raw(), host, n, cudaMemcpyHostToDevice), "import kv");
-            host += n;
-        }
-    }
+    return v;
 }
 
 void IkForward::mark_hist() {
