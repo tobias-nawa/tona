@@ -60,7 +60,6 @@ struct ContextSettings {
     // when a later one is cancelled (about 1 s of prefill and 2 s of output on the recorded Inkling runs: the
     // transcript limit over 8). TONA_LOOKBACK_CHUNK_TOKENS sets it; 0 summarizes the whole section in one request.
     size_t chunk_tokens = 1500;
-    size_t ledger_cap_chars = 12000;
 
     bool enabled() const { return mode != LookbackMode::Off; }
     // Reads TONA_LOOKBACK (default auto; inactive under TONA_DETERMINISTIC=1 when unset), _AT, _HEAD, _TAIL,

@@ -14,10 +14,9 @@ namespace {
 
 constexpr size_t kMinVerbatimChars = 8;
 constexpr size_t kMaxAnchorsChecked = 3;
-constexpr size_t kBudgetFloor = 200;
-constexpr size_t kBudgetCeiling = 3000;
-// One token of guard text per 25 tokens of effective context (4%)
-constexpr size_t kBudgetDivisor = 25;
+// Ledger share of the effective window: 20% summary budget * 55% for the head ledger (compact_head.cpp) + 4%
+constexpr size_t kLedgerShareNum = 3;
+constexpr size_t kLedgerShareDen = 20;
 
 // The server marks image positions with this byte. Ledger text may carry a literal one; in the guard block it would
 // pick an image of the request, so the block never holds it.
@@ -65,8 +64,11 @@ constexpr const char* kHeader =
 
 }  // namespace
 
-size_t guard_budget_tokens(size_t effective_ctx) {
-    return std::clamp(effective_ctx / kBudgetDivisor, kBudgetFloor, kBudgetCeiling);
+size_t ledger_budget_tokens(size_t effective_ctx) { return effective_ctx * kLedgerShareNum / kLedgerShareDen; }
+
+size_t guard_budget_tokens(size_t effective_ctx, size_t head_ledger_tokens) {
+    const size_t whole = ledger_budget_tokens(effective_ctx);
+    return whole > head_ledger_tokens ? whole - head_ledger_tokens : 0;
 }
 
 std::string normalize_for_match(std::string_view text) {

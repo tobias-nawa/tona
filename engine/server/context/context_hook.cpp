@@ -10,6 +10,7 @@
 #include "base/lookback_paths.h"
 #include "base/sha256.h"
 #include "context/ledger.h"
+#include "context/ledger_guard.h"
 #include "context/persist.h"
 #include "context/summary.h"
 #include "server/api_internal.h"
@@ -401,12 +402,14 @@ bool ContextHook::summarize_one() {
     const auto work = store_.next_work();
     if (!work) return false;
 
+    const auto count = counter_of(slot);
+    const context::LedgerLimit limit{context::ledger_budget_tokens(set_.params.n_ctx), &count};
     context::SectionSummary sm;
     if (work->tokens < set_.min_model_tokens) {
         sm.text = context::digest(work->msgs);
         sm.scope = context::scope_of("", work->msgs);
         digests_++;
-        return store_.store_summary(work->session, work->key, std::move(sm), "", set_.ledger_cap_chars);
+        return store_.store_summary(work->session, work->key, std::move(sm), "", limit);
     }
 
     // A coding agent that is in the middle of its tool loop (the activity tracker keeps it active for 30 s after a tool
@@ -468,7 +471,9 @@ bool ContextHook::finish_summary(ModelSlot& slot, const context::SummaryWork& wo
     sm.text = joined.empty() ? context::digest(work.msgs) : joined + "\n" + context::artifact_trail(work.msgs);
     if (!sm.model) digests_++;
     sections_summarized_++;
-    return store_.store_summary_parts(work.session, work.key, std::move(sm), outs, set_.ledger_cap_chars);
+    const auto count = counter_of(slot);
+    const context::LedgerLimit limit{context::ledger_budget_tokens(set_.params.n_ctx), &count};
+    return store_.store_summary_parts(work.session, work.key, std::move(sm), outs, limit);
 }
 
 }  // namespace tona::server

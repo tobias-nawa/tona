@@ -69,12 +69,19 @@ struct SectionSummary {
     std::vector<std::string> search_words = {};
 };
 
+// What the session ledger may hold after a summary is stored: tokens, counted with `count` (0 tokens: no limit)
+struct LedgerLimit {
+    size_t tokens = 0;
+    const TokenCounter* count = nullptr;
+};
+
 struct Frozen {
     size_t cut = 0;
     uint64_t prefix = 0;
     std::vector<Message> head;
     std::vector<uint64_t> keys;
     size_t head_tokens = 0;
+    size_t ledger_tokens = 0;  // of head_tokens, the active ledger text (the guard budget is what this leaves)
     size_t built_n_ctx = 0;
     bool valid() const { return cut > 0; }
 };
@@ -179,10 +186,10 @@ public:
 
     // Stores a section summary and applies the model's structured JSON diff to the session ledger.
     bool store_summary(uint64_t id, uint64_t key, SectionSummary sm, const std::string& raw_diff,
-                       size_t ledger_cap = 8000);
+                       LedgerLimit limit = {});
     // The same for a section that was summarized in chunks: every chunk's diff is applied, in order.
     bool store_summary_parts(uint64_t id, uint64_t key, SectionSummary sm, const std::vector<std::string>& raw_diffs,
-                             size_t ledger_cap = 8000);
+                             LedgerLimit limit = {});
 
     // Finished chunks of a section summary (the model's raw output per chunk, in order), kept in RAM only until the
     // section is complete, so that several short pauses add up. Counted only for the same number of chunks.
@@ -260,7 +267,7 @@ private:
                 const TokenCounter& count);
     std::optional<SummaryWork> archived_work(const Session& s) const;
     bool store_archived_summary(Session& s, uint64_t key, SectionSummary& sm, const std::vector<std::string>& raw_diffs,
-                                size_t ledger_cap);
+                                LedgerLimit limit);
     void archive_dropped(Session& s, size_t keep);
     static void scrub_archive(Session& s, const std::string& needle);
     static void scrub_partials(Session& s, const std::string& needle);

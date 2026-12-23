@@ -268,6 +268,10 @@ void apply_diffs(Ledger& ledger, const std::vector<std::string>& raw_diffs, cons
     }
 }
 
+void enforce_limit(Ledger& ledger, const LedgerLimit& limit) {
+    if (limit.tokens > 0 && limit.count) ledger.enforce_budget(ledger.byte_cap_for(limit.tokens, *limit.count));
+}
+
 }  // namespace
 
 // Sections that left the live history keep their messages in the archive; the model still summarizes them (in idle
@@ -293,7 +297,7 @@ std::optional<SummaryWork> SessionStore::archived_work(const Session& s) const {
 
 // Stores the summary of an archived section: applies its ledger diff and keeps the text with the archive entry
 bool SessionStore::store_archived_summary(Session& s, uint64_t key, SectionSummary& sm,
-                                          const std::vector<std::string>& raw_diffs, size_t ledger_cap) {
+                                          const std::vector<std::string>& raw_diffs, LedgerLimit limit) {
     if (!s.archive) return false;
     const auto at =
         std::find_if(s.archive->begin(), s.archive->end(), [&](const ArchiveEntry& e) { return e.key == key; });
@@ -302,7 +306,7 @@ bool SessionStore::store_archived_summary(Session& s, uint64_t key, SectionSumma
     for (const auto& m : at->msgs) section_text += transcript(m, 1500);
     const int section_id = kArchivedSectionBase + static_cast<int>(at - s.archive->begin());
     apply_diffs(s.ledger, raw_diffs, {section_id, sm.scope, section_text}, sm);
-    if (ledger_cap > 0) s.ledger.enforce_budget(ledger_cap);
+    enforce_limit(s.ledger, limit);
     auto copy = std::make_shared<std::vector<ArchiveEntry>>(*s.archive);
     const size_t idx = static_cast<size_t>(at - s.archive->begin());
     (*copy)[idx].summary = sm.text;
@@ -312,12 +316,12 @@ bool SessionStore::store_archived_summary(Session& s, uint64_t key, SectionSumma
 }
 
 bool SessionStore::store_summary(uint64_t id, uint64_t key, SectionSummary sm, const std::string& raw_diff,
-                                 size_t ledger_cap) {
-    return store_summary_parts(id, key, std::move(sm), {raw_diff}, ledger_cap);
+                                 LedgerLimit limit) {
+    return store_summary_parts(id, key, std::move(sm), {raw_diff}, limit);
 }
 
 bool SessionStore::store_summary_parts(uint64_t id, uint64_t key, SectionSummary sm,
-                                       const std::vector<std::string>& raw_diffs, size_t ledger_cap) {
+                                       const std::vector<std::string>& raw_diffs, LedgerLimit limit) {
     std::lock_guard lk(mu_);
     const auto sit = by_id_.find(id);
     if (sit == by_id_.end()) return false;
@@ -330,8 +334,8 @@ bool SessionStore::store_summary_parts(uint64_t id, uint64_t key, SectionSummary
         std::string section_text;
         for (size_t i = at->first; i < at->last && i < s.msgs.size(); i++) section_text += transcript(s.msgs[i], 1500);
         apply_diffs(s.ledger, raw_diffs, {section_id, scope, section_text}, sm);
-        if (ledger_cap > 0) s.ledger.enforce_budget(ledger_cap);
-    } else if (!store_archived_summary(s, key, sm, raw_diffs, ledger_cap)) {
+        enforce_limit(s.ledger, limit);
+    } else if (!store_archived_summary(s, key, sm, raw_diffs, limit)) {
         return false;
     }
     if (sm.model) {

@@ -21,9 +21,13 @@ struct GuardResult {
     size_t added = 0;    // missing items that fit the budget
 };
 
-// Token budget for the guard block: continuous share of the effective context, clamped (a window of 4K gets 200
-// tokens, 128K and more get 3K).
-size_t guard_budget_tokens(size_t effective_ctx);
+// One budget for all ledger text of a prompt, the head ledger and the guard block together: a share of the effective
+// window (3/20 = the 0.20 summary share times 0.55 for the head ledger, plus 1/25 for what the head leaves out).
+// There is no floor and no ceiling: the ledger itself is as large as its active items need, and this is its bound.
+size_t ledger_budget_tokens(size_t effective_ctx);
+
+// Budget of the guard block: what the head ledger (`head_ledger_tokens`, 0 without one) leaves of the ledger budget.
+size_t guard_budget_tokens(size_t effective_ctx, size_t head_ledger_tokens = 0);
 
 // Lowercased copy with whitespace runs collapsed, for verbatim matching across line breaks and indentation
 std::string normalize_for_match(std::string_view text);

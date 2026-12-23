@@ -15,6 +15,7 @@
 #include "context/compactor.h"
 #include "context/last_resort.h"
 #include "context/ledger.h"
+#include "context/ledger_guard.h"
 #include "context/session.h"
 #include "shape_session.h"
 
@@ -231,6 +232,44 @@ void test_ledger_cap_in_tokens() {
     }
 }
 
+// One ledger budget for the head and the guard block, a share of the window without floor or ceiling; replaced and
+// resolved items never take room from active ones when the budget binds.
+void test_one_ledger_budget() {
+    CHECK(ledger_budget_tokens(8192) == 1228 && ledger_budget_tokens(32768) == 4915);
+    CHECK(ledger_budget_tokens(131072) == 19660 && ledger_budget_tokens(262144) == 39321);
+    CHECK(guard_budget_tokens(32768) == ledger_budget_tokens(32768));
+    CHECK(guard_budget_tokens(32768, 1000) == ledger_budget_tokens(32768) - 1000);
+    CHECK(guard_budget_tokens(8192, 5000) == 0);  // the head took all of it
+
+    Ledger l;
+    const TokenCounter count = [](const std::string& t) { return (t.size() + 3) / 4; };
+    std::vector<std::string> active_ids;
+    for (int i = 0; i < 12; i++) {
+        const std::string text = "Rule number " + std::to_string(i) + " keep module" + std::to_string(i * 131) + "_x";
+        const std::string id = l.add_or_update({LedgerKind::Rule, "", text, {}, "", i + 1, false});
+        if (i % 2 == 0) {
+            active_ids.push_back(id);
+        } else {
+            CHECK(l.resolve_by_id(id, "done", 20));
+        }
+    }
+    const std::string old = l.render();
+    const size_t cap = l.byte_cap_for(count(old) / 2, count);
+    CHECK(cap > 0);
+    const std::string tight = l.render(cap);
+    for (const auto& item : l.items()) {
+        if (item.status != LedgerStatus::Active) CHECK(!tight.contains(item.text));
+    }
+    CHECK(count(tight) <= count(old) / 2);
+    // The same budget bounds the guard block: it holds missing active items only, in rank order
+    const GuardResult g = guard_missing(l, "nothing of the ledger is in this prompt", count(old) * 4 / 5, count);
+    std::printf("guard budget %zu: added %zu of %zu missing\n", count(old) * 4 / 5, g.added, g.missing);
+    CHECK(g.added > 0 && g.added < g.missing);
+    for (const auto& item : l.items()) {
+        if (item.status != LedgerStatus::Active) CHECK(!g.block.contains(item.text));
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -238,6 +277,7 @@ int main() {
         test_all_windows();
         test_density_of_the_text();
         test_ledger_cap_in_tokens();
+        test_one_ledger_budget();
         std::puts("test_lookback_ladder: all checks passed");
         return 0;
     } catch (const std::exception& e) {
