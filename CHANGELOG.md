@@ -101,6 +101,9 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 
 ### Changed
 
+- `TONA_MINERU_THREADS` is now `TONA_READER_THREADS`: a setting names its task, not a model. The old name is not read
+  any more.
+
 - Macs: Qwen4 reads a 68K prompt faster. First token of a 68K prompt: 328 to 343 s before, 204 to 244 s now
   (`research/measurements/2026-12-22-mac-qwen4-64k-prefill-stall.md`).
 - Windows runs speech recognition on the CPU's vector units (AVX2) instead of plain code: 5.5 s of speech take 2.6 s
