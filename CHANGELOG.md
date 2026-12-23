@@ -114,8 +114,12 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 - The Coder on AMD cards predicts code better: the small step that was cut to 8 bit now runs in two 8-bit parts. On
   3,300 code tokens the loss against 16-bit weights falls from 0.0071 nat to 0.0002 nat (interval -0.0052 to +0.0054)
   for about 1% more time per step. Qwen4 keeps one part, where the second gave nothing.
-- On NVIDIA cards a prompt is read faster when part of Inkling 2 Mini sits in the computer's memory. DECIDE AT THE FREEZE
-  (numbers after the quiet block).
+- With part of Inkling 2 Mini in the computer's memory, NVIDIA cards answer about 30% faster: on a 16 GB card with
+  4 GB held by other programs, decode with the drafter goes from 34 to 45 tokens per second (+31.6%, interval +28.0% to
+  +35.2%, 8 prompts). DECIDE AT THE FREEZE (the proof at a fixed width is still open).
+- The setup counts the extra memory of the cache indexes and the drafter cache, so it offers a context that fits when
+  you want four agents: NVIDIA 12 GB with the Coder 4 x 146,703 positions, NVIDIA 8 GB with Qwen4 2 x 134,875, AMD 8 GB
+  with Qwen4 3 x 137,845 (each showed 4 x 262,144 before), AMD with 32 GB RAM and Ornith 4 x 81,920 (was 4 x 74,752).
 - On NVIDIA cards a 16 GB card with an 8-bit cache and the drafter holds a longer context for Inkling 2 Mini: 138,625
   positions measured on an idle card.
 - The setup shows the context the engine will really give, not an estimate of its own. On a Mac with 16 GB it offers
