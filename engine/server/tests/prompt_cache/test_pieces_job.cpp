@@ -3,8 +3,11 @@
 // Issue #1644: the checkpoint file written over many calls (Generator::pieces_pump, cache/pieces_job.h) goes on between
 // passes, has the bytes of the whole snapshot, and ends with no file when anything changes under it.
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
 #include <memory>
 #include <stdexcept>
+#include <thread>
 
 #include "models/model_registry.h"
 #include "server/tests/prompt_cache/pieces_fixture.h"
@@ -170,24 +173,81 @@ void test_job_survives_a_longer_snapshot(const fs::path& base, const Env& e) {
     EXPECT(file_equals_whole(o.je.dir, base / "survive-whole.bin", prompt_of(3000)));
 }
 
-// The job's own limits: the clock ends it, and a piece that cannot be read ends it with no file
-void test_job_deadline_and_read_failure(const fs::path& base) {
+// A file larger than the free RAM is restored from its mapping: the slot gets the same rows as from a whole load, a
+// shortened file is refused before anything is mapped, and nothing stays mapped or half restored
+void test_mapped_load_equals_whole_load(const fs::path& base, const Env& e) {
+    const JobEnv je(base, "mapped");
+    const auto prompt = prompt_of(3000);
+    {
+        RecoveryBackend be(tona::test::lc::VOCAB, 8192);
+        be.enable_pieces();
+        Generator gen(e.model, be, nullptr, e.tok, e.chat);
+        gen.prefill_warm(prompt, [] { return false; });
+        gen.flush_disk();
+        EXPECT(gen.on_disk() == 1);
+    }
+    auto longer = prompt;
+    longer.insert(longer.end(), 50, 12);
+    const auto restore = [&](const char* free_gb, std::vector<uint8_t>& kv) {
+        const EnvVar free_ram("TONA_TEST_FREE_RAM_GB", free_gb);
+        RecoveryBackend be(tona::test::lc::VOCAB, 8192);
+        be.enable_pieces();
+        Generator gen(e.model, be, nullptr, e.tok, e.chat);
+        const PrefillInfo info = gen.prefill(longer);
+        kv = be.restored_kv();
+        return info.reused;
+    };
+    std::vector<uint8_t> whole, mapped;
+    EXPECT(restore("1000", whole) == prompt.size() && whole.size() == prompt.size() * 256);
+    // Room for the copied parts (about 14 KB) above the floor, not for the 768 KB file
+    const std::string tight = std::to_string(tona::backend::transient_floor_gb() + 0.0002);
+    EXPECT(restore(tight.c_str(), mapped) == prompt.size());
+    EXPECT(!mapped.empty() && mapped == whole);
+    for (const auto& f : fs::directory_iterator(je.dir))
+        if (f.path().extension() == ".bin") fs::resize_file(f.path(), fs::file_size(f.path()) - 1);
+    std::vector<uint8_t> none;
+    EXPECT(restore(tight.c_str(), none) == 0 && none.empty());
+}
+
+// Big snapshot buffers come straight from the system: writable to the last byte, zero before the first write (nothing
+// of an older chat), back to the system on destruction, and a small one is a plain block
+void test_big_buffers_are_fresh_pages() {
+    const size_t before = tona::backend::fresh_bytes_touched();
+    tona::backend::Bytes big(3 * tona::backend::fresh_block_bytes() + 17);
+    EXPECT(tona::backend::fresh_bytes_touched() == before + big.size());  // fresh: touched once, in full
+    bool zero = true;
+    for (size_t i = 0; i < big.size(); i += 4096) zero = zero && big[i] == 0;
+    EXPECT(zero && big.back() == 0);
+    for (size_t i = 0; i < big.size(); i += 4096) big[i] = static_cast<uint8_t>(i >> 12);
+    big.back() = 7;
+    tona::backend::Bytes other;
+    other.swap(big);
+    EXPECT(big.empty() && other.back() == 7 && other[4096] == 1);
+    const size_t after = tona::backend::fresh_bytes_touched();
+    tona::backend::Bytes small(100);
+    EXPECT(small.size() == 100 && tona::backend::fresh_bytes_touched() == after);  // not fresh: no touch
+}
+
+// The job's own limits: busy time over the budget ends it with its reason, pauses between pieces never do, and a piece
+// that cannot be read ends it with no file
+void test_job_limits_and_read_failure(const fs::path& base) {
     const fs::path dir = base / "job-limits";
     fs::create_directories(dir);
     const auto h = make_snap();
     DiskCacheWriter writer;
     writer.start(dir.string(), 7, 1.0, {});
     int reads = 0;
-    const auto spec = [&](double deadline_s, bool fail) {
-        PiecesJob::Spec s{writer, 7, {}, tona::backend::HostSnap{}, pieces_of(h, 64, &reads), 0, deadline_s};
+    const auto spec = [&](double budget_s, bool fail) {
+        PiecesJob::Spec s{writer, 7, {}, tona::backend::HostSnap{}, pieces_of(h, 64, &reads), 0};
         s.head = h, s.head.kv.clear();
+        s.kv.budget_s = budget_s;
         if (fail)
             s.kv.rows = [](size_t, size_t, size_t, uint8_t*) -> const uint8_t* { throw std::runtime_error("read"); };
         return s;
     };
-    {
-        auto j = PiecesJob::open(spec(0.0, false));
-        EXPECT(j && j->expired() && j->step() == PiecesJob::Step::Dropped);
+    {  // a disk that is too slow: the budget is below any busy time
+        auto j = PiecesJob::open(spec(1e-12, false));
+        EXPECT(j && j->step() == PiecesJob::Step::Dropped && !j->why().empty());
         j.reset();
         EXPECT(count_ext(dir, ".bin") == 0 && count_ext(dir, ".tmp") == 0 && writer.count() == 0);
     }
@@ -196,9 +256,11 @@ void test_job_deadline_and_read_failure(const fs::path& base) {
         EXPECT(j && j->step() == PiecesJob::Step::Dropped);
         EXPECT(count_ext(dir, ".bin") == 0 && count_ext(dir, ".tmp") == 0 && writer.count() == 0);
     }
+    // slow pauses between the pieces, a fast disk: the file is written
     auto j = PiecesJob::open(spec(60.0, false));
     int steps = 0;
-    while (j && j->step() == PiecesJob::Step::More) ++steps;
+    while (j && j->step() == PiecesJob::Step::More)
+        if (++steps <= 5) std::this_thread::sleep_for(std::chrono::milliseconds(50));
     EXPECT(steps > 1 && count_ext(dir, ".bin") == 1 && count_ext(dir, ".tmp") == 0 && writer.count() == 1);
 }
 
@@ -267,6 +329,7 @@ int main() {
     tona::test::set_env("TONA_TEST_STASH_RESERVE_GB", "100");
     return tona::test::run("test_pieces_job", [] {
         const tona::test::TempDir tmp("pieces-job");
+        const EnvVar plenty_of_ram("TONA_TEST_FREE_RAM_GB", kPlentyOfRamGb);
         const std::string model_path = tona::test::lc::write_tiny_bolt(tmp, "tiny.gguf");
         const auto model = tona::load_model(model_path);
         const tona::Tokenizer tok(model->gguf());
@@ -281,9 +344,11 @@ int main() {
         test_end_by_low_ram(tmp.path(), env);
         test_end_by_destruction(tmp.path(), env);
         test_job_survives_a_longer_snapshot(tmp.path(), env);
+        test_mapped_load_equals_whole_load(tmp.path(), env);
+        test_big_buffers_are_fresh_pages();
         test_third_request_reuses_the_file(tmp.path(), env);
         test_load_refused_falls_back_to_computing(tmp.path(), env);
         test_load_pays_formula();
-        test_job_deadline_and_read_failure(tmp.path());
+        test_job_limits_and_read_failure(tmp.path());
     });
 }

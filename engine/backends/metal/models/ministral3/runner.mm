@@ -287,7 +287,7 @@ size_t Runner::stash_bytes() const {
 
 bool Runner::snap_fits(const backend::HostSnap& in) const {
     return in.commit == 0 && in.parity == 0 && backend::snap_pos_ok(in, max_ctx_) && in.state.empty() &&
-           in.kv.size() == (size_t)in.pos * layout_.kv_row() && in.pool.empty();
+           in.kv_size() == (size_t)in.pos * layout_.kv_row() && in.pool.empty();
 }
 
 void Runner::unstash(const backend::HostSnap& in) {
@@ -295,7 +295,7 @@ void Runner::unstash(const backend::HostSnap& in) {
     if (!snap_fits(in)) throw std::runtime_error("Metal backend: stash of another layout");
     Slot& s = cur();
     const size_t kvb = (size_t)in.pos * layout_.kv_stride;
-    const uint8_t* p = in.kv.data();
+    const uint8_t* p = in.kv_data();
     for (uint32_t l = 0; l < layout_.n_layer; l++) {
         if (layout_.int8) {
             std::memcpy(s.st.kv_k[l].b.contents, p, 2 * kvb), p += 2 * kvb;

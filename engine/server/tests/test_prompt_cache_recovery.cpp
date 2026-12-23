@@ -405,6 +405,7 @@ void test_idle_job_leaves_no_stash(const tona::ModelBase& model, const tona::Tok
 int main() {
     return tona::test::run("test_prompt_cache_recovery", [] {
         const tona::test::TempDir tmp("prompt-cache-recovery");
+        tona::test::set_env("TONA_TEST_FREE_RAM_GB", "1000");  // fixed: a busy machine must not change the cases
         const std::string model_path = tona::test::lc::write_tiny_bolt(tmp, "tiny.gguf");
         const auto model = tona::load_model(model_path);
         const tona::Tokenizer tok(model->gguf());

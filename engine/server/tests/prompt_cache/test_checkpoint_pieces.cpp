@@ -7,6 +7,7 @@
 #endif
 
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
@@ -23,6 +24,7 @@
 #include "gguf/tokenizer.h"
 #include "models/chat/chat_format.h"
 #include "models/model_registry.h"
+#include "server/cache/checkpoint_put.h"
 #include "server/checkpoint_file.h"
 #include "server/disk_writer.h"
 #include "server/engine.h"
@@ -63,6 +65,19 @@ void test_piece_size_formula() {
     EXPECT(tona::server::next_piece_bytes(1e15, l) == l.max_bytes);                           // room is the ceiling
     EXPECT(tona::server::next_piece_bytes(1.0, l) == l.min_bytes);                            // never below one row
     EXPECT(tona::server::next_piece_bytes(0.0, l) == l.min_bytes);                            // not measured yet
+    {  // a fixed cost of 20 ms per piece above the 12.5 ms pause: the pieces must grow, not stay at one row
+        tona::server::PieceCost cost;
+        EXPECT(!cost.known());
+        const auto t = [](double bytes) { return 0.02 + bytes / 1e9; };
+        cost.add(100000, t(1e5));
+        EXPECT(!cost.known());  // one size: the two parts cannot be told apart yet
+        EXPECT(tona::server::next_piece_bytes(cost, 100000, l) == 200000);  // doubles
+        cost.add(200000, t(2e5));
+        cost.add(400000, t(4e5));
+        EXPECT(cost.known() && std::abs(cost.fixed_s() - 0.02) < 1e-6 && std::abs(cost.per_byte_s() - 1e-9) < 1e-12);
+        const double want = 0.02 / 1e-9;  // pause = twice the fixed cost: 20 ms of transfer
+        EXPECT(std::abs(static_cast<double>(tona::server::next_piece_bytes(cost, 400000, l)) - want) < want * 1e-3);
+    }
 }
 
 // The file is the same for every pause: the piece sizes only change how it is read
@@ -250,6 +265,7 @@ int main() {
     tona::test::set_env("TONA_TEST_STASH_RESERVE_GB", "100");
     return tona::test::run("test_checkpoint_pieces", [] {
         const tona::test::TempDir tmp("checkpoint-pieces");
+        const EnvVar plenty_of_ram("TONA_TEST_FREE_RAM_GB", kPlentyOfRamGb);
         const std::string model_path = tona::test::lc::write_tiny_bolt(tmp, "tiny.gguf");
         const auto model = tona::load_model(model_path);
         const tona::Tokenizer tok(model->gguf());

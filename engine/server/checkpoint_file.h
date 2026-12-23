@@ -91,20 +91,6 @@ std::string segment_path(const std::string& dir, uint64_t fingerprint, const Seg
 bool write_checkpoint(const std::string& path, uint64_t fingerprint, const std::vector<float>& logits,
                       const backend::HostSnap& snap);
 
-// The two ends of a checkpoint file around its KV rows: header, tokens, logits and state; then pool, drafter ring and
-// image tags. write_checkpoint_pieces is head, planes, tail; a job over several calls (cache/pieces_job.h) is the same
-// with the planes in steps. `n_kv` is the sum of the plane bytes.
-void put_checkpoint_head(NewFile& out, uint64_t fingerprint, const std::vector<float>& logits,
-                         const backend::HostSnap& head, size_t n_kv);
-bool put_checkpoint_tail(NewFile& out, const backend::HostSnap& head);
-
-// The checkpoint of `head` (everything but head.kv) with its KV read in pieces: the bytes of write_checkpoint, in the
-// same order. false if the write or a read failed or `cancel` returned true between two pieces; the caller removes the
-// file then.
-bool write_checkpoint_pieces(const std::string& path, uint64_t fingerprint, const std::vector<float>& logits,
-                             const backend::HostSnap& head, const KvPieces& kv,
-                             const std::function<bool()>& cancel = {});
-
 // Writes a shared prefix segment (.seg) with mode 0600 (same symlink-safe NewFile path as write_checkpoint).
 bool write_segment_file(const std::string& path, uint64_t fingerprint, const KvSegment& seg,
                         const backend::SnapLayout& layout);
@@ -147,5 +133,17 @@ struct CheckpointExpect {
 // Reads a v4 or v5 checkpoint into logits and a complete HostSnap (reconstructing from .seg files for v5).
 bool read_checkpoint(const std::string& path, const CheckpointExpect& want, std::vector<float>& logits,
                      backend::HostSnap& snap);
+
+// A checkpoint of the whole-file kind whose KV rows stay in the mapped file: the snapshot's KV is a view (HostSnap::
+// kv_view, kept alive by kv_owner), everything else is copied. Null if the file is not of this kind (shared segments),
+// is foreign or damaged (same checks as read_checkpoint, and the exact size before anything is mapped), or the copied
+// parts need more than `max_owned_bytes`.
+struct MappedLoad {
+    backend::HostSnap snap;
+    std::vector<float> logits;
+    std::function<void()> drop_cache;  // gives the page cache of the KV rows back, after the restore
+};
+std::shared_ptr<MappedLoad> read_checkpoint_mapped(const std::string& path, const CheckpointExpect& want,
+                                                   uint64_t max_owned_bytes);
 
 }  // namespace tona::server
