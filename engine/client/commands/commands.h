@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <iosfwd>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -61,8 +62,17 @@ struct Io {
 // args without the program name ("status", "--json", ...). Returns an ExitCode.
 int run_command(const std::vector<std::string>& args, const Env& env, Services& svc, Io& io);
 
-// True for the words that run_command knows ("status", "models", "use", "config", "doctor", "help")
+// The words that run_command knows ("status", "models", "use", "config", "doctor", "help", ...)
+std::span<const char* const> command_words();
 bool is_command(const std::string& word);
+
+// The words of the lifecycle commands (start, stop, restart, autostart, update, uninstall)
+std::span<const char* const> lifecycle_words();
+bool is_lifecycle(const std::string& word);
+
+// Every word the program dispatches on: commands, lifecycle commands, agents, app, backup, setup. Each needs a row in
+// help.cpp, or `tona WORD` answers "unknown command" (tests/test_client_help.cpp walks this list).
+std::vector<std::string> dispatch_words();
 
 // The real services of this machine
 Services system_services(const Env& env, Control& control);

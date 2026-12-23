@@ -165,10 +165,6 @@ int run_lifecycle(const std::string& word, const std::vector<std::string>& args,
     return rc;
 }
 
-bool is_lifecycle(const std::string& word) {
-    return is_service_command(word) || word == "autostart" || word == "update" || word == "uninstall";
-}
-
 int run_default(const std::vector<std::string>& args, const Env& env) {
     if (not_installed(env))
         return has_terminal() ? tona::install::run_setup({})

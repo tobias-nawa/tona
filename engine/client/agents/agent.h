@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -67,6 +68,7 @@ std::string junie_command(const AgentContext& c, const std::vector<std::string>&
 std::string pi_command(const AgentContext& c, const std::vector<std::string>& user_args, AgentCommand& out);
 
 // "claude", "opencode", "junie" or "pi"
+std::span<const char* const> agent_names();
 bool is_agent(const std::string& word);
 
 // Where the supported agents and their installation are described

@@ -7,9 +7,11 @@
 #include <format>
 #include <functional>
 #include <ostream>
+#include <span>
 
 #include "base/io/httplib_include.h"
 #include "base/json_safe.h"
+#include "client/agents/agent.h"
 #include "client/commands/commands_internal.h"
 #include "client/commands/help.h"
 #include "client/commands/licence_app.h"
@@ -82,12 +84,37 @@ ServerView fetch_server_view_waiting(const std::string& url, const std::string& 
     }
 }
 
-bool is_command(const std::string& word) {
+std::span<const char* const> command_words() {
     static constexpr const char* kWords[] = {
         "status",     "api", "models", "licence",     "license", "accept", "use",  "config", "doctor", "detect",
         "transcribe", "ocr", "cache",  "completions", "log",     "memory", "help", "--help", "-h",
     };
-    return std::any_of(std::begin(kWords), std::end(kWords), [&](const char* w) { return word == w; });
+    return kWords;
+}
+
+bool is_command(const std::string& word) {
+    const auto words = command_words();
+    return std::any_of(words.begin(), words.end(), [&](const char* w) { return word == w; });
+}
+
+std::span<const char* const> lifecycle_words() {
+    static constexpr const char* kWords[] = {"start", "restart", "stop", "autostart", "update", "uninstall"};
+    return kWords;
+}
+
+bool is_lifecycle(const std::string& word) {
+    const auto words = lifecycle_words();
+    return std::any_of(words.begin(), words.end(), [&](const char* w) { return word == w; });
+}
+
+std::vector<std::string> dispatch_words() {
+    std::vector<std::string> out;
+    for (const char* w : command_words())
+        if (std::string_view(w) != "help" && w[0] != '-') out.emplace_back(w);
+    for (const char* w : lifecycle_words()) out.emplace_back(w);
+    for (const char* w : agent_names()) out.emplace_back(w);
+    for (const char* w : {"app", "backup", "setup"}) out.emplace_back(w);
+    return out;
 }
 
 std::string usage_text() {
@@ -135,6 +162,8 @@ std::string usage_text() {
            "                               run local OCR on an image or PDF via the local server\n"
            "  tona cache clear|status [--json]\n"
            "                               inspect or clear Lookback's local session summary cache\n"
+           "  tona memory [list|on|off|add|delete|sure|adopt] [--all] [--json]\n"
+           "                               project memory of the folder you are in: list, switch on or off, edit\n"
            "  tona claude|opencode|junie|pi [dir]   start an agent against the server (project folder optional)\n"
            "  tona update [--yes]          check for a new release, show version and size, ask, install, restart;\n"
            "                               goes back by itself if the new version does not start (--rollback: on "
