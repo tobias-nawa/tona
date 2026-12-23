@@ -35,8 +35,10 @@ back to the old kernels. `TONA_CUDA_HOST_ROWS=0` turns it off.
 
 | Measure | ROWS=0 | ROWS=1 |
 |---|---|---|
-| Bits int8 (sha of the bits prompt) | pending | pending |
-| Bits int4 (sha of the bits prompt) | pending | pending |
+| Bits int8 (sha, 24-token reply) | 0fcd05c579502c23 | 0fcd05c579502c23 (equal) |
+| Bits int4 (sha, 24-token reply) | 0fcd05c579502c23 | 0fcd05c579502c23 (equal) |
+| Width 1 decode, bits run, ms per pass, int8 (one run, not a speed measurement) | 20.20 | 17.70 |
+| Width 1 decode, bits run, ms per pass, int4 (one run, not a speed measurement) | 20.28 | 18.42 |
 | ms per pass, int8, mean of 8 prompts | pending | pending |
 | Paired gain, 95% interval | pending | |
 | ms per host pick (probe slope, width 2 to 8) | 0.40 to 0.42 | pending |
@@ -44,6 +46,8 @@ back to the old kernels. `TONA_CUDA_HOST_ROWS=0` turns it off.
 Width 1 reference (derived, not measured): the bits runs decode at 29 to 30 ms per pass with 4 GiB held (92 of 128 experts resident
 per layer). 8 picks x 36/128 host experts = 2.25 host picks per layer x 0.32 ms x 24 layers = 17 ms of host reads per pass.
 This accounts for the difference to runs with all experts in VRAM; no run without the holder was made.
+
+Bits runs on the head merged with the expert-order change: TONA_IK_HOST_RING=0, 4 GiB held, 90 resident experts per layer.
 
 A first set of runs used a build tree that still compiled the previous sources (a copied build directory pointing at the old
 source folder), so both arms ran the old kernels; those runs and the counter profile of that build are discarded. The
