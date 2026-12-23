@@ -77,7 +77,8 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   context Inkling decodes 18.1 against 18.3 tok/s and prefills 272 against 273 tok/s; an 86K request peaked at 20.5 GB
   of wired memory instead of 23.3 GB.
 - A chat that is stored on the SSD while memory is tight is written in pieces, on AMD and NVIDIA cards (on AMD, an
-  agent request with an 8.4K-token system part waits 0.3 to 0.4 s for its first token instead of 4.1 to 4.2 s).
+  agent request with an 8.4K-token system part waits 0.30 to 0.39 s for its first token instead of 4.12 to 4.22 s).
+  DECIDE AT THE FREEZE (measurement file of docs/rc9-ssd-agent-hip not merged yet).
 - A conversation survives a stop and a restart of the server: when it stops, Tona saves the chats in graphics memory
   and the unsaved entries of the memory cache, newest first, for at most about 17 s, and writes a file only when that
   is cheaper than computing it again. A second stop signal ends the stop at once. After a restart the first token takes
