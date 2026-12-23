@@ -208,7 +208,8 @@ struct Result {
     size_t after_fresh = 0;   // requests right after a compaction whose prompt does not extend the compaction's
     size_t recall_alone = 0;  // requests whose recalled block changed without a batch, a compaction or a client resume
     size_t recall_changes = 0;
-    size_t unlogged = 0;  // batches or compactions without a log line (batch_log_line)
+    size_t ledger_items = 0;  // most items the session ledger held (all states)
+    size_t unlogged = 0;      // batches or compactions without a log line (batch_log_line)
     size_t stray_changes =
         0;  // requests that changed the prompt behind the head outside a batch (Compacted::stray_change)
     size_t min_batch_gap = 1000000;  // fewest requests between two batches of ours
@@ -422,6 +423,7 @@ inline Result run(const Shape& sh, bool use_shape = true) {
         const size_t eff = effective_ctx(p);
         record(r, c, measure(sent, st.prev, overhead, first), eff, raw <= eff);
         note_events(r, c, snap, st.last_batch);
+        r.ledger_items = std::max(r.ledger_items, snap.ledger.items().size());
         st.prev = sent;
     }
     return r;

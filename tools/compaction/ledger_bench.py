@@ -223,6 +223,35 @@ def visible(args):
                 )
 
 
+def grade(args):
+    """Scores the answers of a run (jsonl with set, id, answer) by fixed strings."""
+    base = Path(args.dir)
+    cases = {w: json.loads((base / f"final-{w}.json").read_text(encoding="utf-8")) for w in (8192, 32768, 131072)}
+    table = {}
+    for line in Path(args.results).read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        pre, arm, mode, window = row["set"].split("-")
+        case = cases[int(window)]
+        q = {x["id"]: x for x in case["event"] + case["later"]}[row["id"]]
+        it = {i["i"]: i for i in case["items"]}[q["item"]]
+        cut = row.get("finish") != "stop" or not row["answer"].strip()
+        right = not cut and (it["new"] if it["changed"] else it["old"]) in row["answer"]
+        stale = not cut and it["changed"] and it["old"] in row["answer"]
+        key = (window, pre, mode, arm, "inside" if q["inside"] else "beyond")
+        cell = table.setdefault(key, [0, 0, 0, 0])
+        cell[0] += right
+        cell[1] += 1
+        cell[2] += stale
+        cell[3] += cut
+    for key in sorted(table):
+        right, total, stale, cut = table[key]
+        lost = total - right - cut
+        print(
+            f"{key[0]} {key[1]} {key[2]} {key[3]} {key[4]}: {right}/{total} right, {stale} old value shown, "
+            f"{lost - stale if lost >= stale else 0} not found, {cut} cut"
+        )
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -243,8 +272,11 @@ def main():
     v = sub.add_parser("visible")
     v.add_argument("--dir", required=True)
     v.add_argument("--prefix", default="p", help="p: recall on, q: recall off")
+    g2 = sub.add_parser("grade")
+    g2.add_argument("--dir", required=True)
+    g2.add_argument("--results", required=True)
     args = ap.parse_args()
-    {"gen": gen, "pick": pick, "score": score, "visible": visible}[args.cmd](args)
+    {"gen": gen, "pick": pick, "score": score, "visible": visible, "grade": grade}[args.cmd](args)
 
 
 if __name__ == "__main__":

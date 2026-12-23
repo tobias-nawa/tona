@@ -23,6 +23,7 @@ add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/client_compact.cpp
     ${CMAKE_CURRENT_LIST_DIR}/ledger_guard.cpp
     ${CMAKE_CURRENT_LIST_DIR}/ledger_budget.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/ledger_dup.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compact_notes.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compact_guard.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tool_digest.cpp
@@ -66,6 +67,10 @@ tona_unit_test(lookback_v25
 
 tona_unit_test(compact_notes
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_compact_notes.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})
+
+tona_unit_test(ledger_dup
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_ledger_dup.cpp
                LIBS tona_context ${TONA_THREAD_LIB})
 
 tona_unit_test(lookback_shape

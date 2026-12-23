@@ -453,29 +453,6 @@ void test_bitemporal_late_summary_cannot_resurrect_superseded() {
     CHECK(!rendered.contains("rates_d7f38b.csv"));
 }
 
-// Two decisions that differ only in an identifier or a value are two decisions, in any language; a repeated one is one
-void test_alike_decisions_with_other_values_stay_apart() {
-    Ledger l;
-    const auto add = [&](const std::string& text) {
-        AddSpec spec;
-        spec.kind = LedgerKind::Decision;
-        spec.text = text;
-        return l.add_or_update(spec);
-    };
-    const std::string a =
-        add("Decision: the retention of mod3156x is v8592a. The reason is the load of the last review.");
-    const std::string b =
-        add("Decision: the retention of mod3193x is v8591a. The reason is the load of the last review.");
-    const std::string c =
-        add("Decision : la duree de conservation de mod3156x vaut v8592a. La raison est la charge vue.");
-    const std::string d =
-        add("Decision : la duree de conservation de mod3193x vaut v8591a. La raison est la charge vue.");
-    CHECK(!a.empty() && !b.empty() && !c.empty() && !d.empty());
-    CHECK(a != b && c != d);
-    CHECK(add("Decision: the retention of mod3156x is v8592a. The reason is the load of the last review") == a);
-    CHECK(l.items().size() == 4);
-}
-
 }  // namespace
 
 int main() {
@@ -489,7 +466,6 @@ int main() {
         test_resolve_evidence_guard_and_monologue_filter();
         test_model_eviction_priority_and_worklog_rejection();
         test_bitemporal_late_summary_cannot_resurrect_superseded();
-        test_alike_decisions_with_other_values_stay_apart();
         std::puts("test_context_v2: all checks passed");
         return 0;
     } catch (const std::exception& e) {
