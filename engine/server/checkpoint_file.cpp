@@ -457,7 +457,7 @@ std::shared_ptr<MappedLoad> read_checkpoint_mapped(const std::string& path, cons
         auto out = std::make_shared<MappedLoad>();
         backend::HostSnap& h = out->snap;
         const uint8_t* p = file->data() + sizeof hd;
-        const auto take = [&p](void* dst, uint64_t n) { std::memcpy(dst, p, n), p += n; };
+        const auto take = [&p](void* dst, uint64_t n) { n > 0 && (std::memcpy(dst, p, n), p += n); };
         h.tokens.resize(hd.ntok), out->logits.resize(hd.n_logits), h.state.resize(hd.n_state);
         take(h.tokens.data(), hd.ntok * sizeof(int32_t));
         take(out->logits.data(), hd.n_logits * sizeof(float));

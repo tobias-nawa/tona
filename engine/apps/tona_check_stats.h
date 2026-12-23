@@ -47,6 +47,25 @@ inline std::pair<double, double> block_interval(const std::vector<double>& d) {
     return {means[(size_t)(0.025 * kDraws)], means[(size_t)(0.975 * kDraws)]};
 }
 
+// The bootstrap resamples whole blocks, so its 2.5% and 97.5% ranks mean something only with enough of them: the
+// outermost resampled mean needs about 1 / (2 * 0.025) = 20 blocks to be told from the next one
+inline size_t block_count(size_t tokens) { return std::max<size_t>(1, (tokens + 63) / 64); }
+inline constexpr size_t kMinBlocks = 20;
+
+// "95% interval over N blocks of 64 tokens [lo, hi]"; with strict and fewer than kMinBlocks blocks no interval is given
+inline std::string interval_text(const std::vector<double>& d, bool strict = false) {
+    char buf[160];
+    const size_t nb = block_count(d.size());
+    if (strict && nb < kMinBlocks) {
+        std::snprintf(buf, sizeof buf, "no interval: %zu blocks of 64 tokens, too few (at least %zu needed)", nb,
+                      kMinBlocks);
+        return buf;
+    }
+    const auto [lo, hi] = block_interval(d);
+    std::snprintf(buf, sizeof buf, "95%% interval over %zu blocks of 64 tokens [%+.5f, %+.5f]", nb, lo, hi);
+    return buf;
+}
+
 // TONA_CHECK_NLL=FILE: one line "pos nll" per prefilled position, the input of scripts/nll-pair.py, so two settings of
 // the same backend (for example TONA_KV_FORMAT=f16 and int8) compare on the same text
 inline void dump_nll(const std::vector<float>& nll, int n, const char* variable = "TONA_CHECK_NLL") {
@@ -67,12 +86,9 @@ inline void report_card_vs_oracle(const std::vector<double>& card, const std::ve
         d.push_back(card[i] - ref[i]), mean_ref += ref[i];
     }
     if (d.empty()) return;
-    const auto [lo, hi] = block_interval(d);
-    std::fprintf(
-        stderr,
-        "Card minus oracle nll: mean %+.5f, 95%% interval over blocks of 64 tokens [%+.5f, %+.5f], %zu tokens, "
-        "mean nll of the oracle %.5f\n",
-        std::accumulate(d.begin(), d.end(), 0.0) / (double)d.size(), lo, hi, d.size(), mean_ref / (double)d.size());
+    std::fprintf(stderr, "Card minus oracle nll: mean %+.5f, %s, %zu tokens, mean nll of the oracle %.5f\n",
+                 std::accumulate(d.begin(), d.end(), 0.0) / (double)d.size(), interval_text(d, true).c_str(), d.size(),
+                 mean_ref / (double)d.size());
 }
 
 }  // namespace tona::check
