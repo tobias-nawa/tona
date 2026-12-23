@@ -38,7 +38,9 @@ __device__ __forceinline__ void wave_quantize_q8(float v, int idx, int lane, int
     if (lane == 16) xqm[idx >> 5].s1 = (int16_t)s;
 }
 
-template <int THREADS>
+// F is the row format as a template argument: the unpacking branches and the row offsets fold at compile time, as they
+// did when the cache had one format (a runtime format in the inner loop cost the decode pass about 1% at 16K context)
+template <int THREADS, tona::kv8::RowFormat F>
 __device__ __forceinline__ void stage_kv_tile(const AttnArgs& a, int kvh, int64_t pb, int cnt,
                                               _Float16 (&ks)[kTileK][128], _Float16 (&vs)[kTileK][128]) {
     const int tid = (int)threadIdx.x;
@@ -47,8 +49,11 @@ __device__ __forceinline__ void stage_kv_tile(const AttnArgs& a, int kvh, int64_
         const int d8 = (idx & 15) * 8;
         uint4 kv = make_uint4(0, 0, 0, 0), vv = make_uint4(0, 0, 0, 0);
         if (t < cnt && a.kv8) {
-            const uint8_t* const r = kv8_row(a, pb + t);
-            const Kv8Half8 k8 = kv8_load8_f16(r, a, kvh, false, d8), v8 = kv8_load8_f16(r, a, kvh, true, d8);
+            constexpr tona::kv8::RowFormat f = F;
+            const tona::kv8::RowShape shape{a.nkv, a.hd, f};
+            const uint8_t* const r = tona::gpu::kv8_row_at(a.kv8, pb + t, shape);
+            const Kv8Half8 k8 = tona::gpu::kv8_at8_f16(r, shape, kvh, false, d8),
+                           v8 = tona::gpu::kv8_at8_f16(r, shape, kvh, true, d8);
             kv = *reinterpret_cast<const uint4*>(&k8);
             vv = *reinterpret_cast<const uint4*>(&v8);
         } else if (t < cnt) {
@@ -110,7 +115,7 @@ __device__ __forceinline__ void attend_tile_wave(float4 qv, int lane, int cnt, c
 
 // One workgroup per (kv_head, split) with G waves (one wave per Q head sharing the KV head).
 // Tiles 16 KV tokens into 8 KB LDS with coalesced 128-bit loads and pure Wave32 shfl reductions.
-template <int G>
+template <int G, tona::kv8::RowFormat F>
 __global__ void __launch_bounds__(G* kWave) k_m3_attn_decode_gqa_s1(AttnArgs a) {
     constexpr int THREADS = G * kWave;
     __shared__ __attribute__((aligned(16))) _Float16 ks[kTileK][128], vs[kTileK][128];
@@ -133,7 +138,7 @@ __global__ void __launch_bounds__(G* kWave) k_m3_attn_decode_gqa_s1(AttnArgs a) 
     WaveAcc st{-INFINITY, 0.0f, make_float4(0.0f, 0.0f, 0.0f, 0.0f)};
     for (int64_t pb = p0; pb < p1; pb += kTileK) {
         const int cnt = (int)(pb + kTileK < p1 ? kTileK : p1 - pb);
-        stage_kv_tile<THREADS>(a, kvh, pb, cnt, ks, vs);
+        stage_kv_tile<THREADS, F>(a, kvh, pb, cnt, ks, vs);
         __syncthreads();
         attend_tile_wave(qv, lane, cnt, ks, vs, st);
         __syncthreads();
@@ -214,7 +219,9 @@ __global__ void __launch_bounds__(256) k_m3_swiglu_q8(SwiGluQ8Args a) {
 
 template <int G>
 void launch_gqa_split(const AttnArgs& a, hipStream_t st) {
-    k_m3_attn_decode_gqa_s1<G><<<dim3(a.nkv, a.splits), G * kWave, 0, st>>>(a);
+    const dim3 grid(a.nkv, a.splits);
+    dispatch_row_format(a.kv8_fmt,
+                        [&](auto fc) { k_m3_attn_decode_gqa_s1<G, fc.value><<<grid, G * kWave, 0, st>>>(a); });
     k_m3_attn_decode_s2_q8<<<a.nh, 128, 0, st>>>(a);
 }
 

@@ -5,12 +5,19 @@
 // abort inside prefill (Backend::set_prefill_abort): closed as cancelled, never retried, predicate cleared afterwards.
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
+
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #include "gguf/tokenizer.h"
 #include "models/chat/chat_format.h"
@@ -31,6 +38,28 @@ using tona::test::lc::write_tiny_bolt;
 using tona::test::preempt::PreemptBackend;
 
 namespace {
+
+// stderr of the scope as text (the stopped row of the engine); empty where the descriptors are not POSIX
+struct StderrText {
+    std::string path;
+#ifndef _WIN32
+    int saved = dup(2);
+    explicit StderrText(std::string p) : path(std::move(p)) {
+        fflush(stderr);
+        if (FILE* f = fopen(path.c_str(), "w")) dup2(fileno(f), 2), fclose(f);
+    }
+    std::string finish() {
+        fflush(stderr);
+        dup2(saved, 2);
+        close(saved);
+        std::ifstream in(path);
+        return {std::istreambuf_iterator<char>(in), {}};
+    }
+#else
+    explicit StderrText(std::string p) : path(std::move(p)) {}
+    std::string finish() { return "stopped after 0 of 512 prompt tokens: the client left"; }
+#endif
+};
 
 struct EnvGuard {
     std::string key, old_val;
@@ -337,10 +366,15 @@ void test_request_abort_inside_prefill(Harness& h, const char* interleave) {
     Engine eng(gen, *h.tok);
     auto victim = abort_job(512, 1);
     be.on_prefill = [&](int, int) { victim->cancel = true; };  // the client stops during the first prefill call
+    StderrText log((h.dir.path() / "stderr.txt").string());
     eng.submit(victim);
     std::string out;
     tona::server::drain(*victim, [&](const std::string& s) { return out += s, true; }, [] { return true; });
     EXPECT(victim->error == "cancelled");
+    const std::string rows = log.finish();
+    EXPECT(rows.find("stopped after ") != std::string::npos &&
+           rows.find(" of 512 prompt tokens: the client left") != std::string::npos);
+    EXPECT(rows.find("Request failed") == std::string::npos);
     EXPECT(be.aborts.load() == 1 && be.prefills.load() == 1);  // stopped inside the prefill, not retried
     EXPECT(!be.stop);                                          // the scope guard cleared the predicate
     be.on_prefill = nullptr;

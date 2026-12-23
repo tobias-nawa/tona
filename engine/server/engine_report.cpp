@@ -18,7 +18,10 @@ namespace tona::server {
 // foreground request took over from idle work) closes as "cancelled" without a log line: nothing failed.
 bool Engine::prefill_failed(Job& j, const std::exception& e, bool had_slot) {
     const bool stopped = dynamic_cast<const backend::PrefillAborted*>(&e) != nullptr;
-    if (!stopped) fprintf(stderr, "%s Request failed: %s\n", hms().c_str(), e.what());
+    if (stopped)
+        log_stopped(j, had_slot ? (size_t)std::max<int64_t>(0, gen_.backend().pos()) : 0);
+    else
+        fprintf(stderr, "%s Request failed: %s\n", hms().c_str(), e.what());
     if (had_slot) gen_.recover();
     if (!stopped && j.attempt == 0 && !j.cancel) return true;
     j.error = stopped ? "cancelled" : e.what(), close(j);

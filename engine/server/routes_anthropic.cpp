@@ -194,7 +194,8 @@ void finish_stream(httplib::DataSink& sink, const std::shared_ptr<CodingActivity
     sink.done();
 }
 
-void stream_message(Job& job, const Request& q, const ReplyMeta& meta, const ChatFormat& fmt, httplib::DataSink& sink) {
+void stream_message(Job& job, const Request& q, const ReplyMeta& meta, const ChatFormat& fmt, httplib::DataSink& sink,
+                    const std::function<bool()>& alive) {
     EventStream es(sink);
     // message_start right away, so the client sees bytes during the prefill; the split into computed and reused
     // tokens follows in message_delta
@@ -212,7 +213,7 @@ void stream_message(Job& job, const Request& q, const ReplyMeta& meta, const Cha
                                  {"cache_read_input_tokens", 0},
                                  {"cache_creation_input_tokens", 0},
                                  {"output_tokens", 0}}}}}});
-    if (!wait_started(job, [&] { return es.put("ping", {{"type", "ping"}}); })) {
+    if (!wait_started(job, [&] { return es.put("ping", {{"type", "ping"}}); }, alive)) {
         finish_stream(sink, meta.coding, meta.app);
         return;
     }
@@ -288,7 +289,7 @@ void run_queued_anthropic_stream(ServerContext& ctx, const std::shared_ptr<Model
     const auto coding =
         std::make_shared<CodingActivity::Guard>(ctx.coding.enter(smodel, in.req.get_header_value("X-Tona-Project")));
     const ReplyMeta meta{rand_id("msg_"), smodel, coding, nullptr};
-    stream_message(*job, q, meta, *slot->chat, sink);
+    stream_message(*job, q, meta, *slot->chat, sink, client_alive(in.req));
 }
 
 bool wait_sync_coding_turn(ServerContext& ctx, const httplib::Request& req, httplib::Response& res,
@@ -396,8 +397,9 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
     res.set_header("Cache-Control", "no-cache");
     res.set_chunked_content_provider(
         "text/event-stream",
-        [slot, job, lease, fg, q = q, meta = meta, fmt = slot->chat](size_t, httplib::DataSink& sink) {
-            stream_message(*job, q, meta, *fmt, sink);
+        [slot, job, lease, fg, q = q, meta = meta, fmt = slot->chat, alive = client_alive(req)](
+            size_t, httplib::DataSink& sink) {
+            stream_message(*job, q, meta, *fmt, sink, alive);
             return true;
         },
         [job](bool) { job->cancel.store(true, std::memory_order_relaxed); });

@@ -48,7 +48,7 @@ GraniteDoclingVisionOutput Forward::encode_vision(const VisionTileInput& in) {
 
 void Forward::run_narrow_legacy(int64_t cur_pos, bool want_logits, const std::vector<const float*>* ds_host) {
     const int d = (int)h_.d, ff = (int)h_.d_ff, nh = (int)h_.n_head, nkv = (int)h_.n_head_kv, hd = (int)h_.head_dim;
-    const int splits = (cur_pos + 1 >= 256) ? attn_splits_ : 1;
+    const int splits = attn_splits_;  // the same count as the graph decode step, whatever the position
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         const LayerWeights& L = layers_[l];
         launch_rmsnorm({x_.get(), L.attn_norm, xn_.get(), nullptr, d, 1, h_.rms_eps}, st_.get());

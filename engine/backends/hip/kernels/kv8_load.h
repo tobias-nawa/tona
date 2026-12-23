@@ -10,6 +10,8 @@
 #include <hip/hip_runtime.h>
 
 #include <cstdint>
+#include <stdexcept>
+#include <type_traits>
 
 #include "models/kv_int8.h"
 
@@ -69,6 +71,21 @@ __device__ inline Kv8Half8 kv8_at8_f16(const uint8_t* r, RowShape s, int kvh, bo
 #pragma unroll
     for (int j = 0; j < 8; j++) out[j] = (_Float16)tona::kv8::dequantize(q[j], sc);
     return out;
+}
+
+// Calls fn with the row format as a std::integral_constant, so that a kernel takes it as a template argument and the
+// row offsets and the 4-bit branches fold at compile time. Only the formats a model can have (StateFormat) exist.
+template <class Fn>
+inline void dispatch_row_format(tona::kv8::RowFormat f, Fn&& fn) {
+    using tona::kv8::RowFormat;
+    if (f == tona::kv8::kInt8)
+        fn(std::integral_constant<RowFormat, tona::kv8::kInt8>{});
+    else if (f == tona::kv8::kInt4)
+        fn(std::integral_constant<RowFormat, tona::kv8::kInt4>{});
+    else if (f == tona::kv8::kK8V4)
+        fn(std::integral_constant<RowFormat, tona::kv8::kK8V4>{});
+    else
+        throw std::logic_error("the attention kernels have no instance for this KV row format");
 }
 
 }  // namespace tona::gpu
