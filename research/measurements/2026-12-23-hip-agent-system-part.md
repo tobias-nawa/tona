@@ -53,9 +53,44 @@ The free RAM that each run forced is not in the logs (only `proofa.CJjopv` names
 the stash in RAM while `proofa.CJjopv` of the same minute refused it follows from a different `ROOM_GB` or `FREE_GB`; this
 was not recorded.
 
+## Timed pairs without the deterministic mode (client first-token times)
+
+The runs above ran with `TONA_DETERMINISTIC=1`. On HIP that mode prefills Inkling token by token: the 8,424 tokens took
+about 140 s in four attempts on 2026-12-24 with the same build, and the 4.1 s of the afternoon runs are from before a tree
+with that mode was used. Times of the deterministic mode are not speeds. The pairs below run without it.
+
+Plan (before the runs): 3 pairs, order alternating (agent arm first in pairs 1 and 3, cold arm first in pair 2),
+`work/tmp/proof_agent_ab.sh` (not in the repository; one start per arm and pair, client first-token time of the streamed
+request, 12 tokens, temperature 0). Agent arm: request 1 (system part 8.4K tokens, user text A), 5 s idle, request 2
+(same system part, user text B), free RAM forced to the transient floor + 0.7 GB so that no whole copy stays in RAM.
+Cold arm: a start with an empty cache folder and request 2 alone. A pair counts when request 2 of the agent arm says
+"from the SSD in" and reuses the system part; the pairs stop when a cold request is not between 3 and 6 s. Expectation:
+reuse 8,413 of 8,424 tokens, first token of request 2 well under the cold first token.
+
+Build: `6565d749` (binary sha256 `6b1e4240699a1ca1...`, the same at the start and at the end of the run), Inkling 2 Mini
+IQ3_S int4 KV with the DSpark drafter, context 12,288, RX 9060 XT, private HOME with copies of the compiled-kernel and
+pass-cost caches, one run of three pairs at 00:06 to 00:08 CET.
+
+| Pair | Order | Request 2, chat from the SSD (s) | Cold request 2 (s) | Way of the file |
+|---|---|---|---|---|
+| 1 | agent, cold | 1.78 | 4.23 | read whole |
+| 2 | cold, agent | 1.78 | 4.26 | read whole |
+| 3 | agent, cold | 1.67 | 4.21 | read whole |
+
+Request 1 of the agent arm took 4.22 to 4.25 s. In all three pairs request 2 reused 8,413 of 8,424 tokens and computed 11 in
+0.3 s ("conversation from RAM in 44 ms, from the SSD in 120 to 127 ms"); the answers of the agent arm and the cold arm were
+equal in the three pairs (the script compares the 12-token text). Median first token 1.78 s against 4.23 s, a factor of 2.4;
+the three agent times lie between 1.67 and 1.78 s, the cold times between 4.21 and 4.26 s. The server's prompt time of
+request 2 is 0.3 s, so about 1.4 s of the 1.7 s first token lies outside the prompt time; the log does not say where it
+goes (not examined). The file was read whole, not mapped, in all three pairs (the way is not a condition of the check).
+
+Conditions: `tools/hw_report.py` and `tools/quiet_check.py` ran before and after: both said "do not measure" (other
+programs used 27.0 % and 28.6 % of all CPU threads, 6.4 GiB swap in use, 1.1 GiB VRAM held by others, load average
+3.6 over one minute); the cold times equal those of the afternoon runs (4.1 to 4.2 s), so the load did not show in the
+cold arm, but it was not a quiet machine.
+
 ## Conditions
 
-Build head of the changelog line: `c5da67ed` (given by the requester; the logs do not carry the commit). Rented machine: no,
+Build head of the first table: `c5da67ed` (given by the requester; the logs do not carry the commit). Rented machine: no,
 the local RX 9060 XT (gfx1200). `tools/hw_report.py` and `tools/quiet_check.py` were not run for these runs and not before
-this write-up; the machine ran other programs in the same hours (see the stop-save file). Repeat the SSD arm at least
-three times with the output kept, and with the client's first-token time, before the changelog quotes first-token numbers.
+this write-up; the machine ran other programs in the same hours (see the stop-save file). 
