@@ -350,3 +350,47 @@ share function, probe flag) is removed. What stays open is the question for the 
 summary or the ledger block of the head already holds the section's facts. That needs the live prompt of the engine, not
 the offline probe, and a measure better than shared words (the judge of #1643 fits: "is this fact already in the text
 above").
+
+## Drop record: arm A, search words written by the loaded model (A1 run, set 2 first run)
+
+Plan and run: the model wrote about 10 to 12 search words per archived section (436 sections per fact set, 520 in the language
+sessions), one call per section, never seeing a question; the words went to the probe as search-only terms. Result against the
+shipped options without the words (hit at 3 with the cover rule at 0.50):
+
+| Class (set 2) | without words | with words |
+|---|---|---|
+| other words, ask / task | 0% / 3.6% | 0% / 3.6% |
+| foreign-language question (xlang_de) | 0% / 0% | 0% / 0% |
+| general question that shares a setting's words (false alarms) | 0 of 60 | 59 of 60 |
+| completion tokens per section (limit 80) | - | 293 |
+
+Language sessions: other words unchanged at 0%, but an English question about a foreign statement (toen) rises from 0 / 6 / 46 / 42%
+to 52 / 67 / 73 / 62% (de / es / fr / it). Rule of the plan: no gain on other words, false alarms and tokens beyond the limit, so
+arm A is dropped as it was run. Reading of the three failures (CPU only, from the words and the probe files of the run):
+
+- Why other words does not move by one hit. It is not the cover rule. Of the 168 other-word pairs of set 2, 119 have no shared word
+  with the gold section even at cover 0 and one word needed, and in the other 49 the gold section ranks 0 to 24 with one shared
+  word and a cover of 0.03 to 0.10. The cause is in the words: 96% of the word tokens the model wrote (6,216 of 6,454) already stand in the
+  text of the section they belong to (5,186 of 5,187 phrases, 201 phrases have a token that is not in the section text). Given a section
+  and told to write search words, the model repeats the identifiers and names of the section, never the other names ("approximation
+  policy", "stack tally") a later request may use. The prompt never asked for other names; a prompt that does is a new run.
+- Why the general questions fire. 59 of 60 take the first section (the goal message) with 3 matched words: "small" and "service"
+  (in 1 of 38 sections, so a document-frequency rule would call them rare, not generic) and "suit" of "would suit a small service",
+  which the start-alike match joins to "suite" of the model's word "test suite" for that section. Removing that single phrase
+  gives 0 of 5 false alarms in the case file; so does removing the start-alike match (0 of 60 on set 2) at the cost of the word
+  forms (inflect/ask 100% to 60%, inflect/task 89% to 23% on set 2). Keeping only words that add a term the section text lacks does not
+  help, since "suite" is such a term (59 of 60 still fire). On set 1 the same words give 2 of 60, as without them. A repair would be
+  to match search words exactly only; it was not built, since there is no gain on the other side to protect.
+- Tokens. The words are about 35 tokens of content per section; the other 258 of the 293 are the model's reasoning at the server
+  default. Switching the reasoning off is a fix of the cost, not of the gain, and needs a run.
+- The English question on a foreign section (toen). The words are English renderings of a foreign section, which is why it gains 20 to
+  60 points. Without a model call the second stage does not reach it: the token table brings the right section into the top 10 for
+  27 / 6 / 4 / 15% (es / fr / it / de) and words F for 17 / 8 / 4 / 8%, against 52 to 73% at 3 with the words (the candidate files rank without a
+  cover threshold; F's hit at 3 of 4 to 12% there against 0 to 46% in the thresholded plain row is not explained, so the
+  comparison is rough).
+
+Not built, and not tested (needs the model): (1) the text of the section summary, which the engine writes anyway and does not
+index, added to the section's search terms (no extra tokens; it would carry English renderings of foreign sections and other names the
+summary uses); (2) the arm A prompt asking explicitly for other names and for the section language's translation, with reasoning
+off. The plumbing for model-written words stays in the engine (optional `search_words` of the diff, store, persistence, forget scrub,
+merge of the chunks) so that either can go in without a new schema.
