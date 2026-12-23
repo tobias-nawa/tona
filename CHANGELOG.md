@@ -68,10 +68,13 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   (`research/measurements/2026-12-23-hip-vram-accounting.md`).
 - Lookback notes: a later question gets the ledger items that fit it as a note before its message, and the note keeps
   its bytes until the next batch, so the prefix cache keeps hitting. The ledger shares one budget between the head, the
-  guard block and the notes. In a card test with 200 synthetic decisions (Inkling 2 Mini, 8K window, without recall),
-  questions about a decision that the head no longer shows: 15 of 15 right with notes against 0 of 15 before, and 10 of
-  10 against 0 of 10 for a later question; at 32K 14 of 15 and 9 of 10
+  guard block and the notes. In a card test with 200 synthetic decisions (Inkling 2 Mini on an RTX 5060 Ti, 32K window,
+  without recall), all 40 of 40 questions about decisions far back in the chat are answered right with notes (the old
+  build found 0 of 15 of the decisions beyond its cap; 38 of 40 with notes before the duplicate fix)
   (`research/measurements/2026-12-23-ledger-notes-card.md`).
+- Shortening a long chat takes about a third of the CPU time: over 46 replay sessions the compaction work goes from
+  42.2 to 14.7 s, and the prompts stay byte for byte the same (4,304 requests compared). The machine was not quiet, so
+  the times are upper bounds (`research/measurements/2026-12-23-lookback-test-time.md`).
 - Macs grow the cache of Inkling 2 Mini and Qwen4 in steps instead of holding the whole context from the start. At 16K
   context Inkling's decode and prefill are unchanged (decode 18.1 against 18.3 tok/s, prefill 272 against 273 tok/s; Qwen4
   is not measured); an 86K request of Inkling peaked at 20.5 GB of wired memory instead of 23.3 GB
