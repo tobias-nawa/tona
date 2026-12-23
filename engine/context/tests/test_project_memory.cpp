@@ -345,7 +345,7 @@ const JudgeThresholds kCalibrated{0.6};
 struct FakeJudge : MemoryJudge {
     JudgeAnswer answer;
     int calls = 0;
-    JudgeAnswer judge(std::string_view) override {
+    JudgeAnswer judge(std::string_view, std::string_view) override {
         calls++;
         return answer;
     }
@@ -368,7 +368,7 @@ void test_a_sentence_that_opens_every_chat_never_becomes_sure() {
     pm.set_judge_enabled(true);
     enable(pm);
     struct NoteJudge : MemoryJudge {
-        JudgeAnswer judge(std::string_view sentence) override {
+        JudgeAnswer judge(std::string_view sentence, std::string_view) override {
             if (sentence.contains("staging-7")) return lasting(JudgeClass::Fact, 0.95);
             return lasting(JudgeClass::None, 0.95);
         }
@@ -387,6 +387,32 @@ void test_a_sentence_that_opens_every_chat_never_becomes_sure() {
     later.push_back({"user", note, "", {}});
     request(pm, later, scope(1, kKeyA, "o4"));
     CHECK(pm.judge_idle(judge, kCalibrated, 8, [] { return false; }) >= 1);
+    CHECK(must(pm.store().get(1, kKeyA)).entries[0].strength == MemoryStrength::Sure);
+}
+
+// "Answer in one word." next to a question shapes that answer: it stays noted. On its own it is what a user says again.
+void test_a_sentence_next_to_a_question_never_becomes_sure() {
+    Scratch s("pm-attached");
+    ProjectMemory pm(s.dir / "projects");
+    pm.set_judge_enabled(true);
+    enable(pm);
+    struct RuleJudge : MemoryJudge {
+        JudgeAnswer judge(std::string_view sentence, std::string_view) override {
+            return lasting(sentence.contains("one word") ? JudgeClass::Rule : JudgeClass::None, 0.9);
+        }
+        const char* name() const override { return "rule"; }
+    } judge;
+    const auto say = [&](const std::string& text, const char* chat_id) {
+        std::vector<Message> msgs = chat("Hello, I have a question.");
+        msgs.insert(msgs.end(), {{"assistant", "Yes?", "", {}}, {"user", text, "", {}}});
+        request(pm, msgs, scope(1, kKeyA, chat_id));
+        CHECK(pm.judge_idle(judge, kCalibrated, 8, [] { return false; }) >= 1);
+    };
+    say("Which database does the billing service use? Answer in one word.", "q1");
+    say("Which cache does the API use? Answer in one word.", "q2");
+    const auto e = must(pm.store().get(1, kKeyA)).entries;
+    CHECK(e.size() == 1 && e[0].strength == MemoryStrength::Noted);
+    say("Answer in one word.", "q3");
     CHECK(must(pm.store().get(1, kKeyA)).entries[0].strength == MemoryStrength::Sure);
 }
 
@@ -464,6 +490,7 @@ int main() try {
     test_chat_found_sentences_are_noted();
     test_the_judge_decides_found_sentences();
     test_a_sentence_that_opens_every_chat_never_becomes_sure();
+    test_a_sentence_next_to_a_question_never_becomes_sure();
     test_peek_matches_the_request();
     test_marker_function();
     std::printf("project memory tests passed\n");

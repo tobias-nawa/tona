@@ -278,7 +278,7 @@ constexpr double kJudgeMinMass = 0.5;
 
 }  // namespace
 
-context::JudgeAnswer ContextHook::judge_sentence(ModelSlot& slot, std::string_view sentence) {
+context::JudgeAnswer ContextHook::judge_sentence(ModelSlot& slot, std::string_view sentence, std::string_view message) {
     context::JudgeAnswer out;
     if (!slot.tok || !slot.chat) return out;
     // Where the answer starts is the format's to say; a format that cannot says nothing, and the judge stays off there
@@ -291,7 +291,7 @@ context::JudgeAnswer ContextHook::judge_sentence(ModelSlot& slot, std::string_vi
         letters.push_back(ids[0]);
     }
     Request q;
-    q.msgs.push_back({"user", context::judge_prompt(sentence), "", {}});
+    q.msgs.push_back({"user", context::judge_prompt(sentence, message), "", {}});
     q.thinking = false;
     q.forced = *start;
     q.max_tokens = 1;
@@ -321,7 +321,9 @@ namespace {
 class ModelJudge : public context::MemoryJudge {
 public:
     ModelJudge(ContextHook& hook, ModelSlot& slot) : hook_(hook), slot_(slot) {}
-    context::JudgeAnswer judge(std::string_view sentence) override { return hook_.judge_sentence(slot_, sentence); }
+    context::JudgeAnswer judge(std::string_view sentence, std::string_view message) override {
+        return hook_.judge_sentence(slot_, sentence, message);
+    }
     const char* name() const override { return "loaded model"; }
 
 private:

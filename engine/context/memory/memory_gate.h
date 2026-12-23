@@ -45,6 +45,17 @@ std::string user_words_for_query(std::string_view content, size_t max_bytes);
 std::vector<std::string> judge_sentences(std::string_view content);
 inline constexpr size_t kJudgeMaxPerMessage = 6;
 
+// What the judge needs to read a sentence in its place: the user's own text of the whole message (empty when the
+// sentence is all there is, or the message is too long to show), and whether the message asks something. A sentence
+// that comes with a question or a request shapes that answer; it is not a standing wish. Language-free: no words are
+// matched here beyond the question marks the gate already knows.
+struct JudgeMessage {
+    std::string context;
+    bool asks = false;
+};
+JudgeMessage judge_message(std::string_view content);
+inline constexpr size_t kJudgeContextBytes = 700;
+
 // Candidates of one user message, in order, at most `kGateMaxPerMessage`.
 std::vector<GateCandidate> gate_user_message(std::string_view content);
 inline constexpr size_t kGateMaxPerMessage = 3;

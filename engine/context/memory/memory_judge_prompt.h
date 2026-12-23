@@ -36,12 +36,27 @@ inline constexpr const char* kJudgePrompt =
     "E only_now: a statement about the present moment, or a request, question or error report for the current task, "
     "also a step to do now (\"let's rename this variable\").\n"
     "F none: chat, thanks, pasted content, private life, world knowledge, everything else.\n"
-    "\nSentence: {{text}}\nAnswer (letter):";
+    "\n{{context}}Sentence: {{text}}\nAnswer (letter):";
 
-inline std::string judge_prompt(std::string_view sentence) {
-    std::string p = kJudgePrompt;
-    const size_t at = p.find("{{text}}");
-    p.replace(at, 8, sentence);
+// The block that shows the whole message when the sentence is one of several; empty otherwise. tona-option-probs gets
+// it as the {{context}} field of a line, so the offline check builds the same prompt.
+inline std::string judge_context_block(std::string_view message) {
+    if (message.empty()) return {};
+    std::string b = "The message it comes from (judge only the sentence; the rest shows what it belongs to):\n";
+    b.append(message);
+    b += "\n\n";
+    return b;
+}
+
+inline std::string judge_prompt(std::string_view sentence, std::string_view message = {}) {
+    // Cut at the placeholders of the template, so that text of the user that looks like one stays text
+    const std::string_view t = kJudgePrompt;
+    const size_t c = t.find("{{context}}"), x = t.find("{{text}}");
+    std::string p(t.substr(0, c));
+    p += judge_context_block(message);
+    p.append(t.substr(c + 11, x - c - 11));
+    p.append(sentence);
+    p.append(t.substr(x + 8));
     return p;
 }
 

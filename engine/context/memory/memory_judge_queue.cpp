@@ -65,6 +65,7 @@ bool JudgeQueue::apply(const JudgeAnswer& a, const JudgeThresholds& t, const Jud
     e.text = item.sentence;
     e.strength = MemoryStrength::Noted;
     e.opening = item.opening;
+    e.attached = item.attached;
     e.session = item.session;
     return store.add(item.tenant, item.key, e) == StoreResult::Ok;
 }

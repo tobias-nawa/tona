@@ -48,6 +48,10 @@ struct NewEntry {
     // The sentence came from the first user message of its chat. The same sentence in the first message of every chat
     // is what a client writes on its own, not what a user says again: it never becomes sure by repetition.
     bool opening = false;
+    // The sentence came in a message that asks something ("Which database does it use? Answer in one word."). It
+    // shapes that answer: saying it again with another question in another chat is no sign of a standing wish, so it
+    // never becomes sure by repetition either.
+    bool attached = false;
 };
 
 struct ProjectLabel {
