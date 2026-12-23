@@ -3,6 +3,7 @@
 // The context planner of Inkling 2 Mini (vram_plan.h) with the row of each KV format (kv_format.h): the same card
 // holds 1.78 times the positions with int8 rows, the experts in VRAM stay the same, and nothing exceeds the budget.
 // Cards of 8, 12, 16 and 24 GB, wanted context 262,144.
+#include <cmath>
 #include <cstdint>
 
 #include "models/inkling/kv_format.h"
@@ -143,6 +144,16 @@ void test_default_context_over_cards() {
     EXPECT(plan_vram(small_wanted).max_ctx <= 65536);
 }
 
+// Skewed picks (a small share of the picks on the coldest experts) give the automatic context more room
+void test_skewed_picks() {
+    VramBudget b = budget(12, KvFormat::Int4);
+    b.auto_ctx = true;
+    const int64_t uniform = plan_default_context(b);
+    b.cold_share.assign(129, 0.0);
+    for (int n = 1; n <= 128; n++) b.cold_share[(size_t)n] = std::pow((double)n / 128.0, 2.0);
+    EXPECT(plan_default_context(b) >= uniform);
+}
+
 }  // namespace
 
 int main() {
@@ -151,6 +162,7 @@ int main() {
         test_16gb_issue();
         test_drafter_charged_per_planned_position();
         test_default_context_over_cards();
+        test_skewed_picks();
         return tona::test::finish("kv_plan");
     });
 }

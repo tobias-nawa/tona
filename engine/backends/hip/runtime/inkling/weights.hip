@@ -92,7 +92,7 @@ DevMat Weights::mat_small(const TensorInfo* t) {
     return {p, 30, (int64_t)t->dims[0], (int64_t)t->dims[1]};
 }
 
-DevExperts Weights::experts(const TensorInfo* t, int vram_n) {
+DevExperts Weights::experts(const TensorInfo* t, int vram_n, const std::vector<int>& hot_first) {
     if (!inkling_mat_aligned(t->type, static_cast<int64_t>(t->dims[0])))
         throw std::runtime_error("HIP inkling: quantized expert row length must be a positive multiple of 32");
     const size_t ebytes = bytes_per_expert(t);
@@ -103,22 +103,32 @@ DevExperts Weights::experts(const TensorInfo* t, int vram_n) {
         return {static_cast<const uint8_t*>(m.w), nullptr, nullptr, t->type, m.in, m.rows, ebytes};
     }
     const auto* src = static_cast<const uint8_t*>(t->data);
+    std::vector<int> slot((size_t)E, -1);  // device slot of a resident expert, in the order of hot_first
+    for (int i = 0; i < vram_n; i++) slot[(size_t)hot_first[(size_t)i]] = i;
     uint8_t* vram_buf = nullptr;
     if (vram_n > 0) {
-        const size_t vb = (size_t)vram_n * ebytes;
-        vram_buf = static_cast<uint8_t*>(device(vb));
-        HIPCHECK(hipMemcpy(vram_buf, src, vb, hipMemcpyHostToDevice));
+        vram_buf = static_cast<uint8_t*>(device((size_t)vram_n * ebytes));
+        for (int e = 0; e < E; e++)
+            if (slot[(size_t)e] >= 0)
+                HIPCHECK(hipMemcpy(vram_buf + (size_t)slot[(size_t)e] * ebytes, src + (size_t)e * ebytes, ebytes,
+                                   hipMemcpyHostToDevice));
     }
     const int host_n = E - vram_n;
     const size_t hb = (size_t)host_n * ebytes;
     void* host_cpu = nullptr;
     const uint8_t* host_dev = alloc_host_mapped(hb, host_cpu);
-    std::memcpy(host_cpu, src + (size_t)vram_n * ebytes, hb);
-
     host_ptr_tables.emplace_back((size_t)E);
     std::vector<const uint8_t*>& htab = host_ptr_tables.back();
-    for (int e = 0; e < vram_n; e++) htab[e] = vram_buf + (size_t)e * ebytes;
-    for (int e = vram_n; e < E; e++) htab[e] = host_dev + (size_t)(e - vram_n) * ebytes;
+    int host_slot = 0;
+    for (int e = 0; e < E; e++) {
+        if (slot[(size_t)e] >= 0) {
+            htab[(size_t)e] = vram_buf + (size_t)slot[(size_t)e] * ebytes;
+            continue;
+        }
+        std::memcpy(static_cast<uint8_t*>(host_cpu) + (size_t)host_slot * ebytes, src + (size_t)e * ebytes, ebytes);
+        htab[(size_t)e] = host_dev + (size_t)host_slot * ebytes;
+        host_slot++;
+    }
     void* dtab = device((size_t)E * sizeof(const uint8_t*));
     HIPCHECK(hipMemcpy(dtab, static_cast<const void*>(htab.data()), (size_t)E * sizeof(const uint8_t*),
                        hipMemcpyHostToDevice));
@@ -156,7 +166,8 @@ void Weights::layer(const Inkling2LoopModel& m, uint32_t il) {
     L.attn_res_query = f32(S.attn_res_query), L.ffn_res_query = f32(S.ffn_res_query), L.ffn_norm = f32(S.ffn_norm);
     L.router = mat_small(S.moe.router), L.router_bias = f32(S.moe.router_bias);
     const int vram_n = il < vram_experts_per_layer.size() ? vram_experts_per_layer[il] : (int)m.hp().n_expert;
-    L.gate_up = experts(S.moe.gate_exps, vram_n), L.down = experts(S.moe.down_exps, vram_n);
+    L.gate_up = experts(S.moe.gate_exps, vram_n, expert_order.hot_first[il]);
+    L.down = experts(S.moe.down_exps, vram_n, expert_order.hot_first[il]);
     if (!S.loop.msg_query) return;
     L.msg_query = f32(S.loop.msg_query);
     for (int c = 0; c < 4; c++)
@@ -190,6 +201,12 @@ Weights::Weights(const Inkling2LoopModel& m, std::vector<int> vram_experts_by_la
       vram_experts_per_layer(vram_experts_by_layer.empty() ? std::vector<int>(m.layers().size(), (int)m.hp().n_expert)
                                                            : std::move(vram_experts_by_layer)),
       fp8_core_(fp8_core_cache) {
+    expert_order = tona::inkling::expert_pick_order(m);
+    if (env::text("TONA_EXPERT_PROFILE_OUT")) {  // what a profile built from this run belongs to
+        const auto k = tona::inkling::expert_profile_key(m);
+        std::fprintf(stderr, "inkling experts: profile key layers %u experts %u type %u in %u rows %u\n", k.layers,
+                     k.experts, k.type, k.in, k.rows);
+    }
     if (vram_experts_per_layer.size() != layers.size())
         vram_experts_per_layer.resize(layers.size(), (int)m.hp().n_expert);
     int64_t sum = 0;

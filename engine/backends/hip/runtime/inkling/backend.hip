@@ -13,7 +13,9 @@
 #include "backends/hip/runtime/inkling/backend.h"
 #include "backends/hip/runtime/inkling/device_arena.h"
 #include "backends/hip/runtime/inkling/dspark.h"
+#include "backends/hip/runtime/inkling/expert_key.h"
 #include "base/env.h"
+#include "core/experts/pick_order.h"
 #include "core/memory/budget.h"
 #include "core/memory/priority.h"
 #include "core/memory/vram_reserve.h"
@@ -93,12 +95,15 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     budget.cap_bytes_per_pos = Forward::bytes_per_position(m);
     // "auto" (set by the setup) takes the context of the loss-share formula; a number the user set always wins
     budget.auto_ctx = env::integer("TONA_CTX_AUTO", 0) != 0;
+    // the share of the router's picks that the coldest experts take, from the profile that decides which stay in VRAM
+    budget.cold_share = tona::inkling::expert_pick_order(m).cold_share;
     out.vram = tona::inkling::plan_vram(budget);
     out.reserve = reserve;
     if (!out.vram.offload()) {
         const int64_t spare = (free_vram - reserve) - (total_w + fixed_1024 + drf + out.vram.max_ctx * kv_per_pos);
         choose_prefill_extras(m, drafter, fixed_1024, spare, (int64_t)DeviceArena::block_bytes_for((size_t)total), out);
     }
+    std::fprintf(stderr, "inkling prefill: chunk %d, FP8 core copy %s\n", out.chunk, out.fp8_core ? "on" : "off");
     return out;
 }
 
@@ -109,11 +114,17 @@ Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
     fwd_ = std::make_unique<Forward>(m, Forward::CtxLimit{plan.vram.max_ctx, plan.reserve}, drafter,
                                      plan.vram.vram_experts, plan.chunk, plan.fp8_core);
     max_ctx_ = fwd_->max_ctx();
-    // planned weights, buffers and cache against what the allocations took: the gap is what the plan does not count
+    // planned weights, buffers and caches (the drafter's too) against what the allocations took: the gap is what the
+    // plan does not count
+    const int64_t drafter_planned =
+        drafter ? (int64_t)DSpark::fixed_bytes(*drafter) +
+                      (int64_t)(DSpark::kTargets * (size_t)plan.chunk + 1) * (int64_t)m.hp().d * 4 +
+                      max_ctx_ * DSpark::kv_bytes_per_position(*drafter)
+                : 0;
     const int64_t planned_total = (int64_t)Forward::weight_bytes(m) - (int64_t)Forward::expert_weight_bytes(m) +
                                   (int64_t)plan.vram.vram_expert_bytes + Forward::fixed_bytes(m, plan.chunk) +
-                                  max_ctx_ * Forward::bytes_per_position(m);
-    std::fprintf(stderr, "VRAM: planned %.0f MiB for weights, buffers and the main cache; the engine holds %.0f MiB\n",
+                                  max_ctx_ * Forward::bytes_per_position(m) + drafter_planned;
+    std::fprintf(stderr, "VRAM: planned %.0f MiB for weights, buffers and the caches; the engine holds %.0f MiB\n",
                  (double)planned_total / 1048576.0, (double)fwd_->vram_bytes() / 1048576.0);
     logits_.resize((size_t)backend::BMAX * m.hp().vocab_real);
     kv_row_ = fwd_->kv_row_bytes();

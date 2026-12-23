@@ -27,11 +27,11 @@ using ::tona::kSmallestOfferedCtx;
 // Policy: the decode time a short chat may lose to get more context than the card holds beside all experts (the
 // accepted loss of 2.9 % for more context). Expert slots that move to host RAM pay for the extra context with it.
 inline constexpr double kContextLossShare = 0.029;
-// Decode speed lost per unit of the share of routed expert bytes that sit in host RAM (HIP, gfx1200, drafter on): short
-// prompts of 8 kinds, 12.6 % of the expert bytes missing (outer layers 94 of 128 slots), 6.2 % less decode tok/s, so
-// 0.49; the 16K prompt lost 3.8 % per pass (0.30), so the short chat is the case the rule protects. Measured
-// 2026-12-23, research/measurements/2026-12-23-hip-vram-accounting.md. Not measured on CUDA: the HIP value is used
-// there.
+// Decode speed lost per unit of the share of the router's picks that go to experts in host RAM (HIP, gfx1200, drafter
+// on): short prompts of 8 kinds, 12.6 % of the expert bytes missing in index order (so 12.6 % of the picks), 6.2 % less
+// decode tok/s, so 0.49; the 16K prompt lost 3.8 % per pass (0.30), so the short chat is the case the rule protects.
+// Measured 2026-12-23, research/measurements/2026-12-23-hip-vram-accounting.md. Not measured on CUDA: the HIP value is
+// used there.
 inline constexpr double kLossPerMissingShare = 0.49;
 
 struct VramBudget {
@@ -56,8 +56,12 @@ struct VramBudget {
     int64_t cap_bytes_per_pos = 0;                  // bytes per position the 25 % cache share counts; 0 = bytes_per_pos
     int64_t runtime_bytes = 0;  // device memory the runtime and loaded code objects hold beside our buffers
     bool auto_ctx = false;  // the user left the context on auto: plan_default_context sets it; false: wanted_ctx wins
-    double loss_share = kContextLossShare;                 // decode share a short chat may lose for more context
-    double loss_per_missing_share = kLossPerMissingShare;  // decode loss per unit of the share of experts in host RAM
+    double loss_share = kContextLossShare;  // decode share a short chat may lose for more context
+    double loss_per_missing_share =
+        kLossPerMissingShare;  // decode loss per unit of the share of picks that go to host RAM
+    // cold_share[n]: share of the router's picks on the n least picked experts of a layer (pick_order.h); empty:
+    // every expert counts the same, so n experts take n / n_expert of the picks
+    std::vector<double> cold_share = {};
 };
 
 struct VramPlan {
@@ -192,7 +196,19 @@ inline int64_t plan_default_context(const VramBudget& b) {
     const int64_t floor_ctx =
         std::max<int64_t>(std::min<int64_t>(b.wanted_ctx, 256), std::min(b.wanted_ctx, b.min_ctx_offered));
     const int64_t all_resident = (avail - exp_total) / row;
-    const int64_t paid = (int64_t)(b.loss_share / b.loss_per_missing_share * (double)exp_total / (double)row);
+    // The experts that may sit in host RAM: the most that take at most loss_share / loss_per_missing_share of the picks
+    const double pick_budget = b.loss_share / b.loss_per_missing_share;
+    double missing_share_of_bytes = std::min(1.0, pick_budget);  // uniform picks: bytes and picks agree
+    if (b.cold_share.size() > 1) {
+        const size_t E = b.cold_share.size() - 1;
+        size_t n = 0;
+        while (n < E && b.cold_share[n + 1] <= pick_budget) n++;
+        const double next = n < E ? b.cold_share[n + 1] : b.cold_share[E];
+        const double frac =
+            next > b.cold_share[n] ? std::min(1.0, (pick_budget - b.cold_share[n]) / (next - b.cold_share[n])) : 0.0;
+        missing_share_of_bytes = ((double)n + (n < E ? frac : 0.0)) / (double)E;
+    }
+    const int64_t paid = (int64_t)(missing_share_of_bytes * (double)exp_total / (double)row);
     return std::min({b.wanted_ctx, avail / row, std::max(floor_ctx, all_resident) + paid});
 }
 
