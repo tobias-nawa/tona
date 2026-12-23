@@ -14,6 +14,8 @@ Checks:
   to a modeldb record with compatible engine_support, verdict, architecture, task categories, and matching pinned
   variant revision;
 - every modeldb record with engine_support.tona == "runs" is referenced by offer.json or toolchain/models.toml;
+- the `hardware_fit` of every offered model names the quantization and the file size of the offered files, not those of
+  an earlier or community file (tools/gates/modeldb_fit.py);
 - the model status (tools/gates/model_status.py): every offered model has status files, every cell is well formed with
   evidence that exists, standards of level `block` are met, open points of level `report` are only counted, and
   docs/contribute/model-status.md is the generated overview.
@@ -28,6 +30,7 @@ from pathlib import Path
 
 import model_status
 import model_status_render
+import modeldb_fit
 from offer import offered_ids
 
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
@@ -306,6 +309,7 @@ def check(root: Path) -> list[str]:
     problems.extend(check_catalog(catalog, records, offer))
     problems.extend(check_offer_sync(offer, catalog, records))
     problems.extend(check_running_orphans(offer, catalog, records))
+    problems.extend(modeldb_fit.check_hardware_fit(offer, catalog, records))
     problems.extend(model_status.check(root, offer, catalog, records))
     problems.extend(model_status_render.overview_problems(root, offer, catalog, records))
     return problems
