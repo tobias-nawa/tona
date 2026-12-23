@@ -312,24 +312,22 @@ void IkForward::Impl::moe(uint32_t layer, const Inkling2Layer& L, float* y, floa
     a.xq = qx_y.xq.as<int8_t>(), a.meta = qx_y.meta.as<kern::Q8Meta>(), a.xf = y, a.exp_ids = ids, a.n_used = nu,
     a.n_work = nw;
     a.nb = 1, a.x_div = nu, a.k = d, a.out_rows = 2 * ff;
-    a.exp_ptrs = expert_table(layer, *w.gate_exps, false);
+    a.exp_ptrs = exp_ptrs(layer, *w.gate_exps);
     a.w = a.exp_ptrs ? nullptr : raw(*w.gate_exps).as<uint8_t>();
     a.y = sc("gu", (size_t)nw * 2 * ff);
     a.row_bytes = type_row_bytes(w.gate_exps->type, d), a.exp_bytes = a.row_bytes * 2 * ff;
-    host_layer = layer;
     if (wide_gate || wide_down) group_experts(ids, nw);
-    launch_experts(w.gate_exps->type, a, wide_gate ? qx_y.xh.as<__half>() : nullptr);
+    launch_experts_ringed(w.gate_exps->type, a, wide_gate ? qx_y.xh.as<__half>() : nullptr, layer, *w.gate_exps, false);
     prof.mark(kKindMv);
     kern::MatvecArgs b = a;
     b.x_div = 1, b.k = ff, b.out_rows = d;
-    b.exp_ptrs = expert_table(layer, *w.down_exps, true);
+    b.exp_ptrs = exp_ptrs(layer, *w.down_exps);
     b.w = b.exp_ptrs ? nullptr : raw(*w.down_exps).as<uint8_t>();
     b.y = sc("ey", (size_t)nw * d);
     b.row_bytes = type_row_bytes(w.down_exps->type, ff), b.exp_bytes = b.row_bytes * d;
     const __half* down_xh = nullptr;
     prepare_down_act(a.y, w.down_exps->type, b, down_xh);
-    launch_experts(w.down_exps->type, b, down_xh);
-    ring_after_experts();
+    launch_experts_ringed(w.down_exps->type, b, down_xh, layer, *w.down_exps, true);
     prof.mark(kKindMv);
     if (out) {  // otherwise the combine is part of the FFN convolution
         k_ik_moe_combine<<<(unsigned)(((size_t)nt * d + 255) / 256), 256, 0, st>>>(b.y, wts, out, d, nu, nt);

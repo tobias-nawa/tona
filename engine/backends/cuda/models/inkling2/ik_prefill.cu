@@ -25,23 +25,6 @@ int expert_bn() {
     return bn;
 }
 
-// TONA_IK_HOSTREAD=1: what the grouped GEMM reads from the mapped host block, counted from the tiles of every wide
-// pass (a tile reads its expert's rows once; mapped memory is not cached on the GPU, so each tile is a new read over
-// the link). Printed at exit: tiles on host experts, the distinct experts of each call, and the bytes of both.
-struct HostReadCount {
-    long calls = 0, tiles = 0, host_tiles = 0, host_distinct = 0;
-    double tile_bytes = 0, distinct_bytes = 0;
-    ~HostReadCount() {
-        if (!calls) return;
-        std::fprintf(stderr,
-                     "ik hostread: %ld expert calls, %.1f tiles per call, %.1f of them on host experts "
-                     "(%.1f distinct experts per call); host bytes read %.2f GB by tiles, %.2f GB if each expert were "
-                     "read once\n",
-                     calls, (double)tiles / calls, (double)host_tiles / calls, (double)host_distinct / calls,
-                     tile_bytes / 1e9, distinct_bytes / 1e9);
-    }
-} g_host_read;
-
 }  // namespace
 
 const IkFp8Mat* IkForward::Impl::fp8_mat(const TensorInfo& t) {
@@ -102,7 +85,8 @@ void IkForward::Impl::group_experts(const int* ids, int n_pairs) {
 }
 
 // The expert matvec of the narrow passes, else the grouped GEMM over the pairs grouped by group_experts
-void IkForward::Impl::launch_experts(uint32_t type, const kern::MatvecArgs& m, const __half* xh) {
+void IkForward::Impl::launch_experts(uint32_t type, const kern::MatvecArgs& m, const __half* xh, int slot_lo,
+                                     int slot_hi) {
     if (!wide_pass || !ik_experts_use_gemm(type, m.k, m.out_rows)) {
         kern::launch_matvec(type, m, st);
         return;
@@ -111,6 +95,7 @@ void IkForward::Impl::launch_experts(uint32_t type, const kern::MatvecArgs& m, c
     IkGemmArgs a{};
     a.w = m.w, a.exp_ptrs = m.exp_ptrs, a.xh = xh, a.pairs = gpairs.as<int32_t>(), a.tasks = gtasks.as<IkGemmTask>();
     a.y = m.y, a.row_bytes = m.row_bytes, a.exp_bytes = m.exp_bytes, a.k = m.k, a.out_rows = m.out_rows;
+    a.slot_lo = slot_lo, a.slot_hi = slot_hi;
     a.n_tasks_dev = gcount.as<int>(), a.x_div = m.x_div, a.n_tasks = (int)(nt * h.n_used / bm + h.n_expert);
     const bool wide_n = expert_bn() == 128;
     const bool ok = bm == 128  ? ik_gemm_launch<128>(type, a, a.n_tasks, st)
@@ -118,25 +103,6 @@ void IkForward::Impl::launch_experts(uint32_t type, const kern::MatvecArgs& m, c
                                          : ik_gemm_launch<64>(type, a, a.n_tasks, st))
                                : ik_gemm_launch<32>(type, a, a.n_tasks, st);
     if (!ok) throw std::runtime_error("IkForward: expert GEMM type");
-    static const bool count = env::flag("TONA_IK_HOSTREAD");
-    if (count && m.exp_ptrs) {
-        cuda_check(cudaStreamSynchronize(st), "hostread sync");
-        int n = 0;
-        cuda_check(cudaMemcpy(&n, gcount.as<int>(), 4, cudaMemcpyDeviceToHost), "hostread count");
-        std::vector<IkGemmTask> t((size_t)n);
-        cuda_check(
-            cudaMemcpy(t.data(), gtasks.as<IkGemmTask>(), (size_t)n * sizeof(IkGemmTask), cudaMemcpyDeviceToHost),
-            "hostread tasks");
-        const int first_host = vram_experts_for(host_layer);
-        std::vector<char> seen(h.n_expert, 0);
-        long host_tiles = 0, distinct = 0;
-        for (const IkGemmTask& k : t)
-            if (k.slot >= first_host) host_tiles++, distinct += !seen[(size_t)k.slot] ? (seen[(size_t)k.slot] = 1) : 0;
-        g_host_read.calls++, g_host_read.tiles += n, g_host_read.host_tiles += host_tiles,
-            g_host_read.host_distinct += distinct;
-        g_host_read.tile_bytes += (double)host_tiles * (double)m.exp_bytes;
-        g_host_read.distinct_bytes += (double)distinct * (double)m.exp_bytes;
-    }
 }
 
 }  // namespace tona::cuda

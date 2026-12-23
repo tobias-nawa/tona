@@ -3,7 +3,9 @@
 // Internal state of IkForward (ik_forward.cu, ik_visit.cu): weights on the device, the state of every visit slot, the
 // block list of the depth attention and the scratch vectors of one token.
 #pragma once
+
 #include <array>
+#include <climits>
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -142,7 +144,8 @@ struct IkForward::Impl {
     void mv_chunk(const TensorInfo& w, IkQuantX& q, int vec, const float* x, float* y, TokSpan span);
     void gemm_dense(const TensorInfo& w, IkQuantX& q, int vec, float* y);
     void group_experts(const int* ids, int n_pairs);
-    void launch_experts(uint32_t type, const kern::MatvecArgs& a, const __half* xh);
+    void launch_experts(uint32_t type, const kern::MatvecArgs& a, const __half* xh, int slot_lo = 0,
+                        int slot_hi = INT_MAX);
     void launch_pass(CudaGraphExec* exec);
     void fetch_logits(int n_log, float* out);
     void upload_inputs(const int32_t* tokens, int n);
@@ -153,12 +156,13 @@ struct IkForward::Impl {
     // The experts that stay in host memory, through a device ring in the wide passes (ik_host_ring.cu)
     size_t host_expert_bytes(uint32_t layer) const;
     void ring_begin_pass();
-    void ring_queue_copy(size_t vi);
-    void ring_queue_from(size_t vi);
+    void ring_plan();
+    void ring_queue_copy(size_t unit);
     void ring_before_visit(size_t vi);
-    void ring_after_experts();
     void ring_end_pass();
-    const uint8_t* const* expert_table(uint32_t layer, const TensorInfo& t, bool down);
+    void launch_experts_ringed(uint32_t type, kern::MatvecArgs a, const __half* xh, uint32_t layer, const TensorInfo& t,
+                               bool down);
+    const uint8_t* const* ring_table(const TensorInfo& t, const IkRingUnit& u, int slot);
     IkHostRing ring;
     void forward_body();  // the visits and the head up to the logits on the device
     void capture_graph(CudaGraphExec& exec);
@@ -219,8 +223,7 @@ struct IkForward::Impl {
     uint64_t sealed_allocs = 0;  // dev_alloc_count() at the seal
     bool kv_int8 = false;        // the caches of the global visits are quantized rows (models/inkling/kv_format.h)
     tona::kv8::StateFormat kv_fmt = tona::kv8::StateFormat::F16;  // which rows: int8, int4 (K4V4)
-    uint32_t host_layer = 0;  // the layer whose experts launch_experts reads (the host-read count of TONA_IK_HOSTREAD)
-    bool wide_pass = false;   // the pass in flight has more than 8 tokens: GEMMs on F16 activations
+    bool wide_pass = false;  // the pass in flight has more than 8 tokens: GEMMs on F16 activations
     DevBuf pos_dev, saved, hist_mark;
     PinnedBuf host_rows, host_taus, host_pos, host_logits;
     DevBuf row_part_buf;  // 4 regions of kIkRowPartFloats floats (ik_forward.cu)
