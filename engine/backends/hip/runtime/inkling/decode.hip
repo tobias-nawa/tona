@@ -14,6 +14,7 @@
 #include "backends/hip/runtime/inkling/forward.h"
 #include "backends/hip/runtime/inkling/kernels.h"
 #include "backends/hip/runtime/inkling/prof.h"
+#include "core/host_logits.h"
 #include "models/inkling/kv_format.h"
 #include "models/inkling/vram_geometry.h"
 

@@ -319,6 +319,7 @@ int main() {
     tona::test::set_env("TONA_TEST_STASH_RESERVE_GB", "100");
     return tona::test::run("test_pieces_job", [] {
         const tona::test::TempDir tmp("pieces-job");
+        const EnvVar plenty_of_ram("TONA_TEST_FREE_RAM_GB", kPlentyOfRamGb);
         const std::string model_path = tona::test::lc::write_tiny_bolt(tmp, "tiny.gguf");
         const auto model = tona::load_model(model_path);
         const tona::Tokenizer tok(model->gguf());
