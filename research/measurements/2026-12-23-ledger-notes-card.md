@@ -113,3 +113,11 @@ The replay sessions are synthetic and use many names of one pattern (helper_0, h
 
 Counter status ("Status: tests N of 90 passed.", 60 repeats, `test_ledger_dup`): with a subject (slot key) 1 active item,
 the newest value replaces the old one; without a subject all 60 stay active.
+
+Head fill by families (`Ledger::render` with a byte cap): items that differ only in digit runs form a family; when the head
+cannot hold everything it takes one item of each family per round, the newest of a family first, families in the order of
+the groups and of their first item. Nothing is deleted; what is left out stays in the ledger for recall. Test
+`test_ledger_dup`: 60 counters plus 20 single decisions in a budget for about 25 items: all 20 decisions in, newest
+counter in, oldest counter out; everything fits: byte-identical rendering. Replays (46 ledger sessions): all counters
+(`max_sent`, `guard_added`, `reused`, `compactions`, `prefix_violations`) are identical before and after, because no replay
+ledger exceeds its head budget.

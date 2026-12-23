@@ -142,6 +142,8 @@ public:
     static Ledger from_json(const json& doc);
 
 private:
+    // The items of the rendering that fit max_chars (see ledger_budget.cpp)
+    std::vector<bool> fitting(size_t max_chars) const;
     LedgerItem* find_mut(const std::string& id);
     std::string next_id(LedgerKind k);
     void apply_json_adds(const json& doc, int section_id, const std::string& scope, DiffResult& out);
