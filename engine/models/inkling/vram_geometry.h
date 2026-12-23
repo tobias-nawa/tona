@@ -79,14 +79,18 @@ inline int64_t cuda_work_bytes(const BufferShape& s, int pass, int taps) {
 }
 
 // CUDA: the live state is the saved one (cuda_state_bytes: the histories and the local rings) plus the trail rows of
-// every visit (the histories and eight rows more, ik_forward.cu), the split-K partial buffer of the row GEMM, and four
-// bytes of 2d per token of the pass. Measured at the 16 GB card, passes of 1,024 and 512: 371 and 282 MiB, the sum
-// gives 371.2 and 282.9.
+// every visit (the histories and eight rows more, ik_forward.cu), the split-K partial buffer of the row GEMM, four
+// bytes of 2d per token of the pass, and what cudaMalloc rounds up of the local rings (a K and a V buffer of (window +
+// pass) rows per local visit: 3 MiB each at a pass of 512 rounds to 4, 80 MiB over the 40 buffers; 4 MiB each at 1,024
+// loses nothing). Measured at the 16 GB card, passes of 1,024 and 512: 371 and 282 MiB as buffers, 388 and 366 taken;
+// the sum gives 371.2 and 282.9, and 371.2 and 362.9 with the rounding.
 inline int64_t cuda_live_state_bytes(const BufferShape& s, int pass) {
-    constexpr int64_t kFloat = 4, kTrailRows = 8;
+    constexpr int64_t kFloat = 4, kTrailRows = 8, kHalf = 2;
     const int64_t kv = s.n_head_kv * s.head_dim, trail = s.conv - 1 + kTrailRows;
+    const int64_t ring = (s.window + pass) * kv * kHalf;
+    const int64_t ring_loss = (kCudaGranuleBytes - ring % kCudaGranuleBytes) % kCudaGranuleBytes;
     return cuda_state_bytes(s, pass) + s.visits * trail * (2 * kv + 2 * s.d) * kFloat + kCudaRowPartBytes +
-           static_cast<int64_t>(pass) * 2 * s.d * kFloat;
+           static_cast<int64_t>(pass) * 2 * s.d * kFloat + 2 * (s.visits - s.global_visits) * ring_loss;
 }
 
 // CUDA: device memory of the captured graphs of the narrow passes
