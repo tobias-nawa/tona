@@ -22,9 +22,10 @@ double kv_bytes_per_pos(const std::string& backend, const std::string& model, co
 int kv_max_agents(const std::string& backend, const std::string& model);
 
 // Context per agent to write for the settings (model, RAM, VRAM, agents, drafter). Where the cache is in RAM the
-// experts stay pinned first and the context is a step (plan_context). Where it is in graphics memory the engine plans
-// it continuously, so the value is the request that makes the engine give its largest context: its own planner is
-// called with the card's numbers (Inkling) or the card's share is divided by the row, never rounded to a step.
+// experts stay pinned first and the context is the largest that fits (plan_context). Where it is in graphics memory the
+// engine plans it continuously, so the value is the request that makes the engine give its largest context: its own
+// planner is called with the card's numbers (Inkling) or the card's share is divided by the row, never rounded to a
+// step.
 int plan_kv_context(const std::string& backend, const Settings& s);
 
 // The context the engine's own planner gives for a request of `wanted` positions on the card of the settings (0: it

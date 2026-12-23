@@ -15,7 +15,7 @@ void register_model() {
                           {RecurrentKind::DeltaNet, true, false, false, false, true},
                           {},
                           [](Gguf&& g) { return std::make_unique<Qwen35MoeModel>(std::move(g)); },
-                          tona::kv8::int8_card_rows("Ornith and Coder")});
+                          tona::kv8::int8_card_rows("Ornith")});
 }
 
 }  // namespace tona::models::qwen35moe

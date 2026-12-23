@@ -282,7 +282,7 @@ void test_every_model_has_a_kv_row() {
         const tona::kv8::ModelFormats& row = d.kv_formats;
         EXPECT(row.model[0] != '\0');
         for (size_t p = 0; p < tona::kv8::kPlatformCount; p++) {
-            if (row.native[0] != '\0') continue;
+            if (row.native[p] != nullptr) continue;
             EXPECT(row.supported[p] != 0);
             EXPECT((row.supported[p] & format_bit(row.start[p])) != 0);
         }

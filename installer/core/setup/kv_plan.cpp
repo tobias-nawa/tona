@@ -32,7 +32,6 @@ namespace {
 
 constexpr double GB = 1e9;
 // Smallest context the plan names when the card holds less than the floor; below it nothing starts (check() says so)
-constexpr int kContextGrain = 1024;
 constexpr int kContextBottom = 4096;
 
 kvrows::Backend backend_of(const std::string& name) {
@@ -268,9 +267,9 @@ int kv_max_agents(const std::string& backend, const std::string& model) {
     return std::clamp(row_of(backend, model).max_agents, 1, kMaxAgents);
 }
 
-// Context per agent for a cache in RAM: the largest step that fits above the pinned experts (plan_context). Where not
-// even the first step fits, the RAM limit is below the experts' and the cache is not what limits the context: the floor
-// is then the positions the setup hands out in total (kContextFloor per wanted agent), shared by the agents.
+// Context per agent for a cache in RAM: the largest context that fits above the pinned experts (plan_context). Where
+// not even the first step fits, the RAM limit is below the experts' and the cache is not what limits the context: the
+// floor is then the positions the setup hands out in total (kContextFloor per wanted agent), shared by the agents.
 static int ram_ctx(const std::string& backend, const Settings& s, int agents) {
     const int stepped = plan_context(
         {s.ram_gb, model_memory_of(s).pin_all_gb(), kv_bytes_per_pos(backend, s.model, s.drafter), agents});

@@ -76,6 +76,9 @@ void test_single_format_and_native() {
     EXPECT(resolve(card, KvPlatform::Cuda, Request::F16).format == StateFormat::F16);
     EXPECT(resolve(card, KvPlatform::Hip, Request::F16).format == StateFormat::Int8);
     EXPECT(resolve(card, KvPlatform::Metal, Request::Auto).format == StateFormat::F16);
+    EXPECT(resolve(card, KvPlatform::Cpu, Request::Auto).native_only);
+    EXPECT(resolve(card, KvPlatform::Cpu, Request::Int8).notice ==
+           "Dense does not support TONA_KV_FORMAT=int8 on CPU; its cache has one format, f32.");
 }
 
 }  // namespace
