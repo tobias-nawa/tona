@@ -27,10 +27,12 @@ using ::tona::kSmallestOfferedCtx;
 // Policy: the decode time a short chat may lose to get more context than the card holds beside all experts (the
 // accepted loss of 2.9 % for more context). Expert slots that move to host RAM pay for the extra context with it.
 inline constexpr double kContextLossShare = 0.029;
-// Decode time lost per unit of the share of routed experts that sits in host RAM (HIP, gfx1200, drafter on: measured
-// 0.79 at 17 % missing and 0.57 at 51 % missing in 2026-12-03-inkling-offload-hip.md; the 111-against-128-slot run of
-// 2026-12-23 replaces it). Not measured on CUDA: the HIP value is used there.
-inline constexpr double kLossPerMissingShare = 0.79;
+// Decode speed lost per unit of the share of routed expert bytes that sit in host RAM (HIP, gfx1200, drafter on): short
+// prompts of 8 kinds, 12.6 % of the expert bytes missing (outer layers 94 of 128 slots), 6.2 % less decode tok/s, so
+// 0.49; the 16K prompt lost 3.8 % per pass (0.30), so the short chat is the case the rule protects. Measured
+// 2026-12-23, research/measurements/2026-12-23-hip-vram-accounting.md. Not measured on CUDA: the HIP value is used
+// there.
+inline constexpr double kLossPerMissingShare = 0.49;
 
 struct VramBudget {
     int64_t free_vram = 0;           // free VRAM bytes (already capped by TONA_VRAM_GB if set)

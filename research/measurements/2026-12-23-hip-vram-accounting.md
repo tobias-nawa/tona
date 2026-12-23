@@ -181,3 +181,62 @@ Same planner harness with the rc.8 inputs (row 32,768 B, drafter 469 MB plus 4,0
 | 16 GB | 93,073, 122 | 208,783, 122 | 262,144, 111 |
 
 No card is below its rc.8 value, and the slot count is above it on every card.
+
+## Measured: 262,144 against 180,000 (3 rounds, one start each per round, same build, window with no other jobs)
+
+16K prompt, 300 tokens, five repeats per start, drafter on, packed 4-bit rows. Plan at request 262,144: core 128 of 128
+and outer experts partly in host RAM; at 180,000 every expert resident.
+
+| Request | Context given | Expert slots per layer | Decode tok/s (3 rounds) | ms per pass | Prefill tok/s | GTT max (MiB) |
+|---|---|---|---|---|---|---|
+| 180,000 | 174,273 | 127 | 63.9, 63.9, 63.9 | 34.1 | 2,113 to 2,140 | 1,278 |
+| 262,144 | 253,000 to 256,000 | 110 | 58.8, 59.0, 58.4 | 35.3 | 2,086 | 2,400 (host-resident experts are pinned system memory) |
+
+Decode with 110 of 128 slots: -8.0 % tok/s (spread under 1 %), +3.4 % ms per pass (the coordinator's reading of the
+server logs, repeats 2 to 6: 35.56 against 34.27 ms, +3.8 %; 58.5 against 63.9 tok/s); prefill -1.3 %. The earlier
+expectation (6 to 10 % at 111 slots, 0.6 % per slot) was wrong on both counts: the 16K prompt loses 0.11 % per missing
+slot. Accepted tokens per pass were 2.08 against 2.18 on this prompt; the replies of the two arms differ (experts left in
+host RAM are computed on the CPU).
+
+## Is the lower tokens per pass real? Eight prompts, order A B B A
+
+Eight different prompts (code and prose, 1,300 tokens each, first 5,000 bytes of repo files), 300 tokens, greedy, arms at
+180,000 (128 of 128 slots) and 262,144 (outer layers 94 of 128, 1.20 GB of 9.52 GB of expert bytes in host RAM), two starts per
+arm.
+
+| Prompt | Tokens per pass 180,000 / 262,144 | Decode tok/s 180,000 / 262,144 | Change |
+|---|---|---|---|
+| 1 | 2.17 / 2.25 | 69.0 / 67.0 | -2.9 % |
+| 2 | 3.09 / 3.07 | 91.1 / 83.9 | -7.9 % |
+| 3 | 3.22 / 3.23 | 92.4 / 86.3 | -6.6 % |
+| 4 | 2.17 / 2.23 | 70.3 / 68.2 | -3.0 % |
+| 5 | 2.41 / 2.34 | 75.5 / 69.2 | -8.3 % |
+| 6 | 2.90 / 2.90 | 86.6 / 81.3 | -6.1 % |
+| 7 | 2.16 / 2.14 | 69.3 / 65.6 | -5.3 % |
+| 8 | 2.30 / 2.21 | 73.9 / 67.0 | -9.3 % |
+
+Mean tokens per pass 2.55 against 2.55: the drop to 2.08 on the 16K prompt was the prompt, not the experts on the CPU. The
+loss is in time per pass: median 31.74 against 33.66 ms (+6.0 %), mean decode -6.2 % for 12.6 % of the expert bytes
+missing, so kappa = 0.49 per unit of the missing share of expert bytes (short chat; the 16K prompt gives 0.30 because
+attention takes a larger part of the pass). `kLossPerMissingShare` is 0.49.
+
+Rule calculated with kappa 0.49 (desktop counted, int4 rows with drafter, floor 65,536, tau 2.9 %):
+
+| Card | Context | Expert slots | rc.8 context, slots |
+|---|---|---|---|
+| 8 GB | 104,851 | 25 | 65,536, 18 |
+| 12 GB | 104,851 | 81 | 65,536, 72 |
+| 15 GB | 149,034 | 119 | 84,905, 110 |
+| 16 GB | 223,713 | 119 | 93,073, 122 |
+| 20 GB | 262,144 | 128 | -: not measured |
+| 24 GB | 262,144 | 128 | -: not measured |
+
+One repeat of the 262,144 start of round 1 took 44.6 ms per pass (13:46:11), not explained.
+
+Ministral 3 at request 262,144 on the 16 GB card (int8 rows, no experts): 75,284 positions given, 880 MiB free after the
+load against a reserve of 1,024 MiB (the cache is not sized after the load yet on this model). Granite: -: not measured
+(no model file on this machine).
+
+Startup at request 65,536 on the 16 GB card: 65,536 positions given in full, 128 slots, 1,186 MiB free after the load
+(the plan reads the card after the runtime's first launch, 169 MiB). Startup at request 262,144: 253,434 to 256,417
+positions given (plan 262,144; the fit lowers by 5,727 positions, 78 MiB), 988 to 997 MiB free after the load.
