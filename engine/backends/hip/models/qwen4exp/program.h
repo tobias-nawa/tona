@@ -76,7 +76,7 @@ private:
     };
 
     static Dims dims_of(const Hparams& h);
-    static bool hc_planes_fit(const Dims& dm, int64_t rank);
+    static bool hc_planes_fit(const Dims& dm, int64_t rank, const Gguf& file);
 
     // --- buffers (buffers.cpp)
     void alloc_streams();

@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/models/qwen4exp/hc_planes.h"
 #include "backends/hip/models/qwen4exp/program.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
@@ -11,10 +12,13 @@
 namespace tona::gpu {
 
 // Two int8 planes per activation need the fused steps (OP_GR_DOWN, OP_GR_UP_MIX), the only ones that read the second
-// plane: the shapes of their conditions (gr_down, gr_up) and the LDS of the up step with both planes.
-// TONA_MEGA_HC_PLANES=0 keeps one plane (the Q8_0 form of 2026-10-23).
-bool Qwen4ExpProgram::hc_planes_fit(const Dims& dm, int64_t rank) {
-    if (env::flag("TONA_MEGA_NO_FUSE_GR") || env::integer("TONA_MEGA_HC_PLANES", 1) == 0) return false;
+// plane: the shapes of their conditions (gr_down, gr_up) and the LDS of the up step with both planes. The model's own
+// entry in hc_planes.h says whether it takes them; TONA_MEGA_HC_PLANES=1 or 2 overrides it.
+bool Qwen4ExpProgram::hc_planes_fit(const Dims& dm, int64_t rank, const Gguf& file) {
+    const int planes =
+        (int)env::integer("TONA_MEGA_HC_PLANES",
+                          hc_planes_of(file.has("general.name") ? file.get_string("general.name") : std::string()));
+    if (env::flag("TONA_MEGA_NO_FUSE_GR") || planes < 2) return false;
     const int64_t lds_need =
         MEGA_BMAX * (2 * (rank + rank / 32 * (int64_t)sizeof(Q8Meta)) + 32 * (int64_t)sizeof(float));
     return dm.hd_all % 64 == 0 && dm.hd_all >= 2048 && dm.hc == 4 && dm.d % 32 == 0 && rank % 32 == 0 &&

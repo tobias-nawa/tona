@@ -28,7 +28,7 @@ Qwen4ExpProgram::Qwen4ExpProgram(ProgramBuilder& pb)
       m_(pb.model()),
       dm_(dims_of(pb.hparams())),
       hc8_(pb.mega().int8_ && !env::flag("TONA_MEGA_HC_BF16")),
-      hc2_(hc8_ && hc_planes_fit(dm_, h_.hc_rank)) {}
+      hc2_(hc8_ && hc_planes_fit(dm_, h_.hc_rank, pb.model().gguf())) {}
 
 void Qwen4ExpProgram::tap() {
     static const char* const out = env::text("TONA_TAP_OUT");
