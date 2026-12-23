@@ -51,6 +51,22 @@ inline int64_t ik_dense_rounding_bytes(const Inkling2LoopModel& m) {
     return loss;
 }
 
+// Weights on the device: every tensor but the token embedding (a host lookup)
+inline size_t ik_weight_bytes(const Inkling2LoopModel& m) {
+    size_t n = 0;
+    for (const TensorInfo& t : m.gguf().tensors()) n += t.bytes;
+    return n - m.tok_embd()->bytes;
+}
+
+inline size_t ik_expert_weight_bytes(const Inkling2LoopModel& m) {
+    size_t n = 0;
+    for (const Inkling2Layer& L : m.layers()) {
+        if (L.moe.gate_exps) n += L.moe.gate_exps->bytes;
+        if (L.moe.down_exps) n += L.moe.down_exps->bytes;
+    }
+    return n;
+}
+
 inline constexpr size_t kDrafterVram = static_cast<size_t>(inkling::kCudaDrafterWeightBytes);
 
 // What the plan counts for each stage of the load (the stage log prints it beside what the card took): the live state,
@@ -82,21 +98,5 @@ inline size_t ik_drafter_kv_row_bytes(const Inkling2Hparams& h) {
 }
 
 inline size_t ik_kv_row_bytes(const Inkling2Hparams& h) { return (size_t)inkling::kv_bytes_per_position(h); }
-
-// Weights on the device: every tensor but the token embedding (a host lookup)
-inline size_t ik_weight_bytes(const Inkling2LoopModel& m) {
-    size_t n = 0;
-    for (const TensorInfo& t : m.gguf().tensors()) n += t.bytes;
-    return n - m.tok_embd()->bytes;
-}
-
-inline size_t ik_expert_weight_bytes(const Inkling2LoopModel& m) {
-    size_t n = 0;
-    for (const Inkling2Layer& L : m.layers()) {
-        if (L.moe.gate_exps) n += L.moe.gate_exps->bytes;
-        if (L.moe.down_exps) n += L.moe.down_exps->bytes;
-    }
-    return n;
-}
 
 }  // namespace tona::cuda

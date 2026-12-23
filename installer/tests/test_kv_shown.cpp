@@ -256,8 +256,6 @@ void test_card_against_the_engine_plan() {
 }
 
 int main() {
-    // the reference runs of the engine in this file (the farm's stage logs) had the host-expert ring on
-    tona::test::set_env("TONA_IK_HOST_RING", "1");
     return tona::test::guard("kv_shown", [&] {
         return run("kv_shown", [&] {
             test_shown_context_never_above_the_engine();

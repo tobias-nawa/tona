@@ -112,6 +112,9 @@ tona::inkling::RingShape ring_shape() {
 // without the ring prices the direct reads (never 0, never an empty hook), and a rate that could not be measured keeps
 // the narrow pass.
 void test_pass_choice_prices_every_host_path() {
+    // the ring is on by default (the whole prefill gain of the experts in host RAM depends on it)
+    EXPECT(tona::cuda::kIkHostRingDefault);
+    EXPECT(tona::cuda::ik_host_ring_enabled());
     const std::vector<int> narrow(24, 100), wide(24, 96);
     for (const bool ring_on : {false, true}) {
         for (const double rate : {0.0, 8.4e9}) {

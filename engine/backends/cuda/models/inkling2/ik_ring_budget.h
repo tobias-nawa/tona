@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <utility>
 #include <vector>
@@ -49,6 +50,18 @@ inline void ik_set_ring(const Inkling2LoopModel& m, IkVramBudget& b, int pass) {
         s.layer_bytes.push_back(g + d), s.tensor_bytes.push_back(std::max(g, d));
     }
     ik_set_host_path(s, b, host_copy_bytes_per_s(), host_read_bytes_per_s());
+}
+
+// What the plan decided and the rates it was made with, to compare with the setup's plan (TONA_CUDA_ALLOC_CHECK)
+inline void ik_log_plan(const IkVramPlan& p, int pass, const DeviceInfo& dev) {
+    const auto& v = p.vram_experts_by_layer;
+    const int lo = v.empty() ? p.vram_experts_per_layer : *std::min_element(v.begin(), v.end());
+    const int hi = v.empty() ? p.vram_experts_per_layer : *std::max_element(v.begin(), v.end());
+    std::fprintf(
+        stderr,
+        "cuda inkling2: plan: pass %d, experts per layer %d to %d, ring parts %d, host copy %.2f GB/s, host read "
+        "%.2f GB/s, device %.0f GB/s\n",
+        pass, lo, hi, p.ring_parts, host_copy_bytes_per_s() / 1e9, host_read_bytes_per_s() / 1e9, dev.bw_gbps);
 }
 
 }  // namespace tona::cuda

@@ -153,6 +153,7 @@ public:
         // Everything but the KV rows first (weights, experts, drafter, state, the work buffers of every pass shape and
         // the graphs), then the free memory is measured and the rows get what is left above the reserve
         const int64_t planned_ctx = max_ctx_;
+        if (env::flag("TONA_CUDA_ALLOC_CHECK")) ik_log_plan(plan_, chunk_, dev_);
         IkMemStages stages;
         fw_ =
             std::make_unique<IkForward>(m, max_ctx_, chunk_, plan_.vram_experts_per_layer, plan_.vram_experts_by_layer,
