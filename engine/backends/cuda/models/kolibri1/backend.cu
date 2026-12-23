@@ -100,7 +100,7 @@ public:
         if (n <= 0) return;
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA kolibri1: context length exceeded");
         if (run_->prefill_chunk() > 0) {
-            run_->prefill(tokens, n, nll);
+            run_->prefill(tokens, n, nll, &prefill_abort());
             stats_.launches += (n + run_->prefill_chunk() - 1) / run_->prefill_chunk();
             sync_stats();
             return;
@@ -108,6 +108,7 @@ public:
         const int s = run_->slot();
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         for (int i = 0; i < n; i += backend::BMAX) {
+            throw_if_prefill_aborted();
             const int nb = std::min(backend::BMAX, n - i);
             const float* lg = run_->forward(&s, &nb, 1, tokens + i);
             for (int t = 0; nll && t < nb && i + t + 1 < n; ++t) {

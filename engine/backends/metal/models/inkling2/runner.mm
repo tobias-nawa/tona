@@ -207,6 +207,7 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
     if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
     ScopedBuf rows{dev_, nll ? dev_.floats((uint64_t)NLL_ROWS * vocab_) : Buf{}};
     for (int done = 0; done < n;) {
+        if (aborted()) throw backend::PrefillAborted();  // nothing is in flight between chunks
         const int nb = std::min(chunk_, n - done);
         @autoreleasepool {
             by_visit(s.st, {tok + done, nb, s.pos, {}, true, nullptr, 0});
