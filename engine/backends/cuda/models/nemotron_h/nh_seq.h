@@ -9,6 +9,7 @@
 
 #include "backends/cuda/device.h"
 #include "backends/cuda/kv_cold.h"
+#include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/lookahead.h"
 #include "backends/cuda/miss_promote.h"
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
@@ -70,6 +71,9 @@ struct NhScratchSizes {
 NhSeqState make_nh_seq(const NemotronHparams& h, const NhSeqLayout& layout, int64_t max_ctx, cudaStream_t st);
 void copy_nh_recurrent(const NhRecurrentViews& src, NhRecurrentViews& dst, cudaStream_t st);
 void clear_nh_seq(NhSeqState& s, cudaStream_t st);
+std::vector<KvPlane> nh_kv_planes(const NhSeqState& s, const NhSeqLayout& layout);
+void stash_nh_seq_head(const NhSeqState& s, const NemotronHparams& h, const NhSeqLayout& layout, backend::HostSnap& out,
+                       cudaStream_t st);
 void stash_nh_seq(const NhSeqState& s, const NemotronHparams& h, const NhSeqLayout& layout, backend::HostSnap& out,
                   cudaStream_t st);
 void unstash_nh_seq(NhSeqState& s, const NemotronHparams& h, const NhSeqLayout& layout, const backend::HostSnap& in,

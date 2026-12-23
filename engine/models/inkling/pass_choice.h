@@ -21,9 +21,13 @@ inline constexpr double kCudaPrefillRateWide = 1889.0;
 // Decode rate of the same card with every expert resident (2026-11-30 forward measurement at 512 context, without the
 // drafter, so the answer time is an upper bound and the loss of missing experts is counted high)
 inline constexpr double kCudaDecodeRate = 74.0;
-// Prefill speed that the FP8 attention copies give (rate with them over rate without, minus one); to be measured
-// (ABBA at 17,000 prompt tokens), 0 until then: the copies are made only where they cost no context
-inline constexpr double kCudaFp8PrefillGain = 0.0;
+// Prefill speed that the FP8 attention copies give on the RTX 5060 Ti (rate with them over rate without, minus one):
+// ABBA at 17,594 prompt tokens, all experts resident, 1,833 and 1,852 tokens/s with the copies against 1,777 and
+// 1,777 without, +3.7 % (pairs +3.2 % and +4.2 %); two starts per arm give the sign, not a precise value, and the
+// break-even against context lies far above it. Other cards (such as 8 to 18 % named for the 4090) are not measured
+// here. The farm built beside the run and its load was not logged. The copies stay on cards whose context is at its
+// top whatever this value is.
+inline constexpr double kCudaFp8PrefillGain = 0.037;
 // The request the comparison is made for: the prompt length of the prefill measurement and an answer of 1,000 tokens
 inline constexpr double kTypicalPromptTokens = 17000.0;
 inline constexpr double kTypicalAnswerTokens = 1000.0;
@@ -40,13 +44,27 @@ struct PassRates {
     // ring_need), 0 when no expert is missing or the link is unmeasured.
     double ring_copy_narrow = 0.0, ring_copy_wide = 0.0;
     int pass_narrow = kCudaDefaultPass, pass_wide = kCudaFullCardPass;
+    // share of that time the compute does not hide: the ring's copies overlap it, direct reads of the host block do not
+    double exposed_share = kRingExposedShare;
 };
 
 // Seconds the prefill of the typical prompt takes with `rate` tok/s of compute in passes of `width` tokens, each pass
 // adding the exposed part of its ring copy
 inline double prefill_seconds(const PassRates& r, double rate, int width, double copy_seconds) {
     const double passes = r.prompt_tokens / std::max(1, width);
-    return r.prompt_tokens / rate + passes * (ring_pass_seconds(0.0, rate, copy_seconds));
+    return r.prompt_tokens / rate + passes * (ring_pass_seconds(0.0, rate, copy_seconds, r.exposed_share));
+}
+
+// One prefill pass of `width` tokens at the all-resident rate of its width (the wide rate from the wide pass up)
+inline double cuda_pass_compute_seconds(int width) {
+    return width / (width >= kCudaFullCardPass ? kCudaPrefillRateWide : kCudaPrefillRateNarrow);
+}
+
+// Wide graphs captured at a pass width: 128, 256, ... up to the width (ik_state.cu warm_graphs)
+inline int cuda_wide_graph_count(int width) {
+    int n = 0;
+    for (int w = 128; w <= width; w *= 2) ++n;
+    return n;
 }
 
 struct PassTradeoff {

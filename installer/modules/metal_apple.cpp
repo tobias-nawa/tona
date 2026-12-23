@@ -154,8 +154,10 @@ public:
     Settings recommend(const Hardware& h) const override {
         Settings s;
         s.backend = "metal";
-        s.model = primary_model(default_selection(budget_of(h)));
-        if (s.model.empty()) {
+        const HwBudget budget = budget_of(h);
+        s.model = primary_model(default_selection(budget));
+        // Where no model keeps a usable context on this Mac, none is recommended: check() says so before any download
+        if (s.model.empty() && no_model_note(budget).empty()) {
             s.model = metal_apple_model([](const std::string& id) {
                 const CatalogEntry* e = find_entry(id);
                 return e && pinned(*e);
@@ -220,6 +222,9 @@ public:
             n.push_back({true, std::format("GPU working set {:.1f} GB: at least {:.0f} GB needed for the Mac models",
                                            g->vram_total / GB, kMinGpuGb)});
         if (s.seqs > kMeasuredSeqs) n.push_back({false, "more than one conversation is not measured on the Mac"});
+        if (s.model.empty())
+            if (const std::string why = no_model_note(budget_of(h)); !why.empty()) n.push_back({true, why});
+        if (const std::string why = no_coding_note(budget_of(h)); !why.empty()) n.push_back({false, why});
         return n;
     }
 
@@ -235,6 +240,8 @@ public:
 };
 
 }  // namespace
+
+double metal_resident_gb(const std::string& model) { return resident_gb(model); }
 
 std::string metal_apple_model(const std::function<bool(const std::string&)>& installable) {
     if (installable("coder-dmt-164") && installable(drafter_entry_id("mtp", "coder-dmt-164"))) return "coder-dmt-164";

@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -36,7 +37,8 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_
       side_streams{CudaStream{cudaStreamDefault}, CudaStream{cudaStreamDefault}, CudaStream{cudaStreamDefault}},
       st(main_stream.get()),
       max_pass(max_pass_),
-      wddm_flush_stride(std::max(0, flags.wddm_flush_stride)) {
+      wddm_flush_stride(std::max(0, flags.wddm_flush_stride)),
+      ring_parts_planned(std::max(1, flags.ring_parts)) {
     ik_check_shapes(h);
     kv_fmt = inkling::kv_format_for(h);
     kv_int8 = kv8::is_quantized(kv_fmt);

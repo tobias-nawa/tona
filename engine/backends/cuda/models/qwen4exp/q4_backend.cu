@@ -163,6 +163,14 @@ public:
     const std::vector<int32_t>& snap_tokens() const override { return run_->cur().snap_tokens; }
     const std::vector<int32_t>& snap_tokens_of(int s) const override { return run_->at(s).snap_tokens; }
     void stash(backend::HostSnap& s) const override { run_->stash(s); }
+    // The file through a small buffer: K0, V0, K1, V1, ... of the QSA layers as stash() lays them out; the pooled
+    // index rows are in the head
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override { return run_->stash_plane_bytes(); }
+    void stash_head(backend::HostSnap& s) const override { run_->stash_head(s); }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override {
+        return run_->stash_kv_rows(plane, row0, rows, scratch);
+    }
     size_t stash_bytes() const override { return run_->stash_bytes(); }
     void unstash(const backend::HostSnap& s) override { run_->unstash(s); }
     bool snap_fits(const backend::HostSnap& s) const override { return run_->snap_fits(s); }

@@ -9,8 +9,10 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "backends/cuda/kernels/q4_idx_ring.h"
+#include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/plan.h"
 #include "models/kv_int8.h"
 #include "models/qwen4exp/qwen4exp.h"
@@ -377,6 +379,11 @@ inline backend::PassCosts cuda_pass_costs_qwen4exp(bool resident = false, double
     c.fill = 2.0;
     c.step = 1.5;
     return c;
+}
+
+// The planes of the saved KV rows: K then V of every QSA layer (see kv_plane_widths.h)
+inline std::vector<size_t> kv_widths(const Q4SeqLayout& l) {
+    return kv_layer_widths(l.n_qsa, [&](size_t) { return l.kv_k_one(); }, [&](size_t) { return l.kv_v_one(); });
 }
 
 }  // namespace tona::cuda

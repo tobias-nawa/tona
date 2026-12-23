@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "backends/hip/runtime/inkling/pick_counts.h"
+#include "backends/hip/runtime/inkling/read_counts.h"
 #include "backends/hip/runtime/inkling/weights.h"
 #include "base/env.h"
 #include "core/backend_types.h"
@@ -107,6 +108,8 @@ public:
     ArenaTotals arena_totals() const;
     size_t host_bytes() const { return w_.host_bytes; }
     int vram_experts() const { return w_.vram_experts; }
+    // Expert reads so far, by where the expert lives (read_counts.h); reads the device table, so call it between passes
+    ReadTotals read_totals() { return reads_.totals(); }
     void set_tap(Tap t) { tap_ = std::move(t); }
     // Test only: called with the experts the router chose for the last token of every visit, on the fast path too (the
     // graph is off while it is set, since the indices are read back after each router)
@@ -147,6 +150,7 @@ private:
     void control(const Ctrl& c, float* cur, const float* msg);
     void copy_rows(float* dst, int64_t dst_pitch, const float* src, int64_t src_pitch, int64_t width, int rows);
 
+    struct ChunkDiag;
     enum class Logits { None, Last, All };
     void run(const int32_t* tokens, int n, Logits logits, bool keep_out = true);
     void embed_upload(const int32_t* tokens, int n);
@@ -211,6 +215,7 @@ private:
     Tap tap_;
     ExpertTap expert_tap_;
     PickCounts picks_;  // router picks per layer and expert, when TONA_EXPERT_PROFILE_OUT is set
+    ReadCounts reads_;  // router picks per weight layer and expert, always: the reads of host RAM (stats)
     std::unique_ptr<Prof> prof_;
     std::unique_ptr<DSpark> dspark_;
     std::vector<Slot> slots_;

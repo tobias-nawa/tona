@@ -3,6 +3,7 @@
 // The KV cache of Ministral 3 on the CUDA backend: the store of one layer's K and V after RoPE, the F16 view of an int8
 // layer for the tensor-core prefill, and the export and import of the rows for saved states (F16 rows, or the int8
 // rows of models/kv_int8.h).
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/ministral3/forward.h"
 #include "backends/cuda/models/ministral3/kernels.h"
 #include "models/kv_int8.h"
@@ -47,48 +48,31 @@ void Forward::prefill_kv(uint32_t l, int64_t n_cells, const __half*& k, const __
     k = sk, v = sv;
 }
 
-void Forward::export_kv(uint8_t* dst, int64_t n_pos) const {
-    if (kv8_) {
-        const size_t bytes =
-            static_cast<size_t>(n_pos) *
-            tona::kv8::row_bytes(static_cast<int>(h_.n_head_kv), static_cast<int>(h_.head_dim), kv_row_format());
-        for (uint32_t l = 0; l < h_.n_layer; ++l)
-            cuda_check(cudaMemcpyAsync(dst + l * bytes, kv8_layer(l), bytes, cudaMemcpyDeviceToHost, st_),
-                       "export kv8");
-        cuda_check(cudaStreamSynchronize(st_), "export kv sync");
-        return;
-    }
-    const size_t bytes = static_cast<size_t>(n_pos) * h_.n_head_kv * h_.head_dim * sizeof(__half);
-    size_t off = 0;
+std::vector<KvPlane> Forward::kv_planes() const {
+    const std::vector<size_t> w = kv_uniform_widths(h_.n_layer, kv8_ != nullptr, kv_row_bytes() / h_.n_layer);
+    std::vector<KvPlane> v;
+    size_t i = 0;
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
-        cuda_check(cudaMemcpyAsync(dst + off, kc_[l], bytes, cudaMemcpyDeviceToHost, st_), "export k");
-        off += bytes;
-        cuda_check(cudaMemcpyAsync(dst + off, vc_[l], bytes, cudaMemcpyDeviceToHost, st_), "export v");
-        off += bytes;
+        if (kv8_) {
+            v.push_back({kv8_layer(l), nullptr, w[i++], SIZE_MAX});
+            continue;
+        }
+        v.push_back({reinterpret_cast<uint8_t*>(kc_[l]), nullptr, w[i++], SIZE_MAX});
+        v.push_back({reinterpret_cast<uint8_t*>(vc_[l]), nullptr, w[i++], SIZE_MAX});
     }
-    cuda_check(cudaStreamSynchronize(st_), "export kv sync");
+    return v;
+}
+
+void Forward::export_kv(uint8_t* dst, int64_t n_pos) const {
+    kv_planes_read(kv_planes(), static_cast<size_t>(n_pos), dst, st_);
 }
 
 void Forward::import_kv(const uint8_t* src, int64_t n_pos) {
-    if (kv8_) {
-        const size_t bytes =
-            static_cast<size_t>(n_pos) *
-            tona::kv8::row_bytes(static_cast<int>(h_.n_head_kv), static_cast<int>(h_.head_dim), kv_row_format());
-        for (uint32_t l = 0; l < h_.n_layer; ++l)
-            cuda_check(cudaMemcpyAsync(kv8_layer(l), src + l * bytes, bytes, cudaMemcpyHostToDevice, st_),
-                       "import kv8");
-        cuda_check(cudaStreamSynchronize(st_), "import kv sync");
-        return;
-    }
-    const size_t bytes = static_cast<size_t>(n_pos) * h_.n_head_kv * h_.head_dim * sizeof(__half);
-    size_t off = 0;
-    for (uint32_t l = 0; l < h_.n_layer; ++l) {
-        cuda_check(cudaMemcpyAsync(kc_[l], src + off, bytes, cudaMemcpyHostToDevice, st_), "import k");
-        off += bytes;
-        cuda_check(cudaMemcpyAsync(vc_[l], src + off, bytes, cudaMemcpyHostToDevice, st_), "import v");
-        off += bytes;
-    }
-    cuda_check(cudaStreamSynchronize(st_), "import kv sync");
+    kv_planes_write(kv_planes(), static_cast<size_t>(n_pos), src, st_);
+}
+
+void Forward::export_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* dst) const {
+    kv_plane_read(kv_planes().at(plane), row0, rows, dst, st_);
 }
 
 }  // namespace tona::cuda::ministral3

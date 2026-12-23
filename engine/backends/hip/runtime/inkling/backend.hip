@@ -167,6 +167,14 @@ void Backend::unsupported(const char* what) {
     throw std::runtime_error(std::format("Inkling backend: {} is not supported", what));
 }
 
+const backend::Stats& Backend::stats() const {
+    const ReadTotals t = fwd_->read_totals();
+    stats_.expert_hits = t.picks_vram;
+    stats_.gpu_direct = t.picks_host;
+    stats_.upload_bytes = t.host_bytes;
+    return stats_;
+}
+
 backend::Info Backend::info() const {
     backend::Info i;
     i.name = hip_arch_name();

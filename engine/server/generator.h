@@ -44,7 +44,9 @@
 #include "models/nemotron_h/dflash.h"
 #include "server/cache/chat_slots.h"
 #include "server/cache/checkpoint_policy.h"
+#include "server/cache/displace_mark.h"
 #include "server/cache/message_seams.h"
+#include "server/cache/parked_snap.h"
 #include "server/cache/pieces_job.h"
 #include "server/cache/prefix_store.h"
 #include "server/cache/stop_save.h"
@@ -65,10 +67,12 @@ struct PrefillInfo {
     size_t computed = 0;  // freshly computed tokens
     double seconds = 0;
     int slot = 0;          // 0: running conversation, 1: fetched from RAM, -1: new
-    double swap_ms = 0;    // stashing and fetching
+    double swap_ms = 0;    // fetching the conversation (new one: stashing the old one)
+    double keep_ms = 0;    // saving the conversation that left the slot, to the SSD when the RAM stash refused it
     size_t ckpt = 0;       // position of the checkpoint created by this request (0: none)
     bool tail = false;     // the last one of them is the one before the fixed end of the prompt
     double disk_ms = 0;    // checkpoint read from the SSD (0: not)
+    bool mapped = false;   // that checkpoint was copied into the slot from its file: swap_ms is that copy
     size_t done = 0;       // warm-up: prompt tokens the state covers (all unless a real request interrupted it)
     bool aborted = false;  // warm-up: interrupted at a slice boundary
 };
@@ -131,44 +135,6 @@ inline const float* shaped_row(Stream& s, const float* row, size_t V) {
     return s.smp.shaped() ? s.hist.shape(s.smp, row, V) : row;
 }
 
-// Stashed state of a parked mid-generation conversation (in RAM or spilled to a temporary .park SSD file).
-struct ParkedSnap {
-    backend::HostSnap snap;
-    std::string disk_path;
-    std::vector<int32_t> tokens;
-    std::vector<backend::ImageTag> image_tags;  // images among `tokens`, also when the snapshot is on the SSD
-    int64_t pos = 0;
-
-    ParkedSnap() = default;
-    ~ParkedSnap() { release(); }
-    ParkedSnap(const ParkedSnap&) = delete;
-    ParkedSnap& operator=(const ParkedSnap&) = delete;
-    ParkedSnap(ParkedSnap&& o) noexcept
-        : snap(std::move(o.snap)),
-          disk_path(std::move(o.disk_path)),
-          tokens(std::move(o.tokens)),
-          image_tags(std::move(o.image_tags)),
-          pos(o.pos) {
-        o.disk_path.clear();
-        o.pos = 0;
-    }
-    ParkedSnap& operator=(ParkedSnap&& o) noexcept {
-        if (this == &o) return *this;
-        release();
-        snap = std::move(o.snap);
-        disk_path = std::move(o.disk_path);
-        tokens = std::move(o.tokens);
-        image_tags = std::move(o.image_tags);
-        pos = o.pos;
-        o.disk_path.clear();
-        o.pos = 0;
-        return *this;
-    }
-    bool on_disk() const { return !disk_path.empty(); }
-    bool empty() const { return snap.tokens.empty() && disk_path.empty(); }
-    void release() noexcept;
-};
-
 class Generator {
 public:
     // dfl: DFlash2 drafter; nullptr: drafts come from the MTP head in the backend
@@ -219,8 +185,11 @@ public:
     void set_yield(std::function<void(double)> f) { yield_ = std::move(f); }
     void set_others_wait(std::function<bool()> f) { others_wait_ = std::move(f); }
     void halt() { halting_.store(true, std::memory_order_release); }  // Engine::halt: a write on its thread ends
-    // The checkpoint file over many calls (prefill_warm.cpp): one piece per pump, many if `idle`
+    // The checkpoint file over many calls: one piece per pump, many if `idle`; a file a request waits for always goes
+    // on
     bool pieces_open() const { return pieces_ != nullptr; }
+    enum class Displace { Go, Wait };
+    Displace wait_for_displacement(const std::vector<int32_t>& prompt, const std::vector<int>& busy);
     void pieces_pump(bool idle);
     // A reset, unstash, recovery or other restore point of `slot` (all if < 0) ends its job first; a `snapshot` of the
     // same conversation, further on, does not
@@ -367,9 +336,25 @@ private:
     void disk_scan();
     void disk_write(const Stashed& s);
     void disk_write(backend::HostSnap snap, std::vector<float> logits);
-    bool disk_write_in_pieces(double free, const std::vector<backend::ImageTag>& images, double pause_s = -1);
+    bool disk_write_in_pieces(double free, const std::vector<backend::ImageTag>& images, double pause_s, bool deferred);
     size_t restore_mapped(const Source& src, PrefillInfo& info);
-    bool disk_only_write(double pause_s = -1);  // the saved state to the SSD alone, true if queued; prefill_warm.cpp
+    // The saved state to the SSD alone, true if queued; deferred: a file in pieces opens, is not pumped
+    bool disk_only_write(double pause_s = -1, bool deferred = false);
+    int choose_slot(const std::vector<int32_t>& prompt, const std::vector<int>& busy);  // -1: none; no bookkeeping
+    size_t displace_open();  // tokens of the restore point that no file holds
+    // The write of a displaced conversation (cache/displace.cpp)
+    struct KeepPlan {
+        bool adopt;  // its file in pieces is open already
+        std::chrono::steady_clock::time_point until;
+    };
+    std::optional<KeepPlan> keep_plan();
+    void finish_other_file();
+    int displace_slot(const std::vector<int32_t>& prompt, const std::vector<int>& busy);  // -1: none to write
+    Displace displace_file(int slot);
+    bool displace_behind_other();
+    bool displace_start();
+    bool pump_one(bool idle, bool forced);          // one piece of pieces_; true: it goes on
+    std::optional<size_t> displace_plan(bool log);  // the tokens no file holds; none: nothing to write
     void ckpt_to_disk(size_t at);  // the checkpoint of `at` tokens: its stash entry, else a transient snapshot
     bool disk_read(const OnDisk& d, backend::HostSnap& snap, std::vector<float>& logits) const;
     int pick_resume_slot(const std::vector<int>& busy);
@@ -467,6 +452,7 @@ private:
     uint64_t fingerprint_ = 0;
     DiskCacheWriter disk_writer_;
     std::unique_ptr<PiecesJob> pieces_;  // after disk_writer_: dropped first
+    DisplaceMark displace_;
     std::function<void(double)> yield_;
     std::function<bool()> abort_;  // warm-up only: true ends the computation at the next slice boundary
     // A stream decodes or a real request waits: a checkpoint write does not start and goes one piece at a time

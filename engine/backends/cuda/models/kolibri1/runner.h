@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/kolibri1/offload.h"
 #include "backends/cuda/models/kolibri1/plan.h"
 #include "backends/cuda/models/kolibri1/prefill.h"
@@ -104,6 +105,12 @@ public:
         stream_.sync();
     }
     void stash(backend::HostSnap& out) const { slots_[cur_slot_].stash(layout_, out, stream_.get()); }
+    void stash_head(backend::HostSnap& out) const { slots_[cur_slot_].stash_head(out, stream_.get()); }
+    std::vector<size_t> stash_plane_bytes() const { return kv_widths(layout_); }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const {
+        kv_plane_read(slots_[cur_slot_].kv_planes(layout_).at(plane), row0, rows, scratch, stream_.get());
+        return scratch;
+    }
     size_t stash_bytes() const { return slots_[cur_slot_].stash_bytes(layout_); }
     void unstash(const backend::HostSnap& in) {
         slots_[cur_slot_].unstash(layout_, in, stream_.get());

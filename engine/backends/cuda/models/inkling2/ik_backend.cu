@@ -14,6 +14,7 @@
 #include "backends/cuda/device.h"
 #include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/host_read.h"
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/inkling2/ik_draft.h"
 #include "backends/cuda/models/inkling2/ik_expert_order.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"
@@ -54,8 +55,9 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
     b.held_by_others = dev.integrated ? -1 : b.total_vram - (int64_t)dev.free_vram;
     b.dense_weights = (int64_t)(total_w - exp_w);
     b.expert_weights = (int64_t)exp_w;
-    b.state_and_work = (int64_t)(2 * ik_state_bytes(h, pass) + ik_work_bytes(h, pass, has_drafter));
-    b.drafter_vram = has_drafter ? (int64_t)kDrafterVram : 0;
+    b.state_and_work = inkling::cuda_fixed_bytes(ik_buffer_shape(h), pass, has_drafter ? inkling::kDsparkTargets : 0,
+                                                 has_drafter, ik_dense_rounding_bytes(m));
+    b.drafter_vram = has_drafter ? inkling::kCudaDrafterWeightBytes + inkling::kCudaDrafterExtraBytes : 0;
     b.kv_per_pos = (int64_t)ik_kv_row_bytes(h) + (has_drafter ? (int64_t)ik_drafter_kv_row_bytes(h) : 0);
     b.wanted_ctx = wanted;
     b.native_ctx = (int64_t)h.native_context;
@@ -77,7 +79,7 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
         b.dense_fp8_bytes = inkling::cuda_fp8_bytes(ik_buffer_shape(h), pass),
         b.fp8_prefill_gain = inkling::kCudaFp8PrefillGain;
     b.decode_loss = ik_decode_loss(h, b, dev);
-    ik_set_ring(m, b);
+    ik_set_ring(m, b, pass);  // the ring or the direct reads, by one switch (ik_host_path.h)
     b.can_map_host = dev.can_map_host;
     if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
     b.free_host_ram = inkling::free_host_bytes_after_headroom(host_ram);
@@ -132,8 +134,7 @@ int ik_choose_pass(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wa
     if (wide.empty()) return kIkMaxPass;
     if (narrow.empty()) return kIkDefaultPass;
     const IkVramBudget priced = ik_make_budget(m, dev, wanted, kIkDefaultPass, has_drafter);
-    tona::inkling::PassRates rates;
-    rates.ring_copy_narrow = priced.ring_copy_seconds(narrow), rates.ring_copy_wide = priced.ring_copy_seconds(wide);
+    const tona::inkling::PassRates rates = ik_pass_rates(priced, narrow, wide);
     return tona::inkling::pass_tradeoff(priced.decode_loss(narrow), priced.decode_loss(wide), rates).wide_pays
                ? kIkDefaultPass
                : kIkMaxPass;
@@ -153,31 +154,32 @@ public:
         // Everything but the KV rows first (weights, experts, drafter, state, the work buffers of every pass shape and
         // the graphs), then the free memory is measured and the rows get what is left above the reserve
         const int64_t planned_ctx = max_ctx_;
+        if (env::flag("TONA_CUDA_ALLOC_CHECK")) ik_log_plan(plan_, chunk_, dev_);
         IkMemStages stages;
-        fw_ = std::make_unique<IkForward>(
-            m, max_ctx_, chunk_, plan_.vram_experts_per_layer, plan_.vram_experts_by_layer,
-            IkForwardFlags{dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0, true, plan_.fp8_dense});
+        fw_ =
+            std::make_unique<IkForward>(m, max_ctx_, chunk_, plan_.vram_experts_per_layer, plan_.vram_experts_by_layer,
+                                        IkForwardFlags{dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0, true,
+                                                       plan_.fp8_dense, plan_.ring_parts});
         vram_tick_.init(dev_);
-        stages.mark("state", ik_state_bytes(h_, chunk_));
+        const IkStagePlan sp = ik_stage_plan(m, h_, chunk_, use_drafter_ && o.drafter, plan_.vram_expert_bytes);
+        stages.mark("state", sp.state);
         if (use_drafter_ && o.drafter) {
             dr_ = std::make_unique<IkDrafter>(*o.drafter, m, fw_->kv_rows());
             fw_->set_feat_taps(dr_->target_layers());
         }
-        stages.mark("drafter", dr_ ? kDrafterVram : 0);
+        stages.mark("drafter", sp.drafter);
         if (dr_ && env::flag("TONA_CUDA_ALLOC_CHECK"))
             std::fprintf(
                 stderr,
                 "cuda inkling2: drafter holds %zu MiB in weights and rings (the stage above is what the card took)\n",
                 dr_->vram_bytes() >> 20);
         fw_->warm();
-        stages.mark("weights and pass buffers", ik_weight_bytes(m) - ik_expert_weight_bytes(m) +
-                                                    (size_t)plan_.vram_expert_bytes +
-                                                    ik_work_bytes(h_, chunk_, dr_ != nullptr));
+        stages.mark("weights and pass buffers", sp.weights);
         fw_->warm_graphs();
-        stages.mark("graphs", 0);
+        stages.mark("graphs", sp.graphs);
         fw_->prepare_snapshots();  // the buffers a request would allocate
         if (dr_) dr_->save(static_cast<cudaStream_t>(fw_->stream_raw()));
-        stages.mark("snapshots", ik_state_bytes(h_, chunk_));  // the plan counts the state twice
+        stages.mark("snapshots", sp.snapshots);
         if (env::flag("TONA_CUDA_ALLOC_CHECK"))
             std::fprintf(stderr, "cuda inkling2: load stages: %s; the plan saw %zu MiB free and %lld positions\n",
                          stages.text().c_str(), (size_t)dev_.free_vram >> 20, (long long)planned_ctx);
@@ -341,19 +343,26 @@ public:
     const std::vector<int32_t>& snap_tokens() const override { return snap_tokens_; }
     const std::vector<int32_t>& snap_tokens_of(int) const override { return snap_tokens_; }
 
+    // The file goes through a small buffer: head = saved states, planes = global visits, then the DSpark drafter
+    std::vector<KvPlane> kv_planes() const { return ik_kv_planes(*fw_, dr_.get()); }
     void stash(backend::HostSnap& s) const override {
+        stash_head(s);
+        s.kv.resize((size_t)s.pos * kv_row_bytes());
+        kv_planes_read(kv_planes(), (size_t)s.pos, s.kv.data(), static_cast<cudaStream_t>(fw_->stream_raw()));
+    }
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override { return kv_plane_widths(kv_planes()); }
+    void stash_head(backend::HostSnap& s) const override {
         if (!has_saved_) throw std::logic_error("CUDA inkling2_loop: stash without save_state");
         auto st = static_cast<cudaStream_t>(fw_->stream_raw());
         s.pos = (int64_t)snap_tokens_.size();
         s.tokens = snap_tokens_;
         s.state.resize(state_bytes());
-        fw_->export_saved(s.state.data());
-        if (dr_) dr_->export_saved(s.state.data() + fw_->state_bytes(), st);
-        s.kv.resize((size_t)s.pos * kv_row_bytes());
-        fw_->export_kv(s.kv.data(), s.pos);
-        if (dr_ && s.pos > 0) dr_->export_kv(s.kv.data() + (size_t)s.pos * fw_->kv_row_bytes(), s.pos, st);
-        s.dring.clear();
-        s.pool.clear();
+        ik_export_saved(*fw_, dr_.get(), s.state.data(), st);
+        s.kv.clear(), s.dring.clear(), s.pool.clear();
+    }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override {
+        return kv_plane_read(kv_planes().at(plane), row0, rows, scratch, static_cast<cudaStream_t>(fw_->stream_raw()));
     }
     size_t stash_bytes() const override {
         return has_saved_ ? state_bytes() + snap_tokens_.size() * kv_row_bytes() : 0;
@@ -361,14 +370,10 @@ public:
     void unstash(const backend::HostSnap& s) override {
         if (!snap_fits(s)) throw std::runtime_error("CUDA inkling2_loop: incompatible snapshot");
         auto st = static_cast<cudaStream_t>(fw_->stream_raw());
-        fw_->import_saved(s.state.data());
-        fw_->import_kv(s.kv.data(), s.pos);
+        ik_import_saved(*fw_, dr_.get(), s.state.data(), st);
+        kv_planes_write(kv_planes(), (size_t)s.pos, s.kv_data(), st);
         fw_->restore();
-        if (dr_) {
-            dr_->import_saved(s.state.data() + fw_->state_bytes(), st);
-            if (s.pos > 0) dr_->import_kv(s.kv.data() + (size_t)s.pos * fw_->kv_row_bytes(), s.pos, st);
-            dr_->restore(st);
-        }
+        if (dr_) dr_->restore(st);
         tokens_ = snap_tokens_ = s.tokens;
         fw_->set_pos(s.pos);
         has_saved_ = true;
@@ -378,7 +383,7 @@ public:
     }
     bool snap_fits(const backend::HostSnap& s) const override {
         return s.pos >= 0 && s.pos <= max_ctx_ && s.tokens.size() == (size_t)s.pos && s.state.size() == state_bytes() &&
-               s.kv.size() == (size_t)s.pos * kv_row_bytes();
+               s.kv_size() == (size_t)s.pos * kv_row_bytes();
     }
     size_t state_bytes() const override { return fw_->state_bytes() + (dr_ ? dr_->state_bytes() : 0); }
     size_t dring_bytes() const override { return 0; }

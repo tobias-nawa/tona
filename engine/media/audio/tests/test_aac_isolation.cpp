@@ -270,6 +270,11 @@ void test_probe_needs_a_positive_answer() {
 
 // The shipped helper takes no test options: a library folder or an owner check cannot be chosen from outside.
 void test_shipped_helper_refuses_test_options() {
+    if (tona::test::kHelperCannotStart) {
+        tona::test::note_skipped_under_asan("the confined child checks",
+                                            "the 1 GiB address-space limit excludes the shadow memory");
+        return;
+    }
     iso::Job job;
     job.helper = std::filesystem::path(self_path()).parent_path() / "tona";
     job.args = {aac::kHelperArg, "--any-owner", "--lib-dir", "/nonexistent"};
@@ -280,6 +285,11 @@ void test_shipped_helper_refuses_test_options() {
 
 // The helper is a fresh process image: a secret in the server's memory is not in the helper's.
 void test_child_cannot_see_parent_memory() {
+    if (tona::test::kHelperCannotStart) {
+        tona::test::note_skipped_under_asan("the confined child checks",
+                                            "the 1 GiB address-space limit excludes the shadow memory");
+        return;
+    }
     std::random_device rd;
     std::string suffix;
     while (suffix.size() < kMarkerHex) suffix += "0123456789abcdef"[rd() % 16];

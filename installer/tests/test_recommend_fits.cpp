@@ -1,0 +1,201 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// The gate of the recommendation: on every machine class the setup knows (cards of 6 to 24 GB with 16 to 64 GB of RAM
+// on CUDA and HIP, Macs of 16 to 64 GB), the model it recommends gets at least kContextUseful positions from the
+// engine's own planner, and where no model does the setup recommends none and says so before any download.
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <format>
+#include <string>
+#include <vector>
+
+#include "core/context_plan.h"
+#include "core/flow.h"
+#include "core/model_memory.h"
+#include "core/module.h"
+#include "core/setup/kv_plan.h"
+#include "core/space.h"
+#include "models/inkling/vram_geometry.h"
+#include "offer/offer.h"
+#include "testing/test_support.h"
+
+namespace in = tona::install;
+using namespace tona::test;
+
+namespace {
+
+constexpr int64_t kMiB = 1 << 20;
+
+in::Hardware pc(const char* vendor, double card_gib, double ram_gib) {
+    in::Hardware h;
+    h.os = "linux", h.cpu_vendor = "AuthenticAMD", h.avx2 = true, h.cores = 16, h.threads = 32, h.ram_gbs = 72;
+    h.kfd_access = true, h.disk_free = static_cast<int64_t>(500e9);
+    // what a card reports: its size less a few MiB, and a machine's RAM less what the firmware keeps
+    h.ram_total = static_cast<int64_t>((ram_gib - 0.4) * 1024) * kMiB;
+    in::Gpu g;
+    g.vendor = vendor;
+    if (g.vendor == "NVIDIA")
+        g.name = "NVIDIA GeForce RTX 4070", g.arch = "sm89";
+    else
+        g.name = "AMD Radeon RX 9060 XT", g.arch = "gfx1200", g.pci_device = 0x7590;
+    g.vram_total = static_cast<int64_t>(card_gib * 1024 - 8) * kMiB;
+    h.gpus = {g};
+    return h;
+}
+
+in::Hardware mac(double ram_gib) {
+    in::Hardware h;
+    h.os = "macos", h.distro_name = "macOS 27.0.1", h.cpu = "Apple M1 Max", h.cpu_vendor = "Apple";
+    h.ram_total = static_cast<int64_t>(ram_gib * (1LL << 30)), h.disk_free = static_cast<int64_t>(500e9);
+    in::Gpu g;
+    g.vendor = "Apple", g.name = "Apple M1 Max", g.arch = "apple-m1-max";
+    g.vram_total = h.ram_total / 100 * 78;  // the working set the setup reads (flow.cpp: 78% of the memory)
+    h.gpus = {g};
+    return h;
+}
+
+struct Row {
+    std::string machine, model;
+    int64_t ctx = 0;
+    bool warned = false;
+};
+
+Row row_of(const in::Module& m, const in::Hardware& h, std::string machine) {
+    const in::Settings s = m.recommend(h);
+    Row r{std::move(machine), s.model, in::kv_start_context(s.backend, s), false};
+    for (const in::Note& n : m.check(h, s)) r.warned = r.warned || n.warn;
+    return r;
+}
+
+void test_every_recommendation_fits() {
+    std::vector<Row> rows;
+    for (const char* vendor : {"NVIDIA", "AMD"}) {
+        const in::Module& m = *in::find_module_named(std::string(vendor) == "NVIDIA" ? "cuda" : "hip-gfx1200");
+        for (double card : {6.0, 8.0, 10.0, 12.0, 16.0, 24.0})
+            for (double ram : {16.0, 32.0, 64.0})
+                rows.push_back(row_of(m, pc(vendor, card, ram),
+                                      std::format("{} {:.0f} GB card, {:.0f} GB RAM", m.name(), card, ram)));
+    }
+    for (double ram : {16.0, 18.0, 24.0, 32.0, 64.0})
+        rows.push_back(row_of(in::metal_apple_module(), mac(ram), std::format("metal Mac {:.0f} GB", ram)));
+    const bool print = std::getenv("TONA_PRINT_TABLE") != nullptr;
+    for (const Row& r : rows) {
+        if (print)
+            std::printf("%-40s %-24s %8lld%s\n", r.machine.c_str(), r.model.empty() ? "(none)" : r.model.c_str(),
+                        static_cast<long long>(r.ctx), r.warned ? "  warned" : "");
+        // a recommendation keeps a usable context; no recommendation says why, before a download
+        if (!r.model.empty())
+            EXPECT(r.ctx >= in::kContextUseful);
+        else
+            EXPECT(r.warned);
+    }
+}
+
+// Listed models that the file size alone would offer for the task but the pool of the Mac cannot hold
+std::string dropped_by_the_pool(const char* task, const in::HwBudget& b) {
+    std::string dropped;
+    const auto fit = in::fitting_models(task, b);
+    for (const tona::offer::ModelCard& c : tona::offer::model_cards()) {
+        if (!c.listed || std::find(c.tasks.begin(), c.tasks.end(), task) == c.tasks.end()) continue;
+        const uint64_t bytes = in::model_bytes(c.id);
+        const bool by_size =
+            in::fit_of_size(bytes > 0 ? static_cast<double>(bytes) / 1e9 : c.size_gb(), b) != in::list::Fit::TooLarge;
+        if (by_size && std::find(fit.begin(), fit.end(), c.id) == fit.end()) dropped += " " + c.id;
+    }
+    return dropped;
+}
+
+// Every model the setup offers on a Mac keeps kContextUseful positions in the pool of the Mac: Inkling and Ministral by
+// the engine's planner, the others by what the pool leaves above the weights they keep resident, counted here once more
+// from the Mac's own numbers (the rows of the cache and the anchors), not from the function under test
+void test_every_offered_mac_model_has_room() {
+    const bool print = std::getenv("TONA_PRINT_TABLE") != nullptr;
+    for (const double ram : {16.0, 18.0, 24.0, 32.0, 64.0}) {
+        const in::Hardware h = mac(ram);
+        const in::HwBudget b = in::budget_of(h);
+        const double pool = std::min(b.vram_gb * 1.073741824, in::engine_ram_limit_gb(b.ram_gb * 1.073741824));
+        for (const char* task : {"coding", "knowledge"}) {
+            std::string list;
+            for (const std::string& id : in::fitting_models(task, b)) {
+                list += (list.empty() ? "" : ", ") + id;
+                if (id == "inkling-2-mini-iq3_s" || id == "ministral-3-14b") {
+                    EXPECT(in::kv_unified_context(id, in::default_drafter(id), b.vram_gb, b.ram_gb) >=
+                           in::kContextUseful);
+                    continue;
+                }
+                const double kv = in::kv_bytes_per_pos("metal", id, in::default_drafter(id)) * in::kContextUseful / 1e9;
+                EXPECT(in::metal_resident_gb(id) + kv <= pool);
+            }
+            const std::string dropped = dropped_by_the_pool(task, b);
+            if (print)
+                std::printf("metal Mac %.0f GB %-9s: %s | dropped by the pool:%s\n", ram, task,
+                            list.empty() ? "(none)" : list.c_str(), dropped.empty() ? " none" : dropped.c_str());
+        }
+    }
+}
+
+// The 16 GB Mac, step by step: the pool the engine grants (the smaller of the GPU working set and the RAM less its
+// reserve), the weights and cache the planner counts against it, and how the planned context moves with the share of
+// the RAM that the GPU may hold (the setup assumes 78%, measured on the 32 GB Mac only)
+void test_the_16_gb_mac() {
+    const bool print = std::getenv("TONA_PRINT_TABLE") != nullptr;
+    const std::string id = "ministral-3-14b";
+    const std::string drafter = in::default_drafter(id);
+    constexpr double kGiB = 1.073741824;
+    for (const double share : {0.60, 2.0 / 3.0, 0.70, 0.75, 0.78, 0.80}) {
+        const int ctx = in::kv_unified_context(id, drafter, 16.0 * share, 16.0);
+        const double pos = in::kv_bytes_per_pos("metal", id, drafter);
+        if (print)
+            std::printf(
+                "16 GB Mac, GPU share %.0f%%: working set %.2f GB, Ministral planned %d positions, %.0f B each\n",
+                share * 100, 16.0 * share * kGiB, ctx, pos);
+        // less memory never gives more context
+        if (share > 0.60) EXPECT(ctx >= in::kv_unified_context(id, drafter, 16.0 * 0.60, 16.0));
+    }
+    const double base = in::model_memory_of(id).vram_base_gb, reserve = in::engine_reserve_gb(in::Settings{});
+    const double ram_limit = in::engine_ram_limit_gb(16.0 * kGiB);
+    if (print)
+        std::printf("16 GB Mac: RAM limit %.0f GB, weights counted %.2f GB, reserve %.2f GB\n", ram_limit, base,
+                    reserve);
+    // Inkling: the engine's check (inkling::unified_pool_short, backends/metal/models/inkling2/backend.mm) with the
+    // load of 13.9 GB that the refusal text of a 16 GB Mac names, and the planner agrees: no position
+    const int64_t pool =
+        tona::inkling::unified_pool_bytes(static_cast<int64_t>(16.0 * 0.78 * kGiB * 1e9),
+                                          static_cast<int64_t>(16.0 * kGiB * 1e9), static_cast<int64_t>(2.0 * 1e9));
+    EXPECT(tona::inkling::unified_pool_short(13900000000, pool));
+    EXPECT(in::kv_unified_context("inkling-2-mini-iq3_s", in::default_drafter("inkling-2-mini-iq3_s"), 16.0 * 0.78,
+                                  16.0) == 0);
+}
+
+// Where no model fits, nothing is recommended and the machine page says why in plain words, with what would do
+void test_no_model_says_so() {
+    const in::Hardware small_mac = mac(8);
+    const in::Settings none = in::metal_apple_module().recommend(small_mac);
+    EXPECT(none.model.empty());
+    const std::string note = in::no_model_note(in::budget_of(small_mac));
+    if (std::getenv("TONA_PRINT_TABLE")) std::printf("%s\n", note.c_str());
+    EXPECT(note.starts_with("No model fits this machine: with 8 GB of memory") && note.contains("A Mac with "));
+    bool warned = false;
+    for (const in::Note& n : in::metal_apple_module().check(small_mac, none))
+        warned = warned || (n.warn && n.text == note);
+    EXPECT(warned);
+    const in::Hardware tiny_pc = pc("NVIDIA", 3, 16);
+    const in::Settings pc_none = in::find_module_named("cuda")->recommend(tiny_pc);
+    EXPECT(pc_none.model.empty());
+    // the PC pages say it in the task page (tui_pages.cpp), where its screens are checked
+    EXPECT(in::no_model_note(in::budget_of(tiny_pc)).starts_with("No model fits this machine"));
+    // a Mac that fits a model gets no such sentence
+    EXPECT(in::no_model_note(in::budget_of(mac(16))).empty());
+}
+
+}  // namespace
+
+int main() {
+    return tona::test::run("recommend_fits", [&] {
+        test_every_recommendation_fits();
+        test_every_offered_mac_model_has_room();
+        test_the_16_gb_mac();
+        test_no_model_says_so();
+    });
+}

@@ -11,7 +11,7 @@ Golden checks, kernels and speed proofs: [verification.md](verification.md).
 | C++ unit tests with ASan and UBSan | nothing | `engine-sanitizers` | `just sanitize` |
 | Python tests of gates and tools (`tools/tests`) | pinned tools | `coverage`, `coverage-py` | `just test` |
 | installer tests (`installer/tests`) | nothing | `installer` in `check.yml` | `just test` |
-| `tona-app` Go and browser UI tests | pinned Go / Chromium | `ui-app` | `just test`, `just test-ui` |
+| `tona-app` Go and browser UI tests | pinned Go / Chromium | `ui-app`, `app-windows` (Go only) | `just test`, `just test-ui` |
 | Cross-platform contract golden vectors (`data/contracts/`) | Go, Python, Swift, Gradle | `ui-app`, `coverage-py`, `mobile.yml` | `just test`, `just test-mobile-ios`, `just test-mobile-android` |
 | tests with the model (`model_shapes`, `cpu_experts`, `chat_vs_jinja`, `chat_tokens`, tokenizer and dequantization against llama.cpp) | model, partly llama.cpp | no | `just test-gpu` |
 | golden checks, `expert_bitexact`, speed | GPU and model | no: the maintainer sets `maintainer-verify` | [verification.md](verification.md) |
@@ -35,7 +35,7 @@ into `work/diag` (no measurable cost; up to ~45 GB per fault; newest dump kept, 
 | a macOS source (`*macos*`, `*.mm`) or a CMake file | the above plus `engine-macos` | every job |
 | `installer/`, `engine/update/` | Linux jobs, `engine-windows`, `engine-openssl4` (update parsers: also sanitizers, fuzz) | every job |
 | a backend (`backends/cuda`, `hip`, `metal`) | its build: `engine-windows-cuda`, `engine-windows-hip`, `engine-macos` | every job |
-| `app/` | `ui-app` (Go unit/race/cross-compile and browser tests), `coverage-py`, `mini-tokens`, `e2e-cpu` | every job |
+| `app/` | `ui-app` (Go unit/race/cross-compile and browser tests), `app-windows` (Go unit tests), `coverage-py`, `mini-tokens`, `e2e-cpu` | every job |
 | engine-invoked gates (`tidy.py`, `coverage_gate.py`, `coverage-floor.json`, `openmp.py`) | Linux tier: `engine-cpu-tests`, `clang-tidy`, `ubuntu-no-gpu`, `coverage`, `mini-tokens`, `e2e-cpu`, `fullstack-e2e` | every job |
 | `tools/`, `bench/`, `scripts/*.py`, `.pre-commit-config.yaml`, non-engine workflows | `check.yml` gates, `coverage-py`, `mini-tokens`, `e2e-cpu` | every job |
 | `mobile/` | `mobile.yml` (`android-tests`, `ios-tests`), `check.yml` gates (skips `tests.yml` C++ jobs) | every job |

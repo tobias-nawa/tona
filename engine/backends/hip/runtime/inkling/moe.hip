@@ -127,6 +127,7 @@ void Forward::moe_batch(const DevLayer& L) {
     HIPCHECK(hipEventRecord(moe_ev_, st_));
     gather_f16(y_, tok_dev_, xg_, pairs, d, st_);
     HIPCHECK(hipEventSynchronize(moe_ev_));
+    reads_.note_wide((int)(&L - w_.layers.data()), moe_off_pin_);
     const std::vector<GemmQSeg> gate = build_segments(moe_off_pin_, E, xg_, L.gate_up, gu_);
     const std::vector<GemmQSeg> down = build_segments(moe_off_pin_, E, xg_, L.down, eout_);
     run_partitioned_gemm(L.gate_up.type, gate, st_);
@@ -142,7 +143,7 @@ void Forward::moe(const DevLayer& L, uint32_t slot) {
     mm(L.router, y_, router_);
     prof_->mark("mv_router");
     route({router_, L.router_bias, idx_dev_, w_dev_, (int)h_.n_expert, n, T_, kRouterEps, h_.expert_scale,
-           picks_.row((int)slot)},
+           picks_.row((int)slot) ? picks_.row((int)slot) : reads_.row((int)(&L - w_.layers.data()))},
           st_);
     if (expert_tap_) {
         HIPCHECK(hipStreamSynchronize(st_));

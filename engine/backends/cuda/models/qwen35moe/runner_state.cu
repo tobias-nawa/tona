@@ -8,6 +8,8 @@
 #include "backends/cuda/kernels/deltanet.h"
 #include "backends/cuda/kernels/dequant_q8.h"
 #include "backends/cuda/kernels/ops.h"
+#include "backends/cuda/kv_layout_widths.h"
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/qwen35moe/runner.h"
 #include "backends/cuda/q35_shape_check.h"
 #include "base/env.h"
@@ -202,6 +204,17 @@ void Runner::load_state() {
 }
 
 void Runner::stash(backend::HostSnap& out) const { stash_seq(slots_[cur_slot_], layout_, out, stream_.get()); }
+
+void Runner::stash_head(backend::HostSnap& out) const {
+    stash_seq_head(slots_[cur_slot_], layout_, out, stream_.get());
+}
+
+std::vector<size_t> Runner::stash_plane_bytes() const { return kv_widths(layout_); }
+
+const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const {
+    kv_plane_read(seq_kv_planes(slots_[cur_slot_], layout_).at(plane), row0, rows, scratch, stream_.get());
+    return scratch;
+}
 
 size_t Runner::stash_bytes() const {
     const SeqState& s = slots_[cur_slot_];
