@@ -134,6 +134,7 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_METAL_MMA` | integer | 1 | Dense mat-vecs of 4-token chunks on simdgroup matrix units in half precision; changes the numbers of passes of 4+ tokens; 0 or `TONA_DETERMINISTIC=1`: f32 ([quality](../../research/measurements/2026-11-12-mac-mma-quality.md)). |
 | `TONA_METAL_MMA_WIDE` | integer | 1 | With MMA: one dispatch for up to 8 tokens; bit-equal to 4-token chunks. 0: chunks. |
 | `TONA_METAL_MV5` | integer | 1 | f32 mat-vecs with up to 5 tokens per dispatch; bit-identical per token. 0: 4. |
+| `TONA_METAL_POOL_CHECK` | integer | 1 | Inkling on Metal refuses a load that holds more than the smaller of the GPU working set and the RAM left after the engine's reserve, with one sentence. 0: load anyway. |
 | `TONA_METAL_GPU_PICK` | integer | 1 | MTP pick on the GPU (`engine/backends/metal/kernels/mtp_pick.metal`); same tokens, q within 1e-6. 0: host scan. |
 | `TONA_METAL_EARLY_COMMIT` | integer | 2 | Commit a pass's inputs and first k layers at once, encode the rest while the GPU runs; bit-identical. 0: one command buffer per pass. |
 | `TONA_METAL_KEEPALIVE_MS` | integer | 500 | After each pass, for `TONA_METAL_KEEPALIVE_S`, a command buffer every N ms that reads 16 bytes of every weight buffer (avoids a 330-380 ms wake wait); 0: off. |

@@ -17,7 +17,9 @@
 #include "core/memory/kv_rows.h"
 #include "core/model_memory.h"
 #include "core/module.h"
+#include "core/setup/inkling_geometry.h"
 #include "core/setup/kv_plan.h"
+#include "models/inkling/vram_geometry.h"
 #include "testing/test_support.h"
 
 namespace in = tona::install;
@@ -418,6 +420,26 @@ void test_card_check() {
     }
 }
 
+// The Metal load of Inkling with the first KV step (16,384 positions) at the pass width of a 32 GB Mac, summed from
+// the pieces the planner counts, against the loaded size the Mac run printed (13.83 GB at 262,144 with the first step).
+// The pool of a 16 GB Mac (13 GB) is below it, and the engine says so in one sentence.
+void test_metal_load_against_the_measured_one() {
+    const in::InklingFiles& f = in::kInklingFiles;
+    int64_t experts = 0;
+    for (const int64_t b : f.layer_expert_bytes) experts += b;
+    const int64_t first_step = 16384;
+    const int64_t drafter = tona::inkling::dspark_estimate_bytes(
+        f.drafter_weights, f.drafter_kv_heads, f.drafter_key_length, f.drafter_window, f.drafter_max_block, first_step);
+    const int64_t load =
+        f.dense_bytes + experts + tona::inkling::metal_fixed_buffer_bytes(f.shape, 2048) + drafter + first_step * 10240;
+    EXPECT(std::abs(static_cast<double>(load) / 13.83e9 - 1.0) < 0.02);
+    const int64_t pool16 = tona::inkling::unified_pool_bytes(
+        static_cast<int64_t>(13.4e9), static_cast<int64_t>(17.18e9), static_cast<int64_t>(3.44e9));
+    EXPECT(pool16 == static_cast<int64_t>(13.4e9) && !tona::inkling::unified_pool_refusal(load, pool16).empty());
+    EXPECT(tona::inkling::unified_pool_refusal(load, 20ll << 30).empty());
+    EXPECT(tona::inkling::unified_pool_refusal(load, pool16).contains("GB of memory at the start"));
+}
+
 int main() {
     return tona::test::guard("kv_plan", [&] {
         return run("kv_plan", [&] {
@@ -434,6 +456,7 @@ int main() {
             test_no_context_below_the_expert_floor();
             test_reserve_follows_the_desktop_use();
             test_card_check();
+            test_metal_load_against_the_measured_one();
         });
     });
 }

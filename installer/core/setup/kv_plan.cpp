@@ -10,6 +10,7 @@
 
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "backends/cuda/plan.h"
+#include "backends/metal/host_math.h"
 #include "core/context_plan.h"
 #include "core/memory/kv_rows.h"
 #include "core/memory/priority.h"
@@ -106,7 +107,12 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
         }
         tona::inkling::VramBudget b;
         b.free_vram = card, b.reserve = reserve, b.non_expert_weights = f.dense_bytes, b.expert_weights = experts;
-        b.fixed_buffers = inkling::hip_fixed_buffer_bytes(f.shape, inkling::kHipPromptChunk);
+        // Metal: its own work buffers, rings and embedding table, with the pass width the backend picks from the
+        // working set
+        b.fixed_buffers = unified
+                              ? inkling::metal_fixed_buffer_bytes(
+                                    f.shape, tona::metal::metal_prefill_chunk(static_cast<uint64_t>(s.vram_gb * GB)))
+                              : inkling::hip_fixed_buffer_bytes(f.shape, inkling::kHipPromptChunk);
         b.drafter_bytes =
             drafter ? inkling::dspark_estimate_bytes(f.drafter_weights, f.drafter_kv_heads, f.drafter_key_length,
                                                      f.drafter_window, f.drafter_max_block, wanted)
