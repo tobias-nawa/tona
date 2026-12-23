@@ -24,7 +24,9 @@ constexpr int kTtMp4Raw = 0;  // TRANSPORT_TYPE TT_MP4_RAW
 constexpr int kAacDecOk = 0;  // AAC_DECODER_ERROR
 constexpr int kMaxChannels = 8;
 constexpr int kMaxFrameSamples = 2048;  // per channel after SBR
-constexpr int kLibInfoSlots = 32;       // FDK_MODULE_LAST
+#ifdef __linux__
+
+constexpr int kLibInfoSlots = 32;  // FDK_MODULE_LAST
 const char* const kLibName = "libfdk-aac.so.2";
 
 // FDK_audio.h LIB_INFO as laid out by fdk-aac 2.0.x; the version string must agree with the number (checked below).
@@ -38,8 +40,6 @@ struct LibInfo {
     char version_str[32];
 };
 using LibInfoFn = int (*)(LibInfo*);
-
-#ifdef __linux__
 
 bool trusted(const std::string& path, bool dir, bool require_root) {
     struct stat st{};
