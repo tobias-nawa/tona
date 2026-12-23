@@ -32,6 +32,19 @@ AudioContainer detect_audio_container(std::string_view bytes, std::string_view f
 // Short human-readable label for diagnostics and unsupported-format errors.
 const char* container_name(AudioContainer container);
 
+// One entry of what this build, on this system, reads. `available` is false only for AAC where no decoder exists
+// (Linux without the system library, Windows without Media Foundation).
+struct ReadableFormat {
+    const char* name;
+    bool available;
+};
+
+// The one table behind the unsupported-format error, the docs, and the test that decodes a sample of every entry.
+std::vector<ReadableFormat> readable_formats();
+
+// "WAV, MP3, ..." of the available entries.
+std::string readable_formats_text();
+
 // Downmixes interleaved float32 frames to mono, clamping non-finite or out-of-range samples to [-1.0, 1.0].
 void mix_interleaved_to_mono(const float* src, size_t frames, int channels, std::vector<float>& mono_out);
 

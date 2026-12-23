@@ -13,6 +13,16 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 #include "media/audio/aac_system.h"
 #include "media/audio/container_decode.h"
 #include "testing/sanitizer.h"
@@ -234,26 +244,28 @@ void test_aac_in_process(const std::string& m4a, const std::string& adts, const 
 #endif
 
 #if defined(_WIN32)
-// Windows reads AAC through Media Foundation in this process (platform_decode.cpp): the same tone and level as the
-// fdk-aac path, the same cap on the output. Windows N editions come without Media Foundation: a printed skip.
-bool media_foundation_missing(const AudioResult<std::vector<float>>& r) {
-    return !r.ok() && r.error.message.contains("Media Foundation is unavailable");
+// Windows decodes AAC with the Media Foundation transform in the helper process (aac_isolate_win.cpp): the same tone
+// and level as the fdk-aac path, the same cap on the output. The test helper program carries the same decoder as
+// `tona`. Windows N editions come without Media Foundation: a printed skip.
+std::string test_helper_path() {
+    wchar_t buf[MAX_PATH * 2];
+    const DWORD n = GetModuleFileNameW(nullptr, buf, static_cast<DWORD>(sizeof buf / sizeof buf[0]));
+    return (std::filesystem::path(std::wstring(buf, n)).parent_path() / "tona_aac_test_helper.exe").string();
 }
 
 void test_aac_media_foundation(const std::string& m4a, const std::string& adts, const std::vector<float>& reference) {
-    const auto first = decode_audio_to_pcm16k(m4a, "a.m4a");
-    if (media_foundation_missing(first)) {
-        std::fprintf(stderr, "note: no Media Foundation on this system, AAC decoding checks skipped\n");
+    AacLoadOptions opts;
+    opts.helper = test_helper_path();
+    if (!aac_system_available(opts)) {
+        std::fprintf(stderr, "note: no Media Foundation AAC decoder on this system, AAC decoding checks skipped\n");
         return;
     }
-    check_aac_result(first, reference);
-    check_aac_result(decode_audio_to_pcm16k(adts, "a.aac"), reference);
-    const auto capped_m4a = decode_platform_pcm16k(m4a, "a.m4a", AudioContainer::Mp4M4a, 100);
-    const auto capped_adts = decode_platform_pcm16k(adts, "a.aac", AudioContainer::AacAdts, 100);
-    EXPECT(capped_m4a.error.kind == AudioErrorKind::PayloadTooLarge);
-    EXPECT(capped_adts.error.kind == AudioErrorKind::PayloadTooLarge);
-    EXPECT(!decode_platform_pcm16k(adts.substr(0, 5), "a.aac", AudioContainer::AacAdts, kMaxDecodedSamples).ok());
-    EXPECT(!decode_platform_pcm16k(std::string(), "a.m4a", AudioContainer::Mp4M4a, kMaxDecodedSamples).ok());
+    check_aac_result(decode_aac_mp4(m4a, kMaxDecodedSamples, opts), reference);
+    check_aac_result(decode_aac_adts(adts, kMaxDecodedSamples, opts), reference);
+    EXPECT(decode_aac_mp4(m4a, 100, opts).error.kind == AudioErrorKind::PayloadTooLarge);
+    EXPECT(decode_aac_adts(adts, 100, opts).error.kind == AudioErrorKind::PayloadTooLarge);
+    EXPECT(!decode_aac_adts(adts.substr(0, 5), kMaxDecodedSamples, opts).ok());
+    EXPECT(!decode_aac_mp4(std::string(), kMaxDecodedSamples, opts).ok());
 }
 #endif
 
