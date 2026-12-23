@@ -33,7 +33,18 @@ namespace fs = std::filesystem;
 inline constexpr size_t kMaxParseOutputBytes = 4ULL << 20;  // 4 MiB JSON cap (matches parseclient::maxRenderOutput)
 inline constexpr size_t kMaxParseStderrBytes = 4096;        // 4 KiB stderr diagnostic cap
 inline constexpr int kParseExitSandbox = 3;                 // tona-parse exitSandbox code
-inline constexpr int kParseWallTimeoutMs = 75000;           // 75 s parent backstop (tona-parse watchdog is 60 s)
+// STATUS_DLL_INIT_FAILED: a library of the confined reader (pdfium.dll needs user32) cannot start where no desktop
+// session exists, for example over ssh or in a service.
+inline constexpr unsigned kWinDllInitFailed = 0xC0000142u;
+inline constexpr int kParseWallTimeoutMs = 75000;  // 75 s parent backstop (tona-parse watchdog is 60 s)
+
+// What to tell the user when tona-parse ended with `code` and wrote nothing to stderr.
+inline std::string describe_silent_parse_exit(int code) {
+    if (static_cast<unsigned>(code) == kWinDllInitFailed) {
+        return "exit code 0xC0000142: reading PDF files on Windows needs a signed-in desktop session; run it there";
+    }
+    return "exit code " + std::to_string(code);
+}
 
 struct ParseProcResult {
     int exit_code = -1;
