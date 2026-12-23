@@ -13,7 +13,7 @@ constexpr int kVerifyCcb = 32;
 constexpr int kVerifyWaves = 2;
 constexpr int kVerifyToks = 5;
 
-template <int CCB, int THREADS>
+template <int CCB, int THREADS, tona::kv8::RowFormat F>
 __device__ __forceinline__ void stage_inkling_kv_ccb(const AttendRel& a, int kvh, int64_t k_hi, _Float16* Ks,
                                                      _Float16* Vt, int64_t c0) {
     using Geo = tona::gpu::fw::Geo<kD, CCB>;
@@ -26,9 +26,9 @@ __device__ __forceinline__ void stage_inkling_kv_ccb(const AttendRel& a, int kvh
         tona::gpu::fa::half8 kh8 = {}, vh8 = {};
         if (pk <= k_hi) {
             if (a.kv8) {
-                const uint8_t* r8 = kv8_row(a, pk);
-                kh8 = kv8_load8_f16(r8, a, kvh, false, gq * 8);
-                vh8 = kv8_load8_f16(r8, a, kvh, true, gq * 8);
+                const uint8_t* r8 = kv8_row_f<F>(a, pk);
+                kh8 = kv8_load8_f16_f<F>(r8, a, kvh, false, gq * 8);
+                vh8 = kv8_load8_f16_f<F>(r8, a, kvh, true, gq * 8);
             } else {
                 const int64_t cell = a.ring ? pk % a.ring : pk;
                 const int64_t at = (cell * a.nkv + kvh) * kD + gq * 8;
@@ -152,7 +152,7 @@ __device__ __forceinline__ void verify_merge_waves(const AttendRel& a, const Ver
     }
 }
 
-template <bool kOzaki>
+template <bool kOzaki, tona::kv8::RowFormat F>
 __global__ void __launch_bounds__(kVerifyWaves * 32) k_attend_wmma_split(AttendRel a, int splits) {
     using Geo = tona::gpu::fw::Geo<kD, kVerifyCcb>;
     __shared__ __attribute__((aligned(16))) VerifySm sm;
@@ -184,7 +184,7 @@ __global__ void __launch_bounds__(kVerifyWaves * 32) k_attend_wmma_split(AttendR
     _Float16* const Vt = sm.kv + kVerifyCcb * Geo::LQ;
     for (int64_t c0 = jb; c0 < je; c0 += kVerifyCcb) {
         __syncthreads();
-        stage_inkling_kv_ccb<kVerifyCcb, kVerifyWaves * 32>(a, kvh, je - 1, Ks, Vt, c0);
+        stage_inkling_kv_ccb<kVerifyCcb, kVerifyWaves * 32, F>(a, kvh, je - 1, Ks, Vt, c0);
         __syncthreads();
         const int64_t cb = c0 + wave * 16;
         if (cb < je) {
