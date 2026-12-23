@@ -369,9 +369,9 @@ to 52 / 67 / 73 / 62% (de / es / fr / it). Rule of the plan: no gain on other wo
 arm A is dropped as it was run. Reading of the three failures (CPU only, from the words and the probe files of the run):
 
 - Why other words does not move by one hit. It is not the cover rule. Of the 168 other-word pairs of set 2, 119 have no shared word
-  with the gold section even at cover 0 and one word needed, and in the other 49 the gold section ranks 0 to 24 with one shared
-  word and a cover of 0.03 to 0.10. The cause is in the words: 96% of the word tokens the model wrote (6,216 of 6,454) already stand in the
-  text of the section they belong to (5,186 of 5,187 phrases, 201 phrases have a token that is not in the section text). Given a section
+  with the gold section even at cover 0 and one word needed, and in the other 49 the gold section ranks with one shared
+  word and a cover of 0.03 to 0.10 (ranks 0 to 24 in the 20 pairs read). The cause is in the words: 96% of the word tokens the model wrote (6,216 of 6,454) already stand in the
+  text of the section they belong to (4,986 of 5,187 phrases consist only of tokens of the section text; 201 phrases carry a token that is not in it). Given a section
   and told to write search words, the model repeats the identifiers and names of the section, never the other names ("approximation
   policy", "stack tally") a later request may use. The prompt never asked for other names; a prompt that does is a new run.
 - Why the general questions fire. 59 of 60 take the first section (the goal message) with 3 matched words: "small" and "service"
