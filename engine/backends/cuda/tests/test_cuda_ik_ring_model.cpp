@@ -3,10 +3,12 @@
 // The host-expert ring on the mini Inkling model in normal mode: experts forced to host memory, a profile whose order
 // is not the index order, wide passes. The logits of every pass and of the decode steps after it must be bit-equal
 // with the ring off and with the ring on, and the ring must actually run (its start line is in the log of the second
-// run only). Each run is a process of its own, because the ring switch is read once per process: ctest sets
-// TONA_IK_HOST_RING and checks the start line of the ring in the log. Usage:
-// test_cuda_ik_ring_model run MINI.gguf OUT, then test_cuda_ik_ring_model compare OUT_OFF OUT_ON. Needs the GPU and
-// the mini model (tools/make_mini_model.py).
+// run only). It protects against a ring that computes with the wrong experts: the first ring assumed that the experts
+// in VRAM are the ids [0, n) and gave other logits as soon as a profile put other ids there; the random order of this
+// test makes that visible, and it fails when the ring does not start at all. Each run is a process of its own, because
+// the ring switch is read once per process: ctest sets TONA_IK_HOST_RING and checks the start line of the ring in the
+// log. Usage: test_cuda_ik_ring_model run MINI.gguf OUT, then test_cuda_ik_ring_model compare OUT_OFF OUT_ON. Needs the
+// GPU and the mini model (tools/make_mini_model.py).
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
