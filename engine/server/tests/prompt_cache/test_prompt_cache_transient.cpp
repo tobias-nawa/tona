@@ -157,12 +157,6 @@ void test_nothing_fits(const fs::path& base, const Env& e) {
 
 // A write that fails leaves no file and no temp file, and frees the single place for the next one
 void test_failed_write_leaves_nothing(const fs::path& base) {
-#ifdef _WIN32
-    // The failure comes from taking write permission off the folder; on Windows fs::permissions only sets the
-    // read-only attribute of the folder, which does not stop a file from being created inside it
-    (void)base;
-    return;
-#endif
     const fs::path dir = base / "failed";
     fs::create_directories(dir);
     DiskCacheWriter writer;
