@@ -207,12 +207,13 @@ void test_mapped_load_equals_whole_load(const fs::path& base, const Env& e) {
     EXPECT(restore(tight.c_str(), none) == 0 && none.empty());
 }
 
-// Big snapshot buffers come from huge pages where the system has them: aligned to the page size, writable to the last
-// byte, back to the system on destruction, and a small one is a plain block
-void test_big_buffers_are_huge_page_aligned() {
-    const size_t hp = tona::backend::system_block_bytes();
-    tona::backend::Bytes big(3 * std::max<size_t>(hp, 1 << 20) + 17);
-    EXPECT(reinterpret_cast<uintptr_t>(big.data()) % hp == 0);
+// Big snapshot buffers come straight from the system: writable to the last byte, zero before the first write (nothing
+// of an older chat), back to the system on destruction, and a small one is a plain block
+void test_big_buffers_are_fresh_pages() {
+    tona::backend::Bytes big(3 * tona::backend::fresh_block_bytes() + 17);
+    bool zero = true;
+    for (size_t i = 0; i < big.size(); i += 4096) zero = zero && big[i] == 0;
+    EXPECT(zero && big.back() == 0);
     for (size_t i = 0; i < big.size(); i += 4096) big[i] = static_cast<uint8_t>(i >> 12);
     big.back() = 7;
     tona::backend::Bytes other;
@@ -335,7 +336,7 @@ int main() {
         test_end_by_destruction(tmp.path(), env);
         test_job_survives_a_longer_snapshot(tmp.path(), env);
         test_mapped_load_equals_whole_load(tmp.path(), env);
-        test_big_buffers_are_huge_page_aligned();
+        test_big_buffers_are_fresh_pages();
         test_third_request_reuses_the_file(tmp.path(), env);
         test_load_refused_falls_back_to_computing(tmp.path(), env);
         test_load_pays_formula();
