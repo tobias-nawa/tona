@@ -372,16 +372,26 @@ void IkForward::Impl::warm_up() {
         if (!check) return;
         const size_t f = free_now();
         size_t fp8 = 0, rawb = 0, f32b = 0, bf16b = 0, scr = 0;
+        // the granule loss bound per size class: round_up(size, 2 MiB) - size summed over every buffer
+        constexpr size_t kGranule = size_t{2} << 20;
+        size_t cls_n[3] = {}, cls_loss[3] = {};
+        auto tally = [&](size_t bytes) {
+            const int c = bytes < (size_t{1} << 20) ? 0 : bytes < kGranule ? 1 : 2;
+            ++cls_n[c], cls_loss[c] += (kGranule - bytes % kGranule) % kGranule;
+        };
         for (const auto& kv : fp8_w_) fp8 += kv.second.w8.bytes() + kv.second.sw.bytes();
-        for (const auto& kv : raw_) rawb += kv.second.bytes();
-        for (const auto& kv : f32_) f32b += kv.second.bytes();
-        for (const auto& kv : bf16_) bf16b += kv.second.bytes();
-        for (const auto& kv : scratch_) scr += kv.second.bytes();
+        for (const auto& kv : fp8_w_) tally(kv.second.w8.bytes()), tally(kv.second.sw.bytes());
+        for (const auto& kv : raw_) rawb += kv.second.bytes(), tally(kv.second.bytes());
+        for (const auto& kv : f32_) f32b += kv.second.bytes(), tally(kv.second.bytes());
+        for (const auto& kv : bf16_) bf16b += kv.second.bytes(), tally(kv.second.bytes());
+        for (const auto& kv : scratch_) scr += kv.second.bytes(), tally(kv.second.bytes());
         std::fprintf(stderr,
                      "cuda inkling2: warm-up %s %d: %lld MiB taken, FP8 copies %zu MiB, uploaded tensors %zu MiB, F32 "
-                     "copies %zu MiB, BF16 copies %zu MiB, scratch %zu MiB\n",
+                     "copies %zu MiB, BF16 copies %zu MiB, scratch %zu MiB; granule loss bound (2 MiB): <1 MiB %zu "
+                     "buffers %zu MiB, 1 to 2 MiB %zu buffers %zu MiB, >=2 MiB %zu buffers %zu MiB\n",
                      what, n, (long long)(last > f ? (last - f) >> 20 : 0), fp8 >> 20, rawb >> 20, f32b >> 20,
-                     bf16b >> 20, scr >> 20);
+                     bf16b >> 20, scr >> 20, cls_n[0], cls_loss[0] >> 20, cls_n[1], cls_loss[1] >> 20, cls_n[2],
+                     cls_loss[2] >> 20);
         last = f;
     };
     run(toks.data(), wide, std::min(8, wide), lg.data(), nullptr);
@@ -406,6 +416,16 @@ void IkForward::Impl::warm_graphs() {
     const int wide = (int)std::min<int64_t>(max_pass, max_ctx);
     const std::vector<int32_t> toks((size_t)max_pass, 0);
     std::vector<float> lg((size_t)8 * h.vocab);
+    // under TONA_CUDA_ALLOC_CHECK: the memory each captured graph takes (the plan counts graphs x this)
+    const bool check = env::flag("TONA_CUDA_ALLOC_CHECK");
+    auto free_now = [] {
+        size_t f = 0, t = 0;
+        (void)cudaMemGetInfo(&f, &t);
+        return f;
+    };
+    size_t last = check ? free_now() : 0;
+    int graphs = 0;
+    std::string per_graph;
     for (int n = 1; n <= 8; ++n)
         for (int n_log : {0, n}) {
             if (n_log == 0 && n > 1) continue;  // a short tail of a prompt is rare: it runs without a graph
@@ -413,7 +433,14 @@ void IkForward::Impl::warm_graphs() {
             reset();
             run(toks.data(), n, n_log, lg.data(), nullptr);  // the first call captures, the second replays
             reset();
+            ++graphs;
+            if (!check) continue;
+            const size_t f = free_now();
+            per_graph += " " + std::to_string(last > f ? (last - f) >> 20 : 0);
+            last = f;
         }
+    if (check)
+        std::fprintf(stderr, "cuda inkling2: %d graphs, MiB each in capture order:%s\n", graphs, per_graph.c_str());
     for (int n = 128; n <= wide; n *= 2) {
         run(toks.data(), n, 0, lg.data(), nullptr);
         reset();

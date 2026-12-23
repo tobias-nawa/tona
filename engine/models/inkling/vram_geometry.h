@@ -9,6 +9,8 @@
 #include <format>
 #include <string>
 
+#include "models/inkling/vram_constants.h"
+
 namespace tona::inkling {
 
 // The numbers of the hyperparameters that the buffers depend on
@@ -74,6 +76,34 @@ inline int64_t cuda_work_bytes(const BufferShape& s, int pass, int taps) {
     const int64_t quant =
         s.n_used * s.expert_ff * kHalf + 3 * s.d * kHalf + nq * (kHalf + 1) + nq / kBlock * kMeta + s.d * kHalf;
     return pass * (floats * kFloat + quant) + kNarrow * (s.vocab + s.vocab_real) * kFloat;
+}
+
+// CUDA: the live state is the saved one (cuda_state_bytes: the histories and the local rings) plus the trail rows of
+// every visit (the histories and eight rows more, ik_forward.cu), the split-K partial buffer of the row GEMM, and four
+// bytes of 2d per token of the pass. Measured at the 16 GB card, passes of 1,024 and 512: 371 and 282 MiB, the sum
+// gives 371.2 and 282.9.
+inline int64_t cuda_live_state_bytes(const BufferShape& s, int pass) {
+    constexpr int64_t kFloat = 4, kTrailRows = 8;
+    const int64_t kv = s.n_head_kv * s.head_dim, trail = s.conv - 1 + kTrailRows;
+    return cuda_state_bytes(s, pass) + s.visits * trail * (2 * kv + 2 * s.d) * kFloat + kCudaRowPartBytes +
+           static_cast<int64_t>(pass) * 2 * s.d * kFloat;
+}
+
+// CUDA: device memory of the captured graphs of the narrow passes
+inline int64_t cuda_graph_bytes(const BufferShape& s) { return kCudaGraphCount * s.visits * kCudaGraphBytesPerVisit; }
+
+// CUDA: what cudaMalloc rounds up. The dense tensors of 2 MiB and more lose what the real sizes say (`dense_loss`, from
+// the file); each routed-expert buffer (gate and down of a layer, the part of the experts in VRAM) loses half a granule
+// on average, because its size follows the slot count continuously.
+inline int64_t cuda_rounding_bytes(const BufferShape& s, int64_t dense_loss) {
+    return dense_loss + 2 * s.n_layer * (kCudaGranuleBytes / 2);
+}
+
+// CUDA: everything the load holds beside the weights, the drafter's tensors and the host ring: the live and the saved
+// state, the drafter's snapshot copy, the work buffers, the graphs and the rounding
+inline int64_t cuda_fixed_bytes(const BufferShape& s, int pass, int taps, bool drafter, int64_t dense_loss) {
+    return cuda_live_state_bytes(s, pass) + cuda_state_bytes(s, pass) + (drafter ? kCudaDrafterSaveBytes : 0) +
+           cuda_work_bytes(s, pass, taps) + cuda_graph_bytes(s) + cuda_rounding_bytes(s, dense_loss);
 }
 
 // Metal: what the load holds beside the weights and the global caches, for passes of `chunk` tokens and one slot
