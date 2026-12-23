@@ -240,7 +240,9 @@ void test_aac_system_library(const std::filesystem::path& dir) {
 #if defined(__linux__)
     // The spawned fdk-aac helper and the system library are Linux only. Library missing: one plain sentence, no
     // crash, nothing named that Tona does not use.
-    const AacLoadOptions none{{"/nonexistent"}, true, true, test_helper()};
+    // Under AddressSanitizer the helper cannot start (see test_aac_in_process), so the library search runs in process.
+    const bool helper_runs = !tona::test::kAddressSanitized;
+    const AacLoadOptions none{{"/nonexistent"}, true, helper_runs, test_helper()};
     for (const auto& r :
          {decode_aac_mp4(m4a, kMaxDecodedSamples, none), decode_aac_adts(adts, kMaxDecodedSamples, none)}) {
         EXPECT(!r.ok() && r.error.kind == AudioErrorKind::UnsupportedFormat);
@@ -253,8 +255,8 @@ void test_aac_system_library(const std::filesystem::path& dir) {
     std::error_code ec;
     std::filesystem::copy_file("/lib64/libm.so.6", tmp.path() / "libfdk-aac.so.2", ec);
     if (!ec) {
-        EXPECT(!aac_system_available({{tmp.path().string()}, false, true, test_helper()}));
-        EXPECT(!aac_system_available({{tmp.path().string()}, true, true, test_helper()}));
+        EXPECT(!aac_system_available({{tmp.path().string()}, false, helper_runs, test_helper()}));
+        EXPECT(!aac_system_available({{tmp.path().string()}, true, helper_runs, test_helper()}));
     }
 #endif
     // Version rules: only the AAC decoder module, 3.0 to 3.2, with a version string that matches the number.
