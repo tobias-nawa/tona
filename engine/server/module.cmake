@@ -482,7 +482,7 @@ tona_unit_test(prompt_cache_recovery
                LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 target_link_options(test_prompt_cache_recovery PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(prompt_cache_transient
-               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/prompt_cache/test_prompt_cache_transient.cpp ${CMAKE_CURRENT_LIST_DIR}/engine.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/idle_recal.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/prefill_interleave.cpp
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/prompt_cache/test_prompt_cache_transient.cpp ${CMAKE_CURRENT_LIST_DIR}/engine.cpp ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/idle_recal.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/prefill_interleave.cpp
                ${CMAKE_CURRENT_LIST_DIR}/image_rows.cpp ${CMAKE_CURRENT_LIST_DIR}/engine_report.cpp
                ${CMAKE_CURRENT_LIST_DIR}/hold_controller.cpp ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp
                ${CMAKE_CURRENT_LIST_DIR}/job.cpp ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/pass_cost_model.cpp
@@ -494,7 +494,7 @@ tona_unit_test(prompt_cache_transient
                LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 target_link_options(test_prompt_cache_transient PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(checkpoint_pieces
-               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/prompt_cache/test_checkpoint_pieces.cpp ${CMAKE_CURRENT_LIST_DIR}/engine.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/idle_recal.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/prefill_interleave.cpp
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/prompt_cache/test_checkpoint_pieces.cpp ${CMAKE_CURRENT_LIST_DIR}/engine.cpp ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/idle_recal.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/prefill_interleave.cpp
                ${CMAKE_CURRENT_LIST_DIR}/image_rows.cpp ${CMAKE_CURRENT_LIST_DIR}/engine_report.cpp
                ${CMAKE_CURRENT_LIST_DIR}/hold_controller.cpp ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp
                ${CMAKE_CURRENT_LIST_DIR}/job.cpp ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/pass_cost_model.cpp
