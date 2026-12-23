@@ -266,7 +266,7 @@ void test_aac_system_library(const std::filesystem::path& dir) {
     // The spawned fdk-aac helper and the system library are Linux only. Library missing: one plain sentence, no
     // crash, nothing named that Tona does not use.
     // Under AddressSanitizer the helper cannot start (see test_aac_in_process), so the library search runs in process.
-    const bool helper_runs = !tona::test::kAddressSanitized;
+    const bool helper_runs = !tona::test::kHelperCannotStart;
     const AacLoadOptions none{{"/nonexistent"}, true, helper_runs, test_helper()};
     for (const auto& r :
          {decode_aac_mp4(m4a, kMaxDecodedSamples, none), decode_aac_adts(adts, kMaxDecodedSamples, none)}) {
@@ -305,7 +305,7 @@ void test_aac_system_library(const std::filesystem::path& dir) {
     return;
 #endif
 #if defined(__linux__)
-    if (tona::test::kAddressSanitized) {
+    if (tona::test::kHelperCannotStart) {
         test_aac_in_process(m4a, adts, reference.value);
         return;
     }

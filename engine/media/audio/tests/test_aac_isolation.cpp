@@ -198,7 +198,7 @@ void test_what_the_child_may_do() {
     none.helper = "/nonexistent/tona";
     none.next_unit = [](std::string&) { return false; };
     EXPECT(iso::run(none, sink) == iso::Outcome::Unavailable);
-    if (tona::test::kAddressSanitized) {
+    if (tona::test::kHelperCannotStart) {
         // The child limits its address space to 1 GiB; AddressSanitizer reserves terabytes of shadow memory and cannot
         // start under that limit, so every confined child dies at once and "Damaged" would pass for the wrong reason.
         // The decoder under the sanitizer: test_aac_system_library (audio_containers) decodes in this process.
@@ -291,7 +291,7 @@ void test_busy_server(const std::filesystem::path& dir) {
     const std::string m4a = read_file(dir, "sine_440hz.m4a");
     // Under AddressSanitizer the helper cannot run (see test_what_the_child_may_do): the library decodes in this
     // process then, next to the busy threads, and the helper rounds are left out.
-    const bool sanitized = tona::test::kAddressSanitized;
+    const bool sanitized = tona::test::kHelperCannotStart;
     const AacLoadOptions in_process{{}, true, false, {}};
     const bool library = sanitized ? aac_system_available(in_process) : aac_system_available();
     int good = 0;

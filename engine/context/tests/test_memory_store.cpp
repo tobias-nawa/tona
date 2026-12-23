@@ -3,6 +3,7 @@
 // The files of project memory (#1642): separation of tenants and projects, erase (the text is in no file afterwards),
 // caps, permissions, and the refusal of texts that must not be kept.
 #include <cstdint>
+#include <cstdio>
 #include <string>
 
 #ifndef _WIN32
@@ -285,7 +286,10 @@ void test_a_full_project_saves() {
             text += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
             text += static_cast<char>(0x80 | (cp & 0x3F));
         }
-        CHECK(st.add(1, kKeyA, entry(MemoryKind::Fact, text)) == StoreResult::Ok);
+        const StoreResult r = st.add(1, kKeyA, entry(MemoryKind::Fact, text));
+        if (r != StoreResult::Ok)
+            std::fprintf(stderr, "add %zu of %zu returned result %d\n", i, kMemoryMaxEntries, static_cast<int>(r));
+        CHECK(r == StoreResult::Ok);
     }
     CHECK(must(st.get(1, kKeyA)).entries.size() == kMemoryMaxEntries);
 }

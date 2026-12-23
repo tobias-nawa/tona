@@ -329,7 +329,7 @@ void test_native_codec_fixtures(const std::filesystem::path& fixture_dir) {
         EXPECT(r_m4a.error.kind == AudioErrorKind::UnsupportedFormat);
     }
 #else
-    if (tona::test::kAddressSanitized) {
+    if (tona::test::kHelperCannotStart) {
         // The container is read in this process above; the AAC helper child cannot start under the sanitizer (its
         // 1 GiB address-space limit excludes the shadow memory), so its answer says nothing here. The AAC decoder
         // runs under the sanitizer in test_aac_system_library (audio_containers).
