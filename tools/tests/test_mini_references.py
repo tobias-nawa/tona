@@ -89,6 +89,12 @@ def test_backend_check_accepts_a_good_run():
     assert backend_mini_check.verdict(GOOD, RULE, True) == []
 
 
+def test_prefill_limit_has_the_floor_of_a_recorded_mini():
+    wide = GOOD.replace("[-0.00378, +0.09914]", "[-0.00378, +0.45000]")
+    assert backend_mini_check.verdict(wide, RULE, True, None, None, 0.0)
+    assert backend_mini_check.verdict(wide, RULE, True, None, None, 0.626) == []
+
+
 def test_backend_check_gives_the_free_running_oracle_comparison_no_verdict():
     text = GOOD.replace("equal in 270,", "equal in 100,").replace("4.77e-02", "5.00e-01")
     assert backend_mini_check.verdict(text, RULE, True) == []

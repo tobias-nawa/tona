@@ -456,7 +456,8 @@ int run(int argc, char** argv) {
     tona::check::TraceFile trace_out;
     const size_t vocab = model.dims().vocab;  // the rows the server reads (not the padded rows of the tensors)
     int32_t next = -1;
-    if (o.layers) return tona::check::run_layers(*be, ref, ids, (size_t)o.n_gen, vocab, o.fault) ? 0 : 1;
+    if (o.layers)
+        return tona::check::run_layers(*be, ref, ids, {(size_t)o.n_gen, vocab, model.dims().n_layer, o.fault}) ? 0 : 1;
     for (size_t i = 0; i < ids.size() + (size_t)o.n_gen; i++) {
         const int32_t token = i < ids.size() ? ids[i] : next;
         const float* lg = be->forward(&token, 1);

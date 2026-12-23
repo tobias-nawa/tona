@@ -29,6 +29,9 @@ void set_q8_act(bool on);
 // that layer times the scale), to show that a bound of tools/backend_mini_check.py catches a wrong scale in one layer
 void set_fault(bool on);
 bool fault_on();
+// The fault on the mixer output y of layer l: y times TONA_REF_FAULT_SCALE when set_fault(true) and l is
+// TONA_REF_FAULT_LAYER
+void apply_fault(uint32_t l, std::vector<float>& y);
 inline float round_f16(float x) { return fp16_to_fp32(fp32_to_fp16(x)); }  // portable: MSVC has no _Float16
 inline float round_bf16(float x) {
     uint32_t u;
