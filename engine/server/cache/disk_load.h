@@ -48,10 +48,13 @@ inline LoadMode load_mode(const CheckpointPolicy& policy, const OnDisk& od, size
     return whole ? LoadMode::Whole : LoadMode::Mapped;
 }
 
-// Room for the parts of a mapped load that are copied: free RAM above the transient floor
-inline uint64_t mapped_owned_budget() {
-    const double room = backend::free_ram_bytes() - backend::transient_floor_gb() * 1e9;
-    return room > 0 ? static_cast<uint64_t>(room) : 0;
+// Room for the parts of a mapped load that are copied (tokens, logits, state: some MB). The KV rows stay in the page
+// cache, which the system can drop at any time, and the copy ends with the restore: so the room is the free RAM, not
+// the free RAM above the transient floor, which protects the system from a stash that stays. Below the floor computing
+// the tokens again is the more expensive way for the machine.
+inline uint64_t mapped_owned_budget_for(double free_bytes) {
+    return free_bytes > 0 ? static_cast<uint64_t>(free_bytes) : 0;
 }
+inline uint64_t mapped_owned_budget() { return mapped_owned_budget_for(backend::free_ram_bytes()); }
 
 }  // namespace tona::server
