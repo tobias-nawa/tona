@@ -280,6 +280,9 @@ void test_minimal_win_env_block() {
     const std::wstring injected(L"C:\\Win\0EVIL=1", 13);
     const std::wstring safe = detail::build_minimal_win_env_block(injected);
     EXPECT(safe.size() == 2 && safe[0] == L'\0' && safe[1] == L'\0');
+
+    const std::wstring want_both(L"SYSTEMROOT=C:\\W\0LOCALAPPDATA=C:\\L\0\0", 35);
+    EXPECT(detail::build_minimal_win_env_block(L"C:\\W", L"C:\\L") == want_both);
 }
 
 #ifdef _WIN32
@@ -321,6 +324,27 @@ void test_windows_appcontainer_sandbox() {
     tona::test::unset_env("TONA_SECRET_TOKEN");
     EXPECT(min_env.size() >= 2 && min_env[min_env.size() - 1] == L'\0' && min_env[min_env.size() - 2] == L'\0');
     EXPECT(!min_env.contains(L"TONA_SECRET_TOKEN"));
+}
+
+// Starts a real program through the launcher, in the AppContainer and the job (`cmd /c set` prints the child's
+// environment). CreateProcessW fails with error 203 when the block has no LOCALAPPDATA.
+void test_windows_confined_child_starts() {
+    const fs::path cmd = fs::path(detail::read_systemroot_env()) / "System32" / "cmd.exe";
+    tona::test::set_env("TONA_SECRET_TOKEN", "super-secret");
+    detail::ParseProcResult res;
+    std::string err;
+    const bool started = detail::run_parse_proc(cmd, {"/c", "set"}, "", res, err);
+    tona::test::unset_env("TONA_SECRET_TOKEN");
+    if (!started) std::fprintf(stderr, "confined start failed: %s\n", err.c_str());
+    EXPECT(started);
+    if (!started) return;
+    EXPECT(res.exit_code == 0 && !res.timed_out);
+    EXPECT(res.stdout_data.contains("SYSTEMROOT=") || res.stdout_data.contains("SystemRoot="));
+    EXPECT(!res.stdout_data.contains("TONA_SECRET_TOKEN") && !res.stdout_data.contains("super-secret"));
+    // Windows moves LOCALAPPDATA into the container's own folder below the user's one.
+    EXPECT(res.stdout_data.contains("LOCALAPPDATA=") && res.stdout_data.contains("Packages\\tona.parse.sandbox"));
+    const std::string host = fs::path(detail::read_local_app_data_known_folder()).string();
+    EXPECT(!host.empty() && !res.stdout_data.contains("LOCALAPPDATA=" + host + "\r\n"));
 }
 #else
 void write_parse_stub(const fs::path& path, const std::string& body) {
@@ -465,6 +489,7 @@ int main() {
         test_minimal_win_env_block();
 #ifdef _WIN32
         test_windows_appcontainer_sandbox();
+        test_windows_confined_child_starts();
 #else
         test_pdf_multipage_via_tona_parse();
         test_pdf_pages_are_rendered_and_posted_one_at_a_time();
