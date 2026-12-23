@@ -44,6 +44,7 @@ inline void ik_set_ring(const Inkling2LoopModel& m, IkVramBudget& b, int pass) {
     inkling::RingShape s;
     s.n_layer = b.n_layer, s.loop_start = b.loop_start, s.loop_end = b.loop_end, s.loop_count = b.loop_count;
     s.n_expert = b.n_expert, s.pass_compute_seconds = inkling::cuda_pass_compute_seconds(pass);
+    s.wide_graphs = inkling::cuda_wide_graph_count(pass);
     for (const Inkling2Layer& L : m.layers()) {
         const int64_t g = L.moe.gate_exps ? (int64_t)L.moe.gate_exps->bytes : 0;
         const int64_t d = L.moe.down_exps ? (int64_t)L.moe.down_exps->bytes : 0;

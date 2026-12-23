@@ -152,6 +152,7 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
     ring.n_layer = f.n_layer, ring.loop_start = f.loop_start, ring.loop_end = f.loop_end,
     ring.loop_count = f.loop_count;
     ring.n_expert = f.n_expert, ring.pass_compute_seconds = inkling::cuda_pass_compute_seconds(cuda_pass);
+    ring.wide_graphs = inkling::cuda_wide_graph_count(cuda_pass);
     ring.layer_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
     ring.tensor_bytes.assign(f.layer_largest_tensor_bytes.begin(), f.layer_largest_tensor_bytes.end());
     const double copy = link * inkling::kCudaCopyLinkShare;
