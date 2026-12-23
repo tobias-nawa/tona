@@ -225,6 +225,32 @@ Price (decode, width 1, ms per pass, four ABBA blocks on the loaded machine): me
 planes), +0.8%; the block interval is wide because of one foreign outlier. Widths 2, 3 and 4 give 0 of 16 differing
 positions against width 1.
 
+## Qwen4 mini on HIP: layer check and the real model
+
+The layer check of the Qwen4 mini (random weights, 113 steps, the card's own residual forced into the oracle) gives a
+median deviation of 1e-2 in every layer, where the Coder mini stays at 2e-7 in the linear layers. Causes ruled out, each
+with its median after the change:
+
+| Change | Worst median |
+|---|---|
+| none | 1.1e-2 |
+| split tensors instead of merged ones | 1.1e-2 |
+| router in BF16 | 1.1e-2 |
+| every Q8_0 matrix as BF16 | 1.0e-2 |
+
+Layer 1 falls from 6.3e-3 to 2.4e-3 and layer 5 from 1.1e-2 to 4.6e-3 with the Q8_0 matrices as BF16, so the rounding
+of the matrix inputs explains about half of the first layers. The rest lies in the mini: the router gap (oracle, 76
+steps of 12 layers, relative to the largest logit) is below 1e-2 in 27.5% of the cases (median 2.2e-2), so a rounding
+difference flips expert picks, and random weights have no structure that damps a flip. A third implementation (llama.cpp on the CPU, F32 KV, split-tensor mini, 176 tokens) differs from the oracle by
+a mean |d logit| of 0.33 (top-1 equal in 83%, KL 0.068), from the oracle with its Q8_0 activation rounding on by 0.36
+(KL 0.070) and from the ggml-style rounding by 0.41 (KL 0.106). Two independent exact-ish implementations part by as much
+as the card and the oracle do, so the sensitivity belongs to the mini and not to a defect of the card.
+
+The real Qwen4-35B-A3B Q4_K_M matches the reference: hc8 against bf16 on 7,559 code tokens +0.0004 [-0.0040, +0.0050],
+on 8,471 prose tokens +0.0009 [-0.0040, +0.0061]; the card against the CPU oracle on three stretches of 293 to 333 code
+tokens (below 5 blocks each, no interval) lies within the noise of the oracle. The long pair passed, so the stretches need no verdict.
+Decision: the mini of Qwen4 keeps its layer check as a record only; the model passes on the real weights.
+
 ## Decisions
 
 - Bounds of the mini checks come from the recorded residual of a healthy build times two, not from a fixed 1e-3.
