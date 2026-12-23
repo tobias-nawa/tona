@@ -112,9 +112,14 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   older limit that only equalled the card size less 1 GB is dropped once, and setup says so.
 - A model that does not fit a card is refused with the memory it needs; models with 8K to 32K of context stay in the
   list with a note.
-- Ministral 3 keeps its cache in 8 bit, and Inkling 2 Mini does on NVIDIA cards, so the same card holds a longer
-  context. Their answers differ slightly from before, because the cache holds fewer digits; `TONA_INKLING_KV=f16` and
-  `TONA_MINISTRAL_KV=f16` bring the old cache back. On NVIDIA cards Ornith, the Coder and Bolt place the cache in main memory like on AMD cards.
+- Inkling 2 Mini keeps its cache in 8 bit on NVIDIA cards and Ministral 3 on AMD cards keeps its keys in 8 bit and its
+  values in 4 bit (K8V4), so the same card holds a longer context. On an RX 9060 XT with other programs holding 1.66 GiB
+  the planned context for Ministral 3 goes from 65,081 to 83,676 positions; on an empty card from 72,250 to 92,892
+  positions. Decode speed against 8 bit is between -0.1% and +5.7% (short prompts faster, 32K unchanged), and all 120 of
+  120 needle questions are still answered at 60,000 tokens
+  (`research/measurements/2026-12-23-ministral-k8v4-hip.md`). Answers differ slightly from before, because the cache
+  holds fewer digits; `TONA_INKLING_KV=f16` and `TONA_MINISTRAL_KV=f16` bring the old cache back. On NVIDIA cards
+  Ornith, the Coder and Bolt place the cache in main memory like on AMD cards.
 - A busy engine is no longer reported as stopped in the app, `tona update`, `tona ocr` and `tona transcribe`; the app
   says "Busy".
 
