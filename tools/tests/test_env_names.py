@@ -15,8 +15,9 @@ ROOT = Path(__file__).resolve().parents[2]
 ENVIRONMENT = ROOT / "docs" / "use" / "environment.md"
 MIN_WORD = 4  # shorter first words ("o3", "glm") are not told apart from plain words
 
-# First words of model families that are also plain words in a setting name (TONA_VRAM_STEP_SLOTS)
-PLAIN_WORDS = {"step"}
+# A platform word may stand in front of a model word (TONA_CUDA_ALLOC_CHECK names CUDA, TONA_HIP_<model>_X would name a
+# model); any other word in front, or a model word later in the name (TONA_VRAM_STEP_SLOTS), is a plain word
+PLATFORM_WORDS = {"cuda", "hip", "metal", "cpu", "gpu"}
 
 
 def model_words() -> set[str]:
@@ -27,7 +28,7 @@ def model_words() -> set[str]:
             word = re.split(r"[^A-Za-z0-9]+", field)[0].lower()
             if len(word) >= MIN_WORD and not word.isdigit():
                 words.add(word)
-    return words - PLAIN_WORDS
+    return words
 
 
 def documented_settings() -> list[str]:
@@ -38,9 +39,15 @@ def test_the_list_of_model_words_is_not_empty():
     assert len(model_words()) > 100
 
 
+def leading_model_word(name: str, words: set[str]) -> str | None:
+    """The model word that a setting starts with: the first word after TONA_, or the first after a platform word."""
+    parts = name.lower().split("_")[1:]
+    if parts and parts[0] in PLATFORM_WORDS:
+        parts = parts[1:]
+    return parts[0] if parts and parts[0] in words else None
+
+
 def test_no_setting_is_named_after_a_model():
     words = model_words()
-    named = sorted(
-        (name, part) for name in set(documented_settings()) for part in name.lower().split("_")[1:] if part in words
-    )
+    named = sorted((name, word) for name in set(documented_settings()) if (word := leading_model_word(name, words)))
     assert named == [], f"settings named after a model (name them after what they do): {named}"
