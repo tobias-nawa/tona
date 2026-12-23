@@ -277,7 +277,6 @@ void test_model_as_and_registry(const tona::test::TempDir& dir) {
 // either a start format that it supports or one native format. A new architecture without a row fails here.
 void test_every_model_has_a_kv_row() {
     using tona::kv8::format_bit;
-    tona::register_builtin_models();
     for (size_t v = 0; v <= static_cast<size_t>(tona::ArchId::GraniteDocling); v++) {
         const auto& d = tona::model_descriptor(static_cast<tona::ArchId>(v));
         const tona::kv8::ModelFormats& row = d.kv_formats;
