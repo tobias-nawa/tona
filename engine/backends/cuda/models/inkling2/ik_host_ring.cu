@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "backends/cuda/models/inkling2/ik_impl.h"
+#include "models/inkling/host_ring.h"
 
 namespace tona::cuda {
 
@@ -17,6 +18,30 @@ int ring_min_tokens(int n_expert, int n_used) {
     return (int)std::ceil(std::log(2.0) / ((double)n_used * std::log((double)n_expert / (n_expert - 1))));
 }
 }  // namespace
+
+// The host-to-device rate of this card and slot, in bytes per second: one copy of a host block, timed by events
+double IkForward::Impl::ring_link_rate() {
+    for (const Inkling2Visit& v : sched) {
+        const MoeWeights& w = m.layers()[v.layer].moe;
+        if (host_expert_bytes(v.layer) == 0) continue;
+        exp_ptrs(v.layer, *w.gate_exps);
+        const PinnedBuf& host = off_exp_.at(w.gate_exps).host;
+        DevBuf probe;
+        probe.alloc(host.bytes());
+        CudaEvent a, b;
+        for (int rep = 0; rep < 2; ++rep) {  // the first copy warms the path
+            cuda_check(cudaEventRecord(a.get(), st), "ring probe");
+            cuda_check(cudaMemcpyAsync(probe.raw(), host.as<void>(), host.bytes(), cudaMemcpyHostToDevice, st),
+                       "ring probe");
+            cuda_check(cudaEventRecord(b.get(), st), "ring probe");
+            cuda_check(cudaEventSynchronize(b.get()), "ring probe");
+        }
+        float ms = 0.f;
+        cuda_check(cudaEventElapsedTime(&ms, a.get(), b.get()), "ring probe");
+        return (double)host.bytes() / ((double)ms * 1e-3);
+    }
+    return 0.0;
+}
 
 // Bytes of the experts of this layer that are not in VRAM: gate and down together
 size_t IkForward::Impl::host_expert_bytes(uint32_t layer) const {
@@ -38,8 +63,15 @@ void IkForward::Impl::ring_plan() {
         eb = std::max({eb, w.gate_exps->bytes / (size_t)E, w.down_exps->bytes / (size_t)E});
     }
     if (most_missing == 0) return;
-    const int parts = (int)std::max<int64_t>(1, env::integer("TONA_IK_RING_PARTS", 1));
-    ring.part_experts = (size_t)((most_missing + parts - 1) / parts);
+    size_t missing_bytes = 0, visits = 0;
+    for (const Inkling2Visit& v : sched)
+        missing_bytes += host_expert_bytes(v.layer), visits += host_expert_bytes(v.layer) > 0;
+    const double link = ring_link_rate();
+    const int parts = (int)env::integer(
+        "TONA_IK_RING_PARTS",
+        link > 0 ? tona::inkling::ring_parts(tona::inkling::ring_copy_seconds((double)missing_bytes, link), visits)
+                 : 1);
+    ring.part_experts = tona::inkling::ring_part_experts(most_missing, parts);
     ring.first_unit.assign(sched.size(), -1);
     size_t tensors = 0;
     for (size_t vi = 0; vi < sched.size(); ++vi) {
@@ -56,8 +88,10 @@ void IkForward::Impl::ring_plan() {
     // one pointer per expert for every unit and slot it can meet
     ring.table_mem.alloc(tensors * 2 * (size_t)E * sizeof(const uint8_t*));
     ring.tables.clear(), ring.tables_used = 0;
-    std::fprintf(stderr, "ik host ring: 2 slots of %.1f MiB (%zu experts), %zu parts per pass, tables %.0f KiB\n",
-                 (double)ring.slot[0].bytes() / (1 << 20), ring.part_experts, ring.units.size(),
+    std::fprintf(stderr,
+                 "ik host ring: link %.1f GB/s, %d parts per layer: 2 slots of %.1f MiB (%zu experts), %zu parts per "
+                 "pass, tables %.0f KiB\n",
+                 link / 1e9, parts, (double)ring.slot[0].bytes() / (1 << 20), ring.part_experts, ring.units.size(),
                  (double)ring.table_mem.bytes() / 1024);
 }
 

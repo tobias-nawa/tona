@@ -157,6 +157,7 @@ struct IkForward::Impl {
     size_t host_expert_bytes(uint32_t layer) const;
     void ring_begin_pass();
     void ring_plan();
+    double ring_link_rate();
     void ring_queue_copy(size_t unit);
     void ring_before_visit(size_t vi);
     void ring_end_pass();
