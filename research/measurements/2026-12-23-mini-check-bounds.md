@@ -234,7 +234,9 @@ Decode, 92 slots, width 1, ms per pass, ABBA blocks on a quiet machine (hc8, pla
 | 1 | 23.32, 23.26 | 23.55, 23.67 | +1.37% |
 | 2 | 23.35, 23.30 | 23.45, 23.49 | +0.62% |
 
-Mean +1.00% [-3.78, +5.78] over two blocks (t interval, 1 degree of freedom); the spread inside a block is below 0.4%.
+Mean +1.00% [-3.78, +5.78] over two blocks (t interval, 1 degree of freedom, t = 12.7). Two blocks cannot decide by
+the interval. The decision rests on both blocks lying below 2% (+1.37% and +0.62%) with a spread below 0.4% inside a
+block.
 Widths 2, 3 and 4 give 0 differing positions against passes of one token. The earlier four blocks under foreign load
 (median +0.8%) agree.
 
