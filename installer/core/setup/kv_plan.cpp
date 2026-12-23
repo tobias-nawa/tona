@@ -335,6 +335,12 @@ double engine_reserve_gb(const Settings& s) {
     return static_cast<double>(backend::startup_vram_reserve_bytes(cfg, free_bytes)) / GB;
 }
 
+Settings idle_card(const Settings& s) {
+    Settings t = s;
+    if (s.vram_total_gb > 0 && !s.vram_limit) t.vram_gb = std::floor(s.vram_total_gb * 10) / 10, t.vram_used_gb = 0;
+    return t;
+}
+
 double engine_ram_limit_gb(double total_gb) {
     return std::max(8.0, std::floor(total_gb - backend::effective_ram_reserve_gb(backend::priority(), total_gb)));
 }

@@ -93,6 +93,23 @@ void test_runtime_split_between_setup_and_engine() {
     }
 }
 
+// Lasting choices follow from the card, not from the memory free while the setup runs: a card of 16 GB with another
+// program holding 15.8 GB gives the drafter and the agents of the idle card, and only the shown context differs.
+// Cards of 8 to 24 GB as the old rule (no drafter below 14 GB free) would have seen them.
+void test_lasting_choices_ignore_what_is_free() {
+    for (double total : {8.0, 10.0, 12.0, 14.0, 16.0, 24.0}) {
+        in::Settings idle;
+        idle.backend = "cuda", idle.model = "inkling-2-mini-iq3_s", idle.vram_total_gb = total;
+        idle.vram_gb = total - 0.2, idle.vram_used_gb = 0.2, idle.ram_gb = 48;
+        in::Settings busy = idle;
+        busy.vram_gb = 0.2, busy.vram_used_gb = total - 0.2;
+        idle.drafter = in::default_drafter(idle.model, idle), busy.drafter = in::default_drafter(busy.model, busy);
+        EXPECT(idle.drafter == (total < 14.0 ? "none" : "dflash"));
+        EXPECT(idle.drafter == busy.drafter);
+        EXPECT(in::fit_agents("cuda", in::idle_card(idle), 2) == in::fit_agents("cuda", in::idle_card(busy), 2));
+    }
+}
+
 // Slots per layer of the plan's core-first allocation with `total` expert slots on the card: the looped core fills
 // first
 std::vector<int> core_first_slots(const tona::inkling::HostReadShape& s, int total) {
@@ -164,6 +181,7 @@ int main() {
             test_shown_context_never_above_the_engine();
             test_cuda_work_bytes_against_the_card();
             test_runtime_split_between_setup_and_engine();
+            test_lasting_choices_ignore_what_is_free();
             test_host_read_price_core_costs_more();
             test_host_read_rate_of_the_two_starts();
         });

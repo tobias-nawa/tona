@@ -117,7 +117,7 @@ public:
             s.host_link_gbs = pcie_bytes_per_s(g->pcie_gen, g->pcie_width) / 1e9;
         }
         s.drafter = default_drafter(s.model, s);
-        s.seqs = fit_agents("cuda", s, s.ram_gb >= kTwoAgentRamGb ? 2 : 1);
+        s.seqs = fit_agents("cuda", idle_card(s), s.ram_gb >= kTwoAgentRamGb ? 2 : 1);
         s.ctx = auto_context(s);
         s.prompt_cache_gb = h.disk_free > 150 * GB ? 16 : 4;
         return s;

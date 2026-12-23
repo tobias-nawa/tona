@@ -54,6 +54,11 @@ inline constexpr int kAgentContextMin = static_cast<int>(kAgentContextMinTokens)
 // memory less this. Without a total (a Mac, unknown card) it is the floor.
 double engine_reserve_gb(const Settings& s);
 
+// The settings as they would be on the idle card: the memory the card has in total, no other program on it (a limit
+// the user chose stays). Lasting choices (model, drafter, number of agents) follow from this, never from the memory
+// that happens to be free while the setup runs; only the context shown may use the present state.
+Settings idle_card(const Settings& s);
+
 // RAM limit the setup writes for a machine with `total_gb` GB of RAM: what the engine's own rule leaves
 // (effective_ram_reserve_gb: its policy reserve, at most a fifth of the RAM, at least 2 GB), at least 8 GB
 double engine_ram_limit_gb(double total_gb);
