@@ -53,9 +53,10 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   the browser when the engine cannot.
 - The model status tells missing, unproven and unknown points apart, per platform.
 - Inkling 2 Mini keeps its cache in 4 bit on AMD cards and on Macs; NVIDIA cards stay at 8 bit (DECIDE AT THE FREEZE: open
-  again, the NVIDIA runs had no drafter). DECIDE AT THE FREEZE:
-  the context the 16 GB AMD card gets by itself (the card can hold 262,144 tokens when asked, 165,000 with 8 bit; the
-  automatic value follows the reserve rule and is about 208,000, final number after the measurement). The loss of the
+  again, the NVIDIA runs had no drafter). On a 16 GB AMD card the setup now asks for about 224,000 tokens by itself
+  (the card can hold 262,144 when asked, 165,000 with 8 bit); it takes the largest context whose decode costs at most
+  2.9% more time per pass than the context at which every expert fits (measured at 262,144: 8.0% fewer tok/s than at
+  180,000; `research/measurements/2026-12-23-hip-vram-accounting.md`, calculated value for the planner). The loss of the
   4 bit cache stays inside 0.01 of the 8 bit one (`research/measurements/2026-12-23-kv4-packed.md`,
   `research/measurements/2026-12-23-mac-inkling-kv-int4.md`). DECIDE AT THE FREEZE (repeat with the drafter): On the Mac, decode at 4K and 16K is within 1.4% of 8 bit;
   longer prompts are not measured with 4 bit there. `TONA_INKLING_KV=int8` brings the 8 bit cache back; a chat stored in
