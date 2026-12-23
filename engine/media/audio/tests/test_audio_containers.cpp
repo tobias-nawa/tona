@@ -25,6 +25,7 @@
 
 #include "media/audio/aac_system.h"
 #include "media/audio/container_decode.h"
+#include "media/audio/tests/win_helper_precondition.h"
 #include "testing/sanitizer.h"
 #include "testing/test_support.h"
 
@@ -256,10 +257,8 @@ std::string test_helper_path() {
 void test_aac_media_foundation(const std::string& m4a, const std::string& adts, const std::vector<float>& reference) {
     AacLoadOptions opts;
     opts.helper = test_helper_path();
-    if (!aac_system_available(opts)) {
-        std::fprintf(stderr, "note: no Media Foundation AAC decoder on this system, AAC decoding checks skipped\n");
-        return;
-    }
+    if (!tona::audio::test::helper_test_may_run()) return;
+    EXPECT(aac_system_available(opts));  // the decoder and a desktop exist: a helper that cannot start is a defect
     check_aac_result(decode_aac_mp4(m4a, kMaxDecodedSamples, opts), reference);
     check_aac_result(decode_aac_adts(adts, kMaxDecodedSamples, opts), reference);
     EXPECT(decode_aac_mp4(m4a, 100, opts).error.kind == AudioErrorKind::PayloadTooLarge);

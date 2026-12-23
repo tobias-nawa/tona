@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: MIT
 // The AAC helper process on Windows. The server starts `tona.exe --tona-aac-helper` from its own folder as a
 // zero-capability AppContainer process (no files, no network, no registry writes; Microsoft Learn, "AppContainer
-// isolation"), inside a job object (one process, memory and CPU-time caps, no UI access, killed when the server lets
-// go), with only three inherited handles (stdin, stdout, NUL as stderr), a clean environment, no child processes,
-// no dynamic code, and no Win32k calls. The access units go in through one pipe, the decoded records come back through
-// the other and are validated exactly as on Linux (aac_pump.h). Where the helper cannot be started the call fails
-// closed: nothing is decoded in the server process.
+// isolation"), inside a job object (one process, which also forbids child processes; memory and CPU-time caps, no UI
+// access, killed when the server lets go), with only three inherited handles (stdin, stdout, NUL as stderr), a clean
+// environment, no dynamic code, no extension points, and no remote images. The access units go in through one pipe,
+// the decoded records come back through the other and are validated exactly as on Linux (aac_pump.h). Where the
+// helper cannot be started the call fails closed: nothing is decoded in the server process.
 #ifdef _WIN32
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <string>
@@ -40,6 +41,7 @@ namespace tona::audio::isolate {
 namespace {
 
 constexpr int kExitGraceMs = 2000;  // time a helper gets to exit after its closing record
+constexpr DWORD kCancelPollMs = 5;  // between two cancel requests for a write that does not end
 
 bool wide_path(const std::string& utf8, std::wstring& out) {
     if (utf8.empty()) return false;
@@ -64,22 +66,28 @@ bool command_line(const Job& job, const std::wstring& program, std::wstring& cmd
     return true;
 }
 
-// Both ends of a pipe; only the child's end is inheritable.
-bool make_pipe(win::Handle& read, win::Handle& write, bool child_reads) {
-    SECURITY_ATTRIBUTES sa{static_cast<DWORD>(sizeof sa), nullptr, TRUE};
+// Both ends of a pipe, neither inheritable: the child's ends become inheritable only around the start (inherit()).
+bool make_pipe(win::Handle& read, win::Handle& write) {
+    SECURITY_ATTRIBUTES sa{static_cast<DWORD>(sizeof sa), nullptr, FALSE};
     HANDLE r = nullptr;
     HANDLE w = nullptr;
     if (!CreatePipe(&r, &w, &sa, 0)) return false;
     read.reset(r);
     write.reset(w);
-    return SetHandleInformation(child_reads ? write.get() : read.get(), HANDLE_FLAG_INHERIT, 0) != 0;
+    return true;
+}
+
+void inherit(const win::Stdio& io, bool on) {
+    for (HANDLE h : {io.in, io.out, io.err}) SetHandleInformation(h, HANDLE_FLAG_INHERIT, on ? HANDLE_FLAG_INHERIT : 0);
 }
 
 struct Child {
     win::Handle process;
     win::Handle job;
-    win::Handle to_child;    // the server writes the access units here
-    win::Handle from_child;  // the server reads the records here
+    win::Handle to_child;       // the server writes the access units here
+    win::Handle from_child;     // the server reads the records here
+    bool left_in_time = false;  // it exited by itself within the grace time
+    DWORD exit_code = 1;
 };
 
 bool start_child(const Job& job, const win::Limits& lim, Child& child) {
@@ -91,15 +99,17 @@ bool start_child(const Job& job, const win::Limits& lim, Child& child) {
     win::Handle out_r;
     win::Handle out_w;
     win::Handle nul(CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr));
-    if (!make_pipe(in_r, in_w, true) || !make_pipe(out_r, out_w, false)) return false;
-    SetHandleInformation(nul.get(), HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+    if (!make_pipe(in_r, in_w) || !make_pipe(out_r, out_w)) return false;
     win::AppContainer ac;
     if (!ac.open(program)) return false;
     win::Handle limited = win::make_job(lim);
     if (!limited.valid()) return false;
     const win::Stdio io{in_r.get(), out_w.get(), nul.get()};
     PROCESS_INFORMATION pi{};
-    if (!win::spawn_confined(program, cmd, ac, io, pi)) return false;
+    inherit(io, true);
+    const bool spawned = win::spawn_confined(program, cmd, ac, io, pi);
+    inherit(io, false);  // another child started now must not hold the helper's pipe ends
+    if (!spawned) return false;
     win::Handle proc(pi.hProcess);
     win::Handle thread(pi.hThread);
     if (!AssignProcessToJobObject(limited.get(), proc.get()) || ResumeThread(thread.get()) == static_cast<DWORD>(-1)) {
@@ -169,20 +179,39 @@ bool receive_some(Child& c, Reader& reader, Outcome& result) {
     return false;
 }
 
+// Ends the exchange in the order that cannot hang: the helper gets a short time to leave after a good closing record,
+// the job is ended in every case, and only then the writer is released. A hostile helper may stop reading and not
+// exit; its writer sits in a synchronous WriteFile, and a pipe end inherited by another child at the instant of the
+// start keeps the pipe from breaking when the helper dies. So the write is cancelled until the writer is done:
+// CancelIoEx marks pending I/O of any thread on the handle, CancelSynchronousIo the I/O of the writer thread (Microsoft
+// Learn, both pages). The handle is closed only after the writer has joined.
+void settle(Child& c, std::thread& writer, const std::atomic<bool>& writer_done, bool graceful) {
+    c.left_in_time = WaitForSingleObject(c.process.get(), graceful ? kExitGraceMs : 0) == WAIT_OBJECT_0;
+    if (c.left_in_time) GetExitCodeProcess(c.process.get(), &c.exit_code);
+    TerminateJobObject(c.job.get(), 1);
+    while (!writer_done.load()) {
+        CancelIoEx(c.to_child.get(), nullptr);
+        CancelSynchronousIo(writer.native_handle());
+        Sleep(kCancelPollMs);
+    }
+    writer.join();
+    c.to_child.reset();
+}
+
 Outcome exchange(Child& c, const Job& job, const Emit& on_frame, const Limits& limits) {
     Feeder feeder(job);
     Reader reader(on_frame);
-    std::thread writer(feed, std::ref(feeder), c.to_child.get());
+    std::atomic<bool> writer_done{false};
+    std::thread writer([&] {
+        feed(feeder, c.to_child.get());
+        writer_done = true;
+    });
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(limits.wall_ms);
     Outcome result = Outcome::Damaged;
     while (std::chrono::steady_clock::now() < deadline && receive_some(c, reader, result)) {
     }
     if (std::chrono::steady_clock::now() >= deadline) result = Outcome::Damaged;
-    // Whatever the outcome, the writer must not outlive this call: the job goes first, which breaks the pipe.
-    if (result != Outcome::Ok) TerminateJobObject(c.job.get(), 1);
-    CancelIoEx(c.to_child.get(), nullptr);
-    c.to_child.reset();
-    writer.join();
+    settle(c, writer, writer_done, result == Outcome::Ok);
     return result;
 }
 
@@ -212,18 +241,9 @@ Outcome run(const Job& job, const Emit& on_frame, const Limits& limits) {
     Child child;
     if (!start_child(job, win::limits_for_job(limits), child)) return Outcome::Unavailable;
     const Outcome out = exchange(child, job, on_frame, limits);
-    // After a clean closing record the helper gets a short grace time to leave; after that, or after any bad end, the
-    // job is killed. A helper that had to be killed after a good record is not trusted.
-    const bool graceful = out == Outcome::Ok;
-    const DWORD waited = WaitForSingleObject(child.process.get(), graceful ? kExitGraceMs : 0);
-    if (waited != WAIT_OBJECT_0) {
-        TerminateJobObject(child.job.get(), 1);
-        WaitForSingleObject(child.process.get(), kExitGraceMs);
-        if (graceful) return Outcome::Damaged;
-    }
-    DWORD code = 1;
-    GetExitCodeProcess(child.process.get(), &code);
-    return with_exit_status(out, code);
+    // A helper that had to be killed after a good closing record is not trusted.
+    if (out == Outcome::Ok && !child.left_in_time) return Outcome::Damaged;
+    return with_exit_status(out, child.exit_code);
 }
 
 }  // namespace tona::audio::isolate

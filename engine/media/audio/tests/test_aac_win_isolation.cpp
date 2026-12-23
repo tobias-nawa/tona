@@ -29,6 +29,7 @@
 #include "media/audio/aac_isolate.h"
 #include "media/audio/aac_system.h"
 #include "media/audio/container_decode.h"
+#include "media/audio/tests/win_helper_precondition.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -51,14 +52,19 @@ std::string read_file(const std::filesystem::path& dir, const char* name) {
 
 const auto kKeep = [](const int16_t*, int, int, int) { return true; };
 
+// `units` access units of 60000 bytes follow the config: with enough of them the helper cannot read them all.
 iso::Outcome run_child(const char* mode, const iso::Emit& emit = kKeep, int wall_ms = 20000,
-                       const std::string& arg = {}) {
+                       const std::string& arg = {}, int units = 0) {
     iso::Job job;
     job.helper = program("tona_aac_win_child.exe");
     job.args = {mode};
     if (!arg.empty()) job.args.push_back(arg);
     job.asc = std::string("\x12\x10", 2);
-    job.next_unit = [](std::string&) { return false; };
+    job.next_unit = [units](std::string& unit) mutable {
+        if (units-- <= 0) return false;
+        unit.assign(60000, 'x');
+        return true;
+    };
     return iso::run(job, emit, iso::Limits{wall_ms});
 }
 
@@ -150,6 +156,11 @@ void test_hostile_helper_ends_the_call() {
     EXPECT(run_child("spin", kKeep, 2000) == iso::Outcome::Damaged);
     EXPECT(run_child("linger") == iso::Outcome::Damaged);
     EXPECT(seconds_since(t1) < 20);
+    // The same with more input than the pipes hold: the writer is blocked in WriteFile when the helper has said its
+    // last word and does not exit. The call must still return within the grace time plus a second.
+    const auto t2 = std::chrono::steady_clock::now();
+    EXPECT(run_child("linger", kKeep, 20000, {}, 200) == iso::Outcome::Damaged);
+    EXPECT(seconds_since(t2) < 3.0);
 }
 
 AacLoadOptions with_test_helper() {
@@ -161,6 +172,7 @@ AacLoadOptions with_test_helper() {
 // The real decoder in the helper: the same audio through both containers, and damaged files that never crash the
 // caller.
 void test_decoding_and_damaged_files(const std::filesystem::path& dir) {
+    if (!tona::audio::test::helper_test_may_run()) return;
     const AacLoadOptions opts = with_test_helper();
     EXPECT(aac_system_available(opts));
     const std::string m4a = read_file(dir, "sine_440hz.m4a");
@@ -196,6 +208,7 @@ void test_shipped_helper() {
     }
     // A development build links OpenSSL as DLLs, which the container cannot read; the release build links it
     // statically (scripts/release-build-windows.sh), and that one is the shipped helper.
+    if (!tona::audio::test::helper_test_may_run()) return;
     wchar_t found[MAX_PATH];
     for (const wchar_t* dll : {L"libcrypto-3-x64.dll", L"libcrypto-4-x64.dll"}) {
         if (SearchPathW(nullptr, dll, nullptr, MAX_PATH, found, nullptr) != 0) {

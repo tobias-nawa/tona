@@ -253,6 +253,12 @@ bool emit_records(const Transform& tr, const BYTE* src, size_t frames, const Fra
     return true;
 }
 
+// A sample with an empty buffer of `bytes` for the transform to write into.
+bool make_output_sample(const MfApi& mf, size_t bytes, Com<IMFMediaBuffer>& buf, Com<IMFSample>& sample) {
+    return SUCCEEDED(mf.buffer(static_cast<DWORD>(bytes), buf.put())) && SUCCEEDED(mf.sample(sample.put())) &&
+           SUCCEEDED(sample->AddBuffer(buf.p));
+}
+
 // Takes decoded blocks out of the transform until it wants input. Blocks are cut to the protocol's record size.
 Pull pull_output(const MfApi& mf, Transform& tr, const FrameSink& emit) {
     int idle = 0;  // answers that carry no audio in a row: a transform that only reports changes ends the call
@@ -260,10 +266,7 @@ Pull pull_output(const MfApi& mf, Transform& tr, const FrameSink& emit) {
         if (++idle > kMaxConsecutiveErrors) return Pull::Failed;
         Com<IMFMediaBuffer> buf;
         Com<IMFSample> sample;
-        if (FAILED(mf.buffer(static_cast<DWORD>(tr.out_bytes), buf.put())) || FAILED(mf.sample(sample.put())) ||
-            FAILED(sample->AddBuffer(buf.p))) {
-            return Pull::Failed;
-        }
+        if (!make_output_sample(mf, tr.out_bytes, buf, sample)) return Pull::Failed;
         MFT_OUTPUT_DATA_BUFFER out{};
         out.pSample = sample.p;
         DWORD status = 0;
@@ -271,7 +274,7 @@ Pull pull_output(const MfApi& mf, Transform& tr, const FrameSink& emit) {
         if (out.pEvents != nullptr) out.pEvents->Release();
         if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) return Pull::NeedInput;
         if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
-            if (!pick_output_type(tr.t.p) || !tr.read_format()) return Pull::Failed;
+            if (!pick_output_type(tr.t.p) || !tr.read_format() || !tr.read_output_size()) return Pull::Failed;
             continue;
         }
         if (FAILED(hr)) return Pull::Failed;

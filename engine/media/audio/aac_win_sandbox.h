@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // The Windows protections of the AAC helper process (used by aac_isolate_win.cpp only): a zero-capability
 // AppContainer profile, a job object with limits derived from the wall-clock budget, and the creation of the
-// suspended child with a handle list, mitigation policies, and no child processes.
+// suspended child with a handle list, mitigation policies; the job allows no second process.
 // Sources: Microsoft Learn, "Job Objects", "CreateRestrictedToken" (why a restricted token alone is weaker),
 // "UpdateProcThreadAttribute" (HANDLE_LIST, MITIGATION_POLICY, SECURITY_CAPABILITIES),
 // "AppContainer Isolation".
