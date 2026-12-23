@@ -8,7 +8,7 @@ the next answer within about 0.5 s of the stop, without a prefill price?
 
 - Change: `models/inkling2/runner_stop.mm`. Before a chunk the local rings (183 MB on Inkling 2 Mini) are copied into
   the global KV rows behind the chunk's end; the prompt reserved them and no pass reads them before a later chunk
-  writes them (`chunk_backup.h`, by formula from the row size of the format, the pool is not grown for it). Buffer
+  writes them (`core/memory/chunk_backup.h`, by formula from the row size of the format, the pool is not grown for it). Buffer
   k + 1 is committed only after k finished and the stop was not asked; on a stop the running buffer finishes, the
   rings are copied back and the slot stays at the chunk's start. A chunk without room for the copy runs as before (6
   visits per buffer, all committed at once) and stops at its end. Visits per buffer: as many as fit in 0.25 s of GPU

@@ -6,10 +6,10 @@
 #include <memory>
 #include <vector>
 
-#include "backends/metal/models/inkling2/chunk_backup.h"
 #include "backends/metal/models/inkling2/dspark.h"
 #include "backends/metal/models/inkling2/pass.h"
 #include "core/backend.h"
+#include "core/memory/chunk_backup.h"
 
 namespace tona::metal::ink {
 
@@ -88,8 +88,8 @@ private:
     void run(Slot& s, const int32_t* tok, int nb, const Buf& logits);
     void run_batch(const int* slots, const int* n, int k, const int32_t* tok);
     // One prompt chunk; with a backup plan it can stop between buffers and returns false then (runner_stop.mm)
-    bool by_visit(State& st, const PassIn& in, const std::vector<BackupPiece>& backup);
-    std::vector<BackupPiece> chunk_backup(const Slot& s, int nb) const;
+    bool by_visit(State& st, const PassIn& in, const std::vector<backend::BackupPiece>& backup);
+    std::vector<backend::BackupPiece> chunk_backup(const Slot& s, int nb) const;
     uint32_t visits_per_buffer(bool stoppable) const;
     // Before a pass from callers without kv_reserve (tona-check, tona-bench): grow to the step or throw
     void ensure_kv(int slot, int64_t need);

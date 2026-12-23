@@ -25,9 +25,9 @@ void wait_ok(id<MTLCommandBuffer> cb) {
 }
 
 void blit_pieces(id<MTLCommandBuffer> cb, const std::vector<Buf>& rings, const std::vector<Buf>& globals,
-                 const std::vector<BackupPiece>& plan, bool back) {
+                 const std::vector<backend::BackupPiece>& plan, bool back) {
     id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
-    for (const BackupPiece& p : plan) {
+    for (const backend::BackupPiece& p : plan) {
         id<MTLBuffer> ring = rings[p.ring].b, global = globals[p.global].b;
         if (back)
             [blit copyFromBuffer:global
@@ -47,22 +47,22 @@ void blit_pieces(id<MTLCommandBuffer> cb, const std::vector<Buf>& rings, const s
 
 }  // namespace
 
-std::vector<BackupPiece> Runner::chunk_backup(const Slot& s, int nb) const {
+std::vector<backend::BackupPiece> Runner::chunk_backup(const Slot& s, int nb) const {
     std::vector<uint64_t> sizes;
     for (const Buf& b : ring_buffers(s.st.live)) sizes.push_back(b.b ? (uint64_t)b.b.length : 0);
     // rows a snapshot behind the chunk still holds are not free
     const int64_t free_row = std::max<int64_t>(s.pos + nb, s.snap ? s.snap_pos : 0);
-    return backup_plan(sizes, (uint32_t)s.st.global_kv.size(), layout_.kv_stride, free_row, s.st.kv_cap);
+    return backend::backup_plan(sizes, (uint32_t)s.st.global_kv.size(), layout_.kv_stride, free_row, s.st.kv_cap);
 }
 
 uint32_t Runner::visits_per_buffer(bool stoppable) const {
     if (!stoppable) return kVisitsPerBuffer;
     static const int64_t test = env::integer("TONA_TEST_STOP_VISITS", 0);  // test only: a fixed group
-    return test > 0 ? (uint32_t)test : stop_group(visit_s_, kStopBufferS, kVisitsPerBuffer);
+    return test > 0 ? (uint32_t)test : backend::stop_group(visit_s_, kStopBufferS, kVisitsPerBuffer);
 }
 
 // Buffer k + 1 is committed only after k finished and the stop was not asked, so a stop waits for one buffer
-bool Runner::by_visit(State& st, const PassIn& in, const std::vector<BackupPiece>& backup) {
+bool Runner::by_visit(State& st, const PassIn& in, const std::vector<backend::BackupPiece>& backup) {
     const bool stoppable = !backup.empty();
     const std::vector<Buf> rings = ring_buffers(st.live);
     std::vector<id<MTLCommandBuffer>> cbs;
