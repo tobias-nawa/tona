@@ -151,6 +151,7 @@ void DiskCacheWriter::start(std::string dir, uint64_t fingerprint, double disk_g
     layout_ = std::move(layout);
     min_prefix_tokens_ = min_prefix_tokens;
     entries_ = std::move(initial);
+    index_ = dir_.empty() ? nullptr : tag_index(dir_);
     pending_.clear();
     queue_.clear();
     stop_ = false;
@@ -247,7 +248,10 @@ bool DiskCacheWriter::enqueue_shared(SharedSnap snap, std::vector<float> logits,
     std::lock_guard<std::mutex> lock(mu_);
     if (transient && transient_) return false;
     if (!running_ || stop_ || abort_ || dir_.empty()) return false;
+    const ChatMark mark = mark_ ? mark_() : ChatMark{};
+    if (mark.nostore) return false;  // tona_store: false
     const std::string path = checkpoint_path(dir_, fingerprint_, snap.local.tokens, snap.local.image_tags);
+    note_owner(path, mark.tags, &snap);
     // The name is a 64-bit hash of the tokens and image digests: an existing valid or pending file under it is the
     // same prompt (nothing to do) or a collision (must not be overwritten, a client could aim at another prompt's
     // checkpoint).
@@ -396,7 +400,10 @@ std::optional<std::string> DiskCacheWriter::reserve(const std::vector<int32_t>& 
                                                     const std::vector<backend::ImageTag>& images) {
     std::lock_guard<std::mutex> lock(mu_);
     if (!running_ || stop_ || dir_.empty()) return std::nullopt;
+    const ChatMark mark = mark_ ? mark_() : ChatMark{};
+    if (mark.nostore) return std::nullopt;  // tona_store: false
     std::string path = checkpoint_path(dir_, fingerprint_, tokens, images);
+    note_owner(path, mark.tags, nullptr);
     if (has_locked(path, tokens, images)) return std::nullopt;
     pending_.push_back({path, tokens, images});
     return path;

@@ -261,7 +261,7 @@ std::chrono::milliseconds Engine::idle_wait_locked() const {
 
 bool Engine::wait_for_work() {
     std::unique_lock lk(mu_);
-    const auto ready = [&] { return quit_ || !q_.empty(); };
+    const auto ready = [&] { return quit_ || !q_.empty() || !forgets_.empty(); };
     // VRAM housekeeping (250 ms), idle recalibration (#181), and 1 Hz OS RAM pressure eviction run while idle so
     // desktop apps never wait for the next inference request.
     while (!ready()) {

@@ -185,7 +185,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 - [Contributing](CONTRIBUTING.md), [governance](GOVERNANCE.md), [roadmap](docs/roadmap.md), [security](SECURITY.md), [security audits](docs/security/audits/README.md), [privacy](PRIVACY.md), [code signing policy](CODE_SIGNING_POLICY.md)
 - [Full index](docs/README.md)
 
-Tona never sends prompts to external servers. It downloads only the models you choose and checks for updates only if enabled ([PRIVACY.md](PRIVACY.md), [docs/use/update.md](docs/use/update.md)).
+Tona never sends prompts to external servers. It downloads only the models you choose and checks for updates only if enabled ([PRIVACY.md](PRIVACY.md), [docs/use/update.md](docs/use/update.md)). What the prompt cache stores on disk and how to delete it: [prompt-cache.md](docs/use/prompt-cache.md#what-is-stored-on-disk).
 
 ## Support
 

@@ -18,6 +18,7 @@
 #include "media/image/image_tokens.h"
 #include "models/chat/chat.h"
 #include "server/api.h"
+#include "server/cache/chat_tags.h"
 #include "server/generator.h"
 
 namespace tona::server {
@@ -46,6 +47,7 @@ struct Job {
     // role main / subagent / auxiliary (the auto-mode reviewer) / warm (max_tokens 0); priority: auxiliary before main
     // before subagent before warm
     std::string project, session, agent, role = "main";
+    ChatMark mark;       // whose conversation this is and whether it may be stored (cache/chat_tags.h)
     size_t ckpt_at = 0;  // token position of Request::ckpt_msg in prompt (0: none)
     bool warm = false;   // warm-up: computes the prompt and stores checkpoints, generates nothing
     bool idle = false;   // background Lookback job: lowest priority, runs only when idle
@@ -81,6 +83,9 @@ std::deque<std::shared_ptr<Job>>::iterator next_slice_job(std::deque<std::shared
 // Header extractors shared between job origin tagging and Lookback session scoping (#767).
 std::string extract_session_header(const httplib::Request& req);
 std::string extract_agent_header(const httplib::Request& req);
+// X-Tona-Session and X-Tona-Chat as tags, and tona_store (body) or X-Tona-Store (header); invalid_argument for a
+// tona_store that is not a boolean
+ChatMark chat_mark_of(const httplib::Request& req, const json& body);
 
 // Origin from headers (X-Tona-Session, X-Tona-Agent, X-Tona-Role; or x-claude-code-session-id, -agent-id,
 // -request-class) and project from X-Tona-Project, otherwise from "Primary working directory:" in the system prompt

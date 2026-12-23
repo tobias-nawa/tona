@@ -75,5 +75,9 @@ Behind a checkpoint even a short rest (at most `TONA_PREFILL_MIN` = 32 tokens, w
 | Where | The folder in `TONA_PROMPT_CACHE` (release: `<install folder>/prompt-cache`, or `TONA_CACHE_DIR`). Folder mode 0700, files 0600. |
 | How long | Until the limit `TONA_PROMPT_CACHE_GB` is reached (the longest unused files go first), or until deleted. There is no age limit. |
 | Turn off | Unset `TONA_PROMPT_CACHE` (RAM only). |
-| Delete | Stop the server and delete the folder. `tona uninstall` removes the default folder; `tona cache clear` only clears Lookback summaries. |
+| Delete a chat | The app calls `POST /admin/forget` with `{"session": "tona-chat-<id>"}` when a chat is deleted: its files, stash entries and idle slot go. Files that hold only the shared beginning of prompts (system part, warm-ups) stay. A file that two chats hold goes with the second. Other clients call the same route with the name they send in `X-Tona-Session` or `X-Tona-Chat`. |
+| Delete all | `POST /admin/forget` with `{"all": true}`, or stop the server and delete the folder. `tona uninstall` removes the default folder. |
+| Refuse storing | `"tona_store": false` in a request (or the header `X-Tona-Store: 0`): nothing of it is written to the SSD, neither at a checkpoint nor at a stop. Default: stored. |
 | Who | One server, one key, one cache ([SECURITY.md](../../SECURITY.md)); there is no per-user separation. |
+
+The files carry no chat names. The folder has an index `tags.idx` (mode 0600) with a hash of each name per file.

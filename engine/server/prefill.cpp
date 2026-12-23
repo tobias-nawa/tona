@@ -327,12 +327,14 @@ size_t Generator::restore_source(const Source& src, PrefillInfo& info) {
     size_t from = 0;
     try {
         from = restore_chosen(src, info);
+        chat.commit(backend_.slot(), src.pick <= 1);  // after the stash of the old conversation inside restore_chosen
     } catch (const backend::CopyStalled& e) {
         fprintf(stderr, "Restore failed: %s; the prompt is computed from the start\n", e.what());
         keep_ = 0;
         info.slot = -1;
         slot_rewinds(backend_.slot());
         backend_.reset();  // the stalled copy has ended (CopyStalled is thrown only then), so this cannot hang on it
+        chat.commit(backend_.slot(), false);
     }
     // Whatever was restored is a verified prefix of the prompt: from here the slot holds the prompt's images
     slot_images() = want_images_;

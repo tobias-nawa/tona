@@ -391,6 +391,7 @@ void Generator::select_slot(const std::vector<int32_t>& prompt, const std::vecto
     if (best < 0) throw std::runtime_error("no free slot");
     backend_.use_slot(best);
     slot_used_[best] = ++clock_;
+    chat.adopt(best);
     // Before the request starts: the prompt and the first block must fit into the KV the backend can still allocate
     const int64_t need = (int64_t)prompt.size() + n_draft_max() + 1;
     if (!backend_.kv_reserve(need))

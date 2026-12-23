@@ -112,12 +112,15 @@ void Generator::disk_scan() {
     }
     prune_orphan_segments(disk_dir_, fingerprint_, live_segs);
     fprintf(stderr, "Checkpoints on the SSD (%s): %zu matching\n", disk_dir_.c_str(), initial.size());
+    disk_writer_.set_mark_source([this] { return chat.write_mark(backend_.slot()); });
     disk_writer_.start(disk_dir_, fingerprint_, disk_gb_, std::move(initial), backend_.snap_layout());
 }
 
 void Generator::disk_write(const Stashed& s) {
     if (disk_dir_.empty() || disk_writer_.has_or_pending(s.tokens(), s.images())) return;
+    chat.writing_for = &s.mark;  // the file holds the chats of the entry, not those of the slot that is current
     disk_writer_.enqueue_shared(s.snap, s.logits);
+    chat.writing_for = nullptr;
 }
 
 void Generator::disk_write(backend::HostSnap snap, std::vector<float> logits) {
@@ -234,6 +237,7 @@ void Generator::stash_current(bool ckpt, bool tail, bool hint) {
     dst.snap = std::move(shared);
     dst.ckpt = ckpt, dst.tail = tail, dst.hint = hint, dst.hits = hits;
     dst.logits = snap_logits();
+    dst.mark = chat.write_mark(backend_.slot());
     dst.used = ++clock_;
     sync_stash_stats();
     const auto& h = dst.snap.local;
