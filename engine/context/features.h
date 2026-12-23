@@ -48,6 +48,11 @@ private:
     static void scan_section(const std::vector<Message>& msgs, const Section& sec, PerSection& p);
     std::vector<PerSection> per_;
     std::unordered_map<std::string, size_t> last_edit_;
+    // The last section that holds each reversal anchor, and the last section whose checks pass: stale_of and open_of
+    // ask "does a later section have it" and read these instead of walking every later section
+    std::unordered_map<std::string, size_t> last_reversal_;
+    size_t last_pass_ = 0;
+    bool any_pass_ = false;
     std::unordered_set<int> superseded_sections_;
 };
 

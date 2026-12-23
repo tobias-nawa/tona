@@ -30,10 +30,10 @@ void report(const char* label, const Shape& sh, const Result& r) {
     std::printf(
         "%s ctx=%zu requests=%zu reused=%.1f%% used=%.1f%% max_sent=%zu eff=%zu batches=%zu compactions=%zu "
         "prefix_violations=%zu prefix_changes=%zu over_window=%zu guard_events=%zu guard_added=%zu recall_changes=%zu "
-        "recall_alone=%zu min_batch_gap=%zu ledger_items=%zu\n",
+        "recall_alone=%zu min_batch_gap=%zu ledger_items=%zu observe_ms=%.0f compact_ms=%.0f fresh_ms=%.0f\n",
         label, sh.n_ctx, r.requests, 100.0 * r.reused_share(), 100.0 * r.used_share(), r.max_sent, r.eff, r.batches,
         r.compactions, r.prefix_violations, r.prefix_changes, r.over_window, r.guard_events, r.guard_added,
-        r.recall_changes, r.recall_alone, r.min_batch_gap, r.ledger_items);
+        r.recall_changes, r.recall_alone, r.min_batch_gap, r.ledger_items, r.observe_ms, r.compact_ms, r.fresh_ms);
     std::fflush(stdout);
 }
 

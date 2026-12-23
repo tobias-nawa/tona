@@ -93,16 +93,17 @@ HistoryIndex::HistoryIndex(const std::vector<Message>& msgs, const std::vector<S
     for (size_t s = 0; s < sections.size(); s++) {
         scan_section(msgs, sections[s], per_[s]);
         for (const auto& path : per_[s].edited_paths) last_edit_[path] = s;
+        for (const auto& a : per_[s].reversal_anchors) last_reversal_[a] = s;
+        if (per_[s].passes) last_pass_ = s, any_pass_ = true;
     }
 }
 
 double HistoryIndex::stale_of(size_t s) const {
     if (superseded_sections_.contains(static_cast<int>(s) + 1)) return 1.0;
     const PerSection& p = per_[s];
-    for (size_t later = s + 1; later < per_.size(); later++) {
-        for (const auto& a : p.all_anchors) {
-            if (per_[later].reversal_anchors.contains(a)) return 1.0;
-        }
+    for (const auto& a : p.all_anchors) {
+        const auto it = last_reversal_.find(a);
+        if (it != last_reversal_.end() && it->second > s) return 1.0;
     }
     double num = 0.0;
     double den = 0.0;
@@ -122,10 +123,7 @@ double HistoryIndex::stale_of(size_t s) const {
 bool HistoryIndex::open_of(size_t s) const {
     const PerSection& p = per_[s];
     if (!p.error || p.passes) return false;
-    for (size_t later = s + 1; later < per_.size(); later++) {
-        if (per_[later].passes) return false;
-    }
-    return true;
+    return !(any_pass_ && last_pass_ > s);
 }
 
 SectionFeatures HistoryIndex::features(size_t s) const {
