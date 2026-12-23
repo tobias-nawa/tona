@@ -17,6 +17,7 @@
 #include "core/memory/vram_reserve.h"
 #include "core/model_memory.h"
 #include "core/setup/inkling_geometry.h"
+#include "models/context_floors.h"
 #include "models/inkling/vram_constants.h"
 #include "models/inkling/vram_plan.h"
 
@@ -189,6 +190,12 @@ int plan_kv_context(const std::string& backend, const Settings& s) {
     // The engine lowers a request that does not fit (backends/cuda/ctx_fit.h): ask for what the card holds
     const int fit = static_cast<int>(std::min<double>(kTopContext, vram_ctx_max(backend, s, agents)));
     return std::max(kContextBottom, fit / kContextGrain * kContextGrain);
+}
+
+int kv_shown_ctx(const Settings& s, int engine_ctx) {
+    if (!s.ctx_auto || engine_ctx <= 0) return engine_ctx;
+    const int step = static_cast<int>(kContextDisplayStep);
+    return std::max(step, engine_ctx / step * step);
 }
 
 int kv_expected_ctx(const std::string& backend, const Settings& s) {
