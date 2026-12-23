@@ -50,8 +50,9 @@ Reason lines of the refused files (the server log at 0.2 GB free):
 - Inkling: `Checkpoint of 8413 tokens on the SSD not restored: copied state 491 MB, room 95 MB (file 636 MB)`
 - Ornith: `Checkpoint of 10895 tokens on the SSD not restored: it refers to segment files, which are read whole (file 86 MB)`
 
-The 140 s of the Inkling rows is the whole request of a cold server start in that script (first request after the
-start), not a prefill of 8.4K tokens, which takes 4.1 s (stop4).
+The 140 s of the Inkling rows at 1.2 and 0.2 GB are the cold requests of those runs (request 1 took 140 s as well; a
+prefill of 8.4K tokens took 4.1 s in stop4). The cause of the slow start is not examined; the runs of that part of the
+list are therefore only evidence for the reuse count and the reason line, not for the time.
 
 ## Findings
 
