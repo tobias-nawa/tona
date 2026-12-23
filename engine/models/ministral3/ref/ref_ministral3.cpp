@@ -4,8 +4,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <stdexcept>
 
+#include "base/env.h"
+#include "models/kv_row_ref.h"
 #include "models/ref/ref_ops.h"
 
 namespace tona::ref {
@@ -26,7 +29,25 @@ std::vector<float> rmsn(std::vector<float> x, const TensorInfo& w, float eps) {
 
 }  // namespace
 
-Mistral3Oracle::Mistral3Oracle(const Mistral3Model& m) : m_(m), h_(m.hp()), inv_freq_(h_.yarn_inv_freqs()) { reset(); }
+namespace {
+// TONA_REF_KV8: unset or 0 off, k8v4 the K8V4 row, any other value the int8 row
+std::optional<kv8::RowFormat> row_from_env() {
+    if (!env::flag("TONA_REF_KV8")) return std::nullopt;
+    const char* e = env::text("TONA_REF_KV8");
+    if (std::strcmp(e, "int4") == 0)
+        throw std::invalid_argument("TONA_REF_KV8=int4 is not a Ministral format; allowed values: 1, int8, k8v4");
+    return std::strcmp(e, "k8v4") == 0 ? kv8::kK8V4 : kv8::kInt8;
+}
+}  // namespace
+
+Mistral3Oracle::Mistral3Oracle(const Mistral3Model& m) : Mistral3Oracle(m, row_from_env()) {}
+
+Mistral3Oracle::Mistral3Oracle(const Mistral3Model& m, std::optional<kv8::RowFormat> row)
+    : m_(m), h_(m.hp()), inv_freq_(h_.yarn_inv_freqs()), kv_row_(row) {
+    if (kv_row_ && h_.head_dim % kv8::kGroup != 0)
+        throw std::invalid_argument("the quantized KV cache needs a head size that is a multiple of 32");
+    reset();
+}
 
 void Mistral3Oracle::reset() {
     pos_ = 0;
@@ -58,9 +79,10 @@ std::vector<float> Mistral3Oracle::attention(uint32_t l, const std::vector<float
     const Mistral3Layer& L = m_.layers()[l];
     std::vector<float> q = mv(*L.attn_q, x);
     std::vector<float> k = mv(*L.attn_k, x);
-    const std::vector<float> v = mv(*L.attn_v, x);
+    std::vector<float> v = mv(*L.attn_v, x);
     apply_rope_norm(q.data(), h_.n_head, pos_, h_.llama4_attn_scale(pos_));
     apply_rope_norm(k.data(), h_.n_head_kv, pos_, 1.0f);
+    if (kv_row_) kv8::round_trip_row(k.data(), v.data(), (int)h_.n_head_kv, (int)h_.head_dim, *kv_row_);
 
     kc_[l].insert(kc_[l].end(), k.begin(), k.end());
     vc_[l].insert(vc_[l].end(), v.begin(), v.end());

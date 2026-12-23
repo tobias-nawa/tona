@@ -27,6 +27,7 @@ void Forward::rope_and_store(uint32_t l, int n, int64_t pos, const int64_t* pos_
                   static_cast<int64_t>(h_.yarn_orig_ctx),
                   h_.attn_temp_scale};
     ra.kv8 = kv8_ ? kv8_layer(l) : nullptr;
+    ra.kv8_fmt = kv_row_format();
     launch_rope_kv(ra, st_);
     if (kv8_) launch_kv8_write(ra, st_);
 }
@@ -40,15 +41,17 @@ void Forward::prefill_kv(uint32_t l, int64_t n_cells, const __half*& k, const __
     }
     __half* sk = kv_scratch_.as<__half>();
     __half* sv = sk + static_cast<size_t>(max_ctx_) * h_.n_head_kv * h_.head_dim;
-    launch_kv8_to_f16({kv8_layer(l), n_cells, static_cast<int>(h_.n_head_kv), static_cast<int>(h_.head_dim)}, sk, sv,
-                      st_);
+    launch_kv8_to_f16(
+        {kv8_layer(l), n_cells, static_cast<int>(h_.n_head_kv), static_cast<int>(h_.head_dim), kv_row_format()}, sk, sv,
+        st_);
     k = sk, v = sv;
 }
 
 void Forward::export_kv(uint8_t* dst, int64_t n_pos) const {
     if (kv8_) {
-        const size_t bytes = static_cast<size_t>(n_pos) *
-                             tona::kv8::row_bytes(static_cast<int>(h_.n_head_kv), static_cast<int>(h_.head_dim));
+        const size_t bytes =
+            static_cast<size_t>(n_pos) *
+            tona::kv8::row_bytes(static_cast<int>(h_.n_head_kv), static_cast<int>(h_.head_dim), kv_row_format());
         for (uint32_t l = 0; l < h_.n_layer; ++l)
             cuda_check(cudaMemcpyAsync(dst + l * bytes, kv8_layer(l), bytes, cudaMemcpyDeviceToHost, st_),
                        "export kv8");
@@ -68,8 +71,9 @@ void Forward::export_kv(uint8_t* dst, int64_t n_pos) const {
 
 void Forward::import_kv(const uint8_t* src, int64_t n_pos) {
     if (kv8_) {
-        const size_t bytes = static_cast<size_t>(n_pos) *
-                             tona::kv8::row_bytes(static_cast<int>(h_.n_head_kv), static_cast<int>(h_.head_dim));
+        const size_t bytes =
+            static_cast<size_t>(n_pos) *
+            tona::kv8::row_bytes(static_cast<int>(h_.n_head_kv), static_cast<int>(h_.head_dim), kv_row_format());
         for (uint32_t l = 0; l < h_.n_layer; ++l)
             cuda_check(cudaMemcpyAsync(kv8_layer(l), src + l * bytes, bytes, cudaMemcpyHostToDevice, st_),
                        "import kv8");

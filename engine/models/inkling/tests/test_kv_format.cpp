@@ -3,6 +3,8 @@
 // The KV format of Inkling 2 Mini: row sizes the planners use, the state tag, and that the model fingerprint (which
 // names the prompt-cache files) differs between the formats, so a state written in F16 is never read as int8.
 #include <cstdint>
+#include <cstdlib>
+#include <stdexcept>
 
 #include "gguf/hasher.h"
 #include "models/inkling/inkling2_loop.h"
@@ -29,9 +31,11 @@ void test_row_sizes() {
     EXPECT(h.n_global_visits() == 8);
     EXPECT(kv_bytes_per_position(h, KvFormat::F16) == 32768);
     EXPECT(kv_bytes_per_position(h, KvFormat::Int8) == 18432);
+    EXPECT(kv_bytes_per_position(h, KvFormat::Int4) == 10240);  // 4 bit for K and V
     // On a 16 GB card the KV bytes that hold 92,901 positions in F16 hold 165,000 and more in int8
     const int64_t kv_bytes = int64_t{92901} * 32768;
     EXPECT(kv_bytes / kv_bytes_per_position(h, KvFormat::Int8) >= 165000);
+    EXPECT(kv_bytes / kv_bytes_per_position(h, KvFormat::Int4) >= 297000);  // before the 4,096 bytes of the drafter
 }
 
 void test_head_size_without_groups_keeps_f16() {
@@ -56,6 +60,63 @@ void test_state_tag_and_fingerprint() {
     tona::Hasher d;
     hash_kv_format(d, other, KvFormat::Int8);
     EXPECT(b.digest() != d.digest());
+    // Every format has its own fingerprint, so a cache on disk of another format is refused (the checkpoint header
+    // must carry the same fingerprint, test_checkpoint_file) and the prompt is computed again
+    const KvFormat all[] = {KvFormat::F16, KvFormat::Int8, KvFormat::Int4};
+    for (const KvFormat x : all)
+        for (const KvFormat y : all) {
+            tona::Hasher hx, hy;
+            hash_kv_format(hx, h, x);
+            hash_kv_format(hy, h, y);
+            EXPECT((hx.digest() == hy.digest()) == (x == y));
+            EXPECT((kv_state_tag(h, x) == kv_state_tag(h, y)) == (x == y));
+        }
+}
+
+// The default of each platform when TONA_INKLING_KV is unset, and the variable that overrides it on every platform: HIP
+// starts with 4 bit, CUDA and Metal with int8 until their own proof is in (kv_platform.h)
+void test_platform_defaults_and_override() {
+    unsetenv("TONA_INKLING_KV");
+    EXPECT(kv_format(KvPlatform::Hip) == KvFormat::Int4);
+    EXPECT(kv_format(KvPlatform::Cuda) == KvFormat::Int8);
+    EXPECT(kv_format(KvPlatform::Metal) == KvFormat::Int8);
+    EXPECT(kv_format(KvPlatform::Cpu) == KvFormat::Int8);
+    EXPECT(kv_format() == kv_default(build_platform()));
+    const struct {
+        const char* value;
+        KvFormat want;
+    } cases[] = {{"int8", KvFormat::Int8}, {"int4", KvFormat::Int4}, {"f16", KvFormat::F16}};
+    for (const auto& c : cases) {
+        setenv("TONA_INKLING_KV", c.value, 1);
+        for (const KvPlatform p : {KvPlatform::Hip, KvPlatform::Cuda, KvPlatform::Metal})
+            EXPECT(kv_format(p) == c.want);
+    }
+    setenv("TONA_INKLING_KV", "int2", 1);
+    bool refused = false;
+    try {
+        kv_format(KvPlatform::Hip);
+    } catch (const std::invalid_argument&) {
+        refused = true;
+    }
+    EXPECT(refused);
+    unsetenv("TONA_INKLING_KV");
+}
+
+// A conversation stored by an rc.8 server or by TONA_INKLING_KV=int8 carries the int8 fingerprint; the default HIP
+// server (int4) has another one, so the file is refused and the prompt is computed again, and the other way round
+void test_default_hip_refuses_int8_state() {
+    unsetenv("TONA_INKLING_KV");
+    const auto h = real_shape();
+    tona::Hasher stored, server;
+    hash_kv_format(stored, h, KvFormat::Int8);
+    hash_kv_format(server, h, kv_format_for(h, KvPlatform::Hip));
+    EXPECT(stored.digest() != server.digest());
+    EXPECT(kv_state_tag(h, KvFormat::Int8) != kv_state_tag(h, kv_format_for(h, KvPlatform::Hip)));
+    setenv("TONA_INKLING_KV", "int8", 1);
+    tona::Hasher kept;
+    hash_kv_format(kept, h, kv_format_for(h, KvPlatform::Hip));
+    EXPECT(stored.digest() == kept.digest());  // the user who sets int8 keeps their conversations
+    unsetenv("TONA_INKLING_KV");
 }
 
 }  // namespace
@@ -64,5 +125,7 @@ int main() {
     test_row_sizes();
     test_head_size_without_groups_keeps_f16();
     test_state_tag_and_fingerprint();
+    test_platform_defaults_and_override();
+    test_default_hip_refuses_int8_state();
     return tona::test::finish("kv_format");
 }

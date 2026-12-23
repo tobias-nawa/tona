@@ -79,8 +79,8 @@ __device__ void qkvr_k(const QkvrFused& a, int h, int tid) {
         const float f = a.qk_clip / fmaxf(sqrtf(block_sum(v * v)), a.qk_clip);
         const int64_t pos = base + t;
         if (a.kv8_cache) {
-            uint8_t* row = a.kv8_cache + pos * tona::kv8::row_bytes(a.nkv, a.hd);
-            kv8_store_wave(v * f, {row, a.nkv, a.hd, h, false}, tid, true);
+            uint8_t* row = a.kv8_cache + pos * tona::kv8::row_bytes(a.nkv, a.hd, a.kv8_fmt);
+            kv8_store_wave(v * f, {row, a.nkv, a.hd, h, false, a.kv8_fmt}, tid, true);
             continue;
         }
         const int64_t cell = a.ring ? pos % a.ring : pos;
@@ -101,8 +101,8 @@ __device__ void qkvr_v(const QkvrFused& a, int h, int tid) {
         const float f = 1.0f / sqrtf(block_sum(v * v) / a.hd + a.rms_eps);
         const int64_t pos = base + t;
         if (a.kv8_cache) {
-            uint8_t* row = a.kv8_cache + pos * tona::kv8::row_bytes(a.nkv, a.hd);
-            kv8_store_wave(v * f, {row, a.nkv, a.hd, h, true}, tid, true);
+            uint8_t* row = a.kv8_cache + pos * tona::kv8::row_bytes(a.nkv, a.hd, a.kv8_fmt);
+            kv8_store_wave(v * f, {row, a.nkv, a.hd, h, true, a.kv8_fmt}, tid, true);
             continue;
         }
         const int64_t cell = a.ring ? pos % a.ring : pos;
@@ -122,9 +122,10 @@ __device__ void qkvr_r(const QkvrFused& a, int h, int tid) {
 }
 
 // Grid (max(nh, nkv), 4), block (128): Q clip+tau, K conv+clip+kv, V conv+rms+kv, R clip+tau.
-// spill-limit: inkling::k_qkvr_fused vgpr=0 sgpr=3 scratch=36: 36 bytes of scratch per lane; the int8 cache branch
-// (kv8_store_wave in qkvr_k and qkvr_v) takes the scalar registers from 100 to 107 and spills 3 of them into vector
-// lanes (no scratch added; measured on gfx1200 with ROCm 10.1)
+// spill-limit: inkling::k_qkvr_fused vgpr=0 sgpr=5 scratch=36: 36 bytes of scratch per lane; the quantized cache branch
+// (kv8_store_wave in qkvr_k and qkvr_v, int8 and packed 4-bit by a uniform branch on the row format) takes the scalar
+// registers up and spills 5 of them into vector lanes (v_writelane, no scratch added; measured on gfx1200
+// with ROCm 10.1; 3 with the int8 branch alone)
 __global__ void __launch_bounds__(128) k_qkvr_fused(QkvrFused a) {
     const int h = blockIdx.x, tid = threadIdx.x;
     if (blockIdx.y == 0) {

@@ -95,7 +95,7 @@ backend::Info Backend::info() const {
     i.vram_bytes = fwd_->vram_bytes();
     i.pinned_bytes = fwd_->host_bytes();
     i.kv_bytes = (size_t)max_ctx_ * kv_row_;
-    i.kv_format = fwd_->kv_int8() ? "int8" : "F16";
+    i.kv_format = tona::kv8::state_name(fwd_->kv_state_format());
     i.expert_slots = fwd_->vram_experts();
     return i;
 }
@@ -336,7 +336,8 @@ void Forward::export_kv(uint8_t* host, int64_t n_pos) const {
     if (n_pos <= 0) return;
     const uint32_t n_core = h_.loop_end - h_.loop_start;
     const size_t nb = (size_t)n_pos * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
-    const size_t n8 = (size_t)n_pos * (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim);
+    const size_t n8 =
+        (size_t)n_pos * (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
     for (uint32_t slot = 0; slot < slots_.size(); slot++) {
         const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
         if (!h_.is_local(il)) host = copy_global_slot(slots_[slot], host, n8, nb, st_);
@@ -375,7 +376,8 @@ void Forward::import_kv(const uint8_t* host, int64_t n_pos) {
     if (n_pos <= 0) return;
     const uint32_t n_core = h_.loop_end - h_.loop_start;
     const size_t nb = (size_t)n_pos * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
-    const size_t n8 = (size_t)n_pos * (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim);
+    const size_t n8 =
+        (size_t)n_pos * (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
     for (uint32_t slot = 0; slot < slots_.size(); slot++) {
         const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
         if (!h_.is_local(il)) host = copy_global_slot(slots_[slot], host, n8, nb, st_);

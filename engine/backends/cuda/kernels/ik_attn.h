@@ -28,7 +28,8 @@ struct IkClipArgs {
     float qk_clip, rel_clip, rms_eps;
     // The F16 cache of K and V written by the same block (null: not)
     uint16_t *kc = nullptr, *vc = nullptr;
-    uint8_t* kv8 = nullptr;  // the int8 cache of a global visit instead of kc and vc (kv_int8.h), no ring
+    uint8_t* kv8 = nullptr;  // the quantized cache of a global visit instead of kc and vc (kv_int8.h), no ring
+    tona::kv8::RowFormat kv8_fmt = tona::kv8::kInt8;
     const int64_t* pos = nullptr;
     int ring = 0;       // slots of the ring (0: linear)
     bool fast = false;  // float sums of squares (wide passes); the narrow passes sum in double
@@ -86,8 +87,9 @@ static __global__ void k_ik_clip_qkvr(IkClipArgs a) {
         reinterpret_cast<__half*>(a.kc)[at] = __float2half(res);
     }
     const int kvh = blockIdx.x - a.n_head;
-    uint8_t* const row8 = a.kv8 ? a.kv8 + (*a.pos + t) * tona::kv8::row_bytes(a.n_head_kv, a.head_dim) : nullptr;
-    if (row8) ik_kv8_store(res, {row8, a.n_head_kv, a.head_dim, kvh, false}, i);
+    uint8_t* const row8 =
+        a.kv8 ? a.kv8 + (*a.pos + t) * tona::kv8::row_bytes(a.n_head_kv, a.head_dim, a.kv8_fmt) : nullptr;
+    if (row8) ik_kv8_store(res, {row8, a.n_head_kv, a.head_dim, kvh, false, a.kv8_fmt}, i);
     float* v = a.v + ((int64_t)t * a.n_head_kv + (blockIdx.x - a.n_head)) * a.head_dim;
     const float vv = v[i];
     const double vs =
@@ -95,7 +97,7 @@ static __global__ void k_ik_clip_qkvr(IkClipArgs a) {
     const float vres = vv * (1.0f / sqrtf((float)(vs / row.n) + a.rms_eps));
     v[i] = vres;
     if (a.vc) reinterpret_cast<__half*>(a.vc)[at] = __float2half(vres);
-    if (row8) ik_kv8_store(vres, {row8, a.n_head_kv, a.head_dim, kvh, true}, i);
+    if (row8) ik_kv8_store(vres, {row8, a.n_head_kv, a.head_dim, kvh, true, a.kv8_fmt}, i);
 }
 
 inline void launch_ik_clip_qkvr(const IkClipArgs& a, cudaStream_t s) {
@@ -118,7 +120,8 @@ struct IkAttnArgs {
     int8_t* xq = nullptr;
     kern::Q8Meta* meta = nullptr;
     int n_split = kIkSplits;       // key splits per head; the passes of up to 8 tokens keep kIkSplits (bit-identity)
-    const uint8_t* kv8 = nullptr;  // the int8 cache of a global visit instead of kc and vc (kv_int8.h), no ring
+    const uint8_t* kv8 = nullptr;  // the quantized cache of a global visit instead of kc and vc (kv_int8.h), no ring
+    tona::kv8::RowFormat kv8_fmt = tona::kv8::kInt8;
 };
 
 __device__ inline float ik_bias(const IkAttnArgs& a, const float* r, int64_t dist) {
@@ -154,9 +157,10 @@ struct IkKV {
 __device__ inline IkKV ik_load_key(const IkAttnArgs& a, const IkQuery& qy, int64_t pos) {
     const int lane = threadIdx.x & 31;
     if (a.kv8) {
-        const uint8_t* row = a.kv8 + pos * tona::kv8::row_bytes(a.n_head_kv, a.head_dim);
-        const IkKv8x4 k = ik_kv8_load4(row, a.n_head_kv, a.head_dim, qy.kvh, false, lane * 4);
-        const IkKv8x4 v = ik_kv8_load4(row, a.n_head_kv, a.head_dim, qy.kvh, true, lane * 4);
+        const tona::kv8::RowShape shape{a.n_head_kv, a.head_dim, a.kv8_fmt};
+        const uint8_t* row = a.kv8 + pos * tona::kv8::row_bytes(a.n_head_kv, a.head_dim, a.kv8_fmt);
+        const IkKv8x4 k = ik_kv8_load4(row, shape, qy.kvh, false, lane * 4);
+        const IkKv8x4 v = ik_kv8_load4(row, shape, qy.kvh, true, lane * 4);
         return {make_uint2(k.q, 0u), make_uint2(v.q, 0u), k.scale, v.scale};
     }
     const int64_t base = ik_slot(a, pos) * a.n_head_kv * a.head_dim + (int64_t)qy.kvh * a.head_dim + lane * 4;

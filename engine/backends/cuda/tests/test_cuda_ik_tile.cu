@@ -51,9 +51,9 @@ float value_of(int key, int head, int d, int is_v) {
     return (float)((key * 131 + head * 17 + d * 5 + is_v * 53) % 127 - 63);
 }
 
-int run_case(int cnt) {
+int run_case(int cnt, tona::kv8::RowFormat fmt) {
     const int rows = kKeys;
-    const int64_t rb = tona::kv8::row_bytes(kNkv, kHd);
+    const int64_t rb = tona::kv8::row_bytes(kNkv, kHd, fmt);
     std::vector<uint8_t> c8(rows * rb);
     std::vector<uint16_t> kf((size_t)rows * kNkv * kHd), vf(kf.size());
     for (int key = 0; key < rows; ++key) {
@@ -61,11 +61,13 @@ int run_case(int cnt) {
         for (int h = 0; h < kNkv; ++h)
             for (int d = 0; d < kHd; ++d)
                 k[h * kHd + d] = value_of(key, h, d, 0), v[h * kHd + d] = value_of(key, h, d, 1);
-        tona::kv8::write_row(k.data(), v.data(), kNkv, kHd, c8.data() + key * rb);
+        tona::kv8::write_row(k.data(), v.data(), kNkv, kHd, c8.data() + key * rb, fmt);
         for (int h = 0; h < kNkv; ++h)
             for (int d = 0; d < kHd; ++d) {
-                const __half hk = __float2half(tona::kv8::read_value(c8.data() + key * rb, kNkv, kHd, h, false, d));
-                const __half hv = __float2half(tona::kv8::read_value(c8.data() + key * rb, kNkv, kHd, h, true, d));
+                const __half hk =
+                    __float2half(tona::kv8::read_value(c8.data() + key * rb, {kNkv, kHd, fmt}, h, false, d));
+                const __half hv =
+                    __float2half(tona::kv8::read_value(c8.data() + key * rb, {kNkv, kHd, fmt}, h, true, d));
                 std::memcpy(&kf[((size_t)key * kNkv + h) * kHd + d], &hk, 2);
                 std::memcpy(&vf[((size_t)key * kNkv + h) * kHd + d], &hv, 2);
             }
@@ -76,15 +78,20 @@ int run_case(int cnt) {
     cuda_check(cudaMemcpy(dv.raw(), vf.data(), vf.size() * 2, cudaMemcpyHostToDevice), "upv");
     IkAttnArgs a8{}, a16{};
     a8.n_head_kv = a16.n_head_kv = kNkv, a8.head_dim = a16.head_dim = kHd;
-    a8.kv8 = d8.as<uint8_t>();
+    a8.kv8 = d8.as<uint8_t>(), a8.kv8_fmt = fmt;
     a16.kc = dk.as<uint16_t>(), a16.vc = dv.as<uint16_t>();
     int bad = 0;
     for (int kvh = 0; kvh < kNkv; ++kvh) bad += run(a8, kvh, cnt) != run(a16, kvh, cnt);
-    std::printf("tensor-core tiles from int8 against F16, %d keys of 32: %d of %d heads differ, %s\n", cnt, bad, kNkv,
-                bad ? "FAILED" : "ok");
+    std::printf("tensor-core tiles from K%dV%d rows against F16, %d keys of 32: %d of %d heads differ, %s\n",
+                fmt.k_bits, fmt.v_bits, cnt, bad, kNkv, bad ? "FAILED" : "ok");
     return bad ? 1 : 0;
 }
 
 }  // namespace
 
-int main() { return run_case(kKeys) + run_case(19) + run_case(1); }
+int main() {
+    int bad = 0;
+    for (const auto& f : {tona::kv8::kInt8, tona::kv8::kInt4})
+        bad += run_case(kKeys, f) + run_case(19, f) + run_case(1, f);
+    return bad;
+}

@@ -4,8 +4,10 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
+#include "models/kv_int8.h"
 #include "models/ministral3/ministral3.h"
 #include "models/ref/ref.h"
 
@@ -13,7 +15,10 @@ namespace tona::ref {
 
 class Mistral3Oracle final : public Oracle {
 public:
+    // row: K and V go through the bytes of that quantized KV row (kv_int8.h) before the attention reads them, as in the
+    // GPU backends. Default: TONA_REF_KV8 = 1 or int8, k8v4 (int4 is not a Ministral format: 4-bit keys lose on prose)
     explicit Mistral3Oracle(const Mistral3Model& m);
+    Mistral3Oracle(const Mistral3Model& m, std::optional<kv8::RowFormat> row);
     void reset() override;
     std::vector<float> step(int32_t token, Trace* trace = nullptr) override;
     int64_t pos() const override { return pos_; }
@@ -28,6 +33,7 @@ private:
     const Mistral3Hparams& h_;
     std::vector<double> inv_freq_;
     int64_t pos_ = 0;
+    std::optional<kv8::RowFormat> kv_row_;
     std::vector<std::vector<float>> kc_, vc_;  // [n_layer][pos * n_kv * hd]
 };
 
