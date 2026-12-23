@@ -200,8 +200,8 @@ bool Generator::replaceable_by(const Stashed& s, bool tail, bool hint) {
 }
 
 bool Generator::stash_current(bool ckpt, bool tail, bool hint) {
-    if (slots_ < 2 || !backend_.has_state() || backend_.snap_tokens().size() < checkpoint_thresholds().stash_min)
-        return true;
+    if (!backend_.has_state() || backend_.snap_tokens().size() < checkpoint_thresholds().stash_min) return true;
+    if (slots_ < 2) return false;  // no RAM stash by setting (TONA_PROMPT_SLOTS): the SSD may still take it
     const auto& t = backend_.snap_tokens();
     const std::vector<backend::ImageTag> images = image_tags_upto(slot_images(), t.size());
     if (touch_stashed(t, images, ckpt)) return true;
