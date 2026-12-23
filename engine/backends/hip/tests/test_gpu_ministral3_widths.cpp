@@ -17,14 +17,15 @@
 #include "backends/hip/models/ministral3/backend.h"
 #include "models/ministral3/ministral3.h"
 #include "testing/mini_ministral3.h"
+#include "testing/test_support.h"
 
 namespace {
 
 int run(bool f16, const std::string& path) {
     if (f16)
-        setenv("TONA_MINISTRAL_KV", "f16", 1);
+        tona::test::set_env("TONA_MINISTRAL_KV", "f16");
     else
-        unsetenv("TONA_MINISTRAL_KV");
+        tona::test::unset_env("TONA_MINISTRAL_KV");
     const tona::Mistral3Model m(path);
     const size_t V = m.hp().vocab;
     auto bk = tona::gpu::ministral3::create(m, 128);
@@ -56,7 +57,7 @@ int run(bool f16, const std::string& path) {
 }  // namespace
 
 int main() {
-    setenv("TONA_DETERMINISTIC", "1", 1);
+    tona::test::set_env("TONA_DETERMINISTIC", "1");
     const std::string path = (std::filesystem::temp_directory_path() / "test_gpu_ministral3_widths.gguf").string();
     tona::testing::write_mini_ministral3(path, true);
     int fails = run(false, path);
