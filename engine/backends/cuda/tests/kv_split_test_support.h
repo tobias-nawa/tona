@@ -46,6 +46,7 @@ struct KvPair {
     size_t cell_bytes = 0;
 
     void make(int64_t ctx, int64_t hot_at, size_t cell, const std::vector<__half>* fill) {
+        hot_at = std::min(hot_at, ctx);  // a split point past the context: everything is hot, nothing is cold
         hot_cells = hot_at;
         cell_bytes = cell;
         flat.alloc(static_cast<size_t>(ctx) * cell);
