@@ -12,6 +12,7 @@
 
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/host_read.h"
 #include "backends/cuda/models/inkling2/ik_draft.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"
 #include "backends/cuda/models/inkling2/ik_geometry.h"
@@ -22,6 +23,7 @@
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
 #include "core/memory/kv_fit.h"
+#include "models/inkling/host_read_price.h"
 #include "models/inkling/kv_format.h"
 #include "models/inkling/pass_choice.h"
 #include "models/inkling/vram_constants.h"
@@ -30,6 +32,20 @@
 namespace tona::cuda {
 
 namespace {
+
+// The decode speed one unit of picks in host RAM costs on this card (models/inkling/host_read_price.h): the bytes of a
+// token's picks over the rate at which the card reads mapped host memory (measured at the start), against the time of a
+// token with every expert resident. A rate that could not be measured counts as almost nothing, so no expert is moved
+// for context.
+double ik_loss_per_missing_share(const Inkling2Hparams& h, const IkVramBudget& b, const DeviceInfo& dev) {
+    inkling::HostReadShape s;
+    s.n_layer = b.n_layer, s.loop_start = b.loop_start, s.loop_end = b.loop_end, s.loop_count = b.loop_count;
+    s.n_expert = b.n_expert, s.n_used = (int)h.n_used, s.dense_bytes = b.dense_weights;
+    s.layer_expert_bytes = b.layer_expert_bytes;
+    const double measured = host_read_bytes_per_s();
+    constexpr double kUnmeasured = 1e6;  // bytes per second: a price so high that the rule keeps every expert
+    return inkling::loss_per_missing_share(s, dev.bw_gbps * 1e9, measured > 0.0 ? measured : kUnmeasured);
+}
 
 IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,
                             bool has_drafter = false) {
@@ -66,6 +82,8 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
         if (L.moe.down_exps) lb += (int64_t)L.moe.down_exps->bytes;
         b.layer_expert_bytes.push_back(lb);
     }
+    b.auto_ctx = env::integer("TONA_CTX_AUTO", 0) != 0;
+    b.loss_per_missing_share = ik_loss_per_missing_share(h, b, dev);
     b.can_map_host = dev.can_map_host;
     if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
     b.free_host_ram = inkling::free_host_bytes_after_headroom(host_ram);

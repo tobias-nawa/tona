@@ -13,6 +13,7 @@
 #include "core/setup/inkling_geometry.h"
 #include "core/setup/kv_plan.h"
 #include "models/context_floors.h"
+#include "models/inkling/host_read_price.h"
 #include "models/inkling/vram_constants.h"
 #include "models/inkling/vram_geometry.h"
 #include "models/inkling/vram_plan.h"
@@ -92,12 +93,39 @@ void test_runtime_split_between_setup_and_engine() {
     }
 }
 
+// The price of a missing expert as a formula (models/inkling/host_read_price.h), against two measured starts on the 16
+// GB NVIDIA card (PCIe 4.0 x8, 448 GB/s): the host read rate that each start implies must agree, and stay below what
+// the link carries (15.75 GB/s). 4 GiB held: 28.3 % of the expert bytes in host RAM, 43.4 ms per token (54.7 ms per
+// pass at 1.26 tokens); 8 GiB held: 54.9 %, drafter off, 77.5 ms per token (the resident 13.5 ms per token of that
+// start comes from the formula, the drafter-free run of 2026-11-30 gave 74 tok/s).
+void test_host_read_price_against_two_starts() {
+    const in::InklingFiles& f = in::kInklingFiles;
+    tona::inkling::HostReadShape s;
+    s.n_layer = f.n_layer, s.loop_start = f.loop_start, s.loop_end = f.loop_end, s.loop_count = f.loop_count;
+    s.n_expert = f.n_expert, s.n_used = 8, s.dense_bytes = f.dense_bytes;
+    s.layer_expert_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
+    const double bw = 448e9;
+    const double resident = tona::inkling::resident_seconds_per_token(s, bw);
+    EXPECT(std::abs(resident - 0.0131) < 0.0015);  // the formula reproduces the 13.1 ms the share was taken from
+    auto implied_rate = [&](double share, double seconds_per_token) {
+        return share * tona::inkling::pick_bytes_per_token(s) / (seconds_per_token - resident);
+    };
+    const double r4 = implied_rate(0.283, 54.7e-3 / 1.26), r8 = implied_rate(0.549, 77.5e-3 / 1.02);
+    EXPECT(std::abs(r4 - r8) < 0.15 * std::max(r4, r8));
+    EXPECT(r4 < 15.75e9 && r8 < 15.75e9);
+    // the loss at the measured rate, per unit share: close to the 8.1 and 8.4 of the two starts
+    const double slope = tona::inkling::loss_per_missing_share(s, bw, 0.5 * (r4 + r8));
+    EXPECT(slope > 7.0 && slope < 9.5);
+    EXPECT(tona::inkling::decode_loss(s, 0.0, bw, 1e10) == 0.0);
+}
+
 int main() {
     return tona::test::guard("kv_shown", [&] {
         return run("kv_shown", [&] {
             test_shown_context_never_above_the_engine();
             test_cuda_work_bytes_against_the_card();
             test_runtime_split_between_setup_and_engine();
+            test_host_read_price_against_two_starts();
         });
     });
 }

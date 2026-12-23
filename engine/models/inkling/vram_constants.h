@@ -20,6 +20,11 @@ inline constexpr int kCudaFullCardPass = 1024;
 inline constexpr int kDsparkTargets = 4;
 // CUDA: DSpark Q8_0 weights (about 504 MiB) plus scratch, without the draft KV
 inline constexpr int64_t kCudaDrafterVramBytes = 640ll << 20;
+// CUDA: the host read rate the setup plans with before the engine ever measured the card's own (the engine reads mapped
+// host memory with a kernel at its start): the two starts of the 16 GB NVIDIA card on PCIe 4.0 x8 (15.75 GB/s) imply
+// 11.7 and 10.9 GB/s over the formula of host_read_price.h; the mean
+inline constexpr double kCudaReferenceDeviceGbs = 448.0;  // the 16 GB NVIDIA card of the two starts
+inline constexpr double kCudaReferenceHostReadRate = 11.3e9;
 // HIP: device memory that the runtime takes after the planner's first reading and before the cache is sized, which the
 // engine does not see in its probe. Windows: the probe's empty kernel loads 13 MiB, and 111 MiB more are taken before
 // the weights are in (the same 111 MiB with 7.1 GB and with 4.2 GB of weights, so no per-byte cost); measured

@@ -112,6 +112,7 @@ public:
             s.vram_total_gb = static_cast<double>(g->vram_total) / GB;
             s.vram_used_gb = static_cast<double>(std::max<int64_t>(0, g->vram_used)) / GB;
             s.vram_headless = g->headless;
+            s.gpu_gbs = cuda_gpu_gbs(g);
         }
         s.drafter = default_drafter(s.model, s);
         s.seqs = fit_agents("cuda", s, s.ram_gb >= kTwoAgentRamGb ? 2 : 1);

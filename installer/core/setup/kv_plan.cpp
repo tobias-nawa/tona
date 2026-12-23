@@ -20,6 +20,7 @@
 #include "core/model_memory.h"
 #include "core/setup/inkling_geometry.h"
 #include "models/context_floors.h"
+#include "models/inkling/host_read_price.h"
 #include "models/inkling/pass_choice.h"
 #include "models/inkling/vram_constants.h"
 #include "models/inkling/vram_plan.h"
@@ -115,7 +116,7 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
     const InklingFiles& f = kInklingFiles;
     const bool drafter = !(s.drafter == "none" || s.drafter.empty());
     tona::cuda::IkVramBudget b;
-    b.free_vram = card, b.reserve = reserve, b.dense_weights = f.dense_bytes;
+    b.free_vram = card, b.reserve = reserve, b.dense_weights = f.dense_bytes, b.auto_ctx = s.ctx_auto;
     b.expert_weights = std::accumulate(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end(), int64_t{0});
     b.state_and_work = 2 * inkling::cuda_state_bytes(f.shape, cuda_pass) +
                        inkling::cuda_work_bytes(f.shape, cuda_pass, drafter ? static_cast<int>(f.drafter_targets) : 0);
@@ -124,6 +125,17 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
     b.n_layer = f.n_layer, b.loop_start = f.loop_start, b.loop_end = f.loop_end, b.loop_count = f.loop_count;
     b.layer_expert_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
     b.free_host_ram = free_host_bytes(s);
+    // the card's own host read rate is measured by the engine at its start; the setup plans with the one of the card
+    // that the price was measured on
+    inkling::HostReadShape shape;
+    shape.n_layer = f.n_layer, shape.loop_start = f.loop_start, shape.loop_end = f.loop_end;
+    shape.loop_count = f.loop_count, shape.n_expert = f.n_expert, shape.n_used = static_cast<int>(f.shape.n_used);
+    shape.dense_bytes = f.dense_bytes,
+    shape.layer_expert_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
+    // a card whose bandwidth is not known plans as the card of the reference start (448 GB/s)
+    const double device_bytes_per_s = (s.gpu_gbs > 0 ? s.gpu_gbs : inkling::kCudaReferenceDeviceGbs) * 1e9;
+    b.loss_per_missing_share =
+        inkling::loss_per_missing_share(shape, device_bytes_per_s, inkling::kCudaReferenceHostReadRate);
     return b;
 }
 
