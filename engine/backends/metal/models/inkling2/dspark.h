@@ -46,6 +46,8 @@ public:
     void export_state(uint8_t* host) const;
     void import_state(const uint8_t* host);
     void export_kv(uint8_t* host, int64_t n_pos) const;
+    // Shared-memory buffer and bytes of one position of each K and V cache export_kv writes, in its order
+    void kv_planes(std::vector<std::pair<const uint8_t*, size_t>>& out) const;
     void import_kv(const uint8_t* host, int64_t n_pos);
 
     const std::vector<int64_t>& target_layers() const { return target_layers_; }

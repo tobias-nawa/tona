@@ -63,8 +63,7 @@ public:
     void load_state();
     void stash(backend::HostSnap& s) const;
     size_t stash_bytes() const;
-    // Pieces of the file path (Backend::stash_in_pieces): not with the DSpark drafter, whose KV rows follow in stash()
-    bool stash_in_pieces() const { return !dspark_; }
+    bool stash_in_pieces() const { return true; }  // the DSpark caches are planes behind those of the global layers
     std::vector<size_t> stash_plane_bytes() const;
     void stash_head(backend::HostSnap& s) const;
     const uint8_t* stash_kv_rows(size_t plane, size_t row0) const;

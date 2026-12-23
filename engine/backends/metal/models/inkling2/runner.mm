@@ -333,9 +333,16 @@ void Runner::stash(backend::HostSnap& out) const {
     out.dring.clear();
 }
 
-// One plane per global-attention layer buffer, kv_stride bytes per position, in the order stash() copies them
+// One plane per global-attention layer buffer (kv_stride bytes per position), then the K and V caches of the DSpark
+// drafter, in the order stash() copies them
 std::vector<size_t> Runner::stash_plane_bytes() const {
-    return std::vector<size_t>(cur().st.global_kv.size(), layout_.kv_stride);
+    std::vector<size_t> v(cur().st.global_kv.size(), layout_.kv_stride);
+    if (dspark_) {
+        std::vector<std::pair<const uint8_t*, size_t>> d;
+        dspark_->kv_planes(d);
+        for (const auto& p : d) v.push_back(p.second);
+    }
+    return v;
 }
 
 // What stash() fills except the KV rows (the sliding-window rings and the tokens)
@@ -351,11 +358,17 @@ void Runner::stash_head(backend::HostSnap& out) const {
         std::memcpy(dst, b.b.contents, b.b.length);
         dst += b.b.length;
     }
+    if (dspark_) std::memcpy(dst, s.dspark_saved.data(), s.dspark_saved.size());
 }
 
 // Row `row0` of the plane: shared memory, read where it lies. Rows below snap_pos do not change after the save point.
 const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0) const {
-    return static_cast<const uint8_t*>(cur().st.global_kv[plane].b.contents) + row0 * layout_.kv_stride;
+    const auto& g = cur().st.global_kv;
+    if (plane < g.size()) return static_cast<const uint8_t*>(g[plane].b.contents) + row0 * layout_.kv_stride;
+    std::vector<std::pair<const uint8_t*, size_t>> d;
+    dspark_->kv_planes(d);
+    const auto& [buf, row] = d.at(plane - g.size());
+    return buf + row0 * row;
 }
 
 void Runner::unstash(const backend::HostSnap& in) {
