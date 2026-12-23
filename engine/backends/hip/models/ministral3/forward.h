@@ -48,6 +48,12 @@ public:
     void set_residual_tap(std::vector<std::vector<float>>* rows) { tap_ = rows, graph_on_ = graph_on_ && !rows; }
     // After a tapped pass: the residual after the attention of each layer
     std::vector<std::vector<float>> take_mid() { return std::exchange(tap_mid_, {}); }
+    struct FfnTaps {
+        std::vector<std::vector<float>> gate, up, down;
+    };
+    FfnTaps take_ffn() {
+        return {std::exchange(tap_gate_, {}), std::exchange(tap_up_, {}), std::exchange(tap_down_, {})};
+    }
     void set_pos(int64_t p) { pos_ = p; }
     int64_t pos() const { return pos_; }
     int64_t max_ctx() const { return max_ctx_; }
@@ -147,6 +153,10 @@ private:
     hipGraphExec_t decode_graph_ = nullptr;
     std::vector<std::vector<float>>* tap_ = nullptr;
     std::vector<std::vector<float>> tap_mid_;  // the residual after the attention of each layer, same order
+    std::vector<std::vector<float>> tap_gate_, tap_up_, tap_down_;  // gate, up and down output of each layer
+    void tap_vec(const float* p, int n, std::vector<std::vector<float>>& dst) const;
+    enum class TapStage { Mid, GateUp, Down };
+    void tap_at(TapStage stage, int n);  // no-op unless set_residual_tap is on
     void tap_residual();
     std::vector<float> copy_x() const;
     std::vector<float> host_emb_;
