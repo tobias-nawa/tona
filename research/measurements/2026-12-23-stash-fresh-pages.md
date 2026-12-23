@@ -34,6 +34,19 @@ Microbenchmark, 1.6 GB, seconds (median of five; min to max in the log):
 | mmap with `MADV_HUGEPAGE` | 0.457 | 0.107 | 0.109 |
 | mmap with `MADV_POPULATE_WRITE` per part | 0.238 | 0.134 | 0.162 |
 
+Rented machine (122 threads, THP defrag `madvise`, a build ran: load average 92, so the spread is large), 1.6 GB, seconds,
+median (min to max) of five:
+
+| Arm | 1 thread | 4 threads | 8 threads |
+|---|---|---|---|
+| vector with zero fill | 2.69 (2.54 to 3.64) | 4.16 (2.36 to 7.75) | 6.37 (5.78 to 23.75) |
+| mmap, plain pages | 6.64 (4.50 to 8.64) | 1.82 (1.65 to 2.46) | 1.58 (1.46 to 1.74) |
+| mmap with `MADV_HUGEPAGE` | 1.76 (1.42 to 5.88) | 1.26 (1.15 to 1.31) | 0.70 (0.58 to 0.74) |
+| mmap with `MADV_POPULATE_WRITE` per part | 4.55 (1.95 to 6.31) | 1.32 (1.07 to 1.61) | 1.75 (1.39 to 2.09) |
+
+Under that load the numbers do not rank the arms for one thread; the rows say that parallel first touch helps there as
+well and that the hint helped on a loaded machine with free huge pages. Repeat on a quiet host before a CUDA change.
+
 ## Decision
 
 - The huge page hint is dropped. With THP defrag `madvise` (the default here, and on the rented machine) each fault of a
