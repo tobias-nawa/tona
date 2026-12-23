@@ -27,6 +27,7 @@
 
 #include "models/inkling/kv_platform.h"
 #include "models/kv_int8.h"
+#include "models/ministral3/kv_platform.h"
 
 namespace tona::kvrows {
 
@@ -39,7 +40,7 @@ enum class Backend { Hip, Cuda, Metal };
 //   Unified one memory (Metal): the working set limits the context
 enum class Placement { Ram, Vram, Split, Unified };
 
-enum class Fmt { Int8, Int4, F16, F32 };
+enum class Fmt { Int8, Int4, K8V4, F16, F32 };
 
 constexpr int64_t row_bytes_f16(int n_kv, int head_dim) { return int64_t{n_kv} * 2 * head_dim * 2; }
 constexpr int64_t row_bytes_f32(int n_kv, int head_dim) { return int64_t{n_kv} * 2 * head_dim * 4; }
@@ -51,9 +52,15 @@ constexpr int64_t row_bytes_int4(int n_kv, int head_dim) {
     return tona::kv8::row_bytes(n_kv, head_dim, tona::kv8::kInt4);
 }
 
+// K at 8 bit and V at 4 bit: the K8V4 row of the engine (Ministral on HIP)
+constexpr int64_t row_bytes_k8v4(int n_kv, int head_dim) {
+    return tona::kv8::row_bytes(n_kv, head_dim, tona::kv8::kK8V4);
+}
+
 constexpr int64_t row_bytes(Fmt f, int n_kv, int head_dim) {
     return f == Fmt::Int8   ? row_bytes_int8(n_kv, head_dim)
            : f == Fmt::Int4 ? row_bytes_int4(n_kv, head_dim)
+           : f == Fmt::K8V4 ? row_bytes_k8v4(n_kv, head_dim)
            : f == Fmt::F16  ? row_bytes_f16(n_kv, head_dim)
                             : row_bytes_f32(n_kv, head_dim);
 }
@@ -64,14 +71,17 @@ inline constexpr Fmt kOrnithFamilyCuda = Fmt::Int8;
 inline constexpr Fmt kOrnithFamilyMetal = Fmt::F32;
 // Inkling: the platform's default format of models/inkling/kv_platform.h (the line to change after a platform's proof)
 constexpr Fmt fmt_of(tona::kv8::StateFormat f) {
-    return f == tona::kv8::StateFormat::Int4 ? Fmt::Int4 : f == tona::kv8::StateFormat::F16 ? Fmt::F16 : Fmt::Int8;
+    return f == tona::kv8::StateFormat::Int4   ? Fmt::Int4
+           : f == tona::kv8::StateFormat::K8V4 ? Fmt::K8V4
+           : f == tona::kv8::StateFormat::F16  ? Fmt::F16
+                                               : Fmt::Int8;
 }
 inline constexpr Fmt kInklingHip = fmt_of(tona::inkling::kKvDefaultHip);
 inline constexpr Fmt kInklingCuda = fmt_of(tona::inkling::kKvDefaultCuda);
-inline constexpr Fmt kMinistralHip = Fmt::Int8;
-inline constexpr Fmt kMinistralCuda = Fmt::Int8;
+inline constexpr Fmt kMinistralHip = fmt_of(tona::ministral3::kKvDefaultHip);
+inline constexpr Fmt kMinistralCuda = fmt_of(tona::ministral3::kKvDefaultCuda);
 inline constexpr Fmt kInklingMetal = fmt_of(tona::inkling::kKvDefaultMetal);
-inline constexpr Fmt kMinistralMetal = Fmt::Int8;
+inline constexpr Fmt kMinistralMetal = fmt_of(tona::ministral3::kKvDefaultMetal);
 // The CUDA Ornith family: a VRAM head and pinned RAM for the rest, like HIP (then the RAM limits the context)
 inline constexpr int kOrnithFamilyCudaPlaceIsSplit = 1;
 

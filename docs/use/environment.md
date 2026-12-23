@@ -23,6 +23,8 @@ and not `0`. Measurement switches and test hooks are listed at the end ([Diagnos
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
 | `TONA_CTX_AUTO` | flag | off | Set by the setup when the context is left on `auto`: Inkling on HIP then takes the context of the loss-share formula (all experts resident, plus at most 2.9 % decode time for more context); a context set by hand is never changed. Not meant to be set by hand. |
+| `TONA_MINISTRAL_KV` | `f16`, `int8`, `k8v4` | per platform | Cache format of Ministral 3. HIP starts with `k8v4` (keys 8 bit, values 4 bit, 71,680 bytes per position), CUDA and Metal with `int8` (92,160); `f16` takes 163,840. The format is part of the saved-chat fingerprint: a chat saved in another format is refused and the prompt is computed again. |
+| `TONA_INKLING_KV` | `f16`, `int8`, `int4` | per platform | Cache format of the global visits of Inkling 2 Mini. HIP and Metal start with `int4` (10,240 bytes per position), CUDA with `int8`. |
 | `TONA_BACKEND` | text | `auto` | Backend to create (`hip`, ...); `auto` takes the best tier for the model among those that accept the machine, then `engine/backends/auto_order.txt`; `--backend` wins; an unknown name stops the start and lists candidates. |
 | `TONA_METAL_SOURCES` | text | unset | Metal, development: kernel source directory (`engine/backends/metal/kernels`) compiled at start instead of `tona.metallib`. |
 | `TONA_DETERMINISTIC` | flag | off | Every batch width computes bit-identically (passes up to 4 tokens, no wide kernel). |

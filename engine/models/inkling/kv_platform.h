@@ -7,10 +7,12 @@
 #pragma once
 
 #include "models/kv_int8.h"
+#include "models/kv_platform.h"
 
 namespace tona::inkling {
 
-enum class KvPlatform { Hip, Cuda, Metal, Cpu };
+using tona::build_platform;
+using tona::KvPlatform;
 
 inline constexpr tona::kv8::StateFormat kKvDefaultHip = tona::kv8::StateFormat::Int4;
 inline constexpr tona::kv8::StateFormat kKvDefaultCuda = tona::kv8::StateFormat::Int8;
@@ -22,20 +24,6 @@ constexpr tona::kv8::StateFormat kv_default(KvPlatform p) {
            : p == KvPlatform::Cuda  ? kKvDefaultCuda
            : p == KvPlatform::Metal ? kKvDefaultMetal
                                     : kKvDefaultCpu;
-}
-
-// The platform of this build: the build system defines one of the macros for the backend it links (engine/backends/
-// module.cmake); a build without a GPU backend is the CPU
-constexpr KvPlatform build_platform() {
-#if defined(TONA_KV_PLATFORM_HIP)
-    return KvPlatform::Hip;
-#elif defined(TONA_KV_PLATFORM_CUDA)
-    return KvPlatform::Cuda;
-#elif defined(TONA_KV_PLATFORM_METAL)
-    return KvPlatform::Metal;
-#else
-    return KvPlatform::Cpu;
-#endif
 }
 
 }  // namespace tona::inkling

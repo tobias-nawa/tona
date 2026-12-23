@@ -338,7 +338,7 @@ void test_agents_against_context() {
 // A row is the one number the setup and the engine tests read. int8 row of one layer = n_kv * 2 * head_dim bytes of
 // values + n_kv * 2 * (head_dim / 32) * 4 bytes of scales: 2 heads of 256 give 1,024 + 128 = 1,152; 2 heads of 128 give
 // 512 + 64 = 576; 8 heads of 128 give 2,048 + 256 = 2,304. Times the layers that keep a cache: Ornith 10 * 1,152,
-// Coder 12 * 1,152, Bolt 8 * 576, Inkling 8 visits * 2,304, Ministral 40 * 2,304
+// Coder 12 * 1,152, Bolt 8 * 576, Inkling 8 visits * 2,304, Ministral 40 * 2,304 (int8) or 40 * 1,792 (K8V4, HIP)
 void test_rows_follow_the_layouts() {
     EXPECT(kv::model_of("ornith-1.5-35b-a3b").cuda.pos_bytes == 11520);
     EXPECT(kv::model_of("ornith-1.5-35b-a3b").hip.pos_bytes == 11520);
@@ -346,7 +346,8 @@ void test_rows_follow_the_layouts() {
     EXPECT(kv::model_of("nemotron-bolt-74b-a9b-24gb").hip.pos_bytes == 4608);
     EXPECT(kv::model_of("nemotron-bolt-74b-a9b-24gb").cuda.pos_bytes == 4608);
     EXPECT(kv::model_of("inkling-2-mini-iq3_s").cuda.pos_bytes == 18432);
-    EXPECT(kv::model_of("ministral-3-14b").hip.pos_bytes == 92160);
+    EXPECT(kv::model_of("ministral-3-14b").hip.pos_bytes == 71680);  // K8V4 on HIP
+    EXPECT(kv::model_of("ministral-3-14b").cuda.pos_bytes == 92160);
     // Bolt runs one conversation with its drafter on HIP and CUDA (runtime/mega_build_slots.cpp,
     // nemotron_h/nh_backend.cu)
     EXPECT(in::kv_max_agents("cuda", "nemotron-bolt-74b-a9b-24gb") == 1);
