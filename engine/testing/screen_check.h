@@ -28,9 +28,23 @@ struct Frame {
     std::vector<std::string> lines;
 };
 
+// Drops ESC [ digits and semicolons m. A scanner and not std::regex: the walkers call it for every key of every screen,
+// and std::regex under a sanitizer was three quarters of the time of the whole walk.
 inline std::string strip_sgr(const std::string& line) {
-    static const std::regex sgr("\x1b\\[[0-9;]*m");
-    return std::regex_replace(line, sgr, "");
+    std::string out;
+    out.reserve(line.size());
+    for (size_t i = 0; i < line.size();) {
+        if (line[i] == '\x1b' && i + 1 < line.size() && line[i + 1] == '[') {
+            size_t j = i + 2;
+            while (j < line.size() && ((line[j] >= '0' && line[j] <= '9') || line[j] == ';')) j++;
+            if (j < line.size() && line[j] == 'm') {
+                i = j + 1;
+                continue;
+            }
+        }
+        out.push_back(line[i++]);
+    }
+    return out;
 }
 
 // East Asian wide characters take two cells of a terminal

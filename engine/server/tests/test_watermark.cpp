@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "server/sampling.h"
+#include "testing/sanitizer.h"
 #include "testing/test_support.h"
 #include "watermark/detect.h"
 #include "watermark/mark.h"
@@ -146,14 +147,19 @@ void test_unmarked_text_is_not_flagged() {
     const wm::GateTables gates;
     std::mt19937_64 rng(4);
     int flagged = 0, below_001 = 0;
-    const int trials = 3000;
+    // The calibration needs thousands of texts; under a sanitizer each text costs 20 times more, and the calibration
+    // does not depend on the build, so a tenth of them still runs every line of the generator and the detector.
+    const int trials = tona::test::kAddressSanitized ? 300 : 3000;
     for (int i = 0; i < trials; i++) {
         const wm::Result r = wm::detect(generate(rng, 300, false, gates), gates);
         flagged += wm::verdict(r) == wm::Verdict::marked, below_001 += r.p_value <= 0.01;
     }
     EXPECT(flagged == 0);
     // The p-value is calibrated: about 1 % of unmarked texts fall below 0.01
-    EXPECT(below_001 >= 10 && below_001 <= 60);
+    if (tona::test::kAddressSanitized)
+        tona::test::note_skipped_under_asan("the calibration bounds of the p-value", "300 texts are too few for them");
+    else
+        EXPECT(below_001 >= 10 && below_001 <= 60);
     std::printf("unmarked: %d of %d below p 0.01, %d flagged at %.0e\n", below_001, trials, flagged, wm::kAlpha);
 }
 
