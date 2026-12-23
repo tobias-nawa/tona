@@ -141,6 +141,18 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
     // the order the engine keeps experts in: the profile that ships with the model, as hip_engine_terms reads it
     const backend::ShippedExpertProfile& shipped = backend::inkling_mini_profile();
     b.cold_share = backend::default_pick_order(shipped.key, shipped, [](const std::string&) {}).cold_share;
+    // the ring of the host experts: its bytes beside the weights, and its copy time for the pass choice
+    inkling::RingShape ring;
+    ring.n_layer = f.n_layer, ring.loop_start = f.loop_start, ring.loop_end = f.loop_end,
+    ring.loop_count = f.loop_count;
+    ring.n_expert = f.n_expert;
+    ring.layer_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
+    ring.tensor_bytes.assign(f.layer_largest_tensor_bytes.begin(), f.layer_largest_tensor_bytes.end());
+    const double copy = link * inkling::kCudaCopyLinkShare;
+    b.ring_bytes = [ring, copy](const std::vector<int>& slots) { return inkling::ring_need(ring, slots, copy).bytes; };
+    b.ring_copy_seconds = [ring, copy](const std::vector<int>& slots) {
+        return inkling::ring_need(ring, slots, copy).copy_seconds;
+    };
     b.decode_loss = inkling::make_decode_loss(shape, device_bytes_per_s,
                                               link * inkling::kCudaMappedReadLinkShare * inkling::kDecodeBandwidthShare,
                                               b.cold_share);
@@ -189,8 +201,14 @@ static int64_t cuda_engine_ctx(const Settings& s, int64_t card, int64_t reserve,
         };
         const std::vector<int> narrow = placed(inkling::kCudaDefaultPass), wide = placed(inkling::kCudaFullCardPass);
         pass = inkling::kCudaDefaultPass;
-        const auto loss = cuda_budget(s, card, reserve, wanted, kv_row, inkling::kCudaDefaultPass).decode_loss;
-        if (!wide.empty() && (narrow.empty() || inkling::pass_tradeoff(loss(narrow), loss(wide)).wide_pays))
+        const auto priced = cuda_budget(s, card, reserve, wanted, kv_row, inkling::kCudaDefaultPass);
+        inkling::PassRates rates;
+        if (!wide.empty() && !narrow.empty())
+            rates.ring_copy_narrow = priced.ring_copy_seconds(narrow),
+            rates.ring_copy_wide = priced.ring_copy_seconds(wide);
+        if (!wide.empty() &&
+            (narrow.empty() ||
+             inkling::pass_tradeoff(priced.decode_loss(narrow), priced.decode_loss(wide), rates).wide_pays))
             pass = inkling::kCudaFullCardPass;
     }
     return tona::cuda::plan_ik_vram(cuda_budget(s, card, reserve, wanted, kv_row, pass)).max_ctx;

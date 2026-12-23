@@ -18,6 +18,7 @@
 #include "backends/cuda/models/inkling2/ik_forward.h"
 #include "backends/cuda/models/inkling2/ik_geometry.h"
 #include "backends/cuda/models/inkling2/ik_mem_stages.h"
+#include "backends/cuda/models/inkling2/ik_ring_budget.h"
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "backends/cuda/plan.h"
 #include "backends/cuda/vram_tick.h"
@@ -33,23 +34,6 @@
 namespace tona::cuda {
 
 namespace {
-
-// The decode speed lost with a placement of experts (models/inkling/host_read_price.h): the picks that miss in each
-// layer over its visits, at the rate the card reads mapped host memory (measured at the start) times the share a decode
-// pass reaches, against the time of a token with every expert resident. A rate that could not be measured counts as
-// almost nothing, so no expert is moved for context.
-std::function<double(const std::vector<int>&)> ik_decode_loss(const Inkling2Hparams& h, const IkVramBudget& b,
-                                                              const DeviceInfo& dev) {
-    inkling::HostReadShape s;
-    s.n_layer = b.n_layer, s.loop_start = b.loop_start, s.loop_end = b.loop_end, s.loop_count = b.loop_count;
-    s.n_expert = b.n_expert, s.n_used = (int)h.n_used, s.dense_bytes = b.dense_weights;
-    s.layer_expert_bytes = b.layer_expert_bytes;
-    const double measured = host_read_bytes_per_s();
-    constexpr double kUnmeasured = 1e6;  // bytes per second: a price so high that the rule keeps every expert
-    return inkling::make_decode_loss(std::move(s), dev.bw_gbps * 1e9,
-                                     (measured > 0.0 ? measured : kUnmeasured) * inkling::kDecodeBandwidthShare,
-                                     b.cold_share);
-}
 
 IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,
                             bool has_drafter = false) {
@@ -89,6 +73,7 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
     b.cold_share = ik_expert_order(m).cold_share;
     b.auto_ctx = env::integer("TONA_CTX_AUTO", 0) != 0;
     b.decode_loss = ik_decode_loss(h, b, dev);
+    ik_set_ring(m, b);
     b.can_map_host = dev.can_map_host;
     if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
     b.free_host_ram = inkling::free_host_bytes_after_headroom(host_ram);
@@ -142,8 +127,12 @@ int ik_choose_pass(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wa
     const std::vector<int> narrow = placed(kIkMaxPass), wide = placed(kIkDefaultPass);
     if (wide.empty()) return kIkMaxPass;
     if (narrow.empty()) return kIkDefaultPass;
-    const auto loss = ik_make_budget(m, dev, wanted, kIkDefaultPass, has_drafter).decode_loss;
-    return tona::inkling::pass_tradeoff(loss(narrow), loss(wide)).wide_pays ? kIkDefaultPass : kIkMaxPass;
+    const IkVramBudget priced = ik_make_budget(m, dev, wanted, kIkDefaultPass, has_drafter);
+    tona::inkling::PassRates rates;
+    rates.ring_copy_narrow = priced.ring_copy_seconds(narrow), rates.ring_copy_wide = priced.ring_copy_seconds(wide);
+    return tona::inkling::pass_tradeoff(priced.decode_loss(narrow), priced.decode_loss(wide), rates).wide_pays
+               ? kIkDefaultPass
+               : kIkMaxPass;
 }
 
 class IkCudaBackend final : public backend::Backend {
@@ -171,6 +160,11 @@ public:
             fw_->set_feat_taps(dr_->target_layers());
         }
         stages.mark("drafter", dr_ ? kDrafterVram : 0);
+        if (dr_ && env::flag("TONA_CUDA_ALLOC_CHECK"))
+            std::fprintf(
+                stderr,
+                "cuda inkling2: drafter holds %zu MiB in weights and rings (the stage above is what the card took)\n",
+                dr_->vram_bytes() >> 20);
         fw_->warm();
         stages.mark("weights and pass buffers", ik_weight_bytes(m) - ik_expert_weight_bytes(m) +
                                                     (size_t)plan_.vram_expert_bytes +

@@ -22,6 +22,11 @@ struct IkVramBudget {
     // decode speed lost with `slots` experts per layer on the card (host_read_price.h make_decode_loss); empty: the
     // planner's constant rule
     std::function<double(const std::vector<int>&)> decode_loss;
+    // device bytes of the host-expert ring for `slots` experts per layer (host_ring_plan.h ring_need): the ring is
+    // allocated after the weights, so its bytes come out of what the experts and the cache share; empty: none
+    std::function<int64_t(const std::vector<int>&)> ring_bytes;
+    // seconds the link needs for the missing bytes of one pass (the ring's copy), for the pass choice
+    std::function<double(const std::vector<int>&)> ring_copy_seconds;
     int64_t total_vram = 0;       // the whole card, 0 when unknown
     int64_t held_by_others = -1;  // bytes other programs hold, -1 when unknown
     int64_t dense_weights = 0;
@@ -90,6 +95,16 @@ inline IkVramPlan plan_ik_vram(const IkVramBudget& b) {
     if (b.n_layer > 0) s.n_layer = b.n_layer, s.loop_start = b.loop_start, s.loop_end = b.loop_end;
     if ((int)b.layer_expert_bytes.size() == s.n_layer) s.layer_expert_bytes = b.layer_expert_bytes;
     tona::inkling::VramPlan p = tona::inkling::plan_vram(s);
+    // The ring's bytes depend on how many experts are missing and that on the ring's bytes: plan again with the ring of
+    // the last plan until they agree (each step only moves experts out of VRAM, so two steps settle it)
+    int64_t ring = 0;
+    for (int step = 0; step < 4 && b.ring_bytes; ++step) {
+        const int64_t need = b.ring_bytes(p.vram_experts);
+        if (need == ring) break;
+        ring = std::max(ring, need);
+        s.fixed_buffers = b.state_and_work + ring;
+        p = tona::inkling::plan_vram(s);
+    }
     if (p.max_ctx < kMinCtx) p.max_ctx = std::min(kMinCtx, native);
     check_ik_host_offload(b, (int64_t)p.host_expert_bytes);
     return {p.max_ctx, p.vram_experts_per_layer, (int64_t)p.vram_expert_bytes, (int64_t)p.host_expert_bytes,

@@ -61,7 +61,41 @@ double measure() {
     return best;
 }
 
+// Best rate of copying pinned host memory to the card with the copy engine (the path of the host-expert ring)
+double measure_copy() {
+    void* host = nullptr;
+    void* dev = nullptr;
+    cudaEvent_t t0 = nullptr, t1 = nullptr;
+    double best = 0.0;
+    if (cudaHostAlloc(&host, kBytes, cudaHostAllocDefault) == cudaSuccess && cudaMalloc(&dev, kBytes) == cudaSuccess &&
+        cudaEventCreate(&t0) == cudaSuccess && cudaEventCreate(&t1) == cudaSuccess) {
+        std::memset(host, 0x5a, kBytes);
+        cudaMemcpy(dev, host, kBytes, cudaMemcpyHostToDevice);  // warm-up
+        for (int r = 0; r < kRepetitions; r++) {
+            float ms = 0.0f;
+            cudaEventRecord(t0);
+            cudaMemcpyAsync(dev, host, kBytes, cudaMemcpyHostToDevice);
+            cudaEventRecord(t1);
+            if (cudaEventSynchronize(t1) != cudaSuccess || cudaEventElapsedTime(&ms, t0, t1) != cudaSuccess) break;
+            if (ms > 0.0f) best = std::max(best, static_cast<double>(kBytes) / (ms * 1e-3));
+        }
+    }
+    if (t0) cudaEventDestroy(t0);
+    if (t1) cudaEventDestroy(t1);
+    if (dev) cudaFree(dev);
+    if (host) cudaFreeHost(host);
+    (void)cudaGetLastError();
+    std::fprintf(stderr, "cuda host read: pinned copy to the card at %.2f GB/s (best of %d, %zu MiB)\n", best / 1e9,
+                 kRepetitions, kBytes >> 20);
+    return best;
+}
+
 }  // namespace
+
+double host_copy_bytes_per_s() {
+    static const double rate = measure_copy();
+    return rate;
+}
 
 double host_read_bytes_per_s() {
     static const double rate = measure();
