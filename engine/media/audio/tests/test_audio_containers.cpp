@@ -224,6 +224,7 @@ void test_aac_in_process(const std::string& m4a, const std::string& adts, const 
         std::fprintf(stderr, "note: no system AAC library, decoding checks skipped\n");
         return;
     }
+    std::fprintf(stderr, "note: AAC decoding runs in this process under AddressSanitizer (library found)\n");
     check_aac_result(decode_aac_mp4(m4a, kMaxDecodedSamples, in_process), reference);
     check_aac_result(decode_aac_adts(adts, kMaxDecodedSamples, in_process), reference);
     EXPECT(decode_aac_mp4(m4a, 100, in_process).error.kind == AudioErrorKind::PayloadTooLarge);
@@ -359,7 +360,9 @@ void mutate_and_decode(const std::string& original, int kind, uint32_t seed) {
         for (int f = 0; f < flips; f++) m[next_rand(state) % m.size()] = static_cast<char>(next_rand(state));
         if (round % 4 == 0) m.resize(next_rand(state) % m.size());
         // Small cap: a mutated file must fail or finish fast, and never allocate beyond it.
-        const auto r = kind == 3   ? decode_aac_adts(m, 1 << 16, AacLoadOptions{{}, true, false, {}})
+        const AacLoadOptions in_process{{}, true, false, {}};
+        const auto r = kind == 4   ? decode_aac_mp4(m, 1 << 16, in_process)
+                       : kind == 3 ? decode_aac_adts(m, 1 << 16, in_process)
                        : kind == 2 ? decode_webm_pcm16k(m, 1 << 16)
                        : kind == 1 ? decode_aiff_caf_pcm16k(m, 1 << 16)
                                    : decode_mp4_pcm16k(m, 1 << 16);
@@ -380,6 +383,9 @@ void test_mutation_and_truncation(const std::filesystem::path& dir) {
     mutate_and_decode(read_file(dir, "sine_opus_live.webm"), 2, 7);
     mutate_and_decode(read_file(dir, "sine_440hz.m4a"), 0, 8);
     mutate_and_decode(read_file(dir, "sine_aac.aac"), 3, 9);
+    // AAC in M4A through the library in this process (the helper cannot start under a sanitizer); a missing library
+    // makes every decode a plain error.
+    mutate_and_decode(read_file(dir, "sine_440hz.m4a"), 4, 10);
     const std::string m4a = read_file(dir, "sine_alac_stereo16.m4a");
     for (size_t n = 0; n < m4a.size(); n += 97) EXPECT(decode_mp4_pcm16k(m4a.substr(0, n), 1 << 16).ok() || true);
     for (size_t n = 0; n + 1 < m4a.size() / 2; n += 211) EXPECT(!decode_mp4_pcm16k(m4a.substr(0, n), 1 << 16).ok());
