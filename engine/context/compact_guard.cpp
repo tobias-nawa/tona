@@ -41,7 +41,8 @@ void apply_guard(Compacted& r, const Snapshot& snap, const std::vector<Message>&
     const bool event = st.guard_key != key || r.fresh || r.mask_batch;
     if (event) {
         const size_t budget = guard_budget_tokens(effective_ctx(p), r.frozen.valid() ? r.frozen.ledger_tokens : 0);
-        r.guard = guard_missing(guard_ledger(snap, msgs), prompt_match_text(r.msgs), budget, count);
+        r.guard =
+            guard_missing(guard_ledger(snap, msgs), prompt_match_text(r.msgs), budget, count, current_request(msgs));
         st.guard_text = r.guard.block;
         st.guard_key = key;
         r.guard_event = true;

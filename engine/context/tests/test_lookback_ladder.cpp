@@ -356,6 +356,36 @@ void test_budget_time_with_many_items() {
     CHECK(ms(t0, t2) < 5000.0);
 }
 
+// The guard block fills its budget with the items that fit the newest request, in any script, before the rest; pinned
+// items stay first.
+void test_guard_follows_the_request() {
+    const TokenCounter count = [](const std::string& t) { return (t.size() + 3) / 4; };
+    const std::vector<std::pair<std::string, std::string>> topics = {
+        {"the retry limit of the invoice export ", "retry"},
+        {"die Wiederholungsgrenze des Rechnungsexports ", "grenze"},
+        {"請求書エクスポートの再試行回数の上限 ", "上限"}};
+    for (const auto& [phrase, tag] : topics) {
+        Ledger l;
+        std::string wanted;
+        for (int i = 0; i < 80; i++) {
+            const std::string key = "mod" + std::to_string(i * 37 + 11) + "x";
+            const std::string id = l.add_or_update(
+                {LedgerKind::Decision, "", phrase + key + " value" + std::to_string(i), {key}, "", i + 1, false});
+            if (i == 61) wanted = id;
+        }
+        const std::string request = "What was decided about " + phrase + "mod" + std::to_string(61 * 37 + 11) + "x?";
+        const size_t budget = count(l.listing()) / 8;
+        const GuardResult without = guard_missing(l, "nothing", budget, count);
+        const GuardResult with = guard_missing(l, "nothing", budget, count, request);
+        CHECK(!without.block.contains("[" + wanted + "]") && !without.block.contains("- " + wanted + " "));
+        CHECK(with.block.contains("- " + wanted + " "));
+        CHECK(with.added > 0 && count(with.block) <= budget);
+        // the same ledger, prompt and request always give the same block (the prefix cache keeps hitting)
+        CHECK(guard_missing(l, "nothing", budget, count, request).block == with.block);
+        (void)tag;
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -365,6 +395,7 @@ int main() {
         test_ledger_cap_in_tokens();
         test_one_ledger_budget();
         test_byte_cap_edges();
+        test_guard_follows_the_request();
         test_budget_time_with_many_items();
         test_listing_keeps_the_item_a_section_changes();
         std::puts("test_lookback_ladder: all checks passed");

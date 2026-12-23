@@ -50,10 +50,11 @@ Ledger guard_ledger(const Snapshot& snap, const std::vector<Message>& msgs);
 std::vector<const LedgerItem*> order_by_fit(std::vector<const LedgerItem*> items, std::string_view request,
                                             bool rules_first = false);
 
-// Finds the missing items and renders them. Pinned items first, then rules, decisions, open tasks, goals and facts;
-// an item that does not fit the budget is skipped, a smaller one after it may still fit.
+// Finds the missing items and renders them. Pinned items first, then the items that fit `request` (the newest user
+// message; empty: none does), then rules, decisions, open tasks, goals and facts; an item that does not fit the budget
+// is skipped, a smaller one after it may still fit.
 GuardResult guard_missing(const Ledger& ledger, const std::string& norm_prompt, size_t budget_tokens,
-                          const TokenCounter& count);
+                          const TokenCounter& count, std::string_view request = {});
 
 // Places the block at the END OF THE HEAD: appended to message `head_last`, the last message of the summary that the
 // agent wrote (client compaction) or of Lookback's own compacted head. That is as late in the prompt as a position can

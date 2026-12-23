@@ -168,7 +168,7 @@ std::vector<const LedgerItem*> order_by_fit(std::vector<const LedgerItem*> items
 }
 
 GuardResult guard_missing(const Ledger& ledger, const std::string& norm_prompt, size_t budget_tokens,
-                          const TokenCounter& count) {
+                          const TokenCounter& count, std::string_view request) {
     GuardResult r;
     std::vector<const LedgerItem*> missing;
     for (const auto& it : ledger.items()) {
@@ -180,6 +180,7 @@ GuardResult guard_missing(const Ledger& ledger, const std::string& norm_prompt, 
     if (missing.empty()) return r;
     std::stable_sort(missing.begin(), missing.end(),
                      [](const LedgerItem* a, const LedgerItem* b) { return priority(*a) < priority(*b); });
+    missing = order_by_fit(std::move(missing), request);
     std::string body;
     size_t used = count(kHeader);
     for (const LedgerItem* it : missing) {
