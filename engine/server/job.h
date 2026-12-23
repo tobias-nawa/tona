@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/io/httplib_include.h"
@@ -84,5 +85,15 @@ std::string extract_agent_header(const httplib::Request& req);
 // Origin from headers (X-Tona-Session, X-Tona-Agent, X-Tona-Role; or x-claude-code-session-id, -agent-id,
 // -request-class) and project from X-Tona-Project, otherwise from "Primary working directory:" in the system prompt
 void tag_origin(Job& j, const httplib::Request& req, const json& body);
+
+// A client-chosen name (project, session, agent) as it may appear in the log: valid UTF-8, no control characters or
+// brackets, at most 128 bytes. tag_origin applies it, so the log rows of the engine and of refusals carry the same
+// name.
+std::string log_label(std::string_view text);
+
+// The row of a request refused because its prompt does not fit the window (the engine writes none for it), same label
+// as the engine's Request row, without the time. log_refused writes it to stderr with the time.
+std::string refused_row(const Job& j, size_t prompt_tokens, int64_t max_ctx);
+void log_refused(const Job& j, size_t prompt_tokens, int64_t max_ctx);
 
 }  // namespace tona::server

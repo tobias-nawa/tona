@@ -378,11 +378,13 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
     auto job = std::make_shared<Job>();
     if (!parse_request(ctx, *slot, in, res, q, *job)) return;
     // The Anthropic API's wording: Claude Code recognizes the overflow by it (auto-compact)
-    if ((int64_t)job->prompt.size() + 8 > slot->engine->max_ctx())
+    if ((int64_t)job->prompt.size() + 8 > slot->engine->max_ctx()) {
+        log_refused(*job, job->prompt.size() + 8, slot->engine->max_ctx());
         return send_error(
             res, 400,
             anthropic_error("invalid_request_error", std::format("prompt is too long: {} tokens > {} maximum",
                                                                  job->prompt.size() + 8, slot->engine->max_ctx())));
+    }
     configure_job(*job, q, slot->chat);
     slot->engine->submit(job);
     std::shared_ptr<CodingActivity::Guard> coding;
