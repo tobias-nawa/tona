@@ -303,7 +303,9 @@ static int ram_only_ctx(const std::string& backend, const Settings& s, int agent
 // slots, divided by the pools of all agents. The RAM limit above stays; the smaller of the two decides.
 static int ram_ctx(const std::string& backend, const Settings& s, int agents) {
     const int by_ram = ram_only_ctx(backend, s, agents);
-    const int64_t pool = row_of(backend, s.model).vram_only_bytes;
+    const kvrows::BackendRow& r = row_of(backend, s.model);
+    const bool drafting = !(s.drafter == "none" || s.drafter.empty());
+    const int64_t pool = r.vram_only_bytes + (drafting ? r.drafter_vram_bytes : 0);
     if (pool <= 0) return by_ram;
     const double room_gb = vram_allowance_gb(row_of(backend, s.model), s, agents);
     if (room_gb <= 0) return by_ram;  // the card does not hold the model at all: check() says so, not the context

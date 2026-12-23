@@ -142,7 +142,7 @@ void test_rows_equal_the_engine() {
     EXPECT(kv::model_of(kOrnith).cuda.pos_bytes == int64_t{10} * 1152);
     EXPECT(static_cast<int64_t>(compute_seq_layout(ornith_hp(), false).kv_row()) ==
            int64_t{10} * 2048);  // TONA_KV_FORMAT=f16
-    EXPECT(kv::model_of(kOrnith).cuda.drafter_bytes ==
+    EXPECT(kv::model_of(kOrnith).cuda.drafter_vram_bytes ==
            static_cast<int64_t>(2 * ornith_hp().n_head_kv * ornith_hp().head_dim * 2));
 }
 
@@ -151,7 +151,7 @@ void test_rows_equal_the_engine() {
 // `kv` is the cache the table counts per position (split or RAM-backed rows included), `pools` the bytes that live in
 // graphics memory only (the indexer pools).
 struct EngineRow {
-    int64_t kv = -1, drafter = 0, pools = 0;
+    int64_t kv = -1, drafter = 0, pools = 0, drafter_pool = 0;
 };
 
 EngineRow engine_row_of(const std::string_view id) {
@@ -168,7 +168,8 @@ EngineRow engine_row_of(const std::string_view id) {
                              static_cast<int64_t>(sl.idx_pool_bytes(kProbe, h.idx_block, h.idx_dim));
         const int64_t mtp_pool = kv::indexer_pool_total(2 * kProbe, h.idx_block, h.idx_dim) -
                                  kv::indexer_pool_total(kProbe, h.idx_block, h.idx_dim);
-        r.pools = (main + (mtp ? mtp_pool : 0)) / kProbe;
+        r.pools = main / kProbe;
+        r.drafter_pool = mtp ? mtp_pool / kProbe : 0;
     };
     if (id == kOrnith) {
         const SeqLayout l = compute_seq_layout(ornith_hp(), kKvInt8Default);
@@ -209,11 +210,13 @@ void test_every_row_equals_its_engine() {
         const EngineRow e = engine_row_of(m.id);
         EXPECT(e.kv >= 0);  // a model without a comparer above fails here
         EXPECT(m.cuda.pos_bytes == e.kv);
-        EXPECT(m.cuda.drafter_bytes == e.drafter);
+        // the drafter's K and V and its pool, wherever the table counts them (RAM side or card only)
+        EXPECT(m.cuda.drafter_bytes + m.cuda.drafter_vram_bytes == e.drafter + e.drafter_pool);
         EXPECT(m.cuda.vram_only_bytes == e.pools);
         // HIP runs the same qwen4exp pools in graphics memory (backends/hip/runtime/mega_build_bufs.cpp
         // alloc_idx_pool through alloc_kv_vram_buf, for every attention layer and the MTP layer)
         EXPECT(m.hip.vram_only_bytes == e.pools);
+        EXPECT(m.hip.drafter_vram_bytes == e.drafter_pool);
         EXPECT(m.metal.vram_only_bytes == 0);  // unified memory: the pools are inside pos_bytes already
     }
 }
