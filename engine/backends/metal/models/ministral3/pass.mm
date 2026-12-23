@@ -22,11 +22,6 @@ namespace {
 MTLSize n1(uint64_t n) { return MTLSizeMake(n, 1, 1); }
 uint64_t ceil_div(uint64_t a, uint64_t b) { return (a + b - 1) / b; }
 
-bool can_fuse_qkv(bool gemm, int nb, const Mat& mq, const Mat& mk) {
-    return !gemm && nb <= 4 && mq.kernel_type == "Q4K" && mk.kernel_type == "Q4K" && mq.rows % 16 == 0 &&
-           mk.rows % 16 == 0 && mq.k % 256 == 0;
-}
-
 }  // namespace
 
 Pass::Pass(Device& dev, Weights& w, const Mistral3Model& m, int64_t max_ctx, int cap)
@@ -154,15 +149,10 @@ MvConfig Pass::mv_config() const {
     return c;
 }
 
-void Pass::mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) {
-    if (!gemm_ && nb <= 4 && w.k % 256 == 0 && (w.kernel_type == "Q4K" || w.kernel_type == "Q6K")) {
-        const bool q4 = w.kernel_type == "Q4K";
-        const std::string kn = (q4 ? "m3_mv_q4k_b" : "m3_mv_q6k_b") + std::to_string(nb);
-        d.run(kn, {w.w, x, y}, M3MvParams{w.rows, w.k, w.row_bytes}, n1(ceil_div(w.rows, 16)), n1(128));
-        return;
-    }
-    metal::mv(d, mv_config(), w, x, y, nb);
-}
+// The shared mat-vecs for every width: on the M1 Max they are as fast as or faster than the Ministral-specific
+// decode kernels that this model had before, at every pass width, and they compute every width bit-identically
+// (research/measurements/2026-12-23-mac-ministral-generic-mv-ab.md).
+void Pass::mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) { metal::mv(d, mv_config(), w, x, y, nb); }
 
 void Pass::rms_norm(Dispatch& d, const Buf& x, T w, const Buf& y, int nb) {
     const NormParams p{h_.d, h_.d, h_.d, h_.d, 1u, 1u, h_.rms_eps, 1.0f};
@@ -297,18 +287,9 @@ void Pass::dequantize_kv8(Dispatch& d, const Buf& rows, uint64_t cells) {
 void Pass::attention(Dispatch& d, const Mistral3Layer& L, uint32_t l, State& st, const PassIn& in) {
     const uint32_t nh = h_.n_head, nkv = h_.n_head_kv, hd = h_.head_dim, nq = nh * hd, nb = in.nb;
     const Mat mq = w_.mat(L.attn_q), mk = w_.mat(L.attn_k), mv_w = w_.mat(L.attn_v);
-    if (can_fuse_qkv(gemm_, nb, mq, mk)) {
-        const bool has_v = mv_w.kernel_type == "Q4K" && mv_w.rows == mk.rows;
-        const uint32_t total = mq.rows + mk.rows + (has_v ? mv_w.rows : 0u);
-        const M3QkvParams pqkv{mq.rows, mk.rows, mq.k, mq.row_bytes, has_v ? 1u : 0u};
-        d.run("m3_mv_qkv_q4k_b" + std::to_string(nb), {mq.w, mk.w, has_v ? mv_w.w : mk.w, xn_, q_, k_, v_}, pqkv,
-              n1(ceil_div(total, 16)), n1(128));
-        if (!has_v) mv(d, mv_w, xn_, v_, nb);
-    } else {
-        mv(d, mq, xn_, q_, nb);
-        mv(d, mk, xn_, k_, nb);
-        mv(d, mv_w, xn_, v_, nb);
-    }
+    mv(d, mq, xn_, q_, nb);
+    mv(d, mk, xn_, k_, nb);
+    mv(d, mv_w, xn_, v_, nb);
     bar(d);
     rope_and_kv(d, l, st, in);
     bar(d);
@@ -338,18 +319,11 @@ void Pass::attention(Dispatch& d, const Mistral3Layer& L, uint32_t l, State& st,
 
 void Pass::ffn(Dispatch& d, const Mistral3Layer& L, int nb) {
     const Mat mg = w_.mat(L.ffn_gate), mu = w_.mat(L.ffn_up);
-    if (!gemm_ && nb <= 4 && mg.kernel_type == "Q4K" && mu.kernel_type == "Q4K" && mg.rows == mu.rows &&
-        mg.k % 256 == 0) {
-        const M3SwigluParams ps{mg.rows, mg.k, mg.row_bytes};
-        d.run("m3_mv_swiglu_q4k_b" + std::to_string(nb), {mg.w, mu.w, xn_, g_}, ps, n1(ceil_div(mg.rows, 8)), n1(128));
-        bar(d);
-    } else {
-        mv(d, mg, xn_, g_, nb);
-        mv(d, mu, xn_, u_, nb);
-        bar(d);
-        swiglu(d, g_, u_, h_.d_ff * (uint32_t)nb);
-        bar(d);
-    }
+    mv(d, mg, xn_, g_, nb);
+    mv(d, mu, xn_, u_, nb);
+    bar(d);
+    swiglu(d, g_, u_, h_.d_ff * (uint32_t)nb);
+    bar(d);
     mv(d, w_.mat(L.ffn_down), g_, y_, nb);
     bar(d);
 }
