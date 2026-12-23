@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "base/prompt_cache_files.h"
 #include "core/backend_types.h"
 #include "gguf/hasher.h"
 #include "server/cache/kv_pieces.h"
@@ -18,12 +19,12 @@
 
 namespace tona::server {
 
-constexpr uint32_t DISK_MAGIC = 0x43504549;  // "IEPC": value from before the rename to Tona, kept on purpose (a new one
-                                             // would invalidate every disk cache)
+constexpr uint32_t DISK_MAGIC =
+    base::kPromptCacheMagic;  // kept from before the rename to Tona (base/prompt_cache_files.h)
 constexpr uint32_t DISK_VERSION =
     6;  // raise when the content of a checkpoint changes (3: no forward token, 4: rope_delta, 6: image tags)
 constexpr uint32_t DISK_VERSION_SHARED = 7;  // suffix-only checkpoint referencing shared .seg prefix files
-constexpr uint32_t SEG_MAGIC = 0x53475049;   // "IPGS": shared KV + pool prefix segment file
+constexpr uint32_t SEG_MAGIC = base::kPromptSegmentMagic;  // shared KV + pool prefix segment file
 constexpr uint32_t SEG_VERSION = 1;
 constexpr uint64_t FNV_BASIS = Hasher::BASIS;
 

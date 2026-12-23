@@ -110,7 +110,20 @@ std::string stopped_row(const Job& j, size_t done) {
                        std::min(done, j.prompt.size()), j.prompt.size());
 }
 
+// The chats a request belongs to (their hashes only) and whether the cache may keep it: tona_store, default true
+ChatMark chat_mark_of(const httplib::Request& req, const json& body) {
+    ChatMark m;
+    for (const std::string& name : {extract_session_header(req), req.get_header_value("x-tona-chat")})
+        if (!name.empty()) merge_tags(m.tags, {chat_tag(name)});
+    const auto it = body.is_object() ? body.find("tona_store") : body.end();
+    if (it != body.end() && !it->is_boolean()) throw std::invalid_argument("tona_store must be true or false");
+    const std::string hdr = req.get_header_value("x-tona-store");
+    m.nostore = (it != body.end() && !it->get<bool>()) || hdr == "0" || hdr == "false";
+    return m;
+}
+
 void tag_origin(Job& j, const httplib::Request& req, const json& body) {
+    j.mark = chat_mark_of(req, body);
     j.session = log_label(extract_session_header(req));
     j.agent = log_label(extract_agent_header(req));
     const std::string cls = first_header(req, "x-tona-role", "x-claude-code-request-class");

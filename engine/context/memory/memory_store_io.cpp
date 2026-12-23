@@ -23,7 +23,10 @@ json entry_json(const MemoryEntry& e) {
             {"strength", memory_strength_name(e.strength)},
             {"status", memory_status_name(e.status)},
             {"replaced", e.replaced},
-            {"superseded_by", e.superseded_by}};
+            {"superseded_by", e.superseded_by},
+            {"chat", e.chat},
+            {"also", e.also},
+            {"kept", e.kept}};
 }
 
 bool entry_from_json(const json& j, MemoryEntry& e) {
@@ -34,6 +37,11 @@ bool entry_from_json(const json& j, MemoryEntry& e) {
     e.session = j.value("session", "");
     e.replaced = j.value("replaced", "");
     e.superseded_by = j.value("superseded_by", "");
+    e.chat = j.value("chat", "");
+    if (j.contains("also") && j["also"].is_array())
+        for (const auto& c : j["also"])
+            if (c.is_string() && !c.get<std::string>().empty()) e.also.push_back(c.get<std::string>());
+    e.kept = j.value("kept", false);
     return !e.id.empty() && parse_memory_kind(j.value("kind", ""), e.kind) &&
            parse_memory_strength(j.value("strength", "sure"), e.strength) &&
            parse_memory_status(j.value("status", ""), e.status);

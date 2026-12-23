@@ -232,6 +232,21 @@ StoreResult MemoryStore::set_enabled(uint64_t tenant, const std::string& key, bo
 
 namespace {
 
+// Another chat said what the entry says: it becomes a second source. An entry without a known chat stays without
+bool add_source(MemoryEntry& old, const std::string& chat) {
+    const bool new_source = !chat.empty() && !old.chat.empty() && chat != old.chat &&
+                            std::find(old.also.begin(), old.also.end(), chat) == old.also.end();
+    if (new_source) old.also.push_back(chat);
+    return new_source;
+}
+
+// A noted entry becomes sure when a sure one says it, or another conversation says it as a plain sentence
+bool said_again(const MemoryEntry& old, const NewEntry& e) {
+    if (old.strength != MemoryStrength::Noted) return false;
+    return e.strength == MemoryStrength::Sure ||
+           (!e.opening && !e.attached && !e.session.empty() && e.session != old.session);
+}
+
 // The same statement is in the project already: a noted entry becomes sure when it is said again in another chat or by
 // hand. Returns true when the statement was found (and `result` says what happened to the file)
 bool merge_same_statement(MemoryProject& work, const NewEntry& e, std::string* id, bool& changed) {
@@ -239,11 +254,13 @@ bool merge_same_statement(MemoryProject& work, const NewEntry& e, std::string* i
     for (auto& old : work.entries) {
         if (old.status == MemoryStatus::Replaced || lower_squeezed(old.text) != same) continue;
         if (id) *id = old.id;
-        const bool again = old.strength == MemoryStrength::Noted &&
-                           (e.strength == MemoryStrength::Sure ||
-                            (!e.opening && !e.attached && !e.session.empty() && e.session != old.session));
+        const bool again = said_again(old, e);
         if (again) old.strength = MemoryStrength::Sure;
-        changed = again;
+        const bool asked = (e.kept || e.by_hand) && !old.kept;
+        if (asked) old.kept = true;
+        // another chat said it too: the entry now has two sources and outlives the deletion of either
+        const bool other = add_source(old, e.chat);
+        changed = again || asked || other;
         return true;
     }
     return false;
@@ -285,6 +302,8 @@ StoreResult MemoryStore::add(uint64_t tenant, const std::string& key, const NewE
     entry.text = e.text;
     entry.date = today();
     entry.session = e.session;
+    entry.chat = e.chat;
+    entry.kept = e.kept || e.by_hand;
     entry.strength = e.strength;
     supersede(work, entry);
     work.entries.push_back(entry);
@@ -305,6 +324,7 @@ StoreResult MemoryStore::edit(uint64_t tenant, const std::string& key, const std
     drop_hash(work, fresh);
     e->replaced = e->text;
     e->text = fresh;
+    e->kept = true;  // the user wrote it
     return save_locked(tenant, work);
 }
 
@@ -316,6 +336,7 @@ StoreResult MemoryStore::make_sure(uint64_t tenant, const std::string& key, cons
     MemoryEntry* e = find_entry(work, id);
     if (!e || e->status == MemoryStatus::Replaced) return StoreResult::NotFound;
     e->strength = MemoryStrength::Sure;
+    e->kept = true;  // the user chose it
     return save_locked(tenant, work);
 }
 

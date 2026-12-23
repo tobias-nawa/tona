@@ -202,5 +202,7 @@ void register_openai_routes(ServerContext& ctx);
 // POST /v1/embeddings (OpenAI) on slot.embed
 void register_embeddings_routes(ServerContext& ctx);
 void register_audio_routes(ServerContext& ctx);
+// POST /admin/forget: removes what the prompt cache kept of a deleted chat (routes/forget.cpp)
+void register_forget_routes(ServerContext& ctx);
 
 }  // namespace tona::server

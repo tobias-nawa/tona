@@ -9,6 +9,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -44,6 +45,10 @@ public:
     // State for /status: running requests (engine: the first, active: all), counters, the latest requests
     json status() const;
     static json origin(const Job& j);
+    // A deleted chat (or all): its queued and running requests are cancelled, then the stash entries, idle slots and
+    // files of this model go (engine_forget.cpp). Waits at most `wait`; nullopt: the requests have not ended yet (the
+    // deletion is still done when they have).
+    std::optional<ForgetCounts> forget(uint64_t tag, bool all, std::chrono::milliseconds wait);
     IdleRecalibrator* idle_recalibrator() { return recal_.get(); }
 
 private:
@@ -123,6 +128,7 @@ private:
     bool maybe_rotate_prefill(size_t idx);
     void cleanup_prefills();
     void init_idle_recal();
+    void serve_forgets();
     bool recal_active() const;
     void run_idle_housekeeping();
     void mark_recal_busy();
@@ -141,7 +147,9 @@ private:
     std::condition_variable cv_;
     std::deque<std::shared_ptr<Job>> q_;
     std::vector<std::shared_ptr<Job>> cur_;  // running or parked right now (under mu_)
-    mem_pressure::OsMonitor pressure_mon_;   // engine thread only
+    struct ForgetReq;
+    std::vector<std::shared_ptr<ForgetReq>> forgets_;  // under mu_
+    mem_pressure::OsMonitor pressure_mon_;             // engine thread only
     mem_pressure::Tracker pressure_tracker_;
     std::chrono::steady_clock::time_point last_pressure_tick_{};
     std::chrono::milliseconds pressure_interval_{1000};

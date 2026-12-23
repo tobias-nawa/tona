@@ -7,6 +7,7 @@
 
 #include "base/project_key.h"
 #include "base/sha256.h"
+#include "context/chat_tag.h"
 #include "context/memory/memory_filters.h"
 #include "server/context/context_hook.h"
 #include "server/http_util.h"
@@ -107,6 +108,9 @@ uint64_t tenant_hash_for_request(const httplib::Request& req, std::string_view u
 
 namespace {
 
+// The longest chat id that is hashed into a tag; the same bound as the id of the delete route
+constexpr size_t kMaxChatTagBytes = 128;
+
 // X-Tona-Compact: a plain number of tokens; anything else is ignored
 size_t compact_header(const httplib::Request& req) {
     const std::string v = trim_ascii(req.get_header_value("X-Tona-Compact"));
@@ -152,6 +156,9 @@ context::SessionScope session_scope_from_request(const httplib::Request& req, co
     scope.tenant_hash = hash_tenant_identity(token, who.user);
 
     std::string session = explicit_session_key(req, body, openai_format);
+    // The chat's own id marks what is stored for it, also when the client sends no session key (a local chat)
+    const std::string chat = trim_ascii(req.get_header_value("X-Tona-Chat"));
+    scope.chat_tag = context::chat_tag_of(chat.empty() ? session : chat.substr(0, kMaxChatTagBytes));
     const std::string agent = trim_ascii(extract_agent_header(req));
     const std::string cls = trim_ascii(req.get_header_value("x-claude-code-request-class"));
     if (session.empty() && !who.session.empty()) {
@@ -167,6 +174,26 @@ context::SessionScope session_scope_from_request(const httplib::Request& req, co
         scope.session_key = "agent=" + agent;
     }
     return scope;
+}
+
+ContextHook::Forgotten ContextHook::forget_session(std::optional<uint64_t> tenant, const std::string& session) {
+    Forgotten out;
+    const uint64_t tag = context::chat_tag_of(session);
+    if (tag == 0) return out;
+    out.lookback = store_.forget_chat(tenant, tag);
+    const context::ChatForgot notes = memory_.forget_chat(tenant, context::chat_tag_hex(tag));
+    out.memory = notes.removed;
+    out.memory_kept = notes.kept;
+    return out;
+}
+
+ContextHook::Forgotten ContextHook::forget_all(std::optional<uint64_t> tenant) {
+    Forgotten out;
+    out.lookback = store_.forget_tenant(tenant);
+    const context::ChatForgot notes = memory_.forget_chat(tenant, "");
+    out.memory = notes.removed;
+    out.memory_kept = notes.kept;
+    return out;
 }
 
 }  // namespace tona::server
