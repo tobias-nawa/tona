@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "base/env.h"
+#include "core/huge_alloc.h"
 
 namespace tona::backend {
 
@@ -75,7 +76,8 @@ struct DefaultInitAllocator : std::allocator<T> {
         }
     }
 };
-using Bytes = std::vector<uint8_t, DefaultInitAllocator<uint8_t>>;
+// Big blocks come from huge pages where the system has them (core/huge_alloc.h)
+using Bytes = std::vector<uint8_t, HugeAllocator<uint8_t, DefaultInitAllocator<uint8_t>>>;
 
 // One image inside cached tokens: where its rows start and the full identity (SHA-256 of the pixels, encoder grid).
 // The 30-bit virtual row ids are a hash prefix and can be forced to collide, so a cached state may only serve a

@@ -3,6 +3,7 @@
 // Issue #1644: the checkpoint file written over many calls (Generator::pieces_pump, cache/pieces_job.h) goes on between
 // passes, has the bytes of the whole snapshot, and ends with no file when anything changes under it.
 #include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <stdexcept>
 
@@ -106,9 +107,9 @@ void test_warmup_abort_keeps_the_restore_point_inside_pos(const fs::path& base, 
     o.gen->set_others_wait([] { return true; });  // a stream decodes: no new piece until the pump below
     const PrefillInfo info = o.gen->prefill_warm(longer, [&] { return ++asked >= 3; });
     EXPECT(info.aborted);
+    const std::vector<int32_t> job_tokens = prompt_of(3000);  // one vector: begin and end of two temporaries differ
     if (o.gen->pieces_open())
-        EXPECT(o.be.tokens().size() >= 3000 &&
-               std::equal(prompt_of(3000).begin(), prompt_of(3000).end(), o.be.tokens().begin()));
+        EXPECT(o.be.tokens().size() >= 3000 && std::equal(job_tokens.begin(), job_tokens.end(), o.be.tokens().begin()));
     o.gen->set_others_wait(nullptr);
     for (int i = 0; i < 100000 && o.gen->pieces_open(); ++i) o.gen->pieces_pump(false);
     o.gen->flush_disk();
@@ -204,6 +205,21 @@ void test_mapped_load_equals_whole_load(const fs::path& base, const Env& e) {
         if (f.path().extension() == ".bin") fs::resize_file(f.path(), fs::file_size(f.path()) - 1);
     std::vector<uint8_t> none;
     EXPECT(restore(tight.c_str(), none) == 0 && none.empty());
+}
+
+// Big snapshot buffers come from huge pages where the system has them: aligned to the page size, writable to the last
+// byte, back to the system on destruction, and a small one is a plain block
+void test_big_buffers_are_huge_page_aligned() {
+    const size_t hp = tona::backend::system_block_bytes();
+    tona::backend::Bytes big(3 * std::max<size_t>(hp, 1 << 20) + 17);
+    EXPECT(reinterpret_cast<uintptr_t>(big.data()) % hp == 0);
+    for (size_t i = 0; i < big.size(); i += 4096) big[i] = static_cast<uint8_t>(i >> 12);
+    big.back() = 7;
+    tona::backend::Bytes other;
+    other.swap(big);
+    EXPECT(big.empty() && other.back() == 7 && other[4096] == 1);
+    tona::backend::Bytes small(100);
+    EXPECT(small.size() == 100);
 }
 
 // The job's own limits: the clock ends it, and a piece that cannot be read ends it with no file
@@ -318,6 +334,7 @@ int main() {
         test_end_by_destruction(tmp.path(), env);
         test_job_survives_a_longer_snapshot(tmp.path(), env);
         test_mapped_load_equals_whole_load(tmp.path(), env);
+        test_big_buffers_are_huge_page_aligned();
         test_third_request_reuses_the_file(tmp.path(), env);
         test_load_refused_falls_back_to_computing(tmp.path(), env);
         test_load_pays_formula();
