@@ -50,7 +50,7 @@ PREFILL_ENV = {"ministral": {"TONA_M3_FP8": "0"}}
 # The layer checks: backend -> model -> test program of the build directory that takes the model file
 LAYER_PROGRAMS = {"hip": {"ministral": "test_gpu_ministral3_layers"}}
 # Models whose mega program writes a tap (TONA_TAP_OUT): tona-check --layers compares each layer on the card's own input
-TAP_LAYERS = {"hip": ("coder",)}
+TAP_LAYERS = {"hip": ("coder", "ornith")}
 LAYER_LINE = re.compile(r"^Layer (\d+): median ([0-9.e+-]+)", re.M)
 LAYER_WIDTH = re.compile(r"^Layers: width (\d+)", re.M)
 NOISE_FACTOR = 2
@@ -174,12 +174,13 @@ def tap_layers(exe: str, model: str, fault_layer: int | None, tmp: str) -> tuple
 
 
 def check_tap_layers(a: argparse.Namespace, model: str) -> tuple[int, str]:
-    """Layers of the Coder on HIP with the hyper-connection weights in bf16 (TONA_MEGA_HC_BF16=1): the layers with a
-    linear mixer are exact up to float rounding, the full-attention layers have no bound yet and are printed. A 1%
-    fault in the mixer of one linear layer must be far above the bound."""
+    """Layers of the Coder and Ornith on HIP, the Coder with the hyper-connection weights in bf16
+    (TONA_MEGA_HC_BF16=1): the layers with a linear mixer are exact up to float rounding, the full-attention layers have
+    no bound yet and are printed. A 1% fault in the mixer of one linear layer must be far above the bound."""
     kv = gguf_info.read_gguf(model)["kv"]
-    interval = int(kv["qwen4exp.full_attention_interval"])
-    linear = [k for k in range(1, int(kv["qwen4exp.block_count"])) if (k + 1) % interval]
+    arch = kv["general.architecture"]
+    interval = int(kv[f"{arch}.full_attention_interval"])
+    linear = [k for k in range(1, int(kv[f"{arch}.block_count"])) if (k + 1) % interval]
     fault_layer = linear[len(linear) // 2]
     with tempfile.TemporaryDirectory(dir=a.build) as tmp:
         exe = os.path.join(a.build, "tona-check")
@@ -187,6 +188,7 @@ def check_tap_layers(a: argparse.Namespace, model: str) -> tuple[int, str]:
         faulty, _ = tap_layers(exe, model, fault_layer, tmp)
     # float32 sums in another order differ by about sqrt(n) units of 2^-24
     bound = math.sqrt(width) * 2.0**-24
+    linear = [k for k in linear if k in clean]  # an MTP layer in the file is not a trunk layer the tap reports
     over = [k for k in linear if clean[k] > bound]
     caught = faulty[fault_layer] > FAULT_FACTOR * bound
     qsa = ", ".join(f"{clean[k]:.1e}" for k in clean if k not in linear)

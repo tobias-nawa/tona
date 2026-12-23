@@ -317,13 +317,6 @@ void force_input(const Trace* trace, uint32_t l, std::vector<float>& R) {
     if (trace && l > 0 && l <= trace->forced_residual.size()) R = trace->forced_residual[l - 1];
 }
 
-// Test only: the mixer output of layer TONA_REF_FAULT_LAYER times TONA_REF_FAULT_SCALE while set_fault(true)
-void apply_fault(uint32_t l, std::vector<float>& y) {
-    if (!fault_on() || l != (uint32_t)env::integer("TONA_REF_FAULT_LAYER", -1)) return;
-    const char* sc = env::text("TONA_REF_FAULT_SCALE");
-    for (float& v : y) v *= sc ? (float)std::atof(sc) : 1.0f;
-}
-
 }  // namespace
 
 std::vector<float> Qwen4ExpOracle::step(int32_t token, Trace* trace) {
