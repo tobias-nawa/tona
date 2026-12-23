@@ -406,7 +406,7 @@ void extract_section(const std::vector<Message>& section, int section_id, Ledger
             continue;
         }
         if (m.role == "user") {
-            const std::string words = without_agent_reminders(m.content);
+            const std::string words = without_enclosing_quotes(without_agent_reminders(m.content));
             if (trim(words).empty()) continue;
             extract_user_message(words, section_id, first_user_in_session, ledger);
             extract_statement_message(words, section_id, default_scope, ledger);

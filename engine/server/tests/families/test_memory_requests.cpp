@@ -85,11 +85,29 @@ void test_pi_and_opencode() {
     check(judged(o), "pnpm");
 }
 
+// `opencode run` puts the whole message into one pair of quotation marks (recorded request, without paths): the
+// decision of chat 1 reaches the gate and the judge, the question of chat 2 is read as words of the user
+void test_opencode_quoted_message() {
+    const Request q = from_openai(J(R"({"messages": [
+        {"role": "system", "content": "You are opencode, an interactive CLI tool that helps users with software engineering tasks."},
+        {"role": "user", "content": "\"Remember that we decided to use the database Dabebugi26 for the billing service. Reply with the word noted.\""}]})"),
+                                  false);
+    const std::vector<std::string> seen = judged(q);
+    expect(has(seen, "billing service"), "the quoted decision is judged", seen);
+    bool found = false;
+    for (const Message& m : q.msgs)
+        if (m.role == "user") {
+            for (const auto& g : tona::context::gate_user_message(m.content)) found = found || g.explicit_request;
+        }
+    expect(found, "the quoted decision is an explicit request of the gate", seen);
+}
+
 }  // namespace
 
 int main() try {
     test_claude_code();
     test_pi_and_opencode();
+    test_opencode_quoted_message();
     if (g_fail) return 1;
     std::printf("memory request tests passed\n");
     return 0;

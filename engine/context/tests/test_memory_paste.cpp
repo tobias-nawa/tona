@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "context/agent_text.h"
 #include "context/memory/memory_gate.h"
 #include "context/memory/memory_judge_prompt.h"
 #include "context/tests/memory_testkit.h"
@@ -75,10 +76,32 @@ void test_own_words_stay() {
     CHECK(has(own, "We never push to main."));
 }
 
-// The present-moment rule is in the question to the judge, in both versions of the definitions
+// A client that sends the whole message inside one pair of quotation marks (opencode run): the user's words, in any
+// style of marks; a message of which only a part is quoted keeps its quote out
+void test_message_in_quotation_marks() {
+    const std::string rule = "Never push directly to main, we always use pull requests.";
+    for (const char* pair : {"\"|\"", "\xe2\x80\x9c|\xe2\x80\x9d", "\xe2\x80\x9e|\xe2\x80\x9c", "\xc2\xab|\xc2\xbb",
+                             "\xc2\xab |\xc2\xa0\xc2\xbb", "\xe3\x80\x8c|\xe3\x80\x8d"}) {
+        const std::string p = pair;
+        const size_t bar = p.find('|');
+        const auto own = own_sentences(p.substr(0, bar) + rule + p.substr(bar + 1) + "\n");
+        CHECK(has(own, "pull requests"));
+    }
+    // Only a part is quoted: the quoted sentence is somebody's, not the user's
+    CHECK(!has(own_sentences("\"" + rule + "\" is what the issue says, and \"nothing else matters here\""),
+               "pull requests"));
+    CHECK(!has(own_sentences("The README says \"" + rule + "\""), "pull requests"));
+    // An apostrophe inside is not the end of a single-quote span: the message stays as it is
+    CHECK(without_enclosing_quotes("\xe2\x80\x98It\xe2\x80\x99s fine\xe2\x80\x99") ==
+          "\xe2\x80\x98It\xe2\x80\x99s fine\xe2\x80\x99");
+    // The text itself does not change when nothing encloses it
+    CHECK(without_enclosing_quotes("Plain text.") == "Plain text.");
+}
+
+// The present-moment rule is in the question to the judge
 void test_judge_prompt() {
-    for (const char* prompt : {kJudgePromptV3, kJudgePromptV4}) {
-        const std::string p = prompt;
+    {
+        const std::string p = kJudgePrompt;
         CHECK(p.contains("{{text}}") && p.find("{{text}}") == p.rfind("{{text}}"));
         CHECK(p.contains("today's date") && p.contains("present moment"));
         for (const char* letter : {"\nA ", "\nB ", "\nC ", "\nD ", "\nE ", "\nF "}) CHECK(p.contains(letter));
@@ -94,6 +117,7 @@ int main() {
     test_blocks_quotes_and_tags();
     test_own_words_stay();
     test_judge_prompt();
+    test_message_in_quotation_marks();
     std::printf("memory paste tests passed\n");
     return 0;
 }

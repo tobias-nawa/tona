@@ -12,4 +12,9 @@ namespace tona::context {
 // block runs to the end of the message.
 std::string without_agent_reminders(const std::string& text);
 
+// A message that a client sends inside one pair of quotation marks as a whole (`opencode run` does) without them. Only
+// when one quoted span is the whole message, in any style (" ", curly, guillemets, German, corner brackets); a message
+// of which only a part is quoted is left as it is.
+std::string without_enclosing_quotes(const std::string& text);
+
 }  // namespace tona::context
