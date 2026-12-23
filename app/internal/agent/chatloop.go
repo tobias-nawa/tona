@@ -67,7 +67,8 @@ type ChatRunner struct {
 // sent to the browser (the engine did not answer); later failures are "error" events and a Stopped answer.
 func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Message, emit Emit) (chats.Message, error) {
 	if strings.TrimSpace(chat) != "" {
-		ctx = engine.WithScopedSessionID(ctx, "tona-chat-"+strings.TrimSpace(chat), websearch.LocalScopeFromContext(ctx))
+		ctx = engine.WithScopedSessionID(ctx, engine.ChatSessionName(chat), websearch.LocalScopeFromContext(ctx))
+		ctx = engine.WithChatID(ctx, chat)
 	}
 	paired := PairedDeviceFromContext(ctx)
 	tools := &Canvas{

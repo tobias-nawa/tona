@@ -187,7 +187,7 @@ Single-kernel path (`engine/backends/hip/kernels/matvec/matvec.hip`, `forward*.h
 |---|---|---|---|
 | `OMP_NUM_THREADS` | text (OpenMP) | physical cores | Threads of every OpenMP team. `tona-server` and `tona-hip-gen` set it at start (6 on the 9600X, 16 on the 9950X) via the one-time restart below (`engine/base/runtime_env.h`); your value stays. Not set on macOS. |
 | `OMP_WAIT_POLICY` | text (OpenMP) | `passive` | Set by the same restart if neither this nor `GOMP_SPINCOUNT` is set; waiting threads sleep, so a pre-empted team member gets its slice (decode at 130K with 8 busy threads 62 instead of 38 tok/s). `active`: old behavior. |
-| `TONA_MINERU_THREADS` | integer | a quarter of the logical cores, 1 to 8 | Threads of the MinerU document reader (`engine/models/mineru/`) when the caller does not set a count. Answers are identical for any count. |
+| `TONA_READER_THREADS` | integer | a quarter of the logical cores, 1 to 8 | Threads of the document reader (`engine/models/mineru/`) when the caller does not set a count. Answers are identical for any count. |
 | `HSA_USERPTR_FOR_PAGED_MEM` | text (ROCm) | `0` | Set to `0` by the same restart if unset: `hipHostMalloc` memory becomes a kernel GTT buffer that page migration cannot invalidate, so the driver stops evicting queues under page-cache pressure ([measurement](../../research/measurements/2026-11-01-slow-decode.md)). The GTT is half the RAM (`mem_info_gtt_total`): pins are capped to what is left (log `host memory: pinned experts limited ...`); if the fixed buffers alone do not fit, the start fails naming this variable. `1`: userptr. The start log says `host memory: GTT` or `userptr`. |
 
 ## server

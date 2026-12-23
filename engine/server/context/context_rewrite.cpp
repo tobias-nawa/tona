@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "base/env.h"
+#include "context/chat_tag.h"
 #include "context/client_compact.h"
 #include "context/ledger_guard.h"
 #include "context/memory/memory_judge_prompt.h"
@@ -97,6 +98,7 @@ context::MemoryScope memory_scope_of(const context::SessionScope& scope) {
         m.name = cut == std::string::npos ? m.path : m.path.substr(cut + 1);
     }
     m.session = scope.session_key;
+    if (scope.chat_tag != 0) m.chat = context::chat_tag_hex(scope.chat_tag);
     return m;
 }
 
