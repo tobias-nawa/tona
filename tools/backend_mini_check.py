@@ -82,11 +82,12 @@ CHECK = re.compile(r"^Check: (\d+) steps, top-1 equal in (\d+), worst relative d
 WIDTHS = re.compile(r"^Widths \(seed \d+, (\d+) slots\): \d+ passes, (\d+) rows, (\d+) not bit-identical", re.M)
 NLL = re.compile(r"^Prefill against decode: \d+ tokens prefilled, max \|d nll\| ([0-9.e+-]+)", re.M)
 NOISE = re.compile(
-    r"Noise nll: rounded minus exact mean (\S+), 95% interval over blocks of 64 tokens \[(\S+), (\S+)\], "
+    r"Noise nll: rounded minus exact mean (\S+), 95% interval over \d+ blocks of 64 tokens \[(\S+), (\S+)\], "
     r"mean nll of the exact oracle (\S+)"
 )
 INTERVAL = re.compile(
-    r"^Prefill minus decode nll: mean [0-9.+-]+, 95% interval over blocks of 64 tokens \[([0-9.+-]+), ([0-9.+-]+)\]",
+    r"^Prefill minus decode nll: mean [0-9.+-]+, 95% interval over \d+ blocks of 64 tokens "
+    r"\[([0-9.+-]+), ([0-9.+-]+)\]",
     re.M,
 )
 MEAN_NLL = re.compile(r"^Prefill -log p per token: mean [0-9.]+ \(prefill\) against ([0-9.]+) \(decode\)", re.M)

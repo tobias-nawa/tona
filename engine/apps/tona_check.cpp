@@ -282,10 +282,8 @@ int prefill_quality(tona::backend::Backend& be, const Trace& tr, int n, size_t v
     if (n_ref > 0)
         std::fprintf(stderr, "Against the oracle over %d tokens: mean |d nll| prefill %.3e, decode %.3e\n", n_ref,
                      pre_ref / n_ref, dec_ref / n_ref);
-    const auto [lo, hi] = block_interval(signed_diffs);
-    std::fprintf(stderr,
-                 "Prefill minus decode nll: mean %+.5f, 95%% interval over blocks of 64 tokens [%+.5f, %+.5f]\n",
-                 (sum_pre - sum_dec) / std::max(1, n - 1), lo, hi);
+    std::fprintf(stderr, "Prefill minus decode nll: mean %+.5f, %s\n", (sum_pre - sum_dec) / std::max(1, n - 1),
+                 tona::check::interval_text(signed_diffs).c_str());
     std::fprintf(stderr, "Prefill |d nll| per token: median %.3e, 95th percentile %.3e, 99th %.3e, max %.3e\n",
                  quantile(diffs, 0.5), quantile(diffs, 0.95), quantile(diffs, 0.99), nll_diff);
     std::fprintf(stderr,
@@ -416,12 +414,9 @@ int run_noise(const Options& o, const tona::ModelBase& model, const tona::Tokeni
         t.worst_nll = std::max(t.worst_nll, std::fabs(d));
         dnll.push_back(d), mean_nll += nll_ex;
     }
-    const auto [lo, hi] = tona::check::block_interval(dnll);
-    std::fprintf(stderr,
-                 "Noise nll: rounded minus exact mean %+.5f, 95%% interval over blocks of 64 tokens [%+.5f, %+.5f], "
-                 "mean nll of the exact oracle %.5f\n",
-                 std::accumulate(dnll.begin(), dnll.end(), 0.0) / (double)dnll.size(), lo, hi,
-                 mean_nll / (double)dnll.size());
+    std::fprintf(stderr, "Noise nll: rounded minus exact mean %+.5f, %s, mean nll of the exact oracle %.5f\n",
+                 std::accumulate(dnll.begin(), dnll.end(), 0.0) / (double)dnll.size(),
+                 tona::check::interval_text(dnll).c_str(), mean_nll / (double)dnll.size());
     std::fprintf(
         stderr, "Noise: %d steps, top-1 equal in %d, worst relative deviation %.6e, worst |d| %.6e, max |d nll| %.6e\n",
         t.steps, t.same_top1, t.worst, t.worst_abs, t.worst_nll);
