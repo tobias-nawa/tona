@@ -245,6 +245,14 @@ double trace_nll(const Trace& tr, int i, size_t vocab) {
 }
 
 // Prefill, then the rest of the trace token by token against the width-1 run; the -log p of the prefilled tokens
+// TONA_CHECK_NLL_DECODE=FILE: "pos nll" of the prompt positions as the decode steps saw them (see dump_nll)
+void dump_decode_nll(const Trace& tr, size_t prompt, size_t vocab) {
+    if (!std::getenv("TONA_CHECK_NLL_DECODE")) return;
+    std::vector<float> nll;
+    for (size_t i = 0; i + 1 < prompt; i++) nll.push_back((float)trace_nll(tr, (int)i, vocab));
+    dump_nll(nll, (int)prompt, "TONA_CHECK_NLL_DECODE");
+}
+
 int prefill_quality(tona::backend::Backend& be, const Trace& tr, int n, size_t vocab) {
     be.use_slot(0);
     be.reset();
@@ -424,21 +432,11 @@ int run_noise(const Options& o, const tona::ModelBase& model, const tona::Tokeni
     return 0;
 }
 
-// --layers: every step the oracle takes the card's residual as the input of each layer; no top-1 or logits comparison
-int run_layers(const Options& o, tona::backend::Backend& be, tona::ref::Oracle& ref, const std::vector<int32_t>& ids,
-               size_t vocab) {
-    tona::check::TapReader tap(std::getenv("TONA_TAP_OUT"));
-    tona::check::layers_setup(o.fault);
-    tona::check::LayerTally tally;
-    int32_t next = -1;
-    for (size_t i = 0; i < ids.size() + (size_t)o.n_gen; i++) {
-        const int32_t token = i < ids.size() ? ids[i] : next;
-        const float* lg = be.forward(&token, 1);
-        tona::check::layer_step(ref, token, tap, tally);
-        next = argmax(lg, vocab);
-        be.commit(1);
-    }
-    return tona::check::layer_report(tally, o.fault) ? 0 : 1;
+// The widths run and the prefill run if asked for; the number of failed ones
+int widths_and_prefill(const Options& o, tona::backend::Backend& be, const Trace& tr, size_t vocab) {
+    const int wide = o.widths_seed < 0 ? 0 : widths(be, tr, (unsigned)o.widths_seed, vocab);
+    const int pre = o.prefill_seed < 0 ? 0 : prefill_check(be, tr, (unsigned)o.prefill_seed, vocab);
+    return wide + pre;
 }
 
 int run(int argc, char** argv) {
@@ -464,7 +462,7 @@ int run(int argc, char** argv) {
     tona::check::TraceFile trace_out;
     const size_t vocab = model.dims().vocab;  // the rows the server reads (not the padded rows of the tensors)
     int32_t next = -1;
-    if (o.layers) return run_layers(o, *be, ref, ids, vocab);
+    if (o.layers) return tona::check::run_layers(*be, ref, ids, (size_t)o.n_gen, vocab, o.fault) ? 0 : 1;
     for (size_t i = 0; i < ids.size() + (size_t)o.n_gen; i++) {
         const int32_t token = i < ids.size() ? ids[i] : next;
         const float* lg = be->forward(&token, 1);
@@ -481,11 +479,11 @@ int run(int argc, char** argv) {
         tr.ref_nll.push_back(rl.empty() ? std::nan("") : tona::backend::neg_log_p(rl.data(), vocab, target));
         be->commit(1);
     }
+    dump_decode_nll(tr, ids.size(), vocab);
     std::fprintf(stderr, "Check: %d steps, top-1 equal in %d, worst relative deviation %.2e, worst |d| %.3e\n", t.steps,
                  t.same_top1, t.worst, t.worst_abs);
-    const int wide = o.widths_seed < 0 ? 0 : widths(*be, tr, (unsigned)o.widths_seed, vocab);
-    const int pre = o.prefill_seed < 0 ? 0 : prefill_check(*be, tr, (unsigned)o.prefill_seed, vocab);
-    return top1_ok(o, t) && wide == 0 && pre == 0 ? 0 : 1;
+    const int failed = widths_and_prefill(o, *be, tr, vocab);
+    return top1_ok(o, t) && failed == 0 ? 0 : 1;
 }
 
 }  // namespace
