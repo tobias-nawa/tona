@@ -80,7 +80,7 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
                                              static_cast<int64_t>(kv_bytes_per_pos(backend, s.model, s.drafter))));
     const InklingFiles& f = kInklingFiles;
     const bool drafter = !(s.drafter == "none" || s.drafter.empty());
-    const int64_t reserve = backend::VramReserveConfig{}.floor_bytes;
+    const auto reserve = static_cast<int64_t>(engine_reserve_gb(s) * GB);
     const int64_t experts = std::accumulate(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end(), int64_t{0});
     const std::vector<int64_t> per_layer(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
     try {
