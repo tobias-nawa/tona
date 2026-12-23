@@ -112,8 +112,8 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   line, "stopped after N of M prompt tokens: the client left". The server also notices a closed connection within half a
   second while a prompt is computed. On an NVIDIA RTX 5060 Ti, Inkling 2 Mini with a prompt of 59,585 tokens and a client
   that leaves after 5 s: the next answer comes after 0.66 s instead of 40.2 s; with Ornith and 60,585 tokens it comes
-  after 1.24 s (`research/measurements/2026-12-23-prefill-abort.md`; DECIDE AT THE FREEZE: add the AMD number of the
-  normal mode).
+  after 1.24 s. On an AMD RX 9060 XT, Inkling 2 Mini with 30,146 tokens and a client that leaves after 2 s waits 2.1 s
+  instead of 14.6 s (`research/measurements/2026-12-23-prefill-abort.md`).
 - Windows with a Radeon card reads the start of a long prompt faster when the model file is not in the cache: 3.9 to 9.2
   s instead of 51 to 82 s for prompts of about 4,000 tokens of Qwen4
   (`research/measurements/2026-12-22-windows-v710-prefill.md`).

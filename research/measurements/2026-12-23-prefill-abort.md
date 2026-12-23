@@ -30,13 +30,23 @@ of every run has no failed request.
 | Inkling 2 Mini (IQ3_S) | 30,146 | 553.6 | 3.5 | 1.9 | 2.1 | 0.19 |
 | Ornith 1.5 35B (Q4_K_M) | 30,213 | 5.95 | 3.3 | 0.28 | 0.37 | 0.09 |
 | Ministral 3 14B (Q4_K_M) | 30,225 | 17.7 | 3.7 | - | - | 0.33 |
-| Qwen3.8 Flash Next (IQ1_M, MTP) | 30,213 | 12.2 | 3.3 | - | - | 0.13 |
+| Qwen3.8 Flash Next (IQ1_M, MTP) | 30,213 | 12.2 | 3.3 | 0.5 | 0.63 | 0.15 |
 
 The "with probe" row of Inkling runs with 200 answer tokens, so its fresh time (2.1 s) is the time of that longer answer
-and the wait after the leaver (1.9 s) is the same work. Ministral and the Coder were not run again with the probe. The
+and the wait after the leaver (1.9 s) is the same work. Ministral was not run again with the probe. The
 deterministic mode computes with one slot and no overlap, which is why 553.6 s is far above what a user sees.
 
-### NVIDIA GeForce RTX 5060 Ti, normal mode (the mode of a user)
+### AMD Radeon RX 9060 XT, normal mode (the mode of a user)
+
+Same workload (30,146 prompt tokens, client leaves after 2 s, 200 answer tokens), no `TONA_DETERMINISTIC`, one run each.
+"Before" is the build of 468fbc89, "after" the build of d3630cbf (abort and probe). The machine was not quiet: other
+jobs of the maintainers built and ran on it, so these are waits.
+
+| Model | Before | After | Fresh server | Request after that |
+|---|---|---|---|---|
+| Inkling 2 Mini | 14.55 | 2.12 | 1.71 | 1.35 |
+
+### NVIDIA GeForce RTX 5060 Ti, normal mode (the mode of a user) (the mode of a user)
 
 | Model | Prompt tokens | Client leaves after | Before | After |
 |---|---|---|---|---|
@@ -53,7 +63,7 @@ Run by the CUDA worker with the engine of the abort branch; the Ornith row has n
 | Ornith 1.5 35B | about 30,000 | 87.2 | 2.3 |
 
 The Mac and NVIDIA rows were measured by other workers of the maintainers on the commits named in the pull request
-text; their raw logs are not in this file. Not measured: Windows, and the AMD card in normal mode (see below when run).
+text; their raw logs are not in this file. Not measured: Windows.
 
 The wait of the "after" column is the 5 s ping: a client that left at 2 s is noticed at 5 s and the backend stops at its
 next chunk. With the probe the server notices within 500 ms.
