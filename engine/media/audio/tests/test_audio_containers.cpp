@@ -233,6 +233,30 @@ void test_aac_in_process(const std::string& m4a, const std::string& adts, const 
 }
 #endif
 
+#if defined(_WIN32)
+// Windows reads AAC through Media Foundation in this process (platform_decode.cpp): the same tone and level as the
+// fdk-aac path, the same cap on the output. Windows N editions come without Media Foundation: a printed skip.
+bool media_foundation_missing(const AudioResult<std::vector<float>>& r) {
+    return !r.ok() && r.error.message.contains("Media Foundation is unavailable");
+}
+
+void test_aac_media_foundation(const std::string& m4a, const std::string& adts, const std::vector<float>& reference) {
+    const auto first = decode_audio_to_pcm16k(m4a, "a.m4a");
+    if (media_foundation_missing(first)) {
+        std::fprintf(stderr, "note: no Media Foundation on this system, AAC decoding checks skipped\n");
+        return;
+    }
+    check_aac_result(first, reference);
+    check_aac_result(decode_audio_to_pcm16k(adts, "a.aac"), reference);
+    const auto capped_m4a = decode_platform_pcm16k(m4a, "a.m4a", AudioContainer::Mp4M4a, 100);
+    const auto capped_adts = decode_platform_pcm16k(adts, "a.aac", AudioContainer::AacAdts, 100);
+    EXPECT(capped_m4a.error.kind == AudioErrorKind::PayloadTooLarge);
+    EXPECT(capped_adts.error.kind == AudioErrorKind::PayloadTooLarge);
+    EXPECT(!decode_platform_pcm16k(adts.substr(0, 5), "a.aac", AudioContainer::AacAdts, kMaxDecodedSamples).ok());
+    EXPECT(!decode_platform_pcm16k(std::string(), "a.m4a", AudioContainer::Mp4M4a, kMaxDecodedSamples).ok());
+}
+#endif
+
 void test_aac_system_library(const std::filesystem::path& dir) {
     const std::string m4a = read_file(dir, "sine_440hz.m4a");
     const std::string adts = read_file(dir, "sine_aac.aac");
@@ -285,6 +309,10 @@ void test_aac_system_library(const std::filesystem::path& dir) {
         test_aac_in_process(m4a, adts, reference.value);
         return;
     }
+#endif
+#if defined(_WIN32)
+    test_aac_media_foundation(m4a, adts, reference.value);
+    return;
 #endif
     if (!aac_system_available()) {
         std::fprintf(stderr, "note: no system AAC library, decoding checks skipped\n");
@@ -360,12 +388,21 @@ void mutate_and_decode(const std::string& original, int kind, uint32_t seed) {
         for (int f = 0; f < flips; f++) m[next_rand(state) % m.size()] = static_cast<char>(next_rand(state));
         if (round % 4 == 0) m.resize(next_rand(state) % m.size());
         // Small cap: a mutated file must fail or finish fast, and never allocate beyond it.
+#if defined(_WIN32)
+        // AAC goes through Media Foundation here, with the same small cap
+        const auto r = kind == 4   ? decode_platform_pcm16k(m, "a.m4a", AudioContainer::Mp4M4a, 1 << 16)
+                       : kind == 3 ? decode_platform_pcm16k(m, "a.aac", AudioContainer::AacAdts, 1 << 16)
+                       : kind == 2 ? decode_webm_pcm16k(m, 1 << 16)
+                       : kind == 1 ? decode_aiff_caf_pcm16k(m, 1 << 16)
+                                   : decode_mp4_pcm16k(m, 1 << 16);
+#else
         const AacLoadOptions in_process{{}, true, false, {}};
         const auto r = kind == 4   ? decode_aac_mp4(m, 1 << 16, in_process)
                        : kind == 3 ? decode_aac_adts(m, 1 << 16, in_process)
                        : kind == 2 ? decode_webm_pcm16k(m, 1 << 16)
                        : kind == 1 ? decode_aiff_caf_pcm16k(m, 1 << 16)
                                    : decode_mp4_pcm16k(m, 1 << 16);
+#endif
         if (r.ok()) {
             EXPECT(r.value.size() <= (1U << 16));
             for (float x : r.value) EXPECT(std::isfinite(x));
