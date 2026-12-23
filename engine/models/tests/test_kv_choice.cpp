@@ -51,7 +51,7 @@ void test_resolve() {
     EXPECT(r.format == StateFormat::K8V4 && r.notice.empty());
     r = resolve(m, KvPlatform::Cuda, Request::K8V4);
     EXPECT(r.format == StateFormat::Int8);
-    EXPECT(r.notice == "Toy does not support TONA_KV_FORMAT=k8v4 on CUDA; it supports f16 and int8 and uses int8.");
+    EXPECT(r.notice == "Toy does not support TONA_KV_FORMAT=k8v4 on NVIDIA; it supports f16 and int8 and uses int8.");
 }
 
 void test_words() {
@@ -61,11 +61,29 @@ void test_words() {
                            format_bit(StateFormat::K8V4)) == "f16, int8 and k8v4");
 }
 
+void test_single_format_and_native() {
+    const ModelFormats one = single_format_rows("Mono", StateFormat::F16);
+    const Resolved r = resolve(one, KvPlatform::Metal, Request::Int8);
+    EXPECT(r.format == StateFormat::F16);
+    EXPECT(r.notice == "Mono does not support TONA_KV_FORMAT=int8 on Mac; its cache has one format, f16.");
+    EXPECT(resolve(one, KvPlatform::Metal, Request::F16).notice.empty());
+    const ModelFormats nat = native_rows("Fp", "nvfp4");
+    const Resolved n = resolve(nat, KvPlatform::Hip, Request::K8V4);
+    EXPECT(n.native_only);
+    EXPECT(n.notice == "Fp does not support TONA_KV_FORMAT=k8v4 on AMD; its cache has one format, nvfp4.");
+    EXPECT(resolve(nat, KvPlatform::Cuda, Request::Auto).notice.empty());
+    const ModelFormats card = int8_card_rows("Dense");
+    EXPECT(resolve(card, KvPlatform::Cuda, Request::F16).format == StateFormat::F16);
+    EXPECT(resolve(card, KvPlatform::Hip, Request::F16).format == StateFormat::Int8);
+    EXPECT(resolve(card, KvPlatform::Metal, Request::Auto).format == StateFormat::F16);
+}
+
 }  // namespace
 
 int main() {
     test_parse();
     test_resolve();
     test_words();
+    test_single_format_and_native();
     return tona::test::finish("kv_choice");
 }

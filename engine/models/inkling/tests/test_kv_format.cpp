@@ -130,7 +130,7 @@ void test_choice_table() {
     const auto k = resolve(kFormats, KvPlatform::Metal, Request::K8V4);
     EXPECT(k.format == KvFormat::Int4);
     EXPECT(k.notice ==
-           "Inkling 2 Mini does not support TONA_KV_FORMAT=k8v4 on Metal; it supports f16, int8 and int4 and "
+           "Inkling 2 Mini does not support TONA_KV_FORMAT=k8v4 on Mac; it supports f16, int8 and int4 and "
            "uses int4.");
 }
 

@@ -100,7 +100,7 @@ void test_choice_table() {
     const auto i4 = resolve(kFormats, KvPlatform::Hip, Request::Int4);
     EXPECT(i4.format == KvFormat::K8V4);
     EXPECT(i4.notice ==
-           "Ministral 3 does not support TONA_KV_FORMAT=int4 on HIP; it supports f16, int8 and k8v4 and uses "
+           "Ministral 3 does not support TONA_KV_FORMAT=int4 on AMD; it supports f16, int8 and k8v4 and uses "
            "k8v4.");
 }
 
