@@ -7,6 +7,8 @@
 #include <cctype>
 #include <set>
 
+#include "context/ledger_dup.h"
+
 namespace tona::context {
 
 namespace {
@@ -27,22 +29,6 @@ std::string normalize_key(std::string_view s) {
     }
     while (!out.empty() && out.back() == '_') out.pop_back();
     return out;
-}
-
-double trigram_sim(std::string_view a, std::string_view b) {
-    const auto grams = [](std::string_view t) {
-        std::set<std::string> g;
-        std::string low;
-        for (const unsigned char c : t) low += std::isalnum(c) != 0 ? static_cast<char>(std::tolower(c)) : ' ';
-        for (size_t i = 0; i + 3 <= low.size(); i++) g.insert(low.substr(i, 3));
-        return g;
-    };
-    const auto x = grams(a);
-    const auto y = grams(b);
-    if (x.empty() || y.empty()) return 0.0;
-    size_t common = 0;
-    for (const auto& t : x) common += y.count(t);
-    return static_cast<double>(common) / static_cast<double>(x.size() + y.size() - common);
 }
 
 bool item_has_anchor(const LedgerItem& item, std::string_view needle) {
@@ -170,14 +156,20 @@ void append_unique_anchors(std::vector<std::string>& dst, const std::vector<std:
     }
 }
 
-LedgerItem* find_duplicate_item(std::vector<LedgerItem>& items, LedgerKind kind, const std::string& scope,
-                                const std::string& text) {
+// The active item of this kind and scope whose text says the same as the new one, and how the two relate
+struct DuplicateHit {
+    LedgerItem* item = nullptr;
+    TextOverlap overlap = TextOverlap::None;
+};
+
+DuplicateHit find_duplicate_item(std::vector<LedgerItem>& items, LedgerKind kind, const std::string& scope,
+                                 const std::string& text) {
     for (auto& existing : items) {
         if (existing.status != LedgerStatus::Active || existing.kind != kind) continue;
         if (!same_scope(existing.scope, scope)) continue;
-        if (trigram_sim(existing.text, text) >= 0.85) return &existing;
+        if (const TextOverlap o = text_overlap(existing.text, text); o != TextOverlap::None) return {&existing, o};
     }
-    return nullptr;
+    return {};
 }
 
 bool has_any_anchor(const std::string& text, const std::vector<std::string>& item_anchors, const std::string& needle) {
@@ -213,7 +205,8 @@ std::string Ledger::add_or_update(const AddSpec& spec) {
 
     if (is_stale_resurrection(items_, text, item_anchors, spec.section_id)) return "";
 
-    if (LedgerItem* dup = find_duplicate_item(items_, spec.kind, scope, text)) {
+    if (const auto [dup, overlap] = find_duplicate_item(items_, spec.kind, scope, text); dup) {
+        if (overlap == TextOverlap::SecondCoversFirst) dup->text = text;  // the longer text is kept
         if (spec.pinned) dup->pinned = true;
         if (!spec.model_added) dup->model_added = false;
         append_unique_anchors(dup->anchors, item_anchors);
