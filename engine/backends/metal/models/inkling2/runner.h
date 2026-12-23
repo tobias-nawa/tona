@@ -6,6 +6,7 @@
 #include <memory>
 #include <vector>
 
+#include "backends/metal/models/inkling2/chunk_backup.h"
 #include "backends/metal/models/inkling2/dspark.h"
 #include "backends/metal/models/inkling2/pass.h"
 #include "core/backend.h"
@@ -18,6 +19,9 @@ struct Layout {
     uint32_t n_global = 0;
     uint64_t kv_row() const { return kv_stride * n_global; }
 };
+
+// Every ring of a state (local_kv, then hist_k, hist_v, hist_o, hist_f), as blit_rings copies them
+std::vector<Buf> ring_buffers(const RingState& r);
 
 struct Slot {
     State st;
@@ -83,7 +87,10 @@ private:
     void check_idle(const char* what) const;
     void run(Slot& s, const int32_t* tok, int nb, const Buf& logits);
     void run_batch(const int* slots, const int* n, int k, const int32_t* tok);
-    void by_visit(State& st, const PassIn& in);
+    // One prompt chunk; with a backup plan it can stop between buffers and returns false then (runner_stop.mm)
+    bool by_visit(State& st, const PassIn& in, const std::vector<BackupPiece>& backup);
+    std::vector<BackupPiece> chunk_backup(const Slot& s, int nb) const;
+    uint32_t visits_per_buffer(bool stoppable) const;
     // Before a pass from callers without kv_reserve (tona-check, tona-bench): grow to the step or throw
     void ensure_kv(int slot, int64_t need);
     void grow_kv(int slot, int64_t cap);
@@ -103,6 +110,7 @@ private:
     std::vector<std::unique_ptr<Slot>> slots_;
     std::unique_ptr<DSpark> dspark_;
     int last_feat_stride_ = 0;
+    double visit_s_ = 0;  // GPU seconds of one visit in the last stoppable buffer
 };
 
 }  // namespace tona::metal::ink

@@ -45,6 +45,7 @@ name: tests
 #                                                      compiling the C++ engine
 #   ui-app               app                           app/ only (Go unit/race/cross-compile tests for app/ and
 #                                                      app/parse/, plus headless browser UI tests)
+#   app-windows          app                           app/ only: the Go unit tests of tona-app on Windows (no race detector)
 #   backup-remote-integration app                      app/ only: S3 (VersityGW), WebDAV & SFTP (rclone) containers
 #   fullstack-e2e        shared app                    CPU tona-server + tona-app + tona-parse (PDFium + sandbox)
 #                                                      end-to-end over localhost HTTP/SSE (scripts/test-fullstack.sh)
@@ -1192,6 +1193,25 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  app-windows:
+    needs: changes
+    if: needs.changes.outputs.app == 'true' || needs.changes.outputs.ci == 'true'
+    # The Go tests of tona-app on Windows: file modes, executable suffixes, paths, and the sandbox of the parser client
+    # differ there, and no other job runs them (ui-app is Linux). The pinned Go of toolchain/go.toml through Git Bash;
+    # no -race (it needs cgo and a C compiler).
+    name: app-windows
+    permissions:
+      contents: read
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Go unit tests (tona-app)
+        shell: bash
+        run: scripts/go.sh -C app test -count=1 ./...
+
   backup-remote-integration:
     needs: changes
     if: (needs.changes.outputs.app == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
@@ -1471,7 +1491,7 @@ jobs:
     # The one check the ruleset requires for this workflow: skipped jobs count as fine, failed or cancelled ones do not.
     name: tests-ok
     if: always()
-    needs: [changes, engine-cpu-tests, engine-sanitizers, engine-openssl4, clang-tidy, hardening, mini-tokens, e2e-cpu, ubuntu-no-gpu, coverage, coverage-py, engine-macos, engine-windows, engine-windows-cuda, engine-windows-hip, ui-app, backup-remote-integration, fullstack-e2e, release-build-windows]
+    needs: [changes, engine-cpu-tests, engine-sanitizers, engine-openssl4, clang-tidy, hardening, mini-tokens, e2e-cpu, ubuntu-no-gpu, coverage, coverage-py, engine-macos, engine-windows, engine-windows-cuda, engine-windows-hip, ui-app, app-windows, backup-remote-integration, fullstack-e2e, release-build-windows]
     runs-on: ubuntu-24.04
     permissions: {}
     outputs:

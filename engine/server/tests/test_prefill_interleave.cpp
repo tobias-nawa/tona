@@ -5,6 +5,7 @@
 // and stash-backed rotation when concurrent agents exceed GPU slots.
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <memory>
 #include <mutex>
@@ -437,7 +438,7 @@ void test_cache_hit_checkpoints_errors_and_shutdown(Harness& h) {
     PreemptBackend be2(2, VOCAB, 4096, false);
     be2.chunk = 64;
     std::atomic<double> clk2{0.0};
-    std::atomic<int> pf_seen{0};
+    std::atomic<unsigned> slots_seen{0};  // bit n: a prefill slice of slot n has run
     Generator gen2(*h.model, be2, nullptr, *h.tok, *h.chat);
     gen2.set_slice_clock([&] { return clk2.load(); });
     gen2.set_slice_budget(20);
@@ -449,13 +450,17 @@ void test_cache_hit_checkpoints_errors_and_shutdown(Harness& h) {
     };
     {
         Engine eng2(gen2, *h.tok);
-        be2.on_prefill = [&](int, int) {
+        be2.on_prefill = [&](int slot, int) {
             clk2.store(clk2.load() + 25.0);
-            pf_seen.fetch_add(1);
+            if (slot >= 0 && slot < 2) slots_seen.fetch_or(1u << slot);
         };
         eng2.submit(j1);
         eng2.submit(j2);
-        while (pf_seen.load() < 1 && !is_done(*j1)) std::this_thread::yield();
+        // Both jobs must be in the prefill list when the engine stops: cleanup_prefills() closes only those. A job
+        // still in the queue is not its business, and on a busy machine the second one is admitted a few slices later.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+        while (slots_seen.load() != 3u && !is_done(*j1) && !is_done(*j2) && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::yield();
     }  // ~Engine triggers cleanup_prefills()
     EXPECT(is_done(*j1) && is_done(*j2));
 }

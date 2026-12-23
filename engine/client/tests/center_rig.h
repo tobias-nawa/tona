@@ -60,6 +60,7 @@ struct CenterProbe {
     static void start_slow(Center& c) {
         c.slow_ = std::thread([&c] { c.refresh_slow(); });
     }
+    static int slow_rounds(const Center& c) { return c.slow_rounds_; }
     static void stop_threads(Center& c) { c.stop_threads(); }
     static bool slow_joinable(const Center& c) { return c.slow_.joinable(); }
     static size_t worker_count(const Center& c) { return c.workers_.size(); }

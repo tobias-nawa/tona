@@ -177,9 +177,6 @@ struct IkForward::Impl {
     IkHostRing ring;
     void forward_body();  // the visits and the head up to the logits on the device
     void capture_graph(CudaGraphExec& exec);
-    void probe_graph_update(cudaGraph_t g);
-    cudaGraphExec_t probe_exec = nullptr;  // TONA_IK_GRAPH_PROBE only
-    size_t probe_nodes = 0;
     CudaGraphExec* graph_for(int n, int n_log);
 
     // One visit

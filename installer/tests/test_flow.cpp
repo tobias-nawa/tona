@@ -139,7 +139,10 @@ void test_continuous_hw_fit() {
     check(ref_pc(24.0, 16), io, "PC 16/24");
     check(ref_pc(32.0, 16), iq, "PC 16/32");
     for (double v : {16.0, 24.0, 32.0}) check(ref_pc(64, v), iq, "PC 64 GB");
-    for (double r : {16.0, 24.0}) check(mac_hw(r, "Apple M3"), i_only, "Mac 16-24");
+    // the engine's planner gives Inkling no position on 16 GB (the pool holds less than its weights), so the 16 GB Mac
+    // gets the knowledge model that fits; 24 GB holds Inkling
+    check(mac_hw(16.0, "Apple M3"), StrVec{"ministral-3-14b"}, "Mac 16");
+    check(mac_hw(24.0, "Apple M3"), i_only, "Mac 24");
     for (double r : {32.0, 36.0}) check(mac_hw(r, "Apple M3 Max"), io, "Mac 32-36");
     for (double r : {48.0, 64.0, 96.0}) check(mac_hw(r, "Apple M3 Max"), iq, "Mac 48-96");
     for (double r : {32.0, 64.0})

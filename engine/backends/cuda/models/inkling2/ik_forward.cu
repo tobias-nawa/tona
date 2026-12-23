@@ -389,7 +389,6 @@ void IkForward::Impl::capture_graph(CudaGraphExec& exec) {
         cudaGraphGetNodes(guard.g, nullptr, &nodes);
         std::fprintf(stderr, "ik graph: %zu nodes per token\n", nodes);
     }
-    if (env::flag("TONA_IK_GRAPH_PROBE")) probe_graph_update(guard.g);
     cudaGraphExec_t raw = nullptr;
     cuda_check(cudaGraphInstantiate(&raw, guard.g, 0), "graph instantiate");
     exec.set(raw);
