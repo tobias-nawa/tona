@@ -120,7 +120,7 @@ void test_tight_evicts_stash_and_critical_unloads_without_deadlock() {
     const tona::Tokenizer tok(model->gguf());
     const tona::server::ChatFormat& chat = tona::server::chat_format(model->chat_family());
 
-    EnvGuard g_res("TONA_TEST_STASH_RESERVE_GB", "0");
+    EnvGuard g_free("TONA_TEST_FREE_RAM_GB", "100");
     EnvGuard g_ram("TONA_PROMPT_RAM_GB", "1");
 
     std::unique_ptr<StashBackend> be;
@@ -135,7 +135,9 @@ void test_tight_evicts_stash_and_critical_unloads_without_deadlock() {
     lc = std::make_unique<ModelLifecycle>(
         cfg,
         [&] {
-            be = std::make_unique<StashBackend>(tona::test::lc::VOCAB, 4096);
+            tona::backend::Info pinned{"mock-pressure"};
+            pinned.pinned_bytes = 10ull << 30;  // an unload frees more than the critical threshold
+            be = std::make_unique<StashBackend>(tona::test::lc::VOCAB, 4096, pinned);
             gen = std::make_unique<Generator>(*model, *be, nullptr, tok, chat);
             // Create two stashed prompts in RAM (> stash_min = 1024 tokens) before handing the generator to Engine
             gen->prefill(make_prompt(1500, 1));
@@ -177,7 +179,6 @@ bool critical_idle_unloads(const tona::backend::Info& info) {
     const auto model = tona::load_model(model_path);
     const tona::Tokenizer tok(model->gguf());
     const tona::server::ChatFormat& chat = tona::server::chat_format(model->chat_family());
-    EnvGuard g_res("TONA_TEST_STASH_RESERVE_GB", "8");
     EnvGuard g_free("TONA_TEST_FREE_RAM_GB", "1");
 
     std::unique_ptr<StashBackend> be;
@@ -225,6 +226,8 @@ void test_unload_only_when_it_frees_enough() {
 }  // namespace
 
 int main() {
+    // The reserve is read once per process: 8 GB makes 2 GB the critical threshold
+    tona::test::set_env("TONA_TEST_STASH_RESERVE_GB", "8");
     return tona::test::run("test_pressure_eviction", [] {
         test_tight_evicts_stash_and_critical_unloads_without_deadlock();
         test_unload_only_when_it_frees_enough();
