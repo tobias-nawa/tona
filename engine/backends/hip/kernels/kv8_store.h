@@ -77,7 +77,7 @@ __device__ inline void kv8_store_wave(float x, const Kv8Dst& dst, int d, bool li
     if (bits == 8)
         reinterpret_cast<int8_t*>(vec)[d] = (int8_t)q;
     else if ((d & 1) == 0)
-        vec[d >> 1] = (uint8_t)((q & 0xf) | ((q_next & 0xf) << 4));  // the whole byte, written once
+        vec[d >> 1] = tona::kv8::pack_pair(q, q_next);  // the whole byte, written once
     if (d % tona::kv8::kGroup == 0)
         reinterpret_cast<float*>(r + tona::kv8::scale_offset(nkv, hd, kvh, is_v, dst.fmt))[d / tona::kv8::kGroup] = sc;
 }

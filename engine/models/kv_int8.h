@@ -89,11 +89,24 @@ TONA_KV8_FN void quantize_vec(const float* x, int n, int8_t* q, float* scale) {
     }
 }
 
+// The byte that holds two 4-bit values: q0 (even index) in the low nibble, q1 in the high one. Device code uses it to
+// build the whole byte in one lane
+TONA_KV8_FN uint8_t pack_pair(int q0, int q1) { return (uint8_t)((q0 & 0xf) | ((q1 & 0xf) << 4)); }
+
+// The signed value of nibble i (0 .. 7, nibble 0 lowest) of a word: a bit-field extract with sign
+TONA_KV8_FN int nibble_of(uint32_t w, int i) { return (int)(w << (28 - 4 * i)) >> 28; }
+
+// Four consecutive 4-bit values (16 bits, even index lowest) as four sign-extended int8 in one word, value 0 lowest
+TONA_KV8_FN uint32_t unpack4_i8x4(uint32_t w16) {
+    uint32_t q = 0;
+    for (int i = 0; i < 4; i++) q |= ((uint32_t)nibble_of(w16, i) & 0xffu) << (8 * i);
+    return q;
+}
+
 // Value d of a stored vector of `bits` per value: the sign-extended int8, or the signed nibble (even d low)
 TONA_KV8_FN int8_t load_q(const uint8_t* vec, int bits, int d) {
     if (bits == 8) return (int8_t)vec[d];
-    const int nib = (vec[d >> 1] >> ((d & 1) * 4)) & 0xf;
-    return (int8_t)((nib ^ 8) - 8);
+    return (int8_t)nibble_of(vec[d >> 1], d & 1);
 }
 
 // Store q (-7..7 for 4 bit) as value d of a vector; the other half of a shared byte is left as it is. This is a

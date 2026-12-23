@@ -29,7 +29,7 @@ __device__ inline float kv8_scale_at(const uint8_t* r, RowShape s, int kvh, bool
 }
 
 // The signed 4-bit value i (0..7) of the 32-bit word w
-__device__ inline int kv8_nibble(uint32_t w, int i) { return (int)(w << (28 - 4 * i)) >> 28; }
+__device__ inline int kv8_nibble(uint32_t w, int i) { return tona::kv8::nibble_of(w, i); }
 
 // Dimension d of K or V of one head
 __device__ inline float kv8_at(const uint8_t* r, RowShape s, int kvh, bool is_v, int d) {

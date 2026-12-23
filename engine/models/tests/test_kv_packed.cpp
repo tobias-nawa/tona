@@ -3,6 +3,7 @@
 // The packed KV row (models/kv_int8.h with a RowFormat): sizes, offsets, the nibbles, that a 4-bit row holds bit for
 // bit the values the debug probe rounds to (so the quality runs of the probe carry over to the real format), the golden
 // vector from an independent implementation, and the state tags that keep one format from being read as another.
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -141,6 +142,52 @@ void test_golden() {
     }
 }
 
+// The device kernels (HIP, CUDA) call these functions: a lane holds one value, the group is the warp, the even lane of
+// a 4-bit pair writes the whole byte, the scale is written by lane 0 of the group. This replays that on the host, lane
+// by lane, and compares every byte of the row with the golden row; the read side expands four values at a time.
+void test_device_lane_scheme() {
+    namespace g = golden;
+    std::vector<float> k(sizeof(g::kK) / 4), v(k.size());
+    std::memcpy(k.data(), g::kK, sizeof(g::kK));
+    std::memcpy(v.data(), g::kV, sizeof(g::kV));
+    struct Case {
+        RowFormat f;
+        const uint8_t* want;
+    };
+    for (const Case& c : {Case{kInt8, g::kRowK8V8}, Case{kInt4, g::kRowK4V4}, Case{kK8V4, g::kRowK8V4}}) {
+        std::vector<uint8_t> row((size_t)row_bytes(g::kNkv, g::kHd, c.f), 0xee);
+        for (int head = 0; head < g::kNkv; head++)
+            for (int is_v = 0; is_v < 2; is_v++) {
+                const float* x = (is_v ? v.data() : k.data()) + head * g::kHd;
+                const int bits = c.f.bits(is_v != 0), levels = levels_of(bits);
+                uint8_t* vec = row.data() + vec_offset(g::kHd, head, is_v != 0, c.f);
+                std::vector<int> q(g::kHd);
+                std::vector<float> sc(g::kHd / kGroup);
+                for (int grp = 0; grp < g::kHd / kGroup; grp++) {
+                    float m = 0;
+                    for (int i = 0; i < kGroup; i++) m = std::max(m, std::fabs(x[grp * kGroup + i]));
+                    sc[grp] = scale_of(m, levels);  // the warp max, then every lane the same scale
+                }
+                for (int d = 0; d < g::kHd; d++) q[d] = quantize(x[d], sc[d / kGroup]);
+                for (int d = 0; d < g::kHd; d++) {  // lane d
+                    if (bits == 8)
+                        vec[d] = (uint8_t)(int8_t)q[d];
+                    else if ((d & 1) == 0)
+                        vec[d >> 1] = pack_pair(q[d], q[d + 1]);  // q[d + 1] by a shuffle
+                }
+                float* scales = (float*)(row.data() + scale_offset(g::kNkv, g::kHd, head, is_v != 0, c.f));
+                for (int grp = 0; grp < g::kHd / kGroup; grp++) scales[grp] = sc[grp];
+                if (bits == 4)
+                    for (int d0 = 0; d0 < g::kHd; d0 += 4) {  // the read: 16 bits, four int8
+                        const uint32_t w = vec[d0 / 2] | ((uint32_t)vec[d0 / 2 + 1] << 8);
+                        const uint32_t four = unpack4_i8x4(w);
+                        for (int i = 0; i < 4; i++) EXPECT((int8_t)(four >> (8 * i)) == load_q(vec, 4, d0 + i));
+                    }
+            }
+        EXPECT(std::memcmp(row.data(), c.want, row.size()) == 0);
+    }
+}
+
 void test_state_formats() {
     std::set<uint64_t> seen;
     for (StateFormat f : {StateFormat::F16, StateFormat::Int8, StateFormat::Int4, StateFormat::K8V4}) {
@@ -160,6 +207,7 @@ int main() {
     test_equals_probe();
     test_four_bit_range();
     test_golden();
+    test_device_lane_scheme();
     test_state_formats();
     return tona::test::finish("kv_packed");
 }

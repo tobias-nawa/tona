@@ -41,7 +41,7 @@ __device__ inline void ik_kv8_store(float x, const IkKv8Dst& dst, int d) {
     if (bits == 8)
         reinterpret_cast<int8_t*>(vec)[d] = static_cast<int8_t>(q);
     else if ((d & 1) == 0)
-        vec[d >> 1] = static_cast<uint8_t>((q & 0xf) | ((q_next & 0xf) << 4));
+        vec[d >> 1] = tona::kv8::pack_pair(q, q_next);
     if (d % tona::kv8::kGroup == 0)
         reinterpret_cast<float*>(r + tona::kv8::scale_offset(nkv, hd, kvh, is_v, dst.fmt))[d / tona::kv8::kGroup] = sc;
 }
@@ -59,11 +59,7 @@ __device__ inline IkKv8x4 ik_kv8_load4(const uint8_t* r, RowShape s, int kvh, bo
         r + tona::kv8::scale_offset(s.nkv, s.hd, kvh, is_v, s.f))[d0 / tona::kv8::kGroup];
     if (s.f.bits(is_v) == 8) return {*reinterpret_cast<const uint32_t*>(vec + d0), scale};
     const uint32_t w = *reinterpret_cast<const uint16_t*>(vec + d0 / 2);
-    uint32_t q = 0;
-#pragma unroll
-    for (int i = 0; i < 4; i++)
-        q |= (static_cast<uint32_t>((static_cast<int>(w << (28 - 4 * i))) >> 28) & 0xffu) << (8 * i);
-    return {q, scale};
+    return {tona::kv8::unpack4_i8x4(w), scale};
 }
 
 __device__ inline float4 ik_kv8_float4(const IkKv8x4& v) {
