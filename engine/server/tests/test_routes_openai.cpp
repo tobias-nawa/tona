@@ -160,8 +160,8 @@ void test_refused_request_writes_one_row_per_route() {
             EXPECT(res && res->status == 400);
         });
         EXPECT(count_of(log, "refused,") == 1);
-        EXPECT(log.find("Request [proj_31mx]: refused, ") != std::string::npos);
-        EXPECT(log.find('\x1b') == std::string::npos);
+        EXPECT(log.contains("Request [proj_31mx]: refused, "));
+        EXPECT(!log.contains('\x1b'));
         EXPECT(count_of(log, "\n") == 1);
     }
     EXPECT(srv.backend->forward_calls.load() == 0);

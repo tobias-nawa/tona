@@ -4,6 +4,7 @@
 #include <deque>
 #include <memory>
 #include <string>
+#include <string_view>
 
 #include "server/job.h"
 #include "testing/test_support.h"
@@ -120,7 +121,7 @@ void test_log_label_and_refused_row() {
     using tona::server::log_label;
     using tona::server::refused_row;
     EXPECT(log_label("proj") == "proj");
-    EXPECT(log_label(std::string("a\x1b[31mb\nc\x7f")) == "a_31mbc");
+    EXPECT(log_label(std::string_view("a\x1b[31mb\nc\x7f", 10)) == "a_31mbc");
     EXPECT(log_label(std::string(500, 'x')).size() == 128);
     const std::string wide = std::string(127, 'x') + "\xC3\xA4";  // an umlaut would end at byte 129
     EXPECT(log_label(wide) == std::string(127, 'x'));
