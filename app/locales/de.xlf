@@ -705,8 +705,17 @@
         <note category="context">Body text explaining that deleting a chat removes its local file.</note>
       </notes>
       <segment>
-        <source>The chat file is removed from this PC.</source>
-        <target>Die Chat-Datei wird von diesem PC entfernt.</target>
+        <source>The chat is removed from this PC, together with the copies Tona saved of it to answer faster.</source>
+        <target>Der Chat wird von diesem PC entfernt, zusammen mit den Kopien, die Tona zum schnelleren Antworten davon gespeichert hat.</target>
+      </segment>
+    </unit>
+    <unit id="chat.delete_memory_note">
+      <notes>
+        <note category="context">Line in the delete-chat dialog, shown when project memory is on: notes the user asked for are not deleted with the chat.</note>
+      </notes>
+      <segment>
+        <source>Notes you asked Tona to remember stay in the project memory.</source>
+        <target>Notizen, die Tona sich auf deinen Wunsch merken sollte, bleiben im Projektgedächtnis.</target>
       </segment>
     </unit>
     <unit id="chat.start_new_chat">
