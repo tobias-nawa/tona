@@ -11,10 +11,15 @@
 // (research/measurements/2026-12-23-stash-fresh-pages.md).
 #pragma once
 
+#include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <new>
+#include <system_error>
+#include <thread>
+#include <vector>
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -45,6 +50,38 @@ inline size_t fresh_block_bytes() {
     return v;
 }
 
+// The bytes of fresh blocks touched so far (a test reads it: a block that is not fresh is never touched)
+inline std::atomic<size_t>& fresh_bytes_touched() {
+    static std::atomic<size_t> n{0};
+    return n;
+}
+
+// Gives every page of a fresh block its first write on several threads. One thread faults 1.6 GB in 0.24 s, four in
+// 0.09 s, eight in 0.08 s (research/measurements/2026-12-23-stash-fresh-pages.md); a copy into the block from one
+// thread (a pageable cudaMemcpy) otherwise pays all of it alone, 0.8 s for 555 MB under load. The threads are a quarter
+// of the cores (the desktop keeps the rest) and at most 8, where the gain ended; each one gets at least 64 pages. The
+// pages stay zero: only the first write is moved. Never called for a block that is not fresh.
+inline void touch_fresh_pages(uint8_t* p, size_t bytes) {
+    const size_t page = fresh_block_bytes() / 64;
+    const size_t cores = std::max(1u, std::thread::hardware_concurrency());
+    const size_t n = std::clamp<size_t>(std::min(cores / 4, bytes / fresh_block_bytes()), 1, 8);
+    const size_t part = (bytes / n + page - 1) / page * page;
+    const auto run = [=](size_t i) {
+        const size_t end = std::min(bytes, (i + 1) * part);
+        for (size_t at = i * part; at < end; at += page) *reinterpret_cast<volatile uint8_t*>(p + at) = 0;
+    };
+    std::vector<std::thread> team;
+    size_t started = 1;
+    try {
+        for (; started < n; ++started) team.emplace_back(run, started);
+    } catch (const std::system_error&) {  // no thread more: the caller touches the parts that have no thread
+        for (size_t i = started; i < n; ++i) run(i);
+    }
+    run(0);
+    for (std::thread& t : team) t.join();
+    fresh_bytes_touched() += bytes;
+}
+
 // Wraps the allocator `Base`. Stateless, so all instances are equal. allocate and deallocate decide by `n` alone, so a
 // block always goes back where it came from.
 template <class T, class Base>
@@ -65,6 +102,7 @@ struct FreshPagesAllocator : Base {
         void* p = ::mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (p == MAP_FAILED) throw std::bad_alloc();
 #endif
+        touch_fresh_pages(static_cast<uint8_t*>(p), bytes);
         return static_cast<T*>(p);
     }
 

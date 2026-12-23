@@ -210,7 +210,9 @@ void test_mapped_load_equals_whole_load(const fs::path& base, const Env& e) {
 // Big snapshot buffers come straight from the system: writable to the last byte, zero before the first write (nothing
 // of an older chat), back to the system on destruction, and a small one is a plain block
 void test_big_buffers_are_fresh_pages() {
+    const size_t before = tona::backend::fresh_bytes_touched();
     tona::backend::Bytes big(3 * tona::backend::fresh_block_bytes() + 17);
+    EXPECT(tona::backend::fresh_bytes_touched() == before + big.size());  // fresh: touched once, in full
     bool zero = true;
     for (size_t i = 0; i < big.size(); i += 4096) zero = zero && big[i] == 0;
     EXPECT(zero && big.back() == 0);
@@ -219,8 +221,9 @@ void test_big_buffers_are_fresh_pages() {
     tona::backend::Bytes other;
     other.swap(big);
     EXPECT(big.empty() && other.back() == 7 && other[4096] == 1);
+    const size_t after = tona::backend::fresh_bytes_touched();
     tona::backend::Bytes small(100);
-    EXPECT(small.size() == 100);
+    EXPECT(small.size() == 100 && tona::backend::fresh_bytes_touched() == after);  // not fresh: no touch
 }
 
 // The job's own limits: the clock ends it, and a piece that cannot be read ends it with no file
