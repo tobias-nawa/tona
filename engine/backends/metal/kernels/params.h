@@ -429,18 +429,6 @@ struct M3Kv8Params {
     uint nkv, hd, n, pos0;
 };
 
-struct M3SwigluParams {
-    uint rows, k, row_bytes;
-};
-
-struct M3QkvParams {
-    uint nq, nkv, k, row_bytes, has_v;
-};
-
-struct M3MvParams {
-    uint rows, k, row_bytes;
-};
-
 // Granite Docling V2 kernels (kernels/granite_docling.metal and kernels/granite_docling_vision.metal)
 struct GdRopeParams {
     uint nh, nkv, hd, n_rot, nb;
