@@ -21,6 +21,7 @@
 #include "backends/cuda/kernels/ik_rowgemm.h"
 #include "backends/cuda/kernels/matvec.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"
+#include "backends/cuda/models/inkling2/ik_host_probe.h"
 #include "backends/cuda/models/inkling2/ik_host_ring.h"
 #include "backends/cuda/models/inkling2/ik_prof.h"
 #include "core/backend.h"
@@ -237,6 +238,7 @@ struct IkForward::Impl {
         return v.index == h.n_visits() - 1 && !trace && n_logits == 0 && feat_taps.empty() && nt > (int)h.conv;
     }
     IkProf prof;
+    IkHostProbe probe;  // TONA_IK_HOSTPROBE=1
     IkQuantX qx_in, qx_o, qx_y, qx_act, qx_head, qx_head_wide;
 };
 

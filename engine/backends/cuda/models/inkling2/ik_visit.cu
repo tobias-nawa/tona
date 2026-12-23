@@ -308,6 +308,7 @@ void IkForward::Impl::moe(uint32_t layer, const Inkling2Layer& L, float* y, floa
     launch_ik_route(ra, sc("route_score", (size_t)h.n_expert * nt), sc("route_key", (size_t)h.n_expert * nt),
                     row_part(st), st, wide_pass);
     prof.mark(kPartRoute);
+    if (!capturing) probe.begin(st);
     kern::MatvecArgs a{};
     a.xq = qx_y.xq.as<int8_t>(), a.meta = qx_y.meta.as<kern::Q8Meta>(), a.xf = y, a.exp_ids = ids, a.n_used = nu,
     a.n_work = nw;
@@ -333,6 +334,8 @@ void IkForward::Impl::moe(uint32_t layer, const Inkling2Layer& L, float* y, floa
         k_ik_moe_combine<<<(unsigned)(((size_t)nt * d + 255) / 256), 256, 0, st>>>(b.y, wts, out, d, nu, nt);
         prof.mark(kKindMisc);
     }
+    if (!capturing)
+        probe.end(st, ids, nw, nt, vram_experts_for(layer), (w.gate_exps->bytes + w.down_exps->bytes) / h.n_expert);
     prof.mark(kPartExperts);
     if (trace) {
         std::vector<int> chosen((size_t)nu);
