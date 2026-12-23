@@ -80,7 +80,7 @@ Calibration over five prompts: 1.764e-2 (`INKLING_RESIDUAL["hip"]`), bound 2 x 1
 
 Faults on the slow path, logits relative to the exact oracle (clean 1.5e-2): 1% of the MoE output of layer 3 gives
 4.6e-2, of layer 8 3.8e-2 (both above the bound); 3% gives 1.2e-1 and 1.0e-1. A wrong expert at one visit gives 1.6 and
-28 decisive flips. On the fast path a 1% fault is invisible in the rounding noise, which is why the fast path has the
+19 decisive flips. On the fast path a 1% fault is invisible in the rounding noise, which is why the fast path has the
 kernel test below.
 
 Per-kernel test of the fast MoE chain (`test_gpu_inkling_moe`, random input, quantize, expert matvec, SiLU-gate with
