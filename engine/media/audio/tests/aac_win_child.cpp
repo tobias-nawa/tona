@@ -242,6 +242,11 @@ int run(const std::string& m, const char* arg) {
         if (m == p.name) return finish(p.fn());
     }
     if (m == "probe_mem") return finish(memory_capped(tona::audio::aac::SandboxLimits{}.address_space_bytes));
+    if (m == "closemissing") {  // closes its end, leaves a moment later with "library missing"
+        CloseHandle(GetStdHandle(STD_OUTPUT_HANDLE));
+        Sleep(50);
+        return tona::audio::aac::kExitLibraryMissing;
+    }
     if (m == "libmissing") return tona::audio::aac::kExitLibraryMissing;
     if (m == "cannot") return tona::audio::aac::kExitCannotIsolate;
     return hostile_answer(m);

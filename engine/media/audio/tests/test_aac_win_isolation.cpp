@@ -135,6 +135,8 @@ void test_what_the_child_may_do() {
     none.next_unit = [](std::string&) { return false; };
     EXPECT(iso::run(none, kKeep) == iso::Outcome::Unavailable);
     EXPECT(run_child("libmissing") == iso::Outcome::LibraryMissing);
+    // It closes its end and leaves 50 ms later: the exit status still tells why, not "damaged file".
+    EXPECT(run_child("closemissing") == iso::Outcome::LibraryMissing);
     EXPECT(run_child("cannot") == iso::Outcome::Unavailable);
 }
 

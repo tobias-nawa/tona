@@ -155,6 +155,12 @@ int test_child(const std::string& mode, const std::string& arg) {
         send_end(marker_in_memory(arg) ? 1 : 0);
         return 0;
     }
+    if (mode == "closemissing") {  // closes its end, leaves a moment later with "library missing" (before the filter)
+        ::close(0);
+        ::close(1);
+        ::usleep(50000);
+        return aac::kExitLibraryMissing;
+    }
     if (!aac::apply_process_limits({}) || !aac::install_syscall_filter()) return aac::kExitCannotIsolate;
     if (mode == "mmapx" || mode == "mprotectx" || mode == "mmaprw") {
         const long len = 4096;
@@ -240,6 +246,8 @@ void test_what_the_child_may_do() {
     const auto t0 = std::chrono::steady_clock::now();
     EXPECT(run_child("linger", sink) == iso::Outcome::Damaged);
     EXPECT(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(20));
+    // A helper that closes its end and leaves with "library missing" a moment later is told apart from a damaged file.
+    EXPECT(run_child("closemissing", sink) == iso::Outcome::LibraryMissing);
     // The same with more input than the socket holds: the call returns within the grace time plus a second.
     const auto t1 = std::chrono::steady_clock::now();
     EXPECT(run_child("linger", sink, "", {}, 200) == iso::Outcome::Damaged);

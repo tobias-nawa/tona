@@ -82,6 +82,7 @@ struct Pump {
     Feeder feeder;
     Reader reader;
     std::chrono::steady_clock::time_point deadline;
+    bool helper_closed = false;  // the helper's side of the socket ended: it may be leaving with an exit status
 };
 
 void send_some(Pump& p) {
@@ -96,6 +97,7 @@ bool receive_some(Pump& p, Outcome& result) {
     if (r < 0 && (errno == EAGAIN || errno == EINTR)) return true;
     if (r <= 0) {
         result = Outcome::Damaged;  // the helper ended before its closing record
+        p.helper_closed = true;
         return false;
     }
     p.reader.add(buf, static_cast<size_t>(r));
@@ -136,12 +138,13 @@ bool pump_once(Pump& p, Outcome& result) {
     return receive_some(p, result);
 }
 
-Outcome exchange(int fd, const Job& job, const Emit& on_frame, const Limits& limits) {
+Outcome exchange(int fd, const Job& job, const Emit& on_frame, const Limits& limits, bool& helper_closed) {
     Pump p{fd, Feeder(job), Reader(on_frame),
            std::chrono::steady_clock::now() + std::chrono::milliseconds(limits.wall_ms)};
     Outcome result = Outcome::Damaged;
     while (pump_once(p, result)) {
     }
+    helper_closed = p.helper_closed;
     return result;
 }
 
@@ -201,10 +204,13 @@ Outcome run(const Job& job, const Emit& on_frame, const Limits& limits) {
         ::close(sv[0]);
         return Outcome::Unavailable;
     }
-    const Outcome out = exchange(sv[0], job, on_frame, limits);
+    bool helper_closed = false;
+    const Outcome out = exchange(sv[0], job, on_frame, limits, helper_closed);
     ::close(sv[0]);
     int status = 0;
-    if (!reap(pid, out == Outcome::Ok, status)) return Outcome::Damaged;
+    // A helper that closed its end by itself gets the grace time as after a good record: its exit status says why
+    // (library missing, cannot isolate). A deadline, a stop, or bad bytes end it at once.
+    if (!reap(pid, out == Outcome::Ok || helper_closed, status)) return Outcome::Damaged;
     return with_exit_status(out, status);
 }
 

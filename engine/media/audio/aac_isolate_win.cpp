@@ -140,10 +140,11 @@ void feed(Feeder& feeder, HANDLE pipe) {
 }
 
 // One round of reading. Returns false when the exchange is over; `result` then holds the outcome.
-bool receive_some(Child& c, Reader& reader, Outcome& result) {
+bool receive_some(Child& c, Reader& reader, Outcome& result, bool& helper_ended) {
     DWORD avail = 0;
     if (!PeekNamedPipe(c.from_child.get(), nullptr, 0, nullptr, &avail, nullptr)) {
         result = Outcome::Damaged;  // the helper ended before its closing record
+        helper_ended = true;
         return false;
     }
     if (avail == 0) {
@@ -151,6 +152,7 @@ bool receive_some(Child& c, Reader& reader, Outcome& result) {
             // It may have written its last bytes just before it ended.
             if (PeekNamedPipe(c.from_child.get(), nullptr, 0, nullptr, &avail, nullptr) && avail > 0) return true;
             result = Outcome::Damaged;
+            helper_ended = true;
             return false;
         }
         return true;
@@ -159,6 +161,7 @@ bool receive_some(Child& c, Reader& reader, Outcome& result) {
     DWORD got = 0;
     if (!ReadFile(c.from_child.get(), buf, std::min<DWORD>(avail, sizeof buf), &got, nullptr) || got == 0) {
         result = Outcome::Damaged;
+        helper_ended = true;
         return false;
     }
     reader.add(buf, got);
@@ -208,10 +211,13 @@ Outcome exchange(Child& c, const Job& job, const Emit& on_frame, const Limits& l
     });
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(limits.wall_ms);
     Outcome result = Outcome::Damaged;
-    while (std::chrono::steady_clock::now() < deadline && receive_some(c, reader, result)) {
+    bool helper_ended = false;  // its side of the pipe ended: it may be leaving with an exit status (see settle)
+    while (std::chrono::steady_clock::now() < deadline && receive_some(c, reader, result, helper_ended)) {
     }
     if (std::chrono::steady_clock::now() >= deadline) result = Outcome::Damaged;
-    settle(c, writer, writer_done, result == Outcome::Ok);
+    // After a good closing record, or when the helper's own end closed, it gets the grace time to leave and say why
+    // (library missing, cannot isolate). A deadline, a stop, or bad bytes end it at once.
+    settle(c, writer, writer_done, result == Outcome::Ok || helper_ended);
     return result;
 }
 
