@@ -1,7 +1,7 @@
 Backend hip-gfx1200, 105 prompt tokens, 192 generated
 Check: 297 steps, top-1 equal in 270, worst relative deviation 4.77e-02, worst |d| 3.199e+00
 Widths (seed 3, 1 slots): 154 passes, 645 rows, 0 not bit-identical, save point at 103
-Prefill minus decode nll: mean +0.03226, 95% interval over blocks of 64 tokens [-0.00710, +0.08556]
+Prefill minus decode nll: mean +0.03226, 95% interval over 4 blocks of 64 tokens [-0.00378, +0.09914]
 Prefill |d nll| per token: median 1.865e-01, 95th percentile 8.988e-01, 99th 1.198e+00, max 1.303e+00
 Prefill -log p per token: mean 37.66376 (prefill) against 37.63149 (decode), mean |d| 2.94e-01; 163 tokens over 0.01, the first at position 1
 Prefill against decode: 198 tokens prefilled, max |d nll| 1.30e+00; then 99 steps, top-1 equal in 88, worst relative deviation 5.43e-02
