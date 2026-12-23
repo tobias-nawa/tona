@@ -167,6 +167,38 @@ __global__ void k_matvec_q8_exp_l8_rows_host(MatvecArgs a) {
     }
 }
 
+// One warp per row, 256-value super-blocks (the kernels of is_sb256_exp_w32)
+template <uint32_t T>
+inline bool dispatch_exp_host_w32(const MatvecArgs& a, int nw, cudaStream_t st) {
+    constexpr int R = exp_w32_rows<T>();
+    const int r = (R > 1 && (T == 16 || nw > 8) && wide_mv_enabled()) ? R : 1;
+    const size_t smem = exp_host_smem_bytes(4 * r, a.row_bytes);
+    if (smem > kHostRowsSmemMax) return false;
+    const dim3 grid((a.out_rows + 4 * r - 1) / (4 * r), nw);
+    if (r == 1)
+        k_matvec_q8_exp_w32_rows_host<T, 1><<<grid, 128, smem, st>>>(a);
+    else
+        k_matvec_q8_exp_w32_rows_host<T, (R > 1 ? R : 1)><<<grid, 128, smem, st>>>(a);
+    return true;
+}
+
+// Groups of 8 lanes per row, any type and k
+template <uint32_t T>
+inline bool dispatch_exp_host_l8(const MatvecArgs& a, int nw, cudaStream_t st) {
+    constexpr int R = (T == 42) ? 4 : 1;
+    const int threads = matvec_block_threads();
+    const int r = (T == 42 && nw > 8 && wide_mv_enabled()) ? R : 1;
+    const int rpb = threads / 8 * r;  // rows per block: groups of 8 lanes x r rows
+    const size_t smem = exp_host_smem_bytes(rpb, a.row_bytes);
+    if (smem > kHostRowsSmemMax) return false;
+    const dim3 grid((a.out_rows + rpb - 1) / rpb, nw);
+    if (r == 1)
+        k_matvec_q8_exp_l8_rows_host<T, 1><<<grid, threads, smem, st>>>(a);
+    else
+        k_matvec_q8_exp_l8_rows_host<T, R><<<grid, threads, smem, st>>>(a);
+    return true;
+}
+
 // Says once per expert type which path its host experts take, so that no run can be mistaken for the other
 template <uint32_t T>
 inline void say_host_rows_once(const char* path, const char* why) {
