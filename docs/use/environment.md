@@ -22,6 +22,7 @@ and not `0`. Measurement switches and test hooks are listed at the end ([Diagnos
 
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
+| `TONA_CTX_AUTO` | flag | off | Set by the setup when the context is left on `auto`: Inkling on HIP then takes the context of the loss-share formula (all experts resident, plus at most 2.9 % decode time for more context); a context set by hand is never changed. Not meant to be set by hand. |
 | `TONA_BACKEND` | text | `auto` | Backend to create (`hip`, ...); `auto` takes the best tier for the model among those that accept the machine, then `engine/backends/auto_order.txt`; `--backend` wins; an unknown name stops the start and lists candidates. |
 | `TONA_METAL_SOURCES` | text | unset | Metal, development: kernel source directory (`engine/backends/metal/kernels`) compiled at start instead of `tona.metallib`. |
 | `TONA_DETERMINISTIC` | flag | off | Every batch width computes bit-identically (passes up to 4 tokens, no wide kernel). |
