@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Warm-up prefill (max_tokens 0): compute a prompt like a request would, store the checkpoints, generate nothing
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <format>
@@ -77,9 +78,15 @@ bool write_in_pieces(const PiecesJob& j) {
     kv.rows = [&](size_t plane, size_t row0, size_t rows, uint8_t* scratch) {
         return j.be.stash_kv_rows(plane, row0, rows, scratch);
     };
-    return j.writer.write_now(head.tokens, j.images, !j.logits.empty(), [&](const std::string& tmp) {
+    const bool ok = j.writer.write_now(head.tokens, j.images, !j.logits.empty(), [&](const std::string& tmp) {
         return write_checkpoint_pieces(tmp, j.fingerprint, j.logits, head, kv, j.cancel);
     });
+    // The first one only: a long session writes many, and the line tells a test which path produced the file
+    static std::atomic_flag logged;
+    if (ok && !logged.test_and_set())
+        fprintf(stderr, "Checkpoint of %zu tokens written to the SSD in pieces of %.0f MB\n", head.tokens.size(),
+                static_cast<double>(j.piece_bytes) / 1e6);
+    return ok;
 }
 
 }  // namespace
