@@ -33,7 +33,11 @@ inline constexpr int kCudaReferenceLinkGen = 4, kCudaReferenceLinkWidth = 8;
 // engine does not see in its probe. Windows: the probe's empty kernel loads 13 MiB, and 111 MiB more are taken before
 // the weights are in (the same 111 MiB with 7.1 GB and with 4.2 GB of weights, so no per-byte cost); measured
 // 2026-12-23 on a Radeon Pro V710 (gfx1101), AMD HIP SDK. Linux: the probe's first launch loads everything (169 MiB,
-// measured on an RX 9060 XT, gfx1200, ROCm 7), so nothing is left.
+// measured on an RX 9060 XT, gfx1200, ROCm 7), so nothing is left. Cause not proven: the gap was 8,101 and 8,089
+// positions (110.7 and 110.6 MiB) with 7.09 and 4.18 GB of weights and 3.33 and 6.23 GB of pinned host memory, so it is
+// not a per-byte cost, not pinned memory and not allocation rounding (the block counts differ); the memory all programs
+// hold is logged after the probe, the weights and the buffers at every start ("VRAM: all programs hold ...") to settle
+// it.
 #ifdef _WIN32
 inline constexpr int64_t kHipLateRuntimeBytes = 111ll << 20;
 #else

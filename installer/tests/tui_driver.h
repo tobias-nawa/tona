@@ -18,6 +18,7 @@
 #include "core/flow.h"
 #include "core/module.h"
 #include "port_guard.h"
+#include "sized_file.h"
 #include "testing/test_support.h"
 #include "tui.h"
 
@@ -41,7 +42,7 @@ inline in::Hardware amd_pc(const std::string& os = "linux") {
 }
 
 // The files of a model and of its drafter in `models_dir`, with the pinned sizes: a second run sees the model as on
-// disk. Sparse on Linux and macOS, so a 20 GB model takes no space; on Windows use small models only.
+// disk. Sparse on every system (see sized_file.h), so a 20 GB model takes no space.
 inline void put_model_files(const std::string& models_dir, const std::string& id) {
     const std::string drafter = in::drafter_entry_id(in::default_drafter(id), id);
     for (const std::string& entry : {id, drafter}) {
@@ -50,8 +51,7 @@ inline void put_model_files(const std::string& models_dir, const std::string& id
         const std::filesystem::path dir = in::model_dir(models_dir, *e);
         std::filesystem::create_directories(dir);
         for (const in::ModelFile& f : e->files) {
-            std::ofstream(dir / f.name()).close();
-            std::filesystem::resize_file(dir / f.name(), f.size);
+            make_sized_file(dir / f.name(), f.size);
         }
     }
 }

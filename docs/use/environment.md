@@ -23,6 +23,8 @@ and not `0`. Measurement switches and test hooks are listed at the end ([Diagnos
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
 | `TONA_CTX_AUTO` | flag | off | Set by the setup when the context is left on `auto`: Inkling on HIP then takes the context of the loss-share formula (all experts resident, plus at most 2.9 % decode time for more context); a context set by hand is never changed. Not meant to be set by hand. |
+| `TONA_MINISTRAL_KV` | `f16`, `int8`, `k8v4` | per platform | Cache format of Ministral 3. HIP starts with `k8v4` (keys 8 bit, values 4 bit, 71,680 bytes per position), CUDA and Metal with `int8` (92,160); `f16` takes 163,840. The format is part of the saved-chat fingerprint: a chat saved in another format is refused and the prompt is computed again. |
+| `TONA_INKLING_KV` | `f16`, `int8`, `int4` | per platform | Cache format of the global visits of Inkling 2 Mini. HIP and Metal start with `int4` (10,240 bytes per position), CUDA with `int8`. |
 | `TONA_BACKEND` | text | `auto` | Backend to create (`hip`, ...); `auto` takes the best tier for the model among those that accept the machine, then `engine/backends/auto_order.txt`; `--backend` wins; an unknown name stops the start and lists candidates. |
 | `TONA_METAL_SOURCES` | text | unset | Metal, development: kernel source directory (`engine/backends/metal/kernels`) compiled at start instead of `tona.metallib`. |
 | `TONA_DETERMINISTIC` | flag | off | Every batch width computes bit-identically (passes up to 4 tokens, no wide kernel). |
@@ -199,7 +201,7 @@ Single-kernel path (`engine/backends/hip/kernels/matvec/matvec.hip`, `forward*.h
 | `TONA_ROLE_EFFORT` | text | unset | Effort per request role, `subagent=low,auxiliary=low` (roles: main, subagent, auxiliary). |
 | `TONA_THINK_FORCE_MSG` | number | 1 | 0: at budget end force only `</think>` instead of Qwen's closing sentence. |
 | `TONA_PROMPT_SLOTS` | integer | 16 | Conversations kept for reuse including the running one (minimum 1). |
-| `TONA_PROMPT_CACHE` | text | unset | Directory for SSD checkpoints that survive a restart; unset: RAM only. Created 0700, files 0600; an existing directory is tightened if yours and holding only checkpoints; if others can write into it and it cannot be tightened, the SSD cache is switched off with an error. Warm-up checkpoints go here. |
+| `TONA_PROMPT_CACHE` | text | unset | Directory for SSD checkpoints that survive a restart; unset: RAM only. A conversation reaches the SSD at a fork checkpoint, at a warm-up end and when the server stops (update, restart, `tona stop`, shutdown); a crash or power cut loses the others. Created 0700, files 0600; an existing directory is tightened if yours and holding only checkpoints; if others can write into it and it cannot be tightened, the SSD cache is switched off with an error. Warm-up checkpoints go here. |
 | `TONA_PROMPT_CACHE_GB` | number | 16 | Size limit of that directory; the longest unused files go first. |
 | `TONA_PREFILL_MIN` | integer | 32 | A prompt with more new tokens than this uses the prefill kernels. |
 | `TONA_PREFILL_SLICE` | integer | 0 | Tokens per slice when a long prompt computes in slices. 0: a slice takes about `TONA_PREFILL_YIELD_MS`, sized from the measured prefill rate (whole kernel chunks). |

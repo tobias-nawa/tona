@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdio>
 #include <fstream>
+#include <functional>
 #include <iomanip>
 #include <random>
 #include <set>
@@ -14,6 +15,7 @@
 #include "base/project_key.h"
 #include "base/sha256.h"
 #include "context/memory/memory_filters.h"
+#include "context/memory/memory_overlap.h"
 #include "context/memory/memory_store_io.h"
 #include "context/private_file.h"
 #include "context/text.h"
@@ -27,7 +29,6 @@ namespace {
 // Two entries of one kind with at least this share of their words in common are one statement said twice. By design,
 // not measured (research/2026-12-23-memory-thresholds.md).
 constexpr double kSameStatement = 0.6;
-constexpr size_t kMinWordsToCompare = 3;
 // A "forget that" names an entry when this share of the words is shared, and no other entry comes close (the best must
 // score kForgetMargin times the second). By design, not measured (research/2026-12-23-memory-thresholds.md).
 constexpr double kForgetMatch = 0.3;
@@ -54,20 +55,6 @@ std::string iso_date(int64_t epoch_s) {
     char buf[48];  // room for any int, so the compiler sees no truncation
     std::snprintf(buf, sizeof buf, "%04d-%02d-%02d", static_cast<int>(y), static_cast<int>(m), static_cast<int>(d));
     return buf;
-}
-
-// Words of any script, no identifier parts: two statements that share most of them say the same
-constexpr TermOptions kOverlapTerms{false, false, true};
-
-double word_overlap(const std::string& a, const std::string& b) {
-    const auto ta = terms(a, kOverlapTerms);
-    const auto tb = terms(b, kOverlapTerms);
-    const std::set<std::string> sa(ta.begin(), ta.end());
-    const std::set<std::string> sb(tb.begin(), tb.end());
-    if (sa.empty() || sb.empty() || (sa.size() < kMinWordsToCompare && sb.size() < kMinWordsToCompare)) return 0.0;
-    size_t common = 0;
-    for (const auto& w : sa) common += sb.contains(w);
-    return static_cast<double>(common) / static_cast<double>(sa.size() + sb.size() - common);
 }
 
 StoreResult check_text(std::string& text) {
@@ -264,9 +251,10 @@ bool merge_same_statement(MemoryProject& work, const NewEntry& e, std::string* i
 
 // A new statement on the subject of an older one of the same kind replaces it
 void supersede(MemoryProject& work, const MemoryEntry& entry) {
+    const std::vector<uint64_t> mine = word_bag(entry.text);
     for (auto& old : work.entries) {
         if (old.status == MemoryStatus::Active && old.kind == entry.kind &&
-            word_overlap(old.text, entry.text) >= kSameStatement) {
+            bag_overlap(words_of(old), mine) >= kSameStatement) {
             old.status = MemoryStatus::Replaced;
             old.superseded_by = entry.id;
         }

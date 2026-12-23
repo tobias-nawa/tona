@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "apps/tona_check_mtp.h"
+#include "apps/tona_check_stats.h"
 #include "backends/builtin.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -43,6 +44,10 @@
 #include "models/qwen4exp/qwen4exp.h"
 #include "models/ref/ref.h"
 #include "models/ref/ref_ops.h"
+
+using tona::check::block_interval;
+using tona::check::dump_nll;
+using tona::check::quantile;
 
 namespace {
 
@@ -264,17 +269,6 @@ double trace_nll(const Trace& tr, int i, size_t vocab) {
     return tona::backend::neg_log_p(tr.logits[i].data(), vocab, tr.seq[i + 1]);
 }
 
-// TONA_CHECK_NLL=FILE: one line "pos nll" per prefilled position, the input of scripts/nll-pair.py, so two settings of
-// the same backend (for example TONA_INKLING_KV=f16 and int8) compare on the same text
-void dump_nll(const std::vector<float>& nll, int n) {
-    const char* path = std::getenv("TONA_CHECK_NLL");
-    if (!path) return;
-    std::FILE* f = std::fopen(path, "w");
-    if (!f) throw std::runtime_error(std::string("cannot write ") + path);
-    for (int i = 0; i + 1 < n; i++) std::fprintf(f, "%d %.6f\n", i, nll[(size_t)i]);
-    std::fclose(f);
-}
-
 // Prefill, then the rest of the trace token by token against the width-1 run; the -log p of the prefilled tokens
 int prefill_quality(tona::backend::Backend& be, const Trace& tr, int n, size_t vocab) {
     be.use_slot(0);
@@ -286,8 +280,10 @@ int prefill_quality(tona::backend::Backend& be, const Trace& tr, int n, size_t v
     // differ by more than 0.01 nat (the rule of thumb in docs/backends/README.md) and the first of them
     double nll_diff = 0, sum_pre = 0, sum_dec = 0, sum_abs = 0;
     int over = 0, first = -1;
+    std::vector<double> diffs, signed_diffs;
     for (int i = 0; i + 1 < n; i++) {
         const double dec = trace_nll(tr, i, vocab), d = std::fabs(nll[i] - dec);
+        diffs.push_back(d), signed_diffs.push_back(nll[i] - dec);
         nll_diff = std::max(nll_diff, d);
         sum_pre += nll[i], sum_dec += dec, sum_abs += d;
         if (d > 0.01 && over++ == 0) first = i + 1;
@@ -304,6 +300,12 @@ int prefill_quality(tona::backend::Backend& be, const Trace& tr, int n, size_t v
     if (n_ref > 0)
         std::fprintf(stderr, "Against the oracle over %d tokens: mean |d nll| prefill %.3e, decode %.3e\n", n_ref,
                      pre_ref / n_ref, dec_ref / n_ref);
+    const auto [lo, hi] = block_interval(signed_diffs);
+    std::fprintf(stderr,
+                 "Prefill minus decode nll: mean %+.5f, 95%% interval over blocks of 64 tokens [%+.5f, %+.5f]\n",
+                 (sum_pre - sum_dec) / std::max(1, n - 1), lo, hi);
+    std::fprintf(stderr, "Prefill |d nll| per token: median %.3e, 95th percentile %.3e, 99th %.3e, max %.3e\n",
+                 quantile(diffs, 0.5), quantile(diffs, 0.95), quantile(diffs, 0.99), nll_diff);
     std::fprintf(stderr,
                  "Prefill -log p per token: mean %.5f (prefill) against %.5f (decode), mean |d| %.2e; %d tokens over "
                  "0.01, the first at position %d\n",

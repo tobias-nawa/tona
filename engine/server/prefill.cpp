@@ -280,8 +280,15 @@ void Generator::load_disk_checkpoint(const std::vector<int32_t>& prompt, Source&
     const CheckpointExpect want{fingerprint_,           od->tokens, m_.dims().vocab,
                                 backend_.state_bytes(), &layout,    &od->images};
     if (mode == LoadMode::Mapped) {
-        src.mapped = read_checkpoint_mapped(od->path, want, mapped_owned_budget());
-        if (!src.mapped || !backend_.snap_fits(src.mapped->snap)) return src.mapped.reset();
+        std::string why;
+        src.mapped = read_checkpoint_mapped(od->path, want, mapped_owned_budget(), why);
+        if (!src.mapped || !backend_.snap_fits(src.mapped->snap)) {
+            // never silent: a matching file that is not used says why, with the numbers
+            fprintf(stderr, "Checkpoint of %zu tokens on the SSD not restored: %s (file %.0f MB)\n", od->tokens.size(),
+                    src.mapped ? "the slot cannot take its state" : why.c_str(),
+                    static_cast<double>(disk_file_bytes(od->path)) / 1e6);
+            return src.mapped.reset();
+        }
         src.pick = 3, src.len = od->tokens.size(), info.disk_ms = ms_since(ts);
         return;
     }

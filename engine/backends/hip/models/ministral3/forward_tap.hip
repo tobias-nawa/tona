@@ -28,6 +28,32 @@ void Forward::tap_at(TapStage stage, int n) {
     if (stage == TapStage::Down) tap_vec(xn_, n, tap_down_), tap_residual();
 }
 
+void Forward::tap_wide(bool layer_end, int n) {
+    if (!tap_) return;
+    const size_t count = (size_t)n * h_.d;
+    std::vector<float> x(count), pending(count);
+    HIPCHECK(hipStreamSynchronize(st_));
+    HIPCHECK(hipMemcpy(x.data(), x_, count * sizeof(float), hipMemcpyDeviceToHost));
+    if (layer_end) {
+        HIPCHECK(hipMemcpy(pending.data(), xn_, count * sizeof(float), hipMemcpyDeviceToHost));
+        for (size_t i = 0; i < count; i++) x[i] += pending[i];
+    }
+    (layer_end ? *tap_ : tap_mid_).push_back(std::move(x));
+}
+
+void Forward::fault_fp8_row(uint32_t l, int n, int row_len) {
+    if (fp8_fault_.layer != (int)l || fp8_fault_.row >= n) return;
+    HIPCHECK(hipStreamSynchronize(st_));
+    if (fp8_fault_.skip) {
+        HIPCHECK(hipMemset(x8_ + (size_t)fp8_fault_.row * row_len, 0, (size_t)row_len));
+        return;
+    }
+    float sc = 0;
+    HIPCHECK(hipMemcpy(&sc, sx_ + fp8_fault_.row, sizeof(float), hipMemcpyDeviceToHost));
+    sc *= fp8_fault_.scale;
+    HIPCHECK(hipMemcpy(sx_ + fp8_fault_.row, &sc, sizeof(float), hipMemcpyHostToDevice));
+}
+
 // x_ holds the residual before the down projection of the layer, which sits in xn_ and is added by the next kernel
 void Forward::tap_residual() {
     std::vector<float> x(h_.d), dn(h_.d);

@@ -134,6 +134,7 @@ private:
     void alloc_buffers();
     void alloc_slots(int64_t max_ctx);
     int64_t fit_context(const CtxLimit& lim, const Gguf* drafter) const;
+    void log_vram_reading(const char* when) const;
     void mv(const DevMat& m, const float* x, float* y);
     void mm(const DevMat& m, const float* x, float* y);
     void note(const char* name, uint32_t slot, const float* p, size_t n);

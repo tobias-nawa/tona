@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Rules 11 to 17 of tools/gates/cpp_safety.py, run as one call so the main gate stays within the file limit."""
 
+from cpp_safety_alloc import check_allocate_at_least
 from cpp_safety_hipmem import check_hip_mem_info
 from cpp_safety_lifetime import check_bare_dump, check_chat_reference_members
 from cpp_safety_slots import check_recover_all_slots
@@ -21,4 +22,5 @@ def check_late_rules(rel: str, code: str, source: str) -> list[str]:
         *check_recover_all_slots(rel, code, source),
         *check_win_header_order(rel, source),
         *check_hip_mem_info(rel, code),
+        *check_allocate_at_least(rel, code),
     ]

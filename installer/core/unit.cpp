@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <format>
 
+#include "base/stop_event.h"
 #include "core/sys.h"
 
 namespace tona::install {
@@ -41,7 +42,9 @@ std::string render_unit(const std::string& root) {
     t += "ExecStart=" + unit_quote(root + "/current/bin/tona") + " start --foreground\n";
     // MemoryMax and MemoryHigh follow the RAM limit of tona.conf, so `tona start --foreground` sets them at start
     t += "MemorySwapMax=0\nOOMScoreAdjust=300\nIOWeight=50\n";
-    t += std::format("Restart=on-failure\nRestartSec={}\n[Install]\nWantedBy=default.target\n", kRestartDelaySeconds);
+    // the server saves its conversations at a stop: the time it gets is the one source of base/stop_event.h
+    t += std::format("TimeoutStopSec={}\nRestart=on-failure\nRestartSec={}\n[Install]\nWantedBy=default.target\n",
+                     base::kServiceStopTimeoutS, kRestartDelaySeconds);
     return t;
 }
 

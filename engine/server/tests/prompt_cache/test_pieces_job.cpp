@@ -306,7 +306,8 @@ void test_load_refused_falls_back_to_computing(const fs::path& base, const Env& 
     for (auto& t : unrelated) t = 40 + t % 5;
     gen.prefill(unrelated);
     gen.flush_disk();
-    const EnvVar low("TONA_TEST_FREE_RAM_GB", "0.01");  // not even the floor
+    const EnvVar low("TONA_TEST_FREE_RAM_GB",
+                     "0.00001");  // 10 KB: less than the tokens and logits a mapped load copies
     const PrefillInfo third = request(3);
     EXPECT(third.reused == 0 && third.disk_ms == 0.0 && third.computed == 3300);
 }

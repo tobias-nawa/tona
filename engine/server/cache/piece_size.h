@@ -11,6 +11,10 @@
 
 namespace tona::server {
 
+// How long a cancel of a file write may take to be seen: a write that can be cancelled goes in pieces of this many
+// seconds at the floor rate of a copy (base/stall.h); 50 ms is below what a person notices after a key press
+inline constexpr double kCancelLatencyS = 0.05;
+
 struct PieceLimits {
     double pause_s = 0;    // allowed pause of the engine thread per piece; 0: pieces are fixed (KvPieces::piece_bytes)
     size_t min_bytes = 0;  // one row of every plane: the smallest piece that makes progress, also the first piece

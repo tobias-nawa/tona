@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <functional>
 #include <set>
 #include <string>
 #include <vector>
@@ -120,7 +121,45 @@ std::string_view without_section_tag(std::string_view text) {
     return text.substr(close + 1);
 }
 
+// The distinct words of a whole text, hashed (FNV-1a), sorted
+std::vector<uint64_t> word_hashes(std::string_view text) {
+    std::vector<uint64_t> out;
+    std::string word;
+    const auto flush = [&] {
+        if (!word.empty()) {
+            uint64_t x = 1469598103934665603ULL;
+            for (const char c : word) x = (x ^ static_cast<unsigned char>(c)) * 1099511628211ULL;
+            out.push_back(x);
+            word.clear();
+        }
+    };
+    for (size_t i = 0; i < text.size(); i++) {
+        if (const size_t n = std::max(terminator_len(text, i), separator_len(text, i))) {
+            flush();
+            i += n - 1;
+        } else {
+            lower_append(word, text, i);
+        }
+    }
+    flush();
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+
 }  // namespace
+
+const std::vector<uint64_t>& words_of(std::string_view text, WordSet& cache) {
+    const size_t h = std::hash<std::string_view>{}(text);
+    if (cache.text_hash != h || cache.words.empty())
+        cache.words = word_hashes(without_section_tag(text)), cache.text_hash = h;
+    return cache.words;
+}
+
+bool words_nested(const std::vector<uint64_t>& first, const std::vector<uint64_t>& second) {
+    return std::includes(second.begin(), second.end(), first.begin(), first.end()) ||
+           std::includes(first.begin(), first.end(), second.begin(), second.end());
+}
 
 TextOverlap text_overlap(std::string_view first, std::string_view second) {
     first = without_section_tag(first);

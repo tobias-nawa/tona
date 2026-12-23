@@ -46,6 +46,14 @@ public:
     // Test only: the residual after every layer of each width-1 pass is appended to `rows` (d floats per layer); the
     // decode graph is off, since a copy cannot be captured
     void set_residual_tap(std::vector<std::vector<float>>* rows) { tap_ = rows, graph_on_ = graph_on_ && !rows; }
+    // Test only: in the wide pass of layer `layer`, the FP8 input row `row` of the attention projections gets its scale
+    // multiplied by `scale`, or is zeroed (`skip`: a row that was not converted)
+    struct Fp8Fault {
+        int layer = -1, row = 0;
+        float scale = 1.0f;
+        bool skip = false;
+    };
+    void set_fp8_fault(const Fp8Fault& f) { fp8_fault_ = f; }
     // After a tapped pass: the residual after the attention of each layer
     std::vector<std::vector<float>> take_mid() { return std::exchange(tap_mid_, {}); }
     struct FfnTaps {
@@ -155,8 +163,12 @@ private:
     std::vector<std::vector<float>> tap_mid_;  // the residual after the attention of each layer, same order
     std::vector<std::vector<float>> tap_gate_, tap_up_, tap_down_;  // gate, up and down output of each layer
     void tap_vec(const float* p, int n, std::vector<std::vector<float>>& dst) const;
+    Fp8Fault fp8_fault_;
     enum class TapStage { Mid, GateUp, Down };
     void tap_at(TapStage stage, int n);  // no-op unless set_residual_tap is on
+    void tap_wide(bool layer_end, int n);
+    void fault_fp8_row(uint32_t l, int n, int row_len);  // test hook, see set_fp8_fault  // wide pass: [n x d] after
+                                                         // the attention (false) or after the layer (true)
     void tap_residual();
     std::vector<float> copy_x() const;
     std::vector<float> host_emb_;
