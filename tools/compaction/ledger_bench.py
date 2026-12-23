@@ -24,6 +24,7 @@ CODES = [k for k in LANGS if k != "note"]
 ITEMS = 200
 PER_SECTION = 5
 CHANGED = 6
+HISTORY_WINDOWS = 3  # the history is this many windows long, so most decisions are far outside the tail
 CHARS_PER_TOKEN = 3.0  # as the probe counts
 
 
@@ -61,9 +62,11 @@ def make_items(seed):
 
 def wording(item, form, version=0):
     spec = LANGS[item["lang"]]
-    return spec[form].format(
+    text = spec[form].format(
         thing=spec["things"][item["thing"]], key=item["key"], value=item["new" if version else "old"]
     )
+    # A decision comes with its reason, as a real one does (about 35 tokens per decision, 200 of them: 7,000 tokens)
+    return f"{text} {spec['why'][item['i'] % len(spec['why'])]}" if form != "question" else text
 
 
 def diff_of(chunk, version):
@@ -82,7 +85,7 @@ def diff_of(chunk, version):
 def gen(args):
     items = make_items(args.seed)
     sections = ITEMS // PER_SECTION
-    filler_chars = int(1.4 * args.ctx * CHARS_PER_TOKEN / (sections + 1))
+    filler_chars = int(HISTORY_WINDOWS * args.ctx * CHARS_PER_TOKEN / (sections + 1))
     line = "line {n} of neutral tool output text for the module work\n"
     messages, diffs = [], {}
     for s in range(sections):
@@ -195,6 +198,60 @@ def score(args):
         )
 
 
+def visible(args):
+    """Without a model: how many of the asked facts are in each prompt, and in how many the old value is shown."""
+    base = Path(args.dir)
+    for window in (8192, 32768, 131072):
+        cases = json.loads((base / f"final-{window}.json").read_text(encoding="utf-8"))
+        items = {it["i"]: it for it in cases["items"]}
+        asked = {q["id"]: q for q in cases["event"] + cases["later"]}
+        for mode in ("event", "later"):
+            for arm in ("old", "arm2", "notes"):
+                rows = json.loads((base / f"{args.prefix}-{arm}-{mode}-{window}.json").read_text(encoding="utf-8"))
+                tally = {True: [0, 0], False: [0, 0]}
+                for entry in rows:
+                    q = asked[entry["id"]]
+                    it = items[q["item"]]
+                    text = "\n".join(m["content"] for m in entry["messages"])
+                    want = it["new"] if it["changed"] else it["old"]
+                    tally[q["inside"]][0] += want in text
+                    tally[q["inside"]][1] += 1
+                tokens = sorted(e["tokens"] for e in rows)
+                print(
+                    f"{window} {mode} {arm}: inside {tally[True][0]}/{tally[True][1]} "
+                    f"beyond {tally[False][0]}/{tally[False][1]} tokens median {tokens[len(tokens) // 2]}"
+                )
+
+
+def grade(args):
+    """Scores the answers of a run (jsonl with set, id, answer) by fixed strings."""
+    base = Path(args.dir)
+    cases = {w: json.loads((base / f"final-{w}.json").read_text(encoding="utf-8")) for w in (8192, 32768, 131072)}
+    table = {}
+    for line in Path(args.results).read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        pre, arm, mode, window = row["set"].split("-")
+        case = cases[int(window)]
+        q = {x["id"]: x for x in case["event"] + case["later"]}[row["id"]]
+        it = {i["i"]: i for i in case["items"]}[q["item"]]
+        cut = row.get("finish") != "stop" or not row["answer"].strip()
+        right = not cut and (it["new"] if it["changed"] else it["old"]) in row["answer"]
+        stale = not cut and it["changed"] and it["old"] in row["answer"]
+        key = (window, pre, mode, arm, "inside" if q["inside"] else "beyond")
+        cell = table.setdefault(key, [0, 0, 0, 0])
+        cell[0] += right
+        cell[1] += 1
+        cell[2] += stale
+        cell[3] += cut
+    for key in sorted(table):
+        right, total, stale, cut = table[key]
+        lost = total - right - cut
+        print(
+            f"{key[0]} {key[1]} {key[2]} {key[3]} {key[4]}: {right}/{total} right, {stale} old value shown, "
+            f"{lost - stale if lost >= stale else 0} not found, {cut} cut"
+        )
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -212,8 +269,14 @@ def main():
     s.add_argument("--items", required=True)
     s.add_argument("--server", required=True)
     s.add_argument("--out", required=True)
+    v = sub.add_parser("visible")
+    v.add_argument("--dir", required=True)
+    v.add_argument("--prefix", default="p", help="p: recall on, q: recall off")
+    g2 = sub.add_parser("grade")
+    g2.add_argument("--dir", required=True)
+    g2.add_argument("--results", required=True)
     args = ap.parse_args()
-    {"gen": gen, "pick": pick, "score": score}[args.cmd](args)
+    {"gen": gen, "pick": pick, "score": score, "visible": visible, "grade": grade}[args.cmd](args)
 
 
 if __name__ == "__main__":

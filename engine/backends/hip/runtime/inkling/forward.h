@@ -38,6 +38,15 @@ struct ExpertGroup;
 
 class Forward {
 public:
+    // The context a Forward may take: `planned` positions at most. With reserve_bytes > 0 the caches are sized from the
+    // memory the card still has once the weights and buffers are loaded (free - reserve_bytes), so a wrong estimate in
+    // the plan cannot fill the card; max_ctx() then reports what was given.
+    struct CtxLimit {
+        CtxLimit(int64_t planned_positions, int64_t reserve = 0) : planned(planned_positions), reserve_bytes(reserve) {}
+        int64_t planned;
+        int64_t reserve_bytes;
+    };
+
     // Tokens of one prompt chunk; also the cells a local layer's ring holds beyond its window
     static constexpr int kChunk = tona::inkling::kHipPromptChunk;
 
@@ -45,15 +54,16 @@ public:
     // l_out, result_norm) and the visit slot, for the last token of a call; only when set
     using Tap = std::function<void(const char* name, uint32_t slot, const std::vector<float>& values)>;
 
-    // max_ctx: positions of the global layers' caches; drafter: optional DSpark GGUF; vram_experts: per-layer count of
+    // ctx: positions of the global layers' caches; drafter: optional DSpark GGUF; vram_experts: per-layer count of
     // experts kept in VRAM (empty: all experts in VRAM, fast path); chunk: prompt chunk width (1024 or 2048);
     // fp8_core: cache looped core dense weights in FP8 for prefill
-    Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter = nullptr,
-            std::vector<int> vram_experts = {}, int chunk = kChunk, bool fp8_core = false);
+    Forward(const Inkling2LoopModel& m, CtxLimit ctx, const Gguf* drafter = nullptr, std::vector<int> vram_experts = {},
+            int chunk = kChunk, bool fp8_core = false);
     ~Forward();
     Forward(const Forward&) = delete;
     Forward& operator=(const Forward&) = delete;
     int chunk() const { return chunk_; }
+    int64_t max_ctx() const { return max_ctx_; }
 
     // One token at the next position; returns the logits [vocab] (-inf beyond the tokenizer's vocabulary)
     const std::vector<float>& step(int32_t token);
@@ -91,6 +101,13 @@ public:
     size_t host_bytes() const { return w_.host_bytes; }
     int vram_experts() const { return w_.vram_experts; }
     void set_tap(Tap t) { tap_ = std::move(t); }
+    // Test only: called with the experts the router chose for the last token of every visit, on the fast path too (the
+    // graph is off while it is set, since the indices are read back after each router)
+    using ExpertTap = std::function<void(const int32_t* experts, int n)>;
+    void set_expert_tap(ExpertTap t) {
+        expert_tap_ = std::move(t);
+        graph_on_ = graph_on_ && !expert_tap_;
+    }
 
     // VRAM the caches and the weights take, for the choice of the context before the weights go up: the weights (all
     // tensors but the embedding), split into routed experts and non-expert weights, the buffers independent of the
@@ -115,6 +132,7 @@ private:
     void release() noexcept;
     void alloc_buffers();
     void alloc_slots(int64_t max_ctx);
+    int64_t fit_context(const CtxLimit& lim, const Gguf* drafter) const;
     void mv(const DevMat& m, const float* x, float* y);
     void mm(const DevMat& m, const float* x, float* y);
     void note(const char* name, uint32_t slot, const float* p, size_t n);
@@ -183,10 +201,11 @@ private:
     int64_t pos_ = 0, max_ctx_;
     int chunk_ = kChunk;
     Tap tap_;
+    ExpertTap expert_tap_;
     std::unique_ptr<Prof> prof_;
     std::unique_ptr<DSpark> dspark_;
     std::vector<Slot> slots_;
-    std::vector<void*> allocs_;
+    DeviceArena arena_;  // the buffers of alloc(), from large blocks (device_arena.h)
     size_t vram_ = 0;
     float *hist_, *hist_snap_, *hist_steps_ = nullptr;  // conv states, save point, and per-step verify snapshots
     float *feat_buf_ = nullptr, *anchor_emb_dev_ = nullptr;

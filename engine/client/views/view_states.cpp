@@ -172,8 +172,8 @@ Lines view_empty(const UiState& s, int) {
     out.push_back(option_row(s, 1, tr("empty_load"), recommendation_note(s, rec)));
     out.emplace_back("");
     if (rec)
-        if (const ModelCard* small = smaller_card(s, *rec))
-            out.push_back(" " + fill(tr("empty_tip"), small->name, fdec(small->size_gb)));
+        if (const ModelCard* tiny = smaller_card(s, *rec))
+            out.push_back(" " + fill(tr("empty_tip"), tiny->name, fdec(tiny->size_gb)));
     out.emplace_back("");
     out.push_back(" " + tr("empty_after"));
     for (const char* key : {"empty_after_1", "empty_after_2", "empty_after_3"}) out.push_back("   " + tr(key));

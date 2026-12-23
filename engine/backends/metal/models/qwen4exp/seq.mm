@@ -257,7 +257,7 @@ void unstash(SeqState& s, const SeqLayout& l, const backend::HostSnap& in) {
     }
     std::memcpy(&s.saved.start, p, 4);
     const uint64_t kvb = in.pos * l.kv, poolb = l.pool_rows(in.pos) * l.pool;
-    const uint8_t* k = in.kv.data();
+    const uint8_t* k = in.kv_data();
     for (uint32_t i = 0; i < l.n_qsa; i++) {
         std::memcpy(s.kv_k[i].b.contents, k, kvb), k += kvb;
         std::memcpy(s.kv_v[i].b.contents, k, kvb), k += kvb;

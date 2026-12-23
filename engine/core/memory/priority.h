@@ -130,6 +130,9 @@ inline bool stash_fits(double bytes, double cap_gb, double free_bytes, double ev
 // still push out model pages (32 GB Mac, Ornith: a 0.4 GB copy took about 2 GB of resident model pages away).
 // Work keeps the full reserve: the user's own programs come first there. Never above the lasting reserve, and the test
 // override of that reserve applies to both.
+// 1 GB and 3% are a safety value, not a derived one: the OS marks (about 0.2 GB on a 64 GB PC) are only a lower bound,
+// and nothing the OS reports gives the rate at which other programs take memory while the copy exists. A formula would
+// have to guess that rate, so the floor stays a safety value.
 inline double transient_floor_gb_for(Priority p, double total_ram_gb) {
     const double reserve = stash_reserve_gb_for(p, total_ram_gb);
     if (p == Priority::Work || total_ram_gb <= 0.0) return reserve;

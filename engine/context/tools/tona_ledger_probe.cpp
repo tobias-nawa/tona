@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // What the prompt carries of the ledger (#1637): feeds a session with decisions through the store, compacts it as the
 // hook does, and writes the prompts for questions asked about single decisions.
-// Usage: tona-ledger-probe CASES.json OUT.json --ctx N [--mode event|later] [--cpt X]
+// Usage: tona-ledger-probe CASES.json OUT.json --ctx N [--mode event|later] [--cpt X] [--recall on|off]
 //   CASES.json: {"messages": [...], "diffs": {"<marker>": "<ledger diff JSON>"}, "questions": [{"id", "text"}],
 //   "neutral": "text"}. A section whose first user message holds "[<marker>]" gets that diff when its summary is
 //   stored. Mode event: the question is the newest message when the history is compacted. Mode later: another
@@ -45,11 +45,7 @@ struct Probe {
             context::SectionSummary sm;
             sm.text = "Earlier section.";
             sm.model = true;
-#ifdef TONA_PROBE_OLD
-            store.store_summary(w->session, w->key, std::move(sm), diff, 12000);
-#else
             store.store_summary(w->session, w->key, std::move(sm), diff);
-#endif
         }
     }
 
@@ -87,6 +83,10 @@ struct Probe {
                     {"guard_added", c.guard.added}};
 #ifdef TONA_PROBE_HAS_NOTES
         out["notes"] = c.shape.notes.size();
+        json items = json::array();
+        for (const auto& it : store.observe(msgs, count).ledger.items())
+            if (it.status == context::LedgerStatus::Active) items.push_back(it.text);
+        out["ledger_texts"] = std::move(items);
         out["note_tokens"] = context::notes_reserved_tokens(c.shape);
 #endif
         return out;
@@ -95,7 +95,9 @@ struct Probe {
 
 int run(int argc, char** argv) {
     if (argc < 3) {
-        std::fprintf(stderr, "Usage: tona-ledger-probe CASES.json OUT.json --ctx N [--mode event|later] [--cpt X]\n");
+        std::fprintf(
+            stderr,
+            "Usage: tona-ledger-probe CASES.json OUT.json --ctx N [--mode event|later] [--cpt X] [--recall on|off]\n");
         return 2;
     }
     Probe pr;
@@ -112,6 +114,8 @@ int run(int argc, char** argv) {
             later = std::string(argv[i + 1]) == "later";
         else if (k == "--cpt")
             cpt = std::strtod(argv[i + 1], nullptr);
+        else if (k == "--recall")
+            pr.p.recall = std::string(argv[i + 1]) != "off";
         else
             return 2;
     }

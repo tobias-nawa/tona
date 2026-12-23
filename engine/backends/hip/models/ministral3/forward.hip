@@ -12,6 +12,7 @@
 #include "backends/hip/models/ministral3/shape_check.h"
 #include "backends/hip/platform/graph_raii.h"
 #include "backends/hip/platform/hip_device.h"
+#include "backends/hip/platform/vram_sysfs.h"
 #include "base/env.h"
 #include "core/memory/budget.h"
 #include "core/memory/priority.h"
@@ -159,14 +160,12 @@ void Forward::alloc_kv_and_scratch() {
     if (env_chunk > 0) {
         prefill_chunk_ = (int)std::clamp<int64_t>(env_chunk, 256, 4096);
     } else {
-        size_t free_b = 0, tot_b = 0;
-        const bool ok = hipMemGetInfo(&free_b, &tot_b) == hipSuccess;
-        int64_t free_vram = ok ? (int64_t)free_b : 0;
+        int64_t free_vram = vram_info_sysfs().free;  // all programs counted
         if (const double cap_gb = backend::vram_limit_gb(); cap_gb > 0.0)
             free_vram = std::min(free_vram, std::max<int64_t>(0, (int64_t)(cap_gb * 1e9) - (int64_t)vram_bytes_));
         const int64_t spare = std::max<int64_t>(0, free_vram - backend::vram_reserve_bytes(backend::priority()));
         const size_t w8_need = fp8_on_ ? fp8_weight_scratch_bytes(h_) : 0;
-        prefill_chunk_ = ok ? hip_ministral3_prefill_chunk(spare, scratch_per_token_bytes(h_, fp8_on_), w8_need) : 1024;
+        prefill_chunk_ = hip_ministral3_prefill_chunk(spare, scratch_per_token_bytes(h_, fp8_on_), w8_need);
     }
     const size_t T = (size_t)prefill_chunk_, qd = (size_t)h_.n_head * h_.head_dim,
                  kvd = (size_t)h_.n_head_kv * h_.head_dim;
@@ -297,11 +296,14 @@ void Forward::record_decode_step(int64_t cur_pos, const int64_t* pos_dev, bool w
 
         const bool gu_q8 = matvec_q8_direct_supported(L.gate.type) && matvec_q8_direct_supported(L.up.type);
         launch_add_rmsnorm_q8({x_, xn_, L.ffn_norm, gu_q8 ? nullptr : xn_, xq_buf_, xq_meta_, d, h_.rms_eps}, st_);
+        tap_at(TapStage::Mid, 0);
         mv(L.gate, xn_, g_, true);
         mv(L.up, xn_, u_, true);
+        tap_at(TapStage::GateUp, ff);
         const bool dn_q8 = matvec_q8_direct_supported(L.down.type);
         launch_swiglu_q8({g_, u_, dn_q8 ? nullptr : act_, xq_buf_, xq_meta_, ff}, st_);
         mv(L.down, act_, xn_, true);
+        tap_at(TapStage::Down, d);
     }
     if (with_logits) {
         const bool lm_q8 = matvec_q8_direct_supported(lm_head_.type);

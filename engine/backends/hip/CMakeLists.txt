@@ -40,7 +40,7 @@ set(TONA_GPU_CPP_SOURCES
     models/qwen4exp/prefill_layer.cpp models/qwen4exp/prefill_residual.cpp models/qwen4exp/prefill_mtp.cpp
     models/qwen35moe/prefill_layer.cpp models/qwen35moe/prefill_mtp.cpp
     runtime/prefill_moe_run.cpp runtime/prefill_mtp.cpp
-    runtime/mega_alloc.cpp runtime/alloc_trace.cpp
+    runtime/mega_alloc.cpp platform/vram_sysfs.cpp platform/runtime_probe.hip runtime/alloc_trace.cpp
     platform/trace_path.cpp platform/kfd_smi.cpp
     runtime/kv_vmm.cpp runtime/mega_kv_dyn.cpp
     runtime/mega_seq.cpp runtime/mega_init.cpp
@@ -79,10 +79,10 @@ add_library(tona_gpu STATIC
     runtime/inkling/ctl_fused.hip runtime/inkling/decode_fused.hip
     runtime/inkling/dspark_kernels.hip runtime/inkling/dspark.hip
     runtime/inkling/moe_kernels.hip runtime/inkling/moe.hip
-    runtime/inkling/weights.hip runtime/inkling/forward.hip runtime/inkling/decode.hip
+    runtime/inkling/weights.hip runtime/inkling/forward.hip runtime/inkling/forward_fit.hip runtime/inkling/decode.hip
     runtime/inkling/expert_mv.hip runtime/inkling/visit.hip runtime/inkling/backend.hip
     models/ministral3/kernels.hip models/ministral3/decode_kernels.hip
-    models/ministral3/prefill_fattn.hip models/ministral3/forward.hip models/ministral3/forward_kv.hip models/ministral3/backend.hip
+    models/ministral3/prefill_fattn.hip models/ministral3/forward.hip models/ministral3/forward_kv.hip models/ministral3/forward_tap.hip models/ministral3/backend.hip
     models/granite_docling/kernels.hip models/granite_docling/decode_kernels.hip
     models/granite_docling/prefill_fattn.hip models/granite_docling/vision_hip.hip
     models/granite_docling/forward.hip models/granite_docling/forward_vision.hip
@@ -316,23 +316,37 @@ target_include_directories(test_gpu_inkling_ops PRIVATE ${PROJECT_SOURCE_DIR} ${
 target_link_libraries(test_gpu_inkling_ops PRIVATE tona_gpu tona_cpu)
 add_test(NAME gpu_inkling_ops COMMAND test_gpu_inkling_ops)
 set_tests_properties(gpu_inkling_ops PROPERTIES LABELS gpu)
+tona_hip_exe(test_gpu_inkling_moe tests/test_gpu_inkling_moe.hip)
+target_include_directories(test_gpu_inkling_moe PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/testing)
+target_link_libraries(test_gpu_inkling_moe PRIVATE tona_gpu tona_cpu)
+add_test(NAME gpu_inkling_moe COMMAND test_gpu_inkling_moe)
+set_tests_properties(gpu_inkling_moe PROPERTIES LABELS gpu)
 
-tona_hip_exe(test_gpu_ministral3_kv8 tests/test_gpu_ministral3_kv8.hip)
+tona_hip_exe(test_gpu_ministral3_kv8 tests/ministral3/test_gpu_ministral3_kv8.hip)
 target_include_directories(test_gpu_ministral3_kv8 PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(test_gpu_ministral3_kv8 PRIVATE tona_gpu tona_cpu)
 add_test(NAME gpu_ministral3_kv8 COMMAND test_gpu_ministral3_kv8)
 set_tests_properties(gpu_ministral3_kv8 PROPERTIES LABELS gpu)
 
-tona_hip_exe(test_gpu_ministral3_widths tests/test_gpu_ministral3_widths.cpp)
+tona_hip_exe(test_gpu_ministral3_widths tests/ministral3/test_gpu_ministral3_widths.cpp)
 target_include_directories(test_gpu_ministral3_widths PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(test_gpu_ministral3_widths PRIVATE tona_gpu tona_cpu tona_model)
 add_test(NAME gpu_ministral3_widths COMMAND test_gpu_ministral3_widths)
 set_tests_properties(gpu_ministral3_widths PROPERTIES LABELS gpu)
 
+tona_hip_exe(test_gpu_ministral3_layers tests/ministral3/test_gpu_ministral3_layers.hip)
+target_include_directories(test_gpu_ministral3_layers PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_gpu_ministral3_layers PRIVATE tona_gpu tona_cpu tona_model)
+add_test(NAME gpu_ministral3_layers COMMAND test_gpu_ministral3_layers)
+set_tests_properties(gpu_ministral3_layers PROPERTIES LABELS gpu)
+
+# Always built, so a compile break shows on every machine with ROCm; only the runs need the model file
+tona_hip_exe(test_gpu_inkling_forward tests/test_gpu_inkling_forward.cpp)
+# forward.h reaches device_arena.h, which includes the HIP runtime header
+set_source_files_properties(tests/test_gpu_inkling_forward.cpp PROPERTIES LANGUAGE HIP)
+target_include_directories(test_gpu_inkling_forward PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_gpu_inkling_forward PRIVATE tona_gpu tona_cpu tona_model)
 if(EXISTS ${TONA_INKLING_MODEL})
-    tona_hip_exe(test_gpu_inkling_forward tests/test_gpu_inkling_forward.cpp)
-    target_include_directories(test_gpu_inkling_forward PRIVATE ${PROJECT_SOURCE_DIR})
-    target_link_libraries(test_gpu_inkling_forward PRIVATE tona_gpu tona_cpu tona_model)
     add_test(NAME gpu_inkling_forward COMMAND test_gpu_inkling_forward ${TONA_INKLING_MODEL})
     add_test(NAME gpu_inkling_forward_chunk COMMAND test_gpu_inkling_forward ${TONA_INKLING_MODEL} 33 16)
     add_test(NAME gpu_inkling_forward_verify COMMAND test_gpu_inkling_forward ${TONA_INKLING_MODEL} 60 0 5)

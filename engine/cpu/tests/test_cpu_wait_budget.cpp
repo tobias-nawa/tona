@@ -18,7 +18,7 @@ constexpr CallStats kCalm{0, 40};
 constexpr CallStats kPreempted{3, 40};
 constexpr CallStats kSlowWake{0, 2000};
 
-WaitParams small() {
+WaitParams tiny() {
     WaitParams p;
     p.calm_calls = 4;
     p.calm_calls_max = 16;
@@ -33,7 +33,7 @@ void calm(WaitController& c, int n) {
 }
 
 void test_climb_and_cap() {
-    WaitController c(small());
+    WaitController c(tiny());
     expect(c.budget_us() == 0, "starts parked");
     calm(c, 3);
     expect(c.budget_us() == 0, "3 calm calls: still parked");
@@ -48,7 +48,7 @@ void test_climb_and_cap() {
 }
 
 void test_halve_on_preemption() {
-    WaitController c(small());
+    WaitController c(tiny());
     calm(c, 12);
     expect(c.budget_us() == 100, "at the cap");
     c.on_call({1, 40});
@@ -62,7 +62,7 @@ void test_halve_on_preemption() {
 }
 
 void test_park_mode_needs_the_wake_signal() {
-    WaitController c(small());
+    WaitController c(tiny());
     calm(c, 1);  // the lowest wake-up latency seen: 40 us
     // under load in park mode the wake latency is high: calm never accumulates, the budget stays 0
     for (int i = 0; i < 100; i++) c.on_call({0, 300});
@@ -76,7 +76,7 @@ void test_park_mode_needs_the_wake_signal() {
 }
 
 void test_failed_probe_backs_off() {
-    WaitController c(small());
+    WaitController c(tiny());
     calm(c, 4);
     expect(c.budget_us() == 25, "probe");
     c.on_call(kPreempted);
@@ -96,7 +96,7 @@ void test_failed_probe_backs_off() {
 }
 
 void test_held_probe_resets_the_wait() {
-    WaitController c(small());
+    WaitController c(tiny());
     calm(c, 4);
     c.on_call(kPreempted);  // failed probe: need 8
     calm(c, 8);
@@ -113,7 +113,7 @@ void test_held_probe_resets_the_wait() {
 }
 
 void test_slow_wake_in_spin_mode_is_load() {
-    WaitController c(small());
+    WaitController c(tiny());
     calm(c, 8);
     expect(c.budget_us() == 50, "50 us");
     c.on_call(kSlowWake);
@@ -121,22 +121,22 @@ void test_slow_wake_in_spin_mode_is_load() {
 }
 // A parked team of 26 threads wakes in about 250 us on a quiet host: the limits follow the lowest latency seen
 void test_calm_scales_with_the_team() {
-    WaitController c(small());
+    WaitController c(tiny());
     for (int i = 0; i < 3; i++) c.on_call({0, 250});
     expect(c.budget_us() == 0, "3 calls");
     c.on_call({0, 250});
     expect(c.budget_us() == 25, "250 us wakes are calm once they are the lowest seen (4 calls)");
-    WaitController d(small());
+    WaitController d(tiny());
     for (int i = 0; i < 40; i++) d.on_call({0, 250});
     expect(d.budget_us() > 0, "the quiet host opens the pool");
     // load: the wake-up latency rises far above the lowest seen
-    WaitController e(small());
+    WaitController e(tiny());
     e.on_call({0, 250});
     for (int i = 0; i < 40; i++) e.on_call({0, 1800});
     expect(e.budget_us() == 0, "a latency 7 times the lowest keeps it parked");
 }
 void test_incall_spin_follows_calm() {
-    WaitController c(small());
+    WaitController c(tiny());
     expect(!c.calm_now(), "no spin before the first calm call");
     calm(c, 1);
     expect(c.calm_now(), "calm call: the barriers may spin");
@@ -148,7 +148,7 @@ void test_incall_spin_follows_calm() {
 }
 
 void test_quicker_climb_after_a_held_probe() {
-    WaitParams p = small();
+    WaitParams p = tiny();
     p.calm_calls = 8;
     p.climb_calls = 2;
     WaitController c(p);

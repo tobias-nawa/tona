@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "backends/hip/runtime/inkling/device_arena.h"
 #include "models/inkling/inkling2_loop.h"
 
 namespace tona::gpu::inkling {
@@ -57,7 +58,7 @@ struct Weights {
     size_t host_bytes = 0;
     int vram_experts = 0;
     std::vector<int> vram_experts_per_layer;
-    std::vector<void*> allocs;
+    DeviceArena arena;  // the device buffers above, from large blocks (device_arena.h)
     std::vector<void*> host_allocs;
     std::vector<std::vector<const uint8_t*>> host_ptr_tables;
     bool used_registered_host = false;

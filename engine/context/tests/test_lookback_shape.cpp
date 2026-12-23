@@ -30,10 +30,10 @@ void report(const char* label, const Shape& sh, const Result& r) {
     std::printf(
         "%s ctx=%zu requests=%zu reused=%.1f%% used=%.1f%% max_sent=%zu eff=%zu batches=%zu compactions=%zu "
         "prefix_violations=%zu prefix_changes=%zu over_window=%zu guard_events=%zu guard_added=%zu recall_changes=%zu "
-        "recall_alone=%zu min_batch_gap=%zu\n",
+        "recall_alone=%zu min_batch_gap=%zu ledger_items=%zu\n",
         label, sh.n_ctx, r.requests, 100.0 * r.reused_share(), 100.0 * r.used_share(), r.max_sent, r.eff, r.batches,
         r.compactions, r.prefix_violations, r.prefix_changes, r.over_window, r.guard_events, r.guard_added,
-        r.recall_changes, r.recall_alone, r.min_batch_gap);
+        r.recall_changes, r.recall_alone, r.min_batch_gap, r.ledger_items);
     std::fflush(stdout);
 }
 
@@ -204,7 +204,7 @@ void test_ledger_changes_keep_the_prefix() {
 // The size that was sent just before the client replaced its history with a summary is where that client compacts: the
 // limit is learned once and stays with the session, so Lookback acts below it from then on.
 // `near`: the first replacement came late in the window, so it counts at once; otherwise it waits for a second one.
-void client_limit_case(size_t n_ctx, bool near) {
+void client_limit_case(size_t n_ctx, bool close_to) {
     SessionStore store(4, 600);
     CompactParams p;
     p.n_ctx = n_ctx;
@@ -230,13 +230,13 @@ void client_limit_case(size_t n_ctx, bool near) {
                                     {"user", "Continue.", "", {}}};
     const Compacted resumed = step(summary);
     CHECK(resumed.shape.client_limit == sent_before);
-    CHECK(resumed.thresholds.client == (near ? sent_before : 0));
+    CHECK(resumed.thresholds.client == (close_to ? sent_before : 0));
     for (size_t i = 0; i < 3; i++) {
         summary.push_back({"assistant", "Working. " + std::string(2400, 'b'), "", {}});
         summary.push_back({"user", "More.", "", {}});
         last = step(summary);
     }
-    CHECK(last.thresholds.client == (near ? sent_before : 0));
+    CHECK(last.thresholds.client == (close_to ? sent_before : 0));
     CHECK(last.shape.last_sent < sent_before);
     // A second replacement, at a smaller size (an early compaction): the largest prompt that went through counts
     std::vector<Message> second = {{"user", "Summary two. " + std::string(1500, 't'), "", {}},
@@ -245,8 +245,8 @@ void client_limit_case(size_t n_ctx, bool near) {
     const size_t sent_second = last.shape.last_sent;
     const Compacted again = step(second);
     CHECK(again.shape.client_limit == std::max(sent_before, sent_second));
-    CHECK(again.thresholds.client == again.shape.client_limit);  // used from the second one on
-    if (near) CHECK(again.thresholds.trigger <= sent_before);    // else the floor of the trigger may lie above it
+    CHECK(again.thresholds.client == again.shape.client_limit);    // used from the second one on
+    if (close_to) CHECK(again.thresholds.trigger <= sent_before);  // else the floor of the trigger may lie above it
     last = again;
     // A limit the client names itself (X-Tona-Compact) is not replaced by what is learned
     CompactParams named = p;

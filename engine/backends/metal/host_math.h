@@ -58,9 +58,9 @@ inline std::vector<Window> windows(const std::vector<const TensorInfo*>& ts, uin
     std::vector<Window> out;
     for (const TensorInfo* t : ts) {
         const uint8_t* end = t->data + t->bytes;
-        const bool near = !out.empty() && (uintptr_t)t->data - (uintptr_t)out.back().base <=
-                                              out.back().bytes + std::min(max_gap, limit);
-        if (near && (uint64_t)(end - out.back().base) <= limit) {
+        const bool adjacent = !out.empty() && (uintptr_t)t->data - (uintptr_t)out.back().base <=
+                                                  out.back().bytes + std::min(max_gap, limit);
+        if (adjacent && (uint64_t)(end - out.back().base) <= limit) {
             out.back().bytes = std::max<uint64_t>(out.back().bytes, (end - out.back().base + page - 1) / page * page);
             continue;
         }

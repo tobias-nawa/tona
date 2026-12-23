@@ -135,7 +135,7 @@ def _not_built_on_windows(rel: str) -> bool:
     return rel.endswith(SOURCE_SUFFIXES) and rel.rsplit("/", 1)[-1] in _cmake_posix_only()
 
 
-def check_msvc_portability(rel: str, source: str) -> list[str]:
+def _check_posix_only_code(rel: str, source: str) -> list[str]:
     """Problems of rule 17 for one file (tests included)."""
     if _not_built_on_windows(rel):
         return []
@@ -182,3 +182,10 @@ def _check_path_c_str(rel: str, code: str, posix: set[int]) -> list[str]:
                 "const char*; use path.string().c_str()"
             )
     return problems
+
+
+def check_msvc_portability(rel: str, source: str) -> list[str]:
+    """Problems of rules 17 and 18 for one file (tests included)."""
+    from cpp_safety_winmacro import check_win_macro_names  # circular at import time: winmacro uses _posix_lines
+
+    return _check_posix_only_code(rel, source) + check_win_macro_names(rel, source)

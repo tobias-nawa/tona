@@ -9,6 +9,7 @@
 #include "backends/hip/kernels/forward_util.h"
 #include "backends/hip/kernels/gemm/gemm.h"
 #include "backends/hip/platform/gtt.h"
+#include "backends/hip/runtime/inkling/device_arena.h"
 #include "backends/hip/runtime/inkling/shape_check.h"
 #include "backends/hip/runtime/inkling/weights.h"
 #include "base/env.h"
@@ -17,9 +18,7 @@
 namespace tona::gpu::inkling {
 
 void* Weights::device(size_t bytes) {
-    void* p;
-    HIPCHECK(hipMalloc(&p, bytes + kMatvecReadPad));
-    allocs.push_back(p);
+    void* p = arena.alloc(bytes, arena_block_bytes());
     vram += bytes;
     return p;
 }
@@ -54,8 +53,7 @@ void Weights::release_all() noexcept {
         tona::gpu::release_registered_host_memory();
         used_registered_host = false;
     }
-    for (void* p : allocs) (void)hipFree(p);
-    allocs.clear();
+    arena.release();
 }
 
 Weights::~Weights() { release_all(); }
@@ -165,6 +163,28 @@ void Weights::layer(const Inkling2LoopModel& m, uint32_t il) {
         L.ctrl[c] = {mat_small(S.loop.down[c]), mat_small(S.loop.gain[c]), mat_small(S.loop.forget[c])};
 }
 
+namespace {
+
+// The device bytes the constructor will ask for, before the first upload: the dense weights, the experts that stay in
+// VRAM, and the padding after each buffer (a matrix may take up to three buffers with the FP8 copy)
+size_t expected_device_bytes(const Inkling2LoopModel& m, const std::vector<int>& vram_experts) {
+    size_t dense = 0, expert_total = 0;
+    for (const TensorInfo& t : m.gguf().tensors()) dense += t.bytes;
+    dense -= m.tok_embd()->bytes;
+    size_t experts_in_vram = 0;
+    for (size_t il = 0; il < m.layers().size(); il++) {
+        const Inkling2Layer& L = m.layers()[il];
+        size_t b = (L.moe.gate_exps ? L.moe.gate_exps->bytes : 0) + (L.moe.down_exps ? L.moe.down_exps->bytes : 0);
+        const size_t n = std::max<size_t>(1, m.hp().n_expert);
+        expert_total += b;
+        experts_in_vram += b / n * (size_t)std::clamp<int>(vram_experts[il], 0, (int)n);
+    }
+    const size_t per_buffer = kMatvecReadPad + DeviceArena::kSliceAlign;
+    return dense - expert_total + experts_in_vram + 3 * m.gguf().tensors().size() * per_buffer;
+}
+
+}  // namespace
+
 Weights::Weights(const Inkling2LoopModel& m, std::vector<int> vram_experts_by_layer, bool fp8_core_cache)
     : layers(m.layers().size()),
       vram_experts_per_layer(vram_experts_by_layer.empty() ? std::vector<int>(m.layers().size(), (int)m.hp().n_expert)
@@ -176,6 +196,7 @@ Weights::Weights(const Inkling2LoopModel& m, std::vector<int> vram_experts_by_la
     for (int v : vram_experts_per_layer) sum += std::clamp(v, 0, (int)m.hp().n_expert);
     vram_experts = layers.empty() ? 0 : (int)(sum / (int64_t)layers.size());
     try {
+        arena.reserve(expected_device_bytes(m, vram_experts_per_layer));
         host_ptr_tables.reserve(layers.size() * 2);
         for (uint32_t il = 0; il < layers.size(); il++) layer(m, il);
         if (fp8_core_) HIPCHECK(hipDeviceSynchronize());

@@ -71,16 +71,34 @@ int64_t free_host_bytes(const Settings& s) { return inkling::free_host_bytes_aft
 
 namespace {
 
-// The drafter's share of the load: its weights, caches and scratch. Metal knows its scratch and feature buffer
+// The drafter's share of the load that does not grow with the planned context: its weights, rings and scratch. HIP
+// charges its cache per planned position (drafter_row_bytes, like the main rows: backends/hip/runtime/inkling/
+// backend.hip); Metal charges the whole cache for the requested context, and knows its scratch and feature buffer
 // exactly, so the shared 32 MiB estimate gives way to the sum over their shapes.
 int64_t drafter_bytes(const InklingFiles& f, bool unified, double vram_gb, int64_t wanted) {
-    int64_t n = inkling::dspark_estimate_bytes(f.drafter_weights, f.drafter_kv_heads, f.drafter_key_length,
-                                               f.drafter_window, f.drafter_max_block, wanted);
-    if (!unified) return n;
+    if (!unified)
+        return inkling::dspark_fixed_bytes(f.drafter_weights, f.drafter_kv_heads, f.drafter_key_length,
+                                           f.drafter_window, f.drafter_max_block);
+    const int64_t n = inkling::dspark_estimate_bytes(f.drafter_weights, f.drafter_kv_heads, f.drafter_key_length,
+                                                     f.drafter_window, f.drafter_max_block, wanted);
     const inkling::DsparkShape dr{f.drafter_ff, f.drafter_targets, f.drafter_kv_heads * f.drafter_key_length,
                                   f.drafter_key_length};
     const int chunk = tona::metal::metal_prefill_chunk(static_cast<uint64_t>(vram_gb * GB));
     return n - inkling::kDsparkScratchEstimate + inkling::metal_dspark_scratch_bytes(f.shape, dr, chunk);
+}
+
+// The work buffers, rings and states outside the global caches. Metal has its own, with the embedding table and the
+// pass width the backend picks from the working set.
+int64_t fixed_buffer_bytes(const InklingFiles& f, bool unified, double vram_gb) {
+    if (!unified) return inkling::hip_fixed_buffer_bytes(f.shape, inkling::kHipPromptChunk);
+    return inkling::metal_fixed_buffer_bytes(f.shape,
+                                             tona::metal::metal_prefill_chunk(static_cast<uint64_t>(vram_gb * GB))) +
+           static_cast<int64_t>(tona::metal::kDequantGemmLimitBytes);
+}
+
+// The drafter's cache bytes per planned position (HIP; Metal's is in drafter_bytes)
+int64_t drafter_row_bytes(const InklingFiles& f, bool unified) {
+    return unified ? 0 : inkling::dspark_bytes_per_position(f.drafter_kv_heads, f.drafter_key_length);
 }
 
 }  // namespace
@@ -140,15 +158,11 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
         tona::inkling::VramBudget b;
         b.free_vram = card, b.reserve = reserve, b.non_expert_weights = f.dense_bytes, b.expert_weights = experts;
         if (unified) b.non_expert_weights += inkling::metal_embedding_bytes(f.shape);  // mapped with the weights
-        // Metal: its own work buffers, rings and embedding table, with the pass width the backend picks from the
-        // working set
-        b.fixed_buffers = unified
-                              ? inkling::metal_fixed_buffer_bytes(
-                                    f.shape, tona::metal::metal_prefill_chunk(static_cast<uint64_t>(s.vram_gb * GB))) +
-                                    static_cast<int64_t>(tona::metal::kDequantGemmLimitBytes)
-                              : inkling::hip_fixed_buffer_bytes(f.shape, inkling::kHipPromptChunk);
+        b.fixed_buffers = fixed_buffer_bytes(f, unified, s.vram_gb);
         b.drafter_bytes = drafter ? drafter_bytes(f, unified, s.vram_gb, wanted) : 0;
-        b.bytes_per_pos = row_bytes > 0 ? row_bytes : row.pos_bytes, b.wanted_ctx = wanted, b.n_expert = f.n_expert,
+        const int64_t drafter_row = drafter ? drafter_row_bytes(f, unified) : 0;
+        b.cap_bytes_per_pos = row_bytes > 0 ? row_bytes : row.pos_bytes;
+        b.bytes_per_pos = b.cap_bytes_per_pos + drafter_row, b.wanted_ctx = wanted, b.n_expert = f.n_expert,
         b.n_layer = f.n_layer;
         b.loop_start = f.loop_start, b.loop_end = f.loop_end, b.free_host_ram = host_ram;
         b.layer_expert_bytes = per_layer;

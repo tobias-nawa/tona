@@ -15,6 +15,7 @@
 
 #include "media/audio/aac_system.h"
 #include "media/audio/container_decode.h"
+#include "testing/sanitizer.h"
 #include "testing/test_support.h"
 
 using namespace tona::audio;
@@ -214,6 +215,24 @@ std::string test_helper() {
 }
 #endif
 
+#if defined(__linux__)
+// Under AddressSanitizer the helper process cannot start (its 1 GiB address-space limit excludes the shadow memory), so
+// the same checks run with the library inside this process: the sanitizer sees the AAC decoder and the container code.
+void test_aac_in_process(const std::string& m4a, const std::string& adts, const std::vector<float>& reference) {
+    const AacLoadOptions in_process{{}, true, false, {}};
+    if (!aac_system_available(in_process)) {
+        std::fprintf(stderr, "note: no system AAC library, decoding checks skipped\n");
+        return;
+    }
+    std::fprintf(stderr, "note: AAC decoding runs in this process under AddressSanitizer (library found)\n");
+    check_aac_result(decode_aac_mp4(m4a, kMaxDecodedSamples, in_process), reference);
+    check_aac_result(decode_aac_adts(adts, kMaxDecodedSamples, in_process), reference);
+    EXPECT(decode_aac_mp4(m4a, 100, in_process).error.kind == AudioErrorKind::PayloadTooLarge);
+    EXPECT(decode_aac_adts(adts, 100, in_process).error.kind == AudioErrorKind::PayloadTooLarge);
+    EXPECT(!decode_aac_adts(adts.substr(0, 5), kMaxDecodedSamples, in_process).ok());
+}
+#endif
+
 void test_aac_system_library(const std::filesystem::path& dir) {
     const std::string m4a = read_file(dir, "sine_440hz.m4a");
     const std::string adts = read_file(dir, "sine_aac.aac");
@@ -222,7 +241,9 @@ void test_aac_system_library(const std::filesystem::path& dir) {
 #if defined(__linux__)
     // The spawned fdk-aac helper and the system library are Linux only. Library missing: one plain sentence, no
     // crash, nothing named that Tona does not use.
-    const AacLoadOptions none{{"/nonexistent"}, true, true, test_helper()};
+    // Under AddressSanitizer the helper cannot start (see test_aac_in_process), so the library search runs in process.
+    const bool helper_runs = !tona::test::kAddressSanitized;
+    const AacLoadOptions none{{"/nonexistent"}, true, helper_runs, test_helper()};
     for (const auto& r :
          {decode_aac_mp4(m4a, kMaxDecodedSamples, none), decode_aac_adts(adts, kMaxDecodedSamples, none)}) {
         EXPECT(!r.ok() && r.error.kind == AudioErrorKind::UnsupportedFormat);
@@ -235,8 +256,8 @@ void test_aac_system_library(const std::filesystem::path& dir) {
     std::error_code ec;
     std::filesystem::copy_file("/lib64/libm.so.6", tmp.path() / "libfdk-aac.so.2", ec);
     if (!ec) {
-        EXPECT(!aac_system_available({{tmp.path().string()}, false, true, test_helper()}));
-        EXPECT(!aac_system_available({{tmp.path().string()}, true, true, test_helper()}));
+        EXPECT(!aac_system_available({{tmp.path().string()}, false, helper_runs, test_helper()}));
+        EXPECT(!aac_system_available({{tmp.path().string()}, true, helper_runs, test_helper()}));
     }
 #endif
     // Version rules: only the AAC decoder module, 3.0 to 3.2, with a version string that matches the number.
@@ -258,6 +279,12 @@ void test_aac_system_library(const std::filesystem::path& dir) {
     check_aac_result(decode_audio_to_pcm16k(m4a, "a.m4a"), reference.value);
     check_aac_result(decode_audio_to_pcm16k(adts, "a.aac"), reference.value);
     return;
+#endif
+#if defined(__linux__)
+    if (tona::test::kAddressSanitized) {
+        test_aac_in_process(m4a, adts, reference.value);
+        return;
+    }
 #endif
     if (!aac_system_available()) {
         std::fprintf(stderr, "note: no system AAC library, decoding checks skipped\n");
@@ -333,7 +360,9 @@ void mutate_and_decode(const std::string& original, int kind, uint32_t seed) {
         for (int f = 0; f < flips; f++) m[next_rand(state) % m.size()] = static_cast<char>(next_rand(state));
         if (round % 4 == 0) m.resize(next_rand(state) % m.size());
         // Small cap: a mutated file must fail or finish fast, and never allocate beyond it.
-        const auto r = kind == 3   ? decode_aac_adts(m, 1 << 16, AacLoadOptions{{}, true, false, {}})
+        const AacLoadOptions in_process{{}, true, false, {}};
+        const auto r = kind == 4   ? decode_aac_mp4(m, 1 << 16, in_process)
+                       : kind == 3 ? decode_aac_adts(m, 1 << 16, in_process)
                        : kind == 2 ? decode_webm_pcm16k(m, 1 << 16)
                        : kind == 1 ? decode_aiff_caf_pcm16k(m, 1 << 16)
                                    : decode_mp4_pcm16k(m, 1 << 16);
@@ -354,6 +383,9 @@ void test_mutation_and_truncation(const std::filesystem::path& dir) {
     mutate_and_decode(read_file(dir, "sine_opus_live.webm"), 2, 7);
     mutate_and_decode(read_file(dir, "sine_440hz.m4a"), 0, 8);
     mutate_and_decode(read_file(dir, "sine_aac.aac"), 3, 9);
+    // AAC in M4A through the library in this process (the helper cannot start under a sanitizer); a missing library
+    // makes every decode a plain error.
+    mutate_and_decode(read_file(dir, "sine_440hz.m4a"), 4, 10);
     const std::string m4a = read_file(dir, "sine_alac_stereo16.m4a");
     for (size_t n = 0; n < m4a.size(); n += 97) EXPECT(decode_mp4_pcm16k(m4a.substr(0, n), 1 << 16).ok() || true);
     for (size_t n = 0; n + 1 < m4a.size() / 2; n += 211) EXPECT(!decode_mp4_pcm16k(m4a.substr(0, n), 1 << 16).ok());

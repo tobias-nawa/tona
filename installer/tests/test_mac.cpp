@@ -172,13 +172,13 @@ void test_auto_context() {
         }
     }
     // on a 64 GB Mac the small models get past the floor, on 16 GB nothing does
-    const in::Hardware big = mac(64), small = mac(16);
+    const in::Hardware big = mac(64), tiny = mac(16);
     in::Settings s = in::find_module(big)->recommend(big);
     s.model = "ornith-1.5-35b-a3b";
     EXPECT(in::find_module(big)->auto_context(s) > in::kContextFloor);
-    in::Settings t = in::find_module(small)->recommend(small);
+    in::Settings t = in::find_module(tiny)->recommend(tiny);
     t.model = "ornith-1.5-35b-a3b";
-    EXPECT(in::find_module(small)->auto_context(t) == in::kContextFloor);
+    EXPECT(in::find_module(tiny)->auto_context(t) == in::kContextFloor);
     // resolve_context applies it: "auto" set on the Mac is kept and the context follows the plan
     in::Settings r = s;
     r.ctx_auto = true;

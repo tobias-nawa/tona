@@ -10,6 +10,8 @@
 #include "backends/hip/models/ministral3/backend.h"
 #include "backends/hip/models/ministral3/forward.h"
 #include "backends/hip/platform/hip_device.h"
+#include "backends/hip/platform/runtime_probe.h"
+#include "backends/hip/platform/vram_sysfs.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
 #include "core/memory/memory_refusal.h"
@@ -21,13 +23,14 @@ namespace tona::gpu::ministral3 {
 namespace {
 
 int64_t fit_context(const Mistral3Model& m, int64_t wanted) {
-    size_t free_b = 0, total = 0;
-    HIPCHECK(hipMemGetInfo(&free_b, &total));
-    int64_t free_vram = (int64_t)free_b;
+    load_runtime_and_report();                 // the code objects take VRAM at the first launch: plan after it
+    const VramSysfs card = vram_info_sysfs();  // all programs counted
+    const int64_t free_b = card.free, total = card.total;
+    int64_t free_vram = free_b;
     if (const double cap_gb = backend::vram_limit_gb(); cap_gb > 0.0)
         free_vram = std::min(free_vram, (int64_t)(cap_gb * 1e9));
-    const auto rcfg = backend::VramReserveConfig::from_env(backend::priority(), (int64_t)total);
-    const int64_t reserve = backend::startup_vram_reserve_bytes(rcfg, (int64_t)free_b, 0);
+    const auto rcfg = backend::VramReserveConfig::from_env(backend::priority(), total);
+    const int64_t reserve = backend::startup_vram_reserve_bytes(rcfg, free_b, 0);
     const int64_t scratch = (int64_t)Forward::scratch_bytes(m.hp(), 512, true);
     const int64_t fixed = (int64_t)Forward::weight_bytes(m) + scratch + reserve;
     const int64_t avail = free_vram - fixed;
@@ -165,7 +168,7 @@ public:
     size_t stash_bytes() const override { return has_saved_ ? snap_tokens_.size() * fw_->kv_row_bytes() : 0; }
     void unstash(const backend::HostSnap& s) override {
         if (!snap_fits(s)) throw std::runtime_error("HIP mistral3: incompatible snapshot");
-        fw_->import_kv(s.kv.data(), s.pos);
+        fw_->import_kv(s.kv_data(), s.pos);
         tokens_ = snap_tokens_ = s.tokens;
         fw_->set_pos(s.pos);
         has_saved_ = true;
@@ -173,7 +176,7 @@ public:
     }
     bool snap_fits(const backend::HostSnap& s) const override {
         return s.pos >= 0 && s.pos <= max_ctx_ && s.tokens.size() == (size_t)s.pos && s.state.empty() &&
-               s.kv.size() == (size_t)s.pos * fw_->kv_row_bytes();
+               s.kv_size() == (size_t)s.pos * fw_->kv_row_bytes();
     }
     size_t kv_row_bytes() const override { return fw_->kv_row_bytes(); }
 

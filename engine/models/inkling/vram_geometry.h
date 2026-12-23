@@ -119,13 +119,23 @@ inline int64_t unified_pool_bytes(int64_t working_set, int64_t ram_total, int64_
 // refuses with core/memory/memory_refusal.h
 inline bool unified_pool_short(int64_t needed, int64_t pool) { return needed > pool; }
 
-// DSpark drafter on the device: weights, its caches for `max_ctx` positions and the sliding window, and scratch
-// (backends/hip/runtime/inkling/dspark.hip DSpark::estimate_bytes)
+// DSpark drafter on the device, split like the main model's cache: a fixed part (weights, the rings of the
+// sliding-window layers, scratch) and the bytes of its one global layer per context position (K and V in F16). The
+// planner charges the per-position part with the context it plans, not with the context that was asked for
+// (backends/hip/runtime/inkling/dspark.hip DSpark::fixed_bytes and kv_bytes_per_position)
 inline constexpr int64_t kDsparkScratchEstimate = 32ll << 20;  // HIP scratch; Metal sums its shapes instead
+
+inline int64_t dspark_fixed_bytes(int64_t weight_bytes, int64_t n_head_kv, int64_t key_length, int64_t window,
+                                  int64_t max_block) {
+    return weight_bytes + 2 * (window + max_block) * n_head_kv * key_length * 4 + kDsparkScratchEstimate;
+}
+
+inline int64_t dspark_bytes_per_position(int64_t n_head_kv, int64_t key_length) { return n_head_kv * key_length * 4; }
+
 inline int64_t dspark_estimate_bytes(int64_t weight_bytes, int64_t n_head_kv, int64_t key_length, int64_t window,
                                      int64_t max_block, int64_t max_ctx) {
-    const int64_t kv = n_head_kv * key_length;
-    return weight_bytes + (2 * (window + max_block) + max_ctx) * kv * 4 + kDsparkScratchEstimate;
+    return dspark_fixed_bytes(weight_bytes, n_head_kv, key_length, window, max_block) +
+           max_ctx * dspark_bytes_per_position(n_head_kv, key_length);
 }
 
 }  // namespace tona::inkling

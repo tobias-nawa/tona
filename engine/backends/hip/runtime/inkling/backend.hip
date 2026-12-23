@@ -8,7 +8,10 @@
 
 #include "backends/hip/kernels/forward_util.h"
 #include "backends/hip/platform/hip_device.h"
+#include "backends/hip/platform/runtime_probe.h"
+#include "backends/hip/platform/vram_sysfs.h"
 #include "backends/hip/runtime/inkling/backend.h"
+#include "backends/hip/runtime/inkling/device_arena.h"
 #include "backends/hip/runtime/inkling/dspark.h"
 #include "base/env.h"
 #include "core/memory/budget.h"
@@ -26,15 +29,17 @@ struct InitPlan {
     tona::inkling::VramPlan vram;
     int chunk = Forward::kChunk;
     bool fp8_core = false;
+    int64_t reserve = 0;  // bytes of the card that stay free
 };
 
+// slack: what the buffers may round up to beyond their size (one arena block); the reserve is already out of spare
 void choose_prefill_extras(const Inkling2LoopModel& m, const Gguf* drafter, int64_t fixed_1024, int64_t spare,
-                           InitPlan& out) {
+                           int64_t slack, InitPlan& out) {
     const int64_t env_chunk = env::integer("TONA_INKLING_CHUNK", 0);
     const int want_chunk = env_chunk > 0 ? (int)std::clamp<int64_t>(env_chunk, 256, 2048) : 2048;
     const int64_t extra_chunk = Forward::fixed_bytes(m, want_chunk) - fixed_1024 +
                                 (drafter ? (int64_t)(want_chunk - Forward::kChunk) * (int64_t)m.hp().d * 32 : 0);
-    if (want_chunk > Forward::kChunk && spare >= extra_chunk + (128ll << 20)) {
+    if (want_chunk > Forward::kChunk && spare >= extra_chunk + slack) {
         out.chunk = want_chunk;
         spare -= extra_chunk;
     } else if (env_chunk > 0 && env_chunk <= Forward::kChunk) {
@@ -43,34 +48,56 @@ void choose_prefill_extras(const Inkling2LoopModel& m, const Gguf* drafter, int6
     hipDeviceProp_t prop{};
     const bool has_fp8 = hipGetDeviceProperties(&prop, 0) == hipSuccess && prop.major >= 12;
     const int64_t fp8_bytes = Forward::fp8_core_bytes(m);
-    if (has_fp8 && env::integer("TONA_INKLING_PF_FP8", 1) != 0 && spare >= fp8_bytes + (128ll << 20))
-        out.fp8_core = true;
+    if (has_fp8 && env::integer("TONA_INKLING_PF_FP8", 1) != 0 && spare >= fp8_bytes + slack) out.fp8_core = true;
 }
 
 InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* drafter) {
-    size_t free_b = 0, total = 0;
-    HIPCHECK(hipMemGetInfo(&free_b, &total));
-    int64_t free_vram = (int64_t)free_b;
+    // the card as the system sees it: hipMemGetInfo does not count what the desktop and other programs hold
+    load_runtime_and_report();
+    const VramSysfs card = vram_info_sysfs();
+    const int64_t free_b = card.free, total = card.total;
+    int64_t free_vram = free_b;
     const double cap_gb = backend::vram_limit_gb();
     if (cap_gb > 0.0) free_vram = std::min(free_vram, (int64_t)(cap_gb * 1e9));
-    const auto rcfg = backend::VramReserveConfig::from_env(backend::priority(), (int64_t)total);
-    const int64_t reserve = backend::startup_vram_reserve_bytes(rcfg, (int64_t)free_b, 0);
+    const auto rcfg = backend::VramReserveConfig::from_env(backend::priority(), total);
+    const int64_t reserve = backend::startup_vram_reserve_bytes(rcfg, free_b, 0);
     const int64_t total_w = (int64_t)Forward::weight_bytes(m);
     const int64_t exp_w = (int64_t)Forward::expert_weight_bytes(m);
-    const int64_t drf = drafter ? (int64_t)DSpark::estimate_bytes(*drafter, wanted) : 0;
+    // the drafter's weights and work buffers, plus the target features it keeps for one prompt chunk
+    const int64_t drf = drafter ? (int64_t)DSpark::fixed_bytes(*drafter) +
+                                      (int64_t)(DSpark::kTargets * (size_t)Forward::kChunk + 1) * (int64_t)m.hp().d * 4
+                                : 0;
     double host_ram = backend::free_ram_bytes();
     if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
     const int64_t free_host = tona::inkling::free_host_bytes_after_headroom(host_ram);
     const int64_t fixed_1024 = Forward::fixed_bytes(m, Forward::kChunk);
-    const int64_t kv_per_pos = Forward::bytes_per_position(m);
+    // The drafter's cache of its global layer grows with the context like the main cache: it is charged per planned
+    // position (a card that plans less than was asked for does not pay for the positions it does not allocate)
+    const int64_t kv_per_pos = Forward::bytes_per_position(m) + (drafter ? DSpark::kv_bytes_per_position(*drafter) : 0);
     InitPlan out{};
-    out.vram =
-        tona::inkling::plan_vram({free_vram, reserve, total_w - exp_w, exp_w, fixed_1024, drf, kv_per_pos, wanted,
-                                  (int)m.hp().n_expert, free_host, (int)m.hp().n_layer, (int)m.hp().loop_start,
-                                  (int)m.hp().loop_end, Forward::layer_expert_weight_bytes(m)});
+    tona::inkling::VramBudget budget{free_vram,
+                                     reserve,
+                                     total_w - exp_w,
+                                     exp_w,
+                                     fixed_1024,
+                                     drf,
+                                     kv_per_pos,
+                                     wanted,
+                                     (int)m.hp().n_expert,
+                                     free_host,
+                                     (int)m.hp().n_layer,
+                                     (int)m.hp().loop_start,
+                                     (int)m.hp().loop_end,
+                                     Forward::layer_expert_weight_bytes(m)};
+    // the share of the VRAM that the cache may take is counted on the main cache row (the drafter row follows it)
+    budget.cap_bytes_per_pos = Forward::bytes_per_position(m);
+    // "auto" (set by the setup) takes the context of the loss-share formula; a number the user set always wins
+    budget.auto_ctx = env::integer("TONA_CTX_AUTO", 0) != 0;
+    out.vram = tona::inkling::plan_vram(budget);
+    out.reserve = reserve;
     if (!out.vram.offload()) {
         const int64_t spare = (free_vram - reserve) - (total_w + fixed_1024 + drf + out.vram.max_ctx * kv_per_pos);
-        choose_prefill_extras(m, drafter, fixed_1024, spare, out);
+        choose_prefill_extras(m, drafter, fixed_1024, spare, (int64_t)DeviceArena::block_bytes_for((size_t)total), out);
     }
     return out;
 }
@@ -79,8 +106,15 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
 
 Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter) : m_(m), max_ctx_(0) {
     const InitPlan plan = make_init_plan(m, max_ctx, drafter);
-    max_ctx_ = plan.vram.max_ctx;
-    fwd_ = std::make_unique<Forward>(m, max_ctx_, drafter, plan.vram.vram_experts, plan.chunk, plan.fp8_core);
+    fwd_ = std::make_unique<Forward>(m, Forward::CtxLimit{plan.vram.max_ctx, plan.reserve}, drafter,
+                                     plan.vram.vram_experts, plan.chunk, plan.fp8_core);
+    max_ctx_ = fwd_->max_ctx();
+    // planned weights, buffers and cache against what the allocations took: the gap is what the plan does not count
+    const int64_t planned_total = (int64_t)Forward::weight_bytes(m) - (int64_t)Forward::expert_weight_bytes(m) +
+                                  (int64_t)plan.vram.vram_expert_bytes + Forward::fixed_bytes(m, plan.chunk) +
+                                  max_ctx_ * Forward::bytes_per_position(m);
+    std::fprintf(stderr, "VRAM: planned %.0f MiB for weights, buffers and the main cache; the engine holds %.0f MiB\n",
+                 (double)planned_total / 1048576.0, (double)fwd_->vram_bytes() / 1048576.0);
     logits_.resize((size_t)backend::BMAX * m.hp().vocab_real);
     kv_row_ = fwd_->kv_row_bytes();
 }
@@ -244,7 +278,7 @@ void Backend::unstash(const backend::HostSnap& s) {
     if (!snap_fits(s)) throw std::runtime_error("Inkling backend: incompatible snapshot");
     saved_state_ = s.state;
     fwd_->import_state(saved_state_.data());
-    fwd_->import_kv(s.kv.data(), s.pos);
+    fwd_->import_kv(s.kv_data(), s.pos);
     tokens_ = snap_tokens_ = s.tokens;
     fwd_->set_pos(s.pos);
     has_saved_ = true;
@@ -257,7 +291,7 @@ void Backend::unstash(const backend::HostSnap& s) {
 
 bool Backend::snap_fits(const backend::HostSnap& s) const {
     return s.pos >= 0 && s.pos <= max_ctx_ && s.tokens.size() == (size_t)s.pos &&
-           s.state.size() == fwd_->state_bytes() && s.kv.size() == (size_t)s.pos * kv_row_;
+           s.state.size() == fwd_->state_bytes() && s.kv_size() == (size_t)s.pos * kv_row_;
 }
 
 size_t Backend::state_bytes() const { return fwd_->state_bytes(); }
