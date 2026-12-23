@@ -372,19 +372,6 @@ void IkForward::Impl::head(int nl) {
     prof.mark(kPartHead);
 }
 
-void IkForward::Impl::forward_body() {
-    rms(sc("cur", nt * h.d), m.tok_embd_norm(), nt);
-    n_blocks = n_bank = prelude_blocks = 0;
-    for (size_t vi = 0; vi < sched.size(); ++vi) {
-        run_visit(sched[vi]);
-        if (wddm_flush_stride > 0 && !capturing && wide_pass && nt >= 512 &&
-            ((vi + 1) % static_cast<size_t>(wddm_flush_stride) == 0) && (vi + 1 < sched.size()))
-            cuda_check(cudaStreamSynchronize(st), "ik wddm flush");
-    }
-    capture_final_tap();
-    head(n_logits);
-}
-
 // The whole token as one graph: the launches are the same every token, only the data differs
 void IkForward::Impl::capture_graph(CudaGraphExec& exec) {
     IkCapGuard guard{st, prof, capturing};

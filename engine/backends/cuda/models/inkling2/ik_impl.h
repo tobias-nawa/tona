@@ -19,6 +19,7 @@
 #include "backends/cuda/kernels/ik_rowgemm.h"
 #include "backends/cuda/kernels/matvec.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"
+#include "backends/cuda/models/inkling2/ik_host_ring.h"
 #include "backends/cuda/models/inkling2/ik_prof.h"
 #include "core/backend.h"
 #include "models/ref/ref_ops.h"
@@ -149,6 +150,16 @@ struct IkForward::Impl {
     std::vector<DevBuf*> state_bufs();  // histories of every slot, then the rings of the local ones, in slot order
     std::vector<DevBuf*> hist_bufs();
     std::vector<IkSlot*> global_slots();
+    // The experts that stay in host memory, through a device ring in the wide passes (ik_host_ring.cu)
+    size_t host_expert_bytes(uint32_t layer) const;
+    void ring_begin_pass();
+    void ring_queue_copy(size_t vi);
+    void ring_queue_from(size_t vi);
+    void ring_before_visit(size_t vi);
+    void ring_after_experts();
+    void ring_end_pass();
+    const uint8_t* const* expert_table(uint32_t layer, const TensorInfo& t, bool down);
+    IkHostRing ring;
     void forward_body();  // the visits and the head up to the logits on the device
     void capture_graph(CudaGraphExec& exec);
     CudaGraphExec* graph_for(int n, int n_log);
@@ -208,7 +219,8 @@ struct IkForward::Impl {
     uint64_t sealed_allocs = 0;  // dev_alloc_count() at the seal
     bool kv_int8 = false;        // the caches of the global visits are quantized rows (models/inkling/kv_format.h)
     tona::kv8::StateFormat kv_fmt = tona::kv8::StateFormat::F16;  // which rows: int8, int4 (K4V4)
-    bool wide_pass = false;  // the pass in flight has more than 8 tokens: GEMMs on F16 activations
+    uint32_t host_layer = 0;  // the layer whose experts launch_experts reads (the host-read count of TONA_IK_HOSTREAD)
+    bool wide_pass = false;   // the pass in flight has more than 8 tokens: GEMMs on F16 activations
     DevBuf pos_dev, saved, hist_mark;
     PinnedBuf host_rows, host_taus, host_pos, host_logits;
     DevBuf row_part_buf;  // 4 regions of kIkRowPartFloats floats (ik_forward.cu)
