@@ -423,7 +423,9 @@ void launch_add_rmsnorm_fp8(const AddRmsNormFp8Args& a, hipStream_t st) {
 }
 
 void launch_rope_kv(const RopeKvArgs& a, hipStream_t st) {
-    if ((a.nt > 1 || a.pos_dev != nullptr) && a.hd % 2 == 0 && a.n_rot <= 256) {
+    // One kernel for every pass shape: the per-head kernel below rounds the F16 cache rows in another order than the
+    // shared one, which a pass of one token (graph, device position) takes, so the rows of a wider pass differed
+    if (a.hd % 2 == 0 && a.n_rot <= 256) {
         k_m3_rope_kv_shared<<<a.nt, 256, 0, st>>>(a);
         return;
     }

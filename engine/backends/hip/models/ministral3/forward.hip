@@ -267,7 +267,9 @@ void Forward::proj_prefill(const WeightView& w, float* y, int nt, bool allow_fp8
 
 void Forward::record_decode_step(int64_t cur_pos, const int64_t* pos_dev, bool with_logits) {
     const int d = (int)h_.d, ff = (int)h_.d_ff, nh = (int)h_.n_head, nkv = (int)h_.n_head_kv, hd = (int)h_.head_dim;
-    const int splits = pos_dev ? attn_splits_ : ((cur_pos + 1 >= 64) ? attn_splits_ : 1);
+    // The split count must not depend on the pass width or the position: the key chunks and their merge order fix
+    // the rounding of the softmax sums (docs/backends/README.md#bit-identity).
+    const int splits = attn_splits_;
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         const LayerWeights& L = layers_[l];
         const bool qkv_q8 = matvec_q8_direct_supported(L.q.type) && matvec_q8_direct_supported(L.k.type) &&
