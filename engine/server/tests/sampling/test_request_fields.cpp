@@ -53,10 +53,11 @@ void check(const fs::path& file, const std::set<std::string>& known, const char*
 // (user, metadata, prompt_cache_key) lives under context/ and must keep at least one read, so that a move out of that
 // directory fails here instead of leaving the scan blind.
 void check_every_other_file(const fs::path& src, const std::set<std::string>& both) {
-    // The bodies of other endpoints (embeddings, the memory API, the status and Tona v1 routes) have their own fields
+    // The bodies of other endpoints (embeddings, the memory API, the status, forget and Tona v1 routes) have their own
+    // fields
     static const std::set<std::string> kOtherEndpoints = {"embeddings.cpp", "memory_routes.cpp", "routes_status.cpp",
                                                           "routes_v1.cpp",  "api_openai.cpp",    "api_anthropic.cpp",
-                                                          "api.cpp"};
+                                                          "api.cpp",        "forget.cpp"};
     bool scope_reads = false;
     for (const fs::directory_entry& e : fs::recursive_directory_iterator(src)) {
         const fs::path& f = e.path();

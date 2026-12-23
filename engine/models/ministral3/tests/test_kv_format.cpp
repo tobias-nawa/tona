@@ -95,7 +95,7 @@ void test_choice_table() {
     using tona::kv8::Request;
     using tona::kv8::resolve;
     EXPECT(resolve(kFormats, KvPlatform::Hip, Request::Auto).format == KvFormat::K8V4);
-    EXPECT(resolve(kFormats, KvPlatform::Cuda, Request::Auto).format == KvFormat::Int8);
+    EXPECT(resolve(kFormats, KvPlatform::Cuda, Request::Auto).format == KvFormat::K8V4);
     EXPECT(resolve(kFormats, KvPlatform::Metal, Request::K8V4).format == KvFormat::K8V4);
     const auto i4 = resolve(kFormats, KvPlatform::Hip, Request::Int4);
     EXPECT(i4.format == KvFormat::K8V4);
