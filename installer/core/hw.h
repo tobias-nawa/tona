@@ -23,6 +23,8 @@ struct Gpu {
     bool integrated = false;
     int pcie_gen = 0, pcie_width = 0;  // the highest link generation and width the card and slot allow, 0: unknown
     bool headless = false;             // NVIDIA on Linux: no screen is attached (the engine keeps a smaller reserve)
+    bool vram_estimated = false;  // Apple: vram_total is 78% of the RAM because neither a wired limit nor the Metal
+                                  // device gave the working set
 };
 
 struct Hardware {
