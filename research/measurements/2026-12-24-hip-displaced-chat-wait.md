@@ -40,6 +40,19 @@ the displacing chat waits for its file in both.
   first token was this write. An earlier version of this file called it a server checkpoint that covered A and said no
   write happens; the time stamps of the second probe show the file begins after C is sent, so that was wrong.
 
+## Why the server wrote no file for the 2,643 open tokens
+
+- Checkpoints are written inside a prefill (`write_checkpoints`): at a fork with another conversation, at the start of
+  the last message, at a hint, or as a tail. None is written at the end of a turn.
+- The second turn computed 2,644 tokens, all inside the last message, and no other conversation shares its start. The
+  last-message checkpoint needs `last_msg_min` computed tokens before that message, here none, so none was written.
+- The thresholds were not at their floor of 256 either: no stash was ever measured (the RAM stash is always refused),
+  so the stash time keeps its prior of 0.12 s and `tail_min` follows 6 x prefill rate x 0.12 s. The comment in
+  `checkpoint_policy.h` now says so, and `test_continuation_gets_no_checkpoint` pins the rule.
+
+Decision: no file after every turn, because it would write 0.84 GB to the SSD per turn to save 0.6 s of a request that
+waits for the displacement of a chat with about 2,600 open tokens, a case that occurs only when the RAM stash refuses.
+
 ## Setup
 
 RX 9060 XT 16 GB (`gfx1200`), Ryzen 9 9950X, 60 GiB RAM; Ornith 1.5 Q4_K_M, no drafter, `TONA_SEQS=2`, `--ctx 73728`,
