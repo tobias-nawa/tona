@@ -270,6 +270,28 @@ void test_one_ledger_budget() {
     }
 }
 
+// Edges of the byte cap: a budget of 0, and pinned items that alone exceed the budget. Both end (no loop), keep every
+// pinned item and drop nothing else than the unpinned ones.
+void test_byte_cap_edges() {
+    const TokenCounter count = [](const std::string& t) { return (t.size() + 3) / 4; };
+    Ledger l;
+    l.add_or_update(
+        {LedgerKind::Rule, "", "Never edit vendor/ because it is copied upstream and reviewed", {}, "", 1, true});
+    l.add_or_update({LedgerKind::Rule, "", "Always run the parser tests before finishing any change", {}, "", 2, true});
+    l.add_or_update({LedgerKind::OpenTask, "", "Check the retry limit of the invoice export again", {}, "", 3, false});
+    for (const size_t budget : {size_t{0}, size_t{5}}) {
+        const size_t cap = l.byte_cap_for(budget, count);
+        CHECK(cap > 0);
+        Ledger copy = l;
+        copy.enforce_budget(cap);
+        const std::string out = copy.render(cap);
+        CHECK(out.contains("vendor/") && out.contains("parser tests"));  // pinned stay, over any budget
+        CHECK(!out.contains("retry limit"));
+    }
+    Ledger empty;
+    CHECK(empty.byte_cap_for(0, count) == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -278,6 +300,7 @@ int main() {
         test_density_of_the_text();
         test_ledger_cap_in_tokens();
         test_one_ledger_budget();
+        test_byte_cap_edges();
         std::puts("test_lookback_ladder: all checks passed");
         return 0;
     } catch (const std::exception& e) {
