@@ -68,6 +68,9 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   becomes smaller. At a requested 262,144 positions decode is 6.6% faster (`research/measurements/2026-12-23-expert-order.md`).
   The card can hold 262,144 positions when asked, and 165,000 with an 8 bit cache
   (`research/measurements/2026-12-23-hip-vram-accounting.md`).
+- On NVIDIA cards that cannot hold all experts the same order makes Inkling 2 Mini answer 31% faster: decode goes from
+  25.3 to 33.1 tok/s with 4 GiB of a 16 GB card in use (8 prompts, two starts per arm,
+  `research/measurements/2026-12-23-expert-order.md`).
 - Lookback notes: a later question gets the ledger items that fit it as a note before its message, and the note keeps
   its bytes until the next batch, so the prefix cache keeps hitting. The ledger shares one budget between the head, the
   guard block and the notes. In a card test with 200 synthetic decisions (Inkling 2 Mini on an RTX 5060 Ti, 32K window,
