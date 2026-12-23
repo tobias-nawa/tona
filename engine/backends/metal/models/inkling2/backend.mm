@@ -14,6 +14,7 @@
 #include "backends/metal/switches.h"
 #include "base/env.h"
 #include "core/host_logits.h"
+#include "core/memory/kv_pool.h"
 #include "models/inkling/inkling2_loop.h"
 #include "models/inkling/kv_format.h"
 
@@ -73,8 +74,9 @@ public:
         dev_.keepalive_reads(w_.buffers());
         info_.name = device_name(dev_.dev());
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated() + run_.dspark_bytes();
-        info_.kv_bytes =
-            (uint64_t)run_.seqs() * (2 * run_.layout().ring_bytes + (uint64_t)max_ctx_ * run_.layout().kv_row());
+        kv_pool_.init(run_.seqs(), backend::priority());
+        sync_kv_pool();
+        info_.kv_bytes = (uint64_t)run_.seqs() * 2 * run_.layout().ring_bytes + kv_pool_.vram_kv_bytes();
         info_.kv_format = tona::kv8::state_name(inkling::kv_format_for(m.hp()));
     }
 
@@ -90,6 +92,7 @@ public:
         const float* lg = run_.forward(slots, n, k, tok);
         stats_.launches += k;
         stats_.nan_rows = run_.router_nans();
+        sync_kv_pool();
         return lg;
     }
 
@@ -97,7 +100,10 @@ public:
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (nll) backend::check_prompt_ids(tokens, n, vocab_, false, "Metal inkling2 prefill");
-        if (run_.chunk() > 0) return run_.prefill(tokens, n, nll);
+        if (run_.chunk() > 0) {
+            run_.prefill(tokens, n, nll);
+            return sync_kv_pool();
+        }
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         const int slot = run_.slot();
         for (int i = 0; i < n; i += ink::BMAX) {
@@ -114,11 +120,15 @@ public:
     void reset() override {
         run_.reset();
         draft_toks_.clear(), draft_probs_.clear();
+        sync_kv_pool();
     }
-    void recover() override {
-        run_.reset();
-        draft_toks_.clear(), draft_probs_.clear();
+    void recover() override { reset(); }
+    bool kv_reserve(int64_t positions) override {
+        const bool ok = run_.kv_reserve(positions);
+        sync_kv_pool();
+        return ok;
     }
+    backend::KvPoolStats kv_pool_stats() const override { return kv_pool_.snapshot(); }
     int64_t pos() const override { return run_.cur().pos; }
     int64_t max_ctx() const override { return max_ctx_; }
     const std::vector<int32_t>& tokens() const override { return run_.cur().tokens; }
@@ -142,6 +152,7 @@ public:
     void unstash(const backend::HostSnap& s) override {
         run_.unstash(s);
         draft_toks_.clear(), draft_probs_.clear();
+        sync_kv_pool();
     }
     bool snap_fits(const backend::HostSnap& s) const override { return run_.snap_fits(s); }
     size_t state_bytes() const override { return run_.state_bytes(); }
@@ -177,6 +188,10 @@ public:
     int32_t mtp_token(size_t) const override { return -1; }
 
 private:
+    void sync_kv_pool() {
+        for (int s = 0; s < run_.seqs(); s++) kv_pool_.set_slot_state(s, true, run_.kv_bytes(s), 0);
+    }
+
     Device dev_;
     Weights w_;
     ink::Runner run_;
@@ -184,6 +199,7 @@ private:
     uint32_t vocab_;
     backend::Info info_;
     backend::Stats stats_;
+    backend::KvPool kv_pool_;
     int32_t draft_anchor_ = 0;
     std::vector<int32_t> draft_toks_;
     std::vector<float> draft_probs_;
