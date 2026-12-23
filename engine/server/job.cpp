@@ -3,6 +3,8 @@
 #include "server/job.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <format>
 
 #include "base/utf8_sanitize.h"
 
@@ -71,14 +73,38 @@ std::string extract_agent_header(const httplib::Request& req) {
     return first_header(req, "x-tona-agent", "x-claude-code-agent-id");
 }
 
+std::string log_label(std::string_view text) {
+    constexpr size_t kMaxLabelBytes = 128;  // a directory name or an id; the log row must stay one short line
+    std::string out;
+    for (const char c : sanitize_utf8(text)) {
+        const auto u = static_cast<unsigned char>(c);
+        if (u == '[' || u == ']')
+            out += '_';
+        else if (u >= 0x20 && u != 0x7f)
+            out += c;
+    }
+    size_t n = std::min(out.size(), kMaxLabelBytes);
+    while (n > 0 && n < out.size() && (static_cast<unsigned char>(out[n]) & 0xC0) == 0x80)
+        n--;  // not inside a character
+    out.resize(n);
+    return out;
+}
+
+std::string refused_row(const Job& j, size_t prompt_tokens, int64_t max_ctx) {
+    std::string who = j.project;
+    if (j.role != "main") who += (who.empty() ? "" : ", ") + j.role;
+    return std::format("Request{}: refused, {} prompt tokens, {} maximum", who.empty() ? "" : " [" + who + "]",
+                       prompt_tokens, max_ctx);
+}
+
 void tag_origin(Job& j, const httplib::Request& req, const json& body) {
-    j.session = sanitize_utf8(extract_session_header(req));
-    j.agent = sanitize_utf8(extract_agent_header(req));
+    j.session = log_label(extract_session_header(req));
+    j.agent = log_label(extract_agent_header(req));
     const std::string cls = first_header(req, "x-tona-role", "x-claude-code-request-class");
     j.role = cls == "main" || cls == "auxiliary" || cls == "subagent" ? cls : !j.agent.empty() ? "subagent" : "main";
-    j.project = sanitize_utf8(req.get_header_value("x-tona-project"));
+    j.project = log_label(req.get_header_value("x-tona-project"));
     if (!j.project.empty()) return;
-    j.project = project_from_system(system_text(body));
+    j.project = log_label(project_from_system(system_text(body)));
 }
 
 }  // namespace tona::server

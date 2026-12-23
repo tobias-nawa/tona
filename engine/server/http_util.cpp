@@ -97,6 +97,10 @@ std::string hms() {
     return b;
 }
 
+void log_refused(const Job& j, size_t prompt_tokens, int64_t max_ctx) {
+    fprintf(stderr, "%s %s\n", hms().c_str(), refused_row(j, prompt_tokens, max_ctx).c_str());
+}
+
 void dump_request(const httplib::Request& req) {
     const char* dd = tona::env::text("TONA_DUMP_DIR");
     if (!dd || !*dd) return;
