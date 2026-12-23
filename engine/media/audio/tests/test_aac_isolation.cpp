@@ -67,8 +67,9 @@ bool readable_range(const std::string& line, unsigned long& lo, unsigned long& h
 }
 
 // Regions above this size are address-space reservations (a sanitizer's shadow memory is terabytes), not data of this
-// program; the secret of the test lives in the heap, which is far smaller.
-constexpr unsigned long kScanRegionMax = 1UL << 32;
+// program; the secret of the test lives in the heap, which is far smaller. 256 MiB: the readable shadow chunks of
+// a sanitizer are larger and cost minutes to read.
+constexpr unsigned long kScanRegionMax = 1UL << 28;
 constexpr unsigned long kScanChunk = 1UL << 20;
 
 // True when the marker is in [lo, hi) of /proc/self/mem, read in chunks that overlap by the marker length.

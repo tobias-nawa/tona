@@ -391,9 +391,17 @@ uint32_t next_rand(uint32_t& state) {
     return state >> 8;
 }
 
+// Under a sanitizer each decode costs 20 times more: a quarter of the rounds, every format and every seed still runs;
+// the normal build keeps all of them
+int mutation_rounds() {
+    if (tona::test::kAddressSanitized) return 100;
+    return 400;
+}
+
 void mutate_and_decode(const std::string& original, int kind, uint32_t seed) {
     uint32_t state = seed;
-    for (int round = 0; round < 400; round++) {
+    const int rounds = mutation_rounds();
+    for (int round = 0; round < rounds; round++) {
         std::string m = original;
         const int flips = 1 + static_cast<int>(next_rand(state) % 6);
         for (int f = 0; f < flips; f++) m[next_rand(state) % m.size()] = static_cast<char>(next_rand(state));
