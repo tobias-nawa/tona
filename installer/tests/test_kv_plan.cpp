@@ -320,10 +320,10 @@ void test_agents_against_context() {
     }
     // The cache is in RAM on CUDA too: the card does not limit the agents, the RAM does (ram_ctx), so a second agent is
     // kept exactly when two agents keep a usable context
-    in::Settings small = settings("cuda", "ornith-1.5-35b-a3b", 8, 64, 2);
-    const int fitted = in::fit_agents("cuda", small, 2);
-    small.seqs = 2, small.ctx = in::plan_kv_context("cuda", small);
-    EXPECT((fitted == 2) == (small.ctx >= in::kAgentContextMin));
+    in::Settings tiny = settings("cuda", "ornith-1.5-35b-a3b", 8, 64, 2);
+    const int fitted = in::fit_agents("cuda", tiny, 2);
+    tiny.seqs = 2, tiny.ctx = in::plan_kv_context("cuda", tiny);
+    EXPECT((fitted == 2) == (tiny.ctx >= in::kAgentContextMin));
     // A model whose cache is in the card names the way to more agents and what it costs
     for (const kv::Model& m : kv::kModels) {
         if (!in_vram("cuda", std::string(m.id)) || in::kv_max_agents("cuda", std::string(m.id)) < 2) continue;

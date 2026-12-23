@@ -96,11 +96,11 @@ void drop_steps(Ladder& l, size_t group) {
         if (l.m[i].role != "assistant" || l.m[i].calls.empty()) continue;
         const size_t before = message_tokens(l.m[i], l.count);
         for (auto& c : l.m[i].calls) {
-            json small = json::object();
+            json tiny = json::object();
             for (const char* k : {"file_path", "path", "filePath", "filename", "file", "notebook_path"}) {
-                if (c.args.is_object() && c.args.contains(k)) small[k] = c.args[k];
+                if (c.args.is_object() && c.args.contains(k)) tiny[k] = c.args[k];
             }
-            c.args = std::move(small);
+            c.args = std::move(tiny);
         }
         l.prompt = l.prompt - std::min(l.prompt, before) + message_tokens(l.m[i], l.count);
         for (size_t k = i + 1; k < last_step && l.m[k].role == "tool"; k++) {

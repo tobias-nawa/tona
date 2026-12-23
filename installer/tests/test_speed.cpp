@@ -199,14 +199,14 @@ void check_depth_monotonic(const in::Module& m, const in::Hardware& h, const std
 }
 
 void test_hip_and_json_small_to_large() {
-    const in::Hardware small = make_hip_pc(0x7590, "gfx1200", 8.5, 16.5);   // 8 GB VRAM, 16 GB RAM
+    const in::Hardware tiny = make_hip_pc(0x7590, "gfx1200", 8.5, 16.5);    // 8 GB VRAM, 16 GB RAM
     const in::Hardware ref = make_hip_pc(0x7590, "gfx1200", 17.1, 66.0);    // RX 9060 XT 16 GB, 64 GB RAM
     const in::Hardware large = make_hip_pc(0x7550, "gfx1201", 17.1, 66.0);  // RX 9070 XT 16 GB, 64 GB RAM
     const in::Module* m = in::find_module(ref);
     EXPECT(m && m->name() == "hip-gfx1200");
     if (!m) return;
 
-    check_depth_monotonic(*m, small, "inkling-2-mini-iq3_s");
+    check_depth_monotonic(*m, tiny, "inkling-2-mini-iq3_s");
     check_depth_monotonic(*m, ref, "ornith-1.5-35b-a3b");
     check_depth_monotonic(*m, ref, "nemotron-bolt-74b-a9b-24gb");
     check_depth_monotonic(*m, large, "ornith-1.5-35b-a3b");
