@@ -207,7 +207,7 @@ void test_measured_16gb_card() {
 // on HIP and Metal (10,240 bytes over 8 visits), int8 on CUDA (18,432) until its own proof is in. On cards of 8 to
 // 32 GiB as the setup configures them (the free memory of the card, the engine keeps its own reserve) the plan the
 // setup writes equals what the engine gives for that request, and the HIP plan never gives less than the int8 row gave.
-// TONA_INKLING_KV=int8 stays possible: the same call with its row (the `row_bytes` argument) gives the int8 context.
+// TONA_KV_FORMAT=int8 stays possible: the same call with its row (the `row_bytes` argument) gives the int8 context.
 // The numbers are the planner's (calculated); the context a card really gets is measured in the measurement file.
 void test_inkling_default_format_per_platform() {
     const kv::Model& m = kv::model_of("inkling-2-mini-iq3_s");
@@ -257,7 +257,7 @@ void test_inkling_on_16_gb() {
     const int shown = in::kv_expected_ctx("hip", s);
     EXPECT(shown == 262144);  // 4 bit rows (the HIP default): the card holds the model's whole native context
     EXPECT(shown >= in::kv_engine_ctx("hip", s, 262144));
-    // TONA_INKLING_KV=int8 on the same card: the context of the int8 row, below the native one
+    // TONA_KV_FORMAT=int8 on the same card: the context of the int8 row, below the native one
     const int64_t int8_ctx = in::kv_engine_ctx("hip", s, 262144, 18432);
     EXPECT(int8_ctx > 65536 && int8_ctx < 262144);
     in::Settings c = settings("cuda", "inkling-2-mini-iq3_s", 16, 64, 1);

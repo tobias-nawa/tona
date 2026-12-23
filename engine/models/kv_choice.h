@@ -10,7 +10,10 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <cstdio>
 #include <initializer_list>
+#include <mutex>
+#include <set>
 #include <stdexcept>
 #include <string>
 
@@ -151,6 +154,22 @@ inline Resolved resolve(const ModelFormats& m, KvPlatform p, Request r) {
 // The same from the environment (TONA_KV_FORMAT, read at every model load)
 inline Resolved resolve_from_env(const ModelFormats& m, KvPlatform p) {
     return resolve(m, p, parse_request(tona::env::text("TONA_KV_FORMAT")));
+}
+
+// The plain line of a notice, once per process: the planners ask for the format many times while a model loads
+inline void say_once(const std::string& notice) {
+    if (notice.empty()) return;
+    static std::mutex mu;
+    static std::set<std::string> said;
+    const std::lock_guard<std::mutex> lock(mu);
+    if (said.insert(notice).second) std::fprintf(stderr, "%s\n", notice.c_str());
+}
+
+// The format a model uses on a platform under TONA_KV_FORMAT, with the notice said once
+inline StateFormat format_from_env(const ModelFormats& m, KvPlatform p) {
+    const Resolved r = resolve_from_env(m, p);
+    say_once(r.notice);
+    return r.format;
 }
 
 }  // namespace tona::kv8

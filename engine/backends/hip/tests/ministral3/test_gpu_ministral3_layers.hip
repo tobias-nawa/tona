@@ -182,7 +182,7 @@ int fp8_path_check(const tona::Mistral3Model& m, const std::vector<int32_t>& seq
 }  // namespace
 
 int main(int argc, char** argv) {
-    tona::test::set_env("TONA_MINISTRAL_KV", "f16");
+    tona::test::set_env("TONA_KV_FORMAT", "f16");
     std::string path = argc > 1 ? argv[1] : "";
     if (path.empty()) {
         path = (std::filesystem::temp_directory_path() / "test_gpu_ministral3_layers.gguf").string();

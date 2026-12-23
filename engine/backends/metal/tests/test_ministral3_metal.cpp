@@ -5,7 +5,7 @@
 // temperature scaling) and verifies against CPU Mistral3Oracle, width bit-identity (1..8 + rollback + save/stash),
 // 2-slot batched forward_multi, and prefill cut-invariance. Run it without an argument for the int8 KV cache (the
 // default; the oracle holds F16 K and V, so its limits are the int8 rounding of this model) and with `f16` for the F16
-// cache (TONA_MINISTRAL_KV=f16, exact limits).
+// cache (TONA_KV_FORMAT=f16, exact limits).
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -278,7 +278,7 @@ void check_multi_and_prefill(tona::backend::Backend& bk, size_t V, const std::ve
 
 int main(int argc, char** argv) {
     const bool f16 = argc > 1 && std::strcmp(argv[1], "f16") == 0;
-    if (f16) setenv("TONA_MINISTRAL_KV", "f16", 1);
+    if (f16) setenv("TONA_KV_FORMAT", "f16", 1);
     // int8 limits are first guesses for the 2-layer mini model (one rounding of K and V per cache read); tighten them
     // to the measured values on the first Mac run
     const Limits lim = f16 ? Limits{5e-3, 1e-4, 1.0} : Limits{0.25, 5e-3, 0.8};

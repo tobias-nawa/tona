@@ -73,10 +73,10 @@ void test_state_tag_and_fingerprint() {
         }
 }
 
-// The default of each platform when TONA_INKLING_KV is unset, and the variable that overrides it on every platform: HIP
+// The default of each platform when TONA_KV_FORMAT is unset, and the variable that overrides it on every platform: HIP
 // and Metal start with 4 bit, CUDA with int8 until its own proof is in (kv_platform.h)
 void test_platform_defaults_and_override() {
-    tona::test::unset_env("TONA_INKLING_KV");
+    tona::test::unset_env("TONA_KV_FORMAT");
     EXPECT(kv_format(KvPlatform::Hip) == KvFormat::Int4);
     EXPECT(kv_format(KvPlatform::Cuda) == KvFormat::Int8);
     EXPECT(kv_format(KvPlatform::Metal) == KvFormat::Int4);
@@ -87,11 +87,11 @@ void test_platform_defaults_and_override() {
         KvFormat want;
     } cases[] = {{"int8", KvFormat::Int8}, {"int4", KvFormat::Int4}, {"f16", KvFormat::F16}};
     for (const auto& c : cases) {
-        tona::test::set_env("TONA_INKLING_KV", c.value);
+        tona::test::set_env("TONA_KV_FORMAT", c.value);
         for (const KvPlatform p : {KvPlatform::Hip, KvPlatform::Cuda, KvPlatform::Metal})
             EXPECT(kv_format(p) == c.want);
     }
-    tona::test::set_env("TONA_INKLING_KV", "int2");
+    tona::test::set_env("TONA_KV_FORMAT", "int2");
     bool refused = false;
     try {
         kv_format(KvPlatform::Hip);
@@ -99,24 +99,24 @@ void test_platform_defaults_and_override() {
         refused = true;
     }
     EXPECT(refused);
-    tona::test::unset_env("TONA_INKLING_KV");
+    tona::test::unset_env("TONA_KV_FORMAT");
 }
 
-// A conversation stored by an rc.8 server or by TONA_INKLING_KV=int8 carries the int8 fingerprint; the default HIP
+// A conversation stored by an rc.8 server or by TONA_KV_FORMAT=int8 carries the int8 fingerprint; the default HIP
 // server (int4) has another one, so the file is refused and the prompt is computed again, and the other way round
 void test_default_hip_refuses_int8_state() {
-    tona::test::unset_env("TONA_INKLING_KV");
+    tona::test::unset_env("TONA_KV_FORMAT");
     const auto h = real_shape();
     tona::Hasher stored, server;
     hash_kv_format(stored, h, KvFormat::Int8);
     hash_kv_format(server, h, kv_format_for(h, KvPlatform::Hip));
     EXPECT(stored.digest() != server.digest());
     EXPECT(kv_state_tag(h, KvFormat::Int8) != kv_state_tag(h, kv_format_for(h, KvPlatform::Hip)));
-    tona::test::set_env("TONA_INKLING_KV", "int8");
+    tona::test::set_env("TONA_KV_FORMAT", "int8");
     tona::Hasher kept;
     hash_kv_format(kept, h, kv_format_for(h, KvPlatform::Hip));
     EXPECT(stored.digest() == kept.digest());  // the user who sets int8 keeps their conversations
-    tona::test::unset_env("TONA_INKLING_KV");
+    tona::test::unset_env("TONA_KV_FORMAT");
 }
 
 // The table behind TONA_KV_FORMAT (models/kv_choice.h): the starts of the platforms, and a format the model does not

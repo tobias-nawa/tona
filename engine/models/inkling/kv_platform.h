@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// The row format of the global visits of Inkling 2 Mini that each platform starts with when TONA_INKLING_KV is not set.
+// The row format of the global visits of Inkling 2 Mini that each platform starts with when TONA_KV_FORMAT is not set.
 // One line per platform: a platform changes its line only after its own proof (byte and read tests on its kernels, the
 // quality gate against int8 on the real model, the context run on its smallest card); research/measurements/
 // 2026-12-23-kv4-packed.md. The setup's context table (core/memory/kv_rows.h) reads the same lines.
@@ -32,8 +32,10 @@ constexpr tona::kv8::StateFormat kv_default(KvPlatform p) {
 inline constexpr uint32_t kSupported = tona::kv8::format_bit(tona::kv8::StateFormat::F16) |
                                        tona::kv8::format_bit(tona::kv8::StateFormat::Int8) |
                                        tona::kv8::format_bit(tona::kv8::StateFormat::Int4);
-inline constexpr tona::kv8::ModelFormats kFormats = {"Inkling 2 Mini",
-                                                     {kKvDefaultHip, kKvDefaultCuda, kKvDefaultMetal, kKvDefaultCpu},
-                                                     {kSupported, kSupported, kSupported, kSupported}};
+inline constexpr tona::kv8::ModelFormats kFormats = {
+    "Inkling 2 Mini",
+    {kKvDefaultHip, kKvDefaultCuda, kKvDefaultMetal, kKvDefaultCpu},
+    {kSupported, kSupported, kSupported, kSupported},
+    {nullptr, nullptr, nullptr, "f32"}};  // the CPU reference holds f32
 
 }  // namespace tona::inkling

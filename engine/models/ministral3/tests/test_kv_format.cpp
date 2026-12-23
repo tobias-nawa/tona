@@ -35,7 +35,7 @@ void test_platform_default() {
     EXPECT(kv_default(KvPlatform::Cuda) == KvFormat::K8V4);
     EXPECT(kv_default(KvPlatform::Metal) == KvFormat::Int8);
     EXPECT(kv_default(KvPlatform::Cpu) == KvFormat::Int8);
-    EXPECT(kv_format_for(real_shape(), KvPlatform::Hip) == KvFormat::K8V4 || tona::env::text("TONA_MINISTRAL_KV"));
+    EXPECT(kv_format_for(real_shape(), KvPlatform::Hip) == KvFormat::K8V4 || tona::env::text("TONA_KV_FORMAT"));
 }
 
 void test_head_size_without_groups_keeps_f16() {
@@ -52,7 +52,7 @@ void test_head_size_without_groups_keeps_f16() {
 void test_old_chat_format_is_not_found() {
     const auto h = real_shape();
     const auto digest_with = [&](const char* kv) {
-        tona::test::ScopedEnv e("TONA_MINISTRAL_KV", kv);
+        tona::test::ScopedEnv e("TONA_KV_FORMAT", kv);
         tona::Hasher x;
         hash_kv_format(x, h, kv_format_for(h));
         return x.digest();
