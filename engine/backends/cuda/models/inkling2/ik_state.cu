@@ -291,11 +291,10 @@ const uint8_t* const* IkForward::Impl::exp_ptrs(uint32_t layer, const TensorInfo
     const size_t hb = t.bytes - vb;
     // The experts that stay in VRAM are the most picked ones of this layer; their slot is their rank
     if (expert_order.hot_first.empty()) expert_order = ik_expert_order(m);
-    std::vector<int> slot((size_t)E, -1);
-    if (layer < expert_order.hot_first.size())
-        for (int i = 0; i < vram_n; ++i) slot[(size_t)expert_order.hot_first[layer][(size_t)i]] = i;
-    else
-        for (int e = 0; e < vram_n; ++e) slot[(size_t)e] = e;
+    const std::vector<int> no_order;
+    inkling::ExpertSplit split = inkling::split_experts(
+        layer < expert_order.hot_first.size() ? expert_order.hot_first[layer] : no_order, vram_n, E);
+    const std::vector<int>& slot = split.vram_slot;
     IkOffloadExp ox;
     const auto* src = static_cast<const uint8_t*>(t.data);
     if (vb > 0) {
@@ -321,11 +320,10 @@ const uint8_t* const* IkForward::Impl::exp_ptrs(uint32_t layer, const TensorInfo
             continue;
         }
         std::memcpy(ox.host.as<uint8_t>() + (size_t)host_slot * ebytes, src + (size_t)e * ebytes, ebytes);
-        ox.host_ids.push_back(e);
         htab[(size_t)e] = hbase + (size_t)host_slot * ebytes;
         ++host_slot;
     }
-    ox.htab = htab;
+    ox.split = std::move(split);
     m.gguf().drop(t);
     ox.ptrs.alloc((size_t)E * sizeof(const uint8_t*));
     cuda_check(cudaMemcpy(ox.ptrs.raw(), static_cast<const void*>(htab.data()), (size_t)E * sizeof(const uint8_t*),

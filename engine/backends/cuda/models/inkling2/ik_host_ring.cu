@@ -115,11 +115,14 @@ void IkForward::Impl::ring_plan() {
         const int vn = vram_experts_for(sched[vi].layer);
         if (host_expert_bytes(sched[vi].layer) == 0) continue;
         ring.first_unit[vi] = (int)ring.units.size();
-        for (bool down : {false, true})
+        const MoeWeights& mw = m.layers()[sched[vi].layer].moe;
+        for (bool down : {false, true}) {
+            if (!ring_covers(down ? *mw.down_exps : *mw.gate_exps, down)) continue;  // the matvec reads these directly
             for (int lo = 0; lo < E - vn; lo += (int)ring.part_experts) {  // places in the host block, not expert ids
                 ring.units.push_back({(uint32_t)vi, down, lo, std::min(E - vn, lo + (int)ring.part_experts)});
                 ++tensors;
             }
+        }
     }
     for (DevBuf& s : ring.slot) s.alloc(ring.part_experts * eb);
     // one pointer per expert for every unit and slot it can meet
@@ -182,10 +185,10 @@ const uint8_t* const* IkForward::Impl::ring_table(const TensorInfo& t, const IkR
     auto it = ring.tables.find(key);
     if (it != ring.tables.end()) return ring.table_mem.as<const uint8_t*>() + it->second / sizeof(const uint8_t*);
     const IkOffloadExp& ox = off_exp_.at(&t);
-    const size_t eb = t.bytes / (size_t)h.n_expert;
-    std::vector<const uint8_t*> tab((size_t)h.n_expert, nullptr);
-    for (int r = u.lo; r < u.hi; ++r)
-        tab[(size_t)ox.host_ids[(size_t)r]] = ring.slot[(size_t)slot].as<uint8_t>() + (size_t)(r - u.lo) * eb;
+    const std::vector<int64_t> off = inkling::ring_part_offsets(ox.split, u.lo, u.hi, (int64_t)(t.bytes / h.n_expert));
+    std::vector<const uint8_t*> tab(off.size(), nullptr);
+    for (size_t e = 0; e < off.size(); ++e)
+        if (off[e] >= 0) tab[e] = ring.slot[(size_t)slot].as<uint8_t>() + off[e];
     return ring_store_table(key, tab);
 }
 
@@ -195,8 +198,10 @@ const uint8_t* const* IkForward::Impl::ring_resident_table(const TensorInfo& t, 
     auto it = ring.tables.find(key);
     if (it != ring.tables.end()) return ring.table_mem.as<const uint8_t*>() + it->second / sizeof(const uint8_t*);
     const IkOffloadExp& ox = off_exp_.at(&t);
-    std::vector<const uint8_t*> tab = ox.htab;
-    for (const int e : ox.host_ids) tab[(size_t)e] = nullptr;
+    const std::vector<int64_t> off = inkling::resident_offsets(ox.split, (int64_t)(t.bytes / h.n_expert));
+    std::vector<const uint8_t*> tab(off.size(), nullptr);
+    for (size_t e = 0; e < off.size(); ++e)
+        if (off[e] >= 0) tab[e] = ox.vram.as<uint8_t>() + off[e];
     return ring_store_table(key, tab);
 }
 
@@ -212,11 +217,18 @@ const uint8_t* const* IkForward::Impl::ring_store_table(const std::tuple<const v
     return ring.table_mem.as<const uint8_t*>() + at / sizeof(const uint8_t*);
 }
 
+// Whether the grouped GEMM computes this expert tensor in a wide pass (it skips the tiles of experts without a
+// pointer); the matvec of the others has no such filter, so those tensors are read through the plain table
+bool IkForward::Impl::ring_covers(const TensorInfo& t, bool down) const {
+    const int d = (int)h.d, ff = (int)h.expert_ff;
+    return ik_experts_use_gemm(t.type, down ? ff : d, down ? d : 2 * ff);
+}
+
 // The expert GEMM of one tensor: the resident experts first, then each part as it arrives. Without the ring (narrow
 // passes, no host experts) one launch over the table as it is.
 void IkForward::Impl::launch_experts_ringed(uint32_t type, kern::MatvecArgs a, const __half* xh, const TensorInfo& t,
                                             bool down) {
-    if (!ring.on || ring.cur < 0) return launch_experts(type, a, xh);
+    if (!ring.on || ring.cur < 0 || !ring_covers(t, down)) return launch_experts(type, a, xh);
     a.exp_ptrs = ring_resident_table(t, ring.units[(size_t)ring.cur]);
     launch_experts(type, a, xh);
     for (size_t u = (size_t)ring.cur;

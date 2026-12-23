@@ -26,6 +26,7 @@
 #include "backends/cuda/models/inkling2/ik_host_ring.h"
 #include "backends/cuda/models/inkling2/ik_prof.h"
 #include "core/backend.h"
+#include "models/inkling/host_ring_split.h"
 #include "models/ref/ref_ops.h"
 
 namespace tona::cuda {
@@ -83,8 +84,7 @@ struct IkOffloadExp {
     DevBuf vram;
     PinnedBuf host;
     DevBuf ptrs;
-    std::vector<const uint8_t*> htab;  // the pointer of every expert (the table in ptrs, on the host)
-    std::vector<int> host_ids;         // the experts in the host block, by their place in it (index order)
+    inkling::ExpertSplit split;  // which experts are in VRAM and where, and the experts of the host block in its order
 };
 
 // Persistent Ada/Blackwell (sm_89+) FP8 E4M3 copy of a looped dense layer matrix (quantized once, reused across loops).
@@ -167,6 +167,7 @@ struct IkForward::Impl {
     void ring_before_visit(size_t vi);
     void ring_end_pass();
     void launch_experts_ringed(uint32_t type, kern::MatvecArgs a, const __half* xh, const TensorInfo& t, bool down);
+    bool ring_covers(const TensorInfo& t, bool down) const;
     const uint8_t* const* ring_table(const TensorInfo& t, const IkRingUnit& u, int slot);
     const uint8_t* const* ring_resident_table(const TensorInfo& t, const IkRingUnit& u);
     const uint8_t* const* ring_store_table(const std::tuple<const void*, int, int>& key,
