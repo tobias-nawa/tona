@@ -55,7 +55,8 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   `audio_containers` passed and not skipped.
 - The model status tells missing, unproven and unknown points apart, per platform.
 - Inkling 2 Mini keeps its cache in 4 bit on AMD cards and on Macs; NVIDIA cards keep 8 bit by default, because the
-  4 bit cache slows a decode pass on a long context by more than the 3% limit; `TONA_INKLING_KV=int4` selects it there. The loss of the
+  4 bit cache slows a decode pass on a long context by more than the 3% limit; `TONA_INKLING_KV=int4` selects it there
+  (`research/measurements/2026-12-23-cuda-kv-formats.md`). The loss of the
   4 bit cache stays inside 0.01 of the 8 bit one (`research/measurements/2026-12-23-kv4-packed.md`,
   `research/measurements/2026-12-23-mac-inkling-kv-int4.md`). DECIDE AT THE FREEZE (repeat with the drafter): On the Mac, decode at 4K and 16K is within 1.4% of 8 bit;
   longer prompts are not measured with 4 bit there. `TONA_INKLING_KV=int8` brings the 8 bit cache back; a chat stored in
