@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "client/window/window.h"
+#include "testing/sanitizer.h"
 #include "testing/test_support.h"
 
 #ifdef __linux__
@@ -458,6 +459,9 @@ void test_linux_real_dlopen_smoke() {
     // Exercise posix_dl_loader() on hosts with GTK 3 and WebKitGTK installed; skipped cleanly in minimal containers.
     detail::LoadedGtkWebKit real;
     std::string reason;
+    // The constructors of GTK and WebKit allocate in the system libraries (glib) and are unloaded again; the leak
+    // report cannot name an owner in our code for them.
+    [[maybe_unused]] const tona::test::ScopedLeakCheckOff system_libraries;
     const bool loaded = detail::load_gtk_webkit(detail::posix_dl_loader(), real, reason);
     if (loaded) {
         EXPECT(real.api.gtk_init_check != nullptr && real.api.gtk_window_new != nullptr);

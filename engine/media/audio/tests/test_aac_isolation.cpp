@@ -33,6 +33,7 @@
 #include "media/audio/aac_proto.h"
 #include "media/audio/aac_system.h"
 #include "media/audio/container_decode.h"
+#include "testing/sanitizer.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -65,6 +66,24 @@ bool readable_range(const std::string& line, unsigned long& lo, unsigned long& h
     return !line.contains("[vvar") && !line.contains("[vsyscall]");
 }
 
+// Regions above this size are address-space reservations (a sanitizer's shadow memory is terabytes), not data of this
+// program; the secret of the test lives in the heap, which is far smaller.
+constexpr unsigned long kScanRegionMax = 1UL << 32;
+constexpr unsigned long kScanChunk = 1UL << 20;
+
+// True when the marker is in [lo, hi) of /proc/self/mem, read in chunks that overlap by the marker length.
+bool region_holds_marker(int mem, unsigned long lo, unsigned long hi, const std::string& prefix) {
+    const unsigned long overlap = prefix.size() + kMarkerHex;
+    std::vector<char> buf(kScanChunk);
+    for (unsigned long at = lo; at < hi; at += kScanChunk - overlap) {
+        const size_t want = std::min<unsigned long>(kScanChunk, hi - at);
+        const ssize_t n = ::pread(mem, buf.data(), want, static_cast<off_t>(at));
+        if (n > 0 && region_has_marker(buf, n, prefix)) return true;
+        if (hi - at <= kScanChunk) break;
+    }
+    return false;
+}
+
 // True when the prefix is followed by kMarkerHex hex digits anywhere in this process's readable memory.
 bool marker_in_memory(const std::string& prefix) {
     std::ifstream maps("/proc/self/maps");
@@ -74,10 +93,8 @@ bool marker_in_memory(const std::string& prefix) {
     while (!found && mem >= 0 && std::getline(maps, line)) {
         unsigned long lo = 0;
         unsigned long hi = 0;
-        if (!readable_range(line, lo, hi)) continue;
-        std::vector<char> buf(hi - lo);
-        const ssize_t n = ::pread(mem, buf.data(), buf.size(), static_cast<off_t>(lo));
-        found = n > 0 && region_has_marker(buf, n, prefix);
+        if (!readable_range(line, lo, hi) || hi - lo > kScanRegionMax) continue;
+        found = region_holds_marker(mem, lo, hi, prefix);
     }
     if (mem >= 0) ::close(mem);
     return found;
@@ -176,6 +193,19 @@ iso::Outcome run_child(const std::string& mode, const iso::Emit& sink, const std
 
 void test_what_the_child_may_do() {
     const iso::Emit sink = [](const int16_t*, int, int, int) { return true; };
+    // A helper that does not exist: fail closed.
+    iso::Job none;
+    none.helper = "/nonexistent/tona";
+    none.next_unit = [](std::string&) { return false; };
+    EXPECT(iso::run(none, sink) == iso::Outcome::Unavailable);
+    if (tona::test::kAddressSanitized) {
+        // The child limits its address space to 1 GiB; AddressSanitizer reserves terabytes of shadow memory and cannot
+        // start under that limit, so every confined child dies at once and "Damaged" would pass for the wrong reason.
+        // The decoder under the sanitizer: test_aac_system_library (audio_containers) decodes in this process.
+        tona::test::note_skipped_under_asan("the confined child checks",
+                                            "the 1 GiB address-space limit excludes the shadow memory");
+        return;
+    }
     int blocks = 0;
     const auto good = run_child("emit", [&](const int16_t* p, int f, int c, int r) {
         blocks++;
@@ -209,11 +239,6 @@ void test_what_the_child_may_do() {
     EXPECT(run_child("mmaprw", sink) == iso::Outcome::Ok);
     EXPECT(run_child("mmapx", sink) == iso::Outcome::Damaged);
     EXPECT(run_child("mprotectx", sink) == iso::Outcome::Damaged);
-    // A helper that does not exist: fail closed.
-    iso::Job none;
-    none.helper = "/nonexistent/tona";
-    none.next_unit = [](std::string&) { return false; };
-    EXPECT(iso::run(none, sink) == iso::Outcome::Unavailable);
 }
 
 // "Available" needs a positive answer from a helper that really loaded the library and isolated itself.
@@ -264,15 +289,23 @@ void test_busy_server(const std::filesystem::path& dir) {
         });
     }
     const std::string m4a = read_file(dir, "sine_440hz.m4a");
+    // Under AddressSanitizer the helper cannot run (see test_what_the_child_may_do): the library decodes in this
+    // process then, next to the busy threads, and the helper rounds are left out.
+    const bool sanitized = tona::test::kAddressSanitized;
+    const AacLoadOptions in_process{{}, true, false, {}};
+    const bool library = sanitized ? aac_system_available(in_process) : aac_system_available();
     int good = 0;
     for (int i = 0; i < 12; i++) {
-        if (decode_mp4_pcm16k(m4a, kMaxDecodedSamples).ok()) good++;
-        if (run_child("emit", [](const int16_t*, int, int, int) { return true; }) == iso::Outcome::Ok) good++;
+        const auto r = sanitized ? decode_aac_mp4(m4a, kMaxDecodedSamples, in_process)
+                                 : decode_mp4_pcm16k(m4a, kMaxDecodedSamples);
+        if (r.ok()) good++;
+        if (!sanitized && run_child("emit", [](const int16_t*, int, int, int) { return true; }) == iso::Outcome::Ok)
+            good++;
     }
     stop = true;
     for (std::thread& t : threads) t.join();
-    EXPECT(good == 24 || !aac_system_available());  // all succeed when the library exists; without it only "emit"
-    if (!aac_system_available()) EXPECT(good == 12);
+    // The decodes succeed when the library exists; the helper round ("emit") needs no library.
+    EXPECT(good == 12 * ((library ? 1 : 0) + (sanitized ? 0 : 1)));
 }
 
 }  // namespace

@@ -31,7 +31,7 @@ inline bool snap_pos_ok(const HostSnap& s, int64_t max_ctx) {
 
 // KV and pool sizes over all QSA layers
 inline bool snap_kv_pool_ok(const HostSnap& s, size_t kv_total, size_t pool_total) {
-    return s.kv.size() == kv_total && s.pool.size() == pool_total;
+    return s.kv_size() == kv_total && s.pool.size() == pool_total;
 }
 
 }  // namespace tona::backend

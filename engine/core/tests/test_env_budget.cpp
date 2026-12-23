@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "base/env.h"
@@ -98,10 +99,20 @@ void test_idx_share() {
     tona::test::unset_env("TONA_IDX_SHARE");
 }
 
+// Since Linux 6.2 /proc/self/status sums the RSS counters from per-CPU batches (lib/percpu_counter.c: batch =
+// max(32, 2 * CPUs) pages per CPU), so a reading can be off by CPUs * batch pages and a small process can read 0.
+// The touched block is therefore a multiple of that worst case, and the first reading is only required to be sane.
+long long rss_read_error_bytes() {
+    const long long cpus = std::max(1u, std::thread::hardware_concurrency());
+    return cpus * std::max(32LL, 2 * cpus) * 4096;
+}
+
 void test_ram_held() {
+    const long long error = rss_read_error_bytes();
+    const long long block = std::max(64LL << 20, 4 * error);
     const long long before = tona::backend::ram_held_bytes();
-    EXPECT(before > 0);
-    std::vector<char> big(64 << 20, 1);  // touched, so the pages count
+    EXPECT(before >= 0);
+    std::vector<char> big(static_cast<size_t>(block), 1);  // touched, so the pages count
 #ifdef _MSC_VER
     _ReadWriteBarrier();
     const volatile char* sink = big.data();
@@ -116,9 +127,9 @@ void test_ram_held() {
 #else
     asm volatile("" : : "r"(big.data()) : "memory");
 #endif
-    if (after < before + (48 << 20))  // the one failure seen was not reproducible; print what the kernel reported
-        std::fprintf(stderr, "ram_held: before %lld after %lld\n", before, after);
-    EXPECT(after >= before + (48 << 20));
+    // Both readings can be off by the error in opposite directions: half the block still clears 2 * error.
+    if (after < before + block / 2) std::fprintf(stderr, "ram_held: before %lld after %lld\n", before, after);
+    EXPECT(after >= before + block / 2);
 }
 
 void test_limited() {
