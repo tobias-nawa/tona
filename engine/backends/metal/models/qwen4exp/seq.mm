@@ -48,11 +48,16 @@ struct QsaBufs {
 
 uint64_t kv_elem_bytes(bool kv_fp16) { return kv_fp16 ? 2 : 4; }
 
-QsaBufs alloc_qsa_bufs(Device& dev, const Hparams& h, int64_t cap, bool kv_fp16, bool extra) {
+// Bytes of one K or V buffer for cap cells, in whole floats. Slack for the prefill tiles: attend_t reads K and V in
+// windows of 8 cells, idx_score_t pool rows in tiles of 32 blocks; what lies past the end is masked, but must be inside
+// the buffer
+uint64_t alloc_qsa_bytes(const Hparams& h, int64_t cap, bool kv_fp16) {
     const uint64_t nkv = (uint64_t)h.n_head_kv * h.head_dim;
-    // Slack for the prefill tiles: attend_t reads K and V in windows of 8 cells, idx_score_t pool rows in tiles of
-    // 32 blocks; what lies past the end is masked, but must be inside the buffer
-    const uint64_t kv_floats = ((cap + 8) * nkv * kv_elem_bytes(kv_fp16) + 3) / 4;
+    return (((uint64_t)cap + 8) * nkv * kv_elem_bytes(kv_fp16) + 3) / 4 * 4;
+}
+
+QsaBufs alloc_qsa_bufs(Device& dev, const Hparams& h, int64_t cap, bool kv_fp16, bool extra) {
+    const uint64_t kv_floats = alloc_qsa_bytes(h, cap, kv_fp16) / 4;
     return {dev.floats(kv_floats), dev.floats(kv_floats), extra ? dev.floats(cap * h.idx_dim) : Buf{},
             dev.floats((cap / h.idx_block + 32) * h.idx_dim)};
 }
@@ -118,20 +123,28 @@ SeqState make_seq(Device& dev, const Hparams& h, int64_t max_ctx, int extra_qsa,
 bool ensure_seq_kv(Device& dev, SeqState& s, const Hparams& h, int64_t needed_pos, int64_t max_ctx, int64_t live_pos) {
     if (needed_pos <= s.kv_cap || s.kv_k.empty()) return false;
     const int64_t new_cap = backend::kv_next_step(s.kv_cap, needed_pos, max_ctx, kv_step_init_env());
-    if (new_cap <= s.kv_cap) return false;
+    return grow_seq_kv(dev, s, h, new_cap, live_pos);
+}
+
+// One layer after the other: the extra peak is one layer's new buffers, not all of them
+bool grow_seq_kv(Device& dev, SeqState& s, const Hparams& h, int64_t new_cap, int64_t live_pos) {
+    if (new_cap <= s.kv_cap || s.kv_k.empty()) return false;
     const int64_t keep = std::clamp<int64_t>(live_pos, 0, s.kv_cap);
     const uint64_t kv_bytes = (uint64_t)keep * h.n_head_kv * h.head_dim * kv_elem_bytes(s.kv_fp16);
     const uint64_t raw_bytes = (uint64_t)keep * h.idx_dim * 4;
     const uint64_t pool_bytes = backend::snap_pool_rows(keep, h.idx_block) * h.idx_dim * 4;
-    std::vector<QsaBufs> next = alloc_all(dev, s, h, new_cap);
+    const size_t n = s.idx_pool.size() - s.extra_raw.size();
+    const uint64_t k_len = alloc_qsa_bytes(h, new_cap, s.kv_fp16);
     for (size_t i = 0; i < s.kv_k.size(); i++) {
         QsaBufs old = qsa_of(s, i);
-        copy_prefix(old.k, next[i].k, kv_bytes);
-        copy_prefix(old.v, next[i].v, kv_bytes);
-        if (old.raw.b) copy_prefix(old.raw, next[i].raw, raw_bytes);
-        copy_prefix(old.pool, next[i].pool, pool_bytes);
+        if (old.k.b.length >= k_len) continue;  // grown by an earlier call that failed at a later layer
+        QsaBufs next = alloc_qsa_bufs(dev, h, new_cap, s.kv_fp16, i >= n);
+        copy_prefix(old.k, next.k, kv_bytes);
+        copy_prefix(old.v, next.v, kv_bytes);
+        if (old.raw.b) copy_prefix(old.raw, next.raw, raw_bytes);
+        copy_prefix(old.pool, next.pool, pool_bytes);
         release(dev, old);
-        set_qsa(s, i, std::move(next[i]));
+        set_qsa(s, i, std::move(next));
     }
     s.kv_cap = new_cap;
     return true;

@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <format>
 #include <stdexcept>
 #include <tuple>
 
@@ -193,7 +194,8 @@ bool Generator::pre(Stream& s) {
     if (++s.n >= s.max_tokens) return false;
     // Context: the draft block (up to n_draft + 1) must still fit
     if (backend_.pos() + n_draft_max() + 1 >= max_ctx_) return false;
-    return true;
+    // A KV that grows in steps gets the room for the block here, between passes: none left ends the answer (length)
+    return backend_.kv_reserve(backend_.pos() + n_draft_max() + 1);
 }
 
 // Catches the drafter up while the features (for MTP: h) of the last pass are still there
@@ -389,6 +391,12 @@ void Generator::select_slot(const std::vector<int32_t>& prompt, const std::vecto
     if (best < 0) throw std::runtime_error("no free slot");
     backend_.use_slot(best);
     slot_used_[best] = ++clock_;
+    // Before the request starts: the prompt and the first block must fit into the KV the backend can still allocate
+    const int64_t need = (int64_t)prompt.size() + n_draft_max() + 1;
+    if (!backend_.kv_reserve(need))
+        throw std::runtime_error(
+            std::format("prompt of {} tokens: no memory left for the KV of {} positions (context {})", prompt.size(),
+                        need, max_ctx_));
 }
 
 }  // namespace tona::server

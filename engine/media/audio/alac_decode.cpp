@@ -147,7 +147,10 @@ bool rice_decompress(BitReader& br, std::vector<int32_t>& out, size_t n, int bps
             k = std::min(7 - ilog2(history) + static_cast<int>((history + 16) >> 6), static_cast<int>(cfg.kb));
             const uint32_t run = decode_scalar(br, k, 16);
             if (run > 0) {
-                if (run >= n - x) return false;
+                // The format lets a run of zeros end exactly at the frame end (silence after speech); only a run past
+                // it is damaged. Format: Apple's open-sourced ALAC codec (Apache-2.0), adaptive Golomb decoder; no code
+                // copied.
+                if (run > n - x) return false;
                 std::fill_n(out.begin() + static_cast<std::ptrdiff_t>(x), run, 0);
                 x += run;
             }
