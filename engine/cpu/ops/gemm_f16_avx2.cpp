@@ -1,20 +1,19 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // The AVX2 + FMA + F16C tile kernels of the F16 and F32 GEMM (gemm_f16.cpp chooses between these and the scalar ones at
-// run time, by CPUID). MSVC compiles this file with /arch:AVX2 (cpu/ops/module.cmake); it defines __AVX2__ but neither
-// __FMA__ nor __F16C__, which every AVX2 CPU has, so only GCC and clang ask for those two.
-// Everything here has internal linkage and uses no standard library template: code generated for AVX2 must not be
-// the copy the linker takes for a function that runs on a CPU without it.
+// run time, by CPUID). MSVC compiles this file with /arch:AVX2 (cpu/ops/module.cmake); cpu/x86_isa.h explains the
+// guard. Everything here has internal linkage and uses no standard library template: code generated for AVX2 must not
+// be the copy the linker takes for a function that runs on a CPU without it.
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 
 #include "cpu/ops/gemm_f16_kernels.h"
+#include "cpu/x86_isa.h"
 #include "gguf/quant.h"
 
-#if (defined(__x86_64__) || defined(_M_X64)) && defined(__AVX2__) && \
-    (defined(_MSC_VER) || (defined(__FMA__) && defined(__F16C__)))
+#ifdef TONA_X86_AVX2_FMA_F16C
 #include <immintrin.h>
 #define TONA_GEMM_AVX2_TILES 1
 #endif
