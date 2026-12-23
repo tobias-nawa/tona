@@ -12,6 +12,7 @@
 
 #include "media/audio/native_decode.h"
 #include "media/audio/wav.h"
+#include "testing/sanitizer.h"
 #include "testing/test_support.h"
 
 using namespace tona::audio;
@@ -328,9 +329,16 @@ void test_native_codec_fixtures(const std::filesystem::path& fixture_dir) {
         EXPECT(r_m4a.error.kind == AudioErrorKind::UnsupportedFormat);
     }
 #else
-    EXPECT(r_m4a.ok() || r_m4a.error.kind == AudioErrorKind::UnsupportedFormat);
-    EXPECT(r_m4a.ok() || r_m4a.error.code == "unsupported_audio_format");
-    EXPECT(r_m4a.ok() || r_m4a.error.message.starts_with("AAC audio is not readable on this system"));
+    if (tona::test::kAddressSanitized) {
+        // The container is read in this process above; the AAC helper child cannot start under the sanitizer (its
+        // 1 GiB address-space limit excludes the shadow memory), so its answer says nothing here. The AAC decoder
+        // runs under the sanitizer in test_aac_system_library (audio_containers).
+        tona::test::note_skipped_under_asan("the AAC helper result of the M4A file", "the helper cannot start");
+    } else {
+        EXPECT(r_m4a.ok() || r_m4a.error.kind == AudioErrorKind::UnsupportedFormat);
+        EXPECT(r_m4a.ok() || r_m4a.error.code == "unsupported_audio_format");
+        EXPECT(r_m4a.ok() || r_m4a.error.message.starts_with("AAC audio is not readable on this system"));
+    }
 #endif
 }
 

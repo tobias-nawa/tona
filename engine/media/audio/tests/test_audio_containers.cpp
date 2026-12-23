@@ -15,6 +15,7 @@
 
 #include "media/audio/aac_system.h"
 #include "media/audio/container_decode.h"
+#include "testing/sanitizer.h"
 #include "testing/test_support.h"
 
 using namespace tona::audio;
@@ -214,6 +215,23 @@ std::string test_helper() {
 }
 #endif
 
+#if defined(__linux__)
+// Under AddressSanitizer the helper process cannot start (its 1 GiB address-space limit excludes the shadow memory), so
+// the same checks run with the library inside this process: the sanitizer sees the AAC decoder and the container code.
+void test_aac_in_process(const std::string& m4a, const std::string& adts, const std::vector<float>& reference) {
+    const AacLoadOptions in_process{{}, true, false, {}};
+    if (!aac_system_available(in_process)) {
+        std::fprintf(stderr, "note: no system AAC library, decoding checks skipped\n");
+        return;
+    }
+    check_aac_result(decode_aac_mp4(m4a, kMaxDecodedSamples, in_process), reference);
+    check_aac_result(decode_aac_adts(adts, kMaxDecodedSamples, in_process), reference);
+    EXPECT(decode_aac_mp4(m4a, 100, in_process).error.kind == AudioErrorKind::PayloadTooLarge);
+    EXPECT(decode_aac_adts(adts, 100, in_process).error.kind == AudioErrorKind::PayloadTooLarge);
+    EXPECT(!decode_aac_adts(adts.substr(0, 5), kMaxDecodedSamples, in_process).ok());
+}
+#endif
+
 void test_aac_system_library(const std::filesystem::path& dir) {
     const std::string m4a = read_file(dir, "sine_440hz.m4a");
     const std::string adts = read_file(dir, "sine_aac.aac");
@@ -258,6 +276,12 @@ void test_aac_system_library(const std::filesystem::path& dir) {
     check_aac_result(decode_audio_to_pcm16k(m4a, "a.m4a"), reference.value);
     check_aac_result(decode_audio_to_pcm16k(adts, "a.aac"), reference.value);
     return;
+#endif
+#if defined(__linux__)
+    if (tona::test::kAddressSanitized) {
+        test_aac_in_process(m4a, adts, reference.value);
+        return;
+    }
 #endif
     if (!aac_system_available()) {
         std::fprintf(stderr, "note: no system AAC library, decoding checks skipped\n");
