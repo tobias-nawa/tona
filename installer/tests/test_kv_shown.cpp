@@ -144,8 +144,9 @@ void test_auto_context_keeps_the_loss_within_the_limit() {
             const double base_loss = b.decode_loss(tona::inkling::plan_vram(at_base).vram_experts);
             // the rule at this card's memory is the floor of the plan; where the plan equals it, the loss is within the
             // limit
+            tona::inkling::detail::Placer placer(f.n_layer, f.n_expert, f.loop_start, f.loop_end);
             const int64_t at_card = tona::inkling::detail::exact_context_at(
-                b, avail, tona::inkling::detail::resolve_per_expert_bytes(b, f.n_layer));
+                b, avail, tona::inkling::detail::resolve_per_expert_bytes(b, f.n_layer), placer);
             EXPECT(p.max_ctx >= at_card);
             if (p.max_ctx == at_card)
                 EXPECT(1.0 - b.decode_loss(p.vram_experts) >=

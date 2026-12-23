@@ -94,9 +94,20 @@ inline double decode_loss(const HostReadShape& s, const std::vector<int>& slots_
 inline std::function<double(const std::vector<int>&)> make_decode_loss(HostReadShape s, double device_bytes_per_s,
                                                                        double host_bytes_per_s,
                                                                        std::vector<double> cold_share = {}) {
-    return [s = std::move(s), device_bytes_per_s, host_bytes_per_s,
+    // The context rule calls this ten thousand times per plan: what does not depend on the placement (the seconds of a
+    // token with every expert resident, the seconds per missing share of each layer) is computed once. The same sum as
+    // decode_loss() above, in the same order, so the value is the same.
+    const double resident = resident_seconds_per_token(s, device_bytes_per_s);
+    std::vector<double> seconds_per_share;
+    for (int l = 0; l < s.n_layer && l < (int)s.layer_expert_bytes.size(); l++)
+        seconds_per_share.push_back(layer_visits(s, l) * s.n_used * (double)s.layer_expert_bytes[(size_t)l] /
+                                    s.n_expert / host_bytes_per_s);
+    return [s = std::move(s), resident, seconds = std::move(seconds_per_share),
             cold = std::move(cold_share)](const std::vector<int>& slots) {
-        return decode_loss(s, slots, device_bytes_per_s, host_bytes_per_s, cold);
+        double extra = 0.0;
+        for (size_t l = 0; l < seconds.size() && l < slots.size(); l++)
+            extra += seconds[l] * missing_pick_share(s, slots[l], cold);
+        return extra / (resident + extra);
     };
 }
 
