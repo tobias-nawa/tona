@@ -60,14 +60,29 @@ void log_skip_once(bool& logged, size_t tokens, double need, double free) {
 // conversation or a longer one (every place that rewinds ends the job through slot_rewinds; this is the check behind
 // them). A longer snapshot keeps the rows below the job's position, and a Mega reads them by the first
 // min(position, VRAM cells) rows, which only grows.
-bool pieces_current(const backend::Backend& be, const PiecesJob& job) {
+std::string pieces_not_current(const backend::Backend& be, const PiecesJob& job) {
     const std::vector<int32_t>& live = be.tokens();
     const std::vector<int32_t>& snap = be.snap_tokens();
     const auto extends = [&](const std::vector<int32_t>& t) {
         return t.size() >= job.tokens().size() && std::equal(job.tokens().begin(), job.tokens().end(), t.begin());
     };
-    return be.slot_active(job.slot()) && extends(snap) && extends(live) &&
-           backend::free_ram_bytes() >= backend::transient_floor_gb() * 1e9;
+    if (!be.slot_active(job.slot())) return "its slot is no longer active";
+    if (!extends(snap)) return std::format("the restore point holds {} tokens that are not the job's", snap.size());
+    if (!extends(live)) return std::format("the slot holds {} tokens that are not the job's", live.size());
+    const double free = backend::free_ram_bytes(), floor = backend::transient_floor_gb() * 1e9;
+    if (free < floor) return std::format("free RAM {:.2f} GB is below the floor {:.2f} GB", free / 1e9, floor / 1e9);
+    return {};
+}
+
+// The end of a job: the rate of its pieces goes to the policy, a written file is logged once, a dropped job says why.
+// The first line only: a long session writes many, and the line tells a test which path produced the file
+void finish_pieces(std::unique_ptr<PiecesJob>& job, PiecesJob::Step st, CheckpointPolicy& policy) {
+    static std::atomic_flag logged;
+    if (st != PiecesJob::Step::Done) return end_pieces_job(job, {});
+    policy.observe_disk(static_cast<double>(job->kv_written()), job->kv_busy_s(), false);
+    if (!logged.test_and_set())
+        fprintf(stderr, "Checkpoint of %zu tokens written to the SSD in pieces\n", job->tokens().size());
+    job.reset();
 }
 
 }  // namespace
@@ -120,25 +135,16 @@ bool Generator::disk_write_in_pieces(double free, const std::vector<backend::Ima
 void Generator::pieces_pump(bool idle) {
     try {
         while (pieces_) {
-            if (pieces_->expired()) return pieces_.reset();
+            if (pieces_->expired()) return end_pieces_job(pieces_, pieces_->deadline_text());
             if (backend_.slot() != pieces_->slot()) {
                 if (!idle) return;
-                if (!backend_.slot_active(pieces_->slot())) return pieces_.reset();
+                if (!backend_.slot_active(pieces_->slot())) return end_pieces_job(pieces_, "its slot is gone");
                 backend_.use_slot(pieces_->slot());
             }
-            if (!pieces_current(backend_, *pieces_)) return pieces_.reset();
+            if (const std::string why = pieces_not_current(backend_, *pieces_); !why.empty())
+                return end_pieces_job(pieces_, why);
             const PiecesJob::Step st = pieces_->step();
-            if (st != PiecesJob::Step::More) {
-                // The first one only: a long session writes many, and the line tells a test which path produced the
-                // file
-                static std::atomic_flag logged;
-                if (st == PiecesJob::Step::Done)
-                    ckpt_policy_.observe_disk(static_cast<double>(pieces_->kv_written()), pieces_->kv_busy_s(), false);
-                if (st == PiecesJob::Step::Done && !logged.test_and_set())
-                    fprintf(stderr, "Checkpoint of %zu tokens written to the SSD in pieces\n",
-                            pieces_->tokens().size());
-                return pieces_.reset();
-            }
+            if (st != PiecesJob::Step::More) return finish_pieces(pieces_, st, ckpt_policy_);
             if (!idle || (others_wait_ && others_wait_())) return;
         }
     } catch (const std::exception& e) {

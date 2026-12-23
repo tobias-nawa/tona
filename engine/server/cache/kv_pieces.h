@@ -30,7 +30,7 @@ struct KvPieces {
     size_t piece_bytes = 0;
     // pause_s > 0: the piece follows the running mean rate (cache/piece_size.h), piece_bytes is ignored
     PieceLimits adaptive;
-    double budget_s = 0;  // > 0: false once the file would take longer than this at the running mean rate
+    double budget_s = 0;  // > 0: false once the file would take longer than this (projected_s)
 };
 
 // The KV planes in file order, one piece per step(). With adaptive limits the next piece is what the running mean rate
@@ -46,8 +46,17 @@ public:
     size_t written() const { return done_; }
     size_t total() const { return total_; }
     double busy_s() const { return busy_; }
+    // What the budget rule saw: the time the whole file would take. The first piece carries the start of the read (a
+    // wait for the device, a first allocation), so its time is kept apart and only the later pieces set the rate; with
+    // one piece there is no rate and no verdict.
+    double projected_s() const {
+        if (first_bytes_ == 0 || done_ <= first_bytes_) return 0;
+        const double rate = static_cast<double>(done_ - first_bytes_) / std::max(busy_ - first_busy_, 1e-9);
+        return first_busy_ + static_cast<double>(total_ - first_bytes_) / rate;
+    }
+    double budget_s() const { return kv_.budget_s; }
 
-    // One piece to `out`. false: at the running mean rate the whole file would take longer than kv.budget_s
+    // One piece to `out`. false: the whole file would take longer than kv.budget_s (projected_s)
     bool step(NewFile& out) {
         const KvPlane& pl = kv_.planes[plane_];
         const size_t per = piece_ ? std::max<size_t>(1, piece_ / pl.row_bytes) : pl.rows;
@@ -57,9 +66,9 @@ public:
         out.put(kv_.rows(plane_, row_, n, scratch_.data()), bytes);
         busy_ += std::max(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), 1e-9);
         done_ += bytes, row_ += n;
+        if (first_bytes_ == 0) first_bytes_ = done_, first_busy_ = busy_;
         skip_empty();
-        if (kv_.budget_s > 0 && busy_ * static_cast<double>(total_) / static_cast<double>(done_) > kv_.budget_s)
-            return false;
+        if (kv_.budget_s > 0 && (busy_ > kv_.budget_s || projected_s() > kv_.budget_s)) return false;
         if (kv_.adaptive.pause_s > 0) piece_ = next_piece_bytes(static_cast<double>(done_) / busy_, kv_.adaptive);
         return true;
     }
@@ -71,7 +80,8 @@ private:
     KvPieces kv_;
     std::vector<uint8_t> scratch_;
     size_t plane_ = 0, row_ = 0, piece_ = 0, total_ = 0, done_ = 0;
-    double busy_ = 0;  // seconds spent in reads and writes of pieces
+    size_t first_bytes_ = 0;
+    double busy_ = 0, first_busy_ = 0;  // seconds spent in reads and writes of pieces, and in the first one
 };
 
 // All planes at once. false: cancelled between two pieces, or over the budget

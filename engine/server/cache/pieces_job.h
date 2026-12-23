@@ -7,6 +7,8 @@
 #pragma once
 
 #include <chrono>
+#include <cstdio>
+#include <format>
 #include <memory>
 #include <string>
 #include <utility>
@@ -55,18 +57,32 @@ public:
 
     // One piece. Dropped: no file (a failed read or write, over the budget or the deadline); Done: published.
     bool expired() const { return elapsed_s() > s_.deadline_s; }
+    // Why the job ended without a file, for the log (empty while it goes on or after Done)
+    const std::string& why() const { return why_; }
+    std::string deadline_text() const {
+        return std::format("{:.1f} s taken, {:.1f} s to compute again", elapsed_s(), s_.deadline_s);
+    }
     Step step() {
-        if (expired()) return drop();
+        if (expired()) return drop("over the time that computing the tokens again takes: " + deadline_text());
         try {
-            if (!w_->step(*out_) || !out_->ok()) return drop();
+            if (!w_->step(*out_) || !out_->ok())
+                return drop(
+                    out_->ok()
+                        ? std::format("at the rate of the first pieces ({:.0f} MB in {:.2f} s) the file would take "
+                                      "{:.1f} s, computing the tokens again takes {:.1f} s",
+                                      static_cast<double>(w_->written()) / 1e6, w_->busy_s(), w_->projected_s(),
+                                      w_->budget_s())
+                        : "the write to the SSD failed");
+
             out_->release();
             if (!w_->done()) return Step::More;
             return finish(put_checkpoint_tail(*out_, s_.head)) ? Step::Done : Step::Dropped;
-        } catch (const std::exception&) {
-            return drop();  // a failed read of the backend
+        } catch (const std::exception& e) {
+            return drop(std::string("reading the rows from the backend failed: ") + e.what());
         }
     }
-    Step drop() {
+    Step drop(std::string why = {}) {
+        why_ = std::move(why);
         finish(false);
         return Step::Dropped;
     }
@@ -95,6 +111,15 @@ private:
     std::unique_ptr<NewFile> out_;
     std::unique_ptr<PieceWriter> w_;
     bool sealed_ = false;
+    std::string why_;
 };
+
+// Ends a job that will write no file and says why with the numbers the caller has: the line is the only trace of it
+inline void end_pieces_job(std::unique_ptr<PiecesJob>& job, const std::string& why) {
+    if (!job) return;
+    fprintf(stderr, "Checkpoint of %zu tokens in pieces not written: %s\n", job->tokens().size(),
+            why.empty() ? job->why().c_str() : why.c_str());
+    job.reset();
+}
 
 }  // namespace tona::server
