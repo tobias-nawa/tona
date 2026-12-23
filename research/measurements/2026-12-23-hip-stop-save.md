@@ -37,13 +37,21 @@ Restart with the free RAM forced (first token of the request that shares the sys
 |---|---|---|---|---|---|
 | Ministral | 0.2 GB | 0 MB | 0 reused, 5.5 s | 10,893 reused, 0.66 s | 5.99 s |
 | Inkling | 1.2 GB | 492 MB | - | 8413 reused, 0.58 s | 141 s (same as request 1 of that run) |
-| Inkling | 0.2 GB | 492 MB | 0 reused, 3.9 s | refused with the reason (see below) | - |
-| Ornith | 0.2 GB | 82 MB, segmented file | 0 reused, 3.1 s | refused with the reason | 3.3 s |
+| Inkling | 0.2 GB | 492 MB | 0 reused, 3.9 s | 0 reused, 140 s, refused with the reason | 143 s |
+| Ornith | 0.2 GB | segmented file (86 MB plus shared segment files), read whole | 0 reused, 3.1 s | 0 reused, 2.93 s, refused with the reason | 2.86 s |
 
 The commits are the working tree of `fix/rc9-ssd-on-stop` at the time; the code of the stop7 runs is the head
 `cc832293`. The runs ran on a machine that other programs also used: `tools/quiet_check.py` after the runs reported
 "do not measure" (GPU 100 % busy, 14.3 of 15.9 GiB VRAM held; part of that is the server of the last run). The ratios
 (reuse against cold) are far outside the spread of those conditions; absolute seconds are not for comparison.
+
+Reason lines of the refused files (the server log at 0.2 GB free):
+
+- Inkling: `Checkpoint of 8413 tokens on the SSD not restored: copied state 491 MB, room 95 MB (file 636 MB)`
+- Ornith: `Checkpoint of 10895 tokens on the SSD not restored: it refers to segment files, which are read whole (file 86 MB)`
+
+The 140 s of the Inkling rows is the whole request of a cold server start in that script (first request after the
+start), not a prefill of 8.4K tokens, which takes 4.1 s (stop4).
 
 ## Findings
 
