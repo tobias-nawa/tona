@@ -60,6 +60,7 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 
 - Macs: Qwen4 reads a 68K prompt faster. First token of a 68K prompt: 328 to 343 s before, 204 to 244 s now
   (`research/measurements/2026-12-22-mac-qwen4-64k-prefill-stall.md`).
+- Windows recognizes speakers faster: the matrix products of the speaker model use the CPU's vector units.
 - Macs keep the K and V cache in FP16 by default; chats stored by older versions are computed again.
 - Inkling 2 Mini keeps room for its answer: when you set a `max_tokens` limit and thinking is off, Inkling still starts
   thinking on its own, and thinking now ends in time for the answer. In a test of 122 questions, 8 replies ended without
