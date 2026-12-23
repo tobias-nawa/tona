@@ -170,13 +170,13 @@ void finish_stream(httplib::DataSink& sink, const std::shared_ptr<CodingActivity
     sink.done();
 }
 
-void stream_completion(Job& job, const Request& q, const Identity& who, const ChatFormat& fmt,
-                       httplib::DataSink& sink) {
+void stream_completion(Job& job, const Request& q, const Identity& who, const ChatFormat& fmt, httplib::DataSink& sink,
+                       const std::function<bool()>& alive) {
     JobCancelGuard cancel_guard(&job);
     ChunkStream cs(sink, who);
     cs.ok = cs.chunk({{"role", "assistant"}, {"content", ""}}, nullptr);
     // Empty chunks during the prefill (SSE comments are ignored by some clients, e.g. Qwen Code)
-    if (!cs.ok || !wait_started(job, [&] { return cs.chunk({{"content", ""}}, nullptr); })) {
+    if (!cs.ok || !wait_started(job, [&] { return cs.chunk({{"content", ""}}, nullptr); }, alive)) {
         finish_stream(sink, who.coding, who.app);
         return;
     }
@@ -263,7 +263,7 @@ void run_queued_openai_stream(ServerContext& ctx, const std::shared_ptr<ModelSlo
         rand_id("chatcmpl-"),
         std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(),
         smodel, coding, nullptr};
-    stream_completion(*job, q, who, *slot->chat, sink);
+    stream_completion(*job, q, who, *slot->chat, sink, client_alive(in.req));
     cancel_guard.disarm();
 }
 
@@ -342,8 +342,9 @@ void handle_completions(ServerContext& ctx, const httplib::Request& req, httplib
     res.set_header("Cache-Control", "no-cache");
     res.set_chunked_content_provider(
         "text/event-stream",
-        [slot, job, lease, fg, q = q, who = who, fmt = slot->chat](size_t, httplib::DataSink& sink) {
-            stream_completion(*job, q, who, *fmt, sink);
+        [slot, job, lease, fg, q = q, who = who, fmt = slot->chat, alive = client_alive(req)](size_t,
+                                                                                              httplib::DataSink& sink) {
+            stream_completion(*job, q, who, *fmt, sink, alive);
             return true;
         },
         [job](bool) {
