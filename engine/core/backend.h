@@ -67,6 +67,11 @@ public:
     // True once after the backend asked to park an idle conversation (KvPool request_park under Work priority); the
     // caller parks one and the request is cleared
     virtual bool take_park_request() { return false; }
+    // Between passes, from the engine thread: room in the current slot's KV for `positions` positions. A backend whose
+    // KV grows in steps allocates the step that holds them, on a failed allocation the largest smaller one that still
+    // does; positions past max_ctx() count as max_ctx(). False: they do not fit and the conversation is unchanged.
+    // Default: the whole context is held from the load, nothing to allocate.
+    virtual bool kv_reserve(int64_t positions) { return (void)positions, true; }
     virtual void reset() = 0;            // back to position 0
     virtual void recover() { reset(); }  // after an error in a pass: make the state usable again
     virtual int64_t pos() const = 0;

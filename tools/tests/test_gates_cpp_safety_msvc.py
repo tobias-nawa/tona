@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Tests for rule 17 of cpp_safety: POSIX-only headers and calls in code that MSVC compiles."""
 
-from cpp_safety_msvc import check_msvc_portability
+from cpp_safety_msvc import ISA_HEADER, check_msvc_portability
 
 REL = "engine/server/tests/prompt_cache/test_x.cpp"
 
@@ -76,3 +76,11 @@ def test_path_string_and_plain_strings_pass():
 def test_apple_only_files_are_skipped():
     assert check_msvc_portability("engine/backends/metal/tests/test_x.cpp", 'void f() { setenv("A", "1", 1); }\n') == []
     assert check_msvc_portability("engine/client/window/window_macos.mm", "#include <unistd.h>\n") == []
+
+
+def test_bare_isa_macros_fail_outside_the_shared_header():
+    src = "#if defined(__AVX2__) && defined(__FMA__)\n#endif\n#if defined(__F16C__) || defined(__BMI2__)\n#endif\n"
+    problems = check_msvc_portability("engine/cpu/ops/attn.cpp", src)
+    assert [p.split(":")[1] for p in problems] == ["1", "3"]
+    assert check_msvc_portability(ISA_HEADER, src) == []
+    assert check_msvc_portability(REL, "// the __FMA__ macro is explained in x86_isa.h\n") == []

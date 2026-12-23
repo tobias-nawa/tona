@@ -40,6 +40,8 @@ _POSIX_COND = re.compile(r"__linux__|__unix__|__APPLE__|__ANDROID__|__FreeBSD__|
 _SETENV = re.compile(r"(?<![\w:.>])(?:::)?(?:un)?setenv\s*\(")
 _PATH_DECL = re.compile(r"\b(?:std\s*::\s*)?(?:filesystem\s*::\s*|fs\s*::\s*)path\s*&{0,2}\s*(?P<name>[A-Za-z_]\w*)")
 _NARROW_CALLEES = r"(?:(?:EnvVar|EnvGuard)(?:\s+\w+)?|set_env|unset_env|getenv|setenv|putenv|fopen)"
+ISA_HEADER = "engine/cpu/x86_isa.h"
+_BARE_ISA = re.compile(r"\b__(?:FMA|F16C|BMI2)__\b")
 _COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
 
 
@@ -149,7 +151,19 @@ def check_msvc_portability(rel: str, source: str) -> list[str]:
         if _SETENV.search(line):
             problems.append(f"{rel}:{number}: setenv/unsetenv are not on MSVC (use tona::test::set_env / unset_env)")
     problems.extend(_check_path_c_str(rel, code, posix))
+    problems.extend(_check_bare_isa(rel, code))
     return problems
+
+
+def _check_bare_isa(rel: str, code: str) -> list[str]:
+    """__FMA__, __F16C__ and __BMI2__ are not defined by MSVC /arch:AVX2: only cpu/x86_isa.h may test them."""
+    if rel == ISA_HEADER:
+        return []
+    return [
+        f"{rel}:{n}: {m.group(0)} is never defined by MSVC, which leaves the code scalar; use {ISA_HEADER}"
+        for n, line in enumerate(code.split("\n"), 1)
+        if (m := _BARE_ISA.search(line))
+    ]
 
 
 def _check_path_c_str(rel: str, code: str, posix: set[int]) -> list[str]:

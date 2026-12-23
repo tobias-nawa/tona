@@ -96,7 +96,8 @@ void DSpark::load_weights(const Gguf& g) {
         L.down = w_.mat(b.need(p + "ffn_down.weight", {FF, D}));
         L.is_swa = (l != 1);
         L.ring = L.is_swa ? (uint32_t)(swa_ + kMaxBlock) : 0u;
-        const uint64_t cells = L.is_swa ? (uint64_t)L.ring : (uint64_t)max_ctx_;
+        if (!L.is_swa) kv_cap_ = kv_first_step(max_ctx_);
+        const uint64_t cells = L.is_swa ? (uint64_t)L.ring : (uint64_t)kv_cap_;
         const uint64_t kv_floats = ceil_div(cells * KVD, 2);  // halfs -> floats
         L.K_cache = dev_.floats(kv_floats);
         L.V_cache = dev_.floats(kv_floats);

@@ -165,9 +165,10 @@ public:
         if (const Gpu* g = pick(h)) s.vram_gb = std::floor(static_cast<double>(g->vram_total) / GB * 10) / 10;
         s.drafter = default_drafter(s.model, s);
         s.seqs = kMeasuredSeqs;  // limits() below holds what the pages offer
-        s.ctx = 32768;           // the context of every server measurement on the Mac
-        s.ctx_auto = false;      // the start stays at the measured size; "auto" is the user's choice (auto_context())
-        s.oea = false;           // shared experts of parallel conversations: HIP backend only
+        // The planner's context, as on the other platforms: the KV cache grows on demand (stepped KvPool), so the
+        // larger limit reserves nothing up front; a short request keeps the memory and speed of a 32K start
+        s.ctx = auto_context(s);
+        s.oea = false;  // shared experts of parallel conversations: HIP backend only
         s.prompt_cache_gb = h.disk_free > 150 * GB ? 16 : 4;
         return s;
     }

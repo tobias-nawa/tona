@@ -7,7 +7,9 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/backend.h"
@@ -175,7 +177,9 @@ public:
     const float* mtp_logits() const override { return nullptr; }
     size_t mtp_rows() const override { return 0; }
     int32_t mtp_token(size_t) const override { return -1; }
+    bool kv_reserve(int64_t positions) override { return kv_room < 0 || positions <= kv_room; }
 
+    int64_t kv_room = -1;  // < 0: the whole context, else the positions the KV can grow to
     const std::vector<std::vector<int>>& calls() const { return calls_; }
     const std::vector<int32_t>& passed() const { return passed_; }
     void forget_passed() { passed_.clear(); }
@@ -342,6 +346,41 @@ void test_think_reserve(const std::string& gguf_path) {
     EXPECT(roomy.emitted == ref.emitted);
 }
 
+// A KV that cannot grow further ends the answer with the length reason between passes, after the same tokens as
+// without the limit; a prompt that does not fit is refused before the request starts
+void test_kv_reserve(const std::string& gguf_path) {
+    FakeModel m(gguf_path);
+    Tokenizer tok(m.gguf());
+    FakeChat chat;
+    auto run = [&](int64_t room) {
+        FakeBackend be(false);
+        be.kv_room = room;
+        server::Generator gen(m, be, nullptr, tok, chat);
+        be.use_slot(0);
+        gen.prefill({1, 2});
+        std::vector<int32_t> out;
+        auto st = gen.begin(200, [&out](int32_t t) { return out.push_back(t), true; }, server::Sampling{});
+        std::vector<server::Stream*> live{st.get()};
+        while (!st->done) gen.advance(live);
+        return std::pair{out, st->why};
+    };
+    const auto [full, why_full] = run(-1);
+    const auto [cut, why_cut] = run(60);
+    EXPECT(why_cut == server::Stop::length && cut.size() < full.size() && cut.size() + 2 + backend::BMAX >= 60);
+    EXPECT(std::equal(cut.begin(), cut.end(), full.begin()));
+    FakeBackend be(false);
+    be.kv_room = 40;
+    server::Generator gen(m, be, nullptr, tok, chat);
+    bool refused = false;
+    try {
+        gen.select_slot(std::vector<int32_t>(40, 3), {});
+    } catch (const std::runtime_error&) {
+        refused = true;
+    }
+    EXPECT(refused);
+    gen.select_slot(std::vector<int32_t>(20, 3), {});  // fits: no throw
+}
+
 }  // namespace
 
 int main() {
@@ -352,5 +391,6 @@ int main() {
         test_serial_vs_shared(p.string());
         test_history_draft_has_no_virtual_ids(p.string());
         test_think_reserve(p.string());
+        test_kv_reserve(p.string());
     });
 }

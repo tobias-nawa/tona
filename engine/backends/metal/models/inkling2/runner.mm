@@ -145,6 +145,7 @@ const float* Runner::forward(const int* slots, const int* n, int k, const int32_
         if (n[i] < 1 || n[i] > BMAX) throw std::logic_error("Metal backend: pass width outside 1..8");
         total += n[i];
     }
+    for (int i = 0; i < k; i++) ensure_kv(slots[i], at(slots[i]).pos + n[i]);
     if (batch_multi_ && k > 1 && total <= BMAX) {
         run_batch(slots, n, k, tok);
         return logits_.f32();
@@ -204,6 +205,7 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
     check_idle("prefill");
     Slot& s = cur_mut();
     if (s.pos + n > max_ctx_) throw std::runtime_error("Metal backend: prefill exceeds max_ctx");
+    ensure_kv(cur_, s.pos + n);  // the whole prompt before its first chunk
     if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
     ScopedBuf rows{dev_, nll ? dev_.floats((uint64_t)NLL_ROWS * vocab_) : Buf{}};
     for (int done = 0; done < n;) {
@@ -250,12 +252,14 @@ void Runner::draft(int m, int32_t anchor, const float* emb, int nb, std::vector<
     if (!dspark_) throw std::runtime_error("Metal backend (inkling2_loop): draft without DSpark drafter");
     dev_.touch();
     const Slot& s = cur();
+    ensure_kv(cur_, s.pos + nb);
     if (m > 0) dspark_->inject(pass_.feat_buf(), m, last_feat_stride_, s.pos - m);
     dspark_->draft({anchor, emb, s.pos, nb, pass_.lm_head()}, toks, probs);
 }
 
 void Runner::reset() {
     Slot& s = cur_mut();
+    shrink_kv(cur_);
     for (const Buf& b : ring_buffers(s.st.live)) {
         if (b.b) std::memset(b.b.contents, 0, b.b.length);
     }
@@ -380,6 +384,7 @@ void Runner::unstash(const backend::HostSnap& in) {
         reset();
         return;
     }
+    ensure_kv(cur_, in.pos);
     const uint8_t* src = in.state.data();
     for (Buf& b : ring_buffers(s.st.saved)) {
         std::memcpy(b.b.contents, src, b.b.length);
