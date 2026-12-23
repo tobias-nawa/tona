@@ -149,6 +149,12 @@ size_t IkForward::kv_bytes_held() const {
 
 void IkForward::warm_graphs() { p_->warm_graphs(); }
 
+void IkForward::prepare_snapshots() {
+    save();
+    mark_hist();
+    reset();
+}
+
 void IkForward::seal() {
     p_->sealed = true;
     p_->sealed_allocs = dev_alloc_count().load();
