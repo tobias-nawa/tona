@@ -31,6 +31,8 @@ struct DevExperts {
     uint32_t type = 0;
     int64_t in = 0, rows = 0;
     size_t bytes = 0;
+    const uint8_t* vram_end =
+        nullptr;  // end of the VRAM block at base (host_ptrs set): the experts below it are resident
     const uint8_t* expert_ptr(int e) const { return host_ptrs ? host_ptrs[e] : base + (size_t)e * bytes; }
     DevMat expert(int e) const { return {expert_ptr(e), type, in, rows}; }
 };

@@ -87,9 +87,19 @@ inline void layers_setup(bool fault) {
     tona::ref::set_fault(fault);
 }
 
+// The residual after each layer: a backend that taps more than once per layer (Ornith: after the mixer and after the
+// layer) writes slots / n_layer slots per layer, the last of them at the end of the layer
+inline std::vector<std::vector<float>> layer_ends(std::vector<std::vector<float>> slots, size_t n_layer) {
+    const size_t per_layer = n_layer ? slots.size() / n_layer : 0;
+    if (per_layer < 2) return slots;
+    std::vector<std::vector<float>> ends;
+    for (size_t l = 0; l < n_layer; l++) ends.push_back(std::move(slots[l * per_layer + per_layer - 1]));
+    return ends;
+}
+
 // One step: the oracle takes the card's residual of the pass it just ran as the input of every layer
-inline void layer_step(tona::ref::Oracle& ref, int32_t token, TapReader& tap, LayerTally& tally) {
-    std::vector<std::vector<float>> card = tap.next();
+inline void layer_step(tona::ref::Oracle& ref, int32_t token, TapReader& tap, LayerTally& tally, size_t n_layer) {
+    std::vector<std::vector<float>> card = layer_ends(tap.next(), n_layer);
     if (card.empty()) throw std::runtime_error("--layers: the card wrote no tap for this step");
     tona::ref::Trace trace;
     trace.forced_residual.assign(card.begin(), card.end() - 1);
@@ -110,8 +120,13 @@ inline bool layer_report(const LayerTally& t, bool fault) {
 }
 
 // Every step the oracle takes the card's residual as the input of each layer; no top-1 or logits comparison
+struct LayersRun {
+    size_t n_gen, vocab, n_layer;
+    bool fault;
+};
 inline bool run_layers(tona::backend::Backend& be, tona::ref::Oracle& ref, const std::vector<int32_t>& ids,
-                       size_t n_gen, size_t vocab, bool fault) {
+                       const LayersRun& run) {
+    const auto [n_gen, vocab, n_layer, fault] = run;
     TapReader tap(std::getenv("TONA_TAP_OUT"));
     layers_setup(fault);
     LayerTally tally;
@@ -119,7 +134,7 @@ inline bool run_layers(tona::backend::Backend& be, tona::ref::Oracle& ref, const
     for (size_t i = 0; i < ids.size() + n_gen; i++) {
         const int32_t token = i < ids.size() ? ids[i] : next;
         const float* lg = be.forward(&token, 1);
-        layer_step(ref, token, tap, tally);
+        layer_step(ref, token, tap, tally, n_layer);
         next = (int32_t)(std::max_element(lg, lg + vocab) - lg);
         be.commit(1);
     }

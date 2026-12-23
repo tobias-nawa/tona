@@ -24,9 +24,13 @@ struct IkVramBudget {
     std::function<double(const std::vector<int>&)> decode_loss;
     // device bytes of the host-expert ring for `slots` experts per layer (host_ring_plan.h ring_need): the ring is
     // allocated after the weights, so its bytes come out of what the experts and the cache share; empty: none
-    std::function<int64_t(const std::vector<int>&)> ring_bytes;
+    std::function<int64_t(const std::vector<int>&, double)> ring_bytes;
+    // parts per layer of that ring at the link the plan assumed: the engine's ring is at least as fine
+    // (ring_parts_used)
+    std::function<int(const std::vector<int>&, double)> ring_parts;
     // seconds the link needs for the missing bytes of one pass (the ring's copy), for the pass choice
-    std::function<double(const std::vector<int>&)> ring_copy_seconds;
+    std::function<double(const std::vector<int>&, double)> ring_copy_seconds;
+    double host_exposed_share = 0.6;  // of that time (kRingExposedShare; 1 for direct reads: ik_host_path.h)
     // bytes of the FP8 attention copies when every expert is resident (vram_geometry.h cuda_fp8_bytes), 0 when the card
     // has no FP8 tensor cores; prefill speed that they give (rate with / rate without - 1), traded 1:1 against context
     int64_t dense_fp8_bytes = 0;
@@ -58,6 +62,7 @@ struct IkVramPlan {
     int64_t host_expert_bytes = 0;
     std::vector<int> vram_experts_by_layer;  // empty: uniform vram_experts_per_layer
     bool fp8_dense = false;                  // the FP8 attention copies are made (every expert resident and they pay)
+    int ring_parts = 1;                      // parts per layer of the host-expert ring the plan reserved bytes for
 };
 
 inline void check_ik_host_offload(const IkVramBudget& b, int64_t host_bytes) {
@@ -117,9 +122,16 @@ inline IkVramPlan plan_ik_vram(const IkVramBudget& b) {
     tona::inkling::VramPlan p = tona::inkling::plan_vram(s);
     // The ring's bytes depend on how many experts are missing and that on the ring's bytes: plan again with the ring of
     // the last plan until they agree (each step only moves experts out of VRAM, so two steps settle it)
+    // The parts of the ring trade its bytes against pass time, so the bytes the cache and the ring share enter (zero
+    // where the context is at its request: the freed bytes would buy nothing).
     int64_t ring = 0;
+    double shared = 0.0;
+    const auto shared_of = [&](const tona::inkling::VramPlan& q, int64_t ring_now) {
+        return q.max_ctx < s.wanted_ctx ? (double)(q.max_ctx * b.kv_per_pos + ring_now) : 0.0;
+    };
     for (int step = 0; step < 4 && b.ring_bytes; ++step) {
-        const int64_t need = b.ring_bytes(p.vram_experts);
+        shared = shared_of(p, ring);
+        const int64_t need = b.ring_bytes(p.vram_experts, shared);
         if (need == ring) break;
         ring = std::max(ring, need);
         s.fixed_buffers = b.state_and_work + ring;
@@ -128,12 +140,14 @@ inline IkVramPlan plan_ik_vram(const IkVramBudget& b) {
     const bool fp8 = ik_keep_fp8(b, s, p);
     if (p.max_ctx < kMinCtx) p.max_ctx = std::min(kMinCtx, native);
     check_ik_host_offload(b, (int64_t)p.host_expert_bytes);
+    const int ring_parts = b.ring_parts ? b.ring_parts(p.vram_experts, shared) : 1;
     return {p.max_ctx,
             p.vram_experts_per_layer,
             (int64_t)p.vram_expert_bytes,
             (int64_t)p.host_expert_bytes,
             std::move(p.vram_experts),
-            fp8};
+            fp8,
+            ring_parts};
 }
 
 // Per-call token stride of IkCudaBackend::prefill(). Under TONA_DETERMINISTIC=1 without NLL, stay in narrow passes

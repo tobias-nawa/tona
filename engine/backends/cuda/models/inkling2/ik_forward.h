@@ -24,6 +24,7 @@ struct IkForwardFlags {
     int wddm_flush_stride = 0;  // >0 under a display watchdog: flush the stream every N visits of a wide pass
     bool defer_kv = false;      // the global caches start small; IkForward::resize_kv gives them their size
     bool dense_fp8 = true;      // may make the FP8 attention copies (when every expert is resident and the card can)
+    int ring_parts = 1;         // parts per layer of the host-expert ring the plan reserved bytes for (a lower limit)
 };
 
 class IkForward {

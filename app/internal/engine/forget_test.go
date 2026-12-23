@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -78,7 +79,7 @@ func TestQueueKeepsWishesUntilTheEngineAnswers(t *testing.T) {
 	if q.Pending() != 2 {
 		t.Fatalf("pending %d", q.Pending())
 	}
-	if fi, err := os.Stat(q.path); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(q.path); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("file %v %v", fi, err)
 	}
 	var calls []map[string]any

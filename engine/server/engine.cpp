@@ -170,16 +170,11 @@ bool Engine::admit_with_free_slot() {
     std::shared_ptr<Job> j;
     {
         std::lock_guard lk(mu_);
-        auto it = next_job(q_, !act_.empty() || !parked_.empty());
-        if (pidx >= 0 && (it == q_.end() || parked_[pidx].act->job->prio() <= (*it)->prio()))
-            j.reset();
-        else if (it != q_.end()) {
-            j = *it;
-            q_.erase(it);
-            cur_.push_back(j);
-        }
+        const auto it = next_job(q_, !act_.empty() || !parked_.empty());
+        if (it != q_.end() && !(pidx >= 0 && parked_[pidx].act->job->prio() <= (*it)->prio())) j = *it;
     }
     if (j) {
+        if (!claim_queued(j)) return false;  // waits at its place in q_ (or was taken by somebody else)
         admit(std::move(j));
         return true;
     }

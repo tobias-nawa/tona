@@ -150,7 +150,7 @@ Forward::Forward(const Inkling2LoopModel& m, CtxLimit ctx, const Gguf* drafter, 
         fuse_ = fast_ ? (unsigned)env::integer("TONA_INKLING_FUSE", 185) : 0;
         log_vram_reading("the weights");
         alloc_buffers();
-        picks_.init((int)h_.n_layer, (int)h_.n_expert);
+        picks_.init((int)h_.n_layer, (int)h_.n_expert), reads_.init(w_.layers, (int)h_.n_expert);
         max_ctx_ = fit_context(ctx, drafter);
         alloc_slots(max_ctx_);
         if (drafter) {

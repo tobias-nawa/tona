@@ -8,6 +8,7 @@
 #include <numeric>
 #include <vector>
 
+#include "backends/cuda/models/inkling2/ik_host_path.h"
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "backends/cuda/plan.h"
 #include "backends/metal/host_math.h"
@@ -119,10 +120,12 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
     tona::cuda::IkVramBudget b;
     b.free_vram = card, b.reserve = reserve, b.dense_weights = f.dense_bytes, b.auto_ctx = s.ctx_auto;
     b.expert_weights = std::accumulate(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end(), int64_t{0});
-    b.state_and_work = 2 * inkling::cuda_state_bytes(f.shape, cuda_pass) +
-                       inkling::cuda_work_bytes(f.shape, cuda_pass, drafter ? static_cast<int>(f.drafter_targets) : 0);
-    b.drafter_vram = drafter ? inkling::kCudaDrafterVramBytes : 0;
-    b.kv_per_pos = kv_row, b.wanted_ctx = wanted, b.native_ctx = f.native_ctx, b.n_expert = f.n_expert;
+    b.state_and_work = inkling::cuda_fixed_bytes(f.shape, cuda_pass, drafter ? static_cast<int>(f.drafter_targets) : 0,
+                                                 drafter, kInklingDenseRoundLoss);
+    b.drafter_vram = drafter ? inkling::kCudaDrafterWeightBytes + inkling::kCudaDrafterExtraBytes : 0;
+    // the engine charges the drafter's cache per planned position beside the main rows (ik_backend.cu, kv_per_pos)
+    b.kv_per_pos = kv_row + (drafter ? drafter_row_bytes(f, false) : 0), b.wanted_ctx = wanted;
+    b.native_ctx = f.native_ctx, b.n_expert = f.n_expert;
     b.n_layer = f.n_layer, b.loop_start = f.loop_start, b.loop_end = f.loop_end, b.loop_count = f.loop_count;
     b.layer_expert_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
     b.free_host_ram = free_host_bytes(s);
@@ -148,14 +151,11 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
     inkling::RingShape ring;
     ring.n_layer = f.n_layer, ring.loop_start = f.loop_start, ring.loop_end = f.loop_end,
     ring.loop_count = f.loop_count;
-    ring.n_expert = f.n_expert;
+    ring.n_expert = f.n_expert, ring.pass_compute_seconds = inkling::cuda_pass_compute_seconds(cuda_pass);
     ring.layer_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
     ring.tensor_bytes.assign(f.layer_largest_tensor_bytes.begin(), f.layer_largest_tensor_bytes.end());
     const double copy = link * inkling::kCudaCopyLinkShare;
-    b.ring_bytes = [ring, copy](const std::vector<int>& slots) { return inkling::ring_need(ring, slots, copy).bytes; };
-    b.ring_copy_seconds = [ring, copy](const std::vector<int>& slots) {
-        return inkling::ring_need(ring, slots, copy).copy_seconds;
-    };
+    tona::cuda::ik_set_host_path(ring, b, copy, link * inkling::kCudaMappedReadLinkShare);
     b.decode_loss = inkling::make_decode_loss(shape, device_bytes_per_s,
                                               link * inkling::kCudaMappedReadLinkShare * inkling::kDecodeBandwidthShare,
                                               b.cold_share);
@@ -205,10 +205,7 @@ static int64_t cuda_engine_ctx(const Settings& s, int64_t card, int64_t reserve,
         const std::vector<int> narrow = placed(inkling::kCudaDefaultPass), wide = placed(inkling::kCudaFullCardPass);
         pass = inkling::kCudaDefaultPass;
         const auto priced = cuda_budget(s, card, reserve, wanted, kv_row, inkling::kCudaDefaultPass);
-        inkling::PassRates rates;
-        if (!wide.empty() && !narrow.empty())
-            rates.ring_copy_narrow = priced.ring_copy_seconds(narrow),
-            rates.ring_copy_wide = priced.ring_copy_seconds(wide);
+        const inkling::PassRates rates = tona::cuda::ik_pass_rates(priced, narrow, wide);
         if (!wide.empty() &&
             (narrow.empty() ||
              inkling::pass_tradeoff(priced.decode_loss(narrow), priced.decode_loss(wide), rates).wide_pays))

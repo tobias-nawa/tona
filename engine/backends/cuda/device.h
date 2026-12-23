@@ -30,6 +30,12 @@ inline std::atomic<uint64_t>& dev_alloc_count() {
     return n;
 }
 
+// Bytes the live DevBufs asked for; the memory stage log (TONA_CUDA_ALLOC_CHECK) sets it beside what the card gave
+inline std::atomic<int64_t>& dev_live_bytes() {
+    static std::atomic<int64_t> n{0};
+    return n;
+}
+
 class DevBuf {
 public:
     DevBuf() = default;
@@ -56,6 +62,7 @@ public:
         if (bytes == 0) return;
         cuda_check(cudaMalloc(&ptr_, bytes), "cudaMalloc");
         dev_alloc_count().fetch_add(1, std::memory_order_relaxed);
+        dev_live_bytes().fetch_add((int64_t)bytes, std::memory_order_relaxed);
         bytes_ = bytes;
         owned_ = true;
     }
@@ -70,7 +77,10 @@ public:
         cuda_check(cudaMemsetAsync(ptr_, 0, bytes_, st), "cudaMemsetAsync");
     }
     void reset() {
-        if (ptr_ && owned_) cudaFree(ptr_);
+        if (ptr_ && owned_) {
+            cudaFree(ptr_);
+            dev_live_bytes().fetch_sub((int64_t)bytes_, std::memory_order_relaxed);
+        }
         ptr_ = nullptr;
         bytes_ = 0;
         owned_ = true;

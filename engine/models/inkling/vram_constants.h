@@ -18,8 +18,29 @@ inline constexpr int kCudaDefaultPass = 512;
 inline constexpr int kCudaFullCardPass = 1024;
 // Target layers whose features the DSpark drafter reads (the taps of IkDrafter::target_layers)
 inline constexpr int kDsparkTargets = 4;
-// CUDA: DSpark Q8_0 weights (about 504 MiB) plus scratch, without the draft KV
-inline constexpr int64_t kCudaDrafterVramBytes = 640ll << 20;
+// CUDA: the DSpark drafter's tensors in the file (the installer's InklingFiles::drafter_weights is the same number, a
+// test holds them equal)
+inline constexpr int64_t kCudaDrafterWeightBytes = 491956352;
+// CUDA: what the drafter takes beyond its tensors, without the draft feature buffer (that one is in the work buffers):
+// its rings and scratch (about 8 MiB beside the 12 MiB of rings the engine reports) and the driver's rounding and
+// kernel modules of the drafter's first launches, 57 to 63 MiB in the stage log of the 16 GB card at passes of 512 and
+// 1,024 (568 and 544 MiB taken, less the tensors and the 36 and 18 MiB of feature buffer), taken at the larger one
+inline constexpr int64_t kCudaDrafterExtraBytes = 63ll << 20;
+// CUDA: the drafter's copy of its rings that a snapshot keeps (338 against 323 MiB planned at a pass of 1,024, 258
+// against 243 at 512: the same 12 MiB)
+inline constexpr int64_t kCudaDrafterSaveBytes = 12ll << 20;
+// CUDA: the split-K partial buffer of the row GEMM, four buffers of kIkRowPartFloats (1 << 20) floats
+// (backends/cuda/kernels/ik_rowgemm.h)
+inline constexpr int64_t kCudaRowPartBytes = 4ll * (1ll << 20) * 4;
+// CUDA: the granule of cudaMalloc: a buffer of 2 MiB or more takes its size rounded up to it, smaller ones are packed
+// by the driver (stage log of the 16 GB card: the rounding bound of the 523 buffers under 1 MiB, 966 MiB, did not
+// occur; the 151 buffers of 2 MiB and more cost 138 MiB, the plan 10,449 plus 138 against 10,548 taken)
+inline constexpr int64_t kCudaGranuleBytes = 2ll << 20;
+// CUDA: the graphs of the narrow passes: decode without logits and the verify widths 1 to 8 with them (warm_graphs
+// captures nine), each holding device memory for the kernel parameters of every node, in proportion to the layer visits
+// of a token: 200 MiB of nine graphs over 48 visits at the 16 GB card (188 MiB at 83 expert slots), 0.463 MiB a visit
+inline constexpr int kCudaGraphCount = 9;
+inline constexpr int64_t kCudaGraphBytesPerVisit = 475ll << 10;
 // CUDA: the share of the link's bytes per second that a kernel reaches when it reads mapped host memory with four or
 // more blocks: 9.6 to 10.2 GB/s on the 16 GB NVIDIA card (PCIe 4.0 x8, 15.75 GB/s per direction), cudaMemcpyAsync 8.4
 // (bench of 2026-12-23). The engine measures it (backends/cuda/host_read.cu); the setup, which has no card to measure,
