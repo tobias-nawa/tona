@@ -95,7 +95,11 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 - Inkling 2 Mini keeps room for its answer: when you set a `max_tokens` limit and thinking is off, Inkling still starts
   thinking on its own, and thinking now ends in time for the answer. In a test of 122 questions, 8 replies ended without
   an answer before and none now. `TONA_THINK_RESERVE=0` switches it off.
-- DECIDE AT THE FREEZE: Ministral 3 <what changes>.
+- Macs: Ministral 3 decodes faster, because it uses the same Metal kernels as the other models (the kernels written only for it
+  are gone). On an M1 Max (32 GB), decode at 4K context goes from 25.0 to 26.0 tok/s (+4.7%) and at 16K from 17.3 to
+  18.8 tok/s (+8.9%); prefill at 4K is unchanged (173.5 to 173.6 tok/s). At 16K the prefill reading was 3% lower in two
+  of three rounds, from machine stalls of single server starts that hit both arms
+  (`research/measurements/2026-12-23-mac-ministral-generic-mv-ab.md`).
 - Setup plans the context from the memory the engine really has: the free graphics memory less the engine's own reserve,
   and for models that keep their cache in main memory the RAM above the pinned experts. It writes no graphics memory
   limit any more; set one with `tona config set vram_gb <GB>` and remove it with `tona config set vram_gb auto`. An
