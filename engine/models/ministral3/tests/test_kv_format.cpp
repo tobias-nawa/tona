@@ -48,6 +48,15 @@ void test_fingerprint() {
     other.n_head_kv = 4;
     hash_kv_format(d, other, KvFormat::Int8);
     EXPECT(b.digest() != d.digest());
+    // Every format has its own fingerprint: a cache on disk of another format is refused and the prompt computed again
+    const KvFormat all[] = {KvFormat::F16, KvFormat::Int8, KvFormat::K8V4};
+    for (const KvFormat x : all)
+        for (const KvFormat y : all) {
+            tona::Hasher hx, hy;
+            hash_kv_format(hx, h, x);
+            hash_kv_format(hy, h, y);
+            EXPECT((hx.digest() == hy.digest()) == (x == y));
+        }
 }
 
 }  // namespace

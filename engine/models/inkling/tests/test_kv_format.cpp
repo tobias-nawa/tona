@@ -58,6 +58,17 @@ void test_state_tag_and_fingerprint() {
     tona::Hasher d;
     hash_kv_format(d, other, KvFormat::Int8);
     EXPECT(b.digest() != d.digest());
+    // Every format has its own fingerprint, so a cache on disk of another format is refused (the checkpoint header
+    // must carry the same fingerprint, test_checkpoint_file) and the prompt is computed again
+    const KvFormat all[] = {KvFormat::F16, KvFormat::Int8, KvFormat::Int4};
+    for (const KvFormat x : all)
+        for (const KvFormat y : all) {
+            tona::Hasher hx, hy;
+            hash_kv_format(hx, h, x);
+            hash_kv_format(hy, h, y);
+            EXPECT((hx.digest() == hy.digest()) == (x == y));
+            EXPECT((kv_state_tag(h, x) == kv_state_tag(h, y)) == (x == y));
+        }
 }
 
 }  // namespace
