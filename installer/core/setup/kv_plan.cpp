@@ -107,11 +107,13 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
         }
         tona::inkling::VramBudget b;
         b.free_vram = card, b.reserve = reserve, b.non_expert_weights = f.dense_bytes, b.expert_weights = experts;
+        if (unified) b.non_expert_weights += inkling::metal_embedding_bytes(f.shape);  // mapped with the weights
         // Metal: its own work buffers, rings and embedding table, with the pass width the backend picks from the
         // working set
         b.fixed_buffers = unified
                               ? inkling::metal_fixed_buffer_bytes(
-                                    f.shape, tona::metal::metal_prefill_chunk(static_cast<uint64_t>(s.vram_gb * GB)))
+                                    f.shape, tona::metal::metal_prefill_chunk(static_cast<uint64_t>(s.vram_gb * GB))) +
+                                    static_cast<int64_t>(tona::metal::kDequantGemmLimitBytes)
                               : inkling::hip_fixed_buffer_bytes(f.shape, inkling::kHipPromptChunk);
         b.drafter_bytes =
             drafter ? inkling::dspark_estimate_bytes(f.drafter_weights, f.drafter_kv_heads, f.drafter_key_length,

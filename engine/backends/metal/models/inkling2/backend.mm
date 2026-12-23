@@ -73,6 +73,7 @@ public:
         if (o.mtp) unsupported("an MTP head file");
         run_.set_batch_multi(batch_multi_from_env());
         dev_.keepalive_reads(w_.buffers());
+        dev_.dequant_scratch(kDequantGemmLimitBytes);  // the prefill GEMM would allocate it at the first prompt
         info_.name = device_name(dev_.dev());
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated() + run_.dspark_bytes();
         // One pool for the weights, buffers and cache: the smaller of the GPU working set and the RAM left after the

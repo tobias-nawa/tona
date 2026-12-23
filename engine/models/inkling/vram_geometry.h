@@ -53,10 +53,12 @@ inline int64_t cuda_state_bytes(const BufferShape& s, int pass) {
 // Metal: what the load holds beside the weights and the global caches, for passes of `chunk` tokens and one slot
 // (backends/metal/models/inkling2/pass.mm Pass::Pass and make_state): the work buffers (floats per token times the
 // chunk), the fixed ones (router offsets, split-K parts, padded logits), the local rings and histories of the state,
-// live and saved, and the token embedding as f16 rows, which unified memory holds beside the rest. The attention
-// partial count 64 and its 130 floats per part are those of kernels/params.h (INK_ATTN_PARTS).
+// live and saved, and the host-visible logits of every slot (runner.mm). The token embedding is not here: Metal
+// gathers its rows from the file mapping (pass.mm), so it counts with the weights (metal_embedding_bytes). The
+// attention partial count 64 and its 130 floats per part are those of kernels/params.h (INK_ATTN_PARTS); the 4 slots
+// are backend::SMAX.
 inline int64_t metal_fixed_buffer_bytes(const BufferShape& s, int chunk) {
-    constexpr int64_t kBmax = 8, kAttnParts = 64, kPartFloats = 130, kFloat = 4;
+    constexpr int64_t kBmax = 8, kAttnParts = 64, kPartFloats = 130, kFloat = 4, kSlots = 4;
     const int64_t nq = s.n_head * s.head_dim, nkv = s.n_head_kv * s.head_dim;
     const int64_t max_blk = s.res_block > 0 ? s.n_layer / s.res_block + 2 : 0;
     const int64_t per_token = 4 * s.d + 2 * max_blk * s.d + 4 * s.d + 3 * s.d + (2 * s.d + s.gate_rank + 2 * s.d) + nq +
@@ -69,8 +71,12 @@ inline int64_t metal_fixed_buffer_bytes(const BufferShape& s, int chunk) {
     const int64_t kv = nkv, hist = (s.conv > 0 ? s.conv - 1 : 0) + kBmax, ring = s.window + kBmax;
     const int64_t local = s.visits - s.global_visits;
     const int64_t state = s.visits * (4 * hist * kv + 4 * hist * s.d) * kFloat + local * 2 * ring * kv * kFloat;
-    return (per_token * pass_cap + fixed) * kFloat + state + s.vocab_real * s.d * 2;
+    return (per_token * pass_cap + fixed + kBmax * kSlots * s.vocab_real) * kFloat + state;
 }
+
+// Metal: the rows of the token embedding, read from the file mapping as BF16 (2 bytes a value); the loader maps them
+// with the other tensors, but the planners' dense weights leave them out because HIP and CUDA look them up on the host
+inline int64_t metal_embedding_bytes(const BufferShape& s) { return s.vocab * s.d * 2; }
 
 // Unified memory (Metal): what one pool holds for the model, the smaller of the GPU working set and the RAM left
 // after the engine's reserve
@@ -82,8 +88,8 @@ inline int64_t unified_pool_bytes(int64_t working_set, int64_t ram_total, int64_
 inline std::string unified_pool_refusal(int64_t needed, int64_t pool) {
     if (needed <= pool) return "";
     return std::format(
-        "Metal backend (inkling2_loop): the model needs {:.1f} GB of memory at the start and this Mac gives it {:.1f} "
-        "GB (the GPU working set, or the RAM less the engine's reserve); use a smaller model or a Mac with more memory",
+        "Metal backend (inkling2_loop): this model needs {:.1f} GB of memory to start (weights, buffers and the first "
+        "part of the context), and this Mac can give it {:.1f} GB; use a smaller model or a Mac with more memory",
         static_cast<double>(needed) / 1e9, static_cast<double>(pool) / 1e9);
 }
 
