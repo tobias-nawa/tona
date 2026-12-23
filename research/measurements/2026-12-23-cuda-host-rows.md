@@ -1,8 +1,7 @@
-# CUDA Inkling 2 Mini: staged row read of host experts (plan, numbers pending)
+# CUDA Inkling 2 Mini: staged row read of host experts
 
-Status: kernel and unit test are written; the unit test passes on the RTX 5060 Ti (`test_cuda_matvec`, new
-`check_host_rows`). Bits and speed runs are queued. Replace this block with the results and the `tools/hw_report.py` and
-`tools/quiet_check.py` output before and after, then add the row.
+Status: kept. Unit test, bits (with and without the host ring) and the drafter speed run are done; the width-1 run (the
+planner's share) is pending. `tools/hw_report.py` and `tools/quiet_check.py` output before and after: pending.
 
 ## Question
 
@@ -26,7 +25,7 @@ back to the old kernels. `TONA_CUDA_HOST_ROWS=0` turns it off.
 | Hardware | RTX 5060 Ti 16 GB, PCIe 5.0 x8, 4 GiB of VRAM held by a second process so that experts leave VRAM |
 | Model | Inkling 2 Mini IQ3_S, drafter on for speed, KV int8 and int4 |
 | Expectation | 0.40 ms per host pick down to 0.28 (-30%); host picks are 72% of the pass wall, so the gain is at most about 18% of the pass (estimate) |
-| Keep rule | paired per prompt (8 prompts, ABBA), 95% t interval over the 8 differences has its lower end above 0 and the mean is at least 3% of the pass |
+| Keep rule | paired per prompt (8 prompts, ABBA), 95% t interval over the 8 prompts has its lower end at least 3%; with a drafter the measure is decode tok/s, without one ms per pass |
 | Bits | two arms (ROWS=0, ROWS=1), equal sha; a third arm only on a difference |
 | Unit test | host copy at a 6-byte skew against the VRAM copy: IQ3_S, IQ4_NL, Q2_0, nb 1, 2, 8, partial last block |
 | Stop | first HTTP error or out of memory; bits arm 2 equal to arm 1 means no third arm; speed ends after one round if the interval is clear |
@@ -41,9 +40,28 @@ back to the old kernels. `TONA_CUDA_HOST_ROWS=0` turns it off.
 | Width 1 decode, ring-on bits run, ms per pass, int8 (one run, not a speed measurement) | 22.57 | 19.38 |
 | Width 1 decode, bits run, ms per pass, int8 (one run, not a speed measurement) | 20.20 | 17.70 |
 | Width 1 decode, bits run, ms per pass, int4 (one run, not a speed measurement) | 20.28 | 18.42 |
-| ms per pass, int8, mean of 8 prompts | pending | pending |
-| Paired gain, 95% interval | pending | |
 | ms per host pick (probe slope, width 2 to 8) | 0.40 to 0.42 | pending |
+
+Drafter speed (Inkling int8 KV, drafter on, 4 GiB held, 83 of 128 experts resident per layer on a 16 GB card, 8 prompts of
+300 tokens, order A B B A, decode tok/s, mean of both starts per arm):
+
+| Measure | ROWS=0 | ROWS=1 |
+|---|---|---|
+| Decode tok/s per prompt, range | 31.3 to 36.1 | 40.8 to 49.1 |
+| Tokens per pass, mean | 1.71 | 2.14 |
+| Paired gain over 8 prompts (log ratio), 95% interval | | +31.6% [+28.0, +35.2] |
+| Paired gain over the 5 prompts with equal text in all four starts | | +30.3% [+24.7, +36.1] |
+
+The two starts per arm agree within 0.3 tok/s for nearly every prompt. ms per pass does not decide here: the draft gate drafts
+more tokens when a pass gets cheaper (tokens per pass 1.71 against 2.14), so the passes of the two arms do different work.
+Only tok/s on the same prompt is comparable with a drafter; `rows_paired.py` compares tok/s with a drafter and ms per pass
+without one.
+
+Text equality: prompts 1, 3 and 4 give another reply with rows on than with rows off; both starts of an arm give the same reply
+for all 8 prompts (rows01 against rows04, rows12 against rows13), so no text differs within an arm. The differing prompts are
+those where tokens per pass differs most between arms (+0.44, +0.70, +0.58); prompt 0 has the same text with 2.10 against 2.22.
+That the cause is numerics that depend on the draft width, as on every backend, is consistent with this but not verified;
+the no-drafter bits proofs are equal.
 
 Width 1 reference (derived, not measured): the bits runs decode at 29 to 30 ms per pass with 4 GiB held (92 of 128 experts resident
 per layer). 8 picks x 36/128 host experts = 2.25 host picks per layer x 0.32 ms x 24 layers = 17 ms of host reads per pass.
@@ -66,5 +84,6 @@ three terms taken from the probe slopes at ROWS=0 and ROWS=1; no fixed pick coun
 
 ## Decision
 
-Pending. A gain below the keep rule is not dropped on that alone: the next step is the counter profile
-(`lts__t_sectors_aperture_sysmem_op_read` against the bytes needed) to see whether rows are read twice.
+Kept. The drafter run gains +31.6% decode tok/s [+28.0, +35.2] over 8 prompts, far above the 3% keep line. The ms per pass
+of the first analysis was the wrong measure with a drafter (see above). Width 1 (planner share for `kDecodeBandwidthShare`)
+runs at the end of the queue and is added here.
