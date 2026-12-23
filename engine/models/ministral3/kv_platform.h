@@ -17,10 +17,11 @@ using tona::KvPlatform;
 // The format each platform starts with when TONA_MINISTRAL_KV is not set, one line per platform. A platform changes its
 // line only after its own proof: HIP has it (needles 120 of 120 at 60,000 tokens in both formats, decode and prefill
 // within -1% to +6% of int8, 28.6% more context on a 16 GB card;
-// research/measurements/2026-12-23-ministral-k8v4-hip.md), CUDA and Metal read int8 until theirs. The setup's context
-// table (core/memory/kv_rows.h) reads the same lines.
+// research/measurements/2026-12-23-ministral-k8v4-hip.md), so does CUDA (rows byte-equal to the host rows, decode
+// and prefill within the spread of int8, NLL within the bound), Metal reads int8 until its own proof. The setup's
+// context table (core/memory/kv_rows.h) reads the same lines.
 inline constexpr KvFormat kKvDefaultHip = KvFormat::K8V4;
-inline constexpr KvFormat kKvDefaultCuda = KvFormat::Int8;
+inline constexpr KvFormat kKvDefaultCuda = KvFormat::K8V4;
 inline constexpr KvFormat kKvDefaultMetal = KvFormat::Int8;
 inline constexpr KvFormat kKvDefaultCpu = KvFormat::Int8;
 

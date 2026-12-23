@@ -32,7 +32,7 @@ void test_row_sizes() {
 // The platform's default: K8V4 on HIP (proven there), int8 on the others until they have their proof
 void test_platform_default() {
     EXPECT(kv_default(KvPlatform::Hip) == KvFormat::K8V4);
-    EXPECT(kv_default(KvPlatform::Cuda) == KvFormat::Int8);
+    EXPECT(kv_default(KvPlatform::Cuda) == KvFormat::K8V4);
     EXPECT(kv_default(KvPlatform::Metal) == KvFormat::Int8);
     EXPECT(kv_default(KvPlatform::Cpu) == KvFormat::Int8);
     EXPECT(kv_format_for(real_shape(), KvPlatform::Hip) == KvFormat::K8V4 || tona::env::text("TONA_MINISTRAL_KV"));
