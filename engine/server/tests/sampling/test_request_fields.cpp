@@ -60,7 +60,7 @@ void check_every_other_file(const fs::path& src, const std::set<std::string>& bo
     bool scope_reads = false;
     for (const fs::directory_entry& e : fs::recursive_directory_iterator(src)) {
         const fs::path& f = e.path();
-        if (f.extension() != ".cpp" || f.string().contains("/tests/") ||
+        if (f.extension() != ".cpp" || f.generic_string().contains("/tests/") ||
             kOtherEndpoints.contains(f.filename().string()))
             continue;
         check(f, both, "either", false);

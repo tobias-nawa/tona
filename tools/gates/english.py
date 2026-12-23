@@ -32,6 +32,7 @@ GERMAN_OK_PATHS = (
     "scripts/bench-long-code.txt",
     "engine/context/memory/memory_words.cpp",  # words that mark pasted text, in the languages the memory knows
     "engine/context/memory/memory_phrases.cpp",  # the phrase tables of project memory, one per language
+    "engine/context/memory/memory_phrases_more.cpp",  # the German, French, Spanish and Italian tables
     *THIRD_PARTY,
     *TEST_PATHS,
     "research/2026-11-25-ornith-license.md",

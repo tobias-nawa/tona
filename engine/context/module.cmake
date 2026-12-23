@@ -34,6 +34,7 @@ add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_filters.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_words.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_phrases.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/memory/memory_phrases_more.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_judge_queue.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_gate.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_store.cpp

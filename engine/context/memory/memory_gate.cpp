@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <span>
 
 #include "context/memory/memory_filters.h"
 #include "context/memory/memory_phrases.h"
@@ -12,7 +13,7 @@ namespace tona::context {
 
 namespace {
 
-using List = std::initializer_list<std::string_view> PhraseTable::*;
+using List = std::span<const std::string_view> PhraseTable::*;
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || (c & 0x80) != 0; }
 
