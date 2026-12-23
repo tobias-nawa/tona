@@ -63,7 +63,9 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 - On AMD cards the experts that the router picks most often stay in graphics memory when a card cannot hold all of
   them; before, the first ones by index stayed. On an RX 9060 XT (other programs held 1.66 GiB) the automatic context
   grows from 158,988 to 230,210 positions at the same speed within 2% (ms per pass 0.4% lower, decode 2.0% lower in
-  tok/s). At a requested 262,144 positions decode is 6.6% faster (`research/measurements/2026-12-23-expert-order.md`).
+  tok/s). DECIDE AT THE FREEZE (new proof against all experts resident): that comparison was against a start that
+  already missed experts, and the rule is now exact (at most 2.9% decode against all experts resident), so the number
+  becomes smaller. At a requested 262,144 positions decode is 6.6% faster (`research/measurements/2026-12-23-expert-order.md`).
   The card can hold 262,144 positions when asked, and 165,000 with an 8 bit cache
   (`research/measurements/2026-12-23-hip-vram-accounting.md`).
 - Lookback notes: a later question gets the ledger items that fit it as a note before its message, and the note keeps
