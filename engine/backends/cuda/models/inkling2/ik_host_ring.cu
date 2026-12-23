@@ -110,14 +110,16 @@ void IkForward::Impl::ring_plan() {
         (int)env::integer("TONA_IK_RING_PARTS", tona::inkling::ring_parts_used(measured, ring_parts_planned));
     ring.part_experts = tona::inkling::ring_part_experts(most_missing, parts);
     ring.first_unit.assign(sched.size(), -1);
-    size_t tensors = 0;
+    size_t tensors = 0, with_host = 0, covered = 0;
     for (size_t vi = 0; vi < sched.size(); ++vi) {
         const int vn = vram_experts_for(sched[vi].layer);
         if (host_expert_bytes(sched[vi].layer) == 0) continue;
         ring.first_unit[vi] = (int)ring.units.size();
         const MoeWeights& mw = m.layers()[sched[vi].layer].moe;
         for (bool down : {false, true}) {
+            ++with_host;
             if (!ring_covers(down ? *mw.down_exps : *mw.gate_exps, down)) continue;  // the matvec reads these directly
+            ++covered;
             for (int lo = 0; lo < E - vn; lo += (int)ring.part_experts) {  // places in the host block, not expert ids
                 ring.units.push_back({(uint32_t)vi, down, lo, std::min(E - vn, lo + (int)ring.part_experts)});
                 ++tensors;
@@ -131,9 +133,9 @@ void IkForward::Impl::ring_plan() {
     std::fprintf(stderr,
                  "ik host ring: link %.1f GB/s, direct read %.1f GB/s, from %d tokens, %d parts per layer: 2 slots of "
                  "%.1f MiB (%zu experts), %zu parts per "
-                 "pass, tables %.0f KiB\n",
+                 "pass, tables %.0f KiB; covers %zu of %zu expert tensors with host experts\n",
                  link / 1e9, direct / 1e9, ring.min_tokens, parts, (double)ring.slot[0].bytes() / (1 << 20),
-                 ring.part_experts, ring.units.size(), (double)ring.table_mem.bytes() / 1024);
+                 ring.part_experts, ring.units.size(), (double)ring.table_mem.bytes() / 1024, covered, with_host);
 }
 
 void IkForward::Impl::ring_begin_pass() {
