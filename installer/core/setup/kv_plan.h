@@ -77,6 +77,19 @@ inline constexpr int kContextUseful = 8192;
 // models asks it
 int kv_card_context(const std::string& model, const std::string& drafter, double card_gb, double ram_gb);
 
+// The context one agent gets on a Mac with `working_set_gib` GiB of GPU working set and `ram_gib` GiB of RAM, planned
+// as the Metal backend starts: the weights, the cache and every buffer share one pool, and the engine's own planner
+// (kv_engine_ctx) gives 0 where it does not start. Models whose cache the engine does not plan (Coder, Ornith, Qwen4,
+// Bolt, Bienenelfe) take the pool less the weights they keep resident (metal_resident_gb) over the bytes of one
+// position of their cache, in grains of kContextGrain, with no floor; a model without a cache row (audio, documents)
+// returns kContextFloor. The setup's choice of models asks it; the card-based kv_card_context assumed a discrete card.
+int kv_unified_context(const std::string& model, const std::string& drafter, double working_set_gib, double ram_gib);
+
+// The context the recommended setup `s` gets when the engine starts, on any platform: the engine's planner for the
+// models that plan it, the card's share divided by the row for the others, on a Mac the unified planner. 0: the engine
+// refuses to start. The gate of the recommendation reads it.
+int64_t kv_start_context(const std::string& backend, const Settings& s);
+
 // RAM limit from which the setup asks for two agents. Below the RAM that keeps all experts pinned, the cache does not
 // limit the context; the floor then is the positions the setup hands out in total (kContextFloor per wanted agent)
 inline constexpr double kTwoAgentRamGb = 24;
