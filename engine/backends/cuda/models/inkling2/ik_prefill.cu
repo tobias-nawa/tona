@@ -24,6 +24,7 @@ int expert_bn() {
     static const int bn = (int)env::integer("TONA_IK_BN", 128);
     return bn;
 }
+
 }  // namespace
 
 const IkFp8Mat* IkForward::Impl::fp8_mat(const TensorInfo& t) {
@@ -84,7 +85,8 @@ void IkForward::Impl::group_experts(const int* ids, int n_pairs) {
 }
 
 // The expert matvec of the narrow passes, else the grouped GEMM over the pairs grouped by group_experts
-void IkForward::Impl::launch_experts(uint32_t type, const kern::MatvecArgs& m, const __half* xh) {
+void IkForward::Impl::launch_experts(uint32_t type, const kern::MatvecArgs& m, const __half* xh, int slot_lo,
+                                     int slot_hi) {
     if (!wide_pass || !ik_experts_use_gemm(type, m.k, m.out_rows)) {
         kern::launch_matvec(type, m, st);
         return;
@@ -93,6 +95,7 @@ void IkForward::Impl::launch_experts(uint32_t type, const kern::MatvecArgs& m, c
     IkGemmArgs a{};
     a.w = m.w, a.exp_ptrs = m.exp_ptrs, a.xh = xh, a.pairs = gpairs.as<int32_t>(), a.tasks = gtasks.as<IkGemmTask>();
     a.y = m.y, a.row_bytes = m.row_bytes, a.exp_bytes = m.exp_bytes, a.k = m.k, a.out_rows = m.out_rows;
+    a.slot_lo = slot_lo, a.slot_hi = slot_hi;
     a.n_tasks_dev = gcount.as<int>(), a.x_div = m.x_div, a.n_tasks = (int)(nt * h.n_used / bm + h.n_expert);
     const bool wide_n = expert_bn() == 128;
     const bool ok = bm == 128  ? ik_gemm_launch<128>(type, a, a.n_tasks, st)

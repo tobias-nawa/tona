@@ -3,7 +3,9 @@
 // Internal state of IkForward (ik_forward.cu, ik_visit.cu): weights on the device, the state of every visit slot, the
 // block list of the depth attention and the scratch vectors of one token.
 #pragma once
+
 #include <array>
+#include <climits>
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -20,6 +22,7 @@
 #include "backends/cuda/kernels/matvec.h"
 #include "backends/cuda/models/inkling2/ik_expert_order.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"
+#include "backends/cuda/models/inkling2/ik_host_ring.h"
 #include "backends/cuda/models/inkling2/ik_prof.h"
 #include "core/backend.h"
 #include "models/ref/ref_ops.h"
@@ -143,7 +146,8 @@ struct IkForward::Impl {
     void mv_chunk(const TensorInfo& w, IkQuantX& q, int vec, const float* x, float* y, TokSpan span);
     void gemm_dense(const TensorInfo& w, IkQuantX& q, int vec, float* y);
     void group_experts(const int* ids, int n_pairs);
-    void launch_experts(uint32_t type, const kern::MatvecArgs& a, const __half* xh);
+    void launch_experts(uint32_t type, const kern::MatvecArgs& a, const __half* xh, int slot_lo = 0,
+                        int slot_hi = INT_MAX);
     void launch_pass(CudaGraphExec* exec);
     void fetch_logits(int n_log, float* out);
     void upload_inputs(const int32_t* tokens, int n);
@@ -151,6 +155,18 @@ struct IkForward::Impl {
     std::vector<DevBuf*> state_bufs();  // histories of every slot, then the rings of the local ones, in slot order
     std::vector<DevBuf*> hist_bufs();
     std::vector<IkSlot*> global_slots();
+    // The experts that stay in host memory, through a device ring in the wide passes (ik_host_ring.cu)
+    size_t host_expert_bytes(uint32_t layer) const;
+    void ring_begin_pass();
+    void ring_plan();
+    double ring_link_rate();
+    void ring_queue_copy(size_t unit);
+    void ring_before_visit(size_t vi);
+    void ring_end_pass();
+    void launch_experts_ringed(uint32_t type, kern::MatvecArgs a, const __half* xh, uint32_t layer, const TensorInfo& t,
+                               bool down);
+    const uint8_t* const* ring_table(const TensorInfo& t, const IkRingUnit& u, int slot);
+    IkHostRing ring;
     void forward_body();  // the visits and the head up to the logits on the device
     void capture_graph(CudaGraphExec& exec);
     CudaGraphExec* graph_for(int n, int n_log);
