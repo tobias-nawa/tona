@@ -62,7 +62,10 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   the other format is computed again.
 - Lookback notes: a later question gets the ledger items that fit it as a note before its message, and the note keeps
   its bytes until the next batch, so the prefix cache keeps hitting. The ledger shares one budget between the head, the
-  guard block and the notes.
+  guard block and the notes. In a card test with 200 synthetic decisions (Inkling 2 Mini, 8K window, without recall),
+  questions about a decision that the head no longer shows: 15 of 15 right with notes against 0 of 15 before, and 10 of
+  10 against 0 of 10 for a later question; at 32K 14 of 15 and 9 of 10
+  (`research/measurements/2026-12-23-ledger-notes-card.md`).
 - Macs grow the cache of Inkling 2 Mini and Qwen4 in steps instead of holding the whole context from the start. At 16K
   context Inkling's decode and prefill are unchanged (decode 18.1 against 18.3 tok/s, prefill 272 against 273 tok/s; Qwen4
   is not measured); an 86K request of Inkling peaked at 20.5 GB of wired memory instead of 23.3 GB
