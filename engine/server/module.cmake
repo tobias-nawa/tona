@@ -299,6 +299,28 @@ tona_unit_test(lifecycle_routes
                ${PROJECT_SOURCE_DIR}/base/progress.cpp
                LIBS tona_cpu tona_chat_lib tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 target_link_options(test_lifecycle_routes PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+tona_unit_test(forget_routes
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/routes/test_forget_routes.cpp ${CMAKE_CURRENT_LIST_DIR}/routes/forget.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_scope.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_rewrite.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/scheduler/model_scheduler.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/request_guard.cpp ${CMAKE_CURRENT_LIST_DIR}/system_status.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/engine.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/engine_forget.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/idle_recal.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/prefill_interleave.cpp ${CMAKE_CURRENT_LIST_DIR}/image_rows.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/engine_report.cpp ${CMAKE_CURRENT_LIST_DIR}/hold_controller.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/job.cpp ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/pass_cost_model.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/disk_writer_owner.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/image_tags.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/prefix_store.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/draft.cpp ${CMAKE_CURRENT_LIST_DIR}/verify.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
+               ${PROJECT_SOURCE_DIR}/base/progress.cpp
+               LIBS tona_cpu tona_chat_lib tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+target_link_options(test_forget_routes PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(routes_openai
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_routes_openai.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp

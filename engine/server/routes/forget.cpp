@@ -54,8 +54,9 @@ void register_forget_routes(ServerContext& ctx) {
         if (!t) return;
         ForgetCounts sum;
         for (const auto& slot : ctx.pool.all()) {
-            const auto lease = slot->lifecycle ? slot->lifecycle->try_lease() : ModelLifecycle::Lease{};
-            if (!lease || !slot->engine) continue;  // not loaded: only its files are left, below
+            ModelLifecycle::Lease lease;  // a slot without a lifecycle is always loaded
+            if (slot->lifecycle && !(lease = slot->lifecycle->try_lease())) continue;
+            if (!slot->engine) continue;  // not loaded: only its files are left, below
             const auto n = slot->engine->forget(t->tag, t->all, kWaitForRequests);
             if (!n) return forget_error(res, 503, "busy", "the requests of this chat have not ended yet, try again");
             sum.stash += n->stash, sum.slots += n->slots, sum.files += n->files, sum.failed += n->failed;
