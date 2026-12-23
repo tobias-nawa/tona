@@ -27,6 +27,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <random>
 #include <stdexcept>
@@ -384,6 +385,8 @@ int run_noise(const Options& o, const tona::ModelBase& model, const tona::Tokeni
     tape.visits = tape.flips = 0;
     const bool q8kv = tona::env::flag("TONA_REF_Q8KV");
     int32_t next = -1;
+    std::vector<double> dnll;
+    double mean_nll = 0;
     for (size_t i = 0; i < ids.size() + (size_t)o.n_gen; i++) {
         const int32_t token = i < ids.size() ? ids[i] : next;
         // --noise fault: both oracles round; the second carries TONA_REF_FAULT_*, to see what the bound catches
@@ -400,9 +403,18 @@ int run_noise(const Options& o, const tona::ModelBase& model, const tona::Tokeni
         tape.start(tona::ref::RouteTape::Mode::Off);
         compare(ro.data(), ex, vocab, token, t);
         next = argmax(ex.data(), std::min(ex.size(), vocab));
-        t.worst_nll = std::max(t.worst_nll, std::fabs(tona::backend::neg_log_p(ro.data(), vocab, next) -
-                                                      tona::backend::neg_log_p(ex.data(), vocab, next)));
+        const int32_t target = i + 1 < ids.size() ? ids[i + 1] : next;
+        const double nll_ex = tona::backend::neg_log_p(ex.data(), vocab, target);
+        const double d = tona::backend::neg_log_p(ro.data(), vocab, target) - nll_ex;
+        t.worst_nll = std::max(t.worst_nll, std::fabs(d));
+        dnll.push_back(d), mean_nll += nll_ex;
     }
+    const auto [lo, hi] = tona::check::block_interval(dnll);
+    std::fprintf(stderr,
+                 "Noise nll: rounded minus exact mean %+.5f, 95%% interval over blocks of 64 tokens [%+.5f, %+.5f], "
+                 "mean nll of the exact oracle %.5f\n",
+                 std::accumulate(dnll.begin(), dnll.end(), 0.0) / (double)dnll.size(), lo, hi,
+                 mean_nll / (double)dnll.size());
     std::fprintf(
         stderr, "Noise: %d steps, top-1 equal in %d, worst relative deviation %.6e, worst |d| %.6e, max |d nll| %.6e\n",
         t.steps, t.same_top1, t.worst, t.worst_abs, t.worst_nll);

@@ -54,11 +54,6 @@ TAP_LAYERS = {"hip": ("coder",)}
 LAYER_LINE = re.compile(r"^Layer (\d+): median ([0-9.e+-]+)", re.M)
 LAYER_WIDTH = re.compile(r"^Layers: width (\d+)", re.M)
 NOISE_FACTOR = 2
-# Mini models whose prefill against decode has no verdict: the CPU oracle with int8 activation rounding against the
-# exact oracle alone moves the nll by this much per token at most (tona-check --noise 1, 297 steps), as much as the
-# card's own prefill against decode (Inkling mini on HIP: 44.9), because the random weights and the looped trunk
-# amplify rounding. Faults in these models are caught by their layer check
-PREFILL_NOISE_NLL = {"inkling": 49.7}
 # A fault must show at this multiple of the float rounding bound (the 1% faults seen are 10^4 times above it)
 FAULT_FACTOR = 100
 CALIBRATION_PROMPTS = (
@@ -86,6 +81,10 @@ WIDTHS_SEED, PREFILL_SEED = 3, 5
 CHECK = re.compile(r"^Check: (\d+) steps, top-1 equal in (\d+), worst relative deviation ([0-9.e+-]+)", re.M)
 WIDTHS = re.compile(r"^Widths \(seed \d+, (\d+) slots\): \d+ passes, (\d+) rows, (\d+) not bit-identical", re.M)
 NLL = re.compile(r"^Prefill against decode: \d+ tokens prefilled, max \|d nll\| ([0-9.e+-]+)", re.M)
+NOISE = re.compile(
+    r"Noise nll: rounded minus exact mean (\S+), 95% interval over blocks of 64 tokens \[(\S+), (\S+)\], "
+    r"mean nll of the exact oracle (\S+)"
+)
 INTERVAL = re.compile(
     r"^Prefill minus decode nll: mean [0-9.+-]+, 95% interval over blocks of 64 tokens \[([0-9.+-]+), ([0-9.+-]+)\]",
     re.M,
@@ -93,8 +92,20 @@ INTERVAL = re.compile(
 MEAN_NLL = re.compile(r"^Prefill -log p per token: mean [0-9.]+ \(prefill\) against ([0-9.]+) \(decode\)", re.M)
 
 
-def verdict(text: str, rule: dict, prefill: bool, model_id: str = "") -> list[str]:
-    """The failures of one run; an empty list is a pass. The comparison with the oracle has no verdict."""
+def oracle_noise(exe: str, model: str) -> tuple[float, float]:
+    """(largest end of the 95% interval of the mean nll change from int8 rounding in the CPU oracle alone, mean nll)."""
+    cmd = [exe, model, PROMPT, "-n", str(STEPS), "--noise", "1"]
+    r = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, TONA_DETERMINISTIC="1"), check=False)
+    m = NOISE.search(r.stdout + r.stderr)
+    if not m:
+        raise RuntimeError("tona-check --noise 1 gave no nll line: " + (r.stdout + r.stderr).strip()[-300:])
+    return max(abs(float(m[2])), abs(float(m[3]))), float(m[4])
+
+
+def verdict(text: str, rule: dict, prefill: bool, noise=None, notes: list[str] | None = None) -> list[str]:
+    """The failures of one run; an empty list is a pass. The comparison with the oracle has no verdict. A prefill
+    interval over the limit fails unless the oracle alone moves the mean nll by more than the limit (`noise()`: the
+    mini amplifies rounding, then it is only reported in `notes`)."""
     if not CHECK.search(text):
         return ["no 'Check:' line in the output"]
     found = []
@@ -104,9 +115,15 @@ def verdict(text: str, rule: dict, prefill: bool, model_id: str = "") -> list[st
     iv, mean = INTERVAL.search(text), MEAN_NLL.search(text)
     if prefill and not (iv and mean):
         found.append("prefill against decode: no interval in the output")
-    elif prefill and model_id not in PREFILL_NOISE_NLL:
+    elif prefill:
         worst, limit = max(abs(float(iv[1])), abs(float(iv[2]))), rule["nll"] * float(mean[1])
-        if worst > limit:
+        noisy = noise() if worst > limit and noise else None
+        if noisy and noisy[0] > rule["nll"] * noisy[1]:
+            notes.append(
+                f"prefill against decode has no verdict: int8 rounding alone moves this mini's mean nll by up to "
+                f"{noisy[0]:.3f} nat, more than the limit {rule['nll'] * noisy[1]:.3f}"
+            )
+        elif worst > limit:
             found.append(
                 f"prefill against decode: limit {worst:.4f} > {limit:.4f} nat ({rule['nll']:.0%} of the mean nll)"
             )
@@ -241,19 +258,18 @@ def check_inkling(a: argparse.Namespace, model: str) -> tuple[int, str]:
     )
 
 
-def report(model_id: str, a: argparse.Namespace, status: str, text: str) -> int:
+def report(model_id: str, a: argparse.Namespace, status: str, text: str, exe: str, model: str) -> int:
     """Prints the line of one model; 1 when it counts as a failure (a model that was not compared is not "ok")."""
     if status == "unsupported":
         print(f"{model_id}: not supported on {a.backend} ({text})")
         return int(a.strict)
-    problems = verdict(text, RULES[a.backend], not a.no_prefill, model_id)
+    notes: list[str] = []
+    problems = verdict(text, RULES[a.backend], not a.no_prefill, lambda: oracle_noise(exe, model), notes)
     if problems:
         print(f"{model_id}: FAILED " + "; ".join(problems))
         return 1
     keep = [line for line in text.splitlines() if CHECK.match(line) or INTERVAL.match(line)]
-    if model_id in PREFILL_NOISE_NLL:
-        noise = PREFILL_NOISE_NLL[model_id]
-        keep.append(f"prefill against decode has no verdict: rounding alone moves this mini's nll by {noise} nat")
+    keep += notes
     print(f"{model_id}: widths and prefill ok | oracle comparison, no verdict: " + " | ".join(keep))
     return 0
 
@@ -266,7 +282,7 @@ def check_model(a: argparse.Namespace, exe: str, model_id: str, model: str) -> t
     status, text = run_one(RunSpec(model_id, exe, a.backend, model, a.steps, not a.no_prefill, ref_steps))
     has_layers = model_id in TAP_LAYERS.get(a.backend, ())
     done = int(status != "unsupported" or has_layers)
-    bad = report(model_id, a, status, text)
+    bad = report(model_id, a, status, text, exe, model)
     if done:
         failed, line = layer_check(a, model_id, model)
         print(f"{model_id}: {line}")
