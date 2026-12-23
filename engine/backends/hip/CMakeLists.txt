@@ -342,6 +342,8 @@ set_tests_properties(gpu_ministral3_layers PROPERTIES LABELS gpu)
 
 if(EXISTS ${TONA_INKLING_MODEL})
     tona_hip_exe(test_gpu_inkling_forward tests/test_gpu_inkling_forward.cpp)
+    # forward.h reaches device_arena.h, which includes the HIP runtime header
+    set_source_files_properties(tests/test_gpu_inkling_forward.cpp PROPERTIES LANGUAGE HIP)
     target_include_directories(test_gpu_inkling_forward PRIVATE ${PROJECT_SOURCE_DIR})
     target_link_libraries(test_gpu_inkling_forward PRIVATE tona_gpu tona_cpu tona_model)
     add_test(NAME gpu_inkling_forward COMMAND test_gpu_inkling_forward ${TONA_INKLING_MODEL})
