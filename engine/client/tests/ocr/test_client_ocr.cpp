@@ -335,7 +335,6 @@ void test_windows_confined_child_starts() {
     std::string err;
     const bool started = detail::run_parse_proc(cmd, {"/c", "set"}, "", res, err);
     tona::test::unset_env("TONA_SECRET_TOKEN");
-    if (!started) std::fprintf(stderr, "confined start failed: %s\n", err.c_str());
     EXPECT(started);
     if (!started) return;
     EXPECT(res.exit_code == 0 && !res.timed_out);
