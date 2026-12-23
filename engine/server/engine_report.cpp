@@ -50,12 +50,16 @@ json status_entry(const Job& j, double now, int64_t prefill_done, int64_t prefil
 
 // How the conversation was found: ", conversation from RAM in 12 ms, checkpoint at 4096, slot 1"
 std::string describe_slot(const Job& j, int seqs, int slot) {
-    std::string s = j.info.slot > 0   ? std::format(", conversation from RAM in {:.0f} ms", j.info.swap_ms)
+    // The time of saving the displaced conversation is its own value; a file copied into the slot is no RAM figure
+    std::string s = j.info.slot > 0 && !j.info.mapped
+                        ? std::format(", conversation from RAM in {:.0f} ms", j.info.swap_ms)
                     : j.info.slot < 0 ? std::format(", new conversation (stashing {:.0f} ms)", j.info.swap_ms)
                                       : std::string();
+    if (j.info.keep_ms >= 1) s += std::format(", displaced conversation saved in {:.0f} ms", j.info.keep_ms);
     if (j.info.ckpt)
         s += std::format(", checkpoint at {}{}", j.info.ckpt, j.info.tail ? " (before the fixed end)" : "");
-    if (j.info.disk_ms > 0) s += std::format(", from the SSD in {:.0f} ms", j.info.disk_ms);
+    if (j.info.disk_ms > 0)
+        s += std::format(", from the SSD in {:.0f} ms", j.info.disk_ms + (j.info.mapped ? j.info.swap_ms : 0.0));
     if (seqs > 1) s += std::format(", slot {}", slot);
     return s;
 }
@@ -138,13 +142,14 @@ std::string Engine::decode_diag(const Act& a) const {
     return std::format(
         "\n  DIAG hits {} misses {} cpu_experts {} ({:.1f}/pass) gpu_direct {} fills {} yields {} launches {} "
         "wait {:.0f} ms read {:.0f} ms cpu {:.0f} ms select {:.0f} ms fill {:.0f} ms prefetch_wait {:.0f} ms "
-        "prefetched {} used {} mtp_stale {} mtp_dyn {} early {}/{}",
+        "prefetched {} used {} mtp_stale {} mtp_dyn {} early {}/{} upload {:.1f} MB pass {:.1f} ms",
         n.expert_hits - o.expert_hits, n.expert_misses - o.expert_misses, n.cpu_experts - o.cpu_experts,
         (n.cpu_experts - o.cpu_experts) / passes, n.gpu_direct - o.gpu_direct, n.fills - o.fills, n.yields - o.yields,
         n.launches - o.launches, (n.wait_s - o.wait_s) * 1e3, (n.read_s - o.read_s) * 1e3, (n.cpu_s - o.cpu_s) * 1e3,
         (n.select_s - o.select_s) * 1e3, (n.fill_s - o.fill_s) * 1e3, (n.prefetch_wait_s - o.prefetch_wait_s) * 1e3,
         n.prefetched - o.prefetched, n.prefetch_used - o.prefetch_used, n.mtp_stale - o.mtp_stale,
-        n.mtp_dyn - o.mtp_dyn, n.early_hits - o.early_hits, n.early_misses - o.early_misses);
+        n.mtp_dyn - o.mtp_dyn, n.early_hits - o.early_hits, n.early_misses - o.early_misses,
+        (n.upload_bytes - o.upload_bytes) / 1048576.0, a.job->gen_s * 1e3 / passes);
 }
 
 void Engine::finish(Act& a) {

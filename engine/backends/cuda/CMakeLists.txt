@@ -69,6 +69,7 @@ add_library(tona_backend_cuda STATIC
     models/kolibri1/prefill.cu
     models/kolibri1/runner.cu
     models/kolibri1/backend.cu
+    kv_pieces.cu
     models/ministral3/forward.cu
     models/ministral3/forward_kv.cu
     models/ministral3/backend.cu

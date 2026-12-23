@@ -50,10 +50,15 @@ PREFILL_ENV = {"ministral": {"TONA_M3_FP8": "0"}}
 # The layer checks: backend -> model -> test program of the build directory that takes the model file
 LAYER_PROGRAMS = {"hip": {"ministral": "test_gpu_ministral3_layers"}}
 # Models whose mega program writes a tap (TONA_TAP_OUT): tona-check --layers compares each layer on the card's own input
-TAP_LAYERS = {"hip": ("coder",)}
+TAP_LAYERS = {"hip": ("coder", "ornith", "bolt")}
 LAYER_LINE = re.compile(r"^Layer (\d+): median ([0-9.e+-]+)", re.M)
 LAYER_WIDTH = re.compile(r"^Layers: width (\d+)", re.M)
 NOISE_FACTOR = 2
+# Upper end of the prefill-minus-decode interval of a healthy build on a mini whose weights are random, where the card's
+# prefill (8-bit matrices) and decode part by more than 1% of the mean nll while the real model stays inside it: the
+# floor of the limit is NOISE_FACTOR times this. Coder mini: +0.313 nat on a mean nll of 19.3, the real Coder +0.0029
+# [-0.0026, +0.0084] on 7,559 code tokens (research/measurements/2026-12-23-mini-check-bounds.md)
+PREFILL_RECORDED = {"coder": 0.313}
 # A fault must show at this multiple of the float rounding bound (the 1% faults seen are 10^4 times above it)
 FAULT_FACTOR = 100
 CALIBRATION_PROMPTS = (
@@ -82,11 +87,12 @@ CHECK = re.compile(r"^Check: (\d+) steps, top-1 equal in (\d+), worst relative d
 WIDTHS = re.compile(r"^Widths \(seed \d+, (\d+) slots\): \d+ passes, (\d+) rows, (\d+) not bit-identical", re.M)
 NLL = re.compile(r"^Prefill against decode: \d+ tokens prefilled, max \|d nll\| ([0-9.e+-]+)", re.M)
 NOISE = re.compile(
-    r"Noise nll: rounded minus exact mean (\S+), 95% interval over blocks of 64 tokens \[(\S+), (\S+)\], "
+    r"Noise nll: rounded minus exact mean (\S+), 95% interval over \d+ blocks of 64 tokens \[(\S+), (\S+)\], "
     r"mean nll of the exact oracle (\S+)"
 )
 INTERVAL = re.compile(
-    r"^Prefill minus decode nll: mean [0-9.+-]+, 95% interval over blocks of 64 tokens \[([0-9.+-]+), ([0-9.+-]+)\]",
+    r"^Prefill minus decode nll: mean [0-9.+-]+, 95% interval over \d+ blocks of 64 tokens "
+    r"\[([0-9.+-]+), ([0-9.+-]+)\]",
     re.M,
 )
 MEAN_NLL = re.compile(r"^Prefill -log p per token: mean [0-9.]+ \(prefill\) against ([0-9.]+) \(decode\)", re.M)
@@ -102,10 +108,12 @@ def oracle_noise(exe: str, model: str) -> tuple[float, float]:
     return max(abs(float(m[2])), abs(float(m[3]))), float(m[4])
 
 
-def verdict(text: str, rule: dict, prefill: bool, noise=None, notes: list[str] | None = None) -> list[str]:
+def verdict(
+    text: str, rule: dict, prefill: bool, noise=None, notes: list[str] | None = None, floor: float = 0.0
+) -> list[str]:
     """The failures of one run; an empty list is a pass. The comparison with the oracle has no verdict. A prefill
     interval over the limit fails unless the oracle alone moves the mean nll by more than the limit (`noise()`: the
-    mini amplifies rounding, then it is only reported in `notes`)."""
+    mini amplifies rounding, then it is only reported in `notes`). `floor` is the least limit of the interval."""
     if not CHECK.search(text):
         return ["no 'Check:' line in the output"]
     found = []
@@ -116,7 +124,7 @@ def verdict(text: str, rule: dict, prefill: bool, noise=None, notes: list[str] |
     if prefill and not (iv and mean):
         found.append("prefill against decode: no interval in the output")
     elif prefill:
-        worst, limit = max(abs(float(iv[1])), abs(float(iv[2]))), rule["nll"] * float(mean[1])
+        worst, limit = max(abs(float(iv[1])), abs(float(iv[2]))), max(rule["nll"] * float(mean[1]), floor)
         noisy = noise() if worst > limit and noise else None
         if noisy and noisy[0] > rule["nll"] * noisy[1]:
             notes.append(
@@ -172,13 +180,24 @@ def tap_layers(exe: str, model: str, fault_layer: int | None, tmp: str) -> tuple
     return {int(m[1]): float(m[2]) for m in LAYER_LINE.finditer(text)}, int(w[1])
 
 
+def linear_layers(kv: dict) -> list[int]:
+    """The layers (1 and up) whose mixer is linear: not an attention layer and, in a model with expert blocks of their
+    own, not such a block (Bolt: a Mamba block has neither KV heads nor a feed-forward width)."""
+    arch = kv["general.architecture"]
+    n = int(kv[f"{arch}.block_count"])
+    if f"{arch}.full_attention_interval" in kv:
+        interval = int(kv[f"{arch}.full_attention_interval"])
+        return [k for k in range(1, n) if (k + 1) % interval]
+    heads, ff = kv[f"{arch}.attention.head_count_kv"], kv[f"{arch}.feed_forward_length"]
+    return [k for k in range(1, n) if not heads[k] and not ff[k]]
+
+
 def check_tap_layers(a: argparse.Namespace, model: str) -> tuple[int, str]:
-    """Layers of the Coder on HIP with the hyper-connection weights in bf16 (TONA_MEGA_HC_BF16=1): the layers with a
-    linear mixer are exact up to float rounding, the full-attention layers have no bound yet and are printed. A 1%
-    fault in the mixer of one linear layer must be far above the bound."""
+    """Layers of the Coder, Ornith and Bolt on HIP, the Coder with the hyper-connection weights in bf16
+    (TONA_MEGA_HC_BF16=1): the layers with a linear mixer are exact up to float rounding, the attention and expert
+    layers have no bound yet and are printed. A 1% fault in the mixer of one linear layer must be far above it."""
     kv = gguf_info.read_gguf(model)["kv"]
-    interval = int(kv["qwen4exp.full_attention_interval"])
-    linear = [k for k in range(1, int(kv["qwen4exp.block_count"])) if (k + 1) % interval]
+    linear = linear_layers(kv)
     fault_layer = linear[len(linear) // 2]
     with tempfile.TemporaryDirectory(dir=a.build) as tmp:
         exe = os.path.join(a.build, "tona-check")
@@ -186,6 +205,7 @@ def check_tap_layers(a: argparse.Namespace, model: str) -> tuple[int, str]:
         faulty, _ = tap_layers(exe, model, fault_layer, tmp)
     # float32 sums in another order differ by about sqrt(n) units of 2^-24
     bound = math.sqrt(width) * 2.0**-24
+    linear = [k for k in linear if k in clean]  # an MTP layer in the file is not a trunk layer the tap reports
     over = [k for k in linear if clean[k] > bound]
     caught = faulty[fault_layer] > FAULT_FACTOR * bound
     qsa = ", ".join(f"{clean[k]:.1e}" for k in clean if k not in linear)
@@ -194,7 +214,7 @@ def check_tap_layers(a: argparse.Namespace, model: str) -> tuple[int, str]:
     text = (
         f"layer check ({'ok' if ok else 'FAILED'}): {len(linear)} linear-mixer layers within {bound:.1e} "
         f"(worst {worst:.1e}), a 1% fault in layer {fault_layer} gives {faulty[fault_layer]:.1e}; "
-        f"full-attention layers {qsa} have no bound yet; the default int8 hyper-connection path is covered by the "
+        f"other layers {qsa} have no bound yet; the default int8 hyper-connection path is covered by the "
         "NLL measurement, not by this check"
     )
     return (0 if not over and caught else 1), text
@@ -264,7 +284,8 @@ def report(model_id: str, a: argparse.Namespace, status: str, text: str, exe: st
         print(f"{model_id}: not supported on {a.backend} ({text})")
         return int(a.strict)
     notes: list[str] = []
-    problems = verdict(text, RULES[a.backend], not a.no_prefill, lambda: oracle_noise(exe, model), notes)
+    floor = NOISE_FACTOR * PREFILL_RECORDED.get(model_id, 0.0)
+    problems = verdict(text, RULES[a.backend], not a.no_prefill, lambda: oracle_noise(exe, model), notes, floor)
     if problems:
         print(f"{model_id}: FAILED " + "; ".join(problems))
         return 1

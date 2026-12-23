@@ -9,6 +9,7 @@
 #include <memory>
 #include <vector>
 
+#include "backends/cuda/kv_plane_widths.h"
 #include "models/inkling/inkling2_loop.h"
 #include "models/inkling/vram_constants.h"
 #include "models/ref/ref.h"
@@ -68,8 +69,9 @@ public:
     void restore();
     void export_saved(uint8_t* host) const;
     void import_saved(const uint8_t* host);
-    void export_kv(uint8_t* host, int64_t n_pos) const;
-    void import_kv(const uint8_t* host, int64_t n_pos);
+    // The global caches as planes of the saved conversation (kv_pieces.h): K then V of every global visit, or one int8
+    // row each
+    std::vector<KvPlane> kv_planes() const;
     // The convolution histories only, to roll a pass back: mark before it, rewind after it, or commit_hist(m) to
     // restore the exact histories after m accepted tokens of the last narrow pass without re-running the forward pass.
     void mark_hist();

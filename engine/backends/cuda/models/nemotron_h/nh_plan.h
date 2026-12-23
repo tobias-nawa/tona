@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/plan.h"
 #include "models/kv_int8.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
@@ -381,6 +382,12 @@ inline backend::PassCosts cuda_pass_costs_nemotron_h(double bw_gbps = 427.0, boo
         c.dflash_gate = false;
     }
     return c;
+}
+
+// The planes of the saved KV rows: K then V of every attention layer (see kv_plane_widths.h)
+inline std::vector<size_t> kv_widths(const NhSeqLayout& l) {
+    return kv_layer_widths(
+        l.n_attn, [&](size_t i) { return l.kv_k_cell[i]; }, [&](size_t i) { return l.kv_v_cell[i]; });
 }
 
 }  // namespace tona::cuda

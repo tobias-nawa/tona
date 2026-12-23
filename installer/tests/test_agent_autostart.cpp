@@ -4,10 +4,12 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "base/stop_event.h"
 #include "core/autostart.h"
 #include "core/release_steps.h"
 #include "core/sys.h"
@@ -155,6 +157,26 @@ void test_windows_release_plan_includes_run_key_step() {
 
 }  // namespace
 
+#if defined(__APPLE__)
+// The launchd agent of the server is a valid property list, and launchd waits at least as long as the server may
+// spend saving its conversations at a stop before it ends the process (ExitTimeOut)
+void test_launch_agent_waits_for_the_stop_save() {
+    TempDir dir("launch-agent-plist");
+    const fs::path plist = dir.path() / "server.plist";
+    std::ofstream(plist) << in::render_launch_agent((dir.path() / "root").string());
+    EXPECT(std::system(("/usr/bin/plutil -lint -s '" + plist.string() + "'").c_str()) == 0);
+    std::ifstream in_file(plist);
+    const std::string text{std::istreambuf_iterator<char>(in_file), {}};
+    const std::string key = "<key>ExitTimeOut</key><integer>";
+    const size_t at = text.find(key);
+    EXPECT(at != std::string::npos);
+    if (at == std::string::npos) return;
+    const int exit_s = std::atoi(text.c_str() + at + key.size());
+    EXPECT(exit_s == tona::base::kServiceStopTimeoutS);
+    EXPECT(exit_s >= tona::base::stop_save_budget_s());
+}
+#endif
+
 int main() {
     return tona::test::guard("agent_autostart", [] {
         return run("agent_autostart", [] {
@@ -166,6 +188,9 @@ int main() {
             test_macos_release_setup_enables_and_starts_tona_agent();
 #endif
             test_windows_release_plan_includes_run_key_step();
+#if defined(__APPLE__)
+            test_launch_agent_waits_for_the_stop_save();
+#endif
         });
     });
 }

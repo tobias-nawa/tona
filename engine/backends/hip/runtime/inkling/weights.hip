@@ -138,7 +138,8 @@ DevExperts Weights::experts(const TensorInfo* t, int vram_n, const std::vector<i
             t->type,
             (int64_t)t->dims[0],
             (int64_t)t->dims[1],
-            ebytes};
+            ebytes,
+            vram_buf ? vram_buf + (size_t)vram_n * ebytes : nullptr};
 }
 
 const float* Weights::f32(const TensorInfo* t) {

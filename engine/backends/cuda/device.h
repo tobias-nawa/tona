@@ -157,9 +157,11 @@ private:
 // Stage H2D weight uploads through a reusable 32 MiB pinned buffer: on GB10 UMA (CUDA 13.5 / KMD 620.70.06), direct
 // cudaMemcpy from MAP_SHARED file mappings collapses ~1,000x to 0.01-0.05 GB/s, whereas pinned staging sustains
 // 17+ GB/s (research/measurements/2026-11-29-cuda-dgx-spark-gb10.md).
+inline constexpr size_t kStageChunkBytes = 32ull << 20;
+
 inline void cuda_memcpy_h2d(void* dst, const void* src, size_t bytes, PinnedBuf& stage, const char* what) {
     if (bytes == 0) return;
-    constexpr size_t kChunk = 32ull << 20;
+    constexpr size_t kChunk = kStageChunkBytes;
     if (stage.bytes() < kChunk) stage.alloc(kChunk);
     auto* d = static_cast<uint8_t*>(dst);
     const auto* s = static_cast<const uint8_t*>(src);

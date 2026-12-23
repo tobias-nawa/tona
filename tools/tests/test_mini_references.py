@@ -89,6 +89,12 @@ def test_backend_check_accepts_a_good_run():
     assert backend_mini_check.verdict(GOOD, RULE, True) == []
 
 
+def test_prefill_limit_has_the_floor_of_a_recorded_mini():
+    wide = GOOD.replace("[-0.00378, +0.09914]", "[-0.00378, +0.45000]")
+    assert backend_mini_check.verdict(wide, RULE, True, None, None, 0.0)
+    assert backend_mini_check.verdict(wide, RULE, True, None, None, 0.626) == []
+
+
 def test_backend_check_gives_the_free_running_oracle_comparison_no_verdict():
     text = GOOD.replace("equal in 270,", "equal in 100,").replace("4.77e-02", "5.00e-01")
     assert backend_mini_check.verdict(text, RULE, True) == []
@@ -98,7 +104,7 @@ def test_backend_check_gives_the_free_running_oracle_comparison_no_verdict():
     ("old", "new", "word"),
     [
         ("0 not bit-identical", "3 not bit-identical", "bit-identical"),
-        ("[-0.00710, +0.08556]", "[-0.00710, +0.58556]", "prefill against decode"),
+        ("[-0.00378, +0.09914]", "[-0.00378, +0.59914]", "prefill against decode"),
     ],
 )
 def test_backend_check_names_each_failure(old, new, word):
@@ -106,8 +112,8 @@ def test_backend_check_names_each_failure(old, new, word):
     assert found and word in " ".join(found)
 
 
-INTERVAL_LINE = "Prefill minus decode nll: mean +0.03226, 95% interval over blocks of 64 tokens [-0.00710, +0.08556]"
-HIGH = GOOD.replace("[-0.00710, +0.08556]", "[-0.22085, +5.77873]")  # 5.8 nat on a mean nll of 37.6 (limit 0.376)
+INTERVAL_LINE = "Prefill minus decode nll: mean +0.03226, 95% interval over 4 blocks of 64 tokens [-0.00378, +0.09914]"
+HIGH = GOOD.replace("[-0.00378, +0.09914]", "[-0.22085, +5.77873]")  # 5.8 nat on a mean nll of 37.6 (limit 0.376)
 CALM, NOISY = (0.004, 37.6), (8.78, 15.4)  # (largest end of the oracle's own interval, its mean nll)
 
 

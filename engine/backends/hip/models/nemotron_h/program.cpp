@@ -4,11 +4,13 @@
 #include "backends/hip/models/nemotron_h/program.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <stdexcept>
 
 #include "backends/hip/kernels/mega_ops.h"
 #include "backends/hip/models/nemotron_h/prefill.h"
 #include "backends/hip/models/nemotron_h/shape_check.h"
+#include "backends/hip/runtime/mega_tap.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
 
@@ -34,7 +36,7 @@ NemotronHProgram::NemotronHProgram(ProgramBuilder& pb)
       h_(m_.hp()),
       dm_(dims_of(h_, m_)),
       moe_(pb, m_),
-      tap_(env::flag("TONA_BOLT_TAP")) {}
+      tap_(env::flag("TONA_BOLT_TAP") || env::text("TONA_TAP_OUT")) {}
 
 NemotronHProgram::Dims NemotronHProgram::dims_of(const NemotronHparams& h, const NemotronHMoeModel& m) {
     Dims s{};
@@ -134,11 +136,21 @@ void NemotronHProgram::head() {
 }
 
 // TONA_BOLT_TAP=1: the residual stream after every block is copied to a buffer of its own (y = R + 0), so that a test
-// can compare each block against the oracle's trace (Mega::taps)
+// can compare each block against the oracle's trace (Mega::taps). TONA_TAP_OUT: the same copies go to the tap file in
+// the format every model writes (gpu/mega_tap.h), for tona-check --layers.
 void NemotronHProgram::tap_block(uint32_t b) {
     float* dst = g_.alloc_b(dm_.d);
     pb_.op(OP_MOE_ADD, {b_.R[cur_], tap_zero_, dst}, {dm_.d});
     g_.taps_.emplace_back("block" + std::to_string(b), dst);
+    static const char* const out = env::text("TONA_TAP_OUT");
+    if (!out) return;
+    if (!g_.tap_) {
+        g_.tap_ = new MegaTap;
+        g_.tap_->d = dm_.d;
+        g_.tap_->fp = std::fopen(out, "wb");
+        if (!g_.tap_->fp) throw std::runtime_error(std::string("TONA_TAP_OUT: cannot open ") + out);
+    }
+    g_.tap_->bufs.push_back(dst);
 }
 
 }  // namespace tona::gpu

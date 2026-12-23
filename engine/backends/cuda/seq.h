@@ -10,6 +10,7 @@
 
 #include "backends/cuda/device.h"
 #include "backends/cuda/kv_cold.h"
+#include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/plan.h"
 #include "core/backend_types.h"
 #include "models/qwen35moe/qwen35moe.h"
@@ -70,6 +71,10 @@ bool ensure_seq_kv(SeqState& s, const SeqLayout& l, int64_t needed_pos, int64_t 
 bool shrink_seq_kv(SeqState& s, const SeqLayout& l, int64_t max_ctx, cudaStream_t st);
 void clear_seq(SeqState& s, cudaStream_t st);
 void copy_recurrent(const Recurrent& from, Recurrent& to, cudaStream_t st);
+// The KV of the sequence as planes of the saved conversation (K then V of every attention layer), and the saved state
+// without them for a file written in pieces
+std::vector<KvPlane> seq_kv_planes(const SeqState& s, const SeqLayout& l);
+void stash_seq_head(const SeqState& s, const SeqLayout& l, backend::HostSnap& out, cudaStream_t st);
 void stash_seq(const SeqState& s, const SeqLayout& l, backend::HostSnap& out, cudaStream_t st);
 void unstash_seq(SeqState& s, const SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx, cudaStream_t st);
 bool snap_fits_seq(const SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx);
