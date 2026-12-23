@@ -10,6 +10,7 @@
 #include "backends/hip/models/ministral3/backend.h"
 #include "backends/hip/models/ministral3/forward.h"
 #include "backends/hip/platform/hip_device.h"
+#include "backends/hip/platform/runtime_probe.h"
 #include "backends/hip/platform/vram_sysfs.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
@@ -21,6 +22,7 @@ namespace tona::gpu::ministral3 {
 namespace {
 
 int64_t fit_context(const Mistral3Model& m, int64_t wanted) {
+    load_runtime_and_report();                 // the code objects take VRAM at the first launch: plan after it
     const VramSysfs card = vram_info_sysfs();  // all programs counted
     const int64_t free_b = card.free, total = card.total;
     int64_t free_vram = free_b;

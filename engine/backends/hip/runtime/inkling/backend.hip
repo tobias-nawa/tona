@@ -8,6 +8,7 @@
 
 #include "backends/hip/kernels/forward_util.h"
 #include "backends/hip/platform/hip_device.h"
+#include "backends/hip/platform/runtime_probe.h"
 #include "backends/hip/platform/vram_sysfs.h"
 #include "backends/hip/runtime/inkling/backend.h"
 #include "backends/hip/runtime/inkling/device_arena.h"
@@ -48,19 +49,6 @@ void choose_prefill_extras(const Inkling2LoopModel& m, const Gguf* drafter, int6
     const bool has_fp8 = hipGetDeviceProperties(&prop, 0) == hipSuccess && prop.major >= 12;
     const int64_t fp8_bytes = Forward::fp8_core_bytes(m);
     if (has_fp8 && env::integer("TONA_INKLING_PF_FP8", 1) != 0 && spare >= fp8_bytes + slack) out.fp8_core = true;
-}
-
-__global__ void k_touch() {}
-
-// The first launch loads the code objects of the runtime into VRAM; the planner must see the card after that, not
-// before
-int64_t load_runtime_and_report() {
-    const int64_t before = vram_info_sysfs().used;
-    k_touch<<<1, 1>>>();
-    (void)hipDeviceSynchronize();
-    const int64_t grew = std::max<int64_t>(0, vram_info_sysfs().used - before);
-    std::fprintf(stderr, "VRAM: the runtime took %.0f MiB at its first launch\n", (double)grew / 1048576.0);
-    return grew;
 }
 
 InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* drafter) {

@@ -40,7 +40,7 @@ set(TONA_GPU_CPP_SOURCES
     models/qwen4exp/prefill_layer.cpp models/qwen4exp/prefill_residual.cpp models/qwen4exp/prefill_mtp.cpp
     models/qwen35moe/prefill_layer.cpp models/qwen35moe/prefill_mtp.cpp
     runtime/prefill_moe_run.cpp runtime/prefill_mtp.cpp
-    runtime/mega_alloc.cpp platform/vram_sysfs.cpp runtime/alloc_trace.cpp
+    runtime/mega_alloc.cpp platform/vram_sysfs.cpp platform/runtime_probe.hip runtime/alloc_trace.cpp
     platform/trace_path.cpp platform/kfd_smi.cpp
     runtime/kv_vmm.cpp runtime/mega_kv_dyn.cpp
     runtime/mega_seq.cpp runtime/mega_init.cpp

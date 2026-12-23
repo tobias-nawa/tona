@@ -240,3 +240,18 @@ load against a reserve of 1,024 MiB (the cache is not sized after the load yet o
 Startup at request 65,536 on the 16 GB card: 65,536 positions given in full, 128 slots, 1,186 MiB free after the load
 (the plan reads the card after the runtime's first launch, 169 MiB). Startup at request 262,144: 253,434 to 256,417
 positions given (plan 262,144; the fit lowers by 5,727 positions, 78 MiB), 988 to 997 MiB free after the load.
+
+## Bits on aca11bea, Ministral after the runtime probe
+
+Bits (`tona-check`, deterministic, packed 4-bit rows, first 2,965 nll values, 8K prompt tokens): equal between the earlier
+build and aca11bea (sha d3fe9b898009e661). The server replies at 4K and 16K of the same prompts differ from the replies of
+the morning (sha 956c990267f8feea against 910096aad280b059 at 4K), on the old and on the new binary alike, with every
+expert resident, with and without the prefill FP8 copy and the 2048 chunk; the new build equals the older build now. The
+change since the morning is outside the engine code (not found).
+
+Ministral 3 (int8 rows, request 262,144, 16 GB card): the runtime probe runs before the planner reads the card; with
+1,696 MiB held by other programs at the start the engine gave 65,127 positions and 1,049 MiB stayed free after the load
+(reserve 1,024 MiB). Before the probe it gave 75,284 positions with 973 MiB held by others and 880 MiB free after the load
+(144 MiB short of the reserve). rc.8 planned on `hipMemGetInfo` and did not count the others' memory or the runtime: with
+today's 1,696 MiB held it would have promised about 85,500 positions (calculated) and left the card over-full. The
+smaller context now is the memory the other programs hold. Granite: -: not measured (not in the model catalog).
