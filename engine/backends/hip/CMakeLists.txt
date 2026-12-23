@@ -323,6 +323,12 @@ target_link_libraries(test_gpu_ministral3_kv8 PRIVATE tona_gpu tona_cpu)
 add_test(NAME gpu_ministral3_kv8 COMMAND test_gpu_ministral3_kv8)
 set_tests_properties(gpu_ministral3_kv8 PROPERTIES LABELS gpu)
 
+tona_hip_exe(test_gpu_ministral3_widths tests/test_gpu_ministral3_widths.cpp)
+target_include_directories(test_gpu_ministral3_widths PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_gpu_ministral3_widths PRIVATE tona_gpu tona_cpu tona_model)
+add_test(NAME gpu_ministral3_widths COMMAND test_gpu_ministral3_widths)
+set_tests_properties(gpu_ministral3_widths PROPERTIES LABELS gpu)
+
 if(EXISTS ${TONA_INKLING_MODEL})
     tona_hip_exe(test_gpu_inkling_forward tests/test_gpu_inkling_forward.cpp)
     target_include_directories(test_gpu_inkling_forward PRIVATE ${PROJECT_SOURCE_DIR})
