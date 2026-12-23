@@ -95,6 +95,8 @@ Model work: n/a <!-- Model work only (a new model or a platform of one): replace
      `Open points: <standard>/<platform> (who can take it)`. State of the points: data/modeldb/status/<model id>/,
      steps: docs/contribute/add-a-model.md. -->
 
+- [ ] Model work only: cache formats: row in `ModelFormats`, start format per platform, measured
+
 ## Measurements
 
 <!-- Before and after, several runs, spread. Name every rate (decode / prefill). Add a row file
