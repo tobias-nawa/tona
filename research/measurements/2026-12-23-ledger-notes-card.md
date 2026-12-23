@@ -138,3 +138,10 @@ run (40 requests), same rented RTX 5060 Ti and Inkling-2-Mini IQ3_S file, 2026-1
 Two of the 40 answers name the old value next to the new one as history. Before the fix the same arm had 15/15, 14/15 and
 9/10; the three misses were the items lost by the old duplicate rule. One run per question, so no spread is available;
 the 40 answers are deterministic at temperature 0 for a given prompt.
+
+Builds of the repeat above: prompts from `tona-ledger-probe` built at head 83131cd0 (ledger duplicate rule of this
+branch, not yet merged into the server); answers from the card's `tona-server` at 95ce1e3b with Lookback off, so the
+server saw the finished prompt only. That server lacks 41c17526 ("keep the answer room when Inkling thinks although
+thinking is off"). The empty answers of the first card run at `max_tokens` 128 came from this build. With a server of the
+current base (cap of 41c17526 present) 12 of 12 answers at `max_tokens` 100, 128 and 140 (event-15, event-3, event-8,
+later-2) have text; the two builds gave identical results there.
