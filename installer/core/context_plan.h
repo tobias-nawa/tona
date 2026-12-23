@@ -23,6 +23,10 @@ constexpr int kMaxAgents = 4;
 // gives the floor where not even the first step fits.
 const std::vector<int>& context_steps();
 
+// What the number of the context means: it is fitted again at every start of the engine
+inline constexpr const char* kContextNowText =
+    "This is the context with the programs that are open now; the engine fits it again at every start.";
+
 // Initial stepped RAM KV size for lazy cold slots (Stage 2b, #32: 16K -> 32K -> ... -> max_ctx)
 constexpr int kDynamicKvInit = 16384;
 

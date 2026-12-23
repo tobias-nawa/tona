@@ -19,9 +19,12 @@ constexpr int64_t kDefaultIdleUnloadS = 300;
 
 // everything the installer decides; written to work/tona.conf (config.h)
 struct Settings {
-    double ram_gb = 0;        // RAM the engine may use, page cache included (TONA_RAM_GB, MemoryMax)
-    double vram_gb = 0;       // VRAM the plans count on: the user's limit, else what is free on the card (TONA_VRAM_GB)
-    bool vram_limit = false;  // the user chose vram_gb: only then it is written (the engine decides otherwise)
+    double ram_gb = 0;   // RAM the engine may use, page cache included (TONA_RAM_GB, MemoryMax)
+    double vram_gb = 0;  // VRAM the plans count on: the user's limit, else what is free on the card (TONA_VRAM_GB)
+    double vram_total_gb =
+        0;  // graphics memory of the card (GB), 0 where unknown or shared with the system (Mac); not saved
+    double vram_used_gb = 0;        // held by the programs that are open now (total less free); not saved
+    bool vram_limit = false;        // the user chose vram_gb: only then it is written (the engine decides otherwise)
     bool vram_dropped = false;      // this run dropped the limit an older setup had written (not saved: says it once)
     double prompt_cache_gb = 16;    // checkpoints on the SSD (TONA_PROMPT_CACHE_GB)
     std::string model;              // entry of toolchain/models.toml (chosen dynamically from hardware fit)

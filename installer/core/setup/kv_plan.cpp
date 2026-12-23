@@ -39,7 +39,7 @@ const kvrows::BackendRow& row_of(const std::string& backend, const std::string& 
 double vram_allowance_gb(const kvrows::BackendRow& r, const Settings& s, int agents) {
     const ModelMemoryProfile& mem = model_memory_of(s);
     const double base = mem.vram_base_gb + std::max(0, agents - 1) * mem.vram_seq_gb;
-    const double card = s.vram_gb - engine_reserve_gb();  // what the engine has: the free memory less its reserve
+    const double card = s.vram_gb - engine_reserve_gb(s);  // what the engine has: the free memory less its reserve
     const double start_room = card - base - mem.min_slots * mem.vram_slot_gb;
     double policy = card - base;
     if (r.vram_share > 0) policy = r.vram_share * (card - (r.share_after_base ? mem.vram_base_gb : 0.0));
@@ -76,7 +76,7 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
     const int64_t card = static_cast<int64_t>(s.vram_gb * GB);
     if (s.model != "inkling-2-mini-iq3_s")
         return std::min<int64_t>(
-            wanted, std::max<int64_t>(0, (card - static_cast<int64_t>((mem.vram_base_gb + engine_reserve_gb()) * GB)) /
+            wanted, std::max<int64_t>(0, (card - static_cast<int64_t>((mem.vram_base_gb + engine_reserve_gb(s)) * GB)) /
                                              static_cast<int64_t>(kv_bytes_per_pos(backend, s.model, s.drafter))));
     const InklingFiles& f = kInklingFiles;
     const bool drafter = !(s.drafter == "none" || s.drafter.empty());
@@ -200,7 +200,27 @@ static double memory_for_gb(const std::string& backend, const Settings& s, int c
     return 128;
 }
 
-double engine_reserve_gb() { return static_cast<double>(backend::VramReserveConfig{}.floor_bytes) / GB; }
+namespace {
+backend::VramReserveConfig reserve_config_of(const Settings& s) {
+    return backend::VramReserveConfig::from_env(backend::priority(), static_cast<int64_t>(s.vram_total_gb * GB));
+}
+}  // namespace
+
+double engine_reserve_gb(const Settings& s) {
+    const backend::VramReserveConfig cfg = reserve_config_of(s);
+    const auto free_bytes = static_cast<int64_t>(std::max(0.0, s.vram_total_gb - s.vram_used_gb) * GB);
+    return static_cast<double>(backend::startup_vram_reserve_bytes(cfg, free_bytes)) / GB;
+}
+
+std::string desktop_use_note(const Settings& s) {
+    const backend::VramReserveConfig cfg = reserve_config_of(s);
+    // Large: the engine's reserve is at least twice its floor
+    if (s.vram_total_gb <= 0 || engine_reserve_gb(s) < 2.0 * static_cast<double>(cfg.floor_bytes) / GB) return "";
+    return std::format(
+        "Programs that are open now hold {:.1f} GB of the graphics memory, so the context shown is "
+        "smaller than on an idle card. Closing them gives more context.",
+        s.vram_used_gb);
+}
 
 int kv_card_context(const std::string& model, const std::string& drafter, double card_gb, double ram_gb) {
     Settings s;
@@ -211,7 +231,7 @@ int kv_card_context(const std::string& model, const std::string& drafter, double
     // The card has to hold the dense weights and the experts one token reads (the preflight's rule, model_memory.h):
     // with less, every token reads experts from RAM, a speed nobody has measured. The engine's own planner may still
     // start there with a smaller cache row, so a context from it is not a recommendation.
-    if (in_vram(row_of(s.backend, model)) && s.vram_gb - engine_reserve_gb() < model_memory_of(s).vram_min_gb(1))
+    if (in_vram(row_of(s.backend, model)) && s.vram_gb - engine_reserve_gb(s) < model_memory_of(s).vram_min_gb(1))
         return 0;
     s.ctx = plan_kv_context(s.backend, s);
     return kv_expected_ctx(s.backend, s);

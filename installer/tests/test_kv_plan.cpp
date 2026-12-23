@@ -355,13 +355,42 @@ void test_rows_follow_the_layouts() {
 // own planner starts on a smaller card, but nobody measured its speed there, so the setup offers no context.
 void test_no_context_below_the_expert_floor() {
     const std::string kInkling = "inkling-2-mini-iq3_s";
-    const double need = in::model_memory_of(kInkling).vram_min_gb(1) + in::engine_reserve_gb();
+    const double need = in::model_memory_of(kInkling).vram_min_gb(1) + in::engine_reserve_gb(in::Settings{});
     for (double card : {3.0, 4.0, 5.0, 6.0, 8.0}) {
         const bool holds = std::floor(card * 1.073741824 * 10) / 10 >= need;
         EXPECT((in::kv_card_context(kInkling, "none", card, 32) > 0) == holds);
     }
     EXPECT(in::kv_card_context(kInkling, "none", 4, 32) == 0);
     EXPECT(in::kv_card_context(kInkling, "none", 6, 32) >= in::kContextUseful);
+}
+
+// The setup counts the card as the engine does at its start: the larger of the floor and the open programs' use plus
+// the margin. With nothing open it is the floor; on a Mac (no total) it is the floor; it never shrinks with more use.
+void test_reserve_follows_the_desktop_use() {
+    const std::string kInkling = "inkling-2-mini-iq3_s";
+    const double floor_gb = in::engine_reserve_gb(in::Settings{});
+    for (double card : {8.0, 12.0, 16.0, 24.0}) {
+        double last_ctx = 1e9, last_reserve = 0;
+        for (double used : {0.0, 1.5, 2.5}) {
+            in::Settings s;
+            s.backend = "hip", s.model = kInkling, s.seqs = 1, s.ram_gb = 58, s.drafter = "none";
+            s.vram_total_gb = card * 1.073741824, s.vram_used_gb = used;
+            s.vram_gb = std::floor((s.vram_total_gb - used) * 10) / 10;
+            const double reserve = in::engine_reserve_gb(s);
+            if (used == 0.0) EXPECT(std::abs(reserve - floor_gb) < 1e-9);
+            EXPECT(reserve >= last_reserve && reserve >= floor_gb);
+            s.ctx = in::plan_kv_context("hip", s);
+            const int ctx = in::kv_expected_ctx("hip", s);
+            EXPECT(ctx <= last_ctx);
+            std::fprintf(stderr, "reserve table: card %.0f GB, open programs %.1f GB: reserve %.2f GB, context %d\n",
+                         card, used, reserve, ctx);
+            last_ctx = ctx, last_reserve = reserve;
+            EXPECT(in::desktop_use_note(s).empty() == (reserve < 2 * floor_gb));
+        }
+    }
+    in::Settings mac;
+    mac.vram_gb = 24;
+    EXPECT(std::abs(in::engine_reserve_gb(mac) - floor_gb) < 1e-9 && in::desktop_use_note(mac).empty());
 }
 
 int main() {
@@ -378,6 +407,7 @@ int main() {
             test_plan_fits_and_leaves_the_experts_their_slots();
             test_plan_is_monotonic();
             test_no_context_below_the_expert_floor();
+            test_reserve_follows_the_desktop_use();
         });
     });
 }

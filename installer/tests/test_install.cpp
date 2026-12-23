@@ -132,7 +132,7 @@ void test_estimate_contains_the_card(const Module& m) {
     const Hardware big = ref_pc(66);
     Settings s = m.recommend(big);
     // the setup of the card measurements: two conversations at 256K (hip_gfx1200.cpp REFERENCE_RAM_FOR_EXPERTS_GB)
-    s.seqs = 2, s.ctx = 262144;
+    s.seqs = 2, s.ctx = 262144, s.vram_used_gb = 0;  // the card's rates: nothing else open
     for (const tona::offer::ModelCard& c : tona::offer::model_cards()) {
         const tona::offer::Rate* r = c.rate_at(kListContext);
         if (!r || !r->decode_tps) continue;

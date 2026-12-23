@@ -41,9 +41,15 @@ int kv_expected_ctx(const std::string& backend, const Settings& s);
 // of less
 inline constexpr int kAgentContextMin = static_cast<int>(kAgentContextMinTokens);
 
-// Graphics memory the engine keeps for the desktop at its start (core/memory/vram_reserve.h); the plans count the
-// card's free memory less this
-double engine_reserve_gb();
+// Graphics memory the engine keeps for the desktop at its start: the function the engine calls
+// (startup_vram_reserve_bytes, core/memory/vram_reserve.h) with the card's total memory and the free memory measured
+// now, so the larger of its floor and the programs' use plus the margin, capped. The plans count the card's free
+// memory less this. Without a total (a Mac, unknown card) it is the floor.
+double engine_reserve_gb(const Settings& s);
+
+// One plain sentence when the programs open now hold so much that the engine's reserve is at least twice its floor;
+// empty otherwise. Closing them gives more context.
+std::string desktop_use_note(const Settings& s);
 
 // Below this context per agent the engine keeps too little for a conversation, or does not start: the model is not
 // offered on the card. Between it and kContextFloor the model stays, for chat and documents.
