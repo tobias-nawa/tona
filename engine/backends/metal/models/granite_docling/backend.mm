@@ -54,6 +54,8 @@ int64_t fitted_ctx(const Device& dev, const Weights& w, const GraniteDoclingMode
         backend::MemoryRefusal r;
         r.model = "Granite Docling";
         r.what = "memory";
+        r.machine = "Mac";
+        r.limit = backend::MemoryLimit::SystemGrant;
         r.needed_bytes = (int64_t)(w.mapped_bytes() + vis_b);
         r.free_bytes = r.total_bytes = (int64_t)dev.dev().recommendedMaxWorkingSetSize;
         throw std::runtime_error(backend::memory_refusal_text(r));

@@ -88,6 +88,8 @@ public:
                 backend::MemoryRefusal r;
                 r.model = "Inkling";
                 r.what = "memory";
+                r.machine = "Mac";
+                r.limit = backend::MemoryLimit::SystemGrant;
                 r.needed_bytes = (int64_t)info_.vram_bytes;
                 r.free_bytes = r.total_bytes = pool;
                 throw std::runtime_error(backend::memory_refusal_text(r));

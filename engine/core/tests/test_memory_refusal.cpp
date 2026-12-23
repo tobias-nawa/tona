@@ -42,6 +42,16 @@ int main() {
     t = memory_refusal_text(r);
     expect(!has(t, "used by other programs") && has(t, "Close programs") && has(t, "smaller model"), "unknown", t);
 
+    // a Mac: the limit is what the system grants the GPU, and no reserve is kept
+    MemoryRefusal mac;
+    mac.model = "Inkling", mac.what = "memory", mac.machine = "Mac",
+    mac.limit = tona::backend::MemoryLimit::SystemGrant;
+    mac.needed_bytes = 13900000000, mac.free_bytes = mac.total_bytes = 13400000000;
+    t = memory_refusal_text(mac);
+    expect(has(t, "Not enough memory for Inkling: it needs 13.9 GB, and this Mac can give a model 13.4 GB") &&
+               !has(t, "kept free") && !has(t, "in total"),
+           "mac", t);
+
     for (const char* bad : {"HIP", "CUDA", "VRAM", "ROCm"}) expect(!has(t, bad), "jargon", t);
     return failures == 0 ? 0 : 1;
 }
