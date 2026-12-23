@@ -121,3 +121,20 @@ the groups and of their first item. Nothing is deleted; what is left out stays i
 counter in, oldest counter out; everything fits: byte-identical rendering. Replays (46 ledger sessions): all counters
 (`max_sent`, `guard_added`, `reused`, `compactions`, `prefix_violations`) are identical before and after, because no replay
 ledger exceeds its head budget.
+
+## Repeat after the duplicate fix (32K, notes arm)
+
+Plan: the 30 event and 10 later questions of the 32K window, notes arm only, recall sections off, built with the ledger
+duplicate rule of commit 83131cd0 (case, punctuation, white space, word order and repeated sentences only). Same
+conditions as the run above: one server slot, Lookback off, reasoning effort 0, `max_tokens` 1024, temperature 0, one
+run (40 requests), same rented RTX 5060 Ti and Inkling-2-Mini IQ3_S file, 2026-12-23.
+
+| Group | Right | Old value shown as the answer | Not found | Cut |
+|---|---|---|---|---|
+| Event, inside the old cap | 15/15 | 0 | 0 | 0 |
+| Event, beyond the old cap | 15/15 | 0 | 0 | 0 |
+| Later question | 10/10 | 0 | 0 | 0 |
+
+Two of the 40 answers name the old value next to the new one as history. Before the fix the same arm had 15/15, 14/15 and
+9/10; the three misses were the items lost by the old duplicate rule. One run per question, so no spread is available;
+the 40 answers are deterministic at temperature 0 for a given prompt.
