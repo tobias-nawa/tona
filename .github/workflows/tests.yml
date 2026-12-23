@@ -1195,7 +1195,7 @@ jobs:
 
   app-windows:
     needs: changes
-    if: needs.changes.outputs.app == 'true' || needs.changes.outputs.ci == 'true'
+    if: (needs.changes.outputs.app == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     # The Go tests of tona-app on Windows: file modes, executable suffixes, paths, and the sandbox of the parser client
     # differ there, and no other job runs them (ui-app is Linux). The pinned Go of toolchain/go.toml through Git Bash;
     # no -race (it needs cgo and a C compiler).
