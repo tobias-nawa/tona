@@ -36,6 +36,10 @@ inline constexpr size_t kMemoryMaxPath = 400;
 // refused earlier than Latin text, and never cut.
 bool text_too_long(std::string_view text);
 
+// Characters (code points) of UTF-8 text: the unit for limits, so that a script of three-byte characters gets the same
+// room as Latin text.
+size_t utf8_length(std::string_view text);
+
 // True when the text carries a character that is invisible or changes how text reads: zero-width and bidirectional
 // controls, Unicode tag characters, variation selectors other than the emoji ones, C0 and C1 controls except newline
 // and tab, and invalid UTF-8.
