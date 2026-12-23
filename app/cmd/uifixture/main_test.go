@@ -217,6 +217,9 @@ func TestSignalRemovesTheDataFolder(t *testing.T) {
 // the pipe from the caller closes.
 func TestClosedStdinRemovesTheDataFolder(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "uifixture")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
