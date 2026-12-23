@@ -134,7 +134,7 @@ public:
     const context::ProjectMemory& memory() const { return memory_; }
     // The judge of project memory (#1642): one idle forward pass over a sentence of the user and the class letters,
     // read as option probabilities. `ok` is false when the model is busy, not loaded, or a request came in.
-    context::JudgeAnswer judge_sentence(ModelSlot& slot, std::string_view sentence);
+    context::JudgeAnswer judge_sentence(ModelSlot& slot, std::string_view sentence, std::string_view message);
     // Judges what waits in the queue while the server is idle; returns how many entries it added.
     size_t judge_idle_pass();
     // The window and the counter the preview of a project's notes uses

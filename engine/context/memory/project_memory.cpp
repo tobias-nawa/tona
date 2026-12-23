@@ -141,21 +141,24 @@ std::unordered_set<const Message*> summary_messages(const std::vector<Message>& 
 // "Remember ..." and "forget ..." act at once; every other sentence of the user waits for the judge
 void ProjectMemory::queue_for_judge(const std::string& content, const std::vector<GateCandidate>& found,
                                     const MemoryScope& scope, uint64_t conversation, bool opening) {
+    const JudgeMessage whole = judge_message(content);
     for (const std::string& sentence : judge_sentences(content)) {
         const bool handled = std::any_of(found.begin(), found.end(), [&](const GateCandidate& g) {
             return (g.explicit_request || g.forget) && sentence.contains(after_first_char(g.text));
         });
-        if (!handled) queue_.push({scope.tenant, scope.key, hex(conversation), sentence, opening});
+        if (!handled)
+            queue_.push({scope.tenant, scope.key, hex(conversation), sentence, whole.context, opening, whole.asks});
     }
 }
 
 void ProjectMemory::store_candidate(const MemoryScope& scope, const GateCandidate& g, uint64_t conversation,
-                                    bool opening) {
+                                    bool opening, bool attached) {
     NewEntry e;
     e.kind = g.kind;
     e.text = g.text;
     e.session = hex(conversation);
     e.opening = opening;
+    e.attached = attached;
     e.strength = g.start_active ? MemoryStrength::Sure : MemoryStrength::Noted;
     if (store_.add(scope.tenant, scope.key, e) != StoreResult::Ok) return;
     (e.strength == MemoryStrength::Sure ? added_sure_ : added_noted_)++;
@@ -181,6 +184,7 @@ void ProjectMemory::scan(const std::vector<Message>& msgs, const MemoryScope& sc
     for (const auto& [h, m] : fresh) {
         if (summaries.contains(m)) continue;
         const bool opening = m == opening_message;
+        const bool asks = judge_message(m->content).asks;
         const std::vector<GateCandidate> found = gate_user_message(m->content);
         if (judge_enabled_) queue_for_judge(m->content, found, scope, conversation, opening);
         for (const GateCandidate& g : found) {
@@ -188,7 +192,7 @@ void ProjectMemory::scan(const std::vector<Message>& msgs, const MemoryScope& sc
             if (g.forget)
                 forget(scope, g, conversation, h);
             else
-                store_candidate(scope, g, conversation, opening);
+                store_candidate(scope, g, conversation, opening, asks);
         }
     }
 }

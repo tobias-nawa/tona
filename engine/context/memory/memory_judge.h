@@ -26,12 +26,14 @@ class MemoryJudge {
 public:
     virtual ~MemoryJudge() = default;
     // One sentence of the user. The sentence is data inside the question, never part of the instruction.
-    virtual JudgeAnswer judge(std::string_view sentence) = 0;
+    // `message` is the user's whole message when the sentence is one of several (empty otherwise): it shows what the
+    // sentence belongs to, and is not itself judged.
+    virtual JudgeAnswer judge(std::string_view sentence, std::string_view message) = 0;
     // Several sentences, each judged alone (never mixed); the default asks one by one.
     virtual std::vector<JudgeAnswer> judge_many(const std::vector<std::string>& sentences) {
         std::vector<JudgeAnswer> out;
         out.reserve(sentences.size());
-        for (const auto& s : sentences) out.push_back(judge(s));
+        for (const auto& s : sentences) out.push_back(judge(s, {}));
         return out;
     }
     virtual const char* name() const = 0;

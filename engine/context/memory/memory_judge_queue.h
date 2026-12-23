@@ -20,7 +20,9 @@ struct JudgeItem {
     std::string key;
     std::string session;  // hash of the chat, as the entries carry it
     std::string sentence;
-    bool opening = false;  // from the first message of the chat (see NewEntry::opening)
+    std::string message;    // the user's whole message when the sentence is one of several, else empty
+    bool opening = false;   // from the first message of the chat (see NewEntry::opening)
+    bool attached = false;  // the message asks something (see NewEntry::attached)
 };
 
 // What the answer of the judge makes of a sentence: nothing, or a noted entry of this kind
@@ -46,7 +48,7 @@ public:
         for (size_t n = 0; n < max_items && !stop(); n++) {
             JudgeItem item;
             if (!pop(item)) break;
-            const JudgeAnswer a = judge.judge(item.sentence);
+            const JudgeAnswer a = judge.judge(item.sentence, item.message);
             if (!a.ok) {
                 push_front(std::move(item));  // busy or no model: try again later
                 break;
