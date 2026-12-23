@@ -391,12 +391,8 @@ void Runner::load_state() {
 
 // The save point's recurrent part, optional DFlash ring, and the first pos rows of K and V into RAM
 void Runner::stash(backend::HostSnap& out) const {
+    stash_head(out);
     const Slot& s = cur();
-    if (!s.snap) throw std::runtime_error("Metal backend: stash without a save point");
-    out.state.resize(layout_.recurrent + 4);
-    uint8_t* p = out.state.data();
-    for (const Buf& b : buffers(s.st.saved)) std::memcpy(p, b.b.contents, b.b.length), p += b.b.length;
-    std::memset(p, 0, 4);
     const uint64_t kvb = s.snap_pos * layout_.kv;
     out.kv.resize((uint64_t)layout_.n_attn * 2 * kvb);
     uint8_t* k = out.kv.data();
@@ -404,7 +400,17 @@ void Runner::stash(backend::HostSnap& out) const {
         std::memcpy(k, s.st.kv_k[i].b.contents, kvb), k += kvb;
         std::memcpy(k, s.st.kv_v[i].b.contents, kvb), k += kvb;
     }
-    out.pool.clear();
+}
+
+// stash() without the K and V rows: the recurrent part, the DFlash ring and the tokens
+void Runner::stash_head(backend::HostSnap& out) const {
+    const Slot& s = cur();
+    if (!s.snap) throw std::runtime_error("Metal backend: stash without a save point");
+    out.state.resize(layout_.recurrent + 4);
+    uint8_t* p = out.state.data();
+    for (const Buf& b : buffers(s.st.saved)) std::memcpy(p, b.b.contents, b.b.length), p += b.b.length;
+    std::memset(p, 0, 4);
+    out.kv.clear(), out.pool.clear();
     if (dflash_) {
         out.dring.resize(dflash_->dring_bytes());
         dflash_->stash_slot(s.dflash, out.dring.data());
@@ -412,6 +418,13 @@ void Runner::stash(backend::HostSnap& out) const {
         out.dring.clear();
     }
     out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
+}
+
+// Row `row0` of plane `plane` (2i is K, 2i + 1 is V of attention layer i), where it lies in shared memory
+const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0) const {
+    const Slot& s = cur();
+    const Buf& b = plane % 2 == 0 ? s.st.kv_k[plane / 2] : s.st.kv_v[plane / 2];
+    return static_cast<const uint8_t*>(b.b.contents) + row0 * layout_.kv;
 }
 
 size_t Runner::stash_bytes() const {
