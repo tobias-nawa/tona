@@ -46,6 +46,18 @@ jobs of the maintainers built and ran on it, so these are waits.
 |---|---|---|---|---|
 | Inkling 2 Mini | 14.55 | 2.12 | 1.71 | 1.35 |
 
+### AMD Radeon RX 9060 XT, normal mode, with the DSpark drafter (as the setup starts Inkling)
+
+The server of the table above runs without a drafter when none is named. This repeat starts it with `--dflash` and the
+DSpark drafter file that `toolchain/models.toml` names for the model, so the command line is the one of the setup. Same workload and builds, one run each, `ABORT_NORMAL=1`; the card was shared (waits, not
+rates).
+
+| Model | Prompt tokens | Before | After | Fresh server | Request after that |
+|---|---|---|---|---|---|
+| Inkling 2 Mini, drafter | 30,146 | 14.15 | 1.72 | 1.31 | 0.95 |
+
+Both answers equal the answer of the fresh server; no failed request in either log.
+
 ### NVIDIA GeForce RTX 5060 Ti, normal mode (the mode of a user) (the mode of a user)
 
 | Model | Prompt tokens | Client leaves after | Before | After |
