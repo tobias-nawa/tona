@@ -71,6 +71,10 @@ public:
     void export_state(uint8_t* host) const;
     void import_state(const uint8_t* host);
     void export_kv(uint8_t* host, int64_t n_pos) const;
+    // Device buffer and bytes of one position of every plane export_kv writes (a global layer's K and V, or its int8
+    // cache, then the drafter's), in its order; rows [row0, row0 + rows) of one plane to `host`
+    std::vector<std::pair<const uint8_t*, size_t>> kv_planes() const;
+    void export_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* host) const;
     void import_kv(const uint8_t* host, int64_t n_pos);
     bool has_dspark() const { return dspark_ != nullptr; }
     void draft(int m, int32_t last_tok, const float* anchor_emb, int nb, std::vector<int32_t>& tokens,
