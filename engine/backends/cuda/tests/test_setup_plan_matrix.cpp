@@ -216,7 +216,16 @@ void test_every_row_equals_its_engine() {
         // HIP runs the same qwen4exp pools in graphics memory (backends/hip/runtime/mega_build_bufs.cpp
         // alloc_idx_pool through alloc_kv_vram_buf, for every attention layer and the MTP layer)
         EXPECT(m.hip.vram_only_bytes == e.pools);
-        EXPECT(m.hip.drafter_vram_bytes == e.drafter_pool);
+        // The drafter of the family rows on HIP: the int8 layer row of the engine (qwen4exp/qwen35moe setup_kv, K and V
+        // with a scale per 32 values), in VRAM for qwen35moe (the Ornith) and in RAM for qwen4exp, plus the pool
+        if (e.drafter > 0 && m.id != "inkling-2-mini-iq3_s") {
+            const int64_t hip_layer = int64_t{m.layout.n_kv} * 2 * m.layout.head_dim +
+                                      int64_t{m.layout.n_kv} * 2 * (m.layout.head_dim / 32) * 4;
+            EXPECT(m.hip.drafter_bytes + m.hip.drafter_vram_bytes == hip_layer + e.drafter_pool);
+            EXPECT((m.hip.drafter_vram_bytes > e.drafter_pool) == (m.id == kOrnith));
+        } else {
+            EXPECT(m.hip.drafter_vram_bytes == e.drafter_pool);
+        }
         EXPECT(m.metal.vram_only_bytes == 0);  // unified memory: the pools are inside pos_bytes already
     }
 }

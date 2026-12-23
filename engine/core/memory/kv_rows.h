@@ -166,10 +166,19 @@ constexpr int64_t layer_of(const Layout& l, Fmt f) { return row_bytes(f, l.n_kv,
 
 // The Ornith family keeps the cache in pinned RAM with a hot head in VRAM on HIP and, when the whole cache does not fit
 // the card, on CUDA
-constexpr BackendRow hip_ram(const Layout& l, bool mtp, const Indexer& x = kNoIndexer) {
-    return {
-        row_of(l, kOrnithFamilyHip), mtp ? layer_of(l, kOrnithFamilyHip) : 0, Placement::Ram, 0.0, false, kMaxAgentsAll,
-        indexer_vram_only(l, x),     mtp ? indexer_pool_bytes(x) : 0};
+// `mtp_whole`: the MTP layer's K and V stay whole in VRAM (qwen35moe: plan_kv_split puts the MTP layer first in the
+// budget, in RAM only when the budget cannot hold it); otherwise they follow the main cache into RAM (qwen4exp:
+// kv_host_ above 0.4 GB)
+constexpr BackendRow hip_ram(const Layout& l, bool mtp, const Indexer& x = kNoIndexer, bool mtp_whole = false) {
+    const int64_t mtp_kv = mtp ? layer_of(l, kOrnithFamilyHip) : 0;
+    return {row_of(l, kOrnithFamilyHip),
+            mtp_whole ? 0 : mtp_kv,
+            Placement::Ram,
+            0.0,
+            false,
+            kMaxAgentsAll,
+            indexer_vram_only(l, x),
+            (mtp_whole ? mtp_kv : 0) + (mtp ? indexer_pool_bytes(x) : 0)};
 }
 constexpr BackendRow cuda_family(const Layout& l, bool mtp, int agents = kMaxAgentsAll, const Indexer& x = kNoIndexer) {
     const bool split = kOrnithFamilyCudaPlaceIsSplit != 0;
@@ -212,8 +221,8 @@ constexpr int64_t kInklingDrafterRow = row_bytes_f16(8, 128);
 inline constexpr Model kModels[] = {
     {"coder-iq1_m", kCoderLayout, hip_ram(kCoderLayout, true, kQsaIndexer),
      cuda_family(kCoderLayout, true, kMaxAgentsAll, kQsaIndexer), metal_family(kCoderLayout, kQsaIndexer, true)},
-    {"ornith-1.5-35b-a3b", kOrnithLayout, hip_ram(kOrnithLayout, true), cuda_family(kOrnithLayout, true),
-     metal_family(kOrnithLayout, kNoIndexer, true)},
+    {"ornith-1.5-35b-a3b", kOrnithLayout, hip_ram(kOrnithLayout, true, kNoIndexer, true),
+     cuda_family(kOrnithLayout, true), metal_family(kOrnithLayout, kNoIndexer, true)},
     {"qwen4-35b-a3b", kOrnithLayout, hip_ram(kOrnithLayout, true, kQsaIndexer),
      cuda_family(kOrnithLayout, true, kMaxAgentsAll, kQsaIndexer), metal_family(kOrnithLayout, kQsaIndexer, true)},
     {"nemotron-bolt-74b-a9b-24gb",
