@@ -169,14 +169,6 @@ void test_slot_marks() {
     EXPECT(ChatSlots::release(t, b, false) && t.empty());
 }
 
-std::vector<std::string> bin_names(const fs::path& dir) {
-    std::vector<std::string> n;
-    for (const auto& f : fs::directory_iterator(dir))
-        if (f.path().extension() == ".bin") n.push_back(f.path().filename().string());
-    std::sort(n.begin(), n.end());
-    return n;
-}
-
 void write_three(const fs::path& dir, uint64_t fp) {
     ChatMark now{{chat_tag("A")}, false};
     DiskCacheWriter w;

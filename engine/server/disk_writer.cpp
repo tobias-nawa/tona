@@ -368,6 +368,8 @@ void DiskCacheWriter::process_job(Job& job) {
     const bool with_images = !job.snap.local.image_tags.empty();
     if (layout_.splittable() && !with_images && !job.transient)
         promote_suffix_to_segment(job.snap, layout_, fingerprint_, min_prefix_tokens_);
+    // Segments cut here belong to the chats of the file that refers to them; the index learns them before they exist
+    if (index_ && job.snap.shared()) note_owner(job.path, index_->tags_of(base_name(job.path)), &job.snap);
     const auto t0 = std::chrono::steady_clock::now();
     const bool ok = write_job_file(job, tmp, with_images);
     if (ok) note_write_rate(tmp, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
