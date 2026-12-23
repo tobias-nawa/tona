@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "backends/hip/kernels/matvec/matvec.h"
@@ -42,6 +43,11 @@ public:
     // Run n tokens starting at pos_, returning logits for the last n_logits tokens (0 <= n_logits <= n).
     void run(const int32_t* tokens, int n, int n_logits, float* logits_out);
     void reset() { pos_ = 0; }
+    // Test only: the residual after every layer of each width-1 pass is appended to `rows` (d floats per layer); the
+    // decode graph is off, since a copy cannot be captured
+    void set_residual_tap(std::vector<std::vector<float>>* rows) { tap_ = rows, graph_on_ = graph_on_ && !rows; }
+    // After a tapped pass: the residual after the attention of each layer
+    std::vector<std::vector<float>> take_mid() { return std::exchange(tap_mid_, {}); }
     void set_pos(int64_t p) { pos_ = p; }
     int64_t pos() const { return pos_; }
     int64_t max_ctx() const { return max_ctx_; }
@@ -139,6 +145,10 @@ private:
     int64_t* host_pos_pin_ = nullptr;
     float* host_logits_pin_ = nullptr;
     hipGraphExec_t decode_graph_ = nullptr;
+    std::vector<std::vector<float>>* tap_ = nullptr;
+    std::vector<std::vector<float>> tap_mid_;  // the residual after the attention of each layer, same order
+    void tap_residual();
+    std::vector<float> copy_x() const;
     std::vector<float> host_emb_;
 };
 

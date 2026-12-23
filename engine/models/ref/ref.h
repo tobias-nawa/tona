@@ -19,9 +19,14 @@ namespace tona::ref {
 
 // Intermediate values of a step, for layer-by-layer comparisons
 struct Trace {
-    std::vector<std::vector<float>> residual;      // after each layer, the whole residual (Coder: [n_hc x d])
-    std::vector<std::vector<float>> residual_mid;  // Ornith only: after the mixer of each layer, before its MoE block
-    std::vector<std::vector<int>> experts;         // chosen experts per layer
+    std::vector<std::vector<float>> residual;  // after each layer, the whole residual (Coder: [n_hc x d])
+    std::vector<std::vector<float>>
+        residual_mid;  // Ornith, Ministral: after the mixer (attention) of each layer, before its MLP
+    std::vector<std::vector<int>> experts;  // chosen experts per layer
+    // Test only (Ministral): if set, layer l > 0 starts from forced_residual[l - 1] instead of its own output of layer
+    // l - 1, so that a backend's layer can be compared on the input that the backend itself had, without the drift of
+    // the layers before it adding up. Its KV of layer l is then built from that input too.
+    std::vector<std::vector<float>> forced_residual;
     // Per layer, the MoE block's input and its two parts (routed experts, shared expert with its gate); filled only if
     // want_moe is set: the data a draft-side helper is distilled from
     bool want_moe = false;
