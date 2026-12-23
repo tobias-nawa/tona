@@ -110,6 +110,34 @@ changes the residual less than the attention does, so the attention noise divide
 Taps after gate, up and down show the feed-forward itself is exact to the accumulation error, with the same oracle
 activation rounding. The whole-layer number is printed by the test but not judged.
 
+## Ministral prefill against decode
+
+Mini, 198 positions, five runs per setting with identical results inside each: FP8 prefill on (the default) max
+|d nll| 6.88, mean |d nll| 1.20, mean nll 37.960 prefill against 37.631 decode; `TONA_M3_FP8=0` max 1.30, mean |d| 0.294,
+mean nll 37.664 against 37.631. The mini has random weights (nll about 37 per token), so FP8 is 3.2% of the nll there
+and FP8 off 0.8%. The variable is `TONA_M3_FP8` (and `TONA_M3_FP8_OUT` for the output projections).
+
+Real Ministral 3 14B Q4_K_M, repository text, the prompt prefilled in one call against the same tokens decoded one by
+one, |d nll| per token:
+
+| Text | Tokens | FP8 | Median | 95th pct | 99th pct | Max | Mean nll prefill / decode | Mean difference |
+|---|---|---|---|---|---|---|---|---|
+| Code | 2,869 | on | 6.4e-3 | 0.170 | 0.348 | 0.609 | 1.08509 / 1.08081 | +0.0043 |
+| Code | 2,869 | off | 1.8e-3 | 5.7e-2 | 0.103 | 0.365 | 1.08053 / 1.08081 | -0.0003 |
+| Prose | 2,530 | on | 3.0e-2 | 0.210 | 0.431 | 1.218 | 2.39795 / 2.39718 | +0.0008 |
+| Prose | 2,530 | off | 9.1e-3 | 5.9e-2 | 0.105 | 0.446 | 2.39633 / 2.39718 | -0.0008 [-0.0021, +0.0004] |
+
+The per-token noise of FP8 is 3.3% of the nll on code (1.1% with FP8 off), the same share as on the mini; its mean is
+within the accepted band of `2026-12-05-hip-prefill-all-models-9060xt.md` (+0.00253, 95% interval [-0.00019, +0.00540]).
+A bound on the maximum per-token difference (0.01 nat) cannot hold for FP8 prefill, so the prefill verdict of the mini
+check is the interval of the mean difference over blocks of 64 tokens within 1% of the mean nll, with FP8 off for
+Ministral.
+
+Wide pass (64 tokens in one prefill pass), layer by layer on the card's own inputs, oracle without activation rounding
+(the wide pass takes F16 or FP8 inputs): FP8 off, attention clean 5.9e-4 to 1.0e-3, with 1% in the attention output 1.0e-2
+(caught in all six layers, 10 times the clean value); FP8 on, clean 3.2e-2 to 5.2e-2, a 1% fault is not visible per
+layer (that path is judged by the mean nll over real text).
+
 ## Granite Docling
 
 Mini fixture, 440 decode steps plus a 300-token prefill with 20 decode steps, the build before and after the KV row
