@@ -237,6 +237,24 @@ void test_recommendation_is_quick() {
     }
 }
 
+// The engine against the setup on the same card and settings: the farm's 16,311 MiB card with 600 MiB held by the
+// driver (15,711 MiB free), headless floor, Inkling with the drafter, int8 rows, the pass the engine chose (1,024), no
+// automatic rule. The engine planned 139,851 positions and gave 138,625 after loading (alloc9 stage log of 2026-12-23,
+// the farm's run of build 77d4263a); the setup plans from the same functions, so it may not give more than the engine
+// plans, and it stays within 3 % of it.
+void test_card_against_the_engine_plan() {
+    constexpr int64_t kEnginePlanned = 139851;
+    in::Settings s;
+    s.backend = "cuda", s.model = "inkling-2-mini-iq3_s", s.seqs = 1, s.ram_gb = 58, s.ctx_auto = false;
+    s.drafter = in::default_drafter(s.model, s);
+    s.vram_total_gb = 16311.0 * 1.048576 / 1000, s.vram_gb = s.vram_total_gb;
+    s.vram_used_gb = 600.0 * 1.048576 / 1000, s.vram_headless = true;
+    s.vram_gb = s.vram_total_gb - s.vram_used_gb;  // the cap the engine plans with: the free memory
+    const int64_t ctx = in::kv_engine_ctx("cuda", s, 262144, 18432, 1024);
+    EXPECT(ctx <= kEnginePlanned);
+    EXPECT(ctx >= kEnginePlanned * 0.97);
+}
+
 int main() {
     return tona::test::guard("kv_shown", [&] {
         return run("kv_shown", [&] {
@@ -248,6 +266,7 @@ int main() {
             test_host_read_price_core_costs_more();
             test_host_read_rate_of_the_two_starts();
             test_recommendation_is_quick();
+            test_card_against_the_engine_plan();
         });
     });
 }

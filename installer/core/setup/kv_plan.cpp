@@ -122,7 +122,9 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
     b.state_and_work = inkling::cuda_fixed_bytes(f.shape, cuda_pass, drafter ? static_cast<int>(f.drafter_targets) : 0,
                                                  drafter, kInklingDenseRoundLoss);
     b.drafter_vram = drafter ? inkling::kCudaDrafterWeightBytes + inkling::kCudaDrafterExtraBytes : 0;
-    b.kv_per_pos = kv_row, b.wanted_ctx = wanted, b.native_ctx = f.native_ctx, b.n_expert = f.n_expert;
+    // the engine charges the drafter's cache per planned position beside the main rows (ik_backend.cu, kv_per_pos)
+    b.kv_per_pos = kv_row + (drafter ? drafter_row_bytes(f, false) : 0), b.wanted_ctx = wanted;
+    b.native_ctx = f.native_ctx, b.n_expert = f.n_expert;
     b.n_layer = f.n_layer, b.loop_start = f.loop_start, b.loop_end = f.loop_end, b.loop_count = f.loop_count;
     b.layer_expert_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
     b.free_host_ram = free_host_bytes(s);
