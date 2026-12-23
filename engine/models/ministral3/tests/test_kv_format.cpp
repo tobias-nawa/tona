@@ -35,7 +35,8 @@ void test_platform_default() {
     EXPECT(kv_default(KvPlatform::Cuda) == KvFormat::K8V4);
     EXPECT(kv_default(KvPlatform::Metal) == KvFormat::Int8);
     EXPECT(kv_default(KvPlatform::Cpu) == KvFormat::Int8);
-    EXPECT(kv_format_for(real_shape(), KvPlatform::Hip) == KvFormat::K8V4 || tona::env::text("TONA_KV_FORMAT"));
+    tona::test::unset_env("TONA_KV_FORMAT");
+    EXPECT(kv_format_for(real_shape(), KvPlatform::Hip) == KvFormat::K8V4);
 }
 
 void test_head_size_without_groups_keeps_f16() {
@@ -51,19 +52,30 @@ void test_head_size_without_groups_keeps_f16() {
 // another fingerprint.
 void test_old_chat_format_is_not_found() {
     const auto h = real_shape();
-    const auto digest_with = [&](const char* kv) {
+    // The platform is passed in, so the check holds on every build: the build's own platform and the environment
+    // would decide the digests otherwise (a CPU build has one cache format, f32, and ignores the setting)
+    const auto digest_with = [&](const char* kv, KvPlatform platform) {
         tona::test::ScopedEnv e("TONA_KV_FORMAT", kv);
         tona::Hasher x;
-        hash_kv_format(x, h, kv_format_for(h));
+        hash_kv_format(x, h, kv_format_for(h, platform));
         return x.digest();
     };
-    const auto d_int8 = digest_with("int8"), d_k8v4 = digest_with("k8v4"), d_f16 = digest_with("f16");
-    EXPECT(d_int8 != d_k8v4 && d_int8 != d_f16 && d_k8v4 != d_f16);
-    EXPECT(d_int8 == digest_with("int8"));
-    // The default of the HIP platform is the new format, so its fingerprint is not the one of the old int8 files
-    tona::Hasher on_hip;
-    hash_kv_format(on_hip, h, kv_default(KvPlatform::Hip));
-    EXPECT(on_hip.digest() == d_k8v4 && on_hip.digest() != d_int8);
+    for (const KvPlatform platform : {KvPlatform::Hip, KvPlatform::Cuda, KvPlatform::Metal}) {
+        const auto d_int8 = digest_with("int8", platform), d_k8v4 = digest_with("k8v4", platform),
+                   d_f16 = digest_with("f16", platform);
+        EXPECT(d_int8 != d_k8v4 && d_int8 != d_f16 && d_k8v4 != d_f16);
+        EXPECT(d_int8 == digest_with("int8", platform));
+        // The start of the platform is the format its files are named by when nothing is set
+        tona::test::unset_env("TONA_KV_FORMAT");
+        tona::Hasher start;
+        hash_kv_format(start, h, kv_default(platform));
+        EXPECT(start.digest() == digest_with(kv_default(platform) == KvFormat::K8V4 ? "k8v4" : "int8", platform));
+        // A platform that starts with the new format never finds the old int8 files
+        EXPECT((kv_default(platform) == KvFormat::K8V4) == (start.digest() != d_int8));
+    }
+    // The CPU reference holds f32 whatever the setting says, so every request gives one fingerprint
+    EXPECT(digest_with("int8", KvPlatform::Cpu) == digest_with("k8v4", KvPlatform::Cpu));
+    EXPECT(digest_with("int8", KvPlatform::Cpu) == digest_with("f16", KvPlatform::Cpu));
 }
 
 void test_fingerprint() {
