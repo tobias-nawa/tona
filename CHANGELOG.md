@@ -55,11 +55,11 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   `audio_containers` passed and not skipped.
 - The model status tells missing, unproven and unknown points apart, per platform.
 - Inkling 2 Mini keeps its cache in 4 bit on AMD cards and on Macs; NVIDIA cards keep 8 bit by default, because the
-  4 bit cache slows a decode pass on a long context by more than the 3% limit; `TONA_INKLING_KV=int4` selects it there
+  4 bit cache slows a decode pass on a long context by more than the 3% limit; `TONA_KV_FORMAT=int4` selects it there
   (`research/measurements/2026-12-23-cuda-kv-formats.md`). The loss of the
   4 bit cache stays inside 0.01 of the 8 bit one (`research/measurements/2026-12-23-kv4-packed.md`,
   `research/measurements/2026-12-23-mac-inkling-kv-int4.md`). DECIDE AT THE FREEZE (repeat with the drafter): On the Mac, decode at 4K and 16K is within 1.4% of 8 bit;
-  longer prompts are not measured with 4 bit there. `TONA_INKLING_KV=int8` brings the 8 bit cache back; a chat stored in
+  longer prompts are not measured with 4 bit there. `TONA_KV_FORMAT=int8` brings the 8 bit cache back; a chat stored in
   the other format is computed again.
 - On AMD cards the experts that the router picks most often stay in graphics memory when a card cannot hold all of
   them; before, the first ones by index stayed. On an RX 9060 XT (other programs held 1.66 GiB) the automatic context
@@ -144,8 +144,14 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   positions. Decode speed against 8 bit is between -0.1% and +5.7% (short prompts faster, 32K unchanged), and all 120 of
   120 needle questions are still answered at 60,000 tokens
   (`research/measurements/2026-12-23-ministral-k8v4-hip.md`). Answers differ slightly from before, because the cache
-  holds fewer digits; `TONA_INKLING_KV=f16` and `TONA_MINISTRAL_KV=f16` bring the old cache back. On NVIDIA cards
+  holds fewer digits; `TONA_KV_FORMAT=f16` bring the old cache back. On NVIDIA cards
   Ornith, the Coder and Bolt place the cache in main memory like on AMD cards.
+- Ministral 3 on NVIDIA cards keeps the keys in 8 bit and the values in 4 bit (K8V4) like on AMD cards: on an idle 16 GB
+  card the engine holds 90,306 instead of 71,092 positions at the same speed, and all 40 of 40 needle questions are
+  still answered at 60K (`research/measurements/2026-12-23-cuda-ministral-k8v4.md`).
+- The Coder on AMD cards predicts code as well as with 16-bit weights in the part that was cut to 8 bit before, because
+  two int8 planes carry it. DECIDE AT THE FREEZE (measurement file of fix/rc9-hc-two-plane and the per-model plane
+  count): quality +0.0002 [-0.0052, +0.0054], about 1% more time per pass.
 - A busy engine is no longer reported as stopped in the app, `tona update`, `tona ocr` and `tona transcribe`; the app
   says "Busy".
 
