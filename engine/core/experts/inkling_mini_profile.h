@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // The router pick counts that ship with Inkling 2 Mini, with the model file they belong to (core/experts/pick_order.h).
-// Counted 2026-12-23 over the answers of the HIP engine to 86 prompts of our own (9 languages of prose, 12 programming
+// Counted 2026-12-23 over the answers of the HIP engine to 86 prompts of our own (10 languages of prose, 11 programming
 // languages, JSON and tool calls, reasoning, up to 500 tokens each; mostly decode picks); sources and numbers are in
 // research/measurements/2026-12-23-expert-order.md. The held-out table is the share of picks the coldest n experts took
 // on 20 prompts of languages and formats that were not in the 66 prompts the order was learned on.

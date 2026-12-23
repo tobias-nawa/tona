@@ -94,6 +94,7 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     // the share of the VRAM that the cache may take is counted on the main cache row (the drafter row follows it)
     budget.cap_bytes_per_pos = Forward::bytes_per_position(m);
     // "auto" (set by the setup) takes the context of the loss-share formula; a number the user set always wins
+    budget.runtime_bytes = tona::inkling::kHipLateRuntimeBytes;  // the part the probe above cannot see (Windows)
     budget.auto_ctx = env::integer("TONA_CTX_AUTO", 0) != 0;
     // the share of the router's picks that the coldest experts take, from the profile that decides which stay in VRAM
     budget.cold_share = tona::inkling::expert_pick_order(m).cold_share;
