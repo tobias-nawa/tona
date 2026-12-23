@@ -163,7 +163,7 @@ void Generator::finish_prefill_segment(PrefillSession& s) {
         i += static_cast<size_t>(nb);
     }
     if (seg.save_ckpt) {
-        slot_rewinds(backend_.slot());
+        slot_rewinds(backend_.slot(), true);
         backend_.save_state();
         snap_logits().clear();
         const auto ts = Clock::now();
@@ -174,11 +174,11 @@ void Generator::finish_prefill_segment(PrefillSession& s) {
         s.info.ckpt = seg.to;
         if (seg.ckpt_tail) s.info.tail = true;
     } else if (seg.save_seam) {
-        slot_rewinds(backend_.slot());
+        slot_rewinds(backend_.slot(), true);
         backend_.save_state();
         snap_logits().clear();
     } else if (seg.save_final) {
-        slot_rewinds(backend_.slot());
+        slot_rewinds(backend_.slot(), true);
         backend_.save_state();
         snap_logits() = last_logits_;
     }
@@ -255,7 +255,7 @@ bool Generator::stash_prefill_progress(PrefillSession& s) {
     if (seg.prefill_done == 0 || seg.prefill_done >= seg.prefill_total) return false;
     backend_.use_slot(s.slot);
     if (backend_.tokens().size() < checkpoint_thresholds().stash_min) return false;
-    slot_rewinds(s.slot);
+    slot_rewinds(s.slot, true);
     backend_.save_state();
     snap_logits().clear();
     if (backend_.stash_bytes() == 0) return false;

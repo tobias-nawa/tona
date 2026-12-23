@@ -366,7 +366,7 @@ bool Generator::park_stream(Stream& s, ParkedSnap& out) {
     const int slot = s.slot;
     backend_.use_slot(slot);
     catch_up_drafter();
-    slot_rewinds(slot);
+    slot_rewinds(slot, true);
     backend_.save_state();
     const double need = static_cast<double>(backend_.stash_bytes());
     const double free = backend::free_ram_bytes();

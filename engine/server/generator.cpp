@@ -412,4 +412,12 @@ void Generator::discard_running() {
     passes_ = gen_tokens_ = sfx_passes_ = sfx_tokens_ = 0;
 }
 
+void Generator::slot_rewinds(int slot, bool snapshot) {
+    if (!pieces_ || (slot >= 0 && pieces_->slot() != slot)) return;
+    const std::vector<int32_t>& job = pieces_->tokens();
+    const std::vector<int32_t>& live = backend_.tokens();
+    if (snapshot && live.size() >= job.size() && std::equal(job.begin(), job.end(), live.begin())) return;
+    pieces_.reset();
+}
+
 }  // namespace tona::server

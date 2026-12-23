@@ -56,12 +56,17 @@ void log_skip_once(bool& logged, size_t tokens, double need, double free) {
     logged = true;
 }
 
-// The rows of the job are those of its restore point while the slot still holds its tokens and nothing replaced the
-// snapshot (every place that does ends the job through slot_rewinds; this is the check behind them).
+// The rows of the job are those of its restore point while the slot still holds its tokens and its snapshot is that
+// conversation or a longer one (every place that rewinds ends the job through slot_rewinds; this is the check behind
+// them). A longer snapshot keeps the rows below the job's position, and a Mega reads them by the first
+// min(position, VRAM cells) rows, which only grows.
 bool pieces_current(const backend::Backend& be, const PiecesJob& job) {
     const std::vector<int32_t>& live = be.tokens();
-    return be.slot_active(job.slot()) && be.snap_tokens() == job.tokens() && live.size() >= job.tokens().size() &&
-           std::equal(job.tokens().begin(), job.tokens().end(), live.begin()) &&
+    const std::vector<int32_t>& snap = be.snap_tokens();
+    const auto extends = [&](const std::vector<int32_t>& t) {
+        return t.size() >= job.tokens().size() && std::equal(job.tokens().begin(), job.tokens().end(), t.begin());
+    };
+    return be.slot_active(job.slot()) && extends(snap) && extends(live) &&
            backend::free_ram_bytes() >= backend::transient_floor_gb() * 1e9;
 }
 
@@ -188,7 +193,7 @@ void Generator::ckpt_to_disk(size_t at) {
 // conversations in use out of the stash. Without an SSD directory the stash is the only place for it.
 void Generator::store_warm(PrefillInfo& info, bool logits) {
     pieces_pump(true);  // the file of the stage before ends first (or stays open only when a request waits)
-    slot_rewinds(backend_.slot());
+    slot_rewinds(backend_.slot(), true);
     backend_.save_state();
     snap_logits() = logits ? last_logits_ : std::vector<float>{};
     const auto ts = std::chrono::steady_clock::now();

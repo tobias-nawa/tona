@@ -225,10 +225,9 @@ public:
     // The checkpoint file over many calls (prefill_warm.cpp): one piece per pump, many if `idle`
     bool pieces_open() const { return pieces_ != nullptr; }
     void pieces_pump(bool idle);
-    // A reset, unstash, new restore point or recovery of `slot` (all if < 0) ends its job first
-    void slot_rewinds(int slot) {
-        if (pieces_ && (slot < 0 || pieces_->slot() == slot)) pieces_.reset();
-    }
+    // A reset, unstash, recovery or other restore point of `slot` (all if < 0) ends its job first; a `snapshot` of the
+    // same conversation, further on, does not
+    void slot_rewinds(int slot, bool snapshot = false);
     std::function<void(double)> take_yield() { return std::exchange(yield_, nullptr); }
     void set_slice_budget(double ms) { slice_budget_ms_ = ms; }
     double slice_budget_ms() const { return slice_budget_ms_; }

@@ -117,7 +117,7 @@ struct JobEnv {
     std::unique_ptr<EnvVar> prompt_cache, free_ram;
     JobEnv(const fs::path& base, const char* name) : dir(base / name) {
         fs::create_directories(dir);
-        prompt_cache = std::make_unique<EnvVar>("TONA_PROMPT_CACHE", dir.c_str());
+        prompt_cache = std::make_unique<EnvVar>("TONA_PROMPT_CACHE", dir.string().c_str());
         free_ram = std::make_unique<EnvVar>("TONA_TEST_FREE_RAM_GB",
                                             std::to_string(tona::backend::transient_floor_gb() + 0.5).c_str());
     }

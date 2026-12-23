@@ -418,7 +418,7 @@ size_t Generator::save_seam(const std::vector<int32_t>& prompt) const {
 size_t Generator::checkpoint_at(const std::vector<int32_t>& prompt, size_t from, size_t at, CkKind kind,
                                 PrefillInfo& info) {
     run_prompt(prompt.data() + from, at - from, false);
-    slot_rewinds(backend_.slot());
+    slot_rewinds(backend_.slot(), true);
     backend_.save_state();
     snap_logits().clear();
     const auto ts = Clock::now();
@@ -479,7 +479,7 @@ PrefillInfo Generator::prefill(const std::vector<int32_t>& prompt, size_t hint) 
     if (seam > 0) {
         if (written < seam) {
             run_prompt(prompt.data() + written, seam - written, false, true);
-            slot_rewinds(backend_.slot());
+            slot_rewinds(backend_.slot(), true);
             backend_.save_state();
             snap_logits().clear();
         }
@@ -487,7 +487,7 @@ PrefillInfo Generator::prefill(const std::vector<int32_t>& prompt, size_t hint) 
         run_prompt(prompt.data() + tail_from, prompt.size() - tail_from, true, true);
     } else {
         run_prompt(prompt.data() + written, prompt.size() - written, true, after_ckpt || written > from);
-        slot_rewinds(backend_.slot());
+        slot_rewinds(backend_.slot(), true);
         backend_.save_state();
         snap_logits() = last_logits_;
     }

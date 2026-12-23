@@ -116,6 +116,20 @@ void test_end_by_destruction(const fs::path& base, const Env& e) {
     EXPECT(count_ext(o.je.dir, ".tmp") == 0 && count_ext(o.je.dir, ".bin") == 0);
 }
 
+// The same conversation goes on and saves a longer restore point while the job is open: the rows below the job's
+// position are the same, so the file is finished, with the bytes of the whole snapshot of the shorter prompt
+void test_job_survives_a_longer_snapshot(const fs::path& base, const Env& e) {
+    OpenJob o(base, "survive", e);
+    auto longer = prompt_of(3000);
+    longer.insert(longer.end(), 200, 12);
+    o.gen->prefill(longer);
+    EXPECT(o.gen->pieces_open());
+    for (int i = 0; i < 100000 && o.gen->pieces_open(); ++i) o.gen->pieces_pump(false);
+    o.gen->flush_disk();
+    EXPECT(!o.gen->pieces_open() && count_ext(o.je.dir, ".tmp") == 0);
+    EXPECT(file_equals_whole(o.je.dir, base / "survive-whole.bin", prompt_of(3000)));
+}
+
 // The job's own limits: the clock ends it, and a piece that cannot be read ends it with no file
 void test_job_deadline_and_read_failure(const fs::path& base) {
     const fs::path dir = base / "job-limits";
@@ -224,6 +238,7 @@ int main() {
         test_end_by_foreign_tokens(tmp.path(), env);
         test_end_by_low_ram(tmp.path(), env);
         test_end_by_destruction(tmp.path(), env);
+        test_job_survives_a_longer_snapshot(tmp.path(), env);
         test_third_request_reuses_the_file(tmp.path(), env);
         test_load_refused_falls_back_to_computing(tmp.path(), env);
         test_load_pays_formula();
