@@ -354,20 +354,22 @@ void DiskCacheWriter::publish(const std::string& path, std::vector<int32_t> toke
         std::erase_if(entries_, [&](const OnDisk& d) { return base_name(d.path) == name; });
 }
 
-bool DiskCacheWriter::write_now(const std::vector<int32_t>& tokens, const std::vector<backend::ImageTag>& images,
-                                bool logits, const std::function<bool(const std::string&)>& write) {
-    std::string path;
-    {
-        std::lock_guard<std::mutex> lock(mu_);
-        if (!running_ || stop_ || dir_.empty()) return false;
-        path = checkpoint_path(dir_, fingerprint_, tokens, images);
-        if (has_locked(path, tokens, images)) return false;
-        pending_.push_back({path, tokens, images});
-    }
-    const std::lock_guard<std::mutex> files(file_mu_);
+std::optional<std::string> DiskCacheWriter::reserve(const std::vector<int32_t>& tokens,
+                                                    const std::vector<backend::ImageTag>& images) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (!running_ || stop_ || dir_.empty()) return std::nullopt;
+    std::string path = checkpoint_path(dir_, fingerprint_, tokens, images);
+    if (has_locked(path, tokens, images)) return std::nullopt;
+    pending_.push_back({path, tokens, images});
+    return path;
+}
+
+// With file_mu_ held: the file `path`.tmp becomes `path` (ok) or goes away, the name is free again, the entry is
+// indexed
+bool DiskCacheWriter::seal(const std::string& path, bool ok, const std::vector<int32_t>& tokens, bool logits,
+                           const std::vector<backend::ImageTag>& images) {
     const std::string tmp = path + ".tmp";
     std::error_code ec;
-    bool ok = write(tmp);
     if (ok) {
         std::filesystem::rename(tmp, path, ec);
         ok = !ec;
@@ -382,6 +384,25 @@ bool DiskCacheWriter::write_now(const std::vector<int32_t>& tokens, const std::v
     }
     if (ok) publish(path, tokens, logits, images);
     return ok;
+}
+
+bool DiskCacheWriter::write_now(const std::vector<int32_t>& tokens, const std::vector<backend::ImageTag>& images,
+                                bool logits, const std::function<bool(const std::string&)>& write) {
+    const std::optional<std::string> path = reserve(tokens, images);
+    if (!path) return false;
+    const std::lock_guard<std::mutex> files(file_mu_);
+    return seal(*path, write(*path + ".tmp"), tokens, logits, images);
+}
+
+std::optional<std::string> DiskCacheWriter::open_file(const std::vector<int32_t>& tokens,
+                                                      const std::vector<backend::ImageTag>& images) {
+    return reserve(tokens, images);
+}
+
+bool DiskCacheWriter::close_file(const std::string& path, bool ok, const std::vector<int32_t>& tokens, bool logits,
+                                 const std::vector<backend::ImageTag>& images) {
+    const std::lock_guard<std::mutex> files(file_mu_);
+    return seal(path, ok, tokens, logits, images);
 }
 
 // Makes room: deletes orphaned .seg files first, then the longest unused .bin files (modification time, renewed on

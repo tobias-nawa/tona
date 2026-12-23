@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <format>
 #include <functional>
+#include <limits>
 #include <stdexcept>
 
 #include "base/stall.h"
@@ -24,12 +25,16 @@ double ms_since(std::chrono::steady_clock::time_point t) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
 }
 
-// A piece of the KV rows read from the backend and written at once: an eighth of the RAM above the floor, between
-// 16 MB (below it the per-write cost shows) and 64 MB (measured safe next to a resident model on the 32 GB Mac, #1644)
-size_t piece_bytes_for(double free_bytes) {
-    constexpr double kMin = 16e6, kMax = 64e6;
-    const double room = (free_bytes - backend::transient_floor_gb() * 1e9) / 8;
-    return static_cast<size_t>(std::clamp(room, kMin, kMax));
+// Limits of the pieces of one file. Pause: one token interval of a decode pass at this depth (what a parallel stream
+// can wait without a visible stutter; the cost model is measured, or the backend's prior before that). Smallest piece:
+// one row of every plane. Largest: the free RAM above the transient floor that the head leaves.
+PieceLimits piece_limits(const backend::Backend& be, double free, double head, double pause_s) {
+    PieceLimits l;
+    l.pause_s = std::max(pause_s, std::numeric_limits<double>::min());  // 0 would mean fixed pieces
+    for (const size_t w : be.stash_plane_bytes()) l.min_bytes += w;
+    const double room = free - backend::transient_floor_gb() * 1e9 - head;
+    l.max_bytes = static_cast<size_t>(std::max(room, static_cast<double>(l.min_bytes)));
+    return l;
 }
 
 bool reads_in_pieces(const backend::Backend& be) { return be.stash_in_pieces() && !be.stash_plane_bytes().empty(); }
@@ -51,42 +56,18 @@ void log_skip_once(bool& logged, size_t tokens, double need, double free) {
     logged = true;
 }
 
-struct PiecesJob {
-    const backend::Backend& be;
-    DiskCacheWriter& writer;
-    uint64_t fingerprint;
-    const std::vector<backend::ImageTag>& images;
-    const std::vector<float>& logits;
-    size_t piece_bytes;
-    std::function<bool()> cancel;
-};
-
-// The restore point to the SSD through one small buffer: the recurrent part and the head in RAM, the KV rows read plane
-// by plane, `piece_bytes` at a time, so the size of the conversation does not matter. On this thread, before the slot
-// takes its next pass (the restore point must not change while it is read).
-bool write_in_pieces(const PiecesJob& j) {
-    backend::HostSnap head;
-    try {
-        j.be.stash_head(head);
-    } catch (const backend::CopyStalled&) {
-        return false;
-    }
-    head.image_tags = j.images;
-    KvPieces kv;
-    kv.piece_bytes = j.piece_bytes;
-    for (const size_t w : j.be.stash_plane_bytes()) kv.planes.push_back({w, static_cast<size_t>(head.pos)});
-    kv.rows = [&](size_t plane, size_t row0, size_t rows, uint8_t* scratch) {
-        return j.be.stash_kv_rows(plane, row0, rows, scratch);
+// The rows of the job are those of its restore point while the slot still holds its tokens and its snapshot is that
+// conversation or a longer one (every place that rewinds ends the job through slot_rewinds; this is the check behind
+// them). A longer snapshot keeps the rows below the job's position, and a Mega reads them by the first
+// min(position, VRAM cells) rows, which only grows.
+bool pieces_current(const backend::Backend& be, const PiecesJob& job) {
+    const std::vector<int32_t>& live = be.tokens();
+    const std::vector<int32_t>& snap = be.snap_tokens();
+    const auto extends = [&](const std::vector<int32_t>& t) {
+        return t.size() >= job.tokens().size() && std::equal(job.tokens().begin(), job.tokens().end(), t.begin());
     };
-    const bool ok = j.writer.write_now(head.tokens, j.images, !j.logits.empty(), [&](const std::string& tmp) {
-        return write_checkpoint_pieces(tmp, j.fingerprint, j.logits, head, kv, j.cancel);
-    });
-    // The first one only: a long session writes many, and the line tells a test which path produced the file
-    static std::atomic_flag logged;
-    if (ok && !logged.test_and_set())
-        fprintf(stderr, "Checkpoint of %zu tokens written to the SSD in pieces of %.0f MB\n", head.tokens.size(),
-                static_cast<double>(j.piece_bytes) / 1e6);
-    return ok;
+    return be.slot_active(job.slot()) && extends(snap) && extends(live) &&
+           backend::free_ram_bytes() >= backend::transient_floor_gb() * 1e9;
 }
 
 }  // namespace
@@ -95,6 +76,76 @@ bool write_in_pieces(const PiecesJob& j) {
 // opens the answer (when it has an opener), which the follow-up does not have. The head ends before them
 // (MessageSeams), minus the seam margin of the fork checkpoint. 0: no such place.
 size_t Generator::warm_cut(const std::vector<int32_t>& prompt) const { return seams_.warm_cut(prompt, 16); }
+
+// The file through one small buffer, over many calls: the head is copied now, the KV rows follow one piece per pass
+// (pieces_pump). Nobody else waits for it: it does not start while a stream decodes or a real request is queued, it
+// goes one piece at a time while they run, and it ends when the running mean rate or the clock says it takes longer
+// than computing the tokens again.
+bool Generator::disk_write_in_pieces(double free, const std::vector<backend::ImageTag>& images) {
+    const size_t n = backend_.snap_tokens().size();
+    const double head = head_bytes(backend_);
+    const PieceLimits limits =
+        piece_limits(backend_, free, head, pass_cost_.predict(1, 1, static_cast<int64_t>(n)) / 1e3);
+    const double need = head + static_cast<double>(limits.min_bytes);
+    if (!backend::transient_fits(need, free)) {
+        log_skip_once(transient_skip_logged_, n, need, free);
+        return false;
+    }
+    if (others_wait_ && others_wait_()) return false;
+    pieces_.reset();  // one at a time
+    const double recompute_s = static_cast<double>(n) / ckpt_policy_.prefill_tok_s();
+    PiecesJob::Spec spec{disk_writer_, fingerprint_, snap_logits(), {}, {}, backend_.slot(), recompute_s};
+    try {
+        backend_.stash_head(spec.head);
+    } catch (const backend::CopyStalled&) {
+        return false;
+    }
+    spec.head.image_tags = images;
+    for (const size_t w : backend_.stash_plane_bytes())
+        spec.kv.planes.push_back({w, static_cast<size_t>(spec.head.pos)});
+    spec.kv.adaptive = limits, spec.kv.budget_s = recompute_s;
+    spec.kv.rows = [this](size_t plane, size_t row0, size_t rows, uint8_t* scratch) {
+        return backend_.stash_kv_rows(plane, row0, rows, scratch);
+    };
+    pieces_ = PiecesJob::open(std::move(spec));
+    if (!pieces_) return false;
+    pieces_pump(true);
+    return true;
+}
+
+// One piece on the engine thread between two passes: no kernel of the megakernel waits for the CPU there, and the rows
+// below the restore point were written by passes that have completed (a pass ends with its tokens read back). Several
+// pieces in a row if `idle`, until a request arrives. A job whose slot is not the running one waits (idle: the slot
+// is selected, nothing else runs).
+void Generator::pieces_pump(bool idle) {
+    try {
+        while (pieces_) {
+            if (pieces_->expired()) return pieces_.reset();
+            if (backend_.slot() != pieces_->slot()) {
+                if (!idle) return;
+                if (!backend_.slot_active(pieces_->slot())) return pieces_.reset();
+                backend_.use_slot(pieces_->slot());
+            }
+            if (!pieces_current(backend_, *pieces_)) return pieces_.reset();
+            const PiecesJob::Step st = pieces_->step();
+            if (st != PiecesJob::Step::More) {
+                // The first one only: a long session writes many, and the line tells a test which path produced the
+                // file
+                static std::atomic_flag logged;
+                if (st == PiecesJob::Step::Done)
+                    ckpt_policy_.observe_disk(static_cast<double>(pieces_->kv_written()), pieces_->kv_busy_s(), false);
+                if (st == PiecesJob::Step::Done && !logged.test_and_set())
+                    fprintf(stderr, "Checkpoint of %zu tokens written to the SSD in pieces\n",
+                            pieces_->tokens().size());
+                return pieces_.reset();
+            }
+            if (!idle || (others_wait_ && others_wait_())) return;
+        }
+    } catch (const std::exception& e) {
+        fprintf(stderr, "Checkpoint in pieces dropped: %s\n", e.what());
+        pieces_.reset();
+    }
+}
 
 // The saved state to the SSD without a stash entry. A snapshot that fits the stash rule is copied as before; one that
 // does not (the stash reserve asks for more free RAM than a machine has next to its model) is a transient copy: it
@@ -110,16 +161,11 @@ bool Generator::disk_only_write() {
     const double free = backend::free_ram_bytes();
     const bool whole = backend::stash_fits(bytes, ram_gb_, free, 0);
     // A backend that reads its restore point in pieces needs the head and one piece, not the conversation
-    const bool pieces = !whole && reads_in_pieces(backend_);
-    const size_t piece = piece_bytes_for(free);
-    const double need = pieces ? head_bytes(backend_) + static_cast<double>(piece) : bytes;
-    if (!whole && !backend::transient_fits(need, free)) {
-        log_skip_once(transient_skip_logged_, tokens.size(), need, free);
+    if (!whole && reads_in_pieces(backend_)) return disk_write_in_pieces(free, images);
+    if (!whole && !backend::transient_fits(bytes, free)) {
+        log_skip_once(transient_skip_logged_, tokens.size(), bytes, free);
         return false;
     }
-    if (pieces)
-        return write_in_pieces({backend_, disk_writer_, fingerprint_, images, snap_logits(), piece,
-                                [this] { return abort_ && abort_(); }});
     if (!whole && !disk_writer_.transient_free()) return false;  // another copy is being written: not a RAM reason
     backend::HostSnap snap;
     try {
@@ -146,6 +192,8 @@ void Generator::ckpt_to_disk(size_t at) {
 // Stores the state at the end of the computed part. On the SSD only: a RAM copy of every warm-up would push the
 // conversations in use out of the stash. Without an SSD directory the stash is the only place for it.
 void Generator::store_warm(PrefillInfo& info, bool logits) {
+    pieces_pump(true);  // the file of the stage before ends first (or stays open only when a request waits)
+    slot_rewinds(backend_.slot(), true);
     backend_.save_state();
     snap_logits() = logits ? last_logits_ : std::vector<float>{};
     const auto ts = std::chrono::steady_clock::now();

@@ -399,4 +399,33 @@ void Generator::select_slot(const std::vector<int32_t>& prompt, const std::vecto
                         need, max_ctx_));
 }
 
+void Generator::reset_pass_costs_for_recalibration(bool keep_current) {
+    pass_cost_.reset_for_recalibration(keep_current);
+}
+
+bool Generator::apply_pass_cost_calibration(const PassCostFit& cal, bool persist) {
+    return pass_cost_.apply_calibration(cal, persist);
+}
+
+void Generator::discard_running() {
+    if (pending() && dfl_) backend_.draft(pending(), nullptr, 0);
+    pending() = 0;
+    slot_rewinds(backend_.slot());
+    if (backend_.pos() > 0 || backend_.has_state()) backend_.reset();
+    snap_logits().clear();
+    // TONA_DETERMINISTIC carries the draft calibration, the probe counter and the block size from one request to
+    // the next (finish); the warm-up must not leave its values behind, or the first request would draft other
+    // widths than on a server nobody used and sampled answers (the pass structure sets the draws) would differ
+    reset_calib(), probe_ = 0, full_ = true;
+    passes_ = gen_tokens_ = sfx_passes_ = sfx_tokens_ = 0;
+}
+
+void Generator::slot_rewinds(int slot, bool snapshot) {
+    if (!pieces_ || (slot >= 0 && pieces_->slot() != slot)) return;
+    const std::vector<int32_t>& job = pieces_->tokens();
+    const std::vector<int32_t>& live = backend_.tokens();
+    if (snapshot && live.size() >= job.size() && std::equal(job.begin(), job.end(), live.begin())) return;
+    pieces_.reset();
+}
+
 }  // namespace tona::server

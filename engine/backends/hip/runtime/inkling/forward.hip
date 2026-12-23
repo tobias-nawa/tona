@@ -486,15 +486,4 @@ void Forward::head_nll(const int32_t* tokens, int total, int base, int count, fl
     }
 }
 
-void Forward::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
-    if (nll) backend::check_prompt_ids(tokens, n, h_.vocab_real, false, "inkling::Forward prefill");
-    if (nll) nll->assign(n > 1 ? static_cast<size_t>(n - 1) : 0, 0.0f);
-    if (det_steps_ && !nll) return prefill_by_steps(tokens, n);
-    for (int i = 0; i < n; i += chunk_) {
-        const int c = std::min(chunk_, n - i);
-        run(tokens + i, c, Logits::None, nll != nullptr);
-        if (nll) head_nll(tokens, n, i, c, nll->data());
-    }
-}
-
 }  // namespace tona::gpu::inkling

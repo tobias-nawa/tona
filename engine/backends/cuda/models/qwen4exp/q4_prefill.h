@@ -76,6 +76,7 @@ struct Q4PrefillReq {
     std::vector<float>* nll = nullptr;
     Q4OffloadEngine* offload = nullptr;
     Q4MtpEngine* mtp = nullptr;
+    const std::function<bool()>* stop = nullptr;  // Backend::prefill_abort(), asked between sweeps
 };
 
 struct Q4PfMem {

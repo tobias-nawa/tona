@@ -112,13 +112,20 @@ public:
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (nll) backend::check_prompt_ids(tokens, n, vocab_, false, "Metal inkling2 prefill");
+        run_.set_stop(&prefill_abort());
         if (run_.chunk() > 0) {
-            run_.prefill(tokens, n, nll);
+            try {
+                run_.prefill(tokens, n, nll);
+            } catch (const backend::PrefillAborted&) {
+                sync_kv_pool();  // the chunks done hold their rows
+                throw;
+            }
             return sync_kv_pool();
         }
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         const int slot = run_.slot();
         for (int i = 0; i < n; i += ink::BMAX) {
+            throw_if_prefill_aborted();
             const int nb = std::min(ink::BMAX, n - i);
             const float* lg = run_.forward(&slot, &nb, 1, tokens + i);
             for (int t = 0; nll && t < nb && i + t + 1 < n; t++)

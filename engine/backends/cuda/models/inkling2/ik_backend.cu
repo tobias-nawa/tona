@@ -255,6 +255,7 @@ public:
         const int chunk = ik_prefill_step_chunk(chunk_, nll != nullptr, det, backend::BMAX);
         const bool force_wide = nll != nullptr || !det;
         for (int i = 0; i < n; i += chunk) {
+            throw_if_prefill_aborted();
             const int c = std::min(chunk, n - i);
             const int64_t p0 = pos();
             padded_.resize((size_t)c * h_.vocab);

@@ -134,7 +134,7 @@ void test_forget_scrubs_summaries() {
     bool stored = false;
     while (const auto w = store.next_work()) {
         SectionSummary sm{std::string("Earlier: ") + kSentence + "\nOther line stays.", 0, true, "", ""};
-        stored = store.store_summary(w->session, w->key, std::move(sm), "", 8000) || stored;
+        stored = store.store_summary(w->session, w->key, std::move(sm), "") || stored;
     }
     CHECK(stored);
     CHECK(dir_text(tmp.path).contains("audit_v2.log"));
@@ -202,7 +202,7 @@ void test_chunked_summary_keeps_finished_chunks() {
     store.add_partial_chunk(work.value().session, work.value().key, 3, d2);
     SectionSummary sm{"One.\nTwo.", 0, true, "", ""};
     const std::vector<std::string> outs = {d1, R"({"add":[{"kind":"fact","text":"Chunk two fact port_9143"}]})"};
-    CHECK(store.store_summary_parts(work.value().session, work.value().key, sm, outs, 8000));
+    CHECK(store.store_summary_parts(work.value().session, work.value().key, sm, outs));
     CHECK(store.partial_chunks(work.value().session, work.value().key, 3).empty());
     const std::string ledger = store.ledger_sessions()[0].ledger.render();
     CHECK(ledger.contains("retry_limit_41") && ledger.contains("port_9143"));
@@ -243,7 +243,7 @@ void test_search_words_of_chunks() {
     const std::string d2 = std::string(R"({"add":[{"kind":"fact","text":"Chunk two fact )") + kSentence +
                            R"("}],"section_summary":"Two.","search_words":["backoff","audit_v2.log","spool"]})";
     SectionSummary sm{"One.\nTwo.", 0, true, "", ""};
-    CHECK(store.store_summary_parts(work.value().session, work.value().key, sm, {d1, d2}, 8000));
+    CHECK(store.store_summary_parts(work.value().session, work.value().key, sm, {d1, d2}));
     const std::string disk = dir_text(tmp.path);
     CHECK(disk.contains("retry_limit_41") && disk.contains("spool") && disk.contains("audit_v2.log"));
     CHECK(disk.find("backoff") == disk.rfind("backoff") || disk.find("\"backoff\"") == disk.rfind("\"backoff\""));

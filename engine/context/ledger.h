@@ -105,6 +105,7 @@ public:
 
     // Compact ID-prefixed listing of active items for the model to address in supersede/resolve ops.
     std::string listing() const;
+    static std::string listing_line(const LedgerItem& item);
 
     // Renders ONLY status == Active items for the compacted prompt (0% superseded/resolved leak).
     std::string render(size_t max_chars = 0) const;
@@ -112,6 +113,9 @@ public:
     // Enforces character budget on active items (dropping open_task -> fact -> file_state -> decision -> rule -> goal).
     // Pinned items are never evicted.
     void enforce_budget(size_t max_chars);
+    // The size in bytes that render(cap) needs to stay within max_tokens, measured on the ledger's own text (its bytes
+    // per token), then checked with exact counts and tightened until it holds. 0: the whole ledger fits, no cap.
+    size_t byte_cap_for(size_t max_tokens, const TokenCounter& count) const;
 
     // User-driven ledger control (#74): pins/unpins an active item against budget eviction, or forgets an item so it is
     // excluded from active prompts and cannot be resurrected.

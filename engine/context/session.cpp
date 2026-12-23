@@ -235,7 +235,7 @@ std::optional<SummaryWork> SessionStore::next_work() const {
         w.is_upgrade = upgrade;
         w.msgs.assign(last->msgs.begin() + static_cast<ptrdiff_t>(sec.first),
                       last->msgs.begin() + static_cast<ptrdiff_t>(sec.last));
-        w.ledger_listing = last->ledger.listing();
+        w.ledger = last->ledger;
         return w;
     }
     return archived_work(*last);
@@ -284,8 +284,8 @@ std::optional<SummaryWork> SessionStore::archived_work(const Session& s) const {
         w.archived = true;
         w.is_upgrade = s.summaries.contains(e.key);
         w.msgs = e.msgs;
-        w.tokens = (e.chars + 3) / 4;
-        w.ledger_listing = s.ledger.listing();
+        w.tokens = e.tokens;
+        w.ledger = s.ledger;
         return w;
     }
     return std::nullopt;
@@ -293,7 +293,7 @@ std::optional<SummaryWork> SessionStore::archived_work(const Session& s) const {
 
 // Stores the summary of an archived section: applies its ledger diff and keeps the text with the archive entry
 bool SessionStore::store_archived_summary(Session& s, uint64_t key, SectionSummary& sm,
-                                          const std::vector<std::string>& raw_diffs, size_t ledger_cap) {
+                                          const std::vector<std::string>& raw_diffs) {
     if (!s.archive) return false;
     const auto at =
         std::find_if(s.archive->begin(), s.archive->end(), [&](const ArchiveEntry& e) { return e.key == key; });
@@ -302,7 +302,6 @@ bool SessionStore::store_archived_summary(Session& s, uint64_t key, SectionSumma
     for (const auto& m : at->msgs) section_text += transcript(m, 1500);
     const int section_id = kArchivedSectionBase + static_cast<int>(at - s.archive->begin());
     apply_diffs(s.ledger, raw_diffs, {section_id, sm.scope, section_text}, sm);
-    if (ledger_cap > 0) s.ledger.enforce_budget(ledger_cap);
     auto copy = std::make_shared<std::vector<ArchiveEntry>>(*s.archive);
     const size_t idx = static_cast<size_t>(at - s.archive->begin());
     (*copy)[idx].summary = sm.text;
@@ -311,13 +310,12 @@ bool SessionStore::store_archived_summary(Session& s, uint64_t key, SectionSumma
     return true;
 }
 
-bool SessionStore::store_summary(uint64_t id, uint64_t key, SectionSummary sm, const std::string& raw_diff,
-                                 size_t ledger_cap) {
-    return store_summary_parts(id, key, std::move(sm), {raw_diff}, ledger_cap);
+bool SessionStore::store_summary(uint64_t id, uint64_t key, SectionSummary sm, const std::string& raw_diff) {
+    return store_summary_parts(id, key, std::move(sm), {raw_diff});
 }
 
 bool SessionStore::store_summary_parts(uint64_t id, uint64_t key, SectionSummary sm,
-                                       const std::vector<std::string>& raw_diffs, size_t ledger_cap) {
+                                       const std::vector<std::string>& raw_diffs) {
     std::lock_guard lk(mu_);
     const auto sit = by_id_.find(id);
     if (sit == by_id_.end()) return false;
@@ -330,8 +328,7 @@ bool SessionStore::store_summary_parts(uint64_t id, uint64_t key, SectionSummary
         std::string section_text;
         for (size_t i = at->first; i < at->last && i < s.msgs.size(); i++) section_text += transcript(s.msgs[i], 1500);
         apply_diffs(s.ledger, raw_diffs, {section_id, scope, section_text}, sm);
-        if (ledger_cap > 0) s.ledger.enforce_budget(ledger_cap);
-    } else if (!store_archived_summary(s, key, sm, raw_diffs, ledger_cap)) {
+    } else if (!store_archived_summary(s, key, sm, raw_diffs)) {
         return false;
     }
     if (sm.model) {

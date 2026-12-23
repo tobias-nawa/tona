@@ -81,15 +81,16 @@ __device__ inline void ik_tc_load_kv(const IkAttnArgs& a, const uint16_t* cache,
 // c8 + 4). test_cuda_ik_tile checks this with a distinct value for every key and dim.
 // Eight values of one key are dequantized to F16 and stored in the swizzled place. A plain store, not cp.async: the
 // wait and the barrier after it make the tile visible the same way.
+template <class Fm>
 __device__ inline void ik_tc_load_kv8(const IkAttnArgs& a, bool is_v, int64_t kv_base, int cnt, int kvh, __half* tile) {
     for (int idx = threadIdx.x; idx < kIkTcKeys * 16; idx += blockDim.x) {
         const int r = idx >> 4, c8 = (idx & 15) << 3;
         uint4 out = make_uint4(0u, 0u, 0u, 0u);
         if (r < cnt) {
-            const tona::kv8::RowShape shape{a.n_head_kv, a.head_dim, a.kv8_fmt};
-            const uint8_t* row = a.kv8 + (kv_base + r) * tona::kv8::row_bytes(a.n_head_kv, a.head_dim, a.kv8_fmt);
-            const IkKv8x4 lo = ik_kv8_load4(row, shape, kvh, is_v, c8);
-            const IkKv8x4 hi = ik_kv8_load4(row, shape, kvh, is_v, c8 + 4);
+            const tona::kv8::RowShape shape{a.n_head_kv, a.head_dim};
+            const uint8_t* row = a.kv8 + (kv_base + r) * tona::kv8::row_bytes(a.n_head_kv, a.head_dim, ik_fmt<Fm>());
+            const IkKv8x4 lo = ik_kv8_load4<Fm>(row, shape, kvh, is_v, c8);
+            const IkKv8x4 hi = ik_kv8_load4<Fm>(row, shape, kvh, is_v, c8 + 4);
             const float4 f0 = ik_kv8_float4(lo), f1 = ik_kv8_float4(hi);
             __half2 h[4] = {__floats2half2_rn(f0.x, f0.y), __floats2half2_rn(f0.z, f0.w), __floats2half2_rn(f1.x, f1.y),
                             __floats2half2_rn(f1.z, f1.w)};
@@ -100,10 +101,11 @@ __device__ inline void ik_tc_load_kv8(const IkAttnArgs& a, bool is_v, int64_t kv
 }
 
 // K (is_v false) or V of the keys of a tile from whichever cache the call has
+template <class Fm>
 __device__ inline void ik_tc_load_tile(const IkAttnArgs& a, bool is_v, int64_t kv_base, int cnt, int kvh,
                                        __half* tile) {
     if (a.kv8) {
-        ik_tc_load_kv8(a, is_v, kv_base, cnt, kvh, tile);
+        ik_tc_load_kv8<Fm>(a, is_v, kv_base, cnt, kvh, tile);
         asm volatile("cp.async.commit_group;\n");  // an empty group, so the waits below stay as they are
     } else {
         ik_tc_load_kv(a, is_v ? a.vc : a.kc, kv_base, cnt, kvh, tile);
@@ -198,7 +200,7 @@ __device__ inline void ik_tc_store(const IkAttnArgs& a, int qi_base, int h, int 
     }
 }
 
-template <int HG>
+template <int HG, class Fm>
 static __global__ void __launch_bounds__(64 * HG, 2) k_ik_attn_tc(IkAttnArgs a) {
     extern __shared__ __align__(16) unsigned char smem_raw[];
     IkTcSmem<HG>& s = *reinterpret_cast<IkTcSmem<HG>*>(smem_raw);
@@ -229,13 +231,14 @@ static __global__ void __launch_bounds__(64 * HG, 2) k_ik_attn_tc(IkAttnArgs a) 
     const int64_t n_tiles = (kv_end - kv_start + kIkTcKeys - 1) / kIkTcKeys;
     // K and V of a tile are fetched while the other half of the previous tile computes: K (next) during PV, V during QK
     ik_tc_load_rb(a, lo_q - kv_start, s.rb);
-    ik_tc_load_tile(a, false, kv_start, (int)(kv_end - kv_start < kIkTcKeys ? kv_end - kv_start : kIkTcKeys), kvh, s.k);
+    ik_tc_load_tile<Fm>(a, false, kv_start, (int)(kv_end - kv_start < kIkTcKeys ? kv_end - kv_start : kIkTcKeys), kvh,
+                        s.k);
     for (int64_t t = 0; t < n_tiles; ++t) {
         const int64_t kv_base = kv_start + t * kIkTcKeys;
         const int cnt = (int)(kv_end - kv_base < kIkTcKeys ? kv_end - kv_base : kIkTcKeys);
         ik_tc_wait_loads();
         __syncthreads();  // K and the bias rows of this tile are in; every warp is done with the previous PV
-        ik_tc_load_tile(a, true, kv_base, cnt, kvh, s.v);
+        ik_tc_load_tile<Fm>(a, true, kv_base, cnt, kvh, s.v);
         float sc[4][4];
         ik_tc_qk(qf, s.k, lane, sc);
         ik_tc_band(ra, s.rb, s.band[warp], qhalf, lane);
@@ -244,7 +247,7 @@ static __global__ void __launch_bounds__(64 * HG, 2) k_ik_attn_tc(IkAttnArgs a) 
         __syncthreads();  // V is in; every warp is done with K and the bias rows
         if (t + 1 < n_tiles) {
             const int64_t nb = kv_base + kIkTcKeys;
-            ik_tc_load_tile(a, false, nb, (int)(kv_end - nb < kIkTcKeys ? kv_end - nb : kIkTcKeys), kvh, s.k);
+            ik_tc_load_tile<Fm>(a, false, nb, (int)(kv_end - nb < kIkTcKeys ? kv_end - nb : kIkTcKeys), kvh, s.k);
             ik_tc_load_rb(a, lo_q - nb, s.rb);
         }
         uint32_t p_frag[2][4];
@@ -256,18 +259,18 @@ static __global__ void __launch_bounds__(64 * HG, 2) k_ik_attn_tc(IkAttnArgs a) 
 
 #else
 
-template <int HG>
+template <int HG, class Fm>
 static __global__ void k_ik_attn_tc(IkAttnArgs) {}
 
 #endif
 
-template <int HG>
+template <int HG, class Fm>
 inline void launch_ik_attention_tc_group(const IkAttnArgs& a, cudaStream_t s) {
     constexpr size_t kBytes = sizeof(IkTcSmem<HG>);
     static const cudaError_t opted =
-        cudaFuncSetAttribute(k_ik_attn_tc<HG>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)kBytes);
+        cudaFuncSetAttribute(k_ik_attn_tc<HG, Fm>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)kBytes);
     if (opted != cudaSuccess) throw std::runtime_error("IkForward: attention shared memory opt-in");
-    k_ik_attn_tc<HG><<<dim3(a.n_head_kv, (a.n_tok + kIkTcQ - 1) / kIkTcQ), 64 * HG, kBytes, s>>>(a);
+    k_ik_attn_tc<HG, Fm><<<dim3(a.n_head_kv, (a.n_tok + kIkTcQ - 1) / kIkTcQ), 64 * HG, kBytes, s>>>(a);
 }
 
 // Wide passes: head dim 128 and rel 16 (the model's), query heads per KV head 1 to 4, no split buffers. Fused
@@ -276,21 +279,29 @@ inline bool ik_attention_tc_supported(const IkAttnArgs& a) {
     return ik_attention_tc_shape_ok(a.n_head, a.n_head_kv, a.head_dim, a.rel);
 }
 
-inline void launch_ik_attention_tc(const IkAttnArgs& a, cudaStream_t s) {
+template <class Fm>
+inline void launch_ik_attention_tc_fmt(const IkAttnArgs& a, cudaStream_t s) {
     switch (a.n_head / a.n_head_kv) {
         case 1:
-            launch_ik_attention_tc_group<1>(a, s);
+            launch_ik_attention_tc_group<1, Fm>(a, s);
             break;
         case 2:
-            launch_ik_attention_tc_group<2>(a, s);
+            launch_ik_attention_tc_group<2, Fm>(a, s);
             break;
         case 3:
-            launch_ik_attention_tc_group<3>(a, s);
+            launch_ik_attention_tc_group<3, Fm>(a, s);
             break;
         default:
-            launch_ik_attention_tc_group<4>(a, s);
+            launch_ik_attention_tc_group<4, Fm>(a, s);
             break;
     }
+}
+
+inline void launch_ik_attention_tc(const IkAttnArgs& a, cudaStream_t s) {
+    if (ik_inkling_kv_kind(a.kv8 != nullptr, a.kv8_fmt) == IkKvKind::i4)
+        launch_ik_attention_tc_fmt<IkFmtI4>(a, s);
+    else
+        launch_ik_attention_tc_fmt<IkFmtI8>(a, s);
 }
 
 }  // namespace tona::cuda

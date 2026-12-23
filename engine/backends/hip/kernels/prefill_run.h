@@ -361,6 +361,7 @@ private:
     };
     bool try_yield_after_layer(uint32_t l, bool done);
     void yield_between_layers(uint32_t l);
+    [[noreturn]] void abort_after_layer();
     void save_layer_state(bool save_feat, bool& is_pinned);
     void restore_layer_state(bool save_feat, bool is_pinned);
     uint32_t next_moe_ordinal(uint32_t after_layer) const;

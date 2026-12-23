@@ -6,13 +6,18 @@
 #include <sys/resource.h>
 #endif
 
+#include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
+#include <memory>
+#include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "gguf/tokenizer.h"
@@ -21,53 +26,16 @@
 #include "server/checkpoint_file.h"
 #include "server/disk_writer.h"
 #include "server/engine.h"
+#include "server/tests/prompt_cache/pieces_fixture.h"
 #include "testing/lilicorr_fixture.h"
 #include "testing/recovery_backend.h"
 #include "testing/test_support.h"
 
 using tona::test::RecoveryBackend;
 using namespace tona::server;
-namespace fs = std::filesystem;
+using namespace pieces_fixture;
 
 namespace {
-
-constexpr size_t kPos = 1000, kPlaneRow = 128;
-
-std::string slurp(const fs::path& p) {
-    std::ifstream in(p, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), {}};
-}
-
-size_t count_ext(const fs::path& dir, const char* ext) {
-    size_t n = 0;
-    for (const auto& f : fs::directory_iterator(dir))
-        if (f.path().extension() == ext) ++n;
-    return n;
-}
-
-tona::backend::HostSnap make_snap() {
-    tona::backend::HostSnap h;
-    for (size_t i = 0; i < kPos; ++i) h.tokens.push_back(static_cast<int32_t>(10 + (i * 5) % 4));
-    h.pos = kPos, h.commit = 2, h.parity = 1, h.rope_delta = -3;
-    h.state.assign(64, 1), h.dring.assign(16, 5);
-    h.kv.resize(2 * kPos * kPlaneRow);
-    for (size_t i = 0; i < h.kv.size(); ++i) h.kv[i] = static_cast<uint8_t>(i * 13 + i / 251);
-    h.image_tags = {{3, 4, 5, 6, {}}};
-    return h;
-}
-
-// The rows of the snapshot's own KV, copied into scratch like a backend with device memory does
-KvPieces pieces_of(const tona::backend::HostSnap& h, size_t piece_bytes, int* reads) {
-    KvPieces kv;
-    kv.piece_bytes = piece_bytes;
-    kv.planes = {{kPlaneRow, kPos}, {kPlaneRow, kPos}};
-    kv.rows = [&h, reads](size_t plane, size_t row0, size_t rows, uint8_t* scratch) {
-        ++*reads;
-        std::memcpy(scratch, h.kv.data() + (plane * kPos + row0) * kPlaneRow, rows * kPlaneRow);
-        return scratch;
-    };
-    return kv;
-}
 
 // The same bytes for every piece size: one row, a size that does not divide the plane, a whole plane, more than the
 // file
@@ -83,6 +51,34 @@ void test_same_bytes_for_every_piece_size(const fs::path& base) {
         EXPECT(write_checkpoint_pieces(p.string(), 7, logits, h, pieces_of(h, piece, &reads)));
         EXPECT(slurp(p) == want);
         EXPECT(piece >= kPlaneRow * kPos || reads > 2);
+    }
+}
+
+// The adaptive size: pause x rate between one row of every plane and the room, whatever disk. 12.5 ms is one token of a
+// model that decodes 80 tokens per second.
+void test_piece_size_formula() {
+    const tona::server::PieceLimits l{0.0125, 2 * kPlaneRow, size_t{1} << 28};
+    EXPECT(tona::server::next_piece_bytes(100e6, l) == static_cast<size_t>(100e6 * 0.0125));  // slow disk: 1.25 MB
+    EXPECT(tona::server::next_piece_bytes(5e9, l) == static_cast<size_t>(5e9 * 0.0125));      // fast disk: 62.5 MB
+    EXPECT(tona::server::next_piece_bytes(1e15, l) == l.max_bytes);                           // room is the ceiling
+    EXPECT(tona::server::next_piece_bytes(1.0, l) == l.min_bytes);                            // never below one row
+    EXPECT(tona::server::next_piece_bytes(0.0, l) == l.min_bytes);                            // not measured yet
+}
+
+// The file is the same for every pause: the piece sizes only change how it is read
+void test_adaptive_pieces_same_bytes(const fs::path& base) {
+    const auto h = make_snap();
+    const std::vector<float> logits{1.5f, -2.0f, 3.0f};
+    const fs::path whole = base / "whole-a.bin";
+    EXPECT(write_checkpoint(whole.string(), 7, logits, h));
+    const std::string want = slurp(whole);
+    for (const double pause : {std::numeric_limits<double>::min(), 1e-4, 1.0}) {
+        int reads = 0;
+        KvPieces kv = pieces_of(h, 0, &reads);
+        kv.adaptive = {pause, 2 * kPlaneRow, kPlaneRow * kPos};
+        const fs::path p = base / ("adaptive-" + std::to_string(pause) + ".bin");
+        EXPECT(write_checkpoint_pieces(p.string(), 7, logits, h, kv));
+        EXPECT(slurp(p) == want);
     }
 }
 
@@ -121,6 +117,33 @@ void test_failed_write_leaves_no_file(const fs::path& base) {
     EXPECT(count_ext(dir, ".bin") == 0 && count_ext(dir, ".tmp") == 0 && writer.count() == 0);
     EXPECT(write_with({}, 0));
     EXPECT(count_ext(dir, ".bin") == 1 && count_ext(dir, ".tmp") == 0 && writer.count() == 1);
+}
+
+// A file that would take longer to write than the tokens take to compute again is not written: the running mean rate
+// of the pieces so far decides (a fake slow disk: every read takes 2 ms), and no file stays
+void test_slow_disk_cancels_by_budget(const fs::path& base) {
+    const fs::path dir = base / "budget";
+    fs::create_directories(dir);
+    const auto h = make_snap();
+    DiskCacheWriter writer;
+    writer.start(dir.string(), 7, 1.0, {});
+    int reads = 0;
+    auto write_with = [&](double budget_s) {
+        KvPieces kv = pieces_of(h, 0, &reads);
+        kv.adaptive = {std::numeric_limits<double>::min(), kPlaneRow, kPlaneRow};
+        kv.budget_s = budget_s;
+        const auto slow = kv.rows;
+        kv.rows = [slow](size_t plane, size_t row0, size_t rows, uint8_t* scratch) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            return slow(plane, row0, rows, scratch);
+        };
+        return writer.write_now(h.tokens, h.image_tags, false,
+                                [&](const std::string& tmp) { return write_checkpoint_pieces(tmp, 7, {}, h, kv); });
+    };
+    EXPECT(!write_with(0.001));  // 2 planes x kPos pieces of 2 ms each against a budget of 1 ms
+    EXPECT(count_ext(dir, ".bin") == 0 && count_ext(dir, ".tmp") == 0 && reads == 1);
+    EXPECT(write_with(60.0));  // the same disk, a budget that holds
+    EXPECT(count_ext(dir, ".bin") == 1 && count_ext(dir, ".tmp") == 0);
 }
 
 // A snapshot of `n` tokens that shares its first 1000 tokens with the others and has its own rest
@@ -177,24 +200,6 @@ void test_queued_and_direct_writes_do_not_race(const fs::path& base) {
     EXPECT(bins >= 1 && count_ext(dir, ".tmp") == 0);
 }
 
-struct Env {
-    const tona::ModelBase& model;
-    const tona::Tokenizer& tok;
-    const tona::server::ChatFormat& chat;
-};
-
-struct EnvVar {
-    std::string key;
-    EnvVar(const char* k, const char* v) : key(k) { tona::test::set_env(k, v); }
-    ~EnvVar() { tona::test::unset_env(key.c_str()); }
-};
-
-std::vector<int32_t> prompt_of(size_t n) {
-    std::vector<int32_t> out(n);
-    for (size_t i = 0; i < n; ++i) out[i] = 10 + static_cast<int32_t>((i * 5) % 4);
-    return out;
-}
-
 // A backend that reads in pieces and a stash that does not fit: the file is written without a whole copy, equals the
 // file of the whole snapshot, and a restart reuses it
 void test_generator_writes_in_pieces(const fs::path& base, const Env& e) {
@@ -211,24 +216,7 @@ void test_generator_writes_in_pieces(const fs::path& base, const Env& e) {
         gen.flush_disk();
         EXPECT(gen.on_disk() == 1 && gen.stashed() == 0);
         EXPECT(be.stash_calls() == 0 && be.row_reads() >= 2);  // no whole copy, the rows came in pieces
-        tona::backend::HostSnap h;
-        RecoveryBackend ref(tona::test::lc::VOCAB, 4096);
-        ref.enable_pieces();
-        ref.prefill(prompt.data(), static_cast<int>(prompt.size()), nullptr);
-        ref.save_state();
-        ref.stash(h);
-        const fs::path want = base / "gen-whole.bin";
-        EXPECT(write_checkpoint(want.string(), 0, {}, h));
-        std::string got;
-        for (const auto& f : fs::directory_iterator(dir))
-            if (f.path().extension() == ".bin") got = slurp(f.path());
-        // after the head and the logits (the file has them, the reference none) the bytes are the same
-        DiskHead hd{};
-        std::memcpy(&hd, got.data(), sizeof hd);
-        const size_t tokens_end = sizeof hd + hd.ntok * sizeof(int32_t);
-        const std::string ref_bytes = slurp(want);
-        EXPECT(hd.n_logits > 0 && got.size() == ref_bytes.size() + hd.n_logits * sizeof(float));
-        EXPECT(got.substr(tokens_end + hd.n_logits * sizeof(float)) == ref_bytes.substr(tokens_end));
+        EXPECT(file_equals_whole(dir, base / "gen-whole.bin", prompt));
     }
     RecoveryBackend be(tona::test::lc::VOCAB, 4096);
     be.enable_pieces();
@@ -267,9 +255,12 @@ int main() {
         const tona::Tokenizer tok(model->gguf());
         const Env env{*model, tok, tona::server::chat_format(model->chat_family())};
         test_same_bytes_for_every_piece_size(tmp.path());
+        test_piece_size_formula();
+        test_adaptive_pieces_same_bytes(tmp.path());
         test_failed_write_leaves_no_file(tmp.path());
         test_queued_and_direct_writes_do_not_race(tmp.path());
         test_generator_writes_in_pieces(tmp.path(), env);
         test_failed_read_leaves_no_file(tmp.path(), env);
+        test_slow_disk_cancels_by_budget(tmp.path());
     });
 }

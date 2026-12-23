@@ -99,6 +99,7 @@ struct PassCostProbeState {
                 std::fprintf(stderr, "idle_recal: select scratch slot %d failed: %s\n", scratch_slot, e.what());
             }
         }
+        gen.slot_rewinds(-1);
         try {
             be.recover();
         } catch (const std::exception& e) {
