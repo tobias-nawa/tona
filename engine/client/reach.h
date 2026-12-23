@@ -142,7 +142,14 @@ inline Reach reach_of(const httplib::Result& res) {
 // reach_of() for a request to the local server on `port`: a refusal with a listener on the port is a busy server
 inline Reach reach_of(const httplib::Result& res, int port) {
     const Reach r = reach_of(res);
-    return r == Reach::Absent && port > 0 && local_listener_exists(port) ? Reach::Silent : r;
+#ifdef __APPLE__
+    // macOS also resets the connection to a full accept queue after the connect; the client then fails writing the
+    // request (measured on macOS 27: 5 of 12 test runs with 4 in parallel)
+    const bool refused = r == Reach::Absent || (!res && res.error() == httplib::Error::Write);
+#else
+    const bool refused = r == Reach::Absent;
+#endif
+    return refused && port > 0 && local_listener_exists(port) ? Reach::Silent : r;
 }
 
 // The error line of a request that got no answer. Only a refused connection says to start the server; one that was
