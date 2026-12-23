@@ -1,0 +1,121 @@
+# Bounds of the mini model checks against the CPU oracle, 2026-12-23
+
+Question: `tools/backend_mini_check.py` compares each mini model on a card with the CPU oracle in f32. The first
+CUDA run was red on nearly every mini at a bound of 1e-3. Which part of the difference is the rounding that every
+decode kernel applies (int8 activations, quantized KV), which part is a defect, and which bound follows?
+
+Decision rule: where card against oracle is no larger than the rounded oracle against the exact oracle, the difference
+is noise and the bound comes from that number. Where the card is clearly larger, it is a finding and a layer-wise
+check with the card's own inputs finds the site.
+
+## Test conditions
+
+Accuracy counts only, no timing. The machine was not quiet (builds of this work ran beside the checks), which does not
+change counts.
+
+- CPU: AMD Ryzen 9 9950X (16 cores / 32 threads), GPU: AMD Radeon RX 9060 XT (gfx1200, 15.9 GiB), RAM 60.5 GiB
+- Prompt: the first prompt of `mini_token_check.PROMPTS`, 297 steps, greedy on the exact oracle
+- `tona-check --noise 1|forced`: exact oracle against the oracle with int8 activation rounding (`TONA_REF_Q8ACT`); with
+  `forced` the second oracle runs the experts that the first chose (`RouteTape`, test code only)
+
+## Exact oracle against rounded oracle, CPU
+
+Top-1 of 297, worst relative deviation of the logits, worst |d| of the logits, max |d nll| of the greedy token.
+
+| Model | Mode | Top-1 | Worst relative | Max \|d logit\| | Max \|d nll\| |
+|---|---|---|---|---|---|
+| Ministral | rounded, f32 KV | 279 | 4.02e-2 | 2.84 | 1.19 |
+| Ministral | rounded, int8 KV | 268 | 4.69e-2 | 3.43 | 0.93 |
+| Coder | free | 273 | 8.37e-2 | 3.08 | 0.84 |
+| Coder | forced experts | 271 | 5.93e-2 | 1.96 | 0.67 |
+| Coder (ties) | free | 274 | 8.93e-2 | 3.05 | 0.63 |
+| Coder (ties) | forced experts | 276 | 4.40e-2 | 1.55 | 0.43 |
+| Qwen4 | free | 257 | 1.54e-1 | 5.05 | 1.09 |
+| Qwen4 | forced experts | 278 | 6.84e-2 | 2.15 | 0.60 |
+| Qwen4 (ties) | free | 262 | 1.10e-1 | 3.93 | 0.93 |
+| Qwen4 (ties) | forced experts | 276 | 3.90e-2 | 1.38 | 0.42 |
+| Ornith | free | 221 | 6.13e-1 | 42.7 | 16.8 |
+| Ornith | forced experts | 225 | 5.98e-1 | 42.7 | 11.3 |
+| Bolt | free | 263 | 1.09 | 68.9 | 44.0 |
+| Inkling | free | 6 | 1.90 | 56.5 | 49.7 |
+| Inkling | forced experts | 237 | 5.62e-1 | 16.6 | 0.32 |
+| Kolibri | free | 204 | 5.56e-1 | 37.6 | 21.3 |
+
+Bolt and Kolibri have no router hook in the oracle (forced runs equal free runs). KV rounding is in the int8 row of
+Ministral only; the Coder, Ornith, Qwen4, Bolt and Kolibri oracles do not read `TONA_REF_KV8`.
+
+## Cards
+
+| Model | Top-1 | Worst relative | CPU rounded oracle, same model |
+|---|---|---|---|
+| Ministral, HIP, f16 KV, 5 prompts | - | 5.36e-2 (|d| 3.82) | 4.02e-2 (|d| 2.84) |
+| Ministral, CUDA, f16 KV | 278 | 4.7e-2 | 4.02e-2 |
+| Coder, CUDA | 267 | 1.33e-1 | 8.37e-2 |
+| Ornith, CUDA | 216 | 4.62e-1 | 6.13e-1 |
+| Bolt, CUDA | 252 | 1.16 | 1.09 |
+| Qwen4, CUDA | 259 | 1.24e-1 | 1.54e-1 |
+| Coder (ties), CUDA | 268 | 7.96e-2 | 8.93e-2 |
+| Qwen4 (ties), CUDA | 250 | 1.07e-1 | 1.10e-1 |
+
+Reading: every card value is of the size of the oracle noise (Coder is 1.6 times the oracle; the two cards Ministral on
+HIP and CUDA agree within 14%). The mini models amplify rounding: random weights, near-tie routers, looped trunks. The
+bound of 1e-3 was set before any recorded run and does not describe these models.
+
+## Inkling mini on HIP
+
+Fast path (device routing, int8 inputs) against the oracle with the card's experts forced, 24 tokens, 432 expert
+visits per run:
+
+| Configuration | Flips | GPU vs exact | Rounded oracle vs exact | GPU vs rounded oracle |
+|---|---|---|---|---|
+| KV int4, prompt 1 | 59 | 0.360 | 0.321 | 0.379 |
+| KV int4, prompt 2 | 43 | 0.343 | 0.382 | 0.503 |
+| KV int8, prompt 1 | 46 | 0.423 | 0.411 | 0.400 |
+| KV int8, prompt 2 | 48 | 0.330 | 0.379 | 0.376 |
+| Slow path (host routing), prompt 1 | 3 | 1.53e-2 | 0.360 | 0.362 |
+
+The fast path cannot carry a logits bound on this mini: the rounded oracle alone is 0.32 to 0.41 away from the exact
+one with identical experts. The slow path (host routing, same kernels otherwise) follows the exact oracle at 1.5e-2.
+Calibration over five prompts: 1.764e-2 (`INKLING_RESIDUAL["hip"]`), bound 2 x 1.764e-2 = 3.5e-2.
+
+Faults on the slow path, logits relative to the exact oracle (clean 1.5e-2): 1% of the MoE output of layer 3 gives
+4.6e-2, of layer 8 3.8e-2 (both above the bound); 3% gives 1.2e-1 and 1.0e-1. A wrong expert at one visit gives 1.6 and
+19 decisive flips. On the fast path a 1% fault is invisible in the rounding noise, which is why the fast path has the
+kernel test below.
+
+Per-kernel test of the fast MoE chain (`test_gpu_inkling_moe`, random input, quantize, expert matvec, SiLU-gate with
+int8 rounding, down, weighted combine; mini shape and the shape of Inkling-2-Mini; gate/up types 16, 18, 19 and down
+types 20, 42): every stage agrees with a double-precision reference to 6e-8 to 1.4e-7 of the largest value; a 1% error
+in one expert and a wrong expert in a combine slot show at 7e-3 to 3.3e-1. Input and activation rounding stays within
+0.5 of a step.
+
+Tap test bounds (slow path, forced routing, 24 tokens): per tensor 1e-2 of its largest value plus, with a quantized
+KV cache, one grid step 1 / (2^bits - 1) for the projections and two steps behind the attention. `attn_out` worst:
+f16 6.4e-3, int8 1.1e-2, int4 7.5e-2 against bounds 1e-2, 1.8e-2, 1.4e-1.
+
+## Ministral layer by layer
+
+`test_gpu_ministral3_layers`: each layer of the oracle runs on the residual that the card had before it, deviation =
+2-norm of the difference over the 2-norm of the change the layer made. 64 tokens, six layers.
+
+| Part | Clean | With 1% in the attention output of the same layer |
+|---|---|---|
+| Attention | 2.6e-3 to 3.0e-3 | 1.04e-2 to 1.06e-2 (caught, 3.5 times the clean value) |
+| Feed-forward | 9.7e-3 to 1.2e-2 | not affected |
+
+The attention is exact to the rounding. The feed-forward part (gate and up Q4_K, down Q6_K, d_ff 512) stays near 1e-2 of
+its change in every layer; with an exact oracle (no activation rounding) it is 1.5e-2 to 1.9e-2, so the identical
+rounding explains only part of it. Open: the remaining 1e-2 of the feed-forward has no explanation yet.
+
+## Granite Docling
+
+Mini fixture, 440 decode steps plus a 300-token prefill with 20 decode steps, the build before and after the KV row
+format change (`00ceb99f`), card runs: the dumped logits are byte-identical (118,272 bytes each, two runs per build).
+
+## Decisions
+
+- Bounds of the mini checks come from the recorded residual of a healthy build times two, not from a fixed 1e-3.
+- Router models are checked on the slow path with the experts of the card forced onto the oracle; the fast path is
+  checked per kernel.
+- Ministral needs the layer-wise test beside the logits bound: the recorded residual (5.36e-2) is above the effect of a
+  1% fault (1.1e-2 to 5.1e-2).
