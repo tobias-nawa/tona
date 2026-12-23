@@ -256,7 +256,18 @@ public:
 
 private:
     struct Slot {
-        std::atomic<bool> active{false};  // read by /status on another thread, like the slot table of a backend
+        // read by /status on another thread, like the slot table of a backend; copyable so that a slot can be reset
+        struct Flag {
+            std::atomic<bool> v{false};
+            Flag() = default;
+            Flag(const Flag& o) : v(o.v.load(std::memory_order_relaxed)) {}
+            Flag& operator=(const Flag& o) { return *this = o.v.load(std::memory_order_relaxed); }
+            Flag& operator=(bool b) {
+                v.store(b, std::memory_order_relaxed);
+                return *this;
+            }
+            operator bool() const { return v.load(std::memory_order_relaxed); }
+        } active;
         int64_t pos = 0;
         uint64_t state = 0x123456789abcdef0ull;
         uint64_t mtp_h = 0;

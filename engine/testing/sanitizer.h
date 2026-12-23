@@ -40,6 +40,35 @@ inline constexpr bool kThreadSanitized = true;
 inline constexpr bool kThreadSanitized = false;
 #endif
 
+// libgomp is not built with ThreadSanitizer, so it cannot see the edges that an OpenMP region makes by itself: what
+// the main thread wrote before the region is visible in the iterations, and what the iterations wrote is visible after
+// the region. A test that checks the guard around such a region states the two edges with OmpEdges; in a build
+// without ThreadSanitizer every call is empty.
+#ifdef TONA_TEST_TSAN
+extern "C" {
+void __tsan_acquire(void* addr);
+void __tsan_release(void* addr);
+}
+#endif
+
+class OmpEdges {
+public:
+#ifdef TONA_TEST_TSAN
+    void before_region() { __tsan_release(&fork_); }
+    void in_iteration_begin() { __tsan_acquire(&fork_); }
+    void in_iteration_end() { __tsan_release(&join_); }
+    void after_region() { __tsan_acquire(&join_); }
+#else
+    void before_region() {}
+    void in_iteration_begin() {}
+    void in_iteration_end() {}
+    void after_region() {}
+#endif
+
+private:
+    char fork_ = 0, join_ = 0;
+};
+
 // The confined child process (the AAC helper) limits its address space to 1 GiB; both sanitizers reserve terabytes of
 // shadow memory and cannot start under that limit. One constant for every check that expects the child.
 inline constexpr bool kHelperCannotStart = kAddressSanitized || kThreadSanitized;
