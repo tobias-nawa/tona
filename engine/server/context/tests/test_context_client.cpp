@@ -13,7 +13,8 @@
 
 namespace tona::server::tests {
 
-void test_project_memory_hook();  // context/tests/test_context_memory.cpp
+void test_project_memory_hook();    // context/tests/test_context_memory.cpp
+void test_chat_tag_from_headers();  // context/tests/test_context_chat_tag.cpp
 
 namespace {
 
@@ -393,6 +394,7 @@ void test_client_compaction_hook() {
     test_idle_delay();
     test_preview_changes_nothing();
     test_project_memory_hook();
+    test_chat_tag_from_headers();
 }
 
 }  // namespace tona::server::tests

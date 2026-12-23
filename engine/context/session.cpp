@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <set>
 
 #include "context/client_compact.h"
 #include "context/extractor.h"
@@ -101,7 +102,7 @@ void SessionStore::save_if_changed(Session& s) {
                                   std::to_string(s.ledger.active_count()) + ":" + std::to_string(s.summaries.size()));
     if (stamp == s.saved_stamp) return;
     s.updated_epoch_s = session_epoch_now_s();
-    if (persist_->save(s.fingerprint, s.summaries, s.ledger, s.updated_epoch_s, s.tenant_hash)) {
+    if (persist_->save(s.fingerprint, s.summaries, s.ledger, s.updated_epoch_s, s.tenant_hash, s.chat_tag)) {
         s.saved_stamp = stamp;
     }
 }
@@ -131,6 +132,7 @@ Snapshot SessionStore::observe(const std::vector<Message>& msgs, const TokenCoun
     const auto it = locate(msgs, hashes, scope);
     sessions_.splice(sessions_.end(), sessions_, it);
     Session& s = *it;
+    if (scope.chat_tag != 0) s.chat_tag = scope.chat_tag;
     const bool replaced = extend(s, msgs, hashes, count);
     save_if_changed(s);
     s.seen = std::chrono::steady_clock::now();
@@ -396,6 +398,25 @@ std::optional<Ledger> SessionStore::ledger_for_conversation(const SessionScope& 
     if (!best || tie) return std::nullopt;
     return best->ledger;
 }
+
+size_t SessionStore::forget_chat(uint64_t tenant_hash, uint64_t chat_tag) {
+    std::lock_guard lk(mu_);
+    std::set<uint64_t> sessions;
+    for (auto it = sessions_.begin(); it != sessions_.end();) {
+        const auto next = std::next(it);
+        if (it->tenant_hash == tenant_hash && (chat_tag == 0 || it->chat_tag == chat_tag)) {
+            sessions.insert(it->fingerprint != 0 ? it->fingerprint : it->id);
+            erase_session(it);
+        }
+        it = next;
+    }
+    if (persist_) {
+        for (const uint64_t fp : persist_->erase_chat(tenant_hash, chat_tag)) sessions.insert(fp);
+    }
+    return sessions.size();
+}
+
+size_t SessionStore::forget_tenant(uint64_t tenant_hash) { return forget_chat(tenant_hash, 0); }
 
 void SessionStore::clear() {
     std::lock_guard lk(mu_);

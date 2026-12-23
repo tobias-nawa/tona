@@ -23,6 +23,7 @@ struct JudgeItem {
     std::string message;    // the user's whole message when the sentence is one of several, else empty
     bool opening = false;   // from the first message of the chat (see NewEntry::opening)
     bool attached = false;  // the message asks something (see NewEntry::attached)
+    std::string chat;       // tag of the chat (hex), may be empty
 };
 
 // What the answer of the judge makes of a sentence: nothing, or a noted entry of this kind
@@ -39,6 +40,8 @@ public:
     explicit JudgeQueue(size_t cap = 64) : cap_(cap) {}
     void push(JudgeItem item);  // drops the oldest when full
     size_t size() const;
+    // Drops the waiting sentences of the tenant that came from the chat (`chat` empty: from any chat with a tag)
+    void erase_chat(uint64_t tenant, const std::string& chat);
 
     // Judges queued sentences until `max_items` are done, the queue is empty, `stop()` is true or the judge cannot
     // answer. Returns how many entries were added.

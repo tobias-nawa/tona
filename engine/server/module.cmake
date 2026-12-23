@@ -403,6 +403,7 @@ tona_unit_test(context_hook
                ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_images.cpp
                ${CMAKE_CURRENT_LIST_DIR}/context/tests/test_context_client.cpp
                ${CMAKE_CURRENT_LIST_DIR}/context/tests/test_context_memory.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/context/tests/test_context_chat_tag.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_shutdown.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
