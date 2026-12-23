@@ -124,6 +124,8 @@ Rig::Rig(World& w, in::Hardware h, Net n, const std::string& conf, const std::st
     // a fixed drive, never the real one; the full one of ModelFull once the model failed
     wizard_->set_free_disk_probe([this] { return drive_full_ ? int64_t{1'000'000'000} : World::kFreeBytes; },
                                  std::chrono::milliseconds(5000));
+    // a fixed list of other drives (none), never the mounts of this machine: "Another place" shows where one has room
+    wizard_->set_places_probe([](const std::string&) { return std::vector<in::Place>{}; });
     wizard_->set_size(w.width, w.height);
     in::ModelSource terms_source;
     terms_source.base = "http://127.0.0.1:" + std::to_string(w.terms().port());
