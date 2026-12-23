@@ -166,6 +166,21 @@ struct PrefillAborted : std::runtime_error {
     PrefillAborted() : std::runtime_error("cancelled") {}
 };
 
+// True when the stop predicate of a prefill (Backend::prefill_abort(), nullptr or empty: none) says stop. For prefill
+// engines that hold no Backend: they drain what they queued, then throw PrefillAborted.
+inline bool prefill_stop_requested(const std::function<bool()>* stop) { return stop && *stop && (*stop)(); }
+
+// Mixin of a prefill engine that holds no Backend (a Metal runner): the predicate of Backend::prefill_abort(), set by
+// the backend before each prefill(); aborted() is asked at every chunk boundary.
+class PrefillStop {
+public:
+    void set_stop(const std::function<bool()>* stop) { stop_ = stop; }
+    bool aborted() const { return prefill_stop_requested(stop_); }
+
+private:
+    const std::function<bool()>* stop_ = nullptr;
+};
+
 // Extensible base for all model backends (text, embedding, vision, audio).
 enum class Modality { Text, Embed, Vision, Audio };
 

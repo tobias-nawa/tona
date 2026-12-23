@@ -449,6 +449,7 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
     if (req.nll) req.nll->assign(req.n > 1 ? req.n - 1 : 0, 0.0f);
 
     for (int off = 0; off < req.n; off += chunk_size_) {
+        stop_prefill_if_asked(req.stop, st, "pf abort sync");
         const int nt = std::min(chunk_size_, req.n - off);
         const int64_t pos0 = seq.pos;
         cuda_check(cudaMemcpyAsync(m_.toks, req.tokens + off, static_cast<size_t>(nt) * sizeof(int32_t),

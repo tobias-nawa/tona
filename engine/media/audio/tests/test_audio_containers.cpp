@@ -148,7 +148,12 @@ void test_alac_matches_reference(const std::filesystem::path& dir) {
         const char* ref;
     } cases[] = {{"sine_alac_stereo16.m4a", "ref_stereo16.wav"},
                  {"sine_alac_stereo16.caf", "ref_stereo16.wav"},
-                 {"sine_alac_mono24.m4a", "ref_mono24.wav"}};
+                 {"sine_alac_mono24.m4a", "ref_mono24.wav"},
+                 // Generated signals with silence that runs to the end of a frame (the pauses of speech) and a
+                 // frame of one sample; a sine has neither, so the entropy coder's zero-run path was never taken
+                 {"alac_pause_mono16.m4a", "ref_pause_mono16.wav"},
+                 {"alac_pause_mono16.caf", "ref_pause_mono16.wav"},
+                 {"alac_click_stereo24.m4a", "ref_click_stereo24.wav"}};
     for (const auto& c : cases) {
         const std::string name = c.file;
         const std::string bytes = read_file(dir, c.file);

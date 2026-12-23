@@ -94,8 +94,7 @@ void summarize_all(Run& r, context::SessionStore& store) {
             sm.text = diff.section_summary.empty() ? fallback
                                                    : diff.section_summary + "\n" + context::artifact_trail(w->msgs);
         }
-        store.store_summary(w->session, w->key, std::move(sm), reply,
-                            {context::ledger_budget_tokens(r.n_ctx), &r.count});
+        store.store_summary(w->session, w->key, std::move(sm), reply);
     }
 }
 

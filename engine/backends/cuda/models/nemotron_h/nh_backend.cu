@@ -240,8 +240,9 @@ private:
         const int64_t base = std::max<int64_t>(run_->cur().pos, end - NhDrafter::kWindow);
         NhPrefillTaps taps;
         if (drafter_) taps = {drafter_->feat_window(), &drafter_->tap_layers(), base};
-        pf_->run({&run_->cur_mut(), tokens, n, nll, run_->offload_engine(), drafter_ ? &taps : nullptr},
-                 run_->stream());
+        pf_->run(
+            {&run_->cur_mut(), tokens, n, nll, run_->offload_engine(), drafter_ ? &taps : nullptr, &prefill_abort()},
+            run_->stream());
         if (drafter_) drafter_->inject_window(base, static_cast<int>(end - base));
     }
 
@@ -250,6 +251,7 @@ private:
         const int s = run_->slot();
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         for (int i = 0; i < n; i += backend::BMAX) {
+            throw_if_prefill_aborted();
             const int nb = std::min(backend::BMAX, n - i);
             const float* lg = run_->forward(&s, &nb, 1, tokens + i, false);
             for (int t = 0; nll && t < nb && i + t + 1 < n; ++t) {

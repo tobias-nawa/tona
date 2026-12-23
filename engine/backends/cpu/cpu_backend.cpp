@@ -80,6 +80,7 @@ public:
         Slot& s = cur();
         if (nll) nll->assign(n > 1 ? (size_t)n - 1 : 0, 0.0f);
         for (int i = 0; i < n; i++) {
+            throw_if_prefill_aborted();  // the tokens done are in s.tokens
             const std::vector<float> lg = s.oracle->step(tokens[i]);
             s.tokens.push_back(tokens[i]);
             if (nll && i + 1 < n) (*nll)[(size_t)i] = (float)neg_log_p(lg.data(), vocab_, tokens[i + 1]);

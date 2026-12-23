@@ -38,4 +38,26 @@ __device__ inline Kv8Half8 kv8_load8_f16(const uint8_t* r, const AttendRel& a, i
     return tona::gpu::kv8_at8_f16(r, kv8_shape(a), kvh, is_v, d0);
 }
 
+// The same reads with the format as a template argument (see dispatch_row_format): the hot decode and verify kernels
+template <tona::kv8::RowFormat F>
+__device__ inline RowShape kv8_shape_f(const AttendRel& a) {
+    return {a.nkv, a.hd, F};
+}
+template <tona::kv8::RowFormat F>
+__device__ inline const uint8_t* kv8_row_f(const AttendRel& a, int64_t p) {
+    return tona::gpu::kv8_row_at(a.kv8, p, kv8_shape_f<F>(a));
+}
+template <tona::kv8::RowFormat F>
+__device__ inline float4 kv8_load4_f(const uint8_t* r, const AttendRel& a, int kvh, bool is_v, int d0) {
+    return tona::gpu::kv8_at4(r, kv8_shape_f<F>(a), kvh, is_v, d0);
+}
+template <tona::kv8::RowFormat F>
+__device__ inline float kv8_load1_f(const uint8_t* r, const AttendRel& a, int kvh, bool is_v, int d) {
+    return tona::gpu::kv8_at(r, kv8_shape_f<F>(a), kvh, is_v, d);
+}
+template <tona::kv8::RowFormat F>
+__device__ inline Kv8Half8 kv8_load8_f16_f(const uint8_t* r, const AttendRel& a, int kvh, bool is_v, int d0) {
+    return tona::gpu::kv8_at8_f16(r, kv8_shape_f<F>(a), kvh, is_v, d0);
+}
+
 }  // namespace tona::gpu::inkling

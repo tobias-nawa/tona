@@ -3,6 +3,7 @@
 // Backend stand-in for the prompt-cache tests: a state of 64 bytes and a KV row of `row_bytes` per token.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
@@ -34,7 +35,11 @@ public:
         pending_.clear();
     }
     void prefill(const int32_t* tok, int n, std::vector<float>*) override {
-        tokens_.insert(tokens_.end(), tok, tok + n);
+        for (int at = 0; at < n; at += prefill_chunk()) {
+            throw_if_prefill_aborted();  // at a chunk boundary: the chunks done are in tokens_
+            const int c = std::min(prefill_chunk(), n - at);
+            tokens_.insert(tokens_.end(), tok + at, tok + at + c);
+        }
     }
     int prefill_chunk() const override { return 64; }
     void reset() override { tokens_.clear(), snap_tokens_.clear(), has_saved_ = false; }

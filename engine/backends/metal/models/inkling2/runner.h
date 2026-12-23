@@ -37,7 +37,7 @@ struct RunnerCfg {
     const Gguf* drafter = nullptr;
 };
 
-class Runner {
+class Runner : public backend::PrefillStop {
 public:
     Runner(Device& dev, Weights& w, const Inkling2LoopModel& m, const RunnerCfg& cfg);
 
@@ -72,6 +72,11 @@ public:
     size_t state_bytes() const;
     size_t kv_row_bytes() const;
     void set_batch_multi(bool on) { batch_multi_ = on; }
+    // Between passes: rows for `positions` positions in the current slot (and the drafter), from the next step on; on
+    // too little memory the largest smaller step that still holds them. False: they do not fit, nothing changed
+    bool kv_reserve(int64_t positions);
+    int64_t kv_cap(int s) const;     // rows the slot can hold now
+    uint64_t kv_bytes(int s) const;  // the slot's allocated KV rows (the drafter's with slot 0)
 
 private:
     Slot& cur_mut() { return *slots_[cur_]; }
@@ -79,6 +84,11 @@ private:
     void run(Slot& s, const int32_t* tok, int nb, const Buf& logits);
     void run_batch(const int* slots, const int* n, int k, const int32_t* tok);
     void by_visit(State& st, const PassIn& in);
+    // Before a pass from callers without kv_reserve (tona-check, tona-bench): grow to the step or throw
+    void ensure_kv(int slot, int64_t need);
+    void grow_kv(int slot, int64_t cap);
+    bool kv_fits(int slot, int64_t cap) const;
+    void shrink_kv(int slot);
 
     Device& dev_;
     Pass pass_;

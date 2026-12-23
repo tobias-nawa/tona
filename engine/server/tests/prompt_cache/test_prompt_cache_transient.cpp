@@ -1,8 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Issue #1644: a conversation that does not fit the RAM stash still reaches the SSD through a transient snapshot.
-#include <unistd.h>
-
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -110,7 +108,7 @@ void test_floor_allows_and_restart(const fs::path& base, const Env& e) {
     const fs::path dir = base / "floor";
     fs::create_directories(dir);
     const Setup setup;
-    const EnvGuard g_disk("TONA_PROMPT_CACHE", dir.c_str());
+    const EnvGuard g_disk("TONA_PROMPT_CACHE", dir.string().c_str());
     const EnvGuard g_free("TONA_TEST_FREE_RAM_GB", free_gb_text(0.5).c_str());
     const auto prompt = make_prompt(3000);
     {
@@ -142,7 +140,7 @@ void test_nothing_fits(const fs::path& base, const Env& e) {
     const fs::path dir = base / "none";
     fs::create_directories(dir);
     const Setup setup;
-    const EnvGuard g_disk("TONA_PROMPT_CACHE", dir.c_str());
+    const EnvGuard g_disk("TONA_PROMPT_CACHE", dir.string().c_str());
     const EnvGuard g_free("TONA_TEST_FREE_RAM_GB", std::to_string(tona::backend::transient_floor_gb() * 0.5).c_str());
     StderrCapture cap((base / "none.log").string());
     {
@@ -163,7 +161,9 @@ void test_failed_write_leaves_nothing(const fs::path& base) {
     fs::create_directories(dir);
     DiskCacheWriter writer;
     writer.start(dir.string(), 7, 1.0, {});
-    fs::permissions(dir, fs::perms::owner_read | fs::perms::owner_exec);
+    // The folder disappears after the start scan, so creating the temp file fails on every OS and for root
+    // (permission bits do not stop root, and fs::permissions only sets the read-only attribute on Windows)
+    fs::remove_all(dir);
     tona::backend::HostSnap snap;
     snap.tokens = make_prompt(3000);
     snap.pos = 3000;
@@ -172,7 +172,8 @@ void test_failed_write_leaves_nothing(const fs::path& base) {
     EXPECT(writer.transient_free());
     EXPECT(writer.enqueue_transient(snap, {}));
     writer.flush();
-    fs::permissions(dir, fs::perms::owner_all);
+    EXPECT(!fs::exists(dir));
+    fs::create_directories(dir);
     EXPECT(count_files(dir, ".bin") == 0 && count_files(dir, ".tmp") == 0);
     EXPECT(writer.transient_free());
     EXPECT(writer.enqueue_transient(snap, {}));  // the place is free again and the write works now

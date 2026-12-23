@@ -20,7 +20,9 @@ READY_SECONDS = 120
 
 
 def run_tona(cmd: list[str], env: dict[str, str], what: str) -> None:
-    r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=120, check=False)
+    r = subprocess.run(
+        cmd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False
+    )
     print(r.stdout[-3000:], end="")
     if r.returncode:
         print(r.stderr[-3000:], file=sys.stderr)
@@ -47,7 +49,7 @@ def wait_ready(port: int, log: Path, seconds: int = READY_SECONDS) -> None:
 
 
 def tail(log: Path) -> str:
-    return log.read_text(errors="replace")[-3000:] if log.exists() else "(no log)"
+    return log.read_text(encoding="utf-8", errors="replace")[-3000:] if log.exists() else "(no log)"
 
 
 def state_dir(work: Path) -> Path:
@@ -58,7 +60,14 @@ def state_dir(work: Path) -> Path:
 
 def alive(pid: int) -> bool:
     if WINDOWS:
-        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, check=False)
+        out = subprocess.run(
+            ["tasklist", "/FI", f"PID eq {pid}", "/NH"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
         return str(pid) in out.stdout
     try:
         os.kill(pid, 0)
@@ -81,7 +90,7 @@ def server_pids(parent: int) -> list[int]:
                f"(Get-CimInstance Win32_Process -Filter 'ParentProcessId={parent}').ProcessId"]  # fmt: skip
     else:
         cmd = ["pgrep", "-P", str(parent)]
-    out = subprocess.run(cmd, capture_output=True, text=True, check=False).stdout
+    out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False).stdout
     return [int(x) for x in out.split() if x.isdigit()]
 
 
@@ -130,7 +139,7 @@ def ended_by_a_kill_comes_back(work: Path, port: int, log: Path) -> int:
     sup_now, second = the_server(state, log)
     if sup_now != sup or second == first:
         raise SystemExit(f"supervisor {sup} -> {sup_now}, server {first} -> {second}: not a restart by the supervisor")
-    if "starting it again" not in log.read_text(errors="replace"):
+    if "starting it again" not in log.read_text(encoding="utf-8", errors="replace"):
         raise SystemExit(f"the log does not say that the server was started again:\n{tail(log)}")
     print(f"   server {first} killed, back as {second} under supervisor {sup}")
     return sup
@@ -157,7 +166,16 @@ def crash_loop_ends_in_a_reason(work: Path, exe: Path, env: dict[str, str], port
         if i < 2:
             wait_ready(port, log, READY_SECONDS + 60)
     wait_for("the supervisor to give up", lambda: not alive(sup), 20, log)
-    r = subprocess.run([str(exe), "status"], env=env, capture_output=True, text=True, timeout=60, check=False)
+    r = subprocess.run(
+        [str(exe), "status"],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+        check=False,
+    )
     print(r.stdout, end="")
     if r.returncode == 0 or "ended 3 times" not in r.stdout or "server.log" not in r.stdout:
         raise SystemExit(f"tona status does not say why the server is stopped (exit {r.returncode}):\n{tail(log)}")
@@ -168,7 +186,7 @@ def crash_loop_ends_in_a_reason(work: Path, exe: Path, env: dict[str, str], port
 def shutdown_was_whole(log: Path) -> None:
     """A stop that ran the teardown of the server ends the log with its last line; a server that was ended at once
     (TerminateProcess, SIGKILL) never writes it."""
-    last = log.read_text(errors="replace").strip().splitlines()[-1]
+    last = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-1]
     if not last.startswith("Stopped:"):
         raise SystemExit(f"the server did not finish its shutdown; the log ends with: {last}")
     print(f"   log ends with: {last}")

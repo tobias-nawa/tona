@@ -44,6 +44,7 @@
 #include "models/nemotron_h/dflash.h"
 #include "server/cache/checkpoint_policy.h"
 #include "server/cache/message_seams.h"
+#include "server/cache/pieces_job.h"
 #include "server/cache/prefix_store.h"
 #include "server/disk_writer.h"
 #include "server/run_split.h"
@@ -217,9 +218,16 @@ public:
     int idle_parks() const { return idle_parks_.load(); }  // conversations parked this way since the start
     // Sliced prefill: if yield is set, prefill computes long prompts in slices and calls yield in between so other
     // conversations keep running; afterwards the same slot is active. A slice takes about slice_budget_ms_ (server/
-    // run_split.h); TONA_PREFILL_SLICE > 0 fixes the tokens per slice instead.
-    // yield(ms): the others decode for ms (0: the engine's own window, TONA_PREFILL_YIELD_MS)
+    // run_split.h); TONA_PREFILL_SLICE > 0 fixes the tokens per slice. yield(ms): the others decode for ms (0: own
+    // window)
     void set_yield(std::function<void(double)> f) { yield_ = std::move(f); }
+    void set_others_wait(std::function<bool()> f) { others_wait_ = std::move(f); }
+    // The checkpoint file over many calls (prefill_warm.cpp): one piece per pump, many if `idle`
+    bool pieces_open() const { return pieces_ != nullptr; }
+    void pieces_pump(bool idle);
+    // A reset, unstash, recovery or other restore point of `slot` (all if < 0) ends its job first; a `snapshot` of the
+    // same conversation, further on, does not
+    void slot_rewinds(int slot, bool snapshot = false);
     std::function<void(double)> take_yield() { return std::exchange(yield_, nullptr); }
     void set_slice_budget(double ms) { slice_budget_ms_ = ms; }
     double slice_budget_ms() const { return slice_budget_ms_; }
@@ -243,17 +251,7 @@ public:
     }
     // Forget the running conversation without stashing it (the warm-up after the load): position 0, nothing in the
     // prompt cache, the drafter fed. The next prompt starts from scratch like on a server nobody used yet.
-    void discard_running() {
-        if (pending() && dfl_) backend_.draft(pending(), nullptr, 0);
-        pending() = 0;
-        if (backend_.pos() > 0 || backend_.has_state()) backend_.reset();
-        snap_logits().clear();
-        // TONA_DETERMINISTIC carries the draft calibration, the probe counter and the block size from one request to
-        // the next (finish); the warm-up must not leave its values behind, or the first request would draft other
-        // widths than on a server nobody used and sampled answers (the pass structure sets the draws) would differ
-        reset_calib(), probe_ = 0, full_ = true;
-        passes_ = gen_tokens_ = sfx_passes_ = sfx_tokens_ = 0;
-    }
+    void discard_running();
     // The draft state that TONA_DETERMINISTIC carries from request to request: probe counter, block size flag and what
     // the calibrations predict (for the test that the warm-up leaves a fresh generator's values)
     std::array<double, 6> draft_state() const {
@@ -263,6 +261,7 @@ public:
     // After an exception: reset the megakernel; the next prefill computes from scratch
     void recover() {
         pending() = 0;
+        slot_rewinds(-1);
         backend_.recover();
     }
     double tokens_per_pass() const { return passes_ ? (double)gen_tokens_ / passes_ : 0; }
@@ -286,12 +285,8 @@ public:
     // Online pass-cost model t(width, slots, depth) and idle recalibration hooks (#174, #181).
     const PassCostModel& pass_cost_model() const { return pass_cost_; }
     void set_pass_cost_observing(bool observing) { pass_cost_.set_observing(observing); }
-    void reset_pass_costs_for_recalibration(bool keep_current = true) {
-        pass_cost_.reset_for_recalibration(keep_current);
-    }
-    bool apply_pass_cost_calibration(const PassCostFit& cal, bool persist = true) {
-        return pass_cost_.apply_calibration(cal, persist);
-    }
+    void reset_pass_costs_for_recalibration(bool keep_current = true);
+    bool apply_pass_cost_calibration(const PassCostFit& cal, bool persist = true);
     void flush_disk() { disk_writer_.flush(); }
 
 private:
@@ -370,6 +365,7 @@ private:
     void disk_scan();
     void disk_write(const Stashed& s);
     void disk_write(backend::HostSnap snap, std::vector<float> logits);
+    bool disk_write_in_pieces(double free, const std::vector<backend::ImageTag>& images);
     bool disk_only_write();        // the saved state to the SSD alone, true if queued; see prefill_warm.cpp
     void ckpt_to_disk(size_t at);  // the checkpoint of `at` tokens: its stash entry, else a transient snapshot
     bool disk_read(const OnDisk& d, backend::HostSnap& snap, std::vector<float>& logits) const;
@@ -470,8 +466,11 @@ private:
     double disk_gb_ = 16;
     uint64_t fingerprint_ = 0;
     DiskCacheWriter disk_writer_;
+    std::unique_ptr<PiecesJob> pieces_;  // after disk_writer_: dropped first
     std::function<void(double)> yield_;
     std::function<bool()> abort_;  // warm-up only: true ends the computation at the next slice boundary
+    // A stream decodes or a real request waits: a checkpoint write does not start and goes one piece at a time
+    std::function<bool()> others_wait_;
     std::function<double()> slice_clock_;
     double slice_budget_ms_ = kPrefillYieldMs;
     CheckpointPolicy ckpt_policy_;
