@@ -77,8 +77,7 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   context Inkling decodes 18.1 against 18.3 tok/s and prefills 272 against 273 tok/s; an 86K request peaked at 20.5 GB
   of wired memory instead of 23.3 GB.
 - A chat that is stored on the SSD while memory is tight is written in pieces, on AMD and NVIDIA cards (on AMD, an
-  agent request with an 8.4K-token system part waits 0.30 to 0.39 s for its first token instead of 4.12 to 4.22 s).
-  DECIDE AT THE FREEZE (measurement file of docs/rc9-ssd-agent-hip not merged yet).
+  agent request with an 8.4K-token system part waits 0.4 s for its first token instead of 4.3 s, 8,413 tokens reused from the SSD).
 - A conversation survives a stop and a restart of the server: when it stops, Tona saves the chats in graphics memory
   and the unsaved entries of the memory cache, newest first, for at most about 17 s, and writes a file only when that
   is cheaper than computing it again. A second stop signal ends the stop at once. After a restart the first token takes
@@ -118,11 +117,11 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 - On NVIDIA cards a prompt is read faster when part of Inkling 2 Mini sits in the computer's memory. DECIDE AT THE FREEZE
   (numbers after the quiet block).
 - On NVIDIA cards a 16 GB card with an 8-bit cache and the drafter holds a longer context for Inkling 2 Mini: 138,625
-  positions measured. DECIDE AT THE FREEZE (measurement file).
-- The setup shows the context the engine will really give, not an estimate of its own.
+  positions measured on an idle card.
+- The setup shows the context the engine will really give, not an estimate of its own. On a Mac with 16 GB it offers
+  Ministral 3 14B for knowledge instead of a model that would not start.
 - While a displaced chat is written to the SSD, other requests keep being answered.
-- On a Mac, stopping a question frees the engine at once: the next small answer comes after 2.7 s instead of 7.5 s.
-  DECIDE AT THE FREEZE (branch and measurement file still to come).
+- On a Mac, stopping a question frees the engine at once: the next small answer comes after 2.7 s instead of 7.5 s (Inkling 2 Mini).
 - A busy engine is no longer reported as stopped in the app, `tona update`, `tona ocr` and `tona transcribe`; the app
   says "Busy". `tona status` and the launcher show a busy server on a Mac as running; before, the launcher could start
   a second server.
