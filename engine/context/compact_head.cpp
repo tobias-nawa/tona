@@ -100,7 +100,7 @@ std::vector<size_t> select_entries(const Snapshot& snap, const std::vector<Messa
             }
         }
     } else {
-        const HistoryIndex index(msgs, snap.sections, ledger.superseded_sections());
+        const HistoryIndex index(msgs, snap.sections, ledger.superseded_sections(), snap.scans.get());
         std::vector<Candidate> cands;
         cands.reserve(entries.size());
         for (const auto& e : entries) {

@@ -40,7 +40,9 @@ public:
 };
 
 // The share of the four lasting classes together that a sentence needs to be stored (TONA_MEMORY_JUDGE_NOTED sets it).
-// What the judge stores is always noted: an entry becomes sure when the user says it again in another chat, or by hand.
+// 0.7: measured on the labeled sets, table in research/2026-12-23-memory-thresholds.md (0.8 and 0.9 remove 3 of 39
+// wrong rows and lose 1 or 2 lasting ones). What the judge stores is always noted: an entry becomes sure when the user
+// says it again in another chat, or by hand.
 struct JudgeThresholds {
     double noted = 0.7;
 };

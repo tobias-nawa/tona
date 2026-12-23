@@ -86,6 +86,10 @@ struct ServerContext {
     ServerOptions opt;
     httplib::Server svr;
     std::atomic<bool> ready{false};
+    // A stop in progress (stop_server): the conversations are saved before the engines go, until the deadline (steady
+    // clock, ns since its epoch); a second stop signal sets stop_abort and ends the saving at once
+    std::atomic<bool> stopping{false}, stop_abort{false};
+    std::atomic<int64_t> stop_deadline_ns{0};
     std::mutex load_mu;     // guards load_error and config
     std::mutex refresh_mu;  // serializes POST /admin/models/refresh
     std::string load_error;
@@ -198,5 +202,7 @@ void register_openai_routes(ServerContext& ctx);
 // POST /v1/embeddings (OpenAI) on slot.embed
 void register_embeddings_routes(ServerContext& ctx);
 void register_audio_routes(ServerContext& ctx);
+// POST /admin/forget: removes what the prompt cache kept of a deleted chat (routes/forget.cpp)
+void register_forget_routes(ServerContext& ctx);
 
 }  // namespace tona::server

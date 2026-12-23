@@ -29,11 +29,13 @@
 #include <vector>
 
 #include "backends/hip/runtime/inkling/forward.h"
+#include "base/env.h"
 #include "gguf/gguf.h"
 #include "gguf/tokenizer.h"
 #include "models/inkling/inkling2_loop.h"
 #include "models/inkling/kv_format.h"
 #include "models/inkling/ref/ref_inkling2_loop.h"
+#include "models/ref/ref_ops.h"
 
 namespace {
 
@@ -105,8 +107,9 @@ void print_first_bad(const tona::ref::Trace& tr, const Taps& taps) {
 
 int count_expert_diffs(const tona::ref::Trace& tr, const std::vector<Vec>& picked) {
     int diffs = 0;
-    for (size_t v = 0; v < tr.experts.size() && v < picked.size(); v++) {
-        std::vector<int> a = tr.experts[v], b(picked[v].begin(), picked[v].end());
+    const auto& own = tr.routed_experts.empty() ? tr.experts : tr.routed_experts;  // what the router chose itself
+    for (size_t v = 0; v < own.size() && v < picked.size(); v++) {
+        std::vector<int> a = own[v], b(picked[v].begin(), picked[v].end());
         std::sort(a.begin(), a.end()), std::sort(b.begin(), b.end());
         diffs += a != b;
     }
@@ -136,17 +139,19 @@ struct Rig {
     std::vector<Vec> picked;
     Totals tot;
 
-    // Tensors are compared until the first token whose experts differ: a router near-tie that flips (scores within
-    // float noise) sends the two paths through different states from there on, and the logits decide
+    // Without forced experts (chunked prefill), tensors are compared until the first token whose experts differ: a
+    // router near-tie that flips (scores within float noise) sends the two paths through different states from there on
     void compare_visits(const tona::ref::Trace& tr, size_t s) {
         const int diffs = count_expert_diffs(tr, picked);
-        tot.expert_total += (int)tr.experts.size(), tot.expert_diff += diffs;
+        tot.expert_total += (int)picked.size(), tot.expert_diff += diffs;
+        const bool forced =
+            !tr.forced_experts.empty();  // the oracle ran the GPU's experts: every token can be compared
         if (diffs && tot.first_flip < 0) {
             tot.first_flip = (long)s;
             std::printf("first expert difference at token %zu (%d visits)\n", s, diffs);
-            print_first_bad(tr, taps);
+            if (!forced) print_first_bad(tr, taps);
         }
-        if (tot.first_flip < 0) compare_taps(tr, taps, s, tot.worst);
+        if (forced || tot.first_flip < 0) compare_taps(tr, taps, s, tot.worst);
     }
     void compare_logits(const Vec& want, const Vec& got, size_t s) {
         const bool same = argmax(want) == argmax(got);
@@ -161,9 +166,10 @@ struct Rig {
         tona::ref::Trace tr;
         tr.want_named = true;
         taps.clear(), picked.clear();
-        const Vec want = oracle.step(ids[s], &tr);
         const bool last = s + 1 == ids.size();
         if (chunk > 0 && !last) {
+            const Vec want = oracle.step(ids[s], &tr);
+            (void)want;
             if (++pending < (size_t)chunk) return;
             gpu.prefill(&ids[s + 1 - pending], (int)pending);
             pending = 0;
@@ -176,6 +182,11 @@ struct Rig {
         if (s > 0)
             tot.step_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
                 tot.steps++;
+        // The oracle runs the experts the GPU picked: a router near-tie that flips (scores within float noise) would
+        // otherwise send the two streams apart and every later site would differ by the size of the flip. The flips are
+        // still counted (routed_experts), the sites are compared at every token
+        for (const Vec& v : picked) tr.forced_experts.emplace_back(v.begin(), v.end());
+        const Vec want = oracle.step(ids[s], &tr);
         compare_visits(tr, s);
         compare_logits(want, got, s);
     }
@@ -210,6 +221,102 @@ void run_verify(tona::ref::Inkling2Oracle& oracle, tona::gpu::inkling::Forward& 
     }
 }
 
+// TONA_TAP_FAST=1: the fast decode path as users run it (device routing, int8 inputs, no taps). The experts the GPU
+// chose per visit are read back (set_expert_tap) and forced on two oracles, one exact and one with int8 activation
+// rounding (TONA_REF_Q8ACT), so that a router near-tie cannot send the streams apart. A flip is fine only where the
+// exact oracle's margin is below twice the key shift that the rounding alone causes on that visit; a flip at a larger
+// margin is a routing fault. The final logits of every step are compared as well.
+struct FastTotals {
+    int visits = 0, flips = 0, bad = 0, top1 = 0;
+    double worst_rel = 0, worst_re = 0,
+           worst_gr = 0;  // GPU/exact, rounded/exact, GPU/rounded (relative to the largest)
+};
+
+// Fault injection for the tests of this check: TONA_TAP_SWAP=v runs one expert of visit v that the GPU did not pick (a
+// routing fault with a large margin)
+void swap_one_expert(std::vector<std::vector<int>>& picked, size_t n_expert) {
+    const int64_t v = tona::env::integer("TONA_TAP_SWAP", -1);
+    if (v < 0 || (size_t)v >= picked.size()) return;
+    std::vector<int>& set = picked[v];
+    int e = (set[0] + 1) % (int)n_expert;
+    while (std::find(set.begin(), set.end(), e) != set.end()) e = (e + 1) % (int)n_expert;
+    set[0] = e;
+}
+
+// Flips of one step: the GPU's set differs from the exact oracle's own choice; returns the flips at a large margin
+int count_flips(const tona::ref::Trace& te, const tona::ref::Trace& tr, const std::vector<std::vector<int>>& picked,
+                FastTotals& t) {
+    int bad = 0;
+    for (size_t v = 0; v < te.routed_experts.size() && v < picked.size(); v++) {
+        std::vector<int> a = te.routed_experts[v], b = picked[v];
+        std::sort(a.begin(), a.end()), std::sort(b.begin(), b.end());
+        double shift = 0;
+        for (size_t e = 0; e < te.router_key[v].size(); e++)
+            shift = std::max(shift, (double)std::fabs(te.router_key[v][e] - tr.router_key[v][e]));
+        t.visits++;
+        if (a == b) continue;
+        t.flips++;
+        if (te.router_margin[v] <= 2 * shift) continue;
+        bad++;
+        std::printf("  visit %zu: flip at margin %.4g, key shift of the rounding %.4g\n", v, te.router_margin[v],
+                    shift);
+    }
+    t.bad += bad;
+    return bad;
+}
+
+// max |a - b| over the finite entries of `want`, relative to the largest of them
+double rel_diff(const Vec& want, const Vec& a, const Vec& b) {
+    double diff = 0, mx = 0;
+    for (size_t i = 0; i < want.size(); i++) {
+        if (!std::isfinite(want[i])) continue;
+        diff = std::max(diff, (double)std::fabs(a[i] - b[i]));
+        mx = std::max(mx, (double)std::fabs(want[i]));
+    }
+    return diff / std::max(mx, 1e-30);
+}
+
+int run_fast(tona::ref::Inkling2Oracle& exact, tona::ref::Inkling2Oracle& rounded, tona::gpu::inkling::Forward& gpu,
+             const std::vector<int32_t>& ids, size_t n_expert) {
+    std::vector<std::vector<int>> picked;
+    gpu.set_expert_tap([&](const int32_t* e, int n) { picked.emplace_back(e, e + n); });
+    FastTotals t;
+    for (size_t s = 0; s < ids.size(); s++) {
+        picked.clear();
+        const Vec got = gpu.step(ids[s]);
+        swap_one_expert(picked, n_expert);
+        tona::ref::Trace te, tr;
+        te.forced_experts = tr.forced_experts = picked;
+        tona::ref::set_q8_act(false);
+        tona::ref::set_fault(tona::env::integer("TONA_REF_FAULT_LAYER", -1) >=
+                             0);  // scales one layer of the exact oracle
+        const Vec want = exact.step(ids[s], &te);
+        tona::ref::set_fault(false);
+        tona::ref::set_q8_act(true);
+        const Vec want_r = rounded.step(ids[s], &tr);
+        tona::ref::set_q8_act(false);
+        const int flips_before = t.flips;
+        const int bad = count_flips(te, tr, picked, t);
+        const double rel = rel_diff(want, got, want);
+        t.worst_rel = std::max(t.worst_rel, rel);
+        t.worst_re = std::max(t.worst_re, rel_diff(want, want_r, want));
+        t.worst_gr = std::max(t.worst_gr, rel_diff(want, got, want_r));
+        t.top1 += argmax(want) == argmax(got);
+        std::printf("token %2zu  logits relative %.2e  top-1 %s  flips %d (%d at a large margin)\n", s, rel,
+                    argmax(want) == argmax(got) ? "equal" : "DIFFERENT", t.flips - flips_before, bad);
+    }
+    std::printf(
+        "fast path: %d visits, %d flips, %d at a margin above twice the rounding's key shift; worst logits "
+        "relative %.3e; top-1 equal %d of %zu\n",
+        t.visits, t.flips, t.bad, t.worst_rel, t.top1, ids.size());
+    std::printf(
+        "  rounded oracle against exact oracle (same experts): worst relative %.3e; GPU against rounded oracle: "
+        "%.3e\n",
+        t.worst_re, t.worst_gr);
+    std::printf(t.bad == 0 ? "all passed\n" : "FAILED\n");
+    return t.bad == 0 ? 0 : 1;
+}
+
 struct Args {
     const char* model;
     int tokens = 24, chunk = 0, verify = 0, logits_only = 0;
@@ -224,11 +331,23 @@ int report_verify(const Args& a, const Totals& t) {
     return pass ? 0 : 1;
 }
 
-int report_compare(const Totals& t) {
+// The bound of a named tensor relative to its largest magnitude: 1e-2 (f32 oracle against the GPU's f16 and int8 math),
+// plus, when the cache is quantized, one grid step for the projections (they read the residual that earlier layers
+// shaped) and one step of K and one of V for the tensors behind the attention: a value that the two roundings place on
+// different sides of a rounding boundary differs by a step, 1 / (2^bits - 1) of the row's range. Measured on the mini
+// Inkling (24 tokens, one prompt, forced routing), attn_out worst: f16 6.4e-3, int8 1.1e-2, int4 7.5e-2; Kcur worst
+// with int4 1.1e-2.
+double tap_bound(const std::string& name, int kv_bits) {
+    const bool after_attention = name != "Qcur" && name != "Kcur" && name != "Rcur" && name != "Vcur";
+    const double step = kv_bits > 0 ? 1.0 / (std::pow(2.0, kv_bits) - 1.0) : 0.0;
+    return 1e-2 + (after_attention ? 2.0 : 1.0) * step;
+}
+
+int report_compare(const Totals& t, int kv_bits) {
     bool ok = true;
     for (const auto& [name, w] : t.worst) {
         std::printf("%-12s worst relative max diff %.3g (%s)\n", name.c_str(), w.rel, w.where.c_str());
-        ok &= w.rel <= 1e-2;
+        ok &= w.rel <= tap_bound(name, kv_bits);
     }
     const double n = std::max(1, t.logit_rows);
     if (t.steps)
@@ -244,18 +363,26 @@ int report_compare(const Totals& t) {
 int run_test(const Args& a) {
     const tona::Gguf g(a.model);
     const tona::Tokenizer tok(g);
-    std::vector<int32_t> ids = tok.encode(kPrompt);
+    const char* custom = std::getenv("TONA_TAP_PROMPT");  // the prompt of tona-check, to compare the two tools
+    std::vector<int32_t> ids = tok.encode(custom ? custom : kPrompt);
     // A longer test repeats the prompt: positions past the window (1024) check the ring of the local layers
     for (size_t i = 0; (int)ids.size() < a.tokens; i++) ids.push_back(ids[i]);
     ids.resize(a.tokens);
     const tona::Inkling2LoopModel model(a.model);
-    // The oracle rounds the global K and V the way the GPU cache does (TONA_INKLING_KV=f16: it does not; int4 is the
+    // The oracle rounds the global K and V the way the GPU cache does (TONA_KV_FORMAT=f16: it does not; int4 is the
     // HIP default)
     const auto fmt = tona::inkling::kv_format_for(model.hp());
     tona::ref::Inkling2Oracle oracle = fmt == tona::inkling::KvFormat::Int4
                                            ? tona::ref::Inkling2Oracle(model, tona::kv8::kInt4)
                                            : tona::ref::Inkling2Oracle(model, fmt == tona::inkling::KvFormat::Int8);
     tona::gpu::inkling::Forward gpu(model, std::max(a.tokens, 64));
+    if (std::getenv("TONA_TAP_FAST")) {
+        tona::ref::Inkling2Oracle rounded =
+            fmt == tona::inkling::KvFormat::Int4
+                ? tona::ref::Inkling2Oracle(model, tona::kv8::kInt4)
+                : tona::ref::Inkling2Oracle(model, fmt == tona::inkling::KvFormat::Int8);
+        return run_fast(oracle, rounded, gpu, ids, model.hp().n_expert);
+    }
     std::printf("tokens %zu, chunk %d, VRAM %.2f GiB\n", ids.size(), a.chunk, gpu.vram_bytes() / 1073741824.0);
     if (a.verify > 0) {
         Totals t;
@@ -272,7 +399,8 @@ int run_test(const Args& a) {
         });
     size_t pending = 0;
     for (size_t s = 0; s < ids.size(); s++) rig.token(ids, s, a.chunk, pending);
-    return report_compare(rig.tot);
+    const int kv_bits = fmt == tona::inkling::KvFormat::Int4 ? 4 : fmt == tona::inkling::KvFormat::Int8 ? 8 : 0;
+    return report_compare(rig.tot, kv_bits);
 }
 
 }  // namespace

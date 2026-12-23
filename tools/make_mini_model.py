@@ -138,7 +138,9 @@ def write_simple(path: str, source: str, module, shape, seed: int, f32: bool = F
 # model id -> folder, file name, module and shape of the architectures written by write_simple
 SIMPLE = {
     "ministral": ("mini-ministral", "mini-ministral.gguf", ministral3, ministral3.Shape),
-    "kolibri": ("mini-bienenelfe", "mini-bienenelfe.gguf", kolibri1, kolibri1.Shape),
+    # head_dim 128 as the real model: the CUDA kernels take no other (the default shape has 64). The 12 query heads stay
+    # because the engine needs 12 for indexer routing; the K/V heads stay at 4.
+    "kolibri": ("mini-bienenelfe", "mini-bienenelfe.gguf", kolibri1, lambda: kolibri1.Shape(head_dim=128)),
     "inkling": ("mini-inkling", "mini-inkling.gguf", inkling2, inkling2.Shape),
 }
 

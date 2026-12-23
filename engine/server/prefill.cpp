@@ -17,6 +17,7 @@
 #include "core/image_rows.h"
 #include "core/memory/budget.h"
 #include "core/memory/priority.h"
+#include "server/cache/disk_load.h"
 #include "server/cache/image_tags.h"
 #include "server/generator.h"
 #include "server/run_split.h"
@@ -267,54 +268,38 @@ Generator::CheckpointPlan Generator::plan_checkpoints(const std::vector<int32_t>
     return plan;
 }
 
-namespace {
-
-uint64_t file_bytes(const std::string& path) {
-    std::error_code ec;
-    const auto n = std::filesystem::file_size(path, ec);
-    return ec ? 0 : static_cast<uint64_t>(n);
-}
-
-// A whole load needs the file's bytes in RAM next to the floor (the piece-wise load is for backends that read in
-// pieces), and pays only if reading is quicker than computing the tokens it saves. A refused load is not an error: the
-// prompt is computed.
-bool load_wanted(const CheckpointPolicy& policy, const OnDisk& od, size_t have) {
-    static std::atomic_flag logged_ram, logged_rate;
-    const double bytes = static_cast<double>(file_bytes(od.path));
-    if (!backend::transient_fits(bytes, backend::free_ram_bytes())) {
-        if (!logged_ram.test_and_set())
-            fprintf(stderr, "Checkpoint of %zu tokens on the SSD not loaded: %.1f GB do not fit into free RAM\n",
-                    od.tokens.size(), bytes / 1e9);
-        return false;
-    }
-    if (!policy.load_pays(bytes, od.tokens.size() - std::min(have, od.tokens.size()))) {
-        if (!logged_rate.test_and_set())
-            fprintf(stderr, "Checkpoint of %zu tokens on the SSD not loaded: computing the tokens is quicker\n",
-                    od.tokens.size());
-        return false;
-    }
-    return true;
-}
-
-void observe_disk_read(CheckpointPolicy& policy, const OnDisk& od, double seconds) {
-    policy.observe_disk(static_cast<double>(file_bytes(od.path)), seconds, true);
-}
-
-}  // namespace
-
-// A checkpoint from the SSD, if it matches longer than everything in RAM: take it in as a stashed conversation
+// A checkpoint from the SSD, if it matches longer than everything in RAM: taken in as a stashed conversation, or, for a
+// file that does not fit into free RAM and a backend that accepts it, mapped and restored from the file (pick 3)
 void Generator::load_disk_checkpoint(const std::vector<int32_t>& prompt, Source& src, PrefillInfo& info) {
     const std::optional<OnDisk> od = disk_writer_.find_best(prompt, src.len, want_images_);
-    if (!od || !load_wanted(ckpt_policy_, *od, src.len)) return;
+    if (!od) return;
+    const LoadMode mode = load_mode(ckpt_policy_, *od, src.len, backend_.stash_in_pieces());
+    if (mode == LoadMode::Refuse) return;
+    const auto ts = Clock::now();
+    const backend::SnapLayout layout = backend_.snap_layout();
+    const CheckpointExpect want{fingerprint_,           od->tokens, m_.dims().vocab,
+                                backend_.state_bytes(), &layout,    &od->images};
+    if (mode == LoadMode::Mapped) {
+        std::string why;
+        src.mapped = read_checkpoint_mapped(od->path, want, mapped_owned_budget(), why);
+        if (!src.mapped || !backend_.snap_fits(src.mapped->snap)) {
+            // never silent: a matching file that is not used says why, with the numbers
+            fprintf(stderr, "Checkpoint of %zu tokens on the SSD not restored: %s (file %.0f MB)\n", od->tokens.size(),
+                    src.mapped ? "the slot cannot take its state" : why.c_str(),
+                    static_cast<double>(disk_file_bytes(od->path)) / 1e6);
+            return src.mapped.reset();
+        }
+        src.pick = 3, src.len = od->tokens.size(), info.disk_ms = ms_since(ts);
+        return;
+    }
     const ScopedKeep keep_guard(keep_);
     if (src.pick == 2) keep_ = stash_[src.stash].used;
-    const auto ts = Clock::now();
     make_room_for(od->tokens, static_cast<double>(backend_.stash_bytes()));
     backend::HostSnap raw;
     std::vector<float> logits;
     const auto tr = Clock::now();
     const bool read_ok = disk_read(*od, raw, logits);
-    if (read_ok) observe_disk_read(ckpt_policy_, *od, ms_since(tr) * 1e-3);
+    if (read_ok) ckpt_policy_.observe_disk(static_cast<double>(disk_file_bytes(od->path)), ms_since(tr) * 1e-3, true);
     if (read_ok) {
         Stashed got;
         got.snap = dedup_insert(std::move(raw), stash_peers(), backend_.snap_layout(), fingerprint_);
@@ -342,12 +327,14 @@ size_t Generator::restore_source(const Source& src, PrefillInfo& info) {
     size_t from = 0;
     try {
         from = restore_chosen(src, info);
+        chat.commit(backend_.slot(), src.pick <= 1);  // after the stash of the old conversation inside restore_chosen
     } catch (const backend::CopyStalled& e) {
         fprintf(stderr, "Restore failed: %s; the prompt is computed from the start\n", e.what());
         keep_ = 0;
         info.slot = -1;
         slot_rewinds(backend_.slot());
         backend_.reset();  // the stalled copy has ended (CopyStalled is thrown only then), so this cannot hang on it
+        chat.commit(backend_.slot(), false);
     }
     // Whatever was restored is a verified prefix of the prompt: from here the slot holds the prompt's images
     slot_images() = want_images_;
@@ -362,13 +349,14 @@ size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
         return backend_.tokens().size();
     }
     const auto ts = Clock::now();
+    if (src.pick == 3) return restore_mapped(src, info);
     if (src.pick == 2) {
         // The chosen entry stays stashed (checkpoints are needed again); marked as used last, so trim_stash evicts it
         // last
         const ScopedKeep keep_guard(keep_);
         keep_ = stash_[src.stash].used = ++clock_;  // mark: stash_current moves and deletes entries
         stash_[src.stash].hits++;
-        stash_current();
+        keep_current();
         const auto it = std::find_if(stash_.begin(), stash_.end(), [&](const Stashed& s) { return s.used == keep_; });
         if (it == stash_.end()) {
             keep_ = 0;
@@ -391,7 +379,7 @@ size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
         info.swap_ms = ms_since(ts);
         return backend_.tokens().size();
     }
-    stash_current();
+    keep_current();
     trim_stash();
     info.swap_ms = ms_since(ts);
     info.slot = -1;
@@ -466,7 +454,7 @@ PrefillInfo Generator::prefill(const std::vector<int32_t>& prompt, size_t hint) 
     load_disk_checkpoint(prompt, src, info);
     // Behind a checkpoint the rest stays in the prefill however short it is: a cold run of the whole prompt prefilled
     // it
-    const bool after_ckpt = src.pick == 2 && stash_[src.stash].ckpt;
+    const bool after_ckpt = src.pick == 3 || (src.pick == 2 && stash_[src.stash].ckpt);
     size_t from = restore_source(src, info);
     info.reused = from;
     if (from == prompt.size()) {  // same prompt again: nothing to compute

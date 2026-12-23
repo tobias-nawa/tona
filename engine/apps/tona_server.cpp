@@ -302,6 +302,7 @@ void register_routes(ServerContext& ctx, const std::string& model_path) {
         }
     }
     tona::server::register_audio_routes(ctx);
+    tona::server::register_forget_routes(ctx);
     tona::server::register_ocr_routes(ctx);
 }
 
@@ -406,7 +407,8 @@ static int run(int argc, char** argv) {
     }
     int rc = 0;
     {
-        tona::server::SignalStopGuard sig_guard([&ctx] { tona::server::stop_server(ctx); });
+        tona::server::SignalStopGuard sig_guard([&ctx] { tona::server::stop_server(ctx); },
+                                                [&ctx] { ctx.stop_abort.store(true, std::memory_order_release); });
 #ifndef _WIN32
         // Started by the supervisor of `tona start --foreground`: stop the same way when it ends without a stop request
         std::optional<tona::base::ParentWatch> parent_watch;

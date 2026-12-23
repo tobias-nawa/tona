@@ -11,6 +11,7 @@
 #include <string>
 #include <utility>
 
+#include "media/audio/aac_system.h"
 #include "media/audio/container_decode.h"
 #include "media/audio/opus_decode.h"
 
@@ -99,18 +100,9 @@ AudioContainer detect_by_extension(std::string_view filename) {
 }
 
 AudioError make_unsupported_error(AudioContainer container) {
-    const std::string label = container_name(container);
-#if defined(__APPLE__) || defined(_WIN32)
     return {AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
-            "Unsupported audio format (" + label +
-                "). Built-in decoding supports WAV, MP3, FLAC, OGG Vorbis, OGG Opus, M4A, AAC, and MP4."};
-#else
-    return {AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
-            "Unsupported audio format (" + label +
-                "). Built-in decoding on Linux supports WAV, MP3, FLAC, OGG Vorbis, OGG Opus, AIFF, CAF, WebM with "
-                "Opus, and ALAC in M4A. "
-                "Convert this file to one of them before transcribing."};
-#endif
+            "Unsupported audio format (" + std::string(container_name(container)) + "). Built-in decoding supports " +
+                readable_formats_text() + ". Convert this file to one of them before transcribing."};
 }
 
 }  // namespace
@@ -119,6 +111,29 @@ AudioContainer detect_audio_container(std::string_view bytes, std::string_view f
     const AudioContainer magic = detect_by_magic(bytes);
     if (magic != AudioContainer::Unknown) return magic;
     return detect_by_extension(filename);
+}
+
+std::vector<ReadableFormat> readable_formats() {
+#if defined(__APPLE__)
+    const bool aac = true;  // AudioToolbox
+#else
+    const bool aac = aac_system_available();
+#endif
+    return {{"WAV", true},         {"MP3", true},
+            {"FLAC", true},        {"OGG Vorbis", true},
+            {"OGG Opus", true},    {"AIFF", true},
+            {"CAF", true},         {"WebM with Opus", true},
+            {"ALAC in M4A", true}, {"AAC in ADTS, M4A, and MP4", aac}};
+}
+
+std::string readable_formats_text() {
+    std::string text;
+    for (const ReadableFormat& f : readable_formats()) {
+        if (!f.available) continue;
+        if (!text.empty()) text += ", ";
+        text += f.name;
+    }
+    return text;
 }
 
 const char* container_name(AudioContainer container) {

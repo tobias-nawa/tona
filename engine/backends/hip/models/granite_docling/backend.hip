@@ -10,8 +10,11 @@
 #include "backends/hip/models/granite_docling/forward.h"
 #include "backends/hip/models/granite_docling/plan.h"
 #include "backends/hip/platform/hip_device.h"
+#include "backends/hip/platform/runtime_probe.h"
+#include "backends/hip/platform/vram_sysfs.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "core/memory/memory_refusal.h"
 #include "core/memory/priority.h"
 #include "core/memory/vram_reserve.h"
 
@@ -20,18 +23,29 @@ namespace tona::gpu::granite_docling {
 namespace {
 
 int64_t fit_context(const GraniteDoclingModel& m, int64_t wanted) {
-    size_t free_b = 0, total = 0;
-    HIPCHECK(hipMemGetInfo(&free_b, &total));
-    int64_t free_vram = (int64_t)free_b;
+    load_runtime_and_report();                 // the code objects take VRAM at the first launch: plan after it
+    const VramSysfs card = vram_info_sysfs();  // all programs counted
+    const int64_t free_b = card.free, total = card.total;
+    int64_t free_vram = free_b;
     if (const double cap_gb = backend::vram_limit_gb(); cap_gb > 0.0)
         free_vram = std::min(free_vram, (int64_t)(cap_gb * 1e9));
-    const auto rcfg = backend::VramReserveConfig::from_env(backend::priority(), (int64_t)total);
-    const int64_t reserve = backend::startup_vram_reserve_bytes(rcfg, (int64_t)free_b, 0);
+    const auto rcfg = backend::VramReserveConfig::from_env(backend::priority(), total);
+    const int64_t reserve = backend::startup_vram_reserve_bytes(rcfg, free_b, 0);
     const size_t weight_b = gd_decoder_weight_bytes(m, kMatvecReadPad);
     const size_t vision_extra =
         m.has_vision_weights() ? gd_vision_weight_bytes(m) + gd_vision_scratch_bytes(m.hp().vision) : 0;
     const int64_t ctx = gd_fit_context(m.hp(), free_vram, reserve, weight_b, wanted, vision_extra);
-    if (ctx < kMinContext) throw std::runtime_error("HIP granite_docling: insufficient VRAM for weights and context");
+    if (ctx < kMinContext) {
+        backend::MemoryRefusal r;
+        r.model = "Granite Docling";
+        r.needed_bytes = (int64_t)(weight_b + vision_extra + gd_scratch_bytes(m.hp(), 512, true)) +
+                         kMinContext * (int64_t)gd_kv_row_bytes(m.hp());
+        r.reserve_bytes = reserve;
+        r.free_bytes = free_vram;
+        r.total_bytes = (int64_t)total;
+        r.held_by_others = std::max<int64_t>(0, total - free_b);  // sysfs counts every program
+        throw std::runtime_error(backend::memory_refusal_text(r));
+    }
     return ctx;
 }
 

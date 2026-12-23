@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "base/env.h"
+#include "context/chat_tag.h"
 #include "context/client_compact.h"
 #include "context/ledger_guard.h"
 #include "context/memory/memory_judge_prompt.h"
@@ -97,6 +98,7 @@ context::MemoryScope memory_scope_of(const context::SessionScope& scope) {
         m.name = cut == std::string::npos ? m.path : m.path.substr(cut + 1);
     }
     m.session = scope.session_key;
+    if (scope.chat_tag != 0) m.chat = context::chat_tag_hex(scope.chat_tag);
     return m;
 }
 
@@ -272,8 +274,10 @@ namespace {
 
 // The classes the judge chooses from, in the order of context::JudgeClass; the model answers with the letter
 constexpr std::string_view kJudgeLetters = "ABCDEF";
+static_assert(kJudgeLetters.size() == context::kJudgeClasses, "one letter for each class of the judge");
 
-// Below this share of the probability on the six letters the model did not answer the question: the sentence is none
+// Below this share of the probability on the six letters the model did not answer the question: the sentence is none.
+// By design, not measured (research/2026-12-23-memory-thresholds.md).
 constexpr double kJudgeMinMass = 0.5;
 
 }  // namespace

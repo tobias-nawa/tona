@@ -11,6 +11,7 @@
 #include <fstream>
 #include <string>
 
+#include "base/stop_event.h"
 #include "core/catalog.h"
 #include "core/config.h"
 #include "core/release_steps.h"
@@ -58,11 +59,10 @@ void test_unit_text() {
     EXPECT(has_line(t, "ExecStart=/home/u/.local/share/tona/current/bin/tona start --foreground"));
     EXPECT(has_line(t, "Environment=TONA_INSTALL_DIR=/home/u/.local/share/tona"));
     EXPECT(has_line(t, "MemorySwapMax=0"));
-    EXPECT(has_line(t, "Restart=on-failure"));
-    EXPECT(has_line(t, "RestartSec=30"));
-    EXPECT(has_line(t, "StartLimitBurst=3"));
-    EXPECT(has_line(t, "StartLimitIntervalSec=600"));
-    EXPECT(has_line(t, "WantedBy=default.target"));
+    EXPECT(has_line(t, "TimeoutStopSec=" + std::to_string(tona::base::kServiceStopTimeoutS)));
+    for (const char* l : {"Restart=on-failure", "RestartSec=30", "StartLimitBurst=3", "StartLimitIntervalSec=600",
+                          "WantedBy=default.target"})
+        EXPECT(has_line(t, l));
     // No model, port, limit or tuning in the unit: a change of settings never writes it again
     for (const char* setting : {"--port", "--ctx", "MemoryMax", "TONA_RAM_GB", "TONA_VRAM_GB", "TONA_OEA_K0", "models/",
                                 "profiles/", "api-key", "bin/tona-server"})

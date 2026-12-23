@@ -90,7 +90,7 @@ PrefillSession Generator::begin_prefill(const std::vector<int32_t>& prompt, cons
     Source src = find_source(prompt);
     const CheckpointPlan plan = plan_checkpoints(prompt, src.len, hint);
     load_disk_checkpoint(prompt, src, s.info);
-    const bool after_ckpt = src.pick == 2 && stash_[src.stash].ckpt;
+    const bool after_ckpt = src.pick == 3 || (src.pick == 2 && stash_[src.stash].ckpt);
     const size_t from = restore_source(src, s.info);
     s.info.reused = from;
     if (from == prompt.size()) {
@@ -342,6 +342,7 @@ void Engine::admit_interleaved_prefills() {
         }
         const std::vector<int> busy = busy_slots();
         try {
+            gen_.chat.next = jp->mark;
             PrefillSession sess = gen_.begin_prefill(jp->prompt, busy, jp->ckpt_at);
             jp->live_t0 = tona::progress::now();
             tona::progress::prefill(0, 0);

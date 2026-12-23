@@ -11,13 +11,16 @@
 #include <string>
 #include <vector>
 
+#include "backends/metal/host_math.h"
 #include "core/catalog.h"
 #include "core/context_plan.h"
 #include "core/flow.h"
 #include "core/memory/kv_rows.h"
 #include "core/model_memory.h"
 #include "core/module.h"
+#include "core/setup/inkling_geometry.h"
 #include "core/setup/kv_plan.h"
+#include "models/inkling/vram_geometry.h"
 #include "testing/test_support.h"
 
 namespace in = tona::install;
@@ -176,17 +179,20 @@ void test_measured_16gb_card() {
         int64_t row;
         int64_t measured;
     };
-    const Case cases[] = {{true, 32768, 92901}, {true, 18432, 165157}, {false, 32768, 130040}, {false, 18432, 231183}};
+    const Case cases[] = {{true, 32768, 101106}, {true, 18432, 179721}, {false, 32768, 130040}, {false, 18432, 231183}};
     // The card as the engine finds it: 17.02 GB free at its start; the setup writes no limit, it plans with the free
     // memory the hardware reports and the engine's own reserve
     in::Hardware h = pc(false, 16);
-    h.gpus[0].vram_total = static_cast<int64_t>(17.17e9), h.gpus[0].vram_used = static_cast<int64_t>(0.15e9);
+    // the engine's 17.02 GB are free after its runtime loaded: the card the setup sees holds that runtime as well
+    h.gpus[0].vram_total = static_cast<int64_t>(17.17e9) + tona::inkling::kHipRuntimeBytes;
+    h.gpus[0].vram_used = static_cast<int64_t>(0.15e9);
     const in::Module* m = in::find_module(h);
     EXPECT(m != nullptr);
     if (!m) return;
     in::Settings s = m->recommend(h);
-    EXPECT(!s.vram_limit && std::abs(s.vram_gb - 17.0) < 0.1);
+    EXPECT(!s.vram_limit && std::abs(s.vram_gb - 17.2) < 0.1);
     s.model = "inkling-2-mini-iq3_s", s.seqs = 1, s.ram_gb = 58;
+    s.ctx_auto = false;  // these were measured with the full request, not the loss rule
     for (const Case& c : cases) {
         s.drafter = c.drafter ? in::default_drafter(s.model, s) : "none";
         EXPECT(c.drafter == (s.drafter != "none"));
@@ -201,7 +207,7 @@ void test_measured_16gb_card() {
 // on HIP and Metal (10,240 bytes over 8 visits), int8 on CUDA (18,432) until its own proof is in. On cards of 8 to
 // 32 GiB as the setup configures them (the free memory of the card, the engine keeps its own reserve) the plan the
 // setup writes equals what the engine gives for that request, and the HIP plan never gives less than the int8 row gave.
-// TONA_INKLING_KV=int8 stays possible: the same call with its row (the `row_bytes` argument) gives the int8 context.
+// TONA_KV_FORMAT=int8 stays possible: the same call with its row (the `row_bytes` argument) gives the int8 context.
 // The numbers are the planner's (calculated); the context a card really gets is measured in the measurement file.
 void test_inkling_default_format_per_platform() {
     const kv::Model& m = kv::model_of("inkling-2-mini-iq3_s");
@@ -212,9 +218,12 @@ void test_inkling_default_format_per_platform() {
         double card_gib;
         int64_t int4_full_request, int8_full_request, planned_int4;
     };
-    const Want want[] = {{8, 86720, 65536, 102400},
-                         {12, 191701, 106500, 197632},
-                         {16, 262144, 164823, 262144},
+    // "auto" (the setup's default): the engine takes the context at which every expert fits (or the smallest offered
+    // one) plus what 2.9 % of decode speed pays for on top of the loss there, priced per layer and visit on the card's
+    // memory and link (vram_plan.h plan_exact_context), and never less than a smaller card gets
+    const Want want[] = {{8, 91302, 79967, 262144},
+                         {12, 113594, 94270, 262144},
+                         {16, 262144, 209474, 262144},
                          {24, 262144, 262144, 262144},
                          {32, 262144, 262144, 262144}};
     for (const Want& w : want) {
@@ -232,8 +241,10 @@ void test_inkling_default_format_per_platform() {
         EXPECT(four >= eight);
         s.ctx = in::plan_kv_context("hip", s);
         EXPECT(s.ctx == w.planned_int4);
-        EXPECT(in::kv_expected_ctx("hip", s) == s.ctx);
-        EXPECT(in::kv_engine_ctx("hip", s, s.ctx) == s.ctx);  // setup and engine agree on the request the setup writes
+        // the drafter is charged per planned position, so a smaller request never gives more than the top request: the
+        // setup writes the top request and the engine lowers it to what the card holds
+        EXPECT(in::kv_expected_ctx("hip", s) == w.int4_full_request);
+        EXPECT(in::kv_engine_ctx("hip", s, s.ctx) == w.int4_full_request);
         in::Settings c = s;
         c.backend = "cuda";
         EXPECT(in::kv_engine_ctx("cuda", c, 262144) == in::kv_engine_ctx("cuda", c, 262144, 18432));
@@ -246,7 +257,7 @@ void test_inkling_on_16_gb() {
     const int shown = in::kv_expected_ctx("hip", s);
     EXPECT(shown == 262144);  // 4 bit rows (the HIP default): the card holds the model's whole native context
     EXPECT(shown >= in::kv_engine_ctx("hip", s, 262144));
-    // TONA_INKLING_KV=int8 on the same card: the context of the int8 row, below the native one
+    // TONA_KV_FORMAT=int8 on the same card: the context of the int8 row, below the native one
     const int64_t int8_ctx = in::kv_engine_ctx("hip", s, 262144, 18432);
     EXPECT(int8_ctx > 65536 && int8_ctx < 262144);
     in::Settings c = settings("cuda", "inkling-2-mini-iq3_s", 16, 64, 1);
@@ -315,10 +326,10 @@ void test_agents_against_context() {
     }
     // The cache is in RAM on CUDA too: the card does not limit the agents, the RAM does (ram_ctx), so a second agent is
     // kept exactly when two agents keep a usable context
-    in::Settings small = settings("cuda", "ornith-1.5-35b-a3b", 8, 64, 2);
-    const int fitted = in::fit_agents("cuda", small, 2);
-    small.seqs = 2, small.ctx = in::plan_kv_context("cuda", small);
-    EXPECT((fitted == 2) == (small.ctx >= in::kAgentContextMin));
+    in::Settings tiny = settings("cuda", "ornith-1.5-35b-a3b", 8, 64, 2);
+    const int fitted = in::fit_agents("cuda", tiny, 2);
+    tiny.seqs = 2, tiny.ctx = in::plan_kv_context("cuda", tiny);
+    EXPECT((fitted == 2) == (tiny.ctx >= in::kAgentContextMin));
     // A model whose cache is in the card names the way to more agents and what it costs
     for (const kv::Model& m : kv::kModels) {
         if (!in_vram("cuda", std::string(m.id)) || in::kv_max_agents("cuda", std::string(m.id)) < 2) continue;
@@ -333,7 +344,8 @@ void test_agents_against_context() {
 // A row is the one number the setup and the engine tests read. int8 row of one layer = n_kv * 2 * head_dim bytes of
 // values + n_kv * 2 * (head_dim / 32) * 4 bytes of scales: 2 heads of 256 give 1,024 + 128 = 1,152; 2 heads of 128 give
 // 512 + 64 = 576; 8 heads of 128 give 2,048 + 256 = 2,304. Times the layers that keep a cache: Ornith 10 * 1,152,
-// Coder 12 * 1,152, Bolt 8 * 576, Inkling 8 visits * 2,304, Ministral 40 * 2,304
+// Coder 12 * 1,152, Bolt 8 * 576, Inkling 8 visits * 2,304, Ministral 40 * 2,304 (int8) or 40 * 1,792 (K8V4, HIP and
+// CUDA)
 void test_rows_follow_the_layouts() {
     EXPECT(kv::model_of("ornith-1.5-35b-a3b").cuda.pos_bytes == 11520);
     EXPECT(kv::model_of("ornith-1.5-35b-a3b").hip.pos_bytes == 11520);
@@ -341,7 +353,8 @@ void test_rows_follow_the_layouts() {
     EXPECT(kv::model_of("nemotron-bolt-74b-a9b-24gb").hip.pos_bytes == 4608);
     EXPECT(kv::model_of("nemotron-bolt-74b-a9b-24gb").cuda.pos_bytes == 4608);
     EXPECT(kv::model_of("inkling-2-mini-iq3_s").cuda.pos_bytes == 18432);
-    EXPECT(kv::model_of("ministral-3-14b").hip.pos_bytes == 92160);
+    EXPECT(kv::model_of("ministral-3-14b").hip.pos_bytes == 71680);  // K8V4 on HIP and CUDA
+    EXPECT(kv::model_of("ministral-3-14b").cuda.pos_bytes == 71680);
     // Bolt runs one conversation with its drafter on HIP and CUDA (runtime/mega_build_slots.cpp,
     // nemotron_h/nh_backend.cu)
     EXPECT(in::kv_max_agents("cuda", "nemotron-bolt-74b-a9b-24gb") == 1);
@@ -355,13 +368,106 @@ void test_rows_follow_the_layouts() {
 // own planner starts on a smaller card, but nobody measured its speed there, so the setup offers no context.
 void test_no_context_below_the_expert_floor() {
     const std::string kInkling = "inkling-2-mini-iq3_s";
-    const double need = in::model_memory_of(kInkling).vram_min_gb(1) + in::engine_reserve_gb();
+    const double need = in::model_memory_of(kInkling).vram_min_gb(1) + in::engine_reserve_gb(in::Settings{});
     for (double card : {3.0, 4.0, 5.0, 6.0, 8.0}) {
         const bool holds = std::floor(card * 1.073741824 * 10) / 10 >= need;
         EXPECT((in::kv_card_context(kInkling, "none", card, 32) > 0) == holds);
     }
     EXPECT(in::kv_card_context(kInkling, "none", 4, 32) == 0);
     EXPECT(in::kv_card_context(kInkling, "none", 6, 32) >= in::kContextUseful);
+}
+
+// The setup counts the card as the engine does at its start: the larger of the floor and the open programs' use plus
+// the margin. With nothing open it is the floor; on a Mac (no total) it is the floor; it never shrinks with more use.
+void test_reserve_follows_the_desktop_use() {
+    const std::string kInkling = "inkling-2-mini-iq3_s";
+    const double floor_gb = in::engine_reserve_gb(in::Settings{});
+    for (double card : {8.0, 12.0, 16.0, 24.0}) {
+        double last_ctx = 1e9, last_reserve = 0;
+        for (double used : {0.0, 1.5, 2.5}) {
+            in::Settings s;
+            s.backend = "hip", s.model = kInkling, s.seqs = 1, s.ram_gb = 58, s.drafter = "none";
+            s.vram_total_gb = card * 1.073741824, s.vram_used_gb = used;
+            s.vram_gb = std::floor((s.vram_total_gb - used) * 10) / 10;
+            const double reserve = in::engine_reserve_gb(s);
+            if (used == 0.0) EXPECT(std::abs(reserve - floor_gb) < 1e-9);
+            EXPECT(reserve >= last_reserve && reserve >= floor_gb);
+            s.ctx = in::plan_kv_context("hip", s);
+            const int ctx = in::kv_expected_ctx("hip", s);
+            EXPECT(ctx <= last_ctx);
+            std::fprintf(stderr, "reserve table: card %.0f GB, open programs %.1f GB: reserve %.2f GB, context %d\n",
+                         card, used, reserve, ctx);
+            last_ctx = ctx, last_reserve = reserve;
+            EXPECT(in::desktop_use_note(s).empty() == (used < 2 * floor_gb));
+        }
+    }
+    // The CUDA engine keeps 768 MiB on a card without a screen and 1 GiB with one
+    in::Settings nv;
+    nv.backend = "cuda", nv.vram_total_gb = 16.0, nv.vram_used_gb = 0.5;
+    const double shown = in::engine_reserve_gb(nv);
+    nv.vram_headless = true;
+    EXPECT(std::abs(shown * 768 / 1024 - in::engine_reserve_gb(nv)) < 1e-9);
+    in::Settings mac;
+    mac.vram_gb = 24;
+    EXPECT(std::abs(in::engine_reserve_gb(mac) - floor_gb) < 1e-9 && in::desktop_use_note(mac).empty());
+}
+
+// A real 16,311 MiB NVIDIA card with nothing open (measured: the engine plans 238,903 positions for int8 rows with
+// its headless floor of 768 MiB). The setup's floor is 1 GiB (the watchdog case), so it gives 222,011 at the engine's
+// base pass of 512 tokens: 7 % under, never over. A wider pass costs state, so the context never grows with it. Int4
+// rows reach the 262,144 cap.
+void test_card_check() {
+    in::Settings s;
+    s.backend = "cuda", s.model = "inkling-2-mini-iq3_s", s.seqs = 1, s.ram_gb = 58;
+    s.drafter = in::default_drafter(s.model, s);
+    s.vram_total_gb = 16311.0 * 1.048576 / 1000, s.vram_used_gb = 0, s.vram_gb = s.vram_total_gb;
+    s.ctx_auto = false;  // the measured plan is the one for the number asked, not the automatic rule
+    int64_t last = 1ll << 40;
+    for (const int pass : {512, 1024, 2048}) {
+        const int64_t int8 = in::kv_engine_ctx("cuda", s, 262144, 18432, pass);
+        EXPECT(int8 <= last && int8 <= 238903);
+        if (pass == 512) EXPECT(int8 > 238903 * 0.9);
+        EXPECT(in::kv_engine_ctx("cuda", s, 262144, 10240, pass) == 262144);
+        last = int8;
+    }
+    // the automatic rule gives at least what the request alone gives (it may let the coldest experts leave for more)
+    const int64_t fixed = in::kv_engine_ctx("cuda", s, 262144, 18432, 512);
+    s.ctx_auto = true;
+    EXPECT(in::kv_engine_ctx("cuda", s, 262144, 18432, 512) >= fixed);
+}
+
+// The Metal load of Inkling with the first KV step (16,384 positions) at the pass width of a 32 GB Mac, summed from
+// the pieces the planner counts, against the loaded size the Mac run printed (13.92 GB at 262,144 with the first step).
+// The pool of a 16 GB Mac (13 GB) is below it, and the engine says so in one sentence.
+void test_metal_load_against_the_measured_one() {
+    const in::InklingFiles& f = in::kInklingFiles;
+    int64_t experts = 0;
+    for (const int64_t b : f.layer_expert_bytes) experts += b;
+    const int64_t first_step = 16384;
+    const int64_t drafter = tona::inkling::dspark_estimate_bytes(
+        f.drafter_weights, f.drafter_kv_heads, f.drafter_key_length, f.drafter_window, f.drafter_max_block, first_step);
+    const tona::inkling::DsparkShape dr{f.drafter_ff, f.drafter_targets, f.drafter_kv_heads * f.drafter_key_length,
+                                        f.drafter_key_length};
+    const int64_t scratch_all = tona::inkling::metal_dspark_scratch_bytes(f.shape, dr, 2048);
+    const int64_t features = dr.targets * 2048 * f.shape.d * 4;  // the Mac run: 0.0755 GB
+    EXPECT(std::abs(static_cast<double>(scratch_all - features) / 0.0431e9 - 1.0) < 0.03);
+    EXPECT(std::abs(static_cast<double>(features) / 0.0755e9 - 1.0) < 0.01);
+    const int64_t load = f.dense_bytes + experts + tona::inkling::metal_embedding_bytes(f.shape) +
+                         tona::inkling::metal_fixed_buffer_bytes(f.shape, 2048) +
+                         static_cast<int64_t>(tona::metal::kDequantGemmLimitBytes) + drafter -
+                         tona::inkling::kDsparkScratchEstimate + scratch_all + first_step * 10240;
+    // The terms one by one against the Mac run: mapped weights 11.413 GB (every tensor of the file, the embedding
+    // included), the buffers outside the KV and the drafter 1.693 GB, the DSpark weights 0.492 GB
+    EXPECT(f.dense_bytes + experts + tona::inkling::metal_embedding_bytes(f.shape) == 11413281792);
+    const double fixed = static_cast<double>(tona::inkling::metal_fixed_buffer_bytes(f.shape, 2048) +
+                                             static_cast<int64_t>(tona::metal::kDequantGemmLimitBytes));
+    EXPECT(std::abs(fixed / 1.693e9 - 1.0) < 0.03);
+    EXPECT(f.drafter_weights == 491956352);
+    EXPECT(std::abs(static_cast<double>(load) / 13.92e9 - 1.0) < 0.01);  // 13.92 GB on the Mac at 262,144
+    const int64_t pool16 = tona::inkling::unified_pool_bytes(
+        static_cast<int64_t>(13.4e9), static_cast<int64_t>(17.18e9), static_cast<int64_t>(3.44e9));
+    EXPECT(pool16 == static_cast<int64_t>(13.4e9) && tona::inkling::unified_pool_short(load, pool16));
+    EXPECT(!tona::inkling::unified_pool_short(load, 20ll << 30));
 }
 
 int main() {
@@ -378,6 +484,9 @@ int main() {
             test_plan_fits_and_leaves_the_experts_their_slots();
             test_plan_is_monotonic();
             test_no_context_below_the_expert_floor();
+            test_reserve_follows_the_desktop_use();
+            test_card_check();
+            test_metal_load_against_the_measured_one();
         });
     });
 }

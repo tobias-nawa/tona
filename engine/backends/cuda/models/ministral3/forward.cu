@@ -12,6 +12,7 @@
 #include "backends/cuda/models/ministral3/forward.h"
 #include "backends/cuda/models/ministral3/kernels.h"
 #include "backends/cuda/models/ministral3/shape_check.h"
+#include "backends/cuda/models/ministral3/work_shapes.h"
 #include "core/backend.h"
 #include "gguf/quant.h"
 #include "models/kv_int8.h"
@@ -179,39 +180,35 @@ void Forward::alloc_buffers() {
     }
     vram_bytes_ += kv_arena_.bytes();
 
+    static_assert(sizeof(kern::Q8Meta) == kQ8MetaBytes);
+    const M3Work work = m3_work(h_, {prefill_chunk_, use_fp8_, attn_splits_});
     const size_t nc = static_cast<size_t>(prefill_chunk_);
-    const size_t qd = static_cast<size_t>(h_.n_head) * h_.head_dim;
-    const size_t kvd = static_cast<size_t>(h_.n_head_kv) * h_.head_dim;
-    const size_t max_in = std::max<size_t>({h_.d, h_.d_ff, qd});
-    const size_t max_out = std::max<size_t>({h_.d, h_.d_ff, qd});
-    const size_t max_w_elems = std::max<size_t>({static_cast<size_t>(h_.d_ff) * h_.d, qd * h_.d});
-    auto alloc_dev = [&](DevBuf& b, size_t bytes) {
-        b.alloc(bytes);
+    auto alloc_dev = [&](DevBuf& b, M3Buf which) {
+        if (work.bytes[which] == 0) return;  // the fp8 buffers when fp8 is off
+        b.alloc(work.bytes[which]);
         vram_bytes_ += b.bytes();
     };
-    alloc_dev(pos_dev_, sizeof(int64_t));
-    alloc_dev(x_, nc * h_.d * sizeof(float));
-    alloc_dev(xn_, nc * h_.d * sizeof(float));
-    alloc_dev(q_, nc * qd * sizeof(float));
-    alloc_dev(k_, nc * kvd * sizeof(float));
-    alloc_dev(v_, nc * kvd * sizeof(float));
-    alloc_dev(attn_o_, nc * qd * sizeof(float));
-    alloc_dev(g_, nc * h_.d_ff * sizeof(float));
-    alloc_dev(u_, nc * h_.d_ff * sizeof(float));
-    alloc_dev(act_, nc * h_.d_ff * sizeof(float));
-    alloc_dev(logits_, static_cast<size_t>(backend::BMAX) * h_.vocab * sizeof(float));
-    alloc_dev(x16_, nc * max_in * sizeof(__half));
-    alloc_dev(xq_, static_cast<size_t>(backend::BMAX) * max_in * sizeof(int8_t));
-    alloc_dev(xq_meta_, static_cast<size_t>(backend::BMAX) * ((max_in + 31) / 32) * sizeof(kern::Q8Meta));
-    alloc_dev(w_scratch_, max_w_elems * (use_fp8_ ? sizeof(uint8_t) : sizeof(__half)));
-    if (use_fp8_) {
-        alloc_dev(w_scale_, max_out * sizeof(float));
-        alloc_dev(x8_, nc * max_in * sizeof(uint8_t));
-        alloc_dev(x_scale_, nc * sizeof(float));
-    }
-    alloc_dev(part_o_, static_cast<size_t>(backend::BMAX) * h_.n_head * attn_splits_ * h_.head_dim * sizeof(float));
-    alloc_dev(part_m_, static_cast<size_t>(backend::BMAX) * h_.n_head * attn_splits_ * sizeof(float));
-    alloc_dev(part_s_, static_cast<size_t>(backend::BMAX) * h_.n_head * attn_splits_ * sizeof(float));
+    alloc_dev(pos_dev_, kBufPos);
+    alloc_dev(x_, kBufX);
+    alloc_dev(xn_, kBufXn);
+    alloc_dev(q_, kBufQ);
+    alloc_dev(k_, kBufK);
+    alloc_dev(v_, kBufV);
+    alloc_dev(attn_o_, kBufAttnO);
+    alloc_dev(g_, kBufG);
+    alloc_dev(u_, kBufU);
+    alloc_dev(act_, kBufAct);
+    alloc_dev(logits_, kBufLogits);
+    alloc_dev(x16_, kBufX16);
+    alloc_dev(xq_, kBufXq);
+    alloc_dev(xq_meta_, kBufXqMeta);
+    alloc_dev(w_scratch_, kBufWScratch);
+    alloc_dev(w_scale_, kBufWScale);
+    alloc_dev(x8_, kBufX8);
+    alloc_dev(x_scale_, kBufXScale);
+    alloc_dev(part_o_, kBufPartO);
+    alloc_dev(part_m_, kBufPartM);
+    alloc_dev(part_s_, kBufPartS);
 
     host_emb_.alloc(nc * h_.d * sizeof(float));
     host_pos_.alloc(sizeof(int64_t));

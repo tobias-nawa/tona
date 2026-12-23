@@ -31,12 +31,18 @@ constexpr const char* kFirstRun =
     "TONA_PORT=8662\nTONA_MODEL_ID=ornith-1.5-35b-a3b\nTONA_MODELS='ornith-1.5-35b-a3b,cohere-transcribe-2.0'\nTONA_"
     "LANGS=\nTONA_KNOWLEDGE_LANGS=en\nTONA_DOCUMENTS=off\n";
 
+// The target takes its config path from HOME, so HOME must point into the test's own folder first. Made while HOME
+// still named the previous test's folder, it wrote its files there again after that folder was removed.
+in::Target target_in(const fs::path& dir) {
+    set_home(dir);
+    return in::release_target((dir / "root").string());
+}
+
 // The wizard as `tona setup` starts it on a target with `conf` (and the marker of an unfinished run) in place
 struct Run {
     explicit Run(const std::string& name, const std::string& conf, const std::string& marker = "",
                  const in::Hardware& h = amd_pc())
-        : dir(name), target(in::release_target((dir.path() / "root").string())) {
-        set_home(dir.path());
+        : dir(name), target(target_in(dir.path())) {
         set_env("LC_ALL", "en_US.UTF-8");  // the first-run spoken languages come from the locale
         st.h = h;
         st.module = in::find_module(h);
@@ -241,8 +247,8 @@ void test_a_busy_card_writes_nothing_that_blocks_a_later_start() {
     in::Settings on_busy = first.st.settings, on_free = later.st.settings;
     on_busy.model = on_free.model = "inkling-2-mini-iq3_s", on_busy.seqs = on_free.seqs = 1;
     on_busy.drafter = on_free.drafter = "none";
-    const int64_t small = in::kv_engine_ctx("hip", on_busy, 262144), large = in::kv_engine_ctx("hip", on_free, 262144);
-    EXPECT(small > 0 && small < large);
+    const int64_t tiny = in::kv_engine_ctx("hip", on_busy, 262144), large = in::kv_engine_ctx("hip", on_free, 262144);
+    EXPECT(tiny < large);  // the engine's reserve is 9 GB and a half of the card at most: it may give nothing
 }
 
 // A Mac with 32 GB unified memory (GPU working set 78%)

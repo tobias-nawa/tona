@@ -23,9 +23,9 @@ namespace {
 
 int run(bool f16, const std::string& path) {
     if (f16)
-        tona::test::set_env("TONA_MINISTRAL_KV", "f16");
+        tona::test::set_env("TONA_KV_FORMAT", "f16");
     else
-        tona::test::unset_env("TONA_MINISTRAL_KV");
+        tona::test::unset_env("TONA_KV_FORMAT");
     const tona::Mistral3Model m(path);
     const size_t V = m.hp().vocab;
     auto bk = tona::gpu::ministral3::create(m, 128);

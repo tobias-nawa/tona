@@ -15,6 +15,7 @@
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "core/memory/memory_refusal.h"
 #include "core/memory/priority.h"
 
 namespace tona::cuda {
@@ -23,7 +24,13 @@ namespace {
 
 namespace gd = granite_docling;
 
-size_t gd_usable_vram(const DeviceInfo& dev) {
+struct GdVram {
+    size_t free_bytes = 0;
+    size_t reserve = 0;
+    size_t usable() const { return free_bytes > reserve ? free_bytes - reserve : 0; }
+};
+
+GdVram gd_vram(const DeviceInfo& dev) {
     const size_t free_ram = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
     size_t free_v = effective_free_vram(dev.free_vram, dev.total_vram, free_ram, dev.integrated);
     const auto rcfg =
@@ -32,8 +39,10 @@ size_t gd_usable_vram(const DeviceInfo& dev) {
         static_cast<size_t>(backend::startup_vram_reserve_bytes(rcfg, static_cast<int64_t>(free_v), 0));
     const double cap_gb = backend::vram_limit_gb();
     if (cap_gb > 0.0) free_v = std::min(free_v, static_cast<size_t>(cap_gb * 1e9));
-    return (free_v > reserve) ? (free_v - reserve) : 0;
+    return {free_v, reserve};
 }
+
+size_t gd_usable_vram(const DeviceInfo& dev) { return gd_vram(dev).usable(); }
 
 bool choose_gd_fp8(const DeviceInfo& dev) {
     return gd::gd_supports_fp8(dev.major, dev.minor) && (env::integer("TONA_CUDA_FP8", 1) != 0);
@@ -56,13 +65,24 @@ int choose_gd_splits(const DeviceInfo& dev, const GraniteDoclingHparams& h) {
     return gd::gd_attn_splits(sms, dev.bw_gbps, h);
 }
 
-int64_t fit_context(size_t usable_vram, const GraniteDoclingModel& m, int64_t wanted, int chunk, bool use_fp8) {
+int64_t fit_context(const DeviceInfo& dev, size_t usable_vram, const GraniteDoclingModel& m, int64_t wanted, int chunk,
+                    bool use_fp8) {
     const size_t wb = gd::gd_decoder_weight_bytes(m);
     const size_t vis =
         m.has_vision_weights() ? gd::gd_vision_weight_bytes(m) + gd::gd_vision_scratch_bytes(m.hp().vision) : 0;
     const int64_t ctx = gd::gd_fit_context(m.hp(), {usable_vram, wb, vis, chunk, use_fp8, wanted});
-    if (ctx < gd::kMinContext)
-        throw std::runtime_error("CUDA granite_docling: insufficient VRAM for weights and minimum context");
+    if (ctx < gd::kMinContext) {
+        const GdVram v = gd_vram(dev);
+        backend::MemoryRefusal r;
+        r.model = "Granite Docling";
+        r.needed_bytes = static_cast<int64_t>(wb + vis + gd::gd_scratch_bytes(m.hp(), chunk, use_fp8) +
+                                              static_cast<size_t>(gd::kMinContext) * gd::gd_kv_row_bytes(m.hp()));
+        r.reserve_bytes = static_cast<int64_t>(v.reserve);
+        r.free_bytes = static_cast<int64_t>(v.free_bytes);
+        r.total_bytes = static_cast<int64_t>(dev.total_vram);
+        r.held_by_others = dev.integrated ? -1 : r.total_bytes - r.free_bytes;
+        throw std::runtime_error(backend::memory_refusal_text(r));
+    }
     return ctx;
 }
 
@@ -74,7 +94,7 @@ public:
           usable_vram_(gd_usable_vram(dev_)),
           use_fp8_(choose_gd_fp8(dev_)),
           chunk_(choose_gd_chunk(usable_vram_, m, use_fp8_, dev_.has_watchdog)),
-          max_ctx_(fit_context(usable_vram_, m, max_ctx, chunk_, use_fp8_)),
+          max_ctx_(fit_context(dev_, usable_vram_, m, max_ctx, chunk_, use_fp8_)),
           fw_(std::make_unique<gd::Forward>(m, max_ctx_, chunk_, use_fp8_, choose_gd_splits(dev_, h_),
                                             dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0)) {
         vram_tick_.init(dev_);

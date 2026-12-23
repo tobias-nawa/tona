@@ -12,6 +12,7 @@ enable_language(CUDA)
 find_package(CUDAToolkit 12.6 REQUIRED)
 
 add_library(tona_backend_cuda STATIC
+    host_read.cu
     weights.cu
     seq.cu
     offload.cu
@@ -59,6 +60,7 @@ add_library(tona_backend_cuda STATIC
     models/inkling2/ik_visit.cu
     models/inkling2/ik_state.cu
     models/inkling2/ik_prefill.cu
+    models/inkling2/ik_host_ring.cu
     models/inkling2/ik_draft.cu
     models/inkling2/ik_backend.cu
     models/kolibri1/weights.cu

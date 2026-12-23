@@ -23,6 +23,7 @@ add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/client_compact.cpp
     ${CMAKE_CURRENT_LIST_DIR}/ledger_guard.cpp
     ${CMAKE_CURRENT_LIST_DIR}/ledger_budget.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/ledger_dup.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compact_notes.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compact_guard.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tool_digest.cpp
@@ -39,7 +40,9 @@ add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_phrases_more.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_judge_queue.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_gate.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/memory/memory_overlap.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_store.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/memory/memory_store_forget.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_store_io.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_select.cpp
     ${CMAKE_CURRENT_LIST_DIR}/memory/memory_marker.cpp
@@ -64,8 +67,16 @@ tona_unit_test(lookback_v25
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lookback_v25.cpp
                LIBS tona_context ${TONA_THREAD_LIB})
 
+tona_unit_test(chat_forget
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_chat_forget.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})
+
 tona_unit_test(compact_notes
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_compact_notes.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})
+
+tona_unit_test(ledger_dup
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_ledger_dup.cpp
                LIBS tona_context ${TONA_THREAD_LIB})
 
 tona_unit_test(lookback_shape

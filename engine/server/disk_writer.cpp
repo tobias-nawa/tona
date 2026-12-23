@@ -20,6 +20,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "server/cache/checkpoint_policy.h"
 #include "server/cache/image_tags.h"
 #include "server/checkpoint_file.h"
 
@@ -150,11 +151,14 @@ void DiskCacheWriter::start(std::string dir, uint64_t fingerprint, double disk_g
     layout_ = std::move(layout);
     min_prefix_tokens_ = min_prefix_tokens;
     entries_ = std::move(initial);
+    index_ = dir_.empty() ? nullptr : tag_index(dir_);
     pending_.clear();
     queue_.clear();
     stop_ = false;
     writing_ = false;
     transient_ = false;
+    abort_ = false;
+    write_rate_ = 0;
     if (!dir_.empty()) {
         running_ = true;
         worker_ = std::thread(&DiskCacheWriter::worker_loop, this);
@@ -176,6 +180,24 @@ void DiskCacheWriter::stop(bool drain) {
     if (worker_.joinable()) worker_.join();
     std::lock_guard<std::mutex> lock(mu_);
     running_ = false;
+}
+
+bool DiskCacheWriter::wait_idle_until(std::chrono::steady_clock::time_point until) {
+    std::unique_lock<std::mutex> lock(mu_);
+    return done_cv_.wait_until(lock, until, [&] { return queue_.empty() && !writing_; });
+}
+
+void DiskCacheWriter::abort_writes() {
+    std::unique_lock<std::mutex> lock(mu_);
+    abort_ = true;
+    for (const Job& j : queue_) std::erase_if(pending_, [&](const Pending& p) { return p.path == j.path; });
+    queue_.clear();
+    transient_ = writing_ && transient_;
+}
+
+double DiskCacheWriter::write_bytes_s() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return write_rate_;
 }
 
 void DiskCacheWriter::flush() {
@@ -209,7 +231,7 @@ bool DiskCacheWriter::enqueue(backend::HostSnap snap, std::vector<float> logits)
 
 bool DiskCacheWriter::transient_free() const {
     std::lock_guard<std::mutex> lock(mu_);
-    return running_ && !stop_ && !transient_ && queue_.size() < MAX_QUEUED;
+    return running_ && !stop_ && !abort_ && !transient_ && queue_.size() < MAX_QUEUED;
 }
 
 bool DiskCacheWriter::enqueue_transient(backend::HostSnap snap, std::vector<float> logits) {
@@ -225,8 +247,11 @@ bool DiskCacheWriter::enqueue_shared(SharedSnap snap, std::vector<float> logits)
 bool DiskCacheWriter::enqueue_shared(SharedSnap snap, std::vector<float> logits, bool transient) {
     std::lock_guard<std::mutex> lock(mu_);
     if (transient && transient_) return false;
-    if (!running_ || stop_ || dir_.empty()) return false;
+    if (!running_ || stop_ || abort_ || dir_.empty()) return false;
+    const ChatMark mark = mark_ ? mark_() : ChatMark{};
+    if (mark.nostore) return false;  // tona_store: false
     const std::string path = checkpoint_path(dir_, fingerprint_, snap.local.tokens, snap.local.image_tags);
+    note_owner(path, mark.tags, &snap);
     // The name is a 64-bit hash of the tokens and image digests: an existing valid or pending file under it is the
     // same prompt (nothing to do) or a collision (must not be overwritten, a client could aim at another prompt's
     // checkpoint).
@@ -313,23 +338,43 @@ bool DiskCacheWriter::write_segments(const SharedSnap& snap) const {
     return true;
 }
 
+// The file of a job at `tmp`: segments and a file that refers to them, or one whole file in pieces that a stop can
+// cancel
+bool DiskCacheWriter::write_job_file(Job& job, const std::string& tmp, bool with_images) {
+    const std::function<bool()> cancel = [this] { return abort_.load(std::memory_order_acquire); };
+    if (cancel()) return false;  // a stop that ran out of time: nothing is begun
+    if (job.snap.shared() && layout_.splittable() && !with_images)
+        return write_segments(job.snap) && write_shared_checkpoint(tmp, fingerprint_, job.logits, job.snap, layout_);
+    if (!job.snap.shared()) return write_checkpoint(tmp, fingerprint_, job.logits, job.snap.local, cancel);
+    return write_checkpoint(tmp, fingerprint_, job.logits, materialize_snap(job.snap, layout_), cancel);
+}
+
+// The write rate that a stop plans with: moving average of file size over writing time
+void DiskCacheWriter::note_write_rate(const std::string& tmp, double secs) {
+    std::error_code ec;
+    const auto bytes = std::filesystem::file_size(tmp, ec);
+    if (ec || bytes == 0 || secs <= 0) return;
+    const std::lock_guard<std::mutex> lock(mu_);
+    const double rate = static_cast<double>(bytes) / secs, a = CheckpointPolicy::kEmaAlpha;
+    write_rate_ = write_rate_ > 0 ? (1.0 - a) * write_rate_ + a * rate : rate;
+}
+
 void DiskCacheWriter::process_job(Job& job) {
     const std::lock_guard<std::mutex> files(file_mu_);
+    if (forgotten(job.path)) return;  // its chat was deleted while the job waited
     const std::string tmp = job.path + ".tmp";
     // Segment files are named by the token ids alone, so a prefix with images would be shared by images that only
     // agree on the 30-bit ids; such checkpoints are written whole
     const bool with_images = !job.snap.local.image_tags.empty();
     if (layout_.splittable() && !with_images && !job.transient)
         promote_suffix_to_segment(job.snap, layout_, fingerprint_, min_prefix_tokens_);
-    bool ok = false;
-    if (job.snap.shared() && layout_.splittable() && !with_images)
-        ok = write_segments(job.snap) && write_shared_checkpoint(tmp, fingerprint_, job.logits, job.snap, layout_);
-    else if (!job.snap.shared())
-        ok = write_checkpoint(tmp, fingerprint_, job.logits, job.snap.local);  // no second copy of the snapshot
-    else
-        ok = write_checkpoint(tmp, fingerprint_, job.logits, materialize_snap(job.snap, layout_));
+    // Segments cut here belong to the chats of the file that refers to them; the index learns them before they exist
+    if (index_ && job.snap.shared()) note_owner(job.path, index_->tags_of(base_name(job.path)), &job.snap);
+    const auto t0 = std::chrono::steady_clock::now();
+    const bool ok = write_job_file(job, tmp, with_images);
+    if (ok) note_write_rate(tmp, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     if (!ok) {
-        fprintf(stderr, "Checkpoint not written: %s\n", job.path.c_str());
+        if (!abort_.load(std::memory_order_acquire)) fprintf(stderr, "Checkpoint not written: %s\n", job.path.c_str());
         std::error_code ec;
         std::filesystem::remove(tmp, ec);
         return;
@@ -358,7 +403,10 @@ std::optional<std::string> DiskCacheWriter::reserve(const std::vector<int32_t>& 
                                                     const std::vector<backend::ImageTag>& images) {
     std::lock_guard<std::mutex> lock(mu_);
     if (!running_ || stop_ || dir_.empty()) return std::nullopt;
+    const ChatMark mark = mark_ ? mark_() : ChatMark{};
+    if (mark.nostore) return std::nullopt;  // tona_store: false
     std::string path = checkpoint_path(dir_, fingerprint_, tokens, images);
+    note_owner(path, mark.tags, nullptr);
     if (has_locked(path, tokens, images)) return std::nullopt;
     pending_.push_back({path, tokens, images});
     return path;
@@ -370,6 +418,7 @@ bool DiskCacheWriter::seal(const std::string& path, bool ok, const std::vector<i
                            const std::vector<backend::ImageTag>& images) {
     const std::string tmp = path + ".tmp";
     std::error_code ec;
+    if (ok && forgotten(path)) ok = false;  // its chat was deleted while the file was written
     if (ok) {
         std::filesystem::rename(tmp, path, ec);
         ok = !ec;

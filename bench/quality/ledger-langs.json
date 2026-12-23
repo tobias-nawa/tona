@@ -1,39 +1,117 @@
 {
   "note": "Wordings for tools/compaction/ledger_bench.py: a decision, the question about it, and the wording of a later change, in six languages. {thing} is taken from 'things' of the same language, {key} is an identifier, {value} a code.",
   "en": {
-    "things": ["retry limit", "cache size", "request timeout", "batch size", "log retention"],
+    "things": [
+      "retry limit",
+      "cache size",
+      "request timeout",
+      "batch size",
+      "log retention"
+    ],
     "decision": "Decision: the {thing} of {key} is {value}.",
     "question": "What is the {thing} of {key}?",
-    "change": "After the review {key} keeps its {thing} at {value} from now on."
+    "change": "After the review {key} keeps its {thing} at {value} from now on.",
+    "why": [
+      "The reason is the load seen in the last review of the service.",
+      "This follows the incident report that the team went through last week.",
+      "The numbers come from the measurements of the nightly run.",
+      "It keeps the behavior the same for all clients of this module.",
+      "The owner of the module asked for exactly this setting."
+    ]
   },
   "de": {
-    "things": ["Wiederholungsgrenze", "Zwischenspeichergroesse", "Zeitlimit", "Stapelgroesse", "Aufbewahrungsdauer"],
+    "things": [
+      "Wiederholungsgrenze",
+      "Zwischenspeichergroesse",
+      "Zeitlimit",
+      "Stapelgroesse",
+      "Aufbewahrungsdauer"
+    ],
     "decision": "Entscheidung: die {thing} von {key} ist {value}.",
     "question": "Wie lautet die {thing} von {key}?",
-    "change": "Nach der Pruefung behaelt {key} bei der {thing} ab jetzt {value}."
+    "change": "Nach der Pruefung behaelt {key} bei der {thing} ab jetzt {value}.",
+    "why": [
+      "Der Grund ist die Last aus der letzten Pruefung des Dienstes.",
+      "Das folgt aus dem Vorfallbericht, den das Team letzte Woche durchgegangen ist.",
+      "Die Zahlen stammen aus den Messungen des naechtlichen Laufs.",
+      "So bleibt das Verhalten fuer alle Clients dieses Moduls gleich.",
+      "Der Verantwortliche des Moduls wollte genau diese Einstellung."
+    ]
   },
   "fr": {
-    "things": ["limite de reessais", "taille du cache", "delai de requete", "taille de lot", "duree de conservation"],
+    "things": [
+      "limite de reessais",
+      "taille du cache",
+      "delai de requete",
+      "taille de lot",
+      "duree de conservation"
+    ],
     "decision": "Decision : la {thing} de {key} vaut {value}.",
     "question": "Quelle est la {thing} de {key} ?",
-    "change": "Apres la revue, {key} garde desormais pour la {thing} la valeur {value}."
+    "change": "Apres la revue, {key} garde desormais pour la {thing} la valeur {value}.",
+    "why": [
+      "La raison est la charge vue lors de la derniere revue du service.",
+      "Cela decoule du rapport d'incident que l'equipe a relu la semaine derniere.",
+      "Les chiffres viennent des mesures de l'execution de nuit.",
+      "Cela garde le meme comportement pour tous les clients de ce module.",
+      "Le responsable du module a demande exactement ce reglage."
+    ]
   },
   "es": {
-    "things": ["limite de reintentos", "tamano de cache", "tiempo de espera", "tamano de lote", "retencion de registros"],
+    "things": [
+      "limite de reintentos",
+      "tamano de cache",
+      "tiempo de espera",
+      "tamano de lote",
+      "retencion de registros"
+    ],
     "decision": "Decision: el {thing} de {key} es {value}.",
     "question": "Cual es el {thing} de {key}?",
-    "change": "Tras la revision, {key} mantiene en el {thing} el valor {value} a partir de ahora."
+    "change": "Tras la revision, {key} mantiene en el {thing} el valor {value} a partir de ahora.",
+    "why": [
+      "La razon es la carga vista en la ultima revision del servicio.",
+      "Esto sigue del informe de incidente que el equipo reviso la semana pasada.",
+      "Las cifras vienen de las mediciones de la ejecucion nocturna.",
+      "Asi el comportamiento es el mismo para todos los clientes de este modulo.",
+      "El responsable del modulo pidio exactamente este ajuste."
+    ]
   },
   "ru": {
-    "things": ["предел повторов", "размер кэша", "тайм-аут запроса", "размер пакета", "срок хранения журнала"],
+    "things": [
+      "предел повторов",
+      "размер кэша",
+      "тайм-аут запроса",
+      "размер пакета",
+      "срок хранения журнала"
+    ],
     "decision": "Решение: {thing} для {key} равен {value}.",
     "question": "Чему равен {thing} для {key}?",
-    "change": "После проверки для {key} теперь действует {thing}: {value}."
+    "change": "После проверки для {key} теперь действует {thing}: {value}.",
+    "why": [
+      "Причина в нагрузке, замеченной при последней проверке сервиса.",
+      "Это следует из отчёта об инциденте, который команда разбирала на прошлой неделе.",
+      "Цифры взяты из измерений ночного прогона.",
+      "Так поведение остаётся одинаковым для всех клиентов этого модуля.",
+      "Владелец модуля попросил именно такую настройку."
+    ]
   },
   "ja": {
-    "things": ["再試行回数の上限", "キャッシュの大きさ", "要求のタイムアウト", "バッチの大きさ", "ログの保存期間"],
+    "things": [
+      "再試行回数の上限",
+      "キャッシュの大きさ",
+      "要求のタイムアウト",
+      "バッチの大きさ",
+      "ログの保存期間"
+    ],
     "decision": "決定: {key} の{thing}は {value} です。",
     "question": "{key} の{thing}はいくつですか。",
-    "change": "レビューの後、{key} の{thing}は今後 {value} になります。"
+    "change": "レビューの後、{key} の{thing}は今後 {value} になります。",
+    "why": [
+      "理由は、サービスの前回のレビューで見た負荷です。",
+      "先週チームが確認した障害報告に基づいています。",
+      "数値は夜間実行の測定から取りました。",
+      "これでこのモジュールのすべてのクライアントの動作がそろいます。",
+      "モジュールの担当者がこの設定をそのまま求めました。"
+    ]
   }
 }

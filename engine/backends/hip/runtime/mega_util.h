@@ -4,6 +4,8 @@
 #pragma once
 
 #include <hip/hip_runtime.h>
+
+#include "backends/hip/platform/vram_sysfs.h"
 #ifndef _WIN32
 #include <sys/resource.h>
 #endif
@@ -36,15 +38,6 @@ void report_tokhist(const backend::Stats& stats);
 
 // TONA_PROF_LAYERS (with TONA_MEGA_PROF): GPU-computed union experts per layer, summed over the recorded passes
 std::vector<double>& prof_gpu_experts();
-
-// VRAM telemetry of the dGPU according to amdgpu sysfs (desktop included); hipMemGetInfo does not see the desktop.
-struct VramSysfs {
-    int64_t total = 0;
-    int64_t used = 0;
-    int64_t free = 0;
-};
-VramSysfs vram_info_sysfs();
-int64_t vram_free_sysfs();
 
 // Where the KV cache of the n_main attention layers (and the MTP layer, if there is one) lives: the first cells of
 // every layer in VRAM within a budget, the rest in pinned RAM (kv_place.h). The budget: TONA_KV_VRAM_GB, else a share

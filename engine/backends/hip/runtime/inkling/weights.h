@@ -7,6 +7,9 @@
 #include <cstdint>
 #include <vector>
 
+#include "backends/hip/runtime/inkling/device_arena.h"
+#include "backends/hip/runtime/inkling/expert_key.h"
+#include "core/experts/pick_order.h"
 #include "models/inkling/inkling2_loop.h"
 
 namespace tona::gpu::inkling {
@@ -57,11 +60,12 @@ struct Weights {
     size_t host_bytes = 0;
     int vram_experts = 0;
     std::vector<int> vram_experts_per_layer;
-    std::vector<void*> allocs;
+    DeviceArena arena;  // the device buffers above, from large blocks (device_arena.h)
     std::vector<void*> host_allocs;
     std::vector<std::vector<const uint8_t*>> host_ptr_tables;
     bool used_registered_host = false;
     bool fp8_core_ = false;
+    tona::backend::PickOrder expert_order;  // which experts of a layer stay in VRAM (core/experts/pick_order.h)
 
     explicit Weights(const Inkling2LoopModel& m, std::vector<int> vram_experts_by_layer = {},
                      bool fp8_core_cache = false);
@@ -72,7 +76,8 @@ struct Weights {
 private:
     DevMat mat(const TensorInfo* t, bool cache_fp8 = false);
     DevMat mat_small(const TensorInfo* t);
-    DevExperts experts(const TensorInfo* t, int vram_n);
+    // vram_n experts stay in VRAM: the first of `hot_first` (expert indices, most picked first)
+    DevExperts experts(const TensorInfo* t, int vram_n, const std::vector<int>& hot_first);
     const float* f32(const TensorInfo* t);
     void* device(size_t bytes);
     const uint8_t* alloc_host_mapped(size_t bytes, void*& host_out);

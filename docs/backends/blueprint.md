@@ -187,7 +187,8 @@ Rules for every platform:
 ### Memory planning per class and the desktop
 
 - Budget = capacity minus what desktop and OS keep, read from the driver or OS, not the runtime's "free memory": the HIP backend reads
-  `/sys/class/drm/card*/device/mem_info_vram_used` because `hipMemGetInfo` does not see the desktop
+  `/sys/class/drm/card*/device/mem_info_vram_used` because `hipMemGetInfo` does not see the desktop (on Windows the system-wide GPU adapter memory counter read by
+  adapter LUID, `engine/base/vram_in_use.h`; measured with a 4 GiB holder in `research/measurements/2026-12-23-windows-hip-v710.md`)
   ([hip-rx9060xt.md](hip-rx9060xt.md#what-runs-next-to-the-engine)). Mac `recommendedMaxWorkingSetSize` is a ceiling,
   not a plan.
 - Keep a desktop reserve: 1.4 GB plus `TONA_VRAM_RESERVE_MB` (1024) on the HIP backend.

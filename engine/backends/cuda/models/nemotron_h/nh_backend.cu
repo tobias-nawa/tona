@@ -16,10 +16,12 @@
 #include "backends/cuda/models/nemotron_h/nh_prefill.h"
 #include "backends/cuda/models/nemotron_h/nh_runner.h"
 #include "backends/cuda/models/nemotron_h/nh_weights.h"
+#include "backends/cuda/refusal.h"
 #include "backends/cuda/vram_tick.h"
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "models/model_registry.h"
 
 namespace tona::cuda {
 
@@ -66,7 +68,8 @@ public:
             nh_unsupported("the DFlash drafter with other settings than one slot and its feature layers");
         if (o.mtp) nh_unsupported("an external MTP head");
         const int seqs = nh_seqs_from_env();
-        const KvPlanOptions kv_opt = kv_options_from_env(dev_);
+        const KvPlanOptions kv_opt =
+            kv_options_from_env(dev_, tona::model_descriptor(tona::ArchId::NemotronHMoe).kv_formats);
         const NhSeqLayout sl = compute_nh_seq_layout(m.hp(), m.layers(), kv_opt.int8);
         const bool kv_int8 = sl.kv_int8();
         const size_t est = o.drafter ? NhDrafter::estimate_bytes(*o.drafter) : 0;
@@ -88,9 +91,8 @@ public:
         max_ctx_ = op.base.max_ctx;
         log_kv_split(op.base, lim.max_ctx, sl.kv_row_bytes, kv_int8);
         if (!op.base.dense_fits) {
-            throw std::runtime_error("CUDA nemotron_h_moe: dense weights + KV require " +
-                                     std::to_string(op.base.fixed_vram_bytes / (1024 * 1024)) + " MiB VRAM, only " +
-                                     std::to_string(op.base.usable_vram_bytes / (1024 * 1024)) + " MiB usable");
+            throw std::runtime_error(cuda_refusal_text("Nemotron H", op.base.fixed_vram_bytes,
+                                                       op.base.usable_vram_bytes, lim.reserve_vram, dev_));
         }
         w_ = std::make_unique<NhWeights>(m, op);
         run_ = std::make_unique<NhRunner>(dev_, *w_, m, max_ctx_, seqs, NhKvOptions{op.base.kv_hot, kv_int8});

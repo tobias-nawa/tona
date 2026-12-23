@@ -206,7 +206,7 @@ std::string without_pasted_blocks(const std::string& input) {
             pasted = false;
         } else if (announces_paste(line)) {
             pasted = true;
-        } else if (!pasted && line.size() <= kMaxOwnLine && !log_line(line) &&
+        } else if (!pasted && utf8_length(line) <= kMaxOwnLine && !log_line(line) &&
                    !(is_diff && (diff_line(line) || line.starts_with("- ")))) {
             out += line + "\n";
         }
@@ -274,7 +274,7 @@ void split_line(const std::string& line, std::vector<std::string>& out) {
 
 std::vector<std::string> own_sentences(std::string_view content) {
     std::vector<std::string> out;
-    if (content.size() > kMaxOwnChars) return out;
+    if (utf8_length(content) > kMaxOwnChars) return out;
     if (static_cast<size_t>(std::count(content.begin(), content.end(), '\n')) >= kMaxOwnLines) return out;
     const std::string text = without_pasted_blocks(
         without_fences(without_tagged_blocks(without_enclosing_quotes(without_agent_reminders(std::string(content))))));

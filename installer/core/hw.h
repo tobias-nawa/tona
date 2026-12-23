@@ -21,6 +21,8 @@ struct Gpu {
     int64_t vram_total = 0, vram_used = 0;  // bytes; used includes the desktop; Apple: the GPU working set
     bool vram_used_unknown = false;         // vram_used could not be measured (then it is 0, which does not mean idle)
     bool integrated = false;
+    int pcie_gen = 0, pcie_width = 0;  // the highest link generation and width the card and slot allow, 0: unknown
+    bool headless = false;             // NVIDIA on Linux: no screen is attached (the engine keeps a smaller reserve)
 };
 
 struct Hardware {

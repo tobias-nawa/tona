@@ -14,12 +14,14 @@
 #include "backends/cuda/models/qwen35moe/runner.h"
 #include "backends/cuda/plan.h"
 #include "backends/cuda/prefill.h"
+#include "backends/cuda/refusal.h"
 #include "backends/cuda/vram_tick.h"
 #include "backends/cuda/weights.h"
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
 #include "core/memory/kv_pool.h"
+#include "models/model_registry.h"
 
 namespace tona::cuda {
 
@@ -59,7 +61,8 @@ public:
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
         if (o.mtp) unsupported("external MTP head");
         const int seqs = seqs_from_env();
-        const KvPlanOptions kv_opt = kv_options_from_env(dev_);
+        const KvPlanOptions kv_opt =
+            kv_options_from_env(dev_, tona::model_descriptor(tona::ArchId::Qwen35Moe).kv_formats);
         const SeqLayout sl = compute_seq_layout(m.hp(), kv_opt.int8);
         OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
         const OffloadPlan op = plan_lowering_ctx(
@@ -69,9 +72,8 @@ public:
         max_ctx_ = op.max_ctx;
         log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);
         if (!op.dense_fits) {
-            throw std::runtime_error("CUDA backend: dense weights + KV require " +
-                                     std::to_string(op.fixed_vram_bytes / (1024 * 1024)) + " MiB VRAM, only " +
-                                     std::to_string(op.usable_vram_bytes / (1024 * 1024)) + " MiB usable");
+            throw std::runtime_error(
+                cuda_refusal_text("Qwen 3.5", op.fixed_vram_bytes, op.usable_vram_bytes, lim.reserve_vram, dev_));
         }
         w_ = std::make_unique<Weights>(m, op);
         run_ = std::make_unique<Runner>(dev_, *w_, m,

@@ -5,6 +5,7 @@
 #include <cuda_runtime.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -21,6 +22,12 @@ namespace tona::cuda {
 inline void cuda_check(cudaError_t err, const char* what) {
     if (err == cudaSuccess) return;
     throw std::runtime_error(std::string("CUDA ") + what + ": " + cudaGetErrorString(err));
+}
+
+// Device buffers allocated so far: a backend that promises no allocation after its load compares two readings
+inline std::atomic<uint64_t>& dev_alloc_count() {
+    static std::atomic<uint64_t> n{0};
+    return n;
 }
 
 class DevBuf {
@@ -48,6 +55,7 @@ public:
         reset();
         if (bytes == 0) return;
         cuda_check(cudaMalloc(&ptr_, bytes), "cudaMalloc");
+        dev_alloc_count().fetch_add(1, std::memory_order_relaxed);
         bytes_ = bytes;
         owned_ = true;
     }

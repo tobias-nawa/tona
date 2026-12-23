@@ -131,7 +131,7 @@ std::string option_help(OptRow row, const HelpContext& c) {
         case OptRow::Agents:
             return "Each agent gets its own context; idle sessions park in RAM or SSD automatically.";
         case OptRow::Context:
-            return "auto picks the largest context that keeps experts pinned in RAM.";
+            return std::string("auto picks the largest context that keeps experts pinned in RAM. ") + kContextNowText;
         case OptRow::Room:
             return std::format(
                 "How much memory tona may take (now {} of {} RAM). work first leaves most to your programs, tona "

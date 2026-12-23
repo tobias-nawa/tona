@@ -391,6 +391,7 @@ void Generator::select_slot(const std::vector<int32_t>& prompt, const std::vecto
     if (best < 0) throw std::runtime_error("no free slot");
     backend_.use_slot(best);
     slot_used_[best] = ++clock_;
+    chat.adopt(best);
     // Before the request starts: the prompt and the first block must fit into the KV the backend can still allocate
     const int64_t need = (int64_t)prompt.size() + n_draft_max() + 1;
     if (!backend_.kv_reserve(need))
@@ -425,7 +426,7 @@ void Generator::slot_rewinds(int slot, bool snapshot) {
     const std::vector<int32_t>& job = pieces_->tokens();
     const std::vector<int32_t>& live = backend_.tokens();
     if (snapshot && live.size() >= job.size() && std::equal(job.begin(), job.end(), live.begin())) return;
-    pieces_.reset();
+    end_pieces_job(pieces_, snapshot ? "the slot holds another conversation" : "the slot was reset or replaced");
 }
 
 }  // namespace tona::server

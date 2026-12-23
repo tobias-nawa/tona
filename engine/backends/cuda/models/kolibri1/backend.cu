@@ -11,6 +11,7 @@
 #include "backends/cuda/models/kolibri1/plan.h"
 #include "backends/cuda/models/kolibri1/runner.h"
 #include "backends/cuda/models/kolibri1/weights.h"
+#include "backends/cuda/refusal.h"
 #include "backends/cuda/vram_tick.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -62,9 +63,8 @@ public:
         const OffloadLimits lim = kolibri_read_limits(dev_, max_ctx_, seqs);
         const kolibri::KolibriOffloadPlan op = kolibri::plan_kolibri_offload_vram(m.plan(), m.hp(), sl, lim);
         if (!op.base.dense_fits) {
-            throw std::runtime_error("CUDA kolibri1: dense weights + KV require " +
-                                     std::to_string(op.base.fixed_vram_bytes / (1024 * 1024)) + " MiB VRAM, only " +
-                                     std::to_string(op.base.usable_vram_bytes / (1024 * 1024)) + " MiB usable");
+            throw std::runtime_error(cuda_refusal_text("Kolibri 1", op.base.fixed_vram_bytes, op.base.usable_vram_bytes,
+                                                       lim.reserve_vram, dev_));
         }
         w_ = std::make_unique<kolibri::KolibriWeights>(m, op);
         run_ = std::make_unique<kolibri::KolibriRunner>(dev_, *w_, m, max_ctx_, seqs);

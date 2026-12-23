@@ -4,6 +4,7 @@
 // environment, and the check that a file equals the whole-snapshot file of its prompt.
 #pragma once
 
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -15,6 +16,7 @@
 #include "gguf/tokenizer.h"
 #include "models/chat/chat_format.h"
 #include "models/model_base.h"
+#include "server/cache/checkpoint_put.h"
 #include "server/checkpoint_file.h"
 #include "server/engine.h"
 #include "testing/lilicorr_fixture.h"
@@ -71,11 +73,27 @@ struct Env {
     const tona::server::ChatFormat& chat;
 };
 
+// Sets a variable for its lifetime and puts the old value back (a case may override a value set for the whole test)
 struct EnvVar {
-    std::string key;
-    EnvVar(const char* k, const char* v) : key(k) { tona::test::set_env(k, v); }
-    ~EnvVar() { tona::test::unset_env(key.c_str()); }
+    std::string key, old_val;
+    bool had = false;
+    EnvVar(const char* k, const char* v) : key(k) {
+        if (const char* cur = std::getenv(k)) had = true, old_val = cur;
+        tona::test::set_env(k, v);
+    }
+    ~EnvVar() {
+        if (had)
+            tona::test::set_env(key.c_str(), old_val.c_str());
+        else
+            tona::test::unset_env(key.c_str());
+    }
+    EnvVar(const EnvVar&) = delete;
+    EnvVar& operator=(const EnvVar&) = delete;
 };
+
+// The free RAM the engine sees in a test, fixed so that a busy machine cannot change which cases write a file: a case
+// that tests a low value sets its own
+inline constexpr const char* kPlentyOfRamGb = "1000";
 
 inline std::vector<int32_t> prompt_of(size_t n) {
     std::vector<int32_t> out(n);

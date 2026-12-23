@@ -212,3 +212,39 @@ func TestSignalRemovesTheDataFolder(t *testing.T) {
 		}
 	}
 }
+
+// A test run that is killed cannot send a signal. With -exit-on-stdin-eof the fixture ends and removes its folder when
+// the pipe from the caller closes.
+func TestClosedStdinRemovesTheDataFolder(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "uifixture")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	parent := t.TempDir()
+	cmd := exec.Command(bin, "-port", "0", "-control-port", "0", "-engine-port", "0", "-tmp-dir", parent, "-exit-on-stdin-eof")
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if line, err := bufio.NewReader(out).ReadString('\n'); err != nil || !strings.HasPrefix(line, "ready ") {
+		_ = cmd.Process.Kill()
+		t.Fatalf("no ready line: %q %v", line, err)
+	}
+	if left, _ := os.ReadDir(parent); len(left) != 1 {
+		t.Fatalf("while running, %s holds %d entries, want 1", parent, len(left))
+	}
+	_ = in.Close()
+	if err := cmd.Wait(); err != nil {
+		t.Errorf("the fixture exited with %v, want a clean exit", err)
+	}
+	if left, _ := os.ReadDir(parent); len(left) != 0 {
+		t.Errorf("a closed stdin left %d entries in %s", len(left), parent)
+	}
+}

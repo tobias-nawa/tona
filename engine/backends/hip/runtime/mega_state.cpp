@@ -287,7 +287,7 @@ bool Mega::restore_state(const HostSnap& s) {
     for (size_t i = 0; i < qsa.size(); i++) {
         uint8_t* hptr = !kv_hptr_.empty() ? kv_hptr_[i] : nullptr;
         const size_t hb = hptr ? kv_vram_bytes(i, qsa.size(), s.pos) : 0;
-        queue_kv_layer(regions, {const_cast<uint8_t*>(s.kv.data()) + i * kvb, qsa[i].first, hptr, kvb, hb, false});
+        queue_kv_layer(regions, {const_cast<uint8_t*>(s.kv_data()) + i * kvb, qsa[i].first, hptr, kvb, hb, false});
         if (poolb) regions.push_back({const_cast<uint8_t*>(s.pool.data()) + i * poolb, qsa[i].second, poolb});
     }
     return GuardedCopy::get().to_device(regions, nullptr);  // the source is only read

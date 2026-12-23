@@ -4,7 +4,7 @@
 // that a planner without a GPU can run, for cards of 8 to 32 GB with memory held by other programs and host RAM of
 // 16 to 64 GB. It asserts properties, not numbers:
 //   offered   a model the setup offers for the hardware class gets at least the smallest context step of the setup
-//             (installer/core/context_plan.cpp) or the plan refuses with a message
+//             (engine/models/context_floors.h) or the plan refuses with a message
 //   monotone  more free VRAM or more host RAM never gives a smaller context, and a plan that works keeps working
 //   budget    the planned bytes stay inside the free VRAM minus the reserve, the offloaded experts inside the host RAM,
 //             and the context inside the request
@@ -13,7 +13,7 @@
 // context is the request; the planners of engine/backends/cuda/plan.h, q4_plan.h, kolibri1/plan.h and nh_plan.h only
 // decide expert slots), and Metal has none (unified memory; arena_plan.h places expert pins, not a context). The
 // offered models without a planner here are printed.
-// Arguments: path of offer.json, path of installer/core/context_plan.cpp.
+// Argument: path of offer.json.
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -32,6 +32,7 @@
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "backends/cuda/plan.h"
 #include "core/memory/vram_reserve.h"
+#include "models/context_floors.h"
 #include "models/inkling/inkling2_loop.h"
 #if __has_include("models/inkling/kv_format.h")
 #include "models/inkling/kv_format.h"
@@ -73,14 +74,6 @@ Offered read_offers(const std::string& text) {
         if ((*it)[4].matched) out[(*it)[4]].insert(cls);
     }
     return out;
-}
-
-// The smallest of `static const std::vector<int> steps = {65536, ...}` in context_plan.cpp: the smallest context the
-// setup lets the user pick
-int smallest_context_step(const std::string& text) {
-    static const std::regex steps(R"(steps\s*=\s*\{\s*(\d+))");
-    std::smatch m;
-    return std::regex_search(text, m, steps) ? std::stoi(m[1]) : 0;
 }
 
 // What a planner says for one input: a plan, or the reason it refuses
@@ -306,14 +299,13 @@ void check_planner(const Planner& pl, const std::set<std::pair<int, int>>& offer
 }
 
 int run(int argc, char** argv) {
-    if (argc < 3) {
-        std::fprintf(stderr, "usage: test_inkling_plan_matrix offer.json context_plan.cpp\n");
+    if (argc < 2) {
+        std::fprintf(stderr, "usage: test_inkling_plan_matrix offer.json\n");
         return 2;
     }
     const Offered offers = read_offers(slurp(argv[1]));
-    const int min_step = smallest_context_step(slurp(argv[2]));
+    const int min_step = static_cast<int>(tona::kContextSteps.front());
     check(!offers.empty(), "offer.json: no hardware class rows read");
-    check(min_step > 0, "context_plan.cpp: smallest context step not found");
     if (offers.empty() || min_step <= 0) return 1;
 
     const std::map<std::string, std::vector<Planner>> planners = {

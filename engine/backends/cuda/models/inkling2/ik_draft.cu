@@ -189,6 +189,26 @@ void IkDrafter::load_layers(const Gguf& g, int n_layer) {
     }
 }
 
+size_t IkDrafter::kv_bytes_held() const {
+    size_t n = 0;
+    for (const Layer& L : layers_)
+        if (L.ring == 0) n += L.kc.bytes() + L.vc.bytes();
+    return n;
+}
+
+void IkDrafter::resize_ctx(int64_t rows) {
+    for (Layer& L : layers_) {
+        if (L.ring > 0) continue;
+        vram_bytes_ -= L.kc.bytes() + L.vc.bytes();
+        const size_t kvb = (size_t)rows * nkv_ * kIkDraftHd * sizeof(__half);
+        L.kc.alloc(kvb), L.vc.alloc(kvb);
+        cuda_check(cudaMemset(L.kc.raw(), 0, kvb), "dspark zero kc");
+        cuda_check(cudaMemset(L.vc.raw(), 0, kvb), "dspark zero vc");
+        vram_bytes_ += 2 * kvb;
+    }
+    max_ctx_ = rows;
+}
+
 void IkDrafter::alloc_scratch() {
     const size_t max_k = (size_t)std::max({d_, nh_ * kIkDraftHd, ff_});
     f_rnn_.alloc((size_t)d_ * 4);

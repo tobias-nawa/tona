@@ -208,18 +208,53 @@ namespace {
 #ifdef _WIN32
 std::atomic<HANDLE> g_stop_event{nullptr};
 std::atomic<bool> g_win_signaled{false};
+std::atomic<bool> g_session_end{
+    false};  // the stop comes with the end of the session: the system waits only a short time
+std::atomic<std::function<void()>*> g_on_second{nullptr};
 
 BOOL WINAPI on_win_ctrl(DWORD ctrl_type) {
-    if (ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT || ctrl_type == CTRL_CLOSE_EVENT ||
-        ctrl_type == CTRL_SHUTDOWN_EVENT) {
-        g_win_signaled.store(true, std::memory_order_release);
+    const bool session =
+        ctrl_type == CTRL_CLOSE_EVENT || ctrl_type == CTRL_LOGOFF_EVENT || ctrl_type == CTRL_SHUTDOWN_EVENT;
+    if (session || ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT) {
+        if (session) g_session_end.store(true, std::memory_order_release);
+        if (g_win_signaled.exchange(true, std::memory_order_acq_rel)) {
+            if (auto* f = g_on_second.load(std::memory_order_acquire); f && *f) (*f)();  // the second one
+            return TRUE;
+        }
         if (HANDLE ev = g_stop_event.load(std::memory_order_acquire)) SetEvent(ev);
         return TRUE;
     }
     return FALSE;
 }
+
+void win_watch(HANDLE event, HANDLE asked, const std::function<void()>* on_stop) {
+    HANDLE handles[2] = {event, asked};
+    const DWORD woke = WaitForMultipleObjects(asked ? 2 : 1, handles, FALSE, INFINITE);
+    if (woke == WAIT_OBJECT_0 + 1) g_win_signaled.store(true, std::memory_order_release);
+    if (asked) CloseHandle(asked);
+    if (g_win_signaled.load(std::memory_order_acquire) && *on_stop) (*on_stop)();
+}
+
+// What the system says it waits for an application that does not answer the end of the session
+double session_wait_s() {
+    int ms = 0;
+    return SystemParametersInfoW(SPI_GETWAITTOKILLTIMEOUT, 0, &ms, 0) && ms > 0 ? ms / 1000.0 : 0.0;
+}
 #else
 std::atomic<int> g_sig_write_fd{-1};
+
+// The first signal runs the stop; the watcher goes on reading, and a second one ends the stop at once
+void posix_watch(int fd, const std::function<void()>* on_stop, const std::function<void()>* on_second) {
+    bool first = true;
+    for (char b = 0;;) {
+        const ssize_t r = ::read(fd, &b, 1);
+        if (r < 0 && errno == EINTR) continue;
+        if (r != 1 || b != 'S') return;
+        const std::function<void()>& f = first ? *on_stop : *on_second;
+        if (f) f();
+        first = false;
+    }
+}
 struct sigaction g_prev_int{};
 struct sigaction g_prev_term{};
 
@@ -234,9 +269,21 @@ void on_posix_signal(int) {
 #endif
 }  // namespace
 
-SignalStopGuard::SignalStopGuard(std::function<void()> on_stop) : on_stop_(std::move(on_stop)) {
+double stop_budget_s() {
+    const double normal = base::stop_save_budget_s();
+#ifdef _WIN32
+    const double wait = session_wait_s();
+    if (g_session_end.load(std::memory_order_acquire) && wait > 0)
+        return std::min(normal, wait * base::kSaveShareOfGrace);
+#endif
+    return normal;
+}
+
+SignalStopGuard::SignalStopGuard(std::function<void()> on_stop, std::function<void()> on_second)
+    : on_stop_(std::move(on_stop)), on_second_(std::move(on_second)) {
 #ifdef _WIN32
     g_win_signaled.store(false, std::memory_order_relaxed);
+    g_on_second.store(&on_second_, std::memory_order_release);
     event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (!event_) return;
     g_stop_event.store(static_cast<HANDLE>(event_), std::memory_order_release);
@@ -244,13 +291,7 @@ SignalStopGuard::SignalStopGuard(std::function<void()> on_stop) : on_stop_(std::
     // The supervisor of `tona start --foreground` asks for a stop with a named event (base/stop_event.h): the server
     // has no console to send a console event to
     HANDLE asked = base::open_stop_event_from_env();
-    watcher_ = std::thread([this, asked] {
-        HANDLE handles[2] = {static_cast<HANDLE>(event_), asked};
-        const DWORD woke = WaitForMultipleObjects(asked ? 2 : 1, handles, FALSE, INFINITE);
-        if (woke == WAIT_OBJECT_0 + 1) g_win_signaled.store(true, std::memory_order_release);
-        if (asked) CloseHandle(asked);
-        if (g_win_signaled.load(std::memory_order_acquire) && on_stop_) on_stop_();
-    });
+    watcher_ = std::thread(win_watch, static_cast<HANDLE>(event_), asked, &on_stop_);
 #else
     if (::pipe(pipe_fd_) != 0) return;
     ::fcntl(pipe_fd_[1], F_SETFL, O_NONBLOCK);
@@ -260,21 +301,14 @@ SignalStopGuard::SignalStopGuard(std::function<void()> on_stop) : on_stop_(std::
     sigemptyset(&sa.sa_mask);
     ::sigaction(SIGINT, &sa, &g_prev_int);
     ::sigaction(SIGTERM, &sa, &g_prev_term);
-    watcher_ = std::thread([this] {
-        char b = 0;
-        while (true) {
-            const ssize_t r = ::read(pipe_fd_[0], &b, 1);
-            if (r < 0 && errno == EINTR) continue;
-            if (r == 1 && b == 'S' && on_stop_) on_stop_();
-            break;
-        }
-    });
+    watcher_ = std::thread(posix_watch, pipe_fd_[0], &on_stop_, &on_second_);
 #endif
 }
 
 SignalStopGuard::~SignalStopGuard() {
 #ifdef _WIN32
     SetConsoleCtrlHandler(on_win_ctrl, FALSE);
+    g_on_second.store(nullptr, std::memory_order_release);
     g_stop_event.store(nullptr, std::memory_order_release);
     if (event_) SetEvent(static_cast<HANDLE>(event_));
     if (watcher_.joinable()) watcher_.join();

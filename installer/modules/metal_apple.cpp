@@ -161,7 +161,7 @@ public:
                 return e && pinned(*e);
             });
         }
-        s.ram_gb = std::max(8.0, std::floor(h.ram_total / GB - 6));
+        s.ram_gb = engine_ram_limit_gb(h.ram_total / GB);
         if (const Gpu* g = pick(h)) s.vram_gb = std::floor(static_cast<double>(g->vram_total) / GB * 10) / 10;
         s.drafter = default_drafter(s.model, s);
         s.seqs = kMeasuredSeqs;  // limits() below holds what the pages offer

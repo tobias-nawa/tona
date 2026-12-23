@@ -31,6 +31,8 @@ public:
     const std::vector<int64_t>& target_layers() const { return taps_; }
     int block_size() const { return block_size_; }
     size_t vram_bytes() const { return vram_bytes_; }
+    size_t kv_bytes_held() const;   // the caches that grow with the context (the full-attention layer)
+    void resize_ctx(int64_t rows);  // gives them `rows` positions; the contents are cleared
 
     void reset(cudaStream_t st = nullptr);
     size_t state_bytes() const;

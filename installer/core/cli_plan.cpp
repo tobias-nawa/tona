@@ -62,6 +62,8 @@ nlohmann::json speed_json(const Estimate& e) {
                      {"per_agent", {{"low", e.per_agent.lo}, {"high", e.per_agent.hi}}},
                      {"together", {{"low", e.together.lo}, {"high", e.together.hi}}},
                      {"estimate", true}};
+    if (e.per_agent_normal.hi > 0)
+        j["settings"]["normal_request"] = {{"low", e.per_agent_normal.lo}, {"high", e.per_agent_normal.hi}};
     if (e.prefill_at_load.hi > 0)
         j["settings"]["prefill"] = {{"low", e.prefill_at_load.lo}, {"high", e.prefill_at_load.hi}};
     if (e.prefill.hi > 0) j["prefill"] = {{"low", e.prefill.lo}, {"high", e.prefill.hi}};

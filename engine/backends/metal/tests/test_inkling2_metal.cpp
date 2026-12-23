@@ -3,7 +3,7 @@
 // End-to-end Metal GPU verification for Inkling-2-Mini (ArchId::Inkling2Loop):
 //   1. Synthesizes a mini 8-layer looped Inkling2 GGUF (local + global + dynamic conv + 3 core passes + non-empty bank
 //      + depth attention + SITU MoE + softcap + vocab_real padding + tau > 1 for pos >= 8)
-//   2. Verifies Metal decode against CPU Inkling2Oracle (int8 KV with TONA_REF_KV8=1, F16 with TONA_INKLING_KV=f16)
+//   2. Verifies Metal decode against CPU Inkling2Oracle (int8 KV with TONA_REF_KV8=1, F16 with TONA_KV_FORMAT=f16)
 //   3. Verifies width 1..8 bit-identity, rollback, save/load, stash/unstash, byte-equal prefill cuts, 2-slot multi
 #include <algorithm>
 #include <cmath>
@@ -367,12 +367,12 @@ void check_prefill_and_multislot(const tona::Inkling2LoopModel& model, tona::bac
 
 int main() {
     setenv("TONA_DETERMINISTIC", "1", 1);
-    // The mini check runs int8 (or the F16 control with TONA_INKLING_KV=f16) and the oracle rounds the same way. Not
+    // The mini check runs int8 (or the F16 control with TONA_KV_FORMAT=f16) and the oracle rounds the same way. Not
     // the 4-bit default: on the random mini weights 15 levels move the logits by a relative 1.4, so top-1 cannot tell a
     // right row from a wrong one; the 4-bit row is proven by test_ink_kv_row and by NLL on the real model
-    const char* kvf = std::getenv("TONA_INKLING_KV");
+    const char* kvf = std::getenv("TONA_KV_FORMAT");
     const bool f16 = kvf != nullptr && std::string(kvf) == "f16";
-    if (!f16) setenv("TONA_INKLING_KV", "int8", 1);
+    if (!f16) setenv("TONA_KV_FORMAT", "int8", 1);
     setenv(f16 ? "TONA_REF_F16KV" : "TONA_REF_KV8", "1", 1);
     setenv("TONA_SEQS", "2", 1);
     setenv("TONA_PREFILL_CHUNK", "256", 1);

@@ -171,6 +171,7 @@ func main() {
 	lanTest := flag.Bool("lan-test", false, "expose LAN pairing UI on loopback for browser tests")
 	fresh := flag.Bool("fresh", false, "start with an empty workspace (no seeded chats/notes/docs) for first-run onboarding tests")
 	tmpDir := flag.String("tmp-dir", "", "folder that holds the fixture's data folder (default: the system temp folder)")
+	stdinEOF := flag.Bool("exit-on-stdin-eof", false, "exit and remove the data folder when standard input closes (the caller was killed)")
 	flag.Parse()
 	port, err := parsePort(*portFlag)
 	if err != nil {
@@ -184,11 +185,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	os.Exit(runMain(*tmpDir, port, ctlPort, enginePort, *lanTest, *fresh))
+	os.Exit(runMain(*tmpDir, port, ctlPort, enginePort, fixtureOpts{lanTest: *lanTest, fresh: *fresh, stdinEOF: *stdinEOF}))
 }
 
 // runMain returns instead of exiting so the data folder is removed on every path, including a signal.
-func runMain(tmpDir string, port, ctlPort, enginePort int, lanTest, fresh bool) int {
+func runMain(tmpDir string, port, ctlPort, enginePort int, opts fixtureOpts) int {
 	if tmpDir != "" {
 		if err := os.MkdirAll(tmpDir, 0o700); err != nil {
 			log.Print(err)
@@ -207,23 +208,30 @@ func runMain(tmpDir string, port, ctlPort, enginePort int, lanTest, fresh bool) 
 		log.Print(err)
 		return 1
 	}
-	if err := run(dir, port, ctlPort, enginePort, lanTest, fresh); err != nil {
+	if err := run(dir, port, ctlPort, enginePort, opts); err != nil {
 		log.Print(err)
 		return 1
 	}
 	return 0
 }
 
-func run(dir string, port, ctlPort, enginePort int, lanTest, fresh bool) error {
+func run(dir string, port, ctlPort, enginePort int, opts fixtureOpts) error {
 	// A test run that is cancelled or times out sends SIGTERM; without it the data folder stays behind. The handler is
 	// in place before the ready line, because a caller may signal as soon as it has read that line.
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	fx, err := startFixtureOpts(dir, port, ctlPort, enginePort, fixtureOpts{lanTest: lanTest, fresh: fresh})
+	fx, err := startFixtureOpts(dir, port, ctlPort, enginePort, opts)
 	if err != nil {
 		return err
 	}
 	defer fx.close()
+	if opts.stdinEOF {
+		// A caller that is killed cannot send SIGTERM; its pipe closes instead.
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			sig <- syscall.SIGTERM
+		}()
+	}
 	fmt.Println(fx.readyLine())
 	<-sig
 	return nil

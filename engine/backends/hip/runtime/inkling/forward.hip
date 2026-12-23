@@ -53,9 +53,7 @@ void run_gemm_q1(const DevMat& m, const _Float16* xh, float* y, int t, hipStream
 }  // namespace
 
 float* Forward::alloc(size_t floats) {
-    void* p = nullptr;
-    HIPCHECK(hipMalloc(&p, floats * sizeof(float) + kMatvecReadPad));
-    allocs_.push_back(p);
+    void* p = arena_.alloc(floats * sizeof(float), arena_block_bytes());
     vram_ += floats * sizeof(float);
     HIPCHECK(hipMemset(p, 0, floats * sizeof(float)));
     return static_cast<float*>(p);
@@ -133,12 +131,15 @@ void Forward::alloc_slots(int64_t max_ctx) {
     }
 }
 
-Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter, std::vector<int> vram_experts,
+// The context the card holds right now: free memory less the reserve less what is still to come (the rest of the
+// fixed buffers, the drafter's weights and rings, its feature buffers), over the bytes one position takes in the main
+// and the drafter cache. Never more than planned.
+Forward::Forward(const Inkling2LoopModel& m, CtxLimit ctx, const Gguf* drafter, std::vector<int> vram_experts,
                  int chunk, bool fp8_core)
     : m_(m),
       h_(validated_hp(m)),
       w_(m, std::move(vram_experts), fp8_core),
-      max_ctx_(max_ctx),
+      max_ctx_(ctx.planned),
       chunk_(std::max(1, chunk)),
       prof_(std::make_unique<Prof>()),
       fast_(env::integer("TONA_INKLING_FAST", 1) != 0 && fast_moe_ready(h_, w_)),
@@ -147,10 +148,13 @@ Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
         kv8_ = tona::kv8::is_quantized(kv_fmt_ = tona::inkling::kv_format_for(h_));
         qa_ = fast_ && quantize_q8_len_supported(h_.d) && env::integer("TONA_INKLING_QA", 1) != 0;
         fuse_ = fast_ ? (unsigned)env::integer("TONA_INKLING_FUSE", 185) : 0;
+        log_vram_reading("the weights");
         alloc_buffers();
-        alloc_slots(max_ctx);
+        picks_.init((int)h_.n_layer, (int)h_.n_expert);
+        max_ctx_ = fit_context(ctx, drafter);
+        alloc_slots(max_ctx_);
         if (drafter) {
-            dspark_ = std::make_unique<DSpark>(*drafter, DsparkCfg{max_ctx, (int64_t)h_.d, (int64_t)h_.n_visits(),
+            dspark_ = std::make_unique<DSpark>(*drafter, DsparkCfg{max_ctx_, (int64_t)h_.d, (int64_t)h_.n_visits(),
                                                                    (int64_t)h_.vocab_real, (int64_t)h_.vocab, chunk_});
             dspark_check_target_layers(dspark_->target_layers(), (int64_t)h_.n_visits());
             feat_buf_ = alloc((size_t)DSpark::kTargets * (size_t)chunk_ * h_.d);
@@ -169,6 +173,15 @@ Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
 
 size_t Forward::vram_bytes() const { return w_.vram + vram_ + (dspark_ ? dspark_->vram_bytes() : 0); }
 
+Forward::ArenaTotals Forward::arena_totals() const {
+    const size_t g = arena_granule_bytes();
+    ArenaTotals t;
+    t.weights = w_.arena.card_bytes(g), t.main = arena_.card_bytes(g);
+    t.allocations = w_.arena.allocations() + arena_.allocations();
+    if (dspark_) t.drafter = dspark_->arena().card_bytes(g), t.allocations += dspark_->arena().allocations();
+    return t;
+}
+
 Forward::~Forward() { release(); }
 
 void Forward::release() noexcept {
@@ -181,9 +194,7 @@ void Forward::release() noexcept {
         if (p) (void)hipHostFree(p), p = nullptr;
     };
     freeh(logits_pin_), freeh(embed_pin_), freeh(moe_off_pin_);
-    for (void* p : allocs_)
-        if (p) (void)hipFree(p);
-    allocs_.clear(), dspark_.reset();
+    arena_.release(), dspark_.reset();
 }
 
 void Forward::reset() {

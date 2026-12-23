@@ -19,12 +19,21 @@ constexpr int64_t kDefaultIdleUnloadS = 300;
 
 // everything the installer decides; written to work/tona.conf (config.h)
 struct Settings {
-    double ram_gb = 0;        // RAM the engine may use, page cache included (TONA_RAM_GB, MemoryMax)
-    double vram_gb = 0;       // VRAM the plans count on: the user's limit, else what is free on the card (TONA_VRAM_GB)
-    bool vram_limit = false;  // the user chose vram_gb: only then it is written (the engine decides otherwise)
-    bool vram_dropped = false;      // this run dropped the limit an older setup had written (not saved: says it once)
-    double prompt_cache_gb = 16;    // checkpoints on the SSD (TONA_PROMPT_CACHE_GB)
-    std::string model;              // entry of toolchain/models.toml (chosen dynamically from hardware fit)
+    double ram_gb = 0;   // RAM the engine may use, page cache included (TONA_RAM_GB, MemoryMax)
+    double vram_gb = 0;  // VRAM the plans count on: the user's limit, else what is free on the card (TONA_VRAM_GB)
+    double vram_total_gb =
+        0;               // graphics memory of the card (GB), 0 where unknown or shared with the system (Mac); not saved
+    double gpu_gbs = 0;  // GB/s the card reads its own memory at, 0 where unknown; not saved
+    bool gpu_fp8 =
+        false;  // the card has FP8 tensor cores (NVIDIA sm89 and newer): the engine may keep FP8 copies; not saved
+    double host_link_gbs =
+        0;  // GB/s per direction of the card's PCIe link at its best (core/pcie_rate.h), 0: unknown; not saved
+    bool vram_headless = false;   // NVIDIA without a screen on the card: the engine reserve is the smaller headless one
+    double vram_used_gb = 0;      // held by the programs that are open now (total less free); not saved
+    bool vram_limit = false;      // the user chose vram_gb: only then it is written (the engine decides otherwise)
+    bool vram_dropped = false;    // this run dropped the limit an older setup had written (not saved: says it once)
+    double prompt_cache_gb = 16;  // checkpoints on the SSD (TONA_PROMPT_CACHE_GB)
+    std::string model;            // entry of toolchain/models.toml (chosen dynamically from hardware fit)
     std::string drafter = "none";   // mtp, dflash or none
     std::string backend;            // backend the server starts with (--backend); empty: the one it picks itself
     std::string effort = "medium";  // default thinking effort
@@ -80,6 +89,9 @@ struct Estimate {
     // `load_context` tokens per agent. Scaled from the anchor's measured points by the KV cache, expert union, and
     // prefill depth curve; hi == 0 without an estimate.
     Range per_agent, together, prefill_at_load;
+    // The same decode rates with only the agent's own prompt in the context (a normal request); per_agent and together
+    // are at `load_context`, a full context. hi == 0 when load_context is not above that fill.
+    Range per_agent_normal, together_normal;
     int agents = 1;
     uint32_t load_context = 0;
     double width_load = 0;  // half width of per_agent and together
