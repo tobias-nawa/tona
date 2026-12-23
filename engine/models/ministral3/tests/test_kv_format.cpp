@@ -45,6 +45,27 @@ void test_head_size_without_groups_keeps_f16() {
     EXPECT(kv_format_for(real_shape()) == kv_format());
 }
 
+// A chat saved in the old format (int8 rows) names its files by the old fingerprint. The fingerprint of the configured
+// format (the one the model hashes: kv_format_for) differs between int8, f16 and k8v4, so a server of the new default
+// never finds the old file and computes the prompt again; test_disk_stale covers the loader that refuses a file of
+// another fingerprint.
+void test_old_chat_format_is_not_found() {
+    const auto h = real_shape();
+    const auto digest_with = [&](const char* kv) {
+        tona::test::ScopedEnv e("TONA_MINISTRAL_KV", kv);
+        tona::Hasher x;
+        hash_kv_format(x, h, kv_format_for(h));
+        return x.digest();
+    };
+    const auto d_int8 = digest_with("int8"), d_k8v4 = digest_with("k8v4"), d_f16 = digest_with("f16");
+    EXPECT(d_int8 != d_k8v4 && d_int8 != d_f16 && d_k8v4 != d_f16);
+    EXPECT(d_int8 == digest_with("int8"));
+    // The default of the HIP platform is the new format, so its fingerprint is not the one of the old int8 files
+    tona::Hasher on_hip;
+    hash_kv_format(on_hip, h, kv_default(KvPlatform::Hip));
+    EXPECT(on_hip.digest() == d_k8v4 && on_hip.digest() != d_int8);
+}
+
 void test_fingerprint() {
     const auto h = real_shape();
     tona::Hasher a, b, c, d;
@@ -75,5 +96,6 @@ int main() {
     test_platform_default();
     test_head_size_without_groups_keeps_f16();
     test_fingerprint();
+    test_old_chat_format_is_not_found();
     return tona::test::finish("ministral3_kv_format");
 }
