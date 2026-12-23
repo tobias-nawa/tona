@@ -453,9 +453,8 @@ void test_metal_load_against_the_measured_one() {
     EXPECT(std::abs(static_cast<double>(load) / 13.92e9 - 1.0) < 0.01);  // 13.92 GB on the Mac at 262,144
     const int64_t pool16 = tona::inkling::unified_pool_bytes(
         static_cast<int64_t>(13.4e9), static_cast<int64_t>(17.18e9), static_cast<int64_t>(3.44e9));
-    EXPECT(pool16 == static_cast<int64_t>(13.4e9) && !tona::inkling::unified_pool_refusal(load, pool16).empty());
-    EXPECT(tona::inkling::unified_pool_refusal(load, 20ll << 30).empty());
-    EXPECT(tona::inkling::unified_pool_refusal(load, pool16).contains("GB of memory to start"));
+    EXPECT(pool16 == static_cast<int64_t>(13.4e9) && tona::inkling::unified_pool_short(load, pool16));
+    EXPECT(!tona::inkling::unified_pool_short(load, 20ll << 30));
 }
 
 int main() {

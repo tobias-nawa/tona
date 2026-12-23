@@ -13,8 +13,8 @@ inline constexpr int kHipPromptChunk = 1024;
 // CUDA: default tokens of one forward pass, the pass the plan starts from (ik_forward.h kIkMaxPass). The engine takes
 // 1024 or 2048 where the context it wants still fits (ik_choose_pass); the setup plans the default.
 inline constexpr int kCudaDefaultPass = 512;
-// CUDA: scratch vectors, quantized inputs and CUDA graphs
-inline constexpr int64_t kCudaWorkspaceBytes = 256ll << 20;
+// Target layers whose features the DSpark drafter reads (the taps of IkDrafter::target_layers)
+inline constexpr int kDsparkTargets = 4;
 // CUDA: DSpark Q8_0 weights (about 504 MiB) plus scratch, without the draft KV
 inline constexpr int64_t kCudaDrafterVramBytes = 640ll << 20;
 // Host RAM left to the system when experts are mapped from the file

@@ -39,6 +39,10 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
 // the card does not limit it
 int kv_expected_ctx(const std::string& backend, const Settings& s);
 
+// The context the setup shows for an automatic setting: the engine's value rounded down to kContextDisplayStep (shown
+// with "about"). A number the user chose is shown unchanged.
+int kv_shown_ctx(const Settings& s, int engine_ctx);
+
 // Smallest context per agent that a further agent may get: a coding agent's instructions and tools take a large part
 // of less
 inline constexpr int kAgentContextMin = static_cast<int>(kAgentContextMinTokens);

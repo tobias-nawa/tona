@@ -340,12 +340,13 @@ target_link_libraries(test_gpu_ministral3_layers PRIVATE tona_gpu tona_cpu tona_
 add_test(NAME gpu_ministral3_layers COMMAND test_gpu_ministral3_layers)
 set_tests_properties(gpu_ministral3_layers PROPERTIES LABELS gpu)
 
+# Always built, so a compile break shows on every machine with ROCm; only the runs need the model file
+tona_hip_exe(test_gpu_inkling_forward tests/test_gpu_inkling_forward.cpp)
+# forward.h reaches device_arena.h, which includes the HIP runtime header
+set_source_files_properties(tests/test_gpu_inkling_forward.cpp PROPERTIES LANGUAGE HIP)
+target_include_directories(test_gpu_inkling_forward PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_gpu_inkling_forward PRIVATE tona_gpu tona_cpu tona_model)
 if(EXISTS ${TONA_INKLING_MODEL})
-    tona_hip_exe(test_gpu_inkling_forward tests/test_gpu_inkling_forward.cpp)
-    # forward.h reaches device_arena.h, which includes the HIP runtime header
-    set_source_files_properties(tests/test_gpu_inkling_forward.cpp PROPERTIES LANGUAGE HIP)
-    target_include_directories(test_gpu_inkling_forward PRIVATE ${PROJECT_SOURCE_DIR})
-    target_link_libraries(test_gpu_inkling_forward PRIVATE tona_gpu tona_cpu tona_model)
     add_test(NAME gpu_inkling_forward COMMAND test_gpu_inkling_forward ${TONA_INKLING_MODEL})
     add_test(NAME gpu_inkling_forward_chunk COMMAND test_gpu_inkling_forward ${TONA_INKLING_MODEL} 33 16)
     add_test(NAME gpu_inkling_forward_verify COMMAND test_gpu_inkling_forward ${TONA_INKLING_MODEL} 60 0 5)

@@ -16,6 +16,7 @@
 #include "backends/cuda/models/nemotron_h/nh_prefill.h"
 #include "backends/cuda/models/nemotron_h/nh_runner.h"
 #include "backends/cuda/models/nemotron_h/nh_weights.h"
+#include "backends/cuda/refusal.h"
 #include "backends/cuda/vram_tick.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -88,9 +89,8 @@ public:
         max_ctx_ = op.base.max_ctx;
         log_kv_split(op.base, lim.max_ctx, sl.kv_row_bytes, kv_int8);
         if (!op.base.dense_fits) {
-            throw std::runtime_error("CUDA nemotron_h_moe: dense weights + KV require " +
-                                     std::to_string(op.base.fixed_vram_bytes / (1024 * 1024)) + " MiB VRAM, only " +
-                                     std::to_string(op.base.usable_vram_bytes / (1024 * 1024)) + " MiB usable");
+            throw std::runtime_error(cuda_refusal_text("Nemotron H", op.base.fixed_vram_bytes,
+                                                       op.base.usable_vram_bytes, lim.reserve_vram, dev_));
         }
         w_ = std::make_unique<NhWeights>(m, op);
         run_ = std::make_unique<NhRunner>(dev_, *w_, m, max_ctx_, seqs, NhKvOptions{op.base.kv_hot, kv_int8});

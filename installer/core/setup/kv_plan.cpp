@@ -17,6 +17,7 @@
 #include "core/memory/vram_reserve.h"
 #include "core/model_memory.h"
 #include "core/setup/inkling_geometry.h"
+#include "models/context_floors.h"
 #include "models/inkling/vram_constants.h"
 #include "models/inkling/vram_plan.h"
 
@@ -102,6 +103,29 @@ int64_t drafter_row_bytes(const InklingFiles& f, bool unified) {
 
 }  // namespace
 
+namespace {
+
+// The CUDA planner's budget for Inkling, fed as the backend feeds it (backends/cuda/models/inkling2/ik_backend.cu
+// ik_make_budget): the state twice and the work buffers of the pass, the drafter's weights, the file's expert bytes
+tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t reserve, int64_t wanted, int64_t kv_row,
+                                     int cuda_pass) {
+    const InklingFiles& f = kInklingFiles;
+    const bool drafter = !(s.drafter == "none" || s.drafter.empty());
+    tona::cuda::IkVramBudget b;
+    b.free_vram = card, b.reserve = reserve, b.dense_weights = f.dense_bytes;
+    b.expert_weights = std::accumulate(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end(), int64_t{0});
+    b.state_and_work = 2 * inkling::cuda_state_bytes(f.shape, cuda_pass) +
+                       inkling::cuda_work_bytes(f.shape, cuda_pass, drafter ? static_cast<int>(f.drafter_targets) : 0);
+    b.drafter_vram = drafter ? inkling::kCudaDrafterVramBytes : 0;
+    b.kv_per_pos = kv_row, b.wanted_ctx = wanted, b.native_ctx = f.native_ctx, b.n_expert = f.n_expert;
+    b.n_layer = f.n_layer, b.loop_start = f.loop_start, b.loop_end = f.loop_end, b.loop_count = f.loop_count;
+    b.layer_expert_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
+    b.free_host_ram = free_host_bytes(s);
+    return b;
+}
+
+}  // namespace
+
 // The context the engine's own planner gives for a request of `wanted` positions; 0 where the engine does not start.
 // Inkling: models/inkling/vram_plan.h on HIP and backends/cuda/models/inkling2/ik_vram_plan.h on CUDA, fed as the
 // backends feed them: the card as the cap, the engine's reserve floor, dense and expert bytes of the file, the buffers
@@ -127,18 +151,10 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
     const int64_t experts = std::accumulate(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end(), int64_t{0});
     const std::vector<int64_t> per_layer(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
     try {
-        if (backend == "cuda") {
-            tona::cuda::IkVramBudget b;
-            b.free_vram = card, b.reserve = reserve, b.dense_weights = f.dense_bytes, b.expert_weights = experts;
-            b.state_and_work = 2 * inkling::cuda_state_bytes(f.shape, cuda_pass) + inkling::kCudaWorkspaceBytes;
-            b.drafter_vram = drafter ? inkling::kCudaDrafterVramBytes : 0,
-            b.kv_per_pos = row_bytes > 0 ? row_bytes : row.pos_bytes;
-            b.wanted_ctx = wanted, b.native_ctx = f.native_ctx, b.n_expert = f.n_expert, b.n_layer = f.n_layer;
-            b.loop_start = f.loop_start, b.loop_end = f.loop_end, b.loop_count = f.loop_count;
-            b.layer_expert_bytes = per_layer;
-            b.free_host_ram = free_host_bytes(s);
-            return tona::cuda::plan_ik_vram(b).max_ctx;
-        }
+        if (backend == "cuda")
+            return tona::cuda::plan_ik_vram(
+                       cuda_budget(s, card, reserve, wanted, row_bytes > 0 ? row_bytes : row.pos_bytes, cuda_pass))
+                .max_ctx;
         tona::inkling::VramBudget b;
         b.free_vram = card, b.reserve = reserve, b.non_expert_weights = f.dense_bytes, b.expert_weights = experts;
         if (unified) b.non_expert_weights += inkling::metal_embedding_bytes(f.shape);  // mapped with the weights
@@ -203,6 +219,12 @@ int plan_kv_context(const std::string& backend, const Settings& s) {
     // The engine lowers a request that does not fit (backends/cuda/ctx_fit.h): ask for what the card holds
     const int fit = static_cast<int>(std::min<double>(kTopContext, vram_ctx_max(backend, s, agents)));
     return std::max(kContextBottom, fit / kContextGrain * kContextGrain);
+}
+
+int kv_shown_ctx(const Settings& s, int engine_ctx) {
+    if (!s.ctx_auto || engine_ctx <= 0) return engine_ctx;
+    const int step = static_cast<int>(kContextDisplayStep);
+    return std::max(step, engine_ctx / step * step);
 }
 
 int kv_expected_ctx(const std::string& backend, const Settings& s) {

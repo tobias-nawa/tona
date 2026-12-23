@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "core/memory/memory_refusal.h"
 #include "models/inkling/vram_plan.h"
 
 namespace tona::cuda {
@@ -16,6 +17,8 @@ namespace tona::cuda {
 struct IkVramBudget {
     int64_t free_vram = 0;
     int64_t reserve = 0;
+    int64_t total_vram = 0;       // the whole card, 0 when unknown
+    int64_t held_by_others = -1;  // bytes other programs hold, -1 when unknown
     int64_t dense_weights = 0;
     int64_t expert_weights = 0;
     int64_t state_and_work = 0;
@@ -59,15 +62,19 @@ inline IkVramPlan plan_ik_vram(const IkVramBudget& b) {
     constexpr int64_t kMinCtx = 2048;
     const int64_t base = b.dense_weights + b.state_and_work + b.drafter_vram;
     const int64_t room = b.free_vram - b.reserve - base;
-    if (room <= 0)
-        throw std::runtime_error("CUDA inkling2_loop: dense weights and state need " + std::to_string(base >> 20) +
-                                 " MiB of VRAM, the reserve for the other programs is " +
-                                 std::to_string(b.reserve >> 20) + " MiB, " + std::to_string(b.free_vram >> 20) +
-                                 " MiB are free");
+    const auto refuse = [&](int64_t needed) {
+        backend::MemoryRefusal r;
+        r.model = "Inkling";
+        r.needed_bytes = needed;
+        r.reserve_bytes = b.reserve;
+        r.free_bytes = b.free_vram;
+        r.total_bytes = b.total_vram;
+        r.held_by_others = b.held_by_others;
+        throw std::runtime_error(backend::memory_refusal_text(r));
+    };
+    if (room <= 0) refuse(base + kMinCtx * std::max<int64_t>(0, b.kv_per_pos));
     const int64_t native = b.native_ctx > 0 ? b.native_ctx : kMinCtx;
-    if (b.kv_per_pos > 0 && room < kMinCtx * b.kv_per_pos)
-        throw std::runtime_error("CUDA inkling2_loop: after dense weights the VRAM cannot hold " +
-                                 std::to_string(kMinCtx) + " tokens of KV cache");
+    if (b.kv_per_pos > 0 && room < kMinCtx * b.kv_per_pos) refuse(base + kMinCtx * b.kv_per_pos);
     tona::inkling::VramBudget s;
     s.free_vram = b.free_vram, s.reserve = b.reserve, s.non_expert_weights = b.dense_weights;
     s.expert_weights = b.expert_weights, s.fixed_buffers = b.state_and_work, s.drafter_bytes = b.drafter_vram;
