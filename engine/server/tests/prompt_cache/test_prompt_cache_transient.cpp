@@ -271,6 +271,12 @@ void test_displaced_reaches_ssd(const fs::path& base, const Env& e) {
     const Displaced off = displace(base / "displaced-nostore", e, true, true);
     EXPECT(off.files == 0 && off.reused == 0);
     EXPECT(count_of(off.log, "not saved") >= 1);
+    {
+        // No RAM stash by setting: the SSD still takes the conversation
+        const EnvGuard one_slot("TONA_PROMPT_SLOTS", "1");
+        const Displaced d = displace(base / "displaced-no-stash", e, true, false);
+        EXPECT(d.files == 1 && d.reused == 3000);
+    }
     // A stop during the write in pieces ends it: no file, no half file (displace checks the .tmp files)
     const Displaced stopped = displace(base / "displaced-halt", e, true, false, true);
     EXPECT(stopped.files == 0 && count_of(stopped.log, "did not start or end in time") >= 1);
