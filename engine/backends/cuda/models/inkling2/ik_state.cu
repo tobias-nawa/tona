@@ -3,7 +3,11 @@
 // State of an IkForward sequence outside a pass: save point, host export and import, rollback of the convolution
 // histories, warm-up. The state is the convolution histories of every visit slot and the rings of the local layers;
 // the global caches hold one row per position and are only ever appended, so going back is a position.
+#include <algorithm>
 #include <cstring>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "backends/cuda/models/inkling2/ik_impl.h"
 #include "backends/cuda/models/inkling2/ik_shape_check.h"
@@ -110,6 +114,23 @@ IkForward::~IkForward() = default;
 int64_t IkForward::max_ctx() const { return p_->max_ctx; }
 
 int64_t IkForward::kv_rows() const { return p_->kv_rows; }
+
+std::string IkForward::work_report() const {
+    std::vector<std::pair<std::string, size_t>> v;
+    for (const auto& kv : p_->scratch_) v.emplace_back(kv.first, kv.second.bytes());
+    v.emplace_back("gpairs", p_->gpairs.bytes());
+    v.emplace_back("gtasks", p_->gtasks.bytes());
+    v.emplace_back("feat_buf", p_->feat_buf.bytes());
+    const std::pair<const char*, const IkQuantX*> qs[] = {
+        {"qx_in", &p_->qx_in},   {"qx_o", &p_->qx_o},       {"qx_y", &p_->qx_y},
+        {"qx_act", &p_->qx_act}, {"qx_head", &p_->qx_head}, {"qx_head_wide", &p_->qx_head_wide}};
+    for (const auto& [name, q] : qs) v.emplace_back(std::string(name), q->xq.bytes() + q->meta.bytes() + q->xh.bytes());
+    std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+    std::string s = "pass " + std::to_string(p_->max_pass) + ":";
+    for (const auto& [name, bytes] : v)
+        if (bytes >= (1u << 20)) s += " " + name + "=" + std::to_string(bytes >> 10) + "KiB";
+    return s;
+}
 
 size_t IkForward::work_bytes() const {
     size_t n = p_->gpairs.bytes() + p_->gtasks.bytes() + p_->gcount.bytes() + p_->feat_buf.bytes();

@@ -217,12 +217,11 @@ public:
     // cache addresses, so they are captured again once the rows have their size.
     void fit_kv(int64_t planned) {
         size_t free_b = 0, total_b = 0;
-        cuda_check(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
+        cuda_check(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");  // everything but the KV rows is in
         const int64_t row = (int64_t)ik_kv_row_bytes(h_) + (dr_ ? (int64_t)ik_drafter_kv_row_bytes(h_) : 0);
         const int64_t held = (int64_t)(fw_->kv_bytes_held() + (dr_ ? dr_->kv_bytes_held() : 0));
         const int64_t reserve = (int64_t)cuda_startup_reserve_bytes(free_b + (size_t)held, dev_.total_vram,
                                                                     dev_.has_watchdog, dev_.integrated);
-        // the small caches go back to the pool when the real ones are allocated
         const int64_t avail = (int64_t)free_b + held;
         const backend::KvFit fit = backend::kv_rows_that_fit(planned, avail, reserve, row);
         if (fit.rows < 1) throw std::runtime_error("CUDA inkling2_loop: no room for a KV cache above the reserve");
@@ -231,8 +230,9 @@ public:
         max_ctx_ = fw_->max_ctx();
         fw_->warm_graphs();
         fw_->reset();
-        std::fprintf(stderr, "cuda inkling2: work buffers %zu MiB (plan %lld MiB)\n", fw_->work_bytes() >> 20,
-                     (long long)(kWorkspace >> 20));
+        std::fprintf(stderr, "cuda inkling2: work buffers %zu MiB (plan %lld MiB)%s%s\n", fw_->work_bytes() >> 20,
+                     (long long)(kWorkspace >> 20), env::flag("TONA_CUDA_ALLOC_CHECK") ? "; " : "",
+                     env::flag("TONA_CUDA_ALLOC_CHECK") ? fw_->work_report().c_str() : "");
         cuda_check(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
         measured_vram_ = dev_.free_vram > free_b ? dev_.free_vram - free_b : 0;  // free before the load less after
         std::fprintf(
