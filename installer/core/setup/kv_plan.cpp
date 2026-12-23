@@ -150,13 +150,15 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
     inkling::RingShape ring;
     ring.n_layer = f.n_layer, ring.loop_start = f.loop_start, ring.loop_end = f.loop_end,
     ring.loop_count = f.loop_count;
-    ring.n_expert = f.n_expert;
+    ring.n_expert = f.n_expert, ring.pass_compute_seconds = inkling::cuda_pass_compute_seconds(cuda_pass);
     ring.layer_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
     ring.tensor_bytes.assign(f.layer_largest_tensor_bytes.begin(), f.layer_largest_tensor_bytes.end());
     const double copy = link * inkling::kCudaCopyLinkShare;
-    b.ring_bytes = [ring, copy](const std::vector<int>& slots) { return inkling::ring_need(ring, slots, copy).bytes; };
-    b.ring_copy_seconds = [ring, copy](const std::vector<int>& slots) {
-        return inkling::ring_need(ring, slots, copy).copy_seconds;
+    b.ring_bytes = [ring, copy](const std::vector<int>& slots, double shared) {
+        return inkling::ring_need(ring, slots, copy, shared).bytes;
+    };
+    b.ring_copy_seconds = [ring, copy](const std::vector<int>& slots, double shared) {
+        return inkling::ring_need(ring, slots, copy, shared).copy_seconds;
     };
     b.decode_loss = inkling::make_decode_loss(shape, device_bytes_per_s,
                                               link * inkling::kCudaMappedReadLinkShare * inkling::kDecodeBandwidthShare,
@@ -209,8 +211,8 @@ static int64_t cuda_engine_ctx(const Settings& s, int64_t card, int64_t reserve,
         const auto priced = cuda_budget(s, card, reserve, wanted, kv_row, inkling::kCudaDefaultPass);
         inkling::PassRates rates;
         if (!wide.empty() && !narrow.empty())
-            rates.ring_copy_narrow = priced.ring_copy_seconds(narrow),
-            rates.ring_copy_wide = priced.ring_copy_seconds(wide);
+            rates.ring_copy_narrow = priced.ring_copy_seconds(narrow, 0.0),
+            rates.ring_copy_wide = priced.ring_copy_seconds(wide, 0.0);
         if (!wide.empty() &&
             (narrow.empty() ||
              inkling::pass_tradeoff(priced.decode_loss(narrow), priced.decode_loss(wide), rates).wide_pays))

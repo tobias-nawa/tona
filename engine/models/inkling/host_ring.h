@@ -24,16 +24,6 @@ inline constexpr double kRingUnitSeconds = 1.2e-4;
 // time of 0.28 s. One card; a second hold size is to confirm it.
 inline constexpr double kRingExposedShare = 0.6;
 
-// Parts per layer: every part costs `unit_seconds` on top of the copy, so the parts may grow in number until that
-// overhead is the share of the pass that the planner accepts for more context (kContextLossShare). The pass takes as
-// long as its copies (`copy_seconds` = missing bytes of a pass / link rate); `visits` = layer visits with missing
-// experts in a pass, two tensors (gate, down) per visit.
-inline int ring_parts(double copy_seconds, size_t visits, double unit_seconds = kRingUnitSeconds) {
-    if (visits == 0 || unit_seconds <= 0.0) return 1;
-    const double share = kContextLossShare * copy_seconds / (2.0 * (double)visits * unit_seconds);
-    return 1 + (int)std::floor(std::max(0.0, share));
-}
-
 // Experts of one part (a slot holds one part) for the layer with the most missing experts
 inline size_t ring_part_experts(int most_missing, int parts) {
     return most_missing > 0 ? (size_t)((most_missing + std::max(1, parts) - 1) / std::max(1, parts)) : 0;
@@ -43,6 +33,38 @@ inline size_t ring_part_experts(int most_missing, int parts) {
 // is missing.
 inline double ring_bytes(int most_missing, int parts, double expert_bytes) {
     return 2.0 * (double)ring_part_experts(most_missing, parts) * expert_bytes;
+}
+
+// Parts per layer by the exchange the plan makes everywhere else (speed against context 1:1, as for the FP8 copies):
+// one more part costs 2 x `visits` x `unit_seconds` of the pass (every visit with missing experts copies its gate and
+// down tensor in one more part) and frees ring bytes for the cache. The number of parts is the one that maximizes the
+// cache bytes per second of a pass, so the next part is taken exactly while its relative gain in cache exceeds its
+// relative cost in time. `shared_bytes` = cache plus ring of the plan, `pass_compute_seconds` = the pass at the
+// all-resident rate, `copy_seconds` = missing bytes of a pass / link rate, `visits` = layer visits with missing
+// experts in a pass. Without a cache to trade (`shared_bytes` 0: the context is at its request) one part.
+struct RingTrade {
+    double copy_seconds = 0, expert_bytes = 0, shared_bytes = 0, pass_compute_seconds = 0;
+    size_t visits = 0;
+    int most_missing = 0;
+};
+
+inline int ring_parts(const RingTrade& t, double unit_seconds = kRingUnitSeconds) {
+    const int most_missing = t.most_missing;
+    const size_t visits = t.visits;
+    if (visits == 0 || unit_seconds <= 0.0 || most_missing <= 0 || t.shared_bytes <= 0.0) return 1;
+    const double base = t.pass_compute_seconds + kRingExposedShare * t.copy_seconds;
+    int best = 1;
+    double best_rate = 0.0;
+    size_t last_part = 0;
+    for (int k = 1; k <= most_missing; ++k) {
+        const size_t part = ring_part_experts(most_missing, k);
+        if (part == last_part) continue;  // the same slots with more launches: never better
+        last_part = part;
+        const double cache = t.shared_bytes - ring_bytes(most_missing, k, t.expert_bytes);
+        const double rate = cache / (base + 2.0 * (double)visits * (double)k * unit_seconds);
+        if (rate > best_rate) best_rate = rate, best = k;
+    }
+    return best;
 }
 
 // Parts the engine uses when the plan reserved memory for `planned`. Bytes fall as parts grow (ring_bytes), so the ring

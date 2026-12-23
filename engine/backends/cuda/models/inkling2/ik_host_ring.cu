@@ -94,20 +94,17 @@ void IkForward::Impl::ring_plan() {
     }
     ring.planned = true;
     if (most_missing == 0) return;
-    size_t missing_bytes = 0, visits = 0;
-    for (const Inkling2Visit& v : sched)
-        missing_bytes += host_expert_bytes(v.layer), visits += host_expert_bytes(v.layer) > 0;
+    size_t visits = 0;
+    for (const Inkling2Visit& v : sched) visits += host_expert_bytes(v.layer) > 0;
     const double link = ring_link_rate(), direct = ring_direct_rate();
     double mean_missing = 0.0;
     for (const Inkling2Visit& v : sched)
         mean_missing += host_expert_bytes(v.layer) > 0 ? E - vram_experts_for(v.layer) : 0;
     ring.min_tokens = tona::inkling::ring_min_tokens(mean_missing / (double)std::max<size_t>(1, visits), E,
                                                      (int)h.n_used, direct, link);
-    // the plan reserved the bytes of its own number of parts: the ring is never coarser than that
-    const int measured =
-        link > 0 ? tona::inkling::ring_parts(tona::inkling::ring_copy_seconds((double)missing_bytes, link), visits) : 1;
-    const int parts =
-        (int)env::integer("TONA_IK_RING_PARTS", tona::inkling::ring_parts_used(measured, ring_parts_planned));
+    // The plan chose the parts at the link the engine measured at its start (ik_set_ring), from the bytes the cache and
+    // the ring share (ring_parts); the ring is never coarser than the one whose bytes it reserved.
+    const int parts = (int)env::integer("TONA_IK_RING_PARTS", tona::inkling::ring_parts_used(1, ring_parts_planned));
     ring.part_experts = tona::inkling::ring_part_experts(most_missing, parts);
     ring.first_unit.assign(sched.size(), -1);
     size_t tensors = 0, with_host = 0, covered = 0;

@@ -39,20 +39,24 @@ inline std::function<double(const std::vector<int>&)> ik_decode_loss(const Inkli
 
 // The device ring of the host experts as the plan counts it (host_ring_plan.h): bytes and copy time from the experts
 // each layer has in VRAM, the link measured at the start
-inline void ik_set_ring(const Inkling2LoopModel& m, IkVramBudget& b) {
+inline void ik_set_ring(const Inkling2LoopModel& m, IkVramBudget& b, int pass) {
     inkling::RingShape s;
     s.n_layer = b.n_layer, s.loop_start = b.loop_start, s.loop_end = b.loop_end, s.loop_count = b.loop_count;
-    s.n_expert = b.n_expert;
+    s.n_expert = b.n_expert, s.pass_compute_seconds = inkling::cuda_pass_compute_seconds(pass);
     for (const Inkling2Layer& L : m.layers()) {
         const int64_t g = L.moe.gate_exps ? (int64_t)L.moe.gate_exps->bytes : 0;
         const int64_t d = L.moe.down_exps ? (int64_t)L.moe.down_exps->bytes : 0;
         s.layer_bytes.push_back(g + d), s.tensor_bytes.push_back(std::max(g, d));
     }
     const double link = host_copy_bytes_per_s();
-    b.ring_bytes = [s, link](const std::vector<int>& slots) { return inkling::ring_need(s, slots, link).bytes; };
-    b.ring_parts = [s, link](const std::vector<int>& slots) { return inkling::ring_need(s, slots, link).parts; };
-    b.ring_copy_seconds = [s, link](const std::vector<int>& slots) {
-        return inkling::ring_need(s, slots, link).copy_seconds;
+    b.ring_bytes = [s, link](const std::vector<int>& slots, double shared) {
+        return inkling::ring_need(s, slots, link, shared).bytes;
+    };
+    b.ring_parts = [s, link](const std::vector<int>& slots, double shared) {
+        return inkling::ring_need(s, slots, link, shared).parts;
+    };
+    b.ring_copy_seconds = [s, link](const std::vector<int>& slots, double shared) {
+        return inkling::ring_need(s, slots, link, shared).copy_seconds;
     };
 }
 

@@ -78,7 +78,7 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
         b.dense_fp8_bytes = inkling::cuda_fp8_bytes(ik_buffer_shape(h), pass),
         b.fp8_prefill_gain = inkling::kCudaFp8PrefillGain;
     b.decode_loss = ik_decode_loss(h, b, dev);
-    if (env::integer("TONA_IK_HOST_RING", 1) != 0) ik_set_ring(m, b);  // no ring, no bytes for it
+    if (env::integer("TONA_IK_HOST_RING", 1) != 0) ik_set_ring(m, b, pass);  // no ring, no bytes for it
     b.can_map_host = dev.can_map_host;
     if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
     b.free_host_ram = inkling::free_host_bytes_after_headroom(host_ram);
@@ -134,7 +134,8 @@ int ik_choose_pass(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wa
     if (narrow.empty()) return kIkDefaultPass;
     const IkVramBudget priced = ik_make_budget(m, dev, wanted, kIkDefaultPass, has_drafter);
     tona::inkling::PassRates rates;
-    rates.ring_copy_narrow = priced.ring_copy_seconds(narrow), rates.ring_copy_wide = priced.ring_copy_seconds(wide);
+    rates.ring_copy_narrow = priced.ring_copy_seconds(narrow, 0.0),
+    rates.ring_copy_wide = priced.ring_copy_seconds(wide, 0.0);
     return tona::inkling::pass_tradeoff(priced.decode_loss(narrow), priced.decode_loss(wide), rates).wide_pays
                ? kIkDefaultPass
                : kIkMaxPass;

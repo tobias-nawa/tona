@@ -53,6 +53,11 @@ inline double prefill_seconds(const PassRates& r, double rate, int width, double
     return r.prompt_tokens / rate + passes * (ring_pass_seconds(0.0, rate, copy_seconds));
 }
 
+// One prefill pass of `width` tokens at the all-resident rate of its width (the wide rate from the wide pass up)
+inline double cuda_pass_compute_seconds(int width) {
+    return width / (width >= kCudaFullCardPass ? kCudaPrefillRateWide : kCudaPrefillRateNarrow);
+}
+
 struct PassTradeoff {
     double prefill_seconds_saved = 0.0;  // of the typical request, wide against narrow
     double decode_seconds_lost = 0.0;    // experts missing with the wide pass that the narrow pass keeps
