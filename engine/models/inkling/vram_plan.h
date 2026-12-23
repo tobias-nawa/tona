@@ -181,16 +181,14 @@ inline int64_t expert_total_bytes(const VramBudget& b) {
 
 namespace detail {
 
-// "auto" with the exact loss: the largest context whose placement (the plan's own allocation, core layers first) loses
-// at most loss_share of the decode speed that all experts resident have, and at least the base context (every expert
-// resident, or the smallest offered context). The loss is monotone in the context, so a bisection finds it; the table
-// of the picks enters once, in the loss of each layer's missing experts.
-inline int64_t plan_exact_context(const VramBudget& b) {
+// "auto" at one amount of free memory: the largest context whose placement (the plan's own allocation, core layers
+// first) keeps (1 - loss) at least (1 - loss_share) times its value at the base context. The base is every expert
+// resident, or the smallest offered context when they do not fit; so loss_share is what the extra context costs, on top
+// of whatever a small card loses anyway. The loss is monotone in the context, so a bisection finds it; the table of the
+// picks enters once, in the loss of each layer's missing experts.
+inline int64_t exact_context_at(const VramBudget& b, int64_t avail, const std::vector<int64_t>& per_exp) {
     const int64_t row = b.bytes_per_pos;
     const int L = std::max(1, b.n_layer);
-    const std::vector<int64_t> per_exp = resolve_per_expert_bytes(b, L);
-    const int64_t avail =
-        b.free_vram - b.reserve - b.runtime_bytes - b.non_expert_weights - b.fixed_buffers - b.drafter_bytes;
     const int64_t floor_ctx =
         std::max<int64_t>(std::min<int64_t>(b.wanted_ctx, 256), std::min(b.wanted_ctx, b.min_ctx_offered));
     const int64_t base_ctx = std::max(floor_ctx, (avail - expert_total_bytes(b)) / row);
@@ -200,10 +198,8 @@ inline int64_t plan_exact_context(const VramBudget& b) {
         return b.decode_loss(allocate_core_first_bytes(L, b.n_expert, b.loop_start, b.loop_end, per_exp,
                                                        std::max<int64_t>(0, avail - ctx * row)));
     };
-    // the speed may fall by loss_share against all experts resident; a card that loses more than that at the base
-    // context keeps the base context (so the context never falls when memory grows)
-    if (loss_at(base_ctx) > b.loss_share) return base_ctx;
-    const double limit = b.loss_share;
+    const double base_loss = loss_at(base_ctx);
+    const double limit = base_loss + b.loss_share * (1.0 - base_loss);
     if (loss_at(cap) <= limit) return cap;
     int64_t lo = base_ctx, hi = cap;  // lo meets the limit, hi does not
     while (hi - lo > 1) {
@@ -211,6 +207,22 @@ inline int64_t plan_exact_context(const VramBudget& b) {
         (loss_at(mid) <= limit ? lo : hi) = mid;
     }
     return lo;
+}
+
+// "auto": the rule above at the card's free memory, and never less than it gives a smaller card, whose plan this card
+// can always hold (its context and its experts fit in more memory). The smaller cards are tried in steps of one expert
+// slot of a layer, the unit by which the placement changes.
+inline int64_t plan_exact_context(const VramBudget& b) {
+    const int64_t row = b.bytes_per_pos;
+    const int L = std::max(1, b.n_layer);
+    const std::vector<int64_t> per_exp = resolve_per_expert_bytes(b, L);
+    const int64_t avail =
+        b.free_vram - b.reserve - b.runtime_bytes - b.non_expert_weights - b.fixed_buffers - b.drafter_bytes;
+    int64_t best = exact_context_at(b, avail, per_exp);
+    const int64_t step = std::max<int64_t>(1, expert_total_bytes(b) / (int64_t)L / std::max(1, b.n_expert));
+    for (int64_t a = avail / step * step; a > best * row && a > 0; a -= step)
+        best = std::max(best, exact_context_at(b, a, per_exp));
+    return best;
 }
 
 }  // namespace detail

@@ -115,7 +115,7 @@ void test_lasting_choices_ignore_what_is_free() {
 }
 
 // The exact rule of "auto" (vram_plan.h plan_exact_context): the loss recomputed from the final allocation stays within
-// the limit (2.9 % against all experts resident, or the loss at the base context), for cards of 8, 12 and 16 GB, with a
+// the limit (2.9 % of decode speed beyond the placement at the base context), for cards of 8, 12 and 16 GB, with a
 // table where a double count of the cold share would show (the coldest expert takes no picks at all) and without one.
 void test_auto_context_keeps_the_loss_within_the_limit() {
     const in::InklingFiles& f = in::kInklingFiles;
@@ -142,7 +142,14 @@ void test_auto_context_keeps_the_loss_within_the_limit() {
             tona::inkling::VramBudget at_base = b;
             at_base.auto_ctx = false, at_base.wanted_ctx = base;
             const double base_loss = b.decode_loss(tona::inkling::plan_vram(at_base).vram_experts);
-            EXPECT(b.decode_loss(p.vram_experts) <= std::max(base_loss, tona::inkling::kContextLossShare) + 1e-9);
+            // the rule at this card's memory is the floor of the plan; where the plan equals it, the loss is within the
+            // limit
+            const int64_t at_card = tona::inkling::detail::exact_context_at(
+                b, avail, tona::inkling::detail::resolve_per_expert_bytes(b, f.n_layer));
+            EXPECT(p.max_ctx >= at_card);
+            if (p.max_ctx == at_card)
+                EXPECT(1.0 - b.decode_loss(p.vram_experts) >=
+                       (1.0 - base_loss) * (1.0 - tona::inkling::kContextLossShare) - 1e-9);
             EXPECT(p.max_ctx >= base);
         }
     }
