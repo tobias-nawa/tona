@@ -13,6 +13,7 @@
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/models/inkling2/ik_draft.h"
+#include "backends/cuda/models/inkling2/ik_expert_order.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"
 #include "backends/cuda/models/inkling2/ik_geometry.h"
 #include "backends/cuda/models/inkling2/ik_mem_stages.h"
@@ -63,6 +64,7 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
         if (L.moe.down_exps) lb += (int64_t)L.moe.down_exps->bytes;
         b.layer_expert_bytes.push_back(lb);
     }
+    b.cold_share = ik_expert_order(m).cold_share;
     b.can_map_host = dev.can_map_host;
     if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
     b.free_host_ram = inkling::free_host_bytes_after_headroom(host_ram);

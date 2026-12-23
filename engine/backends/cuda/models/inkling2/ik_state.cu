@@ -288,22 +288,42 @@ const uint8_t* const* IkForward::Impl::exp_ptrs(uint32_t layer, const TensorInfo
     const size_t ebytes = t.bytes / (size_t)E;
     const size_t vb = (size_t)vram_n * ebytes;
     const size_t hb = t.bytes - vb;
+    // The experts that stay in VRAM are the most picked ones of this layer; their slot is their rank
+    if (expert_order.hot_first.empty()) expert_order = ik_expert_order(m);
+    std::vector<int> slot((size_t)E, -1);
+    if (layer < expert_order.hot_first.size())
+        for (int i = 0; i < vram_n; ++i) slot[(size_t)expert_order.hot_first[layer][(size_t)i]] = i;
+    else
+        for (int e = 0; e < vram_n; ++e) slot[(size_t)e] = e;
     IkOffloadExp ox;
+    const auto* src = static_cast<const uint8_t*>(t.data);
     if (vb > 0) {
         ox.vram.alloc(vb);
-        cuda_check(cudaMemcpy(ox.vram.raw(), t.data, vb, cudaMemcpyHostToDevice), "upload vram experts");
+        // One copy per expert, pageable source: the load runs once, and the host block below is the only pinned one
+        for (int e = 0; e < E; ++e)
+            if (slot[(size_t)e] >= 0)
+                cuda_check(cudaMemcpy(ox.vram.as<uint8_t>() + (size_t)slot[(size_t)e] * ebytes,
+                                      src + (size_t)e * ebytes, ebytes, cudaMemcpyHostToDevice),
+                           "upload vram experts");
     }
     if (hb > 0) {
         ox.host.alloc_mapped(hb);
-        std::memcpy(ox.host.as<void>(), static_cast<const uint8_t*>(t.data) + vb, hb);
         host_exp_bytes += hb;
     }
-    m.gguf().drop(t);
     std::vector<const uint8_t*> htab((size_t)E);
     const uint8_t* vbase = ox.vram.as<uint8_t>();
     const uint8_t* hbase = ox.host.dev_as<uint8_t>();
-    for (int e = 0; e < vram_n; ++e) htab[(size_t)e] = vbase + (size_t)e * ebytes;
-    for (int e = vram_n; e < E; ++e) htab[(size_t)e] = hbase + (size_t)(e - vram_n) * ebytes;
+    int host_slot = 0;
+    for (int e = 0; e < E; ++e) {
+        if (slot[(size_t)e] >= 0) {
+            htab[(size_t)e] = vbase + (size_t)slot[(size_t)e] * ebytes;
+            continue;
+        }
+        std::memcpy(ox.host.as<uint8_t>() + (size_t)host_slot * ebytes, src + (size_t)e * ebytes, ebytes);
+        htab[(size_t)e] = hbase + (size_t)host_slot * ebytes;
+        ++host_slot;
+    }
+    m.gguf().drop(t);
     ox.ptrs.alloc((size_t)E * sizeof(const uint8_t*));
     cuda_check(cudaMemcpy(ox.ptrs.raw(), static_cast<const void*>(htab.data()), (size_t)E * sizeof(const uint8_t*),
                           cudaMemcpyHostToDevice),
