@@ -7,6 +7,7 @@
 
 #include "backends/cuda/attn_calib.h"
 #include "backends/cuda/kernels/attn.h"
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/miss_promote.h"
 #include "backends/cuda/models/nemotron_h/nh_seq.h"
 #include "backends/cuda/offload_split.h"
@@ -99,8 +100,13 @@ void clear_nh_seq(NhSeqState& s, cudaStream_t st) {
     s.snap_tokens.clear();
 }
 
-void stash_nh_seq(const NhSeqState& s, const NemotronHparams&, const NhSeqLayout& layout, backend::HostSnap& out,
-                  cudaStream_t st) {
+std::vector<KvPlane> nh_kv_planes(const NhSeqState& s, const NhSeqLayout& layout) {
+    return kv_planes_of(
+        s, layout.n_attn, [&](size_t i) { return layout.kv_k_cell[i]; }, [&](size_t i) { return layout.kv_v_cell[i]; });
+}
+
+void stash_nh_seq_head(const NhSeqState& s, const NemotronHparams&, const NhSeqLayout& layout, backend::HostSnap& out,
+                       cudaStream_t st) {
     if (!s.has_saved) throw std::logic_error("CUDA nemotron_h_moe: stash without save_state");
     out.pos = s.snap_pos;
     out.tokens = s.snap_tokens;
@@ -108,35 +114,19 @@ void stash_nh_seq(const NhSeqState& s, const NemotronHparams&, const NhSeqLayout
     if (layout.recurrent > 0) {
         cuda_check(cudaMemcpyAsync(out.state.data(), s.saved.blob.raw(), layout.recurrent, cudaMemcpyDeviceToHost, st),
                    "nh stash state");
+        cuda_check(cudaStreamSynchronize(st), "nh stash state sync");
     }
-    const size_t n = static_cast<size_t>(s.snap_pos);
-    const size_t n_hot = static_cast<size_t>(std::min(s.snap_pos, s.kv_hot));
-    out.kv.resize(n * layout.kv_row_bytes);
-    size_t off = 0;
-    for (uint32_t i = 0; i < layout.n_attn; ++i) {  // per layer: the K plane, then the V plane (empty for int8 rows)
-        const size_t kc = layout.kv_k_cell[i], vc = layout.kv_v_cell[i];
-        if (n_hot > 0 && kc > 0)
-            cuda_check(cudaMemcpyAsync(out.kv.data() + off, s.kv_k[i].raw(), n_hot * kc, cudaMemcpyDeviceToHost, st),
-                       "nh stash k");
-        if (n_hot > 0 && vc > 0)
-            cuda_check(
-                cudaMemcpyAsync(out.kv.data() + off + n * kc, s.kv_v[i].raw(), n_hot * vc, cudaMemcpyDeviceToHost, st),
-                "nh stash v");
-        off += n * (kc + vc);
-    }
+    out.kv.clear();
     out.dring.clear();
     out.pool.clear();
-    cuda_check(cudaStreamSynchronize(st), "nh stash sync");
-    if (n > n_hot) {  // the cold cells are in host memory: the kernels wrote them through the link
-        off = 0;
-        for (uint32_t i = 0; i < layout.n_attn; ++i) {
-            const size_t kc = layout.kv_k_cell[i], vc = layout.kv_v_cell[i];
-            std::memcpy(out.kv.data() + off + n_hot * kc, s.kv_k_cold[i].as<uint8_t>(), (n - n_hot) * kc);
-            if (vc > 0)
-                std::memcpy(out.kv.data() + off + n * kc + n_hot * vc, s.kv_v_cold[i].as<uint8_t>(), (n - n_hot) * vc);
-            off += n * (kc + vc);
-        }
-    }
+}
+
+// Per layer: the K plane, then the V plane (empty for int8 rows)
+void stash_nh_seq(const NhSeqState& s, const NemotronHparams& h, const NhSeqLayout& layout, backend::HostSnap& out,
+                  cudaStream_t st) {
+    stash_nh_seq_head(s, h, layout, out, st);
+    out.kv.resize(static_cast<size_t>(s.snap_pos) * layout.kv_row_bytes);
+    kv_planes_read(nh_kv_planes(s, layout), static_cast<size_t>(s.snap_pos), out.kv.data(), st);
 }
 
 void unstash_nh_seq(NhSeqState& s, const NemotronHparams& h, const NhSeqLayout& layout, const backend::HostSnap& in,
@@ -147,31 +137,7 @@ void unstash_nh_seq(NhSeqState& s, const NemotronHparams& h, const NhSeqLayout& 
                    "nh unstash state");
         copy_nh_recurrent(s.saved, s.live, st);
     }
-    const size_t n = static_cast<size_t>(in.pos);
-    const size_t n_hot = static_cast<size_t>(std::min(in.pos, s.kv_hot));
-    size_t off = 0;
-    for (uint32_t i = 0; i < layout.n_attn; ++i) {
-        const size_t kc = layout.kv_k_cell[i], vc = layout.kv_v_cell[i];
-        if (n_hot > 0 && kc > 0)
-            cuda_check(cudaMemcpyAsync(s.kv_k[i].raw(), in.kv.data() + off, n_hot * kc, cudaMemcpyHostToDevice, st),
-                       "nh unstash k");
-        if (n_hot > 0 && vc > 0)
-            cuda_check(
-                cudaMemcpyAsync(s.kv_v[i].raw(), in.kv.data() + off + n * kc, n_hot * vc, cudaMemcpyHostToDevice, st),
-                "nh unstash v");
-        off += n * (kc + vc);
-    }
-    if (n > n_hot) {  // nothing of this slot is in flight: the stream drained at the last pass
-        cuda_check(cudaStreamSynchronize(st), "nh unstash cold sync");
-        off = 0;
-        for (uint32_t i = 0; i < layout.n_attn; ++i) {
-            const size_t kc = layout.kv_k_cell[i], vc = layout.kv_v_cell[i];
-            std::memcpy(s.kv_k_cold[i].as<uint8_t>(), in.kv.data() + off + n_hot * kc, (n - n_hot) * kc);
-            if (vc > 0)
-                std::memcpy(s.kv_v_cold[i].as<uint8_t>(), in.kv.data() + off + n * kc + n_hot * vc, (n - n_hot) * vc);
-            off += n * (kc + vc);
-        }
-    }
+    kv_planes_write(nh_kv_planes(s, layout), static_cast<size_t>(in.pos), in.kv_data(), st);
     cuda_check(cudaStreamSynchronize(st), "nh unstash sync");
     s.pos = in.pos;
     s.tokens = in.tokens;
@@ -183,7 +149,7 @@ void unstash_nh_seq(NhSeqState& s, const NemotronHparams& h, const NhSeqLayout& 
 
 bool snap_fits_nh_seq(const NemotronHparams&, const NhSeqLayout& layout, const backend::HostSnap& in, int64_t max_ctx) {
     if (in.pos < 0 || in.pos > max_ctx || in.tokens.size() != static_cast<size_t>(in.pos)) return false;
-    return in.state.size() == layout.recurrent && in.kv.size() == static_cast<size_t>(in.pos) * layout.kv_row_bytes;
+    return in.state.size() == layout.recurrent && in.kv_size() == static_cast<size_t>(in.pos) * layout.kv_row_bytes;
 }
 
 NhScratch alloc_nh_scratch(const NemotronHparams& h, const NhScratchSizes& sz, cudaStream_t st) {
