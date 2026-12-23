@@ -8,9 +8,11 @@
 
 namespace tona::cuda {
 
-// The ring is on unless TONA_IK_HOST_RING=0: it cuts the prefill of a prompt with experts in host RAM from 12.4 to 4.5
-// s (4K tokens, 16 GB card, 8 GiB held) with the same reply bits in normal and deterministic mode. A test asserts the
-// default, because a default that turns off silently costs the whole gain.
+// The ring is on unless TONA_IK_HOST_RING=0: it cuts the prefill of a 4K-token prompt with experts in host RAM from
+// about 23.5 to 5.5 s (16 GB card, 8 GiB held; about 12.4 to 4.5 s at 4 GiB held) and gives the same reply bits in
+// normal mode (int8, int4, drafter; it never runs in deterministic mode). The times were measured beside other load:
+// the quiet block replaces them. A test asserts the default, because a default that turns off silently costs the whole
+// gain.
 inline constexpr bool kIkHostRingDefault = true;
 
 inline bool ik_host_ring_enabled() {
