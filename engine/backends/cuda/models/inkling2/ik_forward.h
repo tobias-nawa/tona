@@ -27,7 +27,7 @@ class IkForward {
 public:
     // max_ctx: positions of the global layers' KV cache; vram_experts < 0 keeps all experts in VRAM
     IkForward(const Inkling2LoopModel& m, int64_t max_ctx, int max_pass = kIkMaxPass, int vram_experts = -1,
-              IkForwardFlags flags = {});
+              std::vector<int> vram_experts_by_layer = {}, IkForwardFlags flags = {});
     ~IkForward();
     IkForward(const IkForward&) = delete;
     IkForward& operator=(const IkForward&) = delete;

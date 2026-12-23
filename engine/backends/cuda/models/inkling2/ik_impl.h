@@ -86,7 +86,7 @@ struct IkFp8Mat {
 
 struct IkForward::Impl {
     Impl(const Inkling2LoopModel& model, int64_t max_ctx, int max_pass, int vram_experts = -1,
-         IkForwardFlags flags = {});
+         std::vector<int> vram_experts_by_layer = {}, IkForwardFlags flags = {});
     ~Impl();
     void reset();
     void invalidate_graphs();
