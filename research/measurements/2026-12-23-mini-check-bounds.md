@@ -133,6 +133,15 @@ A bound on the maximum per-token difference (0.01 nat) cannot hold for FP8 prefi
 check is the interval of the mean difference over blocks of 64 tokens within 1% of the mean nll, with FP8 off for
 Ministral.
 
+Code, 7,338 tokens, 95% interval of the mean difference over blocks of 64 tokens: FP8 on mean +0.00275, [-0.00011,
++0.00578] (upper limit below 0.01, the accepted rule); FP8 off mean -0.00062, [-0.00138, +0.00015]. With only the output
+projections in F16 (`TONA_M3_FP8_OUT=0`), code 2,869 tokens: mean +0.00342, [-0.00009, +0.00641], mean |d nll| 0.030
+against 0.036 (all FP8) and 0.012 (FP8 off); prose 2,530 tokens: mean -0.00315, [-0.00706, +0.00082], mean |d nll|
+0.047 against 0.061 and 0.018. The output projections carry about 17% of the per-token noise, not most of it.
+
+Prefill speed, Ministral 3 14B Q4_K_M, 4,095 prompt tokens, warm rounds (prefill rate in tokens per second of the whole
+prompt in one call, `tona-hip-bench`, one start): FP8 on 2,365 (2,366 / 2,362 / 2,365), FP8 off 1,653 (3 equal rounds).
+
 Wide pass (64 tokens in one prefill pass), layer by layer on the card's own inputs, oracle without activation rounding
 (the wide pass takes F16 or FP8 inputs): FP8 off, attention clean 5.9e-4 to 1.0e-3, with 1% in the attention output 1.0e-2
 (caught in all six layers, 10 times the clean value); FP8 on, clean 3.2e-2 to 5.2e-2, a 1% fault is not visible per
