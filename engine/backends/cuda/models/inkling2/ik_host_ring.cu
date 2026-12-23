@@ -32,8 +32,8 @@ double IkForward::Impl::ring_link_rate() {
         const PinnedBuf& host = off_exp_.at(w.gate_exps).host;
         DevBuf probe;
         probe.alloc(host.bytes());
-        CudaEvent a, b;
-        for (int rep = 0; rep < 2; ++rep) {  // the first copy warms the path
+        CudaEvent a(cudaEventDefault), b(cudaEventDefault);  // default events carry no timing
+        for (int rep = 0; rep < 2; ++rep) {                  // the first copy warms the path
             cuda_check(cudaEventRecord(a.get(), st), "ring probe");
             cuda_check(cudaMemcpyAsync(probe.raw(), host.as<void>(), host.bytes(), cudaMemcpyHostToDevice, st),
                        "ring probe");
@@ -56,7 +56,7 @@ double IkForward::Impl::ring_direct_rate() {
         const PinnedBuf& host = off_exp_.at(w.gate_exps).host;
         DevBuf sink;
         sink.alloc(sizeof(unsigned));
-        CudaEvent a, b;
+        CudaEvent a(cudaEventDefault), b(cudaEventDefault);  // default events carry no timing
         const size_t n = host.bytes() / sizeof(uint4);
         int sms = 0;
         cuda_check(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, 0), "ring probe");
