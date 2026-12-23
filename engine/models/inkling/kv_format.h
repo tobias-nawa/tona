@@ -9,6 +9,8 @@
 
 #include <cstdint>
 #include <cstring>
+#include <stdexcept>
+#include <string>
 
 #include "base/env.h"
 #include "gguf/hasher.h"
@@ -19,11 +21,15 @@ namespace tona::inkling {
 
 using KvFormat = tona::kv8::StateFormat;
 
-// The configured format: int8 unless TONA_INKLING_KV is "f16" or "int4" (K4V4) (read at every model load)
+// The configured format: int8 unless TONA_INKLING_KV is "f16" or "int4" (K4V4); another value is refused (read at every
+// model load)
 inline KvFormat kv_format() {
     const char* e = tona::env::text("TONA_INKLING_KV");
-    if (e && std::strcmp(e, "f16") == 0) return KvFormat::F16;
-    return e && std::strcmp(e, "int4") == 0 ? KvFormat::Int4 : KvFormat::Int8;
+    if (!e || !*e || std::strcmp(e, "int8") == 0) return KvFormat::Int8;
+    if (std::strcmp(e, "f16") == 0) return KvFormat::F16;
+    if (std::strcmp(e, "int4") == 0) return KvFormat::Int4;
+    throw std::invalid_argument(std::string("TONA_INKLING_KV=") + e +
+                                " is not offered; allowed values: f16, int8, int4");
 }
 
 // The int8 cache needs head groups of 32; another head size keeps F16

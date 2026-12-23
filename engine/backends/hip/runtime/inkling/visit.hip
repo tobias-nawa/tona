@@ -266,6 +266,7 @@ void Forward::attention_qkvr_fused(const DevLayer& L, Slot& S, uint32_t slot) {
                 nullptr,
                 {}};
     f.kv8_cache = S.K8;
+    f.kv8_fmt = kv_row_format();
     if (S.K8) f.kv8_lv = kv8_levels_for(global_ordinal(slot), max_ctx_);
     qkvr_fused(f, st_);
     prof_->mark("conv_kv");
@@ -332,7 +333,9 @@ void Forward::attention_qkvr(const DevLayer& L, Slot& S, uint32_t slot) {
     note("Vcur", slot, vc_, kv);
     note("Rcur", slot, r_, (size_t)nh * rel);
     if (S.K8)
-        kv8_write({S.K8, kc_, vc_, nkv, hd, T, pos_, posp(), kv8_levels_for(global_ordinal(slot), max_ctx_)}, st_);
+        kv8_write(
+            {S.K8, kc_, vc_, nkv, hd, T, pos_, posp(), kv8_levels_for(global_ordinal(slot), max_ctx_), kv_row_format()},
+            st_);
     else
         kv_write({S.K, kc_, kv, T, pos_, ring, posp()}, {S.V, vc_, kv, T, pos_, ring, posp()}, st_);
     prof_->mark("kv_write");
@@ -364,6 +367,7 @@ void Forward::attention(uint32_t slot, uint32_t ip) {
                  attn_scratch_,
                  attn_splits_};
     ar.kv8 = S.K8;
+    ar.kv8_fmt = kv_row_format();
     attend_rel(ar, st_);
     prof_->mark("attend");
     mmq(L.gate, in_ptr_[0], g_, 0);

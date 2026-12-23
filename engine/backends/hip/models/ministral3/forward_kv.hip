@@ -31,6 +31,7 @@ void Forward::rope_and_store(uint32_t l, int n, int64_t pos, const int64_t* pos_
                   nullptr,
                   {}};
     ra.kv8 = kv8_layer(l);
+    ra.kv8_fmt = kv_row_format();
     if (kv8_) ra.kv8_lv = tona::gpu::kv8_levels_for((int)l, max_ctx_);
     launch_rope_kv(ra, st_);
     if (kv8_) launch_kv8_write(ra, st_);
@@ -40,7 +41,7 @@ void Forward::export_kv(uint8_t* dst, int64_t n_pos) const {
     if (n_pos <= 0) return;
     HIPCHECK(hipStreamSynchronize(st_));
     if (kv8_) {  // one row of K, V and scales per position and layer
-        const size_t row8 = (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim);
+        const size_t row8 = (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
         for (uint32_t l = 0; l < h_.n_layer; ++l, dst += (size_t)n_pos * row8)
             HIPCHECK(hipMemcpy(dst, kv8_layer(l), (size_t)n_pos * row8, hipMemcpyDeviceToHost));
         return;
@@ -57,7 +58,7 @@ void Forward::import_kv(const uint8_t* src, int64_t n_pos) {
     if (n_pos <= 0) return;
     HIPCHECK(hipStreamSynchronize(st_));
     if (kv8_) {
-        const size_t row8 = (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim);
+        const size_t row8 = (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
         for (uint32_t l = 0; l < h_.n_layer; ++l, src += (size_t)n_pos * row8)
             HIPCHECK(hipMemcpy(kv8_layer(l), src, (size_t)n_pos * row8, hipMemcpyHostToDevice));
         return;

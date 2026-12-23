@@ -17,6 +17,7 @@
 
 #include "backends/hip/runtime/inkling/weights.h"
 #include "models/inkling/inkling2_loop.h"
+#include "models/kv_int8.h"
 
 // The HIP types by name only: the test and the server include this header in plain C++ units
 struct ihipStream_t;
@@ -190,10 +191,13 @@ private:
     bool fast_, graph_on_, decoding_ = false, verifying_ = false, warm_ = false;
 
 public:
-    bool kv_int8() const { return kv8_; }
+    bool kv_int8() const { return kv8_; }  // the caches of the global visits are quantized rows (8 or 4 bit)
+    tona::kv8::StateFormat kv_state_format() const { return kv_fmt_; }
+    tona::kv8::RowFormat kv_row_format() const { return tona::kv8::row_format_of(kv_fmt_); }
 
 private:
-    bool kv8_ = false;  // the caches of the global visits are int8 (models/inkling/kv_format.h)
+    bool kv8_ = false;  // the caches of the global visits are quantized rows (models/inkling/kv_format.h)
+    tona::kv8::StateFormat kv_fmt_ = tona::kv8::StateFormat::F16;
     bool share_x_ = false;
     const float* xh_src_ = nullptr;
     int xh_n_ = 0;

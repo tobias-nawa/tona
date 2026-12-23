@@ -96,7 +96,10 @@ TONA_KV8_FN int8_t load_q(const uint8_t* vec, int bits, int d) {
     return (int8_t)((nib ^ 8) - 8);
 }
 
-// Store q (-7..7 for 4 bit) as value d of a vector; the other half of a shared byte is left as it is
+// Store q (-7..7 for 4 bit) as value d of a vector; the other half of a shared byte is left as it is. This is a
+// read-modify-write of a shared byte: two threads that hold the two values of one byte would lose one of them. Device
+// code builds the whole byte (or word) in one lane and writes it once, and never calls store_q or pack_vec from lanes
+// that split a vector by value.
 TONA_KV8_FN void store_q(uint8_t* vec, int bits, int d, int8_t q) {
     if (bits == 8) {
         vec[d] = (uint8_t)q;
@@ -167,6 +170,11 @@ constexpr RowFormat row_format_of(StateFormat f) {
     return f == StateFormat::Int4 ? kInt4 : f == StateFormat::K8V4 ? kK8V4 : kInt8;
 }
 constexpr bool is_quantized(StateFormat f) { return f != StateFormat::F16; }
+
+// The name the status text shows (Info::kv_format)
+constexpr const char* state_name(StateFormat f) {
+    return f == StateFormat::F16 ? "F16" : f == StateFormat::Int8 ? "int8" : f == StateFormat::Int4 ? "int4" : "k8v4";
+}
 
 // Fingerprint of the layout, so that a change of group size, level count or row order also invalidates old states
 constexpr uint64_t layout_fingerprint(StateFormat f, int nkv, int hd) {
