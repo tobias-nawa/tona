@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <random>
+#include <stdexcept>
 #include <vector>
 
 #include "backends/cuda/device.h"
@@ -168,10 +169,23 @@ void run_format(const char* name, tona::kv8::RowFormat f) {
     check_attention(33);
 }
 
+// Ministral has no kernels for this row format, so the launcher must refuse it instead of taking other ones
+void check_refused(tona::kv8::RowFormat f) {
+    g_fmt = f;
+    bool refused = false;
+    try {
+        write_rows(1);
+    } catch (const std::runtime_error&) {
+        refused = true;
+    }
+    std::printf("format without kernels refused: %s\n", refused ? "ok" : "FAILED");
+    fails += !refused;
+}
+
 int main() {
     run_format("int8", tona::kv8::kInt8);
     run_format("k8v4", tona::kv8::kK8V4);
-    run_format("int4", tona::kv8::kInt4);
+    check_refused(tona::kv8::kInt4);
     if (fails != 0) {
         std::fprintf(stderr, "cuda_ministral3_kv8: %d failure(s)\n", fails);
         return 1;
