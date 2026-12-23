@@ -53,3 +53,13 @@ def test_lines_only_a_posix_build_compiles_are_skipped():
 
 def test_objective_c_is_not_compiled_on_windows():
     assert check_win_macro_names("engine/backends/metal/x.mm", "const bool near = true;\n") == []
+
+
+def test_pointer_reference_and_declarator_list_forms():
+    src = "void f(int *near, const T& far);\nint a, near;\nchar* name = nullptr, **small = nullptr;\n"
+    assert [p.split(":")[1] for p in check_win_macro_names(REL, src)] == ["1", "2", "3"]
+
+
+def test_initializer_lists_and_calls_are_not_declarator_lists():
+    src = "SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};\nint x = f(a, near);\nauto t = std::pair{1, ERROR};\n"
+    assert check_win_macro_names(REL, src) == []

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Object-like macros of the Windows SDK headers (10.0.26100.0) that are one identifier long: a declaration of the same
 # name (variable, parameter, member, function, enumerator) does not compile on Windows. Read by
-# tools/gates/cpp_safety_winhdr.py (rule 18).
+# tools/gates/cpp_safety_winmacro.py (rule 18).
 # Derived from `clang++ -E -dM` of one translation unit that includes winsock2.h, ws2tcpip.h, windows.h, wincrypt.h,
 # psapi.h, shellapi.h, shlobj.h, pdh.h, dxgi1_4.h, bcrypt.h, objbase.h, ole2.h, shobjidl.h, oleauto.h, rpc.h, wbemidl.h
 # and mmsystem.h, once with and once without -DWIN32_LEAN_AND_MEAN -DNOMINMAX; names of 1 to 24 characters of body, no

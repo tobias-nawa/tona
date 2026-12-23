@@ -11,6 +11,7 @@ check applies to every file of engine/ and installer/ (tests included, headers a
 """
 
 import re
+from collections.abc import Iterator
 from functools import cache
 from pathlib import Path
 
@@ -40,6 +41,15 @@ _SKIP = re.compile(
 )
 # `type name` followed by what ends a declarator: a variable, parameter, member or function
 _DECLARATION = re.compile(r"(?<![\w:.>])(\w[\w>*&\]]*|>)[ \t]+([A-Za-z]\w*)[ \t]*(?=[=;,)\[{:(])")
+# `int *near`, `const T& far`: the declarator after the type is a pointer or reference
+_POINTER_DECLARATION = re.compile(r"(?<![\w:.>])(\w[\w>]*)[ \t]*[*&]+[ \t]*([A-Za-z]\w*)[ \t]*(?=[=;,)\[{])")
+# `int a, near;`: one statement (no parenthesis) whose declarators after the first are listed; group 2 is that list
+_DECLARATOR_LIST = re.compile(
+    r"^[ \t\n]*(?:(?:const|static|constexpr|inline|unsigned|signed|volatile|mutable)[ \t]+)*"
+    r"([A-Za-z_][\w:]*)(?:[ \t]*[*&]+)?[ \t]+\w+[ \t]*(?:=[^,()]*)?(,[^()]*)$"
+)
+_STATEMENT = re.compile(r"[^;{}]+")
+_NAME = re.compile(r"[A-Za-z]\w*")
 _ENUM = re.compile(r"\benum\b[^{;]*\{([^}]*)\}")
 _ENUMERATOR = re.compile(r"(?:^|,)\s*([A-Za-z]\w*)(?=\s*(?:=|,|$))")
 
@@ -54,6 +64,22 @@ def _blank(match: re.Match[str]) -> str:
     return re.sub(r"[^\n]", " ", match.group(0))
 
 
+def _declared_names(code: str) -> Iterator[tuple[int, str]]:
+    """(offset, name) of every declarator the patterns find, whether or not the name is a macro."""
+    for pattern in (_DECLARATION, _POINTER_DECLARATION):
+        for m in pattern.finditer(code):
+            if m.group(1) not in KEYWORDS:
+                yield m.start(2), m.group(2)
+    for st in _STATEMENT.finditer(code):
+        m = _DECLARATOR_LIST.match(st.group(0))
+        if m and m.group(1) not in KEYWORDS:
+            for item in re.finditer(r",[ \t\n]*[*&]*[ \t]*(\w+)", m.group(2)):
+                yield st.start() + m.start(2) + item.start(1), item.group(1)
+    for e in _ENUM.finditer(code):
+        for item in _ENUMERATOR.finditer(e.group(1)):
+            yield e.start(1) + item.start(1), item.group(1)
+
+
 def check_win_macro_names(rel: str, source: str) -> list[str]:
     """Each declaration named like a macro of the Windows SDK headers is a problem."""
     if rel.endswith(NOT_COMPILED_ON_WINDOWS):
@@ -62,19 +88,10 @@ def check_win_macro_names(rel: str, source: str) -> list[str]:
     code = _SKIP.sub(_blank, source)
     posix = _posix_lines(source)
     found: dict[int, str] = {}
-
-    def add(offset: int, name: str) -> None:
+    for offset, name in _declared_names(code):
         line = code.count("\n", 0, offset) + 1
-        if line not in posix:
+        if name in names and line not in posix:
             found.setdefault(line, name)
-
-    for m in _DECLARATION.finditer(code):
-        if m.group(2) in names and m.group(1) not in KEYWORDS:
-            add(m.start(2), m.group(2))
-    for e in _ENUM.finditer(code):
-        for item in _ENUMERATOR.finditer(e.group(1)):
-            if item.group(1) in names:
-                add(e.start(1) + item.start(1), item.group(1))
     return [
         f"{rel}:{line}: `{name}` is a macro of the Windows SDK headers (windows_macro_names.txt) and breaks the "
         "Windows build when declared: rename it"
