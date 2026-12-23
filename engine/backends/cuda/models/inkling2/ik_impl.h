@@ -238,7 +238,8 @@ struct IkForward::Impl {
         return v.index == h.n_visits() - 1 && !trace && n_logits == 0 && feat_taps.empty() && nt > (int)h.conv;
     }
     IkProf prof;
-    IkHostProbe probe;  // TONA_IK_HOSTPROBE=1
+    IkHostProbe probe;         // TONA_IK_HOSTPROBE=1
+    IkProfWindow prof_window;  // TONA_IK_PROFWINDOW=<pos>:<passes>
     IkQuantX qx_in, qx_o, qx_y, qx_act, qx_head, qx_head_wide;
 };
 

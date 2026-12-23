@@ -14,6 +14,20 @@
 
 namespace tona::cuda {
 
+// The window of a counter profile (Nsight Compute with --profile-from-start off): TONA_IK_PROFWINDOW=<first position>:
+// <passes> starts the profiler at the first narrow pass (1 to 8 tokens) whose cache already holds that many positions,
+// and stops it after the given number of such passes. No effect without a profiler.
+class IkProfWindow {
+public:
+    IkProfWindow();
+    void before(int nt, long pos);  // a pass is about to launch
+    void after();                   // ...and has been launched and synchronized
+private:
+    long first_ = -1;
+    int passes_ = 0, left_ = 0;
+    bool open_ = false;
+};
+
 class IkHostProbe {
 public:
     IkHostProbe();

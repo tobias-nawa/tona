@@ -1,6 +1,9 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
+#include <cuda_profiler_api.h>
+
 #include <cstdio>
+#include <cstdlib>
 
 #include "backends/cuda/models/inkling2/ik_host_probe.h"
 
@@ -90,6 +93,27 @@ void IkHostProbe::print() const {
             nt, s.n, s.picks / s.n, mh, pick_mb, mt, slope, slope > 0 ? pick_mb / slope : 0.0, s.bytes / s.n / 1e6,
             mt > 0 ? s.bytes / s.n / 1e6 / mt : 0.0);
     }
+}
+
+}  // namespace tona::cuda
+
+namespace tona::cuda {
+
+IkProfWindow::IkProfWindow() {
+    const char* v = std::getenv("TONA_IK_PROFWINDOW");
+    if (v && std::sscanf(v, "%ld:%d", &first_, &passes_) != 2) first_ = -1;
+    left_ = passes_;
+}
+
+void IkProfWindow::before(int nt, long pos) {
+    if (first_ < 0 || open_ || left_ <= 0 || nt > 8 || pos < first_) return;
+    cudaProfilerStart();
+    open_ = true;
+}
+
+void IkProfWindow::after() {
+    if (!open_) return;
+    if (--left_ <= 0) cudaProfilerStop(), open_ = false;
 }
 
 }  // namespace tona::cuda

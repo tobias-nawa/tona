@@ -460,9 +460,11 @@ void IkForward::Impl::run(const int32_t* tokens, int n, int n_log, float* out, r
     nt = n, n_logits = n_log, tok_off = 0, wide_pass = force_wide || n > 8;
     upload_inputs(tokens, n);
     // The graphs: narrow passes (decode + verify), and full chunks without logits (prefill)
+    prof_window.before(n, (long)pos);
     launch_pass(graph_for(n, n_log));
     if (n_log > 0) fetch_logits(n_log, out);
     cuda_check(cudaStreamSynchronize(st), "logits");
+    prof_window.after();
     if (n_log > 0) std::memcpy(out, host_logits.as<void>(), (size_t)n_log * h.vocab * 4);
     prof.mark(kPartCopy);
     prof.end_step();
