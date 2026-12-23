@@ -200,7 +200,7 @@ std::vector<int32_t> prompt_of(size_t n) {
 void test_generator_writes_in_pieces(const fs::path& base, const Env& e) {
     const fs::path dir = base / "gen";
     fs::create_directories(dir);
-    const EnvVar prompt_cache("TONA_PROMPT_CACHE", dir.c_str());
+    const EnvVar prompt_cache("TONA_PROMPT_CACHE", dir.string().c_str());
     const EnvVar free_ram("TONA_TEST_FREE_RAM_GB", std::to_string(tona::backend::transient_floor_gb() + 0.5).c_str());
     const auto prompt = prompt_of(3000);
     {
@@ -244,7 +244,7 @@ void test_generator_writes_in_pieces(const fs::path& base, const Env& e) {
 void test_failed_read_leaves_no_file(const fs::path& base, const Env& e) {
     const fs::path dir = base / "read-fail";
     fs::create_directories(dir);
-    const EnvVar prompt_cache("TONA_PROMPT_CACHE", dir.c_str());
+    const EnvVar prompt_cache("TONA_PROMPT_CACHE", dir.string().c_str());
     const EnvVar free_ram("TONA_TEST_FREE_RAM_GB", std::to_string(tona::backend::transient_floor_gb() + 0.5).c_str());
     RecoveryBackend be(tona::test::lc::VOCAB, 4096);
     be.enable_pieces();

@@ -1,8 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Issue #1644: a conversation that does not fit the RAM stash still reaches the SSD through a transient snapshot.
-#include <unistd.h>
-
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -110,7 +108,7 @@ void test_floor_allows_and_restart(const fs::path& base, const Env& e) {
     const fs::path dir = base / "floor";
     fs::create_directories(dir);
     const Setup setup;
-    const EnvGuard g_disk("TONA_PROMPT_CACHE", dir.c_str());
+    const EnvGuard g_disk("TONA_PROMPT_CACHE", dir.string().c_str());
     const EnvGuard g_free("TONA_TEST_FREE_RAM_GB", free_gb_text(0.5).c_str());
     const auto prompt = make_prompt(3000);
     {
@@ -142,7 +140,7 @@ void test_nothing_fits(const fs::path& base, const Env& e) {
     const fs::path dir = base / "none";
     fs::create_directories(dir);
     const Setup setup;
-    const EnvGuard g_disk("TONA_PROMPT_CACHE", dir.c_str());
+    const EnvGuard g_disk("TONA_PROMPT_CACHE", dir.string().c_str());
     const EnvGuard g_free("TONA_TEST_FREE_RAM_GB", std::to_string(tona::backend::transient_floor_gb() * 0.5).c_str());
     StderrCapture cap((base / "none.log").string());
     {
@@ -159,6 +157,12 @@ void test_nothing_fits(const fs::path& base, const Env& e) {
 
 // A write that fails leaves no file and no temp file, and frees the single place for the next one
 void test_failed_write_leaves_nothing(const fs::path& base) {
+#ifdef _WIN32
+    // The failure comes from taking write permission off the folder; on Windows fs::permissions only sets the
+    // read-only attribute of the folder, which does not stop a file from being created inside it
+    (void)base;
+    return;
+#endif
     const fs::path dir = base / "failed";
     fs::create_directories(dir);
     DiskCacheWriter writer;
