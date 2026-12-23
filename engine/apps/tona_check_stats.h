@@ -23,21 +23,26 @@ inline double quantile(std::vector<double> v, double q) {
 }
 
 // 95% interval of the mean of `d` by a block bootstrap: neighboring tokens are not independent, so whole blocks of 64
-// tokens are resampled (the method of research/measurements/2026-12-05-hip-prefill-all-models-9060xt.md); 1,000
-// resamples with a fixed seed
+// tokens (the last one may be shorter) are resampled, 4,000 draws with a fixed seed. The same statistic as boot() in
+// scripts/nll-compare.py (blocks, draws and the percentile ranks are the same; the random generators differ, so the
+// two intervals agree to the bootstrap's own noise, not digit for digit)
 inline std::pair<double, double> block_interval(const std::vector<double>& d) {
-    constexpr size_t kBlock = 64, kResamples = 1000;
-    const size_t nb = std::max<size_t>(1, d.size() / kBlock);
-    std::vector<double> sums(nb, 0.0);
-    for (size_t i = 0; i < nb * kBlock && i < d.size(); i++) sums[i / kBlock] += d[i];
+    constexpr size_t kBlock = 64, kDraws = 4000;
+    const size_t nb = std::max<size_t>(1, (d.size() + kBlock - 1) / kBlock);
+    std::vector<double> sums(nb, 0.0), sizes(nb, 0.0);
+    for (size_t i = 0; i < d.size(); i++) sums[i / kBlock] += d[i], sizes[i / kBlock] += 1;
     std::mt19937 rng(1);
     std::vector<double> means;
-    for (size_t r = 0; r < kResamples; r++) {
-        double t = 0;
-        for (size_t b = 0; b < nb; b++) t += sums[rng() % nb];
-        means.push_back(t / (double)(nb * kBlock));
+    for (size_t r = 0; r < kDraws; r++) {
+        double total = 0, n = 0;
+        for (size_t b = 0; b < nb; b++) {
+            const size_t pick = rng() % nb;
+            total += sums[pick], n += sizes[pick];
+        }
+        means.push_back(total / n);
     }
-    return {quantile(means, 0.025), quantile(means, 0.975)};
+    std::sort(means.begin(), means.end());
+    return {means[(size_t)(0.025 * kDraws)], means[(size_t)(0.975 * kDraws)]};
 }
 
 // TONA_CHECK_NLL=FILE: one line "pos nll" per prefilled position, the input of scripts/nll-pair.py, so two settings of
