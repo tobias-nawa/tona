@@ -17,6 +17,7 @@ import random
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -26,13 +27,30 @@ import haystack
 
 def post(url: str, path: str, body: dict) -> dict:
     req = urllib.request.Request(url + path, json.dumps(body).encode(), {"content-type": "application/json"})
-    with urllib.request.urlopen(req, timeout=7200) as r:
-        return json.load(r)
+    try:
+        with urllib.request.urlopen(req, timeout=7200) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:  # name the answer next to the code
+        print(f"HTTP {e.code} on {path}: {e.read().decode(errors='replace')[:300]}", file=sys.stderr)
+        raise
+
+
+_MODEL: dict[str, str] = {}
+
+
+def model_name(url: str) -> str:
+    """Name of the model this server runs; a server that knows several models answers 404 for an unknown name."""
+    if url not in _MODEL:
+        with urllib.request.urlopen(url + "/v1/models", timeout=60) as r:
+            data = json.load(r)["data"]
+        pick = [m for m in data if m.get("active")] or [m for m in data if m.get("loaded")] or data
+        _MODEL[url] = pick[0]["id"]
+    return _MODEL[url]
 
 
 def chat(url: str, messages: list[dict], max_tokens: int) -> tuple[str, dict, float]:
     body = {
-        "model": "x",
+        "model": model_name(url),
         "messages": messages,
         "max_tokens": max_tokens,
         "temperature": 0,
@@ -44,7 +62,7 @@ def chat(url: str, messages: list[dict], max_tokens: int) -> tuple[str, dict, fl
 
 
 def count_tokens(url: str, text: str) -> int:
-    body = {"model": "x", "max_tokens": 1, "messages": [{"role": "user", "content": text}]}
+    body = {"model": model_name(url), "max_tokens": 1, "messages": [{"role": "user", "content": text}]}
     return post(url, "/v1/messages/count_tokens", body)["input_tokens"]
 
 
