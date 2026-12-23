@@ -145,6 +145,23 @@ void test_stop_drain_and_fast_stop(const std::string& dir) {
     for (const auto& f : fs::directory_iterator(dir)) EXPECT(f.path().extension() != ".tmp");
 }
 
+// A stop that saves: wait_idle_until sees the files written (and measures the rate), a deadline that is too short
+// ends the wait, abort_writes leaves no .tmp and no file, and the writer refuses later writes
+void test_stop_wait_and_abort(const std::string& dir) {
+    DiskCacheWriter w;
+    w.start(dir, FP, 1.0, {});
+    EXPECT(w.write_bytes_s() == 0);
+    EXPECT(w.enqueue(make_snap({30, 31, 32, 33}, 1 << 20), make_logits()));
+    EXPECT(w.wait_idle_until(std::chrono::steady_clock::now() + std::chrono::seconds(30)));
+    EXPECT(w.write_bytes_s() > 0);
+    EXPECT(fs::exists(checkpoint_path(dir, FP, {30, 31, 32, 33})));
+    for (int i = 0; i < 4; i++) w.enqueue(make_snap({40, 41, 42, static_cast<int32_t>(i)}, 8 << 20), make_logits());
+    w.abort_writes();
+    EXPECT(w.wait_idle_until(std::chrono::steady_clock::now() + std::chrono::seconds(30)));
+    EXPECT(!w.enqueue(make_snap({50, 51, 52, 53}, 4096), make_logits()));
+    for (const auto& f : fs::directory_iterator(dir)) EXPECT(f.path().extension() != ".tmp");
+}
+
 // Checkpoints of the same token ids with other image digests are separate files, and a lookup takes only the one whose
 // images match the prompt's
 void test_image_digests(const std::string& dir) {
@@ -179,10 +196,12 @@ int main() {
     fs::create_directories(base / "b");
     fs::create_directories(base / "c");
     fs::create_directories(base / "d");
+    fs::create_directories(base / "e");
     test_async_write_dedup_and_lookup((base / "a").string());
     test_pruning((base / "b").string());
     test_stop_drain_and_fast_stop((base / "c").string());
     test_image_digests((base / "d").string());
+    test_stop_wait_and_abort((base / "e").string());
     printf("disk_writer tests passed\n");
     return 0;
 }

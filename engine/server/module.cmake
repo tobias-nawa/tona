@@ -517,6 +517,7 @@ tona_unit_test(pieces_job
                ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
                LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 target_link_options(test_pieces_job PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+tona_unit_test(stop_save SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/prompt_cache/test_stop_save.cpp)
 tona_unit_test(checkpoint_policy
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_checkpoint_policy.cpp
                ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/pass_cost_model.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp

@@ -49,15 +49,17 @@ Engine::Engine(Generator& gen, const tona::Tokenizer& tok)
     th_ = std::thread([this] { loop(); });
 }
 
-Engine::~Engine() {
+Engine::~Engine() { halt(), gen_.set_others_wait(nullptr); }
+
+bool Engine::halt() {
     if (recal_) recal_->notify_request_arrival();
     {
         std::lock_guard lk(mu_);
         quit_ = true;
     }
     cv_.notify_all();
-    th_.join();
-    gen_.set_others_wait(nullptr);
+    if (th_.joinable()) th_.join();
+    return stopped_idle_;
 }
 
 void Engine::submit(std::shared_ptr<Job> j) {
@@ -261,6 +263,7 @@ void Engine::loop() {
         if (act_.empty()) continue;
         step(live_streams());
     }
+    stopped_idle_ = act_.empty() && prefills_.empty();
     cleanup_prefills();
     cleanup_parked();
 }

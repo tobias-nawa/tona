@@ -15,6 +15,7 @@
 #include <fstream>
 #include <limits>
 
+#include "base/stall.h"
 #include "server/cache/checkpoint_put.h"
 #include "server/cache/checkpoint_tags.h"
 #include "server/cache/file_view.h"
@@ -266,11 +267,13 @@ std::string segment_path(const std::string& dir, uint64_t fingerprint, const Seg
 }
 
 bool write_checkpoint(const std::string& path, uint64_t fingerprint, const std::vector<float>& logits,
-                      const backend::HostSnap& h) {
-    KvPieces whole;  // one piece per plane: the snapshot's own memory, no copy
+                      const backend::HostSnap& h, const std::function<bool()>& cancel) {
+    KvPieces whole;  // one plane of bytes: the snapshot's own memory, no copy
     if (!h.kv.empty()) whole.planes = {{h.kv.size(), 1}};
-    whole.rows = [&](size_t, size_t, size_t, uint8_t*) { return h.kv.data(); };
-    return write_checkpoint_pieces(path, fingerprint, logits, h, whole);
+    // A cancel is seen after one piece: the floor rate of a copy (base/stall.h) over kCancelLatencyS
+    if (cancel) whole.piece_bytes = static_cast<size_t>(backend::CHUNK_FLOOR_BYTES_PER_S * kCancelLatencyS);
+    whole.rows = [&](size_t, size_t row0, size_t, uint8_t*) { return h.kv.data() + row0; };
+    return write_checkpoint_pieces(path, fingerprint, logits, h, whole, cancel);
 }
 
 bool write_segment_file(const std::string& path, uint64_t fingerprint, const KvSegment& seg,
@@ -434,18 +437,20 @@ bool read_checkpoint_seg_refs(const std::string& path, uint64_t fingerprint, std
 }
 
 std::shared_ptr<MappedLoad> read_checkpoint_mapped(const std::string& path, const CheckpointExpect& want,
-                                                   uint64_t max_owned_bytes) {
+                                                   uint64_t max_owned_bytes, std::string& why) {
     std::ifstream in(path, std::ios::binary);
     DiskHead hd{};
     uint64_t size = 0;
     std::error_code ec;
-    if (!in.read(reinterpret_cast<char*>(&hd), sizeof hd) || !head_expect_matches(hd, want) ||
-        !head_v4_matches(hd, want.fingerprint) || !expected_v4_size(hd, size) ||
+    if (!in.read(reinterpret_cast<char*>(&hd), sizeof hd) || !head_expect_matches(hd, want))
+        return why = "unreadable, or made for another model", nullptr;
+    if (head_v5_matches(hd, want.fingerprint)) return why = "it refers to segment files, which are read whole", nullptr;
+    if (!head_v4_matches(hd, want.fingerprint) || !expected_v4_size(hd, size) ||
         std::filesystem::file_size(path, ec) != size || ec)
-        return nullptr;
-    const uint64_t owned =
-        hd.ntok * sizeof(int32_t) + hd.n_logits * sizeof(float) + hd.n_state + hd.n_pool + hd.n_dring;
-    if (owned > max_owned_bytes) return nullptr;
+        return why = "damaged or of another version", nullptr;
+    const uint64_t owned = hd.owned_bytes();
+    if (owned > max_owned_bytes)
+        return why = std::format("copied state {} MB, room {} MB", owned >> 20, max_owned_bytes >> 20), nullptr;
     try {
         const auto file = std::make_shared<FileView>(path);
         if (file->size() != size) return nullptr;

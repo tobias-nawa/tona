@@ -37,6 +37,10 @@ struct DiskHead {
     int64_t rope_delta;  // M-RoPE: RoPE position minus cache index of the next token (backend/image_rows.h)
     uint64_t n_logits, n_state, n_kv, n_pool, n_dring;
     uint64_t n_image_tags;  // DiskImageTag records at the very end of the file
+    // The bytes a mapped load copies (the KV rows stay in the file)
+    uint64_t owned_bytes() const {
+        return ntok * sizeof(int32_t) + n_logits * sizeof(float) + n_state + n_pool + n_dring;
+    }
 };
 
 // One image of the cached tokens: where its rows start and its full digest (server/cache/image_tags.h)
@@ -87,9 +91,10 @@ std::string segment_filename(uint64_t fingerprint, const SegHash& id);
 std::string segment_path(const std::string& dir, uint64_t fingerprint, const SegHash& id);
 
 // Writes a self-contained v4 checkpoint to path as a new file with mode 0600; an old file or link under that name
-// is removed first and never followed. false if the write failed.
+// is removed first and never followed. false if the write failed, or `cancel` returned true between two pieces of the
+// KV rows (the pieces are only cut when `cancel` is given: a write that cannot be cancelled is one piece).
 bool write_checkpoint(const std::string& path, uint64_t fingerprint, const std::vector<float>& logits,
-                      const backend::HostSnap& snap);
+                      const backend::HostSnap& snap, const std::function<bool()>& cancel = {});
 
 // Writes a shared prefix segment (.seg) with mode 0600 (same symlink-safe NewFile path as write_checkpoint).
 bool write_segment_file(const std::string& path, uint64_t fingerprint, const KvSegment& seg,
@@ -144,6 +149,6 @@ struct MappedLoad {
     std::function<void()> drop_cache;  // gives the page cache of the KV rows back, after the restore
 };
 std::shared_ptr<MappedLoad> read_checkpoint_mapped(const std::string& path, const CheckpointExpect& want,
-                                                   uint64_t max_owned_bytes);
+                                                   uint64_t max_owned_bytes, std::string& why);
 
 }  // namespace tona::server
