@@ -243,16 +243,26 @@ void test_recommendation_is_quick() {
 // the farm's run of build 77d4263a); the setup plans from the same functions, so it may not give more than the engine
 // plans, and it stays within 3 % of it.
 void test_card_against_the_engine_plan() {
-    constexpr int64_t kEnginePlanned = 139851;
-    in::Settings s;
-    s.backend = "cuda", s.model = "inkling-2-mini-iq3_s", s.seqs = 1, s.ram_gb = 58, s.ctx_auto = false;
-    s.drafter = in::default_drafter(s.model, s);
-    s.vram_total_gb = 16311.0 * 1.048576 / 1000, s.vram_gb = s.vram_total_gb;
-    s.vram_used_gb = 600.0 * 1.048576 / 1000, s.vram_headless = true;
-    s.vram_gb = s.vram_total_gb - s.vram_used_gb;  // the cap the engine plans with: the free memory
-    const int64_t ctx = in::kv_engine_ctx("cuda", s, 262144, 18432, 1024);
-    EXPECT(ctx <= kEnginePlanned);
-    EXPECT(ctx >= kEnginePlanned * 0.97);
+    // The cards of the farm's starts (stage logs of 2026-12-23, build of 9a18fa30): the memory the engine saw free, the
+    // drafter, the pass it chose, and the positions its plan gave. The 8 GiB held start is at the planner's smallest
+    // offered context (65,536) with experts moved to host RAM.
+    struct Start {
+        double free_mib;
+        bool drafter;
+        int pass;
+        int64_t engine_planned;
+    };
+    for (const Start& st : {Start{15711, true, 1024, 139851}, Start{7386, false, 1024, 65536}}) {
+        in::Settings s;
+        s.backend = "cuda", s.model = "inkling-2-mini-iq3_s", s.seqs = 1, s.ram_gb = 58, s.ctx_auto = false;
+        s.drafter = st.drafter ? in::default_drafter(s.model, s) : "none";
+        s.vram_total_gb = 16311.0 * 1.048576 / 1000;
+        s.vram_used_gb = (16311.0 - st.free_mib) * 1.048576 / 1000, s.vram_headless = true;
+        s.vram_gb = s.vram_total_gb - s.vram_used_gb;  // the cap the engine plans with: the free memory
+        const int64_t ctx = in::kv_engine_ctx("cuda", s, 262144, 18432, st.pass);
+        EXPECT(ctx <= st.engine_planned);
+        EXPECT(ctx >= st.engine_planned * 0.97);
+    }
 }
 
 int main() {
