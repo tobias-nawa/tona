@@ -3,7 +3,6 @@
 // The KV cache of Ministral 3 on the HIP backend: the store of one layer's K and V after RoPE, and the export and
 // import of the rows for saved states (F16 rows, or the int8 rows of models/kv_int8.h).
 #include "backends/hip/kernels/forward_util.h"
-#include "backends/hip/kernels/kv8_probe.h"
 #include "backends/hip/models/ministral3/forward.h"
 #include "backends/hip/models/ministral3/kernels.h"
 #include "backends/hip/platform/hip_device.h"
@@ -32,7 +31,6 @@ void Forward::rope_and_store(uint32_t l, int n, int64_t pos, const int64_t* pos_
                   {}};
     ra.kv8 = kv8_layer(l);
     ra.kv8_fmt = kv_row_format();
-    if (kv8_) ra.kv8_lv = tona::gpu::kv8_levels_for((int)l, max_ctx_);
     launch_rope_kv(ra, st_);
     if (kv8_) launch_kv8_write(ra, st_);
 }

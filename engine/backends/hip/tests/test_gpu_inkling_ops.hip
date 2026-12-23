@@ -335,7 +335,7 @@ void test_attend(const char* name, int64_t pos0, int tokens, int64_t window, int
     DeviceBuffer d8(std::max<size_t>(1, (size_t)(n_pos * tona::kv8::row_bytes(nkv, hd, g_fmt))));
     if (kv8) {  // the cache is written by the kernel from the unrounded rows (random again, then rounded on the host)
         Dev dk(K), dvv(V);  // already on the grid of the cache, so the write must reproduce them exactly
-        gi::kv8_write({d8.get<uint8_t>(), dk.f(), dvv.f(), nkv, hd, (int)n_pos, 0, nullptr, {}, g_fmt}, nullptr);
+        gi::kv8_write({d8.get<uint8_t>(), dk.f(), dvv.f(), nkv, hd, (int)n_pos, 0, nullptr, g_fmt}, nullptr);
         ar.kv8 = d8.get<uint8_t>(), ar.kv8_fmt = g_fmt;
     }
     gi::attend_rel(ar, nullptr);
@@ -366,7 +366,7 @@ void test_kv8_write(int tokens, int64_t pos0) {
     DeviceBuffer d8((size_t)((pos0 + tokens) * row));
     CHECK(hipMemset(d8.get(), 0, (size_t)((pos0 + tokens) * row)));
     Dev dk(K), dv(V);
-    gi::kv8_write({d8.get<uint8_t>(), dk.f(), dv.f(), nkv, hd, tokens, pos0, nullptr, {}, g_fmt}, nullptr);
+    gi::kv8_write({d8.get<uint8_t>(), dk.f(), dv.f(), nkv, hd, tokens, pos0, nullptr, g_fmt}, nullptr);
     CHECK(hipDeviceSynchronize());
     std::vector<uint8_t> got((size_t)((pos0 + tokens) * row)), want(got.size(), 0);
     CHECK(hipMemcpy(got.data(), d8.get(), got.size(), hipMemcpyDeviceToHost));

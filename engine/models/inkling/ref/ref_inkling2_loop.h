@@ -22,8 +22,8 @@ namespace tona::ref {
 class Inkling2Oracle final : public Oracle {
 public:
     // kv8: K and V of the global layers go through the int8 KV cache of the GPU backends (kv_int8.h) before the
-    // attention reads them, with the rounding of the debug probe (kv_probe.h) when it is set. Default: TONA_REF_KV8 =
-    // 1 (int8), int4 (K4V4) or k8v4. With a RowFormat the values go through the bytes of that row, probe off.
+    // attention reads them, through the bytes of a row. Default: TONA_REF_KV8 = 1 (int8), int4 (K4V4) or k8v4. With a
+    // RowFormat the values go through the bytes of that row.
     explicit Inkling2Oracle(const Inkling2LoopModel& m);
     Inkling2Oracle(const Inkling2LoopModel& m, bool kv8);
     Inkling2Oracle(const Inkling2LoopModel& m, kv8::RowFormat row);
@@ -53,11 +53,8 @@ private:
 
     const Inkling2LoopModel& m_;
     const Inkling2Hparams& h_;
-    void round_global_kv(uint32_t slot, Vec& k, Vec& v) const;  // K and V of a global visit through the KV cache
-    int global_ordinal(
-        uint32_t slot) const;  // number of global visits before this slot (the 4-bit probe's layer number)
+    void round_global_kv(Vec& k, Vec& v) const;  // K and V of a global visit through the KV cache
     bool kv8_ = false;
-    bool real_row_ = false;  // the oracle rounds through a row of row_, not through the probe
     kv8::RowFormat row_ = kv8::kInt8;
     int64_t pos_ = 0;
     float tau_ = 1.0f;

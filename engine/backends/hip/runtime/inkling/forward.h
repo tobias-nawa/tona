@@ -146,8 +146,7 @@ private:
     void attention_inputs_slow(const DevLayer& L, int nq, bool messages);
     bool try_small_mv_batch(const DevLayer& L);
     void attention(uint32_t slot, uint32_t ip);
-    void attention_qkvr_fused(const DevLayer& L, Slot& S, uint32_t slot);
-    int global_ordinal(uint32_t slot) const;  // among the global visits (the layer number of the 4-bit probe)
+    void attention_qkvr_fused(const DevLayer& L, Slot& S);
     void attention_qkvr(const DevLayer& L, Slot& S, uint32_t slot);
     void moe(const DevLayer& L, uint32_t slot);
     void moe_decode(const DevLayer& L);
