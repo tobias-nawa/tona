@@ -48,9 +48,11 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 - Sampling: presence, frequency and repetition penalty, `min_p` and `logit_bias`. The server lists the request fields it
   accepts without effect in the header `X-Tona-Ignored-Fields` on every route and maps `output_config.format` to a JSON
   schema.
-- DECIDE AT THE FREEZE (needs the Windows run): WebM with Opus, AIFF, CAF and ALAC in M4A are read on every platform;
-  AAC is read on Linux with a system library and on macOS and Windows with the system decoder; the app decodes AAC in
-  the browser when the engine cannot.
+- The audio readers decode WebM with Opus, AIFF, CAF and ALAC in M4A on every platform, and AAC (M4A and ADTS) on
+  Linux with a system library and on Windows through Media Foundation; the unit tests on Windows and Linux decode the
+  files and check the damaged and cut ones. The app decodes AAC in the browser when the engine cannot. DECIDE AT THE
+  FREEZE (Mac test log): macOS reads AAC with the system decoder; the claim waits for the Mac test run that shows
+  `audio_containers` passed and not skipped.
 - The model status tells missing, unproven and unknown points apart, per platform.
 - Inkling 2 Mini keeps its cache in 4 bit on AMD cards and on Macs; NVIDIA cards stay at 8 bit (DECIDE AT THE FREEZE: open
   again, the NVIDIA runs had no drafter). The loss of the
