@@ -100,7 +100,8 @@ Plan and numbers: `research/measurements/2026-12-22-cuda-kv-split.md`; check: `s
 
 `inkling2_loop` keeps the K and V of its global visits as int8 rows with one f32 scale per 32 values (18,432 bytes per
 position over the 8 global visits, F16 would be 32,768; `models/kv_int8.h`; the rings of the local visits and the
-drafter keep F16; `TONA_INKLING_KV=f16` selects F16 on every backend). The plan (`ik_vram_plan.h`) is the planner of
+drafter keep F16; `TONA_INKLING_KV=f16|int8|int4` selects the format on every backend; the 4-bit rows are written by the even lane of two
+neighbors with one byte store and read with a bit-field extract, PTX `bfe`). The plan (`ik_vram_plan.h`) is the planner of
 HIP (`models/inkling/vram_plan.h`): all experts in VRAM when they fit with the wanted context, else the offload when it
 holds more context. The drafter's own KV (4,096 bytes per position) is counted per position. The kernels are not
 yet compiled or measured on NVIDIA. `inkling2_loop` uses zero-copy mapped host-RAM expert spill on 8/12 GB GPUs

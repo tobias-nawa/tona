@@ -29,9 +29,11 @@ void test_row_sizes() {
     EXPECT(h.n_global_visits() == 8);
     EXPECT(kv_bytes_per_position(h, KvFormat::F16) == 32768);
     EXPECT(kv_bytes_per_position(h, KvFormat::Int8) == 18432);
+    EXPECT(kv_bytes_per_position(h, KvFormat::Int4) == 10240);  // 4 bit for K and V
     // On a 16 GB card the KV bytes that hold 92,901 positions in F16 hold 165,000 and more in int8
     const int64_t kv_bytes = int64_t{92901} * 32768;
     EXPECT(kv_bytes / kv_bytes_per_position(h, KvFormat::Int8) >= 165000);
+    EXPECT(kv_bytes / kv_bytes_per_position(h, KvFormat::Int4) >= 297000);  // before the 4,096 bytes of the drafter
 }
 
 void test_head_size_without_groups_keeps_f16() {
@@ -56,6 +58,17 @@ void test_state_tag_and_fingerprint() {
     tona::Hasher d;
     hash_kv_format(d, other, KvFormat::Int8);
     EXPECT(b.digest() != d.digest());
+    // Every format has its own fingerprint, so a cache on disk of another format is refused (the checkpoint header
+    // must carry the same fingerprint, test_checkpoint_file) and the prompt is computed again
+    const KvFormat all[] = {KvFormat::F16, KvFormat::Int8, KvFormat::Int4};
+    for (const KvFormat x : all)
+        for (const KvFormat y : all) {
+            tona::Hasher hx, hy;
+            hash_kv_format(hx, h, x);
+            hash_kv_format(hy, h, y);
+            EXPECT((hx.digest() == hy.digest()) == (x == y));
+            EXPECT((kv_state_tag(h, x) == kv_state_tag(h, y)) == (x == y));
+        }
 }
 
 }  // namespace

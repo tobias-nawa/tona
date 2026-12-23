@@ -4,10 +4,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <stdexcept>
 
 #include "base/env.h"
 #include "models/kv_int8.h"
+#include "models/kv_row_ref.h"
 
 namespace tona::ref {
 
@@ -34,12 +36,31 @@ void jitter(std::vector<float>& row, int32_t token) {
 
 }  // namespace
 
-Inkling2Oracle::Inkling2Oracle(const Inkling2LoopModel& m) : Inkling2Oracle(m, env::flag("TONA_REF_KV8")) {}
+namespace {
+// TONA_REF_KV8: unset or 0 off, int4 or k8v4 a packed row, anything else the int8 row
+bool packed_row_from_env(kv8::RowFormat& f) {
+    const char* e = env::text("TONA_REF_KV8");
+    if (e && std::strcmp(e, "int4") == 0) return f = kv8::kInt4, true;
+    if (e && std::strcmp(e, "k8v4") == 0) return f = kv8::kK8V4, true;
+    return false;
+}
+}  // namespace
+
+Inkling2Oracle::Inkling2Oracle(const Inkling2LoopModel& m) : Inkling2Oracle(m, env::flag("TONA_REF_KV8")) {
+    kv8::RowFormat f;
+    if (packed_row_from_env(f)) row_ = f;
+}
+
+Inkling2Oracle::Inkling2Oracle(const Inkling2LoopModel& m, kv8::RowFormat row) : Inkling2Oracle(m, true) { row_ = row; }
 
 Inkling2Oracle::Inkling2Oracle(const Inkling2LoopModel& m, bool kv8) : m_(m), h_(m.hp()), kv8_(kv8) {
     if (kv8_ && h_.head_dim % kv8::kGroup != 0)
         throw std::invalid_argument("the int8 KV cache needs a head size that is a multiple of 32");
     reset();
+}
+
+void Inkling2Oracle::round_global_kv(Vec& k, Vec& v) const {
+    kv8::round_trip_row(k.data(), v.data(), (int)h_.n_head_kv, (int)h_.head_dim, row_);
 }
 
 void Inkling2Oracle::reset() {
@@ -153,10 +174,7 @@ std::vector<float> Inkling2Oracle::attention(uint32_t slot, uint32_t ip, const s
         for (auto* vec : {&q, &k, &v})
             for (auto& x : *vec) x = round_f16(x);  // llama.cpp's flash attention takes Q, and keeps K and V, in F16
     if (!emu) round_kv_f16(k, v);
-    if (kv8_ && !L.local) {  // the rings of the local layers stay F16 on the GPU
-        kv8::round_trip(k.data(), (int)nkv, (int)hd);
-        kv8::round_trip(v.data(), (int)nkv, (int)hd);
-    }
+    if (kv8_ && !L.local) round_global_kv(k, v);  // the rings of the local layers stay F16 on the GPU
     S.k.insert(S.k.end(), k.begin(), k.end());
     S.v.insert(S.v.end(), v.begin(), v.end());
 

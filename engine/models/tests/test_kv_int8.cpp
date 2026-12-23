@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: MIT
 // models/kv_int8.h: the row layout, the rounding (write and read are the same functions), the sizes of Inkling 2 Mini
 // and the format tag that keeps an F16 state from being read as int8.
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <stdexcept>
 #include <vector>
 
 #include "models/kv_int8.h"
@@ -77,6 +79,31 @@ void test_round_trip_error_bound() {
     EXPECT(std::memcmp(y.data(), z.data(), y.size() * sizeof(float)) == 0);
 }
 
+// 4-bit levels: 15 per group (-7..7), the 127-level call equals round_trip, a stored value is a fixed point
+void test_four_bit_rounding() {
+    const auto x = ramp(kNkv * kHd, 3.0f, 11);
+    auto a = x, b = x, c = x;
+    round_trip(a.data(), kNkv, kHd);
+    round_trip(b.data(), kNkv, kHd, kLevels);
+    EXPECT(std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0);
+    round_trip(c.data(), kNkv, kHd, kLevels4);
+    for (int i = 0; i < kNkv; i++)
+        for (int gi = 0; gi < kHd / kGroup; gi++) {
+            float m = 0.0f;
+            int steps = 0;
+            for (int j = 0; j < kGroup; j++) m = std::fmax(m, std::fabs(x[(size_t)(i * kHd + gi * kGroup + j)]));
+            for (int j = 0; j < kGroup; j++) {
+                const size_t at = (size_t)(i * kHd + gi * kGroup + j);
+                EXPECT(std::fabs(x[at] - c[at]) <= m / 7.0f * 0.5f * 1.0001f);
+                steps = std::max(steps, (int)std::lround(std::fabs(c[at]) / (m / 7.0f)));
+            }
+            EXPECT(steps <= kLevels4);
+        }
+    auto d = c;
+    round_trip(d.data(), kNkv, kHd, kLevels4);
+    EXPECT(std::memcmp(c.data(), d.data(), c.size() * sizeof(float)) == 0);
+}
+
 // The write path (write_row) and the read path (read_value) give what round_trip, the oracle's model, gives
 void test_read_equals_write() {
     const auto k = ramp(kNkv * kHd, 2.0f, 11), v = ramp(kNkv * kHd, 40.0f, 13);
@@ -119,6 +146,7 @@ int main() {
     test_round_trip_error_bound();
     test_read_equals_write();
     test_group_isolation();
+    test_four_bit_rounding();
     test_state_format_tag();
     return tona::test::finish("kv_int8");
 }

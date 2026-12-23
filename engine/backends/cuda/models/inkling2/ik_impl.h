@@ -202,7 +202,8 @@ struct IkForward::Impl {
     int max_pass;                               // the widest pass: sizes buffers and the ring of the local layers
     int wddm_flush_stride = 0;                  // >0 under WDDM watchdog: flush stream every N visits on wide pass
     bool use_graph = true, warmed = false, capturing = false;
-    bool kv_int8 = false;    // the caches of the global visits are int8 (models/inkling/kv_format.h)
+    bool kv_int8 = false;  // the caches of the global visits are quantized rows (models/inkling/kv_format.h)
+    tona::kv8::StateFormat kv_fmt = tona::kv8::StateFormat::F16;  // which rows: int8, int4 (K4V4)
     bool wide_pass = false;  // the pass in flight has more than 8 tokens: GEMMs on F16 activations
     DevBuf pos_dev, saved, hist_mark;
     PinnedBuf host_rows, host_taus, host_pos, host_logits;

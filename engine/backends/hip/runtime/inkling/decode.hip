@@ -68,7 +68,7 @@ int64_t Forward::fp8_core_bytes(const Inkling2LoopModel& m) {
 }
 
 uint8_t* Forward::alloc_kv8(size_t cells) {
-    const size_t row = (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim);
+    const size_t row = (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
     return reinterpret_cast<uint8_t*>(alloc(cells * row / sizeof(float)));
 }
 
