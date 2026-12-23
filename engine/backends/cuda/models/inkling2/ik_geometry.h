@@ -4,9 +4,8 @@
 // the workspace and drafter constants (the shared geometry is models/inkling/vram_geometry.h).
 #pragma once
 
-#include <cuda_fp16.h>
-
 #include <cstddef>
+#include <cstdint>
 #include <unordered_set>
 
 #include "models/inkling/inkling2_loop.h"
@@ -92,9 +91,10 @@ inline IkStagePlan ik_stage_plan(const Inkling2LoopModel& m, const Inkling2Hpara
 }
 
 // The DSpark drafter keeps F16 K and V of its one global layer for every context position (IkDrafter::kv_row_bytes),
-// with the KV head count and head size of the target
+// with the KV head count and head size of the target; an F16 value is 2 bytes (uint16_t, so the setup test builds
+// this header without the CUDA toolkit)
 inline size_t ik_drafter_kv_row_bytes(const Inkling2Hparams& h) {
-    return 2 * (size_t)h.n_head_kv * h.head_dim * sizeof(__half);
+    return 2 * (size_t)h.n_head_kv * h.head_dim * sizeof(std::uint16_t);
 }
 
 inline size_t ik_kv_row_bytes(const Inkling2Hparams& h) { return (size_t)inkling::kv_bytes_per_position(h); }
