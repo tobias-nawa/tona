@@ -20,6 +20,7 @@
 #include "core/model_memory.h"
 #include "core/setup/inkling_geometry.h"
 #include "models/context_floors.h"
+#include "models/inkling/pass_choice.h"
 #include "models/inkling/vram_constants.h"
 #include "models/inkling/vram_plan.h"
 
@@ -139,19 +140,26 @@ static void hip_engine_terms(const Settings& s, tona::inkling::VramBudget& b) {
     b.cold_share = backend::default_pick_order(shipped.key, shipped, [](const std::string&) {}).cold_share;
 }
 
-// The CUDA engine's context: with `cuda_pass` 0 the pass it chooses (ik_choose_pass): the wide one while every expert
-// stays on the card, else the narrow one
+// The CUDA engine's context: with `cuda_pass` 0 the pass it chooses (ik_choose_pass, models/inkling/pass_choice.h): the
+// wide one when its faster prefill is worth more than the decode lost on the experts its buffers move to host RAM
 static int64_t cuda_engine_ctx(const Settings& s, int64_t card, int64_t reserve, int64_t wanted, int64_t kv_row,
                                int cuda_pass) {
     int pass = cuda_pass;
     if (pass == 0) {
+        const int n_expert = kInklingFiles.n_expert;
+        auto missing = [&](int p) {
+            try {
+                return static_cast<double>(
+                    n_expert -
+                    tona::cuda::plan_ik_vram(cuda_budget(s, card, reserve, wanted, kv_row, p)).vram_experts_per_layer);
+            } catch (const std::runtime_error&) {
+                return -1.0;
+            }
+        };
+        const double narrow = missing(inkling::kCudaDefaultPass), wide = missing(inkling::kCudaFullCardPass);
         pass = inkling::kCudaDefaultPass;
-        try {
-            const auto wide =
-                tona::cuda::plan_ik_vram(cuda_budget(s, card, reserve, wanted, kv_row, inkling::kCudaFullCardPass));
-            if (wide.vram_experts_per_layer == kInklingFiles.n_expert) pass = inkling::kCudaFullCardPass;
-        } catch (const std::runtime_error&) {
-        }
+        if (wide >= 0.0 && (narrow < 0.0 || inkling::wide_pass_tradeoff(n_expert, narrow, wide, {}).wide_pays))
+            pass = inkling::kCudaFullCardPass;
     }
     return tona::cuda::plan_ik_vram(cuda_budget(s, card, reserve, wanted, kv_row, pass)).max_ctx;
 }

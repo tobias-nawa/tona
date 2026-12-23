@@ -37,6 +37,7 @@ option(TONA_BACKEND_CUDA "CUDA backend for NVIDIA GPUs (engine/backends/cuda/AGE
 tona_unit_test(cuda_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_plan.cpp LIBS tona_backend tona_model)
 tona_unit_test(inkling_cuda_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_cuda_plan.cpp LIBS tona_model)
 tona_unit_test(inkling_cuda_held SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_cuda_held.cpp LIBS tona_backend tona_model)
+tona_unit_test(inkling_pass_choice SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_pass_choice.cpp LIBS tona_backend tona_model)
 tona_unit_test(cuda_ministral3_work SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_ministral3_work.cpp LIBS tona_backend tona_model)
 tona_unit_test(inkling_cuda_kv_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_cuda_kv_plan.cpp LIBS tona_model)
 tona_unit_test(setup_plan_matrix

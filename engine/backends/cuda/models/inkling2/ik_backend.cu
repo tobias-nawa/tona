@@ -23,6 +23,7 @@
 #include "core/memory/budget.h"
 #include "core/memory/kv_fit.h"
 #include "models/inkling/kv_format.h"
+#include "models/inkling/pass_choice.h"
 #include "models/inkling/vram_constants.h"
 #include "models/inkling/vram_geometry.h"
 
@@ -100,22 +101,25 @@ bool ik_enable_drafter(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_
     }
 }
 
-// The prefill chunk (the widest pass). 1,024 is the default: with the drafter on the 16 GB card, ABBA starts at 17,000
-// and 57,660 tokens (2026-12-23, context 61,440, int8 cache) gave 1,889 and 1,954 tok/s at 1,024 against
-// 1,717 at 2,048 (12 % more), and 1,769 and 1,758 against 1,791 and 1,808 at 58K (2 % less), and 1,024 leaves 816 MiB
-// more for the cache. 512 only when experts would otherwise leave the card (the rings of the local layers, twice,
-// would displace VRAM expert slots); a pass above 1,024 only with a measured gain.
+// The prefill chunk (the widest pass): 1,024 or 512, by the comparison of time in models/inkling/pass_choice.h (the
+// faster prefill of the wide pass against the decode lost on the experts its buffers push to host RAM). Never above
+// 1,024: 2,048 gave 12 % less prefill at 17K and 2 % more at 58K, and costs 816 MiB (ABBA 2026-12-23).
 int ik_choose_pass(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, bool has_drafter = false) {
     const int forced = (int)env::integer("TONA_IK_PREFILL_CHUNK", 0);
     if (forced) return std::clamp(forced, 128, kIkWidestPass);
     if (dev.has_watchdog && dev.total_vram <= (9ULL << 30)) return kIkMaxPass;
     const int n_expert = (int)m.hp().n_expert;
-    try {
-        const IkVramPlan p = ik_make_plan(m, dev, wanted, kIkDefaultPass, has_drafter);
-        if (p.vram_experts_per_layer == n_expert) return kIkDefaultPass;
-    } catch (const std::runtime_error&) {
-    }
-    return kIkMaxPass;
+    auto missing = [&](int pass) {
+        try {
+            return (double)(n_expert - ik_make_plan(m, dev, wanted, pass, has_drafter).vram_experts_per_layer);
+        } catch (const std::runtime_error&) {
+            return -1.0;  // the card does not start with this pass
+        }
+    };
+    const double narrow = missing(kIkMaxPass), wide = missing(kIkDefaultPass);
+    if (wide < 0.0) return kIkMaxPass;
+    if (narrow < 0.0) return kIkDefaultPass;
+    return tona::inkling::wide_pass_tradeoff(n_expert, narrow, wide, {}).wide_pays ? kIkDefaultPass : kIkMaxPass;
 }
 
 class IkCudaBackend final : public backend::Backend {
