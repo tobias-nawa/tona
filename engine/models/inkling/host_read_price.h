@@ -45,7 +45,9 @@ inline double dense_bytes_per_token(const HostReadShape& s) {
 // on, all experts resident, 2026-12-23): 1.25 GB of picks and 1.93 GB of dense weights per token in 13.1 ms (24.7 ms
 // per pass at 1.88 tokens per pass) is 243 GB/s, 0.53 of 448. The same share holds for experts in host RAM: each added
 // draft position costs 35 ms at 85 slots (decode-width run), the bytes of one token's missing picks over 35 ms are 5.2
-// GB/s, 0.52 of the 10 GB/s that a kernel reads mapped host memory at. One share for both memories.
+// GB/s, 0.52 of the 10 GB/s that a kernel reads mapped host memory at. CUDA only: HIP reads host experts at the full
+// measured link (share 1.0: 6.05 % predicted against 6.2 % measured), so the half on CUDA is a loss inside its pass,
+// not a law.
 inline constexpr double kDecodeBandwidthShare = 0.53;
 
 // Seconds of one token with every expert on the card
