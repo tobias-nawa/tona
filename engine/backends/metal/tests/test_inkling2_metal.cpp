@@ -367,10 +367,12 @@ void check_prefill_and_multislot(const tona::Inkling2LoopModel& model, tona::bac
 
 int main() {
     setenv("TONA_DETERMINISTIC", "1", 1);
-    // Head size 128 is a multiple of 32, so the cache is int8 (the real path of the product) unless TONA_INKLING_KV=f16
-    // asks for the F16 control; the oracle then rounds the same way
+    // The mini check runs int8 (or the F16 control with TONA_INKLING_KV=f16) and the oracle rounds the same way. Not
+    // the 4-bit default: on the random mini weights 15 levels move the logits by a relative 1.4, so top-1 cannot tell a
+    // right row from a wrong one; the 4-bit row is proven by test_ink_kv_row and by NLL on the real model
     const char* kvf = std::getenv("TONA_INKLING_KV");
     const bool f16 = kvf != nullptr && std::string(kvf) == "f16";
+    if (!f16) setenv("TONA_INKLING_KV", "int8", 1);
     setenv(f16 ? "TONA_REF_F16KV" : "TONA_REF_KV8", "1", 1);
     setenv("TONA_SEQS", "2", 1);
     setenv("TONA_PREFILL_CHUNK", "256", 1);

@@ -198,7 +198,7 @@ void test_measured_16gb_card() {
 // The coarse steps lost a third of the context on a 16 GB AMD card for Inkling: 64K written where the engine gives
 // about 90K. The plan never asks for less than the engine gives for the top request, and says what it gives.
 // The row of Inkling per platform in the table is the platform's default format (models/inkling/kv_platform.h): 4 bit
-// on HIP (10,240 bytes over 8 visits), int8 on CUDA and Metal (18,432) until their own proof is in. On cards of 8 to
+// on HIP and Metal (10,240 bytes over 8 visits), int8 on CUDA (18,432) until its own proof is in. On cards of 8 to
 // 32 GiB as the setup configures them (the free memory of the card, the engine keeps its own reserve) the plan the
 // setup writes equals what the engine gives for that request, and the HIP plan never gives less than the int8 row gave.
 // TONA_INKLING_KV=int8 stays possible: the same call with its row (the `row_bytes` argument) gives the int8 context.
@@ -207,7 +207,7 @@ void test_inkling_default_format_per_platform() {
     const kv::Model& m = kv::model_of("inkling-2-mini-iq3_s");
     EXPECT(m.hip.pos_bytes == 10240);
     EXPECT(m.cuda.pos_bytes == 18432);
-    EXPECT(m.metal.pos_bytes == 18432);
+    EXPECT(m.metal.pos_bytes == 10240);
     struct Want {
         double card_gib;
         int64_t int4_full_request, int8_full_request, planned_int4;

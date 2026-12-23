@@ -14,7 +14,7 @@ enum class KvPlatform { Hip, Cuda, Metal, Cpu };
 
 inline constexpr tona::kv8::StateFormat kKvDefaultHip = tona::kv8::StateFormat::Int4;
 inline constexpr tona::kv8::StateFormat kKvDefaultCuda = tona::kv8::StateFormat::Int8;
-inline constexpr tona::kv8::StateFormat kKvDefaultMetal = tona::kv8::StateFormat::Int8;
+inline constexpr tona::kv8::StateFormat kKvDefaultMetal = tona::kv8::StateFormat::Int4;
 inline constexpr tona::kv8::StateFormat kKvDefaultCpu = tona::kv8::StateFormat::Int8;
 
 constexpr tona::kv8::StateFormat kv_default(KvPlatform p) {

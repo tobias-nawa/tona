@@ -74,12 +74,12 @@ void test_state_tag_and_fingerprint() {
 }
 
 // The default of each platform when TONA_INKLING_KV is unset, and the variable that overrides it on every platform: HIP
-// starts with 4 bit, CUDA and Metal with int8 until their own proof is in (kv_platform.h)
+// and Metal start with 4 bit, CUDA with int8 until its own proof is in (kv_platform.h)
 void test_platform_defaults_and_override() {
     unsetenv("TONA_INKLING_KV");
     EXPECT(kv_format(KvPlatform::Hip) == KvFormat::Int4);
     EXPECT(kv_format(KvPlatform::Cuda) == KvFormat::Int8);
-    EXPECT(kv_format(KvPlatform::Metal) == KvFormat::Int8);
+    EXPECT(kv_format(KvPlatform::Metal) == KvFormat::Int4);
     EXPECT(kv_format(KvPlatform::Cpu) == KvFormat::Int8);
     EXPECT(kv_format() == kv_default(build_platform()));
     const struct {
