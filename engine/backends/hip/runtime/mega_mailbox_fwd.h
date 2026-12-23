@@ -28,6 +28,13 @@ constexpr bool mailbox_wide(ArchId arch, unsigned n_expert) {
     return n_expert > (unsigned)MEGA_MAX_EXPERTS || arch == ArchId::NemotronHMoe || arch == ArchId::Kolibri1;
 }
 
+// A kernel profile reads router rows of its own width (Profile::max_experts). The host mailbox of the arch must have
+// that width for every expert count the profile serves; each profile asserts it, so a new wide profile fails to compile
+// until mailbox_wide() knows its arch (a Kolibri mini model once wrote past a narrow mailbox).
+constexpr bool mailbox_matches_profile(int profile_max_experts, ArchId arch, unsigned n_expert_served) {
+    return mailbox_wide(arch, n_expert_served) == (profile_max_experts > MEGA_MAX_EXPERTS);
+}
+
 template <int MaxE>
 struct MegaMailboxT;
 using MegaMailbox = MegaMailboxT<MEGA_MAX_EXPERTS>;
