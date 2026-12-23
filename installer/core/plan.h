@@ -24,6 +24,8 @@ struct Settings {
     double vram_total_gb =
         0;               // graphics memory of the card (GB), 0 where unknown or shared with the system (Mac); not saved
     double gpu_gbs = 0;  // GB/s the card reads its own memory at, 0 where unknown; not saved
+    double host_link_gbs =
+        0;  // GB/s per direction of the card's PCIe link at its best (core/pcie_rate.h), 0: unknown; not saved
     bool vram_headless = false;   // NVIDIA without a screen on the card: the engine reserve is the smaller headless one
     double vram_used_gb = 0;      // held by the programs that are open now (total less free); not saved
     bool vram_limit = false;      // the user chose vram_gb: only then it is written (the engine decides otherwise)

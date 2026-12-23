@@ -137,7 +137,8 @@ int ik_choose_pass(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wa
     const double narrow = missing(kIkMaxPass), wide = missing(kIkDefaultPass);
     if (wide < 0.0) return kIkMaxPass;
     if (narrow < 0.0) return kIkDefaultPass;
-    return tona::inkling::wide_pass_tradeoff(n_expert, narrow, wide, {}).wide_pays ? kIkDefaultPass : kIkMaxPass;
+    const double loss = ik_make_budget(m, dev, wanted, kIkDefaultPass, has_drafter).loss_per_missing_share;
+    return tona::inkling::wide_pass_tradeoff(n_expert, narrow, wide, {}, loss).wide_pays ? kIkDefaultPass : kIkMaxPass;
 }
 
 class IkCudaBackend final : public backend::Backend {

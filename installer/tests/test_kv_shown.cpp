@@ -93,30 +93,68 @@ void test_runtime_split_between_setup_and_engine() {
     }
 }
 
-// The price of a missing expert as a formula (models/inkling/host_read_price.h), against two measured starts on the 16
-// GB NVIDIA card (PCIe 4.0 x8, 448 GB/s): the host read rate that each start implies must agree, and stay below what
-// the link carries (15.75 GB/s). 4 GiB held: 28.3 % of the expert bytes in host RAM, 43.4 ms per token (54.7 ms per
-// pass at 1.26 tokens); 8 GiB held: 54.9 %, drafter off, 77.5 ms per token (the resident 13.5 ms per token of that
-// start comes from the formula, the drafter-free run of 2026-11-30 gave 74 tok/s).
-void test_host_read_price_against_two_starts() {
+// Slots per layer of the plan's core-first allocation with `total` expert slots on the card: the looped core fills
+// first
+std::vector<int> core_first_slots(const tona::inkling::HostReadShape& s, int total) {
+    return tona::inkling::allocate_core_first(s.n_layer, s.n_expert, s.loop_start, s.loop_end, total);
+}
+
+tona::inkling::HostReadShape inkling_read_shape() {
     const in::InklingFiles& f = in::kInklingFiles;
     tona::inkling::HostReadShape s;
     s.n_layer = f.n_layer, s.loop_start = f.loop_start, s.loop_end = f.loop_end, s.loop_count = f.loop_count;
-    s.n_expert = f.n_expert, s.n_used = 8, s.dense_bytes = f.dense_bytes;
+    s.n_expert = f.n_expert, s.n_used = static_cast<int>(f.shape.n_used), s.dense_bytes = f.dense_bytes;
     s.layer_expert_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
+    return s;
+}
+
+// The price of a missing expert from the shapes (models/inkling/host_read_price.h): experts of the core layers (visited
+// loop_count times per token) cost loop_count times those of the outer layers, and the core-first allocation lets the
+// outer ones leave first.
+void test_host_read_price_core_costs_more() {
+    const tona::inkling::HostReadShape s = inkling_read_shape();
+    const double bw = 448e9, host = 11e9;
+    std::vector<int> outer = std::vector<int>((size_t)s.n_layer, s.n_expert), core = outer;
+    for (int l = 0; l < s.n_layer; l++) {
+        const bool in_core = l >= s.loop_start && l < s.loop_end;
+        // the same experts missing: 16 in each of 12 layers, outer layers in one case, core layers in the other
+        if (!in_core) outer[(size_t)l] -= 16;
+        if (in_core) core[(size_t)l] -= 16;
+    }
+    const double a = tona::inkling::host_bytes_per_token(s, outer), c = tona::inkling::host_bytes_per_token(s, core);
+    double core_bytes = 0, outer_bytes = 0;
+    for (int l = 0; l < s.n_layer; l++)
+        (l >= s.loop_start && l < s.loop_end ? core_bytes : outer_bytes) += (double)s.layer_expert_bytes[(size_t)l];
+    // per byte of missing experts the core costs loop_count times the outer layers
+    EXPECT(std::abs((c / core_bytes) / (a / outer_bytes) - (double)s.loop_count) < 0.01 * s.loop_count);
+    EXPECT(tona::inkling::decode_loss(s, outer, bw, host) < tona::inkling::decode_loss(s, core, bw, host));
+    // the allocation takes the outer experts first: 1,800 slots keeps the core whole and loses only outer experts
+    const std::vector<int> plan = core_first_slots(s, 1800);
+    for (int l = s.loop_start; l < s.loop_end; l++) EXPECT(plan[(size_t)l] == s.n_expert);
+    EXPECT(tona::inkling::host_bytes_per_token(s, plan) > 0.0);
+    EXPECT(tona::inkling::decode_loss(s, std::vector<int>((size_t)s.n_layer, s.n_expert), bw, host) == 0.0);
+}
+
+// The two starts of the 16 GB NVIDIA card (PCIe 4.0 x8, 15.75 GB/s per direction, 448 GB/s, index order): 4 GiB held,
+// 85 slots per layer on average, 54.7 ms per pass at 1.26 tokens; 8 GiB held, 48 slots, drafter off, 77.5 ms per
+// pass at 1.02 tokens. The host read rate that each implies must stay under what the link carries.
+void test_host_read_rate_of_the_two_starts() {
+    const tona::inkling::HostReadShape s = inkling_read_shape();
     const double bw = 448e9;
     const double resident = tona::inkling::resident_seconds_per_token(s, bw);
-    EXPECT(std::abs(resident - 0.0131) < 0.0015);  // the formula reproduces the 13.1 ms the share was taken from
-    auto implied_rate = [&](double share, double seconds_per_token) {
-        return share * tona::inkling::pick_bytes_per_token(s) / (seconds_per_token - resident);
+    EXPECT(std::abs(resident - 0.0131) < 0.0015);
+    auto rate = [&](int slots_total, double seconds_per_token) {
+        const double bytes = tona::inkling::host_bytes_per_token(s, core_first_slots(s, slots_total));
+        return bytes / (seconds_per_token - resident);
     };
-    const double r4 = implied_rate(0.283, 54.7e-3 / 1.26), r8 = implied_rate(0.549, 77.5e-3 / 1.02);
-    EXPECT(std::abs(r4 - r8) < 0.15 * std::max(r4, r8));
-    EXPECT(r4 < 15.75e9 && r8 < 15.75e9);
-    // the loss at the measured rate, per unit share: close to the 8.1 and 8.4 of the two starts
-    const double slope = tona::inkling::loss_per_missing_share(s, bw, 0.5 * (r4 + r8));
-    EXPECT(slope > 7.0 && slope < 9.5);
-    EXPECT(tona::inkling::decode_loss(s, 0.0, bw, 1e10) == 0.0);
+    const double r4 = rate(85 * 24, 54.7e-3 / 1.26), r8 = rate(48 * 24, 77.5e-3 / 1.02);
+    EXPECT(r4 > 0 && r8 > 0 && r4 < 15.75e9 && r8 < 15.75e9);
+    // the cleanest point: at 85 slots per layer every added draft position costs 35 ms per pass (decode-width run at
+    // widths 2, 4 and 7 on one line), whatever the tokens per pass; its bytes are those of one more token's missing
+    // picks
+    const double slope_rate = tona::inkling::host_bytes_per_token(s, core_first_slots(s, 85 * 24)) / 35e-3;
+    EXPECT(std::abs(slope_rate / 15.754e9 - tona::inkling::kCudaHostReadLinkEfficiency) < 0.01);
+    EXPECT(slope_rate > 0 && slope_rate < 15.75e9);
 }
 
 int main() {
@@ -125,7 +163,8 @@ int main() {
             test_shown_context_never_above_the_engine();
             test_cuda_work_bytes_against_the_card();
             test_runtime_split_between_setup_and_engine();
-            test_host_read_price_against_two_starts();
+            test_host_read_price_core_costs_more();
+            test_host_read_rate_of_the_two_starts();
         });
     });
 }

@@ -18,6 +18,7 @@
 #include "core/memory/priority.h"
 #include "core/memory/vram_reserve.h"
 #include "core/model_memory.h"
+#include "core/pcie_rate.h"
 #include "core/setup/inkling_geometry.h"
 #include "models/context_floors.h"
 #include "models/inkling/host_read_price.h"
@@ -125,8 +126,6 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
     b.n_layer = f.n_layer, b.loop_start = f.loop_start, b.loop_end = f.loop_end, b.loop_count = f.loop_count;
     b.layer_expert_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
     b.free_host_ram = free_host_bytes(s);
-    // the card's own host read rate is measured by the engine at its start; the setup plans with the one of the card
-    // that the price was measured on
     inkling::HostReadShape shape;
     shape.n_layer = f.n_layer, shape.loop_start = f.loop_start, shape.loop_end = f.loop_end;
     shape.loop_count = f.loop_count, shape.n_expert = f.n_expert, shape.n_used = static_cast<int>(f.shape.n_used);
@@ -134,8 +133,13 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
     shape.layer_expert_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
     // a card whose bandwidth is not known plans as the card of the reference start (448 GB/s)
     const double device_bytes_per_s = (s.gpu_gbs > 0 ? s.gpu_gbs : inkling::kCudaReferenceDeviceGbs) * 1e9;
+    // the card's own host read rate is measured by the engine at its start; the setup takes the link the card reports
+    // (reference link when it does not) times the share of it that a kernel reaches
+    const double link = s.host_link_gbs > 0
+                            ? s.host_link_gbs * 1e9
+                            : pcie_bytes_per_s(inkling::kCudaReferenceLinkGen, inkling::kCudaReferenceLinkWidth);
     b.loss_per_missing_share =
-        inkling::loss_per_missing_share(shape, device_bytes_per_s, inkling::kCudaReferenceHostReadRate);
+        inkling::loss_per_missing_share(shape, device_bytes_per_s, link * inkling::kCudaHostReadLinkEfficiency);
     return b;
 }
 

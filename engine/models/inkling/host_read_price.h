@@ -49,21 +49,61 @@ inline double resident_seconds_per_token(const HostReadShape& s, double device_b
     return (pick_bytes_per_token(s) + dense_bytes_per_token(s)) / (device_bytes_per_s * kDecodeBandwidthShare);
 }
 
-// Extra seconds per token when a share of the picks goes to host RAM
-inline double extra_seconds_per_token(const HostReadShape& s, double missing_pick_share, double host_bytes_per_s) {
-    return missing_pick_share * pick_bytes_per_token(s) / host_bytes_per_s;
+// The share of a layer's picks that go to host RAM when `slots` of its experts are on the card. `cold_share[n]` is the
+// share of the picks on the n least picked experts (pick_order.h); empty: every expert counts the same.
+inline double missing_pick_share(const HostReadShape& s, int slots, const std::vector<double>& cold_share) {
+    const int missing = std::clamp(s.n_expert - slots, 0, s.n_expert);
+    if (missing == 0 || s.n_expert <= 0) return 0.0;
+    if ((int)cold_share.size() > missing) return cold_share[(size_t)missing];
+    return (double)missing / s.n_expert;
 }
 
-// Decode speed lost at a share of the picks in host RAM: extra / (resident + extra)
-inline double decode_loss(const HostReadShape& s, double missing_pick_share, double device_bytes_per_s,
-                          double host_bytes_per_s) {
-    const double extra = extra_seconds_per_token(s, missing_pick_share, host_bytes_per_s);
+// Expert bytes one token reads from host RAM: per layer, its visits times the picks' bytes times the share of its picks
+// that miss. The core layers (visited loop_count times) and the outer ones differ, so the same number of missing
+// experts costs loop_count times as much in the core.
+inline double host_bytes_per_token(const HostReadShape& s, const std::vector<int>& slots_by_layer,
+                                   const std::vector<double>& cold_share = {}) {
+    double b = 0.0;
+    for (int l = 0; l < s.n_layer && l < (int)s.layer_expert_bytes.size() && l < (int)slots_by_layer.size(); l++)
+        b += layer_visits(s, l) * s.n_used * (double)s.layer_expert_bytes[(size_t)l] / s.n_expert *
+             missing_pick_share(s, slots_by_layer[(size_t)l], cold_share);
+    return b;
+}
+
+// Extra seconds per token over the host read rate of the card
+inline double extra_seconds_per_token(const HostReadShape& s, const std::vector<int>& slots_by_layer,
+                                      double host_bytes_per_s, const std::vector<double>& cold_share = {}) {
+    return host_bytes_per_token(s, slots_by_layer, cold_share) / host_bytes_per_s;
+}
+
+// Decode speed lost with these experts on the card: extra / (resident + extra)
+inline double decode_loss(const HostReadShape& s, const std::vector<int>& slots_by_layer, double device_bytes_per_s,
+                          double host_bytes_per_s, const std::vector<double>& cold_share = {}) {
+    const double extra = extra_seconds_per_token(s, slots_by_layer, host_bytes_per_s, cold_share);
     return extra / (resident_seconds_per_token(s, device_bytes_per_s) + extra);
 }
 
-// The loss per unit share at the start of the curve, which the context rule uses (plan_default_context): the slope
-inline double loss_per_missing_share(const HostReadShape& s, double device_bytes_per_s, double host_bytes_per_s) {
-    return pick_bytes_per_token(s) / host_bytes_per_s / resident_seconds_per_token(s, device_bytes_per_s);
+// Loss per unit of the missing share of the expert bytes at the start of the curve, which plan_default_context uses.
+// The first experts to leave are the outer layers' (allocate_core_first_bytes), visited once: one missing expert per
+// outer layer takes the picks of one visit and frees outer bytes, so
+//   slope = (outer visits x n_used / n_expert x outer bytes / host rate / resident s) / (outer bytes / all bytes)
+// which reduces to the visits share of the outer layers over their share of the bytes (0.5 for Inkling).
+inline double loss_per_missing_share(const HostReadShape& s, double device_bytes_per_s, double host_bytes_per_s,
+                                     const std::vector<double>& cold_share = {}) {
+    double outer_bytes = 0.0, all_bytes = 0.0, outer_visits_bytes = 0.0;
+    for (int l = 0; l < s.n_layer && l < (int)s.layer_expert_bytes.size(); l++) {
+        const double b = (double)s.layer_expert_bytes[(size_t)l];
+        all_bytes += b;
+        if (layer_visits(s, l) > 1.0) continue;
+        outer_bytes += b;
+        outer_visits_bytes += layer_visits(s, l) * b;
+    }
+    if (outer_bytes <= 0.0 || all_bytes <= 0.0 || s.n_expert <= 0) return 0.0;
+    // one expert of the coldest order (cold_share[1], or 1 / n_expert) leaves each outer layer
+    const double one = cold_share.size() > 1 ? cold_share[1] : 1.0 / s.n_expert;
+    const double picks = outer_visits_bytes / s.n_expert * s.n_used * one;
+    const double missing_share = outer_bytes / s.n_expert / all_bytes;
+    return picks / host_bytes_per_s / resident_seconds_per_token(s, device_bytes_per_s) / missing_share;
 }
 
 }  // namespace tona::inkling

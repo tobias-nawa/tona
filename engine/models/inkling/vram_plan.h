@@ -30,8 +30,9 @@ inline constexpr double kContextLossShare = 0.029;
 // Decode speed lost per unit of the share of the router's picks that go to experts in host RAM (HIP, gfx1200, drafter
 // on): short prompts of 8 kinds, 12.6 % of the expert bytes missing in index order (so 12.6 % of the picks), 6.2 % less
 // decode tok/s, so 0.49; the 16K prompt lost 3.8 % per pass (0.30), so the short chat is the case the rule protects.
-// Measured 2026-12-23, research/measurements/2026-12-23-hip-vram-accounting.md. Not measured on CUDA: the HIP value is
-// used there.
+// Measured 2026-12-23, research/measurements/2026-12-23-hip-vram-accounting.md. The missing experts were the
+// outer layers' (visited once per token, 12 of the 48 visits): the value is per unit of the missing share of the expert
+// bytes when the outer layers leave first, as the allocation does. CUDA: host_read_price.h gives its value.
 inline constexpr double kLossPerMissingShare = 0.49;
 
 struct VramBudget {
