@@ -1,7 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Anthropic API: POST /v1/messages (plain and streamed) and /v1/messages/count_tokens
-#include <cstdio>
 #include <format>
 
 #include "models/chat/chat_tokens.h"
@@ -378,10 +377,7 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
     if (!parse_request(ctx, *slot, in, res, q, *job)) return;
     // The Anthropic API's wording: Claude Code recognizes the overflow by it (auto-compact)
     if ((int64_t)job->prompt.size() + 8 > slot->engine->max_ctx()) {
-        // A refused request has no Request row from the engine, so a reader of the log needs this one
-        fprintf(stderr, "%s Request [%s]: refused, %zu prompt tokens, %lld maximum\n", hms().c_str(),
-                req.get_header_value("X-Tona-Project").c_str(), job->prompt.size() + 8,
-                static_cast<long long>(slot->engine->max_ctx()));
+        log_refused(*job, job->prompt.size() + 8, slot->engine->max_ctx());
         return send_error(
             res, 400,
             anthropic_error("invalid_request_error", std::format("prompt is too long: {} tokens > {} maximum",

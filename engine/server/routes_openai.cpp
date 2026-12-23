@@ -249,8 +249,10 @@ void run_queued_openai_stream(ServerContext& ctx, const std::shared_ptr<ModelSlo
     auto job = std::make_shared<Job>();
     httplib::Response dummy;
     if (!parse_request(ctx, *slot, in, dummy, q, *job)) return write_sse_error(sink, "invalid request");
-    if ((int64_t)job->prompt.size() + 8 > slot->engine->max_ctx())
+    if ((int64_t)job->prompt.size() + 8 > slot->engine->max_ctx()) {
+        log_refused(*job, job->prompt.size() + 8, slot->engine->max_ctx());
         return write_sse_error(sink, "prompt exceeds maximum context length");
+    }
     configure_job(*job, q, slot->chat);
     slot->engine->submit(job);
     JobCancelGuard cancel_guard(job.get());
@@ -311,12 +313,14 @@ void handle_completions(ServerContext& ctx, const httplib::Request& req, httplib
     Request q;
     auto job = std::make_shared<Job>();
     if (!parse_request(ctx, *slot, in, res, q, *job)) return;
-    if ((int64_t)job->prompt.size() + 8 > slot->engine->max_ctx())
+    if ((int64_t)job->prompt.size() + 8 > slot->engine->max_ctx()) {
+        log_refused(*job, job->prompt.size() + 8, slot->engine->max_ctx());
         // OpenAI's wording (context_length_exceeded)
         return openai_error(res, 400,
                             std::format("This model's maximum context length is {} tokens. However, your "
                                         "messages resulted in {} tokens.",
                                         slot->engine->max_ctx(), job->prompt.size() + 8));
+    }
     configure_job(*job, q, slot->chat);
     slot->engine->submit(job);
     JobCancelGuard cancel_guard(job.get());

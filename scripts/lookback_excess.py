@@ -23,10 +23,10 @@ from collections import Counter
 import lookback_pairing as pairing
 
 REQ = re.compile(
-    r"^(\d\d):(\d\d):(\d\d) Request \[(\w+)\]: (\d+) prompt tokens"
+    r"^(\d\d):(\d\d):(\d\d) Request(?: \[([^\]]*)\])?: (\d+) prompt tokens"
     r"(?: \((\d+) reused, (\d+) computed in ([\d.]+) (m?s).*?\), (\d+) tokens in ([\d.]+) s)?"
 )
-REFUSED = re.compile(r"^(\d\d):(\d\d):(\d\d) Request \[(\w*)\]: refused, (\d+) prompt tokens")
+REFUSED = re.compile(r"^(\d\d):(\d\d):(\d\d) Request(?: \[([^\]]*)\])?: refused, (\d+) prompt tokens")
 
 
 def seconds_of_day(m):
@@ -47,7 +47,7 @@ def log_rows(path, with_refused=False):
                 dict(
                     t=line[:8],
                     end_s=seconds_of_day(m),
-                    label=m[4],
+                    label=m[4] or "",
                     prompt=p,
                     reused=int(m[6] or 0),
                     computed=int(m[7] or p),
@@ -65,7 +65,7 @@ def log_rows(path, with_refused=False):
                 dict(
                     t=line[:8],
                     end_s=seconds_of_day(m),
-                    label=m[4],
+                    label=m[4] or "",
                     prompt=p,
                     reused=0,
                     computed=0,
@@ -203,7 +203,7 @@ def refusals(rows, d):
 
 def load(d):
     """(rows, bodies, refused) of a run directory; refused requests are left out of rows and bodies."""
-    rows = [r for r in log_rows(d + "/server.log", with_refused=True) if r["label"] != "idle"]
+    rows = [r for r in log_rows(d + "/server.log", with_refused=True) if "idle" not in r["label"].split(", ")]
     dumps = [dump_info(f) for f in sorted(glob.glob(d + "/dump/*.json"))]
     n_refused, has_rows = refusals(rows, d)
     if not n_refused and len(rows) == len(dumps):
