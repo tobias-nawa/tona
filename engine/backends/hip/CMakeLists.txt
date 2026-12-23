@@ -316,6 +316,11 @@ target_include_directories(test_gpu_inkling_ops PRIVATE ${PROJECT_SOURCE_DIR} ${
 target_link_libraries(test_gpu_inkling_ops PRIVATE tona_gpu tona_cpu)
 add_test(NAME gpu_inkling_ops COMMAND test_gpu_inkling_ops)
 set_tests_properties(gpu_inkling_ops PROPERTIES LABELS gpu)
+tona_hip_exe(test_gpu_inkling_moe tests/test_gpu_inkling_moe.hip)
+target_include_directories(test_gpu_inkling_moe PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/testing)
+target_link_libraries(test_gpu_inkling_moe PRIVATE tona_gpu tona_cpu)
+add_test(NAME gpu_inkling_moe COMMAND test_gpu_inkling_moe)
+set_tests_properties(gpu_inkling_moe PROPERTIES LABELS gpu)
 
 tona_hip_exe(test_gpu_ministral3_kv8 tests/test_gpu_ministral3_kv8.hip)
 target_include_directories(test_gpu_ministral3_kv8 PRIVATE ${PROJECT_SOURCE_DIR})

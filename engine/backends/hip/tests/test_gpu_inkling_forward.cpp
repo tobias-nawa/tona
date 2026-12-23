@@ -331,11 +331,23 @@ int report_verify(const Args& a, const Totals& t) {
     return pass ? 0 : 1;
 }
 
-int report_compare(const Totals& t) {
+// The bound of a named tensor relative to its largest magnitude: 1e-2 (f32 oracle against the GPU's f16 and int8 math),
+// plus, when the cache is quantized, one grid step for the projections (they read the residual that earlier layers
+// shaped) and one step of K and one of V for the tensors behind the attention: a value that the two roundings place on
+// different sides of a rounding boundary differs by a step, 1 / (2^bits - 1) of the row's range. Measured on the mini
+// Inkling (24 tokens, one prompt, forced routing), attn_out worst: f16 6.4e-3, int8 1.1e-2, int4 7.5e-2; Kcur worst
+// with int4 1.1e-2.
+double tap_bound(const std::string& name, int kv_bits) {
+    const bool after_attention = name != "Qcur" && name != "Kcur" && name != "Rcur" && name != "Vcur";
+    const double step = kv_bits > 0 ? 1.0 / (std::pow(2.0, kv_bits) - 1.0) : 0.0;
+    return 1e-2 + (after_attention ? 2.0 : 1.0) * step;
+}
+
+int report_compare(const Totals& t, int kv_bits) {
     bool ok = true;
     for (const auto& [name, w] : t.worst) {
         std::printf("%-12s worst relative max diff %.3g (%s)\n", name.c_str(), w.rel, w.where.c_str());
-        ok &= w.rel <= 1e-2;
+        ok &= w.rel <= tap_bound(name, kv_bits);
     }
     const double n = std::max(1, t.logit_rows);
     if (t.steps)
@@ -387,7 +399,8 @@ int run_test(const Args& a) {
         });
     size_t pending = 0;
     for (size_t s = 0; s < ids.size(); s++) rig.token(ids, s, a.chunk, pending);
-    return report_compare(rig.tot);
+    const int kv_bits = fmt == tona::inkling::KvFormat::Int4 ? 4 : fmt == tona::inkling::KvFormat::Int8 ? 8 : 0;
+    return report_compare(rig.tot, kv_bits);
 }
 
 }  // namespace
