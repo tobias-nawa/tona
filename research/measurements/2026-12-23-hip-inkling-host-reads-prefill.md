@@ -49,23 +49,33 @@ each (22.9 GB at most, 62.7 ms per pass while the machine was loaded).
 ## Counter cost (decode, always-on)
 
 - Question: does the always-on pick counter (one atomic add per pick in the router kernel) cost decode time?
-- Plan: Inkling only, 4 starts in the order A B B A (A = base `4777002a` build, B = `711f3c4e` build), 6 requests per
-  start of 300 tokens at temperature 0 with six distinct prompts (a request number in the text, 1,815 prompt tokens
-  each, no prefix reuse), `TONA_DECODE_DIAG` unset, the DSpark drafter on, exclusive queue, no builds during it.
-  Pairs: request k of an A start against request k of the B start next to it (12 pairs, the order effect cancels
-  between the two blocks). Metric: milliseconds per pass (generation time over passes), because tokens per pass differ
-  with the text and tokens per second would mix that in. Keep rule: the 95% paired t interval excludes a loss above 0.5%.
-- Result: A 33.78 ms per pass, B 33.39 ms per pass; B minus A -0.39 ms (-1.2%), interval [-0.79, +0.02] ms =
-  [-2.3%, +0.04%]. The interval excludes a loss above 0.5%. The counters stay on in every pass. The quiet check before
-  the runs said warning (load average 12, 1.65 GiB VRAM held by others), so the absolute numbers are 8% above those of the
-  earlier idle start (36 ms in the first-request proof), the pairs are interleaved against that.
-- Tokens per second of the same pairs: 68.3 against 66.6 (-2.5%, interval [-5.3%, +0.3%]) because the paired requests
-  differ in tokens per pass (2.1 to 2.5); that metric is not used for the decision.
+- First try, with the drafter (4 starts A B B A, 12 request pairs, A = base `4777002a`, B = `711f3c4e`): ms per pass
+  -1.0% [-1.9, -0.1], tokens per pass -3.3% [-6.3, -0.2], passes +3.6% [+0.1, +7.1]. B accepted fewer draft tokens
+  and ran more, narrower passes, so this price is confounded and is not used. The server's draft gate is timed (it reads
+  the clock of the last pass, `server/draft.cpp`, `server/scheduler/pass_cost_model.h`; read, not measured as the
+  cause), so a change of timing alone can move the pass count in normal mode.
+- Same text with the drafter, server path, `TONA_DETERMINISTIC=1`, six prompts of 300 tokens, A against B: all six texts
+  are byte-equal and the pass counts are equal (136, 146, 140, 143, 136, 144). In normal mode two starts of A on
+  prompt 5 differ in text (byte 69) with equal pass counts: the run-to-run freedom of normal mode.
+- Start lines of A and B side by side: 99 expert slots per layer and 1.9 GB pinned in both; context 255,864 against
+  255,750 positions (4,522 against 4,520 MiB free after the weights, other programs hold VRAM that moves by that much;
+  the counter table is a few tens of KB); predicted decode loss 5.31% against 5.37%. The plan does not move by the
+  counters beyond that spread (unchecked: the card-rate calibration at start also varies).
+- Price without the confounder: no drafter, every pass one token (298 passes per request), same ABBA order, same six
+  prompts, 300 tokens, 12 pairs, ms per pass from the request line (resolution 0.1 s per request):
+  A 16.97 ms, B 16.88 ms, B minus A -0.08 ms (-0.5%), 95% paired t interval [-1.1%, +0.07%]. The interval excludes a loss
+  above 0.5%, so the counter stays on in every pass.
+- Verify pass: 8 picks of experts per token and 48 MoE visits give 384 atomics per token, so a verify pass of 8 tokens
+  has at most 3,072. From the upper end of the decode interval (+0.07% of 16.97 ms = 0.012 ms over 384 picks, 31 ns per
+  pick as a bound, the measured mean is below zero), a verify pass costs at most about 0.1 ms, 0.3% of a 34 ms pass.
+  Not measured on its own.
+- The quiet check before the runs said warning (load average about 12, 1.65 GiB VRAM held by others); the pairs are
+  interleaved against that.
 
 ## Bit-equality of the committed build
 
 `tona-logits-dump` of the base build and of the committed `711f3c4e` build, 200 ids, last 8 rows: identical with
-`TONA_DETERMINISTIC=1` and identical with `--prefill`.
+`TONA_DETERMINISTIC=1` and identical with `--prefill`. The server path with the drafter is equal as shown above.
 
 ## Drop record: host ring for the prefill of Inkling on HIP
 
@@ -79,8 +89,13 @@ and 7% measured against all experts resident; no copy scheme can remove more tha
    per extra part, parts of 7 experts, two slots of 37 MB) leaves 20 ms of copy plus 23 ms of part overhead against the
    40 ms of direct reads now: 0 to 13 ms per chunk, 0 to 2.4% of a chunk. The constants come from an RTX 5060 Ti and have
    not been measured on HIP.
-3. Fresh search: not done in this change. Before the drop is final, run `tools/papers/scan.py` for expert offload
-   prefetch rings and note date, topics and window here.
+3. Fresh search: the arXiv and GitHub scan of 2026-11-30 to 2026-12-22 (topics v1, 1,039 rows,
+   `research/papers-screened.tsv` on `feat/rc9-changelog` at `1773668f`) was grepped for the topics moe-offload and
+   memory-pressure: 112 rows, 100 dropped, none is a prefill copy ring for host-resident experts on HIP. Closest, read
+   by title and reason only: 2612.14885 (expert movement in MoE offloading), 2612.02987 (expert prefetch on high
+   bandwidth flash), 2612.16084 (SSD-backed MoE with nested precision experts), 2612.00738 (expert usage by task, for
+   caching), llama.cpp#33490 (moe-cache direct I/O expert uploads) and #33482 (HIP staged uploads). No new scan run;
+   none of them was read in full.
 4. Result on record: see the first sentence of this section.
 
 What brings the question back:
