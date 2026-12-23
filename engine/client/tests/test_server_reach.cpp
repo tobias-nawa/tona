@@ -75,7 +75,8 @@ void set_nonblocking(Sock s) {
 }
 
 // A listener that never accepts, with its accept queue filled: Linux drops the next SYN (the connect times out),
-// Windows refuses it. Both mean a busy server, and both must come out as Silent, not as "not running".
+// Windows refuses it, macOS resets or refuses it. All mean a busy server and must come out as Silent, not as "not
+// running".
 void test_a_full_accept_queue_is_busy_not_down() {
     const auto close_socket = [](Sock s) {
 #ifdef _WIN32
