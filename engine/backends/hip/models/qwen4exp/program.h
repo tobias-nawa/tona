@@ -90,6 +90,8 @@ private:
     void gr(const GatedResidual& S, float* inject_out, PfGR* rec);
     void combine(const float* yy, const float* inj, const GatedResidual* next);
     void feat(uint32_t l);
+    // TONA_TAP_OUT: a copy of the hyper-connection residual (all streams) after each layer (gpu/mega_tap.h)
+    void tap();
     void emit_attention(uint8_t* kv, float* pool);
 
     // --- target program (layer.cpp, moe.cpp)

@@ -33,6 +33,7 @@ void Qwen4ExpProgram::between_layers(uint32_t l) {
         ple_block(l);
     } else {
         combine(b_.y, b_.inject_f, &m_.layers()[l].gr_attn);
+        tap();
         feat(l);
         layer(l);
     }
@@ -40,6 +41,7 @@ void Qwen4ExpProgram::between_layers(uint32_t l) {
 
 void Qwen4ExpProgram::head_block() {
     combine(b_.y, b_.inject_f, &m_.gr_head());
+    tap();
     gr(m_.gr_head(), nullptr, &res_->head);
     pb_.mv_begin();
     g_.head_w_ = g_.upload(*m_.output());
@@ -51,6 +53,7 @@ void Qwen4ExpProgram::head_block() {
 void Qwen4ExpProgram::ple_block(uint32_t l) {
     const Layer& P = m_.layers()[h_.ple_layer];
     combine(b_.y, b_.inject_f, nullptr);
+    tap();
     feat(l);
     g_.pf_ple_nk_ = g_.upload_f32(*P.ple_norm_key), g_.pf_ple_nq_ = g_.upload_f32(*P.ple_norm_query);
     g_.pf_ple_nc_ = g_.upload_f32(*P.ple_norm_conv), g_.pf_ple_conv_ = g_.upload_f32(*P.ple_conv1d);
