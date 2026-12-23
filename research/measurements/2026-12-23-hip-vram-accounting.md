@@ -1,0 +1,108 @@
+# What the HIP planners did not count, and what a full card costs Inkling, 2026-12-23
+
+Question: why does a 16 GB AMD card lose 15 to 23 percent at a context of 131,072 and more, with the same experts resident
+and the same bytes planned (#1636)?
+
+## Plan
+
+- Scope: Inkling 2 Mini IQ3_S with the DSpark drafter, packed 4-bit rows (10,240 B per position plus 4,096 B for the
+  drafter), one sequence, `TONA_LOOKBACK=off`, one fixed 16K prompt (16,480 tokens), per start one prefill request and
+  five repeats of 300 tokens (decode). Card: RX 9060 XT (`gfx1200`, 15.9 GiB). Contexts 65,536 to 262,144.
+- Expectation before the runs: speed falls only when the card has no room left; the 2 MiB steps of the driver and the
+  desktop's share explain the gap between the plan and the card.
+- Tooling active: a per-second reader of the used VRAM and GTT (system memory held by the card), the clocks and the
+  power of the card; the machine was not quiet (other programs held 0.8 to 1.1 GiB of VRAM, load average 10 to 13), so the
+  values carry that noise. `tools/hw_report.py` and `tools/quiet_check.py` ran before each stage; every stage logged a
+  quiet warning (CPU use of other programs, load average).
+
+## Speed against the context (planner of the time, memory read from `hipMemGetInfo`)
+
+Median of five repeats, one start per context unless noted. Decode is the per-pass time of the 16K prompt with the
+drafter (decode tokens per second times tokens per pass, labeled ms per pass); prefill is tokens per second of the first
+request.
+
+| Context | Used VRAM after load (MiB of 16,304) | GTT growth (MiB) | ms per pass (decode) | Decode tok/s | Prefill tok/s |
+|---|---|---|---|---|---|
+| 65,536 | 15,310 | 0 | 33.4 | 60.4 | 2,227 |
+| 81,920 | 15,534 | 0 | 33.6 | 60.3 | 2,227 |
+| 98,304 | 15,758 | 0 | 33.6 | 60.3 | 2,227 |
+| 114,688 | 15,982 | 0 | 33.5 | 60.4 | 2,227 |
+| 131,072 | 16,058 | 190 | 40.9 | 49.8 | 1,772 |
+| 147,456 | 16,053 | 340 | 41.8 | 49.6 | 1,894 |
+
+Three starts per context at the larger steps (mean): 168,960 prefill 1,714 tok/s (-23.0 % against 65,536), decode
+50.5 tok/s (-15.7 %); 262,144 prefill 1,760 (-21.0 %), decode 50.7 (-15.4 %). At 131,072 and above the GPU clock falls
+from about 3,400 to 2,650 MHz and the power from 142 to 93 W: the GPU waits for memory.
+
+Every section of the verify pass grows at 262,144 against 65,536 (attention 4.22 to 5.82 ms, expert gate/up 6.20 to
+7.65, QKV matvec 3.43 to 4.40, total 31.7 to 39.5 ms), including matvecs on weights that do not depend on the context.
+
+## Ballast proof
+
+A second process held device memory while the engine ran at 65,536 with the same plan and 128 expert slots, until the
+card's used memory equaled the 131,072 case (16,056 MiB): 60.6 ms per pass (+81 %), decode 33.8 tok/s, prefill 1,212
+tok/s, GTT +1,090 MiB, GPU clock 1,677 MHz, 56 W. The same allocation size without the ballast ran at 33.4 ms. The cause
+is a full card with engine buffers in system memory, not the size of the KV allocation.
+
+Prefill extras at 65,536 (one start each): FP8 core copy off: decode unchanged (34.1 ms), prefill -2.6 %; prompt chunk
+1024 instead of 2048: decode unchanged (34.0 ms), prefill -2.6 %; both off: prefill -5.1 %.
+
+## What `hipMemGetInfo` counts
+
+| State | `hipMemGetInfo` free (MiB) | amdgpu used (MiB) |
+|---|---|---|
+| Fresh process, desktop holds 1,123 MiB | 16,236 of 16,304 | 1,123 |
+| This process holds 4 GiB | 11,994 | 5,389 |
+| This process holds 12 GiB | 3,994 | 13,389 |
+
+`hipMemGetInfo` counts only the calling process (plus 68 MiB). The Inkling, Ministral 3 and Granite planners read it,
+so the desktop's share never entered their plans. After the change, `vram_info_sysfs()` (`platform/vram_sysfs.cpp`)
+takes the smaller of the amdgpu figure of the card (matched by PCI address) and the `hipMemGetInfo` figure.
+
+## Where the 723 MiB between the requested bytes and the card went
+
+At context 65,536, 1,077 `hipMalloc` calls requested 13,734 MiB (the engine's own sum, 14.40 GB, matches). The card's
+used memory grew by 14,457 MiB during the load.
+
+| Part | MiB |
+|---|---|
+| Rounding of the 360 buffers of 2 MiB and more to the 2 MiB step the driver allocates in (each buffer also carries 64 padding bytes, so exact multiples move to the next step) | about 517 (calculated from the logged sizes) |
+| Code objects, queues and runtime pools (remainder, not itemized) | about 206 |
+| Total | 723 |
+
+The first arena (slices of blocks of 1/512 of the card for buffers under half a block) took used memory at 65,536 from
+15,310 to 15,109 MiB (-201 MiB, the buffers of 16 MiB and more stay separate allocations) and moved the loss step to
+between 131,072 (34.4 ms per pass, GTT flat) and 147,456. The desktop's 1,123 MiB, not in the plan, is a separate and
+larger part of why the card ended full.
+
+## Planner against the engine (drafter charged per planned position)
+
+Request 262,144, one sequence, 16 GB card, engine startup log: int8 rows with drafter 179,721 positions (planner
+179,386; before 165,157), F16 rows with drafter 101,106 (planner 100,905; before 92,901), without drafter 231,183 (int8)
+and 130,040 (F16), unchanged.
+
+## Acceptance runs (queued)
+
+| Check | Result |
+|---|---|
+| Inkling at request 262,144: free VRAM by amdgpu after the load at least the reserve | -: not measured |
+| Inkling at 262,144 and 65,536: ms per pass about 34, GTT flat | -: not measured |
+| Ministral 3: free VRAM by amdgpu after the load | -: not measured |
+| Granite: free VRAM by amdgpu after the load | -: not measured |
+| Bits (2,965 values) with the arena | -: not measured |
+| Speed with the arena, three starts | -: not measured |
+
+## Calculated: what the plan gives with the desktop counted
+
+Planner harness with the real `plan_vram`, desktop 1,123 MiB, reserve 1,024 MiB, all values calculated (no card run).
+Chunk 1024 buffers 1,203 MB, chunk 256 buffers 433 MB, extra for chunk 2048 1,102 MB, FP8 core copy 312 MB.
+
+| Card | Context planned, all experts resident | Context planned today (experts may go to host RAM) | Expert slots (average of 128) | Context with chunk buffers 1024 to 256 |
+|---|---|---|---|---|
+| 12 GB | -: no | 183,992 | 60 | 202,788 (66 slots) |
+| 16 GB | 184,384 | 262,144 | 111 | 262,144 (122 slots); all resident 238,095 |
+| 24 GB | 760,164 | 262,144 | 128 | 262,144 |
+
+Giving the chunk 2048 buffers and the FP8 copy to the KV rows on demand (1,414 MB, 98,600 positions): a chat under
+163,500 positions on 16 GB keeps both (prefill +5.1 % over the plain plan); on 12 GB under 85,400; on 24 GB always.
+Chunk 256 prefill cost: -: not measured.
