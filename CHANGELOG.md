@@ -79,6 +79,12 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   measured cost per piece (before, the piece job was dropped for Inkling, Ornith and the Coder). An agent request with
   an 8.4K-token system part waits 0.3 s (RAM for the whole file) or 0.4 s (file read from the SSD) for its first token
   instead of 4.1 to 4.2 s (`research/measurements/2026-12-23-stash-fresh-pages.md`). CUDA and Mac are not proven yet.
+- A conversation survives a stop and a restart of the server: when it stops, Tona writes the conversation in graphics
+  memory and the entries of the memory cache that are not on the SSD yet, newest first, for at most about 17 s (five
+  sixths of the 20 s stop time), and a file is written only when that is cheaper than computing it again. A second stop
+  signal ends the stop at once without saving (`docs/architecture/server-restart.md`). DECIDE AT THE FREEZE (numbers
+  need their measurement file): on AMD cards the first token after a restart takes 0.4 to 0.7 s instead of 2.7 to 6.1 s
+  at 8,400 to 10,900 tokens.
 - DECIDE AT THE FREEZE (Mac proof pending): Chats are kept on the SSD on Macs with 32 GB, so a long chat stays warm
   after other chats pushed it out of memory.
 
