@@ -45,11 +45,7 @@ struct Probe {
             context::SectionSummary sm;
             sm.text = "Earlier section.";
             sm.model = true;
-#ifdef TONA_PROBE_OLD
-            store.store_summary(w->session, w->key, std::move(sm), diff, 12000);
-#else
             store.store_summary(w->session, w->key, std::move(sm), diff);
-#endif
         }
     }
 
@@ -87,6 +83,10 @@ struct Probe {
                     {"guard_added", c.guard.added}};
 #ifdef TONA_PROBE_HAS_NOTES
         out["notes"] = c.shape.notes.size();
+        json items = json::array();
+        for (const auto& it : store.observe(msgs, count).ledger.items())
+            if (it.status == context::LedgerStatus::Active) items.push_back(it.text);
+        out["ledger_texts"] = std::move(items);
         out["note_tokens"] = context::notes_reserved_tokens(c.shape);
 #endif
         return out;
