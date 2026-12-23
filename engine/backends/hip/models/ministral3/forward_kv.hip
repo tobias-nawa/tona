@@ -53,7 +53,10 @@ void Forward::export_kv(uint8_t* dst, int64_t n_pos) const {
 }
 
 std::vector<size_t> Forward::kv_plane_bytes() const {
-    if (kv8_) return std::vector<size_t>(h_.n_layer, (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim));
+    if (kv8_) {
+        const auto row8 = (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
+        return std::vector<size_t>(h_.n_layer, row8);
+    }
     return std::vector<size_t>(2 * (size_t)h_.n_layer, (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16));
 }
 

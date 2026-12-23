@@ -350,7 +350,7 @@ std::vector<std::pair<const uint8_t*, size_t>> Forward::kv_planes() const {
     std::vector<std::pair<const uint8_t*, size_t>> v;
     const uint32_t n_core = h_.loop_end - h_.loop_start;
     const size_t row = (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
-    const size_t row8 = (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim);
+    const size_t row8 = (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
     for (uint32_t slot = 0; slot < slots_.size(); slot++) {
         const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
         if (h_.is_local(il)) continue;
