@@ -119,6 +119,21 @@ void test_default_hip_refuses_int8_state() {
     tona::test::unset_env("TONA_INKLING_KV");
 }
 
+// The table behind TONA_KV_FORMAT (models/kv_choice.h): the starts of the platforms, and a format the model does not
+// have gives its start and one notice
+void test_choice_table() {
+    using tona::kv8::Request;
+    using tona::kv8::resolve;
+    EXPECT(resolve(kFormats, KvPlatform::Hip, Request::Auto).format == KvFormat::Int4);
+    EXPECT(resolve(kFormats, KvPlatform::Cuda, Request::Auto).format == KvFormat::Int8);
+    EXPECT(resolve(kFormats, KvPlatform::Cuda, Request::Int4).format == KvFormat::Int4);
+    const auto k = resolve(kFormats, KvPlatform::Metal, Request::K8V4);
+    EXPECT(k.format == KvFormat::Int4);
+    EXPECT(k.notice ==
+           "Inkling 2 Mini does not support TONA_KV_FORMAT=k8v4 on Metal; it supports f16, int8 and int4 and "
+           "uses int4.");
+}
+
 }  // namespace
 
 int main() {
@@ -127,5 +142,6 @@ int main() {
     test_state_tag_and_fingerprint();
     test_platform_defaults_and_override();
     test_default_hip_refuses_int8_state();
+    test_choice_table();
     return tona::test::finish("kv_format");
 }

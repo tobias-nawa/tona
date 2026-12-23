@@ -89,6 +89,21 @@ void test_fingerprint() {
         }
 }
 
+// The table behind TONA_KV_FORMAT (models/kv_choice.h): the starts of the platforms, and int4 gives the start and one
+// notice (4-bit keys lose quality on prose)
+void test_choice_table() {
+    using tona::kv8::Request;
+    using tona::kv8::resolve;
+    EXPECT(resolve(kFormats, KvPlatform::Hip, Request::Auto).format == KvFormat::K8V4);
+    EXPECT(resolve(kFormats, KvPlatform::Cuda, Request::Auto).format == KvFormat::Int8);
+    EXPECT(resolve(kFormats, KvPlatform::Metal, Request::K8V4).format == KvFormat::K8V4);
+    const auto i4 = resolve(kFormats, KvPlatform::Hip, Request::Int4);
+    EXPECT(i4.format == KvFormat::K8V4);
+    EXPECT(i4.notice ==
+           "Ministral 3 does not support TONA_KV_FORMAT=int4 on HIP; it supports f16, int8 and k8v4 and uses "
+           "k8v4.");
+}
+
 }  // namespace
 
 int main() {
@@ -97,5 +112,6 @@ int main() {
     test_head_size_without_groups_keeps_f16();
     test_fingerprint();
     test_old_chat_format_is_not_found();
+    test_choice_table();
     return tona::test::finish("ministral3_kv_format");
 }

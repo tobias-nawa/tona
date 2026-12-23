@@ -1,0 +1,71 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// models/kv_choice.h: one setting for every model. Unset and "auto" give the start of the model, a supported word gives
+// that format, an unsupported word gives the start with one plain notice, and a word nobody knows is an error.
+#include <stdexcept>
+#include <string>
+
+#include "models/kv_choice.h"
+#include "testing/test_support.h"
+
+namespace {
+
+using namespace tona::kv8;
+using tona::KvPlatform;
+
+void test_parse() {
+    EXPECT(parse_request(nullptr) == Request::Auto);
+    EXPECT(parse_request("") == Request::Auto);
+    EXPECT(parse_request("auto") == Request::Auto);
+    EXPECT(parse_request("f16") == Request::F16);
+    EXPECT(parse_request("int8") == Request::Int8);
+    EXPECT(parse_request("int4") == Request::Int4);
+    EXPECT(parse_request("k8v4") == Request::K8V4);
+    std::string what;
+    try {
+        parse_request("int2");
+    } catch (const std::invalid_argument& e) {
+        what = e.what();
+    }
+    EXPECT(what.find("TONA_KV_FORMAT=int2") != std::string::npos);
+    EXPECT(what.find("auto, f16, int8, int4, k8v4") != std::string::npos);
+}
+
+// A made-up model: starts with int8 everywhere, supports f16 and int8 on CUDA, Metal and CPU, everything on HIP
+ModelFormats toy() {
+    const uint32_t basic = format_bit(StateFormat::F16) | format_bit(StateFormat::Int8);
+    ModelFormats m;
+    m.model = "Toy";
+    m.start = {StateFormat::Int8, StateFormat::Int8, StateFormat::Int8, StateFormat::Int8};
+    m.supported = {basic | format_bit(StateFormat::Int4) | format_bit(StateFormat::K8V4), basic, basic, basic};
+    return m;
+}
+
+void test_resolve() {
+    const ModelFormats m = toy();
+    Resolved r = resolve(m, KvPlatform::Cuda, Request::Auto);
+    EXPECT(r.format == StateFormat::Int8 && r.notice.empty());
+    r = resolve(m, KvPlatform::Cuda, Request::F16);
+    EXPECT(r.format == StateFormat::F16 && r.notice.empty());
+    r = resolve(m, KvPlatform::Hip, Request::K8V4);
+    EXPECT(r.format == StateFormat::K8V4 && r.notice.empty());
+    r = resolve(m, KvPlatform::Cuda, Request::K8V4);
+    EXPECT(r.format == StateFormat::Int8);
+    EXPECT(r.notice == "Toy does not support TONA_KV_FORMAT=k8v4 on CUDA; it supports f16 and int8 and uses int8.");
+}
+
+void test_words() {
+    EXPECT(supported_words(format_bit(StateFormat::F16)) == "f16");
+    EXPECT(supported_words(format_bit(StateFormat::F16) | format_bit(StateFormat::K8V4)) == "f16 and k8v4");
+    EXPECT(supported_words(format_bit(StateFormat::F16) | format_bit(StateFormat::Int8) |
+                           format_bit(StateFormat::K8V4)) == "f16, int8 and k8v4");
+}
+
+}  // namespace
+
+int main() {
+    test_parse();
+    test_resolve();
+    test_words();
+    return tona::test::finish("kv_choice");
+}

@@ -4,6 +4,7 @@
 // models/inkling/kv_platform.h). The setup's context table (core/memory/kv_rows.h) reads the same lines.
 #pragma once
 
+#include "models/kv_choice.h"
 #include "models/kv_int8.h"
 #include "models/kv_platform.h"
 
@@ -29,5 +30,13 @@ constexpr KvFormat kv_default(KvPlatform p) {
            : p == KvPlatform::Metal ? kKvDefaultMetal
                                     : kKvDefaultCpu;
 }
+
+// What TONA_KV_FORMAT may ask of this model on each platform (models/kv_choice.h): f16, int8 and k8v4, not int4 (4-bit
+// keys lose quality on prose); the start is the line of the platform above. The order is that of KvPlatform.
+inline constexpr uint32_t kSupported = tona::kv8::format_bit(KvFormat::F16) | tona::kv8::format_bit(KvFormat::Int8) |
+                                       tona::kv8::format_bit(KvFormat::K8V4);
+inline constexpr tona::kv8::ModelFormats kFormats = {"Ministral 3",
+                                                     {kKvDefaultHip, kKvDefaultCuda, kKvDefaultMetal, kKvDefaultCpu},
+                                                     {kSupported, kSupported, kSupported, kSupported}};
 
 }  // namespace tona::ministral3
