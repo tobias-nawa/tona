@@ -422,7 +422,7 @@ void test_card_check() {
 }
 
 // The Metal load of Inkling with the first KV step (16,384 positions) at the pass width of a 32 GB Mac, summed from
-// the pieces the planner counts, against the loaded size the Mac run printed (13.83 GB at 262,144 with the first step).
+// the pieces the planner counts, against the loaded size the Mac run printed (13.92 GB at 262,144 with the first step).
 // The pool of a 16 GB Mac (13 GB) is below it, and the engine says so in one sentence.
 void test_metal_load_against_the_measured_one() {
     const in::InklingFiles& f = in::kInklingFiles;
@@ -431,9 +431,16 @@ void test_metal_load_against_the_measured_one() {
     const int64_t first_step = 16384;
     const int64_t drafter = tona::inkling::dspark_estimate_bytes(
         f.drafter_weights, f.drafter_kv_heads, f.drafter_key_length, f.drafter_window, f.drafter_max_block, first_step);
+    const tona::inkling::DsparkShape dr{f.drafter_ff, f.drafter_targets, f.drafter_kv_heads * f.drafter_key_length,
+                                        f.drafter_key_length};
+    const int64_t scratch_all = tona::inkling::metal_dspark_scratch_bytes(f.shape, dr, 2048);
+    const int64_t features = dr.targets * 2048 * f.shape.d * 4;  // the Mac run: 0.0755 GB
+    EXPECT(std::abs(static_cast<double>(scratch_all - features) / 0.0431e9 - 1.0) < 0.03);
+    EXPECT(std::abs(static_cast<double>(features) / 0.0755e9 - 1.0) < 0.01);
     const int64_t load = f.dense_bytes + experts + tona::inkling::metal_embedding_bytes(f.shape) +
                          tona::inkling::metal_fixed_buffer_bytes(f.shape, 2048) +
-                         static_cast<int64_t>(tona::metal::kDequantGemmLimitBytes) + drafter + first_step * 10240;
+                         static_cast<int64_t>(tona::metal::kDequantGemmLimitBytes) + drafter -
+                         tona::inkling::kDsparkScratchEstimate + scratch_all + first_step * 10240;
     // The terms one by one against the Mac run: mapped weights 11.413 GB (every tensor of the file, the embedding
     // included), the buffers outside the KV and the drafter 1.693 GB, the DSpark weights 0.492 GB
     EXPECT(f.dense_bytes + experts + tona::inkling::metal_embedding_bytes(f.shape) == 11413281792);
@@ -441,7 +448,7 @@ void test_metal_load_against_the_measured_one() {
                                              static_cast<int64_t>(tona::metal::kDequantGemmLimitBytes));
     EXPECT(std::abs(fixed / 1.693e9 - 1.0) < 0.03);
     EXPECT(f.drafter_weights == 491956352);
-    EXPECT(std::abs(static_cast<double>(load) / 13.83e9 - 1.0) < 0.02);
+    EXPECT(std::abs(static_cast<double>(load) / 13.92e9 - 1.0) < 0.01);  // 13.92 GB on the Mac at 262,144
     const int64_t pool16 = tona::inkling::unified_pool_bytes(
         static_cast<int64_t>(13.4e9), static_cast<int64_t>(17.18e9), static_cast<int64_t>(3.44e9));
     EXPECT(pool16 == static_cast<int64_t>(13.4e9) && !tona::inkling::unified_pool_refusal(load, pool16).empty());

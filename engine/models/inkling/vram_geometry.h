@@ -78,6 +78,22 @@ inline int64_t metal_fixed_buffer_bytes(const BufferShape& s, int chunk) {
 // with the other tensors, but the planners' dense weights leave them out because HIP and CUDA look them up on the host
 inline int64_t metal_embedding_bytes(const BufferShape& s) { return s.vocab * s.d * 2; }
 
+// Metal: the scratch of the DSpark drafter and the feature buffer of the target layers it reads, for passes of `cap`
+// tokens (backends/metal/models/inkling2/dspark.mm alloc_scratch, runner set_feat_targets): the context and KV
+// temporaries and the feature buffer grow with the pass, the block buffers do not. The 8 is DSpark's kMaxBlock, the 64
+// attention parts and 130 floats per part are those of kernels/params.h (DSPARK_ATTN_PARTS).
+struct DsparkShape {
+    int64_t ff = 0, targets = 0, kv_dim = 0, key_length = 0;
+};
+inline int64_t metal_dspark_scratch_bytes(const BufferShape& s, const DsparkShape& dr, int64_t cap) {
+    constexpr int64_t kBlock = 8, kParts = 64, kPartFloats = 130, kFloat = 4;
+    const int64_t nq = s.n_head * s.head_dim;
+    const int64_t floats = cap * (s.d + dr.kv_dim + dr.key_length) + kBlock * s.vocab + s.vocab +
+                           kBlock * (3 * s.d + 2 * nq + 2 * dr.kv_dim + 2 * dr.ff) +
+                           kBlock * s.n_head * kParts * kPartFloats + dr.targets * cap * s.d;
+    return floats * kFloat;
+}
+
 // Unified memory (Metal): what one pool holds for the model, the smaller of the GPU working set and the RAM left
 // after the engine's reserve
 inline int64_t unified_pool_bytes(int64_t working_set, int64_t ram_total, int64_t ram_reserve) {
@@ -95,10 +111,11 @@ inline std::string unified_pool_refusal(int64_t needed, int64_t pool) {
 
 // DSpark drafter on the device: weights, its caches for `max_ctx` positions and the sliding window, and scratch
 // (backends/hip/runtime/inkling/dspark.hip DSpark::estimate_bytes)
+inline constexpr int64_t kDsparkScratchEstimate = 32ll << 20;  // HIP scratch; Metal sums its shapes instead
 inline int64_t dspark_estimate_bytes(int64_t weight_bytes, int64_t n_head_kv, int64_t key_length, int64_t window,
                                      int64_t max_block, int64_t max_ctx) {
     const int64_t kv = n_head_kv * key_length;
-    return weight_bytes + (2 * (window + max_block) + max_ctx) * kv * 4 + (32ll << 20);
+    return weight_bytes + (2 * (window + max_block) + max_ctx) * kv * 4 + kDsparkScratchEstimate;
 }
 
 }  // namespace tona::inkling
