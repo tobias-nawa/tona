@@ -44,13 +44,15 @@ struct PassRates {
     // ring_need), 0 when no expert is missing or the link is unmeasured.
     double ring_copy_narrow = 0.0, ring_copy_wide = 0.0;
     int pass_narrow = kCudaDefaultPass, pass_wide = kCudaFullCardPass;
+    // share of that time the compute does not hide: the ring's copies overlap it, direct reads of the host block do not
+    double exposed_share = kRingExposedShare;
 };
 
 // Seconds the prefill of the typical prompt takes with `rate` tok/s of compute in passes of `width` tokens, each pass
 // adding the exposed part of its ring copy
 inline double prefill_seconds(const PassRates& r, double rate, int width, double copy_seconds) {
     const double passes = r.prompt_tokens / std::max(1, width);
-    return r.prompt_tokens / rate + passes * (ring_pass_seconds(0.0, rate, copy_seconds));
+    return r.prompt_tokens / rate + passes * (ring_pass_seconds(0.0, rate, copy_seconds, r.exposed_share));
 }
 
 // One prefill pass of `width` tokens at the all-resident rate of its width (the wide rate from the wide pass up)

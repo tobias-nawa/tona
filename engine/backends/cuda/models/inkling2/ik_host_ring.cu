@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "backends/cuda/models/inkling2/ik_impl.h"
+#include "backends/cuda/models/inkling2/ik_ring_switch.h"
 #include "models/inkling/host_ring.h"
 
 namespace tona::cuda {
@@ -137,8 +138,7 @@ void IkForward::Impl::ring_plan() {
 
 void IkForward::Impl::ring_begin_pass() {
     ring.on = false, ring.cur = -1;
-    static const bool allowed = env::integer("TONA_IK_HOST_RING", 1) != 0;
-    if (!allowed || !wide_pass) return;
+    if (!ik_host_ring_enabled() || !wide_pass) return;
     if (!ring.planned) {
         if (capturing) return;  // a graph is only captured after an eager pass has sized the ring
         ring_plan();

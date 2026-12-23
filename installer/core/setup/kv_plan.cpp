@@ -8,6 +8,7 @@
 #include <numeric>
 #include <vector>
 
+#include "backends/cuda/models/inkling2/ik_host_path.h"
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "backends/cuda/plan.h"
 #include "backends/metal/host_math.h"
@@ -154,12 +155,7 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
     ring.layer_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
     ring.tensor_bytes.assign(f.layer_largest_tensor_bytes.begin(), f.layer_largest_tensor_bytes.end());
     const double copy = link * inkling::kCudaCopyLinkShare;
-    b.ring_bytes = [ring, copy](const std::vector<int>& slots, double shared) {
-        return inkling::ring_need(ring, slots, copy, shared).bytes;
-    };
-    b.ring_copy_seconds = [ring, copy](const std::vector<int>& slots, double shared) {
-        return inkling::ring_need(ring, slots, copy, shared).copy_seconds;
-    };
+    tona::cuda::ik_set_host_path(ring, b, copy, link * inkling::kCudaMappedReadLinkShare);
     b.decode_loss = inkling::make_decode_loss(shape, device_bytes_per_s,
                                               link * inkling::kCudaMappedReadLinkShare * inkling::kDecodeBandwidthShare,
                                               b.cold_share);
@@ -209,10 +205,7 @@ static int64_t cuda_engine_ctx(const Settings& s, int64_t card, int64_t reserve,
         const std::vector<int> narrow = placed(inkling::kCudaDefaultPass), wide = placed(inkling::kCudaFullCardPass);
         pass = inkling::kCudaDefaultPass;
         const auto priced = cuda_budget(s, card, reserve, wanted, kv_row, inkling::kCudaDefaultPass);
-        inkling::PassRates rates;
-        if (!wide.empty() && !narrow.empty())
-            rates.ring_copy_narrow = priced.ring_copy_seconds(narrow, 0.0),
-            rates.ring_copy_wide = priced.ring_copy_seconds(wide, 0.0);
+        const inkling::PassRates rates = tona::cuda::ik_pass_rates(priced, narrow, wide);
         if (!wide.empty() &&
             (narrow.empty() ||
              inkling::pass_tradeoff(priced.decode_loss(narrow), priced.decode_loss(wide), rates).wide_pays))

@@ -30,6 +30,7 @@ struct IkVramBudget {
     std::function<int(const std::vector<int>&, double)> ring_parts;
     // seconds the link needs for the missing bytes of one pass (the ring's copy), for the pass choice
     std::function<double(const std::vector<int>&, double)> ring_copy_seconds;
+    double host_exposed_share = 0.6;  // of that time (kRingExposedShare; 1 for direct reads: ik_host_path.h)
     // bytes of the FP8 attention copies when every expert is resident (vram_geometry.h cuda_fp8_bytes), 0 when the card
     // has no FP8 tensor cores; prefill speed that they give (rate with / rate without - 1), traded 1:1 against context
     int64_t dense_fp8_bytes = 0;

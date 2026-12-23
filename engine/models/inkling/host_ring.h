@@ -23,6 +23,9 @@ inline constexpr double kRingUnitSeconds = 1.2e-4;
 // (0.449, 0.70, 1.28 s) against the all-resident prefill rate of 1,889 tok/s: an intercept of about 0.17 s over a copy
 // time of 0.28 s. One card; a second hold size is to confirm it.
 inline constexpr double kRingExposedShare = 0.6;
+// Rate that stands for a host link that could not be measured, bytes per second: so slow that a pass which has to read
+// experts over it never looks good (the decode price uses the same)
+inline constexpr double kUnmeasuredHostRate = 1e6;
 
 // Experts of one part (a slot holds one part) for the layer with the most missing experts
 inline size_t ring_part_experts(int most_missing, int parts) {

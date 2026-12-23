@@ -22,6 +22,16 @@ struct RingShape {
     int visits(int layer) const { return layer >= loop_start && layer < loop_end ? std::max(1, loop_count) : 1; }
 };
 
+// Bytes of the experts that are not in VRAM, summed over the layer visits of one pass
+inline double missing_bytes_per_pass(const RingShape& s, const std::vector<int>& slots) {
+    double bytes = 0;
+    for (int l = 0; l < s.n_layer && l < (int)slots.size(); ++l) {
+        const int missing = s.n_expert - slots[(size_t)l];
+        if (missing > 0) bytes += (double)s.visits(l) * (double)s.layer_bytes[(size_t)l] / s.n_expert * missing;
+    }
+    return bytes;
+}
+
 struct RingNeed {
     int64_t bytes = 0;        // two slots plus the pointer tables; 0 when no expert is missing
     double copy_seconds = 0;  // the link time of the missing bytes of one pass
