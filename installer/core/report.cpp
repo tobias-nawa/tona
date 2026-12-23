@@ -63,7 +63,7 @@ std::string settings_text(const Settings& s) {
     o += std::format("Use              {}, priority in a shortage: {}\n", s.use, s.priority);
     o += std::format("Drafter          {}\n", s.drafter);
     o += std::format("Agents           {} in parallel\n", s.seqs);
-    const int real = kv_expected_ctx(s.backend, s);
+    const int real = kv_shown_ctx(s, kv_expected_ctx(s.backend, s));
     if (real > 0 && real < s.ctx)
         o += std::format(
             "Context          about {}K per agent ({} requested, the engine lowers it to what the card holds)\n",

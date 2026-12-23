@@ -5,10 +5,12 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "core/memory/memory_refusal.h"
 #include "models/inkling/vram_plan.h"
 
 namespace tona::cuda {
@@ -16,6 +18,12 @@ namespace tona::cuda {
 struct IkVramBudget {
     int64_t free_vram = 0;
     int64_t reserve = 0;
+    bool auto_ctx = false;  // the user left the context on auto: the loss rule sets it (plan_default_context)
+    // decode speed lost with `slots` experts per layer on the card (host_read_price.h make_decode_loss); empty: the
+    // planner's constant rule
+    std::function<double(const std::vector<int>&)> decode_loss;
+    int64_t total_vram = 0;       // the whole card, 0 when unknown
+    int64_t held_by_others = -1;  // bytes other programs hold, -1 when unknown
     int64_t dense_weights = 0;
     int64_t expert_weights = 0;
     int64_t state_and_work = 0;
@@ -30,6 +38,7 @@ struct IkVramBudget {
     int loop_count = 1;
     std::vector<int64_t> layer_expert_bytes;  // optional per-layer bytes (mixed-bpw GGUF); empty = uniform
     int64_t free_host_ram = 0;                // 0 = unchecked
+    std::vector<double> cold_share;  // share of picks on the n least picked experts (pick_order.h); empty: n / E
     bool can_map_host = true;
 };
 
@@ -58,20 +67,26 @@ inline IkVramPlan plan_ik_vram(const IkVramBudget& b) {
     constexpr int64_t kMinCtx = 2048;
     const int64_t base = b.dense_weights + b.state_and_work + b.drafter_vram;
     const int64_t room = b.free_vram - b.reserve - base;
-    if (room <= 0)
-        throw std::runtime_error("CUDA inkling2_loop: dense weights and state need " + std::to_string(base >> 20) +
-                                 " MiB of VRAM, the reserve for the other programs is " +
-                                 std::to_string(b.reserve >> 20) + " MiB, " + std::to_string(b.free_vram >> 20) +
-                                 " MiB are free");
+    const auto refuse = [&](int64_t needed) {
+        backend::MemoryRefusal r;
+        r.model = "Inkling";
+        r.needed_bytes = needed;
+        r.reserve_bytes = b.reserve;
+        r.free_bytes = b.free_vram;
+        r.total_bytes = b.total_vram;
+        r.held_by_others = b.held_by_others;
+        throw std::runtime_error(backend::memory_refusal_text(r));
+    };
+    if (room <= 0) refuse(base + kMinCtx * std::max<int64_t>(0, b.kv_per_pos));
     const int64_t native = b.native_ctx > 0 ? b.native_ctx : kMinCtx;
-    if (b.kv_per_pos > 0 && room < kMinCtx * b.kv_per_pos)
-        throw std::runtime_error("CUDA inkling2_loop: after dense weights the VRAM cannot hold " +
-                                 std::to_string(kMinCtx) + " tokens of KV cache");
+    if (b.kv_per_pos > 0 && room < kMinCtx * b.kv_per_pos) refuse(base + kMinCtx * b.kv_per_pos);
     tona::inkling::VramBudget s;
     s.free_vram = b.free_vram, s.reserve = b.reserve, s.non_expert_weights = b.dense_weights;
     s.expert_weights = b.expert_weights, s.fixed_buffers = b.state_and_work, s.drafter_bytes = b.drafter_vram;
     s.bytes_per_pos = b.kv_per_pos, s.wanted_ctx = b.wanted_ctx > 0 ? std::min(b.wanted_ctx, native) : native;
-    s.n_expert = b.n_expert, s.free_host_ram = b.free_host_ram;
+    s.n_expert = b.n_expert, s.free_host_ram = b.free_host_ram, s.cold_share = b.cold_share;
+    s.auto_ctx = b.auto_ctx;
+    s.decode_loss = b.decode_loss;
     if (b.n_layer > 0) s.n_layer = b.n_layer, s.loop_start = b.loop_start, s.loop_end = b.loop_end;
     if ((int)b.layer_expert_bytes.size() == s.n_layer) s.layer_expert_bytes = b.layer_expert_bytes;
     tona::inkling::VramPlan p = tona::inkling::plan_vram(s);

@@ -183,13 +183,16 @@ void test_measured_16gb_card() {
     // The card as the engine finds it: 17.02 GB free at its start; the setup writes no limit, it plans with the free
     // memory the hardware reports and the engine's own reserve
     in::Hardware h = pc(false, 16);
-    h.gpus[0].vram_total = static_cast<int64_t>(17.17e9), h.gpus[0].vram_used = static_cast<int64_t>(0.15e9);
+    // the engine's 17.02 GB are free after its runtime loaded: the card the setup sees holds that runtime as well
+    h.gpus[0].vram_total = static_cast<int64_t>(17.17e9) + tona::inkling::kHipRuntimeBytes;
+    h.gpus[0].vram_used = static_cast<int64_t>(0.15e9);
     const in::Module* m = in::find_module(h);
     EXPECT(m != nullptr);
     if (!m) return;
     in::Settings s = m->recommend(h);
-    EXPECT(!s.vram_limit && std::abs(s.vram_gb - 17.0) < 0.1);
+    EXPECT(!s.vram_limit && std::abs(s.vram_gb - 17.2) < 0.1);
     s.model = "inkling-2-mini-iq3_s", s.seqs = 1, s.ram_gb = 58;
+    s.ctx_auto = false;  // these were measured with the full request, not the loss rule
     for (const Case& c : cases) {
         s.drafter = c.drafter ? in::default_drafter(s.model, s) : "none";
         EXPECT(c.drafter == (s.drafter != "none"));
@@ -215,9 +218,12 @@ void test_inkling_default_format_per_platform() {
         double card_gib;
         int64_t int4_full_request, int8_full_request, planned_int4;
     };
-    const Want want[] = {{8, 112935, 65536, 262144},
-                         {12, 217915, 121064, 262144},
-                         {16, 262144, 179386, 262144},
+    // "auto" (the setup's default): the engine takes the context at which every expert fits (or the smallest offered
+    // one) plus what 2.9 % of decode speed pays for on top of the loss there, priced per layer and visit on the card's
+    // memory and link (vram_plan.h plan_exact_context), and never less than a smaller card gets
+    const Want want[] = {{8, 91302, 79970, 262144},
+                         {12, 113594, 94270, 262144},
+                         {16, 262144, 209474, 262144},
                          {24, 262144, 262144, 262144},
                          {32, 262144, 262144, 262144}};
     for (const Want& w : want) {
@@ -414,6 +420,7 @@ void test_card_check() {
     s.backend = "cuda", s.model = "inkling-2-mini-iq3_s", s.seqs = 1, s.ram_gb = 58;
     s.drafter = in::default_drafter(s.model, s);
     s.vram_total_gb = 16311.0 * 1.048576 / 1000, s.vram_used_gb = 0, s.vram_gb = s.vram_total_gb;
+    s.ctx_auto = false;  // the measured plan is the one for the number asked, not the automatic rule
     int64_t last = 1ll << 40;
     for (const int pass : {512, 1024, 2048}) {
         const int64_t int8 = in::kv_engine_ctx("cuda", s, 262144, 18432, pass);
@@ -422,6 +429,10 @@ void test_card_check() {
         EXPECT(in::kv_engine_ctx("cuda", s, 262144, 10240, pass) == 262144);
         last = int8;
     }
+    // the automatic rule gives at least what the request alone gives (it may let the coldest experts leave for more)
+    const int64_t fixed = in::kv_engine_ctx("cuda", s, 262144, 18432, 512);
+    s.ctx_auto = true;
+    EXPECT(in::kv_engine_ctx("cuda", s, 262144, 18432, 512) >= fixed);
 }
 
 // The Metal load of Inkling with the first KV step (16,384 positions) at the pass width of a 32 GB Mac, summed from
@@ -454,9 +465,8 @@ void test_metal_load_against_the_measured_one() {
     EXPECT(std::abs(static_cast<double>(load) / 13.92e9 - 1.0) < 0.01);  // 13.92 GB on the Mac at 262,144
     const int64_t pool16 = tona::inkling::unified_pool_bytes(
         static_cast<int64_t>(13.4e9), static_cast<int64_t>(17.18e9), static_cast<int64_t>(3.44e9));
-    EXPECT(pool16 == static_cast<int64_t>(13.4e9) && !tona::inkling::unified_pool_refusal(load, pool16).empty());
-    EXPECT(tona::inkling::unified_pool_refusal(load, 20ll << 30).empty());
-    EXPECT(tona::inkling::unified_pool_refusal(load, pool16).contains("GB of memory to start"));
+    EXPECT(pool16 == static_cast<int64_t>(13.4e9) && tona::inkling::unified_pool_short(load, pool16));
+    EXPECT(!tona::inkling::unified_pool_short(load, 20ll << 30));
 }
 
 int main() {

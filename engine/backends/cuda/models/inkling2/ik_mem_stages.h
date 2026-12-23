@@ -13,10 +13,12 @@ namespace tona::cuda {
 class IkMemStages {
 public:
     IkMemStages() : last_(free_now()) {}
-    void mark(const char* stage) {
+    // `planned`: the bytes the plan counts for this stage, printed beside the measured ones
+    void mark(const char* stage, size_t planned) {
         const size_t f = free_now();
         text_ += std::string(text_.empty() ? "" : ", ") + stage + " " +
-                 std::to_string((last_ > f ? last_ - f : 0) >> 20) + " MiB";
+                 std::to_string((last_ > f ? last_ - f : 0) >> 20) + " MiB (plan " + std::to_string(planned >> 20) +
+                 ")";
         last_ = f;
     }
     const std::string& text() const { return text_; }

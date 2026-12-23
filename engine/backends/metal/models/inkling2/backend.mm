@@ -15,6 +15,7 @@
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/kv_pool.h"
+#include "core/memory/memory_refusal.h"
 #include "models/inkling/inkling2_loop.h"
 #include "models/inkling/kv_format.h"
 #include "models/inkling/vram_geometry.h"
@@ -83,8 +84,16 @@ public:
             const int64_t pool = inkling::unified_pool_bytes(
                 (int64_t)dev_.dev().recommendedMaxWorkingSetSize, (int64_t)backend::total_ram_bytes(),
                 (int64_t)(backend::effective_ram_reserve_gb(backend::priority(), ram_gb) * 1e9));
-            const std::string why = inkling::unified_pool_refusal((int64_t)info_.vram_bytes, pool);
-            if (!why.empty()) throw std::runtime_error(why);
+            if (inkling::unified_pool_short((int64_t)info_.vram_bytes, pool)) {
+                backend::MemoryRefusal r;
+                r.model = "Inkling";
+                r.what = "memory";
+                r.machine = "Mac";
+                r.limit = backend::MemoryLimit::SystemGrant;
+                r.needed_bytes = (int64_t)info_.vram_bytes;
+                r.free_bytes = r.total_bytes = pool;
+                throw std::runtime_error(backend::memory_refusal_text(r));
+            }
         }
         kv_pool_.init(run_.seqs(), backend::priority());
         sync_kv_pool();

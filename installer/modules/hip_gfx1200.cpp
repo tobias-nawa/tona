@@ -264,9 +264,10 @@ public:
             s.vram_gb = std::floor((g->vram_total - g->vram_used) / GB * 10) / 10;
             s.vram_total_gb = static_cast<double>(g->vram_total) / GB;
             s.vram_used_gb = static_cast<double>(std::max<int64_t>(0, g->vram_used)) / GB;
+            if (const AmdGpuSpec* spec = gpu_spec(g)) s.gpu_gbs = spec->gbs;
         }
         s.drafter = default_drafter(s.model, s);
-        s.seqs = fit_agents("hip", s, s.ram_gb >= kTwoAgentRamGb ? 2 : 1);
+        s.seqs = fit_agents("hip", idle_card(s), s.ram_gb >= kTwoAgentRamGb ? 2 : 1);
         s.ctx = auto_context(s);
         s.prompt_cache_gb = h.disk_free > 150 * GB ? 16 : 4;
         return s;

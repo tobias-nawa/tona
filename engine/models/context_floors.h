@@ -17,6 +17,11 @@ inline constexpr int64_t kSmallestOfferedCtx = 65536;
 inline constexpr std::array<int64_t, 3> kContextSteps = {kSmallestOfferedCtx, kSmallestOfferedCtx * 2,
                                                          kSmallestOfferedCtx * 4};
 
+// The step the setup rounds an automatic context down to when it shows it: the plan counts memory in 2 MiB steps and
+// another card's runtime may need about a step more (112 MiB at 14,336 bytes a position), so the shown value stays
+// below what the engine gives. An eighth of the smallest offered context, so every offered step is a multiple.
+inline constexpr int64_t kContextDisplayStep = kSmallestOfferedCtx / 8;
+
 // What a coding agent has put into the context before the first word of the user: its system prompt and tool
 // definitions (docs/contribute/development.md). A normal request runs at about this fill; the speed estimate shows it
 // beside the full context.

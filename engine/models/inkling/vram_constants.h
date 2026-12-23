@@ -13,10 +13,27 @@ inline constexpr int kHipPromptChunk = 1024;
 // CUDA: default tokens of one forward pass, the pass the plan starts from (ik_forward.h kIkMaxPass). The engine takes
 // 1024 or 2048 where the context it wants still fits (ik_choose_pass); the setup plans the default.
 inline constexpr int kCudaDefaultPass = 512;
-// CUDA: scratch vectors, quantized inputs and CUDA graphs
-inline constexpr int64_t kCudaWorkspaceBytes = 256ll << 20;
+// CUDA: the pass of a card that keeps every expert (ik_choose_pass: 12 % faster prefill at 17K than 2,048, 2 % slower
+// at 58K)
+inline constexpr int kCudaFullCardPass = 1024;
+// Target layers whose features the DSpark drafter reads (the taps of IkDrafter::target_layers)
+inline constexpr int kDsparkTargets = 4;
 // CUDA: DSpark Q8_0 weights (about 504 MiB) plus scratch, without the draft KV
 inline constexpr int64_t kCudaDrafterVramBytes = 640ll << 20;
+// CUDA: the share of the link's bytes per second that a kernel reaches when it reads mapped host memory with four or
+// more blocks: 9.6 to 10.2 GB/s on the 16 GB NVIDIA card (PCIe 4.0 x8, 15.75 GB/s per direction), cudaMemcpyAsync 8.4
+// (bench of 2026-12-23). The engine measures it (backends/cuda/host_read.cu); the setup, which has no card to measure,
+// takes the link the card reports times this share. What a decode pass reaches of that rate is
+// kDecodeBandwidthShare (host_read_price.h), the same share as for its own memory
+inline constexpr double kCudaMappedReadLinkShare = 10.0 / 15.754;
+// The card of those starts: the setup counts a card of unknown bandwidth or link as this one
+inline constexpr double kCudaReferenceDeviceGbs = 448.0;
+inline constexpr int kCudaReferenceLinkGen = 4, kCudaReferenceLinkWidth = 8;
+// HIP: the card of the decode measurements (RX 9060 XT: 315 GB/s, PCIe 5.0 x16), for a card of unknown bandwidth or
+// link. A pinned copy to the card reads 55.7 of the link's 63.0 GB/s (0.884, 2026-12-23); the pass reaches all of that.
+inline constexpr double kHipReferenceDeviceGbs = 315.0;
+inline constexpr int kHipReferenceLinkGen = 5, kHipReferenceLinkWidth = 16;
+inline constexpr double kHipCopyLinkShare = 55.7 / 63.015;
 // HIP: device memory that the runtime takes after the planner's first reading and before the cache is sized, which the
 // engine does not see in its probe. Windows: the probe's empty kernel loads 13 MiB, and 111 MiB more are taken before
 // the weights are in (the same 111 MiB with 7.1 GB and with 4.2 GB of weights, so no per-byte cost); measured

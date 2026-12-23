@@ -12,7 +12,9 @@
 
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/host_read.h"
 #include "backends/cuda/models/inkling2/ik_draft.h"
+#include "backends/cuda/models/inkling2/ik_expert_order.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"
 #include "backends/cuda/models/inkling2/ik_geometry.h"
 #include "backends/cuda/models/inkling2/ik_mem_stages.h"
@@ -22,13 +24,32 @@
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
 #include "core/memory/kv_fit.h"
+#include "models/inkling/host_read_price.h"
 #include "models/inkling/kv_format.h"
+#include "models/inkling/pass_choice.h"
 #include "models/inkling/vram_constants.h"
 #include "models/inkling/vram_geometry.h"
 
 namespace tona::cuda {
 
 namespace {
+
+// The decode speed lost with a placement of experts (models/inkling/host_read_price.h): the picks that miss in each
+// layer over its visits, at the rate the card reads mapped host memory (measured at the start) times the share a decode
+// pass reaches, against the time of a token with every expert resident. A rate that could not be measured counts as
+// almost nothing, so no expert is moved for context.
+std::function<double(const std::vector<int>&)> ik_decode_loss(const Inkling2Hparams& h, const IkVramBudget& b,
+                                                              const DeviceInfo& dev) {
+    inkling::HostReadShape s;
+    s.n_layer = b.n_layer, s.loop_start = b.loop_start, s.loop_end = b.loop_end, s.loop_count = b.loop_count;
+    s.n_expert = b.n_expert, s.n_used = (int)h.n_used, s.dense_bytes = b.dense_weights;
+    s.layer_expert_bytes = b.layer_expert_bytes;
+    const double measured = host_read_bytes_per_s();
+    constexpr double kUnmeasured = 1e6;  // bytes per second: a price so high that the rule keeps every expert
+    return inkling::make_decode_loss(std::move(s), dev.bw_gbps * 1e9,
+                                     (measured > 0.0 ? measured : kUnmeasured) * inkling::kDecodeBandwidthShare,
+                                     b.cold_share);
+}
 
 IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,
                             bool has_drafter = false) {
@@ -44,9 +65,11 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
     IkVramBudget b{};
     b.free_vram = (int64_t)usable;
     b.reserve = (int64_t)reserve;
+    b.total_vram = (int64_t)dev.total_vram;
+    b.held_by_others = dev.integrated ? -1 : b.total_vram - (int64_t)dev.free_vram;
     b.dense_weights = (int64_t)(total_w - exp_w);
     b.expert_weights = (int64_t)exp_w;
-    b.state_and_work = (int64_t)(2 * ik_state_bytes(h, pass) + kWorkspace);
+    b.state_and_work = (int64_t)(2 * ik_state_bytes(h, pass) + ik_work_bytes(h, pass, has_drafter));
     b.drafter_vram = has_drafter ? (int64_t)kDrafterVram : 0;
     b.kv_per_pos = (int64_t)ik_kv_row_bytes(h) + (has_drafter ? (int64_t)ik_drafter_kv_row_bytes(h) : 0);
     b.wanted_ctx = wanted;
@@ -63,6 +86,9 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
         if (L.moe.down_exps) lb += (int64_t)L.moe.down_exps->bytes;
         b.layer_expert_bytes.push_back(lb);
     }
+    b.cold_share = ik_expert_order(m).cold_share;
+    b.auto_ctx = env::integer("TONA_CTX_AUTO", 0) != 0;
+    b.decode_loss = ik_decode_loss(h, b, dev);
     b.can_map_host = dev.can_map_host;
     if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
     b.free_host_ram = inkling::free_host_bytes_after_headroom(host_ram);
@@ -98,32 +124,26 @@ bool ik_enable_drafter(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_
     }
 }
 
-// The prefill chunk (the widest pass). Measured on a 4,096-token prompt (research/measurements/
-// 2026-11-30-inkling-cuda-forward.md, run 4): 512 tokens 1,185 tok/s, 1,024 1,286, 2,048 1,311 (the experts' weights
-// are decoded once per chunk; 4,096 gains 0.4 % more). Each doubling holds a longer ring in every local layer, twice
-// (live and saved state), which costs context. When offloading experts to host RAM, stay at kIkMaxPass (512) so local
-// rings do not displace VRAM expert slots.
+// The prefill chunk (the widest pass): 1,024 or 512, by the comparison of time in models/inkling/pass_choice.h (the
+// faster prefill of the wide pass against the decode lost on the experts its buffers push to host RAM). Never above
+// 1,024: 2,048 gave 12 % less prefill at 17K and 2 % more at 58K, and costs 816 MiB (ABBA 2026-12-23).
 int ik_choose_pass(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, bool has_drafter = false) {
     const int forced = (int)env::integer("TONA_IK_PREFILL_CHUNK", 0);
     if (forced) return std::clamp(forced, 128, kIkWidestPass);
-    const int n_expert = (int)m.hp().n_expert;
-    auto fits_full = [&](int pass, int64_t want) {
+    if (dev.has_watchdog && dev.total_vram <= (9ULL << 30)) return kIkMaxPass;
+    // the placement each pass leaves, and what it costs in decode speed
+    auto placed = [&](int pass) {
         try {
-            const IkVramPlan p = ik_make_plan(m, dev, want, pass, has_drafter);
-            return p.vram_experts_per_layer == n_expert ? p.max_ctx : (int64_t)0;
+            return ik_make_plan(m, dev, wanted, pass, has_drafter).vram_experts_by_layer;
         } catch (const std::runtime_error&) {
-            return (int64_t)0;
+            return std::vector<int>{};  // the card does not start with this pass
         }
     };
-    const int64_t base = fits_full(kIkMaxPass, wanted);
-    if (base == 0) return kIkMaxPass;
-    if (dev.has_watchdog && dev.total_vram <= (9ULL << 30)) return kIkMaxPass;
-    for (const int pass : {2048, 1024}) {
-        if (dev.has_watchdog && pass > 1024) continue;
-        const int64_t ctx = fits_full(pass, wanted);
-        if (wanted > 0 ? ctx >= wanted : (double)ctx >= 0.95 * (double)base) return pass;
-    }
-    return kIkMaxPass;
+    const std::vector<int> narrow = placed(kIkMaxPass), wide = placed(kIkDefaultPass);
+    if (wide.empty()) return kIkMaxPass;
+    if (narrow.empty()) return kIkDefaultPass;
+    const auto loss = ik_make_budget(m, dev, wanted, kIkDefaultPass, has_drafter).decode_loss;
+    return tona::inkling::pass_tradeoff(loss(narrow), loss(wide)).wide_pays ? kIkDefaultPass : kIkMaxPass;
 }
 
 class IkCudaBackend final : public backend::Backend {
@@ -145,21 +165,24 @@ public:
             std::make_unique<IkForward>(m, max_ctx_, chunk_, plan_.vram_experts_per_layer, plan_.vram_experts_by_layer,
                                         IkForwardFlags{dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0, true});
         vram_tick_.init(dev_);
-        stages.mark("state");
+        stages.mark("state", ik_state_bytes(h_, chunk_));
         if (use_drafter_ && o.drafter) {
             dr_ = std::make_unique<IkDrafter>(*o.drafter, m, fw_->kv_rows());
             fw_->set_feat_taps(dr_->target_layers());
         }
-        stages.mark("drafter");
+        stages.mark("drafter", dr_ ? kDrafterVram : 0);
         fw_->warm();
-        stages.mark("weights and pass buffers");
+        stages.mark("weights and pass buffers", ik_weight_bytes(m) - ik_expert_weight_bytes(m) +
+                                                    (size_t)plan_.vram_expert_bytes +
+                                                    ik_work_bytes(h_, chunk_, dr_ != nullptr));
         fw_->warm_graphs();
-        stages.mark("graphs");
+        stages.mark("graphs", 0);
         fw_->prepare_snapshots();  // the buffers a request would allocate
         if (dr_) dr_->save(static_cast<cudaStream_t>(fw_->stream_raw()));
-        stages.mark("snapshots");
+        stages.mark("snapshots", ik_state_bytes(h_, chunk_));  // the plan counts the state twice
         if (env::flag("TONA_CUDA_ALLOC_CHECK"))
-            std::fprintf(stderr, "cuda inkling2: load stages: %s\n", stages.text().c_str());
+            std::fprintf(stderr, "cuda inkling2: load stages: %s; the plan saw %zu MiB free and %lld positions\n",
+                         stages.text().c_str(), (size_t)dev_.free_vram >> 20, (long long)planned_ctx);
         fit_kv(planned_ctx);
         fw_->seal();
         logits_.resize((size_t)backend::BMAX * h_.vocab_real);
@@ -202,7 +225,8 @@ public:
         fw_->warm_graphs();
         fw_->reset();
         std::fprintf(stderr, "cuda inkling2: work buffers %zu MiB (plan %lld MiB)%s%s\n", fw_->work_bytes() >> 20,
-                     (long long)(kWorkspace >> 20), env::flag("TONA_CUDA_ALLOC_CHECK") ? "; " : "",
+                     (long long)(ik_work_bytes(h_, chunk_, dr_ != nullptr) >> 20),
+                     env::flag("TONA_CUDA_ALLOC_CHECK") ? "; " : "",
                      env::flag("TONA_CUDA_ALLOC_CHECK") ? fw_->work_report().c_str() : "");
         cuda_check(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
         measured_vram_ = dev_.free_vram > free_b ? dev_.free_vram - free_b : 0;  // free before the load less after

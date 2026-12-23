@@ -13,6 +13,7 @@
 #include "core/flow.h"
 #include "core/model_memory.h"
 #include "core/module.h"
+#include "core/pcie_rate.h"
 #include "core/pkgs.h"
 #include "core/preflight.h"
 #include "core/setup/kv_plan.h"
@@ -112,9 +113,11 @@ public:
             s.vram_total_gb = static_cast<double>(g->vram_total) / GB;
             s.vram_used_gb = static_cast<double>(std::max<int64_t>(0, g->vram_used)) / GB;
             s.vram_headless = g->headless;
+            s.gpu_gbs = cuda_gpu_gbs(g);
+            s.host_link_gbs = pcie_bytes_per_s(g->pcie_gen, g->pcie_width) / 1e9;
         }
         s.drafter = default_drafter(s.model, s);
-        s.seqs = fit_agents("cuda", s, s.ram_gb >= kTwoAgentRamGb ? 2 : 1);
+        s.seqs = fit_agents("cuda", idle_card(s), s.ram_gb >= kTwoAgentRamGb ? 2 : 1);
         s.ctx = auto_context(s);
         s.prompt_cache_gb = h.disk_free > 150 * GB ? 16 : 4;
         return s;

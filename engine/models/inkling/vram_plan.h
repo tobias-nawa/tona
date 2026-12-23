@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <functional>
 #include <numeric>
 #include <stdexcept>
 #include <vector>
@@ -27,13 +28,6 @@ using ::tona::kSmallestOfferedCtx;
 // Policy: the decode time a short chat may lose to get more context than the card holds beside all experts (the
 // accepted loss of 2.9 % for more context). Expert slots that move to host RAM pay for the extra context with it.
 inline constexpr double kContextLossShare = 0.029;
-// Decode speed lost per unit of the share of the router's picks that go to experts in host RAM (HIP, gfx1200, drafter
-// on): short prompts of 8 kinds, 12.6 % of the expert bytes missing in index order (so 12.6 % of the picks), 6.2 % less
-// decode tok/s, so 0.49; the 16K prompt lost 3.8 % per pass (0.30), so the short chat is the case the rule protects.
-// Measured 2026-12-23, research/measurements/2026-12-23-hip-vram-accounting.md. Not measured on CUDA: the HIP value is
-// used there.
-inline constexpr double kLossPerMissingShare = 0.49;
-
 struct VramBudget {
     int64_t free_vram = 0;           // free VRAM bytes (already capped by TONA_VRAM_GB if set)
     int64_t reserve = 0;             // desktop/safety reserve bytes
@@ -57,8 +51,10 @@ struct VramBudget {
     int64_t runtime_bytes = 0;  // device memory the runtime and loaded code objects hold beside our buffers
     bool auto_ctx = false;  // the user left the context on auto: plan_default_context sets it; false: wanted_ctx wins
     double loss_share = kContextLossShare;  // decode share a short chat may lose for more context
-    double loss_per_missing_share =
-        kLossPerMissingShare;  // decode loss per unit of the share of picks that go to host RAM
+    // The price of an expert in host RAM (host_read_price.h make_decode_loss): the decode share lost with `slots`
+    // experts of each layer on the card, summed over the layers' visits and the picks that miss in each. Without it no
+    // expert is moved to host RAM for context.
+    std::function<double(const std::vector<int>&)> decode_loss = nullptr;
     // cold_share[n]: share of the router's picks on the n least picked experts of a layer (pick_order.h); empty:
     // every expert counts the same, so n experts take n / n_expert of the picks
     std::vector<double> cold_share = {};
@@ -185,53 +181,60 @@ inline int64_t expert_total_bytes(const VramBudget& b) {
 
 namespace detail {
 
-// Share of the router's picks on the x least picked experts of a layer (x between table entries is interpolated);
-// without a table every expert counts the same, so x of n_expert experts take x / n_expert.
-inline double cold_share_at(const std::vector<double>& table, int n_expert, double x) {
-    if (table.size() < 2) return n_expert > 0 ? std::clamp(x / n_expert, 0.0, 1.0) : 0.0;
-    const double top = (double)(table.size() - 1);
-    const double c = std::clamp(x, 0.0, top);
-    const size_t lo = (size_t)c, hi = std::min(lo + 1, table.size() - 1);
-    return table[lo] + (table[hi] - table[lo]) * (c - (double)lo);
+// "auto" at one amount of free memory: the largest context whose placement (the plan's own allocation, core layers
+// first) keeps (1 - loss) at least (1 - loss_share) times its value at the base context. The base is every expert
+// resident, or the smallest offered context when they do not fit; so loss_share is what the extra context costs, on top
+// of whatever a small card loses anyway. The loss is monotone in the context, so a bisection finds it; the table of the
+// picks enters once, in the loss of each layer's missing experts.
+inline int64_t exact_context_at(const VramBudget& b, int64_t avail, const std::vector<int64_t>& per_exp) {
+    const int64_t row = b.bytes_per_pos;
+    const int L = std::max(1, b.n_layer);
+    const int64_t floor_ctx =
+        std::max<int64_t>(std::min<int64_t>(b.wanted_ctx, 256), std::min(b.wanted_ctx, b.min_ctx_offered));
+    const int64_t base_ctx = std::max(floor_ctx, (avail - expert_total_bytes(b)) / row);
+    const int64_t cap = std::min(b.wanted_ctx, avail / row);
+    if (cap <= base_ctx || !b.decode_loss) return std::min(cap, base_ctx);
+    auto loss_at = [&](int64_t ctx) {
+        return b.decode_loss(allocate_core_first_bytes(L, b.n_expert, b.loop_start, b.loop_end, per_exp,
+                                                       std::max<int64_t>(0, avail - ctx * row)));
+    };
+    const double base_loss = loss_at(base_ctx);
+    const double limit = base_loss + b.loss_share * (1.0 - base_loss);
+    if (loss_at(cap) <= limit) return cap;
+    int64_t lo = base_ctx, hi = cap;  // lo meets the limit, hi does not
+    while (hi - lo > 1) {
+        const int64_t mid = lo + (hi - lo) / 2;
+        (loss_at(mid) <= limit ? lo : hi) = mid;
+    }
+    return lo;
 }
 
-// How many more experts per layer may move to host RAM, beyond the n_base that are missing already, while the picks
-// they take stay within pick_budget: the next coldest experts, found by bisection on the (monotone) table.
-inline double extra_missing_experts(const VramBudget& b, double n_base, double pick_budget) {
-    const double E = (double)b.n_expert;
-    const double limit = cold_share_at(b.cold_share, b.n_expert, n_base) + pick_budget;
-    double lo = n_base, hi = E;
-    for (int i = 0; i < 40; i++) {
-        const double mid = 0.5 * (lo + hi);
-        (cold_share_at(b.cold_share, b.n_expert, mid) <= limit ? lo : hi) = mid;
-    }
-    return lo - n_base;
+// "auto": the rule above at the card's free memory, and never less than it gives a smaller card, whose plan this card
+// can always hold (its context and its experts fit in more memory). The smaller cards are tried in steps of one expert
+// slot of a layer, the unit by which the placement changes.
+inline int64_t plan_exact_context(const VramBudget& b) {
+    const int64_t row = b.bytes_per_pos;
+    const int L = std::max(1, b.n_layer);
+    const std::vector<int64_t> per_exp = resolve_per_expert_bytes(b, L);
+    const int64_t avail =
+        b.free_vram - b.reserve - b.runtime_bytes - b.non_expert_weights - b.fixed_buffers - b.drafter_bytes;
+    int64_t best = exact_context_at(b, avail, per_exp);
+    const int64_t step = std::max<int64_t>(1, expert_total_bytes(b) / (int64_t)L / std::max(1, b.n_expert));
+    for (int64_t a = avail / step * step; a > best * row && a > 0; a -= step)
+        best = std::max(best, exact_context_at(b, a, per_exp));
+    return best;
 }
 
 }  // namespace detail
 
-// The context of "auto": the context at which every expert still fits (at least the smallest offered context, which is
-// planned first), plus the positions that the experts moved to host RAM pay for: the next coldest experts, as many as
-// take at most loss_share / loss_per_missing_share of the router's picks, counted on top of the experts that are
-// missing at that context already. Continuous and monotone in the free VRAM; wanted_ctx and the VRAM left after the
-// dense weights cap it.
+// The context of "auto" (detail::plan_exact_context): the context at which every expert still fits (at least the
+// smallest offered context), plus as many positions as the experts moved to host RAM can pay for within loss_share of
+// the decode speed. Monotone in the free VRAM; wanted_ctx and the VRAM left after the dense weights cap it. Without a
+// price of the host experts (decode_loss unset) no expert moves for context.
 inline int64_t plan_default_context(const VramBudget& b) {
     const int64_t row = b.bytes_per_pos;
-    if (row <= 0 || b.loss_per_missing_share <= 0.0 || b.n_expert <= 0) return b.wanted_ctx;
-    const int64_t exp_total = expert_total_bytes(b);
-    const int64_t avail =
-        b.free_vram - b.reserve - b.runtime_bytes - b.non_expert_weights - b.fixed_buffers - b.drafter_bytes;
-    const int64_t floor_ctx =
-        std::max<int64_t>(std::min<int64_t>(b.wanted_ctx, 256), std::min(b.wanted_ctx, b.min_ctx_offered));
-    const int64_t all_resident = (avail - exp_total) / row;
-    const int64_t base_ctx = std::max(floor_ctx, all_resident);
-    // experts per layer already missing at the base context (the card cannot hold them next to that many positions)
-    const double resident =
-        exp_total > 0 ? std::clamp((double)(avail - base_ctx * row) / (double)exp_total, 0.0, 1.0) : 1.0;
-    const double n_base = (1.0 - resident) * (double)b.n_expert;
-    const double more = detail::extra_missing_experts(b, n_base, b.loss_share / b.loss_per_missing_share);
-    const int64_t paid = (int64_t)(more / (double)b.n_expert * (double)exp_total / (double)row);
-    return std::min({b.wanted_ctx, avail / row, base_ctx + paid});
+    if (row <= 0 || b.n_expert <= 0) return b.wanted_ctx;
+    return detail::plan_exact_context(b);
 }
 
 namespace detail {
