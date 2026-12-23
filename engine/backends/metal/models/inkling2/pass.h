@@ -122,7 +122,7 @@ private:
     bool gemm_ = false;
     bool moe_group_fast_ = true;
     bool attn_splitk_ = true;
-    bool kv8_ = false;  // the caches of the global visits hold int8 rows (models/inkling/kv_format.h)
+    uint32_t kv_bits_ = 0;  // bits per value of the global visits' quantized rows, 8 or 4; 0: F16 (kv_format.h)
 
     // Scratch buffers
     Buf cur_, prelude_, bank_out_, blocks_, bank_, msgs_, ain_, xn_;
