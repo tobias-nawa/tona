@@ -17,6 +17,22 @@ inline constexpr int kCudaDefaultPass = 512;
 inline constexpr int kDsparkTargets = 4;
 // CUDA: DSpark Q8_0 weights (about 504 MiB) plus scratch, without the draft KV
 inline constexpr int64_t kCudaDrafterVramBytes = 640ll << 20;
+// HIP: device memory that the runtime takes after the planner's first reading and before the cache is sized, which the
+// engine does not see in its probe. Windows: the probe's empty kernel loads 13 MiB, and 111 MiB more are taken before
+// the weights are in (the same 111 MiB with 7.1 GB and with 4.2 GB of weights, so no per-byte cost); measured
+// 2026-12-23 on a Radeon Pro V710 (gfx1101), AMD HIP SDK. Linux: the probe's first launch loads everything (169 MiB,
+// measured on an RX 9060 XT, gfx1200, ROCm 7), so nothing is left.
+#ifdef _WIN32
+inline constexpr int64_t kHipLateRuntimeBytes = 111ll << 20;
+#else
+inline constexpr int64_t kHipLateRuntimeBytes = 0;
+#endif
+// HIP: the whole runtime figure the setup plans with before the engine ever ran (probe plus late part)
+#ifdef _WIN32
+inline constexpr int64_t kHipRuntimeBytes = (13ll << 20) + kHipLateRuntimeBytes;
+#else
+inline constexpr int64_t kHipRuntimeBytes = 169ll << 20;
+#endif
 // Host RAM left to the system when experts are mapped from the file
 inline constexpr int64_t kHostHeadroomBytes = 1024ll << 20;
 

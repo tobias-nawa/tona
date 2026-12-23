@@ -152,6 +152,16 @@ void test_skewed_picks() {
     b.cold_share.assign(129, 0.0);
     for (int n = 1; n <= 128; n++) b.cold_share[(size_t)n] = std::pow((double)n / 128.0, 2.0);
     EXPECT(plan_default_context(b) >= uniform);
+    // skewed picks keep the context monotone in the card, also where experts are missing already at the floor
+    int64_t last = 0;
+    for (double gb = 6.0; gb <= 32.0; gb += 0.5) {
+        VramBudget c = budget(gb, KvFormat::Int4);
+        c.auto_ctx = true;
+        c.cold_share = b.cold_share;
+        const int64_t ctx = plan_default_context(c);
+        EXPECT(ctx >= last);
+        last = ctx;
+    }
 }
 
 }  // namespace
