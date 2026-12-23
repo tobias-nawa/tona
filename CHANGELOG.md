@@ -52,7 +52,20 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   AAC is read on Linux with a system library and on macOS and Windows with the system decoder; the app decodes AAC in
   the browser when the engine cannot.
 - The model status tells missing, unproven and unknown points apart, per platform.
-- DECIDE AT THE FREEZE: Inkling keeps its cache in 4 bit; context on the 16 GB card: <measured context>.
+- Inkling 2 Mini keeps its cache in 4 bit on AMD cards and on Macs; NVIDIA cards stay at 8 bit. The 16 GB AMD card then
+  holds the model's whole context of 262,144 tokens instead of 165,000, and the loss of the 4 bit cache stays inside
+  0.01 of the 8 bit one (`research/measurements/2026-12-23-kv4-packed.md`,
+  `research/measurements/2026-12-23-mac-inkling-kv-int4.md`). On the Mac, decode at 4K and 16K is within 1.4% of 8 bit;
+  longer prompts are not measured with 4 bit there. `TONA_INKLING_KV=int8` brings the 8 bit cache back; a chat stored in
+  the other format is computed again.
+- Lookback notes: a later question gets the ledger items that fit it as a note before its message, and the note keeps
+  its bytes until the next batch, so the prefix cache keeps hitting. The ledger shares one budget between the head, the
+  guard block and the notes.
+- Macs grow the cache of Inkling 2 Mini and Qwen4 in steps instead of holding the whole context from the start. At 16K
+  context Inkling's decode and prefill are unchanged (decode 18.1 against 18.3 tok/s, prefill 272 against 273 tok/s; Qwen4
+  is not measured); an 86K request of Inkling peaked at 20.5 GB of wired memory instead of 23.3 GB
+  (`research/measurements/2026-12-23-mac-inkling-kvstep-16k-ab.md`).
+- The audio readers decode ALAC files that end a frame with silence; before, such files failed on every platform.
 - DECIDE AT THE FREEZE: Chats are kept on the SSD on Macs with 32 GB, so a long chat stays warm after other chats pushed
   it out of memory.
 
@@ -60,7 +73,14 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 
 - Macs: Qwen4 reads a 68K prompt faster. First token of a 68K prompt: 328 to 343 s before, 204 to 244 s now
   (`research/measurements/2026-12-22-mac-qwen4-64k-prefill-stall.md`).
-- Windows recognizes speakers faster: the matrix products of the speaker model use the CPU's vector units.
+- Windows runs speech recognition and speaker detection on the CPU's vector units (AVX2) instead of plain code. No speed
+  figure is claimed: there is no measurement of it yet.
+- Long chats decode faster on NVIDIA cards: Inkling 2 Mini at 80K context goes from 42.0 to 45.1 tok/s (7%), equal at
+  16K (`research/measurements/2026-12-23-cuda-kv-template-int8-int4.md`).
+- The setup on Windows counts the graphics memory that other programs use (all processes), so it plans the context from
+  what is really free.
+- `tona status` and the launcher show a busy server on a Mac as running; before they said "not running" and the
+  launcher could start a second server.
 - Macs keep the K and V cache in FP16 by default; chats stored by older versions are computed again.
 - Inkling 2 Mini keeps room for its answer: when you set a `max_tokens` limit and thinking is off, Inkling still starts
   thinking on its own, and thinking now ends in time for the answer. In a test of 122 questions, 8 replies ended without
@@ -72,9 +92,9 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   older limit that only equalled the card size less 1 GB is dropped once, and setup says so.
 - A model that does not fit a card is refused with the memory it needs; models with 8K to 32K of context stay in the
   list with a note.
-- Inkling 2 Mini and Ministral 3 keep their cache in 8 bit, so the same card holds a longer context. Their answers
-  differ slightly from before, because the cache holds fewer digits; `TONA_INKLING_KV=f16` and `TONA_MINISTRAL_KV=f16`
-  bring the old cache back. On NVIDIA cards Ornith, the Coder and Bolt place the cache in main memory like on AMD cards.
+- Ministral 3 keeps its cache in 8 bit, and Inkling 2 Mini does on NVIDIA cards, so the same card holds a longer
+  context. Their answers differ slightly from before, because the cache holds fewer digits; `TONA_INKLING_KV=f16` and
+  `TONA_MINISTRAL_KV=f16` bring the old cache back. On NVIDIA cards Ornith, the Coder and Bolt place the cache in main memory like on AMD cards.
 - A busy engine is no longer reported as stopped in the app, `tona update`, `tona ocr` and `tona transcribe`; the app
   says "Busy".
 
@@ -87,8 +107,12 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   recognized.
 - The app no longer converts audio with ffmpeg on Linux and confines `heif-convert`.
 - Macs: Qwen4 with a long prompt no longer fails when macOS cancels a command buffer.
-- DECIDE AT THE FREEZE (needs the CUDA and Windows runs): a request you cancel during a long prompt stops the prefill at
-  once on every platform, without an error in the log.
+- A request you cancel during a long prompt stops the prefill at its next chunk on every backend and the server logs one
+  line, "stopped after N of M prompt tokens: the client left". The server also notices a closed connection within half a
+  second while a prompt is computed. With a 30,000-token prompt on an AMD card, the next request waited 553.6 s with
+  Inkling 2 Mini before and 1.9 s now, with Ornith 5.95 s before and 0.28 s now
+  (`research/measurements/2026-12-23-prefill-abort.md`; DECIDE AT THE FREEZE: add the numbers of the NVIDIA and Mac runs
+  when they have a measurement file).
 - Windows with a Radeon card reads the start of a long prompt faster when the model file is not in the cache: 3.9 to 9.2
   s instead of 51 to 82 s for prompts of about 4,000 tokens of Qwen4
   (`research/measurements/2026-12-22-windows-v710-prefill.md`).
