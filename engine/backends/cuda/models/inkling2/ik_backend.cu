@@ -46,7 +46,7 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
     b.reserve = (int64_t)reserve;
     b.dense_weights = (int64_t)(total_w - exp_w);
     b.expert_weights = (int64_t)exp_w;
-    b.state_and_work = (int64_t)(2 * ik_state_bytes(h, pass) + kWorkspace);
+    b.state_and_work = (int64_t)(2 * ik_state_bytes(h, pass) + ik_work_bytes(h, pass, has_drafter));
     b.drafter_vram = has_drafter ? (int64_t)kDrafterVram : 0;
     b.kv_per_pos = (int64_t)ik_kv_row_bytes(h) + (has_drafter ? (int64_t)ik_drafter_kv_row_bytes(h) : 0);
     b.wanted_ctx = wanted;
@@ -202,7 +202,8 @@ public:
         fw_->warm_graphs();
         fw_->reset();
         std::fprintf(stderr, "cuda inkling2: work buffers %zu MiB (plan %lld MiB)%s%s\n", fw_->work_bytes() >> 20,
-                     (long long)(kWorkspace >> 20), env::flag("TONA_CUDA_ALLOC_CHECK") ? "; " : "",
+                     (long long)(ik_work_bytes(h_, chunk_, dr_ != nullptr) >> 20),
+                     env::flag("TONA_CUDA_ALLOC_CHECK") ? "; " : "",
                      env::flag("TONA_CUDA_ALLOC_CHECK") ? fw_->work_report().c_str() : "");
         cuda_check(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
         measured_vram_ = dev_.free_vram > free_b ? dev_.free_vram - free_b : 0;  // free before the load less after

@@ -1,13 +1,17 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// The context the setup shows for an automatic setting (core/setup/kv_plan.cpp kv_shown_ctx).
+// The context the setup shows for an automatic setting (core/setup/kv_plan.cpp kv_shown_ctx), and the CUDA work buffers
+// the planner counts (models/inkling/vram_geometry.h cuda_work_bytes) against the sizes the 16 GB card allocated.
 #include <cmath>
 #include <string>
 
 #include "core/flow.h"
 #include "core/module.h"
+#include "core/setup/inkling_geometry.h"
 #include "core/setup/kv_plan.h"
 #include "models/context_floors.h"
+#include "models/inkling/vram_constants.h"
+#include "models/inkling/vram_geometry.h"
 #include "testing/test_support.h"
 
 namespace in = tona::install;
@@ -39,9 +43,28 @@ void test_shown_context_never_above_the_engine() {
             }
 }
 
+// Inkling int8 with the drafter on the 16 GB card, work buffers at a pass of 512, 1,024 and 2,048 tokens: 231, 450 and
+// 887 MiB, each the sum of the buffers the load listed
+void test_cuda_work_bytes_against_the_card() {
+    const in::InklingFiles& f = in::kInklingFiles;
+    EXPECT(f.drafter_targets == tona::inkling::kDsparkTargets);
+    const struct {
+        int pass;
+        double mib;
+    } measured[] = {{512, 231}, {1024, 450}, {2048, 887}};
+    for (const auto& m : measured) {
+        const double mib = static_cast<double>(tona::inkling::cuda_work_bytes(f.shape, m.pass, 4)) / (1 << 20);
+        EXPECT(std::abs(mib / m.mib - 1.0) < 0.01);
+    }
+}
+
 }  // namespace
 
 int main() {
-    return tona::test::guard("kv_shown",
-                             [&] { return run("kv_shown", [&] { test_shown_context_never_above_the_engine(); }); });
+    return tona::test::guard("kv_shown", [&] {
+        return run("kv_shown", [&] {
+            test_shown_context_never_above_the_engine();
+            test_cuda_work_bytes_against_the_card();
+        });
+    });
 }

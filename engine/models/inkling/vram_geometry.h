@@ -50,6 +50,21 @@ inline int64_t cuda_state_bytes(const BufferShape& s, int pass) {
     return s.visits * hist * (2 * kv + 2 * s.d) * 4 + local * (s.window + pass) * kv * 2 * 2;
 }
 
+// CUDA: the scratch of a pass of `pass` tokens, allocated once at the load for the widest pass the server sends
+// (backends/cuda/models/inkling2/ik_visit.cu and ik_forward.cu sc() buffers, the Q8/F16 input copies, the draft feature
+// buffer of `taps` target layers). Summed from the shapes: the float vectors of a token, the quantized copies in bytes
+// (an 8-byte Q8 meta record per 32 values), and the logits rows of the 8 narrow-pass tokens, which do not grow with
+// the pass. Measured on the 16 GB card at passes of 512, 1024 and 2048: 231, 450 and 887 MiB (the sum is within 1 %).
+inline int64_t cuda_work_bytes(const BufferShape& s, int pass, int taps) {
+    constexpr int64_t kFloat = 4, kHalf = 2, kMeta = 8, kBlock = 32, kNarrow = 8;
+    const int64_t nq = s.n_head * s.head_dim, nkv = s.n_head_kv * s.head_dim;
+    const int64_t floats = (16 + taps) * s.d + 4 * nq + 4 * nkv + s.n_head * s.rel + 2 * s.n_expert + s.n_used * s.d +
+                           2 * s.n_used * s.expert_ff + 2 * s.conv * s.n_head_kv + s.n_head;
+    const int64_t quant =
+        s.n_used * s.expert_ff * kHalf + 3 * s.d * kHalf + nq * (kHalf + 1) + nq / kBlock * kMeta + s.d * kHalf;
+    return pass * (floats * kFloat + quant) + kNarrow * (s.vocab + s.vocab_real) * kFloat;
+}
+
 // Metal: what the load holds beside the weights and the global caches, for passes of `chunk` tokens and one slot
 // (backends/metal/models/inkling2/pass.mm Pass::Pass and make_state): the work buffers (floats per token times the
 // chunk), the fixed ones (router offsets, split-K parts, padded logits), the local rings and histories of the state,

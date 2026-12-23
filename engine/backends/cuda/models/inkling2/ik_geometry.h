@@ -15,18 +15,28 @@
 
 namespace tona::cuda {
 
-// Scratch vectors, quantized inputs and CUDA graphs (dev.free_vram already excludes the live CUDA context, and
-// TONA_VRAM_RESERVE_MB separately reserves desktop/driver headroom).
-inline constexpr size_t kWorkspace = static_cast<size_t>(inkling::kCudaWorkspaceBytes);
-inline constexpr size_t kDrafterVram = static_cast<size_t>(inkling::kCudaDrafterVramBytes);
+// The shape numbers the planners' buffer formulas take from the hyperparameters
+inline inkling::BufferShape ik_buffer_shape(const Inkling2Hparams& h) {
+    inkling::BufferShape s;
+    s.d = h.d, s.n_head = h.n_head, s.n_head_kv = h.n_head_kv, s.head_dim = h.head_dim, s.expert_ff = h.expert_ff;
+    s.gate_rank = h.gate_rank, s.n_used = h.n_used, s.conv = h.conv, s.window = h.window, s.vocab = h.vocab;
+    s.visits = h.n_visits(), s.global_visits = h.n_global_visits(), s.rel = h.rel, s.vocab_real = h.vocab_real;
+    s.res_block = h.res_block, s.n_layer = h.n_layer, s.n_expert = h.n_expert;
+    return s;
+}
 
 // Bytes of the state outside the global caches (see ik_state.cu) for a pass of `pass` tokens
 inline size_t ik_state_bytes(const Inkling2Hparams& h, int pass) {
-    inkling::BufferShape s;
-    s.d = h.d, s.n_head_kv = h.n_head_kv, s.head_dim = h.head_dim, s.conv = h.conv, s.window = h.window;
-    s.visits = h.n_visits(), s.global_visits = h.n_global_visits();
-    return static_cast<size_t>(inkling::cuda_state_bytes(s, pass));
+    return static_cast<size_t>(inkling::cuda_state_bytes(ik_buffer_shape(h), pass));
 }
+
+// Scratch vectors, quantized inputs and the draft feature buffer of a pass of `pass` tokens (allocated at the load)
+inline size_t ik_work_bytes(const Inkling2Hparams& h, int pass, bool has_drafter) {
+    return static_cast<size_t>(
+        inkling::cuda_work_bytes(ik_buffer_shape(h), pass, has_drafter ? inkling::kDsparkTargets : 0));
+}
+
+inline constexpr size_t kDrafterVram = static_cast<size_t>(inkling::kCudaDrafterVramBytes);
 
 // The DSpark drafter keeps F16 K and V of its one global layer for every context position (IkDrafter::kv_row_bytes),
 // with the KV head count and head size of the target
