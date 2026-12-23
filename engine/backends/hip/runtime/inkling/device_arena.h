@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "backends/hip/kernels/matvec/matvec.h"
+#include "backends/hip/platform/vram_sysfs.h"
 
 namespace tona::gpu::inkling {
 
@@ -39,6 +40,11 @@ public:
     // fraction of the card (see block_bytes_for)
     void* alloc(size_t bytes, size_t block_bytes) {
         const size_t need = round_up(bytes + kMatvecReadPad, kSliceAlign);
+        if (need <= left_) {  // a block that was reserved for what follows takes buffers of any size
+            void* p = cur_;
+            cur_ += need, left_ -= need;
+            return p;
+        }
         if (need * 2 >= block_bytes) return take_block(bytes + kMatvecReadPad, false);
         if (need > left_) {
             cur_ = static_cast<char*>(take_block(block_bytes, true));
@@ -47,6 +53,14 @@ public:
         void* p = cur_;
         cur_ += need, left_ -= need;
         return p;
+    }
+
+    // Takes one block of `bytes` (zeroed) that the next buffers are cut from, whatever their size, until it is used up:
+    // for a caller that knows its total up front, the rounding of the driver is paid once
+    void reserve(size_t bytes) {
+        if (bytes == 0) return;
+        cur_ = static_cast<char*>(take_block(round_up(bytes, kSliceAlign), true));
+        left_ = round_up(bytes, kSliceAlign);
     }
 
     void release() noexcept {
@@ -77,9 +91,7 @@ private:
 // Block size for this card (total device memory, read once)
 inline size_t arena_block_bytes() {
     static const size_t block = [] {
-        size_t free_b = 0, total_b = 0;
-        arena_detail::check(hipMemGetInfo(&free_b, &total_b), "hipMemGetInfo");
-        return DeviceArena::block_bytes_for(total_b);
+        return DeviceArena::block_bytes_for(static_cast<size_t>(vram_info_sysfs().total));
     }();
     return block;
 }

@@ -40,7 +40,7 @@ set(TONA_GPU_CPP_SOURCES
     models/qwen4exp/prefill_layer.cpp models/qwen4exp/prefill_residual.cpp models/qwen4exp/prefill_mtp.cpp
     models/qwen35moe/prefill_layer.cpp models/qwen35moe/prefill_mtp.cpp
     runtime/prefill_moe_run.cpp runtime/prefill_mtp.cpp
-    runtime/mega_alloc.cpp runtime/alloc_trace.cpp
+    runtime/mega_alloc.cpp platform/vram_sysfs.cpp runtime/alloc_trace.cpp
     platform/trace_path.cpp platform/kfd_smi.cpp
     runtime/kv_vmm.cpp runtime/mega_kv_dyn.cpp
     runtime/mega_seq.cpp runtime/mega_init.cpp
@@ -79,7 +79,7 @@ add_library(tona_gpu STATIC
     runtime/inkling/ctl_fused.hip runtime/inkling/decode_fused.hip
     runtime/inkling/dspark_kernels.hip runtime/inkling/dspark.hip
     runtime/inkling/moe_kernels.hip runtime/inkling/moe.hip
-    runtime/inkling/weights.hip runtime/inkling/forward.hip runtime/inkling/decode.hip
+    runtime/inkling/weights.hip runtime/inkling/forward.hip runtime/inkling/forward_fit.hip runtime/inkling/decode.hip
     runtime/inkling/expert_mv.hip runtime/inkling/visit.hip runtime/inkling/backend.hip
     models/ministral3/kernels.hip models/ministral3/decode_kernels.hip
     models/ministral3/prefill_fattn.hip models/ministral3/forward.hip models/ministral3/forward_kv.hip models/ministral3/backend.hip

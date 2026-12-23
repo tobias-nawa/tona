@@ -131,12 +131,15 @@ void Forward::alloc_slots(int64_t max_ctx) {
     }
 }
 
-Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter, std::vector<int> vram_experts,
+// The context the card holds right now: free memory less the reserve less what is still to come (the rest of the
+// fixed buffers, the drafter's weights and rings, its feature buffers), over the bytes one position takes in the main
+// and the drafter cache. Never more than planned.
+Forward::Forward(const Inkling2LoopModel& m, CtxLimit ctx, const Gguf* drafter, std::vector<int> vram_experts,
                  int chunk, bool fp8_core)
     : m_(m),
       h_(validated_hp(m)),
       w_(m, std::move(vram_experts), fp8_core),
-      max_ctx_(max_ctx),
+      max_ctx_(ctx.planned),
       chunk_(std::max(1, chunk)),
       prof_(std::make_unique<Prof>()),
       fast_(env::integer("TONA_INKLING_FAST", 1) != 0 && fast_moe_ready(h_, w_)),
@@ -146,9 +149,10 @@ Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
         qa_ = fast_ && quantize_q8_len_supported(h_.d) && env::integer("TONA_INKLING_QA", 1) != 0;
         fuse_ = fast_ ? (unsigned)env::integer("TONA_INKLING_FUSE", 185) : 0;
         alloc_buffers();
-        alloc_slots(max_ctx);
+        max_ctx_ = fit_context(ctx, drafter);
+        alloc_slots(max_ctx_);
         if (drafter) {
-            dspark_ = std::make_unique<DSpark>(*drafter, DsparkCfg{max_ctx, (int64_t)h_.d, (int64_t)h_.n_visits(),
+            dspark_ = std::make_unique<DSpark>(*drafter, DsparkCfg{max_ctx_, (int64_t)h_.d, (int64_t)h_.n_visits(),
                                                                    (int64_t)h_.vocab_real, (int64_t)h_.vocab, chunk_});
             dspark_check_target_layers(dspark_->target_layers(), (int64_t)h_.n_visits());
             feat_buf_ = alloc((size_t)DSpark::kTargets * (size_t)chunk_ * h_.d);

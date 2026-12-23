@@ -8,6 +8,7 @@
 
 #include "backends/hip/kernels/forward_util.h"
 #include "backends/hip/platform/hip_device.h"
+#include "backends/hip/platform/vram_sysfs.h"
 #include "backends/hip/runtime/inkling/backend.h"
 #include "backends/hip/runtime/inkling/dspark.h"
 #include "base/env.h"
@@ -26,6 +27,7 @@ struct InitPlan {
     tona::inkling::VramPlan vram;
     int chunk = Forward::kChunk;
     bool fp8_core = false;
+    int64_t reserve = 0;  // bytes of the card that stay free
 };
 
 void choose_prefill_extras(const Inkling2LoopModel& m, const Gguf* drafter, int64_t fixed_1024, int64_t spare,
@@ -48,13 +50,14 @@ void choose_prefill_extras(const Inkling2LoopModel& m, const Gguf* drafter, int6
 }
 
 InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* drafter) {
-    size_t free_b = 0, total = 0;
-    HIPCHECK(hipMemGetInfo(&free_b, &total));
-    int64_t free_vram = (int64_t)free_b;
+    // the card as the system sees it: hipMemGetInfo does not count what the desktop and other programs hold
+    const VramSysfs card = vram_info_sysfs();
+    const int64_t free_b = card.free, total = card.total;
+    int64_t free_vram = free_b;
     const double cap_gb = backend::vram_limit_gb();
     if (cap_gb > 0.0) free_vram = std::min(free_vram, (int64_t)(cap_gb * 1e9));
-    const auto rcfg = backend::VramReserveConfig::from_env(backend::priority(), (int64_t)total);
-    const int64_t reserve = backend::startup_vram_reserve_bytes(rcfg, (int64_t)free_b, 0);
+    const auto rcfg = backend::VramReserveConfig::from_env(backend::priority(), total);
+    const int64_t reserve = backend::startup_vram_reserve_bytes(rcfg, free_b, 0);
     const int64_t total_w = (int64_t)Forward::weight_bytes(m);
     const int64_t exp_w = (int64_t)Forward::expert_weight_bytes(m);
     const int64_t drf = drafter ? (int64_t)DSpark::fixed_bytes(*drafter) : 0;
@@ -83,6 +86,7 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     // the share of the VRAM that the cache may take is counted on the main cache row (the drafter row follows it)
     budget.cap_bytes_per_pos = Forward::bytes_per_position(m);
     out.vram = tona::inkling::plan_vram(budget);
+    out.reserve = reserve;
     if (!out.vram.offload()) {
         const int64_t spare = (free_vram - reserve) - (total_w + fixed_1024 + drf + out.vram.max_ctx * kv_per_pos);
         choose_prefill_extras(m, drafter, fixed_1024, spare, out);
@@ -94,8 +98,9 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
 
 Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter) : m_(m), max_ctx_(0) {
     const InitPlan plan = make_init_plan(m, max_ctx, drafter);
-    max_ctx_ = plan.vram.max_ctx;
-    fwd_ = std::make_unique<Forward>(m, max_ctx_, drafter, plan.vram.vram_experts, plan.chunk, plan.fp8_core);
+    fwd_ = std::make_unique<Forward>(m, Forward::CtxLimit{plan.vram.max_ctx, plan.reserve}, drafter,
+                                     plan.vram.vram_experts, plan.chunk, plan.fp8_core);
+    max_ctx_ = fwd_->max_ctx();
     logits_.resize((size_t)backend::BMAX * m.hp().vocab_real);
     kv_row_ = fwd_->kv_row_bytes();
 }
