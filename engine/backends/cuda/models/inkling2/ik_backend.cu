@@ -231,6 +231,8 @@ public:
         max_ctx_ = fw_->max_ctx();
         fw_->warm_graphs();
         fw_->reset();
+        std::fprintf(stderr, "cuda inkling2: work buffers %zu MiB (plan %lld MiB)\n", fw_->work_bytes() >> 20,
+                     (long long)(kWorkspace >> 20));
         cuda_check(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
         measured_vram_ = dev_.free_vram > free_b ? dev_.free_vram - free_b : 0;  // free before the load less after
         std::fprintf(

@@ -111,6 +111,14 @@ int64_t IkForward::max_ctx() const { return p_->max_ctx; }
 
 int64_t IkForward::kv_rows() const { return p_->kv_rows; }
 
+size_t IkForward::work_bytes() const {
+    size_t n = p_->gpairs.bytes() + p_->gtasks.bytes() + p_->gcount.bytes() + p_->feat_buf.bytes();
+    for (const auto& kv : p_->scratch_) n += kv.second.bytes();
+    for (const IkQuantX* q : {&p_->qx_in, &p_->qx_o, &p_->qx_y, &p_->qx_act, &p_->qx_head, &p_->qx_head_wide})
+        n += q->xq.bytes() + q->meta.bytes() + q->xh.bytes();
+    return n;
+}
+
 size_t IkForward::kv_bytes_held() const {
     size_t n = 0;
     for (const IkSlot& s : p_->slots)

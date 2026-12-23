@@ -50,7 +50,8 @@ public:
     void warm_graphs();  // captures the graphs of decode, verify and prefill chunks (after resize_kv again)
     void seal();         // from here no request allocates: a shape without a graph runs eagerly
     uint64_t allocs_since_seal() const;
-    int64_t kv_rows() const;  // positions the global caches hold now
+    int64_t kv_rows() const;    // positions the global caches hold now
+    size_t work_bytes() const;  // the scratch vectors, quantized inputs, work lists and FP8 copies held now
     size_t kv_bytes_held() const;
     void resize_kv(int64_t rows);
 
