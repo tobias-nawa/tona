@@ -22,6 +22,8 @@ add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/session_partial.cpp
     ${CMAKE_CURRENT_LIST_DIR}/client_compact.cpp
     ${CMAKE_CURRENT_LIST_DIR}/ledger_guard.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/ledger_budget.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/compact_notes.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compact_guard.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tool_digest.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tool_mask.cpp
@@ -62,6 +64,10 @@ tona_unit_test(lookback_v25
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lookback_v25.cpp
                LIBS tona_context ${TONA_THREAD_LIB})
 
+tona_unit_test(compact_notes
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_compact_notes.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})
+
 tona_unit_test(lookback_shape
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lookback_shape.cpp
                LIBS tona_context ${TONA_THREAD_LIB})
@@ -98,6 +104,11 @@ add_executable(tona-recall-probe
     ${CMAKE_CURRENT_LIST_DIR}/tools/tona_recall_probe.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tools/compact_replay/replay_io.cpp)
 target_link_libraries(tona-recall-probe PRIVATE tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+
+add_executable(tona-ledger-probe
+    ${CMAKE_CURRENT_LIST_DIR}/tools/tona_ledger_probe.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/tools/compact_replay/replay_io.cpp)
+target_link_libraries(tona-ledger-probe PRIVATE tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME compact_replay_cli

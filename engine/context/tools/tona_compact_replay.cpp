@@ -74,8 +74,8 @@ void summarize_all(Run& r, context::SessionStore& store) {
         std::string reply;
         if (r.model && r.variant != "digest" && w->tokens >= 300) {
             double s = 0.0;
-            reply = r.model->chat(context::summary_request(w->msgs, w->ledger_listing, 12000, w->previous), 1024, s,
-                                  schema);
+            reply = r.model->chat(context::summary_request_in(w->msgs, w->ledger, 12000, w->previous, r.n_ctx, r.count),
+                                  context::kSummaryAnswerTokens, s, schema);
             r.model_s += s;
             r.model_calls++;
         }
@@ -94,7 +94,8 @@ void summarize_all(Run& r, context::SessionStore& store) {
             sm.text = diff.section_summary.empty() ? fallback
                                                    : diff.section_summary + "\n" + context::artifact_trail(w->msgs);
         }
-        store.store_summary(w->session, w->key, std::move(sm), reply, 12000);
+        store.store_summary(w->session, w->key, std::move(sm), reply,
+                            {context::ledger_budget_tokens(r.n_ctx), &r.count});
     }
 }
 

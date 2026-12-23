@@ -26,9 +26,9 @@ std::string gpu_line(const Gpu& g) {
     const std::string ids = g.pci_device ? std::format(" [{:04x}:{:04x}]", g.pci_vendor, g.pci_device)
                                          : std::format(" [{:04x}]", g.pci_vendor);
     // The size is the one the pages show: the nominal size of the card; what is in use is a measured number
-    return std::format("GPU:     {}{}{}{}, VRAM {:.0f} GB ({} used){}\n", who, ids, g.arch.empty() ? "" : " ", g.arch,
-                       nominal_vram_gb(static_cast<uint64_t>(g.vram_total)), gb(static_cast<double>(g.vram_used)),
-                       g.integrated ? ", integrated" : "");
+    const std::string used = g.vram_used_unknown ? "in use: not known" : gb(static_cast<double>(g.vram_used)) + " used";
+    return std::format("GPU:     {}{}{}{}, VRAM {:.0f} GB ({}){}\n", who, ids, g.arch.empty() ? "" : " ", g.arch,
+                       nominal_vram_gb(static_cast<uint64_t>(g.vram_total)), used, g.integrated ? ", integrated" : "");
 }
 
 }  // namespace

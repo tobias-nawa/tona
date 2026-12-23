@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 
+#include "base/answer_room.h"
 #include "base/env.h"
 
 namespace tona::server {
@@ -102,7 +103,7 @@ void cap_think_budget(Job& job, int max_tokens, bool model_opens_think) {
     const bool reserve = tona::env::integer("TONA_THINK_RESERVE", 1) != 0;  // read per request: a getenv
     const bool unasked_off = reserve && model_opens_think && job.max_tokens != kMaxTokensUnset;
     if (!job.thinking && !unasked_off) return;
-    const int cap = max_tokens - std::min(2048, max_tokens / 4);
+    const int cap = max_tokens - static_cast<int>(tona::answer_room(static_cast<size_t>(std::max(max_tokens, 0))));
     job.smp.think_budget = job.smp.think_budget < 0 ? cap : std::min(job.smp.think_budget, cap);
 }
 
