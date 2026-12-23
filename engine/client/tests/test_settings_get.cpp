@@ -243,7 +243,10 @@ void test_mac_context_32k_and_auto_rejection() {
     Config c;
     c.s = metal.recommend(mac);
     c.resolve = [&metal](tona::install::Settings& s) { tona::install::resolve_context(&metal, s); };
-    EXPECT(c.s.ctx == 32768 && !c.s.ctx_auto);
+    // The default is the planner's context: the KV grows on demand, so a short chat does not pay for it
+    EXPECT(c.s.ctx >= 32768 && c.s.ctx_auto);
+    EXPECT(get_value(c, "context") == "auto");
+    EXPECT(set_value(c, "context", "32K").empty() && c.s.ctx == 32768 && !c.s.ctx_auto);
     EXPECT(get_value(c, "context") == "32K");
 
     // Step up to 64K and restore 32K cleanly via both step_value and set_value
