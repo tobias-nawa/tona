@@ -148,7 +148,7 @@ inline void test_vram_tick_sustained_pressure_and_hysteresis() {
 
     // Edge-triggered while low and inside hysteresis band [eff/2, eff): does not re-fire until free >= eff.
     const size_t eff = static_cast<size_t>(mon.snapshot().effective_reserve_bytes);
-    EXPECT(eff > 2 * GiB);
+    EXPECT(eff == 1 * GiB);  // the floor of the display card: the 3.5 GiB held by others are not added
     EXPECT(mon.sample(16 * GiB, 400 * MiB, 12 * GiB, 21.0));
     EXPECT(!mon.take_park_request());
     EXPECT(mon.sample(16 * GiB, eff / 2 + 64 * MiB, 12 * GiB, 22.0));

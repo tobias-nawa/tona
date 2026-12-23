@@ -59,9 +59,10 @@ inline IkVramPlan plan_ik_vram(const IkVramBudget& b) {
     const int64_t base = b.dense_weights + b.state_and_work + b.drafter_vram;
     const int64_t room = b.free_vram - b.reserve - base;
     if (room <= 0)
-        throw std::runtime_error("CUDA inkling2_loop: dense weights and state need " +
-                                 std::to_string((base + b.reserve) >> 20) + " MiB of VRAM, " +
-                                 std::to_string(b.free_vram >> 20) + " MiB are usable");
+        throw std::runtime_error("CUDA inkling2_loop: dense weights and state need " + std::to_string(base >> 20) +
+                                 " MiB of VRAM, the reserve for the other programs is " +
+                                 std::to_string(b.reserve >> 20) + " MiB, " + std::to_string(b.free_vram >> 20) +
+                                 " MiB are free");
     const int64_t native = b.native_ctx > 0 ? b.native_ctx : kMinCtx;
     if (b.kv_per_pos > 0 && room < kMinCtx * b.kv_per_pos)
         throw std::runtime_error("CUDA inkling2_loop: after dense weights the VRAM cannot hold " +

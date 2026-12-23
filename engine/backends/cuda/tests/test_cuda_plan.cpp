@@ -450,10 +450,9 @@ void test_cuda_adaptive_startup_reserve() {
     tona::test::unset_env("TONA_VRAM_RESERVE_ADAPTIVE");
     tona::test::unset_env("TONA_DETERMINISTIC");
 
-    // 8 GB display card with 5 GiB desktop use: capped at 50% (4 GiB).
-    EXPECT(cuda_startup_reserve_bytes(3 * GiB, 8 * GiB, true, false) == 4 * GiB);
-    // 32 GB display card with 6 GiB desktop use: grows to 6 GiB + 512 MiB.
-    EXPECT(cuda_startup_reserve_bytes(26 * GiB, 32 * GiB, true, false) == 6 * GiB + 512 * MiB);
+    // Display cards keep the 1 GiB floor free whatever the others hold: the free figure already excludes their use.
+    EXPECT(cuda_startup_reserve_bytes(3 * GiB, 8 * GiB, true, false) == 1024 * MiB);
+    EXPECT(cuda_startup_reserve_bytes(26 * GiB, 32 * GiB, true, false) == 1024 * MiB);
     // Quiet headless card: keeps 768 MiB floor.
     EXPECT(cuda_startup_reserve_bytes(16 * GiB, 16 * GiB, false, false) == 768 * MiB);
     // Integrated Unified Memory (GB10): passes through at floor even when free << total.
