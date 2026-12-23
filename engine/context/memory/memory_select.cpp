@@ -59,6 +59,7 @@ std::vector<const MemoryEntry*> active_entries(const MemoryProject& p, bool alwa
 // pairs for Han, kana and Thai; words that start alike match), so a word in another form, or a request in Russian or
 // Japanese, finds an entry the same way it finds an earlier section. The entry is the query and the request the one
 // document: an entry is wanted when most of its words (by weight) are in what the user asks.
+// By design, not measured (research/2026-12-23-memory-thresholds.md).
 constexpr double kEntryCover = 0.30;
 constexpr size_t kEntryMinWords = 2;
 
