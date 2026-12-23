@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/plan.h"
+#include "models/context_floors.h"
 
 namespace tona::install {
 
@@ -38,7 +39,7 @@ int kv_expected_ctx(const std::string& backend, const Settings& s);
 
 // Smallest context per agent that a further agent may get: a coding agent's instructions and tools take a large part
 // of less
-inline constexpr int kAgentContextMin = 65536;
+inline constexpr int kAgentContextMin = static_cast<int>(kAgentContextMinTokens);
 
 // Graphics memory the engine keeps for the desktop at its start (core/memory/vram_reserve.h); the plans count the
 // card's free memory less this

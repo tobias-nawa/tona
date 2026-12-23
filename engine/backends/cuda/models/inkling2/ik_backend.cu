@@ -20,6 +20,7 @@
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
 #include "models/inkling/kv_format.h"
+#include "models/inkling/vram_constants.h"
 #include "models/inkling/vram_geometry.h"
 
 namespace tona::cuda {
@@ -28,8 +29,8 @@ namespace {
 
 // Scratch vectors, quantized inputs and CUDA graphs (dev.free_vram already excludes the live CUDA context, and
 // TONA_VRAM_RESERVE_MB separately reserves desktop/driver headroom).
-constexpr size_t kWorkspace = 256ull << 20;
-constexpr size_t kDrafterVram = 640ull << 20;  // DSpark Q8_0 weights (~504 MiB) + scratch, without the draft KV
+constexpr size_t kWorkspace = static_cast<size_t>(inkling::kCudaWorkspaceBytes);
+constexpr size_t kDrafterVram = static_cast<size_t>(inkling::kCudaDrafterVramBytes);
 
 // Bytes of the state outside the global caches (see ik_state.cu) for a pass of `pass` tokens
 size_t ik_state_bytes(const Inkling2Hparams& h, int pass) {
@@ -98,8 +99,7 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
     }
     b.can_map_host = dev.can_map_host;
     if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
-    const int64_t headroom = 1024ll << 20;
-    b.free_host_ram = host_ram > (double)headroom ? (int64_t)host_ram - headroom : 1;
+    b.free_host_ram = inkling::free_host_bytes_after_headroom(host_ram);
     return b;
 }
 

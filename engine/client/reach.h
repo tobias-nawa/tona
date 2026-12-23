@@ -24,9 +24,9 @@ namespace tona::client {
 // How long a server that accepts connections and does not answer is waited for, by purpose. A command people run to
 // look (tona status) does not make them wait; a launcher that needs the server waits for it, because starting a second
 // one beside a busy one would fill the graphics memory.
-constexpr int kStatusBusyWaitS = 10;
-constexpr int kLauncherBusyWaitS = 30;
 constexpr int kBusyWindowS = 5;  // one request of such a wait
+constexpr int kStatusBusyWaitS = 2 * kBusyWindowS;
+constexpr int kLauncherBusyWaitS = 6 * kBusyWindowS;
 
 // Connect limit for the local server: a refusal arrives at once, so a connect that is still pending after this is a
 // listener with a full accept queue. Windows retries the SYN to a closed loopback port and reports the refusal only

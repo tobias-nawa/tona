@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/plan.h"
+#include "models/context_floors.h"
 
 namespace tona::install {
 
@@ -15,7 +16,7 @@ class Module;
 
 // Lowest context "auto" gives: a coding agent's system prompt and tool definitions take about 20,000 tokens
 // (docs/contribute/development.md), so 32K leaves 12K to work in; a smaller context cannot hold a task
-constexpr int kContextFloor = 32768;
+constexpr int kContextFloor = static_cast<int>(kContextFloorTokens);
 constexpr int kMaxAgents = 4;
 
 // What the user can pick besides "auto", smallest first; 256K is the maximum of every model Tona offers. "auto"

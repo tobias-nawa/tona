@@ -15,6 +15,7 @@
 #include "core/memory/priority.h"
 #include "core/memory/vram_reserve.h"
 #include "models/inkling/kv_format.h"
+#include "models/inkling/vram_constants.h"
 #include "models/inkling/vram_plan.h"
 
 namespace tona::gpu::inkling {
@@ -59,8 +60,7 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     const int64_t drf = drafter ? (int64_t)DSpark::estimate_bytes(*drafter, wanted) : 0;
     double host_ram = backend::free_ram_bytes();
     if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
-    const int64_t headroom = 1024ll << 20;
-    const int64_t free_host = host_ram > (double)headroom ? (int64_t)host_ram - headroom : 1;
+    const int64_t free_host = tona::inkling::free_host_bytes_after_headroom(host_ram);
     const int64_t fixed_1024 = Forward::fixed_bytes(m, Forward::kChunk);
     const int64_t kv_per_pos = Forward::bytes_per_position(m);
     InitPlan out{};

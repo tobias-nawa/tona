@@ -19,6 +19,7 @@
 #include "base/env.h"
 #include "core/backend_types.h"
 #include "models/inkling/inkling2_loop.h"
+#include "models/inkling/vram_constants.h"
 #include "models/kv_int8.h"
 
 // The HIP types by name only: the test and the server include this header in plain C++ units
@@ -38,7 +39,7 @@ struct ExpertGroup;
 class Forward {
 public:
     // Tokens of one prompt chunk; also the cells a local layer's ring holds beyond its window
-    static constexpr int kChunk = 1024;
+    static constexpr int kChunk = tona::inkling::kHipPromptChunk;
 
     // Called with a named intermediate (the oracle's trace names: Qcur, Kcur, Vcur, Rcur, attn_out, ffn_inp, ffn_out,
     // l_out, result_norm) and the visit slot, for the last token of a call; only when set

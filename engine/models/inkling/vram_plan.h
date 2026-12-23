@@ -16,12 +16,13 @@
 #include <stdexcept>
 #include <vector>
 
+#include "models/context_floors.h"
+
 namespace tona::inkling {
 
-// The smallest context the setup offers (context_steps() in installer/core/context_plan.cpp). The offload plans this
-// much KV before it gives VRAM to experts, so a card that holds experts in host RAM still reaches the smallest offered
-// step.
-inline constexpr int64_t kSmallestOfferedCtx = 65536;
+// kSmallestOfferedCtx (models/context_floors.h) is planned as KV before experts get VRAM, so a card that holds experts
+// in host RAM still reaches the smallest offered step.
+using ::tona::kSmallestOfferedCtx;
 
 struct VramBudget {
     int64_t free_vram = 0;           // free VRAM bytes (already capped by TONA_VRAM_GB if set)

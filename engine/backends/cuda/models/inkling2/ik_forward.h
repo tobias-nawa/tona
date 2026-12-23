@@ -10,12 +10,13 @@
 #include <vector>
 
 #include "models/inkling/inkling2_loop.h"
+#include "models/inkling/vram_constants.h"
 #include "models/ref/ref.h"
 
 namespace tona::cuda {
 
-constexpr int kIkMaxPass = 512;      // tokens of one forward pass (the prefill chunk), default
-constexpr int kIkWidestPass = 4096;  // upper bound of the widest pass (TONA_IK_MAX_PASS)
+constexpr int kIkMaxPass = tona::inkling::kCudaDefaultPass;  // tokens of one forward pass (the prefill chunk), default
+constexpr int kIkWidestPass = 4096;                          // upper bound of the widest pass (TONA_IK_MAX_PASS)
 
 class IkForward {
 public:

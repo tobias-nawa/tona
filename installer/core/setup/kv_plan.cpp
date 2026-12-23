@@ -14,6 +14,7 @@
 #include "core/memory/vram_reserve.h"
 #include "core/model_memory.h"
 #include "core/setup/inkling_geometry.h"
+#include "models/inkling/vram_constants.h"
 #include "models/inkling/vram_plan.h"
 
 namespace tona::install {
@@ -59,18 +60,8 @@ double vram_ctx_max(const std::string& backend, const Settings& s, int agents) {
 }
 
 constexpr int kTopContext = 262144;
-// The engine's own constants (backends/hip/runtime/inkling/forward.h kChunk, backends/cuda/models/inkling2/ik_forward.h
-// kIkMaxPass, ik_backend.cu kWorkspace and kDrafterVram)
-constexpr int kHipChunk = 1024;
-constexpr int kCudaPass = 512;
-constexpr int64_t kCudaWorkspace = 256ll << 20;
-constexpr int64_t kCudaDrafterVram = 640ll << 20;
-
-// Host RAM the engine may map for experts that stay out of the card: the RAM of the setup less the headroom it keeps
-// (backends/hip/runtime/inkling/backend.hip: 1 GiB)
-int64_t free_host_bytes(const Settings& s) {
-    return std::max<int64_t>(1, static_cast<int64_t>(s.ram_gb * GB) - (1024ll << 20));
-}
+// Host RAM the engine may map for experts that stay out of the card: the RAM of the setup less the engine's headroom
+int64_t free_host_bytes(const Settings& s) { return inkling::free_host_bytes_after_headroom(s.ram_gb * GB); }
 
 }  // namespace
 
@@ -96,8 +87,10 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
         if (backend == "cuda") {
             tona::cuda::IkVramBudget b;
             b.free_vram = card, b.reserve = reserve, b.dense_weights = f.dense_bytes, b.expert_weights = experts;
-            b.state_and_work = 2 * inkling::cuda_state_bytes(f.shape, kCudaPass) + kCudaWorkspace;
-            b.drafter_vram = drafter ? kCudaDrafterVram : 0, b.kv_per_pos = row_bytes > 0 ? row_bytes : row.pos_bytes;
+            b.state_and_work =
+                2 * inkling::cuda_state_bytes(f.shape, inkling::kCudaDefaultPass) + inkling::kCudaWorkspaceBytes;
+            b.drafter_vram = drafter ? inkling::kCudaDrafterVramBytes : 0,
+            b.kv_per_pos = row_bytes > 0 ? row_bytes : row.pos_bytes;
             b.wanted_ctx = wanted, b.native_ctx = f.native_ctx, b.n_expert = f.n_expert, b.n_layer = f.n_layer;
             b.loop_start = f.loop_start, b.loop_end = f.loop_end, b.loop_count = f.loop_count;
             b.layer_expert_bytes = per_layer;
@@ -106,7 +99,7 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
         }
         tona::inkling::VramBudget b;
         b.free_vram = card, b.reserve = reserve, b.non_expert_weights = f.dense_bytes, b.expert_weights = experts;
-        b.fixed_buffers = inkling::hip_fixed_buffer_bytes(f.shape, kHipChunk);
+        b.fixed_buffers = inkling::hip_fixed_buffer_bytes(f.shape, inkling::kHipPromptChunk);
         b.drafter_bytes =
             drafter ? inkling::dspark_estimate_bytes(f.drafter_weights, f.drafter_kv_heads, f.drafter_key_length,
                                                      f.drafter_window, f.drafter_max_block, wanted)
