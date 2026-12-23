@@ -30,12 +30,12 @@ AttnData make_data(const AttnCase& c, int ring_len) {
     for (auto* vec : {&d.K, &d.V})
         for (auto& x : *vec) x = round_f16(std::uniform_real_distribution<float>(-1, 1)(rng));
     if (c.kv8) {  // the cache hands back what the host rounding gives; the kernel reads the host-written rows
-        const int64_t rb = tona::kv8::row_bytes(kNkv, kHd);
+        const int64_t rb = tona::kv8::row_bytes(kNkv, kHd, g_fmt);
         d.k8.assign((size_t)c.positions * (size_t)rb, 0);
         for (int p = 0; p < c.positions; ++p)
-            tona::kv8::write_row(&d.K[(size_t)p * row], &d.V[(size_t)p * row], kNkv, kHd, d.k8.data() + p * rb);
-        tona::kv8::round_trip(d.K.data(), c.positions * kNkv, kHd);
-        tona::kv8::round_trip(d.V.data(), c.positions * kNkv, kHd);
+            tona::kv8::write_row(&d.K[(size_t)p * row], &d.V[(size_t)p * row], kNkv, kHd, d.k8.data() + p * rb, g_fmt);
+        tona::kv8::round_trip(d.K.data(), c.positions * kNkv, kHd, tona::kv8::levels_of(g_fmt.k_bits));
+        tona::kv8::round_trip(d.V.data(), c.positions * kNkv, kHd, tona::kv8::levels_of(g_fmt.v_bits));
     }
     const int slots = ring_len ? ring_len : c.positions;
     d.kc.assign((size_t)slots * row, 0);
@@ -76,7 +76,7 @@ std::vector<float> run_kernel(const AttnCase& c, const AttnData& d, int ring_len
                  c.window,
                  ring_len,
                  (int64_t)(c.positions - c.n_tok + t0)};
-    if (c.kv8) a.kv8 = d8.as<uint8_t>();
+    if (c.kv8) a.kv8 = d8.as<uint8_t>(), a.kv8_fmt = g_fmt;
     launch_ik_attention(a, nullptr);
     cuda_check(cudaDeviceSynchronize(), "sync");
     return download<float>(out, (size_t)n * kNh * kHd);
@@ -148,7 +148,7 @@ int check_attention_tc(const AttnCase& c, bool with_gate) {
                  ring_len,
                  (int64_t)(c.positions - c.n_tok)};
     if (with_gate) a.gate = dg.as<float>();
-    if (c.kv8) a.kv8 = d8.as<uint8_t>();
+    if (c.kv8) a.kv8 = d8.as<uint8_t>(), a.kv8_fmt = g_fmt;
     launch_ik_attention_tc(a, nullptr);
     cuda_check(cudaDeviceSynchronize(), "sync");
     const auto got = download<float>(out, (size_t)c.n_tok * kNh * kHd);
