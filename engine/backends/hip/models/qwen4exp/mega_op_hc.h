@@ -5,7 +5,11 @@
 //    keeps the active qxn window L0-resident across waves) plus split-K=16 Q8_0 inject rows (blocks 0..n_inj-1).
 // 2. OP_GR_UP_MIX: fused Q8_0 up projection + 4-stream HC sigmoid mix + Q8 quant, loading two adjacent output channels
 //    per wave together to hide VRAM latency and reuse each LDS x load across both channels.
-// Part of the kernel translation unit (models/qwen4exp/kernel.hip); do not include elsewhere.
+// With hc2_ the activations (stream and low-rank vector) come as two int8 planes: the second holds what the first left
+// over (wave_q8x2), the decoded weights run against both and the two dot products add. The integer dot product is
+// V_DOT4_I32_IU8 (AMD RDNA4 ISA reference guide, "VOP3P Opcodes" table 98, opcode 22, p. 403; clamp bit ignored, p.
+// 83), the same instruction as the one plane form, so the extra plane costs one more dot per 4 values, not another read
+// of the weights. Part of the kernel translation unit (models/qwen4exp/kernel.hip); do not include elsewhere.
 #pragma once
 
 #include "backends/hip/kernels/matvec/matvec_q8_row.h"
@@ -18,6 +22,8 @@ struct GrChunk {
     const uint8_t* row;
     const int8_t* xq;
     const Q8Meta* xm;
+    const int8_t* xq2;  // second int8 plane of x (null: one plane): the same decoded weights run against both
+    const Q8Meta* xm2;
     int sub_start, sub_end, step;
     int64_t xs;
     int lane, nb;
@@ -38,6 +44,10 @@ __device__ __forceinline__ void gr_q8_strided(const GrChunk& g, float (&s)[NB]) 
             if (sub0 + k * g.step < g.sub_end) decode_q8<8>(g.row, sub0 + k * g.step, tb, o[k]);
         const Q8RowArgs a{g.row, g.xq, g.xm, g.sub_end * 32, g.lane, g.step, g.nb, g.xs, ~0u};
         row_q8_round<8, NB, G>(a, sub0, o, s);
+        if (g.xq2) {
+            const Q8RowArgs a2{g.row, g.xq2, g.xm2, g.sub_end * 32, g.lane, g.step, g.nb, g.xs, ~0u};
+            row_q8_round<8, NB, G>(a2, sub0, o, s);
+        }
     }
     reduce_lanes<NB>(WAVE, s);
 }
@@ -45,6 +55,8 @@ __device__ __forceinline__ void gr_q8_strided(const GrChunk& g, float (&s)[NB]) 
 struct GrDownX {
     const int8_t* xq;
     const Q8Meta* xm;
+    const int8_t* xq2;
+    const Q8Meta* xm2;
     float* red;
 };
 
@@ -62,7 +74,9 @@ __device__ __forceinline__ void gr_down_rows(const MegaOp& op, const Ctx& c, con
         const int r = base + pair;
         float s[NB];
         if (r < r_out)
-            gr_q8_strided<NB>({w + (int64_t)r * rb, gx.xq, gx.xm, half * WAVE, subs, 2 * WAVE, r_in, c.lane, c.nb}, s);
+            gr_q8_strided<NB>(
+                {w + (int64_t)r * rb, gx.xq, gx.xm, gx.xq2, gx.xm2, half * WAVE, subs, 2 * WAVE, r_in, c.lane, c.nb},
+                s);
         if (r < r_out && half == 1 && c.lane == 0) {
 #pragma unroll
             for (int b = 0; b < NB; b++) gx.red[pair * NB + b] = s[b];
@@ -88,7 +102,8 @@ __device__ __forceinline__ void gr_down_inject(const MegaOp& op, const Ctx& c, c
     const int chunk = subs / MWAVES;
     const int sb = wv * chunk, se = (wv + 1 == MWAVES) ? subs : sb + chunk;
     float s[NB];
-    gr_q8_strided<NB>({winj + (int64_t)blockIdx.x * rb, gx.xq, gx.xm, sb, se, WAVE, r_in, c.lane, c.nb}, s);
+    gr_q8_strided<NB>({winj + (int64_t)blockIdx.x * rb, gx.xq, gx.xm, gx.xq2, gx.xm2, sb, se, WAVE, r_in, c.lane, c.nb},
+                      s);
     if (c.lane == 0) {
 #pragma unroll
         for (int b = 0; b < NB; b++) gx.red[wv * NB + b] = s[b];
@@ -111,27 +126,41 @@ __device__ __forceinline__ void gr_down_body(const MegaOp& op, const Ctx& c, con
     }
 }
 
+// Copies x (int8 values and their metadata) of nb tokens into LDS at lx; returns the end of the copy in bytes
+__device__ __forceinline__ int64_t gr_stage_x(const int8_t* xq, const Q8Meta* xm, int8_t* lx, int64_t qbytes,
+                                              int64_t mbytes) {
+    Q8Meta* lm = reinterpret_cast<Q8Meta*>(lx + qbytes);
+    const uint4* xsrc = reinterpret_cast<const uint4*>(xq);
+    for (int64_t i = threadIdx.x; i < qbytes / 16; i += THREADS) reinterpret_cast<uint4*>(lx)[i] = xsrc[i];
+    const uint2* msrc = reinterpret_cast<const uint2*>(xm);
+    for (int64_t i = threadIdx.x; i < mbytes / 8; i += THREADS) reinterpret_cast<uint2*>(lm)[i] = msrc[i];
+    return qbytes + mbytes;
+}
+
 template <int NB>
 __device__ __noinline__ void op_gr_down(const MegaOp& op, const Ctx& c) {
     const int r_in = op.i[0], r_out = op.i[1], n_inj = op.i[2];
     const int8_t* xq = (const int8_t*)op.p[2];
     const Q8Meta* xm = (const Q8Meta*)op.p[3];
+    const int8_t* xq2 = (const int8_t*)op.p[8];  // second plane (null: one plane)
+    const Q8Meta* xm2 = (const Q8Meta*)op.p[9];
     const int64_t qbytes = (int64_t)c.nb * r_in;
     const int64_t mbytes = (int64_t)c.nb * (r_in / 32) * (int64_t)sizeof(Q8Meta);
-    const int64_t xbytes = qbytes + mbytes;
-    // Stage b_.qxn into LDS for multi-token passes (w=2..4: <= 40 KB + 256 B reduction <= XSTAGE_BYTES) so all 16
-    // waves/block read x via ds_load from LDS instead of thrashing the 32 KB L0 cache.
+    const int64_t xbytes = (qbytes + mbytes) * (xq2 ? 2 : 1);
+    // Stage b_.qxn (and its second plane) into LDS for multi-token passes (w=2..4: <= 40 KB + 256 B reduction <=
+    // XSTAGE_BYTES) so all 16 waves/block read x via ds_load from LDS instead of thrashing the 32 KB L0 cache.
     if (c.nb > 1 && xbytes + (int64_t)MWAVES * NB * 4 <= XSTAGE_BYTES) {
         int8_t* lx = reinterpret_cast<int8_t*>(c.sm);
-        Q8Meta* lm = reinterpret_cast<Q8Meta*>(lx + qbytes);
-        const uint4* xsrc = reinterpret_cast<const uint4*>(xq);
-        for (int64_t i = threadIdx.x; i < qbytes / 16; i += THREADS) reinterpret_cast<uint4*>(lx)[i] = xsrc[i];
-        const uint2* msrc = reinterpret_cast<const uint2*>(xm);
-        for (int64_t i = threadIdx.x; i < mbytes / 8; i += THREADS) reinterpret_cast<uint2*>(lm)[i] = msrc[i];
+        const int64_t first = gr_stage_x(xq, xm, lx, qbytes, mbytes);
+        int8_t* lx2 = xq2 ? lx + first : nullptr;
+        if (xq2) gr_stage_x(xq2, xm2, lx2, qbytes, mbytes);
         lds_sync();
-        gr_down_body<NB>(op, c, {lx, lm, c.sm + xbytes / 4}, r_in, r_out, n_inj);
+        gr_down_body<NB>(op, c,
+                         {lx, reinterpret_cast<Q8Meta*>(lx + qbytes), lx2,
+                          lx2 ? reinterpret_cast<Q8Meta*>(lx2 + qbytes) : nullptr, c.sm + xbytes / 4},
+                         r_in, r_out, n_inj);
     } else {
-        gr_down_body<NB>(op, c, {xq, xm, c.sm}, r_in, r_out, n_inj);
+        gr_down_body<NB>(op, c, {xq, xm, xq2, xm2, c.sm}, r_in, r_out, n_inj);
     }
 }
 
@@ -140,6 +169,8 @@ struct GrUpArgs {
     const float* xn;
     const int8_t* lx;
     const Q8Meta* lm;
+    const int8_t* lx2;  // second plane of the quantized low-rank vector in LDS (null: one plane)
+    const Q8Meta* lm2;
     int d, r_in, lane, nb;
 };
 
@@ -157,6 +188,14 @@ __device__ __forceinline__ void gr_up_apply_pair(const GrUpArgs& u, int sub, con
         const int xi[8] = {(int)xa.x, (int)xa.y, (int)xa.z, (int)xa.w, (int)xc.x, (int)xc.y, (int)xc.z, (int)xc.w};
         s0[b] = apply_q8<8>(o0, xi, mm, s0[b]);
         s1[b] = apply_q8<8>(o1, xi, mm, s1[b]);
+        if (!u.lx2) continue;
+        const uint4* xp2 = reinterpret_cast<const uint4*>(u.lx2 + (int64_t)b * u.r_in + sub * 32);
+        const uint4 xa2 = xp2[0], xc2 = xp2[1];
+        const Q8Meta mm2 = u.lm2[(int64_t)b * subs + sub];
+        const int xi2[8] = {(int)xa2.x, (int)xa2.y, (int)xa2.z, (int)xa2.w,
+                            (int)xc2.x, (int)xc2.y, (int)xc2.z, (int)xc2.w};
+        s0[b] = apply_q8<8>(o0, xi2, mm2, s0[b]);
+        s1[b] = apply_q8<8>(o1, xi2, mm2, s1[b]);
     }
 }
 
@@ -211,14 +250,18 @@ __device__ __noinline__ void op_gr_up_mix(const MegaOp& op, const Ctx& c) {
     const int d = op.i[1], r_in = op.i[2], subs = r_in / 32;
     int8_t* lx = reinterpret_cast<int8_t*>(c.sm);
     Q8Meta* lm = reinterpret_cast<Q8Meta*>(lx + (int64_t)c.nb * r_in);
-    float* m_lds = reinterpret_cast<float*>(lm + (int64_t)c.nb * subs);
+    const bool two = op.i[3] != 0;  // two int8 planes of lo
+    int8_t* lx2 = two ? reinterpret_cast<int8_t*>(lm + (int64_t)c.nb * subs) : nullptr;
+    Q8Meta* lm2 = two ? reinterpret_cast<Q8Meta*>(lx2 + (int64_t)c.nb * r_in) : nullptr;
+    float* m_lds = two ? reinterpret_cast<float*>(lm2 + (int64_t)c.nb * subs)
+                       : reinterpret_cast<float*>(lm + (int64_t)c.nb * subs);
     const int wv = threadIdx.x / WAVE;
     for (int u = wv; u < c.nb * subs; u += MWAVES) {
         const int64_t i = (int64_t)u * 32 + c.lane;
-        wave_q8(lo[i], i, lx, lm);
+        wave_q8x2(lo[i], i, lx, lm, lx2, lm2);
     }
     lds_sync();
-    const GrUpArgs ua{wup, xn, lx, lm, d, r_in, c.lane, c.nb};
+    const GrUpArgs ua{wup, xn, lx, lm, lx2, lm2, d, r_in, c.lane, c.nb};
     const int n_grp = d / 32, gdim = (int)gridDim.x;
     for (int grp = (int)blockIdx.x; grp < n_grp; grp += gdim) {
         const int i0 = grp * 32, ch = wv * 2;

@@ -16,7 +16,8 @@ void Qwen4ExpProgram::build_target() {
     for (uint32_t l = 0; l < h_.n_layer; l++) n_qsa += h_.is_qsa(l);
     idx_full_ = env::idx_full_layers(n_qsa);
     pb_.op(OP_BCAST_NORM,
-           {g_.e_, b_.R[cur_], b_.xn, (void*)g_.upload_f32(*m_.layers()[0].gr_attn.norm), b_.qxn.q, b_.qxn.meta},
+           {g_.e_, b_.R[cur_], b_.xn, (void*)g_.upload_f32(*m_.layers()[0].gr_attn.norm), b_.qxn.q, b_.qxn.meta,
+            b_.qxn2.q, b_.qxn2.meta},
            {dm_.hc, dm_.d}, {dm_.eps});
     layer(0);
     for (uint32_t l = 1; l <= h_.n_layer; l++) {
@@ -67,7 +68,7 @@ void Qwen4ExpProgram::ple_block(uint32_t l) {
     cur_ ^= 1;
     pb_.op(OP_COMBINE_NORM,
            {b_.R[cur_], nullptr, nullptr, nullptr, (void*)g_.upload_f32(*m_.layers()[l].gr_attn.norm), b_.xn, b_.qxn.q,
-            b_.qxn.meta},
+            b_.qxn.meta, b_.qxn2.q, b_.qxn2.meta},
            {dm_.hc, dm_.d}, {dm_.eps});
     layer(l);
 }
