@@ -66,3 +66,14 @@ Behind a checkpoint even a short rest (at most `TONA_PREFILL_MIN` = 32 tokens, w
   Bolt were invariant with the previous library at its settings; their state with the own kernels is not re-measured.
 - **Without `TONA_DETERMINISTIC=1`** the prefill and `forward` for one token are the same code, but wide passes of the
   decode path round differently; the equality above is tested with the switch.
+
+## What is stored on disk
+
+| Question | Answer |
+|---|---|
+| What | With `TONA_PROMPT_CACHE` set: prompt text as tokens, the model state of a conversation, and its last logits. Whole conversations are written at a fork checkpoint, at a warm-up, and when the server stops. |
+| Where | The folder in `TONA_PROMPT_CACHE` (release: `<install folder>/prompt-cache`, or `TONA_CACHE_DIR`). Folder mode 0700, files 0600. |
+| How long | Until the limit `TONA_PROMPT_CACHE_GB` is reached (the longest unused files go first), or until deleted. There is no age limit. |
+| Turn off | Unset `TONA_PROMPT_CACHE` (RAM only). |
+| Delete | Stop the server and delete the folder. `tona uninstall` removes the default folder; `tona cache clear` only clears Lookback summaries. |
+| Who | One server, one key, one cache ([SECURITY.md](../../SECURITY.md)); there is no per-user separation. |
