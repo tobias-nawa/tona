@@ -60,9 +60,9 @@ void test_hardware_class() {
     const HwMatch ref = match_hw_class(ref_pc(62.2, 16)), ram32 = match_hw_class(ref_pc(31.0, 16));
     expect(ref.exact && ref.cls == kClass, "64 GB / 16 GB PC is the measured class");
     expect(ram32.exact && ram32.cls == "pc-16gb-vram-32gb-ram", "32 GB / 16 GB PC matches pc-16gb-vram-32gb-ram");
-    const HwMatch pc12 = match_hw_class(ref_pc(30, 12)), small = match_hw_class(ref_pc(16, 8));
+    const HwMatch pc12 = match_hw_class(ref_pc(30, 12)), tiny = match_hw_class(ref_pc(16, 8));
     expect(pc12.exact && pc12.cls == "pc-12gb-vram-32gb-ram", "12 GB / 32 GB PC matches pc-12gb-vram-32gb-ram");
-    expect(!small.exact && small.cls.empty() && !small.no_gpu, "unclassed 8 GB / 16 GB PC does not fall back");
+    expect(!tiny.exact && tiny.cls.empty() && !tiny.no_gpu, "unclassed 8 GB / 16 GB PC does not fall back");
     expect(default_selection(pc12.budget).models == StrVec{"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"}, "PC 12/30");
 }
 
@@ -111,8 +111,8 @@ void test_mac_class() {
         const HwMatch m = match_hw_class(mac_hw(ram, "Apple M1 Max"));
         expect(m.exact && m.cls == cls, "a Mac gets the class of its memory");
     }
-    const HwMatch small = match_hw_class(mac_hw(16, "Apple M2"));
-    expect(!small.exact && small.cls.empty() && !small.no_gpu, "16 GB Mac does not fall back to mac-32gb");
+    const HwMatch tiny = match_hw_class(mac_hw(16, "Apple M2"));
+    expect(!tiny.exact && tiny.cls.empty() && !tiny.no_gpu, "16 GB Mac does not fall back to mac-32gb");
     expect(match_hw_class(ref_pc(128, 16)).cls == kClass, "a PC never gets a Mac class");
     const Selection sel32 = default_selection("mac-32gb");
     expect(sel32.tasks == StrVec{"coding", "knowledge"} &&

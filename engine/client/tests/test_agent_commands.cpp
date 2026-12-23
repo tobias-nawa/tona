@@ -88,9 +88,9 @@ void test_claude_settings_and_order() {
 
     c.n_ctx = 65536;  // below 128K compacting at 128k would never happen
     c.model_name.clear();
-    AgentCommand small;
-    EXPECT(claude_command(c, {}, small).empty() && env_of(small, "CLAUDE_CODE_AUTO_COMPACT_WINDOW") == "<unset>" &&
-           env_of(small, "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME") == "<unset>");
+    AgentCommand tiny;
+    EXPECT(claude_command(c, {}, tiny).empty() && env_of(tiny, "CLAUDE_CODE_AUTO_COMPACT_WINDOW") == "<unset>" &&
+           env_of(tiny, "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME") == "<unset>");
 }
 
 void test_claude_effort_tools_and_mode() {

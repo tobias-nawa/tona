@@ -113,8 +113,8 @@ void test_window_and_scrollbar() {
     list::handle_key(in, st, key(list::Input::PageUp));
     EXPECT(list::layout(in, st, 80, 15).position == 50 - 13);  // a page is rows - 2
     // all models in view: no scrollbar
-    list::ListState small;
-    EXPECT(list::layout(synthetic_models(3), small, 80, 15).rows[0].bar.text == " ");
+    list::ListState tiny;
+    EXPECT(list::layout(synthetic_models(3), tiny, 80, 15).rows[0].bar.text == " ");
 }
 
 // 500 models: the same window, nothing laid out outside it

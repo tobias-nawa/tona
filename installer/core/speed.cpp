@@ -297,10 +297,11 @@ void project_load(const Anchor& a, const Machine& m, const Traffic& t, const Loa
     if (use.ram_gbs <= 0) use.ram_gbs = a.machine.ram_gbs;
     if (use.drive_gbs <= 0) use.drive_gbs = a.machine.drive_gbs;
     const double each = decode_per_agent_tps(a, use, t, load);
-    const bool far =
+    const bool distant =
         a.context_tokens > 0 && (load.context > 4.0 * a.context_tokens || load.context * 4 < a.context_tokens);
     const bool unmeasured_agents = load.agents > 1 && !has_agent_anchor_for(a, load.agents);
-    const double width = std::min(kMaxWidth, e.width + (unmeasured_agents ? kPerUnknown : 0) + (far ? kPerUnknown : 0));
+    const double width =
+        std::min(kMaxWidth, e.width + (unmeasured_agents ? kPerUnknown : 0) + (distant ? kPerUnknown : 0));
     e.per_agent = {each * (1 - width), each * (1 + width)};
     e.together = {e.per_agent.lo * load.agents, e.per_agent.hi * load.agents};
     e.width_load = width;

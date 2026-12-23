@@ -40,9 +40,9 @@ public:
     }
 
 private:
-    static constexpr uint32_t OUT = 0xFFFFFFFF;
+    static constexpr uint32_t kOut = 0xFFFFFFFF;
 
-    uint32_t cpt(size_t p) const { return p < end_ ? cpts_[p] : OUT; }
+    uint32_t cpt(size_t p) const { return p < end_ ? cpts_[p] : kOut; }
     uint16_t flags(size_t p) const { return p < end_ ? cpt_flags(cpts_[p]) : 0; }
     static bool is_newline(uint32_t c) { return c == '\r' || c == '\n'; }
 
@@ -86,9 +86,9 @@ private:
         if (!opt_.contractions || cpt(p) != '\'') return 0;
         auto low = [&](size_t q) { return cpt(q) == 0x17F ? (uint32_t)'s' : cpt(q) | 0x20; };
         const uint32_t a = low(p + 1), b = low(p + 2);
-        if (cpt(p + 1) == OUT) return 0;
+        if (cpt(p + 1) == kOut) return 0;
         if (a == 's' || a == 't' || a == 'm' || a == 'd') return 2;
-        if (cpt(p + 2) == OUT) return 0;
+        if (cpt(p + 2) == kOut) return 0;
         return ((a == 'r' || a == 'v') && b == 'e') || (a == 'l' && b == 'l') ? 3 : 0;
     }
 
@@ -132,7 +132,7 @@ private:
             n_ws++;
         }
         if (last_rn > 0) return emit(last_rn), true;
-        if (n_ws > 1 && cpt(pos_ + n_ws) != OUT) return emit(pos_ + n_ws - 1), true;
+        if (n_ws > 1 && cpt(pos_ + n_ws) != kOut) return emit(pos_ + n_ws - 1), true;
         if (n_ws > 0) return emit(pos_ + n_ws), true;
         return false;
     }

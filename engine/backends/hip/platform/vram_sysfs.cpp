@@ -7,11 +7,17 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <optional>
 
 #include "backends/hip/kernels/forward_util.h"
 #include "backends/hip/platform/sysfs_vram.h"
+#ifdef _WIN32
+#include "base/vram_win32.h"
+#endif
 
 namespace tona::gpu {
 
@@ -35,6 +41,25 @@ bool read_amdgpu_counters(int64_t& total, int64_t& used) {
     total = read_counter(*card / "device" / "mem_info_vram_total");
     used = read_counter(*card / "device" / "mem_info_vram_used");
     return total > 0 && used >= 0;
+}
+#endif
+
+#ifdef _WIN32
+// Dedicated memory in use on the card HIP runs on, by all processes: the adapter counter found by the LUID that the HIP
+// runtime reports for the device (base/vram_in_use.h explains why not DXGI or hipMemGetInfo). nullopt when unknown.
+std::optional<int64_t> windows_vram_in_use() {
+    int dev = 0;
+    hipDeviceProp_t prop{};
+    if (hipGetDevice(&dev) != hipSuccess || hipGetDeviceProperties(&prop, dev) != hipSuccess) return std::nullopt;
+    unsigned char luid[8];
+    std::memcpy(luid, prop.luid, sizeof luid);
+    base::AdapterId id;
+    id.name = prop.name;
+    char pci[64] = {};
+    if (hipDeviceGetPCIBusId(pci, sizeof(pci), dev) == hipSuccess) id.pci_bus = pci;
+    // A LUID of zero means the runtime did not fill it; then the adapter is found by its name
+    const bool has_luid = std::any_of(std::begin(luid), std::end(luid), [](unsigned char b) { return b != 0; });
+    return base::dedicated_vram_in_use(has_luid ? base::with_luid_bytes(id, luid) : id);
 }
 #endif
 
@@ -63,7 +88,15 @@ VramSysfs vram_info_sysfs() {
         }
     }
 #endif
-    // Windows: only hipMemGetInfo exists. Whether it counts other programs there has not been measured.
+#ifdef _WIN32
+    // Windows has no amdgpu counters in sysfs and hipMemGetInfo is not known to count other programs; the adapter
+    // performance counter does. The free figure never exceeds HIP's own, so a wrong counter cannot give more than HIP
+    // allows; unknown (logged by the reader) leaves hipMemGetInfo's figures.
+    if (const auto used = windows_vram_in_use()) {
+        out.free = std::min(out.free, std::max<int64_t>(0, out.total - *used));
+        out.used = out.total - out.free;
+    }
+#endif
     return out;
 }
 

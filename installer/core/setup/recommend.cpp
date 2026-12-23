@@ -99,8 +99,8 @@ std::vector<LangTest> tests_of(const Cand& c, const std::vector<Cand>& cands, co
     std::vector<LangTest> out;
     for (const LangResult& r : c.results) {
         const bool chosen = contains(langs, r.id);
-        const bool far = chosen && r.err >= setup_detail::kRedErrorFactor * best_error(cands, r.id) - 1e-9;
-        out.push_back({r.label, r.pct, chosen, far});
+        const bool distant = chosen && r.err >= setup_detail::kRedErrorFactor * best_error(cands, r.id) - 1e-9;
+        out.push_back({r.label, r.pct, chosen, distant});
     }
     return out;
 }

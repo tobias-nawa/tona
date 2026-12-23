@@ -4,7 +4,7 @@
 
 Usage: cpp_safety.py [FILE...]  (default: tracked non-test C++/HIP/CUDA/ObjC++/Metal files in engine/ and installer/)
 
-Rules (17, MSVC portability of sources and tests, is described in cpp_safety_msvc.py):
+Rules (17 and 18, MSVC portability of sources and tests: cpp_safety_msvc.py, cpp_safety_winmacro.py):
 1. Backend snap_fits pos/tokens parity (engine/backends/, non-test):
    Every snap_fits* function definition must call snap_pos_ok(...), delegate to another snap_fits*(...),
    or validate both .tokens.size() and .pos inside its body.
