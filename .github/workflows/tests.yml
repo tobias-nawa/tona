@@ -214,7 +214,7 @@ jobs:
         run: |
           useradd --create-home ci
           chown -R ci "$GITHUB_WORKSPACE"
-          runuser -u ci -- env HOME=/home/ci ctest --test-dir build/sanitize -L unit --output-on-failure --no-tests=error
+          runuser -u ci -- env HOME=/home/ci ctest --test-dir build/sanitize -L unit -j "$(nproc)" --output-on-failure --no-tests=error
       - name: ccache statistics
         if: ${{ !cancelled() }}
         run: ccache --show-stats
