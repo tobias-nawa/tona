@@ -169,6 +169,11 @@ public:
         run_.reset();
         sync_kv_pool();
     }
+    bool kv_reserve(int64_t positions) override {
+        const bool ok = run_.kv_reserve(positions);
+        sync_kv_pool();
+        return ok;
+    }
     // A failed pass may have written part of the state: start over (the generator re-sends the prompt)
     void recover() override {
         run_.reset();
@@ -185,6 +190,16 @@ public:
     const std::vector<int32_t>& snap_tokens_of(int s) const override { return run_.at(s).snap_tokens; }
     void stash(backend::HostSnap& s) const override { run_.stash(s); }
     size_t stash_bytes() const override { return run_.stash_bytes(); }
+    // The file is written through a small buffer: K0, V0, K1, V1, ... of the QSA layers as stash() lays them out; the
+    // pooled index rows are in the head
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override {
+        return std::vector<size_t>(2 * (size_t)run_.layout().n_qsa, run_.layout().kv);
+    }
+    void stash_head(backend::HostSnap& s) const override { run_.stash_head(s); }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t, uint8_t*) const override {
+        return run_.stash_kv_rows(plane, row0);  // shared memory: read where it lies, no copy
+    }
     void unstash(const backend::HostSnap& s) override {
         run_.unstash(s);
         sync_kv_pool();

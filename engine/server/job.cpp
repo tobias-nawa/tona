@@ -90,11 +90,24 @@ std::string log_label(std::string_view text) {
     return out;
 }
 
-std::string refused_row(const Job& j, size_t prompt_tokens, int64_t max_ctx) {
+namespace {
+
+// " [project, role]" of the engine's Request rows, empty for an unnamed main request
+std::string who_of(const Job& j) {
     std::string who = j.project;
     if (j.role != "main") who += (who.empty() ? "" : ", ") + j.role;
-    return std::format("Request{}: refused, {} prompt tokens, {} maximum", who.empty() ? "" : " [" + who + "]",
-                       prompt_tokens, max_ctx);
+    return who.empty() ? "" : " [" + who + "]";
+}
+
+}  // namespace
+
+std::string refused_row(const Job& j, size_t prompt_tokens, int64_t max_ctx) {
+    return std::format("Request{}: refused, {} prompt tokens, {} maximum", who_of(j), prompt_tokens, max_ctx);
+}
+
+std::string stopped_row(const Job& j, size_t done) {
+    return std::format("Request{}: stopped after {} of {} prompt tokens: the client left", who_of(j),
+                       std::min(done, j.prompt.size()), j.prompt.size());
 }
 
 void tag_origin(Job& j, const httplib::Request& req, const json& body) {

@@ -62,6 +62,16 @@ if(TONA_BACKEND_CUDA)
     add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/cuda)
 endif()
 
+# The platform of this build for the defaults that differ per backend (models/inkling/kv_platform.h): the first GPU
+# backend of HIP, CUDA, Metal that this build links; tona_model hands the macro to everything that includes it
+if(TONA_USE_HIP)
+    target_compile_definitions(tona_model PUBLIC TONA_KV_PLATFORM_HIP=1)
+elseif(TONA_BACKEND_CUDA)
+    target_compile_definitions(tona_model PUBLIC TONA_KV_PLATFORM_CUDA=1)
+elseif(APPLE AND TONA_BACKEND_METAL)
+    target_compile_definitions(tona_model PUBLIC TONA_KV_PLATFORM_METAL=1)
+endif()
+
 # register_builtin() of the programs that create a backend (backends/builtin.h): one call per backend this build links,
 # in no order of their own; "auto" ranks the usable ones by tier, then by backends/auto_order.txt
 get_property(TONA_REGISTERED_BACKENDS GLOBAL PROPERTY TONA_REGISTERED_BACKENDS)

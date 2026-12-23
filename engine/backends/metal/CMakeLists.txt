@@ -14,7 +14,8 @@ add_library(tona_backend_metal STATIC
     models/nemotron_h/backend.mm models/nemotron_h/pass.mm models/nemotron_h/pass_blocks.mm models/nemotron_h/runner.mm
     models/nemotron_h/dflash.mm models/nemotron_h/lilicorr.mm
     models/kolibri1/backend.mm models/kolibri1/pass.mm models/kolibri1/runner.mm
-    models/inkling2/backend.mm models/inkling2/dspark.mm models/inkling2/pass.mm models/inkling2/runner.mm
+    models/inkling2/backend.mm models/inkling2/dspark.mm models/inkling2/kv_step.mm models/inkling2/pass.mm
+    models/inkling2/runner.mm
     models/ministral3/backend.mm models/ministral3/pass.mm models/ministral3/runner.mm
     models/granite_docling/backend.mm models/granite_docling/pass.mm models/granite_docling/runner.mm
     models/granite_docling/vision_metal.mm)
@@ -26,7 +27,7 @@ set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_metal)
 
 set(TONA_METAL_KERNELS all.metal params.h decode.metal decode_dot.metal decode_dot_k.metal decode_dot_bolt.metal decode_dot_iq.metal matvec.metal matvec_mma.metal gemm_load.metal gemm_load_iq.metal gemm_moe.metal gemm.metal dequant_f16.metal moe_table.metal ops.metal deltanet.metal qsa.metal qsa_prefill.metal qsa_gather.metal moe.metal
     ple.metal mtp_pick.metal dense.metal attend_group.metal attend_prefill.metal attend_prefill_f16.metal mamba2.metal mamba2_ssd.metal dflash.metal
-    lilicorr.metal kolibri.metal kolibri_attn.metal kolibri_prefill.metal inkling.metal inkling_prefill.metal dspark.metal ministral3.metal ministral3_kv8.metal
+    lilicorr.metal kolibri.metal kolibri_attn.metal kolibri_prefill.metal inkling.metal inkling_kv.metal inkling_prefill.metal dspark.metal ministral3.metal ministral3_kv8.metal
     granite_docling.metal granite_docling_vision.metal)
 list(TRANSFORM TONA_METAL_KERNELS PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/kernels/)
 set(TONA_METAL_GEN ${CMAKE_CURRENT_BINARY_DIR}/metal-gen)
@@ -119,7 +120,17 @@ target_include_directories(test_inkling2_metal PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(test_inkling2_metal PRIVATE tona_cpu tona_backends)
 set_target_properties(test_inkling2_metal PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 add_test(NAME inkling2_metal COMMAND test_inkling2_metal)
+# No int4 run: on the random mini model 15 levels move the logits by a relative 1.4, so top-1 against the oracle cannot
+# separate right from wrong; the int4 row is proven by test_ink_kv_row and by NLL on the real model
 set_tests_properties(inkling2_metal PROPERTIES LABELS gpu)
+
+add_executable(test_ink_kv_row ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ink_kv_row.mm)
+target_include_directories(test_ink_kv_row PRIVATE ${PROJECT_SOURCE_DIR})
+target_compile_options(test_ink_kv_row PRIVATE -fobjc-arc)
+target_link_libraries(test_ink_kv_row PRIVATE tona_backend_metal "-framework Metal" "-framework Foundation")
+set_target_properties(test_ink_kv_row PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME ink_kv_row COMMAND test_ink_kv_row)
+set_tests_properties(ink_kv_row PROPERTIES LABELS gpu)
 
 add_executable(test_dspark_metal ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_dspark_metal.cpp)
 target_include_directories(test_dspark_metal PRIVATE ${PROJECT_SOURCE_DIR})

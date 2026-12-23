@@ -138,6 +138,8 @@ inline double cgroup_headroom_bytes(const std::string& dir) {
 // RAM that can still be taken without the OOM killer: the smallest room of /proc/meminfo (MemAvailable) and of every
 // cgroup from ours up to the root (systemd-run -p MemoryMax=... sets the limit on a scope)
 inline double free_ram_bytes() {
+    // Tests only: a fixed value in place of the machine's, to reproduce a full 32 GB machine
+    if (const double test = env_gb("TONA_TEST_FREE_RAM_GB"); test >= 0) return test * 1e9;
 #if defined(__APPLE__)
     return macos::available_bytes();  // no cgroups on macOS
 #elif defined(_WIN32)

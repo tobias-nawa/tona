@@ -142,8 +142,9 @@ void Forward::upload_weights() {
 
 void Forward::alloc_kv_and_scratch() {
     kc_.resize(h_.n_layer), vc_.resize(h_.n_layer);
-    if (tona::ministral3::kv_format_for(h_) == tona::ministral3::KvFormat::Int8) {
-        kv8_layer_bytes_ = max_ctx_ * tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim);
+    kv_fmt_ = tona::ministral3::kv_format_for(h_);
+    if (tona::kv8::is_quantized(kv_fmt_)) {
+        kv8_layer_bytes_ = max_ctx_ * tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
         kv8_ = static_cast<uint8_t*>(alloc_dev((size_t)h_.n_layer * (size_t)kv8_layer_bytes_, vram_bytes_));
     } else {
         const size_t one_kv = (size_t)max_ctx_ * h_.n_head_kv * h_.head_dim;
@@ -267,7 +268,9 @@ void Forward::proj_prefill(const WeightView& w, float* y, int nt, bool allow_fp8
 
 void Forward::record_decode_step(int64_t cur_pos, const int64_t* pos_dev, bool with_logits) {
     const int d = (int)h_.d, ff = (int)h_.d_ff, nh = (int)h_.n_head, nkv = (int)h_.n_head_kv, hd = (int)h_.head_dim;
-    const int splits = pos_dev ? attn_splits_ : ((cur_pos + 1 >= 64) ? attn_splits_ : 1);
+    // The split count must not depend on the pass width or the position: the key chunks and their merge order fix
+    // the rounding of the softmax sums (docs/backends/README.md#bit-identity).
+    const int splits = attn_splits_;
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         const LayerWeights& L = layers_[l];
         const bool qkv_q8 = matvec_q8_direct_supported(L.q.type) && matvec_q8_direct_supported(L.k.type) &&
@@ -282,6 +285,7 @@ void Forward::record_decode_step(int64_t cur_pos, const int64_t* pos_dev, bool w
         AttnArgs aa{q_, kc_[l], vc_[l],  part_o_, part_m_, part_s_, o_q8 ? nullptr : attn_o_, nullptr, nh, nkv, hd,
                     1,  splits, cur_pos, pos_dev, xq_buf_, xq_meta_};
         aa.kv8 = kv8_layer(l);
+        aa.kv8_fmt = kv_row_format();
         bool o_xq = true;
         if (!launch_attn_decode_gqa(aa, st_)) {
             AttnArgs la = aa;
@@ -363,6 +367,7 @@ void Forward::run_narrow_legacy(int64_t cur_pos, bool want_logits) {
         rope_and_store(l, 1, cur_pos, nullptr);
         AttnArgs da{q_, kc_[l], vc_[l], part_o_, part_m_, part_s_, attn_o_, nullptr, nh, nkv, hd, 1, splits, cur_pos};
         da.kv8 = kv8_layer(l);
+        da.kv8_fmt = kv_row_format();
         launch_attn_decode(da, st_);
         const bool q8_o = maybe_quantize_q8(attn_o_, (int64_t)nh * hd, {xq_buf_, xq_meta_}, st_);
         mv(L.o, attn_o_, xn_, q8_o);
@@ -415,6 +420,7 @@ void Forward::run_wide_attn(uint32_t l, int n) {
     rope_and_store(l, n, pos_, nullptr);
     AttnArgs pa{q_, kc_[l], vc_[l], nullptr, nullptr, nullptr, nullptr, x16_, nh, nkv, hd, n, 1, pos_};
     pa.kv8 = kv8_layer(l);
+    pa.kv8_fmt = kv_row_format();
     launch_attn_prefill(pa, st_);
     if (fp8_out_ && (qd % 64 == 0) && (L.o.out >= 512)) {
         to_fp8_rows({x16_, qd, n, qd, x8_, qd, sx_}, st_);

@@ -20,19 +20,20 @@ bool tensor_needs_q8_fallback(const TensorInfo* t, int k) {
 // The cache of a slot into the arguments of the clip or the attention kernel: the int8 cache or the F16 pair
 struct CacheKind {
     bool kv_int8, local;
-    bool int8() const { return kv_int8 && !local; }  // the global visits of an int8 model
+    tona::kv8::RowFormat fmt;
+    bool int8() const { return kv_int8 && !local; }  // the global visits of a model with quantized rows
 };
 
 void bind_cache(IkClipArgs& c, IkSlot& S, CacheKind k) {
     if (k.int8()) {
-        c.kv8 = S.kv8.as<uint8_t>();
+        c.kv8 = S.kv8.as<uint8_t>(), c.kv8_fmt = k.fmt;
     } else {
         c.kc = S.kc.as<uint16_t>(), c.vc = S.vc.as<uint16_t>();
     }
 }
 
 void bind_cache(IkAttnArgs& a, const IkSlot& S, CacheKind k) {
-    if (k.int8()) a.kv8 = S.kv8.as<uint8_t>(), a.kc = a.vc = nullptr;
+    if (k.int8()) a.kv8 = S.kv8.as<uint8_t>(), a.kv8_fmt = k.fmt, a.kc = a.vc = nullptr;
 }
 
 bool attn_in_needs_q8(const Inkling2Layer& L, int d) {
@@ -187,7 +188,7 @@ void IkForward::Impl::attention_core(const Inkling2Visit& v, float* in[3]) {
     prof.mark(kPartQkv);
     IkClipArgs c{q,   kk, vv,  r,         w32(*L.q_clip), w32(*L.rel_clip), L.local ? nullptr : sc("tau", T), nt, nh,
                  nkv, hd, rel, h.qk_clip, h.rel_clip,     h.rms_eps};
-    bind_cache(c, S, {kv_int8, L.local});
+    bind_cache(c, S, {kv_int8, L.local, kv8::row_format_of(kv_fmt)});
     c.pos = pos_dev.as<int64_t>(), c.fast = wide_pass, c.ring = L.local ? ring_len : 0;
     launch_ik_clip_qkvr(c, st);
     prof.mark(kKindClip);
@@ -234,7 +235,7 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
                  wide_pass ? nullptr : qx_o.xq.as<int8_t>(),
                  wide_pass ? nullptr : qx_o.meta.as<kern::Q8Meta>(),
                  splits};
-    bind_cache(a, S, {kv_int8, L.local});
+    bind_cache(a, S, {kv_int8, L.local, kv8::row_format_of(kv_fmt)});
     // TONA_IK_ATTN_SIMT=1: the SIMT kernel also for wide passes (test switch for A/B runs)
     static const bool simt = env::flag("TONA_IK_ATTN_SIMT");
     if (wide_pass && !simt && ik_attention_tc_supported(a))

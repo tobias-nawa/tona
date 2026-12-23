@@ -252,9 +252,9 @@ bool merge_same_statement(MemoryProject& work, const NewEntry& e, std::string* i
     for (auto& old : work.entries) {
         if (old.status == MemoryStatus::Replaced || lower_squeezed(old.text) != same) continue;
         if (id) *id = old.id;
-        const bool again =
-            old.strength == MemoryStrength::Noted &&
-            (e.strength == MemoryStrength::Sure || (!e.opening && !e.session.empty() && e.session != old.session));
+        const bool again = old.strength == MemoryStrength::Noted &&
+                           (e.strength == MemoryStrength::Sure ||
+                            (!e.opening && !e.attached && !e.session.empty() && e.session != old.session));
         if (again) old.strength = MemoryStrength::Sure;
         changed = again;
         return true;

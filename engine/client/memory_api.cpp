@@ -4,12 +4,14 @@
 
 #include "base/io/httplib_include.h"
 #include "base/json_safe.h"
+#include "client/reach.h"
 
 namespace tona::client {
 
 MemoryAnswer memory_call(int port, const std::string& api_key, const std::string& method, const std::string& path,
                          const nlohmann::json& body, int timeout_s) {
     httplib::Client c("http://127.0.0.1:" + std::to_string(port));
+    fast_refusal(c);
     c.set_connection_timeout(timeout_s, 0);
     c.set_read_timeout(timeout_s, 0);
     httplib::Headers headers;

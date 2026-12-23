@@ -48,13 +48,19 @@ public:
 
     void export_kv(uint8_t* dst, int64_t n_pos) const;
     void import_kv(const uint8_t* src, int64_t n_pos);
+    // Planes as export_kv lays them out (int8: one per layer, K, V and scales of a position; else K and V per layer):
+    // bytes of one position, and rows [row0, row0 + rows) of one plane to dst
+    std::vector<size_t> kv_plane_bytes() const;
+    void export_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* dst) const;
     size_t kv_row_bytes() const { return kv_row_bytes(h_); }
     size_t vram_bytes() const { return vram_bytes_; }
     int prefill_chunk() const { return prefill_chunk_; }
 
     static size_t weight_bytes(const Mistral3Model& m);
     static size_t kv_row_bytes(const Mistral3Hparams& h) { return (size_t)tona::ministral3::kv_bytes_per_position(h); }
-    bool kv_int8() const { return kv8_ != nullptr; }
+    bool kv_int8() const { return kv8_ != nullptr; }  // the cache is quantized rows (8 or 4 bit)
+    tona::kv8::StateFormat kv_state_format() const { return kv_fmt_; }
+    tona::kv8::RowFormat kv_row_format() const { return tona::kv8::row_format_of(kv_fmt_); }
     void rope_and_store(uint32_t l, int n, int64_t pos, const int64_t* pos_dev);
     static size_t fp8_weight_scratch_bytes(const Mistral3Hparams& h) {
         const size_t qd = (size_t)h.n_head * h.head_dim;
@@ -116,6 +122,7 @@ private:
     std::vector<_Float16*> kc_, vc_;
     uint8_t* kv8_ = nullptr;  // int8 cache of every layer, [layer][max_ctx][row_bytes]; null: F16 in kc_ and vc_
     int64_t kv8_layer_bytes_ = 0;
+    tona::kv8::StateFormat kv_fmt_ = tona::kv8::StateFormat::F16;
     uint8_t* kv8_layer(uint32_t l) const { return kv8_ ? kv8_ + (int64_t)l * kv8_layer_bytes_ : nullptr; }
 
     // Scratch buffers (sized for prefill_chunk_)

@@ -244,13 +244,27 @@ bool sentence_end(const std::string& s, size_t i) {
     return true;
 }
 
+// The full-width stops of Chinese and Japanese (U+3002, U+FF01, U+FF1F, U+FF0E) end a sentence without a space after
+// them: those scripts do not put one. Returns the length of the stop at `i`, or 0.
+size_t wide_stop(const std::string& s, size_t i) {
+    if (i + 2 >= s.size()) return 0;
+    const auto b0 = static_cast<unsigned char>(s[i]), b1 = static_cast<unsigned char>(s[i + 1]),
+               b2 = static_cast<unsigned char>(s[i + 2]);
+    const bool ideographic_stop = b0 == 0xE3 && b1 == 0x80 && b2 == 0x82;
+    const bool full_width = b0 == 0xEF && b1 == 0xBC && (b2 == 0x81 || b2 == 0x9F || b2 == 0x8E);
+    return ideographic_stop || full_width ? 3 : 0;
+}
+
 void split_line(const std::string& line, std::vector<std::string>& out) {
     size_t start = 0;
     for (size_t i = 0; i < line.size(); i++) {
-        if (!sentence_end(line, i)) continue;
-        const std::string s = squeeze_blanks(line.substr(start, i + 1 - start));
+        const size_t wide = wide_stop(line, i);
+        if (wide == 0 && !sentence_end(line, i)) continue;
+        const size_t end = i + std::max<size_t>(wide, 1);
+        const std::string s = squeeze_blanks(line.substr(start, end - start));
         if (!s.empty()) out.push_back(s);
-        start = i + 1;
+        start = end;
+        i = end - 1;
     }
     const std::string rest = squeeze_blanks(line.substr(start));
     if (!rest.empty()) out.push_back(rest);

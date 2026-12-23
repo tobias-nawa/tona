@@ -140,6 +140,11 @@ void test_log_label_and_refused_row() {
     EXPECT(refused_row(j, 1, 2) == "Request [p_31mx, subagent]: refused, 1 prompt tokens, 2 maximum");
     Job none;
     EXPECT(refused_row(none, 1, 2) == "Request: refused, 1 prompt tokens, 2 maximum");
+    // The row of a request the client left in its prefill: the position, the size of the prompt, and no content
+    j.prompt = {5, 6, 7, 8};
+    EXPECT(tona::server::stopped_row(j, 2) ==
+           "Request [p_31mx, subagent]: stopped after 2 of 4 prompt tokens: the client left");
+    EXPECT(tona::server::stopped_row(j, 99).find("4 of 4") != std::string::npos);
 }
 
 }  // namespace

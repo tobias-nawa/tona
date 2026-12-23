@@ -87,7 +87,7 @@ public:
         info_.name = dev_.arch_name;
         info_.vram_bytes = fw_->vram_bytes();
         info_.kv_bytes = static_cast<size_t>(max_ctx_) * fw_->kv_row_bytes();
-        info_.kv_format = fw_->kv_int8() ? "int8" : "F16";  // what Forward::alloc_buffers allocated
+        info_.kv_format = tona::kv8::state_name(fw_->kv_state_format());  // what Forward::alloc_buffers allocated
     }
 
     backend::Info info() const override { return info_; }
@@ -135,6 +135,7 @@ public:
         std::vector<float> buf;
         if (nll) buf.resize(static_cast<size_t>(chunk) * h_.vocab);
         for (int i = 0; i < n; i += chunk) {
+            throw_if_prefill_aborted();
             const int c = std::min(chunk, n - i);
             fw_->run(tokens + i, c, nll ? c : 0, nll ? buf.data() : nullptr);
             for (int t = 0; nll && t < c && i + t + 1 < n; ++t) {

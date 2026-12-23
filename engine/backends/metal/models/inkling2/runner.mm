@@ -145,6 +145,7 @@ const float* Runner::forward(const int* slots, const int* n, int k, const int32_
         if (n[i] < 1 || n[i] > BMAX) throw std::logic_error("Metal backend: pass width outside 1..8");
         total += n[i];
     }
+    for (int i = 0; i < k; i++) ensure_kv(slots[i], at(slots[i]).pos + n[i]);
     if (batch_multi_ && k > 1 && total <= BMAX) {
         run_batch(slots, n, k, tok);
         return logits_.f32();
@@ -204,9 +205,11 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
     check_idle("prefill");
     Slot& s = cur_mut();
     if (s.pos + n > max_ctx_) throw std::runtime_error("Metal backend: prefill exceeds max_ctx");
+    ensure_kv(cur_, s.pos + n);  // the whole prompt before its first chunk
     if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
     ScopedBuf rows{dev_, nll ? dev_.floats((uint64_t)NLL_ROWS * vocab_) : Buf{}};
     for (int done = 0; done < n;) {
+        if (aborted()) throw backend::PrefillAborted();  // nothing is in flight between chunks
         const int nb = std::min(chunk_, n - done);
         @autoreleasepool {
             by_visit(s.st, {tok + done, nb, s.pos, {}, true, nullptr, 0});
@@ -249,12 +252,14 @@ void Runner::draft(int m, int32_t anchor, const float* emb, int nb, std::vector<
     if (!dspark_) throw std::runtime_error("Metal backend (inkling2_loop): draft without DSpark drafter");
     dev_.touch();
     const Slot& s = cur();
+    ensure_kv(cur_, s.pos + nb);
     if (m > 0) dspark_->inject(pass_.feat_buf(), m, last_feat_stride_, s.pos - m);
     dspark_->draft({anchor, emb, s.pos, nb, pass_.lm_head()}, toks, probs);
 }
 
 void Runner::reset() {
     Slot& s = cur_mut();
+    shrink_kv(cur_);
     for (const Buf& b : ring_buffers(s.st.live)) {
         if (b.b) std::memset(b.b.contents, 0, b.b.length);
     }
@@ -333,6 +338,44 @@ void Runner::stash(backend::HostSnap& out) const {
     out.dring.clear();
 }
 
+// One plane per global-attention layer buffer (kv_stride bytes per position), then the K and V caches of the DSpark
+// drafter, in the order stash() copies them
+std::vector<size_t> Runner::stash_plane_bytes() const {
+    std::vector<size_t> v(cur().st.global_kv.size(), layout_.kv_stride);
+    if (dspark_) {
+        std::vector<std::pair<const uint8_t*, size_t>> d;
+        dspark_->kv_planes(d);
+        for (const auto& p : d) v.push_back(p.second);
+    }
+    return v;
+}
+
+// What stash() fills except the KV rows (the sliding-window rings and the tokens)
+void Runner::stash_head(backend::HostSnap& out) const {
+    check_idle("stash");
+    const Slot& s = cur();
+    out = {};
+    if (!s.snap || s.snap_pos == 0) return;
+    out.pos = s.snap_pos, out.tokens = s.snap_tokens;
+    out.state.resize(state_bytes());
+    uint8_t* dst = out.state.data();
+    for (const Buf& b : ring_buffers(s.st.saved)) {
+        std::memcpy(dst, b.b.contents, b.b.length);
+        dst += b.b.length;
+    }
+    if (dspark_) std::memcpy(dst, s.dspark_saved.data(), s.dspark_saved.size());
+}
+
+// Row `row0` of the plane: shared memory, read where it lies. Rows below snap_pos do not change after the save point.
+const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0) const {
+    const auto& g = cur().st.global_kv;
+    if (plane < g.size()) return static_cast<const uint8_t*>(g[plane].b.contents) + row0 * layout_.kv_stride;
+    std::vector<std::pair<const uint8_t*, size_t>> d;
+    dspark_->kv_planes(d);
+    const auto& [buf, row] = d.at(plane - g.size());
+    return buf + row0 * row;
+}
+
 void Runner::unstash(const backend::HostSnap& in) {
     check_idle("unstash");
     Slot& s = cur_mut();
@@ -341,6 +384,7 @@ void Runner::unstash(const backend::HostSnap& in) {
         reset();
         return;
     }
+    ensure_kv(cur_, in.pos);
     const uint8_t* src = in.state.data();
     for (Buf& b : ring_buffers(s.st.saved)) {
         std::memcpy(b.b.contents, src, b.b.length);

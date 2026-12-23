@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Restore points and stashed state: save and load the state in VRAM, stash it to and from the host, reset.
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 
@@ -185,6 +186,69 @@ void Mega::stash(HostSnap& s) const {
     else
         s.dring.clear();
     gc.prof_report("stash");
+}
+
+// The restore point without its KV rows (state, indexer pool, drafter ring), for a file written in pieces. Same
+// waiting and copy rules as stash(); the planes follow through stash_kv_rows().
+void Mega::stash_head(HostSnap& s) const {
+    if (!snap_valid_) throw std::runtime_error("gpu::Mega: stash without a restore point");
+    GuardedCopy& gc = GuardedCopy::get();
+    if (!gc.wait_idle({nullptr, pre_st_, pf_cs_}, backend::STREAM_IDLE_S, nullptr))
+        throw backend::CopyStalled("gpu::Mega: stash stalled");
+    s.tokens = snap_tokens_, s.pos = snap_pos_, s.commit = snap_commit_, s.parity = snap_parity_;
+    s.rope_delta = rope_.snap_delta;
+    const size_t sb = state_bytes(), poolb = pool_bytes_of(h_, snap_pos_);
+    const auto qsa = qsa_bufs();
+    s.state.resize(sb), s.pool.resize(qsa.size() * poolb), s.kv.clear();
+    std::vector<GuardedCopy::Region> regions{{s.state.data(), snap_, sb}};
+    if (poolb)
+        for (size_t i = 0; i < qsa.size(); i++) regions.push_back({s.pool.data() + i * poolb, qsa[i].second, poolb});
+    try {
+        if (!gc.to_host(regions, [&s] { s = HostSnap{}; })) throw backend::CopyStalled("gpu::Mega: stash copy stalled");
+    } catch (...) {
+        s = HostSnap{};
+        throw;
+    }
+    const size_t db = dring_stash_bytes(snap_dring_valid_, snap_dring_ != nullptr, dring_bytes());
+    if (db > 0)
+        s.dring.assign(snap_dring_, snap_dring_ + db);
+    else
+        s.dring.clear();
+}
+
+std::vector<size_t> Mega::stash_plane_bytes() const { return std::vector<size_t>(qsa_bufs().size(), kv_row_); }
+
+// Rows [row0, row0 + rows) of QSA layer `plane`: the VRAM part through the bounce buffers of GuardedCopy (pinned, a
+// time limit per chunk, never a blocking HIP call), the pinned-RAM part of a split layer by memcpy or, when the piece
+// lies wholly there, in place. Only the engine thread calls it, between passes, as stash() does: no kernel runs or
+// waits for the CPU then (a pass has read back its tokens before the engine thread goes on), and the rows below the
+// restore point come from passes that are complete. The wait for idle streams below makes that a check, not a hope.
+const uint8_t* Mega::stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const {
+    const auto qsa = qsa_bufs();
+    uint8_t* hptr = !kv_hptr_.empty() ? kv_hptr_[plane] : nullptr;
+    const size_t b0 = row0 * kv_row_, len = rows * kv_row_;
+    const size_t hot = hptr ? kv_vram_bytes(plane, qsa.size(), snap_pos_) : b0 + len;
+    if (hptr && b0 >= hot) return hptr + (b0 - hot);
+    const size_t dev_len = std::min(len, hot - b0);
+    GuardedCopy& gc = GuardedCopy::get();
+    if (!gc.wait_idle({nullptr, pre_st_, pf_cs_}, backend::STREAM_IDLE_S, nullptr))
+        throw backend::CopyStalled("gpu::Mega: stash stalled");
+    const std::vector<GuardedCopy::Region> regions{{scratch, qsa[plane].first + b0, dev_len}};
+    if (!gc.to_host(regions, [] {})) throw backend::CopyStalled("gpu::Mega: stash copy stalled");
+    if (dev_len < len) std::memcpy(scratch + dev_len, hptr, len - dev_len);
+    return scratch;
+}
+
+size_t Mega::state_bytes() const {
+    size_t b = 0;
+    for (const auto& [p, n] : state_bufs_) b += n;
+    return b;
+}
+
+size_t Mega::dring_bytes() const {
+    size_t b = 0;
+    for (const auto& [p, n] : dring_bufs_) b += n;
+    return b;
 }
 
 size_t Mega::stash_bytes() const {

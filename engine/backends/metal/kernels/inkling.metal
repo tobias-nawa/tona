@@ -158,23 +158,7 @@ struct InkKvBufs {
     device const float* vb;
 };
 
-// The int8 rows of the global visits (models/kv_int8.h): per KV head K then V as int8, then the f32 scales (hd / 32
-// per vector). The buffer is read as bytes; every position of the pass is committed before the attention runs.
-struct InkKv8Vec {
-    device const char* q;
-    device const float* s;
-};
-
-static inline ulong ink_kv8_row(constant InklingAttnParams& P, uint p) {
-    return ulong(p) * (ulong(P.nkv) * 2u * P.hd + ulong(P.nkv) * 2u * (P.hd / 32u) * 4u);
-}
-
-static inline InkKv8Vec ink_kv8_vec(device const half* kv, constant InklingAttnParams& P, uint p, uint kvh, bool is_v) {
-    device const uchar* row = (device const uchar*)kv + ink_kv8_row(P, p);
-    const ulong head = ulong(kvh) * 2u + (is_v ? 1u : 0u);
-    return {(device const char*)(row + head * P.hd),
-            (device const float*)(row + ulong(P.nkv) * 2u * P.hd + head * (P.hd / 32u) * 4u)};
-}
+#include "inkling_kv.metal"
 
 // Vectorized hd=128 K/V load from f16 cache (p < pos0) or current-pass f32 buffer (rounded to half for width identity)
 struct InkKv4 {
@@ -182,10 +166,9 @@ struct InkKv4 {
 };
 
 static inline InkKv4 ink_load_kv4(InkKvBufs B, constant InklingAttnParams& P, uint p, uint kvh, uint lane) {
-    if (P.kv8 != 0u) {
+    if (P.kv_bits != 0u) {
         const InkKv8Vec k = ink_kv8_vec(B.kv, P, p, kvh, false), v = ink_kv8_vec(B.kv, P, p, kvh, true);
-        return {float4(((device const char4*)k.q)[lane]) * k.s[lane >> 3u],
-                float4(((device const char4*)v.q)[lane]) * v.s[lane >> 3u]};
+        return {ink_kv8_load4(k, lane), ink_kv8_load4(v, lane)};
     }
     if (p < P.pos0) {
         const ulong slot = P.local ? ulong(p % P.rcap) : ulong(p);
@@ -292,13 +275,13 @@ struct InkGenLoc {
 
 static inline float ink_load_kv_gen(InkKvBufs B, constant InklingAttnParams& P, InkGenLoc L, thread const float* qv,
                                     thread float* vv) {
-    if (P.kv8 != 0u) {
+    if (P.kv_bits != 0u) {
         const InkKv8Vec k = ink_kv8_vec(B.kv, P, L.p, L.kvh, false), v = ink_kv8_vec(B.kv, P, L.p, L.kvh, true);
         float dot = 0.0f;
         for (uint i = 0; i < L.n_vec; ++i) {
             const uint d = L.lane + i * 32u;
-            vv[i] = d < P.hd ? float(v.q[d]) * v.s[d >> 5u] : 0.0f;
-            dot += qv[i] * (d < P.hd ? float(k.q[d]) * k.s[d >> 5u] : 0.0f);
+            vv[i] = d < P.hd ? ink_kv8_value(v, d) : 0.0f;
+            dot += qv[i] * (d < P.hd ? ink_kv8_value(k, d) : 0.0f);
         }
         return simd_sum(dot);
     }
@@ -352,27 +335,6 @@ kernel void inkling_attend(device const float* q [[buffer(0)]], device const flo
     for (uint v = 0; v < n_vec; ++v) {
         const uint d = lane + v * 32u;
         if (d < P.hd) oh[d] = acc[v] / l;
-    }
-}
-
-// Commit K and V of [pos0, pos0 + nb) to the int8 cache of a global visit: one simdgroup per (token, KV head, K or V),
-// one scale per 32 values (the simdgroup width), the rounding of kv8::quantize (nearest even, scale max|x| / 127)
-kernel void inkling_kv_commit8(device const float* k_buf [[buffer(0)]], device const float* v_buf [[buffer(1)]],
-                               device uchar* kv [[buffer(2)]], constant InklingAttnParams& P [[buffer(3)]],
-                               uint3 tg [[threadgroup_position_in_grid]], uint lane [[thread_index_in_simdgroup]]) {
-    const uint b = tg.x, kvh = tg.y;
-    const bool is_v = tg.z != 0u;
-    device const float* src = (is_v ? v_buf : k_buf) + (ulong(b) * P.nkv + kvh) * P.hd;
-    device uchar* row = kv + ink_kv8_row(P, P.pos0 + b);
-    const ulong head = ulong(kvh) * 2u + (is_v ? 1u : 0u);
-    device char* q = (device char*)(row + head * P.hd);
-    device float* sc = (device float*)(row + ulong(P.nkv) * 2u * P.hd + head * (P.hd / 32u) * 4u);
-    for (uint g = 0; g < P.hd / 32u; ++g) {
-        const float x = src[g * 32u + lane];
-        const float m = simd_max(fabs(x));
-        const float scale = m > 0.0f ? m / 127.0f : 1.0f;
-        q[g * 32u + lane] = char(int(rint(precise::divide(x, scale))));
-        if (lane == 0u) sc[g] = scale;
     }
 }
 

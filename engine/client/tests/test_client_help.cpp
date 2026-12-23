@@ -49,11 +49,10 @@ void test_every_subcommand_has_a_short_usage() {
     }
     EXPECT(command_usage("license") == command_usage("licence"));
     EXPECT(command_usage("nothing").empty());
-    // The words of the other dispatch tables have a row
-    for (const char* agent : {"claude", "opencode", "junie", "pi"})
-        EXPECT(is_agent(agent) && !command_usage(agent).empty());
-    for (const char* w : {"start", "stop", "restart", "autostart", "update", "uninstall", "app", "backup", "setup"})
-        EXPECT(!command_usage(w).empty());
+    // Every word the program dispatches on has a row, or `tona WORD` answers "unknown command"
+    EXPECT(dispatch_words().size() >= 25);
+    for (const std::string& word : dispatch_words()) EXPECT(!command_usage(word).empty());
+    EXPECT(!command_usage("memory").empty());
     for (const std::string& word : command_names())
         if (is_command(word) && word != "top") EXPECT(command_usage(word).starts_with("usage: tona " + word));
 }

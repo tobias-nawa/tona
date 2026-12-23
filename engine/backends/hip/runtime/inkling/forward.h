@@ -16,7 +16,10 @@
 #include <vector>
 
 #include "backends/hip/runtime/inkling/weights.h"
+#include "base/env.h"
+#include "core/backend_types.h"
 #include "models/inkling/inkling2_loop.h"
+#include "models/kv_int8.h"
 
 // The HIP types by name only: the test and the server include this header in plain C++ units
 struct ihipStream_t;
@@ -56,6 +59,9 @@ public:
     // n tokens from the next position in chunks, without logits; nll (n entries): -log p of tokens[i + 1] after token i
     // (the last entry stays 0), which runs the output head on every row: for quality checks, not for serving
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll = nullptr);
+    // Backend::prefill_abort(): asked before each chunk (each token of prefill_by_steps); pos() is then the consumed
+    // part
+    void set_stop(const std::function<bool()>* stop) { stop_ = stop; }
     // n <= kVerify tokens in one pass with the logits of every token [n][vocab]; save() before and restore() after take
     // the state back to the save point (the caches' extra positions are overwritten by the next pass)
     static constexpr int kVerify = 8;
@@ -71,6 +77,10 @@ public:
     void export_state(uint8_t* host) const;
     void import_state(const uint8_t* host);
     void export_kv(uint8_t* host, int64_t n_pos) const;
+    // Device buffer and bytes of one position of every plane export_kv writes (a global layer's K and V, or its int8
+    // cache, then the drafter's), in its order; rows [row0, row0 + rows) of one plane to `host`
+    std::vector<std::pair<const uint8_t*, size_t>> kv_planes() const;
+    void export_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* host) const;
     void import_kv(const uint8_t* host, int64_t n_pos);
     bool has_dspark() const { return dspark_ != nullptr; }
     void draft(int m, int32_t last_tok, const float* anchor_emb, int nb, std::vector<int32_t>& tokens,
@@ -120,6 +130,14 @@ private:
     const std::vector<float>& decode(int32_t token);
     void decode_body();
     void capture_decode();
+    // TONA_DETERMINISTIC=1: a pass of several tokens and a prefill without NLL run the tokens one by one through the
+    // decode pass, so every token is computed with the arithmetic of the width-1 pass whatever the width or the cut.
+    // TONA_INKLING_DET_STEPS=0 keeps the wide kernels in that mode (to test them). Read once at construction.
+    const bool det_steps_ = backend::deterministic() && env::integer("TONA_INKLING_DET_STEPS", 1) != 0;
+    std::vector<float> det_rows_;
+    float* feat_stage_ = nullptr;
+    const std::vector<float>& verify_by_steps(const int32_t* tokens, int n);
+    void prefill_by_steps(const int32_t* tokens, int n);
     const std::vector<float>& verify_graph(const int32_t* tokens, int n);
     void verify_dispatch(int n);
     void verify_body();
@@ -160,6 +178,7 @@ private:
     const Inkling2LoopModel& m_;
     const Inkling2Hparams& h_;
     Weights w_;
+    const std::function<bool()>* stop_ = nullptr;
     int64_t pos_ = 0, max_ctx_;
     int chunk_ = kChunk;
     Tap tap_;
@@ -189,10 +208,13 @@ private:
     bool fast_, graph_on_, decoding_ = false, verifying_ = false, warm_ = false;
 
 public:
-    bool kv_int8() const { return kv8_; }
+    bool kv_int8() const { return kv8_; }  // the caches of the global visits are quantized rows (8 or 4 bit)
+    tona::kv8::StateFormat kv_state_format() const { return kv_fmt_; }
+    tona::kv8::RowFormat kv_row_format() const { return tona::kv8::row_format_of(kv_fmt_); }
 
 private:
-    bool kv8_ = false;  // the caches of the global visits are int8 (models/inkling/kv_format.h)
+    bool kv8_ = false;  // the caches of the global visits are quantized rows (models/inkling/kv_format.h)
+    tona::kv8::StateFormat kv_fmt_ = tona::kv8::StateFormat::F16;
     bool share_x_ = false;
     const float* xh_src_ = nullptr;
     int xh_n_ = 0;

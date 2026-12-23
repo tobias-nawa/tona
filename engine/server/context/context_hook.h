@@ -60,7 +60,6 @@ struct ContextSettings {
     // when a later one is cancelled (about 1 s of prefill and 2 s of output on the recorded Inkling runs: the
     // transcript limit over 8). TONA_LOOKBACK_CHUNK_TOKENS sets it; 0 summarizes the whole section in one request.
     size_t chunk_tokens = 1500;
-    size_t ledger_cap_chars = 12000;
 
     bool enabled() const { return mode != LookbackMode::Off; }
     // Reads TONA_LOOKBACK (default auto; inactive under TONA_DETERMINISTIC=1 when unset), _AT, _HEAD, _TAIL,
@@ -134,7 +133,7 @@ public:
     const context::ProjectMemory& memory() const { return memory_; }
     // The judge of project memory (#1642): one idle forward pass over a sentence of the user and the class letters,
     // read as option probabilities. `ok` is false when the model is busy, not loaded, or a request came in.
-    context::JudgeAnswer judge_sentence(ModelSlot& slot, std::string_view sentence);
+    context::JudgeAnswer judge_sentence(ModelSlot& slot, std::string_view sentence, std::string_view message);
     // Judges what waits in the queue while the server is idle; returns how many entries it added.
     size_t judge_idle_pass();
     // The window and the counter the preview of a project's notes uses

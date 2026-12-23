@@ -45,7 +45,8 @@ public:
         info_.name = hip_arch_name();
         info_.vram_bytes = fw_->vram_bytes();
         info_.kv_bytes = (size_t)max_ctx_ * fw_->kv_row_bytes();
-        info_.kv_format = fw_->kv_int8() ? "int8" : "F16";  // what Forward::alloc_kv_and_scratch allocated
+        info_.kv_format =
+            tona::kv8::state_name(fw_->kv_state_format());  // what Forward::alloc_kv_and_scratch allocated
     }
 
     backend::Info info() const override { return info_; }
@@ -91,6 +92,7 @@ public:
         std::vector<float> buf;
         if (nll) buf.resize((size_t)chunk * h_.vocab);
         for (int i = 0; i < n; i += chunk) {
+            throw_if_prefill_aborted();
             const int c = std::min(chunk, n - i);
             fw_->run(tokens + i, c, nll ? c : 0, nll ? buf.data() : nullptr);
             for (int t = 0; nll && t < c && i + t + 1 < n; ++t) {
@@ -138,6 +140,18 @@ public:
         fw_->export_kv(s.kv.data(), s.pos);
         s.dring.clear();
         s.pool.clear();
+    }
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override { return fw_->kv_plane_bytes(); }
+    void stash_head(backend::HostSnap& s) const override {
+        if (!has_saved_) throw std::logic_error("HIP mistral3: stash without save_state");
+        s.pos = (int64_t)snap_tokens_.size();
+        s.tokens = snap_tokens_;
+        s.state.clear(), s.kv.clear(), s.dring.clear(), s.pool.clear();
+    }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override {
+        fw_->export_kv_rows(plane, row0, rows, scratch);
+        return scratch;
     }
     size_t stash_bytes() const override { return has_saved_ ? snap_tokens_.size() * fw_->kv_row_bytes() : 0; }
     void unstash(const backend::HostSnap& s) override {

@@ -318,6 +318,7 @@ void NhPrefillEngine::run(const NhPrefillRunReq& req, cudaStream_t st) {
     const int d = static_cast<int>(h_.d);
     const DevMat& emb = w_.tok_embd();
     for (int off = 0; off < req.n; off += chunk_size_) {
+        stop_prefill_if_asked(req.stop, st, "nh pf abort sync");
         const int nt = std::min(chunk_size_, req.n - off);
         const int64_t pos0 = req.seq->pos;
         cuda_check(cudaMemcpyAsync(m_.toks, req.tokens + off, static_cast<size_t>(nt) * sizeof(int32_t),

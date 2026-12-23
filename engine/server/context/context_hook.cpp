@@ -10,6 +10,7 @@
 #include "base/lookback_paths.h"
 #include "base/sha256.h"
 #include "context/ledger.h"
+#include "context/ledger_guard.h"
 #include "context/persist.h"
 #include "context/summary.h"
 #include "server/api_internal.h"
@@ -406,7 +407,7 @@ bool ContextHook::summarize_one() {
         sm.text = context::digest(work->msgs);
         sm.scope = context::scope_of("", work->msgs);
         digests_++;
-        return store_.store_summary(work->session, work->key, std::move(sm), "", set_.ledger_cap_chars);
+        return store_.store_summary(work->session, work->key, std::move(sm), "");
     }
 
     // A coding agent that is in the middle of its tool loop (the activity tracker keeps it active for 30 s after a tool
@@ -437,8 +438,10 @@ bool ContextHook::summarize_chunk(ModelSlot& slot, const context::SummaryWork& w
         if (!prior.section_summary.empty()) previous = prior.section_summary;
     }
     std::string out;
-    if (!run_idle_job(slot, context::summary_request(part, work.ledger_listing, set_.transcript_chars, previous), 1024,
-                      out)) {
+    if (!run_idle_job(slot,
+                      context::summary_request_in(part, work.ledger, set_.transcript_chars, previous, set_.params.n_ctx,
+                                                  counter_of(slot)),
+                      context::kSummaryAnswerTokens, out)) {
         return false;
     }
     store_.add_partial_chunk(work.session, work.key, chunks.size(), out);
@@ -468,7 +471,7 @@ bool ContextHook::finish_summary(ModelSlot& slot, const context::SummaryWork& wo
     sm.text = joined.empty() ? context::digest(work.msgs) : joined + "\n" + context::artifact_trail(work.msgs);
     if (!sm.model) digests_++;
     sections_summarized_++;
-    return store_.store_summary_parts(work.session, work.key, std::move(sm), outs, set_.ledger_cap_chars);
+    return store_.store_summary_parts(work.session, work.key, std::move(sm), outs);
 }
 
 }  // namespace tona::server

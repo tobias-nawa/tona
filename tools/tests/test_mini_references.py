@@ -112,6 +112,26 @@ def test_backend_check_without_prefill_ignores_the_prefill_line():
     assert backend_mini_check.verdict(text, RULE, True)
 
 
+def test_backend_check_says_nothing_compared_when_no_model_runs(capsys):
+    assert backend_mini_check.conclude("hip", 0, 0, 2) == 2
+    assert "nothing compared" in capsys.readouterr().out
+    assert backend_mini_check.conclude("hip", 0, 1, 2) == 0
+    assert "identical on 1 of 2" in capsys.readouterr().out
+    assert backend_mini_check.conclude("hip", 1, 1, 2) == 1
+    assert "FAILED" in capsys.readouterr().out
+
+
+def test_backend_check_counts_an_unsupported_model_as_not_compared(monkeypatch, tmp_path, capsys):
+    exe = tmp_path / "tona-check"
+    exe.write_text("")
+    monkeypatch.setattr(backend_mini_check.mini_token_check, "build_model", lambda *a, **k: "model.gguf")
+    monkeypatch.setattr(backend_mini_check, "run_one", lambda *a, **k: ("unsupported", 'unknown backend "hip"'))
+    monkeypatch.setattr("sys.argv", ["x", "--backend", "hip", "--build", str(tmp_path), "--only", "inkling"])
+    assert backend_mini_check.main() == 2
+    out = capsys.readouterr().out
+    assert "not supported on hip" in out and "nothing compared" in out and "identical" not in out
+
+
 def test_llama_reference_fixture_and_tolerance():
     import llama_reference as lr
 

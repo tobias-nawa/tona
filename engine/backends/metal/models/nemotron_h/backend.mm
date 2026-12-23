@@ -94,6 +94,7 @@ public:
     // With TONA_PREFILL_CHUNK=0 decode passes of up to BMAX tokens, all accepted, so no backup
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (nll) backend::check_prompt_ids(tokens, n, vocab_, false, "Metal nemotron_h prefill");
+        run_.set_stop(&prefill_abort());
         if (run_.chunk() > 0) return run_.prefill(tokens, n, nll);
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         const int slot = run_.slot();
@@ -101,6 +102,7 @@ public:
         const int64_t swa = run_.dflash_swa();
         const int64_t win0 = swa > 0 ? std::max<int64_t>(run_.cur().pos, end - swa) : run_.cur().pos;
         for (int i = 0; i < n; i += nh::BMAX) {
+            throw_if_prefill_aborted();
             const int nb = std::min(nh::BMAX, n - i);
             const float* lg = run_.forward(&slot, &nb, 1, tokens + i, false);
             for (int t = 0; nll && t < nb && i + t + 1 < n; t++)
@@ -123,6 +125,15 @@ public:
     const std::vector<int32_t>& snap_tokens_of(int s) const override { return run_.at(s).snap_tokens; }
     void stash(backend::HostSnap& s) const override { run_.stash(s); }
     size_t stash_bytes() const override { return run_.stash_bytes(); }
+    // The file is written through a small buffer: K0, V0, K1, V1, ... as stash() lays them out
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override {
+        return std::vector<size_t>(2 * (size_t)run_.layout().n_attn, run_.layout().kv);
+    }
+    void stash_head(backend::HostSnap& s) const override { run_.stash_head(s); }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t, uint8_t*) const override {
+        return run_.stash_kv_rows(plane, row0);  // shared memory: read where it lies, no copy
+    }
     void unstash(const backend::HostSnap& s) override { run_.unstash(s); }
     bool snap_fits(const backend::HostSnap& s) const override { return run_.snap_fits(s); }
     size_t state_bytes() const override { return run_.layout().recurrent + 4; }

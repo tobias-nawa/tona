@@ -188,7 +188,7 @@ public:
                            (dr_ ? kDrafterVram + (size_t)max_ctx_ * ik_drafter_kv_row_bytes(h_) : 0);
         info_.pinned_bytes = host_b;
         info_.kv_bytes = (size_t)max_ctx_ * ik_kv_row_bytes(h_);
-        info_.kv_format = inkling::kv_format_for(h_) == inkling::KvFormat::Int8 ? "int8" : "F16";
+        info_.kv_format = kv8::state_name(inkling::kv_format_for(h_));
         info_.expert_slots = fw_->vram_experts();
         if (host_b > 0) {
             const int core_e = (h_.loop_start < plan_.vram_experts_by_layer.size())
@@ -248,6 +248,7 @@ public:
         const int chunk = ik_prefill_step_chunk(chunk_, nll != nullptr, det, backend::BMAX);
         const bool force_wide = nll != nullptr || !det;
         for (int i = 0; i < n; i += chunk) {
+            throw_if_prefill_aborted();
             const int c = std::min(chunk, n - i);
             const int64_t p0 = pos();
             padded_.resize((size_t)c * h_.vocab);

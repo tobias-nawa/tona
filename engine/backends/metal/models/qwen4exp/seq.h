@@ -66,6 +66,8 @@ struct SeqLayout {
 SeqState make_seq(Device& dev, const Hparams& h, int64_t max_ctx, int extra_qsa, bool kv_fp16);
 // Grows s's KV + indexer buffers geometrically to hold needed_pos tokens, copying [0..live_pos).
 bool ensure_seq_kv(Device& dev, SeqState& s, const Hparams& h, int64_t needed_pos, int64_t max_ctx, int64_t live_pos);
+// Grows them to new_cap cells (a step below the geometric one when RAM is short); a failed allocation throws
+bool grow_seq_kv(Device& dev, SeqState& s, const Hparams& h, int64_t new_cap, int64_t live_pos);
 // Shrinks s's KV + indexer buffers back to the initial step capacity on reset().
 bool shrink_seq_kv(Device& dev, SeqState& s, const Hparams& h, int64_t max_ctx);
 SeqLayout seq_layout(const Hparams& h, bool kv_fp16);
@@ -80,6 +82,10 @@ void restore_after(id<MTLCommandBuffer> cb, SeqState& s, int m, int nb, uint32_t
 // The save point (raw-key rings included) and the first pos rows of K, V and pool into RAM, and back (the caller then
 // loads it)
 void stash(const SeqState& s, const SeqLayout& l, int64_t pos, backend::HostSnap& out);
+// stash() without the K and V rows (state, pool), and one row of one K or V buffer in place (shared memory): the file
+// path reads the rows in pieces
+void stash_head(const SeqState& s, const SeqLayout& l, int64_t pos, backend::HostSnap& out);
+const uint8_t* stash_kv_rows(const SeqState& s, const SeqLayout& l, size_t plane, size_t row0);
 void unstash(SeqState& s, const SeqLayout& l, const backend::HostSnap& in);
 bool snap_fits(const SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx);
 

@@ -45,6 +45,20 @@ void check_decode() {
     expect(!decode_avx512(0, 0, kXcr0).dot(), "no CPU bits");
 }
 
+void check_decode_avx2() {
+    using tona::cpu::decode_avx2;
+    constexpr uint32_t kEcx1 = (1u << 12) | (1u << 28) | (1u << 29);  // FMA, AVX, F16C
+    constexpr uint32_t kEbx7 = 1u << 5;                               // AVX2
+    constexpr uint64_t kXcr0 = 0x6;                                   // XMM and YMM state
+    expect(decode_avx2(kEcx1, kEbx7, kXcr0).gemm(), "AVX2, FMA and F16C all set");
+    expect(!decode_avx2(kEcx1 & ~(1u << 12), kEbx7, kXcr0).gemm(), "FMA bit");
+    expect(!decode_avx2(kEcx1 & ~(1u << 29), kEbx7, kXcr0).gemm(), "F16C bit");
+    expect(!decode_avx2(kEcx1, 0, kXcr0).gemm(), "AVX2 bit");
+    expect(!decode_avx2(kEcx1 & ~(1u << 28), kEbx7, kXcr0).gemm(), "AVX bit");
+    expect(!decode_avx2(kEcx1, kEbx7, 0x2).gemm() && !decode_avx2(kEcx1, kEbx7, 0x4).gemm(), "XCR0 without YMM state");
+    expect(!decode_avx2(0, 0, kXcr0).gemm(), "no CPU bits");
+}
+
 void check_against_builtin() {
 #if defined(TONA_X86_FEATURES) && (defined(__GNUC__) || defined(__clang__)) && !defined(_MSC_VER)
     __builtin_cpu_init();
@@ -55,6 +69,10 @@ void check_against_builtin() {
     expect(f.vl == (__builtin_cpu_supports("avx512vl") != 0), "avx512vl as the builtin");
     expect(f.vnni == (__builtin_cpu_supports("avx512vnni") != 0), "avx512vnni as the builtin");
     expect(f.vbmi == (__builtin_cpu_supports("avx512vbmi") != 0), "avx512vbmi as the builtin");
+    const auto g = tona::cpu::detect_avx2();
+    expect(g.avx2 == (__builtin_cpu_supports("avx2") != 0), "avx2 as the builtin");
+    expect(g.fma == (__builtin_cpu_supports("fma") != 0), "fma as the builtin");
+    expect(g.f16c == (__builtin_cpu_supports("f16c") != 0), "f16c as the builtin");
 #endif
 }
 
@@ -62,6 +80,7 @@ void check_against_builtin() {
 
 int main() {
     check_decode();
+    check_decode_avx2();
     check_against_builtin();
     if (g_failures) return 1;
     std::puts("cpu_x86_features: ok");

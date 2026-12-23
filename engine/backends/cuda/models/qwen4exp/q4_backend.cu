@@ -127,12 +127,15 @@ public:
             if (run_->cur_mut().pos + n > max_ctx_) throw std::runtime_error("CUDA qwen4exp: context length exceeded");
             if (run_->has_mtp() && run_->cur().pos > 0) run_->mtp_fill(-1);
             run_->invalidate_pass_window(s);
-            pf_->run({s, &run_->cur_mut(), tokens, n, nll, run_->offload_engine(), run_->mtp_engine()}, run_->stream());
+            pf_->run(
+                {s, &run_->cur_mut(), tokens, n, nll, run_->offload_engine(), run_->mtp_engine(), &prefill_abort()},
+                run_->stream());
             sync_stats();
             return;
         }
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         for (int i = 0; i < n; i += backend::BMAX) {
+            throw_if_prefill_aborted();
             const int nb = std::min(backend::BMAX, n - i);
             const float* lg = run_->forward(&s, &nb, 1, tokens + i, false);
             for (int t = 0; nll && t < nb && i + t + 1 < n; ++t) {

@@ -144,7 +144,7 @@ Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
       fast_(env::integer("TONA_INKLING_FAST", 1) != 0 && fast_moe_ready(h_, w_)),
       graph_on_(fast_ && env::integer("TONA_INKLING_GRAPH", 1) != 0) {
     try {
-        kv8_ = tona::inkling::kv_format_for(h_) == tona::inkling::KvFormat::Int8;
+        kv8_ = tona::kv8::is_quantized(kv_fmt_ = tona::inkling::kv_format_for(h_));
         qa_ = fast_ && quantize_q8_len_supported(h_.d) && env::integer("TONA_INKLING_QA", 1) != 0;
         fuse_ = fast_ ? (unsigned)env::integer("TONA_INKLING_FUSE", 185) : 0;
         alloc_buffers();
@@ -191,8 +191,7 @@ void Forward::reset() {
     const uint32_t n_core = h_.loop_end - h_.loop_start;
     const size_t ring_bytes = (h_.window + (size_t)chunk_) * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
     HIPCHECK(hipMemsetAsync(hist_, 0, hist_floats_ * sizeof(float), st_));
-    // Local KV rings are exported in full by export_state(); zero them so prior sequences cannot leak into HostSnap.
-    // all slots: per-layer ring slots of the single sequence, not request slots
+    // all slots: per-layer ring slots of the single sequence, zeroed so prior sequences cannot leak into HostSnap
     for (uint32_t slot = 0; slot < slots_.size(); slot++) {
         const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
         if (!h_.is_local(il)) continue;
@@ -381,7 +380,6 @@ void Forward::embed_upload(const int32_t* tokens, int n) {
     HIPCHECK(hipMemcpyAsync(cur_, dst, (size_t)n * d * sizeof(float), hipMemcpyHostToDevice, st_));
 }
 
-// Their norm (with weight) runs on the device
 void Forward::embed(const int32_t* tokens, int n) {
     embed_upload(tokens, n);
     rms_rows({cur_, w_.tok_norm, cur_, n, (int)h_.d, h_.rms_eps}, st_);
@@ -461,6 +459,7 @@ const std::vector<float>& Forward::step(int32_t token) {
 
 const std::vector<float>& Forward::verify(const int32_t* tokens, int n) {
     if (n > kVerify) throw std::runtime_error("inkling::Forward: verify width out of range");
+    if (det_steps_ && n > 1) return verify_by_steps(tokens, n);
     if (fast_ && !tap_ && n > 1) return verify_graph(tokens, n);
     recording_steps_ = n > 1;
     try {
@@ -484,16 +483,6 @@ void Forward::head_nll(const int32_t* tokens, int total, int base, int count, fl
             if (at + 1 < total)
                 out[at] = (float)backend::neg_log_p(&logits_[(size_t)r * h_.vocab], h_.vocab_real, tokens[at + 1]);
         }
-    }
-}
-
-void Forward::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
-    if (nll) backend::check_prompt_ids(tokens, n, h_.vocab_real, false, "inkling::Forward prefill");
-    if (nll) nll->assign(n > 1 ? static_cast<size_t>(n - 1) : 0, 0.0f);
-    for (int i = 0; i < n; i += chunk_) {
-        const int c = std::min(chunk_, n - i);
-        run(tokens + i, c, Logits::None, nll != nullptr);
-        if (nll) head_nll(tokens, n, i, c, nll->data());
     }
 }
 

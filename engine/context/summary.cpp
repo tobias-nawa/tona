@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <unordered_set>
 
+#include "context/ledger_guard.h"
+
 namespace tona::context {
 
 namespace {
@@ -90,6 +92,36 @@ std::vector<Message> summary_request(const std::vector<Message>& section, const 
     if (!previous.empty()) user += "\nPrevious section: " + clip(previous, 220) + "\n";
     user += "\nSection transcript:\n" + body;
     return {{"system", kSystem, "", {}}, {"user", user, "", {}}};
+}
+
+std::string ledger_listing_for(const Ledger& ledger, std::string_view section_text, size_t room_tokens,
+                               const TokenCounter& count) {
+    std::vector<const LedgerItem*> active;
+    for (const auto& it : ledger.items()) {
+        if (it.status == LedgerStatus::Active) active.push_back(&it);
+    }
+    std::string out;
+    size_t used = 0;
+    for (const LedgerItem* it : order_by_fit(std::move(active), section_text, true)) {
+        std::string line = Ledger::listing_line(*it);
+        const size_t cost = count(line);
+        if (used + cost > room_tokens) continue;
+        used += cost;
+        out += std::move(line);
+    }
+    return out;
+}
+
+std::vector<Message> summary_request_in(const std::vector<Message>& section, const Ledger& ledger,
+                                        size_t transcript_chars, const std::string& previous, size_t n_ctx,
+                                        const TokenCounter& count) {
+    std::vector<Message> bare = summary_request(section, "", transcript_chars, previous);
+    size_t fixed = kSummaryAnswerTokens;
+    for (const auto& m : bare) fixed += message_tokens(m, count);
+    const size_t room = n_ctx > fixed ? n_ctx - fixed : 0;
+    std::string section_text;
+    for (const auto& m : section) section_text += transcript(m, 1500);
+    return summary_request(section, ledger_listing_for(ledger, section_text, room, count), transcript_chars, previous);
 }
 
 std::vector<std::pair<size_t, size_t>> section_chunks(const std::vector<Message>& section, size_t chunk_tokens,

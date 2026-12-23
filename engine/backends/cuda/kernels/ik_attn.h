@@ -28,7 +28,8 @@ struct IkClipArgs {
     float qk_clip, rel_clip, rms_eps;
     // The F16 cache of K and V written by the same block (null: not)
     uint16_t *kc = nullptr, *vc = nullptr;
-    uint8_t* kv8 = nullptr;  // the int8 cache of a global visit instead of kc and vc (kv_int8.h), no ring
+    uint8_t* kv8 = nullptr;  // the quantized cache of a global visit instead of kc and vc (kv_int8.h), no ring
+    tona::kv8::RowFormat kv8_fmt = tona::kv8::kInt8;
     const int64_t* pos = nullptr;
     int ring = 0;       // slots of the ring (0: linear)
     bool fast = false;  // float sums of squares (wide passes); the narrow passes sum in double
@@ -67,6 +68,7 @@ __device__ inline IkRow ik_row(const IkClipArgs& a, int row, int t) {
 }
 
 // One block per row (a Q head, a KV head or an R head of one token); 128 threads, element i on thread i
+template <class Fm>
 static __global__ void k_ik_clip_qkvr(IkClipArgs a) {
     __shared__ double red[4];
     const int t = blockIdx.y, i = threadIdx.x;
@@ -86,8 +88,9 @@ static __global__ void k_ik_clip_qkvr(IkClipArgs a) {
         reinterpret_cast<__half*>(a.kc)[at] = __float2half(res);
     }
     const int kvh = blockIdx.x - a.n_head;
-    uint8_t* const row8 = a.kv8 ? a.kv8 + (*a.pos + t) * tona::kv8::row_bytes(a.n_head_kv, a.head_dim) : nullptr;
-    if (row8) ik_kv8_store(res, {row8, a.n_head_kv, a.head_dim, kvh, false}, i);
+    uint8_t* const row8 =
+        a.kv8 ? a.kv8 + (*a.pos + t) * tona::kv8::row_bytes(a.n_head_kv, a.head_dim, ik_fmt<Fm>()) : nullptr;
+    if (row8) ik_kv8_store<Fm>(res, {row8, a.n_head_kv, a.head_dim, kvh, false}, i);
     float* v = a.v + ((int64_t)t * a.n_head_kv + (blockIdx.x - a.n_head)) * a.head_dim;
     const float vv = v[i];
     const double vs =
@@ -95,11 +98,15 @@ static __global__ void k_ik_clip_qkvr(IkClipArgs a) {
     const float vres = vv * (1.0f / sqrtf((float)(vs / row.n) + a.rms_eps));
     v[i] = vres;
     if (a.vc) reinterpret_cast<__half*>(a.vc)[at] = __float2half(vres);
-    if (row8) ik_kv8_store(vres, {row8, a.n_head_kv, a.head_dim, kvh, true}, i);
+    if (row8) ik_kv8_store<Fm>(vres, {row8, a.n_head_kv, a.head_dim, kvh, true}, i);
 }
 
 inline void launch_ik_clip_qkvr(const IkClipArgs& a, cudaStream_t s) {
-    k_ik_clip_qkvr<<<dim3(2 * a.n_head + a.n_head_kv, a.n_tok), 128, 0, s>>>(a);
+    const dim3 grid(2 * a.n_head + a.n_head_kv, a.n_tok);
+    if (ik_inkling_kv_kind(a.kv8 != nullptr, a.kv8_fmt) == IkKvKind::i4)
+        k_ik_clip_qkvr<IkFmtI4><<<grid, 128, 0, s>>>(a);
+    else
+        k_ik_clip_qkvr<IkFmtI8><<<grid, 128, 0, s>>>(a);
 }
 
 struct IkAttnArgs {
@@ -118,7 +125,8 @@ struct IkAttnArgs {
     int8_t* xq = nullptr;
     kern::Q8Meta* meta = nullptr;
     int n_split = kIkSplits;       // key splits per head; the passes of up to 8 tokens keep kIkSplits (bit-identity)
-    const uint8_t* kv8 = nullptr;  // the int8 cache of a global visit instead of kc and vc (kv_int8.h), no ring
+    const uint8_t* kv8 = nullptr;  // the quantized cache of a global visit instead of kc and vc (kv_int8.h), no ring
+    tona::kv8::RowFormat kv8_fmt = tona::kv8::kInt8;
 };
 
 __device__ inline float ik_bias(const IkAttnArgs& a, const float* r, int64_t dist) {
@@ -151,12 +159,14 @@ struct IkKV {
     float k_scale = 0.0f, v_scale = 0.0f;  // int8 cache only
 };
 
+template <class Fm>
 __device__ inline IkKV ik_load_key(const IkAttnArgs& a, const IkQuery& qy, int64_t pos) {
     const int lane = threadIdx.x & 31;
     if (a.kv8) {
-        const uint8_t* row = a.kv8 + pos * tona::kv8::row_bytes(a.n_head_kv, a.head_dim);
-        const IkKv8x4 k = ik_kv8_load4(row, a.n_head_kv, a.head_dim, qy.kvh, false, lane * 4);
-        const IkKv8x4 v = ik_kv8_load4(row, a.n_head_kv, a.head_dim, qy.kvh, true, lane * 4);
+        const tona::kv8::RowShape shape{a.n_head_kv, a.head_dim};
+        const uint8_t* row = a.kv8 + pos * tona::kv8::row_bytes(a.n_head_kv, a.head_dim, ik_fmt<Fm>());
+        const IkKv8x4 k = ik_kv8_load4<Fm>(row, shape, qy.kvh, false, lane * 4);
+        const IkKv8x4 v = ik_kv8_load4<Fm>(row, shape, qy.kvh, true, lane * 4);
         return {make_uint2(k.q, 0u), make_uint2(v.q, 0u), k.scale, v.scale};
     }
     const int64_t base = ik_slot(a, pos) * a.n_head_kv * a.head_dim + (int64_t)qy.kvh * a.head_dim + lane * 4;
@@ -195,12 +205,13 @@ __device__ inline void ik_warp_key(const IkAttnArgs& a, const IkQuery& qy, int64
 // waits for its own K, the loads of the next ones are already on their way); the keys are processed in the same order
 constexpr int kIkAhead = 4;
 
+template <class Fm>
 __device__ inline void ik_warp_keys(const IkAttnArgs& a, const IkQuery& qy, int64_t first, int64_t hi, IkWarpAcc& w) {
     for (int64_t pos = first; pos < hi; pos += 4 * kIkAhead) {
         IkKV kv[kIkAhead];
 #pragma unroll
         for (int i = 0; i < kIkAhead; ++i)
-            if (pos + 4 * i < hi) kv[i] = ik_load_key(a, qy, pos + 4 * i);
+            if (pos + 4 * i < hi) kv[i] = ik_load_key<Fm>(a, qy, pos + 4 * i);
 #pragma unroll
         for (int i = 0; i < kIkAhead; ++i)
             if (pos + 4 * i < hi) ik_warp_key(a, qy, pos + 4 * i, kv[i], w);
@@ -229,6 +240,7 @@ __device__ inline void ik_merge_warps(const float* sm, const float* ss, float (*
 }
 
 // grid (kIkSplits, n_head, n_tok), 128 threads: 4 warps take the keys of the split in turn, then merge in warp order
+template <class Fm>
 static __global__ void k_ik_attn_part(IkAttnArgs a) {
     __shared__ float sm[4], ss[4], so[4][128];
     __shared__ float rsh[32];
@@ -250,7 +262,7 @@ static __global__ void k_ik_attn_part(IkAttnArgs a) {
                      h / (a.n_head / a.n_head_kv),
                      tabled ? bsm : nullptr};
     IkWarpAcc w;
-    ik_warp_keys(a, qy, lo + warp, hi, w);
+    ik_warp_keys<Fm>(a, qy, lo + warp, hi, w);
     if (lane == 0) sm[warp] = w.m, ss[warp] = w.s;
     for (int j = 0; j < 4; ++j) so[warp][lane * 4 + j] = w.o[j];
     __syncthreads();
@@ -283,7 +295,11 @@ static __global__ void k_ik_attn_merge(IkAttnArgs a) {
 }
 
 inline void launch_ik_attention(const IkAttnArgs& a, cudaStream_t s) {
-    k_ik_attn_part<<<dim3(a.n_split, a.n_head, a.n_tok), 128, 0, s>>>(a);
+    const dim3 grid(a.n_split, a.n_head, a.n_tok);
+    if (ik_inkling_kv_kind(a.kv8 != nullptr, a.kv8_fmt) == IkKvKind::i4)
+        k_ik_attn_part<IkFmtI4><<<grid, 128, 0, s>>>(a);
+    else
+        k_ik_attn_part<IkFmtI8><<<grid, 128, 0, s>>>(a);
     k_ik_attn_merge<<<dim3(a.n_head, a.n_tok), 128, 0, s>>>(a);
 }
 

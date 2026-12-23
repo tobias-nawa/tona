@@ -366,11 +366,13 @@ bool Generator::park_stream(Stream& s, ParkedSnap& out) {
     const int slot = s.slot;
     backend_.use_slot(slot);
     catch_up_drafter();
+    slot_rewinds(slot, true);
     backend_.save_state();
     const double need = static_cast<double>(backend_.stash_bytes());
     const double free = backend::free_ram_bytes();
     const bool ram_ok = need == 0 || backend::stash_fits(need, ram_gb_, free, stash_held_bytes(true));
-    const bool disk_ok = !disk_dir_.empty() && (need == 0 || need + backend::stash_reserve_gb() * 1e9 <= free);
+    // The file needs the copy only for the write: the transient floor, not the reserve of a lasting stash
+    const bool disk_ok = !disk_dir_.empty() && (need == 0 || backend::transient_fits(need, free));
     if (!ram_ok && !disk_ok) return false;
     if (ram_ok && need > 0) make_room(need);
     backend::HostSnap snap;
@@ -395,6 +397,7 @@ bool Generator::park_stream(Stream& s, ParkedSnap& out) {
         out.snap = std::move(snap);
     }
     snap_logits_[slot].clear();
+    slot_rewinds(slot);
     if (!backend_.deactivate_slot(slot)) backend_.reset();
     s.slot = -1;
     return true;
@@ -419,6 +422,7 @@ bool Generator::park_idle_if_requested(const std::vector<int>& busy) {
         });
         if (!kept && n >= checkpoint_thresholds().stash_min) return false;  // would be lost, not parked
     }
+    slot_rewinds(victim);
     if (!backend_.deactivate_slot(victim)) return false;
     pending_[static_cast<size_t>(victim)] = 0;
     snap_logits_[victim].clear();
@@ -449,6 +453,7 @@ bool Generator::resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>&
     }
     backend_.use_slot(slot);
     if (backend_.has_state() && backend_.pos() > 0) stash_current(), trim_stash();
+    slot_rewinds(slot);
     backend_.unstash(*src);
     pending() = 0;
     snap_logits_[slot].clear();

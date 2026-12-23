@@ -17,6 +17,7 @@
 
 #include "cpu/ops/gemm_blocked.h"
 #include "cpu/ops/gemm_f16.h"
+#include "cpu/ops/gemm_f16_kernels.h"
 #include "gguf/quant.h"
 
 namespace {
@@ -25,6 +26,9 @@ using namespace tona;
 using namespace tona::cpu::ops;
 
 int g_failures = 0;
+// False while the scalar tiles are forced: they sum in one sequence, so they equal the 8-lane kernels only within the
+// bound
+bool g_same_as_lanes = true;
 
 void check(bool cond, const char* msg, int64_t m, int64_t k, int64_t n) {
     if (!cond) {
@@ -126,7 +130,7 @@ void run_case(int64_t m, int64_t k, int64_t n, bool bias, bool accumulate, bool 
               : "f32 blocked is within the float bound of the exact result",
           m, k, n);
     check(same_bits(one, many), "thread count does not change the bits", m, k, n);
-    if (k % 8 == 0) {
+    if (k % 8 == 0 && g_same_as_lanes) {
         check(same_bits(ref, one),
               f16 ? "f16 blocked equals the 4-column kernels" : "f32 blocked equals the 4-column kernels", m, k, n);
     }
@@ -137,11 +141,17 @@ void run_case(int64_t m, int64_t k, int64_t n, bool bias, bool accumulate, bool 
 int main() {
     const int64_t shapes[][3] = {{12, 64, 8},     {13, 80, 11},   {37, 1280, 70}, {64, 80, 129},  {50, 588, 33},
                                  {100, 5476, 80}, {19, 5120, 40}, {7, 64, 16},    {200, 896, 150}};
-    for (const auto& s : shapes) {
-        for (int mode = 0; mode < 3; ++mode) {
-            for (int f16 = 0; f16 < 2; ++f16) run_case(s[0], s[1], s[2], mode >= 1, mode == 2, f16 != 0);
+    // Once with the CPU's own choice of tiles, once with the scalar fallback forced (the path of a CPU without AVX2)
+    for (int forced = 0; forced < 2; ++forced) {
+        tona::cpu::ops::detail::gemm_force_scalar(forced != 0);
+        g_same_as_lanes = forced == 0;
+        for (const auto& s : shapes) {
+            for (int mode = 0; mode < 3; ++mode) {
+                for (int f16 = 0; f16 < 2; ++f16) run_case(s[0], s[1], s[2], mode >= 1, mode == 2, f16 != 0);
+            }
         }
     }
+    tona::cpu::ops::detail::gemm_force_scalar(false);
     if (g_failures == 0) std::printf("gemm_dot: ok\n");
     return g_failures == 0 ? 0 : 1;
 }

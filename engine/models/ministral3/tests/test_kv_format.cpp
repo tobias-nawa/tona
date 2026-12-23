@@ -25,6 +25,8 @@ void test_row_sizes() {
     EXPECT(kv_bytes_per_position(h, KvFormat::F16) == 163840);
     EXPECT(kv_bytes_per_position(h, KvFormat::Int8) == 92160);
     EXPECT(layer_row_bytes(h, KvFormat::Int8) == 2304);
+    EXPECT(kv_bytes_per_position(h, KvFormat::K8V4) == 71680);  // K 8 bit, V 4 bit: 80,000 positions become 103,000
+    EXPECT(layer_row_bytes(h, KvFormat::K8V4) == 1792);
 }
 
 void test_head_size_without_groups_keeps_f16() {
@@ -46,6 +48,15 @@ void test_fingerprint() {
     other.n_head_kv = 4;
     hash_kv_format(d, other, KvFormat::Int8);
     EXPECT(b.digest() != d.digest());
+    // Every format has its own fingerprint: a cache on disk of another format is refused and the prompt computed again
+    const KvFormat all[] = {KvFormat::F16, KvFormat::Int8, KvFormat::K8V4};
+    for (const KvFormat x : all)
+        for (const KvFormat y : all) {
+            tona::Hasher hx, hy;
+            hash_kv_format(hx, h, x);
+            hash_kv_format(hy, h, y);
+            EXPECT((hx.digest() == hy.digest()) == (x == y));
+        }
 }
 
 }  // namespace

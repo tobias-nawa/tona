@@ -21,9 +21,13 @@ struct GuardResult {
     size_t added = 0;    // missing items that fit the budget
 };
 
-// Token budget for the guard block: continuous share of the effective context, clamped (a window of 4K gets 200
-// tokens, 128K and more get 3K).
-size_t guard_budget_tokens(size_t effective_ctx);
+// One budget for all ledger text of a prompt, the head ledger and the guard block together: a share of the effective
+// window (3/20 = the 0.20 summary share times 0.55 for the head ledger, plus 1/25 for what the head leaves out).
+// There is no floor and no ceiling: the ledger itself is as large as its active items need, and this is its bound.
+size_t ledger_budget_tokens(size_t effective_ctx);
+
+// Budget of the guard block: what the head ledger (`head_ledger_tokens`, 0 without one) leaves of the ledger budget.
+size_t guard_budget_tokens(size_t effective_ctx, size_t head_ledger_tokens = 0);
 
 // Lowercased copy with whitespace runs collapsed, for verbatim matching across line breaks and indentation
 std::string normalize_for_match(std::string_view text);
@@ -40,10 +44,28 @@ bool item_in_prompt(const LedgerItem& item, const std::string& norm_prompt);
 // open tail), so a rule from the current turn is guarded too.
 Ledger guard_ledger(const Snapshot& snap, const std::vector<Message>& msgs);
 
-// Finds the missing items and renders them. Pinned items first, then rules, decisions, open tasks, goals and facts;
-// an item that does not fit the budget is skipped, a smaller one after it may still fit.
+// One line of the guard block or of a note for an item, as the prompt shows it
+std::string ledger_guard_line(const LedgerItem& item);
+
+// The ids of the ledger items that a rendered ledger, guard block or note shows, in order
+std::vector<std::string> shown_ids(std::string_view text);
+
+// The items ordered for a request: pinned items first, then the items whose words fit `request` best (the language-free
+// word matching of recall: words of any script, identifier parts, words that start alike), then the rest in the order
+// given. With `rules_first` the rules of the session come right after the pinned ones.
+std::vector<const LedgerItem*> order_by_fit(std::vector<const LedgerItem*> items, std::string_view request,
+                                            bool rules_first = false);
+
+// The items whose words fit `request` (cover of the recall word matching of at least `min_cover`, at least
+// `min_terms` words), best fit first. Nothing fits an empty request.
+std::vector<const LedgerItem*> fitting_items(const std::vector<const LedgerItem*>& items, std::string_view request,
+                                             double min_cover, size_t min_terms);
+
+// Finds the missing items and renders them. Pinned items first, then the items that fit `request` (the newest user
+// message; empty: none does), then rules, decisions, open tasks, goals and facts; an item that does not fit the budget
+// is skipped, a smaller one after it may still fit.
 GuardResult guard_missing(const Ledger& ledger, const std::string& norm_prompt, size_t budget_tokens,
-                          const TokenCounter& count);
+                          const TokenCounter& count, std::string_view request = {});
 
 // Places the block at the END OF THE HEAD: appended to message `head_last`, the last message of the summary that the
 // agent wrote (client compaction) or of Lookback's own compacted head. That is as late in the prompt as a position can

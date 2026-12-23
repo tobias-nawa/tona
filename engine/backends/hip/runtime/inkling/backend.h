@@ -39,6 +39,10 @@ public:
     const std::vector<int32_t>& snap_tokens_of(int) const override { return snap_tokens_; }
     void stash(backend::HostSnap& s) const override;
     size_t stash_bytes() const override;
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override;
+    void stash_head(backend::HostSnap& s) const override;
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override;
     void unstash(const backend::HostSnap& s) override;
     bool snap_fits(const backend::HostSnap& s) const override;
     size_t state_bytes() const override;

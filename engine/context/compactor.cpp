@@ -6,8 +6,10 @@
 #include <cstdio>
 #include <numeric>
 
+#include "base/answer_room.h"
 #include "context/compact_guard.h"
 #include "context/compact_head.h"
+#include "context/compact_notes.h"
 #include "context/last_resort.h"
 #include "context/tool_mask.h"
 
@@ -230,7 +232,7 @@ size_t effective_ctx(const CompactParams& p) {
 size_t reserved_output_budget(bool thinking, int think_budget, std::string_view effort, int max_tokens, size_t n_ctx) {
     if (n_ctx == 0) return 0;
     const size_t max_reserve = n_ctx / 2;
-    const size_t base_headroom = n_ctx / 4;
+    const size_t base_headroom = tona::answer_room(n_ctx);
     const size_t requested_max = max_tokens > 0 && max_tokens != kMaxTokensUnset ? static_cast<size_t>(max_tokens) : 0;
     const size_t excess_answer = requested_max > base_headroom ? requested_max - base_headroom : 0;
     if (!thinking) return std::min(excess_answer, max_reserve);
@@ -390,6 +392,7 @@ Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t
     // The adopted recall counts as part of a batch: when none took place the request keeps the old recalled block.
     if (adopted && !r.mask_batch && !r.fresh && !snap.history_replaced) r = std::move(before_recall);
     apply_guard(r, snap, msgs, p, count, w.guard);
+    apply_notes(r, snap, msgs, p, count);
     if (r.prompt_tokens > w.eff) last_resort(w);
     prune_masks(r.shape, snap.hashes);
     // A request that fits as the client sent it is never made too large by a recalled block.

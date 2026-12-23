@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <random>
+#include <stdexcept>
 #include <vector>
 
 #include "backends/cuda/device.h"
@@ -27,6 +28,7 @@ using namespace tona::cuda;
 namespace m3 = tona::cuda::ministral3;
 constexpr int kNh = 32, kNkv = 8, kHd = 128;
 int fails = 0;
+tona::kv8::RowFormat g_fmt = tona::kv8::kInt8;  // the row format under test (main loops over all)
 
 std::vector<float> random_vec(size_t n, float scale) {
     static std::mt19937 rng(13);
@@ -62,7 +64,7 @@ Written write_rows(int n) {
     w.k = random_vec((size_t)n * kNkv * kHd, 2.0f), w.v = random_vec((size_t)n * kNkv * kHd, 1.0f);
     auto q = random_vec((size_t)n * kNh * kHd, 1.0f);
     std::vector<double> inv(128, 0.0);
-    const int64_t rb = tona::kv8::row_bytes(kNkv, kHd);
+    const int64_t rb = tona::kv8::row_bytes(kNkv, kHd, g_fmt);
     DevBuf dq = upload(q), dk = upload(w.k), dv = upload(w.v), dinv = upload(inv), d8((size_t)n * rb);
     m3::RopeKvArgs ra{dq.as<float>(),
                       dk.as<float>(),
@@ -80,6 +82,7 @@ Written write_rows(int n) {
                       0,
                       0.0f};
     ra.kv8 = d8.as<uint8_t>();
+    ra.kv8_fmt = g_fmt;
     m3::launch_rope_kv(ra, nullptr);
     m3::launch_kv8_write(ra, nullptr);
     w.rows = download<uint8_t>(d8, (size_t)n * rb);
@@ -88,11 +91,11 @@ Written write_rows(int n) {
 
 void check_rows(int n) {
     const Written w = write_rows(n);
-    const int64_t rb = tona::kv8::row_bytes(kNkv, kHd);
+    const int64_t rb = tona::kv8::row_bytes(kNkv, kHd, g_fmt);
     int bad = 0;
     for (int t = 0; t < n; ++t) {
         std::vector<uint8_t> want(rb);
-        tona::kv8::write_row(&w.k[(size_t)t * kNkv * kHd], &w.v[(size_t)t * kNkv * kHd], kNkv, kHd, want.data());
+        tona::kv8::write_row(&w.k[(size_t)t * kNkv * kHd], &w.v[(size_t)t * kNkv * kHd], kNkv, kHd, want.data(), g_fmt);
         bad += std::memcmp(w.rows.data() + t * rb, want.data(), rb) != 0;
     }
     std::printf("rows, identity rotation, %d tokens: %d differ, %s\n", n, bad, bad ? "FAILED" : "ok");
@@ -101,15 +104,16 @@ void check_rows(int n) {
 
 void check_attention(int64_t ctx) {
     const Written w = write_rows((int)ctx);
-    const int64_t rb = tona::kv8::row_bytes(kNkv, kHd);
+    const int64_t rb = tona::kv8::row_bytes(kNkv, kHd, g_fmt);
     std::vector<__half> k16((size_t)ctx * kNkv * kHd), v16(k16.size());
     for (int64_t p = 0; p < ctx; ++p)
         for (int h = 0; h < kNkv; ++h)
             for (int d = 0; d < kHd; ++d) {
                 const uint8_t* row = w.rows.data() + p * rb;
                 k16[((size_t)p * kNkv + h) * kHd + d] =
-                    __float2half(tona::kv8::read_value(row, kNkv, kHd, h, false, d));
-                v16[((size_t)p * kNkv + h) * kHd + d] = __float2half(tona::kv8::read_value(row, kNkv, kHd, h, true, d));
+                    __float2half(tona::kv8::read_value(row, {kNkv, kHd, g_fmt}, h, false, d));
+                v16[((size_t)p * kNkv + h) * kHd + d] =
+                    __float2half(tona::kv8::read_value(row, {kNkv, kHd, g_fmt}, h, true, d));
             }
     DevBuf d8 = upload(w.rows), dk = upload(k16), dv = upload(v16);
     const auto q = random_vec((size_t)kNh * kHd, 1.0f);
@@ -131,7 +135,7 @@ void check_attention(int64_t ctx) {
                           1,
                           kSplits,
                           ctx - 1};
-        if (int8) a.kv8 = d8.as<uint8_t>();
+        if (int8) a.kv8 = d8.as<uint8_t>(), a.kv8_fmt = g_fmt;
         m3::launch_attn_decode(a, nullptr);
         return download<float>(out, (size_t)kNh * kHd);
     };
@@ -145,7 +149,7 @@ void check_attention(int64_t ctx) {
     fails += !ok;
 
     DevBuf sk(ctx * kNkv * kHd * 2), sv(ctx * kNkv * kHd * 2);
-    m3::launch_kv8_to_f16({d8.as<uint8_t>(), ctx, kNkv, kHd}, sk.as<__half>(), sv.as<__half>(), nullptr);
+    m3::launch_kv8_to_f16({d8.as<uint8_t>(), ctx, kNkv, kHd, g_fmt}, sk.as<__half>(), sv.as<__half>(), nullptr);
     const auto gk = download<__half>(sk, k16.size()), gv = download<__half>(sv, v16.size());
     const int view_bad = std::memcmp(gk.data(), k16.data(), k16.size() * 2) != 0 ||
                          std::memcmp(gv.data(), v16.data(), v16.size() * 2) != 0;
@@ -155,11 +159,33 @@ void check_attention(int64_t ctx) {
 
 }  // namespace
 
-int main() {
+void run_format(const char* name, tona::kv8::RowFormat f) {
+    g_fmt = f;
+    std::printf("format %s\n", name);
     check_rows(1);
     check_rows(5);
+    check_rows(200);
     check_attention(700);
     check_attention(33);
+}
+
+// Ministral has no kernels for this row format, so the launcher must refuse it instead of taking other ones
+void check_refused(tona::kv8::RowFormat f) {
+    g_fmt = f;
+    bool refused = false;
+    try {
+        write_rows(1);
+    } catch (const std::runtime_error&) {
+        refused = true;
+    }
+    std::printf("format without kernels refused: %s\n", refused ? "ok" : "FAILED");
+    fails += !refused;
+}
+
+int main() {
+    run_format("int8", tona::kv8::kInt8);
+    run_format("k8v4", tona::kv8::kK8V4);
+    check_refused(tona::kv8::kInt4);
     if (fails != 0) {
         std::fprintf(stderr, "cuda_ministral3_kv8: %d failure(s)\n", fails);
         return 1;

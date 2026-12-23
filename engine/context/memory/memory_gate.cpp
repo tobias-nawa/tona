@@ -84,7 +84,8 @@ std::string without_tag_question(std::string s) {
 }
 
 bool question(std::string_view s, std::string_view low) {
-    if (s.contains('?') || s.contains("\xc2\xbf")) return true;
+    // The question marks of the scripts we know: Latin, Spanish inverted, full-width (ja, zh), Arabic
+    if (s.contains('?') || s.contains("\xc2\xbf") || s.contains("\xef\xbc\x9f") || s.contains("\xd8\x9f")) return true;
     if (low.starts_with("do not ") || low.starts_with("don't ")) return false;
     return any_starts(&PhraseTable::question, low);
 }
@@ -115,15 +116,20 @@ bool task_request(std::string_view low) {
     return any_starts(&PhraseTable::task, low);
 }
 
+// Words split by blanks, plus one for every two characters of the scripts that write no blanks between words (kana,
+// Han, Hangul: three-byte characters from U+3000 to U+D7FF). Without it, no Chinese or Japanese sentence is long
+// enough.
 size_t word_count(std::string_view s) {
-    size_t n = 0;
+    size_t n = 0, wide = 0;
     bool in = false;
     for (const char c : s) {
-        const bool w = std::isspace(static_cast<unsigned char>(c)) == 0;
+        const auto b = static_cast<unsigned char>(c);
+        const bool w = std::isspace(b) == 0;
         n += (w && !in);
         in = w;
+        wide += (b >= 0xE3 && b <= 0xED);
     }
-    return n;
+    return n + wide / 2;
 }
 
 struct Remembered {
@@ -284,6 +290,20 @@ std::vector<std::string> judge_sentences(std::string_view content) {
         out.push_back(s);
         if (out.size() >= kJudgeMaxPerMessage) break;
     }
+    return out;
+}
+
+JudgeMessage judge_message(std::string_view content) {
+    JudgeMessage out;
+    const std::vector<std::string> own = own_sentences(content);
+    std::string joined;
+    for (const std::string& raw : own) {
+        const std::string s = without_tag_question(raw);
+        if (question(s, fold(s))) out.asks = true;
+        if (!joined.empty()) joined += ' ';
+        joined += raw;
+    }
+    if (own.size() > 1 && joined.size() <= kJudgeContextBytes) out.context = std::move(joined);
     return out;
 }
 

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <regex>
 #include <set>
 #include <string>
@@ -51,7 +52,7 @@ void test_module() {
     EXPECT(m && m->name() == "metal");
     if (!m) return;
     const in::Settings s = m->recommend(h);
-    EXPECT(!s.model.empty() && s.seqs == 1 && s.ctx == 32768);
+    EXPECT(!s.model.empty() && s.seqs == 1 && s.ctx == m->auto_context(s) && s.ctx >= 32768);
     const in::CatalogEntry* chosen = in::find_entry(s.model);
     EXPECT(chosen && in::pinned(*chosen));
     if (s.drafter != "none") {
@@ -88,7 +89,8 @@ void test_limits() {
     EXPECT(l.max_agents == in::kMaxAgents && l.auto_context && l.contexts.empty());
     in::Settings s = m->recommend(h);
     in::resolve_context(m, s);
-    EXPECT(s.seqs == 1 && s.ctx == 32768 && !s.ctx_auto);  // the start stays the measured one until "auto" is chosen
+    // The start takes the planner's context ("auto"), at least the measured 32K: the cache grows on demand
+    EXPECT(s.seqs == 1 && s.ctx_auto && s.ctx == m->auto_context(s) && s.ctx >= 32768);
     // only a count above the measured one draws the note
     const auto unmeasured = [&](int seqs) {
         in::Settings x = s;
@@ -99,7 +101,31 @@ void test_limits() {
     };
     EXPECT(!unmeasured(s.seqs) && unmeasured(s.seqs + 1));
     const std::string conf = in::render(s, "/nonexistent");
-    EXPECT(conf.contains("TONA_CTX='32768'") && conf.contains("TONA_CTX_AUTO='0'") && conf.contains("TONA_SEQS='1'"));
+    EXPECT(conf.contains(std::format("TONA_CTX='{}'", s.ctx)) && conf.contains("TONA_CTX_AUTO='1'") &&
+           conf.contains("TONA_SEQS='1'"));
+}
+
+// The Inkling row on Metal is 4 bit by default (models/inkling/kv_platform.h, 10,240 bytes per position over 8 global
+// visits; int8 18,432). The setup still writes 32K on a Mac (TONA_CTX_AUTO=0), so the default changes only the room:
+// what the engine would give for the full native request, pinned per Mac class with the drafter of the recommended
+// setup (DSpark): 4 bit lifts a 16 GB Mac from 115,994 to 208,790 positions; from 24 GB on both reach the native
+// 262,144. TONA_INKLING_KV=int8 stays possible: the same call with its row gives the int8 context. Calculated by the
+// planner; the measured run is in research/measurements/2026-12-23-mac-inkling-kv-int4.md.
+void test_inkling_4bit_context() {
+    struct Want {
+        double gib;
+        int64_t int4, int8;
+    };
+    const Want want[] = {{16, 208790, 115994}, {24, 262144, 262144}, {32, 262144, 262144}, {64, 262144, 262144}};
+    for (const Want& w : want) {
+        const in::Hardware h = mac(w.gib);
+        in::Settings s = in::metal_apple_module().recommend(h);
+        s.model = "inkling-2-mini-iq3_s", s.seqs = 1;
+        s.drafter = in::default_drafter(s.model, s);
+        const int64_t four = in::kv_engine_ctx("metal", s, 262144),
+                      eight = in::kv_engine_ctx("metal", s, 262144, 18432);
+        EXPECT(four == w.int4 && eight == w.int8 && four >= eight);
+    }
 }
 
 // "auto" over the Mac classes (16, 24, 32, 64 GB) and every model with a Mac anchor: a step of the usual sizes, never
@@ -213,7 +239,8 @@ void test_ornith_bolt_estimates() {
     const in::Module* m = in::find_module(h);
     EXPECT(m != nullptr);
     if (!m) return;
-    const in::Settings s = m->recommend(h);
+    in::Settings s = m->recommend(h);
+    s.ctx = 32768;  // the context of the anchors; the planner's start is longer
     const in::Estimate orn = m->estimate(h, s, "ornith-1.5-35b-a3b");
     const in::Estimate bolt = m->estimate(h, s, "nemotron-bolt-74b-a9b-24gb");
     const in::Estimate qwen4 = m->estimate(h, s, "qwen4-35b-a3b");
@@ -328,6 +355,7 @@ int main(int argc, char** argv) {
             test_ornith_bolt_estimates();
             test_limits();
             test_auto_context();
+            test_inkling_4bit_context();
             test_split_names();
             test_mac_entries();
             test_unpublished_is_refused(dir.path());

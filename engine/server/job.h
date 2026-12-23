@@ -96,4 +96,9 @@ std::string log_label(std::string_view text);
 std::string refused_row(const Job& j, size_t prompt_tokens, int64_t max_ctx);
 void log_refused(const Job& j, size_t prompt_tokens, int64_t max_ctx);
 
+// The row of a request that the client left while its prompt was computed: how far the prompt got, no content of it.
+// log_stopped writes it to stderr with the time.
+std::string stopped_row(const Job& j, size_t done);
+void log_stopped(const Job& j, size_t done);
+
 }  // namespace tona::server

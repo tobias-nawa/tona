@@ -18,7 +18,10 @@ namespace tona::server {
 // foreground request took over from idle work) closes as "cancelled" without a log line: nothing failed.
 bool Engine::prefill_failed(Job& j, const std::exception& e, bool had_slot) {
     const bool stopped = dynamic_cast<const backend::PrefillAborted*>(&e) != nullptr;
-    if (!stopped) fprintf(stderr, "%s Request failed: %s\n", hms().c_str(), e.what());
+    if (stopped)
+        log_stopped(j, had_slot ? (size_t)std::max<int64_t>(0, gen_.backend().pos()) : 0);
+    else
+        fprintf(stderr, "%s Request failed: %s\n", hms().c_str(), e.what());
     if (had_slot) gen_.recover();
     if (!stopped && j.attempt == 0 && !j.cancel) return true;
     j.error = stopped ? "cancelled" : e.what(), close(j);
@@ -306,6 +309,19 @@ void Engine::poll_pressure(bool idle) {
         fprintf(stderr, "%s Sustained critical memory pressure while idle: scheduling model unload\n", hms().c_str());
         unload_cb();
     }
+}
+
+// One conversation decodes or a real request waits: a checkpoint file in pieces (disk_only_write) does not start or go
+// on
+bool Engine::others_wait() {
+    std::lock_guard lk(mu_);
+    return !act_.empty() || std::any_of(q_.begin(), q_.end(), [](const auto& q) { return !q->warm; });
+}
+
+// Between two passes: one piece of the checkpoint file in pieces (Generator::pieces_pump), as many as it takes while
+// nothing runs and nobody waits
+void Engine::pump_pieces() {
+    if (gen_.pieces_open()) gen_.pieces_pump(prefills_.empty() && !others_wait());
 }
 
 }  // namespace tona::server

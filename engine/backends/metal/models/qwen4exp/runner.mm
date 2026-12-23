@@ -14,6 +14,8 @@
 
 #include "base/env.h"
 #include "base/nan_guard.h"
+#include "core/memory/budget.h"
+#include "core/memory/kv_dynamic.h"
 #include "core/memory/snap_layout.h"
 
 namespace tona::metal {
@@ -320,6 +322,17 @@ void Runner::stash(backend::HostSnap& out) const {
     out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
 }
 
+void Runner::stash_head(backend::HostSnap& out) const {
+    const Slot& s = cur();
+    if (!s.snap) throw std::runtime_error("Metal backend: stash without a save point");
+    metal::stash_head(s.st, layout_, s.snap_pos, out);
+    out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
+}
+
+const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0) const {
+    return metal::stash_kv_rows(cur().st, layout_, plane, row0);
+}
+
 size_t Runner::stash_bytes() const {
     const Slot& s = cur();
     if (!s.snap) return 0;
@@ -341,6 +354,40 @@ void Runner::unstash(const backend::HostSnap& in) {
     s.mtp.on_unstash_reset();
     s.hlast.clear(), s.hout.clear(), s.ahead.clear();
     load_state();
+}
+
+// The full step; on too little RAM halfway between the present cells and it, down to the positions themselves. The
+// growth must fit into the RAM that can still be taken: the new cells plus one layer's buffers, which exist twice
+// during the copy.
+bool Runner::kv_reserve(int64_t positions) {
+    Slot& s = cur();
+    const int64_t need = std::clamp<int64_t>(positions, 0, max_ctx_), have = s.st.kv_cap;
+    if (need <= have || s.st.kv_k.empty()) return true;
+    const size_t layers = s.st.kv_k.size(), n_qsa = std::max<size_t>(layout_.n_qsa, 1);
+    auto fits = [&](int64_t cap) {
+        const size_t grow = (kv_bytes_at(cap) - kv_bytes_at(have)) * layers / n_qsa;
+        return (double)(grow + kv_bytes_at(cap) / n_qsa) <= backend::free_ram_bytes();
+    };
+    // Never below a quarter of the present rows more: each new row then costs at most 4 copied rows, so the copies
+    // stay linear in the positions instead of one copy of everything per pass
+    const int64_t least = std::min(max_ctx_, std::max(need, have + have / 4));
+    int64_t cap = backend::kv_next_step(have, need, max_ctx_);
+    while (!fits(cap)) {
+        if (cap <= least) {
+            std::fprintf(stderr, "KV of slot %d cannot grow to %lld positions: %.2f GB of RAM free\n", cur_,
+                         (long long)need, backend::free_ram_bytes() / 1e9);
+            return false;
+        }
+        cap = std::max(least, have + (cap - have) / 2);
+    }
+    const int64_t live = backend::live_kv_pos({s.pos, s.snap_pos, s.snap, has_mtp(), s.mtp.pos, s.mtp.nb});
+    try {
+        grow_seq_kv(dev_, s.st, m_.hp(), cap, live);
+    } catch (const std::runtime_error& e) {
+        std::fprintf(stderr, "KV of slot %d cannot grow to %lld positions: %s\n", cur_, (long long)cap, e.what());
+        return false;
+    }
+    return true;
 }
 
 }  // namespace tona::metal

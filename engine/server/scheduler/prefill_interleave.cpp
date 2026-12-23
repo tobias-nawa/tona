@@ -163,22 +163,22 @@ void Generator::finish_prefill_segment(PrefillSession& s) {
         i += static_cast<size_t>(nb);
     }
     if (seg.save_ckpt) {
+        slot_rewinds(backend_.slot(), true);
         backend_.save_state();
         snap_logits().clear();
         const auto ts = Clock::now();
         stash_current(true, seg.ckpt_tail, seg.ckpt_hint);
-        if (!seg.ckpt_tail && !seg.ckpt_hint) {
-            for (const Stashed& e : stash_)
-                if (e.ckpt && e.tokens().size() == seg.to) disk_write(e);
-        }
+        if (!seg.ckpt_tail && !seg.ckpt_hint) ckpt_to_disk(seg.to);
         trim_stash();
         s.info.swap_ms += ms_since(ts);
         s.info.ckpt = seg.to;
         if (seg.ckpt_tail) s.info.tail = true;
     } else if (seg.save_seam) {
+        slot_rewinds(backend_.slot(), true);
         backend_.save_state();
         snap_logits().clear();
     } else if (seg.save_final) {
+        slot_rewinds(backend_.slot(), true);
         backend_.save_state();
         snap_logits() = last_logits_;
     }
@@ -230,17 +230,20 @@ void Generator::abort_prefill(PrefillSession& s, bool recover) {
             try {
                 backend_.use_slot(slot);
             } catch (const std::exception&) {
+                slot_rewinds(-1);
                 backend_.recover();
                 throw;
             }
         } else {
             pending() = 0;
         }
+        slot_rewinds(-1);
         backend_.recover();
         return;
     }
     if (slot >= 0) {
         backend_.use_slot(slot);
+        slot_rewinds(slot);
         backend_.reset();
         pending() = 0;
     }
@@ -252,6 +255,7 @@ bool Generator::stash_prefill_progress(PrefillSession& s) {
     if (seg.prefill_done == 0 || seg.prefill_done >= seg.prefill_total) return false;
     backend_.use_slot(s.slot);
     if (backend_.tokens().size() < checkpoint_thresholds().stash_min) return false;
+    slot_rewinds(s.slot, true);
     backend_.save_state();
     snap_logits().clear();
     if (backend_.stash_bytes() == 0) return false;
@@ -260,6 +264,7 @@ bool Generator::stash_prefill_progress(PrefillSession& s) {
     const bool kept = std::any_of(stash_.begin(), stash_.end(),
                                   [&](const Stashed& e) { return e.tokens() == backend_.snap_tokens(); });
     if (!kept) return false;
+    slot_rewinds(s.slot);
     backend_.reset();
     pending() = 0;
     snap_logits_[s.slot].clear();
@@ -292,6 +297,8 @@ void Engine::prune_cancelled_prefills() {
             continue;
         }
         const int slot = it->session.slot;
+        if (slot >= 0) gen_.backend().use_slot(slot);
+        log_stopped(*it->job, slot >= 0 ? (size_t)std::max<int64_t>(0, gen_.backend().pos()) : 0);
         gen_.abort_prefill(it->session);
         if (slot >= 0) std::erase(prefilling_slots_, slot);
         it->job->error = "cancelled";

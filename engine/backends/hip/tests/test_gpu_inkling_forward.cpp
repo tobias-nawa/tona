@@ -249,8 +249,12 @@ int run_test(const Args& a) {
     for (size_t i = 0; (int)ids.size() < a.tokens; i++) ids.push_back(ids[i]);
     ids.resize(a.tokens);
     const tona::Inkling2LoopModel model(a.model);
-    // The oracle rounds the global K and V the way the GPU cache does (TONA_INKLING_KV=f16: it does not)
-    tona::ref::Inkling2Oracle oracle(model, tona::inkling::kv_format_for(model.hp()) == tona::inkling::KvFormat::Int8);
+    // The oracle rounds the global K and V the way the GPU cache does (TONA_INKLING_KV=f16: it does not; int4 is the
+    // HIP default)
+    const auto fmt = tona::inkling::kv_format_for(model.hp());
+    tona::ref::Inkling2Oracle oracle = fmt == tona::inkling::KvFormat::Int4
+                                           ? tona::ref::Inkling2Oracle(model, tona::kv8::kInt4)
+                                           : tona::ref::Inkling2Oracle(model, fmt == tona::inkling::KvFormat::Int8);
     tona::gpu::inkling::Forward gpu(model, std::max(a.tokens, 64));
     std::printf("tokens %zu, chunk %d, VRAM %.2f GiB\n", ids.size(), a.chunk, gpu.vram_bytes() / 1073741824.0);
     if (a.verify > 0) {
