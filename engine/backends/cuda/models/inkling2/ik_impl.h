@@ -97,7 +97,8 @@ struct IkForward::Impl {
     void recover();
 
     // Weights
-    const DevBuf& raw(const TensorInfo& t);                               // the bytes of a tensor, uploaded once
+    const DevBuf& raw(const TensorInfo& t);  // the bytes of a tensor, uploaded once
+    void exp_host_range(const TensorInfo& t, const uint8_t*& lo, const uint8_t*& hi) const;  // the mapped block
     const uint8_t* const* exp_ptrs(uint32_t layer, const TensorInfo& t);  // null when layer's experts all fit in VRAM
     int vram_experts_for(uint32_t layer) const;
     bool all_experts_resident() const;

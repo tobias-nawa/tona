@@ -314,6 +314,7 @@ void IkForward::Impl::moe(uint32_t layer, const Inkling2Layer& L, float* y, floa
     a.n_work = nw;
     a.nb = 1, a.x_div = nu, a.k = d, a.out_rows = 2 * ff;
     a.exp_ptrs = exp_ptrs(layer, *w.gate_exps);
+    exp_host_range(*w.gate_exps, a.host_lo, a.host_hi);
     a.w = a.exp_ptrs ? nullptr : raw(*w.gate_exps).as<uint8_t>();
     a.y = sc("gu", (size_t)nw * 2 * ff);
     a.row_bytes = type_row_bytes(w.gate_exps->type, d), a.exp_bytes = a.row_bytes * 2 * ff;
@@ -323,6 +324,7 @@ void IkForward::Impl::moe(uint32_t layer, const Inkling2Layer& L, float* y, floa
     kern::MatvecArgs b = a;
     b.x_div = 1, b.k = ff, b.out_rows = d;
     b.exp_ptrs = exp_ptrs(layer, *w.down_exps);
+    exp_host_range(*w.down_exps, b.host_lo, b.host_hi);
     b.w = b.exp_ptrs ? nullptr : raw(*w.down_exps).as<uint8_t>();
     b.y = sc("ey", (size_t)nw * d);
     b.row_bytes = type_row_bytes(w.down_exps->type, ff), b.exp_bytes = b.row_bytes * d;
