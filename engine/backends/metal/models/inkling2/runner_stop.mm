@@ -8,6 +8,7 @@
 
 #include "backends/metal/guards.h"
 #include "backends/metal/models/inkling2/runner.h"
+#include "backends/metal/stop_queue.h"
 #include "base/env.h"
 
 namespace tona::metal::ink {
@@ -61,42 +62,24 @@ uint32_t Runner::visits_per_buffer(bool stoppable) const {
     return test > 0 ? (uint32_t)test : backend::stop_group(visit_s_, kStopBufferS, kVisitsPerBuffer);
 }
 
-// Buffer k + 1 is committed only after k finished and the stop was not asked, so a stop waits for one buffer
+// A stoppable chunk commits buffer k + 1 only after k finished and the stop was not asked (stop_queue.h)
 bool Runner::by_visit(State& st, const PassIn& in, const std::vector<backend::BackupPiece>& backup) {
     const bool stoppable = !backup.empty();
     const std::vector<Buf> rings = ring_buffers(st.live);
-    std::vector<id<MTLCommandBuffer>> cbs;
-    id<MTLCommandBuffer> cb = nil, running = nil;
+    StopQueue q(stoppable, [this] { return aborted(); });
+    id<MTLCommandBuffer> cb = nil;
     id<MTLComputeCommandEncoder> enc = nil;
     ComputeEncoderGuard enc_guard{enc, &pass_.concurrent, false};
-    uint32_t in_running = 0, in_cb = 0;
+    uint32_t in_cb = 0;
     auto open = [&] {
         cb = [dev_.queue() commandBuffer];
         enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
         pass_.concurrent = true;
     };
-    auto settle = [&]() -> bool {  // waits for the running buffer; false: the stop came
-        if (!running) return true;
-        wait_ok(running);
-        if (in_running > 0) visit_s_ = (running.GPUEndTime - running.GPUStartTime) / in_running;
-        running = nil;
-        return !aborted();
-    };
-    auto close = [&]() -> bool {
-        enc_guard.end();
-        if (stoppable && !settle()) return false;
-        [cb commit];
-        if (stoppable)
-            running = cb;
-        else
-            cbs.push_back(cb);
-        in_running = in_cb, in_cb = 0, cb = nil;
-        return true;
-    };
     if (stoppable) {
-        cb = [dev_.queue() commandBuffer];
-        blit_pieces(cb, rings, st.global_kv, backup, false);
-        [cb commit], running = cb, in_running = 0, cb = nil;  // the copy: no visit time
+        id<MTLCommandBuffer> copy = [dev_.queue() commandBuffer];
+        blit_pieces(copy, rings, st.global_kv, backup, false);
+        q.submit(copy, 0);  // the copy: no visit time
     }
     open();
     pass_.begin(enc, in);
@@ -105,21 +88,21 @@ bool Runner::by_visit(State& st, const PassIn& in, const std::vector<backend::Ba
         pass_.visit(enc, st, in, vi), in_cb++;
         if (in_cb < group && vi + 1 < nv) continue;
         if (vi + 1 == nv) pass_.finish(enc, in);
-        if (!close()) {
-            @autoreleasepool {
-                id<MTLCommandBuffer> back = [dev_.queue() commandBuffer];
-                blit_pieces(back, rings, st.global_kv, backup, true);
-                [back commit];
-                wait_ok(back);
-            }
-            return false;
-        }
-        group = visits_per_buffer(stoppable);
+        enc_guard.end();
+        if (!q.submit(cb, in_cb)) break;
+        visit_s_ = q.unit_s() > 0 ? q.unit_s() : visit_s_;
+        in_cb = 0, group = visits_per_buffer(stoppable);
         if (vi + 1 < nv) open();
     }
-    if (stoppable) settle();  // a stop after the last buffer comes too late: the chunk is whole
-    for (id<MTLCommandBuffer> c : cbs) wait_ok(c);
-    return true;
+    q.drain();
+    if (!q.stopped()) return true;
+    @autoreleasepool {
+        id<MTLCommandBuffer> back = [dev_.queue() commandBuffer];
+        blit_pieces(back, rings, st.global_kv, backup, true);
+        [back commit];
+        wait_ok(back);
+    }
+    return false;
 }
 
 }  // namespace tona::metal::ink

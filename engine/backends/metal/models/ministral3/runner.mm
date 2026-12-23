@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/metal/stop_queue.h"
 #include "core/host_logits.h"
 #include "core/memory/snap_layout.h"
 #include "models/kv_int8.h"
@@ -129,13 +130,16 @@ void Runner::commit(int m) {
     s.pass.clear();
 }
 
-void Runner::by_layer(State& st, const PassIn& in) {
-    struct TimedCb {
-        id<MTLCommandBuffer> cb;
+// One buffer per layer (and per attention slice). Buffer k + 1 is committed only after k finished and the stop was not
+// asked (stop_queue.h): the cache is plain KV, so a stop leaves the rows of the chunk behind pos, where nothing reads
+// them, and the slot at the chunk's start. False: the stop came.
+bool Runner::by_layer(State& st, const PassIn& in) {
+    struct Timed {
         uint64_t pos = 0;
         uint32_t tok = 0;
     };
-    std::vector<TimedCb> cbs;
+    StopQueue q(true, [this] { return aborted(); });
+    std::vector<Timed> timed;
     id<MTLCommandBuffer> cb = nil;
     id<MTLComputeCommandEncoder> enc = nil;
     uint64_t cur_pos = 0;
@@ -145,8 +149,7 @@ void Runner::by_layer(State& st, const PassIn& in) {
         PassSplitGuard guard{pass_.split,
                              [&](const char* name) {
                                  enc_guard.end();
-                                 [cb commit];
-                                 cbs.push_back({cb, cur_pos, cur_tok});
+                                 if (q.submit(cb, 1)) timed.push_back({cur_pos, cur_tok});
                                  const bool is_att = std::strcmp(name, "attend") == 0;
                                  cur_pos = is_att ? pass_.attend_pos : 0;
                                  cur_tok = is_att ? pass_.attend_tok : 0;
@@ -155,7 +158,7 @@ void Runner::by_layer(State& st, const PassIn& in) {
                              },
                              &pass_.concurrent, true};
         const uint32_t layers = pass_.layers();
-        for (uint32_t part = 0; part < layers + 2; part++) {
+        for (uint32_t part = 0; part < layers + 2 && !q.stopped(); part++) {
             cb = [dev_.queue() commandBuffer];
             enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
             cur_pos = 0, cur_tok = 0;
@@ -166,20 +169,18 @@ void Runner::by_layer(State& st, const PassIn& in) {
             else
                 pass_.finish(enc, in);
             enc_guard.end();
-            [cb commit];
-            cbs.push_back({cb, cur_pos, cur_tok});
+            if (q.submit(cb, 1)) timed.push_back({cur_pos, cur_tok});
         }
     }
-    for (const TimedCb& c : cbs) {
-        [c.cb waitUntilCompleted];
-        if (c.cb.error)
-            throw std::runtime_error(std::string("Metal: prefill failed: ") + c.cb.error.description.UTF8String);
-        if (c.tok > 0) {
-            double sec = c.cb.GPUEndTime - c.cb.GPUStartTime;
-            if (sec <= 0.0) sec = c.cb.kernelEndTime - c.cb.kernelStartTime;
-            pass_.attn_sizer().observe(c.pos, c.tok, sec);
-        }
+    q.drain();
+    for (size_t i = 0; i < timed.size(); i++) {
+        if (timed[i].tok == 0) continue;
+        id<MTLCommandBuffer> c = q.ran()[i];
+        double sec = c.GPUEndTime - c.GPUStartTime;
+        if (sec <= 0.0) sec = c.kernelEndTime - c.kernelStartTime;
+        pass_.attn_sizer().observe(timed[i].pos, timed[i].tok, sec);
     }
+    return !q.stopped();
 }
 
 void Runner::nll_of(const int32_t* next, int t0, int n, float* out) {
@@ -197,7 +198,7 @@ void Runner::nll_of(const int32_t* next, int t0, int n, float* out) {
 
 void Runner::prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<float>* nll, size_t at, int64_t total) {
     @autoreleasepool {
-        by_layer(s.st, PassIn{tok, nb, s.pos, Buf{}, true});
+        if (!by_layer(s.st, PassIn{tok, nb, s.pos, Buf{}, true})) throw backend::PrefillAborted();  // slot unchanged
     }
     s.tokens.insert(s.tokens.end(), tok, tok + nb);
     s.pos += nb;

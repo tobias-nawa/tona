@@ -39,7 +39,8 @@ void test_one_byte_too_many_does_not_fit() {
 void test_every_piece_stays_inside_the_free_rows() {
     const std::vector<BackupPiece> p = backup_plan({20, 36, 4, 40}, 3, 12, 5, 9);
     EXPECT(total(p) == 100);
-    for (const BackupPiece& x : p) EXPECT(x.global_off >= 5 * 12 && x.global_off + x.bytes <= 9 * 12 && x.global < 3);
+    for (const BackupPiece& x : p)
+        EXPECT(x.global_off >= uint64_t{5} * 12 && x.global_off + x.bytes <= uint64_t{9} * 12 && x.global < 3);
 }
 
 void test_group_from_the_measured_time() {

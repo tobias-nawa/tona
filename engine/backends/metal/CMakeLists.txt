@@ -89,7 +89,12 @@ target_link_libraries(test_ministral3_metal PRIVATE tona_cpu tona_backend tona_b
 set_target_properties(test_ministral3_metal PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 add_test(NAME ministral3_metal COMMAND test_ministral3_metal)
 add_test(NAME ministral3_metal_f16 COMMAND test_ministral3_metal f16)
-set_tests_properties(ministral3_metal ministral3_metal_f16 PROPERTIES LABELS gpu)
+add_executable(test_ministral3_stop ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ministral3_stop.cpp)
+target_include_directories(test_ministral3_stop PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_ministral3_stop PRIVATE tona_cpu tona_backend tona_backend_metal)
+set_target_properties(test_ministral3_stop PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME ministral3_stop COMMAND test_ministral3_stop)
+set_tests_properties(ministral3_metal ministral3_metal_f16 ministral3_stop PROPERTIES LABELS gpu)
 
 add_executable(test_metal_fp16_audit ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_metal_fp16_audit.mm)
 target_include_directories(test_metal_fp16_audit PRIVATE ${PROJECT_SOURCE_DIR})
