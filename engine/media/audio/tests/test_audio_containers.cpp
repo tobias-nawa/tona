@@ -172,11 +172,12 @@ void test_dispatch_through_decode_audio(const std::filesystem::path& dir) {
     EXPECT(decode_audio_to_pcm16k(aiff(signal(2205), "AIFF", "", false), "a.aiff").ok());
 }
 
-// The steady middle of the tone: the codec adds delay and padding at both ends.
+// The steady middle of the tone: the codec adds delay and padding at both ends (up to about 1000 samples at 16 kHz
+// before the tone is at full level, measured on Fedora and Debian).
 double rms_mid(const std::vector<float>& x) {
     double sum = 0.0;
-    for (size_t i = 600; i < 1800; i++) sum += static_cast<double>(x[i]) * x[i];
-    return std::sqrt(sum / 1200.0);
+    for (size_t i = 1200; i < 2000; i++) sum += static_cast<double>(x[i]) * x[i];
+    return std::sqrt(sum / 800.0);
 }
 
 double tone_power(const std::vector<float>& x, double hz) {

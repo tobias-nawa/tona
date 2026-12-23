@@ -24,7 +24,7 @@ AudioError aac_unsupported_error() {
     return {
         AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
         "AAC audio is not readable on this system: install the fdk-aac library (fdk-aac-free on Fedora, libfdk-aac2 "
-        "on Debian and Ubuntu), or convert the file to WAV, MP3, FLAC, OGG, or WebM with Opus."};
+        "or libfdk-aac2t64 on Debian and Ubuntu), or convert the file to WAV, MP3, FLAC, OGG, or WebM with Opus."};
 }
 
 namespace {

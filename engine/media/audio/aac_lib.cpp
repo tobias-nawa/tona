@@ -59,7 +59,7 @@ bool load_api(void* h, Api& api, LibInfoFn& info_fn) {
     return bind(h, "aacDecoder_Open", api.open) && bind(h, "aacDecoder_Close", api.close) &&
            bind(h, "aacDecoder_ConfigRaw", api.config_raw) && bind(h, "aacDecoder_Fill", api.fill) &&
            bind(h, "aacDecoder_DecodeFrame", api.decode) && bind(h, "aacDecoder_GetStreamInfo", api.info) &&
-           bind(h, "aacDecoder_GetLibInfo", info_fn);
+           bind(h, "aacDecoder_GetLibInfo", info_fn) && (bind(h, "aacDecoder_SetParam", api.set_param), true);
 }
 
 bool version_fits(LibInfoFn info_fn) {
@@ -76,6 +76,20 @@ bool version_fits(LibInfoFn info_fn) {
 }
 
 #endif
+
+// AACDEC_PARAM of aacdecoder_lib.h (fdk-aac 2.0.x). The defaults differ between builds of the library: the limiter adds
+// up to 15 ms of delay and the DRC reference level normalizes the loudness. Turned off, the same file gives the same
+// samples on every distribution (measured: Debian 13 delayed the start by 240 samples at 16 kHz with the limiter on).
+constexpr int kParamLimiterEnable = 0x0004;
+constexpr int kParamDrcReferenceLevel = 0x0202;  // any value below 0 switches loudness normalization and DRC off
+constexpr int kParamUniDrcSetEffect = 0x0206;    // -1: MPEG-D DRC off
+
+void use_plain_output(const Api& api, void* h) {
+    if (api.set_param == nullptr) return;
+    api.set_param(h, kParamLimiterEnable, 0);
+    api.set_param(h, kParamDrcReferenceLevel, -1);
+    api.set_param(h, kParamUniDrcSetEffect, -1);
+}
 
 struct Decoder {
     const Api& api;
@@ -136,6 +150,7 @@ bool open_library(const std::vector<std::string>&, bool, Api&) { return false; }
 Loop run_decoder(const Api& api, std::string_view asc, const UnitSource& next, const FrameSink& emit) {
     Decoder dec(api);
     if (dec.h == nullptr || asc.empty()) return Loop::Damaged;
+    use_plain_output(api, dec.h);
     std::string conf(asc);
     auto* conf_ptr = reinterpret_cast<unsigned char*>(conf.data());
     const auto conf_len = static_cast<unsigned>(conf.size());

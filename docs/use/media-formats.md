@@ -28,9 +28,12 @@ What Tona reads without extra software, per platform. `-` means not supported on
   layout, and then installs a seccomp filter that allows only memory management, futex, read, write, and exit. The
   server validates every record that comes back and ends the helper at a time limit. If the helper cannot start or
   cannot restrict itself, AAC is refused with one sentence.
-- The library: Fedora installs `fdk-aac-free` with its audio system. On Debian and Ubuntu install `libfdk-aac2` (Debian:
-  `non-free` section; Ubuntu: `universe`). Without it, AAC gets one sentence that names the package and the formats
-  that work.
+- The helper turns the library's limiter, loudness normalization, and DRC off, so the same file gives the same samples
+  with any build of the library.
+- The library: Fedora installs `fdk-aac-free` with its audio system. On Debian and Ubuntu install `libfdk-aac2`
+  (Debian 12, Ubuntu 22.04 and 24.04) or `libfdk-aac2t64` (Debian 13; `apt install libfdk-aac2` also finds it there).
+  Debian: `non-free` section; Ubuntu: `universe`. Without it, AAC gets one sentence that names the package and the
+  formats that work.
 - In `tona-app`, a recording the engine refuses (AAC without the library) is decoded by the browser instead: the page
   reads it with WebCodecs in pieces (Chromium and Firefox) or `decodeAudioData` (the whole decoded file must fit, so
   long files are refused with a sentence), shows progress, can be cancelled with the close button, and uploads a 16 kHz
