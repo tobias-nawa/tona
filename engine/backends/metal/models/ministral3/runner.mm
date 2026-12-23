@@ -254,6 +254,28 @@ void Runner::stash(backend::HostSnap& out) const {
     out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
 }
 
+// Planes as stash() copies them: in int8 one per layer (K, V and scales of a position, 2 * kv_stride bytes), otherwise
+// K and V of each layer
+std::vector<size_t> Runner::stash_plane_bytes() const {
+    if (layout_.int8) return std::vector<size_t>(layout_.n_layer, 2 * layout_.kv_stride);
+    return std::vector<size_t>(2 * (size_t)layout_.n_layer, layout_.kv_stride);
+}
+
+void Runner::stash_head(backend::HostSnap& out) const {
+    const Slot& s = cur();
+    if (!s.snap) throw std::runtime_error("Metal backend: stash without a save point");
+    out.state.clear(), out.kv.clear(), out.pool.clear();
+    out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
+}
+
+// Row `row0` of the plane in place (shared memory); the int8 buffer's first 2 * kv_stride * pos bytes are the rows
+const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0) const {
+    const Slot& s = cur();
+    if (layout_.int8) return static_cast<const uint8_t*>(s.st.kv_k[plane].b.contents) + row0 * 2 * layout_.kv_stride;
+    const Buf& b = plane % 2 == 0 ? s.st.kv_k[plane / 2] : s.st.kv_v[plane / 2];
+    return static_cast<const uint8_t*>(b.b.contents) + row0 * layout_.kv_stride;
+}
+
 size_t Runner::stash_bytes() const {
     const Slot& s = cur();
     if (!s.snap) return 0;

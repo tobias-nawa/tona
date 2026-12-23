@@ -91,6 +91,13 @@ public:
     const std::vector<int32_t>& snap_tokens_of(int s) const override { return run_.at(s).snap_tokens; }
     void stash(backend::HostSnap& s) const override { run_.stash(s); }
     size_t stash_bytes() const override { return run_.stash_bytes(); }
+    // The file is written through a small buffer, rows read where they lie in shared memory (no copy)
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override { return run_.stash_plane_bytes(); }
+    void stash_head(backend::HostSnap& s) const override { run_.stash_head(s); }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t, uint8_t*) const override {
+        return run_.stash_kv_rows(plane, row0);
+    }
     void unstash(const backend::HostSnap& s) override { run_.unstash(s); }
     bool snap_fits(const backend::HostSnap& s) const override { return run_.snap_fits(s); }
     size_t state_bytes() const override { return 0; }
