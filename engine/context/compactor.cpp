@@ -9,6 +9,7 @@
 #include "base/answer_room.h"
 #include "context/compact_guard.h"
 #include "context/compact_head.h"
+#include "context/compact_notes.h"
 #include "context/last_resort.h"
 #include "context/tool_mask.h"
 
@@ -391,6 +392,7 @@ Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t
     // The adopted recall counts as part of a batch: when none took place the request keeps the old recalled block.
     if (adopted && !r.mask_batch && !r.fresh && !snap.history_replaced) r = std::move(before_recall);
     apply_guard(r, snap, msgs, p, count, w.guard);
+    apply_notes(r, snap, msgs, p, count);
     if (r.prompt_tokens > w.eff) last_resort(w);
     prune_masks(r.shape, snap.hashes);
     // A request that fits as the client sent it is never made too large by a recalled block.

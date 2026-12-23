@@ -44,11 +44,22 @@ bool item_in_prompt(const LedgerItem& item, const std::string& norm_prompt);
 // open tail), so a rule from the current turn is guarded too.
 Ledger guard_ledger(const Snapshot& snap, const std::vector<Message>& msgs);
 
+// One line of the guard block or of a note for an item, as the prompt shows it
+std::string ledger_guard_line(const LedgerItem& item);
+
+// The ids of the ledger items that a rendered ledger, guard block or note shows, in order
+std::vector<std::string> shown_ids(std::string_view text);
+
 // The items ordered for a request: pinned items first, then the items whose words fit `request` best (the language-free
 // word matching of recall: words of any script, identifier parts, words that start alike), then the rest in the order
 // given. With `rules_first` the rules of the session come right after the pinned ones.
 std::vector<const LedgerItem*> order_by_fit(std::vector<const LedgerItem*> items, std::string_view request,
                                             bool rules_first = false);
+
+// The items whose words fit `request` (cover of the recall word matching of at least `min_cover`, at least
+// `min_terms` words), best fit first. Nothing fits an empty request.
+std::vector<const LedgerItem*> fitting_items(const std::vector<const LedgerItem*>& items, std::string_view request,
+                                             double min_cover, size_t min_terms);
 
 // Finds the missing items and renders them. Pinned items first, then the items that fit `request` (the newest user
 // message; empty: none does), then rules, decisions, open tasks, goals and facts; an item that does not fit the budget

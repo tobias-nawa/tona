@@ -332,6 +332,7 @@ bool compact_fresh(Compacted& r, const Snapshot& snap, const std::vector<Message
     r.frozen = build_frozen(snap, msgs, cut, text, keys);
     r.frozen.built_n_ctx = eff_ctx;
     r.frozen.ledger_tokens = ledger_tokens;
+    r.frozen.ledger_ids = shown_ids(rendered_ledger);
     r.msgs = assemble(r.frozen, Recalled{}, msgs, 0);
     r.rewritten = true;
     r.fresh = true;

@@ -75,6 +75,7 @@ struct Frozen {
     std::vector<Message> head;
     std::vector<uint64_t> keys;
     size_t head_tokens = 0;
+    std::vector<std::string> ledger_ids;  // items the head ledger shows
     size_t ledger_tokens = 0;  // of head_tokens, the active ledger text (the guard budget is what this leaves)
     size_t built_n_ctx = 0;
     bool valid() const { return cut > 0; }

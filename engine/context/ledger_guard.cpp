@@ -64,6 +64,23 @@ std::string render_line(const LedgerItem& it) {
 constexpr const char* kHeader =
     "[Lookback ledger: active items from earlier in this session that are no longer in the visible history]\n";
 
+// The words of an item for matching: its text and anchors, sorted and unique
+std::vector<std::string> item_terms(const LedgerItem& item) {
+    std::string text = item.text;
+    for (const auto& a : item.anchors) text += " " + a;
+    std::vector<std::string> t = terms(text, kRecallTerms);
+    std::sort(t.begin(), t.end());
+    t.erase(std::unique(t.begin(), t.end()), t.end());
+    return t;
+}
+
+RecallOptions fit_options() {
+    RecallOptions o;
+    o.words = kRecallTerms;
+    o.shared_start = true;
+    return o;
+}
+
 }  // namespace
 
 size_t ledger_budget_tokens(size_t effective_ctx) { return effective_ctx * kLedgerShareNum / kLedgerShareDen; }
@@ -131,21 +148,55 @@ Ledger guard_ledger(const Snapshot& snap, const std::vector<Message>& msgs) {
     return out;
 }
 
+std::string ledger_guard_line(const LedgerItem& item) { return render_line(item); }
+
+std::vector<std::string> shown_ids(std::string_view text) {
+    std::vector<std::string> out;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t eol = text.find('\n', pos);
+        if (eol == std::string_view::npos) eol = text.size();
+        const std::string_view line = text.substr(pos, eol - pos);
+        pos = eol + 1;
+        if (!line.starts_with("- ")) continue;
+        std::string_view rest = line.substr(2);
+        const bool bracket = rest.starts_with("[");
+        if (bracket) rest.remove_prefix(1);
+        size_t end = 0;
+        while (end < rest.size() && std::isalnum(static_cast<unsigned char>(rest[end])) != 0) end++;
+        if (end == 0 || std::isupper(static_cast<unsigned char>(rest[0])) == 0) continue;
+        if (!bracket && end < rest.size() && rest[end] != ' ') continue;
+        if (bracket && (end >= rest.size() || rest[end] != ']')) continue;
+        out.emplace_back(rest.substr(0, end));
+    }
+    return out;
+}
+
+std::vector<const LedgerItem*> fitting_items(const std::vector<const LedgerItem*>& items, std::string_view request,
+                                             double min_cover, size_t min_terms) {
+    std::vector<std::vector<std::string>> terms_of(items.size());
+    std::vector<const std::vector<std::string>*> docs;
+    for (size_t i = 0; i < items.size(); i++) {
+        terms_of[i] = item_terms(*items[i]);
+        docs.push_back(&terms_of[i]);
+    }
+    std::vector<const LedgerItem*> out;
+    if (request.empty()) return out;
+    for (const auto& h : recall_hits(docs, std::string(request), min_cover, min_terms, fit_options())) {
+        out.push_back(items[h.cand]);
+    }
+    return out;
+}
+
 std::vector<const LedgerItem*> order_by_fit(std::vector<const LedgerItem*> items, std::string_view request,
                                             bool rules_first) {
     std::vector<std::vector<std::string>> terms_of(items.size());
     std::vector<const std::vector<std::string>*> docs;
     for (size_t i = 0; i < items.size(); i++) {
-        std::string text = items[i]->text;
-        for (const auto& a : items[i]->anchors) text += " " + a;
-        terms_of[i] = terms(text, kRecallTerms);
-        std::sort(terms_of[i].begin(), terms_of[i].end());
-        terms_of[i].erase(std::unique(terms_of[i].begin(), terms_of[i].end()), terms_of[i].end());
+        terms_of[i] = item_terms(*items[i]);
         docs.push_back(&terms_of[i]);
     }
-    RecallOptions opts;
-    opts.words = kRecallTerms;
-    opts.shared_start = true;
+    const RecallOptions opts = fit_options();
     std::vector<double> cover(items.size(), 0.0);
     if (!request.empty()) {
         for (const auto& h : recall_hits(docs, std::string(request), 0.0, 1, opts)) cover[h.cand] = h.cover;

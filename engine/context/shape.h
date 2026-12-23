@@ -11,6 +11,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 namespace tona::context {
 
@@ -43,6 +44,16 @@ struct ShapeStats {
 // ShapeState::recall_at values below a message hash: 0 not decided, 1 the recalled block sits right after the head.
 inline constexpr uint64_t kRecallAfterHead = 1;
 
+// Ledger items for one user message (compact_notes.h): the text sits in front of exactly that message on every later
+// request, until the next batch event. An empty text records that the message was looked at and needed no note.
+struct LedgerNote {
+    uint64_t at = 0;  // hash of the user message the note sits before
+    std::string text;
+    size_t tokens = 0;                  // what the note adds to the prompt (text, acknowledgement, framing)
+    std::vector<std::string> ids;       // ledger items the note shows
+    std::vector<std::string> replaced;  // items whose earlier appearance the note retires
+};
+
 struct ShapeState {
     // Message hash -> token count of the placeholder that replaces the message (frozen once chosen).
     std::unordered_map<uint64_t, size_t> masked;
@@ -62,8 +73,9 @@ struct ShapeState {
     // Block of ledger items the visible history lost (ledger_guard.h). It is part of the head and stays the same until
     // the next batch event, so the head, and with it every token behind it, does not change between batches.
     std::string guard_text;
-    size_t guard_tokens = 0;  // tokens the block adds to the prompt (0: no block)
-    uint64_t guard_key = 0;   // hash of the head message the block sits in, before the block (0: not computed yet)
+    size_t guard_tokens = 0;        // tokens the block adds to the prompt (0: no block)
+    std::vector<LedgerNote> notes;  // dropped at every batch event
+    uint64_t guard_key = 0;  // hash of the head message the block sits in, before the block (0: not computed yet)
 
     // The prompt size sent with the last request, and where the client compacts by itself: the size that was sent just
     // before the history was replaced by the client's summary. Lookback keeps its trigger below it from then on, so the
