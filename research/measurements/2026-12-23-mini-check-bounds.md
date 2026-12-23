@@ -98,14 +98,17 @@ f16 6.4e-3, int8 1.1e-2, int4 7.5e-2 against bounds 1e-2, 1.8e-2, 1.4e-1.
 `test_gpu_ministral3_layers`: each layer of the oracle runs on the residual that the card had before it, deviation =
 2-norm of the difference over the 2-norm of the change the layer made. 64 tokens, six layers.
 
-| Part | Clean | With 1% in the attention output of the same layer |
-|---|---|---|
-| Attention | 2.6e-3 to 3.0e-3 | 1.04e-2 to 1.06e-2 (caught, 3.5 times the clean value) |
-| Feed-forward | 9.7e-3 to 1.2e-2 | not affected |
+| Part | Result |
+|---|---|
+| Attention, clean | 2.6e-3 to 3.0e-3 of the layer's attention change |
+| Attention, 1% injected in the same layer | 1.04e-2 to 1.06e-2 (caught, 3.5 times the clean value) |
+| Gate, up, down of the feed-forward on the card's own inputs | 1.0e-7 to 1.9e-7 (f32 accumulation error of the dot products) |
 
-The attention is exact to the rounding. The feed-forward part (gate and up Q4_K, down Q6_K, d_ff 512) stays near 1e-2 of
-its change in every layer; with an exact oracle (no activation rounding) it is 1.5e-2 to 1.9e-2, so the identical
-rounding explains only part of it. Open: the remaining 1e-2 of the feed-forward has no explanation yet.
+A first reading of the whole-layer feed-forward share (difference of the layer output over the change the feed-forward
+makes) gave 1.0e-2 to 1.2e-2 in every layer. That number contains the attention error of the same layer: the feed-forward
+changes the residual less than the attention does, so the attention noise divided by the smaller change looks like 1e-2.
+Taps after gate, up and down show the feed-forward itself is exact to the accumulation error, with the same oracle
+activation rounding. The whole-layer number is printed by the test but not judged.
 
 ## Granite Docling
 
@@ -118,4 +121,5 @@ format change (`00ceb99f`), card runs: the dumped logits are byte-identical (118
 - Router models are checked on the slow path with the experts of the card forced onto the oracle; the fast path is
   checked per kernel.
 - Ministral needs the layer-wise test beside the logits bound: the recorded residual (5.36e-2) is above the effect of a
-  1% fault (1.1e-2 to 5.1e-2).
+  1% fault (1.1e-2 to 5.1e-2). The layer-wise test judges the attention (1% fault caught) and the three feed-forward
+  projections (accumulation error).

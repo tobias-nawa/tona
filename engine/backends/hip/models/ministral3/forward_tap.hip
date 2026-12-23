@@ -14,6 +14,20 @@ std::vector<float> Forward::copy_x() const {
     return x;
 }
 
+void Forward::tap_vec(const float* p, int n, std::vector<std::vector<float>>& dst) const {
+    std::vector<float> v((size_t)n);
+    HIPCHECK(hipStreamSynchronize(st_));
+    HIPCHECK(hipMemcpy(v.data(), p, (size_t)n * sizeof(float), hipMemcpyDeviceToHost));
+    dst.push_back(std::move(v));
+}
+
+void Forward::tap_at(TapStage stage, int n) {
+    if (!tap_) return;
+    if (stage == TapStage::Mid) tap_mid_.emplace_back(copy_x());
+    if (stage == TapStage::GateUp) tap_vec(g_, n, tap_gate_), tap_vec(u_, n, tap_up_);
+    if (stage == TapStage::Down) tap_vec(xn_, n, tap_down_), tap_residual();
+}
+
 // x_ holds the residual before the down projection of the layer, which sits in xn_ and is added by the next kernel
 void Forward::tap_residual() {
     std::vector<float> x(h_.d), dn(h_.d);

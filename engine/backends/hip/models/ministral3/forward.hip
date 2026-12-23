@@ -297,13 +297,14 @@ void Forward::record_decode_step(int64_t cur_pos, const int64_t* pos_dev, bool w
 
         const bool gu_q8 = matvec_q8_direct_supported(L.gate.type) && matvec_q8_direct_supported(L.up.type);
         launch_add_rmsnorm_q8({x_, xn_, L.ffn_norm, gu_q8 ? nullptr : xn_, xq_buf_, xq_meta_, d, h_.rms_eps}, st_);
-        if (tap_) tap_mid_.emplace_back(copy_x());
+        tap_at(TapStage::Mid, 0);
         mv(L.gate, xn_, g_, true);
         mv(L.up, xn_, u_, true);
+        tap_at(TapStage::GateUp, ff);
         const bool dn_q8 = matvec_q8_direct_supported(L.down.type);
         launch_swiglu_q8({g_, u_, dn_q8 ? nullptr : act_, xq_buf_, xq_meta_, ff}, st_);
         mv(L.down, act_, xn_, true);
-        if (tap_) tap_residual();
+        tap_at(TapStage::Down, d);
     }
     if (with_logits) {
         const bool lm_q8 = matvec_q8_direct_supported(lm_head_.type);
