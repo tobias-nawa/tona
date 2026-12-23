@@ -44,6 +44,16 @@ RULES = {"hip": {"rel": 1e-3, "nll": 0.01}, "cuda": {"rel": 1e-3, "nll": 0.01}, 
 # worst absolute deviation (a flip moves the gap of two logits by at most twice the noise of one logit).
 NOISE_MODELS = {"ministral": {"TONA_MINISTRAL_KV": "f16", "TONA_M3_FP8": "0", "TONA_REF_Q8ACT": "1"}}
 NOISE_FACTOR = 2
+# Residual of a backend against the rounded reference, recorded from `--calibrate` on a healthy build (largest over the
+# calibration prompts, relative and absolute); the bound is NOISE_FACTOR times it. It is data, not measured at run time:
+# a faulty build would otherwise raise its own bound. Without an entry the noise of the rounding itself is the bound.
+RESIDUAL: dict[tuple[str, str], tuple[float, float]] = {}
+CALIBRATION_PROMPTS = (
+    *mini_token_check.PROMPTS,
+    "Explain in three sentences why the sky is blue.",
+    "Translate to German: The quick brown fox jumps over the lazy dog.",
+    "def fib(n):",
+)
 PROMPT = mini_token_check.PROMPTS[0]
 STEPS = 192  # 25 prompt tokens plus 192 steps pass the 152 keys that the sparse layers of Bienenelfe always read
 WIDTHS_SEED, PREFILL_SEED = 3, 5
@@ -53,6 +63,7 @@ FLIPS = re.compile(r"^Flips: (\d+) of (\d+) are decisive", re.M)
 NOISE = re.compile(
     r"^Noise: \d+ steps, top-1 equal in \d+, worst relative deviation ([0-9.e+-]+), worst \|d\| ([0-9.e+-]+)", re.M
 )
+RESIDUAL_ABS = re.compile(r"^Check: .*worst \|d\| ([0-9.e+-]+)", re.M)
 NLL = re.compile(r"^Prefill against decode: \d+ tokens prefilled, max \|d nll\| ([0-9.e+-]+)", re.M)
 
 
@@ -92,24 +103,62 @@ def measure_noise(exe: str, model: str, steps: int, extra: dict) -> tuple[float,
     return float(m[1]), float(m[2])
 
 
-def run_one(exe: str, backend: str, model: str, steps: int, prefill: bool, extra: dict | None = None):
-    """(status, text, relative bound or None): the bound only for the models of NOISE_MODELS."""
-    bound = None
+def limits_for(exe: str, backend: str, model_id: str, model: str, steps: int):
+    """(env, relative bound, flip margin) of a model of NOISE_MODELS, else None. The recorded residual of the backend
+    sets the bound; without one the noise of the activation rounding does (too loose to catch a fault)."""
+    extra = NOISE_MODELS.get(model_id)
+    if not extra:
+        return None
+    rel, absolute = RESIDUAL.get((backend, model_id)) or measure_noise(exe, model, steps, extra)
+    print(f"{model_id}: residual used for the bound: relative {rel:.3e}, absolute {absolute:.3e}", file=sys.stderr)
+    return extra, NOISE_FACTOR * rel, absolute  # tona-check applies the factor 2 of the flip arithmetic itself
+
+
+def run_one(exe: str, backend: str, model: str, steps: int, prefill: bool, limits=None):
+    """(status, text, relative bound or None)"""
     cmd = [exe, model, PROMPT, "--backend", backend, "-n", str(steps), "--widths", str(WIDTHS_SEED)]
     if prefill:
         cmd += ["--prefill", str(PREFILL_SEED)]
     env = dict(os.environ, TONA_DETERMINISTIC="1", TONA_SEQS="2")
-    if extra:
+    bound = None
+    if limits:
+        extra, bound, absolute = limits
         env.update(extra)
-        rel, absolute = measure_noise(exe, model, steps, extra)
-        cmd += ["--flip-margin", repr(absolute)]  # tona-check applies the factor 2 of the flip arithmetic itself
-        print(f"noise of the activation rounding: relative {rel:.3e}, absolute {absolute:.3e}", file=sys.stderr)
-        bound = NOISE_FACTOR * rel
+        cmd += ["--flip-margin", repr(absolute)]
     r = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
     text = r.stdout + r.stderr
     if r.returncode == 2:
         return "unsupported", text.strip().splitlines()[-1] if text.strip() else "exit 2", bound
     return ("ok" if r.returncode == 0 else "failed"), text, bound
+
+
+def calibrate(exe: str, backend: str, model_id: str, model: str, steps: int) -> int:
+    """Prints the residual of a healthy build against the rounded reference over CALIBRATION_PROMPTS and the line to
+    record in RESIDUAL (largest relative and largest absolute residual)."""
+    extra = NOISE_MODELS.get(model_id)
+    if not extra:
+        print(f"{model_id}: no noise-based bound, nothing to calibrate")
+        return 0
+    env = dict(os.environ, TONA_DETERMINISTIC="1", TONA_SEQS="2", **extra)
+    rels, abss = [], []
+    for prompt in CALIBRATION_PROMPTS:
+        r = subprocess.run(
+            [exe, model, prompt, "--backend", backend, "-n", str(steps)],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        m = CHECK.search(r.stdout + r.stderr)
+        d = RESIDUAL_ABS.search(r.stdout + r.stderr)
+        if not m or not d:
+            print(f"{model_id}: calibration run failed: {(r.stdout + r.stderr).strip()[-200:]}")
+            return 1
+        rels.append(float(m[3]))
+        abss.append(float(d[1]))
+        print(f"{model_id}: {prompt[:40]!r}: relative {rels[-1]:.3e}, absolute {abss[-1]:.3e}")
+    print(f'RESIDUAL[("{backend}", "{model_id}")] = ({max(rels):.3e}, {max(abss):.3e})')
+    return 0
 
 
 def report(model_id: str, a: argparse.Namespace, status: str, text: str, bound: float | None = None) -> int:
@@ -135,6 +184,7 @@ def main() -> int:
     ap.add_argument("--only", default=",".join(mini_token_check.MODELS), help="mini models, comma separated")
     ap.add_argument("--steps", type=int, default=STEPS)
     ap.add_argument("--no-prefill", action="store_true", help="skip the prefill against decode part")
+    ap.add_argument("--calibrate", action="store_true", help="print the residual to record in RESIDUAL and stop")
     ap.add_argument("--strict", action="store_true", help="a model the backend does not support fails the run")
     a = ap.parse_args()
     exe = os.path.join(a.build, "tona-check.exe" if os.name == "nt" else "tona-check")
@@ -148,10 +198,14 @@ def main() -> int:
     bad = compared = 0
     for model_id in ids:
         model = mini_token_check.build_model(model_id, a.models, reuse=True)
-        status, text, bound = run_one(exe, a.backend, model, a.steps, not a.no_prefill, NOISE_MODELS.get(model_id))
+        if a.calibrate:
+            bad += calibrate(exe, a.backend, model_id, model, a.steps)
+            continue
+        limits = limits_for(exe, a.backend, model_id, model, a.steps)
+        status, text, bound = run_one(exe, a.backend, model, a.steps, not a.no_prefill, limits)
         compared += status != "unsupported"
         bad += report(model_id, a, status, text, bound)
-    return conclude(a.backend, bad, compared, len(ids))
+    return int(bool(bad)) if a.calibrate else conclude(a.backend, bad, compared, len(ids))
 
 
 def conclude(backend: str, bad: int, compared: int, total: int) -> int:

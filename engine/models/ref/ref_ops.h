@@ -25,6 +25,10 @@ inline float softplus(float x) { return x > 20.0f ? x : std::log1p(std::exp(x));
 bool ggml_emulation();
 // Switches the int8 activation rounding of TONA_REF_Q8ACT=1 on or off at run time (tona-check --noise)
 void set_q8_act(bool on);
+// Test-only: while on, an oracle applies the fault TONA_REF_FAULT_LAYER / TONA_REF_FAULT_SCALE (its attention output of
+// that layer times the scale), to show that a bound of tools/backend_mini_check.py catches a wrong scale in one layer
+void set_fault(bool on);
+bool fault_on();
 inline float round_f16(float x) { return fp16_to_fp32(fp32_to_fp16(x)); }  // portable: MSVC has no _Float16
 inline float round_bf16(float x) {
     uint32_t u;

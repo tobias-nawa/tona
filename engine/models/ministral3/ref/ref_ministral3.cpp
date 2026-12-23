@@ -106,7 +106,11 @@ std::vector<float> Mistral3Oracle::step(int32_t token, Trace* trace) {
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         const Mistral3Layer& L = m_.layers()[l];
         const std::vector<float> ao = attention(l, rmsn(x, *L.attn_norm, h_.rms_eps));
-        for (uint32_t i = 0; i < h_.d; ++i) x[i] += ao[i];
+        const float fault =
+            fault_on() && l == (uint32_t)env::integer("TONA_REF_FAULT_LAYER", -1)
+                ? (float)std::atof(env::text("TONA_REF_FAULT_SCALE") ? env::text("TONA_REF_FAULT_SCALE") : "1")
+                : 1.0f;
+        for (uint32_t i = 0; i < h_.d; ++i) x[i] += ao[i] * fault;
         const std::vector<float> fo = ffn(l, rmsn(x, *L.ffn_norm, h_.rms_eps));
         for (uint32_t i = 0; i < h_.d; ++i) x[i] += fo[i];
         if (trace) trace->residual.push_back(x);

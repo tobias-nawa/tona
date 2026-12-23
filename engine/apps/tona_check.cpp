@@ -52,7 +52,8 @@ struct Options {
     int64_t prefill_seed = -1;  // < 0: no prefill run
     int64_t ref_steps = -1;     // < 0: every step against the CPU reference
     double flip_margin = -1;    // >= 0: a top-1 flip counts only where the reference's margin exceeds 2 * this (logits)
-    bool noise = false;         // the oracle with int8 activation rounding against the exact one, no backend run
+    bool noise = false,
+         fault = false;  // the oracle with int8 activation rounding against the exact one, no backend run
     std::string mtp = {}, dump = {}, golden = {};
     int mtp_steps = 3;
     std::string mtp_prompt = "forward";
@@ -96,7 +97,7 @@ Options parse(int argc, char** argv) {
         else if (a == "--flip-margin")
             o.flip_margin = std::stod(v);
         else if (a == "--noise")
-            o.noise = v != "0";
+            o.noise = v != "0", o.fault = v == "fault";
         else if (!parse_mtp_option(o, a, v))
             throw std::invalid_argument("unknown option " + a);
     }
@@ -377,10 +378,13 @@ int run_noise(const Options& o, const tona::ModelBase& model, const tona::Tokeni
     int32_t next = -1;
     for (size_t i = 0; i < ids.size() + (size_t)o.n_gen; i++) {
         const int32_t token = i < ids.size() ? ids[i] : next;
-        tona::ref::set_q8_act(false);
+        // --noise fault: both oracles round; the second carries TONA_REF_FAULT_*, to see what the bound catches
+        tona::ref::set_q8_act(o.fault);
         const std::vector<float> ex = exact->step(token);
         tona::ref::set_q8_act(true);
+        tona::ref::set_fault(o.fault);
         const std::vector<float> ro = rounded->step(token);
+        tona::ref::set_fault(false);
         compare(ro.data(), ex, vocab, token, t);
         next = argmax(ex.data(), std::min(ex.size(), vocab));
     }
@@ -428,8 +432,8 @@ int run(int argc, char** argv) {
         tr.ref_nll.push_back(rl.empty() ? std::nan("") : tona::backend::neg_log_p(rl.data(), vocab, target));
         be->commit(1);
     }
-    std::fprintf(stderr, "Check: %d steps, top-1 equal in %d, worst relative deviation %.2e\n", t.steps, t.same_top1,
-                 t.worst);
+    std::fprintf(stderr, "Check: %d steps, top-1 equal in %d, worst relative deviation %.2e, worst |d| %.3e\n", t.steps,
+                 t.same_top1, t.worst, t.worst_abs);
     const int wide = o.widths_seed < 0 ? 0 : widths(*be, tr, (unsigned)o.widths_seed, vocab);
     const int pre = o.prefill_seed < 0 ? 0 : prefill_check(*be, tr, (unsigned)o.prefill_seed, vocab);
     return top1_ok(o, t) && wide == 0 && pre == 0 ? 0 : 1;

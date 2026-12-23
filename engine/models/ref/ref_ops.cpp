@@ -74,6 +74,12 @@ bool g_q8act = env::flag("TONA_REF_Q8ACT");
 
 void set_q8_act(bool on) { g_q8act = on; }
 
+namespace {
+bool g_fault = false;
+}  // namespace
+void set_fault(bool on) { g_fault = on; }
+bool fault_on() { return g_fault; }
+
 void matvec(const TensorInfo& w, const float* x, float* y, int64_t expert) {
     const int64_t in = (int64_t)w.dims[0], out = (int64_t)w.dims[1];
     const bool q8act = g_q8act;
