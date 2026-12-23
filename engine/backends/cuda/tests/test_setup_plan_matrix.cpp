@@ -316,6 +316,40 @@ void test_split_keeps_the_request_the_lowering_would_cut() {
 
 }  // namespace
 
+// The table puts the MTP layer's K and V of the Ornith on HIP in graphics memory (drafter_vram_bytes). That is what
+// plan_kv_split does unless its budget cannot hold the layer. The budget is built as in backends/hip/runtime/
+// mega_alloc.cpp: default_budget (128,000 cells of every main layer and the whole MTP layer, at most 13.5 % of what is
+// free after the reserve), then keep_expert_minimum. The free memory is the card less the dense weights of the setup's
+// memory profile, the reserve is engine_reserve_gb, and the minimum is the profile's slots of one pass. Cards from the
+// smallest that starts the model to 32 GB: the MTP layer of one sequence (the plan is per sequence, mega_alloc.cpp
+// passes no agent count) must stay in VRAM, at 81,920 positions as at the top context.
+void test_hip_ornith_mtp_layer_stays_in_vram() {
+#ifdef TONA_HAS_KV_PLACE
+    using tona::backend::KvLayout;
+    using tona::backend::KvSplit;
+    const kv::Layout& lay = kv::model_of(kOrnith).layout;
+    const int64_t row = int64_t{lay.n_kv} * 2 * lay.head_dim + int64_t{lay.n_kv} * 2 * (lay.head_dim / 32) * 4;
+    for (const int64_t ctx : {int64_t{81920}, int64_t{262144}})
+        for (double card : {8.0, 12.0, 16.0, 24.0, 32.0}) {
+            in::Settings s;
+            s.backend = "hip", s.model = kOrnith;
+            s.vram_gb = std::floor((card * kMemoryOfCard - 1.0) * 10) / 10;
+            const in::ModelMemoryProfile& mem = in::model_memory_of(s);
+            if (s.vram_gb < mem.vram_min_gb(1) + 0.5) continue;  // the model does not start
+            const auto free_b = static_cast<int64_t>((s.vram_gb - mem.vram_base_gb) * 1e9);
+            const auto reserve = static_cast<int64_t>(in::engine_reserve_gb(s) * 1e9);
+            const auto min_slot = static_cast<size_t>(mem.min_slots * mem.vram_slot_gb * 1e9);
+            const KvLayout l{static_cast<size_t>(lay.layers), 1, ctx, static_cast<size_t>(row), 0};
+            const size_t budget = KvSplit::keep_expert_minimum(
+                KvSplit::default_budget(l, free_b, reserve, tona::backend::kOrnithFamilyKvPolicy), free_b, reserve,
+                min_slot);
+            const KvSplit p = KvSplit::plan(l, budget);
+            EXPECT(!p.mtp_host);
+            EXPECT(budget >= static_cast<size_t>(ctx) * static_cast<size_t>(row));  // room for the whole MTP layer
+        }
+#endif
+}
+
 void test_split_policy_is_the_planners() {
 #ifdef TONA_HAS_KV_PLACE
     EXPECT(tona::kvrows::kOrnithFamilyVramShare == tona::backend::kOrnithFamilyKvPolicy.vram_share);
@@ -331,6 +365,7 @@ int main() {
         test_inkling_shape_is_the_hyperparameters();
         test_lowering();
         test_split_keeps_the_request_the_lowering_would_cut();
+        test_hip_ornith_mtp_layer_stays_in_vram();
         test_split_policy_is_the_planners();
     });
 }
