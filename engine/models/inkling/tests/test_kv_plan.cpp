@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "models/inkling/kv_format.h"
+#include "models/inkling/vram_geometry.h"
 #include "models/inkling/vram_plan.h"
 #include "testing/test_support.h"
 
@@ -74,12 +75,45 @@ void test_16gb_issue() {
     EXPECT(plan_vram(bi).max_ctx == std::min<int64_t>(262144, i8_ctx) || plan_vram(bi).max_ctx > plan_vram(b).max_ctx);
 }
 
+// The drafter's cache grows with the context. A 12 GiB card plans fewer positions than asked for (about 156,000 of
+// 262,144 at the geometry of the IQ3_S file with int4 rows); charging the drafter's cache for the asked context instead
+// of the planned one takes about 0.43 GB from the experts
+void test_drafter_charged_per_planned_position() {
+    const int64_t gib = 1ll << 30, weights = 469395584, nkv = 8, key = 128, window = 1024, block = 8;
+    BufferShape shape{2304, 24, 8, 128, 1152, 64, 8, 4, 1024, 201024, 48, 8};
+    VramBudget b;
+    b.free_vram = 11 * gib + gib * 7 / 10, b.reserve = gib + 256 * (1ll << 20);
+    b.non_expert_weights = 963655680, b.expert_weights = 9523298304;
+    b.fixed_buffers = hip_fixed_buffer_bytes(shape, 1024);
+    b.bytes_per_pos = 10240;
+    b.wanted_ctx = 262144, b.n_expert = 128, b.free_host_ram = 40 * gib;
+    const int64_t drafter_fixed = dspark_fixed_bytes(weights, nkv, key, window, block);
+    const int64_t drafter_row = dspark_bytes_per_position(nkv, key);
+    EXPECT(drafter_row == 4096);
+    EXPECT(dspark_estimate_bytes(weights, nkv, key, window, block, 1000) == drafter_fixed + 1000 * drafter_row);
+
+    VramBudget asked = b;  // before: the cache of the asked context sits in the fixed bytes
+    asked.drafter_bytes = dspark_estimate_bytes(weights, nkv, key, window, block, b.wanted_ctx);
+    VramBudget planned = b;  // now: per position, next to the main rows
+    planned.drafter_bytes = drafter_fixed, planned.bytes_per_pos += drafter_row;
+    const VramPlan pa = plan_vram(asked), pp = plan_vram(planned);
+    EXPECT(pa.max_ctx < b.wanted_ctx && pp.max_ctx < b.wanted_ctx);  // the card cannot hold the asked context
+    EXPECT(pp.vram_expert_bytes > pa.vram_expert_bytes);
+    EXPECT(pp.vram_experts_per_layer >= pa.vram_experts_per_layer + 4);
+    // What the plan charges is what the backend allocates: fixed part, the rows and the drafter's cache of the planned
+    // context
+    const int64_t used = (int64_t)pp.vram_expert_bytes + b.non_expert_weights + b.fixed_buffers + drafter_fixed +
+                         pp.max_ctx * (10240 + drafter_row);
+    EXPECT(used <= b.free_vram - b.reserve);
+}
+
 }  // namespace
 
 int main() {
     return tona::test::guard("kv_plan", [] {
         test_cards();
         test_16gb_issue();
+        test_drafter_charged_per_planned_position();
         return tona::test::finish("kv_plan");
     });
 }

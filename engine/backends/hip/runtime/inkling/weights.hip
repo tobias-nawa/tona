@@ -9,6 +9,7 @@
 #include "backends/hip/kernels/forward_util.h"
 #include "backends/hip/kernels/gemm/gemm.h"
 #include "backends/hip/platform/gtt.h"
+#include "backends/hip/runtime/inkling/device_arena.h"
 #include "backends/hip/runtime/inkling/shape_check.h"
 #include "backends/hip/runtime/inkling/weights.h"
 #include "base/env.h"
@@ -17,9 +18,7 @@
 namespace tona::gpu::inkling {
 
 void* Weights::device(size_t bytes) {
-    void* p;
-    HIPCHECK(hipMalloc(&p, bytes + kMatvecReadPad));
-    allocs.push_back(p);
+    void* p = arena.alloc(bytes, arena_block_bytes());
     vram += bytes;
     return p;
 }
@@ -54,8 +53,7 @@ void Weights::release_all() noexcept {
         tona::gpu::release_registered_host_memory();
         used_registered_host = false;
     }
-    for (void* p : allocs) (void)hipFree(p);
-    allocs.clear();
+    arena.release();
 }
 
 Weights::~Weights() { release_all(); }

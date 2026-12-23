@@ -43,12 +43,21 @@ inline int64_t cuda_state_bytes(const BufferShape& s, int pass) {
     return s.visits * hist * (2 * kv + 2 * s.d) * 4 + local * (s.window + pass) * kv * 2 * 2;
 }
 
-// DSpark drafter on the device: weights, its caches for `max_ctx` positions and the sliding window, and scratch
-// (backends/hip/runtime/inkling/dspark.hip DSpark::estimate_bytes)
+// DSpark drafter on the device, split like the main model's cache: a fixed part (weights, the rings of the
+// sliding-window layers, scratch) and the bytes of its one global layer per context position (K and V in F16). The
+// planner charges the per-position part with the context it plans, not with the context that was asked for
+// (backends/hip/runtime/inkling/dspark.hip DSpark::fixed_bytes and kv_bytes_per_position)
+inline int64_t dspark_fixed_bytes(int64_t weight_bytes, int64_t n_head_kv, int64_t key_length, int64_t window,
+                                  int64_t max_block) {
+    return weight_bytes + 2 * (window + max_block) * n_head_kv * key_length * 4 + (32ll << 20);
+}
+
+inline int64_t dspark_bytes_per_position(int64_t n_head_kv, int64_t key_length) { return n_head_kv * key_length * 4; }
+
 inline int64_t dspark_estimate_bytes(int64_t weight_bytes, int64_t n_head_kv, int64_t key_length, int64_t window,
                                      int64_t max_block, int64_t max_ctx) {
-    const int64_t kv = n_head_kv * key_length;
-    return weight_bytes + (2 * (window + max_block) + max_ctx) * kv * 4 + (32ll << 20);
+    return dspark_fixed_bytes(weight_bytes, n_head_kv, key_length, window, max_block) +
+           max_ctx * dspark_bytes_per_position(n_head_kv, key_length);
 }
 
 }  // namespace tona::inkling

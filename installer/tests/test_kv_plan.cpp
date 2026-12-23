@@ -176,7 +176,7 @@ void test_measured_16gb_card() {
         int64_t row;
         int64_t measured;
     };
-    const Case cases[] = {{true, 32768, 92901}, {true, 18432, 165157}, {false, 32768, 130040}, {false, 18432, 231183}};
+    const Case cases[] = {{true, 32768, 101106}, {true, 18432, 179721}, {false, 32768, 130040}, {false, 18432, 231183}};
     // The card as the engine finds it: 17.02 GB free at its start; the setup writes no limit, it plans with the free
     // memory the hardware reports and the engine's own reserve
     in::Hardware h = pc(false, 16);
@@ -212,9 +212,9 @@ void test_inkling_default_format_per_platform() {
         double card_gib;
         int64_t int4_full_request, int8_full_request, planned_int4;
     };
-    const Want want[] = {{8, 86720, 65536, 102400},
-                         {12, 191701, 106500, 197632},
-                         {16, 262144, 164823, 262144},
+    const Want want[] = {{8, 112935, 65536, 262144},
+                         {12, 217915, 121064, 262144},
+                         {16, 262144, 179386, 262144},
                          {24, 262144, 262144, 262144},
                          {32, 262144, 262144, 262144}};
     for (const Want& w : want) {
@@ -232,8 +232,10 @@ void test_inkling_default_format_per_platform() {
         EXPECT(four >= eight);
         s.ctx = in::plan_kv_context("hip", s);
         EXPECT(s.ctx == w.planned_int4);
-        EXPECT(in::kv_expected_ctx("hip", s) == s.ctx);
-        EXPECT(in::kv_engine_ctx("hip", s, s.ctx) == s.ctx);  // setup and engine agree on the request the setup writes
+        // the drafter is charged per planned position, so a smaller request never gives more than the top request: the
+        // setup writes the top request and the engine lowers it to what the card holds
+        EXPECT(in::kv_expected_ctx("hip", s) == w.int4_full_request);
+        EXPECT(in::kv_engine_ctx("hip", s, s.ctx) == w.int4_full_request);
         in::Settings c = s;
         c.backend = "cuda";
         EXPECT(in::kv_engine_ctx("cuda", c, 262144) == in::kv_engine_ctx("cuda", c, 262144, 18432));

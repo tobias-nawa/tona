@@ -53,9 +53,7 @@ void run_gemm_q1(const DevMat& m, const _Float16* xh, float* y, int t, hipStream
 }  // namespace
 
 float* Forward::alloc(size_t floats) {
-    void* p = nullptr;
-    HIPCHECK(hipMalloc(&p, floats * sizeof(float) + kMatvecReadPad));
-    allocs_.push_back(p);
+    void* p = arena_.alloc(floats * sizeof(float), arena_block_bytes());
     vram_ += floats * sizeof(float);
     HIPCHECK(hipMemset(p, 0, floats * sizeof(float)));
     return static_cast<float*>(p);
@@ -181,9 +179,7 @@ void Forward::release() noexcept {
         if (p) (void)hipHostFree(p), p = nullptr;
     };
     freeh(logits_pin_), freeh(embed_pin_), freeh(moe_off_pin_);
-    for (void* p : allocs_)
-        if (p) (void)hipFree(p);
-    allocs_.clear(), dspark_.reset();
+    arena_.release(), dspark_.reset();
 }
 
 void Forward::reset() {

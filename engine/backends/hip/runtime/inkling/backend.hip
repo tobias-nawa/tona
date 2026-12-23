@@ -57,17 +57,32 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     const int64_t reserve = backend::startup_vram_reserve_bytes(rcfg, (int64_t)free_b, 0);
     const int64_t total_w = (int64_t)Forward::weight_bytes(m);
     const int64_t exp_w = (int64_t)Forward::expert_weight_bytes(m);
-    const int64_t drf = drafter ? (int64_t)DSpark::estimate_bytes(*drafter, wanted) : 0;
+    const int64_t drf = drafter ? (int64_t)DSpark::fixed_bytes(*drafter) : 0;
     double host_ram = backend::free_ram_bytes();
     if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
     const int64_t free_host = tona::inkling::free_host_bytes_after_headroom(host_ram);
     const int64_t fixed_1024 = Forward::fixed_bytes(m, Forward::kChunk);
-    const int64_t kv_per_pos = Forward::bytes_per_position(m);
+    // The drafter's cache of its global layer grows with the context like the main cache: it is charged per planned
+    // position (a card that plans less than was asked for does not pay for the positions it does not allocate)
+    const int64_t kv_per_pos = Forward::bytes_per_position(m) + (drafter ? DSpark::kv_bytes_per_position(*drafter) : 0);
     InitPlan out{};
-    out.vram =
-        tona::inkling::plan_vram({free_vram, reserve, total_w - exp_w, exp_w, fixed_1024, drf, kv_per_pos, wanted,
-                                  (int)m.hp().n_expert, free_host, (int)m.hp().n_layer, (int)m.hp().loop_start,
-                                  (int)m.hp().loop_end, Forward::layer_expert_weight_bytes(m)});
+    tona::inkling::VramBudget budget{free_vram,
+                                     reserve,
+                                     total_w - exp_w,
+                                     exp_w,
+                                     fixed_1024,
+                                     drf,
+                                     kv_per_pos,
+                                     wanted,
+                                     (int)m.hp().n_expert,
+                                     free_host,
+                                     (int)m.hp().n_layer,
+                                     (int)m.hp().loop_start,
+                                     (int)m.hp().loop_end,
+                                     Forward::layer_expert_weight_bytes(m)};
+    // the share of the VRAM that the cache may take is counted on the main cache row (the drafter row follows it)
+    budget.cap_bytes_per_pos = Forward::bytes_per_position(m);
+    out.vram = tona::inkling::plan_vram(budget);
     if (!out.vram.offload()) {
         const int64_t spare = (free_vram - reserve) - (total_w + fixed_1024 + drf + out.vram.max_ctx * kv_per_pos);
         choose_prefill_extras(m, drafter, fixed_1024, spare, out);

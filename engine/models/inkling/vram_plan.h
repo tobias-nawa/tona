@@ -31,7 +31,7 @@ struct VramBudget {
     int64_t expert_weights = 0;      // total routed MoE expert weights across all physical layers
     int64_t fixed_buffers = 0;       // chunk work buffers, local KV rings, conv states
     int64_t drafter_bytes = 0;       // optional DSpark drafter VRAM (0 when no drafter)
-    int64_t bytes_per_pos = 0;       // global KV cache bytes per context position
+    int64_t bytes_per_pos = 0;       // global KV cache bytes per context position (all caches that grow with it)
     int64_t wanted_ctx = 0;          // requested context length
     int n_expert = 0;                // routed experts per physical layer (128 for Inkling-2-Mini)
     int64_t free_host_ram = 0;       // available host RAM bytes for offloaded experts (0 = unchecked)
@@ -43,6 +43,8 @@ struct VramBudget {
     // uniform per-layer split of expert_weights.
     std::vector<int64_t> layer_expert_bytes;
     int64_t min_ctx_offered = kSmallestOfferedCtx;  // context planned before experts get VRAM (at most wanted_ctx)
+    int64_t cap_bytes_per_pos = 0;                  // bytes per position the 25 % cache share counts; 0 = bytes_per_pos
+    int64_t runtime_bytes = 0;  // device memory the runtime and loaded code objects hold beside our buffers
 };
 
 struct VramPlan {
@@ -191,7 +193,8 @@ inline VramPlan plan_offload(const VramBudget& b, int L, int64_t exp_total, int6
     // for).
     int64_t ctx = std::min(b.wanted_ctx, fit_max);
     if (b.bytes_per_pos > 0 && ctx > floor_ctx) {
-        const int64_t kv_cap = std::max<int64_t>(floor_ctx, (avail_offload / 4) / b.bytes_per_pos);
+        const int64_t cap_row = b.cap_bytes_per_pos > 0 ? b.cap_bytes_per_pos : b.bytes_per_pos;
+        const int64_t kv_cap = std::max<int64_t>(floor_ctx, (avail_offload / 4) / cap_row);
         ctx = std::min(ctx, kv_cap);
     }
     const int64_t kv_bytes = ctx * b.bytes_per_pos;
@@ -230,7 +233,7 @@ inline VramPlan plan_vram(const VramBudget& b) {
             ? std::accumulate(b.layer_expert_bytes.begin(), b.layer_expert_bytes.end(), int64_t{0})
             : b.expert_weights;
     const int64_t min_ctx = std::min<int64_t>(b.wanted_ctx, 256);
-    const int64_t usable = b.free_vram - b.reserve;
+    const int64_t usable = b.free_vram - b.reserve - b.runtime_bytes;
     const int64_t base_no_exp = b.non_expert_weights + b.fixed_buffers + b.drafter_bytes;
     const int64_t avail_full = usable - base_no_exp - exp_total;
     const int64_t fit_full = b.bytes_per_pos > 0 ? avail_full / b.bytes_per_pos : b.wanted_ctx;

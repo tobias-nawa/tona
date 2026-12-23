@@ -182,7 +182,7 @@ private:
     std::unique_ptr<Prof> prof_;
     std::unique_ptr<DSpark> dspark_;
     std::vector<Slot> slots_;
-    std::vector<void*> allocs_;
+    DeviceArena arena_;  // the buffers of alloc(), from large blocks (device_arena.h)
     size_t vram_ = 0;
     float *hist_, *hist_snap_, *hist_steps_ = nullptr;  // conv states, save point, and per-step verify snapshots
     float *feat_buf_ = nullptr, *anchor_emb_dev_ = nullptr;

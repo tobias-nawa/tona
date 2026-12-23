@@ -107,11 +107,16 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
         tona::inkling::VramBudget b;
         b.free_vram = card, b.reserve = reserve, b.non_expert_weights = f.dense_bytes, b.expert_weights = experts;
         b.fixed_buffers = inkling::hip_fixed_buffer_bytes(f.shape, inkling::kHipPromptChunk);
-        b.drafter_bytes =
-            drafter ? inkling::dspark_estimate_bytes(f.drafter_weights, f.drafter_kv_heads, f.drafter_key_length,
-                                                     f.drafter_window, f.drafter_max_block, wanted)
-                    : 0;
-        b.bytes_per_pos = row_bytes > 0 ? row_bytes : row.pos_bytes, b.wanted_ctx = wanted, b.n_expert = f.n_expert,
+        b.drafter_bytes = drafter
+                              ? inkling::dspark_fixed_bytes(f.drafter_weights, f.drafter_kv_heads, f.drafter_key_length,
+                                                            f.drafter_window, f.drafter_max_block)
+                              : 0;
+        // the drafter's cache grows with the planned context, like the main rows
+        // (backends/hip/runtime/inkling/backend.hip)
+        const int64_t drafter_row =
+            drafter ? inkling::dspark_bytes_per_position(f.drafter_kv_heads, f.drafter_key_length) : 0;
+        b.cap_bytes_per_pos = row_bytes > 0 ? row_bytes : row.pos_bytes;
+        b.bytes_per_pos = b.cap_bytes_per_pos + drafter_row, b.wanted_ctx = wanted, b.n_expert = f.n_expert,
         b.n_layer = f.n_layer;
         b.loop_start = f.loop_start, b.loop_end = f.loop_end, b.free_host_ram = host_ram;
         b.layer_expert_bytes = per_layer;
