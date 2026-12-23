@@ -36,13 +36,9 @@ public:
     virtual const char* name() const = 0;
 };
 
-// The judge needs a sure class above this probability to store a sentence as sure, a noted one above `noted`, and
-// nothing below. Calibrated per judge on the first set; `sure` is raised until precision reaches 95%.
-//
-// Until a judge is calibrated on a labeled set, nothing it finds is sure: `sure` above 1 cannot be reached. The
-// calibrated values come from the stage run per model (TONA_MEMORY_JUDGE_SURE and _NOTED set them).
+// The share of the four lasting classes together that a sentence needs to be stored (TONA_MEMORY_JUDGE_NOTED sets it).
+// What the judge stores is always noted: an entry becomes sure when the user says it again in another chat, or by hand.
 struct JudgeThresholds {
-    double sure = 2.0;
     double noted = 0.7;
 };
 

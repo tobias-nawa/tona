@@ -340,8 +340,7 @@ void test_chat_found_sentences_are_noted() {
     CHECK(sent[0].content == "You are a coding agent.");
 }
 
-// Thresholds as a calibrated judge would have them (the defaults never say sure)
-const JudgeThresholds kCalibrated{0.9, 0.6};
+const JudgeThresholds kCalibrated{0.6};
 
 // A judge that says what the test wants for a sentence
 struct FakeJudge : MemoryJudge {
@@ -362,6 +361,36 @@ JudgeAnswer lasting(JudgeClass c, double p) {
     return a;
 }
 
+// A client note without any mark that opens every chat is not what a user says again: it stays noted. The same sentence
+// said by the user later in another chat makes it sure.
+void test_a_sentence_that_opens_every_chat_never_becomes_sure() {
+    Scratch s("pm-opening");
+    ProjectMemory pm(s.dir / "projects");
+    pm.set_judge_enabled(true);
+    enable(pm);
+    struct NoteJudge : MemoryJudge {
+        JudgeAnswer judge(std::string_view sentence) override {
+            if (sentence.find("staging-7") != std::string_view::npos) return lasting(JudgeClass::Fact, 0.95);
+            return lasting(JudgeClass::None, 0.95);
+        }
+        const char* name() const override { return "note"; }
+    } judge;
+    const std::string note = "The deployment target of this machine is staging-7.";
+    for (const char* chat_id : {"o1", "o2", "o3"}) {
+        request(pm, chat(note + " Please fix the login test."), scope(1, kKeyA, chat_id));
+        CHECK(pm.judge_idle(judge, kCalibrated, 8, [] { return false; }) >= 1);
+    }
+    const auto p = pm.store().get(1, kKeyA);
+    CHECK(p->entries.size() == 1 && p->entries[0].strength == MemoryStrength::Noted);
+    // Said again in the middle of a chat, in another chat: now it is the user who says it
+    std::vector<Message> later = chat("Hello, I have a question.");
+    later.push_back({"assistant", "Yes?", "", {}});
+    later.push_back({"user", note, "", {}});
+    request(pm, later, scope(1, kKeyA, "o4"));
+    CHECK(pm.judge_idle(judge, kCalibrated, 8, [] { return false; }) >= 1);
+    CHECK(pm.store().get(1, kKeyA)->entries[0].strength == MemoryStrength::Sure);
+}
+
 void test_the_judge_decides_found_sentences() {
     Scratch s("pm-judge");
     ProjectMemory pm(s.dir / "projects");
@@ -377,9 +406,10 @@ void test_the_judge_decides_found_sentences() {
     CHECK(pm.judge_idle(judge, kCalibrated, 8, [] { return false; }) == 1 && judge.calls == 1);
     const auto p = pm.store().get(1, kKeyA);
     CHECK(p->entries.size() == 2);
-    CHECK(p->entries[1].strength == MemoryStrength::Sure &&
+    // What the judge finds is noted, however sure it is; repetition by the user makes it sure
+    CHECK(p->entries[1].strength == MemoryStrength::Noted &&
           p->entries[1].text.find("tabulations") != std::string::npos);
-    // Unsure: noted. Only for now or none: nothing. A judge that cannot answer keeps the sentence waiting.
+    // Only for now or none: nothing. A judge that cannot answer keeps the sentence waiting.
     request(pm, chat("We prefer short commit titles in this repository."), scope(1, kKeyA, "j2"));
     judge.answer = lasting(JudgeClass::Decision, 0.7);
     CHECK(pm.judge_idle(judge, kCalibrated, 8, [] { return false; }) == 1);
@@ -435,6 +465,7 @@ int main() {
     test_erase_and_resend();
     test_chat_found_sentences_are_noted();
     test_the_judge_decides_found_sentences();
+    test_a_sentence_that_opens_every_chat_never_becomes_sure();
     test_peek_matches_the_request();
     test_marker_function();
     std::printf("project memory tests passed\n");

@@ -20,13 +20,13 @@ struct JudgeItem {
     std::string key;
     std::string session;  // hash of the chat, as the entries carry it
     std::string sentence;
+    bool opening = false;  // from the first message of the chat (see NewEntry::opening)
 };
 
-// What the answer of the judge makes of a sentence: nothing, or an entry of this kind and strength
+// What the answer of the judge makes of a sentence: nothing, or a noted entry of this kind
 struct JudgeVerdict {
     bool store = false;
     MemoryKind kind = MemoryKind::Fact;
-    MemoryStrength strength = MemoryStrength::Noted;
 };
 
 // Highest of rule, decision, fact and dead end wins if it is above the thresholds and above "only now" and "none".
