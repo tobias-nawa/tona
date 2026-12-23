@@ -82,7 +82,8 @@ if(TARGET tona-check)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME cpu_backend COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/../tools/cpu_backend_check.py
         --build $<TARGET_FILE_DIR:tona-check> --models ${CMAKE_BINARY_DIR}/mini-models --only coder,ornith --steps 2)
-    set_tests_properties(cpu_backend PROPERTIES LABELS unit TIMEOUT 1500)
+    # it also writes the mini models that bench_mini reads
+    set_tests_properties(cpu_backend PROPERTIES LABELS unit TIMEOUT 1500 FIXTURES_SETUP mini_models)
 endif()
 
 # tona-bench's prompt and picks stay inside the tokenizer's tokens; then the bench itself on the mini Coder, on the cpu
@@ -91,7 +92,7 @@ tona_unit_test(bench_tokens SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_bench_t
 if(TARGET tona-bench)
     add_test(NAME bench_mini COMMAND tona-bench ${CMAKE_BINARY_DIR}/mini-models/mini/mini.gguf --backend cpu -p 48 -d 2
         -r 1 --ctx 128)
-    set_tests_properties(bench_mini PROPERTIES LABELS unit TIMEOUT 600)
+    set_tests_properties(bench_mini PROPERTIES LABELS unit TIMEOUT 600 FIXTURES_REQUIRED mini_models)
 endif()
 
 # The commit a build was made from, next to the binary (scripts/ab_plan.py reads tona-server.commit)
