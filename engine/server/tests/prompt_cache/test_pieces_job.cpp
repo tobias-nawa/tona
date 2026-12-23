@@ -148,6 +148,30 @@ void test_job_deadline_and_read_failure(const fs::path& base) {
     EXPECT(steps > 1 && count_ext(dir, ".bin") == 1 && count_ext(dir, ".tmp") == 0 && writer.count() == 1);
 }
 
+// Three requests with the same long start, the stash never fits: the second computes the start and writes a file of
+// it, the third takes it from the SSD without a restart (the first request has nothing to share yet)
+void test_third_request_reuses_the_file(const fs::path& base, const Env& e) {
+    const JobEnv je(base, "reuse");
+    RecoveryBackend be(tona::test::lc::VOCAB, 8192);
+    be.enable_pieces();
+    Generator gen(e.model, be, nullptr, e.tok, e.chat);
+    const auto request = [&](int tail) {
+        auto p = prompt_of(3000);
+        for (int i = 0; i < 300; ++i) p.push_back(20 + (tail * 7 + i) % 13);
+        const PrefillInfo info = gen.prefill(p);
+        gen.flush_disk();
+        return info;
+    };
+    (void)request(1);
+    (void)request(2);
+    auto unrelated = prompt_of(3400);  // replaces the restore point of the slot
+    for (auto& t : unrelated) t = 40 + t % 5;
+    gen.prefill(unrelated);
+    gen.flush_disk();
+    const PrefillInfo third = request(3);
+    EXPECT(third.reused >= 2900 && third.disk_ms > 0.0);
+}
+
 }  // namespace
 
 int main() {
@@ -165,6 +189,7 @@ int main() {
         test_end_by_foreign_tokens(tmp.path(), env);
         test_end_by_low_ram(tmp.path(), env);
         test_end_by_destruction(tmp.path(), env);
+        test_third_request_reuses_the_file(tmp.path(), env);
         test_job_deadline_and_read_failure(tmp.path());
     });
 }
