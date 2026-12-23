@@ -12,8 +12,9 @@ and the same bytes planned (#1636)?
   desktop's share explain the gap between the plan and the card.
 - Tooling active: a per-second reader of the used VRAM and GTT (system memory held by the card), the clocks and the
   power of the card; the machine was not quiet (other programs held 0.8 to 1.1 GiB of VRAM, load average 10 to 13), so the
-  values carry that noise. `tools/hw_report.py` and `tools/quiet_check.py` ran before each stage; every stage logged a
-  quiet warning (CPU use of other programs, load average).
+  values carry that noise. `tools/hw_report.py` and `tools/quiet_check.py` ran before each stage; the early stages (context
+  curve, ballast) logged a quiet warning (CPU use of other programs, load average); the window of the 262,144 against
+  180,000 runs (`p9k`, quiet check `ok` at 13:45:32) and of the eight-prompt runs had none.
 
 ## Speed against the context (planner of the time, memory read from `hipMemGetInfo`)
 
@@ -195,8 +196,8 @@ and outer experts partly in host RAM; at 180,000 every expert resident.
 Decode with 110 of 128 slots: -8.0 % tok/s (spread under 1 %), +3.4 % ms per pass (the coordinator's reading of the
 server logs, repeats 2 to 6: 35.56 against 34.27 ms, +3.8 %; 58.5 against 63.9 tok/s); prefill -1.3 %. The earlier
 expectation (6 to 10 % at 111 slots, 0.6 % per slot) was wrong on both counts: the 16K prompt loses 0.11 % per missing
-slot. Accepted tokens per pass were 2.08 against 2.18 on this prompt; the replies of the two arms differ (experts left in
-host RAM are computed on the CPU).
+slot. Accepted tokens per pass were 2.08 against 2.18 on this prompt; the replies of the two arms differ (the replies of the two arms also differ; the experts left in host
+RAM are read by the GPU over PCIe).
 
 ## Is the lower tokens per pass real? Eight prompts, order A B B A
 
@@ -215,7 +216,7 @@ arm.
 | 7 | 2.16 / 2.14 | 69.3 / 65.6 | -5.3 % |
 | 8 | 2.30 / 2.21 | 73.9 / 67.0 | -9.3 % |
 
-Mean tokens per pass 2.55 against 2.55: the drop to 2.08 on the 16K prompt was the prompt, not the experts on the CPU. The
+Mean tokens per pass 2.55 against 2.55: the drop to 2.08 on the 16K prompt was the prompt, not the experts in host RAM. The
 loss is in time per pass: median 31.74 against 33.66 ms (+6.0 %), mean decode -6.2 % for 12.6 % of the expert bytes
 missing, so kappa = 0.49 per unit of the missing share of expert bytes (short chat; the 16K prompt gives 0.30 because
 attention takes a larger part of the pass). `kLossPerMissingShare` is 0.49.
@@ -231,7 +232,7 @@ Rule calculated with kappa 0.49 (desktop counted, int4 rows with drafter, floor 
 | 20 GB | 262,144 | 128 | -: not measured |
 | 24 GB | 262,144 | 128 | -: not measured |
 
-One repeat of the 262,144 start of round 1 took 44.6 ms per pass (13:46:11), not explained.
+One repeat of the 262,144 start of round 1 took 44.6 ms per pass (13:46:11): the per-second reader shows the GPU clock at 1,521 to 1,539 MHz and 49 to 50 W for three seconds (13:46:06 to 13:46:08; usual 3,400 MHz and 135 W) with the GPU busy, used VRAM and GTT unchanged: a clock drop, cause not found.
 
 Ministral 3 at request 262,144 on the 16 GB card (int8 rows, no experts): 75,284 positions given, 880 MiB free after the
 load against a reserve of 1,024 MiB (the cache is not sized after the load yet on this model). Granite: -: not measured
@@ -252,6 +253,20 @@ change since the morning is outside the engine code (not found).
 Ministral 3 (int8 rows, request 262,144, 16 GB card): the runtime probe runs before the planner reads the card; with
 1,696 MiB held by other programs at the start the engine gave 65,127 positions and 1,049 MiB stayed free after the load
 (reserve 1,024 MiB). Before the probe it gave 75,284 positions with 973 MiB held by others and 880 MiB free after the load
-(144 MiB short of the reserve). rc.8 planned on `hipMemGetInfo` and did not count the others' memory or the runtime: with
-today's 1,696 MiB held it would have promised about 85,500 positions (calculated) and left the card over-full. The
-smaller context now is the memory the other programs hold. Granite: -: not measured (not in the model catalog).
+(144 MiB short of the reserve). rc.8 stored the cache as F16 (163,840 B per position, int8 rows came after rc.8), planned on
+`hipMemGetInfo` and did not count the others' memory or the runtime: with today's 1,696 MiB held it would have planned
+about 48,100 positions (calculated from the same free memory) and left the card over-full; 65,127 is more context than
+rc.8 gave on this card. K8V4 (71,680 B per position) is not the default on HIP yet.
+Granite: -: not measured (not in the model catalog).
+
+## Where the time of a missing slot goes (section times, short prompt, `TONA_INKLING_PROF=1`)
+
+The experts in host RAM are not computed on the CPU: the GPU kernels read them from mapped host memory over PCIe. Two
+starts per arm with the same short prompt; the card had less free memory than in the earlier runs, so the "all resident"
+arm held 105 and the auto arm 112 outer slots per layer (7 slots apart). Per call in a verify pass, ms: expert gate/up 7.26
+and 8.15 (112 slots) against 8.25 and 7.93 (105); expert down 5.47 and 6.02 against 6.27 and 6.07; every other section
+(attention 2.55 to 2.59, QKV 3.57 to 3.73, expert group 0.39 to 0.40, router 0.71 to 0.75) equal within 3 %. The added time
+sits in the two expert matvec sections, where the kernel waits for the PCIe reads. Overlap with the attention of a long
+prompt was not measured (no 16K arm with sections). Idea, not built: the resident experts are the first `n` by index; choosing
+them by how often the router picks them (a profile of the model or counters of the first requests) lowers the picks that
+go over PCIe.
