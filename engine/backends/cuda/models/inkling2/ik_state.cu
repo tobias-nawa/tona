@@ -265,6 +265,16 @@ bool IkForward::Impl::all_experts_resident() const {
     return vram_experts < 0 || vram_experts >= E;
 }
 
+// The mapped host block of an expert tensor (empty when all its experts are in VRAM): the staged read keys on where a
+// pick lives, not on its id, so any order of the experts in VRAM works
+void IkForward::Impl::exp_host_range(const TensorInfo& t, const uint8_t*& lo, const uint8_t*& hi) const {
+    lo = hi = nullptr;
+    const auto it = off_exp_.find(&t);
+    if (it == off_exp_.end() || it->second.host.bytes() == 0) return;
+    lo = it->second.host.dev_as<uint8_t>();
+    hi = lo + it->second.host.bytes();
+}
+
 const uint8_t* const* IkForward::Impl::exp_ptrs(uint32_t layer, const TensorInfo& t) {
     const int E = (int)h.n_expert;
     const int vram_n = vram_experts_for(layer);

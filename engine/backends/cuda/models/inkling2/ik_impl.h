@@ -23,6 +23,7 @@
 #include "backends/cuda/kernels/matvec.h"
 #include "backends/cuda/models/inkling2/ik_expert_order.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"
+#include "backends/cuda/models/inkling2/ik_host_probe.h"
 #include "backends/cuda/models/inkling2/ik_host_ring.h"
 #include "backends/cuda/models/inkling2/ik_prof.h"
 #include "core/backend.h"
@@ -101,7 +102,8 @@ struct IkForward::Impl {
     void recover();
 
     // Weights
-    const DevBuf& raw(const TensorInfo& t);                               // the bytes of a tensor, uploaded once
+    const DevBuf& raw(const TensorInfo& t);  // the bytes of a tensor, uploaded once
+    void exp_host_range(const TensorInfo& t, const uint8_t*& lo, const uint8_t*& hi) const;  // the mapped block
     const uint8_t* const* exp_ptrs(uint32_t layer, const TensorInfo& t);  // null when layer's experts all fit in VRAM
     int vram_experts_for(uint32_t layer) const;
     bool all_experts_resident() const;
@@ -247,6 +249,8 @@ struct IkForward::Impl {
         return v.index == h.n_visits() - 1 && !trace && n_logits == 0 && feat_taps.empty() && nt > (int)h.conv;
     }
     IkProf prof;
+    IkHostProbe probe;         // TONA_IK_HOSTPROBE=1
+    IkProfWindow prof_window;  // TONA_IK_PROFWINDOW=<pos>:<passes>
     IkQuantX qx_in, qx_o, qx_y, qx_act, qx_head, qx_head_wide;
 };
 
