@@ -15,7 +15,7 @@ void register_model() {
                           {RecurrentKind::DeltaNet, false, true, false, true, false},
                           {true, true, true},
                           [](Gguf&& g) { return std::make_unique<Qwen4ExpModel>(std::move(g)); },
-                          tona::kv8::int8_card_rows("Qwen4")});
+                          tona::kv8::int8_card_rows("Qwen4 and Coder")});
 }
 
 }  // namespace tona::models::qwen4exp

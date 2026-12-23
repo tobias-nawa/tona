@@ -48,22 +48,25 @@ constexpr uint32_t formats(std::initializer_list<StateFormat> list) {
 // What one model offers: the format it starts with and the formats it supports, per platform. `model` is the name the
 // one-line notice shows.
 //
-// A model whose cache has one format that is no value of the setting (the 4-bit floating point cache of Bienenelfe, the
-// float cache of the reader) names it in `native`: any other value gives the notice and the model runs as it does.
+// A platform where the cache has one format that is no value of the setting (the 4-bit floating point cache of
+// Bienenelfe, the f32 cache of a host reference) names it in `native`: any other value gives the notice and the model
+// runs as it does.
 struct ModelFormats {
     const char* model = "";
     std::array<StateFormat, kPlatformCount> start{};
     std::array<uint32_t, kPlatformCount> supported{};  // bit set of format_bit()
-    const char* native = "";                           // the one cache format outside the setting, or empty
+    std::array<const char*, kPlatformCount> native{};  // per platform: the one format outside the setting, or null
 };
 
 // The row of the models whose cache is int8 on a graphics card (the Ornith family, Qwen4, Bolt): AMD has that one
-// format, NVIDIA also keeps F16 rows, a Mac and the CPU reference hold F16
+// format, NVIDIA also keeps F16 rows, a Mac holds F16, and the CPU reference f32 unless TONA_REF_KV8 asks for the
+// rounded row (a test setting, not a value of this one)
 constexpr ModelFormats int8_card_rows(const char* model) {
     using F = StateFormat;
     return {model,
-            {F::Int8, F::Int8, F::F16, F::F16},
-            {formats({F::Int8}), formats({F::Int8, F::F16}), formats({F::F16}), formats({F::F16})}};
+            {F::Int8, F::Int8, F::F16, F::Int8},
+            {formats({F::Int8}), formats({F::Int8, F::F16}), formats({F::F16}), 0},
+            {nullptr, nullptr, nullptr, "f32"}};
 }
 
 // The row of a model with one cache format on every platform, `format`
@@ -74,7 +77,9 @@ constexpr ModelFormats single_format_rows(const char* model, StateFormat format)
 }
 
 // The row of a model whose one cache format is no value of the setting (`native` names it)
-constexpr ModelFormats native_rows(const char* model, const char* native) { return {model, {}, {}, native}; }
+constexpr ModelFormats native_rows(const char* model, const char* native) {
+    return {model, {}, {}, {native, native, native, native}};
+}
 
 // The setting as a request: unset, empty and "auto" ask for the start of the model; a word nobody knows is an error
 // that names the words (read at every model load)
@@ -122,12 +127,12 @@ inline std::string supported_words(uint32_t bits) {
 inline Resolved resolve(const ModelFormats& m, KvPlatform p, Request r) {
     const size_t i = platform_index(p);
     Resolved out;
-    if (m.native[0] != '\0') {
+    if (m.native[i] != nullptr) {
         out.native_only = true;
         if (r != Request::Auto)
             out.notice = std::string(m.model) +
                          " does not support TONA_KV_FORMAT=" + format_word(format_of(r, StateFormat::Int8)) + " on " +
-                         platform_word(p) + "; its cache has one format, " + m.native + ".";
+                         platform_word(p) + "; its cache has one format, " + m.native[i] + ".";
         return out;
     }
     out.format = format_of(r, m.start[i]);

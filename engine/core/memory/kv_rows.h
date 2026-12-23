@@ -14,8 +14,12 @@
 //           nemotron_h/nh_plan.h, Inkling (ik_backend.cu) and Ministral (ministral3/forward.cu); the Ornith family
 //           places the cache by backends/cuda/kv_plan.h (VRAM head, pinned RAM for the rest); NVFP4 for
 //           Bienenelfe (kolibri1/plan.h)
-//   Metal   f32 (FP16 only with TONA_METAL_KV_FP16=1): qwen35moe/runner.mm, qwen4exp/seq.mm (plus the raw indexer key),
-//           nemotron_h/pass.h; int8 for Inkling and Ministral
+//   Metal   F16 for Ornith, Qwen4, the Coder and Bolt (qwen35moe/runner.mm, qwen4exp/seq.mm, nemotron_h/pass.h; the
+//           start format of models/kv_choice.h int8_card_rows, which backends/metal/switches.h reads too, so the plan
+//           and the engine cannot differ; TONA_METAL_KV_FP16=0 is a diagnostic that brings f32 back); Qwen4 and the
+//           Coder add the indexer pool of qwen4exp/seq.mm (one f32 row of idx_dim per block of idx_block positions and
+//           layer) and their MTP layer the raw indexer key (idx_dim f32 per position); int4 for Inkling, int8 for
+//           Ministral
 // The layouts are the hyperparameters of the shipped files; engine/backends/cuda/tests/test_setup_plan_matrix.cpp
 // derives each from them with the engine's own functions (is_attn, is_qsa, the visit list of the loop) and the Ornith
 // CUDA row from compute_seq_layout. A cache format or placement that changes is one line in the block "formats and
@@ -26,6 +30,7 @@
 #include <string_view>
 
 #include "models/inkling/kv_platform.h"
+#include "models/kv_choice.h"
 #include "models/kv_int8.h"
 #include "models/ministral3/kv_platform.h"
 
@@ -66,9 +71,7 @@ constexpr int64_t row_bytes(Fmt f, int n_kv, int head_dim) {
 }
 
 // Formats and placements, one line each (Hip, Cuda, Metal)
-inline constexpr Fmt kOrnithFamilyHip = Fmt::Int8;
-inline constexpr Fmt kOrnithFamilyCuda = Fmt::Int8;
-inline constexpr Fmt kOrnithFamilyMetal = Fmt::F32;
+// The Ornith family: the start formats of its row of models/kv_choice.h, the same constants the engines read
 // Inkling: the platform's default format of models/inkling/kv_platform.h (the line to change after a platform's proof)
 constexpr Fmt fmt_of(tona::kv8::StateFormat f) {
     return f == tona::kv8::StateFormat::Int4   ? Fmt::Int4
@@ -76,6 +79,12 @@ constexpr Fmt fmt_of(tona::kv8::StateFormat f) {
            : f == tona::kv8::StateFormat::F16  ? Fmt::F16
                                                : Fmt::Int8;
 }
+inline constexpr tona::kv8::ModelFormats kFamilyFormats = tona::kv8::int8_card_rows("");
+inline constexpr Fmt kOrnithFamilyHip = fmt_of(kFamilyFormats.start[tona::kv8::platform_index(tona::KvPlatform::Hip)]);
+inline constexpr Fmt kOrnithFamilyCuda =
+    fmt_of(kFamilyFormats.start[tona::kv8::platform_index(tona::KvPlatform::Cuda)]);
+inline constexpr Fmt kOrnithFamilyMetal =
+    fmt_of(kFamilyFormats.start[tona::kv8::platform_index(tona::KvPlatform::Metal)]);
 inline constexpr Fmt kInklingHip = fmt_of(tona::inkling::kKvDefaultHip);
 inline constexpr Fmt kInklingCuda = fmt_of(tona::inkling::kKvDefaultCuda);
 inline constexpr Fmt kMinistralHip = fmt_of(tona::ministral3::kKvDefaultHip);
@@ -114,6 +123,19 @@ constexpr int kMaxAgentsAll = 4;
 constexpr double kInklingVramShare = 0.25;        // models/inkling/vram_plan.h plan_offload
 constexpr double kOrnithFamilyVramShare = 0.135;  // core/memory/kv_place.h kOrnithFamilyKvPolicy once the split is in
 
+// The indexer of Qwen4 and the Coder (qwen4exp): one f32 key of idx_dim values per position in the raw buffer of the
+// MTP layer, and one pooled f32 row of idx_dim per block of idx_block positions in every attention layer
+// (backends/metal/models/qwen4exp/seq.mm alloc_qsa_bufs; models/qwen4exp/qwen4exp.cpp checks idx_dim == 128, the block
+// size comes from the file and is 4 in the shipped ones)
+struct Indexer {
+    int dim;
+    int block;
+};
+constexpr Indexer kQsaIndexer{128, 4};
+constexpr Indexer kNoIndexer{0, 1};
+constexpr int64_t indexer_pool_bytes(const Indexer& x) { return int64_t{x.dim} * 4 / x.block; }
+constexpr int64_t indexer_raw_bytes(const Indexer& x) { return int64_t{x.dim} * 4; }
+
 constexpr Layout kCoderLayout{12, 2, 256};
 constexpr Layout kOrnithLayout{10, 2, 256};  // Qwen4 has the same attention layers
 constexpr Layout kBoltLayout{8, 2, 128};
@@ -145,11 +167,11 @@ constexpr BackendRow cuda_family(const Layout& l, bool mtp, int agents = kMaxAge
             false,
             agents};
 }
-// Metal: Qwen4 and the Coder add the raw f32 indexer key (512 bytes per layer, qwen4exp/seq.mm); the MTP layer there is
-// the same (the Ornith one is assumed equal: not read to the line)
-constexpr BackendRow metal_family(const Layout& l, int indexer_bytes, bool mtp) {
-    return {row_of(l, kOrnithFamilyMetal) + int64_t{l.layers} * indexer_bytes,
-            mtp ? layer_of(l, kOrnithFamilyMetal) + indexer_bytes : 0,
+// Metal: Qwen4 and the Coder keep the pooled indexer rows next to every cache layer, and their MTP layer the raw key
+// too (qwen4exp/seq.mm: "raw only for the MTP head's layers"); the cache format is the start format of the family row
+constexpr BackendRow metal_family(const Layout& l, const Indexer& x, bool mtp) {
+    return {row_of(l, kOrnithFamilyMetal) + int64_t{l.layers} * indexer_pool_bytes(x),
+            mtp ? layer_of(l, kOrnithFamilyMetal) + indexer_pool_bytes(x) + indexer_raw_bytes(x) : 0,
             Placement::Unified,
             0.0,
             false,
@@ -176,16 +198,16 @@ constexpr int64_t kInklingDrafterRow = row_bytes_f16(8, 128);
 // (inkling2/backend.mm seqs_from_env), so the table keeps the engine's maximum there. Ministral: one on HIP and CUDA.
 inline constexpr Model kModels[] = {
     {"coder-iq1_m", kCoderLayout, hip_ram(kCoderLayout, true), cuda_family(kCoderLayout, true),
-     metal_family(kCoderLayout, 512, true)},
+     metal_family(kCoderLayout, kQsaIndexer, true)},
     {"ornith-1.5-35b-a3b", kOrnithLayout, hip_ram(kOrnithLayout, true), cuda_family(kOrnithLayout, true),
-     metal_family(kOrnithLayout, 0, true)},
+     metal_family(kOrnithLayout, kNoIndexer, true)},
     {"qwen4-35b-a3b", kOrnithLayout, hip_ram(kOrnithLayout, true), cuda_family(kOrnithLayout, true),
-     metal_family(kOrnithLayout, 512, true)},
+     metal_family(kOrnithLayout, kQsaIndexer, true)},
     {"nemotron-bolt-74b-a9b-24gb",
      kBoltLayout,
      {row_of(kBoltLayout, kOrnithFamilyHip), 0, Placement::Ram, 0.0, false, 1},
      cuda_family(kBoltLayout, false, 1),
-     metal_family(kBoltLayout, 0, false)},
+     metal_family(kBoltLayout, kNoIndexer, false)},
     {"inkling-2-mini-iq3_s", kInklingLayout,
      engine_vram(kInklingLayout, kInklingHip, kInklingDrafterRow, kInklingVramShare, true),
      engine_vram(kInklingLayout, kInklingCuda, kInklingDrafterRow, kInklingVramShare, true),
