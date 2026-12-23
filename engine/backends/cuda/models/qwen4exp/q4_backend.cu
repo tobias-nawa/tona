@@ -19,6 +19,7 @@
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "models/model_registry.h"
 
 namespace tona::cuda {
 
@@ -59,7 +60,8 @@ public:
         : dev_(init_device()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
         if (o.drafter || !o.feat_layers.empty()) q4_unsupported("the DFlash drafter");
         const int seqs = q4_seqs_from_env();
-        const KvPlanOptions kv_opt = kv_options_from_env(dev_);
+        const KvPlanOptions kv_opt =
+            kv_options_from_env(dev_, tona::model_descriptor(tona::ArchId::Qwen4Exp).kv_formats);
         const Q4SeqLayout sl = compute_q4_seq_layout(m.hp(), kv_opt.int8);
         OffloadLimits lim = q4_read_limits(dev_, max_ctx_, seqs);
         const size_t mtp_wb = q4_mtp_weight_bytes(o.mtp);
