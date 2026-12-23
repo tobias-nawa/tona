@@ -172,6 +172,41 @@ void test_third_request_reuses_the_file(const fs::path& base, const Env& e) {
     EXPECT(third.reused >= 2900 && third.disk_ms > 0.0);
 }
 
+// The load side: no room for the whole file, or a disk slower than computing, is not an error. The prompt is computed.
+void test_load_refused_falls_back_to_computing(const fs::path& base, const Env& e) {
+    const JobEnv je(base, "refuse");
+    RecoveryBackend be(tona::test::lc::VOCAB, 8192);
+    be.enable_pieces();
+    Generator gen(e.model, be, nullptr, e.tok, e.chat);
+    const auto request = [&](int tail) {
+        auto p = prompt_of(3000);
+        for (int i = 0; i < 300; ++i) p.push_back(20 + (tail * 7 + i) % 13);
+        const PrefillInfo info = gen.prefill(p);
+        gen.flush_disk();
+        return info;
+    };
+    (void)request(1), (void)request(2);
+    auto unrelated = prompt_of(3400);
+    for (auto& t : unrelated) t = 40 + t % 5;
+    gen.prefill(unrelated);
+    gen.flush_disk();
+    const EnvVar low("TONA_TEST_FREE_RAM_GB", "0.01");  // not even the floor
+    const PrefillInfo third = request(3);
+    EXPECT(third.reused == 0 && third.disk_ms == 0.0 && third.computed == 3300);
+}
+
+// load_pays: unknown rates say yes, a slow disk says no, a fast one yes
+void test_load_pays_formula() {
+    CheckpointPolicy p;
+    EXPECT(p.load_pays(1e12, 10));      // nothing measured
+    p.observe_prefill(10000, 1.0);      // 10000 tokens/s
+    p.observe_disk(1e9, 1.0, true);     // 1 GB/s
+    EXPECT(p.load_pays(1e9, 20000));    // 1 s against 2 s
+    EXPECT(!p.load_pays(1e9, 5000));    // 1 s against 0.5 s
+    p.observe_disk(1e9, 100.0, false);  // a write after a read does not replace the measured read rate
+    EXPECT(p.load_pays(1e9, 20000));
+}
+
 }  // namespace
 
 int main() {
@@ -190,6 +225,8 @@ int main() {
         test_end_by_low_ram(tmp.path(), env);
         test_end_by_destruction(tmp.path(), env);
         test_third_request_reuses_the_file(tmp.path(), env);
+        test_load_refused_falls_back_to_computing(tmp.path(), env);
+        test_load_pays_formula();
         test_job_deadline_and_read_failure(tmp.path());
     });
 }

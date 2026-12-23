@@ -49,6 +49,8 @@ public:
     int slot() const { return s_.slot; }
     int64_t pos() const { return s_.head.pos; }
     const std::vector<int32_t>& tokens() const { return s_.head.tokens; }
+    size_t kv_written() const { return w_->written(); }
+    double kv_busy_s() const { return w_->busy_s(); }
 
     // One piece. Dropped: no file (a failed read or write, over the budget or the deadline); Done: published.
     bool expired() const { return elapsed_s() > s_.deadline_s; }

@@ -45,6 +45,7 @@ public:
     bool done() const { return plane_ >= kv_.planes.size(); }
     size_t written() const { return done_; }
     size_t total() const { return total_; }
+    double busy_s() const { return busy_; }
 
     // One piece to `out`. false: at the running mean rate the whole file would take longer than kv.budget_s
     bool step(NewFile& out) {

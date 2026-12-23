@@ -127,6 +127,8 @@ void Generator::pieces_pump(bool idle) {
                 // The first one only: a long session writes many, and the line tells a test which path produced the
                 // file
                 static std::atomic_flag logged;
+                if (st == PiecesJob::Step::Done)
+                    ckpt_policy_.observe_disk(static_cast<double>(pieces_->kv_written()), pieces_->kv_busy_s(), false);
                 if (st == PiecesJob::Step::Done && !logged.test_and_set())
                     fprintf(stderr, "Checkpoint of %zu tokens written to the SSD in pieces\n",
                             pieces_->tokens().size());

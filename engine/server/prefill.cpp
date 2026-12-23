@@ -3,6 +3,7 @@
 // Prompt processing: pick the best source to continue from, compute the rest, create intermediate checkpoints
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -14,6 +15,8 @@
 #include "base/nan_guard.h"
 #include "base/stall.h"
 #include "core/image_rows.h"
+#include "core/memory/budget.h"
+#include "core/memory/priority.h"
 #include "server/cache/image_tags.h"
 #include "server/generator.h"
 #include "server/run_split.h"
@@ -263,17 +266,55 @@ Generator::CheckpointPlan Generator::plan_checkpoints(const std::vector<int32_t>
     return plan;
 }
 
+namespace {
+
+uint64_t file_bytes(const std::string& path) {
+    std::error_code ec;
+    const auto n = std::filesystem::file_size(path, ec);
+    return ec ? 0 : static_cast<uint64_t>(n);
+}
+
+// A whole load needs the file's bytes in RAM next to the floor (the piece-wise load is for backends that read in
+// pieces), and pays only if reading is quicker than computing the tokens it saves. A refused load is not an error: the
+// prompt is computed.
+bool load_wanted(const CheckpointPolicy& policy, const OnDisk& od, size_t have) {
+    static std::atomic_flag logged_ram, logged_rate;
+    const double bytes = static_cast<double>(file_bytes(od.path));
+    if (!backend::transient_fits(bytes, backend::free_ram_bytes())) {
+        if (!logged_ram.test_and_set())
+            fprintf(stderr, "Checkpoint of %zu tokens on the SSD not loaded: %.1f GB do not fit into free RAM\n",
+                    od.tokens.size(), bytes / 1e9);
+        return false;
+    }
+    if (!policy.load_pays(bytes, od.tokens.size() - std::min(have, od.tokens.size()))) {
+        if (!logged_rate.test_and_set())
+            fprintf(stderr, "Checkpoint of %zu tokens on the SSD not loaded: computing the tokens is quicker\n",
+                    od.tokens.size());
+        return false;
+    }
+    return true;
+}
+
+void observe_disk_read(CheckpointPolicy& policy, const OnDisk& od, double seconds) {
+    policy.observe_disk(static_cast<double>(file_bytes(od.path)), seconds, true);
+}
+
+}  // namespace
+
 // A checkpoint from the SSD, if it matches longer than everything in RAM: take it in as a stashed conversation
 void Generator::load_disk_checkpoint(const std::vector<int32_t>& prompt, Source& src, PrefillInfo& info) {
     const std::optional<OnDisk> od = disk_writer_.find_best(prompt, src.len, want_images_);
-    if (!od) return;
+    if (!od || !load_wanted(ckpt_policy_, *od, src.len)) return;
     const ScopedKeep keep_guard(keep_);
     if (src.pick == 2) keep_ = stash_[src.stash].used;
     const auto ts = Clock::now();
     make_room_for(od->tokens, static_cast<double>(backend_.stash_bytes()));
     backend::HostSnap raw;
     std::vector<float> logits;
-    if (disk_read(*od, raw, logits)) {
+    const auto tr = Clock::now();
+    const bool read_ok = disk_read(*od, raw, logits);
+    if (read_ok) observe_disk_read(ckpt_policy_, *od, ms_since(tr) * 1e-3);
+    if (read_ok) {
         Stashed got;
         got.snap = dedup_insert(std::move(raw), stash_peers(), backend_.snap_layout(), fingerprint_);
         got.logits = std::move(logits);
