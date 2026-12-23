@@ -105,6 +105,15 @@ Routing route_sigmoid_eps(const std::vector<float>& logits, const float* bias, i
     return r;
 }
 
+Routing route_forced(const std::vector<float>& logits, const std::vector<int>& experts, float eps, float scale) {
+    float sum = 0.0f;
+    for (int e : experts) sum += sigmoid(logits[e]);
+    Routing r;
+    r.experts = experts;
+    for (int e : experts) r.weights.push_back(sigmoid(logits[e]) / (sum + eps) * scale);
+    return r;
+}
+
 std::vector<float> attend_rel(const RelAttend& s, const float* q, const std::vector<float>& K,
                               const std::vector<float>& V, const float* bias, const float* sink) {
     const int64_t first = s.first, last = s.last;
