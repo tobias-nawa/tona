@@ -64,9 +64,9 @@ public:
         return std::format(
             "after {} pieces of {:.0f} KB on average ({:.0f} MB in {:.2f} s, {:.0f} MB/s) the file would take {:.1f} "
             "s, "
-            "computing the tokens again takes {:.1f} s",
+            "computing the tokens again takes {:.1f} s (fixed {:.1f} ms and {:.2f} ms per MB per piece)",
             w_->pieces(), mb * 1e3 / static_cast<double>(w_->pieces()), mb, w_->busy_s(), mb / w_->busy_s(),
-            w_->projected_s(), w_->budget_s());
+            w_->projected_s(), w_->budget_s(), w_->fixed_ms(), w_->ms_per_mb());
     }
     Step step() {
         try {
