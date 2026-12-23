@@ -272,7 +272,10 @@ def main(argv=None):
     ap.add_argument("--words", type=Path, help="JSON {seed: {section index: [search words]}} from recall_words_gen.py")
     ap.add_argument("--label", default="baseline")
     ap.add_argument(
-        "--facts", choices=("1", "2"), default="1", help="fact set; 2 was written after the options were fixed"
+        "--facts",
+        choices=("1", "2", "3"),
+        default="1",
+        help="fact set; 2 and 3 were written after the options were fixed",
     )
     ap.add_argument("--compare", nargs="+", help="labels of earlier runs: print their hit@3 side by side and stop")
     a = ap.parse_args(argv)

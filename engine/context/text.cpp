@@ -159,7 +159,10 @@ void add_search_terms(std::vector<std::string>& sorted_terms, const std::vector<
     if (words.empty()) return;
     std::string joined;
     for (const auto& w : words) joined += w + "\n";
-    for (auto& t : terms(joined, opts)) sorted_terms.push_back(std::move(t));
+    for (auto& t : terms(joined, opts)) {
+        if (std::binary_search(sorted_terms.begin(), sorted_terms.end(), t)) continue;
+        sorted_terms.push_back(kSearchMark + t);
+    }
     std::sort(sorted_terms.begin(), sorted_terms.end());
     sorted_terms.erase(std::unique(sorted_terms.begin(), sorted_terms.end()), sorted_terms.end());
 }
