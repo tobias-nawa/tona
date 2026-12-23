@@ -291,11 +291,26 @@ int kv_max_agents(const std::string& backend, const std::string& model) {
 // Context per agent for a cache in RAM: the largest context that fits above the pinned experts (plan_context). Where
 // not even the first step fits, the RAM limit is below the experts' and the cache is not what limits the context: the
 // floor is then the positions the setup hands out in total (kContextFloor per wanted agent), shared by the agents.
-static int ram_ctx(const std::string& backend, const Settings& s, int agents) {
+static int ram_only_ctx(const std::string& backend, const Settings& s, int agents) {
     const int stepped = plan_context(
         {s.ram_gb, model_memory_of(s).pin_all_gb(), kv_bytes_per_pos(backend, s.model, s.drafter), agents});
     if (stepped > kContextFloor) return stepped;
     return std::max(kContextFloor, kContextFloor * (s.ram_gb >= kTwoAgentRamGb ? 2 : 1) / agents);
+}
+
+// Context the graphics memory holds for the bytes per position that always live there (the indexer pools of Qwen4 and
+// the Coder), next to a cache that sits in RAM or split: the card less the dense weights and the experts' minimum
+// slots, divided by the pools of all agents. The RAM limit above stays; the smaller of the two decides.
+static int ram_ctx(const std::string& backend, const Settings& s, int agents) {
+    const int by_ram = ram_only_ctx(backend, s, agents);
+    const kvrows::BackendRow& r = row_of(backend, s.model);
+    const bool drafting = !(s.drafter == "none" || s.drafter.empty());
+    const int64_t pool = r.vram_only_bytes + (drafting ? r.drafter_vram_bytes : 0);
+    if (pool <= 0) return by_ram;
+    const double room_gb = vram_allowance_gb(row_of(backend, s.model), s, agents);
+    if (room_gb <= 0) return by_ram;  // the card does not hold the model at all: check() says so, not the context
+    const double by_vram = room_gb * GB / (pool * std::max(1, agents));
+    return static_cast<int>(std::min<double>(by_ram, by_vram));
 }
 
 int plan_kv_context(const std::string& backend, const Settings& s) {
