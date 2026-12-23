@@ -101,6 +101,10 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 
 ### Changed
 
+- Deleting a chat in the app also deletes what the engine kept of it: copies on the SSD and in memory, Lookback
+  summaries, and the notes Tona took from it on its own; notes you asked for stay. `tona cache clear` removes the stored
+  conversations of all models, and `POST /admin/forget` does the same through the API for the whole server. Files from
+  earlier versions that belong to no known chat are deleted at the first start.
 - `TONA_MINERU_THREADS` is now `TONA_READER_THREADS`: a setting names its task, not a model. The old name is not read
   any more.
 
