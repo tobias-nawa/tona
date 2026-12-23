@@ -43,6 +43,7 @@ int64_t fit_context(const Mistral3Model& m, int64_t wanted) {
         r.reserve_bytes = reserve;
         r.free_bytes = free_vram;
         r.total_bytes = (int64_t)total;
+        r.held_by_others = std::max<int64_t>(0, total - free_b);  // sysfs counts every program
         throw std::runtime_error(backend::memory_refusal_text(r));
     }
     const int64_t cap = std::min<int64_t>(fit, (int64_t)m.hp().native_context);
