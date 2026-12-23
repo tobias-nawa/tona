@@ -10,6 +10,7 @@
 #include "backends/hip/platform/hip_device.h"
 #include "backends/hip/platform/vram_sysfs.h"
 #include "backends/hip/runtime/inkling/backend.h"
+#include "backends/hip/runtime/inkling/device_arena.h"
 #include "backends/hip/runtime/inkling/dspark.h"
 #include "base/env.h"
 #include "core/memory/budget.h"
@@ -30,13 +31,14 @@ struct InitPlan {
     int64_t reserve = 0;  // bytes of the card that stay free
 };
 
+// slack: what the buffers may round up to beyond their size (one arena block); the reserve is already out of spare
 void choose_prefill_extras(const Inkling2LoopModel& m, const Gguf* drafter, int64_t fixed_1024, int64_t spare,
-                           InitPlan& out) {
+                           int64_t slack, InitPlan& out) {
     const int64_t env_chunk = env::integer("TONA_INKLING_CHUNK", 0);
     const int want_chunk = env_chunk > 0 ? (int)std::clamp<int64_t>(env_chunk, 256, 2048) : 2048;
     const int64_t extra_chunk = Forward::fixed_bytes(m, want_chunk) - fixed_1024 +
                                 (drafter ? (int64_t)(want_chunk - Forward::kChunk) * (int64_t)m.hp().d * 32 : 0);
-    if (want_chunk > Forward::kChunk && spare >= extra_chunk + (128ll << 20)) {
+    if (want_chunk > Forward::kChunk && spare >= extra_chunk + slack) {
         out.chunk = want_chunk;
         spare -= extra_chunk;
     } else if (env_chunk > 0 && env_chunk <= Forward::kChunk) {
@@ -45,8 +47,7 @@ void choose_prefill_extras(const Inkling2LoopModel& m, const Gguf* drafter, int6
     hipDeviceProp_t prop{};
     const bool has_fp8 = hipGetDeviceProperties(&prop, 0) == hipSuccess && prop.major >= 12;
     const int64_t fp8_bytes = Forward::fp8_core_bytes(m);
-    if (has_fp8 && env::integer("TONA_INKLING_PF_FP8", 1) != 0 && spare >= fp8_bytes + (128ll << 20))
-        out.fp8_core = true;
+    if (has_fp8 && env::integer("TONA_INKLING_PF_FP8", 1) != 0 && spare >= fp8_bytes + slack) out.fp8_core = true;
 }
 
 InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* drafter) {
@@ -85,11 +86,13 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
                                      Forward::layer_expert_weight_bytes(m)};
     // the share of the VRAM that the cache may take is counted on the main cache row (the drafter row follows it)
     budget.cap_bytes_per_pos = Forward::bytes_per_position(m);
+    // "auto" (set by the setup) takes the context of the loss-share formula; a number the user set always wins
+    budget.auto_ctx = env::integer("TONA_CTX_AUTO", 0) != 0;
     out.vram = tona::inkling::plan_vram(budget);
     out.reserve = reserve;
     if (!out.vram.offload()) {
         const int64_t spare = (free_vram - reserve) - (total_w + fixed_1024 + drf + out.vram.max_ctx * kv_per_pos);
-        choose_prefill_extras(m, drafter, fixed_1024, spare, out);
+        choose_prefill_extras(m, drafter, fixed_1024, spare, (int64_t)DeviceArena::block_bytes_for((size_t)total), out);
     }
     return out;
 }

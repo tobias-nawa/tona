@@ -149,3 +149,21 @@ Calculated for desktop 1,123 MiB, reserve 1,024 MiB, floor 65,536, wanted 262,14
 Outer experts give up their slots as a chat grows, so that a short chat never pays for the large context. It needs a
 cache that grows in pieces for Inkling (the Mega backend has one: `core/memory/kv_pool.h`, `mega_kv_dyn.cpp`) and the
 release of expert slots between passes (`Backend::kv_reserve(positions)` is the call that asks for the room).
+
+## Default context built (`plan_default_context`), calculated with the real planner
+
+Desktop 1,123 MiB counted, reserve 1,024 MiB, int4 rows with the drafter, wanted 262,144, tau 2.9 %, kappa 0.79.
+Context is `max(65,536, context with all experts resident) + tau / kappa * experts / row`; a value set by hand keeps the
+old path. At 8 and 12 GB all experts do not fit even at the floor, so the term that sets 89.9K is the floor of 65,536 plus
+2.9 % / 0.79 of the 9.52 GB of experts (24,385 positions); the experts then take the rest (28 and 84 slots).
+
+| Card | Today: context, slots | Auto: context, slots | Decode loss of the context beyond the floor or the all-resident point (kappa 0.79) |
+|---|---|---|---|
+| 8 GB | 88,324, 28 | 89,921, 28 | 2.9 % (the card forces the rest) |
+| 12 GB | 192,644, 62 | 89,921, 84 | today about 0.79 x 46 % missing = 36 %; auto 2.9 % over the floor |
+| 15 GB | 262,144, 95 | 134,104, 122 | today about 21 %; auto 2.9 % |
+| 16 GB | 262,144, 111 | 208,783, 122 | today about 11 %; auto 2.9 % |
+| 20 GB | 262,144, 128 | 262,144, 128 | 0 |
+| 24 GB | 262,144, 128 | 262,144, 128 | 0 |
+
+The loss column is calculated with kappa from the older measurement, not measured at these cards.

@@ -107,6 +107,42 @@ void test_drafter_charged_per_planned_position() {
     EXPECT(used <= b.free_vram - b.reserve);
 }
 
+// The context of "auto" over card sizes from 6 to 32 GB in 1 GB steps: never less when the card grows, never more than
+// asked, never below the smallest offered context when the dense weights fit, and a context set by hand wins.
+void test_default_context_over_cards() {
+    int64_t last = 0;
+    for (int gb = 6; gb <= 32; gb++) {
+        VramBudget b = budget(gb, KvFormat::Int4);
+        b.auto_ctx = true;
+        const int64_t d = plan_default_context(b);
+        EXPECT(d >= last);
+        EXPECT(d <= b.wanted_ctx);
+        last = d;
+        const VramPlan pa = plan_vram(b);
+        // the formula gives the context (the card may hold less after the dense weights), the experts take the rest
+        EXPECT(pa.max_ctx >= std::min(d, kSmallestOfferedCtx) && pa.max_ctx <= d);
+        EXPECT((int64_t)pa.vram_expert_bytes + pa.max_ctx * b.bytes_per_pos + b.non_expert_weights + b.fixed_buffers +
+                   b.drafter_bytes <=
+               b.free_vram - b.reserve);
+        // by hand the request wins as far as the cards allows, whatever the loss share says
+        VramBudget hand = b;
+        hand.auto_ctx = false;
+        hand.loss_share = 0.0;
+        EXPECT(plan_vram(hand).max_ctx == plan_vram(budget(gb, KvFormat::Int4)).max_ctx);
+        // a share of 0 loss keeps all experts resident as long as they fit beside the smallest context
+        VramBudget none = b;
+        none.loss_share = 0.0;
+        EXPECT(plan_default_context(none) <= d);
+    }
+    VramBudget big = budget(32, KvFormat::Int4);
+    big.auto_ctx = true;
+    EXPECT(plan_vram(big).max_ctx == big.wanted_ctx);
+    VramBudget small_wanted = budget(16, KvFormat::Int4);
+    small_wanted.auto_ctx = true;
+    small_wanted.wanted_ctx = 65536;
+    EXPECT(plan_vram(small_wanted).max_ctx <= 65536);
+}
+
 }  // namespace
 
 int main() {
@@ -114,6 +150,7 @@ int main() {
         test_cards();
         test_16gb_issue();
         test_drafter_charged_per_planned_position();
+        test_default_context_over_cards();
         return tona::test::finish("kv_plan");
     });
 }
