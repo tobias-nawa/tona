@@ -4,10 +4,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <stdexcept>
 
 #include "base/env.h"
 #include "models/kv_int8.h"
+#include "models/kv_probe.h"
+#include "models/kv_row_ref.h"
 
 namespace tona::ref {
 
@@ -34,12 +37,46 @@ void jitter(std::vector<float>& row, int32_t token) {
 
 }  // namespace
 
-Inkling2Oracle::Inkling2Oracle(const Inkling2LoopModel& m) : Inkling2Oracle(m, env::flag("TONA_REF_KV8")) {}
+namespace {
+// TONA_REF_KV8: unset or 0 off, int4 or k8v4 a packed row, anything else the int8 row
+bool packed_row_from_env(kv8::RowFormat& f) {
+    const char* e = env::text("TONA_REF_KV8");
+    if (e && std::strcmp(e, "int4") == 0) return f = kv8::kInt4, true;
+    if (e && std::strcmp(e, "k8v4") == 0) return f = kv8::kK8V4, true;
+    return false;
+}
+}  // namespace
+
+Inkling2Oracle::Inkling2Oracle(const Inkling2LoopModel& m) : Inkling2Oracle(m, env::flag("TONA_REF_KV8")) {
+    kv8::RowFormat f;
+    if (packed_row_from_env(f)) real_row_ = true, row_ = f;
+}
+
+Inkling2Oracle::Inkling2Oracle(const Inkling2LoopModel& m, kv8::RowFormat row) : Inkling2Oracle(m, true) {
+    real_row_ = true, row_ = row;
+}
 
 Inkling2Oracle::Inkling2Oracle(const Inkling2LoopModel& m, bool kv8) : m_(m), h_(m.hp()), kv8_(kv8) {
     if (kv8_ && h_.head_dim % kv8::kGroup != 0)
         throw std::invalid_argument("the int8 KV cache needs a head size that is a multiple of 32");
     reset();
+}
+
+void Inkling2Oracle::round_global_kv(uint32_t slot, Vec& k, Vec& v) const {
+    const int nkv = (int)h_.n_head_kv, hd = (int)h_.head_dim;
+    if (real_row_) {
+        kv8::round_trip_row(k.data(), v.data(), nkv, hd, row_);
+        return;
+    }
+    const int ordinal = global_ordinal(slot);  // the probe's layer list counts the global visits
+    kv8::round_trip_levels(k.data(), nkv, hd, kv8::oracle_levels(ordinal, false));
+    kv8::round_trip_levels(v.data(), nkv, hd, kv8::oracle_levels(ordinal, true));
+}
+
+int Inkling2Oracle::global_ordinal(uint32_t slot) const {
+    int ordinal = 0;
+    for (uint32_t s = 0; s < slot; s++) ordinal += !m_.layers()[h_.layer_of_visit(s)].local;
+    return ordinal;
 }
 
 void Inkling2Oracle::reset() {
@@ -153,10 +190,7 @@ std::vector<float> Inkling2Oracle::attention(uint32_t slot, uint32_t ip, const s
         for (auto* vec : {&q, &k, &v})
             for (auto& x : *vec) x = round_f16(x);  // llama.cpp's flash attention takes Q, and keeps K and V, in F16
     if (!emu) round_kv_f16(k, v);
-    if (kv8_ && !L.local) {  // the rings of the local layers stay F16 on the GPU
-        kv8::round_trip(k.data(), (int)nkv, (int)hd);
-        kv8::round_trip(v.data(), (int)nkv, (int)hd);
-    }
+    if (kv8_ && !L.local) round_global_kv(slot, k, v);  // the rings of the local layers stay F16 on the GPU
     S.k.insert(S.k.end(), k.begin(), k.end());
     S.v.insert(S.v.end(), v.begin(), v.end());
 

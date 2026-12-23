@@ -144,7 +144,7 @@ Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
       fast_(env::integer("TONA_INKLING_FAST", 1) != 0 && fast_moe_ready(h_, w_)),
       graph_on_(fast_ && env::integer("TONA_INKLING_GRAPH", 1) != 0) {
     try {
-        kv8_ = tona::inkling::kv_format_for(h_) == tona::inkling::KvFormat::Int8;
+        kv8_ = tona::kv8::is_quantized(kv_fmt_ = tona::inkling::kv_format_for(h_));
         qa_ = fast_ && quantize_q8_len_supported(h_.d) && env::integer("TONA_INKLING_QA", 1) != 0;
         fuse_ = fast_ ? (unsigned)env::integer("TONA_INKLING_FUSE", 185) : 0;
         alloc_buffers();

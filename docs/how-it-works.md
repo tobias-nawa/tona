@@ -139,13 +139,16 @@ Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`,
   `kv_fast_ctx` in `/v1/models` is the number of positions that decode reads at full speed.
 - **Inkling KV format:** the global visits keep K and V as int8 with one f32 scale per 32 values (`engine/models/kv_int8.h`,
   18,432 bytes per position over 8 visits instead of 32,768 in F16, the same row on HIP, CUDA and Metal); the local rings
-  and the DSpark cache stay F16. `TONA_INKLING_KV=f16` selects F16. The format is part of the model fingerprint, so a
-  prompt-cache file of the other format is not read. `TONA_REF_KV8=1` makes the CPU oracle round the same way.
+  and the DSpark cache stay F16. `TONA_INKLING_KV=f16|int8|int4` selects the format; `int4` packs K and V at 4 bit (two values
+  per byte, levels -7..7, same scale per 32 values): 10,240 bytes per position over 8 visits, about 259K positions on a
+  16 GB card with the drafter (calculated). The default stays int8. The format is part of the model fingerprint, so a
+  prompt-cache file of the other format is not read. `TONA_REF_KV8=1|int4` makes the CPU oracle round the same way.
 - **Ministral 3 KV format:** every layer keeps K and V as int8 with one f32 scale per 32 values (the Inkling row,
   `engine/models/kv_int8.h`): 92,160 bytes per position over 40 layers instead of 163,840 in F16. All layers attend over
   all positions, so quantization error is not diluted by a window; the quality checks of
-  `research/measurements/2026-12-22-ministral-kv-int8-plan.md` decide the default. `TONA_MINISTRAL_KV=f16` selects F16;
-  the format is part of the model fingerprint. HIP, CUDA and Metal read the int8 rows; CUDA and Metal dequantize one layer into F16 tiles for the prefill attention
+  `research/measurements/2026-12-22-ministral-kv-int8-plan.md` decide the default. `TONA_MINISTRAL_KV=f16|int8|k8v4` selects the format; `k8v4` keeps K at 8 bit and packs V at 4 bit (71,680 bytes per
+  position, about 103K positions on 16 GB, calculated); 4-bit keys are refused because they lose quality on prose
+  (`research/measurements/2026-12-23-kv4-packed.md`). The format is part of the model fingerprint. HIP, CUDA and Metal read the int8 rows; CUDA and Metal dequantize one layer into F16 tiles for the prefill attention
   (4,096 bytes per position of scratch), HIP stages int8 into the same F16 tiles inside the kernel.
 - **Desktop on the same GPU:** at most 32 KB LDS per block (55 KB hung). `TONA_FREE_CUS` frees compute units: 4 CUs give a
   98% canary frame rate at decode -4.4%, prefill -6.0%.

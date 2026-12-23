@@ -43,6 +43,9 @@ Pass::Pass(Device& dev, Weights& w, const Inkling2LoopModel& m, int64_t max_ctx,
     mvc_.n_used = h_.n_used;
     moe_group_fast_ = env::integer("TONA_METAL_MOE_GROUP_FAST", 1) != 0;
     attn_splitk_ = env::integer("TONA_METAL_INK_SPLITK", 1) != 0;
+    if (inkling::kv_format_for(h_) == inkling::KvFormat::Int4)
+        throw std::runtime_error(
+            "TONA_INKLING_KV=int4 (packed 4-bit rows) is not implemented on Metal; use int8 or f16");
     kv8_ = inkling::kv_format_for(h_) == inkling::KvFormat::Int8;
 
     const uint64_t d = h_.d, nq = (uint64_t)h_.n_head * h_.head_dim, nkv = (uint64_t)h_.n_head_kv * h_.head_dim;

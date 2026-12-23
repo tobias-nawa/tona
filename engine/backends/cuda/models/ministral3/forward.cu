@@ -65,7 +65,7 @@ size_t Forward::kv_row_bytes(const Mistral3Hparams& h) {
 // Bytes per context position the planner reserves: the cache, and with int8 rows the F16 view of one layer that the
 // prefill attention reads
 size_t Forward::plan_row_bytes(const Mistral3Hparams& h) {
-    const bool int8 = tona::ministral3::kv_format_for(h) == tona::ministral3::KvFormat::Int8;
+    const bool int8 = tona::kv8::is_quantized(tona::ministral3::kv_format_for(h));
     return kv_row_bytes(h) + (int8 ? 2 * h.n_head_kv * h.head_dim * sizeof(__half) : 0);
 }
 
@@ -159,9 +159,11 @@ void Forward::alloc_and_upload_weights() {
 void Forward::alloc_buffers() {
     kc_.resize(h_.n_layer);
     vc_.resize(h_.n_layer);
-    if (tona::ministral3::kv_format_for(h_) == tona::ministral3::KvFormat::Int8) {
-        kv8_layer_bytes_ = static_cast<size_t>(max_ctx_) *
-                           tona::kv8::row_bytes(static_cast<int>(h_.n_head_kv), static_cast<int>(h_.head_dim));
+    kv_fmt_ = tona::ministral3::kv_format_for(h_);
+    if (tona::kv8::is_quantized(kv_fmt_)) {
+        kv8_layer_bytes_ =
+            static_cast<size_t>(max_ctx_) *
+            tona::kv8::row_bytes(static_cast<int>(h_.n_head_kv), static_cast<int>(h_.head_dim), kv_row_format());
         kv_arena_.alloc(static_cast<size_t>(h_.n_layer) * kv8_layer_bytes_);
         kv8_ = kv_arena_.as<uint8_t>();
         kv_scratch_.alloc(2 * static_cast<size_t>(max_ctx_) * h_.n_head_kv * h_.head_dim * sizeof(__half));
@@ -298,6 +300,7 @@ void Forward::emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int
                        attn_splits_,
                        pos0};
         da.kv8 = kv8_ ? kv8_layer(l) : nullptr;
+        da.kv8_fmt = kv_row_format();
         launch_attn_decode(da, st_);
         kern::launch_quantize_q8(attn_o_.as<float>(), xqd, md, nh * hd, nb, st_);
         mv(L.o, attn_o_.as<float>(), xnd, nb);

@@ -8,6 +8,7 @@
 
 #include <cstdint>
 
+#include "backends/hip/kernels/kv8_store.h"
 #include "backends/hip/kernels/matvec/matvec.h"
 
 namespace tona::gpu::ministral3 {
@@ -29,6 +30,8 @@ struct RopeKvArgs {
     // The int8 cache of the layer (kv_int8.h) instead of kc and vc: the rope kernel then leaves the rotated K in k, and
     // launch_kv8_write quantizes k and v into the rows
     uint8_t* kv8 = nullptr;
+    Kv8Levels kv8_lv;                                 // 127 as shipped; the 4-bit probe sets it per layer (kv8_probe.h)
+    tona::kv8::RowFormat kv8_fmt = tona::kv8::kInt8;  // bits of K and V in the rows
 };
 
 struct AttnArgs {
@@ -45,7 +48,8 @@ struct AttnArgs {
     const int64_t* pos_dev = nullptr;  // optional device-side pos0 for HIP graph replay
     int8_t* xq = nullptr;              // optional fused Q8 output [nh * hd]
     Q8Meta* xqm = nullptr;             // optional fused Q8 metadata [nh * hd / 32]
-    const uint8_t* kv8 = nullptr;      // the int8 cache of the layer instead of kc and vc (kv_int8.h)
+    const uint8_t* kv8 = nullptr;      // the quantized cache of the layer instead of kc and vc (kv_int8.h)
+    tona::kv8::RowFormat kv8_fmt = tona::kv8::kInt8;  // bits of K and V in those rows
 };
 
 struct AddRmsNormQ8Args {

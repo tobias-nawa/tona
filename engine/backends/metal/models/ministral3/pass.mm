@@ -55,6 +55,9 @@ Pass::Pass(Device& dev, Weights& w, const Mistral3Model& m, int64_t max_ctx, int
     attn_part_ = dev.floats((uint64_t)BMAX * h.n_head * ATTN_GPARTS * (h.head_dim + 2));
     tok_ = per_token(1);
     cs_q_ = per_token(h.n_rot), cs_k_ = per_token(h.n_rot), qscale_ = per_token(1);
+    if (ministral3::kv_format_for(h) == ministral3::KvFormat::K8V4)
+        throw std::runtime_error(
+            "TONA_MINISTRAL_KV=k8v4 (packed 4-bit values) is not implemented on Metal; use int8 or f16");
     kv8_ = kv_fp16_ && ministral3::kv_format_for(h) == ministral3::KvFormat::Int8;
     if (kv8_) {
         ks8_ = per_token(nkv), vs8_ = per_token(nkv);

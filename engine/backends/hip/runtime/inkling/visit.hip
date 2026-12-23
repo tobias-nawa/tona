@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "backends/hip/kernels/forward_util.h"
+#include "backends/hip/kernels/kv8_probe.h"
 #include "backends/hip/kernels/ops.h"
 #include "backends/hip/runtime/inkling/forward.h"
 #include "backends/hip/runtime/inkling/kernels.h"
@@ -221,7 +222,14 @@ void Forward::qkv_matvecs(const DevLayer& L) {
     share_x(false);
 }
 
-void Forward::attention_qkvr_fused(const DevLayer& L, Slot& S) {
+// The ordinal of a global visit among the global visits is the layer number the probe's list refers to
+int Forward::global_ordinal(uint32_t slot) const {
+    int ordinal = 0;
+    for (uint32_t s = 0; s < slot; s++) ordinal += slots_[s].K8 != nullptr;
+    return ordinal;
+}
+
+void Forward::attention_qkvr_fused(const DevLayer& L, Slot& S, uint32_t slot) {
     const int64_t ring = L.local ? h_.window + chunk_ : 0;
     QkvrFused f{q_,
                 r_,
@@ -254,8 +262,12 @@ void Forward::attention_qkvr_fused(const DevLayer& L, Slot& S) {
                 T_,
                 hist_step_ptr(S.hist_k),
                 hist_step_ptr(S.hist_v),
-                (int64_t)hist_floats_};
+                (int64_t)hist_floats_,
+                nullptr,
+                {}};
     f.kv8_cache = S.K8;
+    f.kv8_fmt = kv_row_format();
+    if (S.K8) f.kv8_lv = kv8_levels_for(global_ordinal(slot), max_ctx_);
     qkvr_fused(f, st_);
     prof_->mark("conv_kv");
 }
@@ -267,7 +279,8 @@ void Forward::attention_qkvr(const DevLayer& L, Slot& S, uint32_t slot) {
     qkv_matvecs(L);
     prof_->mark("mv_qkv");
     const int64_t ring = L.local ? h_.window + chunk_ : 0;
-    if ((decoding_ || verifying_) && (fuse_ & kFuseTurbo) && !tap_ && hd == 128) return attention_qkvr_fused(L, S);
+    if ((decoding_ || verifying_) && (fuse_ & kFuseTurbo) && !tap_ && hd == 128)
+        return attention_qkvr_fused(L, S, slot);
     const bool rows = decoding_ && (fuse_ & kFuseRows);  // fewer launches, the same arithmetic per element
     const ShortConv conv_k{S.hist_k,
                            k_,
@@ -320,7 +333,9 @@ void Forward::attention_qkvr(const DevLayer& L, Slot& S, uint32_t slot) {
     note("Vcur", slot, vc_, kv);
     note("Rcur", slot, r_, (size_t)nh * rel);
     if (S.K8)
-        kv8_write({S.K8, kc_, vc_, nkv, hd, T, pos_, posp()}, st_);
+        kv8_write(
+            {S.K8, kc_, vc_, nkv, hd, T, pos_, posp(), kv8_levels_for(global_ordinal(slot), max_ctx_), kv_row_format()},
+            st_);
     else
         kv_write({S.K, kc_, kv, T, pos_, ring, posp()}, {S.V, vc_, kv, T, pos_, ring, posp()}, st_);
     prof_->mark("kv_write");
@@ -352,6 +367,7 @@ void Forward::attention(uint32_t slot, uint32_t ip) {
                  attn_scratch_,
                  attn_splits_};
     ar.kv8 = S.K8;
+    ar.kv8_fmt = kv_row_format();
     attend_rel(ar, st_);
     prof_->mark("attend");
     mmq(L.gate, in_ptr_[0], g_, 0);

@@ -79,8 +79,9 @@ __device__ void qkvr_k(const QkvrFused& a, int h, int tid) {
         const float f = a.qk_clip / fmaxf(sqrtf(block_sum(v * v)), a.qk_clip);
         const int64_t pos = base + t;
         if (a.kv8_cache) {
-            uint8_t* row = a.kv8_cache + pos * tona::kv8::row_bytes(a.nkv, a.hd);
-            kv8_store_wave(v * f, {row, a.nkv, a.hd, h, false}, tid, true);
+            uint8_t* row = a.kv8_cache + pos * tona::kv8::row_bytes(a.nkv, a.hd, a.kv8_fmt);
+            kv8_store_wave(v * f, {row, a.nkv, a.hd, h, false, a.kv8_lv.at(false, pos), a.kv8_lv.rot, a.kv8_fmt}, tid,
+                           true);
             continue;
         }
         const int64_t cell = a.ring ? pos % a.ring : pos;
@@ -101,8 +102,9 @@ __device__ void qkvr_v(const QkvrFused& a, int h, int tid) {
         const float f = 1.0f / sqrtf(block_sum(v * v) / a.hd + a.rms_eps);
         const int64_t pos = base + t;
         if (a.kv8_cache) {
-            uint8_t* row = a.kv8_cache + pos * tona::kv8::row_bytes(a.nkv, a.hd);
-            kv8_store_wave(v * f, {row, a.nkv, a.hd, h, true}, tid, true);
+            uint8_t* row = a.kv8_cache + pos * tona::kv8::row_bytes(a.nkv, a.hd, a.kv8_fmt);
+            kv8_store_wave(v * f, {row, a.nkv, a.hd, h, true, a.kv8_lv.at(true, pos), a.kv8_lv.rot, a.kv8_fmt}, tid,
+                           true);
             continue;
         }
         const int64_t cell = a.ring ? pos % a.ring : pos;
