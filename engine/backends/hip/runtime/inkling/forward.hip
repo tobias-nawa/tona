@@ -173,6 +173,15 @@ Forward::Forward(const Inkling2LoopModel& m, CtxLimit ctx, const Gguf* drafter, 
 
 size_t Forward::vram_bytes() const { return w_.vram + vram_ + (dspark_ ? dspark_->vram_bytes() : 0); }
 
+Forward::ArenaTotals Forward::arena_totals() const {
+    const size_t g = arena_granule_bytes();
+    ArenaTotals t;
+    t.weights = w_.arena.card_bytes(g), t.main = arena_.card_bytes(g);
+    t.allocations = w_.arena.allocations() + arena_.allocations();
+    if (dspark_) t.drafter = dspark_->arena().card_bytes(g), t.allocations += dspark_->arena().allocations();
+    return t;
+}
+
 Forward::~Forward() { release(); }
 
 void Forward::release() noexcept {

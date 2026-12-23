@@ -24,6 +24,8 @@ struct Settings {
     double vram_total_gb =
         0;               // graphics memory of the card (GB), 0 where unknown or shared with the system (Mac); not saved
     double gpu_gbs = 0;  // GB/s the card reads its own memory at, 0 where unknown; not saved
+    bool gpu_fp8 =
+        false;  // the card has FP8 tensor cores (NVIDIA sm89 and newer): the engine may keep FP8 copies; not saved
     double host_link_gbs =
         0;  // GB/s per direction of the card's PCIe link at its best (core/pcie_rate.h), 0: unknown; not saved
     bool vram_headless = false;   // NVIDIA without a screen on the card: the engine reserve is the smaller headless one

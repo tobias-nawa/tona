@@ -27,6 +27,10 @@ inline constexpr int64_t kCudaDrafterVramBytes = 640ll << 20;
 // kDecodeBandwidthShare (host_read_price.h), the same share as for its own memory
 inline constexpr double kCudaMappedReadLinkShare = 10.0 / 15.754;
 // The card of those starts: the setup counts a card of unknown bandwidth or link as this one
+// The host-to-device copy that fills the ring of the host experts reaches 8.4 GB/s of the 15.75 GB/s of a PCIe 4.0 x8
+// link (RTX 5060 Ti, 2026-12-23, timed pinned copy of an expert block); the setup uses this share of the link it
+// reports
+inline constexpr double kCudaCopyLinkShare = 8.4 / 15.754;
 inline constexpr double kCudaReferenceDeviceGbs = 448.0;
 inline constexpr int kCudaReferenceLinkGen = 4, kCudaReferenceLinkWidth = 8;
 // HIP: the card of the decode measurements (RX 9060 XT: 315 GB/s, PCIe 5.0 x16), for a card of unknown bandwidth or

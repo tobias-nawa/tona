@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <vector>
 
+#include "models/inkling/host_ring.h"
+#include "models/inkling/vram_constants.h"
 #include "models/inkling/vram_plan.h"
 
 namespace tona::inkling {
@@ -19,6 +21,9 @@ inline constexpr double kCudaPrefillRateWide = 1889.0;
 // Decode rate of the same card with every expert resident (2026-11-30 forward measurement at 512 context, without the
 // drafter, so the answer time is an upper bound and the loss of missing experts is counted high)
 inline constexpr double kCudaDecodeRate = 74.0;
+// Prefill speed that the FP8 attention copies give (rate with them over rate without, minus one); to be measured
+// (ABBA at 17,000 prompt tokens), 0 until then: the copies are made only where they cost no context
+inline constexpr double kCudaFp8PrefillGain = 0.0;
 // The request the comparison is made for: the prompt length of the prefill measurement and an answer of 1,000 tokens
 inline constexpr double kTypicalPromptTokens = 17000.0;
 inline constexpr double kTypicalAnswerTokens = 1000.0;
@@ -29,7 +34,20 @@ struct PassRates {
     double prefill_narrow = kCudaPrefillRateNarrow, prefill_wide = kCudaPrefillRateWide;  // tok/s
     double decode = kCudaDecodeRate;                                                      // tok/s
     double prompt_tokens = kTypicalPromptTokens, answer_tokens = kTypicalAnswerTokens;
+    // The copy of the missing experts through the device ring (host_ring.h): every prefill pass of a placement with
+    // missing experts copies them once, so its prefill takes the exposed share of that copy per pass on top
+    // (ring_pass_seconds). Seconds of the link per pass under the narrow and the wide placement (host_ring_plan.h
+    // ring_need), 0 when no expert is missing or the link is unmeasured.
+    double ring_copy_narrow = 0.0, ring_copy_wide = 0.0;
+    int pass_narrow = kCudaDefaultPass, pass_wide = kCudaFullCardPass;
 };
+
+// Seconds the prefill of the typical prompt takes with `rate` tok/s of compute in passes of `width` tokens, each pass
+// adding the exposed part of its ring copy
+inline double prefill_seconds(const PassRates& r, double rate, int width, double copy_seconds) {
+    const double passes = r.prompt_tokens / std::max(1, width);
+    return r.prompt_tokens / rate + passes * (ring_pass_seconds(0.0, rate, copy_seconds));
+}
 
 struct PassTradeoff {
     double prefill_seconds_saved = 0.0;  // of the typical request, wide against narrow
@@ -42,7 +60,8 @@ struct PassTradeoff {
 // planner's own limit (kContextLossShare).
 inline PassTradeoff pass_tradeoff(double loss_narrow, double loss_wide, const PassRates& rates = {}) {
     PassTradeoff t;
-    t.prefill_seconds_saved = rates.prompt_tokens / rates.prefill_narrow - rates.prompt_tokens / rates.prefill_wide;
+    t.prefill_seconds_saved = prefill_seconds(rates, rates.prefill_narrow, rates.pass_narrow, rates.ring_copy_narrow) -
+                              prefill_seconds(rates, rates.prefill_wide, rates.pass_wide, rates.ring_copy_wide);
     const double decode_share_lost = std::max(0.0, loss_wide - loss_narrow);
     t.decode_seconds_lost = decode_share_lost * rates.answer_tokens / rates.decode;
     t.wide_pays = t.prefill_seconds_saved > t.decode_seconds_lost && decode_share_lost <= kContextLossShare;

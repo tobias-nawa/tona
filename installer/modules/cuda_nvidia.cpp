@@ -60,6 +60,14 @@ Anchor cuda_anchor_of(const CudaAnchor& a) {
     return r;
 }
 
+// "sm89" and newer (Ada, Hopper, Blackwell) have FP8 tensor cores; the number is the compute capability without the dot
+bool has_fp8_cores(const std::string& arch) {
+    constexpr int kFirstFp8 = 89;
+    if (arch.size() < 3 || arch.compare(0, 2, "sm") != 0) return false;
+    const int cc = std::atoi(arch.c_str() + 2);
+    return cc >= kFirstFp8;
+}
+
 double cuda_gpu_gbs(const Gpu* g) {
     if (!g) return 0;
     if (g->vram_total >= 22 * GB) return 1008.0;  // 24 GB+ flagship (RTX 3090 / 4090 / 5090 class)
@@ -114,6 +122,7 @@ public:
             s.vram_used_gb = static_cast<double>(std::max<int64_t>(0, g->vram_used)) / GB;
             s.vram_headless = g->headless;
             s.gpu_gbs = cuda_gpu_gbs(g);
+            s.gpu_fp8 = has_fp8_cores(g->arch);
             s.host_link_gbs = pcie_bytes_per_s(g->pcie_gen, g->pcie_width) / 1e9;
         }
         s.drafter = default_drafter(s.model, s);

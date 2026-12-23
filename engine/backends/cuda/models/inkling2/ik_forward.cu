@@ -44,7 +44,7 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_
     row_part_buf.alloc(4 * kIkRowPartFloats * sizeof(float));
     use_graph = !env::flag("TONA_IK_GRAPH_OFF");
     max_pass = (int)std::clamp<int64_t>(env::integer("TONA_IK_MAX_PASS", max_pass), 8, kIkWidestPass);  // test switch
-    use_fp8_dense = dense_fp8_enabled() && all_experts_resident();
+    use_fp8_dense = flags.dense_fp8 && dense_fp8_enabled() && all_experts_resident();
     if (use_fp8_dense) {
         fp8_max_k_ = std::max<size_t>(h.d, static_cast<size_t>(h.n_head) * h.head_dim);
         fp8_x8_.alloc(4 * static_cast<size_t>(max_pass) * fp8_max_k_);
@@ -370,19 +370,6 @@ void IkForward::Impl::head(int nl) {
     k_ik_softcap<<<(unsigned)(((size_t)nl * h.vocab + 255) / 256), 256, 0, st>>>(
         lg, rows, (int)h.vocab, (int)h.vocab_real, h.final_softcap, nl);
     prof.mark(kPartHead);
-}
-
-void IkForward::Impl::forward_body() {
-    rms(sc("cur", nt * h.d), m.tok_embd_norm(), nt);
-    n_blocks = n_bank = prelude_blocks = 0;
-    for (size_t vi = 0; vi < sched.size(); ++vi) {
-        run_visit(sched[vi]);
-        if (wddm_flush_stride > 0 && !capturing && wide_pass && nt >= 512 &&
-            ((vi + 1) % static_cast<size_t>(wddm_flush_stride) == 0) && (vi + 1 < sched.size()))
-            cuda_check(cudaStreamSynchronize(st), "ik wddm flush");
-    }
-    capture_final_tap();
-    head(n_logits);
 }
 
 // The whole token as one graph: the launches are the same every token, only the data differs

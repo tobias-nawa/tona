@@ -120,20 +120,42 @@ inline std::vector<int> allocate_core_first(int L, int E, int core_start, int co
 
 namespace detail {
 
+// Gives experts to the layers of `group` in rounds (one expert per layer per round, in the order of the group, while
+// the cost fits in `rem_bytes`) until no layer takes one more. Rounds that every active layer takes in full are applied
+// at once: with `sum` the cost of one expert in each layer that has room, t = min(rem / sum, the smallest room) rounds
+// pass identically, so the cost of a call is the number of layers, not the number of experts. Identical to adding one
+// expert at a time (test_kv_plan.cpp compares the two).
 inline void fill_group_exact(const std::vector<int>& group, int E, const std::vector<int64_t>& per_exp,
-                             int64_t& rem_bytes, std::vector<int>& out) {
-    bool progressed = true;
-    while (progressed) {
-        progressed = false;
-        for (int il : group) {
-            if (out[(size_t)il] >= E) continue;
-            const int64_t cost = per_exp[(size_t)il];
-            if (cost <= rem_bytes) {
-                out[(size_t)il]++;
-                rem_bytes -= cost;
-                progressed = true;
+                             int64_t& rem_bytes, std::vector<int>& out, std::vector<int>& active) {
+    active.clear();
+    for (int il : group) {
+        if (out[(size_t)il] >= E) continue;
+        if (per_exp[(size_t)il] <= 0)
+            out[(size_t)il] = E;  // free experts all fit
+        else
+            active.push_back(il);
+    }
+    while (!active.empty()) {
+        int64_t sum = 0;
+        int room = E;
+        for (int il : active) sum += per_exp[(size_t)il], room = std::min(room, E - out[(size_t)il]);
+        const int64_t full = rem_bytes / sum;
+        const int t = (int)std::min<int64_t>(full, room);
+        if (t >= 1) {
+            for (int il : active) out[(size_t)il] += t;
+            rem_bytes -= (int64_t)t * sum;
+        } else {  // a round that only some layers take, in order
+            bool progressed = false;
+            for (int il : active) {
+                if (per_exp[(size_t)il] <= rem_bytes) {
+                    out[(size_t)il]++;
+                    rem_bytes -= per_exp[(size_t)il];
+                    progressed = true;
+                }
             }
+            if (!progressed) return;
         }
+        std::erase_if(active, [&](int il) { return out[(size_t)il] >= E; });
     }
 }
 
@@ -154,22 +176,38 @@ inline std::vector<int64_t> resolve_per_expert_bytes(const VramBudget& b, int L)
 
 }  // namespace detail
 
+namespace detail {
+
+// The layers of the looped core and the outer ones, and the buffers a placement uses, kept between calls: the context
+// rule places experts thousands of times for one plan
+struct Placer {
+    std::vector<int> core, outer, active, out;
+    int L = 0, E = 0;
+    Placer(int layers, int experts, int core_start, int core_end) : L(layers), E(experts) {
+        const int cs = std::clamp(core_start, 0, std::max(0, L));
+        const int ce = std::clamp(core_end, cs, std::max(0, L));
+        for (int il = 0; il < L; il++) (il >= cs && il < ce ? core : outer).push_back(il);
+        out.assign((size_t)std::max(0, L), 0);
+    }
+    // The placement for `budget_bytes`; valid until the next call
+    const std::vector<int>& place(const std::vector<int64_t>& per_exp, int64_t budget_bytes) {
+        std::fill(out.begin(), out.end(), 0);
+        if (L <= 0 || E <= 0 || budget_bytes <= 0) return out;
+        int64_t rem = budget_bytes;
+        fill_group_exact(core, E, per_exp, rem, out, active);
+        fill_group_exact(outer, E, per_exp, rem, out, active);
+        return out;
+    }
+};
+
+}  // namespace detail
+
 // Exact-byte core-first placement: fills looped core [core_start..core_end) evenly up to E within budget_bytes, then
 // fills outer layers with whatever bytes remain. Guarantees sum_l(out[l] * per_exp[l]) <= budget_bytes.
 inline std::vector<int> allocate_core_first_bytes(int L, int E, int core_start, int core_end,
                                                   const std::vector<int64_t>& per_exp, int64_t budget_bytes) {
-    std::vector<int> out((size_t)L, 0);
-    if (L <= 0 || E <= 0 || budget_bytes <= 0) return out;
-    const int cs = std::clamp(core_start, 0, L);
-    const int ce = std::clamp(core_end, cs, L);
-    std::vector<int> core, outer;
-    core.reserve((size_t)(ce - cs));
-    outer.reserve((size_t)(L - (ce - cs)));
-    for (int il = 0; il < L; il++) (il >= cs && il < ce ? core : outer).push_back(il);
-    int64_t rem = budget_bytes;
-    detail::fill_group_exact(core, E, per_exp, rem, out);
-    detail::fill_group_exact(outer, E, per_exp, rem, out);
-    return out;
+    detail::Placer placer(L, E, core_start, core_end);
+    return placer.place(per_exp, budget_bytes);
 }
 
 // Total routed expert bytes of the budget (per-layer sizes when given)
@@ -186,22 +224,26 @@ namespace detail {
 // resident, or the smallest offered context when they do not fit; so loss_share is what the extra context costs, on top
 // of whatever a small card loses anyway. The loss is monotone in the context, so a bisection finds it; the table of the
 // picks enters once, in the loss of each layer's missing experts.
-inline int64_t exact_context_at(const VramBudget& b, int64_t avail, const std::vector<int64_t>& per_exp) {
+inline int64_t exact_context_at(const VramBudget& b, int64_t avail, const std::vector<int64_t>& per_exp, Placer& placer,
+                                int64_t best = 0) {
     const int64_t row = b.bytes_per_pos;
-    const int L = std::max(1, b.n_layer);
     const int64_t floor_ctx =
         std::max<int64_t>(std::min<int64_t>(b.wanted_ctx, 256), std::min(b.wanted_ctx, b.min_ctx_offered));
     const int64_t base_ctx = std::max(floor_ctx, (avail - expert_total_bytes(b)) / row);
     const int64_t cap = std::min(b.wanted_ctx, avail / row);
     if (cap <= base_ctx || !b.decode_loss) return std::min(cap, base_ctx);
+    if (cap <= best) return best;  // this memory cannot beat what a larger one gave
     auto loss_at = [&](int64_t ctx) {
-        return b.decode_loss(allocate_core_first_bytes(L, b.n_expert, b.loop_start, b.loop_end, per_exp,
-                                                       std::max<int64_t>(0, avail - ctx * row)));
+        return b.decode_loss(placer.place(per_exp, std::max<int64_t>(0, avail - ctx * row)));
     };
     const double base_loss = loss_at(base_ctx);
     const double limit = base_loss + b.loss_share * (1.0 - base_loss);
-    if (loss_at(cap) <= limit) return cap;
     int64_t lo = base_ctx, hi = cap;  // lo meets the limit, hi does not
+    // One probe tells whether this memory can beat `best`; if not, its own answer (a boundary found by the bisection
+    // below) is not above `best` either, and the many probes are not made. When it can, the bisection runs over the
+    // whole range as before, so the answer is the one a search without this shortcut gives.
+    if (best >= lo && loss_at(best + 1) > limit) return best;
+    if (loss_at(cap) <= limit) return cap;
     while (hi - lo > 1) {
         const int64_t mid = lo + (hi - lo) / 2;
         (loss_at(mid) <= limit ? lo : hi) = mid;
@@ -218,10 +260,11 @@ inline int64_t plan_exact_context(const VramBudget& b) {
     const std::vector<int64_t> per_exp = resolve_per_expert_bytes(b, L);
     const int64_t avail =
         b.free_vram - b.reserve - b.runtime_bytes - b.non_expert_weights - b.fixed_buffers - b.drafter_bytes;
-    int64_t best = exact_context_at(b, avail, per_exp);
+    Placer placer(L, b.n_expert, b.loop_start, b.loop_end);
+    int64_t best = exact_context_at(b, avail, per_exp, placer);
     const int64_t step = std::max<int64_t>(1, expert_total_bytes(b) / (int64_t)L / std::max(1, b.n_expert));
     for (int64_t a = avail / step * step; a > best * row && a > 0; a -= step)
-        best = std::max(best, exact_context_at(b, a, per_exp));
+        best = std::max(best, exact_context_at(b, a, per_exp, placer, best));
     return best;
 }
 

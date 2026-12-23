@@ -72,11 +72,36 @@ void test_a_hot_loss_keeps_the_narrow_pass() {
     EXPECT(!tona::inkling::pass_tradeoff(0.0, 0.0, flat).wide_pays);
 }
 
+// The FP8 attention copies count against the context when every expert is resident, and stay only where they pay
+void test_fp8_copies_are_counted_and_priced() {
+    tona::cuda::IkVramBudget b = budget(17000, 743 + 219 + 80);
+    b.wanted_ctx = 262144;
+    const auto base = tona::cuda::plan_ik_vram(b);  // all experts resident, the context is cut by the card
+    EXPECT(base.vram_experts_per_layer == kExperts);
+    b.dense_fp8_bytes = 595 * kMiB;
+    // no speed gain known: the copies would cost context, so they stay out and the context stays
+    EXPECT(!tona::cuda::plan_ik_vram(b).fp8_dense);
+    EXPECT(tona::cuda::plan_ik_vram(b).max_ctx == base.max_ctx);
+    // a gain larger than the context share they cost keeps them, with the context counted without them
+    b.fp8_prefill_gain = 0.5;
+    const auto kept = tona::cuda::plan_ik_vram(b);
+    EXPECT(kept.fp8_dense);
+    EXPECT(kept.max_ctx < base.max_ctx && kept.vram_experts_per_layer == kExperts);
+    // a gain smaller than that share does not
+    b.fp8_prefill_gain = 0.05;
+    EXPECT(!tona::cuda::plan_ik_vram(b).fp8_dense);
+    // a card with room for them and the whole context (24 GB and more) keeps them whatever the gain
+    b.free_vram = 24000 * kMiB, b.fp8_prefill_gain = 0.0;
+    const auto roomy = tona::cuda::plan_ik_vram(b);
+    EXPECT(roomy.fp8_dense && roomy.max_ctx == b.wanted_ctx);
+}
+
 }  // namespace
 
 int main() {
     return tona::test::run("test_inkling_pass_choice", [] {
         test_cards_of_8_12_16_gb();
         test_a_hot_loss_keeps_the_narrow_pass();
+        test_fp8_copies_are_counted_and_priced();
     });
 }

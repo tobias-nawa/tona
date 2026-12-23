@@ -317,7 +317,7 @@ void IkForward::Impl::moe(uint32_t layer, const Inkling2Layer& L, float* y, floa
     a.y = sc("gu", (size_t)nw * 2 * ff);
     a.row_bytes = type_row_bytes(w.gate_exps->type, d), a.exp_bytes = a.row_bytes * 2 * ff;
     if (wide_gate || wide_down) group_experts(ids, nw);
-    launch_experts(w.gate_exps->type, a, wide_gate ? qx_y.xh.as<__half>() : nullptr);
+    launch_experts_ringed(w.gate_exps->type, a, wide_gate ? qx_y.xh.as<__half>() : nullptr, layer, *w.gate_exps, false);
     prof.mark(kKindMv);
     kern::MatvecArgs b = a;
     b.x_div = 1, b.k = ff, b.out_rows = d;
@@ -327,7 +327,7 @@ void IkForward::Impl::moe(uint32_t layer, const Inkling2Layer& L, float* y, floa
     b.row_bytes = type_row_bytes(w.down_exps->type, ff), b.exp_bytes = b.row_bytes * d;
     const __half* down_xh = nullptr;
     prepare_down_act(a.y, w.down_exps->type, b, down_xh);
-    launch_experts(w.down_exps->type, b, down_xh);
+    launch_experts_ringed(w.down_exps->type, b, down_xh, layer, *w.down_exps, true);
     prof.mark(kKindMv);
     if (out) {  // otherwise the combine is part of the FFN convolution
         k_ik_moe_combine<<<(unsigned)(((size_t)nt * d + 255) / 256), 256, 0, st>>>(b.y, wts, out, d, nu, nt);
@@ -339,6 +339,22 @@ void IkForward::Impl::moe(uint32_t layer, const Inkling2Layer& L, float* y, floa
         cuda_check(cudaMemcpy(chosen.data(), ids, (size_t)nu * 4, cudaMemcpyDeviceToHost), "experts");
         trace->experts.push_back(chosen);
     }
+}
+
+void IkForward::Impl::forward_body() {
+    rms(sc("cur", nt * h.d), m.tok_embd_norm(), nt);
+    n_blocks = n_bank = prelude_blocks = 0;
+    ring_begin_pass();
+    for (size_t vi = 0; vi < sched.size(); ++vi) {
+        ring_before_visit(vi);
+        run_visit(sched[vi]);
+        if (wddm_flush_stride > 0 && !capturing && wide_pass && nt >= 512 &&
+            ((vi + 1) % static_cast<size_t>(wddm_flush_stride) == 0) && (vi + 1 < sched.size()))
+            cuda_check(cudaStreamSynchronize(st), "ik wddm flush");
+    }
+    ring_end_pass();
+    capture_final_tap();
+    head(n_logits);
 }
 
 void IkForward::Impl::run_visit(const Inkling2Visit& v) {

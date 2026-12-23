@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // The context the setup shows for an automatic setting (core/setup/kv_plan.cpp kv_shown_ctx), and the CUDA work buffers
 // the planner counts (models/inkling/vram_geometry.h cuda_work_bytes) against the sizes the 16 GB card allocated.
+#include <chrono>
 #include <cmath>
 #include <numeric>
 #include <string>
@@ -144,8 +145,9 @@ void test_auto_context_keeps_the_loss_within_the_limit() {
             const double base_loss = b.decode_loss(tona::inkling::plan_vram(at_base).vram_experts);
             // the rule at this card's memory is the floor of the plan; where the plan equals it, the loss is within the
             // limit
+            tona::inkling::detail::Placer placer(f.n_layer, f.n_expert, f.loop_start, f.loop_end);
             const int64_t at_card = tona::inkling::detail::exact_context_at(
-                b, avail, tona::inkling::detail::resolve_per_expert_bytes(b, f.n_layer));
+                b, avail, tona::inkling::detail::resolve_per_expert_bytes(b, f.n_layer), placer);
             EXPECT(p.max_ctx >= at_card);
             if (p.max_ctx == at_card)
                 EXPECT(1.0 - b.decode_loss(p.vram_experts) >=
@@ -220,6 +222,21 @@ void test_host_read_rate_of_the_two_starts() {
     EXPECT(slope_rate > 0 && slope_rate < 15.75e9);
 }
 
+// The recommendation for every model on one machine plans each model's context once; a setup that took more than a
+// moment here would hang for the user (the sort once called the planner in every comparison). The bound is generous for
+// a slow machine: kTimeFactor times what this machine needs.
+void test_recommendation_is_quick() {
+    constexpr double kSecondsHere = 0.2, kTimeFactor = 10.0;
+    for (const in::HwBudget& budget : {in::HwBudget{16.0, 32.0, false, true}, in::HwBudget{8.0, 16.0, false, true},
+                                       in::HwBudget{24.0, 64.0, false, true}}) {
+        const auto t0 = std::chrono::steady_clock::now();
+        for (const char* task : {"coding", "knowledge", "documents"}) (void)in::fitting_models(task, budget);
+        (void)in::default_selection(budget);
+        const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        EXPECT(s < kSecondsHere * kTimeFactor);
+    }
+}
+
 int main() {
     return tona::test::guard("kv_shown", [&] {
         return run("kv_shown", [&] {
@@ -230,6 +247,7 @@ int main() {
             test_auto_context_keeps_the_loss_within_the_limit();
             test_host_read_price_core_costs_more();
             test_host_read_rate_of_the_two_starts();
+            test_recommendation_is_quick();
         });
     });
 }

@@ -9,9 +9,11 @@
 // chunk are decoded while the current one is multiplied), 128 threads: BM = 64 two by two warps, BM = 128 four by one,
 // BM = 32 (the experts) four warps on a quarter of the K chunk each.
 #pragma once
+
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
+#include <climits>
 #include <cstdint>
 
 #include "backends/cuda/kernels/dequant_q8.h"
@@ -69,6 +71,7 @@ struct IkGemmArgs {
     const int* n_tasks_dev = nullptr;
     int dense_n = 0;  // > 0: one weight matrix, tokens 0..dense_n of x in tiles of BM rows; no task list (tasks unused)
     const uint8_t* const* exp_ptrs = nullptr;  // optional [n_expert] device pointer table (zero-copy offload)
+    int slot_lo = 0, slot_hi = INT_MAX;        // only the tiles of the experts in [slot_lo, slot_hi) (host ring parts)
 };
 
 constexpr int kIkGemmBn = 64, kIkGemmBk = 64;
@@ -80,6 +83,11 @@ __device__ __forceinline__ IkGemmTask ik_gemm_task(const IkGemmArgs& a, int bm) 
         return {0, 0, m0, min(bm, a.dense_n - m0)};
     }
     return a.tasks[blockIdx.y];
+}
+
+// The tile belongs to an expert outside the part of the host ring this launch computes
+__device__ __forceinline__ bool ik_task_outside(const IkGemmArgs& a, const IkGemmTask& tk) {
+    return tk.slot < a.slot_lo || tk.slot >= a.slot_hi;
 }
 
 // Row of 64 halves (128 bytes), the 16-byte chunks of a row swizzled by the row so that ldmatrix reads are conflict
@@ -292,6 +300,7 @@ static __global__ void __launch_bounds__(BN * 2, ik_gemm_min_blocks<BM, BN, T>()
     constexpr int MT = IkGemmShape<BM, BN>::MT, NT = IkGemmShape<BM, BN>::NT;
     __shared__ IkGemmSmem<BM, BN> s;
     const IkGemmTask tk = ik_gemm_task(a, BM);
+    if (ik_task_outside(a, tk)) return;
     const int n0 = blockIdx.x * BN;
     float acc[MT][NT][4] = {};
     // While the tile of K chunk i is multiplied, the activations of chunk i + 1 are on their way (cp.async) and its
@@ -356,6 +365,7 @@ static __global__ void __launch_bounds__(128, 5) k_ik_gemm_split(IkGemmArgs a) {
     if ((int)blockIdx.y >= (a.n_tasks_dev ? *a.n_tasks_dev : a.n_tasks)) return;
     __shared__ IkSplitSmem s;
     const IkGemmTask tk = ik_gemm_task(a, 32);
+    if (ik_task_outside(a, tk)) return;
     const int n0 = blockIdx.x * kIkGemmBn;
     float acc[2][8][4] = {};
     const int n_chunks = a.k / kIkGemmBk;
