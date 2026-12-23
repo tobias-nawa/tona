@@ -10,6 +10,7 @@
 
 #include "backends/hip/kernels/forward_util.h"
 #include "backends/hip/platform/graph_raii.h"
+#include "backends/hip/runtime/inkling/dspark.h"
 #include "backends/hip/runtime/inkling/forward.h"
 #include "backends/hip/runtime/inkling/kernels.h"
 #include "backends/hip/runtime/inkling/prof.h"
@@ -193,6 +194,35 @@ const std::vector<float>& Forward::verify_graph(const int32_t* tokens, int n) {
     last_feat_stride_ = n;
     pos_ += n;
     return logits_;
+}
+
+// The tokens of a verify pass one by one through the decode pass. The conv state after every token goes to hist_steps_
+// (what rollback(m) reads) and the features of the drafter to feat_stage_, laid out as the wide pass leaves them
+// ([target][token][d]), so the commit of m < n tokens and the drafter see what they see after a wide pass.
+const std::vector<float>& Forward::verify_by_steps(const int32_t* tokens, int n) {
+    const size_t d = h_.d, V = h_.vocab;
+    det_rows_.resize((size_t)n * V);
+    if (dspark_ && !feat_stage_) feat_stage_ = alloc((size_t)DSpark::kTargets * kVerify * d);
+    for (int i = 0; i < n; i++) {
+        const std::vector<float>& lg = step(tokens[i]);
+        std::memcpy(&det_rows_[(size_t)i * V], lg.data(), V * sizeof(float));
+        copy_d2d(hist_steps_ + (size_t)i * hist_floats_, hist_, hist_floats_);
+        for (int k = 0; dspark_ && k < DSpark::kTargets; k++)
+            copy_d2d(feat_stage_ + ((size_t)k * n + i) * d, feat_buf_ + (size_t)k * d, d);  // T_ = 1: [target][d]
+    }
+    for (int k = 0; dspark_ && k < DSpark::kTargets; k++)
+        copy_d2d(feat_buf_ + (size_t)k * n * d, feat_stage_ + (size_t)k * n * d, (size_t)n * d);
+    last_feat_stride_ = n;
+    return det_rows_;
+}
+
+// A prefill without NLL one token at a time through the decode pass: the state after it is that of decoding the
+// tokens, whatever the cuts of the prompt were (a cached prefix and a cold run end in the same bytes)
+void Forward::prefill_by_steps(const int32_t* tokens, int n) {
+    for (int i = 0; i < n; i++) {
+        step(tokens[i]);
+        if (dspark_) dspark_->inject(feat_buf_, 1, 1, pos_ - 1, st_);
+    }
 }
 
 }  // namespace tona::gpu::inkling
