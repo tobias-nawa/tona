@@ -51,6 +51,13 @@ def test_compare_finds_the_differences():
     assert any("planned 65536" in f for f in finds)
 
 
+def test_compare_reads_a_setup_without_a_vram_limit_and_entries_that_are_not_objects():
+    # 0.0 is "no limit" in the plan; a model entry may be a bare id, and "speed" may be a note instead of an object
+    models = ["ornith-1.5-35b-a3b-note", {"id": "ornith-1.5-35b-a3b", "speed": "not measured"}]
+    assert k.setup_models({"models": models}) == {}
+    assert k.compare(setup(room={"vram_limit_gb": 0.0}, models=models), [probe(vram_gb=20.0)]) == []
+
+
 def test_compare_names_a_missing_log_line():
     finds = k.compare(setup(), [{"tag": "x", "model": "m", "asked_context": 1}])
     assert finds == ["x: the engine log has no 'loaded' line"]
