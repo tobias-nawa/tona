@@ -9,6 +9,7 @@
 #include <cuda_runtime.h>
 
 #include <cstdint>
+#include <stdexcept>
 
 #include "models/kv_int8.h"
 
@@ -16,34 +17,65 @@ namespace tona::cuda {
 
 using tona::kv8::RowShape;
 
+// A row format fixed at compile time. The kernels take it as a template argument, so the bit width of a load or store
+// and the offsets inside a row are constants and no instruction decides the format per value.
+template <int KB, int VB>
+struct IkFmt {
+    static constexpr int kb = KB, vb = VB;
+};
+template <class Fm>
+__host__ __device__ constexpr tona::kv8::RowFormat ik_fmt() {
+    return {Fm::kb, Fm::vb};
+}
+using IkFmtI8 = IkFmt<8, 8>;
+using IkFmtI4 = IkFmt<4, 4>;
+using IkFmtK8V4 = IkFmt<8, 4>;
+
+// The instance a launcher picks: only the formats a model has. The cache of a call without quantized rows takes the 8
+// bit instance (its kernels never read a row).
+enum class IkKvKind { i8, i4, k8v4 };
+
+inline IkKvKind ik_inkling_kv_kind(bool quantized, tona::kv8::RowFormat f) {
+    if (!quantized || f == tona::kv8::kInt8) return IkKvKind::i8;
+    if (f == tona::kv8::kInt4) return IkKvKind::i4;
+    throw std::runtime_error("CUDA inkling2: unsupported KV row format");
+}
+
+inline IkKvKind ik_ministral_kv_kind(bool quantized, tona::kv8::RowFormat f) {
+    if (!quantized || f == tona::kv8::kInt8) return IkKvKind::i8;
+    if (f == tona::kv8::kK8V4) return IkKvKind::k8v4;
+    throw std::runtime_error("CUDA mistral3: unsupported KV row format");
+}
+
 // Where a K or V vector of one head goes: the row of the position and the head
 struct IkKv8Dst {
     uint8_t* row;
     int nkv, hd, kvh;
     bool is_v;
-    tona::kv8::RowFormat fmt = tona::kv8::kInt8;
 };
 
 // Value x of dimension d of the vector dst into the row. All 32 lanes of the warp call it with the 32 values of one
 // group (d a multiple of 32 in lane 0). A 4-bit value shares its byte with the neighbor lane: the even lane builds the
 // whole byte from its own value and the shuffled one and writes it once, so no two lanes write one byte.
+template <class Fm>
 __device__ inline void ik_kv8_store(float x, const IkKv8Dst& dst, int d) {
+    constexpr tona::kv8::RowFormat fmt = ik_fmt<Fm>();
     uint8_t* const r = dst.row;
     const int nkv = dst.nkv, hd = dst.hd, kvh = dst.kvh;
     const bool is_v = dst.is_v;
-    const int bits = dst.fmt.bits(is_v);
+    const int bits = fmt.bits(is_v);
     float m = fabsf(x);
     for (int o = 16; o > 0; o >>= 1) m = fmaxf(m, __shfl_xor_sync(0xffffffffu, m, o));
     const float sc = tona::kv8::scale_of(m, tona::kv8::levels_of(bits));
     const int q = tona::kv8::quantize(x, sc);
     const int q_next = bits == 4 ? __shfl_down_sync(0xffffffffu, q, 1) : 0;
-    uint8_t* const vec = r + tona::kv8::vec_offset(hd, kvh, is_v, dst.fmt);
+    uint8_t* const vec = r + tona::kv8::vec_offset(hd, kvh, is_v, fmt);
     if (bits == 8)
         reinterpret_cast<int8_t*>(vec)[d] = static_cast<int8_t>(q);
     else if ((d & 1) == 0)
         vec[d >> 1] = tona::kv8::pack_pair(q, q_next);
     if (d % tona::kv8::kGroup == 0)
-        reinterpret_cast<float*>(r + tona::kv8::scale_offset(nkv, hd, kvh, is_v, dst.fmt))[d / tona::kv8::kGroup] = sc;
+        reinterpret_cast<float*>(r + tona::kv8::scale_offset(nkv, hd, kvh, is_v, fmt))[d / tona::kv8::kGroup] = sc;
 }
 
 // Four dimensions d0 .. d0 + 3 of K or V (d0 a multiple of 4): the four values as int8 in one word (a 4-bit value is
@@ -53,11 +85,13 @@ struct IkKv8x4 {
     float scale;
 };
 
+template <class Fm>
 __device__ inline IkKv8x4 ik_kv8_load4(const uint8_t* r, RowShape s, int kvh, bool is_v, int d0) {
-    const uint8_t* vec = r + tona::kv8::vec_offset(s.hd, kvh, is_v, s.f);
+    constexpr tona::kv8::RowFormat fmt = ik_fmt<Fm>();
+    const uint8_t* vec = r + tona::kv8::vec_offset(s.hd, kvh, is_v, fmt);
     const float scale = reinterpret_cast<const float*>(
-        r + tona::kv8::scale_offset(s.nkv, s.hd, kvh, is_v, s.f))[d0 / tona::kv8::kGroup];
-    if (s.f.bits(is_v) == 8) return {*reinterpret_cast<const uint32_t*>(vec + d0), scale};
+        r + tona::kv8::scale_offset(s.nkv, s.hd, kvh, is_v, fmt))[d0 / tona::kv8::kGroup];
+    if (fmt.bits(is_v) == 8) return {*reinterpret_cast<const uint32_t*>(vec + d0), scale};
     const uint32_t w = *reinterpret_cast<const uint16_t*>(vec + d0 / 2);
     return {tona::kv8::unpack4_i8x4(w), scale};
 }
