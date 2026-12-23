@@ -19,9 +19,11 @@
 
 ## Results
 
-Wait of the next request in seconds, one run each. These are waits, not rates, and the machine was not quiet (see the
+Wait of the next request in seconds, one run each. These are waits, not rates, and the machines were not quiet (see the
 test conditions), so only the order of magnitude is claimed. All answers equal the answer of the fresh server; the log
 of every run has no failed request.
+
+### AMD Radeon RX 9060 XT, `TONA_DETERMINISTIC=1` (all numbers of this table are deterministic mode, which no user runs)
 
 | Model | Prompt tokens | Before | After | With probe | Fresh server | Request after that |
 |---|---|---|---|---|---|---|
@@ -31,10 +33,30 @@ of every run has no failed request.
 | Qwen3.8 Flash Next (IQ1_M, MTP) | 30,213 | 12.2 | 3.3 | - | - | 0.13 |
 
 The "with probe" row of Inkling runs with 200 answer tokens, so its fresh time (2.1 s) is the time of that longer answer
-and the wait after the leaver (1.9 s) is the same work. Ministral and the Coder were not run again with the probe.
+and the wait after the leaver (1.9 s) is the same work. Ministral and the Coder were not run again with the probe. The
+deterministic mode computes with one slot and no overlap, which is why 553.6 s is far above what a user sees.
+
+### NVIDIA GeForce RTX 5060 Ti, normal mode (the mode of a user)
+
+| Model | Prompt tokens | Client leaves after | Before | After |
+|---|---|---|---|---|
+| Inkling 2 Mini | 59,585 | 5 s | 40.2 | 0.66 |
+| Ornith 1.5 35B | 60,585 | - | - | 1.24 |
+
+Run by the CUDA worker with the engine of the abort branch; the Ornith row has no "before" in the notes of that run.
+
+### Mac (M1 Max), `TONA_DETERMINISTIC=1`, before the faster probe
+
+| Model | Prompt tokens | Before | After |
+|---|---|---|---|
+| Inkling 2 Mini | about 30,000 | 343.2 | 7.1 |
+| Ornith 1.5 35B | about 30,000 | 87.2 | 2.3 |
+
+The Mac and NVIDIA rows were measured by other workers of the maintainers on the commits named in the pull request
+text; their raw logs are not in this file. Not measured: Windows, and the AMD card in normal mode (see below when run).
 
 The wait of the "after" column is the 5 s ping: a client that left at 2 s is noticed at 5 s and the backend stops at its
-next chunk. With the probe the server notices within 500 ms. Not measured: CUDA and Windows.
+next chunk. With the probe the server notices within 500 ms.
 
 ### What was checked besides the waits
 

@@ -52,9 +52,10 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   AAC is read on Linux with a system library and on macOS and Windows with the system decoder; the app decodes AAC in
   the browser when the engine cannot.
 - The model status tells missing, unproven and unknown points apart, per platform.
-- Inkling 2 Mini keeps its cache in 4 bit on AMD cards and on Macs; NVIDIA cards stay at 8 bit. The 16 GB AMD card then
-  holds the model's whole context of 262,144 tokens instead of 165,000, and the loss of the 4 bit cache stays inside
-  0.01 of the 8 bit one (`research/measurements/2026-12-23-kv4-packed.md`,
+- Inkling 2 Mini keeps its cache in 4 bit on AMD cards and on Macs; NVIDIA cards stay at 8 bit. DECIDE AT THE FREEZE:
+  the context the 16 GB AMD card gets by itself (the card can hold 262,144 tokens when asked, 165,000 with 8 bit; the
+  automatic value follows the reserve rule and is about 208,000, final number after the measurement). The loss of the
+  4 bit cache stays inside 0.01 of the 8 bit one (`research/measurements/2026-12-23-kv4-packed.md`,
   `research/measurements/2026-12-23-mac-inkling-kv-int4.md`). On the Mac, decode at 4K and 16K is within 1.4% of 8 bit;
   longer prompts are not measured with 4 bit there. `TONA_INKLING_KV=int8` brings the 8 bit cache back; a chat stored in
   the other format is computed again.
@@ -73,8 +74,8 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 
 - Macs: Qwen4 reads a 68K prompt faster. First token of a 68K prompt: 328 to 343 s before, 204 to 244 s now
   (`research/measurements/2026-12-22-mac-qwen4-64k-prefill-stall.md`).
-- Windows runs speech recognition and speaker detection on the CPU's vector units (AVX2) instead of plain code. No speed
-  figure is claimed: there is no measurement of it yet.
+- Windows runs speech recognition on the CPU's vector units (AVX2) instead of plain code: 5.5 s of speech take 2.6 s
+  instead of 5.5 s, with the same text (`research/measurements/2026-12-23-windows-speech-avx2.md`).
 - Long chats decode faster on NVIDIA cards: Inkling 2 Mini at 80K context goes from 42.0 to 45.1 tok/s (7%), equal at
   16K (`research/measurements/2026-12-23-cuda-kv-template-int8-int4.md`).
 - The setup on Windows counts the graphics memory that other programs use (all processes), so it plans the context from
@@ -109,10 +110,10 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 - Macs: Qwen4 with a long prompt no longer fails when macOS cancels a command buffer.
 - A request you cancel during a long prompt stops the prefill at its next chunk on every backend and the server logs one
   line, "stopped after N of M prompt tokens: the client left". The server also notices a closed connection within half a
-  second while a prompt is computed. With a 30,000-token prompt on an AMD card, the next request waited 553.6 s with
-  Inkling 2 Mini before and 1.9 s now, with Ornith 5.95 s before and 0.28 s now
-  (`research/measurements/2026-12-23-prefill-abort.md`; DECIDE AT THE FREEZE: add the numbers of the NVIDIA and Mac runs
-  when they have a measurement file).
+  second while a prompt is computed. On an NVIDIA RTX 5060 Ti, Inkling 2 Mini with a prompt of 59,585 tokens and a client
+  that leaves after 5 s: the next answer comes after 0.66 s instead of 40.2 s; with Ornith and 60,585 tokens it comes
+  after 1.24 s (`research/measurements/2026-12-23-prefill-abort.md`; DECIDE AT THE FREEZE: add the AMD number of the
+  normal mode).
 - Windows with a Radeon card reads the start of a long prompt faster when the model file is not in the cache: 3.9 to 9.2
   s instead of 51 to 82 s for prompts of about 4,000 tokens of Qwen4
   (`research/measurements/2026-12-22-windows-v710-prefill.md`).
