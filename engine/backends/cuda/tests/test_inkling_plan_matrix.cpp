@@ -135,7 +135,7 @@ int64_t kv_per_position() {
     const tona::Inkling2Hparams h = inkling_hparams();
     check(h.n_global_visits() == 8, "Inkling reads 8 global visits per token");
 #if __has_include("models/inkling/kv_format.h")
-    return tona::inkling::kv_bytes_per_position(h);
+    return tona::inkling::kv_bytes_per_position(h, tona::inkling::kv_format_for(h, tona::inkling::KvPlatform::Cuda));
 #else
     return (int64_t)h.n_global_visits() * h.n_head_kv * h.head_dim * 4;
 #endif

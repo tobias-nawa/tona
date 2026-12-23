@@ -137,12 +137,15 @@ Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`,
   of the running layer in borrowed slots (`TONA_KV_STAGE`). CUDA holds the same int8 rows for Ornith, Bolt and the Coder
   and keeps the first cells in VRAM only when the whole cache does not fit ([CUDA](backends/cuda.md#kv-split-ornith-bolt-coder));
   `kv_fast_ctx` in `/v1/models` is the number of positions that decode reads at full speed.
-- **Inkling KV format:** the global visits keep K and V as int8 with one f32 scale per 32 values (`engine/models/kv_int8.h`,
-  18,432 bytes per position over 8 visits instead of 32,768 in F16, the same row on HIP, CUDA and Metal); the local rings
-  and the DSpark cache stay F16. `TONA_INKLING_KV=f16|int8|int4` selects the format; `int4` packs K and V at 4 bit (two values
-  per byte, levels -7..7, same scale per 32 values): 10,240 bytes per position over 8 visits, about 259K positions on a
-  16 GB card with the drafter (calculated). The default stays int8. The format is part of the model fingerprint, so a
-  prompt-cache file of the other format is not read. `TONA_REF_KV8=1|int4` makes the CPU oracle round the same way.
+- **Inkling KV format:** the global visits keep K and V with one f32 scale per 32 values (`engine/models/kv_int8.h`); the
+  local rings and the DSpark cache stay F16. Default per platform (`engine/models/inkling/kv_platform.h`): HIP stores 4 bit
+  for K and V (two values per byte, levels -7..7; 10,240 bytes per position over 8 visits), CUDA and Metal store int8
+  (18,432 bytes; F16 is 32,768). `TONA_INKLING_KV=f16|int8|int4` selects the format on every platform; int4 is refused on
+  Metal. The format is part of the model fingerprint, so a prompt-cache file or stored conversation of another format
+  (for example one written by rc.8 or with `TONA_INKLING_KV=int8`) is not read and the prompt is computed again.
+  Context the setup writes for one agent with the drafter, 64 GB RAM and the card's free memory (the engine's planner,
+  calculated; the measured ones are in [2026-12-23-kv4-packed.md](../research/measurements/2026-12-23-kv4-packed.md)):
+  8 GiB card 100K (int8: 64K), 12 GiB 193K (int8: 112K), 16 GiB and larger 256K (int8 on 16 GiB: 165K). `TONA_REF_KV8=1|int4` makes the CPU oracle round the same way.
 - **Ministral 3 KV format:** every layer keeps K and V as int8 with one f32 scale per 32 values (the Inkling row,
   `engine/models/kv_int8.h`): 92,160 bytes per position over 40 layers instead of 163,840 in F16. All layers attend over
   all positions, so quantization error is not diluted by a window; the quality checks of

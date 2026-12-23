@@ -197,12 +197,58 @@ void test_measured_16gb_card() {
 
 // The coarse steps lost a third of the context on a 16 GB AMD card for Inkling: 64K written where the engine gives
 // about 90K. The plan never asks for less than the engine gives for the top request, and says what it gives.
+// The row of Inkling per platform in the table is the platform's default format (models/inkling/kv_platform.h): 4 bit
+// on HIP (10,240 bytes over 8 visits), int8 on CUDA and Metal (18,432) until their own proof is in. On cards of 8 to
+// 32 GiB as the setup configures them (the free memory of the card, the engine keeps its own reserve) the plan the
+// setup writes equals what the engine gives for that request, and the HIP plan never gives less than the int8 row gave.
+// TONA_INKLING_KV=int8 stays possible: the same call with its row (the `row_bytes` argument) gives the int8 context.
+// The numbers are the planner's (calculated); the context a card really gets is measured in the measurement file.
+void test_inkling_default_format_per_platform() {
+    const kv::Model& m = kv::model_of("inkling-2-mini-iq3_s");
+    EXPECT(m.hip.pos_bytes == 10240);
+    EXPECT(m.cuda.pos_bytes == 18432);
+    EXPECT(m.metal.pos_bytes == 18432);
+    struct Want {
+        double card_gib;
+        int64_t int4_full_request, int8_full_request, planned_int4;
+    };
+    const Want want[] = {{8, 86720, 65536, 102400},
+                         {12, 191701, 106500, 197632},
+                         {16, 262144, 164823, 262144},
+                         {24, 262144, 262144, 262144},
+                         {32, 262144, 262144, 262144}};
+    for (const Want& w : want) {
+        in::Hardware hw = pc(false, w.card_gib);
+        hw.gpus[0].vram_used = static_cast<int64_t>(0.15e9);
+        const in::Module* mod = in::find_module(hw);
+        EXPECT(mod != nullptr);
+        if (!mod) continue;
+        in::Settings s = mod->recommend(hw);
+        s.model = "inkling-2-mini-iq3_s", s.seqs = 1, s.ram_gb = 58;
+        s.drafter = in::default_drafter(s.model, s);
+        const int64_t four = in::kv_engine_ctx("hip", s, 262144), eight = in::kv_engine_ctx("hip", s, 262144, 18432);
+        EXPECT(four == w.int4_full_request);
+        EXPECT(eight == w.int8_full_request);
+        EXPECT(four >= eight);
+        s.ctx = in::plan_kv_context("hip", s);
+        EXPECT(s.ctx == w.planned_int4);
+        EXPECT(in::kv_expected_ctx("hip", s) == s.ctx);
+        EXPECT(in::kv_engine_ctx("hip", s, s.ctx) == s.ctx);  // setup and engine agree on the request the setup writes
+        in::Settings c = s;
+        c.backend = "cuda";
+        EXPECT(in::kv_engine_ctx("cuda", c, 262144) == in::kv_engine_ctx("cuda", c, 262144, 18432));
+    }
+}
+
 void test_inkling_on_16_gb() {
     in::Settings s = settings("hip", "inkling-2-mini-iq3_s", 16, 64, 1);
     s.ctx = in::plan_kv_context("hip", s);
     const int shown = in::kv_expected_ctx("hip", s);
-    EXPECT(shown > 65536 && shown < 262144);
+    EXPECT(shown == 262144);  // 4 bit rows (the HIP default): the card holds the model's whole native context
     EXPECT(shown >= in::kv_engine_ctx("hip", s, 262144));
+    // TONA_INKLING_KV=int8 on the same card: the context of the int8 row, below the native one
+    const int64_t int8_ctx = in::kv_engine_ctx("hip", s, 262144, 18432);
+    EXPECT(int8_ctx > 65536 && int8_ctx < 262144);
     in::Settings c = settings("cuda", "inkling-2-mini-iq3_s", 16, 64, 1);
     c.ctx = in::plan_kv_context("cuda", c);
     EXPECT(in::kv_expected_ctx("cuda", c) > 65536);
@@ -325,6 +371,7 @@ int main() {
             test_the_cases_of_the_audit();
             test_plan_never_below_the_engine_of_today();
             test_inkling_on_16_gb();
+            test_inkling_default_format_per_platform();
             test_measured_16gb_card();
             test_agents_against_context();
             test_models_that_do_not_start();
