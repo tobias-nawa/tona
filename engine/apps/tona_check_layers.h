@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "core/backend.h"
 #include "models/ref/ref.h"
 #include "models/ref/ref_ops.h"
 
@@ -106,6 +107,23 @@ inline bool layer_report(const LayerTally& t, bool fault) {
     std::printf("Layers: width %zu, worst median %.3e, worst of any step %.3e%s\n", t.width(), worst_median, worst_any,
                 fault ? " (the oracle carries the fault)" : "");
     return true;
+}
+
+// Every step the oracle takes the card's residual as the input of each layer; no top-1 or logits comparison
+inline bool run_layers(tona::backend::Backend& be, tona::ref::Oracle& ref, const std::vector<int32_t>& ids,
+                       size_t n_gen, size_t vocab, bool fault) {
+    TapReader tap(std::getenv("TONA_TAP_OUT"));
+    layers_setup(fault);
+    LayerTally tally;
+    int32_t next = -1;
+    for (size_t i = 0; i < ids.size() + n_gen; i++) {
+        const int32_t token = i < ids.size() ? ids[i] : next;
+        const float* lg = be.forward(&token, 1);
+        layer_step(ref, token, tap, tally);
+        next = (int32_t)(std::max_element(lg, lg + vocab) - lg);
+        be.commit(1);
+    }
+    return layer_report(tally, fault);
 }
 
 }  // namespace tona::check

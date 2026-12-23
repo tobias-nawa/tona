@@ -42,8 +42,8 @@ inline std::pair<double, double> block_interval(const std::vector<double>& d) {
 
 // TONA_CHECK_NLL=FILE: one line "pos nll" per prefilled position, the input of scripts/nll-pair.py, so two settings of
 // the same backend (for example TONA_INKLING_KV=f16 and int8) compare on the same text
-inline void dump_nll(const std::vector<float>& nll, int n) {
-    const char* path = std::getenv("TONA_CHECK_NLL");
+inline void dump_nll(const std::vector<float>& nll, int n, const char* variable = "TONA_CHECK_NLL") {
+    const char* path = std::getenv(variable);
     if (!path) return;
     std::FILE* f = std::fopen(path, "w");
     if (!f) throw std::runtime_error(std::string("cannot write ") + path);
