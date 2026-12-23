@@ -140,7 +140,8 @@ def layer_check(a: argparse.Namespace, model_id: str, model: str) -> tuple[int, 
     worst = max((float(m[1]) for ln in lines if (m := ATTN.search(ln))), default=None)
     if r.returncode:
         return 1, f"layer check FAILED ({program}): " + (r.stdout + r.stderr).strip().splitlines()[-1]
-    return 0, f"layer check ok ({program}, {len(lines)} layers, 1% fault caught in each, clean attention {worst:.2e})"
+    what = "1% fault caught with FP8 off, doubled or skipped FP8 rows caught with FP8 on"
+    return 0, f"layer check ok ({program}, {len(lines)} layers, {what}; clean attention {worst:.2e})"
 
 
 def inkling_forced(build: str, model: str, prompts: tuple[str, ...]) -> list[tuple[str, int, int, float]]:

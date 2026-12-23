@@ -138,6 +138,21 @@ Wide pass (64 tokens in one prefill pass), layer by layer on the card's own inpu
 (caught in all six layers, 10 times the clean value); FP8 on, clean 3.2e-2 to 5.2e-2, a 1% fault is not visible per
 layer (that path is judged by the mean nll over real text).
 
+FP8 path, faults of the card's own rows (test hook `set_fp8_fault`: the scale of one FP8 input row of the attention
+projections multiplied by 2, or the row zeroed, in one layer at a time), attention deviation per layer, bound 2^-3
+(one E4M3 step of the value) against the clean 3.2e-2 to 5.2e-2:
+
+| Layer | Clean | Row scale x2 | Row skipped |
+|---|---|---|---|
+| 0 | 5.2e-2 | 0.67 | 0.70 |
+| 1 | 4.1e-2 | 0.76 | 0.57 |
+| 2 | 3.2e-2 | 0.45 | 0.49 |
+| 3 | 4.1e-2 | 0.61 | 0.44 |
+| 4 | 4.1e-2 | 0.59 | 0.70 |
+| 5 | 3.7e-2 | 0.60 | 0.49 |
+
+Every fault is 3.5 to 6 times the bound, every clean value is below it. A 1% error is not seen on this path.
+
 ## Granite Docling
 
 Mini fixture, 440 decode steps plus a 300-token prefill with 20 decode steps, the build before and after the KV row
