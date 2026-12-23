@@ -17,8 +17,7 @@
 //                   [--mtp-prompt forward|fill|prefill]]
 // With --mtp the MTP head is checked instead (tools/tona_check_mtp.h): --dump writes a golden file of its picks and
 // logits, --golden replays one, also one made by another backend, and compares.
-// TONA_REF_TRACE_OUT=file (Ornith) writes the oracle's per-layer residual for tools/tap_compare.py (next to the GPU's
-// TONA_TAP_OUT).
+// TONA_REF_TRACE_OUT=file (Ornith): the oracle residual per layer, for tools/tap_compare.py.
 // Exit code 1 if a step's top-1 differs, a row of the widths run is not bit-identical or a cut changes the state.
 #include <algorithm>
 #include <cmath>
@@ -480,6 +479,9 @@ int run(int argc, char** argv) {
         be->commit(1);
     }
     dump_decode_nll(tr, ids.size(), vocab);
+    std::vector<double> card_nll;
+    for (size_t i = 0; i + 1 < ids.size(); i++) card_nll.push_back(trace_nll(tr, (int)i, vocab));
+    tona::check::report_card_vs_oracle(card_nll, tr.ref_nll);
     std::fprintf(stderr, "Check: %d steps, top-1 equal in %d, worst relative deviation %.2e, worst |d| %.3e\n", t.steps,
                  t.same_top1, t.worst, t.worst_abs);
     const int failed = widths_and_prefill(o, *be, tr, vocab);

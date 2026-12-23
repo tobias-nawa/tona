@@ -4,9 +4,11 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <numeric>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -54,6 +56,23 @@ inline void dump_nll(const std::vector<float>& nll, int n, const char* variable 
     if (!f) throw std::runtime_error(std::string("cannot write ") + path);
     for (int i = 0; i + 1 < n; i++) std::fprintf(f, "%d %.6f\n", i, nll[(size_t)i]);
     std::fclose(f);
+}
+
+// Card minus oracle -log p of the prompt tokens, step by step; `ref` is NaN where the oracle did not run
+inline void report_card_vs_oracle(const std::vector<double>& card, const std::vector<double>& ref) {
+    std::vector<double> d;
+    double mean_ref = 0;
+    for (size_t i = 0; i < card.size() && i < ref.size(); i++) {
+        if (std::isnan(ref[i])) continue;
+        d.push_back(card[i] - ref[i]), mean_ref += ref[i];
+    }
+    if (d.empty()) return;
+    const auto [lo, hi] = block_interval(d);
+    std::fprintf(
+        stderr,
+        "Card minus oracle nll: mean %+.5f, 95%% interval over blocks of 64 tokens [%+.5f, %+.5f], %zu tokens, "
+        "mean nll of the oracle %.5f\n",
+        std::accumulate(d.begin(), d.end(), 0.0) / (double)d.size(), lo, hi, d.size(), mean_ref / (double)d.size());
 }
 
 }  // namespace tona::check
