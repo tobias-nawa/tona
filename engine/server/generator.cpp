@@ -369,7 +369,9 @@ void Generator::advance(const std::vector<Stream*>& live) {
     backend::HostTrace::mark("cycle_end");
 }
 
-void Generator::select_slot(const std::vector<int32_t>& prompt, const std::vector<int>& busy) {
+// The slot a request takes: the longest start, then an empty one, then the longest unused; -1: all are busy. Leaves
+// some slot current and changes nothing else (displace.cpp asks before it commits to it).
+int Generator::choose_slot(const std::vector<int32_t>& prompt, const std::vector<int>& busy) {
     int best = -1;
     std::tuple<size_t, int, uint64_t> key{};
     auto prefix = [&](const std::vector<int32_t>& p) {
@@ -388,6 +390,11 @@ void Generator::select_slot(const std::vector<int32_t>& prompt, const std::vecto
         const std::tuple<size_t, int, uint64_t> k{len, empty, ~slot_used_[s]};
         if (best < 0 || k > key) best = s, key = k;
     }
+    return best;
+}
+
+void Generator::select_slot(const std::vector<int32_t>& prompt, const std::vector<int>& busy) {
+    const int best = choose_slot(prompt, busy);
     if (best < 0) throw std::runtime_error("no free slot");
     backend_.use_slot(best);
     slot_used_[best] = ++clock_;

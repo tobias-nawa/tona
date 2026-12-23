@@ -112,6 +112,11 @@ private:
     int best_parked_idx() const;
     bool resume_parked(size_t idx);
     bool admit_with_free_slot();
+    // Other streams run and `j` would displace a conversation that is written to the SSD first: it waits
+    // (displace_admit.cpp)
+    bool displacement_waits(const Job& j);
+    // The job leaves q_ for admission. false: it stays (it waits for a displaced conversation) or is gone from q_
+    bool claim_queued(const std::shared_ptr<Job>& j);
     bool preempt_for_waiting();
     bool admit_or_resume();
     void cleanup_parked();
