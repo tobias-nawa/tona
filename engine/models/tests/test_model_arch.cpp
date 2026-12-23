@@ -273,6 +273,22 @@ void test_model_as_and_registry(const tona::test::TempDir& dir) {
     EXPECT(throws([&] { (void)tona::require_moe(base); }));
 }
 
+// Every registered architecture brings its row of TONA_KV_FORMAT (models/kv_choice.h): a name, and on every platform
+// either a start format that it supports or one native format. A new architecture without a row fails here.
+void test_every_model_has_a_kv_row() {
+    using tona::kv8::format_bit;
+    for (size_t v = 0; v <= static_cast<size_t>(tona::ArchId::GraniteDocling); v++) {
+        const auto& d = tona::model_descriptor(static_cast<tona::ArchId>(v));
+        const tona::kv8::ModelFormats& row = d.kv_formats;
+        EXPECT(row.model[0] != '\0');
+        for (size_t p = 0; p < tona::kv8::kPlatformCount; p++) {
+            if (row.native[p] != nullptr) continue;
+            EXPECT(row.supported[p] != 0);
+            EXPECT((row.supported[p] & format_bit(row.start[p])) != 0);
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -286,5 +302,6 @@ int main() {
         test_moe(dir);
         test_attention_and_deltanet(dir);
         test_model_as_and_registry(dir);
+        test_every_model_has_a_kv_row();
     });
 }

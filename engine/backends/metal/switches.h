@@ -8,6 +8,7 @@
 
 #include "backends/metal/attn_slice.h"
 #include "base/env.h"
+#include "models/kv_choice.h"
 
 namespace tona::metal {
 
@@ -60,7 +61,13 @@ inline uint32_t attn_slice_from_env() {
 // f32: half the cache memory, stash and read bytes. On by default: quality check passed and decode +4.8% (Ornith) and
 // +2.6% (Bolt) at 64K (research/measurements/2026-12-02-mac-metal-fp16-kv.md); 0 brings f32 back (for bit-exact A/B).
 // Stored conversations of the other format do not load: the KV row size is part of the cache fingerprint.
-inline bool kv_fp16_from_env() { return env::integer("TONA_METAL_KV_FP16", 1) != 0; }
+// The default is the start format of the family row (models/kv_choice.h int8_card_rows), the constant the setup plans
+// with.
+inline bool kv_fp16_from_env() {
+    constexpr bool start_is_f16 =
+        kv8::int8_card_rows("").start[kv8::platform_index(KvPlatform::Metal)] == kv8::StateFormat::F16;
+    return env::integer("TONA_METAL_KV_FP16", start_is_f16 ? 1 : 0) != 0;
+}
 // Qwen4's QSA prefill attention over each token's own cells (attend_g) instead of the union of a tile of 8 tokens
 // (attend_t), which at 64K is 2.5 to 3 times the work: 34 instead of 134 GPU seconds for a 68K prompt
 // (research/measurements/2026-12-22-mac-qwen4-64k-prefill-stall.md). TONA_METAL_QSA_GATHER=0 is the way back to

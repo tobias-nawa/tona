@@ -21,6 +21,7 @@
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "models/model_registry.h"
 
 namespace tona::cuda {
 
@@ -67,7 +68,8 @@ public:
             nh_unsupported("the DFlash drafter with other settings than one slot and its feature layers");
         if (o.mtp) nh_unsupported("an external MTP head");
         const int seqs = nh_seqs_from_env();
-        const KvPlanOptions kv_opt = kv_options_from_env(dev_);
+        const KvPlanOptions kv_opt =
+            kv_options_from_env(dev_, tona::model_descriptor(tona::ArchId::NemotronHMoe).kv_formats);
         const NhSeqLayout sl = compute_nh_seq_layout(m.hp(), m.layers(), kv_opt.int8);
         const bool kv_int8 = sl.kv_int8();
         const size_t est = o.drafter ? NhDrafter::estimate_bytes(*o.drafter) : 0;
@@ -175,6 +177,19 @@ public:
         s.dring.clear();
         if (drafter_ && has_ring_)
             s.dring.assign(snap_ring_.as<uint8_t>(), snap_ring_.as<uint8_t>() + snap_ring_.bytes());
+    }
+    // The file through a small buffer: K then V of every attention layer as stash() lays them out; the states and the
+    // drafter ring are the head
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override { return run_->stash_plane_bytes(); }
+    void stash_head(backend::HostSnap& s) const override {
+        run_->stash_head(s);
+        s.dring.clear();
+        if (drafter_ && has_ring_)
+            s.dring.assign(snap_ring_.as<uint8_t>(), snap_ring_.as<uint8_t>() + snap_ring_.bytes());
+    }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override {
+        return run_->stash_kv_rows(plane, row0, rows, scratch);
     }
     size_t stash_bytes() const override {
         if (!has_state()) return 0;

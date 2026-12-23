@@ -22,9 +22,10 @@ double kv_bytes_per_pos(const std::string& backend, const std::string& model, co
 int kv_max_agents(const std::string& backend, const std::string& model);
 
 // Context per agent to write for the settings (model, RAM, VRAM, agents, drafter). Where the cache is in RAM the
-// experts stay pinned first and the context is a step (plan_context). Where it is in graphics memory the engine plans
-// it continuously, so the value is the request that makes the engine give its largest context: its own planner is
-// called with the card's numbers (Inkling) or the card's share is divided by the row, never rounded to a step.
+// experts stay pinned first and the context is the largest that fits (plan_context). Where it is in graphics memory the
+// engine plans it continuously, so the value is the request that makes the engine give its largest context: its own
+// planner is called with the card's numbers (Inkling) or the card's share is divided by the row, never rounded to a
+// step.
 int plan_kv_context(const std::string& backend, const Settings& s);
 
 // The context the engine's own planner gives for a request of `wanted` positions on the card of the settings (0: it
@@ -53,6 +54,11 @@ inline constexpr int kAgentContextMin = static_cast<int>(kAgentContextMinTokens)
 // now, so the larger of its floor and the programs' use plus the margin, capped. The plans count the card's free
 // memory less this. Without a total (a Mac, unknown card) it is the floor.
 double engine_reserve_gb(const Settings& s);
+
+// The settings as they would be on the idle card: the memory the card has in total, no other program on it (a limit
+// the user chose stays). Lasting choices (model, drafter, number of agents) follow from this, never from the memory
+// that happens to be free while the setup runs; only the context shown may use the present state.
+Settings idle_card(const Settings& s);
 
 // RAM limit the setup writes for a machine with `total_gb` GB of RAM: what the engine's own rule leaves
 // (effective_ram_reserve_gb: its policy reserve, at most a fifth of the RAM, at least 2 GB), at least 8 GB

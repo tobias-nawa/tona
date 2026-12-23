@@ -16,6 +16,16 @@ inline constexpr int kServerStopGraceMs = 20000;
 inline constexpr int kServerKillWaitMs = 5000;  // after the grace the supervisor ends the server and waits this long
 inline constexpr int kAskedStopWaitMs = kServerStopGraceMs + kServerKillWaitMs;
 
+// The one source of the time a stop may take: the supervisor's grace above, the `TimeoutStopSec` of the systemd unit
+// and the `ExitTimeOut` of the launchd agent (installer/core/unit.cpp, autostart.cpp), which are the grace plus the
+// wait after it, in seconds. The server spends a sixth of its grace on the rest of the teardown (VRAM, threads) and the
+// other five sixths on saving its conversations (server/cache/stop_save.h).
+inline constexpr int kServiceStopTimeoutS = kAskedStopWaitMs / 1000;
+inline constexpr double kSaveShareOfGrace = 5.0 / 6.0;
+inline constexpr double stop_save_budget_s(double grace_ms = kServerStopGraceMs) {
+    return grace_ms / 1000.0 * kSaveShareOfGrace;
+}
+
 }  // namespace tona::base
 
 #ifdef _WIN32

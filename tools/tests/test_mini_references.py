@@ -80,11 +80,8 @@ def test_ministral_temperature_scale_starts_inside_a_short_run():
     assert 0 < ministral3.Shape().yarn_orig_ctx < 128
 
 
-GOOD = """Backend hip, 25 prompt tokens, 192 generated
-Check: 217 steps, top-1 equal in 217, worst relative deviation 1.20e-06
-Widths (seed 3, 2 slots): 90 passes, 300 rows, 0 not bit-identical, save point at 70
-Prefill against decode: 144 tokens prefilled, max |d nll| 2.00e-03; then 73 steps, top-1 equal in 73, worst 1.00e-06
-"""
+# The lines of a real run of the Ministral mini on the card (tona-check, FP8 prefill off, widths 3, prefill 5)
+GOOD = (Path(__file__).parent / "data" / "tona_check_hip_ministral_mini.txt").read_text()
 RULE = backend_mini_check.RULES["hip"]
 
 
@@ -92,18 +89,49 @@ def test_backend_check_accepts_a_good_run():
     assert backend_mini_check.verdict(GOOD, RULE, True) == []
 
 
+def test_backend_check_gives_the_free_running_oracle_comparison_no_verdict():
+    text = GOOD.replace("equal in 270,", "equal in 100,").replace("4.77e-02", "5.00e-01")
+    assert backend_mini_check.verdict(text, RULE, True) == []
+
+
 @pytest.mark.parametrize(
     ("old", "new", "word"),
     [
-        ("equal in 217,", "equal in 216,", "top-1"),
-        ("1.20e-06", "5.00e-02", "deviation"),
         ("0 not bit-identical", "3 not bit-identical", "bit-identical"),
-        ("2.00e-03", "2.00e-02", "nll"),
+        ("[-0.00378, +0.09914]", "[-0.00378, +0.59914]", "prefill against decode"),
     ],
 )
 def test_backend_check_names_each_failure(old, new, word):
     found = backend_mini_check.verdict(GOOD.replace(old, new), RULE, True)
     assert found and word in " ".join(found)
+
+
+INTERVAL_LINE = "Prefill minus decode nll: mean +0.03226, 95% interval over 4 blocks of 64 tokens [-0.00378, +0.09914]"
+HIGH = GOOD.replace("[-0.00378, +0.09914]", "[-0.22085, +5.77873]")  # 5.8 nat on a mean nll of 37.6 (limit 0.376)
+CALM, NOISY = (0.004, 37.6), (8.78, 15.4)  # (largest end of the oracle's own interval, its mean nll)
+
+
+def test_backend_check_rejects_a_prefill_without_an_interval():
+    text = GOOD.replace(INTERVAL_LINE + "\n", "")
+    found = backend_mini_check.verdict(text, RULE, True)
+    assert found and "no interval" in " ".join(found)
+
+
+def test_backend_check_fails_an_interval_over_the_limit_when_the_oracle_is_calm():
+    found = backend_mini_check.verdict(HIGH, RULE, True, lambda: CALM, notes := [])
+    assert found and "prefill against decode" in " ".join(found) and not notes
+
+
+def test_backend_check_gives_no_verdict_when_the_oracle_alone_moves_the_mean_over_the_limit():
+    found = backend_mini_check.verdict(HIGH, RULE, True, lambda: NOISY, notes := [])
+    assert not found and len(notes) == 1 and "no verdict" in notes[0] and "8.780" in notes[0]
+
+
+def test_backend_check_does_not_run_the_oracle_when_the_interval_is_inside_the_limit():
+    def fail():
+        raise AssertionError("the oracle noise is only needed above the limit")
+
+    assert backend_mini_check.verdict(GOOD, RULE, True, fail, []) == []
 
 
 def test_backend_check_without_prefill_ignores_the_prefill_line():

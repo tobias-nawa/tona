@@ -19,8 +19,9 @@ struct InklingFiles {
     int64_t native_ctx;
     int n_expert, n_layer, loop_start, loop_end, loop_count;
     int64_t drafter_window, drafter_kv_heads, drafter_key_length, drafter_max_block;
-    int64_t drafter_ff, drafter_targets;         // feed-forward width, target layers it reads features from
-    std::array<int64_t, 24> layer_expert_bytes;  // gate/up and down tensors of each layer
+    int64_t drafter_ff, drafter_targets;                 // feed-forward width, target layers it reads features from
+    std::array<int64_t, 24> layer_expert_bytes;          // gate/up and down tensors of each layer
+    std::array<int64_t, 24> layer_largest_tensor_bytes;  // the larger of the two (the slot of the host-expert ring)
     inkling::BufferShape shape;
 };
 
@@ -42,6 +43,9 @@ inline constexpr InklingFiles kInklingFiles{
     {228261888, 228261888, 323813376, 270729216, 366280704, 366280704, 408748032, 366280704,
      451215360, 483065856, 483065856, 451215360, 387514368, 451215360, 387514368, 483065856,
      408748032, 451215360, 366280704, 366280704, 451215360, 483065856, 451215360, 408748032},
+    {132710400, 132710400, 191102976, 175177728, 191102976, 191102976, 217645056, 191102976,
+     260112384, 291962880, 291962880, 260112384, 196411392, 260112384, 196411392, 291962880,
+     217645056, 260112384, 191102976, 191102976, 260112384, 291962880, 260112384, 217645056},
     {2304, 24, 8, 128, 1152, 64, 8, 4, 1024, 201024, 48, 8, 16, 200058, 6, 24, 128}};
 
 }  // namespace tona::install

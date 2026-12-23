@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include "models/inkling/host_read_price.h"
 #include "models/inkling/kv_format.h"
 #include "models/inkling/vram_geometry.h"
 #include "models/inkling/vram_plan.h"
@@ -25,6 +26,17 @@ tona::Inkling2Hparams real_shape() {
 }
 
 // Geometry of the IQ3_S file as in the planner tests of the backends: 1.5 GB dense, 9.5 GB experts, 0.75 GB buffers
+// The price of experts in host RAM on a card of 315 GB/s whose link reads 55 GB/s (the HIP card of the measurements);
+// the table of the picks (cold_share) is read when this is called
+void price(VramBudget& b) {
+    HostReadShape s;
+    s.n_layer = b.n_layer, s.loop_start = b.loop_start, s.loop_end = b.loop_end, s.loop_count = 3;
+    s.n_expert = b.n_expert, s.n_used = 8, s.dense_bytes = b.non_expert_weights;
+    s.layer_expert_bytes.assign((size_t)b.n_layer, b.expert_weights / b.n_layer);
+    b.layer_expert_bytes = s.layer_expert_bytes;
+    b.decode_loss = make_decode_loss(std::move(s), 315e9, 55e9, b.cold_share);
+}
+
 VramBudget budget(double card_gb, KvFormat f) {
     VramBudget b;
     b.free_vram = (int64_t)(card_gb * 1e9) - (int64_t)(0.5e9);  // a desktop holds some of the card
@@ -37,6 +49,7 @@ VramBudget budget(double card_gb, KvFormat f) {
     b.wanted_ctx = 262144;
     b.n_expert = 128;
     b.free_host_ram = 40ll << 30;
+    price(b);
     return b;
 }
 
@@ -151,6 +164,7 @@ void test_skewed_picks() {
     const int64_t uniform = plan_default_context(b);
     b.cold_share.assign(129, 0.0);
     for (int n = 1; n <= 128; n++) b.cold_share[(size_t)n] = std::pow((double)n / 128.0, 2.0);
+    price(b);
     EXPECT(plan_default_context(b) >= uniform);
     // skewed picks keep the context monotone in the card, also where experts are missing already at the floor
     int64_t last = 0;
@@ -158,6 +172,7 @@ void test_skewed_picks() {
         VramBudget c = budget(gb, KvFormat::Int4);
         c.auto_ctx = true;
         c.cold_share = b.cold_share;
+        price(c);
         const int64_t ctx = plan_default_context(c);
         EXPECT(ctx >= last);
         last = ctx;

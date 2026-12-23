@@ -3,6 +3,8 @@
 // The files of project memory (#1642): separation of tenants and projects, erase (the text is in no file afterwards),
 // caps, permissions, and the refusal of texts that must not be kept.
 #include <cstdint>
+#include <cstdio>
+#include <fstream>
 #include <string>
 
 #ifndef _WIN32
@@ -13,6 +15,7 @@
 #include "context/memory/memory_store.h"
 #include "context/memory/memory_store_io.h"
 #include "context/tests/memory_testkit.h"
+#include "testing/sanitizer.h"
 
 namespace {
 
@@ -237,7 +240,11 @@ void test_caps() {
         };
         std::string text =
             "Fact " + word(i + 1) + " " + word(i * 31 + 7) + " " + word(i * 17 + 3) + " " + word(i * 13 + 5);
-        for (int k = 0; k < 30; k++) text += " lorem ipsum";
+        // Under AddressSanitizer an add costs the square of the entries, so three-byte letters fill the file cap with
+        // about half the entries; the cap of 500 entries is the other branch and runs in the normal build
+        const bool san = tona::test::kAddressSanitized;
+        for (int k = 0; k < (san ? 55 : 30); k++)
+            text += san ? " \xE3\x81\x82\xE3\x81\x84\xE3\x81\x86\xE3\x81\x88\xE3\x81\x8A" : " lorem ipsum";
         last = st.add(1, kKeyA, entry(MemoryKind::Fact, text));
         added += last == StoreResult::Ok;
     }
@@ -264,23 +271,57 @@ void test_erase_project_and_adopt() {
     CHECK(!anywhere_below(s.dir, "changelog"));
 }
 
+// An entry of the most characters, in a script with three-byte characters (20,992 Han characters: two entries share
+// almost no word), drawn from a fixed generator
+std::string longest_text(uint64_t& rng) {
+    std::string text;
+    for (size_t j = 0; j < kMemoryMaxTextChars; j++) {
+        rng = rng * 6364136223846793005ull + 1442695040888963407ull;
+        const auto cp = static_cast<uint32_t>(0x4E00 + (rng >> 33) % 20992);
+        text += static_cast<char>(0xE0 | (cp >> 12));
+        text += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+        text += static_cast<char>(0x80 | (cp & 0x3F));
+    }
+    return text;
+}
+
+// Writes the project file with `n` entries at once. Under a sanitizer an add costs the square of the entries, so the
+// file is made directly and only the last add goes through the store.
+void write_entries_directly(const fs::path& dir, const MemoryProject& base, size_t n, uint64_t& rng) {
+    MemoryProject p = base;
+    for (size_t i = 0; i < n; i++) {
+        MemoryEntry e;
+        e.id = "M" + std::to_string(p.next_id++);
+        e.text = longest_text(rng);
+        e.date = "2026-12-23";
+        p.entries.push_back(e);
+    }
+    for (const auto& de : fs::directory_iterator(dir)) {
+        std::ofstream out(de.path(), std::ios::binary | std::ios::trunc);
+        out << project_to_json(1, p);
+    }
+}
+
 // A project of the most entries, each as long as an entry may be in a script with three-byte characters, still saves:
 // the file cap follows from the entry caps (memory_filters.h), not the other way round.
 void test_a_full_project_saves() {
     Scratch s("mem-full");
-    MemoryStore st(s.dir / "projects");
-    CHECK(st.set_enabled(1, kKeyA, true, {"repo", "/work/repo"}) == StoreResult::Ok);
-    uint64_t rng = 12345;  // characters drawn from the 20,992 Han characters: two entries share almost no word
-    for (size_t i = 0; i < kMemoryMaxEntries; i++) {
-        std::string text;
-        for (size_t j = 0; j < kMemoryMaxTextChars; j++) {
-            rng = rng * 6364136223846793005ull + 1442695040888963407ull;
-            const auto cp = static_cast<uint32_t>(0x4E00 + (rng >> 33) % 20992);
-            text += static_cast<char>(0xE0 | (cp >> 12));
-            text += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-            text += static_cast<char>(0x80 | (cp & 0x3F));
+    uint64_t rng = 12345;
+    size_t first = 0;
+    {
+        MemoryStore st(s.dir / "projects");
+        CHECK(st.set_enabled(1, kKeyA, true, {"repo", "/work/repo"}) == StoreResult::Ok);
+        if (tona::test::kAddressSanitized) {
+            first = kMemoryMaxEntries - 1;
+            write_entries_directly(s.dir / "projects", must(st.get(1, kKeyA)), first, rng);
         }
-        CHECK(st.add(1, kKeyA, entry(MemoryKind::Fact, text)) == StoreResult::Ok);
+    }
+    MemoryStore st(s.dir / "projects");
+    for (size_t i = first; i < kMemoryMaxEntries; i++) {
+        const StoreResult r = st.add(1, kKeyA, entry(MemoryKind::Fact, longest_text(rng)));
+        if (r != StoreResult::Ok)
+            std::fprintf(stderr, "add %zu of %zu returned result %d\n", i, kMemoryMaxEntries, static_cast<int>(r));
+        CHECK(r == StoreResult::Ok);
     }
     CHECK(must(st.get(1, kKeyA)).entries.size() == kMemoryMaxEntries);
 }

@@ -207,7 +207,7 @@ void test_measured_16gb_card() {
 // on HIP and Metal (10,240 bytes over 8 visits), int8 on CUDA (18,432) until its own proof is in. On cards of 8 to
 // 32 GiB as the setup configures them (the free memory of the card, the engine keeps its own reserve) the plan the
 // setup writes equals what the engine gives for that request, and the HIP plan never gives less than the int8 row gave.
-// TONA_INKLING_KV=int8 stays possible: the same call with its row (the `row_bytes` argument) gives the int8 context.
+// TONA_KV_FORMAT=int8 stays possible: the same call with its row (the `row_bytes` argument) gives the int8 context.
 // The numbers are the planner's (calculated); the context a card really gets is measured in the measurement file.
 void test_inkling_default_format_per_platform() {
     const kv::Model& m = kv::model_of("inkling-2-mini-iq3_s");
@@ -218,11 +218,12 @@ void test_inkling_default_format_per_platform() {
         double card_gib;
         int64_t int4_full_request, int8_full_request, planned_int4;
     };
-    // "auto" (the setup's default): the engine takes the context at which every expert fits plus what the loss rule of
-    // 2.9 % pays for, counted on the router's picks (vram_plan.h plan_default_context)
-    const Want want[] = {{8, 106257, 89557, 262144},
-                         {12, 137817, 107119, 262144},
-                         {16, 262144, 226886, 262144},
+    // "auto" (the setup's default): the engine takes the context at which every expert fits (or the smallest offered
+    // one) plus what 2.9 % of decode speed pays for on top of the loss there, priced per layer and visit on the card's
+    // memory and link (vram_plan.h plan_exact_context), and never less than a smaller card gets
+    const Want want[] = {{8, 91302, 79967, 262144},
+                         {12, 113594, 94270, 262144},
+                         {16, 262144, 209474, 262144},
                          {24, 262144, 262144, 262144},
                          {32, 262144, 262144, 262144}};
     for (const Want& w : want) {
@@ -256,7 +257,7 @@ void test_inkling_on_16_gb() {
     const int shown = in::kv_expected_ctx("hip", s);
     EXPECT(shown == 262144);  // 4 bit rows (the HIP default): the card holds the model's whole native context
     EXPECT(shown >= in::kv_engine_ctx("hip", s, 262144));
-    // TONA_INKLING_KV=int8 on the same card: the context of the int8 row, below the native one
+    // TONA_KV_FORMAT=int8 on the same card: the context of the int8 row, below the native one
     const int64_t int8_ctx = in::kv_engine_ctx("hip", s, 262144, 18432);
     EXPECT(int8_ctx > 65536 && int8_ctx < 262144);
     in::Settings c = settings("cuda", "inkling-2-mini-iq3_s", 16, 64, 1);
@@ -343,7 +344,8 @@ void test_agents_against_context() {
 // A row is the one number the setup and the engine tests read. int8 row of one layer = n_kv * 2 * head_dim bytes of
 // values + n_kv * 2 * (head_dim / 32) * 4 bytes of scales: 2 heads of 256 give 1,024 + 128 = 1,152; 2 heads of 128 give
 // 512 + 64 = 576; 8 heads of 128 give 2,048 + 256 = 2,304. Times the layers that keep a cache: Ornith 10 * 1,152,
-// Coder 12 * 1,152, Bolt 8 * 576, Inkling 8 visits * 2,304, Ministral 40 * 2,304
+// Coder 12 * 1,152, Bolt 8 * 576, Inkling 8 visits * 2,304, Ministral 40 * 2,304 (int8) or 40 * 1,792 (K8V4, HIP and
+// CUDA)
 void test_rows_follow_the_layouts() {
     EXPECT(kv::model_of("ornith-1.5-35b-a3b").cuda.pos_bytes == 11520);
     EXPECT(kv::model_of("ornith-1.5-35b-a3b").hip.pos_bytes == 11520);
@@ -351,7 +353,8 @@ void test_rows_follow_the_layouts() {
     EXPECT(kv::model_of("nemotron-bolt-74b-a9b-24gb").hip.pos_bytes == 4608);
     EXPECT(kv::model_of("nemotron-bolt-74b-a9b-24gb").cuda.pos_bytes == 4608);
     EXPECT(kv::model_of("inkling-2-mini-iq3_s").cuda.pos_bytes == 18432);
-    EXPECT(kv::model_of("ministral-3-14b").hip.pos_bytes == 92160);
+    EXPECT(kv::model_of("ministral-3-14b").hip.pos_bytes == 71680);  // K8V4 on HIP and CUDA
+    EXPECT(kv::model_of("ministral-3-14b").cuda.pos_bytes == 71680);
     // Bolt runs one conversation with its drafter on HIP and CUDA (runtime/mega_build_slots.cpp,
     // nemotron_h/nh_backend.cu)
     EXPECT(in::kv_max_agents("cuda", "nemotron-bolt-74b-a9b-24gb") == 1);
@@ -418,6 +421,7 @@ void test_card_check() {
     s.backend = "cuda", s.model = "inkling-2-mini-iq3_s", s.seqs = 1, s.ram_gb = 58;
     s.drafter = in::default_drafter(s.model, s);
     s.vram_total_gb = 16311.0 * 1.048576 / 1000, s.vram_used_gb = 0, s.vram_gb = s.vram_total_gb;
+    s.ctx_auto = false;  // the measured plan is the one for the number asked, not the automatic rule
     int64_t last = 1ll << 40;
     for (const int pass : {512, 1024, 2048}) {
         const int64_t int8 = in::kv_engine_ctx("cuda", s, 262144, 18432, pass);
@@ -426,6 +430,10 @@ void test_card_check() {
         EXPECT(in::kv_engine_ctx("cuda", s, 262144, 10240, pass) == 262144);
         last = int8;
     }
+    // the automatic rule gives at least what the request alone gives (it may let the coldest experts leave for more)
+    const int64_t fixed = in::kv_engine_ctx("cuda", s, 262144, 18432, 512);
+    s.ctx_auto = true;
+    EXPECT(in::kv_engine_ctx("cuda", s, 262144, 18432, 512) >= fixed);
 }
 
 // The Metal load of Inkling with the first KV step (16,384 positions) at the pass width of a 32 GB Mac, summed from

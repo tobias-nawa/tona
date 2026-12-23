@@ -5,6 +5,7 @@
 // so slots 1..n_seqs-1 can start Cold (unallocated) and be activated or deactivated on demand.
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -127,32 +128,40 @@ class SlotTable {
 public:
     void init(int n_seqs, bool lazy) {
         n_seqs_ = n_seqs < 1 ? 1 : (n_seqs > SMAX ? SMAX : n_seqs);
-        for (int s = 0; s < SMAX; s++) active_[s] = (s == 0) || (!lazy && s < n_seqs_);
+        for (int s = 0; s < SMAX; s++) active_[s].store((s == 0) || (!lazy && s < n_seqs_), std::memory_order_relaxed);
     }
 
     int seqs() const { return n_seqs_; }
-    bool is_active(int s) const { return s >= 0 && s < n_seqs_ && s < SMAX && active_[s]; }
+    bool is_active(int s) const {
+        return s >= 0 && s < n_seqs_ && s < SMAX && active_[s].load(std::memory_order_relaxed);
+    }
 
     int active_count() const {
         int n = 0;
-        for (int s = 0; s < n_seqs_ && s < SMAX; s++) n += active_[s] ? 1 : 0;
+        for (int s = 0; s < n_seqs_ && s < SMAX; s++) n += active_[s].load(std::memory_order_relaxed) ? 1 : 0;
         return n;
     }
 
-    bool can_activate(int s) const { return s > 0 && s < n_seqs_ && s < SMAX && !active_[s]; }
-    bool can_deactivate(int s, bool busy) const { return s > 0 && s < n_seqs_ && s < SMAX && active_[s] && !busy; }
+    bool can_activate(int s) const {
+        return s > 0 && s < n_seqs_ && s < SMAX && !active_[s].load(std::memory_order_relaxed);
+    }
+    bool can_deactivate(int s, bool busy) const {
+        return s > 0 && s < n_seqs_ && s < SMAX && active_[s].load(std::memory_order_relaxed) && !busy;
+    }
 
     void mark_active(int s) {
-        if (s >= 0 && s < n_seqs_ && s < SMAX) active_[s] = true;
+        if (s >= 0 && s < n_seqs_ && s < SMAX) active_[s].store(true, std::memory_order_relaxed);
     }
 
     void mark_cold(int s) {
-        if (s > 0 && s < n_seqs_ && s < SMAX) active_[s] = false;
+        if (s > 0 && s < n_seqs_ && s < SMAX) active_[s].store(false, std::memory_order_relaxed);
     }
 
 private:
     int n_seqs_ = 1;
-    bool active_[SMAX] = {true};
+    // written by the engine thread, read by /status (kv_pool_stats) on the HTTP threads: relaxed atomics, no ordering
+    // is needed for a count of slots
+    std::atomic<bool> active_[SMAX] = {true};
 };
 
 // VRAM bytes owned by one full-context sequence slot (device-only buffers; pinned host buffers have host[0] !=

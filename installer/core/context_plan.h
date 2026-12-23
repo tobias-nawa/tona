@@ -30,6 +30,9 @@ inline constexpr const char* kContextNowText =
 // Initial stepped RAM KV size for lazy cold slots (Stage 2b, #32: 16K -> 32K -> ... -> max_ctx)
 constexpr int kDynamicKvInit = 16384;
 
+// The grain of a planned context: a whole K, as the setup shows it
+constexpr int kContextGrain = 1024;
+
 struct ContextBudget {
     double ram_gb = 0;            // RAM limit of the engine
     double pin_gb = 0;            // RAM at which all experts stay pinned (the KV cache comes on top)
@@ -42,7 +45,8 @@ struct ContextBudget {
 // additional agents start at kDynamicKvInit and grow on demand)
 double kv_budget_bytes(const ContextBudget& b, int ctx);
 
-// The largest step whose KV cache for all agents fits in the RAM above `pin_gb`, never below kContextFloor
+// The largest context, in grains of kContextGrain and at most the top step, whose KV cache for all agents fits in the
+// RAM above `pin_gb`, never below kContextFloor
 int plan_context(const ContextBudget& b);
 
 // "256K" for 262144 (1K = 1024 tokens)

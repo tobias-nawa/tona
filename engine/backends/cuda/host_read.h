@@ -9,4 +9,8 @@ namespace tona::cuda {
 // measures (a few tens of milliseconds), later calls return the same figure.
 double host_read_bytes_per_s();
 
+// Bytes per second a copy of pinned host memory to the card reaches (the path of the host-expert ring); measured once;
+// 0 when it could not be measured.
+double host_copy_bytes_per_s();
+
 }  // namespace tona::cuda

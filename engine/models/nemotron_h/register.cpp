@@ -3,6 +3,7 @@
 #include <memory>
 #include <utility>
 
+#include "models/kv_choice.h"
 #include "models/model_registry.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
 
@@ -13,7 +14,8 @@ void register_model() {
                           "nemotron_h_moe",
                           {RecurrentKind::Mamba2, true, false, true, false, false},
                           {true, false, false},
-                          [](Gguf&& g) { return std::make_unique<NemotronHMoeModel>(std::move(g)); }});
+                          [](Gguf&& g) { return std::make_unique<NemotronHMoeModel>(std::move(g)); },
+                          tona::kv8::int8_card_rows("Bolt")});
 }
 
 }  // namespace tona::models::nemotron_h

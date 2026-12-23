@@ -65,8 +65,17 @@ public:
 
     void release() noexcept {
         for (void* p : blocks_) (void)hipFree(p);
-        blocks_.clear(), cur_ = nullptr, left_ = 0;
+        blocks_.clear(), sizes_.clear(), cur_ = nullptr, left_ = 0;
     }
+
+    // What the card holds for this arena: every hipMalloc rounded up to the driver's granule (measured on gfx1200: the
+    // card's figure equals this sum within 1 MiB for buffers, caches and the drafter). `allocations` counts them.
+    size_t card_bytes(size_t granule) const {
+        size_t sum = 0;
+        for (size_t b : sizes_) sum += round_up(b, granule);
+        return sum;
+    }
+    size_t allocations() const { return sizes_.size(); }
 
     // One block is a 512th of the card: the unused tail is then below 0.2 % of it, and a buffer of 1/1024 of the
     // card or more is its own allocation
@@ -79,14 +88,35 @@ private:
         void* p = nullptr;
         arena_detail::check(hipMalloc(&p, bytes), "hipMalloc");
         blocks_.push_back(p);
+        sizes_.push_back(bytes);
         if (zero) arena_detail::check(hipMemset(p, 0, bytes), "hipMemset");
         return p;
     }
 
     std::vector<void*> blocks_;
+    std::vector<size_t> sizes_;  // the bytes of each hipMalloc, for card_bytes
     char* cur_ = nullptr;
     size_t left_ = 0;
 };
+
+// The driver's allocation granule (the smallest the device rounds a hipMalloc up to), read once; 2 MiB when the query
+// fails (the value measured on gfx1200)
+inline size_t arena_granule_bytes() {
+    static const size_t granule = [] {
+        constexpr size_t kMeasured = size_t{2} << 20;
+        hipMemAllocationProp prop{};
+        prop.type = hipMemAllocationTypePinned;
+        prop.location.type = hipMemLocationTypeDevice;
+        int dev = 0;
+        size_t g = 0;
+        if (hipGetDevice(&dev) != hipSuccess) return kMeasured;
+        prop.location.id = dev;
+        if (hipMemGetAllocationGranularity(&g, &prop, hipMemAllocationGranularityMinimum) != hipSuccess || g == 0)
+            return kMeasured;
+        return g;
+    }();
+    return granule;
+}
 
 // Block size for this card (total device memory, read once)
 inline size_t arena_block_bytes() {

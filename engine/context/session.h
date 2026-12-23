@@ -19,6 +19,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "context/features.h"
 #include "context/ledger.h"
 #include "context/section.h"
 #include "context/shape.h"
@@ -42,6 +43,9 @@ size_t default_max_sessions();
 struct SessionScope {
     uint64_t tenant_hash = 0;
     std::string session_key;
+    // Tag of the chat (chat_tag.h, from X-Tona-Chat or the session header), 0: none. It only marks what is stored so
+    // that deleting the chat can find it; it never selects a session by itself.
+    uint64_t chat_tag = 0;
     // Tokens at which the client compacts by itself, when it says so (X-Tona-Compact, set by `tona claude`); 0: unknown
     size_t client_compact = 0;
     // The project the launcher runs in (X-Tona-Project-Key, -Project, -Project-Path; #1642); empty: none, so no project
@@ -111,6 +115,7 @@ struct Snapshot {
     Recalled recalled;
     ShapeState shape;
     std::shared_ptr<const TermIndex> terms;
+    std::shared_ptr<ScanCache> scans;  // the session's section scans for the head's ranking (features.h)
     std::shared_ptr<const std::vector<ArchiveEntry>> archive;
     // Client-side compaction (/compact, the agent's own threshold, its reaction to a "prompt is too long" error):
     // the history was replaced by a summary. `history_replaced` is structural, `client_resume` needs a known marker.
@@ -201,6 +206,13 @@ public:
                                     std::optional<uint64_t> expected_tenant = std::nullopt);
     std::shared_ptr<PersistStore> persist_store() const { return persist_; }
 
+    // Deleting a chat: drops the live sessions of the tenant with this chat tag and the files of its persisted
+    // summaries and ledgers. Returns how many sessions that were. `forget_tenant` does the same for every session of
+    // the tenant.
+    // No tenant: the sessions of every tenant (the delete route acts for the whole server).
+    size_t forget_chat(std::optional<uint64_t> tenant_hash, uint64_t chat_tag);
+    size_t forget_tenant(std::optional<uint64_t> tenant_hash);
+
     void clear();
     size_t sessions() const;
     size_t pending_sections() const;
@@ -227,6 +239,7 @@ private:
         uint64_t id = 0;
         uint64_t tenant_hash = 0;
         std::string session_key;
+        uint64_t chat_tag = 0;
         uint64_t fingerprint = 0;
         std::vector<Message> msgs;
         std::vector<uint64_t> hashes;
@@ -241,6 +254,7 @@ private:
         Recalled recalled;
         ShapeState shape;
         std::shared_ptr<TermIndex> terms = std::make_shared<TermIndex>();
+        std::shared_ptr<ScanCache> scans = std::make_shared<ScanCache>();
         std::shared_ptr<std::vector<ArchiveEntry>> archive = std::make_shared<std::vector<ArchiveEntry>>();
         size_t archive_chars = 0;
         std::chrono::steady_clock::time_point seen = std::chrono::steady_clock::now();
@@ -254,6 +268,7 @@ private:
     SessionList::iterator locate(const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes,
                                  const SessionScope& scope);
     void evict_oldest();
+    void erase_session(SessionList::iterator it);
     void hydrate_if_ready(Session& s, const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes);
     // Returns true when the incoming history replaced the stored one (client compaction)
     bool extend(Session& s, const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes,

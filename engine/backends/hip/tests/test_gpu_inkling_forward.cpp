@@ -369,7 +369,7 @@ int run_test(const Args& a) {
     for (size_t i = 0; (int)ids.size() < a.tokens; i++) ids.push_back(ids[i]);
     ids.resize(a.tokens);
     const tona::Inkling2LoopModel model(a.model);
-    // The oracle rounds the global K and V the way the GPU cache does (TONA_INKLING_KV=f16: it does not; int4 is the
+    // The oracle rounds the global K and V the way the GPU cache does (TONA_KV_FORMAT=f16: it does not; int4 is the
     // HIP default)
     const auto fmt = tona::inkling::kv_format_for(model.hp());
     tona::ref::Inkling2Oracle oracle = fmt == tona::inkling::KvFormat::Int4

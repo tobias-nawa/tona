@@ -159,7 +159,7 @@ NEEDS="configure" step build_tools 15 5 "build tona-server, tona-check, tona-tok
 declare -A cat=([ministral]=ministral-3-14b [inkling]=inkling-2-mini-iq3_s [ornith]=ornith-1.5-35b-a3b
     [bolt]=nemotron-bolt-74b-a9b-24gb [coder]=coder-iq1_m)
 declare -A gbs=([ministral]=9 [inkling]=12 [ornith]=22 [bolt]=23 [coder]=59)
-declare -A kvvar=([ministral]=TONA_MINISTRAL_KV [inkling]=TONA_INKLING_KV [ornith]=TONA_KV_FORMAT [bolt]=TONA_KV_FORMAT
+declare -A kvvar=([ministral]=TONA_KV_FORMAT [inkling]=TONA_KV_FORMAT [ornith]=TONA_KV_FORMAT [bolt]=TONA_KV_FORMAT
     [coder]=TONA_KV_FORMAT)
 declare -A path finished
 
@@ -241,7 +241,7 @@ mini_gpu() {
     local rc=0
     # Main check: every model with F16 KV against the F16 CPU reference (faults of the kernels). Models that the
     # backend does not support are reported as "not supported". The exit code is the one of the check, not of tee.
-    env TONA_KV_FORMAT=f16 TONA_MINISTRAL_KV=f16 TONA_INKLING_KV=f16 \
+    env TONA_KV_FORMAT=f16 TONA_KV_FORMAT=f16 TONA_KV_FORMAT=f16 \
         python3 -u tools/backend_mini_check.py --backend cuda --build "$build" >"$out/quality/mini-gpu.txt" 2>&1 || rc=1
     cat "$out/quality/mini-gpu.txt"
     grep -i "not supported" "$out/quality/mini-gpu.txt" || true

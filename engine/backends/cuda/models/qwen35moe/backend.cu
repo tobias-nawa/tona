@@ -21,6 +21,7 @@
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
 #include "core/memory/kv_pool.h"
+#include "models/model_registry.h"
 
 namespace tona::cuda {
 
@@ -60,7 +61,8 @@ public:
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
         if (o.mtp) unsupported("external MTP head");
         const int seqs = seqs_from_env();
-        const KvPlanOptions kv_opt = kv_options_from_env(dev_);
+        const KvPlanOptions kv_opt =
+            kv_options_from_env(dev_, tona::model_descriptor(tona::ArchId::Qwen35Moe).kv_formats);
         const SeqLayout sl = compute_seq_layout(m.hp(), kv_opt.int8);
         OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
         const OffloadPlan op = plan_lowering_ctx(
@@ -165,6 +167,13 @@ public:
     const std::vector<int32_t>& snap_tokens() const override { return run_->cur().snap_tokens; }
     const std::vector<int32_t>& snap_tokens_of(int s) const override { return run_->at(s).snap_tokens; }
     void stash(backend::HostSnap& s) const override { run_->stash(s); }
+    // The file through a small buffer: K0, V0, K1, V1, ... of the attention layers as stash() lays them out
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override { return run_->stash_plane_bytes(); }
+    void stash_head(backend::HostSnap& s) const override { run_->stash_head(s); }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override {
+        return run_->stash_kv_rows(plane, row0, rows, scratch);
+    }
     size_t stash_bytes() const override { return run_->stash_bytes(); }
     void unstash(const backend::HostSnap& s) override {
         run_->unstash(s);

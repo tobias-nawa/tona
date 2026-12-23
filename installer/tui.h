@@ -147,6 +147,10 @@ public:
     void set_free_disk_probe(DiskProbe probe, std::chrono::milliseconds every) {
         disk_probe_ = std::move(probe), disk_every_ = every;
     }
+    // Where the models could go when they do not fit (find_places reads the real mounts). Tests give a fixed list, so a
+    // screen reads the same on every machine.
+    using PlacesProbe = std::function<std::vector<Place>(const std::string&)>;
+    void set_places_probe(PlacesProbe probe) { places_probe_ = std::move(probe); }
     // Replaces the HTTP source used to fetch model use policies (tests with a loopback server)
     void set_policy_model_source(ModelSource src) { policy_source_ = std::move(src); }
     // What run() does when the screen has ended: asks a running installation to stop (true if there was one). A test
@@ -374,6 +378,7 @@ private:
     std::vector<Package> pk_;
     std::vector<SpaceOption> space_opts_;
     std::vector<Place> places_;
+    PlacesProbe places_probe_;
     std::vector<SetupRec> recs_;
     std::vector<std::string> unfit_;  // proposed models that stay off because the drive is too small
     std::vector<FinishRow> finish_;

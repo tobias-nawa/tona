@@ -111,7 +111,7 @@ void test_limits() {
 // setup (DSpark). The weights, buffers and cache share one pool, the smaller of the GPU working set and the RAM limit
 // (the machine less the engine's reserve): a 16 GB Mac has 13 GB of it, the weights and buffers need 13.3 GB with the
 // drafter, so the engine does not start there (0; the offer data starts at 32 GB). From 24 GB on both rows reach the
-// native 262,144. TONA_INKLING_KV=int8 stays possible: the same call with its row gives the int8 context. Calculated by
+// native 262,144. TONA_KV_FORMAT=int8 stays possible: the same call with its row gives the int8 context. Calculated by
 // the planner; the measured run is in research/measurements/2026-12-23-mac-inkling-kv-int4.md.
 void test_inkling_4bit_context() {
     struct Want {
@@ -155,8 +155,7 @@ void test_auto_context() {
             for (int seqs = 1; seqs <= in::kMaxAgents; seqs++) {
                 s.seqs = seqs;
                 const int ctx = m->auto_context(s);
-                const auto& steps = in::context_steps();
-                EXPECT(ctx == in::kContextFloor || std::find(steps.begin(), steps.end(), ctx) != steps.end());
+                EXPECT(ctx == in::kContextFloor || (ctx % in::kContextGrain == 0 && ctx <= in::context_steps().back()));
                 EXPECT(ctx <= prev_seq_ctx);
                 prev_seq_ctx = ctx;
                 if (ctx > in::kContextFloor) {

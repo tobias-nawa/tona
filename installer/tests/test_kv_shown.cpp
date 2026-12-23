@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 // The context the setup shows for an automatic setting (core/setup/kv_plan.cpp kv_shown_ctx), and the CUDA work buffers
 // the planner counts (models/inkling/vram_geometry.h cuda_work_bytes) against the sizes the 16 GB card allocated.
+#include <chrono>
 #include <cmath>
+#include <numeric>
 #include <string>
 #include <vector>
 
@@ -65,6 +67,8 @@ void test_cuda_work_bytes_against_the_card() {
 
 }  // namespace
 
+tona::inkling::HostReadShape inkling_read_shape();
+
 // The setup counts the whole runtime figure in the card it plans with; the engine measures the card after its probe (so
 // the probe's part is gone from the free memory) and counts the late part itself. Both ways plan the same positions on
 // 8, 12, 16 and 24 GB cards, with the share of picks of the profile that ships with the model.
@@ -84,12 +88,72 @@ void test_runtime_split_between_setup_and_engine() {
         b.loop_start = f.loop_start, b.loop_end = f.loop_end, b.fixed_buffers = 1 << 30;
         b.bytes_per_pos = b.cap_bytes_per_pos = 10240, b.wanted_ctx = 262144, b.free_host_ram = 64ll << 30;
         b.auto_ctx = true, b.cold_share = cold;
+        b.decode_loss = tona::inkling::make_decode_loss(inkling_read_shape(), 315e9, 55.7e9, cold);
         const int64_t card = static_cast<int64_t>(card_gib * (1 << 30));
         tona::inkling::VramBudget setup = b, engine = b;
         setup.free_vram = card, setup.runtime_bytes = tona::inkling::kHipRuntimeBytes;
         engine.free_vram = card - probe, engine.runtime_bytes = tona::inkling::kHipLateRuntimeBytes;
         EXPECT(tona::inkling::plan_vram(setup).max_ctx == tona::inkling::plan_vram(engine).max_ctx);
         EXPECT(tona::inkling::plan_vram(setup).max_ctx >= 2048);
+    }
+}
+
+// Lasting choices follow from the card, not from the memory free while the setup runs: a card of 16 GB with another
+// program holding 15.8 GB gives the drafter and the agents of the idle card, and only the shown context differs.
+// Cards of 8 to 24 GB as the old rule (no drafter below 14 GB free) would have seen them.
+void test_lasting_choices_ignore_what_is_free() {
+    for (double total : {8.0, 10.0, 12.0, 14.0, 16.0, 24.0}) {
+        in::Settings idle;
+        idle.backend = "cuda", idle.model = "inkling-2-mini-iq3_s", idle.vram_total_gb = total;
+        idle.vram_gb = total - 0.2, idle.vram_used_gb = 0.2, idle.ram_gb = 48;
+        in::Settings busy = idle;
+        busy.vram_gb = 0.2, busy.vram_used_gb = total - 0.2;
+        idle.drafter = in::default_drafter(idle.model, idle), busy.drafter = in::default_drafter(busy.model, busy);
+        EXPECT(idle.drafter == (total < 14.0 ? "none" : "dflash"));
+        EXPECT(idle.drafter == busy.drafter);
+        EXPECT(in::fit_agents("cuda", in::idle_card(idle), 2) == in::fit_agents("cuda", in::idle_card(busy), 2));
+    }
+}
+
+// The exact rule of "auto" (vram_plan.h plan_exact_context): the loss recomputed from the final allocation stays within
+// the limit (2.9 % of decode speed beyond the placement at the base context), for cards of 8, 12 and 16 GB, with a
+// table where a double count of the cold share would show (the coldest expert takes no picks at all) and without one.
+void test_auto_context_keeps_the_loss_within_the_limit() {
+    const in::InklingFiles& f = in::kInklingFiles;
+    const tona::inkling::HostReadShape shape = inkling_read_shape();
+    std::vector<double> zero_first(129);
+    for (int n = 0; n <= 128; n++)
+        zero_first[(size_t)n] = n <= 1 ? 0.0 : (n - 1) / 127.0 * 1.0;  // the coldest takes nothing
+    for (const std::vector<double>& cold : {std::vector<double>{}, zero_first}) {
+        for (const double gb : {8.0, 12.0, 16.0}) {
+            tona::inkling::VramBudget b;
+            b.free_vram = static_cast<int64_t>(gb * 1e9), b.reserve = 1ll << 30;
+            b.non_expert_weights = f.dense_bytes, b.fixed_buffers = 1ll << 30, b.drafter_bytes = 640ll << 20;
+            b.expert_weights = std::accumulate(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end(), int64_t{0});
+            b.bytes_per_pos = 22526, b.wanted_ctx = 262144, b.n_expert = f.n_expert, b.n_layer = f.n_layer;
+            b.loop_start = f.loop_start, b.loop_end = f.loop_end;
+            b.layer_expert_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
+            b.cold_share = cold, b.auto_ctx = true;
+            b.decode_loss = tona::inkling::make_decode_loss(shape, 448e9, 5.3e9, cold);
+            const tona::inkling::VramPlan p = tona::inkling::plan_vram(b);
+            // the base: the context at which every expert is resident, at least the smallest offered one
+            const int64_t avail = b.free_vram - b.reserve - b.non_expert_weights - b.fixed_buffers - b.drafter_bytes;
+            const int64_t base = std::max<int64_t>(tona::kSmallestOfferedCtx,
+                                                   (avail - tona::inkling::expert_total_bytes(b)) / b.bytes_per_pos);
+            tona::inkling::VramBudget at_base = b;
+            at_base.auto_ctx = false, at_base.wanted_ctx = base;
+            const double base_loss = b.decode_loss(tona::inkling::plan_vram(at_base).vram_experts);
+            // the rule at this card's memory is the floor of the plan; where the plan equals it, the loss is within the
+            // limit
+            tona::inkling::detail::Placer placer(f.n_layer, f.n_expert, f.loop_start, f.loop_end);
+            const int64_t at_card = tona::inkling::detail::exact_context_at(
+                b, avail, tona::inkling::detail::resolve_per_expert_bytes(b, f.n_layer), placer);
+            EXPECT(p.max_ctx >= at_card);
+            if (p.max_ctx == at_card)
+                EXPECT(1.0 - b.decode_loss(p.vram_experts) >=
+                       (1.0 - base_loss) * (1.0 - tona::inkling::kContextLossShare) - 1e-9);
+            EXPECT(p.max_ctx >= base);
+        }
     }
 }
 
@@ -158,14 +222,32 @@ void test_host_read_rate_of_the_two_starts() {
     EXPECT(slope_rate > 0 && slope_rate < 15.75e9);
 }
 
+// The recommendation for every model on one machine plans each model's context once; a setup that took more than a
+// moment here would hang for the user (the sort once called the planner in every comparison). The bound is generous for
+// a slow machine: kTimeFactor times what this machine needs.
+void test_recommendation_is_quick() {
+    constexpr double kSecondsHere = 0.2, kTimeFactor = 10.0;
+    for (const in::HwBudget& budget : {in::HwBudget{16.0, 32.0, false, true}, in::HwBudget{8.0, 16.0, false, true},
+                                       in::HwBudget{24.0, 64.0, false, true}}) {
+        const auto t0 = std::chrono::steady_clock::now();
+        for (const char* task : {"coding", "knowledge", "documents"}) (void)in::fitting_models(task, budget);
+        (void)in::default_selection(budget);
+        const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        EXPECT(s < kSecondsHere * kTimeFactor);
+    }
+}
+
 int main() {
     return tona::test::guard("kv_shown", [&] {
         return run("kv_shown", [&] {
             test_shown_context_never_above_the_engine();
             test_cuda_work_bytes_against_the_card();
             test_runtime_split_between_setup_and_engine();
+            test_lasting_choices_ignore_what_is_free();
+            test_auto_context_keeps_the_loss_within_the_limit();
             test_host_read_price_core_costs_more();
             test_host_read_rate_of_the_two_starts();
+            test_recommendation_is_quick();
         });
     });
 }

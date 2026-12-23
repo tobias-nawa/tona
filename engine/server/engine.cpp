@@ -49,15 +49,18 @@ Engine::Engine(Generator& gen, const tona::Tokenizer& tok)
     th_ = std::thread([this] { loop(); });
 }
 
-Engine::~Engine() {
+Engine::~Engine() { halt(), gen_.set_others_wait(nullptr); }
+
+bool Engine::halt() {
     if (recal_) recal_->notify_request_arrival();
     {
         std::lock_guard lk(mu_);
         quit_ = true;
     }
+    gen_.halt();  // a conversation being written to the SSD before its slot is reused ends now
     cv_.notify_all();
-    th_.join();
-    gen_.set_others_wait(nullptr);
+    if (th_.joinable()) th_.join();
+    return stopped_idle_;
 }
 
 void Engine::submit(std::shared_ptr<Job> j) {
@@ -248,7 +251,7 @@ void Engine::loop() {
         try {
             mark_recal_busy();
             poll_pressure(false);
-            gen_.park_idle_if_requested(busy_slots());
+            gen_.park_idle_if_requested(busy_slots()), serve_forgets();
         } catch (const std::exception& e) {
             fprintf(stderr, "%s Idle housekeeping failed: %s\n", hms().c_str(), e.what());
         }
@@ -261,6 +264,7 @@ void Engine::loop() {
         if (act_.empty()) continue;
         step(live_streams());
     }
+    stopped_idle_ = act_.empty() && prefills_.empty();
     cleanup_prefills();
     cleanup_parked();
 }
@@ -403,7 +407,7 @@ bool Engine::prefill_job(Job& j, const std::vector<int>& busy) {
             }
         } guard{prefilling_slots_};
         try {
-            gen_.select_slot(j.prompt, busy);
+            gen_.chat.next = j.mark, gen_.select_slot(j.prompt, busy);
             prefilling_slots_.push_back(guard.slot = gen_.backend().slot());
             j.live_t0 = tona::progress::now(), tona::progress::prefill(0, 0), j.live_state = 1;
             const backend::ScopedPrefillAbort stop(gen_.backend(), [&j] { return j.cancel.load(); });

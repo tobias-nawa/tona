@@ -280,8 +280,15 @@ void Generator::load_disk_checkpoint(const std::vector<int32_t>& prompt, Source&
     const CheckpointExpect want{fingerprint_,           od->tokens, m_.dims().vocab,
                                 backend_.state_bytes(), &layout,    &od->images};
     if (mode == LoadMode::Mapped) {
-        src.mapped = read_checkpoint_mapped(od->path, want, mapped_owned_budget());
-        if (!src.mapped || !backend_.snap_fits(src.mapped->snap)) return src.mapped.reset();
+        std::string why;
+        src.mapped = read_checkpoint_mapped(od->path, want, mapped_owned_budget(), why);
+        if (!src.mapped || !backend_.snap_fits(src.mapped->snap)) {
+            // never silent: a matching file that is not used says why, with the numbers
+            fprintf(stderr, "Checkpoint of %zu tokens on the SSD not restored: %s (file %.0f MB)\n", od->tokens.size(),
+                    src.mapped ? "the slot cannot take its state" : why.c_str(),
+                    static_cast<double>(disk_file_bytes(od->path)) / 1e6);
+            return src.mapped.reset();
+        }
         src.pick = 3, src.len = od->tokens.size(), info.disk_ms = ms_since(ts);
         return;
     }
@@ -320,12 +327,14 @@ size_t Generator::restore_source(const Source& src, PrefillInfo& info) {
     size_t from = 0;
     try {
         from = restore_chosen(src, info);
+        chat.commit(backend_.slot(), src.pick <= 1);  // after the stash of the old conversation inside restore_chosen
     } catch (const backend::CopyStalled& e) {
         fprintf(stderr, "Restore failed: %s; the prompt is computed from the start\n", e.what());
         keep_ = 0;
         info.slot = -1;
         slot_rewinds(backend_.slot());
         backend_.reset();  // the stalled copy has ended (CopyStalled is thrown only then), so this cannot hang on it
+        chat.commit(backend_.slot(), false);
     }
     // Whatever was restored is a verified prefix of the prompt: from here the slot holds the prompt's images
     slot_images() = want_images_;
@@ -347,7 +356,7 @@ size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
         const ScopedKeep keep_guard(keep_);
         keep_ = stash_[src.stash].used = ++clock_;  // mark: stash_current moves and deletes entries
         stash_[src.stash].hits++;
-        stash_current();
+        keep_current();
         const auto it = std::find_if(stash_.begin(), stash_.end(), [&](const Stashed& s) { return s.used == keep_; });
         if (it == stash_.end()) {
             keep_ = 0;
@@ -370,7 +379,7 @@ size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
         info.swap_ms = ms_since(ts);
         return backend_.tokens().size();
     }
-    stash_current();
+    keep_current();
     trim_stash();
     info.swap_ms = ms_since(ts);
     info.slot = -1;

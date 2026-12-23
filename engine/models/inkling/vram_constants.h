@@ -27,13 +27,26 @@ inline constexpr int64_t kCudaDrafterVramBytes = 640ll << 20;
 // kDecodeBandwidthShare (host_read_price.h), the same share as for its own memory
 inline constexpr double kCudaMappedReadLinkShare = 10.0 / 15.754;
 // The card of those starts: the setup counts a card of unknown bandwidth or link as this one
+// The host-to-device copy that fills the ring of the host experts reaches 8.4 GB/s of the 15.75 GB/s of a PCIe 4.0 x8
+// link (RTX 5060 Ti, 2026-12-23, timed pinned copy of an expert block); the setup uses this share of the link it
+// reports
+inline constexpr double kCudaCopyLinkShare = 8.4 / 15.754;
 inline constexpr double kCudaReferenceDeviceGbs = 448.0;
 inline constexpr int kCudaReferenceLinkGen = 4, kCudaReferenceLinkWidth = 8;
+// HIP: the card of the decode measurements (RX 9060 XT: 315 GB/s, PCIe 5.0 x16), for a card of unknown bandwidth or
+// link. A pinned copy to the card reads 55.7 of the link's 63.0 GB/s (0.884, 2026-12-23); the pass reaches all of that.
+inline constexpr double kHipReferenceDeviceGbs = 315.0;
+inline constexpr int kHipReferenceLinkGen = 5, kHipReferenceLinkWidth = 16;
+inline constexpr double kHipCopyLinkShare = 55.7 / 63.015;
 // HIP: device memory that the runtime takes after the planner's first reading and before the cache is sized, which the
 // engine does not see in its probe. Windows: the probe's empty kernel loads 13 MiB, and 111 MiB more are taken before
 // the weights are in (the same 111 MiB with 7.1 GB and with 4.2 GB of weights, so no per-byte cost); measured
 // 2026-12-23 on a Radeon Pro V710 (gfx1101), AMD HIP SDK. Linux: the probe's first launch loads everything (169 MiB,
-// measured on an RX 9060 XT, gfx1200, ROCm 7), so nothing is left.
+// measured on an RX 9060 XT, gfx1200, ROCm 7), so nothing is left. Cause not proven: the gap was 8,101 and 8,089
+// positions (110.7 and 110.6 MiB) with 7.09 and 4.18 GB of weights and 3.33 and 6.23 GB of pinned host memory, so it is
+// not a per-byte cost, not pinned memory and not allocation rounding (the block counts differ); the memory all programs
+// hold is logged after the probe, the weights and the buffers at every start ("VRAM: all programs hold ...") to settle
+// it.
 #ifdef _WIN32
 inline constexpr int64_t kHipLateRuntimeBytes = 111ll << 20;
 #else

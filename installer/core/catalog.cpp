@@ -6,6 +6,7 @@
 
 #include "core/flow.h"
 #include "core/model_fetch.h"
+#include "core/setup/kv_plan.h"
 #include "offer/offer.h"
 
 namespace fs = std::filesystem;
@@ -24,9 +25,16 @@ std::string default_drafter(const std::string& model) {
     return "none";
 }
 
-// On <=12 GB CUDA cards, DSpark displaces Inkling experts into PCIe host RAM (37.4 vs 80.7 tok/s on RTX 4070 12 GB).
+// On cards below this much graphics memory DSpark displaces Inkling experts into PCIe host RAM (37.4 vs 80.7 tok/s on
+// an RTX 4070 12 GB, measured). The memory counted is the card's, as on an idle card: a game that holds the card while
+// the setup runs must not decide a drafter that stays until the next setup. (The engine's own planner, asked on the
+// idle 12 GB card, would keep the drafter: the threshold is the measurement, not the planner.)
+inline constexpr double kDrafterMinCardGb = 14.0;
+
 std::string default_drafter(const std::string& model, const Settings& s) {
-    if (model == "inkling-2-mini-iq3_s" && s.backend == "cuda" && s.vram_gb > 0 && s.vram_gb < 14.0) return "none";
+    if (model == "inkling-2-mini-iq3_s" && s.backend == "cuda" && idle_card(s).vram_gb > 0 &&
+        idle_card(s).vram_gb < kDrafterMinCardGb)
+        return "none";
     return default_drafter(model);
 }
 

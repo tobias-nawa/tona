@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/kv_realloc.h"
 #include "backends/cuda/seq.h"
 #include "base/env.h"
@@ -173,40 +174,32 @@ void copy_recurrent(const Recurrent& from, Recurrent& to, cudaStream_t st) {
                "copy_recurrent");
 }
 
-void stash_seq(const SeqState& s, const SeqLayout& l, backend::HostSnap& out, cudaStream_t st) {
+std::vector<KvPlane> seq_kv_planes(const SeqState& s, const SeqLayout& l) {
+    return kv_planes_of(s, l.n_attn, [&](size_t) { return l.kv_k_one(); }, [&](size_t) { return l.kv_v_one(); });
+}
+
+void stash_seq_head(const SeqState& s, const SeqLayout& l, backend::HostSnap& out, cudaStream_t st) {
     if (!s.has_saved) throw std::runtime_error("CUDA stash: no save_state() active");
     out.pos = s.snap_pos;
     out.tokens = s.snap_tokens;
     out.commit = 0;
     out.parity = 0;
+    out.kv.clear();
     out.pool.clear();
     out.dring.clear();
     out.state.resize(l.recurrent);
     if (l.recurrent > 0) {
         cuda_check(cudaMemcpyAsync(out.state.data(), s.saved.blob.raw(), l.recurrent, cudaMemcpyDeviceToHost, st),
                    "stash state");
+        cuda_check(cudaStreamSynchronize(st), "stash state sync");
     }
-    // One layer in the snapshot: the K plane, then the V plane (int8 rows: K holds the whole row, V is empty)
-    const size_t cells = static_cast<size_t>(s.snap_pos),
-                 hot_cells = static_cast<size_t>(std::min(s.snap_pos, s.kv_hot));
-    const size_t k_one = cells * l.kv_k_one(), v_one = cells * l.kv_v_one();
-    const size_t k_hot = hot_cells * l.kv_k_one(), v_hot = hot_cells * l.kv_v_one();
-    out.kv.resize(static_cast<size_t>(l.n_attn) * (k_one + v_one));
-    uint8_t* dst = out.kv.data();
-    for (uint32_t i = 0; i < l.n_attn; ++i, dst += k_one + v_one) {
-        if (k_hot > 0)
-            cuda_check(cudaMemcpyAsync(dst, s.kv_k[i].raw(), k_hot, cudaMemcpyDeviceToHost, st), "stash kv_k");
-        if (v_hot > 0)
-            cuda_check(cudaMemcpyAsync(dst + k_one, s.kv_v[i].raw(), v_hot, cudaMemcpyDeviceToHost, st), "stash kv_v");
-    }
-    cuda_check(cudaStreamSynchronize(st), "stash sync");
-    if (cells > hot_cells) {  // the cold cells are in host memory: the kernels wrote them through the link
-        dst = out.kv.data();
-        for (uint32_t i = 0; i < l.n_attn; ++i, dst += k_one + v_one) {
-            std::memcpy(dst + k_hot, s.kv_k_cold[i].as<uint8_t>(), k_one - k_hot);
-            if (v_one > v_hot) std::memcpy(dst + k_one + v_hot, s.kv_v_cold[i].as<uint8_t>(), v_one - v_hot);
-        }
-    }
+}
+
+// One layer in the snapshot: the K plane, then the V plane (int8 rows: K holds the whole row, V is empty)
+void stash_seq(const SeqState& s, const SeqLayout& l, backend::HostSnap& out, cudaStream_t st) {
+    stash_seq_head(s, l, out, st);
+    out.kv.resize(static_cast<size_t>(s.snap_pos) * l.kv_row());
+    kv_planes_read(seq_kv_planes(s, l), static_cast<size_t>(s.snap_pos), out.kv.data(), st);
 }
 
 bool snap_fits_seq(const SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx) {
@@ -223,25 +216,7 @@ void unstash_seq(SeqState& s, const SeqLayout& l, const backend::HostSnap& in, i
                    "unstash saved");
         copy_recurrent(s.saved, s.live, st);
     }
-    const size_t cells = static_cast<size_t>(in.pos), hot_cells = static_cast<size_t>(std::min(in.pos, s.kv_hot));
-    const size_t k_one = cells * l.kv_k_one(), v_one = cells * l.kv_v_one();
-    const size_t k_hot = hot_cells * l.kv_k_one(), v_hot = hot_cells * l.kv_v_one();
-    const uint8_t* src = in.kv.data();
-    for (uint32_t i = 0; i < l.n_attn; ++i, src += k_one + v_one) {
-        if (k_hot > 0)
-            cuda_check(cudaMemcpyAsync(s.kv_k[i].raw(), src, k_hot, cudaMemcpyHostToDevice, st), "unstash kv_k");
-        if (v_hot > 0)
-            cuda_check(cudaMemcpyAsync(s.kv_v[i].raw(), src + k_one, v_hot, cudaMemcpyHostToDevice, st),
-                       "unstash kv_v");
-    }
-    if (cells > hot_cells) {  // nothing of this slot is in flight: the stream drained at the last pass
-        cuda_check(cudaStreamSynchronize(st), "unstash cold sync");
-        src = in.kv.data();
-        for (uint32_t i = 0; i < l.n_attn; ++i, src += k_one + v_one) {
-            std::memcpy(s.kv_k_cold[i].as<uint8_t>(), src + k_hot, k_one - k_hot);
-            if (v_one > v_hot) std::memcpy(s.kv_v_cold[i].as<uint8_t>(), src + k_one + v_hot, v_one - v_hot);
-        }
-    }
+    kv_planes_write(seq_kv_planes(s, l), static_cast<size_t>(in.pos), in.kv_data(), st);
     cuda_check(cudaStreamSynchronize(st), "unstash sync");
     s.pos = in.pos;
     s.tokens = in.tokens;

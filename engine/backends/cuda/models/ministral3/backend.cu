@@ -219,10 +219,22 @@ public:
         s.dring.clear();
         s.pool.clear();
     }
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override { return kv_plane_widths(fw_->kv_planes()); }
+    void stash_head(backend::HostSnap& s) const override {
+        if (!has_saved_) throw std::logic_error("CUDA mistral3: stash without save_state");
+        s.pos = static_cast<int64_t>(snap_tokens_.size());
+        s.tokens = snap_tokens_;
+        s.state.clear(), s.kv.clear(), s.dring.clear(), s.pool.clear();
+    }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override {
+        fw_->export_kv_rows(plane, row0, rows, scratch);
+        return scratch;
+    }
     size_t stash_bytes() const override { return has_saved_ ? snap_tokens_.size() * fw_->kv_row_bytes() : 0; }
     void unstash(const backend::HostSnap& s) override {
         if (!snap_fits(s)) throw std::runtime_error("CUDA mistral3: incompatible snapshot");
-        fw_->import_kv(s.kv.data(), s.pos);
+        fw_->import_kv(s.kv_data(), s.pos);
         tokens_ = snap_tokens_ = s.tokens;
         fw_->set_pos(s.pos);
         has_saved_ = true;
@@ -230,7 +242,7 @@ public:
     }
     bool snap_fits(const backend::HostSnap& s) const override {
         return s.pos >= 0 && s.pos <= max_ctx_ && s.tokens.size() == static_cast<size_t>(s.pos) && s.state.empty() &&
-               s.kv.size() == static_cast<size_t>(s.pos) * fw_->kv_row_bytes();
+               s.kv_size() == static_cast<size_t>(s.pos) * fw_->kv_row_bytes();
     }
     size_t state_bytes() const override { return 0; }
     size_t dring_bytes() const override { return 0; }

@@ -138,6 +138,7 @@ public:
     void import_kv(const uint8_t* host, int64_t n_pos, hipStream_t st);
     const std::vector<int64_t>& target_layers() const { return target_layers_; }
     size_t vram_bytes() const { return vram_; }
+    const DeviceArena& arena() const { return arena_; }
     static size_t estimate_bytes(const Gguf& g, int64_t max_ctx);
     static size_t fixed_bytes(const Gguf& g);             // everything except the cache of the global layer
     static int64_t kv_bytes_per_position(const Gguf& g);  // that cache, per context position

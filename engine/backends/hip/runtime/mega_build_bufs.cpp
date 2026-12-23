@@ -146,7 +146,7 @@ void* ProgramBuilder::dev_buf(const void* src, size_t bytes) {
 void ProgramBuilder::alloc_io() {
     const int nfeat = (int)g_.feat_layers_.size() * d_;
     if (nfeat) g_.feat_ = g_.alloc_b(nfeat), g_.feat_host_.resize((size_t)MEGA_BMAX * nfeat);
-    const bool wide_mb = g_.h_.n_expert > MEGA_MAX_EXPERTS || g_.m_.arch() == ArchId::NemotronHMoe;
+    const bool wide_mb = mailbox_wide(g_.m_.arch(), g_.h_.n_expert);
     const int mb_cap = wide_mb ? MEGA_MAX_EXPERTS_WIDE : MEGA_MAX_EXPERTS;
     HIPCHECK(trace::host_malloc(reinterpret_cast<void**>(&g_.mbox_host_), mailbox_bytes(mb_cap),
                                 hipHostMallocMapped | hipHostMallocCoherent));

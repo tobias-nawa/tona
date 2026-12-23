@@ -32,6 +32,7 @@
 #include "core/space.h"
 #include "core/unit.h"
 #include "port_guard.h"
+#include "sized_file.h"
 
 using namespace tona::install;
 
@@ -379,18 +380,7 @@ void present_files_body() {
         const CatalogEntry* e = find_entry(id);
         for (const ModelFile& f : e->files) {
             std::filesystem::create_directories(dir / id);
-            const std::filesystem::path p = dir / id / f.name();
-            std::ofstream(p).close();
-#ifdef _WIN32
-            // Mark sparse on NTFS so resize_file to ~55 GB allocates zero disk clusters
-            HANDLE h = CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-            if (h != INVALID_HANDLE_VALUE) {
-                DWORD bytes = 0;
-                DeviceIoControl(h, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &bytes, nullptr);
-                CloseHandle(h);
-            }
-#endif
-            std::filesystem::resize_file(p, f.size);  // sparse: no disk used
+            tona::test::make_sized_file(dir / id / f.name(), f.size);  // sparse: no disk used
         }
     }
     const LoadSplit all = model_split("coder-iq1_m", dir.string());
@@ -456,9 +446,10 @@ void test_config_round_trip() {
 }
 
 void test_dynamic_kv_plan_and_unit_priority() {
-    // 4 agents with 5 GB KV headroom and 15 KB/pos: static fits 64K (3.9 GB), dynamic stepped fits 256K (4.6 GB)
+    // 4 agents with 5 GB KV headroom and 15 KB/pos: static fits 81K (83,333 positions each, rounded down to a K),
+    // dynamic stepped fits the top (256K, 4.6 GB)
     const ContextBudget static_b{40.0, 35.0, 15000.0, 4, false}, dyn_b{40.0, 35.0, 15000.0, 4, true};
-    expect(plan_context(static_b) == 65536 && plan_context(dyn_b) == 262144, "static 64K vs dynamic 256K");
+    expect(plan_context(static_b) == 81 * kContextGrain && plan_context(dyn_b) == 262144, "static 81K vs dynamic 256K");
     expect(kv_budget_bytes(dyn_b, 262144) < kv_budget_bytes(static_b, 262144), "dynamic budget is smaller");
 
     Settings s = apply_selection({}, default_selection(kClass));

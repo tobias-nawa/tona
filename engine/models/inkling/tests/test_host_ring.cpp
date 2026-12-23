@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "models/inkling/host_ring.h"
+#include "models/inkling/host_ring_plan.h"
+#include "models/inkling/pass_choice.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -52,9 +54,43 @@ void test_pass_seconds() {
     EXPECT(ring_pass_seconds(1024, 1889.0, copy) / 1024 < ring_pass_seconds(512, 1889.0, copy) / 512);
 }
 
+RingShape shape() {
+    RingShape s;
+    s.n_layer = 24, s.loop_start = 6, s.loop_end = 18, s.loop_count = 3, s.n_expert = 128;
+    s.layer_bytes.assign(24, 128 * 3'000'000);
+    s.tensor_bytes.assign(24, 128 * 2'280'000);
+    return s;
+}
+
+void test_need_follows_the_missing_experts() {
+    const RingShape s = shape();
+    EXPECT(ring_need(s, std::vector<int>(24, 128), 8.4e9).bytes == 0);  // all resident: no ring, no copy
+    const RingNeed a = ring_need(s, std::vector<int>(24, 100), 8.4e9);
+    const RingNeed b = ring_need(s, std::vector<int>(24, 60), 8.4e9);
+    EXPECT(a.bytes > 0 && a.copy_seconds > 0.0);
+    EXPECT(b.copy_seconds > a.copy_seconds);  // more missing: more to copy
+    EXPECT(b.parts >= a.parts);               // the longer the copy, the more parts the overhead budget allows
+    EXPECT(ring_need(s, std::vector<int>(24, 100), 0.0).parts == 1);  // unmeasured link: one part, no copy time
+}
+
+void test_ring_copy_narrows_the_gain_of_the_wide_pass() {
+    PassRates plain;
+    PassRates ringed = plain;
+    ringed.ring_copy_narrow = 0.28, ringed.ring_copy_wide = 0.28;
+    // the same copy per pass: the wide pass has half the passes, so it saves more with the ring than without
+    EXPECT(pass_tradeoff(0.0, 0.0, ringed).prefill_seconds_saved >
+           pass_tradeoff(0.0, 0.0, plain).prefill_seconds_saved);
+    // a wide placement that misses more experts copies more per pass: its saving falls
+    ringed.ring_copy_wide = 2.0;
+    EXPECT(pass_tradeoff(0.0, 0.0, ringed).prefill_seconds_saved <
+           pass_tradeoff(0.0, 0.0, plain).prefill_seconds_saved);
+}
+
 }  // namespace
 
 int main() {
+    test_need_follows_the_missing_experts();
+    test_ring_copy_narrows_the_gain_of_the_wide_pass();
     test_parts_follow_the_unit_time();
     test_bytes_fall_with_the_parts();
     test_threshold_from_the_rates();

@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // The commands without a screen: output, JSON, exit codes, the confirmation of `tona use`, the settings file
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -13,9 +14,11 @@
 #include "core/config.h"
 #include "core/context_plan.h"
 #include "core/flow.h"
+#include "core/model_memory.h"
 #include "core/module.h"
 #include "core/policy/use_policy.h"
 #include "core/port.h"
+#include "core/setup/kv_plan.h"
 #include "core/sys.h"
 #include "offer/offer.h"
 
@@ -278,6 +281,14 @@ void test_config_mac_limits() {
     EXPECT(s.seqs == 3 && s.ctx == 131072 && !s.ctx_auto);
 }
 
+// The largest context in whole K that the RAM above the pinned experts holds for all agents (the plan of the setup)
+int auto_ctx(const tona::install::Settings& s) {
+    const double room = (s.ram_gb - tona::install::model_memory_of(s).pin_all_gb()) * 1e9;
+    const double row = tona::install::kv_bytes_per_pos("hip", s.model, s.drafter) * s.seqs;
+    const int fit = static_cast<int>(room / row) / tona::install::kContextGrain * tona::install::kContextGrain;
+    return std::clamp(fit, tona::install::kContextFloor, 262144);
+}
+
 // agents and context: "auto" is the default and follows agents; a size is exact; a running server restarts like `use`
 void test_config_agents_and_context() {
     Rig r("cmd-agents");
@@ -290,7 +301,8 @@ void test_config_agents_and_context() {
     EXPECT(r.run({"config", "set", "ram_gb", "38"}) == kExitOk);
     EXPECT(r.run({"config", "set", "agents", "2"}) == kExitOk);
     tona::install::Settings s = tona::install::load(r.env.conf, {});
-    EXPECT(s.ctx_auto && s.ctx == 131072 && s.seqs == 2);  // 256K for two would leave the experts unpinned at 38 GB
+    EXPECT(s.ctx_auto && s.ctx == auto_ctx(s) && s.ctx < 262144 &&
+           s.seqs == 2);  // 256K for two would unpin the experts
     EXPECT(r.run({"config", "set", "agents", "1"}) == kExitOk);
     s = tona::install::load(r.env.conf, {});
     EXPECT(s.ctx_auto && s.ctx == 262144 && s.seqs == 1 && has(read_text(r.env.conf), "TONA_CTX_AUTO='1'"));
@@ -299,7 +311,8 @@ void test_config_agents_and_context() {
     EXPECT(!s.ctx_auto && s.ctx == 65536 && s.seqs == 4);  // a size stays whatever the agents are
     EXPECT(r.run({"config", "set", "context", "auto"}) == kExitOk);
     s = tona::install::load(r.env.conf, {});
-    EXPECT(s.ctx_auto && s.ctx == 65536);  // 38 GB, 4 agents: 64K fits besides the experts
+    EXPECT(s.ctx_auto && s.ctx == auto_ctx(s) &&
+           s.ctx >= 65536);  // 38 GB, 4 agents: at least 64K fits besides the experts
     EXPECT(r.control.calls.empty());
     test_config_restart(r);
 }

@@ -20,6 +20,7 @@
 #include "backends/cuda/kernels/ik_moe.h"
 #include "backends/cuda/kernels/ik_rowgemm.h"
 #include "backends/cuda/kernels/matvec.h"
+#include "backends/cuda/models/inkling2/ik_expert_order.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"
 #include "backends/cuda/models/inkling2/ik_host_probe.h"
 #include "backends/cuda/models/inkling2/ik_host_ring.h"
@@ -76,7 +77,8 @@ struct IkCapGuard {
     }
 };
 
-// Split expert tensor: first vram_experts in VRAM, remainder in zero-copy mapped host RAM, indexed via ptrs[E].
+// Split expert tensor: the first vram_experts of the pick order in VRAM, the remainder in zero-copy mapped host RAM,
+// indexed by expert via ptrs[E].
 struct IkOffloadExp {
     DevBuf vram;
     PinnedBuf host;
@@ -205,6 +207,8 @@ struct IkForward::Impl {
     int vram_experts = -1;
     std::vector<int> vram_experts_by_layer;
     size_t host_exp_bytes = 0;
+    backend::PickOrder
+        expert_order;  // which experts of a layer stay in VRAM: the most picked first (index order: none)
     std::unordered_map<std::string, DevBuf> scratch_;
     std::vector<IkSlot> slots;
     std::vector<DevBuf> blocks, bank;  // the residual block states and the bank of the loop messages

@@ -50,6 +50,17 @@ inline int64_t cuda_state_bytes(const BufferShape& s, int pass) {
     return s.visits * hist * (2 * kv + 2 * s.d) * 4 + local * (s.window + pass) * kv * 2 * 2;
 }
 
+// CUDA: the FP8 E4M3 copies of the attention matrices (q, gate, k, v, output of every layer: one byte per weight and a
+// float scale per output row) and the FP8 activation tiles of a pass of `pass` tokens. The engine makes them in the
+// first wide pass when every expert is resident (ik_prefill.cu fp8_mat); 594 MiB measured at 24 layers, the sum below
+// gives 594.96 MiB for the weights.
+inline int64_t cuda_fp8_bytes(const BufferShape& s, int pass) {
+    constexpr int64_t kFp8 = 1, kScale = 4, kTiles = 4;
+    const int64_t nq = s.n_head * s.head_dim, nkv = s.n_head_kv * s.head_dim;
+    const int64_t per_layer = kFp8 * (3 * s.d * nq + 2 * s.d * nkv) + kScale * (2 * nq + 2 * nkv + s.d);
+    return s.n_layer * per_layer + kTiles * pass * std::max(s.d, nq) + kTiles * pass * kScale;
+}
+
 // CUDA: the scratch of a pass of `pass` tokens, allocated once at the load for the widest pass the server sends
 // (backends/cuda/models/inkling2/ik_visit.cu and ik_forward.cu sc() buffers, the Q8/F16 input copies, the draft feature
 // buffer of `taps` target layers). Summed from the shapes: the float vectors of a token, the quantized copies in bytes

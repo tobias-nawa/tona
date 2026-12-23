@@ -83,10 +83,45 @@ inline int finish(const char* name) {
     return 0;
 }
 
+// A private home for the life of a test program: HOME, the XDG folders and on Windows the profile folders point into
+// a folder of its own, so a test that starts a Tona program or writes settings never touches the real ones of whoever
+// runs it. Child processes inherit it. A test that needs a real path (toolchain, ccache, model folder) gets it from
+// its own variable. The folder is removed at the end.
+class PrivateHome {
+public:
+    PrivateHome() {
+        std::error_code ec;
+        const std::filesystem::path base = std::filesystem::temp_directory_path(ec);
+        path_ = (ec ? std::filesystem::path(".") : base) / ("tona-test-home-" + std::to_string(pid()));
+        std::filesystem::remove_all(path_, ec);
+        std::filesystem::create_directories(path_, ec);
+        set_env("HOME", path_.string().c_str());
+        set_env("XDG_CONFIG_HOME", (path_ / ".config").string().c_str());
+        set_env("XDG_DATA_HOME", (path_ / ".local/share").string().c_str());
+        set_env("XDG_STATE_HOME", (path_ / ".local/state").string().c_str());
+        set_env("XDG_CACHE_HOME", (path_ / ".cache").string().c_str());
+#ifdef _WIN32
+        set_env("USERPROFILE", path_.string().c_str());
+        set_env("APPDATA", (path_ / "AppData/Roaming").string().c_str());
+        set_env("LOCALAPPDATA", (path_ / "AppData/Local").string().c_str());
+#endif
+    }
+    ~PrivateHome() {
+        std::error_code ec;
+        std::filesystem::remove_all(path_, ec);
+    }
+    PrivateHome(const PrivateHome&) = delete;
+    PrivateHome& operator=(const PrivateHome&) = delete;
+
+private:
+    std::filesystem::path path_;
+};
+
 // Runs the tests of a program; an exception that escapes a test fails the program instead of terminating it
 template <class F>
 int run(const char* name, F&& tests) noexcept {
     try {
+        const PrivateHome home;
         tests();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "%s: exception: %s\n", name, e.what());

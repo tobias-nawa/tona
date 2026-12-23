@@ -96,7 +96,7 @@ private:
     int cap_;
     bool gemm_ = false;
     bool kv_fp16_ = true;
-    bool kv8_ = false;  // int8 rows (models/kv_int8.h) in State::kv_k, kv_v unused; TONA_MINISTRAL_KV=f16 turns it off
+    bool kv8_ = false;  // int8 rows (models/kv_int8.h) in State::kv_k, kv_v unused; TONA_KV_FORMAT=f16 turns it off
     bool attn_multi_ = true;
     int attn_mb_ = 4;
     MvConfig mvc_;

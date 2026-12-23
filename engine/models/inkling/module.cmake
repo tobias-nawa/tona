@@ -16,3 +16,4 @@ tona_unit_test(kv_format SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_format.
 tona_unit_test(host_ring SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_host_ring.cpp LIBS tona_model)
 tona_unit_test(kv_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_plan.cpp LIBS tona_model)
 tona_unit_test(chat_inkling SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_chat_inkling.cpp LIBS tona_chat_lib)
+tona_unit_test(vram_speed SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_vram_speed.cpp LIBS tona_model)

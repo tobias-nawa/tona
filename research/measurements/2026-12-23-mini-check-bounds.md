@@ -110,10 +110,146 @@ changes the residual less than the attention does, so the attention noise divide
 Taps after gate, up and down show the feed-forward itself is exact to the accumulation error, with the same oracle
 activation rounding. The whole-layer number is printed by the test but not judged.
 
+## Ministral prefill against decode
+
+Mini, 198 positions, five runs per setting with identical results inside each: FP8 prefill on (the default) max
+|d nll| 6.88, mean |d nll| 1.20, mean nll 37.960 prefill against 37.631 decode; `TONA_M3_FP8=0` max 1.30, mean |d| 0.294,
+mean nll 37.664 against 37.631. The mini has random weights (nll about 37 per token), so FP8 is 3.2% of the nll there
+and FP8 off 0.8%. The variable is `TONA_M3_FP8` (and `TONA_M3_FP8_OUT` for the output projections).
+
+Real Ministral 3 14B Q4_K_M, repository text, the prompt prefilled in one call against the same tokens decoded one by
+one, |d nll| per token:
+
+| Text | Tokens | FP8 | Median | 95th pct | 99th pct | Max | Mean nll prefill / decode | Mean difference |
+|---|---|---|---|---|---|---|---|---|
+| Code | 2,869 | on | 6.4e-3 | 0.170 | 0.348 | 0.609 | 1.08509 / 1.08081 | +0.0043 |
+| Code | 2,869 | off | 1.8e-3 | 5.7e-2 | 0.103 | 0.365 | 1.08053 / 1.08081 | -0.0003 |
+| Prose | 2,530 | on | 3.0e-2 | 0.210 | 0.431 | 1.218 | 2.39795 / 2.39718 | +0.0008 |
+| Prose | 2,530 | off | 9.1e-3 | 5.9e-2 | 0.105 | 0.446 | 2.39633 / 2.39718 | -0.0008 [-0.0021, +0.0004] |
+
+The per-token noise of FP8 is 3.3% of the nll on code (1.1% with FP8 off), the same share as on the mini; its mean is
+within the accepted band of `2026-12-05-hip-prefill-all-models-9060xt.md` (+0.00253, 95% interval [-0.00019, +0.00540]).
+A bound on the maximum per-token difference (0.01 nat) cannot hold for FP8 prefill, so the prefill verdict of the mini
+check is the interval of the mean difference over blocks of 64 tokens within 1% of the mean nll, with FP8 off for
+Ministral.
+
+Prose, 8,452 tokens (same card, wide prefill against the same tokens one by one): FP8 on mean +0.00090, 95% interval over
+blocks of 64 tokens [-0.00141, +0.00327]; FP8 off mean -0.00026, [-0.00089, +0.00037].
+
+Code, 7,338 tokens, 95% interval of the mean difference over blocks of 64 tokens: FP8 on mean +0.00275, [-0.00011,
++0.00578] (upper limit below 0.01, the accepted rule); FP8 off mean -0.00062, [-0.00138, +0.00015]. With only the output
+projections in F16 (`TONA_M3_FP8_OUT=0`), code 2,869 tokens: mean +0.00342, [-0.00009, +0.00641], mean |d nll| 0.030
+against 0.036 (all FP8) and 0.012 (FP8 off); prose 2,530 tokens: mean -0.00315, [-0.00706, +0.00082], mean |d nll|
+0.047 against 0.061 and 0.018. The output projections carry about 17% of the per-token noise, not most of it.
+
+Prefill speed, Ministral 3 14B Q4_K_M, 4,095 prompt tokens, warm rounds (prefill rate in tokens per second of the whole
+prompt in one call, `tona-hip-bench`, one start): FP8 on 2,365 (2,366 / 2,362 / 2,365), FP8 off 1,653 (3 equal rounds).
+
+Real Inkling-2-Mini (IQ3_S) on HIP, default settings (int4 KV, wide pass), the same method: code 3,380 tokens mean
+-0.00260, 95% interval over blocks of 64 tokens [-0.01104, +0.00606]; prose 2,979 tokens mean +0.00038, [-0.00625,
++0.00648]. No one-sided shift. The Inkling mini shows prefill minus decode +4.23 [+1.28, +6.73] on the same card; the CPU
+oracle alone (int8 rounding against exact, `tona-check --noise 1`, same prompt and positions) moves the mini by +5.78
+[+2.38, +8.78] at a mean nll of 15.4, so that shift is the mini's amplification of rounding and the check gives it no
+prefill verdict, by the rule that no verdict follows where the oracle alone moves the mean nll by more than the limit.
+
+Wide pass (64 tokens in one prefill pass), layer by layer on the card's own inputs, oracle without activation rounding
+(the wide pass takes F16 or FP8 inputs): FP8 off, attention clean 5.9e-4 to 1.0e-3, with 1% in the attention output 1.0e-2
+(caught in all six layers, 10 times the clean value); FP8 on, clean 3.2e-2 to 5.2e-2, a 1% fault is not visible per
+layer (that path is judged by the mean nll over real text).
+
+FP8 path, faults of the card's own rows (test hook `set_fp8_fault`: the scale of one FP8 input row of the attention
+projections multiplied by 2, or the row zeroed, in one layer at a time), attention deviation per layer, bound 2^-3
+(one E4M3 step of the value) against the clean 3.2e-2 to 5.2e-2:
+
+| Layer | Clean | Row scale x2 | Row skipped |
+|---|---|---|---|
+| 0 | 5.2e-2 | 0.67 | 0.70 |
+| 1 | 4.1e-2 | 0.76 | 0.57 |
+| 2 | 3.2e-2 | 0.45 | 0.49 |
+| 3 | 4.1e-2 | 0.61 | 0.44 |
+| 4 | 4.1e-2 | 0.59 | 0.70 |
+| 5 | 3.7e-2 | 0.60 | 0.49 |
+
+Every fault is 3.5 to 6 times the bound, every clean value is below it. A 1% error is not seen on this path.
+
 ## Granite Docling
 
 Mini fixture, 440 decode steps plus a 300-token prefill with 20 decode steps, the build before and after the KV row
 format change (`00ceb99f`), card runs: the dumped logits are byte-identical (118,272 bytes each, two runs per build).
+
+## Hyper-connection weights of the Coder: eleven forms and the two-plane step
+
+Question: where does the error of the Q8_0 hyper-connection weights (`hc8`) come from, and does a cheaper change than bf16
+weights bring the paired loss below 0.01 nat? Method: the streams of the real Coder tapped on a 60-token prompt (every
+third layer, 8 positions), the down+inject and the up product recomputed on the CPU against BF16 weights with float32
+activations. Error is the relative L2 of the two outputs; the loss estimate assumed loss = 0.006 x (error ratio)^2.
+
+| Form (weights, activations in blocks of 32) | Error | Ratio to hc8 | Predicted loss (nat) |
+|---|---|---|---|
+| Q8_0, one int8 plane (hc8) | 6.6e-3 | 1.00 | 0.0060 |
+| Q8_0, exact | 3.9e-3 | 0.59 | 0.0021 |
+| exact, one int8 plane | 5.3e-3 | 0.80 | 0.0038 |
+| exact, one int8 plane per 16 | 4.1e-3 | 0.62 | 0.0023 |
+| exact, one int8 plane per 8 | 3.0e-3 | 0.46 | 0.0013 |
+| exact, two int8 planes | 2.0e-5 | 0.00 | 0 |
+| Q8_0, one int8 plane per 16 | 5.7e-3 | 0.86 | 0.0044 |
+| Q8_0, two int8 planes | 3.9e-3 | 0.59 | 0.0021 |
+| 12-bit, one int8 plane | 5.3e-3 | 0.80 | 0.0038 |
+| 10-bit, two int8 planes | 9.6e-4 | 0.15 | 0.0001 |
+| 12-bit, two int8 planes | 2.4e-4 | 0.04 | 0 |
+
+The rounding error of the weights alone: 5.6e-3 to 9.2e-3 over all 290 Coder tensors (median 6.4e-3), no outlier tensor.
+Weights and activations carry about equal shares and add in quadrature, so the form that keeps the weight bytes and
+rounds the activations twice (the Q8_0 weights with two planes) is the candidate.
+
+Result (real Coder IQ1_M, 3,300 code tokens, 52 blocks of 64, both arms 84 expert slots, decode nll, bf16 minus form):
+
+| Form | Cost against bf16 (nat) |
+|---|---|
+| hc8, one plane | +0.0071 [+0.0008, +0.0136] |
+| Q8_0 weights, two planes | +0.0002 [-0.0052, +0.0054] |
+
+The prediction held in direction and order: the error ratio is 0.59, the predicted loss falls from 0.0060 to 0.0021 and
+the measured one from 0.0071 to 0.0002 (inside the interval of zero). The loss is not smaller than the square law
+predicts; that the point estimate lies below the prediction is within the interval.
+
+Kernel unit test (`test_gpu_hc_planes`, real `k_mega` with a test-only profile, Coder shapes, 1 to 4 tokens): activation
+error 5.7e-3 (one plane) to 2.2e-5 (two planes); down product 6e-3 to 2.3e-5, inject rows 1.8e-2 to 4.7e-5, up product
+with mix 1.2e-3 to 4.4e-6; the device output is within 1e-7 of float64 on the planes it wrote. This test is the proof
+of the sign handling, not the instruction text: the planes use `V_DOT4_I32_IU8` with both NEG bits set (signed times
+signed, sum into a signed 32-bit accumulator; AMD RDNA4 ISA reference guide, section 16.10 VOP3P instructions,
+PDF p. 403, opcode 22; the instruction ignores the clamp bit, PDF p. 83). Four signed 8-bit products of at most 127 x
+127 sum to at most 64,516 per instruction and cannot overflow.
+
+Price (decode, width 1, ms per pass, four ABBA blocks on the loaded machine): median 23.84 (hc8) against 24.03 (two
+planes), +0.8%; the block interval is wide because of one foreign outlier. Widths 2, 3 and 4 give 0 of 16 differing
+positions against width 1.
+
+## Qwen4 mini on HIP: layer check and the real model
+
+The layer check of the Qwen4 mini (random weights, 113 steps, the card's own residual forced into the oracle) gives a
+median deviation of 1e-2 in every layer, where the Coder mini stays at 2e-7 in the linear layers. Causes ruled out, each
+with its median after the change:
+
+| Change | Worst median |
+|---|---|
+| none | 1.1e-2 |
+| split tensors instead of merged ones | 1.1e-2 |
+| router in BF16 | 1.1e-2 |
+| every Q8_0 matrix as BF16 | 1.0e-2 |
+
+Layer 1 falls from 6.3e-3 to 2.4e-3 and layer 5 from 1.1e-2 to 4.6e-3 with the Q8_0 matrices as BF16, so the rounding
+of the matrix inputs explains about half of the first layers. The rest lies in the mini: the router gap (oracle, 76
+steps of 12 layers, relative to the largest logit) is below 1e-2 in 27.5% of the cases (median 2.2e-2), so a rounding
+difference flips expert picks, and random weights have no structure that damps a flip. A third implementation (llama.cpp on the CPU, F32 KV, split-tensor mini, 176 tokens) differs from the oracle by
+a mean |d logit| of 0.33 (top-1 equal in 83%, KL 0.068), from the oracle with its Q8_0 activation rounding on by 0.36
+(KL 0.070) and from the ggml-style rounding by 0.41 (KL 0.106). Two independent exact-ish implementations part by as much
+as the card and the oracle do, so the sensitivity belongs to the mini and not to a defect of the card.
+
+The real Qwen4-35B-A3B Q4_K_M matches the reference: hc8 against bf16 on 7,559 code tokens +0.0004 [-0.0040, +0.0050],
+on 8,471 prose tokens +0.0009 [-0.0040, +0.0061]; the card against the CPU oracle on three stretches of 293 to 333 code
+tokens (below 5 blocks each, no interval) lies within the noise of the oracle. The long pair passed, so the stretches need no verdict.
+Decision: the mini of Qwen4 keeps its layer check as a record only; the model passes on the real weights.
 
 ## Decisions
 
