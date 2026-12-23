@@ -29,13 +29,16 @@ without a layer check on the backend says so in its line.
 
 import argparse
 import dataclasses
+import math
 import os
 import re
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import gguf_info
 import make_mini_model
 import mini_token_check
 
@@ -46,7 +49,18 @@ RULES = {"hip": {"nll": 0.01}, "cuda": {"nll": 0.01}, "metal": {"nll": 0.01}}
 PREFILL_ENV = {"ministral": {"TONA_M3_FP8": "0"}}
 # The layer checks: backend -> model -> test program of the build directory that takes the model file
 LAYER_PROGRAMS = {"hip": {"ministral": "test_gpu_ministral3_layers"}}
+# Models whose mega program writes a tap (TONA_TAP_OUT): tona-check --layers compares each layer on the card's own input
+TAP_LAYERS = {"hip": ("coder",)}
+LAYER_LINE = re.compile(r"^Layer (\d+): median ([0-9.e+-]+)", re.M)
+LAYER_WIDTH = re.compile(r"^Layers: width (\d+)", re.M)
 NOISE_FACTOR = 2
+# Mini models whose prefill against decode has no verdict: the CPU oracle with int8 activation rounding against the
+# exact oracle alone moves the nll by this much per token at most (tona-check --noise 1, 297 steps), as much as the
+# card's own prefill against decode (Inkling mini on HIP: 44.9), because the random weights and the looped trunk
+# amplify rounding. Faults in these models are caught by their layer check
+PREFILL_NOISE_NLL = {"inkling": 49.7}
+# A fault must show at this multiple of the float rounding bound (the 1% faults seen are 10^4 times above it)
+FAULT_FACTOR = 100
 CALIBRATION_PROMPTS = (
     *mini_token_check.PROMPTS,
     "Explain in three sentences why the sky is blue.",
@@ -79,7 +93,7 @@ INTERVAL = re.compile(
 MEAN_NLL = re.compile(r"^Prefill -log p per token: mean [0-9.]+ \(prefill\) against ([0-9.]+) \(decode\)", re.M)
 
 
-def verdict(text: str, rule: dict, prefill: bool) -> list[str]:
+def verdict(text: str, rule: dict, prefill: bool, model_id: str = "") -> list[str]:
     """The failures of one run; an empty list is a pass. The comparison with the oracle has no verdict."""
     if not CHECK.search(text):
         return ["no 'Check:' line in the output"]
@@ -90,7 +104,7 @@ def verdict(text: str, rule: dict, prefill: bool) -> list[str]:
     iv, mean = INTERVAL.search(text), MEAN_NLL.search(text)
     if prefill and not (iv and mean):
         found.append("prefill against decode: no interval in the output")
-    elif prefill:
+    elif prefill and model_id not in PREFILL_NOISE_NLL:
         worst, limit = max(abs(float(iv[1])), abs(float(iv[2]))), rule["nll"] * float(mean[1])
         if worst > limit:
             found.append(
@@ -125,8 +139,54 @@ def run_one(spec: RunSpec):
     return ("ok" if r.returncode == 0 else "failed"), text
 
 
+def tap_layers(exe: str, model: str, fault_layer: int | None, tmp: str) -> tuple[dict[int, float], int]:
+    """(median deviation per layer, tap width) of tona-check --layers, the oracle with a 1% fault in `fault_layer`."""
+    tap = os.path.join(tmp, "tap.bin")
+    env = dict(os.environ, TONA_TAP_OUT=tap, TONA_MEGA_HC_BF16="1", TONA_DETERMINISTIC="1")
+    if fault_layer is not None:
+        env.update(TONA_REF_FAULT_LAYER=str(fault_layer), TONA_REF_FAULT_SCALE="1.01")
+    cmd = [exe, model, PROMPT, "--backend", "hip", "-n", "8", "--layers", "fault" if fault_layer is not None else "1"]
+    if os.path.exists(tap):
+        os.remove(tap)
+    r = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
+    text = r.stdout + r.stderr
+    if r.returncode or not (w := LAYER_WIDTH.search(text)):
+        raise RuntimeError("tona-check --layers failed: " + text.strip()[-300:])
+    return {int(m[1]): float(m[2]) for m in LAYER_LINE.finditer(text)}, int(w[1])
+
+
+def check_tap_layers(a: argparse.Namespace, model: str) -> tuple[int, str]:
+    """Layers of the Coder on HIP with the hyper-connection weights in bf16 (TONA_MEGA_HC_BF16=1): the layers with a
+    linear mixer are exact up to float rounding, the full-attention layers have no bound yet and are printed. A 1%
+    fault in the mixer of one linear layer must be far above the bound."""
+    kv = gguf_info.read_gguf(model)["kv"]
+    interval = int(kv["qwen4exp.full_attention_interval"])
+    linear = [k for k in range(1, int(kv["qwen4exp.block_count"])) if (k + 1) % interval]
+    fault_layer = linear[len(linear) // 2]
+    with tempfile.TemporaryDirectory(dir=a.build) as tmp:
+        exe = os.path.join(a.build, "tona-check")
+        clean, width = tap_layers(exe, model, None, tmp)
+        faulty, _ = tap_layers(exe, model, fault_layer, tmp)
+    # float32 sums in another order differ by about sqrt(n) units of 2^-24
+    bound = math.sqrt(width) * 2.0**-24
+    over = [k for k in linear if clean[k] > bound]
+    caught = faulty[fault_layer] > FAULT_FACTOR * bound
+    qsa = ", ".join(f"{clean[k]:.1e}" for k in clean if k not in linear)
+    ok = not over and caught
+    worst = max(clean[k] for k in linear)
+    text = (
+        f"layer check ({'ok' if ok else 'FAILED'}): {len(linear)} linear-mixer layers within {bound:.1e} "
+        f"(worst {worst:.1e}), a 1% fault in layer {fault_layer} gives {faulty[fault_layer]:.1e}; "
+        f"full-attention layers {qsa} have no bound yet; the default int8 hyper-connection path is covered by the "
+        "NLL measurement, not by this check"
+    )
+    return (0 if not over and caught else 1), text
+
+
 def layer_check(a: argparse.Namespace, model_id: str, model: str) -> tuple[int, str]:
     """(failures, text) of the layer check of a model on the backend; a model without one says so."""
+    if model_id in TAP_LAYERS.get(a.backend, ()):
+        return check_tap_layers(a, model)
     if a.backend == "hip" and model_id == "inkling":
         return check_inkling(a, model)
     program = LAYER_PROGRAMS.get(a.backend, {}).get(model_id)
@@ -186,13 +246,32 @@ def report(model_id: str, a: argparse.Namespace, status: str, text: str) -> int:
     if status == "unsupported":
         print(f"{model_id}: not supported on {a.backend} ({text})")
         return int(a.strict)
-    problems = verdict(text, RULES[a.backend], not a.no_prefill)
+    problems = verdict(text, RULES[a.backend], not a.no_prefill, model_id)
     if problems:
         print(f"{model_id}: FAILED " + "; ".join(problems))
         return 1
     keep = [line for line in text.splitlines() if CHECK.match(line) or INTERVAL.match(line)]
+    if model_id in PREFILL_NOISE_NLL:
+        noise = PREFILL_NOISE_NLL[model_id]
+        keep.append(f"prefill against decode has no verdict: rounding alone moves this mini's nll by {noise} nat")
     print(f"{model_id}: widths and prefill ok | oracle comparison, no verdict: " + " | ".join(keep))
     return 0
+
+
+def check_model(a: argparse.Namespace, exe: str, model_id: str, model: str) -> tuple[int, int]:
+    """(1 if the model was compared else 0, failures) of one mini model."""
+    # The inkling HIP run does not compare the fast path with the oracle step by step (--ref 0): its forced-routing
+    # layer check does
+    ref_steps = 0 if a.backend == "hip" and model_id == "inkling" else None
+    status, text = run_one(RunSpec(model_id, exe, a.backend, model, a.steps, not a.no_prefill, ref_steps))
+    has_layers = model_id in TAP_LAYERS.get(a.backend, ())
+    done = int(status != "unsupported" or has_layers)
+    bad = report(model_id, a, status, text)
+    if done:
+        failed, line = layer_check(a, model_id, model)
+        print(f"{model_id}: {line}")
+        bad += failed
+    return done, bad
 
 
 def main() -> int:
@@ -221,16 +300,9 @@ def main() -> int:
             if a.backend == "hip" and model_id == "inkling":
                 print(check_inkling(a, model)[1])
             continue
-        # The inkling HIP run does not compare the fast path with the oracle step by step (--ref 0): its forced-routing
-        # layer check does
-        ref_steps = 0 if a.backend == "hip" and model_id == "inkling" else None
-        status, text = run_one(RunSpec(model_id, exe, a.backend, model, a.steps, not a.no_prefill, ref_steps))
-        compared += status != "unsupported"
-        bad += report(model_id, a, status, text)
-        if status != "unsupported":
-            failed, line = layer_check(a, model_id, model)
-            print(f"{model_id}: {line}")
-            bad += failed
+        done, failed = check_model(a, exe, model_id, model)
+        compared += done
+        bad += failed
     return 0 if a.calibrate else conclude(a.backend, bad, compared, len(ids))
 
 

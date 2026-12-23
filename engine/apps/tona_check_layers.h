@@ -53,6 +53,7 @@ public:
     void add(const std::vector<std::vector<float>>& card, const std::vector<std::vector<float>>& oracle) {
         const size_t n = std::min(card.size(), oracle.size());
         dev_.resize(n);
+        if (n) width_ = oracle[0].size();
         for (size_t l = 1; l < n; l++) {
             const std::vector<float>& in = card[l - 1];
             double num = 0, den = 0;
@@ -70,10 +71,12 @@ public:
     }
     double worst(size_t l) const { return *std::max_element(dev_[l].begin(), dev_[l].end()); }
     size_t layers() const { return dev_.size(); }
+    size_t width() const { return width_; }
     size_t steps() const { return dev_.size() < 2 ? 0 : dev_[1].size(); }
 
 private:
     std::vector<std::vector<double>> dev_;
+    size_t width_ = 0;
 };
 
 // The oracle rounds its activations to int8 as the card does (and its KV rows if TONA_LAYERS_KV8 is set)
@@ -100,7 +103,7 @@ inline bool layer_report(const LayerTally& t, bool fault) {
         std::printf("Layer %zu: median %.3e, worst %.3e over %zu steps\n", l, t.median(l), t.worst(l), t.steps());
         worst_median = std::max(worst_median, t.median(l)), worst_any = std::max(worst_any, t.worst(l));
     }
-    std::printf("Layers: worst median %.3e, worst of any step %.3e%s\n", worst_median, worst_any,
+    std::printf("Layers: width %zu, worst median %.3e, worst of any step %.3e%s\n", t.width(), worst_median, worst_any,
                 fault ? " (the oracle carries the fault)" : "");
     return true;
 }
