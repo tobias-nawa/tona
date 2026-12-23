@@ -218,6 +218,7 @@ public:
     // running (0: own window); afterwards the same slot is active
     void set_yield(std::function<void(double)> f) { yield_ = std::move(f); }
     void set_others_wait(std::function<bool()> f) { others_wait_ = std::move(f); }
+    void halt() { halting_.store(true, std::memory_order_release); }  // Engine::halt: a write on its thread ends
     // The checkpoint file over many calls (prefill_warm.cpp): one piece per pump, many if `idle`
     bool pieces_open() const { return pieces_ != nullptr; }
     void pieces_pump(bool idle);
@@ -266,8 +267,7 @@ public:
     int64_t gen_tokens() const { return gen_tokens_; }
     int64_t suffix_passes() const { return sfx_passes_; }
     int64_t suffix_tokens() const { return sfx_tokens_; }
-    // for /status, only from the engine thread
-    const backend::Backend& backend() const { return backend_; }
+    const backend::Backend& backend() const { return backend_; }  // for /status, only from the engine thread
     backend::Backend& backend() { return backend_; }
     int stashed() const { return (int)stash_.size(); }
     // Drops all evictable RAM prompt checkpoints under OS memory pressure; returns (entries dropped, bytes freed).
@@ -351,7 +351,9 @@ private:
     void finish_prefill_segment(PrefillSession& s);
     bool touch_stashed(const std::vector<int32_t>& t, const std::vector<backend::ImageTag>& images, bool ckpt);
     static bool replaceable_by(const Stashed& s, bool tail, bool hint);
-    void stash_current(bool ckpt = false, bool tail = false, bool hint = false);
+    bool stash_current(bool ckpt = false, bool tail = false, bool hint = false);  // false: the RAM stash refused it
+    void keep_current();  // the running conversation leaves its slot: RAM stash, else the SSD; prefill_warm.cpp
+    double recompute_s(size_t tokens) const;  // infinite before a prefill was measured
     void trim_stash();
     bool evict_one();  // the least valuable entry except keep_; false if there is none
     double stash_held_bytes(bool evictable = false) const;
@@ -383,7 +385,6 @@ private:
         assert(s >= 0 && s < backend::SMAX);
         return pending_[static_cast<size_t>(s)];
     }
-
     // --- drafting (draft.cpp)
     // Block for the next pass (at most cap tokens); with several conversations: n_o tokens and w * E of the others.
     // defer: false if s began an MTP head chain (chain_*) that advance finishes
@@ -404,7 +405,6 @@ private:
     void chain_draw(Stream& s);
     void chain_end(Stream& s);
     void allocate(const std::vector<Stream*>& go);  // share drafts across the conversations
-
     // --- passes (verify.cpp, generator.cpp)
     bool pre(Stream& s);  // emit last; false: done
     bool is_stop(int32_t t) const { return std::find(stops_.begin(), stops_.end(), t) != stops_.end(); }
@@ -435,7 +435,6 @@ private:
     // Reweights d for the token after cursor c when it carries the mark; commit: the context counts as used
     void mark_dist(Stream& s, const watermark::Cursor& c, Dist& d, bool commit) const;
     static void mark_stats(Stream& s, const Dist& before, int32_t token);
-
     const ModelBase& m_;
     backend::Backend& backend_;
     ref::DFlash* dfl_;
@@ -492,6 +491,7 @@ private:
     bool gate_ = true;  // cycle gate of DFlash: backend default, TONA_DRAFT_GATE
     bool mtp_multi_ = tona::env::flag("TONA_MTP_MULTI");  // measured without gain, off by default
     std::atomic<int> idle_parks_{0};
+    std::atomic<bool> halting_{false};                                // set from the thread that stops the engine
     bool transient_skip_logged_ = false, stash_skip_logged_ = false;  // each reason is logged once
     bool aborted_ = false;
     bool serial_multi_ = false;  // forward_multi runs one pass per slot (PassCosts::serial_multi)

@@ -58,15 +58,15 @@ public:
     void in_iteration_begin() { __tsan_acquire(&fork_); }
     void in_iteration_end() { __tsan_release(&join_); }
     void after_region() { __tsan_acquire(&join_); }
+
+private:
+    char fork_ = 0, join_ = 0;
 #else
     void before_region() {}
     void in_iteration_begin() {}
     void in_iteration_end() {}
     void after_region() {}
 #endif
-
-private:
-    char fork_ = 0, join_ = 0;
 };
 
 // The confined child process (the AAC helper) limits its address space to 1 GiB; both sanitizers reserve terabytes of

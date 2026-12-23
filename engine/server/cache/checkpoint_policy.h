@@ -85,6 +85,14 @@ public:
         return bytes / disk_bytes_s_ < static_cast<double>(tokens) / prefill_tok_s_;
     }
 
+    // Writing a file of `bytes` takes less time than computing `tokens` again. The rate is the writer's
+    // (`write_bytes_s`), else the disk rate above; with neither the answer is yes, as in load_pays (the first file is
+    // the measurement). The prefill rate falls back to the prior of the thresholds.
+    bool write_pays(double bytes, size_t tokens, double write_bytes_s) const {
+        const double rate = write_bytes_s > 0 ? write_bytes_s : (has_disk_ ? disk_bytes_s_ : 0.0);
+        return rate <= 0 || bytes / rate < static_cast<double>(tokens) / prefill_tok_s();
+    }
+
     CheckpointThresholds thresholds(bool deterministic = false) const {
         if (deterministic || (!has_prefill_ && !has_stash_)) return {};
         const double r_pf = has_prefill_ ? prefill_tok_s_ : kPriorPrefillTokS;
