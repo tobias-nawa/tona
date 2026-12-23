@@ -77,14 +77,15 @@ FACTS = []
 
 
 def select(name):
-    """Switch the module to fact set 1 (the one the word options were tuned on) or 2 (written afterward)."""
+    """Switch the module to a fact set: 1 (the word options were tuned on it), 2 (written afterward) or 3 (written for
+    the run of model-written search words, unseen before it)."""
     global GERMAN, EN, NEW_TOPIC, FACTS
     if name == "1":
         GERMAN, EN = json.loads((QUALITY / "recall-german.json").read_text()), SET1_EN
         rows = [[*line.split("|"), "", ""] for line in TABLE.strip().splitlines()]
         de = GERMAN["facts"]
     else:
-        raw = json.loads((QUALITY / "recall-set2.json").read_text())
+        raw = json.loads((QUALITY / ("recall-set3.json" if name == "3" else "recall-set2.json")).read_text())
         GERMAN, EN = raw["de"], raw["en"]
         rows = [line.split("|") for line in raw["table"].splitlines()]
         de = raw["facts_de"]

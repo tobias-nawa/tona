@@ -153,7 +153,7 @@ void test_search_words_of_a_diff() {
     CHECK(ledger.apply_json_diff(R"({"add":[],"resolve":[],"section_summary":"x"})", 1).search_words.empty());
     std::vector<std::string> sorted = {"limit", "parser"};
     add_search_terms(sorted, {"Retries", "limit"}, TermOptions{});
-    CHECK(sorted == std::vector<std::string>({"limit", "parser", "retries"}));
+    CHECK(sorted == std::vector<std::string>({std::string(1, kSearchMark) + "retries", "limit", "parser"}));
 }
 
 void test_store_indexes_with_the_options() {
@@ -175,6 +175,21 @@ void test_store_indexes_with_the_options() {
     CHECK(found);
 }
 
+void test_search_words_match_exactly_only() {
+    std::vector<std::string> goal = {"bookkeeping", "ledgerd", "service", "small"};
+    add_search_terms(goal, {"test suite", "service"}, TermOptions{});
+    CHECK(has(goal, std::string(1, kSearchMark) + "suite") && has(goal, std::string(1, kSearchMark) + "test"));
+    CHECK(!has(goal, std::string(1, kSearchMark) + "service"));  // the section text holds it already
+    const std::vector<std::string> other = {"parser", "report"};
+    const std::vector<const std::vector<std::string>*> docs = {&goal, &other};
+    RecallOptions o;
+    o.shared_start = true;
+    o.contained = true;
+    CHECK(recall_hits(docs, "which suite", 0.5, 1, o).size() == 1);  // the exact word finds the section
+    CHECK(recall_hits(docs, "which suit", 0.5, 1, o).empty());       // a start-alike word does not
+    CHECK(recall_hits(docs, "ledgers", 0.5, 1, o).size() == 1);      // the section text itself still does
+}
+
 }  // namespace
 
 int main() {
@@ -187,6 +202,7 @@ int main() {
     test_search_words_of_a_diff();
     test_current_request_and_request_sets();
     test_cover_counts_known_words_only();
+    test_search_words_match_exactly_only();
     test_store_indexes_with_the_options();
     std::puts("recall_words: ok");
     return 0;
