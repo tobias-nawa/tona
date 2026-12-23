@@ -48,6 +48,25 @@ its interval.
 Planner at request 262,144, one start each: int8 65,081 positions, K8V4 83,676 positions (+28.6%), 14.00 GB of VRAM in both.
 Rows: 92,160 and 71,680 bytes per position.
 
+## Default start and mini check (merged tree of `cand/rc9-final` with this change)
+
+- Server start with no variable set, request 262,144, nothing else on the card: `KV k8v4`, context 92,892 positions, VRAM
+  14.66 GB. With `TONA_MINISTRAL_KV=int8`: `KV int8`, context 72,250 (+28.6%). Both loaded in 1.4 s.
+- `tools/backend_mini_check.py --backend hip --only ministral` on the mini model, deterministic, default (k8v4) and int8:
+
+| Format | Rows of the widths | Prefill minus decode nll, mean [95% interval] | Layer check | Top-1 equal with the CPU oracle (no verdict) |
+|---|---|---|---|---|
+| k8v4 (default) | bit-identical | -0.049 [-0.196, +0.117] | ok, 6 layers | 217 of 297 |
+| int8 | bit-identical | +0.032 [-0.007, +0.086] | ok, 6 layers | 270 of 297 |
+
+  The mini model has random weights and amplifies rounding (`2026-12-23-mini-check-bounds.md`); the oracle comparison has
+  no verdict, and K8V4 rounds the values more coarsely than int8 as expected. The old gate of the branch before the
+  interval rule (max nll difference 0.01) failed on both formats (13.4 and 6.9 nat), so only the merged tree's rule counts.
+- A mini check of Inkling in the same runs fails its prefill-against-decode rule (limit 5.78 above 0.21 nat) with either
+  Ministral format, so it does not depend on this change; it was not run on `cand/rc9-final` without this change.
+- Why decode is faster at 2,000 tokens: finding, cause not tested (the bytes per position read at 2,000 positions are about
+  2% of the bytes of the weights per token).
+
 ## Decision
 
 K8V4 becomes the default of Ministral 3 on HIP (`kv_platform_default` in `engine/models/ministral3/kv_format.h`); `TONA_MINISTRAL_KV=int8`
