@@ -177,6 +177,80 @@ Every fault is 3.5 to 6 times the bound, every clean value is below it. A 1% err
 Mini fixture, 440 decode steps plus a 300-token prefill with 20 decode steps, the build before and after the KV row
 format change (`00ceb99f`), card runs: the dumped logits are byte-identical (118,272 bytes each, two runs per build).
 
+## Hyper-connection weights of the Coder: eleven forms and the two-plane step
+
+Question: where does the error of the Q8_0 hyper-connection weights (`hc8`) come from, and does a cheaper change than bf16
+weights bring the paired loss below 0.01 nat? Method: the streams of the real Coder tapped on a 60-token prompt (every
+third layer, 8 positions), the down+inject and the up product recomputed on the CPU against BF16 weights with float32
+activations. Error is the relative L2 of the two outputs; the loss estimate assumed loss = 0.006 x (error ratio)^2.
+
+| Form (weights, activations in blocks of 32) | Error | Ratio to hc8 | Predicted loss (nat) |
+|---|---|---|---|
+| Q8_0, one int8 plane (hc8) | 6.6e-3 | 1.00 | 0.0060 |
+| Q8_0, exact | 3.9e-3 | 0.59 | 0.0021 |
+| exact, one int8 plane | 5.3e-3 | 0.80 | 0.0038 |
+| exact, one int8 plane per 16 | 4.1e-3 | 0.62 | 0.0023 |
+| exact, one int8 plane per 8 | 3.0e-3 | 0.46 | 0.0013 |
+| exact, two int8 planes | 2.0e-5 | 0.00 | 0 |
+| Q8_0, one int8 plane per 16 | 5.7e-3 | 0.86 | 0.0044 |
+| Q8_0, two int8 planes | 3.9e-3 | 0.59 | 0.0021 |
+| 12-bit, one int8 plane | 5.3e-3 | 0.80 | 0.0038 |
+| 10-bit, two int8 planes | 9.6e-4 | 0.15 | 0.0001 |
+| 12-bit, two int8 planes | 2.4e-4 | 0.04 | 0 |
+
+The rounding error of the weights alone: 5.6e-3 to 9.2e-3 over all 290 Coder tensors (median 6.4e-3), no outlier tensor.
+Weights and activations carry about equal shares and add in quadrature, so the form that keeps the weight bytes and
+rounds the activations twice (the Q8_0 weights with two planes) is the candidate.
+
+Result (real Coder IQ1_M, 3,300 code tokens, 52 blocks of 64, both arms 84 expert slots, decode nll, bf16 minus form):
+
+| Form | Cost against bf16 (nat) |
+|---|---|
+| hc8, one plane | +0.0071 [+0.0008, +0.0136] |
+| Q8_0 weights, two planes | +0.0002 [-0.0052, +0.0054] |
+
+The prediction held in direction and order: the error ratio is 0.59, the predicted loss falls from 0.0060 to 0.0021 and
+the measured one from 0.0071 to 0.0002 (inside the interval of zero). The loss is not smaller than the square law
+predicts; that the point estimate lies below the prediction is within the interval.
+
+Kernel unit test (`test_gpu_hc_planes`, real `k_mega` with a test-only profile, Coder shapes, 1 to 4 tokens): activation
+error 5.7e-3 (one plane) to 2.2e-5 (two planes); down product 6e-3 to 2.3e-5, inject rows 1.8e-2 to 4.7e-5, up product
+with mix 1.2e-3 to 4.4e-6; the device output is within 1e-7 of float64 on the planes it wrote. This test is the proof
+of the sign handling, not the instruction text: the planes use `V_DOT4_I32_IU8` with both NEG bits set (signed times
+signed, sum into a signed 32-bit accumulator; AMD RDNA4 ISA reference guide, section 16.10 VOP3P instructions,
+PDF p. 403, opcode 22; the instruction ignores the clamp bit, PDF p. 83). Four signed 8-bit products of at most 127 x
+127 sum to at most 64,516 per instruction and cannot overflow.
+
+Price (decode, width 1, ms per pass, four ABBA blocks on the loaded machine): median 23.84 (hc8) against 24.03 (two
+planes), +0.8%; the block interval is wide because of one foreign outlier. Widths 2, 3 and 4 give 0 of 16 differing
+positions against width 1.
+
+## Qwen4 mini on HIP: layer check and the real model
+
+The layer check of the Qwen4 mini (random weights, 113 steps, the card's own residual forced into the oracle) gives a
+median deviation of 1e-2 in every layer, where the Coder mini stays at 2e-7 in the linear layers. Causes ruled out, each
+with its median after the change:
+
+| Change | Worst median |
+|---|---|
+| none | 1.1e-2 |
+| split tensors instead of merged ones | 1.1e-2 |
+| router in BF16 | 1.1e-2 |
+| every Q8_0 matrix as BF16 | 1.0e-2 |
+
+Layer 1 falls from 6.3e-3 to 2.4e-3 and layer 5 from 1.1e-2 to 4.6e-3 with the Q8_0 matrices as BF16, so the rounding
+of the matrix inputs explains about half of the first layers. The rest lies in the mini: the router gap (oracle, 76
+steps of 12 layers, relative to the largest logit) is below 1e-2 in 27.5% of the cases (median 2.2e-2), so a rounding
+difference flips expert picks, and random weights have no structure that damps a flip. A third implementation (llama.cpp on the CPU, F32 KV, split-tensor mini, 176 tokens) differs from the oracle by
+a mean |d logit| of 0.33 (top-1 equal in 83%, KL 0.068), from the oracle with its Q8_0 activation rounding on by 0.36
+(KL 0.070) and from the ggml-style rounding by 0.41 (KL 0.106). Two independent exact-ish implementations part by as much
+as the card and the oracle do, so the sensitivity belongs to the mini and not to a defect of the card.
+
+The real Qwen4-35B-A3B Q4_K_M matches the reference: hc8 against bf16 on 7,559 code tokens +0.0004 [-0.0040, +0.0050],
+on 8,471 prose tokens +0.0009 [-0.0040, +0.0061]; the card against the CPU oracle on three stretches of 293 to 333 code
+tokens (below 5 blocks each, no interval) lies within the noise of the oracle. The long pair passed, so the stretches need no verdict.
+Decision: the mini of Qwen4 keeps its layer check as a record only; the model passes on the real weights.
+
 ## Decisions
 
 - Bounds of the mini checks come from the recorded residual of a healthy build times two, not from a fixed 1e-3.
