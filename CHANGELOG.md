@@ -57,7 +57,7 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   the context the 16 GB AMD card gets by itself (the card can hold 262,144 tokens when asked, 165,000 with 8 bit; the
   automatic value follows the reserve rule and is about 208,000, final number after the measurement). The loss of the
   4 bit cache stays inside 0.01 of the 8 bit one (`research/measurements/2026-12-23-kv4-packed.md`,
-  `research/measurements/2026-12-23-mac-inkling-kv-int4.md`). On the Mac, decode at 4K and 16K is within 1.4% of 8 bit;
+  `research/measurements/2026-12-23-mac-inkling-kv-int4.md`). DECIDE AT THE FREEZE (repeat with the drafter): On the Mac, decode at 4K and 16K is within 1.4% of 8 bit;
   longer prompts are not measured with 4 bit there. `TONA_INKLING_KV=int8` brings the 8 bit cache back; a chat stored in
   the other format is computed again.
 - Lookback notes: a later question gets the ledger items that fit it as a note before its message, and the note keeps
@@ -68,8 +68,12 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   is not measured); an 86K request of Inkling peaked at 20.5 GB of wired memory instead of 23.3 GB
   (`research/measurements/2026-12-23-mac-inkling-kvstep-16k-ab.md`).
 - The audio readers decode ALAC files that end a frame with silence; before, such files failed on every platform.
-- DECIDE AT THE FREEZE: Chats are kept on the SSD on Macs with 32 GB, so a long chat stays warm after other chats pushed
-  it out of memory.
+- On AMD cards a chat that is stored on the SSD while the memory is tight is written in pieces whose size follows the
+  measured cost per piece (before, the piece job was dropped for Inkling, Ornith and the Coder). An agent request with
+  an 8.4K-token system part waits 0.3 s (RAM for the whole file) or 0.4 s (file read from the SSD) for its first token
+  instead of 4.1 to 4.2 s (`research/measurements/2026-12-23-stash-fresh-pages.md`). CUDA and Mac are not proven yet.
+- DECIDE AT THE FREEZE (Mac proof pending): Chats are kept on the SSD on Macs with 32 GB, so a long chat stays warm
+  after other chats pushed it out of memory.
 
 ### Changed
 
