@@ -15,6 +15,7 @@
 
 #include "core/catalog.h"
 #include "core/model_fetch.h"
+#include "sized_file.h"
 #include "testing/test_support.h"
 #include "update/tests/update_testkit.h"
 
@@ -312,8 +313,7 @@ void test_hashing_a_large_file_shows_progress(const fs::path& dir) {
     e.files = {{"big.gguf", kSize, tona::update::to_hex(d.data(), d.size()), "", "", ""}};
     const fs::path models = dir / "mbig";
     fs::create_directories(models / e.id);
-    std::ofstream(models / e.id / "big.gguf", std::ios::binary).close();
-    fs::resize_file(models / e.id / "big.gguf", kSize);
+    tona::test::make_sized_file(models / e.id / "big.gguf", kSize);
     std::vector<std::string> lines;
     const std::string err =
         in::fetch_model(e, models.string(), in::ModelSource{}, "", [&](const std::string& l) { lines.push_back(l); });
