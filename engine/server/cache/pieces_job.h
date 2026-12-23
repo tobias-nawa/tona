@@ -31,7 +31,6 @@ public:
         backend::HostSnap head;  // everything but the KV rows, image_tags set
         KvPieces kv;
         int slot = 0;
-        double deadline_s = 0;  // wall clock from open(): longer than computing the tokens again is not worth the file
     };
     enum class Step { More, Done, Dropped };
 
@@ -55,24 +54,24 @@ public:
     size_t kv_written() const { return w_->written(); }
     double kv_busy_s() const { return w_->busy_s(); }
 
-    // One piece. Dropped: no file (a failed read or write, over the budget or the deadline); Done: published.
-    bool expired() const { return elapsed_s() > s_.deadline_s; }
+    // One piece. Dropped: no file (a failed read or write, or over the budget of busy time); Done: published. The wall
+    // clock is no limit: pauses between pieces cost nobody anything; the slot, free RAM and the server end the job.
     // Why the job ended without a file, for the log (empty while it goes on or after Done)
     const std::string& why() const { return why_; }
-    std::string deadline_text() const {
-        return std::format("{:.1f} s taken, {:.1f} s to compute again", elapsed_s(), s_.deadline_s);
+    // The numbers behind a drop by the budget rule
+    std::string budget_text() const {
+        const double mb = static_cast<double>(w_->written()) / 1e6;
+        return std::format(
+            "after {} pieces of {:.0f} KB on average ({:.0f} MB in {:.2f} s, {:.0f} MB/s) the file would take {:.1f} "
+            "s, "
+            "computing the tokens again takes {:.1f} s",
+            w_->pieces(), mb * 1e3 / static_cast<double>(w_->pieces()), mb, w_->busy_s(), mb / w_->busy_s(),
+            w_->projected_s(), w_->budget_s());
     }
     Step step() {
-        if (expired()) return drop("over the time that computing the tokens again takes: " + deadline_text());
         try {
             if (!w_->step(*out_) || !out_->ok())
-                return drop(
-                    out_->ok()
-                        ? std::format("at the rate of the first pieces ({:.0f} MB in {:.2f} s) the file would take "
-                                      "{:.1f} s, computing the tokens again takes {:.1f} s",
-                                      static_cast<double>(w_->written()) / 1e6, w_->busy_s(), w_->projected_s(),
-                                      w_->budget_s())
-                        : "the write to the SSD failed");
+                return drop(out_->ok() ? budget_text() : "the write to the SSD failed");
 
             out_->release();
             if (!w_->done()) return Step::More;
@@ -88,15 +87,13 @@ public:
     }
 
 private:
-    PiecesJob(Spec s, std::string path)
-        : s_(std::move(s)), path_(std::move(path)), t0_(std::chrono::steady_clock::now()) {
+    PiecesJob(Spec s, std::string path) : s_(std::move(s)), path_(std::move(path)) {
         size_t n_kv = 0;
         for (const KvPlane& p : s_.kv.planes) n_kv += p.row_bytes * p.rows;
         out_ = std::make_unique<NewFile>(path_ + ".tmp");  // 0600: the content is a function of the prompt text
         if (out_->ok()) put_checkpoint_head(*out_, s_.fingerprint, s_.logits, s_.head, n_kv);
         w_ = std::make_unique<PieceWriter>(s_.kv);
     }
-    double elapsed_s() const { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0_).count(); }
     // The file is closed before the rename (Windows cannot rename an open file)
     bool finish(bool ok) {
         sealed_ = true;
@@ -107,7 +104,6 @@ private:
 
     Spec s_;
     std::string path_;
-    std::chrono::steady_clock::time_point t0_;
     std::unique_ptr<NewFile> out_;
     std::unique_ptr<PieceWriter> w_;
     bool sealed_ = false;

@@ -55,6 +55,7 @@ public:
         return first_busy_ + static_cast<double>(total_ - first_bytes_) / rate;
     }
     double budget_s() const { return kv_.budget_s; }
+    size_t pieces() const { return pieces_; }
 
     // One piece to `out`. false: the whole file would take longer than kv.budget_s (projected_s)
     bool step(NewFile& out) {
@@ -65,7 +66,7 @@ public:
         const auto t0 = std::chrono::steady_clock::now();
         out.put(kv_.rows(plane_, row_, n, scratch_.data()), bytes);
         busy_ += std::max(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), 1e-9);
-        done_ += bytes, row_ += n;
+        done_ += bytes, row_ += n, ++pieces_;
         if (first_bytes_ == 0) first_bytes_ = done_, first_busy_ = busy_;
         skip_empty();
         if (kv_.budget_s > 0 && (busy_ > kv_.budget_s || projected_s() > kv_.budget_s)) return false;
@@ -80,7 +81,7 @@ private:
     KvPieces kv_;
     std::vector<uint8_t> scratch_;
     size_t plane_ = 0, row_ = 0, piece_ = 0, total_ = 0, done_ = 0;
-    size_t first_bytes_ = 0;
+    size_t first_bytes_ = 0, pieces_ = 0;
     double busy_ = 0, first_busy_ = 0;  // seconds spent in reads and writes of pieces, and in the first one
 };
 

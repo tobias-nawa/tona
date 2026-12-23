@@ -3,9 +3,11 @@
 // Issue #1644: the checkpoint file written over many calls (Generator::pieces_pump, cache/pieces_job.h) goes on between
 // passes, has the bytes of the whole snapshot, and ends with no file when anything changes under it.
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
+#include <thread>
 
 #include "models/model_registry.h"
 #include "server/tests/prompt_cache/pieces_fixture.h"
@@ -226,24 +228,26 @@ void test_big_buffers_are_fresh_pages() {
     EXPECT(small.size() == 100 && tona::backend::fresh_bytes_touched() == after);  // not fresh: no touch
 }
 
-// The job's own limits: the clock ends it, and a piece that cannot be read ends it with no file
-void test_job_deadline_and_read_failure(const fs::path& base) {
+// The job's own limits: busy time over the budget ends it with its reason, pauses between pieces never do, and a piece
+// that cannot be read ends it with no file
+void test_job_limits_and_read_failure(const fs::path& base) {
     const fs::path dir = base / "job-limits";
     fs::create_directories(dir);
     const auto h = make_snap();
     DiskCacheWriter writer;
     writer.start(dir.string(), 7, 1.0, {});
     int reads = 0;
-    const auto spec = [&](double deadline_s, bool fail) {
-        PiecesJob::Spec s{writer, 7, {}, tona::backend::HostSnap{}, pieces_of(h, 64, &reads), 0, deadline_s};
+    const auto spec = [&](double budget_s, bool fail) {
+        PiecesJob::Spec s{writer, 7, {}, tona::backend::HostSnap{}, pieces_of(h, 64, &reads), 0};
         s.head = h, s.head.kv.clear();
+        s.kv.budget_s = budget_s;
         if (fail)
             s.kv.rows = [](size_t, size_t, size_t, uint8_t*) -> const uint8_t* { throw std::runtime_error("read"); };
         return s;
     };
-    {
-        auto j = PiecesJob::open(spec(0.0, false));
-        EXPECT(j && j->expired() && j->step() == PiecesJob::Step::Dropped);
+    {  // a disk that is too slow: the budget is below any busy time
+        auto j = PiecesJob::open(spec(1e-12, false));
+        EXPECT(j && j->step() == PiecesJob::Step::Dropped && !j->why().empty());
         j.reset();
         EXPECT(count_ext(dir, ".bin") == 0 && count_ext(dir, ".tmp") == 0 && writer.count() == 0);
     }
@@ -252,9 +256,11 @@ void test_job_deadline_and_read_failure(const fs::path& base) {
         EXPECT(j && j->step() == PiecesJob::Step::Dropped);
         EXPECT(count_ext(dir, ".bin") == 0 && count_ext(dir, ".tmp") == 0 && writer.count() == 0);
     }
+    // slow pauses between the pieces, a fast disk: the file is written
     auto j = PiecesJob::open(spec(60.0, false));
     int steps = 0;
-    while (j && j->step() == PiecesJob::Step::More) ++steps;
+    while (j && j->step() == PiecesJob::Step::More)
+        if (++steps <= 5) std::this_thread::sleep_for(std::chrono::milliseconds(50));
     EXPECT(steps > 1 && count_ext(dir, ".bin") == 1 && count_ext(dir, ".tmp") == 0 && writer.count() == 1);
 }
 
@@ -343,6 +349,6 @@ int main() {
         test_third_request_reuses_the_file(tmp.path(), env);
         test_load_refused_falls_back_to_computing(tmp.path(), env);
         test_load_pays_formula();
-        test_job_deadline_and_read_failure(tmp.path());
+        test_job_limits_and_read_failure(tmp.path());
     });
 }

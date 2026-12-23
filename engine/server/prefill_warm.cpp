@@ -109,7 +109,7 @@ bool Generator::disk_write_in_pieces(double free, const std::vector<backend::Ima
     if (others_wait_ && others_wait_()) return false;
     pieces_.reset();  // one at a time
     const double recompute_s = static_cast<double>(n) / ckpt_policy_.prefill_tok_s();
-    PiecesJob::Spec spec{disk_writer_, fingerprint_, snap_logits(), {}, {}, backend_.slot(), recompute_s};
+    PiecesJob::Spec spec{disk_writer_, fingerprint_, snap_logits(), {}, {}, backend_.slot()};
     try {
         backend_.stash_head(spec.head);
     } catch (const backend::CopyStalled&) {
@@ -135,7 +135,6 @@ bool Generator::disk_write_in_pieces(double free, const std::vector<backend::Ima
 void Generator::pieces_pump(bool idle) {
     try {
         while (pieces_) {
-            if (pieces_->expired()) return end_pieces_job(pieces_, pieces_->deadline_text());
             if (backend_.slot() != pieces_->slot()) {
                 if (!idle) return;
                 if (!backend_.slot_active(pieces_->slot())) return end_pieces_job(pieces_, "its slot is gone");
