@@ -267,6 +267,7 @@ struct Route {
     float* w;
     int n_expert, n_used, tokens;
     float eps, scale;
+    uint32_t* count = nullptr;  // optional: one counter per expert, raised for every pick (expert profile)
 };
 void route(const Route& a, hipStream_t s);
 // Device-side MoE pair counting, exclusive prefix sum (off[0..n_expert]), and scatter into expert-sorted rows
