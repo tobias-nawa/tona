@@ -72,10 +72,34 @@ void test_alike_decisions_stay_apart_and_repeats_merge() {
     CHECK(l.add_or_update(spec) == id && l.items().size() == 1 && l.items()[0].text.contains("Owner: ops"));
 }
 
+// A status that repeats with a counter differs in a number each time. With a subject (the slot key the extractor sets)
+// the newest value replaces the old one; without a subject every value stays, and the number of active items is printed
+void test_counter_status_repeats() {
+    Ledger with_subject;
+    Ledger without_subject;
+    for (int n = 1; n <= 60; n++) {
+        AddSpec spec;
+        spec.kind = LedgerKind::Fact;
+        spec.text = "Status: tests " + std::to_string(n) + " of 90 passed.";
+        without_subject.add_or_update(spec);
+        spec.subject = "test_status";
+        with_subject.add_or_update(spec);
+    }
+    const auto active = [](const Ledger& l) {
+        size_t n = 0;
+        for (const auto& it : l.items()) n += it.status == LedgerStatus::Active ? 1 : 0;
+        return n;
+    };
+    std::printf("counter status: 60 repeats, active with subject %zu, without subject %zu\n", active(with_subject),
+                active(without_subject));
+    CHECK(active(with_subject) == 1);
+}
+
 }  // namespace
 
 int main() {
     test_alike_decisions_stay_apart_and_repeats_merge();
+    test_counter_status_repeats();
     std::puts("test_ledger_dup: all checks passed");
     return 0;
 }

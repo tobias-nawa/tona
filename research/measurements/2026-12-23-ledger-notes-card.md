@@ -108,3 +108,8 @@ were lost before. `max_sent` changes by +0.0% to +0.5%, `guard_added` 2 to 2 (16
 `reused` unchanged to 0.3 points; `prefix_violations` 0 everywhere. Nothing useful falls out of the budget, because the
 guard block and the notes are bounded by the ledger budget (3/20 of the window) and the ledger text of the head is cut by
 the same budget as before.
+
+The replay sessions are synthetic and use many names of one pattern (helper_0, helper_6); real chats lose less.
+
+Counter status ("Status: tests N of 90 passed.", 60 repeats, `test_ledger_dup`): with a subject (slot key) 1 active item,
+the newest value replaces the old one; without a subject all 60 stay active.
