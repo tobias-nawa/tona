@@ -13,8 +13,8 @@ gap without changing a bit?
 
 ## Change
 
-`engine/backends/cuda/kernels/matvec_exp_host.h`: for experts with index at or above `MatvecArgs.first_host` (the host
-experts of the layer) the block copies the contiguous rows it needs (`4 * R` rows of one expert, at most about 46 KiB) with
+`engine/backends/cuda/kernels/matvec_exp_host.h`: for experts whose table pointer lies inside the mapped host block (`MatvecArgs.host_lo` and
+`host_hi`; the expert order by profile puts host experts at any index) the block copies the contiguous rows it needs (`4 * R` rows of one expert, at most about 46 KiB) with
 `__ldcs` 16-byte loads, keeping the address modulo 16, then runs the same decode, products and reduction order as before
 on the shared copy. Experts in VRAM take the same kernels without the copy; a row set above the shared memory limit falls
 back to the old kernels. `TONA_CUDA_HOST_ROWS=0` turns it off.
@@ -27,7 +27,7 @@ back to the old kernels. `TONA_CUDA_HOST_ROWS=0` turns it off.
 | Model | Inkling 2 Mini IQ3_S, drafter on for speed, KV int8 and int4 |
 | Expectation | 0.40 ms per host pick down to 0.28 (-30%); host picks are 72% of the pass wall, so the gain is at most about 18% of the pass (estimate) |
 | Keep rule | paired per prompt (8 prompts, ABBA), 95% t interval over the 8 differences has its lower end above 0 and the mean is at least 3% of the pass |
-| Bits | three arms (ROWS=0, ROWS=1, ROWS=0), equal shas per prompt; int8 `307110cdd826821b`, int4 `68c2e5e8118d5dc8` and `0a5e43b4cc326171` |
+| Bits | two arms (ROWS=0, ROWS=1), equal sha; a third arm only on a difference |
 | Unit test | host copy at a 6-byte skew against the VRAM copy: IQ3_S, IQ4_NL, Q2_0, nb 1, 2, 8, partial last block |
 | Stop | first HTTP error or out of memory; bits arm 2 equal to arm 1 means no third arm; speed ends after one round if the interval is clear |
 
@@ -37,6 +37,8 @@ back to the old kernels. `TONA_CUDA_HOST_ROWS=0` turns it off.
 |---|---|---|
 | Bits int8 (sha, 24-token reply) | 0fcd05c579502c23 | 0fcd05c579502c23 (equal) |
 | Bits int4 (sha, 24-token reply) | 0fcd05c579502c23 | 0fcd05c579502c23 (equal) |
+| Bits int8, host ring on, 4K prompt, 24 tokens, 87 of 128 resident (head e8ca4d23) | 9487f0f852f00dce | 9487f0f852f00dce (equal) |
+| Width 1 decode, ring-on bits run, ms per pass, int8 (one run, not a speed measurement) | 22.57 | 19.38 |
 | Width 1 decode, bits run, ms per pass, int8 (one run, not a speed measurement) | 20.20 | 17.70 |
 | Width 1 decode, bits run, ms per pass, int4 (one run, not a speed measurement) | 20.28 | 18.42 |
 | ms per pass, int8, mean of 8 prompts | pending | pending |
