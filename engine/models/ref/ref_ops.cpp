@@ -67,9 +67,16 @@ bool ggml_emulation() {
     return on;
 }
 
+namespace {
+// Read by matvec on the calling thread only; tona-check --noise flips it between two oracles that step in turn
+bool g_q8act = env::flag("TONA_REF_Q8ACT");
+}  // namespace
+
+void set_q8_act(bool on) { g_q8act = on; }
+
 void matvec(const TensorInfo& w, const float* x, float* y, int64_t expert) {
     const int64_t in = (int64_t)w.dims[0], out = (int64_t)w.dims[1];
-    static const bool q8act = env::flag("TONA_REF_Q8ACT");
+    const bool q8act = g_q8act;
     const bool q8ggml = ggml_emulation();
     const GgmlTypeInfo* ti = ggml_type_info(w.type);
     std::vector<float> xr;

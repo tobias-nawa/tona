@@ -40,6 +40,7 @@
 #include "models/qwen35moe/qwen35moe.h"
 #include "models/qwen4exp/qwen4exp.h"
 #include "models/ref/ref.h"
+#include "models/ref/ref_ops.h"
 
 namespace {
 
@@ -50,10 +51,29 @@ struct Options {
     int64_t widths_seed = -1;   // < 0: no widths run
     int64_t prefill_seed = -1;  // < 0: no prefill run
     int64_t ref_steps = -1;     // < 0: every step against the CPU reference
+    double flip_margin = -1;    // >= 0: a top-1 flip counts only where the reference's margin exceeds 2 * this (logits)
+    bool noise = false;         // the oracle with int8 activation rounding against the exact one, no backend run
     std::string mtp = {}, dump = {}, golden = {};
     int mtp_steps = 3;
     std::string mtp_prompt = "forward";
 };
+
+// The options of --mtp and the files it reads or writes; false when `a` is none of them
+bool parse_mtp_option(Options& o, const std::string& a, const std::string& v) {
+    if (a == "--mtp")
+        o.mtp = v;
+    else if (a == "--dump")
+        o.dump = v;
+    else if (a == "--golden")
+        o.golden = v;
+    else if (a == "--mtp-steps")
+        o.mtp_steps = std::stoi(v);
+    else if (a == "--mtp-prompt")
+        o.mtp_prompt = v;
+    else
+        return false;
+    return true;
+}
 
 Options parse(int argc, char** argv) {
     if (argc < 3)
@@ -73,17 +93,11 @@ Options parse(int argc, char** argv) {
             o.prefill_seed = std::stoll(v);
         else if (a == "--ref")
             o.ref_steps = std::stoll(v);
-        else if (a == "--mtp")
-            o.mtp = v;
-        else if (a == "--dump")
-            o.dump = v;
-        else if (a == "--golden")
-            o.golden = v;
-        else if (a == "--mtp-steps")
-            o.mtp_steps = std::stoi(v);
-        else if (a == "--mtp-prompt")
-            o.mtp_prompt = v;
-        else
+        else if (a == "--flip-margin")
+            o.flip_margin = std::stod(v);
+        else if (a == "--noise")
+            o.noise = v != "0";
+        else if (!parse_mtp_option(o, a, v))
             throw std::invalid_argument("unknown option " + a);
     }
     return o;
@@ -92,8 +106,8 @@ Options parse(int argc, char** argv) {
 int argmax(const float* v, size_t n) { return (int)(std::max_element(v, v + n) - v); }
 
 struct Tally {
-    int steps = 0, same_top1 = 0;
-    double worst = 0;
+    int steps = 0, same_top1 = 0, decisive = 0;  // decisive: flips where the reference's margin exceeds 2 * flip_margin
+    double worst = 0, worst_abs = 0, flip_margin = -1;
 };
 
 // Compares one step and prints it; returns the backend's top-1. Only the first `vocab` entries count: an oracle may
@@ -111,7 +125,10 @@ int compare(const float* be, const std::vector<float>& ref, size_t vocab, int32_
                  token, max_diff, rel, tb, tr, tb == tr ? "" : "  <-- differs");
     t.steps++;
     t.same_top1 += tb == tr;
+    // A flip moves the gap between two logits by at most twice the noise of one logit
+    t.decisive += tb != tr && t.flip_margin >= 0 && ref[tr] - ref[tb] > 2 * t.flip_margin;
     t.worst = std::max(t.worst, rel);
+    t.worst_abs = std::max(t.worst_abs, max_diff);
     return tb;
 }
 
@@ -338,6 +355,40 @@ int run_mtp(const Options& o, const tona::ModelBase& model, const tona::Tokenize
     return tona::check::mtp_check(*be, tok, mo, coder.hp().vocab);
 }
 
+// With --flip-margin only the flips that the measured noise cannot explain fail the run
+bool top1_ok(const Options& o, const Tally& t) {
+    if (o.flip_margin < 0) return t.same_top1 == t.steps;
+    std::fprintf(stderr, "Flips: %d of %d are decisive (reference margin over 2 * %.3e)\n", t.decisive,
+                 t.steps - t.same_top1, o.flip_margin);
+    return t.decisive == 0;
+}
+
+// --noise: the oracle with int8 activation rounding (what the GPU decode kernels apply) against the exact oracle on the
+// greedy trace of the exact one. The worst deviation is the noise the rounding alone puts on the logits; the bounds of
+// tools/backend_mini_check.py are multiples of it.
+int run_noise(const Options& o, const tona::ModelBase& model, const tona::Tokenizer& tok) {
+    const auto exact_model = tona::load_model(o.model);
+    const auto exact = tona::ref::make_oracle(*exact_model);
+    const auto rounded = tona::ref::make_oracle(model);
+    const std::vector<int32_t> ids = tok.encode(o.prompt);
+    const size_t vocab = model.dims().vocab;
+    Tally t;
+    t.flip_margin = 0;
+    int32_t next = -1;
+    for (size_t i = 0; i < ids.size() + (size_t)o.n_gen; i++) {
+        const int32_t token = i < ids.size() ? ids[i] : next;
+        tona::ref::set_q8_act(false);
+        const std::vector<float> ex = exact->step(token);
+        tona::ref::set_q8_act(true);
+        const std::vector<float> ro = rounded->step(token);
+        compare(ro.data(), ex, vocab, token, t);
+        next = argmax(ex.data(), std::min(ex.size(), vocab));
+    }
+    std::fprintf(stderr, "Noise: %d steps, top-1 equal in %d, worst relative deviation %.6e, worst |d| %.6e\n", t.steps,
+                 t.same_top1, t.worst, t.worst_abs);
+    return 0;
+}
+
 int run(int argc, char** argv) {
     const Options o = parse(argc, argv);
     tona::backend::register_builtin();
@@ -347,6 +398,7 @@ int run(int argc, char** argv) {
     tona::backend::CreateOptions co;
     co.max_ctx = o.ctx;
     if (!o.mtp.empty()) return run_mtp(o, model, tok, co);
+    if (o.noise) return run_noise(o, model, tok);
     auto be = tona::backend::registry::create(o.backend, model, co);
     // Its own mapping: the reference backend unmaps the model file once the weights are on the GPU
     const auto ref_model = tona::load_model(o.model);
@@ -355,6 +407,7 @@ int run(int argc, char** argv) {
     std::vector<int32_t> ids = tok.encode(o.prompt);
     std::fprintf(stderr, "Backend %s, %zu prompt tokens, %d generated\n", be->info().name.c_str(), ids.size(), o.n_gen);
     Tally t;
+    t.flip_margin = o.flip_margin;
     Trace tr;
     TraceFile trace_out;
     const size_t vocab = model.dims().vocab;  // the rows the server reads (not the padded rows of the tensors)
@@ -379,7 +432,7 @@ int run(int argc, char** argv) {
                  t.worst);
     const int wide = o.widths_seed < 0 ? 0 : widths(*be, tr, (unsigned)o.widths_seed, vocab);
     const int pre = o.prefill_seed < 0 ? 0 : prefill_check(*be, tr, (unsigned)o.prefill_seed, vocab);
-    return t.same_top1 == t.steps && wide == 0 && pre == 0 ? 0 : 1;
+    return top1_ok(o, t) && wide == 0 && pre == 0 ? 0 : 1;
 }
 
 }  // namespace
