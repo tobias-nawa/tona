@@ -97,6 +97,14 @@ Routing route_sigmoid_eps(const std::vector<float>& logits, const float* bias, i
     std::partial_sort(idx.begin(), idx.begin() + n_used, idx.end(),
                       [&](int a, int b) { return key[a] > key[b] || (key[a] == key[b] && a < b); });
     idx.resize(n_used);
+    RouteTape& tape = route_tape();
+    if (tape.mode == RouteTape::Mode::Record) tape.sets.push_back(idx);
+    if (tape.mode == RouteTape::Mode::Replay && tape.next < tape.sets.size()) {
+        std::vector<int> own = idx, forced = tape.sets[tape.next++];
+        std::sort(own.begin(), own.end()), std::sort(forced.begin(), forced.end());
+        tape.visits++, tape.flips += own != forced;
+        idx = tape.sets[tape.next - 1];
+    }
     float sum = 0.0f;
     for (int e : idx) sum += s[e];
     Routing r;

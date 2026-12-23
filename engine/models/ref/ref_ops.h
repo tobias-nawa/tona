@@ -89,6 +89,21 @@ struct Routing {
 };
 Routing route_softmax_topk(const std::vector<float>& logits, int64_t n_used);
 
+// Test-only (tona-check --noise): the experts chosen at every router call of a step are recorded, and a second oracle
+// replays them in the same order instead of choosing its own, so that two oracles that differ by rounding noise run the
+// same experts and a router near-tie cannot send them apart. Both routers (softmax and sigmoid) honor it. The weights
+// of a replayed set are computed by the router's own formula from the replaying oracle's logits. Not thread-safe.
+struct RouteTape {
+    enum class Mode { Off, Record, Replay } mode = Mode::Off;
+    std::vector<std::vector<int>> sets;  // Record: appended; Replay: read from `next`
+    size_t next = 0;
+    int visits = 0, flips = 0;  // Replay: calls, and calls where the oracle's own choice differed
+    void start(Mode m) { mode = m, next = 0, m == Mode::Record ? sets.clear() : void(); }
+};
+RouteTape& route_tape();
+// Switches the int8 rounding of K and V (TONA_REF_Q8KV) like set_q8_act does for the activations
+void set_q8_kv(bool on);
+
 // down(silu(gate(x)) * up(x)) for one expert (expert 0 for a plain 2D tensor such as the shared expert)
 std::vector<float> swiglu_expert(const TensorInfo& gate, const TensorInfo& up, const TensorInfo& down, const float* x,
                                  int64_t expert);

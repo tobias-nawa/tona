@@ -48,7 +48,7 @@ NOISE_FACTOR = 2
 # Residual of a backend against the rounded reference, recorded from `--calibrate` on a healthy build (largest over the
 # calibration prompts, relative and absolute); the bound is NOISE_FACTOR times it. It is data, not measured at run time:
 # a faulty build would otherwise raise its own bound. Without an entry the noise of the rounding itself is the bound.
-RESIDUAL: dict[tuple[str, str], tuple[float, float]] = {}
+RESIDUAL: dict[tuple[str, str], tuple[float, float]] = {("hip", "ministral"): (5.360e-02, 3.819e00)}
 CALIBRATION_PROMPTS = (
     *mini_token_check.PROMPTS,
     "Explain in three sentences why the sky is blue.",
@@ -61,7 +61,8 @@ CALIBRATION_PROMPTS = (
 # (test_gpu_inkling_forward, TONA_TAP_FAST=1): a router near-tie that flips is fine only below twice the key shift of
 # the rounding, a flip at a larger margin fails, and the logits stay within NOISE_FACTOR times the recorded residual.
 INKLING_FORCED_ENV = {"TONA_INKLING_FAST": "0", "TONA_TAP_FAST": "1", "TONA_DETERMINISTIC": "1"}
-INKLING_RESIDUAL: dict[str, float] = {}  # backend -> largest relative logits residual over CALIBRATION_PROMPTS
+# backend -> largest relative logits residual over CALIBRATION_PROMPTS (slow path, forced experts)
+INKLING_RESIDUAL: dict[str, float] = {"hip": 1.764e-02}
 INKLING_TOKENS = 24
 FORCED = re.compile(
     r"^fast path: (\d+) visits, (\d+) flips, (\d+) at a margin .*worst logits relative ([0-9.e+-]+);", re.M
