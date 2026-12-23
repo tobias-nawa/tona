@@ -8,6 +8,7 @@
 #include <climits>
 #include <map>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -25,6 +26,7 @@
 #include "backends/cuda/models/inkling2/ik_host_ring.h"
 #include "backends/cuda/models/inkling2/ik_prof.h"
 #include "core/backend.h"
+#include "models/inkling/host_ring_split.h"
 #include "models/ref/ref_ops.h"
 
 namespace tona::cuda {
@@ -82,6 +84,7 @@ struct IkOffloadExp {
     DevBuf vram;
     PinnedBuf host;
     DevBuf ptrs;
+    inkling::ExpertSplit split;  // which experts are in VRAM and where, and the experts of the host block in its order
 };
 
 // Persistent Ada/Blackwell (sm_89+) FP8 E4M3 copy of a looped dense layer matrix (quantized once, reused across loops).
@@ -146,8 +149,7 @@ struct IkForward::Impl {
     void mv_chunk(const TensorInfo& w, IkQuantX& q, int vec, const float* x, float* y, TokSpan span);
     void gemm_dense(const TensorInfo& w, IkQuantX& q, int vec, float* y);
     void group_experts(const int* ids, int n_pairs);
-    void launch_experts(uint32_t type, const kern::MatvecArgs& a, const __half* xh, int slot_lo = 0,
-                        int slot_hi = INT_MAX);
+    void launch_experts(uint32_t type, const kern::MatvecArgs& a, const __half* xh);
     void launch_pass(CudaGraphExec* exec);
     void fetch_logits(int n_log, float* out);
     void upload_inputs(const int32_t* tokens, int n);
@@ -164,9 +166,12 @@ struct IkForward::Impl {
     void ring_queue_copy(size_t unit);
     void ring_before_visit(size_t vi);
     void ring_end_pass();
-    void launch_experts_ringed(uint32_t type, kern::MatvecArgs a, const __half* xh, uint32_t layer, const TensorInfo& t,
-                               bool down);
+    void launch_experts_ringed(uint32_t type, kern::MatvecArgs a, const __half* xh, const TensorInfo& t, bool down);
+    bool ring_covers(const TensorInfo& t, bool down) const;
     const uint8_t* const* ring_table(const TensorInfo& t, const IkRingUnit& u, int slot);
+    const uint8_t* const* ring_resident_table(const TensorInfo& t, const IkRingUnit& u);
+    const uint8_t* const* ring_store_table(const std::tuple<const void*, int, int>& key,
+                                           const std::vector<const uint8_t*>& tab);
     IkHostRing ring;
     void forward_body();  // the visits and the head up to the logits on the device
     void capture_graph(CudaGraphExec& exec);
