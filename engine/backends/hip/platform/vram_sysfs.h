@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT
 // The memory of the card as the system counts it. hipMemGetInfo counts only this process, so the desktop and other
 // programs are missing from its free figure (measured: 1,123 MiB held by the desktop, hipMemGetInfo free = total - 68
-// MiB); the amdgpu counters include them. The result is the smaller of the two free figures. On Windows only
-// hipMemGetInfo exists; whether it counts other programs there has not been measured.
+// MiB); the amdgpu counters include them. The result is the smaller of the two free figures. On Windows the
+// figure of all processes is the adapter performance counter (base/vram_win32.h), found by the LUID of the device;
+// when it is unknown, hipMemGetInfo's figures stand.
 #pragma once
 
 #include <cstdint>
