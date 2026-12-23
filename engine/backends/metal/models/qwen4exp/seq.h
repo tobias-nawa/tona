@@ -66,6 +66,8 @@ struct SeqLayout {
 SeqState make_seq(Device& dev, const Hparams& h, int64_t max_ctx, int extra_qsa, bool kv_fp16);
 // Grows s's KV + indexer buffers geometrically to hold needed_pos tokens, copying [0..live_pos).
 bool ensure_seq_kv(Device& dev, SeqState& s, const Hparams& h, int64_t needed_pos, int64_t max_ctx, int64_t live_pos);
+// Grows them to new_cap cells (a step below the geometric one when RAM is short); a failed allocation throws
+bool grow_seq_kv(Device& dev, SeqState& s, const Hparams& h, int64_t new_cap, int64_t live_pos);
 // Shrinks s's KV + indexer buffers back to the initial step capacity on reset().
 bool shrink_seq_kv(Device& dev, SeqState& s, const Hparams& h, int64_t max_ctx);
 SeqLayout seq_layout(const Hparams& h, bool kv_fp16);

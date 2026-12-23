@@ -87,11 +87,13 @@ public:
     int slot() const { return cur_; }
     void use(int s);
     const SeqLayout& layout() const { return layout_; }
-    size_t slot_kv_bytes(int s) const {
-        const int64_t cap = slots_[s]->st.kv_cap;
+    size_t slot_kv_bytes(int s) const { return kv_bytes_at(slots_[s]->st.kv_cap); }
+    size_t kv_bytes_at(int64_t cap) const {
         return (size_t)cap * layout_.kv_row() +
                (size_t)layout_.n_qsa * ((size_t)(cap / layout_.idx_block) + 32) * layout_.pool;
     }
+    // Between passes: KV for `positions` positions in the current slot (backend::Backend::kv_reserve)
+    bool kv_reserve(int64_t positions);
     uint64_t router_nans() const { return nans_; }
     bool nan_reported() const { return nan_reported_; }
 
