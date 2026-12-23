@@ -56,11 +56,22 @@ object that ends with it. `tona stop` and the updater (`terminate_process`, `pro
 25 s, then end the process as before. The server's stop thread (`SignalStopGuard`) waits on its own event and on the stop
 event, and runs the same teardown as SIGTERM on Linux. A process without such an event (an older version) is ended at once.
 
+Saving at a stop (`TONA_PROMPT_CACHE` set): after the last request ended and before the engines unload, the conversation in VRAM and the entries of the RAM
+stash that are not on the SSD yet are written, newest first (`Generator::persist_on_stop`, `cache/stop_save.h`). A file is
+written only if writing it is cheaper than computing it again (measured write rate, 250 MB/s until one is known, against
+the measured prefill rate) and if it ends within the time that is left; a file that would not end is cancelled and
+removed. The time is five sixths of `kServerStopGraceMs` (20 s, `base/stop_event.h`), which is also the source of the
+systemd `TimeoutStopSec` and the launchd `ExitTimeOut` (grace plus the kill wait, 25 s); units that were written before
+keep their old value until the next setup or update. A second stop signal ends the stop at once without saving. At the
+end of a Windows session (logoff, shutdown, console close) the budget is the share of the time the system gives an
+application (`SPI_GETWAITTOKILLTIMEOUT`) when that is below the normal budget. A stop that arrives while a request runs
+saves the other conversations only; the running one is cancelled.
+
 What the hard stop lost, what a graceful stop keeps:
 
 | Part | Graceful stop (SIGTERM, stop event) | Hard stop |
 |---|---|---|
-| Prompt checkpoints on the SSD (`TONA_PROMPT_CACHE`) | the write in progress completes, no `.tmp` is left; queued writes are dropped (`DiskCacheWriter::stop(false)`, `test_disk_writer.cpp`) | the write in progress stays as a `.tmp` file |
+| Prompt checkpoints on the SSD (`TONA_PROMPT_CACHE`) | the conversations worth a file are written first (below); the write in progress completes or is cancelled, no `.tmp` is left; queued writes beyond the budget are dropped (`DiskCacheWriter::abort_writes`, `test_disk_writer.cpp`) | the write in progress stays as a `.tmp` file |
 | Expert profile (`TONA_EXPERT_PROFILE_OUT`, set by hand) | written in the destructor of the backend | not written |
 | Lookback sessions | stored when a summary is made (`persist.save`), not at exit | same |
 | GPU memory, HTTP connections | released by the destructors; clients get a closed connection | the OS reclaims them; the driver may log a reset |

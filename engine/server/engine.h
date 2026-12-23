@@ -27,6 +27,9 @@ class Engine {
 public:
     Engine(Generator& gen, const tona::Tokenizer& tok);
     ~Engine();
+    // Ends the engine thread (running requests are cancelled); true if none was running, so the state of the
+    // generator is the end of a conversation. Idempotent; the destructor calls it.
+    bool halt();
     void submit(std::shared_ptr<Job> j);
     int64_t max_ctx() const { return gen_.max_ctx(); }
     int64_t kv_fast_ctx() const { return gen_.kv_fast_ctx(); }
@@ -149,7 +152,8 @@ private:
     double yield_ms_ = kPrefillYieldMs;
     int parked_n_ = 0;  // mirror of parked_.size() under mu_ for /status
     bool quit_ = false;
-    bool poll_idle_ = true;  // the backend wants a tick every 250 ms while idle
+    bool stopped_idle_ = true;  // written by the engine thread at its end, read after the join
+    bool poll_idle_ = true;     // the backend wants a tick every 250 ms while idle
     bool auto_preempt_ = true;
     bool slice_admit_ = true;
     bool pressure_enabled_ = mem_pressure::hook_enabled(env::text("TONA_MEM_PRESSURE"), backend::deterministic());

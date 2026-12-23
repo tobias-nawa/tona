@@ -15,6 +15,7 @@
 #include <fstream>
 #include <limits>
 
+#include "base/stall.h"
 #include "server/cache/checkpoint_put.h"
 #include "server/cache/checkpoint_tags.h"
 #include "server/cache/file_view.h"
@@ -266,11 +267,14 @@ std::string segment_path(const std::string& dir, uint64_t fingerprint, const Seg
 }
 
 bool write_checkpoint(const std::string& path, uint64_t fingerprint, const std::vector<float>& logits,
-                      const backend::HostSnap& h) {
-    KvPieces whole;  // one piece per plane: the snapshot's own memory, no copy
+                      const backend::HostSnap& h, const std::function<bool()>& cancel) {
+    KvPieces whole;  // one plane of bytes: the snapshot's own memory, no copy
     if (!h.kv.empty()) whole.planes = {{h.kv.size(), 1}};
-    whole.rows = [&](size_t, size_t, size_t, uint8_t*) { return h.kv.data(); };
-    return write_checkpoint_pieces(path, fingerprint, logits, h, whole);
+    // A cancel is seen after at most one piece: the time of the floor rate of a copy (base/stall.h) over the latency
+    // that a person does not notice
+    if (cancel) whole.piece_bytes = static_cast<size_t>(backend::CHUNK_FLOOR_BYTES_PER_S * kCancelLatencyS);
+    whole.rows = [&](size_t, size_t row0, size_t, uint8_t*) { return h.kv.data() + row0; };
+    return write_checkpoint_pieces(path, fingerprint, logits, h, whole, cancel);
 }
 
 bool write_segment_file(const std::string& path, uint64_t fingerprint, const KvSegment& seg,

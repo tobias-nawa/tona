@@ -4,6 +4,8 @@
 // off the engine thread so multi-hundred-MB SSD writes never stall active decode or prefill passes.
 #pragma once
 
+#include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -46,6 +48,14 @@ public:
     void stop(bool drain = false);
     // Blocks until all queued and in-flight writes finish (used by tests and shutdown).
     void flush();
+    // Blocks until the queue is empty and nothing is being written, or `until`; true if idle. A server that stops waits
+    // here for the files it queued, within the time its service manager gives it.
+    bool wait_idle_until(std::chrono::steady_clock::time_point until);
+    // Drops the queued writes and cancels the one in flight (no file, no .tmp is left); later writes are refused until
+    // the writer is started again, so a stop that ran out of time ends at once.
+    void abort_writes();
+    // Bytes per second of the files written so far (moving average of file size over writing time); 0 before the first
+    double write_bytes_s() const;
 
     // True if a checkpoint with `tokens` is already on disk or queued/in-flight (avoids copying HostSnap).
     bool has_or_pending(const std::vector<int32_t>& tokens, const std::vector<backend::ImageTag>& images = {}) const;
@@ -102,6 +112,8 @@ private:
     void worker_loop();
     bool write_segments(const SharedSnap& snap) const;
     void process_job(Job& job);
+    bool write_job_file(Job& job, const std::string& tmp, bool with_images);
+    void note_write_rate(const std::string& tmp, double secs);
     void publish(const std::string& path, std::vector<int32_t> tokens, bool logits,
                  std::vector<backend::ImageTag> images);
     std::vector<std::string> prune_files(const std::string& keep_path) const;
@@ -125,7 +137,9 @@ private:
     bool running_ = false;
     bool stop_ = false;
     bool writing_ = false;
-    bool transient_ = false;  // a transient snapshot is queued or being written
+    bool transient_ = false;          // a transient snapshot is queued or being written
+    std::atomic<bool> abort_{false};  // abort_writes: the write in flight stops at its next piece
+    double write_rate_ = 0;           // write_bytes_s, under mu_
 };
 
 }  // namespace tona::server

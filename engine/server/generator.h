@@ -46,6 +46,7 @@
 #include "server/cache/message_seams.h"
 #include "server/cache/pieces_job.h"
 #include "server/cache/prefix_store.h"
+#include "server/cache/stop_save.h"
 #include "server/disk_writer.h"
 #include "server/run_split.h"
 #include "server/sample/logit_shaping.h"
@@ -56,11 +57,8 @@
 #include "watermark/mark.h"
 
 namespace tona::server {
-
 struct PrefillSession;
-
 enum class Stop { eos, length, callback };
-
 struct PrefillInfo {
     size_t reused = 0;    // tokens that were not recomputed
     size_t computed = 0;  // freshly computed tokens
@@ -287,6 +285,8 @@ public:
     void reset_pass_costs_for_recalibration(bool keep_current = true);
     bool apply_pass_cost_calibration(const PassCostFit& cal, bool persist = true);
     void flush_disk() { disk_writer_.flush(); }
+    StopSaved persist_on_stop(const StopSaveLimits& lim);  // at a stop, engine thread ended (prefill_warm.cpp)
+    friend struct StopSaver;
 
 private:
     // One stashed conversation (RAM)
@@ -365,9 +365,9 @@ private:
     void disk_scan();
     void disk_write(const Stashed& s);
     void disk_write(backend::HostSnap snap, std::vector<float> logits);
-    bool disk_write_in_pieces(double free, const std::vector<backend::ImageTag>& images);
+    bool disk_write_in_pieces(double free, const std::vector<backend::ImageTag>& images, double pause_s = -1);
     size_t restore_mapped(const Source& src, PrefillInfo& info);
-    bool disk_only_write();        // the saved state to the SSD alone, true if queued; see prefill_warm.cpp
+    bool disk_only_write(double pause_s = -1);  // the saved state to the SSD alone, true if queued; prefill_warm.cpp
     void ckpt_to_disk(size_t at);  // the checkpoint of `at` tokens: its stash entry, else a transient snapshot
     bool disk_read(const OnDisk& d, backend::HostSnap& snap, std::vector<float>& logits) const;
     int pick_resume_slot(const std::vector<int>& busy);

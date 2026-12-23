@@ -87,9 +87,10 @@ std::string segment_filename(uint64_t fingerprint, const SegHash& id);
 std::string segment_path(const std::string& dir, uint64_t fingerprint, const SegHash& id);
 
 // Writes a self-contained v4 checkpoint to path as a new file with mode 0600; an old file or link under that name
-// is removed first and never followed. false if the write failed.
+// is removed first and never followed. false if the write failed, or `cancel` returned true between two pieces of the
+// KV rows (the pieces are only cut when `cancel` is given: a write that cannot be cancelled is one piece).
 bool write_checkpoint(const std::string& path, uint64_t fingerprint, const std::vector<float>& logits,
-                      const backend::HostSnap& snap);
+                      const backend::HostSnap& snap, const std::function<bool()>& cancel = {});
 
 // Writes a shared prefix segment (.seg) with mode 0600 (same symlink-safe NewFile path as write_checkpoint).
 bool write_segment_file(const std::string& path, uint64_t fingerprint, const KvSegment& seg,
