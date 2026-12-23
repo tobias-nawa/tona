@@ -102,6 +102,29 @@ void test_limits() {
     EXPECT(conf.contains("TONA_CTX='32768'") && conf.contains("TONA_CTX_AUTO='0'") && conf.contains("TONA_SEQS='1'"));
 }
 
+// The Inkling row on Metal is 4 bit by default (models/inkling/kv_platform.h, 10,240 bytes per position over 8 global
+// visits; int8 18,432). The setup still writes 32K on a Mac (TONA_CTX_AUTO=0), so the default changes only the room:
+// what the engine would give for the full native request, pinned per Mac class with the drafter of the recommended
+// setup (DSpark): 4 bit lifts a 16 GB Mac from 115,994 to 208,790 positions; from 24 GB on both reach the native
+// 262,144. TONA_INKLING_KV=int8 stays possible: the same call with its row gives the int8 context. Calculated by the
+// planner; the measured run is in research/measurements/2026-12-23-mac-inkling-kv-int4.md.
+void test_inkling_4bit_context() {
+    struct Want {
+        double gib;
+        int64_t int4, int8;
+    };
+    const Want want[] = {{16, 208790, 115994}, {24, 262144, 262144}, {32, 262144, 262144}, {64, 262144, 262144}};
+    for (const Want& w : want) {
+        const in::Hardware h = mac(w.gib);
+        in::Settings s = in::metal_apple_module().recommend(h);
+        s.model = "inkling-2-mini-iq3_s", s.seqs = 1;
+        s.drafter = in::default_drafter(s.model, s);
+        const int64_t four = in::kv_engine_ctx("metal", s, 262144),
+                      eight = in::kv_engine_ctx("metal", s, 262144, 18432);
+        EXPECT(four == w.int4 && eight == w.int8 && four >= eight);
+    }
+}
+
 // "auto" over the Mac classes (16, 24, 32, 64 GB) and every model with a Mac anchor: a step of the usual sizes, never
 // below the floor, never more than the room above the resident weights holds, more room never gives less context, more
 // agents never give more.
@@ -328,6 +351,7 @@ int main(int argc, char** argv) {
             test_ornith_bolt_estimates();
             test_limits();
             test_auto_context();
+            test_inkling_4bit_context();
             test_split_names();
             test_mac_entries();
             test_unpublished_is_refused(dir.path());

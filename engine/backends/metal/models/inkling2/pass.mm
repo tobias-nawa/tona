@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
+#include <string>
 
 #include "backends/metal/guards.h"
 #include "backends/metal/host_math.h"
@@ -21,6 +22,20 @@ namespace {
 MTLSize n1(uint64_t x) { return MTLSizeMake(x, 1, 1); }
 uint64_t ceil_div(uint64_t a, uint64_t b) { return (a + b - 1) / b; }
 
+}  // namespace
+
+namespace {
+// Bits per value of the global visits' quantized rows (8 or 4), 0 for F16. inkling_kv_commit8 takes one scale per 32
+// values as the simd_max of one simdgroup, so it needs simdgroups of 32 lanes; another width is refused, never written
+// with wrong scales.
+uint32_t quant_kv_bits(Device& dev, const Inkling2Hparams& h) {
+    const inkling::KvFormat f = inkling::kv_format_for(h);
+    if (!tona::kv8::is_quantized(f)) return 0u;
+    if (dev.pipe("inkling_kv_commit8").threadExecutionWidth != 32)
+        throw std::runtime_error(std::string("TONA_INKLING_KV=") + tona::kv8::state_name(f) +
+                                 " needs SIMD groups of 32 lanes on this GPU; use f16");
+    return (uint32_t)tona::kv8::row_format_of(f).k_bits;
+}
 }  // namespace
 
 Pass::Pass(Device& dev, Weights& w, const Inkling2LoopModel& m, int64_t max_ctx, int cap)
@@ -43,10 +58,7 @@ Pass::Pass(Device& dev, Weights& w, const Inkling2LoopModel& m, int64_t max_ctx,
     mvc_.n_used = h_.n_used;
     moe_group_fast_ = env::integer("TONA_METAL_MOE_GROUP_FAST", 1) != 0;
     attn_splitk_ = env::integer("TONA_METAL_INK_SPLITK", 1) != 0;
-    if (inkling::kv_format_for(h_) == inkling::KvFormat::Int4)
-        throw std::runtime_error(
-            "TONA_INKLING_KV=int4 (packed 4-bit rows) is not implemented on Metal; use int8 or f16");
-    kv8_ = inkling::kv_format_for(h_) == inkling::KvFormat::Int8;
+    kv_bits_ = quant_kv_bits(dev, h_);
 
     const uint64_t d = h_.d, nq = (uint64_t)h_.n_head * h_.head_dim, nkv = (uint64_t)h_.n_head_kv * h_.head_dim;
     const uint64_t used = h_.n_used;
@@ -223,15 +235,16 @@ void run_ink_attend_kernel(Dispatch& d, std::initializer_list<Buf> bufs, const I
     }
 }
 struct AttnCache {
-    bool local, kv8;
-    uint32_t cells;  // positions of the cache buffer: the ring or the context
+    bool local;
+    uint32_t kv_bits;  // 0: F16 cells
+    uint32_t cells;    // positions of the cache buffer: the ring or the context
 };
 
 InklingAttnParams ink_attn_params(const Inkling2Hparams& h, AttnCache c, int64_t pos, int nb) {
-    return {h.n_head,       h.n_head_kv,       h.head_dim,     h.rel,
-            h.rel_extent,   h.window,          c.cells,        (uint32_t)pos,
-            (uint32_t)nb,   c.local ? 1u : 0u, INK_ATTN_PARTS, 1.0f / std::sqrt((float)h.head_dim),
-            c.kv8 ? 1u : 0u};
+    return {h.n_head,     h.n_head_kv,       h.head_dim,     h.rel,
+            h.rel_extent, h.window,          c.cells,        (uint32_t)pos,
+            (uint32_t)nb, c.local ? 1u : 0u, INK_ATTN_PARTS, 1.0f / std::sqrt((float)h.head_dim),
+            c.kv_bits};
 }
 }  // namespace
 
@@ -245,9 +258,10 @@ void Pass::attend_all(Dispatch& d, State& st, const PassIn& in, const Inkling2La
         const Buf kb = k_.at((uint64_t)s.row0 * nkv * hd * 4), vb = v_.at((uint64_t)s.row0 * nkv * hd * 4);
         const Buf r_b = r_.at((uint64_t)s.row0 * nh * h_.rel * 4), sb = sink_.at((uint64_t)s.row0 * nh * 4);
         const Buf& kvb = L.local ? s.st->live.local_kv[kvi] : s.st->global_kv[kvi];
-        const bool kv8 = kv8_ && !L.local;
+        const uint32_t kv_bits = L.local ? 0u : kv_bits_;
+        const bool kv8 = kv_bits != 0u;
         const InklingAttnParams p =
-            ink_attn_params(h_, {L.local, kv8, L.local ? rcap_ : (uint32_t)max_ctx_}, s.pos, s.nb);
+            ink_attn_params(h_, {L.local, kv_bits, L.local ? rcap_ : (uint32_t)max_ctx_}, s.pos, s.nb);
         if (kv8) {  // every position of the pass goes into the cache first, the attention then reads only the cache
             d.run("inkling_kv_commit8", {kb, vb, kvb}, p, MTLSizeMake(s.nb, nkv, 2), n1(32));
             bar(d);
