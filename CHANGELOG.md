@@ -115,6 +115,14 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 - The Coder on AMD cards predicts code better: the small step that was cut to 8 bit now runs in two 8-bit parts. On
   3,300 code tokens the loss against 16-bit weights falls from 0.0071 nat to 0.0002 nat (interval -0.0052 to +0.0054)
   for about 1% more time per step. Qwen4 keeps one part, where the second gave nothing.
+- On NVIDIA cards a prompt is read faster when part of Inkling 2 Mini sits in the computer's memory. DECIDE AT THE FREEZE
+  (numbers after the quiet block).
+- On NVIDIA cards a 16 GB card with an 8-bit cache and the drafter holds a longer context for Inkling 2 Mini: 138,625
+  positions measured. DECIDE AT THE FREEZE (measurement file).
+- The setup shows the context the engine will really give, not an estimate of its own.
+- While a displaced chat is written to the SSD, other requests keep being answered.
+- On a Mac, stopping a question frees the engine at once: the next small answer comes after 2.7 s instead of 7.5 s.
+  DECIDE AT THE FREEZE (branch and measurement file still to come).
 - A busy engine is no longer reported as stopped in the app, `tona update`, `tona ocr` and `tona transcribe`; the app
   says "Busy". `tona status` and the launcher show a busy server on a Mac as running; before, the launcher could start
   a second server.
