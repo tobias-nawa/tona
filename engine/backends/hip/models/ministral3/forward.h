@@ -48,6 +48,10 @@ public:
 
     void export_kv(uint8_t* dst, int64_t n_pos) const;
     void import_kv(const uint8_t* src, int64_t n_pos);
+    // Planes as export_kv lays them out (int8: one per layer, K, V and scales of a position; else K and V per layer):
+    // bytes of one position, and rows [row0, row0 + rows) of one plane to dst
+    std::vector<size_t> kv_plane_bytes() const;
+    void export_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* dst) const;
     size_t kv_row_bytes() const { return kv_row_bytes(h_); }
     size_t vram_bytes() const { return vram_bytes_; }
     int prefill_chunk() const { return prefill_chunk_; }

@@ -139,6 +139,18 @@ public:
         s.dring.clear();
         s.pool.clear();
     }
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override { return fw_->kv_plane_bytes(); }
+    void stash_head(backend::HostSnap& s) const override {
+        if (!has_saved_) throw std::logic_error("HIP mistral3: stash without save_state");
+        s.pos = (int64_t)snap_tokens_.size();
+        s.tokens = snap_tokens_;
+        s.state.clear(), s.kv.clear(), s.dring.clear(), s.pool.clear();
+    }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override {
+        fw_->export_kv_rows(plane, row0, rows, scratch);
+        return scratch;
+    }
     size_t stash_bytes() const override { return has_saved_ ? snap_tokens_.size() * fw_->kv_row_bytes() : 0; }
     void unstash(const backend::HostSnap& s) override {
         if (!snap_fits(s)) throw std::runtime_error("HIP mistral3: incompatible snapshot");
