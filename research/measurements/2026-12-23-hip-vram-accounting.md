@@ -106,3 +106,46 @@ Chunk 1024 buffers 1,203 MB, chunk 256 buffers 433 MB, extra for chunk 2048 1,10
 Giving the chunk 2048 buffers and the FP8 copy to the KV rows on demand (1,414 MB, 98,600 positions): a chat under
 163,500 positions on 16 GB keeps both (prefill +5.1 % over the plain plan); on 12 GB under 85,400; on 24 GB always.
 Chunk 256 prefill cost: -: not measured.
+
+## Record: lending the chunk 2048 buffers and the FP8 copy to the KV rows on demand (not built)
+
+Idea: start with both in place, release them when a chat grows past what fits beside them, and let the KV rows grow
+into the room. Arithmetic (16 GB card, calculated): the two take 1,102 + 312 = 1,414 MB = 98,600 positions of 14,336 B.
+The maximum context stays what the plan gives, because the room is only lent; short chats keep the prefill gain
+(+2.6 % each, measured, +5.1 % together) while they are shorter than the maximum minus 98,600 positions: below 163,500
+on 16 GB, below 85,400 on 12 GB, always on 24 GB (the buffers fit beside the cache there). It does not bring a 16 GB card
+from 184,384 positions (all experts resident) to 262,144. It needs a chunk switch whose bit equality is not proven (the
+cut-invariance check differs in the free-running mode), buffers that can be released (today they sit in the arena blocks
+of the weights and the forward pass), and a cache that grows in pieces. Decision: not built for this release.
+
+## Proposal, calculated: the default context as a formula over the card size
+
+Measured loss per missing expert slot (older HIP measurement, `2026-12-03-inkling-offload-hip.md`, decode, drafter, 8,192
+tokens): 106 of 128 slots resident -13.5 % (17 % of the experts missing: 0.79 per unit of the missing share), 63 of 128
+-29 % (51 % missing: 0.57). The acceptance run at 262,144 against 180,000 (planned queue) replaces it.
+
+Rule: the context is the largest that costs a short chat at most `tau` more decode time than the context at which every
+expert still fits (or than the floor, when not even that fits), where `tau` is a stated share (2.9 % accepted) and
+`kappa` the loss per unit of the missing share of the experts:
+
+    c0 = (usable - dense - fixed - drafter fixed - experts) / row     (all experts resident; row = main + drafter bytes)
+    context = min(wanted, max(floor, c0) + (tau / kappa) * experts / row)
+
+The expert bytes beyond `max(floor, c0)` positions that go to host RAM are at most `tau / kappa` of all experts. The
+formula is continuous in the card size and monotone. A context set by hand wins, and the setup states the expected loss.
+Calculated for desktop 1,123 MiB, reserve 1,024 MiB, floor 65,536, wanted 262,144, tau 2.9 %, kappa 0.79 (0.57):
+
+| Card | Context | Experts in VRAM | Decode loss against all experts resident (kappa 0.79) | Plan today: context, slots |
+|---|---|---|---|---|
+| 8 GB | 89,616 (97,643) | 24.5 % | -: forced by the card | -: not calculated |
+| 12 GB | 89,616 (97,643) | 69.4 % | -: forced by the card, 2.9 % of it for context beyond the floor | 183,992, 60 of 128 |
+| 15 GB | 133,785 (141,812) | 96.4 % | 2.9 % | -: not calculated |
+| 16 GB | 208,464 (216,491) | 96.4 % | 2.9 % | 262,144, 111 of 128 |
+| 20 GB | 262,144 | 100 % | 0 | 262,144 |
+| 24 GB | 262,144 | 100 % | 0 | 262,144 |
+
+## Idea after this release (not built)
+
+Outer experts give up their slots as a chat grows, so that a short chat never pays for the large context. It needs a
+cache that grows in pieces for Inkling (the Mega backend has one: `core/memory/kv_pool.h`, `mega_kv_dyn.cpp`) and the
+release of expert slots between passes (`Backend::kv_reserve(positions)` is the call that asks for the room).
