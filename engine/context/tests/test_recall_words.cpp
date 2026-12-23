@@ -135,8 +135,8 @@ void test_current_request_and_request_sets() {
                                        {"user", "Read the parser again", "", {}},
                                        {"assistant", "done", "", {}}};
     const std::string q = current_request(msgs);
-    CHECK(q.find("again") != std::string::npos);
-    CHECK(q.find("done") != std::string::npos);
+    CHECK(q.contains("again"));
+    CHECK(q.contains("done"));
     CHECK(request_term_sets(msgs, TermOptions{}, false).size() == 2);
     const auto earlier = request_term_sets(msgs, TermOptions{}, true);
     CHECK(earlier.size() == 1);

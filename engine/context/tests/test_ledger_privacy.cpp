@@ -152,6 +152,7 @@ void test_forget_scrubs_summaries() {
 // chunk that holds the sentence.
 void test_chunked_summary_keeps_finished_chunks() {
     std::vector<Message> sec;
+    sec.reserve(6);
     for (int i = 0; i < 6; i++) sec.push_back({"user", std::string(400, 'x'), "", {}});
     const auto whole = section_chunks(sec, 0, rough_tokens);
     CHECK(whole.size() == 1 && whole[0] == std::make_pair(size_t{0}, size_t{6}));
@@ -175,15 +176,16 @@ void test_chunked_summary_keeps_finished_chunks() {
     (void)store.observe(msgs, rough_tokens);
     const auto work = store.next_work();
     CHECK(work.has_value());
+    if (!work.has_value()) std::abort();
     const std::string d1 =
         R"({"add":[{"kind":"fact","text":"Chunk one fact retry_limit_41"}],"section_summary":"One."})";
     const std::string d2 = std::string(R"({"add":[{"kind":"fact","text":"Chunk two fact )") + kSentence +
                            R"("}],"section_summary":"Two."})";
-    CHECK(store.partial_chunks(work->session, work->key, 3).empty());
-    store.add_partial_chunk(work->session, work->key, 3, d1);
-    store.add_partial_chunk(work->session, work->key, 3, d2);
-    CHECK(store.partial_chunks(work->session, work->key, 3).size() == 2);
-    CHECK(store.partial_chunks(work->session, work->key, 4).empty());  // another plan: nothing counts
+    CHECK(store.partial_chunks(work.value().session, work.value().key, 3).empty());
+    store.add_partial_chunk(work.value().session, work.value().key, 3, d1);
+    store.add_partial_chunk(work.value().session, work.value().key, 3, d2);
+    CHECK(store.partial_chunks(work.value().session, work.value().key, 3).size() == 2);
+    CHECK(store.partial_chunks(work.value().session, work.value().key, 4).empty());  // another plan: nothing counts
 
     // Forget of a sentence that sits in the second chunk drops that chunk, the first stays
     const auto sessions = store.ledger_sessions();
@@ -194,14 +196,14 @@ void test_chunked_summary_keeps_finished_chunks() {
     }
     CHECK(!id.empty());
     CHECK(store.mutate_ledger_item(hex_fp(sessions[0].fingerprint), id, LedgerAction::Forget).ok);
-    CHECK(store.partial_chunks(work->session, work->key, 3).size() == 1);
+    CHECK(store.partial_chunks(work.value().session, work.value().key, 3).size() == 1);
 
     // The summary of the finished section applies every diff of its chunks
-    store.add_partial_chunk(work->session, work->key, 3, d2);
+    store.add_partial_chunk(work.value().session, work.value().key, 3, d2);
     SectionSummary sm{"One.\nTwo.", 0, true, "", ""};
     const std::vector<std::string> outs = {d1, R"({"add":[{"kind":"fact","text":"Chunk two fact port_9143"}]})"};
-    CHECK(store.store_summary_parts(work->session, work->key, sm, outs, 8000));
-    CHECK(store.partial_chunks(work->session, work->key, 3).empty());
+    CHECK(store.store_summary_parts(work.value().session, work.value().key, sm, outs, 8000));
+    CHECK(store.partial_chunks(work.value().session, work.value().key, 3).empty());
     const std::string ledger = store.ledger_sessions()[0].ledger.render();
     CHECK(ledger.contains("retry_limit_41") && ledger.contains("port_9143"));
 }
@@ -213,6 +215,7 @@ void test_search_words_of_chunks() {
     merge_search_words(words, {"Retries", "backoff", "limit"});
     CHECK((words == std::vector<std::string>{"retries", "backoff", "limit"}));
     std::vector<std::string> many;
+    many.reserve(40);
     for (int i = 0; i < 40; i++) many.push_back("w" + std::to_string(i));
     merge_search_words(words, many);
     merge_search_words(words, {"later"});
@@ -233,13 +236,14 @@ void test_search_words_of_chunks() {
     (void)store.observe(msgs, rough_tokens);
     const auto work = store.next_work();
     CHECK(work.has_value());
+    if (!work.has_value()) std::abort();
     const std::string d1 =
         R"({"add":[{"kind":"fact","text":"Chunk one fact retry_limit_41"}],"section_summary":"One.",)"
         R"("search_words":["retry_limit_41","backoff"]})";
     const std::string d2 = std::string(R"({"add":[{"kind":"fact","text":"Chunk two fact )") + kSentence +
                            R"("}],"section_summary":"Two.","search_words":["backoff","audit_v2.log","spool"]})";
     SectionSummary sm{"One.\nTwo.", 0, true, "", ""};
-    CHECK(store.store_summary_parts(work->session, work->key, sm, {d1, d2}, 8000));
+    CHECK(store.store_summary_parts(work.value().session, work.value().key, sm, {d1, d2}, 8000));
     const std::string disk = dir_text(tmp.path);
     CHECK(disk.contains("retry_limit_41") && disk.contains("spool") && disk.contains("audit_v2.log"));
     CHECK(disk.find("backoff") == disk.rfind("backoff") || disk.find("\"backoff\"") == disk.rfind("\"backoff\""));

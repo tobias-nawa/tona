@@ -30,6 +30,7 @@ public:
     // Several sentences, each judged alone (never mixed); the default asks one by one.
     virtual std::vector<JudgeAnswer> judge_many(const std::vector<std::string>& sentences) {
         std::vector<JudgeAnswer> out;
+        out.reserve(sentences.size());
         for (const auto& s : sentences) out.push_back(judge(s));
         return out;
     }

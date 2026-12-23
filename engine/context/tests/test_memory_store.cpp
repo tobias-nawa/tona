@@ -48,8 +48,8 @@ void test_round_trip_and_permissions() {
     MemoryStore again(s.dir / "projects");
     const auto p = again.get(1, kKeyA);
     CHECK(p.has_value() && p->enabled && p->name == "repo" && p->path == "/work/repo");
-    CHECK(p->entries.size() == 1 && p->entries[0].text == "Never commit directly to main.");
-    CHECK(p->entries[0].status == MemoryStatus::Active && !p->entries[0].date.empty());
+    CHECK(must(p).entries.size() == 1 && must(p).entries[0].text == "Never commit directly to main.");
+    CHECK(must(p).entries[0].status == MemoryStatus::Active && !must(p).entries[0].date.empty());
 #ifndef _WIN32
     struct stat st_dir{};
     CHECK(::stat((s.dir / "projects").c_str(), &st_dir) == 0 && (st_dir.st_mode & 0777) == 0700);
@@ -67,8 +67,8 @@ void test_tenants_and_projects_never_mix() {
     CHECK(st.set_enabled(2, kKeyA, true) == StoreResult::Ok);
     CHECK(st.set_enabled(1, kKeyB, true) == StoreResult::Ok);
     CHECK(st.add(1, kKeyA, entry(MemoryKind::Fact, "Tenant one secretless fact about project A.")) == StoreResult::Ok);
-    CHECK(st.get(2, kKeyA)->entries.empty());
-    CHECK(st.get(1, kKeyB)->entries.empty());
+    CHECK(must(st.get(2, kKeyA)).entries.empty());
+    CHECK(must(st.get(1, kKeyB)).entries.empty());
     CHECK(st.list(1).size() == 2 && st.list(2).size() == 1 && st.list(3).empty());
     // A file moved to another tenant's name is not read
     fs::copy_file(s.dir / "projects" / "0000000000000001-00000000000000a1.json",
@@ -104,16 +104,16 @@ void test_dedupe_and_replacement() {
           StoreResult::Ok);
     CHECK(st.add(1, kKeyA, entry(MemoryKind::Decision, "we use  postgresql for the billing service."), &b) ==
           StoreResult::Ok);
-    CHECK(a == b && st.get(1, kKeyA)->entries.size() == 1);
+    CHECK(a == b && must(st.get(1, kKeyA)).entries.size() == 1);
     CHECK(st.add(1, kKeyA, entry(MemoryKind::Decision, "We use MySQL for the billing service."), &c) ==
           StoreResult::Ok);
     const auto p = st.get(1, kKeyA);
-    CHECK(p->entries.size() == 2);
-    CHECK(p->entries[0].status == MemoryStatus::Replaced && p->entries[0].superseded_by == c);
-    CHECK(p->entries[1].status == MemoryStatus::Active);
+    CHECK(must(p).entries.size() == 2);
+    CHECK(must(p).entries[0].status == MemoryStatus::Replaced && must(p).entries[0].superseded_by == c);
+    CHECK(must(p).entries[1].status == MemoryStatus::Active);
     // Erasing the new entry erases the one it replaced, text and all
     CHECK(st.erase(1, kKeyA, c) == StoreResult::Ok);
-    CHECK(st.get(1, kKeyA)->entries.empty());
+    CHECK(must(st.get(1, kKeyA)).entries.empty());
     CHECK(!anywhere_below(s.dir, "PostgreSQL") && !anywhere_below(s.dir, "MySQL"));
 }
 
@@ -125,8 +125,8 @@ void test_edit_keeps_the_old_text_until_delete() {
     CHECK(st.add(1, kKeyA, entry(MemoryKind::Rule, "Use tabs for indentation in this repo."), &id) == StoreResult::Ok);
     CHECK(st.edit(1, kKeyA, id, "Use two spaces for indentation in this repo.") == StoreResult::Ok);
     const auto p = st.get(1, kKeyA);
-    CHECK(p->entries[0].text == "Use two spaces for indentation in this repo.");
-    CHECK(p->entries[0].replaced == "Use tabs for indentation in this repo.");
+    CHECK(must(p).entries[0].text == "Use two spaces for indentation in this repo.");
+    CHECK(must(p).entries[0].replaced == "Use tabs for indentation in this repo.");
     CHECK(st.erase(1, kKeyA, id) == StoreResult::Ok);
     CHECK(!anywhere_below(s.dir, "tabs for indentation") && !anywhere_below(s.dir, "two spaces"));
     CHECK(st.erase(1, kKeyA, id) == StoreResult::NotFound);
@@ -141,18 +141,19 @@ void test_noted_and_sure() {
     m.session = "chat1";
     std::string id;
     CHECK(st.add(1, kKeyA, m, &id) == StoreResult::Ok);
-    CHECK(st.get(1, kKeyA)->entries[0].strength == MemoryStrength::Noted);
+    CHECK(must(st.get(1, kKeyA)).entries[0].strength == MemoryStrength::Noted);
     // The same statement in the same chat changes nothing; in another chat it becomes sure
     CHECK(st.add(1, kKeyA, m) == StoreResult::Ok);
-    CHECK(st.get(1, kKeyA)->entries[0].strength == MemoryStrength::Noted);
+    CHECK(must(st.get(1, kKeyA)).entries[0].strength == MemoryStrength::Noted);
     m.session = "chat2";
     CHECK(st.add(1, kKeyA, m) == StoreResult::Ok);
-    CHECK(st.get(1, kKeyA)->entries.size() == 1 && st.get(1, kKeyA)->entries[0].strength == MemoryStrength::Sure);
+    CHECK(must(st.get(1, kKeyA)).entries.size() == 1 &&
+          must(st.get(1, kKeyA)).entries[0].strength == MemoryStrength::Sure);
     // An entry made by hand is sure whatever the caller asks
     NewEntry h = entry(MemoryKind::Fact, "The staging database lives in Frankfurt.", true);
     h.strength = MemoryStrength::Noted;
     CHECK(st.add(1, kKeyA, h, &id) == StoreResult::Ok);
-    CHECK(st.get(1, kKeyA)->entries[1].strength == MemoryStrength::Sure);
+    CHECK(must(st.get(1, kKeyA)).entries[1].strength == MemoryStrength::Sure);
     // The noted entries have a cap: the oldest goes
     for (size_t i = 0; i < kMemoryMaxNoted + 5; i++) {
         NewEntry n = entry(MemoryKind::Rule,
@@ -163,7 +164,7 @@ void test_noted_and_sure() {
         (void)st.add(1, kKeyA, n);
     }
     size_t noted = 0;
-    for (const auto& e : st.get(1, kKeyA)->entries)
+    for (const auto& e : must(st.get(1, kKeyA)).entries)
         noted += e.strength == MemoryStrength::Noted && e.status == MemoryStatus::Active;
     CHECK(noted <= kMemoryMaxNoted);
 }
@@ -177,16 +178,16 @@ void test_forget_best() {
           StoreResult::Ok);
     // Nothing close: nothing changes
     CHECK(st.forget_best(1, kKeyA, "the deployment pipeline", "").empty());
-    CHECK(st.get(1, kKeyA)->entries.size() == 2);
+    CHECK(must(st.get(1, kKeyA)).entries.size() == 2);
     // One clear match goes, the other stays
     CHECK(st.forget_best(1, kKeyA, "tabs for indentation", "") == "M1");
-    CHECK(st.get(1, kKeyA)->entries.size() == 1);
+    CHECK(must(st.get(1, kKeyA)).entries.size() == 1);
     CHECK(!anywhere_below(s.dir, "tabs for indentation"));
     // Two that fit equally: nothing is deleted
     CHECK(st.add(1, kKeyA, entry(MemoryKind::Rule, "Run the linter before every merge here.", true)) ==
           StoreResult::Ok);
     CHECK(st.forget_best(1, kKeyA, "run before every here", "").empty());
-    CHECK(st.get(1, kKeyA)->entries.size() == 2);
+    CHECK(must(st.get(1, kKeyA)).entries.size() == 2);
 }
 
 void test_default_setting() {
@@ -238,7 +239,7 @@ void test_caps() {
         added += last == StoreResult::Ok;
     }
     CHECK(last == StoreResult::Full);
-    CHECK(st.get(1, kKeyA)->entries.size() <= kMemoryMaxEntries && added > 100);
+    CHECK(must(st.get(1, kKeyA)).entries.size() <= kMemoryMaxEntries && added > 100);
     for (const auto& de : fs::directory_iterator(s.dir / "projects"))
         CHECK(fs::file_size(de.path()) <= kMemoryMaxFileBytes);
 }
@@ -253,7 +254,7 @@ void test_erase_project_and_adopt() {
     CHECK(st.adopt(1, kKeyA, kKeyB, exists) == StoreResult::StillThere);  // the folder of B exists
     CHECK(st.adopt(1, kKeyB, kKeyA, exists) == StoreResult::Ok);          // the folder of A is gone
     CHECK(!st.get(1, kKeyA).has_value());
-    CHECK(st.get(1, kKeyB)->entries.size() == 1);
+    CHECK(must(st.get(1, kKeyB)).entries.size() == 1);
     CHECK(st.get(2, kKeyB).has_value() == false);
     CHECK(st.erase_project(1, kKeyB) == StoreResult::Ok);
     CHECK(files_below(s.dir) == 0);

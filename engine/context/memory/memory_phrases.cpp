@@ -8,7 +8,7 @@ namespace tona::context {
 
 namespace {
 
-const PhraseTable kEnglish = {
+constexpr PhraseTable kEnglish = {
     "en",
     true,
     // lasting
@@ -205,7 +205,7 @@ const PhraseTable kEnglish = {
     // forget_suffix
     {"no longer applies", "no longer apply", "does not apply anymore", "is obsolete now"}};
 
-const PhraseTable kGerman = {
+constexpr PhraseTable kGerman = {
     "de",
     true,
     {"immer",          "niemals",         "nie",
@@ -257,7 +257,7 @@ const PhraseTable kGerman = {
     // forget_suffix
     {"gilt nicht mehr", "gilt nun nicht mehr", "ist hinfällig", "stimmt nicht mehr"}};
 
-const PhraseTable kFrench = {
+constexpr PhraseTable kFrench = {
     "fr",
     false,
     {"toujours", "jamais", "à chaque fois", "chaque fois que", "désormais", "dorénavant", "à partir de maintenant",
@@ -299,7 +299,7 @@ const PhraseTable kFrench = {
     // forget_suffix
     {"ne s'applique plus", "ne vaut plus", "n'est plus valable"}};
 
-const PhraseTable kSpanish = {
+constexpr PhraseTable kSpanish = {
     "es",
     false,
     {"siempre", "nunca", "jamás", "cada vez que", "a partir de ahora", "de ahora en adelante", "en este proyecto",
@@ -337,7 +337,7 @@ const PhraseTable kSpanish = {
     // forget_suffix
     {"ya no aplica", "ya no vale", "ya no se aplica"}};
 
-const PhraseTable kItalian = {
+constexpr PhraseTable kItalian = {
     "it",
     false,
     {"sempre", "mai", "ogni volta che", "d'ora in poi", "da ora in poi", "in questo progetto", "di default", "ovunque",

@@ -42,15 +42,14 @@ void one_family(ChatFamily family) {
     const json no_tools = json::array();
     const std::string prompt = render_chat(*fmt, {user}, no_tools, false) + *start;
     const std::string finished = render_chat(*fmt, {user, reply}, no_tools, false);
-    const bool same = finished.compare(0, prompt.size(), prompt) == 0 && finished.size() > prompt.size() &&
-                      finished[prompt.size()] == 'A';
+    const bool same = finished.starts_with(prompt) && finished.size() > prompt.size() && finished[prompt.size()] == 'A';
     check(same, "the prompt with the answer start is not the start of a finished conversation", f,
           "prompt:   " + prompt + "\nfinished: " + finished);
 }
 
 }  // namespace
 
-int main() {
+int main() try {
     for (const ChatFamily family :
          {ChatFamily::Qwen3Coder, ChatFamily::Qwen35, ChatFamily::Qwen4, ChatFamily::Nemotron, ChatFamily::Inkling,
           ChatFamily::Kolibri, ChatFamily::Mistral3, ChatFamily::GraniteDocling})
@@ -58,4 +57,6 @@ int main() {
     if (g_fail) return 1;
     std::printf("answer start tests passed\n");
     return 0;
+} catch (...) {
+    return 2;
 }

@@ -250,7 +250,7 @@ bool exceeds_json_content_length(const ServerContext& ctx, const httplib::Reques
 bool has_unexpected_body(const httplib::Request& req) {
     if (req.method == "POST") return false;
     const bool memory_write =
-        (req.method == "PUT" || req.method == "PATCH") && req.path.rfind("/tona/v1/memory/", 0) == 0;
+        (req.method == "PUT" || req.method == "PATCH") && req.path.starts_with("/tona/v1/memory/");
     if (memory_write && !req.has_header("Transfer-Encoding")) return false;
     if (req.has_header("Transfer-Encoding")) return true;
     if (!req.has_header("Content-Length")) return false;

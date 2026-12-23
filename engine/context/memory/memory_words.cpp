@@ -95,7 +95,7 @@ std::string without_long_quotes(const std::string& line) {
             const size_t body = a + std::string(p.open).size();
             const size_t b = out.find(p.close, body);
             if (b == std::string::npos) break;
-            if (b - body >= kQuoteSpan && out.substr(body, b - body).find(' ') != std::string::npos) {
+            if (b - body >= kQuoteSpan && out.substr(body, b - body).contains(' ')) {
                 out.erase(a, b + std::string(p.close).size() - a);
                 from = a;
             } else {
@@ -128,16 +128,14 @@ bool log_line(const std::string& line) {
     const size_t f = line.find_first_not_of(" \t");
     if (f == std::string::npos) return false;
     const std::string t = line.substr(f);
-    if (starts_with_timestamp(t) || t.front() == '[') {
-        if (t.front() != '[' || t.find(']') < 12) return true;
-    }
-    if (t.starts_with("at ") && t.find(':') != std::string::npos) return true;
+    if ((starts_with_timestamp(t) || t.front() == '[') && (t.front() != '[' || t.find(']') < 12)) return true;
+    if (t.starts_with("at ") && t.contains(':')) return true;
     for (const char* cue : {"Traceback (most recent", "Exception in thread", "Caused by:", "panic:", "npm ERR",
                             "fatal:", "File \"", "error[E", "warning:", "ERROR", "WARN", "FATAL", "INFO ", "DEBUG"}) {
         if (t.starts_with(cue)) return true;
     }
-    if (t.find("Error:") != std::string::npos || t.find("Exception:") != std::string::npos) return true;
-    if (t.find("0x") != std::string::npos && t.find("0x") + 8 < t.size()) return true;
+    if (t.contains("Error:") || t.contains("Exception:")) return true;
+    if (t.contains("0x") && t.find("0x") + 8 < t.size()) return true;
     return has_path_with_line(t);
 }
 
@@ -157,7 +155,7 @@ bool announces_paste(const std::string& line) {
           "résultat",  "aquí está", "aquí tienes", "salida", "registro", "resultado", "ecco",     "uscita", "errore",
           "risultato", "вот",       "ошибк",       "вывод",  "лог",      "ログ",      "エラー",   "出力",   "以下",
           "日志",      "错误",      "输出",        "如下"}) {
-        if (low.find(cue) != std::string::npos) return true;
+        if (low.contains(cue)) return true;
     }
     return false;
 }
@@ -195,7 +193,7 @@ std::string without_long_paragraphs(const std::string& text) {
 
 std::string without_pasted_blocks(const std::string& input) {
     const std::string text = without_long_paragraphs(input);
-    const bool is_diff = text.find("\n+ ") != std::string::npos || text.find("\n@@") != std::string::npos;
+    const bool is_diff = text.contains("\n+ ") || text.contains("\n@@");
     std::string out;
     bool pasted = false;
     size_t pos = 0;

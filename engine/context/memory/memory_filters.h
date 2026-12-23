@@ -17,7 +17,7 @@ inline constexpr size_t kMemoryMaxTextBytes = 1600;  // 400 characters of any sc
 inline constexpr size_t kMemoryMaxEntries = 500;
 // Noted entries are cheap to make, so there are few: past this the oldest noted one goes.
 inline constexpr size_t kMemoryMaxNoted = 100;
-inline constexpr size_t kMemoryMaxFileBytes = 256 * 1024;
+inline constexpr size_t kMemoryMaxFileBytes = size_t{256} * 1024;
 inline constexpr size_t kMemoryMaxName = 120;
 inline constexpr size_t kMemoryMaxPath = 400;
 

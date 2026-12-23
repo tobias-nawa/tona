@@ -76,9 +76,11 @@ void test_off_is_identical() {
 
 }  // namespace
 
-int main() {
+int main() try {
     test_head_changes_only_at_batches();
     test_off_is_identical();
     std::printf("project memory shape tests passed\n");
     return 0;
+} catch (...) {
+    return 2;
 }

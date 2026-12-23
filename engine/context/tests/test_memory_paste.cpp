@@ -16,7 +16,7 @@ using namespace tona::context;
 using namespace tona::context::memory_test;
 
 bool has(const std::vector<std::string>& v, const std::string& part) {
-    return std::any_of(v.begin(), v.end(), [&](const std::string& s) { return s.find(part) != std::string::npos; });
+    return std::any_of(v.begin(), v.end(), [&](const std::string& s) { return s.contains(part); });
 }
 
 // The user's own line stays, the pasted one next to it goes
@@ -79,13 +79,11 @@ void test_own_words_stay() {
 void test_judge_prompt() {
     for (const char* prompt : {kJudgePromptV3, kJudgePromptV4}) {
         const std::string p = prompt;
-        CHECK(p.find("{{text}}") != std::string::npos && p.find("{{text}}") == p.rfind("{{text}}"));
-        CHECK(p.find("today's date") != std::string::npos && p.find("present moment") != std::string::npos);
-        for (const char* letter : {"\nA ", "\nB ", "\nC ", "\nD ", "\nE ", "\nF "})
-            CHECK(p.find(letter) != std::string::npos);
+        CHECK(p.contains("{{text}}") && p.find("{{text}}") == p.rfind("{{text}}"));
+        CHECK(p.contains("today's date") && p.contains("present moment"));
+        for (const char* letter : {"\nA ", "\nB ", "\nC ", "\nD ", "\nE ", "\nF "}) CHECK(p.contains(letter));
     }
-    CHECK(judge_prompt("Today's date is 2026-12-23.").find("Sentence: Today's date is 2026-12-23.") !=
-          std::string::npos);
+    CHECK(judge_prompt("Today's date is 2026-12-23.").contains("Sentence: Today's date is 2026-12-23."));
 }
 
 }  // namespace

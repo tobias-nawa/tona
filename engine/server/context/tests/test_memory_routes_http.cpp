@@ -68,7 +68,7 @@ json answer(const httplib::Result& r, int status) {
 
 std::string entry_id_of(const json& project, const std::string& text_part) {
     for (const auto& e : project["entries"])
-        if (e["text"].get<std::string>().find(text_part) != std::string::npos) return e["id"];
+        if (e["text"].get<std::string>().contains(text_part)) return e["id"];
     return {};
 }
 
@@ -130,7 +130,7 @@ void test_memory_routes_http() {
         CHECK_M(preview.contains("entries") && preview.contains("tokens"));
         // Adopt moves the entries of the old folder and removes the old project
         const json adopted = answer(cli.Post(proj + "/adopt", hdr, json({{"from", kOld}}).dump(), kJson), 200);
-        CHECK_M(entry_id_of(adopted, "Frankfurt") != "");
+        CHECK_M(!entry_id_of(adopted, "Frankfurt").empty());
         CHECK_M(listed(cli, hdr, kOld) == false);
         // Delete: no body, an entry and then the project
         answer(cli.Delete(proj + "/entries/" + id, hdr), 200);

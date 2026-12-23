@@ -16,7 +16,7 @@ namespace tona::context {
 class NoMemorySessions {
 public:
     // `dir`: the folder of the project files; empty keeps the set in memory only.
-    explicit NoMemorySessions(std::filesystem::path dir);
+    explicit NoMemorySessions(const std::filesystem::path& dir);
 
     bool contains(uint64_t session) const;
     // Adds a session; the oldest ones go beyond the cap. `persist` false keeps it in memory only (memory is off)

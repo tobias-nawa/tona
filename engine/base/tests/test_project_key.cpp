@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Project key (#1642): subfolders and linked worktrees of one repository are one project; the key is found by reading
 // `.git`, and only the 16 hex digits form can reach a file name.
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -76,7 +77,9 @@ void test_valid_key() {
 }  // namespace
 
 int main() {
-    const fs::path base = fs::temp_directory_path() / ("tona-project-key-" + std::to_string(std::rand()));
+    const fs::path base =
+        fs::temp_directory_path() /
+        ("tona-project-key-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(base);
     test_repository_and_subfolders(base);
     test_worktree_shares_the_key(base);
