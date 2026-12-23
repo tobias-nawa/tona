@@ -83,11 +83,17 @@ int kv_card_context(const std::string& model, const std::string& drafter, double
 // Bolt, Bienenelfe) take the pool less the weights they keep resident (metal_resident_gb) over the bytes of one
 // position of their cache, in grains of kContextGrain, with no floor; a model without a cache row (audio, documents)
 // returns kContextFloor. The setup's choice of models asks it; the card-based kv_card_context assumed a discrete card.
-int kv_unified_context(const std::string& model, const std::string& drafter, double working_set_gib, double ram_gib);
+//
+// `resident_gb`: the weights the model keeps resident on a Mac (the Apple module's anchors, metal_resident_gb in
+// core/module.h); the arithmetic is here so the engine's plan test links it without the module.
+int kv_unified_context(const std::string& model, const std::string& drafter, double working_set_gib, double ram_gib,
+                       double resident_gb);
+// The same for settings that carry the pool (vram_gb: working set, ram_gb: RAM limit, in GB)
+int kv_unified_context(const Settings& s, double resident_gb);
 
 // The context the recommended setup `s` gets when the engine starts, on any platform: the engine's planner for the
 // models that plan it, the card's share divided by the row for the others, on a Mac the unified planner. 0: the engine
-// refuses to start. The gate of the recommendation reads it.
+// refuses to start. The gate of the recommendation reads it. (ranking.cpp: it needs the Mac module's resident weights)
 int64_t kv_start_context(const std::string& backend, const Settings& s);
 
 // RAM limit from which the setup asks for two agents. Below the RAM that keeps all experts pinned, the cache does not
