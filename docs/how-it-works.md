@@ -152,8 +152,8 @@ Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`,
 - **Ministral 3 KV format:** every layer keeps K and V as int8 with one f32 scale per 32 values (the Inkling row,
   `engine/models/kv_int8.h`): 92,160 bytes per position over 40 layers instead of 163,840 in F16. All layers attend over
   all positions, so quantization error is not diluted by a window; the quality checks of
-  `research/measurements/2026-12-22-ministral-kv-int8-plan.md` decide the default. `TONA_MINISTRAL_KV=f16|int8|k8v4` selects the format; `k8v4` keeps K at 8 bit and packs V at 4 bit (71,680 bytes per
-  position, about 103K positions on 16 GB, calculated); 4-bit keys are refused because they lose quality on prose
+  `research/measurements/2026-12-22-ministral-kv-int8-plan.md` decide the default. `TONA_MINISTRAL_KV=f16|int8|k8v4` selects the format; `k8v4` (the default on HIP) keeps K at 8 bit and packs V at 4 bit (71,680 bytes per
+  position, 83,676 instead of 65,081 positions on a 16 GB card, measured); 4-bit keys are refused because they lose quality on prose
   (`research/measurements/2026-12-23-kv4-packed.md`). The format is part of the model fingerprint. HIP, CUDA and Metal read the int8 rows; CUDA and Metal dequantize one layer into F16 tiles for the prefill attention
   (4,096 bytes per position of scratch), HIP stages int8 into the same F16 tiles inside the kernel.
 - **Desktop on the same GPU:** at most 32 KB LDS per block (55 KB hung). `TONA_FREE_CUS` frees compute units: 4 CUs give a

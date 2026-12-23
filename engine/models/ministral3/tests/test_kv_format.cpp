@@ -29,6 +29,15 @@ void test_row_sizes() {
     EXPECT(layer_row_bytes(h, KvFormat::K8V4) == 1792);
 }
 
+// The platform's default: K8V4 on HIP (proven there), int8 on the others until they have their proof
+void test_platform_default() {
+    EXPECT(kv_default(KvPlatform::Hip) == KvFormat::K8V4);
+    EXPECT(kv_default(KvPlatform::Cuda) == KvFormat::Int8);
+    EXPECT(kv_default(KvPlatform::Metal) == KvFormat::Int8);
+    EXPECT(kv_default(KvPlatform::Cpu) == KvFormat::Int8);
+    EXPECT(kv_format_for(real_shape(), KvPlatform::Hip) == KvFormat::K8V4 || tona::env::text("TONA_MINISTRAL_KV"));
+}
+
 void test_head_size_without_groups_keeps_f16() {
     auto h = real_shape();
     h.head_dim = 100;
@@ -63,6 +72,7 @@ void test_fingerprint() {
 
 int main() {
     test_row_sizes();
+    test_platform_default();
     test_head_size_without_groups_keeps_f16();
     test_fingerprint();
     return tona::test::finish("ministral3_kv_format");
