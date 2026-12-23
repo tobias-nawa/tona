@@ -150,6 +150,7 @@ struct IkQuery {
     float4 q;  // this lane's 4 dims
     int64_t last;
     int kvh;
+    float inv_sqrt_hd;  // 1 / sqrt(head_dim), once per query head and not once per key
     const float* bias;  // bias of the distances this block needs (shared memory, indexed by distance), or null
 };
 
@@ -187,12 +188,13 @@ __device__ inline void ik_warp_key(const IkAttnArgs& a, const IkQuery& qy, int64
     }
     float dot = qy.q.x * k01.x + qy.q.y * k01.y + qy.q.z * k23.x + qy.q.w * k23.y;
     for (int o = 16; o > 0; o >>= 1) dot += __shfl_xor_sync(0xffffffffu, dot, o);
-    const float lg =
-        dot * (1.0f / sqrtf((float)a.head_dim)) +
-        ((qy.bias ? (qy.last - pos >= a.extent ? 0.0f : qy.bias[qy.last - pos]) : ik_bias(a, qy.r, qy.last - pos)) -
-         qy.sink);
+    const float lg = dot * qy.inv_sqrt_hd + ((qy.bias ? (qy.last - pos >= a.extent ? 0.0f : qy.bias[qy.last - pos])
+                                                      : ik_bias(a, qy.r, qy.last - pos)) -
+                                             qy.sink);
     const float mn = fmaxf(w.m, lg);
-    const float al = expf(w.m - mn), p = expf(lg - mn);
+    // The running maximum mostly stays: then exp(0) is exactly 1 and the factor needs no exponential. The whole warp
+    // takes the same branch (the logit is the same on every lane after the reduction).
+    const float al = mn == w.m ? 1.0f : expf(w.m - mn), p = expf(lg - mn);
     w.s = w.s * al + p;
     w.o[0] = w.o[0] * al + p * v01.x;
     w.o[1] = w.o[1] * al + p * v01.y;
@@ -260,6 +262,7 @@ static __global__ void k_ik_attn_part(IkAttnArgs a) {
                      *reinterpret_cast<const float4*>(a.q + ((int64_t)t * a.n_head + h) * a.head_dim + lane * 4),
                      last,
                      h / (a.n_head / a.n_head_kv),
+                     1.0f / sqrtf((float)a.head_dim),
                      tabled ? bsm : nullptr};
     IkWarpAcc w;
     ik_warp_keys<Fm>(a, qy, lo + warp, hi, w);
