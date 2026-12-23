@@ -278,7 +278,7 @@ void Backend::unstash(const backend::HostSnap& s) {
     if (!snap_fits(s)) throw std::runtime_error("Inkling backend: incompatible snapshot");
     saved_state_ = s.state;
     fwd_->import_state(saved_state_.data());
-    fwd_->import_kv(s.kv.data(), s.pos);
+    fwd_->import_kv(s.kv_data(), s.pos);
     tokens_ = snap_tokens_ = s.tokens;
     fwd_->set_pos(s.pos);
     has_saved_ = true;
@@ -291,7 +291,7 @@ void Backend::unstash(const backend::HostSnap& s) {
 
 bool Backend::snap_fits(const backend::HostSnap& s) const {
     return s.pos >= 0 && s.pos <= max_ctx_ && s.tokens.size() == (size_t)s.pos &&
-           s.state.size() == fwd_->state_bytes() && s.kv.size() == (size_t)s.pos * kv_row_;
+           s.state.size() == fwd_->state_bytes() && s.kv_size() == (size_t)s.pos * kv_row_;
 }
 
 size_t Backend::state_bytes() const { return fwd_->state_bytes(); }
