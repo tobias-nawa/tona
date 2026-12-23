@@ -158,6 +158,7 @@ struct IkForward::Impl {
     void ring_begin_pass();
     void ring_plan();
     double ring_link_rate();
+    double ring_direct_rate();
     void ring_queue_copy(size_t unit);
     void ring_before_visit(size_t vi);
     void ring_end_pass();

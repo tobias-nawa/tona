@@ -29,6 +29,15 @@ void test_bytes_fall_with_the_parts() {
     EXPECT(ring_bytes(71, 16, 2.28e6) < quarter);
 }
 
+void test_threshold_from_the_rates() {
+    // uniform share: the missing count cancels, tokens = n_expert x direct / (copy x n_used)
+    EXPECT(ring_min_tokens(70, 128, 8, 10e9, 8.4e9) == 20);
+    // the picks of the missing experts are few (share 0.15): reading them directly pays up to more tokens
+    EXPECT(ring_min_tokens(44, 128, 8, 10e9, 8.4e9, 0.15) == 44);
+    EXPECT(ring_min_tokens(44, 128, 8, 3.5e9, 8.4e9, 0.15) == 16);  // a slower direct read: the ring pays sooner
+    EXPECT(ring_min_tokens(0, 128, 8, 10e9, 8.4e9) == 1);
+}
+
 void test_units_and_tables() {
     const std::vector<int> missing(12, 70);
     EXPECT(ring_units(missing, 1) == (size_t)24);
@@ -48,6 +57,7 @@ void test_pass_seconds() {
 int main() {
     test_parts_follow_the_unit_time();
     test_bytes_fall_with_the_parts();
+    test_threshold_from_the_rates();
     test_units_and_tables();
     test_pass_seconds();
     return tona::test::finish("host_ring");

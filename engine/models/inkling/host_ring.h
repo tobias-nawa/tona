@@ -56,6 +56,19 @@ inline size_t ring_units(const std::vector<int>& missing_per_visit, int parts) {
 // One pointer per expert for every part and each of the two slots, in one allocation
 inline double ring_table_bytes(size_t units, int n_expert) { return (double)units * 2.0 * (double)n_expert * 8.0; }
 
+// Tokens of a pass from which the ring pays against reading the missing experts straight from mapped host memory: the
+// ring copies all the missing bytes of a layer once at `copy_rate`; the direct read fetches the experts the pass picks
+// on them, n_used x tokens x host_pick_share picks of one expert's bytes each, at `direct_rate`. Equal at
+//   tokens = missing x direct_rate / (copy_rate x n_used x host_pick_share).
+// `host_pick_share` is the share of the router's picks that land on the missing experts (the router's own count when
+// known, else the uniform share missing / n_expert); `missing` the mean number of missing experts of a layer.
+inline int ring_min_tokens(double missing, int n_expert, int n_used, double direct_rate, double copy_rate,
+                           double host_pick_share = 0.0) {
+    const double share = host_pick_share > 0.0 ? host_pick_share : missing / std::max(1, n_expert);
+    if (missing <= 0.0 || n_used <= 0 || share <= 0.0 || copy_rate <= 0.0 || direct_rate <= 0.0) return 1;
+    return std::max(1, (int)std::ceil(missing * direct_rate / (copy_rate * n_used * share)));
+}
+
 // Seconds the link needs for the missing bytes of one pass
 inline double ring_copy_seconds(double missing_bytes_per_pass, double link_bytes_per_second) {
     return link_bytes_per_second > 0.0 ? missing_bytes_per_pass / link_bytes_per_second : 0.0;
