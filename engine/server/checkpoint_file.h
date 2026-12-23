@@ -13,6 +13,7 @@
 
 #include "core/backend_types.h"
 #include "gguf/hasher.h"
+#include "server/cache/piece_size.h"
 #include "server/cache/prefix_store.h"
 
 namespace tona::server {
@@ -102,6 +103,8 @@ struct KvPieces {
     std::vector<KvPlane> planes;
     KvRows rows;
     size_t piece_bytes = 0;
+    PieceLimits
+        adaptive;  // pause_s > 0: the piece follows the measured rate (cache/piece_size.h), piece_bytes is ignored
 };
 
 // The checkpoint of `head` (everything but head.kv) with its KV read in pieces: the bytes of write_checkpoint, in the

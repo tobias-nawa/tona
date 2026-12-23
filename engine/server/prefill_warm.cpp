@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <format>
 #include <functional>
+#include <limits>
 #include <stdexcept>
 
 #include "base/stall.h"
@@ -24,12 +25,16 @@ double ms_since(std::chrono::steady_clock::time_point t) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
 }
 
-// A piece of the KV rows read from the backend and written at once: an eighth of the RAM above the floor, between
-// 16 MB (below it the per-write cost shows) and 64 MB (measured safe next to a resident model on the 32 GB Mac, #1644)
-size_t piece_bytes_for(double free_bytes) {
-    constexpr double kMin = 16e6, kMax = 64e6;
-    const double room = (free_bytes - backend::transient_floor_gb() * 1e9) / 8;
-    return static_cast<size_t>(std::clamp(room, kMin, kMax));
+// Limits of the pieces of one file. Pause: one token interval of a decode pass at this depth (what a parallel stream
+// can wait without a visible stutter; the cost model is measured, or the backend's prior before that). Smallest piece:
+// one row of every plane. Largest: the free RAM above the transient floor that the head leaves.
+PieceLimits piece_limits(const backend::Backend& be, double free, double head, double pause_s) {
+    PieceLimits l;
+    l.pause_s = std::max(pause_s, std::numeric_limits<double>::min());  // 0 would mean fixed pieces
+    for (const size_t w : be.stash_plane_bytes()) l.min_bytes += w;
+    const double room = free - backend::transient_floor_gb() * 1e9 - head;
+    l.max_bytes = static_cast<size_t>(std::max(room, static_cast<double>(l.min_bytes)));
+    return l;
 }
 
 bool reads_in_pieces(const backend::Backend& be) { return be.stash_in_pieces() && !be.stash_plane_bytes().empty(); }
@@ -57,13 +62,13 @@ struct PiecesJob {
     uint64_t fingerprint;
     const std::vector<backend::ImageTag>& images;
     const std::vector<float>& logits;
-    size_t piece_bytes;
+    PieceLimits limits;
     std::function<bool()> cancel;
 };
 
 // The restore point to the SSD through one small buffer: the recurrent part and the head in RAM, the KV rows read plane
-// by plane, `piece_bytes` at a time, so the size of the conversation does not matter. On this thread, before the slot
-// takes its next pass (the restore point must not change while it is read).
+// by plane, a piece at a time (cache/piece_size.h), so the size of the conversation does not matter. On this thread,
+// before the slot takes its next pass (the restore point must not change while it is read).
 bool write_in_pieces(const PiecesJob& j) {
     backend::HostSnap head;
     try {
@@ -73,7 +78,7 @@ bool write_in_pieces(const PiecesJob& j) {
     }
     head.image_tags = j.images;
     KvPieces kv;
-    kv.piece_bytes = j.piece_bytes;
+    kv.adaptive = j.limits;
     for (const size_t w : j.be.stash_plane_bytes()) kv.planes.push_back({w, static_cast<size_t>(head.pos)});
     kv.rows = [&](size_t plane, size_t row0, size_t rows, uint8_t* scratch) {
         return j.be.stash_kv_rows(plane, row0, rows, scratch);
@@ -84,8 +89,8 @@ bool write_in_pieces(const PiecesJob& j) {
     // The first one only: a long session writes many, and the line tells a test which path produced the file
     static std::atomic_flag logged;
     if (ok && !logged.test_and_set())
-        fprintf(stderr, "Checkpoint of %zu tokens written to the SSD in pieces of %.0f MB\n", head.tokens.size(),
-                static_cast<double>(j.piece_bytes) / 1e6);
+        fprintf(stderr, "Checkpoint of %zu tokens written to the SSD in pieces (pause %.1f ms per piece)\n",
+                head.tokens.size(), j.limits.pause_s * 1e3);
     return ok;
 }
 
@@ -111,14 +116,17 @@ bool Generator::disk_only_write() {
     const bool whole = backend::stash_fits(bytes, ram_gb_, free, 0);
     // A backend that reads its restore point in pieces needs the head and one piece, not the conversation
     const bool pieces = !whole && reads_in_pieces(backend_);
-    const size_t piece = piece_bytes_for(free);
-    const double need = pieces ? head_bytes(backend_) + static_cast<double>(piece) : bytes;
+    const PieceLimits limits = pieces
+                                   ? piece_limits(backend_, free, head_bytes(backend_),
+                                                  pass_cost_.predict(1, 1, static_cast<int64_t>(tokens.size())) / 1e3)
+                                   : PieceLimits{};
+    const double need = pieces ? head_bytes(backend_) + static_cast<double>(limits.min_bytes) : bytes;
     if (!whole && !backend::transient_fits(need, free)) {
         log_skip_once(transient_skip_logged_, tokens.size(), need, free);
         return false;
     }
     if (pieces)
-        return write_in_pieces({backend_, disk_writer_, fingerprint_, images, snap_logits(), piece,
+        return write_in_pieces({backend_, disk_writer_, fingerprint_, images, snap_logits(), limits,
                                 [this] { return abort_ && abort_(); }});
     if (!whole && !disk_writer_.transient_free()) return false;  // another copy is being written: not a RAM reason
     backend::HostSnap snap;

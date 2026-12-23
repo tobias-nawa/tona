@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -83,6 +84,34 @@ void test_same_bytes_for_every_piece_size(const fs::path& base) {
         EXPECT(write_checkpoint_pieces(p.string(), 7, logits, h, pieces_of(h, piece, &reads)));
         EXPECT(slurp(p) == want);
         EXPECT(piece >= kPlaneRow * kPos || reads > 2);
+    }
+}
+
+// The adaptive size: pause x rate between one row of every plane and the room, whatever disk. 12.5 ms is one token of a
+// model that decodes 80 tokens per second.
+void test_piece_size_formula() {
+    const tona::server::PieceLimits l{0.0125, 2 * kPlaneRow, size_t{1} << 28};
+    EXPECT(tona::server::next_piece_bytes(100e6, l) == static_cast<size_t>(100e6 * 0.0125));  // slow disk: 1.25 MB
+    EXPECT(tona::server::next_piece_bytes(5e9, l) == static_cast<size_t>(5e9 * 0.0125));      // fast disk: 62.5 MB
+    EXPECT(tona::server::next_piece_bytes(1e15, l) == l.max_bytes);                           // room is the ceiling
+    EXPECT(tona::server::next_piece_bytes(1.0, l) == l.min_bytes);                            // never below one row
+    EXPECT(tona::server::next_piece_bytes(0.0, l) == l.min_bytes);                            // not measured yet
+}
+
+// The file is the same for every pause: the piece sizes only change how it is read
+void test_adaptive_pieces_same_bytes(const fs::path& base) {
+    const auto h = make_snap();
+    const std::vector<float> logits{1.5f, -2.0f, 3.0f};
+    const fs::path whole = base / "whole-a.bin";
+    EXPECT(write_checkpoint(whole.string(), 7, logits, h));
+    const std::string want = slurp(whole);
+    for (const double pause : {std::numeric_limits<double>::min(), 1e-4, 1.0}) {
+        int reads = 0;
+        KvPieces kv = pieces_of(h, 0, &reads);
+        kv.adaptive = {pause, 2 * kPlaneRow, kPlaneRow * kPos};
+        const fs::path p = base / ("adaptive-" + std::to_string(pause) + ".bin");
+        EXPECT(write_checkpoint_pieces(p.string(), 7, logits, h, kv));
+        EXPECT(slurp(p) == want);
     }
 }
 
@@ -267,6 +296,8 @@ int main() {
         const tona::Tokenizer tok(model->gguf());
         const Env env{*model, tok, tona::server::chat_format(model->chat_family())};
         test_same_bytes_for_every_piece_size(tmp.path());
+        test_piece_size_formula();
+        test_adaptive_pieces_same_bytes(tmp.path());
         test_failed_write_leaves_no_file(tmp.path());
         test_queued_and_direct_writes_do_not_race(tmp.path());
         test_generator_writes_in_pieces(tmp.path(), env);

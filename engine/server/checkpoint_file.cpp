@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -262,10 +263,33 @@ std::string segment_path(const std::string& dir, uint64_t fingerprint, const Seg
     return (std::filesystem::path(dir) / segment_filename(fingerprint, id)).string();
 }
 
+// The KV planes in file order, piece by piece. With adaptive limits the next piece is what the rate of the last one
+// allows within the pause (cache/piece_size.h). false: cancelled between two pieces; a failed read throws.
+static bool put_planes(NewFile& out, const KvPieces& kv, const std::function<bool()>& cancel) {
+    std::vector<uint8_t> scratch;
+    const bool adaptive = kv.adaptive.pause_s > 0;
+    size_t piece = adaptive ? kv.adaptive.min_bytes : kv.piece_bytes;
+    for (size_t p = 0; p < kv.planes.size(); ++p) {
+        const KvPlane& pl = kv.planes[p];
+        for (size_t row = 0; row < pl.rows && out.ok();) {
+            if (cancel && cancel()) return false;
+            const size_t per = piece ? std::max<size_t>(1, piece / pl.row_bytes) : pl.rows;
+            const size_t n = std::min(per, pl.rows - row), bytes = n * pl.row_bytes;
+            if (piece && scratch.size() < bytes) scratch.resize(bytes);
+            const auto t0 = std::chrono::steady_clock::now();
+            out.put(kv.rows(p, row, n, scratch.data()), bytes);
+            const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            if (adaptive) piece = next_piece_bytes(static_cast<double>(bytes) / std::max(s, 1e-9), kv.adaptive);
+            row += n;
+        }
+    }
+    return true;
+}
+
 bool write_checkpoint_pieces(const std::string& path, uint64_t fingerprint, const std::vector<float>& logits,
                              const backend::HostSnap& h, const KvPieces& kv, const std::function<bool()>& cancel) {
-    size_t n_kv = 0, row_max = 0;
-    for (const KvPlane& p : kv.planes) n_kv += p.row_bytes * p.rows, row_max = std::max(row_max, p.row_bytes);
+    size_t n_kv = 0;
+    for (const KvPlane& p : kv.planes) n_kv += p.row_bytes * p.rows;
     const DiskHead hd{DISK_MAGIC, DISK_VERSION,  fingerprint,    h.tokens.size(),    h.pos,
                       h.commit,   h.parity,      h.rope_delta,   logits.size(),      h.state.size(),
                       n_kv,       h.pool.size(), h.dring.size(), h.image_tags.size()};
@@ -275,17 +299,8 @@ bool write_checkpoint_pieces(const std::string& path, uint64_t fingerprint, cons
     out.put(h.tokens.data(), h.tokens.size() * sizeof(int32_t));
     out.put(logits.data(), logits.size() * sizeof(float));
     out.put(h.state.data(), h.state.size());
-    std::vector<uint8_t> scratch(kv.piece_bytes ? std::max(kv.piece_bytes, row_max) : 0);
     try {
-        for (size_t p = 0; p < kv.planes.size(); ++p) {
-            const KvPlane& pl = kv.planes[p];
-            const size_t per = kv.piece_bytes ? std::max<size_t>(1, kv.piece_bytes / pl.row_bytes) : pl.rows;
-            for (size_t row = 0; row < pl.rows && out.ok(); row += per) {
-                if (cancel && cancel()) return false;
-                const size_t n = std::min(per, pl.rows - row);
-                out.put(kv.rows(p, row, n, scratch.data()), n * pl.row_bytes);
-            }
-        }
+        if (!put_planes(out, kv, cancel)) return false;
     } catch (const std::exception&) {
         return false;  // a failed read: the caller removes the half file
     }
