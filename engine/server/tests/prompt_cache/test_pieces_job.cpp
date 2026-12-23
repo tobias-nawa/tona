@@ -106,9 +106,9 @@ void test_warmup_abort_keeps_the_restore_point_inside_pos(const fs::path& base, 
     o.gen->set_others_wait([] { return true; });  // a stream decodes: no new piece until the pump below
     const PrefillInfo info = o.gen->prefill_warm(longer, [&] { return ++asked >= 3; });
     EXPECT(info.aborted);
+    const auto head = prompt_of(3000);
     if (o.gen->pieces_open())
-        EXPECT(o.be.tokens().size() >= 3000 &&
-               std::equal(prompt_of(3000).begin(), prompt_of(3000).end(), o.be.tokens().begin()));
+        EXPECT(o.be.tokens().size() >= head.size() && std::equal(head.begin(), head.end(), o.be.tokens().begin()));
     o.gen->set_others_wait(nullptr);
     for (int i = 0; i < 100000 && o.gen->pieces_open(); ++i) o.gen->pieces_pump(false);
     o.gen->flush_disk();
