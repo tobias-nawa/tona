@@ -53,14 +53,17 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   the browser when the engine cannot.
 - The model status tells missing, unproven and unknown points apart, per platform.
 - Inkling 2 Mini keeps its cache in 4 bit on AMD cards and on Macs; NVIDIA cards stay at 8 bit (DECIDE AT THE FREEZE: open
-  again, the NVIDIA runs had no drafter). On a 16 GB AMD card the setup now asks for about 224,000 tokens by itself
-  (the card can hold 262,144 when asked, 165,000 with 8 bit); it takes the largest context whose decode costs at most
-  2.9% more time per pass than the context at which every expert fits (measured at 262,144: 8.0% fewer tok/s than at
-  180,000; `research/measurements/2026-12-23-hip-vram-accounting.md`, calculated value for the planner). The loss of the
+  again, the NVIDIA runs had no drafter). The loss of the
   4 bit cache stays inside 0.01 of the 8 bit one (`research/measurements/2026-12-23-kv4-packed.md`,
   `research/measurements/2026-12-23-mac-inkling-kv-int4.md`). DECIDE AT THE FREEZE (repeat with the drafter): On the Mac, decode at 4K and 16K is within 1.4% of 8 bit;
   longer prompts are not measured with 4 bit there. `TONA_INKLING_KV=int8` brings the 8 bit cache back; a chat stored in
   the other format is computed again.
+- On AMD cards the experts that the router picks most often stay in graphics memory when a card cannot hold all of
+  them; before, the first ones by index stayed. On an RX 9060 XT (other programs held 1.66 GiB) the automatic context
+  grows from 158,988 to 230,210 positions at the same speed within 2% (ms per pass 0.4% lower, decode 2.0% lower in
+  tok/s). At a requested 262,144 positions decode is 6.6% faster (`research/measurements/2026-12-23-expert-order.md`).
+  The card can hold 262,144 positions when asked, and 165,000 with an 8 bit cache
+  (`research/measurements/2026-12-23-hip-vram-accounting.md`).
 - Lookback notes: a later question gets the ledger items that fit it as a note before its message, and the note keeps
   its bytes until the next batch, so the prefix cache keeps hitting. The ledger shares one budget between the head, the
   guard block and the notes. In a card test with 200 synthetic decisions (Inkling 2 Mini, 8K window, without recall),
@@ -88,7 +91,11 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 - DECIDE AT THE FREEZE (repeat with the drafter): Long chats decode faster on NVIDIA cards: Inkling 2 Mini at 80K context goes from 42.0 to 45.1 tok/s (7%), equal at
   16K (`research/measurements/2026-12-23-cuda-kv-template-int8-int4.md`).
 - The setup on Windows counts the graphics memory that other programs use (all processes), so it plans the context from
-  what is really free.
+  what is really free. On a Radeon PRO V710 with another program holding 4 GiB, a new process still sees 12.51 GiB free,
+  while the Windows counter shows 4.23 GiB used; the engine plans from the counter: Inkling 2 Mini with its drafter gets
+  115,500 positions instead of 224,703 and ends the load with 0.98 GiB free against the 1 GiB reserve
+  (`research/measurements/2026-12-23-windows-hip-v710.md`). After a client leaves in the middle of a 30K prompt, the next
+  request is answered 1.9 to 2.1 s later (0.8 s on an idle server).
 - `tona status` and the launcher show a busy server on a Mac as running; before they said "not running" and the
   launcher could start a second server.
 - Macs keep the K and V cache in FP16 by default; chats stored by older versions are computed again.
