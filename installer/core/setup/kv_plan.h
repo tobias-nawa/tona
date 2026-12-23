@@ -31,9 +31,10 @@ int plan_kv_context(const std::string& backend, const Settings& s);
 // does not start). Inkling: the shared planners of the engine with the card's numbers; Ministral: what the weights
 // leave.
 //
-// `row_bytes` replaces the cache row of the table when it is not 0 (a format that the engine does not ship yet)
+// `row_bytes` replaces the cache row of the table when it is not 0 (a format that the engine does not ship yet).
+// `cuda_pass` 0: the pass the engine chooses (1,024 when the card keeps every expert at it, else 512)
 int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes = 0,
-                      int cuda_pass = inkling::kCudaDefaultPass);
+                      int cuda_pass = 0);
 
 // The context per agent the engine will give for s.ctx on the card (what the setup shows as "about 93K"); s.ctx where
 // the card does not limit it

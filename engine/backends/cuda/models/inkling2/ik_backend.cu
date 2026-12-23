@@ -100,30 +100,20 @@ bool ik_enable_drafter(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_
     }
 }
 
-// The prefill chunk (the widest pass). Measured on a 4,096-token prompt (research/measurements/
-// 2026-11-30-inkling-cuda-forward.md, run 4): 512 tokens 1,185 tok/s, 1,024 1,286, 2,048 1,311 (the experts' weights
-// are decoded once per chunk; 4,096 gains 0.4 % more). Each doubling holds a longer ring in every local layer, twice
-// (live and saved state), which costs context. When offloading experts to host RAM, stay at kIkMaxPass (512) so local
-// rings do not displace VRAM expert slots.
+// The prefill chunk (the widest pass). 1,024 is the default: with the drafter on the 16 GB card, ABBA starts at 17,000
+// and 57,660 tokens (2026-12-23, context 61,440, int8 cache) gave 1,889 and 1,954 tok/s at 1,024 against
+// 1,717 at 2,048 (12 % more), and 1,769 and 1,758 against 1,791 and 1,808 at 58K (2 % less), and 1,024 leaves 816 MiB
+// more for the cache. 512 only when experts would otherwise leave the card (the rings of the local layers, twice,
+// would displace VRAM expert slots); a pass above 1,024 only with a measured gain.
 int ik_choose_pass(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, bool has_drafter = false) {
     const int forced = (int)env::integer("TONA_IK_PREFILL_CHUNK", 0);
     if (forced) return std::clamp(forced, 128, kIkWidestPass);
-    const int n_expert = (int)m.hp().n_expert;
-    auto fits_full = [&](int pass, int64_t want) {
-        try {
-            const IkVramPlan p = ik_make_plan(m, dev, want, pass, has_drafter);
-            return p.vram_experts_per_layer == n_expert ? p.max_ctx : (int64_t)0;
-        } catch (const std::runtime_error&) {
-            return (int64_t)0;
-        }
-    };
-    const int64_t base = fits_full(kIkMaxPass, wanted);
-    if (base == 0) return kIkMaxPass;
     if (dev.has_watchdog && dev.total_vram <= (9ULL << 30)) return kIkMaxPass;
-    for (const int pass : {2048, 1024}) {
-        if (dev.has_watchdog && pass > 1024) continue;
-        const int64_t ctx = fits_full(pass, wanted);
-        if (wanted > 0 ? ctx >= wanted : (double)ctx >= 0.95 * (double)base) return pass;
+    const int n_expert = (int)m.hp().n_expert;
+    try {
+        const IkVramPlan p = ik_make_plan(m, dev, wanted, kIkDefaultPass, has_drafter);
+        if (p.vram_experts_per_layer == n_expert) return kIkDefaultPass;
+    } catch (const std::runtime_error&) {
     }
     return kIkMaxPass;
 }

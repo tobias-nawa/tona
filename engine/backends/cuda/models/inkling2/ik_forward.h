@@ -15,6 +15,7 @@
 
 namespace tona::cuda {
 
+constexpr int kIkDefaultPass = tona::inkling::kCudaFullCardPass;  // the pass of a card that keeps every expert
 constexpr int kIkMaxPass = tona::inkling::kCudaDefaultPass;  // tokens of one forward pass (the prefill chunk), default
 constexpr int kIkWidestPass = 4096;                          // upper bound of the widest pass (TONA_IK_MAX_PASS)
 

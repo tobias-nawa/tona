@@ -139,6 +139,23 @@ static void hip_engine_terms(const Settings& s, tona::inkling::VramBudget& b) {
     b.cold_share = backend::default_pick_order(shipped.key, shipped, [](const std::string&) {}).cold_share;
 }
 
+// The CUDA engine's context: with `cuda_pass` 0 the pass it chooses (ik_choose_pass): the wide one while every expert
+// stays on the card, else the narrow one
+static int64_t cuda_engine_ctx(const Settings& s, int64_t card, int64_t reserve, int64_t wanted, int64_t kv_row,
+                               int cuda_pass) {
+    int pass = cuda_pass;
+    if (pass == 0) {
+        pass = inkling::kCudaDefaultPass;
+        try {
+            const auto wide =
+                tona::cuda::plan_ik_vram(cuda_budget(s, card, reserve, wanted, kv_row, inkling::kCudaFullCardPass));
+            if (wide.vram_experts_per_layer == kInklingFiles.n_expert) pass = inkling::kCudaFullCardPass;
+        } catch (const std::runtime_error&) {
+        }
+    }
+    return tona::cuda::plan_ik_vram(cuda_budget(s, card, reserve, wanted, kv_row, pass)).max_ctx;
+}
+
 // The context the engine's own planner gives for a request of `wanted` positions; 0 where the engine does not start.
 // Inkling: models/inkling/vram_plan.h on HIP and backends/cuda/models/inkling2/ik_vram_plan.h on CUDA, fed as the
 // backends feed them: the card as the cap, the engine's reserve floor, dense and expert bytes of the file, the buffers
@@ -165,9 +182,7 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
     const std::vector<int64_t> per_layer(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
     try {
         if (backend == "cuda")
-            return tona::cuda::plan_ik_vram(
-                       cuda_budget(s, card, reserve, wanted, row_bytes > 0 ? row_bytes : row.pos_bytes, cuda_pass))
-                .max_ctx;
+            return cuda_engine_ctx(s, card, reserve, wanted, row_bytes > 0 ? row_bytes : row.pos_bytes, cuda_pass);
         tona::inkling::VramBudget b;
         if (backend == "hip") hip_engine_terms(s, b);
         b.free_vram = card, b.reserve = reserve, b.non_expert_weights = f.dense_bytes, b.expert_weights = experts;

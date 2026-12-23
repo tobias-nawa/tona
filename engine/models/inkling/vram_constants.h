@@ -13,6 +13,9 @@ inline constexpr int kHipPromptChunk = 1024;
 // CUDA: default tokens of one forward pass, the pass the plan starts from (ik_forward.h kIkMaxPass). The engine takes
 // 1024 or 2048 where the context it wants still fits (ik_choose_pass); the setup plans the default.
 inline constexpr int kCudaDefaultPass = 512;
+// CUDA: the pass of a card that keeps every expert (ik_choose_pass: 12 % faster prefill at 17K than 2,048, 2 % slower
+// at 58K)
+inline constexpr int kCudaFullCardPass = 1024;
 // Target layers whose features the DSpark drafter reads (the taps of IkDrafter::target_layers)
 inline constexpr int kDsparkTargets = 4;
 // CUDA: DSpark Q8_0 weights (about 504 MiB) plus scratch, without the draft KV
