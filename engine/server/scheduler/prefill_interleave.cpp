@@ -342,7 +342,7 @@ void Engine::admit_interleaved_prefills() {
         }
         const std::vector<int> busy = busy_slots();
         try {
-            gen_.chat.next = jp->mark, gen_.chat.next_warm = jp->warm;
+            gen_.chat.next = jp->mark;
             PrefillSession sess = gen_.begin_prefill(jp->prompt, busy, jp->ckpt_at);
             jp->live_t0 = tona::progress::now();
             tona::progress::prefill(0, 0);

@@ -15,31 +15,28 @@ struct ForgetCounts {
 
 struct ChatSlot {
     ChatMark mark;
-    bool warm = false;  // the request was a warm-up: what it writes holds no chat text
 };
 
 struct ChatSlots {
     ChatSlot slot[backend::SMAX];
     ChatMark incoming[backend::SMAX];
-    bool incoming_warm[backend::SMAX] = {};
     const ChatMark* writing_for = nullptr;  // the stash entry that is being written to the SSD
     ChatMark next;                          // the request that takes a slot next (set before Generator::select_slot)
-    bool next_warm = false;
 
     // A request takes slot s: it is held until the old content is gone (stashed or replaced), see commit
-    void adopt(int s) { incoming[s] = next, incoming_warm[s] = next_warm; }
+    void adopt(int s) { incoming[s] = next; }
     // The old content of slot s is stashed or kept: content that goes on keeps its chats, new content has only the
     // chats of the request. What is written before this call (the stash of the old conversation) carries the old chats.
     void commit(int s, bool goes_on) {
         ChatSlot& c = slot[s];
         if (!goes_on) c.mark.tags.clear();
         merge_tags(c.mark.tags, incoming[s].tags);
-        c.mark.nostore = incoming[s].nostore, c.warm = incoming_warm[s];
+        c.mark.nostore = incoming[s].nostore;
     }
     // The mark of what is written for slot s now
     ChatMark write_mark(int s) const {
         if (writing_for) return *writing_for;
-        return {slot[s].warm ? Tags{} : slot[s].mark.tags, slot[s].mark.nostore};
+        return {slot[s].mark.tags, slot[s].mark.nostore};
     }
     // `tag` (or every chat) leaves `tags`; true if that left a marked set empty, so the thing holds no chat any more
     static bool release(Tags& tags, uint64_t tag, bool all) {

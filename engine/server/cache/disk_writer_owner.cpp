@@ -25,6 +25,10 @@ void DiskCacheWriter::note_owner(const std::string& path, const Tags& tags, cons
     for (const auto& seg : snap->segments) index_->add(base_name(segment_path(dir_, fingerprint_, seg->id)), tags);
 }
 
+// The index added the file before it was written; an entry that is gone means forget() ran since (with file_mu_ held,
+// as forget() takes it, the answer cannot change until the caller is done)
+bool DiskCacheWriter::forgotten(const std::string& path) const { return index_ && !index_->knows(base_name(path)); }
+
 ForgetStats DiskCacheWriter::forget(uint64_t tag, bool all) {
     std::lock_guard<std::mutex> files(file_mu_);
     std::shared_ptr<TagIndex> index;

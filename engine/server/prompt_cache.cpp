@@ -12,6 +12,7 @@
 #include "base/stall.h"
 #include "core/memory/budget.h"
 #include "core/memory/priority.h"
+#include "server/cache/forget_files.h"
 #include "server/cache/image_tags.h"
 #include "server/checkpoint_file.h"
 #include "server/generator.h"
@@ -82,6 +83,9 @@ void Generator::disk_scan() {
         disk_dir_.clear();
         return;
     }
+    if (const ForgetStats gone = sweep_unknown(*tag_index(disk_dir_), disk_dir_, DISK_MAGIC, SEG_MAGIC); gone.files > 0)
+        fprintf(stderr, "SSD cache: %zu files (%.1f MB) were not in the chat index and are deleted\n", gone.files,
+                static_cast<double>(gone.bytes) / 1e6);
     std::vector<OnDisk> initial;
     std::unordered_set<std::string> live_segs;
     // Another model may share this folder: its in-flight writes (<fp>-*.tmp) and parked streams (park-<fp>-*.park)

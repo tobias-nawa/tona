@@ -361,6 +361,7 @@ void DiskCacheWriter::note_write_rate(const std::string& tmp, double secs) {
 
 void DiskCacheWriter::process_job(Job& job) {
     const std::lock_guard<std::mutex> files(file_mu_);
+    if (forgotten(job.path)) return;  // its chat was deleted while the job waited
     const std::string tmp = job.path + ".tmp";
     // Segment files are named by the token ids alone, so a prefix with images would be shared by images that only
     // agree on the 30-bit ids; such checkpoints are written whole
@@ -415,6 +416,7 @@ bool DiskCacheWriter::seal(const std::string& path, bool ok, const std::vector<i
                            const std::vector<backend::ImageTag>& images) {
     const std::string tmp = path + ".tmp";
     std::error_code ec;
+    if (ok && forgotten(path)) ok = false;  // its chat was deleted while the file was written
     if (ok) {
         std::filesystem::rename(tmp, path, ec);
         ok = !ec;

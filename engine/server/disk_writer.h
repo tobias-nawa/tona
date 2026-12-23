@@ -114,6 +114,7 @@ private:
     bool seal(const std::string& path, bool ok, const std::vector<int32_t>& tokens, bool logits,
               const std::vector<backend::ImageTag>& images);
     void note_owner(const std::string& path, const Tags& tags, const SharedSnap* snap) const;
+    bool forgotten(const std::string& path) const;
     bool has_locked(const std::string& path, const std::vector<int32_t>& tokens,
                     const std::vector<backend::ImageTag>& images) const;
     void worker_loop();

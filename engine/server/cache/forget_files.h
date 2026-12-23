@@ -50,6 +50,22 @@ inline ForgetStats forget_tag_files(TagIndex& index, const std::string& dir, uin
     return st;
 }
 
+// At the start of the cache: the .bin and .seg files of ours that the index has no entry for. They may hold whole
+// conversations that no chat could be deleted from (files from before the index, an index that was lost or cut), and a
+// cache costs one prefill at most. The index learns a file before the file is written, so a running writer's files are
+// known.
+inline ForgetStats sweep_unknown(TagIndex& index, const std::string& dir, uint32_t bin_magic, uint32_t seg_magic) {
+    ForgetStats st;
+    std::error_code ec;
+    for (const auto& f : std::filesystem::directory_iterator(dir, ec)) {
+        const std::string ext = f.path().extension().string();
+        if ((ext == ".bin" || ext == ".seg") && !index.knows(f.path().filename().string()) &&
+            is_cache_file(f.path(), bin_magic, seg_magic))
+            remove_one(f.path(), st);
+    }
+    return st;
+}
+
 // Every cache file of ours in the folder, whatever model wrote it, with leftovers of writes and the index
 inline ForgetStats forget_all_files(TagIndex& index, const std::string& dir, uint32_t bin_magic, uint32_t seg_magic) {
     ForgetStats st;
