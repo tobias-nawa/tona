@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 // The expert tensors of the Inkling GGUF files (gate/up: IQ2_XXS, IQ2_XS, IQ3_XXS, IQ1_S, IQ3_S, IQ2_S; down: IQ4_NL,
 // Q2_0) all take the grouped GEMM in a wide pass, so the host-expert ring covers every one of them.
+#include <cstdint>
 #include <cstdio>
+#include <initializer_list>
 
 #include "backends/cuda/kernels/ik_gemm_check.h"
 
