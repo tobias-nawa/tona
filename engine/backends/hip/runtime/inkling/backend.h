@@ -21,7 +21,9 @@ public:
 
     backend::Info info() const override;
     bool needs_warm_up() const override { return true; }
-    const backend::Stats& stats() const override { return stats_; }
+    // expert_hits: picks of experts in VRAM; gpu_direct: picks of experts the card reads from host RAM; upload_bytes:
+    // the bytes of those reads (read_counts.h). Reads the device counters, so call it between passes.
+    const backend::Stats& stats() const override;
     const float* forward(const int32_t* tokens, int nb) override;
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override;
     void commit(int m) override;
@@ -60,7 +62,7 @@ private:
     const Inkling2LoopModel& m_;
     int64_t max_ctx_;
     std::unique_ptr<Forward> fwd_;
-    backend::Stats stats_;
+    mutable backend::Stats stats_;
     std::vector<int32_t> tokens_, snap_tokens_, last_tokens_;
     backend::Bytes saved_state_;
     std::vector<float> logits_;  // [BMAX][vocab_real]
