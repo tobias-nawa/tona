@@ -12,6 +12,7 @@
 #include "backends/hip/platform/hip_device.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "core/memory/memory_refusal.h"
 #include "core/memory/priority.h"
 #include "core/memory/vram_reserve.h"
 
@@ -31,7 +32,16 @@ int64_t fit_context(const GraniteDoclingModel& m, int64_t wanted) {
     const size_t vision_extra =
         m.has_vision_weights() ? gd_vision_weight_bytes(m) + gd_vision_scratch_bytes(m.hp().vision) : 0;
     const int64_t ctx = gd_fit_context(m.hp(), free_vram, reserve, weight_b, wanted, vision_extra);
-    if (ctx < kMinContext) throw std::runtime_error("HIP granite_docling: insufficient VRAM for weights and context");
+    if (ctx < kMinContext) {
+        backend::MemoryRefusal r;
+        r.model = "Granite Docling";
+        r.needed_bytes = (int64_t)(weight_b + vision_extra + gd_scratch_bytes(m.hp(), 512, true)) +
+                         kMinContext * (int64_t)gd_kv_row_bytes(m.hp());
+        r.reserve_bytes = reserve;
+        r.free_bytes = free_vram;
+        r.total_bytes = (int64_t)total;
+        throw std::runtime_error(backend::memory_refusal_text(r));
+    }
     return ctx;
 }
 

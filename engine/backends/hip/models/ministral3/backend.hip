@@ -12,6 +12,7 @@
 #include "backends/hip/platform/hip_device.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "core/memory/memory_refusal.h"
 #include "core/memory/priority.h"
 #include "core/memory/vram_reserve.h"
 
@@ -32,7 +33,15 @@ int64_t fit_context(const Mistral3Model& m, int64_t wanted) {
     const int64_t avail = free_vram - fixed;
     const int64_t row = (int64_t)Forward::kv_row_bytes(m.hp());
     const int64_t fit = avail > 0 ? avail / row : 0;
-    if (fit < 256) throw std::runtime_error("HIP mistral3: insufficient VRAM for weights and minimum context");
+    if (fit < 256) {
+        backend::MemoryRefusal r;
+        r.model = "Ministral 3";
+        r.needed_bytes = fixed - reserve + 256 * row;
+        r.reserve_bytes = reserve;
+        r.free_bytes = free_vram;
+        r.total_bytes = (int64_t)total;
+        throw std::runtime_error(backend::memory_refusal_text(r));
+    }
     const int64_t cap = std::min<int64_t>(fit, (int64_t)m.hp().native_context);
     return wanted > 0 ? std::min(wanted, cap) : cap;
 }

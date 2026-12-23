@@ -44,6 +44,8 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
     IkVramBudget b{};
     b.free_vram = (int64_t)usable;
     b.reserve = (int64_t)reserve;
+    b.total_vram = (int64_t)dev.total_vram;
+    b.held_by_others = dev.integrated ? -1 : b.total_vram - (int64_t)dev.free_vram;
     b.dense_weights = (int64_t)(total_w - exp_w);
     b.expert_weights = (int64_t)exp_w;
     b.state_and_work = (int64_t)(2 * ik_state_bytes(h, pass) + ik_work_bytes(h, pass, has_drafter));

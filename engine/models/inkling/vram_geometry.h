@@ -115,14 +115,9 @@ inline int64_t unified_pool_bytes(int64_t working_set, int64_t ram_total, int64_
     return std::max<int64_t>(0, std::min(working_set, ram_total - ram_reserve));
 }
 
-// The sentence the Metal backend throws when the load holds more than the pool; empty when it fits
-inline std::string unified_pool_refusal(int64_t needed, int64_t pool) {
-    if (needed <= pool) return "";
-    return std::format(
-        "Metal backend (inkling2_loop): this model needs {:.1f} GB of memory to start (weights, buffers and the first "
-        "part of the context), and this Mac can give it {:.1f} GB; use a smaller model or a Mac with more memory",
-        static_cast<double>(needed) / 1e9, static_cast<double>(pool) / 1e9);
-}
+// True when the load (weights, buffers and the first part of the context) holds more than the pool; the backend then
+// refuses with core/memory/memory_refusal.h
+inline bool unified_pool_short(int64_t needed, int64_t pool) { return needed > pool; }
 
 // DSpark drafter on the device: weights, its caches for `max_ctx` positions and the sliding window, and scratch
 // (backends/hip/runtime/inkling/dspark.hip DSpark::estimate_bytes)

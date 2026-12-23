@@ -18,6 +18,7 @@
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "core/memory/memory_refusal.h"
 #include "core/memory/priority.h"
 
 namespace tona::cuda {
@@ -26,7 +27,13 @@ namespace {
 
 constexpr int64_t kScratchBytes = 512LL << 20;  // prefill activation buffers (chunk = 1024)
 
-size_t m3_usable_vram(const DeviceInfo& dev) {
+struct M3Vram {
+    size_t free_bytes = 0;
+    size_t reserve = 0;
+    size_t usable() const { return free_bytes > reserve ? free_bytes - reserve : 0; }
+};
+
+M3Vram m3_vram(const DeviceInfo& dev) {
     const size_t free_ram = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
     size_t free_v = effective_free_vram(dev.free_vram, dev.total_vram, free_ram, dev.integrated);
     const auto rcfg =
@@ -35,8 +42,10 @@ size_t m3_usable_vram(const DeviceInfo& dev) {
         static_cast<size_t>(backend::startup_vram_reserve_bytes(rcfg, static_cast<int64_t>(free_v), 0));
     const double cap_gb = backend::vram_limit_gb();
     if (cap_gb > 0.0) free_v = std::min(free_v, static_cast<size_t>(cap_gb * 1e9));
-    return (free_v > reserve) ? (free_v - reserve) : 0;
+    return {free_v, reserve};
 }
+
+size_t m3_usable_vram(const DeviceInfo& dev) { return m3_vram(dev).usable(); }
 
 int choose_m3_chunk(size_t usable_vram, bool has_watchdog) {
     const int64_t ov = env::integer("TONA_CUDA_PREFILL_CHUNK", 0);
@@ -60,13 +69,23 @@ bool choose_m3_fp8(const DeviceInfo& dev, const Mistral3Hparams& h) {
            (env::integer("TONA_CUDA_FP8", 1) != 0);
 }
 
-int64_t fit_context(size_t usable_vram, const Mistral3Model& m, int64_t wanted, int chunk) {
+int64_t fit_context(const DeviceInfo& dev, size_t usable_vram, const Mistral3Model& m, int64_t wanted, int chunk) {
     const int64_t scratch = kScratchBytes * (chunk > ministral3::kM3PrefillChunk ? 2 : 1) + (160LL << 20);
     const int64_t fixed = static_cast<int64_t>(ministral3::Forward::weight_bytes(m)) + scratch;
     const int64_t avail = static_cast<int64_t>(usable_vram) - fixed;
     const int64_t row = static_cast<int64_t>(ministral3::Forward::plan_row_bytes(m.hp()));
     const int64_t fit = avail > 0 ? avail / row : 0;
-    if (fit < 256) throw std::runtime_error("CUDA mistral3: insufficient VRAM for weights and minimum context");
+    if (fit < 256) {
+        const M3Vram v = m3_vram(dev);
+        backend::MemoryRefusal r;
+        r.model = "Ministral 3";
+        r.needed_bytes = fixed + 256 * row;
+        r.reserve_bytes = static_cast<int64_t>(v.reserve);
+        r.free_bytes = static_cast<int64_t>(v.free_bytes);
+        r.total_bytes = static_cast<int64_t>(dev.total_vram);
+        r.held_by_others = dev.integrated ? -1 : r.total_bytes - r.free_bytes;
+        throw std::runtime_error(backend::memory_refusal_text(r));
+    }
     const int64_t cap = std::min<int64_t>(fit, static_cast<int64_t>(m.hp().native_context));
     return wanted > 0 ? std::min(wanted, cap) : cap;
 }
@@ -78,7 +97,7 @@ public:
           h_(m.hp()),
           usable_vram_(m3_usable_vram(dev_)),
           chunk_(choose_m3_chunk(usable_vram_, dev_.has_watchdog)),
-          max_ctx_(fit_context(usable_vram_, m, max_ctx, chunk_)),
+          max_ctx_(fit_context(dev_, usable_vram_, m, max_ctx, chunk_)),
           fw_(std::make_unique<ministral3::Forward>(m, max_ctx_, chunk_, choose_m3_fp8(dev_, h_),
                                                     choose_m3_splits(dev_, h_),
                                                     dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0)) {

@@ -67,6 +67,7 @@ void test_memory_errors() {
     EXPECT(is_memory_error("CUDA cudaMalloc: out of memory"));
     EXPECT(is_memory_error("the VRAM cannot hold the dense weights"));
     EXPECT(!is_memory_error("DFlash: target_layers entry out of range"));
+    EXPECT(is_memory_error("Not enough memory for Inkling: it needs 14.0 GB plus 1.0 GB kept free"));
     EXPECT(!is_memory_error("no model file"));
     EXPECT(!is_memory_error(""));
 }

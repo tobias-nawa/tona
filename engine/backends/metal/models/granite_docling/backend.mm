@@ -12,6 +12,7 @@
 #include "backends/metal/models/granite_docling/runner.h"
 #include "base/env.h"
 #include "core/host_logits.h"
+#include "core/memory/memory_refusal.h"
 
 namespace tona::metal {
 
@@ -49,7 +50,14 @@ int64_t fitted_ctx(const Device& dev, const Weights& w, const GraniteDoclingMode
                                     kv_fp16,
                                     wanted};
     const int64_t ctx = gd::gd_fit_context(m.hp(), req);
-    if (ctx <= 0) throw std::runtime_error("Metal backend (granite_docling): model does not fit unified memory");
+    if (ctx <= 0) {
+        backend::MemoryRefusal r;
+        r.model = "Granite Docling";
+        r.what = "memory";
+        r.needed_bytes = (int64_t)(w.mapped_bytes() + vis_b);
+        r.free_bytes = r.total_bytes = (int64_t)dev.dev().recommendedMaxWorkingSetSize;
+        throw std::runtime_error(backend::memory_refusal_text(r));
+    }
     return ctx;
 }
 
