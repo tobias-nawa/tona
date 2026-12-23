@@ -90,9 +90,10 @@ void test_fp8_copies_are_counted_and_priced() {
     // a gain smaller than that share does not
     b.fp8_prefill_gain = 0.05;
     EXPECT(!tona::cuda::plan_ik_vram(b).fp8_dense);
-    // a card with room for them and the whole context takes them whatever the gain
-    b.free_vram += 1000 * kMiB, b.fp8_prefill_gain = 0.0;
-    EXPECT(tona::cuda::plan_ik_vram(b).fp8_dense);
+    // a card with room for them and the whole context (24 GB and more) keeps them whatever the gain
+    b.free_vram = 24000 * kMiB, b.fp8_prefill_gain = 0.0;
+    const auto roomy = tona::cuda::plan_ik_vram(b);
+    EXPECT(roomy.fp8_dense && roomy.max_ctx == b.wanted_ctx);
 }
 
 }  // namespace
