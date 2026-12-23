@@ -134,7 +134,11 @@ std::vector<Message> base(size_t system_tokens) {
 }
 
 void test_all_windows() {
+    // The work of a case grows with the window; a sanitized run (about 200 times slower) leaves out the largest
+    if (tona::test::kAddressSanitized)
+        tona::test::note_skipped_under_asan("ladder window 92901", "16384 and 32768 only");
     for (const size_t ctx : {size_t{16384}, size_t{32768}, size_t{92901}}) {
+        if (tona::test::kAddressSanitized && ctx > 32768) continue;
         const size_t result = ctx / 12;
         {
             Case c{"sixty-calls", ctx, 1500, base(500)};

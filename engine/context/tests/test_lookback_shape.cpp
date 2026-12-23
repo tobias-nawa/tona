@@ -45,7 +45,7 @@ void test_shape_of_both_agents_at_all_windows() {
     for (const Agent a : {Agent::Claude, Agent::Pi}) {
         size_t variant = 0;
         for (const size_t ctx : {size_t{16384}, size_t{32768}, size_t{92901}, size_t{262144}}) {
-            if (!take(a, variant++, {0, 1, 2, 3}, {0, 2}, true)) continue;
+            if (!take(a, variant++, {0, 1, 2, 3}, {0}, true)) continue;
             const Shape sh = shape_for(a, ctx);
             const Result r = run(sh);
             report(a == Agent::Claude ? "claude" : "pi", sh, r);
@@ -71,7 +71,7 @@ void test_one_long_turn() {
     for (const Agent a : {Agent::Claude, Agent::Pi}) {
         size_t variant = 0;
         for (const size_t ctx : {size_t{16384}, size_t{32768}, size_t{92901}, size_t{262144}}) {
-            if (!take(a, variant++, {0, 3}, {0}, true)) continue;
+            if (!take(a, variant++, {0, 3}, {}, true)) continue;
             Shape sh = shape_for(a, ctx);
             sh.turn_len = 100000;
             sh.min_requests = steps(100);
@@ -131,11 +131,12 @@ void test_declined_batch_keeps_the_recall() {
         size_t variant = 0;
         for (const double share : {0.45, 0.6, 0.75}) {
             if (!take(a, variant++, {0, 2}, {1}, false)) continue;
-            Shape sh = shape_for(a, 92901);
+            const size_t window = grid() == Grid::Sanitized ? 32768 : 92901;  // the limit is a share of the window
+            Shape sh = shape_for(a, window);
             sh.min_requests = steps(120);
             sh.recall_questions = true;
             sh.tool_hi = 8000;
-            sh.client_limit = static_cast<size_t>(share * 92901);
+            sh.client_limit = static_cast<size_t>(share * static_cast<double>(window));
             const Result r = run(sh);
             report(a == Agent::Claude ? "claude-limit" : "pi-limit", sh, r);
             CHECK(r.stray_changes == 0);
