@@ -5,6 +5,7 @@
 set(TONA_CPU_OPS_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/gemm_q8.cpp
     ${CMAKE_CURRENT_LIST_DIR}/gemm_f16.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/gemm_f16_avx2.cpp
     ${CMAKE_CURRENT_LIST_DIR}/gemm_blocked.cpp
     ${CMAKE_CURRENT_LIST_DIR}/conv.cpp
     ${CMAKE_CURRENT_LIST_DIR}/norm_act.cpp
@@ -24,6 +25,14 @@ elseif(NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
     list(APPEND TONA_CPU_OPS_SOURCES ${CMAKE_CURRENT_LIST_DIR}/gemm_neon.cpp)
     # a product and its sum round separately in the k tail (the reference of tests/test_gemm_neon.cpp)
     set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/gemm_neon.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
+endif()
+
+if(MSVC AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|ARM64|aarch64)$")
+    # The AVX2 F16/F32 tiles. MSVC has no per-CPU default, so this one file gets /arch:AVX2 and gemm_f16.cpp calls it only
+    # when CPUID says AVX2, FMA and F16C. Elsewhere the file takes the project's -march (and only builds its kernels when
+    # that includes them), which keeps Linux and macOS bit-identical.
+    set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/gemm_f16_avx2.cpp PROPERTIES COMPILE_OPTIONS
+        "/arch:AVX2;/fp:precise")
 endif()
 
 add_library(tona_cpu_ops ${TONA_CPU_OPS_SOURCES})
