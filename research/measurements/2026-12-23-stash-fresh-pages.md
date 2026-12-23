@@ -47,12 +47,26 @@ median (min to max) of five:
 Under that load the numbers do not rank the arms for one thread; the rows say that parallel first touch helps there as
 well and that the hint helped on a loaded machine with free huge pages. Repeat on a quiet host before a CUDA change.
 
+Rented machine again on a quiet host (122 hardware threads, THP defrag `madvise`, load average 1.6), plain mmap, 1.6 GB, five
+runs:
+
+| Threads | Median | Min to max |
+|---|---|---|
+| 1 | 1.69 s | 1.31 to 2.46 |
+| 8 | 0.405 s | 0.389 to 0.441 |
+| 16 | 0.331 s | 0.295 to 0.339 |
+| 30 (cores / 4) | 0.389 s | 0.323 to 0.432 |
+| 61 | 1.26 s | 0.78 to 1.37 |
+
+Beyond about 16 threads the first touch gets slower again (address space lock and memory rate). The knee is 8 on the
+32-thread PC and 16 on the 122-thread machine; 1.5 times the square root of the hardware threads gives both.
+
 ## Decision
 
 - The huge page hint is dropped. With THP defrag `madvise` (the default here, and on the rented machine) each fault of a
   marked region compacts memory: 7 times slower in the server and 2 to 3 times slower at one thread. It would pay only
   with defrag `never` or `defer`.
-- Parallel first touch is the lever: 4 threads cut 0.242 to 0.093 s. The HIP stash already does it: `GuardedCopy::to_host`
+- Parallel first touch is the lever (the allocator does it, thread count 1.5 times the square root of the hardware threads): 4 threads cut 0.242 to 0.093 s. The HIP stash already does it: `GuardedCopy::to_host`
   copies the pinned staging buffers into the snapshot with `CopyPool` (up to 6 threads), so each thread faults its own
   part; that is why plain pages gain nothing there (122 against 123 ms). A backend that copies into the snapshot from one
   thread (CUDA pageable `cudaMemcpy`) would gain; that change belongs to its copy path, not to the allocator.

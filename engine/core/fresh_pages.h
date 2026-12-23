@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -56,15 +57,20 @@ inline std::atomic<size_t>& fresh_bytes_touched() {
     return n;
 }
 
-// Gives every page of a fresh block its first write on several threads. One thread faults 1.6 GB in 0.24 s, four in
-// 0.09 s, eight in 0.08 s (research/measurements/2026-12-23-stash-fresh-pages.md); a copy into the block from one
-// thread (a pageable cudaMemcpy) otherwise pays all of it alone, 0.8 s for 555 MB under load. The threads are a quarter
-// of the cores (the desktop keeps the rest) and at most 8, where the gain ended; each one gets at least 64 pages. The
-// pages stay zero: only the first write is moved. Never called for a block that is not fresh.
+// Gives every page of a fresh block its first write on several threads. One thread faults 1.6 GB in 0.24 s, eight in
+// 0.09 s on a 32-thread PC; on a 122-thread machine one thread needs 1.7 s, 8 threads 0.41 s, 16 threads 0.33 s, 30
+// threads 0.39 s and 61 threads 1.26 s: more faulting threads end in the lock of the address space and the memory rate.
+// The count follows the knee of both machines, 1.5 times the square root of the hardware threads (8 and 16), and each
+// thread gets at least 64 pages (research/measurements/2026-12-23-stash-fresh-pages.md). A copy into the block from one
+// thread (a pageable cudaMemcpy: NVIDIA documents device to pageable copies as staged through the driver, returning
+// when the copy has completed, https://docs.nvidia.com/cuda/cuda-runtime-api/api-sync-behavior.html) otherwise pays all
+// of it alone, 0.8 s for 555 MB under load. The pages stay zero: only the first write is moved. Never called for a
+// block that is not fresh.
 inline void touch_fresh_pages(uint8_t* p, size_t bytes) {
     const size_t page = fresh_block_bytes() / 64;
     const size_t cores = std::max(1u, std::thread::hardware_concurrency());
-    const size_t n = std::clamp<size_t>(std::min(cores / 4, bytes / fresh_block_bytes()), 1, 8);
+    const size_t knee = static_cast<size_t>(std::lround(1.5 * std::sqrt(static_cast<double>(cores))));
+    const size_t n = std::max<size_t>(1, std::min(knee, bytes / fresh_block_bytes()));
     const size_t part = (bytes / n + page - 1) / page * page;
     const auto run = [=](size_t i) {
         const size_t end = std::min(bytes, (i + 1) * part);
