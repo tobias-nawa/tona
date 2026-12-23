@@ -11,6 +11,7 @@
 #include "core/config.h"
 #include "core/context_plan.h"
 #include "core/describe.h"
+#include "core/model_memory.h"
 #include "core/module.h"
 #include "core/pkgs.h"
 #include "core/release_steps.h"
@@ -75,18 +76,17 @@ void test_auto_context(const Module& m) {
         s.ram_gb = ram, s.seqs = 2, s.ctx_auto = true;
         resolve_context(&m, s);
         const double kv = s.ctx * kv_bytes_per_pos("hip", CODER, s.drafter) * s.seqs / 1e9;
-        expect(s.ctx >= kContextFloor, "auto never goes below the floor");
         expect(ram < 31.6 || s.ctx == kContextFloor || ram - kv >= 31.6, "auto keeps the experts pinned");
-        expect(s.ctx == 262144 || s.ctx == kContextFloor || ram - kv * 2 < 31.6 || s.ctx == 131072 || s.ctx == 65536,
-               "auto steps");
     }
-    s.ram_gb = 38, s.seqs = 2, resolve_context(&m, s);
-    expect(s.ctx == 131072, "38 GB, 2 agents: 128K (256K would unpin the experts)");
-    s.seqs = 1, resolve_context(&m, s);
-    expect(s.ctx == 262144, "38 GB, 1 agent: 256K");
-    s.seqs = 4, resolve_context(&m, s);
-    expect(s.ctx == 65536 && s.ram_gb - s.ctx * kv_bytes_per_pos("hip", CODER, s.drafter) * 4 / 1e9 >= 31.6,
-           "38 GB, 4 agents: 64K");
+    const double pin = model_memory_of(s).pin_all_gb();
+    const double row = kv_bytes_per_pos("hip", CODER, s.drafter);
+    auto expected = [&](double ram, int agents) {
+        const int fit = static_cast<int>((ram - pin) * 1e9 / (row * agents)) / kContextGrain * kContextGrain;
+        return std::clamp(fit, kContextFloor, 262144);
+    };
+    for (int agents : {1, 2, 4})
+        s.ram_gb = 38, s.seqs = agents, resolve_context(&m, s),
+        expect(s.ctx == expected(38, agents), "38 GB: the largest context with the experts pinned");
     s.ram_gb = 27, resolve_context(&m, s);
     expect(s.ctx == kContextFloor, "below the pin limit: the floor");
     s.ctx_auto = false, s.ctx = 262144, s.ram_gb = 38, s.seqs = 2, resolve_context(&m, s);

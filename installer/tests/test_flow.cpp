@@ -446,9 +446,10 @@ void test_config_round_trip() {
 }
 
 void test_dynamic_kv_plan_and_unit_priority() {
-    // 4 agents with 5 GB KV headroom and 15 KB/pos: static fits 64K (3.9 GB), dynamic stepped fits 256K (4.6 GB)
+    // 4 agents with 5 GB KV headroom and 15 KB/pos: static fits 81K (83,333 positions each, rounded down to a K),
+    // dynamic stepped fits the top (256K, 4.6 GB)
     const ContextBudget static_b{40.0, 35.0, 15000.0, 4, false}, dyn_b{40.0, 35.0, 15000.0, 4, true};
-    expect(plan_context(static_b) == 65536 && plan_context(dyn_b) == 262144, "static 64K vs dynamic 256K");
+    expect(plan_context(static_b) == 81 * kContextGrain && plan_context(dyn_b) == 262144, "static 81K vs dynamic 256K");
     expect(kv_budget_bytes(dyn_b, 262144) < kv_budget_bytes(static_b, 262144), "dynamic budget is smaller");
 
     Settings s = apply_selection({}, default_selection(kClass));

@@ -155,8 +155,7 @@ void test_auto_context() {
             for (int seqs = 1; seqs <= in::kMaxAgents; seqs++) {
                 s.seqs = seqs;
                 const int ctx = m->auto_context(s);
-                const auto& steps = in::context_steps();
-                EXPECT(ctx == in::kContextFloor || std::find(steps.begin(), steps.end(), ctx) != steps.end());
+                EXPECT(ctx == in::kContextFloor || (ctx % in::kContextGrain == 0 && ctx <= in::context_steps().back()));
                 EXPECT(ctx <= prev_seq_ctx);
                 prev_seq_ctx = ctx;
                 if (ctx > in::kContextFloor) {
