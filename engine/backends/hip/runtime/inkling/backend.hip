@@ -152,6 +152,13 @@ Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
                                   max_ctx_ * Forward::bytes_per_position(m) + drafter_planned;
     std::fprintf(stderr, "VRAM: planned %.0f MiB for weights, buffers and the caches; the engine holds %.0f MiB\n",
                  (double)planned_total / 1048576.0, (double)fwd_->vram_bytes() / 1048576.0);
+    const Forward::ArenaTotals at = fwd_->arena_totals();
+    std::fprintf(
+        stderr,
+        "VRAM: the driver holds %.0f MiB in %zu allocations (granule %zu MiB): weights %.0f, buffers and caches "
+        "%.0f, drafter %.0f\n",
+        (double)(at.weights + at.main + at.drafter) / 1048576.0, at.allocations, arena_granule_bytes() >> 20,
+        (double)at.weights / 1048576.0, (double)at.main / 1048576.0, (double)at.drafter / 1048576.0);
     logits_.resize((size_t)backend::BMAX * m.hp().vocab_real);
     kv_row_ = fwd_->kv_row_bytes();
 }
