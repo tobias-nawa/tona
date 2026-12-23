@@ -73,6 +73,13 @@ void validate_role(std::string_view role) {
     throw std::invalid_argument("messages[].role: unsupported role '" + std::string(role) + "'");
 }
 
+// What a client adds to the conversation on its own (date, git status, hook output) is not the user's: inside a user
+// turn it carries the mark that every client already uses for its own notes, so that project memory and Lookback cut it
+static std::string as_client_note(const std::string& text) {
+    if (text.find("<system-reminder>") != std::string::npos) return text;
+    return "<system-reminder>\n" + text + "\n</system-reminder>";
+}
+
 // A system message after the start of the history (Claude Code sends "output style" and similar reminders after every
 // tool result) is appended to the user or tool message before it, not turned into a user turn of its own: the prompt
 // "user: <tool_response> / user: reminder / assistant" is not the format the model was trained on, and with it the
@@ -86,10 +93,12 @@ void add_system_message(std::vector<Message>& msgs, std::string text) {
     const bool leading = std::all_of(msgs.begin(), msgs.end(), [](const Message& m) { return m.role == "system"; });
     if (leading) {
         msgs.push_back({"system", std::move(text), "", {}});
-    } else if (msgs.back().role == "user" || msgs.back().role == "tool") {
+    } else if (msgs.back().role == "tool") {
         msgs.back().content += (msgs.back().content.empty() ? "" : "\n\n") + text;
+    } else if (msgs.back().role == "user") {
+        msgs.back().content += (msgs.back().content.empty() ? "" : "\n\n") + as_client_note(text);
     } else {
-        msgs.push_back({"user", std::move(text), "", {}});
+        msgs.push_back({"user", as_client_note(text), "", {}});
     }
 }
 

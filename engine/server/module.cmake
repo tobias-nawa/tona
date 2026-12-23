@@ -64,7 +64,10 @@ add_test(NAME suffix_index COMMAND test_suffix_index)
 add_executable(test_answer_start ${CMAKE_CURRENT_LIST_DIR}/tests/families/test_answer_start.cpp)
 target_link_libraries(test_answer_start PRIVATE tona_chat_lib)
 add_test(NAME answer_start COMMAND test_answer_start)
-set_tests_properties(chat chat_no_tools suffix_index answer_start PROPERTIES LABELS unit)
+add_executable(test_memory_requests ${CMAKE_CURRENT_LIST_DIR}/tests/families/test_memory_requests.cpp)
+target_link_libraries(test_memory_requests PRIVATE tona_chat_lib tona_context)
+add_test(NAME memory_requests COMMAND test_memory_requests)
+set_tests_properties(chat chat_no_tools suffix_index answer_start memory_requests PROPERTIES LABELS unit)
 tona_unit_test(preempt
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_preempt.cpp ${CMAKE_CURRENT_LIST_DIR}/engine.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/idle_recal.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/prefill_interleave.cpp
                ${CMAKE_CURRENT_LIST_DIR}/image_rows.cpp

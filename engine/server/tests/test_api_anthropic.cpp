@@ -120,7 +120,8 @@ void test_user_messages_merge_and_system_in_the_middle() {
         {"role": "user", "content": "b"}, {"role": "system", "content": "c"}, {"role": "assistant", "content": "d"}]})"),
                                      false);
     // The assistant message is the prefill, so what is left is one merged user message
-    EXPECT(q.msgs.size() == 1 && q.msgs[0].role == "user" && q.msgs[0].content == "a\n\nb\n\nc");
+    EXPECT(q.msgs.size() == 1 && q.msgs[0].role == "user" &&
+           q.msgs[0].content == "a\n\nb\n\n<system-reminder>\nc\n</system-reminder>");
     EXPECT(q.prefill == "d");
 }
 
@@ -155,7 +156,19 @@ void test_system_message_at_the_start_and_after_an_assistant_message() {
     EXPECT(q.msgs.size() == 4);
     EXPECT(q.msgs[0].role == "system" && q.msgs[0].content == "first");
     // Nothing to append to: it stays a user turn, which merges with the next one
-    EXPECT(q.msgs[3].role == "user" && q.msgs[3].content == "late\n\nc");
+    EXPECT(q.msgs[3].role == "user" && q.msgs[3].content == "<system-reminder>\nlate\n</system-reminder>\n\nc");
+    // What a client adds on its own is marked as such, so that project memory and Lookback never read it as the user
+    // (the date of Claude Code, "Today's date is ...", arrives as a system message in the middle)
+    const Request d = from_anthropic(J(R"({"messages": [{"role": "user", "content": "Use SQLite."},
+        {"role": "system", "content": "Today's date is 2026-12-23."}]})"),
+                                     false);
+    EXPECT(d.msgs.size() == 1 &&
+           d.msgs[0].content == "Use SQLite.\n\n<system-reminder>\nToday's date is 2026-12-23.\n</system-reminder>");
+    // A text that is wrapped already is not wrapped twice
+    const Request w = from_anthropic(J(R"({"messages": [{"role": "user", "content": "a"},
+        {"role": "system", "content": "<system-reminder>\nx\n</system-reminder>"}]})"),
+                                     false);
+    EXPECT(w.msgs[0].content == "a\n\n<system-reminder>\nx\n</system-reminder>");
 }
 
 void test_tools_need_a_schema() {

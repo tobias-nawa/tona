@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "context/memory/memory_gate.h"
+#include "context/memory/memory_judge_prompt.h"
 #include "context/tests/memory_testkit.h"
 
 namespace {
@@ -74,6 +75,19 @@ void test_own_words_stay() {
     CHECK(has(own, "We never push to main."));
 }
 
+// The present-moment rule is in the question to the judge, in both versions of the definitions
+void test_judge_prompt() {
+    for (const char* prompt : {kJudgePromptV3, kJudgePromptV4}) {
+        const std::string p = prompt;
+        CHECK(p.find("{{text}}") != std::string::npos && p.find("{{text}}") == p.rfind("{{text}}"));
+        CHECK(p.find("today's date") != std::string::npos && p.find("present moment") != std::string::npos);
+        for (const char* letter : {"\nA ", "\nB ", "\nC ", "\nD ", "\nE ", "\nF "})
+            CHECK(p.find(letter) != std::string::npos);
+    }
+    CHECK(judge_prompt("Today's date is 2026-12-23.").find("Sentence: Today's date is 2026-12-23.") !=
+          std::string::npos);
+}
+
 }  // namespace
 
 int main() {
@@ -81,6 +95,7 @@ int main() {
     test_announced_pastes_in_several_languages();
     test_blocks_quotes_and_tags();
     test_own_words_stay();
+    test_judge_prompt();
     std::printf("memory paste tests passed\n");
     return 0;
 }

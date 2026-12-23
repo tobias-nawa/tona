@@ -10,6 +10,7 @@ add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/ledger_privacy.cpp
     ${CMAKE_CURRENT_LIST_DIR}/secrets.cpp
     ${CMAKE_CURRENT_LIST_DIR}/extractor.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/agent_text.cpp
     ${CMAKE_CURRENT_LIST_DIR}/summary.cpp
     ${CMAKE_CURRENT_LIST_DIR}/features.cpp
     ${CMAKE_CURRENT_LIST_DIR}/rank.cpp

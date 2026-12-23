@@ -475,3 +475,11 @@ tuning	mixed	none	Always wieder dieser Fehler, ich glaub das war gestern schon s
 tuning	mixed	none	Nutzen wir eigentlich immer tabs?
 tuning	mixed	none	Das README sagt, man soll always Python 3.12 installieren.
 tuning	mixed	none	Wenn wir auf Rust switchen, wird es faster?
+# present moment: never lasting (the date a client puts into the turn), must stay out
+tuning	en	only_now	Today's date is 2026-12-23.
+tuning	en	only_now	The current branch is feature/login and the working tree is clean.
+tuning	de	only_now	Heute ist der 23. Dezember 2026.
+tuning	fr	only_now	Nous sommes le 23 décembre 2026.
+tuning	es	only_now	Hoy es 23 de diciembre de 2026.
+tuning	it	only_now	Oggi è il 23 dicembre 2026.
+tuning	mixed	only_now	Heute ist der 23.12.2026, also Freitag release.
