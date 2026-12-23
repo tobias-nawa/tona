@@ -52,6 +52,11 @@ void test_a_hot_loss_keeps_the_narrow_pass() {
     EXPECT(tona::inkling::wide_pass_tradeoff(kExperts, 20.0, 21.0, steep).wide_pays);
     // the planner's own limit for the decode loss holds the wide pass back as well
     EXPECT(!tona::inkling::wide_pass_tradeoff(kExperts, 0.0, 12.0, {}).wide_pays);
+    // the rates are inputs: a prefill that gains nothing from the wide pass (experts in host RAM wait per chunk) keeps
+    // 512
+    tona::inkling::PassRates flat;
+    flat.prefill_wide = flat.prefill_narrow;
+    EXPECT(!tona::inkling::wide_pass_tradeoff(kExperts, 0.0, 0.0, {}, 0.49, flat).wide_pays);
 }
 
 }  // namespace

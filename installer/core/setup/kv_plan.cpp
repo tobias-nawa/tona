@@ -174,7 +174,9 @@ static int64_t cuda_engine_ctx(const Settings& s, int64_t card, int64_t reserve,
         };
         const double narrow = missing(inkling::kCudaDefaultPass), wide = missing(inkling::kCudaFullCardPass);
         pass = inkling::kCudaDefaultPass;
-        if (wide >= 0.0 && (narrow < 0.0 || inkling::wide_pass_tradeoff(n_expert, narrow, wide, {}).wide_pays))
+        const double loss =
+            cuda_budget(s, card, reserve, wanted, kv_row, inkling::kCudaDefaultPass).loss_per_missing_share;
+        if (wide >= 0.0 && (narrow < 0.0 || inkling::wide_pass_tradeoff(n_expert, narrow, wide, {}, loss).wide_pays))
             pass = inkling::kCudaFullCardPass;
     }
     return tona::cuda::plan_ik_vram(cuda_budget(s, card, reserve, wanted, kv_row, pass)).max_ctx;

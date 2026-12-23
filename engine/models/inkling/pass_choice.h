@@ -23,6 +23,14 @@ inline constexpr double kCudaDecodeRate = 74.0;
 inline constexpr double kTypicalPromptTokens = 17000.0;
 inline constexpr double kTypicalAnswerTokens = 1000.0;
 
+// The rates and the request the comparison uses, as inputs: a measurement with experts in host RAM (where the prefill
+// of a chunk waits for them, so 512 against 1,024 can have another answer) enters here and changes no code
+struct PassRates {
+    double prefill_narrow = kCudaPrefillRateNarrow, prefill_wide = kCudaPrefillRateWide;  // tok/s
+    double decode = kCudaDecodeRate;                                                      // tok/s
+    double prompt_tokens = kTypicalPromptTokens, answer_tokens = kTypicalAnswerTokens;
+};
+
 struct PassTradeoff {
     double prefill_seconds_saved = 0.0;  // of the typical request, wide against narrow
     double decode_seconds_lost = 0.0;    // experts missing with the wide pass that the narrow pass keeps
@@ -36,14 +44,14 @@ struct PassTradeoff {
 // (kContextLossShare).
 inline PassTradeoff wide_pass_tradeoff(int n_expert, double missing_narrow, double missing_wide,
                                        const std::vector<double>& cold_share,
-                                       double loss_per_missing_share = kLossPerMissingShare) {
+                                       double loss_per_missing_share = kLossPerMissingShare,
+                                       const PassRates& rates = {}) {
     PassTradeoff t;
-    t.prefill_seconds_saved =
-        kTypicalPromptTokens / kCudaPrefillRateNarrow - kTypicalPromptTokens / kCudaPrefillRateWide;
+    t.prefill_seconds_saved = rates.prompt_tokens / rates.prefill_narrow - rates.prompt_tokens / rates.prefill_wide;
     const double extra_picks = std::max(0.0, detail::cold_share_at(cold_share, n_expert, missing_wide) -
                                                  detail::cold_share_at(cold_share, n_expert, missing_narrow));
     const double decode_share_lost = loss_per_missing_share * extra_picks;
-    t.decode_seconds_lost = decode_share_lost * kTypicalAnswerTokens / kCudaDecodeRate;
+    t.decode_seconds_lost = decode_share_lost * rates.answer_tokens / rates.decode;
     t.wide_pays = t.prefill_seconds_saved > t.decode_seconds_lost && decode_share_lost <= kContextLossShare;
     return t;
 }
