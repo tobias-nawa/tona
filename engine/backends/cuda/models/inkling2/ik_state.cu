@@ -321,9 +321,11 @@ const uint8_t* const* IkForward::Impl::exp_ptrs(uint32_t layer, const TensorInfo
             continue;
         }
         std::memcpy(ox.host.as<uint8_t>() + (size_t)host_slot * ebytes, src + (size_t)e * ebytes, ebytes);
+        ox.host_ids.push_back(e);
         htab[(size_t)e] = hbase + (size_t)host_slot * ebytes;
         ++host_slot;
     }
+    ox.htab = htab;
     m.gguf().drop(t);
     ox.ptrs.alloc((size_t)E * sizeof(const uint8_t*));
     cuda_check(cudaMemcpy(ox.ptrs.raw(), static_cast<const void*>(htab.data()), (size_t)E * sizeof(const uint8_t*),
