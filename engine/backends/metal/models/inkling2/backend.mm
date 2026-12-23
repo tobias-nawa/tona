@@ -81,7 +81,7 @@ public:
         // One pool for the weights, buffers and cache: the smaller of the GPU working set and the RAM left after the
         // engine's reserve. A load that holds more is refused with a plain sentence instead of swapping the Mac.
         if (env::integer("TONA_METAL_POOL_CHECK", 1) != 0) {
-            const double ram_gb = (double)backend::total_ram_bytes() / 1e9;
+            const double ram_gb = backend::total_ram_bytes() / 1e9;
             const int64_t pool = inkling::unified_pool_bytes(
                 (int64_t)dev_.dev().recommendedMaxWorkingSetSize, (int64_t)backend::total_ram_bytes(),
                 (int64_t)(backend::effective_ram_reserve_gb(backend::priority(), ram_gb) * 1e9));

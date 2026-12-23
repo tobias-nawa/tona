@@ -23,15 +23,6 @@ void finish(id<MTLCommandBuffer> cb) {
     if (cb.error) throw std::runtime_error(std::string("Metal: pass failed: ") + cb.error.description.UTF8String);
 }
 
-std::vector<Buf> ring_buffers(const RingState& r) {
-    std::vector<Buf> all(r.local_kv);
-    all.insert(all.end(), r.hist_k.begin(), r.hist_k.end());
-    all.insert(all.end(), r.hist_v.begin(), r.hist_v.end());
-    all.insert(all.end(), r.hist_o.begin(), r.hist_o.end());
-    all.insert(all.end(), r.hist_f.begin(), r.hist_f.end());
-    return all;
-}
-
 void blit_rings(id<MTLCommandBuffer> cb, const RingState& from, RingState& to) {
     id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
     const std::vector<Buf> a = ring_buffers(from), b = ring_buffers(to);
@@ -57,6 +48,15 @@ Layout layout_of(const Inkling2Hparams& h, const Pass& pass) {
 }
 
 }  // namespace
+
+std::vector<Buf> ring_buffers(const RingState& r) {
+    std::vector<Buf> all(r.local_kv);
+    all.insert(all.end(), r.hist_k.begin(), r.hist_k.end());
+    all.insert(all.end(), r.hist_v.begin(), r.hist_v.end());
+    all.insert(all.end(), r.hist_o.begin(), r.hist_o.end());
+    all.insert(all.end(), r.hist_f.begin(), r.hist_f.end());
+    return all;
+}
 
 Runner::Runner(Device& dev, Weights& w, const Inkling2LoopModel& m, const RunnerCfg& cfg)
     : dev_(dev),
@@ -169,37 +169,6 @@ void Runner::commit(int m) {
     s.pass.clear();
 }
 
-void Runner::by_visit(State& st, const PassIn& in) {
-    std::vector<id<MTLCommandBuffer>> cbs;
-    id<MTLCommandBuffer> cb = nil;
-    id<MTLComputeCommandEncoder> enc = nil;
-    ComputeEncoderGuard enc_guard{enc, &pass_.concurrent, false};
-    auto open = [&] {
-        cb = [dev_.queue() commandBuffer];
-        enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
-        pass_.concurrent = true;
-    };
-    auto close = [&] {
-        enc_guard.end();
-        [cb commit], cbs.push_back(cb), cb = nil;
-    };
-    open();
-    pass_.begin(enc, in);
-    const uint32_t nv = pass_.visits();
-    for (uint32_t vi = 0; vi < nv; vi++) {
-        pass_.visit(enc, st, in, vi);
-        if ((vi + 1) % 6 == 0 || vi + 1 == nv) {
-            if (vi + 1 == nv) pass_.finish(enc, in);
-            close();
-            if (vi + 1 < nv) open();
-        }
-    }
-    for (id<MTLCommandBuffer> c : cbs) {
-        [c waitUntilCompleted];
-        if (c.error) throw std::runtime_error(std::string("Metal: prefill failed: ") + c.error.description.UTF8String);
-    }
-}
-
 void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
     dev_.touch();
     check_idle("prefill");
@@ -212,7 +181,8 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
         if (aborted()) throw backend::PrefillAborted();  // nothing is in flight between chunks
         const int nb = std::min(chunk_, n - done);
         @autoreleasepool {
-            by_visit(s.st, {tok + done, nb, s.pos, {}, true, nullptr, 0});
+            if (!by_visit(s.st, {tok + done, nb, s.pos, {}, true, nullptr, 0}, chunk_backup(s, nb)))
+                throw backend::PrefillAborted();  // the rings are back: the slot is at the last whole chunk
             if (nll) {
                 for (int t = 0; t < nb && done + t + 1 < n; t += NLL_ROWS) {
                     const int m = std::min(NLL_ROWS, std::min(nb - t, n - 1 - (done + t)));

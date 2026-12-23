@@ -19,6 +19,7 @@
 #include "core/memory/priority.h"
 #include "core/memory/vram_reserve.h"
 #include "core/model_memory.h"
+#include "core/module.h"
 #include "core/pcie_rate.h"
 #include "core/setup/inkling_geometry.h"
 #include "models/context_floors.h"
@@ -152,6 +153,7 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
     ring.n_layer = f.n_layer, ring.loop_start = f.loop_start, ring.loop_end = f.loop_end,
     ring.loop_count = f.loop_count;
     ring.n_expert = f.n_expert, ring.pass_compute_seconds = inkling::cuda_pass_compute_seconds(cuda_pass);
+    ring.wide_graphs = inkling::cuda_wide_graph_count(cuda_pass);
     ring.layer_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
     ring.tensor_bytes.assign(f.layer_largest_tensor_bytes.begin(), f.layer_largest_tensor_bytes.end());
     const double copy = link * inkling::kCudaCopyLinkShare;
@@ -402,6 +404,39 @@ int kv_card_context(const std::string& model, const std::string& drafter, double
         return 0;
     s.ctx = plan_kv_context(s.backend, s);
     return kv_expected_ctx(s.backend, s);
+}
+
+namespace {
+
+// The context of the Mac as the settings give it (vram_gb: the GPU working set, ram_gb: the RAM limit)
+int unified_context(const Settings& s) {
+    if (engine_plans(s.model))
+        return static_cast<int>(std::min<int64_t>(kv_engine_ctx("metal", s, kTopContext), kTopContext));
+    // The other models have no planner of their own on the Mac: the weights the model keeps resident
+    // (metal_resident_gb) and the cache come out of the one pool, as the Mac's "auto" context counts them, but without
+    // its floor: where not even the first position fits, the model does not start
+    if (kvrows::model_of(s.model).id != s.model) return kContextFloor;  // no cache row: an audio or document model
+    const double pos = kv_bytes_per_pos("metal", s.model, s.drafter);
+    const double left = (std::min(s.vram_gb, s.ram_gb) - metal_resident_gb(s.model)) * GB;
+    return pos > 0 ? static_cast<int>(std::clamp(left / pos, 0.0, static_cast<double>(kTopContext))) / kContextGrain *
+                         kContextGrain
+                   : kContextFloor;
+}
+
+}  // namespace
+
+int kv_unified_context(const std::string& model, const std::string& drafter, double working_set_gib, double ram_gib) {
+    Settings s;
+    s.backend = "metal", s.model = model, s.seqs = 1, s.drafter = drafter;
+    s.vram_gb = std::floor(working_set_gib * 1.073741824 * 10) / 10;
+    s.ram_gb = engine_ram_limit_gb(ram_gib * 1.073741824);
+    return unified_context(s);
+}
+
+int64_t kv_start_context(const std::string& backend, const Settings& s) {
+    if (s.model.empty()) return 0;
+    if (backend == "metal") return unified_context(s);
+    return kv_expected_ctx(backend, s);
 }
 
 std::vector<Note> kv_context_notes(const std::string& backend, const Settings& s) {

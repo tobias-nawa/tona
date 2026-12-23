@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 #include "models/inkling/vram_plan.h"
@@ -23,6 +24,10 @@ inline constexpr double kRingUnitSeconds = 1.2e-4;
 // (0.449, 0.70, 1.28 s) against the all-resident prefill rate of 1,889 tok/s: an intercept of about 0.17 s over a copy
 // time of 0.28 s. One card; a second hold size is to confirm it.
 inline constexpr double kRingExposedShare = 0.6;
+// Device memory the driver keeps for the ring's graph nodes: every unit (a part of a gate or down tensor) adds two
+// nodes (copy and event) to each captured wide graph. 28 MiB more graph memory for 480 units in 4 wide graphs
+// (8 GiB held start, 16 GB card, 244 against 216 MiB with the ring off; one start), so 14.6 KiB a unit and graph.
+inline constexpr int64_t kRingGraphBytesPerUnit = 15 * 1024;
 // Rate that stands for a host link that could not be measured, bytes per second: so slow that a pass which has to read
 // experts over it never looks good (the decode price uses the same)
 inline constexpr double kUnmeasuredHostRate = 1e6;
