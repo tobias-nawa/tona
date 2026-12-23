@@ -50,8 +50,22 @@ void choose_prefill_extras(const Inkling2LoopModel& m, const Gguf* drafter, int6
     if (has_fp8 && env::integer("TONA_INKLING_PF_FP8", 1) != 0 && spare >= fp8_bytes + slack) out.fp8_core = true;
 }
 
+__global__ void k_touch() {}
+
+// The first launch loads the code objects of the runtime into VRAM; the planner must see the card after that, not
+// before
+int64_t load_runtime_and_report() {
+    const int64_t before = vram_info_sysfs().used;
+    k_touch<<<1, 1>>>();
+    (void)hipDeviceSynchronize();
+    const int64_t grew = std::max<int64_t>(0, vram_info_sysfs().used - before);
+    std::fprintf(stderr, "VRAM: the runtime took %.0f MiB at its first launch\n", (double)grew / 1048576.0);
+    return grew;
+}
+
 InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* drafter) {
     // the card as the system sees it: hipMemGetInfo does not count what the desktop and other programs hold
+    load_runtime_and_report();
     const VramSysfs card = vram_info_sysfs();
     const int64_t free_b = card.free, total = card.total;
     int64_t free_vram = free_b;
@@ -61,7 +75,10 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     const int64_t reserve = backend::startup_vram_reserve_bytes(rcfg, free_b, 0);
     const int64_t total_w = (int64_t)Forward::weight_bytes(m);
     const int64_t exp_w = (int64_t)Forward::expert_weight_bytes(m);
-    const int64_t drf = drafter ? (int64_t)DSpark::fixed_bytes(*drafter) : 0;
+    // the drafter's weights and work buffers, plus the target features it keeps for one prompt chunk
+    const int64_t drf = drafter ? (int64_t)DSpark::fixed_bytes(*drafter) +
+                                      (int64_t)(DSpark::kTargets * (size_t)Forward::kChunk + 1) * (int64_t)m.hp().d * 4
+                                : 0;
     double host_ram = backend::free_ram_bytes();
     if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
     const int64_t free_host = tona::inkling::free_host_bytes_after_headroom(host_ram);
@@ -104,6 +121,12 @@ Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
     fwd_ = std::make_unique<Forward>(m, Forward::CtxLimit{plan.vram.max_ctx, plan.reserve}, drafter,
                                      plan.vram.vram_experts, plan.chunk, plan.fp8_core);
     max_ctx_ = fwd_->max_ctx();
+    // planned weights, buffers and cache against what the allocations took: the gap is what the plan does not count
+    const int64_t planned_total = (int64_t)Forward::weight_bytes(m) - (int64_t)Forward::expert_weight_bytes(m) +
+                                  (int64_t)plan.vram.vram_expert_bytes + Forward::fixed_bytes(m, plan.chunk) +
+                                  max_ctx_ * Forward::bytes_per_position(m);
+    std::fprintf(stderr, "VRAM: planned %.0f MiB for weights, buffers and the main cache; the engine holds %.0f MiB\n",
+                 (double)planned_total / 1048576.0, (double)fwd_->vram_bytes() / 1048576.0);
     logits_.resize((size_t)backend::BMAX * m.hp().vocab_real);
     kv_row_ = fwd_->kv_row_bytes();
 }

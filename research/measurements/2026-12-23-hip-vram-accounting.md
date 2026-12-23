@@ -167,3 +167,17 @@ old path. At 8 and 12 GB all experts do not fit even at the floor, so the term t
 | 24 GB | 262,144, 128 | 262,144, 128 | 0 |
 
 The loss column is calculated with kappa from the older measurement, not measured at these cards.
+
+## Against the last release (rc.8, F16 rows, drafter charged at the asked context, free memory from `hipMemGetInfo`)
+
+Same planner harness with the rc.8 inputs (row 32,768 B, drafter 469 MB plus 4,096 B per asked position, card minus
+68 MiB, reserve 1,024 MiB); the 16 GB value matches the measured 92,901 positions of rc.8 to 0.2 %. Calculated.
+
+| Card | rc.8 context, slots | Auto now, int4 rows | Today before the rule |
+|---|---|---|---|
+| 8 GB | 65,536, 18 | 89,921, 28 | 88,324, 28 |
+| 12 GB | 65,536, 72 | 89,921, 84 | 192,644, 62 |
+| 15 GB | 84,905, 110 | 134,104, 122 | 262,144, 95 |
+| 16 GB | 93,073, 122 | 208,783, 122 | 262,144, 111 |
+
+No card is below its rc.8 value, and the slot count is above it on every card.

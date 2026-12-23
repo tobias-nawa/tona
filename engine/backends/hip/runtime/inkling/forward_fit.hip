@@ -29,6 +29,10 @@ int64_t Forward::fit_context(const CtxLimit& lim, const Gguf* drafter) const {
         stderr, "%s\n",
         backend::kv_fit_log_line("inkling", fit, lim.planned, free_b - later, lim.reserve_bytes, fit.rows * row)
             .c_str());
+    // the plan counted the card before the loads: a larger gap than one 2 MiB piece per layer means it missed memory
+    if (lim.planned - fit.rows > 0 && (lim.planned - fit.rows) * row > (int64_t)h_.n_layer * (2ll << 20))
+        std::fprintf(stderr, "VRAM: the fit lowered the context by %lld positions (%.0f MiB) below the plan\n",
+                     (long long)(lim.planned - fit.rows), (double)(lim.planned - fit.rows) * (double)row / 1048576.0);
     return fit.rows;
 }
 
