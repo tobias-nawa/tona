@@ -119,12 +119,16 @@ Run run(const tona::Mistral3Model& m, const std::vector<int32_t>& seq, int fault
 // The wide pass (prefill of all tokens in one pass) against the oracle on the card's own inputs, token by token: the
 // worst deviation of each layer's attention, with fp8 on or off and a 1% error in the attention output of
 // `fault_layer` of the oracle (-1: none)
-std::vector<double> run_wide(const tona::Mistral3Model& m, const std::vector<int32_t>& seq, int fp8, int fault_layer) {
+using Fp8Fault = tona::gpu::ministral3::Forward::Fp8Fault;
+
+std::vector<double> run_wide(const tona::Mistral3Model& m, const std::vector<int32_t>& seq, int fp8, int fault_layer,
+                             const Fp8Fault& card_fault = {}) {
     const auto& h = m.hp();
     tona::test::set_env("TONA_M3_FP8", fp8 ? "1" : "0");
     tona::gpu::ministral3::Forward gpu(m, (int64_t)seq.size() + 8);
     Rows rows;
     gpu.set_residual_tap(&rows);
+    gpu.set_fp8_fault(card_fault);
     gpu.run(seq.data(), (int)seq.size(), 0, nullptr);
     const Rows mid = gpu.take_mid();
     tona::ref::Mistral3Oracle oracle(m, std::nullopt);
@@ -150,6 +154,29 @@ std::vector<double> run_wide(const tona::Mistral3Model& m, const std::vector<int
     }
     tona::ref::set_fault(false);
     return worst;
+}
+
+// The FP8 path of the wide pass, with FP8 on: the clean attention deviation of every layer stays below one step of the
+// E4M3 format (3 mantissa bits, 2^-3 of the value; measured 3.2e-2 to 5.2e-2), and a fault of the card's own FP8 rows
+// exceeds it: the scale of one FP8 input row of the attention projections doubled, and one row that was not converted
+// (zero)
+int fp8_path_check(const tona::Mistral3Model& m, const std::vector<int32_t>& seq) {
+    const double bound = std::ldexp(1.0, -3);
+    int fails = 0;
+    const std::vector<double> clean = run_wide(m, seq, 1, -1);
+    for (uint32_t l = 0; l < m.hp().n_layer; l++) {
+        Fp8Fault wrong_scale{(int)l, (int)seq.size() / 2, 2.0f, false},
+            skipped{(int)l, (int)seq.size() / 2, 1.0f, true};
+        const double scale_dev = run_wide(m, seq, 1, -1, wrong_scale)[l],
+                     skip_dev = run_wide(m, seq, 1, -1, skipped)[l];
+        const bool ok = clean[l] <= bound && scale_dev > bound && skip_dev > bound;
+        std::printf(
+            "wide pass, fp8 on, layer %2u: attention clean %.3e, row scale x2 %.3e, row skipped %.3e (bound %.3e)  "
+            "%s\n",
+            l, clean[l], scale_dev, skip_dev, bound, ok ? "ok" : "FAILED");
+        fails += !ok;
+    }
+    return fails;
 }
 
 }  // namespace
@@ -194,6 +221,7 @@ int main(int argc, char** argv) {
             fails += !fp8 && !caught;
         }
     }
+    fails += fp8_path_check(m, seq);
     std::printf(fails ? "FAILED: %d\n" : "all passed\n", fails);
     return fails != 0;
 }
