@@ -376,9 +376,7 @@ size_t Generator::checkpoint_at(const std::vector<int32_t>& prompt, size_t from,
     snap_logits().clear();
     const auto ts = Clock::now();
     stash_current(true, kind == CkKind::tail, kind == CkKind::hint);
-    if (kind == CkKind::fork)  // the ones that move with every request do not go to the SSD
-        for (const Stashed& e : stash_)
-            if (e.ckpt && e.tokens().size() == at) disk_write(e);
+    if (kind == CkKind::fork) ckpt_to_disk(at);  // the ones that move with every request do not go to the SSD
     trim_stash();
     info.swap_ms += ms_since(ts);
     info.ckpt = at;

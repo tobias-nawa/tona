@@ -154,6 +154,7 @@ void DiskCacheWriter::start(std::string dir, uint64_t fingerprint, double disk_g
     queue_.clear();
     stop_ = false;
     writing_ = false;
+    transient_ = false;
     if (!dir_.empty()) {
         running_ = true;
         worker_ = std::thread(&DiskCacheWriter::worker_loop, this);
@@ -168,6 +169,7 @@ void DiskCacheWriter::stop(bool drain) {
         if (!drain) {
             for (const Job& j : queue_) std::erase_if(pending_, [&](const Pending& p) { return p.path == j.path; });
             queue_.clear();
+            transient_ = writing_ && transient_;
         }
     }
     cv_.notify_all();
@@ -205,8 +207,24 @@ bool DiskCacheWriter::enqueue(backend::HostSnap snap, std::vector<float> logits)
     return enqueue_shared(std::move(sh), std::move(logits));
 }
 
-bool DiskCacheWriter::enqueue_shared(SharedSnap snap, std::vector<float> logits) {
+bool DiskCacheWriter::transient_free() const {
     std::lock_guard<std::mutex> lock(mu_);
+    return running_ && !stop_ && !transient_ && queue_.size() < MAX_QUEUED;
+}
+
+bool DiskCacheWriter::enqueue_transient(backend::HostSnap snap, std::vector<float> logits) {
+    SharedSnap sh;
+    sh.local = std::move(snap);
+    return enqueue_shared(std::move(sh), std::move(logits), true);
+}
+
+bool DiskCacheWriter::enqueue_shared(SharedSnap snap, std::vector<float> logits) {
+    return enqueue_shared(std::move(snap), std::move(logits), false);
+}
+
+bool DiskCacheWriter::enqueue_shared(SharedSnap snap, std::vector<float> logits, bool transient) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (transient && transient_) return false;
     if (!running_ || stop_ || dir_.empty()) return false;
     const std::string path = checkpoint_path(dir_, fingerprint_, snap.local.tokens, snap.local.image_tags);
     // The name is a 64-bit hash of the tokens and image digests: an existing valid or pending file under it is the
@@ -215,7 +233,8 @@ bool DiskCacheWriter::enqueue_shared(SharedSnap snap, std::vector<float> logits)
     if (has_locked(path, snap.local.tokens, snap.local.image_tags)) return false;
     if (queue_.size() >= MAX_QUEUED) return false;
     pending_.push_back({path, snap.local.tokens, snap.local.image_tags});
-    queue_.push_back({path, std::move(snap), std::move(logits)});
+    queue_.push_back({path, std::move(snap), std::move(logits), transient});
+    transient_ |= transient;
     cv_.notify_one();
     return true;
 }
@@ -260,10 +279,14 @@ void DiskCacheWriter::worker_loop() {
             queue_.pop_front();
             writing_ = true;
         }
+        const bool transient = job.transient;
+        const std::string path = job.path;
         process_job(job);
+        job = Job{};  // the snapshot is freed here, before the next transient one may be taken
         {
             std::lock_guard<std::mutex> lock(mu_);
-            std::erase_if(pending_, [&](const Pending& p) { return p.path == job.path; });
+            if (transient) transient_ = false;
+            std::erase_if(pending_, [&](const Pending& p) { return p.path == path; });
             writing_ = false;
             if (queue_.empty()) done_cv_.notify_all();
         }
@@ -291,15 +314,18 @@ bool DiskCacheWriter::write_segments(const SharedSnap& snap) const {
 }
 
 void DiskCacheWriter::process_job(Job& job) {
+    const std::lock_guard<std::mutex> files(file_mu_);
     const std::string tmp = job.path + ".tmp";
     // Segment files are named by the token ids alone, so a prefix with images would be shared by images that only
     // agree on the 30-bit ids; such checkpoints are written whole
     const bool with_images = !job.snap.local.image_tags.empty();
-    if (layout_.splittable() && !with_images)
+    if (layout_.splittable() && !with_images && !job.transient)
         promote_suffix_to_segment(job.snap, layout_, fingerprint_, min_prefix_tokens_);
     bool ok = false;
     if (job.snap.shared() && layout_.splittable() && !with_images)
         ok = write_segments(job.snap) && write_shared_checkpoint(tmp, fingerprint_, job.logits, job.snap, layout_);
+    else if (!job.snap.shared())
+        ok = write_checkpoint(tmp, fingerprint_, job.logits, job.snap.local);  // no second copy of the snapshot
     else
         ok = write_checkpoint(tmp, fingerprint_, job.logits, materialize_snap(job.snap, layout_));
     if (!ok) {
@@ -315,12 +341,47 @@ void DiskCacheWriter::process_job(Job& job) {
         std::filesystem::remove(tmp, rc);
         return;
     }
-    const std::vector<std::string> removed = prune_files(job.path);
+    publish(job.path, std::move(job.snap.local.tokens), !job.logits.empty(), std::move(job.snap.local.image_tags));
+}
+
+// A finished file: makes room under the limit and enters the index
+void DiskCacheWriter::publish(const std::string& path, std::vector<int32_t> tokens, bool logits,
+                              std::vector<backend::ImageTag> images) {
+    const std::vector<std::string> removed = prune_files(path);
     std::lock_guard<std::mutex> lock(mu_);
-    entries_.push_back(
-        {job.path, std::move(job.snap.local.tokens), !job.logits.empty(), std::move(job.snap.local.image_tags)});
+    entries_.push_back({path, std::move(tokens), logits, std::move(images)});
     for (const std::string& name : removed)
         std::erase_if(entries_, [&](const OnDisk& d) { return base_name(d.path) == name; });
+}
+
+bool DiskCacheWriter::write_now(const std::vector<int32_t>& tokens, const std::vector<backend::ImageTag>& images,
+                                bool logits, const std::function<bool(const std::string&)>& write) {
+    std::string path;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (!running_ || stop_ || dir_.empty()) return false;
+        path = checkpoint_path(dir_, fingerprint_, tokens, images);
+        if (has_locked(path, tokens, images)) return false;
+        pending_.push_back({path, tokens, images});
+    }
+    const std::lock_guard<std::mutex> files(file_mu_);
+    const std::string tmp = path + ".tmp";
+    std::error_code ec;
+    bool ok = write(tmp);
+    if (ok) {
+        std::filesystem::rename(tmp, path, ec);
+        ok = !ec;
+    }
+    if (!ok) {
+        std::filesystem::remove(tmp, ec);
+        fprintf(stderr, "Checkpoint not written: %s\n", path.c_str());
+    }
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        std::erase_if(pending_, [&](const Pending& p) { return p.path == path; });
+    }
+    if (ok) publish(path, tokens, logits, images);
+    return ok;
 }
 
 // Makes room: deletes orphaned .seg files first, then the longest unused .bin files (modification time, renewed on

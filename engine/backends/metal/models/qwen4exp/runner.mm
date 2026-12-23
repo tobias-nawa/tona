@@ -320,6 +320,17 @@ void Runner::stash(backend::HostSnap& out) const {
     out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
 }
 
+void Runner::stash_head(backend::HostSnap& out) const {
+    const Slot& s = cur();
+    if (!s.snap) throw std::runtime_error("Metal backend: stash without a save point");
+    metal::stash_head(s.st, layout_, s.snap_pos, out);
+    out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
+}
+
+const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0) const {
+    return metal::stash_kv_rows(cur().st, layout_, plane, row0);
+}
+
 size_t Runner::stash_bytes() const {
     const Slot& s = cur();
     if (!s.snap) return 0;

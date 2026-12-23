@@ -209,6 +209,27 @@ void Backend::stash(backend::HostSnap& s) const {
     s.pool.clear();
 }
 
+// The 507 MB-class recurrent state is already a host vector here (saved_state_); the head copies it into the snapshot,
+// the KV planes come from VRAM one piece at a time, on the same stream and with the same wait as export_kv
+std::vector<size_t> Backend::stash_plane_bytes() const {
+    std::vector<size_t> v;
+    for (const auto& [dev, row] : fwd_->kv_planes()) v.push_back(row);
+    return v;
+}
+
+void Backend::stash_head(backend::HostSnap& s) const {
+    if (!has_saved_) throw std::logic_error("Inkling backend: stash without save_state");
+    s.pos = (int64_t)snap_tokens_.size();
+    s.tokens = snap_tokens_;
+    s.state = saved_state_;
+    s.kv.clear(), s.dring.clear(), s.pool.clear();
+}
+
+const uint8_t* Backend::stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const {
+    fwd_->export_kv_rows(plane, row0, rows, scratch);
+    return scratch;
+}
+
 size_t Backend::stash_bytes() const { return has_saved_ ? saved_state_.size() + snap_tokens_.size() * kv_row_ : 0; }
 
 void Backend::unstash(const backend::HostSnap& s) {
@@ -322,6 +343,32 @@ void Forward::export_kv(uint8_t* host, int64_t n_pos) const {
         if (!h_.is_local(il)) host = copy_global_slot(slots_[slot], host, n8, nb, st_);
     }
     if (dspark_) dspark_->export_kv(host, n_pos, st_);
+    HIPCHECK(hipStreamSynchronize(st_));
+}
+
+std::vector<std::pair<const uint8_t*, size_t>> Forward::kv_planes() const {
+    std::vector<std::pair<const uint8_t*, size_t>> v;
+    const uint32_t n_core = h_.loop_end - h_.loop_start;
+    const size_t row = (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
+    const size_t row8 = (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
+    for (uint32_t slot = 0; slot < slots_.size(); slot++) {
+        const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
+        if (h_.is_local(il)) continue;
+        const Slot& s = slots_[slot];
+        if (s.K8) {
+            v.emplace_back(s.K8, row8);
+        } else {
+            v.emplace_back(reinterpret_cast<const uint8_t*>(s.K), row);
+            v.emplace_back(reinterpret_cast<const uint8_t*>(s.V), row);
+        }
+    }
+    if (dspark_) dspark_->kv_planes(v);
+    return v;
+}
+
+void Forward::export_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* host) const {
+    const auto [dev, row] = kv_planes().at(plane);
+    HIPCHECK(hipMemcpyAsync(host, dev + row0 * row, rows * row, hipMemcpyDeviceToHost, st_));
     HIPCHECK(hipStreamSynchronize(st_));
 }
 

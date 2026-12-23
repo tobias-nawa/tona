@@ -351,6 +351,26 @@ void Runner::stash(backend::HostSnap& out) const {
     out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
 }
 
+// What stash() fills except the KV rows: the pieces of the file path read those where they lie
+void Runner::stash_head(backend::HostSnap& out) const {
+    const Slot& s = cur();
+    if (!s.snap) throw std::runtime_error("Metal backend: stash without a save point");
+    out.state.resize(layout_.recurrent + 4);
+    uint8_t* p = out.state.data();
+    for (const Buf& b : buffers(s.st.saved)) std::memcpy(p, b.b.contents, b.b.length), p += b.b.length;
+    std::memset(p, 0, 4);
+    out.kv.clear(), out.pool.clear();
+    out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
+}
+
+// Row `row0` of plane `plane` of the save point: plane 2i is K and 2i + 1 is V of attention layer i, as in stash().
+// K and V below snap_pos do not change while later passes append behind it (the caller reads between passes).
+const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0) const {
+    const Slot& s = cur();
+    const Buf& b = plane % 2 == 0 ? s.st.kv_k[plane / 2] : s.st.kv_v[plane / 2];
+    return static_cast<const uint8_t*>(b.b.contents) + row0 * layout_.kv;
+}
+
 size_t Runner::stash_bytes() const {
     const Slot& s = cur();
     return s.snap ? backend::snap_total_bytes(layout_.recurrent + 4, s.snap_pos * layout_.kv_row(), 0) : 0;

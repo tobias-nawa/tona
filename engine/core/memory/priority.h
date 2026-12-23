@@ -123,6 +123,31 @@ inline bool stash_fits(double bytes, double cap_gb, double free_bytes, double ev
     return bytes <= cap_gb * 1e9 && bytes + reserve_gb * 1e9 <= free_bytes + evictable;
 }
 
+// Free RAM that must remain after the copy of a snapshot that lives only for one write to the SSD (seconds, never in
+// stash_). The lasting stash keeps stash_reserve_gb() because it stays in RAM next to the experts and the page cache;
+// the transient copy only has to leave the system its working room while the copy exists: 3% of the total RAM, at
+// least 1 GB (room for the write's own file cache; 0.96 GB on 32 GB rounds up to 1). On unified memory the copy can
+// still push out model pages (32 GB Mac, Ornith: a 0.4 GB copy took about 2 GB of resident model pages away).
+// Work keeps the full reserve: the user's own programs come first there. Never above the lasting reserve, and the test
+// override of that reserve applies to both.
+inline double transient_floor_gb_for(Priority p, double total_ram_gb) {
+    const double reserve = stash_reserve_gb_for(p, total_ram_gb);
+    if (p == Priority::Work || total_ram_gb <= 0.0) return reserve;
+    return std::min(reserve, std::max(1.0, 0.03 * total_ram_gb));
+}
+
+inline double transient_floor_gb() { return transient_floor_gb_for(priority(), total_ram_bytes() / 1e9); }
+
+// Does a snapshot of `bytes` that is written to the SSD and freed right after fit? It asks for the peak of the copy
+// and the floor above, not for budget or evictable entries: it never enters the stash and never pushes one out.
+inline bool transient_fits(double bytes, double free_bytes, double floor_gb) {
+    return bytes + floor_gb * 1e9 <= free_bytes;
+}
+
+inline bool transient_fits(double bytes, double free_bytes) {
+    return transient_fits(bytes, free_bytes, transient_floor_gb());
+}
+
 inline bool stash_fits(double bytes, double cap_gb, double free_bytes, double evictable) {
     return stash_fits(bytes, cap_gb, free_bytes, evictable, stash_reserve_gb());
 }

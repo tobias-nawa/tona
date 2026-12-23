@@ -14,6 +14,7 @@
 #include <fstream>
 #include <limits>
 
+#include "server/cache/checkpoint_tags.h"
 #include "server/cache/new_file.h"
 
 namespace tona::server {
@@ -74,35 +75,6 @@ bool expected_v5_meta_size(const DiskV5Ext& ext, uint64_t& out) {
 
 bool expected_v5_size(const DiskHead& hd, const DiskV5Ext& ext, uint64_t& out) {
     return expected_v5_meta_size(ext, out) && add_payload_size(hd, out);
-}
-
-DiskImageTag to_disk(const backend::ImageTag& t) {
-    DiskImageTag d{t.begin, t.rows, t.px_w, t.px_h, 0, {}};
-    std::copy(t.hash.begin(), t.hash.end(), d.hash);
-    return d;
-}
-
-backend::ImageTag from_disk(const DiskImageTag& d) {
-    backend::ImageTag t{d.begin, d.rows, d.px_w, d.px_h, {}};
-    std::copy(d.hash, d.hash + sizeof d.hash, t.hash.begin());
-    return t;
-}
-
-bool read_image_tags(std::istream& in, uint64_t n, std::vector<backend::ImageTag>& out) {
-    std::vector<DiskImageTag> recs(static_cast<size_t>(n));
-    if (!in.read(reinterpret_cast<char*>(recs.data()),
-                 static_cast<std::streamsize>(recs.size() * sizeof(DiskImageTag))))
-        return false;
-    out.clear();
-    for (const DiskImageTag& d : recs) out.push_back(from_disk(d));
-    return true;
-}
-
-void put_image_tags(NewFile& out, const std::vector<backend::ImageTag>& tags) {
-    for (const backend::ImageTag& t : tags) {
-        const DiskImageTag d = to_disk(t);
-        out.put(&d, sizeof d);
-    }
 }
 
 bool images_match(const backend::HostSnap& h, const CheckpointExpect& want) {
@@ -290,19 +262,45 @@ std::string segment_path(const std::string& dir, uint64_t fingerprint, const Seg
     return (std::filesystem::path(dir) / segment_filename(fingerprint, id)).string();
 }
 
-bool write_checkpoint(const std::string& path, uint64_t fingerprint, const std::vector<float>& logits,
-                      const backend::HostSnap& h) {
-    const DiskHead hd{DISK_MAGIC,  DISK_VERSION,  fingerprint,    h.tokens.size(),    h.pos,
-                      h.commit,    h.parity,      h.rope_delta,   logits.size(),      h.state.size(),
-                      h.kv.size(), h.pool.size(), h.dring.size(), h.image_tags.size()};
+bool write_checkpoint_pieces(const std::string& path, uint64_t fingerprint, const std::vector<float>& logits,
+                             const backend::HostSnap& h, const KvPieces& kv, const std::function<bool()>& cancel) {
+    size_t n_kv = 0, row_max = 0;
+    for (const KvPlane& p : kv.planes) n_kv += p.row_bytes * p.rows, row_max = std::max(row_max, p.row_bytes);
+    const DiskHead hd{DISK_MAGIC, DISK_VERSION,  fingerprint,    h.tokens.size(),    h.pos,
+                      h.commit,   h.parity,      h.rope_delta,   logits.size(),      h.state.size(),
+                      n_kv,       h.pool.size(), h.dring.size(), h.image_tags.size()};
     // 0600: the content is a function of the prompt text
     NewFile out(path);
     out.put(&hd, sizeof hd);
     out.put(h.tokens.data(), h.tokens.size() * sizeof(int32_t));
     out.put(logits.data(), logits.size() * sizeof(float));
-    for (const auto* v : {&h.state, &h.kv, &h.pool, &h.dring}) out.put(v->data(), v->size());
+    out.put(h.state.data(), h.state.size());
+    std::vector<uint8_t> scratch(kv.piece_bytes ? std::max(kv.piece_bytes, row_max) : 0);
+    try {
+        for (size_t p = 0; p < kv.planes.size(); ++p) {
+            const KvPlane& pl = kv.planes[p];
+            const size_t per = kv.piece_bytes ? std::max<size_t>(1, kv.piece_bytes / pl.row_bytes) : pl.rows;
+            for (size_t row = 0; row < pl.rows && out.ok(); row += per) {
+                if (cancel && cancel()) return false;
+                const size_t n = std::min(per, pl.rows - row);
+                out.put(kv.rows(p, row, n, scratch.data()), n * pl.row_bytes);
+            }
+        }
+    } catch (const std::exception&) {
+        return false;  // a failed read: the caller removes the half file
+    }
+    out.put(h.pool.data(), h.pool.size());
+    out.put(h.dring.data(), h.dring.size());
     put_image_tags(out, h.image_tags);
     return out.ok();
+}
+
+bool write_checkpoint(const std::string& path, uint64_t fingerprint, const std::vector<float>& logits,
+                      const backend::HostSnap& h) {
+    KvPieces whole;  // one piece per plane: the snapshot's own memory, no copy
+    if (!h.kv.empty()) whole.planes = {{h.kv.size(), 1}};
+    whole.rows = [&](size_t, size_t, size_t, uint8_t*) { return h.kv.data(); };
+    return write_checkpoint_pieces(path, fingerprint, logits, h, whole);
 }
 
 bool write_segment_file(const std::string& path, uint64_t fingerprint, const KvSegment& seg,

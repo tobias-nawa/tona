@@ -204,7 +204,7 @@ void restore_after(id<MTLCommandBuffer> cb, SeqState& s, int m, int nb, uint32_t
     s.live.start = ple_ring_slot(s.backup.start, (uint32_t)m, ring_cap);
 }
 
-void stash(const SeqState& s, const SeqLayout& l, int64_t pos, backend::HostSnap& out) {
+void stash_head(const SeqState& s, const SeqLayout& l, int64_t pos, backend::HostSnap& out) {
     out.state.resize(l.recurrent + 4);
     uint8_t* p = out.state.data();
     for (const Buf& b : buffers(s.saved)) {
@@ -212,16 +212,28 @@ void stash(const SeqState& s, const SeqLayout& l, int64_t pos, backend::HostSnap
         p += b.b.length;
     }
     std::memcpy(p, &s.saved.start, 4);
-    const uint64_t kvb = pos * l.kv, poolb = l.pool_rows(pos) * l.pool;
-    out.kv.resize(l.n_qsa * 2 * kvb);
+    const uint64_t poolb = l.pool_rows(pos) * l.pool;
     out.pool.resize(l.n_qsa * poolb);
+    for (uint32_t i = 0; i < l.n_qsa; i++) std::memcpy(out.pool.data() + i * poolb, s.idx_pool[i].b.contents, poolb);
+    out.kv.clear();
+    out.dring.clear();
+}
+
+// Row `row0` of plane `plane`: plane 2i is K and 2i + 1 is V of QSA layer i, as stash() lays them out
+const uint8_t* stash_kv_rows(const SeqState& s, const SeqLayout& l, size_t plane, size_t row0) {
+    const Buf& b = plane % 2 == 0 ? s.kv_k[plane / 2] : s.kv_v[plane / 2];
+    return static_cast<const uint8_t*>(b.b.contents) + row0 * l.kv;
+}
+
+void stash(const SeqState& s, const SeqLayout& l, int64_t pos, backend::HostSnap& out) {
+    stash_head(s, l, pos, out);
+    const uint64_t kvb = pos * l.kv;
+    out.kv.resize(l.n_qsa * 2 * kvb);
     uint8_t* k = out.kv.data();
     for (uint32_t i = 0; i < l.n_qsa; i++) {
         std::memcpy(k, s.kv_k[i].b.contents, kvb), k += kvb;
         std::memcpy(k, s.kv_v[i].b.contents, kvb), k += kvb;
-        std::memcpy(out.pool.data() + i * poolb, s.idx_pool[i].b.contents, poolb);
     }
-    out.dring.clear();
 }
 
 void unstash(SeqState& s, const SeqLayout& l, const backend::HostSnap& in) {

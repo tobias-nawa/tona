@@ -276,6 +276,15 @@ void DSpark::export_kv(uint8_t* host, int64_t n_pos, hipStream_t st) const {
     }
 }
 
+void DSpark::kv_planes(std::vector<std::pair<const uint8_t*, size_t>>& out) const {
+    const size_t row = (size_t)(nkv_ * hd_) * sizeof(_Float16);
+    for (int l = 0; l < kLayers; l++) {
+        if (layers_[l].is_swa) continue;
+        out.emplace_back(reinterpret_cast<const uint8_t*>(layers_[l].K_cache), row);
+        out.emplace_back(reinterpret_cast<const uint8_t*>(layers_[l].V_cache), row);
+    }
+}
+
 void DSpark::import_kv(const uint8_t* host, int64_t n_pos, hipStream_t st) {
     if (n_pos <= 0) return;
     const size_t nb = (size_t)n_pos * (size_t)(nkv_ * hd_) * sizeof(_Float16);

@@ -47,6 +47,8 @@ public:
     void load_state();
     void stash(backend::HostSnap& s) const;
     size_t stash_bytes() const;
+    void stash_head(backend::HostSnap& out) const;
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0) const;
     void unstash(const backend::HostSnap& s);
     bool snap_fits(const backend::HostSnap& s) const;
 

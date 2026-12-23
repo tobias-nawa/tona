@@ -370,7 +370,8 @@ bool Generator::park_stream(Stream& s, ParkedSnap& out) {
     const double need = static_cast<double>(backend_.stash_bytes());
     const double free = backend::free_ram_bytes();
     const bool ram_ok = need == 0 || backend::stash_fits(need, ram_gb_, free, stash_held_bytes(true));
-    const bool disk_ok = !disk_dir_.empty() && (need == 0 || need + backend::stash_reserve_gb() * 1e9 <= free);
+    // The file needs the copy only for the write: the transient floor, not the reserve of a lasting stash
+    const bool disk_ok = !disk_dir_.empty() && (need == 0 || backend::transient_fits(need, free));
     if (!ram_ok && !disk_ok) return false;
     if (ram_ok && need > 0) make_room(need);
     backend::HostSnap snap;

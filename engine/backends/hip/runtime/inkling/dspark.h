@@ -132,6 +132,8 @@ public:
     void export_state(uint8_t* host, hipStream_t st) const;
     void import_state(const uint8_t* host, hipStream_t st);
     void export_kv(uint8_t* host, int64_t n_pos, hipStream_t st) const;
+    // Device buffer and bytes of one position of each K and V cache that export_kv writes, in its order
+    void kv_planes(std::vector<std::pair<const uint8_t*, size_t>>& out) const;
     void import_kv(const uint8_t* host, int64_t n_pos, hipStream_t st);
     const std::vector<int64_t>& target_layers() const { return target_layers_; }
     size_t vram_bytes() const { return vram_; }

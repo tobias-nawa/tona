@@ -63,6 +63,10 @@ public:
     void load_state();
     void stash(backend::HostSnap& s) const;
     size_t stash_bytes() const;
+    bool stash_in_pieces() const { return true; }  // the DSpark caches are planes behind those of the global layers
+    std::vector<size_t> stash_plane_bytes() const;
+    void stash_head(backend::HostSnap& s) const;
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0) const;
     void unstash(const backend::HostSnap& s);
     bool snap_fits(const backend::HostSnap& s) const;
     size_t state_bytes() const;
