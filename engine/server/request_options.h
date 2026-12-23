@@ -21,9 +21,9 @@ void configure_job(Job& job, const Request& q, const ChatFormat* chat = nullptr)
 
 // Room for the answer: thinking ends at max_tokens - min(2048, max_tokens / 4) at the latest, otherwise high effort on
 // hard tasks thinks past Claude Code's limit (8,192) and no code arrives (research/measurements/2026-10-26-effort.md:
-// 8 of 23 tasks above 8,000 thinking tokens). With TONA_THINK_RESERVE=1 the same room is kept when thinking is off in
-// the request, the client gave max_tokens, and the model opens thinking itself (Inkling, `model_opens_think`); the
-// budget counts from the model's own opening token.
+// 8 of 23 tasks above 8,000 thinking tokens). On by default (TONA_THINK_RESERVE=0 switches it off) the same room is
+// kept when thinking is off in the request, the client gave max_tokens, and the model opens thinking itself (Inkling,
+// `model_opens_think`); the budget counts from the model's own opening token.
 void cap_think_budget(Job& job, int max_tokens, bool model_opens_think);
 
 }  // namespace tona::server
