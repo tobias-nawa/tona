@@ -65,8 +65,8 @@ void register_forget_routes(ServerContext& ctx) {
         // Lookback summaries, ledger and project memory of the chat (engine/context)
         ContextHook::Forgotten lb;
         if (ctx.context) {
-            const uint64_t tenant = tenant_hash_for_request(req, "");
-            lb = t->all ? ctx.context->forget_all(tenant) : ctx.context->forget_session(tenant, t->name);
+            // The server has one key and /admin needs it: the route acts for every user id, like it does for the files
+            lb = t->all ? ctx.context->forget_all(std::nullopt) : ctx.context->forget_session(std::nullopt, t->name);
         }
         // The files of models that are not loaded
         const char* dir = tona::env::text("TONA_PROMPT_CACHE");

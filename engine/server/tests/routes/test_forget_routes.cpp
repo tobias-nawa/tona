@@ -4,12 +4,19 @@
 #include <atomic>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "base/env.h"
+#include "context/chat_tag.h"
+#include "context/persist.h"
+#include "context/session.h"
 #include "models/chat/chat_format.h"
 #include "models/model_registry.h"
+#include "server/context/context_hook.h"
 #include "server/server_context.h"
 #include "server/tests/preempt_fixture.h"
 #include "testing/gate_fixture.h"
@@ -179,9 +186,66 @@ void test_a_running_chat() {
     check(next && next->status == 200, "the server answers the next request");
 }
 
+std::vector<Message> talk(const std::string& file) {
+    return {{"system", "System.", "", {}},
+            {"user", "Build the exporter.", "", {}},
+            {"assistant", "Decision: keep the amounts in " + file + ".", "", {}},
+            {"user", "Now the last step.", "", {}},
+            {"assistant", "Done.", "", {}}};
+}
+
+bool anywhere_below(const std::filesystem::path& dir, const std::string& needle) {
+    std::error_code ec;
+    for (const auto& f : std::filesystem::recursive_directory_iterator(dir, ec)) {
+        std::ifstream in(f.path(), std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (bytes.find(needle) != std::string::npos) return true;
+    }
+    return false;
+}
+
+// The server has one key: the route removes the chat's Lookback data under every user id, and only that chat's
+void test_every_user_id_of_the_chat() {
+    Loaded l;
+    const std::filesystem::path cache = l.dir.path() / "lookback";
+    ContextSettings set;
+    set.mode = LookbackMode::On;
+    set.summaries = false;
+    set.persist = true;
+    set.cache_dir = cache.string();
+    set.params.n_ctx = 8000;
+    l.ts.ctx.context = std::make_unique<ContextHook>(l.ts.ctx, set);
+    auto& store = l.ts.ctx.context->store();
+    auto rough = [](const std::string& s) { return (s.size() + 3) / 4; };
+    auto scope = [](uint64_t tenant, const std::string& chat) {
+        tona::context::SessionScope s;
+        s.tenant_hash = tenant;
+        s.session_key = chat;
+        s.chat_tag = tona::context::chat_tag_of(chat);
+        return s;
+    };
+    (void)store.observe(talk("named_by_user_one.csv"), rough, scope(1, "tona-chat-x"));
+    (void)store.observe(talk("named_by_user_two.csv"), rough, scope(2, "tona-chat-x"));  // same name, another user id
+    (void)store.observe(talk("named_without_user.csv"), rough, scope(3, "tona-chat-x"));
+    (void)store.observe(talk("other_chat_of_user_one.csv"), rough, scope(1, "tona-chat-y"));
+    check(anywhere_below(cache, "named_by_user_two.csv"), "the summaries are on disk before the deletion");
+    httplib::Client cli("127.0.0.1", l.ts.port);
+    const auto r = cli.Post("/admin/forget", auth(), R"({"session":"tona-chat-x"})", "application/json");
+    check(r && r->status == 200 && json::parse(r->body)["lookback"] == 3, "the route counts the sessions of 3 users");
+    check(!anywhere_below(cache, "named_by_user_one.csv") && !anywhere_below(cache, "named_by_user_two.csv") &&
+              !anywhere_below(cache, "named_without_user.csv"),
+          "nothing of the chat stays under any user id");
+    check(anywhere_below(cache, "other_chat_of_user_one.csv"), "another session of the same user stays");
+    const auto all = cli.Post("/admin/forget", auth(), R"({"all":true})", "application/json");
+    check(all && all->status == 200 && json::parse(all->body)["lookback"] == 1 &&
+              !anywhere_below(cache, "other_chat_of_user_one.csv"),
+          "forget all removes every user's sessions");
+}
+
 }  // namespace
 
 int main() {
+    test_every_user_id_of_the_chat();
     test_gate_like_the_sibling_routes();
     test_bodies();
     test_a_running_chat();

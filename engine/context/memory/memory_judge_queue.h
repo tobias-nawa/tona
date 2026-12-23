@@ -41,7 +41,7 @@ public:
     void push(JudgeItem item);  // drops the oldest when full
     size_t size() const;
     // Drops the waiting sentences of the tenant that came from the chat (`chat` empty: from any chat with a tag)
-    void erase_chat(uint64_t tenant, const std::string& chat);
+    void erase_chat(std::optional<uint64_t> tenant, const std::string& chat);
 
     // Judges queued sentences until `max_items` are done, the queue is empty, `stop()` is true or the judge cannot
     // answer. Returns how many entries were added.

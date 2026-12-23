@@ -176,7 +176,7 @@ context::SessionScope session_scope_from_request(const httplib::Request& req, co
     return scope;
 }
 
-ContextHook::Forgotten ContextHook::forget_session(uint64_t tenant, const std::string& session) {
+ContextHook::Forgotten ContextHook::forget_session(std::optional<uint64_t> tenant, const std::string& session) {
     Forgotten out;
     const uint64_t tag = context::chat_tag_of(session);
     if (tag == 0) return out;
@@ -187,7 +187,7 @@ ContextHook::Forgotten ContextHook::forget_session(uint64_t tenant, const std::s
     return out;
 }
 
-ContextHook::Forgotten ContextHook::forget_all(uint64_t tenant) {
+ContextHook::Forgotten ContextHook::forget_all(std::optional<uint64_t> tenant) {
     Forgotten out;
     out.lookback = store_.forget_tenant(tenant);
     const context::ChatForgot notes = memory_.forget_chat(tenant, "");

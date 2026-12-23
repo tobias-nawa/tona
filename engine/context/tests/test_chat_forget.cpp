@@ -128,6 +128,18 @@ void test_project_memory() {
     const ChatForgot all = st.forget_chat(kTenant, "");
     CHECK(all.removed == 1 && all.kept == 1);
     CHECK(!anywhere_below(tmp.dir, "vendor folder holds"));
+    // Without a tenant the notes of every tenant of the chat go (the delete route), another chat's stay
+    CHECK(st.add(kTenant, kProject, note(MemoryKind::Fact, "Tenant one wrote this note.", b, false)) ==
+          StoreResult::Ok);
+    CHECK(st.set_enabled(kTenant + 2, kProject, true, {"repo", "/work/repo"}) == StoreResult::Ok);
+    CHECK(st.add(kTenant + 2, kProject, note(MemoryKind::Fact, "Tenant three wrote this note.", b, false)) ==
+          StoreResult::Ok);
+    CHECK(st.add(kTenant + 2, kProject, note(MemoryKind::Fact, "Tenant three other chat note.", a, false)) ==
+          StoreResult::Ok);
+    CHECK(st.forget_chat(std::nullopt, b).removed == 2);
+    CHECK(!anywhere_below(tmp.dir, "Tenant one wrote") && !anywhere_below(tmp.dir, "Tenant three wrote"));
+    CHECK(anywhere_below(tmp.dir, "Tenant three other chat"));
+    CHECK(st.forget_chat(std::nullopt, "").removed == 1);
     // Another tenant keeps its notes
     CHECK(st.set_enabled(kTenant + 1, kProject, true, {"repo", "/work/repo"}) == StoreResult::Ok);
     CHECK(st.add(kTenant + 1, kProject, note(MemoryKind::Fact, "Other tenant fact stays here.", a, false)) ==

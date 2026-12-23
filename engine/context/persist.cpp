@@ -274,22 +274,23 @@ size_t PersistStore::prune(int64_t now_epoch_s) const {
 
 namespace {
 
-// True when the file at path is a Lookback file of this tenant that belongs to chat_tag (0 = any chat).
-bool belongs_to_chat(const fs::path& path, uint64_t tenant_hash, uint64_t chat_tag) {
+// True when the file at path is a Lookback file of this tenant (no tenant: any) that belongs to chat_tag (0 = any
+// chat).
+bool belongs_to_chat(const fs::path& path, std::optional<uint64_t> tenant_hash, uint64_t chat_tag) {
     std::ifstream in(path, std::ios::binary);
     if (!in) return false;
     const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     const json doc = json::parse(raw, nullptr, false);
     if (doc.is_discarded() || !doc.is_object()) return false;
     uint64_t tenant = 0, tag = 0;
-    if (!parse_tenant_hash(doc, tenant) || tenant != tenant_hash) return false;
+    if (!parse_tenant_hash(doc, tenant) || (tenant_hash && tenant != *tenant_hash)) return false;
     if (doc.contains("chat_tag") && doc["chat_tag"].is_string()) parse_hex64(doc["chat_tag"].get<std::string>(), tag);
     return chat_tag == 0 || tag == chat_tag;
 }
 
 }  // namespace
 
-std::vector<uint64_t> PersistStore::erase_chat(uint64_t tenant_hash, uint64_t chat_tag) const {
+std::vector<uint64_t> PersistStore::erase_chat(std::optional<uint64_t> tenant_hash, uint64_t chat_tag) const {
     std::vector<uint64_t> gone;
     if (dir_.empty()) return gone;
     std::error_code ec;

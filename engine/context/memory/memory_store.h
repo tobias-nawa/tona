@@ -101,7 +101,10 @@ public:
     // and that the user did not ask for. An entry that the user asked for stays and is counted in `kept`. Nothing is
     // added to the erased hashes, so another chat can bring the statement back. An empty `chat` means every chat that
     // has a tag.
-    ChatForgot forget_chat(uint64_t tenant, const std::string& chat);
+    // No tenant: the notes of every tenant of this folder (the delete route acts for the whole server)
+    ChatForgot forget_chat(std::optional<uint64_t> tenant, const std::string& chat);
+    std::vector<uint64_t> tenants() const;
+    ChatForgot forget_in_tenant(uint64_t tenant, const std::string& chat);
 
     // The setting for every project that has none of its own (`tona memory on --all`), per tenant.
     bool default_enabled(uint64_t tenant) const;

@@ -400,12 +400,12 @@ std::optional<Ledger> SessionStore::ledger_for_conversation(const SessionScope& 
     return best->ledger;
 }
 
-size_t SessionStore::forget_chat(uint64_t tenant_hash, uint64_t chat_tag) {
+size_t SessionStore::forget_chat(std::optional<uint64_t> tenant_hash, uint64_t chat_tag) {
     std::lock_guard lk(mu_);
     std::set<uint64_t> sessions;
     for (auto it = sessions_.begin(); it != sessions_.end();) {
         const auto next = std::next(it);
-        if (it->tenant_hash == tenant_hash && (chat_tag == 0 || it->chat_tag == chat_tag)) {
+        if ((!tenant_hash || it->tenant_hash == *tenant_hash) && (chat_tag == 0 || it->chat_tag == chat_tag)) {
             sessions.insert(it->fingerprint != 0 ? it->fingerprint : it->id);
             erase_session(it);
         }
@@ -417,7 +417,7 @@ size_t SessionStore::forget_chat(uint64_t tenant_hash, uint64_t chat_tag) {
     return sessions.size();
 }
 
-size_t SessionStore::forget_tenant(uint64_t tenant_hash) { return forget_chat(tenant_hash, 0); }
+size_t SessionStore::forget_tenant(std::optional<uint64_t> tenant_hash) { return forget_chat(tenant_hash, 0); }
 
 void SessionStore::clear() {
     std::lock_guard lk(mu_);

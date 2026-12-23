@@ -209,8 +209,9 @@ public:
     // Deleting a chat: drops the live sessions of the tenant with this chat tag and the files of its persisted
     // summaries and ledgers. Returns how many sessions that were. `forget_tenant` does the same for every session of
     // the tenant.
-    size_t forget_chat(uint64_t tenant_hash, uint64_t chat_tag);
-    size_t forget_tenant(uint64_t tenant_hash);
+    // No tenant: the sessions of every tenant (the delete route acts for the whole server).
+    size_t forget_chat(std::optional<uint64_t> tenant_hash, uint64_t chat_tag);
+    size_t forget_tenant(std::optional<uint64_t> tenant_hash);
 
     void clear();
     size_t sessions() const;

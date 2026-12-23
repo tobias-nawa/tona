@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Deleting what the project memory took from a chat (#1644).
 #include <algorithm>
+#include <filesystem>
 #include <set>
 
 #include "context/memory/memory_store.h"
@@ -29,9 +30,38 @@ bool next_source(MemoryEntry& e, const std::string& chat) {
 
 }  // namespace
 
-ChatForgot MemoryStore::forget_chat(uint64_t tenant, const std::string& chat) {
+std::vector<uint64_t> MemoryStore::tenants() const {
+    std::vector<uint64_t> out;
+    if (!active()) return out;
+    const std::lock_guard<std::mutex> lock(mu_);
+    std::error_code ec;
+    for (const auto& de : std::filesystem::directory_iterator(dir_, ec)) {
+        if (ec) break;
+        const std::string name = de.path().filename().string();
+        if (name.size() < 18 || name[16] != '-' || de.path().extension() != ".json") continue;
+        try {
+            size_t used = 0;
+            const uint64_t t = std::stoull(name.substr(0, 16), &used, 16);
+            if (used == 16 && std::find(out.begin(), out.end(), t) == out.end()) out.push_back(t);
+        } catch (const std::exception&) {
+        }
+    }
+    return out;
+}
+
+ChatForgot MemoryStore::forget_chat(std::optional<uint64_t> tenant, const std::string& chat) {
     ChatForgot out;
     if (!active()) return out;
+    if (tenant) return forget_in_tenant(*tenant, chat);
+    for (const uint64_t t : tenants()) {
+        const ChatForgot one = forget_in_tenant(t, chat);
+        out.removed += one.removed, out.kept += one.kept;
+    }
+    return out;
+}
+
+ChatForgot MemoryStore::forget_in_tenant(uint64_t tenant, const std::string& chat) {
+    ChatForgot out;
     for (const MemoryProject& listed : list(tenant)) {
         const std::lock_guard<std::mutex> lock(mu_);
         const MemoryProject* cur = load_locked(tenant, listed.key);

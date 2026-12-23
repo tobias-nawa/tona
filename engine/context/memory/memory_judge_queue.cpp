@@ -38,10 +38,10 @@ void JudgeQueue::push(JudgeItem item) {
     items_.push_back(std::move(item));
 }
 
-void JudgeQueue::erase_chat(uint64_t tenant, const std::string& chat) {
+void JudgeQueue::erase_chat(std::optional<uint64_t> tenant, const std::string& chat) {
     const std::lock_guard<std::mutex> lock(mu_);
     std::erase_if(items_, [&](const JudgeItem& i) {
-        return i.tenant == tenant && (chat.empty() ? !i.chat.empty() : i.chat == chat);
+        return (!tenant || i.tenant == *tenant) && (chat.empty() ? !i.chat.empty() : i.chat == chat);
     });
 }
 

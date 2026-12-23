@@ -52,7 +52,7 @@ public:
 
     // Deleting a chat: removes the files of `tenant_hash` that carry `chat_tag` (0: every file of the tenant) and
     // returns the fingerprints of the sessions they held.
-    std::vector<uint64_t> erase_chat(uint64_t tenant_hash, uint64_t chat_tag) const;
+    std::vector<uint64_t> erase_chat(std::optional<uint64_t> tenant_hash, uint64_t chat_tag) const;
 
     // Removes entries older than max_age_s and oldest entries above max_total_bytes. Returns number of files removed.
     size_t prune(int64_t now_epoch_s = 0) const;

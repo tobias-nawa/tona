@@ -88,7 +88,7 @@ public:
     size_t judge_waiting() const { return queue_.size(); }
     // Deleting a chat (`chat`: its tag in hex; empty: every chat with a tag): the entries that came out of it go, the
     // ones the user asked for stay and are counted, and the sentences of it that wait for the judge are dropped.
-    ChatForgot forget_chat(uint64_t tenant, const std::string& chat) {
+    ChatForgot forget_chat(std::optional<uint64_t> tenant, const std::string& chat) {
         queue_.erase_chat(tenant, chat);
         return store_.forget_chat(tenant, chat);
     }
