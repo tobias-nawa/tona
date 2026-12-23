@@ -59,6 +59,10 @@ Every `/tona/v1/*` JSON response carries `"api_version": "1"`.
 | `POST /admin/yield` | `POST /tona/v1/scheduler/yield` |
 | `POST /admin/models/refresh` | `POST /tona/v1/models/refresh` |
 
+### Deleting stored conversations (`POST /admin/forget`)
+
+Body: exactly one of `{"session": "<name>"}` (the name a client sends in `X-Tona-Session` or `X-Tona-Chat`, 1 to 128 bytes) or `{"all": true}`. The requests of that chat are cancelled, then its stash entries, idle slots and files of the prompt cache go ([what is stored](prompt-cache.md#what-is-stored-on-disk)). Answer `200` `{"files", "stash", "bytes", "slot", "slots", "lookback", "memory", "all"}`; zeros when nothing was stored. Errors `{"error": {"code", "message"}}`: `400 invalid_request`, `503 busy` (its requests have not ended in 20 s; the deletion still happens when they have), `500 partial` (some files could not be removed; `removed` holds the counts). A request field `"tona_store": false` (or the header `X-Tona-Store: 0`) keeps the request out of the SSD cache.
+
 `GET /health` remains available for lightweight readiness probes (`{"status": "ok"|"idle"|"loading", "state", "model", "n_ctx"}`).
 
 ## OpenAI and Anthropic inference routes (`/v1/*`)
