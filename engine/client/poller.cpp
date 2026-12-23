@@ -29,6 +29,7 @@ constexpr size_t kMaxStatusBytes = size_t(2) << 20;  // 2 MiB cap on /status JSO
 class StatusPoller {
 public:
     StatusPoller(Shared& sh, const PollerConfig& cfg) : sh_(sh), cfg_(cfg), client_(cfg.url) {
+        if (cfg.local) client::fast_refusal(client_);
         client_.set_connection_timeout(std::chrono::milliseconds(client::kPollConnectTimeoutMs));
         client_.set_read_timeout(2, 0);
     }
@@ -59,7 +60,7 @@ private:
         httplib::Headers headers;
         if (!cfg_.api_key.empty()) headers.emplace("Authorization", "Bearer " + cfg_.api_key);
         auto res = client_.Get("/status", headers);
-        silent_ = client::reach_of(res) == client::Reach::Silent;
+        silent_ = client::reach_of(res, client::port_of_url(cfg_.url)) == client::Reach::Silent;
         std::lock_guard lk(sh_.mu);
         store_status(res);
         sh_.rate.push_back(sample_rates(t));

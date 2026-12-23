@@ -3,9 +3,14 @@
 // A server that accepts connections and answers late is busy, not "not running": three stubs (refused, answers after
 // 5 s, never answers) against the status fetch, the agent launcher check and the wait for a busy server.
 #include <atomic>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 #include <chrono>
 #include <sstream>
 #include <thread>
+#include <vector>
 
 #include "base/io/httplib_include.h"
 #include "client/agents/agent_server.h"
@@ -53,6 +58,62 @@ private:
 };
 
 double seconds_since(Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); }
+
+#ifdef _WIN32
+using Sock = SOCKET;
+#else
+using Sock = int;
+#endif
+
+void set_nonblocking(Sock s) {
+#ifdef _WIN32
+    u_long on = 1;
+    ::ioctlsocket(s, FIONBIO, &on);
+#else
+    ::fcntl(s, F_SETFL, ::fcntl(s, F_GETFL, 0) | O_NONBLOCK);
+#endif
+}
+
+// A listener that never accepts, with its accept queue filled: Linux drops the next SYN (the connect times out),
+// Windows refuses it. Both mean a busy server, and both must come out as Silent, not as "not running".
+void test_a_full_accept_queue_is_busy_not_down() {
+    const auto close_socket = [](Sock s) {
+#ifdef _WIN32
+        ::closesocket(s);
+#else
+        ::close(s);
+#endif
+    };
+    Sock listener = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    EXPECT(::bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
+    EXPECT(::listen(listener, 1) == 0);
+    socklen_t len = sizeof addr;
+    ::getsockname(listener, reinterpret_cast<sockaddr*>(&addr), &len);
+    const int port = ntohs(addr.sin_port);
+    std::vector<Sock> held;
+    for (int i = 0; i < 8; ++i) {  // more than the queue holds (backlog 1 holds one or two); the sockets stay open
+        Sock c = ::socket(AF_INET, SOCK_STREAM, 0);
+        set_nonblocking(c);
+        sockaddr_in to = addr;
+        ::connect(c, reinterpret_cast<sockaddr*>(&to), sizeof to);
+        fd_set w;
+        FD_ZERO(&w);
+        FD_SET(c, &w);
+        timeval tv{0, 300 * 1000};
+        ::select(static_cast<int>(c) + 1, nullptr, &w, nullptr, &tv);
+        held.push_back(c);
+    }
+    const auto t0 = Clock::now();
+    EXPECT(server_reach(port, "", 1) == Reach::Silent);
+    const ServerView v = fetch_server_view("http://127.0.0.1:" + std::to_string(port));
+    EXPECT(!v.up && v.silent);
+    EXPECT(seconds_since(t0) < 4);
+    for (const Sock s : held) close_socket(s);
+    close_socket(listener);
+}
 
 void test_nothing_listens_is_not_running() {
     const int port = tona::test::free_port();
@@ -124,6 +185,7 @@ void test_update_does_not_restart_a_busy_server() {
 int main() {
     return run("server_reach", [] {
         test_nothing_listens_is_not_running();
+        test_a_full_accept_queue_is_busy_not_down();
         test_a_slow_answer_is_waited_for_and_named();
         test_a_server_that_never_answers_is_busy_not_down();
         test_the_launcher_waits_for_a_busy_server();

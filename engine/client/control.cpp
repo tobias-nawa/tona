@@ -12,6 +12,7 @@
 #include "base/io/httplib_include.h"
 #include "base/json_safe.h"
 #include "client/background.h"
+#include "client/reach.h"
 #include "client/settings.h"
 #include "client/views/term.h"
 #include "core/catalog.h"
@@ -193,6 +194,7 @@ std::string extract_switch_error(const std::string& body, int status) {
 
 LiveSwitchResult live_switch_model(const Env& env, const std::string& model_id) {
     httplib::Client cli("http://127.0.0.1:" + std::to_string(env.port));
+    fast_refusal(cli);
     cli.set_connection_timeout(2, 0);
     cli.set_read_timeout(180, 0);
     httplib::Headers headers;

@@ -41,6 +41,7 @@ std::string busy_message(int waited_s) {
 
 ServerView fetch_server_view(const std::string& url, const std::string& api_key, int read_s) {
     httplib::Client c(url);
+    if (url.contains("//127.0.0.1")) fast_refusal(c);
     c.set_connection_timeout(std::chrono::milliseconds(kConnectTimeoutMs));
     c.set_read_timeout(read_s, 0);
     httplib::Headers headers;
@@ -49,7 +50,7 @@ ServerView fetch_server_view(const std::string& url, const std::string& api_key,
     if (!res) {
         // Nothing listens: the connection is refused, which is "not running" (the state line says it; an error line
         // next to it only confuses). A connect that times out is a listener with a full queue: busy.
-        const Reach reach = reach_of(res);
+        const Reach reach = reach_of(res, port_of_url(url));
         if (reach == Reach::Silent) {
             ServerView v = parse_status({}, false, busy_message(read_s));
             v.silent = true;
