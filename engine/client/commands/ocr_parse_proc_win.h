@@ -29,6 +29,8 @@
 #include <utility>
 #include <vector>
 
+#include "client/commands/ocr_parse_env_win.h"
+
 namespace tona::client::detail {
 
 inline constexpr const wchar_t* kAppContainerProfileName = L"Tona.Parse.Sandbox";
@@ -342,7 +344,7 @@ inline bool create_appcontainer_process_win32(const AppContainerSpawnArgs& spec,
     argv.insert(argv.end(), spec.args.begin(), spec.args.end());
     std::wstring cmdline = parse_utf8_to_wide(install::join_win_cmdline(argv));
     const std::wstring app = spec.binary.wstring();
-    std::wstring env = build_minimal_win_env_block(read_systemroot_env());
+    std::wstring env = build_minimal_win_env_block(read_systemroot_env(), read_local_app_data_known_folder());
 
     SECURITY_CAPABILITIES sec_cap{};
     sec_cap.AppContainerSid = spec.ac_sid;
