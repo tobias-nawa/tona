@@ -31,6 +31,18 @@ public:
     virtual size_t stash_bytes() const { return 0; }
     virtual void unstash(const HostSnap&) { throw std::runtime_error("backend: unstash is not supported"); }
     virtual bool snap_fits(const HostSnap&) const { return false; }
+    // Optional: the restore point in pieces, so a file can be written through a small buffer and the size of the
+    // conversation no longer matters. Only for a splittable snap_layout() without pool planes. stash_head fills what
+    // stash() fills except `kv` (left empty); stash_kv_rows returns the bytes of rows [row0, row0 + rows) of KV plane
+    // `plane` (rows x snap_layout().kv_plane_bytes[plane] bytes, the same bytes stash() puts there): either in
+    // `scratch` (room for them) or in memory that stays valid until the next call. The restore point must not change
+    // between the calls (no save_state, no rewind below snap_tokens().size()). Default: not supported, the caller keeps
+    // the whole-snapshot path.
+    virtual bool stash_in_pieces() const { return false; }
+    virtual void stash_head(HostSnap&) const { throw std::runtime_error("backend: stash_head is not supported"); }
+    virtual const uint8_t* stash_kv_rows(size_t, size_t, size_t, uint8_t*) const {
+        throw std::runtime_error("backend: stash_kv_rows is not supported");
+    }
     virtual SnapLayout snap_layout() const { return {}; }
     virtual size_t state_bytes() const { return 0; }
     virtual size_t dring_bytes() const { return 0; }

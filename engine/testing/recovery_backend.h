@@ -52,7 +52,33 @@ public:
         out.pos = static_cast<int64_t>(snap_tokens_.size());
         out.state.assign(64, 1);
         out.kv.assign(snap_tokens_.size() * row_, 2);
+        if (pieces_)
+            for (size_t pl = 0; pl < 2; ++pl)
+                for (size_t r = 0; r < snap_tokens_.size(); ++r)
+                    fill_row(pl, r, out.kv.data() + (pl * snap_tokens_.size() + r) * (row_ / 2));
+        ++stash_calls_;
     }
+    // Two KV planes of row_ / 2 bytes whose bytes depend on plane, row and offset, readable in pieces
+    void enable_pieces() { pieces_ = true; }
+    backend::SnapLayout snap_layout() const override {
+        return pieces_ ? backend::SnapLayout{{row_ / 2, row_ / 2}, 0, 0, 0} : backend::SnapLayout{};
+    }
+    bool stash_in_pieces() const override { return pieces_; }
+    void stash_head(HostSnap& out) const override {
+        out = {};
+        out.tokens = snap_tokens_;
+        out.pos = static_cast<int64_t>(snap_tokens_.size());
+        out.state.assign(64, 1);
+    }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override {
+        if (fail_rows_) throw std::runtime_error("mock: read failed");
+        for (size_t r = 0; r < rows; ++r) fill_row(plane, row0 + r, scratch + r * (row_ / 2));
+        ++row_reads_;
+        return scratch;
+    }
+    void fail_reads() { fail_rows_ = true; }
+    int stash_calls() const { return stash_calls_; }
+    int row_reads() const { return row_reads_; }
     size_t stash_bytes() const override { return has_saved_ ? 64 + snap_tokens_.size() * row_ : 0; }
     void unstash(const HostSnap& in) override {
         tokens_ = snap_tokens_ = in.tokens;
@@ -69,6 +95,9 @@ public:
     int unstash_count() const { return unstash_count_; }
 
 private:
+    void fill_row(size_t plane, size_t row, uint8_t* dst) const {
+        for (size_t b = 0; b < row_ / 2; ++b) dst[b] = static_cast<uint8_t>(plane * 31 + row * 7 + b * 3);
+    }
     uint32_t vocab_;
     int64_t max_ctx_;
     size_t row_;
@@ -77,6 +106,8 @@ private:
     tona::backend::Stats stats_;
     bool has_saved_ = false;
     int unstash_count_ = 0;
+    bool pieces_ = false, fail_rows_ = false;
+    mutable int stash_calls_ = 0, row_reads_ = 0;
 };
 
 }  // namespace tona::test

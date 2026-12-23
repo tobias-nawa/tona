@@ -340,12 +340,46 @@ void DiskCacheWriter::process_job(Job& job) {
         std::filesystem::remove(tmp, rc);
         return;
     }
-    const std::vector<std::string> removed = prune_files(job.path);
+    publish(job.path, std::move(job.snap.local.tokens), !job.logits.empty(), std::move(job.snap.local.image_tags));
+}
+
+// A finished file: makes room under the limit and enters the index
+void DiskCacheWriter::publish(const std::string& path, std::vector<int32_t> tokens, bool logits,
+                              std::vector<backend::ImageTag> images) {
+    const std::vector<std::string> removed = prune_files(path);
     std::lock_guard<std::mutex> lock(mu_);
-    entries_.push_back(
-        {job.path, std::move(job.snap.local.tokens), !job.logits.empty(), std::move(job.snap.local.image_tags)});
+    entries_.push_back({path, std::move(tokens), logits, std::move(images)});
     for (const std::string& name : removed)
         std::erase_if(entries_, [&](const OnDisk& d) { return base_name(d.path) == name; });
+}
+
+bool DiskCacheWriter::write_now(const std::vector<int32_t>& tokens, const std::vector<backend::ImageTag>& images,
+                                bool logits, const std::function<bool(const std::string&)>& write) {
+    std::string path;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (!running_ || stop_ || dir_.empty()) return false;
+        path = checkpoint_path(dir_, fingerprint_, tokens, images);
+        if (has_locked(path, tokens, images)) return false;
+        pending_.push_back({path, tokens, images});
+    }
+    const std::string tmp = path + ".tmp";
+    std::error_code ec;
+    bool ok = write(tmp);
+    if (ok) {
+        std::filesystem::rename(tmp, path, ec);
+        ok = !ec;
+    }
+    if (!ok) {
+        std::filesystem::remove(tmp, ec);
+        fprintf(stderr, "Checkpoint not written: %s\n", path.c_str());
+    }
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        std::erase_if(pending_, [&](const Pending& p) { return p.path == path; });
+    }
+    if (ok) publish(path, tokens, logits, images);
+    return ok;
 }
 
 // Makes room: deletes orphaned .seg files first, then the longest unused .bin files (modification time, renewed on

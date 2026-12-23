@@ -7,6 +7,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -53,6 +54,11 @@ public:
     // A snapshot that lives only for this write: at most one at a time (transient_free), written whole without the
     // copies of the shared-segment split, freed right after the write. False if refused like enqueue.
     bool enqueue_transient(backend::HostSnap snap, std::vector<float> logits);
+    // Writes a checkpoint of `tokens` on the calling thread: `write` fills the temp file it is given (the engine thread
+    // reads the backend in pieces there), then the file is renamed, pruned and indexed like a queued one. False, with
+    // no file left, if disabled, duplicate, or `write` failed.
+    bool write_now(const std::vector<int32_t>& tokens, const std::vector<backend::ImageTag>& images, bool logits,
+                   const std::function<bool(const std::string&)>& write);
     // True if no transient snapshot is queued or being written and the queue has room
     bool transient_free() const;
     // Queues a shared-prefix snapshot without copying its refcounted segments.
@@ -85,6 +91,8 @@ private:
     void worker_loop();
     bool write_segments(const SharedSnap& snap) const;
     void process_job(Job& job);
+    void publish(const std::string& path, std::vector<int32_t> tokens, bool logits,
+                 std::vector<backend::ImageTag> images);
     std::vector<std::string> prune_files(const std::string& keep_path) const;
 
     mutable std::mutex mu_;

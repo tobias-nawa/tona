@@ -1,15 +1,18 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Warm-up prefill (max_tokens 0): compute a prompt like a request would, store the checkpoints, generate nothing
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <format>
+#include <functional>
 #include <stdexcept>
 
 #include "base/stall.h"
 #include "core/memory/budget.h"
 #include "core/memory/priority.h"
 #include "server/cache/image_tags.h"
+#include "server/checkpoint_file.h"
 #include "server/generator.h"
 
 namespace tona::server {
@@ -18,6 +21,62 @@ namespace {
 
 double ms_since(std::chrono::steady_clock::time_point t) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+}
+
+// A piece of the KV rows read from the backend and written at once: an eighth of the RAM above the floor, between
+// 16 MB (below it the per-write cost shows) and 64 MB (measured safe next to a resident model on the 32 GB Mac, #1644)
+size_t piece_bytes_for(double free_bytes) {
+    constexpr double kMin = 16e6, kMax = 64e6;
+    const double room = (free_bytes - backend::transient_floor_gb() * 1e9) / 8;
+    return static_cast<size_t>(std::clamp(room, kMin, kMax));
+}
+
+bool reads_in_pieces(const backend::Backend& be) {
+    const backend::SnapLayout layout = be.snap_layout();
+    return be.stash_in_pieces() && layout.splittable() && layout.pool_planes == 0;
+}
+
+double head_bytes(const backend::Backend& be) { return static_cast<double>(be.state_bytes() + be.dring_bytes()); }
+
+void log_skip_once(bool& logged, size_t tokens, double need, double free) {
+    if (!logged)
+        fprintf(stderr,
+                "Checkpoint of %zu tokens not written to the SSD: needs %.1f GB, floor %.1f GB, free RAM %.1f GB; "
+                "further skips are not logged\n",
+                tokens, need / 1e9, backend::transient_floor_gb(), free / 1e9);
+    logged = true;
+}
+
+struct PiecesJob {
+    const backend::Backend& be;
+    DiskCacheWriter& writer;
+    uint64_t fingerprint;
+    const std::vector<backend::ImageTag>& images;
+    const std::vector<float>& logits;
+    size_t piece_bytes;
+    std::function<bool()> cancel;
+};
+
+// The restore point to the SSD through one small buffer: the recurrent part and the head in RAM, the KV rows read plane
+// by plane, `piece_bytes` at a time, so the size of the conversation does not matter. On this thread, before the slot
+// takes its next pass (the restore point must not change while it is read).
+bool write_in_pieces(const PiecesJob& j) {
+    backend::HostSnap head;
+    try {
+        j.be.stash_head(head);
+    } catch (const backend::CopyStalled&) {
+        return false;
+    }
+    head.image_tags = j.images;
+    KvPieces kv;
+    kv.piece_bytes = j.piece_bytes;
+    for (const size_t w : j.be.snap_layout().kv_plane_bytes) kv.planes.push_back({w, static_cast<size_t>(head.pos)});
+    kv.rows = [&](size_t plane, size_t row0, size_t rows, uint8_t* scratch) {
+        return j.be.stash_kv_rows(plane, row0, rows, scratch);
+    };
+    return j.writer.write_now(head.tokens, j.images, !j.logits.empty(), [&](const std::string& tmp) {
+        return write_checkpoint_pieces(tmp, j.fingerprint, j.logits, head, kv, j.cancel);
+    });
 }
 
 }  // namespace
@@ -40,15 +99,17 @@ bool Generator::disk_only_write() {
     const double bytes = static_cast<double>(backend_.stash_bytes()) + snap_logits().size() * sizeof(float);
     const double free = backend::free_ram_bytes();
     const bool whole = backend::stash_fits(bytes, ram_gb_, free, 0);
-    if (!whole && !backend::transient_fits(bytes, free)) {
-        if (!transient_skip_logged_)
-            fprintf(stderr,
-                    "Checkpoint of %zu tokens not written to the SSD: needs %.1f GB, floor %.1f GB, free RAM %.1f GB; "
-                    "further skips are not logged\n",
-                    tokens.size(), bytes / 1e9, backend::transient_floor_gb(), free / 1e9);
-        transient_skip_logged_ = true;
+    // A backend that reads its restore point in pieces needs the head and one piece, not the conversation
+    const bool pieces = !whole && reads_in_pieces(backend_);
+    const size_t piece = piece_bytes_for(free);
+    const double need = pieces ? head_bytes(backend_) + static_cast<double>(piece) : bytes;
+    if (!whole && !backend::transient_fits(need, free)) {
+        log_skip_once(transient_skip_logged_, tokens.size(), need, free);
         return false;
     }
+    if (pieces)
+        return write_in_pieces({backend_, disk_writer_, fingerprint_, images, snap_logits(), piece,
+                                [this] { return abort_ && abort_(); }});
     if (!whole && !disk_writer_.transient_free()) return false;  // another copy is being written: not a RAM reason
     backend::HostSnap snap;
     try {
