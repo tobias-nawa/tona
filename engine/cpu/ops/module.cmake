@@ -33,6 +33,9 @@ if(MSVC AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|ARM64|aarch64)$")
     # that includes them), which keeps Linux and macOS bit-identical.
     set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/gemm_f16_avx2.cpp PROPERTIES COMPILE_OPTIONS
         "/arch:AVX2;/fp:precise")
+    # The attention and the Q8_0 GEMM of the speech models guard their AVX2 code at compile time; AVX2 is the baseline of the Linux build too (x86-64-v3)
+    set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/attn.cpp ${CMAKE_CURRENT_LIST_DIR}/gemm_q8.cpp
+                                PROPERTIES COMPILE_OPTIONS "/arch:AVX2;/fp:precise")
 endif()
 
 add_library(tona_cpu_ops ${TONA_CPU_OPS_SOURCES})

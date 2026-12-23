@@ -111,6 +111,10 @@ inline int64_t arena_ceiling(const MemNow& m) {
 // Continuous prefill chunk sizing from MTLDevice.recommendedMaxWorkingSetSize (~12 MiB per chunk token, aligned to 32,
 // clamped to [256, cap_default]). Yields 2048 on >= 24 GiB working sets (M1 Max 26.8 GiB), ~896 on 16 GB Macs, and
 // ~448 on 8 GB Macs, avoiding 0.9+ GB prefill scratch pressure on smaller unified-memory Macs.
+// The largest FP16 copy of a weight matrix that a prefill GEMM dequantizes into one shared scratch (matmul.mm
+// use_dequant_gemm; Q4K stays below 36 MB). The backend allocates it at the load, so no request allocates later.
+inline constexpr uint64_t kDequantGemmLimitBytes = 80ull << 20;
+
 inline int metal_prefill_chunk(uint64_t working_set, int cap_default = 2048) {
     const int hi = std::max(256, cap_default);
     if (working_set == 0) return hi;

@@ -88,7 +88,8 @@ State Pass::make_state() {
     State s;
     const uint64_t kv_dim = (uint64_t)h_.n_head_kv * h_.head_dim;
     const uint64_t loc_f = (uint64_t)rcap_ * kv_dim;  // 2 * kv_dim halfs == kv_dim floats
-    const uint64_t glob_f = (uint64_t)max_ctx_ * inkling::visit_row_bytes(h_, inkling::kv_format_for(h_)) / 4;
+    s.kv_cap = kv_first_step(max_ctx_);
+    const uint64_t glob_f = (kv_visit_bytes(s.kv_cap) + 3) / 4;
     const uint64_t hkv_f = (uint64_t)hcap_ * kv_dim, hd_f = (uint64_t)hcap_ * h_.d;
     const uint32_t nv = (uint32_t)sched_.size();
     s.live.hist_k.resize(nv), s.live.hist_v.resize(nv), s.live.hist_o.resize(nv), s.live.hist_f.resize(nv);

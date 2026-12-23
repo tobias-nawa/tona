@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <regex>
 #include <set>
 #include <string>
@@ -51,7 +52,7 @@ void test_module() {
     EXPECT(m && m->name() == "metal");
     if (!m) return;
     const in::Settings s = m->recommend(h);
-    EXPECT(!s.model.empty() && s.seqs == 1 && s.ctx == 32768);
+    EXPECT(!s.model.empty() && s.seqs == 1 && s.ctx == m->auto_context(s) && s.ctx >= 32768);
     const in::CatalogEntry* chosen = in::find_entry(s.model);
     EXPECT(chosen && in::pinned(*chosen));
     if (s.drafter != "none") {
@@ -88,7 +89,8 @@ void test_limits() {
     EXPECT(l.max_agents == in::kMaxAgents && l.auto_context && l.contexts.empty());
     in::Settings s = m->recommend(h);
     in::resolve_context(m, s);
-    EXPECT(s.seqs == 1 && s.ctx == 32768 && !s.ctx_auto);  // the start stays the measured one until "auto" is chosen
+    // The start takes the planner's context ("auto"), at least the measured 32K: the cache grows on demand
+    EXPECT(s.seqs == 1 && s.ctx_auto && s.ctx == m->auto_context(s) && s.ctx >= 32768);
     // only a count above the measured one draws the note
     const auto unmeasured = [&](int seqs) {
         in::Settings x = s;
@@ -99,7 +101,8 @@ void test_limits() {
     };
     EXPECT(!unmeasured(s.seqs) && unmeasured(s.seqs + 1));
     const std::string conf = in::render(s, "/nonexistent");
-    EXPECT(conf.contains("TONA_CTX='32768'") && conf.contains("TONA_CTX_AUTO='0'") && conf.contains("TONA_SEQS='1'"));
+    EXPECT(conf.contains(std::format("TONA_CTX='{}'", s.ctx)) && conf.contains("TONA_CTX_AUTO='1'") &&
+           conf.contains("TONA_SEQS='1'"));
 }
 
 // The Inkling row on Metal is 4 bit by default (models/inkling/kv_platform.h, 10,240 bytes per position over 8 global
@@ -238,7 +241,8 @@ void test_ornith_bolt_estimates() {
     const in::Module* m = in::find_module(h);
     EXPECT(m != nullptr);
     if (!m) return;
-    const in::Settings s = m->recommend(h);
+    in::Settings s = m->recommend(h);
+    s.ctx = 32768;  // the context of the anchors; the planner's start is longer
     const in::Estimate orn = m->estimate(h, s, "ornith-1.5-35b-a3b");
     const in::Estimate bolt = m->estimate(h, s, "nemotron-bolt-74b-a9b-24gb");
     const in::Estimate qwen4 = m->estimate(h, s, "qwen4-35b-a3b");

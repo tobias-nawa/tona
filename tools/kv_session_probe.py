@@ -198,7 +198,10 @@ def setup_models(setup: dict) -> dict:
     """model id -> context_tokens of the settings that tona setup would start it with"""
     out = {}
     for m in setup.get("models", []):
-        settings = (m.get("speed") or {}).get("settings") or {}
+        if not isinstance(m, dict):
+            continue
+        speed = m.get("speed")
+        settings = (speed.get("settings") if isinstance(speed, dict) else None) or {}
         if "context_tokens" in settings:
             out[m["id"]] = int(settings["context_tokens"])
     return out
@@ -218,7 +221,7 @@ def compare(setup: dict, probes: list[dict]) -> list[str]:
         if "context" not in p:
             finds.append(f"{tag}: the engine log has no 'loaded' line")
             continue
-        if limit is not None and vram is not None and vram > limit + 0.5:
+        if limit and vram is not None and vram > limit + 0.5:  # 0.0 is "no limit" in the plan
             finds.append(f"{tag}: the engine uses {vram:.2f} GB of VRAM, the setup budget is {limit:.2f} GB")
         if p["context"] < min(p["asked_context"], ctxs.get(p["model"], p["asked_context"])):
             finds.append(f"{tag}: the engine planned {p['context']} positions, setup offers {ctxs.get(p['model'])}")

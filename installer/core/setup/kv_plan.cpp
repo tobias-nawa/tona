@@ -10,6 +10,7 @@
 
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "backends/cuda/plan.h"
+#include "backends/metal/host_math.h"
 #include "core/context_plan.h"
 #include "core/memory/kv_rows.h"
 #include "core/memory/priority.h"
@@ -67,6 +68,40 @@ int64_t free_host_bytes(const Settings& s) { return inkling::free_host_bytes_aft
 
 }  // namespace
 
+namespace {
+
+// The drafter's share of the load that does not grow with the planned context: its weights, rings and scratch. HIP
+// charges its cache per planned position (drafter_row_bytes, like the main rows: backends/hip/runtime/inkling/
+// backend.hip); Metal charges the whole cache for the requested context, and knows its scratch and feature buffer
+// exactly, so the shared 32 MiB estimate gives way to the sum over their shapes.
+int64_t drafter_bytes(const InklingFiles& f, bool unified, double vram_gb, int64_t wanted) {
+    if (!unified)
+        return inkling::dspark_fixed_bytes(f.drafter_weights, f.drafter_kv_heads, f.drafter_key_length,
+                                           f.drafter_window, f.drafter_max_block);
+    const int64_t n = inkling::dspark_estimate_bytes(f.drafter_weights, f.drafter_kv_heads, f.drafter_key_length,
+                                                     f.drafter_window, f.drafter_max_block, wanted);
+    const inkling::DsparkShape dr{f.drafter_ff, f.drafter_targets, f.drafter_kv_heads * f.drafter_key_length,
+                                  f.drafter_key_length};
+    const int chunk = tona::metal::metal_prefill_chunk(static_cast<uint64_t>(vram_gb * GB));
+    return n - inkling::kDsparkScratchEstimate + inkling::metal_dspark_scratch_bytes(f.shape, dr, chunk);
+}
+
+// The work buffers, rings and states outside the global caches. Metal has its own, with the embedding table and the
+// pass width the backend picks from the working set.
+int64_t fixed_buffer_bytes(const InklingFiles& f, bool unified, double vram_gb) {
+    if (!unified) return inkling::hip_fixed_buffer_bytes(f.shape, inkling::kHipPromptChunk);
+    return inkling::metal_fixed_buffer_bytes(f.shape,
+                                             tona::metal::metal_prefill_chunk(static_cast<uint64_t>(vram_gb * GB))) +
+           static_cast<int64_t>(tona::metal::kDequantGemmLimitBytes);
+}
+
+// The drafter's cache bytes per planned position (HIP; Metal's is in drafter_bytes)
+int64_t drafter_row_bytes(const InklingFiles& f, bool unified) {
+    return unified ? 0 : inkling::dspark_bytes_per_position(f.drafter_kv_heads, f.drafter_key_length);
+}
+
+}  // namespace
+
 // The context the engine's own planner gives for a request of `wanted` positions; 0 where the engine does not start.
 // Inkling: models/inkling/vram_plan.h on HIP and backends/cuda/models/inkling2/ik_vram_plan.h on CUDA, fed as the
 // backends feed them: the card as the cap, the engine's reserve floor, dense and expert bytes of the file, the buffers
@@ -106,15 +141,10 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
         }
         tona::inkling::VramBudget b;
         b.free_vram = card, b.reserve = reserve, b.non_expert_weights = f.dense_bytes, b.expert_weights = experts;
-        b.fixed_buffers = inkling::hip_fixed_buffer_bytes(f.shape, inkling::kHipPromptChunk);
-        b.drafter_bytes = drafter
-                              ? inkling::dspark_fixed_bytes(f.drafter_weights, f.drafter_kv_heads, f.drafter_key_length,
-                                                            f.drafter_window, f.drafter_max_block)
-                              : 0;
-        // the drafter's cache grows with the planned context, like the main rows
-        // (backends/hip/runtime/inkling/backend.hip)
-        const int64_t drafter_row =
-            drafter ? inkling::dspark_bytes_per_position(f.drafter_kv_heads, f.drafter_key_length) : 0;
+        if (unified) b.non_expert_weights += inkling::metal_embedding_bytes(f.shape);  // mapped with the weights
+        b.fixed_buffers = fixed_buffer_bytes(f, unified, s.vram_gb);
+        b.drafter_bytes = drafter ? drafter_bytes(f, unified, s.vram_gb, wanted) : 0;
+        const int64_t drafter_row = drafter ? drafter_row_bytes(f, unified) : 0;
         b.cap_bytes_per_pos = row_bytes > 0 ? row_bytes : row.pos_bytes;
         b.bytes_per_pos = b.cap_bytes_per_pos + drafter_row, b.wanted_ctx = wanted, b.n_expert = f.n_expert,
         b.n_layer = f.n_layer;

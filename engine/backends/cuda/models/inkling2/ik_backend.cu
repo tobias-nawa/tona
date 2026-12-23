@@ -19,6 +19,7 @@
 #include "backends/cuda/vram_tick.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "core/memory/kv_fit.h"
 #include "models/inkling/kv_format.h"
 #include "models/inkling/vram_constants.h"
 #include "models/inkling/vram_geometry.h"
@@ -171,21 +172,29 @@ public:
           plan_(ik_make_plan(m, dev_, o.max_ctx, chunk_, use_drafter_)),
           max_ctx_(plan_.max_ctx) {
         if (o.mtp) throw std::runtime_error("CUDA inkling2_loop: an MTP head is not supported");
+        // Everything but the KV rows first (weights, experts, drafter, state, the work buffers of every pass shape and
+        // the graphs), then the free memory is measured and the rows get what is left above the reserve
+        const int64_t planned_ctx = max_ctx_;
         fw_ =
             std::make_unique<IkForward>(m, max_ctx_, chunk_, plan_.vram_experts_per_layer, plan_.vram_experts_by_layer,
-                                        dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0);
+                                        IkForwardFlags{dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0, true});
         vram_tick_.init(dev_);
         if (use_drafter_ && o.drafter) {
-            dr_ = std::make_unique<IkDrafter>(*o.drafter, m, max_ctx_);
+            dr_ = std::make_unique<IkDrafter>(*o.drafter, m, fw_->kv_rows());
             fw_->set_feat_taps(dr_->target_layers());
         }
         fw_->warm();
+        fw_->warm_graphs();
+        fw_->save();  // the snapshot buffers a request would allocate
+        fw_->mark_hist();
+        if (dr_) dr_->save(static_cast<cudaStream_t>(fw_->stream_raw()));
+        fw_->reset();
+        fit_kv(planned_ctx);
+        fw_->seal();
         logits_.resize((size_t)backend::BMAX * h_.vocab_real);
         info_.name = dev_.arch_name;
         const size_t host_b = fw_->host_bytes();
-        info_.vram_bytes = ik_weight_bytes(m) - host_b + 2 * ik_state_bytes(h_, chunk_) +
-                           (size_t)max_ctx_ * ik_kv_row_bytes(h_) +
-                           (dr_ ? kDrafterVram + (size_t)max_ctx_ * ik_drafter_kv_row_bytes(h_) : 0);
+        info_.vram_bytes = measured_vram_;  // the difference of the free memory over the whole load
         info_.pinned_bytes = host_b;
         info_.kv_bytes = (size_t)max_ctx_ * ik_kv_row_bytes(h_);
         info_.kv_format = kv8::state_name(inkling::kv_format_for(h_));
@@ -202,6 +211,33 @@ public:
                          core_e, (int)h_.n_expert, outer_e, (int)h_.n_expert, fw_->vram_experts(),
                          (double)info_.vram_bytes / 1e9, (double)host_b / 1e9);
         }
+    }
+
+    // The rows the card holds above the reserve, measured after everything else is allocated. The graphs hold the
+    // cache addresses, so they are captured again once the rows have their size.
+    void fit_kv(int64_t planned) {
+        size_t free_b = 0, total_b = 0;
+        cuda_check(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
+        const int64_t row = (int64_t)ik_kv_row_bytes(h_) + (dr_ ? (int64_t)ik_drafter_kv_row_bytes(h_) : 0);
+        const int64_t held = (int64_t)(fw_->kv_bytes_held() + (dr_ ? dr_->kv_bytes_held() : 0));
+        const int64_t reserve = (int64_t)cuda_startup_reserve_bytes(free_b + (size_t)held, dev_.total_vram,
+                                                                    dev_.has_watchdog, dev_.integrated);
+        // the small caches go back to the pool when the real ones are allocated
+        const int64_t avail = (int64_t)free_b + held;
+        const backend::KvFit fit = backend::kv_rows_that_fit(planned, avail, reserve, row);
+        if (fit.rows < 1) throw std::runtime_error("CUDA inkling2_loop: no room for a KV cache above the reserve");
+        fw_->resize_kv(fit.rows);
+        if (dr_) dr_->resize_ctx(fit.rows);
+        max_ctx_ = fw_->max_ctx();
+        fw_->warm_graphs();
+        fw_->reset();
+        std::fprintf(stderr, "cuda inkling2: work buffers %zu MiB (plan %lld MiB)\n", fw_->work_bytes() >> 20,
+                     (long long)(kWorkspace >> 20));
+        cuda_check(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
+        measured_vram_ = dev_.free_vram > free_b ? dev_.free_vram - free_b : 0;  // free before the load less after
+        std::fprintf(
+            stderr, "%s\n",
+            backend::kv_fit_log_line("cuda inkling2", fit, planned, avail, reserve, (size_t)fit.rows * row).c_str());
     }
 
     backend::Info info() const override { return info_; }
@@ -263,6 +299,10 @@ public:
     int prefill_chunk() const override { return chunk_; }
 
     void reset() override {
+        // Test hook: after the load a request allocates nothing (docs/use/environment.md)
+        if (env::flag("TONA_CUDA_ALLOC_CHECK") && fw_->allocs_since_seal() > 0)
+            std::fprintf(stderr, "cuda inkling2: %llu device allocations since the load\n",
+                         (unsigned long long)fw_->allocs_since_seal());
         fw_->reset();
         if (dr_) dr_->reset(static_cast<cudaStream_t>(fw_->stream_raw()));
         tokens_.clear();
@@ -429,6 +469,7 @@ private:
     }
 
     DeviceInfo dev_;
+    size_t measured_vram_ = 0;
     const Inkling2Hparams& h_;
     bool use_drafter_ = false;
     bool drafter_skipped_ = false;

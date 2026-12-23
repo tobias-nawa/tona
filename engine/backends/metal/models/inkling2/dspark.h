@@ -8,6 +8,7 @@
 
 #include "backends/metal/device.h"
 #include "backends/metal/matmul.h"
+#include "backends/metal/models/inkling2/kv_step.h"
 #include "backends/metal/weights.h"
 #include "gguf/gguf.h"
 
@@ -49,6 +50,11 @@ public:
     // Shared-memory buffer and bytes of one position of each K and V cache export_kv writes, in its order
     void kv_planes(std::vector<std::pair<const uint8_t*, size_t>>& out) const;
     void import_kv(const uint8_t* host, int64_t n_pos);
+    // Positions of the full-attention layer's K and V caches, which grow in steps like the global visits' rows
+    int64_t kv_cap() const { return kv_cap_; }
+    // K to cap positions, then V, keeping the first `live`: the extra peak is one cache. A failed allocation throws
+    void grow_kv(int64_t cap, int64_t live);
+    void shrink_kv(int64_t cap);  // back to cap positions, zeroed
 
     const std::vector<int64_t>& target_layers() const { return target_layers_; }
     uint64_t vram_bytes() const { return w_.mapped_bytes(); }
@@ -72,6 +78,7 @@ private:
     MvConfig mvc_;
     int64_t d_ = 0, ff_ = 0, nh_ = 0, nkv_ = 0, hd_ = 0, swa_ = 0, rank_ = 0, vocab_ = 0, max_ctx_ = 0;
     int cap_ = 0;
+    int64_t kv_cap_ = 0;
     float eps_ = 1e-6f, rope_base_ = 1e6f, softcap_ = 30.0f;
     std::vector<int64_t> target_layers_;
     Layer layers_[kLayers];
