@@ -11,7 +11,6 @@
 #include <set>
 
 #include "context/compactor.h"
-#include "context/ledger_guard.h"
 #include "context/summary.h"
 #include "context/tools/compact_replay/replay_variants.h"
 
@@ -75,8 +74,8 @@ void summarize_all(Run& r, context::SessionStore& store) {
         std::string reply;
         if (r.model && r.variant != "digest" && w->tokens >= 300) {
             double s = 0.0;
-            reply = r.model->chat(context::summary_request(w->msgs, w->ledger_listing, 12000, w->previous), 1024, s,
-                                  schema);
+            reply = r.model->chat(context::summary_request_in(w->msgs, w->ledger, 12000, w->previous, r.n_ctx, r.count),
+                                  context::kSummaryAnswerTokens, s, schema);
             r.model_s += s;
             r.model_calls++;
         }

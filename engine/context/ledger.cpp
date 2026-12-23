@@ -45,45 +45,6 @@ double trigram_sim(std::string_view a, std::string_view b) {
     return static_cast<double>(common) / static_cast<double>(x.size() + y.size() - common);
 }
 
-int verbatim_eviction_rank(LedgerKind kind) {
-    switch (kind) {
-        case LedgerKind::OpenTask:
-        case LedgerKind::Fact:
-        case LedgerKind::FileState:
-            return 12;
-        case LedgerKind::Decision:
-            return 13;
-        case LedgerKind::Rule:
-            return 14;
-        case LedgerKind::Goal:
-            return 15;
-    }
-    return 12;
-}
-
-int model_eviction_rank(LedgerKind kind) {
-    switch (kind) {
-        case LedgerKind::OpenTask:
-            return 0;
-        case LedgerKind::Fact:
-            return 1;
-        case LedgerKind::FileState:
-            return 2;
-        case LedgerKind::Decision:
-            return 3;
-        case LedgerKind::Rule:
-            return 4;
-        case LedgerKind::Goal:
-            return 5;
-    }
-    return 0;
-}
-
-int eviction_rank(const LedgerItem& item) {
-    if (item.pinned) return 100;
-    return item.model_added ? model_eviction_rank(item.kind) : verbatim_eviction_rank(item.kind);
-}
-
 bool item_has_anchor(const LedgerItem& item, std::string_view needle) {
     if (needle.empty()) return false;
     if (item.text.contains(needle)) return true;
@@ -374,69 +335,19 @@ bool Ledger::reparent_by_anchor(const std::string& anchor, const std::string& ne
     return moved;
 }
 
+std::string Ledger::listing_line(const LedgerItem& item) {
+    std::string out = item.id + " [" + ledger_kind_name(item.kind) + "]";
+    if (!item.scope.empty()) out += " (" + item.scope + ")";
+    if (!item.subject.empty()) out += " <" + item.subject + ">";
+    return out + " " + item.text + "\n";
+}
+
 std::string Ledger::listing() const {
     std::string out;
     for (const auto& item : items_) {
-        if (item.status != LedgerStatus::Active) continue;
-        out += item.id + " [" + ledger_kind_name(item.kind) + "]";
-        if (!item.scope.empty()) out += " (" + item.scope + ")";
-        if (!item.subject.empty()) out += " <" + item.subject + ">";
-        out += " " + item.text + "\n";
+        if (item.status == LedgerStatus::Active) out += listing_line(item);
     }
     return out;
-}
-
-std::string Ledger::render(size_t max_chars) const {
-    static constexpr std::array<std::pair<LedgerKind, const char*>, 6> kGroups = {{
-        {LedgerKind::Goal, "Goal"},
-        {LedgerKind::Rule, "Rules"},
-        {LedgerKind::OpenTask, "Open tasks"},
-        {LedgerKind::Fact, "Key facts"},
-        {LedgerKind::FileState, "File state"},
-        {LedgerKind::Decision, "Decisions"},
-    }};
-    std::string out;
-    for (const auto& [kind, title] : kGroups) {
-        std::string block;
-        for (const auto& item : items_) {
-            if (item.status != LedgerStatus::Active || item.kind != kind) continue;
-            std::string line = "- [" + item.id + "]";
-            if (!item.scope.empty()) line += " (" + item.scope + ")";
-            line += " " + item.text + "\n";
-            if (max_chars > 0 && !item.pinned && out.size() + block.size() + line.size() + 24 > max_chars) continue;
-            block += line;
-        }
-        if (!block.empty()) out += "### " + std::string(title) + "\n" + block;
-    }
-    return out;
-}
-
-void Ledger::enforce_budget(size_t max_chars) {
-    if (max_chars == 0) return;
-    while (render().size() > max_chars) {
-        size_t victim = items_.size();
-        for (size_t i = 0; i < items_.size(); i++) {
-            if (items_[i].status != LedgerStatus::Active || items_[i].pinned) continue;
-            if (victim == items_.size() || eviction_rank(items_[i]) < eviction_rank(items_[victim])) victim = i;
-        }
-        if (victim == items_.size()) break;
-        items_[victim].status = LedgerStatus::Resolved;
-        items_[victim].reason = "evicted for ledger budget";
-    }
-}
-
-size_t Ledger::byte_cap_for(size_t max_tokens, const TokenCounter& count) const {
-    const std::string whole = render();
-    size_t tokens = count(whole);
-    if (tokens <= max_tokens || whole.empty()) return 0;
-    size_t cap = std::max<size_t>(whole.size() * max_tokens / tokens, 1);
-    while (cap > 1) {
-        tokens = count(render(cap));
-        if (tokens <= max_tokens) break;
-        const size_t next = cap * max_tokens / tokens;  // below cap, as tokens > max_tokens
-        cap = next > 1 ? next - 1 : 1;
-    }
-    return cap;
 }
 
 bool Ledger::set_pinned(const std::string& id, bool pinned) {

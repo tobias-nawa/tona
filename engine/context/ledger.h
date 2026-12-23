@@ -105,6 +105,7 @@ public:
 
     // Compact ID-prefixed listing of active items for the model to address in supersede/resolve ops.
     std::string listing() const;
+    static std::string listing_line(const LedgerItem& item);
 
     // Renders ONLY status == Active items for the compacted prompt (0% superseded/resolved leak).
     std::string render(size_t max_chars = 0) const;

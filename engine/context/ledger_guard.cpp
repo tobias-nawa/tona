@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <numeric>
 
 #include "context/extractor.h"
+#include "context/rank.h"
 #include "context/section.h"
 
 namespace tona::context {
@@ -126,6 +128,42 @@ Ledger guard_ledger(const Snapshot& snap, const std::vector<Message>& msgs) {
                                         msgs.begin() + static_cast<ptrdiff_t>(sec.last));
         extract_section(part, static_cast<int>(idx) + 1, out);
     }
+    return out;
+}
+
+std::vector<const LedgerItem*> order_by_fit(std::vector<const LedgerItem*> items, std::string_view request,
+                                            bool rules_first) {
+    std::vector<std::vector<std::string>> terms_of(items.size());
+    std::vector<const std::vector<std::string>*> docs;
+    for (size_t i = 0; i < items.size(); i++) {
+        std::string text = items[i]->text;
+        for (const auto& a : items[i]->anchors) text += " " + a;
+        terms_of[i] = terms(text, kRecallTerms);
+        std::sort(terms_of[i].begin(), terms_of[i].end());
+        terms_of[i].erase(std::unique(terms_of[i].begin(), terms_of[i].end()), terms_of[i].end());
+        docs.push_back(&terms_of[i]);
+    }
+    RecallOptions opts;
+    opts.words = kRecallTerms;
+    opts.shared_start = true;
+    std::vector<double> cover(items.size(), 0.0);
+    if (!request.empty()) {
+        for (const auto& h : recall_hits(docs, std::string(request), 0.0, 1, opts)) cover[h.cand] = h.cover;
+    }
+    std::vector<size_t> idx(items.size());
+    std::iota(idx.begin(), idx.end(), size_t{0});
+    const auto group = [&](size_t i) {
+        if (items[i]->pinned) return 0;
+        if (rules_first && items[i]->kind == LedgerKind::Rule) return 1;
+        return 2;
+    };
+    std::stable_sort(idx.begin(), idx.end(), [&](size_t a, size_t b) {
+        if (group(a) != group(b)) return group(a) < group(b);
+        return group(a) == 2 && cover[a] > cover[b];
+    });
+    std::vector<const LedgerItem*> out;
+    out.reserve(items.size());
+    for (const size_t i : idx) out.push_back(items[i]);
     return out;
 }
 

@@ -224,7 +224,7 @@ void test_tool_pair_integrity_prefix_stability_and_summary_store() {
     const auto work = store.next_work();
     if (!work.has_value()) std::abort();
     const SummaryWork& w = *work;
-    const auto req = summary_request(w.msgs, w.ledger_listing, 4000, w.previous);
+    const auto req = summary_request_in(w.msgs, w.ledger, 4000, w.previous, 32768, count);
     CHECK(req.size() == 2);
     const std::string sc = scope_of("", w.msgs);
     const std::string dig = digest(w.msgs);

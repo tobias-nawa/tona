@@ -4,6 +4,7 @@
 // result larger than the window, a large system prompt plus tools) still fit the window, keep every tool call and
 // result pair, and leave the system prompt and the newest user message alone.
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -17,6 +18,7 @@
 #include "context/ledger.h"
 #include "context/ledger_guard.h"
 #include "context/session.h"
+#include "context/summary.h"
 #include "shape_session.h"
 
 namespace {
@@ -292,6 +294,68 @@ void test_byte_cap_edges() {
     CHECK(empty.byte_cap_for(0, count) == 0);
 }
 
+// The summary request lists only what the window allows, the items that the section talks about first: the old item
+// that a section changes is in the listing even when most of 200 items are left out, so it ends Superseded and does not
+// stay beside the new one. The same for German and Japanese words.
+void test_listing_keeps_the_item_a_section_changes() {
+    const TokenCounter count = [](const std::string& t) { return (t.size() + 3) / 4; };
+    const std::vector<std::pair<std::string, std::string>> topics = {
+        {"the retry limit of the invoice export ", " is set to "},
+        {"die Wiederholungsgrenze des Rechnungsexports ", " ist festgelegt auf "},
+        {"請求書エクスポートの再試行回数の上限 ", " は次の値に決定 "}};
+    for (const auto& [phrase, middle] : topics) {
+        Ledger l;
+        std::string target;
+        for (int i = 0; i < 200; i++) {
+            std::string key = "mod" + std::to_string(i * 37 + 11) + "x";
+            const std::string id = l.add_or_update({LedgerKind::Decision,
+                                                    "",
+                                                    phrase + key + middle + "value" + std::to_string(i),
+                                                    {key},
+                                                    "",
+                                                    i + 1,
+                                                    false});
+            if (i == 123) target = id;
+        }
+        CHECK(!target.empty());
+        const std::string section =
+            "User: " + phrase + "mod" + std::to_string(123 * 37 + 11) + "x" + " needs a new value now.";
+        const size_t room = count(l.listing()) / 4;  // a quarter of the whole listing
+        const std::string listing = ledger_listing_for(l, section, room, count);
+        CHECK(count(listing) <= room && count(listing) > room / 2);
+        CHECK(listing.contains(target + " "));
+        const std::string diff = "{\"supersede\":[{\"id\":\"" + target + "\",\"new_text\":\"" + phrase + "mod" +
+                                 std::to_string(123 * 37 + 11) + "x" + middle +
+                                 "nine\",\"subject\":\"s\",\"reason\":\"changed\"}]}";
+        CHECK(l.apply_json_diff(diff, 300).superseded == 1);
+        CHECK(l.find(target)->status == LedgerStatus::Superseded);
+    }
+}
+
+// Time of the head's budget work on a large ledger (printed; the check only guards against a runaway loop)
+void test_budget_time_with_many_items() {
+    const TokenCounter count = [](const std::string& t) { return (t.size() + 3) / 4; };
+    Ledger l;
+    for (int i = 0; i < 2000; i++) {
+        l.add_or_update({LedgerKind::Decision,
+                         "",
+                         "decision " + std::to_string(i * 7919) + " about module_" + std::to_string(i * 31) +
+                             " sets limit " + std::to_string(i),
+                         {},
+                         "",
+                         i + 1,
+                         false});
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    const size_t cap = l.byte_cap_for(count(l.render()) / 5, count);
+    const auto t1 = std::chrono::steady_clock::now();
+    l.enforce_budget(cap);
+    const auto t2 = std::chrono::steady_clock::now();
+    const auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+    std::printf("2000 items: byte_cap_for %.2f ms, enforce_budget %.2f ms\n", ms(t0, t1), ms(t1, t2));
+    CHECK(ms(t0, t2) < 5000.0);
+}
+
 }  // namespace
 
 int main() {
@@ -301,6 +365,8 @@ int main() {
         test_ledger_cap_in_tokens();
         test_one_ledger_budget();
         test_byte_cap_edges();
+        test_budget_time_with_many_items();
+        test_listing_keeps_the_item_a_section_changes();
         std::puts("test_lookback_ladder: all checks passed");
         return 0;
     } catch (const std::exception& e) {

@@ -69,12 +69,6 @@ struct SectionSummary {
     std::vector<std::string> search_words = {};
 };
 
-// What the session ledger may hold after a summary is stored: tokens, counted with `count` (0 tokens: no limit)
-struct LedgerLimit {
-    size_t tokens = 0;
-    const TokenCounter* count = nullptr;
-};
-
 struct Frozen {
     size_t cut = 0;
     uint64_t prefix = 0;
@@ -129,7 +123,7 @@ struct SummaryWork {
     int section_id = 0;
     bool archived = false;  // section left the live history (client compaction); only its summary is missing
     std::vector<Message> msgs;
-    std::string ledger_listing;
+    Ledger ledger;  // the active items are listed in the summary request, clipped to its room (ledger_listing_for)
     std::string previous;
     size_t tokens = 0;
     bool is_upgrade = false;
@@ -185,11 +179,9 @@ public:
     std::optional<SummaryWork> next_work() const;
 
     // Stores a section summary and applies the model's structured JSON diff to the session ledger.
-    bool store_summary(uint64_t id, uint64_t key, SectionSummary sm, const std::string& raw_diff,
-                       LedgerLimit limit = {});
+    bool store_summary(uint64_t id, uint64_t key, SectionSummary sm, const std::string& raw_diff);
     // The same for a section that was summarized in chunks: every chunk's diff is applied, in order.
-    bool store_summary_parts(uint64_t id, uint64_t key, SectionSummary sm, const std::vector<std::string>& raw_diffs,
-                             LedgerLimit limit = {});
+    bool store_summary_parts(uint64_t id, uint64_t key, SectionSummary sm, const std::vector<std::string>& raw_diffs);
 
     // Finished chunks of a section summary (the model's raw output per chunk, in order), kept in RAM only until the
     // section is complete, so that several short pauses add up. Counted only for the same number of chunks.
@@ -266,8 +258,8 @@ private:
     bool extend(Session& s, const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes,
                 const TokenCounter& count);
     std::optional<SummaryWork> archived_work(const Session& s) const;
-    bool store_archived_summary(Session& s, uint64_t key, SectionSummary& sm, const std::vector<std::string>& raw_diffs,
-                                LedgerLimit limit);
+    bool store_archived_summary(Session& s, uint64_t key, SectionSummary& sm,
+                                const std::vector<std::string>& raw_diffs);
     void archive_dropped(Session& s, size_t keep);
     static void scrub_archive(Session& s, const std::string& needle);
     static void scrub_partials(Session& s, const std::string& needle);
