@@ -238,7 +238,8 @@ IdleRecalibrator::IdleRecalibrator(IdleRecalConfig cfg) : cfg_(cfg) {}
 void IdleRecalibrator::register_target(RecalTarget target) {
     Entry e;
     e.target = std::move(target);
-    targets_.push_back(std::move(e));
+    std::lock_guard lk(cmd_mu_);
+    new_targets_.push_back(std::move(e));
 }
 
 void IdleRecalibrator::set_desktop_busy_fn(std::function<bool()> fn) { desktop_busy_fn_ = std::move(fn); }
@@ -253,12 +254,19 @@ void IdleRecalibrator::on_busy(double now_s) {
 
 void IdleRecalibrator::request_recalibration(const std::string& target_name) {
     if (!enabled()) return;
-    for (Entry& e : targets_) {
-        if (target_name.empty() || e.target.name == target_name) {
-            e.explicit_req = true;
-            e.next_eligible_s = 0.0;
-        }
-    }
+    std::lock_guard lk(cmd_mu_);
+    requests_.push_back(target_name);
+}
+
+// The engine thread takes over what other threads queued: new targets first, then the requests for them
+void IdleRecalibrator::take_over_commands() {
+    std::lock_guard lk(cmd_mu_);
+    for (Entry& e : new_targets_) targets_.push_back(std::move(e));
+    new_targets_.clear();
+    for (const std::string& name : requests_)
+        for (Entry& e : targets_)
+            if (name.empty() || e.target.name == name) e.explicit_req = true, e.next_eligible_s = 0.0;
+    requests_.clear();
 }
 
 bool IdleRecalibrator::desktop_busy() const { return desktop_busy_fn_ && desktop_busy_fn_(); }
@@ -335,7 +343,7 @@ void IdleRecalibrator::handle_ready(Entry& e, double now_s, double rel_delta) {
 
 void IdleRecalibrator::record_event(double now_s, const std::string& target, const std::string& action, double delta,
                                     const std::string& detail) {
-    if (log_stderr_) {
+    if (log_stderr_.load(std::memory_order_relaxed)) {
         std::fprintf(stderr, "idle_recal: target=%s action=%s delta=%.1f%% %s\n", target.c_str(), action.c_str(),
                      delta * 100.0, detail.c_str());
     }
@@ -369,7 +377,9 @@ bool IdleRecalibrator::finish_step(Entry& e, double now_s, const RecalStepResult
 }
 
 bool IdleRecalibrator::tick(double now_s, bool engine_idle) {
-    if (!enabled() || targets_.empty()) return false;
+    if (!enabled()) return false;
+    take_over_commands();
+    if (targets_.empty()) return false;
     const bool req_arrived = req_abort_.load(std::memory_order_acquire);
     const bool desk = desktop_busy();
     if (!engine_idle || req_arrived || desk) {

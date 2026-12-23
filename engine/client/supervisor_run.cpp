@@ -14,6 +14,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cerrno>
 #include <csignal>
 #include <cstring>
@@ -56,12 +57,15 @@ SupervisorHooks base_hooks(std::ostream& err, const std::string& log_file, const
 
 #ifndef _WIN32
 
-volatile sig_atomic_t g_stop = 0;
+// A lock-free atomic may be written in a signal handler (C++ [support.signal]); the handler can run on any thread, so
+// volatile sig_atomic_t would be a data race between it and the supervisor loop
+std::atomic<int> g_stop{0};
+static_assert(std::atomic<int>::is_always_lock_free);
 
-void on_stop_signal(int) { g_stop = 1; }
+void on_stop_signal(int) { g_stop.store(1, std::memory_order_relaxed); }
 
 void install_stop_handlers() {
-    g_stop = 0;
+    g_stop.store(0, std::memory_order_relaxed);
     struct sigaction sa{};
     sa.sa_handler = on_stop_signal;  // no SA_RESTART: a wait in progress ends at once
     sigemptyset(&sa.sa_mask);
@@ -129,7 +133,7 @@ SupervisorHooks posix_hooks(const std::vector<std::string>& argv, PosixChild& c,
         return true;
     };
     h.wait = [&c](milliseconds ms) { return reap(c, ms); };
-    h.stop_requested = [] { return g_stop != 0; };
+    h.stop_requested = [] { return g_stop.load(std::memory_order_relaxed) != 0; };
     h.ask_stop = [&c] {
         if (c.pid > 0) kill(c.pid, SIGTERM);
     };
@@ -137,7 +141,7 @@ SupervisorHooks posix_hooks(const std::vector<std::string>& argv, PosixChild& c,
         if (c.pid > 0) kill(c.pid, SIGKILL);
     };
     h.sleep = [](milliseconds ms) {
-        for (auto left = ms; left.count() > 0 && !g_stop; left -= milliseconds(50))
+        for (auto left = ms; left.count() > 0 && g_stop.load(std::memory_order_relaxed) == 0; left -= milliseconds(50))
             std::this_thread::sleep_for(std::min(left, milliseconds(50)));
     };
     return h;

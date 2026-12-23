@@ -70,6 +70,10 @@ void test_poller_feeds_the_start_page() {
     const top::PollerConfig cfg{"http://127.0.0.1:" + std::to_string(kPort), false, true, &quit, &log, [] {},
                                 [&ticks] { return 0.25 * ticks++; }};
     std::thread poller([&] { top::poll_status(sh, cfg); });
+    auto up = [&sh] {  // the poller writes it under the lock
+        std::lock_guard lk(sh.mu);
+        return sh.up;
+    };
     for (int i = 0; i < 40 && stub.polls() < 6; i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
     UiState ui = test_state("status-decode.json", g_data);
     fill_from_feed(ui, sh);
@@ -81,20 +85,20 @@ void test_poller_feeds_the_start_page() {
     const std::string page = joined(render(ui));
     EXPECT(has(strip_color(page), "tok/s") && has(strip_color(page), "avg "));
     stub.stop();
-    for (int i = 0; i < 30 && sh.up; i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    for (int i = 0; i < 30 && up(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
     fill_from_feed(ui, sh);
     EXPECT(!ui.server.up && !ui.server.error.empty());  // the screen sees the server go, and why
     {
         // The restart is done and the new server answers: the connection error of the gap is gone, so the page shows
         // the server and never "Load failed: Could not establish connection"
         StubServer again(g_data + "/status-decode.json");
-        for (int i = 0; i < 30 && !sh.up; i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        for (int i = 0; i < 30 && !up(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
         UiState back = ui;
         fill_from_feed(back, sh);
         EXPECT(back.server.up && back.server.error.empty());
         EXPECT(!has(strip_color(joined(render(back))), "Load failed"));
     }
-    for (int i = 0; i < 30 && sh.up; i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    for (int i = 0; i < 30 && up(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
     quit = true;
     poller.join();
     EXPECT(has(strip_color(joined(render(ui))), "not running"));

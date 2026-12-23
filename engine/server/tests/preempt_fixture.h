@@ -256,7 +256,7 @@ public:
 
 private:
     struct Slot {
-        bool active = false;
+        std::atomic<bool> active{false};  // read by /status on another thread, like the slot table of a backend
         int64_t pos = 0;
         uint64_t state = 0x123456789abcdef0ull;
         uint64_t mtp_h = 0;

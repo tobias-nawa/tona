@@ -17,24 +17,29 @@ class OmpErrors {
 public:
     template <class F>
     void run(F&& body) noexcept {
-        if (failed_.load(std::memory_order_relaxed)) return;
+        if (state_.load(std::memory_order_relaxed) != kNone) return;
         try {
             std::forward<F>(body)();
         } catch (...) {
-            bool expected = false;
-            // the thread that wins the flag stores its exception; later ones are dropped
-            if (failed_.compare_exchange_strong(expected, true, std::memory_order_acq_rel))
+            int expected = kNone;
+            // the thread that wins the flag stores its exception and then publishes it (release); later ones are
+            // dropped. The publishing store is what rethrow() reads (acquire), so the exception_ptr is ordered by this
+            // code and not by the join of the OpenMP threads, which a thread sanitizer cannot see.
+            if (state_.compare_exchange_strong(expected, kStoring, std::memory_order_relaxed)) {
                 error_ = std::current_exception();
+                state_.store(kStored, std::memory_order_release);
+            }
         }
     }
-    bool failed() const { return failed_.load(std::memory_order_acquire); }
+    bool failed() const { return state_.load(std::memory_order_acquire) != kNone; }
     // After the region (every thread is done): raise the first exception, if any
     void rethrow() const {
-        if (failed_.load(std::memory_order_acquire)) std::rethrow_exception(error_);
+        if (state_.load(std::memory_order_acquire) == kStored) std::rethrow_exception(error_);
     }
 
 private:
-    std::atomic<bool> failed_{false};
+    static constexpr int kNone = 0, kStoring = 1, kStored = 2;
+    std::atomic<int> state_{kNone};
     std::exception_ptr error_;
 };
 
