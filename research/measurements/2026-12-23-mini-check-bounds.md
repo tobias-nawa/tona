@@ -251,6 +251,67 @@ on 8,471 prose tokens +0.0009 [-0.0040, +0.0061]; the card against the CPU oracl
 tokens (below 5 blocks each, no interval) lies within the noise of the oracle. The long pair passed, so the stretches need no verdict.
 Decision: the mini of Qwen4 keeps its layer check as a record only; the model passes on the real weights.
 
+## Prefill against decode on the real Coder
+
+Real Coder IQ1_M, HIP, two planes as shipped, `TONA_DETERMINISTIC=1`, prefill in passes of random cuts, the same card
+decoding the same tokens; mean nll difference prefill minus decode, 95% interval over blocks of 64 tokens:
+
+| Tokens | Blocks | Prefill minus decode (nat) | Decision |
+|---|---|---|---|
+| 3,300 code | 52 | +0.0052 [-0.0020, +0.0128] | not decided (upper end above 0.01) |
+| 7,559 code | 118 | +0.0029 [-0.0026, +0.0084] | passes (upper end below 0.01) |
+
+The 3,300-token run set the length of the second: block sd 0.027, so 121 blocks give half width 0.0048, enough for an
+upper end below 0.01 at a mean of 0.005. The prefill takes the same Q8_0 hyper-connection weights as the decode with
+float16 activations; the decode with two planes now has the same activations to 2e-5 (one plane: 5.3e-3), so the two
+paths are closer than before the planes.
+
+The Coder mini gives +0.240 [+0.140, +0.313] on a mean nll of 19.3 (limit 1% = 0.193), and +0.364 [+0.209, +0.610] with
+the hyper-connection weights in bf16, so the planes are not its cause (hd_all 1024 is below the 2048 of the fast path).
+The recorded upper end 0.313 is the floor of the mini's rule (2 x recorded = 0.626): the mini's random weights amplify
+the 8-bit prefill rounding, the real model stays 0.0084 below its limit.
+
+### Does the prefill check find a prefill-only fault
+
+Scratch hook (not committed): the softmax scale of the prefill attention times a factor, decode untouched. Coder mini,
+rule with the floor (limit 0.626 nat):
+
+| Factor | Prefill minus decode (nat) | Verdict |
+|---|---|---|
+| 1 (none) | +0.240 [+0.140, +0.313] | pass |
+| 1.01 | +0.227 [+0.140, +0.293] | pass |
+| 1.1 | +0.236 [+0.068, +0.343] | pass |
+| 2 | +0.434 [-0.236, +1.044] | red |
+| 4 | +1.172 [-0.472, +2.921] | red |
+
+Real Coder, 3,300 tokens, factor 1.1: +0.0059 [-0.0043, +0.0161] against +0.0052 [-0.0020, +0.0128] without the fault,
+so the interval of the mean nll does not turn red there either. The per-token deviation moves, though: median
+2.7e-3 to 3.7e-3, 95th percentile 0.435 to 0.562. The mean-nll rule therefore finds gross prefill faults (a factor of 2
+or more on the mini) and misses a 10% error in one term; a bound on the per-token deviation of the real model would
+catch it and is not recorded yet.
+
+## Layer checks of Ornith and Bolt on the card
+
+`tona-check --layers` (the oracle starts every layer from the card's residual of that layer, `TONA_TAP_OUT`) now runs on
+Ornith and Bolt. The first Ornith run read about 1.0 in every layer because the oracle ignored `forced_residual` and the
+card taps twice per layer; the oracle takes it now, the check takes the last of the slots of each layer. Median
+deviation per layer on the mini models, bound sqrt(256) x 2^-24 = 9.5e-7:
+
+| Model | Layer kind | Layers | Median |
+|---|---|---|---|
+| Ornith | DeltaNet | 1, 2, 4, 5, 6 | 2.5e-7 to 2.8e-7 |
+| Ornith | attention | 3, 7 | 8.4e-3, 7.8e-3 |
+| Bolt | Mamba-2 | 2, 5, 7 | 4.0e-7, 5.9e-7, 4.7e-7 |
+| Bolt | expert block | 1, 3, 6 | 1.9e-3, 2.2e-3, 2.4e-3 |
+| Bolt | attention | 4 | 7.5e-3 |
+| Coder | linear mixer | 8 layers | at most 3.1e-7 |
+| Coder | QSA | 3 layers | 9.4e-3, 1.1e-2, 9.3e-3 |
+
+A 1% fault in one linear mixer reads 9.5e-3 on Ornith (layer 5), 9.9e-3 on Bolt (layer 5) and 1.1e-2 on the Coder
+(layer 6), four orders above the bound. The attention layers of all three read about 1e-2 on the mini; with the oracle rounding its KV rows as well
+(`TONA_LAYERS_KV8=1`) Ornith falls from 8.4e-3 to 5.4e-3, so the KV rounding is part of it and the rest is not measured.
+The real models pass their nll checks; the attention layers keep no bound.
+
 ## Decisions
 
 - Bounds of the mini checks come from the recorded residual of a healthy build times two, not from a fixed 1e-3.
