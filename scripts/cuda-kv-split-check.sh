@@ -238,10 +238,21 @@ NEEDS="build_tests" step kernels_ministral 2 0 "Ministral int8 write, attention 
 # is the one of this session. Models that the backend does not support are reported as "not supported" in the log.
 # shellcheck disable=SC2329
 mini_gpu() {
-    python3 tools/backend_mini_check.py --backend cuda --build "$build" | tee "$out/quality/mini-gpu.txt"
+    local rc=0
+    # Main check: every model with F16 KV against the F16 CPU reference (faults of the kernels). Models that the
+    # backend does not support are reported as "not supported". The exit code is the one of the check, not of tee.
+    env TONA_KV_FORMAT=f16 TONA_MINISTRAL_KV=f16 TONA_INKLING_KV=f16 \
+        python3 -u tools/backend_mini_check.py --backend cuda --build "$build" >"$out/quality/mini-gpu.txt" 2>&1 || rc=1
+    cat "$out/quality/mini-gpu.txt"
     grep -i "not supported" "$out/quality/mini-gpu.txt" || true
     # a machine without a usable card prints "identical" for a run in which no model ran
-    ! grep -qiE "driver version is insufficient|no CUDA|no device" "$out/quality/mini-gpu.txt"
+    ! grep -qiE "driver version is insufficient|no CUDA|no device|forward compatibility" \
+        "$out/quality/mini-gpu.txt" || rc=1
+    # Second line, reported and not counted: int8 KV against the reference that rounds the rows the same way
+    env TONA_REF_KV8=1 python3 -u tools/backend_mini_check.py --backend cuda --build "$build" \
+        >"$out/quality/mini-gpu-int8.txt" 2>&1 \
+        || echo "mini check with int8 KV not clean (reported, see quality/mini-gpu-int8.txt)"
+    return "$rc"
 }
 NEEDS="build_tools" step mini_gpu 10 1 "mini models on CUDA: all models, the two tie models and Bienenelfe" mini_gpu
 
