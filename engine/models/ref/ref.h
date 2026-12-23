@@ -30,9 +30,9 @@ struct Trace {
     // the gap between the n_used-th and the next key, the margin a flip has to cross
     std::vector<std::vector<float>> router_key;
     std::vector<float> router_margin;
-    // Test only (Ministral): if set, layer l > 0 starts from forced_residual[l - 1] instead of its own output of layer
-    // l - 1, so that a backend's layer can be compared on the input that the backend itself had, without the drift of
-    // the layers before it adding up. Its KV of layer l is then built from that input too.
+    // Test only (Ministral, Coder, Qwen4): if set, layer l > 0 starts from forced_residual[l - 1] instead of its own
+    // output of layer l - 1, so that a backend's layer can be compared on the input that the backend itself had,
+    // without the drift of the layers before it adding up. Its KV of layer l is then built from that input too.
     std::vector<std::vector<float>> forced_residual;
     // Per layer, the MoE block's input and its two parts (routed experts, shared expert with its gate); filled only if
     // want_moe is set: the data a draft-side helper is distilled from

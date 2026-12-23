@@ -13,7 +13,10 @@
 // product, sqrt(n) * 2^-23 (measured: 1.0e-7 to 1.9e-7). The deviation of a whole layer is printed, not judged: its
 // feed-forward share contains the attention error of the same layer, which is larger than the change the feed-forward
 // makes, so dividing by that change shows about 1e-2 although the feed-forward is exact.
-// Usage: test_gpu_ministral3_layers [MODEL.gguf]. Needs the GPU.
+// The wide pass (prefill) is checked the same way with FP8 off, 64 tokens in one pass: attention clean 6e-4 to 1e-3, a
+// 1% error 1.0e-2 (caught). With FP8 on the clean deviation is 3e-2 to 5e-2, so a 1% fault there cannot be seen per
+// layer: the FP8 path is judged by the mean nll over real text. Usage: test_gpu_ministral3_layers [MODEL.gguf]. Needs
+// the GPU.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -113,10 +116,73 @@ Run run(const tona::Mistral3Model& m, const std::vector<int32_t>& seq, int fault
     return r;
 }
 
+// The wide pass (prefill of all tokens in one pass) against the oracle on the card's own inputs, token by token: the
+// worst deviation of each layer's attention, with fp8 on or off and a 1% error in the attention output of
+// `fault_layer` of the oracle (-1: none)
+using Fp8Fault = tona::gpu::ministral3::Forward::Fp8Fault;
+
+std::vector<double> run_wide(const tona::Mistral3Model& m, const std::vector<int32_t>& seq, int fp8, int fault_layer,
+                             const Fp8Fault& card_fault = {}) {
+    const auto& h = m.hp();
+    tona::test::set_env("TONA_M3_FP8", fp8 ? "1" : "0");
+    tona::gpu::ministral3::Forward gpu(m, (int64_t)seq.size() + 8);
+    Rows rows;
+    gpu.set_residual_tap(&rows);
+    gpu.set_fp8_fault(card_fault);
+    gpu.run(seq.data(), (int)seq.size(), 0, nullptr);
+    const Rows mid = gpu.take_mid();
+    tona::ref::Mistral3Oracle oracle(m, std::nullopt);
+    tona::ref::set_q8_act(false);  // the wide pass takes F16 or FP8 inputs, not int8
+    if (fault_layer >= 0) {
+        tona::test::set_env("TONA_REF_FAULT_LAYER", std::to_string(fault_layer).c_str());
+        tona::test::set_env("TONA_REF_FAULT_SCALE", "1.01");
+    }
+    tona::ref::set_fault(fault_layer >= 0);
+    std::vector<double> worst(h.n_layer, 0.0);
+    const auto row = [&](const Rows& r, uint32_t l, size_t t) {
+        return std::vector<float>(r[l].begin() + (long)(t * h.d), r[l].begin() + (long)((t + 1) * h.d));
+    };
+    for (size_t t = 0; t < seq.size(); t++) {
+        tona::ref::Trace tr;
+        for (uint32_t l = 0; l + 1 < h.n_layer; l++) tr.forced_residual.push_back(row(rows, l, t));
+        oracle.step(seq[t], &tr);
+        std::vector<float> in = tona::ref::dequant(*m.tok_embd(), seq[t], h.d);
+        for (uint32_t l = 0; l < h.n_layer; l++) {
+            worst[l] = std::max(worst[l], layer_deviation(row(mid, l, t), tr.residual_mid[l], in));
+            in = row(rows, l, t);
+        }
+    }
+    tona::ref::set_fault(false);
+    return worst;
+}
+
+// The FP8 path of the wide pass, with FP8 on: the clean attention deviation of every layer stays below one step of the
+// E4M3 format (3 mantissa bits, 2^-3 of the value; measured 3.2e-2 to 5.2e-2), and a fault of the card's own FP8 rows
+// exceeds it: the scale of one FP8 input row of the attention projections doubled, and one row that was not converted
+// (zero)
+int fp8_path_check(const tona::Mistral3Model& m, const std::vector<int32_t>& seq) {
+    const double bound = std::ldexp(1.0, -3);
+    int fails = 0;
+    const std::vector<double> clean = run_wide(m, seq, 1, -1);
+    for (uint32_t l = 0; l < m.hp().n_layer; l++) {
+        Fp8Fault wrong_scale{(int)l, (int)seq.size() / 2, 2.0f, false},
+            skipped{(int)l, (int)seq.size() / 2, 1.0f, true};
+        const double scale_dev = run_wide(m, seq, 1, -1, wrong_scale)[l],
+                     skip_dev = run_wide(m, seq, 1, -1, skipped)[l];
+        const bool ok = clean[l] <= bound && scale_dev > bound && skip_dev > bound;
+        std::printf(
+            "wide pass, fp8 on, layer %2u: attention clean %.3e, row scale x2 %.3e, row skipped %.3e (bound %.3e)  "
+            "%s\n",
+            l, clean[l], scale_dev, skip_dev, bound, ok ? "ok" : "FAILED");
+        fails += !ok;
+    }
+    return fails;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
-    tona::test::set_env("TONA_MINISTRAL_KV", "f16");
+    tona::test::set_env("TONA_KV_FORMAT", "f16");
     std::string path = argc > 1 ? argv[1] : "";
     if (path.empty()) {
         path = (std::filesystem::temp_directory_path() / "test_gpu_ministral3_layers.gguf").string();
@@ -143,6 +209,19 @@ int main(int argc, char** argv) {
         fails += !caught + !exact;
         if (!exact) std::printf("          feed-forward projections off by more than %.2e\n", accumulation);
     }
+    // The wide pass: with FP8 off a 1% fault in the attention must stand out of the clean deviation; with FP8 on the
+    // numbers are printed (the FP8 noise of a row is a share of the layer's change, a fault below it cannot be seen)
+    for (const int fp8 : {0, 1}) {
+        const std::vector<double> wide_clean = run_wide(m, seq, fp8, -1);
+        for (uint32_t l = 0; l < m.hp().n_layer; l++) {
+            const std::vector<double> wide_bad = run_wide(m, seq, fp8, (int)l);
+            const bool caught = wide_bad[l] > 2 * wide_clean[l];
+            std::printf("wide pass, fp8 %s, layer %2u: attention clean %.3e, with 1%% fault %.3e  %s\n",
+                        fp8 ? "on " : "off", l, wide_clean[l], wide_bad[l], caught ? "caught" : "not caught");
+            fails += !fp8 && !caught;
+        }
+    }
+    fails += fp8_path_check(m, seq);
     std::printf(fails ? "FAILED: %d\n" : "all passed\n", fails);
     return fails != 0;
 }

@@ -10,12 +10,13 @@ What Tona reads without extra software, per platform. `-` means not supported on
 | AIFF, AIFC (PCM and float) | yes | yes | yes |
 | CAF (PCM, ALAC) | yes | yes | yes |
 | M4A and MP4 with ALAC (lossless) | yes | yes | yes |
-| M4A, MP4, AAC (`.aac`) with AAC | with the system `fdk-aac` library; in the app also through the browser | yes (Media Foundation) | yes (AudioToolbox) |
+| M4A, MP4, AAC (`.aac`) with AAC | with the system `fdk-aac` library; in the app also through the browser | yes (Media Foundation, in a helper process) | yes (AudioToolbox) |
 | WebM with Opus | yes | yes | yes |
 | WebM or MKV with other codecs, MKV | - | - | - |
 
 - AIFF, CAF, ALAC, and WebM with Opus are read by Tona itself on every platform; macOS and Windows hand other AIFF-C
-  codecs and AAC to the operating system decoder (AudioToolbox, Media Foundation).
+  codecs and AAC to the operating system decoder (AudioToolbox, Media Foundation). The unsupported-format error lists
+  exactly what the running system reads (AAC only where a decoder exists), and a test decodes a sample of each entry.
 - WebM is read for Opus audio only (mono or stereo, no lacing); recordings with a damaged end are decoded up to the
   damage.
 - AAC on Linux uses a decoder library the system already has, never one that Tona ships. Tona's own MP4 and ADTS
@@ -28,6 +29,14 @@ What Tona reads without extra software, per platform. `-` means not supported on
   layout, and then installs a seccomp filter that allows only memory management, futex, read, write, and exit. The
   server validates every record that comes back and ends the helper at a time limit. If the helper cannot start or
   cannot restrict itself, AAC is refused with one sentence.
+- AAC on Windows uses the Media Foundation AAC decoder that Windows ships, in the same kind of helper
+  (`tona.exe --tona-aac-helper`, next to `tona-server.exe`), never inside the server. The helper runs in an
+  AppContainer without capabilities (no network, no files except its own program file), inside a job object that allows
+  one process, caps memory and CPU time, ends with the server, and limits user-interface access. It also runs with
+  dynamic code, extension points, remote and low-integrity images, and invalid handles blocked, and it gets only its
+  three pipe handles. The time limit is a startup allowance plus the input size at a floor rate. Where the helper
+  cannot start, AAC is refused with one sentence; the server never decodes it itself. Windows N editions need the
+  Media Feature Pack for the decoder.
 - The helper turns the library's limiter, loudness normalization, and DRC off, so the same file gives the same samples
   with any build of the library.
 - The library: Fedora installs `fdk-aac-free` with its audio system. On Debian and Ubuntu install `libfdk-aac2`

@@ -40,7 +40,7 @@ private:
     struct Bufs {
         float* R[2] = {};
         float *xn = nullptr, *lo = nullptr, *gate = nullptr, *mixed = nullptr;
-        Q8Vec qmix{}, qxn{}, qlo{};
+        Q8Vec qmix{}, qxn{}, qlo{}, qxn2{};  // qxn2: second int8 plane of the stream (hc2_)
         float *inject_a = nullptr, *inject_f = nullptr, *y = nullptr;
         float *t_qkv = nullptr, *t_z = nullptr, *t_b = nullptr, *t_a = nullptr, *t_conv = nullptr, *t_o = nullptr,
               *t_raw = nullptr;
@@ -76,6 +76,7 @@ private:
     };
 
     static Dims dims_of(const Hparams& h);
+    static bool hc_planes_fit(const Dims& dm, int64_t rank);
 
     // --- buffers (buffers.cpp)
     void alloc_streams();
@@ -90,6 +91,8 @@ private:
     void gr(const GatedResidual& S, float* inject_out, PfGR* rec);
     void combine(const float* yy, const float* inj, const GatedResidual* next);
     void feat(uint32_t l);
+    // TONA_TAP_OUT: a copy of the hyper-connection residual (all streams) after each layer (gpu/mega_tap.h)
+    void tap();
     void emit_attention(uint8_t* kv, float* pool);
 
     // --- target program (layer.cpp, moe.cpp)
@@ -141,8 +144,9 @@ private:
     int cur_ = 0;
     Qwen4ExpPfRes* res_ = nullptr;  // the gated residuals recorded for the prefill (prefill.h)
     const bool hc8_;                // hyper-connection down/up as Q8_0 instead of BF16 (1.28 GB -> 0.68 GB per token)
-    std::vector<bool> idx_full_;    // per QSA layer: runs its own indexer (TONA_IDX_SHARE)
-    bool idx_shared_ = false;       // the QSA layer being built reuses the selection of the last full one
+    const bool hc2_;  // hc8_ with two int8 planes per activation (stream and low-rank vector): see hc_planes_fit
+    std::vector<bool> idx_full_;  // per QSA layer: runs its own indexer (TONA_IDX_SHARE)
+    bool idx_shared_ = false;     // the QSA layer being built reuses the selection of the last full one
     bool attn_old_ = false, attn_wave_ = false;
     std::vector<std::pair<const void*, uint32_t>> router_dev_;
     DraftBufs db_;

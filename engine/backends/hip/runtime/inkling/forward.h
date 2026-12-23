@@ -99,6 +99,12 @@ public:
                std::vector<float>& probs);
     int64_t pos() const { return pos_; }
     size_t vram_bytes() const;
+    // what the driver holds for the weights, the buffers and caches, and the drafter, each hipMalloc rounded up to its
+    // granule (device_arena.h), and the allocations behind them
+    struct ArenaTotals {
+        size_t weights = 0, main = 0, drafter = 0, allocations = 0;
+    };
+    ArenaTotals arena_totals() const;
     size_t host_bytes() const { return w_.host_bytes; }
     int vram_experts() const { return w_.vram_experts; }
     void set_tap(Tap t) { tap_ = std::move(t); }
@@ -134,6 +140,7 @@ private:
     void alloc_buffers();
     void alloc_slots(int64_t max_ctx);
     int64_t fit_context(const CtxLimit& lim, const Gguf* drafter) const;
+    void log_vram_reading(const char* when) const;
     void mv(const DevMat& m, const float* x, float* y);
     void mm(const DevMat& m, const float* x, float* y);
     void note(const char* name, uint32_t slot, const float* p, size_t n);

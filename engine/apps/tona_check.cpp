@@ -17,8 +17,7 @@
 //                   [--mtp-prompt forward|fill|prefill]]
 // With --mtp the MTP head is checked instead (tools/tona_check_mtp.h): --dump writes a golden file of its picks and
 // logits, --golden replays one, also one made by another backend, and compares.
-// TONA_REF_TRACE_OUT=file (Ornith) writes the oracle's per-layer residual for tools/tap_compare.py (next to the GPU's
-// TONA_TAP_OUT).
+// TONA_REF_TRACE_OUT=file (Ornith): the oracle residual per layer, for tools/tap_compare.py.
 // Exit code 1 if a step's top-1 differs, a row of the widths run is not bit-identical or a cut changes the state.
 #include <algorithm>
 #include <cmath>
@@ -27,12 +26,17 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <numeric>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "apps/tona_check_layers.h"
 #include "apps/tona_check_mtp.h"
+#include "apps/tona_check_stats.h"
+#include "apps/tona_check_trace.h"
 #include "backends/builtin.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -44,6 +48,10 @@
 #include "models/ref/ref.h"
 #include "models/ref/ref_ops.h"
 
+using tona::check::block_interval;
+using tona::check::dump_nll;
+using tona::check::quantile;
+
 namespace {
 
 struct Options {
@@ -54,6 +62,7 @@ struct Options {
     int64_t prefill_seed = -1;  // < 0: no prefill run
     int64_t ref_steps = -1;     // < 0: every step against the CPU reference
     double flip_margin = -1;    // >= 0: a top-1 flip counts only where the reference's margin exceeds 2 * this (logits)
+    bool layers = false;        // --layers: each layer of the card against the oracle on the card's own input
     bool noise = false, fault = false,
          forced = false;  // the oracle with int8 activation rounding against the exact one, no backend run
     std::string mtp = {}, dump = {}, golden = {};
@@ -98,6 +107,8 @@ Options parse(int argc, char** argv) {
             o.ref_steps = std::stoll(v);
         else if (a == "--flip-margin")
             o.flip_margin = std::stod(v);
+        else if (a == "--layers")
+            o.layers = v != "0", o.fault = v == "fault";
         else if (a == "--noise")
             o.noise = v != "0", o.fault = v == "fault", o.forced = v == "forced";
         else if (!parse_mtp_option(o, a, v))
@@ -142,38 +153,6 @@ struct Trace {
     std::vector<double>
         ref_nll;  // -log p of seq[i + 1] under the oracle after step i; NaN where the oracle did not run
 };
-
-// TONA_REF_TRACE_OUT=file: the oracle's residual after each mixer and each layer of every step, in the layout of the
-// GPU tap (gpu/mega_tap.h, TONA_TAP_OUT), for tools/tap_compare.py
-struct TraceFile {
-    std::FILE* fp = nullptr;
-    TraceFile() {
-        if (const char* f = std::getenv("TONA_REF_TRACE_OUT"); f && *f) fp = std::fopen(f, "wb");
-    }
-    TraceFile(const TraceFile&) = delete;
-    TraceFile& operator=(const TraceFile&) = delete;
-    ~TraceFile() {
-        if (fp) std::fclose(fp);
-    }
-};
-
-std::vector<float> ref_step(tona::ref::Oracle& ref, int32_t token, TraceFile& out) {
-    if (!out.fp) return ref.step(token);
-    const int64_t pos = ref.pos();
-    tona::ref::Trace trace;
-    std::vector<float> logits = ref.step(token, &trace);
-    if (trace.residual_mid.size() != trace.residual.size())
-        throw std::runtime_error(
-            "TONA_REF_TRACE_OUT: this oracle does not trace the residual after the mixers (Ornith only)");
-    const int32_t hd[4] = {(int32_t)(2 * trace.residual.size()), (int32_t)trace.residual[0].size(), 1, (int32_t)pos};
-    std::fwrite(hd, sizeof hd, 1, out.fp);
-    for (size_t l = 0; l < trace.residual.size(); l++) {
-        std::fwrite(trace.residual_mid[l].data(), sizeof(float), trace.residual_mid[l].size(), out.fp);
-        std::fwrite(trace.residual[l].data(), sizeof(float), trace.residual[l].size(), out.fp);
-    }
-    std::fflush(out.fp);
-    return logits;
-}
 
 struct Lane {
     size_t p = 0;  // next token of the trace
@@ -264,18 +243,15 @@ double trace_nll(const Trace& tr, int i, size_t vocab) {
     return tona::backend::neg_log_p(tr.logits[i].data(), vocab, tr.seq[i + 1]);
 }
 
-// TONA_CHECK_NLL=FILE: one line "pos nll" per prefilled position, the input of scripts/nll-pair.py, so two settings of
-// the same backend (for example TONA_INKLING_KV=f16 and int8) compare on the same text
-void dump_nll(const std::vector<float>& nll, int n) {
-    const char* path = std::getenv("TONA_CHECK_NLL");
-    if (!path) return;
-    std::FILE* f = std::fopen(path, "w");
-    if (!f) throw std::runtime_error(std::string("cannot write ") + path);
-    for (int i = 0; i + 1 < n; i++) std::fprintf(f, "%d %.6f\n", i, nll[(size_t)i]);
-    std::fclose(f);
+// Prefill, then the rest of the trace token by token against the width-1 run; the -log p of the prefilled tokens
+// TONA_CHECK_NLL_DECODE=FILE: "pos nll" of the prompt positions as the decode steps saw them (see dump_nll)
+void dump_decode_nll(const Trace& tr, size_t prompt, size_t vocab) {
+    if (!std::getenv("TONA_CHECK_NLL_DECODE")) return;
+    std::vector<float> nll;
+    for (size_t i = 0; i + 1 < prompt; i++) nll.push_back((float)trace_nll(tr, (int)i, vocab));
+    dump_nll(nll, (int)prompt, "TONA_CHECK_NLL_DECODE");
 }
 
-// Prefill, then the rest of the trace token by token against the width-1 run; the -log p of the prefilled tokens
 int prefill_quality(tona::backend::Backend& be, const Trace& tr, int n, size_t vocab) {
     be.use_slot(0);
     be.reset();
@@ -286,8 +262,10 @@ int prefill_quality(tona::backend::Backend& be, const Trace& tr, int n, size_t v
     // differ by more than 0.01 nat (the rule of thumb in docs/backends/README.md) and the first of them
     double nll_diff = 0, sum_pre = 0, sum_dec = 0, sum_abs = 0;
     int over = 0, first = -1;
+    std::vector<double> diffs, signed_diffs;
     for (int i = 0; i + 1 < n; i++) {
         const double dec = trace_nll(tr, i, vocab), d = std::fabs(nll[i] - dec);
+        diffs.push_back(d), signed_diffs.push_back(nll[i] - dec);
         nll_diff = std::max(nll_diff, d);
         sum_pre += nll[i], sum_dec += dec, sum_abs += d;
         if (d > 0.01 && over++ == 0) first = i + 1;
@@ -304,6 +282,12 @@ int prefill_quality(tona::backend::Backend& be, const Trace& tr, int n, size_t v
     if (n_ref > 0)
         std::fprintf(stderr, "Against the oracle over %d tokens: mean |d nll| prefill %.3e, decode %.3e\n", n_ref,
                      pre_ref / n_ref, dec_ref / n_ref);
+    const auto [lo, hi] = block_interval(signed_diffs);
+    std::fprintf(stderr,
+                 "Prefill minus decode nll: mean %+.5f, 95%% interval over blocks of 64 tokens [%+.5f, %+.5f]\n",
+                 (sum_pre - sum_dec) / std::max(1, n - 1), lo, hi);
+    std::fprintf(stderr, "Prefill |d nll| per token: median %.3e, 95th percentile %.3e, 99th %.3e, max %.3e\n",
+                 quantile(diffs, 0.5), quantile(diffs, 0.95), quantile(diffs, 0.99), nll_diff);
     std::fprintf(stderr,
                  "Prefill -log p per token: mean %.5f (prefill) against %.5f (decode), mean |d| %.2e; %d tokens over "
                  "0.01, the first at position %d\n",
@@ -408,6 +392,8 @@ int run_noise(const Options& o, const tona::ModelBase& model, const tona::Tokeni
     tape.visits = tape.flips = 0;
     const bool q8kv = tona::env::flag("TONA_REF_Q8KV");
     int32_t next = -1;
+    std::vector<double> dnll;
+    double mean_nll = 0;
     for (size_t i = 0; i < ids.size() + (size_t)o.n_gen; i++) {
         const int32_t token = i < ids.size() ? ids[i] : next;
         // --noise fault: both oracles round; the second carries TONA_REF_FAULT_*, to see what the bound catches
@@ -424,9 +410,18 @@ int run_noise(const Options& o, const tona::ModelBase& model, const tona::Tokeni
         tape.start(tona::ref::RouteTape::Mode::Off);
         compare(ro.data(), ex, vocab, token, t);
         next = argmax(ex.data(), std::min(ex.size(), vocab));
-        t.worst_nll = std::max(t.worst_nll, std::fabs(tona::backend::neg_log_p(ro.data(), vocab, next) -
-                                                      tona::backend::neg_log_p(ex.data(), vocab, next)));
+        const int32_t target = i + 1 < ids.size() ? ids[i + 1] : next;
+        const double nll_ex = tona::backend::neg_log_p(ex.data(), vocab, target);
+        const double d = tona::backend::neg_log_p(ro.data(), vocab, target) - nll_ex;
+        t.worst_nll = std::max(t.worst_nll, std::fabs(d));
+        dnll.push_back(d), mean_nll += nll_ex;
     }
+    const auto [lo, hi] = tona::check::block_interval(dnll);
+    std::fprintf(stderr,
+                 "Noise nll: rounded minus exact mean %+.5f, 95%% interval over blocks of 64 tokens [%+.5f, %+.5f], "
+                 "mean nll of the exact oracle %.5f\n",
+                 std::accumulate(dnll.begin(), dnll.end(), 0.0) / (double)dnll.size(), lo, hi,
+                 mean_nll / (double)dnll.size());
     std::fprintf(
         stderr, "Noise: %d steps, top-1 equal in %d, worst relative deviation %.6e, worst |d| %.6e, max |d nll| %.6e\n",
         t.steps, t.same_top1, t.worst, t.worst_abs, t.worst_nll);
@@ -434,6 +429,13 @@ int run_noise(const Options& o, const tona::ModelBase& model, const tona::Tokeni
         std::fprintf(stderr, "Forced experts: %d visits, %d where the rounded oracle chose otherwise\n", tape.visits,
                      tape.flips);
     return 0;
+}
+
+// The widths run and the prefill run if asked for; the number of failed ones
+int widths_and_prefill(const Options& o, tona::backend::Backend& be, const Trace& tr, size_t vocab) {
+    const int wide = o.widths_seed < 0 ? 0 : widths(be, tr, (unsigned)o.widths_seed, vocab);
+    const int pre = o.prefill_seed < 0 ? 0 : prefill_check(be, tr, (unsigned)o.prefill_seed, vocab);
+    return wide + pre;
 }
 
 int run(int argc, char** argv) {
@@ -456,9 +458,10 @@ int run(int argc, char** argv) {
     Tally t;
     t.flip_margin = o.flip_margin;
     Trace tr;
-    TraceFile trace_out;
+    tona::check::TraceFile trace_out;
     const size_t vocab = model.dims().vocab;  // the rows the server reads (not the padded rows of the tensors)
     int32_t next = -1;
+    if (o.layers) return tona::check::run_layers(*be, ref, ids, (size_t)o.n_gen, vocab, o.fault) ? 0 : 1;
     for (size_t i = 0; i < ids.size() + (size_t)o.n_gen; i++) {
         const int32_t token = i < ids.size() ? ids[i] : next;
         const float* lg = be->forward(&token, 1);
@@ -466,7 +469,7 @@ int run(int argc, char** argv) {
         tr.logits.emplace_back(lg, lg + vocab);
         std::vector<float> rl;
         if (o.ref_steps < 0 || (int64_t)i < o.ref_steps) {
-            rl = ref_step(ref, token, trace_out);
+            rl = tona::check::ref_step(ref, token, trace_out);
             next = compare(lg, rl, vocab, token, t);
         } else {
             next = argmax(lg, vocab);
@@ -475,11 +478,14 @@ int run(int argc, char** argv) {
         tr.ref_nll.push_back(rl.empty() ? std::nan("") : tona::backend::neg_log_p(rl.data(), vocab, target));
         be->commit(1);
     }
+    dump_decode_nll(tr, ids.size(), vocab);
+    std::vector<double> card_nll;
+    for (size_t i = 0; i + 1 < ids.size(); i++) card_nll.push_back(trace_nll(tr, (int)i, vocab));
+    tona::check::report_card_vs_oracle(card_nll, tr.ref_nll);
     std::fprintf(stderr, "Check: %d steps, top-1 equal in %d, worst relative deviation %.2e, worst |d| %.3e\n", t.steps,
                  t.same_top1, t.worst, t.worst_abs);
-    const int wide = o.widths_seed < 0 ? 0 : widths(*be, tr, (unsigned)o.widths_seed, vocab);
-    const int pre = o.prefill_seed < 0 ? 0 : prefill_check(*be, tr, (unsigned)o.prefill_seed, vocab);
-    return top1_ok(o, t) && wide == 0 && pre == 0 ? 0 : 1;
+    const int failed = widths_and_prefill(o, *be, tr, vocab);
+    return top1_ok(o, t) && failed == 0 ? 0 : 1;
 }
 
 }  // namespace

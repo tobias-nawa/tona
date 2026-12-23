@@ -36,7 +36,8 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_
       side_streams{CudaStream{cudaStreamDefault}, CudaStream{cudaStreamDefault}, CudaStream{cudaStreamDefault}},
       st(main_stream.get()),
       max_pass(max_pass_),
-      wddm_flush_stride(std::max(0, flags.wddm_flush_stride)) {
+      wddm_flush_stride(std::max(0, flags.wddm_flush_stride)),
+      ring_parts_planned(std::max(1, flags.ring_parts)) {
     ik_check_shapes(h);
     kv_fmt = inkling::kv_format_for(h);
     kv_int8 = kv8::is_quantized(kv_fmt);
@@ -44,7 +45,7 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_
     row_part_buf.alloc(4 * kIkRowPartFloats * sizeof(float));
     use_graph = !env::flag("TONA_IK_GRAPH_OFF");
     max_pass = (int)std::clamp<int64_t>(env::integer("TONA_IK_MAX_PASS", max_pass), 8, kIkWidestPass);  // test switch
-    use_fp8_dense = dense_fp8_enabled() && all_experts_resident();
+    use_fp8_dense = flags.dense_fp8 && dense_fp8_enabled() && all_experts_resident();
     if (use_fp8_dense) {
         fp8_max_k_ = std::max<size_t>(h.d, static_cast<size_t>(h.n_head) * h.head_dim);
         fp8_x8_.alloc(4 * static_cast<size_t>(max_pass) * fp8_max_k_);

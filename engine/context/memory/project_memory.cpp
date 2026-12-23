@@ -147,7 +147,8 @@ void ProjectMemory::queue_for_judge(const std::string& content, const std::vecto
             return (g.explicit_request || g.forget) && sentence.contains(after_first_char(g.text));
         });
         if (!handled)
-            queue_.push({scope.tenant, scope.key, hex(conversation), sentence, whole.context, opening, whole.asks});
+            queue_.push(
+                {scope.tenant, scope.key, hex(conversation), sentence, whole.context, opening, whole.asks, scope.chat});
     }
 }
 
@@ -159,6 +160,8 @@ void ProjectMemory::store_candidate(const MemoryScope& scope, const GateCandidat
     e.session = hex(conversation);
     e.opening = opening;
     e.attached = attached;
+    e.chat = scope.chat;
+    e.kept = g.explicit_request;
     e.strength = g.start_active ? MemoryStrength::Sure : MemoryStrength::Noted;
     if (store_.add(scope.tenant, scope.key, e) != StoreResult::Ok) return;
     (e.strength == MemoryStrength::Sure ? added_sure_ : added_noted_)++;

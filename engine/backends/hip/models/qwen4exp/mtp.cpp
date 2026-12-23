@@ -70,7 +70,8 @@ void Qwen4ExpProgram::mtp_input(const Layer& S, const MtpHead& M, PfGR* pgr) {
     }
     pb_.mv_end("mtp.eh");
     pb_.op(OP_COMBINE_NORM,
-           {b_.R[cur_], nullptr, nullptr, nullptr, (void*)g_.upload_f32(*S.gr_attn.norm), b_.xn, b_.qxn.q, b_.qxn.meta},
+           {b_.R[cur_], nullptr, nullptr, nullptr, (void*)g_.upload_f32(*S.gr_attn.norm), b_.xn, b_.qxn.q, b_.qxn.meta,
+            b_.qxn2.q, b_.qxn2.meta},
            {s.hc, s.d}, {s.eps});
     gr(S.gr_attn, b_.inject_a, pgr);
     res_->mtp.gr = *pgr;

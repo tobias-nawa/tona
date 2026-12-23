@@ -73,15 +73,20 @@ bool wait_started(Job& j, const std::function<bool()>& ping, const std::function
 // Installs SIGINT/SIGTERM (POSIX self-pipe) or SetConsoleCtrlHandler and the stop event of the supervisor (Windows) and
 // invokes on_stop() from a watcher thread so HTTP shutdown and RAII teardown run cleanly without blocking inside a
 // signal handler.
+// A second signal while the first one is handled calls `on_second` (the stop is to end at once).
+// The seconds a stop may spend saving: the share of the grace of base/stop_event.h; at the end of a Windows session
+// (logoff, shutdown, closed console) the time the system gives a process, from its own setting
+double stop_budget_s();
+
 class SignalStopGuard {
 public:
-    explicit SignalStopGuard(std::function<void()> on_stop);
+    explicit SignalStopGuard(std::function<void()> on_stop, std::function<void()> on_second = {});
     ~SignalStopGuard();
     SignalStopGuard(const SignalStopGuard&) = delete;
     SignalStopGuard& operator=(const SignalStopGuard&) = delete;
 
 private:
-    std::function<void()> on_stop_;
+    std::function<void()> on_stop_, on_second_;
     std::thread watcher_;
 #ifdef _WIN32
     void* event_ = nullptr;

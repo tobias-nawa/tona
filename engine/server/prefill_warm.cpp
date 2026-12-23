@@ -85,6 +85,21 @@ void finish_pieces(std::unique_ptr<PiecesJob>& job, PiecesJob::Step st, Checkpoi
     job.reset();
 }
 
+// Waits for the files that were queued: true if they are written. At the deadline or on a second stop signal the
+// queue is dropped and the write in flight is cancelled, so no .tmp stays behind.
+bool wait_for_writer(DiskCacheWriter& w, std::chrono::steady_clock::time_point deadline,
+                     const std::function<bool()>& abort) {
+    using namespace std::chrono;
+    while (!w.wait_idle_until(std::min(deadline, steady_clock::now() + milliseconds(50)))) {
+        if (steady_clock::now() >= deadline || (abort && abort())) {
+            w.abort_writes();
+            w.wait_idle_until(steady_clock::now() + seconds(5));
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 // The follow-up request continues the messages of the warm-up, not its end: the template closes the last message and
@@ -96,11 +111,11 @@ size_t Generator::warm_cut(const std::vector<int32_t>& prompt) const { return se
 // (pieces_pump). Nobody else waits for it: it does not start while a stream decodes or a real request is queued, it
 // goes one piece at a time while they run, and it ends when the running mean rate or the clock says it takes longer
 // than computing the tokens again.
-bool Generator::disk_write_in_pieces(double free, const std::vector<backend::ImageTag>& images) {
+bool Generator::disk_write_in_pieces(double free, const std::vector<backend::ImageTag>& images, double pause_s) {
     const size_t n = backend_.snap_tokens().size();
     const double head = head_bytes(backend_);
-    const PieceLimits limits =
-        piece_limits(backend_, free, head, pass_cost_.predict(1, 1, static_cast<int64_t>(n)) / 1e3);
+    const PieceLimits limits = piece_limits(
+        backend_, free, head, pause_s > 0 ? pause_s : pass_cost_.predict(1, 1, static_cast<int64_t>(n)) / 1e3);
     const double need = head + static_cast<double>(limits.min_bytes);
     if (!backend::transient_fits(need, free)) {
         log_skip_once(transient_skip_logged_, n, need, free);
@@ -187,7 +202,7 @@ size_t Generator::restore_mapped(const Source& src, PrefillInfo& info) {
 // needs the peak of the copy plus the transient floor (priority.h), is the only one in existence (the writer thread
 // holds it until the file is complete), is never in stash_ and pushes no entry out. No RAM left for it: no file, one
 // log line.
-bool Generator::disk_only_write() {
+bool Generator::disk_only_write(double pause_s) {
     const std::vector<int32_t>& tokens = backend_.snap_tokens();
     if (disk_dir_.empty() || tokens.size() < checkpoint_thresholds().stash_min) return false;
     const std::vector<backend::ImageTag> images = image_tags_upto(slot_images(), tokens.size());
@@ -196,7 +211,7 @@ bool Generator::disk_only_write() {
     const double free = backend::free_ram_bytes();
     const bool whole = backend::stash_fits(bytes, ram_gb_, free, 0);
     // A backend that reads its restore point in pieces needs the head and one piece, not the conversation
-    if (!whole && reads_in_pieces(backend_)) return disk_write_in_pieces(free, images);
+    if (!whole && reads_in_pieces(backend_)) return disk_write_in_pieces(free, images, pause_s);
     if (!whole && !backend::transient_fits(bytes, free)) {
         log_skip_once(transient_skip_logged_, tokens.size(), bytes, free);
         return false;
@@ -284,6 +299,144 @@ PrefillInfo Generator::prefill_warm(const std::vector<int32_t>& prompt, std::fun
     info.done = pos, info.computed = pos - from, info.aborted = aborted_;
     info.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     return info;
+}
+
+struct StopSaver {
+    using Clock = std::chrono::steady_clock;
+    Generator& g;
+    const StopSaveLimits& lim;
+    Clock::time_point t0 = Clock::now(), deadline;
+    std::vector<StopCandidate> cand;
+    StopRates rates;
+
+    StopSaver(Generator& gen, const StopSaveLimits& l)
+        : g(gen),
+          lim(l),
+          deadline(t0 + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(l.budget_s))) {}
+    double left_s() const { return std::chrono::duration<double>(deadline - Clock::now()).count(); }
+    bool aborted() const { return lim.abort && lim.abort(); }
+
+    // The slot's restore point (the end of its last prompt, with its logits), then the stash entries newest first
+    void collect() {
+        const size_t min_tokens = g.checkpoint_thresholds().stash_min;
+        const std::vector<int32_t>& point = g.backend_.snap_tokens();
+        if (lim.state_valid && g.backend_.slot_active(g.backend_.slot()) && point.size() >= min_tokens &&
+            !g.disk_writer_.has_or_pending(point, image_tags_upto(g.slot_images(), point.size())))
+            cand.push_back({point.size(),
+                            static_cast<double>(g.backend_.stash_bytes() + g.snap_logits().size() * sizeof(float)),
+                            g.ckpt_policy_.stash_s(), -1});
+        std::vector<size_t> by_use;
+        for (size_t i = 0; i < g.stash_.size(); i++) {
+            const Generator::Stashed& e = g.stash_[i];
+            if (!e.ckpt && e.tokens().size() >= min_tokens && !g.disk_writer_.has_or_pending(e.tokens(), e.images()))
+                by_use.push_back(i);
+        }
+        std::sort(by_use.begin(), by_use.end(),
+                  [&](size_t a, size_t b) { return g.stash_[a].used > g.stash_[b].used; });
+        for (const size_t i : by_use) {
+            const Generator::Stashed& e = g.stash_[i];
+            cand.push_back({e.tokens().size(),
+                            static_cast<double>(e.snap.logical_bytes() + e.logits.size() * sizeof(float)), 0.0,
+                            static_cast<int>(i)});
+        }
+        rates = {g.disk_writer_.write_bytes_s(), g.ckpt_policy_.prefill_tok_s()};
+    }
+
+    // Never silent: a conversation that is not saved says why, with the numbers
+    void say_skipped(const std::vector<size_t>& chosen) const {
+        for (size_t i = 0; i < cand.size(); i++) {
+            if (std::find(chosen.begin(), chosen.end(), i) != chosen.end()) continue;
+            fprintf(stderr,
+                    "Conversation of %zu tokens not saved at the stop: writing it takes %.1f s, computing it again "
+                    "%.1f s, budget %.1f s\n",
+                    cand[i].tokens, stop_write_s(cand[i], rates),
+                    static_cast<double>(cand[i].tokens) / std::max(rates.prefill_tok_s, 1e-9), lim.budget_s);
+        }
+    }
+
+    // One file; false: out of time or aborted, the unfinished file is removed
+    bool write_one(const StopCandidate& c) {
+        if (c.source >= 0) {
+            g.disk_write(g.stash_[static_cast<size_t>(c.source)]);
+            return wait_for_writer(g.disk_writer_, deadline, lim.abort);
+        }
+        if (g.disk_only_write(left_s() / kStopPiecesPerBudget)) {
+            while (g.pieces_ && left_s() > 0) g.pieces_pump(true);
+            if (g.pieces_) return g.pieces_.reset(), false;
+        }
+        return wait_for_writer(g.disk_writer_, deadline, lim.abort);
+    }
+
+    bool on_disk(const StopCandidate& c) const {
+        const bool slot = c.source < 0;
+        const std::vector<int32_t>& toks =
+            slot ? g.backend_.snap_tokens() : g.stash_[static_cast<size_t>(c.source)].tokens();
+        return g.disk_writer_.has_or_pending(toks, slot ? image_tags_upto(g.slot_images(), toks.size())
+                                                        : g.stash_[static_cast<size_t>(c.source)].images());
+    }
+
+    StopSaved run() {
+        StopSaved out;
+        collect();
+        const std::vector<size_t> chosen = choose_stop_saves(cand, rates, lim.budget_s);
+        out.skipped = static_cast<int>(cand.size() - chosen.size());
+        say_skipped(chosen);
+        double total = 0;
+        for (const size_t k : chosen) total += cand[k].bytes;
+        if (chosen.empty()) return out;
+        fprintf(stderr, "Saving %zu conversation%s (%.1f GB)...\n", chosen.size(), chosen.size() == 1 ? "" : "s",
+                total / 1e9);
+        g.set_others_wait([this] { return left_s() <= 0 || aborted(); });  // ends a file in pieces
+        for (const size_t k : chosen) {
+            const StopCandidate& c = cand[k];
+            // the measured rate replaces the first guess as files are written: a file that would not end is not begun
+            if (stop_write_s(c, {g.disk_writer_.write_bytes_s(), rates.prefill_tok_s}) > left_s() || aborted()) break;
+            const bool in_time = write_one(c);
+            if (on_disk(c)) out.files++, out.bytes += c.bytes;
+            if (!in_time) break;
+        }
+        g.set_others_wait(nullptr);
+        out.seconds = std::chrono::duration<double>(Clock::now() - t0).count();
+        return out;
+    }
+};
+
+// A server that stops saves its conversations to the SSD (TONA_PROMPT_CACHE): the state in VRAM and the entries of the
+// RAM stash that are not on disk yet, newest first, each only if its file is cheaper than computing it again and if it
+// ends within the time that is left (cache/stop_save.h). Called with the engine thread ended. A file that runs out of
+// time is cancelled and removed, not left half written.
+StopSaved Generator::persist_on_stop(const StopSaveLimits& lim) {
+    if (disk_dir_.empty()) return {};
+    if (lim.budget_s <= 0) return fprintf(stderr, "No conversation saved at the stop: no time is left\n"), StopSaved{};
+    if (!lim.state_valid)
+        fprintf(stderr, "The state of the running conversation is not saved at the stop (a request was running)\n");
+    return StopSaver(*this, lim).run();
+}
+
+// RAM and slots of a deleted chat; the files are the writer's (DiskCacheWriter::forget). A stash entry or an idle slot
+// that more than one chat holds keeps the others and only loses this tag; one that no chat holds goes.
+ForgetCounts Generator::forget(uint64_t tag, bool all, const std::vector<int>& busy) {
+    ForgetCounts n;
+    std::erase_if(stash_, [&](Stashed& e) {
+        const bool gone = ChatSlots::release(e.mark.tags, tag, all) || all;
+        n.stash += gone;
+        return gone;
+    });
+    for (int s = 0; s < backend_.seqs(); s++) {
+        if (std::find(busy.begin(), busy.end(), s) != busy.end() || !backend_.slot_active(s)) continue;
+        if (!ChatSlots::release(chat.slot[s].mark.tags, tag, all) && !all) continue;
+        backend_.use_slot(s);
+        slot_rewinds(s);
+        if (!backend_.deactivate_slot(s)) backend_.reset();
+        pending_[static_cast<size_t>(s)] = 0;
+        snap_logits_[s].clear();
+        chat.slot[s] = {};
+        n.slots++;
+    }
+    sync_stash_stats();
+    const ForgetStats st = disk_writer_.forget(tag, all);
+    n.files = st.files, n.failed = st.failed, n.bytes = st.bytes;
+    return n;
 }
 
 }  // namespace tona::server

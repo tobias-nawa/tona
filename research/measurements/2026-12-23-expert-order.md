@@ -139,3 +139,47 @@ missing ones, so the shipped order buys 3% fewer positions there than uniform pi
 With a context request of 65,536 (every expert resident, the plan reads no missing expert) the shipped order changes
 nothing (p9f, four starts: index, shipped, index, shipped; wide prefill with fixed settings): the reply shas are 910096aad280b059
 at 4K and 57eef9f83b66f0fa at 16K in all four, and the weights load took 1.2 to 1.4 s in each.
+
+## CUDA: bits and speed with experts missing (RTX 5060 Ti 16 GB)
+
+Plan (written before the run): Inkling 2 Mini IQ3_S on CUDA, request 262,144 so that experts are missing, index order
+(`TONA_EXPERT_PROFILE=none`) against the shipped order. Expectation: identical replies in the deterministic runs,
+decode faster with the shipped order because the picks that stay on the card are the more frequent ones. Rented
+machine (EPYC 7B13, 122 threads, PCIe 4.0 x8, driver 580.196.07, CUDA 13.0); a held-VRAM program keeps 4 GiB of the card
+so that 92 expert slots per layer fit with int4 KV and 84 with int8 KV. `tools/hw_report.py` and
+`tools/quiet_check.py` of that machine (run after the arms, while a server was still resident, so the quiet check
+warned "do not measure: 14.75 of 15.93 GiB VRAM held by others", which is our own hold plus that server): 396 GiB RAM,
+179 GiB available, load average 13.5, no TONA_* variables set.
+
+Bits (`TONA_DETERMINISTIC=1`, `TONA_THINK_RESERVE=0`, `TONA_INKLING_DET_STEPS=0`, no drafter, 48 tokens, one start per
+arm; none = index order, shipped = shipped order):
+
+| KV | Slots per layer | Prompt tokens | Reply sha (none and shipped) |
+|---|---|---|---|
+| int4 | 92 of 128 | 6,755 | 68c2e5e8118d5dc8 |
+| int4 | 92 of 128 | 27,558 | 0a5e43b4cc326171 |
+| int8 | 84 of 128 | 6,755 | 307110cdd826821b |
+
+All three pairs are equal; the third arm was not needed. The 27,558-token prompt was run with int4 only (a prefill with
+host experts takes 1,107 s).
+
+Speed (int8 KV, 84 of 128 slots, drafter on, 8 prompts, 300 tokens, four starts in the order A B B A, A index order and
+B shipped order, HOLD set on the machine so that no build ran):
+
+| Arm | Decode tok/s mean |
+|---|---|
+| index order, start 1 | 25.19 |
+| shipped order, start 2 | 33.07 |
+| shipped order, start 3 | 33.12 |
+| index order, start 4 | 25.38 |
+
+Decode 25.28 to 33.10 tok/s (+31.0%, per prompt +21.4% to +35.4%), ms per pass -24.3%. The spread between the two starts
+of one arm is under 1%. Tokens per pass are equal (1.75 in both). Replies are equal in 6 of 8 prompts; prompts 3 and 4
+each differ in one start of the shipped arm while the other start equals the index order, so the difference is the
+non-deterministic mode of the drafted decode and not the order (the deterministic bits above are equal with int4 and
+int8).
+
+Decode only: a prefill with host experts reads them through the mapped pointers of the grouped GEMM at about 25 to 40
+tok/s against about 1,900 tok/s with every expert on the card, in both orders. Transfer rates on this machine
+(`pcie_bench`, one run each): pinned `cudaMemcpy` 8.8 GB/s, 400 `cudaMemcpyAsync` of one 2.8 MB expert 8.4 GB/s, mapped
+linear reads 10.0 GB/s from 4 blocks up (3.5 GB/s with one block).

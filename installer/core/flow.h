@@ -43,6 +43,8 @@ struct HwMatch {
 };
 
 // Reference class match plus continuous memory budget. Never falls back to a larger class on undersized hardware.
+// The class whose budget the machine reaches (match_hw_class from the budget alone)
+HwMatch match_budget_class(const HwBudget& budget);
 HwMatch match_hw_class(const Hardware& h);
 
 // Honest continuous fit of a model on a hardware budget (never clamps TooLarge to Tight).

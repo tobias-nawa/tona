@@ -137,7 +137,9 @@ Reads an image or PDF page by page with the document reader of the local server 
 Example: tona ocr scan.pdf --out scan.md
 )"},
     {"cache", R"(usage: tona cache clear|status [--json]
-Shows or clears the local cache of Lookback session summaries.
+Shows or clears what is stored about conversations: Lookback's session summaries and the prompt cache files of all
+models (also in a TONA_CACHE_DIR outside the install folder), with their size. Only files with our own extension and
+header are removed. A running server drops the conversations it holds in memory too.
   --json   JSON instead of text
 Example: tona cache status
 )"},

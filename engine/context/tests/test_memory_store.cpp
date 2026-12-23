@@ -3,6 +3,7 @@
 // The files of project memory (#1642): separation of tenants and projects, erase (the text is in no file afterwards),
 // caps, permissions, and the refusal of texts that must not be kept.
 #include <cstdint>
+#include <cstdio>
 #include <string>
 
 #ifndef _WIN32
@@ -13,6 +14,7 @@
 #include "context/memory/memory_store.h"
 #include "context/memory/memory_store_io.h"
 #include "context/tests/memory_testkit.h"
+#include "testing/sanitizer.h"
 
 namespace {
 
@@ -237,7 +239,11 @@ void test_caps() {
         };
         std::string text =
             "Fact " + word(i + 1) + " " + word(i * 31 + 7) + " " + word(i * 17 + 3) + " " + word(i * 13 + 5);
-        for (int k = 0; k < 30; k++) text += " lorem ipsum";
+        // Under AddressSanitizer an add costs the square of the entries, so three-byte letters fill the file cap with
+        // about half the entries; the cap of 500 entries is the other branch and runs in the normal build
+        const bool san = tona::test::kAddressSanitized;
+        for (int k = 0; k < (san ? 55 : 30); k++)
+            text += san ? " \xE3\x81\x82\xE3\x81\x84\xE3\x81\x86\xE3\x81\x88\xE3\x81\x8A" : " lorem ipsum";
         last = st.add(1, kKeyA, entry(MemoryKind::Fact, text));
         added += last == StoreResult::Ok;
     }
@@ -280,7 +286,10 @@ void test_a_full_project_saves() {
             text += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
             text += static_cast<char>(0x80 | (cp & 0x3F));
         }
-        CHECK(st.add(1, kKeyA, entry(MemoryKind::Fact, text)) == StoreResult::Ok);
+        const StoreResult r = st.add(1, kKeyA, entry(MemoryKind::Fact, text));
+        if (r != StoreResult::Ok)
+            std::fprintf(stderr, "add %zu of %zu returned result %d\n", i, kMemoryMaxEntries, static_cast<int>(r));
+        CHECK(r == StoreResult::Ok);
     }
     CHECK(must(st.get(1, kKeyA)).entries.size() == kMemoryMaxEntries);
 }

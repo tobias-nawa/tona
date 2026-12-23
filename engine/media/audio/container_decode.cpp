@@ -21,10 +21,17 @@ AudioError audio_too_long_error() {
 }
 
 AudioError aac_unsupported_error() {
+#ifdef _WIN32
+    return {
+        AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
+        "AAC audio is not readable on this system: Windows Media Foundation is missing (Windows N editions need the "
+        "Media Feature Pack), or convert the file to WAV, MP3, FLAC, OGG, or WebM with Opus."};
+#else
     return {
         AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
         "AAC audio is not readable on this system: install the fdk-aac library (fdk-aac-free on Fedora, libfdk-aac2 "
         "or libfdk-aac2t64 on Debian and Ubuntu), or convert the file to WAV, MP3, FLAC, OGG, or WebM with Opus."};
+#endif
 }
 
 namespace {
@@ -79,7 +86,7 @@ AudioResult<std::vector<float>> decode_mp4_pcm16k(std::string_view bytes, size_t
     if (track.codec != "alac") {
         return failure({AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
                         "Unsupported audio codec '" + track.codec +
-                            "' in this MP4 file. Built-in decoding on Linux reads ALAC in M4A; convert other audio to "
+                            "' in this MP4 file. Built-in decoding reads ALAC and AAC in M4A; convert other audio to "
                             "WAV, MP3, FLAC, OGG Vorbis, or OGG Opus."});
     }
     std::vector<std::string_view> packets;

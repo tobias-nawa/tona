@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "models/kv_choice.h"
 #include "models/model_base.h"
 
 namespace tona {
@@ -21,6 +22,7 @@ struct ModelDescriptor {
     ArchNeeds needs;
     DrafterSupport drafters;
     std::function<std::unique_ptr<ModelBase>(Gguf&&)> load;
+    kv8::ModelFormats kv_formats;  // TONA_KV_FORMAT for this model on each platform (models/kv_choice.h)
 };
 
 // Registers a model architecture module; called from the generated register_builtin_models().

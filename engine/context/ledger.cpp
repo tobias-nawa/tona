@@ -164,9 +164,11 @@ struct DuplicateHit {
 
 DuplicateHit find_duplicate_item(std::vector<LedgerItem>& items, LedgerKind kind, const std::string& scope,
                                  const std::string& text) {
+    WordSet mine;
     for (auto& existing : items) {
         if (existing.status != LedgerStatus::Active || existing.kind != kind) continue;
         if (!same_scope(existing.scope, scope)) continue;
+        if (!words_nested(words_of(existing.text, existing.dup_words), words_of(text, mine))) continue;
         if (const TextOverlap o = text_overlap(existing.text, text); o != TextOverlap::None) return {&existing, o};
     }
     return {};

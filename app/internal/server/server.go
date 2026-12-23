@@ -47,6 +47,7 @@ type Config struct {
 	Port              string // the port it listens on; the Host and Origin checks are built from it
 	Token             string // the app token from LoadToken
 	Engine            *engine.Client
+	ForgetQueue       *engine.ForgetQueue // nil: deleting a chat does not ask the engine to delete what it stored for it
 	Chats             *chats.Store
 	Notes             *notes.Store
 	Sources           *sources.Store                                               // nil: sources routes answer unavailable

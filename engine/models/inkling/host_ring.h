@@ -45,6 +45,12 @@ inline double ring_bytes(int most_missing, int parts, double expert_bytes) {
     return 2.0 * (double)ring_part_experts(most_missing, parts) * expert_bytes;
 }
 
+// Parts the engine uses when the plan reserved memory for `planned`. Bytes fall as parts grow (ring_bytes), so the ring
+// is never larger than the reserved one only if the engine takes at least the planned parts: max, not min. A faster
+// link than the plan assumed pays 0.12 ms per extra part (kRingUnitSeconds); the context the setup promised comes
+// first.
+inline int ring_parts_used(int measured, int planned) { return std::max(std::max(1, measured), std::max(1, planned)); }
+
 // Parts in a pass, from the missing experts of each visit that has any (gate and down tensors each)
 inline size_t ring_units(const std::vector<int>& missing_per_visit, int parts) {
     size_t u = 0;

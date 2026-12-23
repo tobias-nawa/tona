@@ -47,6 +47,7 @@ void Qwen4ExpProgram::alloc_streams() {
         b_.qxn = g_.alloc_q8_b(dm_.hd_all);
         b_.qlo = g_.alloc_q8_b(h_.hc_rank);
     }
+    if (hc2_) b_.qxn2 = g_.alloc_q8_b(dm_.hd_all);
     b_.inject_a = g_.alloc_b(32);
     b_.inject_f = g_.alloc_b(32);
     b_.y = g_.alloc_b(dm_.d);

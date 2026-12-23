@@ -9,6 +9,7 @@
 
 #include "models/chat/chat_tokens.h"
 #include "server/api_internal.h"
+#include "server/cache/stop_save_server.h"
 #include "server/http_util.h"
 #include "server/prompt_images.h"
 #include "server/schema/json_schema.h"
@@ -480,6 +481,7 @@ void setup_server_pool(ServerContext& ctx, const std::string& model_path,
 }
 
 void stop_server(ServerContext& ctx) {
+    begin_stop(ctx);
     ctx.ocr_stop.store(true, std::memory_order_release);
     if (ctx.context) ctx.context->cancel_background();
     ctx.scheduler.shutdown();
@@ -487,9 +489,11 @@ void stop_server(ServerContext& ctx) {
 }
 
 void shutdown_server(ServerContext& ctx) {
+    begin_stop(ctx);
     ctx.context.reset();
     ctx.scheduler.shutdown();
     ctx.pool.shutdown_all();
+    for (const auto& slot : ctx.pool.all()) save_conversations_on_stop(ctx, *slot);
 }
 
 }  // namespace tona::server

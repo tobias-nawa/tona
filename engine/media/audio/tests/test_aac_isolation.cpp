@@ -67,8 +67,9 @@ bool readable_range(const std::string& line, unsigned long& lo, unsigned long& h
 }
 
 // Regions above this size are address-space reservations (a sanitizer's shadow memory is terabytes), not data of this
-// program; the secret of the test lives in the heap, which is far smaller.
-constexpr unsigned long kScanRegionMax = 1UL << 32;
+// program; the secret of the test lives in the heap, which is far smaller. 256 MiB: the readable shadow chunks of
+// a sanitizer are larger and cost minutes to read.
+constexpr unsigned long kScanRegionMax = 1UL << 28;
 constexpr unsigned long kScanChunk = 1UL << 20;
 
 // True when the marker is in [lo, hi) of /proc/self/mem, read in chunks that overlap by the marker length.
@@ -155,6 +156,12 @@ int test_child(const std::string& mode, const std::string& arg) {
         send_end(marker_in_memory(arg) ? 1 : 0);
         return 0;
     }
+    if (mode == "closemissing") {  // closes its end, leaves a moment later with "library missing" (before the filter)
+        ::close(0);
+        ::close(1);
+        ::usleep(50000);
+        return aac::kExitLibraryMissing;
+    }
     if (!aac::apply_process_limits({}) || !aac::install_syscall_filter()) return aac::kExitCannotIsolate;
     if (mode == "mmapx" || mode == "mprotectx" || mode == "mmaprw") {
         const long len = 4096;
@@ -181,13 +188,18 @@ std::string self_path() {
     return n > 0 ? std::string(buf, static_cast<size_t>(n)) : std::string();
 }
 
+// `units` access units of 60000 bytes follow the config: with enough of them the helper cannot read them all.
 iso::Outcome run_child(const std::string& mode, const iso::Emit& sink, const std::string& arg = "",
-                       iso::Limits limits = {}) {
+                       iso::Limits limits = {}, int units = 0) {
     iso::Job job;
     job.helper = self_path();
     job.args = {"--test-child", mode, arg};
     job.asc = "xx";
-    job.next_unit = [](std::string&) { return false; };
+    job.next_unit = [units](std::string& unit) mutable {
+        if (units-- <= 0) return false;
+        unit.assign(60000, 'x');
+        return true;
+    };
     return iso::run(job, sink, limits);
 }
 
@@ -198,7 +210,7 @@ void test_what_the_child_may_do() {
     none.helper = "/nonexistent/tona";
     none.next_unit = [](std::string&) { return false; };
     EXPECT(iso::run(none, sink) == iso::Outcome::Unavailable);
-    if (tona::test::kAddressSanitized) {
+    if (tona::test::kHelperCannotStart) {
         // The child limits its address space to 1 GiB; AddressSanitizer reserves terabytes of shadow memory and cannot
         // start under that limit, so every confined child dies at once and "Damaged" would pass for the wrong reason.
         // The decoder under the sanitizer: test_aac_system_library (audio_containers) decodes in this process.
@@ -235,6 +247,12 @@ void test_what_the_child_may_do() {
     const auto t0 = std::chrono::steady_clock::now();
     EXPECT(run_child("linger", sink) == iso::Outcome::Damaged);
     EXPECT(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(20));
+    // A helper that closes its end and leaves with "library missing" a moment later is told apart from a damaged file.
+    EXPECT(run_child("closemissing", sink) == iso::Outcome::LibraryMissing);
+    // The same with more input than the socket holds: the call returns within the grace time plus a second.
+    const auto t1 = std::chrono::steady_clock::now();
+    EXPECT(run_child("linger", sink, "", {}, 200) == iso::Outcome::Damaged);
+    EXPECT(std::chrono::steady_clock::now() - t1 < std::chrono::seconds(3));
     // After the library is loaded, no code may be mapped or made executable.
     EXPECT(run_child("mmaprw", sink) == iso::Outcome::Ok);
     EXPECT(run_child("mmapx", sink) == iso::Outcome::Damaged);
@@ -291,7 +309,7 @@ void test_busy_server(const std::filesystem::path& dir) {
     const std::string m4a = read_file(dir, "sine_440hz.m4a");
     // Under AddressSanitizer the helper cannot run (see test_what_the_child_may_do): the library decodes in this
     // process then, next to the busy threads, and the helper rounds are left out.
-    const bool sanitized = tona::test::kAddressSanitized;
+    const bool sanitized = tona::test::kHelperCannotStart;
     const AacLoadOptions in_process{{}, true, false, {}};
     const bool library = sanitized ? aac_system_available(in_process) : aac_system_available();
     int good = 0;

@@ -12,11 +12,14 @@
 
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/host_read.h"
 #include "backends/cuda/models/inkling2/ik_draft.h"
+#include "backends/cuda/models/inkling2/ik_expert_order.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"
 #include "backends/cuda/models/inkling2/ik_geometry.h"
 #include "backends/cuda/models/inkling2/ik_mem_stages.h"
+#include "backends/cuda/models/inkling2/ik_ring_budget.h"
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "backends/cuda/plan.h"
 #include "backends/cuda/vram_tick.h"
@@ -32,21 +35,6 @@
 namespace tona::cuda {
 
 namespace {
-
-// The decode speed one unit of picks in host RAM costs on this card (models/inkling/host_read_price.h): the bytes of a
-// token's picks over the rate at which the card reads mapped host memory (measured at the start), against the time of a
-// token with every expert resident. A rate that could not be measured counts as almost nothing, so no expert is moved
-// for context.
-double ik_loss_per_missing_share(const Inkling2Hparams& h, const IkVramBudget& b, const DeviceInfo& dev) {
-    inkling::HostReadShape s;
-    s.n_layer = b.n_layer, s.loop_start = b.loop_start, s.loop_end = b.loop_end, s.loop_count = b.loop_count;
-    s.n_expert = b.n_expert, s.n_used = (int)h.n_used, s.dense_bytes = b.dense_weights;
-    s.layer_expert_bytes = b.layer_expert_bytes;
-    const double measured = host_read_bytes_per_s();
-    constexpr double kUnmeasured = 1e6;  // bytes per second: a price so high that the rule keeps every expert
-    return inkling::loss_per_missing_share(s, dev.bw_gbps * 1e9,
-                                           (measured > 0.0 ? measured : kUnmeasured) * inkling::kDecodeBandwidthShare);
-}
 
 IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,
                             bool has_drafter = false) {
@@ -83,8 +71,13 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
         if (L.moe.down_exps) lb += (int64_t)L.moe.down_exps->bytes;
         b.layer_expert_bytes.push_back(lb);
     }
+    b.cold_share = ik_expert_order(m).cold_share;
     b.auto_ctx = env::integer("TONA_CTX_AUTO", 0) != 0;
-    b.loss_per_missing_share = ik_loss_per_missing_share(h, b, dev);
+    if (dense_fp8_enabled())
+        b.dense_fp8_bytes = inkling::cuda_fp8_bytes(ik_buffer_shape(h), pass),
+        b.fp8_prefill_gain = inkling::kCudaFp8PrefillGain;
+    b.decode_loss = ik_decode_loss(h, b, dev);
+    ik_set_ring(m, b);
     b.can_map_host = dev.can_map_host;
     if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
     b.free_host_ram = inkling::free_host_bytes_after_headroom(host_ram);
@@ -127,19 +120,23 @@ int ik_choose_pass(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wa
     const int forced = (int)env::integer("TONA_IK_PREFILL_CHUNK", 0);
     if (forced) return std::clamp(forced, 128, kIkWidestPass);
     if (dev.has_watchdog && dev.total_vram <= (9ULL << 30)) return kIkMaxPass;
-    const int n_expert = (int)m.hp().n_expert;
-    auto missing = [&](int pass) {
+    // the placement each pass leaves, and what it costs in decode speed
+    auto placed = [&](int pass) {
         try {
-            return (double)(n_expert - ik_make_plan(m, dev, wanted, pass, has_drafter).vram_experts_per_layer);
+            return ik_make_plan(m, dev, wanted, pass, has_drafter).vram_experts_by_layer;
         } catch (const std::runtime_error&) {
-            return -1.0;  // the card does not start with this pass
+            return std::vector<int>{};  // the card does not start with this pass
         }
     };
-    const double narrow = missing(kIkMaxPass), wide = missing(kIkDefaultPass);
-    if (wide < 0.0) return kIkMaxPass;
-    if (narrow < 0.0) return kIkDefaultPass;
-    const double loss = ik_make_budget(m, dev, wanted, kIkDefaultPass, has_drafter).loss_per_missing_share;
-    return tona::inkling::wide_pass_tradeoff(n_expert, narrow, wide, {}, loss).wide_pays ? kIkDefaultPass : kIkMaxPass;
+    const std::vector<int> narrow = placed(kIkMaxPass), wide = placed(kIkDefaultPass);
+    if (wide.empty()) return kIkMaxPass;
+    if (narrow.empty()) return kIkDefaultPass;
+    const IkVramBudget priced = ik_make_budget(m, dev, wanted, kIkDefaultPass, has_drafter);
+    tona::inkling::PassRates rates;
+    rates.ring_copy_narrow = priced.ring_copy_seconds(narrow), rates.ring_copy_wide = priced.ring_copy_seconds(wide);
+    return tona::inkling::pass_tradeoff(priced.decode_loss(narrow), priced.decode_loss(wide), rates).wide_pays
+               ? kIkDefaultPass
+               : kIkMaxPass;
 }
 
 class IkCudaBackend final : public backend::Backend {
@@ -159,7 +156,8 @@ public:
         IkMemStages stages;
         fw_ =
             std::make_unique<IkForward>(m, max_ctx_, chunk_, plan_.vram_experts_per_layer, plan_.vram_experts_by_layer,
-                                        IkForwardFlags{dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0, true});
+                                        IkForwardFlags{dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0, true,
+                                                       plan_.fp8_dense, plan_.ring_parts});
         vram_tick_.init(dev_);
         stages.mark("state", ik_state_bytes(h_, chunk_));
         if (use_drafter_ && o.drafter) {
@@ -167,6 +165,11 @@ public:
             fw_->set_feat_taps(dr_->target_layers());
         }
         stages.mark("drafter", dr_ ? kDrafterVram : 0);
+        if (dr_ && env::flag("TONA_CUDA_ALLOC_CHECK"))
+            std::fprintf(
+                stderr,
+                "cuda inkling2: drafter holds %zu MiB in weights and rings (the stage above is what the card took)\n",
+                dr_->vram_bytes() >> 20);
         fw_->warm();
         stages.mark("weights and pass buffers", ik_weight_bytes(m) - ik_expert_weight_bytes(m) +
                                                     (size_t)plan_.vram_expert_bytes +

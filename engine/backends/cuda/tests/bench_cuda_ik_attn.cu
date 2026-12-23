@@ -94,10 +94,15 @@ void bench(const tona::kv8::RowFormat& fmt, const char* name, int positions, std
                  (int64_t)positions - 1};
     a.kv8 = rows.as<uint8_t>(), a.kv8_fmt = fmt;
     const double ms = time_call(a), bytes = (double)positions * (double)rb;
+    // A fingerprint of the output (hash of the float bits): a kernel change that keeps the numbers keeps it
+    std::vector<float> res((size_t)kNh * kHd);
+    cuda_check(cudaMemcpy(res.data(), out.raw(), res.size() * 4, cudaMemcpyDeviceToHost), "out");
+    uint32_t fp = 0;
+    for (float x : res) fp = fp * 31u ^ *reinterpret_cast<const uint32_t*>(&x);
     std::printf(
         "%s %6d positions: %.3f ms per global visit, %.0f GB/s of rows, floor at %.0f GB/s %.3f ms, x8 visits %.2f "
         "ms\n",
-        name, positions, ms, bytes / (ms * 1e-3) / 1e9, floor_gbs, bytes / (floor_gbs * 1e9) * 1e3, ms * 8);
+        name, positions, ms, bytes / (ms * 1e-3) / 1e9, floor_gbs, bytes / (floor_gbs * 1e9) * 1e3, ms * 8, fp);
 }
 
 }  // namespace

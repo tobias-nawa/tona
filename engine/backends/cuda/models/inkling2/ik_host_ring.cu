@@ -103,10 +103,11 @@ void IkForward::Impl::ring_plan() {
         mean_missing += host_expert_bytes(v.layer) > 0 ? E - vram_experts_for(v.layer) : 0;
     ring.min_tokens = tona::inkling::ring_min_tokens(mean_missing / (double)std::max<size_t>(1, visits), E,
                                                      (int)h.n_used, direct, link);
-    const int parts = (int)env::integer(
-        "TONA_IK_RING_PARTS",
-        link > 0 ? tona::inkling::ring_parts(tona::inkling::ring_copy_seconds((double)missing_bytes, link), visits)
-                 : 1);
+    // the plan reserved the bytes of its own number of parts: the ring is never coarser than that
+    const int measured =
+        link > 0 ? tona::inkling::ring_parts(tona::inkling::ring_copy_seconds((double)missing_bytes, link), visits) : 1;
+    const int parts =
+        (int)env::integer("TONA_IK_RING_PARTS", tona::inkling::ring_parts_used(measured, ring_parts_planned));
     ring.part_experts = tona::inkling::ring_part_experts(most_missing, parts);
     ring.first_unit.assign(sched.size(), -1);
     size_t tensors = 0;

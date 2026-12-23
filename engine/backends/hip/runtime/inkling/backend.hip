@@ -3,14 +3,18 @@
 #include <algorithm>
 #include <cstring>
 #include <format>
+#include <functional>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 #include "backends/hip/kernels/forward_util.h"
 #include "backends/hip/platform/hip_device.h"
 #include "backends/hip/platform/runtime_probe.h"
 #include "backends/hip/platform/vram_sysfs.h"
 #include "backends/hip/runtime/inkling/backend.h"
+#include "backends/hip/runtime/inkling/card_rates.h"
 #include "backends/hip/runtime/inkling/device_arena.h"
 #include "backends/hip/runtime/inkling/dspark.h"
 #include "backends/hip/runtime/inkling/expert_key.h"
@@ -19,6 +23,7 @@
 #include "core/memory/budget.h"
 #include "core/memory/priority.h"
 #include "core/memory/vram_reserve.h"
+#include "models/inkling/host_read_price.h"
 #include "models/inkling/kv_format.h"
 #include "models/inkling/vram_constants.h"
 #include "models/inkling/vram_plan.h"
@@ -51,6 +56,22 @@ void choose_prefill_extras(const Inkling2LoopModel& m, const Gguf* drafter, int6
     const bool has_fp8 = hipGetDeviceProperties(&prop, 0) == hipSuccess && prop.major >= 12;
     const int64_t fp8_bytes = Forward::fp8_core_bytes(m);
     if (has_fp8 && env::integer("TONA_INKLING_PF_FP8", 1) != 0 && spare >= fp8_bytes + slack) out.fp8_core = true;
+}
+
+// The decode share lost with `slots` experts per layer on the card (host_read_price.h): the card's own memory rate and
+// its host link, both measured at the start. A rate that could not be measured counts as almost nothing, so no expert
+// is moved for context.
+std::function<double(const std::vector<int>&)> decode_loss_of(const Inkling2LoopModel& m,
+                                                              const tona::inkling::VramBudget& b, int64_t dense) {
+    const Inkling2Hparams& h = m.hp();
+    tona::inkling::HostReadShape s;
+    s.n_layer = b.n_layer, s.loop_start = b.loop_start, s.loop_end = b.loop_end, s.loop_count = (int)h.loop_count;
+    s.n_expert = b.n_expert, s.n_used = (int)h.n_used, s.dense_bytes = dense;
+    s.layer_expert_bytes = b.layer_expert_bytes;
+    const CardRates& r = card_rates();
+    constexpr double kUnmeasured = 1e6;  // bytes per second: a price so high that the rule keeps every expert
+    return tona::inkling::make_decode_loss(std::move(s), r.device_bytes_per_s > 0 ? r.device_bytes_per_s : 1e12,
+                                           r.host_bytes_per_s > 0 ? r.host_bytes_per_s : kUnmeasured, b.cold_share);
 }
 
 InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* drafter) {
@@ -98,7 +119,11 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     budget.auto_ctx = env::integer("TONA_CTX_AUTO", 0) != 0;
     // the share of the router's picks that the coldest experts take, from the profile that decides which stay in VRAM
     budget.cold_share = tona::inkling::expert_pick_order(m).cold_share;
+    budget.decode_loss = decode_loss_of(m, budget, total_w - exp_w);
     out.vram = tona::inkling::plan_vram(budget);
+    if (budget.decode_loss && out.vram.offload())
+        std::fprintf(stderr, "inkling plan: predicted decode loss %.2f %% against every expert resident\n",
+                     100.0 * budget.decode_loss(out.vram.vram_experts));
     out.reserve = reserve;
     if (!out.vram.offload()) {
         const int64_t spare = (free_vram - reserve) - (total_w + fixed_1024 + drf + out.vram.max_ctx * kv_per_pos);
@@ -127,6 +152,13 @@ Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
                                   max_ctx_ * Forward::bytes_per_position(m) + drafter_planned;
     std::fprintf(stderr, "VRAM: planned %.0f MiB for weights, buffers and the caches; the engine holds %.0f MiB\n",
                  (double)planned_total / 1048576.0, (double)fwd_->vram_bytes() / 1048576.0);
+    const Forward::ArenaTotals at = fwd_->arena_totals();
+    std::fprintf(
+        stderr,
+        "VRAM: the driver holds %.0f MiB in %zu allocations (granule %zu MiB): weights %.0f, buffers and caches "
+        "%.0f, drafter %.0f\n",
+        (double)(at.weights + at.main + at.drafter) / 1048576.0, at.allocations, arena_granule_bytes() >> 20,
+        (double)at.weights / 1048576.0, (double)at.main / 1048576.0, (double)at.drafter / 1048576.0);
     logits_.resize((size_t)backend::BMAX * m.hp().vocab_real);
     kv_row_ = fwd_->kv_row_bytes();
 }

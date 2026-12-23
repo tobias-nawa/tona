@@ -148,6 +148,7 @@ Forward::Forward(const Inkling2LoopModel& m, CtxLimit ctx, const Gguf* drafter, 
         kv8_ = tona::kv8::is_quantized(kv_fmt_ = tona::inkling::kv_format_for(h_));
         qa_ = fast_ && quantize_q8_len_supported(h_.d) && env::integer("TONA_INKLING_QA", 1) != 0;
         fuse_ = fast_ ? (unsigned)env::integer("TONA_INKLING_FUSE", 185) : 0;
+        log_vram_reading("the weights");
         alloc_buffers();
         picks_.init((int)h_.n_layer, (int)h_.n_expert);
         max_ctx_ = fit_context(ctx, drafter);
@@ -171,6 +172,15 @@ Forward::Forward(const Inkling2LoopModel& m, CtxLimit ctx, const Gguf* drafter, 
 }
 
 size_t Forward::vram_bytes() const { return w_.vram + vram_ + (dspark_ ? dspark_->vram_bytes() : 0); }
+
+Forward::ArenaTotals Forward::arena_totals() const {
+    const size_t g = arena_granule_bytes();
+    ArenaTotals t;
+    t.weights = w_.arena.card_bytes(g), t.main = arena_.card_bytes(g);
+    t.allocations = w_.arena.allocations() + arena_.allocations();
+    if (dspark_) t.drafter = dspark_->arena().card_bytes(g), t.allocations += dspark_->arena().allocations();
+    return t;
+}
 
 Forward::~Forward() { release(); }
 

@@ -20,6 +20,7 @@
 #include "backends/cuda/kernels/ik_moe.h"
 #include "backends/cuda/kernels/ik_rowgemm.h"
 #include "backends/cuda/kernels/matvec.h"
+#include "backends/cuda/models/inkling2/ik_expert_order.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"
 #include "backends/cuda/models/inkling2/ik_host_ring.h"
 #include "backends/cuda/models/inkling2/ik_prof.h"
@@ -75,7 +76,8 @@ struct IkCapGuard {
     }
 };
 
-// Split expert tensor: first vram_experts in VRAM, remainder in zero-copy mapped host RAM, indexed via ptrs[E].
+// Split expert tensor: the first vram_experts of the pick order in VRAM, the remainder in zero-copy mapped host RAM,
+// indexed by expert via ptrs[E].
 struct IkOffloadExp {
     DevBuf vram;
     PinnedBuf host;
@@ -203,6 +205,8 @@ struct IkForward::Impl {
     int vram_experts = -1;
     std::vector<int> vram_experts_by_layer;
     size_t host_exp_bytes = 0;
+    backend::PickOrder
+        expert_order;  // which experts of a layer stay in VRAM: the most picked first (index order: none)
     std::unordered_map<std::string, DevBuf> scratch_;
     std::vector<IkSlot> slots;
     std::vector<DevBuf> blocks, bank;  // the residual block states and the bank of the loop messages
@@ -220,6 +224,7 @@ struct IkForward::Impl {
     std::map<int, CudaGraphExec> graph_wide;    // a chunk of a size on the list (0 logits), by tokens
     int max_pass;                               // the widest pass: sizes buffers and the ring of the local layers
     int wddm_flush_stride = 0;                  // >0 under WDDM watchdog: flush stream every N visits on wide pass
+    int ring_parts_planned = 1;                 // parts per layer the plan reserved the ring for (lower limit)
     bool use_graph = true, warmed = false, capturing = false;
     bool sealed = false;  // after the load: a pass shape without a graph runs eagerly, none is captured (no allocation)
     uint64_t sealed_allocs = 0;  // dev_alloc_count() at the seal

@@ -44,5 +44,6 @@ tona_unit_test(model_arch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_model_arc
 tona_unit_test(ref_ops SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_ref_ops.cpp LIBS tona_cpu)
 tona_unit_test(kv_int8 SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_int8.cpp)
 tona_unit_test(kv_packed SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_packed.cpp)
+tona_unit_test(kv_choice SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_choice.cpp LIBS tona_model)
 tona_unit_test(rope_yarn SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_rope_yarn.cpp ARGS
     ${PROJECT_SOURCE_DIR}/testing/data/yarn_ref.txt)

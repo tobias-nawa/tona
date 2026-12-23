@@ -68,7 +68,7 @@ func (s *api) compactChat(w http.ResponseWriter, r *http.Request) {
 		cut = len(c.Messages) - compactKeepRecent
 		toCompact = win.Messages[:len(win.Messages)-compactKeepRecent]
 	}
-	compactCtx := engine.WithScopedSessionID(r.Context(), "tona-chat-"+c.ID, chatLocal)
+	compactCtx := engine.WithChatID(engine.WithScopedSessionID(r.Context(), engine.ChatSessionName(c.ID), chatLocal), c.ID)
 	summary, err := s.summarizeTurns(compactCtx, win.Summary, toCompact)
 	if err != nil {
 		engineError(w, err)
