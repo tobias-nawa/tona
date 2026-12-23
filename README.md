@@ -87,7 +87,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | `tona config` / `licence` / `accept` | settings and model licenses |
 | `tona transcribe <file>` | transcribe audio to text locally (`--format`, `--language`, `--diarize`, `--out`) |
 | `tona ocr <file>` | read an image or PDF with the document reader (`--format markdown\|text\|json`, `--language`, `--out`) |
-| `tona cache clear` / `status` | inspect or clear Lookback's local session summary cache |
+| `tona cache clear` / `status` | inspect or clear what is stored about conversations (Lookback summaries, prompt cache files) |
 | `tona claude` / `opencode` / `junie` / `pi` | launch a coding agent against the local server in the current folder |
 | `tona update` | check for a release, install it, restart, or roll back |
 | `tona autostart on` / `off` / `status` | start the server at login |

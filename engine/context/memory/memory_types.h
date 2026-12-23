@@ -33,6 +33,9 @@ struct MemoryEntry {
     MemoryStatus status = MemoryStatus::Active;
     std::string replaced;       // the text before the last edit, until the entry is deleted
     std::string superseded_by;  // id of the entry that replaced this one (status Replaced)
+    std::string chat;           // tag of the first chat the entry came from (hex, see chat_tag_of); empty: none known
+    bool kept =
+        false;  // the user asked for it ("remember that", by hand, made sure or edited): a deleted chat keeps it
 };
 
 // One project of one tenant, as stored in its file.

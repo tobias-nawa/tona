@@ -256,7 +256,9 @@ bool merge_same_statement(MemoryProject& work, const NewEntry& e, std::string* i
                            (e.strength == MemoryStrength::Sure ||
                             (!e.opening && !e.attached && !e.session.empty() && e.session != old.session));
         if (again) old.strength = MemoryStrength::Sure;
-        changed = again;
+        const bool asked = (e.kept || e.by_hand) && !old.kept;
+        if (asked) old.kept = true;
+        changed = again || asked;
         return true;
     }
     return false;
@@ -297,6 +299,8 @@ StoreResult MemoryStore::add(uint64_t tenant, const std::string& key, const NewE
     entry.text = e.text;
     entry.date = today();
     entry.session = e.session;
+    entry.chat = e.chat;
+    entry.kept = e.kept || e.by_hand;
     entry.strength = e.strength;
     supersede(work, entry);
     work.entries.push_back(entry);
@@ -317,6 +321,7 @@ StoreResult MemoryStore::edit(uint64_t tenant, const std::string& key, const std
     drop_hash(work, fresh);
     e->replaced = e->text;
     e->text = fresh;
+    e->kept = true;  // the user wrote it
     return save_locked(tenant, work);
 }
 
@@ -328,6 +333,7 @@ StoreResult MemoryStore::make_sure(uint64_t tenant, const std::string& key, cons
     MemoryEntry* e = find_entry(work, id);
     if (!e || e->status == MemoryStatus::Replaced) return StoreResult::NotFound;
     e->strength = MemoryStrength::Sure;
+    e->kept = true;  // the user chose it
     return save_locked(tenant, work);
 }
 

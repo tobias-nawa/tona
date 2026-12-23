@@ -401,7 +401,7 @@ int dispatch_more(const std::string& word, const std::vector<std::string>& rest,
     if (word == "detect") return run_detect(env, rest, io);
     if (word == "transcribe") return run_transcribe(rest, env, io);
     if (word == "ocr") return run_ocr(rest, env, io);
-    if (word == "cache") return run_cache(rest, io);
+    if (word == "cache") return run_cache(rest, env, io);
     if (word == "completions") return run_completions(rest, io);
     if (word == "log") return run_log(rest, env, io);
     if (word == "memory") return run_memory(rest, env, io);

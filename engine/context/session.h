@@ -42,6 +42,9 @@ size_t default_max_sessions();
 struct SessionScope {
     uint64_t tenant_hash = 0;
     std::string session_key;
+    // Tag of the chat (chat_tag.h, from X-Tona-Chat or the session header), 0: none. It only marks what is stored so
+    // that deleting the chat can find it; it never selects a session by itself.
+    uint64_t chat_tag = 0;
     // Tokens at which the client compacts by itself, when it says so (X-Tona-Compact, set by `tona claude`); 0: unknown
     size_t client_compact = 0;
     // The project the launcher runs in (X-Tona-Project-Key, -Project, -Project-Path; #1642); empty: none, so no project
@@ -201,6 +204,12 @@ public:
                                     std::optional<uint64_t> expected_tenant = std::nullopt);
     std::shared_ptr<PersistStore> persist_store() const { return persist_; }
 
+    // Deleting a chat: drops the live sessions of the tenant with this chat tag and the files of its persisted
+    // summaries and ledgers. Returns how many sessions that were. `forget_tenant` does the same for every session of
+    // the tenant.
+    size_t forget_chat(uint64_t tenant_hash, uint64_t chat_tag);
+    size_t forget_tenant(uint64_t tenant_hash);
+
     void clear();
     size_t sessions() const;
     size_t pending_sections() const;
@@ -227,6 +236,7 @@ private:
         uint64_t id = 0;
         uint64_t tenant_hash = 0;
         std::string session_key;
+        uint64_t chat_tag = 0;
         uint64_t fingerprint = 0;
         std::vector<Message> msgs;
         std::vector<uint64_t> hashes;
@@ -254,6 +264,7 @@ private:
     SessionList::iterator locate(const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes,
                                  const SessionScope& scope);
     void evict_oldest();
+    void erase_session(SessionList::iterator it);
     void hydrate_if_ready(Session& s, const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes);
     // Returns true when the incoming history replaced the stored one (client compaction)
     bool extend(Session& s, const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes,

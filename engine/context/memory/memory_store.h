@@ -52,6 +52,14 @@ struct NewEntry {
     // shapes that answer: saying it again with another question in another chat is no sign of a standing wish, so it
     // never becomes sure by repetition either.
     bool attached = false;
+    std::string chat;   // tag of the chat (hex), empty when the request names none
+    bool kept = false;  // the user asked for it on purpose ("remember that"): deleting its chat keeps it
+};
+
+// What deleting one chat or all chats did to the notes of a tenant
+struct ChatForgot {
+    size_t removed = 0;  // entries that came out of the chat and went with it
+    size_t kept = 0;     // entries from the chat that stay because the user asked for them
 };
 
 struct ProjectLabel {
@@ -88,6 +96,12 @@ public:
     // erased; never erases two.
     std::string forget_best(uint64_t tenant, const std::string& key, const std::string& words,
                             const std::string& session);
+
+    // Deleting a chat: removes the entries of all projects of the tenant that came out of that chat (tag `chat`, hex)
+    // and that the user did not ask for. An entry that the user asked for stays and is counted in `kept`. Nothing is
+    // added to the erased hashes, so another chat can bring the statement back. An empty `chat` means every chat that
+    // has a tag.
+    ChatForgot forget_chat(uint64_t tenant, const std::string& chat);
 
     // The setting for every project that has none of its own (`tona memory on --all`), per tenant.
     bool default_enabled(uint64_t tenant) const;

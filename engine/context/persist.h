@@ -46,8 +46,13 @@ public:
     std::vector<PersistedLedgerSession> load_all_ledgers(std::optional<uint64_t> expected_tenant = std::nullopt) const;
 
     // Atomically persists compact summaries and ledger for `session_fp` with 0600 permissions and enforces TTL/LRU.
+    // `chat_tag` (chat_tag.h, 0: none) is written so that deleting the chat can find the file.
     bool save(uint64_t session_fp, const std::unordered_map<uint64_t, SectionSummary>& summaries, const Ledger& ledger,
-              int64_t now_epoch_s = 0, uint64_t tenant_hash = 0) const;
+              int64_t now_epoch_s = 0, uint64_t tenant_hash = 0, uint64_t chat_tag = 0) const;
+
+    // Deleting a chat: removes the files of `tenant_hash` that carry `chat_tag` (0: every file of the tenant) and
+    // returns the fingerprints of the sessions they held.
+    std::vector<uint64_t> erase_chat(uint64_t tenant_hash, uint64_t chat_tag) const;
 
     // Removes entries older than max_age_s and oldest entries above max_total_bytes. Returns number of files removed.
     size_t prune(int64_t now_epoch_s = 0) const;

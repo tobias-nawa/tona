@@ -129,6 +129,16 @@ public:
     const context::SessionStore& store() const { return store_; }
     json status() const;
     // Project memory (#1642): the store of the notes, behind the same tenant as the sessions
+    // Deleting chats (#1644): what Lookback and the project memory hold for the chat named by `session` (the text of
+    // X-Tona-Chat or X-Tona-Session) goes. `forget_all` does it for every chat of the tenant. Nothing is touched for
+    // another tenant.
+    struct Forgotten {
+        size_t lookback = 0;     // sessions with their summaries and ledgers
+        size_t memory = 0;       // project notes that came out of the chat
+        size_t memory_kept = 0;  // notes from the chat that stay because the user asked for them
+    };
+    Forgotten forget_session(uint64_t tenant, const std::string& session);
+    Forgotten forget_all(uint64_t tenant);
     context::ProjectMemory& memory() { return memory_; }
     const context::ProjectMemory& memory() const { return memory_; }
     // The judge of project memory (#1642): one idle forward pass over a sentence of the user and the class letters,
