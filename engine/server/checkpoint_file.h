@@ -37,6 +37,10 @@ struct DiskHead {
     int64_t rope_delta;  // M-RoPE: RoPE position minus cache index of the next token (backend/image_rows.h)
     uint64_t n_logits, n_state, n_kv, n_pool, n_dring;
     uint64_t n_image_tags;  // DiskImageTag records at the very end of the file
+    // The bytes a mapped load copies (the KV rows stay in the file)
+    uint64_t owned_bytes() const {
+        return ntok * sizeof(int32_t) + n_logits * sizeof(float) + n_state + n_pool + n_dring;
+    }
 };
 
 // One image of the cached tokens: where its rows start and its full digest (server/cache/image_tags.h)
@@ -145,6 +149,6 @@ struct MappedLoad {
     std::function<void()> drop_cache;  // gives the page cache of the KV rows back, after the restore
 };
 std::shared_ptr<MappedLoad> read_checkpoint_mapped(const std::string& path, const CheckpointExpect& want,
-                                                   uint64_t max_owned_bytes);
+                                                   uint64_t max_owned_bytes, std::string& why);
 
 }  // namespace tona::server

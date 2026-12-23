@@ -48,12 +48,14 @@ inline LoadMode load_mode(const CheckpointPolicy& policy, const OnDisk& od, size
     return whole ? LoadMode::Whole : LoadMode::Mapped;
 }
 
-// Room for the parts of a mapped load that are copied (tokens, logits, state: some MB). The KV rows stay in the page
-// cache, which the system can drop at any time, and the copy ends with the restore: so the room is the free RAM, not
-// the free RAM above the transient floor, which protects the system from a stash that stays. Below the floor computing
-// the tokens again is the more expensive way for the machine.
+// Room for the parts of a mapped load that are copied (tokens, logits, recurrent state: 0 to 0.5 GB of the 7 files
+// measured). The KV rows stay in the page cache, which the system can drop at any time, and the copy ends with the
+// restore, so the room is the available RAM (MemAvailable, the cgroup headroom, the available bytes of macOS or
+// Windows, free_ram_bytes) and not the RAM above the transient floor, which protects the system from a stash that
+// stays. Half of it: the copy stays until the restore ends, and as much again must stay free for a program that
+// allocates meanwhile.
 inline uint64_t mapped_owned_budget_for(double free_bytes) {
-    return free_bytes > 0 ? static_cast<uint64_t>(free_bytes) : 0;
+    return free_bytes > 0 ? static_cast<uint64_t>(free_bytes / 2) : 0;
 }
 inline uint64_t mapped_owned_budget() { return mapped_owned_budget_for(backend::free_ram_bytes()); }
 

@@ -43,10 +43,11 @@ int main() {
     check(tona::base::kServiceStopTimeoutS * 1000 == tona::base::kServerStopGraceMs + tona::base::kServerKillWaitMs,
           "service timeout is grace plus kill wait");
     // a mapped load copies some MB: it has room at 0.2 GB free RAM, below the transient floor, as at 0.6 GB above it
-    const uint64_t owned = 20ull << 20;
-    check(mapped_owned_budget_for(0.2e9) >= owned, "mapped restore has room at 0.2 GB free");
+    // (measured copies: Ministral 0 MB, Ornith 82 MB, Inkling 492 MB)
+    check(mapped_owned_budget_for(0.2e9) >= (82ull << 20), "a copy of 82 MB has room at 0.2 GB free");
+    check(mapped_owned_budget_for(0.2e9) < (492ull << 20), "a copy of 492 MB has none at 0.2 GB free");
     const double above_floor = tona::backend::transient_floor_gb() * 1e9 + 0.6e9;
-    check(mapped_owned_budget_for(above_floor) >= owned, "mapped restore has room 0.6 GB above the floor");
+    check(mapped_owned_budget_for(above_floor) >= (492ull << 20), "a copy of 492 MB has room 0.6 GB above the floor");
     check(mapped_owned_budget_for(-1) == 0, "no negative room");
     return fails ? 1 : 0;
 }
