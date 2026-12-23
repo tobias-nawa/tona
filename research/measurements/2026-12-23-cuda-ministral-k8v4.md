@@ -44,6 +44,18 @@ Speed, k8v4 against int8, two rounds A B B A (decode in tok/s, prefill in prompt
 All four means lie inside the expectation. The interval of prefill at 60K reaches +3.49%, above the +2% limit on the fast
 side (two rounds, k8v4 not slower). Without a drafter every pass is one token, so decode tok/s equals the pass rate.
 
+## Needle test and context
+
+One server start per format on an idle card, 60,000-token pool of source files, 40 needles each: int8 hits 40 of 40,
+K8V4 hits 40 of 40 (limit: K8V4 misses at most 2 more than int8). The context that the card holds after the weights:
+
+| KV format | Context (tokens) | KV in VRAM (GB) |
+|---|---|---|
+| int8 | 71,092 | 6.55 |
+| K8V4 | 90,306 | 6.47 |
+
+K8V4 holds 27% more context in the same memory.
+
 ## Decision
 
 Quality and speed are inside the limits: K8V4 becomes the CUDA default of Ministral 3 (one constant in `kv_platform.h`).
@@ -51,4 +63,4 @@ Quality and speed are inside the limits: K8V4 becomes the CUDA default of Minist
 ## Limits
 
 Two rounds, one text per kind, one prompt per length. The replies of the two formats differ in text (rounding of the
-4-bit values), which the NLL interval measures. The needle test at 60K follows in this file when it has run.
+4-bit values), which the NLL interval measures.
