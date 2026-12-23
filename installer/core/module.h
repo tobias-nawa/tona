@@ -65,6 +65,9 @@ const Module& cpu_module();          // modules/cpu.cpp: only by name (--backend
 const Module& cuda_nvidia_module();  // modules/cuda_nvidia.cpp
 // The model the Mac recommends: the pre-tiled coder-dmt-164 while it and its MTP head can be installed (`installable`
 // says whether an entry id has a pinned repository and revision), else the model that is published (coder-iq1_m)
+// Graphics memory in GB at which the model keeps its dense weights, buffers and all experts resident on a Mac (the
+// measured part of its anchor, else its profile); the KV cache comes on top
+double metal_resident_gb(const std::string& model);
 std::string metal_apple_model(const std::function<bool(const std::string&)>& installable);
 const std::vector<const Module*>& modules();
 // first module whose GPU is present, else nullptr

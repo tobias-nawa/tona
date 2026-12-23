@@ -68,6 +68,8 @@ void test_module() {
     EXPECT(in::metal_apple_model(only({"coder-dmt-164", "ornith-1.5-35b-a3b"})) == "ornith-1.5-35b-a3b");
     EXPECT(in::metal_apple_model(only({"mtp-164"})).empty());
     EXPECT(!has_error(*m, h) && !has_error(*m, mac(24)) && !has_error(*m, mac(16)) && has_error(*m, mac(8)));
+    // the planner gives Inkling no position on 16 GB (test_inkling_4bit_context), so the setup recommends another model
+    EXPECT(m->recommend(mac(16)).model != "inkling-2-mini-iq3_s" && !m->recommend(mac(16)).model.empty());
     in::Hardware old = h;
     old.distro_name = "macOS 14.6";
     EXPECT(has_error(*m, old));
