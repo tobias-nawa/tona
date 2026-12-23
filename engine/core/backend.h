@@ -14,7 +14,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "core/backend_facets.h"
@@ -42,6 +44,10 @@ public:
     // True when the backend honors set_prefill_yield() inside prefill() at layer or group boundaries.
     virtual bool supports_prefill_layer_yield() const { return false; }
     virtual void set_prefill_yield(const PrefillYield&) {}
+    // Stop predicate for the next prefill() calls (empty: none). Called on the prefill thread only, up to once per
+    // layer, so it must be cheap and must not block; when it returns true the backend stops at its next safe boundary,
+    // leaves the slot as at a chunk boundary or as reset, and throws PrefillAborted.
+    virtual void set_prefill_abort(std::function<bool()>) {}
     // Rows of the images in the next prefill (for the virtual ids in its tokens, core/image_rows.h); nullptr clears.
     // A backend that cannot take images returns false and the server refuses image requests for it
     virtual bool set_image_rows(const ImageRows* rows) {
@@ -111,6 +117,24 @@ private:
         return has_mtp() || draft_logits() != nullptr || draft_gate() != nullptr || draft_hidden() != nullptr ||
                pass_costs() != nullptr;
     }
+};
+
+// Sets a backend's prefill abort for a scope and clears it on every exit, exceptions included. An empty predicate
+// changes nothing, so a nested scope without one keeps the outer predicate.
+class ScopedPrefillAbort {
+public:
+    ScopedPrefillAbort(Backend& b, std::function<bool()> stop) : b_(b), set_((bool)stop) {
+        if (set_) b_.set_prefill_abort(std::move(stop));
+    }
+    ~ScopedPrefillAbort() {
+        if (set_) b_.set_prefill_abort({});
+    }
+    ScopedPrefillAbort(const ScopedPrefillAbort&) = delete;
+    ScopedPrefillAbort& operator=(const ScopedPrefillAbort&) = delete;
+
+private:
+    Backend& b_;
+    bool set_;
 };
 
 using TextBackend = Backend;

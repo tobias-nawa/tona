@@ -4,6 +4,7 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 
 #include "backends/metal/attn_slice.h"
 #include "base/env.h"
@@ -31,6 +32,18 @@ inline int attn_mb_from_env(int def, int max_b) {
     return (int)std::clamp<int64_t>(env::integer("TONA_METAL_ATTN_MB", def), 1, max_b);
 }
 // TONA_METAL_FUSE_ADD=0: keep residual add, scale, and RMSNorm as separate dispatches (for bit-exact A/B)
+// TONA_METAL_TEST_CANCEL=KIND:CHUNK:COUNT (tests only): in Qwen4 prefill, the first command buffer of kind KIND (0
+// layer part, 1 attention, 2 experts, 3 ends, 4 indexer) in chunk CHUNK (0-based, per prefill call) counts as cancelled
+// by macOS, COUNT times in a row: tests the retry of a chunk without a real cancel
+struct TestCancel {
+    int kind = -1, chunk = 0, left = 0;
+};
+inline TestCancel test_cancel_from_env() {
+    TestCancel t;
+    if (const char* v = env::text("TONA_METAL_TEST_CANCEL"))
+        if (std::sscanf(v, "%d:%d:%d", &t.kind, &t.chunk, &t.left) != 3) t = TestCancel{};
+    return t;
+}
 inline bool fuse_add_from_env() { return env::integer("TONA_METAL_FUSE_ADD", 1) != 0; }
 // TONA_METAL_PREFILL_TILED=0: dense prefill attention through attend_t (Ornith) and attend_flat (Bolt) instead of the
 // tiled FlashAttention kernel (kernels/attend_prefill.metal); for A/B and quality checks
@@ -43,9 +56,19 @@ inline uint32_t attn_slice_from_env() {
     return AttnSliceSizer::align_fixed(
         (uint32_t)std::clamp<int64_t>(raw, AttnSliceSizer::kAlign, AttnSliceSizer::kMaxSlice));
 }
-// TONA_METAL_KV_FP16=1: store Ornith and Bolt KV caches in IEEE FP16 (half4) instead of f32 (half the cache memory and
-// read bytes with hardware half4->float4 widening on Apple silicon; off by default pending Rule 3 and speed A/B)
-inline bool kv_fp16_from_env() { return env::integer("TONA_METAL_KV_FP16", 0) != 0; }
+// TONA_METAL_KV_FP16: K and V caches of Ornith, Bolt and Qwen4 in IEEE FP16 (half4, widened in hardware) instead of
+// f32: half the cache memory, stash and read bytes. On by default: quality check passed and decode +4.8% (Ornith) and
+// +2.6% (Bolt) at 64K (research/measurements/2026-12-02-mac-metal-fp16-kv.md); 0 brings f32 back (for bit-exact A/B).
+// Stored conversations of the other format do not load: the KV row size is part of the cache fingerprint.
+inline bool kv_fp16_from_env() { return env::integer("TONA_METAL_KV_FP16", 1) != 0; }
+// Qwen4's QSA prefill attention over each token's own cells (attend_g) instead of the union of a tile of 8 tokens
+// (attend_t), which at 64K is 2.5 to 3 times the work: 34 instead of 134 GPU seconds for a 68K prompt
+// (research/measurements/2026-12-22-mac-qwen4-64k-prefill-stall.md). TONA_METAL_QSA_GATHER=0 is the way back to
+// attend_t.
+inline bool qsa_gather_from_env() { return env::integer("TONA_METAL_QSA_GATHER", 1) != 0; }
+// TONA_METAL_PLE_AHEAD=0: copy a prefill chunk's n-gram rows when the chunk starts instead of on a host thread during
+// the chunk before (models/qwen4exp/ple_ahead.h); the same bytes either way
+inline bool ple_ahead_from_env() { return env::integer("TONA_METAL_PLE_AHEAD", 1) != 0; }
 // TONA_METAL_FAST_ROLLBACK=0: copy recurrent live<->backup buffers with blit encoders instead of split-buffer
 // read/write + pointer swap (for 100% bit-exact A/B)
 inline bool fast_rollback_from_env() { return env::integer("TONA_METAL_FAST_ROLLBACK", 1) != 0; }

@@ -106,9 +106,17 @@ struct DnParams {
     float eps;
 };
 
+// Raw key at position p: row row0 + p - pass_pos of the pass's keys if p >= pass_pos, else slot p % ring of the
+// ring (ring 0: the buffer holds every position)
 struct PoolParams {
     uint idim, blk, b0, rope_dims;
     float eps;
+    uint pass_pos, row0, ring;
+};
+
+// Raw keys of positions [first, first + n) of a pass (rows row0 + first - pass_pos ...) into their ring slots
+struct RawStoreParams {
+    uint idim, pass_pos, row0, first, n, ring;
 };
 
 struct ScoreParams {

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Encoders of the layer parts for nb tokens: n-gram embedding, DeltaNet, QSA and MoE
 // (engine/models/qwen4exp/ref/ref_qwen4exp.cpp, same names)
+#include <algorithm>
 #include <cmath>
 
 #include "backends/metal/host_math.h"
@@ -138,34 +139,67 @@ void Pass::replay_dn(id<MTLComputeCommandEncoder> enc, SeqState& st, int m) {
     }
 }
 
+// The raw indexer keys of the pass into idx_k_tmp; the pool rows of the blocks they complete (the earlier keys of a
+// block from the ring); then the keys later passes still need into the ring. The MTP head's layers (i >= the QSA
+// layers of the target) keep every key: their buffer takes the place of the ring with ring = 0.
+void Pass::raw_keys(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn& in) {
+    const Hparams& h = h_;
+    const uint32_t idim = h.idx_dim, blk = h.idx_block;
+    const bool target = i < mb_.slot;
+    const uint32_t ring = target ? raw_ring_slots(h) : 0;
+    auto ring_of = [&](SeqState& s) { return target ? s.live.raw_ring[i] : s.extra_raw[i - mb_.slot]; };
+    mv(d, w_.mat(L.idx_k), s_.mixed, s_.idx_k_tmp, in.nb);
+    if (in.n_batch == 0 && blocks_.size() > 1) {
+        d.run("idx_pool_batch", {s_.idx_k_tmp, ring_of(st), st.idx_pool[i], w_.vec(L.idx_k_norm), s_.cs_blk},
+              PoolParams{idim, blk, (uint32_t)blocks_[0].pos, h.rope_dims, h.rms_eps, (uint32_t)in.pos, 0, ring},
+              n1(blocks_.size()), n1(256));
+    } else {
+        for (size_t j = 0; j < blocks_.size(); j++) {
+            const BatchSlot one{&st, in.pos, 0, in.nb, nullptr};
+            const BatchSlot& b = in.n_batch > 0 ? in.batch[blocks_[j].slot] : one;
+            const PoolParams p{
+                idim, blk, (uint32_t)blocks_[j].pos, h.rope_dims, h.rms_eps, (uint32_t)b.pos, (uint32_t)b.row0, ring};
+            d.run("idx_pool",
+                  {s_.idx_k_tmp, ring_of(*b.st), b.st->idx_pool[i], w_.vec(L.idx_k_norm),
+                   s_.cs_blk.at(j * h.rope_dims * 4)},
+                  p, n1(1), n1(256));
+        }
+    }
+    auto store = [&](SeqState& s, int64_t pos, int row0, int nb) {
+        const int64_t first = ring ? std::max<int64_t>(pos, pos + nb - ring) : pos;
+        const uint32_t n = (uint32_t)(pos + nb - first);
+        d.run("raw_store", {s_.idx_k_tmp, ring_of(s)},
+              RawStoreParams{idim, (uint32_t)pos, (uint32_t)row0, (uint32_t)first, n, ring},
+              n1(ceil_div((uint64_t)n * idim, 256)), n1(256));
+    };
+    if (in.n_batch == 0) store(st, in.pos, 0, in.nb);
+    for (int j = 0; j < in.n_batch; j++) store(*in.batch[j].st, in.batch[j].pos, in.batch[j].row0, in.batch[j].nb);
+}
+
+// K and V of nb rows from row0 of k_tmp and v_tmp into the cache of st at pos: copied, or converted to half
+void Pass::kv_store(Dispatch& d, int i, SeqState& st, int64_t pos, int row0, int nb) {
+    const uint32_t row = h_.n_head_kv * h_.head_dim, n = (uint32_t)nb * row;
+    if (!kv_fp16_) {
+        copy_f32(d, s_.k_tmp.at((uint64_t)row0 * row * 4), st.kv_k[i].at((uint64_t)pos * row * 4), n);
+        copy_f32(d, s_.v_tmp.at((uint64_t)row0 * row * 4), st.kv_v[i].at((uint64_t)pos * row * 4), n);
+        return;
+    }
+    const uint32_t n4 = n / 4;  // row is a multiple of 4 (head_dim 256)
+    d.run("f32_to_f16_v4", {s_.k_tmp.at((uint64_t)row0 * row * 4), st.kv_k[i].at((uint64_t)pos * row * 2)}, n4,
+          n1(ceil_div(n4, 256)), n1(256));
+    d.run("f32_to_f16_v4", {s_.v_tmp.at((uint64_t)row0 * row * 4), st.kv_v[i].at((uint64_t)pos * row * 2)}, n4,
+          n1(ceil_div(n4, 256)), n1(256));
+}
+
 // What later tokens read of these nb positions: raw indexer keys, the pool rows of the blocks they complete, K and V
 void Pass::qsa_kv(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn& in) {
     const Hparams& h = h_;
-    const uint32_t idim = h.idx_dim, blk = h.idx_block, hd = h.head_dim, nkv = h.n_head_kv, row = nkv * hd;
+    const uint32_t hd = h.head_dim, nkv = h.n_head_kv, row = nkv * hd;
     const int nb = in.nb;
     part(d, "indexer");
-    if (in.n_batch == 0) {
-        mv(d, w_.mat(L.idx_k), s_.mixed, st.idx_raw[i].at((uint64_t)in.pos * idim * 4), nb);
-    } else {
-        mv(d, w_.mat(L.idx_k), s_.mixed, s_.idx_k_tmp, nb);
-        for (int j = 0; j < in.n_batch; j++) {
-            const BatchSlot& b = in.batch[j];
-            copy_f32(d, s_.idx_k_tmp.at((uint64_t)b.row0 * idim * 4), b.st->idx_raw[i].at((uint64_t)b.pos * idim * 4),
-                     (uint32_t)b.nb * idim);
-        }
-    }
-    if (in.n_batch == 0 && blocks_.size() > 1) {
-        d.run("idx_pool_batch", {st.idx_raw[i], st.idx_pool[i], w_.vec(L.idx_k_norm), s_.cs_blk},
-              PoolParams{idim, blk, (uint32_t)blocks_[0].pos, h.rope_dims, h.rms_eps}, n1(blocks_.size()), n1(256));
-    } else {
-        for (size_t j = 0; j < blocks_.size(); j++) {
-            SeqState& bs = in.n_batch > 0 ? *in.batch[blocks_[j].slot].st : st;
-            d.run("idx_pool", {bs.idx_raw[i], bs.idx_pool[i], w_.vec(L.idx_k_norm), s_.cs_blk.at(j * h.rope_dims * 4)},
-                  PoolParams{idim, blk, (uint32_t)blocks_[j].pos, h.rope_dims, h.rms_eps}, n1(1), n1(256));
-        }
-    }
+    raw_keys(d, L, i, st, in);
     part(d, "attn_proj");
-    if (in.n_batch == 0) {
+    if (in.n_batch == 0 && !kv_fp16_) {
         const uint64_t at = (uint64_t)in.pos * row * 4;
         mv(d, w_.mat(L.k), s_.mixed, st.kv_k[i].at(at), nb);
         d.run("norm_rope", {st.kv_k[i].at(at), w_.vec(L.k_norm), s_.cs_pos},
@@ -177,12 +211,9 @@ void Pass::qsa_kv(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn
     d.run("norm_rope", {s_.k_tmp, w_.vec(L.k_norm), s_.cs_pos},
           NormRopeParams{hd, hd, h.rope_dims, nkv, row, h.rms_eps}, n1((uint64_t)nkv * nb), n1(256));
     mv(d, w_.mat(L.v), s_.mixed, s_.v_tmp, nb);
-    for (int j = 0; j < in.n_batch; j++) {
-        const BatchSlot& b = in.batch[j];
-        const uint32_t n = (uint32_t)b.nb * row;
-        copy_f32(d, s_.k_tmp.at((uint64_t)b.row0 * row * 4), b.st->kv_k[i].at((uint64_t)b.pos * row * 4), n);
-        copy_f32(d, s_.v_tmp.at((uint64_t)b.row0 * row * 4), b.st->kv_v[i].at((uint64_t)b.pos * row * 4), n);
-    }
+    if (in.n_batch == 0) kv_store(d, i, st, in.pos, 0, nb);
+    for (int j = 0; j < in.n_batch; j++)
+        kv_store(d, i, *in.batch[j].st, in.batch[j].pos, in.batch[j].row0, in.batch[j].nb);
 }
 
 // Indexer: keys and values first (qsa_kv), then per token score the blocks and pick its cells. A token reads only pool
@@ -232,8 +263,9 @@ void Pass::qsa_attend(Dispatch& d, const Layer& L, int i, SeqState& st, const Pa
         // (research/measurements/2026-11-11-mac-decode-position.md)
         const AttnParams p{h.n_head, nkv, hd, (uint32_t)c.count(), 1.0f / std::sqrt((float)hd)};
         const Buf qt = s_.qfull.at((uint64_t)t * 2 * nq * 4);
-        d.run("attend_part", {qt, ts.st->kv_k[i], ts.st->kv_v[i], s_.cells.at((uint64_t)t * cell_cap_ * 4), attn_part_},
-              p, MTLSizeMake(ceil_div(p.ncells, ATTN_PART), h.n_head, 1), n1(256));
+        d.run(kv_fp16_ ? "attend_part_f16" : "attend_part",
+              {qt, ts.st->kv_k[i], ts.st->kv_v[i], s_.cells.at((uint64_t)t * cell_cap_ * 4), attn_part_}, p,
+              MTLSizeMake(ceil_div(p.ncells, ATTN_PART), h.n_head, 1), n1(256));
         d.run("attend_join", {qt, attn_part_, s_.o.at((uint64_t)t * nq * 4)}, p, n1(h.n_head), n1(256));
     }
     part(d, "attn_proj");
@@ -241,15 +273,37 @@ void Pass::qsa_attend(Dispatch& d, const Layer& L, int i, SeqState& st, const Pa
 }
 
 // Prefill: the scores of all tokens as matrix products, then per token its top blocks as a bitmap (qsa_prefill.metal)
+// Score and select read pos / blk pool rows per token, so their time grows with the context (0.37 s per 2048-token
+// chunk at 62K, research/measurements/2026-12-22-mac-qwen4-64k-prefill-stall.md). They run in slices of their own
+// command buffer, sized from the measured GPU time like the attention; every token computes the same as in one piece.
 void Pass::qsa_select(Dispatch& d, int i, SeqState& st, const PassIn& in) {
     const Hparams& h = h_;
-    const uint32_t nb = in.nb, blk = h.idx_block, n_pool = (uint32_t)((in.pos + nb) / blk);
-    if (n_pool == 0) return;  // every cell of the chunk is in a block in progress
-    const ScoreTParams sp{h.idx_dim, h.idx_heads, h.idx_heads * h.idx_dim, pool_cap_, (uint32_t)in.pos, nb, blk};
-    d.run("idx_score_t", {s_.qi, st.idx_pool[i], s_.tscore}, sp, MTLSizeMake(ceil_div(n_pool, 32), ceil_div(nb, 8), 1),
-          n1(128));
-    const SelectParams cp{(uint32_t)in.pos, blk, h.idx_top_k / blk, pool_cap_, pool_cap_ / 32};
-    d.run("idx_select", {s_.tscore, s_.bits}, cp, n1(nb), n1(1024));
+    const uint32_t blk = h.idx_block, q_row = h.idx_heads * h.idx_dim, bm_row = pool_cap_ / 32;
+    for (uint32_t t = 0; t < (uint32_t)in.nb;) {
+        const uint64_t pos = (uint64_t)in.pos + t;
+        const uint32_t sl = select_sizer_.next(pos, (uint32_t)in.nb - t);
+        const uint32_t n_pool = (uint32_t)((pos + sl) / blk);
+        if (n_pool > 0) {  // else every cell of the slice is in a block in progress
+            select_slices.push_back({pos, sl});
+            part(d, "select");
+            const Buf score = s_.tscore.at((uint64_t)t * pool_cap_ * 4);
+            const ScoreTParams sp{h.idx_dim, h.idx_heads, q_row, pool_cap_, (uint32_t)pos, sl, blk};
+            d.run("idx_score_t", {s_.qi.at((uint64_t)t * q_row * 4), st.idx_pool[i], score}, sp,
+                  MTLSizeMake(ceil_div(n_pool, 32), ceil_div(sl, 8), 1), n1(128));
+            const SelectParams cp{(uint32_t)pos, blk, h.idx_top_k / blk, pool_cap_, bm_row};
+            d.run("idx_select", {score, s_.bits.at((uint64_t)t * bm_row * 4)}, cp, n1(sl), n1(1024));
+        }
+        t += sl;
+    }
+}
+
+// attend_g for this shape, nullptr for attend_t. attend_g holds a token's blocks and cells in threadgroup memory: at
+// most 2056 cells (QG_CELLS, top_k plus one block in progress) in blocks of at least 4, 8 to 16 query heads per KV head
+static const char* gather_kernel(const Hparams& h, bool on, bool fp16) {
+    const uint32_t group = h.n_head / h.n_head_kv;
+    if (!on || group < 8 || group > 16 || h.idx_block < 4 || h.idx_top_k + h.idx_block > 2056) return nullptr;
+    if (group > 8) return fp16 ? "attend_g2_f16" : "attend_g2";
+    return fp16 ? "attend_g_f16" : "attend_g";
 }
 
 // Prefill: attention in tiles of 8 tokens × 3 query heads of one KV head
@@ -270,19 +324,26 @@ void Pass::attend_tiles(Dispatch& d, int i, SeqState& st, const PassIn& in) {
                   0,
                   1.0f / std::sqrt((float)hd)};
     const bool dense_prefix = mma_ && (uint64_t)in.pos + (uint64_t)in.nb <= h.idx_top_k;
+    const char* g_kernel = gather_kernel(h, qsa_gather_, kv_fp16_);
     // Adaptive slices sized by GPU command-buffer time (#179), each its own command buffer in prefill
     for (uint32_t t = 0; t < (uint32_t)in.nb;) {
         const uint32_t sl = attn_sizer_.next((uint64_t)in.pos + t, (uint32_t)in.nb - t);
-        attend_pos = (uint64_t)in.pos + t, attend_tok = sl;
+        attend_slices.push_back({(uint64_t)in.pos + t, sl});
         if (t > 0) part(d, "attend");
         if (dense_prefix) {
             const AttnPParams dp{h.n_head, h.n_head_kv, hd, 2 * nq, nq, (uint32_t)in.pos, t, (uint32_t)in.nb, p.scale};
-            d.run("attend_prefill_256_g", {s_.qfull, st.kv_k[i], st.kv_v[i], s_.o}, dp,
+            d.run(kv_fp16_ ? "attend_prefill_256_g_f16" : "attend_prefill_256_g",
+                  {s_.qfull, st.kv_k[i], st.kv_v[i], s_.o}, dp,
                   MTLSizeMake(ceil_div(sl, 8), h.n_head_kv, ceil_div(group, 8)), n1(512));
+        } else if (g_kernel) {
+            p.t_base = t;
+            // One token and KV head per threadgroup, the query heads of the group together (qsa_gather.metal)
+            d.run(g_kernel, {s_.qfull, st.kv_k[i], st.kv_v[i], s_.bits, s_.o}, p, MTLSizeMake(sl, h.n_head_kv, 1),
+                  n1(128));
         } else {
             p.t_base = t;
             // One query head per threadgroup (qsa_prefill.metal)
-            d.run("attend_t", {s_.qfull, st.kv_k[i], st.kv_v[i], s_.bits, s_.o}, p,
+            d.run(kv_fp16_ ? "attend_t_f16" : "attend_t", {s_.qfull, st.kv_k[i], st.kv_v[i], s_.bits, s_.o}, p,
                   MTLSizeMake(ceil_div(sl, 8), h.n_head_kv, group), n1(128));
         }
         t += sl;

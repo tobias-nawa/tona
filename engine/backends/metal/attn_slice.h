@@ -54,6 +54,12 @@ public:
             sec_per_tok_ctx_ = 0.7 * sec_per_tok_ctx_ + 0.3 * rate;
     }
 
+    // A command buffer of `tokens` at `pos` that macOS cancelled after `gpu_sec`: counted as at least twice the safety
+    // time, so the next slice there is at most about a third of this one (0.25 s target over 0.8 s)
+    void failed(uint64_t pos, uint32_t tokens, double gpu_sec) {
+        observe(pos, tokens, std::isfinite(gpu_sec) ? std::max(gpu_sec, 2.0 * kSafetySec) : 2.0 * kSafetySec);
+    }
+
     bool has_sample() const { return has_sample_; }
     double rate() const { return sec_per_tok_ctx_; }
 

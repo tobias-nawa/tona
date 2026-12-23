@@ -1,10 +1,12 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // End-to-end mock tests for mid-chunk layer-boundary prefill yielding (#205): full chunk preservation, resume-point
-// invariants, concurrent decode + slice-boundary admission, warm-up abort, and fixed-slice fallback.
+// invariants, concurrent decode + slice-boundary admission, warm-up abort, and fixed-slice fallback. Also the request
+// abort inside prefill (Backend::set_prefill_abort): closed as cancelled, never retried, predicate cleared afterwards.
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -300,6 +302,55 @@ void test_warmup_abort_keeps_token_slices(Harness& h) {
     EXPECT(be.prefill_sizes.size() == 2 && be.prefill_sizes[0] == 64);
 }
 
+// Checks the abort after every prefill() like a backend at its chunk boundaries
+class AbortBackend final : public PreemptBackend {
+public:
+    AbortBackend() : PreemptBackend(2, VOCAB, 4096, false) {}
+    std::atomic<int> prefills{0}, aborts{0};
+    std::function<bool()> stop;
+
+    void set_prefill_abort(std::function<bool()> f) override { stop = std::move(f); }
+    void prefill(const int32_t* tok, int n, std::vector<float>* nll) override {
+        prefills.fetch_add(1);
+        PreemptBackend::prefill(tok, n, nll);  // on_prefill cancels the job here
+        if (stop && stop()) {
+            aborts.fetch_add(1);
+            throw tona::backend::PrefillAborted();
+        }
+    }
+};
+
+std::shared_ptr<Job> abort_job(int len, int seed) {
+    auto j = std::make_shared<Job>();
+    for (int i = 0; i < len; ++i) j->prompt.push_back((i * 7 + seed) % 10);
+    j->max_tokens = 4;
+    j->smp.temperature = 0;
+    return j;
+}
+
+// A lone request takes the plain path with interleave on and off, so both must hold
+void test_request_abort_inside_prefill(Harness& h, const char* interleave) {
+    const EnvGuard g("TONA_PREFILL_INTERLEAVE", interleave);
+    AbortBackend be;
+    be.chunk = 64;
+    Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+    Engine eng(gen, *h.tok);
+    auto victim = abort_job(512, 1);
+    be.on_prefill = [&](int, int) { victim->cancel = true; };  // the client stops during the first prefill call
+    eng.submit(victim);
+    std::string out;
+    tona::server::drain(*victim, [&](const std::string& s) { return out += s, true; }, [] { return true; });
+    EXPECT(victim->error == "cancelled");
+    EXPECT(be.aborts.load() == 1 && be.prefills.load() == 1);  // stopped inside the prefill, not retried
+    EXPECT(!be.stop);                                          // the scope guard cleared the predicate
+    be.on_prefill = nullptr;
+    auto next = abort_job(64, 2);
+    eng.submit(next);
+    out.clear();
+    tona::server::drain(*next, [&](const std::string& s) { return out += s, true; }, [] { return true; });
+    EXPECT(!out.empty() && next->error.empty());
+}
+
 }  // namespace
 
 int main() {
@@ -309,5 +360,7 @@ int main() {
         test_mid_chunk_layer_yield_and_admission(h);
         test_solo_and_fixed_slice_window(h);
         test_warmup_abort_keeps_token_slices(h);
+        test_request_abort_inside_prefill(h, "0");
+        test_request_abort_inside_prefill(h, "1");
     });
 }

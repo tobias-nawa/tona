@@ -26,6 +26,7 @@ using namespace metal;
 #include "deltanet.metal"
 #include "qsa.metal"
 #include "qsa_prefill.metal"
+#include "qsa_gather.metal"
 #include "moe.metal"
 #include "ple.metal"
 #include "mtp_pick.metal"

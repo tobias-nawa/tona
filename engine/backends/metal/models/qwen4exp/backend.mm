@@ -164,6 +164,7 @@ public:
         }
     }
     int prefill_chunk() const override { return run_.chunk(); }
+    void set_prefill_abort(std::function<bool()> stop) override { run_.set_abort(std::move(stop)); }
     void reset() override {
         run_.reset();
         sync_kv_pool();
