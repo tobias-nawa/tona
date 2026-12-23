@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <random>
+#include <utility>
 #include <vector>
 
 #include "backends/hip/runtime/inkling/kernels.h"
@@ -305,6 +306,8 @@ void fill_cache(const Vec& K, const Vec& V, const CacheSpan& c, std::vector<_Flo
                                      Vc[(p % c.ring) * c.kv + i] = (_Float16)V[p * c.kv + i];
 }
 
+tona::kv8::RowFormat g_fmt = tona::kv8::kInt8;  // the row format of the kv8 tests (main loops over all formats)
+
 // `tokens` queries at positions pos0 ..; the cache of positions 0..pos0+tokens-1 (ring > 0: kept at pos % ring)
 void test_attend(const char* name, int64_t pos0, int tokens, int64_t window, int64_t ring, bool kv8 = false) {
     const int nh = 24, nkv = 8, hd = 128, rel = 16, extent = 1024, kv = nkv * hd;
@@ -315,8 +318,8 @@ void test_attend(const char* name, int64_t pos0, int tokens, int64_t window, int
     for (float& x : K) x = (float)(_Float16)x;
     for (float& x : V) x = (float)(_Float16)x;
     if (kv8) {  // what the int8 cache hands back; the write kernel fills the cache below
-        tona::kv8::round_trip(K.data(), (int)(K.size() / hd), hd);
-        tona::kv8::round_trip(V.data(), (int)(V.size() / hd), hd);
+        tona::kv8::round_trip(K.data(), (int)(K.size() / hd), hd, tona::kv8::levels_of(g_fmt.k_bits));
+        tona::kv8::round_trip(V.data(), (int)(V.size() / hd), hd, tona::kv8::levels_of(g_fmt.v_bits));
     }
     std::vector<_Float16> Kc, Vc;
     fill_cache(K, V, {pos0, last, window, ring, kv}, Kc, Vc);
@@ -329,11 +332,11 @@ void test_attend(const char* name, int64_t pos0, int tokens, int64_t window, int
         dq.f(), dr.f(), dsink.f(), drb.f(), dK.get<_Float16>(), dV.get<_Float16>(), out.f(), nh, nkv, hd, rel, extent,
         tokens, pos0,   window,    ring};
     const int64_t n_pos = last + 1;
-    DeviceBuffer d8(std::max<size_t>(1, (size_t)(n_pos * tona::kv8::row_bytes(nkv, hd))));
+    DeviceBuffer d8(std::max<size_t>(1, (size_t)(n_pos * tona::kv8::row_bytes(nkv, hd, g_fmt))));
     if (kv8) {  // the cache is written by the kernel from the unrounded rows (random again, then rounded on the host)
         Dev dk(K), dvv(V);  // already on the grid of the cache, so the write must reproduce them exactly
-        gi::kv8_write({d8.get<uint8_t>(), dk.f(), dvv.f(), nkv, hd, (int)n_pos, 0, nullptr, {}}, nullptr);
-        ar.kv8 = d8.get<uint8_t>();
+        gi::kv8_write({d8.get<uint8_t>(), dk.f(), dvv.f(), nkv, hd, (int)n_pos, 0, nullptr, {}, g_fmt}, nullptr);
+        ar.kv8 = d8.get<uint8_t>(), ar.kv8_fmt = g_fmt;
     }
     gi::attend_rel(ar, nullptr);
     Vec want;
@@ -359,16 +362,16 @@ void test_kv8_write(int tokens, int64_t pos0) {
     Vec K = random_vec(tokens * kv, 2.0f), V = random_vec(tokens * kv, 30.0f);
     K[5] = 900.0f, V[kv + 77] = -4000.0f, K[kv - 1] = 0.0f;
     for (int i = 0; i < 32; i++) K[2 * kv / 4 + i] = 0.0f;  // an all-zero group: scale 1
-    const int64_t row = tona::kv8::row_bytes(nkv, hd);
+    const int64_t row = tona::kv8::row_bytes(nkv, hd, g_fmt);
     DeviceBuffer d8((size_t)((pos0 + tokens) * row));
     CHECK(hipMemset(d8.get(), 0, (size_t)((pos0 + tokens) * row)));
     Dev dk(K), dv(V);
-    gi::kv8_write({d8.get<uint8_t>(), dk.f(), dv.f(), nkv, hd, tokens, pos0, nullptr, {}}, nullptr);
+    gi::kv8_write({d8.get<uint8_t>(), dk.f(), dv.f(), nkv, hd, tokens, pos0, nullptr, {}, g_fmt}, nullptr);
     CHECK(hipDeviceSynchronize());
     std::vector<uint8_t> got((size_t)((pos0 + tokens) * row)), want(got.size(), 0);
     CHECK(hipMemcpy(got.data(), d8.get(), got.size(), hipMemcpyDeviceToHost));
     for (int t = 0; t < tokens; t++)
-        tona::kv8::write_row(&K[(size_t)t * kv], &V[(size_t)t * kv], nkv, hd, want.data() + (pos0 + t) * row);
+        tona::kv8::write_row(&K[(size_t)t * kv], &V[(size_t)t * kv], nkv, hd, want.data() + (pos0 + t) * row, g_fmt);
     const bool ok = got == want;
     std::printf("%-34s %s\n", "kv8_write (bytes = host rows)", ok ? "ok" : "FAILED");
     if (!ok) fails++;
@@ -395,12 +398,19 @@ int main() {
     test_attend("attend_rel (global, 100 tokens, 3000)", 3000, 100, 0, 0);
     test_attend("attend_rel (ring, 100 tokens, 2000)", 2000, 100, 1024, 1280);
     test_attend("attend_rel (global, 13 tokens, 0)", 0, 13, 0, 0);
-    test_kv8_write(1, 0);
-    test_kv8_write(40, 3);
-    test_attend("attend_rel int8 (global, pos 2999)", 2999, 1, 0, 0, true);
-    test_attend("attend_rel int8 (global, 7 tokens)", 2500, 7, 0, 0, true);
-    test_attend("attend_rel int8 (global, 100 tokens)", 3000, 100, 0, 0, true);
-    test_attend("attend_rel int8 (global, 13 tokens, 0)", 0, 13, 0, 0, true);
+    // The quantized rows in every format: the write kernel with every lane active against the host bytes (a byte of
+    // two 4-bit values must be written whole), and the attention over the rows it wrote
+    for (const auto& [name, fmt] : {std::pair{"int8", tona::kv8::kInt8}, std::pair{"k8v4", tona::kv8::kK8V4},
+                                    std::pair{"int4", tona::kv8::kInt4}}) {
+        g_fmt = fmt;
+        std::printf("-- row format %s\n", name);
+        test_kv8_write(1, 0);
+        test_kv8_write(40, 3);
+        test_attend("attend_rel kv8 (global, pos 2999)", 2999, 1, 0, 0, true);
+        test_attend("attend_rel kv8 (global, 7 tokens)", 2500, 7, 0, 0, true);
+        test_attend("attend_rel kv8 (global, 100 tokens)", 3000, 100, 0, 0, true);
+        test_attend("attend_rel kv8 (global, 13 tokens, 0)", 0, 13, 0, 0, true);
+    }
     std::printf(fails ? "FAILED: %d\n" : "all passed\n", fails);
     return fails != 0;
 }
