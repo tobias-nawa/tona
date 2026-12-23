@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Issue #1644: the checkpoint file written over many calls (Generator::pieces_pump, cache/pieces_job.h) goes on between
 // passes, has the bytes of the whole snapshot, and ends with no file when anything changes under it.
+#include <algorithm>
 #include <memory>
 #include <stdexcept>
 
@@ -73,6 +74,45 @@ void test_end_by_reset_and_same_prompt(const fs::path& base, const Env& e) {
     o.be.prefill(prompt.data(), static_cast<int>(prompt.size()), nullptr);
     o.gen->pieces_pump(true);
     EXPECT(o.ended());
+}
+
+// A request that is stopped inside its prefill (the client left): the chunks done stay in the slot, the engine recovers
+// the slot, and the job of the restore point ends with no half file
+void test_end_by_aborted_prefill(const fs::path& base, const Env& e) {
+    OpenJob o(base, "end-abort", e);
+    auto longer = prompt_of(3000);
+    longer.insert(longer.end(), 640, 12);
+    int asked = 0;
+    o.be.set_prefill_abort([&] { return ++asked >= 3; });  // the third chunk boundary of the call
+    bool stopped = false;
+    try {
+        o.gen->prefill(longer);
+    } catch (const tona::backend::PrefillAborted&) {
+        stopped = true;
+    }
+    o.be.set_prefill_abort({});
+    EXPECT(stopped && (size_t)o.be.pos() < longer.size());
+    o.gen->recover();
+    EXPECT(o.ended());
+}
+
+// A warm-up that is stopped inside a call keeps its chunks: the job stays valid only while the slot still holds the
+// rows it writes, so a restore point never lies beyond the position, and the file is finished or gone, never half
+void test_warmup_abort_keeps_the_restore_point_inside_pos(const fs::path& base, const Env& e) {
+    OpenJob o(base, "abort-warm", e);
+    auto longer = prompt_of(3000);
+    longer.insert(longer.end(), 640, 12);
+    int asked = 0;
+    o.gen->set_others_wait([] { return true; });  // a stream decodes: no new piece until the pump below
+    const PrefillInfo info = o.gen->prefill_warm(longer, [&] { return ++asked >= 3; });
+    EXPECT(info.aborted);
+    if (o.gen->pieces_open())
+        EXPECT(o.be.tokens().size() >= 3000 &&
+               std::equal(prompt_of(3000).begin(), prompt_of(3000).end(), o.be.tokens().begin()));
+    o.gen->set_others_wait(nullptr);
+    for (int i = 0; i < 100000 && o.gen->pieces_open(); ++i) o.gen->pieces_pump(false);
+    o.gen->flush_disk();
+    EXPECT(!o.gen->pieces_open() && count_ext(o.je.dir, ".tmp") == 0);
 }
 
 // Another prompt on the slot replaces the restore point
@@ -234,6 +274,8 @@ int main() {
         test_job_goes_on_between_passes(tmp.path(), env);
         test_end_by_reset_and_same_prompt(tmp.path(), env);
         test_end_by_other_prompt(tmp.path(), env);
+        test_end_by_aborted_prefill(tmp.path(), env);
+        test_warmup_abort_keeps_the_restore_point_inside_pos(tmp.path(), env);
         test_end_by_recovery(tmp.path(), env);
         test_end_by_foreign_tokens(tmp.path(), env);
         test_end_by_low_ram(tmp.path(), env);

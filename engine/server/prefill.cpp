@@ -106,7 +106,8 @@ bool prefill_slice(backend::Backend& b, const int32_t* ids, size_t k, bool warm,
         done = k;
         return true;
     } catch (const backend::PrefillAborted&) {
-        if (!warm) throw;
+        // A backend that reset the slot lost the warm-up's earlier tokens too: the engine recovers it
+        if (!warm || b.pos() < p0) throw;
         done = (size_t)(b.pos() - p0);
         return false;
     }
