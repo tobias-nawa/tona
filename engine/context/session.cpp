@@ -119,6 +119,7 @@ Snapshot SessionStore::snapshot_of(const Session& s) {
     snap.recalled = s.recalled;
     snap.shape = s.shape;
     snap.terms = s.terms;
+    snap.scans = s.scans;
     snap.archive = s.archive;
     return snap;
 }

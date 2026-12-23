@@ -19,6 +19,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "context/features.h"
 #include "context/ledger.h"
 #include "context/section.h"
 #include "context/shape.h"
@@ -111,6 +112,7 @@ struct Snapshot {
     Recalled recalled;
     ShapeState shape;
     std::shared_ptr<const TermIndex> terms;
+    std::shared_ptr<ScanCache> scans;  // the session's section scans for the head's ranking (features.h)
     std::shared_ptr<const std::vector<ArchiveEntry>> archive;
     // Client-side compaction (/compact, the agent's own threshold, its reaction to a "prompt is too long" error):
     // the history was replaced by a summary. `history_replaced` is structural, `client_resume` needs a known marker.
@@ -241,6 +243,7 @@ private:
         Recalled recalled;
         ShapeState shape;
         std::shared_ptr<TermIndex> terms = std::make_shared<TermIndex>();
+        std::shared_ptr<ScanCache> scans = std::make_shared<ScanCache>();
         std::shared_ptr<std::vector<ArchiveEntry>> archive = std::make_shared<std::vector<ArchiveEntry>>();
         size_t archive_chars = 0;
         std::chrono::steady_clock::time_point seen = std::chrono::steady_clock::now();
