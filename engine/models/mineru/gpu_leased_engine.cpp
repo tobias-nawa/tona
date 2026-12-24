@@ -1,7 +1,9 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
+#include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <thread>
 #include <utility>
 
 #include "models/mineru/gpu_host.h"
@@ -44,7 +46,7 @@ public:
     void begin_page() override {
         on_cpu_ = false, batch_on_card_ = false;
         region_card_ms_ = region_cpu_ms_ = card_ms_ = cpu_ms_ = 0;
-        first_region_ = true;
+        first_region_ = first_encode_ = true;
         on_card(nullptr, [](GpuParts&, CardCtx&) { return true; });
     }
 
@@ -71,26 +73,25 @@ public:
         const Spent spent(*this);
         std::vector<TowerImage> in;
         for (const PreparedImage* p : imgs) in.push_back({p->grid_h, p->grid_w, first_frame_patches(*p, vision_)});
-        std::vector<float> rows;
-        bool ran = false, yielded = true;
-        // A chat that arrives stops the tower between two layers. The page then waits for the card as long as the CPU
-        // would need for this call (measured before), once; else the call is read again on the CPU
-        for (int attempt = 0; attempt < 2 && yielded; ++attempt) {
-            yielded = false;
-            ran = on_card(&encode_ms_, [&](GpuParts& p, CardCtx& card) {
-                if (!p.tower) return false;
-                const std::atomic<bool>* chat = card.yield_flag();
-                p.tower->set_yield(chat);
-                rows = p.tower->encode(in, cancel);
-                // Stopped by a chat and not by the user: the call is not lost to a cancel
-                yielded = rows.empty() && chat && chat->load() && !(cancel && cancel->load());
-                return true;
-            });
-            if (yielded && !host_->wait_free(std::chrono::milliseconds(static_cast<int64_t>(encode_ms_)))) break;
+        // Only the first call of a page is watched: the layout call is by far the longest read, and a group of calls
+        // is never split between the engines
+        const bool watch = first_encode_;
+        first_encode_ = false;
+        // Two rounds: a CPU read that the card's coming free stops (a chat that ended while the call ran) starts over
+        // on the card; the second CPU read is not watched, so a call is read twice at most
+        for (int round = 0; round < 2; ++round) {
+            std::vector<float> rows;
+            bool yielded = false;
+            const bool ran = tower_on_card(in, cancel, rows, yielded);
+            if (!yielded && ran) return split_rows(rows, imgs);
+            if (yielded) on_cpu_ = true;
+            bool freed = false;
+            auto out = round == 0 && watch ? read_watched(imgs, cancel, freed)
+                                           : timed(&encode_ms_, [&] { return cpu_->encode_images(imgs, cancel); });
+            if (!freed) return out;
+            on_cpu_ = false;
         }
-        if (yielded) on_cpu_ = true;
-        if (yielded || !ran) return timed(&encode_ms_, [&] { return cpu_->encode_images(imgs, cancel); });
-        return split_rows(rows, imgs);
+        return {};
     }
     void reset() override { reset_seqs(1); }
     void reset_seqs(int n) override {
@@ -151,6 +152,52 @@ private:
         if (!first_region_ && card_only) card_ms_ = region_card_ms_;
         if (!first_region_ && cpu_only) cpu_ms_ = region_cpu_ms_;
         first_region_ = false, region_card_ms_ = region_cpu_ms_ = 0;
+    }
+    // A chat that arrives stops the tower between two layers. The page then waits for the card as long as the CPU would
+    // need for this call (measured before), once; else the call is read again on the CPU
+    bool tower_on_card(const std::vector<TowerImage>& in, const std::atomic<bool>* cancel, std::vector<float>& rows,
+                       bool& yielded) {
+        bool ran = false;
+        yielded = true;
+        for (int attempt = 0; attempt < 2 && yielded; ++attempt) {
+            yielded = false;
+            ran = on_card(&encode_ms_, [&](GpuParts& p, CardCtx& card) {
+                if (!p.tower) return false;
+                const std::atomic<bool>* chat = card.yield_flag();
+                p.tower->set_yield(chat);
+                rows = p.tower->encode(in, cancel);
+                // Stopped by a chat and not by the user: the call is not lost to a cancel
+                yielded = rows.empty() && chat && chat->load() && !(cancel && cancel->load());
+                return true;
+            });
+            if (yielded && !host_->wait_free(std::chrono::milliseconds(static_cast<int64_t>(encode_ms_)))) break;
+        }
+        return ran;
+    }
+    // The CPU read of one call, stopped when the card comes free: the card reads the whole call in a fraction of the
+    // CPU time (the rest of the call is lost, at most the layer in progress is finished first)
+    std::vector<std::vector<float>> read_watched(const std::vector<const PreparedImage*>& imgs,
+                                                 const std::atomic<bool>* cancel, bool& freed) {
+        std::atomic<bool> stop{false}, done{false};
+        std::thread watcher([&] {
+            while (!done.load()) {
+                if (cancel && cancel->load()) {
+                    stop = true;
+                    return;
+                }
+                if (host_->wait_free(std::chrono::milliseconds(0))) {
+                    freed = true, stop = true;
+                    return;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+        });
+        double ms = 0;
+        auto out = timed(&ms, [&] { return cpu_->encode_images(imgs, &stop); });
+        done = true;
+        watcher.join();
+        if (!freed) encode_ms_ = ms;  // a stopped read is no measure of the call
+        return out;
     }
     // The rows of all images in order, cut per image
     std::vector<std::vector<float>> split_rows(const std::vector<float>& rows,
@@ -231,7 +278,7 @@ private:
     // This page's own times per group (ms): the card's, the CPU's, and the one group in progress; the cost of the last
     // lend (all pages)
     double card_ms_ = 0, cpu_ms_ = 0, region_card_ms_ = 0, region_cpu_ms_ = 0, lend_ms_ = 0;
-    bool first_region_ = true;
+    bool first_region_ = true, first_encode_ = true;
     double encode_ms_ = 0;  // the CPU's time of the last image encode, the bound of the wait for the card
     std::vector<float> single_;
 };

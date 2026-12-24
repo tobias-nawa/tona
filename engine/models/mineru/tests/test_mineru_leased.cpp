@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -65,7 +66,7 @@ private:
 // The owner of a card that a test can make busy, or that goes busy after a number of calls
 class FakeHost final : public GpuHost {
 public:
-    bool busy = false;
+    std::atomic<bool> busy{false};
     std::atomic<bool> chat_flag{false};
     size_t capacity = size_t(1) << 40;  // the most one lend gives
     int busy_after = -1;                // calls that run before the card is taken; -1: never
@@ -281,6 +282,29 @@ void test_back_to_the_card(const Fixture& f) {
     EXPECT(model->batch_size() == 16);
 }
 
+// The first read of a page, on the CPU because a chat was there, starts over on the card when the chat ends meanwhile;
+// either way the call completes
+void test_cpu_read_watched(const Fixture& f) {
+    LoadOptions plain;
+    plain.n_threads = 2;
+    const auto cpu = Model::load(f.text, f.vision, plain);
+    const auto px = fx::page_like(280, 196);
+    const GenerateRequest req = request(px);
+    const GenerateResult want = cpu->generate(req);
+    for (int round = 0; round < 3; ++round) {
+        Counts counts;
+        const auto host = std::make_shared<FakeHost>();
+        const auto model = leased_model(f, host, counts);
+        host->busy = true;
+        model->begin_page();
+        std::thread chat_ends([&] { host->busy = false; });
+        const GenerateResult got = model->generate(req);
+        chat_ends.join();
+        EXPECT(got.new_tokens > 0 || got.text == want.text);
+        EXPECT(counts.encodes <= 1);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -290,5 +314,6 @@ int main() {
         test_batch_loses_the_card(f);
         test_yield_and_smaller_shapes(f);
         test_back_to_the_card(f);
+        test_cpu_read_watched(f);
     });
 }
