@@ -265,6 +265,27 @@ void test_card_against_the_engine_plan() {
     }
 }
 
+// The pass the engine chooses (the real planner path of the setup, models/inkling/pass_choice.h) at three cards of the
+// 16 GB class with the drafter on and the wanted context at its top: the wide pass pays at 7,386 and 9,434 MiB free,
+// far from any edge, and at the measured card (11,482 MiB, 4 GiB held), where its context costs less than the prefill
+// it saves
+void test_pass_choice_on_the_engines_path() {
+    for (const double free_mib : {7386.0, 9434.0, 11482.0}) {
+        in::Settings s;
+        s.backend = "cuda", s.model = "inkling-2-mini-iq3_s", s.seqs = 1, s.ram_gb = 58, s.ctx_auto = false;
+        s.drafter = in::default_drafter(s.model, s);
+        s.vram_total_gb = 16311.0 * 1.048576 / 1000;
+        s.vram_used_gb = (16311.0 - free_mib) * 1.048576 / 1000, s.vram_headless = true;
+        s.vram_gb = s.vram_total_gb - s.vram_used_gb;
+        const int64_t chosen = in::kv_engine_ctx("cuda", s, 262144, 18432, 0);
+        const int64_t narrow = in::kv_engine_ctx("cuda", s, 262144, 18432, 512);
+        const int64_t wide = in::kv_engine_ctx("cuda", s, 262144, 18432, 1024);
+        EXPECT(chosen == wide);
+        EXPECT(wide <= narrow);
+        if (free_mib > 11000.0) EXPECT(wide < narrow);  // the choice is not the one the cards of the table cannot tell
+    }
+}
+
 int main() {
     return tona::test::guard("kv_shown", [&] {
         return run("kv_shown", [&] {
@@ -277,6 +298,7 @@ int main() {
             test_host_read_rate_of_the_two_starts();
             test_recommendation_is_quick();
             test_card_against_the_engine_plan();
+            test_pass_choice_on_the_engines_path();
         });
     });
 }

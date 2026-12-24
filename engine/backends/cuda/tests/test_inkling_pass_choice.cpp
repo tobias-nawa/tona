@@ -52,18 +52,24 @@ void test_cards_of_8_12_16_gb() {
         EXPECT(wide >= narrow);
         const auto t = tona::inkling::pass_tradeoff(narrow, wide);
         EXPECT(t.prefill_seconds_saved > 1.0 && t.prefill_seconds_saved < 2.0);  // 17,000 tokens: 10.3 s against 9.0 s
-        // 300 MiB are about 4 of 128 outer experts per layer: a small part of the decode time
-        EXPECT(t.decode_seconds_lost < 0.5);
-        // the wide pass pays unless its added loss passes the planner's own limit (a card of 12 GB with most of the
-        // experts already missing loses 3.5 % more with it)
-        EXPECT(t.wide_pays ==
-               (t.prefill_seconds_saved > t.decode_seconds_lost && wide - narrow <= tona::inkling::kContextLossShare));
+        // 300 MiB are about 4 of 128 outer experts per layer; the answer seconds they cost grow with the loss the
+        // placement already has (the rate is decode * (1 - loss)), and are zero where every expert is resident
+        EXPECT(t.decode_seconds_lost >= 0.0);
+        EXPECT((narrow == 0.0 && wide == 0.0) == (t.decode_seconds_lost == 0.0));
+        // the wide pass pays when the prefill seconds it saves are more than the answer seconds it costs
+        EXPECT(t.wide_pays == (t.prefill_seconds_saved > t.decode_seconds_lost));
     }
 }
 
 void test_a_hot_loss_keeps_the_narrow_pass() {
-    // a loss that the wide pass adds above the planner's own limit holds it back, whatever the prefill gain
+    // a loss that the wide pass adds costs answer seconds: 20 % of the decode time on 1,000 tokens (13.5 s at 74 tok/s)
+    // is 3.4 s, more than the 1.3 s of prefill it saves
     EXPECT(!tona::inkling::pass_tradeoff(0.0, 0.2).wide_pays);
+    // the same added share costs more seconds where the placement already loses much: the rate is decode * (1 - loss)
+    const auto high = tona::inkling::pass_tradeoff(0.60, 0.65);
+    const auto low = tona::inkling::pass_tradeoff(0.0, 0.05);
+    EXPECT(high.decode_seconds_lost > 5.0 * low.decode_seconds_lost);
+    EXPECT(std::fabs(high.decode_seconds_lost - 1000.0 / 74.0 * (1.0 / 0.35 - 1.0 / 0.40)) < 1e-9);
     // a loss that costs more seconds over the answer than the prefill saves (1.3 s) keeps 512 as well
     tona::inkling::PassRates long_answer;
     long_answer.answer_tokens = 20000.0;
@@ -147,8 +153,11 @@ void test_pass_choice_prices_every_host_path() {
 
 // Measured with the drafter on the 16 GB card, 4 GiB held, 20,905 prompt tokens, ABBA (two starts per width): prefill
 // 20.2 s at 512 (40 of 128 outer experts per layer in VRAM, 2.99 GB in host RAM) and 15.4 s at 1,024 (31 of 128, 3.30
-// GB), link 14.2 GB/s, direct read 12.9 GB/s. The core layers (6 to 17) keep all 128. The choice must be 1,024, and the
-// formula's prefill seconds must be within 15 % of the measured ones (a larger gap would mean wrong inputs).
+// GB), link 14.2 GB/s, direct read 12.9 GB/s. The core layers (6 to 17) keep all 128. The formula's prefill seconds
+// must be within 15 % of the measured ones (a larger gap would mean wrong inputs), and at THESE placements and a
+// uniform pick profile the wide pass pays. This is the price formula, not the engine's choice: the engine plans for
+// the wanted context (262,144) with the shipped cold-share profile, where the wide pass adds 2.65 to 2.98 % of decode
+// loss at this card, and the rule that it must stay within kContextLossShare (2.9 %) decides there.
 void test_measured_pair_with_experts_in_host_ram() {
     constexpr int64_t kLayerBytes = 362'000'000;  // 12 outer layers x 88/128 x 362 MB = 2.99 GB
     tona::inkling::RingShape s = ring_shape();
@@ -170,7 +179,7 @@ void test_measured_pair_with_experts_in_host_ram() {
     const auto loss_of = tona::inkling::make_decode_loss(h, 448e9, 12.9e9 * tona::inkling::kDecodeBandwidthShare);
     const auto t = tona::inkling::pass_tradeoff(loss_of(narrow), loss_of(wide), r);
     EXPECT(t.wide_pays);
-    EXPECT(t.prefill_seconds_saved > 5.0 * t.decode_seconds_lost);  // the choice is not a close call
+    EXPECT(t.prefill_seconds_saved > t.decode_seconds_lost);  // at these placements the wide pass pays, by about 1 s
 }
 
 // The decode price of host experts follows the one switch of the staged row read: on by default, and a faster read
