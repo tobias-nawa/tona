@@ -107,7 +107,7 @@ void Forward::capture_decode() {
 }
 
 const std::vector<float>& Forward::decode(int32_t token) {
-    if (pos_ + 1 > max_ctx_) throw std::runtime_error("inkling::Forward: context full");
+    if (pos_ + 1 > region_rows_) throw std::runtime_error("inkling::Forward: context full");
     T_ = 1;
     embed_upload(&token, 1);
     HIPCHECK(hipMemcpy(pos_dev_, &pos_, sizeof pos_, hipMemcpyHostToDevice));
@@ -174,7 +174,7 @@ void Forward::verify_dispatch(int n) {
 }
 
 const std::vector<float>& Forward::verify_graph(const int32_t* tokens, int n) {
-    if (pos_ + n > max_ctx_) throw std::runtime_error("inkling::Forward: context full");
+    if (pos_ + n > region_rows_) throw std::runtime_error("inkling::Forward: context full");
     T_ = n;
     embed_upload(tokens, n);
     HIPCHECK(hipMemcpy(pos_dev_, &pos_, sizeof pos_, hipMemcpyHostToDevice));

@@ -12,6 +12,7 @@
 #include "backends/cuda/models/nemotron_h/nh_draft_plan.h"
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
+#include "core/memory/kv_rows.h"
 #include "core/memory/second_chat.h"
 #include "core/memory/start_terms.h"
 #include "core/setup/bolt_files.h"
@@ -169,7 +170,10 @@ bool kv_is_stepped(const std::string& backend, const std::string& model) {
 }
 
 int kv_full_copies(const std::string& backend, const std::string& model, int agents) {
-    return kv_is_stepped(backend, model) ? 1 : std::max(1, agents);
+    // regions of one cache (core/memory/kv_regions.h): a second chat takes rows of the same cache, not a copy of it
+    const bool regions =
+        kvrows::one_cache_for_all(model, backend == "cuda" ? kvrows::Backend::Cuda : kvrows::Backend::Hip);
+    return kv_is_stepped(backend, model) || regions ? 1 : std::max(1, agents);
 }
 
 std::string second_chat_note(const std::string& backend, const Settings& s) {

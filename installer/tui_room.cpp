@@ -215,9 +215,9 @@ Element Wizard::options_body() {
         return is_at(id) ? ui::plain(head + note) : hbox({ui::plain(head), ui::dim(note)});
     };
     Elements l = {ui::title("Options (defaults pre-selected, Esc to return)"), ui::blank()};
-    if (lim.max_agents > 1)
-        l.push_back(row_el(OptRow::Agents, "Parallel agents",
-                           ui::plain(ui::radios(agent_labels(lim.max_agents), s().seqs - 1))));
+    l.push_back(lim.max_agents > 1 ? row_el(OptRow::Agents, "Parallel agents",
+                                            ui::plain(ui::radios(agent_labels(lim.max_agents), s().seqs - 1)))
+                                   : ui::dim("One chat answers at a time; more chats take turns and wait in RAM."));
     l.push_back(row_el(OptRow::Context, "Context per agent",
                        ui::plain(ui::radios(context_labels(ctx), context_choice(s(), ctx)))));
     l.push_back(row_el(OptRow::Room, "Room",
@@ -353,8 +353,7 @@ std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim, bool& ram_custom
     const std::vector<int> ctx = context_options(s, lim);
     std::vector<AdvRow> rows = {
         {"Parallel agents",
-         lim.max_agents == 1 ? "This backend is measured with one agent."
-                             : "Every agent has its own context; idle agents park in RAM/SSD automatically.",
+         "Every agent has its own context; idle agents park in RAM/SSD automatically.",
          ui::radios(agent_labels(lim.max_agents), s.seqs - 1),
          [&s, max = lim.max_agents](int d) { s.seqs = (s.seqs - 1 + d + max) % max + 1; },
          {}},

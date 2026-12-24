@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "backends/hip/kernels/matvec/matvec.h"
+#include "backends/hip/platform/guarded_copy.h"
 #include "backends/hip/runtime/inkling/device_arena.h"
 #include "backends/hip/runtime/inkling/weights.h"
 #include "gguf/gguf.h"
@@ -128,14 +129,19 @@ public:
                hipStream_t st);
 
     void reset_state(hipStream_t st = nullptr);
+    // The first row of the global cache that belongs to the conversation that runs (Forward::set_region): position p
+    // lives in row row0 + p. The rings are state, not rows. The draft graphs hold the cache pointers and are captured
+    // again when the first row changes.
+    void set_region(int64_t row0) { row0_ = row0; }
+    // Rows [from, from + rows) of the global cache down to `to` (to < from)
+    void move_rows(int64_t from, int64_t to, int64_t rows, hipStream_t st);
     size_t state_bytes() const;
     size_t kv_row_bytes() const;
-    void export_state(uint8_t* host, hipStream_t st) const;
-    void import_state(const uint8_t* host, hipStream_t st);
-    void export_kv(uint8_t* host, int64_t n_pos, hipStream_t st) const;
+    // Pieces of the drafter's state and of its first n_pos cache rows, host side in order, appended to `out`
+    void state_regions(uint8_t*& host, std::vector<GuardedCopy::Region>& out) const;
+    void kv_regions(uint8_t*& host, int64_t n_pos, std::vector<GuardedCopy::Region>& out) const;
     // Device buffer and bytes of one position of each K and V cache that export_kv writes, in its order
     void kv_planes(std::vector<std::pair<const uint8_t*, size_t>>& out) const;
-    void import_kv(const uint8_t* host, int64_t n_pos, hipStream_t st);
     const std::vector<int64_t>& target_layers() const { return target_layers_; }
     size_t vram_bytes() const { return vram_; }
     const DeviceArena& arena() const { return arena_; }
@@ -152,6 +158,9 @@ private:
         int64_t ring = 0;
     };
 
+    // The cache pointers a pass of the current conversation uses: the global layer from the first row of its region
+    _Float16* k_cache(const Layer& L) const { return L.is_swa ? L.K_cache : L.K_cache + (size_t)(row0_ * nkv_ * hd_); }
+    _Float16* v_cache(const Layer& L) const { return L.is_swa ? L.V_cache : L.V_cache + (size_t)(row0_ * nkv_ * hd_); }
     void* alloc_dev(size_t bytes);
     void release() noexcept;
     DevMat upload_mat(const TensorInfo* t);
@@ -192,6 +201,7 @@ private:
     const void* draft_lm_w_[kMaxBlock + 1] = {};
     const float* draft_anc_[kMaxBlock + 1] = {};
     bool draft_warm_[kMaxBlock + 1] = {};
+    int64_t row0_ = 0, draft_row0_[kMaxBlock + 1] = {};
     bool graph_on_ = true;
     DeviceArena arena_;  // device buffers from large blocks (device_arena.h)
     size_t vram_ = 0;

@@ -6,11 +6,15 @@
 // extra VRAM) so follow-up turns reuse the cached prefix cleanly, and stash/unstash also export the global KV rows.
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <memory>
 #include <vector>
 
 #include "backends/hip/runtime/inkling/forward.h"
 #include "core/backend.h"
+#include "core/memory/kv_rows.h"
+#include "core/memory/resident_slots.h"
 
 namespace tona::gpu::inkling {
 
@@ -21,6 +25,24 @@ public:
 
     backend::Info info() const override;
     bool needs_warm_up() const override { return true; }
+    // Two conversations share the global KV rows in two regions (core/memory/kv_regions.h); the recurrent state, the
+    // window rings and the drafter's state are one set of device buffers that use_slot swaps through the host (about
+    // 0.1 s) on the first pass of the other conversation. The engine runs as many slots as the table the installer
+    // offers agents from says (kvrows::engine_slots), and one at a time in turns (slot_state_swap).
+    static constexpr int kSlots = 2;
+    int seqs() const override {
+        return std::min(kSlots, kvrows::engine_slots("inkling-2-mini-iq3_s", kvrows::Backend::Hip));
+    }
+    int slot() const override { return rs_.cur(); }
+    bool slot_active(int s) const override { return rs_.active(s); }
+    void use_slot(int s) override;
+    bool deactivate_slot(int s) override;
+    bool slot_state_swap() const override { return true; }
+    void load_slot() override { ensure_loaded(); }
+    // Test only: the next import of a conversation's state into the device fails once
+    void inject_swap_fault() override { rs_.inject_import_fault(); }
+    bool kv_reserve(int64_t positions) override;
+    int kv_blocker() const override { return rs_.blocker(); }
     // expert_hits: picks of experts in VRAM; gpu_direct: picks of experts the card reads from host RAM; upload_bytes:
     // the bytes of those reads (read_counts.h). Reads the device counters, so call it between passes.
     const backend::Stats& stats() const override;
@@ -30,15 +52,15 @@ public:
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override;
     int prefill_chunk() const override { return fwd_->chunk(); }
     void reset() override;
-    int64_t pos() const override { return (int64_t)tokens_.size(); }
+    int64_t pos() const override { return (int64_t)sl().tokens.size(); }
     int64_t max_ctx() const override { return max_ctx_; }
-    const std::vector<int32_t>& tokens() const override { return tokens_; }
+    const std::vector<int32_t>& tokens() const override { return sl().tokens; }
 
     void save_state() override;
     void load_state() override;
-    bool has_state() const override { return has_saved_; }
-    const std::vector<int32_t>& snap_tokens() const override { return snap_tokens_; }
-    const std::vector<int32_t>& snap_tokens_of(int) const override { return snap_tokens_; }
+    bool has_state() const override { return sl().has_saved; }
+    const std::vector<int32_t>& snap_tokens() const override { return sl().snap_tokens; }
+    const std::vector<int32_t>& snap_tokens_of(int s) const override { return slots_[(size_t)s].snap_tokens; }
     void stash(backend::HostSnap& s) const override;
     size_t stash_bytes() const override;
     bool stash_in_pieces() const override { return true; }
@@ -51,7 +73,7 @@ public:
     size_t dring_bytes() const override { return 0; }
     size_t kv_row_bytes() const override { return kv_row_; }
 
-    void set_draft_anchor(int32_t tok) override { draft_anchor_ = tok; }
+    void set_draft_anchor(int32_t tok) override { sl().draft_anchor = tok; }
     const backend::PassCosts* pass_costs() const override;
     void draft(int m, const float* emb, int nb) override;
     bool draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<float>& probs) const override;
@@ -63,15 +85,42 @@ private:
     int64_t max_ctx_;
     std::unique_ptr<Forward> fwd_;
     mutable backend::Stats stats_;
-    std::vector<int32_t> tokens_, snap_tokens_, last_tokens_;
-    backend::Bytes saved_state_;
+    // What one conversation holds besides its rows
+    struct Slot {
+        std::vector<int32_t> tokens, snap_tokens, last_tokens;
+        backend::Bytes saved_state;  // the state at the save point (save_state), also what a stash carries
+        backend::Bytes live_state;   // the state of the device buffers while another conversation has them
+        std::vector<int32_t> draft_toks;
+        std::vector<float> draft_probs;
+        int32_t draft_anchor = 0;
+        int pending = 0;  // tokens run by forward() and not yet committed
+        bool has_saved = false, live_valid = false;
+    };
+    Slot& sl() { return slots_[(size_t)rs_.cur()]; }
+    const Slot& sl() const { return slots_[(size_t)rs_.cur()]; }
+    // The device buffers hold the state of the current conversation: the other's goes to host memory, this one's comes
+    // back (or starts empty); `import` false: the caller overwrites the state at once
+    void ensure_loaded(bool import = true);
+
+    std::array<Slot, kSlots> slots_;
+    // What ResidentSlots asks of this backend (core/memory/resident_slots.h): the copies of the state and the rows
+    struct SwapOps {
+        Backend& b;
+        void bind(int64_t row0, int64_t rows) { b.fwd_->set_region(row0, rows); }
+        void move_rows(int64_t from, int64_t to, int64_t n) { b.fwd_->move_rows(from, to, n); }
+        void export_live(int slot);
+        void import_live(int slot) { b.fwd_->import_state(b.slots_[(size_t)slot].live_state.data()); }
+        void blank() { b.fwd_->reset(); }
+        void drop(int slot) { b.slots_[(size_t)slot] = Slot{}; }
+        void drop_copy(int slot) {
+            b.slots_[(size_t)slot].live_state.clear(), b.slots_[(size_t)slot].live_valid = false;
+        }
+        bool has_copy(int slot) const { return b.slots_[(size_t)slot].live_valid; }
+    };
+    SwapOps ops_{*this};
+    backend::ResidentSlots<SwapOps, kSlots> rs_{ops_};
     std::vector<float> logits_;  // [BMAX][vocab_real]
-    std::vector<int32_t> draft_toks_;
-    std::vector<float> draft_probs_;
     size_t kv_row_ = 0;
-    int32_t draft_anchor_ = 0;
-    int pending_ = 0;  // tokens run by forward() and not yet committed
-    bool has_saved_ = false;
 };
 
 }  // namespace tona::gpu::inkling

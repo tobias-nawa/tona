@@ -68,6 +68,8 @@ add_library(tona_backend_cuda STATIC
     models/inkling2/ik_forward.cu
     models/inkling2/ik_visit.cu
     models/inkling2/ik_state.cu
+    models/inkling2/ik_region.cu
+    models/inkling2/ik_make_plan.cu
     models/inkling2/ik_prefill.cu
     models/inkling2/ik_host_ring.cu
     models/inkling2/ik_host_probe.cu
@@ -228,6 +230,14 @@ set_tests_properties(cuda_ik_ring_model_on PROPERTIES FIXTURES_REQUIRED mini_ink
 set_tests_properties(cuda_ik_ring_model PROPERTIES DEPENDS "cuda_ik_ring_model_off;cuda_ik_ring_model_on" LABELS gpu
                      RESOURCE_LOCK ring_model)
 
+# Two conversations in the caches of Inkling on the mini model (the proof is shared with the HIP backend)
+add_executable(test_cuda_inkling_slots tests/slots/test_cuda_inkling_slots.cpp)
+target_include_directories(test_cuda_inkling_slots PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_cuda_inkling_slots PRIVATE tona_backend_cuda)
+add_test(NAME cuda_inkling_slots COMMAND test_cuda_inkling_slots ${RING_MODEL_FILE})
+set_tests_properties(cuda_inkling_slots PROPERTIES FIXTURES_REQUIRED mini_inkling LABELS gpu RESOURCE_LOCK ring_model
+                     ENVIRONMENT "TONA_IK_HOST_RING=0")
+
 # Inkling short convolution against the CPU reference and across call widths; needs the GPU, no model file
 add_executable(test_cuda_ik_conv tests/test_cuda_ik_conv.cu)
 target_link_libraries(test_cuda_ik_conv PRIVATE tona_backend_cuda)
@@ -255,6 +265,10 @@ target_link_libraries(test_cuda_ministral3_kv8 PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ministral3_kv8 PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_ministral3_kv8 COMMAND test_cuda_ministral3_kv8)
 set_tests_properties(cuda_ministral3_kv8 PROPERTIES LABELS gpu)
+add_executable(test_cuda_ministral3_slots tests/slots/test_cuda_ministral3_slots.cpp)
+target_link_libraries(test_cuda_ministral3_slots PRIVATE tona_backend_cuda)
+add_test(NAME cuda_ministral3_slots COMMAND test_cuda_ministral3_slots)
+set_tests_properties(cuda_ministral3_slots PROPERTIES LABELS gpu)
 
 # Inkling depth attention and loop controller against the CPU reference; needs the GPU, no model file
 add_executable(test_cuda_ik_mix tests/test_cuda_ik_mix.cu)
