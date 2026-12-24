@@ -86,6 +86,11 @@ Inkling leaves the 18 GB Mac: its 74,174 positions were the room the line takes.
 Ministral plans 4,899 (16 GB), 42,612 (18), 93,588 (24) and 163,023 (32) positions
 (`installer/tests/test_recommend_fits.cpp`).
 
+Open point: the engine has no automatic context mode on Metal (`TONA_CTX_AUTO` reaches neither `tona-server` nor a
+backend), so a start whose others hold more than at setup time warns but does not lower its context. Lowering it
+needs the flag passed through and a formula of each model's peak before it allocates (Ministral has one,
+`models/ministral3/vram_geometry.h`; Ornith, Bolt, Kolibri and Inkling count after their allocation).
+
 ## Test conditions
 
 ### Test conditions
