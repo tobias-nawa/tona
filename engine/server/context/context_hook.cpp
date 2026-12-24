@@ -70,14 +70,15 @@ LookbackMode parse_lookback_mode(const char* raw) {
 // TONA_LOOKBACK_RECALL_WORDS: comma list of identifiers (split snake_case and camelCase), stem (light English
 // stemming), unicode (words of any script, case folding, character pairs for Han/kana/Thai), start (words that start
 // alike match), inside (a word inside another matches), requests (words of most earlier requests count less),
-// unknown=<n> (share of its mass that a word no section holds counts) and known (the share found counts words that
-// occur in the archive)
+// unknown=<n> (share of its mass that a word no section holds counts), known (the share found counts words that
+// occur in the archive) and words (search-only words of the sections count when nothing else is found)
 namespace {
 
 void parse_recall_words(std::string_view list, context::CompactParams& p) {
     p.recall_words = {};
     p.recall_shared_start = false;
     p.recall_unknown_weight = 1.0;
+    p.recall_search_fallback = false;
     while (!list.empty()) {
         const size_t cut = std::min(list.find(','), list.size());
         const std::string_view w = list.substr(0, cut);
@@ -97,6 +98,8 @@ void parse_recall_words(std::string_view list, context::CompactParams& p) {
             p.recall_unknown_weight = std::strtod(std::string(w.substr(8)).c_str(), nullptr);
         else if (w == "known")
             p.recall_cover_known = true;
+        else if (w == "words")
+            p.recall_search_fallback = true;
         list.remove_prefix(std::min(cut + 1, list.size()));
     }
 }
