@@ -26,7 +26,10 @@ struct Q4CacheInput {
 
 inline CacheChoiceInput q4_choice(const Q4CacheInput& in) {
     CacheChoiceInput c;
-    c.limits = in.limits, c.options = in.options, c.price = step_price(in.step, in.curve);
+    // the sparse attention of the Coder reads the selected blocks only, from the cold part too (q4_plan.h max_cells)
+    StepShape step = in.step;
+    step.cold_cell_cap = static_cast<double>(in.hp->idx_top_k) + in.hp->idx_block;
+    c.limits = in.limits, c.options = in.options, c.price = step_price(step, in.curve);
     c.plan = [&in](const OffloadLimits& lim, const KvPlanOptions& opt) {
         const OffloadPlan p = plan_kv_split<OffloadPlan>(in.shape, lim, opt, [&](const OffloadLimits& h) {
             return plan_q4_offload_vram(*in.weights, *in.hp, *in.layout, h, in.mtp_weight_bytes);

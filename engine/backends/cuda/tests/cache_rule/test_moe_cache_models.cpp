@@ -50,8 +50,9 @@ void expect_limit(const Choice& choice_at, int64_t asked, const tona::backend::C
     const auto base = place_placement(choice_at(tona::kSmallestOfferedCtx));
     // slots 0: the start does not fit at the base either (a card too small, or a requested head that does not fit); the
     // planner then says why
-    EXPECT(c.slots > 0 || base.slots <= 0);
-    if (base.slots <= 0 || c.slots <= 0 || c.ctx <= tona::kSmallestOfferedCtx) return;
+    const bool base_whole = base.slots > 0 && base.whole();  // the loss is measured against a whole cache at the base
+    EXPECT(c.slots > 0 || !base_whole);
+    if (!base_whole || c.slots <= 0 || c.ctx <= tona::kSmallestOfferedCtx) return;
     const bool ok = c.short_ms <= base.short_ms / (1.0 - tona::kContextLossShare) * (1.0 + 1e-9);
     if (!ok)
         std::printf("  LIMIT BROKEN: %lld cells %d slots %.2f ms, base %d slots %.2f ms\n",

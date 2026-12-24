@@ -41,7 +41,8 @@ struct StepShape {
     double host_bytes_s = 0;    // what a decode pass reaches reading missing experts from host memory (0: unknown)
     double cell_bytes_s = 0;    // what the attention kernel reads of cold cells from host memory (0: as host_bytes_s)
     int n_expert = 0;
-    int64_t kv_row = 0;  // bytes of one cell of all attention layers
+    int64_t kv_row = 0;        // bytes of one cell of all attention layers
+    double cold_cell_cap = 0;  // most cells one token reads (sparse attention: top-k blocks); 0: full attention
 };
 
 // The price of a step: all picks served by the card, plus the missing ones over the link; and a cell past the head. A
@@ -51,7 +52,7 @@ inline backend::StepPrice step_price(const StepShape& s, MissCurve curve) {
     const double resident_ms = (s.pick_bytes + s.dense_bytes) / s.device_bytes_s * 1e3;
     const double pick_ms = s.pick_bytes / host * 1e3;
     return {[=, c = std::move(curve)](int slots) { return resident_ms + pick_ms * miss_rate(c, slots, s.n_expert); },
-            static_cast<double>(s.kv_row) / (s.cell_bytes_s > 0 ? s.cell_bytes_s : host) * 1e3};
+            static_cast<double>(s.kv_row) / (s.cell_bytes_s > 0 ? s.cell_bytes_s : host) * 1e3, s.cold_cell_cap};
 }
 
 // The shape of a step from the weights of the file and the rates of the card: its memory rate (a decode pass reaches
