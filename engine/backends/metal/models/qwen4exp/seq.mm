@@ -241,7 +241,7 @@ const uint8_t* stash_kv_rows(const SeqState& s, const SeqLayout& l, size_t plane
 void stash(const SeqState& s, const SeqLayout& l, int64_t pos, backend::HostSnap& out) {
     stash_head(s, l, pos, out);
     const uint64_t kvb = pos * l.kv;
-    out.kv.resize(l.n_qsa * 2 * kvb);
+    out.kv.resize(uint64_t{l.n_qsa} * 2 * kvb);
     uint8_t* k = out.kv.data();
     for (uint32_t i = 0; i < l.n_qsa; i++) {
         std::memcpy(k, s.kv_k[i].b.contents, kvb), k += kvb;

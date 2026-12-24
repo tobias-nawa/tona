@@ -7,6 +7,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "backends/metal/kernels/params.h"
 #include "backends/metal/models/granite_docling/shape_check.h"
@@ -112,8 +113,8 @@ TileGrid validate_tile(const VisionTileInput& in, const GraniteDoclingVisionHpar
 
 }  // namespace
 
-VisionForward::VisionForward(Device& dev, const GraniteDoclingVisionWeights& w, const GraniteDoclingVisionHparams& v)
-    : dev_(dev), v_(v), has_fine_(w.has_fine), has_router_(w.has_router) {
+VisionForward::VisionForward(Device& dev, const GraniteDoclingVisionWeights& w, GraniteDoclingVisionHparams v)
+    : dev_(dev), v_(std::move(v)), has_fine_(w.has_fine), has_router_(w.has_router) {
     check_vision_shapes(v_, has_fine_);
     dummy_bias_ = dev_.floats(1);
     const uint32_t patch_k = v_.num_channels * v_.patch_size * v_.patch_size;

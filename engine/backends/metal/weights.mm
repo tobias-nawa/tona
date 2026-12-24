@@ -66,11 +66,11 @@ void Weights::add(const Gguf& g, const std::vector<std::string>& skip) {
                                                           options:MTLResourceStorageModeShared
                                                       deallocator:nil];
             if (!b) throw std::runtime_error("Metal: cannot wrap " + g.file_path(ts.front()->file) + " as buffers");
-            bufs_.push_back({b, w.base});
+            bufs_.emplace_back(b, w.base);
             mapped_ += w.bytes;
         }
         for (const TensorInfo* t : ts) {
-            if (t->name.find("_exps") == std::string::npos) dense_.emplace_back(t->data, t->bytes);
+            if (!t->name.contains("_exps")) dense_.emplace_back(t->data, t->bytes);
             const auto& [b, base] = *std::find_if(bufs_.rbegin(), bufs_.rend(), [&](const auto& e) {
                 return t->data >= e.second && t->data + t->bytes <= e.second + e.first.length;
             });

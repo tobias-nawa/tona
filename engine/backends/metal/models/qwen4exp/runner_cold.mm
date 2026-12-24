@@ -3,11 +3,11 @@
 // Passes with the expert arena (arena.h): after each arena layer's router the GPU stops until the CPU has read the
 // layer's cold experts into the staging slots.
 #include <mach/mach.h>
-#include <time.h>
 
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <ctime>
 #include <stdexcept>
 #include <string>
 #include <thread>

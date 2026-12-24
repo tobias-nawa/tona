@@ -9,6 +9,7 @@
 
 #include "backends/metal/device.h"
 #include "backends/metal/models/qwen4exp/ple_ahead.h"
+#include "testing/test_guard.h"
 
 static int g_fail = 0;
 #define EXPECT(c)                                                                       \
@@ -82,7 +83,7 @@ void test_restart(Device& dev, const std::vector<uint8_t>& table) {
 
 }  // namespace
 
-int main() {
+static int test_main() {
     Device dev;
     std::vector<uint8_t> table(4096 * kRow);
     for (size_t i = 0; i < table.size(); i++) table[i] = (uint8_t)(i * 31 + i / kRow);
@@ -95,4 +96,8 @@ int main() {
     }
     printf("ple_ahead: ok\n");
     return 0;
+}
+
+int main() {
+    return tona::test::guard("ple_ahead", [] { return test_main(); });
 }

@@ -21,6 +21,7 @@
 #include "gguf/gguf.h"
 #include "gguf/quant.h"
 #include "models/inkling/inkling2_loop.h"
+#include "testing/test_guard.h"
 
 namespace {
 
@@ -312,6 +313,41 @@ void dequant_emb(const tona::Inkling2LoopModel& m, int32_t tok, float* out) {
     tona::dequantize_row(t->type, t->data + (size_t)tok * rb, out, (int64_t)t->dims[0]);
 }
 
+// The plain model's greedy tokens and logits after the prompt: the reference DSpark must give bit for bit
+struct PlainRun {
+    std::vector<int32_t> toks;
+    std::vector<std::vector<float>> lgs;
+};
+PlainRun run_plain(tona::backend::Backend& plain, const std::vector<int32_t>& prompt, size_t VR, int GEN) {
+    PlainRun r;
+    plain.prefill(prompt.data(), (int)prompt.size(), nullptr);
+    int32_t cur = prompt.back();
+    for (int s = 0; s < GEN; s++) {
+        if (s > 0) cur = r.toks.back();
+        const float* lg = plain.forward(&cur, 1);
+        plain.commit(1);
+        r.lgs.emplace_back(lg, lg + VR);
+        r.toks.push_back(argmax(lg, VR));
+    }
+    return r;
+}
+
+// One draft of four tokens after `next_tok`, each a valid token with a probability in (0, 1]
+std::vector<int32_t> drafted(const tona::Inkling2LoopModel& model, tona::backend::Backend& spec, int32_t next_tok,
+                             int last_m, std::vector<float>& emb) {
+    const size_t VR = model.hp().vocab_real;
+    spec.set_draft_anchor(next_tok);
+    dequant_emb(model, next_tok, emb.data());
+    spec.draft(last_m, emb.data(), 5);
+    std::vector<int32_t> dtoks;
+    std::vector<float> dprobs;
+    EXPECT(spec.draft_lilicorr_result(dtoks, dprobs));
+    EXPECT(dtoks.size() == 4 && dprobs.size() == 4);
+    for (size_t i = 0; i < dtoks.size(); i++)
+        EXPECT(dtoks[i] >= 0 && dtoks[i] < (int32_t)VR && dprobs[i] > 0.0f && dprobs[i] <= 1.0f);
+    return dtoks;
+}
+
 void run_plain_vs_dspark(const tona::Inkling2LoopModel& model, tona::backend::Backend& plain,
                          tona::backend::Backend& spec) {
     const size_t VR = model.hp().vocab_real;
@@ -319,21 +355,9 @@ void run_plain_vs_dspark(const tona::Inkling2LoopModel& model, tona::backend::Ba
     std::vector<int32_t> prompt(P);
     for (int i = 0; i < P; i++) prompt[i] = (i * 7 + 1) % (int)VR;
 
-    plain.prefill(prompt.data(), P, nullptr);
-    std::vector<int32_t> plain_toks;
-    std::vector<std::vector<float>> plain_lgs;
-    int32_t cur = prompt.back();
-    const float* lg = plain.forward(&cur, 1);
-    plain.commit(1);
-    plain_lgs.emplace_back(lg, lg + VR);
-    plain_toks.push_back(argmax(lg, VR));
-    for (int s = 1; s < GEN; s++) {
-        cur = plain_toks.back();
-        lg = plain.forward(&cur, 1);
-        plain.commit(1);
-        plain_lgs.emplace_back(lg, lg + VR);
-        plain_toks.push_back(argmax(lg, VR));
-    }
+    const PlainRun pr = run_plain(plain, prompt, VR, GEN);
+    const std::vector<int32_t>& plain_toks = pr.toks;
+    const std::vector<std::vector<float>>& plain_lgs = pr.lgs;
 
     spec.prefill(prompt.data(), P, nullptr);
     std::vector<int32_t> spec_toks;
@@ -347,15 +371,7 @@ void run_plain_vs_dspark(const tona::Inkling2LoopModel& model, tona::backend::Ba
     spec_toks.push_back(next_tok);
     int last_m = 1;
     while ((int)spec_toks.size() < GEN) {
-        spec.set_draft_anchor(next_tok);
-        dequant_emb(model, next_tok, emb.data());
-        spec.draft(last_m, emb.data(), 5);
-        std::vector<int32_t> dtoks;
-        std::vector<float> dprobs;
-        EXPECT(spec.draft_lilicorr_result(dtoks, dprobs));
-        EXPECT(dtoks.size() == 4 && dprobs.size() == 4);
-        for (size_t i = 0; i < dtoks.size(); i++)
-            EXPECT(dtoks[i] >= 0 && dtoks[i] < (int32_t)VR && dprobs[i] > 0.0f && dprobs[i] <= 1.0f);
+        const std::vector<int32_t> dtoks = drafted(model, spec, next_tok, last_m, emb);
         draft_calls++;
         std::vector<int32_t> vbuf = {next_tok};
         vbuf.insert(vbuf.end(), dtoks.begin(), dtoks.end());
@@ -383,7 +399,7 @@ void run_plain_vs_dspark(const tona::Inkling2LoopModel& model, tona::backend::Ba
 
 }  // namespace
 
-int main() {
+static int test_main() {
     setenv("TONA_DETERMINISTIC", "1", 1);
     setenv("TONA_SEQS", "1", 1);
     setenv("TONA_PREFILL_CHUNK", "256", 1);
@@ -413,4 +429,8 @@ int main() {
     }
     printf("dspark_metal: ok\n");
     return 0;
+}
+
+int main() {
+    return tona::test::guard("dspark_metal", [] { return test_main(); });
 }

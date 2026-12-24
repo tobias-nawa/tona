@@ -58,7 +58,7 @@ struct SeqLayout {
     uint64_t kv = 0;         // bytes of one position in one QSA layer: K (and V)
     uint64_t pool = 0;       // one pooled block in one QSA layer
     uint32_t n_qsa = 0, idx_block = 0;
-    uint64_t kv_row() const { return n_qsa * 2 * kv; }  // one position over all QSA layers
+    uint64_t kv_row() const { return uint64_t{n_qsa} * 2 * kv; }  // one position over all QSA layers
     uint64_t pool_rows(int64_t pos) const { return backend::snap_pool_rows(pos, idx_block); }
 };
 

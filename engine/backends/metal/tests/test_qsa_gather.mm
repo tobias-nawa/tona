@@ -18,6 +18,7 @@
 
 #include "backends/metal/device.h"
 #include "backends/metal/kernels/params.h"
+#include "testing/test_guard.h"
 
 static int g_fail = 0;
 #define EXPECT(c)                                                                       \
@@ -202,7 +203,7 @@ void bench(Device& dev) {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+static int test_main(int argc, char** argv) {
     Device dev;
     const Case cases[] = {
         {"first positions", 0, 37, 2048, 16},           {"top-k starts (2041)", 2041, 50, 2048, 16},
@@ -220,4 +221,8 @@ int main(int argc, char** argv) {
     if (argc > 1 && std::string(argv[1]) == "--bench") bench(dev);
     printf("qsa_gather: ok\n");
     return 0;
+}
+
+int main(int argc, char** argv) {
+    return tona::test::guard("qsa_gather", [&] { return test_main(argc, argv); });
 }

@@ -123,7 +123,7 @@ private:
     void fill();
     void fill_in_steps();
     int64_t drop_cache() const;
-    void trace(uint32_t l, const int32_t* ids, int n, const std::vector<uint8_t>& cold);
+    void trace(uint32_t l, const int32_t* ids, int n, const std::vector<uint8_t>& cold) const;
     using Jobs = std::vector<std::pair<const ExpertPiece*, uint8_t*>>;
     static void read_pieces(const Jobs& jobs);
     void queue_reads(uint32_t l, int e, uint64_t at, Jobs& jobs);
