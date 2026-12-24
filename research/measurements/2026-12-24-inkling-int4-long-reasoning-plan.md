@@ -224,3 +224,21 @@ stays. The size: prefill of 130K tokens about 6 min, 24 questions with up to 1,5
 4 min: about 27 min a format, one stage each (limit 40 min).
 Stage B (after the pair, int4 alone): the longest length the server gives, about 190K tokens, singles and block of 20; about
 30 min; no int8 equivalent exists at that length on this card.
+
+### Result of the gate and the single run that can decide (plan, 2026-12-24, before the run)
+
+Gate of the pair: int8 at 130K (the server with the drafter holds 148,946 positions of int8 KV, 3.36 GB, 102 expert slots per
+layer), thinking on, 1,500 tokens, first 8 combine questions: 2 right, 5 cut at the limit (finish length), 1 wrong. The
+questions were cut by the token limit, not answered wrong, so the gate says nothing about the format. The int8 block of 20
+(thinking on, 7,257 tokens): 20 of 20 correct per entry. int4 at 150K: 60 of 60 (40 singles, 20 block entries), so int8
+cannot win 6 net on the singles and the block, and those two runs at 130K are not made.
+The run: int4 alone at 130,000 tokens, thinking on, the same first 8 combine questions (hi0, lo0, tri0, cmp0, hi1, lo1,
+tri1, cmp1), limit 6,000 tokens each, greedy, drafter on. Time from the measured speed (50 tokens per second with the drafter,
+1,500 tokens in 30 s): at most 120 s per answer, 16 min for 8 answers at the limit, 2 min for the prefill, 1 min for the start:
+at most 19 min. After each answer: 7 right (of the 8): int4 loses nothing this test can show, done, int4 stays, no int8 run;
+4 or more of the first 6 finished answers wrong (a cut answer counts as wrong and is named): the questions are too hard for
+the model, the test says nothing about the format, recorded so, done. Only between those: int8 on the same 8 questions and
+the items that differ are compared (cut items dropped from both, rule as above: int4 stays unless int8 wins 6 more than it
+loses, which 8 questions cannot show, so the comparison would be reported as a list of items).
+The paired likelihood beyond 64K is in the record above: the 147,438-token code text gives 64K to 96K +0.00353, 96K to 128K
++0.00249, 128K to 147K +0.00261 (95% intervals all above 0 and below +0.0057); the prose text 65K to 101K +0.00360.
