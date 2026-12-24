@@ -30,55 +30,168 @@ under `research/`, the code of the engine, and measured speeds.
 
 ## [Unreleased]
 
+## [1.0.0-rc.9] - 2026-12-24
+
+Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It contains everything listed under
+1.0.0-rc.8 (which was not signed) and earlier, plus these changes:
+
 ### Added
 
-- `tona-server` names a `TONA_*` setting that nothing reads (a typo or an old name) in one line at the start, with the
-  close match when there is one, instead of ignoring it silently.
-- The app says under an answer when the engine cut it off: "The answer reached its length limit." or "The answer was ended because it kept repeating itself." The line stays when you reopen the chat. The engine marks the second case with the extra field `tona_stop: "loop"`.
-- Project memory (off by default): `tona memory on` keeps your lasting rules and decisions of a project and brings them into new chats of that project; `tona memory` lists, adds, deletes and switches it, and `[tona:no-memory]` starts a clean helper chat.
-- The app has a page for project memory: switch it on per project, see what Tona kept, delete single entries or all of
+- The app says under an answer when the engine cut it off: "The answer reached its length limit." or "The answer was
+  ended because it kept repeating itself." The line stays when you reopen the chat. The engine marks the second case
+  with the extra field `tona_stop: "loop"`.
+- Project memory (off by default): `tona memory on` keeps your lasting rules and decisions of a project and brings them
+  into new chats of that project. `tona memory` lists, adds, deletes and switches it; `[tona:no-memory]` starts a clean
+  helper chat. The app has a page for it: switch it on per project, see what Tona kept, delete single entries or all of
   them. It says when Lookback is off.
-- Lookback keeps long sessions going: it summarizes sections in chunks that survive a cancelled idle job, finds earlier
-  sections by their words in any language, and keeps a ledger of your decisions. It changes the prompt only at a
-  batch, learns the context limit of your client and compacts inside one very long turn.
+- Lookback keeps long sessions going. It summarizes sections in chunks that survive a cancelled idle job, finds earlier
+  sections by their words in any language, keeps a ledger of your decisions and hands a later question the decisions
+  that fit it. It changes the prompt only at a batch, learns the context limit of your client and compacts inside one
+  very long turn. In a test with 200 decisions (Inkling 2 Mini, RTX 5060 Ti, 32K window), all 40 of 40 questions about
+  decisions far back in the chat are answered right; the old build found none of the 15 decisions beyond its cap.
+  Shortening a long chat takes about a third of the processor time (42.2 to 14.7 s over 46 replayed sessions, same
+  prompts).
+- Lookback keeps a long text you paste whole when it fits the window with its answer. When the window is too small, it
+  brings back the passages that your question names, word for word: with a text of 253,000 tokens and a window of
+  131,072, all 20 single questions and one question about 20 things at once are answered right (Ornith, RX 9060 XT;
+  before, none), and one question can name things in up to three pasted texts (21 of 21). A thing that stands nowhere
+  in the text is answered with "unknown".
 - Lookback finds statements in other languages more often from an English question: a second short call after the
   summary writes search words in English and in the language you write in, and the search uses them only when the words
-  of the sections find nothing. A question in German about an English statement is not found yet.
-- A section summary that was cut or broken (about one in seven with the 35B model) is asked for again as the summary text
-  alone, so the section keeps a model summary instead of the extractive digest.
+  of the sections find nothing. A question in another language about an English statement is not better yet.
+- When the 35B model gets stuck in a loop while summarizing, the summary is asked for once more as the summary text
+  alone, so the section no longer stays without one.
+- On NVIDIA cards Inkling 2 Mini reads a long prompt faster: on a 16 GB card with 4 GB held by other programs a prompt
+  of 20,905 tokens takes 15.4 s instead of 20.2 s (prefill), and answers decode 8.8% slower in that case (interval
+  4.6% to 12.8%, 8 prompts). The width of the pass is chosen by the total time it saves and costs.
+- A reply that repeats one short unit over and over ends on its own, after 4,096 tokens of repeats plus the longest
+  repeat in your request (a pasted table or array is copied freely). Nothing is held back while it streams, so no reply
+  is delayed. A loop no longer runs to `max_tokens`: with a budget of 8,192 tokens it uses half of it, with 32,768 an
+  eighth. `TONA_LOOP_GUARD=off` switches it off.
+- On a Mac, the next question after a stopped long prompt in Ministral 3 is answered after 1.3 s instead of 7.3 s
+  (prompt of 33,263 tokens, three runs).
+- `tona-server` names a `TONA_*` setting that nothing reads (a typo or an old name) in one line at the start, with the
+  close match when there is one, instead of ignoring it silently.
+- The status shows the drafter the engine really runs, and says why it runs none when one was asked for.
+- Setup recommends only models that fit the machine, and counts the memory of Ministral 3 on a Mac from the same
+  buffers the engine counts at its start.
+- With part of Inkling 2 Mini in the computer's memory, a prompt of 20,905 tokens is read in 15.6 to 15.8 s instead of
+  40.7 to 41.1 s (-61%), with 4 GB of the 16 GB card held, for 0.7% less context and one expert slot per layer less.
+- On NVIDIA cards a chat stored on the SSD answers its next request after 2.03 s instead of 17.13 s (Inkling 2 Mini,
+  27,024 tokens) and 1.74 s instead of 38.49 s (Ornith, 35,045 tokens); the answers equal the ones computed again.
 - Sampling: presence, frequency and repetition penalty, `min_p` and `logit_bias`. The server lists the request fields it
-  accepts without effect in the header `X-Tona-Ignored-Fields` on every route and maps `output_config.format` to a JSON
-  schema.
-- Audio and video: WebM with Opus or AAC, AIFF, CAF and ALAC in M4A are read on every platform; the app decodes AAC in
-  the browser when the engine cannot.
+  ignores in the header `X-Tona-Ignored-Fields` and maps `output_config.format` to a JSON schema.
+- Audio: WebM with Opus, AIFF, CAF and ALAC in M4A on every platform, and AAC (M4A and ADTS) on Linux, Windows and
+  Macs. On Linux and Windows a separate, locked-down process decodes AAC, so a harmful file cannot reach the server.
+  The app decodes AAC in the browser when the engine cannot.
 - The model status tells missing, unproven and unknown points apart, per platform.
-- A reply that repeats one passage for 4,096 tokens (a loop) ends there instead of running to the token limit; the text
-  already shown stays, the finish reason is `length` and the server log names the passage. Repeats that the request
-  itself contains are never ended. `TONA_LOOP_GUARD=off` turns it off.
+- Inkling 2 Mini keeps its cache in 4 bit on AMD cards and on Macs, so the same memory holds a longer chat; the loss
+  stays inside 0.01 of the 8 bit cache. NVIDIA keeps 8 bit by default: 4 bit costs nothing on a short chat, but slows a
+  decode step by 10% on a chat of 82,400 tokens. `TONA_KV_FORMAT=int4` or `int8` changes it; a chat stored in the other format is computed
+  again. On a Mac without the drafter, decode of Inkling 2 Mini at 4K and 16K is within 1.4% of 8 bit.
+- Ministral 3 keeps the keys of its cache in 8 bit and the values in 4 bit on AMD and NVIDIA cards, and Inkling 2 Mini
+  keeps 8 bit on NVIDIA, so the same card holds a longer context. Ministral 3 on an RX 9060 XT: 83,676 instead of
+  65,081 positions with 1.66 GiB used by other programs, 92,892 instead of 72,250 on an empty card, decode between
+  -0.1% and +5.7%, and all 120 of 120 needle questions answered at 60,000 tokens. On an idle 16 GB NVIDIA card:
+  90,306 instead of 71,092 positions at the same speed, 40 of 40 needle questions at 60K. Answers differ slightly from
+  before; `TONA_KV_FORMAT=f16` brings the old cache back. On NVIDIA cards Ornith, the Coder and Bolt keep the cache in
+  main memory like on AMD cards.
+- On AMD cards the experts the router picks most often stay in graphics memory when a card cannot hold all of them
+  (before, the first ones by index). RX 9060 XT with 1.66 GiB used by other programs: the automatic context grows from
+  158,988 to 230,210 positions at the same speed within 2%. The automatic context now follows an exact rule that
+  allows at most 2.9% decode speed against all experts in memory: with 1.1 GiB used by others, Inkling 2 Mini chose
+  248,374 positions and took 1.8% more time per step (32.66 against 33.26 ms). At a requested 262,144 positions decode
+  is 6.6% faster. On an idle 16 GB AMD card the setup shows 237,568 positions of Inkling 2 Mini and the engine gives 248,240.
+- On NVIDIA cards that cannot hold all experts, the same order makes Inkling 2 Mini answer 31% faster: 25.3 to
+  33.1 tok/s with 4 GiB of a 16 GB card in use.
+- Macs grow the cache of Inkling 2 Mini and Qwen4 in steps instead of holding the whole context from the start. At 16K
+  context Inkling decodes 18.1 against 18.3 tok/s and prefills 272 against 273 tok/s; an 86K request peaked at 20.5 GB
+  of wired memory instead of 23.3 GB.
+- A chat that is stored on the SSD while memory is tight is written in pieces, on AMD and NVIDIA cards (on AMD, an
+  agent request with an 8.4K-token system part waits 0.4 s for its first token instead of 4.3 s, 8,413 tokens reused from the SSD).
+- A conversation survives a stop and a restart of the server: when it stops, Tona saves the chats in graphics memory
+  and the unsaved entries of the memory cache, newest first, for at most about 17 s, and writes a file only when that
+  is cheaper than computing it again. A second stop signal ends the stop at once. After a restart the first token takes
+  0.4 to 0.7 s instead of 2.7 to 6.1 s at 8,400 to 10,900 tokens on AMD cards, and 79 to 252 ms for 8,134 to 9,830
+  tokens on a Mac.
+- When memory is short, a chat that another one displaces is kept on the SSD and comes back in 193 ms instead of
+  being computed again (15,191 tokens on a Mac with 32 GB: 125.9 s before; 1,793.7 s at 80K tokens).
 
 ### Changed
 
-- Setup plans the context from the memory the engine really has: the free graphics memory less the engine's own
-  reserve, and for models that keep their cache in main memory the RAM above the pinned experts. It writes no graphics
-  memory limit any more; set one with `tona config set vram_gb <GB>` and remove it with `tona config set vram_gb auto`.
-  An older limit that only equalled the card size less 1 GB is dropped once, and setup says so.
-- A model that does not fit a card is refused with the memory it needs; models with 8K to 32K of context stay in the
-  list with a note.
-- Inkling 2 Mini and Ministral 3 keep their cache in 8 bit, so the same card holds a longer context. On NVIDIA cards
-  Ornith, the Coder and Bolt place the cache in main memory like on AMD cards.
+- Deleting a chat in the app also deletes what the engine kept of it: copies on the SSD and in memory, Lookback
+  summaries, and the notes Tona took from it on its own; notes you asked for stay. `tona cache clear` removes the
+  stored conversations of all models, and `POST /admin/forget` does the same through the API for the whole server.
+  Files from earlier versions that belong to no known chat are deleted at the first start.
+- `TONA_MINERU_THREADS` is now `TONA_READER_THREADS`. The old name is not read any more.
+- Setup plans the context from the memory the engine really has: the free graphics memory less the engine's reserve,
+  and for models that keep their cache in main memory the RAM above the pinned experts. It writes no graphics memory
+  limit any more; set one with `tona config set vram_gb <GB>` and remove it with `tona config set vram_gb auto`. An
+  older limit that only equalled the card size less 1 GB is dropped once, and setup says so. A model that does not
+  fit a card is refused with the memory it needs; models with 8K to 32K of context stay in the list with a note.
+- On Windows the setup counts the graphics memory that other programs use, so it plans from what is really free. On a
+  Radeon PRO V710 with another program holding 4 GiB, Inkling 2 Mini with its drafter gets 115,500 positions instead
+  of 224,703 and ends the load with 0.98 GiB free against the 1 GiB reserve.
+- Inkling 2 Mini keeps room for its answer: with a `max_tokens` limit and thinking off, Inkling still starts thinking
+  on its own, and thinking now ends in time for the answer. In a test of 122 questions, 8 replies ended without an
+  answer before and none now. `TONA_THINK_RESERVE=0` switches it off.
+- Macs keep the K and V cache in FP16 by default; chats stored by older versions are computed again.
+- Macs: Ministral 3 decodes faster on an M1 Max (32 GB): 25.0 to 26.0 tok/s at 4K context (+4.7%) and 17.3 to
+  18.8 tok/s at 16K (+8.9%). Qwen4 reads a 68K prompt faster: 204 to 244 s to the first token instead of 328 to 343 s.
+- Windows runs speech recognition on the processor's AVX2 units: 5.5 s of speech take 2.6 s instead of 5.5 s, with
+  the same text.
+- On NVIDIA cards a long chat decodes faster without the drafter: Inkling 2 Mini at 80K context goes from 42.0 to
+  45.1 tok/s (7%), equal at 16K.
+- The Coder on AMD cards predicts code better: the small step that was cut to 8 bit now runs in two 8-bit parts. On
+  3,300 code tokens the loss against 16-bit weights falls from 0.0071 nat to 0.0002 nat (interval -0.0052 to +0.0054)
+  for about 1% more time per step. Qwen4 keeps one part, where the second gave nothing.
+- With part of Inkling 2 Mini in the computer's memory, NVIDIA cards answer about 30% faster: on a 16 GB card with
+  4 GB held by other programs, decode with the drafter goes from 34 to 45 tokens per second (+31.6%, interval +28.0% to
+  +35.2%, 8 prompts).
+- The setup counts the extra memory of the cache indexes and the drafter cache, so it offers a context that fits when
+  you want four agents: NVIDIA 12 GB with the Coder 4 x 146,703 positions, NVIDIA 8 GB with Qwen4 2 x 134,875, AMD 8 GB
+  with Qwen4 3 x 137,845 (each showed 4 x 262,144 before). With 32 GB of RAM and four conversations asked on a 16 GB card, Ornith gets
+  4 x 76K positions on AMD and 4 x 65K on NVIDIA (K is 1,024 positions), and Bolt 1 x 256K.
+- On NVIDIA cards a 16 GB card with an 8-bit cache and the drafter is idle: the setup shows 139,264 positions of
+  Inkling 2 Mini and the engine gives 145,793. Ministral 3 shows 91,536 positions on an idle 16 GB card, and the
+  engine gives 93,955.
+- On NVIDIA cards Ornith loads its weights in one block instead of hundreds of small ones, which frees about 290 MiB of
+  graphics memory (329 to 39 MiB taken outside the engine's buffers). At each start the engine measures what the driver
+  takes beside its buffers and counts it at the next start.
+- The setup shows the context the engine will really give, not an estimate of its own, and plans a Mac from the memory
+  its GPU can really use. On a Mac with 16 GB it offers Ministral 3 14B for knowledge (37,013 positions) instead of a
+  model that would not start. On Macs with 18 GB the setup recommends Ministral 3 with 57,468 tokens instead of
+  Inkling 2 Mini, because Inkling leaves too little graphics memory beside other programs and answers could become
+  several times slower. 24 GB: Ministral 3 with 108,444; 32 GB: Ministral 3 with 177,879, Ornith with 139,264, Qwen4
+  with 149,504, Bolt and Inkling with 262,144; the four models measured on a 32 GB Mac started without a warning of the
+  engine. The setup leaves the top of what an idle desktop holds in graphics memory (0.57 GB) free.
+- While a displaced chat is written to the SSD, other requests keep being answered.
+- On a Mac, stopping a question frees the engine at once: the next small answer comes after 2.7 s instead of 7.5 s (Inkling 2 Mini).
 - A busy engine is no longer reported as stopped in the app, `tona update`, `tona ocr` and `tona transcribe`; the app
-  says "Busy".
+  says "Busy". `tona status` and the launcher show a busy server on a Mac as running; before, the launcher could start
+  a second server.
 
 ### Fixed
 
+- The setup page shows the graphics memory other programs use on NVIDIA cards instead of "in use: not known".
+- Radeon RX 7000 and PRO W7000/V710 cards: when the engine checks several predicted tokens in one step, the attention
+  now gives exactly the numbers of single steps (checked on a Radeon PRO V710).
+- On Windows, `tona ocr` on a PDF failed with "cannot start tona-parse: error 203" from 1.0.0-rc.1 to rc.8; the
+  confined reader process now gets what it needs. The app was not affected.
 - The server ends when its supervisor ends without a stop, and a crashed server restarts on macOS and Windows and
   stops gracefully on Windows.
-- The AAC decoder runs in a spawned helper that is treated as hostile after hostile audio.
+- The audio readers decode ALAC files that end a frame with silence; before, such files failed on every platform.
 - Ministral thinking blocks come back as reasoning, not as answer text; a tool call written inside a thinking block is
   recognized.
 - The app no longer converts audio with ffmpeg on Linux and confines `heif-convert`.
-- Windows with a Radeon card: prefill reads the experts' embedding rows with 64 requests in flight, and the
-  second-generation f16 GEMM no longer spills registers on gfx11.
+- Macs: Qwen4 with a long prompt no longer fails when macOS cancels a command buffer.
+- A request you cancel during a long prompt stops at its next chunk on every backend, and the server notices a closed
+  connection within half a second. The next request then waits much less: Inkling 2 Mini with a 59,585-token prompt on
+  an RTX 5060 Ti, client gone after 5 s: 0.66 s instead of 40.2 s (with its drafter); Ornith with 60,585 tokens: 0.35 s; on an RX 9060 XT
+  with its drafter, 30,146 tokens, client gone after 2 s: 1.7 s instead of 14.2 s. On Windows with a Radeon card the
+  next request is answered 1.9 to 2.1 s later (0.8 s on an idle server).
+- Windows with a Radeon card reads the start of a long prompt faster when the model file is not in the cache: 3.9 to
+  9.2 s instead of 51 to 82 s for prompts of about 4,000 tokens of Qwen4.
 
 ## [1.0.0-rc.8] - 2026-12-22
 

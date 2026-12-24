@@ -54,8 +54,8 @@ void test_refusal_names_the_reserve() {
         EXPECT(false);
     } catch (const std::runtime_error& e) {
         const std::string what = e.what();
-        EXPECT(what.find("0.8 GB kept free for other programs") != std::string::npos);
-        EXPECT(what.find("only 1.3 GB are free") != std::string::npos);
+        EXPECT(what.contains("0.8 GB kept free for other programs"));
+        EXPECT(what.contains("only 1.3 GB are free"));
     }
 }
 

@@ -44,7 +44,8 @@ public:
     // memory the card still has once the weights and buffers are loaded (free - reserve_bytes), so a wrong estimate in
     // the plan cannot fill the card; max_ctx() then reports what was given.
     struct CtxLimit {
-        CtxLimit(int64_t planned_positions, int64_t reserve = 0) : planned(planned_positions), reserve_bytes(reserve) {}
+        explicit CtxLimit(int64_t planned_positions, int64_t reserve = 0)
+            : planned(planned_positions), reserve_bytes(reserve) {}
         int64_t planned;
         int64_t reserve_bytes;
     };

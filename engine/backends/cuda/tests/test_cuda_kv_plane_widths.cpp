@@ -53,7 +53,7 @@ void test_inkling_global_visits_and_drafter() {
     // The drafter: K and V of every layer that holds the whole context, F16, behind the planes of the target
     const auto d =
         kv_layer_widths(3, [](size_t) { return size_t{2} * 64 * 2; }, [](size_t) { return size_t{2} * 64 * 2; });
-    EXPECT(d.size() == 6 && total(d) == 3 * 2 * (2 * 64 * 2));
+    EXPECT(d.size() == 6 && total(d) == size_t{3} * 2 * (size_t{2} * 64 * 2));
 }
 
 void test_a_tensor_without_bytes_has_no_plane() {
@@ -95,7 +95,7 @@ void test_bolt_layers_differ_in_width() {
 
 void test_bienenelfe_one_plane_per_owning_layer() {
     tona::cuda::kolibri::KolibriSeqLayout k;
-    k.n_kv_own = 4, k.kv_own_row = 2 * 8 * 72, k.kv_row_bytes = 4 * k.kv_own_row;
+    k.n_kv_own = 4, k.kv_own_row = size_t{2} * 8 * 72, k.kv_row_bytes = 4 * k.kv_own_row;
     const auto w = tona::cuda::kolibri::kv_widths(k);
     EXPECT(w.size() == 4 && total(w) == k.kv_row_bytes && no_zero(w));
 }

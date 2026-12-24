@@ -237,18 +237,16 @@ void test_vram_audit_line() {
     a.family = "t", a.free_before = 15848 * M, a.free_after = 3196 * M, a.weights = 11000 * M, a.run = 1300 * M;
     a.cache_whole = 2880 * M, a.cache_now = 180 * M;
     const std::string t = vram_audit_text(op, 768 * M, a);
-    EXPECT(t.find("planned 12000 MiB") != std::string::npos);
-    EXPECT(t.find("allocated 12300 MiB") != std::string::npos);
-    EXPECT(t.find("difference +3000 MiB") != std::string::npos);  // 300 over the plan, plus 2700 still to grow
-    EXPECT(t.find("496 once the cache is whole") != std::string::npos);
+    EXPECT(t.contains("planned 12000 MiB"));
+    EXPECT(t.contains("allocated 12300 MiB"));
+    EXPECT(t.contains("difference +3000 MiB"));  // 300 over the plan, plus 2700 still to grow
+    EXPECT(t.contains("496 once the cache is whole"));
     a.in_reserve = 900 * M;
-    EXPECT(vram_audit_text(op, 768 * M, a).find("planned 12900 MiB") != std::string::npos);
+    EXPECT(vram_audit_text(op, 768 * M, a).contains("planned 12900 MiB"));
     // a step that allocated 1000 MiB while the card lost 1136: 136 MiB outside our buffers
     const std::string st = vram_step_text("t", "weights", 15000 * M, 13864 * M, 1000 * M, 120 * M);
-    EXPECT(
-        st.find(
-            "free fell by 1136 MiB (+136 outside, of which 2 MiB rounding of the large buffers 120), 13864 MiB free") !=
-        std::string::npos);
+    EXPECT(st.contains(
+        "free fell by 1136 MiB (+136 outside, of which 2 MiB rounding of the large buffers 120), 13864 MiB free"));
 }
 
 }  // namespace

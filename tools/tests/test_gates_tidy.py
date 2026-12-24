@@ -7,6 +7,7 @@ import sys
 
 import pytest
 import tidy
+import tidy_graph
 from conftest import commit_all, git, write
 
 # The venv follows the python3 of whoever ran setup.sh; the gate finds the toolchain under any Python version
@@ -119,12 +120,12 @@ def test_include_graph(repo):
     write(repo, "engine/sub/b.cpp", '#include "util.h"\n')  # found through the tree root, not the own directory
     write(repo, "engine/lonely.h")
     commit_all(repo)
-    users = tidy.reverse_includes("engine/")
+    users = tidy_graph.reverse_includes("engine/")
     assert users["engine/util.h"] == {"engine/mid.h", "engine/sub/b.cpp"}
-    assert tidy.including_sources("engine/util.h", "engine/", users) == {"engine/a.cpp", "engine/sub/b.cpp"}
-    assert tidy.including_sources("engine/lonely.h", "engine/", users) == set()
-    assert tidy.resolve_include(repo, "engine/a.cpp", "mid.h", "engine/") == "engine/mid.h"
-    assert tidy.resolve_include(repo, "engine/a.cpp", "missing.h", "engine/") is None
+    assert tidy_graph.including_sources("engine/util.h", "engine/", users) == {"engine/a.cpp", "engine/sub/b.cpp"}
+    assert tidy_graph.including_sources("engine/lonely.h", "engine/", users) == set()
+    assert tidy_graph.resolve_include(repo, "engine/a.cpp", "mid.h", "engine/") == "engine/mid.h"
+    assert tidy_graph.resolve_include(repo, "engine/a.cpp", "missing.h", "engine/") is None
 
 
 def test_include_graph_covers_objective_cpp_direct_and_transitive(repo):
@@ -134,13 +135,13 @@ def test_include_graph_covers_objective_cpp_direct_and_transitive(repo):
     write(repo, "engine/backends/metal/pass.mm", '#include "mid.h"\n')
     write(repo, "engine/backends/metal/notes.txt", '#include "base.h"\n')
     commit_all(repo)
-    users = tidy.reverse_includes("engine/")
+    users = tidy_graph.reverse_includes("engine/")
     assert users["engine/backends/metal/base.h"] == {
         "engine/backends/metal/mid.h",
         "engine/backends/metal/direct.mm",
     }
     assert users["engine/backends/metal/mid.h"] == {"engine/backends/metal/pass.mm"}
-    assert tidy.including_sources("engine/backends/metal/base.h", "engine/", users) == {
+    assert tidy_graph.including_sources("engine/backends/metal/base.h", "engine/", users) == {
         "engine/backends/metal/direct.mm",
         "engine/backends/metal/pass.mm",
     }
@@ -160,10 +161,10 @@ def test_reverse_includes_finds_untracked_and_skips_unstaged_deletions(repo):
     write(repo, "engine/fresh.cpp", '#include "util.h"\n')
     write(repo, "engine/backends/metal/fresh.mm", '#include "util.h"\n')
     write(repo, "engine/ignored.cpp", '#include "util.h"\n')
-    users = tidy.reverse_includes("engine/")
+    users = tidy_graph.reverse_includes("engine/")
     expected = {"engine/keep.cpp", "engine/fresh.cpp", "engine/backends/metal/fresh.mm"}
     assert users["engine/util.h"] == expected
-    assert tidy.including_sources("engine/util.h", "engine/", users) == expected
+    assert tidy_graph.including_sources("engine/util.h", "engine/", users) == expected
 
 
 def test_plan_sources_lints_headers_through_their_includers(repo):
@@ -201,7 +202,7 @@ def test_config_dir_is_the_nearest_clang_tidy(repo):
 
 
 def test_small_helpers(repo):
-    assert tidy.is_header("a.h") and tidy.is_header("a.hpp") and not tidy.is_header("a.cpp")
+    assert tidy_graph.is_header("a.h") and tidy_graph.is_header("a.hpp") and not tidy_graph.is_header("a.cpp")
     assert tidy.tree_of("installer/x.cpp") == "installer/"
     regex = tidy.file_filter(["engine/a.cpp"])
     assert regex.startswith("^(") and "engine/a\\.cpp" in regex

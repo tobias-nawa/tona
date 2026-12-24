@@ -90,10 +90,18 @@ benchmarks:
 
 # All code gates on your commits since the base branch: pre-commit hooks and clang-tidy (AGENTS.md, "Code gates")
 [group('every day')]
-lint: _configure _tidy_venv
+lint: lint-gates (lint-tidy "all")
+
+# The pre-commit hooks and the OpenMP check of `just lint`, without clang-tidy
+[group('every day')]
+lint-gates: _configure
     {{pre_commit}} run --from-ref "$(git merge-base {{base}} HEAD)" --to-ref HEAD
     python3 tools/gates/openmp.py {{build_dir}}
-    python3 tools/gates/tidy.py --base {{base}} --engine-db {{build_dir}} --installer-db {{installer_dir}}
+
+# The clang-tidy of `just lint`; part is "all" or K/N, the K-th of N parts of the planned sources (CI runs the clang-tidy job in 2 parts)
+[group('every day')]
+lint-tidy part="all": _configure _tidy_venv
+    python3 tools/gates/tidy.py --base {{base}} --engine-db {{build_dir}} --installer-db {{installer_dir}} {{ if part == "all" { "" } else { "--shard " + part } }}
 
 # Everything without GPU and model, on any x86-64 CPU: what CI runs (unit tests, mini-model token check, pytest, installer tests, tona-app tests)
 [group('every day')]
