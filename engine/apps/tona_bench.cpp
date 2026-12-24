@@ -105,6 +105,10 @@ Round one_round(tona::backend::Backend& be, const Options& o, const tona::bench:
 }
 
 void summary(const char* what, std::vector<double> v, const char* unit = "tok/s") {
+    if (v.empty()) {  // -r 0: the warmup round alone, which is printed but not counted
+        std::printf("%s: no rounds counted\n", what);
+        return;
+    }
     std::sort(v.begin(), v.end());
     std::printf("%s: median %.2f %s, range %.2f ... %.2f (%zu rounds)\n", what, v[v.size() / 2], unit, v.front(),
                 v.back(), v.size());

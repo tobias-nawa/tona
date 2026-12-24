@@ -297,8 +297,12 @@ void Pass::attention(Dispatch& d, const Mistral3Layer& L, uint32_t l, State& st,
         const uint32_t group = nh / nkv, h_tile = group <= 4 ? 4u : 8u, bq = h_tile == 4u ? 16u : 8u;
         const float scale = 1.0f / std::sqrt((float)hd);
         AttnPParams p{nh, nkv, hd, nq, nq, (uint32_t)in.pos, 0, nb, scale};
+        // the FP16 tiles through 64-key half tiles (kernels/attend_prefill_g4_k64.metal: 3.29 against 2.72 TFLOPS at
+        // 45K, the same error); the float cache keeps the 16-key float tiles
+        const bool k64 = h_tile == 4u && kv_fp16_;
         const std::string kn =
-            (h_tile == 4u ? "attend_prefill_128_g4" : "attend_prefill_128") + std::string(kv_fp16_ ? "_f16" : "");
+            k64 ? std::string("attend_prefill_128_g4_k64")
+                : (h_tile == 4u ? "attend_prefill_128_g4" : "attend_prefill_128") + std::string(kv_fp16_ ? "_f16" : "");
         Buf kbuf = st.kv_k[l], vbuf = kv8_ ? Buf{} : st.kv_v[l];
         if (kv8_) dequantize_kv8(d, st.kv_k[l], (uint64_t)in.pos + nb), kbuf = kf16_, vbuf = vf16_;
         for (uint32_t t = 0; t < nb;) {

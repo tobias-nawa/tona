@@ -34,6 +34,7 @@ using namespace metal;
 #include "attend_group.metal"
 #include "attend_prefill.metal"
 #include "attend_prefill_f16.metal"
+#include "attend_prefill_g4_k64.metal"
 #include "mamba2.metal"
 #include "mamba2_ssd.metal"
 #include "dflash.metal"
