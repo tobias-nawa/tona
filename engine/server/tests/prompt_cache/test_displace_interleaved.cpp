@@ -421,6 +421,10 @@ void test_order_and_slow(Harness& h) {
 }  // namespace
 
 int main() {
+    // The stash reserve is min(policy, 20% of the RAM) and read once per process: on a machine under about 25 GB it is
+    // below the free RAM the cases set (transient floor + 4 GB), the stash would take the conversation whole and no
+    // piece would be written. A reserve no machine has makes the stash refuse on every machine
+    tona::test::set_env("TONA_TEST_STASH_RESERVE_GB", "100");
     return tona::test::run("test_displace_interleaved", [] {
         Harness h;
         test_plain_and_cancel(h);
