@@ -139,7 +139,7 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 - The setup counts the extra memory of the cache indexes and the drafter cache, so it offers a context that fits when
   you want four agents: NVIDIA 12 GB with the Coder 4 x 146,703 positions, NVIDIA 8 GB with Qwen4 2 x 134,875, AMD 8 GB
   with Qwen4 3 x 137,845 (each showed 4 x 262,144 before). With 32 GB of RAM and four conversations asked on a 16 GB card, Ornith gets
-  4 x 77,824 on AMD and 4 x 66,560 on NVIDIA, and Bolt 1 x 262,144. DECIDE AT THE FREEZE (checked again on the freeze
+  4 x 76K positions on AMD and 4 x 65K on NVIDIA (K is 1,024 positions), and Bolt 1 x 256K. DECIDE AT THE FREEZE (checked again on the freeze
   head).
 - On NVIDIA cards a 16 GB card with an 8-bit cache and the drafter holds about 142K positions of Inkling 2 Mini when it
   is idle, and the setup shows the context the engine will really give. DECIDE AT THE FREEZE (moving: the number is
