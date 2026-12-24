@@ -92,8 +92,9 @@ load average 17, d11edf31.
 | A | fixed split: 142 slots, 1.08 GB cache in VRAM | 100.7 tok/s | 98.4 tok/s |
 | B | the rule's own start: 32,000 hot cells, 145 slots, 0.90 GB | 100.6 tok/s | 98.5 tok/s |
 
-Difference 0.00%, interval [-1.28, +1.28]%; the same answer in all four runs (hash 3a9c4179c7cc1bc5). The 6.8% of the
-single runs of section C came from comparing two builds in one run each, not from the start.
+Difference 0.00%, interval [-1.28, +1.28]%; the same answer in all four runs (hash 3a9c4179c7cc1bc5). The gap in section D at 20K code
+(92.5 tok/s for the automatic start against 99.2 for the fixed split) came from single runs of two builds at loads of
+21 to 33, not from the start. The -6.8% of section C is the prefill at 100K, a pair on one build, and is unrelated.
 
 ## G. Pending
 
