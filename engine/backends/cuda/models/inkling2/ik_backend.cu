@@ -15,6 +15,7 @@
 #include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/host_read.h"
 #include "backends/cuda/kv_pieces.h"
+#include "backends/cuda/models/inkling2/ik_budget.h"
 #include "backends/cuda/models/inkling2/ik_draft.h"
 #include "backends/cuda/models/inkling2/ik_expert_order.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"
@@ -23,6 +24,7 @@
 #include "backends/cuda/models/inkling2/ik_ring_budget.h"
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "backends/cuda/plan.h"
+#include "backends/cuda/vision_lend.h"
 #include "backends/cuda/vram_tick.h"
 #include "core/host_logits.h"
 #include "core/memory/host_leave.h"
@@ -35,60 +37,6 @@
 
 namespace tona::cuda {
 namespace {
-
-IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,
-                            bool has_drafter = false) {
-    const Inkling2Hparams& h = m.hp();
-    double host_ram = backend::free_ram_bytes();
-    size_t usable = effective_free_vram(dev.free_vram, dev.total_vram, static_cast<size_t>(std::max(0.0, host_ram)),
-                                        dev.integrated);
-    const size_t reserve = cuda_startup_reserve_bytes(usable, dev.total_vram, dev.has_watchdog, dev.integrated);
-    const double cap_gb = backend::vram_limit_gb();
-    if (cap_gb > 0.0) usable = std::min(usable, (size_t)(cap_gb * 1e9));
-    const size_t total_w = ik_weight_bytes(m);
-    const size_t exp_w = ik_expert_weight_bytes(m);
-    IkVramBudget b{};
-    b.free_vram = (int64_t)usable;
-    b.reserve = (int64_t)reserve;
-    b.total_vram = (int64_t)dev.total_vram;
-    b.held_by_others = dev.integrated ? -1 : b.total_vram - (int64_t)dev.free_vram;
-    b.dense_weights = (int64_t)(total_w - exp_w);
-    b.expert_weights = (int64_t)exp_w;
-    b.state_and_work = inkling::cuda_fixed_bytes(ik_buffer_shape(h), pass, has_drafter ? inkling::kDsparkTargets : 0,
-                                                 has_drafter, ik_dense_rounding_bytes(m));
-    b.drafter_vram = has_drafter ? inkling::kCudaDrafterWeightBytes + inkling::kCudaDrafterExtraBytes : 0;
-    b.kv_per_pos = (int64_t)ik_kv_row_bytes(h) + (has_drafter ? (int64_t)ik_drafter_kv_row_bytes(h) : 0);
-    b.wanted_ctx = wanted;
-    b.native_ctx = (int64_t)h.native_context;
-    b.n_expert = (int)h.n_expert;
-    b.n_layer = (int)h.n_layer;
-    b.loop_start = (int)h.loop_start;
-    b.loop_end = (int)h.loop_end;
-    b.loop_count = (int)h.loop_count;
-    b.layer_expert_bytes.reserve(h.n_layer);
-    for (const Inkling2Layer& L : m.layers()) {
-        int64_t lb = 0;
-        if (L.moe.gate_exps) lb += (int64_t)L.moe.gate_exps->bytes;
-        if (L.moe.down_exps) lb += (int64_t)L.moe.down_exps->bytes;
-        b.layer_expert_bytes.push_back(lb);
-    }
-    b.cold_share = ik_expert_order(m).cold_share;
-    b.auto_ctx = env::integer("TONA_CTX_AUTO", 0) != 0;
-    if (dense_fp8_enabled())
-        b.dense_fp8_bytes = inkling::cuda_fp8_bytes(ik_buffer_shape(h), pass),
-        b.fp8_prefill_gain = inkling::kCudaFp8PrefillGain;
-    b.decode_loss = ik_decode_loss(h, b, dev);
-    ik_set_ring(m, b, pass);  // the ring or the direct reads, by one switch (ik_host_path.h)
-    b.can_map_host = dev.can_map_host;
-    const backend::HostRoom room = backend::host_room_now(host_ram);
-    b.free_host_ram = room.leave_reserve, b.floor_host_ram = room.leave_floor;
-    return b;
-}
-
-IkVramPlan ik_make_plan(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,
-                        bool has_drafter = false) {
-    return plan_ik_vram(ik_make_budget(m, dev, wanted, pass, has_drafter));
-}
 
 bool ik_enable_drafter(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, bool requested) {
     if (!requested || env::flag("TONA_CUDA_FORCE_DRAFTER")) return requested;
@@ -161,6 +109,7 @@ public:
                                         IkForwardFlags{dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0, true,
                                                        plan_.fp8_dense, plan_.ring_parts});
         vram_tick_.init(dev_);
+        (void)allow_loan(loan_, 0, o);  // the page reader borrows the global caches between passes
         const IkStagePlan sp = ik_stage_plan(m, h_, chunk_, use_drafter_ && o.drafter, plan_.vram_expert_bytes);
         stages.mark("state", sp.state);
         if (use_drafter_ && o.drafter) {
@@ -242,6 +191,7 @@ public:
     const float* forward(const int32_t* tokens, int nb) override {
         if (nb < 1 || nb > backend::BMAX) throw std::logic_error("CUDA inkling2_loop: pass width out of range");
         if (pos() + nb > max_ctx_) throw std::runtime_error("CUDA inkling2_loop: context length exceeded");
+        loan_.check_pass();
         rewind_pending();
         last_pos_ = pos();
         padded_.resize((size_t)nb * h_.vocab);
@@ -271,6 +221,7 @@ public:
     }
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
+        loan_.check_pass();
         if (n <= 0) return;
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA inkling2_loop: context length exceeded");
         if (nll) backend::check_prompt_ids(tokens, n, h_.vocab_real, false, "CUDA inkling2_loop prefill");
@@ -319,6 +270,22 @@ public:
         has_saved_ = false;
         snap_tokens_.clear();
     }
+    // The global caches (one block) go to host RAM and come back to the same addresses between passes; everything else
+    // the passes read (convolution state, local rings, the save point, the drafter) stays where it is and is never
+    // lent. No room in host RAM: nothing is lent and the caller reads on the CPU.
+    void* lend_scratch(size_t bytes) override {
+        if (bytes == 0 || bytes > fw_->kv_block_bytes() || !loan_.can_lend()) return nullptr;
+        lent_rows_ = tokens_.size() + pending_.size();
+        if (!fw_->save_kv_block(lent_rows_, lent_host_)) return nullptr;
+        return loan_.lend(bytes, fw_->kv_block(), fw_->kv_block_bytes(), [] {});
+    }
+    size_t lend_capacity() const override { return fw_->kv_block_bytes(); }
+    void return_scratch() override {
+        if (!loan_.lent()) return;
+        fw_->restore_kv_block(lent_rows_, lent_host_);
+        loan_.give_back();
+    }
+
     int64_t pos() const override { return (int64_t)tokens_.size(); }
     int64_t max_ctx() const override { return max_ctx_; }
     const std::vector<int32_t>& tokens() const override { return tokens_; }
@@ -485,6 +452,9 @@ private:
     std::vector<float> logits_;
     std::vector<float> padded_;
     std::vector<int32_t> tokens_, pending_, snap_tokens_;
+    backend::ScratchLoan loan_;
+    std::vector<uint8_t> lent_host_;  // the global caches while they are lent
+    size_t lent_rows_ = 0;
     bool has_saved_ = false;
     CudaVramTicker vram_tick_;
     backend::Info info_;

@@ -70,14 +70,11 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_
         s.trail_o.alloc(trail * h.d * 4);
         s.trail_f.alloc(trail * h.d * 4);
         s.local = h.is_local(v.layer);
-        const size_t rows = s.local ? (size_t)ring_len : (size_t)kv_rows;
-        if (kv_int8 && !s.local) {
-            s.kv8.alloc(rows * (size_t)kv8::row_bytes((int)h.n_head_kv, (int)h.head_dim, kv8::row_format_of(kv_fmt)));
-            continue;
-        }
-        s.kc.alloc(rows * kv * 2);
-        s.vc.alloc(rows * kv * 2);
+        if (!s.local) continue;  // the global caches come from one block, below
+        s.kc.alloc((size_t)ring_len * kv * 2);
+        s.vc.alloc((size_t)ring_len * kv * 2);
     }
+    carve_kv();
     reset();
 }
 

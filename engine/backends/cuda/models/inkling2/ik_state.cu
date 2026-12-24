@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "backends/cuda/cache_rule/state_block_copy.h"
 #include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/inkling2/ik_impl.h"
 #include "backends/cuda/models/inkling2/ik_shape_check.h"
@@ -143,12 +144,7 @@ size_t IkForward::work_bytes() const {
     return n;
 }
 
-size_t IkForward::kv_bytes_held() const {
-    size_t n = 0;
-    for (const IkSlot& s : p_->slots)
-        if (!s.local) n += s.kv8.bytes() + s.kc.bytes() + s.vc.bytes();
-    return n;
-}
+size_t IkForward::kv_bytes_held() const { return p_->kv_block.bytes(); }
 
 void IkForward::warm_graphs() { p_->warm_graphs(); }
 
@@ -168,17 +164,52 @@ uint64_t IkForward::allocs_since_seal() const { return dev_alloc_count().load() 
 void IkForward::resize_kv(int64_t rows) {
     cuda_check(cudaStreamSynchronize(p_->st), "resize kv");
     p_->invalidate_graphs();  // the graphs hold the old cache addresses
-    const size_t kv = (size_t)p_->h.n_head_kv * p_->h.head_dim;
-    for (IkSlot& s : p_->slots) {
-        if (s.local) continue;
-        if (p_->kv_int8)
-            s.kv8.alloc((size_t)rows * (size_t)kv8::row_bytes((int)p_->h.n_head_kv, (int)p_->h.head_dim,
-                                                              kv8::row_format_of(p_->kv_fmt)));
-        else
-            s.kc.alloc((size_t)rows * kv * 2), s.vc.alloc((size_t)rows * kv * 2);
-    }
     p_->kv_rows = rows;
     p_->max_ctx = rows;
+    p_->carve_kv();
+}
+
+// One allocation holds the global cache of every visit: for the int8 formats one section of kv_rows rows per visit, for
+// F16 a K and a V section. Each section starts on 256 bytes as an allocation of its own did, and a piece of the state
+// block names it with the rule "the rows below the position" (core/memory/state_block.h), the gap behind it as padding.
+void IkForward::Impl::carve_kv() {
+    const size_t rows = static_cast<size_t>(kv_rows);
+    const size_t row =
+        kv_int8 ? static_cast<size_t>(kv8::row_bytes((int)h.n_head_kv, (int)h.head_dim, kv8::row_format_of(kv_fmt)))
+                : static_cast<size_t>(h.n_head_kv) * h.head_dim * 2;
+    const size_t section = rows * row, step = (section + 255) / 256 * 256;
+    const size_t planes = kv_int8 ? 1 : 2;
+    const std::vector<IkSlot*> g = global_slots();
+    for (IkSlot* s : g) s->kv8.reset(), s->kc.reset(), s->vc.reset();
+    kv_block.reset();
+    kv_state = tona::backend::StateBlock(g.size() * planes * step);
+    if (g.empty() || section == 0) return;
+    kv_block.alloc(g.size() * planes * step);
+    size_t at = 0;
+    auto take = [&](DevBuf& b, const char* name) {
+        b.bind(kv_block.as<uint8_t>() + at, section);
+        kv_state.add({name, at, section, tona::backend::StateRule::RowsPrefix, section, row});
+        if (step > section) kv_state.add({"padding", at + section, step - section, tona::backend::StateRule::Scratch});
+        at += step;
+    };
+    for (IkSlot* s : g) {
+        if (kv_int8) {
+            take(s->kv8, "kv8");
+        } else {
+            take(s->kc, "kc");
+            take(s->vc, "vc");
+        }
+    }
+    kv_state.seal();
+}
+
+void* IkForward::kv_block() const { return p_->kv_block.raw(); }
+size_t IkForward::kv_block_bytes() const { return p_->kv_block.bytes(); }
+bool IkForward::save_kv_block(size_t rows, std::vector<uint8_t>& host) const {
+    return save_block(p_->kv_state, p_->kv_block.raw(), rows, host, p_->st);
+}
+void IkForward::restore_kv_block(size_t rows, std::vector<uint8_t>& host) {
+    restore_block(p_->kv_state, p_->kv_block.raw(), rows, host, p_->st);
 }
 
 void IkForward::set_pos(int64_t pos) { p_->pos = pos; }
