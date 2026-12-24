@@ -37,28 +37,53 @@ OffloadLimits limits_of(int card_mib, int seqs, int64_t ctx) {
 // Made up: 40 % of the picks miss with a quarter of the experts, a line to none with all of them
 tona::MissCurve curve_of(int n_expert) { return {{n_expert / 4, 0.40}, {n_expert / 2, 0.15}}; }
 
-void expect_sane(const tona::backend::CachePlacement& c, const tona::backend::CachePlacement& p, int64_t asked,
-                 bool head_needs_room = false) {
+void expect_sane(const tona::backend::CachePlacement& c, const tona::backend::CachePlacement& p, int64_t asked) {
     EXPECT(c.ctx <= asked);
     EXPECT(p.ctx == asked || p.slots == 0);
 }
 
+// Cells of the limit test by outcome; every skipped cell has one reason
+struct LimitCounts {
+    int checked = 0;         // placement above the base context, compared with the base
+    int at_base = 0;         // the rule stays at the base context: nothing to compare
+    int base_not_whole = 0;  // no whole cache at the base context: the rule is undecided there and so is the engine's
+                             // choose_cache (it measures against a whole base), the planner decides
+    int no_placement = 0;    // the rule gave no placement although a whole base fits (a failure, counted as one)
+};
+LimitCounts g_counts;
+
 // The loss limit: what a chat at the base context takes on the same card and request, whole cache, the same head. A
 // placement the rule hands out must stay within kContextLossShare of it (a context at or below the base is the base).
-template <class Choice>
-void expect_limit(const Choice& choice_at, int64_t asked, const tona::backend::CachePlacement& c) {
-    const auto base = place_placement(choice_at(tona::kSmallestOfferedCtx));
-    // slots 0: the start does not fit at the base either (a card too small, or a requested head that does not fit); the
-    // planner then says why
-    const bool base_whole = base.slots > 0 && base.whole();  // the loss is measured against a whole cache at the base
-    EXPECT(c.slots > 0 || !base_whole);
-    if (!base_whole || c.slots <= 0 || c.ctx <= tona::kSmallestOfferedCtx) return;
-    const bool ok = c.short_ms <= base.short_ms / (1.0 - tona::kContextLossShare) * (1.0 + 1e-9);
+void expect_limit(double base_ms, const tona::backend::CachePlacement& c) {
+    // the base of the rule: a whole cache at the base context. Where it does not fit, the rule is undecided and so is
+    // the engine's choose_cache, the planner decides (it may still start with a split head)
+    if (base_ms <= 0.0) {
+        ++g_counts.base_not_whole;
+        std::printf("  skipped (no whole base at the base context): placement %d slots\n", c.slots);
+        EXPECT(c.slots <= 0);  // undecided, as the engine's rule is when no whole base fits
+        return;
+    }
+    if (c.slots <= 0) {
+        ++g_counts.no_placement;
+        EXPECT(false);
+        return;
+    }
+    if (c.ctx <= tona::kSmallestOfferedCtx) {
+        ++g_counts.at_base;
+        return;
+    }
+    ++g_counts.checked;
+    const bool ok = c.short_ms <= base_ms / (1.0 - tona::kContextLossShare) * (1.0 + 1e-9);
     if (!ok)
-        std::printf("  LIMIT BROKEN: %lld cells %d slots %.2f ms, base %d slots %.2f ms\n",
-                    static_cast<long long>(c.ctx), c.slots, c.short_ms, base.slots, base.short_ms);
+        std::printf("  LIMIT BROKEN: %lld cells %d slots %.2f ms, base %.2f ms\n", static_cast<long long>(c.ctx),
+                    c.slots, c.short_ms, base_ms);
     EXPECT(ok);
-    (void)asked;
+}
+
+void print_counts(const char* model) {
+    std::printf("%s limit test: %d checked, %d at the base context, %d without a whole base, %d without placement\n",
+                model, g_counts.checked, g_counts.at_base, g_counts.base_not_whole, g_counts.no_placement);
+    g_counts = {};
 }
 
 // What q4_mtp_weight_bytes (qwen4exp/q4_weights.cu) counts: every tensor of the head but the shared embedding and
@@ -81,10 +106,10 @@ void expect_head_choice(const CacheChoiceInput& plain, int n_expert, int card, i
     const int64_t base = tona::kSmallestOfferedCtx;
     CacheChoiceInput b_on = on, b_off = off;
     b_on.limits.max_ctx = b_off.limits.max_ctx = base;
-    const auto p_on = place_placement(b_on), p_off = place_placement(b_off);
+    const double ms_on = whole_base_ms(b_on), ms_off = whole_base_ms(b_off);
     double base_ms = 1e300;
-    if (p_on.slots > 0) base_ms = std::min(base_ms, p_on.short_ms);
-    if (p_off.slots > 0) base_ms = std::min(base_ms, p_off.short_ms);
+    if (ms_on > 0.0) base_ms = std::min(base_ms, ms_on);
+    if (ms_off > 0.0) base_ms = std::min(base_ms, ms_off);
     std::printf("head choice card %d MiB, %d agent(s): %s, ctx %lld, %d slots, %.2f ms/token (base %.2f)\n", card, seqs,
                 h.head ? "head on" : "head off", static_cast<long long>(h.placement.ctx), h.placement.slots,
                 h.placement.short_ms, base_ms);
@@ -119,18 +144,15 @@ void test_qwen4exp(const char* path) {
                     card, seqs, static_cast<long long>(c.ctx), static_cast<long long>(c.hot), c.slots,
                     static_cast<long long>(p.ctx), p.slots);
                 expect_sane(c, p, 262144);
-                expect_limit(
-                    [&](int64_t ctx) {
-                        Q4CacheInput j = i;
-                        j.limits.max_ctx = ctx;
-                        return q4_choice(j);
-                    },
-                    262144, c);
+                Q4CacheInput at_base = i;  // the choice owns no copy of its input: keep it alive
+                at_base.limits.max_ctx = tona::kSmallestOfferedCtx;
+                expect_limit(whole_base_ms(q4_choice(at_base)), c);
                 if (head && mtp_bytes > 0)
                     expect_head_choice(q4_choice(i), static_cast<int>(m.hp().n_expert), card, seqs);
             }
         }
     }
+    print_counts("qwen4exp");
 }
 
 void test_nemotron_h(const char* path) {
@@ -154,15 +176,12 @@ void test_nemotron_h(const char* path) {
                 card, seqs, static_cast<long long>(c.ctx), static_cast<long long>(c.hot), c.slots,
                 static_cast<long long>(p.ctx), p.slots);
             expect_sane(c, p, 262144);
-            expect_limit(
-                [&](int64_t ctx) {
-                    NhCacheInput j = i;
-                    j.limits.max_ctx = ctx;
-                    return nh_choice(j);
-                },
-                262144, c);
+            NhCacheInput at_base = i;
+            at_base.limits.max_ctx = tona::kSmallestOfferedCtx;
+            expect_limit(whole_base_ms(nh_choice(at_base)), c);
         }
     }
+    print_counts("nemotron_h");
 }
 
 }  // namespace

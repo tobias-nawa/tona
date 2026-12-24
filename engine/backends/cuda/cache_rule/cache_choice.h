@@ -69,6 +69,15 @@ inline backend::CacheRule cache_rule() { return {kSmallestOfferedCtx, kContextLo
 
 }  // namespace detail
 
+// The price per token the loss is measured against: a short chat at the base context with the cache whole (the start
+// before any placement), 0 where that start does not fit and the rule stays undecided
+inline double whole_base_ms(const CacheChoiceInput& in) {
+    const backend::CacheModel m = detail::cache_model(in);
+    const int64_t base = std::min(detail::cache_rule().base_ctx, in.limits.max_ctx);
+    const int slots = m.slots(base, base);
+    return slots > 0 ? m.price.step_ms(slots) : 0.0;
+}
+
 // The context the request lowers to and the cells that stay in VRAM, for a context left on auto. The loss is measured
 // on the card at hand with its own plan: a short chat at the base context with the cache whole is the base, so a card
 // with more slots at the base is stricter and the result is not monotone in the memory. A plan that drops a requested
