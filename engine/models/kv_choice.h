@@ -56,7 +56,8 @@ constexpr uint32_t formats(std::initializer_list<StateFormat> list) {
 // runs as it does.
 struct ModelFormats {
     const char* model = "";
-    std::array<StateFormat, kPlatformCount> start{};
+    std::array<StateFormat, kPlatformCount> start{StateFormat::None, StateFormat::None, StateFormat::None,
+                                                  StateFormat::None};
     std::array<uint32_t, kPlatformCount> supported{};  // bit set of format_bit()
     std::array<const char*, kPlatformCount> native{};  // per platform: the one format outside the setting, or null
 };
@@ -81,7 +82,10 @@ constexpr ModelFormats single_format_rows(const char* model, StateFormat format)
 
 // The row of a model whose one cache format is no value of the setting (`native` names it)
 constexpr ModelFormats native_rows(const char* model, const char* native) {
-    return {model, {}, {}, {native, native, native, native}};
+    return {model,
+            {StateFormat::None, StateFormat::None, StateFormat::None, StateFormat::None},
+            {},
+            {native, native, native, native}};
 }
 
 // The setting as a request: unset, empty and "auto" ask for the start of the model; a word nobody knows is an error

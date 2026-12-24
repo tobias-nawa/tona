@@ -168,7 +168,8 @@ void test_skewed_picks() {
     EXPECT(plan_default_context(b) >= uniform);
     // skewed picks keep the context monotone in the card, also where experts are missing already at the floor
     int64_t last = 0;
-    for (double gb = 6.0; gb <= 32.0; gb += 0.5) {
+    for (int half_gb = 12; half_gb <= 64; ++half_gb) {
+        const double gb = half_gb * 0.5;
         VramBudget c = budget(gb, KvFormat::Int4);
         c.auto_ctx = true;
         c.cold_share = b.cold_share;

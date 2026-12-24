@@ -81,10 +81,12 @@ void test_engine_ring_never_exceeds_the_reserved_one() {
     const int planned = ring_parts(RingTrade{ring_copy_seconds(missing_bytes, 6.0e9), eb, shared, pass, visits,
                                              most_missing});  // the slowest link the plan assumes
     const double reserved = ring_bytes(most_missing, planned, eb);
-    for (double link = 2.0e9; link <= 60.0e9; link *= 1.25) {
+    double link = 2.0e9;
+    for (int step = 0; step < 16; ++step) {  // 2e9 * 1.25^15 is the last link at or under 60e9
         const int measured =
             ring_parts(RingTrade{ring_copy_seconds(missing_bytes, link), eb, shared, pass, visits, most_missing});
         EXPECT(ring_bytes(most_missing, ring_parts_used(measured, planned), eb) <= reserved);
+        link *= 1.25;
     }
     EXPECT(ring_parts_used(1, 3) == 3 && ring_parts_used(5, 3) == 5 && ring_parts_used(0, 0) == 1);
 }
@@ -106,8 +108,8 @@ void test_pass_seconds() {
 RingShape shape() {
     RingShape s;
     s.n_layer = 24, s.loop_start = 6, s.loop_end = 18, s.loop_count = 3, s.n_expert = 128;
-    s.layer_bytes.assign(24, 128 * 3'000'000);
-    s.tensor_bytes.assign(24, 128 * 2'280'000);
+    s.layer_bytes.assign(24, int64_t{128} * 3'000'000);
+    s.tensor_bytes.assign(24, int64_t{128} * 2'280'000);
     return s;
 }
 

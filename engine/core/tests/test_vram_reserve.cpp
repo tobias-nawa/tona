@@ -196,7 +196,8 @@ void test_start_and_monitors_agree() {
         VramGovernor gov(marks, 8, 2, 100);
         KvPool pool;
         pool.init(4, Priority::Balanced, reserve / MiB);
-        for (double t = 0.0; t <= 600.0; t += 1.0) {
+        for (int second = 0; second <= 600; ++second) {
+            const double t = second;
             const int64_t free_now = 16 * GiB - held - tona;
             EXPECT(mon.sample(16 * GiB, free_now, tona, t));
             EXPECT(!mon.park_pending());

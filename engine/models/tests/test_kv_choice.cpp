@@ -27,8 +27,8 @@ void test_parse() {
     } catch (const std::invalid_argument& e) {
         what = e.what();
     }
-    EXPECT(what.find("TONA_KV_FORMAT=int2") != std::string::npos);
-    EXPECT(what.find("auto, f16, int8, int4, k8v4") != std::string::npos);
+    EXPECT(what.contains("TONA_KV_FORMAT=int2"));
+    EXPECT(what.contains("auto, f16, int8, int4, k8v4"));
 }
 
 // A made-up model: starts with int8 everywhere, supports f16 and int8 on CUDA, Metal and CPU, everything on HIP
@@ -84,9 +84,11 @@ void test_single_format_and_native() {
 }  // namespace
 
 int main() {
-    test_parse();
-    test_resolve();
-    test_words();
-    test_single_format_and_native();
-    return tona::test::finish("kv_choice");
+    return tona::test::guard("kv_choice", [&] {
+        test_parse();
+        test_resolve();
+        test_words();
+        test_single_format_and_native();
+        return tona::test::finish("kv_choice");
+    });
 }

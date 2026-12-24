@@ -23,6 +23,7 @@ struct Scratch {
             if (p == nullptr) detail::gemm_scratch_failed();
             cap = n;
         }
+        if (n == 0) return p;  // no buffer was needed; memset of a null pointer is undefined even for 0 bytes
         std::memset(p, 0, n * sizeof(float));
         return p;
     }

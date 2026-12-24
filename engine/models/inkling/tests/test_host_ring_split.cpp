@@ -40,7 +40,7 @@ void check_split(const std::vector<int>& hot_first, int vram, int n_expert, int 
         }
     }
     EXPECT((int)seen.size() == n_expert - vram);
-    for (int e = 0; e < n_expert; ++e) EXPECT((res[(size_t)e] >= 0) != (seen.count(e) > 0));  // one place each
+    for (int e = 0; e < n_expert; ++e) EXPECT((res[(size_t)e] >= 0) != seen.contains(e));  // one place each
 }
 
 void test_every_second_id_and_a_permutation() {

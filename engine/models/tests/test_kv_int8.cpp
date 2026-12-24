@@ -91,9 +91,14 @@ void test_four_bit_rounding() {
         for (int gi = 0; gi < kHd / kGroup; gi++) {
             float m = 0.0f;
             int steps = 0;
-            for (int j = 0; j < kGroup; j++) m = std::fmax(m, std::fabs(x[(size_t)(i * kHd + gi * kGroup + j)]));
+            for (int j = 0; j < kGroup; j++)
+                m = std::fmax(
+                    m,
+                    std::fabs(
+                        x[static_cast<size_t>(i) * kHd + static_cast<size_t>(gi) * kGroup + static_cast<size_t>(j)]));
             for (int j = 0; j < kGroup; j++) {
-                const size_t at = (size_t)(i * kHd + gi * kGroup + j);
+                const size_t at =
+                    static_cast<size_t>(i) * kHd + static_cast<size_t>(gi) * kGroup + static_cast<size_t>(j);
                 EXPECT(std::fabs(x[at] - c[at]) <= m / 7.0f * 0.5f * 1.0001f);
                 steps = std::max(steps, (int)std::lround(std::fabs(c[at]) / (m / 7.0f)));
             }
