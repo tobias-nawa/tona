@@ -39,6 +39,9 @@ struct ContextBudget {
     double kv_bytes_per_pos = 0;  // KV cache of one agent per context position
     int agents = 1;
     bool dynamic_kv = false;  // true: lazy/stepped cold slots start at min(ctx, kDynamicKvInit)
+    // Cells of every cache layer that the engine keeps in graphics memory for the first agent (the head of KvSplit):
+    // the RAM holds only the positions above it. 0: the whole cache is pinned.
+    int hot_cells = 0;
 };
 
 // RAM bytes required for KV under static (all agents at full ctx) or dynamic stepped allocation (slot 0 full,

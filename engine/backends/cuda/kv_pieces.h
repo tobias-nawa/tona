@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "backends/cuda/device.h"
 #include "backends/cuda/kv_plane_widths.h"
 
 namespace tona::cuda {
@@ -24,9 +25,25 @@ namespace tona::cuda {
 const uint8_t* kv_plane_read(const KvPlane& p, size_t row0, size_t rows, uint8_t* dst, cudaStream_t st);  // returns dst
 void kv_plane_write(const KvPlane& p, size_t row0, size_t rows, const uint8_t* src, cudaStream_t st);
 
-// All planes with `rows` rows each, plane after plane (the layout of HostSnap::kv)
+// Creates the two pinned staging buffers (2 x kStageChunkBytes of pinned host memory) and their events now. Without
+// it the first saved conversation of a server pays the allocation and pinning (about 55 ms measured at 9.4K tokens),
+// in the user's first switch. The buffers are host memory, so they are not part of the VRAM plan.
+void kv_stage_warm();
+
+// init_device() of a backend that saves conversations: the device, then the staging buffers
+inline DeviceInfo init_device_for_kv() {
+    DeviceInfo d = init_device();
+    kv_stage_warm();
+    return d;
+}
+
+// All planes with `rows` rows each, plane after plane (the layout of HostSnap::kv). The stash into RAM and the restore
+// from RAM copy each plane straight (one copy per plane into its place in the buffer, as before the pieces): the host
+// buffer is one allocation of the engine and nothing overlaps with it, so staging only adds a pass of the CPU over the
+// bytes (about 13% more at 9.4K tokens, Inkling, measured). `mapped`: the rows are a read-only file mapping
+// (HostSnap::kv_view); a direct copy from a mapping is the slow path (device.h), so those go through the staging.
 void kv_planes_read(const std::vector<KvPlane>& planes, size_t rows, uint8_t* dst, cudaStream_t st);
-void kv_planes_write(const std::vector<KvPlane>& planes, size_t rows, const uint8_t* src, cudaStream_t st);
+void kv_planes_write(const std::vector<KvPlane>& planes, size_t rows, const uint8_t* src, cudaStream_t st, bool mapped);
 
 // The planes of a sequence state with per-layer tensors kv_k / kv_v (DevBuf), optional cold parts kv_k_cold /
 // kv_v_cold and the split point kv_hot (seq.h and the like), in the order of kv_layer_widths

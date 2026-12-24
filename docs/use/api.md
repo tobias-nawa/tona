@@ -108,6 +108,9 @@ distribution (sampling) or the tokens (temperature 0) are the ones of the model 
 its own unpenalized distribution; a penalty that moves the target away from it lowers the share of accepted drafts, not
 the quality. Greedy requests with penalties check the rows of a block one after the other instead of in parallel.
 
+Inkling 2 Mini always thinks before it answers: a request with thinking off (`reasoning_effort` `none`) does not stop it,
+the reasoning arrives as `reasoning_content`, and the answer follows after it (about 7 s for a short question).
+
 Tool calls: a call the model writes before it closes its thinking block (`</think>`, `[/THINK]`, or an unclosed block
 before a call block) is a call when it is complete, names an offered tool and ends the output. A tag that is only
 mentioned, a call that more text follows, a call to a tool that was not offered and a truncated call stay thinking. A

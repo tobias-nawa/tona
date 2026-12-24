@@ -11,6 +11,7 @@
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/fp8_limits.h"
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/ministral3/forward.h"
 #include "backends/cuda/models/ministral3/kernels.h"
 #include "backends/cuda/models/ministral3/work_shapes.h"
@@ -100,7 +101,7 @@ int64_t fit_context(const DeviceInfo& dev, size_t usable_vram, const Mistral3Mod
 class Mistral3CudaBackend final : public backend::Backend {
 public:
     Mistral3CudaBackend(const Mistral3Model& m, int64_t max_ctx)
-        : dev_(init_device()),
+        : dev_(init_device_for_kv()),
           h_(m.hp()),
           usable_vram_(m3_usable_vram(dev_)),
           chunk_(choose_m3_chunk(usable_vram_, dev_.has_watchdog)),
@@ -234,7 +235,7 @@ public:
     size_t stash_bytes() const override { return has_saved_ ? snap_tokens_.size() * fw_->kv_row_bytes() : 0; }
     void unstash(const backend::HostSnap& s) override {
         if (!snap_fits(s)) throw std::runtime_error("CUDA mistral3: incompatible snapshot");
-        fw_->import_kv(s.kv_data(), s.pos);
+        fw_->import_kv(s.kv_data(), s.pos, s.kv_view != nullptr);
         tokens_ = snap_tokens_ = s.tokens;
         fw_->set_pos(s.pos);
         has_saved_ = true;

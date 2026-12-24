@@ -67,8 +67,8 @@ void Forward::export_kv(uint8_t* dst, int64_t n_pos) const {
     kv_planes_read(kv_planes(), static_cast<size_t>(n_pos), dst, st_);
 }
 
-void Forward::import_kv(const uint8_t* src, int64_t n_pos) {
-    kv_planes_write(kv_planes(), static_cast<size_t>(n_pos), src, st_);
+void Forward::import_kv(const uint8_t* src, int64_t n_pos, bool mapped) {
+    kv_planes_write(kv_planes(), static_cast<size_t>(n_pos), src, st_, mapped);
 }
 
 void Forward::export_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* dst) const {

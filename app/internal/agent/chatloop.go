@@ -103,6 +103,7 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 		appendStepText(&text, msg.Content)
 		reasoning.WriteString(msg.Reasoning)
 		answer.Stopped = msg.Stopped
+		answer.Ended = msg.Ended
 		if err != nil && !errors.Is(err, context.Canceled) {
 			log.Printf("engine stopped: %v", err)
 			emit("error", map[string]string{"error": "engine_error", "message": "The engine stopped."})

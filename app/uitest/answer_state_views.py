@@ -9,6 +9,7 @@ import base64
 import os
 from pathlib import Path
 
+from ended_views import ENDED
 from harness import expect, wait_until
 
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
@@ -182,4 +183,5 @@ ANSWER_STATE = [
     test_answer_cut_by_engine_stop_has_one_plain_line,
     test_stopped_after_a_start_shows_start_within_seconds,
     test_busy_engine_is_not_offered_a_start,
+    *ENDED,
 ]

@@ -9,6 +9,7 @@
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/kv_env.h"
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_prefill.h"
@@ -57,7 +58,7 @@ OffloadLimits q4_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
 class Q4CudaBackend final : public backend::Backend {
 public:
     Q4CudaBackend(const Qwen4ExpModel& m, const backend::CreateOptions& o)
-        : dev_(init_device()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
+        : dev_(init_device_for_kv()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
         if (o.drafter || !o.feat_layers.empty()) q4_unsupported("the DFlash drafter");
         const int seqs = q4_seqs_from_env();
         const KvPlanOptions kv_opt =

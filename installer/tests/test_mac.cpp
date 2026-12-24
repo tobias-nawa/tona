@@ -19,6 +19,7 @@
 #include "core/model_fetch.h"
 #include "core/module.h"
 #include "core/release_steps.h"
+#include "core/report.h"
 #include "core/setup/kv_plan.h"
 #include "testing/test_support.h"
 #include "update/tests/update_testkit.h"
@@ -44,6 +45,14 @@ bool has_error(const in::Module& m, const in::Hardware& h) {
     for (const in::Note& n : m.check(h, m.recommend(h)))
         if (n.warn) return true;
     return false;
+}
+
+// The hardware line says when the working set is the setup's estimate, not the device's number
+void test_estimated_working_set() {
+    in::Hardware h = mac(32);
+    EXPECT(!in::hardware_text(h, in::find_module(h)).contains("estimated"));
+    h.gpus[0].vram_estimated = true;
+    EXPECT(in::hardware_text(h, in::find_module(h)).contains("GPU working set 26.8 GB (estimated: 78% of the RAM)"));
 }
 
 void test_module() {
@@ -355,6 +364,7 @@ int main(int argc, char** argv) {
         return run("mac", [&] {
             TempDir dir("mac");
             test_module();
+            test_estimated_working_set();
             test_estimates();
             test_ornith_bolt_estimates();
             test_limits();

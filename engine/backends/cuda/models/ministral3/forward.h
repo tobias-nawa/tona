@@ -61,7 +61,7 @@ public:
     // The cache as planes of the saved conversation (kv_pieces.h): K then V of every layer, or one int8 row per layer
     std::vector<KvPlane> kv_planes() const;
     void export_kv(uint8_t* dst, int64_t n_pos) const;
-    void import_kv(const uint8_t* src, int64_t n_pos);
+    void import_kv(const uint8_t* src, int64_t n_pos, bool mapped = false);
     void export_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* dst) const;
 
 private:

@@ -23,6 +23,7 @@
 #include "core/model_memory.h"
 #include "core/pcie_rate.h"
 #include "core/setup/inkling_geometry.h"
+#include "core/setup/kv_head.h"
 #include "core/setup/ministral_geometry.h"
 #include "models/context_floors.h"
 #include "models/inkling/host_read_price.h"
@@ -221,8 +222,7 @@ static int64_t cuda_engine_ctx(const Settings& s, int64_t card, int64_t reserve,
 
 namespace {
 
-// Ministral on the Mac: the largest context whose start, counted as the backend's check counts it
-// (models/ministral3/vram_geometry.h), holds the pool less the engine's reserve
+// Ministral on the Mac: the largest context whose start (models/ministral3/vram_geometry.h) holds the room
 int64_t ministral_metal_ctx(const Settings& s, int64_t pool, int64_t wanted) {
     const int chunk = tona::metal::metal_prefill_chunk(static_cast<uint64_t>(s.vram_gb * GB));
     const auto row = static_cast<int64_t>(kv_bytes_per_pos("metal", s.model, s.drafter));
@@ -308,12 +308,13 @@ int kv_max_agents(const std::string& backend, const std::string& model) {
     return std::clamp(row_of(backend, model).max_agents, 1, kMaxAgents);
 }
 
-// Context per agent for a cache in RAM: the largest context that fits above the pinned experts (plan_context). Where
-// not even the first step fits, the RAM limit is below the experts' and the cache is not what limits the context: the
-// floor is then the positions the setup hands out in total (kContextFloor per wanted agent), shared by the agents.
+// Context per agent for a cache in RAM: the largest context that fits above the pinned experts (plan_context), with
+// the first positions in graphics memory (kv_hot_cells, the engine's head) off the RAM. Where not even the first step
+// fits, the RAM limit is below the experts' and the floor is kContextFloor per wanted agent, shared by the agents.
 static int ram_only_ctx(const std::string& backend, const Settings& s, int agents) {
+    const int hot = static_cast<int>(std::min<int64_t>(kv_hot_cells(backend, s, agents), kTopContext));
     const int stepped = plan_context(
-        {s.ram_gb, model_memory_of(s).pin_all_gb(), kv_bytes_per_pos(backend, s.model, s.drafter), agents});
+        {s.ram_gb, model_memory_of(s).pin_all_gb(), kv_bytes_per_pos(backend, s.model, s.drafter), agents, false, hot});
     if (stepped > kContextFloor) return stepped;
     return std::max(kContextFloor, kContextFloor * (s.ram_gb >= kTwoAgentRamGb ? 2 : 1) / agents);
 }
