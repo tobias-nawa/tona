@@ -14,11 +14,10 @@
 #include "backends/cuda/device.h"
 #include "backends/cuda/kernels/dequant_q8.h"
 #include "backends/cuda/kv_plane_widths.h"
+#include "backends/cuda/models/ministral3/work_shapes.h"
 #include "models/ministral3/ministral3.h"
 
 namespace tona::cuda::ministral3 {
-
-constexpr int kM3PrefillChunk = 1024;
 
 struct WeightView {
     const uint8_t* ptr = nullptr;

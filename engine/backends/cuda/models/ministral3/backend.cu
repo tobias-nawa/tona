@@ -51,8 +51,7 @@ size_t m3_usable_vram(const DeviceInfo& dev) { return m3_vram(dev).usable(); }
 int choose_m3_chunk(size_t usable_vram, bool has_watchdog) {
     const int64_t ov = env::integer("TONA_CUDA_PREFILL_CHUNK", 0);
     if (ov >= 64) return static_cast<int>(std::min<int64_t>(ov, 4096));
-    if (has_watchdog) return usable_vram < (9ULL << 30) ? 512 : ministral3::kM3PrefillChunk;
-    return usable_vram >= (15ULL << 30) ? 2048 : ministral3::kM3PrefillChunk;
+    return ministral3::m3_default_chunk(usable_vram, has_watchdog);
 }
 
 int choose_m3_splits(const DeviceInfo& dev, const Mistral3Hparams& h) {

@@ -17,6 +17,14 @@
 
 namespace tona::cuda::ministral3 {
 
+// Prefill positions per pass when nothing sets it: a card with a display watchdog (a pass must end within the driver's
+// timeout) takes 512 below 9 GiB of usable memory, a headless card with 15 GiB and more takes 2,048
+constexpr int kM3PrefillChunk = 1024;
+inline int m3_default_chunk(size_t usable_vram, bool has_watchdog) {
+    if (has_watchdog) return usable_vram < (9ULL << 30) ? 512 : kM3PrefillChunk;
+    return usable_vram >= (15ULL << 30) ? 2048 : kM3PrefillChunk;
+}
+
 struct M3Pass {
     int chunk = 1024;  // prefill positions per pass
     bool fp8 = false;  // fp8 prefill weights requested; applied only where every width is valid (m3_fp8_active)
