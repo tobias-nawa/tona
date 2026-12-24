@@ -274,15 +274,160 @@ static __global__ void __launch_bounds__(128, 2) k_gqa_prefill_tc_256(AttnPrefil
     tc_store_out(a, q_base, qh, warp * 16 + gid, tid, l_sum, o);
 }
 
+// int8 KV path. Raw int8 rows and their scales go global -> shared by cp.async (sizes 4, 8 or 16 B; only 16 B
+// bypasses L1), one tile ahead of the products, so the load latency hides behind the other tile's math. Dequantization
+// runs on the shared copy with the arithmetic of KvRef::load8, so results match the synchronous kernel bit for bit.
+// Q lives in registers (64 x 256 half is 32 KiB per block that the staging buffers take over). Shared memory per
+// block: K raw 8 KiB + K scales 1 KiB, V raw 8 KiB + V scales 1 KiB, and the 16 KiB half tile that also holds Q at
+// the start: 34 KiB.
+__device__ __forceinline__ void cp16(void* dst, const void* src, bool pred) {
+    const uint32_t d = tc_smem_u32(dst);
+    const int sz = pred ? 16 : 0;
+    asm volatile("cp.async.cg.shared.global [%0], [%1], 16, %2;\n" ::"r"(d), "l"(src), "r"(sz));
+}
+__device__ __forceinline__ void cp_commit() { asm volatile("cp.async.commit_group;\n" ::); }
+template <int N>
+__device__ __forceinline__ void cp_wait() {
+    asm volatile("cp.async.wait_group %0;\n" ::"n"(N));
+}
+
+struct TcRawTile {
+    uint8_t* raw;  // 32 rows of 256 int8
+    uint8_t* scl;  // 32 rows of 8 f32 scales
+};
+
+// One tile of raw int8 K or V of one head (32 rows of 256 B) and its scales (32 rows of 32 B)
+__device__ __forceinline__ void as_issue(const KvRef& kv, bool is_v, int kv_base, int cnt, int kvh,
+                                         const TcRawTile& dst) {
+    const int64_t voff = tona::kv8::vec_offset(256, kvh, is_v);
+    const int64_t soff = tona::kv8::scale_offset(kv.n_kv, 256, kvh, is_v);
+#pragma unroll
+    for (int i = 0; i < 4; ++i) {
+        const int idx = threadIdx.x + i * 128;
+        const int r = idx >> 4;
+        const int ch = idx & 15;
+        const bool ok = r < cnt;
+        cp16(dst.raw + r * 256 + ch * 16, kv.row(kv_base + (ok ? r : 0)) + voff + ch * 16, ok);
+    }
+    if (threadIdx.x < 64) {
+        const int r = threadIdx.x >> 1;
+        const int ch = threadIdx.x & 1;
+        const bool ok = r < cnt;
+        cp16(dst.scl + r * 32 + ch * 16, kv.row(kv_base + (ok ? r : 0)) + soff + ch * 16, ok);
+    }
+}
+
+// Raw smem tile to half in the swizzled tile; the arithmetic of KvRef::load8
+__device__ __forceinline__ void as_dequant(const TcRawTile& t, __half* s_kv) {
+    for (int idx = threadIdx.x; idx < 32 * 32; idx += 128) {
+        const int r = idx >> 5;
+        const int c8 = (idx & 31) << 3;
+        const uint2 w = *reinterpret_cast<const uint2*>(t.raw + r * 256 + c8);
+        const float scale = reinterpret_cast<const float*>(t.scl)[r * 8 + (c8 >> 5)];
+        uint4 out;
+        auto* o = reinterpret_cast<__half2*>(&out);
+        const auto* q = reinterpret_cast<const int8_t*>(&w);
+#pragma unroll
+        for (int j = 0; j < 4; ++j)
+            o[j] =
+                __floats2half2_rn(tona::kv8::dequantize(q[2 * j], scale), tona::kv8::dequantize(q[2 * j + 1], scale));
+        *reinterpret_cast<uint4*>(&s_kv[tc_swz(r, c8)]) = out;
+    }
+}
+
+static __global__ void __launch_bounds__(128, 2) k_gqa_prefill_tc_256_i8(AttnPrefillArgs a) {
+    const int qh = blockIdx.x;
+    const int q_base = blockIdx.y * 64;
+    if (qh >= a.n_head || q_base >= a.n_tok) return;
+    const int kvh = qh / (a.n_head / a.n_kv);
+    const int warp = threadIdx.x >> 5;
+    const int lane = threadIdx.x & 31;
+    const int gid = lane >> 2;
+    const int tid = lane & 3;
+
+    __shared__ __align__(16) uint8_t sm[34816];
+    __half* s_q = reinterpret_cast<__half*>(sm);  // only until the fragments are in registers
+    __half* s_kv = reinterpret_cast<__half*>(sm);
+    const TcRawTile k_tile{sm + 16384, sm + 24576};
+    const TcRawTile v_tile{sm + 25600, sm + 33792};
+    tc_load_q_tile(a, q_base, qh, s_q);
+    __syncthreads();
+    uint32_t qf[16][4];
+    {
+        const int ar = warp * 16 + (lane & 15);
+        const int ac_off = (lane >> 4) << 3;
+#pragma unroll
+        for (int k = 0; k < 16; ++k) tc_ldm_x4(qf[k], tc_smem_u32(&s_q[tc_swz(ar, k * 16 + ac_off)]));
+    }
+    __syncthreads();
+
+    float o[32][4];
+#pragma unroll
+    for (int d = 0; d < 32; ++d) o[d][0] = o[d][1] = o[d][2] = o[d][3] = 0.0f;
+    float m_max[2] = {-INFINITY, -INFINITY};
+    float l_sum[2] = {0.0f, 0.0f};
+    const int q_end = min(a.n_tok, q_base + 64);
+    const int kv_end = a.pos0 + q_end;
+    const int full_end = a.pos0 + q_base;
+    const int qpos0 = a.pos0 + q_base + warp * 16 + gid;
+    const KvRef kvr = kv_ref_of(a, a.n_kv, 256);
+
+    as_issue(kvr, false, 0, min(32, kv_end), kvh, k_tile);
+    cp_commit();
+    as_issue(kvr, true, 0, min(32, kv_end), kvh, v_tile);
+    cp_commit();
+    const int br_off = lane & 7;
+    const int bc_off = ((lane >> 3) & 1) << 3;
+    for (int kv_base = 0; kv_base < kv_end; kv_base += 32) {
+        const int cnt = min(32, kv_end - kv_base);
+        const int nxt = kv_base + 32;
+        const int ncnt = min(32, kv_end - nxt);
+        cp_wait<1>();  // K of this tile (V may still be in flight)
+        __syncthreads();
+        as_dequant(k_tile, s_kv);
+        __syncthreads();
+        if (nxt < kv_end) as_issue(kvr, false, nxt, ncnt, kvh, k_tile);
+        cp_commit();
+        float s[4][4];
+#pragma unroll
+        for (int nt = 0; nt < 4; ++nt) s[nt][0] = s[nt][1] = s[nt][2] = s[nt][3] = 0.0f;
+#pragma unroll
+        for (int k = 0; k < 16; ++k) {
+#pragma unroll
+            for (int nt = 0; nt < 4; ++nt) {
+                uint32_t bf[2];
+                tc_ldm_x2(bf, tc_smem_u32(&s_kv[tc_swz(nt * 8 + br_off, k * 16 + bc_off)]));
+                tc_mma_m16n8k16(s[nt], qf[k], bf);
+            }
+        }
+        cp_wait<1>();  // V of this tile (the K of the next may still be in flight)
+        __syncthreads();
+        as_dequant(v_tile, s_kv);
+        if (kv_base + 31 > full_end) tc_apply_causal(s, qpos0, kv_base, tid);
+        uint32_t p_frag[2][4];
+        tc_softmax_pack(s, m_max, l_sum, o, p_frag);
+        __syncthreads();
+        if (nxt < kv_end) as_issue(kvr, true, nxt, ncnt, kvh, v_tile);
+        cp_commit();
+        tc_pv_gemm(p_frag, s_kv, lane, o);
+    }
+    tc_store_out(a, q_base, qh, warp * 16 + gid, tid, l_sum, o);
+}
+
 #else
 
 static __global__ void k_gqa_prefill_tc_256(AttnPrefillArgs) {}
+
+static __global__ void k_gqa_prefill_tc_256_i8(AttnPrefillArgs) {}
 
 #endif
 
 inline void launch_gqa_prefill_tc_256(const AttnPrefillArgs& a, cudaStream_t st) {
     dim3 grid(a.n_head, (a.n_tok + 63) / 64);
-    k_gqa_prefill_tc_256<<<grid, 128, 0, st>>>(a);
+    if (a.kv_row8 != 0)
+        k_gqa_prefill_tc_256_i8<<<grid, 128, 0, st>>>(a);
+    else
+        k_gqa_prefill_tc_256<<<grid, 128, 0, st>>>(a);
 }
 
 }  // namespace tona::cuda::kern
