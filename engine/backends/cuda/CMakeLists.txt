@@ -208,6 +208,10 @@ target_link_libraries(test_cuda_ministral3_kv8 PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ministral3_kv8 PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_ministral3_kv8 COMMAND test_cuda_ministral3_kv8)
 set_tests_properties(cuda_ministral3_kv8 PROPERTIES LABELS gpu)
+add_executable(test_cuda_ministral3_slots tests/test_cuda_ministral3_slots.cpp)
+target_link_libraries(test_cuda_ministral3_slots PRIVATE tona_backend_cuda)
+add_test(NAME cuda_ministral3_slots COMMAND test_cuda_ministral3_slots)
+set_tests_properties(cuda_ministral3_slots PROPERTIES LABELS gpu)
 
 # Inkling depth attention and loop controller against the CPU reference; needs the GPU, no model file
 add_executable(test_cuda_ik_mix tests/test_cuda_ik_mix.cu)
