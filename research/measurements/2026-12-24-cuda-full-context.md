@@ -21,6 +21,7 @@ the context the setup shows and the context the engine gives? The HIP counterpar
 |---|---:|---:|---:|---:|---|---:|---:|---:|---|
 | Ornith 1.5 35B A3B Q4_K_M, KV int8 (VRAM and RAM) | 262,144 | 262,144 | 1.000 | 255,513 | 40 of 40 | 398 | 537 | 33.7 | `1dd5fa9c` |
 | Inkling 2 Mini IQ3_S, DSpark Q8_0, KV int8 | 139,264 | 145,793 | 0.955 | 141,987 | see below | 770 | 1,199 | 20.0 (18.0 to 25.2, 17 answers) | `61eb5e2b` |
+| Inkling 2 Mini IQ3_S, DSpark Q8_0, KV int8, new needle wording, build `c94b4be1` | 139,264 | 145,793 | 0.955 | 137,417 (fill) | 40 of 40 | 770 | 1,183 | 24.3 (3 answers) | - |
 | Ministral 3 14B Instruct Q4_K_M, KV k8v4 | 98,304 | 93,955 | 1.046 | 91,426 | 40 of 40 | 1,016 | 691 | 13.7 | `cb075c0c` |
 | Qwen4 35B A3B Q4_K_M, MTP Q8_0, KV int8 | 262,144 | 262,144 | 1.000 | 255,479 | 40 of 40 | 740 | 750 | 59.5 | `d2e78748` |
 | Coder IQ1_M, MTP Q8_0, KV int8 | 262,144 | 262,144 | 1.000 | 255,513 | 40 of 40 | 690 | 302 | 28.6 | `8629da89` |
@@ -56,6 +57,14 @@ the context the setup shows and the context the engine gives? The HIP counterpar
   not wrong codes; the wording of the needle test is changed in the tree. The refusals of the first run were not read
   one by one. The Inkling needle count is therefore not a full-context result and is not compared with the 40 of 40 of
   the HIP run.
+- Inkling with the new wording (part numbers instead of "access code"), one text, one start, Lookback off, build `c94b4be1`,
+  idle card: 40 of 40 (20 of 20 single, 20 of 20 multi; no wrong, refused, cut or empty answer), 95% interval 91.2 to
+  100.0%, 8 of 8 at every depth. The text was built for 137,427 tokens (the setup's 139,264 less the single answer
+  limit and the question, over the share the text builder overshoots); the fill was 137,417 tokens on a cold cache in
+  116.2 s, every later request read 137,398 tokens from the cache. The lowest free memory over the start was 770 MiB.
+  The two earlier runs stay in the table with their numbers. They differ from this run in the wording of the question,
+  which was changed on purpose, and also in the program version (`a2a6362b` against `c94b4be1`), so the run shows that
+  the context holds with the new wording, not which of the two causes moved the count.
 
 ### Determinism
 
