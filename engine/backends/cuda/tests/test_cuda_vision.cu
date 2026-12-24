@@ -79,10 +79,8 @@ int main() {
         two.n_layer = 2;  // streamed placement holds one layer, resident both
         tona::test::write_tiny_mmproj(tmp.path() / "t.gguf", two);
         const Mmproj m((tmp.path() / "t.gguf").string());
-        size_t resident = 0;
         for (const TowerPlacement where : {TowerPlacement::Resident, TowerPlacement::Streamed}) {
             CudaEncoder enc(m, where);
-            if (where == TowerPlacement::Resident) resident = enc.resident_bytes();
             // Streamed: the matrices and the buffers of an image exist only while it is encoded
             const int64_t planned = tower_vram(m, 1, where == TowerPlacement::Resident).weights;
             if (where == TowerPlacement::Resident)

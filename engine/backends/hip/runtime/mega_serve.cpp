@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Running passes: forward and forward_multi, serving the mailbox while the kernel waits at the routers, yields, aborts
-// and their diagnostics.
+// Running passes: forward and forward_multi, serving the mailbox while the kernel waits at the routers, yields, aborts,
+// diagnostics.
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -171,6 +171,7 @@ void Mega::begin_pass(const int32_t* tokens, int nb) {
 }
 
 const float* Mega::forward(const int32_t* tokens, int nb) {
+    loan_.check_pass();  // before ensure_kv_capacity moves memory
     if (nb < 1 || nb > MEGA_BMAX) throw std::runtime_error(std::format("gpu::Mega: {} tokens per pass", nb));
     if (awaiting_commit_) throw std::runtime_error("gpu::Mega: forward without commit of the previous pass");
     if (pos_ + nb > max_ctx_) throw std::runtime_error("gpu::Mega: context full");

@@ -61,6 +61,7 @@ struct MegaOptions {
     bool release_maps = false;         // after the upload remove the model file mappings nobody reads again
     std::string profile_path;          // optional expert profile path (falls back to TONA_EXPERT_PROFILE)
     int64_t vision_vram_bytes = 0;     // VRAM of the image encoder, kept out of the expert slots
+    int64_t vision_lend_bytes = 0;     // of it, the part the borrowed slots of the last layers hold per image
 };
 
 class Mega final : public backend::Backend,
@@ -79,21 +80,20 @@ public:
     // commit(m), 1 <= m <= nb: the first m tokens count, pos() advances by m.
     const float* forward(const int32_t* tokens, int nb) override;
     void commit(int m) override;
-    // one token: forward + commit(1)
-    const std::vector<float>& step(int32_t token);
+    const std::vector<float>& step(int32_t token);  // one token: forward + commit(1)
     // Prefill: n tokens from pos() in chunks of prefill_chunk() tokens with kernels of their own (GEMM on WMMA instead
     // of matvecs, experts from VRAM or pinned RAM); nll (optional): -log p(tokens[i + 1]) per token i < n - 1.
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll = nullptr) override;
+    void* lend_scratch(size_t bytes) override;  // prefill/lend.cpp
+    void return_scratch() override;
     int prefill_chunk() const override { return pf_chunk_; }
     bool supports_prefill_layer_yield() const override;
     void set_prefill_yield(const backend::PrefillYield& y) override { pf_yield_ = y; }
     // last prefill: chunk size and group (tokens per layer-major sweep, 0: chunk by chunk)
     int prefill_last_chunk() const { return pf_last_chunk_; }
     int prefill_last_group() const { return pf_last_group_; }
-    // back to position 0 (clear the states; the expert cache stays)
-    void reset() override;
-    // After an abort (exception from forward/draft): wait for the kernel, clear the states, clean up the cache
-    void recover() override;
+    void reset() override;    // to position 0, states cleared, the expert cache stays
+    void recover() override;  // after an abort: wait for the kernel, clear the states, clean up the cache
     // A restore point in VRAM: states (DeltaNet, convolutions, open commits) and position. KV cache and drafter need no
     // copy, they are written per position. Only between passes (after commit).
     void save_state() override;

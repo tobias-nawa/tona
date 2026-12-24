@@ -22,6 +22,7 @@
 #include "backends/hip/runtime/mega_types.h"
 #include "core/backend_types.h"
 #include "core/experts/expert_layout.h"
+#include "core/scratch_loan.h"
 #include "core/spec/mtp_track.h"
 #include "gguf/gguf.h"
 #include "models/nemotron_h/ref/lilicorr.h"
@@ -42,6 +43,8 @@ struct MegaExpertData {
     std::vector<uint32_t> profile_;
     std::string profile_path_;
     int64_t vision_vram_bytes_ = 0;  // image encoder of the server (core/options.h): spoken for before the slots
+    int64_t vision_lend_bytes_ = 0;  // of it, lent by the last layers per image
+    backend::ScratchLoan loan_;
     // TONA_VRAM_GOVERNOR=1: slots in blocks of virtual memory that go back to the driver under pressure
     // (mega_elastic.h)
     ElasticPool elastic_;
