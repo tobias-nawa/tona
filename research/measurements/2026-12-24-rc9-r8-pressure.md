@@ -24,7 +24,7 @@ Expected: pass, with the numbers of `2026-11-15-pc-146-r7-r8.md` as the band. To
 - Card and machine: AMD Radeon RX 9060 XT (gfx1200, 15.9 GiB VRAM), Ryzen 9 9950X, 60.5 GiB RAM (hardware as
   `tools/hw_report.py` lists it after the run).
 - Machine state during the run: not quiet. A build (CPU only, nice 15) ran beside the series for part of it; the
-  quiet check was not taken before or after the run. This is why the slow-decode count sits at its limit.
+  quiet check was not taken before or after the run. This may have slowed the requests; it was not measured separately.
 - Wall time of the 20 requests: 13.7 min. One run, 10 pairs, no repetition.
 
 ## Results
@@ -43,8 +43,14 @@ Checks against the limits (10 pressured requests):
   limit. The unpressured 130K requests ran at 61.3 to 63.9 tok/s.
 - Evicted time per pressured request: mean 0.69 s (limit 2.5 s), maximum 1.96 s (limit 5 s).
 - Longest eviction episode: 0.6 s (limit 3 s).
-- Expert cache in the pressured requests: 76,045 misses and 688,735 hits (9.9 % misses).
+- Expert cache in the pressured requests: 76,045 misses and 688,735 hits (9.9% misses).
 - Evicted time of the server itself 3.6 s in total, of the other GPU processes 3.3 s.
+
+Against the series of 2026-11-15 (`2026-11-15-pc-146-r7-r8.md`, base arm), **decode** at 130K without and with pressure:
+65.7 and 60.6 tok/s then, 62.8 and 53.3 tok/s now (-4.4% and -12.0%); at 30K 66.8 and 59.3 then, 68.9 and 59.7 now. Then
+no request was below 55 tok/s (lowest 56.0), now 3 of 10 pressured requests were. The two series differ in more than the
+batch: context 262,144 with 77 expert slots then, 140,000 with 81 slots now, another processor, and a build beside the
+series now, so the table shows a slower pressured 130K decode but not its cause (not measured).
 
 Decision: pass by the rule. The slow-request count is at its limit and a build ran beside the series; a repetition on a
 quiet machine would show whether the count falls.
