@@ -36,6 +36,9 @@ struct Args {
     int64_t ce;
     int tail_sub[16];  // per wave: cells at the end of the range the rows of this wave must not see
     float* tap;
+    int fix = 0, g_sh = 0,
+        nt = 0;          // fix: P times V once per token in a step where a token's cells end (the width-1 operand)
+    int64_t cells0 = 0;  // cells the first packed token sees; token t sees one more per token
 };
 
 // Floats of one step in the tap buffer: partial scores, probabilities, m / l / arow, the accumulator after the rescale
@@ -56,6 +59,7 @@ __global__ void __launch_bounds__(fa::THREADS) k_stages(Args a) {
     fa::reset_rows(l.mrow, l.lrow);
     fa::float8 acc = {};
     const fa::KvHead kvh{a.kv, a.row, NKV, KVH};
+    const fa::TokenSpan span = a.fix ? fa::TokenSpan{a.cells0, a.nt, a.g_sh} : fa::TokenSpan{};
     int step = 0;
     for (int64_t c0 = 0; c0 < a.ce; c0 += fa::CC, step++) {
         float* tap = a.tap + (int64_t)step * tap_floats<HD>();
@@ -78,12 +82,9 @@ __global__ void __launch_bounds__(fa::THREADS) k_stages(Args a) {
             float* t2 = t1 + 304;
             const size_t plane = (size_t)(HD / 16) * 256;
 #pragma unroll
-            for (int e = 0; e < 8; e++) acc[e] *= l.arow[kh + e];
-#pragma unroll
-            for (int e = 0; e < 8; e++) t2[(w * 16 + kh + e) * 16 + r16] = acc[e];
-            const fa::half8 pa = *reinterpret_cast<const fa::half8*>(&l.Ps[r16 * fa::CC + kh]);
-            const fa::half8 vb = *reinterpret_cast<const fa::half8*>(&l.Vt[(w * 16 + r16) * fa::CC + kh]);
-            acc = tona::gpu::wmma_f16_w32(pa, vb, acc);
+            for (int e = 0; e < 8; e++)
+                t2[(w * 16 + kh + e) * 16 + r16] = acc[e] * l.arow[kh + e];  // after the rescale
+            fa::accumulate<HD>(acc, l, lane, span, c0, cn);
 #pragma unroll
             for (int e = 0; e < 8; e++) t2[plane + (w * 16 + kh + e) * 16 + r16] = acc[e];
         }
@@ -112,6 +113,11 @@ Cache make_cache(std::mt19937& rng) {
     return c;
 }
 
+struct Fix {
+    int on = 0, g_sh = 0, nt = 0;
+    int64_t cells0 = 0;
+};
+
 struct Run {
     std::vector<float> tap;
     int steps;
@@ -119,7 +125,7 @@ struct Run {
 
 // One launch: the 16 query rows `q`, the cells [0, ce), the tail the rows of each wave must not see
 template <int HD>
-Run run_tile(const Cache& c, const std::vector<float>& q, const int* tail_sub, int64_t ce) {
+Run run_tile(const Cache& c, const std::vector<float>& q, const int* tail_sub, int64_t ce, const Fix& fix = {}) {
     DeviceBuffer dkv(c.bytes.size()), dq(q.size() * 4);
     const int steps = (int)((ce + fa::CC - 1) / fa::CC);
     std::vector<float> tap((size_t)steps * tap_floats<HD>(), 0.0f);
@@ -129,6 +135,8 @@ Run run_tile(const Cache& c, const std::vector<float>& q, const int* tail_sub, i
     CHECK(hipMemset(dtap.get(), 0, tap.size() * 4));
     Args a{dkv.get<uint8_t>(), c.row, dq.get<float>(), 1.0f / std::sqrt((float)HD), ce, {}, dtap.get<float>()};
     std::memcpy(a.tail_sub, tail_sub, sizeof(a.tail_sub));
+    a.fix = fix.on, a.g_sh = fix.g_sh, a.nt = fix.nt;
+    a.cells0 = fix.cells0;
     k_stages<HD><<<1, fa::THREADS>>>(a);
     CHECK(hipDeviceSynchronize());
     CHECK(hipMemcpy(tap.data(), dtap.get(), tap.size() * 4, hipMemcpyDeviceToHost));
@@ -152,11 +160,12 @@ constexpr Stage kStages[] = {{"partial scores", PT, 0},
 
 // The values of row `row` of one stage in one step (the accumulators: the second plane follows the first)
 template <int HD>
-std::vector<float> row_values(const float* step, const Stage& s, int row, bool second) {
+std::vector<float> row_values(const float* step, const Stage& s, int row, bool second, int valid) {
     std::vector<float> v;
     if (s.kind == PT)
         for (int p = 0; p < 8; p++)
-            for (int c = 0; c < fa::CC; c++) v.push_back(step[(p * 16 + row) * fa::CC + c]);
+            for (int c = 0; c < valid; c++)
+                v.push_back(step[(p * 16 + row) * fa::CC + c]);  // masked cells hold other K
     if (s.kind == PS)
         for (int c = 0; c < fa::CC; c++) v.push_back(step[s.off + row * fa::CC + c]);
     if (s.kind == VEC) v.push_back(step[s.off + row]);
@@ -180,18 +189,19 @@ struct Finding {
 };
 
 template <int HD>
-Finding first_difference(const Run& packed, const Run& single, int token, int row_p, int row_s) {
+Finding first_difference(const Run& packed, const Run& single, int token, int row_p, int row_s, int64_t n_cells) {
     const int steps_w1 = single.steps;
     Finding f;
     for (int st = 0; st < packed.steps && !f.found; st++) {
         const int sw = std::min(st, steps_w1 - 1);  // after its last cell a token's accumulator must stay as it was
         const float* ps = &packed.tap[(size_t)st * tap_floats<HD>()];
         const float* ss = &single.tap[(size_t)sw * tap_floats<HD>()];
+        const int valid = (int)std::clamp<int64_t>(n_cells - (int64_t)sw * fa::CC, 0, fa::CC);
         for (size_t k = 0; k < 7 && !f.found; k++) {
             if (st >= steps_w1 && k < 6) continue;  // past its cells only the accumulator is compared
             const bool second = k == 6;
-            const std::vector<float> a = row_values<HD>(ps, kStages[k], row_p, second);
-            const std::vector<float> b = row_values<HD>(ss, kStages[k], row_s, second);
+            const std::vector<float> a = row_values<HD>(ps, kStages[k], row_p, second, valid);
+            const std::vector<float> b = row_values<HD>(ss, kStages[k], row_s, second, valid);
             for (size_t i = 0; i < a.size() && !f.found; i++)
                 if (bits(a[i]) != bits(b[i])) {
                     f.found = true;
@@ -213,7 +223,7 @@ Finding first_difference(const Run& packed, const Run& single, int token, int ro
 struct Case {
     int g, nt;
     int64_t pos0;
-    bool fill_pad;
+    bool fill_pad, fix;  // fix: the packed run applies the P times V repair
 };
 
 // The queries of the packed tile (row r: token r >> g_sh, head r & (g - 1)) and the tail each wave must not see
@@ -249,15 +259,18 @@ int run_case(const Cache& cache, std::mt19937& rng, const Case& cs) {
     for (auto& v : qs) v = nd(rng);
     int tail[16];
     packed_inputs<HD>(cs, qs, q, tail);
-    const Run packed = run_tile<HD>(cache, q, tail, cs.pos0 + cs.nt);
+    Fix fix;
+    fix.on = cs.fix, fix.g_sh = __builtin_ctz(cs.g), fix.nt = cs.nt;
+    fix.cells0 = cs.pos0 + 1;
+    const Run packed = run_tile<HD>(cache, q, tail, cs.pos0 + cs.nt, fix);
     for (int t = 0; t < cs.nt; t++) {
         const int tail1[16] = {};
         const Run single = run_tile<HD>(cache, single_inputs<HD>(cs, qs, t), tail1, cs.pos0 + t + 1);
         for (int h = 0; h < cs.g; h++) {
-            const Finding f = first_difference<HD>(packed, single, t, t * cs.g + h, h);
+            const Finding f = first_difference<HD>(packed, single, t, t * cs.g + h, h, cs.pos0 + t + 1);
             if (!f.found) continue;
-            std::printf("  HD %d, g %d, nt %d, pos0 %lld, %s pad rows: %s\n", HD, cs.g, cs.nt, (long long)cs.pos0,
-                        cs.fill_pad ? "filled" : "zero", f.text.c_str());
+            std::printf("  HD %d, g %d, nt %d, pos0 %lld, %s pad rows%s: %s\n", HD, cs.g, cs.nt, (long long)cs.pos0,
+                        cs.fill_pad ? "filled" : "zero", cs.fix ? ", WITH the P x V repair" : "", f.text.c_str());
             return 1;
         }
     }
@@ -265,17 +278,20 @@ int run_case(const Cache& cache, std::mt19937& rng, const Case& cs) {
 }
 
 template <int HD>
-int run_all_cases(std::mt19937& rng) {
+int run_all_cases(std::mt19937& rng, int* diffs_fix) {
     const Cache cache = make_cache<HD>(rng);
-    int diffs = 0, cases = 0;
+    int diffs = 0, cases = 0, fixed = 0;
     for (const int g : {1, 2, 4, 8})
         for (const int nt : {2, 16 / g})
             for (const int64_t pos0 : {19, 31, 32, 100})
                 for (const bool fill : {false, true}) {
-                    diffs += run_case<HD>(cache, rng, {g, nt, pos0, fill});
+                    diffs += run_case<HD>(cache, rng, {g, nt, pos0, fill, false});
+                    fixed += run_case<HD>(cache, rng, {g, nt, pos0, fill, true});
                     cases++;
                 }
-    std::printf("HD %d: %d of %d cases differ (packed against width 1)\n", HD, diffs, cases);
+    std::printf("HD %d: %d of %d cases differ (packed against width 1), %d with the P x V repair\n", HD, diffs, cases,
+                fixed);
+    *diffs_fix += fixed;
     return diffs;
 }
 
@@ -283,8 +299,8 @@ int run_all_cases(std::mt19937& rng) {
 
 int main() {
     std::mt19937 rng(11);
-    const int d = run_all_cases<128>(rng) + run_all_cases<256>(rng);
-    std::printf(d ? "fattn_stages: packed differs from width 1 (first stage per case above)\n"
-                  : "fattn_stages: packed equals width 1 in every case\n");
-    return d ? 1 : 0;
+    int fixed = 0;
+    const int d = run_all_cases<128>(rng, &fixed) + run_all_cases<256>(rng, &fixed);
+    std::printf("fattn_stages: packed differs from width 1 in %d cases without the repair, %d with it\n", d, fixed);
+    return fixed ? 1 : 0;  // the repair is the proposed behavior; without it the known RDNA 3 difference only prints
 }
