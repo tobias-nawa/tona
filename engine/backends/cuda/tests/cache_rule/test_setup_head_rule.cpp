@@ -52,7 +52,7 @@ int64_t engine_ctx(const Input& at, HasHead has_head, HeadChoice_ head_choice, P
 // point; `make` builds the engine's input at a free memory
 template <class Make>
 void expect_not_above(const in::Settings& s, int64_t shown, double card_gb, Make make) {
-    const auto whole = static_cast<size_t>(card_gb * kGiB) - tona::backend::kCudaContextBytes;
+    const size_t whole = static_cast<size_t>(card_gb * kGiB) - static_cast<size_t>(tona::backend::kCudaContextBytes);
     const auto from = static_cast<size_t>(std::max(0.0, s.vram_gb * 1e9 - tona::backend::kCudaContextBytes));
     // the engine's walk covers every point below its own free memory, so its answer never falls as the memory grows
     // (test_moe_cache_models): the ends of the range and its middle show the setup is never above it

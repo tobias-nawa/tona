@@ -257,6 +257,20 @@ repos:
         files: ^engine/(.*\.(cpp|h|hpp|hip|cu|mm|metal|inc)|layers\.toml)$
         pass_filenames: false
 
+      - id: backend-abilities
+        name: every backend class answers every optional ability (data/contracts/backend_abilities.toml)
+        language: python
+        entry: python tools/gates/backend_abilities.py
+        files: ^(engine/(core/backend|backends/).*|data/contracts/backend_abilities\.toml|docs/backends/abilities\.md)$
+        pass_filenames: false
+
+      - id: backend-features
+        name: every shared rule names its place on each backend (data/contracts/backend_features.toml)
+        language: python
+        entry: python tools/gates/backend_features.py
+        files: ^(engine/(core/(memory|experts)|backends)/.*|data/contracts/backend_features\.toml|docs/backends/features\.md)$
+        pass_filenames: false
+
       - id: dir-size
         name: at most 60 files per source directory
         language: python

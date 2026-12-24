@@ -18,6 +18,9 @@ the steps; this file only points to it.
   `models_chat_register_all.cpp`). Override `MoeModel* as_moe()` on MoE models (dense, vision, and audio models inherit
   `nullptr`), declare drafter support via `ModelBase::drafters()`, register backends through `engine/core/registry.h`
   (Text, Embed, Vision, Audio), and place per-model GPU code under `engine/backends/{hip,cuda,metal}/models/<arch>/`.
+- Answer every row of `data/contracts/backend_abilities.toml` and `data/contracts/backend_features.toml` for the new
+  backend class (`yes`, or `no: <reason or #issue>`), then run `python3 tools/gates/backend_abilities.py --write` and
+  `python3 tools/gates/backend_features.py --write`. A missing ability is work to do, not a default.
 - Never stop at a working first port: quantify the memory-bandwidth ceiling (`active_bytes / mem_bw`) at ~512 and ~4K+
   context, profile per-op latency, and push every backend path to its hardware limit (persistent megakernel or graph
   capture, Split-K / WMMA / simdgroup attention, coalesced pipelined quantized matvecs, F16/BF16 routers/controllers,
