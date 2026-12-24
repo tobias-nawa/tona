@@ -24,6 +24,8 @@ public:
     // Whether the architecture has prompt kernels of its own (the prefill path); without them every prompt runs through
     // the decode kernel in passes of several tokens (backend::Backend::prefill_chunk() == 0)
     virtual bool has_prefill() const { return true; }
+    // Conversations the model runs at once here (core/memory/kv_rows.h engine_slots); TONA_SEQS only lowers it
+    virtual int max_agents() const { return 1; }
     // Embedding, all layers and the head as the program of the target
     virtual void build_target() = 0;
     // Called only when the model has an MTP head; an architecture without one throws.

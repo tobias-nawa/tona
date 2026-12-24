@@ -12,6 +12,7 @@
 #include "backends/hip/models/qwen4exp/prefill.h"
 #include "backends/hip/runtime/arch_program.h"
 #include "backends/hip/runtime/mega_build.h"
+#include "core/memory/kv_rows.h"
 
 namespace tona::gpu {
 
@@ -22,6 +23,8 @@ void qwen4exp_check_shapes(const Qwen4ExpModel& m, const backend::ExpertLayout& 
 
 class Qwen4ExpProgram final : public ArchProgram {
 public:
+    // The row of core/memory/kv_rows.h, so the table and this program name the same number
+    int max_agents() const override { return kvrows::engine_slots("coder-iq1_m", kvrows::Backend::Hip); }
     explicit Qwen4ExpProgram(ProgramBuilder& pb);
     void alloc_buffers() override;
     void build_target() override;

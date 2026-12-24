@@ -14,6 +14,7 @@
 #include "backends/hip/runtime/mega_extra.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
+#include "core/memory/agents_limit.h"
 #include "core/memory/budget.h"
 #include "core/memory/vram_reserve.h"
 #include "core/options.h"
@@ -25,10 +26,10 @@ static inline bool has_sub(std::string_view s, std::string_view sub) {
 
 namespace tona::gpu {
 
-// Buffers per sequence (TONA_SEQS, 1 ... MEGA_SMAX, default 2) go before the expert slots, which get the rest; with
-// the DFlash drafter and in the measuring mode TONA_STATE_HOST there is only one
-void ProgramBuilder::alloc_slots() {
-    g_.n_seqs_ = (int)std::clamp<int64_t>(env::integer("TONA_SEQS", 2), 1, MEGA_SMAX);
+// Buffers per sequence (TONA_SEQS as the upper limit, 1 ... MEGA_SMAX; the model's maximum without it) go before the
+// expert slots, which get the rest; with the DFlash drafter and in the measuring mode TONA_STATE_HOST there is only one
+void ProgramBuilder::alloc_slots(int model_max) {
+    g_.n_seqs_ = backend::agents_from_env(model_max, MEGA_SMAX);
     if (g_.drafter_ || env::flag("TONA_STATE_HOST")) g_.n_seqs_ = 1;
     g_.alloc_seqs();
     alloc_prefill_arena();

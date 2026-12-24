@@ -43,7 +43,7 @@ void ProgramBuilder::run(ArchProgram& arch) {
     if (g_.mtp_on_) arch.build_mtp();
     setup_diagnostics();
     if (g_.drafter_) arch.build_drafter();
-    alloc_slots();
+    alloc_slots(arch.max_agents());
     upload_programs();
 }
 

@@ -97,7 +97,7 @@ private:
     void setup_host_io();
     void setup_prefetch();
     void setup_cpu_mode();
-    void alloc_slots();
+    void alloc_slots(int model_max);
     void alloc_prefill_arena();
     void alloc_restore_point();
     void size_slots();
