@@ -75,8 +75,8 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   The app decodes AAC in the browser when the engine cannot.
 - The model status tells missing, unproven and unknown points apart, per platform.
 - Inkling 2 Mini keeps its cache in 4 bit on AMD cards and on Macs, so the same memory holds a longer chat; the loss
-  stays inside 0.01 of the 8 bit cache. NVIDIA cards keep 8 bit by default, because 4 bit slows a decode step on a long
-  context by 10% there. `TONA_KV_FORMAT=int4` or `int8` changes it; a chat stored in the other format is computed
+  stays inside 0.01 of the 8 bit cache. NVIDIA keeps 8 bit by default: 4 bit costs nothing on a short chat, but slows a
+  decode step by 10% on a chat of 82,400 tokens. `TONA_KV_FORMAT=int4` or `int8` changes it; a chat stored in the other format is computed
   again. DECIDE AT THE FREEZE (repeat with the drafter): on a Mac, decode at 4K and 16K is within 1.4% of 8 bit.
 - Ministral 3 keeps the keys of its cache in 8 bit and the values in 4 bit on AMD and NVIDIA cards, and Inkling 2 Mini
   keeps 8 bit on NVIDIA, so the same card holds a longer context. Ministral 3 on an RX 9060 XT: 83,676 instead of
