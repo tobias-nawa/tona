@@ -14,6 +14,12 @@ from route_trace import load_passes, read_text_trace, set_experts, set_used, tex
 from sim import hit_rate, make_factory
 
 
+def decode_only(passes, max_tokens: int):
+    """The passes that carry at most `max_tokens` tokens in every layer: decode and the verify pass of the MTP head (the
+    engine's narrow pass is 8 tokens wide), not the prefill chunks."""
+    return [ps for ps in passes if all(lp.ntok <= max_tokens for lp in ps)]
+
+
 def curve(passes, slots_list, policy: str = "lru", server_fill: bool = False) -> list[tuple[int, float]]:
     """(slots, miss share) for each slot count."""
     return [(n, 1.0 - hit_rate(passes, make_factory(policy, n), server_fill=server_fill)) for n in slots_list]
@@ -28,6 +34,7 @@ def main(argv=None) -> int:
     ap.add_argument("--binary", action="store_true", help="TONA_ROUTE_TRACE_P (logits) instead of the text trace")
     ap.add_argument("--experts", type=int, default=256)
     ap.add_argument("--used", type=int, default=10)
+    ap.add_argument("--max-tokens", type=int, default=8, help="passes wider than this are prefill and are dropped")
     args = ap.parse_args(argv)
     slots = [int(x) for x in args.slots.split(",")]
     if args.binary:
@@ -38,7 +45,8 @@ def main(argv=None) -> int:
         passes = read_text_trace(args.trace)
         hits, misses = text_trace_counts(args.trace)
         print(f"recorded by the engine: {misses / max(1, hits + misses):.4f} miss share over {hits + misses} unions")
-    print(f"{len(passes)} passes")
+    passes = decode_only(passes, args.max_tokens)
+    print(f"{len(passes)} decode passes")
     for n, rate in curve(passes, slots, args.policy, args.server_fill):
         print(f"slots {n:4d}  miss share {rate:.4f}")
     return 0
