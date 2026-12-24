@@ -151,7 +151,7 @@ std::string collect_job(Job& j) {
     return out;
 }
 
-bool job_done(Job& j) {
+[[maybe_unused]] bool job_done(Job& j) {
     std::lock_guard lk(j.mu);
     return j.done;
 }
