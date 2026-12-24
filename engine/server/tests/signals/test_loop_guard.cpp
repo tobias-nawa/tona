@@ -107,7 +107,8 @@ int check_cost() {
     const double ns =
         std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t0).count() / (double)s.size();
     std::printf("cost per token: %.0f ns (sink %d)\n", ns, sink);
-    return ns < 20000 ? 0 : 1;  // decode takes 5 ms or more per token: 20 us is 0.4%
+    // decode takes 5 ms or more per token: 20 us is 0.4%
+    return !tona::test::kOptimizedBuild || ns < 20000 * tona::test::kTimeFactor ? 0 : 1;
 }
 
 }  // namespace

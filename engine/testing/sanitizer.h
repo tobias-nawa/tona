@@ -78,6 +78,14 @@ inline constexpr bool kHelperCannotStart = kAddressSanitized || kThreadSanitized
 // ThreadSanitizer.html).
 inline constexpr double kTimeFactor = kThreadSanitized ? 15.0 : kAddressSanitized ? 2.0 : 1.0;
 
+// A time per token or call says something about the product only in an optimized build. The coverage build is -O0 with
+// atomic counters: 31 us where the release build takes 76 ns (loop guard, GitHub runner).
+#if defined(__OPTIMIZE__) || (defined(_MSC_VER) && defined(NDEBUG))
+inline constexpr bool kOptimizedBuild = true;
+#else
+inline constexpr bool kOptimizedBuild = false;
+#endif
+
 // One line on stderr naming the check that is skipped and why, so a green run never hides it.
 inline void note_skipped_under_asan(const char* check, const char* reason) {
     std::fprintf(stderr, "note: %s skipped under a sanitizer: %s\n", check, reason);

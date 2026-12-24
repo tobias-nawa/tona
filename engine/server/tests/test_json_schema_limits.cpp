@@ -173,7 +173,7 @@ void test_anyof_ref_dag_no_exponential_blowup() {
     c.compute_mask(vocab, mask);
     const auto ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-    EXPECT(ms < 50);
+    EXPECT(!tona::test::kOptimizedBuild || ms < 50 * tona::test::kTimeFactor);
     EXPECT(mask[0] == 1 && mask[2] == 0);
 
     // Also verify runtime visited-set guard on an unflattened 14-level 10-way AnyOf DAG.
@@ -192,7 +192,7 @@ void test_anyof_ref_dag_no_exponential_blowup() {
     c_raw.compute_mask(vocab, mask);
     const auto raw_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t1).count();
-    EXPECT(raw_ms < 50);
+    EXPECT(!tona::test::kOptimizedBuild || raw_ms < 50 * tona::test::kTimeFactor);
 }
 
 void test_schema_size_and_uint16_overflow_caps() {
