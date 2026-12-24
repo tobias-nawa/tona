@@ -200,3 +200,66 @@ how many positions it holds, the length is then 0.97 times that): `combine.py` o
 plus 4 min; no int8 equivalent exists above 155K on this card, so a miss there is read against Stage A.
 Stop: after each stage the card is released. Server: Inkling 2 Mini IQ3_S with the draft model, Lookback off, one sequence,
 `TONA_KV_FORMAT=int4`, binary a1f6fbd0 (clean build), port 8694.
+
+### Stage A result (int4 alone, 150K) and the pair test (plan written before the pair runs, 2026-12-24)
+
+Stage A: server with the draft model, Lookback off, `TONA_KV_FORMAT=int4`, `--ctx 205000`; the card holds 198,698 positions
+(KV int4 2.85 GB, 110 expert slots per layer). `bench/needle` hard mode, text 0, document of 150,000 tokens (about 150K of
+cached prefix per question): 40 of 40 single needles correct; the block of 20 needles in one answer 20 of 20 correct per entry
+(8,388 tokens, finish stop; no missing, duplicated or extra name). `combine.py` (24 multi-fact questions, greedy, thinking off,
+200 tokens): 5 of 24 correct; two answers are empty because the model started to think and hit the limit (harness cut), the
+others are wrong picks among decoy revisions. A score this low cannot separate two formats, so the combine part is repeated
+with thinking on and a limit of 1,500 tokens, as a pair.
+
+Pair: 130,000 tokens, both formats, same questions, greedy, thinking on, 1,500 tokens per question (12,000 for the block),
+Inkling with the draft model on for both, the server as in stage A. Order: int8 first. Gate: int8 runs the first 8 combine
+questions; fewer than 3 right: the questions are too hard to separate anything, the rest is skipped and only the block (20
+points) and, if asked, the single needles are the pair. Otherwise int8 runs the other 16 and the block; int4 then runs exactly
+the questions int8 ran, and the block. Items: each combine question is one point, each of the 20 block entries one point (at
+most 44 points).
+Rule, before the run: count only items where the two formats differ. Before counting, each differing question is read for a
+harness cut (finish length with an empty or cut answer): a cut item is dropped from both. int4 stays the default unless int8
+wins at least 6 more items than it loses (sign test of the differing items, about 5%). Fewer than 6 net: no finding, int4
+stays. The size: prefill of 130K tokens about 6 min, 24 questions with up to 1,500 tokens (about 40 s each) 16 min, block about
+4 min: about 27 min a format, one stage each (limit 40 min).
+Stage B (after the pair, int4 alone): the longest length the server gives, about 190K tokens, singles and block of 20; about
+30 min; no int8 equivalent exists at that length on this card.
+
+### Result of the gate and the single run that can decide (plan, 2026-12-24, before the run)
+
+Gate of the pair: int8 at 130K (the server with the drafter holds 148,946 positions of int8 KV, 3.36 GB, 102 expert slots per
+layer), thinking on, 1,500 tokens, first 8 combine questions: 2 right, 5 cut at the limit (finish length), 1 wrong. The
+questions were cut by the token limit, not answered wrong, so the gate says nothing about the format. The int8 block of 20
+(thinking on, 7,257 tokens): 20 of 20 correct per entry. int4 at 150K: 60 of 60 (40 singles, 20 block entries), so int8
+cannot win 6 net on the singles and the block, and those two runs at 130K are not made.
+The run: int4 alone at 130,000 tokens, thinking on, the same first 8 combine questions (hi0, lo0, tri0, cmp0, hi1, lo1,
+tri1, cmp1), limit 6,000 tokens each, greedy, drafter on. Time from the measured speed (50 tokens per second with the drafter,
+1,500 tokens in 30 s): at most 120 s per answer, 16 min for 8 answers at the limit, 2 min for the prefill, 1 min for the start:
+at most 19 min. After each answer: 7 right (of the 8): int4 loses nothing this test can show, done, int4 stays, no int8 run;
+4 or more of the first 6 finished answers wrong (a cut answer counts as wrong and is named): the questions are too hard for
+the model, the test says nothing about the format, recorded so, done. Only between those: int8 on the same 8 questions and
+the items that differ are compared (cut items dropped from both, rule as above: int4 stays unless int8 wins 6 more than it
+loses, which 8 questions cannot show, so the comparison would be reported as a list of items).
+The paired likelihood beyond 64K is in the record above: the 147,438-token code text gives 64K to 96K +0.00353, 96K to 128K
++0.00249, 128K to 147K +0.00261 (95% intervals all above 0 and below +0.0057); the prose text 65K to 101K +0.00360.
+
+### Result of the int4 run on the combine questions (2026-12-24)
+
+int4, 130,000 tokens, thinking on, 6,000 tokens per answer, greedy, drafter on, first 6 of the 8 planned questions: lo0 right
+(4,506 tokens), cmp0 right (1,592 tokens); hi0, tri0, hi1 and lo1 were cut at 6,000 tokens (finish length), the model was still
+thinking. 4 of the first 6 answers wrong: by the rule written above the test stops as "too hard": it says nothing about the
+format (the same questions were cut at 1,500 tokens with int8 as well). The remaining 2 questions were not run and int8 was
+not run on them. Decision: the combine questions do not separate the formats; the single needles (int4 at 150K: 40 of 40), the
+block of 20 (int4 at 150K and int8 at 130K: 20 of 20 each) and the paired likelihood up to 147K are the record.
+
+### Reading the reasoning of the cut answers (plan, 2026-12-24, before the run)
+
+The cut answers of the combine run (finish length, empty content) left no reasoning text: it was not saved. One stage
+(int4, 130,000 tokens, thinking on, 6,000 tokens, greedy, drafter on) answers hi0 and hi1 again and saves the reasoning to
+files; the second question uses the cached prompt. A script judges each reasoning: (1) the share of the numbers of six or more
+digits in it that stand in the document (quoted values), (2) windows of 50 words that occur again later in the reasoning
+(repeated passages), (3) how many of the four shelf names of the question the reasoning mentions (entries visited). int4 is
+orderly if the share of quoted values in the document is 1.0 (or within one number) in both and there is no repeated window of
+50 words; then int8 is not needed and the question is closed. If int4 misquotes or loops, int8 answers the same two questions
+the same way, and int4 counts as worse only if it misquotes or loops where int8 does not. Two questions cannot show a small
+difference; the paired likelihood is the measure of that.

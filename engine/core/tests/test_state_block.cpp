@@ -64,6 +64,17 @@ void test_runs_follow_the_position() {
     EXPECT(r.size() == 4 && r[0].offset == 0 && r[0].bytes == 40 && r[1].offset == 256 && r[2].offset == 512);
 }
 
+// Two chats of one cache: the first owns rows [0, 10), the second rows [20, 30); both live parts are saved, the rows
+// between them are not
+void test_two_regions() {
+    const StateBlock b = model_block();
+    const std::vector<RowSpan> live{{0, 6}, {20, 4}};
+    EXPECT(b.saved_bytes(live) == 3 * (6 + 4) * 8 + 32);
+    const std::vector<StateBlock::Run> r = b.runs(live);
+    EXPECT(r.size() == 7 && r[0].offset == 0 && r[0].bytes == 48 && r[1].offset == 160 && r[1].bytes == 32);
+    EXPECT(b.saved_bytes(std::vector<RowSpan>{{30, 10}}) == 3 * 2 * 8 + 32);  // cut at the 32 rows of a section
+}
+
 // Fill the live part, save by the runs, overwrite everything with a pattern, restore: the live rows are identical and
 // nothing the chat reads changed
 void test_pattern_over_the_whole_block() {
@@ -92,6 +103,7 @@ void test_pattern_over_the_whole_block() {
 int main() {
     test_rejects_incomplete_lists();
     test_runs_follow_the_position();
+    test_two_regions();
     test_pattern_over_the_whole_block();
     return tona::test::finish("state_block");
 }

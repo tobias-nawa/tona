@@ -14,6 +14,7 @@
 #include "backends/cuda/cuda.h"
 #include "base/env.h"
 #include "models/inkling/inkling2_loop.h"
+#include "testing/inkling_slots_proof.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -41,6 +42,44 @@ void loan_with_pattern(tona::backend::Backend& b) {
     b.return_scratch();
 }
 
+// Two conversations resident in one backend (regions of one cache, core/memory/kv_regions.h): both run, the turn
+// changes every few passes, the loan comes after the first rounds and overwrites the whole block, and both go on with
+// the logits of a run without a loan, bit for bit. The rows of BOTH regions must come back.
+tona::testing::Logits two_chats(tona::backend::Backend& bk, size_t V, bool with_loan, tona::testing::Chat& a,
+                                tona::testing::Chat& b) {
+    using namespace tona::testing;
+    a.got.clear(), b.got.clear(), a.done = b.done = 0;
+    begin(bk, a);
+    begin(bk, b);
+    for (int round = 0; a.done < a.seq.size() || b.done < b.seq.size(); round++) {
+        if (with_loan && round == 3) loan_with_pattern(bk);
+        EXPECT(steps(bk, a, 3, V));
+        EXPECT(steps(bk, b, 3, V));
+    }
+    bk.deactivate_slot(0);
+    bk.deactivate_slot(1);
+    Logits all = a.got;
+    all.insert(all.end(), b.got.begin(), b.got.end());
+    return all;
+}
+
+int run_two_chats(tona::backend::Backend& bk, size_t V) {
+    using namespace tona::testing;
+    if (bk.seqs() < 2) {
+        std::printf("two chats: this backend runs one conversation, skipped\n");
+        return 0;
+    }
+    bk.deactivate_slot(0);
+    bk.deactivate_slot(1);
+    Chat a(0, tokens_of(48, 7, V), 20), b(1, tokens_of(48, 11, V), 16);
+    const Logits ref = two_chats(bk, V, false, a, b);
+    const Logits got = two_chats(bk, V, true, a, b);
+    int bad = 0;
+    for (size_t i = 0; i < ref.size(); i++) bad += got[i] != ref[i];
+    std::printf("two chats with a loan: %zu rows, %d not bit-identical\n", ref.size(), bad);
+    EXPECT(ref.size() == got.size() && bad == 0);
+    return bad;
+}
 }  // namespace
 
 int main() {
@@ -81,6 +120,7 @@ int main() {
     steps(*bk, seq, kAt + 3, kLen, V, third);
     for (size_t i = 0; i < third.size(); i++) bad += third[i] != ref[kAt + 3 + i];
 
+    bad += run_two_chats(*bk, V);
     std::printf("inkling cuda lend: %zu rows, %d not bit-identical\n", ref.size() + third.size(), bad);
     EXPECT(bad == 0);
     return tona::test::finish("cuda_lend_inkling");

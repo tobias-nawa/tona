@@ -80,7 +80,8 @@ private:
         std::chrono::steady_clock::time_point t0, resumed_at;
         double gen_elapsed_s = 0;  // active decode seconds accumulated across park/resume cycles
         int64_t resume_passes = 0;
-        backend::Stats s0;  // counters at the start of the decode, for TONA_DECODE_DIAG
+        int64_t resume_tokens = 0;  // generated tokens at the start of this turn
+        backend::Stats s0;          // counters at the start of the decode, for TONA_DECODE_DIAG
     };
 
     // A mid-generation request parked to RAM/SSD so its GPU slot could serve another request
@@ -103,6 +104,12 @@ private:
     void admit_pending();
     bool quitting() const;
     std::vector<Stream*> live_streams() const;
+    // The streams that take a pass now: all of them, or on a backend whose slots swap state (slot_state_swap) only
+    // those of the slot whose turn it is; the turn passes on by priority and the measured switch time (engine_turn.cpp)
+    std::vector<Stream*> turn_streams();
+    Act* pick_turn();
+    Act* next_turn(Act* cur);
+    int turn_slot_ = -1;
     std::vector<int> busy_slots() const;
     void step(const std::vector<Stream*>& live);
     void close(Job& j);
@@ -127,8 +134,11 @@ private:
     void record(const Job& j, double tpp);
     std::string decode_diag(const Act& a) const;
     void fail_all(const std::exception& e);
+    void fail_act(Act& a, const std::exception& e);
     void prune_cancelled_parked();
     int pick_preempt_victim(const Job& incoming) const;
+    int64_t turn_ms() const;
+    bool turn_over(const Act& v) const;
     bool park_act(size_t idx);
     int best_parked_idx() const;
     bool resume_parked(size_t idx);
@@ -140,6 +150,11 @@ private:
     bool claim_queued(const std::shared_ptr<Job>& j);
     bool preempt_for_waiting();
     bool admit_or_resume();
+    // The conversations of one buffer (backend::Backend::kv_blocker): before a pass, a stream whose next block needs
+    // the rows of the other conversation gets them by parking or dropping that one; else the stream ends at its region
+    void make_room();
+    bool resolve_room(size_t asker, int victim_slot);
+    bool room_blocked_ = false;  // the last admission found its rows held by a conversation that is answering
     void cleanup_parked();
     bool wait_for_work();
     std::chrono::milliseconds idle_wait_locked() const;
@@ -190,6 +205,7 @@ private:
     std::function<mem_pressure::Level()> pressure_probe_;
     uint64_t pressure_gen_ = 0;  // bumped when pressure_interval_ changes under mu_
     int64_t quantum_ms_ = 5000;
+    bool quantum_fixed_ = false;  // TONA_PREEMPT_QUANTUM_MS set: that value is the turn, the formula is off
     double yield_ms_ = kPrefillYieldMs;
     int parked_n_ = 0;  // mirror of parked_.size() under mu_ for /status
     bool quit_ = false;

@@ -20,6 +20,7 @@
 #include "backends/hip/runtime/inkling/expert_key.h"
 #include "backends/hip/runtime/inkling/outside_hip.h"
 #include "base/env.h"
+#include "base/stall.h"
 #include "core/experts/pick_order.h"
 #include "core/memory/budget.h"
 #include "core/memory/host_leave.h"
@@ -146,6 +147,7 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
 }  // namespace
 
 Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter) : m_(m), max_ctx_(0) {
+    GuardedCopy::get();  // its pinned bounce ring and copy threads start here, not under memory pressure
     const InitPlan plan = make_init_plan(m, max_ctx, drafter);
     const backend::LoadMeter load(card_memory_now);
     fwd_ = std::make_unique<Forward>(m, Forward::CtxLimit{plan.vram.max_ctx, plan.reserve}, drafter,
@@ -172,6 +174,7 @@ Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
         (double)at.weights / 1048576.0, (double)at.main / 1048576.0, (double)at.drafter / 1048576.0,
         (double)at.tails / 1048576.0);
     record_outside_of_load(load, plan.key, fwd_->vram_bytes(), plan.reserve);
+    rs_.set_rows(max_ctx_);
     logits_.resize((size_t)backend::BMAX * m.hp().vocab_real);
     kv_row_ = fwd_->kv_row_bytes();
 }
@@ -203,10 +206,12 @@ backend::Info Backend::info() const {
 // before it is saved, so commit(m) can take back the rejected tokens
 const float* Backend::forward(const int32_t* tokens, int nb) {
     if (nb < 1 || nb > backend::BMAX) throw std::runtime_error("Inkling backend: pass width out of range");
-    if (pending_ != 0) throw std::logic_error("Inkling backend: forward before the commit of the last pass");
-    if ((int64_t)tokens_.size() + nb > max_ctx_) throw std::runtime_error("Inkling backend: context full");
+    if (sl().pending != 0) throw std::logic_error("Inkling backend: forward before the commit of the last pass");
+    if ((int64_t)sl().tokens.size() + nb > max_ctx_) throw std::runtime_error("Inkling backend: context full");
+    if (!rs_.reserve(pos() + nb)) throw std::runtime_error("Inkling backend: no KV rows left for this pass");
+    ensure_loaded();
     const size_t V = m_.hp().vocab_real, row = m_.hp().vocab;
-    last_tokens_.assign(tokens, tokens + nb);
+    sl().last_tokens.assign(tokens, tokens + nb);
     if (nb == 1) {
         std::memcpy(logits_.data(), fwd_->step(tokens[0]).data(), V * sizeof(float));
     } else {
@@ -214,22 +219,25 @@ const float* Backend::forward(const int32_t* tokens, int nb) {
         const std::vector<float>& lg = fwd_->verify(tokens, nb);
         for (int i = 0; i < nb; i++) std::memcpy(&logits_[(size_t)i * V], &lg[(size_t)i * row], V * sizeof(float));
     }
-    pending_ = nb;
+    sl().pending = nb;
     return logits_.data();
 }
 
 const float* Backend::forward_multi(const int* slots, const int* n, int k, const int32_t* tok) {
-    if (k != 1 || slots[0] != 0) unsupported("a pass over several sequences");
+    if (k != 1) unsupported("a pass over several sequences at once");
+    use_slot(slots[0]);
     return forward(tok, n[0]);
 }
 
 // The first m tokens of the pass stay: a shorter commit rolls back the conv state in O(1)
 void Backend::commit(int m) {
-    if (m < 1 || m > pending_) throw std::logic_error("Inkling backend: commit(m) outside the last pass");
-    if (m < pending_) fwd_->rollback(m);
-    tokens_.insert(tokens_.end(), last_tokens_.begin(), last_tokens_.begin() + m);
-    last_tokens_.clear();
-    pending_ = 0;
+    if (m < 1 || m > sl().pending) throw std::logic_error("Inkling backend: commit(m) outside the last pass");
+    ensure_loaded();
+    if (m < sl().pending) fwd_->rollback(m);
+    sl().tokens.insert(sl().tokens.end(), sl().last_tokens.begin(), sl().last_tokens.begin() + m);
+    sl().last_tokens.clear();
+    sl().pending = 0;
+    rs_.note_used(pos());
 }
 
 const backend::PassCosts* Backend::pass_costs() const {
@@ -248,76 +256,75 @@ const backend::PassCosts* Backend::pass_costs() const {
 
 void Backend::draft(int m, const float* emb, int nb) {
     if (!fwd_->has_dspark()) unsupported("draft");
-    fwd_->draft(m, draft_anchor_, emb, nb, draft_toks_, draft_probs_);
+    ensure_loaded();
+    fwd_->draft(m, sl().draft_anchor, emb, nb, sl().draft_toks, sl().draft_probs);
 }
 
 bool Backend::draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<float>& probs) const {
-    if (!fwd_->has_dspark() || draft_toks_.empty()) return false;
-    tokens = draft_toks_;
-    probs = draft_probs_;
+    if (!fwd_->has_dspark() || sl().draft_toks.empty()) return false;
+    tokens = sl().draft_toks;
+    probs = sl().draft_probs;
     return true;
 }
 
 void Backend::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
-    if (pending_ != 0) throw std::logic_error("Inkling backend: prefill before the commit of the last pass");
-    if ((int64_t)tokens_.size() + n > max_ctx_) throw std::runtime_error("Inkling backend: context full");
+    if (sl().pending != 0) throw std::logic_error("Inkling backend: prefill before the commit of the last pass");
+    if ((int64_t)sl().tokens.size() + n > max_ctx_) throw std::runtime_error("Inkling backend: context full");
+    if (!rs_.reserve(pos() + n)) throw std::runtime_error("Inkling backend: no KV rows left for this prompt");
+    ensure_loaded();
     const int64_t p0 = fwd_->pos();
     fwd_->set_stop(&prefill_abort());
     try {
         fwd_->prefill(tokens, n, nll);
     } catch (const backend::PrefillAborted&) {
         // The chunks done are in the caches: the token list follows them, so pos() is that of a chunk boundary
-        tokens_.insert(tokens_.end(), tokens, tokens + (fwd_->pos() - p0));
+        sl().tokens.insert(sl().tokens.end(), tokens, tokens + (fwd_->pos() - p0));
+        rs_.note_used(pos());
         throw;
     }
-    tokens_.insert(tokens_.end(), tokens, tokens + n);
+    sl().tokens.insert(sl().tokens.end(), tokens, tokens + n);
+    rs_.note_used(pos());
 }
 
 void Backend::reset() {
-    (*fwd_).reset();
-    tokens_.clear();
-    snap_tokens_.clear();
-    saved_state_.clear();
-    last_tokens_.clear();
-    draft_toks_.clear();
-    draft_probs_.clear();
-    draft_anchor_ = 0;
-    pending_ = 0;
-    has_saved_ = false;
+    rs_.reset();
+    if (rs_.loaded() == rs_.cur()) fwd_->set_pos(0);
 }
 
 void Backend::save_state() {
-    if (pending_ != 0) throw std::logic_error("Inkling backend: save_state before commit");
-    saved_state_.resize(fwd_->state_bytes());
-    fwd_->export_state(saved_state_.data());
-    snap_tokens_ = tokens_;
-    has_saved_ = true;
+    if (sl().pending != 0) throw std::logic_error("Inkling backend: save_state before commit");
+    ensure_loaded();
+    sl().saved_state.resize(fwd_->state_bytes());
+    fwd_->export_state(sl().saved_state.data(), [this] { sl().saved_state.clear(), sl().has_saved = false; });
+    sl().snap_tokens = sl().tokens;
+    sl().has_saved = true;
 }
 
 void Backend::load_state() {
-    if (!has_saved_) throw std::logic_error("Inkling backend: load_state without save_state");
-    if (pending_ != 0) throw std::logic_error("Inkling backend: load_state before commit");
-    fwd_->import_state(saved_state_.data());
-    tokens_ = snap_tokens_;
-    fwd_->set_pos((int64_t)tokens_.size());
-    last_tokens_.clear();
-    draft_toks_.clear();
-    draft_probs_.clear();
+    if (!sl().has_saved) throw std::logic_error("Inkling backend: load_state without save_state");
+    if (sl().pending != 0) throw std::logic_error("Inkling backend: load_state before commit");
+    ensure_loaded(false);
+    fwd_->import_state(sl().saved_state.data());
+    sl().tokens = sl().snap_tokens;
+    fwd_->set_pos((int64_t)sl().tokens.size());
+    sl().last_tokens.clear();
+    sl().draft_toks.clear();
+    sl().draft_probs.clear();
 }
 
 void Backend::stash(backend::HostSnap& s) const {
-    if (!has_saved_) throw std::logic_error("Inkling backend: stash without save_state");
-    s.pos = (int64_t)snap_tokens_.size();
-    s.tokens = snap_tokens_;
-    s.state = saved_state_;
+    if (!sl().has_saved) throw std::logic_error("Inkling backend: stash without save_state");
+    s.pos = (int64_t)sl().snap_tokens.size();
+    s.tokens = sl().snap_tokens;
+    s.state = sl().saved_state;
     s.kv.resize((size_t)s.pos * kv_row_);
-    fwd_->export_kv(s.kv.data(), s.pos);
+    fwd_->export_kv(s.kv.data(), s.pos, [&s] { s = backend::HostSnap{}; });
     s.dring.clear();
     s.pool.clear();
 }
 
-// The 507 MB-class recurrent state is already a host vector here (saved_state_); the head copies it into the snapshot,
-// the KV planes come from VRAM one piece at a time, on the same stream and with the same wait as export_kv
+// The 507 MB-class recurrent state is already a host vector here (sl().saved_state); the head copies it into the
+// snapshot, the KV planes come from VRAM one piece at a time, on the same stream and with the same wait as export_kv
 std::vector<size_t> Backend::stash_plane_bytes() const {
     std::vector<size_t> v;
     for (const auto& [dev, row] : fwd_->kv_planes()) v.push_back(row);
@@ -325,10 +332,10 @@ std::vector<size_t> Backend::stash_plane_bytes() const {
 }
 
 void Backend::stash_head(backend::HostSnap& s) const {
-    if (!has_saved_) throw std::logic_error("Inkling backend: stash without save_state");
-    s.pos = (int64_t)snap_tokens_.size();
-    s.tokens = snap_tokens_;
-    s.state = saved_state_;
+    if (!sl().has_saved) throw std::logic_error("Inkling backend: stash without save_state");
+    s.pos = (int64_t)sl().snap_tokens.size();
+    s.tokens = sl().snap_tokens;
+    s.state = sl().saved_state;
     s.kv.clear(), s.dring.clear(), s.pool.clear();
 }
 
@@ -337,21 +344,26 @@ const uint8_t* Backend::stash_kv_rows(size_t plane, size_t row0, size_t rows, ui
     return scratch;
 }
 
-size_t Backend::stash_bytes() const { return has_saved_ ? saved_state_.size() + snap_tokens_.size() * kv_row_ : 0; }
+size_t Backend::stash_bytes() const {
+    return sl().has_saved ? sl().saved_state.size() + sl().snap_tokens.size() * kv_row_ : 0;
+}
 
 void Backend::unstash(const backend::HostSnap& s) {
     if (!snap_fits(s)) throw std::runtime_error("Inkling backend: incompatible snapshot");
-    saved_state_ = s.state;
-    fwd_->import_state(saved_state_.data());
+    if (!rs_.reserve(s.pos)) throw std::runtime_error("Inkling backend: no KV rows left for the conversation");
+    ensure_loaded(false);
+    sl().saved_state = s.state;
+    fwd_->import_state(sl().saved_state.data());
     fwd_->import_kv(s.kv_data(), s.pos);
-    tokens_ = snap_tokens_ = s.tokens;
+    sl().tokens = sl().snap_tokens = s.tokens;
     fwd_->set_pos(s.pos);
-    has_saved_ = true;
-    last_tokens_.clear();
-    draft_toks_.clear();
-    draft_probs_.clear();
-    draft_anchor_ = 0;
-    pending_ = 0;
+    sl().has_saved = true;
+    sl().last_tokens.clear();
+    sl().draft_toks.clear();
+    sl().draft_probs.clear();
+    sl().draft_anchor = 0;
+    sl().pending = 0;
+    rs_.note_used(s.pos);
 }
 
 bool Backend::snap_fits(const backend::HostSnap& s) const {
@@ -360,6 +372,25 @@ bool Backend::snap_fits(const backend::HostSnap& s) const {
 }
 
 size_t Backend::state_bytes() const { return fwd_->state_bytes(); }
+
+void Backend::use_slot(int s) { rs_.use(s); }
+
+bool Backend::deactivate_slot(int s) { return rs_.deactivate(s); }
+
+// The first pass of a turn pays the swap (about the state size over the card's link); a lone chat never does
+void Backend::ensure_loaded(bool import) {
+    rs_.ensure_loaded(import);
+    fwd_->set_pos(pos() + sl().pending);
+}
+
+void Backend::SwapOps::export_live(int slot) {
+    Slot& out = b.slots_[(size_t)slot];
+    out.live_state.resize(b.fwd_->state_bytes());
+    b.fwd_->export_state(out.live_state.data(), [] {});
+    out.live_valid = true;
+}
+
+bool Backend::kv_reserve(int64_t positions) { return rs_.reserve(positions); }
 
 size_t Forward::state_bytes() const {
     const uint32_t n_core = h_.loop_end - h_.loop_start;
@@ -376,121 +407,6 @@ size_t Forward::state_bytes() const {
 
 size_t Forward::kv_row_bytes() const {
     return (size_t)bytes_per_position(m_) + (dspark_ ? dspark_->kv_row_bytes() : 0);
-}
-
-void Forward::export_state(uint8_t* host) const {
-    const uint32_t n_core = h_.loop_end - h_.loop_start;
-    const size_t hb = hist_floats_ * sizeof(float);
-    const size_t ring_bytes = (h_.window + (size_t)chunk_) * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
-    HIPCHECK(hipMemcpyAsync(host, hist_, hb, hipMemcpyDeviceToHost, st_));
-    host += hb;
-    for (uint32_t slot = 0; slot < slots_.size(); slot++) {
-        const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
-        if (!h_.is_local(il)) continue;
-        HIPCHECK(hipMemcpyAsync(host, slots_[slot].K, ring_bytes, hipMemcpyDeviceToHost, st_));
-        host += ring_bytes;
-        HIPCHECK(hipMemcpyAsync(host, slots_[slot].V, ring_bytes, hipMemcpyDeviceToHost, st_));
-        host += ring_bytes;
-    }
-    if (dspark_) dspark_->export_state(host, st_);
-    HIPCHECK(hipStreamSynchronize(st_));
-}
-
-void Forward::import_state(const uint8_t* host) {
-    const uint32_t n_core = h_.loop_end - h_.loop_start;
-    const size_t hb = hist_floats_ * sizeof(float);
-    const size_t ring_bytes = (h_.window + (size_t)chunk_) * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
-    HIPCHECK(hipMemcpyAsync(hist_, host, hb, hipMemcpyHostToDevice, st_));
-    host += hb;
-    for (uint32_t slot = 0; slot < slots_.size(); slot++) {
-        const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
-        if (!h_.is_local(il)) continue;
-        HIPCHECK(hipMemcpyAsync(slots_[slot].K, host, ring_bytes, hipMemcpyHostToDevice, st_));
-        host += ring_bytes;
-        HIPCHECK(hipMemcpyAsync(slots_[slot].V, host, ring_bytes, hipMemcpyHostToDevice, st_));
-        host += ring_bytes;
-    }
-    if (dspark_) dspark_->import_state(host, st_);
-    HIPCHECK(hipStreamSynchronize(st_));
-}
-
-namespace {
-
-// One global slot between the device and the host cache: an int8 slot is one buffer of n8 bytes, an F16 slot is K then
-// V of nb bytes each. A const host pointer reads the host (import), a mutable one writes it (export). Returns the host
-// pointer behind the slot.
-template <class Slot, class Host>
-Host* copy_global_slot(const Slot& s, Host* host, size_t n8, size_t nb, hipStream_t st) {
-    auto copy = [&](auto* dev, size_t n) {
-        if constexpr (std::is_const_v<Host>)
-            HIPCHECK(hipMemcpyAsync(dev, host, n, hipMemcpyHostToDevice, st));
-        else
-            HIPCHECK(hipMemcpyAsync(host, dev, n, hipMemcpyDeviceToHost, st));
-        host += n;
-    };
-    if (s.K8) {
-        copy(s.K8, n8);
-    } else {
-        copy(s.K, nb);
-        copy(s.V, nb);
-    }
-    return host;
-}
-
-}  // namespace
-
-void Forward::export_kv(uint8_t* host, int64_t n_pos) const {
-    if (n_pos <= 0) return;
-    const uint32_t n_core = h_.loop_end - h_.loop_start;
-    const size_t nb = (size_t)n_pos * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
-    const size_t n8 =
-        (size_t)n_pos * (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
-    for (uint32_t slot = 0; slot < slots_.size(); slot++) {
-        const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
-        if (!h_.is_local(il)) host = copy_global_slot(slots_[slot], host, n8, nb, st_);
-    }
-    if (dspark_) dspark_->export_kv(host, n_pos, st_);
-    HIPCHECK(hipStreamSynchronize(st_));
-}
-
-std::vector<std::pair<const uint8_t*, size_t>> Forward::kv_planes() const {
-    std::vector<std::pair<const uint8_t*, size_t>> v;
-    const uint32_t n_core = h_.loop_end - h_.loop_start;
-    const size_t row = (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
-    const size_t row8 = (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
-    for (uint32_t slot = 0; slot < slots_.size(); slot++) {
-        const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
-        if (h_.is_local(il)) continue;
-        const Slot& s = slots_[slot];
-        if (s.K8) {
-            v.emplace_back(s.K8, row8);
-        } else {
-            v.emplace_back(reinterpret_cast<const uint8_t*>(s.K), row);
-            v.emplace_back(reinterpret_cast<const uint8_t*>(s.V), row);
-        }
-    }
-    if (dspark_) dspark_->kv_planes(v);
-    return v;
-}
-
-void Forward::export_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* host) const {
-    const auto [dev, row] = kv_planes().at(plane);
-    HIPCHECK(hipMemcpyAsync(host, dev + row0 * row, rows * row, hipMemcpyDeviceToHost, st_));
-    HIPCHECK(hipStreamSynchronize(st_));
-}
-
-void Forward::import_kv(const uint8_t* host, int64_t n_pos) {
-    if (n_pos <= 0) return;
-    const uint32_t n_core = h_.loop_end - h_.loop_start;
-    const size_t nb = (size_t)n_pos * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
-    const size_t n8 =
-        (size_t)n_pos * (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
-    for (uint32_t slot = 0; slot < slots_.size(); slot++) {
-        const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
-        if (!h_.is_local(il)) host = copy_global_slot(slots_[slot], host, n8, nb, st_);
-    }
-    if (dspark_) dspark_->import_kv(host, n_pos, st_);
-    HIPCHECK(hipStreamSynchronize(st_));
 }
 
 }  // namespace tona::gpu::inkling

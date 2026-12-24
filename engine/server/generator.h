@@ -25,6 +25,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -52,7 +53,9 @@
 #include "server/sample/logit_shaping.h"
 #include "server/sampling.h"
 #include "server/scheduler/pass_cost_model.h"
+#include "server/scheduler/prefill_info.h"
 #include "server/scheduler/slot_availability.h"
+#include "server/scheduler/turn_length.h"
 #include "server/schema/json_schema.h"
 #include "server/signals/loop_guard.h"
 #include "server/suffix.h"
@@ -60,24 +63,6 @@
 
 namespace tona::server {
 struct PrefillSession;
-enum class Stop { eos, length, callback, loop };  // loop: ended by the loop guard, sent as length
-
-struct PrefillInfo {
-    size_t reused = 0;    // tokens that were not recomputed
-    size_t computed = 0;  // freshly computed tokens
-    size_t ckpt = 0;      // position of the checkpoint created by this request (0: none)
-    size_t done = 0;      // warm-up: prompt tokens the state covers (all unless a real request interrupted it)
-    double seconds = 0;
-    double swap_ms = 0;     // fetching the conversation (new one: stashing the old one)
-    double keep_ms = 0;     // saving the conversation that left the slot, to the SSD when the RAM stash refused it
-    double disk_ms = 0;     // checkpoint read from the SSD (0: not)
-    int slot = 0;           // 0: running conversation, 1: fetched from RAM, -1: new
-    bool replayed = false;  // the fetch computed the conversation again (backend_.unstash_replays())
-    bool tail = false;      // the last checkpoint of this request is the one before the fixed end of the prompt
-    bool mapped = false;    // the SSD checkpoint was copied into the slot from its file: swap_ms is that copy
-    bool aborted = false;   // warm-up: interrupted at a slice boundary
-};
-
 // A running generation of one conversation: state between passes, so that several conversations can run in one pass
 // (Generator::advance). The fields belong to the generator.
 struct Stream {
@@ -173,9 +158,18 @@ public:
     void advance(const std::vector<Stream*>& live);
     // Pick and activate a free slot with the longest matching start (the request is in chat.next first)
     void select_slot(const std::vector<int32_t>& prompt, const std::vector<int>& busy);
+    // Between passes: the slot whose rows keep the stream's next block from fitting (backend::Backend::kv_blocker),
+    // else -1 (it fits, or nothing can make room)
+    int room_blocker(Stream& s);
+    // An idle conversation (no stream) gives its rows up; its prefix stays in the stash where that fits
+    void drop_idle(int slot);
+    bool reserve_after_blocker(int64_t need, int slot, const std::vector<int>& busy);
     // Park a stream between passes (state to RAM or SSD, slot released; false: it stays), and resume it on a free slot
     bool park_stream(Stream& s, ParkedSnap& out);
     bool resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>& busy);
+    // Time of the last parks and resumes (the turn of a conversation follows it, scheduler/turn_length.h)
+    const SwitchMeter& switch_meter() const { return switch_meter_; }
+    SwitchMeter& switch_meter() { return switch_meter_; }
     int seqs() const { return avail_.usable(backend_.seqs()); }  // slots with storage or able to get it
     void use_slot(int s) { backend_.use_slot(s); }
     void restore_slot(int slot) noexcept;              // for scope guards: use_slot can throw, a destructor must not
@@ -494,6 +488,7 @@ private:
     std::atomic<bool> halting_{false};                                // set from the thread that stops the engine
     bool transient_skip_logged_ = false, stash_skip_logged_ = false;  // each reason is logged once
     bool aborted_ = false;
+    SwitchMeter switch_meter_;
     bool serial_multi_ = false;  // forward_multi runs one pass per slot (PassCosts::serial_multi)
 };
 

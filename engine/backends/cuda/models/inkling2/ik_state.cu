@@ -166,6 +166,7 @@ void IkForward::resize_kv(int64_t rows) {
     p_->invalidate_graphs();  // the graphs hold the old cache addresses
     p_->kv_rows = rows;
     p_->max_ctx = rows;
+    p_->row0 = 0, p_->region_rows = rows;
     p_->carve_kv();
 }
 
@@ -205,11 +206,11 @@ void IkForward::Impl::carve_kv() {
 
 void* IkForward::kv_block() const { return p_->kv_block.raw(); }
 size_t IkForward::kv_block_bytes() const { return p_->kv_block.bytes(); }
-bool IkForward::save_kv_block(size_t rows, std::vector<uint8_t>& host) const {
-    return save_block(p_->kv_state, p_->kv_block.raw(), rows, host, p_->st);
+bool IkForward::save_kv_block(const std::vector<tona::backend::RowSpan>& live, std::vector<uint8_t>& host) const {
+    return save_block(p_->kv_state, p_->kv_block.raw(), live, host, p_->st);
 }
-void IkForward::restore_kv_block(size_t rows, std::vector<uint8_t>& host) {
-    restore_block(p_->kv_state, p_->kv_block.raw(), rows, host, p_->st);
+void IkForward::restore_kv_block(const std::vector<tona::backend::RowSpan>& live, std::vector<uint8_t>& host) {
+    restore_block(p_->kv_state, p_->kv_block.raw(), live, host, p_->st);
 }
 
 void IkForward::set_pos(int64_t pos) { p_->pos = pos; }
@@ -243,11 +244,11 @@ std::vector<KvPlane> IkForward::kv_planes() const {
     size_t i = 0;
     for (IkSlot* s : slots) {
         if (p_->kv_int8) {
-            v.push_back({s->kv8.as<uint8_t>(), nullptr, w[i++], SIZE_MAX});
+            v.push_back({s->kv8.as<uint8_t>() + (size_t)p_->row0 * w[i], nullptr, w[i], SIZE_MAX}), i++;
             continue;
         }
-        v.push_back({s->kc.as<uint8_t>(), nullptr, w[i++], SIZE_MAX});
-        v.push_back({s->vc.as<uint8_t>(), nullptr, w[i++], SIZE_MAX});
+        v.push_back({s->kc.as<uint8_t>() + (size_t)p_->row0 * w[i], nullptr, w[i], SIZE_MAX}), i++;
+        v.push_back({s->vc.as<uint8_t>() + (size_t)p_->row0 * w[i], nullptr, w[i], SIZE_MAX}), i++;
     }
     return v;
 }

@@ -36,6 +36,13 @@ public:
     void resize_ctx(int64_t rows);  // gives them `rows` positions; the contents are cleared
 
     void reset(cudaStream_t st = nullptr);
+    // The first row of the global cache that belongs to the conversation that runs (IkForward::set_region): position p
+    // lives in row row0 + p. The rings are state, not rows.
+    void set_region(int64_t row0) { row0_ = row0; }
+    void move_rows(int64_t from, int64_t to, int64_t rows, cudaStream_t st);
+    // The live state (f_rnn and the rings) to and from host memory, state_bytes() long
+    void export_live(uint8_t* host, cudaStream_t st) const;
+    void import_live(const uint8_t* host, cudaStream_t st);
     size_t state_bytes() const;
     size_t kv_row_bytes() const;
     void save(cudaStream_t st);
@@ -63,6 +70,13 @@ private:
         int swa = 0, ring = 0;
     };
 
+    // The cache of a layer for the conversation that runs: a global layer from the first row of its region
+    __half* kc_of(const Layer& L) const {
+        return L.kc.as<__half>() + (L.ring > 0 ? 0 : (size_t)(row0_ * nkv_ * kIkDraftHd));
+    }
+    __half* vc_of(const Layer& L) const {
+        return L.vc.as<__half>() + (L.ring > 0 ? 0 : (size_t)(row0_ * nkv_ * kIkDraftHd));
+    }
     Mat upload_mat(const TensorInfo& t);
     DevBuf upload_f32(const TensorInfo& t);
     DevBuf upload_raw(const TensorInfo& t);
@@ -75,7 +89,7 @@ private:
 
     const Inkling2LoopModel& target_;
     int d_ = 0, ff_ = 0, nh_ = 0, nkv_ = 0, block_size_ = 8, markov_rank_ = 256, vocab_real_ = 0;
-    int64_t max_ctx_ = 0;
+    int64_t max_ctx_ = 0, row0_ = 0;
     float eps_ = 1e-6f, rope_base_ = 1e6f, softcap_ = 30.0f;
     std::vector<int64_t> taps_;
     std::vector<Layer> layers_;

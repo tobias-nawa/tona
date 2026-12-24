@@ -32,15 +32,18 @@ public:
     FixedTower(Counts& c, const VisionHparams& v) : c_(c), v_(v) {}
     std::vector<float> encode(const std::vector<TowerImage>& images, const std::atomic<bool>* stop) override {
         ++c_.encodes;
-        if (stop && stop->load()) return {};
+        if ((stop && stop->load()) || (yield_ && yield_->load())) return {};
         size_t rows = 0;
         for (const TowerImage& im : images) rows += static_cast<size_t>(im.grid_h / v_.merge * (im.grid_w / v_.merge));
         return std::vector<float>(rows * static_cast<size_t>(v_.proj_dim), 0.1f);
     }
 
+    void set_yield(const std::atomic<bool>* y) override { yield_ = y; }
+
 private:
     Counts& c_;
     VisionHparams v_;
+    const std::atomic<bool>* yield_ = nullptr;
 };
 
 class FixedText final : public GpuText {
@@ -150,6 +153,7 @@ void test_leased_lifecycle(const Fixture& f) {
     EXPECT(model->batch_size() == 16);
     model->begin_page();
     const GenerateResult on_card = model->generate(req);
+    EXPECT(on_card.new_tokens > 0);  // the card's logits reach the sampler (the CPU engine reports no vocabulary)
     EXPECT(counts.builds == 1 && host->lends == 1 && counts.encodes == 1 && counts.forwards > 0);
     model->generate(req);
     EXPECT(counts.builds == 1);  // the parts stay while nobody takes the range back
@@ -209,6 +213,19 @@ void test_yield_and_smaller_shapes(const Fixture& f) {
     EXPECT(model->generate(req).text == want.text);
     EXPECT(model->batch_size() == 1 && counts.encodes == 1);
     host->chat_flag = false;
+
+    // The user cancels the page: the tower stops, no chat is there, and nothing falls back to the CPU
+    {
+        FakeHost h;
+        Counts c;
+        const auto m = leased_model(f, std::shared_ptr<FakeHost>(&h, [](FakeHost*) {}), c);
+        std::atomic<bool> stop{true};
+        GenerateRequest cancelled = req;
+        cancelled.cancel = &stop;
+        m->begin_page();
+        EXPECT(m->generate(cancelled).finish == FinishReason::Cancelled);
+        EXPECT(c.encodes == 1 && c.forwards == 0 && m->batch_size() == 16);  // still on the card for the next page
+    }
 
     // 1000 bytes per sequence: the largest count that fits is built
     for (const auto& [capacity, seqs] : {std::pair<size_t, int>{6500, 4}, {3500, 2}, {1500, 1}}) {

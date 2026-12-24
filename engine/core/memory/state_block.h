@@ -19,7 +19,7 @@ namespace tona::backend {
 
 enum class StateRule {
     Whole,       // every byte is state: saved and restored whole (rings, convolution state, summaries)
-    RowsPrefix,  // sections of section_bytes, in each the first `pos` rows of row_bytes (the cache of a layer or plane)
+    RowsPrefix,  // sections of section_bytes, in each the live rows of row_bytes (the cache of a layer or plane)
     Scratch,     // rewritten before it is read, or padding: not saved
 };
 
@@ -30,6 +30,12 @@ struct StatePiece {
     StateRule rule = StateRule::Whole;
     size_t section_bytes = 0;  // RowsPrefix: bytes of one section (a layer's cache rows at the capacity of the block)
     size_t row_bytes = 0;      // RowsPrefix: bytes of one position in a section
+};
+
+// Rows [row0, row0 + rows) of every section that a chat has written (a chat of a shared cache owns a region of rows)
+struct RowSpan {
+    size_t row0 = 0;
+    size_t rows = 0;
 };
 
 class StateBlock {
@@ -76,8 +82,12 @@ public:
     size_t bytes() const { return bytes_; }
     const std::vector<StatePiece>& pieces() const { return pieces_; }
 
-    // What to save at position `pos` (rows below it are live), in the order of the pieces; needs seal()
-    std::vector<Run> runs(size_t pos) const {
+    // What to save when the rows below `pos` are live (one chat from row 0); needs seal()
+    std::vector<Run> runs(size_t pos) const { return runs(std::vector<RowSpan>{{0, pos}}); }
+
+    // What to save for the given live rows of the sections, in the order of the pieces and spans; needs seal(). A span
+    // is cut at the end of the section.
+    std::vector<Run> runs(const std::vector<RowSpan>& live) const {
         if (!sealed_) fail("the block is not sealed");
         std::vector<Run> r;
         for (const StatePiece& p : pieces_) {
@@ -86,16 +96,22 @@ public:
                 r.push_back({p.offset, p.bytes});
                 continue;
             }
-            const size_t live = std::min(pos, p.section_bytes / p.row_bytes) * p.row_bytes;
-            if (live == 0) continue;
-            for (size_t s = 0; s < p.bytes / p.section_bytes; ++s) r.push_back({p.offset + s * p.section_bytes, live});
+            const size_t rows = p.section_bytes / p.row_bytes;
+            for (size_t s = 0; s < p.bytes / p.section_bytes; ++s) {
+                for (const RowSpan& sp : live) {
+                    const size_t from = std::min(sp.row0, rows), to = std::min(sp.row0 + sp.rows, rows);
+                    if (to > from)
+                        r.push_back({p.offset + s * p.section_bytes + from * p.row_bytes, (to - from) * p.row_bytes});
+                }
+            }
         }
         return r;
     }
 
-    size_t saved_bytes(size_t pos) const {
+    size_t saved_bytes(size_t pos) const { return saved_bytes(std::vector<RowSpan>{{0, pos}}); }
+    size_t saved_bytes(const std::vector<RowSpan>& live) const {
         size_t n = 0;
-        for (const Run& r : runs(pos)) n += r.bytes;
+        for (const Run& r : runs(live)) n += r.bytes;
         return n;
     }
 

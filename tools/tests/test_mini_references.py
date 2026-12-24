@@ -3,6 +3,7 @@
 """The mini models of every architecture in the offer: the generators cover every tensor role of the committed header,
 the recorded references name every mini model, and the backend check parses what tona-check prints."""
 
+import argparse
 import dataclasses
 import json
 import re
@@ -89,10 +90,19 @@ def test_backend_check_accepts_a_good_run():
     assert backend_mini_check.verdict(GOOD, RULE, True) == []
 
 
-def test_prefill_limit_has_the_floor_of_a_recorded_mini():
+@pytest.mark.parametrize(("model_id", "failures"), [("coder", 0), ("qwen4", 0), ("ministral", 1)])
+def test_a_prefill_layer_check_replaces_the_verdict_of_the_interval(monkeypatch, capsys, model_id, failures):
     wide = GOOD.replace("[-0.00378, +0.09914]", "[-0.00378, +0.45000]")
-    assert backend_mini_check.verdict(wide, RULE, True, None, None, 0.0)
-    assert backend_mini_check.verdict(wide, RULE, True, None, None, 0.626) == []
+    monkeypatch.setattr(backend_mini_check, "oracle_noise", lambda exe, model: CALM)
+    args = argparse.Namespace(backend="hip", no_prefill=False, strict=False)
+    assert backend_mini_check.report(model_id, args, "ok", wide, "tona-check", "mini.gguf") == failures
+    assert ("+0.45000" in capsys.readouterr().out) == (failures == 0)
+
+
+def test_a_model_without_a_decode_layer_check_says_so(monkeypatch):
+    monkeypatch.setattr(backend_mini_check, "check_prefill_layers", lambda a, model: (0, "prefill layers ok"))
+    failed, line = backend_mini_check.layer_check(argparse.Namespace(backend="hip"), "qwen4", "mini.gguf")
+    assert failed == 0 and "no layer verdict for the decode pass of qwen4 on hip" in line
 
 
 def test_backend_check_gives_the_free_running_oracle_comparison_no_verdict():

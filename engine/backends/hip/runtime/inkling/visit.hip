@@ -227,8 +227,8 @@ void Forward::attention_qkvr_fused(const DevLayer& L, Slot& S) {
                 r_,
                 S.hist_k,
                 S.hist_v,
-                S.K,
-                S.V,
+                kptr(S, L.local),
+                vptr(S, L.local),
                 k_,
                 v_,
                 L.k_conv,
@@ -257,7 +257,7 @@ void Forward::attention_qkvr_fused(const DevLayer& L, Slot& S) {
                 (int64_t)hist_floats_,
                 nullptr,
                 {}};
-    f.kv8_cache = S.K8;
+    f.kv8_cache = k8ptr(S, L.local);
     f.kv8_fmt = kv_row_format();
     qkvr_fused(f, st_);
     prof_->mark("conv_kv");
@@ -323,9 +323,10 @@ void Forward::attention_qkvr(const DevLayer& L, Slot& S, uint32_t slot) {
     note("Vcur", slot, vc_, kv);
     note("Rcur", slot, r_, (size_t)nh * rel);
     if (S.K8)
-        kv8_write({S.K8, kc_, vc_, nkv, hd, T, pos_, posp(), kv_row_format()}, st_);
+        kv8_write({k8ptr(S, L.local), kc_, vc_, nkv, hd, T, pos_, posp(), kv_row_format()}, st_);
     else
-        kv_write({S.K, kc_, kv, T, pos_, ring, posp()}, {S.V, vc_, kv, T, pos_, ring, posp()}, st_);
+        kv_write({kptr(S, L.local), kc_, kv, T, pos_, ring, posp()}, {vptr(S, L.local), vc_, kv, T, pos_, ring, posp()},
+                 st_);
     prof_->mark("kv_write");
 }
 
@@ -339,8 +340,8 @@ void Forward::attention(uint32_t slot, uint32_t ip) {
                  r_,
                  sink_,
                  L.rel_bias,
-                 S.K,
-                 S.V,
+                 kptr(S, L.local),
+                 vptr(S, L.local),
                  o_,
                  nh,
                  nkv,
@@ -354,7 +355,7 @@ void Forward::attention(uint32_t slot, uint32_t ip) {
                  posp(),
                  attn_scratch_,
                  attn_splits_};
-    ar.kv8 = S.K8;
+    ar.kv8 = k8ptr(S, L.local);
     ar.kv8_fmt = kv_row_format();
     attend_rel(ar, st_);
     prof_->mark("attend");

@@ -8,10 +8,12 @@
 #include "backends/cuda/models/qwen4exp/q4_cache.h"
 #include "core/memory/start_terms.h"
 #include "core/pcie_rate.h"
+#include "core/setup/host_note.h"
 #include "core/setup/kv_plan.h"
 #include "core/setup/ornith_plan.h"
 #include "models/inkling/vram_constants.h"
 #include "models/qwen4exp/miss_curve_data.h"
+#include "models/qwen4exp/model_data.h"
 
 namespace tona::install {
 
@@ -52,7 +54,10 @@ CardTerms card_terms(const Settings& s, int agents, int64_t asked) {
     const auto card = static_cast<size_t>(std::max(0.0, s.vram_gb * GB - tona::backend::kCudaContextBytes));
     t.limits.max_ctx = asked, t.limits.seqs = agents;
     t.limits.free_vram = card, t.limits.reserve_vram = static_cast<size_t>(engine_reserve_gb(s) * GB);
-    t.limits.free_ram_bytes = t.limits.total_ram_bytes = static_cast<size_t>(s.ram_gb * GB);
+    t.limits.free_ram_bytes = static_cast<size_t>(s.ram_gb * GB);
+    t.limits.total_ram_bytes =
+        static_cast<size_t>(machine_ram_gb(s) * GB);  // R grows with the machine, as in the engine
+    t.limits.priority = tona::backend::priority_of(s.priority);
     t.limits.enable_mtp = s.drafter == "mtp";
     // the card's own link is measured by the engine at its start; the setup takes the link the card reports (the
     // reference link when it does not) times the share of it that a kernel reads at
@@ -81,7 +86,7 @@ namespace {
 // The lowest context over the free memory between the setup's careful estimate and the whole card; with the head as a
 // variant where the engine's start has one
 int64_t lowest_ctx(tona::cuda::CacheChoiceInput choice, const CardTerms& t, bool head) {
-    if (t.reserve_at) choice.reserve_at = t.reserve_at;
+    if (t.reserve_at) choice.limits.reserve_vram = t.reserve_at(choice.limits.free_vram);  // as in ornith_plan.cpp
     return head ? tona::cuda::lowest_head_placement(choice, t.whole_card).ctx
                 : tona::cuda::lowest_placement(choice, t.whole_card).ctx;
 }
@@ -101,7 +106,9 @@ int64_t q4_rule_ctx(const Settings& s, const Q4File& f, int agents, int64_t aske
     in.limits = t.limits, in.options = opt;
     in.step = moe_step_shape(wp, static_cast<int>(h.n_expert), sl.kv_row(), t.device_bytes_per_s, t.read_bytes_per_s,
                              t.copy_bytes_per_s);
-    in.curve = tona::kQwen4ExpMissCurve;
+    const Q4ModelData* data = q4_model_data(h);
+    in.curve = data ? *data->miss : tona::kQwen4ExpMissCurve;
+    in.gain = data ? data->gain : nullptr;
     const bool head = q4_has_head(in);
     return lowest_ctx(head ? q4_head_choice(in) : q4_choice(in), t, head);
 }

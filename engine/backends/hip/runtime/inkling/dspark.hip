@@ -251,44 +251,29 @@ size_t DSpark::kv_row_bytes() const {
     return bytes;
 }
 
-void DSpark::export_state(uint8_t* host, hipStream_t st) const {
+void DSpark::state_regions(uint8_t*& host, std::vector<GuardedCopy::Region>& out) const {
     const size_t fb = (size_t)d_ * sizeof(float);
     const size_t kvd = (size_t)(nkv_ * hd_) * sizeof(_Float16);
-    HIPCHECK(hipMemcpyAsync(host, f_rnn_, fb, hipMemcpyDeviceToHost, st));
+    out.push_back({host, f_rnn_, fb});
     host += fb;
     for (int l = 0; l < kLayers; l++) {
         if (!layers_[l].is_swa) continue;
         const size_t rb = (size_t)layers_[l].ring * kvd;
-        HIPCHECK(hipMemcpyAsync(host, layers_[l].K_cache, rb, hipMemcpyDeviceToHost, st));
+        out.push_back({host, layers_[l].K_cache, rb});
         host += rb;
-        HIPCHECK(hipMemcpyAsync(host, layers_[l].V_cache, rb, hipMemcpyDeviceToHost, st));
-        host += rb;
-    }
-}
-
-void DSpark::import_state(const uint8_t* host, hipStream_t st) {
-    const size_t fb = (size_t)d_ * sizeof(float);
-    const size_t kvd = (size_t)(nkv_ * hd_) * sizeof(_Float16);
-    HIPCHECK(hipMemcpyAsync(f_rnn_, host, fb, hipMemcpyHostToDevice, st));
-    host += fb;
-    for (int l = 0; l < kLayers; l++) {
-        if (!layers_[l].is_swa) continue;
-        const size_t rb = (size_t)layers_[l].ring * kvd;
-        HIPCHECK(hipMemcpyAsync(layers_[l].K_cache, host, rb, hipMemcpyHostToDevice, st));
-        host += rb;
-        HIPCHECK(hipMemcpyAsync(layers_[l].V_cache, host, rb, hipMemcpyHostToDevice, st));
+        out.push_back({host, layers_[l].V_cache, rb});
         host += rb;
     }
 }
 
-void DSpark::export_kv(uint8_t* host, int64_t n_pos, hipStream_t st) const {
+void DSpark::kv_regions(uint8_t*& host, int64_t n_pos, std::vector<GuardedCopy::Region>& out) const {
     if (n_pos <= 0) return;
     const size_t nb = (size_t)n_pos * (size_t)(nkv_ * hd_) * sizeof(_Float16);
     for (int l = 0; l < kLayers; l++) {
         if (layers_[l].is_swa) continue;
-        HIPCHECK(hipMemcpyAsync(host, layers_[l].K_cache, nb, hipMemcpyDeviceToHost, st));
+        out.push_back({host, k_cache(layers_[l]), nb});
         host += nb;
-        HIPCHECK(hipMemcpyAsync(host, layers_[l].V_cache, nb, hipMemcpyDeviceToHost, st));
+        out.push_back({host, v_cache(layers_[l]), nb});
         host += nb;
     }
 }
@@ -297,20 +282,24 @@ void DSpark::kv_planes(std::vector<std::pair<const uint8_t*, size_t>>& out) cons
     const size_t row = (size_t)(nkv_ * hd_) * sizeof(_Float16);
     for (int l = 0; l < kLayers; l++) {
         if (layers_[l].is_swa) continue;
-        out.emplace_back(reinterpret_cast<const uint8_t*>(layers_[l].K_cache), row);
-        out.emplace_back(reinterpret_cast<const uint8_t*>(layers_[l].V_cache), row);
+        out.emplace_back(reinterpret_cast<const uint8_t*>(k_cache(layers_[l])), row);
+        out.emplace_back(reinterpret_cast<const uint8_t*>(v_cache(layers_[l])), row);
     }
 }
 
-void DSpark::import_kv(const uint8_t* host, int64_t n_pos, hipStream_t st) {
-    if (n_pos <= 0) return;
-    const size_t nb = (size_t)n_pos * (size_t)(nkv_ * hd_) * sizeof(_Float16);
+// Ascending chunks no longer than the distance, so that a chunk never overlaps its own source
+void DSpark::move_rows(int64_t from, int64_t to, int64_t rows, hipStream_t st) {
+    const size_t kvd = (size_t)(nkv_ * hd_);
+    const int64_t step = from - to;
     for (int l = 0; l < kLayers; l++) {
         if (layers_[l].is_swa) continue;
-        HIPCHECK(hipMemcpyAsync(layers_[l].K_cache, host, nb, hipMemcpyHostToDevice, st));
-        host += nb;
-        HIPCHECK(hipMemcpyAsync(layers_[l].V_cache, host, nb, hipMemcpyHostToDevice, st));
-        host += nb;
+        for (_Float16* plane : {layers_[l].K_cache, layers_[l].V_cache})
+            for (int64_t r = 0; r < rows; r += step) {
+                const size_t n = (size_t)std::min(step, rows - r);
+                HIPCHECK(hipMemcpyAsync(plane + (size_t)(to + r) * kvd, plane + (size_t)(from + r) * kvd,
+                                        n * kvd * sizeof(_Float16), hipMemcpyDeviceToDevice, st));
+                HIPCHECK(hipStreamSynchronize(st));
+            }
     }
 }
 
@@ -347,11 +336,11 @@ void DSpark::inject(const float* feats_dev, int n, int feat_stride, int64_t pos0
             {feats_dev + (size_t)w.off * d_, L.ctx_mix, L.ctx_norm, ctx_tmp_, w.count, feat_stride, (int)d_, eps_}, st);
         mm_q(L.k_ctx, ctx_tmp_, kv_tmp_, w.count, st, false);
         dspark_head_norm_rope(
-            {kv_tmp_, L.k_ctx_norm, L.K_cache, w.count, (int)nkv_, (int)hd_, w.pos, L.ring, eps_, rope_base_}, st);
+            {kv_tmp_, L.k_ctx_norm, k_cache(L), w.count, (int)nkv_, (int)hd_, w.pos, L.ring, eps_, rope_base_}, st);
         const bool same_path = (w.count > kMaxBlock) ||
                                (matvec_q8_batch_supported(L.k_ctx.type) == matvec_q8_batch_supported(L.v_ctx.type));
         mm_q(L.v_ctx, ctx_tmp_, kv_tmp_, w.count, st, same_path);
-        dspark_kv_write_f16({kv_tmp_, L.V_cache, w.count, kvd, w.pos, L.ring}, st);
+        dspark_kv_write_f16({kv_tmp_, v_cache(L), w.count, kvd, w.pos, L.ring}, st);
     }
 }
 
@@ -366,7 +355,7 @@ void DSpark::run_layer(int l, int nb, int64_t pos, const int64_t* pos_dev, hipSt
     mm_q(L.v, xn_, v_, nb, st, qkv_q8);
     dspark_head_norm_rope({q_, L.q_norm, nullptr, nb, (int)nh_, (int)hd_, pos, 0, eps_, rope_base_, pos_dev}, st);
     dspark_head_norm_rope({k_, L.k_norm, nullptr, nb, (int)nkv_, (int)hd_, pos, 0, eps_, rope_base_, pos_dev}, st);
-    dspark_attend({q_, k_, v_, L.K_cache, L.V_cache, o_, (int)nh_, (int)nkv_, (int)hd_, nb, pos, L.is_swa ? swa_ : 0,
+    dspark_attend({q_, k_, v_, k_cache(L), v_cache(L), o_, (int)nh_, (int)nkv_, (int)hd_, nb, pos, L.is_swa ? swa_ : 0,
                    L.ring, pos_dev, attn_scratch_},
                   st);
     mm_q(L.o, o_, xn_, nb, st);
@@ -418,12 +407,14 @@ void DSpark::capture_draft(const DsparkDraftReq& req) {
     }
     HIPCHECK(hipGraphInstantiateWithFlags(&draft_exec_[req.nb], g.get(), 0));
     draft_lm_w_[req.nb] = req.lm_head->w;
+    draft_row0_[req.nb] = row0_;
     draft_anc_[req.nb] = req.anchor_emb_dev;
 }
 
 void DSpark::replay_draft(const DsparkDraftReq& req, hipStream_t st) {
     HIPCHECK(hipMemcpyAsync(pos_dev_, &req.pos, sizeof(int64_t), hipMemcpyHostToDevice, st));
-    if (!draft_exec_[req.nb] || draft_lm_w_[req.nb] != req.lm_head->w || draft_anc_[req.nb] != req.anchor_emb_dev)
+    if (!draft_exec_[req.nb] || draft_lm_w_[req.nb] != req.lm_head->w || draft_anc_[req.nb] != req.anchor_emb_dev ||
+        draft_row0_[req.nb] != row0_)
         capture_draft(req);
     HIPCHECK(hipGraphLaunch(draft_exec_[req.nb], st));
 }

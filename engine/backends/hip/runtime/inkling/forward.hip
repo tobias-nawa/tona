@@ -152,6 +152,7 @@ Forward::Forward(const Inkling2LoopModel& m, CtxLimit ctx, const Gguf* drafter, 
         alloc_buffers();
         picks_.init((int)h_.n_layer, (int)h_.n_expert), reads_.init(w_.layers, (int)h_.n_expert);
         max_ctx_ = fit_context(ctx, drafter);
+        region_rows_ = max_ctx_;
         alloc_slots(max_ctx_);
         if (drafter) {
             dspark_ = std::make_unique<DSpark>(*drafter, DsparkCfg{max_ctx_, (int64_t)h_.d, (int64_t)h_.n_visits(),
@@ -183,19 +184,6 @@ Forward::ArenaTotals Forward::arena_totals() const {
 }
 
 Forward::~Forward() { release(); }
-
-void Forward::release() noexcept {
-    if (exec_) (void)hipGraphExecDestroy(exec_), exec_ = nullptr;
-    for (auto*& e : verify_exec_)
-        if (e) (void)hipGraphExecDestroy(e), e = nullptr;
-    if (cap_) (void)hipStreamDestroy(cap_), cap_ = nullptr;
-    if (moe_ev_) (void)hipEventDestroy(moe_ev_), moe_ev_ = nullptr;
-    auto freeh = [](auto*& p) {
-        if (p) (void)hipHostFree(p), p = nullptr;
-    };
-    freeh(logits_pin_), freeh(embed_pin_), freeh(moe_off_pin_);
-    arena_.release(), dspark_.reset();
-}
 
 void Forward::reset() {
     pos_ = 0;
@@ -430,7 +418,7 @@ void Forward::loop_passes() {
 
 void Forward::run(const int32_t* tokens, int n, Logits logits, bool keep_out) {
     if (n < 1 || n > chunk_) throw std::runtime_error("inkling::Forward: chunk width out of range");
-    if (pos_ + n > max_ctx_) throw std::runtime_error("inkling::Forward: context full");
+    if (pos_ + n > region_rows_) throw std::runtime_error("inkling::Forward: context full");
     T_ = n;
     prof_->begin(n == 1 ? "decode" : "prefill");
     embed(tokens, n);

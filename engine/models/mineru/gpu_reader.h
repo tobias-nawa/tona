@@ -100,6 +100,9 @@ public:
     // Rows for the language model of all images in order, [sum of n / merge^2, proj_dim]; empty when `cancel` stopped
     // it. The attention of an image never sees the patches of another. Throws GpuFailed.
     virtual std::vector<float> encode(const std::vector<TowerImage>& images, const std::atomic<bool>* cancel) = 0;
+    // A second flag that stops encode() between two layers like `cancel` (a chat that wants the card); the pointer
+    // stays valid for the following encode() calls. Null clears it. A tower without it just runs to its end.
+    virtual void set_yield(const std::atomic<bool>* /*yield*/) {}
 };
 
 class GpuText {

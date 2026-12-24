@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <stdexcept>
+#include <string>
 
 #include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/kernels/fp8_gemm.h"
@@ -92,7 +93,8 @@ Forward::Forward(const Mistral3Model& m, int64_t max_ctx, int prefill_chunk, boo
                fp8_dequant_k_valid(static_cast<int>(m.hp().d_ff)) &&
                fp8_dequant_k_valid(static_cast<int>(m.hp().n_head * m.hp().head_dim))),
       attn_splits_(std::clamp(attn_splits, 1, kM3AttnSplitsMax)),
-      wddm_flush_stride_(std::max(0, wddm_flush_stride)) {
+      wddm_flush_stride_(std::max(0, wddm_flush_stride)),
+      region_rows_(max_ctx) {
     m3_check_shapes(h_);
     m3_check_weights(m_);
     try {
@@ -112,7 +114,7 @@ Forward::Forward(const Mistral3Model& m, int64_t max_ctx, int prefill_chunk, boo
 
 Forward::~Forward() {
     if (st_) (void)cudaStreamSynchronize(st_);
-    if (dec_graph_) (void)cudaGraphExecDestroy(dec_graph_);
+    for (auto& [row0, g] : dec_graphs_) (void)cudaGraphExecDestroy(g);
     if (st_) (void)cudaStreamDestroy(st_);
 }
 
@@ -162,9 +164,9 @@ void Forward::alloc_buffers() {
     vc_.resize(h_.n_layer);
     kv_fmt_ = tona::ministral3::kv_format_for(h_);
     if (tona::kv8::is_quantized(kv_fmt_)) {
-        kv8_layer_bytes_ =
-            static_cast<size_t>(max_ctx_) *
+        kv8_row_bytes_ =
             tona::kv8::row_bytes(static_cast<int>(h_.n_head_kv), static_cast<int>(h_.head_dim), kv_row_format());
+        kv8_layer_bytes_ = static_cast<size_t>(max_ctx_) * kv8_row_bytes_;
         kv_arena_.alloc(static_cast<size_t>(h_.n_layer) * kv8_layer_bytes_);
         kv8_ = kv_arena_.as<uint8_t>();
         kv_scratch_.alloc(2 * static_cast<size_t>(max_ctx_) * h_.n_head_kv * h_.head_dim * sizeof(__half));
@@ -284,8 +286,8 @@ void Forward::emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int
         mv(L.v, xnd, v_.as<float>(), nb);
         rope_and_store(l, nb, pos0, pos_dev);
         AttnDecArgs da{q_.as<float>(),
-                       kc_[l],
-                       vc_[l],
+                       kc(l),
+                       vc(l),
                        part_o_.as<float>(),
                        part_m_.as<float>(),
                        part_s_.as<float>(),
@@ -297,7 +299,7 @@ void Forward::emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int
                        nb,
                        attn_splits_,
                        pos0};
-        da.kv8 = kv8_ ? kv8_layer(l) : nullptr;
+        da.kv8 = kv8_at(l);
         da.kv8_fmt = kv_row_format();
         launch_attn_decode(da, st_);
         kern::launch_quantize_q8(attn_o_.as<float>(), xqd, md, nh * hd, nb, st_);
@@ -318,14 +320,16 @@ void Forward::emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int
 }
 
 void Forward::ensure_decode_graph() {
-    if (dec_graph_) return;
+    if (dec_graphs_.contains(row0_)) return;
     GraphHandle graph;
     {
         StreamCaptureGuard cap{st_, cudaStreamCaptureModeRelaxed};
         emit_decode_step(1, pos_dev_.as<int64_t>(), 0, 1);
         cap.end(graph);
     }
-    cuda_check(cudaGraphInstantiate(&dec_graph_, graph.get(), nullptr, nullptr, 0), "graph instantiate");
+    cudaGraphExec_t exec = nullptr;
+    cuda_check(cudaGraphInstantiate(&exec, graph.get(), nullptr, nullptr, 0), "graph instantiate");
+    dec_graphs_[row0_] = exec;
 }
 
 void Forward::run_decode_one(int32_t tok, int n_logits, float* logits_out) {
@@ -338,7 +342,7 @@ void Forward::run_decode_one(int32_t tok, int n_logits, float* logits_out) {
                "copy pos");
     if (n_logits == 1) {
         ensure_decode_graph();
-        cuda_check(cudaGraphLaunch(dec_graph_, st_), "graph launch");
+        cuda_check(cudaGraphLaunch(dec_graphs_.at(row0_), st_), "graph launch");
         const size_t lb = static_cast<size_t>(h_.vocab) * sizeof(float);
         cuda_check(cudaMemcpyAsync(host_logits_.as<float>(), logits_.raw(), lb, cudaMemcpyDeviceToHost, st_),
                    "copy logits");
@@ -447,7 +451,10 @@ void Forward::run_wide(const int32_t* tokens, int n, int n_logits, float* logits
 
 void Forward::run(const int32_t* tokens, int n, int n_logits, float* logits_out) {
     if (n <= 0) return;
-    if (pos_ + n > max_ctx_) throw std::runtime_error("CUDA mistral3: context length exceeded");
+    if (pos_ + n > region_rows_)
+        throw std::runtime_error("CUDA mistral3: context length exceeded (a pass to row " + std::to_string(pos_ + n) +
+                                 " of " + std::to_string(region_rows_) +
+                                 " would write into the rows of another conversation)");
     if (!wide_types_ok_ || n < 16) {
         run_narrow_batch(tokens, n, n_logits, logits_out);
         return;

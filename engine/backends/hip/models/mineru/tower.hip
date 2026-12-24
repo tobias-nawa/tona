@@ -69,6 +69,7 @@ public:
     ~HipTower() override { (void)hipStreamDestroy(st_); }
 
     std::vector<float> encode(const std::vector<TowerImage>& images, const std::atomic<bool>* cancel) override;
+    void set_yield(const std::atomic<bool>* yield) override { yield_ = yield; }
 
 private:
     void upload();
@@ -94,6 +95,7 @@ private:
     float *post_w_ = nullptr, *post_b_ = nullptr, *mm0_b_ = nullptr, *mm2_b_ = nullptr;
     Work work_{};
     int n_blocks_ = 0;
+    const std::atomic<bool>* yield_ = nullptr;  // a chat wants the card: stop between two layers like `cancel`
 };
 
 int64_t tower_bytes(const ReaderBuild& b) {
@@ -262,7 +264,8 @@ std::vector<float> HipTower::run_group(const std::vector<TowerImage>& images, co
         run_layer(il, n, work_);
         check(hipStreamSynchronize(st_), "tower layer");  // a launch never runs longer than one layer
         check(hipGetLastError(), "tower layer");
-        if (cancel && cancel->load(std::memory_order_relaxed)) return {};
+        if ((cancel && cancel->load(std::memory_order_relaxed)) || (yield_ && yield_->load(std::memory_order_relaxed)))
+            return {};
     }
     merger(n, work_);
     std::vector<float> out(static_cast<size_t>(n / (hp_.merge * hp_.merge)) * hp_.proj_dim);

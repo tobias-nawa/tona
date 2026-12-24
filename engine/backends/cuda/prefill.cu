@@ -419,6 +419,8 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
     if (seq.pending_nb != 0) throw std::logic_error("CUDA prefill: uncommitted pass");
     check_prompt_ids(req);
     if (req.rows && std::any_of(req.tokens, req.tokens + req.n, backend::is_virtual_token)) seq.has_image = true;
+    // The head's KV grows in steps of its own; run_mtp_kv_batch writes the cells of every chunk
+    if (req.mtp) req.mtp->ensure_kv(req.slot, seq.pos + req.n, st);
     early_begin(req);
     stage_.reset(st);
     backend::PrefillYieldState ys = req.yield ? backend::make_yield_state(*req.yield) : backend::PrefillYieldState{};

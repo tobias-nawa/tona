@@ -1,0 +1,80 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Two conversations in the global KV caches of Inkling (core/memory/kv_regions.h): each owns a run of rows of every
+// global layer's cache and of the drafter's, the first from row 0, the second in the free end. The recurrent state
+// and the local window rings are not rows: they belong to the conversation that runs and move through the host when
+// the turn passes on (Backend::use_slot).
+#include <algorithm>
+#include <stdexcept>
+
+#include "backends/hip/kernels/forward_util.h"
+#include "backends/hip/runtime/inkling/dspark.h"
+#include "backends/hip/runtime/inkling/forward.h"
+#include "models/kv_int8.h"
+
+namespace tona::gpu::inkling {
+
+void Forward::release() noexcept {
+    if (exec_) (void)hipGraphExecDestroy(exec_), exec_ = nullptr;
+    for (auto*& e : verify_exec_)
+        if (e) (void)hipGraphExecDestroy(e), e = nullptr;
+    for (auto& [row0, gs] : graph_sets_) {
+        if (gs.exec) (void)hipGraphExecDestroy(gs.exec);
+        for (auto* e : gs.verify)
+            if (e) (void)hipGraphExecDestroy(e);
+    }
+    graph_sets_.clear();
+    if (cap_) (void)hipStreamDestroy(cap_), cap_ = nullptr;
+    if (moe_ev_) (void)hipEventDestroy(moe_ev_), moe_ev_ = nullptr;
+    auto freeh = [](auto*& p) {
+        if (p) (void)hipHostFree(p), p = nullptr;
+    };
+    freeh(logits_pin_), freeh(embed_pin_), freeh(moe_off_pin_);
+    arena_.release(), dspark_.reset();
+}
+
+void Forward::set_region(int64_t row0, int64_t rows) {
+    if (row0 < 0 || rows < 0 || row0 + rows > max_ctx_)
+        throw std::logic_error("inkling::Forward: region outside the cache");
+    if (row0 != row0_) {
+        GraphSet& out = graph_sets_[row0_];
+        out.exec = exec_, exec_ = nullptr;
+        for (int i = 0; i <= kVerify; i++) out.verify[i] = verify_exec_[i], verify_exec_[i] = nullptr;
+        if (auto it = graph_sets_.find(row0); it != graph_sets_.end()) {
+            exec_ = it->second.exec;
+            for (int i = 0; i <= kVerify; i++) verify_exec_[i] = it->second.verify[i];
+            graph_sets_.erase(it);
+        }
+    }
+    row0_ = row0, region_rows_ = rows;
+    if (dspark_) dspark_->set_region(row0);
+}
+
+// Ascending chunks no longer than the distance, so that a chunk never overlaps its own source
+void Forward::move_rows(int64_t from, int64_t to, int64_t rows) {
+    if (to < 0 || to >= from || from + rows > max_ctx_) throw std::logic_error("inkling::Forward: bad row move");
+    HIPCHECK(hipDeviceSynchronize());
+    const int64_t step = from - to;
+    const size_t kvd = kv_cells();
+    const size_t row8 = (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
+    const uint32_t n_core = h_.loop_end - h_.loop_start;
+    for (uint32_t slot = 0; slot < slots_.size(); slot++) {
+        const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
+        if (h_.is_local(il)) continue;
+        const Slot& s = slots_[slot];
+        for (int64_t r = 0; r < rows; r += step) {
+            const size_t n = (size_t)std::min(step, rows - r);
+            if (s.K8) {
+                HIPCHECK(hipMemcpy(s.K8 + (size_t)(to + r) * row8, s.K8 + (size_t)(from + r) * row8, n * row8,
+                                   hipMemcpyDeviceToDevice));
+                continue;
+            }
+            for (_Float16* plane : {s.K, s.V})
+                HIPCHECK(hipMemcpy(plane + (size_t)(to + r) * kvd, plane + (size_t)(from + r) * kvd,
+                                   n * kvd * sizeof(_Float16), hipMemcpyDeviceToDevice));
+        }
+    }
+    if (dspark_) dspark_->move_rows(from, to, rows, nullptr);
+}
+
+}  // namespace tona::gpu::inkling
