@@ -44,10 +44,13 @@ struct OutsideKey {
     }
 };
 
-// One file in the user's data directory beside the Lookback cache; TONA_START_CALIB_DIR names another folder (tests).
-// Empty when the environment names no user data directory.
+// One file in the user's data directory beside the Lookback cache; TONA_START_CALIB_DIR names another folder (tests,
+// measurement harnesses). Empty (nothing read, nothing written) under TONA_DETERMINISTIC=1, like the Lookback
+// sessions: a deterministic run must not depend on an earlier start. Also empty when the environment names no user
+// data directory.
 inline std::filesystem::path outside_store_dir() {
     if (const char* d = tona::env::text("TONA_START_CALIB_DIR")) return std::filesystem::path(d);
+    if (tona::env::flag("TONA_DETERMINISTIC")) return {};
     const std::filesystem::path lb = tona::base::lookback_cache_dir();
     return lb.empty() ? lb : lb.parent_path() / "start-calibration";
 }
@@ -116,6 +119,11 @@ inline bool outside_record(const std::filesystem::path& dir, const OutsideKey& k
     std::filesystem::rename(tmp, dir / "outside-vram.txt", ec);
     return !ec;
 }
+
+// What a plan takes off for a stored measure: never more than `setup_counted`, the bytes the setup counted for the same
+// load before any start had measured it. A stored value above it is not used, so a second start never gives less than
+// the setup showed.
+inline uint64_t outside_counted(uint64_t stored, uint64_t setup_counted) { return std::min(stored, setup_counted); }
 
 // The bytes the load took outside the engine's buffers: what the card lost minus what the engine allocated; 0 when
 // the card lost less (another program freed memory meanwhile)
