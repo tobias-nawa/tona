@@ -14,6 +14,7 @@
 
 #include "backends/hip/kernels/matvec/matvec_dev.h"
 #include "backends/hip/kernels/prefill_order.h"
+#include "backends/hip/platform/prefill_stages.h"
 #include "backends/hip/runtime/alloc_trace.h"
 #include "backends/hip/runtime/arch_registry.h"
 #include "backends/hip/runtime/mega_util.h"
@@ -288,6 +289,7 @@ void PrefillRun::step(size_t i, const std::vector<std::pair<uint32_t, int>>& ord
 void PrefillRun::run() {
     if (job_.nll) job_.nll->assign(job_.n, 0.0f);
     const auto order = layer_order();
+    stage_timer().begin_group(st);
     issue_layer(0);
     issue_layer(1);
     for (size_t i = 0; i < order.size(); i++) step(i, order);
@@ -298,6 +300,11 @@ void PrefillRun::run() {
                      wc_peak_ / 1e6, wc_size_ / 1e6);
     HIPCHECK(hipStreamSynchronize(st));
     HIPCHECK(hipGetLastError());
+    if (stage_timer().on()) {
+        char tag[64];
+        std::snprintf(tag, sizeof tag, "group at %lld", (long long)pos_all);
+        stage_timer().end_group(st, job_.n, tag);
+    }
     if (flags_.check)
         std::fprintf(stderr, "TONA_PF_CHECK: group at %lld: %lld checks, %lld violations\n", (long long)pos_all,
                      (long long)check_steps, (long long)check_bad);

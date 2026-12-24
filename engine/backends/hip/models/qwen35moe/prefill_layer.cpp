@@ -14,6 +14,7 @@
 #include "backends/hip/kernels/prefill_kv_split.h"
 #include "backends/hip/kernels/prefill_res.h"
 #include "backends/hip/models/qwen35moe/prefill_step.h"
+#include "backends/hip/platform/prefill_stages.h"
 #include "backends/hip/runtime/mega_extra.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "models/qwen35moe/qwen35moe.h"
@@ -64,6 +65,7 @@ void PrefillRun::Step<Qwen35MoePrefillTag>::dn_layer(const PfLayer& F, int pendi
     r_.gemmq(N.beta, B.mixed16, d, b.ba, 2 * nv, n);
     r_.gemmq(N.alpha, B.mixed16, d, b.ba + nv, 2 * nv, n);
     r_.share_x8(false);
+    stage_timer().mark(st, "DeltaNet input projections");
     launch_dn_conv_l2({b.qkv, N.ring, N.conv_w, b.conv, n, pos0, ch, D.dn_conv, 2 * D.nk, D.eps}, st);
     launch_ring_store({b.qkv, N.ring, n, pos0, ch, D.dn_conv - 1 + MEGA_BMAX}, st);
     if (pending > 0) {
@@ -71,6 +73,7 @@ void PrefillRun::Step<Qwen35MoePrefillTag>::dn_layer(const PfLayer& F, int pendi
                                  pending, M.parity_ ^ 1, b.raw,     0,   D.nk,    nv,       D.kd,     ch};
         launch_dn_recur(commit, st);
     }
+    stage_timer().mark(st, "DeltaNet convolution");
     // BT=32 chunk boundaries depend on prefill start offset, breaking checkpoint hit==cold cut invariance under
     // TONA_DETERMINISTIC=1; flags_.dn_wy falls back to launch_dn_wave unless TONA_DN_KERNEL=wy.
     const int nc = flags_.dn_wy ? n / 32 : 0;
@@ -85,8 +88,11 @@ void PrefillRun::Step<Qwen35MoePrefillTag>::dn_layer(const PfLayer& F, int pendi
     } else {
         launch_dn_wave({b.conv, b.ba, N.dt_bias, N.A, N.state, b.raw, n, D.nk, nv, D.kd, ch}, st);
     }
+    stage_timer().mark(st, "DeltaNet scan");
     launch_dn_norm_silu({b.raw, N.ssm_norm, b.z, b.o16, n, nv, D.eps}, st);
+    stage_timer().mark(st, "DeltaNet norm and output gate");
     r_.gemmq_out(N.ssm_out, b.o16, D.vd, B.y, d, n);
+    stage_timer().mark(st, "DeltaNet output projection");
 }
 
 // Full-context gated attention layer: projections, K and V into the int8 cache, attention over every cached position,
@@ -103,6 +109,7 @@ bool PrefillRun::Step<Qwen35MoePrefillTag>::attn_layer(const PfLayer& F, bool ta
     r_.gemmq(A.k, B.mixed16, d, b.tk, nkv * hd, n);
     r_.gemmq(A.v, B.mixed16, d, b.tv, nkv * hd, n);
     r_.share_x8(false);
+    stage_timer().mark(st, "Attention q, k, v projections");
     // The quantized attention's preparation without its indexer: no pool unit (block size beyond any position), no
     // indexer heads
     // An image request rotates every token by its own (t, h, w); text after an image by its cache index + the delta
@@ -111,11 +118,14 @@ bool PrefillRun::Step<Qwen35MoePrefillTag>::attn_layer(const PfLayer& F, bool ta
         {b.qfull, b.qn,    b.g, A.q_norm, b.tk, A.k_norm, b.tv, kv, M.kv_row_, nullptr, nullptr, nullptr, nullptr,
          nullptr, nullptr, n,   pos0,     nh,   nkv,      hd,   0,  0,         INT_MAX, D.eps,   D.base},
         cut, st, {M.rope_.delta, axes});
+    stage_timer().mark(st, "Attention rope and cache write");
     if (tail) return false;
     const FattnPrefillArgs a{b.qn,     kv,     M.kv_row_, b.g, b.o16, pos0, n, nh, nkv, hd, 1.0f / std::sqrt((float)hd),
                              cut.cold, cut.hot};
     if (!launch_fattn_prefill(a, st)) throw std::runtime_error("gpu::Mega: no prefill attention kernel for this shape");
+    stage_timer().mark(st, "Flash attention");
     r_.gemmq_out(A.o, b.o16, nh * hd, B.y, d, n);
+    stage_timer().mark(st, "Attention output projection");
     return true;
 }
 
@@ -126,12 +136,14 @@ void PrefillRun::Step<Qwen35MoePrefillTag>::body(uint32_t l, int j) {
     const bool tail = r_.is_tail(l);
     M.beat("prefill", (int)l);
     if (l == 0) embed_chunk(j);
+    stage_timer().mark(st, "Norms and embedding");
     if (M.h_.is_qsa(l)) {
         if (!attn_layer(F, tail)) return;
     } else {
         dn_layer(F, j == 0 ? M.pending_commit_ : 0);  // the first chunk commits the open decode tokens
     }
     launch_res_norm16({B.R, B.y, res.norm_ffn[l], B.mixed16, D.d, D.eps}, n, st);
+    stage_timer().mark(st, "Norms and embedding");
     const bool last = l + 1 == M.h_.n_layer;
     // The last layer only adds: the output norm is the head's (head_input)
     r_.moe_res_norm(l, j, last ? nullptr : res.norm_attn[l + 1], last ? nullptr : B.mixed16);
