@@ -141,30 +141,27 @@ func formatReorgUserPrompt(req ReorgRequest) string {
 	return sb.String()
 }
 
+// The keys are written in the order declared here: the explanation and the preferences before the assignments they
+// lead to. A Go map would sort them alphabetically and put the assignments first.
 func buildReorgJSONSchema() json.RawMessage {
-	schema := map[string]any{
-		"type":                 "object",
-		"additionalProperties": false,
-		"required":             []string{"explanation", "preferences", "assignments"},
-		"properties": map[string]any{
-			"explanation": map[string]any{"type": "string"},
-			"preferences": map[string]any{"type": "string"},
-			"assignments": map[string]any{
-				"type": "array",
-				"items": map[string]any{
-					"type":                 "object",
-					"additionalProperties": false,
-					"required":             []string{"doc_id", "folder"},
-					"properties": map[string]any{
-						"doc_id": map[string]any{"type": "string"},
-						"folder": map[string]any{"type": "string"},
-					},
-				},
-			},
-		},
-	}
-	raw, _ := json.Marshal(schema)
-	return raw
+	return json.RawMessage(`{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["explanation", "preferences", "assignments"],
+  "properties": {
+    "explanation": {"type": "string"},
+    "preferences": {"type": "string"},
+    "assignments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["doc_id", "folder"],
+        "properties": {"doc_id": {"type": "string"}, "folder": {"type": "string"}}
+      }
+    }
+  }
+}`)
 }
 
 func parseReorgJSON(raw string, req ReorgRequest) (ReorgProposal, error) {

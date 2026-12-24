@@ -132,7 +132,7 @@ void Forward::alloc_kv_and_scratch() {
         vc_[l] = kv_buf_.get() + (size_t)(2 * l + 1) * one_kv;
     }
     attn_splits_ = gd_attn_splits(hip_mp_count());
-    const int64_t env_chunk = env::integer("TONA_GD_CHUNK", 0);
+    const int64_t env_chunk = env::integer("TONA_PREFILL_CHUNK", 0);
     if (env_chunk > 0) {
         prefill_chunk_ = (int)std::clamp<int64_t>(env_chunk, 256, 4096);
     } else {

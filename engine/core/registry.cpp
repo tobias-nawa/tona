@@ -9,6 +9,8 @@
 #include <stdexcept>
 
 #include "models/audio/registry.h"
+#include "models/kv_choice.h"
+#include "models/model_registry.h"
 #include "models/qwen3_embed/embedder.h"
 
 namespace tona::backend::registry {
@@ -32,6 +34,11 @@ std::vector<EmbedEntry>& embed_list() {
 
 std::vector<VisionEntry>& vision_list() {
     static std::vector<VisionEntry> l;
+    return l;
+}
+
+std::vector<ReaderEntry>& reader_list() {
+    static std::vector<ReaderEntry> l;
     return l;
 }
 
@@ -177,6 +184,7 @@ const ArchSupport* Entry::support(ArchId a) const {
 bool Entry::matches_name(std::string_view n) const { return match_name_or_alias(name, aliases, n); }
 bool EmbedEntry::matches_name(std::string_view n) const { return match_name_or_alias(name, aliases, n); }
 bool VisionEntry::matches_name(std::string_view n) const { return match_name_or_alias(name, aliases, n); }
+bool ReaderEntry::matches_name(std::string_view n) const { return match_name_or_alias(name, aliases, n); }
 bool AudioEntry::matches_name(std::string_view n) const { return match_name_or_alias(name, aliases, n); }
 
 void add(Entry e) {
@@ -222,9 +230,21 @@ void check_weight_types(const Entry& e, const ModelBase& m) {
                                                  type_name(w.type), e.name, arch_name(m.arch())));
 }
 
+std::string kv_format_notice(std::string_view backend, ArchId arch) {
+    const KvPlatform p = backend == "hip"     ? KvPlatform::Hip
+                         : backend == "cuda"  ? KvPlatform::Cuda
+                         : backend == "metal" ? KvPlatform::Metal
+                                              : KvPlatform::Cpu;
+    if (p == KvPlatform::Cpu) return "";
+    for (const ModelDescriptor& d : registered_models())
+        if (d.id == arch) return kv8::resolve_from_env(d.kv_formats, p).notice;
+    return "";
+}
+
 std::unique_ptr<Backend> create(std::string_view name, const ModelBase& m, const CreateOptions& o) {
     const Entry& e = pick(name, m.arch());
     check_weight_types(e, m);
+    kv8::say_once(kv_format_notice(e.name, m.arch()));
     return e.create(m, o);
 }
 
@@ -301,6 +321,31 @@ std::shared_ptr<vision::ImageEncoder> create_vision(std::string_view name, const
         }
     }
     return factory ? factory(tower, resident) : nullptr;
+}
+
+void add_reader(ReaderEntry e) {
+    std::lock_guard lk(modality_mu());
+    upsert_modality(reader_list(), std::move(e));
+}
+
+void remove_reader(std::string_view name) {
+    std::lock_guard lk(modality_mu());
+    erase_modality(reader_list(), name);
+}
+
+std::function<mineru::GpuParts(const mineru::ReaderBuild&)> reader_builder(std::string_view name) {
+    std::lock_guard lk(modality_mu());
+    const auto& vec = reader_list();
+    if (name.empty() || name == "auto") {
+        std::string tried;
+        const ReaderEntry* chosen = find_auto_modality(vec, /*cpu_fallback=*/false, tried);
+        return chosen ? chosen->build : nullptr;
+    }
+    for (const ReaderEntry& e : vec) {
+        std::string why;
+        if (e.matches_name(name) && probe_ok(e.probe, why)) return e.build;
+    }
+    return nullptr;
 }
 
 void add_audio(AudioEntry e) {

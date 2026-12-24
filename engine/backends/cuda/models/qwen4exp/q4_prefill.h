@@ -77,6 +77,7 @@ struct Q4PrefillReq {
     Q4OffloadEngine* offload = nullptr;
     Q4MtpEngine* mtp = nullptr;
     const std::function<bool()>* stop = nullptr;  // Backend::prefill_abort(), asked between sweeps
+    const backend::ImageRows* rows = nullptr;     // rows and M-RoPE positions of the images in the prompt, or null
 };
 
 struct Q4PfMem {
@@ -215,6 +216,16 @@ private:
         std::vector<char> ple_done;
     } sw_;
     PinnedBuf h_toks_;  // tokens of a sweep, read by the kernels from mapped memory
+    // Images in the prompt: the M-RoPE axes of the tokens of a sweep and the (t, h, w) of the first member of the pool
+    // block that each token completes, [span][3] each, allocated at the first image prompt. cur_* are those of the
+    // chunk being run (null: plain positions)
+    DevBuf axes_dev_, pool_axes_dev_;
+    const int32_t* cur_axes_ = nullptr;
+    const int32_t* cur_pool_axes_ = nullptr;
+    // Replaces the table rows of the virtual ids of chunk c in m_.mixed and uploads the axes of the sweep
+    bool check_prompt_ids(const Q4PrefillReq& req) const;
+    void embed_image_rows(const Q4PrefillReq& req, int c, int nt, cudaStream_t st);
+    void upload_sweep_axes(const Q4PrefillReq& req, cudaStream_t st);
     bool ring_last_chunk_ = true;
     size_t sweep_end_step_ = 0;
     size_t step_ = 0;  // layer step of the prefill (chunk * layers + layer), the key of the ring

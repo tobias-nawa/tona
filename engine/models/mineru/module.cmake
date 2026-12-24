@@ -8,12 +8,15 @@ set(TONA_MINERU_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/prompt.cpp
     ${CMAKE_CURRENT_LIST_DIR}/sampler.cpp
     ${CMAKE_CURRENT_LIST_DIR}/generate.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/generate_many.cpp
     ${CMAKE_CURRENT_LIST_DIR}/oracle_ops.cpp
     ${CMAKE_CURRENT_LIST_DIR}/fast_ops.cpp
     ${CMAKE_CURRENT_LIST_DIR}/fast_attention.cpp
     ${CMAKE_CURRENT_LIST_DIR}/oracle_vision.cpp
     ${CMAKE_CURRENT_LIST_DIR}/oracle_lm.cpp
     ${CMAKE_CURRENT_LIST_DIR}/oracle_engine.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/gpu_plan.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/gpu_engine.cpp
     ${CMAKE_CURRENT_LIST_DIR}/model.cpp)
 
 add_library(tona_mineru_models ${TONA_MINERU_SOURCES})
@@ -26,6 +29,7 @@ tona_unit_test(mineru_load SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru_l
 tona_unit_test(mineru_oracle SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru_oracle.cpp LIBS tona_mineru_models)
 # Needs the GGUF files (about a minute on 8 threads in a release build); without them it reports a skip (77), so it is
 # still built and linted everywhere
+tona_unit_test(mineru_gpu SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru_gpu.cpp LIBS tona_mineru_models)
 tona_unit_test(mineru_parity SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mineru_parity.cpp LIBS tona_mineru_models)
 # Needs the real model files: label `model`, so `ctest -L unit` (CI, coverage) leaves it out; built always for tidy
 set_tests_properties(mineru_parity PROPERTIES LABELS model TIMEOUT 1800 SKIP_RETURN_CODE 77)

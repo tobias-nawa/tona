@@ -1,0 +1,421 @@
+# base	lang	form	text   (form: A statement, P same meaning other words, C same subject other value, R similar subject other thing, K short phrase for A, L short phrase for R, Q question about the subject of A without its value)
+db	en	A	We store the invoices in the billing database.
+db	en	P	The billing database holds all invoices.
+db	en	C	We store the invoices in the archive database.
+db	en	R	We store the user sessions in the Redis cache.
+db	de	A	Wir speichern die Rechnungen in der Abrechnungsdatenbank.
+db	de	P	Die Abrechnungsdatenbank enthält alle Rechnungen.
+db	de	C	Wir speichern die Rechnungen in der Archivdatenbank.
+db	de	R	Wir speichern die Benutzersitzungen im Redis-Cache.
+db	fr	A	Nous stockons les factures dans la base de données de facturation.
+db	fr	P	La base de données de facturation contient toutes les factures.
+db	fr	C	Nous stockons les factures dans la base de données d'archives.
+db	fr	R	Nous stockons les sessions des utilisateurs dans le cache Redis.
+db	es	A	Guardamos las facturas en la base de datos de facturación.
+db	es	P	La base de datos de facturación contiene todas las facturas.
+db	es	C	Guardamos las facturas en la base de datos de archivo.
+db	es	R	Guardamos las sesiones de los usuarios en la caché de Redis.
+db	ru	A	Мы храним счета в базе данных биллинга.
+db	ru	P	База данных биллинга содержит все счета.
+db	ru	C	Мы храним счета в архивной базе данных.
+db	ru	R	Мы храним сессии пользователей в кэше Redis.
+tests	en	A	Tests run with pytest and the fixtures live in tests/data.
+tests	en	P	We use pytest for the tests; the fixtures are in tests/data.
+tests	en	C	Tests run with unittest and the fixtures live in tests/data.
+tests	en	R	Benchmarks run with pytest-benchmark and the results go to bench/out.
+tests	de	A	Tests laufen mit pytest und die Fixtures liegen in tests/data.
+tests	de	P	Wir nutzen pytest für die Tests; die Fixtures sind in tests/data.
+tests	de	C	Tests laufen mit unittest und die Fixtures liegen in tests/data.
+tests	de	R	Benchmarks laufen mit pytest-benchmark und die Ergebnisse gehen nach bench/out.
+tests	fr	A	Les tests s'exécutent avec pytest et les fixtures se trouvent dans tests/data.
+tests	fr	P	Nous utilisons pytest pour les tests ; les fixtures sont dans tests/data.
+tests	fr	C	Les tests s'exécutent avec unittest et les fixtures se trouvent dans tests/data.
+tests	fr	R	Les benchmarks s'exécutent avec pytest-benchmark et les résultats vont dans bench/out.
+tests	es	A	Las pruebas se ejecutan con pytest y los fixtures están en tests/data.
+tests	es	P	Usamos pytest para las pruebas; los fixtures están en tests/data.
+tests	es	C	Las pruebas se ejecutan con unittest y los fixtures están en tests/data.
+tests	es	R	Los benchmarks se ejecutan con pytest-benchmark y los resultados van a bench/out.
+tests	ru	A	Тесты запускаются через pytest, а фикстуры лежат в tests/data.
+tests	ru	P	Для тестов мы используем pytest; фикстуры находятся в tests/data.
+tests	ru	C	Тесты запускаются через unittest, а фикстуры лежат в tests/data.
+tests	ru	R	Бенчмарки запускаются через pytest-benchmark, а результаты попадают в bench/out.
+deploy	en	A	Production deploys happen on Tuesdays after the review meeting.
+deploy	en	P	We deploy to production on Tuesday, after the review meeting.
+deploy	en	C	Production deploys happen on Thursdays after the review meeting.
+deploy	en	R	Staging deploys happen every night after the nightly build.
+deploy	de	A	Produktions-Deployments finden dienstags nach dem Review-Meeting statt.
+deploy	de	P	Wir deployen dienstags nach dem Review-Meeting in die Produktion.
+deploy	de	C	Produktions-Deployments finden donnerstags nach dem Review-Meeting statt.
+deploy	de	R	Staging-Deployments finden jede Nacht nach dem nächtlichen Build statt.
+deploy	fr	A	Les déploiements en production ont lieu le mardi après la réunion de revue.
+deploy	fr	P	Nous déployons en production le mardi, après la réunion de revue.
+deploy	fr	C	Les déploiements en production ont lieu le jeudi après la réunion de revue.
+deploy	fr	R	Les déploiements en préproduction ont lieu chaque nuit après le build nocturne.
+deploy	es	A	Los despliegues a producción se hacen los martes después de la reunión de revisión.
+deploy	es	P	Desplegamos a producción el martes, después de la reunión de revisión.
+deploy	es	C	Los despliegues a producción se hacen los jueves después de la reunión de revisión.
+deploy	es	R	Los despliegues a preproducción se hacen cada noche después de la compilación nocturna.
+deploy	ru	A	Деплой в продакшен проходит по вторникам после ревью-встречи.
+deploy	ru	P	Мы выкатываем в продакшен во вторник, после ревью-встречи.
+deploy	ru	C	Деплой в продакшен проходит по четвергам после ревью-встречи.
+deploy	ru	R	Деплой на стейджинг проходит каждую ночь после ночной сборки.
+retry	en	A	The retry limit for the export is five attempts.
+retry	en	P	The export may retry at most five times.
+retry	en	C	The retry limit for the export is eight attempts.
+retry	en	R	The timeout for the export is thirty seconds.
+retry	de	A	Das Wiederholungslimit für den Export beträgt fünf Versuche.
+retry	de	P	Der Export darf höchstens fünfmal wiederholt werden.
+retry	de	C	Das Wiederholungslimit für den Export beträgt acht Versuche.
+retry	de	R	Das Zeitlimit für den Export beträgt dreißig Sekunden.
+retry	fr	A	La limite de nouvelles tentatives pour l'export est de cinq essais.
+retry	fr	P	L'export peut être relancé au maximum cinq fois.
+retry	fr	C	La limite de nouvelles tentatives pour l'export est de huit essais.
+retry	fr	R	Le délai d'expiration de l'export est de trente secondes.
+retry	es	A	El límite de reintentos para la exportación es de cinco intentos.
+retry	es	P	La exportación puede reintentarse como máximo cinco veces.
+retry	es	C	El límite de reintentos para la exportación es de ocho intentos.
+retry	es	R	El tiempo de espera de la exportación es de treinta segundos.
+retry	ru	A	Лимит повторов для экспорта составляет пять попыток.
+retry	ru	P	Экспорт можно повторять не более пяти раз.
+retry	ru	C	Лимит повторов для экспорта составляет восемь попыток.
+retry	ru	R	Тайм-аут экспорта составляет тридцать секунд.
+indent	en	A	Use tabs for indentation in all Go files.
+indent	en	P	Go files are indented with tabs.
+indent	en	C	Use spaces for indentation in all Go files.
+indent	en	R	Use snake_case for variable names in all Python files.
+indent	de	A	Verwende Tabs zum Einrücken in allen Go-Dateien.
+indent	de	P	Go-Dateien werden mit Tabs eingerückt.
+indent	de	C	Verwende Leerzeichen zum Einrücken in allen Go-Dateien.
+indent	de	R	Verwende snake_case für Variablennamen in allen Python-Dateien.
+indent	fr	A	Utilise des tabulations pour l'indentation dans tous les fichiers Go.
+indent	fr	P	Les fichiers Go sont indentés avec des tabulations.
+indent	fr	C	Utilise des espaces pour l'indentation dans tous les fichiers Go.
+indent	fr	R	Utilise snake_case pour les noms de variables dans tous les fichiers Python.
+indent	es	A	Usa tabuladores para la sangría en todos los archivos Go.
+indent	es	P	Los archivos Go se sangran con tabuladores.
+indent	es	C	Usa espacios para la sangría en todos los archivos Go.
+indent	es	R	Usa snake_case para los nombres de variables en todos los archivos Python.
+indent	ru	A	Используй табуляцию для отступов во всех файлах Go.
+indent	ru	P	Файлы Go оформляются отступами из табуляции.
+indent	ru	C	Используй пробелы для отступов во всех файлах Go.
+indent	ru	R	Используй snake_case для имён переменных во всех файлах Python.
+branch	en	A	Feature branches are named after the ticket number.
+branch	en	P	Name every feature branch with the ticket number.
+branch	en	C	Feature branches are named after the author.
+branch	en	R	Release tags are named after the version number.
+branch	de	A	Feature-Branches werden nach der Ticketnummer benannt.
+branch	de	P	Benenne jeden Feature-Branch mit der Ticketnummer.
+branch	de	C	Feature-Branches werden nach dem Autor benannt.
+branch	de	R	Release-Tags werden nach der Versionsnummer benannt.
+branch	fr	A	Les branches de fonctionnalité portent le numéro du ticket.
+branch	fr	P	Nomme chaque branche de fonctionnalité avec le numéro du ticket.
+branch	fr	C	Les branches de fonctionnalité portent le nom de l'auteur.
+branch	fr	R	Les tags de version portent le numéro de version.
+branch	es	A	Las ramas de funcionalidad se nombran con el número del ticket.
+branch	es	P	Nombra cada rama de funcionalidad con el número del ticket.
+branch	es	C	Las ramas de funcionalidad se nombran con el autor.
+branch	es	R	Las etiquetas de versión se nombran con el número de versión.
+branch	ru	A	Ветки фич называются по номеру тикета.
+branch	ru	P	Называй каждую ветку фичи номером тикета.
+branch	ru	C	Ветки фич называются по имени автора.
+branch	ru	R	Теги релизов называются по номеру версии.
+lang	en	A	The user interface is English only for the first release.
+lang	en	P	For the first release we only ship the English interface.
+lang	en	C	The user interface is German only for the first release.
+lang	en	R	The documentation is written in English and German.
+lang	de	A	Die Benutzeroberfläche ist im ersten Release nur auf Englisch.
+lang	de	P	Für das erste Release liefern wir nur die englische Oberfläche aus.
+lang	de	C	Die Benutzeroberfläche ist im ersten Release nur auf Deutsch.
+lang	de	R	Die Dokumentation wird auf Englisch und Deutsch geschrieben.
+lang	fr	A	L'interface utilisateur est uniquement en anglais pour la première version.
+lang	fr	P	Pour la première version, nous ne livrons que l'interface anglaise.
+lang	fr	C	L'interface utilisateur est uniquement en allemand pour la première version.
+lang	fr	R	La documentation est rédigée en anglais et en allemand.
+lang	es	A	La interfaz de usuario es solo en inglés para la primera versión.
+lang	es	P	Para la primera versión solo entregamos la interfaz en inglés.
+lang	es	C	La interfaz de usuario es solo en alemán para la primera versión.
+lang	es	R	La documentación está escrita en inglés y alemán.
+lang	ru	A	Интерфейс пользователя в первом релизе только на английском.
+lang	ru	P	Для первого релиза мы поставляем только английский интерфейс.
+lang	ru	C	Интерфейс пользователя в первом релизе только на немецком.
+lang	ru	R	Документация пишется на английском и немецком.
+backup	en	A	Backups run every night at two and are kept for thirty days.
+backup	en	P	Nightly backups start at 02:00; we keep them for thirty days.
+backup	en	C	Backups run every night at four and are kept for ninety days.
+backup	en	R	Log files are rotated every week and kept for ten days.
+backup	de	A	Backups laufen jede Nacht um zwei Uhr und werden dreißig Tage aufbewahrt.
+backup	de	P	Nächtliche Backups starten um 02:00; wir bewahren sie dreißig Tage auf.
+backup	de	C	Backups laufen jede Nacht um vier Uhr und werden neunzig Tage aufbewahrt.
+backup	de	R	Logdateien werden jede Woche rotiert und zehn Tage aufbewahrt.
+backup	fr	A	Les sauvegardes s'exécutent chaque nuit à deux heures et sont conservées trente jours.
+backup	fr	P	Les sauvegardes nocturnes démarrent à 02:00 ; nous les gardons trente jours.
+backup	fr	C	Les sauvegardes s'exécutent chaque nuit à quatre heures et sont conservées quatre-vingt-dix jours.
+backup	fr	R	Les fichiers de log sont renouvelés chaque semaine et conservés dix jours.
+backup	es	A	Las copias de seguridad se ejecutan cada noche a las dos y se guardan treinta días.
+backup	es	P	Las copias nocturnas empiezan a las 02:00; las conservamos treinta días.
+backup	es	C	Las copias de seguridad se ejecutan cada noche a las cuatro y se guardan noventa días.
+backup	es	R	Los archivos de registro se rotan cada semana y se guardan diez días.
+backup	ru	A	Резервные копии делаются каждую ночь в два часа и хранятся тридцать дней.
+backup	ru	P	Ночные бэкапы начинаются в 02:00; мы храним их тридцать дней.
+backup	ru	C	Резервные копии делаются каждую ночь в четыре часа и хранятся девяносто дней.
+backup	ru	R	Лог-файлы ротируются каждую неделю и хранятся десять дней.
+server	en	A	The staging server runs in Frankfurt and belongs to the platform team.
+server	en	P	Our staging server lives in Frankfurt; the platform team owns it.
+server	en	C	The staging server runs in Dublin and belongs to the platform team.
+server	en	R	The build server runs in Frankfurt and belongs to the tools team.
+server	de	A	Der Staging-Server läuft in Frankfurt und gehört dem Plattform-Team.
+server	de	P	Unser Staging-Server steht in Frankfurt; das Plattform-Team betreibt ihn.
+server	de	C	Der Staging-Server läuft in Dublin und gehört dem Plattform-Team.
+server	de	R	Der Build-Server läuft in Frankfurt und gehört dem Tools-Team.
+server	fr	A	Le serveur de préproduction tourne à Francfort et appartient à l'équipe plateforme.
+server	fr	P	Notre serveur de préproduction est à Francfort ; l'équipe plateforme en est responsable.
+server	fr	C	Le serveur de préproduction tourne à Dublin et appartient à l'équipe plateforme.
+server	fr	R	Le serveur de build tourne à Francfort et appartient à l'équipe outils.
+server	es	A	El servidor de preproducción funciona en Fráncfort y pertenece al equipo de plataforma.
+server	es	P	Nuestro servidor de preproducción está en Fráncfort; el equipo de plataforma es su responsable.
+server	es	C	El servidor de preproducción funciona en Dublín y pertenece al equipo de plataforma.
+server	es	R	El servidor de compilación funciona en Fráncfort y pertenece al equipo de herramientas.
+server	ru	A	Стейджинг-сервер работает во Франкфурте и принадлежит команде платформы.
+server	ru	P	Наш стейджинг-сервер стоит во Франкфурте; им владеет команда платформы.
+server	ru	C	Стейджинг-сервер работает в Дублине и принадлежит команде платформы.
+server	ru	R	Сервер сборки работает во Франкфурте и принадлежит команде инструментов.
+gen	en	A	Never commit generated files; the build creates them.
+gen	en	P	Generated files must not be committed because the build makes them.
+gen	en	C	Always commit generated files; the build does not create them.
+gen	en	R	Never commit secrets; keep them in the vault.
+gen	de	A	Committe nie generierte Dateien; der Build erzeugt sie.
+gen	de	P	Generierte Dateien dürfen nicht committet werden, weil der Build sie erzeugt.
+gen	de	C	Committe immer generierte Dateien; der Build erzeugt sie nicht.
+gen	de	R	Committe nie Geheimnisse; bewahre sie im Tresor auf.
+gen	fr	A	Ne commite jamais les fichiers générés ; le build les crée.
+gen	fr	P	Les fichiers générés ne doivent pas être commités car le build les produit.
+gen	fr	C	Commite toujours les fichiers générés ; le build ne les crée pas.
+gen	fr	R	Ne commite jamais les secrets ; garde-les dans le coffre.
+gen	es	A	Nunca subas archivos generados; la compilación los crea.
+gen	es	P	Los archivos generados no deben subirse porque la compilación los produce.
+gen	es	C	Sube siempre los archivos generados; la compilación no los crea.
+gen	es	R	Nunca subas secretos; guárdalos en la bóveda.
+gen	ru	A	Никогда не коммить сгенерированные файлы; их создаёт сборка.
+gen	ru	P	Сгенерированные файлы нельзя коммитить, потому что их создаёт сборка.
+gen	ru	C	Всегда коммить сгенерированные файлы; сборка их не создаёт.
+gen	ru	R	Никогда не коммить секреты; храни их в хранилище.
+review	en	A	Every change needs two reviews before it is merged.
+review	en	P	A change can be merged only after two reviews.
+review	en	C	Every change needs one review before it is merged.
+review	en	R	Every release needs an approval from the product owner.
+review	de	A	Jede Änderung braucht zwei Reviews, bevor sie gemergt wird.
+review	de	P	Eine Änderung darf erst nach zwei Reviews gemergt werden.
+review	de	C	Jede Änderung braucht ein Review, bevor sie gemergt wird.
+review	de	R	Jedes Release braucht die Freigabe des Product Owners.
+review	fr	A	Chaque modification nécessite deux relectures avant d'être fusionnée.
+review	fr	P	Une modification ne peut être fusionnée qu'après deux relectures.
+review	fr	C	Chaque modification nécessite une relecture avant d'être fusionnée.
+review	fr	R	Chaque version nécessite l'accord du product owner.
+review	es	A	Cada cambio necesita dos revisiones antes de fusionarse.
+review	es	P	Un cambio solo puede fusionarse después de dos revisiones.
+review	es	C	Cada cambio necesita una revisión antes de fusionarse.
+review	es	R	Cada versión necesita la aprobación del product owner.
+review	ru	A	Каждое изменение требует двух ревью перед слиянием.
+review	ru	P	Изменение можно слить только после двух ревью.
+review	ru	C	Каждое изменение требует одного ревью перед слиянием.
+review	ru	R	Каждый релиз требует одобрения владельца продукта.
+dates	en	A	The public API returns dates as ISO 8601 strings in UTC.
+dates	en	P	Dates in the public API are ISO 8601 strings in UTC.
+dates	en	C	The public API returns dates as Unix timestamps in UTC.
+dates	en	R	The public API returns money amounts as integers in cents.
+dates	de	A	Die öffentliche API liefert Datumsangaben als ISO-8601-Strings in UTC.
+dates	de	P	Datumsangaben in der öffentlichen API sind ISO-8601-Strings in UTC.
+dates	de	C	Die öffentliche API liefert Datumsangaben als Unix-Zeitstempel in UTC.
+dates	de	R	Die öffentliche API liefert Geldbeträge als ganze Zahlen in Cent.
+dates	fr	A	L'API publique renvoie les dates sous forme de chaînes ISO 8601 en UTC.
+dates	fr	P	Les dates de l'API publique sont des chaînes ISO 8601 en UTC.
+dates	fr	C	L'API publique renvoie les dates sous forme d'horodatages Unix en UTC.
+dates	fr	R	L'API publique renvoie les montants d'argent sous forme d'entiers en centimes.
+dates	es	A	La API pública devuelve las fechas como cadenas ISO 8601 en UTC.
+dates	es	P	Las fechas de la API pública son cadenas ISO 8601 en UTC.
+dates	es	C	La API pública devuelve las fechas como marcas de tiempo Unix en UTC.
+dates	es	R	La API pública devuelve los importes de dinero como enteros en céntimos.
+dates	ru	A	Публичный API возвращает даты в виде строк ISO 8601 в UTC.
+dates	ru	P	Даты в публичном API — это строки ISO 8601 в UTC.
+dates	ru	C	Публичный API возвращает даты в виде Unix-времени в UTC.
+dates	ru	R	Публичный API возвращает денежные суммы целыми числами в центах.
+db	en	K	invoices are in the billing database
+db	en	L	user sessions are in the Redis cache
+db	de	K	Rechnungen liegen in der Abrechnungsdatenbank
+db	de	L	Benutzersitzungen liegen im Redis-Cache
+db	fr	K	les factures sont dans la base de facturation
+db	fr	L	les sessions des utilisateurs sont dans le cache Redis
+db	es	K	las facturas están en la base de datos de facturación
+db	es	L	las sesiones de usuarios están en la caché de Redis
+db	ru	K	счета хранятся в базе данных биллинга
+db	ru	L	сессии пользователей хранятся в кэше Redis
+tests	en	K	tests use pytest with fixtures in tests/data
+tests	en	L	benchmarks use pytest-benchmark
+tests	de	K	Tests nutzen pytest mit Fixtures in tests/data
+tests	de	L	Benchmarks nutzen pytest-benchmark
+tests	fr	K	les tests utilisent pytest avec des fixtures dans tests/data
+tests	fr	L	les benchmarks utilisent pytest-benchmark
+tests	es	K	las pruebas usan pytest con fixtures en tests/data
+tests	es	L	los benchmarks usan pytest-benchmark
+tests	ru	K	тесты используют pytest с фикстурами в tests/data
+tests	ru	L	бенчмарки используют pytest-benchmark
+deploy	en	K	production deploys on Tuesdays
+deploy	en	L	staging deploys every night
+deploy	de	K	Produktions-Deployments dienstags
+deploy	de	L	Staging-Deployments jede Nacht
+deploy	fr	K	les déploiements en production le mardi
+deploy	fr	L	les déploiements en préproduction chaque nuit
+deploy	es	K	los despliegues a producción los martes
+deploy	es	L	los despliegues a preproducción cada noche
+deploy	ru	K	деплой в продакшен по вторникам
+deploy	ru	L	деплой на стейджинг каждую ночь
+retry	en	K	the retry limit of the export
+retry	en	L	the timeout of the export
+retry	de	K	das Wiederholungslimit des Exports
+retry	de	L	das Zeitlimit des Exports
+retry	fr	K	la limite de nouvelles tentatives de l'export
+retry	fr	L	le délai d'expiration de l'export
+retry	es	K	el límite de reintentos de la exportación
+retry	es	L	el tiempo de espera de la exportación
+retry	ru	K	лимит повторов экспорта
+retry	ru	L	тайм-аут экспорта
+indent	en	K	tabs for indentation in Go files
+indent	en	L	snake_case for variable names in Python files
+indent	de	K	Tabs zum Einrücken in Go-Dateien
+indent	de	L	snake_case für Variablennamen in Python-Dateien
+indent	fr	K	les tabulations pour l'indentation des fichiers Go
+indent	fr	L	snake_case pour les noms de variables des fichiers Python
+indent	es	K	tabuladores para la sangría en archivos Go
+indent	es	L	snake_case para nombres de variables en archivos Python
+indent	ru	K	табуляция для отступов в файлах Go
+indent	ru	L	snake_case для имён переменных в файлах Python
+branch	en	K	feature branches are named after the ticket
+branch	en	L	release tags are named after the version
+branch	de	K	Feature-Branches heißen wie das Ticket
+branch	de	L	Release-Tags heißen wie die Version
+branch	fr	K	les branches de fonctionnalité portent le nom du ticket
+branch	fr	L	les tags de version portent le nom de la version
+branch	es	K	las ramas de funcionalidad llevan el nombre del ticket
+branch	es	L	las etiquetas de versión llevan el nombre de la versión
+branch	ru	K	ветки фич называются по тикету
+branch	ru	L	теги релизов называются по версии
+lang	en	K	the interface is English only in the first release
+lang	en	L	the documentation is in English and German
+lang	de	K	die Oberfläche ist im ersten Release nur Englisch
+lang	de	L	die Dokumentation ist auf Englisch und Deutsch
+lang	fr	K	l'interface est uniquement en anglais dans la première version
+lang	fr	L	la documentation est en anglais et en allemand
+lang	es	K	la interfaz es solo en inglés en la primera versión
+lang	es	L	la documentación está en inglés y alemán
+lang	ru	K	интерфейс в первом релизе только на английском
+lang	ru	L	документация на английском и немецком
+backup	en	K	nightly backups at two kept thirty days
+backup	en	L	log rotation every week
+backup	de	K	nächtliche Backups um zwei, dreißig Tage aufbewahrt
+backup	de	L	Logrotation jede Woche
+backup	fr	K	sauvegardes nocturnes à deux heures conservées trente jours
+backup	fr	L	rotation des logs chaque semaine
+backup	es	K	copias nocturnas a las dos guardadas treinta días
+backup	es	L	rotación de registros cada semana
+backup	ru	K	ночные бэкапы в два часа хранятся тридцать дней
+backup	ru	L	ротация логов каждую неделю
+server	en	K	the staging server is in Frankfurt with the platform team
+server	en	L	the build server is in Frankfurt with the tools team
+server	de	K	der Staging-Server steht in Frankfurt beim Plattform-Team
+server	de	L	der Build-Server steht in Frankfurt beim Tools-Team
+server	fr	K	le serveur de préproduction est à Francfort chez l'équipe plateforme
+server	fr	L	le serveur de build est à Francfort chez l'équipe outils
+server	es	K	el servidor de preproducción está en Fráncfort con el equipo de plataforma
+server	es	L	el servidor de compilación está en Fráncfort con el equipo de herramientas
+server	ru	K	стейджинг-сервер во Франкфурте у команды платформы
+server	ru	L	сервер сборки во Франкфурте у команды инструментов
+gen	en	K	never commit generated files
+gen	en	L	never commit secrets
+gen	de	K	nie generierte Dateien committen
+gen	de	L	nie Geheimnisse committen
+gen	fr	K	ne jamais commiter les fichiers générés
+gen	fr	L	ne jamais commiter les secrets
+gen	es	K	nunca subir archivos generados
+gen	es	L	nunca subir secretos
+gen	ru	K	не коммитить сгенерированные файлы
+gen	ru	L	не коммитить секреты
+review	en	K	every change needs two reviews
+review	en	L	every release needs the product owner's approval
+review	de	K	jede Änderung braucht zwei Reviews
+review	de	L	jedes Release braucht die Freigabe des Product Owners
+review	fr	K	chaque modification nécessite deux relectures
+review	fr	L	chaque version nécessite l'accord du product owner
+review	es	K	cada cambio necesita dos revisiones
+review	es	L	cada versión necesita la aprobación del product owner
+review	ru	K	каждое изменение требует двух ревью
+review	ru	L	каждый релиз требует одобрения владельца продукта
+dates	en	K	the API returns dates as ISO 8601 in UTC
+dates	en	L	the API returns money as integer cents
+dates	de	K	die API liefert Datumsangaben als ISO 8601 in UTC
+dates	de	L	die API liefert Geld als ganze Cent
+dates	fr	K	l'API renvoie les dates en ISO 8601 en UTC
+dates	fr	L	l'API renvoie l'argent en centimes entiers
+dates	es	K	la API devuelve las fechas en ISO 8601 en UTC
+dates	es	L	la API devuelve el dinero en céntimos enteros
+dates	ru	K	API возвращает даты в ISO 8601 в UTC
+dates	ru	L	API возвращает деньги целыми центами
+db	en	Q	Where do the invoices go in our system?
+db	de	Q	Wo landen die Rechnungen in unserem System?
+db	fr	Q	Où vont les factures dans notre système ?
+db	es	Q	¿Dónde van las facturas en nuestro sistema?
+db	ru	Q	Где в нашей системе лежат счета?
+tests	en	Q	How do we run the tests, and where are the fixtures?
+tests	de	Q	Wie starten wir die Tests und wo sind die Fixtures?
+tests	fr	Q	Comment lance-t-on les tests et où sont les fixtures ?
+tests	es	Q	¿Cómo ejecutamos las pruebas y dónde están los fixtures?
+tests	ru	Q	Как мы запускаем тесты и где фикстуры?
+deploy	en	Q	When do production deploys happen?
+deploy	de	Q	Wann finden die Produktions-Deployments statt?
+deploy	fr	Q	Quand ont lieu les déploiements en production ?
+deploy	es	Q	¿Cuándo se hacen los despliegues a producción?
+deploy	ru	Q	Когда проходит деплой в продакшен?
+retry	en	Q	How often does the export retry?
+retry	de	Q	Wie oft wiederholt der Export?
+retry	fr	Q	Combien de fois l'export réessaie-t-il ?
+retry	es	Q	¿Cuántas veces reintenta la exportación?
+retry	ru	Q	Сколько раз экспорт повторяет попытку?
+indent	en	Q	How do we indent Go files?
+indent	de	Q	Wie rücken wir Go-Dateien ein?
+indent	fr	Q	Comment indente-t-on les fichiers Go ?
+indent	es	Q	¿Cómo se sangran los archivos Go?
+indent	ru	Q	Как мы делаем отступы в файлах Go?
+branch	en	Q	How are feature branches named?
+branch	de	Q	Wie heißen die Feature-Branches?
+branch	fr	Q	Comment nomme-t-on les branches de fonctionnalité ?
+branch	es	Q	¿Cómo se llaman las ramas de funcionalidad?
+branch	ru	Q	Как называются ветки фич?
+lang	en	Q	Which languages does the user interface have in the first release?
+lang	de	Q	Welche Sprachen hat die Benutzeroberfläche im ersten Release?
+lang	fr	Q	Quelles langues l'interface utilisateur a-t-elle dans la première version ?
+lang	es	Q	¿Qué idiomas tiene la interfaz de usuario en la primera versión?
+lang	ru	Q	Какие языки у интерфейса пользователя в первом релизе?
+backup	en	Q	When do the backups run and how long are they kept?
+backup	de	Q	Wann laufen die Backups und wie lange werden sie aufbewahrt?
+backup	fr	Q	Quand s'exécutent les sauvegardes et combien de temps sont-elles conservées ?
+backup	es	Q	¿Cuándo se ejecutan las copias de seguridad y cuánto se guardan?
+backup	ru	Q	Когда делаются резервные копии и как долго они хранятся?
+server	en	Q	Where does the staging server run and who owns it?
+server	de	Q	Wo läuft der Staging-Server und wem gehört er?
+server	fr	Q	Où tourne le serveur de préproduction et à qui appartient-il ?
+server	es	Q	¿Dónde funciona el servidor de preproducción y de quién es?
+server	ru	Q	Где работает стейджинг-сервер и кому он принадлежит?
+gen	en	Q	Do we commit the generated files?
+gen	de	Q	Committen wir die generierten Dateien?
+gen	fr	Q	Commite-t-on les fichiers générés ?
+gen	es	Q	¿Subimos los archivos generados?
+gen	ru	Q	Коммитим ли мы сгенерированные файлы?
+review	en	Q	How many reviews does a change need before the merge?
+review	de	Q	Wie viele Reviews braucht eine Änderung vor dem Merge?
+review	fr	Q	Combien de relectures faut-il à une modification avant la fusion ?
+review	es	Q	¿Cuántas revisiones necesita un cambio antes de fusionarse?
+review	ru	Q	Сколько ревью нужно изменению перед слиянием?
+dates	en	Q	In which format does the public API return dates?
+dates	de	Q	In welchem Format liefert die öffentliche API Datumsangaben?
+dates	fr	Q	Sous quel format l'API publique renvoie-t-elle les dates ?
+dates	es	Q	¿En qué formato devuelve las fechas la API pública?
+dates	ru	Q	В каком формате публичный API возвращает даты?

@@ -150,8 +150,8 @@ private:
     RouteWait route_wait_;  // TONA_ROUTE_WAIT=1 (route_wait.h)
     PriceTracker price_;    // the measured load of the CPU as a scale on its calibrated prices (price_track.h)
     PrefetchGate pf_gate_;  // the prefetch pauses while a copy costs more than a third of a layer (prefetch_gate.h)
-    int pf_max_ = 0;        // TONA_CUDA_PREFETCH: experts copied ahead per block (0: off)
-    int pf_rank_ = 8;       // TONA_CUDA_PREFETCH_RANK: candidates per token that are looked at
+    int pf_max_ = 0;        // TONA_PREFETCH: experts copied ahead per block (0: off)
+    int pf_rank_ = 8;       // TONA_PREFETCH_RANK: candidates per token that are looked at
     std::vector<uint8_t> pf_mask_, pf_seen_;
     size_t work_cap_ = 0;
     CudaStream copy_stream_;

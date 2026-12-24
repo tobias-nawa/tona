@@ -124,10 +124,16 @@ inline bool layer_report(const LayerTally& t, bool fault) {
 struct LayersRun {
     size_t n_gen, vocab, n_layer;
     bool fault;
+    bool prefill;  // the prompt goes through the card's prefill (run_layers_prefill)
 };
+inline bool run_layers_prefill(tona::backend::Backend& be, tona::ref::Oracle& ref, const std::vector<int32_t>& ids,
+                               const LayersRun& run);
+
 inline bool run_layers(tona::backend::Backend& be, tona::ref::Oracle& ref, const std::vector<int32_t>& ids,
                        const LayersRun& run) {
-    const auto [n_gen, vocab, n_layer, fault] = run;
+    if (run.prefill) return run_layers_prefill(be, ref, ids, run);
+    const auto [n_gen, vocab, n_layer, fault, prefill] = run;
+    (void)prefill;
     TapReader tap(std::getenv("TONA_TAP_OUT"));
     layers_setup(fault);
     LayerTally tally;
@@ -140,6 +146,19 @@ inline bool run_layers(tona::backend::Backend& be, tona::ref::Oracle& ref, const
         be.commit(1);
     }
     return layer_report(tally, fault);
+}
+
+// --layers prefill: the prompt goes through the card's prefill first, which writes one tap record per token (the layer
+// ends of the chunks, core/prefill_tap.h); then the oracle steps the prompt and takes each record as the inputs of its
+// layers. A fault on the card (TONA_TAP_FAULT_ATTN_SCALE) shows at the layers it touches, not only in the logits.
+inline bool run_layers_prefill(tona::backend::Backend& be, tona::ref::Oracle& ref, const std::vector<int32_t>& ids,
+                               const LayersRun& run) {
+    TapReader tap(std::getenv("TONA_TAP_OUT"));
+    layers_setup(false);
+    be.prefill(ids.data(), (int)ids.size());
+    LayerTally tally;
+    for (const int32_t token : ids) layer_step(ref, token, tap, tally, run.n_layer);
+    return layer_report(tally, false);
 }
 
 }  // namespace tona::check

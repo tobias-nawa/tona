@@ -30,6 +30,12 @@ under `research/`, the code of the engine, and measured speeds.
 
 ## [Unreleased]
 
+### Added
+
+- Images in chat on NVIDIA cards: Ornith, Coder and Bolt accept pictures through `--mmproj` as they do on AMD, with the
+  speculative drafter on. The image tower takes about 334 MB of video memory from the expert slots, only when the model
+  comes with an image file.
+
 ## [1.0.0-rc.9] - 2026-12-24
 
 Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It contains everything listed under
@@ -37,6 +43,9 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 
 ### Added
 
+- `logprobs` and `top_logprobs` on `/v1/chat/completions`: the log-probability of every generated token and its best alternatives, for external checks of an answer. Requests without it cost nothing.
+- The chat shows under each answer how much of the model's context window the conversation fills and how fast the model wrote it ("13.2K of 131.1K tokens of context · 62 tokens per second").
+- `tona doctor --answers` asks the loaded model five small questions (a tool call, JSON to a schema, a number, a fact from a text, a form) and says for each whether the answer is right, in under a minute.
 - The app says under an answer when the engine cut it off: "The answer reached its length limit." or "The answer was
   ended because it kept repeating itself." The line stays when you reopen the chat. The engine marks the second case
   with the extra field `tona_stop: "loop"`.
@@ -125,6 +134,11 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 
 ### Changed
 
+- A response format schema is followed in the order it declares its keys in, no longer in alphabetical order: a
+  schema with `reasoning` before `answer` makes the model write the reasoning first. Lookback's own schemas keep the
+  order they had. The folder proposal of the app now writes its explanation before the assignments.
+- The `query_documents` tool of the app asks only for `mode` and `table`; a list or a search no longer has to send a
+  `field` it does not use (4 of 123 recorded tool calls broke the old schema for this reason).
 - Deleting a chat in the app also deletes what the engine kept of it: copies on the SSD and in memory, Lookback
   summaries, and the notes Tona took from it on its own; notes you asked for stay. `tona cache clear` removes the
   stored conversations of all models, and `POST /admin/forget` does the same through the API for the whole server.

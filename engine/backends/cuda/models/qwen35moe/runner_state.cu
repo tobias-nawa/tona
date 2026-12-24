@@ -197,6 +197,8 @@ void Runner::save_state() {
     s.has_saved = true;
     s.snap_pos = s.pos;
     s.snap_tokens = s.tokens;
+    s.snap_rope_delta = s.rope_delta;
+    s.snap_has_image = s.has_image;
 }
 
 void Runner::load_state() {
@@ -207,6 +209,8 @@ void Runner::load_state() {
     stream_.sync();
     s.pos = s.snap_pos;
     s.tokens = s.snap_tokens;
+    s.rope_delta = s.snap_rope_delta;
+    s.has_image = s.snap_has_image;
     s.pending_nb = 0;
     fw_nb_[cur_slot_] = 0;
 }

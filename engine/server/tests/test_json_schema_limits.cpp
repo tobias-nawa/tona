@@ -424,7 +424,7 @@ void test_many_optional_props_before_required_and_additional() {
         }
     })"));
     JsonSchemaConstrainer sp(special_cs);
-    EXPECT(sp.advance(R"({"":0,"a!":1,"a":2,"a\"b":3,"a\\b":4,"a\nb":5,"ä":6})"));
+    EXPECT(sp.advance(R"({"":0,"a":2,"a!":1,"a\"b":3,"a\\b":4,"a\nb":5,"ä":6})"));
     EXPECT(sp.is_complete());
 }
 

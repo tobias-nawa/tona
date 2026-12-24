@@ -58,6 +58,24 @@ void expect_ratios(const CheckpointThresholds& t) {
     EXPECT(t.last_msg_floor(false) == t.last_msg_min);
 }
 
+// A head of 2,800 tokens is checkpointed cold. Other heads that start with it are judged on what they add: 400 tokens
+// (a 3,200 head) and 1,300 (a 4,100 head) are under the break-even of a fork, 2,200 (a 5,000 head) are over it. Before,
+// a head that continued a checkpoint was judged like a message in the middle of a conversation (4,096 more tokens).
+void test_head_after_older_head() {
+    const CheckpointThresholds th{};  // the canonical thresholds of a cold start
+    constexpr size_t kOlder = 2800;
+    const auto pays = [&](size_t at, size_t reused, bool after_fork) {
+        return at >= reused + head_floor(th, reused, after_fork);
+    };
+    EXPECT(pays(2800, 0, false));
+    EXPECT(!pays(3200, kOlder, true));
+    EXPECT(!pays(4100, kOlder, true));
+    EXPECT(pays(5000, kOlder, true));
+    EXPECT(!pays(5000, kOlder, false));  // continuing a live conversation: speculative, as before
+    EXPECT(head_floor(th, kOlder, false) == th.last_msg_min);
+    EXPECT(head_floor(th, 0, false) == th.fork_min);
+}
+
 void test_cold_start_and_deterministic() {
     CheckpointPolicy p;
     EXPECT(!p.has_prefill());
@@ -410,6 +428,7 @@ void test_continuation_gets_no_checkpoint() {
 
 int main() {
     return tona::test::run("test_checkpoint_policy", [] {
+        test_head_after_older_head();
         test_cold_start_and_deterministic();
         test_hardware_regimes();
         test_monotonicity_and_bounds();

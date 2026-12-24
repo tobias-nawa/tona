@@ -1,0 +1,99 @@
+# Cells: "yes: <path under engine/> :: <token>" or "no: <reason or #issue>"; shared = headers of core/memory and core/experts of the feature
+
+[features.park_idle_conversation]
+title = "Give back the memory of an idle conversation when the desktop needs it"
+shared = ["core/memory/vram_monitor.h"]
+hip = "yes: backends/hip/runtime/mega.h :: take_park_request"
+cuda = "no: the monitor raises the request but no class frees a slot, so nothing is given back (#1638)"
+metal = "no: unified memory; the arena governor answers memory pressure for experts only (#1638 for idle conversations)"
+
+[features.cold_slots]
+title = "Second conversation costs no memory until it is used"
+shared = ["core/memory/slot_patch.h"]
+hip = "yes: backends/hip/runtime/mega_seq.cpp :: TONA_LAZY_SLOTS"
+cuda = "no: every slot of TONA_SEQS is allocated at load (#1638)"
+metal = "no: every slot is allocated at load (#1638)"
+
+[features.vram_governor]
+title = "Elastic expert slot pool that returns VRAM to the driver between passes"
+shared = ["core/memory/vram_governor.h", "core/memory/va_ledger.h"]
+hip = "yes: backends/hip/runtime/mega_build_slots.cpp :: TONA_VRAM_GOVERNOR"
+cuda = "no: off by default on AMD; ported when it is on by default there and measured (#1638)"
+metal = "no: unified memory, there is no VRAM pool to shrink"
+
+[features.ram_governor]
+title = "Shrink the warm expert tier when other programs need RAM"
+shared = ["core/memory/ram_governor.h"]
+hip = "no: the pinned tier is not shrunk when other programs need RAM; the 1 Hz pressure hook only evicts checkpoints (#1638)"
+cuda = "no: same as AMD (#1638)"
+metal = "yes: backends/metal/arena_purge.mm :: RamGovernorConfig"
+
+[features.cpu_expert_price]
+title = "Planner split of missed experts between the CPU and a copy, with the measured CPU price"
+shared = ["core/experts/cpu_cost.h", "core/experts/expert_split.h", "core/experts/route_rank.h", "core/experts/price_track.h"]
+hip = "yes: backends/hip/runtime/mega.h :: CpuCost"
+cuda = "yes: backends/cuda/offload.h :: PriceTracker"
+metal = "no: experts live in one unified arena, there is no CPU against copy choice"
+
+[features.prefetch_rule]
+title = "Prefetch pauses while a copy costs more than a share of a layer"
+shared = ["core/experts/prefetch_gate.h"]
+hip = "no: the fixed cap of 8 per layer is the measured optimum on AMD (lever audit); no gate needed so far"
+cuda = "yes: backends/cuda/offload.h :: PrefetchGate"
+metal = "no: the arena lookahead has its own rule (TONA_METAL_ARENA_AHEAD)"
+
+[features.unified_working_set]
+title = "Context and weights planned against the unified working set"
+shared = ["core/memory/unified_pool.h"]
+hip = "no: dedicated VRAM, no working set"
+cuda = "no: dedicated VRAM, no working set"
+metal = "yes: backends/metal/pool_check.h :: unified_pool"
+
+[features.prefill_stop_state]
+title = "Stop inside a prompt chunk puts the overwritten state back"
+shared = ["core/memory/chunk_backup.h"]
+hip = "no: the HIP engine stops at chunk and layer boundaries, where no state needs a copy (set_prefill_abort is the chunk predicate)"
+cuda = "no: the CUDA engine stops at chunk boundaries only (#1638 for a stop inside a chunk)"
+metal = "yes: backends/metal/models/inkling2/runner_stop.mm :: backup_plan"
+
+[features.kv_row_table]
+title = "KV row format of the Ornith family read from one table"
+shared = ["core/memory/kv_rows.h"]
+hip = "no: the AMD programs hard-set int8 and the registry says so for other values (models/kv_choice.h)"
+cuda = "yes: backends/cuda/models/qwen4exp/q4_plan.h :: kv_rows"
+metal = "no: f16 only on the Mac for these models; int8 rows exist for Ministral and Inkling (#1638)"
+
+[features.start_outside]
+title = "Memory the load takes outside the plan, measured at start and kept for the next start"
+shared = ["core/memory/start_terms.h", "core/memory/start_outside.h"]
+hip = "yes: backends/hip/runtime/inkling/outside_hip.h :: take_outside_off"
+cuda = "yes: backends/cuda/start_outside_dev.h :: start_outside"
+metal = "no: the Mac measures the cost of a context with two trial builds at every start (backends/metal/auto_ctx.h)"
+
+[features.hot_kv_head]
+title = "First cells of the KV cache in VRAM, the rest in pinned RAM"
+shared = ["core/memory/kv_place.h"]
+hip = "no: Ornith and Bolt have it, the Coder pins the whole cache (#1638)"
+cuda = "yes: backends/cuda/kv_plan.h :: KvSplit"
+metal = "no: unified memory"
+
+[features.expert_profile_seed]
+title = "The expert profile fills the cache at start"
+shared = ["core/experts/expert_profile.h"]
+hip = "yes: backends/hip/runtime/mega_experts.cpp :: TONA_EXPERT_PROFILE"
+cuda = "no: only Inkling reads a profile; Ornith, Bolt and Coder start with an empty cache (#1638)"
+metal = "yes: backends/metal/arena.mm :: expert_profile"
+
+[features.gpu_embedding]
+title = "Text embeddings on the graphics card"
+shared = []
+hip = "no: the embedding runs on the CPU (#1638)"
+cuda = "yes: backends/cuda/register.cpp :: add_embed"
+metal = "no: the embedding runs on the CPU (#1638)"
+
+[features.queue_wake]
+title = "The queue or clock is kept awake across an idle gap"
+shared = []
+hip = "yes: backends/hip/platform/clock_hold.h :: clock_hold"
+cuda = "no: not measured on NVIDIA at request level (#1638)"
+metal = "yes: backends/metal/keepalive.h :: TONA_METAL_KEEPALIVE_MS"

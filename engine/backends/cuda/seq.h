@@ -42,6 +42,10 @@ struct SeqState {
     bool has_saved = false;
     int64_t snap_pos = 0;
     std::vector<int32_t> snap_tokens;
+    // M-RoPE (core/image_rows.h): RoPE position minus cache index of the next token, and the same at the snapshot. A
+    // context with an image is not drafted by the MTP head (its tokens are virtual ids with no embedding row)
+    int64_t rope_delta = 0, snap_rope_delta = 0;
+    bool has_image = false, snap_has_image = false;
     int pending_nb = 0;
     int32_t pending_tokens[backend::BMAX] = {};
 };

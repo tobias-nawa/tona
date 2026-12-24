@@ -89,7 +89,9 @@ void ProgramBuilder::size_slots() {
         // later slot activation or VMM growth cannot OOM or eat into the desktop reserve
         const int64_t cold_vram = env::flag("TONA_VRAM_GOVERNOR") ? 0 : (int64_t)g_.deferred_vram_bytes();
         // The workspace is not allocated yet but belongs to the VRAM that is spoken for
-        int64_t avail = vm.free - reserve - pad - (int64_t)g_.pf_arena_bytes_ - cold_vram;
+        // The image encoder allocates beside the model, so its weights and the workspace of one image are spoken for
+        // too
+        int64_t avail = vm.free - reserve - pad - (int64_t)g_.pf_arena_bytes_ - cold_vram - g_.vision_vram_bytes_;
         if (backend::vram_limit_gb() >= 0)  // limit TONA_VRAM_GB minus what is already in use
             avail = std::min(avail, (int64_t)(backend::vram_limit_gb() * 1e9) - (int64_t)g_.vram_ - pad - cold_vram);
         g_.slots_ = (int)std::clamp<int64_t>(avail / (int64_t)per_layer_bytes_, 0, g_.experts_.max_experts());

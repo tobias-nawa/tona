@@ -9,14 +9,10 @@
 #include <memory>
 #include <vector>
 
+#include "media/image/gpu/tower_placement.h"
 #include "media/image/image_encoder.h"
 
 namespace tona::vision {
-
-enum class TowerPlacement {
-    Resident,  // all weights in VRAM from construction on
-    Streamed,  // one layer at a time from host memory into a staging buffer (the VRAM stays free between images)
-};
 
 class HipEncoder final : public ImageEncoder {
 public:

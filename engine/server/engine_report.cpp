@@ -338,4 +338,12 @@ void Engine::pump_pieces() {
     if (gen_.pieces_open()) gen_.pieces_pump(prefills_.empty() && !others_wait());
 }
 
+// The token's text and alternatives for the response; read by the route after the job is done
+void Engine::log_token(Job& j, const TokenLogprob& t) {
+    LoggedToken x{tok_.decode(t.token), t.logprob, {}};
+    for (const auto& [id, lp] : t.top) x.top.emplace_back(tok_.decode(id), lp);
+    std::lock_guard lk(j.mu);
+    j.logged.push_back(std::move(x));
+}
+
 }  // namespace tona::server

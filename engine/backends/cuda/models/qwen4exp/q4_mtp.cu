@@ -17,6 +17,7 @@
 #include "backends/cuda/models/qwen4exp/q4_mtp.h"
 #include "backends/cuda/token_check.h"
 #include "base/env.h"
+#include "core/image_rows.h"
 #include "core/memory/kv_rows.h"
 
 namespace tona::cuda {
@@ -357,7 +358,9 @@ void Q4MtpEngine::run_pass(const MtpPassReq& req, cudaStream_t st) {
     const bool kv_only = req.kv_only;
     if (nb < 1 || nb > backend::BMAX || pos0 + nb > max_ctx_) throw std::runtime_error("CUDA q4 MTP: out of range");
     ensure_kv(slot, pos0 + nb, st);
-    check_token_ids(req.toks, nb, h_.vocab, "CUDA q4 MTP");
+    int32_t ids[backend::BMAX];
+    for (int b = 0; b < nb; ++b) ids[b] = backend::table_id(req.toks[b]);
+    check_token_ids(ids, nb, h_.vocab, "CUDA q4 MTP");
     const size_t hcd_bytes = static_cast<size_t>(h_.n_hc) * h_.d * sizeof(float);
     uint8_t hv[backend::BMAX] = {};
     for (int b = 0; b < nb; ++b) {
@@ -380,7 +383,7 @@ void Q4MtpEngine::run_pass(const MtpPassReq& req, cudaStream_t st) {
                    "q4 mtp step_last");
     }
     cuda_check(
-        cudaMemcpyAsync(m_toks_.raw(), req.toks, static_cast<size_t>(nb) * sizeof(int32_t), cudaMemcpyHostToDevice, st),
+        cudaMemcpyAsync(m_toks_.raw(), ids, static_cast<size_t>(nb) * sizeof(int32_t), cudaMemcpyHostToDevice, st),
         "q4 mtp toks");
     cuda_check(cudaMemcpyAsync(m_hvalid_.raw(), hv, static_cast<size_t>(nb), cudaMemcpyHostToDevice, st), "q4 mtp hv");
     if (use_graphs_ && !kv_only) {

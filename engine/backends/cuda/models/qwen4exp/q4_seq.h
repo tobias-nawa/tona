@@ -49,6 +49,16 @@ struct Q4SeqState {
     bool has_saved = false;
     int64_t snap_pos = 0;
     std::vector<int32_t> snap_tokens;
+    // M-RoPE (core/image_rows.h): RoPE position minus cache index of the next token, and the same at the snapshot. A
+    // context with an image is not drafted by the MTP head (its virtual ids have no embedding row)
+    int64_t rope_delta = 0, snap_rope_delta = 0;
+    bool has_image = false, snap_has_image = false;
+    void take_snapshot() {
+        snap_pos = pos, snap_tokens = tokens, snap_rope_delta = rope_delta, snap_has_image = has_image;
+    }
+    void restore_snapshot() {
+        pos = snap_pos, tokens = snap_tokens, rope_delta = snap_rope_delta, has_image = snap_has_image;
+    }
     int pending_nb = 0;
     int32_t pending_tokens[backend::BMAX] = {};
 };
@@ -156,8 +166,8 @@ private:
     RouteWait route_wait_;  // TONA_ROUTE_WAIT=1 (route_wait.h)
     PriceTracker price_;    // the measured load of the CPU as a scale on its calibrated prices (price_track.h)
     PrefetchGate pf_gate_;  // the prefetch pauses while a copy costs more than a third of a layer (prefetch_gate.h)
-    int pf_max_ = 0;        // TONA_CUDA_PREFETCH: experts copied ahead per layer (0: off)
-    int pf_rank_ = 8;       // TONA_CUDA_PREFETCH_RANK: candidates per token that are looked at
+    int pf_max_ = 0;        // TONA_PREFETCH: experts copied ahead per layer (0: off)
+    int pf_rank_ = 8;       // TONA_PREFETCH_RANK: candidates per token that are looked at
     std::vector<uint8_t> pf_mask_, pf_seen_;
     size_t work_cap_ = 0;
     CudaStream copy_stream_;

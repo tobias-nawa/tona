@@ -76,6 +76,8 @@ public:
         return sum;
     }
     size_t allocations() const { return sizes_.size(); }
+    // The unused rest of the current block: allocated, held by the card, and in no buffer
+    size_t tail_bytes() const { return left_; }
 
     // One block is a 512th of the card: the unused tail is then below 0.2 % of it, and a buffer of 1/1024 of the
     // card or more is its own allocation

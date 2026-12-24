@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 )
 
@@ -27,7 +28,19 @@ type Stream struct {
 	done  bool
 	calls []ToolCall
 	ended string
+	usage *Usage
 }
+
+// Usage is what the engine reports about one answer in its last chunk: the prompt and answer tokens (their sum is how
+// much of the context window the conversation holds) and the speed of the answer (decode, tokens per second).
+type Usage struct {
+	Prompt     int     `json:"prompt"`
+	Completion int     `json:"completion"`
+	PerSecond  float64 `json:"per_second,omitempty"`
+}
+
+// Usage returns the numbers of the answer, nil when the engine sent none; valid after Next returned io.EOF.
+func (s *Stream) Usage() *Usage { return s.usage }
 
 // maxCalls and maxArgs bound what a model can make the app hold: calls per answer and bytes of arguments per call.
 const (
@@ -69,9 +82,12 @@ func (s *Stream) Next() (Delta, error) {
 			s.done = true
 			break
 		}
-		d, calls, ended, err := parseChunk(data)
+		d, calls, ended, usage, err := parseChunk(data)
 		if err != nil {
 			return Delta{}, err
+		}
+		if usage != nil {
+			s.usage = usage
 		}
 		if ended != "" {
 			s.ended = ended
@@ -142,7 +158,7 @@ func (s *Stream) addCalls(parts []chunkCall) error {
 	return nil
 }
 
-func parseChunk(data string) (Delta, []chunkCall, string, error) {
+func parseChunk(data string) (Delta, []chunkCall, string, *Usage, error) {
 	var chunk struct {
 		Choices []struct {
 			Delta struct {
@@ -153,15 +169,22 @@ func parseChunk(data string) (Delta, []chunkCall, string, error) {
 			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
 		TonaStop string `json:"tona_stop"` // the engine's own field, set only when the loop guard ended the answer
-		Error    *struct {
+		Usage    *struct {
+			Prompt     int `json:"prompt_tokens"`
+			Completion int `json:"completion_tokens"`
+		} `json:"usage"`
+		Timings *struct {
+			PerSecond float64 `json:"predicted_per_second"`
+		} `json:"timings"`
+		Error *struct {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
 	if err := json.Unmarshal([]byte(data), &chunk); err != nil {
-		return Delta{}, nil, "", fmt.Errorf("engine sent an unreadable chunk: %w", err)
+		return Delta{}, nil, "", nil, fmt.Errorf("engine sent an unreadable chunk: %w", err)
 	}
 	if chunk.Error != nil {
-		return Delta{}, nil, "", fmt.Errorf("engine error: %s", chunk.Error.Message)
+		return Delta{}, nil, "", nil, fmt.Errorf("engine error: %s", chunk.Error.Message)
 	}
 	var d Delta
 	var calls []chunkCall
@@ -177,5 +200,12 @@ func parseChunk(data string) (Delta, []chunkCall, string, error) {
 		d.Reasoning += c.Delta.Reasoning
 		calls = append(calls, c.Delta.ToolCalls...)
 	}
-	return d, calls, ended, nil
+	var usage *Usage
+	if chunk.Usage != nil && chunk.Usage.Prompt+chunk.Usage.Completion > 0 {
+		usage = &Usage{Prompt: chunk.Usage.Prompt, Completion: chunk.Usage.Completion}
+		if chunk.Timings != nil && chunk.Timings.PerSecond > 0 && !math.IsInf(chunk.Timings.PerSecond, 0) {
+			usage.PerSecond = chunk.Timings.PerSecond
+		}
+	}
+	return d, calls, ended, usage, nil
 }

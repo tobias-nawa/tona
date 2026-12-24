@@ -61,10 +61,14 @@ struct GenerateResult {
     int new_tokens = 0;
 };
 
+struct GpuOffer;  // gpu_reader.h
+
 struct LoadOptions {
     int n_threads = 0;           // 0: TONA_READER_THREADS or a share of the cores (at most 8)
     bool deterministic = false;  // also on when TONA_DETERMINISTIC=1
     bool oracle = false;         // FP32 reference path (slow); the parity tests use it
+    // The card the reader may use (null: the CPU path). Not used with `oracle`.
+    std::shared_ptr<const GpuOffer> gpu;
 };
 
 class Model {
@@ -79,6 +83,17 @@ public:
 
     // One request at a time per Model (the KV cache is per Model). Throws std::runtime_error on invalid input.
     virtual GenerateResult generate(const GenerateRequest& req) = 0;
+
+    // Independent requests as one batched run when the compute path has one (batch_size() > 1); otherwise one after the
+    // other. The results come back in the order of the requests.
+    virtual std::vector<GenerateResult> generate_many(const std::vector<GenerateRequest>& reqs) {
+        std::vector<GenerateResult> out;
+        out.reserve(reqs.size());
+        for (const GenerateRequest& r : reqs) out.push_back(generate(r));
+        return out;
+    }
+    // Requests one generate_many call takes at once without a loop (1 on the CPU path)
+    virtual int batch_size() const { return 1; }
 };
 
 // Resizes interleaved RGB with the bicubic filter of PIL (Image.Resampling.BICUBIC), including the support widening
