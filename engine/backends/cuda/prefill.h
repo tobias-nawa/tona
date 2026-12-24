@@ -33,6 +33,12 @@ struct ExpBucket {
     int offset = 0;
 };
 
+// A batch of expert tasks already on the device
+struct PreTasks {
+    kern::MoeTcTask* d = nullptr;
+    int n = 0;
+};
+
 struct RawMat {
     uint32_t type = 0;
     const uint8_t* ptr = nullptr;
@@ -126,6 +132,11 @@ private:
     void run_vram_experts(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps, cudaStream_t st);
     bool moe_tc_eligible(const DevMoe& moe, size_t n_vram_exps) const;
     int build_moe_tc_tasks(const std::vector<std::pair<int, int>>& experts, int& max_end, kern::MoeTcTask* tasks);
+    bool launch_tc_batch(const TcWeights& w, const PreTasks& t, cudaStream_t st);
+    bool preupload_tasks(const std::vector<std::vector<std::pair<int, int>>>& batches, cudaStream_t st);
+    std::vector<std::vector<std::pair<int, int>>> plan_tc_batches(const std::vector<std::pair<int, int>>& vram_exps,
+                                                                  const std::vector<std::pair<int, int>>& early_hit,
+                                                                  const std::vector<int>& host_exps) const;
     bool run_experts_tc(const TcWeights& w, const std::vector<std::pair<int, int>>& experts, cudaStream_t st);
     bool run_vram_experts_tc(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps, cudaStream_t st);
     void run_staged_batch(const DevMoe& moe, const uint8_t* raw, const std::vector<std::pair<int, int>>& batch,
@@ -177,6 +188,11 @@ private:
     bool early_on_ = false;  // this request copies the streamed experts of the next layer early
     int visit_ = 0;          // MoE layers run in this request, so the bank parity of the layer being run
     uint32_t cur_layer_ = 0;
+    int early_after_ = 0;        // tokens of the next chunk, 0 when this is the last
+    std::vector<PreTasks> pre_;  // task lists of the batches of this layer, in run order
+    size_t pre_next_ = 0;
+    bool pre_active_ = false;
+    cudaEvent_t ev_pre_ = nullptr;  // the task lists of this layer are on the device: the early copy may start
     StageTimer prof_;
     bool stage_host_ = false;  // the experts being run are the streamed ones (labels of the stage table)
     size_t tasks_cap_ = 0;     // entries of one region of h_moe_tasks_

@@ -85,12 +85,53 @@ int PrefillEngine::build_moe_tc_tasks(const std::vector<std::pair<int, int>>& ex
     return n_tasks;
 }
 
+// Launches the gate/up and down kernels of one batch whose task list is on the device
+bool PrefillEngine::launch_tc_batch(const TcWeights& w, const PreTasks& t, cudaStream_t st) {
+    const int d = static_cast<int>(h_.d);
+    const int eff = static_cast<int>(h_.expert_ff);
+    kern::MoeTcGateUpArgs ga{m_.xn_f16, w.gate, w.up,    m_.all_idx, t.d, m_.w_f16,
+                             w.row_g,   w.eb_g, w.row_u, w.eb_u,     d,   eff};
+    kern::MoeTcDownArgs da{m_.w_f16, w.down, m_.all_idx, m_.all_w, t.d, m_.moe_acc, w.row_d, w.eb_d, d, eff};
+    const bool gu = kern::launch_moe_tc_gate_up(w.type_g, w.type_u, t.n, ga, st);
+    prof_.mark(st, stage_host_ ? "host_gate_up" : "vram_gate_up");
+    const bool dn = gu && kern::launch_moe_tc_down(w.type_d, t.n, da, st);
+    prof_.mark(st, stage_host_ ? "host_down" : "vram_down");
+    return dn;
+}
+
+// Uploads the task lists of all batches of a layer in one copy, so the compute stream does no host-to-device copy
+// while the early copy of the next layer holds the PCIe link; false: a batch would not take the tensor-core path
+bool PrefillEngine::preupload_tasks(const std::vector<std::vector<std::pair<int, int>>>& batches, cudaStream_t st) {
+    const int eff = static_cast<int>(h_.expert_ff);
+    const int region = tasks_region_++ & 1;
+    cuda_check(cudaEventSynchronize(ev_tasks_[region]), "pf tasks region free");
+    auto* tasks = h_moe_tasks_.as<kern::MoeTcTask>() + static_cast<size_t>(region) * tasks_cap_;
+    auto* d_tasks = reinterpret_cast<kern::MoeTcTask*>(m_.y0);
+    pre_.clear();
+    size_t total = 0;
+    for (const auto& batch : batches) {
+        int max_end = 0;
+        const int n = build_moe_tc_tasks(batch, max_end, tasks + total);
+        if (n <= 0 || total + static_cast<size_t>(n) > tasks_cap_ || static_cast<size_t>(max_end) * eff > w_f16_elems_)
+            return false;
+        pre_.push_back({d_tasks + total, n});
+        total += static_cast<size_t>(n);
+    }
+    const size_t bytes = total * sizeof(kern::MoeTcTask);
+    if (bytes > y_elems_ * sizeof(float)) return false;
+    cuda_check(cudaMemcpyAsync(d_tasks, tasks, bytes, cudaMemcpyHostToDevice, st), "pf moe_tc tasks");
+    cuda_check(cudaEventRecord(ev_tasks_[region], st), "pf ev_tasks");
+    prof_.mark(st, "vram_tasks");
+    pre_next_ = 0;
+    return true;
+}
+
 // Grouped tensor-core path over the given experts; false means "not taken" and the caller uses cuBLASLt. The same
 // kernels run for the experts in VRAM slots and for streamed ones, so a token's result does not depend on which experts
 // the cache holds (tokens under TONA_DETERMINISTIC=1 must not depend on residency).
 bool PrefillEngine::run_experts_tc(const TcWeights& w, const std::vector<std::pair<int, int>>& experts,
                                    cudaStream_t st) {
-    const int d = static_cast<int>(h_.d);
+    if (pre_active_) return launch_tc_batch(w, pre_[pre_next_++], st);
     const int eff = static_cast<int>(h_.expert_ff);
     // Two regions of the host task list: the copy of the last call may still be queued behind its kernels
     const int region = tasks_region_++ & 1;
@@ -105,14 +146,7 @@ bool PrefillEngine::run_experts_tc(const TcWeights& w, const std::vector<std::pa
     cuda_check(cudaMemcpyAsync(d_tasks, tasks, task_bytes, cudaMemcpyHostToDevice, st), "pf moe_tc tasks");
     cuda_check(cudaEventRecord(ev_tasks_[region], st), "pf ev_tasks");
     prof_.mark(st, stage_host_ ? "host_tasks" : "vram_tasks");
-    kern::MoeTcGateUpArgs ga{m_.xn_f16, w.gate, w.up,    m_.all_idx, d_tasks, m_.w_f16,
-                             w.row_g,   w.eb_g, w.row_u, w.eb_u,     d,       eff};
-    kern::MoeTcDownArgs da{m_.w_f16, w.down, m_.all_idx, m_.all_w, d_tasks, m_.moe_acc, w.row_d, w.eb_d, d, eff};
-    const bool gu = kern::launch_moe_tc_gate_up(w.type_g, w.type_u, n_tasks, ga, st);
-    prof_.mark(st, stage_host_ ? "host_gate_up" : "vram_gate_up");
-    const bool dn = gu && kern::launch_moe_tc_down(w.type_d, n_tasks, da, st);
-    prof_.mark(st, stage_host_ ? "host_down" : "vram_down");
-    return dn;
+    return launch_tc_batch(w, {d_tasks, n_tasks}, st);
 }
 
 bool PrefillEngine::run_vram_experts_tc(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps,
@@ -238,6 +272,26 @@ void PrefillEngine::build_buckets(uint32_t l, int n_tok, OffloadEngine* offload,
     }
 }
 
+// The batches of one layer in the order they run: the card experts, the early-copied ones, the late-copied ones
+std::vector<std::vector<std::pair<int, int>>> PrefillEngine::plan_tc_batches(
+    const std::vector<std::pair<int, int>>& vram_exps, const std::vector<std::pair<int, int>>& early_hit,
+    const std::vector<int>& host_exps) const {
+    std::vector<std::vector<std::pair<int, int>>> out;
+    if (!vram_exps.empty()) out.push_back(vram_exps);
+    for (size_t i = 0; i < early_hit.size(); i += kStageBatch) {
+        const size_t cnt = std::min<size_t>(kStageBatch, early_hit.size() - i);
+        out.emplace_back(early_hit.begin() + i, early_hit.begin() + i + cnt);
+    }
+    for (size_t i = 0; i < host_exps.size(); i += kStageBatch) {
+        std::vector<std::pair<int, int>> batch;
+        for (size_t j = i; j < std::min(host_exps.size(), i + kStageBatch); ++j) {
+            batch.emplace_back(host_exps[j], static_cast<int>(j - i));
+        }
+        out.push_back(std::move(batch));
+    }
+    return out;
+}
+
 // The experts the early copy did not cover: copied after the route is known, two batches in flight
 void PrefillEngine::run_late_experts(const DevMoe& moe, const HostLayerExps& he, const std::vector<int>& host_exps,
                                      cudaStream_t st) {
@@ -301,6 +355,10 @@ void PrefillEngine::run_moe_layer(uint32_t l, int n_tok, OffloadEngine* offload,
     if (!host_exps.empty()) {
         enqueue_host_batch(he, host_exps, 0, std::min<size_t>(kStageBatch, host_exps.size()), 0);
     }
+    pre_active_ = moe_tc_eligible(moe, 1) && preupload_tasks(plan_tc_batches(vram_exps, early_hit, host_exps), st);
+    if (!pre_active_) pre_.clear();
+    cuda_check(cudaEventRecord(ev_pre_, st), "pf ev_pre");
+    early_next(l, n_tok, early_after_);
     stage_host_ = false;
     run_vram_experts(moe, vram_exps, st);
     prof_.mark(st, "vram_rest");
@@ -308,6 +366,7 @@ void PrefillEngine::run_moe_layer(uint32_t l, int n_tok, OffloadEngine* offload,
     run_early_experts(moe, early_hit, st);
     run_late_experts(moe, he, host_exps, st);
     prof_.mark(st, "host_rest");
+    pre_active_ = false;
     stage_host_ = false;
     kern::k_moe_prefill_finish<<<n_tok, 256, 0, st>>>(m_.H, m_.moe_acc, m_.sh_down, moe.shexp_gate_inp.as<float>(),
                                                       m_.xn_f32, d);

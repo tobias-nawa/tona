@@ -62,6 +62,7 @@ PrefillEngine::PrefillEngine(const Weights& w, const Qwen35Hparams& h, int chunk
         cuda_check(cudaEventCreateWithFlags(&ev_free_[i], cudaEventDisableTiming), "pf ev_free");
         cuda_check(cudaEventCreateWithFlags(&ev_tasks_[i], cudaEventDisableTiming), "pf ev_tasks");
     }
+    cuda_check(cudaEventCreateWithFlags(&ev_pre_, cudaEventDisableTiming), "pf ev_pre");
     cuda_check(cudaEventCreateWithFlags(&ev_moe_go_, cudaEventDisableTiming), "pf ev_moe_go");
     for (int i = 0; i < kExpertStreams; ++i) {
         cuda_check(cudaEventCreateWithFlags(&ev_moe_done_[i], cudaEventDisableTiming), "pf ev_moe_done");
@@ -75,6 +76,7 @@ PrefillEngine::~PrefillEngine() {
     (void)cudaStreamSynchronize(copy_stream_.get());
     for (int i = 0; i < kExpertStreams; ++i) (void)cudaStreamSynchronize(moe_streams_[i].get());
     if (ev_moe_go_) cudaEventDestroy(ev_moe_go_);
+    if (ev_pre_) cudaEventDestroy(ev_pre_);
     for (int i = 0; i < kExpertStreams; ++i) {
         if (ev_moe_done_[i]) cudaEventDestroy(ev_moe_done_[i]);
     }
@@ -461,6 +463,7 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
         stop_prefill_if_asked(req.stop, st, "pf abort sync");
         const int nt = std::min(chunk_size_, req.n - off);
         const int64_t pos0 = seq.pos;
+        early_after_ = std::min(chunk_size_, req.n - off - nt);
         prof_.begin_pass(st);
         cuda_check(cudaMemcpyAsync(m_.toks, req.tokens + off, static_cast<size_t>(nt) * sizeof(int32_t),
                                    cudaMemcpyHostToDevice, st),
@@ -468,7 +471,6 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
         kern::k_embed_batch<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(
             {w_.tok_embd().ptr(), w_.tok_embd().type, w_.tok_embd().row_bytes, d, m_.toks, nt, m_.H});
         for (uint32_t l = 0; l < h_.n_layer; ++l) {
-            early_next(l, nt, std::min(chunk_size_, req.n - off - nt));
             kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(m_.H, w_.layers()[l].attn_norm.as<float>(), m_.xn_f16, nullptr,
                                                        d, h_.rms_eps);
             prof_.mark(st, "norm");

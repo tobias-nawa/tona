@@ -72,6 +72,7 @@ void PrefillEngine::early_issue(uint32_t l, int n_tok, int visit) {
     const int par = visit & 1;
     cudaStream_t cst = early_stream_.get();
     cuda_check(cudaStreamWaitEvent(cst, b.free_ev[par], 0), "pf early wait free");
+    cuda_check(cudaStreamWaitEvent(cst, ev_pre_, 0), "pf early wait tasks");
     const HostLayerExps& he = w_.layers()[l].host_exps;
     std::fill(b.slot_of[par].begin(), b.slot_of[par].end(), -1);
     size_t n = 0;
