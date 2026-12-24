@@ -5,6 +5,7 @@
 // so a conversation that keeps a screenshot in its history pays for it once.
 #pragma once
 
+#include <functional>
 #include <list>
 #include <memory>
 #include <string>
@@ -28,6 +29,11 @@ public:
     const backend::ImageRows* begin(const std::vector<vision::ImageSpan>& spans, const std::vector<ImagePart>& images,
                                     size_t n_tokens);
     void end() { rows_.lookup = nullptr; }
+    // Where the encoder gets device memory for one encode: `lend(bytes)` returns it, null when there is none
+    void set_lender(size_t bytes, std::function<void*(size_t)> lend) {
+        lend_bytes_ = bytes;
+        lend_ = std::move(lend);
+    }
     int encoded() const { return encoded_; }  // images encoded since start
 
 private:
@@ -39,6 +45,8 @@ private:
     int width_;
     size_t keep_;
     int encoded_ = 0;
+    size_t lend_bytes_ = 0;
+    std::function<void*(size_t)> lend_;
     backend::ImageRows rows_;
     std::vector<Rows> cur_;                                   // rows of the spans of the running job
     std::unordered_map<int32_t, std::pair<int, int>> where_;  // virtual id -> (span, row)

@@ -19,6 +19,7 @@ int64_t layer_matrices(const TowerLayer& l) {
 
 TowerVram tower_vram(const Mmproj& tower, int max_tokens, bool resident) {
     TowerVram v;
+    v.lendable = !resident;
     int64_t widest = 0;
     for (const TowerLayer& l : tower.layers()) {
         widest = std::max(widest, layer_matrices(l));

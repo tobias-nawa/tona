@@ -57,6 +57,36 @@ OffloadLimits read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
     return lim;
 }
 
+// The image encoder beside the model: what it holds between two images is kept free; the rest is lent from the
+// borrowed expert arena of the prefill for the time of an image, when that arena is large enough, so a chat without
+// images loses no expert slot for it. Otherwise the plan keeps all of it free.
+struct VisionPlan {
+    OffloadPlan op;
+    OffloadLimits lim;
+    size_t lend = 0;
+};
+
+VisionPlan plan_with_vision(const Qwen35MoeModel& m, const SeqLayout& sl, const KvPlanOptions& kv_opt,
+                            const OffloadLimits& start, const backend::CreateOptions& o) {
+    const size_t vision = static_cast<size_t>(std::max<int64_t>(o.vision_vram_bytes, 0));
+    const size_t lend = std::min(vision, static_cast<size_t>(std::max<int64_t>(o.vision_lend_bytes, 0)));
+    const auto plan_at = [&](OffloadLimits& l) {
+        return plan_lowering_ctx(
+            l, [&](const OffloadLimits& x) { return plan_offload_vram_split(m.plan(), m.hp(), sl, x, kv_opt); },
+            [](const OffloadPlan& p) { return p.dense_fits; });
+    };
+    VisionPlan r{{}, start, lend};
+    r.lim.reserve_vram += vision - lend;
+    r.op = plan_at(r.lim);
+    if (lend > 0 && borrow_arena_min_bytes(r.op, m.plan().expert_bytes) < lend) {
+        r.lim = start;
+        r.lim.reserve_vram += vision;
+        r.op = plan_at(r.lim);
+        r.lend = 0;
+    }
+    return r;
+}
+
 class CudaBackend final : public backend::Backend {
 public:
     CudaBackend(const Qwen35MoeModel& m, const backend::CreateOptions& o)
@@ -64,6 +94,7 @@ public:
           max_ctx_(o.max_ctx),
           vocab_(m.hp().vocab),
           hidden_(m.hp().d),
+          n_layer_(static_cast<int>(m.hp().n_layer)),
           mrope_ok_(m.hp().rope_sections[0] == 11 && m.hp().rope_sections[1] == 11 && m.hp().rope_sections[2] == 10) {
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
         if (o.mtp) unsupported("external MTP head");
@@ -74,11 +105,10 @@ public:
         OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
         const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
         apply_outside(lim, okey);
-        lim.reserve_vram +=
-            static_cast<size_t>(std::max<int64_t>(o.vision_vram_bytes, 0));  // image encoder beside the model
-        const OffloadPlan op = plan_lowering_ctx(
-            lim, [&](const OffloadLimits& l) { return plan_offload_vram_split(m.plan(), m.hp(), sl, l, kv_opt); },
-            [](const OffloadPlan& p) { return p.dense_fits; });
+        const VisionPlan vp = plan_with_vision(m, sl, kv_opt, lim, o);
+        const OffloadPlan& op = vp.op;
+        lim = vp.lim;
+        lend_bytes_ = vp.lend;
         note_lowered_ctx("CUDA backend", o.max_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.max_ctx;
         log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);
@@ -148,6 +178,16 @@ public:
     }
 
     void commit(int m) override { run_->commit(m); }
+
+    // The arena the prefill borrows from the tail layers' expert slots: free for the image encoder between passes.
+    // The cache of those layers is dropped (as at the start of a prefill) and refills by misses.
+    void* lend_scratch(size_t bytes) override {
+        if (lend_bytes_ == 0 || bytes > lend_bytes_ || bytes > w_->borrow_arena_bytes()) return nullptr;
+        cuda_check(cudaDeviceSynchronize(), "lend_scratch sync");
+        if (OffloadEngine* off = run_->offload_engine())
+            off->evict_layers(n_layer_ - w_->borrow_layers(), w_->borrow_layers());
+        return w_->borrow_arena();
+    }
 
     // The tower of the server has to match this model: the rows are as wide as the hidden size and the attention
     // layers rotate with the interleaved sections 11, 11, 10 that the kernels hard-code (kernels/mrope.h)
@@ -303,7 +343,9 @@ private:
     int64_t max_ctx_ = 0;
     uint32_t vocab_ = 0;
     uint32_t hidden_ = 0;
+    int n_layer_ = 0;
     bool mrope_ok_ = false;
+    size_t lend_bytes_ = 0;  // what lend_scratch may give the image encoder (0: nothing, the plan keeps it free)
     const backend::ImageRows* image_rows_ = nullptr;  // rows of the images of the next prefill (set_image_rows)
     std::unique_ptr<Weights> w_;
     std::unique_ptr<Runner> run_;

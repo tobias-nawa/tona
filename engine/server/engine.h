@@ -35,7 +35,8 @@ public:
     int64_t max_ctx() const { return gen_.max_ctx(); }
     int64_t kv_fast_ctx() const { return gen_.kv_fast_ctx(); }
     // Image encoder of the loaded tower, once at start before the first request; without one, a job with images fails
-    void set_image_encoder(std::shared_ptr<vision::ImageEncoder> enc, int width);
+    // lend_bytes: what the encoder carves from memory lent by the backend per image (0: it allocates for itself)
+    void set_image_encoder(std::shared_ptr<vision::ImageEncoder> enc, int width, int64_t lend_bytes = 0);
     // Callback invoked asynchronously on sustained critical OS memory pressure while idle.
     void set_pressure_unload(std::function<void()> on_unload);
     // Overrides live OS pressure probing for unit tests (enables the hook even under TONA_DETERMINISTIC=1).

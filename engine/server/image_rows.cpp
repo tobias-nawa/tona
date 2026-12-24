@@ -52,6 +52,12 @@ ImageRowCache::Rows ImageRowCache::rows_of(const vision::ImageSpan& sp, const st
         }
     const vision::Image& src = *images.at(size_t(sp.image)).img;
     const vision::Image tiny = vision::resize_bicubic(src, sp.plan.px_w, sp.plan.px_h);
+    void* lent = lend_ ? lend_(lend_bytes_) : nullptr;
+    enc_->set_scratch(lent, lent ? lend_bytes_ : 0);
+    struct Release {
+        vision::ImageEncoder& e;
+        ~Release() { e.set_scratch(nullptr, 0); }
+    } release{*enc_};
     Rows r = std::make_shared<const std::vector<float>>(enc_->encode(tiny, sp.plan));
     if (r->size() != size_t(sp.rows) * size_t(width_)) throw std::runtime_error("encoder returned a wrong row count");
     encoded_++;

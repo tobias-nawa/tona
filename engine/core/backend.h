@@ -61,6 +61,13 @@ public:
         (void)rows;
         return false;
     }
+    // Device memory for the image encoder for the time of one encode, `bytes` long, from an arena the backend owns
+    // anyway (the borrowed expert slots of the prefill); the slots in it are dropped and refill by misses. Null: none
+    // (the default), and the encoder allocates for itself. Engine thread, between passes.
+    virtual void* lend_scratch(size_t bytes) {
+        (void)bytes;
+        return nullptr;
+    }
     // Between passes, from the engine thread: housekeeping of the backend (the VRAM governor). True: call again every
     // 250 ms while idle; false: nothing to do ever (the default)
     virtual bool vram_tick() { return false; }
