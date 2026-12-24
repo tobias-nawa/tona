@@ -6,6 +6,7 @@
 // restore computed them again from position 0, pos / BMAX passes with h = 0 for all but the last.
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <stdexcept>
 #include <vector>
 
@@ -81,6 +82,20 @@ bool sizes_as_announced(const backend::Backend& be, const backend::HostSnap& sna
     return ok;
 }
 
+// The pooled indexer rows of the complete blocks, plane by plane: the row of the block in progress is never written
+// and holds what the device had there, in the trunk's pool as well
+bool pool_blocks_equal(const backend::HostSnap& a, const backend::HostSnap& b, const backend::SnapLayout& l) {
+    if (a.pool.size() != b.pool.size() || a.pos != b.pos) return false;
+    if (l.pool_planes == 0) return true;
+    const size_t rows = a.pool.size() / (l.pool_planes * l.pool_row_bytes);
+    const size_t done = static_cast<size_t>(a.pos) / l.pool_block;
+    for (size_t p = 0; p < l.pool_planes; ++p) {
+        const size_t off = p * rows * l.pool_row_bytes;
+        if (std::memcmp(a.pool.data() + off, b.pool.data() + off, done * l.pool_row_bytes) != 0) return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 int mtp_switch_check(backend::Backend& be, const Tokenizer& tok, const MtpOptions& o, size_t vocab) {
@@ -115,7 +130,8 @@ int mtp_switch_check(backend::Backend& be, const Tokenizer& tok, const MtpOption
     be.stash(end_back);
     // Entries the head computed again after the switch are the bytes it computed the first time (the rows from
     // the saved valid on are zero in a snapshot, so checkpoints of one prefix can share the head's planes)
-    const bool same_bytes = end_stay.state == end_back.state && end_stay.kv == end_back.kv;
+    const bool same_bytes = end_stay.state == end_back.state && end_stay.kv == end_back.kv &&
+                            pool_blocks_equal(end_stay, end_back, be.snap_layout());
 
     const bool same_tokens = stay.trunk == back.trunk;
     const bool same_picks = stay.picks == back.picks;
