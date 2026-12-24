@@ -149,8 +149,8 @@ void test_rows_equal_the_engine() {
     EXPECT(kv::model_of(kOrnith).cuda.pos_bytes == int64_t{10} * 1152);
     EXPECT(static_cast<int64_t>(compute_seq_layout(ornith_hp(), false).kv_row()) ==
            int64_t{10} * 2048);  // TONA_KV_FORMAT=f16
-    EXPECT(kv::model_of(kOrnith).cuda.drafter_vram_bytes ==
-           static_cast<int64_t>(2 * ornith_hp().n_head_kv * ornith_hp().head_dim * 2));
+    // the MTP head's layer follows the format of the trunk (MtpSlots allocates kv_k_one and kv_v_one per position)
+    EXPECT(kv::model_of(kOrnith).cuda.drafter_vram_bytes == static_cast<int64_t>(l.kv_k_one() + l.kv_v_one()));
 }
 
 // Bytes per position of every row of the table against the layout function of the engine that owns the model. The
@@ -180,7 +180,7 @@ EngineRow engine_row_of(const std::string_view id) {
     };
     if (id == kOrnith) {
         const SeqLayout l = compute_seq_layout(ornith_hp(), kKvInt8Default);
-        r.kv = static_cast<int64_t>(l.kv_row()), r.drafter = int64_t{2} * 2 * 256 * 2;
+        r.kv = static_cast<int64_t>(l.kv_row()), r.drafter = static_cast<int64_t>(l.kv_k_one() + l.kv_v_one());
     } else if (id == "qwen4-35b-a3b") {
         q4(40, true);
     } else if (id == "coder-iq1_m") {
