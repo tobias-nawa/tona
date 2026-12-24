@@ -117,11 +117,20 @@ __device__ __noinline__ void op_fattn_prep(const MegaOp& op, const Ctx& c) {
     }
 }
 
-__device__ __forceinline__ int fattn_tstep(const Ctx& c, int g, int& g_sh) {
+// op.i[2]: 0 = the tile of the card, 1 = one token per tile, 2 = packed rows (tests of the other choice). RDNA3 takes
+// one token per tile: its packed rows do not give the bits of width 1 (test_gpu_fattn on the V710: 17 of 27 decode
+// cases differ packed, 0 unpacked; RDNA4 gives them)
+__device__ __forceinline__ int fattn_tstep(const MegaOp& op, const Ctx& c, int g, int& g_sh) {
     const bool pow2_g = g > 0 && (g & (g - 1)) == 0;
     g_sh = pow2_g ? __ffs(g) - 1 : 0;
     const int max_t = pow2_g ? (16 >> g_sh) : 1;
-    const bool pack = max_t >= 2 && c.nb >= 2 && fa_chunk(c.pos + 1) == fa_chunk(c.pos + c.nb);
+#ifdef TONA_HIP_RDNA3
+    const bool card_packs = false;
+#else
+    const bool card_packs = true;
+#endif
+    const bool wanted = op.i[2] == 2 || (op.i[2] == 0 && card_packs);
+    const bool pack = wanted && max_t >= 2 && c.nb >= 2 && fa_chunk(c.pos + 1) == fa_chunk(c.pos + c.nb);
     return pack ? std::min(max_t, c.nb) : 1;
 }
 
@@ -130,7 +139,7 @@ __device__ __forceinline__ void fattn_store(const MegaOp& op, const Ctx& c, int 
                                             const fa::float8& acc, int lane) {
     const int nh = op.i[0], nkv = op.i[1], g = nh / nkv;
     int g_sh = 0;
-    const int t_step = fattn_tstep(c, g, g_sh);
+    const int t_step = fattn_tstep(op, c, g, g_sh);
     const int b0 = (it / FA_SPL / nkv) * t_step;
     const int nt = std::min(t_step, c.nb - b0);
     const int kvh = it / FA_SPL % nkv, s = it % FA_SPL;
@@ -165,7 +174,7 @@ __device__ __noinline__ void op_fattn_split(const MegaOp& op, const Ctx& c) {
     constexpr int HD = Cfg.hd;
     const int nh = op.i[0], nkv = op.i[1], g = nh / nkv;
     int g_sh = 0;
-    const int t_step = fattn_tstep(c, g, g_sh);
+    const int t_step = fattn_tstep(op, c, g, g_sh);
     const int n_groups = t_step > 1 ? (c.nb + t_step - 1) / t_step : c.nb;
     const fa::Lds<HD> l = fa::lds_of<HD>(c.sm);
     const int lane = c.lane;
