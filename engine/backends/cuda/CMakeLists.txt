@@ -81,6 +81,7 @@ add_library(tona_backend_cuda STATIC
     models/granite_docling/backend.cu
     models/qwen3_embed/embedder.cu
     models/mineru/tower.cu
+    models/mineru/text.cu
     register.cpp)
 # --fmad=false: a multiply and an add stay two roundings, as in the CPU reference; the kernels write fmaf where the
 # reference has std::fma

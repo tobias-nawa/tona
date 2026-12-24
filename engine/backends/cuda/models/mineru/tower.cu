@@ -8,6 +8,8 @@
 #include <format>
 
 #include "backends/cuda/cuda.h"
+#include "backends/cuda/models/mineru/arena.h"
+#include "backends/cuda/models/mineru/text.h"
 #include "backends/cuda/models/mineru/tower.h"
 #include "backends/cuda/models/mineru/tower_kernels.h"
 #include "models/mineru/oracle_ops.h"
@@ -18,46 +20,7 @@ namespace {
 
 using namespace tona::mineru;
 
-void check(cudaError_t e, const char* what) {
-    if (e != cudaSuccess) throw GpuFailed(std::format("{}: {}", what, cudaGetErrorString(e)));
-}
-
 int pad32(int v) { return (v + 31) / 32 * 32; }
-
-// Bump allocator over one block of device memory: lent by the owner of the card, or allocated here once
-class Arena {
-public:
-    Arena(const GpuArena& lent, int64_t need) {
-        if (lent.base) {
-            base_ = static_cast<uint8_t*>(lent.base);
-            cap_ = lent.bytes;
-        } else {
-            check(cudaMalloc(reinterpret_cast<void**>(&base_), static_cast<size_t>(need)), "cudaMalloc");
-            cap_ = static_cast<size_t>(need);
-            own_ = true;
-        }
-    }
-    ~Arena() {
-        if (own_) (void)cudaFree(base_);
-    }
-    Arena(const Arena&) = delete;
-    Arena& operator=(const Arena&) = delete;
-    template <class T>
-    T* take(int64_t count) {
-        off_ = (off_ + 255) / 256 * 256;
-        const size_t bytes = static_cast<size_t>(count) * sizeof(T);
-        if (off_ + bytes > cap_) throw GpuFailed("the memory given to the reader tower does not suffice");
-        T* p = reinterpret_cast<T*>(base_ + off_);
-        off_ += bytes;
-        return p;
-    }
-    size_t used() const { return off_; }
-
-private:
-    uint8_t* base_ = nullptr;
-    size_t cap_ = 0, off_ = 0;
-    bool own_ = false;
-};
 
 // Matrices of one layer on the card, the three attention kernels stacked into one [3 E][E] matrix
 struct Mats {
@@ -352,7 +315,17 @@ namespace tona::cuda {
 
 mineru::GpuParts build_reader(const mineru::ReaderBuild& b) {
     mineru::GpuParts parts;
-    if (b.placement != mineru::GpuPlacement::None) parts.tower = reader::make_tower(b, b.arena);
+    if (b.placement == mineru::GpuPlacement::None) return parts;
+    // Memory lent by the owner of the card holds the tower first, the text model after it
+    mineru::GpuArena tower_arena = b.arena, text_arena = b.arena;
+    if (b.arena.base) {
+        const size_t tower = (static_cast<size_t>(reader::tower_bytes(b)) + 255) / 256 * 256;
+        tower_arena.bytes = tower;
+        text_arena.base = static_cast<uint8_t*>(b.arena.base) + tower;
+        text_arena.bytes = b.arena.bytes > tower ? b.arena.bytes - tower : 0;
+    }
+    parts.tower = reader::make_tower(b, tower_arena);
+    parts.text = reader::make_text(b, text_arena);
     return parts;
 }
 
