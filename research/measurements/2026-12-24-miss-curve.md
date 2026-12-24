@@ -53,8 +53,27 @@ Kolibri: no code (always the full 262,144 positions). Expert slots with 65,536 a
 free VRAM 7,700 / 11,700 / 15,850 MiB: IQ2_XS 100 vs 91 (-9.0%), 184 vs 174 (-5.4%), 270 vs 261 (-3.3%); Q4_K_M 46 vs
 42 (-8.7%), 83 vs 79 (-4.8%), 121 vs 117 (-3.3%).
 
-Not measured: Bolt curve (no trace; its curve stays empty, the rule moves nothing there), the Ornith 122B (file not on
-the farm or the PC: no curve yet), a replay of an Ornith routing trace against the bench counters (the trace start is
-queued on the farm), speed of any placement against another on a card.
+Estimated tokens per second of Ornith under the 10% rule (decode without MTP, from the price and the curve above, no card
+run; the two-agent rows are before the shared budget: a lone chat loses 13.6% and 12.8% of the one-agent base-context rate
+there, so context and second chat together exceed 10% until that step is written):
+
+| Card (free) | Agents | Lone chat: context per agent, slots per layer, tok/s | Base-context chat: slots, tok/s |
+|---|---|---|---|
+| 12 GB (11,700 MiB) | 1 | 262,144, 93, 73 | 123, 81 |
+| 12 GB | 2 (before the shared budget) | 154,624, 83, 70 | 110, 78 |
+| 16 GB (15,850 MiB) | 1 | 262,144, 150, 87 | 180, 94 |
+| 16 GB | 2 (before the shared budget) | 194,304, 128, 82 | 167, 91 |
+
+Bolt: no curve yet. The routing trace of a start with 144 slots per layer (4 cold prompts, 128 new tokens, 378 decode
+passes) replays with the LRU model at 0.144 misses per union at 144 slots, while the engine recorded 0.0527 in that start
+(its pick order and warm seed differ from the replay), so the method is not proven for this model and the curve stays empty
+(the rule moves nothing there).
+
+Ornith routing trace (139 slots, MTP, 4 cold prompts of 7.8K tokens, 220 decode passes) replayed with LRU: 0.052 misses per
+union at 139 slots against 0.0439 that the engine recorded in that start (replay 18% above). The replay counts per union
+of the tokens of one pass, the bench per pick, so the other slot counts do not compare one to one.
+
+Not measured: the Ornith 122B (file not on the farm or the PC: no curve yet), speed of any placement against another on
+a card.
 
 Sources: backend bench counters of the farm, `tools/cache_sim/curve.py`, `engine/models/{qwen35moe,qwen4exp}/miss_curve_data.h`.
