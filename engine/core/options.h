@@ -14,6 +14,13 @@ struct MtpHead;
 
 namespace tona::backend {
 
+// VRAM a plan keeps free for the image encoder: what it holds between two images, plus the lent part unless the arena a
+// backend lends from (arena_bytes; 0 when unknown or none) holds it. A setup that cannot know the arena passes 0 and
+// gets the whole: what it shows is never more than what the engine keeps.
+inline int64_t vision_kept_free(int64_t vram_bytes, int64_t lend_bytes, int64_t arena_bytes) {
+    return arena_bytes >= lend_bytes ? vram_bytes - lend_bytes : vram_bytes;
+}
+
 struct CreateOptions {
     int64_t max_ctx = 0;               // length of the KV cache
     std::vector<int64_t> feat_layers;  // inputs of these layers are kept per token, for the DFlash drafter

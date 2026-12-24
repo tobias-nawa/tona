@@ -227,7 +227,9 @@ void Engine::set_image_encoder(std::shared_ptr<vision::ImageEncoder> enc, int wi
     image_rows_ = std::make_unique<ImageRowCache>(std::move(enc), width);
     // The encoder works in expert slots the backend lends for one encode; the rows are host memory when it returns
     if (lend_bytes > 0)
-        image_rows_->set_lender(size_t(lend_bytes), [this](size_t n) { return gen_.backend().lend_scratch(n); });
+        image_rows_->set_lender(
+            size_t(lend_bytes), [this](size_t n) { return gen_.backend().lend_scratch(n); },
+            [this] { gen_.backend().return_scratch(); });
 }
 
 void Engine::set_pressure_unload(std::function<void()> on_unload) {

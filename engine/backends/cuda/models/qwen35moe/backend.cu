@@ -17,6 +17,7 @@
 #include "backends/cuda/prefill.h"
 #include "backends/cuda/refusal.h"
 #include "backends/cuda/start_outside_dev.h"
+#include "backends/cuda/vision_lend.h"
 #include "backends/cuda/vram_audit.h"
 #include "backends/cuda/vram_tick.h"
 #include "backends/cuda/weights.h"
@@ -57,36 +58,6 @@ OffloadLimits read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
     return lim;
 }
 
-// The image encoder beside the model: what it holds between two images is kept free; the rest is lent from the
-// borrowed expert arena of the prefill for the time of an image, when that arena is large enough, so a chat without
-// images loses no expert slot for it. Otherwise the plan keeps all of it free.
-struct VisionPlan {
-    OffloadPlan op;
-    OffloadLimits lim;
-    size_t lend = 0;
-};
-
-VisionPlan plan_with_vision(const Qwen35MoeModel& m, const SeqLayout& sl, const KvPlanOptions& kv_opt,
-                            const OffloadLimits& start, const backend::CreateOptions& o) {
-    const size_t vision = static_cast<size_t>(std::max<int64_t>(o.vision_vram_bytes, 0));
-    const size_t lend = std::min(vision, static_cast<size_t>(std::max<int64_t>(o.vision_lend_bytes, 0)));
-    const auto plan_at = [&](OffloadLimits& l) {
-        return plan_lowering_ctx(
-            l, [&](const OffloadLimits& x) { return plan_offload_vram_split(m.plan(), m.hp(), sl, x, kv_opt); },
-            [](const OffloadPlan& p) { return p.dense_fits; });
-    };
-    VisionPlan r{{}, start, lend};
-    r.lim.reserve_vram += vision - lend;
-    r.op = plan_at(r.lim);
-    if (lend > 0 && borrow_arena_min_bytes(r.op, m.plan().expert_bytes) < lend) {
-        r.lim = start;
-        r.lim.reserve_vram += vision;
-        r.op = plan_at(r.lim);
-        r.lend = 0;
-    }
-    return r;
-}
-
 class CudaBackend final : public backend::Backend {
 public:
     CudaBackend(const Qwen35MoeModel& m, const backend::CreateOptions& o)
@@ -105,10 +76,17 @@ public:
         OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
         const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
         apply_outside(lim, okey);
-        const VisionPlan vp = plan_with_vision(m, sl, kv_opt, lim, o);
+        const auto vp = plan_with_vision<OffloadPlan>(
+            lim, o,
+            [&](OffloadLimits& l) {
+                return plan_lowering_ctx(
+                    l, [&](const OffloadLimits& x) { return plan_offload_vram_split(m.plan(), m.hp(), sl, x, kv_opt); },
+                    [](const OffloadPlan& p) { return p.dense_fits; });
+            },
+            [&](const OffloadPlan& p) { return borrow_arena_min_bytes(p, m.plan().expert_bytes); });
         const OffloadPlan& op = vp.op;
         lim = vp.lim;
-        lend_bytes_ = vp.lend;
+        loan_.allow(vp.lend);
         note_lowered_ctx("CUDA backend", o.max_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.max_ctx;
         log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);
@@ -169,6 +147,7 @@ public:
     }
 
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override {
+        loan_.check_pass();
         const float* lg = run_->forward(slots, n, k, tok, true);
         stats_.launches += k;
         if (k > 1) stats_.multi_passes += 1;
@@ -182,12 +161,13 @@ public:
     // The arena the prefill borrows from the tail layers' expert slots: free for the image encoder between passes.
     // The cache of those layers is dropped (as at the start of a prefill) and refills by misses.
     void* lend_scratch(size_t bytes) override {
-        if (lend_bytes_ == 0 || bytes > lend_bytes_ || bytes > w_->borrow_arena_bytes()) return nullptr;
-        cuda_check(cudaDeviceSynchronize(), "lend_scratch sync");
-        if (OffloadEngine* off = run_->offload_engine())
-            off->evict_layers(n_layer_ - w_->borrow_layers(), w_->borrow_layers());
-        return w_->borrow_arena();
+        return loan_.lend(bytes, w_->borrow_arena(), w_->borrow_arena_bytes(), [&] {
+            cuda_check(cudaDeviceSynchronize(), "lend_scratch sync");
+            if (OffloadEngine* off = run_->offload_engine())
+                off->evict_layers(n_layer_ - w_->borrow_layers(), w_->borrow_layers());
+        });
     }
+    void return_scratch() override { loan_.give_back(); }
 
     // The tower of the server has to match this model: the rows are as wide as the hidden size and the attention
     // layers rotate with the interleaved sections 11, 11, 10 that the kernels hard-code (kernels/mrope.h)
@@ -199,6 +179,7 @@ public:
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
+        const ScratchLoan::Prefill in_prefill(loan_);
         const int min_pf = static_cast<int>(env::integer("TONA_CUDA_PREFILL_MIN", 64));
         const bool images = image_rows_ && std::any_of(tokens, tokens + n, backend::is_virtual_token);
         const bool batched = pf_ && pf_->available();
@@ -345,7 +326,7 @@ private:
     uint32_t hidden_ = 0;
     int n_layer_ = 0;
     bool mrope_ok_ = false;
-    size_t lend_bytes_ = 0;  // what lend_scratch may give the image encoder (0: nothing, the plan keeps it free)
+    ScratchLoan loan_;                                // the image encoder in the borrowed arena
     const backend::ImageRows* image_rows_ = nullptr;  // rows of the images of the next prefill (set_image_rows)
     std::unique_ptr<Weights> w_;
     std::unique_ptr<Runner> run_;

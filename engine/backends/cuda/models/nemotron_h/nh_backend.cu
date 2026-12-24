@@ -20,6 +20,7 @@
 #include "backends/cuda/models/nemotron_h/nh_weights.h"
 #include "backends/cuda/refusal.h"
 #include "backends/cuda/start_outside_dev.h"
+#include "backends/cuda/vision_lend.h"
 #include "backends/cuda/vram_audit.h"
 #include "backends/cuda/vram_tick.h"
 #include "base/env.h"
@@ -64,6 +65,32 @@ OffloadLimits nh_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs, s
     return lim;
 }
 
+// The plan with the image encoder beside the model: kept free only where the arena of the borrowed layers cannot take
+// it
+VisionPlan<NhOffloadPlan> plan_with_images(const NemotronHMoeModel& m, const NhSeqLayout& sl,
+                                           const KvPlanOptions& kv_opt, const OffloadLimits& lim,
+                                           const backend::CreateOptions& o, int seqs) {
+    int used = 0;  // experts a token uses in the MoE blocks
+    for (const NemotronLayer& l : m.layers()) used = std::max<int>(used, static_cast<int>(l.n_used));
+    const KvShape shape{static_cast<size_t>(seqs), 0, sl.kv_row_bytes, sl.kv_row_bytes, 0, used};
+    return plan_with_vision<NhOffloadPlan>(
+        lim, o,
+        [&](OffloadLimits& l0) {
+            return plan_lowering_ctx(
+                l0,
+                [&](const OffloadLimits& l) {
+                    return plan_kv_split<NhOffloadPlan>(shape, l, kv_opt, [&](const OffloadLimits& h) {
+                        return plan_nh_offload_vram(m.plan(), m.hp(), m.layers(), sl, h);
+                    });
+                },
+                [](const NhOffloadPlan& p) { return p.base.dense_fits; });
+        },
+        // The arena is allocated only when the borrowed layers hold the whole pool: the pool is its least size
+        [](const NhOffloadPlan& p) {
+            return p.base.borrow_prefill_scratch && !p.base.resident ? p.base.prefill_pool_bytes : size_t{0};
+        });
+}
+
 class NhCudaBackend final : public backend::Backend {
 public:
     NhCudaBackend(const NemotronHMoeModel& m, const backend::CreateOptions& o)
@@ -81,20 +108,10 @@ public:
         OffloadLimits lim = nh_read_limits(dev_, max_ctx_, seqs, dr_res);
         const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
         apply_outside(lim, okey);
-        lim.reserve_vram +=
-            static_cast<size_t>(std::max<int64_t>(o.vision_vram_bytes, 0));  // image encoder beside the model
-        const size_t seqs_n = static_cast<size_t>(seqs);
-        int used = 0;  // experts a token uses in the MoE blocks
-        for (const NemotronLayer& l : m.layers()) used = std::max<int>(used, static_cast<int>(l.n_used));
-        const KvShape shape{seqs_n, 0, sl.kv_row_bytes, sl.kv_row_bytes, 0, used};
-        const NhOffloadPlan op = plan_lowering_ctx(
-            lim,
-            [&](const OffloadLimits& l) {
-                return plan_kv_split<NhOffloadPlan>(shape, l, kv_opt, [&](const OffloadLimits& h) {
-                    return plan_nh_offload_vram(m.plan(), m.hp(), m.layers(), sl, h);
-                });
-            },
-            [](const NhOffloadPlan& p) { return p.base.dense_fits; });
+        const auto vp = plan_with_images(m, sl, kv_opt, lim, o, seqs);
+        const NhOffloadPlan& op = vp.op;
+        lim = vp.lim;
+        loan_.allow(vp.lend);
         note_lowered_ctx("CUDA nemotron_h_moe", o.max_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.base.max_ctx;
         log_kv_split(op.base, lim.max_ctx, sl.kv_row_bytes, kv_int8);
@@ -168,6 +185,7 @@ public:
     }
 
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override {
+        loan_.check_pass();
         const float* lg = run_->forward(slots, n, k, tok, true);
         stats_.launches += k;
         if (k > 1) stats_.multi_passes += 1;
@@ -176,6 +194,15 @@ public:
     }
 
     void commit(int m) override { run_->commit(m); }
+
+    // The arena the prefill borrows from the tail layers' expert slots (see CudaBackend::lend_scratch of qwen35moe)
+    void* lend_scratch(size_t bytes) override {
+        return loan_.lend(bytes, w_->borrow_ptr(), w_->borrow_bytes(), [&] {
+            cuda_check(cudaDeviceSynchronize(), "lend_scratch sync");
+            if (NhOffloadEngine* off = run_->offload_engine()) off->evict_tail_layers(w_->borrow_layers());
+        });
+    }
+    void return_scratch() override { loan_.give_back(); }
 
     // Rows as wide as the hidden size; the model has no RoPE, so no positions come with them
     bool set_image_rows(const backend::ImageRows* rows) override {
@@ -186,6 +213,7 @@ public:
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
+        const ScratchLoan::Prefill in_prefill(loan_);
         const int min_pf = static_cast<int>(env::integer("TONA_CUDA_PREFILL_MIN", 64));
         const bool images = image_rows_ && std::any_of(tokens, tokens + n, backend::is_virtual_token);
         const bool batched = pf_ && pf_->available();
@@ -346,6 +374,7 @@ private:
     int64_t max_ctx_ = 0;
     uint32_t vocab_ = 0;
     uint32_t hidden_ = 0;
+    ScratchLoan loan_;                                // the image encoder in the borrowed arena
     const backend::ImageRows* image_rows_ = nullptr;  // rows of the images of the next prefill (set_image_rows)
     std::unique_ptr<NhWeights> w_;
     std::unique_ptr<NhRunner> run_;
