@@ -85,7 +85,7 @@ public:
         int used = 0;  // experts a token uses in the MoE blocks
         for (const NemotronLayer& l : m.layers()) used = std::max<int>(used, static_cast<int>(l.n_used));
         const KvShape shape{seqs_n, 0, sl.kv_row_bytes, sl.kv_row_bytes, 0, used};
-        const NhOffloadPlan op = plan_lowering_ctx(
+        NhOffloadPlan op = plan_lowering_ctx(
             lim,
             [&](const OffloadLimits& l) {
                 return plan_kv_split<NhOffloadPlan>(shape, l, kv_opt, [&](const OffloadLimits& h) {

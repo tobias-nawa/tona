@@ -73,7 +73,7 @@ public:
         const size_t mtp_wb = q4_mtp_weight_bytes(o.mtp);
         const KvShape shape{
             static_cast<size_t>(seqs), 0, sl.kv_row(), sl.kv_row(), 0, static_cast<int>(m.hp().n_expert_used)};
-        const OffloadPlan op = plan_lowering_ctx(
+        OffloadPlan op = plan_lowering_ctx(
             lim,
             [&](const OffloadLimits& l) {
                 return plan_kv_split<OffloadPlan>(shape, l, kv_opt, [&](const OffloadLimits& h) {
