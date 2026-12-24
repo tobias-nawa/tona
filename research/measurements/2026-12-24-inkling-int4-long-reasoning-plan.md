@@ -251,3 +251,15 @@ thinking. 4 of the first 6 answers wrong: by the rule written above the test sto
 format (the same questions were cut at 1,500 tokens with int8 as well). The remaining 2 questions were not run and int8 was
 not run on them. Decision: the combine questions do not separate the formats; the single needles (int4 at 150K: 40 of 40), the
 block of 20 (int4 at 150K and int8 at 130K: 20 of 20 each) and the paired likelihood up to 147K are the record.
+
+### Reading the reasoning of the cut answers (plan, 2026-12-24, before the run)
+
+The cut answers of the combine run (finish length, empty content) left no reasoning text: it was not saved. One stage
+(int4, 130,000 tokens, thinking on, 6,000 tokens, greedy, drafter on) answers hi0 and hi1 again and saves the reasoning to
+files; the second question uses the cached prompt. A script judges each reasoning: (1) the share of the numbers of six or more
+digits in it that stand in the document (quoted values), (2) windows of 50 words that occur again later in the reasoning
+(repeated passages), (3) how many of the four shelf names of the question the reasoning mentions (entries visited). int4 is
+orderly if the share of quoted values in the document is 1.0 (or within one number) in both and there is no repeated window of
+50 words; then int8 is not needed and the question is closed. If int4 misquotes or loops, int8 answers the same two questions
+the same way, and int4 counts as worse only if it misquotes or loops where int8 does not. Two questions cannot show a small
+difference; the paired likelihood is the measure of that.
