@@ -19,6 +19,7 @@
 #include "core/setup/kv_plan.h"
 #include "core/setup/ornith_plan.h"
 #include "core/setup/q4_files.h"
+#include "core/setup/q4_rule.h"
 
 namespace tona::install {
 
@@ -38,34 +39,6 @@ tona::cuda::OffloadLimits limits_of(const Settings& s) {
 
 std::string note_of(const Settings& s, const tona::backend::SecondChat& c) {
     return "with " + std::to_string(s.seqs) + " agents: " + tona::backend::second_chat_text(c);
-}
-
-const Q4File* q4_file_of(const std::string& model) {
-    for (const Q4File& f : kQ4Files)
-        if (model == f.id) return &f;
-    return nullptr;
-}
-
-tona::Hparams q4_hparams(const Q4File& f) {
-    tona::Hparams h;
-    h.n_layer = f.n_layer, h.d = f.d, h.vocab = f.vocab, h.full_attn_interval = f.full_attn_interval;
-    h.n_hc = f.n_hc, h.hc_rank = f.hc_rank;
-    h.dn_k_heads = f.dn_k_heads, h.dn_v_heads = f.dn_v_heads, h.dn_head_dim = f.dn_head_dim, h.dn_conv = f.dn_conv;
-    h.n_head = f.n_head, h.n_head_kv = f.n_head_kv, h.head_dim = f.head_dim, h.rope_dims = f.rope_dims;
-    h.idx_heads = f.idx_heads, h.idx_dim = f.idx_dim, h.idx_top_k = f.idx_top_k, h.idx_block = f.idx_block;
-    h.n_expert = f.n_expert, h.n_expert_used = f.n_expert_used, h.expert_ff = f.expert_ff, h.shexp_ff = f.shexp_ff;
-    h.ple_heads = f.ple_heads, h.ple_dim = f.ple_dim, h.ple_ngram = f.ple_ngram, h.ple_conv = f.ple_conv;
-    return h;
-}
-
-// What Qwen4ExpModel::plan() sums from the tensor directory
-tona::WeightPlan q4_weights(const Q4File& f, const tona::Hparams& h) {
-    tona::WeightPlan w;
-    w.dense = f.dense, w.embedding = f.embedding, w.experts = f.experts, w.expert_bytes = f.expert_bytes;
-    w.dense_lm_head = f.dense_lm_head, w.dense_hc = f.dense_hc, w.ple_table = f.ple_table;
-    w.ple_row_bytes = f.ple_row_bytes;
-    w.experts_per_token = w.expert_bytes * h.n_expert_used * h.n_layer;
-    return w;
 }
 
 std::string q4_note(const Settings& s, const Q4File& f) {
