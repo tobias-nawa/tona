@@ -37,9 +37,13 @@ inline DeviceInfo init_device_for_kv() {
     return d;
 }
 
-// All planes with `rows` rows each, plane after plane (the layout of HostSnap::kv)
+// All planes with `rows` rows each, plane after plane (the layout of HostSnap::kv). The stash into RAM and the restore
+// from RAM copy each plane straight (one copy per plane into its place in the buffer, as before the pieces): the host
+// buffer is one allocation of the engine and nothing overlaps with it, so staging only adds a pass of the CPU over the
+// bytes (about 13% more at 9.4K tokens, Inkling, measured). `mapped`: the rows are a read-only file mapping
+// (HostSnap::kv_view); a direct copy from a mapping is the slow path (device.h), so those go through the staging.
 void kv_planes_read(const std::vector<KvPlane>& planes, size_t rows, uint8_t* dst, cudaStream_t st);
-void kv_planes_write(const std::vector<KvPlane>& planes, size_t rows, const uint8_t* src, cudaStream_t st);
+void kv_planes_write(const std::vector<KvPlane>& planes, size_t rows, const uint8_t* src, cudaStream_t st, bool mapped);
 
 // The planes of a sequence state with per-layer tensors kv_k / kv_v (DevBuf), optional cold parts kv_k_cold /
 // kv_v_cold and the split point kv_hot (seq.h and the like), in the order of kv_layer_widths

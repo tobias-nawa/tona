@@ -216,7 +216,7 @@ void unstash_seq(SeqState& s, const SeqLayout& l, const backend::HostSnap& in, i
                    "unstash saved");
         copy_recurrent(s.saved, s.live, st);
     }
-    kv_planes_write(seq_kv_planes(s, l), static_cast<size_t>(in.pos), in.kv_data(), st);
+    kv_planes_write(seq_kv_planes(s, l), static_cast<size_t>(in.pos), in.kv_data(), st, in.kv_view != nullptr);
     cuda_check(cudaStreamSynchronize(st), "unstash sync");
     s.pos = in.pos;
     s.tokens = in.tokens;

@@ -128,22 +128,44 @@ void h2d(const std::vector<Span>& spans, cudaStream_t st) {
     }
 }
 
+// One copy per span, straight between VRAM and the host buffer; the stream is idle at the end
+void direct(const std::vector<Span>& spans, bool to_host, cudaStream_t st) {
+    for (const Span& s : spans) {
+        if (to_host)
+            cuda_check(cudaMemcpyAsync(s.host, s.dev, s.bytes, cudaMemcpyDeviceToHost, st), "kv read");
+        else
+            cuda_check(cudaMemcpyAsync(s.dev, s.host, s.bytes, cudaMemcpyHostToDevice, st), "kv write");
+    }
+}
+
 // Rows of the planes between VRAM / pinned host memory and `host`, plane after plane. `to_host` false: the other way,
 // where `host` is only read (the callers hold it const).
-void copy_planes(const std::vector<KvPlane>& planes, size_t row0, size_t rows, uint8_t* host, bool to_host,
+struct Way {
+    bool to_host;
+    bool staged;  // through the pinned staging ring; false: one copy per plane straight into the host buffer
+};
+
+void copy_planes(const std::vector<KvPlane>& planes, size_t row0, size_t rows, uint8_t* host, Way way,
                  cudaStream_t st) {
+    const bool to_host = way.to_host, staged = way.staged;
     std::vector<Span> hot, cold;
     for (const KvPlane& p : planes) {
         add_plane(p, row0, rows, host, hot, cold);
         host += rows * p.row;
     }
     if (to_host) {
-        d2h(hot, st);
+        if (staged)
+            d2h(hot, st);
+        else
+            direct(hot, true, st);
         cuda_check(cudaStreamSynchronize(st), "kv read sync");  // the cold rows were written by passes on this stream
         for (const Span& c : cold) std::memcpy(c.host, c.dev, c.bytes);
         return;
     }
-    h2d(hot, st);
+    if (staged)
+        h2d(hot, st);
+    else
+        direct(hot, false, st);
     cuda_check(cudaStreamSynchronize(st),
                "kv write sync");  // also: nothing of this slot is in flight for the cold rows
     for (const Span& c : cold) std::memcpy(c.dev, c.host, c.bytes);
@@ -154,20 +176,21 @@ void copy_planes(const std::vector<KvPlane>& planes, size_t row0, size_t rows, u
 void kv_stage_warm() { KvStage::get(); }
 
 const uint8_t* kv_plane_read(const KvPlane& p, size_t row0, size_t rows, uint8_t* dst, cudaStream_t st) {
-    copy_planes({p}, row0, rows, dst, true, st);
+    copy_planes({p}, row0, rows, dst, {true, true}, st);
     return dst;
 }
 
 void kv_plane_write(const KvPlane& p, size_t row0, size_t rows, const uint8_t* src, cudaStream_t st) {
-    copy_planes({p}, row0, rows, const_cast<uint8_t*>(src), false, st);
+    copy_planes({p}, row0, rows, const_cast<uint8_t*>(src), {false, true}, st);
 }
 
 void kv_planes_read(const std::vector<KvPlane>& planes, size_t rows, uint8_t* dst, cudaStream_t st) {
-    copy_planes(planes, 0, rows, dst, true, st);
+    copy_planes(planes, 0, rows, dst, {true, false}, st);
 }
 
-void kv_planes_write(const std::vector<KvPlane>& planes, size_t rows, const uint8_t* src, cudaStream_t st) {
-    copy_planes(planes, 0, rows, const_cast<uint8_t*>(src), false, st);
+void kv_planes_write(const std::vector<KvPlane>& planes, size_t rows, const uint8_t* src, cudaStream_t st,
+                     bool mapped) {
+    copy_planes(planes, 0, rows, const_cast<uint8_t*>(src), {false, mapped}, st);
 }
 
 }  // namespace tona::cuda

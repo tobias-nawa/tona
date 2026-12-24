@@ -73,7 +73,7 @@ void unstash_q4_seq(Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, const
             cuda_check(cudaMemcpyAsync(s.idx_pool[i].raw(), in.pool.data() + i * pool_one, pool_one,
                                        cudaMemcpyHostToDevice, st),
                        "q4 unstash pool");
-    kv_planes_write(q4_kv_planes(s, l), static_cast<size_t>(in.pos), in.kv_data(), st);
+    kv_planes_write(q4_kv_planes(s, l), static_cast<size_t>(in.pos), in.kv_data(), st, in.kv_view != nullptr);
     cuda_check(cudaStreamSynchronize(st), "q4 unstash sync");
     s.pos = in.pos;
     s.tokens = in.tokens;

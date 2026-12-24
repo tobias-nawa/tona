@@ -235,7 +235,7 @@ public:
     size_t stash_bytes() const override { return has_saved_ ? snap_tokens_.size() * fw_->kv_row_bytes() : 0; }
     void unstash(const backend::HostSnap& s) override {
         if (!snap_fits(s)) throw std::runtime_error("CUDA mistral3: incompatible snapshot");
-        fw_->import_kv(s.kv_data(), s.pos);
+        fw_->import_kv(s.kv_data(), s.pos, s.kv_view != nullptr);
         tokens_ = snap_tokens_ = s.tokens;
         fw_->set_pos(s.pos);
         has_saved_ = true;
