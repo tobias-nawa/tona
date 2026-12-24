@@ -54,6 +54,7 @@ public:
         bool skip = false;
     };
     void set_fp8_fault(const Fp8Fault& f) { fp8_fault_ = f; }
+    bool fp8_active() const { return fp8_on_; }
     // After a tapped pass: the residual after the attention of each layer
     std::vector<std::vector<float>> take_mid() { return std::exchange(tap_mid_, {}); }
     struct FfnTaps {
