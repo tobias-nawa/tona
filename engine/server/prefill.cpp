@@ -80,7 +80,7 @@ struct ScopedPrefillYield {
     ScopedPrefillYield(backend::Backend& b, const std::function<void(double)>& cb, double budget_ms, bool fixed_window,
                        const std::function<double()>& clock_ms)
         : be(b), active(cb && b.supports_prefill_layer_yield()) {
-        if (active) be.set_prefill_yield({cb, budget_ms, fixed_window, clock_ms});
+        if (active) be.set_prefill_yield({cb, budget_ms, fixed_window, clock_ms, be.prefill_pause_ms()});
     }
     ~ScopedPrefillYield() {
         if (active) be.set_prefill_yield({});

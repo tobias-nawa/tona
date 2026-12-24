@@ -43,6 +43,9 @@ public:
     virtual int prefill_chunk() const { return 0; }
     // True when the backend honors set_prefill_yield() inside prefill() at layer or group boundaries.
     virtual bool supports_prefill_layer_yield() const { return false; }
+    // Longest stall of the other conversations this backend promises while it yields inside a prefill (ms, 0: it
+    // yields by the slice budget alone). The hook of set_prefill_yield() then shortens the slice to it
+    virtual double prefill_pause_ms() const { return 0; }
     virtual void set_prefill_yield(const PrefillYield&) {}
     // Stop predicate for the next prefill() calls (empty: none). Called on the prefill thread only, up to once per
     // layer, so it must be cheap and must not block; when it returns true the backend stops at its next safe boundary,

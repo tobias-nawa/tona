@@ -20,6 +20,8 @@ add_library(tona_backend_cuda STATIC
     prefill.cu
     prefill_moe.cu
     prefill_early.cu
+    prefill_nll.cu
+    prefill_yield.cu
     gemm/grouped_experts.cu
     gemm/expert_ring.cu
     gemm/ikx_gate_up.cu
