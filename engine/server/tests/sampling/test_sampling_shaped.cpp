@@ -99,7 +99,7 @@ public:
         std::copy(ms, ms + backend::BMAX + 1, costs_.multi);
         costs_.step = 2.13, costs_.fill = 4.0;
     }
-    backend::Info info() const override { return {"fake", 0, 0, 0, false, 0}; }
+    backend::Info info() const override { return {.name = "fake"}; }
     const backend::Stats& stats() const override { return stats_; }
     const float* forward(const int32_t* tokens, int nb) override { return forward_multi(&slot_, &nb, 1, tokens); }
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override {

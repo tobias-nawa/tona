@@ -163,7 +163,7 @@ void test_named_only_backend() {
 // Minimal Backend subclass implementing only core required methods: optional stubs provide safe defaults/throws.
 class MinimalBackend final : public tona::backend::Backend {
 public:
-    tona::backend::Info info() const override { return {"minimal", 0, 0, 0, false, 0}; }
+    tona::backend::Info info() const override { return {.name = "minimal"}; }
     const tona::backend::Stats& stats() const override { return st_; }
     const float* forward(const int32_t*, int) override { return nullptr; }
     const float* forward_multi(const int*, const int*, int, const int32_t*) override { return nullptr; }

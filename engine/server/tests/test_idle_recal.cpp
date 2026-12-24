@@ -286,7 +286,7 @@ public:
     size_t headroom_bytes = 2048ULL << 20;
     int forward_calls = 0;
 
-    backend::Info info() const override { return {"recal-mock-gpu", 0, 0, 0, false, 0}; }
+    backend::Info info() const override { return {.name = "recal-mock-gpu"}; }
     const backend::Stats& stats() const override { return stats_; }
     const backend::PassCosts* pass_costs() const override { return &prior_; }
     backend::KvPoolStats kv_pool_stats() const override {

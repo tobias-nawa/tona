@@ -4,7 +4,7 @@
 
 Usage: cpp_safety.py [FILE...]  (default: tracked non-test C++/HIP/CUDA/ObjC++/Metal files in engine/ and installer/)
 
-Rules (17 and 18, MSVC portability of sources and tests: cpp_safety_msvc.py, cpp_safety_winmacro.py):
+Rules (17 to 19, which also read tests: MSVC portability in cpp_safety_msvc.py and _winmacro.py, _info.py):
 1. Backend snap_fits pos/tokens parity (engine/backends/, non-test):
    Every snap_fits* function definition must call snap_pos_ok(...), delegate to another snap_fits*(...),
    or validate both .tokens.size() and .pos inside its body.
@@ -54,10 +54,10 @@ from common import (
     repo_root,
     report,
 )
+from cpp_safety_every import check_every_file
 from cpp_safety_gpu import check_gpu_safety, needs_gpu_safety
 from cpp_safety_json import check_json_safety
 from cpp_safety_late import check_late_rules
-from cpp_safety_msvc import check_msvc_portability
 from cpp_safety_parse import PARSE_PROC_PREFIX, check_parse_proc_sandbox, check_win_create_process_app
 
 SCAN_SUFFIXES = (".h", ".hpp", ".c", ".cc", ".cpp", ".cu", ".hip", ".mm", ".metal")
@@ -450,7 +450,7 @@ def check_file(rel: str, source: str) -> list[str]:
     """Check one C++/GPU source file against all safety invariants."""
     if not rel.startswith(SCAN_PREFIXES) or rel.startswith(EXCLUDED_PREFIXES):
         return []
-    problems = check_msvc_portability(rel, source)  # tests are built with MSVC too
+    problems = check_every_file(rel, source)  # tests are built with MSVC and on every platform too
     if _is_test_file(rel):
         return problems
     code = strip_comments_and_strings(source)
