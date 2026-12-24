@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // How the experts of a model miss a layer's slot cache: a property of the router and the prompts, replayed from one
 // routing trace at every slot count (tools/cache_sim/curve.py) and checked against the engine's hit and miss counters;
-// the card decides what a miss costs (backends/cuda/cache_rule/moe_price.h).
+// the card decides what a miss costs (core/memory/moe_price.h).
 #pragma once
 
 #include <vector>

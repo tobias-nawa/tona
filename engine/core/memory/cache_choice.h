@@ -1,0 +1,249 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Where the KV cells of an expert-offload model lie on a card and how many positions that allows (core/memory/
+// cache_rule.h), with the planner of the model as the model of the slots. The same function serves every model whose
+// slots are an LRU cache of experts (Ornith, Coder, Qwen 4, Bolt): the model supplies its planner as `plan` and its
+// price of a step (moe_price.h step_price with the miss curve of its router). The engine calls it at every start; the
+// setup calls it with the shape of the file and the card it was told about, so the number it shows is the one the
+// engine would pick. Host-only and backend-free: the planners, the reserve function and the measured link rates of a
+// backend stay in its own directory and are passed in.
+#pragma once
+
+#include <algorithm>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <utility>
+#include <vector>
+
+#include "core/memory/cache_rule.h"
+#include "core/memory/drafter_choice.h"
+#include "core/memory/kv_rows.h"
+#include "models/context_floors.h"
+
+namespace tona::backend {
+
+// What the rule changes of a plan: the planner's own limits are the model's, these five are the rule's to set
+struct RuleLimits {
+    int64_t max_ctx = 0;      // the request
+    size_t free_vram = 0;     // the card's free memory the choice is made at
+    size_t reserve_vram = 0;  // what the planner keeps back there
+    int seqs = 1;             // the agents
+    bool enable_mtp = true;   // the drafter's head is asked for
+};
+
+// What the rule needs of a plan: the planner's own fields, whatever the model's plan type is
+struct CachePlanView {
+    bool dense_fits = false;
+    int64_t max_ctx = 0;
+    int slots_per_layer = 0;
+    int64_t kv_hot = 0;
+    bool head_dropped = false;  // the head was asked for (enable_mtp, head bytes) and the plan left it out
+};
+
+// The planner of a model: its plan at the limits, with the cells that stay in VRAM (`hot`), or with the split the
+// backend's own policy chooses (`policy`: `hot` is not used)
+using RulePlanFn = std::function<CachePlanView(const RuleLimits&, int64_t hot, bool policy)>;
+
+struct CacheChoiceInput {
+    RuleLimits limits;  // the card and the request
+    StepPrice price;
+    // The price of the same start without its head (plain decode): `price` is the one with the head where there is one
+    std::optional<StepPrice> price_without_head;
+    RulePlanFn plan;             // the model's planner, with the split
+    size_t slot_step_bytes = 0;  // the bytes of one expert slot in every layer: the unit by which the placement changes
+    // True where the agents enter the plan through `limits.seqs` alone: the rule may then take a start made for more
+    bool agents_vary = false;
+};
+
+namespace detail {
+
+inline CacheModel cache_model(const CacheChoiceInput& in) {
+    SlotsFn slots = [&in](int64_t ctx, int64_t hot) {
+        RuleLimits lim = in.limits;
+        lim.max_ctx = ctx;
+        const CachePlanView p = in.plan(lim, hot, false);
+        return p.dense_fits && !p.head_dropped && p.max_ctx >= ctx ? p.slots_per_layer : 0;
+    };
+    HotFn hot_of = [&in](int64_t ctx) {
+        RuleLimits lim = in.limits;
+        lim.max_ctx = ctx;
+        const CachePlanView p = in.plan(lim, 0, true);
+        return p.dense_fits && !p.head_dropped ? std::min(p.kv_hot, p.max_ctx) : int64_t{0};
+    };
+    return {in.price, std::move(slots), std::move(hot_of)};
+}
+
+inline CacheRule cache_rule() { return {kSmallestOfferedCtx, kContextLossShare, kCtxGrain, kAgentPromptTokens}; }
+
+}  // namespace detail
+
+// The price per token the loss is measured against: the fastest admissible start at the base context, whole or split
+// (core/memory/cache_rule.h base_price), 0 where that start does not fit and the rule stays undecided
+inline double base_ms_of(const CacheChoiceInput& in) {
+    return detail::base_price(detail::cache_rule(), detail::cache_model(in), in.limits.max_ctx);
+}
+
+// The drafter as one more dimension of the rule (core/memory/drafter_choice.h): the same start with the head (its price
+// in ms per token) and without it (the plain price, enable_mtp off in the plan). The base the loss is measured against
+// is the faster of both at the base context. Each variant gets its own best context; at equal context the head stays
+// unless plain decode is more than the keep margin faster; a start with more context wins.
+struct HeadChoice {
+    CachePlacement placement;
+    bool head = true;
+    double on_ms = 0.0, off_ms = 0.0;  // ms per token of the placement of each variant at the base context
+    size_t free_vram = 0;              // the free memory the choice was made at: the card's, or a smaller one's (below)
+    int seqs = 1;                      // the agents it was made for: the start's, or more (below)
+};
+
+inline CacheChoiceInput without_head(const CacheChoiceInput& plain) {
+    CacheChoiceInput off = plain;
+    off.limits.enable_mtp = false;
+    if (plain.price_without_head) off.price = *plain.price_without_head;
+    return off;
+}
+
+// `on` carries the price with the drafter, `off` the plain one and the plan without the head
+inline HeadChoice choose_with_head(const CacheChoiceInput& on, const CacheChoiceInput& off, bool by_number) {
+    const CacheRule rule = detail::cache_rule();
+    const CacheModel m_on = detail::cache_model(on), m_off = detail::cache_model(off);
+    const double ms_on = detail::base_price(rule, m_on, on.limits.max_ctx);
+    const double ms_off = detail::base_price(rule, m_off, on.limits.max_ctx);
+    double base_ms = std::max(ms_on, ms_off);  // the faster start at the base context; 0: neither fits
+    if (ms_on > 0.0 && ms_off > 0.0) base_ms = std::min(ms_on, ms_off);
+    const auto pick = [&](const CacheModel& m) {
+        return by_number ? place_cache(rule, m, on.limits.max_ctx, base_ms)
+                         : choose_cache(rule, m, on.limits.max_ctx, base_ms);
+    };
+    const CachePlacement c_on = ms_on > 0.0 ? pick(m_on) : CachePlacement{};
+    const CachePlacement c_off = ms_off > 0.0 ? pick(m_off) : CachePlacement{};
+    HeadChoice r{c_on, true, c_on.short_ms, c_off.short_ms};
+    if (c_on.slots <= 0) {
+        r.placement = c_off, r.head = false;
+    } else if (c_off.slots > 0) {
+        // Each start has its own best context, and context comes before speed: a start that reaches more of it wins,
+        // so a larger card never gives less. At equal context the head stays unless plain decode is faster by the
+        // margin.
+        const bool off_wins =
+            c_off.ctx > c_on.ctx || (c_off.ctx == c_on.ctx && !drafter_keeps(c_on.short_ms, c_off.short_ms));
+        if (off_wins) r.placement = c_off, r.head = false;
+    }
+    return r;
+}
+
+namespace detail {
+
+// The rule at the free memory of `in` and nothing else: the largest context that keeps the loss share against the base
+// of this very card. Not monotone in the memory: one more slot at the base context makes the base faster and the limit
+// stricter, so the context can fall where the card grows.
+inline CachePlacement choose_here(const CacheChoiceInput& in) {
+    return choose_cache(cache_rule(), cache_model(in), in.limits.max_ctx);
+}
+
+// The most agents a start may be made for: where only `limits.seqs` sets them, the most the engine serves
+inline int most_agents(const CacheChoiceInput& in) {
+    return in.agents_vary ? std::max(in.limits.seqs, kvrows::kMaxAgentsAll) : in.limits.seqs;
+}
+
+// What the walk of best_at_or_below has so far
+struct Walk {
+    HeadChoice best;
+    bool any = false;
+};
+
+// The agent counts of one point of the lattice; true where a start fits at it
+template <class Choose>
+bool walk_point(size_t f, int most, CacheChoiceInput& at, Walk& w, Choose choose) {
+    bool fits = false;
+    at.limits.free_vram = f;
+    for (int n = at.limits.seqs; n <= most; n++) {
+        at.limits.seqs = n;
+        const HeadChoice c = choose(at);
+        if (c.placement.slots <= 0) break;  // a start that does not fit with these agents does not fit with more
+        fits = true;
+        if (!w.any || c.placement.ctx > w.best.placement.ctx) w.best = c, w.best.free_vram = f, w.best.seqs = n;
+        w.any = true;
+    }
+    return fits;
+}
+
+// The best choice over the free memory of `in` and below, and over the agents of `in` up to `most`. The points lie on
+// a lattice of an eighth of an expert slot of all layers, anchored at multiples of it and not at the card's own free
+// memory: a larger card walks every point a smaller one walks, so it never gives less, and fewer agents (a start made
+// for more agents runs with fewer) never give less. The first point with the largest context wins. The walk ends where
+// no start fits, or at once where the asked context is reached. `choose` gives the HeadChoice at one point (with the
+// reserve the engine takes there).
+template <class Choose>
+HeadChoice best_at_or_below(const CacheChoiceInput& in, int most, Choose choose) {
+    constexpr size_t kPointsPerSlot = 8;
+    const size_t unit = std::max<size_t>(1, in.slot_step_bytes / kPointsPerSlot);
+    CacheChoiceInput at = in;  // one copy for the whole walk: the plan and the price own tables
+    const size_t top = in.limits.free_vram / unit * unit;
+    Walk w;
+    for (size_t f = top; f > 0 && (!w.any || w.best.placement.ctx < in.limits.max_ctx); f -= std::min(f, unit)) {
+        at.limits.seqs = in.limits.seqs;
+        if (!walk_point(f, most, at, w, choose) && f != top)
+            break;  // a start that does not fit here does not fit with less
+    }
+    if (!w.any) {  // nothing fits on the lattice: the card's own start decides
+        w.best = choose(in);
+        w.best.free_vram = in.limits.free_vram, w.best.seqs = in.limits.seqs;
+    }
+    return w.best;
+}
+
+// The cells that stay in VRAM for the context `found` (made on a smaller card or for more agents) on the card and for
+// the agents of `in`: the placement of that context by number (cache_rule.h place_cache), so the limits of the card
+// itself hold. The card has the memory the context was made for and more, so the context stays; no start there:
+// `found` as it is.
+inline CachePlacement settle_here(const CacheChoiceInput& in, const CachePlacement& found) {
+    CacheChoiceInput at = in;
+    at.limits.max_ctx = found.ctx;
+    const CachePlacement p = place_cache(cache_rule(), cache_model(at), found.ctx);
+    return p.slots > 0 && p.ctx == found.ctx ? p : found;
+}
+
+}  // namespace detail
+
+// The context the request lowers to and the cells that stay in VRAM, for a context left on auto. The loss is measured
+// on a card with its own plan: a short chat at the base context with the cache whole is the base. A plan that drops a
+// requested head is no plan. A larger card never gives less context (detail::best_at_or_below), so the placement may
+// come from a smaller card: `made_at_free` is the free memory it was made at, where its loss limit holds.
+inline CachePlacement choose_placement(const CacheChoiceInput& in, size_t* made_at_free = nullptr,
+                                       int* made_for_seqs = nullptr) {
+    const HeadChoice c = detail::best_at_or_below(in, detail::most_agents(in), [](const CacheChoiceInput& at) {
+        return HeadChoice{detail::choose_here(at), true, 0.0, 0.0, 0};
+    });
+    if (made_at_free != nullptr) *made_at_free = c.free_vram;
+    if (made_for_seqs != nullptr) *made_for_seqs = c.seqs;
+    if (c.free_vram == in.limits.free_vram && c.seqs == in.limits.seqs) return c.placement;
+    return detail::settle_here(in, c.placement);
+}
+
+// The head as a variant, with the same guarantee: the best choice at this free memory and below
+inline HeadChoice choose_head_placement(const CacheChoiceInput& on) {
+    HeadChoice c = detail::best_at_or_below(on, detail::most_agents(on), [](const CacheChoiceInput& at) {
+        return choose_with_head(at, without_head(at), false);
+    });
+    if (c.free_vram != on.limits.free_vram || c.seqs != on.limits.seqs)
+        c.placement = detail::settle_here(c.head ? on : without_head(on), c.placement);
+    return c;
+}
+
+// What the rule gives at the lowest, over the free memory from in.limits.free_vram up (a setup knows the free memory
+// only within a range). The rule never gives less on a larger card, so the lowest is the choice at the low end.
+inline CachePlacement lowest_placement(const CacheChoiceInput& in, size_t) { return choose_placement(in); }
+
+// The same with the head as a variant; `at_lowest` receives the choice
+inline CachePlacement lowest_head_placement(const CacheChoiceInput& on, size_t, HeadChoice* at_lowest = nullptr) {
+    const HeadChoice low = choose_head_placement(on);
+    if (at_lowest != nullptr) *at_lowest = low;
+    return low.placement;
+}
+
+// The placement of a context that was asked for by number
+inline CachePlacement place_placement(const CacheChoiceInput& in) {
+    return place_cache(detail::cache_rule(), detail::cache_model(in), in.limits.max_ctx);
+}
+
+}  // namespace tona::backend

@@ -100,9 +100,9 @@ metal = "yes: backends/metal/keepalive.h :: TONA_METAL_KEEPALIVE_MS"
 
 [features.cache_rule]
 title = "KV cells in VRAM or in RAM by the loss rule: a short chat loses at most 10% of its decode speed for more context"
-shared = ["core/memory/cache_rule.h", "core/memory/drafter_choice.h"]
+shared = ["core/memory/cache_rule.h", "core/memory/cache_choice.h", "core/memory/moe_price.h", "core/memory/drafter_choice.h"]
 hip = "no: only Inkling plans by the loss share (models/inkling/vram_plan.h); Ornith and Bolt place cells by kv_place.h and the Coder pins the whole cache (#1638)"
-cuda = "yes: backends/cuda/cache_rule/cache_choice.h :: CacheRule"
+cuda = "yes: backends/cuda/cache_rule/cache_choice.h :: apply_cache_choice"
 metal = "no: the context comes from the trial builds of auto_ctx.h; no cell is traded for an expert slot, so no curve of slots exists (#1638)"
 
 [features.second_chat_plan]

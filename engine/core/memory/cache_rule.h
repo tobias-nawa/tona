@@ -28,10 +28,13 @@ using SlotsFn = std::function<int(int64_t ctx, int64_t hot)>;
 // The cells the backend's policy keeps in VRAM for a context when the cache is split (kv_place.h KvPolicy)
 using HotFn = std::function<int64_t(int64_t ctx)>;
 
+// Contexts are tried in steps of this many positions
+inline constexpr int64_t kCtxGrain = 256;
+
 struct CacheRule {
-    int64_t base_ctx = 0;     // the context a short chat is compared at (models/context_floors.h kSmallestOfferedCtx)
-    double loss_share = 0.0;  // decode share a short chat may lose for more context (kContextLossShare)
-    int64_t grain = 256;      // contexts are tried in steps of this many positions
+    int64_t base_ctx = 0;       // the context a short chat is compared at (models/context_floors.h kSmallestOfferedCtx)
+    double loss_share = 0.0;    // decode share a short chat may lose for more context (kContextLossShare)
+    int64_t grain = kCtxGrain;  // contexts are tried in steps of this many positions
     // The length an agent's chat starts at (kAgentPromptTokens): the placement is chosen by what a chat of this length
     // costs, where the cold cells and the slots trade against each other. 0: the base context
     int64_t agent_ctx = 0;

@@ -9,8 +9,8 @@
 #include <vector>
 
 #include "backends/cuda/cache_rule/cache_choice.h"
-#include "backends/cuda/cache_rule/moe_price.h"
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
+#include "core/memory/moe_price.h"
 
 namespace tona::cuda {
 
@@ -28,13 +28,13 @@ struct NhCacheInput {
 
 inline CacheChoiceInput nh_choice(const NhCacheInput& in) {
     CacheChoiceInput c;
-    c.limits = in.limits, c.options = in.options, c.price = step_price(in.step, in.curve);
-    c.plan = [&in](const OffloadLimits& lim, const KvPlanOptions& opt) {
+    c.limits = rule_limits(in.limits), c.price = step_price(in.step, in.curve);
+    c.plan = rule_plan(in.limits, in.options, [&in](const OffloadLimits& lim, const KvPlanOptions& opt) {
         const NhOffloadPlan p = plan_kv_split<NhOffloadPlan>(in.shape, lim, opt, [&](const OffloadLimits& h) {
             return plan_nh_offload_vram(*in.weights, *in.hp, *in.layers, *in.layout, h);
         });
         return CachePlanView{p.base.dense_fits, p.base.max_ctx, p.base.slots_per_layer, p.base.kv_hot};
-    };
+    });
     c.slot_step_bytes = in.weights->expert_bytes * in.hp->n_layer;
     return c;
 }

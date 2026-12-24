@@ -10,12 +10,14 @@
 #include <cstdint>
 #include <cstdio>
 
+#include "core/memory/cache_rule.h"
+
 namespace tona::cuda {
 
 // Below this the cache is too small for any chat; the start fails as before
 constexpr int64_t kMinFitCtx = 2048;
 // The context is lowered in steps of this many positions, as the planners of the HIP backend round it
-constexpr int64_t kFitCtxGrain = 256;
+constexpr int64_t kFitCtxGrain = backend::kCtxGrain;
 
 // plan(lim) as it is when the dense part fits. When it does not, the largest context (a multiple of kFitCtxGrain, at
 // least kMinFitCtx) that fits replaces lim.max_ctx and the plan is made again. When not even kMinFitCtx fits the first
