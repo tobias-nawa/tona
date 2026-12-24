@@ -15,10 +15,6 @@
 
 namespace tona::install {
 
-namespace {
-constexpr double GB = 1e9;
-}
-
 bool ornith_rule_applies(const std::string& backend, const std::string& model) {
     return backend == "cuda" && model == "ornith-1.5-35b-a3b";
 }
@@ -60,6 +56,20 @@ int64_t ornith_rule_ctx(const Settings& s, int agents, int64_t asked, const tona
         return head ? tona::cuda::lowest_head_placement(choice, t.whole_card).ctx
                     : tona::cuda::lowest_placement(choice, t.whole_card).ctx;
     });
+}
+
+std::optional<LoneCost> ornith_lone_cost(const Settings& s, int agents, int64_t asked) {
+    const OrnithShape f;
+    const CardTerms t1 = card_terms(s, 1, asked), tn = card_terms(s, agents, asked);
+    tona::cuda::OrnithCacheInput one = ornith_input(t1, f, tona::qwen35moe::kOrnithMissCurve);
+    tona::cuda::OrnithCacheInput many = ornith_input(tn, f, tona::qwen35moe::kOrnithMissCurve);
+    const bool h1 = tona::cuda::ornith_has_head(one), hn = tona::cuda::ornith_has_head(many);
+    RuleStart a{h1 ? tona::cuda::ornith_head_choice(one) : tona::cuda::ornith_choice(one), h1, &one.limits};
+    RuleStart b{hn ? tona::cuda::ornith_head_choice(many) : tona::cuda::ornith_choice(many), hn, &many.limits};
+    // the engine's reserve is adaptive: at the card's free memory it is the setup's estimate (as ornith_rule_ctx)
+    if (t1.reserve_at) a.choice.limits.reserve_vram = t1.reserve_at(a.choice.limits.free_vram);
+    if (tn.reserve_at) b.choice.limits.reserve_vram = tn.reserve_at(b.choice.limits.free_vram);
+    return lone_cost_of(a, b, agents, asked);
 }
 
 std::string ornith_second_chat_note(const std::string& backend, const Settings& s) {

@@ -101,7 +101,43 @@ inline void test_seeded_start() {
     EXPECT(c.pick_victim(pinned) == 0);
 }
 
+// The pool takes the last slots back and gives them again: the experts of the other slots stay, nothing is looked up in
+// a slot that is gone, and the new slots are empty so the fill reloads them
+inline void test_shrink_and_grow() {
+    LruCache c(16, 6);
+    c.invalidate_all();
+    for (int s = 0; s < 6; ++s) c.install(s, 10 + s);
+    EXPECT(!c.has_empty());
+    EXPECT(c.shrink(4) == 2);
+    EXPECT(c.n_slots() == 4 && !c.has_empty());
+    for (int s = 0; s < 4; ++s) EXPECT(c.lookup(10 + s) == s);
+    EXPECT(c.lookup(14) == -1 && c.lookup(15) == -1);
+    std::vector<uint8_t> pinned(16, 0);
+    EXPECT(c.pick_victim(pinned) == 0);  // the oldest of the four that stayed
+    c.install(2, 3);                     // an install into a slot that stayed is as before
+    EXPECT(c.lookup(12) == -1 && c.lookup(3) == 2);
+    EXPECT(c.shrink(9) == 0 && c.n_slots() == 4);  // a larger number takes nothing back
+    c.grow(7);
+    EXPECT(c.n_slots() == 7 && c.has_empty());
+    std::vector<uint8_t> taken(7, 0);
+    int fills = 0;
+    while (c.has_empty()) {  // the empty slots are the new ones, picked before any occupied one
+        const int v = c.pick_victim(pinned, &taken);
+        EXPECT(v >= 4 && v < 7);
+        if (v < 0) break;
+        taken[v] = 1;
+        c.install(v, 8 + fills++);
+    }
+    EXPECT(fills == 3);
+    c.grow(99);
+    EXPECT(c.n_slots() == 16);  // never above the experts of the layer
+    c.shrink(0);
+    EXPECT(c.n_slots() == 0 && !c.has_empty());
+    for (int e = 0; e < 16; ++e) EXPECT(c.lookup(e) == -1);
+}
+
 inline void run_all() {
+    test_shrink_and_grow();
     test_seeded_start();
     test_empty_slot_fill_selection();
     test_mixed_empty_and_occupied_fill_selection();
