@@ -424,6 +424,9 @@ tona_unit_test(ocr_real_pages
                LIBS tona_mineru_pipeline tona_mineru_models tona_vision tona_cpu ${TONA_THREAD_LIB}
                ARGS ${PROJECT_SOURCE_DIR}/models/mineru/tests/data ${PROJECT_SOURCE_DIR}/../work/tmp/ocr-eval/pages
                     ${PROJECT_SOURCE_DIR}/../work/models/mineru-2.5-pro)
+# Development tool: a whole page through the pipeline with the seconds of each stage
+add_executable(mineru_time EXCLUDE_FROM_ALL ${CMAKE_CURRENT_LIST_DIR}/ocr/tests/time_page.cpp)
+target_link_libraries(mineru_time PRIVATE tona_mineru_pipeline tona_mineru_models tona_vision tona_cpu ${TONA_THREAD_LIB})
 tona_unit_test(context_hook
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_hook.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_images.cpp

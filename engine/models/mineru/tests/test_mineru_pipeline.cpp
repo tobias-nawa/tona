@@ -212,6 +212,36 @@ void test_cancel_and_errors() {
     EXPECT(std::string(prompt_for("equation")) == kEquationPrompt && std::string(prompt_for("title")) == kTextPrompt);
 }
 
+// A reader with a batched path gets the regions in groups of its size, in reading order, and every answer lands on its
+// own block
+void test_grouped_reading() {
+    const Rgb page{200, 200, std::vector<uint8_t>(size_t{200} * 200 * 3, 255)};
+    struct Grouped final : BlockReader {
+        std::vector<size_t> sizes;
+        std::string read(const Rgb&, const std::string& prompt, int) override {
+            if (prompt == kLayoutPrompt) {
+                return "<|box_start|>100 100 300 200<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>\n"
+                       "<|box_start|>100 300 300 400<|box_end|><|ref_start|>table<|ref_end|><|rotate_up|>\n"
+                       "<|box_start|>100 500 300 600<|box_end|><|ref_start|>text<|ref_end|><|rotate_up|>";
+            }
+            return "single";
+        }
+        std::vector<std::string> read_many(const std::vector<Item>& items) override {
+            sizes.push_back(items.size());
+            std::vector<std::string> out;
+            for (const Item& it : items)
+                out.push_back(std::string(it.prompt).substr(1, 5) + std::to_string(sizes.size()));
+            return out;
+        }
+        int batch_size() const override { return 2; }
+    } reader;
+    const PageReading r = read_page(page, reader);
+    EXPECT(reader.sizes == (std::vector<size_t>{2, 1}));
+    EXPECT(r.blocks.size() == 3);
+    EXPECT(r.blocks[0].content == "Text 1" || r.blocks[0].content.find("Text") != std::string::npos);
+    EXPECT(r.blocks[2].content.find("Text") != std::string::npos && r.blocks[2].content.find('2') != std::string::npos);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -224,5 +254,6 @@ int main(int argc, char** argv) {
         test_layout_parsing();
         test_markdown_tables();
         test_cancel_and_errors();
+        test_grouped_reading();
     });
 }

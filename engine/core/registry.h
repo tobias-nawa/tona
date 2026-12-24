@@ -22,6 +22,7 @@
 
 #include "core/backend.h"
 #include "core/options.h"
+#include "models/mineru/gpu_reader.h"
 #include "models/model_base.h"
 
 namespace tona::qwen3_embed {
@@ -99,6 +100,17 @@ struct VisionEntry {
     bool matches_name(std::string_view n) const;
 };
 
+// The page reader's GPU path (models/mineru/gpu_reader.h): a backend that can run its tower and text model on the card
+struct ReaderEntry {
+    std::string name;
+    ProbeFn probe;
+    std::function<mineru::GpuParts(const mineru::ReaderBuild&)> build;
+    bool auto_pick = true;
+    std::vector<std::string> aliases = {};
+
+    bool matches_name(std::string_view n) const;
+};
+
 struct AudioEntry {
     std::string name;
     ProbeFn probe;
@@ -148,6 +160,11 @@ bool has_vision(std::string_view name = "auto");
 std::shared_ptr<vision::ImageEncoder> create_vision(std::string_view name, const vision::Mmproj& tower, bool resident);
 
 // Audio modality registration & selection (replaces models/audio ad-hoc registry)
+// Reader modality: the builder of the usable backend (null: none, the reader stays on the CPU)
+void add_reader(ReaderEntry e);
+void remove_reader(std::string_view name);
+std::function<mineru::GpuParts(const mineru::ReaderBuild&)> reader_builder(std::string_view name = "auto");
+
 void add_audio(AudioEntry e);
 void remove_audio(std::string_view name);
 const std::vector<AudioEntry>& audio_entries();
