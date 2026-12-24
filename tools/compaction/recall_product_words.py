@@ -140,6 +140,10 @@ class Run:
             print("deadline reached; the output so far is kept", file=sys.stderr)
             return 4
         rec = {"id": cid, **post(a.server, req), "values": values}
+        if not valid_json(rec["content"]):
+            rec["retry"] = self.retry_call(req)  # the engine asks again for the summary text alone
+            if valid_json(rec["retry"]["content"]):
+                rec["content_cut"], rec["content"] = rec["content"], rec["retry"]["content"]
         if valid_json(rec["content"]):
             rec["words"] = self.words_call(cid, req, rec["content"])
         self.done[cid] = rec
@@ -151,6 +155,13 @@ class Run:
         with self.calls.open("a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         return 0
+
+    def retry_call(self, req):
+        """The retry after a cut or broken summary answer (summary_only_request of the engine)."""
+        a = self.a
+        (a.out / "wq.json").write_text(json.dumps([req]))
+        run_tool(a.sumreq, "retry", a.out / "wq.json", a.out / "wq.json", a.out / "wr.json")
+        return post(a.server, json.loads((a.out / "wr.json").read_text())[0], name="section_summary")
 
     def words_call(self, cid, req, answer):
         """The second call: the summary conversation goes on (words_request of the engine)."""

@@ -297,6 +297,8 @@ json ContextHook::status() const {
             {"sections_summarized", sections_summarized_.load()},
             {"digests", digests_.load()},
             {"idle_jobs", idle_jobs_.load()},
+            {"summary_retries", summary_retries_.load()},
+            {"summary_retries_kept", summary_retries_kept_.load()},
             {"words_calls", words_calls_.load()},
             {"words_ms", words_ms_.load()},
             {"idle_cancelled", idle_cancelled_.load()},
@@ -330,20 +332,26 @@ void ContextHook::loop() {
     }
 }
 
-Request ContextHook::make_idle_request(std::vector<Message> msgs, int max_tokens, bool words) {
+Request ContextHook::make_idle_request(std::vector<Message> msgs, int max_tokens, IdleAnswer kind) {
     static const std::shared_ptr<const schema::CompiledSchema> kSchema =
         schema::compile_json_schema(context::ledger_diff_json_schema());
     static const std::shared_ptr<const schema::CompiledSchema> kWordsSchema =
         schema::compile_json_schema(context::words_json_schema());
+    static const std::shared_ptr<const schema::CompiledSchema> kSummarySchema =
+        schema::compile_json_schema(context::summary_only_json_schema());
     Request q;
     q.msgs = std::move(msgs);
     q.thinking = false;
     q.max_tokens = max_tokens;
     q.temperature = 0;
     q.response_format = ResponseFormatKind::json_schema;
-    q.response_schema_name = words ? "search_words" : "ledger_diff";
+    q.response_schema_name = kind == IdleAnswer::words          ? "search_words"
+                             : kind == IdleAnswer::summary_only ? "section_summary"
+                                                                : "ledger_diff";
     q.response_schema_strict = true;
-    q.response_schema = words ? kWordsSchema : kSchema;
+    q.response_schema = kind == IdleAnswer::words          ? kWordsSchema
+                        : kind == IdleAnswer::summary_only ? kSummarySchema
+                                                           : kSchema;
     return q;
 }
 
@@ -431,23 +439,6 @@ bool ContextHook::summarize_one() {
     return finish_summary(slot, *work, sm, outs);
 }
 
-// The second call of a chunk (#1637): the same conversation goes on with the summary as the model's turn and a short
-// instruction, so only the instruction is computed. A cut summary gets no words call, and a dropped, cancelled or
-// broken call leaves the section without words, as before. The time of the call is counted for the status.
-std::string ContextHook::words_of_chunk(ModelSlot& slot, const std::vector<Message>& request, const std::string& answer,
-                                        const std::string& user_sample) {
-    if (!json::accept(answer)) return {};
-    const auto t0 = std::chrono::steady_clock::now();
-    std::string out;
-    const bool done = run_idle_request(slot,
-                                       make_idle_request(context::words_request(request, answer, user_sample),
-                                                         static_cast<int>(context::kWordsAnswerTokens), true),
-                                       nullptr, out);
-    words_ms_ += std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-    words_calls_++;
-    return done ? out : std::string{};
-}
-
 // One chunk of a section summary; a finished chunk is kept, so a cancelled job loses at most the chunk it was on.
 bool ContextHook::summarize_chunk(ModelSlot& slot, const context::SummaryWork& work,
                                   const std::vector<std::pair<size_t, size_t>>& chunks,
@@ -465,6 +456,10 @@ bool ContextHook::summarize_chunk(ModelSlot& slot, const context::SummaryWork& w
     const std::vector<Message> request = context::summary_request_in(part, work.ledger, set_.transcript_chars, previous,
                                                                      set_.params.n_ctx, counter_of(slot));
     if (!run_idle_job(slot, request, context::kSummaryAnswerTokens, out)) return false;
+    if (!json::accept(out)) {
+        const std::string retry = retry_summary(slot, request);
+        if (!retry.empty()) out = retry;
+    }
     const std::string words = words_of_chunk(slot, request, out, work.user_sample);
     if (!words.empty()) out = context::with_words(out, words);
     store_.add_partial_chunk(work.session, work.key, chunks.size(), out);

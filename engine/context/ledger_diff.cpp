@@ -132,6 +132,13 @@ json words_json_schema() {
             {"additionalProperties", false}};
 }
 
+json summary_only_json_schema() {
+    return {{"type", "object"},
+            {"properties", {{"section_summary", {{"type", "string"}}}}},
+            {"required", {"section_summary"}},
+            {"additionalProperties", false}};
+}
+
 std::string with_words(const std::string& summary_answer, const std::string& words_answer) {
     json doc = json::parse(summary_answer, nullptr, false);
     const json words = json::parse(words_answer, nullptr, false);

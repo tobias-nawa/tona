@@ -288,6 +288,21 @@ void test_words_call() {
     CHECK(got.size() <= kSampleMessages * (kSampleChars + 8));
 }
 
+// The retry after a cut summary: the same conversation, a last line for the summary alone, a schema with that key only
+void test_summary_retry_request() {
+    const auto req = summary_request({{"user", "Set the retry limit to 5.", "", {}}}, "", 1000);
+    const auto retry = summary_only_request(req);
+    CHECK(retry.size() == req.size() && retry[0].content == req[0].content);
+    CHECK(retry.back().content.starts_with(req.back().content) && retry.back().content.contains("only the key"));
+    CHECK(retry.back().content.contains(std::to_string(kSummaryWords)));
+    const json schema = summary_only_json_schema();
+    CHECK(schema["required"].size() == 1 && schema["properties"].contains("section_summary"));
+    Ledger ledger;
+    const auto d = ledger.apply_json_diff(R"({"section_summary":"Set the limit."})", 1);
+    CHECK(d.parsed_json && d.section_summary == "Set the limit." && d.added == 0);
+    CHECK(kSummaryOnlyTokens >= kSummaryWords * 2);
+}
+
 // Zero changed answers: wherever the sections' own words find a hit, the fallback returns the same hits, in the same
 // order with the same cover, whatever search words the sections carry
 void test_fallback_changes_no_plain_answer() {
@@ -348,6 +363,7 @@ int main() {
     test_summary_survives_the_words();
     test_summary_request_is_unchanged();
     test_words_call();
+    test_summary_retry_request();
     std::puts("recall_words: ok");
     return 0;
 }

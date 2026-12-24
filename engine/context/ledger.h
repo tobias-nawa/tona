@@ -82,6 +82,8 @@ struct DiffResult {
 json ledger_diff_json_schema();
 // The answer of the words call (a second, short call after the summary): two required lists, kWordsEn and kWordsUser.
 json words_json_schema();
+// The answer of the summary retry: the section summary alone
+json summary_only_json_schema();
 // The summary answer with the two lists of the words answer added; the summary text is unchanged. A words answer that
 // is no JSON object leaves the summary answer as it was.
 std::string with_words(const std::string& summary_answer, const std::string& words_answer);
