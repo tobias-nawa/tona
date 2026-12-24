@@ -151,6 +151,8 @@ void copy_planes(const std::vector<KvPlane>& planes, size_t row0, size_t rows, u
 
 }  // namespace
 
+void kv_stage_warm() { KvStage::get(); }
+
 const uint8_t* kv_plane_read(const KvPlane& p, size_t row0, size_t rows, uint8_t* dst, cudaStream_t st) {
     copy_planes({p}, row0, rows, dst, true, st);
     return dst;

@@ -10,6 +10,7 @@
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/kv_env.h"
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/qwen35moe/runner.h"
 #include "backends/cuda/plan.h"
@@ -57,7 +58,7 @@ OffloadLimits read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
 class CudaBackend final : public backend::Backend {
 public:
     CudaBackend(const Qwen35MoeModel& m, const backend::CreateOptions& o)
-        : dev_(init_device()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
+        : dev_(init_device_for_kv()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
         if (o.mtp) unsupported("external MTP head");
         const int seqs = seqs_from_env();

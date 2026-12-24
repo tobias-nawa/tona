@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "backends/cuda/device.h"
 #include "backends/cuda/kv_plane_widths.h"
 
 namespace tona::cuda {
@@ -23,6 +24,18 @@ namespace tona::cuda {
 // nothing may write the rows meanwhile.
 const uint8_t* kv_plane_read(const KvPlane& p, size_t row0, size_t rows, uint8_t* dst, cudaStream_t st);  // returns dst
 void kv_plane_write(const KvPlane& p, size_t row0, size_t rows, const uint8_t* src, cudaStream_t st);
+
+// Creates the two pinned staging buffers (2 x kStageChunkBytes of pinned host memory) and their events now. Without
+// it the first saved conversation of a server pays the allocation and pinning (about 55 ms measured at 9.4K tokens),
+// in the user's first switch. The buffers are host memory, so they are not part of the VRAM plan.
+void kv_stage_warm();
+
+// init_device() of a backend that saves conversations: the device, then the staging buffers
+inline DeviceInfo init_device_for_kv() {
+    DeviceInfo d = init_device();
+    kv_stage_warm();
+    return d;
+}
 
 // All planes with `rows` rows each, plane after plane (the layout of HostSnap::kv)
 void kv_planes_read(const std::vector<KvPlane>& planes, size_t rows, uint8_t* dst, cudaStream_t st);

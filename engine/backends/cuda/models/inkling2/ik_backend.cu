@@ -143,7 +143,7 @@ int ik_choose_pass(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wa
 class IkCudaBackend final : public backend::Backend {
 public:
     IkCudaBackend(const Inkling2LoopModel& m, const backend::CreateOptions& o)
-        : dev_(init_device()),
+        : dev_(init_device_for_kv()),
           h_(m.hp()),
           use_drafter_(ik_enable_drafter(m, dev_, o.max_ctx, o.drafter != nullptr)),
           drafter_skipped_(o.drafter != nullptr && !use_drafter_),
