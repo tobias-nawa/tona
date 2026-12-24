@@ -223,6 +223,8 @@ void Runner::draft(int m, int32_t anchor, const float* emb, int nb, std::vector<
     dev_.touch();
     const Slot& s = cur();
     ensure_kv(cur_, s.pos + nb);
+    if (m > last_feat_stride_ || m > s.pos)
+        throw std::logic_error("Metal backend (inkling2_loop): draft of features no pass of this chat left");
     if (m > 0) dspark_->inject(pass_.feat_buf(), m, last_feat_stride_, s.pos - m);
     dspark_->draft({anchor, emb, s.pos, nb, pass_.lm_head()}, toks, probs);
 }
@@ -234,6 +236,7 @@ void Runner::reset() {
         if (b.b) std::memset(b.b.contents, 0, b.b.length);
     }
     if (dspark_) dspark_->reset_state();
+    last_feat_stride_ = 0;  // the features of the last pass belong to the conversation before
     s.pos = 0, s.snap_pos = 0, s.snap = false;
     s.tokens.clear(), s.snap_tokens.clear(), s.pass.clear(), s.dspark_saved.clear();
 }
@@ -369,6 +372,7 @@ void Runner::unstash(const backend::HostSnap& in) {
     }
     if (dspark_) dspark_->import_kv(ksrc, in.pos);
     s.snap_pos = in.pos, s.snap_tokens = in.tokens, s.snap = true;
+    last_feat_stride_ = 0;  // the features of the last pass belong to the conversation before
     load_state();
 }
 

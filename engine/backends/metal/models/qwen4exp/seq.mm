@@ -267,7 +267,7 @@ void unstash(SeqState& s, const SeqLayout& l, const backend::HostSnap& in) {
 
 bool snap_fits(const SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx) {
     if (!backend::snap_pos_ok(in, max_ctx)) return false;
-    if (in.state.size() != l.recurrent + 4 || !in.dring.empty()) return false;
+    if (in.state.size() != l.recurrent + 4) return false;  // dring: the MTP head's part, the runner checks it
     return backend::snap_kv_pool_ok(in, in.pos * l.kv_row(), l.n_qsa * l.pool_rows(in.pos) * l.pool);
 }
 

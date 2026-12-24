@@ -53,6 +53,7 @@ const float* Runner::trunk_h(const Slot& s, int64_t q, bool count) {
 
 // One MTP pass of in.nb entries from in.pos; hs: the h of each (nullptr: zeros)
 void Runner::mtp_pass(Slot& s, const int32_t* toks, const float* const* hs, const MtpIn& in) {
+    ensure_kv(s, in.pos + in.nb);
     const uint64_t d = m_.hp().d;
     MtpBufs& mb = pass_.mtp_bufs();
     const TensorInfo& et = *m_.tok_embd();

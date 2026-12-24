@@ -16,6 +16,7 @@
 #include "backends/metal/gpu_gaps.h"
 #include "backends/metal/models/qwen4exp/pass.h"
 #include "backends/metal/models/qwen4exp/seq.h"
+#include "backends/metal/mtp_stash.h"
 #include "backends/metal/mtp_vocab.h"
 #include "backends/metal/profile.h"
 #include "backends/metal/stop_wait.h"
@@ -39,6 +40,7 @@ struct Slot {
     int64_t hpass_pos = 0;
     int hpass_n = 0;
     std::vector<int32_t> ahead;  // tokens of the next target pass known so far (the fill's next, the drafts stepped)
+    MtpMark snap_mtp;            // the MTP head at the save point, for the stash (mtp_stash.h)
 };
 
 struct RunnerOptions {
@@ -77,6 +79,8 @@ public:
     size_t stash_bytes() const;
     void stash_head(backend::HostSnap& s) const;
     const uint8_t* stash_kv_rows(size_t plane, size_t row0) const;
+    std::vector<MtpPlane> mtp_planes(const Slot& s, int64_t pos) const;
+    size_t mtp_hlast_floats() const { return (size_t)m_.hp().n_hc * m_.hp().d; }
     void unstash(const backend::HostSnap& s);
     bool snap_fits(const backend::HostSnap& s) const;
 

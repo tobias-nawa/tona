@@ -157,6 +157,8 @@ public:
         if (nll) backend::check_prompt_ids(tokens, n, vocab_, false, "Metal qwen4exp prefill");
         if (run_.chunk() > 0) {
             run_.prefill(tokens, n, nll);
+            if (run_.has_mtp())
+                counted({});  // the prompt's MTP entries count in the stats at once, not at the next fill
             sync_kv_pool();
             return;
         }

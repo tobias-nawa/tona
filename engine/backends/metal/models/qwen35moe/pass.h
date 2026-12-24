@@ -32,7 +32,8 @@ struct Recurrent {
 struct State {
     Recurrent live, backup, saved;
     std::vector<Buf> keep_qkv, keep_alpha, keep_beta;
-    std::vector<Buf> kv_k, kv_v;  // [max_ctx + 8][kv heads][head dim]
+    std::vector<Buf> kv_k, kv_v;  // [kv_cap + 8][kv heads][head dim]
+    int64_t kv_cap = 0;           // cells the planes hold now: a step of slot_kv.h, at most max_ctx
 };
 
 struct BatchSlot {
@@ -74,7 +75,11 @@ class Pass {
 public:
     // cap: most tokens of one pass (BMAX for decode, the prefill chunk); mtp: build the MTP layer's buffers
     Pass(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int cap, bool mtp);
-    State make_state();
+    State make_state(int64_t cap);
+    // The planes of st to cap cells, keeping the cells below live; back to cap cells, zeroed (slot_kv.h)
+    void grow_kv(State& st, int64_t cap, int64_t live);
+    void shrink_kv(State& st, int64_t cap);
+    uint64_t kv_plane_bytes(int64_t cells) const;  // one K or V plane of that many cells, with the prefill slack
     void begin(id<MTLComputeCommandEncoder> enc, const PassIn& in);
     void layer(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, uint32_t l);
     void finish(id<MTLComputeCommandEncoder> enc, const PassIn& in);

@@ -12,6 +12,7 @@
 #include "backends/metal/kernels/params.h"
 #include "backends/metal/kv_q8.h"
 #include "backends/metal/models/qwen35moe/shape_check.h"
+#include "backends/metal/slot_kv.h"
 #include "backends/metal/switches.h"
 
 namespace tona::metal::q35 {
@@ -73,19 +74,23 @@ Pass::Pass(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, in
     mb_.e = per_token(d), mb_.hin = per_token(d), mb_.x = per_token(2 * d), mb_.R = per_token(d);
 }
 
-State Pass::make_state() {
+// Slack for the prefill tiles: attend_t reads K and V in windows of 8 cells (seq.mm)
+uint64_t Pass::kv_plane_bytes(int64_t cells) const {
+    const uint64_t nkv = (uint64_t)h_.n_head_kv * h_.head_dim, n = (uint64_t)cells + 8;
+    const uint64_t floats = kv8_ ? kv_q8_plane_floats(n, nkv) : kv_fp16_ ? (n * nkv + 1) / 2 : n * nkv;
+    return floats * 4;
+}
+
+State Pass::make_state(int64_t cap) {
     const Qwen35Hparams& h = h_;
     const DeltaNetDims D = h.deltanet();
-    const uint64_t ch = 2 * D.k_dim() + D.v_dim(), nkv = (uint64_t)h.n_head_kv * h.head_dim;
-    const uint64_t kv_elems = kv8_       ? kv_q8_plane_floats(max_ctx_ + 8, nkv)
-                              : kv_fp16_ ? ((max_ctx_ + 8) * nkv + 1) / 2
-                                         : (max_ctx_ + 8) * nkv;
+    const uint64_t ch = 2 * D.k_dim() + D.v_dim(), kv_floats = kv_plane_bytes(cap) / 4;
     State s;
+    s.kv_cap = cap;
     for (uint32_t l = 0; l < h.n_layer; l++) {
         if (h.is_attn(l)) {
-            // Slack for the prefill tiles: attend_t reads K and V in windows of 8 cells (seq.mm)
-            s.kv_k.push_back(dev_.floats(kv_elems));
-            s.kv_v.push_back(dev_.floats(kv_elems));
+            s.kv_k.push_back(dev_.floats(kv_floats));
+            s.kv_v.push_back(dev_.floats(kv_floats));
             continue;
         }
         for (Recurrent* r : {&s.live, &s.backup, &s.saved}) {
@@ -97,10 +102,29 @@ State Pass::make_state() {
         s.keep_beta.push_back(dev_.floats((uint64_t)BMAX * h.dn_v_heads));
     }
     if (mtp_kv_ >= 0) {
-        s.kv_k.push_back(dev_.floats(kv_elems));
-        s.kv_v.push_back(dev_.floats(kv_elems));
+        s.kv_k.push_back(dev_.floats(kv_floats));
+        s.kv_v.push_back(dev_.floats(kv_floats));
     }
     return s;
+}
+
+// The MTP layer's planes are the last of kv_k and kv_v, so they grow with the trunk's
+void Pass::grow_kv(State& st, int64_t cap, int64_t live) {
+    if (cap <= st.kv_cap) return;
+    const uint64_t bytes = kv_plane_bytes(cap), keep = kv_plane_bytes(std::clamp<int64_t>(live, 0, st.kv_cap));
+    for (std::vector<Buf>* planes : {&st.kv_k, &st.kv_v})
+        for (Buf& b : *planes) slot_kv_regrow(dev_, b, bytes, keep);
+    st.kv_cap = cap;
+}
+
+void Pass::shrink_kv(State& st, int64_t cap) {
+    if (st.kv_cap <= cap) return;
+    for (std::vector<Buf>* planes : {&st.kv_k, &st.kv_v})
+        for (Buf& b : *planes) {
+            dev_.release(b);
+            b = dev_.floats(kv_plane_bytes(cap) / 4);
+        }
+    st.kv_cap = cap;
 }
 
 void Pass::write_positions(int64_t pos, int nb, int row0) {

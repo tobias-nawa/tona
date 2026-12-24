@@ -304,6 +304,11 @@ void Runner::save_state() {
     Slot& s = cur();
     blit(s.st.live, s.st.saved);
     s.snap_pos = s.pos, s.snap_tokens = s.tokens, s.snap = true;
+    // The head's rows below its `valid` are not written again either (mtp_stash.h)
+    if (!has_mtp()) return;
+    s.mtp.on_save();
+    const bool h = s.mtp.snap_hlast_pos >= 0 && s.mtp.snap_hlast_pos < s.pos && s.hlast.size() == mtp_hlast_floats();
+    s.snap_mtp = {std::min(s.mtp.snap_valid, s.pos), h ? s.mtp.snap_hlast_pos : -1, h ? s.hlast : std::vector<float>{}};
 }
 
 void Runner::load_state() {
@@ -319,6 +324,7 @@ void Runner::stash(backend::HostSnap& out) const {
     const Slot& s = cur();
     if (!s.snap) throw std::runtime_error("Metal backend: stash without a save point");
     metal::stash(s.st, layout_, s.snap_pos, out);
+    if (has_mtp()) mtp_stash_write(out.dring, s.snap_pos, s.snap_mtp, mtp_hlast_floats(), mtp_planes(s, s.snap_pos));
     out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
 }
 
@@ -326,7 +332,19 @@ void Runner::stash_head(backend::HostSnap& out) const {
     const Slot& s = cur();
     if (!s.snap) throw std::runtime_error("Metal backend: stash without a save point");
     metal::stash_head(s.st, layout_, s.snap_pos, out);
+    if (has_mtp()) mtp_stash_write(out.dring, s.snap_pos, s.snap_mtp, mtp_hlast_floats(), mtp_planes(s, s.snap_pos));
     out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
+}
+
+// The head's QSA layer (behind the target's): K, V and raw-key rows up to pos and its pool rows
+std::vector<MtpPlane> Runner::mtp_planes(const Slot& s, int64_t pos) const {
+    if (!has_mtp() || s.st.extra_raw.empty()) return {};
+    const size_t kvb = (size_t)pos * layout_.kv, rawb = (size_t)pos * m_.hp().idx_dim * sizeof(float);
+    const auto at = [](const Buf& b) { return (uint8_t*)b.b.contents; };
+    return {{at(s.st.kv_k.back()), kvb},
+            {at(s.st.kv_v.back()), kvb},
+            {at(s.st.extra_raw.back()), rawb},
+            {at(s.st.idx_pool.back()), (size_t)layout_.pool_rows(pos) * layout_.pool}};
 }
 
 const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0) const {
@@ -336,7 +354,8 @@ const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0) const {
 size_t Runner::stash_bytes() const {
     const Slot& s = cur();
     if (!s.snap) return 0;
-    return backend::snap_total_bytes(layout_.recurrent + 4, s.snap_pos * layout_.kv_row(),
+    const size_t head = has_mtp() ? mtp_stash_bytes(mtp_hlast_floats(), mtp_planes(s, s.snap_pos)) : 0;
+    return backend::snap_total_bytes(layout_.recurrent + 4 + head, s.snap_pos * layout_.kv_row(),
                                      layout_.n_qsa * layout_.pool_rows(s.snap_pos) * layout_.pool);
 }
 
@@ -352,7 +371,12 @@ void Runner::unstash(const backend::HostSnap& in) {
     metal::unstash(s.st, layout_, in);
     s.snap_tokens = in.tokens, s.snap_pos = in.pos, s.snap = true;
     s.mtp.on_unstash_reset();
-    s.hlast.clear(), s.hout.clear(), s.ahead.clear();
+    s.hlast.clear(), s.hout.clear(), s.ahead.clear(), s.snap_mtp = MtpMark{};
+    // With the head part the head goes on where the stash left it, without catching up
+    if (has_mtp() && mtp_stash_read(in.dring, in.pos, mtp_hlast_floats(), mtp_planes(s, in.pos), s.snap_mtp)) {
+        s.mtp.on_unstash_with_head(in.pos, s.snap_mtp.valid, s.snap_mtp.hlast_pos);
+        s.hlast = s.snap_mtp.hlast;
+    }
     load_state();
 }
 

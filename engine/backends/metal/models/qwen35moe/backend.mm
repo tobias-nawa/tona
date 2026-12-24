@@ -14,6 +14,7 @@
 #include "backends/metal/metal.h"
 #include "backends/metal/models/qwen35moe/runner.h"
 #include "backends/metal/pool_check.h"
+#include "backends/metal/slot_kv.h"
 #include "backends/metal/switches.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -67,7 +68,12 @@ public:
         : w_(dev_, m.gguf()),
           ctx_(start_ctx(
               "Ornith", dev_, (int64_t)w_.mapped_bytes(), o.max_ctx,
-              [&](int64_t c) { return std::make_unique<q35::Runner>(dev_, w_, m, c, seqs_from_env(), env_chunk()); })),
+              [&](int64_t c) { return std::make_unique<q35::Runner>(dev_, w_, m, c, seqs_from_env(), env_chunk()); },
+              // every further conversation: slot 0 of the trial build at the first step instead of the trial context
+              [&](const q35::Runner& r, int64_t per_pos) {
+                  return (int64_t)(r.seqs() - 1) *
+                         ((int64_t)r.slot_held(0) + (slot_kv_first(o.max_ctx) - kCtxTrialB) * per_pos);
+              })),
           run_(dev_, w_, m, ctx_, seqs_from_env(), env_chunk()),
           max_ctx_(ctx_),
           vocab_(m.hp().vocab) {
@@ -75,14 +81,17 @@ public:
         if (o.mtp) unsupported("an MTP head file");
         dev_.keepalive_reads(w_.buffers());
         info_.name = device_name(dev_.dev());
-        info_.vram_bytes = w_.mapped_bytes() + dev_.allocated();
-        info_.unified_heap_bytes = dev_.allocated();
+        run_.set_mapped((int64_t)w_.mapped_bytes());
+        info_.vram_bytes = w_.mapped_bytes() + run_.planned_bytes();
+        info_.unified_heap_bytes = run_.planned_bytes();
         // The MTP layer's K and V are one more attention layer per slot
         const uint64_t kv_row = run_.layout().kv_row() + (run_.has_mtp() ? 2 * run_.layout().kv : 0);
-        info_.kv_bytes = run_.seqs() * (3 * run_.layout().recurrent + max_ctx_ * kv_row);
+        // One conversation at the full context, every further one its first step (core/memory/seq_kv_terms.h)
+        const uint64_t rec = 3 * run_.layout().recurrent;
+        info_.kv_bytes = rec + max_ctx_ * kv_row + (run_.seqs() - 1) * (rec + slot_kv_first(max_ctx_) * kv_row);
         info_.kv_format = run_.layout().kv_format;
         refuse_if_pool_short({"Ornith", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize,
-                              dev_.others_in_use(), max_ctx_, max_ctx_ > 0 ? (int64_t)info_.kv_bytes / max_ctx_ : 0});
+                              dev_.others_in_use(), max_ctx_, (int64_t)kv_row});
     }
 
     backend::Info info() const override { return info_; }
@@ -104,7 +113,12 @@ public:
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (nll) backend::check_prompt_ids(tokens, n, vocab_, false, "Metal qwen35moe prefill");
         run_.set_stop(&prefill_abort());
-        if (run_.chunk() > 0) return run_.prefill(tokens, n, nll);
+        if (run_.chunk() > 0) {
+            run_.prefill(tokens, n, nll);
+            if (run_.has_mtp())
+                counted({});  // the prompt's MTP entries count in the stats at once, not at the next fill
+            return;
+        }
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         const int slot = run_.slot();
         for (int i = 0; i < n; i += q35::BMAX) {
@@ -148,6 +162,11 @@ public:
     int seqs() const override { return run_.seqs(); }
     int slot() const override { return run_.slot(); }
     void use_slot(int s) override { run_.use(s); }
+    bool slot_active(int s) const override { return run_.slot_active(s); }
+    bool deactivate_slot(int s) override { return run_.deactivate_slot(s); }
+    bool kv_reserve(int64_t positions) override { return run_.kv_reserve(positions); }
+    bool kv_fits(int slot, int64_t positions) const override { return run_.slot_fits(slot, positions); }
+    int kv_blocker() const override { return run_.kv_blocker(); }
 
     void draft(int, const float*, int) override { unsupported("the DFlash drafter"); }
     const float* draft_logits() const override { return nullptr; }
