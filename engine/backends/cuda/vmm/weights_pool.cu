@@ -1,7 +1,9 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // The Ornith slots on pages of the pool: one record per slot, one range per layer (vmm/slot_pool.h, #1638).
+#include <algorithm>
 #include <cstdio>
+#include <cstring>
 
 #include "backends/cuda/weights.h"
 #include "base/env.h"
@@ -56,7 +58,9 @@ bool Weights::start_slot_pool(const Qwen35MoeModel& m, const OffloadPlan& plan, 
     return true;
 }
 
-// Slot s of the layer holds the expert the profile seeds (or the expert s): gate, up and down side by side
+// Slot s of the layer holds the expert the profile seeds (or the expert s): gate, up and down side by side. The records
+// of as many slots as the pinned staging buffer holds are built there and copied in one run (the pages of a layer are
+// contiguous in its range), so the copies number the bytes over the buffer, as the arenas' runs did.
 void Weights::upload_exps_pool(const MoeWeights& src, DevMoe& dst, size_t layer) {
     const tona::backend::SlotRecord rec = record_of(src);
     uint8_t* base = slot_pool_->base(layer);
@@ -72,12 +76,23 @@ void Weights::upload_exps_pool(const MoeWeights& src, DevMoe& dst, size_t layer)
         dm.row_bytes = type_row_bytes(part[i]->type, dm.k);
         dm.exp_bytes = static_cast<int64_t>(rec.stride);  // the stride between two experts of this matrix
         dm.ext_ptr = base + rec.offset[i];
-        for (int s = 0; s < slots; ++s) {
-            const int expert = picked.empty() ? s : picked[static_cast<size_t>(s)];
-            cuda_memcpy_h2d(dm.ext_ptr + static_cast<size_t>(s) * rec.stride,
+    }
+    if (upload_stage_.bytes() < kStageChunkBytes) upload_stage_.alloc(kStageChunkBytes);
+    uint8_t* stage = upload_stage_.as<uint8_t>();
+    const int per_run = static_cast<int>(std::max<size_t>(1, kStageChunkBytes / rec.stride));
+    for (int s0 = 0; s0 < slots; s0 += per_run) {
+        const int n = std::min(per_run, slots - s0);
+        std::memset(stage, 0, static_cast<size_t>(n) * rec.stride);  // the padding between the parts is zero
+        for (int j = 0; j < n; ++j) {
+            const int expert = picked.empty() ? s0 + j : picked[static_cast<size_t>(s0 + j)];
+            for (size_t i = 0; i < 3; ++i)
+                std::memcpy(stage + static_cast<size_t>(j) * rec.stride + rec.offset[i],
                             static_cast<const uint8_t*>(part[i]->data) + static_cast<size_t>(expert) * rec.bytes[i],
-                            rec.bytes[i], upload_stage_, "upload_exps_pool");
+                            rec.bytes[i]);
         }
+        cuda_check(cudaMemcpy(base + static_cast<size_t>(s0) * rec.stride, stage, static_cast<size_t>(n) * rec.stride,
+                              cudaMemcpyHostToDevice),
+                   "upload_exps_pool");
     }
 }
 

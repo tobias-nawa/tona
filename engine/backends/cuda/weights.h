@@ -154,8 +154,9 @@ private:
     bool experts_pinned_ = false;
     int slots_per_layer_ = 0;
     std::unique_ptr<SlotPool> slot_pool_;  // the slots of the layers before the borrowed block, when pages move
-    uint32_t slot_pool_layers_ = 0;        // layers 0 .. n-1 have a range in the pool
-    std::vector<int> layer_slots_;         // per layer; empty: slots_per_layer_ in every layer
+    double upload_s_pool_ = 0.0, upload_s_arena_ = 0.0;  // seconds of the slot uploads, for the start log
+    uint32_t slot_pool_layers_ = 0;                      // layers 0 .. n-1 have a range in the pool
+    std::vector<int> layer_slots_;                       // per layer; empty: slots_per_layer_ in every layer
     ExpertSeed seed_;
     HostExpsTier tier_;
     int borrow_layers_ = 0;
