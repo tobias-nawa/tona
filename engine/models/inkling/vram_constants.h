@@ -92,6 +92,17 @@ inline constexpr int64_t kCudaContextBytes = 144ll << 20;
 // the loss cap does not change with the card's bytes.
 // TODO(#1636): find the allocation that the plan does not count and replace this term.
 inline constexpr int64_t kCudaPlanShortfallBytes = 32ll << 20;
+// HIP Linux: device bytes that the engine's fit takes off the plan (the setup counts them as runtime memory), and that
+// the setup's own plan lies above the engine's by. Six Inkling starts on an RX 9060 XT (ROCm 7, 2026-12-23 and 24):
+// "the fit lowered the context" by 78, 78, 78, 85, 85 and 84 MiB, and the setup's plan was 12 MiB above the engine's
+// plan in the start with the card as the setup saw it: 97 MiB, rounded up to 104. Windows counts the same bytes in
+// kHipLateRuntimeBytes, so the term is 0 there. The cause is open (see kHipLateRuntimeBytes).
+// TODO(#1636): find the allocation that the plan does not count and replace this term.
+#ifdef _WIN32
+inline constexpr int64_t kHipPlanShortfallBytes = 0;
+#else
+inline constexpr int64_t kHipPlanShortfallBytes = 104ll << 20;
+#endif
 // Host RAM left to the system when experts are mapped from the file
 inline constexpr int64_t kHostHeadroomBytes = 1024ll << 20;
 
