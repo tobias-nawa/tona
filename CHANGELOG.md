@@ -141,9 +141,9 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   you want four agents: NVIDIA 12 GB with the Coder 4 x 146,703 positions, NVIDIA 8 GB with Qwen4 2 x 134,875, AMD 8 GB
   with Qwen4 3 x 137,845 (each showed 4 x 262,144 before). DECIDE AT THE FREEZE (moving: Bolt and Ornith with 32 GB RAM wait for the RAM terms
   of the setup; the Ornith row of 4 x 81,920 was wrong and is gone).
-- On NVIDIA cards a 16 GB card with an 8-bit cache and the drafter holds a longer context for Inkling 2 Mini: 138,625
-  positions measured on an idle card. DECIDE AT THE FREEZE (moving: the speed file of the context rule uses 116,069
-  positions as the planned value on the same card; the final context of Inkling on NVIDIA must be named once).
+- On NVIDIA cards a 16 GB card with an 8-bit cache and the drafter holds about 142K positions of Inkling 2 Mini when it
+  is idle, and the setup shows the context the engine will really give. DECIDE AT THE FREEZE (moving: the number is
+  checked on the freeze head; the 116,069 positions of the speed line above are the planned value of an older build).
 - The setup shows the context the engine will really give, not an estimate of its own, and plans a Mac from the memory
   its GPU can really use. On a Mac with 16 GB it offers Ministral 3 14B for knowledge (37,844 positions) instead of a
   model that would not start. On Macs with 18 GB the setup recommends Ministral 3 with 58,299 tokens instead of
