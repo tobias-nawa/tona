@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // CUDA Backend implementation of tona::backend::Backend for qwen4exp (Coder IQ1_M + external mtp-q8_0).
 #include <algorithm>
+#include <cstdio>
 #include <stdexcept>
 #include <string>
 
@@ -16,6 +17,8 @@
 #include "backends/cuda/models/qwen4exp/q4_runner.h"
 #include "backends/cuda/models/qwen4exp/q4_weights.h"
 #include "backends/cuda/refusal.h"
+#include "backends/cuda/start_outside_dev.h"
+#include "backends/cuda/vram_audit.h"
 #include "backends/cuda/vram_tick.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -65,6 +68,8 @@ public:
             kv_options_from_env(dev_, tona::model_descriptor(tona::ArchId::Qwen4Exp).kv_formats);
         const Q4SeqLayout sl = compute_q4_seq_layout(m.hp(), kv_opt.int8);
         OffloadLimits lim = q4_read_limits(dev_, max_ctx_, seqs);
+        const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
+        apply_outside(lim, okey);
         const size_t mtp_wb = q4_mtp_weight_bytes(o.mtp);
         const KvShape shape{
             static_cast<size_t>(seqs), 0, sl.kv_row(), sl.kv_row(), 0, static_cast<int>(m.hp().n_expert_used)};
@@ -83,14 +88,23 @@ public:
             throw std::runtime_error(
                 cuda_refusal_text("Qwen 4", op.fixed_vram_bytes, op.usable_vram_bytes, lim.reserve_vram, dev_));
         }
+        VramStepper vs{"qwen4exp", dev_.free_vram};
+        const auto get_free = [] {
+            size_t f = 0, t = 0;
+            cudaMemGetInfo(&f, &t);
+            return f;
+        };
         w_ = std::make_unique<Q4Weights>(m, o.mtp, op);
+        vs.step(get_free, "weights", w_->total_bytes(), dev_round_loss().load());
         run_ = std::make_unique<Q4Runner>(
             dev_, *w_, m,
             Q4RunnerLimits{max_ctx_, seqs, op.mtp_enabled && o.mtp != nullptr, op.kv_hot, sl.kv_row8 > 0});
+        vs.step(get_free, "runner", run_->allocated_bytes(), dev_round_loss().load());
         if (op.prefill_chunk > 0) {
             pf_ = std::make_unique<Q4PrefillEngine>(m, *w_, op.prefill_chunk, max_ctx_, run_->stream(),
                                                     Q4PfPlan{op.ring_depth, op.ring_experts, op.sweep_chunks});
         }
+        vs.step(get_free, "prefill", pf_ ? pf_->allocated_bytes() : 0, dev_round_loss().load());
         vram_tick_.init(dev_);
         pass_costs_ = cuda_pass_costs_qwen4exp(w_->resident(), dev_.bw_gbps);
         info_.name = dev_.arch_name;
@@ -102,6 +116,13 @@ public:
         info_.expert_slots = w_->slots_per_layer();
         info_.kv_format = sl.kv_row8 > 0 ? "int8" : "F16";
         info_.kv_fast_ctx = kv_fast_ctx_of(op);
+        size_t free_after = 0, total_after = 0;
+        cudaMemGetInfo(&free_after, &total_after);
+        const VramAudit au{"qwen4exp",        dev_.free_vram,          free_after,
+                           w_->total_bytes(), run_->allocated_bytes(), pf_ ? pf_->allocated_bytes() : 0,
+                           info_.kv_bytes,    info_.kv_bytes};
+        std::fprintf(stderr, "%s\n", vram_audit_text(op, lim.reserve_vram, au).c_str());
+        record_outside(okey, lim, au);
     }
 
     backend::Info info() const override { return info_; }

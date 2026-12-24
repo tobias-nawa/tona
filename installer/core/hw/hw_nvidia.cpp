@@ -48,6 +48,7 @@ void apply_nvidia_rows(std::vector<Gpu>& gpus, const std::vector<parse::NvidiaRo
             g->pci_vendor = 0x10de, g->vendor = "NVIDIA";
         }
         g->name = row.name, g->vram_total = row.total_mib << 20, g->vram_used = row.used_mib << 20;
+        g->vram_used_unknown = false;  // the sysfs card of NVIDIA has no used-memory file; the row measured it
         g->arch = row.arch;
         if (row.pci_device) g->pci_device = row.pci_device;
 #ifndef _WIN32

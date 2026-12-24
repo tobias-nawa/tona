@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // NhDrafter: weights, buffers, state (see nh_draft.h); the passes are in nh_draft_pass.cu.
+#include <cstdio>
 #include <cstring>
 #include <format>
 #include <stdexcept>
@@ -38,6 +39,57 @@ size_t NhDrafter::estimate_bytes(const Gguf& draft) {
     return b + (size_t)kWindow * taps * d * sizeof(float) + (96ull << 20);  // 96 MiB: scratch, logits, rings
 }
 
+namespace {
+
+size_t align256(size_t v) { return (v + 255) & ~size_t{255}; }
+size_t mat_bytes(const Gguf& g, const std::string& name) {
+    const TensorInfo* t = g.find(name);
+    return t ? align256(t->bytes) : 0;
+}
+size_t f32_bytes(const Gguf& g, const std::string& name) {
+    const TensorInfo* t = g.find(name);
+    return t ? align256(static_cast<size_t>(t->elements()) * sizeof(float)) : 0;
+}
+
+}  // namespace
+
+uint8_t* NhDrafter::arena_take(size_t bytes) {
+    const size_t aligned = align256(bytes);
+    if (!arena_cur_ || aligned > arena_rem_) {
+        ++arena_misses_;
+        return nullptr;
+    }
+    uint8_t* p = arena_cur_;
+    arena_cur_ += aligned;
+    arena_rem_ -= aligned;
+    return p;
+}
+
+// One allocation for the drafter's weights and its K/V rings, the sum of what load_layers and the constructor take
+// from it: a cudaMalloc per tensor costs the driver bookkeeping (117 MiB beyond the buffers on the 16 GB card). A
+// buffer that does not fit is allocated alone and the load line says so.
+void NhDrafter::alloc_arena(const Gguf& g, size_t n_layer) {
+    size_t need =
+        mat_bytes(g, "fc.weight") + f32_bytes(g, "enc.output_norm.weight") + f32_bytes(g, "output_norm.weight");
+    const size_t kvb = (size_t)ring_ * nkv_ * kHd * sizeof(__half);
+    for (size_t l = 0; l < n_layer; l++) {
+        const std::string p = std::format("blk.{}.", l);
+        for (const char* m :
+             {"attn_q.weight", "attn_k.weight", "attn_v.weight", "attn_output.weight", "attn_conv_proj.weight",
+              "ffn_conv_proj.weight", "ffn_gate.weight", "ffn_up.weight", "ffn_down.weight"})
+            need += mat_bytes(g, p + m);
+        for (const char* f : {"attn_norm.weight", "ffn_norm.weight", "attn_q_norm.weight", "attn_k_norm.weight",
+                              "attn_conv_base", "ffn_conv_base", "attn_sinks.weight"})
+            need += f32_bytes(g, p + f);
+        need += 2 * align256(kvb);
+    }
+    if (need == 0) return;
+    arena_.alloc(need);
+    arena_cur_ = arena_.as<uint8_t>();
+    arena_rem_ = need;
+    bytes_ += need;
+}
+
 DevMat NhDrafter::upload_mat(const TensorInfo& t, uint64_t want_k, uint64_t want_out_rows) {
     validate_nh_drafter_mat(t, want_k, want_out_rows);
     DevMat m;
@@ -45,18 +97,29 @@ DevMat NhDrafter::upload_mat(const TensorInfo& t, uint64_t want_k, uint64_t want
     m.k = (int64_t)t.dims[0];
     m.out_rows = (int64_t)t.dims[1];
     m.row_bytes = type_row_bytes(t.type, m.k);
-    m.buf.alloc(t.bytes);
-    cuda_memcpy_h2d(m.buf.raw(), t.data, t.bytes, stage_, "drafter upload");
-    bytes_ += t.bytes;
+    if (uint8_t* p = arena_take(t.bytes)) {
+        m.ext_ptr = p;
+        cuda_memcpy_h2d(p, t.data, t.bytes, stage_, "drafter upload");
+    } else {
+        m.buf.alloc(t.bytes);
+        cuda_memcpy_h2d(m.buf.raw(), t.data, t.bytes, stage_, "drafter upload");
+        bytes_ += t.bytes;
+    }
     return m;
 }
 
 DevBuf NhDrafter::upload_f32(const TensorInfo& t, std::initializer_list<uint64_t> want_dims) {
     validate_nh_drafter_shape(t, want_dims);
     const std::vector<float> v = ref::dequant_all(t);
-    DevBuf b(v.size() * sizeof(float));
-    cuda_check(cudaMemcpy(b.raw(), v.data(), b.bytes(), cudaMemcpyHostToDevice), "drafter upload f32");
-    bytes_ += b.bytes();
+    DevBuf b;
+    const size_t bytes = v.size() * sizeof(float);
+    if (uint8_t* p = arena_take(bytes)) {
+        b.bind(p, bytes);
+    } else {
+        b.alloc(bytes);
+        bytes_ += bytes;
+    }
+    cuda_check(cudaMemcpy(b.raw(), v.data(), bytes, cudaMemcpyHostToDevice), "drafter upload f32");
     return b;
 }
 
@@ -93,8 +156,14 @@ void NhDrafter::load_layers(const Gguf& g, size_t n_layer) {
         L.g_s = opt_scale(g, n("ffn_gate.scale")), L.u_s = opt_scale(g, n("ffn_up.scale"));
         L.d_s = opt_scale(g, n("ffn_down.scale"));
         const size_t kvb = (size_t)ring_ * nkv_ * kHd * sizeof(__half);
-        L.Kc.alloc(kvb), L.Vc.alloc(kvb);
-        bytes_ += 2 * kvb;
+        for (DevBuf* b : {&L.Kc, &L.Vc}) {
+            if (uint8_t* p = arena_take(kvb)) {
+                b->bind(p, kvb);
+            } else {
+                b->alloc(kvb);
+                bytes_ += kvb;
+            }
+        }
     }
 }
 
@@ -151,6 +220,7 @@ NhDrafter::NhDrafter(const Gguf& g, const NhWeights& w, const LcEmbed& emb, cuda
     const uint64_t ud = static_cast<uint64_t>(d_);
     const uint64_t fc_in =
         static_cast<uint64_t>(checked_mul_size(taps_.size(), static_cast<size_t>(d_), "CUDA nemotron_h drafter"));
+    alloc_arena(g, static_cast<size_t>(hp.n_layer));
     fc_ = upload_mat(need(g, "fc.weight"), fc_in, ud);
     fc_scale_ = opt_scale(g, "fc.scale");
     enc_norm_ = upload_f32(need(g, "enc.output_norm.weight"), {ud});
@@ -165,6 +235,9 @@ NhDrafter::NhDrafter(const Gguf& g, const NhWeights& w, const LcEmbed& emb, cuda
     lc_ = std::make_unique<LilicorrCuda>(g, emb);
     bytes_ += lc_->bytes();
     alloc_buffers();
+    if (arena_misses_ > 0 || arena_rem_ > 0)
+        std::fprintf(stderr, "CUDA drafter: arena of %zu bytes, %zu left over, %d buffers allocated alone\n",
+                     arena_.bytes(), arena_rem_, arena_misses_);
     g_inj_.resize(kMaxRows + 1);
     cuda_check(cudaStreamSynchronize(st_), "drafter init");
 }

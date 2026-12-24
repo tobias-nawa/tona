@@ -10,3 +10,7 @@ lizard==1.26.1
 numpy==2.5.5
 # tools/gates/workflows.py parses workflow YAML with PyYAML
 pyyaml==6.0.4
+# tools/tests/test_gates_offer.py validates data/modeldb/offer.json against its schema (same pin as the offer hook)
+jsonschema==4.26.0
+# tools/tests/test_screenshot_tui.py renders the terminal screens (same pin as scripts/screenshot-requirements.txt)
+pyte==0.8.2

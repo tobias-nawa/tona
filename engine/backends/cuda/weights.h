@@ -97,6 +97,8 @@ public:
     int borrow_layers() const { return borrow_layers_; }
 
 private:
+    uint8_t* arena_take(size_t bytes);
+    void alloc_weight_arena(const Qwen35MoeModel& m, const OffloadPlan& plan);
     DevMat upload_mat(const TensorInfo& t);
     DevMat upload_mat_mapped(const TensorInfo& t);
     DevMat upload_exps_arena(const TensorInfo& t, int slots);
@@ -110,6 +112,10 @@ private:
     DevBuf output_norm_;
     DevMat output_;
     DevBuf borrow_arena_;
+    DevBuf weight_arena_;  // every dense tensor and expert arena in one allocation (the driver pads each cudaMalloc)
+    uint8_t* arena_cur_ = nullptr;
+    size_t arena_rem_ = 0;
+    int arena_misses_ = 0;  // tensors that did not fit the sized arena and were allocated alone
     PinnedBuf upload_stage_;
     std::vector<DevLayer> layers_;
     DevMtp mtp_;

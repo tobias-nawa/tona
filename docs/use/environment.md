@@ -85,6 +85,7 @@ What Lookback does: [features.md](features.md). `TONA_LOOKBACK` is `auto`, `on` 
 | `TONA_LOOKBACK_IDLE_S` | number | derived, 0.1 to 0.5 | Fixed delay in seconds before idle summaries start. |
 | `TONA_LOOKBACK_PERSIST` | flag | 1 (0 under `TONA_DETERMINISTIC`) | 0: keep the sessions in memory only. |
 | `TONA_LOOKBACK_CACHE_DIR` | text | the user data directory | Where the sessions are saved. |
+| `TONA_START_CALIB_DIR` | text | `start-calibration` beside the Lookback folder | CUDA only: the memory a load takes outside the engine's buffers, kept per model file, card and driver (one small text file, no conversation data), counted at the next start of the same model. Removed with the install folder. |
 
 ## backend
 

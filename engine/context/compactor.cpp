@@ -77,9 +77,20 @@ MaskView make_view(Compacted& c, const Snapshot& snap, const std::vector<Message
     return v;
 }
 
-// Tokens one request adds: the observed growth, or before any was observed the largest message of the tail.
+// Tokens of the user's own messages
+size_t user_tokens(const Snapshot& snap, const std::vector<Message>& msgs) {
+    size_t n = 0;
+    for (size_t i = 0; i < msgs.size() && i < snap.tokens.size(); i++) {
+        if (msgs[i].role == "user") n += snap.tokens[i];
+    }
+    return n;
+}
+
+// Tokens one request adds: the typical observed growth, or before any was observed the newest turn (the part that
+// grows; an old large message, a pasted text the question refers to, was sent already and adds nothing).
 size_t growth_estimate(const Compacted& c, const Snapshot& snap, size_t from) {
     if (c.shape.growth > 0) return c.shape.growth;
+    if (!snap.sections.empty() && snap.sections.back().first >= from) return snap.sections.back().tokens;
     size_t biggest = 0;
     for (size_t i = from; i < snap.tokens.size(); i++) biggest = std::max(biggest, snap.tokens[i]);
     return biggest;
@@ -375,7 +386,7 @@ Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t
     r.msgs = msgs;
     r.shape = snap.shape;
     const size_t raw = std::accumulate(snap.tokens.begin(), snap.tokens.end(), size_t{0});
-    r.shape.observe(raw);
+    r.shape.observe(raw, user_tokens(snap, msgs));
     r.prompt_tokens = overhead_tokens + raw;
     r.raw_prompt_tokens = r.prompt_tokens;
     apply_head(r, snap, msgs, p, count, false);

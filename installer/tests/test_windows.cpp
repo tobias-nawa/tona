@@ -85,9 +85,10 @@ void test_detection_rows() {
     EXPECT(g.vram_total == (97887LL << 20) && g.vram_used == (441LL << 20) && !g.integrated);
     // Linux: the card of sysfs has no memory yet and gets the row; no second card appears
     std::vector<in::Gpu> sysfs(1);
-    sysfs[0].vendor = "NVIDIA", sysfs[0].pci_vendor = 0x10de;
+    sysfs[0].vendor = "NVIDIA", sysfs[0].pci_vendor = 0x10de, sysfs[0].vram_used_unknown = true;
     in::apply_nvidia_rows(sysfs, in::parse::nvidia_rows("GeForce RTX 4090, 24564, 1021, 8.9, 0x268410DE\n"), false);
     EXPECT(sysfs.size() == 1 && sysfs[0].arch == "sm89" && sysfs[0].vram_total == (24564LL << 20));
+    EXPECT(!sysfs[0].vram_used_unknown && sysfs[0].vram_used == (1021LL << 20));
     // a row without a card is dropped when sysfs is the source of the cards
     in::apply_nvidia_rows(sysfs, in::parse::nvidia_rows("A, 1, 0\nB, 2, 0\n"), false);
     EXPECT(sysfs.size() == 1);

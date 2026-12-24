@@ -343,8 +343,8 @@ set_tests_properties(gpu_ministral3_widths PROPERTIES LABELS gpu)
 tona_hip_exe(test_gpu_ministral3_layers tests/ministral3/test_gpu_ministral3_layers.hip)
 target_include_directories(test_gpu_ministral3_layers PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(test_gpu_ministral3_layers PRIVATE tona_gpu tona_cpu tona_model)
-add_test(NAME gpu_ministral3_layers COMMAND test_gpu_ministral3_layers)
-set_tests_properties(gpu_ministral3_layers PROPERTIES LABELS gpu)
+# No add_test: the limits belong to the six-layer mini fixture that tools/backend_mini_check.py builds and passes in; the program
+# exits 2 without a file
 
 # Always built, so a compile break shows on every machine with ROCm; only the runs need the model file
 tona_hip_exe(test_gpu_inkling_forward tests/test_gpu_inkling_forward.cpp)

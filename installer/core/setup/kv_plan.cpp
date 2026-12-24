@@ -18,12 +18,14 @@
 #include "core/experts/pick_order.h"
 #include "core/memory/kv_rows.h"
 #include "core/memory/priority.h"
+#include "core/memory/start_terms.h"
 #include "core/memory/unified_pool.h"
 #include "core/memory/vram_reserve.h"
 #include "core/model_memory.h"
 #include "core/pcie_rate.h"
 #include "core/setup/inkling_geometry.h"
 #include "core/setup/kv_head.h"
+#include "core/setup/ministral_cuda.h"
 #include "core/setup/ministral_geometry.h"
 #include "models/context_floors.h"
 #include "models/inkling/host_read_price.h"
@@ -37,7 +39,7 @@ namespace tona::install {
 namespace {
 
 constexpr double GB = 1e9;
-// Smallest context the plan names when the card holds less than the floor; below it nothing starts (check() says so)
+// Smallest context named when the card holds less than the floor; below it nothing starts (check() says so)
 constexpr int kContextBottom = 4096;
 
 kvrows::Backend backend_of(const std::string& name) {
@@ -53,15 +55,15 @@ const kvrows::BackendRow& row_of(const std::string& backend, const std::string& 
 double vram_allowance_gb(const kvrows::BackendRow& r, const Settings& s, int agents) {
     const ModelMemoryProfile& mem = model_memory_of(s);
     const double base = mem.vram_base_gb + std::max(0, agents - 1) * mem.vram_seq_gb;
-    const double card = s.vram_gb - engine_reserve_gb(s);  // what the engine has: the free memory less its reserve
+    const double ctx_gb = s.backend == "cuda" ? tona::backend::kCudaContextBytes / GB : 0;  // the engine's context
+    const double card = s.vram_gb - engine_reserve_gb(s) - ctx_gb;  // what the engine has: free memory less reserve
     const double start_room = card - base - mem.min_slots * mem.vram_slot_gb;
     double policy = card - base;
     if (r.vram_share > 0) policy = r.vram_share * (card - (r.share_after_base ? mem.vram_base_gb : 0.0));
     return std::max(0.0, std::min(start_room, policy));
 }
 
-// Models whose engine planner lowers a request to what the card holds: Inkling (vram_plan.h) and Ministral (what the
-// weights leave)
+// Models whose engine planner lowers a request to what the card holds: Inkling and Ministral
 bool engine_plans(const std::string& model) { return model == "inkling-2-mini-iq3_s" || model == "ministral-3-14b"; }
 
 bool in_vram(const kvrows::BackendRow& r) { return r.placement == kvrows::Placement::Vram; }
@@ -102,13 +104,11 @@ int64_t fixed_buffer_bytes(const InklingFiles& f, bool unified, double vram_gb) 
            static_cast<int64_t>(tona::metal::kDequantGemmLimitBytes);
 }
 
-// The drafter's cache bytes per planned position (HIP; Metal's is in drafter_bytes)
 int64_t drafter_row_bytes(const InklingFiles& f, bool unified) {
     return unified ? 0 : inkling::dspark_bytes_per_position(f.drafter_kv_heads, f.drafter_key_length);
 }
 
-// The CUDA planner's budget for Inkling, fed as the backend feeds it (backends/cuda/models/inkling2/ik_backend.cu
-// ik_make_budget): the state twice and the work buffers of the pass, the drafter's weights, the file's expert bytes
+// The CUDA planner's budget for Inkling, fed as ik_make_budget feeds it (backends/cuda/models/inkling2/ik_backend.cu)
 tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t reserve, int64_t wanted, int64_t kv_row,
                                      int cuda_pass) {
     const InklingFiles& f = kInklingFiles;
@@ -226,9 +226,10 @@ int64_t ministral_metal_ctx(const Settings& s, int64_t pool, int64_t wanted) {
     return ministral3::metal_planned_ctx(load, pool, 0, wanted, 1);  // the margin is in the room
 }
 
-// Ministral: on the Mac its shared formula, elsewhere what the weights and the reserve leave
+// Ministral: the Mac and CUDA formulas, elsewhere what the weights and the reserve leave
 int64_t other_engine_ctx(const std::string& backend, const Settings& s, int64_t card, int64_t wanted) {
     if (backend == "metal" && s.model == "ministral-3-14b") return ministral_metal_ctx(s, card, wanted);
+    if (backend == "cuda" && s.model == "ministral-3-14b") return ministral_cuda_ctx(s, card, wanted);
     const ModelMemoryProfile& mem = model_memory_of(s);
     return std::min<int64_t>(
         wanted, std::max<int64_t>(0, (card - static_cast<int64_t>((mem.vram_base_gb + engine_reserve_gb(s)) * GB)) /
@@ -239,9 +240,9 @@ int64_t other_engine_ctx(const std::string& backend, const Settings& s, int64_t 
 
 // The context the engine's own planner gives for a request of `wanted` positions; 0 where the engine does not start.
 // Inkling: models/inkling/vram_plan.h on HIP and backends/cuda/models/inkling2/ik_vram_plan.h on CUDA, fed as the
-// backends feed them: the card as the cap, the engine's reserve floor, dense and expert bytes of the file, the buffers
-// by the shared functions (models/inkling/vram_geometry.h), the drafter as the backend counts it, and the cache row of
-// the main model. Ministral: other_engine_ctx.
+// backends feed them (card as the cap, reserve floor, dense and expert bytes of the file, the buffers by the shared
+// functions of models/inkling/vram_geometry.h, the drafter as the backend counts it, the cache row of the main model).
+// Ministral: other_engine_ctx.
 int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes, int cuda_pass) {
     const kvrows::BackendRow& row = row_of(backend, s.model);
     // Unified memory: the weights, the cache and every other buffer share one pool, the smaller of what the GPU may
@@ -258,7 +259,7 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
     const std::vector<int64_t> per_layer(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
     try {
         if (backend == "cuda")
-            return cuda_engine_ctx(s, card - inkling::kCudaContextBytes, reserve, wanted,
+            return cuda_engine_ctx(s, card - tona::backend::kCudaContextBytes, reserve, wanted,
                                    row_bytes > 0 ? row_bytes : row.pos_bytes, cuda_pass);
         tona::inkling::VramBudget b;
         if (backend == "hip") hip_engine_terms(s, b);
@@ -327,20 +328,19 @@ static int ram_ctx(const std::string& backend, const Settings& s, int agents) {
     const int64_t pool = r.vram_only_bytes + (drafting ? r.drafter_vram_bytes : 0);
     if (pool <= 0) return by_ram;
     const double room_gb = vram_allowance_gb(row_of(backend, s.model), s, agents);
-    // No room for one agent: check() says so, not the context; on a known card the extra agents' pools get none
+    // No room for one agent: check() says so; on a known card the extra agents' pools get none
     if (room_gb <= 0) return agents > 1 && s.vram_gb > 0 ? 0 : by_ram;
     const double by_vram = room_gb * GB / (pool * std::max(1, agents));
     return static_cast<int>(std::min<double>(by_ram, by_vram));
 }
 
 int plan_kv_context(const std::string& backend, const Settings& s) {
-    // audio models only: no cache to size (a file that names no model at all plans like the Coder, the table's default)
+    // audio models only: no cache to size (no model named: plans like the Coder)
     if (s.model.empty() && !s.models.empty()) return kTopContext;
     const kvrows::BackendRow& r = row_of(backend, s.model);
     const int agents = std::clamp(s.seqs, 1, kv_max_agents(backend, s.model));
     if (!in_vram(r)) return ram_ctx(backend, s, agents);
     if (engine_plans(s.model)) return engine_request(backend, s);
-    // The engine lowers a request that does not fit (backends/cuda/ctx_fit.h): ask for what the card holds
     const int fit = static_cast<int>(std::min<double>(kTopContext, vram_ctx_max(backend, s, agents)));
     return std::max(kContextBottom, fit / kContextGrain * kContextGrain);
 }

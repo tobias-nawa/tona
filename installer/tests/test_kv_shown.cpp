@@ -293,12 +293,15 @@ void test_pass_choice_on_the_engines_path() {
 // gave (farm, 2026-12-24, binary d5d176d7). What the setup shows must not be above it, and not far below it.
 void test_shown_context_against_the_engines_starts() {
     struct Start {
+        const char* model;
         double used_mib;
         int64_t given;
     };
-    for (const Start& st : {Start{0.0, 145793}, Start{2184.0, 75922}}) {
+    // Inkling idle and beside a program holding 2 GiB; Ministral idle (15,848 MiB free, the engine gave 93,955)
+    for (const Start& st : {Start{"inkling-2-mini-iq3_s", 0.0, 145793}, Start{"inkling-2-mini-iq3_s", 2184.0, 75922},
+                            Start{"ministral-3-14b", 0.0, 93955}}) {
         in::Settings s;
-        s.backend = "cuda", s.model = "inkling-2-mini-iq3_s", s.seqs = 1, s.ram_gb = 58, s.ctx_auto = true;
+        s.backend = "cuda", s.model = st.model, s.seqs = 1, s.ram_gb = 58, s.ctx_auto = true;
         s.drafter = in::default_drafter(s.model, s);
         const double mib = 1.048576e6 / 1e9;  // GB per MiB
         s.vram_total_gb = 16311.0 * mib, s.vram_reserved_gb = 464.0 * mib, s.vram_used_gb = st.used_mib * mib;

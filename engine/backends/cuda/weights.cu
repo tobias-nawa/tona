@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 #include <vector>
@@ -15,6 +16,25 @@ namespace tona::cuda {
 namespace {
 
 size_t align256(size_t v) { return (v + 255) & ~size_t{255}; }
+
+// Bytes a tensor takes in the weight arena: as uploaded (matrix as stored, f32 vector dequantized), 256-aligned
+size_t mat_bytes(const TensorInfo* t) { return t ? align256(t->bytes) : 0; }
+size_t f32_bytes(const TensorInfo* t) { return t ? align256(static_cast<size_t>(t->elements()) * sizeof(float)) : 0; }
+
+size_t moe_dense_bytes(const MoeWeights& m) {
+    return mat_bytes(m.router) + f32_bytes(m.shexp_gate_inp) + mat_bytes(m.shexp_gate) + mat_bytes(m.shexp_up) +
+           mat_bytes(m.shexp_down);
+}
+
+size_t attn_bytes(const GatedAttentionWeights& a) {
+    return mat_bytes(a.q) + mat_bytes(a.k) + mat_bytes(a.v) + mat_bytes(a.o) + f32_bytes(a.q_norm) +
+           f32_bytes(a.k_norm);
+}
+
+size_t deltanet_bytes(const DeltaNetWeights& d) {
+    return mat_bytes(d.qkv) + mat_bytes(d.gate) + mat_bytes(d.beta) + mat_bytes(d.alpha) + mat_bytes(d.ssm_out) +
+           f32_bytes(d.conv1d) + f32_bytes(d.dt_bias) + f32_bytes(d.a) + f32_bytes(d.ssm_norm);
+}
 
 void drop_layer_exps(const Gguf& g, const MoeWeights& moe, bool pin) {
     if (!pin) return;
@@ -45,6 +65,52 @@ void upload_rope_table(const Qwen35Hparams& h, DevBuf& out, float& mscale, size_
 
 }  // namespace
 
+uint8_t* Weights::arena_take(size_t bytes) {
+    const size_t aligned = align256(bytes);
+    if (!arena_cur_ || aligned > arena_rem_) {
+        ++arena_misses_;
+        return nullptr;
+    }
+    uint8_t* p = arena_cur_;
+    arena_cur_ += aligned;
+    arena_rem_ -= aligned;
+    return p;
+}
+
+// One allocation for the dense tensors and the expert arenas: the driver takes about 0.4 MiB of bookkeeping per
+// cudaMalloc (329 MiB for the 752 tensors of Ornith, measured), one arena takes 33 (Bolt). The sizes follow the upload
+// order below; a tensor that does not fit is allocated alone, so a wrong sum loses memory, not the start.
+void Weights::alloc_weight_arena(const Qwen35MoeModel& m, const OffloadPlan& plan) {
+    const Qwen35Hparams& h = m.hp();
+    size_t need = f32_bytes(m.output_norm()) + mat_bytes(m.output());
+    if (!plan.host_embd) need += mat_bytes(m.tok_embd());
+    const uint32_t borrow_first = h.n_layer - static_cast<uint32_t>(borrow_layers_);
+    for (uint32_t l = 0; l < h.n_layer; ++l) {
+        const Qwen35Layer& s = m.layers()[l];
+        need += f32_bytes(s.attn_norm) + f32_bytes(s.post_attn_norm) + moe_dense_bytes(s.moe);
+        need += s.kind == Qwen35LayerKind::DeltaNet ? deltanet_bytes(s.dn) : attn_bytes(s.attn);
+        if (resident_) {
+            need += mat_bytes(s.moe.gate_exps) + mat_bytes(s.moe.up_exps) + mat_bytes(s.moe.down_exps);
+        } else if (borrow_layers_ == 0 || l < borrow_first) {
+            const size_t n = static_cast<size_t>(slots_per_layer_);
+            need += align256(n * bytes_per_expert(s.moe.gate_exps)) + align256(n * bytes_per_expert(s.moe.up_exps)) +
+                    align256(n * bytes_per_expert(s.moe.down_exps));
+        }
+    }
+    if (plan.mtp_enabled && h.n_mtp > 0) {
+        const Qwen35Mtp& t = m.mtp();
+        need += mat_bytes(t.eh_proj) + f32_bytes(t.enorm) + f32_bytes(t.hnorm) + f32_bytes(t.shared_head_norm) +
+                f32_bytes(t.layer.attn_norm) + f32_bytes(t.layer.post_attn_norm) + attn_bytes(t.layer.attn) +
+                moe_dense_bytes(t.layer.moe) + mat_bytes(t.layer.moe.gate_exps) + mat_bytes(t.layer.moe.up_exps) +
+                mat_bytes(t.layer.moe.down_exps);
+    }
+    if (need == 0) return;
+    weight_arena_.alloc(need);
+    arena_cur_ = weight_arena_.as<uint8_t>();
+    arena_rem_ = need;
+    total_bytes_ += need;
+}
+
 DevMat Weights::upload_mat(const TensorInfo& t) {
     DevMat dm;
     dm.type = t.type;
@@ -52,9 +118,14 @@ DevMat Weights::upload_mat(const TensorInfo& t) {
     dm.out_rows = static_cast<int64_t>(t.dims[1]);
     dm.row_bytes = type_row_bytes(t.type, dm.k);
     dm.exp_bytes = (t.dims.size() >= 3) ? static_cast<int64_t>(bytes_per_expert(&t)) : 0;
-    dm.buf.alloc(t.bytes);
-    cuda_memcpy_h2d(dm.buf.raw(), t.data, t.bytes, upload_stage_, "upload_mat");
-    total_bytes_ += t.bytes;
+    if (uint8_t* p = arena_take(t.bytes)) {
+        dm.ext_ptr = p;
+        cuda_memcpy_h2d(p, t.data, t.bytes, upload_stage_, "upload_mat");
+    } else {
+        dm.buf.alloc(t.bytes);
+        cuda_memcpy_h2d(dm.buf.raw(), t.data, t.bytes, upload_stage_, "upload_mat");
+        total_bytes_ += t.bytes;
+    }
     return dm;
 }
 
@@ -81,9 +152,14 @@ DevMat Weights::upload_exps_arena(const TensorInfo& t, int slots) {
     dm.exp_bytes = static_cast<int64_t>(bytes_per_expert(&t));
     const size_t arena_bytes = static_cast<size_t>(slots) * static_cast<size_t>(dm.exp_bytes);
     if (arena_bytes > 0) {
-        dm.buf.alloc(arena_bytes);
-        cuda_memcpy_h2d(dm.buf.raw(), t.data, arena_bytes, upload_stage_, "upload_exps_arena");
-        total_bytes_ += arena_bytes;
+        if (uint8_t* p = arena_take(arena_bytes)) {
+            dm.ext_ptr = p;
+            cuda_memcpy_h2d(p, t.data, arena_bytes, upload_stage_, "upload_exps_arena");
+        } else {
+            dm.buf.alloc(arena_bytes);
+            cuda_memcpy_h2d(dm.buf.raw(), t.data, arena_bytes, upload_stage_, "upload_exps_arena");
+            total_bytes_ += arena_bytes;
+        }
     }
     return dm;
 }
@@ -126,9 +202,15 @@ DevBuf Weights::upload_f32(const TensorInfo& t) {
     std::vector<float> host(n);
     const int64_t k = static_cast<int64_t>(t.dims[0]);
     dequantize_rows(t.type, t.data, 0, static_cast<int64_t>(n) / k, k, host.data());
-    DevBuf b(n * sizeof(float));
-    cuda_check(cudaMemcpy(b.raw(), host.data(), b.bytes(), cudaMemcpyHostToDevice), "upload_f32");
-    total_bytes_ += b.bytes();
+    DevBuf b;
+    const size_t bytes = n * sizeof(float);
+    if (uint8_t* p = arena_take(bytes)) {
+        b.bind(p, bytes);
+    } else {
+        b.alloc(bytes);
+        total_bytes_ += bytes;
+    }
+    cuda_check(cudaMemcpy(b.raw(), host.data(), bytes, cudaMemcpyHostToDevice), "upload_f32");
     return b;
 }
 
@@ -191,10 +273,11 @@ void Weights::upload_mtp(const Qwen35Mtp& src) {
 Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan)
     : slots_per_layer_(plan.slots_per_layer), resident_(plan.resident) {
     const Qwen35Hparams& h = m.hp();
+    alloc_borrow_arena(m, plan);
+    alloc_weight_arena(m, plan);
     tok_embd_ = plan.host_embd ? upload_mat_mapped(*m.tok_embd()) : upload_mat(*m.tok_embd());
     output_norm_ = upload_f32(*m.output_norm());
     output_ = upload_mat(*m.output());
-    alloc_borrow_arena(m, plan);
     const uint32_t borrow_first = h.n_layer - static_cast<uint32_t>(borrow_layers_);
     size_t borrow_off = 0;
 
@@ -255,6 +338,9 @@ Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan)
     }
     if (plan.mtp_enabled && h.n_mtp > 0) upload_mtp(m.mtp());
     upload_rope_table(h, rope_inv_freq_, rope_mscale_, total_bytes_);
+    if (arena_misses_ > 0 || arena_rem_ > 0)
+        std::fprintf(stderr, "CUDA weights: arena of %zu bytes, %zu left over, %d tensors allocated alone\n",
+                     weight_arena_.bytes(), arena_rem_, arena_misses_);
     upload_stage_.reset();
     drop_uploaded_gguf(m.gguf(), resident_ || plan.pin_experts);
 }

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <numeric>
 
+#include "context/compact_passage.h"
 #include "context/extractor.h"
 #include "context/summary.h"
 #include "context/tool_digest.h"
@@ -14,6 +15,7 @@ namespace tona::context {
 namespace {
 
 constexpr const char* kAck = "Understood. I will continue from this active ledger and compacted context.";
+constexpr const char* kRecallHeader = "[Recalled context: earlier work relevant to the current request]\n\n";
 
 std::string join_text(const std::vector<Message>& msgs, size_t first, size_t last, size_t chars) {
     std::string out;
@@ -232,7 +234,10 @@ std::vector<RecallCand> recall_candidates(const Snapshot& snap, const std::vecto
         if (!snap.terms) return;
         const auto t = snap.terms->find(key);
         const auto& rk = snap.recalled.keys;
-        if (t == snap.terms->end() || std::find(rk.begin(), rk.end(), key) != rk.end()) return;
+        const auto& lv = snap.recalled.live;  // passages are chosen again for every request
+        const bool settled =
+            std::find(rk.begin(), rk.end(), key) != rk.end() && std::find(lv.begin(), lv.end(), key) == lv.end();
+        if (t == snap.terms->end() || settled) return;
         out.push_back({key, &t->second, first, n, std::move(summary)});
     };
     for (const auto& sec : snap.sections) {
@@ -267,11 +272,38 @@ RecallOptions recall_options(const CompactParams& p) {
     return o;
 }
 
+// The recalled block without the passages of the earlier request
+Recalled settled_part(const Recalled& r) {
+    if (r.live.empty()) return r;
+    Recalled s = r;
+    s.text.resize(std::min(r.settled_chars, r.text.size()));
+    s.tokens = r.settled_tokens;
+    s.keys.erase(std::remove_if(s.keys.begin(), s.keys.end(),
+                                [&](uint64_t k) { return std::find(r.live.begin(), r.live.end(), k) != r.live.end(); }),
+                 s.keys.end());
+    s.live.clear();
+    return s;
+}
+
+std::string live_part(const Recalled& r) {
+    return r.live.empty() ? std::string() : r.text.substr(std::min(r.settled_chars, r.text.size()));
+}
+
+// A text the user pasted (a tool can fetch its own output again, the user's text only comes back from here) that is too
+// long to come back whole
+bool holds_long_user_text(const RecallCand& c, size_t cap, const TokenCounter& count) {
+    for (size_t i = 0; i < c.n; i++) {
+        if (c.first[i].role == "user" && exceeds_room(&c.first[i], 1, cap, count)) return true;
+    }
+    return false;
+}
+
 Recalled update_recall(const Snapshot& snap, const std::vector<Message>& msgs, size_t cut,
                        const std::unordered_map<std::string, std::string>& sup_anchors, const CompactParams& p,
                        const TokenCounter& count) {
-    Recalled rec = snap.recalled;
+    Recalled rec = settled_part(snap.recalled);
     const size_t budget = static_cast<size_t>(p.recall_frac * static_cast<double>(effective_ctx(p)));
+    const size_t cap = std::max<size_t>(budget / p.recall_sections, 1);
     const auto cands = recall_candidates(snap, msgs, cut);
     std::vector<const std::vector<std::string>*> docs;
     docs.reserve(cands.size());
@@ -282,19 +314,39 @@ Recalled update_recall(const Snapshot& snap, const std::vector<Message>& msgs, s
         requests = request_term_sets(msgs, p.recall_words, true);
         ro.requests = &requests;
     }
-    const auto hits = recall_hits(docs, current_request(msgs), p.recall_cover, 2, ro);
+    const std::string request = current_request(msgs);
+    const auto hits = recall_hits(docs, request, p.recall_cover, 2, ro);
     size_t added = 0;
+    std::string live_text;
+    size_t live_tokens = 0;
     for (const auto& h : hits) {
-        if (added >= p.recall_sections || rec.tokens >= budget) break;
-        const std::string t =
-            recall_text(cands[h.cand], std::max<size_t>(budget / p.recall_sections, 1), sup_anchors, count);
-        const size_t n = count(t);
-        if (rec.tokens + n > budget) continue;
-        if (rec.text.empty()) rec.text = "[Recalled context: earlier work relevant to the current request]\n\n";
-        rec.text += t;
-        rec.tokens += n;
-        rec.keys.push_back(cands[h.cand].key);
+        if (added >= p.recall_sections || rec.tokens + live_tokens >= budget) break;
+        const RecallCand& c = cands[h.cand];
+        const bool is_long = holds_long_user_text(c, cap, count);
+        const std::string t = is_long ? recall_passages(c.first, c.n, {request, cap}, p, ro, count) : std::string();
+        if (!t.empty()) {
+            const size_t n = count(t);
+            if (rec.tokens + live_tokens + n > budget) continue;
+            live_text += t;
+            live_tokens += n;
+            rec.live.push_back(c.key);
+        } else {
+            const std::string r = recall_text(c, cap, sup_anchors, count);
+            const size_t n = count(r);
+            if (rec.tokens + live_tokens + n > budget) continue;
+            if (rec.text.empty()) rec.text = kRecallHeader;
+            rec.text += r;
+            rec.tokens += n;
+        }
+        rec.keys.push_back(c.key);
         added++;
+    }
+    if (!rec.live.empty()) {
+        if (rec.text.empty()) rec.text = kRecallHeader;
+        rec.settled_chars = rec.text.size();
+        rec.settled_tokens = rec.tokens;
+        rec.text += live_text;
+        rec.tokens += live_tokens;
     }
     return rec;
 }
@@ -371,14 +423,27 @@ void place_recall(Compacted& r, const Snapshot& snap, const std::vector<Message>
 // The first recalled block goes before the newest user turn, so only that turn is computed again; a change of a block
 // that is already there moves text from an older turn, and waits for the batch (`adopt`).
 void take_recall(Compacted& r, const Snapshot& snap, Recalled next, bool adopt) {
-    const bool changes = next.keys.size() != snap.recalled.keys.size();
+    const auto settled_count = [](const Recalled& x) { return x.keys.size() - x.live.size(); };
+    const bool changes = settled_count(next) != settled_count(snap.recalled);
+    const bool live_changed = next.live != snap.recalled.live || live_part(next) != live_part(snap.recalled);
     r.recall_pending = changes && !adopt && !snap.recalled.keys.empty();
     if (r.recall_pending) {
-        r.recalled = snap.recalled;
+        // The settled block waits for the batch; the passages follow this request at once
+        Recalled keep = settled_part(snap.recalled);
+        if (!next.live.empty()) {
+            if (keep.text.empty()) keep.text = kRecallHeader;
+            keep.settled_chars = keep.text.size();
+            keep.settled_tokens = keep.tokens;
+            keep.text += live_part(next);
+            keep.tokens += next.tokens - next.settled_tokens;
+            keep.live = next.live;
+            keep.keys.insert(keep.keys.end(), next.live.begin(), next.live.end());
+        }
+        r.recalled = std::move(keep);
     } else {
         r.recalled = std::move(next);
     }
-    r.recall_changed = changes && !r.recall_pending;
+    r.recall_changed = (changes && !r.recall_pending) || live_changed;
 }
 
 bool apply_head(Compacted& r, const Snapshot& snap, const std::vector<Message>& msgs, const CompactParams& p,
