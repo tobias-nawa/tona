@@ -24,9 +24,18 @@ bool SlotPool::init(int device, const SlotPoolShape& shape) {
         range_.push_back(r);
     }
     max_slots_ = shape.max_slots;
+    least_pages_ =
+        static_cast<int>((static_cast<size_t>(shape.min_slots) * stride_ + pool_.granule() - 1) / pool_.granule());
+    home_ = split.pages;
     if (!pool_.run(ops)) return false;
     active_ = true;
     return true;
+}
+
+std::vector<int> SlotPool::pages_now() const {
+    std::vector<int> v;
+    for (int r : range_) v.push_back(pool_.books_const().mapped(r));
+    return v;
 }
 
 int SlotPool::slots(size_t layer) const {

@@ -17,6 +17,8 @@ add_library(tona_backend_cuda STATIC
     vmm/weights_pool.cu
     vmm/page_pool.cu
     vmm/slot_pool.cu
+    vmm/kv_pages.cu
+    vmm/seq_pages.cu
     seq.cu
     offload.cu
     mtp.cu

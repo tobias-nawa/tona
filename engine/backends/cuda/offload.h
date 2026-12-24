@@ -55,6 +55,15 @@ public:
                         cudaStream_t compute_st);
     Lookahead& lookahead() { return la_; }
     // The copy stream has nothing queued: no copy reads a pinned expert (the tier may give a layer back)
+    // A page move changed the slots of layer l: its cache follows (vmm/kv_pages.h); between two passes only
+    void resize_cache(uint32_t l, int slots) {
+        if (slots < caches_[l].n_slots())
+            caches_[l].shrink(slots);
+        else
+            caches_[l].grow(slots);
+    }
+    // Waits for the copies queued on the copy stream
+    void sync_copies() const { cuda_check(cudaStreamSynchronize(copy_stream_.get()), "sync copies"); }
     bool copies_idle() const { return cudaStreamQuery(copy_stream_.get()) == cudaSuccess; }
     cudaEvent_t route_event() const { return ev_route_; }
     // The calibrated prices at the load of the CPU measured while running

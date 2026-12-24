@@ -105,7 +105,8 @@ Scratch alloc_scratch(const Qwen35Hparams& h, int attn_splits, size_t step_bytes
     return sc;
 }
 
-SeqState make_seq(const Qwen35Hparams& h, const SeqLayout& l, int64_t max_ctx, cudaStream_t st) {
+SeqState make_seq(const Qwen35Hparams& h, const SeqLayout& l, int64_t max_ctx, cudaStream_t st, KvPages* pages,
+                  size_t slot) {
     (void)h;
     SeqState s;
     s.live = alloc_recurrent(l);
@@ -117,7 +118,8 @@ SeqState make_seq(const Qwen35Hparams& h, const SeqLayout& l, int64_t max_ctx, c
     s.kv_hot = std::max<int64_t>(0, l.kv_hot);
     s.kv_row8 = l.kv_row8;
     const size_t cells = static_cast<size_t>(std::min(s.kv_cap, s.kv_hot));
-    for (uint32_t i = 0; i < l.n_attn; ++i) {
+    const bool on_pages = pages != nullptr && kv_pages_make(s, l, max_ctx, pages, slot);
+    for (uint32_t i = 0; i < l.n_attn && !on_pages; ++i) {
         s.kv_k[i].alloc(cells * l.kv_k_one());
         s.kv_v[i].alloc(cells * l.kv_v_one());
     }
@@ -130,6 +132,7 @@ bool ensure_seq_kv(SeqState& s, const SeqLayout& l, int64_t needed_pos, int64_t 
     if (needed_pos <= s.kv_cap || l.n_attn == 0) return false;
     const int64_t new_cap = backend::kv_next_step(s.kv_cap, needed_pos, max_ctx, kv_step_init_env());
     if (new_cap <= s.kv_cap) return false;
+    if (s.kv_pages != nullptr) return kv_pages_grow(s, l, new_cap);  // no copy: the same memory, more pages
     const int64_t live_pos = std::min(s.kv_cap, backend::live_kv_pos({s.pos, s.snap_pos, s.has_saved}));
     const size_t cells = static_cast<size_t>(std::min(new_cap, s.kv_hot));
     const size_t live = static_cast<size_t>(std::clamp<int64_t>(live_pos, 0, s.kv_hot));
@@ -151,6 +154,11 @@ bool shrink_seq_kv(SeqState& s, const SeqLayout& l, int64_t max_ctx, cudaStream_
     (void)st;
     if (l.n_attn == 0) return false;
     const int64_t init_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
+    if (s.kv_pages != nullptr) {
+        if (s.kv_cap == init_cap) return false;
+        kv_pages_shrink(s, l, init_cap);
+        return true;
+    }
     const size_t cells = static_cast<size_t>(std::min(init_cap, s.kv_hot));
     const KvShrinkSpec spec{init_cap, cells * l.kv_k_one(), cells * l.kv_v_one()};
     return shrink_kv_layers(s.kv_k, s.kv_v, s.kv_cap, spec, [](size_t bytes) { return DevBuf(bytes); });

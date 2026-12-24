@@ -44,7 +44,14 @@ Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m,
     slots_.reserve(seqs);
     life_.init(seqs);
     slots_.resize(seqs);
-    slots_[0] = make_seq(h_, layout_, max_ctx_, stream_.get());
+    if (SlotPool* pool = w_.slot_pool_mut()) {
+        kv_pages_ = std::make_unique<KvPages>(
+            *pool, [this] { quiesce_for_pages(); },
+            [this](size_t l, int n) {
+                if (offload_) offload_->resize_cache(static_cast<uint32_t>(l), n);
+            });
+    }
+    slots_[0] = make_seq(h_, layout_, max_ctx_, stream_.get(), kv_pages_.get(), 0);
     if (w_.resident()) {
         graphs_.resize(static_cast<size_t>(seqs) * backend::BMAX);
     } else {
@@ -315,7 +322,7 @@ void Runner::use_slot(int s) {
 // The recurrent states, the KV of the first step and the MTP head of slot s: what one more conversation costs
 size_t Runner::alloc_slot_storage(int s) {
     try {
-        slots_[s] = make_seq(h_, layout_, max_ctx_, stream_.get());
+        slots_[s] = make_seq(h_, layout_, max_ctx_, stream_.get(), kv_pages_.get(), static_cast<size_t>(s));
         size_t bytes = 3 * layout_.recurrent + slot_kv_bytes(s);
         if (mtp_) bytes += mtp_->alloc_slot(s, stream_.get());
         stream_.sync();
@@ -333,6 +340,7 @@ void Runner::free_slot_storage(int s) {
     for (int m = 0; m < backend::BMAX - 1 && !graphs_replay_.empty(); ++m)
         graphs_replay_[static_cast<size_t>(s) * (backend::BMAX - 1) + m].reset();
     if (mtp_) mtp_->free_slot(s);
+    release_seq_kv(slots_[s]);
     slots_[s] = SeqState{};
     fw_nb_[s] = 0;
 }
@@ -385,5 +393,16 @@ void Runner::mtp_keep_logits(bool on) {
 }
 
 const float* Runner::mtp_logits() const { return mtp_ ? mtp_->logits(cur_slot_) : nullptr; }
+
+}  // namespace tona::cuda
+
+namespace tona::cuda {
+
+// Pages move only with every kernel and copy finished: the compute stream, the side stream and the copy stream
+void Runner::quiesce_for_pages() {
+    stream_.sync();
+    side_stream_.sync();
+    if (offload_) offload_->sync_copies();
+}
 
 }  // namespace tona::cuda

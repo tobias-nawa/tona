@@ -33,11 +33,19 @@ public:
     size_t stride() const { return stride_; }
     int pages_of(size_t layer) const { return pool_.books_const().mapped(range_[layer]); }
     CudaPagePool& pages() { return pool_; }
+    int layers() const { return static_cast<int>(range_.size()); }
+    int range_of(size_t layer) const { return range_[layer]; }
+    int home_pages(size_t layer) const { return home_[layer]; }
+    // Pages the layers can still give: what the growth of a cache may take
+    std::vector<int> pages_now() const;
+    std::vector<int> least_now() const { return std::vector<int>(range_.size(), least_pages_); }
 
 private:
     CudaPagePool pool_;
     std::vector<int> range_;
     size_t stride_ = 0;
+    int least_pages_ = 0;
+    std::vector<int> home_;
     int max_slots_ = 0;
     bool active_ = false;
 };

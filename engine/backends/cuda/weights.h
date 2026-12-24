@@ -98,10 +98,17 @@ public:
     bool experts_pinned() const { return experts_pinned_; }
     // Expert slots of layer `l`: the same in every layer until the pool shares pages unevenly
     // (core/memory/page_split.h)
-    int slots_of(size_t l) const { return layer_slots_.empty() ? slots_per_layer_ : layer_slots_[l]; }
+    int slots_of(size_t l) const {
+        if (slot_pool_ && l < slot_pool_layers_) return slot_pool_->slots(l);  // the pool's pages move while it runs
+        return layer_slots_.empty() ? slots_per_layer_ : layer_slots_[l];
+    }
+    // The pool of pages the slots and the caches share (null: the arenas of today); the runner moves pages in it
+    SlotPool* slot_pool_mut() const { return slot_pool_.get(); }
     // The fewest slots of any layer: what a start reports and what a pass can count on everywhere
     int slots_per_layer() const {
-        return layer_slots_.empty() ? slots_per_layer_ : *std::min_element(layer_slots_.begin(), layer_slots_.end());
+        int fewest = slots_per_layer_;
+        for (size_t l = 0; l < layer_slots_.size(); ++l) fewest = l == 0 ? slots_of(0) : std::min(fewest, slots_of(l));
+        return fewest;
     }
     // The profile's most picked experts start in the slots (empty without a profile: index order)
     const ExpertSeed& expert_seed() const { return seed_; }
