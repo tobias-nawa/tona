@@ -130,7 +130,7 @@ public:
         info_.expert_slots = w_->min_slots();
         info_.kv_format = kv_int8 ? "int8" : "F16";
         info_.kv_fast_ctx = kv_fast_ctx_of(op.base);
-        log_vram_audit(op.base, lim.reserve_vram);
+        log_vram_audit(op.base, lim.reserve_vram, dr_res);
     }
 
     // The load line of the plan against the allocation (vram_audit.h)
@@ -142,7 +142,7 @@ public:
         return b;
     }
 
-    void log_vram_audit(const OffloadPlan& plan, size_t reserve) const {
+    void log_vram_audit(const OffloadPlan& plan, size_t reserve, size_t drafter_reserve) const {
         size_t free_after = 0, total_after = 0;
         cudaMemGetInfo(&free_after, &total_after);
         const size_t run = run_->allocated_bytes() + (drafter_ ? drafter_->bytes() : 0);
@@ -150,7 +150,7 @@ public:
         std::fprintf(stderr, "%s\n",
                      vram_audit_text(plan, reserve,
                                      {"nemotron_h", dev_.free_vram, free_after, w_->total_bytes(), run, pf,
-                                      info_.kv_bytes, info_.kv_bytes})
+                                      info_.kv_bytes, info_.kv_bytes, drafter_reserve})
                          .c_str());
     }
 

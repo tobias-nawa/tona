@@ -21,6 +21,7 @@ struct VramAudit {
     size_t prefill = 0;      // allocated: prefill pool (0 when it is borrowed from expert slots)
     size_t cache_whole = 0;  // planned: the VRAM cache of all sequences once it has grown to its plan
     size_t cache_now = 0;    // allocated now (a cache that grows in steps: less than cache_whole)
+    size_t in_reserve = 0;   // planned by raising the reserve (the Nemotron drafter), not in fixed or experts
 };
 
 inline double mib(size_t bytes) { return static_cast<double>(bytes) / 1048576.0; }
@@ -53,17 +54,18 @@ struct VramStepper {
 // planned = fixed + experts (the plan counts the whole cache); allocated = weights + run + prefill; free once the
 // cache is whole = free after the load less the cache that has yet to grow
 inline std::string vram_audit_text(const OffloadPlan& op, size_t reserve, const VramAudit& a) {
-    const size_t planned = op.fixed_vram_bytes + op.expert_vram_bytes;
+    const size_t planned = op.fixed_vram_bytes + op.expert_vram_bytes + a.in_reserve;
     const size_t allocated = a.weights + a.run + a.prefill;
     const size_t grows = a.cache_whole > a.cache_now ? a.cache_whole - a.cache_now : 0;
     const double whole_free = mib(a.free_after) - mib(grows);
     char b[640];
     std::snprintf(b, sizeof b,
-                  "VRAM plan (%s): planned %.0f MiB (fixed %.0f with the cache whole %.0f, experts %.0f), allocated "
+                  "VRAM plan (%s): planned %.0f MiB (fixed %.0f with the cache whole %.0f, experts %.0f, in the "
+                  "reserve %.0f), allocated "
                   "%.0f MiB (weights %.0f, run %.0f, prefill %.0f), difference %+.0f MiB; free %.0f MiB before, %.0f "
                   "after the load, %.0f once the cache is whole (reserve %.0f MiB)",
                   a.family, mib(planned), mib(op.fixed_vram_bytes), mib(a.cache_whole), mib(op.expert_vram_bytes),
-                  mib(allocated), mib(a.weights), mib(a.run), mib(a.prefill),
+                  mib(a.in_reserve), mib(allocated), mib(a.weights), mib(a.run), mib(a.prefill),
                   mib(allocated) + mib(grows) - mib(planned), mib(a.free_before), mib(a.free_after), whole_free,
                   mib(reserve));
     return b;
