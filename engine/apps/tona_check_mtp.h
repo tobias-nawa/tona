@@ -24,11 +24,16 @@ struct MtpOptions {
     // through h: on the Coder (DM) 94 % and 5.8e-2 (research/measurements/2026-11-11-mac-mtp.md)
     double tolerance = 0.1;
     // How the prompt goes in: "forward" token by token (entries before the last with h = 0), "fill" the same with
-    // mtp_fill(-1) after each token (every entry with its h, decode passes), "prefill" through prefill()
+    // mtp_fill(-1) after each token (every entry with its h, decode passes), "prefill" through prefill(), "switch" the
+    // stash and restore check (no golden file is read or written)
     std::string prompt_mode = "forward";
 };
 
 // Returns the exit code: 0, or 1 if the replay misses the bar of MtpOptions::tolerance
 int mtp_check(backend::Backend& be, const Tokenizer& tok, const MtpOptions& o, size_t vocab);
+
+// --mtp-prompt switch (tona_check_mtp_switch.cpp): the conversation leaves its slot through stash and comes back; its
+// continuation must equal the one of a conversation that stayed. Returns 0 when it does.
+int mtp_switch_check(backend::Backend& be, const Tokenizer& tok, const MtpOptions& o, size_t vocab);
 
 }  // namespace tona::check

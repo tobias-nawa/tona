@@ -50,6 +50,7 @@ public:
     backend::SnapLayout snap_layout() const;
     const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const;
     size_t stash_bytes() const;
+    backend::HeadStashShape head_shape() const { return mtp_ ? mtp_->stash_shape() : backend::HeadStashShape{}; }
     void unstash(const backend::HostSnap& in);
     bool snap_fits(const backend::HostSnap& in) const;
 
@@ -85,6 +86,8 @@ public:
     const OffloadStats* offload_stats() const { return offload_ ? &offload_->stats() : nullptr; }
 
 private:
+    std::vector<KvPlane> stash_planes(int64_t rows) const;  // the trunk's planes, then the head's
+    void stash_head_part(backend::HostSnap& out) const;
     size_t slot_bytes(int s) const;
     void invalidate_slot_graphs(int s);
     size_t alloc_slot_storage(int s);

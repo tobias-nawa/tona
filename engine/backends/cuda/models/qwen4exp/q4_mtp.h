@@ -15,6 +15,7 @@
 #include "backends/cuda/models/qwen4exp/q4_weights.h"
 #include "backends/cuda/mtp.h"
 #include "core/backend_types.h"
+#include "core/spec/mtp_stash.h"
 #include "core/spec/mtp_track.h"
 #include "models/qwen4exp/mtp_vocab.h"
 #include "models/qwen4exp/qwen4exp.h"
@@ -65,6 +66,19 @@ public:
     size_t alloc_slot(int slot, cudaStream_t st);
     void free_slot(int slot);
     void ensure_kv(int slot, int64_t needed_pos, cudaStream_t st);  // grows the KV of the head in steps
+
+    // The head in a stashed conversation (core/spec/mtp_stash.h): K and V as two planes, the saved h and raw rows of
+    // the open block behind the recurrent state, the pool as one more pool plane. stash_planes makes the KV hold
+    // `rows` positions first.
+    backend::HeadStashShape stash_shape() const {
+        const size_t raw = kern::q4_mtp_idx_raw_bytes(static_cast<int>(h_.idx_block), backend::BMAX, h_.idx_dim);
+        return {layout_.kv_half_one, static_cast<size_t>(h_.n_hc) * h_.d * sizeof(float) + raw};
+    }
+    std::vector<KvPlane> stash_planes(int slot, int64_t rows, cudaStream_t st);
+    void stash_saved(int slot, uint8_t* dst, cudaStream_t st) const;
+    void stash_pool(int slot, uint8_t* dst, size_t bytes, cudaStream_t st) const;
+    void unstash_saved(int slot, const uint8_t* src, int64_t pos, cudaStream_t st);
+    void unstash_pool(int slot, const uint8_t* src, size_t bytes, cudaStream_t st);
 
     void keep_logits(bool on);
     const float* logits(int slot) const;

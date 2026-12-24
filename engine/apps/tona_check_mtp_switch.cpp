@@ -1,0 +1,111 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// tona-check --mtp ... --mtp-prompt switch: a conversation that leaves its slot and comes back (stash, another chat
+// on the slot, unstash) must continue like one that never left: the same trunk tokens, the same picks of the head,
+// the same number of head passes and no entry computed with h = 0. Before the head's rows went into the stash the
+// restore computed them again from position 0, pos / BMAX passes with h = 0 for all but the last.
+#include <algorithm>
+#include <cstdio>
+#include <stdexcept>
+#include <vector>
+
+#include "apps/tona_check_mtp.h"
+
+namespace tona::check {
+
+namespace {
+
+struct Counts {
+    int64_t passes = 0, stale = 0;
+};
+
+Counts counts(const backend::Backend& be) { return {be.stats().mtp_passes, be.stats().mtp_stale}; }
+
+int32_t argmax(const float* lg, size_t vocab) { return static_cast<int32_t>(std::max_element(lg, lg + vocab) - lg); }
+
+// What a continuation of the conversation produced
+struct Run {
+    std::vector<int32_t> trunk, picks;
+    Counts passes_and_stale;
+};
+
+// The current slot: tokens `toks` one by one with the head's entry after each (mtp_fill(-1): every entry has its h);
+// returns the trunk's argmax after the last one
+int32_t feed(backend::Backend& be, const std::vector<int32_t>& toks, size_t vocab) {
+    int32_t next = -1;
+    for (const int32_t t : toks) {
+        const float* lg = be.forward(&t, 1);
+        be.commit(1);
+        next = argmax(lg, vocab);
+        be.mtp_fill(-1);
+    }
+    return next;
+}
+
+// n trunk tokens from `first` on the current slot: each with the fill after it and `steps` chained steps; `forced`
+// (when set) gives the trunk tokens, so the second run sees the inputs of the first
+Run continue_with(backend::Backend& be, int32_t first, int n, int steps, size_t vocab,
+                  const std::vector<int32_t>* forced) {
+    Run r;
+    const Counts before = counts(be);
+    int32_t t = first;
+    for (int i = 0; i < n; i++) {
+        const float* lg = be.forward(&t, 1);
+        be.commit(1);
+        const int32_t own = argmax(lg, vocab);
+        r.trunk.push_back(own);
+        const int32_t next = forced ? (*forced)[static_cast<size_t>(i)] : own;
+        backend::MtpPick pk = be.mtp_fill(next);
+        r.picks.push_back(pk.token);
+        for (int k = 0; k < steps; k++) {
+            pk = be.mtp_step(pk.token);
+            r.picks.push_back(pk.token);
+        }
+        t = next;
+    }
+    const Counts after = counts(be);
+    r.passes_and_stale = {after.passes - before.passes, after.stale - before.stale};
+    return r;
+}
+
+}  // namespace
+
+int mtp_switch_check(backend::Backend& be, const Tokenizer& tok, const MtpOptions& o, size_t vocab) {
+    if (be.seqs() < 2) throw std::runtime_error("--mtp-prompt switch: needs two slots (TONA_SEQS=2)");
+    be.mtp_keep_logits(true);
+    std::vector<int32_t> a = tok.encode(o.prompt);
+    const std::vector<int32_t> b = tok.encode("Another conversation on the same slot, with other words.");
+    const int n = std::max(o.n_gen, 8);
+
+    be.use_slot(0);
+    be.reset();
+    const int32_t first = feed(be, a, vocab);
+    be.save_state();
+    backend::HostSnap snap;
+    be.stash(snap);
+    const Run stay = continue_with(be, first, n, o.steps, vocab, nullptr);
+
+    be.use_slot(1);
+    be.reset();
+    feed(be, b, vocab);
+    be.use_slot(0);
+    be.reset();
+    be.unstash(snap);
+    if (static_cast<size_t>(be.pos()) != a.size()) throw std::runtime_error("switch: unstash lands at the wrong place");
+    const Run back = continue_with(be, first, n, o.steps, vocab, &stay.trunk);
+
+    const bool same_tokens = stay.trunk == back.trunk;
+    const bool same_picks = stay.picks == back.picks;
+    const bool same_passes = stay.passes_and_stale.passes == back.passes_and_stale.passes;
+    const bool no_stale = stay.passes_and_stale.stale == 0 && back.passes_and_stale.stale == 0;
+    std::fprintf(stderr,
+                 "MTP switch: %zu prompt tokens, %d tokens after; picks %s, head passes %lld without the switch and "
+                 "%lld after it, entries with h = 0: %lld and %lld\n",
+                 a.size(), n, same_picks ? "equal" : "DIFFER", static_cast<long long>(stay.passes_and_stale.passes),
+                 static_cast<long long>(back.passes_and_stale.passes),
+                 static_cast<long long>(stay.passes_and_stale.stale),
+                 static_cast<long long>(back.passes_and_stale.stale));
+    return same_tokens && same_picks && same_passes && no_stale ? 0 : 1;
+}
+
+}  // namespace tona::check

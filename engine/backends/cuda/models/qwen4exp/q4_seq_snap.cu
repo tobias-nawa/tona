@@ -53,12 +53,14 @@ void stash_q4_seq(const Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, b
     kv_planes_read(q4_kv_planes(s, l), static_cast<size_t>(s.snap_pos), out.kv.data(), st);
 }
 
-bool snap_fits_q4_seq(const Hparams& h, const Q4SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx) {
+bool snap_fits_q4_seq(const Hparams& h, const Q4SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx,
+                      const backend::HeadStashShape& head) {
     if (!backend::snap_pos_ok(in, max_ctx)) return false;
-    if (in.state.size() != l.recurrent) return false;
-    const size_t kv_tot = static_cast<size_t>(in.pos) * l.kv_row();
-    const size_t pool_tot = static_cast<size_t>(l.n_qsa) * backend::snap_pool_bytes(in.pos, h.idx_block, h.idx_dim);
-    return backend::snap_kv_pool_ok(in, kv_tot, pool_tot) && in.dring.empty();
+    const auto kind = backend::classify_snapshot(in.state.size(), in.kv_size(), static_cast<size_t>(in.pos),
+                                                 l.recurrent, l.kv_row(), head);
+    if (kind == backend::HeadIn::kInvalid) return false;
+    const size_t pools = l.n_qsa + (kind == backend::HeadIn::kHead ? 1 : 0);
+    return in.pool.size() == pools * backend::snap_pool_bytes(in.pos, h.idx_block, h.idx_dim) && in.dring.empty();
 }
 
 void unstash_q4_seq(Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx,
@@ -85,30 +87,6 @@ void unstash_q4_seq(Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, const
     s.rope_delta = s.snap_rope_delta = in.rope_delta;
     s.has_image = s.snap_has_image = std::any_of(in.tokens.begin(), in.tokens.end(), backend::is_virtual_token);
     s.pending_nb = 0;
-}
-
-// The pieces of a file for the backend (q4_backend.cu): the head, the plane widths and the rows of one plane
-void Q4Runner::stash_head(backend::HostSnap& out) const {
-    stash_q4_seq_head(slots_[cur_slot_], h_, layout_, out, stream_.get());
-}
-
-std::vector<size_t> Q4Runner::stash_plane_bytes() const { return kv_widths(layout_); }
-
-// The planes of the saved rows and the indexer pools (one plane per QSA layer, snap_pool_bytes per layer), so that
-// checkpoints of one conversation share their common prefix
-backend::SnapLayout Q4Runner::snap_layout() const {
-    backend::SnapLayout out;
-    out.kv_plane_bytes = kv_widths(layout_);
-    if (layout_.n_qsa > 0 && h_.idx_dim > 0 && h_.idx_block > 0) {
-        out.pool_planes = layout_.n_qsa;
-        out.pool_row_bytes = static_cast<size_t>(h_.idx_dim) * sizeof(float);
-        out.pool_block = h_.idx_block;
-    }
-    return out;
-}
-
-const uint8_t* Q4Runner::stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const {
-    return kv_plane_read(q4_kv_planes(slots_[cur_slot_], layout_).at(plane), row0, rows, scratch, stream_.get());
 }
 
 }  // namespace tona::cuda
