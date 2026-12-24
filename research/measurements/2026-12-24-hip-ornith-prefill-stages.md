@@ -430,10 +430,11 @@ it is, 1.57 ms WMMA-only, 2.04 ms without the tile store, 1.35 ms WMMA-only with
 Gain on the whole pass, bit-exact proposal (one): fuse the SwiGLU into the gate/up epilogue. One tile computes the gate rows
 and the up rows of the same 64 ff columns (same K order per output, so the f32 sums are unchanged), applies the same SwiGLU
 function to them and stores f16 A16 only: the f32 G and U writes (8 bytes per token, expert and column) become 2 bytes and
-the separate SwiGLU stage (reads 8, writes 2 bytes) disappears. Arithmetic: 75% of the 39% store share of 985 ms is 290 ms,
-plus the SwiGLU stage 170 ms at 32K = 460 ms of 7,650 ms = 6.0%; at 128K 0.29 x 3,771 + 680 = 1,770 ms of 52,300 ms = 3.4%.
-Tolerance plus or minus 3 points (the benchmark rates are 10 to 20% below the stage rates). Bit exactness is expected and must
+the separate SwiGLU stage (reads 8, writes 2 bytes) disappears. The first estimate used the "no tile store" ablation (39% store share, 6.0% at 32K and 3.4% at 128K) and was wrong: the
+fused kernel does not reach the no-store speed. Measured instead (`bench/micro/gemm_gu_fused.hip`): the three stages 12 to 17%
+shorter, so 14% of (gate/up + SwiGLU) = 2.1% of the pass at 32K and 1.2% at 128K; the engine run gave 2.6% and 2.2%
+(`2026-12-24-hip-ornith-swiglu-fusion.md`). Bit exactness is expected and must
 be proven with `TONA_DETERMINISTIC=1` goldens and the bit gate. Not proposed: f16 outputs for down (changes numbers) and
 atomics in the combine (order of sums). The DeltaNet input projections use the same kernel (47.7 / 51.7 TFLOPS); their
 share of the staging cause was not separated here (outputs are 4 bytes per 4,096 FLOP, so the store is not their limit).
-Not built.
+Built, see the file named above.
