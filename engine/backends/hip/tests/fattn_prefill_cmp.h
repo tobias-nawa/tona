@@ -131,6 +131,26 @@ double prefill_ms(PrefillBuffers& b, FattnPrefillKernel k, int reps) {
     return ms[ms.size() / 2];
 }
 
+// The wave kernel with the masked V zeroed against as staged (RDNA 3 only; elsewhere both are the same code),
+// alternating, until the 95 % interval of the time ratio is below 1 % of its mean (at least 5 and at most 30 rounds)
+void bench_zero_masked(PrefillBuffers& b, const Shape& sh, int tokens) {
+    std::vector<double> ratio;
+    double mean = 0, half = 1;
+    while (ratio.size() < 30 && (ratio.size() < 5 || half >= 0.01)) {
+        b.a.zero_masked_v = false;
+        const double plain = prefill_ms(b, FattnPrefillKernel::wave, 3);
+        b.a.zero_masked_v = true;
+        ratio.push_back(prefill_ms(b, FattnPrefillKernel::wave, 3) / plain);
+        mean = 0;
+        for (const double r : ratio) mean += r / ratio.size();
+        double var = 0;
+        for (const double r : ratio) var += (r - mean) * (r - mean) / std::max<size_t>(ratio.size() - 1, 1);
+        half = 1.96 * std::sqrt(var / ratio.size()) / mean;
+    }
+    printf("prefill hd %3d nh %2d %6d tokens wave, masked V zeroed / as staged: time ratio %.4f +- %.4f (%zu rounds)\n",
+           sh.cfg.hd, sh.nh, tokens, mean, half * mean, ratio.size());
+}
+
 int prefill_bench() {
     for (const auto& sh : {Shape{kOrnith, 16, 2}, Shape{kBolt, 32, 2}})
         for (int tokens : {2048, 16384, 32768}) {
@@ -147,6 +167,7 @@ int prefill_bench() {
                     sh.cfg.hd, sh.nh, tokens, name, ms, 1000.0 * ms / tokens, flop / ms / 1e9,
                     100.0 * flop / ms / 1e9 / WMMA_PEAK_TFLOPS);
             }
+            bench_zero_masked(b, sh, tokens);
         }
     return 0;
 }
