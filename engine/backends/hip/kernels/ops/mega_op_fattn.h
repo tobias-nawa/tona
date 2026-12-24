@@ -166,9 +166,10 @@ __device__ __forceinline__ void fattn_store(const MegaOp& op, const Ctx& c, int 
 }
 
 // op: p[0] q [nb][nh][hd], p[1] int8 cache, p[2] partials, p[3] its pinned part from the cell i[5] on (null: not
-// split); i[0] nh, i[1] nkv, i[4] cache row bytes; f[0] scale. Packs up to 16 / g tokens into the 16-row WMMA tile
-// when g is a power of two <= 8 and all tokens share the same chunk size, reading K and V once per packed group
-// (bit-identical to width 1). Task indices are recomputed at store time so zero extra VGPRs stay live across fa::step.
+// split); i[0] nh, i[1] nkv, i[2] tile choice (0 card default; see fattn_tstep), i[4] cache row bytes; f[0] scale.
+// Packs up to 16 / g tokens into the 16-row WMMA tile when g is a power of two <= 8 and all tokens share the same chunk
+// size, reading K and V once per packed group (bit-identical to width 1 on RDNA4, not on RDNA3). Task indices are
+// recomputed at store time so zero extra VGPRs stay live across fa::step.
 template <FattnCfg Cfg>
 __device__ __noinline__ void op_fattn_split(const MegaOp& op, const Ctx& c) {
     constexpr int HD = Cfg.hd;
