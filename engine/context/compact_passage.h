@@ -4,6 +4,7 @@
 // current request names, verbatim and in document order, with the term scoring of section recall (no language lists).
 #pragma once
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,18 @@ namespace tona::context {
 // True when the messages [first, first + n) hold more than `cap_tokens` tokens, so that they cannot be shown whole.
 // Bytes decide first (one token is at least one byte), the bytes per token of a sample decide the rest.
 bool exceeds_room(const Message* first, size_t n, size_t cap_tokens, const TokenCounter& count);
+
+// The ranking options a request is scored with, from the parameters
+RecallOptions recall_options(const CompactParams& p);
+
+// The sections that share the room left when one of them is served: itself, the pasted texts after it, and as many
+// whole sections after it as the count `whole_room` still allows (nobody reserves room for a section that never comes)
+inline size_t sections_to_come(bool is_long, size_t long_left, size_t whole_left, size_t whole_room) {
+    return 1 + long_left + std::min(whole_left, whole_room - (is_long ? 0 : 1));
+}
+
+// A text the user pasted (only this section can bring it back again) that is too long to return whole
+bool holds_long_user_text(const Message* first, size_t n, size_t cap_tokens, const TokenCounter& count);
 
 // The passages of the messages that the request names, chosen by what each adds to the request words already held
 // (rank.h recall_steps), within `cap_tokens`, shown in document order; empty when no passage holds two request words. A

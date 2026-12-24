@@ -321,6 +321,47 @@ void test_names_spread_over_three_texts() {
     for (const SpreadCase& k : cases) run_spread_case(k, p);
 }
 
+// Four and six pasted texts and one question that names one thing in each: every text comes back, the number of texts
+// follows from the room and not from a count
+void test_four_and_six_texts() {
+    CompactParams p;
+    p.n_ctx = 131072;
+    for (const size_t texts : {size_t{4}, size_t{6}}) {
+        std::vector<Message> msgs;
+        std::vector<size_t> asked;
+        for (size_t part = 0; part < texts; part++) {
+            msgs.push_back({"user", make_text(p.n_ctx * 7 / 10, 3, part * 3), "", {}});
+            msgs.push_back({"assistant", "Read.", "", {}});
+            asked.push_back(part * 3);
+        }
+        msgs.push_back({"user", spread_question(asked), "", {}});
+        SessionStore store(4, 6000);
+        const Compacted c = serve(store, msgs, p);
+        const std::string sent = sent_text(c);
+        size_t found = 0;
+        for (const size_t i : asked) found += sent.contains("part number " + shelf_code(i));
+        const size_t budget = static_cast<size_t>(p.recall_frac * static_cast<double>(effective_ctx(p)));
+        std::printf("%zu pasted texts: %zu of %zu found, room %zu of %zu tokens\n", texts, found, texts,
+                    c.recalled.tokens, budget);
+        CHECK(found == texts);
+        CHECK(c.recalled.tokens <= budget);
+    }
+}
+
+// One pasted text and many whole sections that hit the same question: the text keeps a share of the room that does not
+// shrink with the number of whole sections after it (only as many of them as the count allows come back)
+// The room shared by the sections still to come: one pasted text with 20 whole sections that also hit gets a share of
+// the count, not of all 21 hits (the old code divided by every later hit), and up to three hits it is as it was
+void test_sections_to_come() {
+    const size_t sections = CompactParams{}.recall_sections;
+    CHECK(sections_to_come(true, 0, 20, sections) == 1 + sections);
+    CHECK(sections_to_come(true, 5, 5, sections) == 1 + 5 + sections);
+    CHECK(sections_to_come(false, 0, 2, sections) == 3);
+    CHECK(sections_to_come(false, 0, 20, sections - 1) == sections - 1);
+    CHECK(sections_to_come(true, 0, 2, sections) == 3);  // three hits: a third each, as before
+    CHECK(sections_to_come(true, 0, 0, sections) == 1);
+}
+
 // A question that matches nothing brings nothing, also with three long texts in the chat
 void test_unrelated_question_with_three_texts() {
     CompactParams p;
@@ -365,6 +406,8 @@ int main() {
     test_three_long_texts_share_the_room();
     test_name_beside_similar_words();
     test_names_spread_over_three_texts();
+    test_four_and_six_texts();
+    test_sections_to_come();
     test_unrelated_question_with_three_texts();
     test_passage_scoring_time();
     std::printf("test_lookback_longtext: all checks passed\n");

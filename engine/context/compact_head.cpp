@@ -261,17 +261,6 @@ std::string recall_text(const RecallCand& c, size_t cap_tokens,
     return "### Earlier section (clipped)\n" + clip_middle(orig, cap_tokens * 2, cap_tokens) + "\n";
 }
 
-RecallOptions recall_options(const CompactParams& p) {
-    RecallOptions o;
-    o.words = p.recall_words;
-    o.cover_known_only = p.recall_cover_known;
-    o.shared_start = p.recall_shared_start;
-    o.contained = p.recall_contained;
-    o.unknown_weight = p.recall_unknown_weight;
-    o.search_fallback = p.recall_search_fallback;
-    return o;
-}
-
 // The recalled block without the passages of the earlier request
 Recalled settled_part(const Recalled& r) {
     if (r.live.empty()) return r;
@@ -289,14 +278,6 @@ std::string live_part(const Recalled& r) {
     return r.live.empty() ? std::string() : r.text.substr(std::min(r.settled_chars, r.text.size()));
 }
 
-// A text the user pasted (only this section can bring it back again) that is too long to return whole
-bool holds_long_user_text(const RecallCand& c, size_t cap, const TokenCounter& count) {
-    for (size_t i = 0; i < c.n; i++) {
-        if (c.first[i].role == "user" && exceeds_room(&c.first[i], 1, cap, count)) return true;
-    }
-    return false;
-}
-
 // What one candidate brings back: the named passages of a long user text (live), else the section whole or clipped
 struct RecallPart {
     std::string text;
@@ -306,11 +287,21 @@ struct RecallPart {
 RecallPart recall_part(const RecallCand& c, const PassageAsk& ask,
                        const std::unordered_map<std::string, std::string>& anchors, const CompactParams& p,
                        const RecallOptions& ro, const TokenCounter& count) {
-    if (holds_long_user_text(c, ask.share_tokens, count)) {
+    if (holds_long_user_text(c.first, c.n, ask.share_tokens, count)) {
         std::string t = recall_passages(c.first, c.n, ask, p, ro, count);
         if (!t.empty()) return {std::move(t), true};
     }
     return {recall_text(c, ask.share_tokens, anchors, count), false};
+}
+
+// The passages chosen for this request follow the settled text
+void close_live(Recalled& rec, const std::string& live_text, size_t live_tokens) {
+    if (rec.live.empty()) return;
+    if (rec.text.empty()) rec.text = kRecallHeader;
+    rec.settled_chars = rec.text.size();
+    rec.settled_tokens = rec.tokens;
+    rec.text += live_text;
+    rec.tokens += live_tokens;
 }
 
 Recalled update_recall(const Snapshot& snap, const std::vector<Message>& msgs, size_t cut,
@@ -332,16 +323,26 @@ Recalled update_recall(const Snapshot& snap, const std::vector<Message>& msgs, s
     const std::string request = current_request(msgs);
     auto hits = recall_hits(docs, request, p.recall_cover, 2, ro);
     std::vector<bool> is_long(cands.size());
-    for (size_t i = 0; i < cands.size(); i++) is_long[i] = holds_long_user_text(cands[i], cap, count);
+    for (size_t i = 0; i < cands.size(); i++) is_long[i] = holds_long_user_text(cands[i].first, cands[i].n, cap, count);
     add_spread_hits(hits, docs, is_long, request, p, ro);
     size_t added = 0;
     std::string live_text;
     size_t live_tokens = 0;
+    const auto long_left_init =
+        static_cast<size_t>(std::count_if(hits.begin(), hits.end(), [&](const auto& h) { return is_long[h.cand]; }));
+    size_t long_left = long_left_init;
+    size_t whole_left = hits.size() - long_left_init;
     for (size_t at = 0; at < hits.size(); at++) {
-        if (added >= p.recall_sections || rec.tokens + live_tokens >= budget) break;
+        const bool long_text = is_long[hits[at].cand];
+        (long_text ? long_left : whole_left)--;
+        if (rec.tokens + live_tokens >= budget) break;
+        if (!long_text && added >= p.recall_sections)
+            continue;  // whole sections: a count of shares; pasted texts: the room
         const RecallCand& c = cands[hits[at].cand];
-        // The room left is shared by the sections still to come: one long section may use all of it, three get a third
-        const size_t to_come = std::min<size_t>(p.recall_sections - added, hits.size() - at);
+        // The room left is shared by the sections still to come (this one, the pasted texts after it, and as many whole
+        // sections as the count still allows): one long text may use all of it, three get a third
+        const size_t to_come =
+            sections_to_come(long_text, long_left, whole_left, p.recall_sections - std::min(added, p.recall_sections));
         const size_t free_room = (budget - rec.tokens - live_tokens) / std::max<size_t>(to_come, 1);
         const RecallPart part = recall_part(c, {request, free_room, cap}, sup_anchors, p, ro, count);
         const size_t n = count(part.text);
@@ -358,13 +359,7 @@ Recalled update_recall(const Snapshot& snap, const std::vector<Message>& msgs, s
         rec.keys.push_back(c.key);
         added++;
     }
-    if (!rec.live.empty()) {
-        if (rec.text.empty()) rec.text = kRecallHeader;
-        rec.settled_chars = rec.text.size();
-        rec.settled_tokens = rec.tokens;
-        rec.text += live_text;
-        rec.tokens += live_tokens;
-    }
+    close_live(rec, live_text, live_tokens);
     return rec;
 }
 
