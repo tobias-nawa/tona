@@ -300,10 +300,12 @@ std::string metal_memory_text(const Settings& s) {
     if (s.model.starts_with("inkling-"))
         return std::format(
             "Memory           Tona takes up to about {:.0f} of {:.0f} GB, more as a conversation gets "
-            "longer\n",
-            takes, total);
-    return std::format("Memory           Tona takes about {:.0f} of {:.0f} GB while the model is loaded\n", takes,
-                       total);
+            "longer; about {:.0f} GB stay for other programs\n",
+            takes, total, total - takes);
+    return std::format(
+        "Memory           Tona takes about {:.0f} of {:.0f} GB while the model is loaded, about {:.0f} GB "
+        "stay for other programs\n",
+        takes, total, total - takes);
 }
 
 std::string metal_apple_model(const std::function<bool(const std::string&)>& installable) {

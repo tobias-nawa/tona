@@ -43,9 +43,16 @@ inline void warn_if_slow(const PoolUse& u, int64_t pool) {
                  "Metal: %s holds %.2f GB more than the GPU memory left beside other programs (%.2f GB); answers can "
                  "become several times slower",
                  u.model, (double)over / 1e9, (double)usable / 1e9);
-    if (u.per_pos > 0 && u.ctx > 0)
-        std::fprintf(stderr, ". A context of %lld would fit",
-                     (long long)std::max<int64_t>(0, u.ctx - (over + u.per_pos - 1) / u.per_pos));
+    // what to do, in the unit `tona config set context` takes (whole K, core/context_plan.cpp parse_context)
+    const int64_t fit =
+        u.per_pos > 0 && u.ctx > 0 ? std::max<int64_t>(0, u.ctx - (over + u.per_pos - 1) / u.per_pos) : 0;
+    if (fit >= 1024)
+        std::fprintf(stderr,
+                     ". A context of %lld would fit: close other programs that use the GPU, or run `tona config set "
+                     "context %lldK`",
+                     (long long)fit, (long long)(fit / 1024));
+    else
+        std::fprintf(stderr, ". Close other programs that use the GPU");
     std::fprintf(stderr, "\n");
 }
 

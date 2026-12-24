@@ -125,7 +125,7 @@ void test_limits() {
 // setup (DSpark). The weights, buffers and cache share one room, the smaller of the GPU working set and the RAM limit
 // less what other programs hold and the margin (core/memory/unified_pool.h): a 16 GB Mac has too little of it for the
 // weights and buffers with the drafter, so the engine does not start there (0; the offer data starts at 32 GB). From
-// 24 GB on the 4-bit row reaches the native 262,144; int8 reaches 258,927 there. TONA_KV_FORMAT=int8 stays possible:
+// 24 GB on the 4-bit row reaches the native 262,144; int8 reaches 254,587 there. TONA_KV_FORMAT=int8 stays possible:
 // the same call with its row gives the int8 context. Calculated by
 // the planner; the measured run is in research/measurements/2026-12-23-mac-inkling-kv-int4.md.
 void test_inkling_4bit_context() {
@@ -133,7 +133,7 @@ void test_inkling_4bit_context() {
         double gib;
         int64_t int4, int8;
     };
-    const Want want[] = {{16, 0, 0}, {24, 262144, 258927}, {32, 262144, 262144}, {64, 262144, 262144}};
+    const Want want[] = {{16, 0, 0}, {24, 262144, 254587}, {32, 262144, 262144}, {64, 262144, 262144}};
     for (const Want& w : want) {
         const in::Hardware h = mac(w.gib);
         in::Settings s = in::metal_apple_module().recommend(h);
@@ -379,7 +379,8 @@ void test_written_planned_shown() {
             const std::string page = in::settings_text(s);
             const bool shown = page.contains(std::format("Context          {} per agent", in::context_text(s.ctx)));
             EXPECT(planned == 0 ? s.ctx == in::kContextFloor : s.ctx == planned);
-            EXPECT(shown && page.contains("Tona takes ") && page.contains(std::format("of {:.0f} GB", gib)));
+            EXPECT(shown && page.contains("Tona takes ") && page.contains(std::format("of {:.0f} GB", gib)) &&
+                   page.contains("GB stay for other programs"));
             EXPECT(s.ram_gb >= in::metal_resident_gb(id));  // the written limit holds what the engine loads
             if (print)
                 std::printf("Mac %.0f GB %s: planned %d, written %d, TONA_RAM_GB %g\n", gib, id, planned, s.ctx,
