@@ -59,6 +59,34 @@ public:
         empty_count_ = n_slots_;
     }
 
+    // The pool takes the memory of the last slots back (page_pool.h): the experts in slots >= n_slots leave, the others
+    // stay where they are, so no copy is needed. Returns how many experts left. The caller has waited for the copies
+    // that were still going into those slots.
+    int shrink(int n_slots) {
+        n_slots = std::clamp(n_slots, 0, n_slots_);
+        int left = 0;
+        for (int s = n_slots; s < n_slots_; ++s) {
+            const int e = slot_to_exp_[s];
+            if (e < 0) continue;
+            exp_to_slot_[e] = -1;
+            ++left;
+        }
+        n_slots_ = n_slots;
+        slot_to_exp_.resize(n_slots_);
+        slot_stamp_.resize(n_slots_);
+        empty_count_ = static_cast<int>(std::count(slot_to_exp_.begin(), slot_to_exp_.end(), -1));
+        return left;
+    }
+
+    // The pool gives memory to the experts: the new slots are empty, and the fill of empty slots (has_empty) loads them
+    void grow(int n_slots) {
+        n_slots = std::clamp(n_slots, n_slots_, n_expert_);
+        empty_count_ += n_slots - n_slots_;
+        n_slots_ = n_slots;
+        slot_to_exp_.resize(n_slots_, -1);
+        slot_stamp_.resize(n_slots_, 0);
+    }
+
     int lookup(int exp_id) const { return (exp_id >= 0 && exp_id < n_expert_) ? exp_to_slot_[exp_id] : -1; }
 
     void touch_slot(int slot) {
