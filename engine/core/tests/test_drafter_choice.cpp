@@ -5,6 +5,7 @@
 
 #include "core/memory/drafter_choice.h"
 #include "models/drafter_gain.h"
+#include "models/qwen4exp/drafter_gain_data.h"
 #include "testing/test_support.h"
 
 using namespace tona::backend;
@@ -46,6 +47,13 @@ void test_the_head_loses_where_it_costs_the_slots() {
     EXPECT(!drafter_keeps(2.0 * p.step_ms(95), p.step_ms(95)));
 }
 
+void test_coder_entry_reproduces_the_measured_net_factor() {
+    // Measured at equal slots (80): plain against head is 1.70 on code up to 1.84 after the split hits
+    const StepPrice p = plain_price(), d = drafter_price(p, kAll, tona::kQwen4ExpDrafterGain);
+    const double net = p.step_ms(80) / d.step_ms(80);
+    EXPECT(net > 1.70 && net < 1.84);
+}
+
 void test_inside_the_margin_the_head_stays() {
     EXPECT(drafter_keeps(10.4, 10.0));   // 4% slower
     EXPECT(!drafter_keeps(10.6, 10.0));  // 6% slower
@@ -59,6 +67,7 @@ int main() {
         test_fewer_slots_widen_the_pass();
         test_net_gain_only_entry_keeps_the_gain();
         test_the_head_loses_where_it_costs_the_slots();
+        test_coder_entry_reproduces_the_measured_net_factor();
         test_inside_the_margin_the_head_stays();
     });
 }
