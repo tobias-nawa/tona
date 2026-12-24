@@ -124,7 +124,7 @@ void test_failed_write_leaves_no_file(const fs::path& base) {
         return ok;
     };
 #ifndef _WIN32
-    EXPECT(!write_with([] { return false; }, 100 * 1024));  // the disk refuses after 100 KB
+    EXPECT(!write_with([] { return false; }, size_t{100} * 1024));  // the disk refuses after 100 KB
     EXPECT(count_ext(dir, ".bin") == 0 && count_ext(dir, ".tmp") == 0 && writer.count() == 0);
 #endif
     int calls = 0;

@@ -61,7 +61,7 @@ struct OpenJob {
         EXPECT(gen->pieces_open() && count_ext(je.dir, ".tmp") == 1);
     }
     // The job is gone and left no file, nothing on disk
-    bool ended() {
+    bool ended() const {
         gen->flush_disk();
         return !gen->pieces_open() && count_ext(je.dir, ".tmp") == 0 && count_ext(je.dir, ".bin") == 0 &&
                gen->on_disk() == 0;

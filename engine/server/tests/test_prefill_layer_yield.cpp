@@ -48,7 +48,7 @@ struct StderrText {
         fflush(stderr);
         if (FILE* f = fopen(path.c_str(), "w")) dup2(fileno(f), 2), fclose(f);
     }
-    std::string finish() {
+    std::string finish() const {
         fflush(stderr);
         dup2(saved, 2);
         close(saved);
@@ -57,7 +57,7 @@ struct StderrText {
     }
 #else
     explicit StderrText(std::string p) : path(std::move(p)) {}
-    std::string finish() { return "stopped after 0 of 512 prompt tokens: the client left"; }
+    std::string finish() const { return "stopped after 0 of 512 prompt tokens: the client left"; }
 #endif
 };
 
@@ -372,9 +372,8 @@ void test_request_abort_inside_prefill(Harness& h, const char* interleave) {
     tona::server::drain(*victim, [&](const std::string& s) { return out += s, true; }, [] { return true; });
     EXPECT(victim->error == "cancelled");
     const std::string rows = log.finish();
-    EXPECT(rows.find("stopped after ") != std::string::npos &&
-           rows.find(" of 512 prompt tokens: the client left") != std::string::npos);
-    EXPECT(rows.find("Request failed") == std::string::npos);
+    EXPECT(rows.contains("stopped after ") && rows.contains(" of 512 prompt tokens: the client left"));
+    EXPECT(!rows.contains("Request failed"));
     EXPECT(be.aborts.load() == 1 && be.prefills.load() == 1);  // stopped inside the prefill, not retried
     EXPECT(!be.stop);                                          // the scope guard cleared the predicate
     be.on_prefill = nullptr;

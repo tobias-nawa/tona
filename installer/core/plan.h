@@ -24,18 +24,13 @@ struct Settings {
     double vram_total_gb =
         0;               // graphics memory of the card (GB), 0 where unknown or shared with the system (Mac); not saved
     double gpu_gbs = 0;  // GB/s the card reads its own memory at, 0 where unknown; not saved
-    bool gpu_fp8 =
-        false;  // the card has FP8 tensor cores (NVIDIA sm89 and newer): the engine may keep FP8 copies; not saved
     double host_link_gbs =
         0;  // GB/s per direction of the card's PCIe link at its best (core/pcie_rate.h), 0: unknown; not saved
-    bool vram_headless = false;   // NVIDIA without a screen on the card: the engine reserve is the smaller headless one
-    double vram_reserved_gb = 0;  // kept by the driver and firmware (NVIDIA memory.reserved), 0: not known; not saved
-    double vram_used_gb = 0;      // held by the programs that are open now (total less free); not saved
-    double ram_total_gb = 0;      // the machine's RAM in GB, 0: unknown; not saved (the Mac's plan, metal_apple.cpp)
-    bool vram_limit = false;      // the user chose vram_gb: only then it is written (the engine decides otherwise)
-    bool vram_dropped = false;    // this run dropped the limit an older setup had written (not saved: says it once)
-    double prompt_cache_gb = 16;  // checkpoints on the SSD (TONA_PROMPT_CACHE_GB)
-    std::string model;            // entry of toolchain/models.toml (chosen dynamically from hardware fit)
+    double vram_reserved_gb = 0;    // kept by the driver and firmware (NVIDIA memory.reserved), 0: not known; not saved
+    double vram_used_gb = 0;        // held by the programs that are open now (total less free); not saved
+    double ram_total_gb = 0;        // the machine's RAM in GB, 0: unknown; not saved (the Mac's plan, metal_apple.cpp)
+    double prompt_cache_gb = 16;    // checkpoints on the SSD (TONA_PROMPT_CACHE_GB)
+    std::string model;              // entry of toolchain/models.toml (chosen dynamically from hardware fit)
     std::string drafter = "none";   // mtp, dflash or none
     std::string backend;            // backend the server starts with (--backend); empty: the one it picks itself
     std::string effort = "medium";  // default thinking effort
@@ -46,23 +41,29 @@ struct Settings {
     // What the user chose on the pages (flow.h). `model` stays the one the server starts with; `models` are all that
     // are downloaded (empty: only `model`).
     std::vector<std::string> models, languages, knowledge_languages;
-    bool languages_known = false;       // the file named the coding languages (TONA_LANGS): none is the answer "None"
-    bool documents_known = false;       // the file records whether the document reader was chosen (TONA_DOCUMENTS)
     std::string use = "desktop";        // "desktop": the user works on this PC, "server": only for Tona (room.h)
     std::string priority = "balanced";  // "work", "balanced", "tona": who has priority in a shortage (room.h)
     int ctx = 262144;                   // context per agent; with ctx_auto the module's plan (TONA_CTX)
     int seqs = 2;                       // parallel agents, 1 to 4 (TONA_SEQS)
     int port = 8662;
-    bool ctx_auto = true;     // "auto": experts pinned first, then the largest context (TONA_CTX_AUTO)
-    bool oea = true;          // shared experts of parallel conversations (TONA_OEA_K0=0: off)
-    bool clock_hold = false;  // keep the GPU clock up between requests (TONA_CLOCK_HOLD): the user's choice, off
-    bool api_key = true;      // key for the API (~/.config/tona/api-key)
-    bool service = false;     // service that starts with the login
-    bool idle_unload = true;  // unload model weights from VRAM after idle (TONA_IDLE_UNLOAD_S)
-    bool unit = true;         // release: write the service unit or login agent (false: --no-service)
-    bool shell = true;        // the command tona in ~/.local/bin
-    bool modify_path = true;  // with it: put ~/.local/bin on PATH in the shell profiles (shell_path.h)
-    bool network = false;     // listen for other PCs (with the key), release installation only
+    // Flags first in one run: the members sit by size so that the struct has no padding between them
+    bool gpu_fp8 =
+        false;  // the card has FP8 tensor cores (NVIDIA sm89 and newer): the engine may keep FP8 copies; not saved
+    bool vram_headless = false;  // NVIDIA without a screen on the card: the engine reserve is the smaller headless one
+    bool vram_limit = false;     // the user chose vram_gb: only then it is written (the engine decides otherwise)
+    bool vram_dropped = false;   // this run dropped the limit an older setup had written (not saved: says it once)
+    bool languages_known = false;  // the file named the coding languages (TONA_LANGS): none is the answer "None"
+    bool documents_known = false;  // the file records whether the document reader was chosen (TONA_DOCUMENTS)
+    bool ctx_auto = true;          // "auto": experts pinned first, then the largest context (TONA_CTX_AUTO)
+    bool oea = true;               // shared experts of parallel conversations (TONA_OEA_K0=0: off)
+    bool clock_hold = false;       // keep the GPU clock up between requests (TONA_CLOCK_HOLD): the user's choice, off
+    bool api_key = true;           // key for the API (~/.config/tona/api-key)
+    bool service = false;          // service that starts with the login
+    bool idle_unload = true;       // unload model weights from VRAM after idle (TONA_IDLE_UNLOAD_S)
+    bool unit = true;              // release: write the service unit or login agent (false: --no-service)
+    bool shell = true;             // the command tona in ~/.local/bin
+    bool modify_path = true;       // with it: put ~/.local/bin on PATH in the shell profiles (shell_path.h)
+    bool network = false;          // listen for other PCs (with the key), release installation only
     // Daily check for a new release (state.json of the install root, the same switch as key c in tona); on unless the
     // user says no: one line on the last page asks once. Not saved in tona.conf: state.json holds it.
     bool update_checks = true;

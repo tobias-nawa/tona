@@ -34,10 +34,10 @@ void test_metal_rows_follow_the_engine() {
                            {"nemotron-bolt-74b-a9b-24gb", kv::kBoltLayout, kv::kNoIndexer, false}};
     for (const Want& w : family) {
         const int64_t layer = int64_t{2} * w.layout.n_kv * w.layout.head_dim * elem;
-        const int64_t pool = w.indexer.dim * 4 / w.indexer.block;
+        const int64_t pool = int64_t{w.indexer.dim} * 4 / w.indexer.block;
         const kv::BackendRow& r = kv::model_of(w.id).metal;
         EXPECT(r.pos_bytes == w.layout.layers * (layer + pool));
-        EXPECT(r.drafter_bytes == (w.mtp ? layer + pool + w.indexer.dim * 4 : 0));
+        EXPECT(r.drafter_bytes == (w.mtp ? layer + pool + int64_t{w.indexer.dim} * 4 : 0));
     }
     EXPECT(kv::model_of("inkling-2-mini-iq3_s").metal.pos_bytes ==
            kv::kInklingLayout.layers * kv::row_bytes(kv::fmt_of(tona::inkling::kFormats.start[mac]),

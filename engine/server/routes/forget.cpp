@@ -33,9 +33,10 @@ std::optional<Target> parse_target(const httplib::Request& req, httplib::Respons
     const bool has_session = body.is_object() && body.contains("session"),
                has_all = body.is_object() && body.contains("all");
     if (!body.is_object() || has_session == has_all)
-        return forget_error(res, 400, "invalid_request", "give either \"session\" or \"all\": true"), std::nullopt;
+        return forget_error(res, 400, "invalid_request", R"(give either "session" or "all": true)"), std::nullopt;
     if (has_all) {
-        if (body["all"] != true) return forget_error(res, 400, "invalid_request", "\"all\" must be true"), std::nullopt;
+        if (body["all"] != true)
+            return forget_error(res, 400, "invalid_request", R"("all" must be true)"), std::nullopt;
         return Target{"", 0, true};
     }
     if (!body["session"].is_string())
@@ -46,6 +47,35 @@ std::optional<Target> parse_target(const httplib::Request& req, httplib::Respons
     return Target{name, chat_tag(name), false};
 }
 
+// The loaded models: what each keeps of the chat. false: a chat that is still running did not end in time (answered)
+bool forget_in_slots(ServerContext& ctx, const Target& t, ForgetCounts& sum, httplib::Response& res) {
+    for (const auto& slot : ctx.pool.all()) {
+        ModelLifecycle::Lease lease;  // a slot without a lifecycle is always loaded
+        if (slot->lifecycle) {
+            lease = slot->lifecycle->try_lease();
+            if (!lease) continue;
+        }
+        if (!slot->engine) continue;  // not loaded: only its files are left, below
+        const auto n = slot->engine->forget(t.tag, t.all, kWaitForRequests);
+        if (!n) {
+            forget_error(res, 503, "busy", "the requests of this chat have not ended yet, try again");
+            return false;
+        }
+        sum.stash += n->stash, sum.slots += n->slots, sum.files += n->files, sum.failed += n->failed;
+        sum.bytes += n->bytes;
+    }
+    return true;
+}
+
+// The files of models that are not loaded
+void forget_unloaded_files(const Target& t, ForgetCounts& sum) {
+    const char* dir = tona::env::text("TONA_PROMPT_CACHE");
+    if (!dir || !*dir) return;
+    const auto index = tag_index(dir);
+    const ForgetStats st =
+        t.all ? forget_all_files(*index, dir, DISK_MAGIC, SEG_MAGIC) : forget_tag_files(*index, dir, t.tag);
+    sum.files += st.files, sum.failed += st.failed, sum.bytes += st.bytes;
+}
 }  // namespace
 
 void register_forget_routes(ServerContext& ctx) {
@@ -53,29 +83,14 @@ void register_forget_routes(ServerContext& ctx) {
         const std::optional<Target> t = parse_target(req, res);
         if (!t) return;
         ForgetCounts sum;
-        for (const auto& slot : ctx.pool.all()) {
-            ModelLifecycle::Lease lease;  // a slot without a lifecycle is always loaded
-            if (slot->lifecycle && !(lease = slot->lifecycle->try_lease())) continue;
-            if (!slot->engine) continue;  // not loaded: only its files are left, below
-            const auto n = slot->engine->forget(t->tag, t->all, kWaitForRequests);
-            if (!n) return forget_error(res, 503, "busy", "the requests of this chat have not ended yet, try again");
-            sum.stash += n->stash, sum.slots += n->slots, sum.files += n->files, sum.failed += n->failed;
-            sum.bytes += n->bytes;
-        }
+        if (!forget_in_slots(ctx, *t, sum, res)) return;
         // Lookback summaries, ledger and project memory of the chat (engine/context)
         ContextHook::Forgotten lb;
         if (ctx.context) {
             // The server has one key and /admin needs it: the route acts for every user id, like it does for the files
             lb = t->all ? ctx.context->forget_all(std::nullopt) : ctx.context->forget_session(std::nullopt, t->name);
         }
-        // The files of models that are not loaded
-        const char* dir = tona::env::text("TONA_PROMPT_CACHE");
-        if (dir && *dir) {
-            const auto index = tag_index(dir);
-            const ForgetStats st =
-                t->all ? forget_all_files(*index, dir, DISK_MAGIC, SEG_MAGIC) : forget_tag_files(*index, dir, t->tag);
-            sum.files += st.files, sum.failed += st.failed, sum.bytes += st.bytes;
-        }
+        forget_unloaded_files(*t, sum);
         const json answer = {
             {"files", sum.files}, {"stash", sum.stash},      {"bytes", sum.bytes},  {"slot", sum.slots > 0},
             {"slots", sum.slots}, {"lookback", lb.lookback}, {"memory", lb.memory}, {"memory_kept", lb.memory_kept},

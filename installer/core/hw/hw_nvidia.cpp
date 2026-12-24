@@ -9,9 +9,11 @@
 #endif
 
 #include <algorithm>
+#include <charconv>
 #include <cstdio>
 #include <sstream>
 #include <string>
+#include <string_view>
 
 #include "core/hw.h"
 #include "core/parse.h"
@@ -57,14 +59,27 @@ void apply_nvidia_rows(std::vector<Gpu>& gpus, const std::vector<parse::NvidiaRo
     }
 }
 
+namespace {
+// The whole text is one integer (blanks around it allowed): a number that cannot be read stays unknown, never 0
+template <class T>
+bool whole_number(std::string_view text, T& out) {
+    const auto b = text.find_first_not_of(" \t\r\n"), e = text.find_last_not_of(" \t\r\n");
+    if (b == std::string_view::npos) return false;
+    const std::string_view t = text.substr(b, e - b + 1);
+    const auto [stop, ec] = std::from_chars(t.data(), t.data() + t.size(), out);
+    return ec == std::errc{} && stop == t.data() + t.size();
+}
+}  // namespace
+
 // Output of "--query-gpu=pcie.link.gen.max,pcie.link.width.max": one "4, 16" line per card, nothing else counts
 void apply_link_rows(std::vector<Gpu>& gpus, const std::string& csv) {
     std::istringstream in(csv);
     size_t next = 0;
     for (std::string line; std::getline(in, line);) {
         int gen = 0, width = 0;
-        char tail = 0;
-        if (std::sscanf(line.c_str(), "%d, %d %c", &gen, &width, &tail) != 2 || gen < 1 || gen > 9 || width < 1 ||
+        const size_t comma = line.find(',');
+        if (comma == std::string::npos || !whole_number(std::string_view(line).substr(0, comma), gen) ||
+            !whole_number(std::string_view(line).substr(comma + 1), width) || gen < 1 || gen > 9 || width < 1 ||
             width > 32)
             return;
         while (next < gpus.size() && gpus[next].vendor != "NVIDIA") next++;
@@ -79,9 +94,8 @@ void apply_reserved_rows(std::vector<Gpu>& gpus, const std::string& reserved_csv
         std::vector<int64_t> v;
         std::istringstream in(csv);
         for (std::string line; std::getline(in, line);) {
-            char tail = 0;
-            long long n = 0;
-            if (std::sscanf(line.c_str(), "%lld %c", &n, &tail) != 1 || n < 0) return std::vector<int64_t>{};
+            int64_t n = 0;
+            if (!whole_number(line, n) || n < 0) return std::vector<int64_t>{};
             v.push_back(n);
         }
         return v;

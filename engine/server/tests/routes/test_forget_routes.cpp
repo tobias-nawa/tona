@@ -199,7 +199,7 @@ bool anywhere_below(const std::filesystem::path& dir, const std::string& needle)
     for (const auto& f : std::filesystem::recursive_directory_iterator(dir, ec)) {
         std::ifstream in(f.path(), std::ios::binary);
         const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        if (bytes.find(needle) != std::string::npos) return true;
+        if (bytes.contains(needle)) return true;
     }
     return false;
 }
@@ -245,10 +245,12 @@ void test_every_user_id_of_the_chat() {
 }  // namespace
 
 int main() {
-    test_every_user_id_of_the_chat();
-    test_gate_like_the_sibling_routes();
-    test_bodies();
-    test_a_running_chat();
-    if (fails == 0) std::printf("forget_routes tests passed\n");
-    return fails == 0 ? 0 : 1;
+    return tona::test::guard("forget_routes", [] {
+        test_every_user_id_of_the_chat();
+        test_gate_like_the_sibling_routes();
+        test_bodies();
+        test_a_running_chat();
+        if (fails == 0) std::printf("forget_routes tests passed\n");
+        return fails == 0 ? 0 : 1;
+    });
 }

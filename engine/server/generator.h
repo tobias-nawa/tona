@@ -67,16 +67,16 @@ enum class Stop { eos, length, callback, loop };  // loop: ended by the loop gua
 struct PrefillInfo {
     size_t reused = 0;    // tokens that were not recomputed
     size_t computed = 0;  // freshly computed tokens
+    size_t ckpt = 0;      // position of the checkpoint created by this request (0: none)
+    size_t done = 0;      // warm-up: prompt tokens the state covers (all unless a real request interrupted it)
     double seconds = 0;
-    int slot = 0;           // 0: running conversation, 1: fetched from RAM, -1: new
     double swap_ms = 0;     // fetching the conversation (new one: stashing the old one)
-    bool replayed = false;  // the fetch computed the conversation again (backend_.unstash_replays())
     double keep_ms = 0;     // saving the conversation that left the slot, to the SSD when the RAM stash refused it
-    size_t ckpt = 0;        // position of the checkpoint created by this request (0: none)
-    bool tail = false;      // the last one of them is the one before the fixed end of the prompt
     double disk_ms = 0;     // checkpoint read from the SSD (0: not)
-    bool mapped = false;    // that checkpoint was copied into the slot from its file: swap_ms is that copy
-    size_t done = 0;        // warm-up: prompt tokens the state covers (all unless a real request interrupted it)
+    int slot = 0;           // 0: running conversation, 1: fetched from RAM, -1: new
+    bool replayed = false;  // the fetch computed the conversation again (backend_.unstash_replays())
+    bool tail = false;      // the last checkpoint of this request is the one before the fixed end of the prompt
+    bool mapped = false;    // the SSD checkpoint was copied into the slot from its file: swap_ms is that copy
     bool aborted = false;   // warm-up: interrupted at a slice boundary
 };
 
@@ -179,6 +179,7 @@ public:
     bool resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>& busy);
     int seqs() const { return backend_.seqs(); }
     void use_slot(int s) { backend_.use_slot(s); }
+    void restore_slot(int slot) noexcept;              // for scope guards: use_slot can throw, a destructor must not
     bool idle_tick() { return backend_.vram_tick(); }  // engine thread, no request running
     // Short VRAM: stash the least recently used idle conversation (not in busy) to RAM and free its slot
     bool park_idle_if_requested(const std::vector<int>& busy);

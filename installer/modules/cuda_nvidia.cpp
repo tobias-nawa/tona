@@ -4,6 +4,7 @@
 // sm_80, sm_86, sm_89 and sm_120. Speeds are scaled from the measured RTX 4090 24 GiB suite
 // (research/measurements/2026-12-02-v1-rtx4090-suite.md).
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <format>
@@ -63,9 +64,12 @@ Anchor cuda_anchor_of(const CudaAnchor& a) {
 // "sm89" and newer (Ada, Hopper, Blackwell) have FP8 tensor cores; the number is the compute capability without the dot
 bool has_fp8_cores(const std::string& arch) {
     constexpr int kFirstFp8 = 89;
-    if (arch.size() < 3 || arch.compare(0, 2, "sm") != 0) return false;
-    const int cc = std::atoi(arch.c_str() + 2);
-    return cc >= kFirstFp8;
+    if (arch.size() < 3 || !arch.starts_with("sm")) return false;
+    int cc = 0;
+    const char* end = arch.data() + arch.size();
+    const auto [stop, ec] = std::from_chars(arch.data() + 2, end, cc);  // digits only: "sm90a" reads 90
+    (void)stop;
+    return ec == std::errc{} && cc >= kFirstFp8;
 }
 
 double cuda_gpu_gbs(const Gpu* g) {

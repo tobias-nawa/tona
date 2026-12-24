@@ -121,6 +121,14 @@ int Generator::displace_slot(const std::vector<int32_t>& prompt, const std::vect
     return stash_current() ? -1 : s;
 }
 
+void Generator::restore_slot(int slot) noexcept {
+    try {
+        if (backend_.slot() != slot) backend_.use_slot(slot);
+    } catch (const std::exception& e) {
+        fprintf(stderr, "Slot %d not selected again: %s\n", slot, e.what());
+    }
+}
+
 // The request `prompt` is about to take a slot while other streams (`busy`) run. If the conversation in the slot it
 // would take is displaced and the RAM stash refuses it, its file in pieces is opened here and takes one piece per
 // round of the engine (pieces_pump) while the streams go on: Wait. Go once the file is complete, was given up, or there
@@ -135,7 +143,7 @@ Generator::Displace Generator::wait_for_displacement(const std::vector<int32_t>&
         uint64_t& keep;
         ~Leave() {
             keep = 0;
-            if (g.backend_.slot() != slot) g.backend_.use_slot(slot);
+            g.restore_slot(slot);
         }
     } leave{*this, backend_.slot(), keep_};
     const int s = displace_slot(prompt, busy);
