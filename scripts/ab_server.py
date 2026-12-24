@@ -117,7 +117,9 @@ def child_env(cfg: ServerConfig, arm: Arm) -> dict:
         env["TONA_EXPERT_PROFILE"] = str(profile)
     # every start gets a calibration folder of its own: the memory a load measured (core/memory/start_outside.h)
     # must not carry from an earlier start into a timed run, nor land in the user's data folder
-    env["TONA_START_CALIB_DIR"] = tempfile.mkdtemp(prefix="start-calib-", dir=cfg.root / "work/tmp")
+    scratch = cfg.root / "work/tmp"
+    scratch.mkdir(parents=True, exist_ok=True)  # missing in a fresh checkout
+    env["TONA_START_CALIB_DIR"] = tempfile.mkdtemp(prefix="start-calib-", dir=scratch)
     env.update(cfg.base_env)
     env.update(arm.env)
     if env.get(PROFILE_VAR) == PROFILE_OFF:  # an arm without the profile, to measure what it is worth
