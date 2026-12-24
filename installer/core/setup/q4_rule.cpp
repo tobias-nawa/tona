@@ -10,6 +10,7 @@
 #include "core/pcie_rate.h"
 #include "core/setup/kv_plan.h"
 #include "core/setup/ornith_plan.h"
+#include "core/setup/rule_memory.h"
 #include "models/inkling/vram_constants.h"
 #include "models/qwen4exp/miss_curve_data.h"
 #include "models/qwen4exp/model_data.h"
@@ -106,7 +107,8 @@ int64_t q4_rule_ctx(const Settings& s, const Q4File& f, int agents, int64_t aske
     in.curve = data ? *data->miss : tona::kQwen4ExpMissCurve;
     in.gain = data ? data->gain : nullptr;
     const bool head = q4_has_head(in);
-    return lowest_ctx(head ? q4_head_choice(in) : q4_choice(in), t, head);
+    return remembered(rule_key(f.id, data, head, t),
+                      [&] { return lowest_ctx(head ? q4_head_choice(in) : q4_choice(in), t, head); });
 }
 
 int64_t cache_rule_ctx(const Settings& s, int agents, int64_t asked) {

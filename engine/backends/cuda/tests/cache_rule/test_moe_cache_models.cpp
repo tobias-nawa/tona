@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <functional>
 #include <string>
+#include <tuple>
 
 #include "backends/cuda/cache_rule/ornith_cache.h"
 #include "backends/cuda/models/nemotron_h/nh_cache.h"
@@ -215,6 +216,25 @@ void expect_never_less(const char* model, const std::function<int64_t(int, int, 
     std::printf("%s: the context never falls with a larger card (6 to 32 GB, 1 to 3 agents, head and plain)\n", model);
 }
 
+// The walk that leaves out the points that cannot beat the best gives the same answer in every field as the plain walk
+auto fields_of(const HeadChoice& h) {
+    const auto& p = h.placement;
+    return std::make_tuple(h.head, h.free_vram, h.seqs, h.on_ms, h.off_ms, p.ctx, p.hot, p.slots, p.short_ms, p.full_ms,
+                           p.agent_ms);
+}
+
+void expect_pruned_equals_plain(const CacheChoiceInput& c, bool head) {
+    if (head) {
+        EXPECT(fields_of(choose_head_placement<true>(c)) == fields_of(choose_head_placement<false>(c)));
+        return;
+    }
+    size_t free_a = 0, free_b = 0;
+    int seqs_a = 0, seqs_b = 0;
+    const auto a = choose_placement<true>(c, &free_a, &seqs_a), b = choose_placement<false>(c, &free_b, &seqs_b);
+    EXPECT(fields_of(HeadChoice{a, false, 0, 0, free_a, seqs_a}) ==
+           fields_of(HeadChoice{b, false, 0, 0, free_b, seqs_b}));
+}
+
 // The head as q4_apply and ornith_apply build it: the plain price kept for the variant without it
 CacheChoiceInput with_head_price(CacheChoiceInput c, int n_expert, const tona::DrafterGain& g) {
     c.price_without_head = c.price;
@@ -255,9 +275,9 @@ void test_never_less_qwen4exp(const char* path, const char* mtp_path) {
         Q4CacheInput i;
         build(card, seqs, head, i);
         const CacheChoiceInput c = q4_choice(i);
-        const HeadChoice h =
-            head ? choose_head_placement(with_head_price(c, static_cast<int>(m.hp().n_expert), *data->gain))
-                 : HeadChoice{choose_placement(c), false, 0.0, 0.0};
+        const CacheChoiceInput on = with_head_price(c, static_cast<int>(m.hp().n_expert), *data->gain);
+        if (card % 4000 == 0) expect_pruned_equals_plain(head ? on : c, head);
+        const HeadChoice h = head ? choose_head_placement(on) : HeadChoice{choose_placement(c), false, 0.0, 0.0};
         return h.placement.slots > 0 ? h.placement.ctx : int64_t{0};
     });
     if (std::string(data->name) == "qwen4-35b-a3b") {
@@ -279,9 +299,9 @@ void test_never_less_ornith() {
         i.step = ornith_step_shape(wp, hp, sl.kv_row(), 448e9, 12.8e9, 14e9);
         i.curve = tona::qwen35moe::kOrnithMissCurve;
         const CacheChoiceInput c = ornith_choice(i);
-        const HeadChoice h =
-            head ? choose_head_placement(with_head_price(c, static_cast<int>(hp.n_expert), tona::kQwen35MoeDrafterGain))
-                 : HeadChoice{choose_placement(c), false, 0.0, 0.0};
+        const CacheChoiceInput on = with_head_price(c, static_cast<int>(hp.n_expert), tona::kQwen35MoeDrafterGain);
+        if (card % 4000 == 0) expect_pruned_equals_plain(head ? on : c, head);
+        const HeadChoice h = head ? choose_head_placement(on) : HeadChoice{choose_placement(c), false, 0.0, 0.0};
         return h.placement.slots > 0 ? h.placement.ctx : int64_t{0};
     });
 }
@@ -303,6 +323,7 @@ void test_nemotron_h(const char* path) {
             size_t made_at = 0;
             int made_seqs = 0;
             const auto c = choose_placement(nh_choice(i), &made_at, &made_seqs);
+            expect_pruned_equals_plain(nh_choice(i), false);
             const auto p = place_placement(nh_choice(i));
             std::printf(
                 "nemotron_h card %d MiB, %d agent(s): auto %lld (hot %lld, %d slots), by number %lld (%d slots)\n",
