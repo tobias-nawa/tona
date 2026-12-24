@@ -71,7 +71,6 @@ struct IkGemmArgs {
     const int* n_tasks_dev = nullptr;
     int dense_n = 0;  // > 0: one weight matrix, tokens 0..dense_n of x in tiles of BM rows; no task list (tasks unused)
     const uint8_t* const* exp_ptrs = nullptr;  // optional [n_expert] device pointer table (zero-copy offload)
-    int slot_lo = 0, slot_hi = INT_MAX;        // only the tiles of the experts in [slot_lo, slot_hi) (host ring parts)
 };
 
 constexpr int kIkGemmBn = 64, kIkGemmBk = 64;
@@ -85,9 +84,10 @@ __device__ __forceinline__ IkGemmTask ik_gemm_task(const IkGemmArgs& a, int bm) 
     return a.tasks[blockIdx.y];
 }
 
-// The tile belongs to an expert outside the part of the host ring this launch computes
+// The tile belongs to an expert this launch has no pointer for: a launch of one part of the host ring carries the
+// pointers of the experts it computes and null for the others
 __device__ __forceinline__ bool ik_task_outside(const IkGemmArgs& a, const IkGemmTask& tk) {
-    return tk.slot < a.slot_lo || tk.slot >= a.slot_hi;
+    return a.exp_ptrs && a.exp_ptrs[tk.slot] == nullptr;
 }
 
 // Row of 64 halves (128 bytes), the 16-byte chunks of a row swizzled by the row so that ldmatrix reads are conflict

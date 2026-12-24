@@ -166,6 +166,33 @@ public:
         const_cast<PreemptBackend*>(this)->stash_calls++;
     }
 
+    // The restore point of the current slot in pieces (one plane of one word per token), for the tests of a file that
+    // is written between the passes of other streams; on_piece runs inside every piece read
+    void enable_pieces() { pieces_ = true; }
+    std::function<void()> on_piece;
+    std::atomic<int> piece_reads{0};
+    std::vector<size_t> stash_plane_bytes() const override {
+        return pieces_ ? std::vector<size_t>{sizeof(uint64_t)} : std::vector<size_t>{};
+    }
+    bool stash_in_pieces() const override { return pieces_; }
+    void stash_head(tona::backend::HostSnap& out) const override {
+        const Slot& s = slots_[(size_t)cur_];
+        if (!s.snap_valid) throw std::runtime_error("mock stash_head without save_state");
+        out = {};
+        out.tokens = s.snap_tokens;
+        out.pos = s.snap_pos;
+        out.state.resize(sizeof(uint64_t));
+        std::memcpy(out.state.data(), &s.snap_state, sizeof(uint64_t));
+    }
+    const uint8_t* stash_kv_rows(size_t, size_t row0, size_t rows, uint8_t* scratch) const override {
+        const Slot& s = slots_[(size_t)cur_];  // the slot that is current: a piece of the wrong slot reads wrong rows
+        if (row0 + rows > s.snap_kv.size()) throw std::runtime_error("mock stash_kv_rows past the restore point");
+        std::memcpy(scratch, s.snap_kv.data() + row0, rows * sizeof(uint64_t));
+        const_cast<PreemptBackend*>(this)->piece_reads++;
+        if (on_piece) on_piece();
+        return scratch;
+    }
+
     size_t stash_bytes() const override {
         const Slot& s = slots_[(size_t)cur_];
         return s.snap_valid ? sizeof(uint64_t) + s.snap_kv.size() * sizeof(uint64_t) : 0;
@@ -184,14 +211,14 @@ public:
         s.snap_tokens = in.tokens;
         std::memcpy(&s.snap_state, in.state.data(), sizeof(uint64_t));
         s.snap_kv.resize((size_t)in.pos);
-        if (!in.kv.empty()) std::memcpy(s.snap_kv.data(), in.kv.data(), in.kv.size());
+        if (in.kv_size() > 0) std::memcpy(s.snap_kv.data(), in.kv_data(), in.kv_size());
         load_state();
         unstash_calls++;
     }
 
     bool snap_fits(const tona::backend::HostSnap& in) const override {
         return in.pos >= 0 && in.pos <= max_ctx_ && in.state.size() == sizeof(uint64_t) &&
-               in.kv.size() == (size_t)in.pos * sizeof(uint64_t) && in.tokens.size() == (size_t)in.pos;
+               in.kv_size() == (size_t)in.pos * sizeof(uint64_t) && in.tokens.size() == (size_t)in.pos;
     }
 
     tona::backend::SnapLayout snap_layout() const override { return {{sizeof(uint64_t)}, 0, 0, 0}; }
@@ -307,6 +334,7 @@ private:
         }
     }
 
+    bool pieces_ = false;
     int n_seqs_;
     uint32_t vocab_;
     int64_t max_ctx_;

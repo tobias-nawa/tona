@@ -10,6 +10,7 @@
 #pragma once
 
 #include <array>
+#include <climits>
 #include <map>
 #include <tuple>
 #include <utility>
@@ -37,6 +38,8 @@ struct IkHostRing {
     std::vector<IkRingUnit> units;  // all parts of a pass, in the order they are used
     std::vector<int> first_unit;    // per visit of the schedule: its first unit, -1 none
     size_t part_experts = 0;        // experts in a slot
+    int min_tokens = INT_MAX;       // the pass width from which the ring pays (host_ring.h)
+    bool planned = false;           // ring_plan has run
     int cur = -1;                   // the first unit of the visit in flight, -1: mapped reads
     bool on = false;                // this pass copies
 };

@@ -15,7 +15,7 @@ add_library(tona_backend_metal STATIC
     models/nemotron_h/dflash.mm models/nemotron_h/lilicorr.mm
     models/kolibri1/backend.mm models/kolibri1/pass.mm models/kolibri1/runner.mm
     models/inkling2/backend.mm models/inkling2/dspark.mm models/inkling2/kv_step.mm models/inkling2/pass.mm
-    models/inkling2/runner.mm
+    models/inkling2/runner.mm models/inkling2/runner_stop.mm
     models/ministral3/backend.mm models/ministral3/pass.mm models/ministral3/runner.mm
     models/granite_docling/backend.mm models/granite_docling/pass.mm models/granite_docling/runner.mm
     models/granite_docling/vision_metal.mm)
@@ -120,9 +120,14 @@ target_include_directories(test_inkling2_metal PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(test_inkling2_metal PRIVATE tona_cpu tona_backends)
 set_target_properties(test_inkling2_metal PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 add_test(NAME inkling2_metal COMMAND test_inkling2_metal)
+add_executable(test_inkling2_stop ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_inkling2_stop.cpp)
+target_include_directories(test_inkling2_stop PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_inkling2_stop PRIVATE tona_cpu tona_backends)
+set_target_properties(test_inkling2_stop PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME inkling2_stop COMMAND test_inkling2_stop)
 # No int4 run: on the random mini model 15 levels move the logits by a relative 1.4, so top-1 against the oracle cannot
 # separate right from wrong; the int4 row is proven by test_ink_kv_row and by NLL on the real model
-set_tests_properties(inkling2_metal PROPERTIES LABELS gpu)
+set_tests_properties(inkling2_metal inkling2_stop PROPERTIES LABELS gpu)
 
 add_executable(test_ink_kv_row ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ink_kv_row.mm)
 target_include_directories(test_ink_kv_row PRIVATE ${PROJECT_SOURCE_DIR})

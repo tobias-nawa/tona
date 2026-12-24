@@ -332,9 +332,9 @@ void Engine::admit_interleaved_prefills() {
             }
             if (it == q_.end()) break;
             jp = *it;
-            q_.erase(it);
-            cur_.push_back(jp);
         }
+        // Not taken out of q_ before the check: a job that waits for a displaced conversation keeps its place
+        if (!claim_queued(jp)) return;
         if (jp->cancel) {
             jp->error = "cancelled";
             close(*jp);

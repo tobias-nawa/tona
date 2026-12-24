@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "models/inkling/host_read_price.h"
@@ -16,10 +17,12 @@ namespace {
 
 using namespace tona::inkling;
 
-// What a call may take on a machine this test runs on; kTimeFactor scales it for a slow one (a CI runner, a debug
-// build)
-constexpr double kPlanCallSeconds = 0.001;
-constexpr double kTimeFactor = 10.0;
+// A call must be at least this many times faster than the full search it replaced (reference_context below), timed in
+// the same process: a sanitizer or a busy machine slows both alike. Measured plain and under AddressSanitizer: 19 to
+// 31 times; the planner before the fix (3 to 11 ms a call) fails this check on all three cards.
+constexpr double kMinSpeedup = 5.0;
+// A call that takes this long hangs the setup whatever the machine
+constexpr double kHangSeconds = 5.0;
 
 // The placement one expert at a time (the rule that fill_group_exact in vram_plan.h gives in fewer steps)
 void fill_reference(const std::vector<int>& group, int E, const std::vector<int64_t>& per, int64_t& rem,
@@ -145,19 +148,27 @@ void test_placements_per_plan_follow_the_slot_steps() {
     }
 }
 
+double least_seconds(int calls, const std::function<void()>& fn) {
+    double best = 1e9;  // the least of a few calls: a busy machine only makes a call slower
+    for (int i = 0; i < calls; i++) {
+        const auto t0 = std::chrono::steady_clock::now();
+        fn();
+        best = std::min(best, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    }
+    return best;
+}
+
 void test_one_call_is_fast() {
     for (double gb : {8.0, 12.0, 16.0, 24.0}) {
         const VramBudget b = priced(gb);
-        double best = 1e9;  // the least of a few calls: a busy machine only makes a call slower
         int64_t ctx = 0;
-        for (int i = 0; i < 5; i++) {
-            const auto t0 = std::chrono::steady_clock::now();
-            ctx = plan_vram(b).max_ctx;
-            best = std::min(best, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
-        }
+        const double plan = least_seconds(5, [&] { ctx = plan_vram(b).max_ctx; });
         EXPECT(ctx > 0);
-        EXPECT(best < kPlanCallSeconds * kTimeFactor);
-        EXPECT(best < kPlanCallSeconds);  // on this machine; the factor above is for a slow one
+        EXPECT(plan < kHangSeconds);
+        // The 24 GB card holds the wanted context at once: no search to compare
+        if (gb > 20.0) continue;
+        const double full = least_seconds(2, [&] { (void)reference_context(b); });
+        EXPECT(plan * kMinSpeedup < full);
     }
 }
 

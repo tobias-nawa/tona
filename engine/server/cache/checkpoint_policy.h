@@ -31,7 +31,10 @@ struct CheckpointThresholds {
 // (~3x a stash + restore round trip):
 //   tail_min = clamp_round(kTailBreakEven * prefill_tok_s * stash_s, kMinTailTokens, kMaxTailTokens)
 // Fork (RAM+SSD), last-message (speculative RAM+SSD), and fixed-tail ceiling preserve the 1:2:4:8 ratios.
-// Cold start (before measurements) and deterministic mode return the exact canonical defaults (1024/2048/4096/8192).
+// Cold start (neither rate measured) and deterministic mode return the exact canonical defaults (1024/2048/4096/8192).
+// With only one rate measured the other keeps its prior (kPriorStashS, kPriorPrefillTokS): a server whose RAM stash is
+// always refused never measures a stash, so its tail_min follows 6 * prefill_tok_s * 0.12 s, not the floor.
+// These thresholds gate checkpoints inside a prefill (fork, last message, hint, tail), not one at the end of a turn.
 class CheckpointPolicy {
 public:
     // Dimensionless break-even multiplier: 6x one stash (~3x stash+restore round trip).

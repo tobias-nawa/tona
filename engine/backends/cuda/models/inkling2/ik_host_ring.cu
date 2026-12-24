@@ -6,16 +6,21 @@
 #include <cstdio>
 
 #include "backends/cuda/models/inkling2/ik_impl.h"
+#include "backends/cuda/models/inkling2/ik_ring_switch.h"
 #include "models/inkling/host_ring.h"
 
 namespace tona::cuda {
 
 namespace {
-// Tokens from which a pass copies the missing experts of every layer: from there a pass picks at least half of the
-// experts of a layer (1 - (1 - 1/E)^(n_used * tokens) >= 1/2), so copying all of them moves at most twice the bytes
-// that the picks need, once, in large blocks, instead of reading each tile's expert again over the link
-int ring_min_tokens(int n_expert, int n_used) {
-    return (int)std::ceil(std::log(2.0) / ((double)n_used * std::log((double)n_expert / (n_expert - 1))));
+// One pass over a mapped host block with a grid that fills the card: how fast the GPU reads host memory directly, the
+// way the GEMM does when it takes experts from the table of host pointers
+__global__ void k_ring_probe_read(const uint4* p, size_t n, unsigned* sink) {
+    unsigned x = 0;
+    for (size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x; i < n; i += (size_t)gridDim.x * blockDim.x) {
+        const uint4 v = p[i];
+        x ^= v.x ^ v.y ^ v.z ^ v.w;
+    }
+    if (x == 0x9e3779b9u) *sink = x;  // keeps the loads
 }
 }  // namespace
 
@@ -28,8 +33,8 @@ double IkForward::Impl::ring_link_rate() {
         const PinnedBuf& host = off_exp_.at(w.gate_exps).host;
         DevBuf probe;
         probe.alloc(host.bytes());
-        CudaEvent a, b;
-        for (int rep = 0; rep < 2; ++rep) {  // the first copy warms the path
+        CudaEvent a(cudaEventDefault), b(cudaEventDefault);  // default events carry no timing
+        for (int rep = 0; rep < 2; ++rep) {                  // the first copy warms the path
             cuda_check(cudaEventRecord(a.get(), st), "ring probe");
             cuda_check(cudaMemcpyAsync(probe.raw(), host.as<void>(), host.bytes(), cudaMemcpyHostToDevice, st),
                        "ring probe");
@@ -39,6 +44,32 @@ double IkForward::Impl::ring_link_rate() {
         float ms = 0.f;
         cuda_check(cudaEventElapsedTime(&ms, a.get(), b.get()), "ring probe");
         return (double)host.bytes() / ((double)ms * 1e-3);
+    }
+    return 0.0;
+}
+
+// The rate at which the GPU reads a host block directly, bytes per second
+double IkForward::Impl::ring_direct_rate() {
+    for (const Inkling2Visit& v : sched) {
+        const MoeWeights& w = m.layers()[v.layer].moe;
+        if (host_expert_bytes(v.layer) == 0) continue;
+        exp_ptrs(v.layer, *w.gate_exps);
+        const PinnedBuf& host = off_exp_.at(w.gate_exps).host;
+        DevBuf sink;
+        sink.alloc(sizeof(unsigned));
+        CudaEvent a(cudaEventDefault), b(cudaEventDefault);  // default events carry no timing
+        const size_t n = host.bytes() / sizeof(uint4);
+        int sms = 0;
+        cuda_check(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, 0), "ring probe");
+        for (int rep = 0; rep < 2; ++rep) {
+            cuda_check(cudaEventRecord(a.get(), st), "ring probe");
+            k_ring_probe_read<<<8 * std::max(1, sms), 256, 0, st>>>(host.as<uint4>(), n, sink.as<unsigned>());
+            cuda_check(cudaEventRecord(b.get(), st), "ring probe");
+            cuda_check(cudaEventSynchronize(b.get()), "ring probe");
+        }
+        float ms = 0.f;
+        cuda_check(cudaEventElapsedTime(&ms, a.get(), b.get()), "ring probe");
+        return (double)(n * sizeof(uint4)) / ((double)ms * 1e-3);
     }
     return 0.0;
 }
@@ -62,48 +93,57 @@ void IkForward::Impl::ring_plan() {
         most_missing = std::max(most_missing, E - vram_experts_for(v.layer));
         eb = std::max({eb, w.gate_exps->bytes / (size_t)E, w.down_exps->bytes / (size_t)E});
     }
+    ring.planned = true;
     if (most_missing == 0) return;
-    size_t missing_bytes = 0, visits = 0;
+    size_t visits = 0;
+    for (const Inkling2Visit& v : sched) visits += host_expert_bytes(v.layer) > 0;
+    const double link = ring_link_rate(), direct = ring_direct_rate();
+    double mean_missing = 0.0;
     for (const Inkling2Visit& v : sched)
-        missing_bytes += host_expert_bytes(v.layer), visits += host_expert_bytes(v.layer) > 0;
-    const double link = ring_link_rate();
-    const int parts = (int)env::integer(
-        "TONA_IK_RING_PARTS",
-        link > 0 ? tona::inkling::ring_parts(tona::inkling::ring_copy_seconds((double)missing_bytes, link), visits)
-                 : 1);
+        mean_missing += host_expert_bytes(v.layer) > 0 ? E - vram_experts_for(v.layer) : 0;
+    ring.min_tokens = tona::inkling::ring_min_tokens(mean_missing / (double)std::max<size_t>(1, visits), E,
+                                                     (int)h.n_used, direct, link);
+    // The plan chose the parts at the link the engine measured at its start (ik_set_ring), from the bytes the cache and
+    // the ring share (ring_parts); the ring is never coarser than the one whose bytes it reserved.
+    const int parts = (int)env::integer("TONA_IK_RING_PARTS", tona::inkling::ring_parts_used(1, ring_parts_planned));
     ring.part_experts = tona::inkling::ring_part_experts(most_missing, parts);
     ring.first_unit.assign(sched.size(), -1);
-    size_t tensors = 0;
+    size_t tensors = 0, with_host = 0, covered = 0;
     for (size_t vi = 0; vi < sched.size(); ++vi) {
         const int vn = vram_experts_for(sched[vi].layer);
         if (host_expert_bytes(sched[vi].layer) == 0) continue;
         ring.first_unit[vi] = (int)ring.units.size();
-        for (bool down : {false, true})
-            for (int lo = vn; lo < E; lo += (int)ring.part_experts) {
-                ring.units.push_back({(uint32_t)vi, down, lo, std::min(E, lo + (int)ring.part_experts)});
+        const MoeWeights& mw = m.layers()[sched[vi].layer].moe;
+        for (bool down : {false, true}) {
+            ++with_host;
+            if (!ring_covers(down ? *mw.down_exps : *mw.gate_exps, down)) continue;  // the matvec reads these directly
+            ++covered;
+            for (int lo = 0; lo < E - vn; lo += (int)ring.part_experts) {  // places in the host block, not expert ids
+                ring.units.push_back({(uint32_t)vi, down, lo, std::min(E - vn, lo + (int)ring.part_experts)});
                 ++tensors;
             }
+        }
     }
     for (DevBuf& s : ring.slot) s.alloc(ring.part_experts * eb);
     // one pointer per expert for every unit and slot it can meet
     ring.table_mem.alloc(tensors * 2 * (size_t)E * sizeof(const uint8_t*));
     ring.tables.clear(), ring.tables_used = 0;
     std::fprintf(stderr,
-                 "ik host ring: link %.1f GB/s, %d parts per layer: 2 slots of %.1f MiB (%zu experts), %zu parts per "
-                 "pass, tables %.0f KiB\n",
-                 link / 1e9, parts, (double)ring.slot[0].bytes() / (1 << 20), ring.part_experts, ring.units.size(),
-                 (double)ring.table_mem.bytes() / 1024);
+                 "ik host ring: link %.1f GB/s, direct read %.1f GB/s, from %d tokens, %d parts per layer: 2 slots of "
+                 "%.1f MiB (%zu experts), %zu parts per "
+                 "pass, tables %.0f KiB; covers %zu of %zu expert tensors with host experts\n",
+                 link / 1e9, direct / 1e9, ring.min_tokens, parts, (double)ring.slot[0].bytes() / (1 << 20),
+                 ring.part_experts, ring.units.size(), (double)ring.table_mem.bytes() / 1024, covered, with_host);
 }
 
 void IkForward::Impl::ring_begin_pass() {
     ring.on = false, ring.cur = -1;
-    static const bool allowed = env::integer("TONA_IK_HOST_RING", 1) != 0;
-    if (!allowed || !wide_pass || nt < ring_min_tokens((int)h.n_expert, (int)h.n_used)) return;
-    if (ring.units.empty()) {
+    if (!ik_host_ring_enabled() || !wide_pass) return;
+    if (!ring.planned) {
         if (capturing) return;  // a graph is only captured after an eager pass has sized the ring
         ring_plan();
-        if (ring.units.empty()) return;
     }
+    if (ring.units.empty() || nt < ring.min_tokens) return;
     cuda_check(cudaEventRecord(ring.fork.get(), st), "ring fork");
     cuda_check(cudaStreamWaitEvent(ring.copy.get(), ring.fork.get(), 0), "ring fork wait");
     for (CudaEvent& e : ring.freed) cuda_check(cudaEventRecord(e.get(), st), "ring free");
@@ -119,10 +159,10 @@ void IkForward::Impl::ring_queue_copy(size_t unit) {
     exp_ptrs(sched[u.visit].layer, t);  // loads the tensor and its host block on first use
     const IkOffloadExp& ox = off_exp_.at(&t);
     const size_t eb = t.bytes / (size_t)h.n_expert;
-    const int s = (int)(unit & 1), vn = vram_experts_for(sched[u.visit].layer);
+    const int s = (int)(unit & 1);
     cudaStream_t cp = ring.copy.get();
     cuda_check(cudaStreamWaitEvent(cp, ring.freed[(size_t)s].get(), 0), "ring slot wait");
-    cuda_check(cudaMemcpyAsync(ring.slot[(size_t)s].raw(), ox.host.as<uint8_t>() + (size_t)(u.lo - vn) * eb,
+    cuda_check(cudaMemcpyAsync(ring.slot[(size_t)s].raw(), ox.host.as<uint8_t>() + (size_t)u.lo * eb,
                                (size_t)(u.hi - u.lo) * eb, cudaMemcpyHostToDevice, cp),
                "ring copy");
     cuda_check(cudaEventRecord(ring.copied[(size_t)s].get(), cp), "ring copied");
@@ -137,20 +177,37 @@ void IkForward::Impl::ring_end_pass() {
     ring.on = false, ring.cur = -1;
 }
 
-// The pointers of all experts of tensor t for the part in slot s: the resident ones as in exp_ptrs, those of the part
-// in the slot
+// The pointers of the experts of the part in slot s (their places in the host block are [u.lo, u.hi)); null for every
+// other expert, so that the launch computes only these (ik_task_outside)
 const uint8_t* const* IkForward::Impl::ring_table(const TensorInfo& t, const IkRingUnit& u, int slot) {
     const auto key = std::make_tuple(static_cast<const void*>(&t), u.lo, slot);
     auto it = ring.tables.find(key);
     if (it != ring.tables.end()) return ring.table_mem.as<const uint8_t*>() + it->second / sizeof(const uint8_t*);
-    if (capturing) throw std::logic_error("IkForward: a ring table is built outside the graph capture");
     const IkOffloadExp& ox = off_exp_.at(&t);
-    const int E = (int)h.n_expert, vn = vram_experts_for(sched[u.visit].layer);
-    const size_t eb = t.bytes / (size_t)E;
-    std::vector<const uint8_t*> tab((size_t)E, nullptr);
-    for (int e = 0; e < vn; ++e) tab[(size_t)e] = ox.vram.as<uint8_t>() + (size_t)e * eb;
-    for (int e = u.lo; e < u.hi; ++e) tab[(size_t)e] = ring.slot[(size_t)slot].as<uint8_t>() + (size_t)(e - u.lo) * eb;
-    const size_t bytes = (size_t)E * sizeof(const uint8_t*);
+    const std::vector<int64_t> off = inkling::ring_part_offsets(ox.split, u.lo, u.hi, (int64_t)(t.bytes / h.n_expert));
+    std::vector<const uint8_t*> tab(off.size(), nullptr);
+    for (size_t e = 0; e < off.size(); ++e)
+        if (off[e] >= 0) tab[e] = ring.slot[(size_t)slot].as<uint8_t>() + off[e];
+    return ring_store_table(key, tab);
+}
+
+// The pointers of the experts in VRAM (as in exp_ptrs), null for those in the host block
+const uint8_t* const* IkForward::Impl::ring_resident_table(const TensorInfo& t, const IkRingUnit&) {
+    const auto key = std::make_tuple(static_cast<const void*>(&t), -1, 0);
+    auto it = ring.tables.find(key);
+    if (it != ring.tables.end()) return ring.table_mem.as<const uint8_t*>() + it->second / sizeof(const uint8_t*);
+    const IkOffloadExp& ox = off_exp_.at(&t);
+    const std::vector<int64_t> off = inkling::resident_offsets(ox.split, (int64_t)(t.bytes / h.n_expert));
+    std::vector<const uint8_t*> tab(off.size(), nullptr);
+    for (size_t e = 0; e < off.size(); ++e)
+        if (off[e] >= 0) tab[e] = ox.vram.as<uint8_t>() + off[e];
+    return ring_store_table(key, tab);
+}
+
+const uint8_t* const* IkForward::Impl::ring_store_table(const std::tuple<const void*, int, int>& key,
+                                                        const std::vector<const uint8_t*>& tab) {
+    if (capturing) throw std::logic_error("IkForward: a ring table is built outside the graph capture");
+    const size_t bytes = tab.size() * sizeof(const uint8_t*);
     if (ring.tables_used + bytes > ring.table_mem.bytes())
         throw std::logic_error("IkForward: ring table space used up");
     const size_t at = ring.tables[key] = ring.tables_used;
@@ -159,19 +216,27 @@ const uint8_t* const* IkForward::Impl::ring_table(const TensorInfo& t, const IkR
     return ring.table_mem.as<const uint8_t*>() + at / sizeof(const uint8_t*);
 }
 
+// Whether the grouped GEMM computes this expert tensor in a wide pass (it skips the tiles of experts without a
+// pointer); the matvec of the others has no such filter, so those tensors are read through the plain table
+bool IkForward::Impl::ring_covers(const TensorInfo& t, bool down) const {
+    const int d = (int)h.d, ff = (int)h.expert_ff;
+    return ik_experts_use_gemm(t.type, down ? ff : d, down ? d : 2 * ff);
+}
+
 // The expert GEMM of one tensor: the resident experts first, then each part as it arrives. Without the ring (narrow
 // passes, no host experts) one launch over the table as it is.
-void IkForward::Impl::launch_experts_ringed(uint32_t type, kern::MatvecArgs a, const __half* xh, uint32_t layer,
-                                            const TensorInfo& t, bool down) {
-    if (!ring.on || ring.cur < 0) return launch_experts(type, a, xh);
-    launch_experts(type, a, xh, 0, vram_experts_for(layer));
+void IkForward::Impl::launch_experts_ringed(uint32_t type, kern::MatvecArgs a, const __half* xh, const TensorInfo& t,
+                                            bool down) {
+    if (!ring.on || ring.cur < 0 || !ring_covers(t, down)) return launch_experts(type, a, xh);
+    a.exp_ptrs = ring_resident_table(t, ring.units[(size_t)ring.cur]);
+    launch_experts(type, a, xh);
     for (size_t u = (size_t)ring.cur;
          u < ring.units.size() && ring.units[u].visit == ring.units[(size_t)ring.cur].visit; ++u) {
         if (ring.units[u].down != down) continue;
         const int s = (int)(u & 1);
         cuda_check(cudaStreamWaitEvent(st, ring.copied[(size_t)s].get(), 0), "ring wait");
         a.exp_ptrs = ring_table(t, ring.units[u], s);
-        launch_experts(type, a, xh, ring.units[u].lo, ring.units[u].hi);
+        launch_experts(type, a, xh);
         cuda_check(cudaEventRecord(ring.freed[(size_t)s].get(), st), "ring free");
         if (u + 2 < ring.units.size()) ring_queue_copy(u + 2);
     }

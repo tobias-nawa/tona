@@ -4,9 +4,9 @@
 // the workspace and drafter constants (the shared geometry is models/inkling/vram_geometry.h).
 #pragma once
 
-#include <cuda_fp16.h>
-
 #include <cstddef>
+#include <cstdint>
+#include <unordered_set>
 
 #include "models/inkling/inkling2_loop.h"
 #include "models/inkling/kv_format.h"
@@ -36,15 +36,19 @@ inline size_t ik_work_bytes(const Inkling2Hparams& h, int pass, bool has_drafter
         inkling::cuda_work_bytes(ik_buffer_shape(h), pass, has_drafter ? inkling::kDsparkTargets : 0));
 }
 
-inline constexpr size_t kDrafterVram = static_cast<size_t>(inkling::kCudaDrafterVramBytes);
-
-// The DSpark drafter keeps F16 K and V of its one global layer for every context position (IkDrafter::kv_row_bytes),
-// with the KV head count and head size of the target
-inline size_t ik_drafter_kv_row_bytes(const Inkling2Hparams& h) {
-    return 2 * (size_t)h.n_head_kv * h.head_dim * sizeof(__half);
+// What cudaMalloc rounds up of the dense tensors of 2 MiB and more (the ones raw() uploads: every tensor but the token
+// embedding and the routed experts)
+inline int64_t ik_dense_rounding_bytes(const Inkling2LoopModel& m) {
+    std::unordered_set<const TensorInfo*> experts;
+    for (const Inkling2Layer& L : m.layers()) experts.insert(L.moe.gate_exps), experts.insert(L.moe.down_exps);
+    int64_t loss = 0;
+    for (const TensorInfo& t : m.gguf().tensors()) {
+        const int64_t bytes = static_cast<int64_t>(t.bytes);
+        if (&t == m.tok_embd() || experts.contains(&t) || bytes < inkling::kCudaGranuleBytes) continue;
+        loss += (inkling::kCudaGranuleBytes - bytes % inkling::kCudaGranuleBytes) % inkling::kCudaGranuleBytes;
+    }
+    return loss;
 }
-
-inline size_t ik_kv_row_bytes(const Inkling2Hparams& h) { return (size_t)inkling::kv_bytes_per_position(h); }
 
 // Weights on the device: every tensor but the token embedding (a host lookup)
 inline size_t ik_weight_bytes(const Inkling2LoopModel& m) {
@@ -61,5 +65,38 @@ inline size_t ik_expert_weight_bytes(const Inkling2LoopModel& m) {
     }
     return n;
 }
+
+inline constexpr size_t kDrafterVram = static_cast<size_t>(inkling::kCudaDrafterWeightBytes);
+
+// What the plan counts for each stage of the load (the stage log prints it beside what the card took): the live state,
+// the drafter with its feature buffer, the dense weights with the resident experts, the work buffers (less the feature
+// buffer, which comes with the drafter) and the rounding, the graphs, and the snapshot copies
+struct IkStagePlan {
+    size_t state = 0, drafter = 0, weights = 0, graphs = 0, snapshots = 0;
+};
+
+inline IkStagePlan ik_stage_plan(const Inkling2LoopModel& m, const Inkling2Hparams& h, int pass, bool drafter,
+                                 int64_t vram_expert_bytes) {
+    const inkling::BufferShape shape = ik_buffer_shape(h);
+    const size_t feat = drafter ? static_cast<size_t>(pass) * inkling::kDsparkTargets * h.d * sizeof(float) : 0;
+    IkStagePlan p;
+    p.state = static_cast<size_t>(inkling::cuda_live_state_bytes(shape, pass));
+    p.drafter = drafter ? kDrafterVram + static_cast<size_t>(inkling::kCudaDrafterExtraBytes) + feat : 0;
+    p.weights = ik_weight_bytes(m) - ik_expert_weight_bytes(m) + static_cast<size_t>(vram_expert_bytes) +
+                ik_work_bytes(h, pass, drafter) - feat +
+                static_cast<size_t>(inkling::cuda_rounding_bytes(shape, ik_dense_rounding_bytes(m)));
+    p.graphs = static_cast<size_t>(inkling::cuda_graph_bytes(shape));
+    p.snapshots = ik_state_bytes(h, pass) + (drafter ? static_cast<size_t>(inkling::kCudaDrafterSaveBytes) : 0);
+    return p;
+}
+
+// The DSpark drafter keeps F16 K and V of its one global layer for every context position (IkDrafter::kv_row_bytes),
+// with the KV head count and head size of the target; an F16 value is 2 bytes (uint16_t, so the setup test builds
+// this header without the CUDA toolkit)
+inline size_t ik_drafter_kv_row_bytes(const Inkling2Hparams& h) {
+    return 2 * (size_t)h.n_head_kv * h.head_dim * sizeof(std::uint16_t);
+}
+
+inline size_t ik_kv_row_bytes(const Inkling2Hparams& h) { return (size_t)inkling::kv_bytes_per_position(h); }
 
 }  // namespace tona::cuda

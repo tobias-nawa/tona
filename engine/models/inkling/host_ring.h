@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 #include "models/inkling/vram_plan.h"
@@ -23,16 +24,13 @@ inline constexpr double kRingUnitSeconds = 1.2e-4;
 // (0.449, 0.70, 1.28 s) against the all-resident prefill rate of 1,889 tok/s: an intercept of about 0.17 s over a copy
 // time of 0.28 s. One card; a second hold size is to confirm it.
 inline constexpr double kRingExposedShare = 0.6;
-
-// Parts per layer: every part costs `unit_seconds` on top of the copy, so the parts may grow in number until that
-// overhead is the share of the pass that the planner accepts for more context (kContextLossShare). The pass takes as
-// long as its copies (`copy_seconds` = missing bytes of a pass / link rate); `visits` = layer visits with missing
-// experts in a pass, two tensors (gate, down) per visit.
-inline int ring_parts(double copy_seconds, size_t visits, double unit_seconds = kRingUnitSeconds) {
-    if (visits == 0 || unit_seconds <= 0.0) return 1;
-    const double share = kContextLossShare * copy_seconds / (2.0 * (double)visits * unit_seconds);
-    return 1 + (int)std::floor(std::max(0.0, share));
-}
+// Device memory the driver keeps for the ring's graph nodes: every unit (a part of a gate or down tensor) adds two
+// nodes (copy and event) to each captured wide graph. 28 MiB more graph memory for 480 units in 4 wide graphs
+// (8 GiB held start, 16 GB card, 244 against 216 MiB with the ring off; one start), so 14.6 KiB a unit and graph.
+inline constexpr int64_t kRingGraphBytesPerUnit = 15 * 1024;
+// Rate that stands for a host link that could not be measured, bytes per second: so slow that a pass which has to read
+// experts over it never looks good (the decode price uses the same)
+inline constexpr double kUnmeasuredHostRate = 1e6;
 
 // Experts of one part (a slot holds one part) for the layer with the most missing experts
 inline size_t ring_part_experts(int most_missing, int parts) {
@@ -45,6 +43,44 @@ inline double ring_bytes(int most_missing, int parts, double expert_bytes) {
     return 2.0 * (double)ring_part_experts(most_missing, parts) * expert_bytes;
 }
 
+// Parts per layer by the exchange the plan makes everywhere else (speed against context 1:1, as for the FP8 copies):
+// one more part costs 2 x `visits` x `unit_seconds` of the pass (every visit with missing experts copies its gate and
+// down tensor in one more part) and frees ring bytes for the cache. The number of parts is the one that maximizes the
+// cache bytes per second of a pass, so the next part is taken exactly while its relative gain in cache exceeds its
+// relative cost in time. `shared_bytes` = cache plus ring of the plan, `pass_compute_seconds` = the pass at the
+// all-resident rate, `copy_seconds` = missing bytes of a pass / link rate, `visits` = layer visits with missing
+// experts in a pass. Without a cache to trade (`shared_bytes` 0: the context is at its request) one part.
+struct RingTrade {
+    double copy_seconds = 0, expert_bytes = 0, shared_bytes = 0, pass_compute_seconds = 0;
+    size_t visits = 0;
+    int most_missing = 0;
+};
+
+inline int ring_parts(const RingTrade& t, double unit_seconds = kRingUnitSeconds) {
+    const int most_missing = t.most_missing;
+    const size_t visits = t.visits;
+    if (visits == 0 || unit_seconds <= 0.0 || most_missing <= 0 || t.shared_bytes <= 0.0) return 1;
+    const double base = t.pass_compute_seconds + kRingExposedShare * t.copy_seconds;
+    int best = 1;
+    double best_rate = 0.0;
+    size_t last_part = 0;
+    for (int k = 1; k <= most_missing; ++k) {
+        const size_t part = ring_part_experts(most_missing, k);
+        if (part == last_part) continue;  // the same slots with more launches: never better
+        last_part = part;
+        const double cache = t.shared_bytes - ring_bytes(most_missing, k, t.expert_bytes);
+        const double rate = cache / (base + 2.0 * (double)visits * (double)k * unit_seconds);
+        if (rate > best_rate) best_rate = rate, best = k;
+    }
+    return best;
+}
+
+// Parts the engine uses when the plan reserved memory for `planned`. Bytes fall as parts grow (ring_bytes), so the ring
+// is never larger than the reserved one only if the engine takes at least the planned parts: max, not min. A faster
+// link than the plan assumed pays 0.12 ms per extra part (kRingUnitSeconds); the context the setup promised comes
+// first.
+inline int ring_parts_used(int measured, int planned) { return std::max(std::max(1, measured), std::max(1, planned)); }
+
 // Parts in a pass, from the missing experts of each visit that has any (gate and down tensors each)
 inline size_t ring_units(const std::vector<int>& missing_per_visit, int parts) {
     size_t u = 0;
@@ -55,6 +91,19 @@ inline size_t ring_units(const std::vector<int>& missing_per_visit, int parts) {
 
 // One pointer per expert for every part and each of the two slots, in one allocation
 inline double ring_table_bytes(size_t units, int n_expert) { return (double)units * 2.0 * (double)n_expert * 8.0; }
+
+// Tokens of a pass from which the ring pays against reading the missing experts straight from mapped host memory: the
+// ring copies all the missing bytes of a layer once at `copy_rate`; the direct read fetches the experts the pass picks
+// on them, n_used x tokens x host_pick_share picks of one expert's bytes each, at `direct_rate`. Equal at
+//   tokens = missing x direct_rate / (copy_rate x n_used x host_pick_share).
+// `host_pick_share` is the share of the router's picks that land on the missing experts (the router's own count when
+// known, else the uniform share missing / n_expert); `missing` the mean number of missing experts of a layer.
+inline int ring_min_tokens(double missing, int n_expert, int n_used, double direct_rate, double copy_rate,
+                           double host_pick_share = 0.0) {
+    const double share = host_pick_share > 0.0 ? host_pick_share : missing / std::max(1, n_expert);
+    if (missing <= 0.0 || n_used <= 0 || share <= 0.0 || copy_rate <= 0.0 || direct_rate <= 0.0) return 1;
+    return std::max(1, (int)std::ceil(missing * direct_rate / (copy_rate * n_used * share)));
+}
 
 // Seconds the link needs for the missing bytes of one pass
 inline double ring_copy_seconds(double missing_bytes_per_pass, double link_bytes_per_second) {
