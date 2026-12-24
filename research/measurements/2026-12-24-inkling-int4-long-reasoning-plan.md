@@ -55,3 +55,15 @@ Binary: the integrated rc.9 head (commit named in the result). Server: private `
 `TONA_SEQS=1`, port from 8690 up, started through `work/tmp/ramslot.sh`, `work/tmp/vq.lock` and `scripts/gpu_queue.py`.
 `tools/hw_report.py` and `tools/quiet_check.py` before and after each part (quality, not speed: a warning on load does not
 change an answer, a stop on "do not measure" does not apply to this file's parts).
+
+## Order and early stops (decided 2026-12-24, replaces the order above)
+
+1. Pilot (5 problems, int8). Then the 12 int8 answers (about 40 min), one stage of at most 40 minutes.
+2. Part B first: the likelihood of the 12 int8 answers read with both caches (15 min). It is the sensitive part and can
+   end the rest. B clear (upper end of the interval below 0.005 nats and no growth of the difference from 8K to 20K
+   positions): the int4 answers are only a check against collapse, 5 problems. B between 0.005 and 0.01 nats or growing
+   with the length: all 12 problems with int4.
+3. Part C starts with one text per length (24 questions, 24 pairs per length). Both arms equal within 1 question: stop.
+   Otherwise the other two texts.
+4. Results are given as a sign test (discordant pairs, exact two-sided p), not as a rate. Good case about 1 h 30 min.
+5. Stages of at most 40 minutes, the card lock is released between stages.
