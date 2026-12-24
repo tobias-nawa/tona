@@ -34,6 +34,11 @@ void Q4Runner::stash_head_part(backend::HostSnap& out) const {
     out.pool.resize(out.pool.size() + one);
     mtp_->stash_pool(cur_slot_, out.pool.data() + out.pool.size() - one, one, stream_.get());
     cuda_check(cudaStreamSynchronize(stream_.get()), "q4 stash head state sync");
+    // A block row of the head's pool is written when the last entry of its block is computed: the rows from
+    // valid / block on, the block in progress among them, hold what the device had there
+    backend::zero_unwritten_rows(out.pool.data() + out.pool.size() - one, 0, one / (h_.idx_dim * sizeof(float)),
+                                 h_.idx_dim * sizeof(float),
+                                 mtp_->saved_valid(cur_slot_) / static_cast<int64_t>(h_.idx_block));
 }
 
 void Q4Runner::stash(backend::HostSnap& out) const {
