@@ -4,6 +4,8 @@
 // (a prompt of several rows, then one row each per step, the same tokens as the oracle gets). Per step the largest
 // difference among the oracle's top 8 logits and the top-1 agreement. Synthetic pair by default; with two arguments
 // (text GGUF, projector GGUF) also the real model. Needs the GPU.
+#include <cuda_runtime.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -67,6 +69,20 @@ void run(const Files& f, const char* label, double bound) {
     build.text = &th, build.text_weights = &tw, build.vision = &vh, build.vision_weights = &vw;
     build.limits = reader_limits(th, vh);
     build.placement = GpuPlacement::Resident;
+    {  // the model in a range of exactly the size the plan gives it (build_reader carves that much from lent memory)
+        const size_t bytes = static_cast<size_t>(tona::cuda::reader::text_bytes(build));
+        void* range = nullptr;
+        EXPECT(cudaMalloc(&range, bytes) == cudaSuccess);
+        tona::mineru::GpuArena lent;
+        lent.base = range, lent.bytes = bytes;
+        try {
+            (void)tona::cuda::reader::make_text(build, lent);
+        } catch (const std::exception& e) {
+            std::printf("FAILED: the text model does not fit the memory of its plan: %s\n", e.what());
+            ++g_failed;
+        }
+        (void)cudaFree(range);
+    }
     const auto gpu = tona::cuda::reader::make_text(build, {});
     gpu->reset(2);
     ref::LmOracle lm0(th, tw, 4), lm1(th, tw, 4), cpu0(th, tw, 4, fast::kernels());

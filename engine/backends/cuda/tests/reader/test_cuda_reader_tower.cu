@@ -3,6 +3,8 @@
 // The CUDA tower of the MinerU reader against the FP32 oracle: image rows of one call with several images (the
 // attention of an image must not see another), resident and streamed, and a cancel. On the synthetic pair by default;
 // with two arguments (text GGUF, projector GGUF) also on the real model with a page-like image. Needs the GPU.
+#include <cuda_runtime.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -152,6 +154,23 @@ void run(const Files& f, const std::vector<Case>& cases, double bound, const cha
         std::vector<TowerImage> in;
         for (const PreparedImage& p : prepared) in.push_back({p.grid_h, p.grid_w, first_frame_patches(p, vh)});
         const std::vector<float> got = tower->encode(in, nullptr);
+        // The same tower in a range of exactly the size the plan gives it (build_reader carves that much from the lent
+        // memory): the pieces must fit in it, and the rows are those of the tower that allocated its own
+        {
+            const size_t bytes = (static_cast<size_t>(tona::cuda::reader::tower_bytes(build)) + 255) / 256 * 256;
+            void* range = nullptr;
+            EXPECT(cudaMalloc(&range, bytes) == cudaSuccess);
+            tona::mineru::GpuArena lent;
+            lent.base = range, lent.bytes = bytes;
+            try {
+                const auto in_range = tona::cuda::reader::make_tower(build, lent);
+                EXPECT(in_range->encode(in, nullptr) == got);
+            } catch (const std::exception& e) {
+                std::printf("FAILED: the tower does not fit the memory of its plan: %s\n", e.what());
+                ++g_failed;
+            }
+            (void)cudaFree(range);
+        }
         std::vector<float> want;
         for (const PreparedImage& p : prepared) {
             const std::vector<float> one = ref::encode_image(p, vh, vw, 8, nullptr, fast::kernels());
