@@ -220,20 +220,16 @@ static int64_t cuda_engine_ctx(const Settings& s, int64_t card, int64_t reserve,
 
 namespace {
 
-// Ministral on the Mac: the largest context whose start holds the pool less the engine's reserve, counted as the
-// backend's check counts it (models/ministral3/vram_geometry.h): the weights, the buffers of a pass as wide as the
-// prompt chunk the working set gives, and per position the cache and the F16 tiles of a wide pass
+// Ministral on the Mac: the largest context whose start, counted as the backend's check counts it
+// (models/ministral3/vram_geometry.h), holds the pool less the engine's reserve
 int64_t ministral_metal_ctx(const Settings& s, int64_t pool, int64_t wanted) {
-    const ministral3::MetalLoad load{kMinistralShape,
-                                     kMinistralWeightBytes,
-                                     tona::metal::metal_prefill_chunk(static_cast<uint64_t>(s.vram_gb * GB)),
-                                     static_cast<int64_t>(kv_bytes_per_pos("metal", s.model, s.drafter)),
-                                     std::max(1, s.seqs),
-                                     true};
+    const int chunk = tona::metal::metal_prefill_chunk(static_cast<uint64_t>(s.vram_gb * GB));
+    const auto row = static_cast<int64_t>(kv_bytes_per_pos("metal", s.model, s.drafter));
+    const ministral3::MetalLoad load{kMinistralShape, kMinistralWeightBytes, chunk, row, std::max(1, s.seqs), true};
     return ministral3::metal_planned_ctx(load, pool, static_cast<int64_t>(engine_reserve_gb(s) * GB), wanted, 1);
 }
 
-// Ministral: on the Mac by its shared formula, elsewhere what the weights and the reserve leave, down to the position
+// Ministral: on the Mac its shared formula, elsewhere what the weights and the reserve leave
 int64_t other_engine_ctx(const std::string& backend, const Settings& s, int64_t card, int64_t wanted) {
     if (backend == "metal" && s.model == "ministral-3-14b") return ministral_metal_ctx(s, card, wanted);
     const ModelMemoryProfile& mem = model_memory_of(s);
