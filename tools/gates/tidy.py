@@ -120,6 +120,7 @@ PLATFORM_ONLY = {
         "engine/base/mem_win32.h",
         "engine/base/io/uring_win32.cpp",
         "engine/client/window/window_win.cpp",
+        "engine/media/audio/tests/aac_win_child.cpp",
         "engine/update/fsutil_win32.cpp",
         "engine/update/proc_win32.cpp",
         "installer/core/hw/hw_win32.cpp",
