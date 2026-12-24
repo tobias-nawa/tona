@@ -65,6 +65,71 @@ ceiling of the card, and which part is the largest? Measurement only; no engine 
   at 128K 160.6 - 28.5 = 132.1 s (+21%). The copy stream would still be idle half of the time at 32K, so the copy is not
   the floor; the compute stream is.
 
+## Step 2: copy the streamed experts of the next layer while this layer runs (build `6bf125cb`)
+
+Plan (written before the run): the compute stream waits for the expert copy 32.0% of the pass at 32K and 17.7% at 128K.
+A layer's streamed experts are nearly all hit at 2,048-token passes, so the copy of layer L+1 can start before the router
+of L+1 has run. Two staging banks (one layer's streamed experts each, about 250 MB) sit behind the prefill pool in the
+borrowed tail of the expert arena, so no expert slot and no context is given up; the plan borrows two more tail layers
+for them, derived from 2 x streamed experts x stride / one layer and capped at the existing n_layer/4. Those layers are
+emptied only in a request where the early copy runs. The early copy runs when the expected number of experts a pass
+leaves unrouted, E (1 - k/E)^T, is at most 1 (T tokens in the pass, k experts per token; 175 tokens for Ornith), so short
+prompts and chat turns keep the copy that moves only the hit experts. Expectation: wait hidden, 32K 22.4 s to about
+15.2 s (+47%), with the copy stream busy 52% of the pass as the floor.
+
+Result (prefill, cold prompt, 2,048-token passes, ABBA, `TONA_DETERMINISTIC=1`, load average 2 to 9 at the start of each
+32K run):
+
+| Prompt | Arm | Run order | Wall (s) | Prefill (tok/s) |
+|---|---|---|---:|---:|
+| 32K | after | 1 | 17.67 | 1,855 |
+| 32K | before | 2 | 22.38 | 1,464 |
+| 32K | before | 3 | 22.54 | 1,454 |
+| 32K | after | 4 | 17.55 | 1,867 |
+| 128K | after | 1 | 141.3 | 928 |
+| 128K | before | 3 | 160.3 | 818 |
+| 128K | after | 4 | 140.6 | 932 |
+
+- 32K: +27.5% (both pairs the same way). 128K: +13.8% (the earlier `0639e80a` runs of 160.6 and 161.5 s agree with the
+  before arm; arm 2 of the 128K chain is void because a kernel soft lockup of about 31 s hit the machine during it, so
+  it is not used).
+- Tokens: the answer of 24 tokens has the same SHA-256 prefix for before and after at 4K (851625668741bb7e), 32K
+  (49acc2329e13efc4) and 128K (abea9c5396dd6a38).
+- Share of the early-copied experts that the pass used: 96.8% at 32K, 96.4% at 128K.
+- The first version (copy only, `eb9ad3a9`) gave +8% at 32K: the wait for the copy fell from 7.2 s to 0.3 s but a stall
+  of 4.4 s appeared in the small task-list upload of the compute stream, which queues behind the large copy on the one
+  host-to-device copy engine. Uploading the task lists of all batches of a layer in one copy before the early copy
+  starts removed it.
+
+Stage table after the change (shares of the wall time; two runs agree within 1 point; the full table of every run is in
+the history of this file):
+
+| Stage | 32K (ms) | 32K share | 128K (ms) | 128K share |
+|---|---:|---:|---:|---:|
+| Flash attention (10 of 40 layers) | 4,853 | 27.5% | 90,108 | 63.8% |
+| Copied experts, gate and up GEMMs | 2,016 | 11.4% | 8,036 | 5.7% |
+| DeltaNet scan, L2 norm and output gate | 1,660 | 9.4% | 6,645 | 4.7% |
+| Compute stream waits for the expert copy | 1,636 | 9.3% | 6,554 | 4.6% |
+| Card experts, gate and up GEMMs | 1,568 | 8.9% | 6,313 | 4.5% |
+| Copied experts, down GEMM | 1,230 | 7.0% | 4,911 | 3.5% |
+| DeltaNet input projections | 1,123 | 6.4% | 4,476 | 3.2% |
+| Card experts, down GEMM | 790 | 4.5% | 3,122 | 2.2% |
+| Task lists upload | 581 | 3.3% | 2,376 | 1.7% |
+| Wall time of the passes | 17,671 | 100% | 141,322 | 100% |
+
+The copy stream is busy 71.5% of the pass at 32K (12.6 s, 8% more than before because the whole streamed set of a
+layer is copied) and 35.9% at 128K. At 32K the pass is within 1.4 s of that floor.
+
+Decode (64 tokens, per request, 3 to 4 starts of each arm): a 29-token prompt (early copy off) decodes at 94.4 and
+90.6 tok/s before and 94.4 and 92.0 tok/s after; a 1,514-token prompt (early copy on, tail layers refilled during the
+answer) decodes at 107.3 and 114.6 tok/s before and 108.6 and 110.6 tok/s after, with a prefill of 1.0 s before and 0.9 s
+after. The logs print times to 0.1 s, so the decode figures carry that resolution.
+
+Attention is now 64% of the pass at 128K (90.1 s). A flash attention pass of 128K tokens does 1.41 PFLOP in 90.1 s,
+15.6 TFLOP/s against a measured tensor peak of 93.2 TFLOP/s. The kernel (`kernels/flash_attn_tc.h`) is
+FlashAttention-2 with `mma.sync` m16n8k16, 32 keys per tile, 128 threads per block, two blocks per SM; the split
+between softmax and the matrix products is not measured yet.
+
 ## Prior art
 
 - MoE-CORE (arXiv 2610.01950, 1 Oct 2026) stages complete expert layers in alternating buffers during prefill (abstract).
