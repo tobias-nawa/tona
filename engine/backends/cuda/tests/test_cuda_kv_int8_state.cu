@@ -143,7 +143,9 @@ void bolt(int64_t hot) {
     f16.kv_row_bytes = 2 * (f16.kv_k_cell[0] + f16.kv_v_cell[0]);
     auto make = [&](int64_t at) {
         l.kv_hot = at;
-        return make_nh_seq(h, l, kCtx, nullptr);
+        NhSeqState s = make_nh_seq(h, l, kCtx, nullptr);
+        ensure_nh_seq_kv(s, l, kCtx, kCtx, nullptr);
+        return s;
     };
     roundtrip<NhSeqState>(
         "bolt", hot, row8, rows,
@@ -169,7 +171,9 @@ void coder(int64_t hot) {
     f16.kv_row8 = 0;
     auto make = [&](int64_t at) {
         l.kv_hot = at;
-        return make_q4_seq(h, l, kCtx, nullptr);
+        Q4SeqState s = make_q4_seq(h, l, kCtx, nullptr);
+        ensure_q4_seq_kv(s, l, kCtx, kCtx, nullptr);
+        return s;
     };
     roundtrip<Q4SeqState>(
         "coder", hot, row8, rows,
