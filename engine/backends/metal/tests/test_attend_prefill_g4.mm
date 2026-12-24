@@ -44,8 +44,10 @@ struct Variant {
 };
 
 const Variant kVariants[] = {
-    {"attend_prefill_128_g4_f16", 16, true}, {"attend_prefill_g4_v1", 16, true},  {"attend_prefill_g4_v2", 16, false},
-    {"attend_prefill_g4_v3", 16, false},     {"attend_prefill_g4_v4", 16, false},
+    {"attend_prefill_128_g4_f16", 16, true}, {"attend_prefill_g4_v1", 16, true},
+    {"attend_prefill_g4_v2", 16, false},     {"attend_prefill_g4_v3", 16, false},
+    {"attend_prefill_g4_v4", 16, false},     {"attend_prefill_g4_v5_32", 16, false},
+    {"attend_prefill_g4_v5_64", 16, false},
 };
 
 struct Inputs {
@@ -152,6 +154,34 @@ RowError row_error(const std::vector<float>& o, const std::vector<double>& ref) 
     return e;
 }
 
+// K and V as the int8 cache holds them (models/kv_int8.h: groups of 32, scale max|x| / 127, round to nearest even),
+// read back to the FP16 tiles the kernel takes: the error the cache adds before any kernel runs
+void round_int8(Buf& b, size_t values) {
+    auto* h = reinterpret_cast<_Float16*>(b.f32());
+    for (size_t g = 0; g < values; g += 32) {
+        float mx = 0;
+        for (size_t i = g; i < g + 32; i++) mx = std::max(mx, std::fabs((float)h[i]));
+        const float sc = mx > 0 ? mx / 127.0f : 1.0f;
+        for (size_t i = g; i < g + 32; i++) h[i] = (_Float16)(std::nearbyint((float)h[i] / sc) * sc);
+    }
+}
+
+// v5 with 32-key tiles widens half K/V blocks to float in registers; v4 widens them while staging. Same values, same
+// sums: identical bits, unless the layout behind thread_elements() changes
+void check_v5_against_v4(Device& dev, const Inputs& in) {
+    const auto by_name = [](const char* n) {
+        for (const Variant& v : kVariants)
+            if (std::strcmp(v.kernel, n) == 0) return v;
+        return kVariants[0];
+    };
+    run_gpu_s(dev, [&](Dispatch& d) { attend(d, by_name("attend_prefill_g4_v4"), in, 0, in.nb); });
+    const std::vector<float> v4 = out_of(in);
+    run_gpu_s(dev, [&](Dispatch& d) { attend(d, by_name("attend_prefill_g4_v5_32"), in, 0, in.nb); });
+    const bool same = std::memcmp(out_of(in).data(), v4.data(), v4.size() * 4) == 0;
+    EXPECT(same);
+    printf("  attend_prefill_g4_v5_32 against v4: %s\n", same ? "bit for bit" : "DIFFERENT BITS");
+}
+
 void check_variants(Device& dev) {
     // 300 cached positions and 70 tokens: partial KV tiles and a partial token block
     Inputs in = make_inputs(dev, 300, 70, 1);
@@ -166,6 +196,16 @@ void check_variants(Device& dev) {
         printf("  %-34s against double at 4K: worst %.3g, mean %.3g (|o - ref| / |ref| per row)\n", var.kernel, e.worst,
                e.mean);
     }
+    {
+        Inputs q8 = make_inputs(dev, 4096, 64, 3);
+        const size_t values = ((size_t)q8.pos0 + q8.nb) * NKV * HD;
+        round_int8(q8.k, values), round_int8(q8.v, values);
+        run_gpu_s(dev, [&](Dispatch& d) { attend(d, kVariants[0], q8, 0, q8.nb); });
+        const RowError e = row_error(out_of(q8), exact);
+        printf("  %-34s against double at 4K: worst %.3g, mean %.3g\n", "today's on int8-rounded K/V", e.worst, e.mean);
+    }
+    check_v5_against_v4(dev, deep);
+    check_v5_against_v4(dev, in);
     for (const Variant& var : kVariants) {
         run_gpu_s(dev, [&](Dispatch& d) { attend(d, var, in, 0, in.nb); });
         const std::vector<float> one = out_of(in);
