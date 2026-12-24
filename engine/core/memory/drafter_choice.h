@@ -26,16 +26,18 @@ inline double miss_share(const StepPrice& plain, int all_slots, int slots) {
 //   pass_ms(slots) = plain(slots) * (1 + width * c * miss_share(slots)) + extra_ms
 // and c from the measured pass ratio at the slot count of the measurement, taken with the same price, so a wrong
 // absolute rate cancels there. `all_slots` is the slot count at which no pick misses. Cells read over the link are read
-// once per pass, so a token pays its share of them.
+// once per pass by full attention, so a token pays its share of them; sparse attention (cold_cell_cap > 0) picks its
+// cells per token, so each token pays its own read and the cap stays what it is.
 inline StepPrice drafter_price(const StepPrice& plain, int all_slots, const DrafterGain& g, double extra_ms = 0.0) {
     const double share_at = miss_share(plain, all_slots, g.at_slots);
     const double c = (g.width > 0 && share_at > 0) ? (g.pass_ratio - 1.0) / (g.width * share_at) : 0.0;
     const double per_pass = std::max(1.0, g.tokens_per_pass);
+    const bool per_token = plain.cold_cell_cap > 0;
     return {[=](int slots) {
                 const double step = plain.step_ms(slots);
                 return (step * (1.0 + g.width * c * miss_share(plain, all_slots, slots)) + extra_ms) / per_pass;
             },
-            plain.cold_ms_per_cell / per_pass};
+            per_token ? plain.cold_ms_per_cell : plain.cold_ms_per_cell / per_pass, plain.cold_cell_cap};
 }
 
 // Today a head that fits runs. The start turns it off only where plain decode is more than `keep` faster per token, so

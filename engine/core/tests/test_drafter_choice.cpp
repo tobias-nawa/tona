@@ -54,6 +54,15 @@ void test_coder_entry_reproduces_the_measured_net_factor() {
     EXPECT(net > 1.70 && net < 1.84);
 }
 
+void test_sparse_cold_reads_are_per_token() {
+    const tona::DrafterGain g{5, 5.0, 3.0, 80, "test"};
+    StepPrice p = plain_price();
+    p.cold_cell_cap = 2052;
+    const StepPrice d = drafter_price(p, kAll, g);
+    EXPECT(d.cold_cell_cap == 2052);
+    EXPECT(std::fabs(d.cold_ms_per_cell - 0.002) < 1e-12);  // not divided by the 5 tokens of a pass
+}
+
 void test_inside_the_margin_the_head_stays() {
     EXPECT(drafter_keeps(10.4, 10.0));   // 4% slower
     EXPECT(!drafter_keeps(10.6, 10.0));  // 6% slower
@@ -68,6 +77,7 @@ int main() {
         test_net_gain_only_entry_keeps_the_gain();
         test_the_head_loses_where_it_costs_the_slots();
         test_coder_entry_reproduces_the_measured_net_factor();
+        test_sparse_cold_reads_are_per_token();
         test_inside_the_margin_the_head_stays();
     });
 }
