@@ -4,7 +4,7 @@
 
 #include <algorithm>
 
-#include "backends/cuda/ornith_cache.h"
+#include "backends/cuda/cache_rule/ornith_cache.h"
 #include "core/memory/start_terms.h"
 #include "core/pcie_rate.h"
 #include "core/setup/kv_plan.h"

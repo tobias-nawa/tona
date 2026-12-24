@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/cuda/cache_rule/ornith_cache.h"
 #include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
@@ -14,7 +15,6 @@
 #include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/qwen35moe/runner.h"
-#include "backends/cuda/ornith_cache.h"
 #include "backends/cuda/plan.h"
 #include "backends/cuda/prefill.h"
 #include "backends/cuda/refusal.h"
@@ -73,9 +73,7 @@ void apply_cache_rule(const Qwen35MoeModel& m, const DeviceInfo& dev, const SeqL
     const bool ctx_auto = env::integer("TONA_CTX_AUTO", 0) != 0;
     const int64_t asked = lim.max_ctx;
     if (!ornith_apply(in, ctx_auto, lim, opt)) return;
-    std::fprintf(stderr, "cache rule: context %lld of %lld asked, %lld cells of every layer in VRAM\n",
-                 static_cast<long long>(lim.max_ctx), static_cast<long long>(asked),
-                 static_cast<long long>(std::min(opt.hot_cells, lim.max_ctx)));
+    log_cache_choice(asked, lim, opt);
 }
 
 class CudaBackend final : public backend::Backend {

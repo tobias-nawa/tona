@@ -1,16 +1,16 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// backends/cuda/ornith_cache.h: the cache rule with the engine's planner for the Ornith family, on cards of 8 to 24 GB,
-// one and two agents, with a made-up miss curve (the measured one is a property of the model, see models/qwen35moe/
-// miss_curve.h)
+// backends/cuda/cache_rule/ornith_cache.h: the cache rule with the engine's planner for the Ornith family, on cards of
+// 8 to 24 GB, one and two agents, with a made-up miss curve (the measured one is a property of the model, see
+// models/qwen35moe/ miss_curve.h)
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <string>
 
-#include "backends/cuda/ornith_cache.h"
-#include "backends/cuda/ornith_price.h"
+#include "backends/cuda/cache_rule/ornith_cache.h"
+#include "backends/cuda/cache_rule/ornith_price.h"
 #include "core/setup/ornith_geometry.h"
 #include "models/inkling/host_read_price.h"
 #include "testing/test_support.h"
@@ -22,7 +22,7 @@ namespace in = tona::install;
 constexpr int64_t kMiB = 1 << 20;
 
 // Made up: 40 % of the picks miss with 100 slots, none with all 256, a line between (only the logic is under test)
-const tona::qwen35moe::MissCurve kCurve{{100, 0.40}, {160, 0.15}};
+const tona::MissCurve kCurve{{100, 0.40}, {160, 0.15}};
 
 OrnithCacheInput input_of(const tona::WeightPlan& wp, const tona::Qwen35Hparams& hp, const SeqLayout& sl, int card_mib,
                           int seqs, int64_t ctx) {

@@ -1,8 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// What a decode step of the Ornith family costs by the expert slots of each layer and by the KV cells that are read
-// over the link (core/memory/cache_rule.h takes the result). The slots are an LRU cache of the experts: the share of
-// the router's picks that miss depends on how many experts a layer keeps, a property of the model measured by the
+// What a decode step of an expert-offload model costs by the expert slots of each layer and by the KV cells that are
+// read over the link (core/memory/cache_rule.h takes the result). The slots are an LRU cache of the experts: the share
+// of the router's picks that miss depends on how many experts a layer keeps, a property of the model measured by the
 // engine's hit and miss counters, not of the card. The card enters through the rates: the memory read rate for the step
 // with everything resident and the link rate for what misses and for the cells past the head.
 #pragma once
@@ -13,13 +13,13 @@
 
 #include "core/memory/cache_rule.h"
 #include "models/inkling/host_read_price.h"
-#include "models/qwen35moe/miss_curve.h"
-#include "models/qwen35moe/qwen35moe.h"
+#include "models/miss_curve.h"
+#include "models/model_base.h"
 
 namespace tona::cuda {
 
-using qwen35moe::MissCurve;
-using qwen35moe::MissPoint;
+using ::tona::MissCurve;
+using ::tona::MissPoint;
 
 // Sorted by slots. From the last point to all experts the rate falls to 0 in a line; below the first point the first
 // segment goes on (never above 1)
@@ -57,15 +57,15 @@ inline backend::StepPrice step_price(const StepShape& s, MissCurve curve) {
 // The shape of a step from the weights of the file and the two rates of the card: its memory rate and the rate a kernel
 // reads mapped host memory at (measured at the start by the engine, the link the card reports in the setup). A decode
 // pass reaches kDecodeBandwidthShare of each for the picks; the attention kernel reads cold cells at the full rate.
-inline StepShape ornith_step_shape(const WeightPlan& wp, const Qwen35Hparams& hp, size_t kv_row, double device_bytes_s,
-                                   double host_read_bytes_s) {
+inline StepShape moe_step_shape(const WeightPlan& wp, int n_expert, size_t kv_row, double device_bytes_s,
+                                double host_read_bytes_s) {
     StepShape s;
     s.pick_bytes = static_cast<double>(wp.experts_per_token);
     s.dense_bytes = static_cast<double>(wp.dense);
     s.device_bytes_s = device_bytes_s * inkling::kDecodeBandwidthShare;
     s.host_bytes_s = host_read_bytes_s * inkling::kDecodeBandwidthShare;
     s.cell_bytes_s = host_read_bytes_s;
-    s.n_expert = static_cast<int>(hp.n_expert);
+    s.n_expert = n_expert;
     s.kv_row = static_cast<int64_t>(kv_row);
     return s;
 }

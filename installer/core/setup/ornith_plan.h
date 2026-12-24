@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // The context of the Ornith family on CUDA that the engine's cache rule gives for the card and the agents of the setup
-// (backends/cuda/ornith_cache.h), so the number the setup writes and shows is the one the engine would plan.
+// (backends/cuda/cache_rule/ornith_cache.h), so the number the setup writes and shows is the one the engine would plan.
 #pragma once
 
 #include <cstdint>
