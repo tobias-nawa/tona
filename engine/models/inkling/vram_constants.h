@@ -79,6 +79,19 @@ inline constexpr int64_t kHipRuntimeBytes = (13ll << 20) + kHipLateRuntimeBytes;
 #else
 inline constexpr int64_t kHipRuntimeBytes = 169ll << 20;
 #endif
+// CUDA: device memory the context takes before the engine plans (nvidia-smi shows the card before it): 136 MiB in
+// three starts of 2026-12-24 on an RTX 5060 Ti, sm120, driver 580 (the idle start: 15,848 MiB free before and 15,711
+// at the plan; the start beside a process holding 2 GiB: that process's own context was 2,184 - 2,048 = 136 MiB; the
+// int8 start: 15,702), rounded up to 144 MiB. Other cards and drivers are not measured.
+inline constexpr int64_t kCudaContextBytes = 144ll << 20;
+// CUDA Inkling: bytes of cache that the engine's start gives up against its own plan, so that what the setup shows is
+// not above what the engine gives. Planned against given positions, in MiB at 22,528 B per position: 26.4 idle, 24.0
+// int8 start, 18.8 with 2 GiB held (the work buffers are 450 against 448 MiB planned, 2 of them). The rest has no cause
+// yet, it does not scale with positions or with the experts on the card, so it is one amount: the largest of the
+// three, rounded up to 32 MiB. It comes off the positions of the plan, not off the card, because a plan held back by
+// the loss cap does not change with the card's bytes.
+// TODO(#1636): find the allocation that the plan does not count and replace this term.
+inline constexpr int64_t kCudaPlanShortfallBytes = 32ll << 20;
 // Host RAM left to the system when experts are mapped from the file
 inline constexpr int64_t kHostHeadroomBytes = 1024ll << 20;
 

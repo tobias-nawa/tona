@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <vector>
 
 #include "core/context_plan.h"
+#include "core/hw/hw_nvidia.h"
 #include "core/memory/budget.h"
 #include "core/memory/kv_place.h"
 #include "core/memory/kv_rows.h"
@@ -117,6 +119,20 @@ void test_pin_all_follows_the_engine_terms() {
 
 }  // namespace
 
+// The driver's reserved memory per card: memory.reserved, else total less used less free (older drivers), else unknown
+void test_reserved_rows() {
+    std::vector<in::Gpu> g(1);
+    g[0].vendor = "NVIDIA", g[0].vram_total = 16311LL << 20, g[0].vram_used = 100LL << 20;
+    in::apply_reserved_rows(g, "464\n", "");
+    EXPECT(g[0].vram_reserved == (464LL << 20));
+    g[0].vram_reserved = 0;
+    in::apply_reserved_rows(g, "", "15747\n");
+    EXPECT(g[0].vram_reserved == (464LL << 20));
+    g[0].vram_reserved = 0;
+    in::apply_reserved_rows(g, "[N/A]\n", "[N/A]\n");
+    EXPECT(g[0].vram_reserved == 0);
+}
+
 int main() {
     return run("kv_head", [] {
         test_setup_head_equals_the_engine_function();
@@ -124,5 +140,6 @@ int main() {
         test_a_cache_without_head_stays_in_ram();
         test_bolt_at_32gb_ram();
         test_pin_all_follows_the_engine_terms();
+        test_reserved_rows();
     });
 }

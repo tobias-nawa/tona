@@ -29,6 +29,7 @@ struct Settings {
     double host_link_gbs =
         0;  // GB/s per direction of the card's PCIe link at its best (core/pcie_rate.h), 0: unknown; not saved
     bool vram_headless = false;   // NVIDIA without a screen on the card: the engine reserve is the smaller headless one
+    double vram_reserved_gb = 0;  // kept by the driver and firmware (NVIDIA memory.reserved), 0: not known; not saved
     double vram_used_gb = 0;      // held by the programs that are open now (total less free); not saved
     bool vram_limit = false;      // the user chose vram_gb: only then it is written (the engine decides otherwise)
     bool vram_dropped = false;    // this run dropped the limit an older setup had written (not saved: says it once)
