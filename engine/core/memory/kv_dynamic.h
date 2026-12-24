@@ -40,6 +40,20 @@ inline int64_t kv_next_step(int64_t cur_cells, int64_t needed_cells, int64_t max
     return std::min(cap, max_cells);
 }
 
+// The most cells one plane holds just before it is replaced in the growth up to max_cells: the old plane that lives
+// next to the new one while it is copied. A planner adds this many cells of one plane to the final size; the sum is the
+// highest the buffer needs at once when it grows plane by plane (kv_growth_peak_cells is the one function the plan
+// and the engine's growth share; test_cuda_kv_realloc walks every step).
+inline int64_t kv_growth_peak_cells(int64_t max_cells, int64_t init_step = kDefaultKvStepInit) {
+    if (max_cells <= 0) return 0;
+    int64_t cap = kv_step_init(max_cells, init_step), peak = 0;
+    while (cap < max_cells) {
+        peak = std::max(peak, cap);
+        cap = kv_next_step(cap, cap + 1, max_cells, init_step);
+    }
+    return peak;
+}
+
 // Inputs for computing the active KV prefix [0..live_kv_pos) that must survive dynamic KV reallocation.
 struct KvLivePosInput {
     int64_t pos = 0;       // committed target sequence position

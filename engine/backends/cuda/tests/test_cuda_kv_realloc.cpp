@@ -19,6 +19,7 @@ namespace {
 using tona::cuda::grow_kv_layers;
 using tona::cuda::grow_kv_pair;
 using tona::cuda::KvGrowSpec;
+using tona::cuda::KvPairSpec;
 using tona::cuda::KvShrinkSpec;
 using tona::cuda::shrink_kv_layers;
 
@@ -348,7 +349,8 @@ void test_reserve_between_passes_survives_out_of_memory() {
     EXPECT(tona::backend::kv_try_reserve(fits, [&] { ++calls; }) && calls == 0);  // already fits: no growth attempt
 }
 
-// The MTP heads keep one K and one V plane per slot: a pair that cannot grow keeps its old planes and contents
+// The MTP heads keep one K and one V plane per slot: a pair that cannot grow keeps its contents and the next call
+// grows only the plane that is still small
 void test_mtp_pair_grows_and_keeps_old_on_out_of_memory() {
     MemTracker tr;
     FakeDevBuf k(&tr, 32), v(&tr, 32);
@@ -362,18 +364,47 @@ void test_mtp_pair_grows_and_keeps_old_on_out_of_memory() {
     tr.fail_on_alloc = 2;  // the second plane fails
     bool threw = false;
     try {
-        grow_kv_pair(k, v, 64, 32, alloc_fn, copy_fn);
+        grow_kv_pair(k, v, KvPairSpec{64, 32}, alloc_fn, copy_fn);
     } catch (const std::runtime_error&) {
         threw = true;
     }
-    EXPECT(threw && k.bytes() == 32 && v.bytes() == 32 && check_pattern(k, 32, 3) && check_pattern(v, 32, 77));
+    // one plane at a time: the first plane is already grown, the second is as it was; both hold the old cell count
+    EXPECT(threw && k.bytes() == 64 && v.bytes() == 32 && check_pattern(k, 32, 3) && check_pattern(v, 32, 77));
 
     tr.reset_stats();
-    grow_kv_pair(k, v, 64, 32, alloc_fn, copy_fn);
+    grow_kv_pair(k, v, KvPairSpec{64, 32}, alloc_fn, copy_fn);
     EXPECT(k.bytes() == 64 && v.bytes() == 64 && check_pattern(k, 32, 3) && check_pattern(v, 32, 77));
     tr.reset_stats();
-    grow_kv_pair(k, v, 64, 32, alloc_fn, copy_fn);  // already large enough: nothing allocated
+    grow_kv_pair(k, v, KvPairSpec{64, 32}, alloc_fn, copy_fn);  // already large enough: nothing allocated
     EXPECT(tr.alloc_count == 0);
+}
+
+// The plan counts the final pair plus kv_growth_peak_cells of one plane: the highest the pair needs at once over every
+// growth step to the full context equals that, for steps that end at a power of two and at any other maximum
+void test_head_growth_peak_matches_the_plan() {
+    constexpr size_t kRow = 8;
+    for (const int64_t max_cells : {int64_t{262144}, int64_t{200000}, int64_t{65536}, int64_t{16384}, int64_t{10}}) {
+        MemTracker tr;
+        auto alloc_fn = [&](size_t bytes) { return FakeDevBuf(&tr, bytes); };
+        auto copy_fn = [](FakeDevBuf& dst, const FakeDevBuf& src, size_t bytes) {
+            std::memcpy(dst.raw(), src.raw(), bytes);
+        };
+        int64_t cap = tona::backend::kv_step_init(max_cells);
+        FakeDevBuf k(&tr, static_cast<size_t>(cap) * kRow), v(&tr, static_cast<size_t>(cap) * kRow);
+        tr.reset_stats();
+        while (cap < max_cells) {
+            const int64_t next = tona::backend::kv_next_step(cap, cap + 1, max_cells);
+            grow_kv_pair(k, v, KvPairSpec{static_cast<size_t>(next) * kRow, static_cast<size_t>(cap) * kRow}, alloc_fn,
+                         copy_fn);
+            cap = next;
+        }
+        const size_t planned =
+            (2 * static_cast<size_t>(max_cells) + static_cast<size_t>(tona::backend::kv_growth_peak_cells(max_cells))) *
+            kRow;
+        EXPECT(cap == max_cells && tr.live == 2 * static_cast<size_t>(max_cells) * kRow);
+        EXPECT(tr.peak <= planned);
+        if (max_cells > tona::backend::kv_step_init(max_cells)) EXPECT(tr.peak == planned);
+    }
 }
 
 }  // namespace
@@ -384,6 +415,7 @@ int main() {
         test_grow_partial_oom_keeps_consistent_state_and_allows_retry_or_shrink();
         test_reserve_between_passes_survives_out_of_memory();
         test_mtp_pair_grows_and_keeps_old_on_out_of_memory();
+        test_head_growth_peak_matches_the_plan();
         test_shrink_frees_before_alloc_and_handles_oom();
         test_q4_mtp_idx_raw_ring_rollback_and_save_load();
     } catch (const std::exception& e) {
