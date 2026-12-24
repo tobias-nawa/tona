@@ -96,14 +96,14 @@ kernel void mt_bias_out(device const float* y [[buffer(0)]], device const float*
 // head (grid: blocks x heads); simdgroup g owns its 8 queries. Keys and values come in tiles of MT_ATTN_K rows through
 // threadgroup memory, shared by the 8 simdgroups. Online softmax in F32: S = Q K^T per tile, the row maximum, P as
 // F16, the running output rescaled by a diagonal matrix and O += P V.
-constant constexpr uint MT_ATTN_Q = 64, MT_ATTN_K = 32;
+constant constexpr uint MT_ATTN_Q = 64, MT_ATTN_K = 48;
 
 template <uint HD>
 struct MtAttnTg {
     threadgroup half* ks;     // [MT_ATTN_K][HD]
     threadgroup half* vs;     // [MT_ATTN_K][HD]
     threadgroup float* sc;    // [8][MT_ATTN_K] of this simdgroup
-    threadgroup half* pr;     // [8][MT_ATTN_K] of this simdgroup
+    threadgroup half* pr;     // [8][MT_ATTN_K] of this simdgroup, over the first half of its scores
     threadgroup float* diag;  // [8][8] of this simdgroup
     threadgroup float* rows;  // [8] row factor of this simdgroup
     uint E, head;
@@ -138,28 +138,33 @@ static inline void mt_scores(thread const simdgroup_half8x8* q, MtAttnTg<HD> m) 
     }
 }
 
-// Four lanes per row (row lane / 4, eight columns each) update the running maximum and sum of the row, write P as F16
-// and the factor of the old output; the four keep the same running values
+// Four lanes per row (row lane / 4, MT_ATTN_K / 4 columns each) update the running maximum and sum of the row and the
+// factor of the old output; the four keep the same running values. P goes as F16 over the scores once every lane holds
+// its own in registers, which keeps the threadgroup memory of 48-key tiles under 32 KB.
 template <uint HD>
 static inline void mt_softmax_rows(MtAttnTg<HD> m, int valid, uint lane, thread float& mrow, thread float& lrow) {
     constexpr uint COLS = MT_ATTN_K / 4;
     const uint row = lane / 4, c0 = lane % 4 * COLS;
     threadgroup float* r = m.sc + row * MT_ATTN_K;
+    float v[COLS];
     float mx = mrow;
-    for (uint c = c0; c < c0 + COLS; ++c)
-        if (int(c) < valid) mx = max(mx, r[c]);
+    for (uint c = 0; c < COLS; ++c) {
+        v[c] = int(c0 + c) < valid ? r[c0 + c] : -INFINITY;
+        mx = max(mx, v[c]);
+    }
     mx = max(mx, simd_shuffle_xor(mx, 1));
     mx = max(mx, simd_shuffle_xor(mx, 2));
     const float alpha = mrow > -INFINITY ? exp(mrow - mx) : 0.0f;
     float sum = 0;
-    for (uint c = c0; c < c0 + COLS; ++c) {
-        const float p = int(c) < valid ? exp(r[c] - mx) : 0.0f;
-        sum += p;
-        m.pr[row * MT_ATTN_K + c] = half(p);
+    for (uint c = 0; c < COLS; ++c) {
+        v[c] = int(c0 + c) < valid ? exp(v[c] - mx) : 0.0f;
+        sum += v[c];
     }
     sum += simd_shuffle_xor(sum, 1);
     sum += simd_shuffle_xor(sum, 2);
     lrow = lrow * alpha + sum, mrow = mx;
+    simdgroup_barrier(mem_flags::mem_threadgroup);
+    for (uint c = 0; c < COLS; ++c) m.pr[row * MT_ATTN_K + c0 + c] = half(v[c]);
     if (lane % 4 == 0) m.rows[row] = alpha;
 }
 
@@ -206,10 +211,11 @@ kernel void mt_vit_attn(device const half* qkv [[buffer(0)]], device float* out 
                         device const MtAttnBlock* blocks [[buffer(2)]], constant MtAttnParams& P [[buffer(3)]],
                         uint2 tg [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
                         uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
-    threadgroup half ks[MT_ATTN_K * HD], vs[MT_ATTN_K * HD], pr[MT_SG * 8 * MT_ATTN_K];
+    threadgroup half ks[MT_ATTN_K * HD], vs[MT_ATTN_K * HD];
     threadgroup float sc[MT_SG * 8 * MT_ATTN_K], diag[MT_SG * 64], rows[MT_SG * 8];
+    threadgroup float* own = sc + sg * 8 * MT_ATTN_K;
     const MtAttnTg<HD> m{
-        ks, vs, sc + sg * 8 * MT_ATTN_K, pr + sg * 8 * MT_ATTN_K, diag + sg * 64, rows + sg * 8, P.heads * HD, tg.y};
+        ks, vs, own, reinterpret_cast<threadgroup half*>(own), diag + sg * 64, rows + sg * 8, P.heads * HD, tg.y};
     const MtAttnBlock blk = blocks[tg.x];
     const uint q_first = uint(blk.q0) + sg * 8;
     const int qn = clamp(blk.qn - int(sg * 8), 0, 8);  // queries of this simdgroup
@@ -227,8 +233,10 @@ kernel void mt_vit_attn(device const half* qkv [[buffer(0)]], device float* out 
         threadgroup_barrier(mem_flags::mem_threadgroup);
         mt_scores<HD>(q, m);
         simdgroup_barrier(mem_flags::mem_threadgroup);
+        const float before = mrow;
         mt_softmax_rows<HD>(m, valid, lane, mrow, lrow);
-        mt_scale_rows<HD>(o, m, lane);
+        // the old output keeps its scale when no row's maximum moved (most tiles after the first few)
+        if (!simd_all(mrow == before)) mt_scale_rows<HD>(o, m, lane);
         mt_accumulate<HD>(o, m);
     }
     if (lane % 4 == 0) m.rows[lane / 4] = lrow > 0 ? 1.0f / lrow : 0.0f;
