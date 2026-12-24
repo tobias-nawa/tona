@@ -8,6 +8,7 @@
 #include <string>
 
 #include "core/context_plan.h"
+#include "core/memory/budget.h"
 #include "core/memory/kv_place.h"
 #include "core/memory/kv_rows.h"
 #include "core/model_memory.h"
@@ -100,6 +101,20 @@ void test_bolt_at_32gb_ram() {
     EXPECT(in::plan_kv_context("hip", two) <= ctx);
 }
 
+// The RAM at which the experts all stay pinned is the model's experts plus the engine's terms (core/memory/budget.h),
+// no fixed overhead: Bolt pins from 17.05 + the terms, the Coder from 25.15 + the same terms
+void test_pin_all_follows_the_engine_terms() {
+    const double terms = tona::backend::RAM_SLACK_GB + tona::backend::prompt_reserve_gb() +
+                         tona::backend::CACHE_MIN_GB + in::kProcessRamGb;
+    for (const char* model : {kBolt, kOrnith, "coder-iq1_m", "qwen4-35b-a3b"}) {
+        const in::ModelMemoryProfile& mem = in::model_memory_of(model);
+        EXPECT(std::abs(mem.pin_all_gb() - (mem.experts_gb + terms + mem.ram_extra_gb)) < 1e-9);
+    }
+    EXPECT(in::model_memory_of(kBolt).pin_all_gb() < in::model_memory_of("coder-iq1_m").pin_all_gb());
+    // a model without experts keeps its own RAM only
+    EXPECT(std::abs(in::model_memory_of("ministral-3-14b").pin_all_gb() - 2.0) < 1e-9);
+}
+
 }  // namespace
 
 int main() {
@@ -108,5 +123,6 @@ int main() {
         test_ram_holds_the_positions_above_the_head();
         test_a_cache_without_head_stays_in_ram();
         test_bolt_at_32gb_ram();
+        test_pin_all_follows_the_engine_terms();
     });
 }

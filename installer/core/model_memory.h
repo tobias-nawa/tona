@@ -9,36 +9,55 @@
 #include <string>
 #include <string_view>
 
+#include "core/memory/budget.h"
 #include "core/plan.h"
 
 namespace tona::install {
 
+// RAM the running server holds beside the pinned experts and the terms of budget.h: `held` of the engine's pin-budget
+// line was 0.24 GB on the Coder and 0.12 GB on Bolt, and the anonymous memory after one answer 0.24 GB; the larger,
+// rounded up (research/measurements/2026-12-24-ram-terms.md). The old 1.9 GB here was a remainder of the 31.6 GB at
+// which the Coder first pinned fully in October, before the engine's terms were defined.
+inline constexpr double kProcessRamGb = 0.3;
+
 struct ModelMemoryProfile {
     const char* id;
-    double vram_base_gb;     // dense weights + scratch + prefill workspace + checkpoint
-    double vram_slot_gb;     // one expert slot across all MoE layers
-    double vram_seq_gb;      // extra VRAM per parallel conversation beyond the first
-    int min_slots;           // minimum expert slots (active experts per token)
-    double experts_gb;       // total routed expert bytes in RAM
-    double ram_overhead_gb;  // non-expert RAM overhead (OS/page cache/buffers)
+    double vram_base_gb;  // dense weights + scratch + prefill workspace + checkpoint
+    double vram_slot_gb;  // one expert slot across all MoE layers
+    double vram_seq_gb;   // extra VRAM per parallel conversation beyond the first
+    int min_slots;        // minimum expert slots (active experts per token)
+    double experts_gb;    // routed expert bytes of the file, the engine's all_expert_bytes (pinned together)
+    double ram_extra_gb;  // RAM of the model beyond the engine's common terms (below), or all of it without experts
 
-    constexpr double pin_all_gb() const { return experts_gb + ram_overhead_gb; }
+    // What the engine keeps free beside pinned experts (core/memory/budget.h pin_budget_from_limit): headroom, the
+    // minimum for stashed conversations and the page cache floor, taken from the engine's own definitions, plus the
+    // process term measured at the start. A model without experts has only its own RAM.
+    inline double ram_overhead_gb() const {
+        if (experts_gb <= 0.0) return ram_extra_gb;
+        return tona::backend::RAM_SLACK_GB + tona::backend::prompt_reserve_gb() + tona::backend::CACHE_MIN_GB +
+               kProcessRamGb + ram_extra_gb;
+    }
+    inline double pin_all_gb() const { return experts_gb + ram_overhead_gb(); }
     constexpr double vram_min_gb(int seqs) const {
         return vram_base_gb + min_slots * vram_slot_gb + std::max(0, seqs - 1) * vram_seq_gb;
     }
 };
 
-// Default profile (Coder IQ1_M, measured with TONA_VRAM_LOG=1 and 2026-10-27-ram-limit.md).
-inline constexpr ModelMemoryProfile kDefaultModelMemory = {"coder-iq1_m", 6.3, 0.0982, 0.422, 10, 25.2, 6.4};
+// Default profile (Coder IQ1_M, measured with TONA_VRAM_LOG=1 and 2026-10-27-ram-limit.md). The experts are the bytes
+// of the routed-expert tensors as the engine logs them ("all experts" in its pin-budget line): Coder 25.15, Bolt 17.05
+// (equal to the sum over the file), Ornith 19.50 (0.5 GB below the file sum). Qwen4 (18.12) matches its log. Inkling
+// and Bienenelfe are file sums, not yet read from an engine log.
+inline constexpr ModelMemoryProfile kDefaultModelMemory = {"coder-iq1_m", 6.3, 0.0982, 0.422, 10, 25.15, 0.0};
 
 inline constexpr ModelMemoryProfile kModelMemoryTable[] = {
     kDefaultModelMemory,
-    {"ornith-1.5-35b-a3b", 3.6, 0.068, 0.35, 8, 18.6, 6.4},
-    {"qwen4-35b-a3b", 4.6, 0.068, 0.35, 8, 18.1, 14.0},
-    {"nemotron-bolt-74b-a9b-24gb", 5.8, 0.075, 0.40, 6, 20.4, 6.4},
-    {"inkling-2-mini-iq3_s", 3.4, 0.055, 0.30, 8, 12.2, 6.4},
-    {"bienenelfe-1.1-iq2_xs", 3.6, 0.045, 0.35, 6, 19.8, 6.4},
-    {"bienenelfe-1.1-q4_k_m", 4.5, 0.085, 0.38, 6, 36.0, 6.4},
+    {"ornith-1.5-35b-a3b", 3.6, 0.068, 0.35, 8, 19.50, 0.0},
+    // Qwen4 pinned all 18.12 GB of experts at a limit of 23.0 GB in a real start: no extra beyond the common terms
+    {"qwen4-35b-a3b", 4.6, 0.068, 0.35, 8, 18.12, 0.0},
+    {"nemotron-bolt-74b-a9b-24gb", 5.8, 0.075, 0.40, 6, 17.05, 0.0},
+    {"inkling-2-mini-iq3_s", 3.4, 0.055, 0.30, 8, 9.52, 0.0},
+    {"bienenelfe-1.1-iq2_xs", 3.6, 0.045, 0.35, 6, 19.25, 0.0},
+    {"bienenelfe-1.1-q4_k_m", 4.5, 0.085, 0.38, 6, 43.75, 0.0},
     {"ministral-3-14b", 8.5, 0.0, 0.50, 0, 0.0, 2.0},
     // Native CPU audio models (measured peak RSS in research/measurements/2026-12-08-audio-phase2-wer-xrt.md; 0 VRAM).
     {"parakeet-ultra", 0.0, 0.0, 0.0, 0, 0.0, 1.5},

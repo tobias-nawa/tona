@@ -336,7 +336,7 @@ std::string drafter_label(const std::string& drafter, const std::string& model) 
 // Why the RAM limit is not what the room choice would give: the file from an earlier setup (or an edit) sets it
 std::string ram_help(bool custom, double planned_gb, const Settings& s) {
     constexpr const char* base =
-        "How much memory the engine may use, page cache included. From 31.6 GB all experts are pinned in RAM; more "
+        "How much memory the engine may use, page cache included. From 30 GB all Coder experts are pinned in RAM; more "
         "gains nothing.";
     if (!custom) return base;
     return std::format(
