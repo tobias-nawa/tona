@@ -1,0 +1,29 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Passage recall: a section too long to come back whole (a pasted file, a long log) returns the passages that the
+// current request names, verbatim and in document order, with the term scoring of section recall (no language lists).
+#pragma once
+
+#include <string>
+
+#include "context/compactor.h"
+#include "context/rank.h"
+#include "context/text.h"
+
+namespace tona::context {
+
+// True when the messages [first, first + n) hold more than `cap_tokens` tokens, so that they cannot be shown whole.
+// Bytes decide first (one token is at least one byte), the bytes per token of a sample decide the rest.
+bool exceeds_room(const Message* first, size_t n, size_t cap_tokens, const TokenCounter& count);
+
+// The passages of the messages that the request names, best first within `cap_tokens`, shown in document order; empty
+// when no passage reaches the cover of section recall. A passage is a run of whole lines (a line longer than a passage
+// is split at a space).
+struct PassageAsk {
+    const std::string& request;
+    size_t cap_tokens;
+};
+std::string recall_passages(const Message* first, size_t n, const PassageAsk& ask, const CompactParams& p,
+                            const RecallOptions& options, const TokenCounter& count);
+
+}  // namespace tona::context
