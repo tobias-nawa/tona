@@ -123,7 +123,6 @@ void read_logprobs(Request& q, const json& r) {
             throw std::invalid_argument("top_logprobs: needs logprobs set to true");
         return;
     }
-    if (q.stream) throw std::invalid_argument("logprobs: not supported with stream");
     q.logprobs = 0;
     if (!has_top) return;
     if (!top->is_number_integer() || top->get<int64_t>() < 0 || top->get<int64_t>() > 20)

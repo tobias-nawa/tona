@@ -118,11 +118,30 @@ void served(LoadedServer& srv) {
 }
 
 void refused(LoadedServer& srv) {
-    for (const char* extra : {R"(,"logprobs":true,"stream":true)", R"(,"top_logprobs":2)",
-                              R"(,"logprobs":true,"top_logprobs":21)", R"(,"logprobs":2)"}) {
+    for (const char* extra : {R"(,"top_logprobs":2)", R"(,"logprobs":true,"top_logprobs":21)", R"(,"logprobs":2)"}) {
         const auto r = post(srv.port, extra);
         EXPECT(r && r->status == 400);
     }
+}
+
+// A stream carries every token once, in order, in the chunks (with the last chunk taking what is left)
+void streamed(LoadedServer& srv) {
+    const auto whole = post(srv.port, R"(,"logprobs":true,"top_logprobs":2)");
+    const auto res = post(srv.port, R"(,"logprobs":true,"top_logprobs":2,"stream":true)");
+    EXPECT(whole && res && res->status == 200);
+    if (!whole || !res || res->status != 200) return;
+    std::vector<std::string> got;
+    size_t at = 0;
+    while ((at = res->body.find("data: {", at)) != std::string::npos) {
+        const size_t end = res->body.find('\n', at);
+        const json j = json::parse(res->body.substr(at + 6, end - at - 6));
+        at = end;
+        if (!j.contains("choices") || j["choices"].empty() || !j["choices"][0].contains("logprobs")) continue;
+        for (const json& t : j["choices"][0]["logprobs"]["content"]) got.push_back(t["token"].get<std::string>());
+    }
+    std::vector<std::string> want;
+    for (const json& t : json::parse(whole->body)["choices"][0]["logprobs"]["content"]) want.push_back(t["token"]);
+    EXPECT(!want.empty() && got == want);
 }
 
 // The values themselves: a row of known logits
@@ -146,6 +165,7 @@ int main() {
         numbers();
         LoadedServer srv;
         served(srv);
+        streamed(srv);
         refused(srv);
     });
 }

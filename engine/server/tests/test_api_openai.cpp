@@ -278,9 +278,8 @@ void test_fields_that_change_the_meaning_are_refused() {
     with(R"("n": 1, "logprobs": false, "top_logprobs": null, "best_of": 1)");
     with(R"("n": null, "logprobs": null, "top_logprobs": 0)");
     for (const char* bad :
-         {R"("n": 2)", R"("n": 0)", R"("n": "1")", R"("best_of": 3)", R"("logprobs": true, "stream": true)",
-          R"("logprobs": 5)", R"("top_logprobs": 3)", R"("logprobs": true, "top_logprobs": 21)",
-          R"("functions": [{"name": "f", "parameters": {}}])"})
+         {R"("n": 2)", R"("n": 0)", R"("n": "1")", R"("best_of": 3)", R"("logprobs": 5)", R"("top_logprobs": 3)",
+          R"("logprobs": true, "top_logprobs": 21)", R"("functions": [{"name": "f", "parameters": {}}])"})
         EXPECT(throws([&] { with(bad); }));
     with(R"("functions": [])");
     EXPECT(with(R"("logprobs": true)").logprobs == 0);
