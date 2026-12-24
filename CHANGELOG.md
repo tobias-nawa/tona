@@ -62,6 +62,12 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 - The status shows the drafter the engine really runs, and says why it runs none when one was asked for.
 - Setup recommends only models that fit the machine, and counts the memory of Ministral 3 on a Mac from the same
   buffers the engine counts at its start.
+- On NVIDIA cards the larger planned context of Inkling 2 Mini costs no decode speed: 116,069 positions decode at
+  81.89 tok/s against 78.96 tok/s at 65,536 (3.8% faster, interval 1.1% to 6.6%, 8 prompts, one start per arm).
+- With part of Inkling 2 Mini in the computer's memory, a prompt of 20,905 tokens is read in 15.6 to 15.8 s instead of
+  40.7 to 41.1 s (-61%), with 4 GB of the 16 GB card held, for 0.7% less context and one expert slot per layer less.
+- On NVIDIA cards a chat stored on the SSD answers its next request after 2.03 s instead of 17.13 s (Inkling 2 Mini,
+  27,024 tokens) and 1.74 s instead of 38.49 s (Ornith, 35,045 tokens); the answers equal the ones computed again.
 - Sampling: presence, frequency and repetition penalty, `min_p` and `logit_bias`. The server lists the request fields it
   ignores in the header `X-Tona-Ignored-Fields` and maps `output_config.format` to a JSON schema.
 - Audio: WebM with Opus, AIFF, CAF and ALAC in M4A on every platform, and AAC (M4A and ADTS) on Linux, Windows and
@@ -136,7 +142,8 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   with Qwen4 3 x 137,845 (each showed 4 x 262,144 before). DECIDE AT THE FREEZE (moving: Bolt and Ornith with 32 GB RAM wait for the RAM terms
   of the setup; the Ornith row of 4 x 81,920 was wrong and is gone).
 - On NVIDIA cards a 16 GB card with an 8-bit cache and the drafter holds a longer context for Inkling 2 Mini: 138,625
-  positions measured on an idle card. DECIDE AT THE FREEZE (moving: the NVIDIA contexts of Inkling are being checked).
+  positions measured on an idle card. DECIDE AT THE FREEZE (moving: the speed file of the context rule uses 116,069
+  positions as the planned value on the same card; the final context of Inkling on NVIDIA must be named once).
 - The setup shows the context the engine will really give, not an estimate of its own. On a Mac with 16 GB it offers
   Ministral 3 14B for knowledge instead of a model that would not start. DECIDE AT THE FREEZE (moving: the Mac contexts
   of all models; a slow zone below the memory limit was found and new rows follow).
@@ -159,10 +166,9 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 - Macs: Qwen4 with a long prompt no longer fails when macOS cancels a command buffer.
 - A request you cancel during a long prompt stops at its next chunk on every backend, and the server notices a closed
   connection within half a second. The next request then waits much less: Inkling 2 Mini with a 59,585-token prompt on
-  an RTX 5060 Ti, client gone after 5 s: 0.66 s instead of 40.2 s; Ornith with 60,585 tokens: 1.24 s; on an RX 9060 XT
+  an RTX 5060 Ti, client gone after 5 s: 0.66 s instead of 40.2 s (with its drafter); Ornith with 60,585 tokens: 0.35 s; on an RX 9060 XT
   with its drafter, 30,146 tokens, client gone after 2 s: 1.7 s instead of 14.2 s. On Windows with a Radeon card the
-  next request is answered 1.9 to 2.1 s later (0.8 s on an idle server). DECIDE AT THE FREEZE (NVIDIA numbers repeat
-  with the drafter).
+  next request is answered 1.9 to 2.1 s later (0.8 s on an idle server).
 - Windows with a Radeon card reads the start of a long prompt faster when the model file is not in the cache: 3.9 to
   9.2 s instead of 51 to 82 s for prompts of about 4,000 tokens of Qwen4.
 
