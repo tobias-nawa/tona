@@ -46,7 +46,7 @@ set(TONA_GPU_CPP_SOURCES
     runtime/mega_seq.cpp runtime/mega_init.cpp
     platform/cu_mask.cpp platform/pcie_link.cpp platform/gtt.cpp
     runtime/mega_build_ops.cpp runtime/mega_build_bufs.cpp runtime/mega_build_slots.cpp
-    runtime/mega_extra.cpp runtime/mega_elastic.cpp runtime/mega_vram.cpp
+    runtime/mega_extra.cpp runtime/mega_elastic.cpp runtime/mega_vram.cpp runtime/prefill/lend.cpp
     models/qwen4exp/layer.cpp models/qwen4exp/moe.cpp
     models/qwen4exp/mtp.cpp models/qwen4exp/mtp_dyn.cpp
     runtime/mega_mtp_dyn.cpp models/qwen4exp/draft.cpp

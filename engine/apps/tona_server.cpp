@@ -106,6 +106,8 @@ int64_t vision_vram_bytes(const ModelSlot& c, const std::string& backend_name) {
 
 // What the encoder carves from memory the backend lends per image: the streamed matrices and the workspace
 int64_t vision_lend_bytes(const ModelSlot& c, const std::string& backend_name) {
+    // TONA_VISION_LEND=0: the tower keeps its own memory (the plan before the loan; for A/B runs of the loan)
+    if (const char* e = std::getenv("TONA_VISION_LEND"); e && std::string(e) == "0") return 0;
     if (!c.tower || !tona::backend::registry::has_vision(backend_name)) return 0;
     return tona::vision::tower_vram(*c.tower, c.vision_setup.hard_max_tokens, tower_resident()).lent();
 }

@@ -241,6 +241,7 @@ void PrefillRun::run_groups(Mega& m, const PfJob& all, const std::function<void(
 }
 
 void Mega::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
+    const backend::ScratchLoan::Prefill in_prefill(loan_);  // a loan for the image encoder waits for the end
     vram_tick();
     if (!PrefillRun::begin(*this, tokens, n)) return;
     ensure_kv_capacity(cur_slot_, pos_ + n);
