@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <random>
 #include <string>
@@ -15,6 +16,7 @@
 #include <vector>
 
 #include "base/nan_guard.h"
+#include "server/sample/token_logprob.h"
 
 namespace tona::server {
 
@@ -52,6 +54,10 @@ struct Sampling {
     // The job still samples its token as usual (the judge asks for one). Not part of any API.
     std::vector<int32_t> option_tokens;
     std::shared_ptr<tona::backend::OptionScore> option_out;
+    // `logprobs` of the request: -1 off (nothing is computed), otherwise the number of alternatives per token. The sink
+    // gets every token before the token callback does, in the order of the answer.
+    int logprobs = -1;
+    std::function<void(const TokenLogprob&)> logprob_sink;
     // Some step edits the logits of a row before the distribution is made (penalties, logit_bias)
     bool shaped() const {
         return presence_penalty != 0 || frequency_penalty != 0 || repetition_penalty != 1 ||

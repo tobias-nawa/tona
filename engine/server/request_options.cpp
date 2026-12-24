@@ -56,6 +56,7 @@ Sampling sampling_of(const Request& q, const ChatFormat* chat) {
     s.seed = q.seed;
     s.min_p = q.min_p, s.presence_penalty = q.presence_penalty, s.frequency_penalty = q.frequency_penalty;
     s.repetition_penalty = q.repetition_penalty;
+    s.logprobs = q.logprobs;
     if (!q.logit_bias.empty())
         s.logit_bias = std::make_shared<const std::vector<std::pair<int32_t, float>>>(q.logit_bias);
     if (q.temperature >= 0) {
