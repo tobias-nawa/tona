@@ -33,5 +33,7 @@ std::unique_ptr<backend::Backend> create_any(const ModelBase& m, const backend::
 std::unique_ptr<qwen3_embed::Embedder> create_qwen3_embed(const qwen3_embed::Model& m, int device);
 // The page reader's parts on the card (models/mineru/gpu_reader.h): the vision tower and the text model
 mineru::GpuParts build_reader(const mineru::ReaderBuild& b);
+bool reader_probe(std::string& why);
+int64_t reader_available();
 
 }  // namespace tona::cuda

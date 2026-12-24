@@ -20,9 +20,8 @@ void register_backend() {
                {ArchId::GraniteDocling, reg::QuantSet(weight_types()), reg::Tier::One}},
               create_any});
     reg::add_embed({"cuda", probe, create_qwen3_embed, /*auto_pick=*/true});
-    // The page reader: the tower on the card; the text model stays on the CPU until GpuText is written for CUDA
-    reg::add_reader({"cuda", probe, build_reader,
-                     /*auto_pick=*/true});
+    // The page reader: tower and text model on the card (TONA_READER_GPU=1)
+    reg::add_reader({"cuda", reader_probe, build_reader, reader_available, /*auto_pick=*/true});
 }
 
 }  // namespace tona::cuda

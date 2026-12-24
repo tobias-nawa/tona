@@ -14,6 +14,7 @@
 #include <functional>
 #include <initializer_list>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -105,6 +106,9 @@ struct ReaderEntry {
     std::string name;
     ProbeFn probe;
     std::function<mineru::GpuParts(const mineru::ReaderBuild&)> build;
+    // Bytes of device memory the reader may take now without touching the reserve of the desktop (free memory of the
+    // card minus the reserve); 0 or less: none
+    std::function<int64_t()> available;
     bool auto_pick = true;
     std::vector<std::string> aliases = {};
 
@@ -158,7 +162,8 @@ std::shared_ptr<vision::ImageEncoder> create_vision(std::string_view name, const
 // Reader modality: the builder of the usable backend (null: none, the reader stays on the CPU)
 void add_reader(ReaderEntry e);
 void remove_reader(std::string_view name);
-std::function<mineru::GpuParts(const mineru::ReaderBuild&)> reader_builder(std::string_view name = "auto");
+// A copy of the usable entry; nullopt: none, the reader stays on the CPU
+std::optional<ReaderEntry> pick_reader(std::string_view name = "auto");
 
 void add_audio(AudioEntry e);
 void remove_audio(std::string_view name);

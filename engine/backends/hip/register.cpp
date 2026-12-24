@@ -6,6 +6,7 @@
 #include <string>
 
 #include "backends/hip/platform/device_probe.h"
+#include "backends/hip/reader_register.h"
 #include "backends/hip/runtime/inkling/backend.h"
 #include "backends/hip/runtime/mega.h"
 #include "backends/hip/vision/encoder_hip.h"
@@ -80,6 +81,7 @@ void register_backend() {
               make,
               /*auto_pick=*/true,
               {"hip-gfx1200"}});
+    add_mineru_reader();
     reg::add_vision({"hip",
                      hip_device_present,
                      [](const vision::Mmproj& tower, bool resident) {

@@ -319,19 +319,19 @@ void remove_reader(std::string_view name) {
     erase_modality(reader_list(), name);
 }
 
-std::function<mineru::GpuParts(const mineru::ReaderBuild&)> reader_builder(std::string_view name) {
+std::optional<ReaderEntry> pick_reader(std::string_view name) {
     std::lock_guard lk(modality_mu());
     const auto& vec = reader_list();
     if (name.empty() || name == "auto") {
         std::string tried;
         const ReaderEntry* chosen = find_auto_modality(vec, /*cpu_fallback=*/false, tried);
-        return chosen ? chosen->build : nullptr;
+        return chosen ? std::optional<ReaderEntry>(*chosen) : std::nullopt;
     }
     for (const ReaderEntry& e : vec) {
         std::string why;
-        if (e.matches_name(name) && probe_ok(e.probe, why)) return e.build;
+        if (e.matches_name(name) && probe_ok(e.probe, why)) return e;
     }
-    return nullptr;
+    return std::nullopt;
 }
 
 void add_audio(AudioEntry e) {

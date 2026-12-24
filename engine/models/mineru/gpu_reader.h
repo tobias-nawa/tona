@@ -44,7 +44,8 @@ ReaderLimits reader_limits(const TextHparams& text, const VisionHparams& vision)
 // Device bytes of the reader, by part. Weights are the stored tensors (F16 tower, Q8_0 text); the tower of the F16 file
 // is used as stored. Work areas are activations, per image of max_patches patches and per pass of max_rows rows.
 struct ReaderBytes {
-    int64_t tower_weights = 0;  // all layers, the patch embedding and the merger
+    int64_t tower_weights = 0;  // all layers
+    int64_t tower_fixed = 0;    // the patch embedding and the merger, on the card in both placements
     int64_t tower_layer = 0;    // the largest layer: the staging buffer of the streamed placement
     int64_t tower_params = 0;   // biases and norms (F32), always on the card
     int64_t tower_work = 0;
@@ -52,9 +53,11 @@ struct ReaderBytes {
     int64_t text_kv = 0;
     int64_t text_work = 0;
 
-    int64_t resident() const { return tower_weights + tower_params + tower_work + text_weights + text_kv + text_work; }
+    int64_t resident() const {
+        return tower_weights + tower_fixed + tower_params + tower_work + text_weights + text_kv + text_work;
+    }
     int64_t streamed() const {
-        return 2 * tower_layer + tower_params + tower_work + text_weights + text_kv + text_work;
+        return 2 * tower_layer + tower_fixed + tower_params + tower_work + text_weights + text_kv + text_work;
     }
 };
 ReaderBytes reader_bytes(const TextHparams& text, const TextWeights& tw, const VisionHparams& vision,
@@ -65,6 +68,10 @@ GpuPlacement choose_placement(const ReaderBytes& need, int64_t available);
 
 // Device memory the reader may use. A backend that allocates for itself gets base == nullptr; memory lent by the engine
 // that owns the card is a range the reader carves its buffers from and gives back untouched.
+// Positions one row of the text model may see on the card: k_text_attention keeps one F32 score per position in the
+// local memory of the work group (64 KB on RDNA, 48 KB of it for the scores), the rest holds its fixed arrays
+constexpr int kTextMaxVisible = 48 * 1024 / 4;
+
 struct GpuArena {
     void* base = nullptr;
     size_t bytes = 0;

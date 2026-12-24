@@ -12,6 +12,8 @@
 #include "backends/cuda/models/mineru/text.h"
 #include "backends/cuda/models/mineru/tower.h"
 #include "backends/cuda/models/mineru/tower_kernels.h"
+#include "base/env.h"
+#include "core/memory/vram_reserve.h"
 #include "models/mineru/oracle_ops.h"
 
 namespace tona::cuda::reader {
@@ -327,6 +329,25 @@ mineru::GpuParts build_reader(const mineru::ReaderBuild& b) {
     parts.tower = reader::make_tower(b, tower_arena);
     parts.text = reader::make_text(b, text_arena);
     return parts;
+}
+
+// The card reads pages only when asked for (TONA_READER_GPU=1) until its memory comes from the engine (lent between
+// passes); without it the reader stays on the CPU path
+bool reader_probe(std::string& why) {
+    if (!env::flag("TONA_READER_GPU")) {
+        why = "TONA_READER_GPU is not set";
+        return false;
+    }
+    return probe(why);
+}
+
+// Free memory of the card minus the reserve of the desktop; the reader never takes the last of it
+int64_t reader_available() {
+    size_t free_bytes = 0, total = 0;
+    if (cudaMemGetInfo(&free_bytes, &total) != cudaSuccess) return 0;
+    const backend::VramReserveConfig cfg =
+        backend::VramReserveConfig::from_env(backend::priority(), static_cast<int64_t>(total));
+    return static_cast<int64_t>(free_bytes) - cfg.floor_bytes;
 }
 
 }  // namespace tona::cuda
