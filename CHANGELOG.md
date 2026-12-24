@@ -146,8 +146,9 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   positions as the planned value on the same card; the final context of Inkling on NVIDIA must be named once).
 - The setup shows the context the engine will really give, not an estimate of its own, and plans a Mac from the memory
   its GPU can really use. On a Mac with 16 GB it offers Ministral 3 14B for knowledge (37,844 positions) instead of a
-  model that would not start. 18 GB: Ministral 3 with 58,299 positions is recommended instead of Inkling 2 Mini, which
-  does not start there; 24 GB: Ministral 3 with 109,276; 32 GB: Ministral 3 with 178,710, Ornith with 143,360 and Qwen4
+  model that would not start. On Macs with 18 GB the setup recommends Ministral 3 with 58,299 tokens instead of
+  Inkling 2 Mini, because Inkling leaves too little graphics memory beside other programs and answers could become
+  several times slower. 24 GB: Ministral 3 with 109,276; 32 GB: Ministral 3 with 178,710, Ornith with 143,360 and Qwen4
   with 152,576. DECIDE AT THE FREEZE (these Mac numbers are checked again on the freeze head).
 - While a displaced chat is written to the SSD, other requests keep being answered.
 - On a Mac, stopping a question frees the engine at once: the next small answer comes after 2.7 s instead of 7.5 s (Inkling 2 Mini).
