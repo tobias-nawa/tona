@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
+#include "core/setup/ornith_geometry.h"
 #include "core/setup/q4_rule.h"
 #include "testing/test_support.h"
 
@@ -51,8 +52,33 @@ void test_stage_is_in_the_loan_or_off() {
     }
 }
 
+void test_ornith_stage_is_in_the_loan_or_off() {
+    const tona::WeightPlan wp = in::ornith_weights();
+    const tona::Qwen35Hparams hp = in::ornith_hparams();
+    const SeqLayout sl = compute_seq_layout(hp, true);
+    for (const size_t mib : {size_t{8000}, size_t{12000}, size_t{16000}, size_t{24000}}) {
+        const OffloadPlan whole = plan_offload_vram(wp, hp, sl, card(mib, INT64_MAX));
+        EXPECT(whole.stage_cells == 0 && whole.stage_wanted_bytes == 0);
+        const OffloadPlan op = plan_offload_vram(wp, hp, sl, card(mib, 40000));
+        std::printf(
+            "ornith %zu MiB: fits %d resident %d slots %d borrow %d layers %d stage cells %lld wanted %.0f MiB\n", mib,
+            op.dense_fits, op.resident, op.slots_per_layer, op.borrow_prefill_scratch, op.borrow_layers,
+            static_cast<long long>(op.stage_cells), static_cast<double>(op.stage_wanted_bytes) / 1048576.0);
+        if (!op.dense_fits || op.resident) continue;
+        const size_t stage = static_cast<size_t>(262144 - 40000) * (sl.kv_k_one() + sl.kv_v_one());
+        if (op.stage_cells > 0) {
+            EXPECT(op.borrow_prefill_scratch && op.stage_wanted_bytes == 0 && op.prefill_pool_bytes >= stage);
+        } else {
+            EXPECT(op.stage_wanted_bytes == stage);
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
-    return tona::test::run("cold_stage_plan", [] { test_stage_is_in_the_loan_or_off(); });
+    return tona::test::run("cold_stage_plan", [] {
+        test_stage_is_in_the_loan_or_off();
+        test_ornith_stage_is_in_the_loan_or_off();
+    });
 }

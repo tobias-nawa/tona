@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "backends/cuda/lru_cache.h"
+#include "backends/cuda/prefill/kv_cold_stage.h"
 #include "backends/cuda/prefill_scratch.h"
 #include "core/backend_types.h"
 #include "core/memory/seq_kv_terms.h"
@@ -410,6 +411,13 @@ inline void resolve_borrow_and_slots(const WeightPlan& wp, const Qwen35Hparams& 
     // Borrowing overwrites tail expert VRAM during chunked prefill and relies on the offload engine to evict and
     // refill those slots; never borrow when all experts are resident (offload_ is absent).
     try_borrow_prefill_pool(wp, h, lim, slots, p);
+    // The cold KV scratch (prefill/kv_cold_stage.h) is one more term of the pool the loan holds, else off
+    const bool stage_in =
+        p.stage_wanted_bytes > 0 && p.borrow_prefill_scratch &&
+        loan_takes_stage(p.stage_wanted_bytes, static_cast<size_t>(slots) * wp.expert_bytes,
+                         std::max(1, static_cast<int>(h.n_layer / 4)), p.prefill_pool_bytes, p.borrow_layers);
+    p.stage_wanted_bytes = stage_in ? 0 : p.stage_wanted_bytes;
+    p.stage_cells = stage_in ? p.stage_cells : 0;
     if (p.borrow_prefill_scratch) add_early_bank_layers(wp, h, slots, p);
     if (p.prefill_pool_bytes > 0 && !p.borrow_prefill_scratch) {
         p.prefill_scratch_bytes = p.prefill_pool_bytes;
@@ -447,6 +455,8 @@ inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& 
     if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);
     p.usable_vram_bytes = usable;
 
+    p.stage_cells = cold_stage_cells(lim.max_ctx, lim.kv_hot);
+    p.stage_wanted_bytes = static_cast<size_t>(p.stage_cells) * (sl.kv_k_one() + sl.kv_v_one());
     p.prefill_chunk = choose_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk, lim.has_watchdog);
     p.prefill_pool_bytes = estimate_prefill_pool_bytes(h, p.prefill_chunk, wp.expert_bytes);
     const size_t static_pf = (p.prefill_chunk > 0) ? p.prefill_pool_bytes : 0;
