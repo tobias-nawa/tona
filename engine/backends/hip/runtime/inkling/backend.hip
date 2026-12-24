@@ -23,6 +23,7 @@
 #include "core/experts/pick_order.h"
 #include "core/memory/budget.h"
 #include "core/memory/priority.h"
+#include "core/memory/start_terms.h"
 #include "core/memory/vram_reserve.h"
 #include "models/inkling/host_read_price.h"
 #include "models/inkling/kv_format.h"
@@ -88,7 +89,7 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     const int64_t reserve = backend::startup_vram_reserve_bytes(rcfg, free_b, 0);
     // what an earlier start of this model took outside its buffers: counted off the free memory instead of the constant
     const backend::OutsideKey okey = outside_key(m.gguf(), total, drafter != nullptr);
-    const uint64_t outside = take_outside_off(okey, reserve, free_vram);
+    const uint64_t outside = take_outside_off(okey, reserve, total, free_vram);
     const int64_t total_w = (int64_t)Forward::weight_bytes(m);
     const int64_t exp_w = (int64_t)Forward::expert_weight_bytes(m);
     // the drafter's weights and work buffers, plus the target features it keeps for one prompt chunk
@@ -121,7 +122,7 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     budget.cap_bytes_per_pos = Forward::bytes_per_position(m);
     // "auto" (set by the setup) takes the context of the loss-share formula; a number the user set always wins
     // the part the probe above cannot see (Windows): the constant until a start has measured it, then the measure
-    budget.runtime_bytes = outside > 0 ? 0 : tona::inkling::kHipLateRuntimeBytes;
+    budget.runtime_bytes = outside > 0 ? 0 : tona::backend::kHipLateRuntimeBytes;
     budget.auto_ctx = env::integer("TONA_CTX_AUTO", 0) != 0;
     // the share of the router's picks that the coldest experts take, from the profile that decides which stay in VRAM
     budget.cold_share = tona::inkling::expert_pick_order(m).cold_share;
