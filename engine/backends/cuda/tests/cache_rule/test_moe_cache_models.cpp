@@ -36,8 +36,7 @@ OffloadLimits limits_of(int card_mib, int seqs, int64_t ctx) {
 // Made up: 40 % of the picks miss with a quarter of the experts, a line to none with all of them
 tona::MissCurve curve_of(int n_expert) { return {{n_expert / 4, 0.40}, {n_expert / 2, 0.15}}; }
 
-void expect_sane(const tona::backend::CachePlacement& c, const tona::backend::CachePlacement& p, int64_t asked,
-                 bool head_needs_room = false) {
+void expect_sane(const tona::backend::CachePlacement& c, const tona::backend::CachePlacement& p, int64_t asked) {
     EXPECT(c.ctx <= asked);
     EXPECT(p.ctx == asked || p.slots == 0);
 }
@@ -45,7 +44,7 @@ void expect_sane(const tona::backend::CachePlacement& c, const tona::backend::Ca
 // The loss limit: what a chat at the base context takes on the same card and request, whole cache, the same head. A
 // placement the rule hands out must stay within kContextLossShare of it (a context at or below the base is the base).
 template <class Choice>
-void expect_limit(const Choice& choice_at, int64_t asked, const tona::backend::CachePlacement& c) {
+void expect_limit(const Choice& choice_at, const tona::backend::CachePlacement& c) {
     const auto base = place_placement(choice_at(tona::kSmallestOfferedCtx));
     // slots 0: the start does not fit at the base either (a card too small, or a requested head that does not fit); the
     // planner then says why
@@ -56,7 +55,6 @@ void expect_limit(const Choice& choice_at, int64_t asked, const tona::backend::C
         std::printf("  LIMIT BROKEN: %lld cells %d slots %.2f ms, base %d slots %.2f ms\n",
                     static_cast<long long>(c.ctx), c.slots, c.short_ms, base.slots, base.short_ms);
     EXPECT(ok);
-    (void)asked;
 }
 
 // What q4_mtp_weight_bytes (qwen4exp/q4_weights.cu) counts: every tensor of the head but the shared embedding and
@@ -102,7 +100,7 @@ void test_qwen4exp(const char* path) {
                         j.limits.max_ctx = ctx;
                         return q4_choice(j);
                     },
-                    262144, c);
+                    c);
             }
         }
     }
@@ -135,7 +133,7 @@ void test_nemotron_h(const char* path) {
                     j.limits.max_ctx = ctx;
                     return nh_choice(j);
                 },
-                262144, c);
+                c);
         }
     }
 }
