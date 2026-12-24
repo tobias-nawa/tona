@@ -4,6 +4,7 @@
 // range on first use and again after the host took it back; a card that is busy at the start of a call moves the page
 // to the CPU and keeps it there until the page ends; a batch that loses the card halfway is read again on the CPU with
 // the text the CPU path gives.
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -11,7 +12,12 @@
 #include <utility>
 #include <vector>
 
+#include "gguf/gguf.h"
+#include "models/mineru/engine.h"
 #include "models/mineru/gpu_host.h"
+#include "models/mineru/gpu_reader.h"
+#include "models/mineru/hparams.h"
+#include "models/mineru/image_prep.h"
 #include "models/mineru/mineru_model.h"
 #include "models/mineru/tests/mini_mineru_fixture.h"
 #include "models/mineru/tests/test_images.h"
@@ -282,27 +288,96 @@ void test_back_to_the_card(const Fixture& f) {
     EXPECT(model->batch_size() == 16);
 }
 
-// The first read of a page, on the CPU because a chat was there, starts over on the card when the chat ends meanwhile;
-// either way the call completes
-void test_cpu_read_watched(const Fixture& f) {
-    LoadOptions plain;
-    plain.n_threads = 2;
-    const auto cpu = Model::load(f.text, f.vision, plain);
+// The text of a page that ran wholly on the card (the fake tower and text model) and wholly on the CPU
+GenerateResult page_text(const Fixture& f, bool card, int* encodes) {
+    Counts counts;
+    const auto host = std::make_shared<FakeHost>();
+    const auto model = leased_model(f, host, counts);
+    host->busy = !card;
     const auto px = fx::page_like(280, 196);
-    const GenerateRequest req = request(px);
-    const GenerateResult want = cpu->generate(req);
-    for (int round = 0; round < 3; ++round) {
+    model->begin_page();
+    GenerateResult r = model->generate(request(px));
+    *encodes = counts.encodes;
+    return r;
+}
+
+// The first read of a page, on the CPU because a chat was there, starts over on the card when the chat ends meanwhile.
+// The result is one of the two complete texts, with the encodes that belong to it: none on the card for the CPU text,
+// one for the card text
+void test_cpu_read_watched(const Fixture& f) {
+    int card_encodes = 0, cpu_encodes = 0;
+    const GenerateResult on_card = page_text(f, true, &card_encodes);
+    const GenerateResult on_cpu = page_text(f, false, &cpu_encodes);
+    EXPECT(card_encodes == 1 && cpu_encodes == 0 && on_card.text != on_cpu.text);
+    const auto px = fx::page_like(280, 196);
+    for (int round = 0; round < 5; ++round) {
         Counts counts;
         const auto host = std::make_shared<FakeHost>();
         const auto model = leased_model(f, host, counts);
         host->busy = true;
         model->begin_page();
         std::thread chat_ends([&] { host->busy = false; });
-        const GenerateResult got = model->generate(req);
+        const GenerateResult got = model->generate(request(px));
         chat_ends.join();
-        EXPECT(got.new_tokens > 0 || got.text == want.text);
-        EXPECT(counts.encodes <= 1);
+        EXPECT((got.text == on_card.text && counts.encodes == 1) || (got.text == on_cpu.text && counts.encodes == 0));
     }
+    // A chat that never ends: the CPU text, nothing on the card
+    Counts counts;
+    const auto host = std::make_shared<FakeHost>();
+    const auto model = leased_model(f, host, counts);
+    host->busy = true;
+    model->begin_page();
+    EXPECT(model->generate(request(px)).text == on_cpu.text && counts.encodes == 0 && counts.builds == 0);
+}
+
+// A CPU engine whose read throws while the watcher runs: the error reaches the caller (the watcher is joined, no
+// terminate), and the next page reads on the card
+class ThrowingCpu final : public Engine {
+public:
+    explicit ThrowingCpu(size_t vocab) : logits_(vocab, 0.0f) {}
+    std::vector<float> encode_image(const PreparedImage&, const std::atomic<bool>*) override {
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));  // the watcher polls meanwhile
+        throw std::runtime_error("the CPU read failed");
+    }
+    void reset() override {}
+    void embed(int32_t, float*) const override {}
+    const std::vector<float>& forward(const float*, int, const Pos3*) override { return logits_; }
+    int context_length() const override { return 16; }
+
+private:
+    std::vector<float> logits_;
+};
+
+void test_throwing_cpu_read(const Fixture& f) {
+    const tona::Gguf gv(f.vision);
+    const VisionHparams vh = read_vision_hparams(gv);
+    const auto px = fx::page_like(280, 196);
+    const PreparedImage img = prepare_image({px.data(), 280, 196}, vh);
+    Counts counts;
+    LeasedPlan plan;
+    plan.make = [&](const GpuArena&, const ReaderShape&) {
+        ++counts.builds;
+        GpuParts p;
+        p.tower = std::make_unique<FixedTower>(counts, vh);
+        return p;
+    };
+    plan.bytes = [](const ReaderShape&) { return size_t{1000}; };
+    plan.n_vocab = 8;
+    const auto host = std::make_shared<FakeHost>();
+    const auto engine = make_leased_engine(std::make_unique<ThrowingCpu>(8), host, plan, vh);
+    host->busy = true;
+    engine->begin_page();
+    bool threw = false;
+    try {
+        engine->encode_images({&img}, nullptr);
+    } catch (const std::runtime_error& e) {
+        threw = std::string(e.what()) == "the CPU read failed";
+    }
+    EXPECT(threw && counts.encodes == 0);
+    host->busy = false;
+    engine->begin_page();  // the next page
+    const auto rows = engine->encode_images({&img}, nullptr);
+    EXPECT(rows.size() == 1 && !rows[0].empty() && counts.encodes == 1 && counts.builds == 1);
 }
 
 }  // namespace
@@ -315,5 +390,6 @@ int main() {
         test_yield_and_smaller_shapes(f);
         test_back_to_the_card(f);
         test_cpu_read_watched(f);
+        test_throwing_cpu_read(f);
     });
 }
