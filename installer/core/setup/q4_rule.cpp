@@ -11,6 +11,7 @@
 #include "core/setup/host_note.h"
 #include "core/setup/kv_plan.h"
 #include "core/setup/ornith_plan.h"
+#include "core/setup/rule_memory.h"
 #include "models/inkling/vram_constants.h"
 #include "models/qwen4exp/miss_curve_data.h"
 #include "models/qwen4exp/model_data.h"
@@ -110,11 +111,13 @@ int64_t q4_rule_ctx(const Settings& s, const Q4File& f, int agents, int64_t aske
     in.curve = data ? *data->miss : tona::kQwen4ExpMissCurve;
     in.gain = data ? data->gain : nullptr;
     const bool head = q4_has_head(in);
-    const int64_t ctx = lowest_ctx(head ? q4_head_choice(in) : q4_choice(in), t, head);
-    if (ctx > 0) return ctx;
-    // no placement: the start's planner lowers the context at the lowest free memory, the setup shows that
-    if (t.reserve_at) in.limits.reserve_vram = t.reserve_at(in.limits.free_vram);
-    return q4_lowered_ctx(in);
+    return remembered(rule_key(f.id, data, head, t), [&] {
+        const int64_t ctx = lowest_ctx(head ? q4_head_choice(in) : q4_choice(in), t, head);
+        if (ctx > 0) return ctx;
+        // no placement: the start's planner lowers the context at the lowest free memory, the setup shows that
+        if (t.reserve_at) in.limits.reserve_vram = t.reserve_at(in.limits.free_vram);
+        return q4_lowered_ctx(in);
+    });
 }
 
 int64_t cache_rule_ctx(const Settings& s, int agents, int64_t asked) {

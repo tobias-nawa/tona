@@ -96,6 +96,12 @@ prompt-cache fingerprint contains the row size). Inkling, Ministral 3 and Bienen
 
 Plan and numbers: `research/measurements/2026-12-22-cuda-kv-split.md`; check: `scripts/cuda-kv-split-check.sh`.
 
+The cache rule (`cache_rule.h`) chooses how many cells stay in VRAM by what a chat of an agent's usual length costs
+(`kAgentPromptTokens`, 20,000 tokens), so a head that holds that chat costs no cold reads and the last slots must gain
+more than the cold reads they cause; the loss limit still compares a chat at the base context. Cold cells are priced at
+1.7 times the bytes-over-link time (`kQwen4ExpColdReadFactor`), measured at 100,000 tokens on a 16 GB card with
+Qwen4-35B-A3B (the numbers are in `engine/models/qwen4exp/model_data.h`).
+
 ## Inkling-2-Mini
 
 `inkling2_loop` keeps the K and V of its global visits as int8 rows with one f32 scale per 32 values (18,432 bytes per

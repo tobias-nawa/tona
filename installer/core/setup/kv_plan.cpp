@@ -352,16 +352,26 @@ int fit_agents(const std::string& backend, const Settings& s, int wanted) {
 }
 
 // Smallest card memory in GB (steps of half a GB) for which the engine gives `ctx` positions per agent to these
-// settings
+// settings. The context never falls with a larger card (test_plan_is_monotonic), so the smallest is found by bisection:
+// one plan costs up to tens of milliseconds where the cache rule walks
 static double memory_for_gb(const std::string& backend, const Settings& s, int ctx) {
     Settings t = s;
-    for (int half = 8; half <= 256; half++) {
-        const double gb = half / 2.0;
-        t.vram_gb = gb;
+    const auto gives = [&](int half) {
+        t.vram_gb = half / 2.0;
         t.ctx = plan_kv_context(backend, t);
-        if (kv_expected_ctx(backend, t) >= ctx) return gb;
+        return kv_expected_ctx(backend, t) >= ctx;
+    };
+    constexpr int kFirst = 8, kLast = 256;  // 4 GB to 128 GB in halves
+    if (!gives(kLast)) return kLast / 2.0;
+    int lo = kFirst, hi = kLast;  // `hi` gives it
+    while (lo < hi) {
+        const int mid = lo + (hi - lo) / 2;
+        if (gives(mid))
+            hi = mid;
+        else
+            lo = mid + 1;
     }
-    return 128;
+    return lo / 2.0;
 }
 
 namespace {

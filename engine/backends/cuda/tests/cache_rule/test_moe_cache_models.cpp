@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <functional>
 #include <string>
+#include <tuple>
 
 #include "backends/cuda/cache_rule/ornith_cache.h"
 #include "backends/cuda/models/nemotron_h/nh_cache.h"
@@ -255,9 +256,8 @@ void test_never_less_qwen4exp(const char* path, const char* mtp_path) {
         Q4CacheInput i;
         build(card, seqs, head, i);
         const CacheChoiceInput c = q4_choice(i);
-        const HeadChoice h =
-            head ? choose_head_placement(with_head_price(c, static_cast<int>(m.hp().n_expert), *data->gain))
-                 : HeadChoice{choose_placement(c), false, 0.0, 0.0};
+        const CacheChoiceInput on = with_head_price(c, static_cast<int>(m.hp().n_expert), *data->gain);
+        const HeadChoice h = head ? choose_head_placement(on) : HeadChoice{choose_placement(c), false, 0.0, 0.0};
         return h.placement.slots > 0 ? h.placement.ctx : int64_t{0};
     });
     if (std::string(data->name) == "qwen4-35b-a3b") {
@@ -279,9 +279,8 @@ void test_never_less_ornith() {
         i.step = ornith_step_shape(wp, hp, sl.kv_row(), 448e9, 12.8e9, 14e9);
         i.curve = tona::qwen35moe::kOrnithMissCurve;
         const CacheChoiceInput c = ornith_choice(i);
-        const HeadChoice h =
-            head ? choose_head_placement(with_head_price(c, static_cast<int>(hp.n_expert), tona::kQwen35MoeDrafterGain))
-                 : HeadChoice{choose_placement(c), false, 0.0, 0.0};
+        const CacheChoiceInput on = with_head_price(c, static_cast<int>(hp.n_expert), tona::kQwen35MoeDrafterGain);
+        const HeadChoice h = head ? choose_head_placement(on) : HeadChoice{choose_placement(c), false, 0.0, 0.0};
         return h.placement.slots > 0 ? h.placement.ctx : int64_t{0};
     });
 }
