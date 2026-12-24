@@ -326,32 +326,34 @@ void Pass::attend_prefill(Dispatch& d, uint32_t l, State& st, const PassIn& in) 
         AttnPParams p{nh, nkv, hd, nq, nq, static_cast<uint32_t>(in.pos), 0, nb, sc_.attention};
         const std::string kn =
             (h_tile == 4u ? "attend_prefill_128_g4" : "attend_prefill_128") + std::string(kv_fp16_ ? "_f16" : "");
-        for (uint32_t t = 0; t < nb;) {
-            const uint32_t sl = attn_sizer_.next(static_cast<uint64_t>(in.pos) + t, nb - t);
-            attend_pos = static_cast<uint64_t>(in.pos) + t;
-            attend_tok = sl;
-            part(d, "attend");
-            p.t_base = t;
-            d.run(kn, {q_, st.kv_k[l], st.kv_v[l], o_}, p, MTLSizeMake(ceil_div(sl, bq), nkv, ceil_div(group, h_tile)),
-                  n1(256));
-            t += sl;
-        }
-        bar(d);
+        for_each_attn_slice(
+            attn_sizer_, static_cast<uint64_t>(in.pos), nb,
+            [&](const char* n, uint64_t ap, uint32_t at) {
+                if (is_after_attend(n)) bar(d);
+                attend_pos = ap, attend_tok = at;
+                part(d, n);
+            },
+            [&](uint32_t t, uint32_t sl) {
+                p.t_base = t;
+                d.run(kn, {q_, st.kv_k[l], st.kv_v[l], o_}, p,
+                      MTLSizeMake(ceil_div(sl, bq), nkv, ceil_div(group, h_tile)), n1(256));
+            });
         return;
     }
     if (hd == 64 && supported_prefill64_group(group)) {
         const uint32_t tt = 8u / group;
         const std::string kn = "gd_attend_prefill_64_g" + std::to_string(group) + (kv_fp16_ ? "_f16" : "_f32");
-        for (uint32_t t = 0; t < nb;) {
-            const uint32_t sl = attn_sizer_.next(static_cast<uint64_t>(in.pos) + t, nb - t);
-            attend_pos = static_cast<uint64_t>(in.pos) + t;
-            attend_tok = sl;
-            part(d, "attend");
-            const AttnPParams p{nh, nkv, hd, nq, nq, static_cast<uint32_t>(in.pos), t, sl, sc_.attention};
-            d.run(kn, {q_, st.kv_k[l], st.kv_v[l], o_}, p, n1(ceil_div(sl, tt) * nkv), n1(256));
-            t += sl;
-        }
-        bar(d);
+        for_each_attn_slice(
+            attn_sizer_, static_cast<uint64_t>(in.pos), nb,
+            [&](const char* n, uint64_t ap, uint32_t at) {
+                if (is_after_attend(n)) bar(d);
+                attend_pos = ap, attend_tok = at;
+                part(d, n);
+            },
+            [&](uint32_t t, uint32_t sl) {
+                const AttnPParams p{nh, nkv, hd, nq, nq, static_cast<uint32_t>(in.pos), t, sl, sc_.attention};
+                d.run(kn, {q_, st.kv_k[l], st.kv_v[l], o_}, p, n1(ceil_div(sl, tt) * nkv), n1(256));
+            });
         return;
     }
     const AttnGParams p{nh, nkv, hd, static_cast<uint32_t>(in.pos + 1), ATTN_GPARTS, nb, nq, sc_.attention};

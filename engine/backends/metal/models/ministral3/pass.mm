@@ -305,15 +305,18 @@ void Pass::attention(Dispatch& d, const Mistral3Layer& L, uint32_t l, State& st,
                 : (h_tile == 4u ? "attend_prefill_128_g4" : "attend_prefill_128") + std::string(kv_fp16_ ? "_f16" : "");
         Buf kbuf = st.kv_k[l], vbuf = kv8_ ? Buf{} : st.kv_v[l];
         if (kv8_) dequantize_kv8(d, st.kv_k[l], (uint64_t)in.pos + nb), kbuf = kf16_, vbuf = vf16_;
-        for (uint32_t t = 0; t < nb;) {
-            const uint32_t sl = attn_sizer_.next((uint64_t)in.pos + t, nb - t);
-            attend_pos = (uint64_t)in.pos + t, attend_tok = sl;
-            part(d, "attend");
-            p.t_base = t;
-            d.run(kn, {q_, kbuf, vbuf, o_}, p, MTLSizeMake(ceil_div(sl, bq), nkv, ceil_div(group, h_tile)), n1(256));
-            t += sl;
-        }
-        bar(d);
+        for_each_attn_slice(
+            attn_sizer_, (uint64_t)in.pos, nb,
+            [&](const char* n, uint64_t ap, uint32_t at) {
+                if (is_after_attend(n)) bar(d);
+                attend_pos = ap, attend_tok = at;
+                part(d, n);
+            },
+            [&](uint32_t t, uint32_t sl) {
+                p.t_base = t;
+                d.run(kn, {q_, kbuf, vbuf, o_}, p, MTLSizeMake(ceil_div(sl, bq), nkv, ceil_div(group, h_tile)),
+                      n1(256));
+            });
     } else {
         attend_decode(d, l, st, in);
     }

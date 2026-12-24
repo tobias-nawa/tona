@@ -428,26 +428,26 @@ void Pass::attend_prefill(Dispatch& d, int i, State& st, const PassIn& in) {
         AttnPParams p{
             h_.n_head, h_.n_head_kv, hd, 2 * nq, nq, (uint32_t)in.pos, 0, (uint32_t)in.nb, 1.0f / std::sqrt((float)hd)};
         const std::string kn = kv_fp16_ ? "attend_prefill_256_g_f16" : "attend_prefill_256_g";
-        for (uint32_t t = 0; t < (uint32_t)in.nb;) {
-            const uint32_t sl = attn_sizer_.next((uint64_t)in.pos + t, (uint32_t)in.nb - t);
-            attend_pos = (uint64_t)in.pos + t, attend_tok = sl, part(d, "attend");
-            p.t_base = t;
-            d.run(kn, {qfull_, st.kv_k[i], st.kv_v[i], o_}, p,
-                  MTLSizeMake(ceil_div(sl, 8), h_.n_head_kv, ceil_div(group, 8)), n1(512));
-            t += sl;
-        }
+        for_each_attn_slice(
+            attn_sizer_, (uint64_t)in.pos, (uint32_t)in.nb,
+            [&](const char* n, uint64_t ap, uint32_t at) { attend_pos = ap, attend_tok = at, part(d, n); },
+            [&](uint32_t t, uint32_t sl) {
+                p.t_base = t;
+                d.run(kn, {qfull_, st.kv_k[i], st.kv_v[i], o_}, p,
+                      MTLSizeMake(ceil_div(sl, 8), h_.n_head_kv, ceil_div(group, 8)), n1(512));
+            });
         return;
     }
     const float inv = 1.0f / std::sqrt((float)hd);
     AttnTParams p{h_.n_head, h_.n_head_kv, hd, 2 * nq, nq, DENSE_BLOCK, (uint32_t)in.pos, (uint32_t)in.nb, 0, 0, inv};
-    for (uint32_t t = 0; t < (uint32_t)in.nb;) {
-        const uint32_t sl = attn_sizer_.next((uint64_t)in.pos + t, (uint32_t)in.nb - t);
-        attend_pos = (uint64_t)in.pos + t, attend_tok = sl, part(d, "attend");
-        p.t_base = t;
-        d.run("attend_t", {qfull_, st.kv_k[i], st.kv_v[i], bits_, o_}, p,
-              MTLSizeMake(ceil_div(sl, 8), h_.n_head_kv, group), n1(128));
-        t += sl;
-    }
+    for_each_attn_slice(
+        attn_sizer_, (uint64_t)in.pos, (uint32_t)in.nb,
+        [&](const char* n, uint64_t ap, uint32_t at) { attend_pos = ap, attend_tok = at, part(d, n); },
+        [&](uint32_t t, uint32_t sl) {
+            p.t_base = t;
+            d.run("attend_t", {qfull_, st.kv_k[i], st.kv_v[i], bits_, o_}, p,
+                  MTLSizeMake(ceil_div(sl, 8), h_.n_head_kv, group), n1(128));
+        });
 }
 
 void Pass::moe(Dispatch& d, const MoeWeights& w, int nb) {

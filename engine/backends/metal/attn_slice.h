@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 
 namespace tona::metal {
 
@@ -81,5 +82,27 @@ private:
     bool has_sample_ = false;
     double sec_per_tok_ctx_ = 0.0;
 };
+
+// The runners feed the sizer the GPU time of the command buffers opened as "attend". After the last slice the next
+// buffer opens as kAfterAttend, so the projection and FFN after the attention are not counted as attention time.
+// Counted, they made the sizer keep slices 32 times too small on Ministral 3 at 24K and prefill 0 to 47K 7.5% slower
+// (research/measurements/2026-12-24-mac-ministral-prefill-depth.md). Every model runs its slices through
+// for_each_attn_slice, so none can leave that buffer open.
+inline constexpr const char* kAttend = "attend";
+inline constexpr const char* kAfterAttend = "after_attend";
+
+// open(name, pos, tokens) opens a command buffer part; run(t, tokens) encodes the slice at offset t of the chunk.
+template <class Open, class Run>
+void for_each_attn_slice(const AttnSliceSizer& sizer, uint64_t pos0, uint32_t nb, Open&& open, Run&& run) {
+    for (uint32_t t = 0; t < nb;) {
+        const uint32_t sl = sizer.next(pos0 + t, nb - t);
+        open(kAttend, pos0 + t, sl);
+        run(t, sl);
+        t += sl;
+    }
+    open(kAfterAttend, pos0 + nb, 0u);
+}
+
+inline bool is_after_attend(const char* name) { return std::strcmp(name, kAfterAttend) == 0; }
 
 }  // namespace tona::metal
