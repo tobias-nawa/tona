@@ -178,8 +178,8 @@ int kv_full_copies(const std::string& backend, const std::string& model, int age
     return kv_is_stepped(backend, model) || regions ? 1 : std::max(1, agents);
 }
 
-std::string second_chat_note(const std::string& backend, const Settings& s, double resident_gb) {
-    if (backend == "metal") return unified_second_chat_note(s, resident_gb);
+std::string second_chat_note(const std::string& backend, const Settings& s) {
+    if (backend == "metal") return unified_second_chat_note(s);
     if (backend == "hip" && s.seqs >= 2 && hip_mega_model(s.model))
         return "with " + std::to_string(s.seqs) +
                " agents: a second chat starts at once and takes some speed from the first while both run";

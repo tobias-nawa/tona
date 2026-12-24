@@ -22,6 +22,7 @@ every `no` for a reason.
 | Text embeddings on the graphics card | no | yes | no |
 | The queue or clock is kept awake across an idle gap | yes | no | yes |
 | KV cells in VRAM or in RAM by the loss rule: a short chat loses at most 10% of its decode speed for more context | no | yes | no |
+| Expert slots and KV cells share one pool of pages: slots at the start from the first KV step, context from the smallest slot count | no | yes | no |
 | Plans count a second conversation by its first KV step and state, never out of the first one's context | no | yes | yes |
 | The conversation cache is one block that a page reader may borrow; the live rows wait in RAM and return to the same addresses | yes | yes | no |
 
@@ -48,5 +49,7 @@ every `no` for a reason.
 - The queue or clock is kept awake across an idle gap, cuda: not measured on NVIDIA at request level (#1638)
 - KV cells in VRAM or in RAM by the loss rule: a short chat loses at most 10% of its decode speed for more context, hip: only Inkling plans by the loss share (models/inkling/vram_plan.h); Ornith and Bolt place cells by kv_place.h and the Coder pins the whole cache (#1638)
 - KV cells in VRAM or in RAM by the loss rule: a short chat loses at most 10% of its decode speed for more context, metal: the context comes from the trial builds of auto_ctx.h; no cell is traded for an expert slot, so no curve of slots exists (#1638)
+- Expert slots and KV cells share one pool of pages: slots at the start from the first KV step, context from the smallest slot count, hip: Mega grows its KV in 2 MiB chunks (kv_vmm.h) but its expert slots stay fixed (#1638)
+- Expert slots and KV cells share one pool of pages: slots at the start from the first KV step, context from the smallest slot count, metal: unified memory
 - Plans count a second conversation by its first KV step and state, never out of the first one's context, hip: the plan counts one conversation; a further chat grows its cache at run time out of what is free (mega_kv_dyn.cpp) (#1638)
 - The conversation cache is one block that a page reader may borrow; the live rows wait in RAM and return to the same addresses, metal: the memory is shared with the CPU, a reader allocates beside the cache (#1638)

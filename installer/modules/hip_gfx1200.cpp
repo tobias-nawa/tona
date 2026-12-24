@@ -242,8 +242,8 @@ public:
         return best;
     }
 
-    // Inkling and Ministral run one sequence (engine/backends/hip/runtime/inkling/backend.h, ministral3 seqs()): more
-    // agents queue; the numbers are in core/memory/kv_rows.h
+    // Inkling and Ministral run two sequences (regions of one cache, core/memory/kv_regions.h), Bolt with its drafter
+    // one: more agents queue; the numbers are in core/memory/kv_rows.h
     int max_agents_of(const std::string& model) const override { return kv_max_agents("hip", model); }
 
     Settings recommend(const Hardware& h) const override {
@@ -261,9 +261,28 @@ public:
         }
         s.drafter = default_drafter(s.model, s);
         s.seqs = fit_agents("hip", idle_card(s), s.ram_gb >= kTwoAgentRamGb ? 2 : 1);
+        s.seqs = agents_within_speed_loss(h, s);
         s.ctx = auto_context(s);
         s.prompt_cache_gb = h.disk_free > 150 * GB ? 16 : 4;
         return s;
+    }
+
+    // Decode rate under the settings with the context the plan gives them
+    double decode_of(const Hardware& h, Settings t) const {
+        t.ctx = auto_context(t);
+        const Range r = estimate(h, t, t.model).decode;
+        return 0.5 * (r.lo + r.hi);
+    }
+
+    // The agents of the default: fewer while a lone chat would lose more than kContextLossShare of its speed against
+    // one agent (the share the CUDA start rule uses); the context rule above has already kept every agent usable
+    int agents_within_speed_loss(const Hardware& h, const Settings& s) const {
+        Settings t = s;
+        t.seqs = 1;
+        const double alone = decode_of(h, t);
+        for (t.seqs = s.seqs; t.seqs > 1; t.seqs--)
+            if (decode_of(h, t) >= (1.0 - kContextLossShare) * alone) break;
+        return t.seqs;
     }
 
     // Experts first (every GB of KV cache is a GB less for pinned experts, decode 0.6x without them), then the

@@ -8,10 +8,12 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 
 #include "backends/cuda/plan.h"
 #include "core/plan.h"
+#include "core/setup/lone_cost.h"
 #include "core/setup/q4_files.h"
 #include "models/qwen4exp/qwen4exp.h"
 
@@ -37,6 +39,9 @@ CardTerms card_terms(const Settings& s, int agents, int64_t asked);
 // The Qwen4 family's rule with the head as a variant, as the engine's start picks it (q4_cache.h). The setup does not
 // show it yet: with the head its context is not monotone in the card (see cache_rule_applies).
 int64_t q4_rule_ctx(const Settings& s, const Q4File& f, int agents, int64_t asked);
+
+// What a short chat pays for `agents` conversations against the fastest one-agent start (lone_cost.h)
+std::optional<LoneCost> q4_lone_cost(const Settings& s, const Q4File& f, int agents, int64_t asked);
 
 // True where the setup shows the context the engine's rule gives
 bool cache_rule_applies(const std::string& backend, const std::string& model);
