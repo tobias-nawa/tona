@@ -353,6 +353,24 @@ void PrefillEngine::attn_out_proj(const DevAttn& at, float* attn_out, int n_tok,
     prof_.mark(st, "at_gate_o");
 }
 
+// One layer of a chunk: attention or DeltaNet mixer, then the MoE block
+void PrefillEngine::run_layer(const PrefillReq& req, uint32_t l, int nt, int64_t pos0, cudaStream_t st) {
+    SeqState& seq = *req.seq;
+    const int d = static_cast<int>(h_.d);
+    kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(m_.H, w_.layers()[l].attn_norm.as<float>(), m_.xn_f16, nullptr, d,
+                                               h_.rms_eps);
+    prof_.mark(st, "norm");
+    if (w_.layers()[l].kind == Qwen35LayerKind::DeltaNet) {
+        run_deltanet_layer(seq, l, dn_idx_map_[l], nt, st);
+    } else {
+        run_attn_layer(seq, l, attn_idx_map_[l], nt, pos0, st);
+    }
+    kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(m_.H, w_.layers()[l].post_attn_norm.as<float>(), m_.xn_f16, m_.xn_f32, d,
+                                               h_.rms_eps);
+    prof_.mark(st, "norm");
+    run_moe_layer(l, nt, req.offload, st);
+}
+
 void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
     if (req.n <= 0) return;
     SeqState& seq = *req.seq;
@@ -360,7 +378,7 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
     check_prompt_ids(req);
     if (req.rows && std::any_of(req.tokens, req.tokens + req.n, backend::is_virtual_token)) seq.has_image = true;
     early_begin(req);
-    const int d = static_cast<int>(h_.d);
+    backend::PrefillYieldState ys = req.yield ? backend::make_yield_state(*req.yield) : backend::PrefillYieldState{};
     if (req.nll) req.nll->assign(req.n > 1 ? req.n - 1 : 0, 0.0f);
 
     for (int off = 0; off < req.n; off += chunk_size_) {
@@ -371,18 +389,8 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
         prof_.begin_pass(st);
         embed_chunk(req, off, nt, pos0, st);
         for (uint32_t l = 0; l < h_.n_layer; ++l) {
-            kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(m_.H, w_.layers()[l].attn_norm.as<float>(), m_.xn_f16, nullptr,
-                                                       d, h_.rms_eps);
-            prof_.mark(st, "norm");
-            if (w_.layers()[l].kind == Qwen35LayerKind::DeltaNet) {
-                run_deltanet_layer(seq, l, dn_idx_map_[l], nt, st);
-            } else {
-                run_attn_layer(seq, l, attn_idx_map_[l], nt, pos0, st);
-            }
-            kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(m_.H, w_.layers()[l].post_attn_norm.as<float>(), m_.xn_f16,
-                                                       m_.xn_f32, d, h_.rms_eps);
-            prof_.mark(st, "norm");
-            run_moe_layer(l, nt, req.offload, st);
+            run_layer(req, l, nt, pos0, st);
+            yield_after_layer(req, ys, st, l, nt);
         }
         if (req.mtp) run_mtp_kv_batch(req.slot, nt, pos0, *req.mtp, st);
         if (req.nll) compute_chunk_nll(nt, off, req.n, req.tokens, *req.nll, st);
@@ -390,6 +398,7 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
         prof_.end_pass(st, nt);
         for (int i = 0; i < nt; ++i) seq.tokens.push_back(req.tokens[off + i]);
         seq.pos += nt;
+        yield_after_chunk(req, ys, st, off + nt < req.n);
     }
     cur_axes_ = nullptr;
     if (req.rows && !req.rows->rope.empty()) seq.rope_delta = backend::rope_delta_after(req.rows->rope, seq.pos);

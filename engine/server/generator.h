@@ -306,10 +306,10 @@ private:
         size_t done;
         bool logits;
     };
-    // The n tokens like split_run (run_split.h) says: prefill, then passes of 4 tokens through forward writing the
-    // drafter context along. final = false: a checkpoint inside the prompt, no forward token
+    // The n tokens as split_run (run_split.h) says: prefill, then 4-token passes; final = false: a checkpoint
     RunResult run_prompt(const int32_t* ids, size_t n, bool final = true, bool force = false);
     size_t prefill_slices(const int32_t* ids, size_t m);
+    void hand_over(double window_ms);
     size_t warm_cut(const std::vector<int32_t>& prompt) const;
     void store_warm(PrefillInfo& info, bool logits);
     Source find_source(const std::vector<int32_t>& prompt) const;

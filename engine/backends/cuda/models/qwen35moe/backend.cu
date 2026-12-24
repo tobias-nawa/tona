@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "backends/cuda/cache_rule/ornith_cache.h"
 #include "backends/cuda/ctx_fit.h"
@@ -227,12 +228,29 @@ public:
         sync_stats();
     }
 
+    // The others' turn inside a prefill of slot s: the slot is the prefill's again when they are done, and a prefill
+    // they start meanwhile does not give way in turn
+    backend::PrefillYield yield_for(int s) {
+        backend::PrefillYield y = pf_yield_;
+        if (!y.fn) return y;
+        y.fn = [this, s, fn = pf_yield_.fn](double ms) {
+            const backend::PrefillYield saved = std::exchange(pf_yield_, {});
+            fn(ms);
+            pf_yield_ = saved;
+            run_->use_slot(s);
+        };
+        return y;
+    }
+
     int prefill_chunk() const override { return (pf_ && pf_->available()) ? pf_->chunk_size() : 0; }
     bool kv_reserve(int64_t positions) override {
         const bool ok = run_->kv_reserve(positions);
         sync_kv_pool();
         return ok;
     }
+    bool supports_prefill_layer_yield() const override { return pf_ && pf_->available(); }
+    double prefill_pause_ms() const override { return backend::kPrefillPauseMs; }
+    void set_prefill_yield(const backend::PrefillYield& y) override { pf_yield_ = y; }
     void reset() override {
         run_->reset();
         sync_kv_pool();
@@ -325,8 +343,9 @@ private:
         run_->ensure_kv_capacity(s, run_->cur_mut().pos + n);
         if (run_->has_mtp() && run_->cur().pos > 0) run_->mtp_fill(-1);
         run_->invalidate_pass_window(s);
+        const backend::PrefillYield y = yield_for(s);
         pf_->run({s, &run_->cur_mut(), tokens, n, nll, run_->offload_engine(), run_->mtp_engine(), &prefill_abort(),
-                  image_rows_},
+                  image_rows_, y.fn ? &y : nullptr},
                  run_->stream());
         sync_kv_pool();
     }
@@ -381,6 +400,7 @@ private:
     std::unique_ptr<Weights> w_;
     std::unique_ptr<Runner> run_;
     std::unique_ptr<PrefillEngine> pf_;
+    backend::PrefillYield pf_yield_;  // the server's hook for the others' turn inside a long prefill
     backend::KvPool kv_pool_;
     CudaVramTicker vram_tick_;
     backend::PassCosts pass_costs_{};
