@@ -88,7 +88,9 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   158,988 to 230,210 positions at the same speed within 2%. The automatic context now follows an exact rule that
   allows at most 2.9% decode speed against all experts in memory: with 1.1 GiB used by others, Inkling 2 Mini chose
   248,374 positions and took 1.8% more time per step (32.66 against 33.26 ms). At a requested 262,144 positions decode
-  is 6.6% faster. The card can hold 262,144 positions when asked, and 165,000 with an 8 bit cache.
+  is 6.6% faster. The card can hold 262,144 positions when asked, and 165,000 with an 8 bit cache. DECIDE AT THE FREEZE (out of
+  date: the engine's fit takes a little off a requested 262,144, and the 165,000 is no longer the planner's number; new
+  figures need a measurement file).
 - On NVIDIA cards that cannot hold all experts, the same order makes Inkling 2 Mini answer 31% faster: 25.3 to
   33.1 tok/s with 4 GiB of a 16 GB card in use.
 - Macs grow the cache of Inkling 2 Mini and Qwen4 in steps instead of holding the whole context from the start. At 16K
