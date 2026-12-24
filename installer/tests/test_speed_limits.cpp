@@ -58,20 +58,23 @@ void test_dense_model_larger_than_the_vram_limit() {
     EXPECT(fast > 0 && slow > 0 && slow < 0.85 * fast);
 }
 
-// Inkling runs one sequence on the HIP backend: the page offers one agent and the rate under the settings is one
-void test_inkling_on_hip_runs_one_agent() {
+// A model that runs one sequence on the HIP backend (Bolt with its drafter): the page offers one agent and the rate
+// under the settings is one; Inkling and Ministral run two there (regions of one cache), as every model's limits say
+void test_one_agent_model_on_hip() {
     const in::Hardware hip16 = make_hip_pc(17.1, 66.0);
     const in::Module* m = in::find_module(hip16);
     EXPECT(m != nullptr);
     if (!m) return;
-    EXPECT(m->limits_for("inkling-2-mini-iq3_s").max_agents == 1);
+    const char* const one = "nemotron-bolt-74b-a9b-24gb";
+    EXPECT(m->limits_for(one).max_agents == 1);
+    EXPECT(m->limits_for("inkling-2-mini-iq3_s").max_agents == 2 && m->limits_for("ministral-3-14b").max_agents == 2);
     EXPECT(m->limits_for("ornith-1.5-35b-a3b").max_agents == m->limits().max_agents);
     in::Settings s = m->recommend(hip16);
-    s.seqs = 2, s.model = "inkling-2-mini-iq3_s";
+    s.seqs = 2, s.model = one;
     in::apply_limits(m, s);
     EXPECT(s.seqs == 1);
     s.seqs = 2;
-    EXPECT(m->estimate(hip16, s, "inkling-2-mini-iq3_s").agents == 1);
+    EXPECT(m->estimate(hip16, s, one).agents == 1);
 }
 
 // The Mac headline is the rate of the measured start; two agents of 256K take the room of the experts only in the rate
@@ -96,7 +99,7 @@ int main() {
     return tona::test::guard("speed_limits", [&] {
         return run("speed_limits", [&] {
             test_dense_model_larger_than_the_vram_limit();
-            test_inkling_on_hip_runs_one_agent();
+            test_one_agent_model_on_hip();
             test_mac_headline_does_not_charge_the_configured_context();
         });
     });
