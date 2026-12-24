@@ -92,9 +92,11 @@ public:
         apply_outside(lim, okey);
         apply_cache_rule(m, dev_, sl, lim, kv_opt);
         const int64_t planned_ctx = lim.max_ctx;  // after the rule: only what the dense weights force counts as lowered
-        OffloadPlan op = plan_lowering_ctx(
-            lim, [&](const OffloadLimits& l) { return plan_offload_vram_split(m.plan(), m.hp(), sl, l, kv_opt); },
-            [](const OffloadPlan& p) { return p.dense_fits; });
+        const auto plan_fn = [&](const OffloadLimits& l) {
+            return plan_offload_vram_split(m.plan(), m.hp(), sl, l, kv_opt);
+        };
+        choose_seq_step(lim, plan_fn, nullptr, kContextLossShare);
+        OffloadPlan op = plan_lowering_ctx(lim, plan_fn, [](const OffloadPlan& p) { return p.dense_fits; });
         note_lowered_ctx("CUDA backend", planned_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.max_ctx;
         log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);

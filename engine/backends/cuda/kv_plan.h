@@ -9,9 +9,13 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <functional>
 
 #include "backends/cuda/plan.h"
 #include "core/memory/kv_place.h"
+#include "core/memory/second_chat.h"
+#include "models/context_floors.h"
 
 namespace tona::cuda {
 
@@ -121,6 +125,31 @@ Plan plan_kv_split(const KvShape& sh, const OffloadLimits& lim, const KvPlanOpti
         hot = std::max<int64_t>(0, (hot - cells) / 256 * 256);
     }
     return whole;
+}
+
+// The cells each further conversation reserves (lim.seq_step): the first KV step if a lone chat stays inside the loss
+// budget with it, else half, else none and the others take turns (core/memory/second_chat.h). Logs which case holds.
+// plan_fn(limits) is the model's own planner; step_ms is its price by slots, null while no curve is measured.
+template <class PlanFn>
+backend::SecondChat choose_seq_step(OffloadLimits& lim, PlanFn&& plan_fn, const std::function<double(int)>& step_ms,
+                                    double budget) {
+    if (lim.seqs <= 1) return {lim.seq_step};
+    // A reserve that moves the lone chat's KV off the card (a split the lone chat would not have) is no reserve: the
+    // lone chat keeps the placement it has alone
+    int64_t hot_alone = -1;
+    const auto slots_of = [&](int64_t step) {
+        OffloadLimits l = lim;
+        l.seq_step = step;
+        auto p = plan_fn(l);
+        const OffloadPlan& b = base_of(p);
+        if (step == 0) hot_alone = b.kv_hot;
+        return b.dense_fits && b.kv_hot == hot_alone ? b.slots_per_layer : 0;
+    };
+    const backend::SecondChat c = backend::choose_second_chat(slots_of, step_ms, budget, lim.seq_step);
+    lim.seq_step = c.step;
+    std::fprintf(stderr, "second chat: %s (reserve %lld cells; a lone chat keeps %d of %d slots per layer)\n",
+                 backend::second_chat_text(c), static_cast<long long>(c.step), slots_of(c.step), slots_of(0));
+    return c;
 }
 
 // The Ornith family (qwen35moe): attention layers of equal rows, an MTP layer per sequence

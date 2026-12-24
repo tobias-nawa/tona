@@ -72,14 +72,13 @@ public:
         apply_outside(lim, okey);
         const size_t mtp_wb = q4_mtp_weight_bytes(o.mtp);
         const KvShape shape{1, 0, sl.kv_row(), sl.kv_row(), 0, static_cast<int>(m.hp().n_expert_used)};
-        OffloadPlan op = plan_lowering_ctx(
-            lim,
-            [&](const OffloadLimits& l) {
-                return plan_kv_split<OffloadPlan>(shape, l, kv_opt, [&](const OffloadLimits& h) {
-                    return plan_q4_offload_vram(m.plan(), m.hp(), sl, h, mtp_wb);
-                });
-            },
-            [](const OffloadPlan& p) { return p.dense_fits; });
+        const auto plan_fn = [&](const OffloadLimits& l) {
+            return plan_kv_split<OffloadPlan>(shape, l, kv_opt, [&](const OffloadLimits& h) {
+                return plan_q4_offload_vram(m.plan(), m.hp(), sl, h, mtp_wb);
+            });
+        };
+        choose_seq_step(lim, plan_fn, nullptr, kContextLossShare);
+        OffloadPlan op = plan_lowering_ctx(lim, plan_fn, [](const OffloadPlan& p) { return p.dense_fits; });
         note_lowered_ctx("CUDA qwen4exp", o.max_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.max_ctx;
         log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);

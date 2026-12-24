@@ -153,11 +153,14 @@ struct OffloadLimits {
     backend::Priority priority = backend::Priority::Balanced;
     int forced_slots = -1;  // >= 0 overrides computed slots_per_layer
     bool enable_mtp = true;
-    bool has_watchdog = false;        // Windows WDDM / display GPU timeout active
-    int requested_prefill_chunk = 0;  // 0 = auto, < 0 = disable chunked prefill
-    bool can_map_host = true;         // zero-copy pinned host tok_embd when offloaded
-    int sweep_override = 0;           // chunks per sweep, 0 = by the VRAM budget
-    int ring_depth = -1;              // expert prefetch ring: < 0 = auto, 0 = off, > 0 = forced depth
+    bool has_watchdog = false;                       // Windows WDDM / display GPU timeout active
+    int requested_prefill_chunk = 0;                 // 0 = auto, < 0 = disable chunked prefill
+    bool can_map_host = true;                        // zero-copy pinned host tok_embd when offloaded
+    int sweep_override = 0;                          // chunks per sweep, 0 = by the VRAM budget
+    int ring_depth = -1;                             // expert prefetch ring: < 0 = auto, 0 = off, > 0 = forced depth
+    int64_t seq_step = backend::kDefaultKvStepInit;  // cells each further conversation reserves (second_chat.h)
+
+    backend::SeqCount count() const { return {seqs, seq_step}; }
 };
 
 struct OffloadPlan {
@@ -189,8 +192,8 @@ struct OffloadPlan {
 };
 
 // Estimate VRAM needed for embedded MTP head (layer weights, truncated LM head, MTP KV, scratch).
-inline size_t estimate_mtp_vram(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl, int seqs,
-                                int64_t max_ctx) {
+inline size_t estimate_mtp_vram(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl,
+                                backend::SeqCount seqs, int64_t max_ctx) {
     if (h.n_mtp == 0 || wp.mtp == 0) return 0;
     constexpr size_t kTruncRows = 41500 + 8192;  // MtpList::Wide + default TONA_MTP_DYN
     const size_t head_rb = (h.vocab > 0) ? (wp.dense_lm_head / h.vocab) : 0;
@@ -410,11 +413,10 @@ inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& 
                                      const OffloadLimits& lim) {
     OffloadPlan p;
     p.n_expert = static_cast<int>(h.n_expert);
-    const size_t n_seq = static_cast<size_t>(std::max(1, lim.seqs));
     const int64_t vram_cells = std::min(lim.max_ctx, lim.kv_hot);
     const size_t state_first = 3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, vram_cells)) * sl.kv_row();
-    const size_t extra_kv = (n_seq - 1) * 3 * sl.recurrent +
-                            static_cast<size_t>(backend::counted_cells(lim.seqs, std::max<int64_t>(1, vram_cells)) -
+    const size_t extra_kv = static_cast<size_t>(lim.count().extra()) * 3 * sl.recurrent +
+                            static_cast<size_t>(backend::counted_cells(lim.count(), std::max<int64_t>(1, vram_cells)) -
                                                 std::max<int64_t>(1, vram_cells)) *
                                 sl.kv_row();
     const size_t state_kv = state_first + extra_kv;
@@ -427,7 +429,7 @@ inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& 
     p.prefill_chunk = choose_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk, lim.has_watchdog);
     p.prefill_pool_bytes = estimate_prefill_pool_bytes(h, p.prefill_chunk, wp.expert_bytes);
     const size_t static_pf = (p.prefill_chunk > 0) ? p.prefill_pool_bytes : 0;
-    const size_t mtp_b = lim.enable_mtp ? estimate_mtp_vram(wp, h, sl, lim.seqs, lim.max_ctx) : 0;
+    const size_t mtp_b = lim.enable_mtp ? estimate_mtp_vram(wp, h, sl, lim.count(), lim.max_ctx) : 0;
     if (try_plan_resident(wp, state_kv, static_pf, mtp_b, lim, p)) return p;
 
     plan_host_tier(wp, lim, p);

@@ -8,6 +8,7 @@
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/kv_pieces.h"
+#include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/kolibri1/kernels_sparse.h"
 #include "backends/cuda/models/kolibri1/plan.h"
 #include "backends/cuda/models/kolibri1/runner.h"
@@ -61,7 +62,10 @@ public:
         kolibri::kolibri_check_shapes(m.hp());
         const int seqs = kolibri_seqs_from_env();
         const kolibri::KolibriSeqLayout sl = kolibri::compute_kolibri_seq_layout(m.hp(), max_ctx_);
-        const OffloadLimits lim = kolibri_read_limits(dev_, max_ctx_, seqs);
+        OffloadLimits lim = kolibri_read_limits(dev_, max_ctx_, seqs);
+        choose_seq_step(
+            lim, [&](const OffloadLimits& l) { return kolibri::plan_kolibri_offload_vram(m.plan(), m.hp(), sl, l); },
+            nullptr, kContextLossShare);
         const kolibri::KolibriOffloadPlan op = kolibri::plan_kolibri_offload_vram(m.plan(), m.hp(), sl, lim);
         if (!op.base.dense_fits) {
             throw std::runtime_error(cuda_refusal_text("Kolibri 1", op.base.fixed_vram_bytes, op.base.usable_vram_bytes,

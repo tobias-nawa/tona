@@ -6,6 +6,7 @@
 
 #include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
+#include "backends/cuda/tests/plan_lone_chat.h"
 #include "backends/cuda/vram_audit.h"
 #include "testing/test_support.h"
 
@@ -158,6 +159,9 @@ void test_second_conversation_costs_the_first_nothing_but_its_state() {
         EXPECT(two.max_ctx == one.max_ctx && two.kv_hot == one.kv_hot);
         EXPECT(two.slots_per_layer <= one.slots_per_layer);
         EXPECT(static_cast<size_t>(one.slots_per_layer - two.slots_per_layer) <= extra / slot_bytes + 1);
+        lim.seqs = 1;
+        test_lone::expect_lone_chat_keeps(
+            lim, [&](const OffloadLimits& l) { return plan_offload_vram_split(wp, hp, sl, l); });
     }
 }
 

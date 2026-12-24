@@ -137,12 +137,12 @@ inline Q4SeqLayout compute_q4_seq_layout(const Hparams& h, bool kv_int8 = false)
 }
 
 inline size_t estimate_q4_mtp_vram(size_t mtp_weights_bytes, const WeightPlan& wp, const Hparams& h,
-                                   const Q4SeqLayout& sl, int seqs, int64_t max_ctx) {
+                                   const Q4SeqLayout& sl, backend::SeqCount seqs, int64_t max_ctx) {
     if (mtp_weights_bytes == 0) return 0;
     constexpr size_t kTruncRows = 41500 + 8192;
     const size_t head_rb = (h.vocab > 0) ? (wp.dense_lm_head / h.vocab) : 0;
     const size_t trunc_head = std::min(static_cast<size_t>(h.vocab), kTruncRows) * head_rb;
-    const size_t n_seq = static_cast<size_t>(std::max(1, seqs));
+    const size_t n_seq = 1 + static_cast<size_t>(seqs.extra());
     const int64_t cells = std::max<int64_t>(1, backend::counted_cells(seqs, max_ctx));
     const size_t mtp_kv = static_cast<size_t>(cells) * 2 * sl.kv_half_one;
     const size_t n_blk = static_cast<size_t>(cells / std::max<uint32_t>(1, h.idx_block) + n_seq);
@@ -312,9 +312,9 @@ inline size_t reserve_with_first_mtp(OffloadPlan& p, size_t first_fixed, size_t 
 // (core/memory/seq_kv_terms.h)
 inline size_t q4_extra_kv_bytes(const Hparams& h, const Q4SeqLayout& sl, const OffloadLimits& lim, int64_t vram_cells) {
     const int64_t cells = std::max<int64_t>(1, vram_cells);
-    const size_t others = static_cast<size_t>(std::max(1, lim.seqs) - 1);
-    const size_t step = static_cast<size_t>(backend::counted_cells(lim.seqs, cells) - cells) * sl.kv_row();
-    const size_t pool = sl.idx_pool_bytes(backend::counted_cells(lim.seqs, lim.max_ctx), h.idx_block, h.idx_dim) -
+    const size_t others = static_cast<size_t>(lim.count().extra());
+    const size_t step = static_cast<size_t>(backend::counted_cells(lim.count(), cells) - cells) * sl.kv_row();
+    const size_t pool = sl.idx_pool_bytes(backend::counted_cells(lim.count(), lim.max_ctx), h.idx_block, h.idx_dim) -
                         sl.idx_pool_bytes(lim.max_ctx, h.idx_block, h.idx_dim);
     return others * 3 * sl.recurrent + step + pool;
 }
@@ -337,7 +337,8 @@ inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, 
     p.prefill_chunk = choose_q4_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk, lim.has_watchdog);
     const size_t pf_res =
         (p.prefill_chunk > 0) ? estimate_q4_prefill_pool_bytes(h, p.prefill_chunk, lim.max_ctx, wp.expert_bytes, 1) : 0;
-    const size_t mtp_b = lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, lim.seqs, lim.max_ctx) : 0;
+    const size_t mtp_b =
+        lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, lim.count(), lim.max_ctx) : 0;
     // Resident prefill never copies experts over PCIe, so sweep = 1 avoids dead multi-chunk lane/stage VRAM.
     if (try_plan_resident(wp, state_kv, pf_res, mtp_b, lim, p)) {
         p.sweep_chunks = 1;

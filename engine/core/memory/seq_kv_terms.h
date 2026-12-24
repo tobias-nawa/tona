@@ -14,10 +14,18 @@
 
 namespace tona::backend {
 
-// Cells the plan reserves for n conversations of at most `cells` cells each.
-inline int64_t counted_cells(int n_seq, int64_t cells) {
-    const int64_t extra = std::max(0, n_seq - 1);
-    return cells + extra * kv_step_init(cells);
+// The conversations a plan counts: `seqs` of them, each one after the first reserving `step` cells (0: nothing, the
+// others take turns, see second_chat.h)
+struct SeqCount {
+    int seqs = 1;
+    int64_t step = kDefaultKvStepInit;
+    SeqCount(int n = 1, int64_t s = kDefaultKvStepInit) : seqs(n), step(s) {}
+    int extra() const { return step > 0 ? std::max(0, seqs - 1) : 0; }
+};
+
+// Cells the plan reserves for the conversations of at most `cells` cells each.
+inline int64_t counted_cells(const SeqCount& sc, int64_t cells) {
+    return cells + sc.extra() * kv_step_init(cells, std::max<int64_t>(1, sc.step));
 }
 
 // What of the further conversations' bytes the plan reserves: all of them when they fit next to the first

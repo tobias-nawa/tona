@@ -84,14 +84,13 @@ public:
         int used = 0;  // experts a token uses in the MoE blocks
         for (const NemotronLayer& l : m.layers()) used = std::max<int>(used, static_cast<int>(l.n_used));
         const KvShape shape{1, 0, sl.kv_row_bytes, sl.kv_row_bytes, 0, used};
-        NhOffloadPlan op = plan_lowering_ctx(
-            lim,
-            [&](const OffloadLimits& l) {
-                return plan_kv_split<NhOffloadPlan>(shape, l, kv_opt, [&](const OffloadLimits& h) {
-                    return plan_nh_offload_vram(m.plan(), m.hp(), m.layers(), sl, h);
-                });
-            },
-            [](const NhOffloadPlan& p) { return p.base.dense_fits; });
+        const auto plan_fn = [&](const OffloadLimits& l) {
+            return plan_kv_split<NhOffloadPlan>(shape, l, kv_opt, [&](const OffloadLimits& h) {
+                return plan_nh_offload_vram(m.plan(), m.hp(), m.layers(), sl, h);
+            });
+        };
+        choose_seq_step(lim, plan_fn, nullptr, kContextLossShare);
+        NhOffloadPlan op = plan_lowering_ctx(lim, plan_fn, [](const NhOffloadPlan& p) { return p.base.dense_fits; });
         note_lowered_ctx("CUDA nemotron_h_moe", o.max_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.base.max_ctx;
         log_kv_split(op.base, lim.max_ctx, sl.kv_row_bytes, kv_int8);

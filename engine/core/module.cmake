@@ -31,6 +31,7 @@ tona_unit_test(kv_place_core SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_pla
 tona_unit_test(cache_rule SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cache_rule.cpp)
 tona_unit_test(slot_patch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_slot_patch.cpp)
 tona_unit_test(slot_life SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_slot_life.cpp)
+tona_unit_test(second_chat SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_second_chat.cpp)
 tona_unit_test(slot_seed SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_slot_seed.cpp)
 tona_unit_test(cpu_cost SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_cost.cpp)
 tona_unit_test(route_rank SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_route_rank.cpp)
