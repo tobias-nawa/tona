@@ -190,6 +190,21 @@ void test_search_words_match_exactly_only() {
     CHECK(recall_hits(docs, "ledgers", 0.5, 1, o).size() == 1);      // the section text itself still does
 }
 
+// Fallback: search words act only when the words of the sections find nothing, so a request that the plain ranking
+// answers cannot change
+void test_search_words_as_fallback() {
+    std::vector<std::string> a = {"ledgerd", "retries", "service"}, b = {"parser", "report", "tests"};
+    add_search_terms(b, {"ledgerd", "bookkeeping"}, TermOptions{});
+    const std::vector<const std::vector<std::string>*> docs = {&a, &b};
+    RecallOptions mixed, fall;
+    fall.search_fallback = true;
+    CHECK(recall_hits(docs, "bookkeeping", 0.5, 1, mixed).size() == 1);
+    CHECK(recall_hits(docs, "bookkeeping", 0.5, 1, fall).size() == 1);  // nothing else finds it: the words answer
+    CHECK(recall_hits(docs, "ledgerd", 0.5, 1, fall).size() == 1);      // the plain ranking answers: section a only
+    CHECK(recall_hits(docs, "ledgerd", 0.5, 1, fall)[0].cand == 0);
+    CHECK(recall_hits(docs, "unrelated", 0.5, 1, fall).empty());
+}
+
 }  // namespace
 
 int main() {
@@ -204,6 +219,7 @@ int main() {
     test_cover_counts_known_words_only();
     test_search_words_match_exactly_only();
     test_store_indexes_with_the_options();
+    test_search_words_as_fallback();
     std::puts("recall_words: ok");
     return 0;
 }

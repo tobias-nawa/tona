@@ -99,6 +99,7 @@ bool set_option(Opts& o, const std::string& k, double v) {
         {"--contained", [&] { o.recall.contained = v != 0; }},
         {"--cover-known", [&] { o.recall.cover_known_only = v != 0; }},
         {"--unknown-weight", [&] { o.recall.unknown_weight = v; }},
+        {"--search-fallback", [&] { o.recall.search_fallback = v != 0; }},
         {"--request-weight", [&] { o.request_weight = v != 0; }},
     };
     const auto it = setters.find(k);

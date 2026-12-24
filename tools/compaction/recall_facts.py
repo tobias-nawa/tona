@@ -85,7 +85,7 @@ def select(name):
         rows = [[*line.split("|"), "", ""] for line in TABLE.strip().splitlines()]
         de = GERMAN["facts"]
     else:
-        raw = json.loads((QUALITY / ("recall-set3.json" if name == "3" else "recall-set2.json")).read_text())
+        raw = json.loads((QUALITY / f"recall-set{name}.json").read_text())
         GERMAN, EN = raw["de"], raw["en"]
         rows = [line.split("|") for line in raw["table"].splitlines()]
         de = raw["facts_de"]

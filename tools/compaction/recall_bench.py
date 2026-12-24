@@ -273,7 +273,7 @@ def main(argv=None):
     ap.add_argument("--label", default="baseline")
     ap.add_argument(
         "--facts",
-        choices=("1", "2", "3"),
+        choices=("1", "2", "3", "4"),
         default="1",
         help="fact set; 2 and 3 were written after the options were fixed",
     )
