@@ -48,6 +48,20 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   decisions far back in the chat are answered right; the old build found none of the 15 decisions beyond its cap.
   Shortening a long chat takes about a third of the processor time (42.2 to 14.7 s over 46 replayed sessions, same
   prompts).
+- On NVIDIA cards Inkling 2 Mini reads a long prompt faster: on a 16 GB card with 4 GB held by other programs a prompt
+  of 20,905 tokens takes 15.4 s instead of 20.2 s (prefill). The width of the pass is chosen by the seconds it saves
+  and costs.
+- A reply that repeats one short unit over and over ends on its own, after 4,096 tokens of repeats plus the longest
+  repeat in your request (a pasted table or array is copied freely). Nothing is held back while it streams, so no reply
+  is delayed. A loop no longer runs to `max_tokens`: with a budget of 8,192 tokens it uses half of it, with 32,768 an
+  eighth. `TONA_LOOP_GUARD=off` switches it off.
+- On a Mac, stopping a question in Ministral 3 takes 1.2 s instead of 7.3 s. DECIDE AT THE FREEZE (no measurement file
+  yet for these two numbers).
+- `tona-server` names a `TONA_*` setting that nothing reads (a typo or an old name) in one line at the start, with the
+  close match when there is one, instead of ignoring it silently.
+- The status shows the drafter the engine really runs, and says why it runs none when one was asked for.
+- Setup recommends only models that fit the machine, and counts the memory of Ministral 3 on a Mac from the same
+  buffers the engine counts at its start.
 - Sampling: presence, frequency and repetition penalty, `min_p` and `logit_bias`. The server lists the request fields it
   ignores in the header `X-Tona-Ignored-Fields` and maps `output_config.format` to a JSON schema.
 - Audio: WebM with Opus, AIFF, CAF and ALAC in M4A on every platform, and AAC (M4A and ADTS) on Linux, Windows and
@@ -119,11 +133,13 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   +35.2%, 8 prompts).
 - The setup counts the extra memory of the cache indexes and the drafter cache, so it offers a context that fits when
   you want four agents: NVIDIA 12 GB with the Coder 4 x 146,703 positions, NVIDIA 8 GB with Qwen4 2 x 134,875, AMD 8 GB
-  with Qwen4 3 x 137,845 (each showed 4 x 262,144 before), AMD with 32 GB RAM and Ornith 4 x 81,920 (was 4 x 74,752).
+  with Qwen4 3 x 137,845 (each showed 4 x 262,144 before). DECIDE AT THE FREEZE (moving: Bolt and Ornith with 32 GB RAM wait for the RAM terms
+  of the setup; the Ornith row of 4 x 81,920 was wrong and is gone).
 - On NVIDIA cards a 16 GB card with an 8-bit cache and the drafter holds a longer context for Inkling 2 Mini: 138,625
-  positions measured on an idle card.
+  positions measured on an idle card. DECIDE AT THE FREEZE (moving: the NVIDIA contexts of Inkling are being checked).
 - The setup shows the context the engine will really give, not an estimate of its own. On a Mac with 16 GB it offers
-  Ministral 3 14B for knowledge instead of a model that would not start.
+  Ministral 3 14B for knowledge instead of a model that would not start. DECIDE AT THE FREEZE (moving: the Mac contexts
+  of all models; a slow zone below the memory limit was found and new rows follow).
 - While a displaced chat is written to the SSD, other requests keep being answered.
 - On a Mac, stopping a question frees the engine at once: the next small answer comes after 2.7 s instead of 7.5 s (Inkling 2 Mini).
 - A busy engine is no longer reported as stopped in the app, `tona update`, `tona ocr` and `tona transcribe`; the app
