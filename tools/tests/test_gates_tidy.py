@@ -123,8 +123,8 @@ def test_include_graph(repo):
     assert users["engine/util.h"] == {"engine/mid.h", "engine/sub/b.cpp"}
     assert tidy.including_sources("engine/util.h", "engine/", users) == {"engine/a.cpp", "engine/sub/b.cpp"}
     assert tidy.including_sources("engine/lonely.h", "engine/", users) == set()
-    assert tidy.resolve_include("engine/a.cpp", "mid.h", "engine/") == "engine/mid.h"
-    assert tidy.resolve_include("engine/a.cpp", "missing.h", "engine/") is None
+    assert tidy.resolve_include(repo, "engine/a.cpp", "mid.h", "engine/") == "engine/mid.h"
+    assert tidy.resolve_include(repo, "engine/a.cpp", "missing.h", "engine/") is None
 
 
 def test_include_graph_covers_objective_cpp_direct_and_transitive(repo):
@@ -176,13 +176,28 @@ def test_plan_sources_lints_headers_through_their_includers(repo):
     assert sources == ["engine/a.cpp"] and orphans == ["engine/lonely.h"]
 
 
+def test_plan_sources_reads_the_tree_once(repo, monkeypatch):
+    # One git process per include and a new include map per changed header took longer than the lint itself
+    names = [f"engine/h{i}.h" for i in range(20)]
+    for name in names:
+        write(repo, name, "int f();\n")
+    write(repo, "engine/a.cpp", "".join(f'#include "h{i}.h"\n' for i in range(20)))
+    commit_all(repo)
+    started = []
+    real_run = subprocess.run
+    monkeypatch.setattr(tidy.subprocess, "run", lambda *a, **k: started.append(a[0]) or real_run(*a, **k))
+    sources, orphans = tidy.plan_sources(names, {str(repo / "engine/a.cpp")})
+    assert (sources, orphans) == (["engine/a.cpp"], [])
+    assert len(started) <= 5, f"{len(started)} processes for {len(names)} headers"
+
+
 def test_config_dir_is_the_nearest_clang_tidy(repo):
     write(repo, ".clang-tidy")
     write(repo, "engine/backends/hip/.clang-tidy")
     write(repo, "engine/backends/hip/runtime/k.cpp")
     write(repo, "engine/a.cpp")
-    assert tidy.config_dir("engine/backends/hip/runtime/k.cpp") == repo / "engine/backends/hip"
-    assert tidy.config_dir("engine/a.cpp") == repo
+    assert tidy.config_dir(repo, "engine/backends/hip/runtime/k.cpp") == repo / "engine/backends/hip"
+    assert tidy.config_dir(repo, "engine/a.cpp") == repo
 
 
 def test_small_helpers(repo):
