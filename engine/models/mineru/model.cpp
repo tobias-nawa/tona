@@ -73,6 +73,7 @@ public:
     }
     int batch_size() const override { return engine_->max_seqs(); }
     void begin_page() override { engine_->begin_page(); }
+    void begin_region(int calls_left) override { engine_->begin_region(calls_left); }
 
 private:
     void offer_gpu(const GpuOffer& offer) {

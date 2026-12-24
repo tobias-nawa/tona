@@ -71,14 +71,11 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_
         s.trail_o.alloc(trail * h.d * 4);
         s.trail_f.alloc(trail * h.d * 4);
         s.local = h.is_local(v.layer);
-        const size_t rows = s.local ? (size_t)ring_len : (size_t)kv_rows;
-        if (kv_int8 && !s.local) {
-            s.kv8.alloc(rows * (size_t)kv8::row_bytes((int)h.n_head_kv, (int)h.head_dim, kv8::row_format_of(kv_fmt)));
-            continue;
-        }
-        s.kc.alloc(rows * kv * 2);
-        s.vc.alloc(rows * kv * 2);
+        if (!s.local) continue;  // the global caches come from one block, below
+        s.kc.alloc((size_t)ring_len * kv * 2);
+        s.vc.alloc((size_t)ring_len * kv * 2);
     }
+    carve_kv();
     reset();
 }
 
@@ -445,7 +442,7 @@ void IkForward::Impl::fetch_logits(int n_log, float* out) {
 CudaGraphExec* IkForward::Impl::graph_for(int n, int n_log) {
     if (!wide_pass && n <= 8 && !trace) {
         const int64_t key = (row0 << 16) + n * 16 + n_log;  // the graph holds the cache addresses of its region
-        if (sealed && !graph_narrow.count(key)) return nullptr;
+        if (!graph_start_ok()) return nullptr;
         return &graph_narrow[key];
     }
     if (wddm_flush_stride > 0 && n >= 512) return nullptr;
@@ -463,6 +460,7 @@ void IkForward::Impl::run(const int32_t* tokens, int n, int n_log, float* out, r
     if (pos + n > region_rows) throw std::runtime_error("IkForward: context length exceeded");
     trace = tr && tr->want_named && n == 1 ? tr : nullptr;  // a trace copies to the host: no graph for it
     nt = n, n_logits = n_log, tok_off = 0, wide_pass = force_wide || n > 8;
+    feat_rows = wide_pass ? 0 : n;
     upload_inputs(tokens, n);
     // The graphs: narrow passes (decode + verify), and full chunks without logits (prefill)
     prof_window.before(n, (long)pos);

@@ -5,8 +5,11 @@
 // while the first runs, with the second moved down to row 0 when the first leaves and it outgrows its region, and with
 // the first growing into the rows of the second after that one left. A request past the border fails and leaves the
 // other conversation's rows alone. Synthetic model (testing/mini_ministral3.h), int8 and F16 KV cache. Needs the GPU.
+#include <hip/hip_runtime.h>
+
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <string>
@@ -73,6 +76,49 @@ int differ(const Logits& a, const Logits& b, const char* what) {
     for (size_t i = 0; i < std::min(a.size(), b.size()); i++)
         bad += std::memcmp(a[i].data(), b[i].data(), a[i].size() * sizeof(float)) != 0;
     std::printf("  %s: %zu passes, %d not bit-identical\n", what, a.size(), bad);
+    return bad;
+}
+
+// One loan of the whole cache block, overwritten with a pattern (not zero: a row that comes back wrong must differ)
+int one_loan(tona::backend::Backend& bk, const char* what) {
+    const size_t cap = bk.lend_capacity();
+    void* p = cap ? bk.lend_scratch(cap) : nullptr;
+    if (!p) {
+        std::printf("  loan %s: refused (capacity %zu)\n", what, cap);
+        return 1;
+    }
+    if (hipMemset(p, 0xA5, cap) != hipSuccess || hipDeviceSynchronize() != hipSuccess) std::abort();
+    bk.return_scratch();
+    return 0;
+}
+
+struct Refs {
+    const Logits *a, *b;
+};
+
+// The page reader borrows the cache block between passes (Backend::lend_scratch): the used rows of both conversations
+// wait in host memory, the block is overwritten with a pattern, the rows come back; every pass is bit for bit that of
+// the run without a loan
+int loan_scenario(tona::backend::Backend& bk, size_t V, const Chat& pa, const Chat& pb, const Refs& refs) {
+    int bad = 0;
+    Chat a = pa, b = pb;
+    bk.deactivate_slot(1);
+    bk.deactivate_slot(0);
+    bad += one_loan(bk, "with no conversation");
+    a.seq.resize(120), b.seq.resize(120);
+    begin(bk, a);
+    steps(bk, a, 10, V);
+    bad += one_loan(bk, "with one conversation");
+    begin(bk, b);
+    steps(bk, b, 8, V);
+    for (int round = 0; round < 3; round++) {
+        bad += one_loan(bk, "with two conversations");
+        steps(bk, a, 7, V), steps(bk, b, 5, V);
+    }
+    while (a.done < a.seq.size() || b.done < b.seq.size()) steps(bk, a, 5, V), steps(bk, b, 3, V);
+    Logits ra5((*refs.a).begin(), (*refs.a).begin() + (ptrdiff_t)a.got.size()),
+        rb5((*refs.b).begin(), (*refs.b).begin() + (ptrdiff_t)b.got.size());
+    bad += differ(a.got, ra5, "A through the loans") + differ(b.got, rb5, "B through the loans");
     return bad;
 }
 
@@ -146,6 +192,8 @@ int run(bool f16, const std::string& path) {
     steps(*bk, b, 200, V);
     Logits rb2(ref_b.begin(), ref_b.begin() + (ptrdiff_t)b.got.size());
     bad += differ(b.got, rb2, "B after A's rejected prompt");
+
+    bad += loan_scenario(*bk, V, pa, pb, {&ref_a, &ref_b});
     return bad;
 }
 

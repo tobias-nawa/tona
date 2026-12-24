@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "core/spec/mtp_stash.h"
 #include "core/spec/mtp_track.h"
 #include "models/qwen4exp/mtp_vocab.h"
 #include "testing/test_support.h"
@@ -354,6 +355,79 @@ void test_unstash_without_mtp_catch_up() {
     EXPECT(unknown_hits == 6);
 }
 
+// A restore with the head's rows: the tracker stands where it stood at the save, the saved h is the one of the entry
+// before it, and the next fill computes only what came after: no entry with h = 0 and no pass for the old part
+void test_unstash_with_head() {
+    MtpTrack t;
+    t.valid = 40, t.hlast_pos = 39, t.tent = 5, t.pos = 36, t.nb = 4;
+    t.on_save();
+    const backend::HeadSaved kept{t.snap_valid, t.snap_hlast_pos};
+    uint8_t bytes[2 * sizeof(int64_t)];
+    backend::put_head_saved(bytes, kept);
+    const backend::HeadSaved back = backend::get_head_saved(bytes);
+    EXPECT(back.valid == 40 && back.hlast_pos == 39);
+
+    MtpTrack u;
+    u.valid = 3, u.hlast_pos = 2;
+    u.on_unstash_with_head(41, back.valid, back.hlast_pos);
+    EXPECT(u.valid == 40 && u.hlast_pos == 39 && u.tent == -1 && u.scan == 0 && u.nb == 0 && u.pos == 0);
+    EXPECT(u.snap_valid == 40 && u.snap_hlast_pos == 39);
+
+    std::vector<int32_t> tokens(41, 7);
+    int32_t toks[4]{};
+    const float* hs[4]{};
+    std::vector<int64_t> starts;
+    int unknown_hits = 0, saved_hits = 0;
+    const backend::PassWindow none{false, 0, 0};
+    u.catch_up(
+        {tokens, 41, 9}, {4, toks, hs},
+        [&](int64_t q) -> const float* {
+            const backend::HLoc loc = u.h_of(q, none);
+            unknown_hits += (loc.src == HSource::Unknown);
+            saved_hits += (loc.src == HSource::Saved);
+            return nullptr;
+        },
+        [&](int64_t p, int, bool) { starts.push_back(p); });
+    EXPECT(starts.size() == 1 && starts[0] == 40);  // one chunk: entry 40 and the next token
+    EXPECT(saved_hits == 1 &&
+           unknown_hits == 1);  // h of 39 saved; the one of 40 is the next token's own, computed in the chunk
+
+    // a save taken before the head had caught up to the end continues from where it was; a position beyond the
+    // restored one cannot count
+    MtpTrack w;
+    w.on_unstash_with_head(30, 40, 39);
+    EXPECT(w.valid == 30 && w.hlast_pos == -1);
+}
+
+// The sizes of a snapshot with and without the head
+void test_head_snapshot_sizes() {
+    const backend::HeadStashShape head{1024, 1024, 8192};  // F16: K and V of 1,024 bytes
+    const backend::HeadStashShape int8{1152, 0, 8192};     // int8 rows: K holds both, V has none
+    const backend::HeadStashShape none;
+    const size_t rec = 1000, row = 5000, pos = 17;
+    EXPECT(head.row() == 2048 && head.fixed() == 16 + 8192 && none.fixed() == 0);
+    const std::vector<size_t> planes = backend::planes_with_head({2500, 2500}, head);
+    EXPECT(planes.size() == 4 && planes[2] == 1024 && planes[3] == 1024);
+    EXPECT(backend::planes_with_head({2500, 2500}, none).size() == 2);
+    size_t sum = 0;
+    for (const size_t w : planes) sum += w;
+    EXPECT(sum == row + head.row());  // the planes add up to the row the stash counts
+    const std::vector<size_t> planes8 = backend::planes_with_head({2500, 2500}, int8);
+    EXPECT(planes8.size() == 3 && planes8[2] == 1152 && int8.row() == 1152 && int8.fixed() == 16 + 8192);
+    EXPECT(backend::classify_snapshot(rec + int8.fixed(), pos * (row + 1152), pos, rec, row, int8) ==
+           backend::HeadIn::kHead);
+    EXPECT(backend::classify_snapshot(rec + int8.fixed(), pos * (row + 2048), pos, rec, row, int8) ==
+           backend::HeadIn::kInvalid);  // the head's format is not the snapshot's
+    EXPECT(backend::stash_bytes_with(rec, pos, row, 64, head) == rec + 16 + 8192 + pos * (row + 2048) + 64);
+    EXPECT(backend::stash_bytes_with(rec, pos, row, 64, none) == rec + pos * row + 64);
+    using backend::HeadIn;
+    EXPECT(backend::classify_snapshot(rec, pos * row, pos, rec, row, head) == HeadIn::kNone);
+    EXPECT(backend::classify_snapshot(rec + head.fixed(), pos * (row + 2048), pos, rec, row, head) == HeadIn::kHead);
+    EXPECT(backend::classify_snapshot(rec + head.fixed(), pos * (row + 2048), pos, rec, row, none) == HeadIn::kInvalid);
+    EXPECT(backend::classify_snapshot(rec, pos * (row + 2048), pos, rec, row, head) == HeadIn::kInvalid);
+    EXPECT(backend::classify_snapshot(rec + head.fixed(), pos * row, pos, rec, row, head) == HeadIn::kInvalid);
+}
+
 }  // namespace
 
 int main() {
@@ -365,5 +439,7 @@ int main() {
         test_pass_and_fill();
         test_unstash_without_mtp_state();
         test_unstash_without_mtp_catch_up();
+        test_unstash_with_head();
+        test_head_snapshot_sizes();
     });
 }

@@ -54,6 +54,7 @@ public:
     NhSeqState& cur_mut() { return slots_[cur_slot_]; }
     bool ensure_kv_capacity(int slot, int64_t needed_pos);  // true: reallocated (the graphs of the slot are reset)
     bool kv_reserve(int64_t positions);                     // between passes: false when the memory is not there
+    bool kv_fits(int s, int64_t positions) const;           // read-only form of kv_reserve for the slot s
 
     int seqs() const { return static_cast<int>(slots_.size()); }
     int slot() const { return cur_slot_; }

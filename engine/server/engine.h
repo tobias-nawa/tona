@@ -12,6 +12,7 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "base/mem_pressure.h"
@@ -140,7 +141,9 @@ private:
     int64_t turn_ms() const;
     bool turn_over(const Act& v) const;
     bool park_act(size_t idx);
-    int best_parked_idx() const;
+    // The parked conversation to bring back next: the best by role and time among those whose rows fit now (Generator::
+    // resume_fits). With nothing running every one fits by definition: it comes back and reports its own failure.
+    int best_parked_idx();
     bool resume_parked(size_t idx);
     bool admit_with_free_slot();
     // Other streams run and `j` would displace a conversation that is written to the SSD first: it waits
@@ -153,7 +156,8 @@ private:
     // The conversations of one buffer (backend::Backend::kv_blocker): before a pass, a stream whose next block needs
     // the rows of the other conversation gets them by parking or dropping that one; else the stream ends at its region
     void make_room();
-    bool resolve_room(size_t asker, int victim_slot);
+    // dropped: the (asker slot, victim slot) pairs already dropped in this make_room, so no pair is dropped twice
+    bool resolve_room(size_t asker, int victim_slot, std::vector<std::pair<int, int>>& dropped);
     bool room_blocked_ = false;  // the last admission found its rows held by a conversation that is answering
     void cleanup_parked();
     bool wait_for_work();

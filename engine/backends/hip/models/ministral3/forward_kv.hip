@@ -142,4 +142,44 @@ void Forward::import_kv(const uint8_t* src, int64_t n_pos) {
     cross(false, kv_regions(const_cast<uint8_t*>(src), n_pos), [] {});
 }
 
+namespace {
+// The cache of all layers is one piece: sections of one plane (kv8: one layer), the rows of a position in each
+backend::StateBlock kv_state(size_t bytes, size_t section, size_t row) {
+    backend::StateBlock b(bytes);
+    b.add({"kv", 0, bytes, backend::StateRule::RowsPrefix, section, row});
+    b.seal();
+    return b;
+}
+
+std::vector<GuardedCopy::Region> kv_runs(const backend::StateBlock& state, uint8_t* block, uint8_t* host,
+                                         const std::vector<backend::RowSpan>& live) {
+    std::vector<GuardedCopy::Region> out;
+    for (const backend::StateBlock::Run& r : state.runs(live)) {
+        out.push_back({host, block + r.offset, r.bytes});
+        host += r.bytes;
+    }
+    return out;
+}
+}  // namespace
+
+size_t Forward::kv_saved_bytes(const std::vector<backend::RowSpan>& live) const {
+    const size_t section =
+        kv8_ ? (size_t)kv8_layer_bytes_ : (size_t)max_ctx_ * h_.n_head_kv * h_.head_dim * sizeof(_Float16);
+    return kv_state(kv_block_bytes(), section, kv_plane_bytes().at(0)).saved_bytes(live);
+}
+
+void Forward::kv_block_save(uint8_t* host, const std::vector<backend::RowSpan>& live) const {
+    const size_t section =
+        kv8_ ? (size_t)kv8_layer_bytes_ : (size_t)max_ctx_ * h_.n_head_kv * h_.head_dim * sizeof(_Float16);
+    const auto state = kv_state(kv_block_bytes(), section, kv_plane_bytes().at(0));
+    cross(true, kv_runs(state, static_cast<uint8_t*>(kv_block()), host, live), [] {});
+}
+
+void Forward::kv_block_load(const uint8_t* host, const std::vector<backend::RowSpan>& live) {
+    const size_t section =
+        kv8_ ? (size_t)kv8_layer_bytes_ : (size_t)max_ctx_ * h_.n_head_kv * h_.head_dim * sizeof(_Float16);
+    const auto state = kv_state(kv_block_bytes(), section, kv_plane_bytes().at(0));
+    cross(false, kv_runs(state, static_cast<uint8_t*>(kv_block()), const_cast<uint8_t*>(host), live), [] {});
+}
+
 }  // namespace tona::gpu::ministral3

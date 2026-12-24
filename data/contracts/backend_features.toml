@@ -61,7 +61,7 @@ title = "KV row format of the Ornith family read from one table"
 shared = ["core/memory/kv_rows.h"]
 hip = "no: the AMD programs hard-set int8 and the registry says so for other values (models/kv_choice.h)"
 cuda = "yes: backends/cuda/models/qwen4exp/q4_plan.h :: kv_rows"
-metal = "no: f16 only on the Mac for these models; int8 rows exist for Ministral and Inkling (#1638)"
+metal = "no: Ornith and Bolt read the table (backends/metal/kv_q8.h :: kv_q8_from_env); the Coder and Qwen 4 keep f16 planes (#1638)"
 
 [features.start_outside]
 title = "Memory the load takes outside the plan, measured at start and kept for the next start"
@@ -100,9 +100,9 @@ metal = "yes: backends/metal/keepalive.h :: TONA_METAL_KEEPALIVE_MS"
 
 [features.cache_rule]
 title = "KV cells in VRAM or in RAM by the loss rule: a short chat loses at most 10% of its decode speed for more context"
-shared = ["core/memory/cache_rule.h", "core/memory/drafter_choice.h"]
+shared = ["core/memory/cache_rule.h", "core/memory/cache_choice.h", "core/memory/moe_price.h", "core/memory/drafter_choice.h"]
 hip = "no: only Inkling plans by the loss share (models/inkling/vram_plan.h); Ornith and Bolt place cells by kv_place.h and the Coder pins the whole cache (#1638)"
-cuda = "yes: backends/cuda/cache_rule/cache_choice.h :: CacheRule"
+cuda = "yes: backends/cuda/cache_rule/cache_choice.h :: apply_cache_choice"
 metal = "no: the context comes from the trial builds of auto_ctx.h; no cell is traded for an expert slot, so no curve of slots exists (#1638)"
 
 [features.second_chat_plan]
@@ -111,3 +111,10 @@ shared = ["core/memory/second_chat.h", "core/memory/seq_kv_terms.h"]
 hip = "no: the plan counts one conversation; a further chat grows its cache at run time out of what is free (mega_kv_dyn.cpp) (#1638)"
 cuda = "yes: backends/cuda/kv_plan.h :: choose_seq_step"
 metal = "no: the plan counts one conversation; further slots are allocated at load (#1638)"
+
+[features.cache_block_loan]
+title = "The conversation cache is one block that a page reader may borrow; the live rows wait in RAM and return to the same addresses"
+shared = ["core/memory/state_block.h"]
+hip = "yes: backends/hip/runtime/inkling/lend.hip :: lend_scratch"
+cuda = "yes: backends/cuda/cache_rule/state_block_copy.h :: BlockLoan"
+metal = "no: the memory is shared with the CPU, a reader allocates beside the cache (#1638)"

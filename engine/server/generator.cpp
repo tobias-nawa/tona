@@ -425,6 +425,17 @@ bool Generator::reserve_after_blocker(int64_t need, int slot, const std::vector<
     return backend_.kv_reserve(need);
 }
 
+bool Generator::resume_fits(const ParkedSnap& in, const std::vector<int>& busy) {
+    if (in.empty()) return true;  // resume_stream reports that itself
+    const int slot = pick_resume_slot(busy);
+    return slot < 0 || backend_.kv_fits(slot, in.pos + n_draft_max() + 1);
+}
+
+bool Generator::context_full(const Stream& s) {
+    backend_.use_slot(s.slot);
+    return backend_.pos() + n_draft_max() + 1 >= max_ctx_;
+}
+
 int Generator::room_blocker(Stream& s) {
     backend_.use_slot(s.slot);
     if (backend_.kv_reserve(backend_.pos() + n_draft_max() + 1)) return -1;

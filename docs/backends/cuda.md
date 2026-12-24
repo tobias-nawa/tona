@@ -77,8 +77,9 @@ Measurements: `research/measurements/2026-11-30-cuda-expert-cache-4090.md`.
 
 The cache holds int8 rows, the row of HIP (`engine/models/kv_int8.h`): K and V of every head as int8 with one F32 scale
 per 32 values, 1,152 bytes per layer for Ornith and the Coder, 576 for Bolt (F16 needs 2,048 and 1,024). The attention
-kernels dequantize on the load; the write kernels quantize with the same functions as the CPU oracle. The rows of the MTP
-caches stay F16.
+kernels dequantize on the load; the write kernels quantize with the same functions as the CPU oracle. The MTP head's cache
+follows the format of the trunk (one layer of 1,152 bytes per position at int8 instead of 2,048), and the head's rows go
+into the stash with the chat, so a switch between chats recomputes nothing.
 
 When the whole cache does not fit next to the weights, the first cells of every attention layer stay in VRAM and the rest
 sit in mapped pinned RAM, which the kernels read in place over PCIe (`kernels/kv_split.h`, plan in `kv_plan.h`). The cold
@@ -95,6 +96,12 @@ prompt-cache fingerprint contains the row size). Inkling, Ministral 3 and Bienen
 | `TONA_KV_FORMAT` | `int8` | `f16` keeps F16 K and V tensors (bit-exact with the CPU F16 path, 1.78 times the bytes) |
 
 Plan and numbers: `research/measurements/2026-12-22-cuda-kv-split.md`; check: `scripts/cuda-kv-split-check.sh`.
+
+The cache rule (`cache_rule.h`) chooses how many cells stay in VRAM by what a chat of an agent's usual length costs
+(`kAgentPromptTokens`, 20,000 tokens), so a head that holds that chat costs no cold reads and the last slots must gain
+more than the cold reads they cause; the loss limit still compares a chat at the base context. Cold cells are priced at
+1.7 times the bytes-over-link time (`kQwen4ExpColdReadFactor`), measured at 100,000 tokens on a 16 GB card with
+Qwen4-35B-A3B (the numbers are in `engine/models/qwen4exp/model_data.h`).
 
 ## Inkling-2-Mini
 
@@ -156,6 +163,14 @@ ctest --test-dir work/build/cuda -R cuda --output-on-failure
 - **Contiguous VRAM arenas (`DevBuf::bind`):** NVIDIA rounds small `cudaMalloc` allocations to 2 MiB slabs (~725 MiB
   lost across ~850 tensors on 48-layer `qwen4exp`). Pack layer weights into contiguous `weight_arena_` and tail-layer
   borrowable experts into `borrow_arena_`, binding non-owning `DevBuf` views into them.
+- **Memory lent to the page reader and the image encoder (`Backend::lend_scratch`):** Ornith, Coder and Bolt lend the
+  expert slots of their last layers (`cache_rule/lend_block.h`), as does Bienenelfe when its experts are offloaded. A
+  loan only costs the misses that refill the evicted layers. Ministral and Inkling lend their KV cache: one block holds
+  the cache (Inkling: the global layers only), the rows of every resident conversation go to host RAM and come back to
+  the same addresses (`core/memory/state_block.h`, every part of the block has a save rule, and a block with an
+  unlisted byte stops the start). Inkling's cache covers the 1.35 GB streamed reader from about 128K positions; with
+  less memory to lend the reader runs fewer sequences at once, then on the CPU, and logs the bytes it needed and the
+  bytes that could be lent. Without room in host RAM nothing is lent.
 - **Compile-time quant LUTs (`kernels/dequant_elem.h`, `kernels/dequant_q8.h`):** Keep quant LUTs as
   `__device__ constexpr DevTbl<T, N>`, never `static __device__` mutable arrays in shared headers
   (`CUDA_SEPARABLE_COMPILATION OFF` causes `__cudaRegisterVar` symbol collisions).

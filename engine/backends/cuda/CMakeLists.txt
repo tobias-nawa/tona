@@ -32,6 +32,7 @@ add_library(tona_backend_cuda STATIC
     models/qwen35moe/runner.cu
     models/qwen35moe/runner_state.cu
     models/qwen35moe/mtp_slots.cu
+    models/qwen35moe/mtp_stash.cu
     attn_calib.cu
     backend.cu
     models/qwen35moe/backend.cu
@@ -41,6 +42,8 @@ add_library(tona_backend_cuda STATIC
     models/qwen4exp/q4_seq_promote.cu
     models/qwen4exp/q4_mtp.cu
     models/qwen4exp/q4_mtp_slots.cu
+    models/qwen4exp/q4_mtp_stash.cu
+    models/qwen4exp/q4_runner_stash.cu
     models/qwen4exp/q4_prefill.cu
     models/qwen4exp/q4_prefill_moe.cu
     models/qwen4exp/q4_prefill_ring.cu
@@ -179,10 +182,6 @@ add_executable(test_cuda_deltanet tests/test_cuda_deltanet.cu)
 target_link_libraries(test_cuda_deltanet PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_deltanet PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_deltanet COMMAND test_cuda_deltanet)
-add_executable(test_cuda_dn_wy tests/scan/test_cuda_dn_wy.cu)
-target_link_libraries(test_cuda_dn_wy PRIVATE tona_backend_cuda)
-set_target_properties(test_cuda_dn_wy PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
-add_test(NAME cuda_dn_wy COMMAND test_cuda_dn_wy)
 add_executable(test_cuda_mamba_ssd tests/scan/test_cuda_mamba_ssd.cu)
 target_link_libraries(test_cuda_mamba_ssd PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_mamba_ssd PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
@@ -260,6 +259,24 @@ target_link_libraries(test_cuda_ik_tile PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ik_tile PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_ik_tile COMMAND test_cuda_ik_tile)
 set_tests_properties(cuda_ik_tile PROPERTIES LABELS gpu)
+add_executable(test_cuda_lend_ministral3 tests/lend/test_cuda_lend_ministral3.cu)
+target_include_directories(test_cuda_lend_ministral3 PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_cuda_lend_ministral3 PRIVATE tona_backend_cuda tona_model)
+set_target_properties(test_cuda_lend_ministral3 PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_lend_ministral3 COMMAND test_cuda_lend_ministral3)
+set_tests_properties(cuda_lend_ministral3 PROPERTIES LABELS gpu)
+add_executable(test_cuda_lend_kolibri tests/lend/test_cuda_lend_kolibri.cu)
+target_include_directories(test_cuda_lend_kolibri PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_cuda_lend_kolibri PRIVATE tona_backend_cuda tona_model)
+set_target_properties(test_cuda_lend_kolibri PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_lend_kolibri COMMAND test_cuda_lend_kolibri)
+set_tests_properties(cuda_lend_kolibri PROPERTIES LABELS gpu)
+add_executable(test_cuda_lend_inkling tests/lend/test_cuda_lend_inkling.cu)
+target_include_directories(test_cuda_lend_inkling PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_cuda_lend_inkling PRIVATE tona_backend_cuda tona_model)
+set_target_properties(test_cuda_lend_inkling PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_lend_inkling COMMAND test_cuda_lend_inkling)
+set_tests_properties(cuda_lend_inkling PROPERTIES LABELS gpu)
 add_executable(test_cuda_ministral3_kv8 tests/test_cuda_ministral3_kv8.cu)
 target_link_libraries(test_cuda_ministral3_kv8 PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ministral3_kv8 PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")

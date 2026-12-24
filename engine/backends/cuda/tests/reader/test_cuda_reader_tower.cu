@@ -3,6 +3,8 @@
 // The CUDA tower of the MinerU reader against the FP32 oracle: image rows of one call with several images (the
 // attention of an image must not see another), resident and streamed, and a cancel. On the synthetic pair by default;
 // with two arguments (text GGUF, projector GGUF) also on the real model with a page-like image. Needs the GPU.
+#include <cuda_runtime.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -152,6 +154,23 @@ void run(const Files& f, const std::vector<Case>& cases, double bound, const cha
         std::vector<TowerImage> in;
         for (const PreparedImage& p : prepared) in.push_back({p.grid_h, p.grid_w, first_frame_patches(p, vh)});
         const std::vector<float> got = tower->encode(in, nullptr);
+        // The same tower in a range of exactly the size the plan gives it (build_reader carves that much from the lent
+        // memory): the pieces must fit in it, and the rows are those of the tower that allocated its own
+        {
+            const size_t bytes = (static_cast<size_t>(tona::cuda::reader::tower_bytes(build)) + 255) / 256 * 256;
+            void* range = nullptr;
+            EXPECT(cudaMalloc(&range, bytes) == cudaSuccess);
+            tona::mineru::GpuArena lent;
+            lent.base = range, lent.bytes = bytes;
+            try {
+                const auto in_range = tona::cuda::reader::make_tower(build, lent);
+                EXPECT(in_range->encode(in, nullptr) == got);
+            } catch (const std::exception& e) {
+                std::printf("FAILED: the tower does not fit the memory of its plan: %s\n", e.what());
+                ++g_failed;
+            }
+            (void)cudaFree(range);
+        }
         std::vector<float> want;
         for (const PreparedImage& p : prepared) {
             const std::vector<float> one = ref::encode_image(p, vh, vw, 8, nullptr, fast::kernels());
@@ -195,6 +214,9 @@ int main(int argc, char** argv) {
         test::write_vision(mini.vision, {});
         for (size_t k : {size_t(0), size_t(1)}) run(mini, {{84, 84}}, 5e-3, "synthetic-layers", k);
         run(mini, {{280, 196}, {84, 84}, {196, 140}}, 5e-3, "synthetic");
+        // As many small images as a batch holds: every image is its own group of queries, so the list of groups is
+        // longer than n / kAttnQueries
+        run(mini, std::vector<Case>(16, Case{56, 56}), 5e-3, "synthetic-small-images");
         // Real model, two crops. Measured 2.8e-3 (1 image, 32 layers: 7.6e-4 after 30 layers, 1.3e-3 after 31); the
         // last two layers carry the large activations of the tower (largest absolute error 20 on values of that size),
         // where the F16 inputs of the products show. The page text is the proof that decides (reader parity test).

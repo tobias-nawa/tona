@@ -142,7 +142,7 @@ tona_unit_test(image_wait
                ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/image_tags.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/prefix_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
                ${CMAKE_CURRENT_LIST_DIR}/verify.cpp ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp ${CMAKE_CURRENT_LIST_DIR}/ocr/card_host.cpp ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp
                LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 target_link_options(test_image_wait PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(prefill_interleave
@@ -604,6 +604,16 @@ tona_unit_test(checkpoint_policy
                ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
                LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB})
 target_link_options(test_checkpoint_policy PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+tona_unit_test(checkpoint_generator
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/prompt_cache/test_checkpoint_generator.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/pass_cost_model.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/displace.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/disk_writer_owner.cpp ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/image_tags.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/cache/prefix_store.cpp ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/verify.cpp ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
+               LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB})
+target_link_options(test_checkpoint_generator PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(pass_cost_model
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_pass_cost_model.cpp
                ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/pass_cost_model.cpp

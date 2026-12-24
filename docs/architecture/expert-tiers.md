@@ -142,6 +142,12 @@ Built on the same governor (`TONA_RAM_GOVERNOR`, on; off with `TONA_DETERMINISTI
 - **Cost.** `cudaFreeHost` and the reload of a layer (about 0.5 GB) are logged in ms per event. The CUDA documentation states no
   figure for their cost, and a page-locked allocation is an implicit synchronization point between streams.
 - **Not covered.** The cold KV cache (`kv_cold.h`) is pinned too and has no file to fall back to.
+- **One budget for all models and both cards** (`host_pin_budget` in `core/memory/host_leave.h`): the pinned experts and
+  the cold KV cells take at most `min(free RAM - max(R, 4.5 GB), TONA_RAM_GB - own)`. R stays free for other programs,
+  and Tona's total stays under the cap, because `own` is what Tona holds besides them: 0.5 GB slack, 1 GB stash and the
+  page cache floor beside the pins (3 GB when all experts are pinned, 1.5 GB for a partial pin; the cap is the service's
+  `MemoryMax`, and the page cache counts in it). R is not taken off the cap a second time. CUDA uses it in
+  `plan_host_tier` and the cold KV planner; HIP adds the free side to its cap side (`pin_budget_from_limit`).
 - **Inkling has no give-back** (CUDA and HIP). Its kernels read the pinned experts in place, so a cold layer would cost
   speed on every token. The start keeps the reserve R of the user's priority free (`core/memory/host_leave.h`, the same
   R the governor keeps for the other models). Where that does not fit, a smaller context puts more experts on the

@@ -68,7 +68,8 @@ Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m,
     fw_pos_.assign(seqs, 0);
     fw_nb_.assign(seqs, 0);
     if (enable_mtp && h_.n_mtp > 0) {
-        mtp_ = std::make_unique<MtpEngine>(m, w_, sc_, MtpConfig{max_ctx_, seqs, use_graphs_}, stream_.get());
+        mtp_ = std::make_unique<MtpEngine>(m, w_, sc_, MtpConfig{max_ctx_, seqs, use_graphs_, layout_.kv_row8 > 0},
+                                           stream_.get());
         trunk_h_.alloc(static_cast<size_t>(seqs) * backend::BMAX * h_.d * sizeof(float));
     }
     alloc_bytes_ = sc_.total_bytes + pend_dn_qkv_.bytes() + pend_dn_ba_.bytes() +
@@ -163,6 +164,18 @@ bool Runner::kv_reserve(int64_t positions) {
     return ok;
 }
 
+bool Runner::kv_fits(int s, int64_t positions) const {
+    if (s < 0 || s >= seqs()) return true;
+    const bool cold = !life_.active(s);  // a parked chat that comes back needs its rows at once, not the first step
+    const SeqState& st = slots_[s];
+    const backend::KvGrowTerms t{
+        cold ? 0 : st.kv_cap, layout_.kv_hot,    max_ctx_, kv_step_init_env(), static_cast<int>(layout_.n_attn),
+        layout_.kv_k_one(),   layout_.kv_v_one()};
+    size_t need = backend::kv_grow_vram_bytes(t, positions) + (cold ? 3 * layout_.recurrent : 0);
+    if (mtp_) need += mtp_->kv_fits_bytes(s, positions);
+    return backend::kv_bytes_fit(need, [] { return device_free_vram(); });
+}
+
 void Runner::reset() {
     clear_seq(slots_[cur_slot_], stream_.get());
     try {
@@ -215,36 +228,76 @@ void Runner::load_state() {
     fw_nb_[cur_slot_] = 0;
 }
 
-void Runner::stash(backend::HostSnap& out) const { stash_seq(slots_[cur_slot_], layout_, out, stream_.get()); }
+// The trunk's planes, then the K and V of the head: the order of stash_plane_bytes()
+std::vector<KvPlane> Runner::stash_planes(int64_t rows) const {
+    std::vector<KvPlane> planes = seq_kv_planes(slots_[cur_slot_], layout_);
+    if (mtp_) {
+        const std::vector<KvPlane> head = mtp_->stash_planes(cur_slot_, rows, stream_.get());
+        planes.insert(planes.end(), head.begin(), head.end());
+    }
+    return planes;
+}
+
+// The saved h and the tracker's integers behind the recurrent state
+void Runner::stash_head_part(backend::HostSnap& out) const {
+    const backend::HeadStashShape head = head_shape();
+    if (!head.present()) return;
+    out.state.resize(layout_.recurrent + head.fixed());
+    mtp_->stash_saved(cur_slot_, out.state.data() + layout_.recurrent, stream_.get());
+    cuda_check(cudaStreamSynchronize(stream_.get()), "stash head state sync");
+}
+
+void Runner::stash(backend::HostSnap& out) const {
+    const SeqState& s = slots_[cur_slot_];
+    stash_seq_head(s, layout_, out, stream_.get());
+    stash_head_part(out);
+    out.kv.resize(static_cast<size_t>(s.snap_pos) * (layout_.kv_row() + head_shape().row()));
+    kv_planes_read(stash_planes(s.snap_pos), static_cast<size_t>(s.snap_pos), out.kv.data(), stream_.get());
+}
 
 void Runner::stash_head(backend::HostSnap& out) const {
     stash_seq_head(slots_[cur_slot_], layout_, out, stream_.get());
+    stash_head_part(out);
 }
 
-std::vector<size_t> Runner::stash_plane_bytes() const { return kv_widths(layout_); }
+std::vector<size_t> Runner::stash_plane_bytes() const {
+    return backend::planes_with_head(kv_widths(layout_), head_shape());
+}
 
 const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const {
-    kv_plane_read(seq_kv_planes(slots_[cur_slot_], layout_).at(plane), row0, rows, scratch, stream_.get());
+    kv_plane_read(stash_planes(slots_[cur_slot_].snap_pos).at(plane), row0, rows, scratch, stream_.get());
     return scratch;
 }
 
 size_t Runner::stash_bytes() const {
     const SeqState& s = slots_[cur_slot_];
     if (!s.has_saved) return 0;
-    return layout_.recurrent + static_cast<size_t>(s.snap_pos) * layout_.kv_row();
+    return backend::stash_bytes_with(layout_.recurrent, static_cast<size_t>(s.snap_pos), layout_.kv_row(), 0,
+                                     head_shape());
 }
 
 void Runner::unstash(const backend::HostSnap& in) {
-    if (snap_fits(in)) ensure_kv_capacity(cur_slot_, in.pos);
+    const bool fits = snap_fits(in);
+    if (fits) ensure_kv_capacity(cur_slot_, in.pos);
     unstash_seq(slots_[cur_slot_], layout_, in, max_ctx_, stream_.get());
     fw_nb_[cur_slot_] = 0;
-    if (mtp_) {
+    if (!mtp_) return;
+    const bool with_head =
+        backend::classify_snapshot(in.state.size(), in.kv_size(), static_cast<size_t>(in.pos), layout_.recurrent,
+                                   layout_.kv_row(), head_shape()) == backend::HeadIn::kHead;
+    if (with_head) {
+        const std::vector<KvPlane> head = mtp_->stash_planes(cur_slot_, in.pos, stream_.get());
+        kv_planes_write(head, static_cast<size_t>(in.pos),
+                        in.kv_data() + static_cast<size_t>(in.pos) * layout_.kv_row(), stream_.get(),
+                        in.kv_view != nullptr);
+        mtp_->unstash_saved(cur_slot_, in.state.data() + layout_.recurrent, in.pos, stream_.get());
+    } else {
         mtp_->on_unstash(cur_slot_, stream_.get());
-        stream_.sync();
     }
+    stream_.sync();
 }
 
-bool Runner::snap_fits(const backend::HostSnap& in) const { return snap_fits_seq(layout_, in, max_ctx_); }
+bool Runner::snap_fits(const backend::HostSnap& in) const { return snap_fits_seq(layout_, in, max_ctx_, head_shape()); }
 
 void Runner::use_slot(int s) {
     if (s < 0 || s >= seqs()) throw std::logic_error("CUDA backend: slot index out of range");

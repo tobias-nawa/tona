@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Chunked state-space duality (SSD, Dao and Gu, arXiv 2405.21060) form of the Mamba-2 prefill scan on tensor cores
-// (mma.sync.aligned.m16n8k16, f16 inputs, f32 accumulators; sm_80 or higher; register layout in dn_wy_prep.h). The
+// (mma.sync.aligned.m16n8k16, f16 inputs, f32 accumulators; sm_80 or higher; register layouts in tc_frag.h). The
 // serial scan (mamba2.h, k_mamba_scan_warp_128) walks the tokens one at a time. Here a block owns one head (64 rows p
 // of the state x 128 columns n, 16 rows per warp, in 64 accumulator registers per thread) and walks chunks of 32
 // tokens:
@@ -210,10 +210,10 @@ static __global__ void __launch_bounds__(128) k_mamba_ssd(MambaScanArgs a) {
     }
 }
 
-// TONA_MAMBA_SSD=1 runs the chunked kernel over the whole chunks of a prefill pass, 0 the serial scan. The default is
-// the value the common test measured (research/measurements/2026-12-24-cuda-mamba-ssd.md).
+// The chunked kernel over the whole chunks of a prefill pass, as on HIP: Bolt reads 20K tokens 6.7% faster at the same
+// likelihood (research/measurements/2026-12-24-cuda-mamba-ssd.md). TONA_MAMBA_SSD=0 runs the serial scan.
 inline bool mamba_ssd_enabled() {
-    static const bool on = tona::env::integer("TONA_MAMBA_SSD", 0) != 0;
+    static const bool on = tona::env::integer("TONA_MAMBA_SSD", 1) != 0;
     return on;
 }
 

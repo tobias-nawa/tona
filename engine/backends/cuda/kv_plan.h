@@ -46,20 +46,17 @@ struct KvShape {
     size_t n_mtp = 0;    // MTP buffers that stay whole in VRAM
     size_t row = 0;      // bytes of one cell of one main buffer
     size_t seq_row = 0;  // bytes of one cell of all attention layers of one sequence
-    size_t mtp_row = 0;  // bytes of one cell of an MTP buffer when it is not the main row (the MTP cache stays F16)
-    int min_slots = 0;   // experts a token uses: fewer slots per layer than this and every token misses (0: no check)
+    size_t mtp_row =
+        0;  // bytes of one cell of an MTP buffer when it is not the main row (the MTP cache has the trunk's row format)
+    int min_slots = 0;  // experts a token uses: fewer slots per layer than this and every token misses (0: no check)
 };
 
 namespace detail {
 
 inline size_t saturating_sub(size_t a, size_t b) { return a > b ? a - b : 0; }
 
-// Host RAM the cold cells may take: free RAM (and the TONA_RAM_GB limit) less the headroom kept for the system
-inline size_t kv_cold_ram_budget(const OffloadLimits& lim) {
-    size_t avail = lim.free_ram_bytes;
-    if (lim.ram_cap_bytes > 0) avail = std::min(avail, lim.ram_cap_bytes);
-    return saturating_sub(avail, cuda_host_headroom_bytes(lim.total_ram_bytes, lim.priority));
-}
+// Host RAM the cold cells may take: the room of the pinned experts (the cold cells are Tona's own, like them)
+inline size_t kv_cold_ram_budget(const OffloadLimits& lim) { return cuda_host_room_bytes(lim, true); }
 
 // The limits for a given hot head: the context cut to what the RAM holds, the cold cells taken off the RAM that the
 // expert pinning may use. Returns the pinned bytes of the cold cells.
@@ -156,12 +153,9 @@ backend::SecondChat choose_seq_step(OffloadLimits& lim, PlanFn&& plan_fn, const 
 // The Ornith family (qwen35moe): attention layers of equal rows, an MTP layer per sequence
 inline OffloadPlan plan_offload_vram_split(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl,
                                            const OffloadLimits& lim, const KvPlanOptions& opt = {}) {
-    const KvShape sh{static_cast<size_t>(sl.n_attn),
-                     (lim.enable_mtp && wp.mtp > 0) ? size_t{1} : 0,
-                     sl.kv_k_one() + sl.kv_v_one(),
-                     sl.kv_row(),
-                     2 * sl.kv_half_one,
-                     static_cast<int>(h.n_expert_used)};
+    const KvShape sh{static_cast<size_t>(sl.n_attn), (lim.enable_mtp && wp.mtp > 0) ? size_t{1} : 0,
+                     sl.kv_k_one() + sl.kv_v_one(),  sl.kv_row(),
+                     sl.kv_k_one() + sl.kv_v_one(),  static_cast<int>(h.n_expert_used)};
     return plan_kv_split<OffloadPlan>(sh, lim, opt,
                                       [&](const OffloadLimits& l) { return plan_offload_vram(wp, h, sl, l); });
 }

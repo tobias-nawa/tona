@@ -27,7 +27,7 @@ std::unique_ptr<mineru::BlockReader> load_mineru_reader(const OcrFiles& files,
                                                         std::shared_ptr<mineru::GpuHost> host = nullptr);
 // What a backend must let the reader borrow in one range between passes, in bytes: the streamed placement of the
 // installed model (a chat's engine is asked for the resident one first and refuses it). 0: the reader does not use the
-// card (no backend with a reader, TONA_READER_GPU off, no model). Cheap: reads the headers of the two files.
+// card (no backend with a reader, TONA_READER_GPU=0, no model). Cheap: reads the headers of the two files.
 int64_t reader_lend_bytes(const std::string& models_dir);
 // What the card of the usable backend has free for the reader now (empty: no backend has one)
 std::function<int64_t()> reader_room();

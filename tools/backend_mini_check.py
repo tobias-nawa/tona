@@ -373,6 +373,31 @@ def report(model_id: str, a: argparse.Namespace, status: str, text: str, exe: st
     return 0
 
 
+# The models whose mini file carries an MTP head, and how tona-check is given it: "embedded" in the model file, or the
+# file next to it
+MTP_SWITCH = {"cuda": {"ornith": "embedded", "coder": "mini-mtp.gguf"}}
+
+
+def mtp_switch(a: argparse.Namespace, exe: str, model_id: str, model: str) -> tuple[int, str] | None:
+    """(failures, line) of the stash and restore check of the MTP head (tona-check --mtp-prompt switch): a chat that
+    leaves its slot and comes back continues like one that stayed. None where the model has no head to check."""
+    head = MTP_SWITCH.get(a.backend, {}).get(model_id)
+    if head is None:
+        return None
+    if head != "embedded":
+        head = os.path.join(os.path.dirname(model), head)
+    with tempfile.TemporaryDirectory() as tmp:
+        cmd = [exe, model, PROMPT, "--backend", a.backend, "-n", "24", "--mtp", head, "--dump", os.path.join(tmp, "x")]
+        cmd += ["--mtp-prompt", "switch"]
+        env = dict(os.environ, TONA_DETERMINISTIC="1", TONA_SEQS="2", TONA_KV_STEP_INIT=KV_STEP_INIT)
+        r = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
+    text = r.stdout + r.stderr
+    line = next((x for x in text.splitlines() if x.startswith("MTP switch:")), text.strip()[-200:])
+    if r.returncode != 0 and "has no MTP layer" in text:
+        return 0, "MTP switch: the mini file has no MTP layer, not checked"
+    return int(r.returncode != 0), line
+
+
 def check_model(a: argparse.Namespace, exe: str, model_id: str, model: str) -> tuple[int, int]:
     """(1 if the model was compared else 0, failures) of one mini model."""
     # The inkling HIP run does not compare the fast path with the oracle step by step (--ref 0): its forced-routing
@@ -386,6 +411,9 @@ def check_model(a: argparse.Namespace, exe: str, model_id: str, model: str) -> t
         failed, line = layer_check(a, model_id, model)
         print(f"{model_id}: {line}")
         bad += failed
+        if (switched := mtp_switch(a, exe, model_id, model)) is not None:
+            print(f"{model_id}: {switched[1]}")
+            bad += switched[0]
     return done, bad
 
 

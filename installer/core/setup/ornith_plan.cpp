@@ -10,6 +10,7 @@
 #include "core/setup/kv_plan.h"
 #include "core/setup/ornith_geometry.h"
 #include "core/setup/q4_rule.h"
+#include "core/setup/rule_memory.h"
 #include "models/inkling/vram_constants.h"
 
 namespace tona::install {
@@ -55,8 +56,10 @@ int64_t ornith_rule_ctx(const Settings& s, int agents, int64_t asked, const tona
     tona::cuda::CacheChoiceInput choice = head ? tona::cuda::ornith_head_choice(in) : tona::cuda::ornith_choice(in);
     // the engine's reserve is adaptive: the lowest free memory, where the setup takes its estimate, has the largest
     if (t.reserve_at) choice.limits.reserve_vram = t.reserve_at(choice.limits.free_vram);
-    return head ? tona::cuda::lowest_head_placement(choice, t.whole_card).ctx
-                : tona::cuda::lowest_placement(choice, t.whole_card).ctx;
+    return remembered(rule_key(s.model, &curve, head, t), [&] {
+        return head ? tona::cuda::lowest_head_placement(choice, t.whole_card).ctx
+                    : tona::cuda::lowest_placement(choice, t.whole_card).ctx;
+    });
 }
 
 std::string ornith_second_chat_note(const std::string& backend, const Settings& s) {

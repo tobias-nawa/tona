@@ -259,9 +259,8 @@ Generator::CheckpointPlan Generator::plan_checkpoints(const std::vector<int32_t>
     constexpr size_t margin = 16;              // tokens at the seam can be merged differently
     const CheckpointThresholds th = checkpoint_thresholds();
     CheckpointPlan plan;
-    // Create or advance a checkpoint once lost-token recompute exceeds the break-even multiple of measured stash time.
-    if (slots_ >= 2 && lcp >= best_len + th.tail_min && tail <= th.tail_max && prompt.size() > tail + margin)
-        plan.tail = prompt.size() - tail - margin;
+    // Create or advance a checkpoint once the tokens it saves exceed the break-even multiple of measured stash time.
+    if (slots_ >= 2) plan.tail = tail_checkpoint_at(lcp, tail, best_len, prompt.size(), margin, th);
     if (slots_ >= 2 && lcp >= best_len + th.fork_min && lcp > margin) plan.fork = lcp - margin;
     if (plan.tail && plan.fork + th.tail_min > plan.tail) plan.tail = 0;  // same place: the one at the fork stays
     if (slots_ >= 2) plan.hint = hint_checkpoint(hint, best_len, prompt.size(), {plan.fork, plan.tail}, th.tail_min);

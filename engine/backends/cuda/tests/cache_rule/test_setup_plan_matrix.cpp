@@ -149,8 +149,8 @@ void test_rows_equal_the_engine() {
     EXPECT(kv::model_of(kOrnith).cuda.pos_bytes == int64_t{10} * 1152);
     EXPECT(static_cast<int64_t>(compute_seq_layout(ornith_hp(), false).kv_row()) ==
            int64_t{10} * 2048);  // TONA_KV_FORMAT=f16
-    EXPECT(kv::model_of(kOrnith).cuda.drafter_vram_bytes ==
-           static_cast<int64_t>(2 * ornith_hp().n_head_kv * ornith_hp().head_dim * 2));
+    // the MTP head's layer follows the format of the trunk (MtpSlots allocates kv_k_one and kv_v_one per position)
+    EXPECT(kv::model_of(kOrnith).cuda.drafter_vram_bytes == static_cast<int64_t>(l.kv_k_one() + l.kv_v_one()));
 }
 
 // Bytes per position of every row of the table against the layout function of the engine that owns the model. The
@@ -170,7 +170,7 @@ EngineRow engine_row_of(const std::string_view id) {
         h.idx_dim = 128, h.idx_block = 4;
         const Q4SeqLayout sl = compute_q4_seq_layout(h, kKvInt8Default);
         r.kv = static_cast<int64_t>(sl.kv_row());
-        r.drafter = mtp ? static_cast<int64_t>(2 * sl.kv_half_one) : 0;
+        r.drafter = mtp ? static_cast<int64_t>(sl.kv_k_one() + sl.kv_v_one()) : 0;  // the head follows the trunk
         const int64_t main = static_cast<int64_t>(sl.idx_pool_bytes(2 * kProbe, h.idx_block, h.idx_dim)) -
                              static_cast<int64_t>(sl.idx_pool_bytes(kProbe, h.idx_block, h.idx_dim));
         const int64_t mtp_pool = kv::indexer_pool_total(2 * kProbe, h.idx_block, h.idx_dim) -
@@ -180,7 +180,7 @@ EngineRow engine_row_of(const std::string_view id) {
     };
     if (id == kOrnith) {
         const SeqLayout l = compute_seq_layout(ornith_hp(), kKvInt8Default);
-        r.kv = static_cast<int64_t>(l.kv_row()), r.drafter = int64_t{2} * 2 * 256 * 2;
+        r.kv = static_cast<int64_t>(l.kv_row()), r.drafter = static_cast<int64_t>(l.kv_k_one() + l.kv_v_one());
     } else if (id == "qwen4-35b-a3b") {
         q4(40, true);
     } else if (id == "coder-iq1_m") {
@@ -421,12 +421,14 @@ void test_ornith_rule_setup_not_above_engine() {
                 eng.step = ornith_step_shape(wp, hp, sl.kv_row(), 448e9, measured_gbs * 1e9, measured_gbs * 1e9);
                 eng.curve = curve;
                 const size_t whole = eng.limits.free_vram;
-                const size_t step = eng.weights->expert_bytes * eng.hp->n_layer / 4;  // finer than the setup's steps
-                // the free memory is known within a range; the engine gets any value in it
+                // the free memory is known within a range; the engine's walk covers every point below its own free
+                // memory, so its answer never falls as the memory grows (test_moe_cache_models): the ends of the range
+                // and its middle show the setup is never above it
                 eng.limits.free_vram =
                     static_cast<size_t>(std::max(0.0, s.vram_gb * 1e9 - tona::backend::kCudaContextBytes));
                 int64_t lowest = 1 << 30;
-                for (size_t f = eng.limits.free_vram; f <= whole; f += step) {
+                const size_t from = eng.limits.free_vram;
+                for (const size_t f : {from, from + (whole - from) / 2, whole}) {
                     OrnithCacheInput at = eng;
                     at.limits.free_vram = f;
                     at.limits.reserve_vram =

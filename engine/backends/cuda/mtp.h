@@ -9,9 +9,11 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
+#include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/seq.h"
 #include "backends/cuda/weights.h"
 #include "core/backend_types.h"
+#include "core/spec/mtp_stash.h"
 #include "core/spec/mtp_track.h"
 #include "models/qwen35moe/qwen35moe.h"
 #include "models/qwen4exp/mtp_vocab.h"
@@ -25,8 +27,8 @@ struct MtpStats {
 };
 
 struct MtpSlot {
-    DevBuf kv_k;  // [kv_cap, n_kv, head_dim] F16, grows in steps up to max_ctx
-    DevBuf kv_v;
+    DevBuf kv_k;  // [kv_cap, n_kv, head_dim] F16, or int8 rows with K and V; grows in steps up to max_ctx
+    DevBuf kv_v;  // F16 only: int8 rows keep both in kv_k
     int64_t kv_cap = 0;
     DevBuf hlast;        // [d] f32
     DevBuf hlast_saved;  // [d] f32
@@ -38,6 +40,7 @@ struct MtpConfig {
     int64_t max_ctx = 0;
     int seqs = 1;
     bool use_graphs = true;
+    bool kv_int8 = false;  // the head's cache follows the trunk's format (models/kv_int8.h rows), else F16
 };
 
 struct MtpFillReq {
@@ -73,6 +76,8 @@ public:
     __half* slot_kv_v(int slot) { return slots_[slot].kv_v.as<__half>(); }
     // Cells the head's KV holds; a batched writer checks pos + n against it before it writes
     int64_t slot_kv_cap(int slot) const { return slots_[slot].kv_cap; }
+    // Bytes of an int8 row of the head's cache (K and V of every head in kv_k, kv_v empty); 0: F16 tensors
+    int slot_kv_row8() const { return layout_.kv_row8; }
     const float* prefill_h0(int slot, int64_t pos0) const {
         const MtpSlot& sl = slots_[slot];
         return (pos0 > 0 && sl.trk.hlast_pos == pos0 - 1) ? sl.hlast.as<float>() : nullptr;
@@ -87,9 +92,21 @@ public:
     void on_recover();
     // Storage of one conversation slot: allocated when the slot is first used, freed when it is parked. Returns bytes.
     size_t alloc_slot(int slot, cudaStream_t st);
+    // VRAM the head of slot `slot` needs to hold `positions`: its KV growth and, for a slot that holds nothing yet, the
+    // rest of its storage (a conversation that comes back from a park)
+    size_t kv_fits_bytes(int slot, int64_t positions) const;
     void free_slot(int slot);
     // The KV of the head holds `needed_pos` positions; grows in steps like the KV of the target (kv_dynamic.h)
     void ensure_kv(int slot, int64_t needed_pos, cudaStream_t st);
+
+    // The head in a stashed conversation (core/spec/mtp_stash.h): its K and V as two planes of rows of the slot, the
+    // saved h and the tracker's integers as bytes. stash_planes makes the KV hold `rows` positions first.
+    backend::HeadStashShape stash_shape() const {
+        return {layout_.kv_k_one(), layout_.kv_v_one(), h_.d * sizeof(float)};
+    }
+    std::vector<KvPlane> stash_planes(int slot, int64_t rows, cudaStream_t st);
+    void stash_saved(int slot, uint8_t* dst, cudaStream_t st) const;
+    void unstash_saved(int slot, const uint8_t* src, int64_t pos, cudaStream_t st);
 
     void keep_logits(bool on);
     const float* logits(int slot) const;

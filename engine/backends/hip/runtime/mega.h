@@ -163,6 +163,8 @@ public:
     bool deactivate_slot(int s) override;
     // Between passes: the KV grows to `positions` or stays as it was (core/memory/kv_dynamic.h kv_try_reserve)
     bool kv_reserve(int64_t positions) override;
+    int kv_blocker() const override;  // the other conversation holding the most KV memory (kv_dynamic.h)
+    bool kv_fits(int slot, int64_t positions) const override;
     // One pass over several slots: slot slots[k] with n[k] tokens (tok one after the other, at most BMAX together),
     // logits [sum n][vocab] in this order, valid until the next pass. Afterwards use_slot + commit per slot. Matvecs,
     // MoE and head see all rows; steps with state run per slot (program of several sequences).
@@ -230,7 +232,6 @@ private:
     void write_profile() const;
     void release_device() noexcept;
     void release_host() noexcept;
-
     // --- programs (mega_build*.cpp, mega_upload.cpp, mega_seq.cpp)
     void build();
     void upload_prog(std::vector<MegaOp>& ops, const std::vector<MegaTask>& tasks, void*& d_ops, void*& d_tasks);
@@ -321,7 +322,6 @@ private:
     // OEA (TONA_OEA_K0, default 7, 0: off): see ExpertSelect; TONA_OEA_ALL=1 also in single passes
     int oea_k0_ = (int)env::integer("TONA_OEA_K0", 7);
     bool oea_all_ = env::flag("TONA_OEA_ALL");
-
     // --- state
     const ModelBase& m_;
     const MoeModel& moe_;
@@ -368,7 +368,6 @@ private:
     MegaParams *params_host_ = nullptr, *d_params_ = nullptr;  // host copy pinned
     int wall_khz_ = 0;
     int64_t aborts_seen_ = 0;
-
     // Device buffers (selection; the rest only in the program)
     float* e_ = nullptr;  // per token [embedding | PLE vector], 2 * d
     float* logits_ = nullptr;
@@ -460,7 +459,8 @@ private:
     bool kv_host_ = false;  // in pinned RAM instead of VRAM (with kv_split_: from some cell on)
     KvSplit kv_split_;      // by position, when planned (kv_place.h)
     size_t pin_bytes_ = 0;
-    PinTier pin_tier_;  // gives pinned layers back under RAM pressure
+    unsigned kv_short_ = 0;  // what the last failed kv_reserve lacked (bits in mega_kv_dyn.cpp)
+    PinTier pin_tier_;       // gives pinned layers back under RAM pressure
     // Cost per expert for the planner (us): CPU (calibrated at start, falls back to 60 us; adapts under load and below
     // base, not with TONA_DETERMINISTIC, TONA_PLAN, TONA_CPU_ADAPT=0), GPU direct from RAM (30 us on PCIe 5.0 x16,
     // scaled to link via gpu/pcie_link.h; 2026-12-06-cpu-cost-calibrate.md), hit in VRAM.

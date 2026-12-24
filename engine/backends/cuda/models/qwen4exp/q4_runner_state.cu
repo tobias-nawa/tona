@@ -114,7 +114,8 @@ Q4Runner::Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpMode
     fw_pos_.assign(seqs, 0);
     fw_nb_.assign(seqs, 0);
     if (enable_mtp && w_.has_mtp_weights()) {
-        mtp_ = std::make_unique<Q4MtpEngine>(m, w_, sc_, MtpConfig{max_ctx_, seqs, use_graphs_}, stream_.get());
+        mtp_ = std::make_unique<Q4MtpEngine>(m, w_, sc_, MtpConfig{max_ctx_, seqs, use_graphs_, layout_.kv_row8 > 0},
+                                             stream_.get());
         trunk_h_.alloc(static_cast<size_t>(seqs) * backend::BMAX * h_.n_hc * h_.d * sizeof(float));
     }
     const size_t ch = 2 * static_cast<size_t>(h_.dn_k_dim()) + h_.dn_v_dim();
@@ -247,17 +248,6 @@ void Q4Runner::load_state() {
     s.pending_nb = 0;
     fw_nb_[cur_slot_] = 0;
 }
-
-void Q4Runner::stash(backend::HostSnap& out) const { stash_q4_seq(slots_[cur_slot_], h_, layout_, out, stream_.get()); }
-
-size_t Q4Runner::stash_bytes() const {
-    const Q4SeqState& s = slots_[cur_slot_];
-    if (!s.has_saved) return 0;
-    return layout_.recurrent + static_cast<size_t>(s.snap_pos) * layout_.kv_row() +
-           static_cast<size_t>(layout_.n_qsa) * backend::snap_pool_bytes(s.snap_pos, h_.idx_block, h_.idx_dim);
-}
-
-bool Q4Runner::snap_fits(const backend::HostSnap& in) const { return snap_fits_q4_seq(h_, layout_, in, max_ctx_); }
 
 void Q4Runner::use_slot(int s) {
     if (s < 0 || s >= seqs()) throw std::logic_error("CUDA qwen4exp: slot out of range");

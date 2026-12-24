@@ -6,6 +6,8 @@
 
 #include "media/image/image_encoder.h"
 #include "media/image/image_tokens.h"
+#include "server/model_pool.h"
+#include "server/ocr/card_host.h"
 #include "server/tests/scheduler/layer_yield_fixture.h"
 
 namespace {
@@ -119,6 +121,34 @@ void test_card_calls(Harness& h) {
     EXPECT(eng.run_on_card([](tona::backend::Backend&) {}));  // idle again
 }
 
+// A model swap or an idle unload while the page reader holds parts in a lent range: the parts are dropped and the range
+// returned before the engine and the backend are destroyed, and the next call lends from the new engine (never from
+// the old backend's memory)
+void test_swap_drops_the_parts(Harness& h) {
+    auto slot = std::make_shared<tona::server::ModelSlot>();
+    LendingBackend first(3, VOCAB, 2048, false);
+    Generator gen1(*h.model, first, nullptr, *h.tok, *h.chat);
+    slot->engine = std::make_unique<tona::server::Engine>(gen1, *h.tok);
+    const auto host = tona::server::make_engine_card_host(slot, nullptr);
+    int drops = 0;
+    host->on_take_back([&] { ++drops; });
+    void* range = nullptr;
+    EXPECT(host->run([&](tona::mineru::CardCtx& c) { range = c.lend(8).base; }));
+    EXPECT(range != nullptr && first.open == 1);
+
+    slot->reset_runtime();  // the swap: the engine goes, and with it the backend after this call
+    EXPECT(drops == 1 && first.open == 0 && !slot->engine);
+    EXPECT(!host->run([](tona::mineru::CardCtx&) {}));  // no engine: nothing runs
+
+    LendingBackend second(3, VOCAB, 2048, false);
+    Generator gen2(*h.model, second, nullptr, *h.tok, *h.chat);
+    slot->engine = std::make_unique<tona::server::Engine>(gen2, *h.tok);
+    EXPECT(host->run([&](tona::mineru::CardCtx& c) { range = c.lend(8).base; }));
+    EXPECT(second.open == 1 && first.open == 0 && drops == 1);
+    slot->reset_runtime();  // an idle unload with a loan open
+    EXPECT(drops == 2 && second.open == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -127,5 +157,6 @@ int main() {
         Harness h;
         test_image_request_waits_for_a_yielded_prefill(h);
         test_card_calls(h);
+        test_swap_drops_the_parts(h);
     });
 }

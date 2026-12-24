@@ -167,6 +167,10 @@ public:
     // Park a stream between passes (state to RAM or SSD, slot released; false: it stays), and resume it on a free slot
     bool park_stream(Stream& s, ParkedSnap& out);
     bool resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>& busy);
+    // Read-only: would resume_stream find the rows for the next pass of this snapshot on the slot it would pick?
+    bool resume_fits(const ParkedSnap& in, const std::vector<int>& busy);
+    // The stream has no position left for another pass: its context, not the memory, ends the answer
+    bool context_full(const Stream& s);
     // Time of the last parks and resumes (the turn of a conversation follows it, scheduler/turn_length.h)
     const SwitchMeter& switch_meter() const { return switch_meter_; }
     SwitchMeter& switch_meter() { return switch_meter_; }

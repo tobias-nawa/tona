@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -83,9 +84,55 @@ inline Logits head(const Logits& l, size_t n) {
     return Logits(l.begin(), l.begin() + (ptrdiff_t)std::min(n, l.size()));
 }
 
+// The page reader borrows the cache block between passes (Backend::lend_scratch, #1638): `fill` overwrites what it
+// was given with a pattern. Both conversations resident, a loan between passes of each, one loan with only one of them
+// resident and one with none; every pass is bit for bit that of the run without a loan.
+using LoanFill = std::function<void(void*, size_t)>;
+
+inline int one_loan(Backend& bk, const LoanFill& fill, const char* what) {
+    const size_t cap = bk.lend_capacity();
+    void* p = cap ? bk.lend_scratch(cap) : nullptr;
+    if (!p) {
+        std::printf("  loan %s: refused (capacity %zu)\n", what, cap);
+        return 1;
+    }
+    fill(p, cap);
+    bk.return_scratch();
+    return 0;
+}
+
+struct LoanRefs {
+    const Logits &ref_a, &ref_b;
+    const Chat &pa, &pb;
+};
+
+inline int loan_scenario(Backend& bk, size_t V, const LoanFill& fill, const LoanRefs& r) {
+    const Logits &ref_a = r.ref_a, &ref_b = r.ref_b;
+    const Chat &pa = r.pa, &pb = r.pb;
+    bk.deactivate_slot(1);
+    bk.deactivate_slot(0);
+    int bad = one_loan(bk, fill, "with no conversation");
+    Chat a = pa, b = pb;
+    a.seq.resize(120), b.seq.resize(120);
+    begin(bk, a);
+    steps(bk, a, 10, V);
+    bad += one_loan(bk, fill, "with one conversation");
+    steps(bk, a, 5, V);
+    begin(bk, b);
+    steps(bk, b, 8, V);
+    for (int round = 0; round < 3; round++) {
+        bad += one_loan(bk, fill, "with two conversations");
+        steps(bk, a, 7, V), steps(bk, b, 5, V);
+    }
+    while (a.done < a.seq.size() || b.done < b.seq.size()) steps(bk, a, 5, V), steps(bk, b, 3, V);
+    bad += differ(a.got, head(ref_a, a.got.size()), "A through the loans") +
+           differ(b.got, head(ref_b, b.got.size()), "B through the loans");
+    return bad;
+}
+
 // bk: a backend that was just created with a context of at least 512 rows; vocab: the rows of the tokenizer's
 // vocabulary
-inline int inkling_slots_proof(backend::Backend& bk, size_t V) {
+inline int inkling_slots_proof(backend::Backend& bk, size_t V, const LoanFill& fill = {}) {
     const Chat pa(0, tokens_of(300, 7, V), 24), pb(1, tokens_of(150, 11, V), 16);
     const Logits ref_a = alone(bk, pa, V), ref_b = alone(bk, pb, V);
     int bad = 0;
@@ -100,7 +147,7 @@ inline int inkling_slots_proof(backend::Backend& bk, size_t V) {
     bad +=
         differ(a.got, head(ref_a, a.got.size()), "A beside B") + differ(b.got, head(ref_b, b.got.size()), "B beside A");
 
-    // 2. A leaves; B outgrows its region and moves down to row 0
+    // 2. A leaves; B is alone and moves down to row 0 at its next pause
     bk.deactivate_slot(0);
     b.seq = pb.seq;
     EXPECT(steps(bk, b, 150, V));
@@ -156,6 +203,7 @@ inline int inkling_slots_proof(backend::Backend& bk, size_t V) {
     EXPECT(steps(bk, a, 200, V));
     bad += differ(a.got, head(ref_a, a.got.size()), "A beside the failed swap") +
            differ(b.got, head(ref_b, b.got.size()), "B after the failed swap");
+    if (fill) bad += loan_scenario(bk, V, fill, {ref_a, ref_b, pa, pb});
     return bad;
 }
 

@@ -14,6 +14,7 @@
 #include "backends/cuda/models/kolibri1/runner.h"
 #include "backends/cuda/models/kolibri1/weights.h"
 #include "backends/cuda/refusal.h"
+#include "backends/cuda/vision_lend.h"
 #include "backends/cuda/vram_tick.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -35,7 +36,7 @@ OffloadLimits kolibri_read_limits(const DeviceInfo& dev, int64_t max_ctx, int se
     OffloadLimits lim;
     lim.max_ctx = max_ctx;
     lim.seqs = seqs;
-    lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
+    lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_for_plan_bytes()));
     lim.total_ram_bytes = static_cast<size_t>(std::max(0.0, backend::total_ram_bytes()));
     lim.priority = backend::priority();
     lim.has_watchdog = dev.has_watchdog;
@@ -43,7 +44,7 @@ OffloadLimits kolibri_read_limits(const DeviceInfo& dev, int64_t max_ctx, int se
     lim.reserve_vram = cuda_startup_reserve_bytes(lim.free_vram, dev.total_vram, dev.has_watchdog, dev.integrated);
     const double vram_gb = backend::vram_limit_gb();
     if (vram_gb > 0.0) lim.vram_cap_bytes = static_cast<size_t>(vram_gb * 1e9);
-    const double ram_gb = backend::ram_limit_gb();
+    const double ram_gb = backend::ram_cap_gb();
     if (ram_gb > 0.0) lim.ram_cap_bytes = static_cast<size_t>(ram_gb * 1e9);
     lim.forced_slots = static_cast<int>(env::integer("TONA_EXPERT_SLOTS", -1));
     lim.enable_mtp = false;
@@ -66,11 +67,13 @@ public:
         choose_seq_step(
             lim, [&](const OffloadLimits& l) { return kolibri::plan_kolibri_offload_vram(m.plan(), m.hp(), sl, l); },
             nullptr, kContextLossShare);
-        const kolibri::KolibriOffloadPlan op = kolibri::plan_kolibri_offload_vram(m.plan(), m.hp(), sl, lim);
+        kolibri::KolibriOffloadPlan op = kolibri::plan_kolibri_offload_vram(m.plan(), m.hp(), sl, lim);
         if (!op.base.dense_fits) {
             throw std::runtime_error(cuda_refusal_text("Kolibri 1", op.base.fixed_vram_bytes, op.base.usable_vram_bytes,
                                                        lim.reserve_vram, dev_));
         }
+        // The page reader may borrow the slots of the last layers between passes; resident weights have none to lend
+        if (!op.base.resident && op.base.slots_per_layer > 0) op.base.lend_bytes = allow_loan(loan_, 0, o);
         w_ = std::make_unique<kolibri::KolibriWeights>(m, op);
         run_ = std::make_unique<kolibri::KolibriRunner>(dev_, *w_, m, max_ctx_, seqs);
         vram_tick_.init(dev_);
@@ -95,7 +98,22 @@ public:
     // streams are idle, so no copy reads the layer that goes (pin/host_exps_tier.h)
     void ram_tick(bool idle) { w_->ram_tick(idle, run_->host_reads_idle()); }
 
+    // The slots of the last layers are free for the page reader between passes; their cached experts are dropped and
+    // refill by misses
+    void* lend_scratch(size_t bytes) override {
+        return loan_.lend(bytes, w_->borrow_arena(), w_->lend_arena_bytes(), [&] {
+            cuda_check(cudaDeviceSynchronize(), "lend_scratch sync");
+            const LendBlock& b = w_->lend_block();
+            const int k = b.units_for(bytes);
+            log_lend(bytes, k);
+            run_->evict_layers(b.evict_start(k), k);
+        });
+    }
+    size_t lend_capacity() const override { return w_->lend_arena_bytes(); }
+    void return_scratch() override { loan_.give_back(); }
+
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override {
+        loan_.check_pass();
         ram_tick(false);
         const float* lg = run_->forward(slots, n, k, tok);
         stats_.launches += k;
@@ -108,6 +126,7 @@ public:
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
+        loan_.check_pass();
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA kolibri1: context length exceeded");
         if (run_->prefill_chunk() > 0) {
             run_->prefill(tokens, n, nll, &prefill_abort());
@@ -133,6 +152,7 @@ public:
     int prefill_chunk() const override { return run_->prefill_chunk(); }
     void reset() override { run_->reset(); }
     bool kv_reserve(int64_t positions) override { return run_->kv_reserve(positions); }
+    bool kv_fits(int slot, int64_t positions) const override { return run_->kv_fits(slot, positions); }
     void recover() override { run_->recover(); }
     int64_t pos() const override { return run_->cur().pos; }
     int64_t max_ctx() const override { return max_ctx_; }
@@ -203,6 +223,7 @@ private:
     std::unique_ptr<kolibri::KolibriWeights> w_;
     std::unique_ptr<kolibri::KolibriRunner> run_;
     CudaVramTicker vram_tick_;
+    backend::ScratchLoan loan_;
     backend::PassCosts pass_costs_{};
     backend::Info info_;
     backend::Stats stats_;

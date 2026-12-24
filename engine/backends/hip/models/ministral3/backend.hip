@@ -16,11 +16,13 @@
 #include "backends/hip/platform/vram_sysfs.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "core/memory/host_leave.h"
 #include "core/memory/kv_regions.h"
 #include "core/memory/kv_rows.h"
 #include "core/memory/memory_refusal.h"
 #include "core/memory/priority.h"
 #include "core/memory/vram_reserve.h"
+#include "core/scratch_loan.h"
 
 namespace tona::gpu::ministral3 {
 
@@ -76,6 +78,7 @@ public:
           max_ctx_(fit_context(m, max_ctx)),
           fw_(std::make_unique<Forward>(m, max_ctx_)),
           regions_(max_ctx_) {
+        loan_.allow(fw_->kv_block_bytes());
         logits_.resize((size_t)backend::BMAX * h_.vocab);
         multi_.resize((size_t)backend::BMAX * kSlots * h_.vocab);
         GuardedCopy::get();  // its pinned bounce ring and copy threads start here, not under memory pressure
@@ -118,7 +121,57 @@ public:
     }
     int kv_blocker() const override { return blocker_; }
 
+    // The cache of all layers as scratch for the page reader: the used rows of both conversations go to host memory,
+    // the block is handed out, and after the return it is cleared and the rows go back to the same addresses (so no
+    // pointer or captured graph changes). What lies above the used rows is never read by a pass.
+    size_t lend_capacity() const override {
+        for (const Slot& s : slots_)
+            if (!s.pending.empty()) return 0;
+        return fw_->kv_block_bytes();
+    }
+    // The rows each conversation holds (its region, the positions below its length)
+    std::vector<backend::RowSpan> live_rows() const {
+        std::vector<backend::RowSpan> live;
+        for (int s = 0; s < kSlots; s++) {
+            const backend::KvSeg* seg = slot_active(s) ? regions_.find(s) : nullptr;
+            const size_t n = slots_[(size_t)s].tokens.size();
+            if (seg && n > 0) live.push_back({static_cast<size_t>(seg->row0), n});
+        }
+        return live;
+    }
+    void* lend_scratch(size_t bytes) override {
+        if (bytes == 0 || bytes > fw_->kv_block_bytes() || lend_capacity() == 0) return nullptr;
+        const std::vector<backend::RowSpan> live = live_rows();
+        const size_t need = fw_->kv_saved_bytes(live);
+        if (static_cast<int64_t>(need) > backend::host_room_now(backend::free_ram_bytes()).leave_floor) return nullptr;
+        try {
+            parked_.assign(need, 0);
+            fw_->kv_block_save(parked_.data(), live);
+        } catch (const std::exception&) {
+            parked_ = {};
+            return nullptr;
+        }
+        void* p = loan_.lend(bytes, fw_->kv_block(), fw_->kv_block_bytes(), [] {});
+        if (!p) parked_ = {};
+        return p;
+    }
+    void return_scratch() override {
+        const std::vector<backend::RowSpan> live = live_rows();
+        if (hipMemset(fw_->kv_block(), 0, fw_->kv_block_bytes()) != hipSuccess)
+            std::fprintf(stderr, "HIP mistral3: clearing the cache block failed\n");
+        try {
+            fw_->kv_block_load(parked_.data(), live);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "HIP mistral3: the rows did not come back (%s): the conversations start over\n",
+                         e.what());
+            for (int s = 0; s < kSlots; s++) deactivate_slot(s);
+        }
+        parked_ = {};
+        loan_.give_back();
+    }
+
     const float* forward(const int32_t* tokens, int nb) override {
+        loan_.check_pass();
         if (nb < 1 || nb > backend::BMAX) throw std::logic_error("HIP mistral3: pass width out of range");
         if (pos() + nb > max_ctx_) throw std::runtime_error("HIP mistral3: context length exceeded");
         if (!sl().pending.empty()) {
@@ -155,6 +208,7 @@ public:
     }
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
+        loan_.check_pass();
         if (n <= 0) return;
         if (pos() + n > max_ctx_) throw std::runtime_error("HIP mistral3: context length exceeded");
         if (nll) backend::check_prompt_ids(tokens, n, h_.vocab, false, "HIP mistral3 prefill");
@@ -287,6 +341,8 @@ private:
     backend::KvRegions regions_;
     std::vector<float> logits_, multi_;
     std::array<Slot, kSlots> slots_;
+    backend::ScratchLoan loan_;
+    std::vector<uint8_t> parked_;  // the live rows of both conversations while the block is lent
     int cur_ = 0;
     int blocker_ = -1;
     backend::Info info_;

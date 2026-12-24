@@ -181,6 +181,7 @@ void Forward::alloc_buffers() {
         }
     }
     vram_bytes_ += kv_arena_.bytes();
+    register_kv_block();
 
     static_assert(sizeof(kern::Q8Meta) == kQ8MetaBytes);
     const M3Work work = m3_work(h_, {prefill_chunk_, use_fp8_, attn_splits_});

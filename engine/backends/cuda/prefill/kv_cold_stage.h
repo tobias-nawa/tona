@@ -15,6 +15,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/cuda/kv_realloc.h"
+
 namespace tona::cuda {
 
 // Cells [lo, hi) of the cold range, counted from the cell `hot` on (cell index = absolute position)

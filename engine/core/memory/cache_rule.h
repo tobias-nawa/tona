@@ -28,10 +28,13 @@ using SlotsFn = std::function<int(int64_t ctx, int64_t hot)>;
 // The cells the backend's policy keeps in VRAM for a context when the cache is split (kv_place.h KvPolicy)
 using HotFn = std::function<int64_t(int64_t ctx)>;
 
+// Contexts are tried in steps of this many positions
+inline constexpr int64_t kCtxGrain = 256;
+
 struct CacheRule {
-    int64_t base_ctx = 0;     // the context a short chat is compared at (models/context_floors.h kSmallestOfferedCtx)
-    double loss_share = 0.0;  // decode share a short chat may lose for more context (kContextLossShare)
-    int64_t grain = 256;      // contexts are tried in steps of this many positions
+    int64_t base_ctx = 0;       // the context a short chat is compared at (models/context_floors.h kSmallestOfferedCtx)
+    double loss_share = 0.0;    // decode share a short chat may lose for more context (kContextLossShare)
+    int64_t grain = kCtxGrain;  // contexts are tried in steps of this many positions
     // The length an agent's chat starts at (kAgentPromptTokens): the placement is chosen by what a chat of this length
     // costs, where the cold cells and the slots trade against each other. 0: the base context
     int64_t agent_ctx = 0;
@@ -89,13 +92,24 @@ inline Pair placements(const CacheRule& r, const CacheModel& m, int64_t ctx) {
     Pair p;
     const int whole_slots = m.slots(ctx, ctx);
     if (whole_slots > 0) p.whole = price_of(r, m.price, ctx, ctx, whole_slots);
-    // The split: the head the policy keeps and every halving of it down to one grain. Fewer cells in the head give
-    // slots back (about a tenth of a slot per thousand cells) and cost cold reads, so the best one is not the policy's.
-    for (int64_t hot = std::min(m.hot_of(ctx), ctx); hot >= r.grain && hot < ctx; hot = hot / 2 / r.grain * r.grain) {
+    // The split: the head the policy keeps and every halving of it down to one grain, and the kinks of the price. A
+    // chat of length L reads min(L - hot, cap) cold cells: constant for hot <= L - cap, falling to zero at hot = L, and
+    // the slots only fall as hot grows, so the best head is at one of those ends, for the agent's chat and the base
+    // one. Fewer cells in the head give slots back (about a tenth of a slot per thousand cells) and cost cold reads, so
+    // the best one is not the policy's, and it does not depend on where the halvings fall.
+    const auto try_hot = [&](int64_t hot) {
+        hot = hot / r.grain * r.grain;
+        if (hot < r.grain || hot >= ctx) return;
         const int slots = m.slots(ctx, hot);
-        if (slots <= 0) continue;
+        if (slots <= 0) return;
         const CachePlacement c = price_of(r, m.price, ctx, hot, slots);
         if (p.split.slots <= 0 || cheaper(c, p.split)) p.split = c;
+    };
+    for (int64_t hot = std::min(m.hot_of(ctx), ctx); hot >= r.grain; hot = hot / 2 / r.grain * r.grain) try_hot(hot);
+    const auto cap = static_cast<int64_t>(m.price.cold_cell_cap);
+    for (const int64_t len : {r.agent_ctx > 0 ? r.agent_ctx : r.base_ctx, r.base_ctx}) {
+        try_hot(len);
+        try_hot(len - cap);
     }
     return p;
 }

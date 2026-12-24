@@ -99,6 +99,7 @@ public:
     // The room for `need` rows of the owner: Ok, or the owner whose rows are in the way, or a move down to a free start
     KvGrow grow(int owner, int64_t need) {
         if (need > total_) return {KvGrow::Full, -1, {}};
+        if (const KvGrow m = lone_to_front(owner); m.kind == KvGrow::Move) return m;
         for (;;) {
             const size_t i = index(owner);
             if (need <= segs_[i].rows) return {};
@@ -117,6 +118,15 @@ public:
         }
     }
 
+    // Would the owner get `need` rows (placed first if it has none)? Nothing changes: the question runs on a copy. A
+    // move down to a free start counts as room, an owner whose rows are in the way does not.
+    bool fits(int owner, int64_t need) const {
+        KvRegions c = *this;
+        if (!c.find(owner) && !c.place(owner)) return false;
+        const KvGrow::Kind k = c.grow(owner, need).kind;
+        return k == KvGrow::Ok || k == KvGrow::Move;
+    }
+
 private:
     int64_t total_, align_;
     std::vector<KvSeg> segs_;
@@ -125,6 +135,18 @@ private:
         for (size_t i = 0; i < segs_.size(); i++)
             if (segs_[i].owner == owner) return i;
         throw std::logic_error(std::format("kv regions: owner {} has no rows", owner));
+    }
+    // The only owner left in the buffer starts at row 0: a lone conversation always runs from the start of the buffer
+    // (the first region start has the captured graphs and the same kernel arguments as a single conversation).
+    // Move: copy the owner's rows down to row 0, then ask again.
+    KvGrow lone_to_front(int owner) {
+        size_t n_owned = 0;
+        for (const KvSeg& s : segs_) n_owned += s.owner >= 0;
+        const size_t i = index(owner);
+        if (n_owned != 1 || i == 0) return {};
+        const KvMove m{segs_[i].row0, segs_[0].row0, segs_[i].used};
+        segs_.assign(1, {segs_[0].row0, total_ - segs_[0].row0, owner, segs_[i].used});
+        return {KvGrow::Move, -1, m};
     }
     const KvSeg& need(int owner) const { return segs_[index(owner)]; }
     KvSeg& mut(int owner) { return segs_[index(owner)]; }

@@ -27,6 +27,7 @@
 #include "backends/cuda/models/inkling2/ik_host_ring.h"
 #include "backends/cuda/models/inkling2/ik_prof.h"
 #include "core/backend.h"
+#include "core/memory/state_block.h"
 #include "models/inkling/host_ring_split.h"
 #include "models/ref/ref_ops.h"
 
@@ -159,6 +160,8 @@ struct IkForward::Impl {
     std::vector<DevBuf*> state_bufs();  // histories of every slot, then the rings of the local ones, in slot order
     std::vector<DevBuf*> hist_bufs();
     std::vector<IkSlot*> global_slots();
+    void
+    carve_kv();  // the global caches of all visits from one block of kv_rows positions each (kv_state names its parts)
     // The experts that stay in host memory, through a device ring in the wide passes (ik_host_ring.cu)
     size_t host_expert_bytes(uint32_t layer) const;
     void ring_begin_pass();
@@ -221,6 +224,8 @@ struct IkForward::Impl {
         expert_order;  // which experts of a layer stay in VRAM: the most picked first (index order: none)
     std::unordered_map<std::string, DevBuf> scratch_;
     std::vector<IkSlot> slots;
+    DevBuf kv_block;  // the global caches of all visits, one section each; what the page reader may borrow
+    tona::backend::StateBlock kv_state{0};
     std::vector<DevBuf> blocks, bank;  // the residual block states and the bank of the loop messages
     int n_blocks = 0, n_bank = 0, prelude_blocks = 0;
     // One main stream plus three side streams for K/V/gate; once the first token has allocated every buffer, a token
@@ -238,6 +243,8 @@ struct IkForward::Impl {
     int wddm_flush_stride = 0;                      // >0 under WDDM watchdog: flush stream every N visits on wide pass
     int ring_parts_planned = 1;                     // parts per layer the plan reserved the ring for (lower limit)
     bool use_graph = true, warmed = false, capturing = false;
+    std::vector<int64_t> graph_starts;  // the region starts that hold narrow graphs (at most two: two conversations)
+    bool graph_start_ok();
     bool sealed = false;  // after the load: a pass shape without a graph runs eagerly, none is captured (no allocation)
     uint64_t sealed_allocs = 0;  // dev_alloc_count() at the seal
     bool kv_int8 = false;        // the caches of the global visits are quantized rows (models/inkling/kv_format.h)
@@ -249,7 +256,8 @@ struct IkForward::Impl {
     float* row_part(cudaStream_t s);
     DevBuf gpairs, gtasks, gcount;  // the GEMM work lists (ik_prefill.cu)
     std::vector<int64_t> feat_taps;
-    DevBuf feat_buf;  // [max_pass][feat_taps.size()][d] floats on device
+    int feat_rows = 0;  // rows of the last narrow pass in feat_buf
+    DevBuf feat_buf;    // [max_pass][feat_taps.size()][d] floats on device
     bool can_tail_only(const Inkling2Visit& v) const {
         return v.index == h.n_visits() - 1 && !trace && n_logits == 0 && feat_taps.empty() && nt > (int)h.conv;
     }

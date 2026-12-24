@@ -27,7 +27,7 @@ void register_backend() {
                              tower, resident ? vision::TowerPlacement::Resident : vision::TowerPlacement::Streamed);
                      },
                      /*auto_pick=*/true});
-    // The page reader: tower and text model on the card (TONA_READER_GPU=1)
+    // The page reader: tower and text model on the card (off with TONA_READER_GPU=0)
     reg::add_reader({"cuda", reader_probe, build_reader, reader_arena_bytes, reader_available, /*auto_pick=*/true});
 }
 

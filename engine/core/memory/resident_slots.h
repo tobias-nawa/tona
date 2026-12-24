@@ -42,6 +42,8 @@ public:
     int cur() const { return cur_; }
     int loaded() const { return loaded_; }
     int blocker() const { return blocker_; }
+    // The rows of each resident conversation (a lend copies exactly these)
+    const KvRegions& regions() const { return regions_; }
     bool active(int s) const { return s == cur_ || regions_.find(s) != nullptr; }
     int64_t region_rows() const {
         const KvSeg* r = regions_.find(cur_);

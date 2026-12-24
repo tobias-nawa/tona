@@ -16,7 +16,7 @@
 #include "models/miss_curve.h"
 #include "models/model_base.h"
 
-namespace tona::cuda {
+namespace tona::backend {
 
 using ::tona::MissCurve;
 using ::tona::MissPoint;
@@ -47,7 +47,7 @@ struct StepShape {
 
 // The price of a step: all picks served by the card, plus the missing ones over the link; and a cell past the head. A
 // link that was not measured makes every miss and every cold cell cost a lot, so nothing is moved out for context.
-inline backend::StepPrice step_price(const StepShape& s, MissCurve curve) {
+inline StepPrice step_price(const StepShape& s, MissCurve curve) {
     const double host = s.host_bytes_s > 0 ? s.host_bytes_s : 1e6;
     const double resident_ms = (s.pick_bytes + s.dense_bytes) / s.device_bytes_s * 1e3;
     const double pick_ms = s.pick_bytes / host * 1e3;
@@ -74,4 +74,4 @@ inline StepShape moe_step_shape(const WeightPlan& wp, int n_expert, size_t kv_ro
     return s;
 }
 
-}  // namespace tona::cuda
+}  // namespace tona::backend

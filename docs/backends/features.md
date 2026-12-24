@@ -23,6 +23,7 @@ every `no` for a reason.
 | The queue or clock is kept awake across an idle gap | yes | no | yes |
 | KV cells in VRAM or in RAM by the loss rule: a short chat loses at most 10% of its decode speed for more context | no | yes | no |
 | Plans count a second conversation by its first KV step and state, never out of the first one's context | no | yes | no |
+| The conversation cache is one block that a page reader may borrow; the live rows wait in RAM and return to the same addresses | yes | yes | no |
 
 ## Reasons for no
 
@@ -38,7 +39,7 @@ every `no` for a reason.
 - Stop inside a prompt chunk puts the overwritten state back, hip: the HIP engine stops at chunk and layer boundaries, where no state needs a copy (set_prefill_abort is the chunk predicate)
 - Stop inside a prompt chunk puts the overwritten state back, cuda: the CUDA engine stops at chunk boundaries only (#1638 for a stop inside a chunk)
 - KV row format of the Ornith family read from one table, hip: the AMD programs hard-set int8 and the registry says so for other values (models/kv_choice.h)
-- KV row format of the Ornith family read from one table, metal: f16 only on the Mac for these models; int8 rows exist for Ministral and Inkling (#1638)
+- KV row format of the Ornith family read from one table, metal: Ornith and Bolt read the table (backends/metal/kv_q8.h :: kv_q8_from_env); the Coder and Qwen 4 keep f16 planes (#1638)
 - Memory the load takes outside the plan, measured at start and kept for the next start, metal: the Mac measures the cost of a context with two trial builds at every start (backends/metal/auto_ctx.h)
 - First cells of the KV cache in VRAM, the rest in pinned RAM, hip: Ornith and Bolt have it, the Coder pins the whole cache (#1638)
 - First cells of the KV cache in VRAM, the rest in pinned RAM, metal: unified memory
@@ -49,3 +50,4 @@ every `no` for a reason.
 - KV cells in VRAM or in RAM by the loss rule: a short chat loses at most 10% of its decode speed for more context, metal: the context comes from the trial builds of auto_ctx.h; no cell is traded for an expert slot, so no curve of slots exists (#1638)
 - Plans count a second conversation by its first KV step and state, never out of the first one's context, hip: the plan counts one conversation; a further chat grows its cache at run time out of what is free (mega_kv_dyn.cpp) (#1638)
 - Plans count a second conversation by its first KV step and state, never out of the first one's context, metal: the plan counts one conversation; further slots are allocated at load (#1638)
+- The conversation cache is one block that a page reader may borrow; the live rows wait in RAM and return to the same addresses, metal: the memory is shared with the CPU, a reader allocates beside the cache (#1638)

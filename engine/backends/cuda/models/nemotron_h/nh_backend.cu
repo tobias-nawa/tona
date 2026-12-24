@@ -46,7 +46,7 @@ OffloadLimits nh_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs, s
     OffloadLimits lim;
     lim.max_ctx = max_ctx;
     lim.seqs = seqs;
-    lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
+    lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_for_plan_bytes()));
     lim.total_ram_bytes = static_cast<size_t>(std::max(0.0, backend::total_ram_bytes()));
     lim.priority = backend::priority();
     lim.has_watchdog = dev.has_watchdog;
@@ -55,7 +55,7 @@ OffloadLimits nh_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs, s
         cuda_startup_reserve_bytes(lim.free_vram, dev.total_vram, dev.has_watchdog, dev.integrated) + extra_reserve;
     const double vram_gb = backend::vram_limit_gb();
     if (vram_gb > 0.0) lim.vram_cap_bytes = static_cast<size_t>(vram_gb * 1e9);
-    const double ram_gb = backend::ram_limit_gb();
+    const double ram_gb = backend::ram_cap_gb();
     if (ram_gb > 0.0) lim.ram_cap_bytes = static_cast<size_t>(ram_gb * 1e9);
     lim.forced_slots = static_cast<int>(env::integer("TONA_EXPERT_SLOTS", -1));
     lim.enable_mtp = false;
@@ -280,6 +280,7 @@ public:
     }
 
     bool kv_reserve(int64_t positions) override { return run_->kv_reserve(positions); }
+    bool kv_fits(int slot, int64_t positions) const override { return run_->kv_fits(slot, positions); }
     int prefill_chunk() const override { return (pf_ && pf_->available()) ? pf_->chunk_size() : 0; }
     bool supports_prefill_layer_yield() const override { return pf_ && pf_->available(); }
     double prefill_pause_ms() const override { return PrefillYieldHook::pause_ms(); }

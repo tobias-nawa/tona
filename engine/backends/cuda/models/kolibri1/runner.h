@@ -95,6 +95,7 @@ public:
     }
     bool ensure_kv_capacity(int slot, int64_t needed_pos);  // true: reallocated (the graphs of the slot are reset)
     bool kv_reserve(int64_t positions);                     // between passes: false when the memory is not there
+    bool kv_fits(int s, int64_t positions) const;           // read-only form of kv_reserve for the slot s
     void recover() {
         (void)cudaGetLastError();
         if (offload_) offload_->reset_caches();
@@ -148,6 +149,9 @@ public:
     // Nothing is queued on the compute or the copy stream: no copy reads a pinned expert
     bool host_reads_idle() const {
         return cudaStreamQuery(stream_.get()) == cudaSuccess && (!offload_ || offload_->copies_idle());
+    }
+    void evict_layers(int first, int count) {
+        if (offload_) offload_->evict_layers(first, count);
     }
     const OffloadStats* offload_stats() const { return offload_ ? &offload_->stats() : nullptr; }
 

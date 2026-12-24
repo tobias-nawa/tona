@@ -98,7 +98,7 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     const int64_t drf = drafter ? (int64_t)DSpark::fixed_bytes(*drafter) +
                                       (int64_t)(DSpark::kTargets * (size_t)Forward::kChunk + 1) * (int64_t)m.hp().d * 4
                                 : 0;
-    const backend::HostRoom host_room = backend::host_room_now(backend::free_ram_bytes());
+    const backend::HostRoom host_room = backend::host_room_now(backend::free_ram_for_plan_bytes());
     const int64_t free_host = host_room.leave_reserve;
     const int64_t fixed_1024 = Forward::fixed_bytes(m, Forward::kChunk);
     // The drafter's cache of its global layer grows with the context like the main cache: it is charged per planned
@@ -153,6 +153,7 @@ Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
     fwd_ = std::make_unique<Forward>(m, Forward::CtxLimit{plan.vram.max_ctx, plan.reserve}, drafter,
                                      plan.vram.vram_experts, plan.chunk, plan.fp8_core);
     max_ctx_ = fwd_->max_ctx();
+    loan_.allow(fwd_->kv_block_bytes());
     // planned weights, buffers and caches (the drafter's too) against what the allocations took: the gap is what the
     // plan does not count
     const int64_t drafter_planned =
@@ -205,6 +206,7 @@ backend::Info Backend::info() const {
 // One token: decode. Several (a draft from the history to verify): one pass with the logits of every token; the state
 // before it is saved, so commit(m) can take back the rejected tokens
 const float* Backend::forward(const int32_t* tokens, int nb) {
+    loan_.check_pass();
     if (nb < 1 || nb > backend::BMAX) throw std::runtime_error("Inkling backend: pass width out of range");
     if (sl().pending != 0) throw std::logic_error("Inkling backend: forward before the commit of the last pass");
     if ((int64_t)sl().tokens.size() + nb > max_ctx_) throw std::runtime_error("Inkling backend: context full");
@@ -256,6 +258,7 @@ const backend::PassCosts* Backend::pass_costs() const {
 
 void Backend::draft(int m, const float* emb, int nb) {
     if (!fwd_->has_dspark()) unsupported("draft");
+    loan_.check_pass();
     ensure_loaded();
     fwd_->draft(m, sl().draft_anchor, emb, nb, sl().draft_toks, sl().draft_probs);
 }
@@ -268,6 +271,7 @@ bool Backend::draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<fl
 }
 
 void Backend::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
+    loan_.check_pass();
     if (sl().pending != 0) throw std::logic_error("Inkling backend: prefill before the commit of the last pass");
     if ((int64_t)sl().tokens.size() + n > max_ctx_) throw std::runtime_error("Inkling backend: context full");
     if (!rs_.reserve(pos() + n)) throw std::runtime_error("Inkling backend: no KV rows left for this prompt");
@@ -387,6 +391,8 @@ void Backend::SwapOps::export_live(int slot) {
     Slot& out = b.slots_[(size_t)slot];
     out.live_state.resize(b.fwd_->state_bytes());
     b.fwd_->export_state(out.live_state.data(), [] {});
+    out.live_feat.resize(b.fwd_->feat_bytes());
+    b.fwd_->export_feat(out.live_feat.data());
     out.live_valid = true;
 }
 

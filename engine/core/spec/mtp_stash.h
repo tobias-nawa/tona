@@ -1,0 +1,77 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// The MTP head in a stashed conversation (host only, shared by the CUDA models that keep a head: Ornith, Coder, Qwen
+// 4). The snapshot carries the head's K and V rows as two more planes after the trunk's, the saved h and the tracker's
+// two integers in the tail of `state`, and for an indexer head its pool as one more pool plane. A restore then
+// continues where the conversation stood instead of computing every entry of the head again (pos / BMAX passes with
+// h = 0 for all but the last, which lowers the drafts for the rest of the chat).
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <vector>
+
+namespace tona::backend {
+
+// What one head adds to a snapshot, from the head's own format: the bytes of one position in its K tensor and in its V
+// tensor (F16: K and V of equal size; int8: one row of both in K, V has none, as in the trunk), and `saved` bytes of
+// the saved h and, for an indexer head, the saved raw rows of the open block
+struct HeadStashShape {
+    size_t k = 0;
+    size_t v = 0;
+    size_t saved = 0;
+    bool present() const { return k > 0; }
+    size_t row() const { return k + v; }
+    // The tracker's saved_valid and saved_hlast_pos, then the saved rows
+    size_t fixed() const { return present() ? 2 * sizeof(int64_t) + saved : 0; }
+};
+
+// The planes of a snapshot of the model followed by the head's K and V
+inline std::vector<size_t> planes_with_head(std::vector<size_t> trunk, const HeadStashShape& head) {
+    if (head.k > 0) trunk.push_back(head.k);
+    if (head.v > 0) trunk.push_back(head.v);
+    return trunk;
+}
+
+// Bytes of a snapshot at pos: the fixed part, the rows and the pools, with or without the head
+inline size_t stash_bytes_with(size_t recurrent, size_t pos, size_t trunk_row, size_t pools,
+                               const HeadStashShape& head) {
+    return recurrent + head.fixed() + pos * (trunk_row + head.row()) + pools;
+}
+
+// Which parts a snapshot holds
+enum class HeadIn {
+    kNone,    // trunk only: the head computes its entries again
+    kHead,    // trunk and head
+    kInvalid  // sizes that fit neither
+};
+
+// A snapshot of `pos` positions with `state` and `kv` bytes against this backend's sizes. A backend without a head
+// accepts only the trunk-only form: it cannot check a head's rows.
+inline HeadIn classify_snapshot(size_t state, size_t kv, size_t pos, size_t recurrent, size_t trunk_row,
+                                const HeadStashShape& head) {
+    if (state == recurrent && kv == pos * trunk_row) return HeadIn::kNone;
+    if (head.present() && state == recurrent + head.fixed() && kv == pos * (trunk_row + head.row()))
+        return HeadIn::kHead;
+    return HeadIn::kInvalid;
+}
+
+struct HeadSaved {
+    int64_t valid = 0;
+    int64_t hlast_pos = -1;
+};
+
+inline void put_head_saved(uint8_t* dst, const HeadSaved& s) {
+    std::memcpy(dst, &s.valid, sizeof(int64_t));
+    std::memcpy(dst + sizeof(int64_t), &s.hlast_pos, sizeof(int64_t));
+}
+
+inline HeadSaved get_head_saved(const uint8_t* src) {
+    HeadSaved s;
+    std::memcpy(&s.valid, src, sizeof(int64_t));
+    std::memcpy(&s.hlast_pos, src + sizeof(int64_t), sizeof(int64_t));
+    return s;
+}
+
+}  // namespace tona::backend

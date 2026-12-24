@@ -24,9 +24,24 @@ constexpr double kTickEveryS = 0.25;  // as the idle tick of the VRAM side and t
 
 double HostExpsTier::now() const { return src_.now_s ? src_.now_s() : clock_now_s(); }
 
+// What a user with a RAM limit wants to see: how much of the experts is pinned in RAM at the start
+void HostExpsTier::log_pinned(const std::vector<backend::PinPiece>& pieces, const std::vector<bool>& held) {
+    if (pieces.empty()) return;
+    int64_t all = 0, pinned = 0;
+    for (size_t i = 0; i < pieces.size(); ++i) {
+        all += pieces[i].bytes;
+        if (i < held.size() && held[i]) pinned += pieces[i].bytes;
+    }
+    const double cap = backend::ram_limit_gb();
+    std::fprintf(stderr, "cuda host tier: pinned %.1f of %.1f GB of the experts in RAM%s", pinned / 1e9, all / 1e9,
+                 cap > 0 ? "" : "\n");
+    if (cap > 0) std::fprintf(stderr, " (RAM limit %.1f GB)\n", cap);
+}
+
 void HostExpsTier::start(std::vector<backend::PinPiece> pieces, std::vector<bool> held, bool have_profile, Hooks hooks,
                          int64_t free_after_start) {
     on_ = false;
+    log_pinned(pieces, held);
     if (env::integer("TONA_RAM_GOVERNOR", 1) == 0 || env::flag("TONA_DETERMINISTIC") || pieces.empty()) return;
     const int64_t reserve =
         backend::pin_governor_reserve(free_after_start, backend::priority(), backend::total_ram_bytes() / 1e9);

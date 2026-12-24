@@ -110,7 +110,7 @@ def test_start_preserves_spaces_and_globs_in_model_path(tmp_path):
     assert res.returncode == 0, res.stderr
     log = repo / "work/tona-server.log"
     for _ in range(50):
-        if log.exists() and "my model *.gguf" in log.read_text():
+        if log.exists() and "\nd.gguf\n" in log.read_text():
             break
         time.sleep(0.05)
     lines = log.read_text().splitlines()
@@ -220,7 +220,7 @@ def test_start_allows_empty_or_unset_drafter(tmp_path):
         assert res.returncode == 0, res.stderr
         log = repo / "work/tona-server.log"
         for _ in range(50):
-            if log.exists() and "--ctx" in log.read_text():
+            if log.exists() and log.read_text().endswith("262144\n"):
                 break
             time.sleep(0.05)
         assert log.read_text().splitlines() == ["m.gguf", "--port", "59871", "--ctx", "262144"]

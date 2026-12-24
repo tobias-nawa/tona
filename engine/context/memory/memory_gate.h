@@ -43,6 +43,8 @@ std::string user_words_for_query(std::string_view content, size_t max_bytes);
 // (no question, long enough, no secret, no hidden characters, nothing that addresses the system), at most
 // `kJudgeMaxPerMessage`. The text is the user's sentence as it stands, so that the stored text is checked against it.
 std::vector<std::string> judge_sentences(std::string_view content);
+// Judge calls per message are bounded so that one long message cannot hold the idle slot. Protective: a message that
+// states more than six standing things is a list, and a list is a paste.
 inline constexpr size_t kJudgeMaxPerMessage = 6;
 
 // What the judge needs to read a sentence in its place: the user's own text of the whole message (empty when the
@@ -56,10 +58,13 @@ struct JudgeMessage {
 JudgeMessage judge_message(std::string_view content);
 // Counted in characters, not bytes: Japanese gets the room Latin text gets (a token is about four Latin characters, but
 // about one of Japanese: the tokenizer is not at hand in this layer, so the limit is the one for the wider script).
+// Protective: the longest labeled message is 109 characters; 700 shows a message of several sentences whole and keeps
+// the judge prompt short.
 inline constexpr size_t kJudgeContextChars = 700;
 
 // Candidates of one user message, in order, at most `kGateMaxPerMessage`.
 std::vector<GateCandidate> gate_user_message(std::string_view content);
+// Sentences the gate keeps from one message. Protective: more than three candidates in one message is a list.
 inline constexpr size_t kGateMaxPerMessage = 3;
 
 }  // namespace tona::context

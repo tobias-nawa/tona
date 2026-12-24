@@ -14,6 +14,7 @@
 #include "backends/hip/platform/graph_raii.h"
 #include "backends/hip/runtime/inkling/dspark.h"
 #include "backends/hip/runtime/inkling/forward.h"
+#include "backends/hip/runtime/inkling/graph_cost.h"
 #include "backends/hip/runtime/inkling/kernels.h"
 #include "backends/hip/runtime/inkling/prof.h"
 #include "core/host_logits.h"
@@ -94,6 +95,7 @@ void Forward::decode_body() {
 }
 
 void Forward::capture_decode() {
+    GraphCost cost{"decode", row0_};
     if (!cap_) HIPCHECK(hipStreamCreateWithFlags(&cap_, hipStreamNonBlocking));
     HipGraphHandle g;
     st_ = cap_;
@@ -146,6 +148,7 @@ void Forward::verify_body() {
 }
 
 void Forward::capture_verify(int n) {
+    GraphCost cost{"verify", row0_};
     if (!cap_) HIPCHECK(hipStreamCreateWithFlags(&cap_, hipStreamNonBlocking));
     HipGraphHandle g;
     st_ = cap_;

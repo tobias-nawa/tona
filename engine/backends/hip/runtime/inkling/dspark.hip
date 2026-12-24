@@ -14,6 +14,7 @@
 #include "backends/hip/platform/graph_raii.h"
 #include "backends/hip/runtime/inkling/dspark.h"
 #include "backends/hip/runtime/inkling/forward.h"
+#include "backends/hip/runtime/inkling/graph_cost.h"
 #include "backends/hip/runtime/inkling/kernels.h"
 #include "backends/hip/runtime/inkling/shape_check.h"
 #include "base/env.h"
@@ -394,6 +395,7 @@ void DSpark::draft_body(const DsparkDraftReq& req, const int64_t* pos_dev, hipSt
 }
 
 void DSpark::capture_draft(const DsparkDraftReq& req) {
+    GraphCost cost{"draft", row0_};
     if (!cap_) HIPCHECK(hipStreamCreateWithFlags(&cap_, hipStreamNonBlocking));
     if (draft_exec_[req.nb]) {
         (void)hipGraphExecDestroy(draft_exec_[req.nb]);
