@@ -44,7 +44,7 @@ OffloadLimits kolibri_read_limits(const DeviceInfo& dev, int64_t max_ctx, int se
     lim.reserve_vram = cuda_startup_reserve_bytes(lim.free_vram, dev.total_vram, dev.has_watchdog, dev.integrated);
     const double vram_gb = backend::vram_limit_gb();
     if (vram_gb > 0.0) lim.vram_cap_bytes = static_cast<size_t>(vram_gb * 1e9);
-    const double ram_gb = backend::ram_limit_gb();
+    const double ram_gb = backend::ram_cap_gb();
     if (ram_gb > 0.0) lim.ram_cap_bytes = static_cast<size_t>(ram_gb * 1e9);
     lim.forced_slots = static_cast<int>(env::integer("TONA_EXPERT_SLOTS", -1));
     lim.enable_mtp = false;

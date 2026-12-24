@@ -55,7 +55,7 @@ inline HostRoom host_room(double free_bytes, double cap_bytes, double total_ram_
 
 // The room from the free RAM of the moment, for this machine, the user's priority and TONA_RAM_GB
 inline HostRoom host_room_now(double free_ram_bytes) {
-    const double cap_gb = ram_limit_gb();
+    const double cap_gb = ram_cap_gb();
     return host_room(free_ram_bytes, cap_gb > 0.0 ? cap_gb * 1e9 : 0.0, total_ram_bytes(), priority());
 }
 

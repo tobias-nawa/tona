@@ -135,6 +135,34 @@ inline double cgroup_headroom_bytes(const std::string& dir) {
     return (double)std::strtoll(max.c_str(), nullptr, 10) - (double)used;
 }
 
+// The smallest memory.max (bytes) of the cgroups (v2) from the one of `self_cgroup` (the text of /proc/self/cgroup,
+// line "0::<path>") up to the root below `root`; < 0: no limit set or no v2 hierarchy. A v1 hierarchy (no "0::" line)
+// is not read, as cgroup_headroom_bytes does not read it
+inline double cgroup_limit_bytes(const std::string& root, const std::string& self_cgroup) {
+    const size_t at = self_cgroup.find("0::");
+    if (at == std::string::npos) return -1;
+    std::string path = self_cgroup.substr(at + 3, self_cgroup.find('\n', at) - at - 3);
+    double limit = -1;
+    while (!path.empty()) {
+        const std::string max = read_text(root + path + "/memory.max");
+        if (!max.empty() && max[0] != 'm') {
+            const double v = static_cast<double>(std::strtoll(max.c_str(), nullptr, 10));
+            if (v > 0 && (limit < 0 || v < limit)) limit = v;
+        }
+        path.resize(path.rfind('/'));
+    }
+    return limit;
+}
+
+// The RAM cap in GB the planners work with: TONA_RAM_GB (< 0 or 0: none) but never more than the memory.max of the
+// cgroup the process runs in (a container of 32 GB with a setting of 40 GB: the kernel kills at 32). Without a setting
+// there is no cap; the room of the cgroup then comes with free_ram_bytes(). Equal values (the installed service sets
+// MemoryMax to the setting) change nothing.
+inline double ram_cap_gb_of(double setting_gb, double cgroup_bytes) {
+    if (setting_gb <= 0.0 || cgroup_bytes <= 0.0) return setting_gb;
+    return std::min(setting_gb, cgroup_bytes / 1e9);
+}
+
 // RAM of the machine that can still be taken without the OOM killer (/proc/meminfo MemAvailable), without the cgroup
 inline double machine_free_ram_bytes() {
     // Tests only: a fixed value in place of the machine's, to reproduce a full 32 GB machine
@@ -165,6 +193,16 @@ inline double free_ram_bytes() {
     }
 #endif
     return room;
+}
+
+inline double ram_cap_gb() {
+#if defined(__APPLE__) || defined(_WIN32)
+    return ram_limit_gb();
+#else
+    static const double v =
+        ram_cap_gb_of(ram_limit_gb(), cgroup_limit_bytes("/sys/fs/cgroup", read_text("/proc/self/cgroup")));
+    return v;
+#endif
 }
 
 // The free RAM the pinned experts are planned against (host_pin_budget). With TONA_RAM_GB the cap is the limit of the
