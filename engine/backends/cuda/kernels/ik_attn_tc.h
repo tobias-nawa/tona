@@ -14,6 +14,7 @@
 #include "backends/cuda/kernels/ik_attn.h"
 #include "backends/cuda/kernels/ik_attn_tc_check.h"
 #include "backends/cuda/kernels/nh_fattn_128.h"
+#include "base/env.h"
 
 namespace tona::cuda {
 
@@ -252,10 +253,16 @@ struct IkTileSpan {
 template <class Fm, int Threads>
 __device__ inline void ik_tc_start_tile(const IkAttnArgs& a, bool is_v, IkTileSpan sp, int kvh, IkRawTile<Threads>& raw,
                                         __half* tile) {
-    if (a.kv8)
+    if (a.kv8 && a.kv8_ahead)
         ik_tc_fetch_kv8<Fm, Threads>(a, is_v, sp.base, sp.cnt, kvh, raw);
     else
-        ik_tc_load_kv(a, is_v ? a.vc : a.kc, sp.base, sp.cnt, kvh, tile);
+        ik_tc_load_tile<Fm>(a, is_v, sp.base, sp.cnt, kvh, tile);
+}
+
+// Convert and store the tile fetched by ik_tc_start_tile (the F16 cache and the one-step loader have nothing to store)
+template <int Threads>
+__device__ inline void ik_tc_land_tile(const IkAttnArgs& a, const IkRawTile<Threads>& raw, int cnt, __half* tile) {
+    if (a.kv8 && a.kv8_ahead) ik_tc_store_kv8<Threads>(raw, cnt, tile);
 }
 
 // Q of the warp's 16 queries and its bias rows from shared memory into registers
@@ -312,7 +319,7 @@ static __global__ void __launch_bounds__(64 * HG, 2) k_ik_attn_tc(IkAttnArgs a) 
         ik_tc_qk(qf, s.k, lane, sc);
         ik_tc_band(ra, s.rb, s.band[warp], qhalf, lane);
         ik_tc_scores(a, s.band[warp], rw, kv_base, lane, sc);
-        if (a.kv8) ik_tc_store_kv8<kThreads>(raw, cnt, s.v);
+        ik_tc_land_tile<kThreads>(a, raw, cnt, s.v);
         ik_tc_wait_loads();
         __syncthreads();  // V is in; every warp is done with K and the bias rows
         const bool more = t + 1 < n_tiles;
@@ -325,7 +332,7 @@ static __global__ void __launch_bounds__(64 * HG, 2) k_ik_attn_tc(IkAttnArgs a) 
         uint32_t p_frag[2][4];
         kern::tc_softmax_pack_128(sc, m_max, l_sum, o, p_frag);
         kern::tc_pv_gemm_128(p_frag, s.v, lane, o);
-        if (more && a.kv8) ik_tc_store_kv8<kThreads>(raw, ncnt, s.k);
+        if (more) ik_tc_land_tile<kThreads>(a, raw, ncnt, s.k);
     }
     ik_tc_store<HG>(a, qi_base, h, gid, tid, l_sum, o);
 }
@@ -370,7 +377,10 @@ inline void launch_ik_attention_tc_fmt(const IkAttnArgs& a, cudaStream_t s) {
     }
 }
 
-inline void launch_ik_attention_tc(const IkAttnArgs& a, cudaStream_t s) {
+// TONA_IK_AHEAD=0 turns the registers-ahead loading of the int8 tiles off (test switch for the speed pair)
+inline void launch_ik_attention_tc(IkAttnArgs a, cudaStream_t s) {
+    static const bool ahead = tona::env::integer("TONA_IK_AHEAD", 1) != 0;
+    a.kv8_ahead = ahead;
     if (ik_inkling_kv_kind(a.kv8 != nullptr, a.kv8_fmt) == IkKvKind::i4)
         launch_ik_attention_tc_fmt<IkFmtI4>(a, s);
     else
