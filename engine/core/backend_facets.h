@@ -30,6 +30,10 @@ public:
     // Bytes stash() will allocate for the current restore point (0 without one); lets the caller decide before the copy
     virtual size_t stash_bytes() const { return 0; }
     virtual void unstash(const HostSnap&) { throw std::runtime_error("backend: unstash is not supported"); }
+    // True when unstash() computes the conversation again instead of copying its rows (the CPU reference backend): a
+    // restore costs as much as a new prefill, so the server says "replayed" and keeps no file for it (default: it
+    // copies)
+    virtual bool unstash_replays() const { return false; }
     virtual bool snap_fits(const HostSnap&) const { return false; }
     // Optional: the restore point in pieces, so a file can be written through a small buffer and the size of the
     // conversation no longer matters. stash_head fills what stash() fills except `kv` (left empty; state, pool and

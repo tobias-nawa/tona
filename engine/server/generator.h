@@ -68,15 +68,16 @@ struct PrefillInfo {
     size_t reused = 0;    // tokens that were not recomputed
     size_t computed = 0;  // freshly computed tokens
     double seconds = 0;
-    int slot = 0;          // 0: running conversation, 1: fetched from RAM, -1: new
-    double swap_ms = 0;    // fetching the conversation (new one: stashing the old one)
-    double keep_ms = 0;    // saving the conversation that left the slot, to the SSD when the RAM stash refused it
-    size_t ckpt = 0;       // position of the checkpoint created by this request (0: none)
-    bool tail = false;     // the last one of them is the one before the fixed end of the prompt
-    double disk_ms = 0;    // checkpoint read from the SSD (0: not)
-    bool mapped = false;   // that checkpoint was copied into the slot from its file: swap_ms is that copy
-    size_t done = 0;       // warm-up: prompt tokens the state covers (all unless a real request interrupted it)
-    bool aborted = false;  // warm-up: interrupted at a slice boundary
+    int slot = 0;           // 0: running conversation, 1: fetched from RAM, -1: new
+    double swap_ms = 0;     // fetching the conversation (new one: stashing the old one)
+    bool replayed = false;  // the fetch computed the conversation again (backend_.unstash_replays())
+    double keep_ms = 0;     // saving the conversation that left the slot, to the SSD when the RAM stash refused it
+    size_t ckpt = 0;        // position of the checkpoint created by this request (0: none)
+    bool tail = false;      // the last one of them is the one before the fixed end of the prompt
+    double disk_ms = 0;     // checkpoint read from the SSD (0: not)
+    bool mapped = false;    // that checkpoint was copied into the slot from its file: swap_ms is that copy
+    size_t done = 0;        // warm-up: prompt tokens the state covers (all unless a real request interrupted it)
+    bool aborted = false;   // warm-up: interrupted at a slice boundary
 };
 
 // A running generation of one conversation: state between passes, so that several conversations can run in one pass

@@ -117,6 +117,20 @@ void test_project_from_header_or_system_prompt() {
 
 // The label of a log row comes from a client: no control characters, brackets or long names in it, and the refusal row
 // carries the same name as the engine's Request row
+// A restore that copies rows says "from RAM"; a backend that computes the conversation again says "replayed", and its
+// time is no copy from the file (found on the CPU backend: 222 s were labeled "from RAM")
+void test_restore_label_names_a_replay() {
+    Job j;
+    j.info.slot = 1, j.info.swap_ms = 12;
+    EXPECT(tona::server::describe_slot(j, 1, 0) == ", conversation from RAM in 12 ms");
+    j.info.replayed = true;
+    EXPECT(tona::server::describe_slot(j, 1, 0) == ", conversation replayed in 12 ms");
+    j.info.mapped = true, j.info.disk_ms = 3, j.info.swap_ms = 222000;
+    EXPECT(tona::server::describe_slot(j, 1, 0) == ", conversation replayed in 222000 ms, from the SSD in 3 ms");
+    j.info.replayed = false;
+    EXPECT(tona::server::describe_slot(j, 1, 0) == ", from the SSD in 222003 ms");
+}
+
 void test_log_label_and_refused_row() {
     using tona::server::log_label;
     using tona::server::refused_row;
@@ -156,6 +170,7 @@ int main() {
         test_push_keeps_order();
         test_role_from_headers();
         test_project_from_header_or_system_prompt();
+        test_restore_label_names_a_replay();
         test_log_label_and_refused_row();
     });
 }
