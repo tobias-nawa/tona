@@ -62,7 +62,8 @@ private:
         std::chrono::steady_clock::time_point t0, resumed_at;
         double gen_elapsed_s = 0;  // active decode seconds accumulated across park/resume cycles
         int64_t resume_passes = 0;
-        backend::Stats s0;  // counters at the start of the decode, for TONA_DECODE_DIAG
+        int64_t resume_tokens = 0;  // generated tokens at the start of this turn
+        backend::Stats s0;          // counters at the start of the decode, for TONA_DECODE_DIAG
     };
 
     // A mid-generation request parked to RAM/SSD so its GPU slot could serve another request
@@ -108,6 +109,8 @@ private:
     void fail_all(const std::exception& e);
     void prune_cancelled_parked();
     int pick_preempt_victim(const Job& incoming) const;
+    int64_t turn_ms() const;
+    bool turn_over(const Act& v) const;
     bool park_act(size_t idx);
     int best_parked_idx() const;
     bool resume_parked(size_t idx);
@@ -162,6 +165,7 @@ private:
     std::function<mem_pressure::Level()> pressure_probe_;
     uint64_t pressure_gen_ = 0;  // bumped when pressure_interval_ changes under mu_
     int64_t quantum_ms_ = 5000;
+    bool quantum_fixed_ = false;  // TONA_PREEMPT_QUANTUM_MS set: that value is the turn, the formula is off
     double yield_ms_ = kPrefillYieldMs;
     int parked_n_ = 0;  // mirror of parked_.size() under mu_ for /status
     bool quit_ = false;

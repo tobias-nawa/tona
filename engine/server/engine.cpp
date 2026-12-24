@@ -38,6 +38,7 @@ Engine::Engine(Generator& gen, const tona::Tokenizer& tok)
     : gen_(gen),
       tok_(tok),
       quantum_ms_(backend::effective_preempt_quantum_ms(backend::priority())),
+      quantum_fixed_(tona::env::text("TONA_PREEMPT_QUANTUM_MS") != nullptr),
       yield_ms_(tona::env::number("TONA_PREFILL_YIELD_MS", kPrefillYieldMs)),
       auto_preempt_(tona::env::integer("TONA_AUTO_PREEMPT", 1) != 0),
       slice_admit_(tona::env::integer("TONA_PREFILL_SLICE_ADMIT", 1) != 0),
@@ -86,134 +87,6 @@ std::vector<int> Engine::busy_slots() const {
     for (const auto& a : act_) busy.push_back(a->st->slot);
     busy.insert(busy.end(), prefilling_slots_.begin(), prefilling_slots_.end());
     return busy;
-}
-
-int Engine::pick_preempt_victim(const Job& incoming) const {
-    if (!auto_preempt_ || incoming.warm || act_.empty()) return -1;
-    int best = -1;
-    for (size_t i = 0; i < act_.size(); i++) {
-        const bool worse =
-            best < 0 || act_[i]->job->prio() > act_[best]->job->prio() ||
-            (act_[i]->job->prio() == act_[best]->job->prio() && act_[i]->resumed_at < act_[best]->resumed_at);
-        if (worse) best = (int)i;
-    }
-    const Act& v = *act_[best];
-    if (incoming.prio() < v.job->prio()) return best;
-    if (incoming.prio() > v.job->prio() || quantum_ms_ < 0) return -1;
-    if (v.st->passes <= v.resume_passes) return -1;
-    const auto held_ms =
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - v.resumed_at).count();
-    return held_ms >= quantum_ms_ ? best : -1;
-}
-
-bool Engine::park_act(size_t idx) {
-    Act& a = *act_[idx];
-    ParkedAct p;
-    if (!gen_.park_stream(*a.st, p.snap)) return false;
-    const auto now = std::chrono::steady_clock::now();
-    a.gen_elapsed_s += std::chrono::duration<double>(now - a.t0).count();
-    a.job->live_state = 3;
-    a.job->cv.notify_all();
-    p.act = std::move(act_[idx]);
-    p.parked_at = now;
-    act_.erase(act_.begin() + (ptrdiff_t)idx);
-    parked_.push_back(std::move(p));
-    {
-        std::lock_guard lk(mu_);
-        parked_n_ = (int)parked_.size();
-    }
-    return true;
-}
-
-int Engine::best_parked_idx() const {
-    int best = -1;
-    for (size_t i = 0; i < parked_.size(); i++) {
-        const bool better = best < 0 || parked_[i].act->job->prio() < parked_[best].act->job->prio() ||
-                            (parked_[i].act->job->prio() == parked_[best].act->job->prio() &&
-                             parked_[i].parked_at < parked_[best].parked_at);
-        if (better) best = (int)i;
-    }
-    return best;
-}
-
-bool Engine::resume_parked(size_t idx) {
-    ParkedAct p = std::move(parked_[idx]);
-    parked_.erase(parked_.begin() + (ptrdiff_t)idx);
-    {
-        std::lock_guard lk(mu_);
-        parked_n_ = (int)parked_.size();
-    }
-    const std::vector<int> busy = busy_slots();
-    try {
-        if (!gen_.resume_stream(*p.act->st, p.snap, busy)) {
-            p.act->job->error = "unable to resume parked stream";
-            close(*p.act->job);
-            return true;
-        }
-    } catch (const std::exception& e) {
-        p.act->job->error = e.what();
-        close(*p.act->job);
-        return true;
-    }
-    const auto now = std::chrono::steady_clock::now();
-    p.act->t0 = now;
-    p.act->resumed_at = now;
-    p.act->resume_passes = p.act->st->passes;
-    p.act->job->live_t0 = tona::progress::now();
-    p.act->job->live_state = 2;
-    act_.push_back(std::move(p.act));
-    return true;
-}
-
-bool Engine::admit_with_free_slot() {
-    const int pidx = best_parked_idx();
-    std::shared_ptr<Job> j;
-    {
-        std::lock_guard lk(mu_);
-        const auto it = next_job(q_, !act_.empty() || !parked_.empty());
-        if (it != q_.end() && !(pidx >= 0 && parked_[pidx].act->job->prio() <= (*it)->prio())) j = *it;
-    }
-    if (j) {
-        if (!claim_queued(j)) return false;  // waits at its place in q_ (or was taken by somebody else)
-        admit(std::move(j));
-        return true;
-    }
-    return pidx >= 0 ? resume_parked((size_t)pidx) : false;
-}
-
-bool Engine::preempt_for_waiting() {
-    if (!auto_preempt_ || act_.empty()) return false;
-    std::shared_ptr<Job> q_peek;
-    {
-        std::lock_guard lk(mu_);
-        auto it = next_job(q_, true);
-        if (it != q_.end()) q_peek = *it;
-    }
-    const int pidx = best_parked_idx();
-    const bool pick_q = q_peek && (pidx < 0 || q_peek->prio() <= parked_[pidx].act->job->prio());
-    if (!pick_q && pidx < 0) return false;
-    const Job& target = pick_q ? *q_peek : *parked_[pidx].act->job;
-    const int victim = pick_preempt_victim(target);
-    if (victim < 0 || !park_act((size_t)victim)) return false;
-    if (!pick_q) return resume_parked((size_t)pidx);
-    std::shared_ptr<Job> j;
-    {
-        std::lock_guard lk(mu_);
-        auto it = next_job(q_, !act_.empty());
-        if (it != q_.end()) {
-            j = *it;
-            q_.erase(it);
-            cur_.push_back(j);
-        }
-    }
-    if (j) admit(std::move(j));
-    return true;
-}
-
-bool Engine::admit_or_resume() {
-    prune_cancelled_parked();
-    if ((int)(act_.size() + prefills_.size()) < gen_.seqs()) return admit_with_free_slot();
-    return preempt_for_waiting();
 }
 
 bool Engine::quitting() const {
@@ -486,6 +359,7 @@ void Engine::start_generation(std::shared_ptr<Job> jp) {
     a->t0 = std::chrono::steady_clock::now();
     a->resumed_at = a->t0;
     a->resume_passes = 0;
+    a->resume_tokens = 0;
     a->s0 = gen_.backend().stats();
     Act* ap = a.get();
     a->st = gen_.begin(max_tokens, [this, ap](int32_t t) { return on_token(*ap, t); }, j.smp, weight(j));
