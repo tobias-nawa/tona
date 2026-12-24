@@ -38,13 +38,24 @@ public:
     // pinned layer. A layer comes back only when `idle` (no answer is running): the reload reads about 0.5 GB.
     void tick(bool idle, bool copies_idle);
     bool active() const { return on_; }
+
+    // Test seam: the free RAM and the clock (seconds) the tier reads; the defaults are the machine's
+    struct Sources {
+        std::function<int64_t()> free_ram;
+        std::function<double()> now_s;
+    };
+    void set_sources(Sources s) { src_ = std::move(s); }
     int64_t given_back_bytes() const { return gave_bytes_; }
+    int64_t held_bytes() const { return pieces_.held_bytes(); }
+    bool held(uint32_t l) const { return pieces_.held(l); }
 
 private:
+    double now() const;
     bool on_ = false;
     double last_s_ = -1, t0_ = 0;
     int64_t gave_bytes_ = 0;
     Hooks hooks_;
+    Sources src_;
     backend::PinPieces pieces_;
 };
 

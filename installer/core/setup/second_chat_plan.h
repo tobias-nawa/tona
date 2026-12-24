@@ -8,7 +8,8 @@
 #include <string>
 
 #include "core/plan.h"
-#include "core/setup/ornith_plan.h"  // ornith_rule_ctx: the setup includes this one header for both rules
+#include "core/setup/ornith_plan.h"
+#include "core/setup/q4_rule.h"  // cache_rule_ctx: the setup includes this one header for the rules
 
 namespace tona::install {
 

@@ -20,6 +20,7 @@
 #include "backends/cuda/models/nemotron_h/nh_prefill.h"
 #include "backends/cuda/models/nemotron_h/nh_runner.h"
 #include "backends/cuda/models/nemotron_h/nh_weights.h"
+#include "backends/cuda/prefill_yield_common.h"
 #include "backends/cuda/refusal.h"
 #include "backends/cuda/start_outside_dev.h"
 #include "backends/cuda/vision_lend.h"
@@ -254,6 +255,9 @@ public:
 
     bool kv_reserve(int64_t positions) override { return run_->kv_reserve(positions); }
     int prefill_chunk() const override { return (pf_ && pf_->available()) ? pf_->chunk_size() : 0; }
+    bool supports_prefill_layer_yield() const override { return pf_ && pf_->available(); }
+    double prefill_pause_ms() const override { return PrefillYieldHook::pause_ms(); }
+    void set_prefill_yield(const backend::PrefillYield& y) override { pf_yield_.set(y); }
     void reset() override {
         run_->reset();
         has_ring_ = false;
@@ -366,8 +370,10 @@ private:
         const int64_t base = std::max<int64_t>(run_->cur().pos, end - NhDrafter::kWindow);
         NhPrefillTaps taps;
         if (drafter_) taps = {drafter_->feat_window(), &drafter_->tap_layers(), base};
+        const int s = run_->slot();
+        const backend::PrefillYield y = pf_yield_.for_slot([this, s] { run_->use_slot(s); });
         pf_->run({&run_->cur_mut(), tokens, n, nll, run_->offload_engine(), drafter_ ? &taps : nullptr,
-                  &prefill_abort(), image_rows_},
+                  &prefill_abort(), image_rows_, y.fn ? &y : nullptr},
                  run_->stream());
         if (drafter_) drafter_->inject_window(base, static_cast<int>(end - base));
     }
@@ -412,6 +418,7 @@ private:
     std::unique_ptr<NhWeights> w_;
     std::unique_ptr<NhRunner> run_;
     std::unique_ptr<NhPrefillEngine> pf_;
+    PrefillYieldHook pf_yield_;  // the server's hook for the others' turn inside a long prefill
     std::unique_ptr<NhDrafter> drafter_;
     PinnedBuf snap_ring_;
     bool has_ring_ = false;

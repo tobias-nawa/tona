@@ -76,4 +76,42 @@ inline PrefillYieldState make_yield_state(const PrefillYield& y) {
     return s;
 }
 
+// After layer l of n_layer: true when the prefill should hand over now. The mean layer time since the last hand-over is
+// the guess for the next layer, so a pause ends inside the budget instead of one layer after it. A layer is the unit of
+// the guess: for a prefill that runs several chunks through a layer it is the time of the layer over all of them.
+inline bool yield_due_after_layer(const PrefillYield& y, PrefillYieldState& ys, uint32_t l, uint32_t n_layer,
+                                  bool next_is_tail = false) {
+    if (!ys.enabled() || l + 1 >= n_layer) return false;
+    const double now = yield_now_ms(y);
+    ys.note_layer();
+    const double mean_layer_ms = (now - ys.slice_start_ms) / ys.layers_since_yield;
+    return ys.should_yield_layer(now, l, n_layer, next_is_tail, mean_layer_ms);
+}
+
+// Times of one hand-over (ms on the clock of the hook)
+struct YieldTimes {
+    double begin = 0, out = 0, back = 0, end = 0, slice = 0;
+    double others() const { return back - begin; }
+    double overhead() const { return (out - begin) + (end - back); }
+};
+
+// The hand-over of a prefill to the others, in the order every backend keeps: `save` (wait for the queued work and put
+// away what lives on), the hook (the others run), `restore` (take it back). The backend's own cost counts as overhead,
+// the others' turn does not. The tokens of both conversations are those of an undisturbed run because nothing is
+// computed differently, only parked.
+template <class Save, class Restore>
+YieldTimes hand_over(const PrefillYield& y, PrefillYieldState& ys, Save&& save, Restore&& restore) {
+    YieldTimes t;
+    t.begin = yield_now_ms(y);
+    save();
+    t.out = yield_now_ms(y);
+    t.slice = t.begin - ys.slice_start_ms;
+    y.fn(y.fixed_window ? 0.0 : t.slice);
+    t.back = yield_now_ms(y);
+    restore();
+    t.end = yield_now_ms(y);
+    ys.note_yield(t.back, t.overhead());
+    return t;
+}
+
 }  // namespace tona::backend
