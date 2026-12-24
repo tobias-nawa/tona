@@ -111,6 +111,20 @@ tona_unit_test(prefill_layer_yield
                ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
                LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 target_link_options(test_prefill_layer_yield PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+tona_unit_test(image_wait
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/scheduler/test_image_wait.cpp ${CMAKE_CURRENT_LIST_DIR}/engine.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/engine_forget.cpp ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/idle_recal.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/prefill_interleave.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/displace_admit.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/image_rows.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/engine_report.cpp ${CMAKE_CURRENT_LIST_DIR}/hold_controller.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp ${CMAKE_CURRENT_LIST_DIR}/job.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/pass_cost_model.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/displace.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/disk_writer_owner.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/image_tags.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/prefix_store.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/verify.cpp ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
+               LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+target_link_options(test_image_wait PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(prefill_interleave
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_prefill_interleave.cpp
                ${CMAKE_CURRENT_LIST_DIR}/engine.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/engine_forget.cpp ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/idle_recal.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/prefill_interleave.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/displace_admit.cpp

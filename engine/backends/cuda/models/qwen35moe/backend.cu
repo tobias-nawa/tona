@@ -179,7 +179,7 @@ public:
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
-        const ScratchLoan::Prefill in_prefill(loan_);
+        const backend::ScratchLoan::Prefill in_prefill(loan_);
         const int min_pf = static_cast<int>(env::integer("TONA_CUDA_PREFILL_MIN", 64));
         const bool images = image_rows_ && std::any_of(tokens, tokens + n, backend::is_virtual_token);
         const bool batched = pf_ && pf_->available();
@@ -326,7 +326,7 @@ private:
     uint32_t hidden_ = 0;
     int n_layer_ = 0;
     bool mrope_ok_ = false;
-    ScratchLoan loan_;                                // the image encoder in the borrowed arena
+    backend::ScratchLoan loan_;                       // the image encoder in the borrowed arena
     const backend::ImageRows* image_rows_ = nullptr;  // rows of the images of the next prefill (set_image_rows)
     std::unique_ptr<Weights> w_;
     std::unique_ptr<Runner> run_;
