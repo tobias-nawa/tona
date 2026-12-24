@@ -47,7 +47,7 @@ void test_without_a_terminal_the_centre_prints_the_status() {
 // server.pid before it becomes the server. The stand-in stays until it is stopped, because a server that ends at once
 // counts as "did not start" (watch_start in commands/service_cmd.cpp).
 void check_macos_service(Rig& rig) {
-    install_server(rig, "trap 'kill $p 2>/dev/null; exit 0' TERM\nsleep 30 &\np=$!\nwait $p\n");
+    install_server(rig, "trap 'exit 0' TERM\nwhile :; do sleep 0.05; done\n");
     const fs::path pid_file = rig.dir.path() / "state/tona/server.pid";
     const std::string started = "started on port " + std::to_string(test_port());
     const Result start = rig.run("start");
@@ -87,7 +87,7 @@ void test_an_agent_and_the_service_commands() {
         EXPECT(restart.code == 0 && has(rig.calls(), "systemctl --user restart tona-server"));
     }
     // Without a live systemd --user bus (default WSL2 / container): falls back to background PID lifecycle
-    install_server(rig, "trap 'kill $p 2>/dev/null; exit 0' TERM\nsleep 30 &\np=$!\nwait $p\n");
+    install_server(rig, "trap 'exit 0' TERM\nwhile :; do sleep 0.05; done\n");
     const fs::path pid_file = rig.dir.path() / "state/tona/server.pid";
     const Result bg_start = rig.run("start");
     EXPECT(bg_start.code == 0 && has(bg_start.out, "started on port " + std::to_string(test_port())) &&
