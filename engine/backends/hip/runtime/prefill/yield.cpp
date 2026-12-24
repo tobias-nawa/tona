@@ -70,6 +70,8 @@ bool Mega::supports_prefill_layer_yield() const {
     return pf_chunk_ > 0 && tona::env::integer("TONA_PF_LAYER_YIELD", 1) != 0;
 }
 
+double Mega::prefill_pause_ms() const { return backend::kPrefillPauseMs; }
+
 PrefillRun::YieldBackup::~YieldBackup() {
     if (pinned) (void)hipHostFree(pinned);
 }
@@ -161,7 +163,11 @@ bool PrefillRun::try_yield_after_layer(uint32_t l, bool done) {
     const uint32_t nblocks = M.moe_.n_blocks();
     if (l < 1 || l + 1 >= nblocks) return false;
     const bool next_tail = l + 2 == nblocks && is_tail(l + 1);
-    if (!job_.yield_state->should_yield_layer(pf_now_ms(M.pf_yield_), l, nblocks, next_tail)) {
+    // The mean layer time since the last pause is the guess for the next layer, as on CUDA: a pause ends inside the
+    // budget instead of one layer after it
+    const double now = pf_now_ms(M.pf_yield_);
+    const double mean_layer_ms = (now - job_.yield_state->slice_start_ms) / (job_.yield_state->layers_since_yield + 1);
+    if (!job_.yield_state->should_yield_layer(now, l, nblocks, next_tail, mean_layer_ms)) {
         job_.yield_state->note_layer();
         return false;
     }

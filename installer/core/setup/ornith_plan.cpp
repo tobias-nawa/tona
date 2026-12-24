@@ -53,7 +53,8 @@ int64_t ornith_rule_ctx(const Settings& s, int agents, int64_t asked, const tona
     // the head as a variant where the engine's start has one, the free memory within the range the setup knows
     const bool head = tona::cuda::ornith_has_head(in);
     tona::cuda::CacheChoiceInput choice = head ? tona::cuda::ornith_head_choice(in) : tona::cuda::ornith_choice(in);
-    if (t.reserve_at) choice.reserve_at = t.reserve_at;
+    // the engine's reserve is adaptive: the lowest free memory, where the setup takes its estimate, has the largest
+    if (t.reserve_at) choice.limits.reserve_vram = t.reserve_at(choice.limits.free_vram);
     return head ? tona::cuda::lowest_head_placement(choice, t.whole_card).ctx
                 : tona::cuda::lowest_placement(choice, t.whole_card).ctx;
 }
