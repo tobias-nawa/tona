@@ -27,7 +27,7 @@
 #include "core/setup/kv_head.h"
 #include "core/setup/ministral_cuda.h"
 #include "core/setup/ministral_geometry.h"
-#include "core/setup/ornith_plan.h"
+#include "core/setup/second_chat_plan.h"
 #include "models/context_floors.h"
 #include "models/inkling/host_read_price.h"
 #include "models/inkling/host_ring_plan.h"
@@ -484,7 +484,7 @@ std::vector<Note> kv_context_notes(const std::string& backend, const Settings& s
             {false, std::format("the card holds a context of about {}K for {} {}; the engine lowers a larger one "
                                 "to that",
                                 ctx / 1024, agents, agents == 1 ? "agent" : "agents")});
-    if (const std::string t = ornith_second_chat_note(backend, s); !t.empty()) n.push_back({false, t});
+    if (const std::string t = second_chat_note(backend, s); !t.empty()) n.push_back({false, t});
     const int most = kv_max_agents(backend, s.model);
     if (agents < most && ctx >= kContextFloor) {
         const double each = vram_ctx_max(backend, s, agents + 1);

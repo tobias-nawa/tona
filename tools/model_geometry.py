@@ -81,11 +81,27 @@ def u32(kv: dict, key: str) -> int:
     return int(kv[key])
 
 
+def ident(model_id: str) -> str:
+    return re.sub(r"[^0-9A-Za-z]", "_", model_id)
+
+
 def cpp_array(values) -> str:
     return "{" + ", ".join(str(int(v)) for v in values) + "}"
 
 
 # qwen4exp
+
+
+def vocab_of(kv: dict) -> int:
+    t = kv["tokenizer.ggml.tokens"]
+    return len(t) if isinstance(t, list) else int(t["len"])
+
+
+def mtp_weight_bytes(mtp: dict | None) -> int:
+    """The MTP head's bytes as q4_mtp_weight_bytes counts them: all but the embedding and the output matrix."""
+    if not mtp:
+        return 0
+    return sum(t["bytes"] for t in mtp["tensors"] if t["name"] not in ("token_embd.weight", "output.weight"))
 
 
 def qwen4exp_entry(model_id: str, m: dict, mtp: dict | None) -> str:
@@ -111,16 +127,12 @@ def qwen4exp_entry(model_id: str, m: dict, mtp: dict | None) -> str:
             lm_head = b
     n_layer, n_expert = u32(kv, p + "block_count"), u32(kv, p + "expert_count")
     expert_bytes = experts // (n_layer * n_expert)
-    mtp_bytes = 0
-    if mtp:
-        mtp_bytes = sum(t["bytes"] for t in mtp["tensors"] if t["name"] not in ("token_embd.weight", "output.weight"))
+    mtp_bytes = mtp_weight_bytes(mtp)
     ple_heads = u32(kv, p + "ple.heads_per_ngram") * (u32(kv, p + "ple.ngram_size") - 1)
     fields = [
         n_layer,
         u32(kv, p + "embedding_length"),
-        len(kv["tokenizer.ggml.tokens"])
-        if isinstance(kv.get("tokenizer.ggml.tokens"), list)
-        else int(kv["tokenizer.ggml.tokens"]["len"]),
+        vocab_of(kv),
         u32(kv, p + "full_attention_interval"),
         u32(kv, p + "hyper_connection.count"),
         u32(kv, p + "hyper_connection.low_rank"),
@@ -155,8 +167,9 @@ def qwen4exp_entry(model_id: str, m: dict, mtp: dict | None) -> str:
         mtp_bytes,
     ]
     return (
-        f'    {{"{model_id}", "{m["name"]}", "{m["sha256"]}",\n'
-        f"     {{{', '.join(str(int(v)) + 'u' if i < 26 else str(int(v)) + 'ull' for i, v in enumerate(fields))}}}}},\n"
+        f'    {{"{model_id}", "{m["name"]}", "{m["sha256"]}", "{mtp["name"] if mtp else ""}",\n'
+        f'     "{mtp["sha256"] if mtp else ""}",\n'
+        f"     {', '.join(str(int(v)) + ('u' if i < 26 else 'ull') for i, v in enumerate(fields))}}},\n"
     )
 
 
@@ -261,7 +274,7 @@ def nemotron_entry(model_id: str, m: dict, mtp: dict | None) -> tuple[str, str]:
     emb, experts, dense, lm_head = tensor_sums(m)
     total_experts = sum(n_expert)
     per_token = sum((up[i] + down[i]) // n_expert[i] * e_used[i] for i in range(n) if kind[i] == 2)
-    pre = f"kBolt_{model_id}"
+    pre = f"kBolt_{ident(model_id)}"
     arrays = cpp_arrays(pre, {"kind": kind, "n_kv": kvs, "n_expert": n_expert, "n_used": e_used, "expert_ff": e_ff})
     arrays += cpp_arrays(pre, {"up_bytes": up, "down_bytes": down}, "uint64_t")
     scal = [
@@ -306,9 +319,7 @@ def kolibri_entry(model_id: str, m: dict, mtp: dict | None) -> tuple[str, str]:
     scal = [
         n,
         u32(kv, p + "embedding_length"),
-        len(kv["tokenizer.ggml.tokens"])
-        if isinstance(kv["tokenizer.ggml.tokens"], list)
-        else int(kv["tokenizer.ggml.tokens"]["len"]),
+        vocab_of(kv),
         u32(kv, p + "attention.head_count"),
         u32(kv, p + "attention.head_count_kv"),
         u32(kv, p + "attention.key_length"),
@@ -324,7 +335,7 @@ def kolibri_entry(model_id: str, m: dict, mtp: dict | None) -> tuple[str, str]:
         u32(kv, p + "attention.indexer.candidate_top_k_blocks"),
     ]
     w = [dense, emb, experts, exp_bytes, lm_head, exp_bytes * u32(kv, p + "expert_used_count") * n_moe]
-    pre = f"kKolibri_{model_id}"
+    pre = f"kKolibri_{ident(model_id)}"
     arrays = cpp_arrays(pre, {"is_window": swa, "is_pool_source": idx, "kv_source": src})
     row = (
         f'    {{"{model_id}", "{m["name"]}", "{m["sha256"]}",\n'
@@ -419,6 +430,7 @@ def render(arch: str, entries: list[str]) -> str:
         header_comment(arch) + "#pragma once\n\n#include <cstdint>\n\nnamespace tona::install {\n\n"
         f"struct {struct_name} {{\n"
         "    const char* id;\n    const char* file;\n    const char* sha256;\n"
+        "    const char* mtp_file;\n    const char* mtp_sha256;\n"
         f"{members}\n}};\n\n"
         f"inline constexpr {struct_name} k{struct_name}s[] = {{\n" + "".join(entries) + "};\n\n"
         "}  // namespace tona::install\n"
