@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/cuda/cache_rule/state_block_copy.h"
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/gemm/dense_gemm.h"
@@ -25,6 +26,7 @@
 #include "backends/cuda/models/inkling2/ik_ring_budget.h"
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "backends/cuda/plan.h"
+#include "backends/cuda/vision_lend.h"
 #include "backends/cuda/vram_tick.h"
 #include "core/host_logits.h"
 #include "core/memory/host_leave.h"
@@ -62,6 +64,7 @@ public:
                                         IkForwardFlags{dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0, true,
                                                        plan_.fp8_dense, plan_.ring_parts});
         vram_tick_.init(dev_);
+        (void)allow_loan(loan_, 0, o);  // the page reader borrows the global caches between passes
         const IkStagePlan sp = ik_stage_plan(m, h_, chunk_, use_drafter_ && o.drafter, plan_.vram_expert_bytes);
         stages.mark("state", sp.state);
         if (use_drafter_ && o.drafter) {
@@ -145,6 +148,7 @@ public:
     const float* forward(const int32_t* tokens, int nb) override {
         if (nb < 1 || nb > backend::BMAX) throw std::logic_error("CUDA inkling2_loop: pass width out of range");
         if (pos() + nb > max_ctx_) throw std::runtime_error("CUDA inkling2_loop: context length exceeded");
+        loan_.check_pass();
         if (!rs_.reserve(pos() + nb)) throw std::runtime_error("CUDA inkling2_loop: no KV rows left for this pass");
         ensure_loaded();
         rewind_pending();
@@ -179,6 +183,7 @@ public:
     }
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
+        loan_.check_pass();
         if (n <= 0) return;
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA inkling2_loop: context length exceeded");
         if (nll) backend::check_prompt_ids(tokens, n, h_.vocab_real, false, "CUDA inkling2_loop prefill");
@@ -219,6 +224,13 @@ public:
         for (int s = 0; s < kSlots; ++s) rs_.deactivate(s);
         if (dr_) dr_->reset(static_cast<cudaStream_t>(fw_->stream_raw()));
     }
+    // The global caches (one block) go to host RAM and come back to the same addresses between passes; everything else
+    // the passes read (convolution state, local rings, the save point, the drafter) stays where it is and is never
+    // lent. No room in host RAM: nothing is lent and the caller reads on the CPU.
+    void* lend_scratch(size_t bytes) override { return block_loan_.lend(*fw_, loan_, bytes, live_spans()); }
+    size_t lend_capacity() const override { return fw_->kv_block_bytes(); }
+    void return_scratch() override { block_loan_.give_back(*fw_, loan_); }
+
     int64_t pos() const override { return (int64_t)sl().tokens.size(); }
     int64_t max_ctx() const override { return max_ctx_; }
     const std::vector<int32_t>& tokens() const override { return sl().tokens; }
@@ -397,6 +409,17 @@ private:
         bool has_saved = false, live_valid = false;
         backend::Bytes live, saved;  // the live state and the save point while another conversation has the device
     };
+    // The rows each resident conversation has written in its region of the global caches (an uncommitted pass
+    // included); the state of the one that does not run is on the host and is not in the block
+    std::vector<backend::RowSpan> live_spans() const {
+        std::vector<backend::RowSpan> v;
+        for (int s = 0; s < kSlots; ++s)
+            if (const backend::KvSeg* r = rs_.regions().find(s)) {
+                const Slot& c = slots_[(size_t)s];
+                v.push_back({(size_t)r->row0, std::min((size_t)r->rows, c.tokens.size() + c.pending.size())});
+            }
+        return v;
+    }
     Slot& sl() { return slots_[(size_t)rs_.cur()]; }
     const Slot& sl() const { return slots_[(size_t)rs_.cur()]; }
     // The device holds the state of the running conversation: the other one's goes to host memory first
@@ -461,6 +484,8 @@ private:
     backend::ResidentSlots<SwapOps, kSlots> rs_{ops_};
     std::vector<float> logits_;
     std::vector<float> padded_;
+    backend::ScratchLoan loan_;
+    BlockLoan block_loan_;
     CudaVramTicker vram_tick_;
     backend::Info info_;
     backend::Stats stats_;

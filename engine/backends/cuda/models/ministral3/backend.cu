@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "backends/cuda/cache_rule/state_block_copy.h"
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/fp8_limits.h"
@@ -26,6 +27,7 @@
 #include "core/memory/kv_rows.h"
 #include "core/memory/memory_refusal.h"
 #include "core/memory/priority.h"
+#include "core/scratch_loan.h"
 
 namespace tona::cuda {
 
@@ -124,6 +126,7 @@ public:
                                                     dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0)),
           regions_(max_ctx_) {
         vram_tick_.init(dev_);
+        loan_.allow(fw_->kv_block_bytes());
         logits_.resize(static_cast<size_t>(backend::BMAX) * h_.vocab);
         multi_.resize(static_cast<size_t>(backend::BMAX) * kSlots * h_.vocab);
         info_.name = dev_.arch_name;
@@ -144,6 +147,7 @@ public:
     const backend::Stats& stats() const override { return stats_; }
 
     const float* forward(const int32_t* tokens, int nb) override {
+        loan_.check_pass();
         if (nb < 1 || nb > backend::BMAX) throw std::logic_error("CUDA mistral3: pass width out of range");
         if (pos() + nb > max_ctx_) throw std::runtime_error("CUDA mistral3: context length exceeded");
         if (!sl().pending.empty()) {
@@ -173,6 +177,14 @@ public:
 
     const std::vector<int32_t>& tokens() const override { return sl().tokens; }
 
+    // The cache is lent to the page reader or the image encoder between passes. The live rows of every conversation
+    // (its region of the one cache, the rows of an uncommitted pass included) go to host RAM and come back to the same
+    // addresses, so the captured decode graph stays valid. No room in host RAM: nothing is lent and the caller reads on
+    // the CPU.
+    void* lend_scratch(size_t bytes) override { return block_loan_.lend(*fw_, loan_, bytes, live_spans()); }
+    size_t lend_capacity() const override { return fw_->kv_block_bytes(); }
+    void return_scratch() override { block_loan_.give_back(*fw_, loan_); }
+
     void commit(int m) override {
         if (m < 0 || m > static_cast<int>(sl().pending.size())) {
             throw std::logic_error("CUDA mistral3: commit out of range");
@@ -185,6 +197,7 @@ public:
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
+        loan_.check_pass();
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA mistral3: context length exceeded");
         if (nll) backend::check_prompt_ids(tokens, n, h_.vocab, false, "CUDA mistral3 prefill");
         if (!sl().pending.empty()) {
@@ -212,6 +225,7 @@ public:
     int prefill_chunk() const override { return chunk_; }
 
     void reset() override {
+        loan_.check_pass();
         regions_.release(cur_);
         sl() = Slot{};
         bind();
@@ -381,6 +395,18 @@ private:
                 std::fprintf(stderr, "cuda mistral3: buffer %s %zu\n", ministral3::M3Work::name(i), work.bytes[i]);
     }
 
+    // The rows each conversation has written (its region of the one cache, an uncommitted pass included)
+    std::vector<backend::RowSpan> live_spans() const {
+        std::vector<backend::RowSpan> v;
+        for (int s = 0; s < kSlots; s++)
+            if (const backend::KvSeg* r = regions_.find(s)) {
+                const Slot& c = slots_[static_cast<size_t>(s)];
+                v.push_back({static_cast<size_t>(r->row0),
+                             std::min(static_cast<size_t>(r->rows), c.tokens.size() + c.pending.size())});
+            }
+        return v;
+    }
+
     DeviceInfo dev_;
     const Mistral3Hparams& h_;
     size_t usable_vram_ = 0;
@@ -396,6 +422,8 @@ private:
     int cur_ = 0;
     int blocker_ = -1;
     CudaVramTicker vram_tick_;
+    backend::ScratchLoan loan_;
+    BlockLoan block_loan_;
     backend::Info info_;
     backend::Stats stats_;
 };
