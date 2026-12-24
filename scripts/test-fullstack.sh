@@ -11,7 +11,7 @@ build_dir=${TONA_BUILD_DIR:-"$repo/work/build/fullstack-cpu"}
 build_jobs=${TONA_BUILD_JOBS:-2}
 go_jobs=${TONA_GO_JOBS:-2}
 # The mini model has a byte-level tokenizer: the system prompt and tools of the app are about 15,300 tokens in it
-ctx_size=${TONA_FULLSTACK_CTX:-32768}
+ctx_size=${TONA_FULLSTACK_CTX:-20480}
 omp_threads=${OMP_NUM_THREADS:-2}
 
 mkdir -p "$repo/work/tmp"
@@ -139,6 +139,7 @@ mkdir -p "$work/home" "$work/data"
     python3 -I -c 'import secrets; print(secrets.token_hex(32))' > "$work/app-token"
 )
 
+# No history drafts: the cpu backend computes the whole conversation again for every rejected draft
 printf '== start tona-server (127.0.0.1:%s) and tona-app (127.0.0.1:%s)\n' "$srv_port" "$app_port"
 env -u TONA_AUDIO_MODEL -u TONA_AUDIO_DIARIZE_MODEL -u TONA_MODELS_DIR \
     HOME="$work/home" \
@@ -146,6 +147,7 @@ env -u TONA_AUDIO_MODEL -u TONA_AUDIO_DIARIZE_MODEL -u TONA_MODELS_DIR \
     XDG_DATA_HOME="$work/home/.local/share" \
     XDG_STATE_HOME="$work/home/.local/state" \
     TONA_DETERMINISTIC=1 \
+    TONA_SUFFIX_MIN=0 \
     OMP_NUM_THREADS="$omp_threads" \
     TONA_AUDIO_MODELS_DIR="$work/audio-models" \
     TONA_ERROR_LINGER_S=0 \
