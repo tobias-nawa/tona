@@ -120,6 +120,8 @@ PLATFORM_ONLY = {
         "engine/base/mem_win32.h",
         "engine/base/io/uring_win32.cpp",
         "engine/client/window/window_win.cpp",
+        "engine/media/audio/tests/aac_win_child.cpp",
+        "engine/media/audio/tests/test_aac_win_isolation.cpp",
         "engine/update/fsutil_win32.cpp",
         "engine/update/proc_win32.cpp",
         "installer/core/hw/hw_win32.cpp",
@@ -294,8 +296,7 @@ def is_header(name: str) -> bool:
     return name.endswith(HEADER_SUFFIXES)
 
 
-def resolve_include(includer: str, name: str, tree: str) -> str | None:
-    root = repo_root()
+def resolve_include(root: Path, includer: str, name: str, tree: str) -> str | None:
     for candidate in (Path(includer).parent / name, Path(tree) / name):
         if (root / candidate).is_file():
             return candidate.as_posix()
@@ -313,7 +314,7 @@ def reverse_includes(tree: str) -> dict[str, set[str]]:
         if not path.is_file():
             continue
         for inc in INCLUDE.findall(path.read_text(errors="replace")):
-            target = resolve_include(name, inc, tree)
+            target = resolve_include(root, name, inc, tree)
             if target:
                 users.setdefault(target, set()).add(name)
     return users
@@ -336,9 +337,8 @@ def including_sources(header: str, tree: str, users: dict[str, set[str]]) -> set
     return found
 
 
-def config_dir(name: str) -> Path:
+def config_dir(root: Path, name: str) -> Path:
     """Directory of the .clang-tidy that governs the file: the nearest one above it."""
-    root = repo_root()
     d = (root / name).parent
     while d != root and not (d / ".clang-tidy").is_file():
         d = d.parent
@@ -346,7 +346,8 @@ def config_dir(name: str) -> Path:
 
 
 def file_filter(files: list[str]) -> str:
-    return "^(" + "|".join(re.escape(str(repo_root() / f)) for f in files) + ")$"
+    root = repo_root()
+    return "^(" + "|".join(re.escape(str(root / f)) for f in files) + ")$"
 
 
 def tree_of(name: str) -> str:
@@ -363,12 +364,15 @@ def plan_sources(files: list[str], known: set[str]) -> tuple[list[str], list[str
     root = repo_root()
     sources = {f for f in files if not is_header(f)}
     orphans = []
-    users_by_tree: dict[str, dict[str, set[str]]] = {}
-    for h in (f for f in files if is_header(f)):
+    headers = [f for f in files if is_header(f)]
+    users_by_tree = {tree: reverse_includes(tree) for tree in {tree_of(h) for h in headers}}
+    for h in headers:
         tree = tree_of(h)
-        users = users_by_tree.setdefault(tree, reverse_includes(tree))
+        governed_by = config_dir(root, h)
         includers = {
-            s for s in including_sources(h, tree, users) if str(root / s) in known and config_dir(s) == config_dir(h)
+            s
+            for s in including_sources(h, tree, users_by_tree[tree])
+            if str(root / s) in known and config_dir(root, s) == governed_by
         }
         if includers:
             sources |= includers
@@ -418,13 +422,14 @@ def run_group(tc: Toolchain, db: str, files: list[str], jobs: int, system: bool 
     sources, orphans = plan_sources(files, database_files(db))
     if system:
         orphans = []  # a header no host source includes belongs to the GPU build
+    root = repo_root()
     by_config: dict[Path, list[str]] = {}
     for src in sources:
-        by_config.setdefault(config_dir(src), []).append(src)
+        by_config.setdefault(config_dir(root, src), []).append(src)
     parts = []
     for cfg, group in by_config.items():
         # Header findings only for headers under the same configuration as the sources of this run
-        own = [f for f in files if config_dir(f) == cfg]
+        own = [f for f in files if config_dir(root, f) == cfg]
         parts.append(check_tidy_result(*tidy_sources(tc, db, group, file_filter(own), jobs)))
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         results = list(pool.map(lambda h: tidy_header(tc, db, h, file_filter([h])), orphans))

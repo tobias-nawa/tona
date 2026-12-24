@@ -87,13 +87,26 @@ bool exceeds_room(const Message* first, size_t n, size_t cap_tokens, const Token
     return static_cast<double>(bytes) / bytes_per_token(first, n, count) > static_cast<double>(cap_tokens);
 }
 
+// After the passages the request names, the next best by cover (the answer may stand in another passage with the same
+// words) down to `min_cover` of the best
+static void add_next_best(std::vector<RecallHit>& order, const std::vector<RecallHit>& by_cover, double min_cover) {
+    const size_t named = order.size();
+    const double floor = by_cover.empty() ? 0.0 : by_cover.front().cover * min_cover;
+    for (const auto& h : by_cover) {
+        if (h.cover < floor) break;
+        const bool taken = std::any_of(order.begin(), order.begin() + static_cast<ptrdiff_t>(named),
+                                       [&](const RecallHit& o) { return o.cand == h.cand; });
+        if (!taken) order.push_back(h);
+    }
+}
+
 std::string recall_passages(const Message* first, size_t n, const PassageAsk& ask, const CompactParams& p,
                             const RecallOptions& options, const TokenCounter& count) {
     const size_t cap_tokens = ask.cap_tokens;
     const std::string& request = ask.request;
     if (cap_tokens == 0) return {};
     const double bpt = bytes_per_token(first, n, count);
-    const size_t unit = std::max<size_t>(cap_tokens / kPassagesPerRoom, 1);
+    const size_t unit = std::max<size_t>(std::min(ask.share_tokens, cap_tokens) / kPassagesPerRoom, 1);
     const auto passages = split_passages(first, n, static_cast<size_t>(static_cast<double>(unit) * bpt));
     std::vector<std::vector<std::string>> terms;
     terms.reserve(passages.size());
@@ -112,14 +125,7 @@ std::string recall_passages(const Message* first, size_t n, const PassageAsk& as
     auto order = recall_steps(docs, request, 2, p.recall_cover, opts);
     if (order.empty()) return {};
     const size_t named = order.size();
-    const auto by_cover = recall_hits(docs, request, p.recall_cover, 2, opts);
-    const double floor = by_cover.empty() ? 0.0 : by_cover.front().cover * p.recall_cover;
-    for (const auto& h : by_cover) {
-        if (h.cover < floor) break;
-        const bool taken = std::any_of(order.begin(), order.begin() + static_cast<ptrdiff_t>(named),
-                                       [&](const RecallHit& o) { return o.cand == h.cand; });
-        if (!taken) order.push_back(h);
-    }
+    add_next_best(order, recall_hits(docs, request, p.recall_cover, 2, opts), p.recall_cover);
     // The heading and the position line of each passage are part of what the room pays for
     const std::string heading =
         "### Earlier section (a longer text: only the passages that match the request follow; the rest of the text "
@@ -132,20 +138,45 @@ std::string recall_passages(const Message* first, size_t n, const PassageAsk& as
         if (t.back() != '\n') t += '\n';
         return t;
     };
+    // What the request names may use the free room; the next best passages stay within the section's share
+    const size_t share = std::min(ask.share_tokens, cap_tokens);
+    const auto room_of = [&](size_t i) { return i < named ? cap_tokens : share; };
     std::vector<size_t> chosen;
     size_t used = count(heading);
-    for (const auto& h : order) {
-        if (used + unit > cap_tokens) break;  // less room left than one passage
-        const size_t t = count(shown(h.cand));
-        if (used + t > cap_tokens) continue;
+    for (size_t i = 0; i < order.size() && used + unit <= room_of(i); i++) {  // less room left than one passage: stop
+        const size_t t = count(shown(order[i].cand));
+        if (used + t > room_of(i)) continue;
         used += t;
-        chosen.push_back(h.cand);
+        chosen.push_back(order[i].cand);
     }
     if (chosen.empty()) return {};
     std::sort(chosen.begin(), chosen.end());
     std::string out = heading;
     for (const size_t c : chosen) out += shown(c);
     return out;
+}
+
+void add_spread_hits(std::vector<RecallHit>& hits, const std::vector<const std::vector<std::string>*>& docs,
+                     const std::vector<bool>& is_long, const std::string& request, const CompactParams& p,
+                     const RecallOptions& options) {
+    std::vector<const std::vector<std::string>*> longs;
+    std::vector<size_t> at;
+    for (size_t i = 0; i < docs.size(); i++) {
+        if (!is_long[i]) continue;
+        longs.push_back(docs[i]);
+        at.push_back(i);
+    }
+    if (longs.size() < 2) return;
+    RecallOptions opts = options;
+    opts.search_fallback = false;
+    const auto picks = recall_steps(longs, request, 2, p.recall_cover, opts);
+    double held = 0.0;
+    for (const auto& h : picks) held += h.cover;
+    if (held < p.recall_cover) return;
+    for (const auto& h : picks) {
+        const auto same = [&](const RecallHit& o) { return o.cand == at[h.cand]; };
+        if (std::none_of(hits.begin(), hits.end(), same)) hits.push_back({at[h.cand], h.cover, h.matched});
+    }
 }
 
 }  // namespace tona::context

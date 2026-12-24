@@ -35,7 +35,8 @@ counts the stored value.
 | Bolt 74B A9B | 1 | 1 | 118 | 145 (weights 33, runner 9, drafter and prefill 103) | 642 to 650 |
 | Bolt 74B A9B | 1 | 2 | 116 | 145 counted | 798 after the load, 760 lowest |
 | Qwen4 35B A3B | 1 | - | - | - | - |
-| Qwen4 35B A3B | 4 | - | - | - | - |
+| Qwen4 35B A3B | 4 | 1 | 74 | 230 (weights +37, runner +193) | 638 after the load, 594 lowest |
+| Qwen4 35B A3B | 4 | 2 | 71 | 230 counted | 920 after the load |
 
 The answer is the same on both starts of a model (same deterministic sha, Ornith `1dd5fa9ca2052e06`, Bolt
 `7d4bed20979c30d0`). The Ornith weights step fell from 329 to 39 MiB outside our buffers with one allocation for the
@@ -45,6 +46,26 @@ so Bolt's first start still ends 118 to 126 MiB below its base reserve of 768 Mi
 and gives up 2 slots per layer.
 
 `-`: not measured yet.
+
+### The four-conversation Qwen4 start
+
+RTX 5060 Ti 16 GB, Qwen4 35B A3B Q4_K_M with its MTP drafter, `TONA_SEQS=4` (four conversations as the setup plans them),
+`TONA_CTX_AUTO=1`, context 262144, an empty calibration folder of its own (`TONA_START_CALIB_DIR`), `TONA_DETERMINISTIC=1`,
+prompts of 2K tokens, build `4e1d13a0`.
+
+- Start 1 stores what the driver takes outside our buffers: KV int8 4.25 GB in VRAM, 74 expert slots per layer, 28.6 GB
+  pinned. VRAM steps: weights 8,449 MiB (+37 outside), runner 6,395 MiB (+193 outside), prefill 0. Plan: 14,939 MiB planned,
+  14,844 MiB allocated, difference -95 MiB. 638 MiB free after the load, 130 MiB below the 768 MiB reserve, because the 230 MiB
+  outside are known only from the second start on; lowest free 594 MiB. Decode 59.4 tok/s at a 2K prompt (2.00 tokens per pass).
+- Start 2 counts the stored 230 MiB ("230 MiB outside our buffers counted from an earlier start of this model"): 71
+  expert slots per layer (3 fewer), 28.7 GB pinned, weights 8,247 MiB, 14,703 MiB planned, 14,608 MiB allocated, difference
+  -95 MiB, 920 MiB free after the load (reserve 768 MiB kept). Decode 59.2 tok/s (2.00 tokens per pass). The answer is the
+  same as in start 1 (sha `d2e78748d5ff1928` in both).
+- Fill with one conversation: 100,009 prompt tokens cold in 175.6 s (569 tok/s prefill), first answer of 6 tokens, no
+  out-of-memory. Lowest free memory 856 MiB over the whole second start (limit 670 MiB; 466 MiB before the change on `a2a6362b`
+  with the same four conversations). No "arena of ... allocated alone" line and no "CUDA drafter: arena of" line.
+
+The decode figures are per request at a 2K prompt; the fill rate is prefill.
 
 ### The full cache and the speed on the Ornith start
 

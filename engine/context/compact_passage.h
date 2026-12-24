@@ -5,6 +5,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "context/compactor.h"
 #include "context/rank.h"
@@ -21,9 +22,18 @@ bool exceeds_room(const Message* first, size_t n, size_t cap_tokens, const Token
 // passage is a run of whole lines (a line longer than a passage is split at a space).
 struct PassageAsk {
     const std::string& request;
-    size_t cap_tokens;
+    size_t cap_tokens;    // the room the passages may take together
+    size_t share_tokens;  // the room one long section is entitled to: a passage is a sixteenth of it
 };
 std::string recall_passages(const Message* first, size_t n, const PassageAsk& ask, const CompactParams& p,
                             const RecallOptions& options, const TokenCounter& count);
+
+// Adds to `hits` the sections with a long text that a request names together: the greedy step of recall_steps over
+// them, so that a question about three pasted texts takes each of them although none holds half of the request alone.
+// Nothing is added unless together they hold `recall_cover` of the request. `docs[i]` are the terms of candidate i and
+// `is_long[i]` tells whether it brings passages.
+void add_spread_hits(std::vector<RecallHit>& hits, const std::vector<const std::vector<std::string>*>& docs,
+                     const std::vector<bool>& is_long, const std::string& request, const CompactParams& p,
+                     const RecallOptions& options);
 
 }  // namespace tona::context

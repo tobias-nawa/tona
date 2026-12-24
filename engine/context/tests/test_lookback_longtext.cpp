@@ -3,6 +3,7 @@
 // Lookback and one long text (#1642 follow-up): a text that fits the window with its answer is not compacted, a pasted
 // text in the middle of a chat does not lower the trigger for the questions after it, and when the window really is too
 // small the passages that a question names come back verbatim. Measured without a model: tokens are bytes / 4.
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -53,14 +54,15 @@ std::string shelf_name(size_t k) {
 std::string shelf_code(size_t k) { return std::to_string(100000 + (k * 7919 + 13) % 899999); }
 
 // A text of about `tokens` tokens: filler lines (some of them about other shelves) and one fact at each of five depths
-std::string make_text(size_t tokens, size_t facts = kFacts) {
+std::string make_text(size_t tokens, size_t facts = kFacts, size_t first = 0) {
     Lcg g;
     std::string t;
     size_t line = 0;
     size_t next_fact = 0;
     while (tok(t) < tokens) {
         if (next_fact < facts && tok(t) >= tokens * (2 * next_fact + 1) / (2 * facts)) {
-            t += "Shelf " + shelf_name(next_fact) + " holds part number " + shelf_code(next_fact) + ".\n";
+            t += "Shelf " + shelf_name(first + next_fact) + " holds part number " + shelf_code(first + next_fact) +
+                 ".\n";
             next_fact++;
             continue;
         }
@@ -168,7 +170,7 @@ void test_several_names_in_one_question() {
         for (size_t k = 0; k < names; k++) found += sent.find("part number " + shelf_code(k)) != std::string::npos;
         std::printf("%zu names in one question: %zu found, %zu tokens of recall room\n", names, found,
                     c.recalled.tokens);
-        CHECK(names == 3 ? found == names : found >= kMaxFacts * 3 / 4);
+        CHECK(found == names);
         CHECK(c.prompt_tokens <= effective_ctx(p));
     }
 }
@@ -209,6 +211,122 @@ void test_unrelated_question_brings_nothing() {
     }
 }
 
+// The head with a full room stays under the trigger: the next question starts no second compaction, at every window
+void test_full_room_starts_no_second_compaction() {
+    for (const size_t window : {size_t{32768}, size_t{65536}, size_t{131072}, size_t{262144}}) {
+        CompactParams p;
+        p.n_ctx = window;
+        const std::string doc = make_text(window * 19 / 10, kMaxFacts);
+        SessionStore store(4, 6000);
+        std::vector<Message> msgs = conversation(doc, question_for(kMaxFacts));
+        const Compacted first = serve(store, msgs, p);
+        msgs.push_back({"assistant", "Here are the numbers.", "", {}});
+        msgs.push_back({"user", question(1), "", {}});
+        const Compacted next = serve(store, msgs, p);
+        std::printf("window %zu: room %zu tokens, prompt %zu, trigger %zu, next prompt %zu\n", window,
+                    first.recalled.tokens, first.prompt_tokens, first.thresholds.trigger, next.prompt_tokens);
+        CHECK(first.prompt_tokens <= effective_ctx(p));
+        CHECK(!next.fresh);
+        CHECK(next.prompt_tokens <= effective_ctx(p));
+    }
+}
+
+// Three long texts that all hold the named things: the first text does not take the room of the others
+void test_three_long_texts_share_the_room() {
+    CompactParams p;
+    p.n_ctx = 131072;
+    const size_t each = p.n_ctx * 7 / 10;
+    std::vector<Message> msgs;
+    for (size_t part = 0; part < 3; part++) {
+        msgs.push_back({"user", "Text " + std::to_string(part) + ".\n\n" + make_text(each, kMaxFacts), "", {}});
+        msgs.push_back({"assistant", "Read.", "", {}});
+    }
+    msgs.push_back({"user", question_for(kMaxFacts), "", {}});
+    SessionStore store(4, 6000);
+    const Compacted c = serve(store, msgs, p);
+    const std::string sent = sent_text(c);
+    const std::string head = "only the passages that match the request follow";
+    size_t sections = 0;
+    for (size_t at = sent.find(head); at != std::string::npos; at = sent.find(head, at + 1)) sections++;
+    const size_t budget = static_cast<size_t>(p.recall_frac * static_cast<double>(effective_ctx(p)));
+    std::printf("three long texts: %zu sections with passages, room %zu of %zu tokens\n", sections, c.recalled.tokens,
+                budget);
+    CHECK(sections == 3);
+    CHECK(c.recalled.tokens <= budget);
+    CHECK(c.prompt_tokens <= effective_ctx(p));
+}
+
+// A name that many passages hold in a similar form (quarter) and one holds as it is (quartz) is not lost
+void test_name_beside_similar_words() {
+    std::vector<std::vector<std::string>> docs;
+    for (size_t i = 0; i < 12; i++) docs.push_back({"number", "part", "quarter", "shelf"});
+    docs.push_back({"number", "part", "quartz", "shelf"});
+    docs.push_back({"glacier", "number", "part", "shelf"});
+    for (auto& d : docs) std::sort(d.begin(), d.end());
+    std::vector<const std::vector<std::string>*> ptrs;
+    for (const auto& d : docs) ptrs.push_back(&d);
+    RecallOptions opts;
+    opts.shared_start = true;
+    const auto picks = recall_steps(ptrs, "part number of shelf quartz and glacier", 2, 0.5, opts);
+    bool quartz = false;
+    for (const auto& h : picks) quartz = quartz || h.cand == 12;
+    std::printf("name beside similar words: %zu picks, quartz %s\n", picks.size(), quartz ? "found" : "lost");
+    CHECK(quartz);
+}
+
+// Three pasted texts that hold different things and one question that names things in all of them: each text comes back
+void test_names_spread_over_three_texts() {
+    CompactParams p;
+    p.n_ctx = 131072;
+    const size_t each = p.n_ctx * 7 / 10;
+    struct Case {
+        const char* label;
+        size_t facts[3];  // facts held by each text
+        std::vector<size_t> asked;
+    };
+    const Case cases[] = {{"7/7/7", {7, 7, 7}, {}}, {"20/0/0", {20, 0, 0}, {}}, {"one each", {7, 7, 7}, {0, 7, 14}}};
+    for (const Case& k : cases) {
+        std::vector<Message> msgs;
+        for (size_t part = 0; part < 3; part++) {
+            std::string text = "Text " + std::to_string(part) + ".\n\n";
+            text += k.facts[part] ? make_text(each, k.facts[part], part * 7) : make_text(each, 0);
+            msgs.push_back({"user", text, "", {}});
+            msgs.push_back({"assistant", "Read.", "", {}});
+        }
+        std::vector<size_t> asked = k.asked;
+        const size_t all = asked.empty() ? k.facts[0] + k.facts[1] + k.facts[2] : 0;
+        for (size_t i = 0; i < all; i++) asked.push_back(i);
+        std::string q = "Compare the part numbers of the shelves";
+        for (size_t i = 0; i < asked.size(); i++) q += (i ? ", " : " ") + shelf_name(asked[i]);
+        msgs.push_back({"user", q + ".", "", {}});
+        SessionStore store(4, 6000);
+        const Compacted c = serve(store, msgs, CompactParams(p));
+        const std::string sent = sent_text(c);
+        size_t found = 0;
+        for (const size_t i : asked) found += sent.find("part number " + shelf_code(i)) != std::string::npos;
+        const size_t budget = static_cast<size_t>(p.recall_frac * static_cast<double>(effective_ctx(p)));
+        std::printf("names over three texts, %s: %zu of %zu found, room %zu of %zu tokens\n", k.label, found,
+                    asked.size(), c.recalled.tokens, budget);
+        CHECK(found == asked.size());
+        CHECK(c.recalled.tokens <= budget);
+    }
+}
+
+// A question that matches nothing brings nothing, also with three long texts in the chat
+void test_unrelated_question_with_three_texts() {
+    CompactParams p;
+    p.n_ctx = 131072;
+    std::vector<Message> msgs;
+    for (size_t part = 0; part < 3; part++) {
+        msgs.push_back({"user", make_text(p.n_ctx * 7 / 10, 7, part * 7), "", {}});
+        msgs.push_back({"assistant", "Read.", "", {}});
+    }
+    msgs.push_back({"user", "Which holiday traditions exist in Portugal at the end of the year?", "", {}});
+    SessionStore store(4, 6000);
+    const Compacted c = serve(store, msgs, p);
+    CHECK(c.recalled.tokens == 0);
+}
+
 // Scoring 250K tokens by passages at request time
 void test_passage_scoring_time() {
     CompactParams p;
@@ -218,7 +336,7 @@ void test_passage_scoring_time() {
     const size_t cap = p.n_ctx / 10 / p.recall_sections;
     const std::string q2 = question(2);
     const auto t0 = std::chrono::steady_clock::now();
-    const std::string out = recall_passages(one.data(), one.size(), {q2, cap}, p, RecallOptions{}, tok);
+    const std::string out = recall_passages(one.data(), one.size(), {q2, cap, cap}, p, RecallOptions{}, tok);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     std::printf("passage scoring of %zu tokens: %.1f ms, %zu tokens back\n", tok(doc), ms, tok(out));
     CHECK(out.find(std::string("part number ") + shelf_code(2)) != std::string::npos);
@@ -234,6 +352,11 @@ int main() {
     test_several_names_in_one_question();
     test_answer_in_a_later_passage();
     test_unrelated_question_brings_nothing();
+    test_full_room_starts_no_second_compaction();
+    test_three_long_texts_share_the_room();
+    test_name_beside_similar_words();
+    test_names_spread_over_three_texts();
+    test_unrelated_question_with_three_texts();
     test_passage_scoring_time();
     std::printf("test_lookback_longtext: all checks passed\n");
     return 0;
