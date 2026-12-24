@@ -20,6 +20,7 @@
 #include "core/pkgs.h"
 #include "core/room.h"
 #include "core/setup/kv_plan.h"
+#include "core/setup/second_chat_plan.h"
 #include "core/speed.h"
 #include "core/sys.h"
 
@@ -105,7 +106,8 @@ Machine machine_of(const Hardware& h, const Settings& s, double fixed_gb) {
     Machine m;
     // `fixed_gb` holds the KV cache of the measured start (one agent, 32K); a larger cache takes the experts' room
     // Per model row of the Metal cache (f32, core/memory/kv_rows.h); the measured start held 32K of one agent
-    const double kv_gb = (s.ctx * s.seqs - 32768.0) * kv_bytes_per_pos("metal", s.model, s.drafter) / GB;
+    const double kv_gb =
+        (s.ctx * s.seqs - static_cast<double>(kMacAnchorCtx)) * kv_bytes_per_pos("metal", s.model, s.drafter) / GB;
     if (const Chip* c = find_chip(h.cpu)) m.gpu_gbs = c->peak_gbs * GPU_READ_SHARE, m.units = c->cores;
     m.fast_gb = std::max(0.0, s.vram_gb - fixed_gb - kv_gb);
     if (h.disk_speed.expert_mb_s > 0) m.drive_gbs = h.disk_speed.expert_mb_s / 1000;
@@ -116,7 +118,7 @@ Anchor anchor_of(const MacAnchor& a) {
     Hardware h;
     h.cpu = ANCHOR_CHIP;
     Settings s;
-    s.vram_gb = ANCHOR_VRAM_GB, s.ctx = 32768, s.seqs = 1;  // the measured start
+    s.vram_gb = ANCHOR_VRAM_GB, s.ctx = kMacAnchorCtx, s.seqs = 1;  // the measured start
     Anchor r;
     r.machine = machine_of(h, s, a.fixed_gb);
     r.machine.drive_gbs = SSD_EXPERT_GBS;
@@ -242,7 +244,7 @@ public:
         // The headline is the rate of the measured start (one agent, 32K); only the rate under the settings takes the
         // room that more agents or a longer context hold
         Settings measured = s;
-        measured.ctx = 32768, measured.seqs = 1;
+        measured.ctx = kMacAnchorCtx, measured.seqs = 1;
         project(anchor_of(*a), machine_of(h, measured, a->fixed_gb), a->traffic, same_class, e);
         project_load(anchor_of(*a), machine_of(h, s, a->fixed_gb), a->traffic, {s.seqs, static_cast<double>(s.ctx)}, e);
         return e;
@@ -260,6 +262,8 @@ public:
             n.push_back({true, std::format("GPU working set {:.1f} GB: at least {:.0f} GB needed for the Mac models",
                                            g->vram_total / GB, kMinGpuGb)});
         if (s.seqs > kMeasuredSeqs) n.push_back({false, "more than one conversation is not measured on the Mac"});
+        if (const std::string t = second_chat_note("metal", s, resident_gb(s.model)); !t.empty())
+            n.push_back({false, t});
         if (s.model.empty())
             if (const std::string why = no_model_note(budget_of(h)); !why.empty()) n.push_back({true, why});
         if (const std::string why = no_coding_note(budget_of(h)); !why.empty()) n.push_back({false, why});

@@ -13,6 +13,7 @@
 #include "backends/metal/models/nemotron_h/shape_check.h"
 #include "backends/metal/slot_kv.h"
 #include "backends/metal/switches.h"
+#include "models/nemotron_h/slot_state.h"
 
 namespace tona::metal::nh {
 
@@ -99,6 +100,8 @@ uint64_t Pass::kv_planes_bytes(int64_t cells) const {
 
 State Pass::make_state(int64_t cap) {
     const NemotronHparams& h = h_;
+    const tona::nemotron_h::SlotFloats sf =
+        tona::nemotron_h::slot_floats(h, BMAX);  // what the setup counts for a further conversation
     State s;
     s.kv_cap = cap;
     for (const NemotronLayer& L : m_.layers()) {
@@ -110,10 +113,10 @@ State Pass::make_state(int64_t cap) {
         }
         if (L.kind != BoltBlockKind::Mamba2) continue;
         for (Recurrent* r : {&s.live, &s.backup, &s.saved}) {
-            r->state.push_back(dev_.floats((uint64_t)h.ssm_inner * h.ssm_state));
-            r->win.push_back(dev_.floats((uint64_t)(h.ssm_conv - 1) * conv_dim_));
+            r->state.push_back(dev_.floats(sf.state));
+            r->win.push_back(dev_.floats(sf.win));
         }
-        s.keep_zx.push_back(dev_.floats((uint64_t)BMAX * in_dim_));
+        s.keep_zx.push_back(dev_.floats(sf.keep_zx));
     }
     return s;
 }

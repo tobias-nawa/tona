@@ -14,6 +14,7 @@
 #include "backends/metal/models/qwen35moe/shape_check.h"
 #include "backends/metal/slot_kv.h"
 #include "backends/metal/switches.h"
+#include "models/qwen35moe/slot_state.h"
 
 namespace tona::metal::q35 {
 
@@ -83,8 +84,9 @@ uint64_t Pass::kv_plane_bytes(int64_t cells) const {
 
 State Pass::make_state(int64_t cap) {
     const Qwen35Hparams& h = h_;
-    const DeltaNetDims D = h.deltanet();
-    const uint64_t ch = 2 * D.k_dim() + D.v_dim(), kv_floats = kv_plane_bytes(cap) / 4;
+    const tona::qwen35moe::SlotFloats sf =
+        tona::qwen35moe::slot_floats(h, BMAX);  // what the setup counts for a further conversation
+    const uint64_t kv_floats = kv_plane_bytes(cap) / 4;
     State s;
     s.kv_cap = cap;
     for (uint32_t l = 0; l < h.n_layer; l++) {
@@ -94,12 +96,12 @@ State Pass::make_state(int64_t cap) {
             continue;
         }
         for (Recurrent* r : {&s.live, &s.backup, &s.saved}) {
-            r->state.push_back(dev_.floats((uint64_t)h.dn_v_heads * 128 * 128));
-            r->win.push_back(dev_.floats((uint64_t)(h.dn_conv - 1) * ch));
+            r->state.push_back(dev_.floats(sf.state));
+            r->win.push_back(dev_.floats(sf.win));
         }
-        s.keep_qkv.push_back(dev_.floats((uint64_t)BMAX * ch));
-        s.keep_alpha.push_back(dev_.floats((uint64_t)BMAX * h.dn_v_heads));
-        s.keep_beta.push_back(dev_.floats((uint64_t)BMAX * h.dn_v_heads));
+        s.keep_qkv.push_back(dev_.floats(sf.keep_qkv));
+        s.keep_alpha.push_back(dev_.floats(sf.keep_alpha));
+        s.keep_beta.push_back(dev_.floats(sf.keep_beta));
     }
     if (mtp_kv_ >= 0) {
         s.kv_k.push_back(dev_.floats(kv_floats));

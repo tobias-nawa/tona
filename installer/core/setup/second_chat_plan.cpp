@@ -77,10 +77,8 @@ struct BoltShape {
 
 BoltShape bolt_shape(const BoltFile& f) {
     BoltShape b;
-    tona::NemotronHparams& h = b.hp;
-    h.n_layer = f.u[0], h.d = f.u[1], h.vocab = f.u[2], h.n_head = f.u[3], h.head_dim = f.u[4];
-    h.ssm_inner = f.u[5], h.ssm_heads = f.u[6], h.ssm_state = f.u[7], h.ssm_groups = f.u[8], h.ssm_conv = f.u[9];
-    h.latent = f.u[10], h.shexp_ff = f.u[11], h.n_expert_max = f.u[12];
+    b.hp = bolt_hparams(f);
+    const tona::NemotronHparams& h = b.hp;
     b.wp.dense = f.w[0], b.wp.embedding = f.w[1], b.wp.experts = f.w[2], b.wp.expert_bytes = f.w[3];
     b.wp.dense_lm_head = f.w[4], b.wp.experts_per_token = f.w[5];
     for (uint32_t i = 0; i < h.n_layer; i++) {
@@ -167,6 +165,7 @@ bool hip_mega_model(const std::string& model) {
 }  // namespace
 
 bool kv_is_stepped(const std::string& backend, const std::string& model) {
+    if (backend == "metal") return unified_stepped_model(model);
     if (backend == "hip") return hip_mega_model(model);
     return backend == "cuda" &&
            (ornith_rule_applies(backend, model) || q4_file_of(model) || bolt_file_of(model) || kolibri_file_of(model));
@@ -179,7 +178,8 @@ int kv_full_copies(const std::string& backend, const std::string& model, int age
     return kv_is_stepped(backend, model) || regions ? 1 : std::max(1, agents);
 }
 
-std::string second_chat_note(const std::string& backend, const Settings& s) {
+std::string second_chat_note(const std::string& backend, const Settings& s, double resident_gb) {
+    if (backend == "metal") return unified_second_chat_note(s, resident_gb);
     if (backend == "hip" && s.seqs >= 2 && hip_mega_model(s.model))
         return "with " + std::to_string(s.seqs) +
                " agents: a second chat starts at once and takes some speed from the first while both run";

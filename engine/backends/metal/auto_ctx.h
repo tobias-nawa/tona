@@ -107,20 +107,17 @@ StartPlan start_plan(Device& dev, const StartAsk& q, Build&& build, Held&& held_
     int64_t held = 0;
     const CtxCost c = trial_ctx_cost(dev, build, [&](const auto& r, int64_t) { return held = (int64_t)held_of(r), 0; });
     const int64_t usable = usable_bytes((int64_t)dev.dev().recommendedMaxWorkingSetSize, dev.others_in_use());
-    const int64_t taken = mapped + (int64_t)dev.allocated();
-    const auto ctx_of = [&](int64_t step) {
-        const int64_t reserve =
-            step > 0 ? (seqs - 1) * std::max<int64_t>(0, held + (step - kCtxTrialB) * c.per_pos) : 0;
-        return fit_ctx(asked, {c.fixed + reserve, c.per_pos}, taken, usable);
-    };
-    const backend::SecondChat sc = backend::choose_second_chat([&](int64_t step) { return (int)ctx_of(step); }, nullptr,
-                                                               tona::kContextLossShare, first);
-    const StartPlan out{ctx_of(sc.step), sc.step};
+    // slot 0 holds its state and kCtxTrialB cells of every plane; a further conversation holds the state and its step
+    const backend::UnifiedStart us{asked, mapped + (int64_t)dev.allocated(), usable,
+                                   c,     held - kCtxTrialB * c.per_pos,     seqs};
+    const backend::UnifiedPlan plan = backend::plan_unified_second_chat(us, tona::kContextLossShare, first);
+    const backend::SecondChat sc = plan.chat;
+    const StartPlan out{plan.ctx, sc.step};
     log_ctx_cut(model, out.ctx, asked, dev,
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     std::fprintf(stderr,
                  "Metal: %s second chat: %s (reserve %lld cells; a lone chat keeps a context of %lld of %lld)\n", model,
-                 backend::second_chat_text(sc), (long long)sc.step, (long long)out.ctx, (long long)ctx_of(0));
+                 backend::second_chat_text(sc), (long long)sc.step, (long long)out.ctx, (long long)plan.lone_ctx);
     return out;
 }
 
