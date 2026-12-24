@@ -193,53 +193,50 @@ void test_wait_started_gives_up_when_the_client_leaves() {
     EXPECT(j.cancel && pings == 1);
 }
 
-// A client that leaves during the prefill is noticed by the probe within two probe intervals, with no byte sent
+// A client that leaves during the prefill is noticed by the first probe that says so, with no byte sent
 void test_wait_started_notices_a_client_that_left() {
     Job j;
-    std::atomic<int> pings{0};
-    const auto t0 = std::chrono::steady_clock::now();
-    const bool ok = tona::server::wait_started(
-        j, [&] { return ++pings, true; }, [&] { return std::chrono::steady_clock::now() - t0 < 100ms; }, 50ms, 1s);
-    EXPECT(!ok && j.cancel);
-    EXPECT(std::chrono::steady_clock::now() - t0 < 100ms + 2 * 50ms + 30ms);
-    EXPECT(pings == 0);  // the ping interval had not passed
+    int pings = 0, probes = 0;
+    const auto ping = [&pings] {
+        pings++;
+        return true;
+    };
+    const auto alive = [&probes] {
+        probes++;
+        return probes < 3;
+    };
+    EXPECT(!tona::server::wait_started(j, ping, alive, 10ms, 60s) && j.cancel);
+    EXPECT(probes == 3 && pings == 0);  // the ping interval had not passed
 }
 
-// A client that stays gets its pings at the old interval, and nothing is probed once the job has started
+// A client that stays gets its pings at the old interval, and nothing is probed once the job has started. Counted in
+// probes, not in wall time: a loaded machine stretches every wait, but five waits of 20 ms are never under 100 ms.
 void test_wait_started_keeps_the_ping_interval_and_stops_probing() {
     Job j;
-    std::atomic<int> pings{0}, probes{0};
-    std::vector<std::chrono::steady_clock::time_point> ping_at;
-    const auto t0 = std::chrono::steady_clock::now();
-    std::thread starter([&] {
-        std::this_thread::sleep_for(380ms);
-        {
-            std::lock_guard lk(j.mu);
+    int probes = 0;
+    std::vector<int> probes_at_ping;
+    auto last = std::chrono::steady_clock::now();
+    const auto ping = [&] {
+        const auto now = std::chrono::steady_clock::now();
+        EXPECT(now - last >= 100ms);
+        last = now;
+        probes_at_ping.push_back(probes);
+        if (probes_at_ping.size() == 3) {
+            const std::lock_guard lk(j.mu);
             j.started = true;
         }
-        j.cv.notify_all();
-    });
-    const bool ok = tona::server::wait_started(
-        j,
-        [&] {
-            ping_at.push_back(std::chrono::steady_clock::now());
-            return ++pings, true;
-        },
-        [&] {
-            probes++;
-            return true;
-        },
-        20ms, 100ms);
-    starter.join();
-    EXPECT(ok && !j.cancel);
-    EXPECT(pings == 3);  // at about 100, 200 and 300 ms, as before the probe existed
-    for (size_t i = 0; i < ping_at.size(); ++i) {
-        const auto gap = ping_at[i] - (i ? ping_at[i - 1] : t0);
-        EXPECT(gap >= 100ms && gap < 160ms);  // the ping interval, to the grain of the probe
+        return true;
+    };
+    const auto alive = [&probes] {
+        probes++;
+        return true;
+    };
+    EXPECT(tona::server::wait_started(j, ping, alive, 20ms, 100ms) && !j.cancel);
+    EXPECT(probes_at_ping.size() == 3 && probes == probes_at_ping.back());  // none after the start
+    for (size_t i = 0; i < probes_at_ping.size(); ++i) {
+        const int since = probes_at_ping[i] - (i ? probes_at_ping[i - 1] : 0);
+        EXPECT(since >= 1 && since <= 5);  // the ping comes with the first probe after its interval
     }
-    const int after = probes;
-    std::this_thread::sleep_for(100ms);
-    EXPECT(probes == after && probes >= 10);  // none after the start
 }
 
 void test_drain_emits_parked_keepalive_and_cancels_on_disconnect() {

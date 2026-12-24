@@ -10,7 +10,8 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 build_dir=${TONA_BUILD_DIR:-"$repo/work/build/fullstack-cpu"}
 build_jobs=${TONA_BUILD_JOBS:-2}
 go_jobs=${TONA_GO_JOBS:-2}
-ctx_size=${TONA_FULLSTACK_CTX:-8192}
+# The mini model has a byte-level tokenizer: the system prompt and tools of the app are about 15,300 tokens in it
+ctx_size=${TONA_FULLSTACK_CTX:-32768}
 omp_threads=${OMP_NUM_THREADS:-2}
 
 mkdir -p "$repo/work/tmp"
