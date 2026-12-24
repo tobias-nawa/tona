@@ -143,3 +143,17 @@ format): the mean difference of the two runs there must be below 0.001. If int8 
 reach is used and the arithmetic is reported.
 The 3 AIME answers only if the result is still unclear. The needle test moves from 80K to the greatest length that both
 formats reach.
+
+### Control run and the length that int8 reaches (2026-12-24, before the long run)
+
+Control: int8, first 14,969 tokens of the code text, `--ctx 205000`. The planner gives 155,780 positions of int8 KV
+(160,819 planned, 2,738 MiB; 3,762 MiB free after weights and buffers, 1,024 MiB reserve kept), with 9,399 MiB of weights on
+the card instead of 10,002 MiB at ctx 126,000: 603 MiB of experts moved to the host, 34,163 more positions
+(2,738 MiB against 2,137 MiB at 17.6 KiB per position). Against the finished int8 run of the same tokens: mean difference
+-5.5e-7 per token, mean absolute difference 0.0004, one token off by 0.20 (14,967 tokens compared). The slot count changes
+the numbers by noise, not systematically, so the comparison of the formats does not carry it.
+The arithmetic for 205K: 205,000 positions of int8 need 3.43 GiB of KV; the card has 3.67 GiB for caches at the plan above
+and the planner stops at 160,819 positions, so 205K does not fit; int8 reaches 155,780 positions (the drafter of the real
+server takes more, so the server holds less). 160K is not reached. The longest length both formats reach: one code text of
+400,000 characters (about 148K tokens at 2.71 characters per token), `--ctx 155000`, blocks 0 to 8K, 8K to 32K, 32K to 64K,
+64K to 96K, 96K to 128K, 128K to 148K. The rule above stays.
