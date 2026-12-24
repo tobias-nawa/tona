@@ -64,16 +64,26 @@ there, so context and second chat together exceed 10% until that step is written
 | 16 GB (15,850 MiB) | 1 | 262,144, 150, 87 | 180, 94 |
 | 16 GB | 2 (before the shared budget) | 194,304, 128, 82 | 167, 91 |
 
-Bolt: no curve yet. The routing trace of a start with 144 slots per layer (4 cold prompts, 128 new tokens, 378 decode
-passes) replays with the LRU model at 0.144 misses per union at 144 slots, while the engine recorded 0.0527 in that start
-(its pick order and warm seed differ from the replay), so the method is not proven for this model and the curve stays empty
-(the rule moves nothing there).
+Replay against the engine's counters (the first Coder and Bolt curves were wrong by the method): the text traces of the
+farm carry the engine's own hit or miss mark per expert. On the Ornith trace (139 slots) the engine missed 0.0333; the
+LRU replay that starts with empty slots gave 0.052 (1.56 times), with slots seeded by the most picked experts of the trace
+(the engine starts from the profile) 0.0384 (1.15 times). On the Bolt trace the engine's slot count grew from 144 to 299
+during the run; weighted over those, the engine missed 0.0527, the empty replay 0.117 (2.2 times), the seeded replay 0.066
+(1.25 times). Cause: the start of the cache, not the policy. `tools/cache_sim/curve.py` now seeds and counts every pass;
+the Coder and Bolt curves in the code come from it.
+
+Decision grid of the Coder (real file, 8 to 24 GB, 1 and 2 agents, asked 65,536 and 262,144) with the curve times 1, 0.87
+and 0.8 (the replay is up to 1.25 times the engine): every one-agent cell is the same; the two-agent cells move the
+context by 4 to 10% (12 GB: 160,768, 167,168, 168,704; 16 GB: 186,624, 199,424, 205,824; the two-agent rows wait for the
+shared budget). Times 0.5 changes one one-agent cell (16 GB, asked 262,144: the hot head 83,712 positions with 101 slots
+becomes the whole cache with 75 slots), so a replay twice too high would matter; measured, it is not. Bolt (real file, 12
+to 24 GB, same variants): no cell changes, the full context is kept everywhere.
 
 Ornith routing trace (139 slots, MTP, 4 cold prompts of 7.8K tokens, 220 decode passes) replayed with LRU: 0.052 misses per
 union at 139 slots against 0.0439 that the engine recorded in that start (replay 18% above). The replay counts per union
 of the tokens of one pass, the bench per pick, so the other slot counts do not compare one to one.
 
-Not measured: the Ornith 122B (file not on the farm or the PC: no curve yet), speed of any placement against another on
+Not measured: an engine count of the Coder start, the Ornith 122B (file not on the farm or the PC: no curve yet), speed of any placement against another on
 a card.
 
 Sources: backend bench counters of the farm, `tools/cache_sim/curve.py`, `engine/models/{qwen35moe,qwen4exp}/miss_curve_data.h`.
