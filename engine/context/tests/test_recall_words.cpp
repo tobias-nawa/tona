@@ -276,6 +276,9 @@ void check_words_ask(const std::vector<Message>& req, const Message& last, const
     CHECK(last.role == "user" && ask.contains(kWordsEn) && ask.contains(kWordsUser));
     CHECK(ask.contains(std::to_string(kMaxDiffWordsPerList)) && ask.contains(sample));
     CHECK(!ask.contains("German") && !ask.contains("Deutsch"));
+    // the user's list asks for the key terms of the section as a compound, as parts and as variants (measured in
+    // research/measurements/2026-12-24-recall-cross-language.md); the English list for other names
+    CHECK(ask.contains("compound") && ask.contains("separate parts") && ask.contains("other English names"));
     CHECK(!words_request(req, "{}", "").back().content.contains("How the user writes"));
     const json schema = words_json_schema();
     CHECK(schema["required"].size() == 2 && schema["properties"].size() == 2);
