@@ -6,9 +6,12 @@
 #include "backends/hip/models/qwen4exp/program.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
+#include "models/deltanet_hip_state.h"
 #include "models/qwen4exp/idx_share.h"
 
 namespace tona::gpu {
+
+static_assert(DS == kHipDeltaNetHeadDim, "the setup counts the state with the kernel's head size");
 
 void Qwen4ExpProgram::build_target() {
     res_ = &Qwen4ExpPfRes::reset(g_.pf_arch_, h_.n_layer);
@@ -123,11 +126,12 @@ void Qwen4ExpProgram::layer_qsa(const Layer& S, PfLayer& F) {
 
 void Qwen4ExpProgram::layer_deltanet(const Layer& S, PfLayer& F) {
     const Dims& s = dm_;
-    float* state = g_.alloc_state((size_t)s.nv * DS * DS);
-    float* ring = g_.alloc_state((size_t)(h_.dn_conv - 1 + MEGA_BMAX) * s.ch);
-    float* pend_d = g_.alloc_state((size_t)2 * MEGA_BMAX * s.vd);
-    float* pend_a = g_.alloc_state((size_t)2 * MEGA_BMAX * s.nv);
-    float* pend_k = g_.alloc_state((size_t)2 * MEGA_BMAX * s.kd);
+    const HipDeltaNetFloats fl = hip_deltanet_floats(h_.dn_v_heads, h_.dn_conv, s.kd, s.vd, MEGA_BMAX);
+    float* state = g_.alloc_state(fl.state);
+    float* ring = g_.alloc_state(fl.ring);
+    float* pend_d = g_.alloc_state(fl.pend_d);
+    float* pend_a = g_.alloc_state(fl.pend_a);
+    float* pend_k = g_.alloc_state(fl.pend_k);
     F.dn.state = state, F.dn.ring = ring, F.dn.pend_d = pend_d, F.dn.pend_a = pend_a, F.dn.pend_k = pend_k;
     F.dn.qkv = pb_.pw(*S.qkv, g_.upload(*S.qkv));
     F.dn.gate = pb_.pw(*S.gate, g_.upload(*S.gate));

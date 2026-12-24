@@ -9,16 +9,16 @@
 #include "backends/hip/models/qwen35moe/kernel_set.h"
 #include "backends/hip/models/qwen35moe/program.h"
 #include "backends/hip/runtime/mega_util.h"
-#include "models/qwen35moe/slot_state.h"
+#include "models/deltanet_hip_state.h"
 
 namespace tona::gpu {
 
-static_assert(DS == tona::qwen35moe::kDeltaNetStateDim, "the setup counts the state with the kernel's head size");
+static_assert(DS == kHipDeltaNetHeadDim, "the setup counts the state with the kernel's head size");
 
 void Qwen35MoeProgram::layer_deltanet(const Qwen35Layer& S, PfLayer& F) {
     const Dims& s = dm_;
     const DeltaNetWeights& W = S.dn;
-    const tona::qwen35moe::HipDeltaNetFloats fl = tona::qwen35moe::hip_deltanet_floats(h_, MEGA_BMAX);
+    const HipDeltaNetFloats fl = hip_deltanet_floats(h_.dn_v_heads, h_.dn_conv, s.kd, s.vd, MEGA_BMAX);
     float* state = g_.alloc_state(fl.state);
     float* ring = g_.alloc_state(fl.ring);
     float* pend_d = g_.alloc_state(fl.pend_d);
