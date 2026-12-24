@@ -150,7 +150,7 @@ bool Runner::by_layer(State& st, const PassIn& in) {
                              [&](const char* name) {
                                  enc_guard.end();
                                  if (q.submit(cb, 1)) timed.push_back({cur_pos, cur_tok});
-                                 const bool is_att = std::strcmp(name, "attend") == 0;
+                                 const bool is_att = std::strcmp(name, kAttend) == 0;
                                  cur_pos = is_att ? pass_.attend_pos : 0;
                                  cur_tok = is_att ? pass_.attend_tok : 0;
                                  cb = [dev_.queue() commandBuffer];

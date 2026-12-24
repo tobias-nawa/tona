@@ -150,6 +150,44 @@ buffers per layer. That is followed up apart.
 Upper end below 0.01 nats in both texts: pass. Decision: attend_prefill_128_g4_k64 is Ministral's kernel on the FP16
 cache; the variants v1 to v5-32 are in commit 7f58574d of the branch perf/metal-m3-attend.
 
+## The slice sizer read the FFN as attention time
+
+Plan: Ministral with v5 (k64), tona-bench -p 16384 then -p 47104 -d 1 -r 0, each run after a 4K warmup fill and with
+the 1-minute load average under 4; a switch (removed afterwards) opened a command buffer per part of a layer (1) or
+only after the attention (2). Expectation: under 3% at 16K, the open difference of 73 to 79 against 92 tok/s at 47K.
+The per-chunk log (local, not committed) took wall time, GPU time, the attention parts and the attention buffer count.
+
+| Prefill | No split | Split per part | Split after the attention |
+|---|---|---|---|
+| 16,384, alternating, 2 runs each | 143.99, 144.06 tok/s | 146.06, 146.11 tok/s | |
+| 47,104 | 94.3 tok/s (499 s) | 101.4 tok/s (465 s) | 101.4 tok/s (465 s) |
+
+- The gap between wall and GPU time is 0.9% and 0.8% of the run, about 0.16 s per chunk at every depth: no idle GPU
+  and no stall between buffers. The GPU time itself differs, 494.8 against 460.8 s.
+- Cause: the runners time the buffers opened as "attend" for the slice sizer (attn_slice.h), and the last one of a
+  layer also held o_proj and the FFN up to the next layer, about 0.22 s per layer. The sizer took that as attention
+  time and kept the slices small: 200 slices per chunk at 8K, 280 at 16K, 1,280 at 24K, against 40 (one per layer)
+  with the split, 231 to 249 ms per attention buffer, and 80 at 45K.
+- The profiled run 2 above had the splits, so its 92 tok/s is the split state, not the unprofiled one.
+- Longest attention buffer with the split: 249 ms, under the sizer's 0.25 s target, which stays as it is.
+- The split after the attention keeps the cut state byte-equal (tona-check --prefill 7, 3 rounds) and the oracle at
+  29 of 29 top-1.
+
+Decision: for_each_attn_slice (attn_slice.h) runs the slices of every model that uses the sizer (Ministral, Ornith,
+Bolt, Granite Docling) and opens the next buffer itself after the last slice; a host test in metal_guards fails when
+that part is missing. Check of the other models, binaries before and after, one pair each at 16K, stopped as soon as
+the fixed one was not slower:
+
+| Model | Before | After |
+|---|---|---|
+| Ministral 47K | 94.3 tok/s | 101.2 tok/s |
+| Ornith 16K | 495.23 tok/s | 495.67 tok/s |
+| Bolt 16K | 195.83 tok/s (load average 8.0) | 198.65 tok/s |
+
+Quiet check: warnings before most runs, other programs 6.1 to 18.2% of the CPU threads, load average 1.1 to 2.7
+before the Ministral runs and 3.9 to 11.7 before the last Bolt run; the numbers are a direction for Ornith and Bolt,
+not a speed claim.
+
 ## Open points
 
 - The gap between wall and GPU time from 77K on (run 1): unexplained, not chased.

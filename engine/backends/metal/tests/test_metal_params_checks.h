@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "backends/metal/arena_txn.h"
@@ -232,6 +233,27 @@ inline void test_attn_slice_alignment_and_env() {
     tona::test::unset_env("TONA_METAL_ATTN_SLICE");
 }
 
+// Every slice opens its own "attend" part, and after the last slice exactly one kAfterAttend part follows, so the work
+// after the attention never lands in a buffer the sizer reads; with one slice too
+inline void test_attn_slice_after_attend() {
+    using namespace tona::metal;
+    for (const uint32_t nb : {200u, 10u}) {
+        const AttnSliceSizer s(64);
+        std::vector<std::string> opened;
+        uint32_t covered = 0, slices = 0;
+        for_each_attn_slice(
+            s, 1000, nb, [&](const char* n, uint64_t, uint32_t) { opened.emplace_back(n); },
+            [&](uint32_t t, uint32_t sl) {
+                EXPECT(t == covered);
+                covered += sl, ++slices;
+            });
+        EXPECT(covered == nb);
+        EXPECT(opened.size() == slices + 1u);
+        EXPECT(opened.back() == kAfterAttend);
+        for (uint32_t i = 0; i < slices; ++i) EXPECT(opened[i] == kAttend);
+    }
+}
+
 // A cancelled command buffer shrinks the next slice at that depth below the 0.25 s target, from the first sample on
 // and after a learned rate that predicted it short
 inline void test_attn_slice_failed() {
@@ -387,6 +409,7 @@ inline void run_all() {
     test_ple_ring_rollback_matches_single_token();
     test_attn_slice_alignment_and_env();
     test_attn_slice_failed();
+    test_attn_slice_after_attend();
     test_mv_experts_params();
     test_arena_txn_lru_rollback();
     test_arena_txn_lru_commit_and_evict_rollback();
