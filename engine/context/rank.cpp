@@ -291,6 +291,51 @@ QueryMass query_mass(const std::vector<const std::vector<std::string>*>& docs, c
     return m;
 }
 
+// What the top-up below needs besides the passages: the query mass of the picks and the words a passage must hold
+struct ExactAsk {
+    double total;
+    size_t min_terms;
+};
+
+// The query words that a passage holds as they are, not as a similar word
+size_t exact_matches(const std::vector<std::string>& doc, const std::vector<std::string>& q) {
+    return static_cast<size_t>(std::count_if(
+        q.begin(), q.end(), [&](const auto& t) { return std::binary_search(doc.begin(), doc.end(), t); }));
+}
+
+// A word of the request that stands in few passages (by the words themselves, not by similar ones: quartz, quarter) and
+// that no pick holds yet gets the first passage that holds it with `min_terms` request words, when the word weighs at
+// least the mean of the request's words. A name that the similar words made common is not lost; filler words of the
+// question (answer) stay out because their passage holds nothing else of the request.
+void add_exact_holders(const std::vector<const std::vector<std::string>*>& docs, const std::vector<std::string>& q,
+                       const RecallOptions& opts, std::vector<bool>& used, std::vector<RecallHit>& picks,
+                       const ExactAsk& ask) {
+    const double n = static_cast<double>(docs.size());
+    const auto holds = [&](size_t i, const std::string& t) {
+        return docs[i] && std::binary_search(docs[i]->begin(), docs[i]->end(), t);
+    };
+    std::vector<double> mass(q.size(), 0.0);
+    double sum = 0.0;
+    for (size_t j = 0; j < q.size(); j++) {
+        size_t df = 0;
+        for (size_t i = 0; i < docs.size(); i++) df += holds(i, q[j]) ? 1 : 0;
+        if (df == 0) continue;
+        mass[j] = (std::log((n + 1.0) / (static_cast<double>(df) + 1.0)) + 1.0) * (1.0 - request_share(opts, q[j]));
+        sum += mass[j];
+    }
+    const double mean = sum / static_cast<double>(q.size());
+    for (size_t j = 0; j < q.size(); j++) {
+        if (mass[j] <= 0.0 || mass[j] < mean) continue;
+        if (std::any_of(picks.begin(), picks.end(), [&](const RecallHit& h) { return holds(h.cand, q[j]); })) continue;
+        for (size_t i = 0; i < docs.size(); i++) {
+            if (used[i] || !holds(i, q[j]) || exact_matches(*docs[i], q) < ask.min_terms) continue;
+            used[i] = true;
+            picks.push_back({i, mass[j] / ask.total, 1});
+            break;
+        }
+    }
+}
+
 }  // namespace
 
 std::vector<RecallHit> recall_hits(const std::vector<const std::vector<std::string>*>& docs, const std::string& query,
@@ -376,6 +421,7 @@ std::vector<RecallHit> recall_steps(const std::vector<const std::vector<std::str
         for (size_t j = 0; j < q.size(); j++) held[j] = std::max(held[j], mass[s.doc][j]);
         picks.push_back({s.doc, s.add / m.total, s.matched});
     }
+    if (!picks.empty()) add_exact_holders(docs, q, opts, used, picks, {m.total, min_terms});
     return picks;
 }
 

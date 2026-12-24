@@ -3,6 +3,7 @@
 // Lookback and one long text (#1642 follow-up): a text that fits the window with its answer is not compacted, a pasted
 // text in the middle of a chat does not lower the trigger for the questions after it, and when the window really is too
 // small the passages that a question names come back verbatim. Measured without a model: tokens are bytes / 4.
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -255,6 +256,24 @@ void test_three_long_texts_share_the_room() {
     CHECK(c.prompt_tokens <= effective_ctx(p));
 }
 
+// A name that many passages hold in a similar form (quarter) and one holds as it is (quartz) is not lost
+void test_name_beside_similar_words() {
+    std::vector<std::vector<std::string>> docs;
+    for (size_t i = 0; i < 12; i++) docs.push_back({"number", "part", "quarter", "shelf"});
+    docs.push_back({"number", "part", "quartz", "shelf"});
+    docs.push_back({"glacier", "number", "part", "shelf"});
+    for (auto& d : docs) std::sort(d.begin(), d.end());
+    std::vector<const std::vector<std::string>*> ptrs;
+    for (const auto& d : docs) ptrs.push_back(&d);
+    RecallOptions opts;
+    opts.shared_start = true;
+    const auto picks = recall_steps(ptrs, "part number of shelf quartz and glacier", 2, 0.5, opts);
+    bool quartz = false;
+    for (const auto& h : picks) quartz = quartz || h.cand == 12;
+    std::printf("name beside similar words: %zu picks, quartz %s\n", picks.size(), quartz ? "found" : "lost");
+    CHECK(quartz);
+}
+
 // Scoring 250K tokens by passages at request time
 void test_passage_scoring_time() {
     CompactParams p;
@@ -282,6 +301,7 @@ int main() {
     test_unrelated_question_brings_nothing();
     test_full_room_starts_no_second_compaction();
     test_three_long_texts_share_the_room();
+    test_name_beside_similar_words();
     test_passage_scoring_time();
     std::printf("test_lookback_longtext: all checks passed\n");
     return 0;
