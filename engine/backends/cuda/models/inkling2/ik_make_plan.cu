@@ -27,7 +27,7 @@ namespace tona::cuda {
 IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,
                             bool has_drafter) {
     const Inkling2Hparams& h = m.hp();
-    const double host_ram = backend::free_ram_bytes();
+    const double host_ram = backend::free_ram_for_plan_bytes();
     const size_t free_ram_b = static_cast<size_t>(std::max(0.0, host_ram));
     size_t usable = effective_free_vram(dev.free_vram, dev.total_vram, free_ram_b, dev.integrated);
     const size_t reserve = cuda_startup_reserve_bytes(usable, dev.total_vram, dev.has_watchdog, dev.integrated);

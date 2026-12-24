@@ -35,7 +35,7 @@ OffloadLimits kolibri_read_limits(const DeviceInfo& dev, int64_t max_ctx, int se
     OffloadLimits lim;
     lim.max_ctx = max_ctx;
     lim.seqs = seqs;
-    lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
+    lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_for_plan_bytes()));
     lim.total_ram_bytes = static_cast<size_t>(std::max(0.0, backend::total_ram_bytes()));
     lim.priority = backend::priority();
     lim.has_watchdog = dev.has_watchdog;
