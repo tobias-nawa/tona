@@ -44,18 +44,23 @@ std::string word(Lcg& g) {
 }
 
 constexpr size_t kFacts = 5;
-const char* const kShelf[kFacts] = {"pinewood", "quartzite", "driftoak", "mooncedar", "ashgrove"};
-const char* const kCode[kFacts] = {"482913", "775201", "130968", "904427", "261755"};
+constexpr size_t kMaxFacts = 20;
+std::string shelf_name(size_t k) {
+    static const char* const kFive[kFacts] = {"pinewood", "quartzite", "driftoak", "mooncedar", "ashgrove"};
+    if (k < kFacts) return kFive[k];
+    return std::string("qx") + static_cast<char>('a' + k / 26) + static_cast<char>('a' + k % 26) + "um";
+}
+std::string shelf_code(size_t k) { return std::to_string(100000 + (k * 7919 + 13) % 899999); }
 
 // A text of about `tokens` tokens: filler lines (some of them about other shelves) and one fact at each of five depths
-std::string make_text(size_t tokens) {
+std::string make_text(size_t tokens, size_t facts = kFacts) {
     Lcg g;
     std::string t;
     size_t line = 0;
     size_t next_fact = 0;
     while (tok(t) < tokens) {
-        if (next_fact < kFacts && tok(t) >= tokens * (2 * next_fact + 1) / (2 * kFacts)) {
-            t += std::string("Shelf ") + kShelf[next_fact] + " holds part number " + kCode[next_fact] + ".\n";
+        if (next_fact < facts && tok(t) >= tokens * (2 * next_fact + 1) / (2 * facts)) {
+            t += "Shelf " + shelf_name(next_fact) + " holds part number " + shelf_code(next_fact) + ".\n";
             next_fact++;
             continue;
         }
@@ -65,7 +70,13 @@ std::string make_text(size_t tokens) {
     return t;
 }
 
-std::string question(size_t k) { return std::string("What is the part number of shelf ") + kShelf[k] + "?"; }
+std::string question(size_t k) { return "What is the part number of shelf " + shelf_name(k) + "?"; }
+
+std::string question_for(size_t n) {
+    std::string q = "Compare the part numbers of the shelves";
+    for (size_t k = 0; k < n; k++) q += (k ? ", " : " ") + shelf_name(k);
+    return q + ".";
+}
 
 std::vector<Message> conversation(const std::string& doc, const std::string& q) {
     return {{"user", "Here is a long source file.\n\n" + doc, "", {}},
@@ -124,7 +135,7 @@ void test_paste_in_a_chat_keeps_the_trigger() {
         const Compacted c = serve(store, msgs, p);
         CHECK(!c.fresh);
         CHECK(c.thresholds.trigger >= effective_ctx(p) * 95 / 100);
-        msgs.push_back({"assistant", "The number is " + std::string(kCode[k]) + ".", "", {}});
+        msgs.push_back({"assistant", "The number is " + std::string(shelf_code(k)) + ".", "", {}});
     }
 }
 
@@ -138,8 +149,26 @@ void test_small_window_returns_the_named_passage() {
         const Compacted c = serve(store, conversation(doc, question(k)), p);
         CHECK(c.prompt_tokens <= effective_ctx(p));
         const std::string sent = sent_text(c);
-        CHECK(sent.find(std::string("part number ") + kCode[k]) != std::string::npos);
+        CHECK(sent.find(std::string("part number ") + shelf_code(k)) != std::string::npos);
         CHECK(sent.find("exists and is not shown") != std::string::npos);
+    }
+}
+
+// One question that names several things brings one passage for each, as many as the room holds
+void test_several_names_in_one_question() {
+    CompactParams p;
+    p.n_ctx = 131072;
+    const std::string doc = make_text(p.n_ctx * 19 / 10, kMaxFacts);
+    for (const size_t names : {size_t{3}, kMaxFacts}) {
+        SessionStore store(4, 6000);
+        const Compacted c = serve(store, conversation(doc, question_for(names)), p);
+        const std::string sent = sent_text(c);
+        size_t found = 0;
+        for (size_t k = 0; k < names; k++) found += sent.find("part number " + shelf_code(k)) != std::string::npos;
+        std::printf("%zu names in one question: %zu found, %zu tokens of recall room\n", names, found,
+                    c.recalled.tokens);
+        CHECK(names == 3 ? found == names : found >= kMaxFacts * 3 / 4);
+        CHECK(c.prompt_tokens <= effective_ctx(p));
     }
 }
 
@@ -169,7 +198,7 @@ void test_passage_scoring_time() {
     const std::string out = recall_passages(one.data(), one.size(), {q2, cap}, p, RecallOptions{}, tok);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     std::printf("passage scoring of %zu tokens: %.1f ms, %zu tokens back\n", tok(doc), ms, tok(out));
-    CHECK(out.find(std::string("part number ") + kCode[2]) != std::string::npos);
+    CHECK(out.find(std::string("part number ") + shelf_code(2)) != std::string::npos);
     CHECK(tok(out) <= cap);
 }
 
@@ -179,6 +208,7 @@ int main() {
     test_fitting_text_is_not_compacted();
     test_paste_in_a_chat_keeps_the_trigger();
     test_small_window_returns_the_named_passage();
+    test_several_names_in_one_question();
     test_unrelated_question_brings_nothing();
     test_passage_scoring_time();
     std::printf("test_lookback_longtext: all checks passed\n");

@@ -326,4 +326,57 @@ std::vector<RecallHit> recall_hits(const std::vector<const std::vector<std::stri
     return hits;
 }
 
+namespace {
+
+struct Step {
+    size_t doc = 0;
+    double add = 0.0;
+    size_t matched = 0;
+};
+
+// The passage that adds the most request weight to what the picks hold; `doc` is the count of passages when none does
+Step best_step(const std::vector<std::vector<double>>& mass, const std::vector<double>& held,
+               const std::vector<bool>& used) {
+    Step best;
+    best.doc = mass.size();
+    for (size_t i = 0; i < mass.size(); i++) {
+        if (used[i]) continue;
+        double add = 0.0;
+        size_t matched = 0;
+        for (size_t j = 0; j < held.size(); j++) {
+            add += std::max(0.0, mass[i][j] - held[j]);
+            matched += mass[i][j] > 0.0 ? 1 : 0;
+        }
+        if (add > best.add) best = {i, add, matched};
+    }
+    return best;
+}
+
+}  // namespace
+
+std::vector<RecallHit> recall_steps(const std::vector<const std::vector<std::string>*>& docs, const std::string& query,
+                                    size_t min_terms, double floor_share, const RecallOptions& opts) {
+    const auto q = term_set(query, opts.words);
+    if (docs.empty() || q.size() < min_terms) return {};
+    const QueryMass m = query_mass(docs, q, opts);
+    if (m.total <= 0.0) return {};
+    std::vector<std::vector<double>> mass(docs.size(), std::vector<double>(q.size(), 0.0));
+    for (size_t i = 0; i < docs.size(); i++) {
+        if (!docs[i]) continue;
+        for (size_t j = 0; j < q.size(); j++) mass[i][j] = word_weight(*docs[i], q[j], opts) * m.idf.at(q[j]);
+    }
+    const double floor = m.total / static_cast<double>(q.size()) * floor_share;
+    std::vector<double> held(q.size(), 0.0);
+    std::vector<bool> used(docs.size(), false);
+    std::vector<RecallHit> picks;
+    for (;;) {
+        const Step s = best_step(mass, held, used);
+        if (s.doc == docs.size() || (picks.empty() ? s.matched < min_terms : s.add < floor)) break;
+        used[s.doc] = true;
+        for (size_t j = 0; j < q.size(); j++) held[j] = std::max(held[j], mass[s.doc][j]);
+        picks.push_back({s.doc, s.add / m.total, s.matched});
+    }
+    return picks;
+}
+
 }  // namespace tona::context
