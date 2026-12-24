@@ -237,6 +237,13 @@ void test_prefill_carve_moe_latent() {
     EXPECT(lat_gt_d.O == 8ULL * 2 * 1024);
     EXPECT(lat_gt_d.G == 8ULL * 1024);
     EXPECT(lat_gt_d.A16 == 8ULL * 1024);
+
+    // Gate and up with the SwiGLU in the epilogue: no f32 G and U, everything else as before
+    const auto fused = moe_carve_elems(MoeCarveDims{2048, 512, 512, 8, 256, 0, true}, 64);
+    EXPECT(fused.G == 0 && fused.U == 0);
+    EXPECT(fused.A16 == 64ULL * 8 * 512);
+    EXPECT(fused.xg == 64ULL * 8 * 2048);
+    EXPECT(fused.O == 64ULL * 8 * 2048);
 }
 
 void test_kolibri1_uses_iq_extra_all_tensors() {

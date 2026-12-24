@@ -220,6 +220,7 @@ struct MoeCarveDims {
     int ne = 0;
     int max_e = 0;
     int lat = 0;
+    bool gu_fused = false;  // gate and up run with the SwiGLU in the epilogue: no f32 G and U buffers
 };
 
 struct MoeCarveElems {
@@ -259,8 +260,8 @@ inline MoeCarveElems moe_carve_elems(const MoeCarveDims& D, int C) {
         c * ne,
         c * ne,
         std::max(c * ne * exp_w, c * lat),
-        ff_or_lat,
-        c * ne * ff,
+        D.gu_fused ? 0 : ff_or_lat,
+        D.gu_fused ? 0 : c * ne * ff,
         ff_or_lat,
         c * ne * exp_w,
         c * sff,

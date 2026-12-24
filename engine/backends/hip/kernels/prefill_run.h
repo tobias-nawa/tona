@@ -64,8 +64,9 @@ struct PfDims {
     int nh, nkv, hd, idim, ih, blk, topk;
     float eps, base;
     int nfeat;
-    int dn_conv;  // taps of the DeltaNet convolution
-    int in_row;   // floats per token of the host-side input row (embedding, plus the PLE rows of the Coder)
+    int dn_conv;    // taps of the DeltaNet convolution
+    int in_row;     // floats per token of the host-side input row (embedding, plus the PLE rows of the Coder)
+    bool gu_fused;  // the experts' gate and up GEMM applies the SwiGLU itself (gemm_q_gu): no f32 G and U buffers
 };
 
 // Environment switches, read once
@@ -340,6 +341,7 @@ private:
     void log_check(uint32_t l, const char* what, int a, int e, int r) const;
     void moe_experts(uint32_t l, int j, const MoeBufs& b, const std::vector<int>& used);
     void moe_experts_layered(uint32_t l, const MoeBufs& b, const std::vector<int>& used);
+    void moe_experts_layered_fused(uint32_t l, const MoeBufs& b, const std::vector<int>& used);
     void moe_experts_layered_ungated(uint32_t l, const MoeBufs& b, const std::vector<int>& used);
     const uint8_t* expert_weights(uint32_t l, int e, int s, const BatchPlan& bp, BatchState& bs);
     ExpertBatch stage_batch(uint32_t l, const std::vector<int>& used, const BatchPlan& bp);
