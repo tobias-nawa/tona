@@ -111,28 +111,31 @@ std::string recall_passages(const Message* first, size_t n, const PassageAsk& as
     if (hits.empty()) return {};
     // Passages that cover the request far less than the best one are noise next to it
     const double floor = hits.front().cover * p.recall_cover;
+    // The heading and the position line of each passage are part of what the room pays for
+    const std::string heading =
+        "### Earlier section (a longer text: only the passages that match the request follow; the rest of the text "
+        "exists and is not shown)\n";
+    const auto shown = [&](size_t c) {
+        char head[64];
+        snprintf(head, sizeof head, "[passage at %d%% of the text]\n",
+                 static_cast<int>(std::lround(passages[c].at * 100.0)));
+        std::string t = head + passages[c].text;
+        if (t.back() != '\n') t += '\n';
+        return t;
+    };
     std::vector<size_t> chosen;
-    size_t used = 0;
+    size_t used = count(heading);
     for (const auto& h : hits) {
         if (h.cover < floor) break;
-        const size_t t = count(passages[h.cand].text);
+        const size_t t = count(shown(h.cand));
         if (used + t > cap_tokens) continue;
         used += t;
         chosen.push_back(h.cand);
     }
     if (chosen.empty()) return {};
     std::sort(chosen.begin(), chosen.end());
-    std::string out =
-        "### Earlier section (a longer text: only the passages that match the request follow; the rest of the text "
-        "exists and is not shown)\n";
-    for (const size_t c : chosen) {
-        char head[64];
-        snprintf(head, sizeof head, "[passage at %d%% of the text]\n",
-                 static_cast<int>(std::lround(passages[c].at * 100.0)));
-        out += head;
-        out += passages[c].text;
-        if (out.back() != '\n') out += '\n';
-    }
+    std::string out = heading;
+    for (const size_t c : chosen) out += shown(c);
     return out;
 }
 
