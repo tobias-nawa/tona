@@ -18,4 +18,16 @@ void MegaTap::dump(int nb, int64_t pos) {
     std::fflush(fp);
 }
 
+void MegaTap::prefill_layer(int layer, int n_layer, int64_t pos0, int n, const float* dev, void* stream) {
+    if (!rows) rows = std::make_unique<backend::PrefillTapRows>(n_layer, d);
+    std::vector<float> h((size_t)n * (size_t)d);
+    HIPCHECK(hipMemcpyAsync(h.data(), dev, h.size() * sizeof(float), hipMemcpyDeviceToHost, (hipStream_t)stream));
+    HIPCHECK(hipStreamSynchronize((hipStream_t)stream));
+    rows->add(layer, pos0, n, h.data());
+}
+
+void MegaTap::prefill_done() {
+    if (rows) rows->write(fp);
+}
+
 }  // namespace tona::gpu
