@@ -375,7 +375,7 @@ int run_test(const Args& a) {
     tona::ref::Inkling2Oracle oracle = fmt == tona::inkling::KvFormat::Int4
                                            ? tona::ref::Inkling2Oracle(model, tona::kv8::kInt4)
                                            : tona::ref::Inkling2Oracle(model, fmt == tona::inkling::KvFormat::Int8);
-    tona::gpu::inkling::Forward gpu(model, std::max(a.tokens, 64));
+    tona::gpu::inkling::Forward gpu(model, tona::gpu::inkling::Forward::CtxLimit{std::max(a.tokens, 64)});
     if (std::getenv("TONA_TAP_FAST")) {
         tona::ref::Inkling2Oracle rounded =
             fmt == tona::inkling::KvFormat::Int4
