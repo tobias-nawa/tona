@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // The context the setup shows for an automatic setting (core/setup/kv_plan.cpp kv_shown_ctx), and the CUDA work buffers
 // the planner counts (models/inkling/vram_geometry.h cuda_work_bytes) against the sizes the 16 GB card allocated.
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <numeric>
@@ -343,6 +344,23 @@ void test_larger_card_never_gets_less_context() {
                 }
 }
 
+// A settings file without a graphics memory size (vram_gb 0, as after `tona config set` on a file that has none) is an
+// unknown card, not a card too small: the RAM decides for any number of agents. The reference is the RAM plan itself,
+// the largest whole grain that the RAM above the pinned experts holds for all agents.
+void test_unknown_card_gets_the_context_of_the_ram() {
+    for (const char* model : {"coder-iq1_m", "qwen4-35b-a3b", "ornith-1.5-35b-a3b"})
+        for (const int agents : {1, 2, 4}) {
+            in::Settings s;
+            s.backend = "hip", s.model = model, s.ram_gb = 34, s.vram_gb = 0, s.vram_total_gb = 0;
+            s.drafter = in::default_drafter(s.model, s);
+            s.seqs = agents;
+            const double room = (s.ram_gb - in::model_memory_of(s).pin_all_gb()) * 1e9;
+            const double row = in::kv_bytes_per_pos("hip", s.model, s.drafter) * agents;
+            const int fit = static_cast<int>(room / row) / in::kContextGrain * in::kContextGrain;
+            EXPECT(in::plan_kv_context("hip", s) == std::clamp(fit, in::kContextFloor, 262144));
+        }
+}
+
 int main() {
     return tona::test::guard("kv_shown", [&] {
         return run("kv_shown", [&] {
@@ -358,6 +376,7 @@ int main() {
             test_pass_choice_on_the_engines_path();
             test_shown_context_against_the_engines_starts();
             test_larger_card_never_gets_less_context();
+            test_unknown_card_gets_the_context_of_the_ram();
         });
     });
 }

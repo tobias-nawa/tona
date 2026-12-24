@@ -96,6 +96,16 @@ std::vector<Message> summary_request(const std::vector<Message>& section, const 
     return {{"system", kSystem, "", {}}, {"user", user, "", {}}};
 }
 
+std::vector<Message> summary_only_request(const std::vector<Message>& summary_request) {
+    std::vector<Message> out = summary_request;
+    if (!out.empty()) {
+        out.back().content +=
+            "\n\nAnswer with one JSON object that has only the key \"section_summary\": 1-2 factual sentences (<=" +
+            std::to_string(kSummaryWords) + " words). No other key.";
+    }
+    return out;
+}
+
 std::string user_language_sample(const std::vector<Message>& msgs) {
     std::vector<std::string> users;
     for (const auto& m : msgs) {

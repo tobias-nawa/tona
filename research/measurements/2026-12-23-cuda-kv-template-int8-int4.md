@@ -32,6 +32,10 @@ Rates are per request; prefill is prompt tokens divided by prefill seconds, deco
 
 Round 1 at 16K: both template arms reached 2.6 tokens per pass (99.0 and 97.9 tok/s) because the drafts from the history hit; that round does not count for the decode comparison at 16K. Medians below leave it out.
 
+Tokens per pass, from the raw log of the run: 1.01 to 1.02 in all 9 requests at 80K and in 7 of 9 at 16K; the two requests of round 1
+at 16K that reached 2.57 and 2.68 are the ones above. So the 80K decode rates are those of one token per pass, without drafted
+tokens.
+
 | Comparison | Prompt | Decode | Prefill |
 |---|---|---|---|
 | tmpl-int8 against base-int8 | 16K | +1.8% | +0.0% |

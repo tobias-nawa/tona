@@ -85,7 +85,7 @@ private:
     void run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool backup);
     void run_batch(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
     void prefill_chunk(Slot& s, const PrefillChunk& c);
-    void by_layer(State& st, const PassIn& in);
+    bool by_layer(State& st, const PassIn& in);
     void nll_of(const int32_t* next, int t0, int n, float* out);
     void check_idle(const char* what) const;
 

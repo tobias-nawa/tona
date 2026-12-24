@@ -327,8 +327,8 @@ static int ram_ctx(const std::string& backend, const Settings& s, int agents) {
     const int64_t pool = r.vram_only_bytes + (drafting ? r.drafter_vram_bytes : 0);
     if (pool <= 0) return by_ram;
     const double room_gb = vram_allowance_gb(row_of(backend, s.model), s, agents);
-    // No room for one agent: check() says so, not the context; for more agents the pools of the extra ones get none
-    if (room_gb <= 0) return agents > 1 ? 0 : by_ram;
+    // No room for one agent: check() says so, not the context; on a known card the extra agents' pools get none
+    if (room_gb <= 0) return agents > 1 && s.vram_gb > 0 ? 0 : by_ram;
     const double by_vram = room_gb * GB / (pool * std::max(1, agents));
     return static_cast<int>(std::min<double>(by_ram, by_vram));
 }

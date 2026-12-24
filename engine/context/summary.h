@@ -21,6 +21,16 @@ std::vector<Message> summary_request(const std::vector<Message>& section, const 
 // Tokens the model may write for one section summary (the max_tokens of the request)
 inline constexpr size_t kSummaryAnswerTokens = 1024;
 
+// The summary prompt asks for at most this many words; a word of a summary (paths, identifiers, numbers) takes about
+// kTokensPerSummaryWord tokens, and the answer has the key and the braces around it.
+inline constexpr size_t kSummaryWords = 60;
+inline constexpr size_t kTokensPerSummaryWord = 3;
+inline constexpr size_t kSummaryOnlyTokens = kSummaryWords * kTokensPerSummaryWord + 16;
+
+// The request of the retry after a cut or broken summary answer: the same conversation with a last line that asks for
+// the summary text alone (the answer has no ledger items).
+std::vector<Message> summary_only_request(const std::vector<Message>& summary_request);
+
 // Tokens the words call may write: kMaxDiffSearchWords words of about four tokens (the longest are identifiers) plus
 // the quote and comma around each, and the two keys with the braces.
 inline constexpr size_t kWordsAnswerTokens = kMaxDiffSearchWords * 6 + 16;
