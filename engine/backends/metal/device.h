@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "backends/metal/guards.h"
@@ -73,12 +74,34 @@ private:
 
 using ScopedBuf = ScopedBufT<Device, Buf>;
 
+// The scalar kernel parameter of Dispatch::run, in the width the kernel declares (`constant uint&`, `constant ulong&`)
+struct KernelU32 {
+    uint32_t v;
+};
+struct KernelU64 {
+    uint64_t v;
+};
+template <class T>
+    requires std::is_integral_v<T>
+constexpr KernelU32 u32(T v) {
+    return {static_cast<uint32_t>(v)};
+}
+template <class T>
+    requires std::is_integral_v<T>
+constexpr KernelU64 u64(T v) {
+    return {static_cast<uint64_t>(v)};
+}
+
 // One dispatch: pipeline, buffers at indices 0.., constant bytes at the next index, threadgroups and their size
 struct Dispatch {
     id<MTLComputeCommandEncoder> enc;
     Device& dev;
 
+    // A bare number is refused: the kernel reads exactly the bytes of its `constant T&`, so a uint64_t product handed
+    // to a `constant uint&` sends 8 bytes and works only while the low half comes first. A scalar says its width with
+    // u32() or u64(); structs come from kernels/params.h, which host and MSL share.
     template <class P>
+        requires(!std::is_arithmetic_v<P>)
     void run(const std::string& kernel, std::initializer_list<Buf> bufs, const P& params, MTLSize grid, MTLSize tg) {
         run_raw(kernel, bufs, &params, sizeof(P), grid, tg);
     }

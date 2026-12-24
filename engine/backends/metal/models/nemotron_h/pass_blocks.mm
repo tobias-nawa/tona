@@ -96,10 +96,10 @@ void Pass::attention_kv(Dispatch& d, const NemotronLayer& L, int i, State& st, c
         mv(d, w_.mat(w.v), xn_, v_tmp_, nb);
         auto pack = [&](State& dst, int64_t pos, int row0, int cnt) {
             const uint32_t n4 = ((uint32_t)cnt * row) / 4;
-            d.run("f32_to_f16_v4", {k_tmp_.at((uint64_t)row0 * row * 4), dst.kv_k[i].at((uint64_t)pos * row * 2)}, n4,
-                  n1(ceil_div(n4, 256)), n1(256));
-            d.run("f32_to_f16_v4", {v_tmp_.at((uint64_t)row0 * row * 4), dst.kv_v[i].at((uint64_t)pos * row * 2)}, n4,
-                  n1(ceil_div(n4, 256)), n1(256));
+            d.run("f32_to_f16_v4", {k_tmp_.at((uint64_t)row0 * row * 4), dst.kv_k[i].at((uint64_t)pos * row * 2)},
+                  u32(n4), n1(ceil_div(n4, 256)), n1(256));
+            d.run("f32_to_f16_v4", {v_tmp_.at((uint64_t)row0 * row * 4), dst.kv_v[i].at((uint64_t)pos * row * 2)},
+                  u32(n4), n1(ceil_div(n4, 256)), n1(256));
         };
         if (in.n_batch == 0) return pack(st, in.pos, 0, nb);
         for (int j = 0; j < in.n_batch; j++) pack(*in.batch[j].st, in.batch[j].pos, in.batch[j].row0, in.batch[j].nb);

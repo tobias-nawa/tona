@@ -116,7 +116,8 @@ void test_store_fp16(Device& dev) {
     const Buf src = upload_f32(dev, v), dst = dev.floats(v.size() / 2);
     const uint32_t n4 = (uint32_t)v.size() / 4;
     encode_gpu_us(dev, [&](Dispatch& d) {
-        d.run("f32_to_f16_v4", {src, dst}, n4, MTLSizeMake((n4 + 255) / 256, 1, 1), MTLSizeMake(256, 1, 1));
+        d.run("f32_to_f16_v4", {src, dst}, tona::metal::u32(n4), MTLSizeMake((n4 + 255) / 256, 1, 1),
+              MTLSizeMake(256, 1, 1));
     });
     const auto* got = (const uint16_t*)dst.f32();
     int wrong = 0, nan_lost = 0;

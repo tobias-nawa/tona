@@ -76,7 +76,7 @@ public:
 
     // The routed expert tensors held here: Weights leaves them out of its buffers
     std::vector<std::string> tensor_names() const;
-    bool holds(T t) const { return where_.count(t) != 0; }
+    bool holds(T t) const { return where_.contains(t); }
     // Layer of an expert tensor held here
     uint32_t layer_of(T t) const { return where_.at(t).first; }
     // The address table of an expert tensor: [experts] GPU addresses
@@ -155,10 +155,8 @@ private:
     void read_pins(size_t k);
 
     // arena_purge.mm: blocks the system may take at once instead of a reserve (research/53-mac-purgeable-arena.md)
-    bool purge_ = false;
     std::vector<int32_t> pin_of_;  // [layer][expert]: its index in pins_, -1: not pinned
     std::vector<uint8_t> pin_ok_;  // [pin]: its bytes are in its block (a purged block reads zero)
-    bool in_pressure_ = false;     // a pressure episode was logged; its end logs the experts read again meanwhile
     uint64_t refilled_at_ = 0;
     void wake(uint32_t l, const int32_t* ids, int n);  // the blocks a stop routes to non-volatile, purged experts read
     void settle();                                     // every pin block volatile, the longest unused first
@@ -185,7 +183,6 @@ private:
     std::array<uint64_t, 64> dgaps_{};
     size_t dgaps_n_ = 0;
     uint64_t demand_gap() const;
-    bool step_pending_ = false;
     void mark_volatile(size_t k);
     void log_pressure(bool on, size_t marked);
     void purge_order();  // after the fill: all volatile, the least used marked first, so macOS takes them first
@@ -198,9 +195,7 @@ private:
     void write_on_signal();
     id sig_q_ = nil;              // private serial dispatch_queue_t for signal sources
     id sig_src_[2] = {nil, nil};  // dispatch_source_t of SIGINT and SIGTERM
-    std::atomic<bool> sig_stopped_{false};
     Device* dev_ = nullptr;
-    uint32_t layers_ = 0, experts_ = 0;
     std::vector<ScopedFd> fds_;        // per file of the model, F_NOCACHE (RAII-closed on ctor unwind and teardown)
     std::vector<ExpertPiece> pieces_;  // [layer][matrix][expert]
     std::vector<int64_t> slot_;        // [layer][expert]: offset of the expert's first piece in the arena, -1: cold
@@ -216,17 +211,13 @@ private:
     // Cache of recently read experts (TONA_METAL_ARENA_LRU slots per layer): an answer's passes route to many of the
     // same experts; at equal memory it saved more reads than more pins (2026-11-15-mac-coder-arena.md). Slot-major,
     // so freeing the last blocks takes the same slots from every layer
-    int lru_ = 0;
     ArenaLru lru_cache_;
     uint64_t tick_ = 0;
-    bool ticked_ = false;  // prefetch() advanced tick_ for the next stop
-    Jobs ahead_;           // the reads in flight
+    Jobs ahead_;  // the reads in flight
     std::vector<StagedExpert> ahead_staged_;
     uint64_t ahead_tick_ = 0;
-    std::vector<uint8_t> ahead_set_;  // [expert] of the layer they are for
-    uint32_t ahead_layer_ = UINT32_MAX;
-    id ahead_group_ = nil;  // dispatch_group_t of the reads
-    std::atomic<int> ahead_failed_{0};
+    std::vector<uint8_t> ahead_set_;               // [expert] of the layer they are for
+    id ahead_group_ = nil;                         // dispatch_group_t of the reads
     std::map<T, std::pair<uint32_t, int>> where_;  // expert tensor -> layer, matrix (0 gate, 1 up, 2 down)
     id<MTLBuffer> tab_ = nil;
     id rset_ = nil;  // id<MTLResidencySet> (macOS 15) of the blocks and the table
@@ -237,7 +228,6 @@ private:
     std::mutex mu_;  // held during passes and while blocks change
     backend::RamGovernor gov_;
     std::thread mon_;
-    std::atomic<bool> stop_{false}, pressure_{false};
     std::atomic<int64_t> free_{0};
     std::atomic<uint64_t> sample_{0};
     std::atomic<double> last_pass_{0};
@@ -249,9 +239,20 @@ private:
     size_t window_at_ = 0;
     int64_t churn_ = 0, bias_ = 0, calib_ = 0, reserve_ = 0;
     double bias_until_ = 0, bias_s_ = 0, first_pass_ = -1;
-    std::atomic<bool> calibrated_{false}, window_reset_{false};
     id pressure_q_ = nil;    // private serial dispatch_queue_t for memory-pressure source
     id pressure_src_ = nil;  // dispatch_source_t
+    // The 4- and 1-byte members last, together: between the 8-byte ones each took a padded 8 (clang-analyzer Padding)
+    uint32_t layers_ = 0, experts_ = 0;
+    uint32_t ahead_layer_ = UINT32_MAX;  // the layer of the reads in flight
+    int lru_ = 0;                        // slots per layer of the cache of recently read experts
+    std::atomic<int> ahead_failed_{0};
+    bool purge_ = false;        // arena_purge.mm: purgeable blocks instead of a reserve
+    bool in_pressure_ = false;  // a pressure episode was logged; its end logs the experts read again meanwhile
+    bool step_pending_ = false;
+    bool ticked_ = false;  // prefetch() advanced tick_ for the next stop
+    std::atomic<bool> sig_stopped_{false};
+    std::atomic<bool> stop_{false}, pressure_{false};  // the governor's monitor thread
+    std::atomic<bool> calibrated_{false}, window_reset_{false};
 };
 
 }  // namespace tona::metal

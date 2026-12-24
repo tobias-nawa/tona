@@ -196,27 +196,27 @@ void Pass::add(Dispatch& d, int nb) {
     const uint32_t n = h_.d * nb;
     if (n % 4 == 0) {
         const uint32_t n4 = n / 4;
-        d.run("add_rows_v4", {R_, y_}, n4, n1(ceil_div(n4, 256)), n1(256));
+        d.run("add_rows_v4", {R_, y_}, u32(n4), n1(ceil_div(n4, 256)), n1(256));
     } else {
-        d.run("add_rows", {R_, y_}, n, n1(ceil_div(n, 256)), n1(256));
+        d.run("add_rows", {R_, y_}, u32(n), n1(ceil_div(n, 256)), n1(256));
     }
 }
 
 void Pass::swiglu(Dispatch& d, const Buf& g, const Buf& u, uint32_t n) {
     if (n % 4 == 0 && g.off % 16 == 0 && u.off % 16 == 0) {
         const uint32_t n4 = n / 4;
-        d.run("swiglu_v4", {g, u}, n4, n1(ceil_div(n4, 256)), n1(256));
+        d.run("swiglu_v4", {g, u}, u32(n4), n1(ceil_div(n4, 256)), n1(256));
     } else {
-        d.run("swiglu", {g, u}, n, n1(ceil_div(n, 256)), n1(256));
+        d.run("swiglu", {g, u}, u32(n), n1(ceil_div(n, 256)), n1(256));
     }
 }
 
 void Pass::copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n) {
     if (n % 4 == 0 && src.off % 16 == 0 && dst.off % 16 == 0) {
         const uint32_t n4 = n / 4;
-        d.run("copy_f32_v4", {src, dst}, n4, n1(ceil_div(n4, 256)), n1(256));
+        d.run("copy_f32_v4", {src, dst}, u32(n4), n1(ceil_div(n4, 256)), n1(256));
     } else {
-        d.run("copy_f32", {src, dst}, n, n1(ceil_div(n, 256)), n1(256));
+        d.run("copy_f32", {src, dst}, u32(n), n1(ceil_div(n, 256)), n1(256));
     }
 }
 
@@ -325,13 +325,13 @@ void Pass::attention_kv(Dispatch& d, const GatedAttentionWeights& w, int i, Stat
               NormRopeParams{hd, hd, h_.rope_dims, nkv, row, h_.rms_eps}, n1((uint64_t)nkv * nb), n1(256));
         auto pack_v = [&](State& dst, int64_t pos, int row0, int cnt) {
             const uint32_t n4 = ((uint32_t)cnt * row) / 4;
-            d.run("f32_to_f16_v4", {v_tmp_.at((uint64_t)row0 * row * 4), dst.kv_v[i].at((uint64_t)pos * row * 2)}, n4,
-                  n1(ceil_div(n4, 256)), n1(256));
+            d.run("f32_to_f16_v4", {v_tmp_.at((uint64_t)row0 * row * 4), dst.kv_v[i].at((uint64_t)pos * row * 2)},
+                  u32(n4), n1(ceil_div(n4, 256)), n1(256));
         };
         auto pack_k = [&](State& dst, int64_t pos, int row0, int cnt) {
             const uint32_t n4 = ((uint32_t)cnt * row) / 4;
-            d.run("f32_to_f16_v4", {k_tmp_.at((uint64_t)row0 * row * 4), dst.kv_k[i].at((uint64_t)pos * row * 2)}, n4,
-                  n1(ceil_div(n4, 256)), n1(256));
+            d.run("f32_to_f16_v4", {k_tmp_.at((uint64_t)row0 * row * 4), dst.kv_k[i].at((uint64_t)pos * row * 2)},
+                  u32(n4), n1(ceil_div(n4, 256)), n1(256));
         };
         if (in.n_batch == 0) {
             pack_v(st, in.pos, 0, nb);

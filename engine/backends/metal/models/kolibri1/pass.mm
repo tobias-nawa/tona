@@ -176,9 +176,9 @@ void Pass::sandwich(Dispatch& d, T w_post, T w_next, int nb) {
 void Pass::swiglu(Dispatch& d, const Buf& g, const Buf& u, uint32_t n) {
     if ((n & 3u) == 0u) {
         const uint32_t n4 = n >> 2u;
-        d.run("swiglu_v4", {g, u}, n4, n1(ceil_div(n4, 256)), n1(256));
+        d.run("swiglu_v4", {g, u}, u32(n4), n1(ceil_div(n4, 256)), n1(256));
     } else {
-        d.run("swiglu", {g, u}, n, n1(ceil_div(n, 256)), n1(256));
+        d.run("swiglu", {g, u}, u32(n), n1(ceil_div(n, 256)), n1(256));
     }
 }
 
