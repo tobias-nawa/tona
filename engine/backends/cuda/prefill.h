@@ -23,6 +23,7 @@
 #include "backends/cuda/seq.h"
 #include "backends/cuda/weights.h"
 #include "core/backend_types.h"
+#include "core/image_rows.h"
 #include "models/qwen35moe/qwen35moe.h"
 
 namespace tona::cuda {
@@ -70,6 +71,7 @@ struct PrefillReq {
     OffloadEngine* offload = nullptr;
     MtpEngine* mtp = nullptr;
     const std::function<bool()>* stop = nullptr;  // Backend::prefill_abort(), asked at each chunk boundary
+    const backend::ImageRows* rows = nullptr;     // rows and M-RoPE positions of the images in the prompt, or null
 };
 
 struct PfMem {
@@ -126,6 +128,11 @@ private:
     void gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st);
     void run_deltanet_layer(SeqState& seq, uint32_t l, uint32_t dn_idx, int n_tok, cudaStream_t st);
     void run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx, int n_tok, int64_t pos0, cudaStream_t st);
+    // The embeddings of the image rows of a chunk and its M-RoPE axes (a prompt with images only)
+    void check_prompt_ids(const PrefillReq& req) const;
+    void embed_chunk(const PrefillReq& req, int off, int nt, int64_t pos0, cudaStream_t st);
+    void embed_image_rows(const PrefillReq& req, int off, int nt, cudaStream_t st);
+    const int32_t* upload_axes(const backend::ImageRows* rows, int64_t pos0, int nt, cudaStream_t st);
     void attn_out_proj(const DevAttn& at, float* attn_out, int n_tok, cudaStream_t st);
     void run_one_expert(const DevMoe& moe, const ExpPtrs& ep, const ExpBucket& bk, cudaStream_t st);
     void run_one_expert_slice(const DevMoe& moe, const ExpPtrs& ep, const ExpBucket& bk, int sidx);
@@ -201,6 +208,9 @@ private:
 
     DevBuf pool_buf_;
     PfMem m_;
+    DevBuf axes_dev_;                    // [chunk_size_][3] (t, h, w), allocated at the first image prompt
+    const int32_t* cur_axes_ = nullptr;  // the axes of the chunk being run, null: plain positions
+    std::vector<int32_t> host_toks_;
     PinnedBuf h_exp_ids_, h_exp_w_, h_all_idx_, h_all_w_, h_moe_tasks_;
     std::vector<ExpBucket> buckets_;
     std::vector<uint32_t> dn_idx_map_;

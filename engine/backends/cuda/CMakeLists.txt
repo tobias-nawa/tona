@@ -18,6 +18,7 @@ add_library(tona_backend_cuda STATIC
     offload.cu
     mtp.cu
     prefill.cu
+    prefill_chunk.cu
     prefill_moe.cu
     prefill_early.cu
     gemm/grouped_experts.cu

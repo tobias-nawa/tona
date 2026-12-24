@@ -60,7 +60,11 @@ OffloadLimits read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
 class CudaBackend final : public backend::Backend {
 public:
     CudaBackend(const Qwen35MoeModel& m, const backend::CreateOptions& o)
-        : dev_(init_device_for_kv()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
+        : dev_(init_device_for_kv()),
+          max_ctx_(o.max_ctx),
+          vocab_(m.hp().vocab),
+          hidden_(m.hp().d),
+          mrope_ok_(m.hp().rope_sections[0] == 11 && m.hp().rope_sections[1] == 11 && m.hp().rope_sections[2] == 10) {
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
         if (o.mtp) unsupported("external MTP head");
         const int seqs = seqs_from_env();
@@ -145,34 +149,25 @@ public:
 
     void commit(int m) override { run_->commit(m); }
 
+    // The tower of the server has to match this model: the rows are as wide as the hidden size and the attention
+    // layers rotate with the interleaved sections 11, 11, 10 that the kernels hard-code (kernels/mrope.h)
+    bool set_image_rows(const backend::ImageRows* rows) override {
+        if (rows && (rows->width != static_cast<int>(hidden_) || !mrope_ok_)) return false;
+        image_rows_ = rows;
+        return true;
+    }
+
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
-        const int s = run_->slot();
         const int min_pf = static_cast<int>(env::integer("TONA_CUDA_PREFILL_MIN", 64));
-        if (pf_ && pf_->available() && n >= min_pf) {
-            if (run_->cur_mut().pos + n > max_ctx_) throw std::runtime_error("CUDA backend: context length exceeded");
-            run_->ensure_kv_capacity(s, run_->cur_mut().pos + n);
-            if (run_->has_mtp() && run_->cur().pos > 0) run_->mtp_fill(-1);
-            run_->invalidate_pass_window(s);
-            pf_->run(
-                {s, &run_->cur_mut(), tokens, n, nll, run_->offload_engine(), run_->mtp_engine(), &prefill_abort()},
-                run_->stream());
-            sync_kv_pool();
-            sync_stats();
-            return;
-        }
-        if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
-        for (int i = 0; i < n; i += backend::BMAX) {
-            throw_if_prefill_aborted();
-            const int nb = std::min(backend::BMAX, n - i);
-            const float* lg = run_->forward(&s, &nb, 1, tokens + i, false);
-            for (int t = 0; nll && t < nb && i + t + 1 < n; ++t) {
-                (*nll)[i + t] = static_cast<float>(
-                    backend::neg_log_p(lg + static_cast<size_t>(t) * vocab_, vocab_, tokens[i + t + 1]));
-            }
-            run_->commit(nb);
-            if (run_->has_mtp()) run_->mtp_fill(-1);
-        }
+        const bool images = image_rows_ && std::any_of(tokens, tokens + n, backend::is_virtual_token);
+        const bool batched = pf_ && pf_->available();
+        if (images && !batched)
+            throw std::runtime_error("CUDA backend: a prompt with images needs the batched prefill");
+        if (batched && (n >= min_pf || images))
+            prefill_batched(tokens, n, nll, images);
+        else
+            prefill_by_passes(tokens, n, nll);
         sync_stats();
     }
 
@@ -254,6 +249,35 @@ public:
     int32_t mtp_token(size_t r) const override { return run_->mtp_token(r); }
 
 private:
+    void prefill_batched(const int32_t* tokens, int n, std::vector<float>* nll, bool images) {
+        const int s = run_->slot();
+        if (run_->cur_mut().pos + n > max_ctx_) throw std::runtime_error("CUDA backend: context length exceeded");
+        run_->ensure_kv_capacity(s, run_->cur_mut().pos + n);
+        if (run_->has_mtp() && run_->cur().pos > 0) run_->mtp_fill(-1);
+        run_->invalidate_pass_window(s);
+        // No MTP rows for a context with an image: its virtual ids have no embedding row for the head
+        MtpEngine* mtp = (images || run_->cur().has_image) ? nullptr : run_->mtp_engine();
+        pf_->run({s, &run_->cur_mut(), tokens, n, nll, run_->offload_engine(), mtp, &prefill_abort(), image_rows_},
+                 run_->stream());
+        sync_kv_pool();
+    }
+
+    void prefill_by_passes(const int32_t* tokens, int n, std::vector<float>* nll) {
+        const int s = run_->slot();
+        if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
+        for (int i = 0; i < n; i += backend::BMAX) {
+            throw_if_prefill_aborted();
+            const int nb = std::min(backend::BMAX, n - i);
+            const float* lg = run_->forward(&s, &nb, 1, tokens + i, false);
+            for (int t = 0; nll && t < nb && i + t + 1 < n; ++t) {
+                (*nll)[i + t] = static_cast<float>(
+                    backend::neg_log_p(lg + static_cast<size_t>(t) * vocab_, vocab_, tokens[i + t + 1]));
+            }
+            run_->commit(nb);
+            if (run_->has_mtp()) run_->mtp_fill(-1);
+        }
+    }
+
     void sync_stats() {
         stats_.nan_rows = run_->router_nans();
         stats_.nan_reported = run_->nan_reported();
@@ -279,6 +303,9 @@ private:
     DeviceInfo dev_;
     int64_t max_ctx_ = 0;
     uint32_t vocab_ = 0;
+    uint32_t hidden_ = 0;
+    bool mrope_ok_ = false;
+    const backend::ImageRows* image_rows_ = nullptr;  // rows of the images of the next prefill (set_image_rows)
     std::unique_ptr<Weights> w_;
     std::unique_ptr<Runner> run_;
     std::unique_ptr<PrefillEngine> pf_;
