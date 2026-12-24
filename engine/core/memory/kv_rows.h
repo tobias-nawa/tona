@@ -238,7 +238,8 @@ constexpr int64_t kInklingDrafterRow = row_bytes_f16(8, 128);
 // HIP Mega runtime runs one sequence (runtime/mega_build_slots.cpp: "if (drafter_) n_seqs_ = 1") and CUDA the same
 // (nemotron_h/nh_backend.cu), so HIP and CUDA say one; the Metal backend takes TONA_SEQS as given. Inkling: one
 // conversation on HIP and CUDA (backend.h, ik_backend.cu); the Metal engine clamps to one only while a drafter runs
-// (inkling2/backend.mm seqs_from_env), so the table keeps the engine's maximum there. Ministral: one on HIP and CUDA.
+// (inkling2/backend.mm seqs_from_env), so the table keeps the engine's maximum there. Ministral: two on HIP (regions of
+// one cache, kv_regions.h), one on CUDA.
 inline constexpr Model kModels[] = {
     {"coder-iq1_m", kCoderLayout, hip_ram(kCoderLayout, true, kQsaIndexer),
      cuda_family(kCoderLayout, true, kMaxAgentsAll, kQsaIndexer), metal_family(kCoderLayout, kQsaIndexer, true)},
@@ -255,7 +256,7 @@ inline constexpr Model kModels[] = {
      engine_vram(kInklingLayout, kInklingHip, kInklingDrafterRow, kInklingVramShare, true),
      engine_vram(kInklingLayout, kInklingCuda, kInklingDrafterRow, kInklingVramShare, true),
      with_drafter_agents(unified(kInklingLayout, kInklingMetal, kInklingDrafterRow), 1)},
-    {"ministral-3-14b", kMinistralLayout, engine_vram(kMinistralLayout, kMinistralHip, 0, 0.0, true),
+    {"ministral-3-14b", kMinistralLayout, engine_vram(kMinistralLayout, kMinistralHip, 0, 0.0, true, 2),
      engine_vram(kMinistralLayout, kMinistralCuda, 0, 0.0, true), unified(kMinistralLayout, kMinistralMetal, 0)},
     {"bienenelfe-1.1-iq2_xs", kBienenelfeLayout, nvfp4(Placement::Vram), nvfp4(Placement::Vram),
      nvfp4(Placement::Unified)},
@@ -280,6 +281,12 @@ constexpr const BackendRow& row_for(const Model& m, Backend b) {
 constexpr int engine_slots(std::string_view id, Backend b, bool drafter = false) {
     const BackendRow& r = row_for(model_of(id), b);
     return drafter && r.max_agents_drafter > 0 ? r.max_agents_drafter : r.max_agents;
+}
+
+// Two conversations in regions of one cache (kv_regions.h): the second takes rows of the same cache, so a setup charges
+// one copy of the cache however many agents it offers
+constexpr bool one_cache_for_all(std::string_view id, Backend b) {
+    return (id == "ministral-3-14b" || id == "inkling-2-mini-iq3_s") && engine_slots(id, b) > 1;
 }
 
 }  // namespace tona::kvrows
