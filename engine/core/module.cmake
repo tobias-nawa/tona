@@ -32,6 +32,7 @@ tona_unit_test(cache_rule SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cache_rul
 tona_unit_test(slot_patch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_slot_patch.cpp)
 tona_unit_test(slot_life SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_slot_life.cpp)
 tona_unit_test(second_chat SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_second_chat.cpp)
+tona_unit_test(drafter_choice SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_drafter_choice.cpp)
 tona_unit_test(slot_seed SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_slot_seed.cpp)
 tona_unit_test(cpu_cost SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_cost.cpp)
 tona_unit_test(prefill_tap SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_prefill_tap.cpp)

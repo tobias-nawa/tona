@@ -61,7 +61,17 @@ tona::cuda::OrnithCacheInput ornith_input(const Settings& s, int agents, int64_t
 int64_t ornith_rule_ctx(const Settings& s, int agents, int64_t asked, const tona::qwen35moe::MissCurve& curve) {
     if (!ornith_rule_applies(s.backend, s.model) || !s.ctx_auto) return asked;
     const OrnithShape f;
-    return tona::cuda::ornith_choose(ornith_input(s, agents, asked, f, curve)).ctx;
+    const tona::cuda::OrnithCacheInput in = ornith_input(s, agents, asked, f, curve);  // outlives `choice`
+    tona::cuda::CacheChoiceInput choice = tona::cuda::ornith_choice(in);
+    const auto total = static_cast<size_t>(s.vram_total_gb * GB);
+    if (total > 0) {  // the engine's reserve is adaptive: it follows the free memory the card turns out to have
+        choice.reserve_at = [total](size_t free_vram) {
+            return tona::cuda::cuda_startup_reserve_bytes(free_vram, total, false, false);
+        };
+    }
+    // The free memory is known within a range: the setup's careful estimate up to the whole card
+    const auto whole_card = static_cast<size_t>(std::max(0.0, s.vram_total_gb * GB - tona::backend::kCudaContextBytes));
+    return tona::cuda::lowest_placement(choice, whole_card).ctx;
 }
 
 std::string ornith_second_chat_note(const std::string& backend, const Settings& s) {

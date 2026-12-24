@@ -30,7 +30,8 @@ inline CacheChoiceInput q4_choice(const Q4CacheInput& in) {
         const OffloadPlan p = plan_kv_split<OffloadPlan>(in.shape, lim, opt, [&](const OffloadLimits& h) {
             return plan_q4_offload_vram(*in.weights, *in.hp, *in.layout, h, in.mtp_weight_bytes);
         });
-        return CachePlanView{p.dense_fits, p.max_ctx, p.slots_per_layer, p.kv_hot};
+        const bool dropped = lim.enable_mtp && in.mtp_weight_bytes > 0 && !p.mtp_enabled;
+        return CachePlanView{p.dense_fits, p.max_ctx, p.slots_per_layer, p.kv_hot, dropped};
     };
     c.slot_step_bytes = in.weights->expert_bytes * in.hp->n_layer;
     return c;
