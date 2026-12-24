@@ -44,7 +44,7 @@ from typing import NamedTuple, NoReturn
 
 from common import EXCLUDED_PREFIXES, repo_root
 from tidy_db import reduced_database
-from tidy_graph import TIDY_SUFFIXES, including_sources, is_header, reverse_includes
+from tidy_graph import TIDY_SUFFIXES, hip_headers, including_sources, is_header, reverse_includes
 from tidy_shard import parse_shard, part_label, resolve_jobs, take_part
 
 # Glob, not a fixed Python version: the venv takes the python3 of whoever ran scripts/setup.sh (3.12 on Ubuntu 24.04)
@@ -383,17 +383,33 @@ def without_llamacpp_only(db: str, files: list[str]) -> list[str]:
     return [f for f in files if f not in gone]
 
 
-def run_group(
-    tc: Toolchain, db: str, files: list[str], jobs: int, system: bool = False, shard: tuple[int, int] | None = None
-) -> tuple[str, list[str]]:
-    """clang-tidy output of the group, and the sources it ran on (the includers of changed headers among them)."""
+def check_hip_orphans(db: str, orphans: list[str]) -> None:
+    """A HIP header no database source includes has no HIP flags on its own: ask for cmake."""
+    if lost := hip_headers(orphans):
+        die(
+            f"tidy: no source in {db} includes {', '.join(lost)}; a HIP header is linted through its includers. "
+            f"Run cmake again with the ROCm toolchain (source toolchain/env.sh && cmake -S engine -B {db} -G Ninja)"
+        )
+
+
+def group_files(db: str, files: list[str], system: bool) -> list[str]:  # the files this run lints
     if system:
         files = host_only(db, files)
     files = without_llamacpp_only(db, files)
     check_database(db, [f for f in files if not is_header(f)])
+    return files
+
+
+def run_group(
+    tc: Toolchain, db: str, files: list[str], jobs: int, system: bool = False, shard: tuple[int, int] | None = None
+) -> tuple[str, list[str]]:
+    """clang-tidy output of the group, and the sources it ran on (the includers of changed headers among them)."""
+    files = group_files(db, files, system)
     sources, orphans = plan_sources(files, database_files(db))
     if system:
         orphans = []  # a header no host source includes belongs to the GPU build
+    else:
+        check_hip_orphans(db, orphans)
     sources, orphans = take_part(sources, orphans, shard)
     root = repo_root()
     if sources or orphans:
@@ -463,6 +479,8 @@ def main() -> int:
     if not files:
         print("tidy: ok (no changed C++/HIP files in engine/ or installer/)")
         return 0
+    for db, group in groups.items():  # every database before the first group runs
+        group_files(db, group, args.system)
     jobs = resolve_jobs(args.j)
     changed = {str(root / f) for f in files}
     findings: set[str] = set()

@@ -424,3 +424,40 @@ def test_main_fails_closed_on_config_error_and_still_filters_unchanged_header_fi
     install_fake_llvm(repo, f"{repo}/engine/unchanged.h:4:1: warning: old [misc-x]", exit_code=1)
     assert run_main(monkeypatch, "engine/a.cpp") == 0
     assert "tidy: ok (1 checked)" in capsys.readouterr().out
+
+
+def test_every_database_is_checked_before_the_first_group_runs(repo, monkeypatch):
+    write(repo, "engine/a.cpp")
+    write(repo, "installer/b.cpp")
+    commit_all(repo)
+    write_database(repo, ["engine/a.cpp"])  # the installer database was never configured
+    install_fake_llvm(repo)
+    ran = []
+    monkeypatch.setattr(tidy, "run_group", lambda *a, **k: ran.append(a) or ("", []))
+    with pytest.raises(SystemExit) as stop:
+        run_main(monkeypatch, "engine/a.cpp", "installer/b.cpp")
+    assert stop.value.code == 2
+    assert ran == []  # not even the engine group started
+
+
+def test_a_hip_header_nothing_in_the_database_includes_asks_to_run_cmake_again(repo, monkeypatch, capsys):
+    write(repo, "engine/a.cpp")
+    write(repo, "engine/backends/hip/kernels/kv8.h", "#pragma once\n")
+    write(repo, "engine/backends/hip/k.hip", '#include "kernels/kv8.h"\n')
+    commit_all(repo)
+    write_database(repo, ["engine/a.cpp"])  # configured without the HIP sources
+    install_fake_llvm(repo, "Error while processing kv8.h", exit_code=1)
+    with pytest.raises(SystemExit) as stop:
+        run_main(monkeypatch, "engine/backends/hip/kernels/kv8.h")
+    assert stop.value.code == 2
+    err = capsys.readouterr().err
+    assert "kv8.h" in err and "Run cmake again" in err and "could not process" not in err
+
+
+def test_a_hip_header_is_linted_through_its_includer_in_the_database(repo, monkeypatch, capsys):
+    write(repo, "engine/backends/hip/kernels/kv8.h", "#pragma once\n")
+    write(repo, "engine/backends/hip/k.hip", '#include "kernels/kv8.h"\n')
+    commit_all(repo)
+    write_database(repo, ["engine/backends/hip/k.hip"])
+    install_fake_llvm(repo)
+    assert run_main(monkeypatch, "engine/backends/hip/kernels/kv8.h") == 0

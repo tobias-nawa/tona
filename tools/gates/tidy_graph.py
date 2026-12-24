@@ -69,3 +69,11 @@ def including_sources(header: str, tree: str, users: dict[str, set[str]]) -> set
             else:
                 found.add(user)
     return found
+
+
+# Headers of these trees are parsed only through a source that includes them (HIP types, macros and flags come from it)
+HIP_HEADER_PREFIXES = ("engine/backends/hip/",)
+
+
+def hip_headers(names: list[str]) -> list[str]:
+    return [n for n in names if n.startswith(HIP_HEADER_PREFIXES)]
