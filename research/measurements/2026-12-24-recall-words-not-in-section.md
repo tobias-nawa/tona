@@ -2,8 +2,9 @@
 
 Date: 2026-12-24
 
-Decision: dropped for rc.9. The words do not find "other words" requests, and with the loaded Inkling one section costs
-about 20 times more than with a model that honors thinking off.
+Decision: mixing the words into the normal ranking is dropped (no gain on other words, a loss on role requests). Variant F
+(the words as a fallback field) passes on two fact sets and is ready for the product; with Inkling it is acceptable only
+when the words come in the answer of the section summary that runs anyway (see the end of the variant F part).
 
 ## Plan (written before the run)
 
@@ -38,6 +39,40 @@ per section (limit 60). Tuning on set 1 (20 sections, three wordings) gave 1 hit
 Side result: the words lift an English question about a foreign-language statement by 28 to 31 points (ask), but lose
 6 to 9 points on role requests (ask), more than the 3-point rule. A later attempt may keep the words for the other
 language only.
+
+## Variant F: the words act only as a fallback
+
+Idea: the words get their own field (marked terms) and are counted only in a second pass, run when the first pass over
+the words of the sections finds no hit above the acceptance limit. A request that the plain ranking answers cannot change,
+by construction. No language detection and no word lists (`RecallOptions::search_fallback`, probe option
+`--search-fallback`; unit test `test_search_words_as_fallback`).
+
+- **PROOF:** the words already generated (set 3, Ornith), CPU ranking only. Pass: the cross-language class gains at least
+  20 points on ask; no changed answer in any group that hits today (counted per request against the plain run); false
+  alarms not above the plain run. A confirmation on a fresh set 4 (20 new facts in another domain, new words from a new
+  generation run) only if set 3 passes. **NOT BIGGER:** no model run for the first test. **STOP:** at the first group that
+  breaks its limit.
+
+| Set and arm | English question about a foreign statement, ask | same, task | role, ask | role, task | other words, ask | Answers changed where plain hit | New hits where plain had none | False alarms general / new |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Set 3, plain | 0.0% | 0.0% | 90.5% | 75.0% | 0.0% | - | - | 1.7% / 0.0% |
+| Set 3, words and summary mixed in (before) | 30.6% | 5.6% | 84.5% | 75.0% | 1.2% | 13 | 22 | 1.7% / 0.0% |
+| Set 3, variant F, words | 27.8% | 8.3% | 92.9% | 77.4% | 1.2% | 0 | 18 | 1.7% / 0.0% |
+| Set 3, variant F, words and summary | 30.6% | 5.6% | 94.0% | 78.6% | 1.2% | 0 | 22 | 1.7% / 0.0% |
+| Set 4 (fresh), plain | 0.0% | 0.0% | 90.5% | 52.4% | 0.0% | - | - | 0.0% / 0.0% |
+| Set 4, words mixed in (before) | 38.9% | 19.4% | 81.0% | 58.3% | 1.2% | 13 | 28 | 0.0% / 0.0% |
+| Set 4, variant F, words | 38.9% | 19.4% | 90.5% | 59.5% | 1.2% | 0 | 28 | 0.0% / 0.0% |
+| Set 4, variant F, words and summary | 38.9% | 16.7% | 90.5% | 59.5% | 1.2% | 0 | 27 | 0.0% / 0.0% |
+
+Result: pass on both sets. The cross-language gain stays (+28 to +39 points on ask), the role loss of the mixed variant
+is gone (0 changed answers in 84 plus 84 requests of role and all other groups that hit), and the false alarms are those of
+the plain run. The new hits are in groups that missed before: cross-language, role and other words. Other words stay at 1%
+and the German question about an English statement at 0% (the words are in the language of the section).
+
+Product state: the engine summary already accepts an optional `search_words` array in the same answer as the section
+summary (`ledger_diff.cpp`), so the words need no second call; the instruction that asks for them and a
+`search_fallback = true` in `recall_options` are not wired. The cost of a words line in the same answer is about 26
+completion tokens per section (0.3 s at 80 tokens per second); the thinking of an Inkling summary is paid once.
 
 ## What it costs
 
