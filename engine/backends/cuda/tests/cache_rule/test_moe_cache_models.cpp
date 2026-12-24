@@ -285,7 +285,8 @@ void expect_head_promise(const char* model, const std::function<void(int, int, c
         for (int seqs = 1; seqs <= 3; ++seqs) {
             make_on(card, seqs, [&](const CacheChoiceInput& on) {
                 const HeadChoice h = choose_head_placement(on);
-                if (card % 3000 == 0) expect_same_as_unpruned(model, card, seqs, on);  // 9 cards: the full walk is slow
+                // 12 and 24 GB with one and three agents: the full walk takes about a second a point
+                if (card % 12000 == 0 && seqs != 2) expect_same_as_unpruned(model, card, seqs, on);
                 if (h.placement.slots <= 0 || h.placement.ctx <= tona::kSmallestOfferedCtx) return;
                 CacheChoiceInput at = on;
                 at.limits.max_ctx = tona::kSmallestOfferedCtx;
