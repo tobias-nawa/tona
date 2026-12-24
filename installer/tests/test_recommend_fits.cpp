@@ -120,8 +120,8 @@ void test_every_offered_mac_model_has_room() {
             for (const std::string& id : in::fitting_models(task, b)) {
                 list += (list.empty() ? "" : ", ") + id;
                 if (id == "inkling-2-mini-iq3_s" || id == "ministral-3-14b") {
-                    EXPECT(in::kv_unified_context(id, in::default_drafter(id), b.vram_gb, b.ram_gb) >=
-                           in::kContextUseful);
+                    EXPECT(in::kv_unified_context(id, in::default_drafter(id), b.vram_gb, b.ram_gb,
+                                                  in::metal_resident_gb(id)) >= in::kContextUseful);
                     continue;
                 }
                 const double kv = in::kv_bytes_per_pos("metal", id, in::default_drafter(id)) * in::kContextUseful / 1e9;
@@ -144,14 +144,15 @@ void test_the_16_gb_mac() {
     const std::string drafter = in::default_drafter(id);
     constexpr double kGiB = 1.073741824;
     for (const double share : {0.60, 2.0 / 3.0, 0.70, 0.75, 0.78, 0.80}) {
-        const int ctx = in::kv_unified_context(id, drafter, 16.0 * share, 16.0);
+        const int ctx = in::kv_unified_context(id, drafter, 16.0 * share, 16.0, in::metal_resident_gb(id));
         const double pos = in::kv_bytes_per_pos("metal", id, drafter);
         if (print)
             std::printf(
                 "16 GB Mac, GPU share %.0f%%: working set %.2f GB, Ministral planned %d positions, %.0f B each\n",
                 share * 100, 16.0 * share * kGiB, ctx, pos);
         // less memory never gives more context
-        if (share > 0.60) EXPECT(ctx >= in::kv_unified_context(id, drafter, 16.0 * 0.60, 16.0));
+        if (share > 0.60)
+            EXPECT(ctx >= in::kv_unified_context(id, drafter, 16.0 * 0.60, 16.0, in::metal_resident_gb(id)));
     }
     const double base = in::model_memory_of(id).vram_base_gb, reserve = in::engine_reserve_gb(in::Settings{});
     const double ram_limit = in::engine_ram_limit_gb(16.0 * kGiB);
@@ -165,7 +166,7 @@ void test_the_16_gb_mac() {
                                           static_cast<int64_t>(16.0 * kGiB * 1e9), static_cast<int64_t>(2.0 * 1e9));
     EXPECT(tona::inkling::unified_pool_short(13900000000, pool));
     EXPECT(in::kv_unified_context("inkling-2-mini-iq3_s", in::default_drafter("inkling-2-mini-iq3_s"), 16.0 * 0.78,
-                                  16.0) == 0);
+                                  16.0, in::metal_resident_gb("inkling-2-mini-iq3_s")) == 0);
 }
 
 // Where no model fits, nothing is recommended and the machine page says why in plain words, with what would do
