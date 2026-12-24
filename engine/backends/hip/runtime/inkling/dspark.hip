@@ -251,44 +251,29 @@ size_t DSpark::kv_row_bytes() const {
     return bytes;
 }
 
-void DSpark::export_state(uint8_t* host, hipStream_t st) const {
+void DSpark::state_regions(uint8_t*& host, std::vector<GuardedCopy::Region>& out) const {
     const size_t fb = (size_t)d_ * sizeof(float);
     const size_t kvd = (size_t)(nkv_ * hd_) * sizeof(_Float16);
-    HIPCHECK(hipMemcpyAsync(host, f_rnn_, fb, hipMemcpyDeviceToHost, st));
+    out.push_back({host, f_rnn_, fb});
     host += fb;
     for (int l = 0; l < kLayers; l++) {
         if (!layers_[l].is_swa) continue;
         const size_t rb = (size_t)layers_[l].ring * kvd;
-        HIPCHECK(hipMemcpyAsync(host, layers_[l].K_cache, rb, hipMemcpyDeviceToHost, st));
+        out.push_back({host, layers_[l].K_cache, rb});
         host += rb;
-        HIPCHECK(hipMemcpyAsync(host, layers_[l].V_cache, rb, hipMemcpyDeviceToHost, st));
-        host += rb;
-    }
-}
-
-void DSpark::import_state(const uint8_t* host, hipStream_t st) {
-    const size_t fb = (size_t)d_ * sizeof(float);
-    const size_t kvd = (size_t)(nkv_ * hd_) * sizeof(_Float16);
-    HIPCHECK(hipMemcpyAsync(f_rnn_, host, fb, hipMemcpyHostToDevice, st));
-    host += fb;
-    for (int l = 0; l < kLayers; l++) {
-        if (!layers_[l].is_swa) continue;
-        const size_t rb = (size_t)layers_[l].ring * kvd;
-        HIPCHECK(hipMemcpyAsync(layers_[l].K_cache, host, rb, hipMemcpyHostToDevice, st));
-        host += rb;
-        HIPCHECK(hipMemcpyAsync(layers_[l].V_cache, host, rb, hipMemcpyHostToDevice, st));
+        out.push_back({host, layers_[l].V_cache, rb});
         host += rb;
     }
 }
 
-void DSpark::export_kv(uint8_t* host, int64_t n_pos, hipStream_t st) const {
+void DSpark::kv_regions(uint8_t*& host, int64_t n_pos, std::vector<GuardedCopy::Region>& out) const {
     if (n_pos <= 0) return;
     const size_t nb = (size_t)n_pos * (size_t)(nkv_ * hd_) * sizeof(_Float16);
     for (int l = 0; l < kLayers; l++) {
         if (layers_[l].is_swa) continue;
-        HIPCHECK(hipMemcpyAsync(host, layers_[l].K_cache, nb, hipMemcpyDeviceToHost, st));
+        out.push_back({host, layers_[l].K_cache, nb});
         host += nb;
-        HIPCHECK(hipMemcpyAsync(host, layers_[l].V_cache, nb, hipMemcpyDeviceToHost, st));
+        out.push_back({host, layers_[l].V_cache, nb});
         host += nb;
     }
 }
@@ -299,18 +284,6 @@ void DSpark::kv_planes(std::vector<std::pair<const uint8_t*, size_t>>& out) cons
         if (layers_[l].is_swa) continue;
         out.emplace_back(reinterpret_cast<const uint8_t*>(layers_[l].K_cache), row);
         out.emplace_back(reinterpret_cast<const uint8_t*>(layers_[l].V_cache), row);
-    }
-}
-
-void DSpark::import_kv(const uint8_t* host, int64_t n_pos, hipStream_t st) {
-    if (n_pos <= 0) return;
-    const size_t nb = (size_t)n_pos * (size_t)(nkv_ * hd_) * sizeof(_Float16);
-    for (int l = 0; l < kLayers; l++) {
-        if (layers_[l].is_swa) continue;
-        HIPCHECK(hipMemcpyAsync(layers_[l].K_cache, host, nb, hipMemcpyHostToDevice, st));
-        host += nb;
-        HIPCHECK(hipMemcpyAsync(layers_[l].V_cache, host, nb, hipMemcpyHostToDevice, st));
-        host += nb;
     }
 }
 

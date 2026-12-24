@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "backends/hip/kernels/matvec/matvec.h"
+#include "backends/hip/platform/guarded_copy.h"
 #include "backends/hip/runtime/inkling/device_arena.h"
 #include "backends/hip/runtime/inkling/weights.h"
 #include "gguf/gguf.h"
@@ -130,12 +131,11 @@ public:
     void reset_state(hipStream_t st = nullptr);
     size_t state_bytes() const;
     size_t kv_row_bytes() const;
-    void export_state(uint8_t* host, hipStream_t st) const;
-    void import_state(const uint8_t* host, hipStream_t st);
-    void export_kv(uint8_t* host, int64_t n_pos, hipStream_t st) const;
+    // Pieces of the drafter's state and of its first n_pos cache rows, host side in order, appended to `out`
+    void state_regions(uint8_t*& host, std::vector<GuardedCopy::Region>& out) const;
+    void kv_regions(uint8_t*& host, int64_t n_pos, std::vector<GuardedCopy::Region>& out) const;
     // Device buffer and bytes of one position of each K and V cache that export_kv writes, in its order
     void kv_planes(std::vector<std::pair<const uint8_t*, size_t>>& out) const;
-    void import_kv(const uint8_t* host, int64_t n_pos, hipStream_t st);
     const std::vector<int64_t>& target_layers() const { return target_layers_; }
     size_t vram_bytes() const { return vram_; }
     const DeviceArena& arena() const { return arena_; }

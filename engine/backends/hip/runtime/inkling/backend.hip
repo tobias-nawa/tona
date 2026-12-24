@@ -136,6 +136,7 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
 }  // namespace
 
 Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter) : m_(m), max_ctx_(0) {
+    GuardedCopy::get();  // its pinned bounce ring and copy threads start here, not under memory pressure
     const InitPlan plan = make_init_plan(m, max_ctx, drafter);
     fwd_ = std::make_unique<Forward>(m, Forward::CtxLimit{plan.vram.max_ctx, plan.reserve}, drafter,
                                      plan.vram.vram_experts, plan.chunk, plan.fp8_core);
@@ -276,7 +277,7 @@ void Backend::reset() {
 void Backend::save_state() {
     if (pending_ != 0) throw std::logic_error("Inkling backend: save_state before commit");
     saved_state_.resize(fwd_->state_bytes());
-    fwd_->export_state(saved_state_.data());
+    fwd_->export_state(saved_state_.data(), [this] { saved_state_.clear(), has_saved_ = false; });
     snap_tokens_ = tokens_;
     has_saved_ = true;
 }
@@ -298,7 +299,7 @@ void Backend::stash(backend::HostSnap& s) const {
     s.tokens = snap_tokens_;
     s.state = saved_state_;
     s.kv.resize((size_t)s.pos * kv_row_);
-    fwd_->export_kv(s.kv.data(), s.pos);
+    fwd_->export_kv(s.kv.data(), s.pos, [&s] { s = backend::HostSnap{}; });
     s.dring.clear();
     s.pool.clear();
 }
@@ -363,121 +364,6 @@ size_t Forward::state_bytes() const {
 
 size_t Forward::kv_row_bytes() const {
     return (size_t)bytes_per_position(m_) + (dspark_ ? dspark_->kv_row_bytes() : 0);
-}
-
-void Forward::export_state(uint8_t* host) const {
-    const uint32_t n_core = h_.loop_end - h_.loop_start;
-    const size_t hb = hist_floats_ * sizeof(float);
-    const size_t ring_bytes = (h_.window + (size_t)chunk_) * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
-    HIPCHECK(hipMemcpyAsync(host, hist_, hb, hipMemcpyDeviceToHost, st_));
-    host += hb;
-    for (uint32_t slot = 0; slot < slots_.size(); slot++) {
-        const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
-        if (!h_.is_local(il)) continue;
-        HIPCHECK(hipMemcpyAsync(host, slots_[slot].K, ring_bytes, hipMemcpyDeviceToHost, st_));
-        host += ring_bytes;
-        HIPCHECK(hipMemcpyAsync(host, slots_[slot].V, ring_bytes, hipMemcpyDeviceToHost, st_));
-        host += ring_bytes;
-    }
-    if (dspark_) dspark_->export_state(host, st_);
-    HIPCHECK(hipStreamSynchronize(st_));
-}
-
-void Forward::import_state(const uint8_t* host) {
-    const uint32_t n_core = h_.loop_end - h_.loop_start;
-    const size_t hb = hist_floats_ * sizeof(float);
-    const size_t ring_bytes = (h_.window + (size_t)chunk_) * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
-    HIPCHECK(hipMemcpyAsync(hist_, host, hb, hipMemcpyHostToDevice, st_));
-    host += hb;
-    for (uint32_t slot = 0; slot < slots_.size(); slot++) {
-        const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
-        if (!h_.is_local(il)) continue;
-        HIPCHECK(hipMemcpyAsync(slots_[slot].K, host, ring_bytes, hipMemcpyHostToDevice, st_));
-        host += ring_bytes;
-        HIPCHECK(hipMemcpyAsync(slots_[slot].V, host, ring_bytes, hipMemcpyHostToDevice, st_));
-        host += ring_bytes;
-    }
-    if (dspark_) dspark_->import_state(host, st_);
-    HIPCHECK(hipStreamSynchronize(st_));
-}
-
-namespace {
-
-// One global slot between the device and the host cache: an int8 slot is one buffer of n8 bytes, an F16 slot is K then
-// V of nb bytes each. A const host pointer reads the host (import), a mutable one writes it (export). Returns the host
-// pointer behind the slot.
-template <class Slot, class Host>
-Host* copy_global_slot(const Slot& s, Host* host, size_t n8, size_t nb, hipStream_t st) {
-    auto copy = [&](auto* dev, size_t n) {
-        if constexpr (std::is_const_v<Host>)
-            HIPCHECK(hipMemcpyAsync(dev, host, n, hipMemcpyHostToDevice, st));
-        else
-            HIPCHECK(hipMemcpyAsync(host, dev, n, hipMemcpyDeviceToHost, st));
-        host += n;
-    };
-    if (s.K8) {
-        copy(s.K8, n8);
-    } else {
-        copy(s.K, nb);
-        copy(s.V, nb);
-    }
-    return host;
-}
-
-}  // namespace
-
-void Forward::export_kv(uint8_t* host, int64_t n_pos) const {
-    if (n_pos <= 0) return;
-    const uint32_t n_core = h_.loop_end - h_.loop_start;
-    const size_t nb = (size_t)n_pos * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
-    const size_t n8 =
-        (size_t)n_pos * (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
-    for (uint32_t slot = 0; slot < slots_.size(); slot++) {
-        const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
-        if (!h_.is_local(il)) host = copy_global_slot(slots_[slot], host, n8, nb, st_);
-    }
-    if (dspark_) dspark_->export_kv(host, n_pos, st_);
-    HIPCHECK(hipStreamSynchronize(st_));
-}
-
-std::vector<std::pair<const uint8_t*, size_t>> Forward::kv_planes() const {
-    std::vector<std::pair<const uint8_t*, size_t>> v;
-    const uint32_t n_core = h_.loop_end - h_.loop_start;
-    const size_t row = (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
-    const size_t row8 = (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
-    for (uint32_t slot = 0; slot < slots_.size(); slot++) {
-        const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
-        if (h_.is_local(il)) continue;
-        const Slot& s = slots_[slot];
-        if (s.K8) {
-            v.emplace_back(s.K8, row8);
-        } else {
-            v.emplace_back(reinterpret_cast<const uint8_t*>(s.K), row);
-            v.emplace_back(reinterpret_cast<const uint8_t*>(s.V), row);
-        }
-    }
-    if (dspark_) dspark_->kv_planes(v);
-    return v;
-}
-
-void Forward::export_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* host) const {
-    const auto [dev, row] = kv_planes().at(plane);
-    HIPCHECK(hipMemcpyAsync(host, dev + row0 * row, rows * row, hipMemcpyDeviceToHost, st_));
-    HIPCHECK(hipStreamSynchronize(st_));
-}
-
-void Forward::import_kv(const uint8_t* host, int64_t n_pos) {
-    if (n_pos <= 0) return;
-    const uint32_t n_core = h_.loop_end - h_.loop_start;
-    const size_t nb = (size_t)n_pos * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
-    const size_t n8 =
-        (size_t)n_pos * (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
-    for (uint32_t slot = 0; slot < slots_.size(); slot++) {
-        const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
-        if (!h_.is_local(il)) host = copy_global_slot(slots_[slot], host, n8, nb, st_);
-    }
-    if (dspark_) dspark_->import_kv(host, n_pos, st_);
-    HIPCHECK(hipStreamSynchronize(st_));
 }
 
 }  // namespace tona::gpu::inkling
