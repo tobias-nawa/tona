@@ -129,7 +129,13 @@ public:
         info_.kv_format = "F32";  // the K and V buffers of the sequence are float (alloc_qsa_bufs in seq.mm)
     }
 
-    backend::Info info() const override { return info_; }
+    // The heap now: the memory governor gives arena blocks back under pressure, the moment the unload rule asks (both
+    // counters are atomic, so the server's thread reads them while the engine and the governor change them)
+    backend::Info info() const override {
+        backend::Info i = info_;
+        i.unified_heap_bytes = dev_.allocated() + w_.arena_bytes();
+        return i;
+    }
     const backend::Stats& stats() const override { return stats_; }
 
     const float* forward(const int32_t* tokens, int nb) override {

@@ -163,7 +163,8 @@ void Device::release(Buf& b) {
             [s commit];
         }
     }
-    allocated_ = allocated_ > bytes ? allocated_ - bytes : 0;
+    const uint64_t had = allocated_.load(std::memory_order_relaxed);
+    allocated_.store(had > bytes ? had - bytes : 0, std::memory_order_relaxed);
     b = {};
 }
 
