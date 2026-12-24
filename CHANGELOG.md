@@ -173,9 +173,8 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 ### Fixed
 
 - The setup page shows the graphics memory other programs use on NVIDIA cards instead of "in use: not known".
-- Radeon RX 7000 and PRO W7000/V710 cards: reading several drafted tokens in one step gives the same numbers as reading
-  them one by one (attention step of the models that use this kernel; 0 of 27 test cases differ on a Radeon PRO V710,
-  before 17 of 27).
+- Radeon RX 7000 and PRO W7000/V710 cards: when the engine checks several predicted tokens in one step, the attention
+  now gives exactly the numbers of single steps (checked on a Radeon PRO V710).
 - On Windows, `tona ocr` on a PDF failed with "cannot start tona-parse: error 203" from 1.0.0-rc.1 to rc.8; the
   confined reader process now gets what it needs. The app was not affected.
 - The server ends when its supervisor ends without a stop, and a crashed server restarts on macOS and Windows and
