@@ -67,6 +67,7 @@ backend use the same class.
 | `slot_state_swap` | no | no | yes | no | no | no | yes | no | no | no | no | no | no | no | no | no | no | no | no |
 | `load_slot` | no | no | yes | no | no | no | yes | no | no | no | no | no | no | no | no | no | no | no | no |
 | `inject_swap_fault` | no | no | yes | no | no | no | yes | no | no | no | no | no | no | no | no | no | no | no | no |
+| `lend_capacity` | no | no | no | yes | no | no | no | no | no | yes | yes | yes | no | no | no | no | no | no | no |
 
 ## Reasons for no
 
@@ -148,3 +149,4 @@ backend use the same class.
 - `load_slot`, each conversation keeps its state in place, no swap at a turn: cpu, hip/mega, hip/ministral3, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `load_slot`, OCR runs one document at a time: hip/granite_docling, cuda/granite_docling, metal/granite_docling
 - `inject_swap_fault`, test hook of the backends with slot_state_swap: cpu, hip/granite_docling, hip/mega, hip/ministral3, cuda/granite_docling, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
+- `lend_capacity`, the image encoder keeps its own memory on this backend (#1638): cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
