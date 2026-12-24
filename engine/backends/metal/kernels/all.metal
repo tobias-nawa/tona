@@ -55,4 +55,5 @@ using namespace metal;
 #include "granite_docling.metal"
 #include "granite_docling_vision.metal"
 #include "mineru_text.metal"
+#include "mineru_tower.metal"
 // clang-format on

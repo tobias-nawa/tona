@@ -1,15 +1,17 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// The page reader's GPU path on Metal (models/mineru/gpu_reader.h): the text model on the GPU, the tower on the CPU
-// for now. Nothing is lent: the memory is shared with the CPU, so the reader allocates beside the chat model, and only
-// from what is free now (else it stays on the CPU).
+// The page reader's GPU path on Metal (models/mineru/gpu_reader.h): the tower and the text model on one device of their
+// own (a queue apart from the chat model's). Nothing is lent: the memory is shared with the CPU, so the reader
+// allocates beside the chat model, and only from what is free now (else it stays on the CPU).
 #import <Metal/Metal.h>
 
+#include <memory>
 #include <string>
 
 #include "backends/metal/gpu_in_use.h"
 #include "backends/metal/metal.h"
 #include "backends/metal/models/mineru/text.h"
+#include "backends/metal/models/mineru/tower.h"
 #include "backends/metal/pool_check.h"
 #include "backends/metal/reader_register.h"
 #include "base/env.h"
@@ -37,7 +39,16 @@ bool reader_probe(std::string& why) {
 
 tona::mineru::GpuParts build_reader(const tona::mineru::ReaderBuild& b) {
     tona::mineru::GpuParts p;
-    p.text = mineru::make_text(b);
+    std::shared_ptr<Device> dev;
+    try {
+        dev = std::make_shared<Device>();
+    } catch (const std::exception& e) {
+        throw tona::mineru::GpuFailed(e.what());
+    }
+    p.text = mineru::make_text(b, dev);
+    // TONA_READER_TOWER_GPU=0 keeps the tower on the CPU (comparisons of the two paths)
+    if (b.placement != tona::mineru::GpuPlacement::None && env::integer("TONA_READER_TOWER_GPU", 1) != 0)
+        p.tower = mineru::make_tower(b, dev);
     return p;
 }
 
