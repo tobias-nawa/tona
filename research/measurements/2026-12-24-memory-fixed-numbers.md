@@ -1,6 +1,6 @@
 # Fixed numbers of the project memory (#1637)
 
-Date: 2026-12-25
+Date: 2026-12-24
 
 Question: where does each fixed number of `engine/context/memory` come from? A formula from the context, the message or the
 file size where one exists; a measured value with its source where it is a threshold; a protective limit with one sentence of
