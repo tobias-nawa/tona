@@ -39,9 +39,10 @@ there; it protects a model that answers in prose.
 
 | Constant | Value | Source |
 |---|---|---|
-| `kSameStatement` | 0.6 | By design: shared share of words (union) that makes two entries of one kind one statement. Not measured. |
-| `kForgetMatch` | 0.3 | By design: share of words a "forget that" must share with an entry. Not measured. |
-| `kForgetMargin` | 1.5 | By design: the best entry must score 1.5 times the second best, else nothing is forgotten (a wrong erase costs more than a missed one). Not measured. |
-| `kEntryCover` | 0.30 | By design: share of an entry's words (by weight) that a request must contain for the entry to be shown. Not measured. |
+| `kSameStatement` | 0.6 | Measured, see [2026-12-24-memory-thresholds.md](measurements/2026-12-24-memory-thresholds.md): kept. |
+| `kForgetMatch` | 0.4 | Measured (was 0.3): a similar statement was erased in 6% of the requests at 0.3, in 0% at 0.4. |
+| `kForgetMargin` | 1.5 | Measured: the curve is flat from 1.25 to 2; kept. |
+| `kEntryCover` | 0.35 | Measured (was 0.30): 3.1% of the entries of other topics were shown at 0.30, 2.0% at 0.35, for 1.4 points of wanted entries. |
 
-Open: a measurement set for the four store and selection values (paraphrase pairs per language) would replace "by design".
+The set is `engine/context/tests/data/memory_statement_pairs.tsv`; `test_memory_thresholds` prints the curves and fails if a
+value leaves the range it was set from.
