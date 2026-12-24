@@ -69,8 +69,33 @@ server shows 3.2 s. At 90K the share is larger, so is the gain (19% less time). 
 cache to F16 (`launch_kv8_to_f16`, over all cells of the prompt so far on every pass) is not in the kernel and is a
 separate cost that grows with the context; it was not measured here.
 
-Bolt: same kernel and an F16 cache, but 8 attention layers of 88, so the share is far below Ministral's; its file is on
-the machine (22 GB) and was not run, because the expected gain is the kernel gain times a small share.
+## Result, Bolt (Nemotron 3.5 Bolt 74B A9B 24GB, DFlash drafter loaded, cold prompt, TONA_DETERMINISTIC=1)
+
+Same kernel and an F16 cache, but 8 attention layers of 88, so the attention share is small. Before `b2a3ce83`, after
+`76a6a136`.
+
+| Prompt | Before (s) | After (s) | Answer tokens |
+|---|---|---|---|
+| 4K (4,099) | 3.3 | 3.3 | identical (dc995f436774e727) |
+| 32K (32,777), ABBA | 25.8, 25.8 | 25.8, 25.8 | identical (8ff9e6b779d8b07e) |
+
+No loss and, as the share predicts, no visible gain. Bolt is covered for correctness; the change is for Ministral and
+the other models with a large share of attention.
+
+## Unpacking the K8V4 cache to F16 before each pass (Ministral)
+
+`launch_kv8_to_f16` unpacks all cells of the prompt so far on every 2,048-token pass, for each layer. Timed alone in a
+harness over the passes of a prompt (K8V4 rows of 8 KV heads x 128, 5 runs):
+
+| Prompt | One layer, all passes (ms) | 40 layers (s) | Share of the prefill after the change | Rate |
+|---|---:|---:|---:|---:|
+| 32K | 4.50 (4.50 to 5.10) | 0.18 | 0.8% of 22.9 s | 364 GB/s |
+| 90K | 33.9 (33.8 to 34.4) | 1.35 | 1.3% of 103.9 s | 352 GB/s |
+
+The unpack runs at about 80% of the card's memory bandwidth (448 GB/s), so the kernel is not the thing to tune. By
+arithmetic, unpacking only the tiles needed does not help: every query block of a pass reads the whole cache prefix, so
+unpacking inside the copy step would repeat the work once per query block (up to 32 times per pass) instead of once.
+The most any change could save is the 1.35 s at 90K (1.3%), by writing and reading the F16 copy less; not worth code.
 
 ## Prior art
 
