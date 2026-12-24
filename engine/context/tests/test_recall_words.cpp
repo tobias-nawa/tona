@@ -258,7 +258,8 @@ void test_words_of_all_chunks_are_bounded() {
 }
 
 // The summary call is the one of rc.9 before the words: the same prompt and schema, byte for byte (sha256 of the system
-// and user text of a fixed section, and of the schema); the words come from a second call
+// and user text of a fixed section, and of the schema, whose keys are declared in the order the answer is written in);
+// the words come from a second call
 void test_summary_request_is_unchanged() {
     const auto req = summary_request({{"user", "Set the retry limit to 5.", "", {}}}, "- [1] a fact", 1000, "Before.");
     const std::string schema_text = ledger_diff_json_schema().dump();
@@ -267,7 +268,7 @@ void test_summary_request_is_unchanged() {
     CHECK(tona::sha256_hex(req[1].content.data(), req[1].content.size()) ==
           "bd6967881e6fe068fc0ec36b1ebd743b4760ac1290a4bea368e0ddb14dca1b34");
     CHECK(tona::sha256_hex(schema_text.data(), schema_text.size()) ==
-          "3605923868d84d5e1dc8effbed8f2f9c46f4cadbb7d1cb91f222ee7679f892c1");
+          "de9ada8c9f8bd1bebeca9bb819f0288e5b5c4f60465083651deac8c1bdbcb722");
 }
 
 // The instruction of the second call: asks once for English and once for the user's language, and its schema needs both
@@ -276,6 +277,9 @@ void check_words_ask(const std::vector<Message>& req, const Message& last, const
     CHECK(last.role == "user" && ask.contains(kWordsEn) && ask.contains(kWordsUser));
     CHECK(ask.contains(std::to_string(kMaxDiffWordsPerList)) && ask.contains(sample));
     CHECK(!ask.contains("German") && !ask.contains("Deutsch"));
+    // the user's list asks for the key terms of the section as a compound, as parts and as variants (measured in
+    // research/measurements/2026-12-24-recall-cross-language.md); the English list for other names
+    CHECK(ask.contains("compound") && ask.contains("separate parts") && ask.contains("other English names"));
     CHECK(!words_request(req, "{}", "").back().content.contains("How the user writes"));
     const json schema = words_json_schema();
     CHECK(schema["required"].size() == 2 && schema["properties"].size() == 2);

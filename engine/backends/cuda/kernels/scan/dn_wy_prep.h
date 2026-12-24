@@ -27,7 +27,7 @@
 #include <cstring>
 
 #include "backends/cuda/kernels/deltanet.h"
-#include "backends/cuda/kernels/tc_frag.h"
+#include "backends/cuda/kernels/scan/tc_frag.h"
 
 namespace tona::cuda::kern {
 

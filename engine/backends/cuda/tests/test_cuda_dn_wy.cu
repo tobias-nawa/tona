@@ -12,8 +12,8 @@
 #include <random>
 #include <vector>
 
-#include "backends/cuda/kernels/dn_wy_scan.h"
 #include "backends/cuda/kernels/prefill_ops.h"
+#include "backends/cuda/kernels/scan/dn_wy_scan.h"
 
 namespace {
 

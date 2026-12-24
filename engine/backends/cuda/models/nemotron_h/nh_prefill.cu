@@ -6,10 +6,10 @@
 
 #include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/kernels/draft_ops.h"
-#include "backends/cuda/kernels/mamba_ssd.h"
 #include "backends/cuda/kernels/nh_ops.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_ops.h"
+#include "backends/cuda/kernels/scan/mamba_ssd.h"
 #include "backends/cuda/models/nemotron_h/nh_draft_plan.h"
 #include "backends/cuda/models/nemotron_h/nh_prefill.h"
 #include "backends/cuda/token_check.h"
@@ -109,6 +109,7 @@ NhPrefillEngine::NhPrefillEngine(const NemotronHMoeModel& m, const NhWeights& w,
     : w_(w), h_(m.hp()), chunk_size_(chunk_size), max_ctx_(max_ctx) {
     nh_check_shapes(h_, w_.plan(), compute_nh_seq_layout(h_, m.layers()));
     if (chunk_size_ <= 0) return;
+    tap_.open(static_cast<int>(h_.n_layer), static_cast<int>(h_.d));
     mamba_idx_map_.assign(h_.n_layer, 0);
     attn_idx_map_.assign(h_.n_layer, 0);
     uint32_t mi = 0, ai = 0;
@@ -254,6 +255,7 @@ void NhPrefillEngine::run_attn_layer(NhSeqState& seq, uint32_t l, uint32_t a_idx
     gemm_mat(at.q, m_.xn16, m_.at_q, n_tok, st);
     gemm_mat(at.k, m_.xn16, m_.at_k, n_tok, st);
     gemm_mat(at.v, m_.xn16, m_.at_v, n_tok, st);
+    tap_fault_queries(m_.at_q, n_tok * aq, st);
 
     kern::StepParams sp{};
     sp.pos = static_cast<int32_t>(pos0);
@@ -314,24 +316,50 @@ void NhPrefillEngine::tap_features(const NhPrefillTaps& t, uint32_t l, int nt, i
     }
 }
 
+// A virtual id is a row of the image encoder, never an index into the table (core/image_rows.h)
+void NhPrefillEngine::check_prompt_ids(const NhPrefillRunReq& req) const {
+    for (int i = 0; i < req.n; ++i) {
+        if (!(req.rows && backend::is_virtual_token(req.tokens[i])))
+            check_token_ids(req.tokens + i, 1, h_.vocab, "CUDA nemotron_h prefill");
+    }
+}
+
+void NhPrefillEngine::embed_chunk(const NhPrefillRunReq& req, int off, int nt, cudaStream_t st) {
+    const int d = static_cast<int>(h_.d);
+    const DevMat& emb = w_.tok_embd();
+    const int32_t* chunk = req.tokens + off;
+    if (req.rows) {  // the table lookup of a virtual id reads row 0; the row of the image replaces it
+        host_toks_.assign(chunk, chunk + nt);
+        for (int32_t& t : host_toks_) t = backend::is_virtual_token(t) ? 0 : t;
+        chunk = host_toks_.data();
+    }
+    cuda_check(cudaMemcpyAsync(m_.toks, chunk, static_cast<size_t>(nt) * sizeof(int32_t), cudaMemcpyHostToDevice, st),
+               "nh pf toks");
+    kern::k_embed_batch<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(
+        {emb.ptr(), emb.type, emb.row_bytes, d, m_.toks, nt, m_.R});
+    if (!req.rows) return;
+    for (int i = 0; i < nt; ++i) {
+        if (!backend::is_virtual_token(req.tokens[off + i])) continue;
+        // Pageable source: the copy is staged before the call returns, so the row may be replaced afterwards
+        cuda_check(cudaMemcpyAsync(m_.R + static_cast<size_t>(i) * d, backend::image_row(req.rows, req.tokens[off + i]),
+                                   static_cast<size_t>(d) * sizeof(float), cudaMemcpyHostToDevice, st),
+                   "nh pf image row");
+    }
+}
+
 void NhPrefillEngine::run(const NhPrefillRunReq& req, cudaStream_t st) {
     if (req.n <= 0) return;
     if (req.seq->pending_nb != 0) throw std::logic_error("CUDA nemotron_h_moe: prefill with uncommitted pass");
-    check_token_ids(req.tokens, req.n, h_.vocab, "CUDA nemotron_h prefill");
+    check_prompt_ids(req);
     validate_prefill_taps(req.taps, h_.n_layer);
     if (borrow_ && req.offload && w_.borrow_layers() > 0) req.offload->evict_tail_layers(w_.borrow_layers());
     if (req.nll) req.nll->assign(req.n > 1 ? req.n - 1 : 0, 0.0f);
     const int d = static_cast<int>(h_.d);
-    const DevMat& emb = w_.tok_embd();
     for (int off = 0; off < req.n; off += chunk_size_) {
         stop_prefill_if_asked(req.stop, st, "nh pf abort sync");
         const int nt = std::min(chunk_size_, req.n - off);
         const int64_t pos0 = req.seq->pos;
-        cuda_check(cudaMemcpyAsync(m_.toks, req.tokens + off, static_cast<size_t>(nt) * sizeof(int32_t),
-                                   cudaMemcpyHostToDevice, st),
-                   "nh pf toks");
-        kern::k_embed_batch<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(
-            {emb.ptr(), emb.type, emb.row_bytes, d, m_.toks, nt, m_.R});
+        embed_chunk(req, off, nt, st);
         prof_.begin_pass(st);
         for (uint32_t l = 0; l < h_.n_layer; ++l) {
             const NhDevLayer& dl = w_.layers()[l];
@@ -347,6 +375,7 @@ void NhPrefillEngine::run(const NhPrefillRunReq& req, cudaStream_t st) {
                 run_moe_layer(l, nt, req.offload, st);
                 prof_.mark(st, "moe");
             }
+            tap_layer_rows(tap_, static_cast<int>(l), {pos0, nt, d, m_.R}, st);
         }
         prof_.end_pass(st, nt);
         if (req.nll) compute_chunk_nll(nt, off, req.n, req.tokens, *req.nll, st);
@@ -354,6 +383,7 @@ void NhPrefillEngine::run(const NhPrefillRunReq& req, cudaStream_t st) {
         req.seq->pos += nt;
     }
     cuda_check(cudaStreamSynchronize(st), "nh pf sync");
+    tap_.done();
     prof_.report(("bolt n=" + std::to_string(req.n)).c_str());
 }
 

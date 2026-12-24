@@ -14,7 +14,7 @@
 // over after the last whole chunk run in the serial kernel. Shared memory: 40.7 KB per block.
 #pragma once
 #include "backends/cuda/kernels/mamba2.h"
-#include "backends/cuda/kernels/tc_frag.h"
+#include "backends/cuda/kernels/scan/tc_frag.h"
 #include "base/env.h"
 
 namespace tona::cuda::kern {

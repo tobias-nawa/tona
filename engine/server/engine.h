@@ -102,6 +102,7 @@ private:
     void finish_warm(Job& j);
     void start_generation(std::shared_ptr<Job> jp);
     bool on_token(Act& a, int32_t t);
+    void log_token(Job& j, const TokenLogprob& t);
     void finish(Act& a);
     void record(const Job& j, double tpp);
     std::string decode_diag(const Act& a) const;

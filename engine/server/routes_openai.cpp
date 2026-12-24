@@ -36,6 +36,38 @@ json timings_of(const Job& j) {
             {"predicted_ms", j.gen_s * 1e3},     {"predicted_per_second", j.out_tokens / std::max(j.gen_s, 1e-9)}};
 }
 
+json bytes_of(const std::string& s) {
+    json b = json::array();
+    for (const unsigned char c : s) b.push_back(static_cast<int>(c));
+    return b;
+}
+
+// choices[0].logprobs of a request with `logprobs: true`: one entry per generated token in order, thinking and tool
+// call tokens included. Text that is not valid UTF-8 alone (half a character) is shown replaced; `bytes` is exact.
+// `from` is the first entry not shown yet; entries are taken up to the end of the list as it is now and `from` moves
+// there, so a stream sends every token once, with the first chunk after the engine logged it. Null: nothing new.
+json logprobs_since(Job& j, size_t& from) {
+    std::lock_guard lk(j.mu);
+    if (from >= j.logged.size()) return nullptr;
+    json content = json::array();
+    for (; from < j.logged.size(); from++) {
+        const LoggedToken& t = j.logged[from];
+        json top = json::array();
+        for (const auto& [text, lp] : t.top)
+            top.push_back({{"token", text}, {"logprob", lp}, {"bytes", bytes_of(text)}});
+        content.push_back(
+            {{"token", t.text}, {"logprob", t.logprob}, {"bytes", bytes_of(t.text)}, {"top_logprobs", top}});
+    }
+    return {{"content", content}, {"refusal", nullptr}};
+}
+
+// All entries of a finished answer; an answer without a token still has the (empty) list
+json all_logprobs(Job& j) {
+    size_t from = 0;
+    json lp = logprobs_since(j, from);
+    return lp.is_null() ? json{{"content", json::array()}, {"refusal", nullptr}} : lp;
+}
+
 json call_json(const ToolCall& c, int index, bool with_index) {
     json t = {
         {"id", rand_id("call_")},
@@ -125,13 +157,10 @@ void respond_plain(Job& job, const Request& q, const Identity& who, const ChatFo
     if (!thinking.empty()) msg["reasoning_content"] = thinking;
     if (!calls.empty()) msg["tool_calls"] = calls;
     if (!calls.empty() && who.coding) who.coding->mark_tool_use();
-    json out = {{"id", who.id},
-                {"object", "chat.completion"},
-                {"created", who.created},
-                {"model", who.model},
-                {"choices", {{{"index", 0}, {"message", msg}, {"finish_reason", finish_reason(job, !calls.empty())}}}},
-                {"usage", usage_of(job)},
-                {"timings", timings_of(job)}};
+    json choice = {{"index", 0}, {"message", msg}, {"finish_reason", finish_reason(job, !calls.empty())}};
+    if (q.logprobs >= 0) choice["logprobs"] = all_logprobs(job);
+    json out = {{"id", who.id},        {"object", "chat.completion"}, {"created", who.created},    {"model", who.model},
+                {"choices", {choice}}, {"usage", usage_of(job)},      {"timings", timings_of(job)}};
     if (job.warm) out["tona_warm"] = warm_json(job);
     if (ended_by_loop(job)) out["tona_stop"] = "loop";
     res.set_content(out.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
@@ -143,13 +172,18 @@ struct ChunkStream {
     const Identity& who;
     bool ok = true;
     int ncalls = 0;
+    Job* lp_job = nullptr;  // with logprobs: the tokens logged since the last chunk ride on the next one
+    size_t lp_from = 0;
 
     bool chunk(const json& delta, const json& fin) {
+        json choice = {{"index", 0}, {"delta", delta}, {"finish_reason", fin}};
+        if (lp_job)
+            if (json lp = logprobs_since(*lp_job, lp_from); !lp.is_null()) choice["logprobs"] = std::move(lp);
         const json c = {{"id", who.id},
                         {"object", "chat.completion.chunk"},
                         {"created", who.created},
                         {"model", who.model},
-                        {"choices", {{{"index", 0}, {"delta", delta}, {"finish_reason", fin}}}}};
+                        {"choices", {choice}}};
         const std::string s = sse("", c);
         return sink.write(s.data(), s.size());
     }
@@ -176,6 +210,7 @@ void stream_completion(Job& job, const Request& q, const Identity& who, const Ch
                        const std::function<bool()>& alive) {
     JobCancelGuard cancel_guard(&job);
     ChunkStream cs(sink, who);
+    if (q.logprobs >= 0) cs.lp_job = &job;
     cs.ok = cs.chunk({{"role", "assistant"}, {"content", ""}}, nullptr);
     // Empty chunks during the prefill (SSE comments are ignored by some clients, e.g. Qwen Code)
     if (!cs.ok || !wait_started(job, [&] { return cs.chunk({{"content", ""}}, nullptr); }, alive)) {
@@ -214,14 +249,16 @@ void stream_completion(Job& job, const Request& q, const Identity& who, const Ch
         const std::string s = sse("", {{"error", {{"message", job.error}, {"type", "server_error"}}}});
         sink.write(s.data(), s.size());
     }
-    json c = {
-        {"id", who.id},
-        {"object", "chat.completion.chunk"},
-        {"created", who.created},
-        {"model", who.model},
-        {"choices", {{{"index", 0}, {"delta", json::object()}, {"finish_reason", finish_reason(job, cs.ncalls > 0)}}}},
-        {"usage", usage_of(job)},
-        {"timings", timings_of(job)}};
+    json last = {{"index", 0}, {"delta", json::object()}, {"finish_reason", finish_reason(job, cs.ncalls > 0)}};
+    if (cs.lp_job)
+        if (json lp = logprobs_since(job, cs.lp_from); !lp.is_null()) last["logprobs"] = std::move(lp);
+    json c = {{"id", who.id},
+              {"object", "chat.completion.chunk"},
+              {"created", who.created},
+              {"model", who.model},
+              {"choices", {last}},
+              {"usage", usage_of(job)},
+              {"timings", timings_of(job)}};
     if (ended_by_loop(job)) c["tona_stop"] = "loop";
     const std::string s = sse("", c) + "data: [DONE]\n\n";
     sink.write(s.data(), s.size());

@@ -385,14 +385,12 @@ bool is_number_other_than(const json& r, const char* key, double v) {
 }
 
 void reject_openai(const json& r) {
-    // One answer per request: n above 1 and best_of would return several. Logprobs are not computed (the token
-    // log-probabilities do not reach the response), so a client that asks for them gets an error instead of an answer
-    // it would misread.
+    // One answer per request: n above 1 and best_of would return several.
     if (is_number_other_than(r, "n", 1)) throw std::invalid_argument("n: only 1 is supported");
     if (is_number_other_than(r, "best_of", 1)) throw std::invalid_argument("best_of: only 1 is supported");
-    if (const auto it = r.find("logprobs"); it != r.end() && !it->is_null() && *it != false && *it != 0)
-        throw std::invalid_argument("logprobs: not supported");
-    if (is_number_other_than(r, "top_logprobs", 0)) throw std::invalid_argument("top_logprobs: not supported");
+    // logprobs is a boolean (chat completions); the number of the older completions API would be misread
+    if (const auto it = r.find("logprobs"); it != r.end() && !it->is_null() && !it->is_boolean() && *it != 0)
+        throw std::invalid_argument("logprobs: expected true or false");
     // The legacy form of tools: the request would lose its tools without a word
     if (r.contains("functions") && r["functions"].is_array() && !r["functions"].empty())
         throw std::invalid_argument("functions: not supported, send tools");

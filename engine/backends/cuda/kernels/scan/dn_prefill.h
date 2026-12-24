@@ -3,8 +3,8 @@
 // DeltaNet prefill dispatch (head size 128): the chunked WY kernels over the whole 32-token chunks when TONA_DN_WY is
 // on, the serial kernel for everything else and for the last tokens.
 #pragma once
-#include "backends/cuda/kernels/dn_wy_scan.h"
 #include "backends/cuda/kernels/prefill_fast.h"
+#include "backends/cuda/kernels/scan/dn_wy_scan.h"
 
 namespace tona::cuda::kern {
 

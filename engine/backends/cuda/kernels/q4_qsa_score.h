@@ -167,7 +167,9 @@ static __global__ void k_qsa_idx_update_pool(QsaIdxUpdateArgs a) {
     const float inv = q4_blk_rms_inv(s_x, a.idim, a.eps);
     if (active) s_x[tid] = s_x[tid] * inv * (a.k_norm ? a.k_norm[tid] : 1.0f);
     __syncthreads();
-    q4_rope_vec(s_x, a.inv_freq, a.rope_dims, b0, a.mscale);
+    // The token that completes the block carries the (t, h, w) of its first member (pool_axes)
+    q4_rope_vec(s_x, a.inv_freq, a.rope_dims, b0 + a.step->rope_delta, a.mscale,
+                a.pool_axes ? a.pool_axes + 3 * (b0 + a.blk - 1 - pos0) : nullptr);
     if (active) a.pool[static_cast<int64_t>(blk_id) * a.idim + tid] = s_x[tid];
 }
 

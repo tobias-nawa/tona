@@ -20,6 +20,7 @@ else()
 endif()
 
 option(TONA_BACKEND_METAL "Metal backend for Apple silicon (engine/backends/metal/AGENTS.md)" OFF)
+tona_unit_test(metal_arena_lru SOURCES ${CMAKE_CURRENT_LIST_DIR}/metal/tests/test_metal_arena_lru.cpp)
 tona_unit_test(metal_arena_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/metal/tests/test_metal_arena_plan.cpp LIBS tona_model)
 tona_unit_test(metal_granite_docling_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/metal/tests/test_metal_granite_docling_plan.cpp LIBS tona_model)
 tona_unit_test(metal_guards SOURCES ${CMAKE_CURRENT_LIST_DIR}/metal/tests/test_metal_guards.cpp
@@ -51,10 +52,12 @@ tona_unit_test(inkling_plan_matrix SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/
     LIBS tona_backend tona_model
     ARGS ${CMAKE_CURRENT_LIST_DIR}/../../data/modeldb/offer.json)
 tona_unit_test(cuda_dll_search SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_dll_search.cpp LIBS tona_model)
+tona_unit_test(cuda_lru_replay SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_lru_replay.cpp)
 tona_unit_test(cuda_prices SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_prices.cpp LIBS tona_model)
 tona_unit_test(cuda_granite_docling_plan
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_granite_docling_plan.cpp LIBS tona_model)
 tona_unit_test(cuda_graph_raii SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_graph_raii.cpp)
+tona_unit_test(cuda_mrope SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_mrope.cpp)
 tona_unit_test(cuda_kv_realloc SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kv_realloc.cpp)
 tona_unit_test(cuda_kv_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kv_plan.cpp LIBS tona_model)
 tona_unit_test(cuda_start_outside SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_start_outside.cpp LIBS tona_backend)

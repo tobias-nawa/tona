@@ -6,7 +6,7 @@
 // Delta^T = U^T - S^T * W^T has t in its column index, which is the k index of the next products
 // (O^T = S^T * Qdec^T + Delta^T * M^T and S^T += Delta^T * Kt^T), so Delta^T never leaves the registers.
 #pragma once
-#include "backends/cuda/kernels/dn_wy_prep.h"
+#include "backends/cuda/kernels/scan/dn_wy_prep.h"
 #include "base/env.h"
 
 namespace tona::cuda::kern {

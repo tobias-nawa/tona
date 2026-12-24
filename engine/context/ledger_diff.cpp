@@ -87,25 +87,28 @@ bool has_resolve_evidence(const LedgerItem& item, std::string_view section_low) 
 
 }  // namespace
 
+// The keys are declared in alphabetical order on purpose: the answer is written in the declared order, and the
+// summaries of Lookback were measured with this order.
 json ledger_diff_json_schema() {
+    const json strings = {{"type", "array"}, {"items", {{"type", "string"}}}};
     const json item_schema = {
         {"type", "object"},
         {"properties",
-         {{"kind", {{"type", "string"}, {"enum", {"goal", "rule", "decision", "fact", "open_task", "file_state"}}}},
+         {{"anchors", strings},
+          {"kind", {{"type", "string"}, {"enum", {"goal", "rule", "decision", "fact", "open_task", "file_state"}}}},
+          {"scope", {{"type", "string"}}},
           {"subject", {{"type", "string"}}},
-          {"text", {{"type", "string"}}},
-          {"anchors", {{"type", "array"}, {"items", {{"type", "string"}}}}},
-          {"scope", {{"type", "string"}}}}},
+          {"text", {{"type", "string"}}}}},
         {"required", {"kind", "text"}},
         {"additionalProperties", false}};
     const json supersede_schema = {{"type", "object"},
                                    {"properties",
-                                    {{"id", {{"type", "string"}}},
+                                    {{"anchors", strings},
                                      {"by", {{"type", "string"}}},
+                                     {"id", {{"type", "string"}}},
                                      {"new_text", {{"type", "string"}}},
-                                     {"subject", {{"type", "string"}}},
-                                     {"anchors", {{"type", "array"}, {"items", {{"type", "string"}}}}},
-                                     {"reason", {{"type", "string"}}}}},
+                                     {"reason", {{"type", "string"}}},
+                                     {"subject", {{"type", "string"}}}}},
                                    {"required", {"id"}},
                                    {"additionalProperties", false}};
     const json resolve_schema = {{"type", "object"},
@@ -115,10 +118,10 @@ json ledger_diff_json_schema() {
     return {{"type", "object"},
             {"properties",
              {{"add", {{"type", "array"}, {"items", item_schema}}},
-              {"supersede", {{"type", "array"}, {"items", supersede_schema}}},
               {"resolve", {{"type", "array"}, {"items", resolve_schema}}},
+              {"search_words", strings},
               {"section_summary", {{"type", "string"}}},
-              {"search_words", {{"type", "array"}, {"items", {{"type", "string"}}}}}}},
+              {"supersede", {{"type", "array"}, {"items", supersede_schema}}}}},
             {"required", {"add", "supersede", "resolve", "section_summary"}},
             {"additionalProperties", false}};
 }

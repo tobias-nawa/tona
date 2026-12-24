@@ -104,6 +104,7 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 		reasoning.WriteString(msg.Reasoning)
 		answer.Stopped = msg.Stopped
 		answer.Ended = msg.Ended
+		answer.Usage = usageOf(msg.Usage)
 		if err != nil && !errors.Is(err, context.Canceled) {
 			log.Printf("engine stopped: %v", err)
 			emit("error", map[string]string{"error": "engine_error", "message": "The engine stopped."})
@@ -266,4 +267,12 @@ func lastUserMessage(history []engine.Message) string {
 		}
 	}
 	return ""
+}
+
+// usageOf is the engine's numbers of an answer as the chat stores them; the window is added by the server.
+func usageOf(u *engine.Usage) *chats.Usage {
+	if u == nil {
+		return nil
+	}
+	return &chats.Usage{Prompt: u.Prompt, Completion: u.Completion, PerSecond: u.PerSecond}
 }

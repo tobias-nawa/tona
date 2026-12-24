@@ -9,6 +9,7 @@
 #include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/qwen4exp/q4_runner.h"
 #include "backends/cuda/models/qwen4exp/q4_seq.h"
+#include "core/image_rows.h"
 #include "core/memory/snap_layout.h"
 
 namespace tona::cuda {
@@ -23,6 +24,7 @@ void stash_q4_seq_head(const Q4SeqState& s, const Hparams& h, const Q4SeqLayout&
     if (!s.has_saved) throw std::runtime_error("CUDA q4 stash: no save_state() active");
     out.pos = s.snap_pos;
     out.tokens = s.snap_tokens;
+    out.rope_delta = s.snap_rope_delta;
     out.commit = 0;
     out.parity = 0;
     out.kv.clear();
@@ -80,6 +82,8 @@ void unstash_q4_seq(Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, const
     s.has_saved = true;
     s.snap_pos = in.pos;
     s.snap_tokens = in.tokens;
+    s.rope_delta = s.snap_rope_delta = in.rope_delta;
+    s.has_image = s.snap_has_image = std::any_of(in.tokens.begin(), in.tokens.end(), backend::is_virtual_token);
     s.pending_nb = 0;
 }
 

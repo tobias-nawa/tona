@@ -41,6 +41,7 @@ struct MegaExpertData {
     std::vector<uint32_t> use_;
     std::vector<uint32_t> profile_;
     std::string profile_path_;
+    int64_t vision_vram_bytes_ = 0;  // image encoder of the server (core/options.h): spoken for before the slots
     // TONA_VRAM_GOVERNOR=1: slots in blocks of virtual memory that go back to the driver under pressure
     // (mega_elastic.h)
     ElasticPool elastic_;

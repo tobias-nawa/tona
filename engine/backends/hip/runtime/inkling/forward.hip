@@ -175,10 +175,10 @@ size_t Forward::vram_bytes() const { return w_.vram + vram_ + (dspark_ ? dspark_
 
 Forward::ArenaTotals Forward::arena_totals() const {
     const size_t g = arena_granule_bytes();
-    ArenaTotals t;
-    t.weights = w_.arena.card_bytes(g), t.main = arena_.card_bytes(g);
-    t.allocations = w_.arena.allocations() + arena_.allocations();
-    if (dspark_) t.drafter = dspark_->arena().card_bytes(g), t.allocations += dspark_->arena().allocations();
+    ArenaTotals t{w_.arena.card_bytes(g), arena_.card_bytes(g)};
+    if (dspark_) t.drafter = dspark_->arena().card_bytes(g);
+    for (const DeviceArena* a : {&w_.arena, &arena_, dspark_ ? &dspark_->arena() : nullptr})
+        if (a) t.allocations += a->allocations(), t.tails += a->tail_bytes();
     return t;
 }
 

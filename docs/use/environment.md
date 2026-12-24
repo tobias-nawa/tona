@@ -85,7 +85,7 @@ What Lookback does: [features.md](features.md). `TONA_LOOKBACK` is `auto`, `on` 
 | `TONA_LOOKBACK_IDLE_S` | number | derived, 0.1 to 0.5 | Fixed delay in seconds before idle summaries start. |
 | `TONA_LOOKBACK_PERSIST` | flag | 1 (0 under `TONA_DETERMINISTIC`) | 0: keep the sessions in memory only. |
 | `TONA_LOOKBACK_CACHE_DIR` | text | the user data directory | Where the sessions are saved. |
-| `TONA_START_CALIB_DIR` | text | `start-calibration` beside the Lookback folder | CUDA only: the memory a load takes outside the engine's buffers, kept per model file, card and driver (one small text file, no conversation data), counted at the next start of the same model. Removed with the install folder. |
+| `TONA_START_CALIB_DIR` | text | `start-calibration` beside the Lookback folder (none under `TONA_DETERMINISTIC=1`) | CUDA and the HIP Inkling engine: the memory a load takes outside the engine's buffers, kept per model file, card and driver (one small text file, no conversation data), counted at the next start of the same model. Removed with the install folder. |
 
 ## backend
 
@@ -146,7 +146,7 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_USERPTR_THP` | integer | 1 | Align userptr pins to 2 MB and madvise huge pages, so page migration stops fewer queues ([measurement](../../research/measurements/2026-11-11-evict.md)); 0: 4 KB pages. Needs THP `madvise` or `always`; the start log warns below 90% on huge pages. |
 | `TONA_KEEP_CACHE` | flag | off | Keep the page cache and file mappings of the dense weights after upload. |
 | `TONA_SEQS` | integer | 2 | Sequence slots (1 to the compile-time maximum); forced to 1 with a drafter or `TONA_STATE_HOST`. Metal and CUDA: default 1, at most 4. |
-| `TONA_PREFILL_CHUNK` | integer | 2048 | Prefill chunk in tokens, multiple of 128, 0 to 8192. Metal: multiple of 32, at most 4096; 0 prefills through decode passes of 8. |
+| `TONA_PREFILL_CHUNK` | integer | per backend and model | Prefill chunk in tokens; AMD 2,048 (multiple of 128, 0 to 8192), NVIDIA 2,048 when usable VRAM is at least 12 GiB, else 512, Metal a multiple of 32 up to 4,096 (0 prefills through decode passes of 8). |
 | `TONA_ROPE_YARN` | text | off | `off` or a YaRN factor above 1 (e.g. `4`) for the RoPE of the QSA and MTP layers (`engine/models/rope_yarn.h`); `off` is bit-identical to no switch; anything else is a start error. |
 | `TONA_YARN_MSCALE` | number | 0.1 ln(factor) + 1 | Factor on cos and sin of the YaRN rotation; `1.0` switches scaling off. |
 | `TONA_IDX_TOPK` | integer | 2048 | Tokens each query attends to through the indexer, rounded down to blocks of 4, at most 4,092; changes the numbers and invalidates stored conversations. |
@@ -180,7 +180,7 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_CPU_ADAPT` | integer | 1 | The CPU expert cost follows the measured time when other processes load the CPU (`engine/core/experts/cpu_cost.h`): above 2 x the base, misses go to the GPU (bit-identical), the CPU is re-probed about every 17 layers. 0: fixed; 2: adapts under `TONA_DETERMINISTIC`/`TONA_PLAN` too (test). |
 | `TONA_PLAN` | text | unset | `gpu` sends all pinned misses to the GPU, `cpu` to the CPU; otherwise the planner decides. |
 | `TONA_FILL` | integer | 0 | Misses per layer refilled into the cache after a pass. |
-| `TONA_PREFETCH` | integer | 8 (Windows: 0) | Experts prefetched per layer from the next layer's predicted router; 0 disables. |
+| `TONA_PREFETCH` | integer | AMD 8 (Windows: 0), NVIDIA per model (Ornith 2, Bolt 4, Coder 3) | Experts prefetched per layer from the next layer's predicted router; 0 disables. |
 | `TONA_PRE_KEEP` | integer | 1 | 0 lets prefetching evict predicted experts already cached. |
 | `TONA_PRE_BACK` | integer | 1 | 0 puts prefetched experts at the front of the LRU list. |
 | `TONA_EXPERT_POLICY` | text | `lru` | VRAM cache eviction: `lru` or `classlru` (4 classes by recency and frequency, half-life 128 tokens; `engine/core/experts/class_lru.h`). Megakernel only. |
@@ -333,13 +333,11 @@ Read by `engine/backends/cuda/` ([cuda.md](../backends/cuda.md)).
 | `TONA_CUDA_DEVICE` | integer | 0 | CUDA device index (clamped to `[0, count - 1]`). |
 | `TONA_CUDA_WAIT_MS` | integer | 100 | Device polling wait cap in ms (clamped to `[10, 500]` under a display watchdog). |
 | `TONA_CUDA_ALLOC_CHECK` | flag | off | Inkling on CUDA: print the number of device allocations a request made after the load at each reset (expected 0). |
-| `TONA_CUDA_MTP` | flag | 1 | Enable embedded MTP speculative decoding (`0` disables). |
+| `TONA_NO_MTP` | flag | off | Leaves the embedded MTP head out (AMD, NVIDIA and Mac); `1` turns speculative decoding by the head off. |
 | `TONA_CUDA_GRAPH` | flag | 1 | Enable CUDA graph capture for decode (`0` disables). |
 | `TONA_CUDA_HOST_EMBD` | flag | 1 | Map token embeddings in pinned host memory (`cudaHostAllocMapped`) when supported. |
 | `TONA_CUDA_PREFILL_MIN` | integer | 64 | Minimum prompt length for chunked prefill. |
-| `TONA_CUDA_PREFILL_CHUNK` | integer | auto | Prefill chunk size (`2048` when usable VRAM >= 12 GiB, else `512`). |
 | `TONA_CUDA_FILL_K` | integer | 2 | Max missed experts asynchronously promoted per layer (`0`..`8`). |
-| `TONA_CUDA_PREFETCH` | integer | model default | Experts prefetched ahead per layer (`0` disables). |
 | `TONA_CUDA_ATTN_CAL` | flag | 1 | Calibrate decode attention splits at startup (`0` disables; `TONA_CUDA_ATTN_SPLITS` and `TONA_CUDA_QSA_SPLITS` pin them). |
 
 ## tests

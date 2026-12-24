@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "core/experts/stamp_lru.h"
+
 namespace tona::cuda {
 
 // Per-layer fixed-capacity LRU slot cache mapping expert IDs [0..n_expert) to VRAM slots [0..n_slots).
@@ -46,18 +48,13 @@ public:
     // Pick least-recently-used slot whose current expert is not pinned in pinned_exp[0..n_expert)
     // and not already reserved in taken_slots[0..n_slots).
     int pick_victim(const std::vector<uint8_t>& pinned_exp, const std::vector<uint8_t>* taken_slots = nullptr) const {
-        int best = -1;
-        uint64_t best_stamp = UINT64_MAX;
-        for (int s = 0; s < n_slots_; ++s) {
-            if (taken_slots && s < static_cast<int>(taken_slots->size()) && (*taken_slots)[s]) continue;
-            const int e = slot_to_exp_[s];
-            if (e >= 0 && e < static_cast<int>(pinned_exp.size()) && pinned_exp[e]) continue;
-            if (slot_stamp_[s] < best_stamp) {
-                best_stamp = slot_stamp_[s];
-                best = s;
-            }
-        }
-        return best;
+        return backend::least_recent_slot(
+            n_slots_, [&](int s) { return slot_stamp_[s]; },
+            [&](int s) {
+                if (taken_slots && s < static_cast<int>(taken_slots->size()) && (*taken_slots)[s]) return false;
+                const int e = slot_to_exp_[s];
+                return !(e >= 0 && e < static_cast<int>(pinned_exp.size()) && pinned_exp[e]);
+            });
     }
 
     void install(int slot, int exp_id) {

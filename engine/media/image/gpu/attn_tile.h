@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Tiling constants, LDS budget invariants, and pure C++ online-softmax reference for HIP vision attention.
+// Tiling constants, shared-memory budget invariants, and pure C++ online-softmax reference for the vision attention of
+// the GPU tower encoders (HIP and CUDA run the same kernel, gpu/tower_kernels.h).
 #pragma once
 
 #include <climits>
@@ -14,8 +15,9 @@ constexpr int kAttnBlockThreads = 256;
 constexpr int kAttnMaxHeadDim = 128;
 constexpr int kAttnMaxWaves = 32;  // upper bound on waves per 256-thread block (wave32: 8, wave64: 4)
 constexpr int kAttnTile = 256;     // K/V tile length per online-softmax step (one score per thread)
-// Hardware LDS limit per workgroup on RDNA3, RDNA4, and CDNA (64 KiB, AMD ISA / ROCm)
-constexpr size_t kHipMaxLdsBytes = 65536;
+// Static shared memory per block that every target launches without opt-in: 48 KiB on NVIDIA (CUDA programming guide,
+// shared memory), below the 64 KiB LDS of RDNA3, RDNA4 and CDNA
+constexpr size_t kMaxStaticSharedBytes = 49152;
 
 static_assert(kAttnTile == kAttnBlockThreads, "k_attention maps one score element per thread per tile");
 
@@ -31,8 +33,8 @@ constexpr size_t attn_static_lds_bytes() {
 
 constexpr size_t attn_dynamic_lds_bytes() { return 0; }
 
-static_assert(attn_static_lds_bytes() + attn_dynamic_lds_bytes() <= kHipMaxLdsBytes,
-              "vision attention LDS exceeds 64 KiB hardware limit");
+static_assert(attn_static_lds_bytes() + attn_dynamic_lds_bytes() <= kMaxStaticSharedBytes,
+              "vision attention LDS exceeds 48 KiB static shared memory");
 
 constexpr bool attn_grid_valid(int grid_w, int grid_h) {
     if (grid_w <= 0 || grid_h <= 0) return false;

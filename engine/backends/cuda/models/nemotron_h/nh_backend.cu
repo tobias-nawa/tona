@@ -59,7 +59,7 @@ OffloadLimits nh_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs, s
     if (ram_gb > 0.0) lim.ram_cap_bytes = static_cast<size_t>(ram_gb * 1e9);
     lim.forced_slots = static_cast<int>(env::integer("TONA_EXPERT_SLOTS", -1));
     lim.enable_mtp = false;
-    lim.requested_prefill_chunk = static_cast<int>(env::integer("TONA_CUDA_PREFILL_CHUNK", 0));
+    lim.requested_prefill_chunk = static_cast<int>(env::integer("TONA_PREFILL_CHUNK", 0));
     lim.can_map_host = dev.can_map_host && (env::integer("TONA_CUDA_HOST_EMBD", 1) != 0);
     return lim;
 }
@@ -67,7 +67,7 @@ OffloadLimits nh_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs, s
 class NhCudaBackend final : public backend::Backend {
 public:
     NhCudaBackend(const NemotronHMoeModel& m, const backend::CreateOptions& o)
-        : dev_(init_device_for_kv()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
+        : dev_(init_device_for_kv()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab), hidden_(m.hp().d) {
         if (o.drafter && (o.feat_layers.empty() || nh_seqs_from_env() != 1))
             nh_unsupported("the DFlash drafter with other settings than one slot and its feature layers");
         if (o.mtp) nh_unsupported("an external MTP head");
@@ -81,6 +81,8 @@ public:
         OffloadLimits lim = nh_read_limits(dev_, max_ctx_, seqs, dr_res);
         const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
         apply_outside(lim, okey);
+        lim.reserve_vram +=
+            static_cast<size_t>(std::max<int64_t>(o.vision_vram_bytes, 0));  // image encoder beside the model
         const size_t seqs_n = static_cast<size_t>(seqs);
         int used = 0;  // experts a token uses in the MoE blocks
         for (const NemotronLayer& l : m.layers()) used = std::max<int>(used, static_cast<int>(l.n_used));
@@ -175,10 +177,21 @@ public:
 
     void commit(int m) override { run_->commit(m); }
 
+    // Rows as wide as the hidden size; the model has no RoPE, so no positions come with them
+    bool set_image_rows(const backend::ImageRows* rows) override {
+        if (rows && rows->width != static_cast<int>(hidden_)) return false;
+        image_rows_ = rows;
+        return true;
+    }
+
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
         const int min_pf = static_cast<int>(env::integer("TONA_CUDA_PREFILL_MIN", 64));
-        if (pf_ && pf_->available() && n >= min_pf)
+        const bool images = image_rows_ && std::any_of(tokens, tokens + n, backend::is_virtual_token);
+        const bool batched = pf_ && pf_->available();
+        if (images && !batched)
+            throw std::runtime_error("CUDA nemotron_h_moe: a prompt with images needs the batched prefill");
+        if (batched && (n >= min_pf || images))
             prefill_chunked(tokens, n, nll);
         else
             prefill_forward(tokens, n, nll);
@@ -292,9 +305,9 @@ private:
         const int64_t base = std::max<int64_t>(run_->cur().pos, end - NhDrafter::kWindow);
         NhPrefillTaps taps;
         if (drafter_) taps = {drafter_->feat_window(), &drafter_->tap_layers(), base};
-        pf_->run(
-            {&run_->cur_mut(), tokens, n, nll, run_->offload_engine(), drafter_ ? &taps : nullptr, &prefill_abort()},
-            run_->stream());
+        pf_->run({&run_->cur_mut(), tokens, n, nll, run_->offload_engine(), drafter_ ? &taps : nullptr,
+                  &prefill_abort(), image_rows_},
+                 run_->stream());
         if (drafter_) drafter_->inject_window(base, static_cast<int>(end - base));
     }
 
@@ -332,6 +345,8 @@ private:
     DeviceInfo dev_;
     int64_t max_ctx_ = 0;
     uint32_t vocab_ = 0;
+    uint32_t hidden_ = 0;
+    const backend::ImageRows* image_rows_ = nullptr;  // rows of the images of the next prefill (set_image_rows)
     std::unique_ptr<NhWeights> w_;
     std::unique_ptr<NhRunner> run_;
     std::unique_ptr<NhPrefillEngine> pf_;

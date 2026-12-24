@@ -63,6 +63,7 @@ struct Request {
     float min_p = 0;                                    // 0: off
     float presence_penalty = 0, frequency_penalty = 0;  // 0: off, OpenAI range -2 to 2
     float repetition_penalty = 1;                       // 1: off, vLLM and llama.cpp range (0, 2]
+    int logprobs = -1;  // -1: off; else the number of alternatives (top_logprobs, 0 to 20)
     ResponseFormatKind response_format = ResponseFormatKind::text;
     // 1-byte fields
     bool thinking = false;

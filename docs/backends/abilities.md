@@ -11,7 +11,7 @@ backend use the same class.
 | `supports_prefill_layer_yield` | no | no | no | yes | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no |
 | `set_prefill_yield` | no | no | no | yes | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no |
 | `set_prefill_abort` | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | yes |
-| `set_image_rows` | no | yes | no | yes | no | yes | no | no | no | no | no | no | yes | no | no | no | no | no | no |
+| `set_image_rows` | no | yes | no | yes | no | yes | no | no | no | yes | yes | yes | yes | no | no | no | no | no | no |
 | `vram_tick` | no | no | no | yes | no | yes | yes | yes | yes | yes | yes | yes | no | no | no | no | no | no | no |
 | `take_park_request` | no | no | no | yes | no | yes | yes | yes | yes | yes | yes | yes | no | no | no | no | no | no | no |
 | `kv_reserve` | no | no | no | no | no | no | no | no | no | no | no | no | no | yes | no | no | no | no | yes |
@@ -63,50 +63,72 @@ backend use the same class.
 
 ## Reasons for no
 
-- `supports_prefill_layer_yield`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
-- `set_prefill_yield`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
+- `supports_prefill_layer_yield`, the CPU chunks are short; the server slices them instead: cpu
+- `supports_prefill_layer_yield`, OCR runs one document at a time, nothing waits behind its prefill: hip/granite_docling, cuda/granite_docling, metal/granite_docling
+- `supports_prefill_layer_yield`, the pass runs to the end of its chunk; the layer yield exists on HIP Mega only (#1638): hip/inkling, hip/ministral3, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
+- `set_prefill_yield`, the CPU chunks are short; the server slices them instead: cpu
+- `set_prefill_yield`, OCR runs one document at a time, nothing waits behind its prefill: hip/granite_docling, cuda/granite_docling, metal/granite_docling
+- `set_prefill_yield`, the pass runs to the end of its chunk; the layer yield exists on HIP Mega only (#1638): hip/inkling, hip/ministral3, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `set_prefill_abort`, the base keeps the predicate and every chunk loop calls throw_if_prefill_aborted (tools/tests/test_prefill_abort.py): cpu, hip/granite_docling, hip/inkling, hip/mega, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe
-- `set_image_rows`, #1638: cpu, hip/inkling, hip/ministral3, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
-- `vram_tick`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
-- `take_park_request`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
-- `kv_reserve`, #1638: cpu, hip/granite_docling, hip/inkling, hip/mega, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe
-- `recover`, #1638: hip/granite_docling, hip/inkling, hip/ministral3
+- `set_image_rows`, image rows are not wired for the CPU backend (#1638): cpu
+- `set_image_rows`, no image encoder for this model on this platform yet (#1638): hip/inkling, hip/ministral3, cuda/inkling2, cuda/kolibri1, cuda/ministral3, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
+- `vram_tick`, no graphics memory to give back: cpu
+- `vram_tick`, parking an idle conversation for the desktop is built for HIP Mega and CUDA only (#1638): hip/granite_docling, hip/inkling, hip/ministral3
+- `vram_tick`, unified memory: the arena governor answers memory pressure; parking idle conversations is not built (#1638): metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
+- `take_park_request`, no graphics memory to give back: cpu
+- `take_park_request`, parking an idle conversation for the desktop is built for HIP Mega and CUDA only (#1638): hip/granite_docling, hip/inkling, hip/ministral3
+- `take_park_request`, unified memory: the arena governor answers memory pressure; parking idle conversations is not built (#1638): metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
+- `kv_reserve`, no stepped KV growth to ask for: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
+- `kv_reserve`, the KV grows inside the pass; the check before a request exists on Mac Inkling and Coder only (#1638): hip/inkling, hip/mega, hip/ministral3, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp
+- `kv_reserve`, not wired for this model (#1638): metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe
+- `recover`, the default reset() of the slot is used; no hang test shows a gap: hip/granite_docling, hip/inkling, hip/ministral3
 - `as_stashable`, the default answers from stash_capable(): hip/granite_docling, hip/inkling, hip/mega, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `as_speculative`, the default answers from speculative_capable(): cpu, hip/granite_docling, hip/inkling, hip/mega, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
-- `seqs`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling
-- `slot`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling
-- `slot_active`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
-- `use_slot`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling
-- `deactivate_slot`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
-- `kv_pool_stats`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/nemotron_h, cuda/qwen4exp, metal/granite_docling, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe
-- `clock_hold`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
-- `needs_warm_up`, #1638: cpu, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
+- `seqs`, OCR runs one document at a time: hip/granite_docling, cuda/granite_docling
+- `seqs`, one conversation at a time on this class (#1638): hip/inkling, hip/ministral3
+- `slot`, OCR runs one document at a time: hip/granite_docling, cuda/granite_docling
+- `slot`, one conversation at a time on this class (#1638): hip/inkling, hip/ministral3
+- `slot_active`, one slot: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
+- `slot_active`, the cold-slot table exists in HIP Mega only (#1638): hip/inkling, hip/ministral3, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
+- `use_slot`, OCR runs one document at a time: hip/granite_docling, cuda/granite_docling
+- `use_slot`, one conversation at a time on this class (#1638): hip/inkling, hip/ministral3
+- `deactivate_slot`, one slot: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
+- `deactivate_slot`, the cold-slot table exists in HIP Mega only (#1638): hip/inkling, hip/ministral3, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
+- `kv_pool_stats`, no KV pool: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
+- `kv_pool_stats`, only HIP Mega, CUDA Ornith and Ministral, Mac Inkling and Coder report the pool (#1638): hip/inkling, hip/ministral3, cuda/inkling2, cuda/kolibri1, cuda/nemotron_h, cuda/qwen4exp, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe
+- `clock_hold`, no GPU clock: cpu
+- `clock_hold`, only HIP Mega holds the clock (#1638): hip/granite_docling, hip/inkling, hip/ministral3
+- `clock_hold`, the first request after an idle gap is not measured on NVIDIA (#1638): cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp
+- `clock_hold`, the Mac keeps its queue warm inside the device (TONA_METAL_KEEPALIVE_MS): metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
+- `needs_warm_up`, no kernels to warm: cpu
+- `needs_warm_up`, nobody measured whether the first request pays a start on this platform (#1638): cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `unstash_replays`, the backend copies its rows back, it does not compute them again: hip/granite_docling, hip/inkling, hip/mega, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
-- `stash_in_pieces`, #1638: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
-- `stash_plane_bytes`, #1638: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
-- `stash_head`, #1638: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
-- `stash_kv_rows`, #1638: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
-- `snap_layout`, #1638: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
+- `stash_in_pieces`, the checkpoint is one opaque copy, no planes to share: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
+- `stash_plane_bytes`, the checkpoint is one opaque copy, no planes to share: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
+- `stash_head`, the checkpoint is one opaque copy, no planes to share: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
+- `stash_kv_rows`, the checkpoint is one opaque copy, no planes to share: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
+- `snap_layout`, the checkpoint is one opaque copy, no planes to share: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
 - `snap_layout`, the default builds the layout from stash_plane_bytes(): hip/inkling, hip/ministral3, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe
-- `state_bytes`, #1638: hip/granite_docling, hip/ministral3, cuda/granite_docling, metal/granite_docling
-- `dring_bytes`, #1638: hip/granite_docling, hip/ministral3, cuda/granite_docling, metal/granite_docling
-- `set_draft_anchor`, #1638: cpu, hip/granite_docling, hip/mega, hip/ministral3, cuda/granite_docling, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
+- `state_bytes`, the model has no recurrent state or drafter ring: hip/granite_docling, hip/ministral3, cuda/granite_docling, metal/granite_docling
+- `dring_bytes`, the model has no recurrent state or drafter ring: hip/granite_docling, hip/ministral3, cuda/granite_docling, metal/granite_docling
+- `set_draft_anchor`, only Inkling uses the DSpark anchor: cpu, hip/granite_docling, hip/mega, hip/ministral3, cuda/granite_docling, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `draft`, the class refuses it (throws not supported): cpu, cuda/kolibri1, cuda/ministral3, cuda/qwen35moe, cuda/qwen4exp, metal/kolibri1, metal/ministral3, metal/qwen35moe, metal/qwen4exp
-- `draft`, #1638: hip/granite_docling, hip/ministral3, cuda/granite_docling, metal/granite_docling
-- `draft_logits`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
-- `draft_gate`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
-- `draft_hidden`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/qwen35moe, metal/qwen4exp
-- `draft_anchor`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/qwen35moe, metal/qwen4exp
-- `draft_lilicorr_result`, #1638: cpu, hip/granite_docling, hip/ministral3, cuda/granite_docling, cuda/kolibri1, cuda/ministral3, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/kolibri1, metal/ministral3, metal/qwen35moe, metal/qwen4exp
-- `has_mtp`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
-- `pass_costs`, #1638: cpu, hip/granite_docling, hip/ministral3, cuda/granite_docling, cuda/ministral3, metal/granite_docling
+- `draft`, this model has no drafter: hip/granite_docling, hip/ministral3, cuda/granite_docling, metal/granite_docling
+- `draft_logits`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
+- `draft_gate`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
+- `draft_hidden`, only Bolt and Inkling use the LiLiCorr drafter: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/qwen35moe, metal/qwen4exp
+- `draft_anchor`, only Bolt and Inkling use the LiLiCorr drafter: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/qwen35moe, metal/qwen4exp
+- `draft_lilicorr_result`, only Bolt and Inkling use the LiLiCorr drafter: cpu, hip/granite_docling, hip/ministral3, cuda/granite_docling, cuda/kolibri1, cuda/ministral3, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/kolibri1, metal/ministral3, metal/qwen35moe, metal/qwen4exp
+- `has_mtp`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
+- `pass_costs`, no pass cost model for this class: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
+- `pass_costs`, the class does not report pass costs (#1638): hip/ministral3, cuda/ministral3
 - `mtp_fill`, the class refuses it (throws not supported): cpu, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h
-- `mtp_fill`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
+- `mtp_fill`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
 - `mtp_step`, the class refuses it (throws not supported): cpu, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h
-- `mtp_step`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
+- `mtp_step`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
 - `mtp_step_multi`, the class refuses it (throws not supported): cpu, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h
-- `mtp_step_multi`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
-- `mtp_keep_logits`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
-- `mtp_logits`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
-- `mtp_rows`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
-- `mtp_token`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
+- `mtp_step_multi`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
+- `mtp_keep_logits`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
+- `mtp_logits`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
+- `mtp_rows`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
+- `mtp_token`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling

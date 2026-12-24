@@ -488,6 +488,7 @@ void Engine::start_generation(std::shared_ptr<Job> jp) {
     a->resume_passes = 0;
     a->s0 = gen_.backend().stats();
     Act* ap = a.get();
+    if (j.smp.logprobs >= 0) j.smp.logprob_sink = [this, &j](const TokenLogprob& t) { log_token(j, t); };
     a->st = gen_.begin(max_tokens, [this, ap](int32_t t) { return on_token(*ap, t); }, j.smp, weight(j));
     act_.push_back(std::move(a));
 }

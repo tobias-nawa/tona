@@ -12,7 +12,7 @@
 #include <random>
 #include <vector>
 
-#include "backends/cuda/kernels/mamba_ssd.h"
+#include "backends/cuda/kernels/scan/mamba_ssd.h"
 
 namespace {
 
