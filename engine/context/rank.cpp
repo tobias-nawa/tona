@@ -7,6 +7,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "context/text.h"
+
 namespace tona::context {
 
 namespace {
@@ -236,6 +238,7 @@ bool has_similar_word(const std::vector<std::string>& doc, const std::string& t,
     }
     if (!opts.contained) return false;
     for (const auto& d : doc) {
+        if (!d.empty() && d[0] == kSearchMark) continue;
         const std::string& shorter = d.size() < t.size() ? d : t;
         const std::string& longer = d.size() < t.size() ? t : d;
         if (code_points(shorter) >= 5 && shorter.size() < longer.size() && longer.contains(shorter)) {
@@ -249,6 +252,8 @@ bool has_similar_word(const std::vector<std::string>& doc, const std::string& t,
 // there, else 0
 double word_weight(const std::vector<std::string>& doc, const std::string& t, const RecallOptions& opts) {
     if (std::binary_search(doc.begin(), doc.end(), t)) return 1.0;
+    if (opts.search_terms && std::binary_search(doc.begin(), doc.end(), kSearchMark + t))
+        return 1.0;  // exact match only
     if ((opts.shared_start || opts.contained) && has_similar_word(doc, t, opts)) return 1.0;
     const auto it = opts.alternatives.find(t);
     if (it == opts.alternatives.end()) return 0.0;
@@ -290,6 +295,12 @@ QueryMass query_mass(const std::vector<const std::vector<std::string>*>& docs, c
 
 std::vector<RecallHit> recall_hits(const std::vector<const std::vector<std::string>*>& docs, const std::string& query,
                                    double min_cover, size_t min_terms, const RecallOptions& opts) {
+    if (opts.search_fallback) {
+        RecallOptions plain = opts;
+        plain.search_fallback = false, plain.search_terms = false;
+        auto hits = recall_hits(docs, query, min_cover, min_terms, plain);
+        if (!hits.empty()) return hits;
+    }
     const auto q = term_set(query, opts.words);
     if (docs.empty() || q.size() < min_terms) return {};
     const QueryMass m = query_mass(docs, q, opts);

@@ -1,0 +1,110 @@
+{
+ "table": "compost bin|turning interval|every 9 days|rot heap|stirring cadence|schedule|compost bins|turning intervals\ntool shed|padlock code|3057|garden hut|locking digits|number|tool sheds|padlock codes\nwater barrel|refill threshold|30 liters|rain tank|top-up trigger|level|water barrels|refill thresholds\nplot lease|annual rent|85 euros|allotment contract|yearly charge|price|plot leases|annual rents\nseed swap|meeting weekday|Saturday|sowing exchange|gathering day|day|seed swaps|meeting weekdays\ngreenhouse vent|opening temperature|24 degrees|glasshouse flap|unlatching warmth|value|greenhouse vents|opening temperatures\nbeehive inspection|visit interval|every 2 weeks|apiary check|visiting rhythm|schedule|beehive inspections|visit intervals\npond pump|nightly runtime|6 hours|fountain motor|after-dark operation|duration|pond pumps|nightly runtimes\nfence repair|volunteer count|5 helpers|boundary mending|crew size|limit|fence repairs|volunteer counts\nharvest basket|weight limit|12 kilos|picking crate|carrying cap|limit|harvest baskets|weight limits\norchard ladder|rental deposit|25 euros|fruit-tree steps|borrowing pledge|amount|orchard ladders|rental deposits\nmulch delivery|order quantity|4 cubic meters|bark chip supply|batch volume|amount|mulch deliveries|order quantities\nirrigation timer|start hour|05:30|sprinkler clock|kickoff time|time|irrigation timers|start hours\ntool library|loan period|10 days|equipment lending|keep-for span|duration|tool libraries|loan periods\nworkshop booking|cancellation window|48 hours|class reservation|withdrawal span|duration|workshop bookings|cancellation windows\nbean trellis|row spacing|60 centimeters|climbing frame|line gap|distance|bean trellises|row spacings\nweed patrol|shift length|90 minutes|dandelion crew|stint span|duration|weed patrols|shift lengths\nsoil test|sampling depth|20 centimeters|earth analysis|probe reach|distance|soil tests|sampling depths\nscarecrow contest|entry fee|3 euros|straw figure competition|participation charge|price|scarecrow contests|entry fees\nwheelbarrow pool|reservation limit|2 per household|cart sharing|booking cap|limit|wheelbarrow pools|reservation limits",
+ "facts_de": [
+  [
+   "Komposter",
+   "Wendeabstand"
+  ],
+  [
+   "Gerätehaus",
+   "Schlosscode"
+  ],
+  [
+   "Regentonne",
+   "Nachfüllgrenze"
+  ],
+  [
+   "Pachtvertrag",
+   "Jahrespacht"
+  ],
+  [
+   "Saatguttausch",
+   "Treffwochentag"
+  ],
+  [
+   "Gewächshausklappe",
+   "Öffnungstemperatur"
+  ],
+  [
+   "Bienenstockkontrolle",
+   "Besuchsabstand"
+  ],
+  [
+   "Teichpumpe",
+   "Nachtlaufzeit"
+  ],
+  [
+   "Zaunreparatur",
+   "Helferzahl"
+  ],
+  [
+   "Erntekorb",
+   "Gewichtsgrenze"
+  ],
+  [
+   "Obstleiter",
+   "Leihpfand"
+  ],
+  [
+   "Mulchlieferung",
+   "Bestellmenge"
+  ],
+  [
+   "Bewässerungsuhr",
+   "Startstunde"
+  ],
+  [
+   "Geräteverleih",
+   "Leihfrist"
+  ],
+  [
+   "Workshopbuchung",
+   "Stornofrist"
+  ],
+  [
+   "Bohnengerüst",
+   "Reihenabstand"
+  ],
+  [
+   "Jätetrupp",
+   "Schichtlänge"
+  ],
+  [
+   "Bodenprobe",
+   "Probentiefe"
+  ],
+  [
+   "Vogelscheuchenwettbewerb",
+   "Startgeld"
+  ],
+  [
+   "Schubkarrenpool",
+   "Buchungsgrenze"
+  ]
+ ],
+ "de": {
+  "user": "Merk dir zu {subj_de}: Als {thing_de} haben wir {value} gewählt. Bitte behalte das bei und arbeite dann weiter.",
+  "decision": "Beschluss: {subj_de} bekommt als {thing_de} den Wert {value}.",
+  "ask": "Welchen Wert hatten wir für {thing_de} bei {subj_de} gewählt?",
+  "task": "Setz bitte {thing_de} von {subj_de} wieder auf die abgesprochene Einstellung."
+ },
+ "en": {
+  "user": "Heads-up on the {subj}: its {thing} is now {value}, and it should stay that way from here. Go on with the task afterwards.",
+  "decision": "Settled: the {subj} gets {value} as its {thing}.",
+  "tool_user": "Can you check {path} and let me know if something in it is off?",
+  "tool_path": "garden/{snake_subj}.ini",
+  "tool_body": "[{snake_subj}]\n{snake_thing} = {value}\nenabled = yes\n",
+  "ask": "What value did we give the {thing} of the {subj}?",
+  "task": "Please put the {thing} of the {subj} back to what we agreed on.",
+  "role_ask": "Which {category} had we picked earlier for the {subj}?",
+  "role_task": "Apply the earlier {category} for the {subj} once more.",
+  "generic": "As a rule of thumb, which {thing} makes sense for a small garden club like ours?",
+  "new_topic": [
+   "Sort the contact list in the address book by last name.",
+   "Draft a short thank-you note for the volunteers of the spring fair.",
+   "Explain what a hash collision is and how a table copes with it.",
+   "Make the footer links on the landing page open in a new tab.",
+   "Suggest a color palette with good contrast for the printed flyer."
+  ]
+ }
+}

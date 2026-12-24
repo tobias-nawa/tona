@@ -263,6 +263,7 @@ RecallOptions recall_options(const CompactParams& p) {
     o.shared_start = p.recall_shared_start;
     o.contained = p.recall_contained;
     o.unknown_weight = p.recall_unknown_weight;
+    o.search_fallback = p.recall_search_fallback;
     return o;
 }
 

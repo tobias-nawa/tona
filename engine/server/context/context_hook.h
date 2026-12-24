@@ -119,7 +119,7 @@ public:
     void clear_bg_job();
 
     // Builds the internal greedy, non-thinking idle summary request constrained by #540's ledger_diff JSON Schema.
-    static Request make_idle_request(std::vector<Message> msgs, int max_tokens);
+    static Request make_idle_request(std::vector<Message> msgs, int max_tokens, bool words = false);
 
     int64_t foreground_idle_ms() const;
     // Milliseconds of quiet before an idle summary may start (fixed setting, or derived from recent request gaps)
@@ -175,6 +175,9 @@ private:
     bool finish_summary(ModelSlot& slot, const context::SummaryWork& work, context::SectionSummary sm,
                         const std::vector<std::string>& outs);
     bool run_idle_job(ModelSlot& slot, std::vector<Message> msgs, int max_tokens, std::string& out);
+    // The second, short call of a chunk: the search words of the section. Nothing here may fail the summary.
+    std::string words_of_chunk(ModelSlot& slot, const std::vector<Message>& request, const std::string& answer,
+                               const std::string& user_sample);
     // The same for any request; `prepare` may change the job before it is submitted
     bool run_idle_request(ModelSlot& slot, const Request& q, const std::function<void(Job&)>& prepare,
                           std::string& out);
@@ -190,6 +193,8 @@ private:
     std::atomic<int64_t> sections_summarized_{0};
     std::atomic<int64_t> digests_{0};
     std::atomic<int64_t> idle_jobs_{0};
+    std::atomic<int64_t> words_calls_{0};
+    std::atomic<int64_t> words_ms_{0};
     std::atomic<int64_t> idle_cancelled_{0};
     std::atomic<int64_t> recalls_{0};
     std::atomic<int64_t> stray_changes_{0};  // prompts changed behind the head with no batch; must stay 0
