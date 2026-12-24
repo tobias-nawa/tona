@@ -13,7 +13,6 @@ build is unoptimized.
 
 import argparse
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -44,17 +43,16 @@ def nll_only_check(tona_check: str, model: str, model_id: str) -> bool:
     prompt = PROMPT * 6
     rows = {}
     for seg in (20, 1000):
-        out = tempfile.mkdtemp(prefix="nllonly")
-        path = os.path.join(out, "nll.txt")
-        env = dict(os.environ, OMP_NUM_THREADS="4", TONA_CHECK_NLL=path, TONA_CHECK_NLL_ONLY=str(seg))
-        cmd = [tona_check, model, prompt, "--backend", "cpu"]
-        r = subprocess.run(cmd, check=False, capture_output=True, text=True, env=env)
-        if r.returncode != 0 or not os.path.exists(path):
-            print(f"{model_id}: nll-only FAILED (segment {seg})", r.stderr.strip()[-300:], sep="\n  ")
-            return False
-        with open(path, encoding="utf-8") as f:
-            rows[seg] = {int(a): float(b) for a, b in (ln.split() for ln in f)}
-        shutil.rmtree(out)
+        with tempfile.TemporaryDirectory(prefix="nllonly") as out:
+            path = os.path.join(out, "nll.txt")
+            env = dict(os.environ, OMP_NUM_THREADS="4", TONA_CHECK_NLL=path, TONA_CHECK_NLL_ONLY=str(seg))
+            cmd = [tona_check, model, prompt, "--backend", "cpu"]
+            r = subprocess.run(cmd, check=False, capture_output=True, text=True, env=env)
+            if r.returncode != 0 or not os.path.exists(path):
+                print(f"{model_id}: nll-only FAILED (segment {seg})", r.stderr.strip()[-300:], sep="\n  ")
+                return False
+            with open(path, encoding="utf-8") as f:
+                rows[seg] = {int(a): float(b) for a, b in (ln.split() for ln in f)}
     split, whole = rows[20], rows[1000]
     ok = len(whole) == max(whole) + 1 > 20 and 0 < len(split) < len(whole) and set(split) <= set(whole)
     ok = ok and all(i % 20 != 19 for i in split) and all(abs(split[i] - whole[i]) < 1e-3 for i in split)

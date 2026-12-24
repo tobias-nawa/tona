@@ -129,7 +129,7 @@ public:
         apply_cache_rule(m, dev_, sl, shape, rule_lim, kv_opt);
         lim.max_ctx = rule_lim.max_ctx;
         const int64_t planned_ctx = lim.max_ctx;  // after the rule: only what the dense weights force counts as lowered
-        const auto vp = plan_with_images(m, sl, kv_opt, lim, o, shape);
+        auto vp = plan_with_images(m, sl, kv_opt, lim, o, shape);
         const NhOffloadPlan& op = vp.op;
         lim = vp.lim;
         loan_.allow(vp.lend);
@@ -146,7 +146,7 @@ public:
             cudaMemGetInfo(&f, &t);
             return f;
         };
-        op.base.profile_path = o.profile_path;
+        vp.op.base.profile_path = o.profile_path;
         w_ = std::make_unique<NhWeights>(m, op);
         vs.step(get_free, "weights", w_->total_bytes(), dev_round_loss().load());
         run_ = std::make_unique<NhRunner>(dev_, *w_, m, max_ctx_, seqs, NhKvOptions{op.base.kv_hot, kv_int8});
