@@ -81,3 +81,13 @@ file of the turn before.
 
 Conditions: no drafter, `TONA_LOOKBACK=off`, one slot, context 80,000; the next request follows the answer after 0.2 s, so
 the numbers are the worst case for a save still running. Not measured: a longer gap, other chat sizes, other cards.
+
+## Decision
+
+Not built now. Writing only the new pieces of a displaced chat saves 0.2 to 0.3 s per turn, and only when the RAM stash
+refuses the chat. The price is that a chat depends on two files (a shared prefix segment and a suffix file); a lost or
+invalid segment costs a recompute of the whole chat (about 17 to 33 s at 60K tokens) instead of a read of 0.2 s.
+
+Reopen when machines with 16 GB RAM (stash budget 3.2 GB) turn out to refuse the stash often: logged lines "not stashed,
+saved to the SSD instead" in the field, or a measured chat length and conversation count at which the budget is full.
+No run at 130K tokens was made.
