@@ -122,6 +122,24 @@ void test_need_follows_the_missing_experts() {
     EXPECT(ring_need(s, std::vector<int>(24, 100), 0.0).parts == 1);  // unmeasured link: one part, no copy time
 }
 
+// The graphs of the wide passes carry two nodes per unit: the plan counts them (measured 28 MiB for 480 units in 4 wide
+// graphs, the 8 GiB held start)
+void test_ring_graph_memory() {
+    RingShape s = shape();
+    const std::vector<int> slots(24, 60);
+    const RingNeed plain = ring_need(s, slots, 8.4e9);
+    s.wide_graphs = cuda_wide_graph_count(1024);
+    EXPECT(s.wide_graphs == 4 && cuda_wide_graph_count(512) == 3 && cuda_wide_graph_count(64) == 0);
+    const RingNeed graphs = ring_need(s, slots, 8.4e9);
+    EXPECT(graphs.parts == plain.parts);
+    EXPECT(graphs.bytes > plain.bytes);
+    EXPECT(std::fabs((double)kRingGraphBytesPerUnit * 480 * 4 / 1048576.0 - 28.0) < 1.0);
+    // every layer misses 68 experts; the looped layers are visited loop_count times
+    std::vector<int> missing;
+    for (int l = 0; l < s.n_layer; ++l) missing.insert(missing.end(), (size_t)s.visits(l), 68);
+    EXPECT((graphs.bytes - plain.bytes) == (int64_t)ring_units(missing, graphs.parts) * 4 * kRingGraphBytesPerUnit);
+}
+
 void test_ring_copy_narrows_the_gain_of_the_wide_pass() {
     PassRates plain;
     PassRates ringed = plain;
@@ -139,6 +157,7 @@ void test_ring_copy_narrows_the_gain_of_the_wide_pass() {
 
 int main() {
     test_need_follows_the_missing_experts();
+    test_ring_graph_memory();
     test_ring_copy_narrows_the_gain_of_the_wide_pass();
     test_parts_follow_the_exchange();
     test_small_card_ring_is_a_small_share();

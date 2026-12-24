@@ -17,7 +17,8 @@ void openai_error(httplib::Response& res, int status, const std::string& msg) {
 }
 
 std::string finish_reason(const Job& j, bool tools) {
-    if (j.why == Stop::length && j.stop_seq.empty()) return "length";  // a cut-off call is missing
+    if ((j.why == Stop::length || j.why == Stop::loop) && j.stop_seq.empty())
+        return "length";  // a cut-off call is missing
     return tools ? "tool_calls" : "stop";
 }
 

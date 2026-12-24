@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "backends/cuda/host_rows_switch.h"
 #include "backends/cuda/models/inkling2/ik_host_path.h"
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "models/inkling/host_read_price.h"
@@ -144,6 +145,46 @@ void test_pass_choice_prices_every_host_path() {
     EXPECT(tona::cuda::ik_pass_rates(bare, narrow, wide).ring_copy_wide > 1000.0);
 }
 
+// Measured with the drafter on the 16 GB card, 4 GiB held, 20,905 prompt tokens, ABBA (two starts per width): prefill
+// 20.2 s at 512 (40 of 128 outer experts per layer in VRAM, 2.99 GB in host RAM) and 15.4 s at 1,024 (31 of 128, 3.30
+// GB), link 14.2 GB/s, direct read 12.9 GB/s. The core layers (6 to 17) keep all 128. The choice must be 1,024, and the
+// formula's prefill seconds must be within 15 % of the measured ones (a larger gap would mean wrong inputs).
+void test_measured_pair_with_experts_in_host_ram() {
+    constexpr int64_t kLayerBytes = 362'000'000;  // 12 outer layers x 88/128 x 362 MB = 2.99 GB
+    tona::inkling::RingShape s = ring_shape();
+    s.layer_bytes.assign(24, kLayerBytes), s.tensor_bytes.assign(24, kLayerBytes / 2);
+    std::vector<int> narrow(24, 128), wide(24, 128);
+    for (int l = 0; l < 24; l++)
+        if (l < 6 || l >= 18) narrow[(size_t)l] = 40, wide[(size_t)l] = 31;
+    tona::cuda::IkVramBudget b = budget(8000, 743);
+    tona::cuda::ik_set_host_path(s, b, 14.2e9, 12.9e9, true);
+    tona::inkling::PassRates r = tona::cuda::ik_pass_rates(b, narrow, wide);
+    r.prompt_tokens = 20905.0;
+    const double narrow_s = tona::inkling::prefill_seconds(r, r.prefill_narrow, r.pass_narrow, r.ring_copy_narrow);
+    const double wide_s = tona::inkling::prefill_seconds(r, r.prefill_wide, r.pass_wide, r.ring_copy_wide);
+    EXPECT(std::fabs(narrow_s / 20.2 - 1.0) < 0.15);
+    EXPECT(std::fabs(wide_s / 15.4 - 1.0) < 0.15);
+    // the loss of the wide placement: the same uniform shape as the planner's (cold-share profile left out)
+    tona::inkling::HostReadShape h = shape();
+    h.layer_expert_bytes.assign(24, kLayerBytes);
+    const auto loss_of = tona::inkling::make_decode_loss(h, 448e9, 12.9e9 * tona::inkling::kDecodeBandwidthShare);
+    const auto t = tona::inkling::pass_tradeoff(loss_of(narrow), loss_of(wide), r);
+    EXPECT(t.wide_pays);
+    EXPECT(t.prefill_seconds_saved > 5.0 * t.decode_seconds_lost);  // the choice is not a close call
+}
+
+// The decode price of host experts follows the one switch of the staged row read: on by default, and a faster read
+// (a larger share of the measured rate) than the direct kernels
+void test_decode_price_follows_the_rows_switch() {
+    EXPECT(tona::cuda::kHostRowsDefault);
+    EXPECT(tona::cuda::host_rows_enabled());
+    EXPECT(tona::inkling::decode_host_share(false) == tona::inkling::kDecodeBandwidthShare);
+    EXPECT(tona::inkling::decode_host_share(true) > tona::inkling::decode_host_share(false));
+    // the ratio of the two shares is the ratio of the host parts of the measured width-1 pass (13.1 ms of it resident)
+    EXPECT(std::fabs(tona::inkling::decode_host_share(true) / tona::inkling::decode_host_share(false) -
+                     (24.31 - 13.1) / (20.68 - 13.1)) < 1e-12);
+}
+
 }  // namespace
 
 int main() {
@@ -152,5 +193,7 @@ int main() {
         test_a_hot_loss_keeps_the_narrow_pass();
         test_fp8_copies_are_counted_and_priced();
         test_pass_choice_prices_every_host_path();
+        test_measured_pair_with_experts_in_host_ram();
+        test_decode_price_follows_the_rows_switch();
     });
 }

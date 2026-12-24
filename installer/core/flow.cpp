@@ -171,6 +171,60 @@ list::Fit fit_of_size(double size_gb, const HwBudget& budget) {
     return list::fit_for(size_gb, budget.ram_gb, budget.vram_gb, budget.one_memory, false);
 }
 
+namespace {
+
+bool any_fits(const HwBudget& x) {
+    return !fitting_models("coding", x).empty() || !fitting_models("knowledge", x).empty();
+}
+
+bool coding_fits(const HwBudget& x) { return !fitting_models("coding", x).empty(); }
+
+// The smallest size of the machine, in the sizes machines come in (Mac memory steps; one GB steps of graphics memory),
+// above this one at which `ok` holds; 0 when none does
+int next_size_where(const HwBudget& b, bool (*ok)(const HwBudget&)) {
+    std::vector<int> sizes;
+    if (b.one_memory)
+        sizes = {16, 18, 24, 32, 36, 48, 64, 96, 128, 192};
+    else
+        for (int gb = 1; gb <= 64; gb++) sizes.push_back(gb);
+    HwBudget more = b;
+    for (const int gb : sizes) {
+        if (gb <= (b.one_memory ? b.ram_gb : b.vram_gb)) continue;
+        if (b.one_memory)
+            more.ram_gb = gb, more.vram_gb = gb * (b.vram_gb / b.ram_gb);  // the working set grows with it
+        else
+            more.vram_gb = gb;
+        if (ok(more)) return gb;
+    }
+    return 0;
+}
+
+// "with 8 GB of memory" or "with 8 GB of graphics memory and 16 GB of RAM"
+std::string machine_with(const HwBudget& b) {
+    return b.one_memory ? std::format("with {:.0f} GB of memory", b.ram_gb)
+                        : std::format("with {:.0f} GB of graphics memory and {:.0f} GB of RAM", b.vram_gb, b.ram_gb);
+}
+
+std::string would_do(const HwBudget& b, int gb) {
+    if (gb == 0) return "";
+    return std::format(" {} with {} GB of {} would do.", b.one_memory ? "A Mac" : "A card", gb,
+                       b.one_memory ? "memory" : "graphics memory");
+}
+
+}  // namespace
+
+std::string no_model_note(const HwBudget& b) {
+    if (!b.has_gpu || any_fits(b)) return "";
+    return std::format("No model fits this machine: {} every model would keep less than 8K of context.{}",
+                       machine_with(b), would_do(b, next_size_where(b, any_fits)));
+}
+
+std::string no_coding_note(const HwBudget& b) {
+    if (!b.has_gpu || coding_fits(b) || !any_fits(b)) return "";
+    return std::format("No coding model fits this machine: {} the model offered here is for knowledge and documents.{}",
+                       machine_with(b), would_do(b, next_size_where(b, coding_fits)));
+}
+
 Selection default_selection(const HwBudget& budget) {
     Selection sel;
     for (const char* t : {"coding", "knowledge"})

@@ -265,6 +265,16 @@ bool IkForward::Impl::all_experts_resident() const {
     return vram_experts < 0 || vram_experts >= E;
 }
 
+// The mapped host block of an expert tensor (empty when all its experts are in VRAM): the staged read keys on where a
+// pick lives, not on its id, so any order of the experts in VRAM works
+void IkForward::Impl::exp_host_range(const TensorInfo& t, const uint8_t*& lo, const uint8_t*& hi) const {
+    lo = hi = nullptr;
+    const auto it = off_exp_.find(&t);
+    if (it == off_exp_.end() || it->second.host.bytes() == 0) return;
+    lo = it->second.host.dev_as<uint8_t>();
+    hi = lo + it->second.host.bytes();
+}
+
 const uint8_t* const* IkForward::Impl::exp_ptrs(uint32_t layer, const TensorInfo& t) {
     const int E = (int)h.n_expert;
     const int vram_n = vram_experts_for(layer);
@@ -430,29 +440,6 @@ void IkForward::Impl::warm_graphs() {
         run(toks.data(), n, 0, lg.data(), nullptr);
         reset();
     }
-}
-
-// Diagnostic (TONA_IK_GRAPH_PROBE): can the executable graph of one pass width take the graph of another by an update?
-// The first capture is instantiated once more and kept; every later capture is offered to it, with the node counts and
-// the time the update took
-void IkForward::Impl::probe_graph_update(cudaGraph_t g) {
-    size_t nodes = 0;
-    cudaGraphGetNodes(g, nullptr, &nodes);
-    if (!probe_exec) {
-        cuda_check(cudaGraphInstantiate(&probe_exec, g, 0), "probe instantiate");
-        probe_nodes = nodes;
-        std::fprintf(stderr, "ik graph probe: reference graph of width %d with logits %d, %zu nodes\n", nt, n_logits,
-                     nodes);
-        return;
-    }
-    cudaGraphExecUpdateResultInfo info{};
-    const auto t0 = std::chrono::steady_clock::now();
-    const cudaError_t err = cudaGraphExecUpdate(probe_exec, g, &info);
-    const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
-    std::fprintf(stderr,
-                 "ik graph probe: width %d with logits %d, %zu nodes against %zu: update %s (result %d), %.0f us\n", nt,
-                 n_logits, nodes, probe_nodes, cudaGetErrorString(err), (int)info.result, us);
-    (void)cudaGetLastError();
 }
 
 }  // namespace tona::cuda

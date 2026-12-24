@@ -13,6 +13,7 @@
 
 #include "backends/cuda/device.h"
 #include "backends/cuda/host_read.h"
+#include "backends/cuda/host_rows_switch.h"
 #include "backends/cuda/models/inkling2/ik_host_path.h"
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "models/inkling/host_read_price.h"
@@ -35,7 +36,8 @@ inline std::function<double(const std::vector<int>&)> ik_decode_loss(const Inkli
     const double measured = host_read_bytes_per_s();
     return inkling::make_decode_loss(
         std::move(s), dev.bw_gbps * 1e9,
-        (measured > 0.0 ? measured : inkling::kUnmeasuredHostRate) * inkling::kDecodeBandwidthShare, b.cold_share);
+        (measured > 0.0 ? measured : inkling::kUnmeasuredHostRate) * inkling::decode_host_share(host_rows_enabled()),
+        b.cold_share);
 }
 
 // The experts that wait in host RAM as the plan counts them (ik_host_path.h): the shape of the model's expert tensors,
@@ -44,6 +46,7 @@ inline void ik_set_ring(const Inkling2LoopModel& m, IkVramBudget& b, int pass) {
     inkling::RingShape s;
     s.n_layer = b.n_layer, s.loop_start = b.loop_start, s.loop_end = b.loop_end, s.loop_count = b.loop_count;
     s.n_expert = b.n_expert, s.pass_compute_seconds = inkling::cuda_pass_compute_seconds(pass);
+    s.wide_graphs = inkling::cuda_wide_graph_count(pass);
     for (const Inkling2Layer& L : m.layers()) {
         const int64_t g = L.moe.gate_exps ? (int64_t)L.moe.gate_exps->bytes : 0;
         const int64_t d = L.moe.down_exps ? (int64_t)L.moe.down_exps->bytes : 0;

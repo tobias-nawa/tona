@@ -31,6 +31,7 @@ and not `0`. Measurement switches and test hooks are listed at the end ([Diagnos
 | `TONA_RAM_GB` | number | unset | RAM the engine may hold (pinned experts, KV in RAM, conversation buffers); unset: unlimited. |
 | `TONA_VRAM_GB` | number | unset | VRAM the engine may use instead of "all except the reserve". |
 | `TONA_PROMPT_RAM_GB` | number | 12, or derived from `TONA_RAM_GB` | Upper bound of RAM for stored conversations; `0` stores none. |
+| `TONA_MEM_PRESSURE` | `0` or `1` | `1` (`0` with `TONA_DETERMINISTIC=1`) | `0` switches off the 1 Hz RAM pressure hook: no eviction of RAM checkpoints and no idle unload ([features.md](features.md)). |
 
 Start format of `TONA_KV_FORMAT=auto` (bytes per context position in brackets) and the formats a model takes:
 
@@ -217,6 +218,7 @@ Single-kernel path (`engine/backends/hip/kernels/matvec/matvec.hip`, `forward*.h
 | `TONA_PREFILL_SLICE_ADMIT` | number | 1 | Admit eligible waiting requests (short, cache-hit, or higher priority) into free slots at prefill slice boundaries (0: wait for the current prefill to finish). |
 | `TONA_WARMUP` | integer | 1 (HIP), 0 (other) | Run one discarded short prompt (~350 tokens + 8 decoded) right after model load so the first request skips one-time initialization; `0` turns it off, `1` turns it on for other backends. |
 | `TONA_SUFFIX_MIN` | integer | 8 | Minimum match length for a history draft (0: off). |
+| `TONA_LOOP_GUARD` | `act`, `off` | act | Ends a reply that repeats one unit of up to 256 tokens back to back for 4,096 tokens or more (plus the longest run of that unit in the request, so copying a pasted array or table is never ended). Every token is sent as it is made and none is taken back; the reply ends with `finish_reason` `length` (`max_tokens` for the Anthropic API) and the server log names the unit. `loops_stopped` in `/tona/v1/status` counts them. `off` turns it off. |
 | `TONA_DRAFT_N` | integer | 7 | Most drafts per pass (1-7); 3 with `TONA_DETERMINISTIC`. |
 | `TONA_SPEC_OFF` | flag | off | No speculation, one token per pass: the baseline for "what is speculation worth" ([testing.md](../contribute/testing.md#speed-comparison-scriptsabpy)). |
 | `TONA_DRAFT_CALIB` | number | 1 | 0: raw DFlash2 probabilities without online calibration. |

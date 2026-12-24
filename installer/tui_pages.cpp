@@ -43,27 +43,6 @@ std::string gpu_label(const Gpu* g) {
     return name.starts_with(g->vendor) ? name : g->vendor + " " + name;
 }
 
-// A card where no model keeps a context a coding agent can work in (core/setup/kv_plan.h): what is missing, in plain
-// words
-std::string no_model_note(const HwBudget& b) {
-    if (!b.has_gpu || b.one_memory || !fitting_models("coding", b).empty() || !fitting_models("knowledge", b).empty())
-        return "";
-    HwBudget more = b;
-    for (int gb = static_cast<int>(b.vram_gb) + 1; gb <= 64; gb++) {
-        more.vram_gb = gb;
-        if (!fitting_models("coding", more).empty())
-            return std::format(
-                "No model fits this machine: with {:.0f} GB of graphics memory and {:.0f} GB of RAM every "
-                "model would keep less than 8K of context. A card with "
-                "{} GB of graphics memory would do.",
-                b.vram_gb, b.ram_gb, gb);
-    }
-    return std::format(
-        "No model fits this machine: with {:.0f} GB of graphics memory and {:.0f} GB of RAM every model "
-        "would keep less than 8K of context.",
-        b.vram_gb, b.ram_gb);
-}
-
 std::string gpu_text(const Gpu* g) {
     if (!g) return "none found";
     return std::format("{} · {:.0f} GB", gpu_label(g), nominal_vram_gb(g->vram_total));
