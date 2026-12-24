@@ -80,7 +80,7 @@ struct ScopedPrefillYield {
     ScopedPrefillYield(backend::Backend& b, const std::function<void(double)>& cb, double budget_ms, bool fixed_window,
                        const std::function<double()>& clock_ms)
         : be(b), active(cb && b.supports_prefill_layer_yield()) {
-        if (active) be.set_prefill_yield({cb, budget_ms, fixed_window, clock_ms});
+        if (active) be.set_prefill_yield({cb, budget_ms, fixed_window, clock_ms, be.prefill_pause_ms()});
     }
     ~ScopedPrefillYield() {
         if (active) be.set_prefill_yield({});
@@ -418,6 +418,7 @@ size_t Generator::checkpoint_at(const std::vector<int32_t>& prompt, size_t from,
     if (kind == CkKind::fork) ckpt_to_disk(at);  // the ones that move with every request do not go to the SSD
     trim_stash();
     info.swap_ms += ms_since(ts);
+    hand_over(ms_since(ts));  // the stash and the last layers ran without the others; the tail pass follows
     info.ckpt = at;
     return at;
 }

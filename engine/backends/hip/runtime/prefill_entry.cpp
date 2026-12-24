@@ -115,20 +115,6 @@ void end_diag(MegaTap* tap, const EmbedAhead::Wait& w, int n, std::chrono::stead
                  n, w.chunks, w.first_ms, w.later_ms, 100.0 * w.later_ms / std::max(total, 1.0), total);
 }
 
-PrefillYieldState make_yield_state(const backend::PrefillYield& y) {
-    PrefillYieldState s;
-    s.budget_ms = y.budget_ms;
-    s.has_callback = static_cast<bool>(y.fn);
-    s.fixed_window = y.fixed_window;
-    s.test_every = (int)std::max<int64_t>(0, tona::env::integer("TONA_PF_YIELD_TEST_EVERY", 0));
-    if (!s.enabled()) return s;
-    s.slice_start_ms =
-        y.clock_ms
-            ? y.clock_ms()
-            : std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
-    return s;
-}
-
 }  // namespace
 
 bool PrefillRun::begin(Mega& m, const int32_t* tokens, int n) {
@@ -296,7 +282,7 @@ void Mega::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
     int base = 0;  // first token of the running group
     const std::function<const float*(int, int)> emb = [&](int j0, int m) { return ahead.get(base + j0, m); };
     const std::function<void()> pause_emb = [&] { ahead.pause(); };
-    PrefillYieldState ystate = make_yield_state(pf_yield_);
+    PrefillYieldState ystate = backend::make_yield_state(pf_yield_);
     progress::prefill(0, n);
     pf_pass_ = 0;
     PrefillRun::extras_out(*this, plan, n);

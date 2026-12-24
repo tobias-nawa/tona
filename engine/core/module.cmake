@@ -25,6 +25,7 @@ add_test(NAME cycle_gate COMMAND test_cycle_gate)
 set_tests_properties(suffix draft_calib cycle_gate PROPERTIES LABELS unit)
 tona_unit_test(mtp_scorer SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mtp_scorer.cpp
     ${CMAKE_CURRENT_LIST_DIR}/spec/mtp_scorer.cpp LIBS tona_cpu)
+tona_unit_test(prefill_yield_rule SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_prefill_yield_rule.cpp)
 tona_unit_test(kv_dynamic SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_dynamic.cpp)
 tona_unit_test(chunk_backup SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_chunk_backup.cpp)
 tona_unit_test(kv_place_core SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_place.cpp)

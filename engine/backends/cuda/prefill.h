@@ -24,6 +24,7 @@
 #include "backends/cuda/weights.h"
 #include "core/backend_types.h"
 #include "core/image_rows.h"
+#include "core/prefill_yield.h"
 #include "models/qwen35moe/qwen35moe.h"
 
 namespace tona::cuda {
@@ -70,8 +71,9 @@ struct PrefillReq {
     std::vector<float>* nll = nullptr;
     OffloadEngine* offload = nullptr;
     MtpEngine* mtp = nullptr;
-    const std::function<bool()>* stop = nullptr;  // Backend::prefill_abort(), asked at each chunk boundary
-    const backend::ImageRows* rows = nullptr;     // rows and M-RoPE positions of the images in the prompt, or null
+    const std::function<bool()>* stop = nullptr;   // Backend::prefill_abort(), asked at each chunk boundary
+    const backend::ImageRows* rows = nullptr;      // rows and M-RoPE positions of the images in the prompt, or null
+    const backend::PrefillYield* yield = nullptr;  // the others' turn between layers (null: none)
 };
 
 struct PfMem {
@@ -105,6 +107,15 @@ struct PfMem {
     int32_t* all_idx = nullptr;
     float* all_w = nullptr;
     uint8_t* stage_raw[2] = {nullptr, nullptr};
+};
+
+// Where a prefill stands when it gives way: live is true after a layer (the hidden state of the chunk is in the
+// workspace and goes to the host), false between chunks; next_layer and next_tokens are what the early copy goes on
+// with
+struct YieldAt {
+    bool live = false;
+    uint32_t next_layer = 0;
+    int next_tokens = 0;
 };
 
 class PrefillEngine {
@@ -156,6 +167,11 @@ private:
     void early_issue(uint32_t l, int n_tok, int visit);
     void early_next(uint32_t l, int n_tok, int n_after);
     void early_report() const;
+    // prefill_yield.cu
+    void yield_after_layer(const PrefillReq& req, backend::PrefillYieldState& ys, cudaStream_t st, uint32_t l, int nt);
+    void yield_after_chunk(const PrefillReq& req, backend::PrefillYieldState& ys, cudaStream_t st, bool more);
+    void yield_to_others(const PrefillReq& req, backend::PrefillYieldState& ys, cudaStream_t st, const YieldAt& at);
+    int borrowed_evict_layers() const;
     void split_early(std::vector<int>& host_exps, std::vector<std::pair<int, int>>& hit);
     void run_early_experts(const DevMoe& moe, const std::vector<std::pair<int, int>>& hit, cudaStream_t st);
     void enqueue_host_batch(const HostLayerExps& he, const std::vector<int>& host_exps, size_t start, size_t cnt,
@@ -163,6 +179,7 @@ private:
     void build_buckets(uint32_t l, int n_tok, OffloadEngine* offload, std::vector<std::pair<int, int>>& vram_exps,
                        std::vector<int>& host_exps, cudaStream_t st);
     void run_moe_layer(uint32_t l, int n_tok, OffloadEngine* offload, cudaStream_t st);
+    void run_layer(const PrefillReq& req, uint32_t l, int nt, int64_t pos0, cudaStream_t st);
     void run_mtp_kv_batch(int slot, int n_tok, int64_t pos0, MtpEngine& mtp, cudaStream_t st);
     void compute_chunk_nll(int n_tok, int global_off, int total_n, const int32_t* all_toks, std::vector<float>& nll,
                            cudaStream_t st);
@@ -211,6 +228,7 @@ private:
     DevBuf axes_dev_;                    // [chunk_size_][3] (t, h, w), allocated at the first image prompt
     const int32_t* cur_axes_ = nullptr;  // the axes of the chunk being run, null: plain positions
     std::vector<int32_t> host_toks_;
+    PinnedBuf yield_save_;  // toks and H of the workspace while the others use the borrowed expert slots
     PinnedBuf h_exp_ids_, h_exp_w_, h_all_idx_, h_all_w_, h_moe_tasks_;
     std::vector<ExpBucket> buckets_;
     std::vector<uint32_t> dn_idx_map_;
