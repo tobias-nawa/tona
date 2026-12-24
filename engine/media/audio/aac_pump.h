@@ -80,7 +80,7 @@ public:
             const size_t bytes = static_cast<size_t>(h.frames) * static_cast<size_t>(h.channels) * sizeof(int16_t);
             if (buf_.size() < sizeof h + bytes) return State::More;
             std::vector<int16_t> pcm(bytes / sizeof(int16_t));
-            std::memcpy(pcm.data(), buf_.data() + sizeof h, bytes);
+            std::memcpy(pcm.data(), &buf_[sizeof h], bytes);
             buf_.erase(0, sizeof h + bytes);
             if (!emit_(pcm.data(), h.frames, h.channels, h.rate)) return State::Stopped;
         }

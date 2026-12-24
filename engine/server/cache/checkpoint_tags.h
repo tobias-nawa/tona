@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <istream>
+#include <iterator>
 #include <vector>
 
 #include "server/cache/new_file.h"
@@ -20,7 +21,7 @@ inline DiskImageTag to_disk(const backend::ImageTag& t) {
 
 inline backend::ImageTag from_disk(const DiskImageTag& d) {
     backend::ImageTag t{d.begin, d.rows, d.px_w, d.px_h, {}};
-    std::copy(d.hash, d.hash + sizeof d.hash, t.hash.begin());
+    std::copy(std::begin(d.hash), std::end(d.hash), t.hash.begin());
     return t;
 }
 
