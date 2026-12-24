@@ -40,7 +40,7 @@ backend use the same class.
 | `stash_plane_bytes` | no | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
 | `stash_head` | no | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
 | `stash_kv_rows` | no | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
-| `snap_layout` | no | no | no | yes | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no |
+| `snap_layout` | no | no | no | yes | no | no | no | no | no | no | no | yes | no | no | no | no | no | no | yes |
 | `state_bytes` | yes | no | yes | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
 | `dring_bytes` | yes | no | yes | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
 | `kv_row_bytes` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
@@ -86,7 +86,8 @@ backend use the same class.
 - `stash_plane_bytes`, #1638: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
 - `stash_head`, #1638: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
 - `stash_kv_rows`, #1638: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
-- `snap_layout`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
+- `snap_layout`, #1638: cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling
+- `snap_layout`, the default builds the layout from stash_plane_bytes(): hip/inkling, hip/ministral3, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe
 - `state_bytes`, #1638: hip/granite_docling, hip/ministral3, cuda/granite_docling, metal/granite_docling
 - `dring_bytes`, #1638: hip/granite_docling, hip/ministral3, cuda/granite_docling, metal/granite_docling
 - `set_draft_anchor`, #1638: cpu, hip/granite_docling, hip/mega, hip/ministral3, cuda/granite_docling, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp

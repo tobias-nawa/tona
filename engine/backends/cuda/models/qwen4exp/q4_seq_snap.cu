@@ -90,6 +90,19 @@ void Q4Runner::stash_head(backend::HostSnap& out) const {
 
 std::vector<size_t> Q4Runner::stash_plane_bytes() const { return kv_widths(layout_); }
 
+// The planes of the saved rows and the indexer pools (one plane per QSA layer, snap_pool_bytes per layer), so that
+// checkpoints of one conversation share their common prefix
+backend::SnapLayout Q4Runner::snap_layout() const {
+    backend::SnapLayout out;
+    out.kv_plane_bytes = kv_widths(layout_);
+    if (layout_.n_qsa > 0 && h_.idx_dim > 0 && h_.idx_block > 0) {
+        out.pool_planes = layout_.n_qsa;
+        out.pool_row_bytes = static_cast<size_t>(h_.idx_dim) * sizeof(float);
+        out.pool_block = h_.idx_block;
+    }
+    return out;
+}
+
 const uint8_t* Q4Runner::stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const {
     return kv_plane_read(q4_kv_planes(slots_[cur_slot_], layout_).at(plane), row0, rows, scratch, stream_.get());
 }

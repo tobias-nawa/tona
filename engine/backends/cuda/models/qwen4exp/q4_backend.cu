@@ -189,6 +189,7 @@ public:
     // index rows are in the head
     bool stash_in_pieces() const override { return true; }
     std::vector<size_t> stash_plane_bytes() const override { return run_->stash_plane_bytes(); }
+    backend::SnapLayout snap_layout() const override { return run_->snap_layout(); }
     void stash_head(backend::HostSnap& s) const override { run_->stash_head(s); }
     const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override {
         return run_->stash_kv_rows(plane, row0, rows, scratch);

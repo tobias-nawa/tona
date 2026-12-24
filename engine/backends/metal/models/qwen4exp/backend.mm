@@ -203,6 +203,15 @@ public:
     std::vector<size_t> stash_plane_bytes() const override {
         return std::vector<size_t>(2 * (size_t)run_.layout().n_qsa, run_.layout().kv);
     }
+    // The planes above and one pool plane per QSA layer: checkpoints of one conversation share their common prefix
+    backend::SnapLayout snap_layout() const override {
+        const SeqLayout& l = run_.layout();
+        backend::SnapLayout out;
+        out.kv_plane_bytes = stash_plane_bytes();
+        if (l.n_qsa > 0 && l.pool > 0 && l.idx_block > 0)
+            out.pool_planes = l.n_qsa, out.pool_row_bytes = l.pool, out.pool_block = l.idx_block;
+        return out;
+    }
     void stash_head(backend::HostSnap& s) const override { run_.stash_head(s); }
     const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t, uint8_t*) const override {
         return run_.stash_kv_rows(plane, row0);  // shared memory: read where it lies, no copy
