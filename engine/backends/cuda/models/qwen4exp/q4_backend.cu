@@ -20,6 +20,7 @@
 #include "backends/cuda/models/qwen4exp/q4_weights.h"
 #include "backends/cuda/refusal.h"
 #include "backends/cuda/start_outside_dev.h"
+#include "backends/cuda/vision_lend.h"
 #include "backends/cuda/vram_audit.h"
 #include "backends/cuda/vram_tick.h"
 #include "base/env.h"
@@ -61,6 +62,25 @@ OffloadLimits q4_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
     return lim;
 }
 
+// The plan with the image encoder beside the model: kept free only where the arena of the borrowed layers cannot take
+// it. The second chat is decided inside, on the limits of each try.
+VisionPlan<OffloadPlan> plan_with_images(const Qwen4ExpModel& m, const Q4SeqLayout& sl, const KvPlanOptions& kv_opt,
+                                         const OffloadLimits& lim, const backend::CreateOptions& o,
+                                         const Q4CacheInput& terms) {
+    const auto plan_fn = [&](const OffloadLimits& l) {
+        return plan_kv_split<OffloadPlan>(terms.shape, l, kv_opt, [&](const OffloadLimits& h) {
+            return plan_q4_offload_vram(m.plan(), m.hp(), sl, h, terms.mtp_weight_bytes);
+        });
+    };
+    return plan_with_vision<OffloadPlan>(
+        lim, o,
+        [&](OffloadLimits& l) {
+            choose_seq_step(l, plan_fn, nullptr, kContextLossShare);
+            return plan_lowering_ctx(l, plan_fn, [](const OffloadPlan& p) { return p.dense_fits; });
+        },
+        [&](const OffloadPlan& p) { return borrow_arena_min_bytes(p, m.plan().expert_bytes); });
+}
+
 // Where the KV cells lie and, with the context on auto (TONA_CTX_AUTO), how far it goes (cache_choice.h); the rates are
 // this card's: its memory bandwidth and the rate its kernels read mapped host memory at, measured once
 void apply_cache_rule(const Qwen4ExpModel& m, const DeviceInfo& dev, const Q4SeqLayout& sl, const Q4CacheInput& terms,
@@ -92,21 +112,18 @@ public:
         OffloadLimits lim = q4_read_limits(dev_, max_ctx_, seqs);
         const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
         apply_outside(lim, okey);
-        lim.reserve_vram +=
-            static_cast<size_t>(std::max<int64_t>(o.vision_vram_bytes, 0));  // image encoder beside the model
         const size_t mtp_wb = q4_mtp_weight_bytes(o.mtp);
         const KvShape shape{1, 0, sl.kv_row(), sl.kv_row(), 0, static_cast<int>(m.hp().n_expert_used)};
         Q4CacheInput terms;
         terms.shape = shape, terms.mtp_weight_bytes = mtp_wb;
-        apply_cache_rule(m, dev_, sl, terms, lim, kv_opt);
+        OffloadLimits rule_lim = with_vision_reserved(lim, o);
+        apply_cache_rule(m, dev_, sl, terms, rule_lim, kv_opt);
+        lim.max_ctx = rule_lim.max_ctx;
         const int64_t planned_ctx = lim.max_ctx;  // after the rule: only what the dense weights force counts as lowered
-        const auto plan_fn = [&](const OffloadLimits& l) {
-            return plan_kv_split<OffloadPlan>(shape, l, kv_opt, [&](const OffloadLimits& h) {
-                return plan_q4_offload_vram(m.plan(), m.hp(), sl, h, mtp_wb);
-            });
-        };
-        choose_seq_step(lim, plan_fn, nullptr, kContextLossShare);
-        OffloadPlan op = plan_lowering_ctx(lim, plan_fn, [](const OffloadPlan& p) { return p.dense_fits; });
+        const auto vp = plan_with_images(m, sl, kv_opt, lim, o, terms);
+        const OffloadPlan& op = vp.op;
+        lim = vp.lim;
+        loan_.allow(vp.lend);
         note_lowered_ctx("CUDA qwen4exp", planned_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.max_ctx;
         log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);
@@ -161,6 +178,7 @@ public:
     }
 
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override {
+        loan_.check_pass();
         const float* lg = run_->forward(slots, n, k, tok, true);
         stats_.launches += k;
         if (k > 1) stats_.multi_passes += 1;
@@ -169,6 +187,15 @@ public:
     }
 
     void commit(int m) override { run_->commit(m); }
+
+    // The arena the prefill borrows from the tail layers' expert slots (see CudaBackend::lend_scratch of qwen35moe)
+    void* lend_scratch(size_t bytes) override {
+        return loan_.lend(bytes, w_->borrow_arena(), w_->borrow_arena_bytes(), [&] {
+            cuda_check(cudaDeviceSynchronize(), "lend_scratch sync");
+            if (Q4OffloadEngine* off = run_->offload_engine()) off->evict_tail_layers(w_->borrow_layers());
+        });
+    }
+    void return_scratch() override { loan_.give_back(); }
 
     // The tower of the server has to match this model: the rows are as wide as the hidden size and the attention and
     // indexer rotate with the interleaved sections 11, 11, 10 that the kernels hard-code (kernels/mrope.h)
@@ -180,6 +207,7 @@ public:
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
+        const backend::ScratchLoan::Prefill in_prefill(loan_);
         const int min_pf = static_cast<int>(env::integer("TONA_CUDA_PREFILL_MIN", 64));
         const bool images = image_rows_ && std::any_of(tokens, tokens + n, backend::is_virtual_token);
         const bool batched = pf_ && pf_->available();
@@ -306,6 +334,7 @@ private:
     uint32_t vocab_ = 0;
     uint32_t hidden_ = 0;
     bool mrope_ok_ = false;
+    backend::ScratchLoan loan_;                       // the image encoder in the borrowed arena
     const backend::ImageRows* image_rows_ = nullptr;  // rows of the images of the next prefill (set_image_rows)
     std::unique_ptr<Q4Weights> w_;
     std::unique_ptr<Q4Runner> run_;

@@ -409,6 +409,13 @@ inline void resolve_borrow_and_slots(const WeightPlan& wp, const Qwen35Hparams& 
     p.resident = (slots >= p.n_expert);
 }
 
+// Bytes the arena of the borrowed tail layers holds at least (Weights::alloc_borrow_arena adds the 256-byte alignment
+// of each matrix): the room a lender has for the image encoder; 0 where prefill borrows nothing
+inline size_t borrow_arena_min_bytes(const OffloadPlan& p, size_t expert_bytes) {
+    if (!p.borrow_prefill_scratch || p.resident || p.borrow_layers <= 0 || p.slots_per_layer <= 0) return 0;
+    return static_cast<size_t>(p.borrow_layers) * static_cast<size_t>(p.slots_per_layer) * expert_bytes;
+}
+
 inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl,
                                      const OffloadLimits& lim) {
     OffloadPlan p;

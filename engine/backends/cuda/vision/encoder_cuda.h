@@ -24,6 +24,9 @@ public:
 
     // Rows for the language model: plan.tokens() x dims.proj_dim floats
     std::vector<float> encode(const Image& resized, const Plan& plan) override;
+    // Streamed placement: the matrices and the workspace of the next encode calls come from this range (lent by the
+    // backend, tower_vram(...).lent() bytes) instead of an allocation; null: allocate
+    void set_scratch(void* base, size_t bytes) override;
     // Bytes of VRAM held between two images
     size_t resident_bytes() const;
 
