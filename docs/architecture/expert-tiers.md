@@ -142,6 +142,12 @@ Built on the same governor (`TONA_RAM_GOVERNOR`, on; off with `TONA_DETERMINISTI
 - **Cost.** `cudaFreeHost` and the reload of a layer (about 0.5 GB) are logged in ms per event. The CUDA documentation states no
   figure for their cost, and a page-locked allocation is an implicit synchronization point between streams.
 - **Not covered.** The cold KV cache (`kv_cold.h`) is pinned too and has no file to fall back to.
+- **Inkling has no give-back** (CUDA and HIP). Its kernels read the pinned experts in place, so a cold layer would cost
+  speed on every token. The start keeps the reserve R of the user's priority free (`core/memory/host_leave.h`, the same
+  R the governor keeps for the other models). Where that does not fit, a smaller context puts more experts on the
+  card; where that does not help either, the start goes ahead with one warning line naming the missing GB as long as
+  the 4.5 GB floor of the CUDA host headroom stays free; below the floor it refuses. The setup uses the same rule: a
+  machine that would only start with the warning is not offered Inkling, and the note names the free RAM it lacks.
 
 ## 5a. Giving VRAM back at run time (built behind `TONA_VRAM_GOVERNOR`, off by default)
 

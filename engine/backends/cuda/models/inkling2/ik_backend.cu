@@ -25,7 +25,7 @@
 #include "backends/cuda/plan.h"
 #include "backends/cuda/vram_tick.h"
 #include "core/host_logits.h"
-#include "core/memory/budget.h"
+#include "core/memory/host_leave.h"
 #include "core/memory/kv_fit.h"
 #include "models/inkling/host_read_price.h"
 #include "models/inkling/kv_format.h"
@@ -34,15 +34,14 @@
 #include "models/inkling/vram_geometry.h"
 
 namespace tona::cuda {
-
 namespace {
 
 IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,
                             bool has_drafter = false) {
     const Inkling2Hparams& h = m.hp();
     double host_ram = backend::free_ram_bytes();
-    const size_t free_ram_b = static_cast<size_t>(std::max(0.0, host_ram));
-    size_t usable = effective_free_vram(dev.free_vram, dev.total_vram, free_ram_b, dev.integrated);
+    size_t usable = effective_free_vram(dev.free_vram, dev.total_vram, static_cast<size_t>(std::max(0.0, host_ram)),
+                                        dev.integrated);
     const size_t reserve = cuda_startup_reserve_bytes(usable, dev.total_vram, dev.has_watchdog, dev.integrated);
     const double cap_gb = backend::vram_limit_gb();
     if (cap_gb > 0.0) usable = std::min(usable, (size_t)(cap_gb * 1e9));
@@ -81,8 +80,8 @@ IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, i
     b.decode_loss = ik_decode_loss(h, b, dev);
     ik_set_ring(m, b, pass);  // the ring or the direct reads, by one switch (ik_host_path.h)
     b.can_map_host = dev.can_map_host;
-    if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
-    b.free_host_ram = inkling::free_host_bytes_after_headroom(host_ram);
+    const backend::HostRoom room = backend::host_room_now(host_ram);
+    b.free_host_ram = room.leave_reserve, b.floor_host_ram = room.leave_floor;
     return b;
 }
 
@@ -151,6 +150,7 @@ public:
           plan_(ik_make_plan(m, dev_, o.max_ctx, chunk_, use_drafter_)),
           max_ctx_(plan_.max_ctx) {
         if (o.mtp) throw std::runtime_error("CUDA inkling2_loop: an MTP head is not supported");
+        backend::warn_host_short("cuda inkling2", plan_.host_short_bytes);
         // Everything but the KV rows first (weights, experts, drafter, state, the work buffers of every pass shape and
         // the graphs), then the free memory is measured and the rows get what is left above the reserve
         const int64_t planned_ctx = max_ctx_;

@@ -24,11 +24,15 @@ namespace tona::inkling {
 
 // kSmallestOfferedCtx (models/context_floors.h) is planned as KV before experts get VRAM, so a card that holds experts
 // in host RAM still reaches the smallest offered step.
+using ::tona::kContextDisplayStep;
 using ::tona::kSmallestOfferedCtx;
 
 // The decode time a short chat may lose to get more context than the card holds beside all experts is
 // kContextLossShare (models/context_floors.h). Expert slots that move to host RAM pay for the extra context with it.
 using ::tona::kContextLossShare;
+// The grain of the context the host-RAM search runs on: an eighth of the display step, 1,024 positions
+inline constexpr int64_t kHostCtxGrain = kContextDisplayStep / 8;
+
 struct VramBudget {
     int64_t free_vram = 0;           // free VRAM bytes (already capped by TONA_VRAM_GB if set)
     int64_t reserve = 0;             // desktop/safety reserve bytes
@@ -39,7 +43,7 @@ struct VramBudget {
     int64_t bytes_per_pos = 0;       // global KV cache bytes per context position (all caches that grow with it)
     int64_t wanted_ctx = 0;          // requested context length
     int n_expert = 0;                // routed experts per physical layer (128 for Inkling-2-Mini)
-    int64_t free_host_ram = 0;       // available host RAM bytes for offloaded experts (0 = unchecked)
+    int64_t free_host_ram = 0;       // host RAM bytes the experts may take, the reserve left free (0 = unchecked)
     int n_layer = 24;                // total physical MoE layers
     int loop_start = 6;              // first looped core layer (inclusive)
     int loop_end = 18;               // last looped core layer (exclusive)
@@ -59,6 +63,7 @@ struct VramBudget {
     // cold_share[n]: share of the router's picks on the n least picked experts of a layer (pick_order.h); empty:
     // every expert counts the same, so n experts take n / n_expert of the picks
     std::vector<double> cold_share = {};
+    int64_t floor_host_ram = 0;  // host bytes with only the floor left free; above free_host_ram: a warning
 };
 
 struct VramPlan {
@@ -68,6 +73,7 @@ struct VramPlan {
     int n_expert = 0;
     size_t vram_expert_bytes = 0;
     size_t host_expert_bytes = 0;
+    int64_t host_short_bytes = 0;  // host experts beyond free_host_ram that the floor still allowed (a warning)
     bool offload() const {
         if (!vram_experts.empty()) {
             return std::any_of(vram_experts.begin(), vram_experts.end(), [&](int v) { return v < n_expert; });
@@ -81,11 +87,18 @@ inline bool host_ram_fits(size_t host_bytes, int64_t free_host_ram) {
     return host_bytes == 0 || free_host_ram <= 0 || (int64_t)host_bytes <= free_host_ram;
 }
 
+// The host RAM does not hold the experts the plan leaves behind (the caller may try less context, or the floor)
+struct HostRamShort : std::runtime_error {
+    HostRamShort(const std::string& what, int64_t host) : std::runtime_error(what), host_bytes(host) {}
+    int64_t host_bytes;  // the experts the plan leaves in host RAM
+};
+
 inline void check_host_ram(size_t host_bytes, int64_t free_host_ram) {
     if (!host_ram_fits(host_bytes, free_host_ram)) {
-        throw std::runtime_error(
+        throw HostRamShort(
             std::format("Inkling: offloaded experts need {:.1f} GiB of host RAM, only {:.1f} GiB are available",
-                        host_bytes / 1073741824.0, free_host_ram / 1073741824.0));
+                        host_bytes / 1073741824.0, free_host_ram / 1073741824.0),
+            static_cast<int64_t>(host_bytes));
     }
 }
 
@@ -355,7 +368,7 @@ inline VramPlan plan_offload(const VramBudget& b, int L, int64_t exp_total, int6
 //   its context is larger (core layers stay in VRAM, so the speed cost is small; a context of a few thousand tokens
 //   cannot hold one coding-agent prompt);
 // - the offload cannot be planned (host RAM too small): keep the all-in-VRAM layout with its smaller context.
-inline VramPlan plan_vram(const VramBudget& b) {
+inline VramPlan plan_vram_once(const VramBudget& b) {
     const int L = std::max(1, b.n_layer);
     const int64_t exp_total = expert_total_bytes(b);
     const int64_t min_ctx = std::min<int64_t>(b.wanted_ctx, 256);
@@ -378,6 +391,48 @@ inline VramPlan plan_vram(const VramBudget& b) {
         if (off.max_ctx > fit_full && host_ram_fits(off.host_expert_bytes, b.free_host_ram)) return off;
     }
     return detail::plan_all_in_vram(b, L, exp_total, fit_full);
+}
+
+// The start rule for host experts that cannot be given back: the reserve stays free; where it does not fit, a smaller
+// context puts more experts on the card; where that does not help, the floor still allows the start with a
+// warning (host_short_bytes names the missing bytes); below the floor the start is refused.
+inline VramPlan plan_vram(const VramBudget& b) {
+    try {
+        return plan_vram_once(b);
+    } catch (const HostRamShort&) {
+        if (b.floor_host_ram <= 0) throw;
+        VramBudget c = b;
+        c.auto_ctx = false;
+        // The host part falls with the context, so the largest context on the grain that holds the reserve is a
+        // bisection between the smallest offered step and the request
+        const auto fits = [&](int64_t ctx, VramPlan& out) {
+            c.wanted_ctx = ctx;
+            try {
+                out = plan_vram_once(c);
+                return true;
+            } catch (const HostRamShort&) {
+                return false;
+            }
+        };
+        VramPlan best;
+        int64_t lo = kSmallestOfferedCtx, hi = b.wanted_ctx;
+        if (hi > lo && fits(lo, best)) {
+            while (hi - lo > kHostCtxGrain) {
+                const int64_t mid = (lo + hi) / 2 / kHostCtxGrain * kHostCtxGrain;
+                VramPlan at;
+                if (fits(mid, at))
+                    lo = mid, best = std::move(at);
+                else
+                    hi = mid;
+            }
+            return best;
+        }
+        c = b;
+        c.free_host_ram = b.floor_host_ram;
+        VramPlan p = plan_vram_once(c);  // throws the refusal with the floor's numbers
+        p.host_short_bytes = std::max<int64_t>(0, (int64_t)p.host_expert_bytes - b.free_host_ram);
+        return p;
+    }
 }
 
 }  // namespace tona::inkling
