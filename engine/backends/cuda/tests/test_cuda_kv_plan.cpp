@@ -93,7 +93,8 @@ void test_context_that_did_not_fit_gets_a_head() {
     OffloadLimits tight = lim;
     tight.free_ram_bytes = 12 * kGiB;
     const OffloadPlan q = plan_offload_vram_split(wp, hp, sl, tight);
-    EXPECT(q.dense_fits && !q.pin_experts);
+    EXPECT(q.dense_fits && q.pin_expert_bytes < wp.experts);
+    EXPECT(q.pin_expert_bytes + q.kv_pinned_bytes <= tight.free_ram_bytes);
 }
 
 void test_ram_cuts_the_context_not_the_run() {

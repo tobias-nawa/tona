@@ -86,6 +86,7 @@ add_library(tona_backend_cuda STATIC
     models/granite_docling/forward_vision.cu
     models/granite_docling/backend.cu
     models/qwen3_embed/embedder.cu
+    pin/host_exps_tier.cpp
     register.cpp)
 # --fmad=false: a multiply and an add stay two roundings, as in the CPU reference; the kernels write fmaf where the
 # reference has std::fma
@@ -115,7 +116,7 @@ else()
         $<$<COMPILE_LANGUAGE:CUDA>:-O3;-Xcompiler=-Wall,-Wextra,-fPIC>)
 endif()
 
-# The one plain C++ source (register.cpp): the directory option reset above removed the engine's host flags for it too
+# The plain C++ sources (register.cpp, pin/host_exps_tier.cpp): the directory option reset above removed the engine's host flags for it too
 if(MSVC)
     target_compile_options(tona_backend_cuda PRIVATE
         $<$<COMPILE_LANGUAGE:CXX>:/W4;/utf-8;/EHsc;/bigobj;/Zc:preprocessor;/D_CRT_SECURE_NO_WARNINGS;/D_WIN32_WINNT=0x0A00>)

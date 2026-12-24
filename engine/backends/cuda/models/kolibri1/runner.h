@@ -145,6 +145,10 @@ public:
     size_t allocated_bytes() const { return alloc_bytes_ + life_.total_held_bytes(); }
     int64_t router_nans() const { return nan_rows_ + (prefill_ ? prefill_->router_nans() : 0); }
     bool nan_reported() const { return nan_reported_; }
+    // Nothing is queued on the compute or the copy stream: no copy reads a pinned expert
+    bool host_reads_idle() const {
+        return cudaStreamQuery(stream_.get()) == cudaSuccess && (!offload_ || offload_->copies_idle());
+    }
     const OffloadStats* offload_stats() const { return offload_ ? &offload_->stats() : nullptr; }
 
 private:

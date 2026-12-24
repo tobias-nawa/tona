@@ -75,6 +75,7 @@ public:
     int slots_per_layer() const { return slots_per_layer_; }
     // The profile's most picked experts start in the slots (empty without a profile: index order)
     const ExpertSeed& expert_seed() const { return seed_; }
+    void ram_tick(bool idle, bool copies_idle);  // pinned experts under RAM pressure (pin/host_exps_tier.h)
     bool resident() const { return resident_; }
     uint8_t* borrow_arena() const { return borrow_arena_.as<uint8_t>(); }
     size_t borrow_arena_bytes() const { return borrow_arena_.bytes(); }
@@ -92,6 +93,8 @@ private:
     DevQsa upload_qsa(const Layer& src);
     DevDeltaNet upload_dn(const Layer& src);
     void setup_host_exps(const MoeWeights& src, HostLayerExps& dst, bool pin);
+    void finish_host_tier(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPlan& plan, PinSet pins,
+                          const std::vector<bool>& pin_set);
     void alloc_borrow_arena(const Qwen4ExpModel& m, const OffloadPlan& plan);
     void upload_rope(uint32_t rope_dims, float rope_base, DevBuf& out_freq, float& out_mscale);
     void upload_mtp(const MtpHead& src, uint32_t rope_dims);
@@ -115,6 +118,7 @@ private:
     bool experts_pinned_ = false;
     int slots_per_layer_ = 0;
     ExpertSeed seed_;
+    HostExpsTier tier_;
     int borrow_layers_ = 0;
     bool resident_ = true;
 };

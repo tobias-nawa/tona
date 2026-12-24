@@ -91,7 +91,12 @@ public:
         return forward_multi(&s, &nb, 1, tokens);
     }
 
+    // Pinned experts back to the system under RAM pressure, and again when it is gone: only while the compute and copy
+    // streams are idle, so no copy reads the layer that goes (pin/host_exps_tier.h)
+    void ram_tick(bool idle) { w_->ram_tick(idle, run_->host_reads_idle()); }
+
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override {
+        ram_tick(false);
         const float* lg = run_->forward(slots, n, k, tok);
         stats_.launches += k;
         if (k > 1) stats_.multi_passes += 1;
@@ -158,7 +163,10 @@ public:
     void use_slot(int s) override { run_->use_slot(s); }
     bool slot_active(int s) const override { return run_->slot_active(s); }
     bool deactivate_slot(int s) override { return run_->deactivate_slot(s); }
-    bool vram_tick() override { return vram_tick_.tick(info_.vram_bytes); }
+    bool vram_tick() override {
+        ram_tick(true);
+        return vram_tick_.tick(info_.vram_bytes);
+    }
     bool take_park_request() override { return vram_tick_.take_park_request(); }
 
     void draft(int, const float*, int) override { kolibri_unsupported("the DFlash drafter"); }

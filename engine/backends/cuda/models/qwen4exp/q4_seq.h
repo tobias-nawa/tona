@@ -110,6 +110,9 @@ void fill_ple_host(const Qwen4ExpModel& m, const std::vector<int32_t>& prefix, c
 
 class Q4OffloadEngine {
 public:
+    // The copy stream has nothing queued: no copy reads a pinned expert (the tier may give a layer back)
+    bool copies_idle() const { return cudaStreamQuery(copy_stream_.get()) == cudaSuccess; }
+
     Q4OffloadEngine(const Q4Weights& w, const Hparams& h);
     ~Q4OffloadEngine();
     Q4OffloadEngine(const Q4OffloadEngine&) = delete;

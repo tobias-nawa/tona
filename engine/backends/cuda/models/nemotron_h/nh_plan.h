@@ -315,7 +315,7 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
         return out;
     }
 
-    plan_host_tier(wp, lim, p);
+    plan_host_tier(wp, lim, p, true);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
     const size_t base_fixed = emb_vram + wp.dense + state_kv + (160ull * 1024 * 1024);
     p.prefill_scratch_bytes = 0;

@@ -97,6 +97,9 @@ struct NhRouteCopy {
 
 class NhOffloadEngine {
 public:
+    // The copy stream has nothing queued: no copy reads a pinned expert (the tier may give a layer back)
+    bool copies_idle() const { return cudaStreamQuery(copy_stream_.get()) == cudaSuccess; }
+
     NhOffloadEngine(const NhWeights& w, const NemotronHparams& h);
     ~NhOffloadEngine();
 
