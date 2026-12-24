@@ -173,7 +173,8 @@ int report_difference(const std::string& a, const std::string& b) {
     return 1;
 }
 
-// A crop of the page first: its tower rows against the oracle, with one token of text. False: no card.
+// A crop of the page first: its tower rows against the oracle, with one token of text. False: no card, or the reader
+// fell back to the CPU.
 bool probe_tower(const Files& files, const GenerateRequest& req, const std::vector<uint8_t>& rgb) {
     Stage probe;
     probe.compare_tower = true, probe.threads = files.threads;
@@ -193,6 +194,10 @@ bool probe_tower(const Files& files, const GenerateRequest& req, const std::vect
     Times t_probe;
     (void)run(files, small_req, probe_offer, &t_probe);
     std::printf("probe: tower calls %d\n", probe.tower_calls);
+    if (probe.tower_calls == 0) {
+        std::fprintf(stderr, "the card path was not used for the crop (fell back to the CPU): stopping\n");
+        return false;
+    }
     return true;
 }
 
