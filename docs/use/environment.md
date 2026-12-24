@@ -31,6 +31,7 @@ and not `0`. Measurement switches and test hooks are listed at the end ([Diagnos
 | `TONA_RAM_GB` | number | unset | RAM the engine may hold (pinned experts, KV in RAM, conversation buffers); unset: unlimited. |
 | `TONA_VRAM_GB` | number | unset | VRAM the engine may use instead of "all except the reserve". |
 | `TONA_PROMPT_RAM_GB` | number | 12, or derived from `TONA_RAM_GB` | Upper bound of RAM for stored conversations; `0` stores none. |
+| `TONA_MEM_PRESSURE` | `0` or `1` | `1` (`0` with `TONA_DETERMINISTIC=1`) | `0` switches off the 1 Hz RAM pressure hook: no eviction of RAM checkpoints and no idle unload ([features.md](features.md)). |
 
 Start format of `TONA_KV_FORMAT=auto` (bytes per context position in brackets) and the formats a model takes:
 

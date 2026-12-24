@@ -1,8 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Hardware detection on macOS (Apple silicon): sysctl and the Mach VM statistics, no root, no Metal. The GPU shares
-// the RAM; how much of it Metal lets a process keep resident is estimated here, the engine reads the exact value
-// (MTLDevice.recommendedMaxWorkingSetSize) at start.
+// Hardware detection on macOS (Apple silicon): sysctl and the Mach VM statistics, no root. The GPU shares the RAM;
+// how much of it Metal lets a process keep resident is read from the Metal device (hw_macos_gpu.mm), as the engine
+// reads it at start, and estimated only where the device does not say.
 #ifdef __APPLE__
 #include <mach/mach.h>
 #include <sys/sysctl.h>
@@ -12,6 +12,7 @@
 #include <cstring>
 
 #include "core/hw.h"
+#include "core/hw/hw_macos_gpu.h"
 
 namespace tona::install {
 
@@ -42,11 +43,15 @@ int64_t available_bytes() {
     return pages * static_cast<int64_t>(vm_kernel_page_size);
 }
 
-// The GPU working set: the wired limit if the user set one (iogpu.wired_limit_mb), else 78 % of the RAM, the share
-// measured on the M1 Max 32 GB (26.8 of 34.4 GB, engine/backends/metal/AGENTS.md); other sizes are not measured.
-int64_t gpu_working_set(int64_t ram) {
-    const int64_t mb = sysctl_number("iogpu.wired_limit_mb");
-    return mb > 0 ? mb << 20 : ram / 100 * 78;
+// The GPU working set: the wired limit if the user set one (iogpu.wired_limit_mb), else what the Metal device
+// recommends (the engine reads the same value), else 78 % of the RAM as an estimate: the share measured on the M1 Max
+// 32 GB (26.8 of 34.4 GB, engine/backends/metal/AGENTS.md), not on other sizes. `estimated` says which of the last two.
+int64_t gpu_working_set(int64_t ram, bool& estimated) {
+    estimated = false;
+    if (const int64_t mb = sysctl_number("iogpu.wired_limit_mb"); mb > 0) return mb << 20;
+    if (const int64_t device = metal_working_set_bytes(); device > 0) return device;
+    estimated = true;
+    return ram / 100 * 78;
 }
 
 // "Apple M1 Max" -> "apple-m1-max", as in the backend's info name (metal-apple-m1-max)
@@ -73,7 +78,7 @@ void detect_macos(Hardware& h) {
     g.vendor = "Apple";
     g.name = h.cpu;
     g.arch = chip_id(h.cpu);
-    g.vram_total = gpu_working_set(h.ram_total);
+    g.vram_total = gpu_working_set(h.ram_total, g.vram_estimated);
     h.gpus.push_back(g);
 }
 

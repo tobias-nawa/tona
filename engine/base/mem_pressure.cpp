@@ -79,11 +79,11 @@ PsiMemory parse_psi_memory(std::string_view text) {
 Level evaluate_level(const PsiMemory& psi, double free_bytes, double reserve_bytes, bool os_warn, bool os_critical) {
     const bool ram_known = reserve_bytes > 0.0 && free_bytes >= 0.0;
     const bool psi_crit = psi.valid && (psi.some_avg10 > 50.0 || psi.full_avg10 > 10.0);
-    const bool ram_crit = ram_known && free_bytes < reserve_bytes * 0.25;
+    const bool ram_crit = ram_known && free_bytes < reserve_bytes * kCriticalFreeFraction;
     if (os_critical || psi_crit || ram_crit) return Level::Critical;
 
     const bool psi_tight = psi.valid && psi.some_avg10 > 20.0;
-    const bool ram_tight = ram_known && free_bytes < reserve_bytes * 0.50;
+    const bool ram_tight = ram_known && free_bytes < reserve_bytes * kTightFreeFraction;
     if (os_warn || psi_tight || ram_tight) return Level::Tight;
     return Level::Normal;
 }
