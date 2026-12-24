@@ -33,13 +33,15 @@ add_custom_command(OUTPUT ${DESKTOP_ICONS_DATA}
 # Core without a UI: detection, packages, recommendation, estimate, steps, the flow of the pages and the plan on the
 # command line, backend modules
 set(TONA_CORE_SOURCES)
-foreach(f sys hw speed disk pkgs plan config steps context_plan report catalog model_fetch licence policy/use_policy unit release_steps
+foreach(f sys hw speed disk pkgs plan config steps report catalog model_fetch licence policy/use_policy unit release_steps
          autostart desktop/launcher flow flow_settings space room describe step_text cli_args cli_plan start port progress shell_path preflight)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/${f}.cpp)
 endforeach()
-foreach(f chips score recommend kv_plan kv_head ranking unified_room)
+foreach(f chips score recommend ranking)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/setup/${f}.cpp)
 endforeach()
+include(${CMAKE_CURRENT_LIST_DIR}/kv_plan_sources.cmake)  # kv_plan, kv_head, unified_room, context_plan
+list(APPEND TONA_CORE_SOURCES ${TONA_KV_PLAN_SOURCES})
 foreach(f release_base write_atomic)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/release/${f}.cpp)
 endforeach()

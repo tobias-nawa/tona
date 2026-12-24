@@ -117,9 +117,10 @@ public:
         s.ram_gb = engine_ram_limit_gb(h.ram_total / GB);
         // VRAM: what is free now; no limit is written, the engine takes the free memory at its start less its reserve
         if (const Gpu* g = pick(h)) {
-            s.vram_gb = std::floor((g->vram_total - g->vram_used) / GB * 10) / 10;
+            s.vram_gb = std::floor((g->vram_total - g->vram_used - g->vram_reserved) / GB * 10) / 10;
             s.vram_total_gb = static_cast<double>(g->vram_total) / GB;
             s.vram_used_gb = static_cast<double>(std::max<int64_t>(0, g->vram_used)) / GB;
+            s.vram_reserved_gb = static_cast<double>(g->vram_reserved) / GB;
             s.vram_headless = g->headless;
             s.gpu_gbs = cuda_gpu_gbs(g);
             s.gpu_fp8 = has_fp8_cores(g->arch);
