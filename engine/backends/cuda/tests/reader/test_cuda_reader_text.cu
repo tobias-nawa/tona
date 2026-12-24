@@ -65,6 +65,11 @@ void run(const Files& f, const char* label, double bound) {
     const VisionHparams vh = read_vision_hparams(gv);
     const TextWeights tw = bind_text(gt, th);
     const VisionWeights vw = bind_vision(gv, vh);
+    // The attention kernel has the head sizes of the real model (64 and 128); the synthetic file has 16
+    if (th.head_dim != 64 && th.head_dim != 128) {
+        std::printf("%s: SKIPPED, no kernel for head size %d\n", label, th.head_dim);
+        return;
+    }
     ReaderBuild build;
     build.text = &th, build.text_weights = &tw, build.vision = &vh, build.vision_weights = &vw;
     build.limits = reader_limits(th, vh);

@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <vector>
@@ -28,11 +29,18 @@ using Logits = std::vector<std::vector<float>>;
 
 int run_two_chats(tona::backend::Backend& bk, size_t V);
 
+// Which byte the loan writes over the block: the default is the pattern; TONA_TEST_LEND_FILL=-1 only lends and returns
+// (separates the copy of the rows from the effect of the pattern), 0 clears the block
+int fill_byte() {
+    const char* v = std::getenv("TONA_TEST_LEND_FILL");
+    return v ? std::atoi(v) : 0xA5;
+}
+
 void loan_with_pattern(tona::backend::Backend& b) {
     void* p = b.lend_scratch(b.lend_capacity());
     EXPECT(p != nullptr);
     if (!p) return;
-    EXPECT(cudaMemset(p, 0xA5, b.lend_capacity()) == cudaSuccess);
+    if (fill_byte() >= 0) EXPECT(cudaMemset(p, fill_byte(), b.lend_capacity()) == cudaSuccess);
     EXPECT(cudaDeviceSynchronize() == cudaSuccess);
     b.return_scratch();
 }
@@ -70,14 +78,22 @@ int run(bool f16, const std::string& path) {
     run_steps(*bk, seq, kAt, V, got);
     int bad = 0;
     for (size_t i = 0; i < ref.size(); i++) bad += got[i] != ref[i];
+    std::printf("  scenario 1 (single passes): %d not bit-identical (fill %d)\n", bad, fill_byte());
 
-    // 2. a prefill to kAt, loan, then the rest by single passes
+    // 2. a prefill to kAt, loan, then the rest by single passes. The prefill kernels write other rows than single
+    // passes (other products), so the reference is the same prefill without a loan.
+    bk->reset();
+    bk->prefill(seq.data(), kAt, nullptr);
+    Logits ref_prefill;
+    run_steps(*bk, seq, kAt, V, ref_prefill);
     bk->reset();
     bk->prefill(seq.data(), kAt, nullptr);
     loan_with_pattern(*bk);
     Logits after_prefill;
     run_steps(*bk, seq, kAt, V, after_prefill);
-    for (size_t i = 0; i < after_prefill.size(); i++) bad += after_prefill[i] != ref[kAt + i];
+    const int bad1 = bad;
+    for (size_t i = 0; i < after_prefill.size(); i++) bad += after_prefill[i] != ref_prefill[i];
+    std::printf("  scenario 2 (prefill): %d not bit-identical\n", bad - bad1);
 
     // 3. a pass of 3 that is not committed yet at the loan, then commit 3 and go on
     bk->reset();
@@ -88,7 +104,9 @@ int run(bool f16, const std::string& path) {
     bk->commit(3);
     third.resize(0);
     run_steps(*bk, seq, kAt + 3, V, third);
+    const int bad2 = bad;
     for (size_t i = 0; i < third.size(); i++) bad += third[i] != ref[kAt + 3 + i];
+    std::printf("  scenario 3 (pass of 3 in flight): %d not bit-identical\n", bad - bad2);
 
     bad += run_two_chats(*bk, V);
     std::printf("ministral3 cuda lend (%s KV): %zu rows, %d not bit-identical\n", f16 ? "F16" : "int8",
