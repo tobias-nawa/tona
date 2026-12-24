@@ -105,6 +105,7 @@ __global__ void __launch_bounds__(W * 32) k_fattn_prefill_wave(FattnPrefillArgs 
     const int64_t wave_last = t0 < a.n_tokens ? a.pos0 + std::min(t0 + TT, a.n_tokens) - 1 : -1;
     const int64_t row_pos = a.pos0 + tok;
     const fa::KvHead kv{a.kv, a.row, a.nkv, kvh, a.kv_cold, a.kv_hot};
+    s.nt = a.zero_masked_v ? TT : 0, s.g_sh = __builtin_ctz(G);
     for (int64_t c0 = 0; c0 < n_keys; c0 += CCB) {
         const int cn = (int)std::min<int64_t>(CCB, n_keys - c0);
         lds_sync();
@@ -118,6 +119,7 @@ __global__ void __launch_bounds__(W * 32) k_fattn_prefill_wave(FattnPrefillArgs 
             float m = s.m, l = s.l, al;
             const fa::half8 pb = fw::softmax(fw::scores<HD, CCB>(s, Ks, sub, lane), valid, m, l, al, lane);
             s.m = m, s.l = l;
+            s.cells0 = (int)std::clamp<int64_t>(a.pos0 + t0 - cb + 1, -16, 16);
             fw::accumulate<HD, CCB>(s, Vt, sub, pb, al, lane);
         }
     }
