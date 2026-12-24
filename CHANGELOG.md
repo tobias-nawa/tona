@@ -153,11 +153,12 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   graphics memory (329 to 39 MiB taken outside the engine's buffers). At each start the engine measures what the driver
   takes beside its buffers and counts it at the next start.
 - The setup shows the context the engine will really give, not an estimate of its own, and plans a Mac from the memory
-  its GPU can really use. On a Mac with 16 GB it offers Ministral 3 14B for knowledge (37,844 positions) instead of a
-  model that would not start. On Macs with 18 GB the setup recommends Ministral 3 with 58,299 tokens instead of
+  its GPU can really use. On a Mac with 16 GB it offers Ministral 3 14B for knowledge (37,013 positions) instead of a
+  model that would not start. On Macs with 18 GB the setup recommends Ministral 3 with 57,468 tokens instead of
   Inkling 2 Mini, because Inkling leaves too little graphics memory beside other programs and answers could become
-  several times slower. 24 GB: Ministral 3 with 109,276; 32 GB: Ministral 3 with 178,710, Ornith with 143,360 and Qwen4
-  with 152,576. DECIDE AT THE FREEZE (these Mac numbers are checked again on the freeze head).
+  several times slower. 32 GB: Ministral 3 with 177,879, Ornith with 139,264, Bolt and Inkling with 262,144; all four
+  started without a warning of the engine. The setup leaves the top of what an idle desktop holds in graphics memory
+  (0.57 GB) free. DECIDE AT THE FREEZE (24 GB Ministral 3 and 32 GB Qwen4: checked on the freeze head).
 - While a displaced chat is written to the SSD, other requests keep being answered.
 - On a Mac, stopping a question frees the engine at once: the next small answer comes after 2.7 s instead of 7.5 s (Inkling 2 Mini).
 - A busy engine is no longer reported as stopped in the app, `tona update`, `tona ocr` and `tona transcribe`; the app
