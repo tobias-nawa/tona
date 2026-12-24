@@ -40,6 +40,17 @@ inline int64_t kv_next_step(int64_t cur_cells, int64_t needed_cells, int64_t max
     return std::min(cap, max_cells);
 }
 
+// Read-only form of the growth of a KV that allocates in steps: do `positions` fit, given `cur_cells` held, the bytes
+// of one cell over all layers and the free bytes (with whatever the old plane that lives beside the new one needs
+// already taken off)? Positions past max_cells count as max_cells, positions inside the cells held always fit.
+inline bool kv_step_fits(int64_t cur_cells, int64_t positions, int64_t max_cells, int64_t init_step, size_t row_bytes,
+                         int64_t free_bytes) {
+    const int64_t want = std::min(positions, max_cells);
+    if (want <= cur_cells) return true;
+    const int64_t next = kv_next_step(cur_cells, want, max_cells, init_step);
+    return next >= want && (next - cur_cells) * static_cast<int64_t>(row_bytes) <= free_bytes;
+}
+
 // The most cells one plane holds just before it is replaced in the growth up to max_cells: the old plane that lives
 // next to the new one while it is copied. A planner adds this many cells of one plane to the final size; the sum is the
 // highest the buffer needs at once when it grows plane by plane (kv_growth_peak_cells is the one function the plan

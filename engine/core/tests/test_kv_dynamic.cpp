@@ -364,6 +364,18 @@ void test_kv_blocker_slot() {
     EXPECT(kv_blocker_slot({7, 7, 7}, 1) == 0);  // equal holders: the lowest slot
 }
 
+// The read-only growth: held cells always fit, a step fits when its bytes are free, past max counts as max
+void test_kv_step_fits() {
+    using tona::backend::kv_step_fits;
+    constexpr int64_t kMax = 1 << 20, kStep = 16384;
+    EXPECT(kv_step_fits(kStep, 100, kMax, kStep, 1000, 0));                        // inside the cells held
+    EXPECT(!kv_step_fits(kStep, kStep + 1, kMax, kStep, 1000, 1000 * kStep - 1));  // the next step is 16K cells
+    EXPECT(kv_step_fits(kStep, kStep + 1, kMax, kStep, 1000, 1000 * kStep));
+    EXPECT(kv_step_fits(0, 10, kMax, kStep, 1000, 1000 * kStep));                  // the first step
+    EXPECT(!kv_step_fits(kStep, 5 * kStep, kMax, kStep, 1000, 1000 * 2 * kStep));  // 5 steps want 8 steps of cells
+    EXPECT(kv_step_fits(kMax, 5 * kMax, kMax, kStep, 1000, 0));                    // past max counts as max
+}
+
 }  // namespace
 
 int main() {
@@ -377,5 +389,6 @@ int main() {
     test_stepped_and_vmm_slot_accounting();
     test_live_kv_pos();
     test_kv_blocker_slot();
+    test_kv_step_fits();
     return tona::test::finish("kv_dynamic");
 }

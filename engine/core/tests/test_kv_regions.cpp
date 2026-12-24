@@ -174,6 +174,26 @@ void test_total_without_alignment() {
 
 }  // namespace
 
+// fits() answers like grow() would and changes nothing: no room while the other chat sits behind, room after it left
+void test_fits_is_read_only() {
+    KvRegions r(kTotal);
+    EXPECT(r.fits(kA, kTotal) && !r.find(kA));  // a lone chat: all rows, and the question placed nothing
+    r.place(kA);
+    r.note_used(kA, 1000);
+    r.place(kB);
+    const int64_t cap_a = r.find(kA)->rows;
+    const auto before = r.segments();
+    EXPECT(r.fits(kA, cap_a));
+    EXPECT(!r.fits(kA, cap_a + 1));  // B is in the way
+    EXPECT(!r.fits(kB, r.find(kB)->rows + 1));
+    EXPECT(!r.fits(kA, kTotal + 1));
+    EXPECT(r.segments().size() == before.size() && r.segments()[0].rows == before[0].rows);
+    r.release(kB);
+    EXPECT(r.fits(kA, cap_a + 1) && r.fits(kA, kTotal));
+    r.release(kA);
+    EXPECT(r.fits(kB, 100));  // an owner without rows: placed on the copy
+}
+
 int main() {
     return guard("kv_regions", [&] {
         return run("kv_regions", [&] {
@@ -185,6 +205,7 @@ int main() {
             test_free_start_and_page_reader();
             test_full_buffer_has_no_room();
             test_total_without_alignment();
+            test_fits_is_read_only();
         });
     });
 }
