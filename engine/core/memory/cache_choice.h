@@ -155,6 +155,52 @@ inline int most_agents(const CacheChoiceInput& in) {
     return in.agents_vary ? std::max(in.limits.seqs, kvrows::kMaxAgentsAll) : in.limits.seqs;
 }
 
+// What a point of the walk can still give against the best context so far
+enum class Reach { kNoFit, kNoMore, kMore };
+
+// choose_cache's own test of one context: does a placement of it keep the loss limit against `base_ms`?
+inline bool admits(const CacheRule& r, const CacheModel& m, double base_ms, int64_t ctx) {
+    CachePlacement p;
+    return best_placement(r, m, base_ms / (1.0 - r.loss_share), ctx, p);
+}
+
+// Whether choose_cache(m, asked, base_ms) can give more than `best`: the first context of the grid above it must be
+// admissible, as the context it searches is the largest admissible one (the loss is monotone in the context, the
+// premise of its bisection). The price of the whole choice (about ten contexts, each a plan) is then paid only where it
+// can matter. kNoFit: not even the base context fits, the choice has no placement.
+inline Reach reach_of(const CacheRule& r, const CacheModel& m, int64_t asked, double base_ms, int64_t best) {
+    const int64_t base = std::min(r.base_ctx, asked);
+    if (m.slots(base, base) <= 0) return Reach::kNoFit;
+    const int64_t next = (best / r.grain + 1) * r.grain, hi = asked / r.grain * r.grain;
+    if (next <= base / r.grain * r.grain) return Reach::kMore;  // the base context itself is above the best
+    // choose_cache tries the asked context first and takes it where it is admissible, so that one counts as well: a
+    // context just above the best can fail where the asked one passes
+    if (next > hi) return Reach::kNoMore;
+    return admits(r, m, base_ms, hi) || admits(r, m, base_ms, next) ? Reach::kMore : Reach::kNoMore;
+}
+
+// The reach of the choice at this very point (choose_here)
+inline Reach reach_here(const CacheChoiceInput& in, int64_t best) {
+    const CacheRule r = cache_rule();
+    const CacheModel m = cache_model(in);
+    return reach_of(r, m, in.limits.max_ctx, base_price(r, m, in.limits.max_ctx), best);
+}
+
+// The reach of the choice with the head as a variant (choose_with_head): that of the better variant, each against the
+// faster base of both
+inline Reach reach_with_head(const CacheChoiceInput& on, int64_t best) {
+    const CacheRule r = cache_rule();
+    const CacheChoiceInput off = without_head(on);  // the models hold references to their inputs
+    const CacheModel m_on = cache_model(on), m_off = cache_model(off);
+    const double base_ms = head_base_ms(m_on, m_off, on.limits.max_ctx);
+    const Reach a = base_price(r, m_on, on.limits.max_ctx) > 0.0 ? reach_of(r, m_on, on.limits.max_ctx, base_ms, best)
+                                                                 : Reach::kNoFit;
+    const Reach b = base_price(r, m_off, on.limits.max_ctx) > 0.0 ? reach_of(r, m_off, on.limits.max_ctx, base_ms, best)
+                                                                  : Reach::kNoFit;
+    if (a == Reach::kMore || b == Reach::kMore) return Reach::kMore;
+    return a == Reach::kNoMore || b == Reach::kNoMore ? Reach::kNoMore : Reach::kNoFit;
+}
+
 // What the walk of best_at_or_below has so far
 struct Walk {
     HeadChoice best;
@@ -162,12 +208,18 @@ struct Walk {
 };
 
 // The agent counts of one point of the lattice; true where a start fits at it
-template <class Choose>
-bool walk_point(size_t f, int most, CacheChoiceInput& at, Walk& w, Choose choose) {
+template <class Choose, class ReachFn>
+bool walk_point(size_t f, int most, CacheChoiceInput& at, Walk& w, Choose choose, ReachFn reach) {
     bool fits = false;
     at.limits.free_vram = f;
     for (int n = at.limits.seqs; n <= most; n++) {
         at.limits.seqs = n;
+        const Reach rc = w.any ? reach(at, w.best.placement.ctx) : Reach::kMore;
+        if (rc == Reach::kNoFit) break;
+        if (rc == Reach::kNoMore) {  // a start that fits and gives no more than the best: not priced
+            fits = true;
+            continue;
+        }
         const HeadChoice c = choose(at);
         if (c.placement.slots <= 0) break;  // a start that does not fit with these agents does not fit with more
         fits = true;
@@ -183,8 +235,8 @@ bool walk_point(size_t f, int most, CacheChoiceInput& at, Walk& w, Choose choose
 // for more agents runs with fewer) never give less. The first point with the largest context wins. The walk ends where
 // no start fits, or at once where the asked context is reached. `choose` gives the HeadChoice at one point (with the
 // reserve the engine takes there).
-template <class Choose>
-HeadChoice best_at_or_below(const CacheChoiceInput& in, int most, Choose choose) {
+template <class Choose, class ReachFn>
+HeadChoice best_at_or_below(const CacheChoiceInput& in, int most, Choose choose, ReachFn reach) {
     constexpr size_t kPointsPerSlot = 8;
     const size_t unit = std::max<size_t>(1, in.slot_step_bytes / kPointsPerSlot);
     CacheChoiceInput at = in;  // one copy for the whole walk: the plan and the price own tables
@@ -192,7 +244,7 @@ HeadChoice best_at_or_below(const CacheChoiceInput& in, int most, Choose choose)
     Walk w;
     for (size_t f = top; f > 0 && (!w.any || w.best.placement.ctx < in.limits.max_ctx); f -= std::min(f, unit)) {
         at.limits.seqs = in.limits.seqs;
-        if (!walk_point(f, most, at, w, choose) && f != top)
+        if (!walk_point(f, most, at, w, choose, reach) && f != top)
             break;  // a start that does not fit here does not fit with less
     }
     if (!w.any) {  // nothing fits on the lattice: the card's own start decides
@@ -231,9 +283,10 @@ inline CachePlacement settle_here(const CacheChoiceInput& in, const CachePlaceme
 // come from a smaller card: `made_at_free` is the free memory it was made at, where its loss limit holds.
 inline CachePlacement choose_placement(const CacheChoiceInput& in, size_t* made_at_free = nullptr,
                                        int* made_for_seqs = nullptr) {
-    const HeadChoice c = detail::best_at_or_below(in, detail::most_agents(in), [](const CacheChoiceInput& at) {
-        return HeadChoice{detail::choose_here(at), true, 0.0, 0.0, 0};
-    });
+    const HeadChoice c = detail::best_at_or_below(
+        in, detail::most_agents(in),
+        [](const CacheChoiceInput& at) { return HeadChoice{detail::choose_here(at), true, 0.0, 0.0, 0}; },
+        [](const CacheChoiceInput& at, int64_t best) { return detail::reach_here(at, best); });
     if (made_at_free != nullptr) *made_at_free = c.free_vram;
     if (made_for_seqs != nullptr) *made_for_seqs = c.seqs;
     if (c.free_vram == in.limits.free_vram && c.seqs == in.limits.seqs) return c.placement;
@@ -244,9 +297,10 @@ inline CachePlacement choose_placement(const CacheChoiceInput& in, size_t* made_
 
 // The head as a variant, with the same guarantee: the best choice at this free memory and below
 inline HeadChoice choose_head_placement(const CacheChoiceInput& on) {
-    HeadChoice c = detail::best_at_or_below(on, detail::most_agents(on), [](const CacheChoiceInput& at) {
-        return choose_with_head(at, without_head(at), false);
-    });
+    HeadChoice c = detail::best_at_or_below(
+        on, detail::most_agents(on),
+        [](const CacheChoiceInput& at) { return choose_with_head(at, without_head(at), false); },
+        [](const CacheChoiceInput& at, int64_t best) { return detail::reach_with_head(at, best); });
     if (c.free_vram != on.limits.free_vram || c.seqs != on.limits.seqs) {
         CacheChoiceInput made = on;  // the point the context was made at: the faster base of both variants is the limit
         made.limits.free_vram = c.free_vram, made.limits.seqs = c.seqs;
