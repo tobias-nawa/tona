@@ -16,6 +16,7 @@
 #include "core/memory/second_chat.h"
 #include "core/memory/start_terms.h"
 #include "core/setup/bolt_files.h"
+#include "core/setup/host_note.h"
 #include "core/setup/kolibri_files.h"
 #include "core/setup/kv_plan.h"
 #include "core/setup/ornith_plan.h"
@@ -34,7 +35,9 @@ tona::cuda::OffloadLimits limits_of(const Settings& s) {
     lim.max_ctx = s.ctx, lim.seqs = s.seqs;
     lim.free_vram = static_cast<size_t>(std::max(0.0, s.vram_gb * GB - tona::backend::kCudaContextBytes));
     lim.reserve_vram = static_cast<size_t>(engine_reserve_gb(s) * GB);
-    lim.free_ram_bytes = lim.total_ram_bytes = static_cast<size_t>(s.ram_gb * GB);
+    lim.free_ram_bytes = static_cast<size_t>(s.ram_gb * GB);
+    lim.total_ram_bytes = static_cast<size_t>(machine_ram_gb(s) * GB);  // R grows with the machine, as in the engine
+    lim.priority = tona::backend::priority_of(s.priority);
     return lim;
 }
 

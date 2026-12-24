@@ -8,6 +8,7 @@
 #include "backends/cuda/models/qwen4exp/q4_cache.h"
 #include "core/memory/start_terms.h"
 #include "core/pcie_rate.h"
+#include "core/setup/host_note.h"
 #include "core/setup/kv_plan.h"
 #include "core/setup/ornith_plan.h"
 #include "models/inkling/vram_constants.h"
@@ -52,7 +53,10 @@ CardTerms card_terms(const Settings& s, int agents, int64_t asked) {
     const auto card = static_cast<size_t>(std::max(0.0, s.vram_gb * GB - tona::backend::kCudaContextBytes));
     t.limits.max_ctx = asked, t.limits.seqs = agents;
     t.limits.free_vram = card, t.limits.reserve_vram = static_cast<size_t>(engine_reserve_gb(s) * GB);
-    t.limits.free_ram_bytes = t.limits.total_ram_bytes = static_cast<size_t>(s.ram_gb * GB);
+    t.limits.free_ram_bytes = static_cast<size_t>(s.ram_gb * GB);
+    t.limits.total_ram_bytes =
+        static_cast<size_t>(machine_ram_gb(s) * GB);  // R grows with the machine, as in the engine
+    t.limits.priority = tona::backend::priority_of(s.priority);
     t.limits.enable_mtp = s.drafter == "mtp";
     // the card's own link is measured by the engine at its start; the setup takes the link the card reports (the
     // reference link when it does not) times the share of it that a kernel reads at
