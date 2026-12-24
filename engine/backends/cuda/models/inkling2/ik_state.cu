@@ -52,6 +52,7 @@ void IkForward::Impl::recover() {
     invalidate_graphs();
     graph_narrow.clear();
     graph_wide.clear();
+    graph_starts.clear();
     cuda_check(cudaDeviceSynchronize(), "ik recover sync");
     reset();
 }

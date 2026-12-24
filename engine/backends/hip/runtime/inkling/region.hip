@@ -14,15 +14,17 @@
 
 namespace tona::gpu::inkling {
 
+void Forward::destroy_set(GraphSet& gs) noexcept {
+    if (gs.exec) (void)hipGraphExecDestroy(gs.exec), gs.exec = nullptr;
+    for (auto*& e : gs.verify)
+        if (e) (void)hipGraphExecDestroy(e), e = nullptr;
+}
+
 void Forward::release() noexcept {
     if (exec_) (void)hipGraphExecDestroy(exec_), exec_ = nullptr;
     for (auto*& e : verify_exec_)
         if (e) (void)hipGraphExecDestroy(e), e = nullptr;
-    for (auto& [row0, gs] : graph_sets_) {
-        if (gs.exec) (void)hipGraphExecDestroy(gs.exec);
-        for (auto* e : gs.verify)
-            if (e) (void)hipGraphExecDestroy(e);
-    }
+    for (auto& [row0, gs] : graph_sets_) destroy_set(gs);
     graph_sets_.clear();
     if (cap_) (void)hipStreamDestroy(cap_), cap_ = nullptr;
     if (moe_ev_) (void)hipEventDestroy(moe_ev_), moe_ev_ = nullptr;
@@ -37,6 +39,7 @@ void Forward::set_region(int64_t row0, int64_t rows) {
     if (row0 < 0 || rows < 0 || row0 + rows > max_ctx_)
         throw std::logic_error("inkling::Forward: region outside the cache");
     if (row0 != row0_) {
+        const int64_t row0_old = row0_;
         GraphSet& out = graph_sets_[row0_];
         out.exec = exec_, exec_ = nullptr;
         for (int i = 0; i <= kVerify; i++) out.verify[i] = verify_exec_[i], verify_exec_[i] = nullptr;
@@ -44,6 +47,16 @@ void Forward::set_region(int64_t row0, int64_t rows) {
             exec_ = it->second.exec;
             for (int i = 0; i <= kVerify; i++) verify_exec_[i] = it->second.verify[i];
             graph_sets_.erase(it);
+        }
+        // Two sets are enough for two conversations (the one that runs and the one that ran last); a third region start
+        // would only hold device memory
+        for (auto it = graph_sets_.begin(); it != graph_sets_.end();) {
+            if (it->first == row0_old) {
+                ++it;
+                continue;
+            }
+            destroy_set(it->second);
+            it = graph_sets_.erase(it);
         }
     }
     row0_ = row0, region_rows_ = rows;

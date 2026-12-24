@@ -445,7 +445,7 @@ void IkForward::Impl::fetch_logits(int n_log, float* out) {
 CudaGraphExec* IkForward::Impl::graph_for(int n, int n_log) {
     if (!wide_pass && n <= 8 && !trace) {
         const int64_t key = (row0 << 16) + n * 16 + n_log;  // the graph holds the cache addresses of its region
-        if (sealed && !graph_narrow.count(key)) return nullptr;
+        if (!graph_start_ok()) return nullptr;
         return &graph_narrow[key];
     }
     if (wddm_flush_stride > 0 && n >= 512) return nullptr;

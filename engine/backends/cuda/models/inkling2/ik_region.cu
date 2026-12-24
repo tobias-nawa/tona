@@ -18,6 +18,23 @@ void IkForward::set_region(int64_t row0, int64_t rows) {
     p_->row0 = row0, p_->region_rows = rows;
 }
 
+// Two conversations run on two region starts; the narrow graphs of the second start are captured on its first pass,
+// also after the seal (they hold device memory the plan reserves for one more set, see ik_make_plan). A third start
+// replaces the graphs of the one that ran longer ago, so the memory stays bounded.
+bool IkForward::Impl::graph_start_ok() {
+    if (std::find(graph_starts.begin(), graph_starts.end(), row0) != graph_starts.end()) return true;
+    if (!sealed && graph_starts.empty()) return graph_starts.push_back(row0), true;
+    if (graph_starts.size() >= 2) {
+        const int64_t gone = graph_starts.front();
+        for (auto it = graph_narrow.begin(); it != graph_narrow.end();)
+            it = (it->first >> 16) == gone ? graph_narrow.erase(it) : std::next(it);
+        for (auto it = graph_wide.begin(); it != graph_wide.end();)
+            it = (it->first >> 16) == gone ? graph_wide.erase(it) : std::next(it);
+        graph_starts.erase(graph_starts.begin());
+    }
+    return graph_starts.push_back(row0), true;
+}
+
 int64_t IkForward::region_rows() const { return p_->region_rows; }
 
 // Rows [from, from + rows) of every global cache down to `to` (to < from): chunks no longer than the distance, so that

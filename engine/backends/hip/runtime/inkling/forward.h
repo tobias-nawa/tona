@@ -165,6 +165,7 @@ private:
         hipGraphExec* exec = nullptr;
         hipGraphExec* verify[kVerify + 1] = {};
     };
+    static void destroy_set(GraphSet& gs) noexcept;
     std::map<int64_t, GraphSet> graph_sets_;  // the sets of the other first rows
     int64_t row0_ = 0, region_rows_ = 0;
     float* alloc(size_t floats);
