@@ -60,8 +60,8 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   repeat in your request (a pasted table or array is copied freely). Nothing is held back while it streams, so no reply
   is delayed. A loop no longer runs to `max_tokens`: with a budget of 8,192 tokens it uses half of it, with 32,768 an
   eighth. `TONA_LOOP_GUARD=off` switches it off.
-- On a Mac, stopping a question in Ministral 3 takes 1.2 s instead of 7.3 s. DECIDE AT THE FREEZE (no measurement file
-  yet for these two numbers).
+- On a Mac, the next question after a stopped long prompt in Ministral 3 is answered after 1.3 s instead of 7.3 s
+  (prompt of 33,263 tokens, three runs).
 - `tona-server` names a `TONA_*` setting that nothing reads (a typo or an old name) in one line at the start, with the
   close match when there is one, instead of ignoring it silently.
 - The status shows the drafter the engine really runs, and says why it runs none when one was asked for.
@@ -80,7 +80,7 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 - Inkling 2 Mini keeps its cache in 4 bit on AMD cards and on Macs, so the same memory holds a longer chat; the loss
   stays inside 0.01 of the 8 bit cache. NVIDIA keeps 8 bit by default: 4 bit costs nothing on a short chat, but slows a
   decode step by 10% on a chat of 82,400 tokens. `TONA_KV_FORMAT=int4` or `int8` changes it; a chat stored in the other format is computed
-  again. DECIDE AT THE FREEZE (repeat with the drafter): on a Mac, decode at 4K and 16K is within 1.4% of 8 bit.
+  again. On a Mac without the drafter, decode of Inkling 2 Mini at 4K and 16K is within 1.4% of 8 bit.
 - Ministral 3 keeps the keys of its cache in 8 bit and the values in 4 bit on AMD and NVIDIA cards, and Inkling 2 Mini
   keeps 8 bit on NVIDIA, so the same card holds a longer context. Ministral 3 on an RX 9060 XT: 83,676 instead of
   65,081 positions with 1.66 GiB used by other programs, 92,892 instead of 72,250 on an empty card, decode between
