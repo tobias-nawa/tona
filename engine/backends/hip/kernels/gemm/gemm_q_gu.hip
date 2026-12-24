@@ -47,7 +47,7 @@ GuLaunch collect_gu(const GemmQGuSeg* segs, int nseg, int first) {
 }  // namespace
 
 bool gemm_q_gu_ok(uint32_t gate_type, uint32_t up_type, int n, int k) {
-    static const bool off = tona::env::flag("TONA_GEMMQ_GU_OFF") || tona::env::flag("TONA_GEMMQ_LEGACY");
+    static const bool off = tona::env::flag("TONA_GEMMQ_LEGACY");
     return !off && gate_type == GGML_Q4_K && up_type == GGML_Q4_K && n > 0 && k % BK2 == 0 && gemm_q_is_gfx12();
 }
 

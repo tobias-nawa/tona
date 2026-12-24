@@ -23,7 +23,7 @@ stage) give the same bits as the three stages and a shorter prefill, and what do
   (32,768 bytes per token, 21.3% of the MoE phase of 153,700 bytes per token) leave the workspace.
 - Stop rules: any difference in a residual hash stops the work; a slower prefill at any length drops the change.
 - Active tooling: `TONA_DETERMINISTIC=1`; `TONA_PF_HASH=1` for the bit proof (FNV-1a of the residual after every layer of every
-  chunk); `TONA_GEMMQ_GU_OFF=1` selects the old path in the same binary (arm A, arm B is the fused path); fresh server per
+  chunk); arm A was the same build with an internal switch that selected the separate stages (the switch is not in the commit; the A side is reproducible with the parent commit), arm B is the fused path; fresh server per
   run; `TONA_LOOKBACK=off`, `TONA_SEQS=1`.
 
 ## Results
@@ -76,6 +76,6 @@ carve is unchanged. Their own steps would be a fused kernel per type, added to `
 ## Test conditions
 
 CPU Ryzen 9 9950X, GPU RX 9060 XT (gfx1200, 15.9 GiB), 60.5 GiB RAM, kernel 7.3.4, hip 7.16.26385-0000000, build of this
-branch (`TONA_GEMMQ_GU_OFF=1` for arm A in the same binary). Quiet check before and after each group of runs: warning, 1.65
+branch (arm A with the internal switch described in the plan, arm B the committed code). Quiet check before and after each group of runs: warning, 1.65
 GiB of VRAM held by others (desktop); after the 32K ABBA also a note of two pages swapped in one second. No other `TONA_*` set
 beyond those named above.
