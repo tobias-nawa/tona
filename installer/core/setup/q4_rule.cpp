@@ -95,22 +95,51 @@ int64_t lowest_ctx(tona::cuda::CacheChoiceInput choice, const CardTerms& t, bool
 
 }  // namespace
 
-int64_t q4_rule_ctx(const Settings& s, const Q4File& f, int agents, int64_t asked) {
-    using namespace tona::cuda;
-    const tona::Hparams h = q4_hparams(f);
-    const tona::WeightPlan wp = q4_weights(f, h);
-    const KvPlanOptions opt;  // the engine's default: int8 rows, the split on when the cache does not fit
-    const Q4SeqLayout sl = compute_q4_seq_layout(h, opt.int8);
-    const CardTerms t = card_terms(s, agents, asked);
-    Q4CacheInput in;
-    in.weights = &wp, in.hp = &h, in.layout = &sl, in.mtp_weight_bytes = s.drafter == "mtp" ? f.mtp_bytes : 0;
-    in.shape = {1, 0, sl.kv_row(), sl.kv_row(), 0, static_cast<int>(h.n_expert_used)};
-    in.limits = t.limits, in.options = opt;
-    in.step = moe_step_shape(wp, static_cast<int>(h.n_expert), sl.kv_row(), t.device_bytes_per_s, t.read_bytes_per_s,
-                             t.copy_bytes_per_s);
-    const Q4ModelData* data = q4_model_data(h);
+namespace {
+
+// The engine's input for the Qwen4 family at the card and agents of the setup; the weights, hyperparameters and layout
+// outlive it
+struct Q4Shape {
+    tona::Hparams h;
+    tona::WeightPlan wp;
+    tona::cuda::Q4SeqLayout sl;
+    Q4Shape(const Q4File& f) : h(q4_hparams(f)), wp(q4_weights(f, h)), sl(tona::cuda::compute_q4_seq_layout(h, true)) {}
+};
+
+tona::cuda::Q4CacheInput q4_input(const Q4File& f, const Q4Shape& sh, const CardTerms& t, const Settings& s) {
+    tona::cuda::Q4CacheInput in;
+    in.weights = &sh.wp, in.hp = &sh.h, in.layout = &sh.sl, in.mtp_weight_bytes = s.drafter == "mtp" ? f.mtp_bytes : 0;
+    in.shape = {1, 0, sh.sl.kv_row(), sh.sl.kv_row(), 0, static_cast<int>(sh.h.n_expert_used)};
+    in.limits = t.limits;
+    in.step = tona::backend::moe_step_shape(sh.wp, static_cast<int>(sh.h.n_expert), sh.sl.kv_row(),
+                                            t.device_bytes_per_s, t.read_bytes_per_s, t.copy_bytes_per_s);
+    const Q4ModelData* data = q4_model_data(sh.h);
     in.curve = data ? *data->miss : tona::kQwen4ExpMissCurve;
     in.gain = data ? data->gain : nullptr;
+    return in;
+}
+
+}  // namespace
+
+std::optional<LoneCost> q4_lone_cost(const Settings& s, const Q4File& f, int agents, int64_t asked) {
+    const Q4Shape sh(f);
+    const CardTerms t1 = card_terms(s, 1, asked), tn = card_terms(s, agents, asked);
+    tona::cuda::Q4CacheInput one = q4_input(f, sh, t1, s), many = q4_input(f, sh, tn, s);
+    const bool h1 = tona::cuda::q4_has_head(one), hn = tona::cuda::q4_has_head(many);
+    RuleStart a{h1 ? tona::cuda::q4_head_choice(one) : tona::cuda::q4_choice(one), h1, &one.limits};
+    RuleStart b{hn ? tona::cuda::q4_head_choice(many) : tona::cuda::q4_choice(many), hn, &many.limits};
+    if (t1.reserve_at) a.choice.limits.reserve_vram = t1.reserve_at(a.choice.limits.free_vram);
+    if (tn.reserve_at) b.choice.limits.reserve_vram = tn.reserve_at(b.choice.limits.free_vram);
+    return lone_cost_of(a, b, agents, asked);
+}
+
+int64_t q4_rule_ctx(const Settings& s, const Q4File& f, int agents, int64_t asked) {
+    using namespace tona::cuda;
+    const Q4Shape sh(f);
+    const CardTerms t = card_terms(s, agents, asked);
+    Q4CacheInput in = q4_input(f, sh, t, s);
+    const tona::Hparams& h = sh.h;
+    const Q4ModelData* data = q4_model_data(h);
     const bool head = q4_has_head(in);
     return remembered(rule_key(f.id, data, head, t), [&] {
         const int64_t ctx = lowest_ctx(head ? q4_head_choice(in) : q4_choice(in), t, head);

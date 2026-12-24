@@ -28,6 +28,7 @@
 #include "core/setup/inkling_buffers.h"
 #include "core/setup/inkling_geometry.h"
 #include "core/setup/kv_head.h"
+#include "core/setup/lone_cost.h"
 #include "core/setup/ministral_geometry.h"
 #include "core/setup/other_engine.h"
 #include "core/setup/second_chat_plan.h"
@@ -345,18 +346,14 @@ int kv_expected_ctx(const std::string& backend, const Settings& s) {
 
 int fit_agents(const std::string& backend, const Settings& s, int wanted) {
     const int cap = std::clamp(wanted, 1, kv_max_agents(backend, s.model));
-    if (!in_vram(row_of(backend, s.model))) {
-        // The cache is in RAM: the experts stay pinned first, so the RAM left decides how many agents get a usable
-        // context
-        int n = cap;
-        while (n > 1 && ram_ctx(backend, s, n) < kAgentContextMin) n--;
-        return n;
-    }
-    // The first agent takes what the card holds; another only while every agent keeps a context a coding agent can work
-    // in (its instructions and tools take a large part of less)
+    // A cache in RAM: the experts stay pinned first, so the RAM left decides how many agents get a usable context. In
+    // graphics memory the first agent takes what the card holds; another only while every agent keeps a context a
+    // coding agent can work in (its instructions and tools take a large part of less)
+    const bool ram = !in_vram(row_of(backend, s.model));
     int n = cap;
-    while (n > 1 && vram_ctx_max(backend, s, n) < kAgentContextMin) n--;
-    return n;
+    while (n > 1 && (ram ? ram_ctx(backend, s, n) : vram_ctx_max(backend, s, n)) < kAgentContextMin) n--;
+    // and, where the engine has a price, while a short chat stays inside the loss share of one agent's start
+    return backend == "cuda" ? agents_within_loss(s, n) : n;
 }
 
 // Smallest card memory in GB (steps of half a GB) for which the engine gives `ctx` positions per agent to these
@@ -483,6 +480,7 @@ std::vector<Note> kv_context_notes(const std::string& backend, const Settings& s
                                 "to that",
                                 ctx / 1024, agents, agents == 1 ? "agent" : "agents")});
     if (const std::string t = second_chat_note(backend, s); !t.empty()) n.push_back({false, t});
+    if (const std::string t = agents_cost_note(s); !t.empty() && backend == "cuda") n.push_back({false, t});
     const int most = kv_max_agents(backend, s.model);
     if (agents < most && ctx >= kContextFloor) {
         const double each = vram_ctx_max(backend, s, agents + 1);

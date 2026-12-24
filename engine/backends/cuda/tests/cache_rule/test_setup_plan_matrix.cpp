@@ -329,7 +329,8 @@ void test_second_chat_case_agrees() {
     const SeqLayout sl = compute_seq_layout(hp, true);
     const tona::WeightPlan wp = in::ornith_weights();
     for (const int card : {8, 12, 16, 24}) {
-        const in::Settings s = setup_of("cuda", kOrnith, card, 2);
+        in::Settings s = setup_of("cuda", kOrnith, card, 2);
+        s.seqs = 2;  // the default may be one agent where a second costs a short chat too much (lone_cost.h)
         const in::CardTerms t = in::card_terms(s, 2, s.ctx);
         OrnithCacheInput rule;
         rule.weights = &wp, rule.hp = &hp, rule.layout = &sl, rule.limits = t.limits;

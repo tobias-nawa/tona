@@ -105,6 +105,13 @@ hip = "no: only Inkling plans by the loss share (models/inkling/vram_plan.h); Or
 cuda = "yes: backends/cuda/cache_rule/cache_choice.h :: apply_cache_choice"
 metal = "no: the context comes from the trial builds of auto_ctx.h; no cell is traded for an expert slot, so no curve of slots exists (#1638)"
 
+[features.grow_plan]
+title = "Expert slots and KV cells share one pool of pages: slots at the start from the first KV step, context from the smallest slot count"
+shared = ["core/memory/grow_plan.h"]
+hip = "no: Mega grows its KV in 2 MiB chunks (kv_vmm.h) but its expert slots stay fixed (#1638)"
+cuda = "yes: backends/cuda/tests/cache_rule/test_grow_plan.cpp :: grow_plan"
+metal = "no: unified memory"
+
 [features.second_chat_plan]
 title = "Plans count a second conversation by its first KV step and state, never out of the first one's context"
 shared = ["core/memory/second_chat.h", "core/memory/seq_kv_terms.h", "core/memory/unified_second_chat.h"]

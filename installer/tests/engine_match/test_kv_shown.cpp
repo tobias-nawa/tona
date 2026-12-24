@@ -334,6 +334,7 @@ void test_larger_card_never_gets_less_context() {
             for (const double ram : {16.0, 32.0, 64.0})
                 for (const int asked : {1, 2, 4}) {
                     double before = 0;
+                    int agents_before = 0;
                     for (const double card : {8.0, 12.0, 16.0, 24.0}) {
                         in::Settings s;
                         s.backend = backend, s.model = model, s.ram_gb = in::engine_ram_limit_gb(ram * 1.073741824);
@@ -347,6 +348,10 @@ void test_larger_card_never_gets_less_context() {
                         const bool offered = engine >= in::kContextUseful && s.vram_gb - in::engine_reserve_gb(s) >=
                                                                                  in::model_memory_of(s).vram_min_gb(1);
                         if (!offered) continue;
+                        // A card that makes the second chat cost a short chat more than the loss share gives up the
+                        // agent (lone_cost.h), so the total starts again there
+                        if (s.seqs < agents_before) before = 0;
+                        agents_before = s.seqs;
                         const double total = static_cast<double>(s.seqs) * engine;
                         // One conversation more or less moves the total by up to one grain per conversation: the
                         // fourth conversation drops out when it would fall below kAgentContextMin
