@@ -15,6 +15,7 @@
 
 #include "backends/hip/kernels/matvec/matvec.h"
 #include "backends/hip/platform/guarded_copy.h"
+#include "core/memory/state_block.h"
 #include "models/ministral3/kv_format.h"
 #include "models/ministral3/ministral3.h"
 #include "models/ministral3/vram_geometry.h"
@@ -76,6 +77,11 @@ public:
     void set_region(int64_t row0, int64_t rows);
     // The cache of all layers is one allocation, never freed (kv_buf_ or kv8_): the page reader borrows it between
     // passes (Backend::lend_scratch) while the used rows wait in host memory
+    // The live rows of the conversations (spans of rows) of the block, to host memory and back; the block is one piece
+    // of sections (the layers' planes), so there are no bytes without an owner
+    size_t kv_saved_bytes(const std::vector<backend::RowSpan>& live) const;
+    void kv_block_save(uint8_t* host, const std::vector<backend::RowSpan>& live) const;
+    void kv_block_load(const uint8_t* host, const std::vector<backend::RowSpan>& live);
     void* kv_block() const { return kv8_ ? static_cast<void*>(kv8_) : static_cast<void*>(kv_buf_); }
     size_t kv_block_bytes() const {
         return kv8_ ? (size_t)h_.n_layer * (size_t)kv8_layer_bytes_

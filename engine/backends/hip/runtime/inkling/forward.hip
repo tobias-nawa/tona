@@ -131,6 +131,7 @@ void Forward::alloc_slots(int64_t max_ctx) {
         s.V = int8 ? nullptr : reinterpret_cast<_Float16*>(global ? kv_carve(cells * kv / 2) : alloc(cells * kv / 2));
         s.K8 = int8 ? reinterpret_cast<uint8_t*>(kv_carve(cells * kv8_row() / sizeof(float))) : nullptr;
     }
+    if (kv_state_) kv_state_->seal();  // every byte of the block has an owner, or the start stops
 }
 
 // The context the card holds right now: free memory less the reserve less what is still to come (the rest of the
