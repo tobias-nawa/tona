@@ -148,7 +148,10 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   head).
 - On NVIDIA cards a 16 GB card with an 8-bit cache and the drafter holds about 142K positions of Inkling 2 Mini when it
   is idle, and the setup shows the context the engine will really give. DECIDE AT THE FREEZE (moving: the number is
-  checked on the freeze head).
+  checked on the freeze head). Ministral 3 shows 91,536 positions on an idle 16 GB card, and the engine gives 93,955.
+- On NVIDIA cards Ornith loads its weights in one block instead of hundreds of small ones, which frees about 290 MiB of
+  graphics memory (329 to 39 MiB taken outside the engine's buffers). At each start the engine measures what the driver
+  takes beside its buffers and counts it at the next start.
 - The setup shows the context the engine will really give, not an estimate of its own, and plans a Mac from the memory
   its GPU can really use. On a Mac with 16 GB it offers Ministral 3 14B for knowledge (37,844 positions) instead of a
   model that would not start. On Macs with 18 GB the setup recommends Ministral 3 with 58,299 tokens instead of
