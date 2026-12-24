@@ -11,7 +11,6 @@
 
 #include <hip/hip_runtime.h>
 
-#include <algorithm>
 #include <cstdint>
 
 #include "backends/hip/kernels/lds_sync.h"
@@ -161,45 +160,16 @@ __device__ __forceinline__ void softmax(const Lds<HD> l, int valid, int lane) {
     }
 }
 
-// The tokens packed in the rows of one tile: row r belongs to token r >> g_sh, and token t sees cells0 + t cells. nt <=
-// 1: one token, no packing.
-struct TokenSpan {
-    int64_t cells0 = 0;
-    int nt = 1, g_sh = 0;
-};
-
-// O += P V for the dimensions w * 16 ... of the waves < HD / 16, after rescaling by the softmax factors. c0, cn: the
-// cells of this step. On RDNA 3 a packed tile (ts.nt > 1) gives other bits than one token per tile when a token's cells
-// end inside the step: the cells past them hold the V of a later token and their P is exactly 0, yet the sum differs in
-// the last bit (observed on gfx1101, test_gpu_fattn_stages; the ISA guide text on the summation was not available, so
-// the cause is undocumented). Such a step runs P x V once more per token with its V columns past its cells zeroed (the
-// operand of a width-1 run) and takes the rows of that token from it; every other step is one WMMA. RDNA 4 needs
-// nothing of this (0 of 128 cases differ).
+// O += P V for the dimensions w * 16 ... of the waves < HD / 16, after rescaling by the softmax factors
 template <int HD>
-__device__ __forceinline__ void accumulate(float8& acc, const Lds<HD> l, int lane, const TokenSpan& ts = {},
-                                           int64_t c0 = 0, int cn = CC) {
+__device__ __forceinline__ void accumulate(float8& acc, const Lds<HD> l, int lane) {
     const int w = threadIdx.x / 32, r16 = lane & 15, kh = (lane >> 4) * 8;
     if (w >= Geo<HD>::OUT_WAVES) return;
 #pragma unroll
     for (int e = 0; e < 8; e++) acc[e] *= l.arow[kh + e];
     const half8 a = *reinterpret_cast<const half8*>(&l.Ps[r16 * CC + kh]);
     const half8 bb = *reinterpret_cast<const half8*>(&l.Vt[(w * 16 + r16) * CC + kh]);
-    const float8 base = acc;
-    acc = tona::gpu::wmma_f16_w32(a, bb, base);
-#ifdef TONA_HIP_RDNA3
-    for (int t = 0; t < ts.nt && ts.nt > 1; t++) {
-        const int valid = (int)std::clamp<int64_t>(ts.cells0 + t - c0, 0, cn);
-        if (valid >= cn) continue;
-        half8 masked = bb;
-#pragma unroll
-        for (int i = 0; i < 8; i++) masked[i] = kh + i < valid ? bb[i] : (_Float16)0.0f;
-        const float8 own = tona::gpu::wmma_f16_w32(a, masked, base);
-#pragma unroll
-        for (int e = 0; e < 8; e++) acc[e] = ((kh + e) >> ts.g_sh) == t ? own[e] : acc[e];
-    }
-#else
-    (void)ts, (void)c0, (void)cn;
-#endif
+    acc = tona::gpu::wmma_f16_w32(a, bb, acc);
 }
 
 // Sets the running state of the 16 rows to "nothing seen"
@@ -213,7 +183,6 @@ struct Tile {
     KvHead k;
     Lds<HD> l;
     int lane;
-    TokenSpan span = {};
 };
 
 // One step over the cells [c0, c0 + cn): stage, scores, softmax, accumulate. valid_w: cells of this chunk the row of
@@ -229,7 +198,7 @@ __device__ __forceinline__ void step(const Tile<HD> t, const half8 (&qa)[Geo<HD>
     lds_sync();
     softmax<HD>(t.l, valid_w, t.lane);
     lds_sync();
-    accumulate<HD>(acc, t.l, t.lane, t.span, c0, cn);
+    accumulate<HD>(acc, t.l, t.lane);
 }
 
 }  // namespace fa

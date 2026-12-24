@@ -119,7 +119,9 @@ __device__ __noinline__ void op_fattn_prep(const MegaOp& op, const Ctx& c) {
 
 // op.i[2]: 0 = the tile of the card, 1 = one token per tile, 2 = packed rows (tests of the other choice). RDNA3 takes
 // one token per tile: its packed rows do not give the bits of width 1 (test_gpu_fattn on the V710: 17 of 27 decode
-// cases differ packed, 0 unpacked; RDNA4 gives them)
+// cases differ packed, 0 unpacked; RDNA4 gives them). The first differing stage is the P x V product
+// (test_gpu_fattn_stages); a repair that makes it bit-equal gave no speed gain, see
+// research/measurements/2026-12-24-rdna3-packed-attention-tile.md
 __device__ __forceinline__ int fattn_tstep(const MegaOp& op, const Ctx& c, int g, int& g_sh) {
     const bool pow2_g = g > 0 && (g & (g - 1)) == 0;
     g_sh = pow2_g ? __ffs(g) - 1 : 0;
@@ -168,8 +170,8 @@ __device__ __forceinline__ void fattn_store(const MegaOp& op, const Ctx& c, int 
 // op: p[0] q [nb][nh][hd], p[1] int8 cache, p[2] partials, p[3] its pinned part from the cell i[5] on (null: not
 // split); i[0] nh, i[1] nkv, i[2] tile choice (0 card default; see fattn_tstep), i[4] cache row bytes; f[0] scale.
 // Packs up to 16 / g tokens into the 16-row WMMA tile when g is a power of two <= 8 and all tokens share the same chunk
-// size, reading K and V once per packed group (bit-identical to width 1; on RDNA3 through the repair in
-// fa::accumulate). Task indices are recomputed at store time so zero extra VGPRs stay live across fa::step.
+// size, reading K and V once per packed group (bit-identical to width 1 on RDNA4, not on RDNA3). Task indices are
+// recomputed at store time so zero extra VGPRs stay live across fa::step.
 template <FattnCfg Cfg>
 __device__ __noinline__ void op_fattn_split(const MegaOp& op, const Ctx& c) {
     constexpr int HD = Cfg.hd;
@@ -209,7 +211,7 @@ __device__ __noinline__ void op_fattn_split(const MegaOp& op, const Ctx& c) {
                              kvh_i,
                              (const uint8_t*)op.p[3],
                              op.p[3] ? (int64_t)op.i[5] : INT64_MAX};
-        const fa::Tile<HD> tile{kvh, l, lane, {c.pos + b0 + 1, nt, g_sh}};
+        const fa::Tile<HD> tile{kvh, l, lane};
         for (int64_t c0 = cs; c0 < ce; c0 += fa::CC) {
             const int rem = (int)(ce - c0);
             const int cn = std::min(fa::CC, rem);
