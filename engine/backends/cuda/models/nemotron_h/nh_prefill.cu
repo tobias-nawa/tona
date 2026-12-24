@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include <algorithm>
 #include <stdexcept>
+#include <string>
 
 #include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/kernels/draft_ops.h"
@@ -192,6 +193,7 @@ void NhPrefillEngine::run_mamba_layer(NhSeqState& seq, uint32_t l, uint32_t m_id
     const int heads = static_cast<int>(md.heads);
 
     gemm_mat(sm.in_proj, m_.xn16, m_.zxbcdt, n_tok, st);
+    prof_.mark(st, "mb_gemm_in");
     kern::MambaConvArgs ca{m_.zxbcdt,
                            sm.conv1d.as<float>(),
                            sm.conv1d_bias.as<float>(),
@@ -209,6 +211,7 @@ void NhPrefillEngine::run_mamba_layer(NhSeqState& seq, uint32_t l, uint32_t m_id
     } else {
         kern::k_mamba_conv_silu<<<(conv_dim + 255) / 256, 256, 0, st>>>(ca);
     }
+    prof_.mark(st, "mb_conv");
 
     kern::MambaScanArgs sa{m_.conv_out,
                            m_.zxbcdt,
@@ -228,12 +231,15 @@ void NhPrefillEngine::run_mamba_layer(NhSeqState& seq, uint32_t l, uint32_t m_id
                            n_tok,
                            sm.in_scale};
     kern::launch_mamba_scan(sa, true, st);
+    prof_.mark(st, "mb_scan");
 
     kern::MambaGateNormArgs ga{m_.ssm_y, m_.zxbcdt,  sm.norm.as<float>(), m_.a_f16, inner, static_cast<int>(md.groups),
                                in_dim,   h_.rms_eps, sm.in_scale};
     kern::k_mamba_gate_gnorm<<<dim3(md.groups, n_tok), 256, 0, st>>>(ga);
+    prof_.mark(st, "mb_gate");
     gemm_mat(sm.out_proj, m_.a_f16, m_.xn, n_tok, st);
     kern::k_add_scaled<<<(n_tok * d + 255) / 256, 256, 0, st>>>(m_.R, m_.xn, sm.out_scale, n_tok * d);
+    prof_.mark(st, "mb_gemm_out");
 }
 
 void NhPrefillEngine::run_attn_layer(NhSeqState& seq, uint32_t l, uint32_t a_idx, int n_tok, int64_t pos0,
@@ -326,23 +332,29 @@ void NhPrefillEngine::run(const NhPrefillRunReq& req, cudaStream_t st) {
                    "nh pf toks");
         kern::k_embed_batch<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(
             {emb.ptr(), emb.type, emb.row_bytes, d, m_.toks, nt, m_.R});
+        prof_.begin_pass(st);
         for (uint32_t l = 0; l < h_.n_layer; ++l) {
             const NhDevLayer& dl = w_.layers()[l];
             if (req.taps) tap_features(*req.taps, l, nt, pos0, st);
             kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(m_.R, dl.attn_norm.as<float>(), m_.xn16, m_.xn, d, h_.rms_eps);
+            prof_.mark(st, "norm");
             if (dl.kind == BoltBlockKind::Mamba2) {
                 run_mamba_layer(*req.seq, l, mamba_idx_map_[l], nt, st);
             } else if (dl.kind == BoltBlockKind::Attention) {
                 run_attn_layer(*req.seq, l, attn_idx_map_[l], nt, pos0, st);
+                prof_.mark(st, "attention");
             } else {
                 run_moe_layer(l, nt, req.offload, st);
+                prof_.mark(st, "moe");
             }
         }
+        prof_.end_pass(st, nt);
         if (req.nll) compute_chunk_nll(nt, off, req.n, req.tokens, *req.nll, st);
         for (int i = 0; i < nt; ++i) req.seq->tokens.push_back(req.tokens[off + i]);
         req.seq->pos += nt;
     }
     cuda_check(cudaStreamSynchronize(st), "nh pf sync");
+    prof_.report(("bolt n=" + std::to_string(req.n)).c_str());
 }
 
 }  // namespace tona::cuda

@@ -117,6 +117,7 @@ private:
     const NhWeights& w_;
     NemotronHparams h_;
     int chunk_size_ = 0;
+    StageTimer prof_;  // TONA_PREFILL_STAGES=1: GPU time per stage of a Bolt prefill chunk (prefill_stages.h)
     int64_t max_ctx_ = 0;
     uint32_t max_nkv_ = 1;
     bool borrow_ = false;
