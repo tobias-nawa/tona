@@ -11,7 +11,6 @@
 #include "backends/cuda/kernels/prefill_ops.h"
 #include "backends/cuda/kernels/q4_ops.h"
 #include "backends/cuda/kernels/q4_qsa_score.h"
-#include "backends/cuda/kernels/scan/dn_prefill.h"
 #include "backends/cuda/models/qwen4exp/q4_prefill.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -326,7 +325,7 @@ void Q4PrefillEngine::run_deltanet_layer(Q4SeqState& seq, uint32_t l, uint32_t d
                            h_.rms_eps,
                            true};
     if (h_.dn_head_dim == 128) {
-        kern::launch_dn_prefill(dna, dn_out, static_cast<size_t>(n_tok) * (ch - vd), st);
+        kern::k_deltanet_prefill_128_fast<<<dim3(vh, 8), 128, 0, st>>>(dna);
         kern::k_dn_norm_gate_batch<<<dim3(vh, n_tok), 128, 0, st>>>(
             {dn_out, m_.dn_gate, dn.ssm_norm.as<float>(), vh, 128, h_.rms_eps, true});
     } else {

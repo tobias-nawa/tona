@@ -1,7 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Helpers for kernels that use mma.sync.aligned.m16n8k16 (f16 inputs, f32 accumulators; needs sm_80 or higher, PTX ISA
-// "Matrix multiply-accumulate operation using mma instruction") with the register layouts described in dn_wy_prep.h.
+// "Matrix multiply-accumulate operation using mma instruction") with the register layouts of the PTX ISA fragment
+// tables for the .f16 shapes.
 #pragma once
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
