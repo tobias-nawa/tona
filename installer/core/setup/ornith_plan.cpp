@@ -15,10 +15,6 @@
 
 namespace tona::install {
 
-namespace {
-constexpr double GB = 1e9;
-}
-
 bool ornith_rule_applies(const std::string& backend, const std::string& model) {
     return backend == "cuda" && model == "ornith-1.5-35b-a3b";
 }
