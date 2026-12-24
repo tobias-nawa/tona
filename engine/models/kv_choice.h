@@ -73,6 +73,16 @@ constexpr ModelFormats int8_card_rows(const char* model) {
             {nullptr, nullptr, nullptr, "f32"}};
 }
 
+// Ornith and Bolt: the row of the family, and on a Mac int8 planes too (backends/metal/kernels/kv_q8.metal), the start
+// there since its quality check (research/measurements/2026-12-24-mac-ornith-kv8.md); Qwen4 keeps F16 on a Mac
+constexpr ModelFormats ornith_family_rows(const char* model) {
+    using F = StateFormat;
+    ModelFormats m = int8_card_rows(model);
+    m.start[platform_index(KvPlatform::Metal)] = F::Int8;
+    m.supported[platform_index(KvPlatform::Metal)] = formats({F::Int8, F::F16});
+    return m;
+}
+
 // The row of a model with one cache format on every platform, `format`
 constexpr ModelFormats single_format_rows(const char* model, StateFormat format) {
     return {model,

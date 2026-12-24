@@ -8,6 +8,7 @@
 
 #include "backends/metal/guards.h"
 #include "backends/metal/kernels/params.h"
+#include "backends/metal/kv_q8.h"
 #include "backends/metal/models/nemotron_h/dflash_hparams.h"
 #include "backends/metal/models/nemotron_h/shape_check.h"
 #include "backends/metal/switches.h"
@@ -46,6 +47,7 @@ Pass::Pass(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_ctx,
         const uint64_t kv_rows = kv_fp16_ ? (uint64_t)cap_ : (uint64_t)BMAX;
         k_tmp_ = dev.floats(kv_rows * kv_max * h.head_dim);
         v_tmp_ = dev.floats(kv_rows * kv_max * h.head_dim);
+        kv8_ = kv_q8_from_env(kv_fp16_, "Bolt");
     }
     rlogits_ = per_token(experts), ids_ = per_token(used), ew_ = per_token(used);
     lat_ = per_token(h.latent), u_ = per_token((uint64_t)used * ff_max_), eout_ = per_token((uint64_t)used * h.latent);
@@ -86,7 +88,9 @@ State Pass::make_state() {
     for (const NemotronLayer& L : m_.layers()) {
         if (L.kind == BoltBlockKind::Attention) {
             const uint64_t nkv = (uint64_t)L.n_kv * h.head_dim;
-            const uint64_t elems = kv_fp16_ ? (max_ctx_ * nkv + 1) / 2 : max_ctx_ * nkv;
+            const uint64_t elems = kv8_       ? kv_q8_plane_floats(max_ctx_, nkv)
+                                   : kv_fp16_ ? (max_ctx_ * nkv + 1) / 2
+                                              : max_ctx_ * nkv;
             s.kv_k.push_back(dev_.floats(elems));
             s.kv_v.push_back(dev_.floats(elems));
             continue;

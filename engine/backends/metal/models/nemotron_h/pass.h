@@ -78,6 +78,7 @@ public:
     Mat tok_emb_mat() const { return w_.mat(m_.tok_embd()); }
     int cap() const { return cap_; }
     bool kv_fp16() const { return kv_fp16_; }
+    bool kv_q8() const { return kv8_; }
     uint32_t router_nans() const { return (uint32_t)nan_.i32()[0]; }
     // Called before each long part ("attend" slice, "experts") of a prefill: returns the encoder to go on with
     std::function<id<MTLComputeCommandEncoder>(const char*)> split;
@@ -144,6 +145,8 @@ private:
     bool prefill_tiled_ = true;   // TONA_METAL_PREFILL_TILED (backends/metal/switches.h)
     bool moe_group_fast_ = true;  // TONA_METAL_MOE_GROUP_FAST (parallel simdgroup prefix scan)
     bool kv_fp16_ = false;        // TONA_METAL_KV_FP16 (IEEE half4 KV cache)
+    // int8 planes (kernels/kv_q8.metal) in State::kv_k and kv_v, on the F16 path; TONA_KV_FORMAT=f16 turns it off
+    bool kv8_ = false;
     enum class PendingAdd { None, AddY, AddYSo, AddYScaled };
     PendingAdd pending_add_ = PendingAdd::None;
     T pending_scale_{};

@@ -38,7 +38,7 @@ void blit_all(id<MTLCommandBuffer> cb, const Recurrent& from, Recurrent& to) {
     [blit endEncoding];
 }
 
-Layout layout_of(const Qwen35Hparams& h, bool kv_fp16) {
+Layout layout_of(const Qwen35Hparams& h, bool kv_fp16, bool kv8) {
     const DeltaNetDims D = h.deltanet();
     const uint64_t ch = 2 * D.k_dim() + D.v_dim();
     Layout l;
@@ -49,8 +49,9 @@ Layout layout_of(const Qwen35Hparams& h, bool kv_fp16) {
         }
         l.recurrent += ((uint64_t)h.dn_v_heads * 128 * 128 + (uint64_t)(h.dn_conv - 1) * ch) * 4;
     }
-    l.kv = (uint64_t)h.n_head_kv * h.head_dim * (kv_fp16 ? 2 : 4);
-    l.kv_format = kv_fp16 ? "F16" : "F32";
+    // an int8 plane: hd values and hd / 32 f32 scales per KV head (kernels/kv_q8.metal)
+    l.kv = kv8 ? (uint64_t)h.n_head_kv * h.head_dim * 9 / 8 : (uint64_t)h.n_head_kv * h.head_dim * (kv_fp16 ? 2 : 4);
+    l.kv_format = kv8 ? "Int8" : kv_fp16 ? "F16" : "F32";
     return l;
 }
 
@@ -59,7 +60,7 @@ Layout layout_of(const Qwen35Hparams& h, bool kv_fp16) {
 Runner::Runner(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int seqs, int chunk)
     : dev_(dev),
       pass_(dev, w, m, max_ctx, chunk, m.hp().n_mtp > 0 && !env::flag("TONA_NO_MTP")),
-      layout_(layout_of(m.hp(), pass_.kv_fp16())),
+      layout_(layout_of(m.hp(), pass_.kv_fp16(), pass_.kv_q8())),
       max_ctx_(max_ctx),
       vocab_(m.hp().vocab),
       chunk_(chunk),
