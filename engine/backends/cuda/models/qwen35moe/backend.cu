@@ -16,6 +16,8 @@
 #include "backends/cuda/plan.h"
 #include "backends/cuda/prefill.h"
 #include "backends/cuda/refusal.h"
+#include "backends/cuda/start_outside_dev.h"
+#include "backends/cuda/vram_audit.h"
 #include "backends/cuda/vram_tick.h"
 #include "backends/cuda/weights.h"
 #include "base/env.h"
@@ -66,6 +68,8 @@ public:
             kv_options_from_env(dev_, tona::model_descriptor(tona::ArchId::Qwen35Moe).kv_formats);
         const SeqLayout sl = compute_seq_layout(m.hp(), kv_opt.int8);
         OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
+        const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
+        apply_outside(lim, okey);
         const OffloadPlan op = plan_lowering_ctx(
             lim, [&](const OffloadLimits& l) { return plan_offload_vram_split(m.plan(), m.hp(), sl, l, kv_opt); },
             [](const OffloadPlan& p) { return p.dense_fits; });
@@ -76,12 +80,21 @@ public:
             throw std::runtime_error(
                 cuda_refusal_text("Qwen 3.5", op.fixed_vram_bytes, op.usable_vram_bytes, lim.reserve_vram, dev_));
         }
+        VramStepper vs{"qwen35moe", dev_.free_vram};
+        const auto get_free = [] {
+            size_t f = 0, t = 0;
+            cudaMemGetInfo(&f, &t);
+            return f;
+        };
         w_ = std::make_unique<Weights>(m, op);
+        vs.step(get_free, "weights", w_->total_bytes(), dev_round_loss().load());
         run_ = std::make_unique<Runner>(dev_, *w_, m,
                                         RunnerLimits{max_ctx_, seqs, op.mtp_enabled, op.kv_hot, sl.kv_row8 > 0});
+        vs.step(get_free, "runner", run_->allocated_bytes(), dev_round_loss().load());
         if (op.prefill_chunk > 0) {
             pf_ = std::make_unique<PrefillEngine>(*w_, m.hp(), op.prefill_chunk, run_->stream(), dev_.has_watchdog);
         }
+        vs.step(get_free, "prefill", pf_ ? pf_->allocated_bytes() : 0, dev_round_loss().load());
         vram_tick_.init(dev_);
         pass_costs_ = cuda_pass_costs_qwen35(!w_->resident(), dev_.bw_gbps);
         info_.name = dev_.arch_name;
@@ -97,6 +110,18 @@ public:
                                         static_cast<size_t>(rsnap.observed_other_bytes), rsnap.adaptive);
         sync_kv_pool();
         info_.kv_bytes = static_cast<size_t>(seqs) * (3 * sl.recurrent) + kv_pool_.vram_kv_bytes();
+        size_t free_after = 0, total_after = 0;
+        cudaMemGetInfo(&free_after, &total_after);
+        const VramAudit au{"qwen35moe",
+                           dev_.free_vram,
+                           free_after,
+                           w_->total_bytes(),
+                           run_->allocated_bytes(),
+                           pf_ ? pf_->allocated_bytes() : 0,
+                           static_cast<size_t>(seqs) * static_cast<size_t>(std::min(max_ctx_, op.kv_hot)) * sl.kv_row(),
+                           kv_pool_.vram_kv_bytes()};
+        std::fprintf(stderr, "%s\n", vram_audit_text(op, lim.reserve_vram, au).c_str());
+        record_outside(okey, lim, au);
     }
 
     backend::Info info() const override { return info_; }
