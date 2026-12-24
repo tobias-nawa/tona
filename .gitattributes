@@ -10,6 +10,14 @@ app/web/fonts/** -text
 *.go text eol=lf
 go.mod text eol=lf
 go.sum text eol=lf
+# The web UI is embedded in tona-app as it is checked out, and its tests compare text across lines. The tool list of the
+# eval is compared byte for byte.
+app/web/**/*.css text eol=lf
+app/web/**/*.html text eol=lf
+app/web/**/*.js text eol=lf
+app/web/**/*.json text eol=lf
+app/web/**/*.svg text eol=lf
+bench/agent/*.json text eol=lf
 # GitHub Linguist classification: keep language stats focused on Tona's implementation code.
 *.inc linguist-language=C++
 engine/models/qwen4exp/data/mtp_vocab*.inc linguist-generated
