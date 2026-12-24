@@ -13,11 +13,13 @@
 namespace tona::install {
 
 // "with N agents: two chats at the same time" or "... take turns", the engine's case at its start for the card and the
-// agents of the setup; empty for one agent, for another backend and for a model the engine plans without the rule
+// agents of the setup; on HIP the engine has no refusal, a further chat starts at once and grows out of the free
+// memory; empty for one agent and for a model the engine plans without the rule
 std::string second_chat_note(const std::string& backend, const Settings& s);
 
-// True where the engine's start counts one full cache for the first conversation and only a first step for each further
-// one (choose_seq_step); false where every agent holds a full cache in the plan (HIP, Inkling, Ministral)
+// True where the engine's start counts one full cache for the first conversation and only what a further one commits
+// when it starts: the first step on CUDA (choose_seq_step), the state on HIP Mega (slot table). False where every agent
+// holds a full cache in the plan (Inkling, Ministral)
 bool kv_is_stepped(const std::string& backend, const std::string& model);
 
 // How many full caches the plan counts for `agents` conversations: 1 where kv_is_stepped, else `agents`

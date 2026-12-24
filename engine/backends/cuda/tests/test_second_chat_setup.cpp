@@ -12,12 +12,14 @@
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/kolibri1/plan.h"
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "core/memory/second_chat.h"
+#include "core/memory/slot_patch.h"
 #include "core/memory/start_terms.h"
 #include "core/setup/bolt_files.h"
 #include "core/setup/kolibri_files.h"
@@ -128,8 +130,37 @@ void test_the_note_names_the_engines_case() {
                                      kolibri_case);
 }
 
+// The HIP Mega's own terms (core/memory/slot_patch.h): a further chat adds only its state to the VRAM the plan keeps
+// out of the expert slots, and a full ceiling of pinned RAM; the setup counts one full cache in graphics memory then
+void test_hip_counts_what_the_engine_counts() {
+    constexpr size_t kState = 3u << 20, kPool = 512u << 20;
+    std::vector<tona::backend::SlotBuf> bufs(2);
+    bufs[0].bytes = kState, bufs[0].kind = tona::backend::SlotBufKind::Fixed;
+    bufs[1].bytes = kPool, bufs[1].kind = tona::backend::SlotBufKind::VmmDevice;
+    for (auto& b : bufs) b.dev[0] = reinterpret_cast<uint8_t*>(1);
+    const auto deferred = [&](int agents) {
+        tona::backend::SlotTable t;
+        t.init(agents, true);
+        return tona::backend::deferred_vram_bytes(bufs, t);
+    };
+    EXPECT(deferred(1) == kPool);
+    EXPECT(deferred(3) - deferred(1) == 2 * kState);  // no cache of the further chats
+    for (const char* id : {"ornith-1.5-35b-a3b", "coder-iq1_m", "nemotron-bolt-74b-a9b-24gb", "bienenelfe-1.1-iq2_xs"})
+        EXPECT(in::kv_full_copies("hip", id, 3) == 1);
+    for (const char* id : {"ministral-3-14b", "inkling-2-mini-iq3_s"}) EXPECT(in::kv_full_copies("hip", id, 3) == 3);
+    in::Settings h = setup_of("coder-iq1_m", 16.0, "mtp");
+    h.backend = "hip", h.seqs = 2;
+    EXPECT(in::second_chat_note("hip", h) ==
+           "with 2 agents: a second chat starts at once and takes some speed from the first while both run");
+    h.seqs = 1;
+    EXPECT(in::second_chat_note("hip", h).empty());
+}
+
 }  // namespace
 
 int main() {
-    return tona::test::run("second_chat_setup", [] { test_the_note_names_the_engines_case(); });
+    return tona::test::run("second_chat_setup", [] {
+        test_the_note_names_the_engines_case();
+        test_hip_counts_what_the_engine_counts();
+    });
 }
