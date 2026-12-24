@@ -50,3 +50,25 @@ engine's own choice of the chunk picks 1,024 in this setting is checked separate
 The 0.0298 is a share of the decode time and reads as 3% of the resident rate only near zero loss; at a loss share of
 0.59 the same step lowers the rate by 7.2%. The engine prices the lost decode in seconds from the rate
 `decode * (1 - loss)` (`pass_tradeoff`), so the choice follows the rate, not the added share.
+
+## Decode cost measured (4 GiB held, 8 prompts, A B B A)
+
+Binary `d6ae0af8` on the same card and model, `--ctx 80000`, drafter on, int8 cache, pass 512 against 1,024 with the
+placements the planner picks at each width (79 and 73 expert slots per layer, 79,786 and 78,250 context). Eight
+prompts of 100 tokens per start, then one cold prompt of about 17,600 tokens per start. The decode rate is taken from
+the eight short requests only; the cold prompt answers one token and is not part of it.
+
+| Quantity | Pass 512 | Pass 1,024 | Result |
+|---|---|---|---|
+| Decode, tok/s (mean of 8 prompts, two starts each) | 41.79 | 38.10 | 8.79% lower, 95% interval [4.56%, 12.83%] (t = 2.365, n = 8) |
+| Prefill of the cold prompt, tok/s | 1,107 | 1,498 | 4.01 s saved on 17,000 tokens |
+| Decode seconds for 1,000 answer tokens | 23.93 | 26.25 | 2.32 s lost at the measured rate |
+| Same at the upper end of the interval | 23.93 | 27.45 | 3.52 s lost |
+
+The model said 7.2% at the planner placements; the measured value is inside the interval. The first analysis of the run
+counted the cold prompt in the decode mean (n = 9, 7.49%, 0.04 s lost) and was wrong: its one-token answer has a
+rate of several hundred tok/s. Recomputed from the kept logs without it.
+
+Decision: pass 1,024 pays. It saves 4.01 s of prefill for a typical request of 17,000 prompt and 1,000 answer tokens and
+costs 2.32 s of decode, 3.52 s at the upper end of the interval; the margin is 1.69 s (0.49 s at the upper end). The
+choice stays while `saved > lost`, which `pass_tradeoff` evaluates from the rates of the card at start.
