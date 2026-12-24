@@ -26,14 +26,15 @@ auto timed(double* slot, Fn&& fn) {
 // encode and of a batch; the answer holds for the rest of the page: once the page reads on the CPU, it stays there.
 class LeasedEngine final : public Engine {
 public:
-    LeasedEngine(std::unique_ptr<Engine> cpu, std::shared_ptr<GpuHost> host, PartsMaker make, BytesFor bytes,
-                 const VisionHparams& vision, int max_seqs)
+    LeasedEngine(std::unique_ptr<Engine> cpu, std::shared_ptr<GpuHost> host, LeasedPlan plan,
+                 const VisionHparams& vision)
         : cpu_(std::move(cpu)),
           host_(std::move(host)),
-          make_(std::move(make)),
-          bytes_(std::move(bytes)),
+          make_(std::move(plan.make)),
+          bytes_(std::move(plan.bytes)),
           vision_(vision),
-          max_seqs_(max_seqs) {
+          max_seqs_(plan.max_seqs),
+          n_vocab_(plan.n_vocab) {
         host_->on_take_back([this] { drop_parts(); });
     }
     ~LeasedEngine() override { host_->on_take_back({}); }
@@ -56,9 +57,11 @@ public:
             yielded = false;
             ran = on_card(&encode_ms_, [&](GpuParts& p, CardCtx& card) {
                 if (!p.tower) return false;
-                const std::atomic<bool>* stop = card.yield_flag() ? card.yield_flag() : cancel;
-                rows = p.tower->encode(in, stop);
-                yielded = rows.empty() && !(cancel && cancel->load()) && stop != cancel;
+                const std::atomic<bool>* chat = card.yield_flag();
+                p.tower->set_yield(chat);
+                rows = p.tower->encode(in, cancel);
+                // Stopped by a chat and not by the user: the call is not lost to a cancel
+                yielded = rows.empty() && chat && chat->load() && !(cancel && cancel->load());
                 return true;
             });
             if (yielded && !host_->wait_free(std::chrono::milliseconds(static_cast<int64_t>(encode_ms_)))) break;
@@ -97,7 +100,7 @@ public:
         return out;
     }
     int context_length() const override { return cpu_->context_length(); }
-    size_t n_vocab() const override { return cpu_->n_vocab(); }
+    size_t n_vocab() const override { return n_vocab_; }  // the CPU engine does not report one
     // The page asks before its first call how many sequences it may run at once: the parts are built for that answer
     // (the lent range may only hold fewer than planned), so this builds them
     int max_seqs() const override {
@@ -169,9 +172,9 @@ private:
                 drop_parts();
             }
         }
-        std::fprintf(stderr,
-                     "MinerU: the reader needs %zu bytes on the card at least, %zu can be lent: reading on the CPU\n",
-                     bytes_({GpuPlacement::Streamed, 1}), card.lendable());
+        std::fprintf(
+            stderr, "MinerU: the reader needs %.0f MB on the card at least, %.0f MB can be lent: reading on the CPU\n",
+            static_cast<double>(bytes_({GpuPlacement::Streamed, 1})) / 1e6, static_cast<double>(card.lendable()) / 1e6);
         return false;
     }
 
@@ -181,6 +184,7 @@ private:
     BytesFor bytes_;
     VisionHparams vision_;
     int max_seqs_;
+    size_t n_vocab_;
     GpuParts parts_;  // built in the lent range; dropped on the card's thread when the host takes it back
     int built_seqs_ = 0;
     bool on_cpu_ = false, batch_on_card_ = false;
@@ -190,11 +194,9 @@ private:
 
 }  // namespace
 
-std::unique_ptr<Engine> make_leased_engine(std::unique_ptr<Engine> cpu, std::shared_ptr<GpuHost> host,
-                                           PartsMaker make_parts, BytesFor bytes, const VisionHparams& vision,
-                                           int max_seqs) {
-    return std::make_unique<LeasedEngine>(std::move(cpu), std::move(host), std::move(make_parts), std::move(bytes),
-                                          vision, max_seqs);
+std::unique_ptr<Engine> make_leased_engine(std::unique_ptr<Engine> cpu, std::shared_ptr<GpuHost> host, LeasedPlan plan,
+                                           const VisionHparams& vision) {
+    return std::make_unique<LeasedEngine>(std::move(cpu), std::move(host), std::move(plan), vision);
 }
 
 }  // namespace tona::mineru
