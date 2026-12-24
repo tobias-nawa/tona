@@ -77,6 +77,7 @@ public:
         dev_.dequant_scratch(kDequantGemmLimitBytes);  // the prefill GEMM would allocate it at the first prompt
         info_.name = device_name(dev_.dev());
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated() + run_.dspark_bytes();
+        info_.unified_heap_bytes = dev_.allocated();
         // One pool for the weights, buffers and cache: the smaller of the GPU working set and the RAM left after the
         // engine's reserve. A load that holds more is refused with a plain sentence instead of swapping the Mac.
         if (env::integer("TONA_METAL_POOL_CHECK", 1) != 0) {
