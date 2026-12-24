@@ -49,8 +49,8 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   Shortening a long chat takes about a third of the processor time (42.2 to 14.7 s over 46 replayed sessions, same
   prompts).
 - On NVIDIA cards Inkling 2 Mini reads a long prompt faster: on a 16 GB card with 4 GB held by other programs a prompt
-  of 20,905 tokens takes 15.4 s instead of 20.2 s (prefill). The width of the pass is chosen by the seconds it saves
-  and costs.
+  of 20,905 tokens takes 15.4 s instead of 20.2 s (prefill), and answers decode 8.8% slower in that case (interval
+  4.6% to 12.8%, 8 prompts). The width of the pass is chosen by the total time it saves and costs.
 - A reply that repeats one short unit over and over ends on its own, after 4,096 tokens of repeats plus the longest
   repeat in your request (a pasted table or array is copied freely). Nothing is held back while it streams, so no reply
   is delayed. A loop no longer runs to `max_tokens`: with a budget of 8,192 tokens it uses half of it, with 32,768 an
