@@ -4,6 +4,7 @@
 // conversation in the caches of the target and of the drafter, moving a run of rows down, and the live state to and
 // from host memory when the other conversation takes the device buffers.
 #include <algorithm>
+#include <cstring>
 #include <stdexcept>
 
 #include "backends/cuda/models/inkling2/ik_draft.h"
@@ -16,6 +17,30 @@ void IkForward::set_region(int64_t row0, int64_t rows) {
     if (row0 < 0 || rows < 0 || row0 + rows > p_->kv_rows)
         throw std::logic_error("IkForward: region outside the cache");
     p_->row0 = row0, p_->region_rows = rows;
+}
+
+size_t IkForward::feat_bytes() const {
+    return sizeof(int) + (size_t)p_->feat_rows * p_->feat_taps.size() * p_->h.d * sizeof(float);
+}
+
+// The copies go through the stream of the passes (a plain cudaMemcpy runs in the legacy default stream, which does not
+// wait for a non-blocking stream) and finish before the call returns, so the host buffer outlives them
+void IkForward::export_feat(uint8_t* host) const {
+    std::memcpy(host, &p_->feat_rows, sizeof(int));
+    if (feat_bytes() == sizeof(int)) return;
+    cuda_check(cudaMemcpyAsync(host + sizeof(int), p_->feat_buf.raw(), feat_bytes() - sizeof(int),
+                               cudaMemcpyDeviceToHost, p_->st),
+               "feat export");
+    cuda_check(cudaStreamSynchronize(p_->st), "feat export");
+}
+
+void IkForward::import_feat(const uint8_t* host) {
+    std::memcpy(&p_->feat_rows, host, sizeof(int));
+    if (feat_bytes() == sizeof(int)) return;
+    cuda_check(cudaMemcpyAsync(p_->feat_buf.raw(), host + sizeof(int), feat_bytes() - sizeof(int),
+                               cudaMemcpyHostToDevice, p_->st),
+               "feat import");
+    cuda_check(cudaStreamSynchronize(p_->st), "feat import");
 }
 
 int64_t IkForward::region_rows() const { return p_->region_rows; }

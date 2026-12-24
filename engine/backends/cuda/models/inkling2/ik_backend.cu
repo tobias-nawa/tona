@@ -442,13 +442,11 @@ private:
         void export_live(int slot) {
             Slot& o = b.slots_[(size_t)slot];
             const size_t n = b.state_bytes();
-            o.live.resize(n);
+            o.live.resize(n + b.fw_->feat_bytes());
             b.fw_->export_live(o.live.data());
             if (b.dr_) b.dr_->export_live(o.live.data() + b.fw_->state_bytes(), st());
-            if (o.has_saved) {
-                o.saved.resize(n);
-                ik_export_saved(*b.fw_, b.dr_.get(), o.saved.data(), st());
-            }
+            if (o.has_saved) o.saved.resize(n), ik_export_saved(*b.fw_, b.dr_.get(), o.saved.data(), st());
+            b.fw_->export_feat(o.live.data() + n);
             o.live_valid = true;
         }
         void import_live(int slot) {
@@ -456,6 +454,7 @@ private:
             b.fw_->import_live(o.live.data());
             if (b.dr_) b.dr_->import_live(o.live.data() + b.fw_->state_bytes(), st());
             if (o.has_saved) ik_import_saved(*b.fw_, b.dr_.get(), o.saved.data(), st());
+            b.fw_->import_feat(o.live.data() + b.state_bytes());
         }
         void blank() {
             b.fw_->reset();

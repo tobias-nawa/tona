@@ -98,6 +98,12 @@ public:
     // is the post-output_norm hidden state). After forward(), feat_dev() holds [n][n_taps][d] floats on device.
     void set_feat_taps(std::vector<int64_t> taps);
     const float* feat_dev() const;
+    // The features of the last narrow pass (decode or verify rows) are what the next draft() injects: they belong to
+    // the conversation that ran the pass, so a turn change in front of the draft() carries them along. Wide passes
+    // (prefill chunks) inject at once and leave nothing. [int rows][rows][taps][d] floats.
+    size_t feat_bytes() const;
+    void export_feat(uint8_t* host) const;
+    void import_feat(const uint8_t* host);
     const void* lm_head_buf() const;  // opaque pointer to DevBuf of output.weight in VRAM
     uint32_t lm_head_type() const;
     void* stream_raw() const;  // cudaStream_t

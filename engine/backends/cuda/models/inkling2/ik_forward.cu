@@ -460,6 +460,7 @@ void IkForward::Impl::run(const int32_t* tokens, int n, int n_log, float* out, r
     if (pos + n > region_rows) throw std::runtime_error("IkForward: context length exceeded");
     trace = tr && tr->want_named && n == 1 ? tr : nullptr;  // a trace copies to the host: no graph for it
     nt = n, n_logits = n_log, tok_off = 0, wide_pass = force_wide || n > 8;
+    feat_rows = wide_pass ? 0 : n;
     upload_inputs(tokens, n);
     // The graphs: narrow passes (decode + verify), and full chunks without logits (prefill)
     prof_window.before(n, (long)pos);
