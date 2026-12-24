@@ -32,16 +32,16 @@ void MtpEngine::ensure_kv(int s, int64_t needed_pos, cudaStream_t st) {
     const int64_t new_cap = backend::kv_next_step(sl.kv_cap, needed_pos, max_ctx_, kv_step_init_env());
     if (new_cap <= sl.kv_cap) return;
     const size_t row = layout_.kv_half_one;
+    step_graphs_[s].reset();  // the captured graphs hold the old pointers, and a failed growth may have moved one plane
+    for (int b = 0; b < backend::BMAX; ++b) fill_graphs_[static_cast<size_t>(s) * backend::BMAX + b].reset();
     grow_kv_pair(
-        sl.kv_k, sl.kv_v, static_cast<size_t>(new_cap) * row, static_cast<size_t>(sl.kv_cap) * row,
+        sl.kv_k, sl.kv_v, KvPairSpec{static_cast<size_t>(new_cap) * row, static_cast<size_t>(sl.kv_cap) * row},
         [](size_t bytes) { return DevBuf(bytes); },
         [st](DevBuf& dst, const DevBuf& src, size_t bytes) {
             cuda_check(cudaMemcpyAsync(dst.raw(), src.raw(), bytes, cudaMemcpyDeviceToDevice, st), "grow mtp kv");
             cuda_check(cudaStreamSynchronize(st), "grow mtp kv sync");
         });
     sl.kv_cap = new_cap;
-    step_graphs_[s].reset();  // the captured graphs hold the old pointers
-    for (int b = 0; b < backend::BMAX; ++b) fill_graphs_[static_cast<size_t>(s) * backend::BMAX + b].reset();
 }
 
 void MtpEngine::free_slot(int s) {

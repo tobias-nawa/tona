@@ -90,17 +90,35 @@ bool shrink_kv_layers(std::vector<Buf>& kv_k, std::vector<Buf>& kv_v, int64_t& k
     return true;
 }
 
-// Grows the K and V buffers of one head that holds a whole [positions, row] F16 plane each (the MTP heads): the new
-// pair is allocated first, so a failed allocation leaves the old pair as it was
+// Grows the K and V buffers of one head that holds a whole [positions, row] F16 plane each (the MTP heads), one plane
+// at a time (allocate, copy, free the old plane), so the transient is one old plane and not a whole pair. A failed
+// allocation leaves each plane either as it was or already grown; the caller keeps its cell count at the old value,
+// which both planes hold, and the next call grows only what is still small. Any pointer may have changed then.
+// What a head's growth needs beyond its final planes: the old plane that lives beside the new one (`plane_row` bytes a
+// cell), the same step walk as the engine's growth (kv_growth_peak_cells)
+inline size_t kv_head_growth_peak_bytes(int64_t max_ctx, size_t plane_row) {
+    return static_cast<size_t>(backend::kv_growth_peak_cells(max_ctx, kv_step_init_env())) * plane_row;
+}
+
+// The bytes of one head's planes: V has its own when the row is int8 (K and V in the K plane, V empty)
+struct KvPairSpec {
+    size_t new_bytes = 0;
+    size_t live_bytes = 0;
+    size_t v_new_bytes = kKvSameAsK;
+    size_t v_live_bytes = kKvSameAsK;
+};
+
 template <typename Buf, typename AllocFn, typename CopyFn>
-void grow_kv_pair(Buf& k, Buf& v, size_t new_bytes, size_t live_bytes, AllocFn&& alloc_fn, CopyFn&& copy_fn) {
-    if (k.bytes() >= new_bytes && v.bytes() >= new_bytes) return;
-    Buf nk = alloc_fn(new_bytes);
-    Buf nv = alloc_fn(new_bytes);
-    if (live_bytes > 0 && k.raw() != nullptr) copy_fn(nk, k, live_bytes);
-    if (live_bytes > 0 && v.raw() != nullptr) copy_fn(nv, v, live_bytes);
-    k = std::move(nk);
-    v = std::move(nv);
+void grow_kv_pair(Buf& k, Buf& v, const KvPairSpec& spec, AllocFn&& alloc_fn, CopyFn&& copy_fn) {
+    const auto grow = [&](Buf& plane, size_t bytes, size_t live) {
+        if (plane.bytes() >= bytes) return;
+        Buf next = alloc_fn(bytes);
+        if (live > 0 && plane.raw() != nullptr) copy_fn(next, plane, live);
+        plane = std::move(next);
+    };
+    grow(k, spec.new_bytes, spec.live_bytes);
+    grow(v, spec.v_new_bytes == kKvSameAsK ? spec.new_bytes : spec.v_new_bytes,
+         spec.v_live_bytes == kKvSameAsK ? spec.live_bytes : spec.v_live_bytes);
 }
 
 }  // namespace tona::cuda
