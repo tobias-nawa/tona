@@ -5,6 +5,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 
@@ -44,6 +45,20 @@ inline size_t head_floor(const CheckpointThresholds& th, size_t reused, bool aft
     return th.last_msg_floor(reused == 0 || after_fork);
 }
 
+// Where the tail checkpoint of a prompt goes (0: none). An older prompt shares `lcp` tokens with this one and deviates
+// there; the `tail` tokens it has behind that point are the fixed end this prompt has again, so the next request of
+// this conversation probably deviates at the same place. A checkpoint `tail + margin` tokens before the end serves
+// that request from there on: it saves everything up to its position beyond the best start `best_len` the cache
+// offers now, and that, not what this prompt shares with an older one, is what a stash (6 of them in the break-even,
+// `th.tail_min`) has to earn. A long first prompt that shares only a short head with an older chat, whose state cannot
+// be rewound, would otherwise be read again whole by its continuation.
+inline size_t tail_checkpoint_at(size_t lcp, size_t tail, size_t best_len, size_t prompt_size, size_t margin,
+                                 const CheckpointThresholds& th) {
+    if (lcp == 0 || tail > th.tail_max || prompt_size <= tail + margin) return 0;
+    const size_t at = prompt_size - tail - margin;
+    return at >= best_len + th.tail_min ? at : 0;
+}
+
 class CheckpointPolicy {
 public:
     // Dimensionless break-even multiplier: 6x one stash (~3x stash+restore round trip).
@@ -53,6 +68,7 @@ public:
     static constexpr double kPriorStashS = 0.12;  // s, midpoint of 60-180 ms RX 9060 XT stash range
     static constexpr double kPriorPrefillTokS = 1024.0 / (kTailBreakEven * kPriorStashS);
     static constexpr double kEmaAlpha = 0.25;  // smooths noise across ~4 observations
+    static constexpr size_t kStashWindow = static_cast<size_t>(1.0 / kEmaAlpha);  // the same ~4 observations
 
     static constexpr size_t kMinTailTokens = 256;     // aligns with kDefaultMinPrefixTokens (#167)
     static constexpr size_t kMaxTailTokens = 4096;    // bounds recompute loss even on fast GPUs
@@ -75,10 +91,15 @@ public:
         has_prefill_ = true;
     }
 
+    // The stash estimate is the fastest of the last kStashWindow stashes: the noise of a stash is one-sided (a copy is
+    // never faster than the memory it runs on, but swapping or another copy makes it slower), and one slow sample
+    // (0.63 s against 0.04 to 0.10 s, a machine under memory pressure) must not raise the break-even above the tail
+    // maximum and switch the checkpoints off for the next requests.
     void observe_stash(double seconds) {
         if (!std::isfinite(seconds) || seconds < kMinStashSampleS) return;
-        const double clamped = std::clamp(seconds, kMinStashSampleS, kMaxStashSampleS);
-        stash_s_ = has_stash_ ? (1.0 - kEmaAlpha) * stash_s_ + kEmaAlpha * clamped : clamped;
+        recent_stash_[stash_seen_++ % kStashWindow] = std::clamp(seconds, kMinStashSampleS, kMaxStashSampleS);
+        const size_t n = std::min(stash_seen_, kStashWindow);
+        stash_s_ = *std::min_element(recent_stash_.begin(), recent_stash_.begin() + static_cast<ptrdiff_t>(n));
         has_stash_ = true;
     }
 
@@ -124,6 +145,8 @@ public:
 private:
     double prefill_tok_s_ = kPriorPrefillTokS;
     double stash_s_ = kPriorStashS;
+    std::array<double, kStashWindow> recent_stash_{};
+    size_t stash_seen_ = 0;
     bool has_prefill_ = false;
     bool has_stash_ = false;
     double disk_bytes_s_ = 0;
