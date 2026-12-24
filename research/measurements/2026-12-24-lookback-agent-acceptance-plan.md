@@ -99,3 +99,6 @@ why the night run starts its sessions through one queue entry per stage, not per
 Line 3 of the common test on the frozen head (night of 25th to 26th): `work/tmp/proofs/night.sh` runs the stages `w130`,
 `w100`, `pause` and `pm1` in the order above, resumable by `session.done` files; `night_sum.py` prints the pairs table and
 the sign test per stage and agent. About 300 minutes.
+
+Dry run with pi (same binary and setup, 1 turn): hidden tests 5 of 5, rule tag and type hints kept, return code 0, 25 s,
+compactions 0, `head_changes_without_batch` 0. The harness works for both agents.
