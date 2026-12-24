@@ -121,15 +121,6 @@ bool PrefillEngine::run_vram_experts_tc(const DevMoe& moe, const std::vector<std
     return run_experts_tc(w, vram_exps, st);
 }
 
-// A staged batch of streamed experts (host_exps[base .. base + cnt), weights at `raw`, one expert per stage stride)
-bool PrefillEngine::run_staged_experts_tc(const DevMoe& moe, const std::vector<int>& host_exps, size_t base, size_t cnt,
-                                          const uint8_t* raw, cudaStream_t st) {
-    std::vector<std::pair<int, int>> batch;
-    for (size_t i = 0; i < cnt; ++i) batch.emplace_back(host_exps[base + i], static_cast<int>(i));
-    const TcWeights w = tc_weights_staged(moe, raw, stage_exp_stride_, stage_up_off_, stage_down_off_);
-    return run_experts_tc(w, batch, st);
-}
-
 // Experts of the types the grouped kernels of kernels/ik_expert_gemm.h decode (the ones moe_tc does not take); false:
 // not taken
 bool PrefillEngine::run_grouped(const TcWeights& tw, const std::vector<std::pair<int, int>>& experts, cudaStream_t st) {
@@ -247,6 +238,31 @@ void PrefillEngine::build_buckets(uint32_t l, int n_tok, OffloadEngine* offload,
     }
 }
 
+// The experts the early copy did not cover: copied after the route is known, two batches in flight
+void PrefillEngine::run_late_experts(const DevMoe& moe, const HostLayerExps& he, const std::vector<int>& host_exps,
+                                     cudaStream_t st) {
+    for (size_t base = 0; base < host_exps.size(); base += kStageBatch) {
+        const int cur = static_cast<int>((base / kStageBatch) & 1);
+        const int nxt = cur ^ 1;
+        const size_t cnt = std::min<size_t>(kStageBatch, host_exps.size() - base);
+        const size_t next_base = base + kStageBatch;
+        if (next_base < host_exps.size()) {
+            if (base >= kStageBatch) {
+                cuda_check(cudaStreamWaitEvent(copy_stream_.get(), ev_free_[nxt], 0), "pf wait free");
+            }
+            enqueue_host_batch(he, host_exps, next_base, std::min<size_t>(kStageBatch, host_exps.size() - next_base),
+                               nxt);
+        }
+        prof_.mark(st, "host_prev");
+        cuda_check(cudaStreamWaitEvent(st, ev_stage_[cur], 0), "pf wait stage");
+        prof_.mark(st, "host_wait_h2d");
+        std::vector<std::pair<int, int>> batch;
+        for (size_t i = 0; i < cnt; ++i) batch.emplace_back(host_exps[base + i], static_cast<int>(i));
+        run_staged_batch(moe, m_.stage_raw[cur], batch, st);
+        cuda_check(cudaEventRecord(ev_free_[cur], st), "pf ev_free");
+    }
+}
+
 void PrefillEngine::run_moe_layer(uint32_t l, int n_tok, OffloadEngine* offload, cudaStream_t st) {
     kern::upload_quant_tables();
     const DevMoe& moe = w_.layers()[l].moe;
@@ -279,6 +295,9 @@ void PrefillEngine::run_moe_layer(uint32_t l, int n_tok, OffloadEngine* offload,
 
     // Overlap first host expert batch PCIe transfer with all VRAM-resident expert GEMMs.
     const HostLayerExps& he = w_.layers()[l].host_exps;
+    cur_layer_ = l;
+    std::vector<std::pair<int, int>> early_hit;
+    split_early(host_exps, early_hit);
     if (!host_exps.empty()) {
         enqueue_host_batch(he, host_exps, 0, std::min<size_t>(kStageBatch, host_exps.size()), 0);
     }
@@ -286,45 +305,14 @@ void PrefillEngine::run_moe_layer(uint32_t l, int n_tok, OffloadEngine* offload,
     run_vram_experts(moe, vram_exps, st);
     prof_.mark(st, "vram_rest");
     stage_host_ = true;
-    for (size_t base = 0; base < host_exps.size(); base += kStageBatch) {
-        const int cur = static_cast<int>((base / kStageBatch) & 1);
-        const int nxt = cur ^ 1;
-        const size_t cnt = std::min<size_t>(kStageBatch, host_exps.size() - base);
-        const size_t next_base = base + kStageBatch;
-        if (next_base < host_exps.size()) {
-            if (base >= kStageBatch) {
-                cuda_check(cudaStreamWaitEvent(copy_stream_.get(), ev_free_[nxt], 0), "pf wait free");
-            }
-            enqueue_host_batch(he, host_exps, next_base, std::min<size_t>(kStageBatch, host_exps.size() - next_base),
-                               nxt);
-        }
-        prof_.mark(st, "host_prev");
-        cuda_check(cudaStreamWaitEvent(st, ev_stage_[cur], 0), "pf wait stage");
-        prof_.mark(st, "host_wait_h2d");
-        const uint8_t* raw = m_.stage_raw[cur];
-        // The same kernel as for resident experts: a token's result does not depend on which experts the cache holds
-        if (moe_tc_eligible(moe, cnt) && run_staged_experts_tc(moe, host_exps, base, cnt, raw, st)) {
-            cuda_check(cudaEventRecord(ev_free_[cur], st), "pf ev_free");
-            continue;
-        }
-        std::vector<std::pair<int, int>> batch;
-        for (size_t i = 0; i < cnt; ++i) batch.emplace_back(host_exps[base + i], static_cast<int>(i));
-        if (run_grouped(tc_weights_staged(moe, raw, stage_exp_stride_, stage_up_off_, stage_down_off_), batch, st)) {
-            cuda_check(cudaEventRecord(ev_free_[cur], st), "pf ev_free");
-            continue;
-        }
-        for (size_t i = 0; i < cnt; ++i) {
-            const uint8_t* ep_base = raw + i * stage_exp_stride_;
-            run_one_expert(moe, {ep_base, ep_base + stage_up_off_, ep_base + stage_down_off_},
-                           buckets_[host_exps[base + i]], st);
-        }
-        cuda_check(cudaEventRecord(ev_free_[cur], st), "pf ev_free");
-    }
+    run_early_experts(moe, early_hit, st);
+    run_late_experts(moe, he, host_exps, st);
     prof_.mark(st, "host_rest");
     stage_host_ = false;
     kern::k_moe_prefill_finish<<<n_tok, 256, 0, st>>>(m_.H, m_.moe_acc, m_.sh_down, moe.shexp_gate_inp.as<float>(),
                                                       m_.xn_f32, d);
     prof_.mark(st, "moe_finish");
+    ++visit_;
 }
 
 }  // namespace tona::cuda

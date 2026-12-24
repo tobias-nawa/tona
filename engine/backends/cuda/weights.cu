@@ -183,6 +183,8 @@ void Weights::alloc_borrow_arena(const Qwen35MoeModel& m, const OffloadPlan& pla
     if (!plan.borrow_prefill_scratch || plan.borrow_layers <= 0 || plan.slots_per_layer <= 0 || plan.resident) return;
     const uint32_t nl = m.hp().n_layer;
     borrow_layers_ = std::min<int>(plan.borrow_layers, static_cast<int>(nl));
+    borrow_pool_layers_ =
+        std::min(plan.borrow_pool_layers > 0 ? plan.borrow_pool_layers : borrow_layers_, borrow_layers_);
     size_t total = 0;
     const uint32_t first = nl - static_cast<uint32_t>(borrow_layers_);
     for (uint32_t l = first; l < nl; ++l) {

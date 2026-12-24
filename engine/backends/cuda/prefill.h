@@ -18,6 +18,7 @@
 #include "backends/cuda/kernels/moe_tc_gemm.h"
 #include "backends/cuda/mtp.h"
 #include "backends/cuda/offload.h"
+#include "backends/cuda/prefill_early.h"
 #include "backends/cuda/prefill_stages.h"
 #include "backends/cuda/seq.h"
 #include "backends/cuda/weights.h"
@@ -127,8 +128,18 @@ private:
     int build_moe_tc_tasks(const std::vector<std::pair<int, int>>& experts, int& max_end, kern::MoeTcTask* tasks);
     bool run_experts_tc(const TcWeights& w, const std::vector<std::pair<int, int>>& experts, cudaStream_t st);
     bool run_vram_experts_tc(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps, cudaStream_t st);
-    bool run_staged_experts_tc(const DevMoe& moe, const std::vector<int>& host_exps, size_t base, size_t cnt,
-                               const uint8_t* raw, cudaStream_t st);
+    void run_staged_batch(const DevMoe& moe, const uint8_t* raw, const std::vector<std::pair<int, int>>& batch,
+                          cudaStream_t st);
+    void run_late_experts(const DevMoe& moe, const HostLayerExps& he, const std::vector<int>& host_exps,
+                          cudaStream_t st);
+    void early_init(size_t pool_bytes);
+    void early_destroy();
+    void early_begin(const PrefillReq& req);
+    void early_issue(uint32_t l, int n_tok, int visit);
+    void early_next(uint32_t l, int n_tok, int n_after);
+    void early_report() const;
+    void split_early(std::vector<int>& host_exps, std::vector<std::pair<int, int>>& hit);
+    void run_early_experts(const DevMoe& moe, const std::vector<std::pair<int, int>>& hit, cudaStream_t st);
     void enqueue_host_batch(const HostLayerExps& he, const std::vector<int>& host_exps, size_t start, size_t cnt,
                             int buf_idx);
     void build_buckets(uint32_t l, int n_tok, OffloadEngine* offload, std::vector<std::pair<int, int>>& vram_exps,
@@ -160,6 +171,12 @@ private:
     size_t stage_exp_stride_ = 0;
     cudaEvent_t ev_tasks_[2] = {};  // the host task list of region i is free again (its copy has run)
     int tasks_region_ = 0;
+    EarlyBank early_;
+    CudaStream early_stream_;
+    OffloadEngine* early_offload_ = nullptr;
+    bool early_on_ = false;  // this request copies the streamed experts of the next layer early
+    int visit_ = 0;          // MoE layers run in this request, so the bank parity of the layer being run
+    uint32_t cur_layer_ = 0;
     StageTimer prof_;
     bool stage_host_ = false;  // the experts being run are the streamed ones (labels of the stage table)
     size_t tasks_cap_ = 0;     // entries of one region of h_moe_tasks_

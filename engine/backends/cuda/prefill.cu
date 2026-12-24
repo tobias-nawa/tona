@@ -21,7 +21,6 @@
 namespace tona::cuda {
 
 namespace {
-
 constexpr int kStageBatch = 8;
 
 size_t align256(size_t v) { return (v + 255) & ~size_t{255}; }
@@ -72,6 +71,7 @@ PrefillEngine::PrefillEngine(const Weights& w, const Qwen35Hparams& h, int chunk
 }
 
 PrefillEngine::~PrefillEngine() {
+    early_destroy();
     (void)cudaStreamSynchronize(copy_stream_.get());
     for (int i = 0; i < kExpertStreams; ++i) (void)cudaStreamSynchronize(moe_streams_[i].get());
     if (ev_moe_go_) cudaEventDestroy(ev_moe_go_);
@@ -166,6 +166,7 @@ void PrefillEngine::alloc_buffers() {
         alloc_bytes_ += pool_bytes;
         bind_workspace(pool_buf_.as<uint8_t>());
     }
+    early_init(pool_bytes);
     const size_t max_assign = static_cast<size_t>(chunk_size_) * h_.n_expert_used;
     h_exp_ids_.alloc(max_assign * sizeof(int));
     h_exp_w_.alloc(max_assign * sizeof(float));
@@ -452,13 +453,7 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
     SeqState& seq = *req.seq;
     if (seq.pending_nb != 0) throw std::logic_error("CUDA prefill: uncommitted pass");
     check_token_ids(req.tokens, req.n, h_.vocab, "CUDA prefill");
-    if (req.offload) {
-        if (borrowed_) {
-            req.offload->evict_tail_layers(w_.borrow_layers());
-        } else {
-            req.offload->sync_copies();
-        }
-    }
+    early_begin(req);
     const int d = static_cast<int>(h_.d);
     if (req.nll) req.nll->assign(req.n > 1 ? req.n - 1 : 0, 0.0f);
 
@@ -473,6 +468,7 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
         kern::k_embed_batch<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(
             {w_.tok_embd().ptr(), w_.tok_embd().type, w_.tok_embd().row_bytes, d, m_.toks, nt, m_.H});
         for (uint32_t l = 0; l < h_.n_layer; ++l) {
+            early_next(l, nt, std::min(chunk_size_, req.n - off - nt));
             kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(m_.H, w_.layers()[l].attn_norm.as<float>(), m_.xn_f16, nullptr,
                                                        d, h_.rms_eps);
             prof_.mark(st, "norm");
@@ -495,6 +491,7 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
     }
     cuda_check(cudaStreamSynchronize(st), "pf finish");
     prof_.report(("n=" + std::to_string(req.n)).c_str());
+    early_report();
 }
 
 }  // namespace tona::cuda
