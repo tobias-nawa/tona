@@ -418,6 +418,7 @@ size_t Generator::checkpoint_at(const std::vector<int32_t>& prompt, size_t from,
     if (kind == CkKind::fork) ckpt_to_disk(at);  // the ones that move with every request do not go to the SSD
     trim_stash();
     info.swap_ms += ms_since(ts);
+    hand_over(ms_since(ts));  // the stash and the last layers ran without the others; the tail pass follows
     info.ckpt = at;
     return at;
 }

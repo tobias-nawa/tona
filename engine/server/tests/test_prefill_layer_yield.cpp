@@ -433,6 +433,31 @@ void test_warmup_abort_in_the_second_chunk(Harness& h) {
 
 }  // namespace
 
+// A checkpoint inside the prompt: the others get a hand-over between its stash and the tail pass, so the last layers,
+// the stash and the tail pass never run as one stretch while a stream waits; nobody waiting changes nothing
+void test_hand_over_between_stash_and_tail(Harness& h) {
+    const EnvGuard g("TONA_PREFILL_SLICE", "100000");  // one slice: no slice-boundary yield muddies the count
+    const std::vector<int32_t> prompt = make_prompt(300, 4);
+    const auto run = [&](bool others_wait, std::vector<std::string>& order) {
+        PreemptBackend be(1, VOCAB, 2048, false);
+        be.chunk = 64;
+        be.on_prefill = [&](int, int n) { order.push_back("prefill " + std::to_string(n)); };
+        Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+        if (others_wait) gen.set_yield([&](double) { order.push_back("hand over"); });
+        gen.select_slot(prompt, {});
+        gen.prefill(prompt, 192);
+        EXPECT(be.tokens() == prompt);
+    };
+    std::vector<std::string> with, without;
+    run(true, with);
+    run(false, without);
+    const auto at = std::find(with.begin(), with.end(), "hand over");
+    EXPECT(at != with.end() && at != with.begin() && at + 1 != with.end());
+    EXPECT(std::count(with.begin(), with.end(), "hand over") == 1);
+    with.erase(std::remove(with.begin(), with.end(), "hand over"), with.end());
+    EXPECT(with == without);  // the same passes in the same order with and without the hand-over
+}
+
 int main() {
     tona::test::set_env("TONA_TEST_STASH_RESERVE_GB", "0");
     return tona::test::run("prefill_layer_yield", [] {
@@ -444,5 +469,6 @@ int main() {
         test_request_abort_inside_prefill(h, "1");
         test_base_predicate_stops_at_a_chunk_boundary(h);
         test_warmup_abort_in_the_second_chunk(h);
+        test_hand_over_between_stash_and_tail(h);
     });
 }
