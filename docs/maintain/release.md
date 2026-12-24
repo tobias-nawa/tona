@@ -233,6 +233,12 @@ computed from the log since the last `vX.Y.Z` tag.
    above): short lines on what users get, what breaks, security fixes with CVE. The first release names the key IDs
    (first line of `release/main.pub`, `release/backup.pub`). Notes are fixed once the tag is pushed
    (`scripts/release-build.sh` copies them into the signed manifest; no section, no build: `scripts/release_notes.py`).
+   Speed floor (before the tag, on each platform with a card or chip: Linux HIP, Windows HIP, macOS Metal; CUDA where a
+   floor is recorded): `python3 scripts/release_speed_floor.py check <platform> --bench <tona-bench> --model
+   <Ornith-1.5-35B-Q4_K_M.gguf>` runs the fixed benchmark and exits 1 when decode or prefill is below the floor (the
+   recorded median minus the recorded range). Exit 2 means the platform has no floor and nothing was checked: record one
+   once with `record` from a quiet run, a measurement file and its `BENCHMARKS.md` row, and after a release that changes
+   the speed on purpose. Do not tag on exit 1 or 2 without writing down why.
 2. **Tag.** `git tag -s vX.Y.Z && git push origin vX.Y.Z` (not below the proposal; only admins can tag).
 3. **Wait** for workflow `release` (15 to 30 min): draft with assets and attestations.
 4. **Rebuild locally (required):** `scripts/release-verify-build.sh vX.Y.Z` reproduces `linux-x86_64-hip` assets and

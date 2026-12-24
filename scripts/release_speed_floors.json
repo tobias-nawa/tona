@@ -1,0 +1,10 @@
+{
+  "run": {"model": "Ornith-1.5-35B-Q4_K_M.gguf", "prefill": 511, "decode": 128, "width": 1, "rounds": 3, "ctx": 2048},
+  "platforms": {
+    "linux-hip": {"backend": "hip", "measured": null},
+    "windows-hip": {"backend": "hip", "measured": null},
+    "macos-metal": {"backend": "metal", "measured": null},
+    "linux-cuda": {"backend": "cuda", "measured": null},
+    "windows-cuda": {"backend": "cuda", "measured": null}
+  }
+}
