@@ -1,7 +1,7 @@
 # CUDA Inkling 2 Mini: staged row read of host experts
 
-Status: kept. Unit test, bits (with and without the host ring) and the drafter speed run are done; the width-1 run (the
-planner's share) is pending. `tools/hw_report.py` and `tools/quiet_check.py` output before and after: pending.
+Status: kept. Unit test, bits (with and without the host ring), the drafter speed run and the width-1 run are done. The
+fixed-width proof (same width sequence, rows off against on) is pending.
 
 ## Question
 
@@ -63,7 +63,28 @@ those where tokens per pass differs most between arms (+0.44, +0.70, +0.58); pro
 That the cause is numerics that depend on the draft width, as on every backend, is consistent with this but not verified;
 the no-drafter bits proofs are equal.
 
-Width 1 reference (derived, not measured): the bits runs decode at 29 to 30 ms per pass with 4 GiB held (92 of 128 experts resident
+Width 1 (no drafter, `TONA_IK_HOST_RING=0`, int8 KV, 4 GiB held, 90 of 128 experts resident per layer, 8 prompts of 300
+tokens, order A B B A, decode ms per pass, binary 203fcf13):
+
+| Measure | ROWS=0 | ROWS=1 |
+|---|---|---|
+| ms per pass, mean of 8 prompts, two starts per arm | 24.30 (24.39 and 24.22 per start) | 20.67 (20.69 and 20.66) |
+| Paired gain, 95% interval | | -14.8% ms per pass [-16.0, -13.6] |
+| Reply sha, all 8 prompts, all four starts | equal | equal |
+
+Tokens per pass is 1.00 to 1.18 here (history drafts), the same in both arms, so ms per pass is comparable at width 1.
+The saving per pass is 3.63 ms. Host picks per pass were not counted. Upper bound if every expert were picked equally often:
+8 picks x 48 layer visits x (128 - 90) / 128 = 114 host picks, 0.032 ms saved per pick; the order by profile keeps the hot
+experts on the card, so the real count is lower and the price per pick higher. A counter of host picks per pass is needed
+to fix it.
+
+Test conditions of the speed runs: RTX 5060 Ti 16 GB (PCIe 5.0 x8), AMD EPYC 7B13 (122 threads), 396 GiB RAM, Ubuntu 22.04.5,
+driver 580.196.07 with CUDA 13.0. The farm was held (no other job) during each start and the load average is logged per
+start (1.6 to 2.2 at the 1 minute mark at width 1). `tools/hw_report.py` and `tools/quiet_check.py` were run on the farm only
+after the block, when the next job and the 4 GiB holder were active (GPU 89% busy, 14.7 GiB held), so that output does not
+describe the block; no before and after pair of the block exists.
+
+Width 1 reference (derived, not measured, 92 of 128 resident): the bits runs decode at 29 to 30 ms per pass with 4 GiB held (92 of 128 experts resident
 per layer). 8 picks x 36/128 host experts = 2.25 host picks per layer x 0.32 ms x 24 layers = 17 ms of host reads per pass.
 This accounts for the difference to runs with all experts in VRAM; no run without the holder was made.
 
@@ -85,5 +106,5 @@ three terms taken from the probe slopes at ROWS=0 and ROWS=1; no fixed pick coun
 ## Decision
 
 Kept. The drafter run gains +31.6% decode tok/s [+28.0, +35.2] over 8 prompts, far above the 3% keep line. The ms per pass
-of the first analysis was the wrong measure with a drafter (see above). Width 1 (planner share for `kDecodeBandwidthShare`)
-runs at the end of the queue and is added here.
+of the first analysis was the wrong measure with a drafter (see above). Width 1 gains 14.8% ms per pass [13.6, 16.0] (second table); that
+pair gives the planner its price per pick once host picks per pass are counted.
