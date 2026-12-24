@@ -64,10 +64,27 @@ prefill at 71.0 tok/s decode; the whole cache 137.9 s at 67.4 tok/s.
 | 2K prose | 96.3 tok/s | 102.4 | 2.01 |
 | 20K code | 92.5 tok/s | 99.2 | 2.02 |
 
-## E. Pending
+## E. Ornith at 100K, and the lowest free VRAM (loaded machine)
 
-Ornith 100K whole against the rule's pick, the rule against the fixed split pair, and the scan speed pairs are
-running and will be added here as they land.
+Ornith Q4_K_M, 100,026-token prompt then 200 tokens, `TONA_DETERMINISTIC=1`, head on, load average 20 to 30, d11edf31.
+
+| Cache | Context | Slots | Prefill | Decode (tokens per pass) | Answer hash |
+|---|---|---|---|---|---|
+| whole | 110,000 | 156 | 56.4 s | 66.6 tok/s (3.06) | cf118eb717bff765 |
+| the rule's pick, all cells in VRAM | 262,144 | 129 | 57.6 s | 62.0 tok/s | cf118eb717bff765 |
+
+Same answer in both. Lowest free VRAM during the runs, sampled every 500 ms (MiB, after load, then lowest):
+
+| Model and cache | After load | Lowest |
+|---|---|---|
+| Qwen 4, whole | 4,002 | 2,456 |
+| Qwen 4, the rule's pick | 1,498 | 1,032 |
+| Ornith, whole | 1,984 | 700 |
+| Ornith, the rule's pick | 3,946 | 2,402 |
+
+## F. Pending
+
+The rule against the fixed split pair and the scan speed pairs are running and will be added here as they land.
 
 ## Limits
 
