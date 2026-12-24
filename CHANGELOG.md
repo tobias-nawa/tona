@@ -62,8 +62,6 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 - The status shows the drafter the engine really runs, and says why it runs none when one was asked for.
 - Setup recommends only models that fit the machine, and counts the memory of Ministral 3 on a Mac from the same
   buffers the engine counts at its start.
-- On NVIDIA cards the larger planned context of Inkling 2 Mini costs no decode speed: 116,069 positions decode at
-  81.89 tok/s against 78.96 tok/s at 65,536 (3.8% faster, interval 1.1% to 6.6%, 8 prompts, one start per arm).
 - With part of Inkling 2 Mini in the computer's memory, a prompt of 20,905 tokens is read in 15.6 to 15.8 s instead of
   40.7 to 41.1 s (-61%), with 4 GB of the 16 GB card held, for 0.7% less context and one expert slot per layer less.
 - On NVIDIA cards a chat stored on the SSD answers its next request after 2.03 s instead of 17.13 s (Inkling 2 Mini,
@@ -143,7 +141,7 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   of the setup; the Ornith row of 4 x 81,920 was wrong and is gone).
 - On NVIDIA cards a 16 GB card with an 8-bit cache and the drafter holds about 142K positions of Inkling 2 Mini when it
   is idle, and the setup shows the context the engine will really give. DECIDE AT THE FREEZE (moving: the number is
-  checked on the freeze head; the 116,069 positions of the speed line above are the planned value of an older build).
+  checked on the freeze head).
 - The setup shows the context the engine will really give, not an estimate of its own, and plans a Mac from the memory
   its GPU can really use. On a Mac with 16 GB it offers Ministral 3 14B for knowledge (37,844 positions) instead of a
   model that would not start. On Macs with 18 GB the setup recommends Ministral 3 with 58,299 tokens instead of
