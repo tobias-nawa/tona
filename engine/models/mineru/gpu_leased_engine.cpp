@@ -44,9 +44,12 @@ public:
     // The page starts on the card when it is free: the parts are built here, so the group size is known before the
     // first read (max_seqs() only reports it)
     void begin_page() override {
-        on_cpu_ = false, batch_on_card_ = false;
+        on_cpu_ = false, batch_on_card_ = false, gpu_failed_ = false;
+        if (page_cpu_ms_ > 0 && page_card_ms_ == 0) last_cpu_page_ms_ = page_cpu_ms_;  // a page read wholly on the CPU
+        page_cpu_ms_ = page_card_ms_ = 0;
         region_card_ms_ = region_cpu_ms_ = card_ms_ = cpu_ms_ = 0;
         first_region_ = first_encode_ = true;
+        wait_for_load();
         on_card(nullptr, [](GpuParts&, CardCtx&) { return true; });
     }
 
@@ -56,10 +59,16 @@ public:
     // measured first (a group that ran on the CPU), the card time is not needed (a page that never was on the card).
     void begin_region(int calls_left) override {
         close_region();
-        if (!on_cpu_ || cpu_ms_ <= 0 || calls_left < 1) return;
+        if (!on_cpu_ || gpu_failed_ || calls_left < 1) return;
         if (!host_->wait_free(std::chrono::milliseconds(0))) return;
-        const double lend = lend_ms_ + host_->return_ms();
-        if (card_ms_ * calls_left + lend >= cpu_ms_ * calls_left) return;
+        // The CPU time of a group is known once one ran on the CPU; before that the card is simply asked (a refusal
+        // costs nothing). Each group is read wholly on one side: the card and the CPU give the same text per block
+        // (record 2026-12-24-cuda-page-reader.md: the page text equals the CPU
+        // reader's), so the side may change between two blocks
+        if (cpu_ms_ > 0) {
+            const double lend = lend_ms_ + host_->return_ms();
+            if (card_ms_ * calls_left + lend >= cpu_ms_ * calls_left) return;
+        }
         on_cpu_ = false;
         on_card(nullptr, [](GpuParts&, CardCtx&) { return true; });
     }
@@ -131,7 +140,7 @@ public:
     // (the lent range may only hold fewer than planned), so this builds them
     int max_seqs() const override { return on_cpu_ || built_seqs_ < 1 ? 1 : built_seqs_; }
     void drop_gpu() override {
-        on_cpu_ = true, batch_on_card_ = false;
+        on_cpu_ = true, batch_on_card_ = false, gpu_failed_ = true;
         host_->run([&](CardCtx&) { drop_parts(); });
     }
 
@@ -139,7 +148,12 @@ private:
     // The time of the calls of one group, on the side that ran them
     struct Spent {
         explicit Spent(LeasedEngine& e) : e_(e), t0_(Clock::now()), card_(!e.on_cpu_) {}
-        ~Spent() { (card_ && !e_.on_cpu_ ? e_.region_card_ms_ : e_.region_cpu_ms_) += ms_since(t0_); }
+        ~Spent() {
+            const double ms = ms_since(t0_);
+            const bool on_card = card_ && !e_.on_cpu_;
+            (on_card ? e_.region_card_ms_ : e_.region_cpu_ms_) += ms;
+            (on_card ? e_.page_card_ms_ : e_.page_cpu_ms_) += ms;
+        }
         LeasedEngine& e_;
         Clock::time_point t0_;
         bool card_;
@@ -222,6 +236,19 @@ private:
         return out;
     }
     void drop_parts() { parts_ = {}, built_seqs_ = 0; }
+    // A chat model is loading and takes the memory: the page waits for the end of the load, as a chat request does,
+    // unless the CPU is certain to be sooner (the load needs longer than the last page read wholly on the CPU took;
+    // both measured). Nothing known: wait. The page then starts on the card.
+    void wait_for_load() {
+        const HostLoad load = host_->load_state();
+        if (!load.loading) return;
+        if (load.remaining_ms >= 0 && last_cpu_page_ms_ > 0 && load.remaining_ms > last_cpu_page_ms_) {
+            on_cpu_ = true;  // begin_region asks for the card again before each group
+            return;
+        }
+        while (!host_->wait_loaded(std::chrono::milliseconds(250))) {
+        }
+    }
 
     // fn on the card; false: it did not run and this page continues on the CPU
     template <class Fn>
@@ -286,7 +313,8 @@ private:
     // This page's own times per group (ms): the card's, the CPU's, and the one group in progress; the cost of the last
     // lend (all pages)
     double card_ms_ = 0, cpu_ms_ = 0, region_card_ms_ = 0, region_cpu_ms_ = 0, lend_ms_ = 0;
-    bool first_region_ = true, first_encode_ = true;
+    bool first_region_ = true, first_encode_ = true, gpu_failed_ = false;
+    double page_cpu_ms_ = 0, page_card_ms_ = 0, last_cpu_page_ms_ = 0;
     double encode_ms_ = 0;  // the CPU's time of the last image encode, the bound of the wait for the card
     std::vector<float> single_;
 };
