@@ -101,6 +101,37 @@ void test_three_outcomes() {
     EXPECT(refused);
 }
 
+// The host part falls with the context, so the search finds the largest context on the grain that holds the reserve:
+// the result fits, one grain more does not
+void test_largest_context_on_the_grain() {
+    VramBudget b = budget(10.0, 262144);
+    const VramPlan whole = plan_vram(b);
+    int64_t before = 0;
+    for (int64_t w = kSmallestOfferedCtx; w <= whole.max_ctx; w += kHostCtxGrain) {
+        b.wanted_ctx = w;
+        const auto host = static_cast<int64_t>(plan_vram(b).host_expert_bytes);
+        EXPECT(host >= before);  // monotone: more context never puts fewer experts on the host
+        before = host;
+    }
+    for (const int64_t k : {70000, 80000, 90000, 100000}) {
+        b.wanted_ctx = k;
+        const auto room = static_cast<int64_t>(plan_vram(b).host_expert_bytes);
+        b.wanted_ctx = 262144, b.free_host_ram = room, b.floor_host_ram = room + 1'000'000'000;
+        const VramPlan p = plan_vram(b);
+        EXPECT(p.host_short_bytes == 0 && static_cast<int64_t>(p.host_expert_bytes) <= room);
+        EXPECT(p.max_ctx >= k - kHostCtxGrain);  // the grain is the only slack
+        b.wanted_ctx = p.max_ctx + kHostCtxGrain;
+        bool short_of_ram = false;
+        try {
+            (void)plan_vram_once(b);
+        } catch (const HostRamShort&) {
+            short_of_ram = true;
+        }
+        EXPECT(short_of_ram);  // one grain more would no longer fit
+        b.free_host_ram = 0, b.floor_host_ram = 0;
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -108,6 +139,7 @@ int main() {
         test_room();
         test_enough_ram_keeps_the_plan();
         test_three_outcomes();
+        test_largest_context_on_the_grain();
         return tona::test::finish("host_room");
     });
 }

@@ -24,11 +24,15 @@ namespace tona::inkling {
 
 // kSmallestOfferedCtx (models/context_floors.h) is planned as KV before experts get VRAM, so a card that holds experts
 // in host RAM still reaches the smallest offered step.
+using ::tona::kContextDisplayStep;
 using ::tona::kSmallestOfferedCtx;
 
 // The decode time a short chat may lose to get more context than the card holds beside all experts is
 // kContextLossShare (models/context_floors.h). Expert slots that move to host RAM pay for the extra context with it.
 using ::tona::kContextLossShare;
+// The grain of the context the host-RAM search runs on: an eighth of the display step, 1,024 positions
+inline constexpr int64_t kHostCtxGrain = kContextDisplayStep / 8;
+
 struct VramBudget {
     int64_t free_vram = 0;           // free VRAM bytes (already capped by TONA_VRAM_GB if set)
     int64_t reserve = 0;             // desktop/safety reserve bytes
@@ -399,13 +403,29 @@ inline VramPlan plan_vram(const VramBudget& b) {
         if (b.floor_host_ram <= 0) throw;
         VramBudget c = b;
         c.auto_ctx = false;
-        for (int64_t ctx = b.wanted_ctx; ctx > kSmallestOfferedCtx;) {
-            ctx = std::max(ctx / 2, kSmallestOfferedCtx);  // each step puts more experts on the card
+        // The host part falls with the context, so the largest context on the grain that holds the reserve is a
+        // bisection between the smallest offered step and the request
+        const auto fits = [&](int64_t ctx, VramPlan& out) {
             c.wanted_ctx = ctx;
             try {
-                return plan_vram_once(c);
+                out = plan_vram_once(c);
+                return true;
             } catch (const HostRamShort&) {
+                return false;
             }
+        };
+        VramPlan best;
+        int64_t lo = kSmallestOfferedCtx, hi = b.wanted_ctx;
+        if (hi > lo && fits(lo, best)) {
+            while (hi - lo > kHostCtxGrain) {
+                const int64_t mid = (lo + hi) / 2 / kHostCtxGrain * kHostCtxGrain;
+                VramPlan at;
+                if (fits(mid, at))
+                    lo = mid, best = std::move(at);
+                else
+                    hi = mid;
+            }
+            return best;
         }
         c = b;
         c.free_host_ram = b.floor_host_ram;
