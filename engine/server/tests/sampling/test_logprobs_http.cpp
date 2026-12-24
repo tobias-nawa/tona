@@ -140,7 +140,8 @@ void streamed(LoadedServer& srv) {
         for (const json& t : j["choices"][0]["logprobs"]["content"]) got.push_back(t["token"].get<std::string>());
     }
     std::vector<std::string> want;
-    for (const json& t : json::parse(whole->body)["choices"][0]["logprobs"]["content"]) want.push_back(t["token"]);
+    const json full = json::parse(whole->body);
+    for (const json& t : full["choices"][0]["logprobs"]["content"]) want.push_back(t["token"]);
     EXPECT(!want.empty() && got == want);
 }
 
