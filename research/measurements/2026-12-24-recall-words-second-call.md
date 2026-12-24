@@ -1,0 +1,61 @@
+# Recall: search words from a second call after the summary (#1637)
+
+Date: 2026-12-24
+
+Decision: the summary call keeps its prompt and schema byte for byte; a second short call in the same pause writes the
+search words (`words_en`, `words_user`). Recall searches the words only when the words of the sections find nothing.
+The direction "German question about an English statement" stays at 0% and is open.
+
+## Plan (written before the runs)
+
+- **PROOF:** (1) the summary request is unchanged (unit test: sha256 of system text, user text and schema); (2) Inkling gives
+  the same summary answers in two runs with `TONA_DETERMINISTIC=1`; (3) set 4, 6 sessions, Ornith: xlang_en at 20% or more
+  (the single-call design had 22 to 28%), 0 changed answers where the plain search hits, no new false alarm; (4) the time of
+  the second call per section.
+- **NOT BIGGER:** set 4 with 6 sessions (228 sections, 2 short calls each); Inkling 24 sections with a planted fact, 8 of
+  them again.
+- **STOP:** 2 of the first 8 summary answers not whole JSON; the log was read about every minute.
+- **Model:** Ornith 1.5 35B Q4_K_M; Inkling 2 Mini. Sampling: temperature 0, thinking off, strict json_schema.
+
+## Results
+
+Ornith, set 4, 6 sessions, user sample in German (3 lines), hit at 3, final wording of the instruction:
+
+| Class | Plain | Second call |
+|---|---|---|
+| xlang_en/ask (English question, German statement) | 0.0% | 27.8% |
+| xlang_en/task | 0.0% | 16.7% |
+| other/ask, other/task (synonyms) | 0.0%, 0.0% | 0.0%, 0.0% |
+| xlang_de/ask, xlang_de/task | 0.0%, 0.0% | 0.0%, 0.0% |
+| role/ask, role/task | 95.2%, 45.2% | 95.2%, 59.5% |
+| false alarms none/general, none/new (30 each) | 0, 0 | 0, 0 |
+
+Changed answers where the plain search hits: 0 of 274; 16 requests newly answered. The first wording of the instruction gave
+22.2% and 16.7% on xlang_en (same run size).
+
+Cost per section on Ornith (228 sections): the words call takes 0.94 s on average (max 1.5 s), writes 68 tokens (max 112, the
+limit), and its prompt is about 1,250 tokens that the summary call already holds. The summary call takes 1.7 s. 2 of 202
+words answers were cut at the limit; those sections have no words.
+
+Inkling, 24 sections with a planted fact (deterministic mode, so the times are not those of a normal run): the summary is
+whole in 24 of 24, the planted value stays in 3 of 24 (3 of 24 without any words), 55 tokens per summary; the 8 repeated
+sections gave the same summary answers and the same words answers. A run without the deterministic flag gave the same summary
+answer in only 3 of 8 repeats. Non-deterministic run on 10 sections: summary 1.6 s, words 1.3 s.
+
+## Why the German direction stays at 0%
+
+106 of 200 sections with words have German words (user sample in German), but the exact match needs the model's compound to
+equal the one in the question. "below threshold" and "no shared word" are the two ways a query misses.
+
+## Cut summaries (open)
+
+16 of 114 summaries (14%) of Ornith are cut at 1,024 tokens (26 of 228 in this run). In 14 of the 16, the loop is inside the
+text of the first `add` item; the grammar writes `add` before `section_summary`, so the summary was never written. The
+loop guard does not fire for them: its bound is 4,096 periodic tokens and these calls end at 1,024. A section with a cut
+answer gets its extractive digest; the parser reads none of the 16 as a summary, so no looped text reaches the index.
+
+## Test conditions
+
+Ornith and Inkling on one RX 9060 XT, ctx 8,192, `TONA_LOOKBACK=off` in the server (the bench sends the requests itself).
+Load average 8.2 at the end of the run (other programs used 19% of the CPU threads); the times above are per call and were
+taken while the machine was shared.
