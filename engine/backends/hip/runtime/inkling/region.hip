@@ -5,6 +5,7 @@
 // and the local window rings are not rows: they belong to the conversation that runs and move through the host when
 // the turn passes on (Backend::use_slot).
 #include <algorithm>
+#include <cstring>
 #include <stdexcept>
 
 #include "backends/hip/kernels/forward_util.h"
@@ -48,6 +49,32 @@ void Forward::set_region(int64_t row0, int64_t rows) {
     }
     row0_ = row0, region_rows_ = rows;
     if (dspark_) dspark_->set_region(row0);
+}
+
+// [int stride][kTargets][stride][d] floats of the last narrow pass: the features the next draft() injects; none after a
+// wide pass (a prefill chunk injects at once)
+size_t Forward::feat_bytes() const {
+    if (!feat_buf_ || last_feat_stride_ > kVerify) return sizeof(int);
+    return sizeof(int) + (size_t)DSpark::kTargets * (size_t)last_feat_stride_ * h_.d * sizeof(float);
+}
+
+// The copies run on the stream of the passes (a plain hipMemcpy goes through the default stream, which a non-blocking
+// stream does not wait for) and end before the call returns, so the host buffer outlives them
+void Forward::export_feat(uint8_t* host) const {
+    const int stride = feat_bytes() > sizeof(int) ? last_feat_stride_ : 0;
+    std::memcpy(host, &stride, sizeof(int));
+    if (stride == 0) return;
+    HIPCHECK(hipMemcpyAsync(host + sizeof(int), feat_buf_, feat_bytes() - sizeof(int), hipMemcpyDeviceToHost, st_));
+    HIPCHECK(hipStreamSynchronize(st_));
+}
+
+void Forward::import_feat(const uint8_t* host) {
+    int stride = 0;
+    std::memcpy(&stride, host, sizeof(int));
+    if (stride == 0) return;
+    last_feat_stride_ = stride;
+    HIPCHECK(hipMemcpyAsync(feat_buf_, host + sizeof(int), feat_bytes() - sizeof(int), hipMemcpyHostToDevice, st_));
+    HIPCHECK(hipStreamSynchronize(st_));
 }
 
 // Ascending chunks no longer than the distance, so that a chunk never overlaps its own source
