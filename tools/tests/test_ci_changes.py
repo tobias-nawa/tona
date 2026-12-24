@@ -263,6 +263,7 @@ EXPECTED = {
     "mini-tokens": {"shared", "py"},
     "e2e-cpu": {"shared", "installer", "py"},
     "ubuntu-no-gpu": {"shared", "hip", "installer"},
+    "lint-tidy": {"shared", "hip", "installer"},
     "coverage": {"shared", "hip", "cuda", "installer"},
     "ui-app": {"app"},
     "app-windows": {"app"},
@@ -277,7 +278,8 @@ EXPECTED = {
     "engine-windows-hip": {"shared", "hip", "windows", "installer"},
     "release-build-windows": {"win_release"},
 }
-LINUX_TIER = {"engine-cpu-tests", "clang-tidy", "mini-tokens", "e2e-cpu", "ubuntu-no-gpu", "coverage", "fullstack-e2e"}
+LINUX_TIER = {"engine-cpu-tests", "clang-tidy", "mini-tokens", "e2e-cpu", "ubuntu-no-gpu", "lint-tidy"}
+LINUX_TIER |= {"coverage", "fullstack-e2e"}
 # The one platform job that a shared-code change starts: the Windows HIP build compiles the host sources with another
 # compiler (#1307 was a break in engine/client that only that compiler reported)
 SHARED_PLATFORM_JOB = {"engine-windows-hip"}

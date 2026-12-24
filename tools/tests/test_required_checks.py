@@ -65,6 +65,7 @@ def test_job_name_parser():
         "mini-tokens",
         "e2e-cpu",
         "ubuntu-no-gpu",
+        "lint-tidy",
         "coverage",
         "coverage-py",
         "engine-macos",
