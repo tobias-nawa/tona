@@ -86,4 +86,11 @@ std::vector<size_t> select_by_value(const std::vector<RankedSection>& ranked, co
 std::vector<RecallHit> recall_hits(const std::vector<const std::vector<std::string>*>& docs, const std::string& query,
                                    double min_cover, size_t min_terms, const RecallOptions& opts = {});
 
+// Passage choice inside a section that passed recall_hits: the passage with the most weight of request words that no
+// earlier pick holds, then the next one by what it adds, until a pick adds less than `floor_share` of the mean weight
+// of one request word. A request that names one thing gets one passage, one that names twenty things gets one for each.
+// The first pick needs `min_terms` request words. `cover` of a hit is the share of the request weight the pick added.
+std::vector<RecallHit> recall_steps(const std::vector<const std::vector<std::string>*>& docs, const std::string& query,
+                                    size_t min_terms, double floor_share, const RecallOptions& opts = {});
+
 }  // namespace tona::context

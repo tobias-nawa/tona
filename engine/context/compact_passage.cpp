@@ -107,10 +107,8 @@ std::string recall_passages(const Message* first, size_t n, const PassageAsk& as
     RecallOptions opts = options;
     opts.search_fallback = false;
     opts.requests = nullptr;
-    const auto hits = recall_hits(docs, request, p.recall_cover, 2, opts);
+    const auto hits = recall_steps(docs, request, 2, p.recall_cover, opts);
     if (hits.empty()) return {};
-    // Passages that cover the request far less than the best one are noise next to it
-    const double floor = hits.front().cover * p.recall_cover;
     // The heading and the position line of each passage are part of what the room pays for
     const std::string heading =
         "### Earlier section (a longer text: only the passages that match the request follow; the rest of the text "
@@ -126,7 +124,6 @@ std::string recall_passages(const Message* first, size_t n, const PassageAsk& as
     std::vector<size_t> chosen;
     size_t used = count(heading);
     for (const auto& h : hits) {
-        if (h.cover < floor) break;
         const size_t t = count(shown(h.cand));
         if (used + t > cap_tokens) continue;
         used += t;
