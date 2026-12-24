@@ -88,6 +88,24 @@ std::shared_ptr<const mineru::GpuOffer> gpu_offer(std::shared_ptr<mineru::GpuHos
 
 }  // namespace
 
+int64_t reader_lend_bytes(const std::string& models_dir) {
+    const auto entry = backend::registry::pick_reader();
+    const auto files = find_ocr_model(models_dir);
+    if (!entry || !entry->bytes || !files) return 0;
+    try {
+        const Gguf text(files->text_gguf), vision(files->mmproj_gguf);
+        const mineru::TextHparams th = mineru::read_text_hparams(text);
+        const mineru::VisionHparams vh = mineru::read_vision_hparams(vision);
+        const mineru::TextWeights tw = mineru::bind_text(text, th);
+        const mineru::VisionWeights vw = mineru::bind_vision(vision, vh);
+        const mineru::ReaderBuild build{
+            &th, &tw, &vh, &vw, mineru::reader_limits(th, vh), mineru::GpuPlacement::Streamed, {}};
+        return static_cast<int64_t>(entry->bytes(build));
+    } catch (const std::exception&) {
+        return 0;  // the load reports the broken file
+    }
+}
+
 std::function<int64_t()> reader_room() {
     const auto entry = backend::registry::pick_reader();
     return entry ? entry->available : std::function<int64_t()>{};

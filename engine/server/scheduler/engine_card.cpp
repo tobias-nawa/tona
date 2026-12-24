@@ -59,6 +59,7 @@ void Engine::serve_card_calls() {
         std::lock_guard lk(mu_);
         todo.swap(card_calls_);
         busy = chat_busy_locked() || quit_;
+        if (!busy) chat_flag_.store(false, std::memory_order_release);
         if (busy) hook = chat_waiting_hook_;
     }
     for (const auto& c : todo) {
@@ -77,6 +78,7 @@ void Engine::serve_card_calls() {
         c->cv.notify_all();
     }
     if (hook) hook();
+    if (hook) card_loaned_ = false;  // the hook gave the loan back
 }
 
 }  // namespace tona::server

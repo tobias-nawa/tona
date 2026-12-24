@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "server/ocr/standalone_host.h"
 
+#include <algorithm>
 #include <mutex>
 
 namespace tona::server {
@@ -27,6 +28,9 @@ private:
         mineru::GpuArena lend(size_t bytes) override {
             const int64_t room = available_ ? available_() : 0;
             return room >= static_cast<int64_t>(bytes) ? mineru::GpuArena{nullptr, bytes} : mineru::GpuArena{};
+        }
+        size_t lendable() const override {
+            return available_ ? static_cast<size_t>(std::max<int64_t>(0, available_())) : 0;
         }
 
     private:

@@ -204,9 +204,9 @@ void Weights::alloc_borrow_arena(const Qwen35MoeModel& m, const OffloadPlan& pla
                    align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.up_exps)) +
                    align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.down_exps));
     }
-    // A loan takes at most half the layers, the bound the Coder's prefill already borrows under (q4_weights.cu): the
-    // layers it takes lose their cached experts and refill by misses
-    block_ = plan_lend_block(layer, borrow_layers_, plan.lend_bytes, std::max<int>(borrow_layers_, nl / 2));
+    // Layers behind the prefill part join the block as far as a loan needs them (cache_rule/lend_block.h): only their
+    // cached experts are lost and refill by misses
+    block_ = plan_lend_block(layer, borrow_layers_, plan.lend_bytes, static_cast<int>(nl));
     if (block_.total_bytes > 0) {
         borrow_arena_.alloc(block_.total_bytes);
         total_bytes_ += block_.total_bytes;

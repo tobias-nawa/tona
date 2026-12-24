@@ -441,6 +441,14 @@ inline size_t borrow_arena_min_bytes(const OffloadPlan& p, size_t expert_bytes) 
     return static_cast<size_t>(p.borrow_layers) * static_cast<size_t>(p.slots_per_layer) * expert_bytes;
 }
 
+// Bytes the lendable block can reach: the slots of all layers, since layers behind the prefill part join it on request
+// (cache_rule/lend_block.h). The prefill part keeps what the plan chose; no other limit holds, because nothing of a
+// layer in the block is lost but its cached experts, and those refill by misses. 0 where prefill borrows nothing.
+inline size_t lend_arena_max_bytes(const OffloadPlan& p, size_t expert_bytes, size_t n_layer) {
+    if (!p.borrow_prefill_scratch || p.resident || p.borrow_layers <= 0 || p.slots_per_layer <= 0) return 0;
+    return n_layer * static_cast<size_t>(p.slots_per_layer) * expert_bytes;
+}
+
 inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl,
                                      const OffloadLimits& lim) {
     OffloadPlan p;

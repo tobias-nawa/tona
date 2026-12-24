@@ -118,6 +118,7 @@ void ProgramBuilder::size_slots() {
                             "{:.2f} GB, limit TONA_VRAM_GB {:.1f})",
                             g_.slots_, h_.n_expert_used, g_.vram_ / 1e9, backend::vram_limit_gb()));
     }
+    g_.loan_.allow_extra((size_t)g_.reader_lend_bytes_);
     if (env::text("TONA_VRAM_LOG"))
         std::fprintf(stderr,
                      "VRAM: weights and buffers %.2f GB (of which prefill workspace %.0f MB), restore point %.0f MB, "

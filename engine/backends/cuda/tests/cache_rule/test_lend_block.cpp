@@ -73,8 +73,10 @@ void test_request_covered_by_fewest_last_layers() {
 
 void test_limits() {
     const std::vector<size_t> u = model(40, 141);
-    const LendBlock capped = plan_lend_block(u, 6, size_t{1} << 40, 20);
-    EXPECT(capped.units() == 20);  // stops at half the model
+    const LendBlock capped = plan_lend_block(u, 6, size_t{1} << 40, 40);
+    EXPECT(capped.units() == 40);  // takes all layers when asked for more than they hold
+    const LendBlock bounded = plan_lend_block(u, 6, size_t{1} << 40, 20);
+    EXPECT(bounded.units() == 20);  // a caller's bound is kept
     const LendBlock tiny = plan_lend_block(model(4, 141), 3, size_t{1} << 40, 20);
     EXPECT(tiny.units() == 4 && tiny.first - tiny.extra == 0);  // never before the first layer
 }

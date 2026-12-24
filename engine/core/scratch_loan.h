@@ -15,6 +15,9 @@ namespace tona::backend {
 class ScratchLoan {
 public:
     void allow(size_t bytes) { allowed_ = bytes; }
+    // A second user (the page reader) asks for more than the image encoder; the larger request wins, 0 changes nothing.
+    // The arena still has to hold the request.
+    void allow_extra(size_t bytes) { allowed_ = bytes > allowed_ ? bytes : allowed_; }
     // The arena to hand out, or null where nothing may be lent (not planned, or `bytes` more than the plan or the
     // arena)
     template <class Evict>

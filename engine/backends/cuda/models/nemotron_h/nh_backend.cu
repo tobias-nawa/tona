@@ -148,8 +148,7 @@ public:
         const auto vp = plan_with_images(m, sl, kv_opt, lim, o, shape);
         NhOffloadPlan op = vp.op;  // a copy: the profile path is set on it below
         lim = vp.lim;
-        loan_.allow(vp.lend);
-        op.base.lend_bytes = vp.lend;  // the arena holds layers beyond the prefill part when the request needs them
+        op.base.lend_bytes = allow_loan(loan_, vp.lend, o);
         note_lowered_ctx("CUDA nemotron_h_moe", planned_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.base.max_ctx;
         log_kv_split(op.base, lim.max_ctx, sl.kv_row_bytes, kv_int8);
@@ -255,6 +254,7 @@ public:
                 off->evict_layers(b.evict_start(b.units_for(bytes)), b.units_for(bytes));
         });
     }
+    size_t lend_capacity() const override { return w_->lend_bytes(); }
     void return_scratch() override { loan_.give_back(); }
 
     // Rows as wide as the hidden size; the model has no RoPE, so no positions come with them

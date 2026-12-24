@@ -50,7 +50,8 @@ struct LendBlock {
 
 // `unit_bytes[u]`: bytes of the slots of unit u (each matrix rounded to 256 bytes by the caller). `borrow_units`: the
 // units of the prefill part. `want`: bytes a loan may ask for; extras are added until the block holds them, never
-// beyond `max_units` in all (half the model: one page may evict at most as much as the early prefill banks can).
+// beyond `max_units` in all (the layers of the model: nothing but their cached experts is lost, so no other limit
+// holds).
 inline LendBlock plan_lend_block(const std::vector<size_t>& unit_bytes, int borrow_units, size_t want, int max_units) {
     LendBlock b;
     b.n_units = static_cast<int>(unit_bytes.size());

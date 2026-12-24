@@ -44,6 +44,7 @@ struct MegaExpertData {
     std::string profile_path_;
     int64_t vision_vram_bytes_ = 0;  // image encoder of the server (core/options.h): spoken for before the slots
     int64_t vision_lend_bytes_ = 0;  // of it, lent by the last layers per image
+    int64_t reader_lend_bytes_ = 0;  // what the page reader may borrow from them between passes
     backend::ScratchLoan loan_;
     // TONA_VRAM_GOVERNOR=1: slots in blocks of virtual memory that go back to the driver under pressure
     // (mega_elastic.h)
