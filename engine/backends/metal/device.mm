@@ -156,6 +156,11 @@ id<MTLComputePipelineState> Device::pipe(const std::string& name) {
     NSError* err = nil;
     id<MTLComputePipelineState> p = [dev_ newComputePipelineStateWithFunction:f error:&err];
     if (!p) throw std::runtime_error("Metal: pipeline " + name + ": " + err.description.UTF8String);
+    // No kernel asks for threadgroup memory at dispatch, so the static amount is all it uses
+    if (p.staticThreadgroupMemoryLength > dev_.maxThreadgroupMemoryLength)
+        throw std::runtime_error("Metal: kernel " + name + " uses " + std::to_string(p.staticThreadgroupMemoryLength) +
+                                 " bytes of threadgroup memory, the device has " +
+                                 std::to_string(dev_.maxThreadgroupMemoryLength));
     return pipes_[name] = p;
 }
 
@@ -180,7 +185,9 @@ void Device::release(Buf& b) {
 
 void Dispatch::run_raw(const std::string& kernel, std::initializer_list<Buf> bufs, const void* params, size_t bytes,
                        MTLSize grid, MTLSize tg) {
-    [enc setComputePipelineState:dev.pipe(kernel)];
+    id<MTLComputePipelineState> p = dev.pipe(kernel);
+    check_threadgroup(kernel, tg.width * tg.height * tg.depth, p.maxTotalThreadsPerThreadgroup);
+    [enc setComputePipelineState:p];
     NSUInteger i = 0;
     for (const Buf& b : bufs) [enc setBuffer:b.b offset:b.off atIndex:i++];
     [enc setBytes:params length:bytes atIndex:i];

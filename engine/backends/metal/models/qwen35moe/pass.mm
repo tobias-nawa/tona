@@ -59,9 +59,11 @@ Pass::Pass(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, in
     prefill_tiled_ = prefill_tiled_from_env();
     attn_sizer_ = AttnSliceSizer(attn_slice_from_env());
     parts_cap_ = (uint32_t)ceil_div(max_ctx, ATTN_PART);
-    // The old kernel's parts of one token, or ATTN_GPARTS per token of a pass for attend_gpart
-    attn_part_ = dev.floats((uint64_t)h.n_head * std::max<uint64_t>(parts_cap_, (uint64_t)BMAX * ATTN_GPARTS) *
-                            (h.head_dim + 2));
+    // ATTN_GPARTS per token of a pass for attend_gpart, or the old kernel's parts of one token; only the old kernel's
+    // grow with the context, and a size that grows only past a floor would hide from the trial builds of auto_ctx.h
+    const uint64_t parts = attn_group_ || kv_fp16_ ? (uint64_t)BMAX * ATTN_GPARTS
+                                                   : std::max<uint64_t>(parts_cap_, (uint64_t)BMAX * ATTN_GPARTS);
+    attn_part_ = dev.floats((uint64_t)h.n_head * parts * (h.head_dim + 2));
     bits_ = dev.floats(max_ctx / DENSE_BLOCK / 32 + 2);
     std::memset(bits_.b.contents, 0xff, bits_.b.length);
     int n_dn = 0, n_attn = 0;

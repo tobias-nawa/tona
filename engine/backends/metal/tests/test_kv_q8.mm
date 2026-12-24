@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -195,12 +196,29 @@ void check_shape(Device& dev, const Shape& s) {
     check_prefill(dev, s, b);
 }
 
+// A threadgroup over the pipeline's limit throws with the kernel's name instead of running no thread
+void check_too_large(Device& dev) {
+    const std::string kn = std::string(kShapes[0].base) + "_q8";  // compiled for at most 512 threads
+    const Buf b = dev.floats(16);
+    bool threw = false;
+    run(dev, [&](Dispatch& d) {
+        try {
+            d.run(kn, {b, b, b, b}, AttnGParams{}, MTLSizeMake(1, 1, 1), MTLSizeMake(1024, 1, 1));
+        } catch (const std::runtime_error& e) {
+            threw = std::string(e.what()).contains(kn);
+        }
+    });
+    EXPECT(threw);
+    std::printf("  %s with 1024 threads per threadgroup: %s\n", kn.c_str(), threw ? "refused" : "NOT REFUSED");
+}
+
 }  // namespace
 
 int main() {
     return tona::test::guard("kv_q8", [] {
         Device dev;
         for (const Shape& s : kShapes) check_shape(dev, s);
+        check_too_large(dev);
         std::printf("kv_q8: %s\n", g_fail ? "FAILED" : "ok");
         return g_fail ? 1 : 0;
     });
