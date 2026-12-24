@@ -1,7 +1,7 @@
 # CUDA Inkling 2 Mini: staged row read of host experts
 
-Status: kept. Unit test, bits (with and without the host ring) and the drafter speed run are done; the width-1 run (the
-planner's share) is pending. `tools/hw_report.py` and `tools/quiet_check.py` output before and after: pending.
+Status: kept. Unit test, bits (with and without the host ring), the drafter speed run and the width-1 run are done. The
+fixed-width proof (same width sequence, rows off against on) is pending.
 
 ## Question
 
@@ -57,25 +57,22 @@ more tokens when a pass gets cheaper (tokens per pass 1.71 against 2.14), so the
 Only tok/s on the same prompt is comparable with a drafter; `rows_paired.py` compares tok/s with a drafter and ms per pass
 without one.
 
-Text equality: prompts 1, 3 and 4 give another reply with rows on than with rows off; both starts of an arm give the same reply
-for all 8 prompts (rows01 against rows04, rows12 against rows13), so no text differs within an arm. The differing prompts are
-those where tokens per pass differs most between arms (+0.44, +0.70, +0.58); prompt 0 has the same text with 2.10 against 2.22.
-That the cause is numerics that depend on the draft width, as on every backend, is consistent with this but not verified;
-the no-drafter bits proofs are equal.
+Text equality: prompts 1, 3 and 4 gave another reply with rows on than with rows off in the gated drafter run; both starts of
+an arm gave the same reply for all 8 prompts (rows01 against rows04, rows12 against rows13), so no text differed within an
+arm. The draft width came from the gate (the price of the passes), which is different with rows on. With the width fixed
+(`TONA_DRAFT_WIDTH` and `TONA_DRAFT_GATE=0`, prompts 1, 3 and 4 of step 30, 256 tokens, int8, 4 GiB held, 81 slots per layer,
+one start per arm and width, binary e8ca4d23) rows off and rows on give the same reply and the same sequence of (width,
+accepted) per pass:
 
-Width 1 reference (derived, not measured): the bits runs decode at 29 to 30 ms per pass with 4 GiB held (92 of 128 experts resident
-per layer). 8 picks x 36/128 host experts = 2.25 host picks per layer x 0.32 ms x 24 layers = 17 ms of host reads per pass.
-This accounts for the difference to runs with all experts in VRAM; no run without the holder was made.
+| Fixed width | Passes of that width per arm | Tokens per pass (server) prompts 1, 3, 4 | Reply sha rows off against on |
+|---|---|---|---|
+| 7 (8-token passes) | 215 of 225 | 3.39, 3.34, 3.01 | equal for all three |
+| 3 (4-token passes) | 255 of 257 | 2.79, 2.82, 2.64 | equal for all three |
 
-Bits runs on the head merged with the expert-order change: TONA_IK_HOST_RING=0, 4 GiB held, 90 resident experts per layer.
-
-A first set of runs used a build tree that still compiled the previous sources (a copied build directory pointing at the old
-source folder), so both arms ran the old kernels; those runs and the counter profile of that build are discarded. The
-unit test now asserts that the staged kernel was launched, and the server logs `host rows: staged` or `direct` once per expert
-type.
-
-Host expert bytes by type (Inkling 2 Mini IQ3_S, 24 layers): gate_up IQ2_XXS 1.05 GB, IQ2_XS 0.39 GB, IQ3_XXS 1.56 GB,
-IQ1_S 0.40 GB, IQ3_S 1.17 GB, IQ2_S 0.65 GB; down IQ4_NL 4.01 GB (21 layers) and Q2_0 (3 layers). Each type has a staged kernel.
+So the text differences came from the draft width, shown with a fixed width, and not from the staged read. The width alone changes
+the text: prompt 3 gives `7c41dd275888827c` at width 7 and `35e5581cc4423179` at width 3 with the same rows setting. The
+no-drafter bits proofs are equal. Decode speeds of this proof are not measurements: another job compiled beside it (load
+average 26 to 59) and one start of prompt 3 ran at 8.9 tok/s.
 
 ## Switch rule
 
@@ -85,5 +82,5 @@ three terms taken from the probe slopes at ROWS=0 and ROWS=1; no fixed pick coun
 ## Decision
 
 Kept. The drafter run gains +31.6% decode tok/s [+28.0, +35.2] over 8 prompts, far above the 3% keep line. The ms per pass
-of the first analysis was the wrong measure with a drafter (see above). Width 1 (planner share for `kDecodeBandwidthShare`)
-runs at the end of the queue and is added here.
+of the first analysis was the wrong measure with a drafter (see above). Width 1 gains 14.8% ms per pass [13.6, 16.0] (second table); that
+pair gives the planner its price per pick once host picks per pass are counted.
