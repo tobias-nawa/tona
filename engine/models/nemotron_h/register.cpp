@@ -15,7 +15,7 @@ void register_model() {
                           {RecurrentKind::Mamba2, true, false, true, false, false},
                           {true, false, false},
                           [](Gguf&& g) { return std::make_unique<NemotronHMoeModel>(std::move(g)); },
-                          tona::kv8::int8_card_rows("Bolt")});
+                          tona::kv8::ornith_family_rows("Bolt")});
 }
 
 }  // namespace tona::models::nemotron_h

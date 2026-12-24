@@ -9,7 +9,7 @@ add_library(tona_backend_metal STATIC
     profile.mm register.mm weights.mm
     models/qwen4exp/backend.mm models/qwen4exp/pass.mm models/qwen4exp/pass_layers.mm models/qwen4exp/pass_mtp.mm
     models/qwen4exp/runner.mm models/qwen4exp/runner_cold.mm models/qwen4exp/runner_prefill.mm models/qwen4exp/runner_mtp.mm models/qwen4exp/seq.mm
-    models/qwen35moe/backend.mm models/qwen35moe/pass.mm models/qwen35moe/pass_mtp.mm models/qwen35moe/runner.mm
+    models/qwen35moe/backend.mm models/qwen35moe/pass.mm models/qwen35moe/pass_attend.mm models/qwen35moe/pass_mtp.mm models/qwen35moe/runner.mm
     models/qwen35moe/runner_mtp.mm
     models/nemotron_h/backend.mm models/nemotron_h/pass.mm models/nemotron_h/pass_blocks.mm models/nemotron_h/runner.mm
     models/nemotron_h/dflash.mm models/nemotron_h/lilicorr.mm
@@ -27,7 +27,7 @@ set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_metal)
 
 set(TONA_METAL_KERNELS all.metal params.h decode.metal decode_dot.metal decode_dot_k.metal decode_dot_bolt.metal decode_dot_iq.metal matvec.metal matvec_mma.metal gemm_load.metal gemm_load_iq.metal gemm_moe.metal gemm.metal dequant_f16.metal moe_table.metal ops.metal deltanet.metal qsa.metal qsa_prefill.metal qsa_gather.metal moe.metal
     ple.metal mtp_pick.metal dense.metal attend_group.metal attend_prefill.metal attend_prefill_f16.metal attend_prefill_g4_k64.metal mamba2.metal mamba2_ssd.metal dflash.metal
-    lilicorr.metal kolibri.metal kolibri_attn.metal kolibri_prefill.metal inkling.metal inkling_kv.metal inkling_prefill.metal dspark.metal ministral3.metal ministral3_kv8.metal
+    lilicorr.metal kolibri.metal kolibri_attn.metal kolibri_prefill.metal inkling.metal inkling_kv.metal inkling_prefill.metal dspark.metal ministral3.metal ministral3_kv8.metal kv_q8.metal
     granite_docling.metal granite_docling_vision.metal)
 list(TRANSFORM TONA_METAL_KERNELS PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/kernels/)
 set(TONA_METAL_GEN ${CMAKE_CURRENT_BINARY_DIR}/metal-gen)
@@ -126,6 +126,14 @@ target_link_libraries(test_attend_prefill_g4 PRIVATE tona_backend_metal "-framew
 set_target_properties(test_attend_prefill_g4 PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 add_test(NAME attend_prefill_g4 COMMAND test_attend_prefill_g4)
 set_tests_properties(attend_prefill_g4 PROPERTIES LABELS gpu)
+
+add_executable(test_kv_q8 ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_kv_q8.mm)
+target_include_directories(test_kv_q8 PRIVATE ${PROJECT_SOURCE_DIR})
+target_compile_options(test_kv_q8 PRIVATE -fobjc-arc)
+target_link_libraries(test_kv_q8 PRIVATE tona_backend_metal "-framework Metal" "-framework Foundation")
+set_target_properties(test_kv_q8 PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME kv_q8 COMMAND test_kv_q8)
+set_tests_properties(kv_q8 PROPERTIES LABELS gpu)
 
 add_executable(test_qsa_gather ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_qsa_gather.mm)
 target_include_directories(test_qsa_gather PRIVATE ${PROJECT_SOURCE_DIR})

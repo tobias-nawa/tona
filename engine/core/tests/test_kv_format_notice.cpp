@@ -18,12 +18,15 @@ void test_the_named_cases() {
     tona::test::set_env("TONA_KV_FORMAT", "int8");
     EXPECT(kv_format_notice("hip", ArchId::Qwen35Moe).empty());
     EXPECT(kv_format_notice("cuda", ArchId::Qwen35Moe).empty());
-    const std::string mac = kv_format_notice("metal", ArchId::Qwen35Moe);
-    EXPECT(mac.find("does not support TONA_KV_FORMAT=int8 on Mac") != std::string::npos);
+    // Ornith and Bolt take int8 planes on a Mac (backends/metal/kv_q8.h), Qwen4 keeps F16 there
+    EXPECT(kv_format_notice("metal", ArchId::Qwen35Moe).empty());
+    EXPECT(kv_format_notice("metal", ArchId::NemotronHMoe).empty());
+    const std::string mac = kv_format_notice("metal", ArchId::Qwen4Exp);
+    EXPECT(mac.contains("does not support TONA_KV_FORMAT=int8 on Mac"));
     tona::test::set_env("TONA_KV_FORMAT", "f16");
     const std::string amd = kv_format_notice("hip", ArchId::Qwen4Exp);
-    EXPECT(amd.find("does not support TONA_KV_FORMAT=f16 on AMD") != std::string::npos);
-    EXPECT(amd.find("one format, int8") != std::string::npos);
+    EXPECT(amd.contains("does not support TONA_KV_FORMAT=f16 on AMD"));
+    EXPECT(amd.contains("one format, int8"));
     EXPECT(kv_format_notice("cuda", ArchId::NemotronHMoe).empty());
     EXPECT(kv_format_notice("cpu", ArchId::Qwen35Moe).empty());
     tona::test::unset_env("TONA_KV_FORMAT");
