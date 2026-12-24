@@ -49,6 +49,9 @@ struct CompactParams {
     bool recall_shared_start = true;     // words that start alike match (retry, retries; Rechnung, Rechnungen)
     bool recall_request_weight = false;  // words that most earlier requests of the session contain count less
     bool recall_contained = false;       // a word inside another matches (merged, gemerged)
+    // Search-only words of a section (written with its summary) count only when the words of the sections find no hit
+    // (variant F; research/measurements/2026-12-24-recall-words-not-in-section.md)
+    bool recall_search_fallback = true;
     double recall_unknown_weight = 0.4;  // share of its mass that a query word counts when no section holds it
     bool mask_tools = true;              // Stage-1 observation masking of oversized old tool outputs (0 LLM calls)
     double mask_trigger =

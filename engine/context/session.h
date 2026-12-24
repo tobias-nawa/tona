@@ -131,6 +131,7 @@ struct SummaryWork {
     std::vector<Message> msgs;
     Ledger ledger;  // the active items are listed in the summary request, clipped to its room (ledger_listing_for)
     std::string previous;
+    std::string user_sample;  // how the user writes in this session (user_language_sample); memory only
     size_t tokens = 0;
     bool is_upgrade = false;
 };

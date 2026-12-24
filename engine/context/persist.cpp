@@ -115,8 +115,10 @@ std::unordered_map<uint64_t, SectionSummary> parse_persisted_summaries(const jso
         sm.scope = entry.value("scope", "");
         sm.model_id = entry.value("model_id", "");
         if (entry.contains("search_words") && entry["search_words"].is_array()) {
+            // A file that was edited or damaged cannot grow the index past what one section may hold
             for (const auto& w : entry["search_words"]) {
-                if (w.is_string()) sm.search_words.push_back(w.get<std::string>());
+                if (!w.is_string() || sm.search_words.size() >= kMaxSummarySearchWords) continue;
+                if (w.get<std::string>().size() <= kMaxSearchWordBytes) sm.search_words.push_back(w.get<std::string>());
             }
         }
         out[key] = std::move(sm);
