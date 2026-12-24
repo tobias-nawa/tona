@@ -51,7 +51,8 @@ public:
     void unstash(const backend::HostSnap& in);
     bool snap_fits(const backend::HostSnap& in) const;
 
-    bool has_mtp() const { return mtp_ != nullptr; }
+    // A slot whose context holds an image has no drafts: its virtual token ids have no embedding row for the MTP head
+    bool has_mtp() const { return mtp_ != nullptr && !cur().has_image; }
     backend::MtpPick mtp_fill(int32_t next);
     backend::MtpPick mtp_step(int32_t tok);
     void mtp_step_multi(const int* slots, const int32_t* toks, int k, backend::MtpPick* out);

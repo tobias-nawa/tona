@@ -243,8 +243,7 @@ void Q4Runner::save_state() {
     if (mtp_) mtp_->on_save(cur_slot_, stream_.get());
     stream_.sync();
     s.has_saved = true;
-    s.snap_pos = s.pos;
-    s.snap_tokens = s.tokens;
+    s.take_snapshot();
 }
 
 void Q4Runner::load_state() {
@@ -253,8 +252,7 @@ void Q4Runner::load_state() {
     copy_q4_recurrent(s.saved, s.live, stream_.get());
     if (mtp_) mtp_->on_load(cur_slot_, s.snap_pos, stream_.get());
     stream_.sync();
-    s.pos = s.snap_pos;
-    s.tokens = s.snap_tokens;
+    s.restore_snapshot();
     s.pending_nb = 0;
     fw_nb_[cur_slot_] = 0;
 }
@@ -350,10 +348,8 @@ void Q4Runner::run_slot(int slot_idx, const int32_t* tokens, int nb, float* host
                                    static_cast<size_t>(nb) * h_.d * sizeof(float), cudaMemcpyHostToDevice, st),
                    "q4 upload ple");
     }
-    kern::StepParams sp{};
+    kern::StepParams sp{{}, static_cast<int32_t>(s.pos), nb, static_cast<int32_t>(s.rope_delta)};
     for (int i = 0; i < nb; ++i) sp.tokens[i] = tokens[i];
-    sp.pos = static_cast<int32_t>(s.pos);
-    sp.nb = nb;
     cuda_check(cudaMemcpyAsync(sc_.step.raw(), &sp, sizeof(sp), cudaMemcpyHostToDevice, st), "q4 upload step");
     if (w_.resident()) {
         exec_resident(slot_idx, nb);

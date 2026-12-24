@@ -320,7 +320,8 @@ void Q4PrefillEngine::run_qsa_sparse_attn(Q4SeqState& seq, const DevQsa& qsa, ui
                               static_cast<int>(h_.idx_dim),
                               static_cast<int>(h_.rope_dims),
                               w_.rope_mscale(),
-                              h_.rms_eps};
+                              h_.rms_eps,
+                              cur_axes_};
         kern::k_qsa_idx_q_prep<<<dim3(h_.idx_heads, n_tok), kern::q4_qsa_idx_threads(static_cast<int>(h_.idx_dim)), 0,
                                  st>>>(iqa);
         const int n_pool_max = static_cast<int>((pos0 + n_tok) / h_.idx_block);
@@ -374,9 +375,7 @@ void Q4PrefillEngine::run_qsa_layer(Q4SeqState& seq, uint32_t l, uint32_t qsa_id
     gemm_mat(qsa.v, m_.mixed16, m_.at_v, n_tok, st);
     gemm_mat(qsa.idx_q, m_.mixed16, m_.idx_q, n_tok, st);
 
-    kern::StepParams sp{};
-    sp.pos = static_cast<int32_t>(pos0);
-    sp.nb = n_tok;
+    kern::StepParams sp{{}, static_cast<int32_t>(pos0), n_tok, static_cast<int32_t>(seq.rope_delta)};
     cuda_check(cudaMemcpyAsync(m_.step, &sp, sizeof(sp), cudaMemcpyHostToDevice, st), "q4 pf step");
 
     kern::QsaIdxUpdateArgs ua{m_.idx_k_raw,
@@ -390,6 +389,7 @@ void Q4PrefillEngine::run_qsa_layer(Q4SeqState& seq, uint32_t l, uint32_t qsa_id
                               static_cast<int>(h_.rope_dims),
                               w_.rope_mscale(),
                               h_.rms_eps};
+    ua.pool_axes = cur_pool_axes_;
     kern::launch_qsa_idx_update_batch(ua, pos0, n_tok, st);
 
     kern::AttnPrepArgs pa{m_.at_qfull,
@@ -409,6 +409,7 @@ void Q4PrefillEngine::run_qsa_layer(Q4SeqState& seq, uint32_t l, uint32_t qsa_id
                           static_cast<int>(h_.rope_dims),
                           w_.rope_mscale(),
                           h_.rms_eps};
+    pa.axes = cur_axes_;
     bind_kv_cold(seq, qsa_idx, pa);
     kern::k_attn_prep_q<<<dim3(nh, n_tok), 256, 0, st>>>(pa);
     kern::k_attn_prep_kv<<<dim3(nkv, n_tok), 256, 0, st>>>(pa);
