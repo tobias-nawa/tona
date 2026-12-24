@@ -67,8 +67,10 @@ void test_hip_further_slot_bytes_match_the_start_log() {
     s.backend = "hip", s.model = "ornith-1.5-35b-a3b", s.drafter = "mtp";
     const double mb = in::model_memory_of(s).vram_seq_gb * 1000.0;
     EXPECT(mb > 85.0 && mb < 87.0);
+    s.model = "coder-iq1_m";
+    EXPECT(in::model_memory_of(s).vram_seq_gb > 0.14 && in::model_memory_of(s).vram_seq_gb < 0.16);  // 149 MB counted
     s.backend = "cuda";  // CUDA keeps its own figure until its state buffers are listed the same way
-    EXPECT(in::model_memory_of(s).vram_seq_gb == 0.35);
+    EXPECT(in::model_memory_of(s).vram_seq_gb == 0.422);
 }
 
 }  // namespace

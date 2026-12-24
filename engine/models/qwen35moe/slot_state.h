@@ -8,6 +8,7 @@
 
 #include <cstdint>
 
+#include "models/deltanet_hip_state.h"
 #include "models/qwen35moe/qwen35moe.h"
 
 namespace tona::qwen35moe {
@@ -40,27 +41,14 @@ inline uint64_t slot_state_bytes(const Qwen35Hparams& h, int bmax) {
     return layers * (3 * (f.state + f.win) + f.keep_qkv + f.keep_alpha + f.keep_beta) * sizeof(float);
 }
 
-// HIP Mega allocates these buffers per DeltaNet layer, in this order, and one MTP buffer for the last hidden row
-// (backends/hip/models/qwen35moe/layers.cpp, mtp.cpp); `bmax` is its pass width (MEGA_BMAX). The setup sums the same
-// list for the VRAM a further conversation commits when it starts (core/memory/slot_patch.h slot_init_vram_bytes).
-struct HipDeltaNetFloats {
-    uint64_t state = 0, ring = 0, pend_d = 0, pend_a = 0, pend_k = 0;
-};
-
-inline HipDeltaNetFloats hip_deltanet_floats(const Qwen35Hparams& h, int bmax) {
-    const DeltaNetDims D = h.deltanet();
-    const uint64_t b = static_cast<uint64_t>(bmax), ch = 2 * D.k_dim() + D.v_dim();
-    return {static_cast<uint64_t>(h.dn_v_heads) * kDeltaNetStateDim * kDeltaNetStateDim,
-            (static_cast<uint64_t>(h.dn_conv) - 1 + b) * ch, 2 * b * D.v_dim(), 2 * b * h.dn_v_heads,
-            2 * b * D.k_dim()};
-}
-
-// All state buffers of one conversation on HIP in bytes; `mtp`: the head's hidden row is held too
+// All state buffers of one conversation on HIP in bytes (models/deltanet_hip_state.h per DeltaNet layer); `mtp`: the
+// head's hidden row is held too
 inline uint64_t hip_slot_state_bytes(const Qwen35Hparams& h, int bmax, bool mtp) {
     uint64_t layers = 0;
     for (uint32_t l = 0; l < h.n_layer; l++) layers += !h.is_attn(l);
-    const HipDeltaNetFloats f = hip_deltanet_floats(h, bmax);
-    return (layers * (f.state + f.ring + f.pend_d + f.pend_a + f.pend_k) + (mtp ? h.d : 0)) * sizeof(float);
+    const DeltaNetDims D = h.deltanet();
+    const HipDeltaNetFloats f = hip_deltanet_floats(h.dn_v_heads, h.dn_conv, D.k_dim(), D.v_dim(), bmax);
+    return (layers * f.total() + (mtp ? h.d : 0)) * sizeof(float);
 }
 
 }  // namespace tona::qwen35moe
