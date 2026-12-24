@@ -146,7 +146,7 @@ Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`,
   (for example one written by rc.8 or with `TONA_KV_FORMAT=int8`) is not read and the prompt is computed again.
   Context the setup writes for one agent with the drafter, 64 GB RAM and the card's free memory (the engine's planner,
   calculated; the measured ones are in [2026-12-23-kv4-packed.md](../research/measurements/2026-12-23-kv4-packed.md)):
-  8 GiB card 100K (int8: 64K), 12 GiB 193K (int8: 112K), 16 GiB and larger 256K (int8 on 16 GiB: 165K). On a Mac the setup writes the planner's context as well (the cache grows on
+  8 GiB card 89K (int8: 78K), 12 GiB 110K (int8: 92K), 16 GiB up to 256K (about 252K with 0.15 GB held by a desktop; int8 on 16 GiB: 204K), 24 GiB and larger 256K. The engine's fit takes about 100 MiB of positions off its plan (`kHipPlanShortfallBytes`), and the setup counts it, so the shown context is not above what the engine gives. On a Mac the setup writes the planner's context as well (the cache grows on
   demand, so the limit reserves nothing): 256K from 24 GB on; on 16 GB the 32K floor, because the RAM limit of the
   setup (all but 6 GB) leaves no room above the model. `TONA_REF_KV8=1|int4` makes the CPU oracle round the same way.
 - **Ministral 3 KV format:** every layer keeps K and V as int8 with one f32 scale per 32 values (the Inkling row,
