@@ -11,6 +11,7 @@
 
 #include "backends/hip/runtime/inkling/forward.h"
 #include "core/backend.h"
+#include "core/memory/kv_rows.h"
 
 namespace tona::gpu::inkling {
 
@@ -21,6 +22,10 @@ public:
 
     backend::Info info() const override;
     bool needs_warm_up() const override { return true; }
+    // One slot, as the table the installer offers agents from says (kvrows::engine_slots); more slots there need a port
+    // here
+    static_assert(kvrows::engine_slots("inkling-2-mini-iq3_s", kvrows::Backend::Hip) == 1, "one sequence only");
+    int seqs() const override { return kvrows::engine_slots("inkling-2-mini-iq3_s", kvrows::Backend::Hip); }
     // expert_hits: picks of experts in VRAM; gpu_direct: picks of experts the card reads from host RAM; upload_bytes:
     // the bytes of those reads (read_counts.h). Reads the device counters, so call it between passes.
     const backend::Stats& stats() const override;

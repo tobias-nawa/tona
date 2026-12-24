@@ -2,6 +2,7 @@ Set up tona                                                    tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────
 Options (defaults pre-selected, Esc to return)
 
+One chat answers at a time; more chats take turns and wait in RAM.
   Context per agent   (•) auto  ( ) 64K  ( ) 128K  ( ) 256K
   Room                ( ) work first  (•) balanced  ( ) tona first
 ▸ Directory           ~/root/models_
@@ -15,7 +16,6 @@ Options (defaults pre-selected, Esc to return)
 Where the downloaded models go (--models-dir). Enter changes the folder. The
 install folder is set with --install-dir.
 Press e for more engine tuning (RAM, VRAM, drafter, effort).
-
 
 
 

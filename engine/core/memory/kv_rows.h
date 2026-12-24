@@ -124,7 +124,16 @@ struct BackendRow {
     // kOrnithFamilyKvPolicy) and only the cells above that head in pinned RAM. HIP: qwen35moe and nemotron_h call
     // plan_kv_split; qwen4exp has no head (whole cache pinned above 0.4 GB). CUDA: backends/cuda/kv_plan.h.
     bool hot_head = false;
+    // Conversations while a drafter runs, where that is fewer than `max_agents` (0: the same). Inkling on Metal shares
+    // one DSpark state between slots, so the engine clamps TONA_SEQS to one with the drafter on
+    // (backends/metal/models/inkling2/backend.mm seqs_from_env).
+    int max_agents_drafter = 0;
 };
+
+constexpr BackendRow with_drafter_agents(BackendRow r, int n) {
+    r.max_agents_drafter = n;
+    return r;
+}
 
 struct Model {
     std::string_view id;
@@ -207,8 +216,9 @@ constexpr BackendRow metal_family(const Layout& l, const Indexer& x, bool mtp) {
 }
 // Rows that the engine plans itself (Inkling: models/inkling/vram_plan.h and the CUDA counterpart, Ministral: all that
 // is left after the weights); `share` is the planner's cap for the cache
-constexpr BackendRow engine_vram(const Layout& l, Fmt f, int64_t drafter, double share, bool after_base) {
-    return {row_of(l, f), drafter, Placement::Vram, share, after_base, 1};
+constexpr BackendRow engine_vram(const Layout& l, Fmt f, int64_t drafter, double share, bool after_base,
+                                 int agents = 1) {
+    return {row_of(l, f), drafter, Placement::Vram, share, after_base, agents};
 }
 constexpr BackendRow unified(const Layout& l, Fmt f, int64_t drafter) {
     return {row_of(l, f), drafter, Placement::Unified, 0.0, false, kMaxAgentsAll};
@@ -239,7 +249,7 @@ inline constexpr Model kModels[] = {
     {"inkling-2-mini-iq3_s", kInklingLayout,
      engine_vram(kInklingLayout, kInklingHip, kInklingDrafterRow, kInklingVramShare, true),
      engine_vram(kInklingLayout, kInklingCuda, kInklingDrafterRow, kInklingVramShare, true),
-     unified(kInklingLayout, kInklingMetal, kInklingDrafterRow)},
+     with_drafter_agents(unified(kInklingLayout, kInklingMetal, kInklingDrafterRow), 1)},
     {"ministral-3-14b", kMinistralLayout, engine_vram(kMinistralLayout, kMinistralHip, 0, 0.0, true),
      engine_vram(kMinistralLayout, kMinistralCuda, 0, 0.0, true), unified(kMinistralLayout, kMinistralMetal, 0)},
     {"bienenelfe-1.1-iq2_xs", kBienenelfeLayout, nvfp4(Placement::Vram), nvfp4(Placement::Vram),
@@ -257,6 +267,14 @@ constexpr const Model& model_of(std::string_view id) {
 
 constexpr const BackendRow& row_for(const Model& m, Backend b) {
     return b == Backend::Hip ? m.hip : b == Backend::Cuda ? m.cuda : m.metal;
+}
+
+// Conversations the backend of a model runs at once, with or without a drafter. The installer offers exactly this many
+// agents, and a backend that has one slot says so with a static_assert on it, so a table row cannot promise slots the
+// engine does not have.
+constexpr int engine_slots(std::string_view id, Backend b, bool drafter = false) {
+    const BackendRow& r = row_for(model_of(id), b);
+    return drafter && r.max_agents_drafter > 0 ? r.max_agents_drafter : r.max_agents;
 }
 
 }  // namespace tona::kvrows

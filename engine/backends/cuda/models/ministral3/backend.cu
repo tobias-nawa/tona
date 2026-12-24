@@ -21,6 +21,7 @@
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "core/memory/kv_rows.h"
 #include "core/memory/memory_refusal.h"
 #include "core/memory/priority.h"
 
@@ -248,7 +249,9 @@ public:
     size_t dring_bytes() const override { return 0; }
     size_t kv_row_bytes() const override { return fw_->kv_row_bytes(); }
 
-    int seqs() const override { return 1; }
+    // The table the installer offers agents from says one; with more slots here that row would have to change first
+    static_assert(kvrows::engine_slots("ministral-3-14b", kvrows::Backend::Cuda) == 1, "one sequence only");
+    int seqs() const override { return kvrows::engine_slots("ministral-3-14b", kvrows::Backend::Cuda); }
     int slot() const override { return 0; }
     void use_slot(int s) override {
         if (s != 0) throw std::logic_error("CUDA mistral3: one sequence only");

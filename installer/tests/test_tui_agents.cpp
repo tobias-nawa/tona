@@ -15,14 +15,14 @@ using namespace tona::test::tui;
 
 namespace {
 
-// A model that runs several conversations keeps the agents row: the Mac runs Inkling with more than one agent
-void test_agents_row_where_the_model_runs_several() {
+// A model that runs one conversation drops the agents row and says so on the Options page: Inkling on a Mac runs one
+// while its drafter is on (kv_rows.h max_agents_drafter)
+void test_agents_row_is_dropped_where_the_engine_runs_one() {
     Session s(mac_pc());
     s.keys("enter o");
-    SEE(s, "Parallel agents");
-    const int before = s.wizard().settings().seqs;
-    s.keys("right");
-    EXPECT(s.wizard().settings().seqs != before);
+    EXPECT(!s.screen().contains("Parallel agents"));
+    EXPECT(s.screen().contains("One chat answers at a time"));
+    EXPECT(s.wizard().settings().seqs == 1);
 }
 
 // The list rate of a row follows that row's own model: Inkling's one-agent limit (the ticked default) does not
@@ -51,7 +51,7 @@ void test_list_rate_of_a_row_uses_the_rows_own_limits() {
 int main() {
     return tona::test::guard("tui_agents", [&] {
         return run("tui_agents", [&] {
-            test_agents_row_where_the_model_runs_several();
+            test_agents_row_is_dropped_where_the_engine_runs_one();
             test_list_rate_of_a_row_uses_the_rows_own_limits();
         });
     });

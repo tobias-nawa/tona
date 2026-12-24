@@ -253,7 +253,7 @@ private:
     ftxui::Element models_dir_value(bool here);
     ftxui::Element install_dir_line();
     int advanced_rows() const;
-    Limits limits_now() const { return st_.module ? st_.module->limits_for(st_.settings.model) : Limits{}; }
+    Limits limits_now() const { return st_.module ? limits_of(*st_.module, st_.settings) : Limits{}; }
 
     // Step 2 (Recommended for you) and states (tui_states.cpp)
     ftxui::Element review_body();
