@@ -149,8 +149,38 @@ bool Engine::preempt_for_waiting() {
 
 bool Engine::admit_or_resume() {
     prune_cancelled_parked();
-    if ((int)(act_.size() + prefills_.size()) < gen_.seqs()) return admit_with_free_slot();
-    return preempt_for_waiting();
+    if ((int)(act_.size() + prefills_.size()) >= gen_.seqs()) return preempt_for_waiting();
+    room_blocked_ = false;
+    const bool admitted = admit_with_free_slot();
+    // A slot is free but the rows are not: the request waits and the roles decide who is parked, as with one slot
+    return room_blocked_ ? preempt_for_waiting() : admitted;
+}
+
+void Engine::make_room() {
+    for (bool again = true; again;) {
+        again = false;
+        for (size_t i = 0; i < act_.size() && !again; i++) {
+            if (act_[i]->st->done) continue;
+            const int v = gen_.room_blocker(*act_[i]->st);
+            if (v >= 0) again = resolve_room(i, v);
+        }
+    }
+}
+
+// true: the situation changed (a conversation left its rows), look again
+bool Engine::resolve_room(size_t asker, int victim_slot) {
+    Act& a = *act_[asker];
+    size_t vi = act_.size();
+    for (size_t i = 0; i < act_.size(); i++)
+        if (act_[i]->st->slot == victim_slot) vi = i;
+    const bool prefilling =
+        std::find(prefilling_slots_.begin(), prefilling_slots_.end(), victim_slot) != prefilling_slots_.end();
+    if (vi == act_.size() && !prefilling) return gen_.drop_idle(victim_slot), true;
+    if (vi < act_.size() && a.job->prio() <= act_[vi]->job->prio() && park_act(vi)) return true;
+    fprintf(stderr, "%s Conversation on slot %d ends at its rows: the other conversation holds the rest\n",
+            hms().c_str(), a.st->slot);
+    a.st->why = Stop::length, a.st->done = true;
+    return false;
 }
 
 }  // namespace tona::server

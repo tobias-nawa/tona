@@ -344,6 +344,12 @@ target_link_libraries(test_gpu_ministral3_widths PRIVATE tona_gpu tona_cpu tona_
 add_test(NAME gpu_ministral3_widths COMMAND test_gpu_ministral3_widths)
 set_tests_properties(gpu_ministral3_widths PROPERTIES LABELS gpu)
 
+tona_hip_exe(test_gpu_ministral3_slots tests/ministral3/test_gpu_ministral3_slots.cpp)
+target_include_directories(test_gpu_ministral3_slots PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_gpu_ministral3_slots PRIVATE tona_gpu tona_cpu tona_model)
+add_test(NAME gpu_ministral3_slots COMMAND test_gpu_ministral3_slots)
+set_tests_properties(gpu_ministral3_slots PROPERTIES LABELS gpu)
+
 tona_hip_exe(test_gpu_ministral3_layers tests/ministral3/test_gpu_ministral3_layers.hip)
 target_include_directories(test_gpu_ministral3_layers PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(test_gpu_ministral3_layers PRIVATE tona_gpu tona_cpu tona_model)

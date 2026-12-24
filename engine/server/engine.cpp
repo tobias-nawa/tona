@@ -77,7 +77,8 @@ void Engine::submit(std::shared_ptr<Job> j) {
 std::vector<Stream*> Engine::live_streams() const {
     std::vector<Stream*> live;
     live.reserve(act_.size());
-    for (const auto& a : act_) live.push_back(a->st.get());
+    for (const auto& a : act_)
+        if (!a->st->done) live.push_back(a->st.get());
     return live;
 }
 
@@ -130,6 +131,7 @@ void Engine::loop() {
             continue;
         }
         if (act_.empty()) continue;
+        make_room();
         step(live_streams());
     }
     stopped_idle_ = act_.empty() && prefills_.empty();
@@ -161,7 +163,7 @@ void Engine::fail_all(const std::exception& e) {
 // One pass over the running conversations, finish the ones that are done
 void Engine::step(const std::vector<Stream*>& live) {
     try {
-        gen_.advance(live);
+        if (!live.empty()) gen_.advance(live);
     } catch (const std::exception& e) {
         fail_all(e);
         return;
@@ -281,6 +283,8 @@ bool Engine::prefill_job(Job& j, const std::vector<int>& busy) {
             const backend::ScopedPrefillAbort stop(gen_.backend(), [&j] { return j.cancel.load(); });
             j.info = prefill_with_images(j);
             return true;
+        } catch (const RoomBusy&) {
+            throw;
         } catch (const std::exception& e) {
             if (prefill_failed(j, e, guard.slot >= 0)) continue;
             return false;
@@ -307,7 +311,15 @@ void Engine::admit(std::shared_ptr<Job> jp) {
     install_yield(j, best);
     if (interleave_ && !explicit_yield_ms_ && !act_.empty())
         gen_.set_slice_budget(interleave_slice_budget_ms(yield_ms_, false, act_.size(), 1));
-    if (!prefill_job(j, busy)) return;
+    try {
+        if (!prefill_job(j, busy)) return;
+    } catch (const RoomBusy&) {
+        j.live_state = 0, room_blocked_ = true;
+        std::lock_guard lk(mu_);
+        std::erase(cur_, jp);
+        q_.push_front(std::move(jp));
+        return;
+    }
     if (j.warm) return finish_warm(j);
     start_generation(std::move(jp));
 }

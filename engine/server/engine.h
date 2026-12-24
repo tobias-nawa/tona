@@ -122,6 +122,11 @@ private:
     bool claim_queued(const std::shared_ptr<Job>& j);
     bool preempt_for_waiting();
     bool admit_or_resume();
+    // The conversations of one buffer (backend::Backend::kv_blocker): before a pass, a stream whose next block needs
+    // the rows of the other conversation gets them by parking or dropping that one; else the stream ends at its region
+    void make_room();
+    bool resolve_room(size_t asker, int victim_slot);
+    bool room_blocked_ = false;  // the last admission found its rows held by a conversation that is answering
     void cleanup_parked();
     bool wait_for_work();
     std::chrono::milliseconds idle_wait_locked() const;

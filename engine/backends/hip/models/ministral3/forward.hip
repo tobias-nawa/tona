@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include <algorithm>
 #include <cstring>
+#include <format>
 #include <stdexcept>
 #include <string>
 
@@ -82,7 +83,8 @@ size_t Forward::weight_bytes(const Mistral3Model& m) {
     return n;
 }
 
-Forward::Forward(const Mistral3Model& m, int64_t max_ctx) : m_(m), h_(m.hp()), max_ctx_(max_ctx) {
+Forward::Forward(const Mistral3Model& m, int64_t max_ctx)
+    : m_(m), h_(m.hp()), max_ctx_(max_ctx), region_rows_(max_ctx) {
     m3_check_shapes(h_);
     fp8_on_ = device_supports_fp8() && env::integer("TONA_M3_FP8", 1) != 0 && (h_.d % 64 == 0) && (h_.d_ff % 64 == 0);
     fp8_out_ = fp8_on_ && env::integer("TONA_M3_FP8_OUT", 1) != 0;
@@ -100,23 +102,6 @@ Forward::Forward(const Mistral3Model& m, int64_t max_ctx) : m_(m), h_(m.hp()), m
 }
 
 Forward::~Forward() { release(); }
-
-void Forward::release() noexcept {
-    if (st_) (void)hipStreamSynchronize(st_);
-    if (decode_graph_) (void)hipGraphExecDestroy(decode_graph_), decode_graph_ = nullptr;
-    auto freep = [](auto*& p) {
-        if (p) (void)hipFree(p), p = nullptr;
-    };
-    auto freeh = [](auto*& p) {
-        if (p) (void)hipHostFree(p), p = nullptr;
-    };
-    freep(w_arena_), freep(inv_freq_dev_), freep(kv_buf_), freep(kv8_), freep(x_), freep(xn_), freep(q_), freep(k_),
-        freep(v_);
-    freep(attn_o_), freep(g_), freep(u_), freep(act_), freep(logits_), freep(part_o_), freep(part_m_), freep(part_s_);
-    freep(x16_), freep(x8_), freep(w8_), freep(sx_), freep(sw_), freep(xq_buf_), freep(xq_meta_), freep(pos_dev_);
-    freeh(host_emb_pin_), freeh(host_pos_pin_), freeh(host_logits_pin_);
-    if (st_) (void)hipStreamDestroy(st_), st_ = nullptr;
-}
 
 void Forward::upload_weights() {
     const size_t wb = weight_bytes(m_);
@@ -145,7 +130,8 @@ void Forward::alloc_kv_and_scratch() {
     kc_.resize(h_.n_layer), vc_.resize(h_.n_layer);
     kv_fmt_ = tona::ministral3::kv_format_for(h_);
     if (tona::kv8::is_quantized(kv_fmt_)) {
-        kv8_layer_bytes_ = max_ctx_ * tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
+        kv8_row_bytes_ = tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
+        kv8_layer_bytes_ = max_ctx_ * kv8_row_bytes_;
         kv8_ = static_cast<uint8_t*>(alloc_dev((size_t)h_.n_layer * (size_t)kv8_layer_bytes_, vram_bytes_));
     } else {
         const size_t one_kv = (size_t)max_ctx_ * h_.n_head_kv * h_.head_dim;
@@ -281,9 +267,9 @@ void Forward::record_decode_step(int64_t cur_pos, const int64_t* pos_dev, bool w
         mv(L.v, xn_, v_, true);
         rope_and_store(l, 1, cur_pos, pos_dev);
         const bool o_q8 = matvec_q8_direct_supported(L.o.type);
-        AttnArgs aa{q_, kc_[l], vc_[l],  part_o_, part_m_, part_s_, o_q8 ? nullptr : attn_o_, nullptr, nh, nkv, hd,
+        AttnArgs aa{q_, kc(l),  vc(l),   part_o_, part_m_, part_s_, o_q8 ? nullptr : attn_o_, nullptr, nh, nkv, hd,
                     1,  splits, cur_pos, pos_dev, xq_buf_, xq_meta_};
-        aa.kv8 = kv8_layer(l);
+        aa.kv8 = kv8_at(l);
         aa.kv8_fmt = kv_row_format();
         bool o_xq = true;
         if (!launch_attn_decode_gqa(aa, st_)) {
@@ -315,14 +301,16 @@ void Forward::record_decode_step(int64_t cur_pos, const int64_t* pos_dev, bool w
 }
 
 void Forward::ensure_decode_graph() {
-    if (decode_graph_) return;
+    if (decode_graphs_.contains(row0_)) return;
     HipGraphHandle g;
     {
         HipStreamCaptureGuard cap{st_, hipStreamCaptureModeThreadLocal};
         record_decode_step(0, pos_dev_, true);
         cap.end(g);
     }
-    HIPCHECK(hipGraphInstantiate(&decode_graph_, g.get(), nullptr, nullptr, 0));
+    hipGraphExec_t exec = nullptr;
+    HIPCHECK(hipGraphInstantiate(&exec, g.get(), nullptr, nullptr, 0));
+    decode_graphs_[row0_] = exec;
 }
 
 void Forward::stage_decode_input(int32_t token, bool with_pos) {
@@ -347,7 +335,7 @@ void Forward::run_decode_one(int32_t token, float* logits_out) {
     stage_decode_input(token, true);
     if (graph_on_ && decode_warm_) {
         ensure_decode_graph();
-        HIPCHECK(hipGraphLaunch(decode_graph_, st_));
+        HIPCHECK(hipGraphLaunch(decode_graphs_.at(row0_), st_));
     } else {
         record_decode_step(pos_, pos_dev_, true);
         decode_warm_ = true;
@@ -367,8 +355,8 @@ void Forward::run_narrow_legacy(int64_t cur_pos, bool want_logits) {
         mv(L.k, xn_, k_, q8_a);
         mv(L.v, xn_, v_, q8_a);
         rope_and_store(l, 1, cur_pos, nullptr);
-        AttnArgs da{q_, kc_[l], vc_[l], part_o_, part_m_, part_s_, attn_o_, nullptr, nh, nkv, hd, 1, splits, cur_pos};
-        da.kv8 = kv8_layer(l);
+        AttnArgs da{q_, kc(l), vc(l), part_o_, part_m_, part_s_, attn_o_, nullptr, nh, nkv, hd, 1, splits, cur_pos};
+        da.kv8 = kv8_at(l);
         da.kv8_fmt = kv_row_format();
         launch_attn_decode(da, st_);
         const bool q8_o = maybe_quantize_q8(attn_o_, (int64_t)nh * hd, {xq_buf_, xq_meta_}, st_);
@@ -421,8 +409,8 @@ void Forward::run_wide_attn(uint32_t l, int n) {
     fault_fp8_row(l, n, d);
     proj_fp8_qkv(L, n);
     rope_and_store(l, n, pos_, nullptr);
-    AttnArgs pa{q_, kc_[l], vc_[l], nullptr, nullptr, nullptr, nullptr, x16_, nh, nkv, hd, n, 1, pos_};
-    pa.kv8 = kv8_layer(l);
+    AttnArgs pa{q_, kc(l), vc(l), nullptr, nullptr, nullptr, nullptr, x16_, nh, nkv, hd, n, 1, pos_};
+    pa.kv8 = kv8_at(l);
     pa.kv8_fmt = kv_row_format();
     launch_attn_prefill(pa, st_);
     if (fp8_out_ && (qd % 64 == 0) && (L.o.out >= 512)) {
@@ -476,7 +464,11 @@ void Forward::run_wide(const int32_t* tokens, int n, int n_logits, float* logits
 
 void Forward::run(const int32_t* tokens, int n, int n_logits, float* logits_out) {
     if (n <= 0) return;
-    if (pos_ + n > max_ctx_) throw std::runtime_error("HIP mistral3: context length exceeded");
+    if (pos_ + n > region_rows_)
+        throw std::runtime_error(
+            std::format("HIP mistral3: context length exceeded (a pass to row {} of {} would write "
+                        "into the rows of another conversation)",
+                        pos_ + n, region_rows_));
     const bool wide_ok = n >= 16 && (h_.d % 32 == 0) && (h_.d_ff % 32 == 0) && ((h_.n_head * h_.head_dim) % 32 == 0);
     if (!wide_ok) {
         run_narrow(tokens, n, n_logits, logits_out);

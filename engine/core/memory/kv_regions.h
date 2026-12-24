@@ -23,9 +23,9 @@
 
 namespace tona::backend {
 
-// Rows are handed out in multiples of this: the largest tile of the prefill kernels (256 rows), so a region starts
-// where a tile of the whole buffer would
-inline constexpr int64_t kRegionAlignRows = 256;
+// A region starts at a multiple of this: the largest key tile of the attention kernels (64 rows, Ministral prefill) and
+// two groups of the 32-value int4 blocks, so a tile of a region is a tile of the whole buffer
+inline constexpr int64_t kRegionAlignRows = 64;
 
 // One owner's rows [row0, row0 + rows), of which `used` are written
 struct KvSeg {
@@ -158,9 +158,12 @@ private:
         if (donor == segs_.size()) return std::nullopt;
         KvSeg& d = segs_[donor];
         const int64_t start = d.row0 + d.used;
-        const int64_t off = (start + slack / 2 + align_ - 1) / align_ * align_;
+        const int64_t mid =
+            start + slack / 2;  // the nearest tile to the middle of the unused rows, not below the used ones
+        int64_t off = (mid + align_ / 2) / align_ * align_;
+        if (off < start) off = (start + align_ - 1) / align_ * align_;
         const int64_t end = d.row0 + d.rows;
-        if (off + align_ > end || off < start) return std::nullopt;
+        if (off + 2 * align_ > end || off < start) return std::nullopt;  // a region of less than two tiles is of no use
         const KvSeg fresh{off, end - off, owner, 0};
         d.rows = off - d.row0;
         segs_.insert(segs_.begin() + static_cast<ptrdiff_t>(donor) + 1, fresh);

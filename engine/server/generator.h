@@ -159,6 +159,12 @@ public:
     void advance(const std::vector<Stream*>& live);
     // Pick and activate a free slot with the longest matching start (the request is in chat.next first)
     void select_slot(const std::vector<int32_t>& prompt, const std::vector<int>& busy);
+    // Between passes: the slot whose rows keep the stream's next block from fitting (backend::Backend::kv_blocker),
+    // else -1 (it fits, or nothing can make room)
+    int room_blocker(Stream& s);
+    // An idle conversation (no stream) gives its rows up; its prefix stays in the stash where that fits
+    void drop_idle(int slot);
+    bool reserve_after_blocker(int64_t need, int slot, const std::vector<int>& busy);
     // Park a stream between passes (state to RAM or SSD, slot released; false: it stays), and resume it on a free slot
     bool park_stream(Stream& s, ParkedSnap& out);
     bool resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>& busy);

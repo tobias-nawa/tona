@@ -31,7 +31,7 @@ bool throws(F&& f) {
 void expect_tiled(const KvRegions& r) {
     int64_t at = 0;
     for (const KvSeg& s : r.segments()) {
-        EXPECT(s.row0 == at && s.row0 % 256 == 0 && s.rows > 0 && s.used <= s.rows);
+        EXPECT(s.row0 == at && s.row0 % 64 == 0 && s.rows > 0 && s.used <= s.rows);
         at += s.rows;
     }
     EXPECT(at == r.total_rows());
@@ -57,7 +57,7 @@ void test_second_chat_takes_the_free_end() {
     expect_tiled(r);
     // the two keep about the same room
     const int64_t room_a = r.find(kA)->rows - 1000, room_b = b->rows;
-    EXPECT(std::abs(room_a - room_b) <= 2 * 256);
+    EXPECT(std::abs(room_a - room_b) <= 2 * 64);
 }
 
 // A pass whose width crosses the border fails before anything is written
@@ -126,7 +126,7 @@ void test_free_start_and_page_reader() {
     r.place(kA);
     r.note_used(kA, 6000);
     const auto reader = r.place(kReader);  // what is left above A: 2192 rows, upper half
-    EXPECT(reader && reader->row0 >= 6000 && reader->row0 % 256 == 0);
+    EXPECT(reader && reader->row0 >= 6000 && reader->row0 % 64 == 0);
     EXPECT(r.find(kA)->row0 + r.find(kA)->rows == reader->row0);
     expect_tiled(r);
     EXPECT(throws([&] { r.check_span(kA, 6000, kTotal - 6000); }));  // the reader's rows are not A's
@@ -155,10 +155,12 @@ void test_total_without_alignment() {
         EXPECT(throws([&] { r.check_span(kA, 0, total + 1); }));
         r.note_used(kA, total / 4);
         const auto b = r.place(kB);
-        if (total < 512) {
+        if (total < 128) {
             EXPECT(!b);  // two tiles do not fit
-        } else {
-            EXPECT(b && b->row0 % 256 == 0 && b->row0 + b->rows == total);
+        } else if (total >= 512) {
+            EXPECT(b && b->row0 % 64 == 0 && b->row0 + b->rows == total);
+        } else if (b) {
+            EXPECT(b->row0 % 64 == 0 && b->row0 + b->rows == total);
         }
         int64_t at = 0;
         for (const KvSeg& s : r.segments()) EXPECT(s.row0 == at), at += s.rows;

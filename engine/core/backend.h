@@ -72,6 +72,9 @@ public:
     // does; positions past max_ctx() count as max_ctx(). False: they do not fit and the conversation is unchanged.
     // Default: the whole context is held from the load, nothing to allocate.
     virtual bool kv_reserve(int64_t positions) { return (void)positions, true; }
+    // After a kv_reserve that failed: the slot whose rows are in the way (it holds the memory the current slot needs),
+    // else -1. The caller may park that slot if no stream runs on it and ask again (server/generator.cpp)
+    virtual int kv_blocker() const { return -1; }
     virtual void reset() = 0;            // back to position 0
     virtual void recover() { reset(); }  // after an error in a pass: make the state usable again
     virtual int64_t pos() const = 0;

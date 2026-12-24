@@ -4,8 +4,15 @@
 #pragma once
 
 #include <cstddef>
+#include <stdexcept>
 
 namespace tona::server {
+
+// The rows a request needs belong to a conversation that is answering now (backend::Backend::kv_blocker): the request
+// waits and the engine decides by the priority of the roles which of the two is parked
+struct RoomBusy : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
 
 enum class Stop { eos, length, callback, loop };  // loop: ended by the loop guard, sent as length
 
