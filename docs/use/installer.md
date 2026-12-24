@@ -111,8 +111,8 @@ route to (it grows with the agents) and every agent's KV cache. The rate of each
 ratio of the pass times; "together" is that times the agents. KV that takes the experts' room in RAM (PC) or in the GPU
 working set (Mac) moves experts to the drive, which shows as a step. On the Mac the rate in the list is the one of the
 measured start (one agent, 32K); only the rate under the chosen settings takes that room. A dense model larger than the
-VRAM limit reads the part that does not fit from RAM for every token. Ministral runs two conversations at once on AMD (two regions of one cache, no extra graphics memory) and
-one on NVIDIA; Inkling runs one on AMD and NVIDIA until its two-chat proof is in. For a model with one conversation the
+VRAM limit reads the part that does not fit from RAM for every token. Ministral and Inkling run two conversations at once on AMD (two regions of one cache, no extra graphics memory) and
+one on NVIDIA until their two-chat proof is in. For a model with one conversation the
 Options page offers no agent count and says that more chats take turns and wait in RAM (a stash in RAM, no extra
 graphics memory); on a Mac Inkling runs one conversation while its drafter is on. The KV size per position of Ornith and Bolt is fitted
 to their measured decode at 2K and 64K (`installer/modules/hip_gfx1200.cpp`); a new measured point replaces an estimate
