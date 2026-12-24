@@ -65,6 +65,10 @@ struct RecallOptions {
     // switch this off.
     const std::vector<std::vector<std::string>>* requests = nullptr;
     size_t min_requests = 4;
+    // Search-only words of a section (kSearchMark) count only in a second pass, run when the first pass over the words
+    // of the sections finds nothing: a request that the plain ranking answers cannot change.
+    bool search_fallback = false;
+    bool search_terms = true;  // the pass counts search-only words (set by the fallback for its first pass)
 };
 
 struct RecallHit {

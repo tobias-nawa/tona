@@ -230,7 +230,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--probe", required=True, type=Path)
     ap.add_argument("--server", required=True)
-    ap.add_argument("--set", required=True, choices=("1", "2", "3", "langs"))
+    ap.add_argument("--set", required=True, choices=("1", "2", "3", "4", "langs"))
     ap.add_argument("--prompt", default="a", choices=("a", "b", "c", "d"), help="a: the first wording (A1)")
     ap.add_argument("--gold-only", type=int, default=0, help="tuning: only this many sections that hold a fact")
     ap.add_argument("--out", required=True, type=Path)
