@@ -21,7 +21,8 @@ bool exceeds_room(const Message* first, size_t n, size_t cap_tokens, const Token
 // passage is a run of whole lines (a line longer than a passage is split at a space).
 struct PassageAsk {
     const std::string& request;
-    size_t cap_tokens;
+    size_t cap_tokens;    // the room the passages may take together
+    size_t share_tokens;  // the room one long section is entitled to: a passage is a sixteenth of it
 };
 std::string recall_passages(const Message* first, size_t n, const PassageAsk& ask, const CompactParams& p,
                             const RecallOptions& options, const TokenCounter& count);
