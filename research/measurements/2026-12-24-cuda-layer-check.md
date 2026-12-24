@@ -14,8 +14,13 @@ verdict on the CUDA minis, and does it find a fault that is planted in the atten
 ## Test conditions
 
 - Card: RTX 5060 Ti 16 GB (sm_120); build d751bed6.
-- `python3 tools/hw_report.py` and `python3 tools/quiet_check.py` were not run: the machine was loaded by other jobs of the
-  farm. The verdict compares layers inside one run and does not depend on speed.
+- `python3 tools/hw_report.py` and `python3 tools/quiet_check.py` ran around the check (run 19:28:13 to 19:29:51 UTC).
+  Before: quiet_check warned that other programs used 5.8% of all CPU threads (a build of ours); at the card start it was
+  ok. After: ok, 0.0% other CPU use, load average 2.87, 8.81, 24.81.
+- hw_report: AMD EPYC 7B13, 122 cores / 122 threads; NVIDIA GeForce RTX 5060 Ti, 15.9 GiB VRAM (0.51 GiB held by others
+  before, 0.0 after); RAM 396.4 GiB, 190.0 GiB available; Ubuntu 22.04.5, kernel 6.8.0-59-generic; driver 580.196.07,
+  CUDA 13.0; no `TONA_*` set. The commit line reads `unknown` (the farm tree has no git metadata); the build id comes from
+  the build's COMMIT file.
 
 ## Result
 
@@ -26,9 +31,11 @@ verdict on the CUDA minis, and does it find a fault that is planted in the atten
 | Bolt | 1.3e-2 | 1.04 times the floor | 4 | ok |
 
 The lifted layers are the attention layers of each model and no linear layer is among them, so the red proof holds on all
-three. The decode pass has no layer verdict on CUDA, as designed. The whole script ended with a failure only because of the
-line "ornith: MTP switch ... picks DIFFER", a separate check that is not part of this file; a second run with
-`TONA_MTP_DYN=0` is pending and goes into the report of that check.
+three. The decode pass has no layer verdict on CUDA, as designed. The first run (without switches) ended as failed only because of the line "ornith: MTP switch ... picks DIFFER", a separate
+check that is not part of this verdict. The rerun with `TONA_MTP_DYN=0` gives the same layer verdicts (same floors, same
+lifted layers) and "picks equal" on the MTP switch of Ornith and of the Coder (96 head passes without and 96 after the
+switch, no entry with h = 0, snapshot bytes equal); the script ends with "identical on 3 of 3 models". So the picks differ
+only with the dynamic head rows on.
 
 ## Decision
 
