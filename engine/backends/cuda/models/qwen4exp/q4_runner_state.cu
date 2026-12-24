@@ -114,7 +114,8 @@ Q4Runner::Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpMode
     fw_pos_.assign(seqs, 0);
     fw_nb_.assign(seqs, 0);
     if (enable_mtp && w_.has_mtp_weights()) {
-        mtp_ = std::make_unique<Q4MtpEngine>(m, w_, sc_, MtpConfig{max_ctx_, seqs, use_graphs_}, stream_.get());
+        mtp_ = std::make_unique<Q4MtpEngine>(m, w_, sc_, MtpConfig{max_ctx_, seqs, use_graphs_, layout_.kv_row8 > 0},
+                                             stream_.get());
         trunk_h_.alloc(static_cast<size_t>(seqs) * backend::BMAX * h_.n_hc * h_.d * sizeof(float));
     }
     const size_t ch = 2 * static_cast<size_t>(h_.dn_k_dim()) + h_.dn_v_dim();

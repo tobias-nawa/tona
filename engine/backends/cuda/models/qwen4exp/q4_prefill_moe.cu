@@ -390,6 +390,7 @@ void Q4PrefillEngine::run_mtp_kv_batch(int slot, const int32_t* toks, int n_tok,
                               static_cast<int>(h_.rope_dims),
                               dm.rope_mscale,
                               h_.rms_eps};
+        pa.kv_row8 = mtp.slot_kv_row8();
         kern::k_attn_prep_kv<<<dim3(nkv, sub), 256, 0, st>>>(pa);
     }
     mtp.finish_prefill_kv(slot, pos0 + n_tok, m_.R + static_cast<int64_t>(n_tok - 1) * hc * d, st);

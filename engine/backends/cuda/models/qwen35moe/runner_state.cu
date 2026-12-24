@@ -68,7 +68,8 @@ Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m,
     fw_pos_.assign(seqs, 0);
     fw_nb_.assign(seqs, 0);
     if (enable_mtp && h_.n_mtp > 0) {
-        mtp_ = std::make_unique<MtpEngine>(m, w_, sc_, MtpConfig{max_ctx_, seqs, use_graphs_}, stream_.get());
+        mtp_ = std::make_unique<MtpEngine>(m, w_, sc_, MtpConfig{max_ctx_, seqs, use_graphs_, layout_.kv_row8 > 0},
+                                           stream_.get());
         trunk_h_.alloc(static_cast<size_t>(seqs) * backend::BMAX * h_.d * sizeof(float));
     }
     alloc_bytes_ = sc_.total_bytes + pend_dn_qkv_.bytes() + pend_dn_ba_.bytes() +

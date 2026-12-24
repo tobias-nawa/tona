@@ -170,7 +170,7 @@ EngineRow engine_row_of(const std::string_view id) {
         h.idx_dim = 128, h.idx_block = 4;
         const Q4SeqLayout sl = compute_q4_seq_layout(h, kKvInt8Default);
         r.kv = static_cast<int64_t>(sl.kv_row());
-        r.drafter = mtp ? static_cast<int64_t>(2 * sl.kv_half_one) : 0;
+        r.drafter = mtp ? static_cast<int64_t>(sl.kv_k_one() + sl.kv_v_one()) : 0;  // the head follows the trunk
         const int64_t main = static_cast<int64_t>(sl.idx_pool_bytes(2 * kProbe, h.idx_block, h.idx_dim)) -
                              static_cast<int64_t>(sl.idx_pool_bytes(kProbe, h.idx_block, h.idx_dim));
         const int64_t mtp_pool = kv::indexer_pool_total(2 * kProbe, h.idx_block, h.idx_dim) -

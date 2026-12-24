@@ -401,7 +401,8 @@ void test_unstash_with_head() {
 
 // The sizes of a snapshot with and without the head
 void test_head_snapshot_sizes() {
-    const backend::HeadStashShape head{1024, 8192};
+    const backend::HeadStashShape head{1024, 1024, 8192};  // F16: K and V of 1,024 bytes
+    const backend::HeadStashShape int8{1152, 0, 8192};     // int8 rows: K holds both, V has none
     const backend::HeadStashShape none;
     const size_t rec = 1000, row = 5000, pos = 17;
     EXPECT(head.row() == 2048 && head.fixed() == 16 + 8192 && none.fixed() == 0);
@@ -411,6 +412,12 @@ void test_head_snapshot_sizes() {
     size_t sum = 0;
     for (const size_t w : planes) sum += w;
     EXPECT(sum == row + head.row());  // the planes add up to the row the stash counts
+    const std::vector<size_t> planes8 = backend::planes_with_head({2500, 2500}, int8);
+    EXPECT(planes8.size() == 3 && planes8[2] == 1152 && int8.row() == 1152 && int8.fixed() == 16 + 8192);
+    EXPECT(backend::classify_snapshot(rec + int8.fixed(), pos * (row + 1152), pos, rec, row, int8) ==
+           backend::HeadIn::kHead);
+    EXPECT(backend::classify_snapshot(rec + int8.fixed(), pos * (row + 2048), pos, rec, row, int8) ==
+           backend::HeadIn::kInvalid);  // the head's format is not the snapshot's
     EXPECT(backend::stash_bytes_with(rec, pos, row, 64, head) == rec + 16 + 8192 + pos * (row + 2048) + 64);
     EXPECT(backend::stash_bytes_with(rec, pos, row, 64, none) == rec + pos * row + 64);
     using backend::HeadIn;

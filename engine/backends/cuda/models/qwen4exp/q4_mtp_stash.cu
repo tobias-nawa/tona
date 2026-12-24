@@ -9,8 +9,9 @@ namespace tona::cuda {
 std::vector<KvPlane> Q4MtpEngine::stash_planes(int slot, int64_t rows, cudaStream_t st) {
     ensure_kv(slot, rows, st);
     Q4MtpSlot& sl = slots_[slot];
-    const size_t w = layout_.kv_half_one;
-    return {{sl.kv_k.as<uint8_t>(), nullptr, w, SIZE_MAX}, {sl.kv_v.as<uint8_t>(), nullptr, w, SIZE_MAX}};
+    std::vector<KvPlane> planes{{sl.kv_k.as<uint8_t>(), nullptr, layout_.kv_k_one(), SIZE_MAX}};
+    if (layout_.kv_v_one() > 0) planes.push_back({sl.kv_v.as<uint8_t>(), nullptr, layout_.kv_v_one(), SIZE_MAX});
+    return planes;
 }
 
 void Q4MtpEngine::stash_saved(int slot, uint8_t* dst, cudaStream_t st) const {
