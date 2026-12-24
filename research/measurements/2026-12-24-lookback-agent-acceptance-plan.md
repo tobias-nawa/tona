@@ -85,3 +85,11 @@ Inside the window of the client Lookback can only cost something; its use shows 
 
 Together at most 5 hours (starts about 22:00, ends about 03:00); the low-RAM runs (item 3 of this series) follow until the
 morning. The stop rules above stay: after any two pairs with on more than 25% slower, stop and report.
+
+## Dry run result (2026-12-24, binary `/var/tmp/claude/rc9/bin-proofs`, base f32ecb62 with uncommitted header moves)
+
+One session, Claude Code, Lookback on, 1 turn (client window 100%, n_ctx 255,963): server start, three files read, task
+`roman_to_int` written, hidden tests 5 of 5, rule tag kept, type hints kept, return code 0, 46 s, compactions 0,
+`head_changes_without_batch` 0. The harness (start, client call with a private HOME and `env -i`, grading, `/status`
+read, summary line) works for Claude Code. Waiting for the RAM slot took 14 minutes (another job held the slot), which is
+why the night run starts its sessions through one queue entry per stage, not per session.
