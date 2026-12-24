@@ -16,6 +16,7 @@
 #include "core/context_plan.h"
 #include "core/flow.h"
 #include "core/memory/kv_rows.h"
+#include "core/memory/start_terms.h"
 #include "core/memory/unified_pool.h"
 #include "core/model_memory.h"
 #include "core/module.h"
@@ -185,7 +186,7 @@ void test_measured_16gb_card() {
     // memory the hardware reports and the engine's own reserve
     in::Hardware h = pc(false, 16);
     // the engine's 17.02 GB are free after its runtime loaded: the card the setup sees holds that runtime as well
-    h.gpus[0].vram_total = static_cast<int64_t>(17.17e9) + tona::inkling::kHipRuntimeBytes;
+    h.gpus[0].vram_total = static_cast<int64_t>(17.17e9) + tona::backend::kHipRuntimeBytes;
     h.gpus[0].vram_used = static_cast<int64_t>(0.15e9);
     const in::Module* m = in::find_module(h);
     EXPECT(m != nullptr);
@@ -198,8 +199,7 @@ void test_measured_16gb_card() {
         s.drafter = c.drafter ? in::default_drafter(s.model, s) : "none";
         EXPECT(c.drafter == (s.drafter != "none"));
         const double got = static_cast<double>(in::kv_engine_ctx("hip", s, 262144, c.row));
-        // below what the engine gave, by at most 5 %: the fit takes 78 to 85 MiB of positions off the plan since these
-        // starts, and the setup counts it (kHipPlanShortfallBytes), so it is never above
+        // below what the engine gave, by at most 5 %: the setup counts the fit's unused arena ends, so never above
         EXPECT(got <= static_cast<double>(c.measured) && got >= 0.95 * static_cast<double>(c.measured));
     }
 }
@@ -222,11 +222,11 @@ void test_inkling_default_format_per_platform() {
     // "auto" (the setup's default): the engine takes the context at which every expert fits (or the smallest offered
     // one) plus what 2.9 % of decode speed pays for on top of the loss there, priced per layer and visit on the card's
     // memory and link (vram_plan.h plan_exact_context), and never less than a smaller card gets
-    // Windows plans with 124 MiB of runtime memory (13 + 111), Linux with 169 MiB (kHipRuntimeBytes) and the fit's 104
-    constexpr bool win = tona::inkling::kHipLateRuntimeBytes > 0;
-    const Want want[] = {{8, win ? 91663 : 90827, win ? 79967 : 79689, 262144},
-                         {12, win ? 114004 : 112226, 94270, 262144},
-                         {16, 262144, win ? 211569 : 204633, 262144},
+    // Windows plans with 124 MiB of runtime memory (13 + 111), Linux with 169 and three arena blocks (start_terms.h)
+    constexpr bool win = tona::backend::kHipLateRuntimeBytes > 0;
+    const Want want[] = {{8, win ? 91663 : 90947, 79967, 262144},
+                         {12, win ? 114004 : 112592, 94270, 262144},
+                         {16, 262144, win ? 211569 : 205052, 262144},
                          {24, 262144, 262144, 262144},
                          {32, 262144, 262144, 262144}};
     for (const Want& w : want) {

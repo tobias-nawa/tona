@@ -12,6 +12,7 @@
 #include "core/experts/inkling_mini_profile.h"
 #include "core/experts/pick_order.h"
 #include "core/flow.h"
+#include "core/memory/start_terms.h"
 #include "core/model_memory.h"
 #include "core/module.h"
 #include "core/setup/inkling_geometry.h"
@@ -81,7 +82,7 @@ void test_runtime_split_between_setup_and_engine() {
                                           tona::backend::inkling_mini_profile(), [](const std::string&) {})
             .cold_share;
     EXPECT(cold.size() == static_cast<size_t>(f.n_expert) + 1);
-    const int64_t probe = tona::inkling::kHipRuntimeBytes - tona::inkling::kHipLateRuntimeBytes;
+    const int64_t probe = tona::backend::kHipRuntimeBytes - tona::backend::kHipLateRuntimeBytes;
     for (const double card_gib : {8.0, 12.0, 16.0, 24.0}) {
         tona::inkling::VramBudget b;
         b.reserve = 1 << 30, b.non_expert_weights = f.dense_bytes, b.n_expert = f.n_expert, b.n_layer = f.n_layer;
@@ -93,8 +94,8 @@ void test_runtime_split_between_setup_and_engine() {
         b.decode_loss = tona::inkling::make_decode_loss(inkling_read_shape(), 315e9, 55.7e9, cold);
         const int64_t card = static_cast<int64_t>(card_gib * (1 << 30));
         tona::inkling::VramBudget setup = b, engine = b;
-        setup.free_vram = card, setup.runtime_bytes = tona::inkling::kHipRuntimeBytes;
-        engine.free_vram = card - probe, engine.runtime_bytes = tona::inkling::kHipLateRuntimeBytes;
+        setup.free_vram = card, setup.runtime_bytes = tona::backend::kHipRuntimeBytes;
+        engine.free_vram = card - probe, engine.runtime_bytes = tona::backend::kHipLateRuntimeBytes;
         EXPECT(tona::inkling::plan_vram(setup).max_ctx == tona::inkling::plan_vram(engine).max_ctx);
         EXPECT(tona::inkling::plan_vram(setup).max_ctx >= 2048);
     }
