@@ -11,6 +11,7 @@
 
 #include "backends/cuda/kernels/q4_idx_ring.h"
 #include "backends/cuda/kv_realloc.h"
+#include "core/memory/kv_dynamic.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -314,12 +315,45 @@ void test_q4_mtp_idx_raw_ring_rollback_and_save_load() {
     }
 }
 
+// kv_reserve between passes: a failed growth is an answer that ends cleanly, where the same failure inside a pass is an
+// exception that costs the request (and the conversation, through recover()).
+void test_reserve_between_passes_survives_out_of_memory() {
+    constexpr size_t kLayers = 4;
+    constexpr size_t kOldBytes = 64;
+    constexpr size_t kNewBytes = 128;
+    constexpr size_t kCopyBytes = 40;
+    MemTracker tr;
+    std::vector<FakeDevBuf> kv_k, kv_v;
+    init_layers(tr, kLayers, kOldBytes, kv_k, kv_v);
+    int64_t kv_cap = 16;
+    auto alloc_fn = [&](size_t bytes) { return FakeDevBuf(&tr, bytes); };
+    auto copy_fn = [&](FakeDevBuf& dst, const FakeDevBuf& src, size_t bytes, bool) {
+        std::memcpy(dst.raw(), src.raw(), bytes);
+    };
+    const auto grow = [&] {
+        grow_kv_layers(kv_k, kv_v, kv_cap, KvGrowSpec{kLayers, 32, kNewBytes, kCopyBytes}, alloc_fn, copy_fn);
+    };
+    const auto fits = [&] { return int64_t{20} <= kv_cap; };
+
+    tr.reset_stats();
+    tr.fail_on_alloc = 3;
+    EXPECT(!tona::backend::kv_try_reserve(fits, grow));  // no exception, the caller ends the answer
+    EXPECT(kv_cap == 16);
+    for (size_t i = 0; i < kLayers; ++i) EXPECT(check_pattern(kv_k[i], kCopyBytes, static_cast<uint8_t>(10 + i)));
+
+    tr.reset_stats();  // memory is back: the same call now grows
+    EXPECT(tona::backend::kv_try_reserve(fits, grow) && kv_cap == 32);
+    int calls = 0;
+    EXPECT(tona::backend::kv_try_reserve(fits, [&] { ++calls; }) && calls == 0);  // already fits: no growth attempt
+}
+
 }  // namespace
 
 int main() {
     try {
         test_grow_layer_by_layer_bounds_peak_vram();
         test_grow_partial_oom_keeps_consistent_state_and_allows_retry_or_shrink();
+        test_reserve_between_passes_survives_out_of_memory();
         test_shrink_frees_before_alloc_and_handles_oom();
         test_q4_mtp_idx_raw_ring_rollback_and_save_load();
     } catch (const std::exception& e) {

@@ -62,6 +62,9 @@ public:
     SeqState& cur_mut() { return slots_[cur_slot_]; }
     void invalidate_pass_window(int slot);
     bool ensure_kv_capacity(int slot_idx, int64_t needed_pos);
+    // Between passes: true when the current slot holds `positions` cells, growing it if needed; false (KV as before)
+    // when the memory for the next step is not there
+    bool kv_reserve(int64_t positions);
     size_t slot_kv_bytes(int s) const { return seq_kv_vram_bytes(slots_[s], layout_); }
     // Pinned host memory of the cold cells of all sequences
     size_t kv_cold_bytes() const {

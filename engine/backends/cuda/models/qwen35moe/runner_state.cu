@@ -155,6 +155,14 @@ bool Runner::ensure_kv_capacity(int slot_idx, int64_t needed_pos) {
     return true;
 }
 
+bool Runner::kv_reserve(int64_t positions) {
+    const int s = cur_slot_;
+    const bool ok = backend::kv_try_reserve([&] { return positions <= slots_[s].kv_cap; },
+                                            [&] { ensure_kv_capacity(s, positions); });
+    if (!ok) (void)cudaGetLastError();  // the failed cudaMalloc must not surface in the next pass
+    return ok;
+}
+
 void Runner::reset() {
     clear_seq(slots_[cur_slot_], stream_.get());
     try {

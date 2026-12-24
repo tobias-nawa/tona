@@ -175,6 +175,11 @@ public:
     }
 
     int prefill_chunk() const override { return (pf_ && pf_->available()) ? pf_->chunk_size() : 0; }
+    bool kv_reserve(int64_t positions) override {
+        const bool ok = run_->kv_reserve(positions);
+        sync_kv_pool();
+        return ok;
+    }
     void reset() override {
         run_->reset();
         sync_kv_pool();

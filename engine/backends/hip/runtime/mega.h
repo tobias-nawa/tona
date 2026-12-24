@@ -158,6 +158,8 @@ public:
     const std::vector<int32_t>& snap_tokens_of(int s) const override;
     void use_slot(int s) override;
     bool deactivate_slot(int s) override;
+    // Between passes: the KV grows to `positions` or stays as it was (core/memory/kv_dynamic.h kv_try_reserve)
+    bool kv_reserve(int64_t positions) override;
     // One pass over several slots: slot slots[k] with n[k] tokens (tok one after the other, at most BMAX together),
     // logits [sum n][vocab] in this order, valid until the next pass. Afterwards use_slot + commit per slot. Matvecs,
     // MoE and head see all rows; steps with state run per slot (program of several sequences).
