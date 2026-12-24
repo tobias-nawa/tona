@@ -166,9 +166,11 @@ void test_wait_started() {
     Job ready;
     ready.started = true;
     int probes = 0;
-    EXPECT(tona::server::wait_started(
-               ready, [] { return false; }, [&] { return ++probes, true; }) &&
-           !ready.cancel && probes == 0);
+    const auto probe = [&probes] {
+        probes++;
+        return true;
+    };
+    EXPECT(tona::server::wait_started(ready, [] { return false; }, probe) && !ready.cancel && probes == 0);
 
     Job late;
     std::thread starter([&] {
@@ -223,7 +225,11 @@ void test_wait_started_keeps_the_ping_interval_and_stops_probing() {
             ping_at.push_back(std::chrono::steady_clock::now());
             return ++pings, true;
         },
-        [&] { return ++probes, true; }, 20ms, 100ms);
+        [&] {
+            probes++;
+            return true;
+        },
+        20ms, 100ms);
     starter.join();
     EXPECT(ok && !j.cancel);
     EXPECT(pings == 3);  // at about 100, 200 and 300 ms, as before the probe existed

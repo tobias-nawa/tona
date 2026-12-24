@@ -42,7 +42,7 @@ bool folder_holds(const fs::path& dir, const std::vector<int32_t>& tokens) {
     for (const auto& f : fs::directory_iterator(dir)) {
         std::ifstream in(f.path(), std::ios::binary);
         const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        if (bytes.find(needle) != std::string::npos) return true;
+        if (bytes.contains(needle)) return true;
     }
     return false;
 }
@@ -116,8 +116,9 @@ void test_two_chats_with_a_common_beginning(const fs::path& dir) {
     EXPECT(folder_holds(dir, {2001, 2002, 2003, 2004}));
     const auto kept = w.find_best(with({2001, 2002, 2003, 2004, 2005}), 0);  // the other chat still restores
     EXPECT(kept.has_value() && kept->tokens == chat_b);
-    EXPECT(w.find_best(with({1001, 1002, 1003, 1004, 1005}), 0)->tokens == head);  // an unnamed file stays
-    EXPECT(w.forget(a, false).files == 0);                                         // idempotent
+    const auto unnamed = w.find_best(with({1001, 1002, 1003, 1004, 1005}), 0);
+    EXPECT(unnamed && unnamed->tokens == head);  // an unnamed file stays
+    EXPECT(w.forget(a, false).files == 0);       // idempotent
 
     const ForgetStats all = w.forget(0, true);
     EXPECT(all.files == 2 && bins_in(dir) == 0);

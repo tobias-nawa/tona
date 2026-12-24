@@ -18,7 +18,6 @@
 #include "testing/recovery_backend.h"
 #include "testing/test_support.h"
 
-using tona::backend::HostSnap;
 using namespace tona::server;
 using tona::test::RecoveryBackend;
 namespace fs = std::filesystem;

@@ -57,7 +57,7 @@ struct StderrCapture {
         dup2(fileno(f), 2);
         fclose(f);
     }
-    std::string finish() {
+    std::string finish() const {
         fflush(stderr);
         dup2(saved, 2);
         close(saved);
@@ -81,7 +81,7 @@ uintmax_t largest_file(const fs::path& dir) {
     return n;
 }
 
-bool has(const std::string& text, const char* what) { return text.find(what) != std::string::npos; }
+bool has(const std::string& text, const char* what) { return text.contains(what); }
 
 // Tokens of a conversation: `base` tells them apart, the first token is the mark of the request in the order tests
 std::vector<int32_t> prompt_of(size_t n, int32_t base) {

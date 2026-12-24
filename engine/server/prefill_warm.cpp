@@ -155,7 +155,7 @@ void Generator::pieces_pump(bool idle) {
         bool back;
         ~Leave() {
             if (!g.pieces_) g.displace_.running = false;
-            if (back && g.backend_.slot() != slot) g.backend_.use_slot(slot);
+            if (back) g.restore_slot(slot);
         }
     } leave{*this, backend_.slot(), displace_.running};
     if (pieces_ && displace_.running && halting_.load(std::memory_order_acquire))

@@ -288,12 +288,15 @@ private:
             std::atomic<bool> v{false};
             Flag() = default;
             Flag(const Flag& o) : v(o.v.load(std::memory_order_relaxed)) {}
-            Flag& operator=(const Flag& o) { return *this = o.v.load(std::memory_order_relaxed); }
+            Flag& operator=(const Flag& o) {
+                if (this != &o) v.store(o.v.load(std::memory_order_relaxed), std::memory_order_relaxed);
+                return *this;
+            }
             Flag& operator=(bool b) {
                 v.store(b, std::memory_order_relaxed);
                 return *this;
             }
-            operator bool() const { return v.load(std::memory_order_relaxed); }
+            explicit operator bool() const { return v.load(std::memory_order_relaxed); }
         } active;
         int64_t pos = 0;
         uint64_t state = 0x123456789abcdef0ull;

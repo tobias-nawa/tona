@@ -109,12 +109,11 @@ Reply from_stream(const std::string& body, bool anthropic) {
         const size_t end = body.find('\n', at);
         const json j = json::parse(body.substr(at + 6, end - at - 6));
         at = end;
-        const json* holder = &j;
         if (anthropic) {
             if (j.value("type", "") != "message_delta") continue;
-            holder = &j["delta"];
-            if (holder->contains("tona_stop")) r.extra = (*holder)["tona_stop"];
-            r.reason = (*holder)["stop_reason"].get<std::string>();
+            const json& holder = j["delta"];
+            if (holder.contains("tona_stop")) r.extra = holder["tona_stop"];
+            r.reason = holder["stop_reason"].get<std::string>();
         } else if (j.contains("choices") && !j["choices"].empty() && j["choices"][0].contains("finish_reason") &&
                    j["choices"][0]["finish_reason"].is_string()) {
             r.reason = j["choices"][0]["finish_reason"];

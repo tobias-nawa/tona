@@ -55,7 +55,7 @@ struct StderrCapture {
         dup2(fileno(f), 2);
         fclose(f);
     }
-    std::string finish() {
+    std::string finish() const {
         fflush(stderr);
         dup2(saved, 2);
         close(saved);
@@ -176,7 +176,7 @@ void test_failed_write_leaves_nothing(const fs::path& base) {
     snap.tokens = make_prompt(3000);
     snap.pos = 3000;
     snap.state.assign(64, 1);
-    snap.kv.assign(3000 * 256, 2);
+    snap.kv.assign(size_t{3000} * 256, 2);
     EXPECT(writer.transient_free());
     EXPECT(writer.enqueue_transient(snap, {}));
     writer.flush();
@@ -199,14 +199,14 @@ void test_stop_and_start_again(const fs::path& base) {
     snap.tokens = make_prompt(3000);
     snap.pos = 3000;
     snap.state.assign(64, 1);
-    snap.kv.assign(3000 * 256, 2);
+    snap.kv.assign(size_t{3000} * 256, 2);
     (void)writer.enqueue_transient(snap, {});
     writer.stop(false);
     writer.start(dir.string(), 7, 1.0, {});
     EXPECT(writer.transient_free());
     snap.tokens = make_prompt(3100);
     snap.pos = 3100;
-    snap.kv.assign(3100 * 256, 2);
+    snap.kv.assign(size_t{3100} * 256, 2);
     EXPECT(writer.enqueue_transient(snap, {}));
     writer.flush();
     EXPECT(count_files(dir, ".tmp") == 0 && writer.transient_free());
