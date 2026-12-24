@@ -288,3 +288,5 @@ Stop rule: stop only for harm (two pairs with on more than 25% slower, a rule lo
 | int8 | hi1 | length | 6,000 | 304 of 304 | 1,893 | none |
 
 No misquote in either format, and all four shelves were visited in both. hi1 is cut at the limit in both formats, so the question is hard at this length, not the format. int4 repeats less than int8 on both questions, so int4 is not worse on reasoning output at 130K.
+
+Build for the Lookback agent run (P21), the low-RAM run (P16) and the soak (P20): joined HIP build at commit de9c9aaf, the nine minis identical 9 of 9. All pairs of a run use this one binary and it does not change in the middle.
