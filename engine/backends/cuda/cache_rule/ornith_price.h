@@ -3,7 +3,7 @@
 // The price of a decode step of the Ornith family (moe_price.h) from the weights and hyperparameters of the file.
 #pragma once
 
-#include "backends/cuda/cache_rule/moe_price.h"
+#include "core/memory/moe_price.h"
 #include "models/qwen35moe/qwen35moe.h"
 
 namespace tona::cuda {

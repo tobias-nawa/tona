@@ -6,9 +6,9 @@
 #pragma once
 
 #include "backends/cuda/cache_rule/cache_choice.h"
-#include "backends/cuda/cache_rule/moe_price.h"
 #include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
+#include "core/memory/moe_price.h"
 #include "models/qwen4exp/model_data.h"
 
 namespace tona::cuda {
@@ -31,16 +31,16 @@ inline CacheChoiceInput q4_choice(const Q4CacheInput& in) {
     // the sparse attention of the Coder reads the selected blocks only, from the cold part too (q4_plan.h max_cells)
     StepShape step = in.step;
     step.cold_cell_cap = static_cast<double>(in.hp->idx_top_k) + in.hp->idx_block;
-    c.limits = in.limits, c.options = in.options, c.price = step_price(step, in.curve);
+    c.limits = rule_limits(in.limits), c.price = step_price(step, in.curve);
     c.price.cold_ms_per_cell *= kQwen4ExpColdReadFactor;
     c.agents_vary = true;
-    c.plan = [&in](const OffloadLimits& lim, const KvPlanOptions& opt) {
+    c.plan = rule_plan(in.limits, in.options, [&in](const OffloadLimits& lim, const KvPlanOptions& opt) {
         const OffloadPlan p = plan_kv_split<OffloadPlan>(in.shape, lim, opt, [&](const OffloadLimits& h) {
             return plan_q4_offload_vram(*in.weights, *in.hp, *in.layout, h, in.mtp_weight_bytes);
         });
         const bool dropped = lim.enable_mtp && in.mtp_weight_bytes > 0 && !p.mtp_enabled;
         return CachePlanView{p.dense_fits, p.max_ctx, p.slots_per_layer, p.kv_hot, dropped};
-    };
+    });
     c.slot_step_bytes = in.weights->expert_bytes * in.hp->n_layer;
     return c;
 }
