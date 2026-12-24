@@ -169,6 +169,18 @@ __device__ __forceinline__ half8 softmax(float8 v, int valid, float& m, float& l
     return pb;
 }
 
+// RDNA 3 repair of accumulate (see accumulate_rdna3), two calls per kernel. mask_tokens once: the tile holds `tokens`
+// consecutive tokens of `heads` heads each (a power of two). mask_step before each accumulate: pos_first = position of
+// the first token of the tile, cb = first cell of the step. Other cards ignore both.
+template <int HD>
+__device__ __forceinline__ void mask_tokens(State<HD>& s, int tokens, int heads) {
+    s.nt = tokens, s.g_sh = __builtin_ctz(heads);
+}
+template <int HD>
+__device__ __forceinline__ void mask_step(State<HD>& s, int64_t pos_first, int64_t cb) {
+    s.cells0 = (int)std::clamp<int64_t>(pos_first - cb + 1, -16, 16);
+}
+
 #ifdef TONA_HIP_RDNA3
 // The product of accumulate on RDNA 3 with the repair described there
 template <int HD, int CCB>
