@@ -75,6 +75,13 @@ void check(const char* name, tona::backend::Backend& be, uint32_t vocab) {
     EXPECT(!snap.dring.empty() && snap.bytes() <= be.stash_bytes());
     start(be, b);
     draft(be, b);
+    start(be, a);  // the same history again: the same bytes, rows the head has not computed included (zeroed)
+    tona::backend::HostSnap again;
+    be.stash(again);
+    EXPECT(again.dring.size() == snap.dring.size() &&
+           std::memcmp(again.dring.data(), snap.dring.data(), snap.dring.size()) == 0);
+    start(be, b);
+    draft(be, b);
     be.unstash(snap);
     const Drafts back = draft(be, a);
 

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "core/backend_types.h"
+#include "core/spec/mtp_stash.h"
 
 namespace tona::metal {
 
@@ -20,6 +21,8 @@ namespace tona::metal {
 struct MtpPlane {
     uint8_t* data;
     size_t bytes;
+    size_t width;     // bytes of one row
+    int64_t per = 1;  // positions per row (a pool row covers a block)
 };
 
 struct MtpMark {
@@ -58,7 +61,12 @@ inline void mtp_stash_write(backend::Bytes& out, int64_t pos, const MtpMark& m, 
     else
         std::memset(p, 0, hlast_floats * sizeof(float));
     p += hlast_floats * sizeof(float);
-    for (const MtpPlane& pl : planes) std::memcpy(p, pl.data, pl.bytes), p += pl.bytes;
+    // Rows the head has not computed hold what a rewound pass left: zero, so equal histories give equal bytes
+    for (const MtpPlane& pl : planes) {
+        std::memcpy(p, pl.data, pl.bytes);
+        backend::zero_unwritten_rows(p, 0, pl.bytes / pl.width, pl.width, hd.valid / pl.per);
+        p += pl.bytes;
+    }
 }
 
 // The head part back into the planes; false (nothing written) when `in` is empty or of another layout

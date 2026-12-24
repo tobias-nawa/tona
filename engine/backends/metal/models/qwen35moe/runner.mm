@@ -351,7 +351,8 @@ void Runner::load_state() {
 std::vector<MtpPlane> Runner::mtp_planes(const Slot& s, int64_t pos) const {
     if (!has_mtp()) return {};
     const size_t bytes = (size_t)pos * layout_.kv;
-    return {{(uint8_t*)s.st.kv_k.back().b.contents, bytes}, {(uint8_t*)s.st.kv_v.back().b.contents, bytes}};
+    return {{(uint8_t*)s.st.kv_k.back().b.contents, bytes, layout_.kv},
+            {(uint8_t*)s.st.kv_v.back().b.contents, bytes, layout_.kv}};
 }
 
 void Runner::stash_state(const Slot& s, backend::HostSnap& out) const {

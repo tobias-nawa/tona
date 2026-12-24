@@ -153,7 +153,7 @@ public:
     void unstash(const backend::HostSnap& s) override { run_.unstash(s); }
     bool snap_fits(const backend::HostSnap& s) const override { return run_.snap_fits(s); }
     size_t state_bytes() const override { return run_.layout().recurrent + 4; }
-    size_t dring_bytes() const override { return 0; }
+    size_t dring_bytes() const override { return run_.mtp_part_bytes(); }
     size_t kv_row_bytes() const override { return run_.layout().kv_row(); }
 
     int seqs() const override { return run_.seqs(); }
