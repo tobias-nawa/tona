@@ -218,6 +218,7 @@ Single-kernel path (`engine/backends/hip/kernels/matvec/matvec.hip`, `forward*.h
 | `TONA_PREFILL_SLICE_ADMIT` | number | 1 | Admit eligible waiting requests (short, cache-hit, or higher priority) into free slots at prefill slice boundaries (0: wait for the current prefill to finish). |
 | `TONA_WARMUP` | integer | 1 (HIP), 0 (other) | Run one discarded short prompt (~350 tokens + 8 decoded) right after model load so the first request skips one-time initialization; `0` turns it off, `1` turns it on for other backends. |
 | `TONA_SUFFIX_MIN` | integer | 8 | Minimum match length for a history draft (0: off). |
+| `TONA_LOOP_GUARD` | `act`, `off` | act | Ends a reply that repeats one unit of up to 256 tokens back to back for 4,096 tokens or more (plus the longest run of that unit in the request, so copying a pasted array or table is never ended). Every token is sent as it is made and none is taken back; the reply ends with `finish_reason` `length` (`max_tokens` for the Anthropic API) and the server log names the unit. `loops_stopped` in `/tona/v1/status` counts them. `off` turns it off. |
 | `TONA_DRAFT_N` | integer | 7 | Most drafts per pass (1-7); 3 with `TONA_DETERMINISTIC`. |
 | `TONA_SPEC_OFF` | flag | off | No speculation, one token per pass: the baseline for "what is speculation worth" ([testing.md](../contribute/testing.md#speed-comparison-scriptsabpy)). |
 | `TONA_DRAFT_CALIB` | number | 1 | 0: raw DFlash2 probabilities without online calibration. |

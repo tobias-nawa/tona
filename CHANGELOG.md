@@ -44,6 +44,9 @@ under `research/`, the code of the engine, and measured speeds.
 - Audio and video: WebM with Opus or AAC, AIFF, CAF and ALAC in M4A are read on every platform; the app decodes AAC in
   the browser when the engine cannot.
 - The model status tells missing, unproven and unknown points apart, per platform.
+- A reply that repeats one passage for 4,096 tokens (a loop) ends there instead of running to the token limit; the text
+  already shown stays, the finish reason is `length` and the server log names the passage. Repeats that the request
+  itself contains are never ended. `TONA_LOOP_GUARD=off` turns it off.
 
 ### Changed
 

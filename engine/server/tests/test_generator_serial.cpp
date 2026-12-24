@@ -88,7 +88,7 @@ private:
 // token with q = 0.99 so every draft is accepted. Records every forward_multi call's per-slot widths.
 class FakeBackend final : public backend::Backend {
 public:
-    explicit FakeBackend(bool serial_multi) {
+    explicit FakeBackend(bool serial_multi, int64_t ctx = 256) : ctx_(ctx) {
         const double ms[backend::BMAX + 1] = {0, 42.4, 59.7, 75.0, 85.0, 99.7, 114.4, 127.4, 139.8};
         std::copy(ms, ms + backend::BMAX + 1, costs_.pass);
         std::copy(ms, ms + backend::BMAX + 1, costs_.multi);
@@ -137,7 +137,7 @@ public:
     void reset() override { slots_[slot_] = {}; }
     void recover() override { reset(); }
     int64_t pos() const override { return slots_[slot_].pos; }
-    int64_t max_ctx() const override { return 256; }
+    int64_t max_ctx() const override { return ctx_; }
     const std::vector<int32_t>& tokens() const override { return slots_[slot_].tokens; }
     void save_state() override {}
     void load_state() override {}
@@ -191,6 +191,7 @@ private:
     };
     Slot slots_[backend::SMAX];
     int slot_ = 0;
+    int64_t ctx_;
     backend::PassCosts costs_;
     backend::Stats stats_;
     std::vector<float> logits_;
@@ -381,6 +382,49 @@ void test_kv_reserve(const std::string& gguf_path) {
     gen.select_slot(std::vector<int32_t>(20, 3), {});  // fits: no throw
 }
 
+// The fake model repeats a 31-token unit forever. TONA_LOOP_GUARD=off sends every token; by default the reply ends with
+// Stop::loop where the run reaches the bound, and what it sent is a prefix of the full reply: nothing is taken back.
+struct LoopRun {
+    std::vector<int32_t> emitted;
+    server::Stop why = server::Stop::length;
+    int64_t stopped = 0;
+};
+
+LoopRun run_loop_guard(const std::string& gguf_path, const char* mode, int max_tok) {
+    if (mode)
+        tona::test::set_env("TONA_LOOP_GUARD", mode);
+    else
+        tona::test::unset_env("TONA_LOOP_GUARD");
+    FakeModel m(gguf_path);
+    Tokenizer tok(m.gguf());
+    FakeChat chat;
+    FakeBackend be(false, 20000);
+    server::Generator gen(m, be, nullptr, tok, chat);
+    LoopRun r;
+    be.use_slot(0);
+    gen.prefill({1, 2});
+    auto st = gen.begin(max_tok, [&r](int32_t t) { return r.emitted.push_back(t), true; }, server::Sampling{});
+    std::vector<server::Stream*> live{st.get()};
+    while (!st->done) gen.advance(live);
+    r.why = st->why, r.stopped = gen.loops_stopped();
+    tona::test::unset_env("TONA_LOOP_GUARD");
+    return r;
+}
+
+void test_loop_guard_modes(const std::string& gguf_path) {
+    const int bound = server::LoopConfig{}.min_span, budget = 2 * bound;
+    const LoopRun off = run_loop_guard(gguf_path, "off", budget);
+    const LoopRun on = run_loop_guard(gguf_path, nullptr, budget);
+    EXPECT((int)off.emitted.size() == budget && off.stopped == 0 && off.why == server::Stop::length);
+    EXPECT(on.why == server::Stop::loop && on.stopped == 1);
+    EXPECT((int)on.emitted.size() >= bound && (int)on.emitted.size() < bound + 64);
+    EXPECT(std::equal(on.emitted.begin(), on.emitted.end(), off.emitted.begin()));
+    // A reply that ends below the bound is not touched
+    const LoopRun brief = run_loop_guard(gguf_path, nullptr, bound / 2);
+    EXPECT(brief.emitted == std::vector<int32_t>(off.emitted.begin(), off.emitted.begin() + bound / 2));
+    EXPECT(brief.stopped == 0 && brief.why == server::Stop::length);
+}
+
 }  // namespace
 
 int main() {
@@ -392,5 +436,6 @@ int main() {
         test_history_draft_has_no_virtual_ids(p.string());
         test_think_reserve(p.string());
         test_kv_reserve(p.string());
+        test_loop_guard_modes(p.string());
     });
 }
