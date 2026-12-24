@@ -26,7 +26,7 @@ set_property(GLOBAL APPEND PROPERTY TONA_REGISTERED_BACKENDS tona::metal)
 set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_metal)
 
 set(TONA_METAL_KERNELS all.metal params.h decode.metal decode_dot.metal decode_dot_k.metal decode_dot_bolt.metal decode_dot_iq.metal matvec.metal matvec_mma.metal gemm_load.metal gemm_load_iq.metal gemm_moe.metal gemm.metal dequant_f16.metal moe_table.metal ops.metal deltanet.metal qsa.metal qsa_prefill.metal qsa_gather.metal moe.metal
-    ple.metal mtp_pick.metal dense.metal attend_group.metal attend_prefill.metal attend_prefill_f16.metal mamba2.metal mamba2_ssd.metal dflash.metal
+    ple.metal mtp_pick.metal dense.metal attend_group.metal attend_prefill.metal attend_prefill_f16.metal attend_prefill_g4.metal mamba2.metal mamba2_ssd.metal dflash.metal
     lilicorr.metal kolibri.metal kolibri_attn.metal kolibri_prefill.metal inkling.metal inkling_kv.metal inkling_prefill.metal dspark.metal ministral3.metal ministral3_kv8.metal
     granite_docling.metal granite_docling_vision.metal)
 list(TRANSFORM TONA_METAL_KERNELS PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/kernels/)
@@ -117,6 +117,15 @@ target_link_libraries(test_metal_fp16_audit PRIVATE tona_backend_metal "-framewo
 set_target_properties(test_metal_fp16_audit PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 add_test(NAME metal_fp16_audit COMMAND test_metal_fp16_audit)
 set_tests_properties(metal_fp16_audit PROPERTIES LABELS gpu)
+
+# The prefill attention of Ministral 3 alone: variants against today's kernel; --bench times them at depth 45K
+add_executable(test_attend_prefill_g4 ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_attend_prefill_g4.mm)
+target_include_directories(test_attend_prefill_g4 PRIVATE ${PROJECT_SOURCE_DIR})
+target_compile_options(test_attend_prefill_g4 PRIVATE -fobjc-arc)
+target_link_libraries(test_attend_prefill_g4 PRIVATE tona_backend_metal "-framework Metal" "-framework Foundation")
+set_target_properties(test_attend_prefill_g4 PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME attend_prefill_g4 COMMAND test_attend_prefill_g4)
+set_tests_properties(attend_prefill_g4 PROPERTIES LABELS gpu)
 
 add_executable(test_qsa_gather ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_qsa_gather.mm)
 target_include_directories(test_qsa_gather PRIVATE ${PROJECT_SOURCE_DIR})
