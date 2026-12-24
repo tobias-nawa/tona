@@ -78,13 +78,22 @@ public:
     int busy_after = -1;                // calls that run before the card is taken; -1: never
     int lends = 0, waits = 0;
     bool run(const std::function<void(CardCtx&)>& fn) override {
-        if (busy || (busy_after >= 0 && calls_++ >= busy_after)) return false;
+        if (busy || loading || (busy_after >= 0 && calls_++ >= busy_after)) return false;
         Ctx ctx{*this};
         fn(ctx);
         return true;
     }
     void on_take_back(std::function<void()> drop) override { drop_ = std::move(drop); }
-    bool wait_free(std::chrono::milliseconds) override { return ++waits, !busy && !chat_flag; }
+    bool wait_free(std::chrono::milliseconds) override { return ++waits, !busy && !chat_flag && !loading; }
+    std::atomic<bool> loading{false};  // a chat model loads: nothing runs, and the page waits or reads on the CPU
+    double remaining_ms = -1;
+    int load_waits = 0;
+    HostLoad load_state() override { return {loading.load(), remaining_ms}; }
+    bool wait_loaded(std::chrono::milliseconds) override {
+        ++load_waits;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        return !loading;
+    }
     double return_ms() const override { return return_cost_ms; }
     double return_cost_ms = 0;  // what the last return of the range took
     void take_back() {          // a chat arrives
@@ -380,6 +389,66 @@ void test_throwing_cpu_read(const Fixture& f) {
     EXPECT(rows.size() == 1 && !rows[0].empty() && counts.encodes == 1 && counts.builds == 1);
 }
 
+// A page that starts while a chat model loads waits for the end of the load and then starts on the card
+void test_waits_for_the_load(const Fixture& f) {
+    Counts counts;
+    const auto host = std::make_shared<FakeHost>();
+    const auto model = leased_model(f, host, counts);
+    host->loading = true;
+    std::thread ends([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        host->loading = false;
+    });
+    model->begin_page();
+    EXPECT(!host->loading && host->load_waits > 0);
+    EXPECT(model->batch_size() == 16 && counts.builds == 1);
+    ends.join();
+}
+
+// The CPU is certain to be sooner when the load needs longer than a page took on the CPU before: the page starts on
+// the CPU without waiting, and asks for the card again at its first group, before any time of the CPU is measured
+void test_cpu_sooner_then_back(const Fixture& f) {
+    Counts counts;
+    const auto host = std::make_shared<FakeHost>();
+    const auto model = leased_model(f, host, counts);
+    const auto px = fx::page_like(280, 196);
+    const GenerateRequest req = request(px);
+    host->busy = true;  // one page read wholly on the CPU: its time is known
+    model->begin_page();
+    model->generate(req);
+    host->busy = false;
+    host->loading = true;
+    host->remaining_ms = 1e12;
+    model->begin_page();
+    EXPECT(host->load_waits == 0 && model->batch_size() == 1 && counts.builds == 0);
+    host->loading = false;  // the load ends, and a chat holds the card during the layout call
+    host->busy = true;
+    model->generate(req);
+    host->busy = false;
+    model->begin_region(3);  // the CPU time of a group is not known yet: the card is asked all the same
+    EXPECT(model->batch_size() == 16 && counts.builds == 1);
+}
+
+// With nothing known about the load, the page waits
+void test_waits_when_nothing_is_known(const Fixture& f) {
+    Counts counts;
+    const auto host = std::make_shared<FakeHost>();
+    const auto model = leased_model(f, host, counts);
+    const auto px = fx::page_like(280, 196);
+    host->busy = true;
+    model->begin_page();
+    model->generate(request(px));
+    host->busy = false;
+    host->loading = true;  // remaining time unknown (-1)
+    std::thread ends([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        host->loading = false;
+    });
+    model->begin_page();
+    EXPECT(host->load_waits > 0 && model->batch_size() == 16);
+    ends.join();
+}
+
 }  // namespace
 
 int main() {
@@ -391,5 +460,8 @@ int main() {
         test_back_to_the_card(f);
         test_cpu_read_watched(f);
         test_throwing_cpu_read(f);
+        test_waits_for_the_load(f);
+        test_cpu_sooner_then_back(f);
+        test_waits_when_nothing_is_known(f);
     });
 }

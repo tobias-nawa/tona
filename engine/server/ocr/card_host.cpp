@@ -5,6 +5,9 @@
 #include <atomic>
 #include <chrono>
 #include <mutex>
+#include <thread>
+
+#include "server/ocr/standalone_host.h"
 
 namespace tona::server {
 
@@ -12,8 +15,13 @@ namespace {
 
 class EngineCardHost final : public mineru::GpuHost {
 public:
-    EngineCardHost(std::shared_ptr<ModelSlot> slot, std::function<int64_t()> room)
-        : slot_(std::move(slot)), room_(std::move(room)) {
+    EngineCardHost(std::shared_ptr<ModelSlot> slot, std::function<int64_t()> room, LoadProbe probe,
+                   const std::atomic<bool>* stop)
+        : slot_(std::move(slot)),
+          room_(room),
+          probe_(probe),
+          stop_(stop),
+          alone_(make_standalone_card_host(std::move(room), std::move(probe), stop)) {
         if (slot_) {
             std::lock_guard lk(slot_->card_mu);
             slot_->card_release[this] = [this] { release(); };
@@ -31,6 +39,12 @@ public:
     }
 
     bool run(const std::function<void(mineru::CardCtx&)>& fn) override {
+        if (!engine()) {
+            // No engine: a load, or none yet. The reader builds in its own memory while no model loads; a load that
+            // starts takes it back first (ModelSlot::release_card holds this mutex), so the two never fight
+            std::lock_guard lk(slot_->card_mu);
+            if (!engine()) return alone_->run(fn);
+        }
         Engine* e = engine();
         if (!e) return false;
         if (!hooked_) {
@@ -49,9 +63,18 @@ public:
     }
     double return_ms() const override { return return_ms_.load(); }
     bool wait_free(std::chrono::milliseconds max) override {
+        const auto end = std::chrono::steady_clock::now() + max;
+        if (probe_ && !wait_load_end(probe_, max, stop_)) return false;
         Engine* e = engine();
-        return e && e->wait_no_chat(max);
+        if (!e) return probe_ ? !probe_().loading : true;
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(end - std::chrono::steady_clock::now());
+        return e->wait_no_chat(std::max(left, std::chrono::milliseconds(0)));
     }
+    mineru::HostLoad load_state() override {
+        const LoadInfo l = probe_ ? probe_() : LoadInfo{};
+        return {l.loading, l.remaining_ms};
+    }
+    bool wait_loaded(std::chrono::milliseconds max) override { return !probe_ || wait_load_end(probe_, max, stop_); }
 
 private:
     class Ctx final : public mineru::CardCtx {
@@ -129,6 +152,9 @@ private:
 
     std::shared_ptr<ModelSlot> slot_;
     std::function<int64_t()> room_;  // free memory beyond the reserve of the desktop, for a backend without slots
+    LoadProbe probe_;
+    const std::atomic<bool>* stop_;
+    std::shared_ptr<mineru::GpuHost> alone_;  // the reader on its own memory while no engine runs
     std::mutex mu_;
     std::function<void()> drop_;
     backend::Backend* be_ = nullptr;  // engine thread
@@ -139,8 +165,19 @@ private:
 
 }  // namespace
 
-std::shared_ptr<mineru::GpuHost> make_engine_card_host(std::shared_ptr<ModelSlot> slot, std::function<int64_t()> room) {
-    return std::make_shared<EngineCardHost>(std::move(slot), std::move(room));
+bool wait_load_end(const LoadProbe& probe, std::chrono::milliseconds max, const std::atomic<bool>* stop) {
+    const auto end = std::chrono::steady_clock::now() + max;
+    while (probe().loading) {
+        if (stop && stop->load()) return true;
+        if (std::chrono::steady_clock::now() >= end) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    return true;
+}
+
+std::shared_ptr<mineru::GpuHost> make_engine_card_host(std::shared_ptr<ModelSlot> slot, std::function<int64_t()> room,
+                                                       LoadProbe probe, const std::atomic<bool>* stop) {
+    return std::make_shared<EngineCardHost>(std::move(slot), std::move(room), std::move(probe), stop);
 }
 
 }  // namespace tona::server
