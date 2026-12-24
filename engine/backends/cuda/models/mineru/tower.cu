@@ -114,7 +114,9 @@ private:
 int64_t tower_bytes(const ReaderBuild& b) {
     const ReaderBytes need = reader_bytes(*b.text, *b.text_weights, *b.vision, *b.vision_weights, b.limits);
     const int64_t weights = b.placement == GpuPlacement::Resident ? need.tower_weights : 2 * need.tower_layer;
-    return weights + need.tower_params + need.tower_work + 64 * 256;  // alignment of the pieces
+    // every piece starts on 256 bytes: 4 matrices and 8 parameter vectors per layer, and the pieces besides
+    return weights + need.tower_fixed + need.tower_params + need.tower_work +
+           (12 * int64_t(b.vision_weights->layers.size()) + 40) * 256;
 }
 
 void CudaTower::upload() {
