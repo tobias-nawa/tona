@@ -1,0 +1,59 @@
+# Lookback with one long text: what comes back when the text fits and when it does not (2026-12-24)
+
+Question: does Lookback keep a pasted text whole when the text fits the window with its answer, and when the window is
+too small, does a question about one fact (or about several) get the passages that name it?
+
+## Plan (written before the run)
+
+- Cause (code): the first request after a paste took the largest old message as its growth estimate, so the trigger was
+  `eff - min(text, eff / 4)` = 75% of the window; one long text in an older turn counted as the only compactable section;
+  recall gave a section at most `recall room / 3` tokens, so a 240K-token section came back as a clipped summary.
+  Same code in rc.8 (fixed trigger of 75%, same recall text): not new in rc.9.
+- Change: growth estimate from the newest turn; the user's own messages stay out of the observed growth; passages of a
+  long user text are chosen again for every request (room / 16 per passage, whole lines, first by the weight of request
+  words that no earlier pick holds, then the next best by cover, document order, position and a "rest exists" line).
+- Window 262,144 (Ornith as the setup starts it, `TONA_LOOKBACK` unset, 253,246-token needle text, 20 single questions):
+  expectation not compacted, 20 of 20. Window 131,072, same text: expectation compacted to about 5,000 tokens, 20 of 20.
+  Question for 20 names at once: expectation as many names as the room holds (16 passages of the share of one section).
+- Before: 0 of 40 at 262,144 (compacted 253,211 to 4,823 tokens) and 0 of 20 at 131,072.
+- Price: seconds to the first token of a question, tokens computed again per question (limit: about 3 s at this card's
+  prefill speed).
+- Stop: the 20 single questions are in (and the multi answer for the second pass); no further runs.
+
+## Host tests (no model, tokens = bytes / 4; `engine/context/tests/test_lookback_longtext.cpp`)
+
+| Case | Result |
+|---|---|
+| Text of 90% of a 262K window, 5 questions | never compacted |
+| 5 small turns, text of 60% of a 131K window, 3 questions | never compacted, trigger at or above 95% of the window |
+| Text of 1.9 times a 131K window, 5 facts at 10/30/50/70/90% depth | each question brings its fact, prompt within the window, 1,351 tokens of recall room |
+| 3 and 20 names in one question (131K window) | 3 of 3 and 16 of 20 (the room holds 16 passages: 4,327 of 4,369 tokens) |
+| One name in five passages with the same words, answer only in the fourth | the fourth is returned (1,394 tokens of room) |
+| 3 questions that match nothing (two English, one German) | no passage |
+| Scoring a text of 250,020 tokens by passages | 29 ms at one thread (-O1) |
+| Agent replays (`test_lookback_shape`, 18 rows) | identical to before (prompt sizes, reuse, batches) |
+
+## Card, first pass (Ornith 1.5 35B A3B Q4_K_M, RX 9060 XT 16 GB, PC; commit `f95a945f`, passages by cover only)
+
+| Window | Text | Compacted | Single questions correct | First question | Later questions |
+|---|---|---|---|---|---|
+| 262,144 before | 253,246 tokens | 253,211 -> 4,823 tokens | 0 of 40 | - | - |
+| 262,144 after | 253,246 tokens | no | 20 of 20 | 157.4 s (253,154 computed) | 27 to 28 computed, 1.9 to 3.0 s |
+| 131,072 before | same | yes | 0 of 20 | - | - |
+| 131,072 after | same | 253,211 -> about 5,100 tokens | 20 of 20 | 1.35 s (5,115 computed) | 312 to 825 computed, 0.29 to 0.59 s |
+
+Lowest free VRAM during the start: 912 MiB (262,144), 2,418 MiB (131,072). The passages that change from one question to
+the next cost 300 to 800 computed tokens, under 0.6 s at the prefill speed of this card. The needle text repeats one
+sentence pattern, which is harder for word scoring than real text. The multi block (20 names in one question) gave 0 of 20
+in the first pass of the small window; the 262,144 window was run with singles only.
+
+## Card, second pass (build with the steps and the fill)
+
+Pending: the multi question and the 20 singles on the build with `7d5e1abe`.
+
+## Test conditions
+
+- CPU: AMD Ryzen 9 9950X, 16 cores / 32 threads; GPU: AMD Radeon RX 9060 XT (gfx1200, 15.9 GiB); RAM 60.5 GiB; Fedora 44.
+- Each start ran behind the memory slot, the verify lock and the GPU queue; free VRAM before each start 15,180 MiB.
+  `tools/quiet_check.py` was not run around the starts (the queue held the card exclusively); the host tests ran at
+  nice 15 with other builds active.
