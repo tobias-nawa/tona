@@ -71,6 +71,13 @@ def test_every_platform_only_entry_names_a_path_of_the_repository():
     assert stale == []
 
 
+def test_every_objective_cpp_source_is_left_to_the_mac():
+    # Only Apple's toolchain builds a .mm file; one that the list lacks stops the gate on Linux
+    linux_skips = tidy.other_platform("Linux")
+    sources = [n for n in tidy.git("ls-files", "-z", "--", "engine/", "installer/") if n.endswith(".mm")]
+    assert sources and [n for n in sources if not n.startswith(linux_skips)] == []
+
+
 def test_the_sources_a_mac_cannot_build_are_not_linted_there():
     mac_skips = tidy.other_platform("Darwin")
     for name in (
