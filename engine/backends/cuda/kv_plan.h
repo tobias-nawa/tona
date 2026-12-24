@@ -30,6 +30,7 @@ struct KvPlanOptions {
     KvSplitMode mode = KvSplitMode::kAuto;
     double vram_gb = -1.0;       // TONA_KV_VRAM_GB: the VRAM of the cache in GB (>= 0 sets the budget)
     bool int8 = kKvInt8Default;  // TONA_KV_FORMAT=int8|f16
+    int64_t hot_cells = -1;      // cells of every layer in VRAM, by the cache rule (ornith_cache.h); < 0: by the policy
 };
 
 inline OffloadPlan& base_of(OffloadPlan& p) { return p; }
@@ -71,6 +72,16 @@ inline size_t limits_for_head(const KvShape& sh, const OffloadLimits& lim, int64
     return cold;
 }
 
+// Whether the cache is split at all: forced by a setting or by the cache rule's head (a head that holds the whole
+// context is no split), or because the whole cache does not fit, or because it leaves the experts fewer slots than a
+// token uses
+inline bool wants_split(const KvShape& sh, const OffloadPlan& wb, const OffloadLimits& lim, const KvPlanOptions& opt) {
+    if (opt.hot_cells >= lim.max_ctx) return false;
+    const bool forced = opt.mode == KvSplitMode::kAlways || opt.vram_gb >= 0.0 || opt.hot_cells >= 0;
+    const bool starved = sh.min_slots > 0 && !wb.resident && wb.slots_per_layer < sh.min_slots;
+    return !wb.dense_fits || forced || starved;
+}
+
 }  // namespace detail
 
 // A model's offload plan with the KV split: the plan of the whole cache when it fits (or the mode is kOff); otherwise
@@ -82,10 +93,7 @@ Plan plan_kv_split(const KvShape& sh, const OffloadLimits& lim, const KvPlanOpti
     Plan whole = plan_fn(lim);
     const OffloadPlan& wb = base_of(whole);
     if (opt.mode == KvSplitMode::kOff || sh.n_main == 0 || lim.max_ctx <= 0) return whole;
-    const bool forced = opt.mode == KvSplitMode::kAlways || opt.vram_gb >= 0.0;
-    // A cache that fits whole but leaves the experts fewer slots than a token uses is split as well: the experts first
-    const bool starved = sh.min_slots > 0 && !wb.resident && wb.slots_per_layer < sh.min_slots;
-    if (wb.dense_fits && !forced && !starved) return whole;
+    if (!detail::wants_split(sh, wb, lim, opt)) return whole;
 
     const size_t seqs = static_cast<size_t>(std::max(1, lim.seqs));
     const backend::KvLayout lay{sh.n_main, sh.n_mtp, lim.max_ctx, sh.row, sh.mtp_row};
@@ -97,7 +105,7 @@ Plan plan_kv_split(const KvShape& sh, const OffloadLimits& lim, const KvPlanOpti
     // The MTP buffers never go to RAM on CUDA (plan_offload_vram counts them in the fixed VRAM): a budget below them
     // leaves no head, instead of a head that takes the whole budget with the MTP buffers allocated on top of it
     const backend::KvSplit split = backend::KvSplit::plan(lay, budget);
-    int64_t hot = split.mtp_host ? 0 : split.hot;
+    int64_t hot = opt.hot_cells >= 0 ? opt.hot_cells / 256 * 256 : (split.mtp_host ? 0 : split.hot);
     const size_t ram = detail::kv_cold_ram_budget(lim);
     for (int round = 0; round < 3; ++round) {
         OffloadLimits head;

@@ -46,6 +46,9 @@ tona_unit_test(setup_plan_matrix
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_setup_plan_matrix.cpp ${TONA_KV_PLAN_SOURCES}
     LIBS tona_backend tona_model)
 target_include_directories(test_setup_plan_matrix PRIVATE ${PROJECT_SOURCE_DIR}/../installer)
+tona_unit_test(ornith_cache SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_ornith_cache.cpp LIBS tona_backend tona_model
+    ARGS ${CMAKE_CURRENT_LIST_DIR}/../../data/modeldb/models/ornith-1.5-35b-a3b.json)
+target_include_directories(test_ornith_cache PRIVATE ${PROJECT_SOURCE_DIR}/../installer)
 tona_unit_test(cuda_kolibri_ops SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kolibri_ops.cpp LIBS tona_cpu tona_backend)
 tona_unit_test(inkling_plan_matrix SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_plan_matrix.cpp
     LIBS tona_backend tona_model

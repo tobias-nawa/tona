@@ -28,6 +28,7 @@ tona_unit_test(mtp_scorer SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mtp_score
 tona_unit_test(kv_dynamic SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_dynamic.cpp)
 tona_unit_test(chunk_backup SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_chunk_backup.cpp)
 tona_unit_test(kv_place_core SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_place.cpp)
+tona_unit_test(cache_rule SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cache_rule.cpp)
 tona_unit_test(slot_patch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_slot_patch.cpp)
 tona_unit_test(slot_life SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_slot_life.cpp)
 tona_unit_test(slot_seed SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_slot_seed.cpp)

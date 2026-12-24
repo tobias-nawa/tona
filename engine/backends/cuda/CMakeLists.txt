@@ -17,7 +17,6 @@ add_library(tona_backend_cuda STATIC
     seq.cu
     offload.cu
     mtp.cu
-    mtp_slots.cu
     prefill.cu
     prefill_moe.cu
     prefill_early.cu
@@ -29,6 +28,7 @@ add_library(tona_backend_cuda STATIC
     gemm/ikx_down.cu
     models/qwen35moe/runner.cu
     models/qwen35moe/runner_state.cu
+    models/qwen35moe/mtp_slots.cu
     attn_calib.cu
     backend.cu
     models/qwen35moe/backend.cu

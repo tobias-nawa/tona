@@ -1,0 +1,92 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// core/memory/cache_rule.h: the context and the placement of the KV cells by the price of slots and of cold cells
+#include "core/memory/cache_rule.h"
+#include "testing/test_support.h"
+
+namespace {
+
+using namespace tona::backend;
+constexpr int64_t kBase = 65536;
+constexpr double kShare = 0.029;
+
+// A card whose cache costs 8 slots of 167 per 65,536 cells whole (the 16 GB card, one agent), the slots priced by a
+// linear curve; only the logic of the rule is under test, the numbers of the curve come from the card
+SlotsFn slots_of(int agents) {
+    return [agents](int64_t, int64_t hot) { return 167 - static_cast<int>(8 * agents * hot / kBase); };
+}
+StepPrice price_of(double slot_ms, double cold_ms) {
+    return {[slot_ms](int slots) { return 10.0 + slot_ms * (167 - slots); }, cold_ms};
+}
+const CacheRule kRule{kBase, kShare, 256};
+const HotFn kHot = [](int64_t) { return int64_t{128000}; };
+const HotFn kHotAtBase = [](int64_t) { return kBase; };
+
+// The step a short chat takes at the base context with the cache whole, and the most it may take at a larger context
+double base_limit(const StepPrice& price, const SlotsFn& slots) {
+    return price.step_ms(slots(kBase, kBase)) / (1.0 - kShare);
+}
+
+void test_whole_when_cold_cells_are_dear() {
+    // 0.64 microseconds per cold cell (11,520 B at 18 GB/s): a full chat past the head costs far more than the slots
+    const CachePlacement p = choose_cache(kRule, {price_of(0.1, 0.00064), slots_of(1), kHot}, 262144);
+    const StepPrice price = price_of(0.1, 0.00064);
+    EXPECT(p.whole() && p.ctx > kBase && p.ctx < 262144 && p.short_ms <= base_limit(price, slots_of(1)));
+    // the next step up would lose more than the share
+    const int64_t next = p.ctx + 256;
+    EXPECT(price.step_ms(slots_of(1)(next, next)) > base_limit(price, slots_of(1)));
+}
+
+void test_head_when_cold_cells_are_cheap() {
+    // a link so fast that the cold cells cost less than the slots: the head carries the full context
+    const StepPrice price = price_of(0.1, 1e-7);
+    const CachePlacement p = choose_cache(kRule, {price, slots_of(2), kHotAtBase}, 262144);
+    EXPECT(p.ctx == 262144 && !p.whole() && p.hot == kBase);
+    EXPECT(p.short_ms <= base_limit(price, slots_of(2)));
+}
+
+void test_cheap_slots_keep_the_asked_context() {
+    // slots that cost nothing: the request stays as asked, whole
+    const CachePlacement p = choose_cache(kRule, {price_of(0.0, 0.00064), slots_of(1), kHot}, 262144);
+    EXPECT(p.ctx == 262144 && p.whole());
+}
+
+void test_never_below_the_base() {
+    const StepPrice price = price_of(5.0, 0.00064);
+    const CachePlacement p = choose_cache(kRule, {price, slots_of(2), kHot}, 262144);
+    EXPECT(p.ctx >= kBase && p.whole() && p.short_ms <= base_limit(price, slots_of(2)));
+    EXPECT(choose_cache(kRule, {price_of(0.1, 0.00064), slots_of(1), kHot}, 40000).ctx == 40000);
+}
+
+void test_shown_never_above_given() {
+    for (const int agents : {1, 2}) {
+        for (int64_t asked = 65536; asked <= 262144; asked += 32768) {
+            const CachePlacement p = choose_cache(kRule, {price_of(0.1, 0.00064), slots_of(agents), kHot}, asked);
+            EXPECT(p.ctx <= asked);
+        }
+    }
+}
+
+// A context asked for by number keeps its number; the placement follows the price of the full chat when none is
+// admissible
+void test_asked_context_is_placed_not_lowered() {
+    const StepPrice dear = price_of(0.1, 0.00064);
+    const CachePlacement w = place_cache(kRule, {dear, slots_of(1), kHot}, 262144);
+    EXPECT(w.ctx == 262144 && w.whole());  // a full chat past the head costs more than the slots
+    const StepPrice cheap = price_of(0.1, 1e-7);
+    const CachePlacement s = place_cache(kRule, {cheap, slots_of(2), kHotAtBase}, 262144);
+    EXPECT(s.ctx == 262144 && !s.whole() && s.hot == kBase);
+    EXPECT(place_cache(kRule, {dear, slots_of(1), kHot}, 100000).ctx == 100000);
+}
+
+}  // namespace
+
+int main() {
+    test_asked_context_is_placed_not_lowered();
+    test_whole_when_cold_cells_are_dear();
+    test_head_when_cold_cells_are_cheap();
+    test_cheap_slots_keep_the_asked_context();
+    test_never_below_the_base();
+    test_shown_never_above_given();
+    return tona::test::finish("cache_rule");
+}

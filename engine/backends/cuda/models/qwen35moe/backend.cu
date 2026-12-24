@@ -9,10 +9,12 @@
 #include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/host_read.h"
 #include "backends/cuda/kv_env.h"
 #include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/qwen35moe/runner.h"
+#include "backends/cuda/ornith_cache.h"
 #include "backends/cuda/plan.h"
 #include "backends/cuda/prefill.h"
 #include "backends/cuda/refusal.h"
@@ -25,6 +27,7 @@
 #include "core/memory/budget.h"
 #include "core/memory/kv_pool.h"
 #include "models/model_registry.h"
+#include "models/qwen35moe/miss_curve_data.h"
 
 namespace tona::cuda {
 
@@ -57,6 +60,24 @@ OffloadLimits read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
     return lim;
 }
 
+// Where the KV cells lie and, with the context on auto (TONA_CTX_AUTO), how far it goes (ornith_cache.h); the rates are
+// this card's: its memory bandwidth and the rate its kernels read mapped host memory at, measured once
+void apply_cache_rule(const Qwen35MoeModel& m, const DeviceInfo& dev, const SeqLayout& sl, OffloadLimits& lim,
+                      KvPlanOptions& opt) {
+    if (dev.integrated) return;
+    const WeightPlan wp = m.plan();
+    OrnithCacheInput in;
+    in.weights = &wp, in.hp = &m.hp(), in.layout = &sl, in.limits = lim, in.options = opt;
+    in.step = ornith_step_shape(wp, m.hp(), sl.kv_row(), dev.bw_gbps * 1e9, host_read_bytes_per_s());
+    in.curve = qwen35moe::kOrnithMissCurve;
+    const bool ctx_auto = env::integer("TONA_CTX_AUTO", 0) != 0;
+    const int64_t asked = lim.max_ctx;
+    if (!ornith_apply(in, ctx_auto, lim, opt)) return;
+    std::fprintf(stderr, "cache rule: context %lld of %lld asked, %lld cells of every layer in VRAM\n",
+                 static_cast<long long>(lim.max_ctx), static_cast<long long>(asked),
+                 static_cast<long long>(std::min(opt.hot_cells, lim.max_ctx)));
+}
+
 class CudaBackend final : public backend::Backend {
 public:
     CudaBackend(const Qwen35MoeModel& m, const backend::CreateOptions& o)
@@ -64,16 +85,17 @@ public:
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
         if (o.mtp) unsupported("external MTP head");
         const int seqs = seqs_from_env();
-        const KvPlanOptions kv_opt =
-            kv_options_from_env(dev_, tona::model_descriptor(tona::ArchId::Qwen35Moe).kv_formats);
+        KvPlanOptions kv_opt = kv_options_from_env(dev_, tona::model_descriptor(tona::ArchId::Qwen35Moe).kv_formats);
         const SeqLayout sl = compute_seq_layout(m.hp(), kv_opt.int8);
         OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
         const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
         apply_outside(lim, okey);
+        apply_cache_rule(m, dev_, sl, lim, kv_opt);
+        const int64_t planned_ctx = lim.max_ctx;  // after the rule: only what the dense weights force counts as lowered
         OffloadPlan op = plan_lowering_ctx(
             lim, [&](const OffloadLimits& l) { return plan_offload_vram_split(m.plan(), m.hp(), sl, l, kv_opt); },
             [](const OffloadPlan& p) { return p.dense_fits; });
-        note_lowered_ctx("CUDA backend", o.max_ctx, lim.max_ctx, seqs);
+        note_lowered_ctx("CUDA backend", planned_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.max_ctx;
         log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);
         if (!op.dense_fits) {
