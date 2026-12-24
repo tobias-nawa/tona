@@ -175,7 +175,7 @@ inline KolibriOffloadPlan plan_kolibri_offload_vram(const WeightPlan& wp, const 
         return out;
     }
 
-    plan_host_tier(wp, lim, p);
+    plan_host_tier(wp, lim, p, true);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
     p.fixed_vram_bytes = emb_vram + wp.dense + state_kv + kKolibriScratchBytes;
     p.dense_fits = p.fixed_vram_bytes <= usable;

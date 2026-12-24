@@ -21,6 +21,7 @@
 #include "backends/cuda/models/qwen4exp/q4_seq.h"
 #include "backends/cuda/models/qwen4exp/q4_weights.h"
 #include "backends/cuda/prefill.h"
+#include "backends/cuda/prefill_tap.h"
 #include "base/env.h"
 #include "models/qwen4exp/qwen4exp.h"
 
@@ -137,6 +138,7 @@ public:
     void run(const Q4PrefillReq& req, cudaStream_t st);
 
 private:
+    backend::PrefillTapSink tap_;  // TONA_TAP_OUT (test): the residual streams after each layer of the prefill
     size_t bind_workspace(uint8_t* base);
     void alloc_buffers();
     void gemm_mat(const DevMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st);
@@ -165,6 +167,7 @@ private:
     void run_staged_tail(const DevMoe& moe, const HostLayerExps& he, const std::vector<int>& host_union, size_t start,
                          cudaStream_t st);
     void sweep_layer(const Q4PrefillReq& req, uint32_t l, bool pipe, cudaStream_t st);
+    void tap_sweep_layer(uint32_t l, cudaStream_t st);
     void sweep_attn(const Q4PrefillReq& req, uint32_t l, int c, cudaStream_t st);
     void moe_chunk(const Q4PrefillReq& req, uint32_t l, int c, cudaStream_t st);
     void debug_hash(uint32_t l, int c, int nt, cudaStream_t st);

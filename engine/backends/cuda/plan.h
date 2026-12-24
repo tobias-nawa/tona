@@ -171,7 +171,8 @@ struct OffloadPlan {
     size_t prefill_scratch_bytes = 0;
     size_t prefill_pool_bytes = 0;
     size_t pinned_ram_bytes = 0;
-    size_t kv_pinned_bytes = 0;  // the cold cells of the KV cache (kv_plan.h), not in pinned_ram_bytes
+    size_t pin_expert_bytes = 0;  // expert bytes the pinned tier may hold at the start (pieces: less than all of them)
+    size_t kv_pinned_bytes = 0;   // the cold cells of the KV cache (kv_plan.h), not in pinned_ram_bytes
     int64_t kv_hot = INT64_MAX;
     int64_t max_ctx = 0;  // the context the plan holds: the request, less what the RAM allows (kv_plan.h)
     int slots_per_layer = 0;
@@ -189,6 +190,8 @@ struct OffloadPlan {
     bool host_embd = false;
     bool borrow_prefill_scratch = false;
     bool mtp_enabled = false;
+    // Expert bytes the pinned tier holds at the start; 0 when the experts are resident or not pinned
+    size_t tier_pin_bytes() const { return resident || !pin_experts ? 0 : pin_expert_bytes; }
 };
 
 // Estimate VRAM needed for embedded MTP head (layer weights, truncated LM head, MTP KV, scratch).
@@ -286,18 +289,27 @@ inline size_t cuda_host_headroom_bytes(size_t total_ram_bytes, backend::Priority
     return std::max(kMinHeadroom, res_gb > 0.0 ? static_cast<size_t>(res_gb * 1e9) : size_t{0});
 }
 
-inline void plan_host_tier(const WeightPlan& wp, const OffloadLimits& lim, OffloadPlan& p) {
+// `pieces`: the model pins its experts layer by layer (HostExpsTier), so the tier starts with as many layers as the RAM
+// budget holds instead of none; the other models pin all experts or none
+inline void plan_host_tier(const WeightPlan& wp, const OffloadLimits& lim, OffloadPlan& p, bool pieces = false) {
     if (p.resident || wp.experts == 0) return;
     const size_t headroom = cuda_host_headroom_bytes(lim.total_ram_bytes, lim.priority);
     size_t avail_ram = lim.free_ram_bytes;
     if (lim.ram_cap_bytes > 0) avail_ram = std::min(avail_ram, lim.ram_cap_bytes);
-    if (avail_ram > headroom && wp.experts <= avail_ram - headroom) {
+    if (avail_ram <= headroom) return;
+    const size_t budget = avail_ram - headroom;
+    if (wp.experts <= budget) {
         p.pin_experts = true;
+        p.pin_expert_bytes = wp.experts;
         p.pinned_ram_bytes = wp.experts;
-        if (lim.can_map_host && wp.embedding > 0 && wp.experts + wp.embedding <= avail_ram - headroom) {
+        if (lim.can_map_host && wp.embedding > 0 && wp.experts + wp.embedding <= budget) {
             p.host_embd = true;
             p.pinned_ram_bytes += wp.embedding;
         }
+    } else if (pieces) {
+        p.pin_experts = true;
+        p.pin_expert_bytes = budget;
+        p.pinned_ram_bytes = budget;
     }
 }
 
@@ -439,7 +451,7 @@ inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& 
     const size_t mtp_b = lim.enable_mtp ? estimate_mtp_vram(wp, h, sl, lim.count(), lim.max_ctx) : 0;
     if (try_plan_resident(wp, state_kv, static_pf, mtp_b, lim, p)) return p;
 
-    plan_host_tier(wp, lim, p);
+    plan_host_tier(wp, lim, p, true);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
     // The first conversation decides alone whether the MTP head fits; the others' bytes are reserved after it, as far
     // as they fit (core/memory/seq_kv_terms.h), so a second conversation never takes the head or the start away

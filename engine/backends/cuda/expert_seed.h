@@ -25,11 +25,15 @@ public:
     // `file`: the profile of --profile; empty: TONA_EXPERT_PROFILE
     ExpertSeed(bool wanted, const backend::ExpertLayout& layout, const std::string& file, const char* who) {
         if (!wanted) return;
-        hot_first_ = backend::profile_hot_first(
-            layout, file, [who](const std::string& msg) { std::fprintf(stderr, "%s: %s\n", who, msg.c_str()); });
+        const auto log = [who](const std::string& msg) { std::fprintf(stderr, "%s: %s\n", who, msg.c_str()); };
+        hot_first_ = backend::profile_hot_first(layout, file, log);
+        if (!hot_first_.empty()) layer_use_ = backend::profile_layer_use(layout, file, [](const std::string&) {});
     }
 
     bool active() const { return !hot_first_.empty(); }
+
+    // Picks of the layer's experts in the profile (the pinned tier's ranking); 0 without a profile
+    int64_t layer_use(size_t layer) const { return layer < layer_use_.size() ? layer_use_[layer] : 0; }
 
     // Experts of `layer` in the slots 0..n_slots-1; empty without a profile (the first n_slots by index)
     std::vector<int> slot_experts(size_t layer, int n_slots) const {
@@ -45,6 +49,7 @@ public:
 
 private:
     std::vector<std::vector<int>> hot_first_;  // per layer, most picked first; empty: no profile
+    std::vector<int64_t> layer_use_;           // per layer, the counts summed; empty: no profile
 };
 
 // Copies the experts of `slot_experts` (slot i holds expert slot_experts[i]) of a stacked expert tensor to `dst` in

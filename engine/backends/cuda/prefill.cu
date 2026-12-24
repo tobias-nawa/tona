@@ -12,6 +12,7 @@
 #include "backends/cuda/kernels/flash_attn_tc.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_ops.h"
+#include "backends/cuda/kernels/scan/dn_prefill.h"
 #include "backends/cuda/prefill.h"
 #include "backends/cuda/q35_shape_check.h"
 #include "backends/cuda/token_check.h"
@@ -43,6 +44,7 @@ PrefillEngine::PrefillEngine(const Weights& w, const Qwen35Hparams& h, int chunk
     : w_(w), h_(h), chunk_size_(chunk_size), has_watchdog_(has_watchdog) {
     (void)st;
     q35_check_shapes(h_);
+    tap_.open(static_cast<int>(h_.n_layer), static_cast<int>(h_.d));
     kern::upload_quant_tables();
     flash_tc_ = (env::integer("TONA_CUDA_FLASH_TC", 1) != 0);
     moe_tc_ = (env::integer("TONA_CUDA_MOE_TC", 1) != 0);
@@ -247,7 +249,7 @@ void PrefillEngine::run_deltanet_layer(SeqState& seq, uint32_t l, uint32_t dn_id
                            n_tok,
                            h_.rms_eps};
     if (h_.dn_head_dim == 128) {
-        kern::k_deltanet_prefill_128_fast<<<dim3(vh, 8), 128, 0, st>>>(dna);
+        kern::launch_dn_prefill(dna, dn_out, static_cast<size_t>(n_tok) * (ch - vd), st);
         kern::k_dn_norm_gate_batch<<<dim3(vh, n_tok), 128, 0, st>>>(
             {dn_out, m_.dn_gate, dn.ssm_norm.as<float>(), vh, 128, h_.rms_eps, false});
     } else {
@@ -303,6 +305,7 @@ void PrefillEngine::run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx,
     bind_kv_cold(seq, attn_idx, pa);
     kern::k_attn_prep_q<<<dim3(nh, n_tok), 256, 0, st>>>(pa);
     kern::k_attn_prep_kv<<<dim3(nkv, n_tok), 256, 0, st>>>(pa);
+    tap_fault_queries(m_.at_q, n_tok * nh * hd, st);
 
     prof_.mark(st, "at_prep");
     float* attn_out = m_.at_qfull;  // at_qfull is dead after k_attn_prep_q
@@ -390,6 +393,7 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
         embed_chunk(req, off, nt, pos0, st);
         for (uint32_t l = 0; l < h_.n_layer; ++l) {
             run_layer(req, l, nt, pos0, st);
+            tap_layer_rows(tap_, static_cast<int>(l), {pos0, nt, d, m_.H}, st);
             yield_after_layer(req, ys, st, l, nt);
         }
         if (req.mtp) run_mtp_kv_batch(req.slot, nt, pos0, *req.mtp, st);
@@ -401,6 +405,7 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
         yield_after_chunk(req, ys, st, off + nt < req.n);
     }
     cur_axes_ = nullptr;
+    tap_.done();
     if (req.rows && !req.rows->rope.empty()) seq.rope_delta = backend::rope_delta_after(req.rows->rope, seq.pos);
     cuda_check(cudaStreamSynchronize(st), "pf finish");
     prof_.report(("n=" + std::to_string(req.n)).c_str());

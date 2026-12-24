@@ -22,16 +22,28 @@ namespace {
 using namespace tona::cuda;
 constexpr int kNkv = 8, kHd = 128, kKeys = kIkTcKeys;
 
+// The tile through the engine's split path (fetch into registers, then convert and store; 128 threads) when the call
+// has an int8 cache, checked byte for byte against the one-step loader; a difference makes the first value 0xFFFF
 template <class Fm>
 __global__ void k_tiles(IkAttnArgs a, int kvh, int cnt, uint16_t* out) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
-    __shared__ __half tile[kKeys * 128];
+    __shared__ __half tile[kKeys * 128], whole[kKeys * 128];
     for (int is_v = 0; is_v < 2; ++is_v) {
-        ik_tc_load_tile<Fm>(a, is_v != 0, 0, cnt, kvh, tile);
+        if (a.kv8) {
+            IkRawTile<128> raw;
+            ik_tc_fetch_kv8<Fm, 128>(a, is_v != 0, 0, cnt, kvh, raw);
+            ik_tc_store_kv8<128>(raw, cnt, tile);
+            ik_tc_load_kv8<Fm>(a, is_v != 0, 0, cnt, kvh, whole);
+        } else {
+            ik_tc_load_tile<Fm>(a, is_v != 0, 0, cnt, kvh, tile);
+        }
         ik_tc_wait_loads();
         __syncthreads();
-        for (int i = threadIdx.x; i < kKeys * 128; i += blockDim.x)
-            out[is_v * kKeys * 128 + i] = reinterpret_cast<const uint16_t*>(tile)[i];
+        for (int i = threadIdx.x; i < kKeys * 128; i += blockDim.x) {
+            const uint16_t v = reinterpret_cast<const uint16_t*>(tile)[i];
+            const bool same = !a.kv8 || v == reinterpret_cast<const uint16_t*>(whole)[i];
+            out[is_v * kKeys * 128 + i] = same ? v : 0xFFFF;
+        }
         __syncthreads();
     }
 #endif

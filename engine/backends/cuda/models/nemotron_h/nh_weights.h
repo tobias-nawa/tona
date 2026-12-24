@@ -68,7 +68,8 @@ public:
     int min_slots() const { return plan_.base.slots_per_layer; }
     size_t total_bytes() const { return vram_bytes_; }
     size_t pinned_bytes() const { return pinned_bytes_; }
-    bool experts_pinned() const { return host_exps_buf_.as<uint8_t>() != nullptr; }
+    bool experts_pinned() const { return pinned_any_; }
+    void ram_tick(bool idle, bool copies_idle);  // pinned experts under RAM pressure (pin/host_exps_tier.h)
     void* borrow_ptr() const { return borrow_arena_.raw(); }
     size_t borrow_bytes() const { return borrow_arena_.bytes(); }
     int borrow_layers() const { return borrow_layers_; }
@@ -86,6 +87,7 @@ private:
     void upload_attn(const GatedAttentionWeights& src, uint32_t n_kv, size_t& off, NhDevAttn& dst);
     void upload_moe(const NemotronLayer& src, int moe_idx, size_t& w_off, size_t& b_off, NhDevMoe& dst);
     void pin_host_experts(const NemotronHMoeModel& m);
+    void point_host_exps(const NemotronHMoeModel& m, uint32_t blk, bool pinned);
 
     NhOffloadPlan plan_;
     DevBuf weight_arena_;
@@ -98,7 +100,9 @@ private:
     std::vector<NhDevLayer> layers_;
     std::vector<uint32_t> moe_blocks_;
     ExpertSeed seed_;
-    PinnedBuf host_exps_buf_;
+    std::vector<PinnedBuf> host_blk_;  // per MoE block: its pinned experts, empty when given back or never pinned
+    HostExpsTier tier_;
+    bool pinned_any_ = false, all_pinned_ = false;
     PinnedBuf stage_buf_;
     size_t vram_bytes_ = 0;
     size_t pinned_bytes_ = 0;

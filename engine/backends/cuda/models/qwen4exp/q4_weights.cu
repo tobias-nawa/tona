@@ -7,6 +7,8 @@
 #include <vector>
 
 #include "backends/cuda/models/qwen4exp/q4_weights.h"
+#include "backends/cuda/pin/host_exps_pin.h"
+#include "core/memory/budget.h"
 #include "cpu/experts/experts.h"
 #include "gguf/quant.h"
 #include "models/rope_yarn.h"
@@ -253,16 +255,8 @@ void Q4Weights::setup_host_exps(const MoeWeights& src, HostLayerExps& dst, bool 
     dst.down_eb = static_cast<int64_t>(bytes_per_expert(src.down_exps));
     if (pin) {
         experts_pinned_ = true;
-        dst.pin_gate.alloc(src.gate_exps->bytes);
-        dst.pin_up.alloc(src.up_exps->bytes);
-        dst.pin_down.alloc(src.down_exps->bytes);
-        std::memcpy(dst.pin_gate.as<uint8_t>(), src.gate_exps->data, src.gate_exps->bytes);
-        std::memcpy(dst.pin_up.as<uint8_t>(), src.up_exps->data, src.up_exps->bytes);
-        std::memcpy(dst.pin_down.as<uint8_t>(), src.down_exps->data, src.down_exps->bytes);
-        dst.gate = dst.pin_gate.as<uint8_t>();
-        dst.up = dst.pin_up.as<uint8_t>();
-        dst.down = dst.pin_down.as<uint8_t>();
-        pinned_bytes_ += src.gate_exps->bytes + src.up_exps->bytes + src.down_exps->bytes;
+        pin_layer_exps(src, dst);
+        pinned_bytes_ += layer_exps_bytes(src);
     } else {
         dst.gate = src.gate_exps->data;
         dst.up = src.up_exps->data;
@@ -357,6 +351,9 @@ Q4Weights::Q4Weights(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPl
 
     const uint32_t borrow_first = h.n_layer - static_cast<uint32_t>(borrow_layers_);
     size_t borrow_off = 0;
+    const auto moe_of = [&m](uint32_t l) -> const MoeWeights& { return m.moe_weights(l); };
+    PinSet pins = choose_pins(h.n_layer, moe_of, seed_, plan.tier_pin_bytes());
+    const std::vector<bool> pin_set = pins.held;
 
     layers_.reserve(h.n_layer);
     for (uint32_t l = 0; l < h.n_layer; ++l) {
@@ -391,8 +388,8 @@ Q4Weights::Q4Weights(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPl
                 dl.moe.up_exps = upload_exps_arena(*src.up_exps, slots_per_layer_, l);
                 dl.moe.down_exps = upload_exps_arena(*src.down_exps, slots_per_layer_, l);
             }
-            setup_host_exps(m.moe_weights(l), dl.host_exps, plan.pin_experts);
-            drop_q4_layer_exps(m.gguf(), src, plan.pin_experts);
+            setup_host_exps(m.moe_weights(l), dl.host_exps, pin_set[l]);
+            drop_q4_layer_exps(m.gguf(), src, pin_set[l]);
         }
         dl.moe.shexp_gate_inp = upload_f32(*src.shexp_gate_inp);
         dl.moe.shexp_gate = upload_mat(*src.shexp_gate);
@@ -403,7 +400,20 @@ Q4Weights::Q4Weights(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPl
     if (plan.mtp_enabled && mtp) upload_mtp(*mtp, h.rope_dims);
     upload_rope(h.rope_dims, h.rope_base, rope_inv_freq_, rope_mscale_);
     upload_stage_.reset();
-    drop_q4_gguf(m, mtp, resident_ || plan.pin_experts, plan.mtp_enabled);
+    finish_host_tier(m, mtp, plan, std::move(pins), pin_set);
 }
+
+void Q4Weights::finish_host_tier(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPlan& plan, PinSet pins,
+                                 const std::vector<bool>& pin_set) {
+    const bool all_pinned = std::find(pin_set.begin(), pin_set.end(), false) == pin_set.end();
+    drop_q4_gguf(m, mtp, resident_ || (plan.pin_experts && all_pinned), plan.mtp_enabled);
+    if (resident_ || !plan.pin_experts) return;
+    start_host_tier(
+        tier_, std::move(pins), seed_, [&m](uint32_t l) -> const MoeWeights& { return m.moe_weights(l); },
+        [this](uint32_t l) -> HostLayerExps& { return layers_[l].host_exps; },
+        static_cast<int64_t>(backend::free_ram_bytes()));
+}
+
+void Q4Weights::ram_tick(bool idle, bool copies_idle) { tier_.tick(idle, copies_idle); }
 
 }  // namespace tona::cuda

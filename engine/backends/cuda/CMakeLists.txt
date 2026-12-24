@@ -88,6 +88,7 @@ add_library(tona_backend_cuda STATIC
     models/granite_docling/forward_vision.cu
     models/granite_docling/backend.cu
     models/qwen3_embed/embedder.cu
+    pin/host_exps_tier.cpp
     register.cpp)
 # --fmad=false: a multiply and an add stay two roundings, as in the CPU reference; the kernels write fmaf where the
 # reference has std::fma
@@ -117,7 +118,7 @@ else()
         $<$<COMPILE_LANGUAGE:CUDA>:-O3;-Xcompiler=-Wall,-Wextra,-fPIC>)
 endif()
 
-# The one plain C++ source (register.cpp): the directory option reset above removed the engine's host flags for it too
+# The plain C++ sources (register.cpp, pin/host_exps_tier.cpp): the directory option reset above removed the engine's host flags for it too
 if(MSVC)
     target_compile_options(tona_backend_cuda PRIVATE
         $<$<COMPILE_LANGUAGE:CXX>:/W4;/utf-8;/EHsc;/bigobj;/Zc:preprocessor;/D_CRT_SECURE_NO_WARNINGS;/D_WIN32_WINNT=0x0A00>)
@@ -146,6 +147,14 @@ add_executable(test_cuda_deltanet tests/test_cuda_deltanet.cu)
 target_link_libraries(test_cuda_deltanet PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_deltanet PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_deltanet COMMAND test_cuda_deltanet)
+add_executable(test_cuda_dn_wy tests/scan/test_cuda_dn_wy.cu)
+target_link_libraries(test_cuda_dn_wy PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_dn_wy PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_dn_wy COMMAND test_cuda_dn_wy)
+add_executable(test_cuda_mamba_ssd tests/scan/test_cuda_mamba_ssd.cu)
+target_link_libraries(test_cuda_mamba_ssd PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_mamba_ssd PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_mamba_ssd COMMAND test_cuda_mamba_ssd)
 
 # Types of the grouped expert call follow the layer they belong to (no device needed)
 add_executable(test_cuda_moe_tc_types tests/test_cuda_moe_tc_types.cu)

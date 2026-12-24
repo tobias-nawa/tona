@@ -60,6 +60,7 @@ public:
     int slots_per_layer() const { return plan_.base.slots_per_layer; }
     size_t total_bytes() const { return vram_bytes_; }
     size_t pinned_bytes() const { return pinned_bytes_; }
+    void ram_tick(bool idle, bool copies_idle);  // pinned experts under RAM pressure (pin/host_exps_tier.h)
 
 private:
     size_t measure_arena(const Kolibri1Model& m) const;
@@ -68,12 +69,15 @@ private:
     void upload_exps(const TensorInfo& t, int slots, size_t& off, DevMat& out);
     void upload_layer(const Kolibri1Model& m, uint32_t l, size_t& off);
     void setup_host_experts(const Kolibri1Model& m);
+    void point_host_exps(const Kolibri1Model& m, uint32_t l, bool pinned);
 
     KolibriOffloadPlan plan_;
     DevBuf arena_;
     PinnedBuf stage_buf_;
     PinnedBuf tok_embd_host_;
-    PinnedBuf host_exps_buf_;
+    std::vector<PinnedBuf> host_blk_;  // per MoE layer: its pinned experts, empty when given back or never pinned
+    HostExpsTier tier_;
+    bool pinned_any_ = false, all_pinned_ = false;
     DevMat tok_embd_;
     DevBuf output_norm_;
     DevMat output_;

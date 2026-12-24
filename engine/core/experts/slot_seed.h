@@ -37,6 +37,26 @@ std::vector<std::vector<int>> profile_hot_first(const ExpertLayout& layout, cons
     return out;
 }
 
+// Per layer: how often the routers picked the layer's experts in the user's profile (the counts summed); empty when
+// there is no usable profile. The pinned tier pins the most used layers first and gives the least used back first.
+template <class Log>
+std::vector<int64_t> profile_layer_use(const ExpertLayout& layout, const std::string& file, Log&& log) {
+    const char* path = !file.empty() ? file.c_str() : env::text("TONA_EXPERT_PROFILE");
+    if (!path || std::string(path) == "none") return {};
+    std::vector<uint32_t> counts;
+    try {
+        counts = read_expert_profile(path, layout, "experts");
+    } catch (const std::exception& e) {
+        log(std::string(e.what()));
+        return {};
+    }
+    if (counts.empty()) return {};
+    std::vector<int64_t> use(layout.layers(), 0);
+    for (uint32_t l = 0; l < layout.layers(); l++)
+        for (uint32_t e = 0; e < layout.experts(l); e++) use[l] += counts[layout.offset(l) + e];
+    return use;
+}
+
 // The expert of each slot: the first `n_slots` of `hot_first`, sorted by index so that neighbors in the file are
 // neighbors in VRAM and copy as one run. Empty `hot_first`: slot i holds expert i (the index order).
 inline std::vector<int> seeded_slot_experts(const std::vector<int>& hot_first, int n_slots) {
