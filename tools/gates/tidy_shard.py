@@ -6,8 +6,8 @@ import argparse
 import os
 import sys
 
-# One clang-tidy process peaked at 714 MiB (engine/context/idle_recal.cpp, measured on the toolchain's clang-tidy);
-# a job is counted with 1 GiB, the next power of two, so that the heaviest file does not push the machine into swap.
+# One clang-tidy process peaked at 714 MiB (engine/server/scheduler/idle_recal.cpp, clang-tidy 22); a job is counted
+# with 1 GiB, the next power of two, so that the heaviest file does not push the machine into swap.
 JOB_BYTES = 1 << 30
 DEVELOPER_JOBS = 2  # the default of a developer's machine, which keeps working while the gate runs
 
