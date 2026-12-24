@@ -13,16 +13,6 @@ namespace tona::cuda::kern {
 
 constexpr int kWyScanWarps = 4;  // each warp owns 16 v rows
 
-static __device__ __forceinline__ void wy_state_frags(const float (&s)[16][4], uint32_t (&f)[8][4]) {
-#pragma unroll
-    for (int i = 0; i < 8; ++i) {
-        f[i][0] = wy_pack(s[2 * i][0], s[2 * i][1]);
-        f[i][1] = wy_pack(s[2 * i][2], s[2 * i][3]);
-        f[i][2] = wy_pack(s[2 * i + 1][0], s[2 * i + 1][1]);
-        f[i][3] = wy_pack(s[2 * i + 1][2], s[2 * i + 1][3]);
-    }
-}
-
 // Delta^T = U^T - S^T * W^T for 32 tokens, as accumulators d[t tile][4] (rows v, columns t)
 static __device__ __forceinline__ void wy_delta(const uint32_t (&sf)[8][4], const __half* ut_row0,
                                                 const __half* ut_row8, const __half* wc, int g, int t4,

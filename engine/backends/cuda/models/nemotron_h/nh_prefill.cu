@@ -6,7 +6,7 @@
 
 #include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/kernels/draft_ops.h"
-#include "backends/cuda/kernels/mamba2.h"
+#include "backends/cuda/kernels/mamba_ssd.h"
 #include "backends/cuda/kernels/nh_ops.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_ops.h"
@@ -230,7 +230,7 @@ void NhPrefillEngine::run_mamba_layer(NhSeqState& seq, uint32_t l, uint32_t m_id
                            inner + conv_dim,
                            n_tok,
                            sm.in_scale};
-    kern::launch_mamba_scan(sa, true, st);
+    kern::launch_mamba_prefill_scan(sa, st);
     prof_.mark(st, "mb_scan");
 
     kern::MambaGateNormArgs ga{m_.ssm_y, m_.zxbcdt,  sm.norm.as<float>(), m_.a_f16, inner, static_cast<int>(md.groups),

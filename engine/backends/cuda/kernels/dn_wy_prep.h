@@ -27,6 +27,7 @@
 #include <cstring>
 
 #include "backends/cuda/kernels/deltanet.h"
+#include "backends/cuda/kernels/tc_frag.h"
 
 namespace tona::cuda::kern {
 
@@ -72,23 +73,6 @@ static __device__ __forceinline__ DnWyPtrs dn_wy_ptrs(const DnWyArgs& a) {
     __half* m = base + 3 * wu;
     return {base, base + wu, base + 2 * wu, m,
             reinterpret_cast<float*>(m + static_cast<size_t>(a.v_heads) * a.nc * kWyBt * kWyBt)};
-}
-
-static __device__ __forceinline__ uint32_t wy_ld32(const __half* p) { return *reinterpret_cast<const uint32_t*>(p); }
-
-static __device__ __forceinline__ uint32_t wy_pack(float lo, float hi) {
-    const __half2 h = __floats2half2_rn(lo, hi);
-    uint32_t u;
-    memcpy(&u, &h, sizeof(u));
-    return u;
-}
-
-static __device__ __forceinline__ void wy_mma(float (&d)[4], const uint32_t (&a)[4], uint32_t b0, uint32_t b1) {
-    asm volatile(
-        "mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 "
-        "{%0, %1, %2, %3}, {%4, %5, %6, %7}, {%8, %9}, {%0, %1, %2, %3};\n"
-        : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3])
-        : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
 }
 
 // Tile of 32 tokens x 128 values (row stride `stride` floats from column col0) to f16 shared memory, 128 threads
