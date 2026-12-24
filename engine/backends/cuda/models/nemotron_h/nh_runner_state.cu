@@ -294,9 +294,15 @@ size_t NhRunner::slot_bytes() const {
 }
 
 size_t NhRunner::alloc_slot_storage(int s) {
-    slots_[s] = make_nh_seq(h_, layout_, max_ctx_, stream_.get());
-    stream_.sync();
-    return slot_bytes();
+    try {
+        slots_[s] = make_nh_seq(h_, layout_, max_ctx_, stream_.get());
+        stream_.sync();
+        return slot_bytes();
+    } catch (...) {  // out of memory: nothing stays held by the half-made slot
+        free_slot_storage(s);
+        (void)cudaGetLastError();
+        throw;
+    }
 }
 
 void NhRunner::free_slot_storage(int s) {

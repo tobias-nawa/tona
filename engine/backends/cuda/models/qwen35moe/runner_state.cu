@@ -250,11 +250,17 @@ void Runner::use_slot(int s) {
 
 // The recurrent states, the KV of the first step and the MTP head of slot s: what one more conversation costs
 size_t Runner::alloc_slot_storage(int s) {
-    slots_[s] = make_seq(h_, layout_, max_ctx_, stream_.get());
-    size_t bytes = 3 * layout_.recurrent + slot_kv_bytes(s);
-    if (mtp_) bytes += mtp_->alloc_slot(s, stream_.get());
-    stream_.sync();
-    return bytes;
+    try {
+        slots_[s] = make_seq(h_, layout_, max_ctx_, stream_.get());
+        size_t bytes = 3 * layout_.recurrent + slot_kv_bytes(s);
+        if (mtp_) bytes += mtp_->alloc_slot(s, stream_.get());
+        stream_.sync();
+        return bytes;
+    } catch (...) {  // out of memory: nothing stays held by the half-made slot
+        free_slot_storage(s);
+        (void)cudaGetLastError();
+        throw;
+    }
 }
 
 void Runner::free_slot_storage(int s) {

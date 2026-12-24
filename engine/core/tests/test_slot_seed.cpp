@@ -31,18 +31,23 @@ void test_profile_hot_first() {
     const auto note = [&](const std::string& m) { log.push_back(m); };
     {
         tona::test::ScopedEnv e("TONA_EXPERT_PROFILE", path);
-        const auto hot = profile_hot_first(layout, note);
+        const auto hot = profile_hot_first(layout, "", note);
         EXPECT(hot.size() == 2 && hot[0][0] == 3 && hot[1][0] == 0 && log.empty());
         // another layout: not this model's profile, the index order stays and one line says why
-        EXPECT(profile_hot_first(ExpertLayout::uniform(3, 4), note).empty() && log.size() == 1);
+        EXPECT(profile_hot_first(ExpertLayout::uniform(3, 4), "", note).empty() && log.size() == 1);
+    }
+    {
+        // the file of --profile wins over the environment
+        tona::test::ScopedEnv e("TONA_EXPERT_PROFILE", "none");
+        EXPECT(profile_hot_first(layout, path, note).size() == 2);
     }
     {
         tona::test::ScopedEnv e("TONA_EXPERT_PROFILE", "none");
-        EXPECT(profile_hot_first(layout, note).empty());
+        EXPECT(profile_hot_first(layout, "", note).empty());
     }
     {
         tona::test::ScopedEnv e("TONA_EXPERT_PROFILE", (dir.path() / "missing.bin").string());
-        EXPECT(profile_hot_first(layout, note).empty());
+        EXPECT(profile_hot_first(layout, "", note).empty());
     }
 }
 

@@ -10,9 +10,15 @@ namespace tona::cuda::kolibri {
 // The state, the saved state and the whole planned KV of one conversation (the KV is not stepped)
 size_t KolibriRunner::alloc_slot_storage(int s) {
     graphs_[s] = {};
-    const size_t bytes = slots_[s].alloc(h_, layout_, max_ctx_, stream_.get());
-    stream_.sync();
-    return bytes;
+    try {
+        const size_t bytes = slots_[s].alloc(h_, layout_, max_ctx_, stream_.get());
+        stream_.sync();
+        return bytes;
+    } catch (...) {  // out of memory: nothing stays held by the half-made slot
+        free_slot_storage(s);
+        (void)cudaGetLastError();
+        throw;
+    }
 }
 
 void KolibriRunner::free_slot_storage(int s) {

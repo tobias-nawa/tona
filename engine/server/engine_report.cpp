@@ -28,6 +28,15 @@ bool Engine::prefill_failed(Job& j, const std::exception& e, bool had_slot) {
     return false;
 }
 
+void Engine::requeue_job(Job& j) {
+    std::lock_guard lk(mu_);
+    const auto it = std::find_if(cur_.begin(), cur_.end(), [&](const auto& p) { return p.get() == &j; });
+    if (it == cur_.end()) return;
+    j.live_state = 0;
+    q_.push_front(*it);
+    cur_.erase(it);
+}
+
 namespace {
 
 json status_entry(const Job& j, double now, int64_t prefill_done, int64_t prefill_total) {

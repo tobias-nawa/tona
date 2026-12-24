@@ -7,8 +7,7 @@
 //   resend the whole history, and the answer is often tokenized differently the second time);
 // - otherwise a conversation stashed in RAM whose prompt end the new prompt continues; the running conversation is
 //   stashed first. Up to TONA_PROMPT_SLOTS conversations (default 16 including the running one; usually bounded by
-//   TONA_PROMPT_RAM_GB). Eviction takes what was never fetched again first, then the longest unused (after Marconi,
-//   arXiv 2411.19379);
+//   TONA_PROMPT_RAM_GB). Eviction: never fetched again first, then the longest unused (Marconi 2411.19379);
 // - otherwise from scratch (the running conversation is stashed).
 // Intermediate checkpoint: if at least 4,096 tokens would have to be computed before the start of the last message, a
 // checkpoint is stashed there. With TONA_PROMPT_CACHE=<dir> checkpoints also go to the SSD and survive a restart
@@ -55,6 +54,7 @@
 #include "server/sample/logit_shaping.h"
 #include "server/sampling.h"
 #include "server/scheduler/pass_cost_model.h"
+#include "server/scheduler/slot_availability.h"
 #include "server/schema/json_schema.h"
 #include "server/signals/loop_guard.h"
 #include "server/suffix.h"
@@ -177,7 +177,7 @@ public:
     // Park a stream between passes (state to RAM or SSD, slot released; false: it stays), and resume it on a free slot
     bool park_stream(Stream& s, ParkedSnap& out);
     bool resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>& busy);
-    int seqs() const { return backend_.seqs(); }
+    int seqs() const { return avail_.usable(backend_.seqs()); }  // slots with storage or able to get it
     void use_slot(int s) { backend_.use_slot(s); }
     void restore_slot(int slot) noexcept;              // for scope guards: use_slot can throw, a destructor must not
     bool idle_tick() { return backend_.vram_tick(); }  // engine thread, no request running
@@ -440,11 +440,12 @@ private:
     std::vector<backend::ImageTag> want_images_;                   // images of the prompt being prefilled
     std::vector<backend::ImageTag> slot_images_[backend::SMAX];    // images among the tokens of each slot
     std::vector<int32_t> stops_;                                   // end tokens
-    watermark::GateTables wm_tables_;        // reasoning, tool call and code fence tokens of the vocabulary
-    schema::VocabIndex schema_vocab_;        // lazily built on first constrained response_format request
-    std::vector<int32_t> think_force_;       // closing text when the thinking budget is reached, ends with </think>
-    std::vector<int32_t> ephemeral_suffix_;  // trailing generation-prompt tokens stripped on follow-up turns
-    uint64_t slot_used_[backend::SMAX] = {};
+    watermark::GateTables wm_tables_;         // reasoning, tool call and code fence tokens of the vocabulary
+    schema::VocabIndex schema_vocab_;         // lazily built on first constrained response_format request
+    std::vector<int32_t> think_force_;        // closing text when the thinking budget is reached, ends with </think>
+    std::vector<int32_t> ephemeral_suffix_;   // trailing generation-prompt tokens stripped on follow-up turns
+    uint64_t slot_used_[backend::SMAX] = {};  // use clock per slot
+    SlotAvailability avail_;                  // slots whose storage could not be made are out until the server is idle
     int64_t probe_ = 0;
     // Acceptance probabilities of the drafts, calibrated online (TONA_DRAFT_CALIB=0: raw). One per mode, because with
     // sampling a draft is accepted only with p(d) instead of always when it is the argmax: [0] greedy, [1] sampling

@@ -86,6 +86,7 @@ public:
             cudaMemGetInfo(&f, &t);
             return f;
         };
+        op.profile_path = o.profile_path;
         w_ = std::make_unique<Weights>(m, op);
         vs.step(get_free, "weights", w_->total_bytes(), dev_round_loss().load());
         run_ = std::make_unique<Runner>(dev_, *w_, m,

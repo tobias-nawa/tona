@@ -15,11 +15,17 @@ size_t Q4Runner::slot_bytes() const {
 }
 
 size_t Q4Runner::alloc_slot_storage(int s) {
-    slots_[s] = make_q4_seq(h_, layout_, max_ctx_, stream_.get());
-    size_t bytes = slot_bytes();
-    if (mtp_) bytes += mtp_->alloc_slot(s, stream_.get());
-    stream_.sync();
-    return bytes;
+    try {
+        slots_[s] = make_q4_seq(h_, layout_, max_ctx_, stream_.get());
+        size_t bytes = slot_bytes();
+        if (mtp_) bytes += mtp_->alloc_slot(s, stream_.get());
+        stream_.sync();
+        return bytes;
+    } catch (...) {  // out of memory: nothing stays held by the half-made slot
+        free_slot_storage(s);
+        (void)cudaGetLastError();
+        throw;
+    }
 }
 
 void Q4Runner::free_slot_storage(int s) {

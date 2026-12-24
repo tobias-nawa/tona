@@ -20,8 +20,8 @@ namespace tona::backend {
 // Per layer: expert indices, most picked first, from the user's profile. Empty when there is none, "none" is set, the
 // file is missing, or it does not belong to this model (one line to `log`): the experts keep their index order.
 template <class Log>
-std::vector<std::vector<int>> profile_hot_first(const ExpertLayout& layout, Log&& log) {
-    const char* path = env::text("TONA_EXPERT_PROFILE");
+std::vector<std::vector<int>> profile_hot_first(const ExpertLayout& layout, const std::string& file, Log&& log) {
+    const char* path = !file.empty() ? file.c_str() : env::text("TONA_EXPERT_PROFILE");
     if (!path || std::string(path) == "none") return {};
     std::vector<uint32_t> counts;
     try {

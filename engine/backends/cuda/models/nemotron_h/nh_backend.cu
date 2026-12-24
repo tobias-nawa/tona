@@ -106,6 +106,7 @@ public:
             cudaMemGetInfo(&f, &t);
             return f;
         };
+        op.base.profile_path = o.profile_path;
         w_ = std::make_unique<NhWeights>(m, op);
         vs.step(get_free, "weights", w_->total_bytes(), dev_round_loss().load());
         run_ = std::make_unique<NhRunner>(dev_, *w_, m, max_ctx_, seqs, NhKvOptions{op.base.kv_hot, kv_int8});

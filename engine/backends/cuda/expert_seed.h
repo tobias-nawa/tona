@@ -22,10 +22,11 @@ public:
     ExpertSeed() = default;
     // `wanted`: false when every expert is resident (nothing to choose). `layout`: the experts of every layer of the
     // profile file, in the layer order the profile was written for
-    ExpertSeed(bool wanted, const backend::ExpertLayout& layout, const char* who) {
+    // `file`: the profile of --profile; empty: TONA_EXPERT_PROFILE
+    ExpertSeed(bool wanted, const backend::ExpertLayout& layout, const std::string& file, const char* who) {
         if (!wanted) return;
         hot_first_ = backend::profile_hot_first(
-            layout, [who](const std::string& msg) { std::fprintf(stderr, "%s: %s\n", who, msg.c_str()); });
+            layout, file, [who](const std::string& msg) { std::fprintf(stderr, "%s: %s\n", who, msg.c_str()); });
     }
 
     bool active() const { return !hot_first_.empty(); }

@@ -171,6 +171,7 @@ struct OffloadPlan {
     int64_t kv_hot = INT64_MAX;
     int64_t max_ctx = 0;  // the context the plan holds: the request, less what the RAM allows (kv_plan.h)
     int slots_per_layer = 0;
+    std::string profile_path;  // expert profile (--profile); empty: TONA_EXPERT_PROFILE
     int n_expert = 0;
     int prefill_chunk = 0;
     int borrow_layers = 0;       // tail layers whose expert VRAM prefill borrows: the pool and the early-copy banks

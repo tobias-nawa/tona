@@ -233,7 +233,7 @@ static backend::ExpertLayout moe_block_layout(const NemotronHMoeModel& m) {
 }
 
 NhWeights::NhWeights(const NemotronHMoeModel& m, const NhOffloadPlan& plan) : plan_(plan) {
-    seed_ = ExpertSeed(!plan_.base.resident, moe_block_layout(m), "CUDA experts");
+    seed_ = ExpertSeed(!plan_.base.resident, moe_block_layout(m), plan_.base.profile_path, "CUDA experts");
     alloc_borrow_arena(m);
     const size_t w_bytes = measure_weight_arena(m);
     weight_arena_.alloc(w_bytes);

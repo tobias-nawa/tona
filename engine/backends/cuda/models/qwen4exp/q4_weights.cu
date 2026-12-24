@@ -340,7 +340,8 @@ void Q4Weights::upload_mtp(const MtpHead& src, uint32_t rope_dims) {
 Q4Weights::Q4Weights(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPlan& plan)
     : slots_per_layer_(plan.slots_per_layer), resident_(plan.resident) {
     const Hparams& h = m.hp();
-    seed_ = ExpertSeed(!plan.resident, backend::ExpertLayout::uniform(h.n_layer, h.n_expert), "CUDA experts");
+    seed_ = ExpertSeed(!plan.resident, backend::ExpertLayout::uniform(h.n_layer, h.n_expert), plan.profile_path,
+                       "CUDA experts");
     alloc_borrow_arena(m, plan);
     alloc_weight_arena(m, mtp, plan);
     tok_embd_ = plan.host_embd ? upload_mat_mapped(*m.tok_embd()) : upload_mat(*m.tok_embd());
