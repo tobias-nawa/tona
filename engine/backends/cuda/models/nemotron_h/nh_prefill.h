@@ -15,6 +15,7 @@
 #include "backends/cuda/models/nemotron_h/nh_seq.h"
 #include "backends/cuda/models/nemotron_h/nh_weights.h"
 #include "backends/cuda/prefill.h"
+#include "backends/cuda/prefill/kv_cold_stage_run.h"
 #include "backends/cuda/prefill_tap.h"
 #include "core/image_rows.h"
 #include "core/prefill_yield.h"
@@ -42,7 +43,8 @@ struct NhPrefillRunReq {
 
 class NhPrefillEngine {
 public:
-    NhPrefillEngine(const NemotronHMoeModel& m, const NhWeights& w, int chunk_size, int64_t max_ctx, cudaStream_t st);
+    NhPrefillEngine(const NemotronHMoeModel& m, const NhWeights& w, int chunk_size, int64_t max_ctx, cudaStream_t st,
+                    const ColdStageSpec& stage = {});
     ~NhPrefillEngine();
 
     bool available() const { return chunk_size_ > 0; }
@@ -136,6 +138,12 @@ private:
     int64_t max_ctx_ = 0;
     uint32_t max_nkv_ = 1;
     bool borrow_ = false;
+    ColdStageRun stage_;  // the cold KV cells of the attention layer being run, on the card (kv_cold_stage_run.h)
+    template <class Args>
+    void bind_cold(NhSeqState& seq, uint32_t a_idx, Args& args) const {
+        bind_kv_cold(seq, a_idx, args);
+        stage_.bind_args(args);
+    }
     std::vector<uint32_t> mamba_idx_map_;
     std::vector<uint32_t> attn_idx_map_;
     GroupedExperts gx_;

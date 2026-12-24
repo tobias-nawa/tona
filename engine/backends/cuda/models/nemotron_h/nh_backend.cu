@@ -102,6 +102,26 @@ VisionPlan<NhOffloadPlan> plan_with_images(const NemotronHMoeModel& m, const NhS
         });
 }
 
+// The cold KV cells of the prefill (kv_cold_stage_run.h): the scratch holds the largest layer's cell size
+ColdStageSpec stage_spec(const OffloadPlan& p, const NhSeqLayout& sl) {
+    ColdStageSpec s{p.stage_cells, 0, 0, "nemotron_h_moe", sl.kv_k_cell, sl.kv_v_cell};
+    for (size_t i = 0; i < sl.kv_k_cell.size(); ++i) {
+        s.k_one = std::max(s.k_one, sl.kv_k_cell[i]);
+        s.v_one = std::max(s.v_one, sl.kv_v_cell[i]);
+    }
+    return s;
+}
+
+// The cold KV scratch of the prefill did not fit the loan of the tail layers
+void log_stage_off(const OffloadPlan& p) {
+    if (p.stage_wanted_bytes == 0) return;
+    std::fprintf(
+        stderr,
+        "CUDA nemotron_h_moe: cold KV staging for the prefill is off: %.0f MiB of scratch do not fit the loan of "
+        "the tail layers; the prefill reads the cold cells over PCIe\n",
+        static_cast<double>(p.stage_wanted_bytes) / 1048576.0);
+}
+
 class NhCudaBackend final : public backend::Backend {
 public:
     NhCudaBackend(const NemotronHMoeModel& m, const backend::CreateOptions& o)
@@ -132,6 +152,7 @@ public:
         note_lowered_ctx("CUDA nemotron_h_moe", planned_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.base.max_ctx;
         log_kv_split(op.base, lim.max_ctx, sl.kv_row_bytes, kv_int8);
+        log_stage_off(op.base);
         if (!op.base.dense_fits) {
             throw std::runtime_error(cuda_refusal_text("Nemotron H", op.base.fixed_vram_bytes,
                                                        op.base.usable_vram_bytes, lim.reserve_vram, dev_));
@@ -156,7 +177,8 @@ public:
             snap_ring_.alloc(drafter_->ring_bytes());
         }
         if (op.base.prefill_chunk > 0) {
-            pf_ = std::make_unique<NhPrefillEngine>(m, *w_, op.base.prefill_chunk, max_ctx_, run_->stream());
+            pf_ = std::make_unique<NhPrefillEngine>(m, *w_, op.base.prefill_chunk, max_ctx_, run_->stream(),
+                                                    stage_spec(op.base, sl));
         }
         vs.step(get_free, "drafter and prefill", late_bytes(), dev_round_loss().load());
         vram_tick_.init(dev_);

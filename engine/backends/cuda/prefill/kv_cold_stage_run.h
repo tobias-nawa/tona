@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <vector>
 
 #include "backends/cuda/device.h"
 #include "backends/cuda/prefill/kv_cold_stage.h"
@@ -113,8 +114,8 @@ private:
                               : cudaMemcpyAsync(host + off, dev + off, bytes, cudaMemcpyDeviceToHost, st),
                            in ? "pf stage cold in" : "pf stage cold out");
             };
-            one(k, seq.kv_k_cold[layer].template as<uint8_t>(), spec.k_one);
-            one(v, seq.kv_v_cold.empty() ? nullptr : seq.kv_v_cold[layer].template as<uint8_t>(), spec.v_one);
+            one(k, seq.kv_k_cold[layer].template as<uint8_t>(), spec.k_at(layer));
+            one(v, seq.kv_v_cold.empty() ? nullptr : seq.kv_v_cold[layer].template as<uint8_t>(), spec.v_at(layer));
         }
         void copy_in(const ColdRange& r) { copy(r, true); }
         void copy_out(const ColdRange& r) { copy(r, false); }

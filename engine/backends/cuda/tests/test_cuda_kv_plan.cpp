@@ -215,6 +215,11 @@ void test_bolt_split() {
     const NhOffloadPlan p = plan_kv_split<NhOffloadPlan>(shape, lim, {}, plan);
     EXPECT(p.base.dense_fits && p.base.kv_hot > 0 && p.base.kv_hot < 262144 && p.base.max_ctx == 262144);
     EXPECT(p.base.kv_pinned_bytes == sl.kv_row_bytes * static_cast<size_t>(262144 - p.base.kv_hot));
+    // The prefill scratch for the cold cells is in the loan's pool or off, never half
+    EXPECT(!(p.base.stage_cells > 0 && p.base.stage_wanted_bytes > 0));
+    EXPECT(p.base.stage_cells == 0 ||
+           (p.base.borrow_prefill_scratch && p.base.prefill_pool_bytes >= static_cast<size_t>(p.base.stage_cells) *
+                                                                              sl.kv_row_bytes / sl.kv_k_cell.size()));
 
     lim = card(24, 16384);  // fits whole: the plan is the old one
     const NhOffloadPlan whole = plan(lim), same = plan_kv_split<NhOffloadPlan>(shape, lim, {}, plan);
