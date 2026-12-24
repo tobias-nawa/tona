@@ -3,6 +3,7 @@
 // The KV cache of Ministral 3 on the CUDA backend: the store of one layer's K and V after RoPE, the F16 view of an int8
 // layer for the tensor-core prefill, and the export and import of the rows for saved states (F16 rows, or the int8
 // rows of models/kv_int8.h).
+#include "backends/cuda/cache_rule/state_block_copy.h"
 #include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/ministral3/forward.h"
 #include "backends/cuda/models/ministral3/kernels.h"
@@ -73,6 +74,25 @@ void Forward::import_kv(const uint8_t* src, int64_t n_pos, bool mapped) {
 
 void Forward::export_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* dst) const {
     kv_plane_read(kv_planes().at(plane), row0, rows, dst, st_);
+}
+
+// Every byte of the arena is cache: sections of one layer (int8 rows) or of one K or V plane (F16), each with max_ctx
+// rows of which the first pos are live. The block would not seal if the arena held anything else.
+void Forward::register_kv_block() {
+    const size_t sections = kv8_ ? h_.n_layer : 2 * static_cast<size_t>(h_.n_layer);
+    const size_t section = kv_arena_.bytes() / sections;
+    kv_block_ = tona::backend::StateBlock(kv_arena_.bytes());
+    kv_block_.add({"kv", 0, kv_arena_.bytes(), tona::backend::StateRule::RowsPrefix, section,
+                   section / static_cast<size_t>(max_ctx_)});
+    kv_block_.seal();
+}
+
+bool Forward::save_kv_block(size_t rows, std::vector<uint8_t>& host) const {
+    return save_block(kv_block_, kv_arena_.raw(), rows, host, st_);
+}
+
+void Forward::restore_kv_block(size_t rows, std::vector<uint8_t>& host) {
+    restore_block(kv_block_, kv_arena_.raw(), rows, host, st_);
 }
 
 }  // namespace tona::cuda::ministral3

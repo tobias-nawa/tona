@@ -23,6 +23,7 @@
 #include "core/memory/budget.h"
 #include "core/memory/memory_refusal.h"
 #include "core/memory/priority.h"
+#include "core/scratch_loan.h"
 
 namespace tona::cuda {
 
@@ -110,6 +111,7 @@ public:
           fw_(std::make_unique<ministral3::Forward>(m, max_ctx_, pass_.chunk, pass_.fp8, pass_.splits,
                                                     dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0)) {
         vram_tick_.init(dev_);
+        loan_.allow(fw_->kv_block_bytes());
         logits_.resize(static_cast<size_t>(backend::BMAX) * h_.vocab);
         info_.name = dev_.arch_name;
         info_.vram_bytes = fw_->vram_bytes();
@@ -129,6 +131,7 @@ public:
     const backend::Stats& stats() const override { return stats_; }
 
     const float* forward(const int32_t* tokens, int nb) override {
+        loan_.check_pass();
         if (nb < 1 || nb > backend::BMAX) throw std::logic_error("CUDA mistral3: pass width out of range");
         if (pos() + nb > max_ctx_) throw std::runtime_error("CUDA mistral3: context length exceeded");
         if (!pending_.empty()) {
@@ -148,6 +151,22 @@ public:
 
     const std::vector<int32_t>& tokens() const override { return tokens_; }
 
+    // The cache is lent to the page reader or the image encoder between passes. Its live rows (those below the
+    // position, the rows of an uncommitted pass included) go to host RAM and come back to the same addresses, so the
+    // captured decode graph stays valid. No room in host RAM: nothing is lent and the caller reads on the CPU.
+    void* lend_scratch(size_t bytes) override {
+        if (bytes == 0 || bytes > fw_->kv_block_bytes() || !loan_.can_lend()) return nullptr;
+        lent_rows_ = live_rows();
+        if (!fw_->save_kv_block(lent_rows_, lent_host_)) return nullptr;
+        return loan_.lend(bytes, fw_->kv_block(), fw_->kv_block_bytes(), [] {});
+    }
+    size_t lend_capacity() const override { return fw_->kv_block_bytes(); }
+    void return_scratch() override {
+        if (!loan_.lent()) return;
+        fw_->restore_kv_block(lent_rows_, lent_host_);
+        loan_.give_back();
+    }
+
     void commit(int m) override {
         if (m < 0 || m > static_cast<int>(pending_.size())) {
             throw std::logic_error("CUDA mistral3: commit out of range");
@@ -159,6 +178,7 @@ public:
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
+        loan_.check_pass();
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA mistral3: context length exceeded");
         if (nll) backend::check_prompt_ids(tokens, n, h_.vocab, false, "CUDA mistral3 prefill");
         if (!pending_.empty()) {
@@ -184,6 +204,7 @@ public:
     int prefill_chunk() const override { return chunk_; }
 
     void reset() override {
+        loan_.check_pass();
         (*fw_).reset();
         tokens_.clear();
         pending_.clear();
@@ -294,6 +315,8 @@ private:
                 std::fprintf(stderr, "cuda mistral3: buffer %s %zu\n", ministral3::M3Work::name(i), work.bytes[i]);
     }
 
+    size_t live_rows() const { return std::min(static_cast<size_t>(max_ctx_), tokens_.size() + pending_.size()); }
+
     DeviceInfo dev_;
     const Mistral3Hparams& h_;
     size_t usable_vram_ = 0;
@@ -306,6 +329,9 @@ private:
     std::vector<int32_t> tokens_, pending_, snap_tokens_;
     bool has_saved_ = false;
     CudaVramTicker vram_tick_;
+    backend::ScratchLoan loan_;
+    std::vector<uint8_t> lent_host_;  // the cache while it is lent
+    size_t lent_rows_ = 0;
     backend::Info info_;
     backend::Stats stats_;
 };

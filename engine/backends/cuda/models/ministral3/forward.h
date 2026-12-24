@@ -15,6 +15,7 @@
 #include "backends/cuda/kernels/dequant_q8.h"
 #include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/models/ministral3/work_shapes.h"
+#include "core/memory/state_block.h"
 #include "models/ministral3/ministral3.h"
 
 namespace tona::cuda::ministral3 {
@@ -62,10 +63,18 @@ public:
     void export_kv(uint8_t* dst, int64_t n_pos) const;
     void import_kv(const uint8_t* src, int64_t n_pos, bool mapped = false);
     void export_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* dst) const;
+    // The cache is the whole state of a chat, in one allocation: what the page reader may borrow between passes. The
+    // rows below `rows` are live; the copy goes to host RAM and comes back to the same addresses.
+    void* kv_block() const { return kv_arena_.raw(); }
+    size_t kv_block_bytes() const { return kv_arena_.bytes(); }
+    const tona::backend::StateBlock& kv_state_block() const { return kv_block_; }
+    bool save_kv_block(size_t rows, std::vector<uint8_t>& host) const;
+    void restore_kv_block(size_t rows, std::vector<uint8_t>& host);
 
 private:
     void alloc_and_upload_weights();
     void alloc_buffers();
+    void register_kv_block();
     void emit_norm_q8(const float* src, const float* w, int nb);
     void emit_add_norm_q8(float* res, const float* add, const float* w, int nb);
     void emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int n_logits);
@@ -95,7 +104,8 @@ private:
 
     DevBuf weight_arena_;
     DevBuf kv_arena_;
-    DevBuf kv_scratch_;       // int8 cache only: F16 K and V of one layer for the prefill attention
+    tona::backend::StateBlock kv_block_{0};  // what kv_arena_ holds and how each part is saved
+    DevBuf kv_scratch_;                      // int8 cache only: F16 K and V of one layer for the prefill attention
     uint8_t* kv8_ = nullptr;  // int8 rows of every layer, [layer][max_ctx][row_bytes]; null: F16 in kc_ and vc_
     size_t kv8_layer_bytes_ = 0;
     tona::kv8::StateFormat kv_fmt_ = tona::kv8::StateFormat::F16;

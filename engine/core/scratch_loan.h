@@ -29,6 +29,9 @@ public:
         return arena;
     }
     void give_back() { lent_ = false; }
+    bool lent() const { return lent_; }
+    // Whether lend() would hand the arena out now (for a backend that has to copy state out before it does)
+    bool can_lend() const { return allowed_ > 0 && !lent_ && prefilling_ == 0; }
     // A pass while the encoder works in the arena is a bug of the caller
     void check_pass() const {
         if (lent_) throw std::logic_error("backend: a pass while the image encoder holds the borrowed arena");
