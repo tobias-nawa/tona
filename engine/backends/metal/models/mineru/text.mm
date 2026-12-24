@@ -13,6 +13,7 @@
 #include "backends/metal/guards.h"
 #include "backends/metal/kernels/params.h"
 #include "backends/metal/matmul.h"
+#include "backends/metal/models/mineru/pieces.h"
 #include "backends/metal/weights.h"
 #include "gguf/gguf.h"
 #include "models/mineru/oracle_ops.h"
@@ -28,44 +29,10 @@ constexpr uint32_t kRowThreads = 256;
 // Half of the 0.5 s a command buffer may take (AGENTS.md of the backend), for the error of the time estimate
 constexpr double kBufferBudgetS = 0.25;
 
-MTLSize grid1(uint64_t n) { return MTLSizeMake(n, 1, 1); }
-
-// The pieces of the list in one shared buffer; take() gives a piece as a Buf of that buffer
-class Pieces {
-public:
-    Pieces(Device& dev, const std::vector<ReaderPiece>& list) : dev_(dev), list_(list) {
-        const int64_t need = pieces_bytes(list_);
-        try {
-            buf_ = dev_.floats(static_cast<uint64_t>((need + 3) / 4));
-        } catch (const std::exception& e) {
-            throw GpuFailed(e.what());
-        }
-        map_ = std::make_unique<PieceMap>(list_, buf_.b.contents, static_cast<int64_t>(buf_.b.length));
-    }
-    ~Pieces() { dev_.release(buf_); }
-    Pieces(const Pieces&) = delete;
-    Pieces& operator=(const Pieces&) = delete;
-    template <class T>
-    Buf take(const char* name, int64_t count) {
-        const T* p = map_->take<T>(name, count);
-        return buf_.at(
-            static_cast<uint64_t>(reinterpret_cast<const uint8_t*>(p) - static_cast<const uint8_t*>(buf_.b.contents)));
-    }
-    void done() const { map_->done(); }
-
-private:
-    Device& dev_;
-    std::vector<ReaderPiece> list_;
-    Buf buf_;
-    std::unique_ptr<PieceMap> map_;
-};
-
 struct Layer {
     Mat q, k, v, o, gate, up, down;
     Buf attn_norm, ffn_norm, q_bias, k_bias, v_bias, k_cache, v_cache;
 };
-
-void* host(const Buf& b) { return static_cast<uint8_t*>(b.b.contents) + b.off; }
 
 }  // namespace
 
@@ -78,7 +45,7 @@ std::vector<ReaderPiece> metal_text_pieces(const ReaderBuild& b) {
 
 class MetalText final : public GpuText {
 public:
-    explicit MetalText(const ReaderBuild& b);
+    MetalText(const ReaderBuild& b, std::shared_ptr<Device> dev);
     int max_seqs() const override { return limits_.max_seqs; }
     size_t n_vocab() const override { return static_cast<size_t>(hp_.n_vocab); }
     void reset(int n_seqs) override;
@@ -112,7 +79,7 @@ private:
 
     TextHparams hp_;
     ReaderLimits limits_;
-    Device dev_;
+    std::shared_ptr<Device> dev_;
     Pieces pieces_;
     std::vector<Layer> layers_;
     Mat embd_;
@@ -147,7 +114,8 @@ Buf MetalText::vec(const std::string& name, const TensorInfo* t) {
     return b;
 }
 
-MetalText::MetalText(const ReaderBuild& b) : hp_(*b.text), limits_(b.limits), pieces_(dev_, metal_text_pieces(b)) {
+MetalText::MetalText(const ReaderBuild& b, std::shared_ptr<Device> dev)
+    : hp_(*b.text), limits_(b.limits), dev_(std::move(dev)), pieces_(*dev_, metal_text_pieces(b)) {
     const TextWeights& w = *b.text_weights;
     const int64_t d = hp_.n_embd, kvd = int64_t{hp_.n_head_kv} * hp_.head_dim, ff = hp_.n_ff, rows = limits_.max_rows;
     if (hp_.head_dim % 32 != 0 || hp_.head_dim > 128 || hp_.n_head % hp_.n_head_kv != 0)
@@ -247,10 +215,10 @@ void MetalText::run_pass(const std::vector<MrTextRow>& rows, const float* emb, c
     std::vector<id<MTLCommandBuffer>> cbs;
     for (size_t li = 0; li < steps; li += group) {
         @autoreleasepool {
-            id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
+            id<MTLCommandBuffer> cb = [dev_->queue() commandBuffer];
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
             ComputeEncoderGuard guard{enc};
-            Dispatch d{enc, dev_};
+            Dispatch d{enc, *dev_};
             for (size_t i = li; i < std::min(steps, li + group); ++i) {
                 if (i < layers_.size()) {
                     encode_layer(d, layers_[i], n);
@@ -326,9 +294,9 @@ std::vector<const float*> MetalText::forward(const std::vector<SeqChunk>& chunks
     return out;
 }
 
-std::unique_ptr<GpuText> make_text(const ReaderBuild& build) {
+std::unique_ptr<GpuText> make_text(const ReaderBuild& build, std::shared_ptr<Device> dev) {
     try {
-        return std::make_unique<MetalText>(build);
+        return std::make_unique<MetalText>(build, std::move(dev));
     } catch (const GpuFailed&) {
         throw;
     } catch (const std::exception& e) {

@@ -460,25 +460,6 @@ struct GdRouterPoolParams {
     uint n_tok, d;
 };
 
-// The page reader's language model (models/mineru/text.mm, kernels/mineru_text.metal). A row of a pass: its sequence,
-// its position (it sees 0 .. at), its cache row and its three rotary positions; the layout of mineru::gpu::TextRow
-struct MrTextRow {
-    int seq, at, cache_row, pos_t, pos_h, pos_w;
-};
-
-struct MrNormParams {
-    uint d, use_rows;  // use_rows: output row i reads row rows[i] of x
-    float eps;
-};
-
-// sec_t, sec_h: the pair index where the height and the width sections of M-RoPE start
-struct MrQkvParams {
-    uint n_head, n_kv, hd, sec_t, sec_h;
-};
-
-struct MrAttnParams {
-    uint n_head, n_kv, hd, pages_per_seq, page_rows;
-    float scale;
-};
-
 TONA_METAL_END
+
+#include "params_mineru.h"
