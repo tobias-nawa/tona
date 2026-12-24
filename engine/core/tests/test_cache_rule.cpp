@@ -67,9 +67,22 @@ void test_shown_never_above_given() {
     }
 }
 
+// A context asked for by number keeps its number; the placement follows the price of the full chat when none is
+// admissible
+void test_asked_context_is_placed_not_lowered() {
+    const StepPrice dear = price_of(0.1, 0.00064);
+    const CachePlacement w = place_cache(kRule, {dear, slots_of(1), kHot}, 262144);
+    EXPECT(w.ctx == 262144 && w.whole());  // a full chat past the head costs more than the slots
+    const StepPrice cheap = price_of(0.1, 1e-7);
+    const CachePlacement s = place_cache(kRule, {cheap, slots_of(2), kHotAtBase}, 262144);
+    EXPECT(s.ctx == 262144 && !s.whole() && s.hot == kBase);
+    EXPECT(place_cache(kRule, {dear, slots_of(1), kHot}, 100000).ctx == 100000);
+}
+
 }  // namespace
 
 int main() {
+    test_asked_context_is_placed_not_lowered();
     test_whole_when_cold_cells_are_dear();
     test_head_when_cold_cells_are_cheap();
     test_cheap_slots_keep_the_asked_context();

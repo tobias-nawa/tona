@@ -25,9 +25,9 @@ namespace tona::inkling {
 // in host RAM still reaches the smallest offered step.
 using ::tona::kSmallestOfferedCtx;
 
-// Policy: the decode time a short chat may lose to get more context than the card holds beside all experts (the
-// accepted loss of 2.9 % for more context). Expert slots that move to host RAM pay for the extra context with it.
-inline constexpr double kContextLossShare = 0.029;
+// The decode time a short chat may lose to get more context than the card holds beside all experts is
+// kContextLossShare (models/context_floors.h). Expert slots that move to host RAM pay for the extra context with it.
+using ::tona::kContextLossShare;
 struct VramBudget {
     int64_t free_vram = 0;           // free VRAM bytes (already capped by TONA_VRAM_GB if set)
     int64_t reserve = 0;             // desktop/safety reserve bytes

@@ -61,22 +61,31 @@ struct CacheModel {
 
 namespace detail {
 
-// The better admissible placement of one context, if there is one: the cache whole or split by the backend's policy.
-// `limit` is the most a short chat may take (rule a); a full chat must be within the share of the better placement
-// (rule b).
-inline bool best_placement(const CacheRule& r, const CacheModel& m, double limit, int64_t ctx, CachePlacement& out) {
+// Both placements of one context, priced; slots 0: the start does not fit that way
+struct Pair {
+    CachePlacement whole, split;
+};
+inline Pair placements(const CacheRule& r, const CacheModel& m, int64_t ctx) {
+    Pair p;
     const int whole_slots = m.slots(ctx, ctx);
     const int64_t hot = std::min(m.hot_of(ctx), ctx);
     const int split_slots = hot < ctx ? m.slots(ctx, hot) : 0;
-    CachePlacement w, s;
-    if (whole_slots > 0) w = price_of(r, m.price, ctx, ctx, whole_slots);
-    if (split_slots > 0) s = price_of(r, m.price, ctx, hot, split_slots);
-    const double best_full = std::min(whole_slots > 0 ? w.full_ms : 1e300, split_slots > 0 ? s.full_ms : 1e300);
+    if (whole_slots > 0) p.whole = price_of(r, m.price, ctx, ctx, whole_slots);
+    if (split_slots > 0) p.split = price_of(r, m.price, ctx, hot, split_slots);
+    return p;
+}
+
+// The better admissible placement of one context, if there is one. `limit` is the most a short chat may take (rule a);
+// a full chat must be within the share of the better placement (rule b).
+inline bool best_placement(const CacheRule& r, const CacheModel& m, double limit, int64_t ctx, CachePlacement& out) {
+    const Pair p = placements(r, m, ctx);
+    const double best_full =
+        std::min(p.whole.slots > 0 ? p.whole.full_ms : 1e300, p.split.slots > 0 ? p.split.full_ms : 1e300);
     const double full_limit = best_full / (1.0 - r.loss_share);
-    const bool w_ok = whole_slots > 0 && w.short_ms <= limit && w.full_ms <= full_limit;
-    const bool s_ok = split_slots > 0 && s.short_ms <= limit && s.full_ms <= full_limit;
+    const bool w_ok = p.whole.slots > 0 && p.whole.short_ms <= limit && p.whole.full_ms <= full_limit;
+    const bool s_ok = p.split.slots > 0 && p.split.short_ms <= limit && p.split.full_ms <= full_limit;
     if (!w_ok && !s_ok) return false;
-    out = (w_ok && (!s_ok || w.short_ms <= s.short_ms)) ? w : s;
+    out = (w_ok && (!s_ok || p.whole.short_ms <= p.split.short_ms)) ? p.whole : p.split;
     return true;
 }
 
@@ -105,6 +114,20 @@ inline CachePlacement choose_cache(const CacheRule& r, const CacheModel& m, int6
         }
     }
     return ok;
+}
+
+// The placement of the cells of a context that was asked for by number (it is not lowered): the admissible one of
+// choose_cache, else the one whose full chat is cheaper (the cells the user asked for must stay usable); slots 0: the
+// start does not fit either way
+inline CachePlacement place_cache(const CacheRule& r, const CacheModel& m, int64_t ctx) {
+    const int64_t base = std::min(r.base_ctx, ctx);
+    const int base_slots = m.slots(base, base);
+    CachePlacement out;
+    if (base_slots > 0 && detail::best_placement(r, m, m.price.step_ms(base_slots) / (1.0 - r.loss_share), ctx, out))
+        return out;
+    const detail::Pair p = detail::placements(r, m, ctx);
+    if (p.split.slots <= 0 || (p.whole.slots > 0 && p.whole.full_ms <= p.split.full_ms)) return p.whole;
+    return p.split;
 }
 
 }  // namespace tona::backend
