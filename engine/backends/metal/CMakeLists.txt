@@ -18,17 +18,17 @@ add_library(tona_backend_metal STATIC
     models/inkling2/runner.mm models/inkling2/runner_stop.mm
     models/ministral3/backend.mm models/ministral3/pass.mm models/ministral3/runner.mm
     models/granite_docling/backend.mm models/granite_docling/pass.mm models/granite_docling/runner.mm
-    models/granite_docling/vision_metal.mm)
+    models/granite_docling/vision_metal.mm models/mineru/reader.mm models/mineru/text.mm)
 target_include_directories(tona_backend_metal PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_options(tona_backend_metal PRIVATE -fobjc-arc)
-target_link_libraries(tona_backend_metal PUBLIC tona_model "-framework Metal" "-framework Foundation" "-framework IOKit")
+target_link_libraries(tona_backend_metal PUBLIC tona_model tona_mineru_models "-framework Metal" "-framework Foundation" "-framework IOKit")
 set_property(GLOBAL APPEND PROPERTY TONA_REGISTERED_BACKENDS tona::metal)
 set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_metal)
 
 set(TONA_METAL_KERNELS all.metal params.h decode.metal decode_dot.metal decode_dot_k.metal decode_dot_bolt.metal decode_dot_iq.metal matvec.metal matvec_mma.metal gemm_load.metal gemm_load_iq.metal gemm_moe.metal gemm.metal dequant_f16.metal moe_table.metal ops.metal deltanet.metal qsa.metal qsa_prefill.metal qsa_gather.metal moe.metal
     ple.metal mtp_pick.metal dense.metal attend_group.metal attend_prefill.metal attend_prefill_f16.metal attend_prefill_g4_k64.metal mamba2.metal mamba2_ssd.metal dflash.metal
     lilicorr.metal kolibri.metal kolibri_attn.metal kolibri_prefill.metal inkling.metal inkling_attend_q.metal inkling_kv.metal inkling_prefill.metal dspark.metal ministral3.metal ministral3_kv8.metal kv_q8.metal kv_tile.metal attend_group_q8.metal
-    granite_docling.metal granite_docling_vision.metal)
+    granite_docling.metal granite_docling_vision.metal mineru_text.metal)
 list(TRANSFORM TONA_METAL_KERNELS PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/kernels/)
 set(TONA_METAL_GEN ${CMAKE_CURRENT_BINARY_DIR}/metal-gen)
 add_custom_command(
@@ -222,3 +222,9 @@ target_link_libraries(test_qwen4exp_mtp_kv_metal PRIVATE tona_cpu tona_backend t
 set_target_properties(test_qwen4exp_mtp_kv_metal PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 add_test(NAME qwen4exp_mtp_kv_metal COMMAND test_qwen4exp_mtp_kv_metal)
 set_tests_properties(qwen4exp_mtp_kv_metal PROPERTIES LABELS gpu)
+
+# One page through the page reader on the CPU path and on the GPU: text comparison and stage times; needs the GPU and
+# the reader's model files
+add_executable(tona-reader-metal tools/tona_reader_metal.cpp)
+target_include_directories(tona-reader-metal PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(tona-reader-metal PRIVATE tona_backend tona_backend_metal)
