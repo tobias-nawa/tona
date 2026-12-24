@@ -68,29 +68,28 @@ class NemotronHBackend final : public backend::Backend {
 public:
     NemotronHBackend(const NemotronHMoeModel& m, const backend::CreateOptions& o)
         : w_(dev_, m.gguf()),
-          ctx_(start_ctx(
-              "Bolt", dev_, (int64_t)w_.mapped_bytes(), o.max_ctx,
+          plan_(start_plan(
+              dev_,
+              {"Bolt", (int64_t)w_.mapped_bytes(), o.max_ctx,
+               runner_cfg(o, 0, dev_.dev().recommendedMaxWorkingSetSize).seqs},
               [&](int64_t c) {
                   return std::make_unique<nh::Runner>(dev_, w_, m,
                                                       runner_cfg(o, c, dev_.dev().recommendedMaxWorkingSetSize));
               },
-              // every further conversation: slot 0 of the trial build at the first step
-              [&](const nh::Runner& r, int64_t per_pos) {
-                  return (int64_t)(r.seqs() - 1) *
-                         ((int64_t)r.slot_held(0) + (slot_kv_first(o.max_ctx) - kCtxTrialB) * per_pos);
-              })),
-          run_(dev_, w_, m, runner_cfg(o, ctx_, dev_.dev().recommendedMaxWorkingSetSize)),
-          max_ctx_(ctx_),
+              [](const nh::Runner& r) { return r.slot_held(0); })),
+          run_(dev_, w_, m, runner_cfg(o, plan_.ctx, dev_.dev().recommendedMaxWorkingSetSize)),
+          max_ctx_(plan_.ctx),
           vocab_(m.hp().vocab) {
         if (o.mtp) unsupported("an MTP head file");
         dev_.keepalive_reads(w_.buffers());
         info_.name = device_name(dev_.dev());
         run_.set_mapped((int64_t)w_.mapped_bytes());
+        run_.set_seq_step(plan_.seq_step);
         info_.vram_bytes = w_.mapped_bytes() + run_.planned_bytes();
         info_.unified_heap_bytes = run_.planned_bytes();
         // One conversation at the full context, every further one its first step (core/memory/seq_kv_terms.h)
         const uint64_t rec = 3 * run_.layout().recurrent + 2 * run_.dring_bytes(), row = run_.layout().kv_row();
-        info_.kv_bytes = rec + max_ctx_ * row + (run_.seqs() - 1) * (rec + slot_kv_first(max_ctx_) * row);
+        info_.kv_bytes = rec + max_ctx_ * row + (run_.seqs() - 1) * (rec + run_.first_cells(1) * row);
         info_.kv_format = run_.layout().kv_format;
         refuse_if_pool_short({"Bolt", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize,
                               dev_.others_in_use()});
@@ -195,7 +194,7 @@ public:
 private:
     Device dev_;
     Weights w_;
-    int64_t ctx_;  // before run_: the context run_ is built for
+    StartPlan plan_;  // before run_: the context run_ is built for and the further conversations' first step
     nh::Runner run_;
     int64_t max_ctx_;
     uint32_t vocab_;

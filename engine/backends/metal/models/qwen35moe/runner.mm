@@ -322,7 +322,7 @@ void Runner::reset() {
     s.pos = s.snap_pos = 0;
     s.snap = false;
     s.mtp.on_reset(), s.mtp.nb = 0, fw_.n = 0, s.hpass_n = 0;
-    pass_.shrink_kv(s.st, slot_kv_first(max_ctx_));
+    pass_.shrink_kv(s.st, first_cells(cur_));
 }
 
 // The save point keeps only the recurrent part: K and V rows before the position are never written again. The MTP
