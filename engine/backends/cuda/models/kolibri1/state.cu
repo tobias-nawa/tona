@@ -83,6 +83,7 @@ bool KolibriSeqState::ensure_kv(const Kolibri1Hparams& h, const KolibriSeqLayout
     return true;
 }
 
+// Only reset() may call this: it has cleared the saved point, the pass and the tokens, so no cell is live.
 bool KolibriSeqState::shrink_kv(const Kolibri1Hparams& h, const KolibriSeqLayout& sl) {
     const int64_t init_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
     if (own_layers.empty() || kv_cap == init_cap) return false;

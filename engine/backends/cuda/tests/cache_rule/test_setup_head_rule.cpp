@@ -57,7 +57,6 @@ void expect_not_above(const in::Settings& s, int64_t shown, size_t slot_step, do
     const size_t step = std::max<size_t>(1, slot_step / 2);
     for (size_t f = from; f <= whole; f += step) {
         const int64_t engine = make(f);
-        if (engine <= 0) continue;  // no placement: the start does not apply the rule, its planner lowers the context
         if (in::kv_shown_ctx(s, static_cast<int>(shown)) > engine)
             std::printf("  above: %s %.1f GB, free %.2f GB: shown %lld, engine %lld\n", s.model.c_str(), card_gb,
                         static_cast<double>(f) / 1e9, static_cast<long long>(shown), static_cast<long long>(engine));
@@ -113,7 +112,8 @@ void test_q4_head_rule() {
                         const tona::Q4ModelData* data = tona::q4_model_data(h);
                         at.curve = data ? *data->miss : tona::kQwen4ExpMissCurve;
                         at.gain = data ? data->gain : nullptr;
-                        return engine_ctx(at, q4_has_head, q4_head_choice, q4_choice);
+                        const int64_t ctx = engine_ctx(at, q4_has_head, q4_head_choice, q4_choice);
+                        return ctx > 0 ? ctx : q4_lowered_ctx(at);  // no placement: the planner lowers
                     });
                     std::printf("%s %g GB, %d agents, drafter %s: setup %lld\n", f.id, card, agents, drafter,
                                 static_cast<long long>(shown));

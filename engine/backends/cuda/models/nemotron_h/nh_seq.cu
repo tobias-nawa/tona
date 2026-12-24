@@ -95,6 +95,7 @@ bool ensure_nh_seq_kv(NhSeqState& s, const NhSeqLayout& l, int64_t needed_pos, i
     return vram_grows;
 }
 
+// Only reset() may call this: it has cleared the saved point, the pass and the tokens, so no cell is live.
 bool shrink_nh_seq_kv(NhSeqState& s, const NhSeqLayout& l, int64_t max_ctx) {
     if (!nh_kv_steps(l)) return false;
     const int64_t init_cap = backend::kv_step_init(max_ctx, kv_step_init_env());

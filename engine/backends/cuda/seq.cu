@@ -146,6 +146,7 @@ bool ensure_seq_kv(SeqState& s, const SeqLayout& l, int64_t needed_pos, int64_t 
     return vram_grows;
 }
 
+// Only reset() may call this: it has cleared the saved point, the pass and the tokens, so no cell is live.
 bool shrink_seq_kv(SeqState& s, const SeqLayout& l, int64_t max_ctx, cudaStream_t st) {
     (void)st;
     if (l.n_attn == 0) return false;
