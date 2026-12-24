@@ -118,3 +118,23 @@ Three requests of 60 to 80 words about the code in the text (no list of names), 
 
 The passages that the request words add count as named, so the room of such a request grows by 1,350 to 2,160 tokens
 (recall room 1,416 to 2,778 tokens before, 2,764 to 4,936 after, of 13,107).
+
+## Card, three pasted texts in one chat
+
+Build `3cb88881` (contains the spread over long sections), Ornith, window 131,072, three texts of about 65,536 tokens
+(214,492 tokens in the chat, 7 distinct names in each text), a short answer after each, Lookback unset. One run; the same
+script with texts of 8,192 tokens at window 16,384 passed first.
+
+| Question | Result | Prompt tokens computed | Prompt time |
+|---|---|---|---|
+| One name of each text | 3 of 3 | 8,456 | 2.1 s |
+| Seven names of each text | 21 of 21 | 13,302 | 3.1 s |
+| A name that stands in none of the texts | "unknown", no number | 7,445 | 1.9 s |
+
+Lowest free VRAM 2,308 MiB. Compaction took the chat from 214,492 to 8,496 tokens.
+
+Known limit: at most `recall_sections` (3) sections come back for one request, so a question about four or more
+pasted texts gets three of them.
+
+Time of the section ranking per request (host, replay with 93 to 100 requests, total compaction time 220 to 250 ms with
+and 223 to 305 ms without the spread step) is below the noise of the measurement.
