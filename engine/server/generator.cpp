@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <format>
 #include <stdexcept>
+#include <string_view>
 #include <tuple>
 
 #include "base/env.h"
@@ -82,6 +83,7 @@ void Generator::init_stop_tokens(const Tokenizer& tok, const ChatFormat& chat) {
 
 void Generator::read_env() {
     sfx_min_ = (int)tona::env::integer("TONA_SUFFIX_MIN", sfx_min_);
+    if (const char* lg = tona::env::text("TONA_LOOP_GUARD")) loop_on_ = std::string_view(lg) != "off";
     const backend::PassCosts* c = backend_.pass_costs();
     pass_cost_.configure(c, backend::deterministic());
     if (c) {
@@ -169,6 +171,7 @@ std::unique_ptr<Stream> Generator::begin(int max_tokens, std::function<bool(int3
         think_counters(think_end_ >= 0 ? smp.think_budget : -1, !smp.start_in_think && think_open_ >= 0);
     if (FILE* dl = draft_log()) std::fprintf(dl, "R\n"), std::fflush(dl);
     log_prompt_tokens(backend_.tokens());
+    s.prompt_n = backend_.tokens().size();
     if (!calib_keep() && !backend::deterministic()) {
         reset_calib();
         probe_ = 0;
@@ -186,8 +189,8 @@ bool Generator::pre(Stream& s) {
         return false;
     }
     count_think(s, s.last);
-    if (!s.on_token(s.last)) {
-        s.why = Stop::callback;
+    if (!emit_token(s, s.last)) {
+        s.why = s.loop_stopped ? Stop::loop : Stop::callback;
         return false;
     }
     if (s.smp.shaped()) s.hist.add(s.last);

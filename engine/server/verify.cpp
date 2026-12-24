@@ -338,6 +338,27 @@ void Generator::update_block_size(Stream& s, int a) {
     if (big_always) s.full = true;
 }
 
+// One token to the client. The loop guard sees it after it is sent and ends the reply where an exactly periodic run
+// reaches the bound (LoopConfig::min_span), plus the longest run of that unit in the request itself: copying a pasted
+// array or table is wanted. Nothing is held back and nothing is taken back.
+bool Generator::emit_token(Stream& s, int32_t t) {
+    if (!s.on_token(t)) return false;
+    if (!loop_on_) return true;
+    if (!s.loop) s.loop = std::make_unique<LoopGuard>();
+    const LoopGuard::Step st = s.loop->feed(t);
+    if (st.span < s.loop->config().min_span) return true;
+    if (s.prompt_period != st.period) {
+        const std::vector<int32_t>& all = backend_.tokens();
+        s.prompt_period = st.period;
+        s.prompt_span = longest_periodic_span(all.data(), std::min(s.prompt_n, all.size()), st.period);
+    }
+    if (st.span < s.loop->config().min_span + s.prompt_span) return true;
+    loops_stopped_++, s.loop_stopped = true;
+    std::fprintf(stderr, "Loop guard: a unit of %d tokens repeated for %d tokens, reply ended after %d tokens\n",
+                 st.period, st.span, s.n);
+    return false;
+}
+
 // Emits the accepted drafts; false if the stream ended (flagged done)
 bool Generator::emit_accepted(Stream& s, int a) {
     for (int i = 1; i <= a; i++) {
@@ -347,8 +368,8 @@ bool Generator::emit_accepted(Stream& s, int a) {
             return false;
         }
         count_think(s, t);
-        if (!s.on_token(t)) {
-            s.why = Stop::callback, s.done = true;
+        if (!emit_token(s, t)) {
+            s.why = s.loop_stopped ? Stop::loop : Stop::callback, s.done = true;
             return false;
         }
         if (s.smp.shaped()) s.hist.add(t);
