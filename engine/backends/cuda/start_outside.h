@@ -1,0 +1,120 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// The device memory a CUDA load takes beyond the buffers the engine allocates itself (kernel modules and driver
+// bookkeeping; the load-step lines show it), measured at the end of a load and stored per model file, card, driver and
+// engine version and number of conversations. The next start subtracts it from the free memory it plans with, so the
+// plan counts it before the load and the memory left at the end of the load is the reserve. Host code, no CUDA: the
+// callers read cudaMemGetInfo and the driver version.
+#pragma once
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <system_error>
+#include <vector>
+
+#include "base/env.h"
+#include "base/lookback_paths.h"
+
+namespace tona::cuda {
+
+struct OutsideKey {
+    std::string model_file;  // file name of the model's first part
+    uint64_t model_bytes = 0;
+    std::string card;  // architecture name
+    uint64_t card_total_mib = 0;
+    int driver = 0;
+    std::string engine;  // build version
+    int seqs = 1;
+    std::string text() const {
+        std::ostringstream o;
+        o << model_file << '|' << model_bytes << '|' << card << '|' << card_total_mib << '|' << driver << '|' << engine
+          << '|' << seqs;
+        return o.str();
+    }
+};
+
+// One file in the user's data directory beside the Lookback cache; TONA_START_CALIB_DIR names another folder (tests).
+// Empty when the environment names no user data directory.
+inline std::filesystem::path outside_store_dir() {
+    if (const char* d = tona::env::text("TONA_START_CALIB_DIR")) return std::filesystem::path(d);
+    const std::filesystem::path lb = tona::base::lookback_cache_dir();
+    return lb.empty() ? lb : lb.parent_path() / "start-calibration";
+}
+
+struct OutsideEntry {
+    std::string key;
+    uint64_t last = 0, before = 0;  // the last two measurements in bytes
+};
+
+// Entries kept: one per model, card and settings, so a few dozen; the oldest are dropped
+constexpr size_t kOutsideMaxEntries = 64;
+
+// Reads the store; a missing, unreadable or broken file is an empty store, a broken line is skipped
+inline std::vector<OutsideEntry> outside_load(const std::filesystem::path& dir) {
+    std::vector<OutsideEntry> v;
+    std::ifstream in(dir / "outside-vram.txt");
+    for (std::string line; std::getline(in, line);) {
+        const size_t a = line.rfind('\t'), b = a == std::string::npos ? a : line.rfind('\t', a - 1);
+        if (a == std::string::npos || b == std::string::npos) continue;
+        char* e1 = nullptr;
+        char* e2 = nullptr;
+        const unsigned long long x = std::strtoull(line.c_str() + b + 1, &e1, 10);
+        const unsigned long long y = std::strtoull(line.c_str() + a + 1, &e2, 10);
+        if (e1 == line.c_str() + b + 1 || e2 == line.c_str() + a + 1 || *e2 != '\0') continue;
+        v.push_back({line.substr(0, b), x, y});
+    }
+    return v;
+}
+
+// What the next start subtracts: the smaller of the last two measurements (another program that started during one
+// load cannot be in both), 0 for an unknown key, and 0 when it is above `limit` (an implausible value is ignored)
+inline uint64_t outside_read(const std::filesystem::path& dir, const OutsideKey& k, uint64_t limit) {
+    if (dir.empty()) return 0;
+    for (const OutsideEntry& e : outside_load(dir)) {
+        if (e.key != k.text()) continue;
+        const uint64_t v = e.before == 0 ? e.last : std::min(e.last, e.before);
+        return v > limit ? 0 : v;
+    }
+    return 0;
+}
+
+// Stores a measurement; false (and nothing stored) for an empty directory, a value above `limit` or a failed write.
+// Never throws: a start must not fail on its calibration file.
+inline bool outside_record(const std::filesystem::path& dir, const OutsideKey& k, uint64_t measured, uint64_t limit) {
+    if (dir.empty() || measured > limit) return false;
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    std::vector<OutsideEntry> v = outside_load(dir);
+    OutsideEntry fresh{k.text(), measured, 0};
+    for (size_t i = 0; i < v.size(); ++i)
+        if (v[i].key == fresh.key) {
+            fresh.before = v[i].last;
+            v.erase(v.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
+    v.push_back(fresh);
+    if (v.size() > kOutsideMaxEntries) v.erase(v.begin(), v.end() - static_cast<std::ptrdiff_t>(kOutsideMaxEntries));
+    const std::filesystem::path tmp = dir / "outside-vram.tmp";
+    {
+        std::ofstream out(tmp, std::ios::trunc);
+        for (const OutsideEntry& e : v) out << e.key << '\t' << e.last << '\t' << e.before << '\n';
+        if (!out) return false;
+    }
+    std::filesystem::rename(tmp, dir / "outside-vram.txt", ec);
+    return !ec;
+}
+
+// The bytes the load took outside the engine's buffers: what the card lost minus what the engine allocated; 0 when
+// the card lost less (another program freed memory meanwhile)
+inline uint64_t outside_measured(size_t free_before, size_t free_after, size_t allocated) {
+    const size_t lost = free_before > free_after ? free_before - free_after : 0;
+    return lost > allocated ? lost - allocated : 0;
+}
+
+}  // namespace tona::cuda

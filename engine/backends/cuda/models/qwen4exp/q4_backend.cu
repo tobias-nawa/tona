@@ -17,6 +17,7 @@
 #include "backends/cuda/models/qwen4exp/q4_runner.h"
 #include "backends/cuda/models/qwen4exp/q4_weights.h"
 #include "backends/cuda/refusal.h"
+#include "backends/cuda/start_outside_dev.h"
 #include "backends/cuda/vram_audit.h"
 #include "backends/cuda/vram_tick.h"
 #include "base/env.h"
@@ -67,6 +68,8 @@ public:
             kv_options_from_env(dev_, tona::model_descriptor(tona::ArchId::Qwen4Exp).kv_formats);
         const Q4SeqLayout sl = compute_q4_seq_layout(m.hp(), kv_opt.int8);
         OffloadLimits lim = q4_read_limits(dev_, max_ctx_, seqs);
+        const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
+        apply_outside(lim, okey);
         const size_t mtp_wb = q4_mtp_weight_bytes(o.mtp);
         const KvShape shape{
             static_cast<size_t>(seqs), 0, sl.kv_row(), sl.kv_row(), 0, static_cast<int>(m.hp().n_expert_used)};
@@ -115,12 +118,11 @@ public:
         info_.kv_fast_ctx = kv_fast_ctx_of(op);
         size_t free_after = 0, total_after = 0;
         cudaMemGetInfo(&free_after, &total_after);
-        std::fprintf(
-            stderr, "%s\n",
-            vram_audit_text(op, lim.reserve_vram,
-                            {"qwen4exp", dev_.free_vram, free_after, w_->total_bytes(), run_->allocated_bytes(),
-                             pf_ ? pf_->allocated_bytes() : 0, info_.kv_bytes, info_.kv_bytes})
-                .c_str());
+        const VramAudit au{"qwen4exp",        dev_.free_vram,          free_after,
+                           w_->total_bytes(), run_->allocated_bytes(), pf_ ? pf_->allocated_bytes() : 0,
+                           info_.kv_bytes,    info_.kv_bytes};
+        std::fprintf(stderr, "%s\n", vram_audit_text(op, lim.reserve_vram, au).c_str());
+        record_outside(okey, lim, au);
     }
 
     backend::Info info() const override { return info_; }

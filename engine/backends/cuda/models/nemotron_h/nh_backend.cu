@@ -19,6 +19,7 @@
 #include "backends/cuda/models/nemotron_h/nh_runner.h"
 #include "backends/cuda/models/nemotron_h/nh_weights.h"
 #include "backends/cuda/refusal.h"
+#include "backends/cuda/start_outside_dev.h"
 #include "backends/cuda/vram_audit.h"
 #include "backends/cuda/vram_tick.h"
 #include "base/env.h"
@@ -78,6 +79,8 @@ public:
         const size_t est = o.drafter ? NhDrafter::estimate_bytes(*o.drafter) : 0;
         const size_t dr_res = est > kDrafterSlack ? est - kDrafterSlack : 0;
         OffloadLimits lim = nh_read_limits(dev_, max_ctx_, seqs, dr_res);
+        const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
+        apply_outside(lim, okey);
         const size_t seqs_n = static_cast<size_t>(seqs);
         int used = 0;  // experts a token uses in the MoE blocks
         for (const NemotronLayer& l : m.layers()) used = std::max<int>(used, static_cast<int>(l.n_used));
@@ -130,7 +133,7 @@ public:
         info_.expert_slots = w_->min_slots();
         info_.kv_format = kv_int8 ? "int8" : "F16";
         info_.kv_fast_ctx = kv_fast_ctx_of(op.base);
-        log_vram_audit(op.base, lim.reserve_vram, dr_res);
+        log_vram_audit(op.base, lim, dr_res, okey);
     }
 
     // The load line of the plan against the allocation (vram_audit.h)
@@ -142,16 +145,16 @@ public:
         return b;
     }
 
-    void log_vram_audit(const OffloadPlan& plan, size_t reserve, size_t drafter_reserve) const {
+    void log_vram_audit(const OffloadPlan& plan, const OffloadLimits& lim, size_t drafter_reserve,
+                        const OutsideKey& okey) const {
         size_t free_after = 0, total_after = 0;
         cudaMemGetInfo(&free_after, &total_after);
         const size_t run = run_->allocated_bytes() + (drafter_ ? drafter_->bytes() : 0);
         const size_t pf = pf_ ? pf_->allocated_bytes() : 0;
-        std::fprintf(stderr, "%s\n",
-                     vram_audit_text(plan, reserve,
-                                     {"nemotron_h", dev_.free_vram, free_after, w_->total_bytes(), run, pf,
-                                      info_.kv_bytes, info_.kv_bytes, drafter_reserve})
-                         .c_str());
+        const VramAudit au{"nemotron_h", dev_.free_vram, free_after,     w_->total_bytes(), run,
+                           pf,           info_.kv_bytes, info_.kv_bytes, drafter_reserve};
+        std::fprintf(stderr, "%s\n", vram_audit_text(plan, lim.reserve_vram, au).c_str());
+        record_outside(okey, lim, au);
     }
 
     backend::Info info() const override { return info_; }

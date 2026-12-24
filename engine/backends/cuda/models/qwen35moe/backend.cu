@@ -16,6 +16,7 @@
 #include "backends/cuda/plan.h"
 #include "backends/cuda/prefill.h"
 #include "backends/cuda/refusal.h"
+#include "backends/cuda/start_outside_dev.h"
 #include "backends/cuda/vram_audit.h"
 #include "backends/cuda/vram_tick.h"
 #include "backends/cuda/weights.h"
@@ -67,6 +68,8 @@ public:
             kv_options_from_env(dev_, tona::model_descriptor(tona::ArchId::Qwen35Moe).kv_formats);
         const SeqLayout sl = compute_seq_layout(m.hp(), kv_opt.int8);
         OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
+        const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
+        apply_outside(lim, okey);
         const OffloadPlan op = plan_lowering_ctx(
             lim, [&](const OffloadLimits& l) { return plan_offload_vram_split(m.plan(), m.hp(), sl, l, kv_opt); },
             [](const OffloadPlan& p) { return p.dense_fits; });
@@ -109,14 +112,16 @@ public:
         info_.kv_bytes = static_cast<size_t>(seqs) * (3 * sl.recurrent) + kv_pool_.vram_kv_bytes();
         size_t free_after = 0, total_after = 0;
         cudaMemGetInfo(&free_after, &total_after);
-        std::fprintf(stderr, "%s\n",
-                     vram_audit_text(
-                         op, lim.reserve_vram,
-                         {"qwen35moe", dev_.free_vram, free_after, w_->total_bytes(), run_->allocated_bytes(),
-                          pf_ ? pf_->allocated_bytes() : 0,
-                          static_cast<size_t>(seqs) * static_cast<size_t>(std::min(max_ctx_, op.kv_hot)) * sl.kv_row(),
-                          kv_pool_.vram_kv_bytes()})
-                         .c_str());
+        const VramAudit au{"qwen35moe",
+                           dev_.free_vram,
+                           free_after,
+                           w_->total_bytes(),
+                           run_->allocated_bytes(),
+                           pf_ ? pf_->allocated_bytes() : 0,
+                           static_cast<size_t>(seqs) * static_cast<size_t>(std::min(max_ctx_, op.kv_hot)) * sl.kv_row(),
+                           kv_pool_.vram_kv_bytes()};
+        std::fprintf(stderr, "%s\n", vram_audit_text(op, lim.reserve_vram, au).c_str());
+        record_outside(okey, lim, au);
     }
 
     backend::Info info() const override { return info_; }
