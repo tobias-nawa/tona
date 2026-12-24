@@ -42,6 +42,16 @@ void test_store_and_read() {
     EXPECT(outside_read(dir, key(1), 768 * M) == 500 * M);  // another program that loaded once is gone
 }
 
+// A first start while another program takes memory: the first value alone is used at the second start (too large: a
+// few expert slots less, once), and the third start counts the smaller of the second and the first
+void test_a_large_first_value_corrects_itself() {
+    const auto dir = fresh_dir("tona-outside-e");
+    EXPECT(outside_record(dir, key(1), 600 * M, 700 * M));  // first start, another program held 264 MiB
+    EXPECT(outside_read(dir, key(1), 700 * M) == 600 * M);  // second start: only this value exists
+    EXPECT(outside_record(dir, key(1), 336 * M, 700 * M));  // second start measured the true value
+    EXPECT(outside_read(dir, key(1), 700 * M) == 336 * M);  // third start: the smaller of 336 and 600
+}
+
 void test_bounds() {
     const auto dir = fresh_dir("tona-outside-b");
     EXPECT(!outside_record(dir, key(1), 900 * M, 800 * M));  // implausible: not stored
@@ -79,6 +89,7 @@ void test_entries_are_capped() {
 int main() {
     return tona::test::run("cuda_start_outside", [] {
         test_store_and_read();
+        test_a_large_first_value_corrects_itself();
         test_bounds();
         test_broken_and_missing();
         test_entries_are_capped();

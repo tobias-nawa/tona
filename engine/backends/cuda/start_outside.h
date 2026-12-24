@@ -4,7 +4,10 @@
 // bookkeeping; the load-step lines show it), measured at the end of a load and stored per model file, card, driver and
 // engine version and number of conversations. The next start subtracts it from the free memory it plans with, so the
 // plan counts it before the load and the memory left at the end of the load is the reserve. Host code, no CUDA: the
-// callers read cudaMemGetInfo and the driver version.
+// callers read cudaMemGetInfo and the driver version. The file holds a model file name, card, driver and engine
+// version: nothing private. Two processes that finish a load at the same time each write a whole file and rename it
+// over the old one (atomic): the last one wins, a reader never sees half a file. It sits in the install folder's user
+// data, so `tona uninstall` removes it with the folder.
 #pragma once
 
 #include <algorithm>
