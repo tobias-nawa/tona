@@ -220,13 +220,13 @@ void test_inkling_default_format_per_platform() {
         int64_t int4_full_request, int8_full_request, planned_int4;
     };
     // "auto" (the setup's default): the engine takes the context at which every expert fits (or the smallest offered
-    // one) plus what 2.9 % of decode speed pays for on top of the loss there, priced per layer and visit on the card's
-    // memory and link (vram_plan.h plan_exact_context), and never less than a smaller card gets
-    // Windows plans with 124 MiB of runtime memory (13 + 111), Linux with 169 MiB (kHipRuntimeBytes) and the fit's 104
+    // one) plus what kContextLossShare of decode speed pays for on top of the loss there, priced per layer and visit on
+    // the memory and link (vram_plan.h plan_exact_context), and never less than a smaller card gets Windows plans with
+    // 124 MiB of runtime memory (13 + 111), Linux with 169 MiB (kHipRuntimeBytes) and the fit's 104
     constexpr bool win = tona::inkling::kHipLateRuntimeBytes > 0;
-    const Want want[] = {{8, win ? 91663 : 90827, win ? 79967 : 79689, 262144},
-                         {12, win ? 114004 : 112226, 94270, 262144},
-                         {16, 262144, win ? 211569 : 204633, 262144},
+    const Want want[] = {{8, win ? 147893 : 147367, win ? 114342 : 113969, 262144},
+                         {12, win ? 204486 : 202820, 141708, 262144},
+                         {16, 262144, 262144, 262144},
                          {24, 262144, 262144, 262144},
                          {32, 262144, 262144, 262144}};
     for (const Want& w : want) {

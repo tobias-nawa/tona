@@ -29,13 +29,14 @@ using namespace tona::test;
 namespace {
 
 // The shown context of an automatic setting is the engine's value rounded down to a step; the engine's plan for the
-// shown value is at least the shown value; a number of the user's own is shown unchanged. 8, 12, 16 and 24 GB cards,
-// both KV formats (int8 and int4 rows), both backends.
+// shown value is at least the shown value; a number of the user's own is shown unchanged. Cards of 6 to 24 GB in steps
+// of 0.5 GB (the loss rule is not monotone in one request, so a coarse grid hid two cases), both KV formats (int8 and
+// int4 rows), both backends.
 void test_shown_context_never_above_the_engine() {
     const std::string kInkling = "inkling-2-mini-iq3_s";
     const int step = static_cast<int>(tona::kContextDisplayStep);
     for (const char* backend : {"hip", "cuda"})
-        for (const double card : {8.0, 12.0, 16.0, 24.0})
+        for (double card = 6.0; card <= 24.0; card += 0.5)
             for (const int64_t row : {18432, 10240}) {
                 in::Settings s;
                 s.backend = backend, s.model = kInkling, s.seqs = 1, s.ram_gb = 58, s.ctx_auto = true;
@@ -118,8 +119,9 @@ void test_lasting_choices_ignore_what_is_free() {
 }
 
 // The exact rule of "auto" (vram_plan.h plan_exact_context): the loss recomputed from the final allocation stays within
-// the limit (2.9 % of decode speed beyond the placement at the base context), for cards of 8, 12 and 16 GB, with a
-// table where a double count of the cold share would show (the coldest expert takes no picks at all) and without one.
+// the limit (kContextLossShare of decode speed beyond the placement at the base context), for cards of 8, 12 and 16 GB,
+// with a table where a double count of the cold share would show (the coldest expert takes no picks at all) and without
+// one.
 void test_auto_context_keeps_the_loss_within_the_limit() {
     const in::InklingFiles& f = in::kInklingFiles;
     const tona::inkling::HostReadShape shape = inkling_read_shape();
