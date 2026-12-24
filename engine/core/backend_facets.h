@@ -42,7 +42,7 @@ public:
     // stash_kv_rows returns the bytes of rows [row0, row0 + rows) of one plane, the same bytes stash() puts there:
     // either in `scratch` (room for them) or in memory that stays valid until the next call. The restore point must
     // not change between the calls (no save_state, no rewind below snap_tokens().size()). Default: not supported, the
-    // caller keeps the whole-snapshot path. The planes need not be a snap_layout(): that one also decides prefix
+    // caller keeps the whole-snapshot path. The planes are also the default snap_layout(), which decides prefix
     // sharing between checkpoints.
     virtual bool stash_in_pieces() const { return false; }
     virtual std::vector<size_t> stash_plane_bytes() const { return {}; }
@@ -50,7 +50,14 @@ public:
     virtual const uint8_t* stash_kv_rows(size_t, size_t, size_t, uint8_t*) const {
         throw std::runtime_error("backend: stash_kv_rows is not supported");
     }
-    virtual SnapLayout snap_layout() const { return {}; }
+    // How HostSnap::kv is cut into planes, so that checkpoints of one conversation share the rows of their common
+    // prefix (server/cache/prefix_store.h). The default takes the planes of stash_plane_bytes() (empty: opaque, every
+    // checkpoint keeps a whole copy) and describes no indexer pool: a backend whose snapshot has a pool overrides it.
+    virtual SnapLayout snap_layout() const {
+        SnapLayout layout;
+        layout.kv_plane_bytes = stash_plane_bytes();
+        return layout;
+    }
     virtual size_t state_bytes() const { return 0; }
     virtual size_t dring_bytes() const { return 0; }
     virtual size_t kv_row_bytes() const { return 0; }
