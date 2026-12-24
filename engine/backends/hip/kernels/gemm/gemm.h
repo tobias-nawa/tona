@@ -61,6 +61,22 @@ struct GemmQSeg {
 };
 void gemm_q(uint32_t type, const GemmQSeg* segs, int nseg, hipStream_t stream = nullptr);
 
+// Gate and up GEMM of the experts with the SwiGLU in the epilogue (Q4_K gate and up, RDNA4): act[t][n] =
+// f16(silu(gate(x)[t][n]) * up(x)[t][n]), bit-identical to gemm_q for both matrices into f32 followed by the SwiGLU
+// kernel (same K order per output, same function), without the f32 buffers. wg and wu: gate and up rows of the expert,
+// row_bytes per row.
+struct GemmQGuSeg {
+    const _Float16* x;
+    const uint8_t *wg, *wu;
+    _Float16* act;
+    int32_t t, n, k;
+    int32_t ldx, ldact;
+    int64_t row_bytes;
+};
+// Whether gemm_q_gu takes experts of this type and shape on the current device (the caller falls back to gemm_q)
+bool gemm_q_gu_ok(uint32_t gate_type, uint32_t up_type, int n, int k);
+void gemm_q_gu(const GemmQGuSeg* segs, int nseg, hipStream_t stream = nullptr);
+
 // FP8 GEMM (E4M3, WMMA fp8, gfx12): Y[t][n] = sx[t] * sw[n] * sum_k X8[t][k] * W8[n][k]. One factor per row, applied
 // at the end. ldx, ldw in bytes, ldy in floats; K a multiple of 64, x and w 16-byte aligned.
 // Factors per block of 128 in K (as in DeepSeek-V3) were slower (30 instead of 46 TFLOPS) and not more accurate

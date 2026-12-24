@@ -9,6 +9,7 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "backends/hip/kernels/gemm/gemm.h"
 #include "backends/hip/kernels/matvec/matvec_dev.h"
 #include "backends/hip/kernels/prefill_fattn.h"
 #include "backends/hip/kernels/prefill_kv_split.h"
@@ -181,6 +182,17 @@ public:
     }
 };
 
+// Every MoE layer takes the fused gate and up GEMM: the buffers of the separate stages are then not carved at all
+static bool gu_fusable(const ModelBase& m, int ff, int d) {
+    const MoeModel* moe = m.as_moe();
+    if (!moe) return false;
+    for (uint32_t l = 0; l < moe->moe_shape().n_layer; l++) {
+        const MoeWeights& S = moe->moe_weights(l);
+        if (!S.gate_exps || !S.up_exps || !gemm_q_gu_ok(S.gate_exps->type, S.up_exps->type, ff, d)) return false;
+    }
+    return true;
+}
+
 PfDims Qwen35MoePrefill::dims(const ModelBase& m, size_t n_feat_layers) const {
     const Qwen35Hparams& h = model_as<Qwen35MoeModel>(m).hp();
     PfDims D{};
@@ -196,6 +208,7 @@ PfDims Qwen35MoePrefill::dims(const ModelBase& m, size_t n_feat_layers) const {
     D.nfeat = (int)n_feat_layers * D.d;
     D.dn_conv = (int)h.dn_conv;
     D.in_row = D.d;
+    D.gu_fused = gu_fusable(m, D.ff, D.d);
     return D;
 }
 

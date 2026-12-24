@@ -73,7 +73,7 @@ add_library(tona_gpu STATIC
     kernels/forward.hip kernels/forward_moe.hip
     models/qwen4exp/kernel.hip models/qwen4exp/kernel_512.hip
     models/qwen35moe/kernel.hip kernels/mega_weight_kernels.hip
-    kernels/gemm/gemm_f16.hip kernels/gemm/gemm_q.hip
+    kernels/gemm/gemm_f16.hip kernels/gemm/gemm_q.hip kernels/gemm/gemm_q_gu.hip
     kernels/gemm/gemm_fp8.hip kernels/gemm/gemm_dequant.hip
     runtime/inkling/kernels.hip runtime/inkling/kv8_write.hip runtime/inkling/attend.hip runtime/inkling/attend_tile.hip
     runtime/inkling/ctl_fused.hip runtime/inkling/decode_fused.hip
@@ -286,6 +286,10 @@ target_compile_options(tona_gpu_probes PUBLIC $<$<COMPILE_LANGUAGE:HIP>:${TONA_H
 target_compile_definitions(tona_gpu_probes PRIVATE CHAIN_WAVES=${TONA_CHAIN_WAVES})
 target_link_libraries(tona_gpu_probes PUBLIC tona_gpu)
 
+tona_hip_exe(test_gpu_gemm_q_gu tests/test_gpu_gemm_q_gu.hip)
+target_include_directories(test_gpu_gemm_q_gu PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/testing)
+target_link_libraries(test_gpu_gemm_q_gu PRIVATE tona_gpu_probes tona_cpu)
+add_test(NAME gpu_gemm_q_gu COMMAND test_gpu_gemm_q_gu)
 tona_hip_exe(test_gpu_fattn tests/test_gpu_fattn.hip)
 target_include_directories(test_gpu_fattn PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/testing)
 target_link_libraries(test_gpu_fattn PRIVATE tona_gpu_probes tona_cpu)
