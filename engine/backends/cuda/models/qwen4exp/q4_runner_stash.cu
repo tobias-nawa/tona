@@ -80,12 +80,12 @@ size_t Q4Runner::stash_bytes() const {
 }
 
 bool Q4Runner::snap_fits(const backend::HostSnap& in) const {
-    return snap_fits_q4_seq(h_, layout_, in, max_ctx_, head_shape());
+    return snap_fits_q4_seq(h_, layout_, in, {max_ctx_, head_shape()});
 }
 
 void Q4Runner::unstash(const backend::HostSnap& in) {
     if (snap_fits(in)) ensure_kv_capacity(cur_slot_, in.pos);
-    unstash_q4_seq(slots_[cur_slot_], h_, layout_, in, max_ctx_, stream_.get());
+    unstash_q4_seq(slots_[cur_slot_], h_, layout_, in, {max_ctx_, head_shape()}, stream_.get());
     fw_nb_[cur_slot_] = 0;
     if (!mtp_) return;
     const bool with_head =

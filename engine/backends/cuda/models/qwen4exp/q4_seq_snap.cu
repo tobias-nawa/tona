@@ -53,19 +53,19 @@ void stash_q4_seq(const Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, b
     kv_planes_read(q4_kv_planes(s, l), static_cast<size_t>(s.snap_pos), out.kv.data(), st);
 }
 
-bool snap_fits_q4_seq(const Hparams& h, const Q4SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx,
-                      const backend::HeadStashShape& head) {
-    if (!backend::snap_pos_ok(in, max_ctx)) return false;
+bool snap_fits_q4_seq(const Hparams& h, const Q4SeqLayout& l, const backend::HostSnap& in,
+                      const backend::SnapLimits& lim) {
+    if (!backend::snap_pos_ok(in, lim.max_ctx)) return false;
     const auto kind = backend::classify_snapshot(in.state.size(), in.kv_size(), static_cast<size_t>(in.pos),
-                                                 l.recurrent, l.kv_row(), head);
+                                                 l.recurrent, l.kv_row(), lim.head);
     if (kind == backend::HeadIn::kInvalid) return false;
     const size_t pools = l.n_qsa + (kind == backend::HeadIn::kHead ? 1 : 0);
     return in.pool.size() == pools * backend::snap_pool_bytes(in.pos, h.idx_block, h.idx_dim) && in.dring.empty();
 }
 
-void unstash_q4_seq(Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx,
-                    cudaStream_t st) {
-    if (!snap_fits_q4_seq(h, l, in, max_ctx)) throw std::runtime_error("CUDA q4 unstash: snapshot mismatch");
+void unstash_q4_seq(Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, const backend::HostSnap& in,
+                    const backend::SnapLimits& lim, cudaStream_t st) {
+    if (!snap_fits_q4_seq(h, l, in, lim)) throw std::runtime_error("CUDA q4 unstash: snapshot mismatch");
     if (l.recurrent > 0) {
         cuda_check(cudaMemcpyAsync(s.saved.blob.raw(), in.state.data(), l.recurrent, cudaMemcpyHostToDevice, st),
                    "q4 unstash state");

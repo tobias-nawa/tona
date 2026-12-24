@@ -117,11 +117,12 @@ void ornith(int64_t hot) {
     };
     roundtrip<SeqState>(
         "ornith", hot, row8, rows,
-        Hooks<SeqState>{make, [&](const SeqState& s, tona::backend::HostSnap& o) { stash_seq(s, l, o, nullptr); },
-                        [&](SeqState& s, const tona::backend::HostSnap& in) { unstash_seq(s, l, in, kCtx, nullptr); },
-                        [&](const tona::backend::HostSnap& sn) {
-                            return snap_fits_seq(l, sn, kCtx) && !snap_fits_seq(f16, sn, kCtx);
-                        }});
+        Hooks<SeqState>{
+            make, [&](const SeqState& s, tona::backend::HostSnap& o) { stash_seq(s, l, o, nullptr); },
+            [&](SeqState& s, const tona::backend::HostSnap& in) { unstash_seq(s, l, in, {kCtx, {}}, nullptr); },
+            [&](const tona::backend::HostSnap& sn) {
+                return snap_fits_seq(l, sn, {kCtx, {}}) && !snap_fits_seq(f16, sn, {kCtx, {}});
+            }});
 }
 
 void bolt(int64_t hot) {
@@ -174,9 +175,9 @@ void coder(int64_t hot) {
         "coder", hot, row8, rows,
         Hooks<Q4SeqState>{
             make, [&](const Q4SeqState& s, tona::backend::HostSnap& o) { stash_q4_seq(s, h, l, o, nullptr); },
-            [&](Q4SeqState& s, const tona::backend::HostSnap& in) { unstash_q4_seq(s, h, l, in, kCtx, nullptr); },
+            [&](Q4SeqState& s, const tona::backend::HostSnap& in) { unstash_q4_seq(s, h, l, in, {kCtx, {}}, nullptr); },
             [&](const tona::backend::HostSnap& sn) {
-                return snap_fits_q4_seq(h, l, sn, kCtx) && !snap_fits_q4_seq(h, f16, sn, kCtx);
+                return snap_fits_q4_seq(h, l, sn, {kCtx, {}}) && !snap_fits_q4_seq(h, f16, sn, {kCtx, {}});
             }});
 }
 

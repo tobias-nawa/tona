@@ -205,16 +205,16 @@ void stash_seq(const SeqState& s, const SeqLayout& l, backend::HostSnap& out, cu
     kv_planes_read(seq_kv_planes(s, l), static_cast<size_t>(s.snap_pos), out.kv.data(), st);
 }
 
-bool snap_fits_seq(const SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx,
-                   const backend::HeadStashShape& head) {
-    if (!backend::snap_pos_ok(in, max_ctx)) return false;
+bool snap_fits_seq(const SeqLayout& l, const backend::HostSnap& in, const backend::SnapLimits& lim) {
+    if (!backend::snap_pos_ok(in, lim.max_ctx)) return false;
     const auto kind = backend::classify_snapshot(in.state.size(), in.kv_size(), static_cast<size_t>(in.pos),
-                                                 l.recurrent, l.kv_row(), head);
+                                                 l.recurrent, l.kv_row(), lim.head);
     return kind != backend::HeadIn::kInvalid && in.pool.empty() && in.dring.empty();
 }
 
-void unstash_seq(SeqState& s, const SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx, cudaStream_t st) {
-    if (!snap_fits_seq(l, in, max_ctx)) throw std::runtime_error("CUDA unstash: snapshot does not fit this model/ctx");
+void unstash_seq(SeqState& s, const SeqLayout& l, const backend::HostSnap& in, const backend::SnapLimits& lim,
+                 cudaStream_t st) {
+    if (!snap_fits_seq(l, in, lim)) throw std::runtime_error("CUDA unstash: snapshot does not fit this model/ctx");
     if (l.recurrent > 0) {
         cuda_check(cudaMemcpyAsync(s.saved.blob.raw(), in.state.data(), l.recurrent, cudaMemcpyHostToDevice, st),
                    "unstash saved");

@@ -101,11 +101,11 @@ std::vector<KvPlane> q4_kv_planes(const Q4SeqState& s, const Q4SeqLayout& l);
 void stash_q4_seq_head(const Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, backend::HostSnap& out,
                        cudaStream_t st);
 void stash_q4_seq(const Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, backend::HostSnap& out, cudaStream_t st);
-void unstash_q4_seq(Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx,
-                    cudaStream_t st);
-// head: what the snapshot may carry of the MTP head (core/spec/mtp_stash.h); none: the trunk only
-bool snap_fits_q4_seq(const Hparams& h, const Q4SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx,
-                      const backend::HeadStashShape& head = {});
+// Restores the trunk; the part of the MTP head (core/spec/mtp_stash.h) is the caller's
+void unstash_q4_seq(Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, const backend::HostSnap& in,
+                    const backend::SnapLimits& lim, cudaStream_t st);
+bool snap_fits_q4_seq(const Hparams& h, const Q4SeqLayout& l, const backend::HostSnap& in,
+                      const backend::SnapLimits& lim);
 
 // Host-side PLE lookup: computes [n, d] f32 PLE embeddings for tokens[0..n) following prefix[0..prefix_len).
 void fill_ple_host(const Qwen4ExpModel& m, const std::vector<int32_t>& prefix, const int32_t* tokens, int n,

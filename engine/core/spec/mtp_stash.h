@@ -27,6 +27,14 @@ struct HeadStashShape {
     size_t fixed() const { return present() ? 2 * sizeof(int64_t) + saved : 0; }
 };
 
+// What a backend's restore accepts: the context it runs with and the head a snapshot may carry (HeadStashShape{}: the
+// trunk only). Both are required: a restore that leaves the head out refuses every snapshot that has one.
+struct SnapLimits {
+    SnapLimits(int64_t ctx, const HeadStashShape& head_shape) : max_ctx(ctx), head(head_shape) {}
+    int64_t max_ctx;
+    HeadStashShape head;
+};
+
 // The planes of a snapshot of the model followed by the head's K and V
 inline std::vector<size_t> planes_with_head(std::vector<size_t> trunk, const HeadStashShape& head) {
     if (head.k > 0) trunk.push_back(head.k);

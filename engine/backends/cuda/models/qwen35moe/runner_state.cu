@@ -279,7 +279,7 @@ size_t Runner::stash_bytes() const {
 void Runner::unstash(const backend::HostSnap& in) {
     const bool fits = snap_fits(in);
     if (fits) ensure_kv_capacity(cur_slot_, in.pos);
-    unstash_seq(slots_[cur_slot_], layout_, in, max_ctx_, stream_.get());
+    unstash_seq(slots_[cur_slot_], layout_, in, {max_ctx_, head_shape()}, stream_.get());
     fw_nb_[cur_slot_] = 0;
     if (!mtp_) return;
     const bool with_head =
@@ -297,7 +297,9 @@ void Runner::unstash(const backend::HostSnap& in) {
     stream_.sync();
 }
 
-bool Runner::snap_fits(const backend::HostSnap& in) const { return snap_fits_seq(layout_, in, max_ctx_, head_shape()); }
+bool Runner::snap_fits(const backend::HostSnap& in) const {
+    return snap_fits_seq(layout_, in, {max_ctx_, head_shape()});
+}
 
 void Runner::use_slot(int s) {
     if (s < 0 || s >= seqs()) throw std::logic_error("CUDA backend: slot index out of range");
