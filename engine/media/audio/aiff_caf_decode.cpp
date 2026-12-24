@@ -107,6 +107,10 @@ double read_extended(const uint8_t* p) {
     return std::ldexp(static_cast<double>(mant), exp - 16383 - 63);
 }
 
+// A sample rate of the file as an integer, 0 (refused like any rate out of range) for one that is negative or not a
+// number: std::clamp hands a NaN through, and its conversion is undefined.
+uint32_t whole_rate(double rate) { return rate > 0.0 ? static_cast<uint32_t>(std::min(rate, 4.0e9)) : 0; }
+
 struct AiffInfo {
     PcmLayout layout;
     std::string comp = "NONE";
@@ -120,7 +124,7 @@ void read_aiff_chunk(std::string_view bytes, std::string_view id, size_t body, s
     if (id == "COMM" && avail >= 18) {
         info.layout.channels = static_cast<uint32_t>(rd(p + body, 2));
         info.layout.bits = static_cast<uint32_t>(rd(p + body + 6, 2));
-        info.layout.rate = static_cast<uint32_t>(std::clamp(read_extended(p + body + 8), 0.0, 4.0e9));
+        info.layout.rate = whole_rate(read_extended(p + body + 8));
         if (aifc && avail >= 22) info.comp.assign(bytes.substr(body + 18, 4));
         info.have_comm = true;
     } else if (id == "SSND" && avail >= 8) {
@@ -190,8 +194,7 @@ bool parse_caf(std::string_view bytes, CafInfo& info, std::string& why) {
                                   : static_cast<size_t>(std::min<uint64_t>(static_cast<uint64_t>(size), room));
         const std::string_view payload = bytes.substr(body, len);
         if (id == "desc" && len >= 32) {
-            const double rate = std::bit_cast<double>(rd(p + body, 8));
-            info.layout.rate = static_cast<uint32_t>(std::clamp(rate, 0.0, 4.0e9));
+            info.layout.rate = whole_rate(std::bit_cast<double>(rd(p + body, 8)));
             info.format.assign(bytes.substr(body + 8, 4));
             const auto flags = static_cast<uint32_t>(rd(p + body + 12, 4));
             info.bytes_per_packet = static_cast<uint32_t>(rd(p + body + 16, 4));

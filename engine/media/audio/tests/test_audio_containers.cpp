@@ -384,6 +384,17 @@ void test_webm_opus(const std::filesystem::path& dir) {
     EXPECT(!decode_webm_pcm16k(std::string("\x1a\x45\xdf\xa3\x80", 5), kMaxDecodedSamples).ok());
 }
 
+// A CAF sample rate is a double from the file: no value of it may reach the integer conversion out of range.
+void test_caf_rate_not_a_number() {
+    const auto sig = signal(64);
+    for (const uint64_t rate : {0x7ff8000000000000ULL, 0xfff8000000000000ULL, 0x7ff0000000000000ULL,
+                                0xfff0000000000000ULL, 0xc0e5888000000000ULL}) {  // NaN, -NaN, inf, -inf, -44100
+        std::string bits;
+        be(bits, rate, 8);
+        EXPECT(!decode_aiff_caf_pcm16k(caf_lpcm(sig, false).replace(20, 8, bits), kMaxDecodedSamples).ok());
+    }
+}
+
 void test_caps_and_malformed() {
     const auto sig = signal(44100);
     EXPECT(decode_aiff_caf_pcm16k(aiff(sig, "AIFF", "", false), 100).error.kind == AudioErrorKind::PayloadTooLarge);
@@ -467,6 +478,7 @@ int main(int argc, char** argv) {
     const std::filesystem::path dir = argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path();
     return tona::test::run("test_audio_containers", [&] {
         test_aiff_caf_pcm_matches_wav();
+        test_caf_rate_not_a_number();
         test_caps_and_malformed();
         if (dir.empty()) return;
         test_alac_matches_reference(dir);
