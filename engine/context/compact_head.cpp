@@ -342,7 +342,7 @@ Recalled update_recall(const Snapshot& snap, const std::vector<Message>& msgs, s
         // The room left is shared by the sections still to come (this one, the pasted texts after it, and as many whole
         // sections as the count still allows): one long text may use all of it, three get a third
         const size_t to_come =
-            sections_to_come(long_text, long_left, whole_left, p.recall_sections - std::min(added, p.recall_sections));
+            sections_to_come(long_left, whole_left, p.recall_sections - std::min(added, p.recall_sections));
         const size_t free_room = (budget - rec.tokens - live_tokens) / std::max<size_t>(to_come, 1);
         const RecallPart part = recall_part(c, {request, free_room, cap}, sup_anchors, p, ro, count);
         const size_t n = count(part.text);

@@ -22,9 +22,10 @@ bool exceeds_room(const Message* first, size_t n, size_t cap_tokens, const Token
 RecallOptions recall_options(const CompactParams& p);
 
 // The sections that share the room left when one of them is served: itself, the pasted texts after it, and as many
-// whole sections after it as the count `whole_room` still allows (nobody reserves room for a section that never comes)
-inline size_t sections_to_come(bool is_long, size_t long_left, size_t whole_left, size_t whole_room) {
-    return 1 + long_left + std::min(whole_left, whole_room - (is_long ? 0 : 1));
+// whole sections after it as the count still allows. This one takes a place of the count `count_left` too, a pasted
+// text as well as a whole section; nobody reserves room for a section that never comes.
+inline size_t sections_to_come(size_t long_left, size_t whole_left, size_t count_left) {
+    return 1 + long_left + std::min(whole_left, count_left > 0 ? count_left - 1 : 0);
 }
 
 // A text the user pasted (only this section can bring it back again) that is too long to return whole

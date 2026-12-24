@@ -348,18 +348,17 @@ void test_four_and_six_texts() {
     }
 }
 
-// One pasted text and many whole sections that hit the same question: the text keeps a share of the room that does not
-// shrink with the number of whole sections after it (only as many of them as the count allows come back)
-// The room shared by the sections still to come: one pasted text with 20 whole sections that also hit gets a share of
-// the count, not of all 21 hits (the old code divided by every later hit), and up to three hits it is as it was
+// The room is shared by the sections still to come: one pasted text with 20 whole sections that also hit gets a third,
+// as with two, not a share of all 21 hits. The end-to-end tests above cannot show it: the host compactor closes one
+// section there.
 void test_sections_to_come() {
     const size_t sections = CompactParams{}.recall_sections;
-    CHECK(sections_to_come(true, 0, 20, sections) == 1 + sections);
-    CHECK(sections_to_come(true, 5, 5, sections) == 1 + 5 + sections);
-    CHECK(sections_to_come(false, 0, 2, sections) == 3);
-    CHECK(sections_to_come(false, 0, 20, sections - 1) == sections - 1);
-    CHECK(sections_to_come(true, 0, 2, sections) == 3);  // three hits: a third each, as before
-    CHECK(sections_to_come(true, 0, 0, sections) == 1);
+    CHECK(sections_to_come(0, 20, sections) == sections);
+    CHECK(sections_to_come(5, 5, sections) == 5 + sections);
+    CHECK(sections_to_come(0, 2, sections) == 3);
+    CHECK(sections_to_come(0, 20, sections - 1) == sections - 1);
+    CHECK(sections_to_come(5, 5, 0) == 6);  // the count is used up: only the pasted texts still come
+    CHECK(sections_to_come(0, 0, sections) == 1);
 }
 
 // A question that matches nothing brings nothing, also with three long texts in the chat
