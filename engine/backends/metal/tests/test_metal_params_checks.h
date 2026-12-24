@@ -256,20 +256,20 @@ inline void test_attn_slice_after_attend() {
 }
 
 // The automatic context with Ornith's trial numbers on the M1 Max (21.70 GB mapped, 0.97 GB fixed, 22,528 bytes per
-// position; research/measurements/2026-12-24-mac-auto-context.md): beside 3.6 GB of other programs 10,240 positions,
+// position; research/measurements/2026-12-24-mac-auto-context.md): beside 3.6 GB of other programs 9,216 positions,
 // on an idle desktop the 143,360 asked; whole K, never above the ask, one grain when nothing fits
 inline void test_auto_ctx_fit() {
     using namespace tona::metal;
     const CtxCost ornith{972000000, 22528};
     const int64_t held = 21703000000;
-    EXPECT(fit_ctx(143360, ornith, held, 22919000000) == 10240);
+    EXPECT(fit_ctx(143360, ornith, held, 22919000000) == 9216);  // 10 grains fit, one is the margin
     EXPECT(fit_ctx(143360, ornith, held, 25936000000) == 143360);
     EXPECT(fit_ctx(143360, ornith, held, 20000000000) == kCtxGrain);
     EXPECT(fit_ctx(143360, CtxCost{972000000, 0}, held, 1) == 143360);
     for (int64_t usable = 22000000000; usable < 27000000000; usable += 333333333) {
         const int64_t c = fit_ctx(262144, ornith, held, usable);
         EXPECT(c % kCtxGrain == 0 && c <= 262144);
-        EXPECT(c == kCtxGrain || held + ornith.fixed + c * ornith.per_pos <= usable);
+        EXPECT(c == kCtxGrain || held + ornith.fixed + (c + kCtxGrain) * ornith.per_pos <= usable);
     }
 }
 
