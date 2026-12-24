@@ -246,7 +246,7 @@ void Engine::loop() {
         try {
             mark_recal_busy();
             poll_pressure(false);
-            gen_.park_idle_if_requested(busy_slots()), serve_forgets();
+            gen_.park_idle_if_requested(busy_slots()), serve_forgets(), serve_card_calls();
         } catch (const std::exception& e) {
             fprintf(stderr, "%s Idle housekeeping failed: %s\n", hms().c_str(), e.what());
         }

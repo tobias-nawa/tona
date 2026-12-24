@@ -52,6 +52,16 @@ public:
     std::optional<ForgetCounts> forget(uint64_t tag, bool all, std::chrono::milliseconds wait);
     IdleRecalibrator* idle_recalibrator() { return recal_.get(); }
 
+    // The card for work that is no chat (the page reader), engine_card.cpp. `fn` runs on the engine thread between two
+    // passes with the backend, and only while no chat runs or waits; false: it did not run because a chat has the
+    // engine (or the engine stopped). A call is served at once when no chat waits, so a chat that arrives meanwhile
+    // waits for one call at most.
+    bool run_on_card(const std::function<void(backend::Backend&)>& fn);
+    // `drop` runs on the engine thread before a queued chat is admitted: whoever borrowed device memory gives it back
+    void on_chat_waiting(std::function<void()> drop);
+    // Blocks up to `max` until no chat runs or waits; true: none does
+    bool wait_no_chat(std::chrono::milliseconds max);
+
 private:
     // A running request: up to seqs() at once, each in its own slot; output piece by piece
     struct Act {
@@ -138,6 +148,8 @@ private:
     void cleanup_prefills();
     void init_idle_recal();
     void serve_forgets();
+    void serve_card_calls();
+    bool chat_busy_locked() const { return !q_.empty() || !cur_.empty(); }
     bool recal_active() const;
     void run_idle_housekeeping();
     void mark_recal_busy();
@@ -156,6 +168,9 @@ private:
     std::condition_variable cv_;
     std::deque<std::shared_ptr<Job>> q_;
     std::vector<std::shared_ptr<Job>> cur_;  // running or parked right now (under mu_)
+    struct CardCall;
+    std::vector<std::shared_ptr<CardCall>> card_calls_;  // under mu_
+    std::function<void()> chat_waiting_hook_;            // under mu_
     struct ForgetReq;
     std::vector<std::shared_ptr<ForgetReq>> forgets_;  // under mu_
     mem_pressure::OsMonitor pressure_mon_;             // engine thread only

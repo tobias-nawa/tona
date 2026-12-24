@@ -56,6 +56,8 @@ public:
     }
     // How many items one read_many call takes at most (1: the reader has no batched path)
     virtual int batch_size() const { return 1; }
+    // A new page starts (read_page calls it first); a reader that fell back to the CPU may try the card again
+    virtual void begin_page() {}
     // The flag that ends a running read early (read() then throws Cancelled); null clears it. Replays ignore it.
     virtual void set_cancel(const std::atomic<bool>* /*cancel*/) {}
     // Bytes of the attention cache the reader can grow to while it reads (0 when it keeps none); for the load log

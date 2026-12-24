@@ -106,6 +106,8 @@ struct ReaderEntry {
     std::string name;
     ProbeFn probe;
     std::function<mineru::GpuParts(const mineru::ReaderBuild&)> build;
+    // Bytes of one lent range that `build` needs for the placement of the build (leased use, see gpu_host.h)
+    std::function<size_t(const mineru::ReaderBuild&)> bytes;
     // Bytes of device memory the reader may take now without touching the reserve of the desktop (free memory of the
     // card minus the reserve); 0 or less: none
     std::function<int64_t()> available;
