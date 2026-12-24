@@ -50,6 +50,19 @@ inline double dense_bytes_per_token(const HostReadShape& s) {
 // not a law.
 inline constexpr double kDecodeBandwidthShare = 0.53;
 
+// The same share for the experts in host RAM, by the path that reads them. The host part of a decode pass is its time
+// minus the resident part, and the share is inversely proportional to it, so the staged row read (rows on,
+// backends/cuda/kernels/matvec_exp_host.h) has the share of the direct kernels times the ratio of the two host parts.
+// Source: research/measurements/2026-12-23-cuda-host-rows.md, the width-1 step (Inkling int8, one token per pass, 90
+// expert slots per layer, 8 prompts, ABBA, equal texts): 24.31 ms per pass with rows off (24.39 and 24.22) and 20.68 ms
+// with rows on (20.69 and 20.66); the resident part of the pass is 13.1 ms (the measurement named above for
+// kDecodeBandwidthShare).
+inline constexpr double kHostPassMsDirect = 24.31, kHostPassMsRows = 20.68, kResidentPassMs = 13.1;
+inline double decode_host_share(bool rows_on) {
+    return rows_on ? kDecodeBandwidthShare * (kHostPassMsDirect - kResidentPassMs) / (kHostPassMsRows - kResidentPassMs)
+                   : kDecodeBandwidthShare;
+}
+
 // Seconds of one token with every expert on the card
 inline double resident_seconds_per_token(const HostReadShape& s, double device_bytes_per_s) {
     return (pick_bytes_per_token(s) + dense_bytes_per_token(s)) / (device_bytes_per_s * kDecodeBandwidthShare);

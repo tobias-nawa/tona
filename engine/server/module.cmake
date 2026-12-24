@@ -677,3 +677,8 @@ tona_unit_test(think_http
                ${PROJECT_SOURCE_DIR}/base/progress.cpp
                LIBS tona_cpu tona_chat_lib tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 target_link_options(test_think_http PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+
+add_executable(test_loop_guard ${CMAKE_CURRENT_LIST_DIR}/tests/signals/test_loop_guard.cpp)
+target_include_directories(test_loop_guard PRIVATE ${PROJECT_SOURCE_DIR})
+add_test(NAME loop_guard COMMAND test_loop_guard)
+set_tests_properties(loop_guard PROPERTIES LABELS unit)

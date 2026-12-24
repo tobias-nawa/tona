@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "backends/cuda/host_rows_switch.h"
 #include "backends/cuda/models/inkling2/ik_host_path.h"
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "models/inkling/host_read_price.h"
@@ -172,6 +173,18 @@ void test_measured_pair_with_experts_in_host_ram() {
     EXPECT(t.prefill_seconds_saved > 5.0 * t.decode_seconds_lost);  // the choice is not a close call
 }
 
+// The decode price of host experts follows the one switch of the staged row read: on by default, and a faster read
+// (a larger share of the measured rate) than the direct kernels
+void test_decode_price_follows_the_rows_switch() {
+    EXPECT(tona::cuda::kHostRowsDefault);
+    EXPECT(tona::cuda::host_rows_enabled());
+    EXPECT(tona::inkling::decode_host_share(false) == tona::inkling::kDecodeBandwidthShare);
+    EXPECT(tona::inkling::decode_host_share(true) > tona::inkling::decode_host_share(false));
+    // the ratio of the two shares is the ratio of the host parts of the measured width-1 pass (13.1 ms of it resident)
+    EXPECT(std::fabs(tona::inkling::decode_host_share(true) / tona::inkling::decode_host_share(false) -
+                     (24.31 - 13.1) / (20.68 - 13.1)) < 1e-12);
+}
+
 }  // namespace
 
 int main() {
@@ -181,5 +194,6 @@ int main() {
         test_fp8_copies_are_counted_and_priced();
         test_pass_choice_prices_every_host_path();
         test_measured_pair_with_experts_in_host_ram();
+        test_decode_price_follows_the_rows_switch();
     });
 }
