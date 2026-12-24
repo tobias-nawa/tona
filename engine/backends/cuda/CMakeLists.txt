@@ -80,6 +80,7 @@ add_library(tona_backend_cuda STATIC
     models/granite_docling/forward_vision.cu
     models/granite_docling/backend.cu
     models/qwen3_embed/embedder.cu
+    models/mineru/tower.cu
     register.cpp)
 # --fmad=false: a multiply and an add stay two roundings, as in the CPU reference; the kernels write fmaf where the
 # reference has std::fma
@@ -92,7 +93,7 @@ if(TONA_RELEASE)
 else()
     set(TONA_CUDART CUDA::cudart)
 endif()
-target_link_libraries(tona_backend_cuda PUBLIC tona_backend tona_model tona_cpu tona_qwen3_embed ${TONA_CUDART})
+target_link_libraries(tona_backend_cuda PUBLIC tona_backend tona_model tona_cpu tona_qwen3_embed tona_mineru_models ${TONA_CUDART})
 target_compile_definitions(tona_backend_cuda INTERFACE TONA_HAVE_CUDA=1)
 set_property(GLOBAL APPEND PROPERTY TONA_REGISTERED_BACKENDS tona::cuda)
 set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_cuda)
