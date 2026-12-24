@@ -338,7 +338,7 @@ int plan_kv_context(const std::string& backend, const Settings& s) {
     if (s.model.empty() && !s.models.empty()) return kTopContext;
     const kvrows::BackendRow& r = row_of(backend, s.model);
     const int agents = std::clamp(s.seqs, 1, kv_max_agents(backend, s.model));
-    if (!in_vram(r)) return static_cast<int>(ornith_rule_ctx(s, agents, ram_ctx(backend, s, agents)));
+    if (!in_vram(r)) return static_cast<int>(cache_rule_ctx(s, agents, ram_ctx(backend, s, agents)));
     if (engine_plans(s.model)) return engine_request(backend, s);
     const int fit = static_cast<int>(std::min<double>(kTopContext, vram_ctx_max(backend, s, agents)));
     return std::max(kContextBottom, fit / kContextGrain * kContextGrain);

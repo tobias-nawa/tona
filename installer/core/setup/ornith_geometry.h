@@ -50,6 +50,7 @@ inline Qwen35Hparams ornith_hparams() {
     h.n_head = f.n_head, h.n_head_kv = f.n_head_kv, h.head_dim = f.head_dim, h.rope_dims = f.rope_dims;
     h.dn_k_heads = f.dn_k_heads, h.dn_v_heads = f.dn_v_heads, h.dn_head_dim = f.dn_head_dim, h.dn_conv = f.dn_conv;
     h.n_expert = f.n_expert, h.n_expert_used = f.n_expert_used, h.expert_ff = f.expert_ff, h.shexp_ff = f.shexp_ff;
+    h.n_mtp = f.mtp > 0 ? 1 : 0;  // nextn_predict_layers of the file
     return h;
 }
 

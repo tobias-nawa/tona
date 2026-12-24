@@ -41,14 +41,23 @@ inline CacheChoiceInput q4_choice(const Q4CacheInput& in) {
     return c;
 }
 
+// True where the start has the MTP head as a variant of the rule
+inline bool q4_has_head(const Q4CacheInput& in) { return in.limits.enable_mtp && in.mtp_weight_bytes > 0; }
+
+// The rule's input with the head as one more variant (cache_choice.h): the drafter's price, the plain one beside it.
+// The engine's start and the setup both take it from here.
+inline CacheChoiceInput q4_head_choice(const Q4CacheInput& in) {
+    CacheChoiceInput c = q4_choice(in);
+    c.price_without_head = c.price;
+    c.price = backend::drafter_price(c.price, static_cast<int>(in.hp->n_expert), kQwen4ExpDrafterGain);
+    return c;
+}
+
 // The start with its MTP head as one more variant of the rule (cache_choice.h apply_head_choice); without a head
 // (switched off, no file) the plain rule
 inline bool q4_apply(const Q4CacheInput& in, bool ctx_auto, OffloadLimits& lim, KvPlanOptions& opt) {
-    CacheChoiceInput c = q4_choice(in);
-    if (!in.limits.enable_mtp || in.mtp_weight_bytes == 0) return apply_cache_choice(c, ctx_auto, lim, opt);
-    c.price_without_head = c.price;
-    c.price = backend::drafter_price(c.price, static_cast<int>(in.hp->n_expert), kQwen4ExpDrafterGain);
-    return apply_head_choice(c, ctx_auto, lim, opt);
+    if (!q4_has_head(in)) return apply_cache_choice(q4_choice(in), ctx_auto, lim, opt);
+    return apply_head_choice(q4_head_choice(in), ctx_auto, lim, opt);
 }
 
 }  // namespace tona::cuda

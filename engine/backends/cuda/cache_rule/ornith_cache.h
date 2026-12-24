@@ -48,14 +48,23 @@ inline backend::CachePlacement ornith_choose(const OrnithCacheInput& in) { retur
 
 inline backend::CachePlacement ornith_place(const OrnithCacheInput& in) { return place_placement(ornith_choice(in)); }
 
-inline bool ornith_apply(const OrnithCacheInput& in, bool ctx_auto, OffloadLimits& lim, KvPlanOptions& opt) {
+// True where the start has the MTP head as a variant of the rule
+inline bool ornith_has_head(const OrnithCacheInput& in) {
+    return in.limits.enable_mtp && in.weights->mtp > 0 && in.hp->n_mtp > 0;
+}
+
+// The rule's input with the head as one more variant (cache_choice.h): the drafter's price, the plain one beside it.
+// The engine's start and the setup both take it from here.
+inline CacheChoiceInput ornith_head_choice(const OrnithCacheInput& in) {
     CacheChoiceInput c = ornith_choice(in);
-    if (!in.limits.enable_mtp || in.weights->mtp == 0 || in.hp->n_mtp == 0)
-        return apply_cache_choice(c, ctx_auto, lim, opt);
-    // The head as one more variant of the rule (cache_choice.h apply_head_choice)
     c.price_without_head = c.price;
     c.price = backend::drafter_price(c.price, static_cast<int>(in.hp->n_expert), kQwen35MoeDrafterGain);
-    return apply_head_choice(c, ctx_auto, lim, opt);
+    return c;
+}
+
+inline bool ornith_apply(const OrnithCacheInput& in, bool ctx_auto, OffloadLimits& lim, KvPlanOptions& opt) {
+    if (!ornith_has_head(in)) return apply_cache_choice(ornith_choice(in), ctx_auto, lim, opt);
+    return apply_head_choice(ornith_head_choice(in), ctx_auto, lim, opt);
 }
 
 }  // namespace tona::cuda
