@@ -157,3 +157,27 @@ and the planner stops at 160,819 positions, so 205K does not fit; int8 reaches 1
 server takes more, so the server holds less). 160K is not reached. The longest length both formats reach: one code text of
 400,000 characters (about 148K tokens at 2.71 characters per token), `--ctx 155000`, blocks 0 to 8K, 8K to 32K, 32K to 64K,
 64K to 96K, 96K to 128K, 128K to 148K. The rule above stays.
+
+### Result of the long code text (2026-12-24)
+
+One code base in file order, 155,125 tokens (2.58 characters per token, not the 2.71 of the first text), `--ctx 155000`: the
+last segment of 7,669 tokens does not fit and is not scored, so 147,438 tokens are scored (both formats, same positions).
+int4 minus int8, nats per token, 95% interval by block bootstrap; mean NLL of int8 0.4403.
+
+| Block | n | Difference | Interval |
+|---|---|---|---|
+| 0 to 8K | 8,191 | +0.00104 | -0.00239 to +0.00493 |
+| 8K to 32K | 24,573 | +0.00535 | +0.00268 to +0.00821 |
+| 32K to 64K | 32,764 | +0.00257 | +0.00043 to +0.00478 |
+| 64K to 96K | 32,764 | +0.00353 | +0.00146 to +0.00562 |
+| 96K to 128K | 32,764 | +0.00249 | +0.00035 to +0.00453 |
+| 128K to 147K | 16,382 | +0.00261 | +0.00050 to +0.00486 |
+
+Whole text +0.00315. By the rule: every block mean is below +0.010 and every upper end is at most +0.00821, so no
+finding up to 147K. There is no growth with the position: the last block exceeds the first by +0.00156 (interval of the
+first block includes 0), and the blocks after 8K stay between +0.0025 and +0.0054. The growth seen in the first code text
+(+0.0016 to +0.0055 up to 96K) does not continue: in this text the blocks at 96K to 147K are not higher than those at 32K to
+64K. Prose (101K tokens): +0.0040, +0.0047, +0.0059, +0.0036, no growth. Taken together the loss of int4 against int8 is
+about +0.003 to +0.005 nats per token (0.7% to 1% of the mean NLL of 0.44 for code and 0.3% of 1.53 for prose) at every
+position up to 147K. Not covered: lengths above 147K (int8 does not reach them on this card), reasoning output, and a
+test that needs one exact detail from far back (needle test), which a mean over all tokens can hide.
