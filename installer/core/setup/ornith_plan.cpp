@@ -21,11 +21,21 @@ bool ornith_rule_applies(const std::string& backend, const std::string& model) {
     return backend == "cuda" && model == "ornith-1.5-35b-a3b";
 }
 
-int64_t ornith_rule_ctx(const Settings& s, int agents, int64_t asked, const tona::qwen35moe::MissCurve& curve) {
-    if (!ornith_rule_applies(s.backend, s.model) || !s.ctx_auto) return asked;
-    const tona::WeightPlan wp = ornith_weights();
-    const tona::Qwen35Hparams hp = ornith_hparams();
-    const tona::cuda::SeqLayout sl = tona::cuda::compute_seq_layout(hp, tona::cuda::kKvInt8Default);
+namespace {
+
+// The shipped file as the engine's planner takes it
+struct OrnithShape {
+    tona::WeightPlan wp = ornith_weights();
+    tona::Qwen35Hparams hp = ornith_hparams();
+    tona::cuda::SeqLayout sl = tona::cuda::compute_seq_layout(hp, tona::cuda::kKvInt8Default);
+};
+
+// The card, the file and the rates of the setup as the engine's planner takes them
+tona::cuda::OrnithCacheInput ornith_input(const Settings& s, int agents, int64_t asked, const OrnithShape& f,
+                                          const tona::qwen35moe::MissCurve& curve) {
+    const tona::WeightPlan& wp = f.wp;
+    const tona::Qwen35Hparams& hp = f.hp;
+    const tona::cuda::SeqLayout& sl = f.sl;
     tona::cuda::OrnithCacheInput in;
     in.weights = &wp, in.hp = &hp, in.layout = &sl;
     const auto reserve = static_cast<size_t>(engine_reserve_gb(s) * GB);
@@ -42,7 +52,28 @@ int64_t ornith_rule_ctx(const Settings& s, int agents, int64_t asked, const tona
     const double device = (s.gpu_gbs > 0 ? s.gpu_gbs : inkling::kCudaReferenceDeviceGbs) * GB;
     in.step = tona::cuda::ornith_step_shape(wp, hp, sl.kv_row(), device, link * inkling::kCudaMappedReadLinkShare);
     in.curve = curve;
-    return tona::cuda::ornith_choose(in).ctx;
+    return in;
+}
+
+}  // namespace
+
+int64_t ornith_rule_ctx(const Settings& s, int agents, int64_t asked, const tona::qwen35moe::MissCurve& curve) {
+    if (!ornith_rule_applies(s.backend, s.model) || !s.ctx_auto) return asked;
+    const OrnithShape f;
+    return tona::cuda::ornith_choose(ornith_input(s, agents, asked, f, curve)).ctx;
+}
+
+std::string ornith_second_chat_note(const std::string& backend, const Settings& s) {
+    if (!ornith_rule_applies(backend, s.model) || s.seqs < 2) return "";
+    const OrnithShape f;
+    tona::cuda::OrnithCacheInput in = ornith_input(s, s.seqs, s.ctx, f, tona::qwen35moe::kOrnithMissCurve);
+    tona::cuda::KvPlanOptions opt;
+    tona::cuda::ornith_apply(in, s.ctx_auto, in.limits, opt);  // as the engine's start does, before the reserve
+    const auto plan = [&](const tona::cuda::OffloadLimits& l) {
+        return tona::cuda::plan_offload_vram_split(f.wp, f.hp, f.sl, l, opt);
+    };
+    const auto c = tona::cuda::choose_seq_step(in.limits, plan, nullptr, kContextLossShare, false);
+    return std::string("with ") + std::to_string(s.seqs) + " agents: " + tona::backend::second_chat_text(c);
 }
 
 }  // namespace tona::install

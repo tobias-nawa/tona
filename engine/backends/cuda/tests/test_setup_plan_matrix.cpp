@@ -321,6 +321,25 @@ void test_split_keeps_the_request_the_lowering_would_cut() {
     EXPECT(op.kv_pinned_bytes <= 2ull * 262144 * 11520);
 }
 
+// The text the setup shows for two agents is the case the engine's start log names, from the same function
+void test_second_chat_case_agrees() {
+    const tona::Qwen35Hparams hp = ornith_hp();
+    const SeqLayout sl = compute_seq_layout(hp, true);
+    const tona::WeightPlan wp = ornith_weights();
+    for (const int card : {8, 12, 16, 24}) {
+        const in::Settings s = setup_of("cuda", kOrnith, card, 2);
+        OffloadLimits lim = limits_of(s, card);
+        lim.max_ctx = s.ctx, lim.seqs = 2;
+        const KvPlanOptions opt;
+        const auto plan = [&](const OffloadLimits& l) { return plan_offload_vram_split(wp, hp, sl, l, opt); };
+        const auto c = choose_seq_step(lim, plan, nullptr, tona::kContextLossShare, false);
+        const std::string note = in::ornith_second_chat_note("cuda", s);
+        std::printf("card %d GB: engine \"%s\", setup \"%s\"\n", card, tona::backend::second_chat_text(c),
+                    note.c_str());
+        EXPECT(note.ends_with(tona::backend::second_chat_text(c)));
+    }
+}
+
 }  // namespace
 
 // The table puts the MTP layer's K and V of the Ornith on HIP in graphics memory (drafter_vram_bytes). That is what
@@ -411,6 +430,7 @@ int main() {
         test_inkling_shape_is_the_hyperparameters();
         test_lowering();
         test_split_keeps_the_request_the_lowering_would_cut();
+        test_second_chat_case_agrees();
         test_hip_ornith_mtp_layer_stays_in_vram();
         test_split_policy_is_the_planners();
         test_ornith_rule_setup_not_above_engine();

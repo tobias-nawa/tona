@@ -132,7 +132,7 @@ Plan plan_kv_split(const KvShape& sh, const OffloadLimits& lim, const KvPlanOpti
 // plan_fn(limits) is the model's own planner; step_ms is its price by slots, null while no curve is measured.
 template <class PlanFn>
 backend::SecondChat choose_seq_step(OffloadLimits& lim, PlanFn&& plan_fn, const std::function<double(int)>& step_ms,
-                                    double budget) {
+                                    double budget, bool log = true) {
     if (lim.seqs <= 1) return {lim.seq_step};
     // A reserve that moves the lone chat's KV off the card (a split the lone chat would not have) is no reserve: the
     // lone chat keeps the placement it has alone
@@ -147,8 +147,9 @@ backend::SecondChat choose_seq_step(OffloadLimits& lim, PlanFn&& plan_fn, const 
     };
     const backend::SecondChat c = backend::choose_second_chat(slots_of, step_ms, budget, lim.seq_step);
     lim.seq_step = c.step;
-    std::fprintf(stderr, "second chat: %s (reserve %lld cells; a lone chat keeps %d of %d slots per layer)\n",
-                 backend::second_chat_text(c), static_cast<long long>(c.step), slots_of(c.step), slots_of(0));
+    if (log)
+        std::fprintf(stderr, "second chat: %s (reserve %lld cells; a lone chat keeps %d of %d slots per layer)\n",
+                     backend::second_chat_text(c), static_cast<long long>(c.step), slots_of(c.step), slots_of(0));
     return c;
 }
 

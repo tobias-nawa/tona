@@ -20,4 +20,9 @@ bool ornith_rule_applies(const std::string& backend, const std::string& model);
 int64_t ornith_rule_ctx(const Settings& s, int agents, int64_t asked,
                         const tona::qwen35moe::MissCurve& curve = tona::qwen35moe::kOrnithMissCurve);
 
+// "two chats at the same time" or "two chats take turns" for the agents of the setup, from the function the engine
+// calls at its start (kv_plan.h choose_seq_step); empty where the engine does not plan this model with it or with one
+// agent
+std::string ornith_second_chat_note(const std::string& backend, const Settings& s);
+
 }  // namespace tona::install

@@ -52,7 +52,7 @@ const kvrows::BackendRow& row_of(const std::string& backend, const std::string& 
 }
 
 // Graphics memory the cache may take: the card less the dense weights, the extra agents' state, the minimum of expert
-// slots, and at most the model's share of the memory
+// slots, at most the model's share; the others sit in it and grow later (core/memory/seq_kv_terms.h)
 double vram_allowance_gb(const kvrows::BackendRow& r, const Settings& s, int agents) {
     const ModelMemoryProfile& mem = model_memory_of(s);
     const double base = mem.vram_base_gb + std::max(0, agents - 1) * mem.vram_seq_gb;
@@ -69,7 +69,6 @@ bool engine_plans(const std::string& model) { return model == "inkling-2-mini-iq
 
 bool in_vram(const kvrows::BackendRow& r) { return r.placement == kvrows::Placement::Vram; }
 
-// Longest context in tokens for the first agent; the others sit in the allowance and grow later (seq_kv_terms.h)
 double vram_ctx_max(const std::string& backend, const Settings& s, int agents) {
     const kvrows::BackendRow& r = row_of(backend, s.model);
     const double pos = kv_bytes_per_pos(backend, s.model, s.drafter);
@@ -485,6 +484,7 @@ std::vector<Note> kv_context_notes(const std::string& backend, const Settings& s
             {false, std::format("the card holds a context of about {}K for {} {}; the engine lowers a larger one "
                                 "to that",
                                 ctx / 1024, agents, agents == 1 ? "agent" : "agents")});
+    if (const std::string t = ornith_second_chat_note(backend, s); !t.empty()) n.push_back({false, t});
     const int most = kv_max_agents(backend, s.model);
     if (agents < most && ctx >= kContextFloor) {
         const double each = vram_ctx_max(backend, s, agents + 1);
