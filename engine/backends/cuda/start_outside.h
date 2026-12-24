@@ -11,6 +11,7 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -103,7 +104,9 @@ inline bool outside_record(const std::filesystem::path& dir, const OutsideKey& k
         }
     v.push_back(fresh);
     if (v.size() > kOutsideMaxEntries) v.erase(v.begin(), v.end() - static_cast<std::ptrdiff_t>(kOutsideMaxEntries));
-    const std::filesystem::path tmp = dir / "outside-vram.tmp";
+    // a name of its own per writer: two processes never write the same temporary file
+    const std::filesystem::path tmp =
+        dir / ("outside-vram." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".tmp");
     {
         std::ofstream out(tmp, std::ios::trunc);
         for (const OutsideEntry& e : v) out << e.key << '\t' << e.last << '\t' << e.before << '\n';
