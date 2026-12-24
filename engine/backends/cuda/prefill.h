@@ -18,6 +18,7 @@
 #include "backends/cuda/kernels/moe_tc_gemm.h"
 #include "backends/cuda/mtp.h"
 #include "backends/cuda/offload.h"
+#include "backends/cuda/prefill/kv_cold_stage_run.h"
 #include "backends/cuda/prefill_early.h"
 #include "backends/cuda/prefill_stages.h"
 #include "backends/cuda/prefill_tap.h"
@@ -121,7 +122,8 @@ struct YieldAt {
 
 class PrefillEngine {
 public:
-    PrefillEngine(const Weights& w, const Qwen35Hparams& h, int chunk_size, cudaStream_t st, bool has_watchdog = false);
+    PrefillEngine(const Weights& w, const Qwen35Hparams& h, int chunk_size, cudaStream_t st, bool has_watchdog = false,
+                  const ColdStageSpec& stage = {});
     ~PrefillEngine();
     PrefillEngine(const PrefillEngine&) = delete;
     PrefillEngine& operator=(const PrefillEngine&) = delete;
@@ -174,6 +176,13 @@ private:
     void yield_after_chunk(const PrefillReq& req, backend::PrefillYieldState& ys, cudaStream_t st, bool more);
     void yield_to_others(const PrefillReq& req, backend::PrefillYieldState& ys, cudaStream_t st, const YieldAt& at);
     int borrowed_evict_layers() const;
+    size_t bump_stage(uint8_t* base, size_t off);
+    void run_chunk_layers(const PrefillReq& req, backend::PrefillYieldState& ys, int nt, int64_t pos0, cudaStream_t st);
+    template <class Args>
+    void bind_cold(SeqState& seq, uint32_t attn_idx, Args& args) const {
+        bind_kv_cold(seq, attn_idx, args);
+        stage_.bind_args(args);
+    }
     void split_early(std::vector<int>& host_exps, std::vector<std::pair<int, int>>& hit);
     void run_early_experts(const DevMoe& moe, const std::vector<std::pair<int, int>>& hit, cudaStream_t st);
     void enqueue_host_batch(const HostLayerExps& he, const std::vector<int>& host_exps, size_t start, size_t cnt,
@@ -196,6 +205,7 @@ private:
     bool own_moe_ = true;
     bool run_grouped(const TcWeights& tw, const std::vector<std::pair<int, int>>& experts, cudaStream_t st);
     bool borrowed_ = false;
+    ColdStageRun stage_;  // the cold KV cells of the attention layer being run, on the card (kv_cold_stage_run.h)
     size_t w_f16_elems_ = 0;
     size_t a_f16_elems_ = 0;
     size_t y_elems_ = 0;

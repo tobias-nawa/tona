@@ -42,6 +42,8 @@ void NhPrefillEngine::yield_to_others(const NhPrefillRunReq& req, backend::Prefi
         *req.yield, ys,
         [&] {
             cuda_check(cudaStreamSynchronize(st), "nh pf yield sync");
+            stage_.barrier(st);  // others read and stash the host buffer: the layers done so far are in it
+            stage_.require_clean("a hand-over to other conversations");
             cuda_check(cudaStreamSynchronize(copy_stream_.get()), "nh pf yield copy sync");
             if (bytes == 0) return;
             if (yield_save_.bytes() < bytes) yield_save_.alloc(bytes);

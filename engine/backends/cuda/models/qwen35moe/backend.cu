@@ -96,6 +96,16 @@ void apply_cache_rule(const Qwen35MoeModel& m, const DeviceInfo& dev, const SeqL
     log_cache_choice(asked, lim, opt);
 }
 
+// The cold KV scratch of the prefill did not fit the loan of the tail layers
+void log_stage_off(const OffloadPlan& op) {
+    if (op.stage_wanted_bytes == 0) return;
+    std::fprintf(
+        stderr,
+        "CUDA qwen35moe: cold KV staging for the prefill is off: %.0f MiB of scratch do not fit the loan of the "
+        "tail layers; the prefill reads the cold cells over PCIe\n",
+        static_cast<double>(op.stage_wanted_bytes) / 1048576.0);
+}
+
 class CudaBackend final : public backend::Backend {
 public:
     CudaBackend(const Qwen35MoeModel& m, const backend::CreateOptions& o)
@@ -126,6 +136,7 @@ public:
         note_lowered_ctx("CUDA backend", planned_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.max_ctx;
         log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);
+        log_stage_off(op);
         if (!op.dense_fits) {
             throw std::runtime_error(
                 cuda_refusal_text("Qwen 3.5", op.fixed_vram_bytes, op.usable_vram_bytes, lim.reserve_vram, dev_));
@@ -143,7 +154,9 @@ public:
                                         RunnerLimits{max_ctx_, seqs, op.mtp_enabled, op.kv_hot, sl.kv_row8 > 0});
         vs.step(get_free, "runner", run_->allocated_bytes(), dev_round_loss().load());
         if (op.prefill_chunk > 0) {
-            pf_ = std::make_unique<PrefillEngine>(*w_, m.hp(), op.prefill_chunk, run_->stream(), dev_.has_watchdog);
+            pf_ = std::make_unique<PrefillEngine>(
+                *w_, m.hp(), op.prefill_chunk, run_->stream(), dev_.has_watchdog,
+                ColdStageSpec{op.stage_cells, sl.kv_k_one(), sl.kv_v_one(), "qwen35moe"});
         }
         vs.step(get_free, "prefill", pf_ ? pf_->allocated_bytes() : 0, dev_round_loss().load());
         vram_tick_.init(dev_);

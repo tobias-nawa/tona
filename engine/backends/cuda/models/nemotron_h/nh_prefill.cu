@@ -68,6 +68,11 @@ void NhPrefillEngine::bind_workspace(uint8_t* base, size_t cap) {
     a_f16_elems_ = T * max_in;
     m_.w_f16 = c.take<__half>(max_w);
     m_.a_f16 = c.take<__half>(T * max_in);
+    if (stage_.configured()) {
+        // The cold KV cells of the layer being run live from before the layer to after it: outside the phases
+        uint8_t* k = c.take<uint8_t>(stage_.spec().k_bytes());
+        stage_.place(k, c.take<uint8_t>(stage_.spec().v_bytes()));
+    }
     const size_t ph_off = c.off;
 
     // Phase A (Mamba-2)
@@ -105,8 +110,9 @@ void NhPrefillEngine::bind_workspace(uint8_t* base, size_t cap) {
 }
 
 NhPrefillEngine::NhPrefillEngine(const NemotronHMoeModel& m, const NhWeights& w, int chunk_size, int64_t max_ctx,
-                                 cudaStream_t st)
+                                 cudaStream_t st, const ColdStageSpec& stage)
     : w_(w), h_(m.hp()), chunk_size_(chunk_size), max_ctx_(max_ctx) {
+    stage_.set(stage);
     nh_check_shapes(h_, w_.plan(), compute_nh_seq_layout(h_, m.layers()));
     if (chunk_size_ <= 0) return;
     tap_.open(static_cast<int>(h_.n_layer), static_cast<int>(h_.d));
@@ -131,8 +137,22 @@ NhPrefillEngine::NhPrefillEngine(const NemotronHMoeModel& m, const NhWeights& w,
     stage_down_off_ = nh_align256(max_up_eb);
     stage_exp_stride_ = nh_align256(stage_down_off_ + max_down_eb);
 
-    const size_t need_pool = estimate_nh_prefill_pool_bytes(h_, chunk_size_, w_.plan().max_exp_bytes,
-                                                            w_.plan().max_expert_ff, w_.plan().max_n_used, max_nkv_);
+    size_t need_pool = estimate_nh_prefill_pool_bytes(h_, chunk_size_, w_.plan().max_exp_bytes, w_.plan().max_expert_ff,
+                                                      w_.plan().max_n_used, max_nkv_);
+    if (stage_.configured()) {
+        // The scratch is the loan's: never a separate allocation the plan did not count
+        const size_t with_stage = need_pool + stage_.spec().bytes() + 512;
+        if (w_.borrow_ptr() && w_.borrow_bytes() >= with_stage) {
+            need_pool = with_stage;
+            stage_.log_choice();
+        } else {
+            std::fprintf(stderr,
+                         "CUDA nemotron_h_moe: cold KV staging for the prefill is off: the pool with it (%.0f MiB) "
+                         "does not fit the loan\n",
+                         static_cast<double>(with_stage) / 1048576.0);
+            stage_.drop();
+        }
+    }
     if (w_.borrow_ptr() && w_.borrow_bytes() >= need_pool) {
         borrow_ = true;
         bind_workspace(static_cast<uint8_t*>(w_.borrow_ptr()), w_.borrow_bytes());
@@ -268,7 +288,7 @@ void NhPrefillEngine::run_attn_layer(NhSeqState& seq, uint32_t l, uint32_t a_idx
                               static_cast<const kern::StepParams*>(m_.step),
                               nkv,
                               hd};
-    bind_kv_cold(seq, a_idx, ka);
+    bind_cold(seq, a_idx, ka);
     kern::k_kv_store_plain<<<dim3(nkv, n_tok), 128, 0, st>>>(ka);
 
     if (hd == 128) {
@@ -281,7 +301,7 @@ void NhPrefillEngine::run_attn_layer(NhSeqState& seq, uint32_t l, uint32_t a_idx
                                  hd,
                                  static_cast<int>(pos0),
                                  n_tok};
-        bind_kv_cold(seq, a_idx, pa);
+        bind_cold(seq, a_idx, pa);
         kern::launch_gqa_prefill_tc_128(pa, st);
     } else {
         kern::AttnDecodeArgs da{m_.at_q,
@@ -295,7 +315,7 @@ void NhPrefillEngine::run_attn_layer(NhSeqState& seq, uint32_t l, uint32_t a_idx
                                 nkv,
                                 hd,
                                 n_tok};
-        bind_kv_cold(seq, a_idx, da);
+        bind_cold(seq, a_idx, da);
         kern::k_gqa_plain_gen<<<dim3(nh, n_tok), 32, 0, st>>>(da);
     }
     const int total_aq = n_tok * aq;
@@ -357,7 +377,9 @@ void NhPrefillEngine::run_block(const NhPrefillRunReq& req, uint32_t l, int nt, 
     if (dl.kind == BoltBlockKind::Mamba2) {
         run_mamba_layer(*req.seq, l, mamba_idx_map_[l], nt, st);
     } else if (dl.kind == BoltBlockKind::Attention) {
+        stage_.begin(*req.seq, attn_idx_map_[l], pos0, nt, st);
         run_attn_layer(*req.seq, l, attn_idx_map_[l], nt, pos0, st);
+        stage_.end(*req.seq, attn_idx_map_[l], st);
         prof_.mark(st, "attention");
     } else {
         run_moe_layer(l, nt, req.offload, st);
@@ -374,6 +396,7 @@ void NhPrefillEngine::run(const NhPrefillRunReq& req, cudaStream_t st) {
     if (borrow_ && req.offload && w_.borrow_layers() > 0) req.offload->evict_tail_layers(w_.borrow_layers());
     if (req.nll) req.nll->assign(req.n > 1 ? req.n - 1 : 0, 0.0f);
     backend::PrefillYieldState ys = req.yield ? backend::make_yield_state(*req.yield) : backend::PrefillYieldState{};
+    stage_.reset(st);
     for (int off = 0; off < req.n; off += chunk_size_) {
         stop_prefill_if_asked(req.stop, st, "nh pf abort sync");
         const int nt = std::min(chunk_size_, req.n - off);
@@ -386,6 +409,7 @@ void NhPrefillEngine::run(const NhPrefillRunReq& req, cudaStream_t st) {
         }
         prof_.end_pass(st, nt);
         if (req.nll) compute_chunk_nll(nt, off, req.n, req.tokens, *req.nll, st);
+        stage_.barrier(st);  // every cold cell of the chunk is in the host buffer before the position moves on
         for (int i = 0; i < nt; ++i) req.seq->tokens.push_back(req.tokens[off + i]);
         req.seq->pos += nt;
         yield_after_chunk(req, ys, off + nt < req.n, st);
