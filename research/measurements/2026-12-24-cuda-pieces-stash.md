@@ -107,8 +107,47 @@ starts, and `AnonHugePages` read 0 kB after every start. Not pursued.
 - The scatter of the stash time between starts is first-touch cost of the fresh buffer on this host. A reused buffer would
   remove it but holds one stash of RAM between stashes and sits in shared code; not built.
 
-## Not measured
+## Stall of a second running answer during the SSD save (Inkling 2 Mini IQ3_S, RTX 5060 Ti 16 GB)
 
-The longest pause of a second running answer during the SSD write (before and after) on CUDA: the first attempt failed
-because the chat was larger than the context (HTTP 400 at the second turn); a dry run with the mini model works since;
-the real run is pending.
+Question: does the stream S in the other slot stand still for less time when the saved chat A goes to the SSD in pieces
+(CUDA pieces, binary `6aa77a13`) than with the whole copy (the head without the CUDA pieces)? Harness: A of 9,113 tokens
+plus a second turn of 2,138 tokens, S decodes 6,000 tokens, C (20 tokens) is sent 1 s after A's answer; server time stamps
+per line; window = save end minus its duration, 0.05 s on each side; the script ends non-zero if no save line lies between
+A's long turn and C's first token. `TONA_TEST_STASH_RESERVE_GB=1000` (free RAM 204 to 214 GB, so no whole copy is accepted),
+two starts per build in the order before, after, after, before.
+
+| Start | Save of 11,251 tokens | S longest gap around the save | S tokens in the save window | C first token after send |
+|---|---|---|---|---|
+| before 1 | 539 ms | 3.065 s | 0 | 5.46 s |
+| after 1 | 626 ms | 3.058 s | 0 | 5.51 s |
+| after 2 | 702 ms | 3.352 s | 0 | 5.71 s |
+| before 2 | 595 ms | 3.345 s | 0 | 5.89 s |
+
+The pieces change nothing here: S stands still for the same 3.1 to 3.4 s with both builds. The 3 s are, from the time
+stamps: prefill of A's 2,138 new tokens 1.5 to 1.6 s, restore of A (RAM 61 to 118 ms, SSD 210 to 317 ms) 0.3 to 0.4 s, the
+save 0.54 to 0.70 s, and about 0.3 s of switching between passes.
+
+Why the pieces do not help in this case: with a reserve of 1000 GB the engine rates free RAM as critical ("Memory
+pressure (critical): evicted 1 stashed prompt" before A's turn) and the save runs from `keep_current()` when A's turn ends.
+That path (`displace.cpp`, loop over `pieces_pump`) writes all pieces in one go, and no pass of S runs in between. The
+pieces let S run only when the file is written while another request waits for the slot (`wait_for_displacement`, one
+piece per scheduler round), as in the HIP measurement (longest gap 0.72 s to 0.17 s). At a switch forced by critical memory
+the pieces change nothing; the stall is the same as before. A first start with a reserve of 100 GB (below the free RAM)
+wrote nothing: the RAM stash took the chat; its results are not used.
+
+A start with the reserve at 300 GB (above a quarter of the reserve, so not critical) was tried with the mini model only:
+A is still written when its turn ends in both builds, not when C arrives. The case "free RAM below the reserve but not
+critical, the file written while a request waits" is therefore not reached by forcing the reserve alone; no real-model
+numbers exist for it.
+
+## Open points
+
+- Delta save. In the runs above 9,113 of the 11,251 tokens (81%) were read from a file a second before and written again;
+  only 2,138 rows (about 0.12 GB of 0.62 GB) are new. Writing only those would take about 0.13 s instead of 0.54 to 0.70 s,
+  0.4 to 0.57 s of the 3 s. The file format would need an append segment that names its base file and the base's checksum,
+  so a reader can refuse a changed base; a rule for what happens when the base is evicted or replaced (the segment is
+  useless alone: either the save writes a whole file again or the segment is dropped); and a rule for a torn append
+  (the segment is written to a temporary name and renamed when complete, the base stays valid at every point). The planes
+  are stored plane after plane, so the new rows of each plane need their own offsets in the segment. Not built.
+- Real-model checks of the pieces on CUDA: the six mini models are identical and restore equal; a run with the real
+  Ministral and Inkling is not done.
