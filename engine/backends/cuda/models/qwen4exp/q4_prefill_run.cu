@@ -23,6 +23,7 @@ void Q4PrefillEngine::run(const Q4PrefillReq& req, cudaStream_t st) {
     Q4SeqState& seq = *req.seq;
     if (seq.pending_nb != 0) throw std::logic_error("CUDA q4 prefill: uncommitted pass");
     seq.has_image |= check_prompt_ids(req);
+    stage_.reset(st);
     if (req.offload) {
         if (borrowed_) {
             req.offload->evict_tail_layers(w_.borrow_layers());
@@ -143,7 +144,7 @@ void Q4PrefillEngine::run_sweep(const Q4PrefillReq& req, int s0, backend::Prefil
         yield_after_layer(req, ys, l, st);
     }
     bind_lane(-1);
-    stage_barrier(st);  // every cold cell this sweep wrote is in the host buffer before the position moves on
+    stage_.barrier(st);  // every cold cell this sweep wrote is in the host buffer before the position moves on
     for (int c = 0; c < sw_.n_chunks; ++c) {
         if (sw_.ple_done[static_cast<size_t>(c)]) continue;
         const int nt = std::min(T, sw_.span - c * T);
@@ -158,7 +159,7 @@ void Q4PrefillEngine::run_sweep(const Q4PrefillReq& req, int s0, backend::Prefil
 void Q4PrefillEngine::sweep_layer(const Q4PrefillReq& req, uint32_t l, bool pipe, cudaStream_t st) {
     ring_step(st);
     const bool staged_layer = w_.layers()[l].is_qsa;
-    if (staged_layer) stage_begin(*req.seq, qsa_idx_map_[l], st);
+    if (staged_layer) stage_.begin(*req.seq, qsa_idx_map_[l], sw_.base_pos, sw_.span, st);
     const bool tail = pipe && (!ring_on_ || ring_.oversize(l)) && !env::integer("TONA_CUDA_PF_NOTAIL", 0);
     if (tail) tail_prefetch(l, req.offload);
     for (int c = 0; c < sw_.n_chunks; ++c) {
@@ -175,7 +176,7 @@ void Q4PrefillEngine::sweep_layer(const Q4PrefillReq& req, uint32_t l, bool pipe
     else if (pipe)
         moe_chunk(req, l, sw_.n_chunks - 1, st);
     tap_sweep_layer(l, st);
-    if (staged_layer) stage_end(*req.seq, qsa_idx_map_[l], st);
+    if (staged_layer) stage_.end(*req.seq, qsa_idx_map_[l], st);
 }
 
 // TONA_TAP_OUT (test): after layer l every chunk of the sweep holds its final residual streams in its slice of R0

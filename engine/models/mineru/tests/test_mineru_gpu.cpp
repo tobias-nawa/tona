@@ -7,11 +7,13 @@
 #include <cmath>
 #include <filesystem>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "models/mineru/fast_ops.h"
 #include "models/mineru/generate.h"
+#include "models/mineru/gpu_pieces.h"
 #include "models/mineru/gpu_reader.h"
 #include "models/mineru/oracle_engine.h"
 #include "models/mineru/tests/mini_mineru_fixture.h"
@@ -63,6 +65,37 @@ void test_plan(const Pair& pair) {
     }
     EXPECT(choose_placement(b, b.streamed() - 1) == GpuPlacement::None);
     EXPECT(choose_placement(b, 0) == GpuPlacement::None);
+}
+
+// The list of device allocations (gpu_pieces.h) against the plan's formula: unique names, and the same bytes up to the
+// start of each piece on 256 bytes (the text work area also has 4096 bytes of slack per sequence in the formula)
+void test_piece_lists(const Pair& pair) {
+    const Gguf gt(pair.text), gv(pair.vision);
+    const TextHparams th = read_text_hparams(gt);
+    const VisionHparams vh = read_vision_hparams(gv);
+    const TextWeights tw = bind_text(gt, th);
+    const VisionWeights vw = bind_vision(gv, vh);
+    for (const GpuPlacement placement : {GpuPlacement::Resident, GpuPlacement::Streamed}) {
+        for (int seqs = 1; seqs <= 16; seqs *= 2) {
+            ReaderLimits lim = reader_limits(th, vh);
+            lim.max_seqs = seqs;
+            const ReaderBytes need = reader_bytes(th, tw, vh, vw, lim);
+            const ReaderBuild build{&th, &tw, &vh, &vw, lim, placement, {}};
+            const auto tower = tower_pieces(build), text = text_pieces(build);
+            std::set<std::string> names;
+            for (const auto* list : {&tower, &text}) {
+                names.clear();
+                for (const ReaderPiece& p : *list) EXPECT(p.bytes > 0 && names.insert(p.name).second);
+            }
+            const int64_t weights = placement == GpuPlacement::Resident ? need.tower_weights : 2 * need.tower_layer;
+            const int64_t tower_plan = weights + need.tower_fixed + need.tower_params + need.tower_work;
+            const int64_t pad = 256 * static_cast<int64_t>(tower.size());
+            EXPECT(pieces_bytes(tower) >= tower_plan && pieces_bytes(tower) <= tower_plan + pad);
+            const int64_t text_plan = need.text_weights + need.text_kv + need.text_work;
+            const int64_t text_pad = 256 * static_cast<int64_t>(text.size()) + 4096 * seqs;
+            EXPECT(pieces_bytes(text) + text_pad >= text_plan && pieces_bytes(text) <= text_plan + text_pad);
+        }
+    }
 }
 
 // What the oracle computes for the patch embedding (its linear over the frame of every temporal kernel, summed)
@@ -289,6 +322,7 @@ int main() {
     return tona::test::run("test_mineru_gpu", [&] {
         const Pair pair;
         test_plan(pair);
+        test_piece_lists(pair);
         test_inputs(pair);
         test_batched_loop(pair);
         test_gpu_failure_falls_back(pair);

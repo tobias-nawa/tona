@@ -12,14 +12,17 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <vector>
 
+#include "backends/hip/platform/guarded_copy.h"
 #include "backends/hip/runtime/inkling/pick_counts.h"
 #include "backends/hip/runtime/inkling/read_counts.h"
 #include "backends/hip/runtime/inkling/weights.h"
 #include "base/env.h"
 #include "core/backend_types.h"
+#include "core/memory/state_block.h"
 #include "models/inkling/inkling2_loop.h"
 #include "models/inkling/vram_constants.h"
 #include "models/kv_int8.h"
@@ -85,22 +88,44 @@ public:
     void rollback(int m);
     void reset();
     void set_pos(int64_t pos) { pos_ = pos; }
+    // The rows [row0, row0 + rows) of the global caches (the main layers' and the drafter's) that the conversation that
+    // runs owns (core/memory/kv_regions.h): position p lives in row row0 + p, and a pass that would end beyond `rows`
+    // throws before it writes, because the rows after the region belong to another conversation. The default is the
+    // whole cache. The decode and verify graphs hold the cache pointers: each first row has its own set.
+    void set_region(int64_t row0, int64_t rows);
+    int64_t region_rows() const { return region_rows_; }
+    // Rows [from, from + rows) of every global cache down to `to` (to < from), for a lone owner that moves down
+    void move_rows(int64_t from, int64_t to, int64_t rows);
     // Prompt-end state (conv histories + local window rings + optional DSpark state) and global KV export/import
     size_t state_bytes() const;
     size_t kv_row_bytes() const;
-    void export_state(uint8_t* host) const;
+    // Through the bounce ring of GuardedCopy; `relief` gives the host memory back when a copy stalls (then CopyStalled)
+    void export_state(uint8_t* host, const GuardedCopy::Relief& relief) const;
     void import_state(const uint8_t* host);
-    void export_kv(uint8_t* host, int64_t n_pos) const;
+    void export_kv(uint8_t* host, int64_t n_pos, const GuardedCopy::Relief& relief) const;
     // Device buffer and bytes of one position of every plane export_kv writes (a global layer's K and V, or its int8
     // cache, then the drafter's), in its order; rows [row0, row0 + rows) of one plane to `host`
     std::vector<std::pair<const uint8_t*, size_t>> kv_planes() const;
     void export_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* host) const;
     void import_kv(const uint8_t* host, int64_t n_pos);
+    // The pieces of state and of the first n_pos rows of the global caches (host side in export order) for one pipeline
+    std::vector<GuardedCopy::Region> state_regions(uint8_t* host) const;
+    std::vector<GuardedCopy::Region> kv_regions(uint8_t* host, int64_t n_pos) const;
     bool has_dspark() const { return dspark_ != nullptr; }
     void draft(int m, int32_t last_tok, const float* anchor_emb, int nb, std::vector<int32_t>& tokens,
                std::vector<float>& probs);
     int64_t pos() const { return pos_; }
     size_t vram_bytes() const;
+    // The global layers' K and V (or int8) planes of the main model are slices of this one block, never freed: the
+    // page reader borrows it between passes (Backend::lend_scratch) while the used rows wait in host memory
+    void* kv_block() const { return kv_block_; }
+    size_t kv_block_bytes() const { return kv_block_floats_ * sizeof(float); }
+    void kv_block_clear();
+    // The live rows of the conversations (spans of rows) in the block, in host memory and back; the pieces and their
+    // rules are listed at the start (kv_state_), so a plane that is not listed stops the start
+    size_t kv_saved_bytes(const std::vector<backend::RowSpan>& live) const;
+    void kv_block_save(uint8_t* host, const std::vector<backend::RowSpan>& live);
+    void kv_block_load(const uint8_t* host, const std::vector<backend::RowSpan>& live);
     // what the driver holds for the weights, the buffers and caches, and the drafter, each hipMalloc rounded up to its
     // granule (device_arena.h), and the allocations behind them
     struct ArenaTotals {
@@ -139,8 +164,29 @@ private:
         uint8_t* K8 = nullptr;                     // int8 cache of a global visit [max_ctx][kv8::row_bytes] (kv8_)
     };
 
+    // The cache of a global visit from the first row of the region; the ring of a local visit is state, not shifted
+    _Float16* kptr(const Slot& s, bool local) const { return local || !s.K ? s.K : s.K + (size_t)row0_ * kv_cells(); }
+    _Float16* vptr(const Slot& s, bool local) const { return local || !s.V ? s.V : s.V + (size_t)row0_ * kv_cells(); }
+    uint8_t* k8ptr(const Slot& s, bool local) const {
+        const size_t row = tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
+        return local || !s.K8 ? s.K8 : s.K8 + (size_t)row0_ * row;
+    }
+    size_t kv_cells() const { return (size_t)h_.n_head_kv * h_.head_dim; }
+    struct GraphSet {
+        hipGraphExec* exec = nullptr;
+        hipGraphExec* verify[kVerify + 1] = {};
+    };
+    std::map<int64_t, GraphSet> graph_sets_;  // the sets of the other first rows
+    int64_t row0_ = 0, region_rows_ = 0;
     float* alloc(size_t floats);
     uint8_t* alloc_kv8(size_t cells);  // the int8 cache of one global visit
+    size_t kv8_row() const {
+        return (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
+    }
+    void carve_kv(int64_t max_ctx);  // one allocation for the planes of all global visits (see kv_block())
+    float* kv_carve(size_t floats);  // the next slice of it, aligned like an arena slice
+    size_t kv_carved_floats_ = 0;
+    int kv_planes_ = 0;
     void release() noexcept;
     void alloc_buffers();
     void alloc_slots(int64_t max_ctx);
@@ -223,6 +269,9 @@ private:
     std::vector<Slot> slots_;
     DeviceArena arena_;  // the buffers of alloc(), from large blocks (device_arena.h)
     size_t vram_ = 0;
+    std::unique_ptr<backend::StateBlock> kv_state_;
+    float* kv_block_ = nullptr;
+    size_t kv_block_floats_ = 0;
     float *hist_, *hist_snap_, *hist_steps_ = nullptr;  // conv states, save point, and per-step verify snapshots
     float *feat_buf_ = nullptr, *anchor_emb_dev_ = nullptr;
     size_t hist_floats_ = 0;

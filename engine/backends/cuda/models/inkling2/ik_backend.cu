@@ -5,11 +5,13 @@
 // convolution histories back and replays m tokens (the caches need nothing: global rows are appended, the rings of the
 // local layers are wider than a pass). Everything is resident: the context is what the VRAM leaves after the weights.
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
 #include <string>
 
+#include "backends/cuda/cache_rule/state_block_copy.h"
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/gemm/dense_gemm.h"
@@ -19,14 +21,18 @@
 #include "backends/cuda/models/inkling2/ik_expert_order.h"
 #include "backends/cuda/models/inkling2/ik_forward.h"
 #include "backends/cuda/models/inkling2/ik_geometry.h"
+#include "backends/cuda/models/inkling2/ik_make_plan.h"
 #include "backends/cuda/models/inkling2/ik_mem_stages.h"
 #include "backends/cuda/models/inkling2/ik_ring_budget.h"
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "backends/cuda/plan.h"
+#include "backends/cuda/vision_lend.h"
 #include "backends/cuda/vram_tick.h"
 #include "core/host_logits.h"
 #include "core/memory/host_leave.h"
 #include "core/memory/kv_fit.h"
+#include "core/memory/kv_rows.h"
+#include "core/memory/resident_slots.h"
 #include "models/inkling/host_read_price.h"
 #include "models/inkling/kv_format.h"
 #include "models/inkling/pass_choice.h"
@@ -35,109 +41,6 @@
 
 namespace tona::cuda {
 namespace {
-
-IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,
-                            bool has_drafter = false) {
-    const Inkling2Hparams& h = m.hp();
-    double host_ram = backend::free_ram_bytes();
-    size_t usable = effective_free_vram(dev.free_vram, dev.total_vram, static_cast<size_t>(std::max(0.0, host_ram)),
-                                        dev.integrated);
-    const size_t reserve = cuda_startup_reserve_bytes(usable, dev.total_vram, dev.has_watchdog, dev.integrated);
-    const double cap_gb = backend::vram_limit_gb();
-    if (cap_gb > 0.0) usable = std::min(usable, (size_t)(cap_gb * 1e9));
-    const size_t total_w = ik_weight_bytes(m);
-    const size_t exp_w = ik_expert_weight_bytes(m);
-    IkVramBudget b{};
-    b.free_vram = (int64_t)usable;
-    b.reserve = (int64_t)reserve;
-    b.total_vram = (int64_t)dev.total_vram;
-    b.held_by_others = dev.integrated ? -1 : b.total_vram - (int64_t)dev.free_vram;
-    b.dense_weights = (int64_t)(total_w - exp_w);
-    b.expert_weights = (int64_t)exp_w;
-    b.state_and_work = inkling::cuda_fixed_bytes(ik_buffer_shape(h), pass, has_drafter ? inkling::kDsparkTargets : 0,
-                                                 has_drafter, ik_dense_rounding_bytes(m));
-    b.drafter_vram = has_drafter ? inkling::kCudaDrafterWeightBytes + inkling::kCudaDrafterExtraBytes : 0;
-    b.kv_per_pos = (int64_t)ik_kv_row_bytes(h) + (has_drafter ? (int64_t)ik_drafter_kv_row_bytes(h) : 0);
-    b.wanted_ctx = wanted;
-    b.native_ctx = (int64_t)h.native_context;
-    b.n_expert = (int)h.n_expert;
-    b.n_layer = (int)h.n_layer;
-    b.loop_start = (int)h.loop_start;
-    b.loop_end = (int)h.loop_end;
-    b.loop_count = (int)h.loop_count;
-    b.layer_expert_bytes.reserve(h.n_layer);
-    for (const Inkling2Layer& L : m.layers()) {
-        int64_t lb = 0;
-        if (L.moe.gate_exps) lb += (int64_t)L.moe.gate_exps->bytes;
-        if (L.moe.down_exps) lb += (int64_t)L.moe.down_exps->bytes;
-        b.layer_expert_bytes.push_back(lb);
-    }
-    b.cold_share = ik_expert_order(m).cold_share;
-    b.auto_ctx = env::integer("TONA_CTX_AUTO", 0) != 0;
-    if (dense_fp8_enabled())
-        b.dense_fp8_bytes = inkling::cuda_fp8_bytes(ik_buffer_shape(h), pass),
-        b.fp8_prefill_gain = inkling::kCudaFp8PrefillGain;
-    b.decode_loss = ik_decode_loss(h, b, dev);
-    ik_set_ring(m, b, pass);  // the ring or the direct reads, by one switch (ik_host_path.h)
-    b.can_map_host = dev.can_map_host;
-    const backend::HostRoom room = backend::host_room_now(host_ram);
-    b.free_host_ram = room.leave_reserve, b.floor_host_ram = room.leave_floor;
-    return b;
-}
-
-IkVramPlan ik_make_plan(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,
-                        bool has_drafter = false) {
-    return plan_ik_vram(ik_make_budget(m, dev, wanted, pass, has_drafter));
-}
-
-bool ik_enable_drafter(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, bool requested) {
-    if (!requested || env::flag("TONA_CUDA_FORCE_DRAFTER")) return requested;
-    const IkVramBudget bw = ik_make_budget(m, dev, wanted, kIkMaxPass, true);
-    const IkVramBudget bn = ik_make_budget(m, dev, wanted, kIkMaxPass, false);
-    try {
-        const IkVramPlan pn = plan_ik_vram(bn);
-        const IkVramPlan pw = plan_ik_vram(bw);
-        if (!ik_should_skip_drafter(bw, pw, pn)) return true;
-        std::fprintf(stderr,
-                     "inkling offload: skipping DSpark on tight VRAM (would drop loop-core experts from %d/%d to "
-                     "%d/%d; set TONA_CUDA_FORCE_DRAFTER=1 to force)\n",
-                     ik_loop_core_min_slots(bn, pn), bw.n_expert, ik_loop_core_min_slots(bw, pw), bw.n_expert);
-        return false;
-    } catch (const std::runtime_error&) {
-        try {
-            (void)plan_ik_vram(bn);
-            std::fprintf(stderr, "inkling offload: skipping DSpark on tight VRAM (dense + drafter exceeds budget)\n");
-            return false;
-        } catch (const std::runtime_error&) {
-            return true;
-        }
-    }
-}
-
-// The prefill chunk (the widest pass): 1,024 or 512, by the comparison of time in models/inkling/pass_choice.h (the
-// faster prefill of the wide pass against the decode lost on the experts its buffers push to host RAM). Never above
-// 1,024: 2,048 gave 12 % less prefill at 17K and 2 % more at 58K, and costs 816 MiB (ABBA 2026-12-23).
-int ik_choose_pass(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, bool has_drafter = false) {
-    const int forced = (int)env::integer("TONA_PREFILL_CHUNK", 0);
-    if (forced) return std::clamp(forced, 128, kIkWidestPass);
-    if (dev.has_watchdog && dev.total_vram <= (9ULL << 30)) return kIkMaxPass;
-    // the placement each pass leaves, and what it costs in decode speed
-    auto placed = [&](int pass) {
-        try {
-            return ik_make_plan(m, dev, wanted, pass, has_drafter).vram_experts_by_layer;
-        } catch (const std::runtime_error&) {
-            return std::vector<int>{};  // the card does not start with this pass
-        }
-    };
-    const std::vector<int> narrow = placed(kIkMaxPass), wide = placed(kIkDefaultPass);
-    if (wide.empty()) return kIkMaxPass;
-    if (narrow.empty()) return kIkDefaultPass;
-    const IkVramBudget priced = ik_make_budget(m, dev, wanted, kIkDefaultPass, has_drafter);
-    const tona::inkling::PassRates rates = ik_pass_rates(priced, narrow, wide);
-    return tona::inkling::pass_tradeoff(priced.decode_loss(narrow), priced.decode_loss(wide), rates).wide_pays
-               ? kIkDefaultPass
-               : kIkMaxPass;
-}
 
 class IkCudaBackend final : public backend::Backend {
 public:
@@ -161,6 +64,7 @@ public:
                                         IkForwardFlags{dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0, true,
                                                        plan_.fp8_dense, plan_.ring_parts});
         vram_tick_.init(dev_);
+        (void)allow_loan(loan_, 0, o);  // the page reader borrows the global caches between passes
         const IkStagePlan sp = ik_stage_plan(m, h_, chunk_, use_drafter_ && o.drafter, plan_.vram_expert_bytes);
         stages.mark("state", sp.state);
         if (use_drafter_ && o.drafter) {
@@ -223,6 +127,8 @@ public:
         fw_->resize_kv(fit.rows);
         if (dr_) dr_->resize_ctx(fit.rows);
         max_ctx_ = fw_->max_ctx();
+        rs_.set_rows(max_ctx_);
+        rs_.use(0);
         fw_->warm_graphs();
         fw_->reset();
         std::fprintf(stderr, "cuda inkling2: work buffers %zu MiB (plan %lld MiB)%s%s\n", fw_->work_bytes() >> 20,
@@ -242,11 +148,14 @@ public:
     const float* forward(const int32_t* tokens, int nb) override {
         if (nb < 1 || nb > backend::BMAX) throw std::logic_error("CUDA inkling2_loop: pass width out of range");
         if (pos() + nb > max_ctx_) throw std::runtime_error("CUDA inkling2_loop: context length exceeded");
+        loan_.check_pass();
+        if (!rs_.reserve(pos() + nb)) throw std::runtime_error("CUDA inkling2_loop: no KV rows left for this pass");
+        ensure_loaded();
         rewind_pending();
-        last_pos_ = pos();
+        sl().last_pos = pos();
         padded_.resize((size_t)nb * h_.vocab);
         fw_->forward(tokens, nb, nb, padded_.data());
-        pending_.assign(tokens, tokens + nb);
+        sl().pending.assign(tokens, tokens + nb);
         for (int i = 0; i < nb; ++i)  // rows of the tokenizer's vocabulary, as the server reads them
             std::memcpy(logits_.data() + (size_t)i * h_.vocab_real, padded_.data() + (size_t)i * h_.vocab,
                         (size_t)h_.vocab_real * sizeof(float));
@@ -255,25 +164,31 @@ public:
     }
 
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override {
-        if (k != 1 || slots[0] != 0) throw std::logic_error("CUDA inkling2_loop: one sequence only");
+        if (k != 1) throw std::logic_error("CUDA inkling2_loop: one slot per pass");
+        use_slot(slots[0]);
         return forward(tok, n[0]);
     }
 
     void commit(int m) override {
-        const int nb = (int)pending_.size();
+        const int nb = (int)sl().pending.size();
         if (m < 1 || m > nb) throw std::logic_error("CUDA inkling2_loop: commit out of range");
+        ensure_loaded();
         if (m < nb) {  // zero-replay GPU rollback of convolution histories + position rewind
             fw_->commit_hist(m);
             fw_->set_pos(pos() + m);
         }
-        tokens_.insert(tokens_.end(), pending_.begin(), pending_.begin() + m);
-        pending_.clear();
+        sl().tokens.insert(sl().tokens.end(), sl().pending.begin(), sl().pending.begin() + m);
+        sl().pending.clear();
+        rs_.note_used(pos());
     }
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
+        loan_.check_pass();
         if (n <= 0) return;
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA inkling2_loop: context length exceeded");
         if (nll) backend::check_prompt_ids(tokens, n, h_.vocab_real, false, "CUDA inkling2_loop prefill");
+        if (!rs_.reserve(pos() + n)) throw std::runtime_error("CUDA inkling2_loop: no KV rows left for this prompt");
+        ensure_loaded();
         rewind_pending();
         if (nll) nll->assign((size_t)n - 1, 0.0f);
         const bool det = env::flag("TONA_DETERMINISTIC");
@@ -289,7 +204,8 @@ public:
             for (int t = 0; nll && t < c && i + t + 1 < n; ++t)
                 (*nll)[(size_t)(i + t)] =
                     (float)backend::neg_log_p(padded_.data() + (size_t)t * h_.vocab, h_.vocab_real, tokens[i + t + 1]);
-            tokens_.insert(tokens_.end(), tokens + i, tokens + i + c);
+            sl().tokens.insert(sl().tokens.end(), tokens + i, tokens + i + c);
+            rs_.note_used(pos());
         }
     }
 
@@ -300,49 +216,47 @@ public:
         if (env::flag("TONA_CUDA_ALLOC_CHECK") && fw_->allocs_since_seal() > 0)
             std::fprintf(stderr, "cuda inkling2: %llu device allocations since the load\n",
                          (unsigned long long)fw_->allocs_since_seal());
-        fw_->reset();
-        if (dr_) dr_->reset(static_cast<cudaStream_t>(fw_->stream_raw()));
-        tokens_.clear();
-        pending_.clear();
-        draft_toks_.clear();
-        draft_probs_.clear();
-        has_saved_ = false;
-        snap_tokens_.clear();
+        rs_.reset();
+        if (rs_.loaded() == rs_.cur()) fw_->set_pos(0);
     }
     void recover() override {
-        fw_->recover();
+        fw_->recover();  // every conversation is gone: the device is blank and no slot has state or rows
+        for (int s = 0; s < kSlots; ++s) rs_.deactivate(s);
         if (dr_) dr_->reset(static_cast<cudaStream_t>(fw_->stream_raw()));
-        tokens_.clear();
-        pending_.clear();
-        draft_toks_.clear();
-        draft_probs_.clear();
-        has_saved_ = false;
-        snap_tokens_.clear();
     }
-    int64_t pos() const override { return (int64_t)tokens_.size(); }
+    // The global caches (one block) go to host RAM and come back to the same addresses between passes; everything else
+    // the passes read (convolution state, local rings, the save point, the drafter) stays where it is and is never
+    // lent. No room in host RAM: nothing is lent and the caller reads on the CPU.
+    void* lend_scratch(size_t bytes) override { return block_loan_.lend(*fw_, loan_, bytes, live_spans()); }
+    size_t lend_capacity() const override { return fw_->kv_block_bytes(); }
+    void return_scratch() override { block_loan_.give_back(*fw_, loan_); }
+
+    int64_t pos() const override { return (int64_t)sl().tokens.size(); }
     int64_t max_ctx() const override { return max_ctx_; }
-    const std::vector<int32_t>& tokens() const override { return tokens_; }
+    const std::vector<int32_t>& tokens() const override { return sl().tokens; }
 
     void save_state() override {
-        if (!pending_.empty()) throw std::logic_error("CUDA inkling2_loop: save_state with uncommitted pass");
+        if (!sl().pending.empty()) throw std::logic_error("CUDA inkling2_loop: save_state with uncommitted pass");
+        ensure_loaded();
         fw_->save();
         if (dr_) dr_->save(static_cast<cudaStream_t>(fw_->stream_raw()));
-        has_saved_ = true;
-        snap_tokens_ = tokens_;
+        sl().has_saved = true;
+        sl().snap_tokens = sl().tokens;
     }
     void load_state() override {
-        if (!has_saved_) throw std::logic_error("CUDA inkling2_loop: load_state without save_state");
+        if (!sl().has_saved) throw std::logic_error("CUDA inkling2_loop: load_state without save_state");
+        ensure_loaded();
         fw_->restore();
         if (dr_) dr_->restore(static_cast<cudaStream_t>(fw_->stream_raw()));
-        tokens_ = snap_tokens_;
-        fw_->set_pos((int64_t)tokens_.size());
-        pending_.clear();
-        draft_toks_.clear();
-        draft_probs_.clear();
+        sl().tokens = sl().snap_tokens;
+        fw_->set_pos((int64_t)sl().tokens.size());
+        sl().pending.clear();
+        sl().draft_toks.clear();
+        sl().draft_probs.clear();
     }
-    bool has_state() const override { return has_saved_; }
-    const std::vector<int32_t>& snap_tokens() const override { return snap_tokens_; }
-    const std::vector<int32_t>& snap_tokens_of(int) const override { return snap_tokens_; }
+    bool has_state() const override { return sl().has_saved; }
+    const std::vector<int32_t>& snap_tokens() const override { return sl().snap_tokens; }
+    const std::vector<int32_t>& snap_tokens_of(int s) const override { return slots_[(size_t)s].snap_tokens; }
 
     // The file goes through a small buffer: head = saved states, planes = global visits, then the DSpark drafter
     std::vector<KvPlane> kv_planes() const { return ik_kv_planes(*fw_, dr_.get()); }
@@ -354,33 +268,40 @@ public:
     bool stash_in_pieces() const override { return true; }
     std::vector<size_t> stash_plane_bytes() const override { return kv_plane_widths(kv_planes()); }
     void stash_head(backend::HostSnap& s) const override {
-        if (!has_saved_) throw std::logic_error("CUDA inkling2_loop: stash without save_state");
+        if (!sl().has_saved) throw std::logic_error("CUDA inkling2_loop: stash without save_state");
         auto st = static_cast<cudaStream_t>(fw_->stream_raw());
-        s.pos = (int64_t)snap_tokens_.size();
-        s.tokens = snap_tokens_;
-        s.state.resize(state_bytes());
-        ik_export_saved(*fw_, dr_.get(), s.state.data(), st);
+        s.pos = (int64_t)sl().snap_tokens.size();
+        s.tokens = sl().snap_tokens;
+        if (rs_.loaded() == rs_.cur()) {
+            s.state.resize(state_bytes());
+            ik_export_saved(*fw_, dr_.get(), s.state.data(), st);
+        } else {
+            s.state = sl().saved;  // the save point went to host memory when the other conversation took the device
+        }
         s.kv.clear(), s.dring.clear(), s.pool.clear();
     }
     const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override {
         return kv_plane_read(kv_planes().at(plane), row0, rows, scratch, static_cast<cudaStream_t>(fw_->stream_raw()));
     }
     size_t stash_bytes() const override {
-        return has_saved_ ? state_bytes() + snap_tokens_.size() * kv_row_bytes() : 0;
+        return sl().has_saved ? state_bytes() + sl().snap_tokens.size() * kv_row_bytes() : 0;
     }
     void unstash(const backend::HostSnap& s) override {
         if (!snap_fits(s)) throw std::runtime_error("CUDA inkling2_loop: incompatible snapshot");
         auto st = static_cast<cudaStream_t>(fw_->stream_raw());
+        if (!rs_.reserve(s.pos)) throw std::runtime_error("CUDA inkling2_loop: no KV rows left for the conversation");
+        ensure_loaded(false);
         ik_import_saved(*fw_, dr_.get(), s.state.data(), st);
         kv_planes_write(kv_planes(), (size_t)s.pos, s.kv_data(), st, s.kv_view != nullptr);
         fw_->restore();
         if (dr_) dr_->restore(st);
-        tokens_ = snap_tokens_ = s.tokens;
+        sl().tokens = sl().snap_tokens = s.tokens;
         fw_->set_pos(s.pos);
-        has_saved_ = true;
-        pending_.clear();
-        draft_toks_.clear();
-        draft_probs_.clear();
+        sl().has_saved = true;
+        sl().pending.clear();
+        sl().draft_toks.clear();
+        sl().draft_probs.clear();
+        rs_.note_used(s.pos);
     }
     bool snap_fits(const backend::HostSnap& s) const override {
         return s.pos >= 0 && s.pos <= max_ctx_ && s.tokens.size() == (size_t)s.pos && s.state.size() == state_bytes() &&
@@ -390,31 +311,42 @@ public:
     size_t dring_bytes() const override { return 0; }
     size_t kv_row_bytes() const override { return fw_->kv_row_bytes() + (dr_ ? dr_->kv_row_bytes() : 0); }
 
-    int seqs() const override { return 1; }
-    int slot() const override { return 0; }
-    void use_slot(int s) override {
-        if (s != 0) throw std::logic_error("CUDA inkling2_loop: one sequence only");
+    // Two conversations in two regions of the caches; their state swaps through host memory (core/memory/
+    // resident_slots.h), one conversation per turn (slot_state_swap). As many as the table says (kvrows::engine_slots).
+    static constexpr int kSlots = 2;
+    int seqs() const override {
+        return std::min(kSlots, kvrows::engine_slots("inkling-2-mini-iq3_s", kvrows::Backend::Cuda));
     }
+    int slot() const override { return rs_.cur(); }
+    bool slot_active(int s) const override { return rs_.active(s); }
+    void use_slot(int s) override { rs_.use(s); }
+    bool deactivate_slot(int s) override { return rs_.deactivate(s); }
+    bool slot_state_swap() const override { return true; }
+    void load_slot() override { ensure_loaded(); }
+    bool kv_reserve(int64_t positions) override { return rs_.reserve(positions); }
+    int kv_blocker() const override { return rs_.blocker(); }
+    void inject_swap_fault() override { rs_.inject_import_fault(); }  // test only
     bool vram_tick() override {
         return vram_tick_.tick(info_.vram_bytes, static_cast<cudaStream_t>(fw_->stream_raw()));
     }
     bool take_park_request() override { return vram_tick_.take_park_request(); }
 
-    void set_draft_anchor(int32_t tok) override { draft_anchor_ = tok; }
+    void set_draft_anchor(int32_t tok) override { sl().draft_anchor = tok; }
 
     void draft(int m, const float*, int nb) override {
-        draft_toks_.clear();
-        draft_probs_.clear();
+        sl().draft_toks.clear();
+        sl().draft_probs.clear();
         if (!dr_) {
             if (drafter_skipped_) return;
             unsupported("the DFlash drafter");
         }
+        ensure_loaded();
         auto st = static_cast<cudaStream_t>(fw_->stream_raw());
-        if (m > 0) dr_->inject(fw_->feat_dev(), m, last_pos_, st);
+        if (m > 0) dr_->inject(fw_->feat_dev(), m, sl().last_pos, st);
         if (nb > 1) {
             dr_->draft(
-                {draft_anchor_, pos(), nb - 1, static_cast<const DevBuf*>(fw_->lm_head_buf()), fw_->lm_head_type()},
-                draft_toks_, draft_probs_, st);
+                {sl().draft_anchor, pos(), nb - 1, static_cast<const DevBuf*>(fw_->lm_head_buf()), fw_->lm_head_type()},
+                sl().draft_toks, sl().draft_probs, st);
         }
     }
 
@@ -424,9 +356,9 @@ public:
             probs.clear();
             return true;
         }
-        if (!dr_ || draft_toks_.empty()) return false;
-        tokens = draft_toks_;
-        probs = draft_probs_;
+        if (!dr_ || sl().draft_toks.empty()) return false;
+        tokens = sl().draft_toks;
+        probs = sl().draft_probs;
         return true;
     }
 
@@ -458,15 +390,84 @@ public:
 
 private:
     void rewind_pending() {
-        if (pending_.empty()) return;
+        if (sl().pending.empty()) return;
         fw_->commit_hist(0);
         fw_->set_pos(pos());
-        pending_.clear();
+        sl().pending.clear();
     }
 
     [[noreturn]] static void unsupported(const char* what) {
         throw std::runtime_error(std::string("CUDA inkling2_loop: ") + what + " is not supported");
     }
+
+    struct Slot {
+        std::vector<int32_t> tokens, pending, snap_tokens;
+        std::vector<int32_t> draft_toks;
+        std::vector<float> draft_probs;
+        int32_t draft_anchor = 0;
+        int64_t last_pos = 0;
+        bool has_saved = false, live_valid = false;
+        backend::Bytes live, saved;  // the live state and the save point while another conversation has the device
+    };
+    // The rows each resident conversation has written in its region of the global caches (an uncommitted pass
+    // included); the state of the one that does not run is on the host and is not in the block
+    std::vector<backend::RowSpan> live_spans() const {
+        std::vector<backend::RowSpan> v;
+        for (int s = 0; s < kSlots; ++s)
+            if (const backend::KvSeg* r = rs_.regions().find(s)) {
+                const Slot& c = slots_[(size_t)s];
+                v.push_back({(size_t)r->row0, std::min((size_t)r->rows, c.tokens.size() + c.pending.size())});
+            }
+        return v;
+    }
+    Slot& sl() { return slots_[(size_t)rs_.cur()]; }
+    const Slot& sl() const { return slots_[(size_t)rs_.cur()]; }
+    // The device holds the state of the running conversation: the other one's goes to host memory first
+    void ensure_loaded(bool import = true) {
+        rs_.ensure_loaded(import);
+        fw_->set_pos(pos() + (int64_t)sl().pending.size());
+    }
+    // What ResidentSlots asks of this backend: the copies of the state and the rows (target and drafter)
+    struct SwapOps {
+        IkCudaBackend& b;
+        cudaStream_t st() const { return static_cast<cudaStream_t>(b.fw_->stream_raw()); }
+        void bind(int64_t row0, int64_t rows) {
+            b.fw_->set_region(row0, rows);
+            if (b.dr_) b.dr_->set_region(row0);
+        }
+        void move_rows(int64_t from, int64_t to, int64_t n) {
+            b.fw_->move_rows(from, to, n);
+            if (b.dr_) b.dr_->move_rows(from, to, n, st());
+        }
+        void export_live(int slot) {
+            Slot& o = b.slots_[(size_t)slot];
+            const size_t n = b.state_bytes();
+            o.live.resize(n);
+            b.fw_->export_live(o.live.data());
+            if (b.dr_) b.dr_->export_live(o.live.data() + b.fw_->state_bytes(), st());
+            if (o.has_saved) {
+                o.saved.resize(n);
+                ik_export_saved(*b.fw_, b.dr_.get(), o.saved.data(), st());
+            }
+            o.live_valid = true;
+        }
+        void import_live(int slot) {
+            Slot& o = b.slots_[(size_t)slot];
+            b.fw_->import_live(o.live.data());
+            if (b.dr_) b.dr_->import_live(o.live.data() + b.fw_->state_bytes(), st());
+            if (o.has_saved) ik_import_saved(*b.fw_, b.dr_.get(), o.saved.data(), st());
+        }
+        void blank() {
+            b.fw_->reset();
+            if (b.dr_) b.dr_->reset(st());
+        }
+        void drop(int slot) { b.slots_[(size_t)slot] = Slot{}; }
+        void drop_copy(int slot) {
+            Slot& o = b.slots_[(size_t)slot];
+            o.live.clear(), o.saved.clear(), o.live_valid = false;
+        }
+        bool has_copy(int slot) const { return b.slots_[(size_t)slot].live_valid; }
+    };
 
     DeviceInfo dev_;
     size_t measured_vram_ = 0;
@@ -476,16 +477,15 @@ private:
     int chunk_ = kIkMaxPass;  // tokens per prefill pass (the widest pass of the forward)
     IkVramPlan plan_{};
     int64_t max_ctx_ = 0;
-    int64_t last_pos_ = 0;
-    int32_t draft_anchor_ = 0;
     std::unique_ptr<IkForward> fw_;
     std::unique_ptr<IkDrafter> dr_;
-    std::vector<int32_t> draft_toks_;
-    std::vector<float> draft_probs_;
+    std::array<Slot, kSlots> slots_;
+    SwapOps ops_{*this};
+    backend::ResidentSlots<SwapOps, kSlots> rs_{ops_};
     std::vector<float> logits_;
     std::vector<float> padded_;
-    std::vector<int32_t> tokens_, pending_, snap_tokens_;
-    bool has_saved_ = false;
+    backend::ScratchLoan loan_;
+    BlockLoan block_loan_;
     CudaVramTicker vram_tick_;
     backend::Info info_;
     backend::Stats stats_;

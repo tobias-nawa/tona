@@ -2,8 +2,12 @@
 // SPDX-License-Identifier: MIT
 // An image request arriving while another prefill has yielded between layers (#1638): the encoder is lent the memory
 // the yielded prefill holds, so the request must wait for its own slice.
+#include <thread>
+
 #include "media/image/image_encoder.h"
 #include "media/image/image_tokens.h"
+#include "server/model_pool.h"
+#include "server/ocr/card_host.h"
 #include "server/tests/scheduler/layer_yield_fixture.h"
 
 namespace {
@@ -80,6 +84,71 @@ void test_image_request_waits_for_a_yielded_prefill(Harness& h) {
     EXPECT(be.loans == 1 && be.open == 0 && be.in_prefill == 0);
 }
 
+// The page reader's calls (Engine::run_on_card): they run on the engine thread while no chat is there, a chat that runs
+// refuses them, and the memory they borrowed goes back before the chat's first pass.
+void test_card_calls(Harness& h) {
+    LendingBackend be(3, VOCAB, 2048, false);
+    be.chunk = 64;
+    Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+    Engine eng(gen, *h.tok);
+
+    std::thread::id where;
+    EXPECT(eng.run_on_card([&](tona::backend::Backend& b) {
+        where = std::this_thread::get_id();
+        EXPECT(b.lend_scratch(8) != nullptr);
+    }));
+    EXPECT(where != std::this_thread::get_id() && be.open == 1);
+
+    std::atomic<int> drops{0}, open_at_pass{0};
+    eng.on_chat_waiting([&] {
+        drops++;
+        if (be.open > 0) be.return_scratch();
+    });
+    std::atomic<bool> asked{false}, ran_during_chat{true};
+    std::thread reader;
+    be.on_forward = [&](int, int64_t pos) {
+        if (be.open != 0) open_at_pass++;
+        if (pos == 20 && !asked.exchange(true))
+            reader = std::thread([&] { ran_during_chat = eng.run_on_card([](tona::backend::Backend&) {}); });
+        if (pos > 20 && pos < 26) std::this_thread::sleep_for(std::chrono::milliseconds(20));  // the chat is still on
+    };
+    auto job = make_job(make_prompt(16, 1), 40);
+    eng.submit(job);
+    collect_job(*job);
+    if (reader.joinable()) reader.join();
+    EXPECT(drops.load() >= 1 && open_at_pass.load() == 0 && be.open == 0);
+    EXPECT(asked.load() && !ran_during_chat.load());
+    EXPECT(eng.run_on_card([](tona::backend::Backend&) {}));  // idle again
+}
+
+// A model swap or an idle unload while the page reader holds parts in a lent range: the parts are dropped and the range
+// returned before the engine and the backend are destroyed, and the next call lends from the new engine (never from
+// the old backend's memory)
+void test_swap_drops_the_parts(Harness& h) {
+    auto slot = std::make_shared<tona::server::ModelSlot>();
+    LendingBackend first(3, VOCAB, 2048, false);
+    Generator gen1(*h.model, first, nullptr, *h.tok, *h.chat);
+    slot->engine = std::make_unique<tona::server::Engine>(gen1, *h.tok);
+    const auto host = tona::server::make_engine_card_host(slot, nullptr);
+    int drops = 0;
+    host->on_take_back([&] { ++drops; });
+    void* range = nullptr;
+    EXPECT(host->run([&](tona::mineru::CardCtx& c) { range = c.lend(8).base; }));
+    EXPECT(range != nullptr && first.open == 1);
+
+    slot->reset_runtime();  // the swap: the engine goes, and with it the backend after this call
+    EXPECT(drops == 1 && first.open == 0 && !slot->engine);
+    EXPECT(!host->run([](tona::mineru::CardCtx&) {}));  // no engine: nothing runs
+
+    LendingBackend second(3, VOCAB, 2048, false);
+    Generator gen2(*h.model, second, nullptr, *h.tok, *h.chat);
+    slot->engine = std::make_unique<tona::server::Engine>(gen2, *h.tok);
+    EXPECT(host->run([&](tona::mineru::CardCtx& c) { range = c.lend(8).base; }));
+    EXPECT(second.open == 1 && first.open == 0 && drops == 1);
+    slot->reset_runtime();  // an idle unload with a loan open
+    EXPECT(drops == 2 && second.open == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -87,5 +156,7 @@ int main() {
     return tona::test::run("image_wait", [] {
         Harness h;
         test_image_request_waits_for_a_yielded_prefill(h);
+        test_card_calls(h);
+        test_swap_drops_the_parts(h);
     });
 }

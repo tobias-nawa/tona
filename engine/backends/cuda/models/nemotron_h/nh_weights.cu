@@ -97,7 +97,7 @@ size_t NhWeights::measure_weight_arena(const NemotronHMoeModel& m) const {
     size_t bytes = align_up(nh_f32_bytes(*m.output_norm())) + align_up(m.output()->bytes);
     if (!plan_.base.host_embd) bytes += align_up(m.tok_embd()->bytes);
     const int n_moe = static_cast<int>(plan_.moe.size());
-    const int borrow_start = std::max(0, n_moe - borrow_layers_);
+    const int borrow_start = std::max(0, n_moe - block_.units());
     int mi = 0;
     for (const NemotronLayer& L : m.layers()) {
         bytes += align_up(nh_f32_bytes(*L.attn_norm));
@@ -129,22 +129,25 @@ void NhWeights::alloc_borrow_arena(const NemotronHMoeModel& m) {
     if (!plan_.base.borrow_prefill_scratch || plan_.base.borrow_layers <= 0 || plan_.base.resident) return;
     const int n_moe = static_cast<int>(plan_.moe.size());
     int bl = std::min(plan_.base.borrow_layers, n_moe);
+    std::vector<size_t> unit(static_cast<size_t>(n_moe));
+    for (int i = 0; i < n_moe; ++i) {
+        const NemotronLayer& L = m.layers()[plan_.moe[i].block];
+        const size_t s = static_cast<size_t>(plan_.moe[i].slots);
+        unit[static_cast<size_t>(i)] =
+            align_up(s * (L.moe.up_exps->bytes / L.n_expert)) + align_up(s * (L.moe.down_exps->bytes / L.n_expert));
+    }
     auto tail_bytes = [&](int k) {
         size_t tot = 0;
-        for (int i = n_moe - k; i < n_moe; ++i) {
-            const NemotronLayer& L = m.layers()[plan_.moe[i].block];
-            const size_t s = static_cast<size_t>(plan_.moe[i].slots);
-            tot +=
-                align_up(s * (L.moe.up_exps->bytes / L.n_expert)) + align_up(s * (L.moe.down_exps->bytes / L.n_expert));
-        }
+        for (int i = n_moe - k; i < n_moe; ++i) tot += unit[static_cast<size_t>(i)];
         return tot;
     };
     while (bl < n_moe && tail_bytes(bl) < plan_.base.prefill_pool_bytes) ++bl;
-    const size_t total = tail_bytes(bl);
-    if (total >= plan_.base.prefill_pool_bytes && total > 0) {
-        borrow_arena_.alloc(total);
-        borrow_layers_ = bl;
-    }
+    if (tail_bytes(bl) < plan_.base.prefill_pool_bytes || tail_bytes(bl) == 0) return;
+    // MoE blocks behind the prefill part join the block as far as a loan needs them (cache_rule/lend_block.h): only
+    // their cached experts are lost and refill by misses
+    block_ = plan_lend_block(unit, bl, plan_.base.lend_bytes, n_moe);
+    borrow_arena_.alloc(block_.total_bytes);
+    borrow_layers_ = bl;
 }
 
 void NhWeights::upload_mamba(const Mamba2Weights& src, size_t& off, NhDevMamba& dst) {
@@ -180,8 +183,9 @@ void NhWeights::upload_moe(const NemotronLayer& src, int moe_idx, size_t& w_off,
     upload_arena_mat(*src.moe.shexp_up, w_off, dst.shexp_up);
     upload_arena_mat(*src.moe.shexp_down, w_off, dst.shexp_down);
     const int n_moe = static_cast<int>(plan_.moe.size());
-    const bool in_borrow = (borrow_layers_ > 0 && moe_idx >= n_moe - borrow_layers_);
+    const bool in_borrow = (block_.units() > 0 && moe_idx >= n_moe - block_.units());
     uint8_t* base = in_borrow ? borrow_arena_.as<uint8_t>() : weight_arena_.as<uint8_t>();
+    if (in_borrow) b_off = block_.offset_of(moe_idx);
     size_t& eoff = in_borrow ? b_off : w_off;
     const std::vector<int> picked = seed_.slot_experts(static_cast<size_t>(moe_idx), dst.slots);
     bind_expert_arena(*src.moe.up_exps, dst.slots, base, eoff, dst.up_exps, picked);

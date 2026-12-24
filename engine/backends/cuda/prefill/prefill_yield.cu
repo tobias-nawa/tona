@@ -44,6 +44,8 @@ void PrefillEngine::yield_to_others(const PrefillReq& req, backend::PrefillYield
         *req.yield, ys,
         [&] {
             cuda_check(cudaStreamSynchronize(st), "pf yield sync");
+            stage_.barrier(st);  // others read and stash the host buffer: the layers done so far are in it
+            stage_.require_clean("a hand-over to other conversations");
             if (early_.enabled()) cuda_check(cudaStreamSynchronize(early_stream_.get()), "pf yield early sync");
             if (!save) return;
             if (yield_save_.bytes() < live_bytes) yield_save_.alloc(live_bytes);

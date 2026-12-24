@@ -373,6 +373,7 @@ int Generator::pick_resume_slot(const std::vector<int>& busy) {
 bool Generator::park_stream(Stream& s, ParkedSnap& out) {
     if (s.done || s.slot < 0) return false;
     const int slot = s.slot;
+    const auto t_park = std::chrono::steady_clock::now();
     backend_.use_slot(slot);
     catch_up_drafter();
     slot_rewinds(slot, true);
@@ -409,6 +410,10 @@ bool Generator::park_stream(Stream& s, ParkedSnap& out) {
     slot_rewinds(slot);
     if (!backend_.deactivate_slot(slot)) backend_.reset();
     s.slot = -1;
+    const double park_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_park).count();
+    switch_meter_.observe_park(park_s);
+    if (env::flag("TONA_DIAG"))
+        fprintf(stderr, "SWITCH park %zu tokens, %.1f MB in %.0f ms\n", out.tokens.size(), need / 1e6, park_s * 1e3);
     return true;
 }
 
@@ -474,6 +479,7 @@ bool Generator::resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>&
         }
         src = &disk_snap;
     }
+    const auto t_resume = std::chrono::steady_clock::now();
     backend_.use_slot(slot);
     if (backend_.has_state() && backend_.pos() > 0) keep_current(), trim_stash();
     slot_rewinds(slot);
@@ -483,6 +489,10 @@ bool Generator::resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>&
     slot_images_[slot] = in.image_tags;
     s.slot = slot;
     slot_used_[slot] = ++clock_;
+    const double resume_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_resume).count();
+    switch_meter_.observe_resume(resume_s);
+    if (env::flag("TONA_DIAG"))
+        fprintf(stderr, "SWITCH resume %zu tokens in %.0f ms\n", src->tokens.size(), resume_s * 1e3);
     in.release();
     return true;
 }

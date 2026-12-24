@@ -100,6 +100,9 @@ public:
     // Rows for the language model of all images in order, [sum of n / merge^2, proj_dim]; empty when `cancel` stopped
     // it. The attention of an image never sees the patches of another. Throws GpuFailed.
     virtual std::vector<float> encode(const std::vector<TowerImage>& images, const std::atomic<bool>* cancel) = 0;
+    // A second flag that stops encode() between two layers like `cancel` (a chat that wants the card); the pointer
+    // stays valid for the following encode() calls. Null clears it. A tower without it just runs to its end.
+    virtual void set_yield(const std::atomic<bool>* /*yield*/) {}
 };
 
 class GpuText {
@@ -134,6 +137,8 @@ struct GpuOffer {
     int64_t available = 0;
     GpuArena arena;
     std::function<GpuParts(const ReaderBuild&)> build;
+    std::function<size_t(const ReaderBuild&)> bytes;  // the arena the builder needs for the placement of the build
+    std::shared_ptr<class GpuHost> host;  // set: the memory is lent per use (gpu_host.h) and `arena` is not used
 };
 
 // The CPU engine for everything the parts do not take (embedding rows always), the parts for the rest.

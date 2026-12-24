@@ -57,7 +57,7 @@ public:
           vw_(*b.vision_weights),
           placement_(b.placement),
           limits_(b.limits),
-          arena_(lent, tower_bytes(b)) {
+          arena_(lent, tower_pieces(b)) {
         check(hipStreamCreateWithFlags(&st_, hipStreamNonBlocking), "stream");
         try {
             upload();
@@ -69,6 +69,7 @@ public:
     ~HipTower() override { (void)hipStreamDestroy(st_); }
 
     std::vector<float> encode(const std::vector<TowerImage>& images, const std::atomic<bool>* cancel) override;
+    void set_yield(const std::atomic<bool>* yield) override { yield_ = yield; }
 
 private:
     void upload();
@@ -94,15 +95,13 @@ private:
     float *post_w_ = nullptr, *post_b_ = nullptr, *mm0_b_ = nullptr, *mm2_b_ = nullptr;
     Work work_{};
     int n_blocks_ = 0;
+    const std::atomic<bool>* yield_ = nullptr;  // a chat wants the card: stop between two layers like `cancel`
 };
 
-int64_t tower_bytes(const ReaderBuild& b) {
-    const ReaderBytes need = reader_bytes(*b.text, *b.text_weights, *b.vision, *b.vision_weights, b.limits);
-    const int64_t weights = b.placement == GpuPlacement::Resident ? need.tower_weights : 2 * need.tower_layer;
-    const int64_t fixed = need.tower_fixed;
-    return weights + fixed + need.tower_params + need.tower_work +
-           (12 * int64_t(b.vision_weights->layers.size()) + 40) * 256;  // every piece starts on 256 bytes
-}
+static_assert(sizeof(AttnBlock) == 16 && kAttnQueries == 64,
+              "the list of pieces counts blocks of 16 bytes per 64 queries");
+
+int64_t tower_bytes(const ReaderBuild& b) { return pieces_bytes(tower_pieces(b)); }
 
 void HipTower::upload() {
     const int64_t E = hp_.n_embd, FF = hp_.n_ff, n = limits_.max_patches;
@@ -110,23 +109,29 @@ void HipTower::upload() {
     const bool resident = placement_ == GpuPlacement::Resident;
     const size_t layers = vw_.layers.size(), slots = resident ? layers : std::min<size_t>(2, layers);
     for (size_t i = 0; i < slots; ++i) {
-        mats_.push_back({arena_.take<_Float16>(3 * E * E), arena_.take<_Float16>(E * E), arena_.take<_Float16>(FF * E),
-                         arena_.take<_Float16>(E * FF)});
+        const std::string p = (resident ? "t" : "stage") + std::to_string(i) + ".";
+        mats_.push_back(
+            {arena_.take<_Float16>((p + "qkv").c_str(), 3 * E * E), arena_.take<_Float16>((p + "out").c_str(), E * E),
+             arena_.take<_Float16>((p + "up").c_str(), FF * E), arena_.take<_Float16>((p + "down").c_str(), E * FF)});
     }
-    for (const VisionLayerWeights& l : vw_.layers) {
-        params_.push_back(
-            {upload_f32(arena_, ref::f32_vector(*l.ln1_w), st_), upload_f32(arena_, ref::f32_vector(*l.ln1_b), st_),
-             upload_f32(arena_, stacked(l.q_b, l.k_b, l.v_b), st_), upload_f32(arena_, ref::f32_vector(*l.out_b), st_),
-             upload_f32(arena_, ref::f32_vector(*l.ln2_w), st_), upload_f32(arena_, ref::f32_vector(*l.ln2_b), st_),
-             upload_f32(arena_, ref::f32_vector(*l.up_b), st_), upload_f32(arena_, ref::f32_vector(*l.down_b), st_)});
+    for (size_t i = 0; i < layers; ++i) {
+        const VisionLayerWeights& l = vw_.layers[i];
+        const std::string p = "t" + std::to_string(i) + ".";
+        const auto up = [&](const char* name, const std::vector<float>& v) {
+            return upload_f32(arena_, p + name, v, st_);
+        };
+        params_.push_back({up("ln1_w", ref::f32_vector(*l.ln1_w)), up("ln1_b", ref::f32_vector(*l.ln1_b)),
+                           up("qkv_b", stacked(l.q_b, l.k_b, l.v_b)), up("out_b", ref::f32_vector(*l.out_b)),
+                           up("ln2_w", ref::f32_vector(*l.ln2_w)), up("ln2_b", ref::f32_vector(*l.ln2_b)),
+                           up("up_b", ref::f32_vector(*l.up_b)), up("down_b", ref::f32_vector(*l.down_b))});
     }
-    post_w_ = upload_f32(arena_, ref::f32_vector(*vw_.post_ln_w), st_);
-    post_b_ = upload_f32(arena_, ref::f32_vector(*vw_.post_ln_b), st_);
-    mm0_b_ = upload_f32(arena_, ref::f32_vector(*vw_.mm0_b), st_);
-    mm2_b_ = upload_f32(arena_, ref::f32_vector(*vw_.mm2_b), st_);
-    patch_w_ = arena_.take<_Float16>(E * kpad_);
-    mm0_w_ = arena_.take<_Float16>(4 * E * 4 * E);
-    mm2_w_ = arena_.take<_Float16>(int64_t{hp_.proj_dim} * 4 * E);
+    post_w_ = upload_f32(arena_, "post_w", ref::f32_vector(*vw_.post_ln_w), st_);
+    post_b_ = upload_f32(arena_, "post_b", ref::f32_vector(*vw_.post_ln_b), st_);
+    mm0_b_ = upload_f32(arena_, "mm0_b", ref::f32_vector(*vw_.mm0_b), st_);
+    mm2_b_ = upload_f32(arena_, "mm2_b", ref::f32_vector(*vw_.mm2_b), st_);
+    patch_w_ = arena_.take<_Float16>("patch_w", E * kpad_);
+    mm0_w_ = arena_.take<_Float16>("mm0_w", 4 * E * 4 * E);
+    mm2_w_ = arena_.take<_Float16>("mm2_w", int64_t{hp_.proj_dim} * 4 * E);
     const std::vector<float> merged = merged_patch_weights(vw_, hp_);
     std::vector<_Float16> padded(static_cast<size_t>(E * kpad_), (_Float16)0.0f);
     const int cols = 3 * hp_.patch * hp_.patch;
@@ -140,17 +145,18 @@ void HipTower::upload() {
     if (resident) {
         for (size_t i = 0; i < layers; ++i) stage_layer(i);
     }
-    work_.x = arena_.take<float>(n * E);
-    work_.y = arena_.take<float>(n * std::max<int64_t>(3 * E, FF));
-    work_.out = arena_.take<float>(n / 4 * hp_.proj_dim);
-    work_.cos_t = arena_.take<float>(n * hp_.head_dim / 2);
-    work_.sin_t = arena_.take<float>(n * hp_.head_dim / 2);
-    work_.h = arena_.take<_Float16>(n * E);
-    work_.qkv = arena_.take<_Float16>(n * 3 * E);
-    work_.att = arena_.take<_Float16>(n * E);
-    work_.up = arena_.take<_Float16>(n * FF);
-    work_.patches = arena_.take<_Float16>(n * kpad_);
-    work_.blocks = arena_.take<AttnBlock>(n / kAttnQueries + n / 4 + 1);
+    work_.x = arena_.take<float>("work.x", n * E);
+    work_.y = arena_.take<float>("work.y", n * std::max<int64_t>(3 * E, FF));
+    work_.out = arena_.take<float>("work.out", n / 4 * hp_.proj_dim);
+    work_.cos_t = arena_.take<float>("work.cos", n * hp_.head_dim / 2);
+    work_.sin_t = arena_.take<float>("work.sin", n * hp_.head_dim / 2);
+    work_.h = arena_.take<_Float16>("work.h", n * E);
+    work_.qkv = arena_.take<_Float16>("work.qkv", n * 3 * E);
+    work_.att = arena_.take<_Float16>("work.att", n * E);
+    work_.up = arena_.take<_Float16>("work.up", n * FF);
+    work_.patches = arena_.take<_Float16>("work.patches", n * kpad_);
+    work_.blocks = arena_.take<AttnBlock>("work.blocks", n / kAttnQueries + n / 4 + 1);
+    arena_.done();
     check(hipStreamSynchronize(st_), "weights to the card");
 }
 
@@ -262,7 +268,8 @@ std::vector<float> HipTower::run_group(const std::vector<TowerImage>& images, co
         run_layer(il, n, work_);
         check(hipStreamSynchronize(st_), "tower layer");  // a launch never runs longer than one layer
         check(hipGetLastError(), "tower layer");
-        if (cancel && cancel->load(std::memory_order_relaxed)) return {};
+        if ((cancel && cancel->load(std::memory_order_relaxed)) || (yield_ && yield_->load(std::memory_order_relaxed)))
+            return {};
     }
     merger(n, work_);
     std::vector<float> out(static_cast<size_t>(n / (hp_.merge * hp_.merge)) * hp_.proj_dim);

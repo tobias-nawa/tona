@@ -20,6 +20,7 @@
 #include "core/experts/expert_profile.h"
 #include "core/experts/expert_tiers.h"
 #include "core/memory/budget.h"
+#include "core/memory/host_leave.h"
 
 namespace tona::gpu {
 
@@ -103,8 +104,12 @@ int64_t Mega::pin_budget_from_limit() const {
             : 0;
     const int64_t later = tiers ? (int64_t)pin_bytes_ + kv_counted : 0;
     int64_t budget =
-        (int64_t)((backend::ram_limit_gb() - backend::RAM_SLACK_GB - backend::prompt_reserve_gb() - floor_gb) * 1e9) -
+        (int64_t)((backend::ram_cap_gb() - backend::RAM_SLACK_GB - backend::prompt_reserve_gb() - floor_gb) * 1e9) -
         backend::ram_held_bytes() - later;
+    // The free RAM too, as on the other cards (backend::host_pin_budget): the reserve for other programs stays free
+    // although the limit would allow more, on a machine that is busy
+    budget = std::min<int64_t>(budget, (int64_t)(backend::free_ram_for_plan_bytes() -
+                                                 std::max(backend::kHostFloorGb, backend::stash_reserve_gb()) * 1e9));
     const size_t all = all_expert_bytes();
     if (tiers ? !backend::partial_pin_worthwhile(
                     budget, all, env::number("TONA_TIERS_MIN_FRACTION", backend::MIN_PARTIAL_PIN_FRACTION))

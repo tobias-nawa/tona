@@ -50,6 +50,7 @@ public:
     bool held(uint32_t l) const { return pieces_.held(l); }
 
 private:
+    static void log_pinned(const std::vector<backend::PinPiece>& pieces, const std::vector<bool>& held);
     double now() const;
     bool on_ = false;
     double last_s_ = -1, t0_ = 0;

@@ -43,11 +43,24 @@ void test_three_outcomes() {
     }
 }
 
+// The setup counts the reserve from the machine's RAM as the engine does (R grows with it), not from the share Tona may
+// take: a share of 24 GB on a 64 GB machine has the reserve of 8 GB, not of 4.8 GB
+void test_reserve_follows_the_machine() {
+    in::Settings s;
+    s.ram_gb = 24, s.ram_total_gb = 64, s.priority = "balanced";
+    EXPECT(in::machine_ram_gb(s) == 64);
+    EXPECT(in::host_room_of(s).leave_reserve == 24'000'000'000 - 8'000'000'000);
+    s.ram_total_gb = 0;  // the machine is not known: the share stands for it
+    EXPECT(in::machine_ram_gb(s) == 24);
+    EXPECT(in::host_room_of(s).leave_reserve == 24'000'000'000 - 4'800'000'000);
+}
+
 }  // namespace
 
 int main() {
     return tona::test::guard("host_note", [] {
         test_three_outcomes();
+        test_reserve_follows_the_machine();
         return tona::test::finish("host_note");
     });
 }

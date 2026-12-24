@@ -241,7 +241,10 @@ void test_mac_machine() {
     const std::string options = page(dump, "Options (o)");
     EXPECT(options.contains("Start at login") && options.contains("Unload when idle"));
     const std::string advanced = page(dump, "Options (e)");
-    EXPECT(advanced.contains("Parallel agents") && advanced.contains("(•) 1"));
+    // Inkling runs one conversation on a Mac while its drafter is on: the row is not offered then (the Options page
+    // says that chats take turns)
+    EXPECT(!advanced.contains("Parallel agents"));
+    EXPECT(options.contains("One chat answers at a time"));
     EXPECT(advanced.contains("Context per agent") && advanced.contains("( ) 256K") &&
            advanced.contains("(•) auto"));  // the Mac starts with the planner's context: its KV grows on demand
     const std::string text = in::hardware_text(h, nullptr);

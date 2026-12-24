@@ -57,7 +57,11 @@ void expect_not_above(const in::Settings& s, int64_t shown, double card_gb, Make
     // the engine's walk covers every point below its own free memory, so its answer never falls as the memory grows
     // (test_moe_cache_models): the ends of the range and its middle show the setup is never above it
     for (const size_t f : {from, from + (whole - from) / 2, whole}) {
-        EXPECT(in::kv_shown_ctx(s, static_cast<int>(shown)) <= make(f));
+        const int64_t engine = make(f);
+        if (in::kv_shown_ctx(s, static_cast<int>(shown)) > engine)
+            std::printf("  above: %s %.1f GB, free %.2f GB: shown %lld, engine %lld\n", s.model.c_str(), card_gb,
+                        static_cast<double>(f) / 1e9, static_cast<long long>(shown), static_cast<long long>(engine));
+        EXPECT(in::kv_shown_ctx(s, static_cast<int>(shown)) <= engine);
     }
 }
 
@@ -93,7 +97,8 @@ void test_q4_head_rule() {
                 const Q4SeqLayout sl = compute_q4_seq_layout(h, opt.int8);
                 for (const char* drafter : {"mtp", "none"}) {
                     const in::Settings s = setup_of(f.id, card, agents, drafter);
-                    const int64_t shown = in::q4_rule_ctx(s, f, agents, 262144);
+                    const int64_t shown = in::cache_rule_ctx(s, agents, 262144);  // the rule the setup shows
+                    (void)0;
                     const in::CardTerms t = in::card_terms(s, agents, 262144);
                     expect_not_above(s, shown, card, [&](size_t free) {
                         Q4CacheInput at;
@@ -107,7 +112,8 @@ void test_q4_head_rule() {
                         const tona::Q4ModelData* data = tona::q4_model_data(h);
                         at.curve = data ? *data->miss : tona::kQwen4ExpMissCurve;
                         at.gain = data ? data->gain : nullptr;
-                        return engine_ctx(at, q4_has_head, q4_head_choice, q4_choice);
+                        const int64_t ctx = engine_ctx(at, q4_has_head, q4_head_choice, q4_choice);
+                        return ctx > 0 ? ctx : q4_lowered_ctx(at);  // no placement: the planner lowers
                     });
                     std::printf("%s %g GB, %d agents, drafter %s: setup %lld\n", f.id, card, agents, drafter,
                                 static_cast<long long>(shown));

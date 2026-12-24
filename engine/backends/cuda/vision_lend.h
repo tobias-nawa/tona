@@ -51,4 +51,13 @@ VisionPlan<Plan> plan_with_vision(const OffloadLimits& start, const backend::Cre
     return r;
 }
 
+// Opens the loan for the larger of what the image encoder and the page reader may ask for (the reader costs nothing at
+// rest: it only borrows between passes); returns the bytes the lendable block has to be able to hold
+inline size_t allow_loan(backend::ScratchLoan& loan, size_t vision_lend, const backend::CreateOptions& o) {
+    const size_t reader = static_cast<size_t>(std::max<int64_t>(o.reader_lend_bytes, 0));
+    loan.allow(vision_lend);
+    loan.allow_extra(reader);
+    return std::max(vision_lend, reader);
+}
+
 }  // namespace tona::cuda

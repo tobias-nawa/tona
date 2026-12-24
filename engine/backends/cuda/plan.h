@@ -10,7 +10,9 @@
 #include <string>
 #include <vector>
 
+#include "backends/cuda/diag/watchdog_tracker.h"
 #include "backends/cuda/lru_cache.h"
+#include "backends/cuda/prefill/kv_cold_stage.h"
 #include "backends/cuda/prefill_scratch.h"
 #include "core/backend_types.h"
 #include "core/memory/host_leave.h"
@@ -26,7 +28,6 @@ constexpr size_t kVramReserveBytes = 768ull * 1024 * 1024;          // headless 
 constexpr size_t kVramDisplayReserveBytes = 1024ull * 1024 * 1024;  // display GPU reserve
 constexpr size_t kDecodeScratchBytes = 32ull * 1024 * 1024;         // Runner Scratch + OffloadEngine (~20 MiB actual)
 constexpr int64_t kDefaultWaitMs = 100;                             // 20x below 2 s Windows WDDM TDR
-constexpr double kStallWindowSec = 60.0;
 
 inline std::string format_arch_name(int major, int minor) { return "cuda-sm" + std::to_string(major * 10 + minor); }
 
@@ -182,7 +183,9 @@ struct OffloadPlan {
     int prefill_chunk = 0;
     int borrow_layers = 0;       // tail layers whose expert VRAM prefill borrows: the pool and the early-copy banks
     int borrow_pool_layers = 0;  // of those, the layers the pool alone covers
-    int64_t stage_cells = 0;     // cold KV cells the prefill stages in VRAM (kv_cold_stage.h), inside the prefill pool
+    // Bytes a loan (Backend::lend_scratch) may ask for; layers beyond the prefill part hold them
+    size_t lend_bytes = 0;
+    int64_t stage_cells = 0;  // cold KV cells the prefill stages in VRAM (kv_cold_stage.h), inside the prefill pool
     size_t stage_wanted_bytes = 0;  // what the staging would take where the loan is too small for it (it is then off)
     int ring_depth = 0;  // prefetch ring of the Coder prefill: buffers and experts in each (inside the prefill pool)
     int ring_experts = 0;
@@ -292,15 +295,21 @@ inline size_t cuda_host_headroom_bytes(size_t total_ram_bytes, backend::Priority
     return std::max(kMinHeadroom, res_gb > 0.0 ? static_cast<size_t>(res_gb * 1e9) : size_t{0});
 }
 
+// Host RAM the pinned experts (or cold KV cells) may take (backend::host_pin_budget); `partial_pin`: the smaller floor
+inline size_t cuda_host_room_bytes(const OffloadLimits& lim, bool partial_pin) {
+    const double headroom = static_cast<double>(cuda_host_headroom_bytes(lim.total_ram_bytes, lim.priority));
+    return static_cast<size_t>(backend::host_pin_budget(static_cast<double>(lim.free_ram_bytes),
+                                                        static_cast<double>(lim.ram_cap_bytes), headroom,
+                                                        backend::host_own_bytes(partial_pin)));
+}
+
 // `pieces`: the model pins its experts layer by layer (HostExpsTier), so the tier starts with as many layers as the RAM
 // budget holds instead of none; the other models pin all experts or none
 inline void plan_host_tier(const WeightPlan& wp, const OffloadLimits& lim, OffloadPlan& p, bool pieces = false) {
     if (p.resident || wp.experts == 0) return;
-    const size_t headroom = cuda_host_headroom_bytes(lim.total_ram_bytes, lim.priority);
-    size_t avail_ram = lim.free_ram_bytes;
-    if (lim.ram_cap_bytes > 0) avail_ram = std::min(avail_ram, lim.ram_cap_bytes);
-    if (avail_ram <= headroom) return;
-    const size_t budget = avail_ram - headroom;
+    const size_t full_room = cuda_host_room_bytes(lim, false);
+    const size_t budget = wp.experts <= full_room || !pieces ? full_room : cuda_host_room_bytes(lim, true);
+    if (budget == 0) return;
     if (wp.experts <= budget) {
         p.pin_experts = true;
         p.pin_expert_bytes = wp.experts;
@@ -339,11 +348,7 @@ inline bool try_plan_resident(const WeightPlan& wp, size_t state_kv, size_t stat
     if (base + mtp_b + wp.experts <= p.usable_vram_bytes) return finish(base);
     // When a drafter or prefill pool barely pushes all-resident weights over VRAM, map tok_embd in zero-copy host RAM
     // so all experts and dedicated prefill scratch stay resident without borrowing tail expert VRAM.
-    const size_t headroom = cuda_host_headroom_bytes(lim.total_ram_bytes, lim.priority);
-    size_t avail_ram = lim.free_ram_bytes;
-    if (lim.ram_cap_bytes > 0) avail_ram = std::min(avail_ram, lim.ram_cap_bytes);
-    const bool map_emb =
-        lim.can_map_host && wp.embedding > 0 && avail_ram > headroom && wp.embedding <= avail_ram - headroom;
+    const bool map_emb = lim.can_map_host && wp.embedding > 0 && wp.embedding <= cuda_host_room_bytes(lim, false);
     const size_t base_he = wp.dense + state_kv + kDecodeScratchBytes + static_pf;
     if (map_emb && base_he + mtp_b + wp.experts <= p.usable_vram_bytes) {
         p.host_embd = true;
@@ -411,6 +416,13 @@ inline void resolve_borrow_and_slots(const WeightPlan& wp, const Qwen35Hparams& 
     // Borrowing overwrites tail expert VRAM during chunked prefill and relies on the offload engine to evict and
     // refill those slots; never borrow when all experts are resident (offload_ is absent).
     try_borrow_prefill_pool(wp, h, lim, slots, p);
+    // The cold KV scratch (prefill/kv_cold_stage.h) is one more term of the pool the loan holds, else off
+    const bool stage_in =
+        p.stage_wanted_bytes > 0 && p.borrow_prefill_scratch &&
+        loan_takes_stage(p.stage_wanted_bytes, static_cast<size_t>(slots) * wp.expert_bytes,
+                         std::max(1, static_cast<int>(h.n_layer / 4)), p.prefill_pool_bytes, p.borrow_layers);
+    p.stage_wanted_bytes = stage_in ? 0 : p.stage_wanted_bytes;
+    p.stage_cells = stage_in ? p.stage_cells : 0;
     if (p.borrow_prefill_scratch) add_early_bank_layers(wp, h, slots, p);
     if (p.prefill_pool_bytes > 0 && !p.borrow_prefill_scratch) {
         p.prefill_scratch_bytes = p.prefill_pool_bytes;
@@ -431,6 +443,14 @@ inline size_t borrow_arena_min_bytes(const OffloadPlan& p, size_t expert_bytes) 
     return static_cast<size_t>(p.borrow_layers) * static_cast<size_t>(p.slots_per_layer) * expert_bytes;
 }
 
+// Bytes the lendable block can reach: the slots of all layers, since layers behind the prefill part join it on request
+// (cache_rule/lend_block.h). The prefill part keeps what the plan chose; no other limit holds, because nothing of a
+// layer in the block is lost but its cached experts, and those refill by misses. 0 where prefill borrows nothing.
+inline size_t lend_arena_max_bytes(const OffloadPlan& p, size_t expert_bytes, size_t n_layer) {
+    if (!p.borrow_prefill_scratch || p.resident || p.borrow_layers <= 0 || p.slots_per_layer <= 0) return 0;
+    return n_layer * static_cast<size_t>(p.slots_per_layer) * expert_bytes;
+}
+
 inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl,
                                      const OffloadLimits& lim) {
     OffloadPlan p;
@@ -448,6 +468,8 @@ inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& 
     if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);
     p.usable_vram_bytes = usable;
 
+    p.stage_cells = cold_stage_cells(lim.max_ctx, lim.kv_hot);
+    p.stage_wanted_bytes = static_cast<size_t>(p.stage_cells) * (sl.kv_k_one() + sl.kv_v_one());
     p.prefill_chunk = choose_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk, lim.has_watchdog);
     p.prefill_pool_bytes = estimate_prefill_pool_bytes(h, p.prefill_chunk, wp.expert_bytes);
     const size_t static_pf = (p.prefill_chunk > 0) ? p.prefill_pool_bytes : 0;
@@ -474,18 +496,5 @@ inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& 
     resolve_borrow_and_slots(wp, h, base_fixed, lim, p);
     return p;
 }
-
-// Track GPU timeout aborts: two timeouts within kStallWindowSec (60 s) signal fatal stall (EXIT_GPU_STALLED).
-struct WatchdogTracker {
-    bool has_prev = false;
-    double prev_sec = 0.0;
-
-    bool record_timeout(double now_sec) {
-        if (has_prev && (now_sec - prev_sec) <= kStallWindowSec) return true;
-        has_prev = true;
-        prev_sec = now_sec;
-        return false;
-    }
-};
 
 }  // namespace tona::cuda

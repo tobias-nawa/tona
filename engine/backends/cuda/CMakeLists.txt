@@ -47,7 +47,6 @@ add_library(tona_backend_cuda STATIC
     models/qwen4exp/q4_prefill_run.cu
     models/qwen4exp/q4_prefill_tail.cu
     models/qwen4exp/q4_prefill_yield.cu
-    models/qwen4exp/q4_prefill_stage.cu
     models/qwen4exp/q4_prefill_qsa.cu
     models/qwen4exp/q4_runner.cu
     models/qwen4exp/q4_runner_state.cu
@@ -69,6 +68,8 @@ add_library(tona_backend_cuda STATIC
     models/inkling2/ik_forward.cu
     models/inkling2/ik_visit.cu
     models/inkling2/ik_state.cu
+    models/inkling2/ik_region.cu
+    models/inkling2/ik_make_plan.cu
     models/inkling2/ik_prefill.cu
     models/inkling2/ik_host_ring.cu
     models/inkling2/ik_host_probe.cu
@@ -92,6 +93,8 @@ add_library(tona_backend_cuda STATIC
     models/granite_docling/backend.cu
     models/qwen3_embed/embedder.cu
     pin/host_exps_tier.cpp
+    models/mineru/tower.cu
+    models/mineru/text.cu
     register.cpp)
 # --fmad=false: a multiply and an add stay two roundings, as in the CPU reference; the kernels write fmaf where the
 # reference has std::fma
@@ -104,7 +107,8 @@ if(TONA_RELEASE)
 else()
     set(TONA_CUDART CUDA::cudart)
 endif()
-target_link_libraries(tona_backend_cuda PUBLIC tona_backend tona_model tona_cpu tona_qwen3_embed tona_vision ${TONA_CUDART})
+target_link_libraries(tona_backend_cuda PUBLIC tona_backend tona_model tona_cpu tona_qwen3_embed tona_vision
+                      tona_mineru_models ${TONA_CUDART})
 target_compile_definitions(tona_backend_cuda INTERFACE TONA_HAVE_CUDA=1)
 set_property(GLOBAL APPEND PROPERTY TONA_REGISTERED_BACKENDS tona::cuda)
 set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_cuda)
@@ -129,6 +133,13 @@ else()
     target_compile_options(tona_backend_cuda PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Werror>)
 endif()
 
+# One page through the page reader on the CPU path and on the card: text comparison and stage times; needs the GPU and
+# the reader's model files
+add_executable(tona-reader-cuda tools/tona_reader_cuda.cu)
+target_include_directories(tona-reader-cuda PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(tona-reader-cuda PRIVATE tona_backend_cuda)
+set_target_properties(tona-reader-cuda PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+
 # Time of the decode attention over split count, context and width (the data of the split model)
 add_executable(tona-attn-sweep tools/attn_sweep.cu)
 target_link_libraries(tona-attn-sweep PRIVATE tona_backend_cuda)
@@ -146,6 +157,24 @@ add_executable(test_cuda_matvec tests/test_cuda_matvec.cu)
 target_link_libraries(test_cuda_matvec PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_matvec PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_matvec COMMAND test_cuda_matvec)
+# Q8_0 matrix products of the reader's text model against a CPU product; needs the GPU, no model file
+add_executable(test_cuda_reader_q8 tests/reader/test_cuda_reader_q8.cu)
+target_include_directories(test_cuda_reader_q8 PRIVATE ${PROJECT_SOURCE_DIR})
+set_target_properties(test_cuda_reader_q8 PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_reader_q8 COMMAND test_cuda_reader_q8)
+set_tests_properties(cuda_reader_q8 PROPERTIES LABELS gpu)
+add_executable(test_cuda_reader_text tests/reader/test_cuda_reader_text.cu)
+target_include_directories(test_cuda_reader_text PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_cuda_reader_text PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_reader_text PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_reader_text COMMAND test_cuda_reader_text)
+set_tests_properties(cuda_reader_text PROPERTIES LABELS gpu)
+add_executable(test_cuda_reader_tower tests/reader/test_cuda_reader_tower.cu)
+target_include_directories(test_cuda_reader_tower PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_cuda_reader_tower PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_reader_tower PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_reader_tower COMMAND test_cuda_reader_tower)
+set_tests_properties(cuda_reader_tower PROPERTIES LABELS gpu)
 add_executable(test_cuda_deltanet tests/test_cuda_deltanet.cu)
 target_link_libraries(test_cuda_deltanet PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_deltanet PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
@@ -201,6 +230,14 @@ set_tests_properties(cuda_ik_ring_model_on PROPERTIES FIXTURES_REQUIRED mini_ink
 set_tests_properties(cuda_ik_ring_model PROPERTIES DEPENDS "cuda_ik_ring_model_off;cuda_ik_ring_model_on" LABELS gpu
                      RESOURCE_LOCK ring_model)
 
+# Two conversations in the caches of Inkling on the mini model (the proof is shared with the HIP backend)
+add_executable(test_cuda_inkling_slots tests/slots/test_cuda_inkling_slots.cpp)
+target_include_directories(test_cuda_inkling_slots PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_cuda_inkling_slots PRIVATE tona_backend_cuda)
+add_test(NAME cuda_inkling_slots COMMAND test_cuda_inkling_slots ${RING_MODEL_FILE})
+set_tests_properties(cuda_inkling_slots PROPERTIES FIXTURES_REQUIRED mini_inkling LABELS gpu RESOURCE_LOCK ring_model
+                     ENVIRONMENT "TONA_IK_HOST_RING=0")
+
 # Inkling short convolution against the CPU reference and across call widths; needs the GPU, no model file
 add_executable(test_cuda_ik_conv tests/test_cuda_ik_conv.cu)
 target_link_libraries(test_cuda_ik_conv PRIVATE tona_backend_cuda)
@@ -223,11 +260,33 @@ target_link_libraries(test_cuda_ik_tile PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ik_tile PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_ik_tile COMMAND test_cuda_ik_tile)
 set_tests_properties(cuda_ik_tile PROPERTIES LABELS gpu)
+add_executable(test_cuda_lend_ministral3 tests/lend/test_cuda_lend_ministral3.cu)
+target_include_directories(test_cuda_lend_ministral3 PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_cuda_lend_ministral3 PRIVATE tona_backend_cuda tona_model)
+set_target_properties(test_cuda_lend_ministral3 PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_lend_ministral3 COMMAND test_cuda_lend_ministral3)
+set_tests_properties(cuda_lend_ministral3 PROPERTIES LABELS gpu)
+add_executable(test_cuda_lend_kolibri tests/lend/test_cuda_lend_kolibri.cu)
+target_include_directories(test_cuda_lend_kolibri PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_cuda_lend_kolibri PRIVATE tona_backend_cuda tona_model)
+set_target_properties(test_cuda_lend_kolibri PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_lend_kolibri COMMAND test_cuda_lend_kolibri)
+set_tests_properties(cuda_lend_kolibri PROPERTIES LABELS gpu)
+add_executable(test_cuda_lend_inkling tests/lend/test_cuda_lend_inkling.cu)
+target_include_directories(test_cuda_lend_inkling PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_cuda_lend_inkling PRIVATE tona_backend_cuda tona_model)
+set_target_properties(test_cuda_lend_inkling PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_lend_inkling COMMAND test_cuda_lend_inkling)
+set_tests_properties(cuda_lend_inkling PROPERTIES LABELS gpu)
 add_executable(test_cuda_ministral3_kv8 tests/test_cuda_ministral3_kv8.cu)
 target_link_libraries(test_cuda_ministral3_kv8 PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ministral3_kv8 PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_ministral3_kv8 COMMAND test_cuda_ministral3_kv8)
 set_tests_properties(cuda_ministral3_kv8 PROPERTIES LABELS gpu)
+add_executable(test_cuda_ministral3_slots tests/slots/test_cuda_ministral3_slots.cpp)
+target_link_libraries(test_cuda_ministral3_slots PRIVATE tona_backend_cuda)
+add_test(NAME cuda_ministral3_slots COMMAND test_cuda_ministral3_slots)
+set_tests_properties(cuda_ministral3_slots PROPERTIES LABELS gpu)
 
 # Inkling depth attention and loop controller against the CPU reference; needs the GPU, no model file
 add_executable(test_cuda_ik_mix tests/test_cuda_ik_mix.cu)

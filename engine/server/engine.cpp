@@ -38,10 +38,11 @@ Engine::Engine(Generator& gen, const tona::Tokenizer& tok)
     : gen_(gen),
       tok_(tok),
       quantum_ms_(backend::effective_preempt_quantum_ms(backend::priority())),
+      quantum_fixed_(tona::env::text("TONA_PREEMPT_QUANTUM_MS") != nullptr),
       yield_ms_(tona::env::number("TONA_PREFILL_YIELD_MS", kPrefillYieldMs)),
       auto_preempt_(tona::env::integer("TONA_AUTO_PREEMPT", 1) != 0),
       slice_admit_(tona::env::integer("TONA_PREFILL_SLICE_ADMIT", 1) != 0),
-      interleave_(tona::env::integer("TONA_PREFILL_INTERLEAVE", 1) != 0),
+      interleave_(tona::env::integer("TONA_PREFILL_INTERLEAVE", 1) != 0 && !gen.backend().slot_state_swap()),
       explicit_yield_ms_(tona::env::text("TONA_PREFILL_YIELD_MS") != nullptr),
       hold_(HoldController::from_env(gen.backend())) {
     init_idle_recal();
@@ -69,6 +70,7 @@ void Engine::submit(std::shared_ptr<Job> j) {
     {
         std::lock_guard lk(mu_);
         q_.push_back(std::move(j));
+        chat_flag_.store(true, std::memory_order_release);
     }
     cv_.notify_all();
 }
@@ -76,7 +78,8 @@ void Engine::submit(std::shared_ptr<Job> j) {
 std::vector<Stream*> Engine::live_streams() const {
     std::vector<Stream*> live;
     live.reserve(act_.size());
-    for (const auto& a : act_) live.push_back(a->st.get());
+    for (const auto& a : act_)
+        if (!a->st->done) live.push_back(a->st.get());
     return live;
 }
 
@@ -86,134 +89,6 @@ std::vector<int> Engine::busy_slots() const {
     for (const auto& a : act_) busy.push_back(a->st->slot);
     busy.insert(busy.end(), prefilling_slots_.begin(), prefilling_slots_.end());
     return busy;
-}
-
-int Engine::pick_preempt_victim(const Job& incoming) const {
-    if (!auto_preempt_ || incoming.warm || act_.empty()) return -1;
-    int best = -1;
-    for (size_t i = 0; i < act_.size(); i++) {
-        const bool worse =
-            best < 0 || act_[i]->job->prio() > act_[best]->job->prio() ||
-            (act_[i]->job->prio() == act_[best]->job->prio() && act_[i]->resumed_at < act_[best]->resumed_at);
-        if (worse) best = (int)i;
-    }
-    const Act& v = *act_[best];
-    if (incoming.prio() < v.job->prio()) return best;
-    if (incoming.prio() > v.job->prio() || quantum_ms_ < 0) return -1;
-    if (v.st->passes <= v.resume_passes) return -1;
-    const auto held_ms =
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - v.resumed_at).count();
-    return held_ms >= quantum_ms_ ? best : -1;
-}
-
-bool Engine::park_act(size_t idx) {
-    Act& a = *act_[idx];
-    ParkedAct p;
-    if (!gen_.park_stream(*a.st, p.snap)) return false;
-    const auto now = std::chrono::steady_clock::now();
-    a.gen_elapsed_s += std::chrono::duration<double>(now - a.t0).count();
-    a.job->live_state = 3;
-    a.job->cv.notify_all();
-    p.act = std::move(act_[idx]);
-    p.parked_at = now;
-    act_.erase(act_.begin() + (ptrdiff_t)idx);
-    parked_.push_back(std::move(p));
-    {
-        std::lock_guard lk(mu_);
-        parked_n_ = (int)parked_.size();
-    }
-    return true;
-}
-
-int Engine::best_parked_idx() const {
-    int best = -1;
-    for (size_t i = 0; i < parked_.size(); i++) {
-        const bool better = best < 0 || parked_[i].act->job->prio() < parked_[best].act->job->prio() ||
-                            (parked_[i].act->job->prio() == parked_[best].act->job->prio() &&
-                             parked_[i].parked_at < parked_[best].parked_at);
-        if (better) best = (int)i;
-    }
-    return best;
-}
-
-bool Engine::resume_parked(size_t idx) {
-    ParkedAct p = std::move(parked_[idx]);
-    parked_.erase(parked_.begin() + (ptrdiff_t)idx);
-    {
-        std::lock_guard lk(mu_);
-        parked_n_ = (int)parked_.size();
-    }
-    const std::vector<int> busy = busy_slots();
-    try {
-        if (!gen_.resume_stream(*p.act->st, p.snap, busy)) {
-            p.act->job->error = "unable to resume parked stream";
-            close(*p.act->job);
-            return true;
-        }
-    } catch (const std::exception& e) {
-        p.act->job->error = e.what();
-        close(*p.act->job);
-        return true;
-    }
-    const auto now = std::chrono::steady_clock::now();
-    p.act->t0 = now;
-    p.act->resumed_at = now;
-    p.act->resume_passes = p.act->st->passes;
-    p.act->job->live_t0 = tona::progress::now();
-    p.act->job->live_state = 2;
-    act_.push_back(std::move(p.act));
-    return true;
-}
-
-bool Engine::admit_with_free_slot() {
-    const int pidx = best_parked_idx();
-    std::shared_ptr<Job> j;
-    {
-        std::lock_guard lk(mu_);
-        const auto it = next_job(q_, !act_.empty() || !parked_.empty());
-        if (it != q_.end() && !(pidx >= 0 && parked_[pidx].act->job->prio() <= (*it)->prio())) j = *it;
-    }
-    if (j) {
-        if (!claim_queued(j)) return false;  // waits at its place in q_ (or was taken by somebody else)
-        admit(std::move(j));
-        return true;
-    }
-    return pidx >= 0 ? resume_parked((size_t)pidx) : false;
-}
-
-bool Engine::preempt_for_waiting() {
-    if (!auto_preempt_ || act_.empty()) return false;
-    std::shared_ptr<Job> q_peek;
-    {
-        std::lock_guard lk(mu_);
-        auto it = next_job(q_, true);
-        if (it != q_.end()) q_peek = *it;
-    }
-    const int pidx = best_parked_idx();
-    const bool pick_q = q_peek && (pidx < 0 || q_peek->prio() <= parked_[pidx].act->job->prio());
-    if (!pick_q && pidx < 0) return false;
-    const Job& target = pick_q ? *q_peek : *parked_[pidx].act->job;
-    const int victim = pick_preempt_victim(target);
-    if (victim < 0 || !park_act((size_t)victim)) return false;
-    if (!pick_q) return resume_parked((size_t)pidx);
-    std::shared_ptr<Job> j;
-    {
-        std::lock_guard lk(mu_);
-        auto it = next_job(q_, !act_.empty());
-        if (it != q_.end()) {
-            j = *it;
-            q_.erase(it);
-            cur_.push_back(j);
-        }
-    }
-    if (j) admit(std::move(j));
-    return true;
-}
-
-bool Engine::admit_or_resume() {
-    prune_cancelled_parked();
-    if ((int)(act_.size() + prefills_.size()) < gen_.seqs()) return admit_with_free_slot();
-    return preempt_for_waiting();
 }
 
 bool Engine::quitting() const {
@@ -246,7 +121,7 @@ void Engine::loop() {
         try {
             mark_recal_busy();
             poll_pressure(false);
-            gen_.park_idle_if_requested(busy_slots()), serve_forgets();
+            gen_.park_idle_if_requested(busy_slots()), serve_forgets(), serve_card_calls();
         } catch (const std::exception& e) {
             fprintf(stderr, "%s Idle housekeeping failed: %s\n", hms().c_str(), e.what());
         }
@@ -257,7 +132,8 @@ void Engine::loop() {
             continue;
         }
         if (act_.empty()) continue;
-        step(live_streams());
+        make_room();
+        step(turn_streams());
     }
     stopped_idle_ = act_.empty() && prefills_.empty();
     cleanup_prefills();
@@ -267,28 +143,30 @@ void Engine::loop() {
 // After an exception in a pass: reset all involved slots; requests without output start over, the others get the error
 void Engine::fail_all(const std::exception& e) {
     fprintf(stderr, "%s Pass failed: %s\n", hms().c_str(), e.what());
-    for (auto& a : act_) {
-        gen_.use_slot(a->st->slot);
-        gen_.recover();
-        Job& j = *a->job;
-        if (j.out_tokens == 0 && !j.cancel && j.attempt++ == 0) {
-            j.live_state = 0;
-            std::lock_guard lk(mu_);
-            std::erase(cur_, a->job);
-            q_.push_front(a->job);
-        } else {
-            j.error = e.what();
-            close(j);
-        }
-        a->st->done = true, a->job.reset();
-    }
+    for (auto& a : act_) fail_act(*a, e);
     act_.clear();
+}
+
+void Engine::fail_act(Act& a, const std::exception& e) {
+    gen_.use_slot(a.st->slot);
+    gen_.recover();
+    Job& j = *a.job;
+    if (j.out_tokens == 0 && !j.cancel && j.attempt++ == 0) {
+        j.live_state = 0;
+        std::lock_guard lk(mu_);
+        std::erase(cur_, a.job);
+        q_.push_front(a.job);
+    } else {
+        j.error = e.what();
+        close(j);
+    }
+    a.st->done = true, a.job.reset();
 }
 
 // One pass over the running conversations, finish the ones that are done
 void Engine::step(const std::vector<Stream*>& live) {
     try {
-        gen_.advance(live);
+        if (!live.empty()) gen_.advance(live);
     } catch (const std::exception& e) {
         fail_all(e);
         return;
@@ -344,14 +222,14 @@ void Engine::yield_slice(const Job& j, double window_ms) {
     const auto t0 = std::chrono::steady_clock::now();
     while (!act_.empty() &&
            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() < until_ms)
-        step(live_streams());
+        step(turn_streams());
 }
 
 // A long prompt next to running conversations (or when another real request already waits on a multi-slot server):
 // in slices of about TONA_PREFILL_YIELD_MS (default 1000, kPrefillYieldMs), with decode and slice-boundary admission
 // in between. A truly solo prompt runs in one go so single-client layered prefill keeps full speed.
 void Engine::install_yield(const Job& j, int best_prio) {
-    if (!prefilling_slots_.empty() || yield_ms_ <= 0) return;
+    if (!prefilling_slots_.empty() || yield_ms_ <= 0 || gen_.backend().slot_state_swap()) return;
     const bool has_active = !act_.empty() && j.prio() >= best_prio;
     bool has_waiting = false;
     if (act_.empty() && slice_admit_ && !j.warm && gen_.seqs() > 1 && j.spans.empty() && j.prio() > 0) {
@@ -408,6 +286,8 @@ bool Engine::prefill_job(Job& j, const std::vector<int>& busy) {
             const backend::ScopedPrefillAbort stop(gen_.backend(), [&j] { return j.cancel.load(); });
             j.info = prefill_with_images(j);
             return true;
+        } catch (const RoomBusy&) {
+            throw;
         } catch (const SlotUnavailable&) {
             return requeue_job(j), false;
         } catch (const std::exception& e) {
@@ -436,7 +316,15 @@ void Engine::admit(std::shared_ptr<Job> jp) {
     install_yield(j, best);
     if (interleave_ && !explicit_yield_ms_ && !act_.empty())
         gen_.set_slice_budget(interleave_slice_budget_ms(yield_ms_, false, act_.size(), 1));
-    if (!prefill_job(j, busy)) return;
+    try {
+        if (!prefill_job(j, busy)) return;
+    } catch (const RoomBusy&) {
+        j.live_state = 0, room_blocked_ = true;
+        std::lock_guard lk(mu_);
+        std::erase(cur_, jp);
+        q_.push_front(std::move(jp));
+        return;
+    }
     if (j.warm) return finish_warm(j);
     start_generation(std::move(jp));
 }
@@ -488,6 +376,7 @@ void Engine::start_generation(std::shared_ptr<Job> jp) {
     a->t0 = std::chrono::steady_clock::now();
     a->resumed_at = a->t0;
     a->resume_passes = 0;
+    a->resume_tokens = 0;
     a->s0 = gen_.backend().stats();
     Act* ap = a.get();
     if (j.smp.logprobs >= 0) j.smp.logprob_sink = [this, &j](const TokenLogprob& t) { log_token(j, t); };

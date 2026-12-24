@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -8,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "backends/cuda/cache_rule/state_block_copy.h"
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/fp8_limits.h"
@@ -21,8 +23,11 @@
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "core/memory/kv_regions.h"
+#include "core/memory/kv_rows.h"
 #include "core/memory/memory_refusal.h"
 #include "core/memory/priority.h"
+#include "core/scratch_loan.h"
 
 namespace tona::cuda {
 
@@ -97,7 +102,17 @@ int64_t fit_context(const DeviceInfo& dev, size_t usable_vram, const Mistral3Mod
     return wanted > 0 ? std::min(wanted, cap) : cap;
 }
 
+// Two conversations share the one KV buffer of the layers (core/memory/kv_regions.h), as on HIP: each owns a run of
+// rows, the first from row 0, the second in the free end. A switch moves no rows. Position p of a conversation is row
+// row0 + p, the kernels get the plane pointers shifted by row0, and a pass that would cross the border throws before it
+// writes.
 class Mistral3CudaBackend final : public backend::Backend {
+    // What one conversation holds besides its rows
+    struct Slot {
+        std::vector<int32_t> tokens, pending, snap_tokens;
+        bool has_saved = false;
+    };
+
 public:
     Mistral3CudaBackend(const Mistral3Model& m, int64_t max_ctx)
         : dev_(init_device_for_kv()),
@@ -108,9 +123,12 @@ public:
           reserve_(m3_vram(dev_).reserve),
           max_ctx_(fit_context(dev_, usable_vram_, m, max_ctx, pass_)),
           fw_(std::make_unique<ministral3::Forward>(m, max_ctx_, pass_.chunk, pass_.fp8, pass_.splits,
-                                                    dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0)) {
+                                                    dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0)),
+          regions_(max_ctx_) {
         vram_tick_.init(dev_);
+        loan_.allow(fw_->kv_block_bytes());
         logits_.resize(static_cast<size_t>(backend::BMAX) * h_.vocab);
+        multi_.resize(static_cast<size_t>(backend::BMAX) * kSlots * h_.vocab);
         info_.name = dev_.arch_name;
         info_.vram_bytes = fw_->vram_bytes();
         info_.kv_bytes = static_cast<size_t>(max_ctx_) * fw_->kv_row_bytes();
@@ -129,42 +147,64 @@ public:
     const backend::Stats& stats() const override { return stats_; }
 
     const float* forward(const int32_t* tokens, int nb) override {
+        loan_.check_pass();
         if (nb < 1 || nb > backend::BMAX) throw std::logic_error("CUDA mistral3: pass width out of range");
         if (pos() + nb > max_ctx_) throw std::runtime_error("CUDA mistral3: context length exceeded");
-        if (!pending_.empty()) {
-            fw_->set_pos(static_cast<int64_t>(tokens_.size()));
-            pending_.clear();
+        if (!sl().pending.empty()) {
+            fw_->set_pos(static_cast<int64_t>(sl().tokens.size()));
+            sl().pending.clear();
         }
+        if (!reserve_rows(pos() + nb)) throw std::runtime_error("CUDA mistral3: no KV rows left for this pass");
         fw_->run(tokens, nb, nb, logits_.data());
-        pending_.assign(tokens, tokens + nb);
+        sl().pending.assign(tokens, tokens + nb);
         stats_.launches += 1;
         return logits_.data();
     }
 
+    // Each slot in its own pass, one after the other; the logits of all rows in the order of the slots
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override {
-        if (k != 1 || slots[0] != 0) throw std::logic_error("CUDA mistral3: one sequence only");
-        return forward(tok, n[0]);
+        if (k < 1 || k > kSlots) throw std::logic_error("CUDA mistral3: forward over no or too many slots");
+        size_t row = 0;
+        for (int i = 0; i < k; i++) {
+            use_slot(slots[i]);
+            const float* lg = forward(tok, n[i]);
+            std::copy(lg, lg + static_cast<size_t>(n[i]) * h_.vocab,
+                      multi_.begin() + static_cast<ptrdiff_t>(row * h_.vocab));
+            tok += n[i], row += static_cast<size_t>(n[i]);
+        }
+        return multi_.data();
     }
 
-    const std::vector<int32_t>& tokens() const override { return tokens_; }
+    const std::vector<int32_t>& tokens() const override { return sl().tokens; }
+
+    // The cache is lent to the page reader or the image encoder between passes. The live rows of every conversation
+    // (its region of the one cache, the rows of an uncommitted pass included) go to host RAM and come back to the same
+    // addresses, so the captured decode graph stays valid. No room in host RAM: nothing is lent and the caller reads on
+    // the CPU.
+    void* lend_scratch(size_t bytes) override { return block_loan_.lend(*fw_, loan_, bytes, live_spans()); }
+    size_t lend_capacity() const override { return fw_->kv_block_bytes(); }
+    void return_scratch() override { block_loan_.give_back(*fw_, loan_); }
 
     void commit(int m) override {
-        if (m < 0 || m > static_cast<int>(pending_.size())) {
+        if (m < 0 || m > static_cast<int>(sl().pending.size())) {
             throw std::logic_error("CUDA mistral3: commit out of range");
         }
-        tokens_.insert(tokens_.end(), pending_.begin(), pending_.begin() + m);
-        fw_->set_pos(static_cast<int64_t>(tokens_.size()));
-        pending_.clear();
+        sl().tokens.insert(sl().tokens.end(), sl().pending.begin(), sl().pending.begin() + m);
+        fw_->set_pos(static_cast<int64_t>(sl().tokens.size()));
+        sl().pending.clear();
+        regions_.note_used(cur_, pos());
     }
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
+        loan_.check_pass();
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA mistral3: context length exceeded");
         if (nll) backend::check_prompt_ids(tokens, n, h_.vocab, false, "CUDA mistral3 prefill");
-        if (!pending_.empty()) {
-            fw_->set_pos(static_cast<int64_t>(tokens_.size()));
-            pending_.clear();
+        if (!sl().pending.empty()) {
+            fw_->set_pos(static_cast<int64_t>(sl().tokens.size()));
+            sl().pending.clear();
         }
+        if (!reserve_rows(pos() + n)) throw std::runtime_error("CUDA mistral3: no KV rows left for this prompt");
         if (nll) nll->assign(static_cast<size_t>(std::max(0, n - 1)), 0.0f);
         const int chunk = nll ? 64 : chunk_;
         std::vector<float> buf;
@@ -177,42 +217,46 @@ public:
                 (*nll)[static_cast<size_t>(i) + static_cast<size_t>(t)] = static_cast<float>(
                     backend::neg_log_p(buf.data() + static_cast<size_t>(t) * h_.vocab, h_.vocab, tokens[i + t + 1]));
             }
-            tokens_.insert(tokens_.end(), tokens + i, tokens + i + c);
+            sl().tokens.insert(sl().tokens.end(), tokens + i, tokens + i + c);
+            regions_.note_used(cur_, pos());
         }
     }
 
     int prefill_chunk() const override { return chunk_; }
 
     void reset() override {
-        (*fw_).reset();
-        tokens_.clear();
-        pending_.clear();
-        has_saved_ = false;
-        snap_tokens_.clear();
+        loan_.check_pass();
+        regions_.release(cur_);
+        sl() = Slot{};
+        bind();
+        fw_->reset();
     }
     void recover() override { reset(); }
-    int64_t pos() const override { return static_cast<int64_t>(tokens_.size()); }
+    int64_t pos() const override { return static_cast<int64_t>(sl().tokens.size()); }
     int64_t max_ctx() const override { return max_ctx_; }
 
     void save_state() override {
-        if (!pending_.empty()) throw std::logic_error("CUDA mistral3: save_state with uncommitted pass");
-        has_saved_ = true;
-        snap_tokens_ = tokens_;
+        if (!sl().pending.empty()) throw std::logic_error("CUDA mistral3: save_state with uncommitted pass");
+        sl().has_saved = true;
+        sl().snap_tokens = sl().tokens;
     }
     void load_state() override {
-        if (!has_saved_) throw std::logic_error("CUDA mistral3: load_state without save_state");
-        tokens_ = snap_tokens_;
-        fw_->set_pos(static_cast<int64_t>(tokens_.size()));
-        pending_.clear();
+        if (!sl().has_saved) throw std::logic_error("CUDA mistral3: load_state without save_state");
+        sl().tokens = sl().snap_tokens;
+        fw_->set_pos(static_cast<int64_t>(sl().tokens.size()));
+        sl().pending.clear();
+        regions_.note_used(cur_, pos());
     }
-    bool has_state() const override { return has_saved_; }
-    const std::vector<int32_t>& snap_tokens() const override { return snap_tokens_; }
-    const std::vector<int32_t>& snap_tokens_of(int) const override { return snap_tokens_; }
+    bool has_state() const override { return sl().has_saved; }
+    const std::vector<int32_t>& snap_tokens() const override { return sl().snap_tokens; }
+    const std::vector<int32_t>& snap_tokens_of(int s) const override {
+        return slots_[static_cast<size_t>(s)].snap_tokens;
+    }
 
     void stash(backend::HostSnap& s) const override {
-        if (!has_saved_) throw std::logic_error("CUDA mistral3: stash without save_state");
-        s.pos = static_cast<int64_t>(snap_tokens_.size());
-        s.tokens = snap_tokens_;
+        if (!sl().has_saved) throw std::logic_error("CUDA mistral3: stash without save_state");
+        s.pos = static_cast<int64_t>(sl().snap_tokens.size());
+        s.tokens = sl().snap_tokens;
         s.state.clear();
         s.kv.resize(static_cast<size_t>(s.pos) * fw_->kv_row_bytes());
         fw_->export_kv(s.kv.data(), s.pos);
@@ -222,23 +266,25 @@ public:
     bool stash_in_pieces() const override { return true; }
     std::vector<size_t> stash_plane_bytes() const override { return kv_plane_widths(fw_->kv_planes()); }
     void stash_head(backend::HostSnap& s) const override {
-        if (!has_saved_) throw std::logic_error("CUDA mistral3: stash without save_state");
-        s.pos = static_cast<int64_t>(snap_tokens_.size());
-        s.tokens = snap_tokens_;
+        if (!sl().has_saved) throw std::logic_error("CUDA mistral3: stash without save_state");
+        s.pos = static_cast<int64_t>(sl().snap_tokens.size());
+        s.tokens = sl().snap_tokens;
         s.state.clear(), s.kv.clear(), s.dring.clear(), s.pool.clear();
     }
     const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override {
         fw_->export_kv_rows(plane, row0, rows, scratch);
         return scratch;
     }
-    size_t stash_bytes() const override { return has_saved_ ? snap_tokens_.size() * fw_->kv_row_bytes() : 0; }
+    size_t stash_bytes() const override { return sl().has_saved ? sl().snap_tokens.size() * fw_->kv_row_bytes() : 0; }
     void unstash(const backend::HostSnap& s) override {
         if (!snap_fits(s)) throw std::runtime_error("CUDA mistral3: incompatible snapshot");
+        if (!reserve_rows(s.pos)) throw std::runtime_error("CUDA mistral3: no KV rows left for the conversation");
         fw_->import_kv(s.kv_data(), s.pos, s.kv_view != nullptr);
-        tokens_ = snap_tokens_ = s.tokens;
+        sl().tokens = sl().snap_tokens = s.tokens;
         fw_->set_pos(s.pos);
-        has_saved_ = true;
-        pending_.clear();
+        sl().has_saved = true;
+        sl().pending.clear();
+        regions_.note_used(cur_, s.pos);
     }
     bool snap_fits(const backend::HostSnap& s) const override {
         return s.pos >= 0 && s.pos <= max_ctx_ && s.tokens.size() == static_cast<size_t>(s.pos) && s.state.empty() &&
@@ -248,11 +294,33 @@ public:
     size_t dring_bytes() const override { return 0; }
     size_t kv_row_bytes() const override { return fw_->kv_row_bytes(); }
 
-    int seqs() const override { return 1; }
-    int slot() const override { return 0; }
-    void use_slot(int s) override {
-        if (s != 0) throw std::logic_error("CUDA mistral3: one sequence only");
+    // The backend can hold two conversations (regions of one cache, kv_regions.h); the engine runs as many as the table
+    // the installer offers agents from says (kvrows::engine_slots)
+    static constexpr int kSlots = 2;
+    int seqs() const override {
+        return std::min(kSlots, kvrows::engine_slots("ministral-3-14b", kvrows::Backend::Cuda));
     }
+    int slot() const override { return cur_; }
+    bool slot_active(int s) const override { return s == cur_ || regions_.find(s) != nullptr; }
+    void use_slot(int s) override {
+        if (s < 0 || s >= kSlots) throw std::out_of_range("CUDA mistral3: no such slot");
+        cur_ = s;
+        bind();
+    }
+    bool deactivate_slot(int s) override {
+        if (s < 0 || s >= kSlots) return false;
+        regions_.release(s);
+        slots_[static_cast<size_t>(s)] = Slot{};
+        if (s == cur_) bind(), fw_->set_pos(0);
+        return true;
+    }
+    // Room for `positions` rows in the current conversation, between passes. False: the rows after its region belong to
+    // the other conversation (kv_blocker() names it), or the buffer is too small.
+    bool kv_reserve(int64_t positions) override {
+        blocker_ = -1;
+        return reserve_rows(std::min(positions, max_ctx_));
+    }
+    int kv_blocker() const override { return blocker_; }
     bool vram_tick() override { return vram_tick_.tick(info_.vram_bytes); }
     bool take_park_request() override { return vram_tick_.take_park_request(); }
 
@@ -269,6 +337,39 @@ public:
     int32_t mtp_token(size_t) const override { return -1; }
 
 private:
+    Slot& sl() { return slots_[static_cast<size_t>(cur_)]; }
+    const Slot& sl() const { return slots_[static_cast<size_t>(cur_)]; }
+
+    // The kernels work in the rows of the current conversation: its region if it has one, else the whole buffer (it has
+    // no rows then; the first pass places it)
+    void bind() {
+        if (const backend::KvSeg* r = regions_.find(cur_))
+            fw_->set_region(r->row0, r->rows);
+        else
+            fw_->set_region(0, max_ctx_);
+        fw_->set_pos(pos() + static_cast<int64_t>(sl().pending.size()));  // a pass that is not committed has run
+    }
+
+    // The current conversation has the rows for `need` positions: its region is placed, grown into a free neighbor or
+    // moved down to a free start. Not while the other conversation holds the rows after it (blocker_ names it).
+    bool reserve_rows(int64_t need) {
+        if (!regions_.find(cur_) && !regions_.place(cur_)) return blocked_by_other();
+        for (;;) {
+            const backend::KvGrow g = regions_.grow(cur_, need);
+            if (g.kind == backend::KvGrow::Ok) break;
+            if (g.kind == backend::KvGrow::Evict) return blocker_ = g.victim, false;
+            if (g.kind == backend::KvGrow::Full) return false;
+            fw_->move_rows(g.move.from, g.move.to, g.move.rows);
+        }
+        bind();
+        return true;
+    }
+    bool blocked_by_other() {
+        for (int s = 0; s < kSlots; s++)
+            if (s != cur_ && regions_.find(s)) blocker_ = s;
+        return false;
+    }
+
     [[noreturn]] static void unsupported(const char* what) {
         throw std::runtime_error(std::string("CUDA mistral3: ") + what + " is not supported");
     }
@@ -294,6 +395,18 @@ private:
                 std::fprintf(stderr, "cuda mistral3: buffer %s %zu\n", ministral3::M3Work::name(i), work.bytes[i]);
     }
 
+    // The rows each conversation has written (its region of the one cache, an uncommitted pass included)
+    std::vector<backend::RowSpan> live_spans() const {
+        std::vector<backend::RowSpan> v;
+        for (int s = 0; s < kSlots; s++)
+            if (const backend::KvSeg* r = regions_.find(s)) {
+                const Slot& c = slots_[static_cast<size_t>(s)];
+                v.push_back({static_cast<size_t>(r->row0),
+                             std::min(static_cast<size_t>(r->rows), c.tokens.size() + c.pending.size())});
+            }
+        return v;
+    }
+
     DeviceInfo dev_;
     const Mistral3Hparams& h_;
     size_t usable_vram_ = 0;
@@ -302,10 +415,15 @@ private:
     size_t reserve_ = 0;
     int64_t max_ctx_ = 0;
     std::unique_ptr<ministral3::Forward> fw_;
+    backend::KvRegions regions_;
     std::vector<float> logits_;
-    std::vector<int32_t> tokens_, pending_, snap_tokens_;
-    bool has_saved_ = false;
+    std::vector<float> multi_;
+    std::array<Slot, kSlots> slots_;
+    int cur_ = 0;
+    int blocker_ = -1;
     CudaVramTicker vram_tick_;
+    backend::ScratchLoan loan_;
+    BlockLoan block_loan_;
     backend::Info info_;
     backend::Stats stats_;
 };

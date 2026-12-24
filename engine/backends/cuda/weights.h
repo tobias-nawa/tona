@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "backends/cuda/cache_rule/lend_block.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/expert_seed.h"
 #include "backends/cuda/pin/host_exps_tier.h"
@@ -97,7 +98,10 @@ public:
     const ExpertSeed& expert_seed() const { return seed_; }
     bool resident() const { return resident_; }
     uint8_t* borrow_arena() const { return borrow_arena_.as<uint8_t>(); }
-    size_t borrow_arena_bytes() const { return borrow_arena_.bytes(); }
+    // The part of the block the prefill borrows; a loan may take the whole block (lend_arena_bytes)
+    size_t borrow_arena_bytes() const { return block_.prefill_bytes; }
+    size_t lend_arena_bytes() const { return borrow_arena_.bytes(); }
+    const LendBlock& lend_block() const { return block_; }
     int borrow_layers() const { return borrow_layers_; }
     int borrow_pool_layers() const { return borrow_pool_layers_; }
     // Pinned experts back to the system under RAM pressure, and again when it is gone (pin/host_exps_tier.h)
@@ -138,6 +142,7 @@ private:
     ExpertSeed seed_;
     HostExpsTier tier_;
     int borrow_layers_ = 0;
+    LendBlock block_;  // the borrowed tail slots and the extra layers of a loan behind them
     int borrow_pool_layers_ = 0;
     bool resident_ = true;
 };

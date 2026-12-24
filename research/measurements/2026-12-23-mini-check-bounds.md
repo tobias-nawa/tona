@@ -335,3 +335,9 @@ The real models pass their nll checks; the attention layers keep no bound.
 - Ministral needs the layer-wise test beside the logits bound: the recorded residual (5.36e-2) is above the effect of a
   1% fault (1.1e-2 to 5.1e-2). The layer-wise test judges the attention (1% fault caught) and the three feed-forward
   projections (accumulation error).
+- Prefill against decode on a mini: for the models with a prefill layer check (Coder, Ornith, Bolt, Qwen4 and the two
+  minis with ties) that check is the verdict and the free-running interval is only printed. The recorded floor of 0.626
+  nat for the Coder is gone: the table above shows that a 10% fault of the attention scale passes under it, while the
+  layer check lifts the attention layers by more than 1.3 times on all four minis tried (Coder, Qwen4, both with ties).
+- Qwen4 on HIP has no layer verdict for decode: its decode rounds the activations to int8 in every layer (1.1e-2 relative
+  in linear layers too). The widths run and the likelihood interval of the real model cover it.

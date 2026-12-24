@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "backends/cuda/kv_plane_widths.h"
+#include "core/memory/state_block.h"
 #include "models/inkling/inkling2_loop.h"
 #include "models/inkling/vram_constants.h"
 #include "models/ref/ref.h"
@@ -47,6 +48,15 @@ public:
     void recover();
     void prof_clear();        // forgets the timings so far (TONA_IK_PROF): a profile of the steps that follow
     void set_pos(int64_t p);  // back to an earlier position (the caches of later positions are stale)
+    // The rows [row0, row0 + rows) of the global caches that the conversation that runs owns
+    // (core/memory/kv_regions.h): position p lives in row row0 + p, and a pass that would end beyond `rows` throws
+    // before it writes. The graphs are kept per first row. move_rows: rows [from, from + rows) down to `to`.
+    void set_region(int64_t row0, int64_t rows);
+    int64_t region_rows() const;
+    void move_rows(int64_t from, int64_t to, int64_t rows);
+    // The live state to and from host memory (state_bytes()), when another conversation takes the device buffers
+    void export_live(uint8_t* host) const;
+    void import_live(const uint8_t* host);
     // Uploads every weight and runs one token (then reset), so a lack of memory shows at the start
     void warm();
     // defer_kv: the global caches start with the rows the warm-up passes need; resize_kv gives them their size once
@@ -60,6 +70,12 @@ public:
     size_t work_bytes() const;        // the scratch vectors, quantized inputs, work lists and FP8 copies held now
     size_t kv_bytes_held() const;
     void resize_kv(int64_t rows);
+    // The global caches of all visits lie in one block (what the page reader may borrow between passes); its rows
+    // below `rows` go to host RAM and come back to the same addresses. False: no room in host RAM, nothing was taken.
+    void* kv_block() const;
+    size_t kv_block_bytes() const;
+    bool save_kv_block(const std::vector<tona::backend::RowSpan>& live, std::vector<uint8_t>& host) const;
+    void restore_kv_block(const std::vector<tona::backend::RowSpan>& live, std::vector<uint8_t>& host);
 
     // The state of a sequence besides the global KV caches (convolution histories, rings of the local layers) and the
     // global caches by position. A save point lives on the device; export and import move it through the host.

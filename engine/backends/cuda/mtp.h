@@ -71,6 +71,8 @@ public:
     // Accessors for PrefillEngine's batched Tensor-Core MTP KV fill (avoids per-8-token sync overhead).
     __half* slot_kv_k(int slot) { return slots_[slot].kv_k.as<__half>(); }
     __half* slot_kv_v(int slot) { return slots_[slot].kv_v.as<__half>(); }
+    // Cells the head's KV holds; a batched writer checks pos + n against it before it writes
+    int64_t slot_kv_cap(int slot) const { return slots_[slot].kv_cap; }
     const float* prefill_h0(int slot, int64_t pos0) const {
         const MtpSlot& sl = slots_[slot];
         return (pos0 > 0 && sl.trk.hlast_pos == pos0 - 1) ? sl.hlast.as<float>() : nullptr;

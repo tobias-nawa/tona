@@ -22,9 +22,11 @@ inline constexpr double kProcessRamGb = 0.3;
 
 struct ModelMemoryProfile {
     const char* id;
-    double vram_base_gb;      // dense weights + scratch + prefill workspace + checkpoint
-    double vram_slot_gb;      // one expert slot across all MoE layers
-    double vram_seq_gb;       // extra VRAM per parallel conversation beyond the first
+    double vram_base_gb;  // dense weights + scratch + prefill workspace + checkpoint
+    double vram_slot_gb;  // one expert slot across all MoE layers
+    // Extra VRAM per parallel conversation beyond the first. 0 for a model with one slot on PC (Inkling, Ministral):
+    // the other conversations wait parked in RAM, which the engine's stash term (prompt_reserve_gb) already holds
+    double vram_seq_gb;
     int min_slots;            // minimum expert slots (active experts per token)
     double experts_gb;        // routed expert bytes of the file, the engine's all_expert_bytes (pinned together)
     double ram_extra_gb;      // RAM of the model beyond the engine's common terms (below), or all of it without experts
@@ -55,11 +57,11 @@ inline constexpr ModelMemoryProfile kModelMemoryTable[] = {
     {"ornith-1.5-35b-a3b", 3.6, 0.068, 0.35, 8, 19.50, 0.0},
     // Qwen4 pinned all 18.12 GB of experts at a limit of 23.0 GB in a real start: no extra beyond the common terms
     {"qwen4-35b-a3b", 4.6, 0.068, 0.35, 8, 18.12, 0.0},
-    {"nemotron-bolt-74b-a9b-24gb", 5.8, 0.075, 0.40, 6, 17.05, 0.0, 0.99},
-    {"inkling-2-mini-iq3_s", 3.4, 0.055, 0.30, 8, 9.52, 0.0},
+    {"nemotron-bolt-74b-a9b-24gb", 5.8, 0.075, 0.0, 6, 17.05, 0.0, 0.99},  // one slot with its drafter (kv_rows.h)
+    {"inkling-2-mini-iq3_s", 3.4, 0.055, 0.0, 8, 9.52, 0.0},
     {"bienenelfe-1.1-iq2_xs", 3.6, 0.045, 0.35, 6, 19.25, 0.0},
     {"bienenelfe-1.1-q4_k_m", 4.5, 0.085, 0.38, 6, 43.75, 0.0},
-    {"ministral-3-14b", 8.5, 0.0, 0.50, 0, 0.0, 2.0},
+    {"ministral-3-14b", 8.5, 0.0, 0.0, 0, 0.0, 2.0},
     // Native CPU audio models (measured peak RSS in research/measurements/2026-12-08-audio-phase2-wer-xrt.md; 0 VRAM).
     {"parakeet-ultra", 0.0, 0.0, 0.0, 0, 0.0, 1.5},
     {"cohere-transcribe-2.0", 0.0, 0.0, 0.0, 0, 0.0, 2.8},

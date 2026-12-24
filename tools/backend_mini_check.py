@@ -17,7 +17,8 @@ does not fail the run unless --strict.
 Verdicts (the same on every model; `TONA_DETERMINISTIC=1` is set):
   0 rows of the widths run not bit-identical    (the contract of TONA_DETERMINISTIC)
   prefill against decode: the 95% interval of the mean nll difference (blocks of 64 tokens) within 1% of the mean nll
-  of the model (the accepted 0.01 nat on text of about 1 nat per token; Ministral is checked with FP8 matrices off)
+  of the model (the accepted 0.01 nat on text of about 1 nat per token; Ministral is checked with FP8 matrices off); for
+  a model with a prefill layer check (TAP_MODELS) the interval is printed and the layer check is the verdict
   a layer check, where the model has one on this backend: each layer of the oracle runs on the card's own input of that
   layer and an injected 1% error must fail (Ministral on HIP: test_gpu_ministral3_layers; Inkling on HIP: the forced
   routing check)
@@ -43,6 +44,7 @@ import gguf_info
 import make_mini_model
 import mini_token_check
 
+KV_STEP_INIT = "8"
 RULES = {"hip": {"nll": 0.01}, "cuda": {"nll": 0.01}, "metal": {"nll": 0.01}}
 # Models whose prefill runs 8-bit float matrices (FP8) are checked with them off: the rounding of the FP8 rows is 3% of
 # the nll per token on the real Ministral and 3% on its mini, with a bias that the mini inflates (random weights); the
@@ -50,18 +52,22 @@ RULES = {"hip": {"nll": 0.01}, "cuda": {"nll": 0.01}, "metal": {"nll": 0.01}}
 PREFILL_ENV = {"ministral": {"TONA_M3_FP8": "0"}}
 # The layer checks: backend -> model -> test program of the build directory that takes the model file
 LAYER_PROGRAMS = {"hip": {"ministral": "test_gpu_ministral3_layers"}}
-# Models whose mega program writes a tap (TONA_TAP_OUT): tona-check --layers compares each layer on the card's own input
-TAP_LAYERS = {"hip": ("coder", "ornith", "bolt"), "cuda": ("coder", "ornith", "bolt")}
-# Backends whose decode pass taps the residual too (the layer check of one token at a time)
-TAP_DECODE = ("hip",)
+# Models whose mega program writes a tap (TONA_TAP_OUT): tona-check --layers compares each layer on the card's own
+# input.
+# The prefill layer check is their verdict for prefill against decode: the mini has random weights, which amplify the
+# 8-bit prefill rounding in the free-running mean nll (printed, no verdict), while one layer of the oracle on the card's
+# own input finds a 1% fault in a single layer
+TAP_MODELS = ("coder", "ornith", "bolt", "qwen4", "coder-ties", "qwen4-ties")
+TAP_LAYERS = {"hip": TAP_MODELS, "cuda": TAP_MODELS}
+# The layer check of one decode token at a time (backend -> models): only where the linear layers are exact up to float
+# rounding. Qwen4 has no hyper-connection weights to take in bf16: its decode rounds the activations to int8 in every
+# layer (1e-2 relative on the mini, linear layers too), so no bound separates a fault there
+TAP_DECODE = {"hip": ("coder", "ornith", "bolt", "coder-ties")}
+# What covers the decode pass of a tap model without a decode layer check
+COVERED = "the widths run and the likelihood interval of the real model cover it, not this check"
 LAYER_LINE = re.compile(r"^Layer (\d+): median ([0-9.e+-]+)", re.M)
 LAYER_WIDTH = re.compile(r"^Layers: width (\d+)", re.M)
 NOISE_FACTOR = 2
-# Upper end of the prefill-minus-decode interval of a healthy build on a mini whose weights are random, where the card's
-# prefill (8-bit matrices) and decode part by more than 1% of the mean nll while the real model stays inside it: the
-# floor of the limit is NOISE_FACTOR times this. Coder mini: +0.313 nat on a mean nll of 19.3, the real Coder +0.0029
-# [-0.0026, +0.0084] on 7,559 code tokens (research/measurements/2026-12-23-mini-check-bounds.md)
-PREFILL_RECORDED = {"coder": 0.313}
 # A fault must show at this multiple of the float rounding bound (the 1% faults seen are 10^4 times above it)
 FAULT_FACTOR = 100
 # The prefill layer check: the test fault of the prefill attention scale; the layers of a clean run stay within
@@ -117,12 +123,10 @@ def oracle_noise(exe: str, model: str) -> tuple[float, float]:
     return max(abs(float(m[2])), abs(float(m[3]))), float(m[4])
 
 
-def verdict(
-    text: str, rule: dict, prefill: bool, noise=None, notes: list[str] | None = None, floor: float = 0.0
-) -> list[str]:
+def verdict(text: str, rule: dict, prefill: bool, noise=None, notes: list[str] | None = None) -> list[str]:
     """The failures of one run; an empty list is a pass. The comparison with the oracle has no verdict. A prefill
     interval over the limit fails unless the oracle alone moves the mean nll by more than the limit (`noise()`: the
-    mini amplifies rounding, then it is only reported in `notes`). `floor` is the least limit of the interval."""
+    mini amplifies rounding, then it is only reported in `notes`)."""
     if not CHECK.search(text):
         return ["no 'Check:' line in the output"]
     found = []
@@ -133,7 +137,7 @@ def verdict(
     if prefill and not (iv and mean):
         found.append("prefill against decode: no interval in the output")
     elif prefill:
-        worst, limit = max(abs(float(iv[1])), abs(float(iv[2]))), max(rule["nll"] * float(mean[1]), floor)
+        worst, limit = max(abs(float(iv[1])), abs(float(iv[2]))), rule["nll"] * float(mean[1])
         noisy = noise() if worst > limit and noise else None
         if noisy and noisy[0] > rule["nll"] * noisy[1]:
             notes.append(
@@ -165,7 +169,15 @@ def run_one(spec: RunSpec):
         cmd += ["--prefill", str(PREFILL_SEED)]
     if spec.ref_steps is not None:
         cmd += ["--ref", str(spec.ref_steps)]
-    env = dict(os.environ, TONA_DETERMINISTIC="1", TONA_SEQS="2", **PREFILL_ENV.get(spec.model_id, {}))
+    # The KV grows in steps of a first size far above a mini prompt, so the growth would never run: a first step of 8
+    # cells makes the trunk and the MTP head grow several times in every pass of the check
+    env = dict(
+        os.environ,
+        TONA_DETERMINISTIC="1",
+        TONA_SEQS="2",
+        TONA_KV_STEP_INIT=KV_STEP_INIT,
+        **PREFILL_ENV.get(spec.model_id, {}),
+    )
     r = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
     text = r.stdout + r.stderr
     if r.returncode == 2:
@@ -282,8 +294,11 @@ def layer_check(a: argparse.Namespace, model_id: str, model: str) -> tuple[int, 
     """(failures, text) of the layer check of a model on the backend; a model without one says so."""
     if model_id in TAP_LAYERS.get(a.backend, ()):
         failed_pf, line_pf = check_prefill_layers(a, model)
-        if a.backend not in TAP_DECODE:
-            return failed_pf, line_pf + "; the decode pass has no tap on " + a.backend
+        if model_id not in TAP_DECODE.get(a.backend, ()):
+            return (
+                failed_pf,
+                line_pf + f"; no layer verdict for the decode pass of {model_id} on {a.backend}: " + COVERED,
+            )
         failed, line = check_tap_layers(a, model)
         return failed + failed_pf, line + "; " + line_pf
     if a.backend == "hip" and model_id == "inkling":
@@ -346,8 +361,9 @@ def report(model_id: str, a: argparse.Namespace, status: str, text: str, exe: st
         print(f"{model_id}: not supported on {a.backend} ({text})")
         return int(a.strict)
     notes: list[str] = []
-    floor = NOISE_FACTOR * PREFILL_RECORDED.get(model_id, 0.0)
-    problems = verdict(text, RULES[a.backend], not a.no_prefill, lambda: oracle_noise(exe, model), notes, floor)
+    # a model with a prefill layer check takes its verdict from that; the interval is printed below
+    judged = not a.no_prefill and model_id not in TAP_LAYERS.get(a.backend, ())
+    problems = verdict(text, RULES[a.backend], judged, lambda: oracle_noise(exe, model), notes)
     if problems:
         print(f"{model_id}: FAILED " + "; ".join(problems))
         return 1

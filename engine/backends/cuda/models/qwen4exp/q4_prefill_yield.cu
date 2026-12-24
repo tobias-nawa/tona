@@ -63,8 +63,8 @@ void Q4PrefillEngine::park_for_others(YieldKeep& k, bool live, cudaStream_t st) 
     cuda_check(cudaStreamSynchronize(st), "q4 pf yield sync");
     cuda_check(cudaStreamSynchronize(copy_stream_.get()), "q4 pf yield copy sync");
     ring_.sync();
-    stage_barrier(st);  // others read and stash the host buffer: every cell of the layers done so far is in it
-    stager_.require_clean("a hand-over to other conversations");
+    stage_.barrier(st);  // others read and stash the host buffer: every cell of the layers done so far is in it
+    stage_.require_clean("a hand-over to other conversations");
     k.sw = sw_, k.m = m_, k.cur = cur_, k.axes = cur_axes_, k.pool_axes = cur_pool_axes_;
     k.step = step_, k.sweep_end_step = sweep_end_step_, k.ring_on = ring_on_, k.ring_last_chunk = ring_last_chunk_;
     k.diag = std::move(pf_diag_), k.t_run0 = t_run0_;

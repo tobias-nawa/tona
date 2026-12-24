@@ -218,6 +218,7 @@ bool ensure_q4_seq_kv(Q4SeqState& s, const Q4SeqLayout& l, int64_t needed_pos, i
     return vram_grows;
 }
 
+// Only reset() may call this: it has cleared the saved point, the pass and the tokens, so no cell is live.
 bool shrink_q4_seq_kv(Q4SeqState& s, const Q4SeqLayout& l, int64_t max_ctx) {
     if (l.n_qsa == 0) return false;
     const int64_t init_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
@@ -429,11 +430,15 @@ void Q4OffloadEngine::finish_layer(uint32_t l, int nb, const LayerWorkPlan& plan
 
 void Q4OffloadEngine::sync_copies() { copy_stream_.sync(); }
 
-void Q4OffloadEngine::evict_tail_layers(int n_tail) {
+void Q4OffloadEngine::evict_layers(int first, int count) {
     sync_copies();
     const int nl = static_cast<int>(caches_.size());
-    const int first = std::max(0, nl - n_tail);
-    for (int l = first; l < nl; ++l) caches_[l].invalidate_all();
+    for (int l = std::max(0, first); l < std::min(nl, first + count); ++l) caches_[l].invalidate_all();
+}
+
+void Q4OffloadEngine::evict_tail_layers(int n_tail) {
+    const int nl = static_cast<int>(caches_.size());
+    evict_layers(std::max(0, nl - n_tail), n_tail);
 }
 
 }  // namespace tona::cuda

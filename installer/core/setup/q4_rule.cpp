@@ -8,6 +8,7 @@
 #include "backends/cuda/models/qwen4exp/q4_cache.h"
 #include "core/memory/start_terms.h"
 #include "core/pcie_rate.h"
+#include "core/setup/host_note.h"
 #include "core/setup/kv_plan.h"
 #include "core/setup/ornith_plan.h"
 #include "core/setup/rule_memory.h"
@@ -54,7 +55,10 @@ CardTerms card_terms(const Settings& s, int agents, int64_t asked) {
     const auto card = static_cast<size_t>(std::max(0.0, s.vram_gb * GB - tona::backend::kCudaContextBytes));
     t.limits.max_ctx = asked, t.limits.seqs = agents;
     t.limits.free_vram = card, t.limits.reserve_vram = static_cast<size_t>(engine_reserve_gb(s) * GB);
-    t.limits.free_ram_bytes = t.limits.total_ram_bytes = static_cast<size_t>(s.ram_gb * GB);
+    t.limits.free_ram_bytes = static_cast<size_t>(s.ram_gb * GB);
+    t.limits.total_ram_bytes =
+        static_cast<size_t>(machine_ram_gb(s) * GB);  // R grows with the machine, as in the engine
+    t.limits.priority = tona::backend::priority_of(s.priority);
     t.limits.enable_mtp = s.drafter == "mtp";
     // the card's own link is measured by the engine at its start; the setup takes the link the card reports (the
     // reference link when it does not) times the share of it that a kernel reads at
@@ -75,7 +79,7 @@ CardTerms card_terms(const Settings& s, int agents, int64_t asked) {
 }
 
 bool cache_rule_applies(const std::string& backend, const std::string& model) {
-    return ornith_rule_applies(backend, model);
+    return ornith_rule_applies(backend, model) || (backend == "cuda" && q4_file_of(model) != nullptr);
 }
 
 namespace {
@@ -107,13 +111,19 @@ int64_t q4_rule_ctx(const Settings& s, const Q4File& f, int agents, int64_t aske
     in.curve = data ? *data->miss : tona::kQwen4ExpMissCurve;
     in.gain = data ? data->gain : nullptr;
     const bool head = q4_has_head(in);
-    return remembered(rule_key(f.id, data, head, t),
-                      [&] { return lowest_ctx(head ? q4_head_choice(in) : q4_choice(in), t, head); });
+    return remembered(rule_key(f.id, data, head, t), [&] {
+        const int64_t ctx = lowest_ctx(head ? q4_head_choice(in) : q4_choice(in), t, head);
+        if (ctx > 0) return ctx;
+        // no placement: the start's planner lowers the context at the lowest free memory, the setup shows that
+        if (t.reserve_at) in.limits.reserve_vram = t.reserve_at(in.limits.free_vram);
+        return q4_lowered_ctx(in);
+    });
 }
 
 int64_t cache_rule_ctx(const Settings& s, int agents, int64_t asked) {
     if (!cache_rule_applies(s.backend, s.model) || !s.ctx_auto) return asked;
-    const int64_t ctx = ornith_rule_ctx(s, agents, asked);
+    const Q4File* q4 = q4_file_of(s.model);
+    const int64_t ctx = q4 ? q4_rule_ctx(s, *q4, agents, asked) : ornith_rule_ctx(s, agents, asked);
     // no placement at the lowest free memory: the engine's start does not apply the rule then (the planner lowers the
     // context or says why), and the setup's own estimate stands
     return ctx > 0 ? ctx : asked;

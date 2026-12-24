@@ -6,7 +6,9 @@
 #include <cstdlib>
 #include <format>
 
+#include "core/memory/kv_rows.h"
 #include "core/module.h"
+#include "core/setup/kv_plan.h"
 
 namespace tona::install {
 
@@ -48,9 +50,19 @@ int parse_context(const std::string& text) {
     return static_cast<int>(k * 1024);
 }
 
+Limits limits_of(const Module& m, const Settings& s) {
+    Limits l = m.limits_for(s.model);
+    if (m.name() == "cpu" || s.drafter.empty() || s.drafter == "none") return l;  // only a drafter changes the count
+    const kvrows::Backend b = m.name() == "cuda"    ? kvrows::Backend::Cuda
+                              : m.name() == "metal" ? kvrows::Backend::Metal
+                                                    : kvrows::Backend::Hip;
+    l.max_agents = std::min(l.max_agents, kvrows::engine_slots(s.model, b, true));
+    return l;
+}
+
 void apply_limits(const Module* m, Settings& s) {
     if (!m) return;
-    const Limits l = m->limits_for(s.model);
+    const Limits l = limits_of(*m, s);
     s.seqs = std::clamp(s.seqs, 1, l.max_agents);
     if (!l.auto_context) s.ctx_auto = false;
     if (l.contexts.empty() || (s.ctx_auto && l.auto_context)) return;

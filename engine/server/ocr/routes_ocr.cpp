@@ -9,8 +9,10 @@
 
 #include "base/env.h"
 #include "media/image/image_decode.h"
+#include "server/ocr/card_host.h"
 #include "server/ocr/mineru_reader.h"
 #include "server/ocr/ocr_service.h"
+#include "server/ocr/standalone_host.h"
 
 namespace tona::server {
 
@@ -123,7 +125,13 @@ void register_ocr_routes(ServerContext& ctx) {
         }
         OcrConfig cfg;
         cfg.models_dir = dir;
-        ctx.ocr = std::make_shared<OcrService>(std::move(cfg), default_ocr_reader_factory());
+        // The card comes from the engine of the chat model when one runs, else the reader takes what is free
+        const OcrReaderFactory factory = [&ctx](const OcrFiles& files) {
+            const auto slot = ctx.active();
+            return load_mineru_reader(files, slot && slot->engine ? make_engine_card_host(slot, reader_room())
+                                                                  : make_standalone_card_host(reader_room()));
+        };
+        ctx.ocr = std::make_shared<OcrService>(std::move(cfg), factory);
     }
     register_json_post(ctx, "/v1/ocr", true,
                        [&ctx](const httplib::Request& req, httplib::Response& res) { handle_ocr(ctx, req, res); });

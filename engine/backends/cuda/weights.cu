@@ -87,14 +87,14 @@ void Weights::alloc_weight_arena(const Qwen35MoeModel& m, const OffloadPlan& pla
     const Qwen35Hparams& h = m.hp();
     size_t need = f32_bytes(m.output_norm()) + mat_bytes(m.output());
     if (!plan.host_embd) need += mat_bytes(m.tok_embd());
-    const uint32_t borrow_first = h.n_layer - static_cast<uint32_t>(borrow_layers_);
+    const uint32_t borrow_first = h.n_layer - static_cast<uint32_t>(block_.units());
     for (uint32_t l = 0; l < h.n_layer; ++l) {
         const Qwen35Layer& s = m.layers()[l];
         need += f32_bytes(s.attn_norm) + f32_bytes(s.post_attn_norm) + moe_dense_bytes(s.moe);
         need += s.kind == Qwen35LayerKind::DeltaNet ? deltanet_bytes(s.dn) : attn_bytes(s.attn);
         if (resident_) {
             need += mat_bytes(s.moe.gate_exps) + mat_bytes(s.moe.up_exps) + mat_bytes(s.moe.down_exps);
-        } else if (borrow_layers_ == 0 || l < borrow_first) {
+        } else if (block_.units() == 0 || l < borrow_first) {
             const size_t n = static_cast<size_t>(slots_per_layer_);
             need += align256(n * bytes_per_expert(s.moe.gate_exps)) + align256(n * bytes_per_expert(s.moe.up_exps)) +
                     align256(n * bytes_per_expert(s.moe.down_exps));
@@ -197,17 +197,19 @@ void Weights::alloc_borrow_arena(const Qwen35MoeModel& m, const OffloadPlan& pla
     borrow_layers_ = std::min<int>(plan.borrow_layers, static_cast<int>(nl));
     borrow_pool_layers_ =
         std::min(plan.borrow_pool_layers > 0 ? plan.borrow_pool_layers : borrow_layers_, borrow_layers_);
-    size_t total = 0;
-    const uint32_t first = nl - static_cast<uint32_t>(borrow_layers_);
-    for (uint32_t l = first; l < nl; ++l) {
+    std::vector<size_t> layer(nl);
+    for (uint32_t l = 0; l < nl; ++l) {
         const MoeWeights& src = m.layers()[l].moe;
-        total += align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.gate_exps));
-        total += align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.up_exps));
-        total += align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.down_exps));
+        layer[l] = align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.gate_exps)) +
+                   align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.up_exps)) +
+                   align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.down_exps));
     }
-    if (total > 0) {
-        borrow_arena_.alloc(total);
-        total_bytes_ += total;
+    // Layers behind the prefill part join the block as far as a loan needs them (cache_rule/lend_block.h): only their
+    // cached experts are lost and refill by misses
+    block_ = plan_lend_block(layer, borrow_layers_, plan.lend_bytes, static_cast<int>(nl));
+    if (block_.total_bytes > 0) {
+        borrow_arena_.alloc(block_.total_bytes);
+        total_bytes_ += block_.total_bytes;
     }
 }
 
@@ -286,8 +288,7 @@ Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan)
     tok_embd_ = plan.host_embd ? upload_mat_mapped(*m.tok_embd()) : upload_mat(*m.tok_embd());
     output_norm_ = upload_f32(*m.output_norm());
     output_ = upload_mat(*m.output());
-    const uint32_t borrow_first = h.n_layer - static_cast<uint32_t>(borrow_layers_);
-    size_t borrow_off = 0;
+    const uint32_t borrow_first = h.n_layer - static_cast<uint32_t>(block_.units());
     const auto moe_of = [&m](uint32_t l) -> const MoeWeights& { return m.layers()[l].moe; };
     PinSet pins = choose_pins(h.n_layer, moe_of, seed_, plan.tier_pin_bytes());
     const std::vector<bool> pin_set = pins.held;
@@ -323,8 +324,9 @@ Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan)
             dl.moe.up_exps = upload_mat(*src.moe.up_exps);
             dl.moe.down_exps = upload_mat(*src.moe.down_exps);
         } else {
-            if (borrow_layers_ > 0 && l >= borrow_first && borrow_arena_.raw()) {
+            if (block_.units() > 0 && l >= borrow_first && borrow_arena_.raw()) {
                 uint8_t* base = borrow_arena_.as<uint8_t>();
+                size_t borrow_off = block_.offset_of(static_cast<int>(l));
                 auto take = [&](const TensorInfo& ti) {
                     uint8_t* p = base + borrow_off;
                     borrow_off += align256(static_cast<size_t>(slots_per_layer_) * bytes_per_expert(&ti));

@@ -9,10 +9,13 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <utility>
 #include <vector>
 
 #include "backends/hip/kernels/matvec/matvec.h"
+#include "backends/hip/platform/guarded_copy.h"
+#include "core/memory/state_block.h"
 #include "models/ministral3/kv_format.h"
 #include "models/ministral3/ministral3.h"
 #include "models/ministral3/vram_geometry.h"
@@ -67,8 +70,31 @@ public:
     void set_pos(int64_t p) { pos_ = p; }
     int64_t pos() const { return pos_; }
     int64_t max_ctx() const { return max_ctx_; }
+    // The rows of the one KV buffer this conversation owns: [row0, row0 + rows) of every layer
+    // (core/memory/kv_regions.h). Position p lives in row row0 + p; a pass that would end beyond `rows` throws before
+    // it writes anything, because the rows after the region belong to another conversation. The default is the whole
+    // buffer.
+    void set_region(int64_t row0, int64_t rows);
+    // The cache of all layers is one allocation, never freed (kv_buf_ or kv8_): the page reader borrows it between
+    // passes (Backend::lend_scratch) while the used rows wait in host memory
+    // The live rows of the conversations (spans of rows) of the block, to host memory and back; the block is one piece
+    // of sections (the layers' planes), so there are no bytes without an owner
+    size_t kv_saved_bytes(const std::vector<backend::RowSpan>& live) const;
+    void kv_block_save(uint8_t* host, const std::vector<backend::RowSpan>& live) const;
+    void kv_block_load(const uint8_t* host, const std::vector<backend::RowSpan>& live);
+    void* kv_block() const { return kv8_ ? static_cast<void*>(kv8_) : static_cast<void*>(kv_buf_); }
+    size_t kv_block_bytes() const {
+        return kv8_ ? (size_t)h_.n_layer * (size_t)kv8_layer_bytes_
+                    : (size_t)h_.n_layer * 2 * (size_t)max_ctx_ * h_.n_head_kv * h_.head_dim * sizeof(_Float16);
+    }
+    int64_t region_row0() const { return row0_; }
+    int64_t region_rows() const { return region_rows_; }
+    // Copies `rows` rows of every layer from row `from` down to row `to` (to < from) inside the buffer
+    void move_rows(int64_t from, int64_t to, int64_t rows);
 
-    void export_kv(uint8_t* dst, int64_t n_pos) const;
+    // Through the bounce ring of GuardedCopy; `relief` gives the host memory back when a copy stalls (then CopyStalled)
+    void export_kv(uint8_t* dst, int64_t n_pos, const GuardedCopy::Relief& relief) const;
+    std::vector<GuardedCopy::Region> kv_regions(uint8_t* host, int64_t n_pos) const;
     void import_kv(const uint8_t* src, int64_t n_pos);
     // Planes as export_kv lays them out (int8: one per layer, K, V and scales of a position; else K and V per layer):
     // bytes of one position, and rows [row0, row0 + rows) of one plane to dst
@@ -158,7 +184,13 @@ private:
     float* host_emb_pin_ = nullptr;
     int64_t* host_pos_pin_ = nullptr;
     float* host_logits_pin_ = nullptr;
-    hipGraphExec_t decode_graph_ = nullptr;
+    std::map<int64_t, hipGraphExec_t> decode_graphs_;  // by region start: the graph holds the cache pointers
+    int64_t row0_ = 0, region_rows_ = 0;
+    int64_t kv8_row_bytes_ = 0;
+    // The cache pointers of the current region
+    _Float16* kc(uint32_t l) const { return kc_[l] + (size_t)row0_ * h_.n_head_kv * h_.head_dim; }
+    _Float16* vc(uint32_t l) const { return vc_[l] + (size_t)row0_ * h_.n_head_kv * h_.head_dim; }
+    uint8_t* kv8_at(uint32_t l) const { return kv8_ ? kv8_layer(l) + row0_ * kv8_row_bytes_ : nullptr; }
     std::vector<std::vector<float>>* tap_ = nullptr;
     std::vector<std::vector<float>> tap_mid_;  // the residual after the attention of each layer, same order
     std::vector<std::vector<float>> tap_gate_, tap_up_, tap_down_;  // gate, up and down output of each layer

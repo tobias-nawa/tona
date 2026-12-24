@@ -37,6 +37,7 @@
 #include "server/drafter_factory.h"
 #include "server/drafter_options.h"
 #include "server/http_util.h"
+#include "server/ocr/mineru_reader.h"
 #include "server/ocr/ocr_service.h"
 #include "server/ocr/routes_ocr.h"
 #include "server/request_guard.h"
@@ -238,6 +239,7 @@ void load_all(ServerContext& ctx, ModelSlot& c) {
     bo.mtp = c.mtp.get();
     bo.vision_vram_bytes = vision_vram_bytes(c, opt.backend);
     bo.vision_lend_bytes = vision_lend_bytes(c, opt.backend);
+    bo.reader_lend_bytes = tona::server::reader_lend_bytes(opt.models_dir);
     bo.profile_path = !spec.profile_path.empty() ? spec.profile_path : opt.profile_path;
     c.backend = tona::backend::registry::create(opt.backend, *c.model, bo);
     if (c.backend->max_ctx() < slot_ctx)  // the agent suite reads /status for the same gap; the cause is the VRAM plan

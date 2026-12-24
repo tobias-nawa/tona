@@ -27,6 +27,7 @@
 #include "backends/cuda/models/inkling2/ik_host_ring.h"
 #include "backends/cuda/models/inkling2/ik_prof.h"
 #include "core/backend.h"
+#include "core/memory/state_block.h"
 #include "models/inkling/host_ring_split.h"
 #include "models/ref/ref_ops.h"
 
@@ -159,6 +160,8 @@ struct IkForward::Impl {
     std::vector<DevBuf*> state_bufs();  // histories of every slot, then the rings of the local ones, in slot order
     std::vector<DevBuf*> hist_bufs();
     std::vector<IkSlot*> global_slots();
+    void
+    carve_kv();  // the global caches of all visits from one block of kv_rows positions each (kv_state names its parts)
     // The experts that stay in host memory, through a device ring in the wide passes (ik_host_ring.cu)
     size_t host_expert_bytes(uint32_t layer) const;
     void ring_begin_pass();
@@ -198,6 +201,11 @@ struct IkForward::Impl {
     const Inkling2Hparams& h;
     std::vector<Inkling2Visit> sched;
     int64_t max_ctx;
+    // The rows [row0, row0 + region_rows) of the global caches that the conversation that runs owns
+    // (IkForward::set_region)
+    int64_t row0 = 0, region_rows = 0;
+    // Values to skip in an F16 cache for the rows before the region (a ring is state, not rows)
+    size_t f16_shift(bool local) const { return local ? 0 : (size_t)row0 * (size_t)h.n_head_kv * h.head_dim; }
     int64_t kv_rows = 0;  // positions the global caches hold now (fewer than max_ctx until IkForward::resize_kv)
     int64_t pos = 0;
     int nt = 1, n_logits = 1, tok_off = 0;  // tokens of the pass in flight, logits wanted, offset into the block states
@@ -216,6 +224,8 @@ struct IkForward::Impl {
         expert_order;  // which experts of a layer stay in VRAM: the most picked first (index order: none)
     std::unordered_map<std::string, DevBuf> scratch_;
     std::vector<IkSlot> slots;
+    DevBuf kv_block;  // the global caches of all visits, one section each; what the page reader may borrow
+    tona::backend::StateBlock kv_state{0};
     std::vector<DevBuf> blocks, bank;  // the residual block states and the bank of the loop messages
     int n_blocks = 0, n_bank = 0, prelude_blocks = 0;
     // One main stream plus three side streams for K/V/gate; once the first token has allocated every buffer, a token
@@ -227,11 +237,11 @@ struct IkForward::Impl {
     cudaStream_t st = nullptr;  // active non-owning stream (main_stream or a side stream during fork/join)
     void fork();                // the side streams start after the work queued on st so far
     void join(int k);           // st waits for the work queued on side stream k
-    std::map<int, CudaGraphExec> graph_narrow;  // narrow passes (n <= 8), keyed by n * 16 + n_log
-    std::map<int, CudaGraphExec> graph_wide;    // a chunk of a size on the list (0 logits), by tokens
-    int max_pass;                               // the widest pass: sizes buffers and the ring of the local layers
-    int wddm_flush_stride = 0;                  // >0 under WDDM watchdog: flush stream every N visits on wide pass
-    int ring_parts_planned = 1;                 // parts per layer the plan reserved the ring for (lower limit)
+    std::map<int64_t, CudaGraphExec> graph_narrow;  // narrow passes (n <= 8), keyed by row0, n * 16 + n_log
+    std::map<int64_t, CudaGraphExec> graph_wide;    // a chunk of a size on the list (0 logits), by row0 and tokens
+    int max_pass;                                   // the widest pass: sizes buffers and the ring of the local layers
+    int wddm_flush_stride = 0;                      // >0 under WDDM watchdog: flush stream every N visits on wide pass
+    int ring_parts_planned = 1;                     // parts per layer the plan reserved the ring for (lower limit)
     bool use_graph = true, warmed = false, capturing = false;
     bool sealed = false;  // after the load: a pass shape without a graph runs eagerly, none is captured (no allocation)
     uint64_t sealed_allocs = 0;  // dev_alloc_count() at the seal

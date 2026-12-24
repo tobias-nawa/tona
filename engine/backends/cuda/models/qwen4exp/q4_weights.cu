@@ -86,13 +86,13 @@ void Q4Weights::alloc_weight_arena(const Qwen4ExpModel& m, const MtpHead* mtp, c
     const Layer& pl = m.layers()[h.ple_layer];
     need += q4_mat_bytes(pl.ple_key) + q4_mat_bytes(pl.ple_value) + q4_f32_bytes(pl.ple_conv1d) +
             q4_f32_bytes(pl.ple_norm_key) + q4_f32_bytes(pl.ple_norm_query) + q4_f32_bytes(pl.ple_norm_conv);
-    const uint32_t borrow_first = h.n_layer - static_cast<uint32_t>(borrow_layers_);
+    const uint32_t borrow_first = h.n_layer - static_cast<uint32_t>(block_.units());
     for (uint32_t l = 0; l < h.n_layer; ++l) {
         const Layer& s = m.layers()[l];
         need += q4_layer_dense_bytes(s, h.is_qsa(l));
         if (resident_) {
             need += q4_mat_bytes(s.gate_exps) + q4_mat_bytes(s.up_exps) + q4_mat_bytes(s.down_exps);
-        } else if (borrow_layers_ == 0 || l < borrow_first) {
+        } else if (block_.units() == 0 || l < borrow_first) {
             need += q4_align256(static_cast<size_t>(slots_per_layer_) * bytes_per_expert(s.gate_exps));
             need += q4_align256(static_cast<size_t>(slots_per_layer_) * bytes_per_expert(s.up_exps));
             need += q4_align256(static_cast<size_t>(slots_per_layer_) * bytes_per_expert(s.down_exps));
@@ -282,9 +282,19 @@ void Q4Weights::alloc_borrow_arena(const Qwen4ExpModel& m, const OffloadPlan& pl
         if (total >= plan.prefill_pool_bytes || borrow_layers_ >= max_bl) break;
         ++borrow_layers_;
     }
-    if (total > 0) {
-        borrow_arena_.alloc(total);
-        total_bytes_ += total;
+    std::vector<size_t> layer(nl);
+    for (uint32_t l = 0; l < nl; ++l) {
+        const MoeWeights& src = m.moe_weights(l);
+        layer[l] = q4_align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.gate_exps)) +
+                   q4_align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.up_exps)) +
+                   q4_align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.down_exps));
+    }
+    // Layers behind the prefill part join the block as far as a loan needs them (cache_rule/lend_block.h): only their
+    // cached experts are lost and refill by misses
+    block_ = plan_lend_block(layer, borrow_layers_, plan.lend_bytes, static_cast<int>(nl));
+    if (block_.total_bytes > 0) {
+        borrow_arena_.alloc(block_.total_bytes);
+        total_bytes_ += block_.total_bytes;
     }
 }
 
@@ -349,8 +359,7 @@ Q4Weights::Q4Weights(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPl
     ple_.norm_query = upload_f32(*pl.ple_norm_query);
     ple_.norm_conv = upload_f32(*pl.ple_norm_conv);
 
-    const uint32_t borrow_first = h.n_layer - static_cast<uint32_t>(borrow_layers_);
-    size_t borrow_off = 0;
+    const uint32_t borrow_first = h.n_layer - static_cast<uint32_t>(block_.units());
     const auto moe_of = [&m](uint32_t l) -> const MoeWeights& { return m.moe_weights(l); };
     PinSet pins = choose_pins(h.n_layer, moe_of, seed_, plan.tier_pin_bytes());
     const std::vector<bool> pin_set = pins.held;
@@ -373,8 +382,9 @@ Q4Weights::Q4Weights(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPl
             dl.moe.up_exps = upload_mat(*src.up_exps);
             dl.moe.down_exps = upload_mat(*src.down_exps);
         } else {
-            if (borrow_layers_ > 0 && l >= borrow_first && borrow_arena_.raw()) {
+            if (block_.units() > 0 && l >= borrow_first && borrow_arena_.raw()) {
                 uint8_t* base = borrow_arena_.as<uint8_t>();
+                size_t borrow_off = block_.offset_of(static_cast<int>(l));
                 auto take = [&](const TensorInfo& ti) {
                     uint8_t* p = base + borrow_off;
                     borrow_off += q4_align256(static_cast<size_t>(slots_per_layer_) * bytes_per_expert(&ti));

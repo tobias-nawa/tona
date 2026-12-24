@@ -7,20 +7,11 @@
 #include "context/agent_text.h"
 #include "context/memory/memory_filters.h"
 #include "context/memory/memory_gate.h"
+#include "context/memory/memory_thresholds.h"
 
 namespace tona::context {
 
 namespace {
-
-// A message longer than this, or with more lines, is a paste (a log, a diff, an article), not an instruction.
-constexpr size_t kMaxOwnChars = 1500;
-constexpr size_t kMaxOwnLines = 30;
-// A single line longer than this is a pasted text (minified code, a long log line), not something the user typed
-constexpr size_t kMaxOwnLine = 600;
-// A paragraph of this many lines or more without a blank line is a paste (a list, a log, a table), not a rule
-constexpr size_t kMaxParagraphLines = 8;
-// A quoted span at least this long is somebody's sentence, not a quoted name.
-constexpr size_t kQuoteSpan = 25;
 
 std::string without_tagged_blocks(const std::string& text) {
     std::string out;

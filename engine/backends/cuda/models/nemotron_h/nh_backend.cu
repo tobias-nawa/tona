@@ -46,7 +46,7 @@ OffloadLimits nh_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs, s
     OffloadLimits lim;
     lim.max_ctx = max_ctx;
     lim.seqs = seqs;
-    lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
+    lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_for_plan_bytes()));
     lim.total_ram_bytes = static_cast<size_t>(std::max(0.0, backend::total_ram_bytes()));
     lim.priority = backend::priority();
     lim.has_watchdog = dev.has_watchdog;
@@ -55,7 +55,7 @@ OffloadLimits nh_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs, s
         cuda_startup_reserve_bytes(lim.free_vram, dev.total_vram, dev.has_watchdog, dev.integrated) + extra_reserve;
     const double vram_gb = backend::vram_limit_gb();
     if (vram_gb > 0.0) lim.vram_cap_bytes = static_cast<size_t>(vram_gb * 1e9);
-    const double ram_gb = backend::ram_limit_gb();
+    const double ram_gb = backend::ram_cap_gb();
     if (ram_gb > 0.0) lim.ram_cap_bytes = static_cast<size_t>(ram_gb * 1e9);
     lim.forced_slots = static_cast<int>(env::integer("TONA_EXPERT_SLOTS", -1));
     lim.enable_mtp = false;
@@ -102,6 +102,26 @@ VisionPlan<NhOffloadPlan> plan_with_images(const NemotronHMoeModel& m, const NhS
         });
 }
 
+// The cold KV cells of the prefill (kv_cold_stage_run.h): the scratch holds the largest layer's cell size
+ColdStageSpec stage_spec(const OffloadPlan& p, const NhSeqLayout& sl) {
+    ColdStageSpec s{p.stage_cells, 0, 0, "nemotron_h_moe", sl.kv_k_cell, sl.kv_v_cell};
+    for (size_t i = 0; i < sl.kv_k_cell.size(); ++i) {
+        s.k_one = std::max(s.k_one, sl.kv_k_cell[i]);
+        s.v_one = std::max(s.v_one, sl.kv_v_cell[i]);
+    }
+    return s;
+}
+
+// The cold KV scratch of the prefill did not fit the loan of the tail layers
+void log_stage_off(const OffloadPlan& p) {
+    if (p.stage_wanted_bytes == 0) return;
+    std::fprintf(
+        stderr,
+        "CUDA nemotron_h_moe: cold KV staging for the prefill is off: %.0f MiB of scratch do not fit the loan of "
+        "the tail layers; the prefill reads the cold cells over PCIe\n",
+        static_cast<double>(p.stage_wanted_bytes) / 1048576.0);
+}
+
 class NhCudaBackend final : public backend::Backend {
 public:
     NhCudaBackend(const NemotronHMoeModel& m, const backend::CreateOptions& o)
@@ -128,10 +148,11 @@ public:
         const auto vp = plan_with_images(m, sl, kv_opt, lim, o, shape);
         NhOffloadPlan op = vp.op;  // a copy: the profile path is set on it below
         lim = vp.lim;
-        loan_.allow(vp.lend);
+        op.base.lend_bytes = allow_loan(loan_, vp.lend, o);
         note_lowered_ctx("CUDA nemotron_h_moe", planned_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.base.max_ctx;
         log_kv_split(op.base, lim.max_ctx, sl.kv_row_bytes, kv_int8);
+        log_stage_off(op.base);
         if (!op.base.dense_fits) {
             throw std::runtime_error(cuda_refusal_text("Nemotron H", op.base.fixed_vram_bytes,
                                                        op.base.usable_vram_bytes, lim.reserve_vram, dev_));
@@ -156,7 +177,8 @@ public:
             snap_ring_.alloc(drafter_->ring_bytes());
         }
         if (op.base.prefill_chunk > 0) {
-            pf_ = std::make_unique<NhPrefillEngine>(m, *w_, op.base.prefill_chunk, max_ctx_, run_->stream());
+            pf_ = std::make_unique<NhPrefillEngine>(m, *w_, op.base.prefill_chunk, max_ctx_, run_->stream(),
+                                                    stage_spec(op.base, sl));
         }
         vs.step(get_free, "drafter and prefill", late_bytes(), dev_round_loss().load());
         vram_tick_.init(dev_);
@@ -224,11 +246,15 @@ public:
 
     // The arena the prefill borrows from the tail layers' expert slots (see CudaBackend::lend_scratch of qwen35moe)
     void* lend_scratch(size_t bytes) override {
-        return loan_.lend(bytes, w_->borrow_ptr(), w_->borrow_bytes(), [&] {
+        return loan_.lend(bytes, w_->borrow_ptr(), w_->lend_bytes(), [&] {
             cuda_check(cudaDeviceSynchronize(), "lend_scratch sync");
-            if (NhOffloadEngine* off = run_->offload_engine()) off->evict_tail_layers(w_->borrow_layers());
+            const LendBlock& b = w_->lend_block();
+            log_lend(bytes, b.units_for(bytes));
+            if (NhOffloadEngine* off = run_->offload_engine())
+                off->evict_layers(b.evict_start(b.units_for(bytes)), b.units_for(bytes));
         });
     }
+    size_t lend_capacity() const override { return w_->lend_bytes(); }
     void return_scratch() override { loan_.give_back(); }
 
     // Rows as wide as the hidden size; the model has no RoPE, so no positions come with them

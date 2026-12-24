@@ -46,7 +46,7 @@ OffloadLimits read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
     OffloadLimits lim;
     lim.max_ctx = max_ctx;
     lim.seqs = seqs;
-    lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
+    lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_for_plan_bytes()));
     lim.total_ram_bytes = static_cast<size_t>(std::max(0.0, backend::total_ram_bytes()));
     lim.priority = backend::priority();
     lim.has_watchdog = dev.has_watchdog;
@@ -54,7 +54,7 @@ OffloadLimits read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
     lim.reserve_vram = cuda_startup_reserve_bytes(lim.free_vram, dev.total_vram, dev.has_watchdog, dev.integrated);
     const double vram_gb = backend::vram_limit_gb();
     if (vram_gb > 0.0) lim.vram_cap_bytes = static_cast<size_t>(vram_gb * 1e9);
-    const double ram_gb = backend::ram_limit_gb();
+    const double ram_gb = backend::ram_cap_gb();
     if (ram_gb > 0.0) lim.ram_cap_bytes = static_cast<size_t>(ram_gb * 1e9);
     lim.forced_slots = static_cast<int>(env::integer("TONA_EXPERT_SLOTS", -1));
     lim.enable_mtp = !env::flag("TONA_NO_MTP") && !env::old_switch_off("TONA_CUDA_MTP", "TONA_NO_MTP");
@@ -76,7 +76,7 @@ VisionPlan<OffloadPlan> plan_with_images(const Qwen35MoeModel& m, const SeqLayou
             choose_seq_step(l, plan_fn, nullptr, kContextLossShare);
             return plan_lowering_ctx(l, plan_fn, [](const OffloadPlan& p) { return p.dense_fits; });
         },
-        [&](const OffloadPlan& p) { return borrow_arena_min_bytes(p, m.plan().expert_bytes); });
+        [&](const OffloadPlan& p) { return lend_arena_max_bytes(p, m.plan().expert_bytes, m.hp().n_layer); });
 }
 
 // Where the KV cells lie and, with the context on auto (TONA_CTX_AUTO), how far it goes (ornith_cache.h); the rates are
@@ -94,6 +94,16 @@ void apply_cache_rule(const Qwen35MoeModel& m, const DeviceInfo& dev, const SeqL
     const int64_t asked = lim.max_ctx;
     if (!ornith_apply(in, ctx_auto, lim, opt)) return;
     log_cache_choice(asked, lim, opt);
+}
+
+// The cold KV scratch of the prefill did not fit the loan of the tail layers
+void log_stage_off(const OffloadPlan& op) {
+    if (op.stage_wanted_bytes == 0) return;
+    std::fprintf(
+        stderr,
+        "CUDA qwen35moe: cold KV staging for the prefill is off: %.0f MiB of scratch do not fit the loan of the "
+        "tail layers; the prefill reads the cold cells over PCIe\n",
+        static_cast<double>(op.stage_wanted_bytes) / 1048576.0);
 }
 
 class CudaBackend final : public backend::Backend {
@@ -122,10 +132,11 @@ public:
         const auto vp = plan_with_images(m, sl, kv_opt, lim, o);
         OffloadPlan op = vp.op;  // a copy: the profile path is set on it below
         lim = vp.lim;
-        loan_.allow(vp.lend);
+        op.lend_bytes = allow_loan(loan_, vp.lend, o);
         note_lowered_ctx("CUDA backend", planned_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.max_ctx;
         log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);
+        log_stage_off(op);
         if (!op.dense_fits) {
             throw std::runtime_error(
                 cuda_refusal_text("Qwen 3.5", op.fixed_vram_bytes, op.usable_vram_bytes, lim.reserve_vram, dev_));
@@ -143,7 +154,9 @@ public:
                                         RunnerLimits{max_ctx_, seqs, op.mtp_enabled, op.kv_hot, sl.kv_row8 > 0});
         vs.step(get_free, "runner", run_->allocated_bytes(), dev_round_loss().load());
         if (op.prefill_chunk > 0) {
-            pf_ = std::make_unique<PrefillEngine>(*w_, m.hp(), op.prefill_chunk, run_->stream(), dev_.has_watchdog);
+            pf_ = std::make_unique<PrefillEngine>(
+                *w_, m.hp(), op.prefill_chunk, run_->stream(), dev_.has_watchdog,
+                ColdStageSpec{op.stage_cells, sl.kv_k_one(), sl.kv_v_one(), "qwen35moe"});
         }
         vs.step(get_free, "prefill", pf_ ? pf_->allocated_bytes() : 0, dev_round_loss().load());
         vram_tick_.init(dev_);
@@ -207,12 +220,15 @@ public:
     // The arena the prefill borrows from the tail layers' expert slots: free for the image encoder between passes.
     // The cache of those layers is dropped (as at the start of a prefill) and refills by misses.
     void* lend_scratch(size_t bytes) override {
-        return loan_.lend(bytes, w_->borrow_arena(), w_->borrow_arena_bytes(), [&] {
+        return loan_.lend(bytes, w_->borrow_arena(), w_->lend_arena_bytes(), [&] {
             cuda_check(cudaDeviceSynchronize(), "lend_scratch sync");
+            const LendBlock& b = w_->lend_block();
+            log_lend(bytes, b.units_for(bytes));
             if (OffloadEngine* off = run_->offload_engine())
-                off->evict_layers(n_layer_ - w_->borrow_layers(), w_->borrow_layers());
+                off->evict_layers(b.evict_start(b.units_for(bytes)), b.units_for(bytes));
         });
     }
+    size_t lend_capacity() const override { return w_->lend_arena_bytes(); }
     void return_scratch() override { loan_.give_back(); }
 
     // The tower of the server has to match this model: the rows are as wide as the hidden size and the attention

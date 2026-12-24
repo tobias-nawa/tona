@@ -7,6 +7,7 @@
 
 #include "backends/cuda/cache_rule/cache_choice.h"
 #include "backends/cuda/cache_rule/moe_price.h"
+#include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "models/qwen4exp/model_data.h"
 
@@ -64,6 +65,19 @@ inline CacheChoiceInput q4_head_choice(const Q4CacheInput& in) {
 inline bool q4_apply(const Q4CacheInput& in, bool ctx_auto, OffloadLimits& lim, KvPlanOptions& opt) {
     if (!q4_has_head(in)) return apply_cache_choice(q4_choice(in), ctx_auto, lim, opt);
     return apply_head_choice(q4_head_choice(in), ctx_auto, lim, opt);
+}
+
+// The context the start ends with where the rule gives no placement: its planner lowers the asked context until the
+// dense weights and the cache fit (ctx_fit.h), as in q4_backend.cu. The setup shows this number there.
+inline int64_t q4_lowered_ctx(const Q4CacheInput& in) {
+    OffloadLimits lim = in.limits;
+    const auto plan_fn = [&](const OffloadLimits& l) {
+        return plan_kv_split<OffloadPlan>(in.shape, l, in.options, [&](const OffloadLimits& h) {
+            return plan_q4_offload_vram(*in.weights, *in.hp, *in.layout, h, in.mtp_weight_bytes);
+        });
+    };
+    (void)plan_lowering_ctx(lim, plan_fn, [](const OffloadPlan& p) { return p.dense_fits; });
+    return lim.max_ctx;
 }
 
 }  // namespace tona::cuda

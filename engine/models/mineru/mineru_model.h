@@ -94,6 +94,10 @@ public:
     }
     // Requests one generate_many call takes at once without a loop (1 on the CPU path)
     virtual int batch_size() const { return 1; }
+    // A new page starts (see Engine::begin_page)
+    virtual void begin_page() {}
+    // See Engine::begin_region
+    virtual void begin_region(int /*calls_left*/) {}
 };
 
 // Resizes interleaved RGB with the bicubic filter of PIL (Image.Resampling.BICUBIC), including the support widening

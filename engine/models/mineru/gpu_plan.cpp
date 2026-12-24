@@ -5,6 +5,7 @@
 #include <stdexcept>
 
 #include "gguf/quant.h"
+#include "models/mineru/gpu_pieces.h"
 #include "models/mineru/gpu_reader.h"
 #include "models/mineru/oracle_ops.h"
 #include "models/mineru/oracle_vision.h"
@@ -88,6 +89,90 @@ ReaderBytes reader_bytes(const TextHparams& text, const TextWeights& tw, const V
     b.text_kv = static_cast<int64_t>(lim.kv_tokens) * text.n_layer * 2 * text.n_head_kv * text.head_dim * 2;
     b.text_work = text_work_bytes(text, lim);
     return b;
+}
+
+std::vector<ReaderPiece> tower_pieces(const ReaderBuild& b) {
+    const VisionHparams& v = *b.vision;
+    const VisionWeights& vw = *b.vision_weights;
+    const int64_t E = v.n_embd, FF = v.n_ff, n = b.limits.max_patches;
+    const int64_t kpad = (3 * v.patch * v.patch + 31) / 32 * 32;
+    std::vector<ReaderPiece> out;
+    const bool resident = b.placement == GpuPlacement::Resident;
+    const size_t slots = resident ? vw.layers.size() : std::min<size_t>(2, vw.layers.size());
+    for (size_t i = 0; i < slots; ++i) {
+        const std::string p = (resident ? "t" : "stage") + std::to_string(i);
+        out.push_back({p + ".qkv", 3 * E * E * 2});
+        out.push_back({p + ".out", E * E * 2});
+        out.push_back({p + ".up", FF * E * 2});
+        out.push_back({p + ".down", E * FF * 2});
+    }
+    for (size_t i = 0; i < vw.layers.size(); ++i) {
+        const VisionLayerWeights& l = vw.layers[i];
+        const std::string p = "t" + std::to_string(i);
+        out.push_back({p + ".ln1_w", f32_bytes(l.ln1_w)});
+        out.push_back({p + ".ln1_b", f32_bytes(l.ln1_b)});
+        out.push_back({p + ".qkv_b", f32_bytes(l.q_b) + f32_bytes(l.k_b) + f32_bytes(l.v_b)});
+        out.push_back({p + ".out_b", f32_bytes(l.out_b)});
+        out.push_back({p + ".ln2_w", f32_bytes(l.ln2_w)});
+        out.push_back({p + ".ln2_b", f32_bytes(l.ln2_b)});
+        out.push_back({p + ".up_b", f32_bytes(l.up_b)});
+        out.push_back({p + ".down_b", f32_bytes(l.down_b)});
+    }
+    out.push_back({"post_w", f32_bytes(vw.post_ln_w)});
+    out.push_back({"post_b", f32_bytes(vw.post_ln_b)});
+    out.push_back({"mm0_b", f32_bytes(vw.mm0_b)});
+    out.push_back({"mm2_b", f32_bytes(vw.mm2_b)});
+    out.push_back({"patch_w", E * kpad * 2});
+    out.push_back({"mm0_w", 4 * E * 4 * E * 2});
+    out.push_back({"mm2_w", static_cast<int64_t>(v.proj_dim) * 4 * E * 2});
+    out.push_back({"work.x", n * E * 4});
+    out.push_back({"work.y", n * std::max<int64_t>(3 * E, FF) * 4});
+    out.push_back({"work.out", n / 4 * v.proj_dim * 4});
+    out.push_back({"work.cos", n * v.head_dim / 2 * 4});
+    out.push_back({"work.sin", n * v.head_dim / 2 * 4});
+    out.push_back({"work.h", n * E * 2});
+    out.push_back({"work.qkv", n * 3 * E * 2});
+    out.push_back({"work.att", n * E * 2});
+    out.push_back({"work.up", n * FF * 2});
+    out.push_back({"work.patches", n * kpad * 2});
+    out.push_back({"work.blocks", (n / 64 + n / 4 + 1) * 16});
+    return out;
+}
+
+std::vector<ReaderPiece> text_pieces(const ReaderBuild& b) {
+    const TextHparams& t = *b.text;
+    const TextWeights& tw = *b.text_weights;
+    const int64_t d = t.n_embd, kvd = static_cast<int64_t>(t.n_head_kv) * t.head_dim, ff = t.n_ff;
+    const int64_t R = b.limits.max_rows, seqs = b.limits.max_seqs;
+    const int64_t cache_rows = b.limits.kv_tokens / 64 * 64;  // whole pages of 64 rows
+    std::vector<ReaderPiece> out;
+    out.push_back({"x.tok_embd", bytes_of(tw.tok_embd)});
+    out.push_back({"x.out_norm", f32_bytes(tw.out_norm)});
+    for (size_t i = 0; i < tw.layers.size(); ++i) {
+        const TextLayerWeights& l = tw.layers[i];
+        const std::string p = "x" + std::to_string(i);
+        const std::pair<const char*, const TensorInfo*> mats[] = {
+            {".q", l.q}, {".k", l.k}, {".v", l.v}, {".o", l.o}, {".gate", l.gate}, {".up", l.up}, {".down", l.down}};
+        for (const auto& [name, tensor] : mats) out.push_back({p + name, bytes_of(tensor)});
+        out.push_back({p + ".attn_norm", f32_bytes(l.attn_norm)});
+        out.push_back({p + ".ffn_norm", f32_bytes(l.ffn_norm)});
+        out.push_back({p + ".q_bias", f32_bytes(l.q_bias)});
+        out.push_back({p + ".k_bias", f32_bytes(l.k_bias)});
+        out.push_back({p + ".v_bias", f32_bytes(l.v_bias)});
+    }
+    out.push_back({"kv.k", cache_rows * kvd * t.n_layer * 2});
+    out.push_back({"kv.v", cache_rows * kvd * t.n_layer * 2});
+    for (const char* name : {"w.x", "w.y", "w.q"}) out.push_back({name, R * d * 4});
+    for (const char* name : {"w.k", "w.v"}) out.push_back({name, R * kvd * 4});
+    for (const char* name : {"w.gate", "w.up"}) out.push_back({name, R * ff * 4});
+    for (const char* name : {"w.h", "w.qr", "w.att"}) out.push_back({name, R * d * 2});
+    out.push_back({"w.act", R * ff * 2});
+    out.push_back({"w.info", R * 24});
+    out.push_back({"w.page_table", seqs * ((static_cast<int64_t>(t.n_ctx) + 63) / 64) * 4});
+    out.push_back({"w.last_rows", seqs * 4});
+    out.push_back({"w.logits", seqs * static_cast<int64_t>(t.n_vocab) * 4});
+    out.push_back({"w.inv_freq", static_cast<int64_t>(t.head_dim / 2) * 4});
+    return out;
 }
 
 GpuPlacement choose_placement(const ReaderBytes& need, int64_t available) {

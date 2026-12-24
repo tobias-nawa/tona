@@ -73,6 +73,7 @@ tona_unit_test(inkling_plan_matrix SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/
     ARGS ${CMAKE_CURRENT_LIST_DIR}/../../data/modeldb/offer.json)
 tona_unit_test(cuda_dll_search SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_dll_search.cpp LIBS tona_model)
 tona_unit_test(cuda_lru_replay SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_lru_replay.cpp)
+tona_unit_test(cuda_lend_block SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/cache_rule/test_lend_block.cpp)
 tona_unit_test(cuda_prices SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_prices.cpp LIBS tona_model)
 tona_unit_test(cuda_granite_docling_plan
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_granite_docling_plan.cpp LIBS tona_model)

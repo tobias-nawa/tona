@@ -112,4 +112,16 @@ inline int64_t cold_stage_cells(int64_t max_ctx, int64_t hot) {
     return std::max<int64_t>(0, max_ctx - std::max<int64_t>(0, hot));
 }
 
+// The scratch joins the pool the loan of the tail layers holds, if the loan (at most max_borrow layers of one_layer
+// bytes) still covers the pool with it; then the pool and the borrowed layer count grow by it
+inline bool loan_takes_stage(size_t stage_bytes, size_t one_layer, int max_borrow, size_t& pool_bytes,
+                             int& borrow_layers) {
+    if (one_layer == 0) return false;
+    const int bl = static_cast<int>((pool_bytes + stage_bytes + one_layer - 1) / one_layer);
+    if (bl > max_borrow) return false;
+    pool_bytes += stage_bytes;
+    borrow_layers = std::max(borrow_layers, bl);
+    return true;
+}
+
 }  // namespace tona::cuda

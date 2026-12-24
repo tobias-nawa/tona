@@ -13,6 +13,8 @@
 namespace tona::install {
 
 class Module;
+struct Limits;
+struct Settings;
 
 // Lowest context "auto" gives: a coding agent's system prompt and tool definitions take about 20,000 tokens
 // (docs/contribute/development.md), so 32K leaves 12K to work in; a smaller context cannot hold a task
@@ -60,6 +62,10 @@ int parse_context(const std::string& text);
 // Cuts agents and context to what the backend offers (Module::limits): at most max_agents, no "auto" where there is no
 // plan, a context from the backend's sizes (the largest not above the setting, else the smallest)
 void apply_limits(const Module* m, Settings& s);
+
+// limits_for(model) of the module, with the agents cut again to what the engine runs under the drafter the settings
+// name (Inkling on Metal: one conversation with DSpark); the pages offer exactly this
+Limits limits_of(const Module& m, const Settings& s);
 
 // Sets s.ctx from the backend's plan when s.ctx_auto; a fixed size stays. No module (no supported GPU): unchanged.
 void resolve_context(const Module* m, Settings& s);

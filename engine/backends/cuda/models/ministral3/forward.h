@@ -9,12 +9,14 @@
 #include <cuda_runtime.h>
 
 #include <cstdint>
+#include <map>
 #include <vector>
 
 #include "backends/cuda/device.h"
 #include "backends/cuda/kernels/dequant_q8.h"
 #include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/models/ministral3/work_shapes.h"
+#include "core/memory/state_block.h"
 #include "models/ministral3/ministral3.h"
 
 namespace tona::cuda::ministral3 {
@@ -59,13 +61,31 @@ public:
     void run(const int32_t* tokens, int n, int n_logits, float* logits_out);
     // The cache as planes of the saved conversation (kv_pieces.h): K then V of every layer, or one int8 row per layer
     std::vector<KvPlane> kv_planes() const;
+    // The rows of the one KV buffer this conversation owns: [row0, row0 + rows) of every layer
+    // (core/memory/kv_regions.h). Position p lives in row row0 + p; a pass that would end beyond `rows` throws before
+    // it writes anything, because the rows after the region belong to another conversation. The default is the whole
+    // buffer.
+    void set_region(int64_t row0, int64_t rows);
+    int64_t region_row0() const { return row0_; }
+    int64_t region_rows() const { return region_rows_; }
+    // Copies `rows` rows of every layer from row `from` down to row `to` (to < from) inside the buffer
+    void move_rows(int64_t from, int64_t to, int64_t rows);
+
     void export_kv(uint8_t* dst, int64_t n_pos) const;
     void import_kv(const uint8_t* src, int64_t n_pos, bool mapped = false);
     void export_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* dst) const;
+    // The cache is the whole state of a chat, in one allocation: what the page reader may borrow between passes. The
+    // rows of the live spans are live; the copy goes to host RAM and comes back to the same addresses.
+    void* kv_block() const { return kv_arena_.raw(); }
+    size_t kv_block_bytes() const { return kv_arena_.bytes(); }
+    const tona::backend::StateBlock& kv_state_block() const { return kv_block_; }
+    bool save_kv_block(const std::vector<tona::backend::RowSpan>& live, std::vector<uint8_t>& host) const;
+    void restore_kv_block(const std::vector<tona::backend::RowSpan>& live, std::vector<uint8_t>& host);
 
 private:
     void alloc_and_upload_weights();
     void alloc_buffers();
+    void register_kv_block();
     void emit_norm_q8(const float* src, const float* w, int nb);
     void emit_add_norm_q8(float* res, const float* add, const float* w, int nb);
     void emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int n_logits);
@@ -91,11 +111,20 @@ private:
     size_t vram_bytes_ = 0;
     bool wide_types_ok_ = false;
     cudaStream_t st_ = nullptr;
-    cudaGraphExec_t dec_graph_ = nullptr;
+    std::map<int64_t, cudaGraphExec_t> dec_graphs_;  // by region start: the graph holds the cache pointers
+    int64_t row0_ = 0, region_rows_ = 0;
+    size_t kv8_row_bytes_ = 0;
+    // The cache pointers of the current region
+    __half* kc(uint32_t l) const { return kc_[l] + static_cast<size_t>(row0_) * h_.n_head_kv * h_.head_dim; }
+    __half* vc(uint32_t l) const { return vc_[l] + static_cast<size_t>(row0_) * h_.n_head_kv * h_.head_dim; }
+    uint8_t* kv8_at(uint32_t l) const {
+        return kv8_ ? kv8_layer(l) + static_cast<size_t>(row0_) * kv8_row_bytes_ : nullptr;
+    }
 
     DevBuf weight_arena_;
     DevBuf kv_arena_;
-    DevBuf kv_scratch_;       // int8 cache only: F16 K and V of one layer for the prefill attention
+    tona::backend::StateBlock kv_block_{0};  // what kv_arena_ holds and how each part is saved
+    DevBuf kv_scratch_;                      // int8 cache only: F16 K and V of one layer for the prefill attention
     uint8_t* kv8_ = nullptr;  // int8 rows of every layer, [layer][max_ctx][row_bytes]; null: F16 in kc_ and vc_
     size_t kv8_layer_bytes_ = 0;
     tona::kv8::StateFormat kv_fmt_ = tona::kv8::StateFormat::F16;
