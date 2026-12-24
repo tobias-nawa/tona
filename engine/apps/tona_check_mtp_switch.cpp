@@ -129,9 +129,10 @@ int mtp_switch_check(backend::Backend& be, const Tokenizer& tok, const MtpOption
     be.save_state();
     be.stash(end_back);
     // Entries the head computed again after the switch are the bytes it computed the first time (the rows from
-    // the saved valid on are zero in a snapshot, so checkpoints of one prefix can share the head's planes)
+    // the saved valid on are zero in a snapshot on every backend, so checkpoints of one prefix can share the head's
+    // planes; dring holds the head's part on Metal)
     const bool same_bytes = end_stay.state == end_back.state && end_stay.kv == end_back.kv &&
-                            pool_blocks_equal(end_stay, end_back, be.snap_layout());
+                            pool_blocks_equal(end_stay, end_back, be.snap_layout()) && end_stay.dring == end_back.dring;
 
     const bool same_tokens = stay.trunk == back.trunk;
     const bool same_picks = stay.picks == back.picks;

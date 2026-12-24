@@ -10,6 +10,7 @@
 #include "backends/hip/runtime/mega_util.h"
 #include "base/stall.h"
 #include "core/memory/snap_layout.h"
+#include "core/spec/mtp_stash.h"
 #include "models/qwen35moe/qwen35moe.h"
 #include "models/qwen4exp/qwen4exp.h"
 
@@ -28,6 +29,19 @@ namespace {
 // Bytes of the indexer pool of one layer at pos rows; 0 for full attention
 size_t pool_bytes_of(const MoeShape& h, int64_t pos) {
     return h.idx_dim ? backend::snap_pool_bytes(pos, h.idx_block, h.idx_dim) : 0;
+}
+
+// The head's rows of a snapshot that its entries have not written (core/spec/mtp_stash.h): the K and V rows from the
+// restore point's `valid` on, and the pool rows of the blocks that are not complete by then (block in progress
+// included), are zero in the host copy, so that the bytes of the head's planes depend on the prefix alone
+void zero_head_kv(uint8_t* plane, size_t rows, size_t row_bytes, int64_t valid) {
+    backend::zero_unwritten_rows(plane, 0, rows, row_bytes, valid);
+}
+
+void zero_head_pool(uint8_t* plane, const MoeShape& h, size_t pool_bytes, int64_t valid) {
+    if (pool_bytes == 0 || h.idx_dim == 0 || h.idx_block == 0) return;  // a head without an indexer has no pool
+    const size_t row = static_cast<size_t>(h.idx_dim) * sizeof(float);
+    backend::zero_unwritten_rows(plane, 0, pool_bytes / row, row, valid / static_cast<int64_t>(h.idx_block));
 }
 
 // Queue VRAM portion and memcpy pinned RAM portion of one layer's KV for stash (to_host=true) or unstash.
@@ -180,6 +194,10 @@ void Mega::stash(HostSnap& s) const {
         s = HostSnap{};
         throw;
     }
+    if (mtp_on_) {
+        zero_head_kv(s.kv.data() + (qsa.size() - 1) * kvb, snap_pos_, kv_row_, mtrk_.snap_valid);
+        if (poolb) zero_head_pool(s.pool.data() + (qsa.size() - 1) * poolb, h_, poolb, mtrk_.snap_valid);
+    }
     const size_t db = dring_stash_bytes(snap_dring_valid_, snap_dring_ != nullptr, dring_bytes());
     if (db > 0)
         s.dring.assign(snap_dring_, snap_dring_ + db);
@@ -209,6 +227,7 @@ void Mega::stash_head(HostSnap& s) const {
         s = HostSnap{};
         throw;
     }
+    if (mtp_on_ && poolb) zero_head_pool(s.pool.data() + (qsa.size() - 1) * poolb, h_, poolb, mtrk_.snap_valid);
     const size_t db = dring_stash_bytes(snap_dring_valid_, snap_dring_ != nullptr, dring_bytes());
     if (db > 0)
         s.dring.assign(snap_dring_, snap_dring_ + db);
@@ -228,7 +247,16 @@ const uint8_t* Mega::stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8
     uint8_t* hptr = !kv_hptr_.empty() ? kv_hptr_[plane] : nullptr;
     const size_t b0 = row0 * kv_row_, len = rows * kv_row_;
     const size_t hot = hptr ? kv_vram_bytes(plane, qsa.size(), snap_pos_) : b0 + len;
-    if (hptr && b0 >= hot) return hptr + (b0 - hot);
+    // The head's plane (the last): the rows from the restore point's valid on read zero, from a copy where the rows
+    // would be returned in place
+    const bool head = mtp_on_ && plane + 1 == qsa.size();
+    const auto masked = [&](const uint8_t* src) {
+        if (!head || static_cast<int64_t>(row0 + rows) <= mtrk_.snap_valid) return src;
+        if (src != scratch) std::memcpy(scratch, src, len);
+        backend::zero_unwritten_rows(scratch, row0, rows, kv_row_, mtrk_.snap_valid);
+        return static_cast<const uint8_t*>(scratch);
+    };
+    if (hptr && b0 >= hot) return masked(hptr + (b0 - hot));
     const size_t dev_len = std::min(len, hot - b0);
     GuardedCopy& gc = GuardedCopy::get();
     if (!gc.wait_idle({nullptr, pre_st_, pf_cs_}, backend::STREAM_IDLE_S, nullptr))
@@ -236,7 +264,7 @@ const uint8_t* Mega::stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8
     const std::vector<GuardedCopy::Region> regions{{scratch, qsa[plane].first + b0, dev_len}};
     if (!gc.to_host(regions, [] {})) throw backend::CopyStalled("gpu::Mega: stash copy stalled");
     if (dev_len < len) std::memcpy(scratch + dev_len, hptr, len - dev_len);
-    return scratch;
+    return masked(scratch);
 }
 
 size_t Mega::state_bytes() const {
