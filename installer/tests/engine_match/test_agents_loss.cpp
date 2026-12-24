@@ -11,6 +11,7 @@
 
 #include "core/flow.h"
 #include "core/memory/start_terms.h"
+#include "core/model_memory.h"
 #include "core/setup/kv_plan.h"
 #include "core/setup/lone_cost.h"
 #include "models/context_floors.h"
