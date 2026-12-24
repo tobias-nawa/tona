@@ -52,6 +52,19 @@ void test_warm_up_queue() {
     EXPECT(*tona::server::next_job(q, false) == mainj);  // in order within a level
 }
 
+// A job with images never enters at a prefill slice boundary, however urgent: it waits for a prefill of its own
+void test_slice_skips_images() {
+    using JobPtr = std::shared_ptr<Job>;
+    auto text = std::make_shared<Job>(), image = std::make_shared<Job>();
+    image->role = "main", text->role = "subagent";
+    image->spans.resize(1);
+    std::deque<JobPtr> q = {image, text};
+    const auto always = [](const Job&) { return true; };
+    EXPECT(*tona::server::next_slice_job(q, 2, 2, always) == text);
+    q = {image};
+    EXPECT(tona::server::next_slice_job(q, 2, 2, always) == q.end());
+}
+
 void test_push_keeps_order() {
     Job j;
     j.push("a");
@@ -167,6 +180,7 @@ int main() {
     return tona::test::run("test_job", [] {
         test_priorities_and_ids();
         test_warm_up_queue();
+        test_slice_skips_images();
         test_push_keeps_order();
         test_role_from_headers();
         test_project_from_header_or_system_prompt();

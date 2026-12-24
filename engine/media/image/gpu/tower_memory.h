@@ -15,7 +15,13 @@ struct TowerVram {
                             // the merger matrices
     int64_t params = 0;     // biases and norms, F32, always resident
     int64_t workspace = 0;  // activations of one image of max_tokens rows for the language model
+    bool lendable = false;  // streamed placement: the matrices and the workspace can sit in memory lent by a backend
     int64_t total() const { return weights + params + workspace; }
+    // What a backend may lend for the time of one image (an arena it owns anyway): everything but the F32 parameters.
+    // A little slack covers the 256-byte alignment of the roughly fifteen buffers carved from it.
+    int64_t lent() const { return lendable ? weights + workspace + 16 * 256 : 0; }
+    // What stays on the card between two images and has to be kept free by the plan when nothing is lent
+    int64_t held() const { return lendable ? params : total(); }
 };
 
 // What the encoders allocate (encoder_hip.hip, encoder_cuda.cu): per patch the residual, the normed copy, the attention

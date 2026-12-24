@@ -55,7 +55,7 @@ set(TONA_GPU_CPP_SOURCES
     models/qwen35moe/moe.cpp models/qwen35moe/mtp.cpp
     models/qwen4exp/residual.cpp runtime/mega_upload.cpp
     runtime/mega_select.cpp runtime/mega_select_cpu.cpp
-    runtime/mega_experts.cpp runtime/mega_prefetch.cpp
+    runtime/mega_experts.cpp runtime/pin/mega_pin_tier.cpp runtime/mega_prefetch.cpp
     runtime/mega_serve.cpp runtime/mega_tap.cpp
     runtime/evict_counter.cpp runtime/mega_abort.cpp
     models/qwen4exp/mega_mtp.cpp runtime/mega_state.cpp

@@ -34,8 +34,11 @@ struct Stats {
     int64_t oea_swapped = 0, oea_short = 0;  // OEA: experts beyond the own top-k taken; slots left empty
     // TONA_TOKHIST: union experts of single-sequence passes by pass width and by number of tokens using them
     int64_t tokhist[9][9] = {};
-    int64_t nan_rows = 0;       // tokens whose router logits held a NaN or inf (decode selection)
-    bool nan_reported = false;  // the warning of this request has been printed
+    int64_t ram_released_layers = 0,
+            ram_regrown_layers = 0;  // pinned expert layers given back to the system; taken again
+    int64_t ram_released_bytes = 0;  // pinned bytes given back so far (sum)
+    int64_t nan_rows = 0;            // tokens whose router logits held a NaN or inf (decode selection)
+    bool nan_reported = false;       // the warning of this request has been printed
 };
 
 }  // namespace tona::backend

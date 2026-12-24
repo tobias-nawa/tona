@@ -42,6 +42,7 @@ struct Q4SeqState {
     int kv_row8 = 0;  // bytes of an int8 row of one layer (models/kv_int8.h), 0: F16 tensors; fixed by the layout
     int kv_row8_of(uint32_t) const { return kv_row8; }
     int64_t kv_hot = INT64_MAX;
+    int64_t kv_cap = 0;  // positions the VRAM tensors hold; grows in steps up to max_ctx (core/memory/kv_dynamic.h)
     std::vector<DevBuf> idx_pool;  // per QSA layer: [max_blocks, idx_dim] F32
     int64_t pos = 0;
     std::vector<int32_t> tokens;
@@ -90,6 +91,10 @@ Q4Scratch alloc_q4_scratch(const Hparams& h, const Q4ScratchCfg& cfg, cudaStream
 
 Q4SeqState make_q4_seq(const Hparams& h, const Q4SeqLayout& l, int64_t max_ctx, cudaStream_t st);
 void clear_q4_seq(Q4SeqState& s, cudaStream_t st);
+// The KV tensors hold `needed_pos` positions: true when they were reallocated (graphs that hold their pointers are
+// stale). On an allocation failure the capacity stays and the layers stay consistent.
+bool ensure_q4_seq_kv(Q4SeqState& s, const Q4SeqLayout& l, int64_t needed_pos, int64_t max_ctx, cudaStream_t st);
+bool shrink_q4_seq_kv(Q4SeqState& s, const Q4SeqLayout& l, int64_t max_ctx);  // back to the first step
 void copy_q4_recurrent(const Q4Recurrent& from, Q4Recurrent& to, cudaStream_t st);
 std::vector<KvPlane> q4_kv_planes(const Q4SeqState& s, const Q4SeqLayout& l);
 void stash_q4_seq_head(const Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, backend::HostSnap& out,

@@ -33,8 +33,8 @@ under `research/`, the code of the engine, and measured speeds.
 ### Added
 
 - Images in chat on NVIDIA cards: Ornith, Coder and Bolt accept pictures through `--mmproj` as they do on AMD, with the
-  speculative drafter on. The image tower takes about 334 MB of video memory from the expert slots, only when the model
-  comes with an image file.
+  speculative drafter on. The image tower works in memory the prompt processing borrows anyway, so a chat without
+  pictures keeps all its expert slots; where that memory is too small, about 334 MB stay free for it.
 
 ## [1.0.0-rc.9] - 2026-12-24
 
@@ -114,7 +114,7 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 - On AMD cards the experts the router picks most often stay in graphics memory when a card cannot hold all of them
   (before, the first ones by index). RX 9060 XT with 1.66 GiB used by other programs: the automatic context grows from
   158,988 to 230,210 positions at the same speed within 2%. The automatic context now follows an exact rule that
-  allows at most 2.9% decode speed against all experts in memory: with 1.1 GiB used by others, Inkling 2 Mini chose
+  allows at most 10% decode speed against all experts in memory (the numbers here were measured at an earlier limit of 2.9%): with 1.1 GiB used by others, Inkling 2 Mini chose
   248,374 positions and took 1.8% more time per step (32.66 against 33.26 ms). At a requested 262,144 positions decode
   is 6.6% faster. On an idle 16 GB AMD card the setup shows 237,568 positions of Inkling 2 Mini and the engine gives 248,240.
 - On NVIDIA cards that cannot hold all experts, the same order makes Inkling 2 Mini answer 31% faster: 25.3 to

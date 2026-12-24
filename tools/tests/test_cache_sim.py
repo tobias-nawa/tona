@@ -201,3 +201,20 @@ def test_crosswise_picks_best_on_tuning_trace():
     lines = cli.crosswise(res, ["a", "b"], ["x", "y"])
     assert lines[0] == "tuned on a: y 2.00 -> held out b: 3.00"
     assert lines[1] == "tuned on b: x 5.00 -> held out a: 1.00"
+
+
+def test_text_trace_curve_falls_with_slots(tmp_path):
+    import curve
+
+    path = tmp_path / "t.txt"
+    lines = []
+    for p in range(40):
+        # layer 0 picks a rotating window of 6 of 16 experts
+        ids = [(p + k) % 16 for k in range(6)]
+        lines.append(f"{p} 0 1 8 " + " ".join(f"{e}:m" for e in ids))
+    path.write_text("\n".join(lines) + "\n")
+    passes = trace.read_text_trace(str(path))
+    assert len(passes) == 40 and passes[0][0].union == (0, 1, 2, 3, 4, 5)
+    assert trace.text_trace_counts(str(path)) == (0, 240)
+    rates = dict(curve.curve(passes, [4, 8, 16]))
+    assert rates[4] > rates[8] > rates[16]

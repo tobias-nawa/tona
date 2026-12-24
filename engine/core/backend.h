@@ -61,6 +61,16 @@ public:
         (void)rows;
         return false;
     }
+    // Device memory for the image encoder for the time of one encode, `bytes` long, from an arena the backend owns
+    // anyway (the borrowed expert slots of the prefill); the slots in it are dropped and refill by misses. Null: none
+    // (the default), and the encoder allocates for itself. Only on the engine thread, when no pass runs and no prefill
+    // is in progress, a yielded one included (it still holds the arena as its pool): a backend throws std::logic_error
+    // when called otherwise or while an earlier loan is open. Every loan ends with return_scratch().
+    virtual void* lend_scratch(size_t bytes) {
+        (void)bytes;
+        return nullptr;
+    }
+    virtual void return_scratch() {}
     // Between passes, from the engine thread: housekeeping of the backend (the VRAM governor). True: call again every
     // 250 ms while idle; false: nothing to do ever (the default)
     virtual bool vram_tick() { return false; }

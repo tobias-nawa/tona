@@ -13,6 +13,7 @@
 #include "backends/cuda/seq.h"
 #include "backends/cuda/weights.h"
 #include "core/backend.h"
+#include "core/memory/slot_life.h"
 #include "models/qwen35moe/qwen35moe.h"
 
 namespace tona::cuda {
@@ -61,6 +62,9 @@ public:
     SeqState& cur_mut() { return slots_[cur_slot_]; }
     void invalidate_pass_window(int slot);
     bool ensure_kv_capacity(int slot_idx, int64_t needed_pos);
+    // Between passes: true when the current slot holds `positions` cells, growing it if needed; false (KV as before)
+    // when the memory for the next step is not there
+    bool kv_reserve(int64_t positions);
     size_t slot_kv_bytes(int s) const { return seq_kv_vram_bytes(slots_[s], layout_); }
     // Pinned host memory of the cold cells of all sequences
     size_t kv_cold_bytes() const {
@@ -71,11 +75,14 @@ public:
 
     int seqs() const { return static_cast<int>(slots_.size()); }
     int slot() const { return cur_slot_; }
+    // use_slot allocates the storage of a slot that holds none yet; deactivate_slot gives it back (slot 0 stays)
     void use_slot(int s);
+    bool slot_active(int s) const { return life_.active(s); }
+    bool deactivate_slot(int s);
     const SeqState& cur() const { return slots_[cur_slot_]; }
     const SeqState& at(int s) const { return slots_[s]; }
     const SeqLayout& layout() const { return layout_; }
-    size_t allocated_bytes() const { return alloc_bytes_; }
+    size_t allocated_bytes() const { return alloc_bytes_ + life_.total_held_bytes(); }
     int64_t router_nans() const { return nan_rows_; }
     bool nan_reported() const { return nan_reported_; }
     const OffloadStats* offload_stats() const { return offload_ ? &offload_->stats() : nullptr; }
@@ -103,6 +110,10 @@ private:
     void exec_layer_hit(uint32_t l, int nb);
     void replay_deltanet(int slot_idx, int m);
     void invalidate_slot_graphs(int slot_idx);
+    size_t alloc_slot_storage(int s);
+    void free_slot_storage(int s);
+    bool any_pending_pass() const;
+    void require_ready_slot(int s) const;
     void check_sync_timeout(cudaError_t err);
 
     DeviceInfo dev_;
@@ -137,6 +148,7 @@ private:
     PinnedBuf h_nan_;
     WatchdogTracker watchdog_;
     int cur_slot_ = 0;
+    backend::SlotLife life_;  // slots 1.. hold no storage until a conversation uses them
     size_t alloc_bytes_ = 0;
     int64_t nan_rows_ = 0;
     bool nan_reported_ = false;

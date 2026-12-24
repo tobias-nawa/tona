@@ -31,6 +31,26 @@ public:
         }
     }
 
+    // Before the first pass: slot s holds slot_expert[s] (core/experts/slot_seed.h). The experts nearer the front of
+    // hot_first (most picked first; empty: index order) get the newer stamps, so the least picked leave first.
+    void seed(const std::vector<int>& slot_expert, const std::vector<int>& hot_first) {
+        if (static_cast<int>(slot_expert.size()) != n_slots_) return;
+        std::vector<int> rank(n_expert_);
+        for (int e = 0; e < n_expert_; ++e) rank[e] = e + 1;  // index order, as reset(): the higher index is the newer
+        for (size_t r = 0; r < hot_first.size() && r < static_cast<size_t>(n_expert_); ++r)
+            if (hot_first[r] >= 0 && hot_first[r] < n_expert_)
+                rank[hot_first[r]] = n_expert_ - static_cast<int>(r);  // 1 for the least picked
+        std::fill(exp_to_slot_.begin(), exp_to_slot_.end(), -1);
+        stamp_ = 0;
+        for (int s = 0; s < n_slots_; ++s) {
+            const int e = slot_expert[s];
+            slot_to_exp_[s] = e;
+            exp_to_slot_[e] = s;
+            slot_stamp_[s] = static_cast<uint64_t>(rank[e]);
+            stamp_ = std::max(stamp_, slot_stamp_[s]);
+        }
+    }
+
     void invalidate_all() {
         std::fill(exp_to_slot_.begin(), exp_to_slot_.end(), -1);
         std::fill(slot_to_exp_.begin(), slot_to_exp_.end(), -1);

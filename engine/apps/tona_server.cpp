@@ -104,6 +104,12 @@ int64_t vision_vram_bytes(const ModelSlot& c, const std::string& backend_name) {
     return tona::vision::tower_vram(*c.tower, c.vision_setup.hard_max_tokens, tower_resident()).total();
 }
 
+// What the encoder carves from memory the backend lends per image: the streamed matrices and the workspace
+int64_t vision_lend_bytes(const ModelSlot& c, const std::string& backend_name) {
+    if (!c.tower || !tona::backend::registry::has_vision(backend_name)) return 0;
+    return tona::vision::tower_vram(*c.tower, c.vision_setup.hard_max_tokens, tower_resident()).lent();
+}
+
 // Attaches the backend-registered GPU image encoder (if any). Weights stream layer by layer by default so the text
 // path's VRAM budget stays free between images; TONA_VISION_TOWER=resident keeps the tower in VRAM instead.
 void attach_encoder(ModelSlot& c, const std::string& backend_name) {
@@ -111,7 +117,7 @@ void attach_encoder(ModelSlot& c, const std::string& backend_name) {
     try {
         auto enc = tona::backend::registry::create_vision(backend_name, *c.tower, tower_resident());
         if (!enc) return;
-        c.engine->set_image_encoder(std::move(enc), c.tower->dims().proj_dim);
+        c.engine->set_image_encoder(std::move(enc), c.tower->dims().proj_dim, vision_lend_bytes(c, backend_name));
         c.vision_encoder = true;
     } catch (const std::exception& e) {
         fprintf(stderr, "Warning: image encoder off: %s\n", e.what());
@@ -229,6 +235,7 @@ void load_all(ServerContext& ctx, ModelSlot& c) {
     bo.drafter = c.dg.get();
     bo.mtp = c.mtp.get();
     bo.vision_vram_bytes = vision_vram_bytes(c, opt.backend);
+    bo.vision_lend_bytes = vision_lend_bytes(c, opt.backend);
     bo.profile_path = !spec.profile_path.empty() ? spec.profile_path : opt.profile_path;
     c.backend = tona::backend::registry::create(opt.backend, *c.model, bo);
     if (c.backend->max_ctx() < slot_ctx)  // the agent suite reads /status for the same gap; the cause is the VRAM plan

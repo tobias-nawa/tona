@@ -27,6 +27,7 @@
 #include "core/setup/kv_head.h"
 #include "core/setup/ministral_cuda.h"
 #include "core/setup/ministral_geometry.h"
+#include "core/setup/second_chat_plan.h"
 #include "models/context_floors.h"
 #include "models/inkling/host_read_price.h"
 #include "models/inkling/host_ring_plan.h"
@@ -50,8 +51,8 @@ const kvrows::BackendRow& row_of(const std::string& backend, const std::string& 
     return kvrows::row_for(kvrows::model_of(model), backend_of(backend));
 }
 
-// Graphics memory the cache of all agents may take: the card less the dense weights, the extra conversations' state
-// and the minimum of expert slots, and at most the model's share of the memory
+// Graphics memory the cache may take: the card less the dense weights, the extra agents' state, the minimum of expert
+// slots, at most the model's share; with a stepped cache the others grow later (core/memory/seq_kv_terms.h)
 double vram_allowance_gb(const kvrows::BackendRow& r, const Settings& s, int agents) {
     const ModelMemoryProfile& mem = model_memory_of(s);
     const double base = mem.vram_base_gb + std::max(0, agents - 1) * mem.vram_seq_gb;
@@ -68,10 +69,9 @@ bool engine_plans(const std::string& model) { return model == "inkling-2-mini-iq
 
 bool in_vram(const kvrows::BackendRow& r) { return r.placement == kvrows::Placement::Vram; }
 
-// Longest context per agent in tokens that the card holds for this many agents
 double vram_ctx_max(const std::string& backend, const Settings& s, int agents) {
     const kvrows::BackendRow& r = row_of(backend, s.model);
-    const double pos = kv_bytes_per_pos(backend, s.model, s.drafter) * std::max(1, agents);
+    const double pos = kv_bytes_per_pos(backend, s.model, s.drafter) * kv_full_copies(backend, s.model, agents);
     return vram_allowance_gb(r, s, agents) * GB / pos;
 }
 
@@ -312,8 +312,7 @@ static int ram_only_ctx(const std::string& backend, const Settings& s, int agent
     const int hot = static_cast<int>(std::min<int64_t>(kv_hot_cells(backend, s, agents), kTopContext));
     const int stepped = plan_context(
         {s.ram_gb, model_memory_of(s).pin_all_gb(), kv_bytes_per_pos(backend, s.model, s.drafter), agents, false, hot});
-    // The floor is what the engine hands out with fewer experts pinned; a larger head can lift the stepped value
-    // above kContextFloor but below that floor, and a larger card never gets less
+    // The floor is what the engine hands out with fewer experts pinned; a larger card never gets less
     const int shared = std::max(kContextFloor, kContextFloor * (s.ram_gb >= kTwoAgentRamGb ? 2 : 1) / agents);
     return std::max(stepped, shared);
 }
@@ -330,7 +329,7 @@ static int ram_ctx(const std::string& backend, const Settings& s, int agents) {
     const double room_gb = vram_allowance_gb(row_of(backend, s.model), s, agents);
     // No room for one agent: check() says so; on a known card the extra agents' pools get none
     if (room_gb <= 0) return agents > 1 && s.vram_gb > 0 ? 0 : by_ram;
-    const double by_vram = room_gb * GB / (pool * std::max(1, agents));
+    const double by_vram = room_gb * GB / (pool * kv_full_copies(backend, s.model, agents));
     return static_cast<int>(std::min<double>(by_ram, by_vram));
 }
 
@@ -339,7 +338,7 @@ int plan_kv_context(const std::string& backend, const Settings& s) {
     if (s.model.empty() && !s.models.empty()) return kTopContext;
     const kvrows::BackendRow& r = row_of(backend, s.model);
     const int agents = std::clamp(s.seqs, 1, kv_max_agents(backend, s.model));
-    if (!in_vram(r)) return ram_ctx(backend, s, agents);
+    if (!in_vram(r)) return static_cast<int>(ornith_rule_ctx(s, agents, ram_ctx(backend, s, agents)));
     if (engine_plans(s.model)) return engine_request(backend, s);
     const int fit = static_cast<int>(std::min<double>(kTopContext, vram_ctx_max(backend, s, agents)));
     return std::max(kContextBottom, fit / kContextGrain * kContextGrain);
@@ -485,6 +484,7 @@ std::vector<Note> kv_context_notes(const std::string& backend, const Settings& s
             {false, std::format("the card holds a context of about {}K for {} {}; the engine lowers a larger one "
                                 "to that",
                                 ctx / 1024, agents, agents == 1 ? "agent" : "agents")});
+    if (const std::string t = second_chat_note(backend, s); !t.empty()) n.push_back({false, t});
     const int most = kv_max_agents(backend, s.model);
     if (agents < most && ctx >= kContextFloor) {
         const double each = vram_ctx_max(backend, s, agents + 1);

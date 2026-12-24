@@ -28,6 +28,15 @@ bool Engine::prefill_failed(Job& j, const std::exception& e, bool had_slot) {
     return false;
 }
 
+void Engine::requeue_job(Job& j) {
+    std::lock_guard lk(mu_);
+    const auto it = std::find_if(cur_.begin(), cur_.end(), [&](const auto& p) { return p.get() == &j; });
+    if (it == cur_.end()) return;
+    j.live_state = 0;
+    q_.push_front(*it);
+    cur_.erase(it);
+}
+
 namespace {
 
 json status_entry(const Job& j, double now, int64_t prefill_done, int64_t prefill_total) {
@@ -220,11 +229,19 @@ void Engine::record(const Job& j, double tpp) {
                {"early_misses", ms.early_misses},
                {"mtp_passes", ms.mtp_passes},
                {"multi_passes", ms.multi_passes},
-               {"yields", ms.yields}};
+               {"yields", ms.yields},
+               {"ram_released_layers", ms.ram_released_layers},
+               {"ram_regrown_layers", ms.ram_regrown_layers},
+               {"ram_released_bytes", ms.ram_released_bytes}};
 }
 
-void Engine::set_image_encoder(std::shared_ptr<vision::ImageEncoder> enc, int width) {
+void Engine::set_image_encoder(std::shared_ptr<vision::ImageEncoder> enc, int width, int64_t lend_bytes) {
     image_rows_ = std::make_unique<ImageRowCache>(std::move(enc), width);
+    // The encoder works in expert slots the backend lends for one encode; the rows are host memory when it returns
+    if (lend_bytes > 0)
+        image_rows_->set_lender(
+            size_t(lend_bytes), [this](size_t n) { return gen_.backend().lend_scratch(n); },
+            [this] { gen_.backend().return_scratch(); });
 }
 
 void Engine::set_pressure_unload(std::function<void()> on_unload) {

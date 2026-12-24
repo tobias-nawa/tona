@@ -40,6 +40,7 @@ struct NhSeqState {
     std::vector<int> kv_row8;  // per attention layer: bytes of an int8 row (models/kv_int8.h), 0: F16 tensors
     int kv_row8_of(uint32_t i) const { return i < kv_row8.size() ? kv_row8[i] : 0; }
     int64_t kv_hot = INT64_MAX;
+    int64_t kv_cap = 0;  // positions the VRAM tensors hold; grows in steps up to max_ctx (core/memory/kv_dynamic.h)
     int64_t pos = 0;
     int64_t snap_pos = 0;
     bool has_saved = false;
@@ -71,6 +72,11 @@ struct NhScratchSizes {
 NhSeqState make_nh_seq(const NemotronHparams& h, const NhSeqLayout& layout, int64_t max_ctx, cudaStream_t st);
 void copy_nh_recurrent(const NhRecurrentViews& src, NhRecurrentViews& dst, cudaStream_t st);
 void clear_nh_seq(NhSeqState& s, cudaStream_t st);
+bool nh_kv_steps(const NhSeqLayout& l);  // the KV can grow in steps (every attention layer has the same cell size)
+// The KV tensors hold `needed_pos` positions: true when they were reallocated (graphs that hold their pointers are
+// stale). On an allocation failure the capacity stays and the layers stay consistent.
+bool ensure_nh_seq_kv(NhSeqState& s, const NhSeqLayout& l, int64_t needed_pos, int64_t max_ctx, cudaStream_t st);
+bool shrink_nh_seq_kv(NhSeqState& s, const NhSeqLayout& l, int64_t max_ctx);  // back to the first step
 std::vector<KvPlane> nh_kv_planes(const NhSeqState& s, const NhSeqLayout& layout);
 void stash_nh_seq_head(const NhSeqState& s, const NemotronHparams& h, const NhSeqLayout& layout, backend::HostSnap& out,
                        cudaStream_t st);

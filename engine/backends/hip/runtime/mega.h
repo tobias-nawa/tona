@@ -32,6 +32,7 @@
 #include "backends/hip/runtime/mega_prefill_types.h"
 #include "backends/hip/runtime/mega_seq.h"
 #include "backends/hip/runtime/mega_types.h"
+#include "backends/hip/runtime/pin/mega_pin_tier.h"
 #include "base/env.h"
 #include "base/io/uring.h"
 #include "core/backend.h"
@@ -159,6 +160,8 @@ public:
     const std::vector<int32_t>& snap_tokens_of(int s) const override;
     void use_slot(int s) override;
     bool deactivate_slot(int s) override;
+    // Between passes: the KV grows to `positions` or stays as it was (core/memory/kv_dynamic.h kv_try_reserve)
+    bool kv_reserve(int64_t positions) override;
     // One pass over several slots: slot slots[k] with n[k] tokens (tok one after the other, at most BMAX together),
     // logits [sum n][vocab] in this order, valid until the next pass. Afterwards use_slot + commit per slot. Matvecs,
     // MoE and head see all rows; steps with state run per slot (program of several sequences).
@@ -177,7 +180,6 @@ public:
     size_t kv_bytes() const { return kv_bytes_; }
     bool kv_host() const { return kv_host_; }
     int slots() const { return slots_; }
-    size_t pinned_bytes() const { return pin_bytes_; }
     bool take_park_request() override { return std::exchange(park_request_, false); }
     bool vram_tick() override;  // gpu/mega_vram.cpp: the elastic pool follows the free VRAM (TONA_VRAM_GOVERNOR)
     // Occupancy per HIP: at most this many blocks at once; LDS per block, VGPRs (the larger of the two kernels)
@@ -200,6 +202,7 @@ private:
     friend class ProgramDump;
     friend class ProgramUploader;
     friend class ExpertSelect;
+    friend class PinTier;     // mega_pin_tier.cpp
     friend class PrefillRun;  // prefill_*.cpp: the prefill driver reads weights, caches and buffers
     // --- allocation and uploads (mega_alloc.cpp)
     const void* upload(const TensorInfo& t);
@@ -314,8 +317,7 @@ private:
     void expand_program(SeqExpand& e);
     void publish_x_program(const std::vector<MegaOp>& ops, MegaOp*& host, void*& dev);
     void swap_seq(SeqHost& h);
-    // OEA (TONA_OEA_K0, default 7, 0: off): see ExpertSelect; TONA_OEA_ALL=1 also in passes of one sequence (measuring
-    // mode)
+    // OEA (TONA_OEA_K0, default 7, 0: off): see ExpertSelect; TONA_OEA_ALL=1 also in single passes
     int oea_k0_ = (int)env::integer("TONA_OEA_K0", 7);
     bool oea_all_ = env::flag("TONA_OEA_ALL");
 
@@ -457,6 +459,7 @@ private:
     bool kv_host_ = false;  // in pinned RAM instead of VRAM (with kv_split_: from some cell on)
     KvSplit kv_split_;      // by position, when planned (kv_place.h)
     size_t pin_bytes_ = 0;
+    PinTier pin_tier_;  // gives pinned layers back under RAM pressure
     // Cost per expert for the planner (us): CPU (calibrated at start, falls back to 60 us; adapts under load and below
     // base, not with TONA_DETERMINISTIC, TONA_PLAN, TONA_CPU_ADAPT=0), GPU direct from RAM (30 us on PCIe 5.0 x16,
     // scaled to link via gpu/pcie_link.h; 2026-12-06-cpu-cost-calibrate.md), hit in VRAM.

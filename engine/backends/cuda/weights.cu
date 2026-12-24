@@ -143,7 +143,7 @@ DevMat Weights::upload_mat_mapped(const TensorInfo& t) {
     return dm;
 }
 
-DevMat Weights::upload_exps_arena(const TensorInfo& t, int slots) {
+DevMat Weights::upload_exps_arena(const TensorInfo& t, int slots, size_t layer) {
     DevMat dm;
     dm.type = t.type;
     dm.k = static_cast<int64_t>(t.dims[0]);
@@ -154,17 +154,23 @@ DevMat Weights::upload_exps_arena(const TensorInfo& t, int slots) {
     if (arena_bytes > 0) {
         if (uint8_t* p = arena_take(arena_bytes)) {
             dm.ext_ptr = p;
-            cuda_memcpy_h2d(p, t.data, arena_bytes, upload_stage_, "upload_exps_arena");
+            upload_expert_slots(static_cast<const uint8_t*>(t.data), p, dm.exp_bytes, slots,
+                                seed_.slot_experts(layer, slots), [&](uint8_t* d, const uint8_t* sp, size_t n) {
+                                    cuda_memcpy_h2d(d, sp, n, upload_stage_, "upload_exps_arena");
+                                });
         } else {
             dm.buf.alloc(arena_bytes);
-            cuda_memcpy_h2d(dm.buf.raw(), t.data, arena_bytes, upload_stage_, "upload_exps_arena");
+            upload_expert_slots(static_cast<const uint8_t*>(t.data), dm.buf.as<uint8_t>(), dm.exp_bytes, slots,
+                                seed_.slot_experts(layer, slots), [&](uint8_t* d, const uint8_t* sp, size_t n) {
+                                    cuda_memcpy_h2d(d, sp, n, upload_stage_, "upload_exps_arena");
+                                });
             total_bytes_ += arena_bytes;
         }
     }
     return dm;
 }
 
-DevMat Weights::upload_exps_slice(const TensorInfo& t, int slots, uint8_t* dst) {
+DevMat Weights::upload_exps_slice(const TensorInfo& t, int slots, uint8_t* dst, size_t layer) {
     DevMat dm;
     dm.type = t.type;
     dm.k = static_cast<int64_t>(t.dims[0]);
@@ -174,7 +180,10 @@ DevMat Weights::upload_exps_slice(const TensorInfo& t, int slots, uint8_t* dst) 
     dm.ext_ptr = dst;
     const size_t arena_bytes = static_cast<size_t>(slots) * static_cast<size_t>(dm.exp_bytes);
     if (arena_bytes > 0 && dst) {
-        cuda_memcpy_h2d(dst, t.data, arena_bytes, upload_stage_, "upload_exps_slice");
+        upload_expert_slots(static_cast<const uint8_t*>(t.data), dst, dm.exp_bytes, slots,
+                            seed_.slot_experts(layer, slots), [&](uint8_t* d, const uint8_t* sp, size_t n) {
+                                cuda_memcpy_h2d(d, sp, n, upload_stage_, "upload_exps_slice");
+                            });
     }
     return dm;
 }
@@ -275,6 +284,8 @@ void Weights::upload_mtp(const Qwen35Mtp& src) {
 Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan)
     : slots_per_layer_(plan.slots_per_layer), resident_(plan.resident) {
     const Qwen35Hparams& h = m.hp();
+    seed_ = ExpertSeed(!plan.resident, backend::ExpertLayout::uniform(h.n_layer, h.n_expert), plan.profile_path,
+                       "CUDA experts");
     alloc_borrow_arena(m, plan);
     alloc_weight_arena(m, plan);
     tok_embd_ = plan.host_embd ? upload_mat_mapped(*m.tok_embd()) : upload_mat(*m.tok_embd());
@@ -319,15 +330,15 @@ Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan)
                 auto take = [&](const TensorInfo& ti) {
                     uint8_t* p = base + borrow_off;
                     borrow_off += align256(static_cast<size_t>(slots_per_layer_) * bytes_per_expert(&ti));
-                    return upload_exps_slice(ti, slots_per_layer_, p);
+                    return upload_exps_slice(ti, slots_per_layer_, p, l);
                 };
                 dl.moe.gate_exps = take(*src.moe.gate_exps);
                 dl.moe.up_exps = take(*src.moe.up_exps);
                 dl.moe.down_exps = take(*src.moe.down_exps);
             } else {
-                dl.moe.gate_exps = upload_exps_arena(*src.moe.gate_exps, slots_per_layer_);
-                dl.moe.up_exps = upload_exps_arena(*src.moe.up_exps, slots_per_layer_);
-                dl.moe.down_exps = upload_exps_arena(*src.moe.down_exps, slots_per_layer_);
+                dl.moe.gate_exps = upload_exps_arena(*src.moe.gate_exps, slots_per_layer_, l);
+                dl.moe.up_exps = upload_exps_arena(*src.moe.up_exps, slots_per_layer_, l);
+                dl.moe.down_exps = upload_exps_arena(*src.moe.down_exps, slots_per_layer_, l);
             }
             setup_host_exps(src.moe, dl.host_exps, plan.pin_experts);
             drop_layer_exps(m.gguf(), src.moe, plan.pin_experts);
