@@ -32,6 +32,8 @@ using namespace metal;
 #include "mtp_pick.metal"
 #include "dense.metal"
 #include "attend_group.metal"
+#include "attend_group_q8.metal"
+
 #include "attend_prefill.metal"
 #include "attend_prefill_f16.metal"
 #include "attend_prefill_g4_k64.metal"
