@@ -222,6 +222,7 @@ NhOffloadEngine::NhOffloadEngine(const NhWeights& w, const NemotronHparams& h)
     for (size_t i = 0; i < nm; ++i) {
         const NhDevMoe& dm = w_.layers()[w_.moe_blocks()[i]].moe;
         caches_.emplace_back(static_cast<int>(dm.n_expert), dm.slots);
+        w_.expert_seed().seed_cache(caches_.back(), i);
     }
     const size_t B = backend::BMAX;
     work_cap_ = B * std::max<uint32_t>(1, w_.plan().max_n_used);

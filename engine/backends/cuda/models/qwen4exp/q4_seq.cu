@@ -231,6 +231,7 @@ Q4OffloadEngine::Q4OffloadEngine(const Q4Weights& w, const Hparams& h) : w_(w), 
     caches_.reserve(h_.n_layer);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         caches_.emplace_back(static_cast<int>(h_.n_expert), w_.slots_per_layer());
+        w_.expert_seed().seed_cache(caches_.back(), l);
     }
     const size_t B = backend::BMAX;
     work_cap_ = B * h_.n_expert_used;

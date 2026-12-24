@@ -74,7 +74,8 @@ void NhWeights::upload_arena_f32(const TensorInfo& t, size_t& off, DevBuf& out) 
     off += align_up(n * sizeof(float));
 }
 
-void NhWeights::bind_expert_arena(const TensorInfo& t, int slots, uint8_t* base, size_t& off, DevMat& out) {
+void NhWeights::bind_expert_arena(const TensorInfo& t, int slots, uint8_t* base, size_t& off, DevMat& out,
+                                  const std::vector<int>& slot_experts) {
     nh_require_data(t);
     out.type = t.type;
     out.k = t.dims[0];
@@ -86,7 +87,8 @@ void NhWeights::bind_expert_arena(const TensorInfo& t, int slots, uint8_t* base,
     if (alloc_b == 0) return;
     uint8_t* dst = base + off;
     out.buf.bind(dst, alloc_b);
-    stage_h2d(dst, t.data, alloc_b);
+    upload_expert_slots(t.data, dst, static_cast<size_t>(out.exp_bytes), slots, slot_experts,
+                        [&](uint8_t* d, const uint8_t* sp, size_t n) { stage_h2d(d, sp, n); });
     off += align_up(alloc_b);
 }
 
@@ -180,8 +182,9 @@ void NhWeights::upload_moe(const NemotronLayer& src, int moe_idx, size_t& w_off,
     const bool in_borrow = (borrow_layers_ > 0 && moe_idx >= n_moe - borrow_layers_);
     uint8_t* base = in_borrow ? borrow_arena_.as<uint8_t>() : weight_arena_.as<uint8_t>();
     size_t& eoff = in_borrow ? b_off : w_off;
-    bind_expert_arena(*src.moe.up_exps, dst.slots, base, eoff, dst.up_exps);
-    bind_expert_arena(*src.moe.down_exps, dst.slots, base, eoff, dst.down_exps);
+    const std::vector<int> picked = seed_.slot_experts(static_cast<size_t>(moe_idx), dst.slots);
+    bind_expert_arena(*src.moe.up_exps, dst.slots, base, eoff, dst.up_exps, picked);
+    bind_expert_arena(*src.moe.down_exps, dst.slots, base, eoff, dst.down_exps, picked);
 }
 
 void NhWeights::pin_host_experts(const NemotronHMoeModel& m) {
@@ -221,7 +224,16 @@ void NhWeights::pin_host_experts(const NemotronHMoeModel& m) {
     }
 }
 
+// Experts of each MoE block: the layout of the profile file
+static backend::ExpertLayout moe_block_layout(const NemotronHMoeModel& m) {
+    std::vector<uint32_t> n_exp;
+    for (uint32_t i = 0; i < m.moe_shape().n_layer; ++i)
+        n_exp.push_back(static_cast<uint32_t>(m.moe_weights(i).up_exps->dims[2]));
+    return backend::ExpertLayout(std::move(n_exp));
+}
+
 NhWeights::NhWeights(const NemotronHMoeModel& m, const NhOffloadPlan& plan) : plan_(plan) {
+    seed_ = ExpertSeed(!plan_.base.resident, moe_block_layout(m), "CUDA experts");
     alloc_borrow_arena(m);
     const size_t w_bytes = measure_weight_arena(m);
     weight_arena_.alloc(w_bytes);
