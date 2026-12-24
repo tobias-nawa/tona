@@ -172,7 +172,18 @@ std::string kolibri_note(const Settings& s, const KolibriFile& f) {
 
 }  // namespace
 
+namespace {
+
+// The models of the HIP Mega: its slot table keeps a further chat cold, so the plan counts the first chat's cache
+// whole and for the others only what they commit when they start (core/memory/slot_patch.h deferred_vram_bytes)
+bool hip_mega_model(const std::string& model) {
+    return model == "ornith-1.5-35b-a3b" || q4_file_of(model) || bolt_file_of(model) || kolibri_file_of(model);
+}
+
+}  // namespace
+
 bool kv_is_stepped(const std::string& backend, const std::string& model) {
+    if (backend == "hip") return hip_mega_model(model);
     return backend == "cuda" &&
            (ornith_rule_applies(backend, model) || q4_file_of(model) || bolt_file_of(model) || kolibri_file_of(model));
 }
@@ -182,6 +193,9 @@ int kv_full_copies(const std::string& backend, const std::string& model, int age
 }
 
 std::string second_chat_note(const std::string& backend, const Settings& s) {
+    if (backend == "hip" && s.seqs >= 2 && hip_mega_model(s.model))
+        return "with " + std::to_string(s.seqs) +
+               " agents: a second chat starts at once and takes some speed from the first while both run";
     if (backend != "cuda" || s.seqs < 2) return "";
     if (const std::string o = ornith_second_chat_note(backend, s); !o.empty()) return o;
     if (const Q4File* f = q4_file_of(s.model)) return q4_note(s, *f);
