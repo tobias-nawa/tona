@@ -1,0 +1,5 @@
+date: 2026-12-24
+question: Does a full context load, fill, answer 40 needle questions and leave memory free on the RTX 5060 Ti 16 GB for seven models, with the context the setup shows and the context the engine gives?
+setup: RTX 5060 Ti 15.9 GiB on a rented machine, `a2a6362b` CUDA, Ornith, Inkling 2 Mini, Ministral 3 14B, Qwen4, Coder, Bolt and Bienenelfe at their own KV format, one start per model with a document of the longest size that fits, 20 single and 20 multi needles, a second start with `TONA_DETERMINISTIC=1`, a build of another queue beside the fills
+result: shown / given 1.000 for five models and 0.955 for Inkling (139,264 shown, 145,793 given on the idle card); Ministral showed 98,304 against 93,955 given (1.046, 91,536 shown since the fix); needles 40 of 40 for Ornith, Ministral, Qwen4 and Coder, Bolt 37 of 40 (f16 control the same), Bienenelfe 31 of 40 (NVFP4 is the model's format), Inkling refused on the words "access code"; lowest free memory 398 to 1,016 MiB (Ornith 398, Bolt 482); the same answer in two starts for all seven
+file: research/measurements/2026-12-24-cuda-full-context.md
