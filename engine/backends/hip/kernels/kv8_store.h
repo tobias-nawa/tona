@@ -31,7 +31,7 @@ __device__ inline void kv8_store_wave(float x, const Kv8Dst& dst, int d, bool li
     float m = fabsf(x);
     for (int off = 16; off > 0; off /= 2) m = fmaxf(m, __shfl_xor(m, off, 32));
     const float sc = tona::kv8::scale_of(m, levels);
-    const int q = tona::kv8::quantize(x, sc);
+    const int q = (int)tona::kv8::quantize(x, sc);
     const int q_next = bits == 4 ? __shfl_down(q, 1, 32) : 0;  // every lane takes part; the even lane builds the byte
     if (!live) return;
     uint8_t* const vec = r + tona::kv8::vec_offset(hd, kvh, is_v, dst.fmt);

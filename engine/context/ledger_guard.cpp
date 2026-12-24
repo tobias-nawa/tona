@@ -160,7 +160,7 @@ std::vector<std::string> shown_ids(std::string_view text) {
         pos = eol + 1;
         if (!line.starts_with("- ")) continue;
         std::string_view rest = line.substr(2);
-        const bool bracket = rest.starts_with("[");
+        const bool bracket = rest.starts_with('[');
         if (bracket) rest.remove_prefix(1);
         size_t end = 0;
         while (end < rest.size() && std::isalnum(static_cast<unsigned char>(rest[end])) != 0) end++;
