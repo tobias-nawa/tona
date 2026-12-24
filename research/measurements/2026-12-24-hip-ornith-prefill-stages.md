@@ -153,3 +153,127 @@ repeated with no other build or test running, two fresh starts each:
 
 Both are within 3%. The table above (first runs) differs from the repeat by 0.2% at 32K (7,774 vs 7,750 ms) and 0.0% at
 128K (52,241 vs 52,229 ms).
+
+## Decision
+
+HIP has no expert-copy hole on this card (0.0% wait at 32K and 128K, copy stream hidden); that question is closed. The
+largest part is flash attention (58.2% at 128K); the next step is the attention limit study below.
+
+# Attention limit study (same branch, kernel alone)
+
+## Prior art in this repository (read before building anything)
+
+`research/measurements/2026-11-19-prefill-attention.md` (rounds 1 and 2, #175) holds the history of `fattn_wave.h`:
+the multi-tile kernel (11% of peak) became the wave kernel (45%), then two byte-equal steps (rescale skip, permlanex16)
+gave 49% (hd 256, 2.93 us per token and layer at 16K). Tried and dropped there, not to be repeated:
+double-buffered K/V staging (no gain), coalesced K/V loads (worse: bank conflicts of the transposed V^T writes),
+FRAGS_AHEAD pipeline (no change), 32 waves per block at hd 128 (worse), Q in LDS or head split at hd 256 (not built,
+spill is 3 VGPRs). Its ablations (hd 256, 16K): no staging -9%, same LDS address for all lanes -1.6%, softmax removed
+-8% (54% of peak even then). Open there: a second row tile per wave (halves LDS reads per WMMA), pre-converted f16 K/V,
+one score chain (changes numbers). Not found there: what limits the products themselves (54% of peak with softmax and
+staging removed), which is the question here.
+
+## Plan
+
+- Question: what is the largest single cause between 46 TFLOPS (attention today) and the sustained GEMM value?
+- Tool: `bench/micro/attn_ablate.hip` (copy of `k_fattn_prefill_wave` at hd 256, 16 heads, 2 KV heads, 16 waves per
+  block, chunk 32, with variants that leave parts out; the variants give wrong results, only the time counts) and
+  `bench/micro/lds_wmma.hip` (WMMA fed from the LDS with 1, 2 or 4 WMMAs per fragment read, against operands in
+  registers). Shapes: 32K (one call from position 0) and 128K (the last 4,096 tokens of a 131,072 context, each sees
+  about 129K keys; a full 128K call takes 30 s, the tail has the same keys per token).
+- Gate to start: the full-kernel copy must show 44 to 46 TFLOPS at 32K and 128K, else the tool measures the wrong thing.
+- Variants: no softmax; no staging after the first chunk; operands from registers (no LDS reads); each pair; products
+  only; products only with one score chain; products only without the causal skip.
+- Proof: the parts explain the distance from 46 TFLOPS to the sustained GEMM value within 10%.
+- Stop: when the largest single cause is named. No kernel variant for production and no model runs.
+- Tooling: `tools/hw_report.py`, `tools/quiet_check.py` before and after, medians of 5 launches, two processes.
+
+## Lookups (2026-12-24)
+
+- GPUOpen, WMMA guide for RDNA 4, part 1: operand layout (A and B K-major, eight consecutive elements per lane, 128-bit
+  loads), the operand swap that is already in `fattn_wave.h`; no throughput, hazard, VGPR or LDS numbers.
+- The RDNA4 ISA reference (hazard table, wait states, VGPR granularity, LDS rate) could not be fetched here (the AMD
+  document portal answers with a script page, the PDF download timed out). The figures were measured instead
+  (`lds_wmma.hip` below). Not read, open: `amd_matrix_instruction_calculator --architecture rdna4 --instruction
+  v_wmma_f32_16x16x16_f16 --detail-instruction` for cycles per WMMA and register use.
+- Dropped earlier (listed above, not to be repeated): double-buffered staging, coalesced K/V loads, FRAGS_AHEAD, 32 waves
+  per block, Q in LDS, head split at hd 256. Open there and checked here: second row tile per wave, one score chain.
+
+## Result: kernel alone (`attn_ablate`, hd 256, 16 heads, 2 KV heads, chunk 32, 16 waves; median of 5; two processes agree to 0.3%)
+
+Gate: the full-kernel copy gives 45.8 TFLOPS at 32K and 45.1 at 128K (target 44 to 46), so the tool measures the
+production kernel. 32K is one call from position 0 (8.8 TFLOP); 128K is the last 4,096 tokens of a 131,072 context
+(8.7 TFLOP).
+
+| Variant (results wrong by design) | 32K ms | 32K TFLOPS | 128K ms | 128K TFLOPS |
+|---|---|---|---|---|
+| full kernel | 192.0 | 45.8 | 192.0 | 45.1 |
+| no softmax | 159.7 | 55.1 | 160.8 | 53.9 |
+| no staging after the first chunk | 159.3 | 55.2 | 152.4 | 56.8 |
+| K and V^T operands from registers (no LDS reads) | 141.0 | 62.4 | 134.5 | 64.4 |
+| no softmax, no staging (products with LDS reads) | 129.4 | 68.0 | 124.6 | 69.5 |
+| no softmax, no LDS reads (staging kept) | 113.1 | 77.8 | 106.6 | 81.2 |
+| no staging, no LDS reads | 142.0 | 61.9 | 135.3 | 64.0 |
+| products only (no softmax, staging, LDS reads) | 112.5 | 78.2 | 106.6 | 81.2 |
+| products only, one score chain (changes numbers) | 105.2 | 83.6 | 99.6 | 86.9 |
+| every second K and V^T fragment from registers (half the LDS read bytes and instructions) | 181.4 | 48.5 | 182.7 | 47.4 |
+| K operand from registers only | 187.0 | 47.0 | 187.8 | 46.1 |
+| V^T operand from registers only | 174.3 | 50.5 | 174.4 | 49.7 |
+| half the LDS reads, no staging | 145.2 | 60.6 | 137.7 | 62.9 |
+
+WMMA fed from the LDS (`lds_wmma.hip`, 8 independent accumulators per wave, 256 blocks; TFLOPS; one run each, the 16-wave
+register-fed row varied 63 to 78 between runs and is not used):
+
+| A operand | 8 waves per block | 16 waves per block |
+|---|---|---|
+| registers | 85 to 94 | not stable |
+| one ds_read_b128 per WMMA (as in the kernel) | 64 to 69 | 56 to 69 |
+| one read per 2 WMMAs | 82 to 83 | 74 to 83 |
+| one read per 4 WMMAs | not run | 86 to 87 |
+| one address for all lanes (no bank traffic) | not run | 97 to 99 |
+
+## Where the distance goes (32K / 128K, ms of the kernel)
+
+The sustained GEMM value is about 80 TFLOPS (lever audit: 48 TFLOPS is 0.6 of it); the products of this kernel with all
+operands in registers reach 78.2 and 81.2 TFLOPS, so the floor and the reference agree. Distance of the kernel from the
+floor: 79.5 ms at 32K, 85.4 ms at 128K.
+
+| Part (removed alone from the full kernel) | 32K | 128K |
+|---|---|---|
+| LDS operand reads of K and V^T (one 512 B ds_read_b128 per WMMA) | 51.0 ms, 26.6% | 57.5 ms, 29.9% |
+| Softmax (exp, max, sums, exchange between half waves) | 32.3 ms, 16.8% | 31.2 ms, 16.2% |
+| Staging (global loads, int8 to f16, LDS stores, 2 barriers per chunk) | 32.7 ms, 17.0% | 39.6 ms, 20.6% |
+
+- Reads plus softmax = 83.3 ms and 88.7 ms = 105% and 104% of the distance (proof 10%: met). Staging is not a third
+  part: with the LDS reads removed it costs 1 ms at 32K and 0 at 128K (141.0 to 142.0, 134.5 to 135.3 ms), with the
+  reads present it costs 33 to 40 ms. It is paid for through the LDS reads.
+- Largest single cause: the LDS operand reads (26.6% at 32K, 29.9% at 128K), together with the staging stores that queue
+  behind them in the same LDS pipe.
+- The cost is not proportional to bytes. Half the read bytes and instructions save 10.6 ms (5.5%) at 32K and 9.3 ms
+  (4.8%) at 128K, not half of 51 ms. V^T reads cost 17.7 ms (9.2%) and K reads 5.0 ms (2.6%) at the same bytes: the V^T
+  fragments are read after the softmax chain and their latency is not hidden, the K fragments of the next step can be
+  issued early. Without staging, half the reads cost almost nothing (145.2 against 141.9 ms), so the LDS pipe saturates
+  where reads and staging overlap.
+- Order of the sums: none of the proposals below changes the arithmetic of a row. The one-chain variant (7.3 ms, 3.8%
+  of the kernel) does and is not proposed.
+
+## Cause, target, proposal (no kernel variant built)
+
+- Cause: the K and V^T operands are read from the LDS with one ds_read_b128 per WMMA (16 rows per wave, so no fragment
+  is reused), and these reads share the LDS pipe with the staging stores. Removing the reads gives 62.4 and 64.4
+  TFLOPS from 45.8 and 45.1. A WMMA fed this way runs at 56 to 69 TFLOPS in isolation against 85 to 94 from registers,
+  and at 74 to 83 with one read per two WMMAs.
+- Target with arithmetic (hd 256, kernel alone): with staging free (no-staging variant) 159.3 ms = 55 TFLOPS; the V^T
+  reads hidden (bound of the V^T-from-registers variant) 174.3 ms = 50.5 TFLOPS; half the reads 181.4 ms = 48.5 TFLOPS.
+  Realistic: 50 TFLOPS (+9%), upper bound for the same arithmetic order 55 TFLOPS (+20%); 80 TFLOPS needs the LDS reads
+  and the softmax gone. At 128K, 50 TFLOPS makes the attention 28.2 s instead of 30.4 s (2.2 s, 4.2% of the pass),
+  55 TFLOPS 25.6 s (4.8 s, 9.2%).
+- Proposal (one): issue part of the V^T fragment reads before the softmax of the step (for example 4 of 16 fragments,
+  16 VGPRs; the kernel has 3 spilled VGPRs at 256, so this has to be paid for by dropping the spills first) so that the
+  LDS latency is not exposed after the exp chain; bound 17.7 ms (9.2%), expected half. Order of the sums: unchanged,
+  every row sees the same operations in the same order, so the result stays bit-identical (`test_gpu_fattn
+  --prefill-cmp`).
+- Why not a second row tile per wave (half the reads): measured gain 5.5% at best, and at hd 256 a second tile needs
+  about 384 VGPRs (64 for Q and 128 for the accumulator per tile) against a limit of 256; it fits only at hd 128 (Bolt).
+- The Mac hint (bytes through on-chip memory) holds in part: the operand reads are the largest cost, but their cost
+  here is not proportional to bytes (half the bytes saved 5%).
