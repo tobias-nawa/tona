@@ -64,6 +64,18 @@ inline void log_ctx_cut(const char* model, int64_t ctx, int64_t asked, const Dev
                      ms);
 }
 
+// TONA_DIAG=1: the terms of the auto context in bytes, for a report from a Mac (the setup's figures are checked
+// against them)
+inline void log_ctx_terms(const char* model, const CtxCost& c, int64_t held, int64_t taken, const Device& dev) {
+    if (!env::flag("TONA_DIAG")) return;
+    const int64_t ws = (int64_t)dev.dev().recommendedMaxWorkingSetSize, others = dev.others_in_use();
+    std::fprintf(stderr,
+                 "Metal: %s auto context terms: fixed %lld per_pos %lld held %lld taken %lld usable %lld "
+                 "(working set %lld, others in use %lld)\n",
+                 model, (long long)c.fixed, (long long)c.per_pos, (long long)held, (long long)taken,
+                 (long long)usable_bytes(ws, others), (long long)ws, (long long)others);
+}
+
 // The context a start builds: asked, or with TONA_CTX_AUTO=1 at most what fits; `mapped` are the bytes of the
 // weights file, counted as held like in the pool check
 template <class Build>
@@ -73,6 +85,7 @@ int64_t start_ctx(const char* model, Device& dev, int64_t mapped, int64_t asked,
     const CtxCost c = trial_ctx_cost(dev, build);
     const int64_t usable = usable_bytes((int64_t)dev.dev().recommendedMaxWorkingSetSize, dev.others_in_use());
     const int64_t ctx = fit_ctx(asked, c, mapped + (int64_t)dev.allocated(), usable);
+    log_ctx_terms(model, c, 0, mapped + (int64_t)dev.allocated(), dev);
     log_ctx_cut(model, ctx, asked, dev,
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     return ctx;
@@ -110,6 +123,7 @@ StartPlan start_plan(Device& dev, const StartAsk& q, Build&& build, Held&& held_
     // slot 0 holds its state and kCtxTrialB cells of every plane; a further conversation holds the state and its step
     const backend::UnifiedStart us{asked, mapped + (int64_t)dev.allocated(), usable,
                                    c,     held - kCtxTrialB * c.per_pos,     seqs};
+    log_ctx_terms(model, c, held, us.held, dev);
     const backend::UnifiedPlan plan = backend::plan_unified_second_chat(us, tona::kContextLossShare, first);
     const backend::SecondChat sc = plan.chat;
     const StartPlan out{plan.ctx, sc.step};
