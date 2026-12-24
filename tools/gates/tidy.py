@@ -129,6 +129,7 @@ PLATFORM_ONLY = {
         "engine/cpu/ops/gemm_neon.cpp",
         "engine/apps/tona_bench.cpp",
         "engine/apps/tona_width_nll.cpp",
+        "installer/core/hw/hw_macos_gpu.mm",
     ),
     "Windows": (
         "engine/base/mem_win32.h",
