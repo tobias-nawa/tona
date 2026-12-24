@@ -88,3 +88,33 @@ the 20-name question gives 19. The synthetic tests give 20 of 20 at 131,072; the
 question uncompacted at windows of 32,768, 65,536, 131,072 and 262,144 (prompt at most 11,406 of 262,144); three long
 texts that all hold the names each get a third of the room (13,081 of 13,107 tokens); scoring 250,020 tokens takes about
 28 ms at one thread.
+
+## Card, third pass (room fix and exact holders)
+
+Same card, window 131,072, same text and script. Build `c94b4be1` has the room fix only, build `707cadb3` has both.
+
+| Question | Second pass (`4372aed0`) | Room fix only | Room fix and exact holders |
+|---|---|---|---|
+| 20 single questions | 20 of 20 | 20 of 20 | 20 of 20 |
+| One question naming 20 names | 13 of 20, 7 times "unknown" | 18 of 20 (quartz, ember: "no part number") | 20 of 20, no "unknown" |
+| 20-name request | 8,660 tokens, 2.1 s | 10,428 tokens, 2.5 s | 6,944 tokens, 1.8 s |
+| First request | 1.4 s | 1.4 s | 1.4 s |
+| Lowest free VRAM | 2,373 MiB | 2,343 MiB | 2,322 MiB |
+
+Singles with both changes: 14 of the 18 cached ones compute the same tokens as before; flint, willow, cobalt and nova compute
+312 to 873 tokens instead of 330 to 462 (one more passage, up to 0.6 s prompt time), iris 338 instead of 403. Largest prompt
+time of a cached single 0.64 s. One run each, not repeated.
+
+## Host: a longer request without names
+
+Three requests of 60 to 80 words about the code in the text (no list of names), same text and window, prompt tokens
+(bytes / 3.3) before (`a448b4f3`) and after (`707cadb3` content):
+
+| Request | Before | After |
+|---|---|---|
+| Rope and int8 kernels | 7,088 | 8,735 |
+| Error handling | 7,337 | 9,495 |
+| Quantized layout | 5,965 | 7,313 |
+
+The passages that the request words add count as named, so the room of such a request grows by 1,350 to 2,160 tokens
+(recall room 1,416 to 2,778 tokens before, 2,764 to 4,936 after, of 13,107).
