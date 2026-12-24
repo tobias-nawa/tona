@@ -53,8 +53,7 @@ bool parse_asc(std::string_view asc, AscFormat& out) {
     if (!take_bits(asc, pos, 5, aot)) return false;
     if (aot == 31) {  // escape: the object type continues in 6 more bits
         unsigned ext = 0;
-        if (!take_bits(asc, pos, 6, ext)) return false;
-        aot = 32 + ext;
+        if (!take_bits(asc, pos, 6, ext)) return false;  // the extended type itself is not needed, only its bits
     }
     if (!take_bits(asc, pos, 4, sfi)) return false;
     if (sfi == 15) {

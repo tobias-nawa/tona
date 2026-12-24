@@ -32,7 +32,7 @@ inline constexpr double kRingExposedShare = 0.6;
 // Device memory the driver keeps for the ring's graph nodes: every unit (a part of a gate or down tensor) adds two
 // nodes (copy and event) to each captured wide graph. 28 MiB more graph memory for 480 units in 4 wide graphs
 // (8 GiB held start, 16 GB card, 244 against 216 MiB with the ring off; one start), so 14.6 KiB a unit and graph.
-inline constexpr int64_t kRingGraphBytesPerUnit = 15 * 1024;
+inline constexpr int64_t kRingGraphBytesPerUnit = 15 * int64_t{1024};
 // Rate that stands for a host link that could not be measured, bytes per second: so slow that a pass which has to read
 // experts over it never looks good (the decode price uses the same)
 inline constexpr double kUnmeasuredHostRate = 1e6;

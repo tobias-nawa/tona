@@ -55,7 +55,7 @@ int main(int argc, char** argv) {
             std::ostringstream ss;
             ss << in.rdbuf();
             const std::string text = ss.str();
-            if (text.substr(0, 4096).find('\0') != std::string::npos) continue;
+            if (text.substr(0, 4096).contains('\0')) continue;
             all.push_back(scan(path, tok.encode(text)));
         }
         std::sort(all.begin(), all.end(), [](const Found& a, const Found& b) { return a.span > b.span; });

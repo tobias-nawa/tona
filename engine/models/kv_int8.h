@@ -176,7 +176,13 @@ TONA_KV8_FN void round_trip(float* x, int n_vec, int hd, int levels = kLevels) {
 
 // Format of a stored KV state. A saved state (stash, prompt cache on SSD, session file) carries this tag; a reader
 // accepts only the tag it writes, so a state of the other format is refused and never read as the wrong one.
-enum class StateFormat : uint32_t { F16 = 1, Int8 = 2, Int4 = 3 /* K4V4 */, K8V4 = 4 };
+enum class StateFormat : uint32_t {
+    None = 0,  // no setting value: a table row that has no start format (a model with one native cache format)
+    F16 = 1,
+    Int8 = 2,
+    Int4 = 3 /* K4V4 */,
+    K8V4 = 4
+};
 
 // The row of a quantized state format (F16 has no such row)
 constexpr RowFormat row_format_of(StateFormat f) {

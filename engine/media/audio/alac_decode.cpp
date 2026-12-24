@@ -72,6 +72,7 @@ private:
 };
 
 int32_t sign_extend(uint32_t v, int bits) {
+    if (bits < 1) return 0;  // a width of a crafted file; the callers reject it, this keeps the shift defined
     if (bits >= 32) return static_cast<int32_t>(v);
     const uint32_t m = 1U << (bits - 1);
     v &= (m << 1) - 1U;

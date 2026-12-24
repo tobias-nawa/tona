@@ -93,6 +93,7 @@ inline std::vector<std::vector<float>> layer_ends(std::vector<std::vector<float>
     const size_t per_layer = n_layer ? slots.size() / n_layer : 0;
     if (per_layer < 2) return slots;
     std::vector<std::vector<float>> ends;
+    ends.reserve(n_layer);
     for (size_t l = 0; l < n_layer; l++) ends.push_back(std::move(slots[l * per_layer + per_layer - 1]));
     return ends;
 }

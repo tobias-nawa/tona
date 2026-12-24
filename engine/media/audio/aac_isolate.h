@@ -38,7 +38,7 @@ struct Limits {
 // at the slowest rate still accepted. Measured on Windows 11 with the Media Foundation helper: 4.9 MB of AAC-LC
 // (557 s of audio) decoded in 1.0 s, about 4.8 MB/s including the start. The floor is 1/20 of that, so a slow or busy
 // machine is not cut off, while a helper that has stopped is ended in minutes at most, not after a fixed five.
-inline constexpr size_t kMinDecodeBytesPerSecond = 240 * 1024;
+inline constexpr size_t kMinDecodeBytesPerSecond = 240 * size_t{1024};
 inline constexpr int kHelperStartupMs = 10000;
 
 inline Limits limits_for(size_t input_bytes) {

@@ -137,11 +137,13 @@ void test_choice_table() {
 }  // namespace
 
 int main() {
-    test_row_sizes();
-    test_head_size_without_groups_keeps_f16();
-    test_state_tag_and_fingerprint();
-    test_platform_defaults_and_override();
-    test_default_hip_refuses_int8_state();
-    test_choice_table();
-    return tona::test::finish("kv_format");
+    return tona::test::guard("inkling_kv_format", [&] {
+        test_row_sizes();
+        test_head_size_without_groups_keeps_f16();
+        test_state_tag_and_fingerprint();
+        test_platform_defaults_and_override();
+        test_default_hip_refuses_int8_state();
+        test_choice_table();
+        return tona::test::finish("kv_format");
+    });
 }

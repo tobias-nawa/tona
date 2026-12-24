@@ -83,7 +83,7 @@ inline std::optional<uint32_t> dec32(std::string_view s) {
 // per-process counters, text of another layout) is not an adapter instance.
 inline std::optional<CounterInstance> parse_adapter_instance(std::string_view name) {
     constexpr std::string_view kLuid = "luid_", kPhys = "_phys_";
-    if (name.size() < kLuid.size() || name.substr(0, kLuid.size()) != kLuid) return std::nullopt;
+    if (!name.starts_with(kLuid)) return std::nullopt;
     name.remove_prefix(kLuid.size());
     const size_t a = name.find('_'), p = name.find(kPhys);
     if (a == std::string_view::npos || p == std::string_view::npos || p < a) return std::nullopt;

@@ -9,8 +9,9 @@
 
 namespace {
 
-std::vector<std::string> lines_for(std::vector<std::string> entries) {
+std::vector<std::string> lines_for(const std::vector<std::string>& entries) {
     std::vector<const char*> env;
+    env.reserve(entries.size() + 1);
     for (const std::string& e : entries) env.push_back(e.c_str());
     env.push_back(nullptr);
     return tona::env::unknown_lines(env.data());
@@ -34,18 +35,19 @@ void test_an_unknown_name_is_reported_without_its_value() {
     const auto lines = lines_for({old_name + "=secret-value"});
     EXPECT(lines.size() == 1);
     EXPECT(lines[0] == "Unknown setting " + old_name + ": ignored (see docs/use/environment.md)");
-    EXPECT(lines[0].find("secret") == std::string::npos);
+    EXPECT(!lines[0].contains("secret"));
 }
 
 void test_a_typo_names_the_close_match() {
     const std::string typo = std::string("TONA_KV_") + "FORMAT_";
     const auto lines = lines_for({typo + "=1"});
-    EXPECT(lines.size() == 1 && lines[0].find("did you mean TONA_KV_FORMAT?") != std::string::npos);
+    EXPECT(lines.size() == 1 && lines[0].contains("did you mean TONA_KV_FORMAT?"));
     EXPECT(tona::env::close_match(std::string("TONA_KV_") + "FROMAT") == "TONA_KV_FORMAT");  // two letters swapped
 }
 
 void test_many_unknown_names_end_in_one_summary_line() {
     std::vector<std::string> entries;
+    entries.reserve(12);
     for (int i = 0; i < 12; ++i) entries.push_back(std::string("TONA_ZZZ_NOTHING_") + std::to_string(i) + "=1");
     const auto lines = lines_for(entries);
     EXPECT(lines.size() == 9 && lines.back() == "and 4 more unknown TONA_ settings: ignored");

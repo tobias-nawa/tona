@@ -119,11 +119,13 @@ void test_choice_table() {
 }  // namespace
 
 int main() {
-    test_row_sizes();
-    test_platform_default();
-    test_head_size_without_groups_keeps_f16();
-    test_fingerprint();
-    test_old_chat_format_is_not_found();
-    test_choice_table();
-    return tona::test::finish("ministral3_kv_format");
+    return tona::test::guard("ministral3_kv_format", [&] {
+        test_row_sizes();
+        test_platform_default();
+        test_head_size_without_groups_keeps_f16();
+        test_fingerprint();
+        test_old_chat_format_is_not_found();
+        test_choice_table();
+        return tona::test::finish("ministral3_kv_format");
+    });
 }

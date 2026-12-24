@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 
@@ -109,7 +110,7 @@ std::vector<float> Mistral3Oracle::step(int32_t token, Trace* trace) {
         const std::vector<float> ao = attention(l, rmsn(x, *L.attn_norm, h_.rms_eps));
         const float fault =
             fault_on() && l == (uint32_t)env::integer("TONA_REF_FAULT_LAYER", -1)
-                ? (float)std::atof(env::text("TONA_REF_FAULT_SCALE") ? env::text("TONA_REF_FAULT_SCALE") : "1")
+                ? std::strtof(env::text("TONA_REF_FAULT_SCALE") ? env::text("TONA_REF_FAULT_SCALE") : "1", nullptr)
                 : 1.0f;
         for (uint32_t i = 0; i < h_.d; ++i) x[i] += ao[i] * fault;
         if (trace) trace->residual_mid.push_back(x);

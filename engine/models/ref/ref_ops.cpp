@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <numeric>
 #include <stdexcept>
@@ -69,16 +70,22 @@ bool ggml_emulation() {
 
 namespace {
 // Read by matvec on the calling thread only; tona-check --noise flips it between two oracles that step in turn
-bool g_q8act = env::flag("TONA_REF_Q8ACT");
+bool& g_q8act_state() {
+    static bool on = env::flag("TONA_REF_Q8ACT");
+    return on;
+}
 }  // namespace
 
-void set_q8_act(bool on) { g_q8act = on; }
+void set_q8_act(bool on) { g_q8act_state() = on; }
 
 namespace {
-bool g_q8kv = env::flag("TONA_REF_Q8KV");
+bool& g_q8kv_state() {
+    static bool on = env::flag("TONA_REF_Q8KV");
+    return on;
+}
 RouteTape g_tape;
 }  // namespace
-void set_q8_kv(bool on) { g_q8kv = on; }
+void set_q8_kv(bool on) { g_q8kv_state() = on; }
 RouteTape& route_tape() { return g_tape; }
 
 namespace {
@@ -89,12 +96,12 @@ bool fault_on() { return g_fault; }
 void apply_fault(uint32_t l, std::vector<float>& y) {
     if (!g_fault || (int64_t)l != env::integer("TONA_REF_FAULT_LAYER", -1)) return;
     const char* sc = env::text("TONA_REF_FAULT_SCALE");
-    for (float& v : y) v *= sc ? (float)std::atof(sc) : 1.0f;
+    for (float& v : y) v *= sc ? std::strtof(sc, nullptr) : 1.0f;
 }
 
 void matvec(const TensorInfo& w, const float* x, float* y, int64_t expert) {
     const int64_t in = (int64_t)w.dims[0], out = (int64_t)w.dims[1];
-    const bool q8act = g_q8act;
+    const bool q8act = g_q8act_state();
     const bool q8ggml = ggml_emulation();
     const GgmlTypeInfo* ti = ggml_type_info(w.type);
     std::vector<float> xr;
@@ -174,7 +181,7 @@ void deltanet_recurrence(const DeltaNetInputs& in, float* state, float* o) {
 std::vector<float> attend_cells(const AttendShape& s, const float* q, const std::vector<float>& Kf,
                                 const std::vector<float>& Vf, const std::vector<int64_t>& cells) {
     // TONA_REF_Q8KV=1: K and V as the GPU's int8 cache holds them (blocks of 32), see TONA_REF_Q8ACT
-    const bool q8kv = g_q8kv;
+    const bool q8kv = g_q8kv_state();
     const std::vector<float> Kq = q8kv ? q8_rounded(Kf.data(), (int64_t)Kf.size()) : std::vector<float>();
     const std::vector<float> Vq = q8kv ? q8_rounded(Vf.data(), (int64_t)Vf.size()) : std::vector<float>();
     const std::vector<float>& K = q8kv ? Kq : Kf;

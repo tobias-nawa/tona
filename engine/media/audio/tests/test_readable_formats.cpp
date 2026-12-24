@@ -106,7 +106,7 @@ void test_error_names_the_available_formats() {
     const auto res = decode_native_audio("not audio at all", "x.bin");
     EXPECT(!res.ok());
     for (const ReadableFormat& f : readable_formats()) {
-        EXPECT((res.error.message.find(f.name) != std::string::npos) == f.available);
+        EXPECT((res.error.message.contains(f.name)) == f.available);
     }
 }
 

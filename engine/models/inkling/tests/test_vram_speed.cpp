@@ -66,7 +66,7 @@ VramBudget priced(double card_gb) {
     VramBudget b;
     b.free_vram = (int64_t)(card_gb * 1e9) - 500'000'000, b.reserve = 1'000'000'000;
     b.non_expert_weights = 1'500'000'000, b.expert_weights = 9'500'000'000, b.fixed_buffers = 750'000'000;
-    b.drafter_bytes = 550'000'000, b.bytes_per_pos = 18 * 1024, b.wanted_ctx = 262144, b.n_expert = 128;
+    b.drafter_bytes = 550'000'000, b.bytes_per_pos = 18 * int64_t{1024}, b.wanted_ctx = 262144, b.n_expert = 128;
     b.free_host_ram = 40ll << 30, b.auto_ctx = true;
     HostReadShape s;
     s.n_layer = b.n_layer, s.loop_start = b.loop_start, s.loop_end = b.loop_end, s.loop_count = 3;
@@ -117,10 +117,10 @@ int64_t reference_context(const VramBudget& b) {
 // is not strictly monotone (the placement skips layers that do not fit), so the full bisection can land on a context
 // above a point where one probe fails, and the pruned search then keeps the context it already had.
 void test_same_context_as_the_full_search() {
-    for (double gb = 4.0; gb <= 40.0; gb += 1.5)
+    for (int step = 0; step <= 24; ++step)
         for (int64_t row : {int64_t{9} * 1024, int64_t{18} * 1024, int64_t{36} * 1024})
             for (bool skewed : {false, true}) {
-                VramBudget b = priced(gb);
+                VramBudget b = priced(4.0 + 1.5 * step);
                 b.bytes_per_pos = row;
                 if (skewed)  // layers of different sizes, as the file has them
                     for (int i = 0; i < b.n_layer; i++)

@@ -49,7 +49,6 @@
 #include "models/ref/ref.h"
 #include "models/ref/ref_ops.h"
 
-using tona::check::block_interval;
 using tona::check::dump_nll;
 using tona::check::quantile;
 
