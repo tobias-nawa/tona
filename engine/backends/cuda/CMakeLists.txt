@@ -46,6 +46,7 @@ add_library(tona_backend_cuda STATIC
     models/qwen4exp/q4_prefill_ring.cu
     models/qwen4exp/q4_prefill_run.cu
     models/qwen4exp/q4_prefill_tail.cu
+    models/qwen4exp/q4_prefill_yield.cu
     models/qwen4exp/q4_prefill_qsa.cu
     models/qwen4exp/q4_runner.cu
     models/qwen4exp/q4_runner_state.cu
@@ -57,6 +58,7 @@ add_library(tona_backend_cuda STATIC
     models/nemotron_h/nh_seq_prefetch.cu
     models/nemotron_h/nh_prefill.cu
     models/nemotron_h/nh_prefill_moe.cu
+    models/nemotron_h/nh_prefill_yield.cu
     models/nemotron_h/nh_runner.cu
     models/nemotron_h/nh_runner_state.cu
     models/nemotron_h/nh_backend.cu

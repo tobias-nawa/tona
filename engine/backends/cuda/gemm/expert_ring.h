@@ -36,6 +36,11 @@ public:
     // Start of a prefill: lists[layer] are the experts outside VRAM, total_steps = chunks * layers. False: the ring is
     // not used for this prefill (no host experts, or the buffers are too small for a useful share of the layers)
     bool begin(const std::vector<std::vector<int>>& lists, size_t total_steps);
+    // After a pause that may have overwritten the buffers (or changed which experts are in VRAM): the same as begin(),
+    // but the first copy is the one of `from_step`
+    bool resume(const std::vector<std::vector<int>>& lists, size_t total_steps, size_t from_step);
+    // Waits for the copies in flight
+    void sync();
     // Copies for every step up to and including `last_step` that has not been issued
     void issue(size_t last_step, const std::function<const HostLayerExps&(size_t)>& he_of_layer, size_t n_layer);
     int depth() const { return n_ring_; }

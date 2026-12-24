@@ -18,6 +18,7 @@
 #include "backends/cuda/models/qwen4exp/q4_prefill.h"
 #include "backends/cuda/models/qwen4exp/q4_runner.h"
 #include "backends/cuda/models/qwen4exp/q4_weights.h"
+#include "backends/cuda/prefill_yield_common.h"
 #include "backends/cuda/refusal.h"
 #include "backends/cuda/start_outside_dev.h"
 #include "backends/cuda/vision_lend.h"
@@ -233,6 +234,9 @@ public:
 
     bool kv_reserve(int64_t positions) override { return run_->kv_reserve(positions); }
     int prefill_chunk() const override { return (pf_ && pf_->available()) ? pf_->chunk_size() : 0; }
+    bool supports_prefill_layer_yield() const override { return pf_ && pf_->available(); }
+    double prefill_pause_ms() const override { return PrefillYieldHook::pause_ms(); }
+    void set_prefill_yield(const backend::PrefillYield& y) override { pf_yield_.set(y); }
     void reset() override { run_->reset(); }
     void recover() override { run_->recover(); }
     int64_t pos() const override { return run_->cur().pos; }
@@ -304,8 +308,9 @@ private:
         run_->ensure_kv_capacity(s, run_->cur_mut().pos + n);
         if (run_->has_mtp() && run_->cur().pos > 0) run_->mtp_fill(-1);
         run_->invalidate_pass_window(s);
+        const backend::PrefillYield y = pf_yield_.for_slot([this, s] { run_->use_slot(s); });
         pf_->run({s, &run_->cur_mut(), tokens, n, nll, run_->offload_engine(), run_->mtp_engine(), &prefill_abort(),
-                  image_rows_},
+                  image_rows_, y.fn ? &y : nullptr},
                  run_->stream());
     }
 
@@ -353,6 +358,7 @@ private:
     std::unique_ptr<Q4Weights> w_;
     std::unique_ptr<Q4Runner> run_;
     std::unique_ptr<Q4PrefillEngine> pf_;
+    PrefillYieldHook pf_yield_;  // the server's hook for the others' turn inside a long prefill
     CudaVramTicker vram_tick_;
     backend::PassCosts pass_costs_{};
     backend::Info info_;
