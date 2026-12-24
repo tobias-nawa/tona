@@ -56,11 +56,12 @@ Build with `7d5e1abe` (candidate head `4372aed0`), window 131,072, same 253,246-
 | 20 single questions | 20 of 20 | 20 of 20 |
 | One question naming 20 names | 0 of 20 | 13 of 20 (the room holds 16 passages) |
 | First request | 1.35 s, 5,115 computed | 1.4 s, 5,321 computed |
-| Later singles | 0.29 to 0.59 s, 312 to 825 computed | 0.33 to 0.38 s prompt time, 403 to 886 computed |
+| Second single (juniper) | not listed | computed everything: 5,286 tokens, 1.33 s |
+| Later 18 singles | 0.29 to 0.59 s, 312 to 825 computed | 289 to 675 ms prompt time, 312 to 1,031 computed |
 | 20-name request | not measured | 8,660 tokens computed in 2.1 s |
 | Lowest free VRAM | 2,418 MiB | 2,373 MiB |
 
-The 20-name question stays below the room's 16 passages (13 returned). One run; not repeated.
+The 20-name question gave 13 right numbers and wrote "unknown" for the other 7 (indigo, quartz, umber, velvet, lotus, tundra, ember); it invented none. One run; not repeated. The cause of the 7 is not settled in this pass.
 
 ## Test conditions
 
