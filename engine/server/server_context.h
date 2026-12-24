@@ -155,6 +155,9 @@ std::shared_ptr<ModelLifecycle::Lease> acquire_request_lease(ModelSlot& slot, ht
 // tona_warm field of a warm-up answer: prompt tokens the stored state covers, the prompt, the last stored position, and
 // whether a real request interrupted it
 json warm_json(const Job& j);
+// True when the loop guard ended the reply (finish reason length / stop reason max_tokens). Answers carry the extra
+// field "tona_stop": "loop" then, and no such field otherwise, so a client can tell it from the plain length limit.
+inline bool ended_by_loop(const Job& j) { return j.why == Stop::loop && j.stop_seq.empty(); }
 
 // Sends 409 coding_active (OpenAI or Anthropic nested envelope + X-Tona-Error-Code header) and returns false when a
 // tona-app request arrives while a coding agent holds the GPU exclusively without user confirmation (X-Tona-Force: 1).
