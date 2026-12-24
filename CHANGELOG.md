@@ -30,6 +30,12 @@ under `research/`, the code of the engine, and measured speeds.
 
 ## [Unreleased]
 
+### Added
+
+- Images in chat on NVIDIA cards: Ornith, Coder and Bolt accept pictures through `--mmproj` as they do on AMD, with the
+  speculative drafter on. The image tower takes about 334 MB of video memory from the expert slots, only when the model
+  comes with an image file.
+
 ## [1.0.0-rc.9] - 2026-12-24
 
 Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It contains everything listed under

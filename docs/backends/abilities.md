@@ -11,7 +11,7 @@ backend use the same class.
 | `supports_prefill_layer_yield` | no | no | no | yes | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no |
 | `set_prefill_yield` | no | no | no | yes | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no |
 | `set_prefill_abort` | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | yes |
-| `set_image_rows` | no | yes | no | yes | no | yes | no | no | no | no | no | no | yes | no | no | no | no | no | no |
+| `set_image_rows` | no | yes | no | yes | no | yes | no | no | no | yes | yes | yes | yes | no | no | no | no | no | no |
 | `vram_tick` | no | no | no | yes | no | yes | yes | yes | yes | yes | yes | yes | no | no | no | no | no | no | no |
 | `take_park_request` | no | no | no | yes | no | yes | yes | yes | yes | yes | yes | yes | no | no | no | no | no | no | no |
 | `kv_reserve` | no | no | no | no | no | no | no | no | no | no | no | no | no | yes | no | no | no | no | yes |
@@ -71,7 +71,7 @@ backend use the same class.
 - `set_prefill_yield`, the pass runs to the end of its chunk; the layer yield exists on HIP Mega only (#1638): hip/inkling, hip/ministral3, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `set_prefill_abort`, the base keeps the predicate and every chunk loop calls throw_if_prefill_aborted (tools/tests/test_prefill_abort.py): cpu, hip/granite_docling, hip/inkling, hip/mega, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe
 - `set_image_rows`, image rows are not wired for the CPU backend (#1638): cpu
-- `set_image_rows`, no image encoder for this model on this platform yet (#1638): hip/inkling, hip/ministral3, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
+- `set_image_rows`, no image encoder for this model on this platform yet (#1638): hip/inkling, hip/ministral3, cuda/inkling2, cuda/kolibri1, cuda/ministral3, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `vram_tick`, no graphics memory to give back: cpu
 - `vram_tick`, parking an idle conversation for the desktop is built for HIP Mega and CUDA only (#1638): hip/granite_docling, hip/inkling, hip/ministral3
 - `vram_tick`, unified memory: the arena governor answers memory pressure; parking idle conversations is not built (#1638): metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
