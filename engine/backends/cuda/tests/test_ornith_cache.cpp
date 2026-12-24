@@ -31,7 +31,7 @@ OrnithCacheInput input_of(const tona::WeightPlan& wp, const tona::Qwen35Hparams&
     i.limits.max_ctx = ctx, i.limits.seqs = seqs;
     i.limits.free_vram = static_cast<size_t>(card_mib) * kMiB, i.limits.reserve_vram = 512 * kMiB;
     i.limits.free_ram_bytes = size_t{200} << 30, i.limits.total_ram_bytes = size_t{256} << 30;
-    i.step = ornith_step_shape(wp, hp, sl.kv_row(), 448e9, 10e9);
+    i.step = ornith_step_shape(wp, hp, sl.kv_row(), 448e9, 10e9, 8e9);
     i.curve = kCurve;
     return i;
 }

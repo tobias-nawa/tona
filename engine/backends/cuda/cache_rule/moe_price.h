@@ -54,16 +54,19 @@ inline backend::StepPrice step_price(const StepShape& s, MissCurve curve) {
             static_cast<double>(s.kv_row) / (s.cell_bytes_s > 0 ? s.cell_bytes_s : host) * 1e3};
 }
 
-// The shape of a step from the weights of the file and the two rates of the card: its memory rate and the rate a kernel
-// reads mapped host memory at (measured at the start by the engine, the link the card reports in the setup). A decode
-// pass reaches kDecodeBandwidthShare of each for the picks; the attention kernel reads cold cells at the full rate.
+// The shape of a step from the weights of the file and the rates of the card: its memory rate (a decode pass reaches
+// kDecodeBandwidthShare of it), the rate that copies a missing expert into its slot (host_copy_bytes_per_s: the
+// misses of a layer are issued together and overlap, so a miss costs its bytes over the copy rate, checked on the
+// card against the per-miss time of the bench in research/measurements/2026-12-24-ornith-miss-curve.md), and the
+// rate the attention kernel reads cold cells at (the mapped read rate). Both host rates are measured at the start by
+// the engine; the setup takes the link the card reports times a start share.
 inline StepShape moe_step_shape(const WeightPlan& wp, int n_expert, size_t kv_row, double device_bytes_s,
-                                double host_read_bytes_s) {
+                                double host_read_bytes_s, double host_copy_bytes_s) {
     StepShape s;
     s.pick_bytes = static_cast<double>(wp.experts_per_token);
     s.dense_bytes = static_cast<double>(wp.dense);
     s.device_bytes_s = device_bytes_s * inkling::kDecodeBandwidthShare;
-    s.host_bytes_s = host_read_bytes_s * inkling::kDecodeBandwidthShare;
+    s.host_bytes_s = host_copy_bytes_s;
     s.cell_bytes_s = host_read_bytes_s;
     s.n_expert = n_expert;
     s.kv_row = static_cast<int64_t>(kv_row);

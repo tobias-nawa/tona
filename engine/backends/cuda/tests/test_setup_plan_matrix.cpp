@@ -409,7 +409,7 @@ void test_ornith_rule_setup_not_above_engine() {
                 eng.limits.vram_cap_bytes = 0;
                 eng.limits.reserve_vram = cuda_startup_reserve_bytes(
                     eng.limits.free_vram, static_cast<size_t>(card * static_cast<double>(kGiB)), false, false);
-                eng.step = ornith_step_shape(wp, hp, sl.kv_row(), 448e9, measured_gbs * 1e9);
+                eng.step = ornith_step_shape(wp, hp, sl.kv_row(), 448e9, measured_gbs * 1e9, measured_gbs * 1e9);
                 eng.curve = curve;
                 const auto pick = ornith_choose(eng);
                 std::printf("card %g agents %d link %g: setup %lld engine %lld (vram %.1f)\n", card, agents,

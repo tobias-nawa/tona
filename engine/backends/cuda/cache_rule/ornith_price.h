@@ -9,8 +9,9 @@
 namespace tona::cuda {
 
 inline StepShape ornith_step_shape(const WeightPlan& wp, const Qwen35Hparams& hp, size_t kv_row, double device_bytes_s,
-                                   double host_read_bytes_s) {
-    return moe_step_shape(wp, static_cast<int>(hp.n_expert), kv_row, device_bytes_s, host_read_bytes_s);
+                                   double host_read_bytes_s, double host_copy_bytes_s) {
+    return moe_step_shape(wp, static_cast<int>(hp.n_expert), kv_row, device_bytes_s, host_read_bytes_s,
+                          host_copy_bytes_s);
 }
 
 }  // namespace tona::cuda

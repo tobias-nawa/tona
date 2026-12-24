@@ -68,7 +68,8 @@ void apply_cache_rule(const Qwen35MoeModel& m, const DeviceInfo& dev, const SeqL
     const WeightPlan wp = m.plan();
     OrnithCacheInput in;
     in.weights = &wp, in.hp = &m.hp(), in.layout = &sl, in.limits = lim, in.options = opt;
-    in.step = ornith_step_shape(wp, m.hp(), sl.kv_row(), dev.bw_gbps * 1e9, host_read_bytes_per_s());
+    in.step =
+        ornith_step_shape(wp, m.hp(), sl.kv_row(), dev.bw_gbps * 1e9, host_read_bytes_per_s(), host_copy_bytes_per_s());
     in.curve = qwen35moe::kOrnithMissCurve;
     const bool ctx_auto = env::integer("TONA_CTX_AUTO", 0) != 0;
     const int64_t asked = lim.max_ctx;

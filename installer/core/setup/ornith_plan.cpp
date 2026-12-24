@@ -50,7 +50,8 @@ tona::cuda::OrnithCacheInput ornith_input(const Settings& s, int agents, int64_t
                             ? s.host_link_gbs * GB
                             : pcie_bytes_per_s(inkling::kCudaReferenceLinkGen, inkling::kCudaReferenceLinkWidth);
     const double device = (s.gpu_gbs > 0 ? s.gpu_gbs : inkling::kCudaReferenceDeviceGbs) * GB;
-    in.step = tona::cuda::ornith_step_shape(wp, hp, sl.kv_row(), device, link * inkling::kCudaMappedReadLinkShare);
+    in.step = tona::cuda::ornith_step_shape(wp, hp, sl.kv_row(), device, link * inkling::kCudaMappedReadLinkShare,
+                                            link * inkling::kCudaCopyLinkShare);
     in.curve = curve;
     return in;
 }

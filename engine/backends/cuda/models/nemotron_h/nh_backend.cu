@@ -77,7 +77,7 @@ void apply_cache_rule(const NemotronHMoeModel& m, const DeviceInfo& dev, const N
     in.weights = &wp, in.hp = &m.hp(), in.layers = &m.layers(), in.layout = &sl, in.shape = shape;
     in.limits = lim, in.options = opt;
     in.step = moe_step_shape(wp, static_cast<int>(m.hp().n_expert_max), sl.kv_row_bytes, dev.bw_gbps * 1e9,
-                             host_read_bytes_per_s());
+                             host_read_bytes_per_s(), host_copy_bytes_per_s());
     in.curve = kNemotronHMissCurve;
     const int64_t asked = lim.max_ctx;
     if (nh_apply(in, env::integer("TONA_CTX_AUTO", 0) != 0, lim, opt)) log_cache_choice(asked, lim, opt);

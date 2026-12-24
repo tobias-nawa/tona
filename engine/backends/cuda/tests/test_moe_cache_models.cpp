@@ -48,7 +48,7 @@ void test_qwen4exp(const char* path) {
             i.shape = {
                 static_cast<size_t>(seqs), 0, sl.kv_row(), sl.kv_row(), 0, static_cast<int>(m.hp().n_expert_used)};
             i.limits = limits_of(card, seqs, 262144);
-            i.step = moe_step_shape(wp, static_cast<int>(m.hp().n_expert), sl.kv_row(), 448e9, 10e9);
+            i.step = moe_step_shape(wp, static_cast<int>(m.hp().n_expert), sl.kv_row(), 448e9, 10e9, 8e9);
             i.curve = curve_of(static_cast<int>(m.hp().n_expert));
             const auto c = choose_placement(q4_choice(i));
             const auto p = place_placement(q4_choice(i));
@@ -73,7 +73,7 @@ void test_nemotron_h(const char* path) {
             i.weights = &wp, i.hp = &m.hp(), i.layers = &m.layers(), i.layout = &sl;
             i.shape = {static_cast<size_t>(seqs), 0, sl.kv_row_bytes, sl.kv_row_bytes, 0, used};
             i.limits = limits_of(card, seqs, 262144);
-            i.step = moe_step_shape(wp, static_cast<int>(m.hp().n_expert_max), sl.kv_row_bytes, 448e9, 10e9);
+            i.step = moe_step_shape(wp, static_cast<int>(m.hp().n_expert_max), sl.kv_row_bytes, 448e9, 10e9, 8e9);
             i.curve = curve_of(static_cast<int>(m.hp().n_expert_max));
             const auto c = choose_placement(nh_choice(i));
             const auto p = place_placement(nh_choice(i));
