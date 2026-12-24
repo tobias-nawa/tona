@@ -38,6 +38,7 @@ void log_governor_rebase(int64_t free_bytes) {
 }  // namespace
 
 bool Mega::vram_tick() {
+    pin_tier_.tick(*this);
     ElasticPool& P = elastic_;
     const bool elastic_active = P.on() && P.governing();
     if (!vram_tick_should_poll(elastic_active, env::flag("TONA_DETERMINISTIC"))) return false;

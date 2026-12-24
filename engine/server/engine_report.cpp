@@ -229,7 +229,10 @@ void Engine::record(const Job& j, double tpp) {
                {"early_misses", ms.early_misses},
                {"mtp_passes", ms.mtp_passes},
                {"multi_passes", ms.multi_passes},
-               {"yields", ms.yields}};
+               {"yields", ms.yields},
+               {"ram_released_layers", ms.ram_released_layers},
+               {"ram_regrown_layers", ms.ram_regrown_layers},
+               {"ram_released_bytes", ms.ram_released_bytes}};
 }
 
 void Engine::set_image_encoder(std::shared_ptr<vision::ImageEncoder> enc, int width) {

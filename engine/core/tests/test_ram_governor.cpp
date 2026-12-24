@@ -3,7 +3,9 @@
 // backend/ram_governor.h: states, step bounds, calm time and its doubling, and a balloon trace without oscillation
 #include <algorithm>
 #include <cstdint>
+#include <vector>
 
+#include "core/memory/give_back_order.h"
 #include "core/memory/ram_governor.h"
 #include "testing/test_support.h"
 
@@ -176,6 +178,17 @@ void fill_steps() {
 
 }  // namespace
 
+// The layers that go back first are the least used; the order is stable for equal use and reversed without a profile
+void test_give_back_order() {
+    using tona::backend::give_back_order;
+    const std::vector<int64_t> use = {50, 10, 30, 10, 90};
+    const std::vector<uint32_t> want = {1, 3, 2, 0, 4};
+    EXPECT(give_back_order(use, true) == want);
+    const std::vector<uint32_t> last_first = {4, 3, 2, 1, 0};
+    EXPECT(give_back_order(use, false) == last_first);
+    EXPECT(give_back_order({}, true).empty());
+}
+
 int main() {
     return tona::test::run("ram_governor", [] {
         dead_band();
@@ -183,6 +196,7 @@ int main() {
         growth();
         hysteresis();
         balloon();
+        test_give_back_order();
         reserve_invariants();
         fill_steps();
     });

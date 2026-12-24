@@ -135,6 +135,7 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_VRAM_RESERVE_MB` | integer | 1024 | VRAM kept free for the desktop when slots are sized automatically, on top of the desktop's use at start; costs about 0.6% decode against 640 ([measurement](../../research/measurements/2026-11-15-expert-tiers.md)). |
 | `TONA_KV_VRAM_GB` | number | unset | Fixed VRAM budget of the KV cache; unset: free VRAM minus the reserve. |
 | `TONA_SLOTS_CHUNKED` | flag | off | Build the slots' core and prefill workspace from 32 MiB chunks so the kernel can take back a chunk. |
+| `TONA_RAM_GOVERNOR` | `0` or `1` | on | HIP: whole layers of pinned experts go back to the system, least used first, between passes when free RAM falls below half the RAM the start left, and come back after 30 s of calm; the experts are then read from the model file. Log line and `/status` totals `ram_released_layers`, `ram_regrown_layers`, `ram_released_bytes` report it. Off with `TONA_DETERMINISTIC`. |
 | `TONA_VRAM_GOVERNOR` | flag | off | Last slots are elastic: given back between passes when free VRAM falls below half the reserve, regrown after 30 s of calm ([expert-tiers.md](../architecture/expert-tiers.md), 5a). Needs `TONA_VRAM_RESERVE_MB`. |
 | `TONA_VRAM_ELASTIC_MB` | integer | 1536 | With the governor: elastic part of the slots. |
 | `TONA_VRAM_STEP_SLOTS` | integer | 4 | With the governor: slots per layer in one generation (1 to 16). |
