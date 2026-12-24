@@ -143,9 +143,9 @@ void NhWeights::alloc_borrow_arena(const NemotronHMoeModel& m) {
     };
     while (bl < n_moe && tail_bytes(bl) < plan_.base.prefill_pool_bytes) ++bl;
     if (tail_bytes(bl) < plan_.base.prefill_pool_bytes || tail_bytes(bl) == 0) return;
-    // A loan takes at most half the MoE blocks, as on the other CUDA models: the blocks it takes lose their cached
-    // experts and refill by misses
-    block_ = plan_lend_block(unit, bl, plan_.base.lend_bytes, std::max(bl, n_moe / 2));
+    // MoE blocks behind the prefill part join the block as far as a loan needs them (cache_rule/lend_block.h): only
+    // their cached experts are lost and refill by misses
+    block_ = plan_lend_block(unit, bl, plan_.base.lend_bytes, n_moe);
     borrow_arena_.alloc(block_.total_bytes);
     borrow_layers_ = bl;
 }

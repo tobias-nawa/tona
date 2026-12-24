@@ -76,7 +76,7 @@ VisionPlan<OffloadPlan> plan_with_images(const Qwen35MoeModel& m, const SeqLayou
             choose_seq_step(l, plan_fn, nullptr, kContextLossShare);
             return plan_lowering_ctx(l, plan_fn, [](const OffloadPlan& p) { return p.dense_fits; });
         },
-        [&](const OffloadPlan& p) { return borrow_arena_min_bytes(p, m.plan().expert_bytes); });
+        [&](const OffloadPlan& p) { return lend_arena_max_bytes(p, m.plan().expert_bytes, m.hp().n_layer); });
 }
 
 // Where the KV cells lie and, with the context on auto (TONA_CTX_AUTO), how far it goes (ornith_cache.h); the rates are
@@ -132,8 +132,7 @@ public:
         const auto vp = plan_with_images(m, sl, kv_opt, lim, o);
         OffloadPlan op = vp.op;  // a copy: the profile path is set on it below
         lim = vp.lim;
-        loan_.allow(vp.lend);
-        op.lend_bytes = vp.lend;  // the arena holds layers beyond the prefill part when the request needs them
+        op.lend_bytes = allow_loan(loan_, vp.lend, o);
         note_lowered_ctx("CUDA backend", planned_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.max_ctx;
         log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);
@@ -229,6 +228,7 @@ public:
                 off->evict_layers(b.evict_start(b.units_for(bytes)), b.units_for(bytes));
         });
     }
+    size_t lend_capacity() const override { return w_->lend_arena_bytes(); }
     void return_scratch() override { loan_.give_back(); }
 
     // The tower of the server has to match this model: the rows are as wide as the hidden size and the attention
