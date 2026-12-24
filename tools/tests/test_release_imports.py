@@ -102,6 +102,15 @@ def test_main_refuses_empty_input_vcredist_and_unknown_dlls(monkeypatch, capsys)
     assert ri.main(["x", "tona-server.exe"]) == 1
     monkeypatch.setattr("sys.stdin", _fake_stdin(DUMPBIN + "\n    libomp.dll\n"))
     assert ri.main(["x", "--allow-dll", "libomp.dll", "tona-server.exe"]) == 0
+    # tona.exe starts the AAC helper without PATH: it imports Windows DLLs only, shipped or allowed per variant or not
+    for extra in (["--allow-dll", "libomp.dll"], []):
+        monkeypatch.setattr("sys.stdin", _fake_stdin(DUMPBIN + "\n    libomp.dll\n"))
+        assert ri.main(["x", *extra, "tona.exe"]) == 1
+        assert "libomp.dll" in capsys.readouterr().err
+    monkeypatch.setattr("sys.stdin", _fake_stdin(DUMPBIN + "\n    pdfium.dll\n"))
+    assert ri.main(["x", "tona.exe"]) == 1
+    monkeypatch.setattr("sys.stdin", _fake_stdin(DUMPBIN + "\n    pdfium.dll\n"))
+    assert ri.main(["x", "tona-parse.exe"]) == 0
     # UTF-8 path header on a CP1252 Windows console does not raise UnicodeDecodeError.
     monkeypatch.setattr("sys.stdin", _fake_stdin("Dump of file café\\tona.exe\r\n" + DUMPBIN))
     assert ri.main(["x", "tona.exe"]) == 0

@@ -274,12 +274,17 @@ bool only_the_user(HANDLE object) {
 // One exit code 0xC0000142 switches the helper off only while none has ever worked; afterwards it fails one file.
 void test_dll_init_failure_is_remembered_only_before_the_first_success() {
     using iso::win::remember_no_helper;
-    EXPECT(remember_no_helper(0xC0000142, false));
-    EXPECT(!remember_no_helper(0xC0000142, true));
-    EXPECT(!remember_no_helper(0, false) && !remember_no_helper(3, false));
+    for (const DWORD status : iso::win::kLoaderFailures) {
+        EXPECT(iso::win::is_loader_failure(status));
+        EXPECT(!remember_no_helper(status, true));
+        EXPECT(remember_no_helper(status, false) == (status == iso::win::kStatusDllInitFailed));
+    }
+    // Ordinary exits are not loader failures: 0 (done), 3 (a helper that died), bad input, and a crash status.
+    for (const DWORD code : {0U, 1U, 3U, 0xC0000005U}) EXPECT(!iso::win::is_loader_failure(code));
     // A hostile helper that chooses the code after the probes have worked costs that file, not the later ones.
     EXPECT(run_child("probe_confined") == iso::Outcome::Ok);
     EXPECT(run_child("dllfail") == iso::Outcome::Unavailable);
+    EXPECT(run_child("dllmissing") == iso::Outcome::Unavailable);
     EXPECT(run_child("probe_confined") == iso::Outcome::Ok);
 }
 

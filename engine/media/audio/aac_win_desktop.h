@@ -93,12 +93,23 @@ inline bool allow_container_on_desktop(const AppContainer& ac) {
     return allows(desktop, ac.sid(), kDesktopRights) || grant(desktop, ac.sid(), kDesktopRights);
 }
 
-// STATUS_DLL_INIT_FAILED: user32 could not attach to the window station or desktop (or the desktop heap is used up).
+// The statuses a process ends with when it cannot start because of what it imports (Microsoft Learn, NTSTATUS values):
+// a DLL not found (the helper runs without PATH, so a DLL only PATH names is not found), access denied to one, an entry
+// point missing, a bad image, and user32 unable to attach to the window station or desktop.
 inline constexpr DWORD kStatusDllInitFailed = 0xC0000142;
+inline constexpr DWORD kLoaderFailures[] = {0xC0000135, 0xC0000022, 0xC0000139, 0xC000007B, kStatusDllInitFailed};
 
-// Whether this exit code switches the helper off for the rest of the process. Only while no helper has ever worked
-// here: afterwards the code is a hostile helper's chosen exit or a moment of exhausted desktop heap, and fails that one
-// file only.
+inline constexpr bool is_loader_failure(DWORD exit_code) {
+    for (const DWORD status : kLoaderFailures) {
+        if (exit_code == status) return true;
+    }
+    return false;
+}
+
+// Whether this exit code switches the helper off for the rest of the process: only a user32 that cannot attach (a
+// property of the session), and only while no helper has ever worked here. Afterwards the code is a hostile helper's
+// chosen exit or a moment of exhausted desktop heap, and fails that one file only. The other loader failures end in
+// milliseconds, so remembering them saves nothing.
 inline constexpr bool remember_no_helper(DWORD exit_code, bool helper_worked) {
     return exit_code == kStatusDllInitFailed && !helper_worked;
 }

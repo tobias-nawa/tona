@@ -232,8 +232,7 @@ std::atomic<bool> g_helper_worked{false};  // some helper in this process has an
 
 // The helper's exit status refines what the exchange saw.
 Outcome with_exit_status(Outcome out, DWORD code) {
-    if (code ==
-        win::kStatusDllInitFailed) {  // see win::remember_no_helper: the session cannot run it, or one start did not
+    if (win::is_loader_failure(code)) {  // the helper never got to run (see win::remember_no_helper)
         if (win::remember_no_helper(code, g_helper_worked)) g_no_helper_here = true;
         return Outcome::Unavailable;
     }

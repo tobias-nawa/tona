@@ -51,18 +51,22 @@ def imported_dlls(dumpbin_output: str) -> list[str]:
     return seen
 
 
-def is_allowed(name: str, extra: frozenset[str] = frozenset()) -> bool:
+# Programs that import Windows DLLs only, whatever else ships: tona.exe starts the AAC helper in an AppContainer with
+# no PATH and read access to the program file alone, so any DLL next to it or on PATH makes the helper fail to start.
+SYSTEM_ONLY_PROGRAMS: frozenset[str] = frozenset({"tona.exe"})
+
+
+def is_allowed(name: str, extra: frozenset[str] = frozenset(), system_only: bool = False) -> bool:
     return (
         name in SYSTEM_DLLS
         or name in EXTERNAL_OK
-        or name in RELEASE_DLLS
-        or name in extra
+        or (not system_only and (name in RELEASE_DLLS or name in extra))
         or name.startswith(("api-ms-win-", "ext-ms-win-"))
     )
 
 
-def refused(dumpbin_output: str, extra: frozenset[str] = frozenset()) -> list[str]:
-    return [name for name in imported_dlls(dumpbin_output) if not is_allowed(name, extra)]
+def refused(dumpbin_output: str, extra: frozenset[str] = frozenset(), system_only: bool = False) -> list[str]:
+    return [name for name in imported_dlls(dumpbin_output) if not is_allowed(name, extra, system_only)]
 
 
 def _pe_sections_and_rsrc(data: bytes) -> tuple[list[tuple[int, int, int]], int] | None:
@@ -185,7 +189,7 @@ def main(argv: list[str]) -> int:
     if not names:
         print(f"release_imports: no DLL found in the dumpbin output for {program}", file=sys.stderr)
         return 1
-    bad = refused(text, frozenset(extra))
+    bad = refused(text, frozenset(extra), program in SYSTEM_ONLY_PROGRAMS)
     if bad:
         print(f"release_imports: {program} imports files the release does not ship: {', '.join(bad)}", file=sys.stderr)
         return 1

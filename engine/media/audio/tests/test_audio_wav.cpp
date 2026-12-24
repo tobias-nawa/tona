@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "media/audio/native_decode.h"
+#include "media/audio/tests/win_helper_precondition.h"
 #include "media/audio/wav.h"
 #include "testing/sanitizer.h"
 #include "testing/test_support.h"
@@ -268,6 +269,42 @@ void test_container_detection() {
     EXPECT(detect_audio_container("arbitrary", "recording.xyz") == AudioContainer::Unknown);
 }
 
+// The M4A fixture through the AAC route of this platform.
+void check_m4a(const std::filesystem::path& fixture_dir) {
+    const std::string m4a = read_fixture(fixture_dir, "sine_440hz.m4a");
+    const auto r_m4a = decode_audio_to_pcm16k(m4a, "sine_440hz.m4a");
+#if defined(__APPLE__)
+    EXPECT(r_m4a.ok());
+    check_finite_and_440hz(r_m4a.value);
+#elif defined(_WIN32)
+    // The helper is tona.exe, started without PATH: where Windows has the AAC decoder and the build's tona.exe imports
+    // no DLL beyond Windows (static release, or shared OpenSSL loaded late), the M4A decodes. Otherwise (N editions
+    // without Media Foundation, a dev build with shared OpenSSL) the answer is UnsupportedFormat with its message.
+#if defined(TONA_HELPER_NEEDS_NO_PATH)
+    const bool must_decode = !tona::audio::test::lacks_aac_decoder();
+#else
+    const bool must_decode = false;
+#endif
+    if (must_decode) EXPECT(r_m4a.ok());
+    if (r_m4a.ok()) {
+        check_finite_and_440hz(r_m4a.value);
+    } else {
+        EXPECT(r_m4a.error.kind == AudioErrorKind::UnsupportedFormat && !r_m4a.error.message.empty());
+    }
+#else
+    if (tona::test::kHelperCannotStart) {
+        // The container is read in this process above; the AAC helper child cannot start under the sanitizer (its
+        // 1 GiB address-space limit excludes the shadow memory), so its answer says nothing here. The AAC decoder
+        // runs under the sanitizer in test_aac_system_library (audio_containers).
+        tona::test::note_skipped_under_asan("the AAC helper result of the M4A file", "the helper cannot start");
+    } else {
+        EXPECT(r_m4a.ok() || r_m4a.error.kind == AudioErrorKind::UnsupportedFormat);
+        EXPECT(r_m4a.ok() || r_m4a.error.code == "unsupported_audio_format");
+        EXPECT(r_m4a.ok() || r_m4a.error.message.starts_with("AAC audio is not readable on this system"));
+    }
+#endif
+}
+
 void test_native_codec_fixtures(const std::filesystem::path& fixture_dir) {
     const std::string wav = read_fixture(fixture_dir, "sine_440hz.wav");
     const auto r_wav = decode_audio_to_pcm16k(wav, "sine_440hz.wav");
@@ -316,30 +353,7 @@ void test_native_codec_fixtures(const std::filesystem::path& fixture_dir) {
     EXPECT(!decode_audio_to_pcm16k(opus, "a.opus", 200).ok() &&
            decode_audio_to_pcm16k(opus, "a.opus", 200).error.kind == AudioErrorKind::PayloadTooLarge);
 
-    const std::string m4a = read_fixture(fixture_dir, "sine_440hz.m4a");
-    const auto r_m4a = decode_audio_to_pcm16k(m4a, "sine_440hz.m4a");
-#if defined(__APPLE__)
-    EXPECT(r_m4a.ok());
-    check_finite_and_440hz(r_m4a.value);
-#elif defined(_WIN32)
-    if (r_m4a.ok()) {
-        check_finite_and_440hz(r_m4a.value);
-    } else {
-        // Windows Server Core / N editions without Media Foundation report a clear UnsupportedFormat error.
-        EXPECT(r_m4a.error.kind == AudioErrorKind::UnsupportedFormat);
-    }
-#else
-    if (tona::test::kHelperCannotStart) {
-        // The container is read in this process above; the AAC helper child cannot start under the sanitizer (its
-        // 1 GiB address-space limit excludes the shadow memory), so its answer says nothing here. The AAC decoder
-        // runs under the sanitizer in test_aac_system_library (audio_containers).
-        tona::test::note_skipped_under_asan("the AAC helper result of the M4A file", "the helper cannot start");
-    } else {
-        EXPECT(r_m4a.ok() || r_m4a.error.kind == AudioErrorKind::UnsupportedFormat);
-        EXPECT(r_m4a.ok() || r_m4a.error.code == "unsupported_audio_format");
-        EXPECT(r_m4a.ok() || r_m4a.error.message.starts_with("AAC audio is not readable on this system"));
-    }
-#endif
+    check_m4a(fixture_dir);
 }
 
 void test_malformed_and_unsupported_inputs() {

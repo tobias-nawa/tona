@@ -227,6 +227,7 @@ int hostile_answer(const std::string& m) {
     }
     if (m == "die") ExitProcess(3);
     if (m == "dllfail") ExitProcess(0xC0000142);
+    if (m == "dllmissing") ExitProcess(0xC0000135);
     if (m == "garbage") {
         const char junk[sizeof(FrameHeader)] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
         put(junk, sizeof junk);
