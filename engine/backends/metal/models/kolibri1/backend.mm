@@ -50,7 +50,8 @@ public:
         info_.unified_heap_bytes = dev_.allocated();
         info_.kv_bytes = run_.seqs() * (2 * run_.layout().ring_bytes + max_ctx_ * run_.layout().kv_row());
         info_.kv_format = run_.layout().kv_format;
-        refuse_if_pool_short("Kolibri", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize);
+        refuse_if_pool_short({"Kolibri", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize,
+                              dev_.others_in_use(), max_ctx_, max_ctx_ > 0 ? (int64_t)info_.kv_bytes / max_ctx_ : 0});
     }
 
     backend::Info info() const override { return info_; }

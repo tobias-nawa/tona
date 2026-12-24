@@ -76,7 +76,8 @@ public:
         const uint64_t kv_row = run_.layout().kv_row() + (run_.has_mtp() ? 2 * run_.layout().kv : 0);
         info_.kv_bytes = run_.seqs() * (3 * run_.layout().recurrent + max_ctx_ * kv_row);
         info_.kv_format = run_.layout().kv_format;
-        refuse_if_pool_short("Ornith", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize);
+        refuse_if_pool_short({"Ornith", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize,
+                              dev_.others_in_use(), max_ctx_, max_ctx_ > 0 ? (int64_t)info_.kv_bytes / max_ctx_ : 0});
     }
 
     backend::Info info() const override { return info_; }

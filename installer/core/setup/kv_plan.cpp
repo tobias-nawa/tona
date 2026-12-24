@@ -18,6 +18,7 @@
 #include "core/experts/pick_order.h"
 #include "core/memory/kv_rows.h"
 #include "core/memory/priority.h"
+#include "core/memory/unified_pool.h"
 #include "core/memory/vram_reserve.h"
 #include "core/model_memory.h"
 #include "core/pcie_rate.h"
@@ -226,7 +227,7 @@ int64_t ministral_metal_ctx(const Settings& s, int64_t pool, int64_t wanted) {
     const int chunk = tona::metal::metal_prefill_chunk(static_cast<uint64_t>(s.vram_gb * GB));
     const auto row = static_cast<int64_t>(kv_bytes_per_pos("metal", s.model, s.drafter));
     const ministral3::MetalLoad load{kMinistralShape, kMinistralWeightBytes, chunk, row, std::max(1, s.seqs), true};
-    return ministral3::metal_planned_ctx(load, pool, static_cast<int64_t>(engine_reserve_gb(s) * GB), wanted, 1);
+    return ministral3::metal_planned_ctx(load, pool, 0, wanted, 1);  // the margin is in the room
 }
 
 // Ministral: on the Mac its shared formula, elsewhere what the weights and the reserve leave
@@ -251,8 +252,7 @@ int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wan
     // hold (the working set) and the RAM limit (the machine less the engine's reserve). Nothing is kept apart for a
     // second tier, and no experts wait in host RAM.
     const bool unified = backend == "metal";
-    const int64_t card =
-        static_cast<int64_t>((unified && s.ram_gb > 0 ? std::min(s.vram_gb, s.ram_gb) : s.vram_gb) * GB);
+    const int64_t card = static_cast<int64_t>((unified ? unified_room_gb(s) : s.vram_gb) * GB);
     if (s.model != "inkling-2-mini-iq3_s") return other_engine_ctx(backend, s, card, wanted);
     const InklingFiles& f = kInklingFiles;
     const bool drafter = !(s.drafter == "none" || s.drafter.empty());
@@ -402,7 +402,7 @@ backend::VramReserveConfig reserve_config_of(const Settings& s) {
 
 double engine_reserve_gb(const Settings& s) {
     const backend::VramReserveConfig cfg = reserve_config_of(s);
-    if (s.backend == "metal") return static_cast<double>(cfg.floor_bytes) / kUnifiedMarginDivisor / GB;
+    if (s.backend == "metal") return static_cast<double>(cfg.floor_bytes) / backend::kUnifiedMarginDivisor / GB;
     const auto free_bytes = static_cast<int64_t>(std::max(0.0, s.vram_total_gb - s.vram_used_gb) * GB);
     return static_cast<double>(backend::startup_vram_reserve_bytes(cfg, free_bytes)) / GB;
 }
@@ -450,7 +450,7 @@ int kv_unified_context(const Settings& s, double resident_gb) {
     // first position fits, the model does not start
     if (kvrows::model_of(s.model).id != s.model) return kContextFloor;  // no cache row: an audio or document model
     const double pos = kv_bytes_per_pos("metal", s.model, s.drafter);
-    const double left = (std::min(s.vram_gb, s.ram_gb) - resident_gb) * GB;
+    const double left = (unified_room_gb(s) - resident_gb) * GB;
     return pos > 0 ? static_cast<int>(std::clamp(left / pos, 0.0, static_cast<double>(kTopContext))) / kContextGrain *
                          kContextGrain
                    : kContextFloor;

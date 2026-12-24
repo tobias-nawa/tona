@@ -39,6 +39,8 @@ public:
     void release(Buf& b);  // shared storage, zeroed
     // Read by the server's thread too (backend info for the unload rule) while the engine allocates
     uint64_t allocated() const { return allocated_.load(std::memory_order_relaxed); }
+    // GPU memory other programs held when this device was made, before any buffer of ours; -1: not readable
+    int64_t others_in_use() const { return others_in_use_; }
     // Before a pass (keepalive.h)
     void touch() {
         if (keep_) keep_->touch();
@@ -60,6 +62,7 @@ private:
     id<MTLLibrary> lib_ = nil;
     std::map<std::string, id<MTLComputePipelineState>> pipes_;
     std::atomic<uint64_t> allocated_{0};  // one writer: the engine thread
+    int64_t others_in_use_ = -1;
     Buf deq_;
     // Probe (TONA_METAL_PIN_OWN=1): every buffer of floats() in a residency set on the queue, so pages the GPU has not
     // used for a while (decode's during a long prefill) stay resident;

@@ -16,6 +16,7 @@
 #include "core/context_plan.h"
 #include "core/flow.h"
 #include "core/memory/kv_rows.h"
+#include "core/memory/unified_pool.h"
 #include "core/model_memory.h"
 #include "core/module.h"
 #include "core/setup/inkling_geometry.h"
@@ -411,7 +412,7 @@ void test_reserve_follows_the_desktop_use() {
     EXPECT(std::abs(shown * 768 / 1024 - in::engine_reserve_gb(nv)) < 1e-9);
     in::Settings mac;
     mac.backend = "metal", mac.vram_gb = 24;
-    EXPECT(std::abs(in::engine_reserve_gb(mac) - floor_gb / in::kUnifiedMarginDivisor) < 1e-9 &&
+    EXPECT(std::abs(in::engine_reserve_gb(mac) - floor_gb / tona::backend::kUnifiedMarginDivisor) < 1e-9 &&
            in::desktop_use_note(mac).empty());
 }
 

@@ -15,6 +15,7 @@
 #include "core/context_plan.h"
 #include "core/flow.h"
 #include "core/memory/priority.h"
+#include "core/memory/unified_pool.h"
 #include "core/model_memory.h"
 #include "core/module.h"
 #include "core/setup/kv_plan.h"
@@ -129,7 +130,10 @@ void test_every_offered_mac_model_has_room() {
     for (const double ram : {16.0, 18.0, 24.0, 32.0, 64.0}) {
         const in::Hardware h = mac(ram);
         const in::HwBudget b = in::budget_of(h);
-        const double pool = std::min(b.vram_gb * 1.073741824, in::engine_ram_limit_gb(b.ram_gb * 1.073741824));
+        in::Settings room;  // the Mac's room as the setup counts it: an idle desktop beside us, balanced priority
+        room.backend = "metal", room.vram_gb = std::floor(b.vram_gb * 1.073741824 * 10) / 10;
+        room.ram_gb = in::engine_ram_limit_gb(b.ram_gb * 1.073741824);
+        const double pool = in::unified_room_gb(room);
         for (const char* task : {"coding", "knowledge"}) {
             std::string list;
             for (const std::string& id : in::fitting_models(task, b)) {
@@ -178,45 +182,46 @@ void test_the_16_gb_mac() {
                                   16.0, in::metal_resident_gb("inkling-2-mini-iq3_s")) == 0);
 }
 
-// Ministral on the Mac: the context the setup plans passes the engine's start check (backends/metal/pool_check.h with
-// the backend's own count, models/ministral3/vram_geometry.h), and one position more breaks the plan's own bound (the
-// pool less the reserve). The engine sees the exact working set and RAM; the setup the values it rounds down. 16 GB:
-// the working set of a 16 GB Mac (backends/metal/tests/test_metal_host.cpp, 10,854 MiB); the others 78% of the RAM.
-void test_ministral_plan_passes_the_check() {
-    const bool print = std::getenv("TONA_PRINT_TABLE") != nullptr;
+// Ministral on the Mac: the context the setup plans, with the others' GPU memory read as 0, 0.49 (an idle desktop) and
+// 2 GB, passes the engine's start check without its warning (backends/metal/pool_check.h with the backend's own count,
+// models/ministral3/vram_geometry.h, core/memory/unified_pool.h), and one position more breaks the plan's room. The
+// engine sees the exact working set and RAM; the setup the values it rounds down. 16 GB: the working set of a 16 GB Mac
+// (backends/metal/tests/test_metal_host.cpp, 10,854 MiB); the others 78% of the RAM.
+void ministral_plan_passes_the_check(double ram_gib, double others_gb, bool print) {
     const std::string id = "ministral-3-14b";
     constexpr double kGiB = 1073741824.0;
-    for (const double ram_gib : {16.0, 18.0, 24.0, 32.0}) {
-        const auto ram = static_cast<int64_t>(ram_gib * kGiB);
-        const int64_t ws = ram_gib == 16.0 ? int64_t{10854} << 20 : ram / 100 * 78;
-        const int ctx = in::kv_unified_context(id, "none", static_cast<double>(ws) / kGiB, ram_gib, 0.0);
-        const auto kv_row = static_cast<int64_t>(in::kv_bytes_per_pos("metal", id, "none"));
-        tona::ministral3::MetalLoad engine{in::kMinistralShape, in::kMinistralWeightBytes,
-                                           tona::metal::metal_prefill_chunk(static_cast<uint64_t>(ws)), kv_row};
-        const int64_t pool = tona::inkling::unified_pool_bytes(
-            ws, ram,
-            static_cast<int64_t>(tona::backend::effective_ram_reserve_gb(tona::backend::priority(), ram / 1e9) * 1e9));
-        EXPECT(ctx > 0);
-        EXPECT(!tona::inkling::unified_pool_short(tona::ministral3::metal_needed_bytes(engine, ctx), pool));
-        // the plan's bound, as the setup counts it
-        in::Settings s;
-        s.backend = "metal", s.model = id, s.seqs = 1, s.drafter = "none";
-        s.vram_gb = std::floor(static_cast<double>(ws) / kGiB * 1.073741824 * 10) / 10;
-        s.ram_gb = in::engine_ram_limit_gb(ram_gib * 1.073741824);
-        const auto plan_pool = static_cast<int64_t>(std::min(s.vram_gb, s.ram_gb) * 1e9);
-        const auto reserve = static_cast<int64_t>(in::engine_reserve_gb(s) * 1e9);
-        const tona::ministral3::MetalLoad planned{
-            in::kMinistralShape, in::kMinistralWeightBytes,
-            tona::metal::metal_prefill_chunk(static_cast<uint64_t>(s.vram_gb * 1e9)), kv_row};
-        EXPECT(tona::ministral3::metal_needed_bytes(planned, ctx + 1) + reserve > plan_pool);
-        if (print)
-            std::printf(
-                "Ministral Mac %.0f GB: working set %.2f GB, chunk %lld, planned %d positions, start %.2f GB of "
-                "pool %.2f GB\n",
-                ram_gib, static_cast<double>(ws) / 1e9, static_cast<long long>(engine.chunk), ctx,
-                static_cast<double>(tona::ministral3::metal_needed_bytes(engine, ctx)) / 1e9,
-                static_cast<double>(pool) / 1e9);
-    }
+    const auto ram = static_cast<int64_t>(ram_gib * kGiB);
+    const int64_t ws = ram_gib == 16.0 ? int64_t{10854} << 20 : ram / 100 * 78;
+    in::Settings s;
+    s.backend = "metal", s.model = id, s.seqs = 1, s.drafter = "none", s.vram_used_gb = others_gb;
+    s.vram_gb = std::floor(static_cast<double>(ws) / kGiB * 1.073741824 * 10) / 10;
+    s.ram_gb = in::engine_ram_limit_gb(ram_gib * 1.073741824);
+    const int64_t ctx = in::kv_engine_ctx("metal", s, 262144);
+    const auto kv_row = static_cast<int64_t>(in::kv_bytes_per_pos("metal", id, "none"));
+    const tona::ministral3::MetalLoad engine{in::kMinistralShape, in::kMinistralWeightBytes,
+                                             tona::metal::metal_prefill_chunk(static_cast<uint64_t>(ws)), kv_row};
+    const int64_t pool = tona::inkling::unified_pool_bytes(
+        ws, ram,
+        static_cast<int64_t>(tona::backend::effective_ram_reserve_gb(tona::backend::priority(), ram / 1e9) * 1e9));
+    const int64_t line = tona::backend::unified_usable_bytes(
+        pool, static_cast<int64_t>(others_gb * 1e9), tona::backend::vram_reserve_bytes(tona::backend::priority()));
+    const int64_t start = tona::ministral3::metal_needed_bytes(engine, ctx);
+    EXPECT(ctx > 0 && start <= line);
+    const tona::ministral3::MetalLoad planned{in::kMinistralShape, in::kMinistralWeightBytes,
+                                              tona::metal::metal_prefill_chunk(static_cast<uint64_t>(s.vram_gb * 1e9)),
+                                              kv_row};
+    EXPECT(ctx == 262144 ||
+           tona::ministral3::metal_needed_bytes(planned, ctx + 1) > static_cast<int64_t>(in::unified_room_gb(s) * 1e9));
+    if (print)
+        std::printf("Ministral Mac %.0f GB, others %.2f GB: planned %lld positions, start %.2f GB, line %.2f GB\n",
+                    ram_gib, others_gb, static_cast<long long>(ctx), static_cast<double>(start) / 1e9,
+                    static_cast<double>(line) / 1e9);
+}
+
+void test_ministral_plan_passes_the_check() {
+    const bool print = std::getenv("TONA_PRINT_TABLE") != nullptr;
+    for (const double ram_gib : {16.0, 18.0, 24.0, 32.0})
+        for (const double others_gb : {0.0, 0.49, 2.0}) ministral_plan_passes_the_check(ram_gib, others_gb, print);
 }
 
 // Where no model fits, nothing is recommended and the machine page says why in plain words, with what would do
