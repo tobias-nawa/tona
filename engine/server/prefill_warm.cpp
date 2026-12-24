@@ -13,6 +13,7 @@
 #include "base/stall.h"
 #include "core/memory/budget.h"
 #include "core/memory/priority.h"
+#include "server/cache/displace_mark.h"
 #include "server/cache/image_tags.h"
 #include "server/checkpoint_file.h"
 #include "server/generator.h"
@@ -36,8 +37,6 @@ PieceLimits piece_limits(const backend::Backend& be, double free, double head, d
     l.max_bytes = static_cast<size_t>(std::max(room, static_cast<double>(l.min_bytes)));
     return l;
 }
-
-bool reads_in_pieces(const backend::Backend& be) { return be.stash_in_pieces() && !be.stash_plane_bytes().empty(); }
 
 // What stays in RAM next to one piece: everything of the restore point except its KV rows (state, pool, dring)
 double head_bytes(const backend::Backend& be) {
@@ -111,7 +110,8 @@ size_t Generator::warm_cut(const std::vector<int32_t>& prompt) const { return se
 // (pieces_pump). Nobody else waits for it: it does not start while a stream decodes or a real request is queued, it
 // goes one piece at a time while they run, and it ends when the running mean rate or the clock says it takes longer
 // than computing the tokens again.
-bool Generator::disk_write_in_pieces(double free, const std::vector<backend::ImageTag>& images, double pause_s) {
+bool Generator::disk_write_in_pieces(double free, const std::vector<backend::ImageTag>& images, double pause_s,
+                                     bool deferred) {
     const size_t n = backend_.snap_tokens().size();
     const double head = head_bytes(backend_);
     const PieceLimits limits = piece_limits(
@@ -121,7 +121,8 @@ bool Generator::disk_write_in_pieces(double free, const std::vector<backend::Ima
         log_skip_once(transient_skip_logged_, n, need, free);
         return false;
     }
-    if (others_wait_ && others_wait_()) return false;
+    if (pieces_ && displace_.running) return false;  // a request waits for that file: a warm-up never ends it
+    if (!deferred && others_wait_ && others_wait_()) return false;
     pieces_.reset();  // one at a time
     PiecesJob::Spec spec{disk_writer_, fingerprint_, snap_logits(), {}, {}, backend_.slot()};
     try {
@@ -138,32 +139,49 @@ bool Generator::disk_write_in_pieces(double free, const std::vector<backend::Ima
     };
     pieces_ = PiecesJob::open(std::move(spec));
     if (!pieces_) return false;
-    pieces_pump(true);
+    if (!deferred) pieces_pump(true);
     return true;
 }
 
 // One piece on the engine thread between two passes: no kernel of the megakernel waits for the CPU there, and the rows
 // below the restore point were written by passes that have completed (a pass ends with its tokens read back). Several
 // pieces in a row if `idle`, until a request arrives. A job whose slot is not the running one waits (idle: the slot
-// is selected, nothing else runs).
+// is selected, nothing else runs), except the file of a displacement: a request waits for it, so it takes its piece
+// on its own slot and gives the slot back (every pass sets its slots itself, but the caller's one stays the same).
 void Generator::pieces_pump(bool idle) {
+    struct Leave {
+        Generator& g;
+        int slot;
+        bool back;
+        ~Leave() {
+            if (!g.pieces_) g.displace_.running = false;
+            if (back && g.backend_.slot() != slot) g.backend_.use_slot(slot);
+        }
+    } leave{*this, backend_.slot(), displace_.running};
+    if (pieces_ && displace_.running && halting_.load(std::memory_order_acquire))
+        return end_pieces_job(pieces_, "the server stops");
     try {
-        while (pieces_) {
-            if (backend_.slot() != pieces_->slot()) {
-                if (!idle) return;
-                if (!backend_.slot_active(pieces_->slot())) return end_pieces_job(pieces_, "its slot is gone");
-                backend_.use_slot(pieces_->slot());
-            }
-            if (const std::string why = pieces_not_current(backend_, *pieces_); !why.empty())
-                return end_pieces_job(pieces_, why);
-            const PiecesJob::Step st = pieces_->step();
-            if (st != PiecesJob::Step::More) return finish_pieces(pieces_, st, ckpt_policy_);
-            if (!idle || (others_wait_ && others_wait_())) return;
+        while (pieces_ && pump_one(idle, displace_.running) && idle && !(others_wait_ && others_wait_())) {
         }
     } catch (const std::exception& e) {
         fprintf(stderr, "Checkpoint in pieces dropped: %s\n", e.what());
         pieces_.reset();
     }
+}
+
+// One piece of the job. false: nothing was written (the job waits, or ended); true: it took a piece and goes on
+bool Generator::pump_one(bool idle, bool forced) {
+    if (backend_.slot() != pieces_->slot()) {
+        if (!idle && !forced) return false;
+        if (!backend_.slot_active(pieces_->slot())) return end_pieces_job(pieces_, "its slot is gone"), false;
+        backend_.use_slot(pieces_->slot());
+    }
+    if (const std::string why = pieces_not_current(backend_, *pieces_); !why.empty())
+        return end_pieces_job(pieces_, why), false;
+    const PiecesJob::Step st = pieces_->step();
+    if (st == PiecesJob::Step::More) return true;
+    if (forced && st != PiecesJob::Step::Done) displace_.given_up = true;  // the budget rule: no blocking write
+    return finish_pieces(pieces_, st, ckpt_policy_), false;
 }
 
 // The conversation of a mapped file into the slot: the running one is stashed first, the rows are copied from the
@@ -172,9 +190,11 @@ void Generator::pieces_pump(bool idle) {
 // leaves the slot empty, never half filled.
 size_t Generator::restore_mapped(const Source& src, PrefillInfo& info) {
     MappedLoad& m = *src.mapped;
-    const auto ts = std::chrono::steady_clock::now();
+    const auto tk = std::chrono::steady_clock::now();
     keep_current();
     trim_stash();
+    info.keep_ms = ms_since(tk);  // the conversation that left the slot, not part of the restore
+    const auto ts = std::chrono::steady_clock::now();
     const double bytes = static_cast<double>(m.snap.kv_size());
     try {
         slot_rewinds(backend_.slot());
@@ -192,7 +212,7 @@ size_t Generator::restore_mapped(const Source& src, PrefillInfo& info) {
     snap_logits() = std::move(m.logits);
     m = MappedLoad{};
     ckpt_policy_.observe_disk(bytes, ms_since(ts) * 1e-3, true);
-    info.slot = 1, info.swap_ms = ms_since(ts);
+    info.slot = 1, info.mapped = true, info.swap_ms = ms_since(ts);
     return backend_.tokens().size();
 }
 
@@ -201,7 +221,7 @@ size_t Generator::restore_mapped(const Source& src, PrefillInfo& info) {
 // needs the peak of the copy plus the transient floor (priority.h), is the only one in existence (the writer thread
 // holds it until the file is complete), is never in stash_ and pushes no entry out. No RAM left for it: no file, one
 // log line.
-bool Generator::disk_only_write(double pause_s) {
+bool Generator::disk_only_write(double pause_s, bool deferred) {
     const std::vector<int32_t>& tokens = backend_.snap_tokens();
     if (disk_dir_.empty() || tokens.size() < checkpoint_thresholds().stash_min) return false;
     const std::vector<backend::ImageTag> images = image_tags_upto(slot_images(), tokens.size());
@@ -210,7 +230,7 @@ bool Generator::disk_only_write(double pause_s) {
     const double free = backend::free_ram_bytes();
     const bool whole = backend::stash_fits(bytes, ram_gb_, free, 0);
     // A backend that reads its restore point in pieces needs the head and one piece, not the conversation
-    if (!whole && reads_in_pieces(backend_)) return disk_write_in_pieces(free, images, pause_s);
+    if (!whole && reads_in_pieces(backend_)) return disk_write_in_pieces(free, images, pause_s, deferred);
     if (!whole && !backend::transient_fits(bytes, free)) {
         log_skip_once(transient_skip_logged_, tokens.size(), bytes, free);
         return false;
@@ -236,45 +256,6 @@ bool Generator::disk_only_write(double pause_s) {
 double Generator::recompute_s(size_t tokens) const {
     if (!ckpt_policy_.has_prefill()) return std::numeric_limits<double>::infinity();
     return static_cast<double>(tokens) / ckpt_policy_.prefill_tok_s();
-}
-
-// The running conversation leaves its slot (another one is restored or begins there). The RAM stash takes it if it
-// can; otherwise it goes to the SSD before its rows are overwritten, unless a file there already holds it nearly to
-// its end: only the tokens no file holds decide, and the write must take less time than computing them again. The
-// request that takes the slot waits at most that long; a file in pieces that does not end by then is dropped (its
-// temp file goes with it). Every outcome is one log line.
-void Generator::keep_current() {
-    if (stash_current() || disk_dir_.empty()) return;
-    const std::vector<int32_t>& t = backend_.snap_tokens();
-    const std::vector<backend::ImageTag> images = image_tags_upto(slot_images(), t.size());
-    if (disk_writer_.has_or_pending(t, images)) return;
-    const std::optional<OnDisk> held = disk_writer_.find_best(t, 0, images);
-    const size_t open = t.size() - (held ? held->tokens.size() : 0);
-    const double bytes = static_cast<double>(backend_.stash_bytes()) + snap_logits().size() * sizeof(float);
-    if (!ckpt_policy_.write_pays(bytes, open, disk_writer_.write_bytes_s())) {
-        fprintf(stderr,
-                "Conversation of %zu tokens not saved: writing it costs more than computing the %zu tokens no "
-                "file holds\n",
-                t.size(), open);
-        return;
-    }
-    const auto t0 = std::chrono::steady_clock::now();
-    const auto until = t0 + std::chrono::duration<double>(recompute_s(open));
-    std::function<bool()> engine_wait = std::move(others_wait_);  // the waiting request is the one that takes the slot
-    // A stop ends the write, and the half file goes, as in the stop pieces
-    others_wait_ = [this, until] {
-        return halting_.load(std::memory_order_acquire) || std::chrono::steady_clock::now() >= until;
-    };
-    const size_t n = t.size();
-    bool ok = disk_only_write();
-    while (ok && pieces_ && std::chrono::steady_clock::now() < until) pieces_pump(true);
-    if (pieces_) pieces_.reset(), ok = false;
-    others_wait_ = std::move(engine_wait);
-    if (ok)
-        fprintf(stderr, "Conversation of %zu tokens not stashed, saved to the SSD instead in %.0f ms\n", n,
-                ms_since(t0));
-    else
-        fprintf(stderr, "Conversation of %zu tokens not saved: the SSD write did not start or end in time\n", n);
 }
 
 // The checkpoint at `at` tokens of a fork: the stash entry when the stash took it, otherwise a transient snapshot

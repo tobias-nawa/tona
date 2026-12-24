@@ -8,6 +8,7 @@
 #include <numeric>
 #include <vector>
 
+#include "backends/cuda/models/inkling2/ik_host_path.h"
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "backends/cuda/plan.h"
 #include "backends/metal/host_math.h"
@@ -119,10 +120,12 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
     tona::cuda::IkVramBudget b;
     b.free_vram = card, b.reserve = reserve, b.dense_weights = f.dense_bytes, b.auto_ctx = s.ctx_auto;
     b.expert_weights = std::accumulate(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end(), int64_t{0});
-    b.state_and_work = 2 * inkling::cuda_state_bytes(f.shape, cuda_pass) +
-                       inkling::cuda_work_bytes(f.shape, cuda_pass, drafter ? static_cast<int>(f.drafter_targets) : 0);
-    b.drafter_vram = drafter ? inkling::kCudaDrafterVramBytes : 0;
-    b.kv_per_pos = kv_row, b.wanted_ctx = wanted, b.native_ctx = f.native_ctx, b.n_expert = f.n_expert;
+    b.state_and_work = inkling::cuda_fixed_bytes(f.shape, cuda_pass, drafter ? static_cast<int>(f.drafter_targets) : 0,
+                                                 drafter, kInklingDenseRoundLoss);
+    b.drafter_vram = drafter ? inkling::kCudaDrafterWeightBytes + inkling::kCudaDrafterExtraBytes : 0;
+    // the engine charges the drafter's cache per planned position beside the main rows (ik_backend.cu, kv_per_pos)
+    b.kv_per_pos = kv_row + (drafter ? drafter_row_bytes(f, false) : 0), b.wanted_ctx = wanted;
+    b.native_ctx = f.native_ctx, b.n_expert = f.n_expert;
     b.n_layer = f.n_layer, b.loop_start = f.loop_start, b.loop_end = f.loop_end, b.loop_count = f.loop_count;
     b.layer_expert_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
     b.free_host_ram = free_host_bytes(s);
@@ -148,14 +151,12 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
     inkling::RingShape ring;
     ring.n_layer = f.n_layer, ring.loop_start = f.loop_start, ring.loop_end = f.loop_end,
     ring.loop_count = f.loop_count;
-    ring.n_expert = f.n_expert;
+    ring.n_expert = f.n_expert, ring.pass_compute_seconds = inkling::cuda_pass_compute_seconds(cuda_pass);
+    ring.wide_graphs = inkling::cuda_wide_graph_count(cuda_pass);
     ring.layer_bytes.assign(f.layer_expert_bytes.begin(), f.layer_expert_bytes.end());
     ring.tensor_bytes.assign(f.layer_largest_tensor_bytes.begin(), f.layer_largest_tensor_bytes.end());
     const double copy = link * inkling::kCudaCopyLinkShare;
-    b.ring_bytes = [ring, copy](const std::vector<int>& slots) { return inkling::ring_need(ring, slots, copy).bytes; };
-    b.ring_copy_seconds = [ring, copy](const std::vector<int>& slots) {
-        return inkling::ring_need(ring, slots, copy).copy_seconds;
-    };
+    tona::cuda::ik_set_host_path(ring, b, copy, link * inkling::kCudaMappedReadLinkShare);
     b.decode_loss = inkling::make_decode_loss(shape, device_bytes_per_s,
                                               link * inkling::kCudaMappedReadLinkShare * inkling::kDecodeBandwidthShare,
                                               b.cold_share);
@@ -205,10 +206,7 @@ static int64_t cuda_engine_ctx(const Settings& s, int64_t card, int64_t reserve,
         const std::vector<int> narrow = placed(inkling::kCudaDefaultPass), wide = placed(inkling::kCudaFullCardPass);
         pass = inkling::kCudaDefaultPass;
         const auto priced = cuda_budget(s, card, reserve, wanted, kv_row, inkling::kCudaDefaultPass);
-        inkling::PassRates rates;
-        if (!wide.empty() && !narrow.empty())
-            rates.ring_copy_narrow = priced.ring_copy_seconds(narrow),
-            rates.ring_copy_wide = priced.ring_copy_seconds(wide);
+        const inkling::PassRates rates = tona::cuda::ik_pass_rates(priced, narrow, wide);
         if (!wide.empty() &&
             (narrow.empty() ||
              inkling::pass_tradeoff(priced.decode_loss(narrow), priced.decode_loss(wide), rates).wide_pays))
@@ -292,11 +290,26 @@ int kv_max_agents(const std::string& backend, const std::string& model) {
 // Context per agent for a cache in RAM: the largest context that fits above the pinned experts (plan_context). Where
 // not even the first step fits, the RAM limit is below the experts' and the cache is not what limits the context: the
 // floor is then the positions the setup hands out in total (kContextFloor per wanted agent), shared by the agents.
-static int ram_ctx(const std::string& backend, const Settings& s, int agents) {
+static int ram_only_ctx(const std::string& backend, const Settings& s, int agents) {
     const int stepped = plan_context(
         {s.ram_gb, model_memory_of(s).pin_all_gb(), kv_bytes_per_pos(backend, s.model, s.drafter), agents});
     if (stepped > kContextFloor) return stepped;
     return std::max(kContextFloor, kContextFloor * (s.ram_gb >= kTwoAgentRamGb ? 2 : 1) / agents);
+}
+
+// Context the graphics memory holds for the bytes per position that always live there (the indexer pools of Qwen4 and
+// the Coder), next to a cache that sits in RAM or split: the card less the dense weights and the experts' minimum
+// slots, divided by the pools of all agents. The RAM limit above stays; the smaller of the two decides.
+static int ram_ctx(const std::string& backend, const Settings& s, int agents) {
+    const int by_ram = ram_only_ctx(backend, s, agents);
+    const kvrows::BackendRow& r = row_of(backend, s.model);
+    const bool drafting = !(s.drafter == "none" || s.drafter.empty());
+    const int64_t pool = r.vram_only_bytes + (drafting ? r.drafter_vram_bytes : 0);
+    if (pool <= 0) return by_ram;
+    const double room_gb = vram_allowance_gb(row_of(backend, s.model), s, agents);
+    if (room_gb <= 0) return by_ram;  // the card does not hold the model at all: check() says so, not the context
+    const double by_vram = room_gb * GB / (pool * std::max(1, agents));
+    return static_cast<int>(std::min<double>(by_ram, by_vram));
 }
 
 int plan_kv_context(const std::string& backend, const Settings& s) {
@@ -405,6 +418,29 @@ int kv_card_context(const std::string& model, const std::string& drafter, double
         return 0;
     s.ctx = plan_kv_context(s.backend, s);
     return kv_expected_ctx(s.backend, s);
+}
+
+int kv_unified_context(const Settings& s, double resident_gb) {
+    if (engine_plans(s.model))
+        return static_cast<int>(std::min<int64_t>(kv_engine_ctx("metal", s, kTopContext), kTopContext));
+    // The other models have no planner of their own on the Mac: the weights the model keeps resident and the cache
+    // come out of the one pool, as the Mac's "auto" context counts them, but without its floor: where not even the
+    // first position fits, the model does not start
+    if (kvrows::model_of(s.model).id != s.model) return kContextFloor;  // no cache row: an audio or document model
+    const double pos = kv_bytes_per_pos("metal", s.model, s.drafter);
+    const double left = (std::min(s.vram_gb, s.ram_gb) - resident_gb) * GB;
+    return pos > 0 ? static_cast<int>(std::clamp(left / pos, 0.0, static_cast<double>(kTopContext))) / kContextGrain *
+                         kContextGrain
+                   : kContextFloor;
+}
+
+int kv_unified_context(const std::string& model, const std::string& drafter, double working_set_gib, double ram_gib,
+                       double resident_gb) {
+    Settings s;
+    s.backend = "metal", s.model = model, s.seqs = 1, s.drafter = drafter;
+    s.vram_gb = std::floor(working_set_gib * 1.073741824 * 10) / 10;
+    s.ram_gb = engine_ram_limit_gb(ram_gib * 1.073741824);
+    return kv_unified_context(s, resident_gb);
 }
 
 std::vector<Note> kv_context_notes(const std::string& backend, const Settings& s) {

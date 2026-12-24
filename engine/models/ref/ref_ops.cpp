@@ -86,6 +86,11 @@ bool g_fault = false;
 }  // namespace
 void set_fault(bool on) { g_fault = on; }
 bool fault_on() { return g_fault; }
+void apply_fault(uint32_t l, std::vector<float>& y) {
+    if (!g_fault || (int64_t)l != env::integer("TONA_REF_FAULT_LAYER", -1)) return;
+    const char* sc = env::text("TONA_REF_FAULT_SCALE");
+    for (float& v : y) v *= sc ? (float)std::atof(sc) : 1.0f;
+}
 
 void matvec(const TensorInfo& w, const float* x, float* y, int64_t expert) {
     const int64_t in = (int64_t)w.dims[0], out = (int64_t)w.dims[1];

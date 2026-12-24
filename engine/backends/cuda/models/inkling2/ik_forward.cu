@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -36,7 +37,8 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_
       side_streams{CudaStream{cudaStreamDefault}, CudaStream{cudaStreamDefault}, CudaStream{cudaStreamDefault}},
       st(main_stream.get()),
       max_pass(max_pass_),
-      wddm_flush_stride(std::max(0, flags.wddm_flush_stride)) {
+      wddm_flush_stride(std::max(0, flags.wddm_flush_stride)),
+      ring_parts_planned(std::max(1, flags.ring_parts)) {
     ik_check_shapes(h);
     kv_fmt = inkling::kv_format_for(h);
     kv_int8 = kv8::is_quantized(kv_fmt);
@@ -460,9 +462,11 @@ void IkForward::Impl::run(const int32_t* tokens, int n, int n_log, float* out, r
     nt = n, n_logits = n_log, tok_off = 0, wide_pass = force_wide || n > 8;
     upload_inputs(tokens, n);
     // The graphs: narrow passes (decode + verify), and full chunks without logits (prefill)
+    prof_window.before(n, (long)pos);
     launch_pass(graph_for(n, n_log));
     if (n_log > 0) fetch_logits(n_log, out);
     cuda_check(cudaStreamSynchronize(st), "logits");
+    prof_window.after();
     if (n_log > 0) std::memcpy(out, host_logits.as<void>(), (size_t)n_log * h.vocab * 4);
     prof.mark(kPartCopy);
     prof.end_step();

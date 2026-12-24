@@ -5,6 +5,8 @@
 // call replays the graph: a visit is about 45 launches, 48 visits a token, and the launch cost of the eager pass was
 // most of its time.
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 
@@ -217,6 +219,29 @@ const std::vector<float>& Forward::verify_by_steps(const int32_t* tokens, int n)
     return det_rows_;
 }
 
+// TONA_DECODE_DIAG=1: one line per prompt chunk with its time and the experts it read from host RAM
+struct Forward::ChunkDiag {
+    explicit ChunkDiag(Forward& f) : f_(f), on_(env::flag("TONA_DECODE_DIAG")) {
+        if (on_) r0_ = f_.reads_.totals(), t0_ = std::chrono::steady_clock::now();
+    }
+    void report(int tokens) const {
+        if (!on_) return;
+        HIPCHECK(hipStreamSynchronize(f_.st_));
+        const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0_).count();
+        const ReadTotals r = f_.reads_.totals();
+        const double mb = (r.host_bytes - r0_.host_bytes) / 1048576.0;
+        std::fprintf(stderr,
+                     "  DIAG chunk of %d tokens in %.0f ms: %lld MoE visits, %lld host experts read, %.0f MB from host "
+                     "RAM (%.1f GB/s of the chunk time)\n",
+                     tokens, s * 1e3, (long long)(r.wide_passes - r0_.wide_passes),
+                     (long long)(r.wide_host_experts - r0_.wide_host_experts), mb, mb / 1024.0 / s);
+    }
+    Forward& f_;
+    bool on_;
+    ReadTotals r0_;
+    std::chrono::steady_clock::time_point t0_;
+};
+
 void Forward::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
     if (nll) backend::check_prompt_ids(tokens, n, h_.vocab_real, false, "inkling::Forward prefill");
     if (nll) nll->assign(n > 1 ? static_cast<size_t>(n - 1) : 0, 0.0f);
@@ -224,7 +249,9 @@ void Forward::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
     for (int i = 0; i < n; i += chunk_) {
         if (backend::prefill_stop_requested(stop_)) throw backend::PrefillAborted();
         const int c = std::min(chunk_, n - i);
+        const ChunkDiag diag(*this);
         run(tokens + i, c, Logits::None, nll != nullptr);
+        diag.report(c);
         if (nll) head_nll(tokens, n, i, c, nll->data());
     }
 }

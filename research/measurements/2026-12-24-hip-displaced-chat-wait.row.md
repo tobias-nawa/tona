@@ -1,0 +1,5 @@
+date: 2026-12-24
+question: Does a stream in the other slot wait for the SSD write of a displaced chat on HIP, how long does the displacing request wait, and what does writing it in pieces change (#1644)?
+setup: RX 9060 XT 16 GB (`gfx1200`), Ryzen 9 9950X, 60 GiB RAM; Ornith 1.5 Q4_K_M without drafter, `TONA_SEQS=2`, `--ctx 73728`, RAM stash refused; chat A 57K tokens, a second stream S decoding, new chat C; `4777002a` against `6c3e5856`; one probe (new binary), earlier series disturbed and not used
+result: C waits for the file of A in both versions: file 0.49 s of 0.72 s to the first token (old, blocking, S stands still, longest gap 0.72 s) and 0.61 s of 0.85 s (new, in pieces, +0.12 s, +18 %); longest gap of S 0.17 s, 35 instead of 10 S passes in the window; A reused all 59,773 tokens, equal answer; one start each; when a checkpoint already covers the chat nobody waits; only HIP Mega models without a drafter run two sequences by default
+file: research/measurements/2026-12-24-hip-displaced-chat-wait.md

@@ -61,6 +61,7 @@ add_library(tona_backend_cuda STATIC
     models/inkling2/ik_state.cu
     models/inkling2/ik_prefill.cu
     models/inkling2/ik_host_ring.cu
+    models/inkling2/ik_host_probe.cu
     models/inkling2/ik_draft.cu
     models/inkling2/ik_backend.cu
     models/kolibri1/weights.cu
@@ -147,7 +148,7 @@ set_tests_properties(cuda_matvec PROPERTIES LABELS gpu)
 set_tests_properties(cuda_deltanet PROPERTIES LABELS gpu)
 
 # The own tensor-core GEMMs of the prefill (dense matrices and grouped experts) against a host computation; need the GPU
-foreach(t ik_gemm ik_expert_gemm dense_gemm kv_split kv_split_q4 kv_int8 kv_int8_state)
+foreach(t ik_gemm ik_ring ik_expert_gemm dense_gemm kv_split kv_split_q4 kv_int8 kv_int8_state)
     add_executable(test_cuda_${t} tests/test_cuda_${t}.cu)
     target_include_directories(test_cuda_${t} PRIVATE ${PROJECT_SOURCE_DIR})
     target_link_libraries(test_cuda_${t} PRIVATE tona_backend_cuda)
@@ -155,6 +156,29 @@ foreach(t ik_gemm ik_expert_gemm dense_gemm kv_split kv_split_q4 kv_int8 kv_int8
     add_test(NAME cuda_${t} COMMAND test_cuda_${t})
     set_tests_properties(cuda_${t} PROPERTIES LABELS gpu)
 endforeach()
+
+# The host-expert ring on the mini Inkling model: forced host experts, a non-identity expert order, ring off against
+# on (the model file is written by tools/make_mini_model.py into the build directory by the fixture test)
+add_executable(test_cuda_ik_ring_model tests/test_cuda_ik_ring_model.cpp)
+target_include_directories(test_cuda_ik_ring_model PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_cuda_ik_ring_model PRIVATE tona_backend_cuda)
+add_test(NAME cuda_ik_ring_model_file
+         COMMAND python3 ${PROJECT_SOURCE_DIR}/../tools/make_mini_model.py
+                 --from-header ${PROJECT_SOURCE_DIR}/../data/mini-models/inkling.header.gguf.xz
+                 --out ${CMAKE_CURRENT_BINARY_DIR}/mini-inkling)
+set(RING_MODEL_FILE ${CMAKE_CURRENT_BINARY_DIR}/mini-inkling/mini-inkling.gguf)
+add_test(NAME cuda_ik_ring_model_off COMMAND test_cuda_ik_ring_model run ${RING_MODEL_FILE} ring_model_off.f32)
+add_test(NAME cuda_ik_ring_model_on COMMAND test_cuda_ik_ring_model run ${RING_MODEL_FILE} ring_model_on.f32)
+add_test(NAME cuda_ik_ring_model COMMAND test_cuda_ik_ring_model compare ring_model_off.f32 ring_model_on.f32)
+set_tests_properties(cuda_ik_ring_model_file PROPERTIES FIXTURES_SETUP mini_inkling LABELS gpu)
+set_tests_properties(cuda_ik_ring_model_off PROPERTIES FIXTURES_REQUIRED mini_inkling LABELS gpu RESOURCE_LOCK ring_model
+                     ENVIRONMENT TONA_IK_HOST_RING=0 FAIL_REGULAR_EXPRESSION "ik host ring:")
+# The ring must start, with the width it takes and the expert tensors it covers (the log line of ik_host_ring.cu)
+set_tests_properties(cuda_ik_ring_model_on PROPERTIES FIXTURES_REQUIRED mini_inkling LABELS gpu RESOURCE_LOCK ring_model
+                     ENVIRONMENT TONA_IK_HOST_RING=1
+                     PASS_REGULAR_EXPRESSION "ik host ring: .* from [0-9]+ tokens.*covers [0-9]+ of [0-9]+ expert tensors")
+set_tests_properties(cuda_ik_ring_model PROPERTIES DEPENDS "cuda_ik_ring_model_off;cuda_ik_ring_model_on" LABELS gpu
+                     RESOURCE_LOCK ring_model)
 
 # Inkling short convolution against the CPU reference and across call widths; needs the GPU, no model file
 add_executable(test_cuda_ik_conv tests/test_cuda_ik_conv.cu)
@@ -164,6 +188,9 @@ add_test(NAME cuda_ik_conv COMMAND test_cuda_ik_conv)
 set_tests_properties(cuda_ik_conv PROPERTIES LABELS gpu)
 
 # Inkling attention kernels (clips, windowed and global attention with sink) against the CPU reference; needs the GPU
+add_executable(bench_cuda_ik_attn tests/bench_cuda_ik_attn.cu)
+target_link_libraries(bench_cuda_ik_attn PRIVATE tona_backend_cuda)
+set_target_properties(bench_cuda_ik_attn PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_executable(test_cuda_ik_attn tests/test_cuda_ik_attn.cu)
 target_include_directories(test_cuda_ik_attn PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 target_link_libraries(test_cuda_ik_attn PRIVATE tona_backend_cuda)

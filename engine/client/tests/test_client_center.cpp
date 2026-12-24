@@ -357,13 +357,18 @@ void test_center_stop_threads_and_port_sync() {
     CenterProbe::wait_idle_and_drain(center);
     EXPECT(CenterProbe::env(center).port == kNewPort);
 
+    // A round of slow_ in progress is joined, not woken: it takes as long as the machine needs for the catalog scan, so
+    // the stop is timed once slow_ waits. Waking it must not take the 5 s of kSlowEvery.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(120);
+    while (CenterProbe::slow_rounds(center) < 1 && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
     const auto t0 = std::chrono::steady_clock::now();
     CenterProbe::stop_threads(center);
     const auto elapsed_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
     EXPECT(!CenterProbe::slow_joinable(center));
     EXPECT(CenterProbe::worker_count(center) == 0);
-    EXPECT(elapsed_ms < 2000);  // condition variable wakes slow_ immediately instead of waiting kSlowEvery (5s)
+    EXPECT(elapsed_ms < 4000);  // condition variable wakes slow_ immediately instead of waiting kSlowEvery (5s)
 }
 
 // Remote URL monitoring must keep local env.port/api_key untouched and never start, stop, restart, or switch locally

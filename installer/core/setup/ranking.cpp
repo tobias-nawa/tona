@@ -8,11 +8,18 @@
 #include "core/catalog.h"
 #include "core/context_plan.h"
 #include "core/flow.h"
+#include "core/module.h"
 #include "core/setup/kv_plan.h"
 #include "core/setup/recommend.h"
 #include "core/space.h"
 
 namespace tona::install {
+
+int64_t kv_start_context(const std::string& backend, const Settings& s) {
+    if (s.model.empty()) return 0;
+    if (backend == "metal") return kv_unified_context(s, metal_resident_gb(s.model));
+    return kv_expected_ctx(backend, s);
+}
 
 namespace {
 
@@ -37,10 +44,13 @@ double decode_rate_of(const offer::ModelCard& c) {
 
 namespace {
 
-// The context per agent the engine gives on this machine; unified memory and no card are not limited by it
+// The context per agent the engine gives on this machine: the discrete card's planner on a PC, the unified planner on
+// a Mac; a PC without a card is not limited by it
 int card_context(const std::string& model, const HwBudget& b) {
-    return b.one_memory || !b.has_gpu ? kContextFloor
-                                      : kv_card_context(model, default_drafter(model), b.vram_gb, b.ram_gb);
+    if (!b.has_gpu) return kContextFloor;
+    if (b.one_memory)
+        return kv_unified_context(model, default_drafter(model), b.vram_gb, b.ram_gb, metal_resident_gb(model));
+    return kv_card_context(model, default_drafter(model), b.vram_gb, b.ram_gb);
 }
 
 }  // namespace

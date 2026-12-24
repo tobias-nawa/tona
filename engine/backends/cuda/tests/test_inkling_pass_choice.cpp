@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: MIT
 // The prefill pass of Inkling on CUDA as a comparison of time (models/inkling/pass_choice.h) on cards of 8, 12 and 16
 // GB with the real planner: the buffers of the wide pass cost the experts that its 300 MiB would hold.
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
+#include "backends/cuda/models/inkling2/ik_host_path.h"
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "models/inkling/host_read_price.h"
+#include "models/inkling/host_ring_plan.h"
 #include "models/inkling/pass_choice.h"
 #include "testing/test_support.h"
 
@@ -96,6 +99,79 @@ void test_fp8_copies_are_counted_and_priced() {
     EXPECT(roomy.fp8_dense && roomy.max_ctx == b.wanted_ctx);
 }
 
+tona::inkling::RingShape ring_shape() {
+    tona::inkling::RingShape s;
+    s.n_layer = 24, s.loop_start = 6, s.loop_end = 18, s.loop_count = 3, s.n_expert = kExperts;
+    s.layer_bytes.assign(24, int64_t{9728} * kMiB / 24);
+    s.tensor_bytes.assign(24, int64_t{9728} * kMiB / 24 / 2);
+    s.pass_compute_seconds = 1024 / 1889.0;
+    return s;
+}
+
+// The pass choice has a price for the host experts on every path: ring on or off, link measured or not. A path
+// without the ring prices the direct reads (never 0, never an empty hook), and a rate that could not be measured keeps
+// the narrow pass.
+void test_pass_choice_prices_every_host_path() {
+    // the ring is on by default (the whole prefill gain of the experts in host RAM depends on it)
+    EXPECT(tona::cuda::kIkHostRingDefault);
+    EXPECT(tona::cuda::ik_host_ring_enabled());
+    const std::vector<int> narrow(24, 100), wide(24, 96);
+    for (const bool ring_on : {false, true}) {
+        for (const double rate : {0.0, 8.4e9}) {
+            tona::cuda::IkVramBudget b = budget(8000, 743);
+            tona::cuda::ik_set_host_path(ring_shape(), b, rate, rate, ring_on);
+            EXPECT(static_cast<bool>(b.ring_copy_seconds));
+            const tona::inkling::PassRates r = tona::cuda::ik_pass_rates(b, narrow, wide);
+            EXPECT(r.ring_copy_wide > r.ring_copy_narrow && r.ring_copy_narrow > 0.0);
+            EXPECT(static_cast<bool>(b.ring_bytes) == ring_on);  // no ring, no bytes for it
+            if (!ring_on) EXPECT(r.exposed_share == 1.0);
+            // a measured rate prices the missing bytes of a pass exactly; an unmeasured one so high that 512 stays
+            const double missing = tona::inkling::missing_bytes_per_pass(ring_shape(), wide);
+            if (rate > 0.0) EXPECT(std::fabs(r.ring_copy_wide * rate / missing - 1.0) < 1e-9);
+            if (rate == 0.0) EXPECT(r.ring_copy_wide > 1000.0);  // priced as unmeasured, never as free
+        }
+    }
+    // direct reads are not hidden by the compute: the same bytes at the same rate cost more than the ring's copy
+    tona::cuda::IkVramBudget on = budget(8000, 743), off = on;
+    tona::cuda::ik_set_host_path(ring_shape(), on, 8.4e9, 8.4e9, true);
+    tona::cuda::ik_set_host_path(ring_shape(), off, 8.4e9, 8.4e9, false);
+    const auto rates_on = tona::cuda::ik_pass_rates(on, narrow, wide),
+               rates_off = tona::cuda::ik_pass_rates(off, narrow, wide);
+    EXPECT(tona::inkling::prefill_seconds(rates_off, 1889.0, 1024, rates_off.ring_copy_wide) >
+           tona::inkling::prefill_seconds(rates_on, 1889.0, 1024, rates_on.ring_copy_wide));
+    // a budget that never set its host path (an empty hook) is priced as unmeasured, not called
+    const tona::cuda::IkVramBudget bare = budget(8000, 743);
+    EXPECT(tona::cuda::ik_pass_rates(bare, narrow, wide).ring_copy_wide > 1000.0);
+}
+
+// Measured with the drafter on the 16 GB card, 4 GiB held, 20,905 prompt tokens, ABBA (two starts per width): prefill
+// 20.2 s at 512 (40 of 128 outer experts per layer in VRAM, 2.99 GB in host RAM) and 15.4 s at 1,024 (31 of 128, 3.30
+// GB), link 14.2 GB/s, direct read 12.9 GB/s. The core layers (6 to 17) keep all 128. The choice must be 1,024, and the
+// formula's prefill seconds must be within 15 % of the measured ones (a larger gap would mean wrong inputs).
+void test_measured_pair_with_experts_in_host_ram() {
+    constexpr int64_t kLayerBytes = 362'000'000;  // 12 outer layers x 88/128 x 362 MB = 2.99 GB
+    tona::inkling::RingShape s = ring_shape();
+    s.layer_bytes.assign(24, kLayerBytes), s.tensor_bytes.assign(24, kLayerBytes / 2);
+    std::vector<int> narrow(24, 128), wide(24, 128);
+    for (int l = 0; l < 24; l++)
+        if (l < 6 || l >= 18) narrow[(size_t)l] = 40, wide[(size_t)l] = 31;
+    tona::cuda::IkVramBudget b = budget(8000, 743);
+    tona::cuda::ik_set_host_path(s, b, 14.2e9, 12.9e9, true);
+    tona::inkling::PassRates r = tona::cuda::ik_pass_rates(b, narrow, wide);
+    r.prompt_tokens = 20905.0;
+    const double narrow_s = tona::inkling::prefill_seconds(r, r.prefill_narrow, r.pass_narrow, r.ring_copy_narrow);
+    const double wide_s = tona::inkling::prefill_seconds(r, r.prefill_wide, r.pass_wide, r.ring_copy_wide);
+    EXPECT(std::fabs(narrow_s / 20.2 - 1.0) < 0.15);
+    EXPECT(std::fabs(wide_s / 15.4 - 1.0) < 0.15);
+    // the loss of the wide placement: the same uniform shape as the planner's (cold-share profile left out)
+    tona::inkling::HostReadShape h = shape();
+    h.layer_expert_bytes.assign(24, kLayerBytes);
+    const auto loss_of = tona::inkling::make_decode_loss(h, 448e9, 12.9e9 * tona::inkling::kDecodeBandwidthShare);
+    const auto t = tona::inkling::pass_tradeoff(loss_of(narrow), loss_of(wide), r);
+    EXPECT(t.wide_pays);
+    EXPECT(t.prefill_seconds_saved > 5.0 * t.decode_seconds_lost);  // the choice is not a close call
+}
+
 }  // namespace
 
 int main() {
@@ -103,5 +179,7 @@ int main() {
         test_cards_of_8_12_16_gb();
         test_a_hot_loss_keeps_the_narrow_pass();
         test_fp8_copies_are_counted_and_priced();
+        test_pass_choice_prices_every_host_path();
+        test_measured_pair_with_experts_in_host_ram();
     });
 }

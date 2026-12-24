@@ -4,6 +4,7 @@
 // histories, warm-up. The state is the convolution histories of every visit slot and the rings of the local layers;
 // the global caches hold one row per position and are only ever appended, so going back is a position.
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -264,6 +265,16 @@ bool IkForward::Impl::all_experts_resident() const {
     return vram_experts < 0 || vram_experts >= E;
 }
 
+// The mapped host block of an expert tensor (empty when all its experts are in VRAM): the staged read keys on where a
+// pick lives, not on its id, so any order of the experts in VRAM works
+void IkForward::Impl::exp_host_range(const TensorInfo& t, const uint8_t*& lo, const uint8_t*& hi) const {
+    lo = hi = nullptr;
+    const auto it = off_exp_.find(&t);
+    if (it == off_exp_.end() || it->second.host.bytes() == 0) return;
+    lo = it->second.host.dev_as<uint8_t>();
+    hi = lo + it->second.host.bytes();
+}
+
 const uint8_t* const* IkForward::Impl::exp_ptrs(uint32_t layer, const TensorInfo& t) {
     const int E = (int)h.n_expert;
     const int vram_n = vram_experts_for(layer);
@@ -275,11 +286,10 @@ const uint8_t* const* IkForward::Impl::exp_ptrs(uint32_t layer, const TensorInfo
     const size_t hb = t.bytes - vb;
     // The experts that stay in VRAM are the most picked ones of this layer; their slot is their rank
     if (expert_order.hot_first.empty()) expert_order = ik_expert_order(m);
-    std::vector<int> slot((size_t)E, -1);
-    if (layer < expert_order.hot_first.size())
-        for (int i = 0; i < vram_n; ++i) slot[(size_t)expert_order.hot_first[layer][(size_t)i]] = i;
-    else
-        for (int e = 0; e < vram_n; ++e) slot[(size_t)e] = e;
+    const std::vector<int> no_order;
+    inkling::ExpertSplit split = inkling::split_experts(
+        layer < expert_order.hot_first.size() ? expert_order.hot_first[layer] : no_order, vram_n, E);
+    const std::vector<int>& slot = split.vram_slot;
     IkOffloadExp ox;
     const auto* src = static_cast<const uint8_t*>(t.data);
     if (vb > 0) {
@@ -308,6 +318,7 @@ const uint8_t* const* IkForward::Impl::exp_ptrs(uint32_t layer, const TensorInfo
         htab[(size_t)e] = hbase + (size_t)host_slot * ebytes;
         ++host_slot;
     }
+    ox.split = std::move(split);
     m.gguf().drop(t);
     ox.ptrs.alloc((size_t)E * sizeof(const uint8_t*));
     cuda_check(cudaMemcpy(ox.ptrs.raw(), static_cast<const void*>(htab.data()), (size_t)E * sizeof(const uint8_t*),
@@ -356,16 +367,26 @@ void IkForward::Impl::warm_up() {
         if (!check) return;
         const size_t f = free_now();
         size_t fp8 = 0, rawb = 0, f32b = 0, bf16b = 0, scr = 0;
+        // the granule loss bound per size class: round_up(size, 2 MiB) - size summed over every buffer
+        constexpr size_t kGranule = size_t{2} << 20;
+        size_t cls_n[3] = {}, cls_loss[3] = {};
+        auto tally = [&](size_t bytes) {
+            const int c = bytes < (size_t{1} << 20) ? 0 : bytes < kGranule ? 1 : 2;
+            ++cls_n[c], cls_loss[c] += (kGranule - bytes % kGranule) % kGranule;
+        };
         for (const auto& kv : fp8_w_) fp8 += kv.second.w8.bytes() + kv.second.sw.bytes();
-        for (const auto& kv : raw_) rawb += kv.second.bytes();
-        for (const auto& kv : f32_) f32b += kv.second.bytes();
-        for (const auto& kv : bf16_) bf16b += kv.second.bytes();
-        for (const auto& kv : scratch_) scr += kv.second.bytes();
+        for (const auto& kv : fp8_w_) tally(kv.second.w8.bytes()), tally(kv.second.sw.bytes());
+        for (const auto& kv : raw_) rawb += kv.second.bytes(), tally(kv.second.bytes());
+        for (const auto& kv : f32_) f32b += kv.second.bytes(), tally(kv.second.bytes());
+        for (const auto& kv : bf16_) bf16b += kv.second.bytes(), tally(kv.second.bytes());
+        for (const auto& kv : scratch_) scr += kv.second.bytes(), tally(kv.second.bytes());
         std::fprintf(stderr,
                      "cuda inkling2: warm-up %s %d: %lld MiB taken, FP8 copies %zu MiB, uploaded tensors %zu MiB, F32 "
-                     "copies %zu MiB, BF16 copies %zu MiB, scratch %zu MiB\n",
+                     "copies %zu MiB, BF16 copies %zu MiB, scratch %zu MiB; granule loss bound (2 MiB): <1 MiB %zu "
+                     "buffers %zu MiB, 1 to 2 MiB %zu buffers %zu MiB, >=2 MiB %zu buffers %zu MiB\n",
                      what, n, (long long)(last > f ? (last - f) >> 20 : 0), fp8 >> 20, rawb >> 20, f32b >> 20,
-                     bf16b >> 20, scr >> 20);
+                     bf16b >> 20, scr >> 20, cls_n[0], cls_loss[0] >> 20, cls_n[1], cls_loss[1] >> 20, cls_n[2],
+                     cls_loss[2] >> 20);
         last = f;
     };
     run(toks.data(), wide, std::min(8, wide), lg.data(), nullptr);
@@ -390,6 +411,16 @@ void IkForward::Impl::warm_graphs() {
     const int wide = (int)std::min<int64_t>(max_pass, max_ctx);
     const std::vector<int32_t> toks((size_t)max_pass, 0);
     std::vector<float> lg((size_t)8 * h.vocab);
+    // under TONA_CUDA_ALLOC_CHECK: the memory each captured graph takes (the plan counts graphs x this)
+    const bool check = env::flag("TONA_CUDA_ALLOC_CHECK");
+    auto free_now = [] {
+        size_t f = 0, t = 0;
+        (void)cudaMemGetInfo(&f, &t);
+        return f;
+    };
+    size_t last = check ? free_now() : 0;
+    int graphs = 0;
+    std::string per_graph;
     for (int n = 1; n <= 8; ++n)
         for (int n_log : {0, n}) {
             if (n_log == 0 && n > 1) continue;  // a short tail of a prompt is rare: it runs without a graph
@@ -397,7 +428,14 @@ void IkForward::Impl::warm_graphs() {
             reset();
             run(toks.data(), n, n_log, lg.data(), nullptr);  // the first call captures, the second replays
             reset();
+            ++graphs;
+            if (!check) continue;
+            const size_t f = free_now();
+            per_graph += " " + std::to_string(last > f ? (last - f) >> 20 : 0);
+            last = f;
         }
+    if (check)
+        std::fprintf(stderr, "cuda inkling2: %d graphs, MiB each in capture order:%s\n", graphs, per_graph.c_str());
     for (int n = 128; n <= wide; n *= 2) {
         run(toks.data(), n, 0, lg.data(), nullptr);
         reset();

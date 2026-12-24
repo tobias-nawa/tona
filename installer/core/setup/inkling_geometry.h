@@ -48,4 +48,9 @@ inline constexpr InklingFiles kInklingFiles{
      217645056, 260112384, 191102976, 191102976, 260112384, 291962880, 260112384, 217645056},
     {2304, 24, 8, 128, 1152, 64, 8, 4, 1024, 201024, 48, 8, 16, 200058, 6, 24, 128}};
 
+// What cudaMalloc rounds up of the file's dense tensors of 2 MiB and more (81 of them; every tensor but the token
+// embedding and the routed experts), summed from the sizes in the file: 59,993,088 bytes. The engine sums the same from
+// the tensors it loads (ik_geometry.h ik_dense_rounding_bytes).
+inline constexpr int64_t kInklingDenseRoundLoss = 59993088;
+
 }  // namespace tona::install
