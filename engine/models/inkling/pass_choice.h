@@ -6,6 +6,7 @@
 #pragma once
 
 #include <algorithm>
+#include <limits>
 #include <vector>
 
 #include "models/inkling/host_ring.h"
@@ -74,15 +75,21 @@ struct PassTradeoff {
 };
 
 // `loss_narrow` and `loss_wide`: the decode share lost under the placement each pass leaves (host_read_price.h
-// make_decode_loss over the plan's slots per layer). The wide pass also has to keep the loss it adds inside the
-// planner's own limit (kContextLossShare).
+// make_decode_loss over the plan's slots per layer). The lost decode is priced in seconds against the prefill seconds
+// saved; the planner's loss limit (kContextLossShare) belongs to the context rule, which starts from the placement of
+// the pass chosen here, so a second cap on the pass would count the same loss twice.
 inline PassTradeoff pass_tradeoff(double loss_narrow, double loss_wide, const PassRates& rates = {}) {
     PassTradeoff t;
     t.prefill_seconds_saved = prefill_seconds(rates, rates.prefill_narrow, rates.pass_narrow, rates.ring_copy_narrow) -
                               prefill_seconds(rates, rates.prefill_wide, rates.pass_wide, rates.ring_copy_wide);
-    const double decode_share_lost = std::max(0.0, loss_wide - loss_narrow);
-    t.decode_seconds_lost = decode_share_lost * rates.answer_tokens / rates.decode;
-    t.wide_pays = t.prefill_seconds_saved > t.decode_seconds_lost && decode_share_lost <= kContextLossShare;
+    // A share `loss` of the decode time is the host read, so the rate is decode * (1 - loss): the seconds of an answer
+    // are answer / (decode * (1 - loss)), and the seconds lost are the difference of the two placements (a difference
+    // of the shares alone is right only near zero loss)
+    const auto answer_seconds = [&](double loss) {
+        return rates.answer_tokens / (rates.decode * std::max(std::numeric_limits<double>::epsilon(), 1.0 - loss));
+    };
+    t.decode_seconds_lost = std::max(0.0, answer_seconds(loss_wide) - answer_seconds(loss_narrow));
+    t.wide_pays = t.prefill_seconds_saved > t.decode_seconds_lost;
     return t;
 }
 

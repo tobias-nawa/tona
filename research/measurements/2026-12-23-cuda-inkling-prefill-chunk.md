@@ -36,3 +36,17 @@ and host ring slots of 71.8 instead of 65.3 MiB.
 
 Chunk 1,024 on this setup: the prefill gain is far outside the 5% rule and the context cost is 4.4%. Whether the
 engine's own choice of the chunk picks 1,024 in this setting is checked separately.
+
+## What the wider pass costs at this card
+
+| Quantity | 512 to 1,024 | Source |
+|---|---|---|
+| Prefill time of 20,905 tokens | 20.2 s to 15.4 s, 24% faster | measured (this step) |
+| Context loaded | 82,206 to 78,622, 4.4% less | measured (this step) |
+| Context of the planner at the same card (wanted 262,144, no auto) | 93,471 to 89,989, 3.7% less | model (`kv_engine_ctx`, 11,482 MiB free) |
+| Decode loss share (`make_decode_loss`: share of the decode time that is the host read) | 0.5876 to 0.6174, 0.0298 added | model |
+| Decode rate | 7.2% lower, (1 - 0.6174) / (1 - 0.5876) | model, not measured in this step |
+
+The 0.0298 is a share of the decode time and reads as 3% of the resident rate only near zero loss; at a loss share of
+0.59 the same step lowers the rate by 7.2%. The engine prices the lost decode in seconds from the rate
+`decode * (1 - loss)` (`pass_tradeoff`), so the choice follows the rate, not the added share.
