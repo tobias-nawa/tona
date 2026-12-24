@@ -123,3 +123,21 @@ the cache, with a fact of the first step asked at the end.
 Open point: the RAM stash budget (`prompt_ram_gb_for`) is 0 for these models with the written limit (less than 1 GB
 left above what Tona holds), as it was with the old limit of 19 GB; switching back to an earlier chat reads its saved
 prompt from the SSD. Not measured here.
+
+### 7. The setup's table on the head of this release (`test_written_planned_shown`)
+
+The installer test prints what the setup plans and writes for a Mac (balanced priority, one conversation, Linux build,
+no GPU), after the idle bound of 0.57 GB (`TONA_PRINT_TABLE=1`, 2026-12-24, build `0527201c`). The Qwen4 rows come from the
+same calls with the model id changed in the test's list. `0` means that the model does not start there (the written
+context is the floor of 32,768).
+
+| Model | 16 GB | 18 GB | 24 GB | 32 GB | 64 GB |
+|---|---:|---:|---:|---:|---:|
+| Inkling 2 Mini | 0 | 0 | 262,144 | 262,144 | 262,144 |
+| Ministral 3 14B | 37,013 | 57,468 | 108,444 | 177,879 | 262,144 |
+| Ornith 1.5 35B A3B | 0 | 0 | 0 | 139,264 | 262,144 |
+| Bolt 74B A9B | 0 | 0 | 0 | 262,144 | 262,144 |
+| Qwen4 35B A3B | 0 | 0 | 0 | 149,504 | 262,144 |
+
+Planned and written agree in every cell. `TONA_RAM_GB` written for 32 GB: Ministral 25.2, Ornith 26, Bolt 25.8, Qwen4 26,
+Inkling 15.7.
