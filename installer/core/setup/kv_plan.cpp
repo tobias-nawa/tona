@@ -480,6 +480,7 @@ std::vector<Note> kv_context_notes(const std::string& backend, const Settings& s
                                 "to that",
                                 ctx / 1024, agents, agents == 1 ? "agent" : "agents")});
     if (const std::string t = second_chat_note(backend, s); !t.empty()) n.push_back({false, t});
+    if (const std::string t = agents_cost_note(s); !t.empty() && backend == "cuda") n.push_back({false, t});
     const int most = kv_max_agents(backend, s.model);
     if (agents < most && ctx >= kContextFloor) {
         const double each = vram_ctx_max(backend, s, agents + 1);
