@@ -389,7 +389,9 @@ def mtp_switch(a: argparse.Namespace, exe: str, model_id: str, model: str) -> tu
     with tempfile.TemporaryDirectory() as tmp:
         cmd = [exe, model, PROMPT, "--backend", a.backend, "-n", "24", "--mtp", head, "--dump", os.path.join(tmp, "x")]
         cmd += ["--mtp-prompt", "switch"]
-        env = dict(os.environ, TONA_DETERMINISTIC="1", TONA_SEQS="2", TONA_KV_STEP_INIT=KV_STEP_INIT)
+        # The rows of the truncated head that follow the context are shared by all chats: the other chat's words would
+        # change what this head may propose
+        env = dict(os.environ, TONA_DETERMINISTIC="1", TONA_SEQS="2", TONA_KV_STEP_INIT=KV_STEP_INIT, TONA_MTP_DYN="0")
         r = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
     text = r.stdout + r.stderr
     line = next((x for x in text.splitlines() if x.startswith("MTP switch:")), text.strip()[-200:])
