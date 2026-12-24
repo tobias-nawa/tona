@@ -84,4 +84,11 @@ private:
     std::vector<bool> taken_;
 };
 
+// Every device allocation of the tower and of the text model (gpu_plan.cpp). The sizes are what the builder takes:
+// element size times count. Names: tower "t{i}.*" (resident) or "stage0/1.*" (streamed) for matrices, "t{i}.*" for the
+// F32 vectors of every layer, "work.*"; text "x.*", "x{i}.*", "kv.k", "kv.v", "w.*". A text row record is 24 bytes
+// and an attention block 16 bytes (the backends check their structs).
+std::vector<ReaderPiece> tower_pieces(const ReaderBuild& b);
+std::vector<ReaderPiece> text_pieces(const ReaderBuild& b);
+
 }  // namespace tona::mineru
