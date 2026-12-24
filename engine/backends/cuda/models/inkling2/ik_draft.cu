@@ -235,9 +235,12 @@ void IkDrafter::alloc_scratch() {
     host_anchor_.alloc((size_t)d_ * 4), host_out_tok_.alloc(8 * 4), host_out_prob_.alloc(8 * 4);
 }
 
+// The state of a conversation that starts (f_rnn and the rings). The rows of the global layer are not touched: they
+// belong to a region, and the other conversation may hold the rest of the cache; a row is written before it is read.
 void IkDrafter::reset(cudaStream_t st) {
     f_rnn_.zero(st);
     for (Layer& L : layers_) {
+        if (L.ring == 0) continue;
         L.kc.zero(st);
         L.vc.zero(st);
     }
@@ -313,8 +316,8 @@ std::vector<KvPlane> IkDrafter::kv_planes() const {
     const size_t row = (size_t)nkv_ * kIkDraftHd * sizeof(__half);
     for (const Layer& L : layers_) {
         if (L.ring != 0) continue;
-        v.push_back({L.kc.as<uint8_t>(), nullptr, row, SIZE_MAX});
-        v.push_back({L.vc.as<uint8_t>(), nullptr, row, SIZE_MAX});
+        v.push_back({L.kc.as<uint8_t>() + (size_t)row0_ * row, nullptr, row, SIZE_MAX});
+        v.push_back({L.vc.as<uint8_t>() + (size_t)row0_ * row, nullptr, row, SIZE_MAX});
     }
     return v;
 }
@@ -335,11 +338,10 @@ void IkDrafter::inject(const float* feats_dev, int n_tok, int64_t pos_start, cud
             kern::launch_quantize_q8(ctx_tmp_.as<float>(), xq_.as<int8_t>(), xm_.as<kern::Q8Meta>(), d_, c, st);
             mv_preq(L.k_ctx, ctx_tmp_.as<float>(), k_.as<float>(), c, st);
             mv_preq(L.v_ctx, ctx_tmp_.as<float>(), v_.as<float>(), c, st);
-            k_ik_dspark_qk_rope<<<dim3(nkv_, c), kIkDraftHd, 0, st>>>({k_.as<float>(), L.k_ctx_norm.as<float>(),
-                                                                       L.kc.as<__half>(), nkv_, L.ring, pos_start + off,
-                                                                       rope_base_, eps_});
-            k_ik_dspark_write_v<<<dim3(nkv_, c), kIkDraftHd, 0, st>>>(v_.as<float>(), L.vc.as<__half>(), nkv_,
-                                                                      pos_start + off, L.ring);
+            k_ik_dspark_qk_rope<<<dim3(nkv_, c), kIkDraftHd, 0, st>>>(
+                {k_.as<float>(), L.k_ctx_norm.as<float>(), kc_of(L), nkv_, L.ring, pos_start + off, rope_base_, eps_});
+            k_ik_dspark_write_v<<<dim3(nkv_, c), kIkDraftHd, 0, st>>>(v_.as<float>(), vc_of(L), nkv_, pos_start + off,
+                                                                      L.ring);
         }
     }
 }
@@ -372,8 +374,8 @@ void IkDrafter::draft(const IkDraftReq& req, std::vector<int32_t>& out_tokens, s
         const IkDraftAttnArgs aa{q_.as<float>(),
                                  k_.as<float>(),
                                  v_.as<float>(),
-                                 L.kc.as<__half>(),
-                                 L.vc.as<__half>(),
+                                 kc_of(L),
+                                 vc_of(L),
                                  part_o_.as<float>(),
                                  part_m_.as<float>(),
                                  part_s_.as<float>(),

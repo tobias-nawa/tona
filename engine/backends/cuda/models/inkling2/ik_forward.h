@@ -47,6 +47,15 @@ public:
     void recover();
     void prof_clear();        // forgets the timings so far (TONA_IK_PROF): a profile of the steps that follow
     void set_pos(int64_t p);  // back to an earlier position (the caches of later positions are stale)
+    // The rows [row0, row0 + rows) of the global caches that the conversation that runs owns
+    // (core/memory/kv_regions.h): position p lives in row row0 + p, and a pass that would end beyond `rows` throws
+    // before it writes. The graphs are kept per first row. move_rows: rows [from, from + rows) down to `to`.
+    void set_region(int64_t row0, int64_t rows);
+    int64_t region_rows() const;
+    void move_rows(int64_t from, int64_t to, int64_t rows);
+    // The live state to and from host memory (state_bytes()), when another conversation takes the device buffers
+    void export_live(uint8_t* host) const;
+    void import_live(const uint8_t* host);
     // Uploads every weight and runs one token (then reset), so a lack of memory shows at the start
     void warm();
     // defer_kv: the global caches start with the rows the warm-up passes need; resize_kv gives them their size once

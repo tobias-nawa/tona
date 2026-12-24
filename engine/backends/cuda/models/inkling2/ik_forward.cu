@@ -55,6 +55,7 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_
     ring_len = (int)h.window + max_pass;  // the window plus the widest pass
     // The warm-up passes write at most the widest pass and the narrow ones after it
     kv_rows = flags.defer_kv ? std::min<int64_t>(max_ctx, (int64_t)max_pass + 16) : max_ctx;
+    region_rows = kv_rows;
     blocks.resize(kBlockPool);
     bank.resize(kBankPool);
     slots.resize(h.n_visits());
@@ -443,13 +444,15 @@ void IkForward::Impl::fetch_logits(int n_log, float* out) {
 // without logits; null: the launches one by one
 CudaGraphExec* IkForward::Impl::graph_for(int n, int n_log) {
     if (!wide_pass && n <= 8 && !trace) {
-        if (sealed && !graph_narrow.count(n * 16 + n_log)) return nullptr;
-        return &graph_narrow[n * 16 + n_log];
+        const int64_t key = (row0 << 16) + n * 16 + n_log;  // the graph holds the cache addresses of its region
+        if (sealed && !graph_narrow.count(key)) return nullptr;
+        return &graph_narrow[key];
     }
     if (wddm_flush_stride > 0 && n >= 512) return nullptr;
     if (n_log == 0 && n >= 128 && (n & (n - 1)) == 0) {
-        if (sealed && !graph_wide.count(n)) return nullptr;
-        return &graph_wide[n];
+        const int64_t key = (row0 << 16) + n;
+        if (sealed && !graph_wide.count(key)) return nullptr;
+        return &graph_wide[key];
     }
     return nullptr;
 }
@@ -457,7 +460,7 @@ CudaGraphExec* IkForward::Impl::graph_for(int n, int n_log) {
 // A pass of n tokens; the logits of the last n_log tokens end up in out [n_log][vocab] (host)
 void IkForward::Impl::run(const int32_t* tokens, int n, int n_log, float* out, ref::Trace* tr, bool force_wide) {
     if (n < 1 || n > max_pass || n_log < 0 || n_log > n) throw std::logic_error("IkForward: pass width out of range");
-    if (pos + n > max_ctx) throw std::runtime_error("IkForward: context length exceeded");
+    if (pos + n > region_rows) throw std::runtime_error("IkForward: context length exceeded");
     trace = tr && tr->want_named && n == 1 ? tr : nullptr;  // a trace copies to the host: no graph for it
     nt = n, n_logits = n_log, tok_off = 0, wide_pass = force_wide || n > 8;
     upload_inputs(tokens, n);
