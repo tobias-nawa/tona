@@ -135,9 +135,8 @@ inline double cgroup_headroom_bytes(const std::string& dir) {
     return (double)std::strtoll(max.c_str(), nullptr, 10) - (double)used;
 }
 
-// RAM that can still be taken without the OOM killer: the smallest room of /proc/meminfo (MemAvailable) and of every
-// cgroup from ours up to the root (systemd-run -p MemoryMax=... sets the limit on a scope)
-inline double free_ram_bytes() {
+// RAM of the machine that can still be taken without the OOM killer (/proc/meminfo MemAvailable), without the cgroup
+inline double machine_free_ram_bytes() {
     // Tests only: a fixed value in place of the machine's, to reproduce a full 32 GB machine
     if (const double test = env_gb("TONA_TEST_FREE_RAM_GB"); test >= 0) return test * 1e9;
 #if defined(__APPLE__)
@@ -145,7 +144,16 @@ inline double free_ram_bytes() {
 #elif defined(_WIN32)
     return win32::available_bytes();
 #else
-    double room = std::max(0LL, stat_value(read_text("/proc/meminfo"), "MemAvailable:")) * 1024.0;
+    return std::max(0LL, stat_value(read_text("/proc/meminfo"), "MemAvailable:")) * 1024.0;
+#endif
+}
+
+// RAM that can still be taken without the OOM killer: the smallest room of the machine and of every cgroup from ours up
+// to the root (systemd-run -p MemoryMax=... sets the limit on a scope)
+inline double free_ram_bytes() {
+    double room = machine_free_ram_bytes();
+#if !defined(__APPLE__) && !defined(_WIN32)
+    if (env_gb("TONA_TEST_FREE_RAM_GB") >= 0) return room;
     std::string path = read_text("/proc/self/cgroup");
     const size_t at = path.find("0::");
     if (at == std::string::npos) return room;
@@ -155,9 +163,14 @@ inline double free_ram_bytes() {
         if (h >= 0) room = std::min(room, h);
         path.resize(path.rfind('/'));
     }
-    return room;
 #endif
+    return room;
 }
+
+// The free RAM the pinned experts are planned against (host_pin_budget). With TONA_RAM_GB the cap is the limit of the
+// service (MemoryMax) and holds Tona's own terms, so the free side counts the machine only: the room of that cgroup
+// would take R off the cap a second time.
+inline double free_ram_for_plan_bytes() { return ram_limit_gb() > 0.0 ? machine_free_ram_bytes() : free_ram_bytes(); }
 
 // Total physical RAM of the machine in bytes (0 if unreadable)
 inline double total_ram_bytes() {

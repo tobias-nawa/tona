@@ -108,7 +108,7 @@ int64_t Mega::pin_budget_from_limit() const {
         backend::ram_held_bytes() - later;
     // The free RAM too, as on the other cards (backend::host_pin_budget): the reserve for other programs stays free
     // although the limit would allow more, on a machine that is busy
-    budget = std::min<int64_t>(budget, (int64_t)(backend::free_ram_bytes() -
+    budget = std::min<int64_t>(budget, (int64_t)(backend::free_ram_for_plan_bytes() -
                                                  std::max(backend::kHostFloorGb, backend::stash_reserve_gb()) * 1e9));
     const size_t all = all_expert_bytes();
     if (tiers ? !backend::partial_pin_worthwhile(

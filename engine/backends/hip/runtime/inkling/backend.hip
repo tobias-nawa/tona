@@ -98,7 +98,7 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     const int64_t drf = drafter ? (int64_t)DSpark::fixed_bytes(*drafter) +
                                       (int64_t)(DSpark::kTargets * (size_t)Forward::kChunk + 1) * (int64_t)m.hp().d * 4
                                 : 0;
-    const backend::HostRoom host_room = backend::host_room_now(backend::free_ram_bytes());
+    const backend::HostRoom host_room = backend::host_room_now(backend::free_ram_for_plan_bytes());
     const int64_t free_host = host_room.leave_reserve;
     const int64_t fixed_1024 = Forward::fixed_bytes(m, Forward::kChunk);
     // The drafter's cache of its global layer grows with the context like the main cache: it is charged per planned
