@@ -214,6 +214,9 @@ int main(int argc, char** argv) {
         test::write_vision(mini.vision, {});
         for (size_t k : {size_t(0), size_t(1)}) run(mini, {{84, 84}}, 5e-3, "synthetic-layers", k);
         run(mini, {{280, 196}, {84, 84}, {196, 140}}, 5e-3, "synthetic");
+        // As many small images as a batch holds: every image is its own group of queries, so the list of groups is
+        // longer than n / kAttnQueries
+        run(mini, std::vector<Case>(16, Case{56, 56}), 5e-3, "synthetic-small-images");
         // Real model, two crops. Measured 2.8e-3 (1 image, 32 layers: 7.6e-4 after 30 layers, 1.3e-3 after 31); the
         // last two layers carry the large activations of the tower (largest absolute error 20 on values of that size),
         // where the F16 inputs of the products show. The page text is the proof that decides (reader parity test).
