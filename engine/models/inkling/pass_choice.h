@@ -29,9 +29,15 @@ inline constexpr double kCudaDecodeRate = 74.0;
 // here. The farm built beside the run and its load was not logged. The copies stay on cards whose context is at its
 // top whatever this value is.
 inline constexpr double kCudaFp8PrefillGain = 0.037;
-// The request the comparison is made for: the prompt length of the prefill measurement and an answer of 1,000 tokens
-inline constexpr double kTypicalPromptTokens = 17000.0;
+// The request the comparison is made for: computed prompt tokens per answer token. Measured over the server logs of the
+// agent and Lookback harness runs with Inkling (Claude Code and pi sessions, Lookback on and off, 68 sessions with
+// 967 requests, one session = the requests from one "new conversation" to the next): the sum of computed prompt tokens
+// over the sum of answer tokens (thinking included) has a median of 21.2 per session, quartiles 9.4 and 32.6
+// (research/measurements/2026-12-24-computed-per-answer.md). Most of an agent prompt is reused; only the new part is
+// computed. The seconds compared scale with the answer length, so the answer is the unit.
+inline constexpr double kComputedPerAnswerToken = 21.2;
 inline constexpr double kTypicalAnswerTokens = 1000.0;
+inline constexpr double kTypicalPromptTokens = kComputedPerAnswerToken * kTypicalAnswerTokens;
 
 // The rates and the request the comparison uses, as inputs: a measurement with experts in host RAM (where the prefill
 // of a chunk waits for them, so 512 against 1,024 can have another answer) enters here and changes no code
