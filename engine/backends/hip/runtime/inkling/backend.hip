@@ -391,6 +391,8 @@ void Backend::SwapOps::export_live(int slot) {
     Slot& out = b.slots_[(size_t)slot];
     out.live_state.resize(b.fwd_->state_bytes());
     b.fwd_->export_state(out.live_state.data(), [] {});
+    out.live_feat.resize(b.fwd_->feat_bytes());
+    b.fwd_->export_feat(out.live_feat.data());
     out.live_valid = true;
 }
 

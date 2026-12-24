@@ -102,6 +102,11 @@ public:
     // Through the bounce ring of GuardedCopy; `relief` gives the host memory back when a copy stalls (then CopyStalled)
     void export_state(uint8_t* host, const GuardedCopy::Relief& relief) const;
     void import_state(const uint8_t* host);
+    // The target features of the last pass, which the next draft() injects into the drafter: they belong to the
+    // conversation that ran the pass, so a turn change in between carries them along (not part of a saved state)
+    size_t feat_bytes() const;
+    void export_feat(uint8_t* host) const;
+    void import_feat(const uint8_t* host);
     void export_kv(uint8_t* host, int64_t n_pos, const GuardedCopy::Relief& relief) const;
     // Device buffer and bytes of one position of every plane export_kv writes (a global layer's K and V, or its int8
     // cache, then the drafter's), in its order; rows [row0, row0 + rows) of one plane to `host`

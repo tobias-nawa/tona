@@ -96,6 +96,7 @@ private:
         std::vector<int32_t> tokens, snap_tokens, last_tokens;
         backend::Bytes saved_state;  // the state at the save point (save_state), also what a stash carries
         backend::Bytes live_state;   // the state of the device buffers while another conversation has them
+        backend::Bytes live_feat;    // the target features of its last pass (drafter input), same time
         std::vector<int32_t> draft_toks;
         std::vector<float> draft_probs;
         int32_t draft_anchor = 0;
@@ -115,11 +116,15 @@ private:
         void bind(int64_t row0, int64_t rows) { b.fwd_->set_region(row0, rows); }
         void move_rows(int64_t from, int64_t to, int64_t n) { b.fwd_->move_rows(from, to, n); }
         void export_live(int slot);
-        void import_live(int slot) { b.fwd_->import_state(b.slots_[(size_t)slot].live_state.data()); }
+        void import_live(int slot) {
+            b.fwd_->import_state(b.slots_[(size_t)slot].live_state.data());
+            b.fwd_->import_feat(b.slots_[(size_t)slot].live_feat.data());
+        }
         void blank() { b.fwd_->reset(); }
         void drop(int slot) { b.slots_[(size_t)slot] = Slot{}; }
         void drop_copy(int slot) {
-            b.slots_[(size_t)slot].live_state.clear(), b.slots_[(size_t)slot].live_valid = false;
+            b.slots_[(size_t)slot].live_state.clear(), b.slots_[(size_t)slot].live_feat.clear();
+            b.slots_[(size_t)slot].live_valid = false;
         }
         bool has_copy(int slot) const { return b.slots_[(size_t)slot].live_valid; }
     };
