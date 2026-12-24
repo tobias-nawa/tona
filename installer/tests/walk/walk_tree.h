@@ -39,8 +39,9 @@ inline Listing list_tree(const std::filesystem::path& root) {
         if (e.is_symlink(ec))
             sign = "->" + fs::read_symlink(e.path(), ec).string();
         else if (e.is_regular_file(ec))
+            // the file clock counts in __int128 on macOS, for which std::to_string has no overload
             sign = std::to_string(e.file_size(ec)) + "@" +
-                   std::to_string(e.last_write_time(ec).time_since_epoch().count());
+                   std::to_string(static_cast<long long>(e.last_write_time(ec).time_since_epoch().count()));
         out[rel.string()] = sign;
     }
     return out;

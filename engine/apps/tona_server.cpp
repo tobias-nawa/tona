@@ -196,8 +196,16 @@ void publish_loaded_config(ServerContext& ctx, const ModelSlot& c, const ModelSl
             info.expert_slots, info.pinned_bytes / 1e9);
 }
 
+// The page reader gives back the memory it holds on its own before a load takes it (card_host.cpp)
+void release_reader_memory(ServerContext& ctx) {
+    for (const auto& s : ctx.pool.all()) {
+        if (s) s->release_card();
+    }
+}
+
 // Loads the model, drafter, backend, generator and engine into slot c, then publishes the numbers for /status
 void load_all(ServerContext& ctx, ModelSlot& c) {
+    release_reader_memory(ctx);
     if (ctx.embedding) return load_embedder(ctx, c);
     const ServerOptions& opt = ctx.opt;
     struct LoadGuard {

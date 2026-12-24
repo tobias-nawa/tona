@@ -45,6 +45,15 @@ reader, in memory that the engine lends between chat passes, and do the loan tes
 One page per path, one run each (the first card run and the second differ by 2%). The seconds are request totals, decode
 and prefill together.
 
+### A page during the model load
+
+Builds aef4d96c and before: a page that arrived while Ornith loaded got the reader for an empty card, found 226 MB free
+beside the loading model and was read by the CPU to its end (about 17 minutes on the busy machine). Build ea81646d, same
+card and page, Ornith Q4 with a context of 16,384, one run: the port answers after 0.5 s, the page is sent at 0.6 s, the
+load ends at 28.5 s, the page is done at 34.1 s, 5.6 s after the load. The reader borrowed 1,433 MB from the slots of the
+last five layers for up to 16 blocks at a time; no part of the page ran on the CPU. The chat after it answered normally
+in 0.3 s.
+
 ## Faults found on the way
 
 - Tower arena short by 9,961,472 bytes (8192 patches times 608 padded columns times 2 bytes): the old byte count omitted

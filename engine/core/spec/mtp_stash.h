@@ -15,6 +15,9 @@
 
 namespace tona::backend {
 
+// The tracker's two integers (HeadSaved) that a snapshot carries behind the state
+inline constexpr size_t kHeadSavedBytes = 2 * sizeof(int64_t);
+
 // What one head adds to a snapshot, from the head's own format: the bytes of one position in its K tensor and in its V
 // tensor (F16: K and V of equal size; int8: one row of both in K, V has none, as in the trunk), and `saved` bytes of
 // the saved h and, for an indexer head, the saved raw rows of the open block
@@ -25,7 +28,7 @@ struct HeadStashShape {
     bool present() const { return k > 0; }
     size_t row() const { return k + v; }
     // The tracker's saved_valid and saved_hlast_pos, then the saved rows
-    size_t fixed() const { return present() ? 2 * sizeof(int64_t) + saved : 0; }
+    size_t fixed() const { return present() ? kHeadSavedBytes + saved : 0; }
 };
 
 // What a backend's restore accepts: the context it runs with and the head a snapshot may carry (HeadStashShape{}: the

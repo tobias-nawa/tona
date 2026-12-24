@@ -142,7 +142,7 @@ tona_unit_test(image_wait
                ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/image_tags.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/prefix_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
                ${CMAKE_CURRENT_LIST_DIR}/verify.cpp ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp ${CMAKE_CURRENT_LIST_DIR}/ocr/card_host.cpp ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp ${CMAKE_CURRENT_LIST_DIR}/ocr/card_host.cpp ${CMAKE_CURRENT_LIST_DIR}/ocr/standalone_host.cpp ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp
                LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 target_link_options(test_image_wait PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(prefill_interleave

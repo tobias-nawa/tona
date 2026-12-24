@@ -76,6 +76,11 @@ layer stops.
   keeps only the last `idx_block + BMAX` raw indexer keys per QSA layer in a ring (as HIP does); the MTP head's layer
   keeps all of them. A prompt-cache file written with the other KV format is not read: the KV row size is part of its
   fingerprint.
+- **Page reader (`models/mineru/`, `TONA_READER_GPU=0` turns it off):** the MinerU text model runs on the GPU in
+  memory of its own, taken only from what is free when the reader loads (`reader.mm`: the working set minus what all
+  programs hold and the desktop's reserve), else the CPU reads. Prompt passes take the GEMMs, decode passes the chat
+  models' mat-vecs. The tower still runs on the CPU. Check: `tona-reader-metal` compares one page with the CPU path
+  (`research/measurements/2026-12-24-mac-reader-text.md`).
 - **Conversations (`TONA_SEQS`):** Ornith and Bolt make a further conversation's storage on its first use and give
   it back when the server parks it (`core/memory/slot_life.h`); its K and V grow in steps from 16,384 positions
   (`slot_kv.h`) and every step is checked against the working set before it is made, because an allocation over

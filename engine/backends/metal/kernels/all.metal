@@ -54,4 +54,5 @@ using namespace metal;
 #include "kv_q8.metal"
 #include "granite_docling.metal"
 #include "granite_docling_vision.metal"
+#include "mineru_text.metal"
 // clang-format on

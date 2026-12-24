@@ -2,12 +2,15 @@
 // SPDX-License-Identifier: MIT
 // An image request arriving while another prefill has yielded between layers (#1638): the encoder is lent the memory
 // the yielded prefill holds, so the request must wait for its own slice.
+#include <atomic>
+#include <chrono>
 #include <thread>
 
 #include "media/image/image_encoder.h"
 #include "media/image/image_tokens.h"
 #include "server/model_pool.h"
 #include "server/ocr/card_host.h"
+#include "server/ocr/standalone_host.h"
 #include "server/tests/scheduler/layer_yield_fixture.h"
 
 namespace {
@@ -159,7 +162,9 @@ void test_swap_drops_the_parts(Harness& h) {
 
     slot->reset_runtime();  // the swap: the engine goes, and with it the backend after this call
     EXPECT(drops == 1 && first.open == 0 && !slot->engine);
-    EXPECT(!host->run([](tona::mineru::CardCtx&) {}));  // no engine: nothing runs
+    // no engine and no load: the reader has no engine to borrow from, and nothing comes from the old backend
+    size_t lent = 1;
+    EXPECT(host->run([&](tona::mineru::CardCtx& c) { lent = c.lend(8).bytes; }) && lent == 0 && first.open == 0);
 
     LendingBackend second(3, VOCAB, 2048, false);
     Generator gen2(*h.model, second, nullptr, *h.tok, *h.chat);
@@ -168,6 +173,58 @@ void test_swap_drops_the_parts(Harness& h) {
     EXPECT(second.open == 1 && first.open == 0 && drops == 1);
     slot->reset_runtime();  // an idle unload with a loan open
     EXPECT(drops == 2 && second.open == 0);
+}
+
+// A chat model loads while a page is read: the page waits for the end of the load, nothing is built meanwhile, and what
+// the reader holds in its own memory goes back before the load takes it, even when a call is running
+void test_load_and_reader(Harness&) {
+    auto slot = std::make_shared<tona::server::ModelSlot>();
+    std::atomic<bool> loading{true}, stop{false};
+    const auto probe = [&] { return tona::server::LoadInfo{loading.load(), -1}; };
+    const auto host = tona::server::make_engine_card_host(slot, [] { return int64_t{1000}; }, probe, &stop);
+    int drops = 0;
+    host->on_take_back([&] { ++drops; });
+    EXPECT(!host->run([](tona::mineru::CardCtx&) {}));  // a load runs: nothing is built
+    EXPECT(host->load_state().loading && !host->wait_free(std::chrono::milliseconds(30)));
+    std::thread ends([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        loading = false;
+    });
+    const auto t0 = std::chrono::steady_clock::now();
+    EXPECT(host->wait_loaded(std::chrono::seconds(5)));
+    EXPECT(std::chrono::steady_clock::now() - t0 >= std::chrono::milliseconds(60));
+    ends.join();
+    size_t lent = 0;  // no engine and no load: the reader allocates for itself within `room`
+    EXPECT(host->run([&](tona::mineru::CardCtx& c) { lent = c.lend(100).bytes; }) && lent == 100);
+
+    // a load starts while a call builds: it waits for the call, then the parts go
+    std::atomic<int> order{0};
+    int dropped_at = 0;
+    host->on_take_back([&] { dropped_at = order.fetch_add(1) + 1; });
+    std::thread call([&] {
+        host->run([&](tona::mineru::CardCtx&) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+            order.fetch_add(10);
+        });
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    loading = true;
+    slot->release_card();  // what load_all does first
+    call.join();
+    EXPECT(dropped_at == 11 && drops == 0);  // the drop came after the call ended
+    EXPECT(!host->run([](tona::mineru::CardCtx&) {}));
+    stop = true;  // a stopped request does not wait for the load
+    EXPECT(host->wait_loaded(std::chrono::seconds(5)));
+}
+
+// The standalone host does not build while a load runs either
+void test_standalone_waits_for_the_load() {
+    std::atomic<bool> loading{true};
+    const auto host = tona::server::make_standalone_card_host(
+        [] { return int64_t{1000}; }, [&] { return tona::server::LoadInfo{loading.load(), -1}; });
+    EXPECT(!host->run([](tona::mineru::CardCtx&) {}) && !host->wait_free(std::chrono::milliseconds(20)));
+    loading = false;
+    EXPECT(host->run([](tona::mineru::CardCtx&) {}) && host->wait_free(std::chrono::milliseconds(20)));
 }
 
 }  // namespace
@@ -180,5 +237,7 @@ int main() {
         test_card_calls(h);
         test_chat_during_a_card_call(h);
         test_swap_drops_the_parts(h);
+        test_load_and_reader(h);
+        test_standalone_waits_for_the_load();
     });
 }

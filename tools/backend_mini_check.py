@@ -375,7 +375,9 @@ def report(model_id: str, a: argparse.Namespace, status: str, text: str, exe: st
 
 # The models whose mini file carries an MTP head, and how tona-check is given it: "embedded" in the model file, or the
 # file next to it
-MTP_SWITCH = {"cuda": {"ornith": "embedded", "coder": "mini-mtp.gguf"}}
+# (the mini Qwen 4 target has no head: its fixture is written without one)
+_MTP_MINIS = {"ornith": "embedded", "coder": "mini-mtp.gguf"}
+MTP_SWITCH = {"cuda": _MTP_MINIS, "hip": _MTP_MINIS, "metal": _MTP_MINIS}
 
 
 def mtp_switch(a: argparse.Namespace, exe: str, model_id: str, model: str) -> tuple[int, str] | None:

@@ -2,7 +2,7 @@ Set up tona                                                    tona setup  2 / 2
 ────────────────────────────────────────────────────────────────────────────────
 Options (defaults pre-selected, Esc to return)
 
-One chat answers at a time; more chats take turns and wait in RAM.
+  Parallel agents     ( ) 1  (•) 2
   Context per agent   (•) auto  ( ) 64K  ( ) 128K  ( ) 256K
 ▸ Room                ( ) work first  (•) balanced  ( ) tona first
   Directory           ~/root/models  500.0 GB free

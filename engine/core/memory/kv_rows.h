@@ -236,10 +236,9 @@ constexpr int64_t kInklingDrafterRow = row_bytes_f16(8, 128);
 
 // Bolt: the LiLiCorr drafter keeps a fixed ring (window 1,024), nothing that grows with the context. With a drafter the
 // HIP Mega runtime runs one sequence (runtime/mega_build_slots.cpp: "if (drafter_) n_seqs_ = 1") and CUDA the same
-// (nemotron_h/nh_backend.cu), so HIP and CUDA say one; the Metal backend takes TONA_SEQS as given. Inkling: one
-// conversation on HIP and CUDA (backend.h, ik_backend.cu); the Metal engine clamps to one only while a drafter runs
-// (inkling2/backend.mm seqs_from_env), so the table keeps the engine's maximum there. Ministral: two on HIP (regions of
-// one cache, kv_regions.h), one on CUDA.
+// (nemotron_h/nh_backend.cu), so HIP and CUDA say one; the Metal backend takes TONA_SEQS as given. Inkling and
+// Ministral: two on HIP (regions of one cache, kv_regions.h), one on CUDA; the Metal engine of Inkling clamps to one
+// only while a drafter runs (inkling2/backend.mm seqs_from_env), so the table keeps the engine's maximum there.
 inline constexpr Model kModels[] = {
     {"coder-iq1_m", kCoderLayout, hip_ram(kCoderLayout, true, kQsaIndexer),
      cuda_family(kCoderLayout, true, kMaxAgentsAll, kQsaIndexer), metal_family(kCoderLayout, kQsaIndexer, true)},

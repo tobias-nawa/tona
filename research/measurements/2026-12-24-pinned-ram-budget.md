@@ -45,17 +45,26 @@ Kolibri).
 No class pins less than before. Inkling's host room uses the cap side `cap - 4.5 GB` (before `cap - R`): the same or more
 where R is above 4.5 GB, 1.3 GB less on a 16 GB machine, where Inkling is not offered.
 
-## Proof start on the card (gap)
+## Proof start on the card
 
-To fill from the NVIDIA machine: build id, `python3 tools/hw_report.py`, `python3 tools/quiet_check.py` before and
-after, the command, "cuda host tier: pinned X of Y GB", and the resident memory (anonymous plus shared) after the 20K
-prompt.
+Build d751bed6, Ornith Q4_K_M read from the disk, `TONA_RAM_GB=19 TONA_VRAM_LOG=1`, the expert profile of the
+installation (`TONA_EXPERT_PROFILE=toolchain/profiles/ornith-1.5-35b-a3b.bin`), context 24,576, one prompt of 18,906
+tokens. Machine (`tools/hw_report.py`): EPYC 7B13 with 122 threads, 396 GiB RAM, RTX 5060 Ti with 15.9 GiB, driver
+580.196.07, Linux. `tools/quiet_check.py`: ok at the start on the card (a build had used 5.8% of the threads three
+minutes before); no speed is claimed here.
 
 | Item | Expected | Measured |
 |---|---|---|
-| Planned pinned GB | 16.0 (pieces) or 14.5 (all or none) | - |
-| Resident memory after 20K tokens | below 19 GB | - |
+| Planned pinned GB | 16.0 (pieces) | 15.9 of 19.5 GB |
+| Resident memory after the prompt, peak of RssAnon and RssShmem | below 19 GB | 16.3 GB (15.19 GiB) |
+
+The pinned experts appear in `/proc/<pid>/status` as RssShmem (14.93 GiB after the prompt), not in VmLck or VmPin.
+RssFile was 3.91 GiB, the page cache of the model file, which the kernel takes back when memory is short; with it the
+process shows 19.1 GiB.
+
+Two earlier starts say nothing about the rule: without an expert profile a part is never pinned (all or none, 0.0 GB
+here), and with the model file on a memory disk its pages count as RssShmem.
 
 ## Decision
 
-Open until the proof start.
+The rule ships: no class pins less than before, and the memory Tona holds stays 2.7 GB under the cap.

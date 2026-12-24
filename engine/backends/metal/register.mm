@@ -3,6 +3,7 @@
 // The Metal backend's entry in the backend registry (core/registry.h); register_builtin() (generated from
 // backend/register_all.cpp.in) calls it when the build links this backend
 #include "backends/metal/metal.h"
+#include "backends/metal/reader_register.h"
 #include "core/registry.h"
 #include "models/granite_docling/granite_docling.h"
 #include "models/inkling/inkling2_loop.h"
@@ -35,6 +36,7 @@ void register_backend() {
                   if (m.arch() == ArchId::GraniteDocling) return create(model_as<GraniteDoclingModel>(m), o);
                   return create(model_as<Qwen4ExpModel>(m), o);
               }});
+    add_mineru_reader();
 }
 
 }  // namespace tona::metal

@@ -25,10 +25,10 @@ void test_agents_row_is_dropped_where_the_engine_runs_one() {
     EXPECT(s.wizard().settings().seqs == 1);
 }
 
-// The list rate of a row follows that row's own model: Inkling's one-agent limit (the ticked default) does not
-// lower the agents of the other rows, so Ornith shows the rate it has with the recommended agents
+// The list rate of a row follows that row's own model: Inkling's one-agent limit on a Mac (the ticked default, its
+// drafter on) does not lower the agents of the other rows, so Ornith shows the rate it has with the recommended agents
 void test_list_rate_of_a_row_uses_the_rows_own_limits() {
-    const in::Hardware h = amd_pc();
+    const in::Hardware h = mac_pc();
     const in::Module* m = in::find_module(h);
     EXPECT(m != nullptr);
     if (!m) return;

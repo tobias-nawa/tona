@@ -34,6 +34,13 @@ public:
     virtual const std::atomic<bool>* yield_flag() const { return nullptr; }
 };
 
+// A chat model is loading on the card the reader borrows from: `remaining_ms` is the time left when it is known, else <
+// 0
+struct HostLoad {
+    bool loading = false;
+    double remaining_ms = -1;
+};
+
 class GpuHost {
 public:
     virtual ~GpuHost() = default;
@@ -43,6 +50,10 @@ public:
     virtual void on_take_back(std::function<void()> drop) = 0;
     // Blocks up to `max` until the card is free; true: it is
     virtual bool wait_free(std::chrono::milliseconds max) = 0;
+    // A chat model is loading: the card has no engine yet and the memory is about to be taken
+    virtual HostLoad load_state() { return {}; }
+    // Blocks up to `max` until no load runs (or the request stopped); true: none does
+    virtual bool wait_loaded(std::chrono::milliseconds) { return true; }
     // The time the last return of the lent range took (0: not measured), for the decision to ask for the card again
     virtual double return_ms() const { return 0; }
 };

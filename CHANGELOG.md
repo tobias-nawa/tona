@@ -143,7 +143,8 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   keeps the engine's reserve and a RAM limit keeps the engine's own bytes. On a 32 GB machine at the balanced setting the
   plan is 16.0 instead of 12.6 GB of pinned experts.
 - The page reader (OCR of PDFs) runs on the graphics card by default on AMD and NVIDIA cards; it borrows memory from the
-  chat model, makes room when a chat needs the card, and continues there afterwards.
+  chat model, makes room when a chat needs the card, and continues there afterwards. A page that arrives while the chat
+  model is loading waits for it instead of being read by the processor.
 
 ### Changed
 
