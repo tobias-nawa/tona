@@ -22,7 +22,12 @@ namespace tona::inkling {
 inline constexpr double kRingUnitSeconds = 1.2e-4;
 // The share of a pass's copy time that its compute does not hide, from the pass times at widths 512, 1,024 and 2,048
 // (0.449, 0.70, 1.28 s) against the all-resident prefill rate of 1,889 tok/s: an intercept of about 0.17 s over a copy
-// time of 0.28 s. One card; a second hold size is to confirm it.
+// time of 0.28 s. One card; a second hold size is to confirm it. That fit: no drafter, 4 ring parts per layer (fixed),
+// 4 GiB held, 20,905 tokens. A later pair with the drafter on, 3 parts per layer chosen by the plan, 4 GiB held, 20,905
+// tokens (prefill 20.2 s at 512, 15.4 s at 1,024, link 14.2 GB/s) gives an extra time per pass of 0.185 and 0.212 s
+// over copy times of 0.21 and 0.23 s: a share of 0.87 and 0.91. The cases differ (drafter, parts, widths), so the
+// constant stays; the default case, drafter on, is the one with the higher share, and a formula of the pass width is
+// the open follow-up. The copy time is the bytes of the missing experts over the link rate in both.
 inline constexpr double kRingExposedShare = 0.6;
 // Device memory the driver keeps for the ring's graph nodes: every unit (a part of a gate or down tensor) adds two
 // nodes (copy and event) to each captured wide graph. 28 MiB more graph memory for 480 units in 4 wide graphs

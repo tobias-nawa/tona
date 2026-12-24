@@ -11,18 +11,15 @@
 #include <atomic>
 #include <cstdio>
 
+#include "backends/cuda/host_rows_switch.h"
 #include "backends/cuda/kernels/matvec_dense_fast.h"
 #include "backends/cuda/kernels/matvec_exp_fast.h"
 #include "backends/cuda/kernels/matvec_wide.h"
-#include "base/env.h"
 
 namespace tona::cuda::kern {
 
 // TONA_CUDA_HOST_ROWS=0 reads the host experts straight from mapped memory again
-inline bool host_rows_enabled() {
-    static const bool on = env::integer("TONA_CUDA_HOST_ROWS", 1) != 0;
-    return on;
-}
+inline bool host_rows_enabled() { return tona::cuda::host_rows_enabled(); }
 
 // The largest dynamic shared memory a block asks for without an opt-in attribute (the static 48 KiB limit)
 constexpr size_t kHostRowsSmemMax = 48 * 1024 - 2048;  // 2 KiB for the staged grids and the compiler's own use

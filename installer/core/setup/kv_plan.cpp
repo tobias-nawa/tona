@@ -8,6 +8,7 @@
 #include <numeric>
 #include <vector>
 
+#include "backends/cuda/host_rows_switch.h"
 #include "backends/cuda/models/inkling2/ik_host_path.h"
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "backends/cuda/plan.h"
@@ -158,9 +159,10 @@ tona::cuda::IkVramBudget cuda_budget(const Settings& s, int64_t card, int64_t re
     ring.tensor_bytes.assign(f.layer_largest_tensor_bytes.begin(), f.layer_largest_tensor_bytes.end());
     const double copy = link * inkling::kCudaCopyLinkShare;
     tona::cuda::ik_set_host_path(ring, b, copy, link * inkling::kCudaMappedReadLinkShare);
-    b.decode_loss = inkling::make_decode_loss(shape, device_bytes_per_s,
-                                              link * inkling::kCudaMappedReadLinkShare * inkling::kDecodeBandwidthShare,
-                                              b.cold_share);
+    b.decode_loss = inkling::make_decode_loss(
+        shape, device_bytes_per_s,
+        link * inkling::kCudaMappedReadLinkShare * inkling::decode_host_share(tona::cuda::host_rows_enabled()),
+        b.cold_share);
     return b;
 }
 
