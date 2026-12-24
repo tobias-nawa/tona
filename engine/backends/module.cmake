@@ -43,6 +43,7 @@ tona_unit_test(cuda_ministral3_work SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests
 tona_unit_test(inkling_cuda_kv_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_cuda_kv_plan.cpp LIBS tona_model)
 tona_unit_test(setup_plan_matrix
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_setup_plan_matrix.cpp ${PROJECT_SOURCE_DIR}/../installer/core/setup/kv_plan.cpp
+            ${PROJECT_SOURCE_DIR}/../installer/core/setup/unified_room.cpp
             ${PROJECT_SOURCE_DIR}/../installer/core/setup/kv_head.cpp
             ${PROJECT_SOURCE_DIR}/../installer/core/context_plan.cpp
     LIBS tona_backend tona_model)
