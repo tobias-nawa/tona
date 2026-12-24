@@ -10,6 +10,7 @@
 #include "backends/metal/models/nemotron_h/lilicorr.h"
 #include "backends/metal/models/nemotron_h/pass.h"
 #include "core/backend.h"
+#include "core/memory/slot_life.h"
 
 namespace tona::metal::nh {
 
@@ -71,6 +72,18 @@ public:
     int seqs() const { return (int)slots_.size(); }
     int slot() const { return cur_; }
     void use(int s);
+    // The planes grow in steps (slot_kv.h): slot 0 starts with the first step, the other slots hold nothing until their
+    // first use; semantics of backend::Backend (runner_slots.mm)
+    bool kv_reserve(int64_t positions);
+    bool slot_fits(int slot, int64_t positions) const;  // Backend::kv_fits
+    int kv_blocker() const { return blocker_; }
+    bool slot_active(int s) const { return life_.active(s); }
+    bool deactivate_slot(int s);
+    int64_t kv_cap(int s) const { return at(s).st.kv_cap; }
+    size_t slot_held(int s) const { return life_.held_bytes(s); }
+    void set_mapped(int64_t bytes) { mapped_ = bytes; }  // the weights file, counted as held by slot_kv_fits
+    // What the plan holds (core/memory/seq_kv_terms.h): slot 0 at the full context, every further slot its first step
+    uint64_t planned_bytes() const;
     const Layout& layout() const { return layout_; }
     uint64_t router_nans() const { return nans_; }
 
@@ -88,6 +101,11 @@ private:
     bool by_layer(State& st, const PassIn& in);
     void nll_of(const int32_t* next, int t0, int n, float* out);
     void check_idle(const char* what) const;
+    void ensure_kv(Slot& s, int64_t need);  // before a pass writes rows up to need; throws when they do not fit
+    bool kv_fits(const Slot& s, int64_t cap) const;
+    bool grow_fits(int64_t have, int64_t cap, uint64_t extra) const;
+    size_t alloc_slot(int s);
+    void free_slot(int s);
 
     Device& dev_;
     Pass pass_;
@@ -100,6 +118,9 @@ private:
     std::unique_ptr<LiLiCorrPass> lilicorr_;
     std::vector<std::unique_ptr<Slot>> slots_;
     int cur_ = 0;
+    backend::SlotLife life_;
+    int blocker_ = -1;
+    int64_t mapped_ = 0;
     uint64_t nans_ = 0;
     bool batch_multi_ = true;    // TONA_METAL_BATCH_MULTI (backends/metal/switches.h)
     bool fast_rollback_ = true;  // TONA_METAL_FAST_ROLLBACK (zero-blit split-buffer recurrent pass + swap)

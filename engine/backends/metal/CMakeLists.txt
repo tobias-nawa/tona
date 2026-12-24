@@ -10,9 +10,9 @@ add_library(tona_backend_metal STATIC
     models/qwen4exp/backend.mm models/qwen4exp/pass.mm models/qwen4exp/pass_layers.mm models/qwen4exp/pass_mtp.mm
     models/qwen4exp/runner.mm models/qwen4exp/runner_cold.mm models/qwen4exp/runner_prefill.mm models/qwen4exp/runner_mtp.mm models/qwen4exp/seq.mm
     models/qwen35moe/backend.mm models/qwen35moe/pass.mm models/qwen35moe/pass_attend.mm models/qwen35moe/pass_mtp.mm models/qwen35moe/runner.mm
-    models/qwen35moe/runner_mtp.mm
+    models/qwen35moe/runner_mtp.mm models/qwen35moe/runner_slots.mm
     models/nemotron_h/backend.mm models/nemotron_h/pass.mm models/nemotron_h/pass_blocks.mm models/nemotron_h/runner.mm
-    models/nemotron_h/dflash.mm models/nemotron_h/lilicorr.mm
+    models/nemotron_h/dflash.mm models/nemotron_h/lilicorr.mm models/nemotron_h/runner_slots.mm
     models/kolibri1/backend.mm models/kolibri1/pass.mm models/kolibri1/runner.mm
     models/inkling2/backend.mm models/inkling2/dspark.mm models/inkling2/kv_step.mm models/inkling2/pass.mm
     models/inkling2/runner.mm models/inkling2/runner_stop.mm
@@ -109,6 +109,35 @@ add_test(NAME bolt_stop_file
 add_test(NAME bolt_stop COMMAND test_bolt_stop ${CMAKE_CURRENT_BINARY_DIR}/mini-bolt/mini-bolt.gguf)
 set_tests_properties(bolt_stop_file PROPERTIES FIXTURES_SETUP mini_bolt LABELS gpu)
 set_tests_properties(bolt_stop PROPERTIES FIXTURES_REQUIRED mini_bolt LABELS gpu)
+
+# A second conversation on the mini Ornith and Bolt models: made on first use, K and V in steps, parked
+add_executable(test_slots_metal ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_slots_metal.cpp)
+target_include_directories(test_slots_metal PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_slots_metal PRIVATE tona_cpu tona_backend tona_backend_metal)
+set_target_properties(test_slots_metal PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME ornith_mini_file
+         COMMAND python3 ${PROJECT_SOURCE_DIR}/../tools/make_mini_model.py --arch qwen35moe
+                 --from-header ${PROJECT_SOURCE_DIR}/../data/mini-models/ornith.header.gguf.xz
+                 --out ${CMAKE_CURRENT_BINARY_DIR}/mini-ornith)
+add_test(NAME slots_metal COMMAND test_slots_metal ${CMAKE_CURRENT_BINARY_DIR}/mini-ornith/mini-ornith.gguf
+                                  ${CMAKE_CURRENT_BINARY_DIR}/mini-bolt/mini-bolt.gguf)
+set_tests_properties(ornith_mini_file PROPERTIES FIXTURES_SETUP mini_ornith LABELS gpu)
+set_tests_properties(slots_metal PROPERTIES FIXTURES_REQUIRED "mini_ornith;mini_bolt" LABELS gpu)
+
+# The MTP head stashed with a conversation: A, B, A back drafts as A alone, without catching up
+add_executable(test_mtp_stash_metal ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_mtp_stash_metal.cpp)
+target_include_directories(test_mtp_stash_metal PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_mtp_stash_metal PRIVATE tona_cpu tona_backend tona_backend_metal)
+set_target_properties(test_mtp_stash_metal PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME coder_mini_file
+         COMMAND python3 ${PROJECT_SOURCE_DIR}/../tools/make_mini_model.py
+                 --from-header ${PROJECT_SOURCE_DIR}/../data/mini-models/coder.header.gguf.xz
+                 --out ${CMAKE_CURRENT_BINARY_DIR}/mini-coder)
+add_test(NAME mtp_stash_metal
+         COMMAND test_mtp_stash_metal ${CMAKE_CURRENT_BINARY_DIR}/mini-ornith/mini-ornith.gguf
+                 ${CMAKE_CURRENT_BINARY_DIR}/mini-coder/mini.gguf ${CMAKE_CURRENT_BINARY_DIR}/mini-coder/mini-mtp.gguf)
+set_tests_properties(coder_mini_file PROPERTIES FIXTURES_SETUP mini_coder LABELS gpu)
+set_tests_properties(mtp_stash_metal PROPERTIES FIXTURES_REQUIRED "mini_ornith;mini_coder" LABELS gpu)
 
 add_executable(test_metal_fp16_audit ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_metal_fp16_audit.mm)
 target_include_directories(test_metal_fp16_audit PRIVATE ${PROJECT_SOURCE_DIR})

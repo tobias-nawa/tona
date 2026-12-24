@@ -7,6 +7,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/metal/mtp_stash.h"
+#include "backends/metal/slot_kv.h"
 #include "base/env.h"
 #include "base/nan_guard.h"
 #include "core/host_logits.h"
@@ -67,10 +69,9 @@ Runner::Runner(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx
       m_(m) {
     logits_ = dev.floats((uint64_t)BMAX * backend::SMAX * vocab_);
     if (m.hp().n_mtp > 0 && !env::flag("TONA_NO_MTP")) mtp_setup(m);
-    for (int i = 0; i < seqs; i++) {
-        slots_.push_back(std::make_unique<Slot>());
-        slots_.back()->st = pass_.make_state();
-    }
+    for (int i = 0; i < seqs; i++) slots_.push_back(std::make_unique<Slot>());
+    life_.init(seqs);
+    life_.set_base_bytes(alloc_slot(0));
 }
 
 void Runner::check_idle(const char* what) const {
@@ -79,6 +80,7 @@ void Runner::check_idle(const char* what) const {
 
 void Runner::use(int s) {
     if (s < 0 || s >= seqs()) throw std::out_of_range("Metal backend: no slot " + std::to_string(s));
+    life_.ensure(s, [&](int k) { return alloc_slot(k); });
     cur_ = s;
 }
 
@@ -160,6 +162,8 @@ const float* Runner::forward(const int* slots, const int* n, int k, const int32_
     for (int i = 0; i < k; i++) {
         if (!at(slots[i]).pass.empty()) throw std::logic_error("Metal backend: forward without commit");
         if (n[i] < 1 || n[i] > BMAX) throw std::logic_error("Metal backend: pass width outside 1..8");
+        if (!life_.active(slots[i])) throw std::logic_error("Metal backend: forward on a slot without storage");
+        ensure_kv(*slots_[slots[i]], at(slots[i]).pos + n[i]);
         total += n[i];
     }
     if (batch_multi_ && k > 1 && total <= BMAX) {
@@ -295,6 +299,7 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
     dev_.touch();
     if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
     Slot& s = cur();
+    ensure_kv(s, s.pos + n);  // the whole prompt before its first chunk
     for (int at = 0; at < n; at += chunk_) {
         if (aborted()) throw backend::PrefillAborted();  // between chunks nothing is in flight
         prefill_chunk(s, tok + at, std::min(chunk_, n - at), nll, at, n);
@@ -317,14 +322,20 @@ void Runner::reset() {
     s.pos = s.snap_pos = 0;
     s.snap = false;
     s.mtp.on_reset(), s.mtp.nb = 0, fw_.n = 0, s.hpass_n = 0;
+    pass_.shrink_kv(s.st, slot_kv_first(max_ctx_));
 }
 
-// The save point keeps only the recurrent part: K and V rows before the position are never written again
+// The save point keeps only the recurrent part: K and V rows before the position are never written again. The MTP
+// layer's entries below its `valid` are not either, so its mark is kept for the stash (mtp_stash.h)
 void Runner::save_state() {
     check_idle("save_state");
     Slot& s = cur();
     copy(s.st.live, s.st.saved);
     s.snap_pos = s.pos, s.snap_tokens = s.tokens, s.snap = true;
+    if (!has_mtp()) return;
+    s.mtp.on_save();
+    const bool h = s.mtp.snap_hlast_pos >= 0 && s.mtp.snap_hlast_pos < s.pos && s.hlast.size() == m_.hp().d;
+    s.snap_mtp = {std::min(s.mtp.snap_valid, s.pos), h ? s.mtp.snap_hlast_pos : -1, h ? s.hlast : std::vector<float>{}};
 }
 
 void Runner::load_state() {
@@ -336,14 +347,29 @@ void Runner::load_state() {
     s.mtp.valid = std::min(s.mtp.valid, s.pos), s.mtp.nb = 0, s.mtp.scan = 0, fw_.n = 0, s.hpass_n = 0;
 }
 
-// The save point's recurrent part and the first pos rows of K and V of every attention layer into RAM
-void Runner::stash(backend::HostSnap& out) const {
-    const Slot& s = cur();
-    if (!s.snap) throw std::runtime_error("Metal backend: stash without a save point");
+// The MTP layer's K and V rows up to pos (the last of kv_k and kv_v), for its part of a stash
+std::vector<MtpPlane> Runner::mtp_planes(const Slot& s, int64_t pos) const {
+    if (!has_mtp()) return {};
+    const size_t bytes = (size_t)pos * layout_.kv;
+    return {{(uint8_t*)s.st.kv_k.back().b.contents, bytes}, {(uint8_t*)s.st.kv_v.back().b.contents, bytes}};
+}
+
+void Runner::stash_state(const Slot& s, backend::HostSnap& out) const {
     out.state.resize(layout_.recurrent + 4);
     uint8_t* p = out.state.data();
     for (const Buf& b : buffers(s.st.saved)) std::memcpy(p, b.b.contents, b.b.length), p += b.b.length;
     std::memset(p, 0, 4);
+    out.dring.clear();
+    if (has_mtp()) mtp_stash_write(out.dring, s.snap_pos, s.snap_mtp, m_.hp().d, mtp_planes(s, s.snap_pos));
+    out.pool.clear();
+    out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
+}
+
+// The save point's recurrent part, the first pos rows of K and V of every attention layer and the MTP part into RAM
+void Runner::stash(backend::HostSnap& out) const {
+    const Slot& s = cur();
+    if (!s.snap) throw std::runtime_error("Metal backend: stash without a save point");
+    stash_state(s, out);
     const uint64_t kvb = s.snap_pos * layout_.kv;
     out.kv.resize((uint64_t)layout_.n_attn * 2 * kvb);
     uint8_t* k = out.kv.data();
@@ -351,20 +377,14 @@ void Runner::stash(backend::HostSnap& out) const {
         std::memcpy(k, s.st.kv_k[i].b.contents, kvb), k += kvb;
         std::memcpy(k, s.st.kv_v[i].b.contents, kvb), k += kvb;
     }
-    out.pool.clear();
-    out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
 }
 
 // What stash() fills except the KV rows: the pieces of the file path read those where they lie
 void Runner::stash_head(backend::HostSnap& out) const {
     const Slot& s = cur();
     if (!s.snap) throw std::runtime_error("Metal backend: stash without a save point");
-    out.state.resize(layout_.recurrent + 4);
-    uint8_t* p = out.state.data();
-    for (const Buf& b : buffers(s.st.saved)) std::memcpy(p, b.b.contents, b.b.length), p += b.b.length;
-    std::memset(p, 0, 4);
-    out.kv.clear(), out.pool.clear();
-    out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
+    stash_state(s, out);
+    out.kv.clear();
 }
 
 // Row `row0` of plane `plane` of the save point: plane 2i is K and 2i + 1 is V of attention layer i, as in stash().
@@ -377,7 +397,9 @@ const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0) const {
 
 size_t Runner::stash_bytes() const {
     const Slot& s = cur();
-    return s.snap ? backend::snap_total_bytes(layout_.recurrent + 4, s.snap_pos * layout_.kv_row(), 0) : 0;
+    if (!s.snap) return 0;
+    const size_t head = has_mtp() ? mtp_stash_bytes(m_.hp().d, mtp_planes(s, s.snap_pos)) : 0;
+    return backend::snap_total_bytes(layout_.recurrent + 4 + head, s.snap_pos * layout_.kv_row(), 0);
 }
 
 bool Runner::snap_fits(const backend::HostSnap& in) const {
@@ -390,6 +412,7 @@ void Runner::unstash(const backend::HostSnap& in) {
     check_idle("unstash");
     if (!snap_fits(in)) throw std::runtime_error("Metal backend: stash of another layout");
     Slot& s = cur();
+    ensure_kv(s, in.pos);
     const uint8_t* p = in.state.data();
     for (const Buf& b : buffers(s.st.saved)) std::memcpy(b.b.contents, p, b.b.length), p += b.b.length;
     const uint64_t kvb = in.pos * layout_.kv;
@@ -400,7 +423,12 @@ void Runner::unstash(const backend::HostSnap& in) {
     }
     s.snap_tokens = in.tokens, s.snap_pos = in.pos, s.snap = true;
     s.mtp.on_unstash_reset();
-    s.hlast.clear(), s.hout.clear();
+    s.hlast.clear(), s.hout.clear(), s.snap_mtp = MtpMark{};
+    // With the head part the MTP layer goes on where the stash left it, without catching up
+    if (has_mtp() && mtp_stash_read(in.dring, in.pos, m_.hp().d, mtp_planes(s, in.pos), s.snap_mtp)) {
+        s.mtp.on_unstash_with_head(in.pos, s.snap_mtp.valid, s.snap_mtp.hlast_pos);
+        s.hlast = s.snap_mtp.hlast;
+    }
     load_state();
 }
 

@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/metal/slot_kv.h"
 #include "backends/metal/stop_queue.h"
 #include "backends/metal/switches.h"
 #include "base/nan_guard.h"
@@ -89,11 +90,9 @@ Runner::Runner(Device& dev, Weights& w, const NemotronHMoeModel& m, const Runner
         const int tap_cap = dflash_->swa() > 0 ? (int)std::min<int64_t>(cap, dflash_->swa()) : cap;
         pass_.enable_feat_tap(fl, tap_cap);
     }
-    for (int i = 0; i < cfg.seqs; i++) {
-        slots_.push_back(std::make_unique<Slot>());
-        slots_.back()->st = pass_.make_state();
-        if (dflash_) slots_.back()->dflash = dflash_->make_slot();
-    }
+    for (int i = 0; i < cfg.seqs; i++) slots_.push_back(std::make_unique<Slot>());
+    life_.init(cfg.seqs);
+    life_.set_base_bytes(alloc_slot(0));
 }
 
 void Runner::check_idle(const char* what) const {
@@ -102,6 +101,7 @@ void Runner::check_idle(const char* what) const {
 
 void Runner::use(int s) {
     if (s < 0 || s >= seqs()) throw std::out_of_range("Metal backend: no slot " + std::to_string(s));
+    life_.ensure(s, [&](int k) { return alloc_slot(k); });
     cur_ = s;
 }
 
@@ -180,6 +180,8 @@ const float* Runner::forward(const int* slots, const int* n, int k, const int32_
     for (int i = 0; i < k; i++) {
         if (!at(slots[i]).pass.empty()) throw std::logic_error("Metal backend: forward without commit");
         if (n[i] < 1 || n[i] > BMAX) throw std::logic_error("Metal backend: pass width outside 1..8");
+        if (!life_.active(slots[i])) throw std::logic_error("Metal backend: forward on a slot without storage");
+        ensure_kv(*slots_[slots[i]], at(slots[i]).pos + n[i]);
         total += n[i];
     }
     if (batch_multi_ && k > 1 && total <= BMAX) {
@@ -328,6 +330,7 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
     dev_.touch();
     if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
     Slot& s = cur();
+    ensure_kv(s, s.pos + n);  // the whole prompt before its first chunk
     const int64_t end = s.pos + n;
     const int64_t win0 = dflash_ ? (dflash_->swa() > 0 ? std::max<int64_t>(s.pos, end - dflash_->swa()) : s.pos) : end;
     for (int at = 0; at < n; at += chunk_) {
@@ -374,6 +377,7 @@ void Runner::reset() {
     s.pos = s.snap_pos = 0;
     s.snap = false;
     lc_valid_ = false;
+    pass_.shrink_kv(s.st, slot_kv_first(max_ctx_));
 }
 
 // The save point keeps the recurrent part and the DFlash ring: K and V rows before the position are never written again
@@ -458,6 +462,7 @@ void Runner::unstash(const backend::HostSnap& in) {
     check_idle("unstash");
     if (!snap_fits(in)) throw std::runtime_error("Metal backend: stash of another layout");
     Slot& s = cur();
+    ensure_kv(s, in.pos);
     const uint8_t* p = in.state.data();
     for (const Buf& b : buffers(s.st.saved)) std::memcpy(b.b.contents, p, b.b.length), p += b.b.length;
     const uint64_t kvb = in.pos * layout_.kv;

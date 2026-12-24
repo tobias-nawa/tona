@@ -11,6 +11,7 @@
 #include "backends/metal/kv_q8.h"
 #include "backends/metal/models/nemotron_h/dflash_hparams.h"
 #include "backends/metal/models/nemotron_h/shape_check.h"
+#include "backends/metal/slot_kv.h"
 #include "backends/metal/switches.h"
 
 namespace tona::metal::nh {
@@ -84,17 +85,27 @@ void Pass::enable_feat_tap(const std::vector<int64_t>& feat_layers, int max_tap_
     if (feat_.b) std::memset(feat_.b.contents, 0, feat_.b.length);
 }
 
-State Pass::make_state() {
+uint64_t Pass::kv_plane_bytes(uint64_t nkv, int64_t cells) const {
+    const uint64_t n = (uint64_t)std::max<int64_t>(cells, 0);
+    return 4 * (kv8_ ? kv_q8_plane_floats(n, nkv) : kv_fp16_ ? (n * nkv + 1) / 2 : n * nkv);
+}
+
+uint64_t Pass::kv_planes_bytes(int64_t cells) const {
+    uint64_t b = 0;
+    for (const NemotronLayer& L : m_.layers())
+        if (L.kind == BoltBlockKind::Attention) b += 2 * kv_plane_bytes((uint64_t)L.n_kv * h_.head_dim, cells);
+    return b;
+}
+
+State Pass::make_state(int64_t cap) {
     const NemotronHparams& h = h_;
     State s;
+    s.kv_cap = cap;
     for (const NemotronLayer& L : m_.layers()) {
         if (L.kind == BoltBlockKind::Attention) {
-            const uint64_t nkv = (uint64_t)L.n_kv * h.head_dim;
-            const uint64_t elems = kv8_       ? kv_q8_plane_floats(max_ctx_, nkv)
-                                   : kv_fp16_ ? (max_ctx_ * nkv + 1) / 2
-                                              : max_ctx_ * nkv;
-            s.kv_k.push_back(dev_.floats(elems));
-            s.kv_v.push_back(dev_.floats(elems));
+            const uint64_t floats = kv_plane_bytes((uint64_t)L.n_kv * h.head_dim, cap) / 4;
+            s.kv_k.push_back(dev_.floats(floats));
+            s.kv_v.push_back(dev_.floats(floats));
             continue;
         }
         if (L.kind != BoltBlockKind::Mamba2) continue;
@@ -105,6 +116,35 @@ State Pass::make_state() {
         s.keep_zx.push_back(dev_.floats((uint64_t)BMAX * in_dim_));
     }
     return s;
+}
+
+void Pass::grow_kv(State& st, int64_t cap, int64_t live) {
+    if (cap <= st.kv_cap) return;
+    const int64_t keep = std::clamp<int64_t>(live, 0, st.kv_cap);
+    size_t i = 0;
+    for (const NemotronLayer& L : m_.layers()) {
+        if (L.kind != BoltBlockKind::Attention) continue;
+        const uint64_t nkv = (uint64_t)L.n_kv * h_.head_dim;
+        slot_kv_regrow(dev_, st.kv_k[i], kv_plane_bytes(nkv, cap), kv_plane_bytes(nkv, keep));
+        slot_kv_regrow(dev_, st.kv_v[i], kv_plane_bytes(nkv, cap), kv_plane_bytes(nkv, keep));
+        i++;
+    }
+    st.kv_cap = cap;
+}
+
+void Pass::shrink_kv(State& st, int64_t cap) {
+    if (st.kv_cap <= cap) return;
+    size_t i = 0;
+    for (const NemotronLayer& L : m_.layers()) {
+        if (L.kind != BoltBlockKind::Attention) continue;
+        const uint64_t floats = kv_plane_bytes((uint64_t)L.n_kv * h_.head_dim, cap) / 4;
+        for (Buf* b : {&st.kv_k[i], &st.kv_v[i]}) {
+            dev_.release(*b);
+            *b = dev_.floats(floats);
+        }
+        i++;
+    }
+    st.kv_cap = cap;
 }
 
 void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {

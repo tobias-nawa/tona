@@ -76,3 +76,11 @@ layer stops.
   keeps only the last `idx_block + BMAX` raw indexer keys per QSA layer in a ring (as HIP does); the MTP head's layer
   keeps all of them. A prompt-cache file written with the other KV format is not read: the KV row size is part of its
   fingerprint.
+- **Conversations (`TONA_SEQS`):** Ornith and Bolt make a further conversation's storage on its first use and give
+  it back when the server parks it (`core/memory/slot_life.h`); its K and V grow in steps from 16,384 positions
+  (`slot_kv.h`) and every step is checked against the working set before it is made, because an allocation over
+  it does not fail but slows every pass. The setup and the auto context plan one conversation at the full context and
+  every further one at its first step. A stash carries the MTP head's rows, its computed entries and the target's
+  saved h in `HostSnap::dring` (`mtp_stash.h`, Ornith and the Coder), so a conversation switched back to drafts on
+  without computing the head again; Bolt's DFlash ring and Inkling's DSpark state were in the stash already. Tests:
+  `tests/test_slots_metal.cpp`, `tests/test_mtp_stash_metal.cpp`.

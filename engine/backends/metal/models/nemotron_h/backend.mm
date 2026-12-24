@@ -14,6 +14,7 @@
 #include "backends/metal/metal.h"
 #include "backends/metal/models/nemotron_h/runner.h"
 #include "backends/metal/pool_check.h"
+#include "backends/metal/slot_kv.h"
 #include "backends/metal/switches.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -67,21 +68,29 @@ class NemotronHBackend final : public backend::Backend {
 public:
     NemotronHBackend(const NemotronHMoeModel& m, const backend::CreateOptions& o)
         : w_(dev_, m.gguf()),
-          ctx_(start_ctx("Bolt", dev_, (int64_t)w_.mapped_bytes(), o.max_ctx,
-                         [&](int64_t c) {
-                             return std::make_unique<nh::Runner>(
-                                 dev_, w_, m, runner_cfg(o, c, dev_.dev().recommendedMaxWorkingSetSize));
-                         })),
+          ctx_(start_ctx(
+              "Bolt", dev_, (int64_t)w_.mapped_bytes(), o.max_ctx,
+              [&](int64_t c) {
+                  return std::make_unique<nh::Runner>(dev_, w_, m,
+                                                      runner_cfg(o, c, dev_.dev().recommendedMaxWorkingSetSize));
+              },
+              // every further conversation: slot 0 of the trial build at the first step
+              [&](const nh::Runner& r, int64_t per_pos) {
+                  return (int64_t)(r.seqs() - 1) *
+                         ((int64_t)r.slot_held(0) + (slot_kv_first(o.max_ctx) - kCtxTrialB) * per_pos);
+              })),
           run_(dev_, w_, m, runner_cfg(o, ctx_, dev_.dev().recommendedMaxWorkingSetSize)),
           max_ctx_(ctx_),
           vocab_(m.hp().vocab) {
         if (o.mtp) unsupported("an MTP head file");
         dev_.keepalive_reads(w_.buffers());
         info_.name = device_name(dev_.dev());
-        info_.vram_bytes = w_.mapped_bytes() + dev_.allocated();
-        info_.unified_heap_bytes = dev_.allocated();
-        info_.kv_bytes =
-            run_.seqs() * (3 * run_.layout().recurrent + max_ctx_ * run_.layout().kv_row() + 2 * run_.dring_bytes());
+        run_.set_mapped((int64_t)w_.mapped_bytes());
+        info_.vram_bytes = w_.mapped_bytes() + run_.planned_bytes();
+        info_.unified_heap_bytes = run_.planned_bytes();
+        // One conversation at the full context, every further one its first step (core/memory/seq_kv_terms.h)
+        const uint64_t rec = 3 * run_.layout().recurrent + 2 * run_.dring_bytes(), row = run_.layout().kv_row();
+        info_.kv_bytes = rec + max_ctx_ * row + (run_.seqs() - 1) * (rec + slot_kv_first(max_ctx_) * row);
         info_.kv_format = run_.layout().kv_format;
         refuse_if_pool_short({"Bolt", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize,
                               dev_.others_in_use()});
@@ -154,6 +163,11 @@ public:
     int seqs() const override { return run_.seqs(); }
     int slot() const override { return run_.slot(); }
     void use_slot(int s) override { run_.use(s); }
+    bool slot_active(int s) const override { return run_.slot_active(s); }
+    bool deactivate_slot(int s) override { return run_.deactivate_slot(s); }
+    bool kv_reserve(int64_t positions) override { return run_.kv_reserve(positions); }
+    bool kv_fits(int slot, int64_t positions) const override { return run_.slot_fits(slot, positions); }
+    int kv_blocker() const override { return run_.kv_blocker(); }
 
     void draft(int m, const float* emb, int nb) override { run_.draft(m, emb, nb); }
     const float* draft_logits() const override { return run_.draft_logits(); }

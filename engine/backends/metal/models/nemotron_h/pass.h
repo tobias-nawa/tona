@@ -33,7 +33,8 @@ struct Recurrent {
 struct State {
     Recurrent live, backup, saved;
     std::vector<Buf> keep_zx;
-    std::vector<Buf> kv_k, kv_v;  // [max_ctx][kv heads][head dim]
+    std::vector<Buf> kv_k, kv_v;  // [kv_cap][kv heads][head dim]
+    int64_t kv_cap = 0;           // cells the planes hold now: a step of slot_kv.h, at most max_ctx
 };
 
 struct BatchSlot {
@@ -61,7 +62,12 @@ public:
     // cap: most tokens of one pass (BMAX for decode, the prefill chunk)
     Pass(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_ctx, int cap);
     void enable_feat_tap(const std::vector<int64_t>& feat_layers, int max_tap_rows);
-    State make_state();
+    State make_state(int64_t cap);
+    // The planes of st to cap cells, keeping the cells below live; back to cap cells, zeroed (slot_kv.h)
+    void grow_kv(State& st, int64_t cap, int64_t live);
+    void shrink_kv(State& st, int64_t cap);
+    uint64_t kv_plane_bytes(uint64_t nkv, int64_t cells) const;  // one K or V plane of nkv values per cell
+    uint64_t kv_planes_bytes(int64_t cells) const;               // all planes of one State
     void begin(id<MTLComputeCommandEncoder> enc, const PassIn& in);
     void layer(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, uint32_t l);
     void finish(id<MTLComputeCommandEncoder> enc, const PassIn& in);
