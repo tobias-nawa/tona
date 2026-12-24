@@ -12,6 +12,7 @@
 
 #include "backends/hip/runtime/arch_program.h"
 #include "backends/hip/runtime/mega_build.h"
+#include "core/memory/kv_rows.h"
 
 namespace tona::gpu {
 
@@ -22,6 +23,8 @@ void qwen35moe_check_shapes(const Qwen35MoeModel& m, const backend::ExpertLayout
 
 class Qwen35MoeProgram final : public ArchProgram {
 public:
+    // The row of core/memory/kv_rows.h, so the table and this program name the same number
+    int max_agents() const override { return kvrows::engine_slots("ornith-1.5-35b-a3b", kvrows::Backend::Hip); }
     explicit Qwen35MoeProgram(ProgramBuilder& pb);
     void alloc_buffers() override;
     void build_target() override;

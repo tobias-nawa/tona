@@ -13,6 +13,7 @@
 #include "backends/hip/models/nemotron_h/moe.h"
 #include "backends/hip/runtime/arch_program.h"
 #include "backends/hip/runtime/mega_build.h"
+#include "core/memory/kv_rows.h"
 
 namespace tona::gpu {
 
@@ -23,6 +24,8 @@ void nemotron_h_check_shapes(const NemotronHMoeModel& m, const backend::ExpertLa
 
 class NemotronHProgram final : public ArchProgram {
 public:
+    // The row of core/memory/kv_rows.h, so the table and this program name the same number
+    int max_agents() const override { return kvrows::engine_slots("nemotron-bolt-74b-a9b-24gb", kvrows::Backend::Hip); }
     explicit NemotronHProgram(ProgramBuilder& pb);
     void alloc_buffers() override;
     void build_target() override;

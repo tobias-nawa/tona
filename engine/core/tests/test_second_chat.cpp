@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include <cstring>
 
+#include "core/memory/agents_limit.h"
 #include "core/memory/second_chat.h"
 #include "core/memory/second_chat_admit.h"
 #include "core/memory/unified_second_chat.h"
@@ -104,6 +105,20 @@ void test_admit_now() {
     EXPECT(admit_second_chat(m, nullptr, 0.10, 16384).chat.step == 0);
 }
 
+// TONA_SEQS is the upper limit; without it the model's maximum stands
+void test_agents_from_env() {
+    tona::test::unset_env("TONA_SEQS");
+    EXPECT(agents_from_env(4, 8) == 4);
+    EXPECT(agents_from_env(1, 8) == 1);
+    EXPECT(agents_from_env(9, 8) == 8);  // the tables hold no more
+    tona::test::set_env("TONA_SEQS", "2");
+    EXPECT(agents_from_env(4, 8) == 2);  // the user's number is the upper limit
+    EXPECT(agents_from_env(1, 8) == 1);  // and never lifts the model's maximum
+    tona::test::set_env("TONA_SEQS", "0");
+    EXPECT(agents_from_env(4, 8) == 1);
+    tona::test::unset_env("TONA_SEQS");
+}
+
 int main() {
     return tona::test::run("second_chat", [] {
         test_ladder();
@@ -112,5 +127,6 @@ int main() {
         test_unified_ladder();
         test_unified_agents();
         test_admit_now();
+        test_agents_from_env();
     });
 }

@@ -24,6 +24,7 @@ every `no` for a reason.
 | KV cells in VRAM or in RAM by the loss rule: a short chat loses at most 10% of its decode speed for more context | no | yes | no |
 | Expert slots and KV cells share one pool of pages: slots at the start from the first KV step, context from the smallest slot count | no | yes | no |
 | Plans count a second conversation by its first KV step and state, never out of the first one's context | no | yes | yes |
+| Without TONA_SEQS the engine offers the model's maximum of conversations; the variable is the upper limit | yes | no | no |
 | The conversation cache is one block that a page reader may borrow; the live rows wait in RAM and return to the same addresses | yes | yes | no |
 
 ## Reasons for no
@@ -52,4 +53,6 @@ every `no` for a reason.
 - Expert slots and KV cells share one pool of pages: slots at the start from the first KV step, context from the smallest slot count, hip: Mega grows its KV in 2 MiB chunks (kv_vmm.h) but its expert slots stay fixed (#1638)
 - Expert slots and KV cells share one pool of pages: slots at the start from the first KV step, context from the smallest slot count, metal: unified memory
 - Plans count a second conversation by its first KV step and state, never out of the first one's context, hip: the plan counts one conversation; a further chat grows its cache at run time out of what is free (mega_kv_dyn.cpp) (#1638)
+- Without TONA_SEQS the engine offers the model's maximum of conversations; the variable is the upper limit, cuda: the further chat's state is committed at its start only after the page work lands, until then one conversation (#1638)
+- Without TONA_SEQS the engine offers the model's maximum of conversations; the variable is the upper limit, metal: the start plan still reserves the second chat, it follows with plan_unified_second_chat (#1638)
 - The conversation cache is one block that a page reader may borrow; the live rows wait in RAM and return to the same addresses, metal: the memory is shared with the CPU, a reader allocates beside the cache (#1638)
