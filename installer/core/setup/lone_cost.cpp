@@ -81,7 +81,7 @@ std::string agents_cost_note(const Settings& s) {
     if (!c || c->loss() <= tona::kContextLossShare) return "";
     char buf[160];
     std::snprintf(buf, sizeof buf, "with %d agents a short chat is about %.0f%% slower than with one", s.seqs,
-                  100.0 * (1.0 - c->base_ms / c->ms));
+                  100.0 * c->loss());
     return buf;
 }
 

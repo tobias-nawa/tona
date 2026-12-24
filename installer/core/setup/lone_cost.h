@@ -18,7 +18,9 @@ namespace tona::install {
 struct LoneCost {
     double base_ms = 0.0;  // the fastest start of one agent at the base context (drafter on or off), per token
     double ms = 0.0;       // a short chat in the start of `agents` agents
-    double loss() const { return base_ms > 0.0 ? ms / base_ms - 1.0 : 0.0; }
+    // The share of decode speed a short chat gives up against the base, as the rule counts it (cache_rule.h: the price
+    // may reach base_ms / (1 - loss_share))
+    double loss() const { return ms > 0.0 ? 1.0 - base_ms / ms : 0.0; }
 };
 
 // The pieces of one rule start: its choice and the limits the choice's planner reads, which the second chat's step
