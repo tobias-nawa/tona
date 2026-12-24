@@ -169,6 +169,8 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   on its own, and thinking now ends in time for the answer. In a test of 122 questions, 8 replies ended without an
   answer before and none now. `TONA_THINK_RESERVE=0` switches it off.
 - Macs keep the K and V cache in FP16 by default; chats stored by older versions are computed again.
+- On a Mac, long chats decode faster: at 64K context Ministral 3 at 10.9 instead of 8.9 tok/s (+23%) and Inkling 2 Mini
+  without the drafter at 15.7 instead of 13.7 tok/s (+15%) on an M1 Max, one run each.
 - Macs: Ministral 3 decodes faster on an M1 Max (32 GB): 25.0 to 26.0 tok/s at 4K context (+4.7%) and 17.3 to
   18.8 tok/s at 16K (+8.9%). Qwen4 reads a 68K prompt faster: 204 to 244 s to the first token instead of 328 to 343 s.
 - Windows runs speech recognition on the processor's AVX2 units: 5.5 s of speech take 2.6 s instead of 5.5 s, with
