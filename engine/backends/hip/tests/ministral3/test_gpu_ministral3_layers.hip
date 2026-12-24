@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -181,7 +182,21 @@ int fp8_path_check(const tona::Mistral3Model& m, const std::vector<int32_t>& seq
 
 }  // namespace
 
+int run_all(int argc, char** argv);
+
+// An exception that nothing catches ends the program with no word (0xC0000409 on Windows, and the lines printed so far
+// stay in the buffer of a redirected stdout): lines come out as they are printed, and the reason is said
 int main(int argc, char** argv) {
+    std::setvbuf(stdout, nullptr, _IOLBF, 0);
+    try {
+        return run_all(argc, argv);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "test_gpu_ministral3_layers: uncaught exception: %s\n", e.what());
+        return 2;
+    }
+}
+
+int run_all(int argc, char** argv) {
     tona::test::set_env("TONA_KV_FORMAT", "f16");
     std::string path = argc > 1 ? argv[1] : "";
     if (path.empty()) {
