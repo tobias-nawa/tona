@@ -31,9 +31,11 @@ verdict on the CUDA minis, and does it find a fault that is planted in the atten
 | Bolt | 1.3e-2 | 1.04 times the floor | 4 | ok |
 
 The lifted layers are the attention layers of each model and no linear layer is among them, so the red proof holds on all
-three. The decode pass has no layer verdict on CUDA, as designed. The whole script ended with a failure only because of the
-line "ornith: MTP switch ... picks DIFFER", a separate check that is not part of this file; a second run with
-`TONA_MTP_DYN=0` is pending and goes into the report of that check.
+three. The decode pass has no layer verdict on CUDA, as designed. The first run (without switches) ended as failed only because of the line "ornith: MTP switch ... picks DIFFER", a separate
+check that is not part of this verdict. The rerun with `TONA_MTP_DYN=0` gives the same layer verdicts (same floors, same
+lifted layers) and "picks equal" on the MTP switch of Ornith and of the Coder (96 head passes without and 96 after the
+switch, no entry with h = 0, snapshot bytes equal); the script ends with "identical on 3 of 3 models". So the picks differ
+only with the dynamic head rows on.
 
 ## Decision
 
