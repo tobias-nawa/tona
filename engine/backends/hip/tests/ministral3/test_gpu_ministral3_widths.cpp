@@ -38,7 +38,7 @@ int run(bool f16, const std::string& path) {
         bk->commit(1);
     }
     std::mt19937 rng(7);
-    bk->reset();
+    (*bk).reset();
     size_t pos = 0;
     int rows = 0, bad = 0;
     while (pos < seq.size()) {
