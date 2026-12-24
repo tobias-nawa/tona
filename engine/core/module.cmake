@@ -27,6 +27,7 @@ tona_unit_test(mtp_scorer SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mtp_score
     ${CMAKE_CURRENT_LIST_DIR}/spec/mtp_scorer.cpp LIBS tona_cpu)
 tona_unit_test(prefill_yield_rule SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_prefill_yield_rule.cpp)
 tona_unit_test(kv_dynamic SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_dynamic.cpp)
+tona_unit_test(page_pool SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_page_pool.cpp)
 tona_unit_test(staging_copy SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_staging_copy.cpp)
 tona_unit_test(kv_regions SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_regions.cpp)
 tona_unit_test(resident_slots SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_resident_slots.cpp)
