@@ -23,6 +23,7 @@
 #include "core/memory/vram_reserve.h"
 #include "core/model_memory.h"
 #include "core/pcie_rate.h"
+#include "core/setup/engine_memory.h"
 #include "core/setup/host_note.h"
 #include "core/setup/inkling_buffers.h"
 #include "core/setup/inkling_geometry.h"
@@ -233,8 +234,18 @@ int64_t inkling_ctx(const std::string& backend, const Settings& s, const Inkling
 // backends feed them (card as the cap, reserve floor, dense and expert bytes of the file, the buffers by the shared
 // functions of models/inkling/vram_geometry.h, the drafter as the backend counts it, the cache row of the main model).
 // Ministral: other_engine_ctx.
+static int64_t kv_engine_ctx_uncached(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes,
+                                      int cuda_pass, int64_t* host_short);
+
 int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes, int cuda_pass,
                       int64_t* host_short) {
+    return remembered_engine_ctx(
+        engine_key(backend, s, wanted, row_bytes, cuda_pass), host_short,
+        [&](int64_t* lacking) { return kv_engine_ctx_uncached(backend, s, wanted, row_bytes, cuda_pass, lacking); });
+}
+
+static int64_t kv_engine_ctx_uncached(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes,
+                                      int cuda_pass, int64_t* host_short) {
     int64_t lacking = 0;
     if (host_short) *host_short = 0;
     // Unified memory: the weights, the cache and every other buffer share one pool, the smaller of what the GPU may

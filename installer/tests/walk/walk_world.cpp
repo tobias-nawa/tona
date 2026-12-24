@@ -102,7 +102,15 @@ void World::serve(const tona::test::FakeRelease& r, Net net) {
 }
 
 in::ReleaseSources World::sources(Net net, const fs::path& root, const std::string& platform) {
-    serve(for_platform(release_, platform), net);
+    // Padding and signing a release hashes about 40 MB and serving it copies them, so both happen once for a
+    // platform and a way of failing, until the walk asks for another
+    const std::string served = platform + "|" + std::to_string(static_cast<int>(net));
+    if (served != served_) {
+        auto padded = padded_.find(platform);
+        if (padded == padded_.end()) padded = padded_.emplace(platform, for_platform(release_, platform)).first;
+        serve(padded->second, net);
+        served_ = served;
+    }
     in::ReleaseSources src;
     src.update = tona::test::make_env(releases_, root.parent_path());
     src.update->layout.root = root;

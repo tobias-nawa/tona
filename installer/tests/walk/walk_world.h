@@ -18,6 +18,7 @@
 
 #include "core/release_steps.h"
 #include "tests/tui_driver.h"
+#include "tests/walk/walk_tree.h"
 #include "update/tests/update_testkit.h"
 
 namespace tona::walk {
@@ -105,6 +106,8 @@ public:
         in::StepFailure kind;  // what the step reported when it failed
     };
     std::map<std::string, Outcome>& cache() { return cache_; }
+    // The files a release step wrote in a state, by the key of that state (walk_tree.h)
+    std::map<std::string, std::vector<TreeEntry>>& trees() { return trees_; }
     std::string terms_url() const;
 
 private:
@@ -112,6 +115,9 @@ private:
     tona::test::FakeRelease release_;
     std::string shims_;
     std::map<std::string, Outcome> cache_;
+    std::map<std::string, std::vector<TreeEntry>> trees_;
+    std::map<std::string, tona::test::FakeRelease> padded_;  // the release as each platform sees it
+    std::string served_;                                     // platform and net the release server answers for now
 };
 
 inline bool is_model_fault(Net n) {
@@ -169,6 +175,7 @@ private:
     int run_step(const in::Step& st, const in::LineFn& out);
     int fetch_small(const std::string& id, const in::LineFn& out, int call, in::StepFailure& kind);
     std::string update_platform() const;
+    int release_replayed(const in::LineFn& out, const std::function<int(const in::LineFn&)>& run);
     int cached_step(const std::string& key, const in::LineFn& out, const std::function<int(const in::LineFn&)>& run,
                     in::StepFailure& kind);
 
