@@ -210,10 +210,10 @@ static __global__ void __launch_bounds__(128) k_mamba_ssd(MambaScanArgs a) {
     }
 }
 
-// TONA_MAMBA_SSD=1 runs the chunked kernel over the whole chunks of a prefill pass, 0 the serial scan. The default is
-// the value the common test measured (research/measurements/2026-12-24-cuda-mamba-ssd.md).
+// The chunked kernel over the whole chunks of a prefill pass, as on HIP: Bolt reads 20K tokens 6.7% faster at the same
+// likelihood (research/measurements/2026-12-24-cuda-mamba-ssd.md). TONA_MAMBA_SSD=0 runs the serial scan.
 inline bool mamba_ssd_enabled() {
-    static const bool on = tona::env::integer("TONA_MAMBA_SSD", 0) != 0;
+    static const bool on = tona::env::integer("TONA_MAMBA_SSD", 1) != 0;
     return on;
 }
 
