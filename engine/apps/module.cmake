@@ -96,6 +96,11 @@ if(TARGET tona-bench)
     add_test(NAME bench_mini COMMAND tona-bench ${CMAKE_BINARY_DIR}/mini-models/mini/mini.gguf --backend cpu -p 48 -d 2
         -r 1 --ctx 128)
     set_tests_properties(bench_mini PROPERTIES LABELS unit TIMEOUT 600 FIXTURES_REQUIRED mini_models)
+    # -r 0, the warmup round alone (one prefill of -p tokens): the summary of no rounds read past an empty list
+    add_test(NAME bench_mini_warmup_only COMMAND tona-bench ${CMAKE_BINARY_DIR}/mini-models/mini/mini.gguf --backend
+        cpu -p 48 -d 2 -r 0 --ctx 128)
+    set_tests_properties(bench_mini_warmup_only PROPERTIES LABELS unit TIMEOUT 600 FIXTURES_REQUIRED mini_models
+        PASS_REGULAR_EXPRESSION "prefill: no rounds counted")
 endif()
 
 # The commit a build was made from, next to the binary (scripts/ab_plan.py reads tona-server.commit)
