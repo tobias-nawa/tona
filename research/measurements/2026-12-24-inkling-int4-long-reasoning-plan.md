@@ -242,3 +242,12 @@ the items that differ are compared (cut items dropped from both, rule as above: 
 loses, which 8 questions cannot show, so the comparison would be reported as a list of items).
 The paired likelihood beyond 64K is in the record above: the 147,438-token code text gives 64K to 96K +0.00353, 96K to 128K
 +0.00249, 128K to 147K +0.00261 (95% intervals all above 0 and below +0.0057); the prose text 65K to 101K +0.00360.
+
+### Result of the int4 run on the combine questions (2026-12-24)
+
+int4, 130,000 tokens, thinking on, 6,000 tokens per answer, greedy, drafter on, first 6 of the 8 planned questions: lo0 right
+(4,506 tokens), cmp0 right (1,592 tokens); hi0, tri0, hi1 and lo1 were cut at 6,000 tokens (finish length), the model was still
+thinking. 4 of the first 6 answers wrong: by the rule written above the test stops as "too hard": it says nothing about the
+format (the same questions were cut at 1,500 tokens with int8 as well). The remaining 2 questions were not run and int8 was
+not run on them. Decision: the combine questions do not separate the formats; the single needles (int4 at 150K: 40 of 40), the
+block of 20 (int4 at 150K and int8 at 130K: 20 of 20 each) and the paired likelihood up to 147K are the record.
