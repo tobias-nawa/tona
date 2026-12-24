@@ -277,3 +277,14 @@ Two results, stated in advance:
 Tie check: if the first pair keeps 18 of 18 in both arms, the run shows no gain, only no harm. Stop, then make the task harder before any further pair (rules given once at the very start, more tasks between, window really exceeded). Also check that the off arm compacted (`compactions` above 0 in `session.jsonl`) and lost its first messages; if it did not, the window was not exceeded and the pair does not count.
 
 Stop rule: stop only for harm (two pairs with on more than 25% slower, a rule lost in on and kept in off, a turn with a nonzero exit code) or a hung session (turn limit 1,200 s, killed by pid, counted as lost). Read the pair table after each pair.
+
+## Result of the reasoning check (130K, thinking on, 6,000 tokens, questions hi0 and hi1)
+
+| Format | Question | Finish | Tokens | Quoted numbers in the document | Repeated 50-word windows | Answer |
+|---|---|---|---|---|---|---|
+| int4 | hi0 | stop | 5,598 | 191 of 191 | 0 | right |
+| int4 | hi1 | length | 6,000 | 242 of 242 | 14 | none |
+| int8 | hi0 | stop | 5,829 | 208 of 208 | 13 | right |
+| int8 | hi1 | length | 6,000 | 304 of 304 | 1,893 | none |
+
+No misquote in either format, and all four shelves were visited in both. hi1 is cut at the limit in both formats, so the question is hard at this length, not the format. int4 repeats less than int8 on both questions, so int4 is not worse on reasoning output at 130K.
