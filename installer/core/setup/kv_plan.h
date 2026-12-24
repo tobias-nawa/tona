@@ -71,7 +71,7 @@ Settings idle_card(const Settings& s);
 
 // RAM limit the setup writes for a machine with `total_gb` GB of RAM: what the engine's own rule leaves
 // (effective_ram_reserve_gb: its policy reserve, at most a fifth of the RAM, at least 2 GB), at least 8 GB
-double engine_ram_limit_gb(double total_gb);
+double engine_ram_limit_gb(double total_gb, const std::string& priority = "balanced");
 
 // One plain sentence when the programs open now hold at least twice the engine's floor of graphics memory; empty
 // otherwise. Closing them gives more context.

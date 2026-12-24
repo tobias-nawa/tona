@@ -71,11 +71,37 @@ void test_a_changed_variable_gives_the_fresh_answer() {
     }
 }
 
+// "Work first" on the priority page reaches the sums of the setup: the RAM limit and the VRAM reserve follow the
+// settings, never the environment of the setup
+void test_the_priority_of_the_settings_reaches_the_reserves() {
+    unset_env("TONA_PRIORITY");
+    const double work = in::engine_ram_limit_gb(64.0, "work"), balanced = in::engine_ram_limit_gb(64.0, "balanced"),
+                 tona = in::engine_ram_limit_gb(64.0, "tona");
+    EXPECT(work < balanced && balanced < tona);
+    set_env("TONA_PRIORITY", "work");  // the environment changes nothing of what the settings say
+    EXPECT(in::engine_ram_limit_gb(64.0, "tona") == tona);
+    EXPECT(in::engine_ram_limit_gb(64.0, "balanced") == balanced);
+    for (const char* backend : {"hip", "cuda"}) {
+        in::Settings s = card(backend, 16.0);
+        s.priority = "work";
+        const double reserve_work = in::engine_reserve_gb(s);
+        s.priority = "tona";
+        // the CUDA engine keeps its own floor whatever the priority (cuda_default_reserve_mb)
+        EXPECT(std::string(backend) == "cuda" ? in::engine_reserve_gb(s) <= reserve_work
+                                              : in::engine_reserve_gb(s) < reserve_work);
+        set_env("TONA_PRIORITY", "tona");
+        s.priority = "work";
+        EXPECT(in::engine_reserve_gb(s) == reserve_work);
+    }
+    unset_env("TONA_PRIORITY");
+}
+
 }  // namespace
 
 int main() {
     return run("engine_memory", [] {
         test_a_changed_setting_gives_the_fresh_answer();
         test_a_changed_variable_gives_the_fresh_answer();
+        test_the_priority_of_the_settings_reaches_the_reserves();
     });
 }

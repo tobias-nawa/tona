@@ -70,8 +70,9 @@ CardTerms card_terms(const Settings& s, int agents, int64_t asked) {
     t.copy_bytes_per_s = link * inkling::kCudaCopyLinkShare;
     const auto total = static_cast<size_t>(s.vram_total_gb * GB);
     if (total > 0) {
-        t.reserve_at = [total](size_t free_vram) {
-            return tona::cuda::cuda_startup_reserve_bytes(free_vram, total, false, false);
+        const tona::backend::Priority prio = tona::backend::priority_of(s.priority);
+        t.reserve_at = [total, prio](size_t free_vram) {
+            return tona::cuda::cuda_startup_reserve_bytes(free_vram, total, false, false, prio);
         };
     }
     t.whole_card = static_cast<size_t>(std::max(0.0, s.vram_total_gb * GB - tona::backend::kCudaContextBytes));

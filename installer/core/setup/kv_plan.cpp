@@ -408,8 +408,9 @@ Settings idle_card(const Settings& s) {
     return t;
 }
 
-double engine_ram_limit_gb(double total_gb) {
-    return std::max(8.0, std::floor(total_gb - backend::effective_ram_reserve_gb(backend::priority(), total_gb)));
+double engine_ram_limit_gb(double total_gb, const std::string& priority) {
+    return std::max(8.0,
+                    std::floor(total_gb - backend::effective_ram_reserve_gb(backend::priority_of(priority), total_gb)));
 }
 
 std::string desktop_use_note(const Settings& s) {
@@ -426,7 +427,7 @@ int kv_card_context(const std::string& model, const std::string& drafter, double
     Settings s;
     s.backend = "hip", s.model = model, s.seqs = 1;
     s.vram_gb = std::floor(card_gb * 1.073741824 * 10) / 10;  // an idle card: the engine takes its reserve off
-    s.ram_gb = engine_ram_limit_gb(ram_gb * 1.073741824);
+    s.ram_gb = engine_ram_limit_gb(ram_gb * 1.073741824, s.priority);
     s.drafter = drafter;
     // The card has to hold the dense weights and the experts one token reads (the preflight's rule, model_memory.h):
     // with less, every token reads experts from RAM, a speed nobody has measured. The engine's own planner may still
@@ -456,7 +457,7 @@ int kv_unified_context(const std::string& model, const std::string& drafter, dou
     Settings s;
     s.backend = "metal", s.model = model, s.seqs = 1, s.drafter = drafter;
     s.vram_gb = std::floor(working_set_gib * 1.073741824 * 10) / 10;
-    s.ram_gb = engine_ram_limit_gb(ram_gib * 1.073741824);
+    s.ram_gb = engine_ram_limit_gb(ram_gib * 1.073741824, s.priority);
     return kv_unified_context(s, resident_gb);
 }
 

@@ -150,7 +150,7 @@ bool holds_weights(const Settings& s) {
 // The room as the engine counts it at its start: the RAM less its reserve, not the RAM share of "desktop"
 Settings engine_room(const Settings& s) {
     Settings p = s;
-    if (s.ram_total_gb > 0) p.ram_gb = engine_ram_limit_gb(s.ram_total_gb);
+    if (s.ram_total_gb > 0) p.ram_gb = engine_ram_limit_gb(s.ram_total_gb, s.priority);
     return p;
 }
 
@@ -187,7 +187,7 @@ public:
                 return e && pinned(*e);
             });
         }
-        s.ram_gb = engine_ram_limit_gb(h.ram_total / GB);
+        s.ram_gb = engine_ram_limit_gb(h.ram_total / GB, s.priority);
         s.ram_total_gb = h.ram_total / GB;
         if (const Gpu* g = pick(h)) {
             s.vram_gb = std::floor(static_cast<double>(g->vram_total) / GB * 10) / 10;
