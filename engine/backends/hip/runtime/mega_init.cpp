@@ -352,7 +352,9 @@ void Mega::release_host() noexcept {
 
 backend::Info Mega::info() const {
     const int64_t fast = kv_split_.planned() ? kv_split_.fast_ctx(max_ctx_) : (kv_host_ ? 0 : -1);
-    return {hip_arch_name(), vram_, pin_bytes_, kv_bytes_, kv_host_, slots_, kv_format_, fast};
+    backend::Info i{hip_arch_name(), vram_, pin_bytes_, kv_bytes_, kv_host_, slots_, kv_format_};
+    i.kv_fast_ctx = fast;  // by name: the fields between kv_format and kv_fast_ctx change (drafter_skipped)
+    return i;
 }
 
 }  // namespace tona::gpu
