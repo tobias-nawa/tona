@@ -26,21 +26,36 @@ public:
         : model_(std::move(model)), cache_bytes_(cache_bytes) {}
 
     std::string read(const mineru::Rgb& image, const std::string& prompt, int max_new_tokens) override {
+        mineru::GenerateResult out = model_->generate(request(image, prompt, max_new_tokens));
+        if (out.finish == mineru::FinishReason::Cancelled) throw mineru::Cancelled();
+        // A answer cut at the token limit is kept: the reference run does the same with its own limit
+        return std::move(out.text);
+    }
+    std::vector<std::string> read_many(const std::vector<Item>& items) override {
+        std::vector<mineru::GenerateRequest> reqs;
+        for (const Item& it : items) reqs.push_back(request(*it.image, it.prompt, it.max_new_tokens));
+        std::vector<std::string> answers;
+        for (mineru::GenerateResult& r : model_->generate_many(reqs)) {
+            if (r.finish == mineru::FinishReason::Cancelled) throw mineru::Cancelled();
+            answers.push_back(std::move(r.text));
+        }
+        return answers;
+    }
+    int batch_size() const override { return model_->batch_size(); }
+    void set_cancel(const std::atomic<bool>* cancel) override { cancel_ = cancel; }
+    uint64_t cache_bytes() const override { return cache_bytes_; }
+
+private:
+    mineru::GenerateRequest request(const mineru::Rgb& image, const std::string& prompt, int max_new_tokens) const {
         mineru::GenerateRequest req;
         req.image = {image.data.data(), image.width, image.height};
         req.prompt = prompt;
         req.max_tokens = max_new_tokens;
         req.sampling = page_sampling();
         req.cancel = cancel_;
-        mineru::GenerateResult out = model_->generate(req);
-        if (out.finish == mineru::FinishReason::Cancelled) throw mineru::Cancelled();
-        // A answer cut at the token limit is kept: the reference run does the same with its own limit
-        return std::move(out.text);
+        return req;
     }
-    void set_cancel(const std::atomic<bool>* cancel) override { cancel_ = cancel; }
-    uint64_t cache_bytes() const override { return cache_bytes_; }
 
-private:
     std::unique_ptr<mineru::Model> model_;
     uint64_t cache_bytes_;
     const std::atomic<bool>* cancel_ = nullptr;
