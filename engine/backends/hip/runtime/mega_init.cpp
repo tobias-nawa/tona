@@ -352,8 +352,15 @@ void Mega::release_host() noexcept {
 
 backend::Info Mega::info() const {
     const int64_t fast = kv_split_.planned() ? kv_split_.fast_ctx(max_ctx_) : (kv_host_ ? 0 : -1);
-    backend::Info i{hip_arch_name(), vram_, pin_bytes_, kv_bytes_, kv_host_, slots_, kv_format_};
-    i.kv_fast_ctx = fast;  // by name: the fields between kv_format and kv_fast_ctx change (drafter_skipped)
+    backend::Info i;  // every field by name: a field added to Info cannot shift another one
+    i.name = hip_arch_name();
+    i.vram_bytes = vram_;
+    i.pinned_bytes = pin_bytes_;
+    i.kv_bytes = kv_bytes_;
+    i.kv_host = kv_host_;
+    i.expert_slots = slots_;
+    i.kv_format = kv_format_;
+    i.kv_fast_ctx = fast;
     return i;
 }
 
