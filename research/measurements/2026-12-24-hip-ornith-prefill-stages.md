@@ -140,3 +140,16 @@ Attention work, causal: 2 x n_head x head_dim x N^2 per attention layer; n_head 
   is not measured yet (each 10 TFLOPS gained saves 5.4 s at 128K).
 - Next in size at 128K: DeltaNet input projections 7.4%, expert gate/up 7.2%, expert down 4.5%; each one is a GEMM whose
   rate was not measured here.
+
+## Repeat in a reserved quiet window
+
+The first runs overlapped builds on the same machine (host side only; the stage times are GPU time). Both lengths were
+repeated with no other build or test running, two fresh starts each:
+
+| Length | Run 1 | Run 2 | Difference | Flash attention (run 1 / run 2) |
+|---|---|---|---|---|
+| 32K | 7,766 ms | 7,750 ms | 0.21% | see server logs, same share as above |
+| 128K | 52,229 ms | 52,442 ms | 0.41% | 58% of the pass in both |
+
+Both are within 3%. The table above (first runs) differs from the repeat by 0.2% at 32K (7,774 vs 7,750 ms) and 0.0% at
+128K (52,241 vs 52,229 ms).
