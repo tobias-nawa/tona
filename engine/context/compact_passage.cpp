@@ -87,6 +87,17 @@ bool exceeds_room(const Message* first, size_t n, size_t cap_tokens, const Token
     return static_cast<double>(bytes) / bytes_per_token(first, n, count) > static_cast<double>(cap_tokens);
 }
 
+RecallOptions recall_options(const CompactParams& p) {
+    RecallOptions o;
+    o.words = p.recall_words;
+    o.cover_known_only = p.recall_cover_known;
+    o.shared_start = p.recall_shared_start;
+    o.contained = p.recall_contained;
+    o.unknown_weight = p.recall_unknown_weight;
+    o.search_fallback = p.recall_search_fallback;
+    return o;
+}
+
 bool holds_long_user_text(const Message* first, size_t n, size_t cap_tokens, const TokenCounter& count) {
     for (size_t i = 0; i < n; i++) {
         if (first[i].role == "user" && exceeds_room(&first[i], 1, cap_tokens, count)) return true;

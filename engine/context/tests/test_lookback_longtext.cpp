@@ -348,6 +348,20 @@ void test_four_and_six_texts() {
     }
 }
 
+// One pasted text and many whole sections that hit the same question: the text keeps a share of the room that does not
+// shrink with the number of whole sections after it (only as many of them as the count allows come back)
+// The room shared by the sections still to come: one pasted text with 20 whole sections that also hit gets a share of
+// the count, not of all 21 hits (the old code divided by every later hit), and up to three hits it is as it was
+void test_sections_to_come() {
+    const size_t sections = CompactParams{}.recall_sections;
+    CHECK(sections_to_come(true, 0, 20, sections) == 1 + sections);
+    CHECK(sections_to_come(true, 5, 5, sections) == 1 + 5 + sections);
+    CHECK(sections_to_come(false, 0, 2, sections) == 3);
+    CHECK(sections_to_come(false, 0, 20, sections - 1) == sections - 1);
+    CHECK(sections_to_come(true, 0, 2, sections) == 3);  // three hits: a third each, as before
+    CHECK(sections_to_come(true, 0, 0, sections) == 1);
+}
+
 // A question that matches nothing brings nothing, also with three long texts in the chat
 void test_unrelated_question_with_three_texts() {
     CompactParams p;
@@ -393,6 +407,7 @@ int main() {
     test_name_beside_similar_words();
     test_names_spread_over_three_texts();
     test_four_and_six_texts();
+    test_sections_to_come();
     test_unrelated_question_with_three_texts();
     test_passage_scoring_time();
     std::printf("test_lookback_longtext: all checks passed\n");
