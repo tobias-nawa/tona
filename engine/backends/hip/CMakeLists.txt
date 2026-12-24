@@ -80,7 +80,8 @@ add_library(tona_gpu STATIC
     runtime/inkling/dspark_kernels.hip runtime/inkling/dspark.hip
     runtime/inkling/moe_kernels.hip runtime/inkling/moe.hip
     runtime/inkling/weights.hip runtime/inkling/forward.hip runtime/inkling/forward_fit.hip runtime/inkling/pick_counts.hip runtime/inkling/read_counts.hip runtime/inkling/decode.hip
-    runtime/inkling/expert_mv.hip runtime/inkling/visit.hip runtime/inkling/backend.hip runtime/inkling/state_copy.hip runtime/inkling/card_rates.hip
+    runtime/inkling/expert_mv.hip runtime/inkling/visit.hip runtime/inkling/backend.hip runtime/inkling/state_copy.hip
+    runtime/inkling/region.hip runtime/inkling/card_rates.hip
     models/ministral3/kernels.hip models/ministral3/decode_kernels.hip
     models/ministral3/prefill_fattn.hip models/ministral3/forward.hip models/ministral3/forward_kv.hip models/ministral3/forward_tap.hip models/ministral3/backend.hip
     models/granite_docling/kernels.hip models/granite_docling/decode_kernels.hip
@@ -359,6 +360,15 @@ target_include_directories(test_gpu_ministral3_slots PRIVATE ${PROJECT_SOURCE_DI
 target_link_libraries(test_gpu_ministral3_slots PRIVATE tona_gpu tona_cpu tona_model)
 add_test(NAME gpu_ministral3_slots COMMAND test_gpu_ministral3_slots)
 set_tests_properties(gpu_ministral3_slots PROPERTIES LABELS gpu)
+tona_hip_exe(test_gpu_inkling_slots tests/test_gpu_inkling_slots.cpp)
+set_source_files_properties(tests/test_gpu_inkling_slots.cpp PROPERTIES LANGUAGE HIP)
+target_include_directories(test_gpu_inkling_slots PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_gpu_inkling_slots PRIVATE tona_gpu tona_cpu tona_model)
+if(EXISTS ${PROJECT_SOURCE_DIR}/work/models/mini-inkling/mini-inkling.gguf)
+    add_test(NAME gpu_inkling_slots
+             COMMAND test_gpu_inkling_slots ${PROJECT_SOURCE_DIR}/work/models/mini-inkling/mini-inkling.gguf)
+    set_tests_properties(gpu_inkling_slots PROPERTIES LABELS "gpu;model")
+endif()
 
 tona_hip_exe(test_gpu_ministral3_layers tests/ministral3/test_gpu_ministral3_layers.hip)
 target_include_directories(test_gpu_ministral3_layers PRIVATE ${PROJECT_SOURCE_DIR})

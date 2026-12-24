@@ -129,6 +129,12 @@ public:
                hipStream_t st);
 
     void reset_state(hipStream_t st = nullptr);
+    // The first row of the global cache that belongs to the conversation that runs (Forward::set_region): position p
+    // lives in row row0 + p. The rings are state, not rows. The draft graphs hold the cache pointers and are captured
+    // again when the first row changes.
+    void set_region(int64_t row0) { row0_ = row0; }
+    // Rows [from, from + rows) of the global cache down to `to` (to < from)
+    void move_rows(int64_t from, int64_t to, int64_t rows, hipStream_t st);
     size_t state_bytes() const;
     size_t kv_row_bytes() const;
     // Pieces of the drafter's state and of its first n_pos cache rows, host side in order, appended to `out`
@@ -152,6 +158,9 @@ private:
         int64_t ring = 0;
     };
 
+    // The cache pointers a pass of the current conversation uses: the global layer from the first row of its region
+    _Float16* k_cache(const Layer& L) const { return L.is_swa ? L.K_cache : L.K_cache + (size_t)(row0_ * nkv_ * hd_); }
+    _Float16* v_cache(const Layer& L) const { return L.is_swa ? L.V_cache : L.V_cache + (size_t)(row0_ * nkv_ * hd_); }
     void* alloc_dev(size_t bytes);
     void release() noexcept;
     DevMat upload_mat(const TensorInfo* t);
@@ -192,6 +201,7 @@ private:
     const void* draft_lm_w_[kMaxBlock + 1] = {};
     const float* draft_anc_[kMaxBlock + 1] = {};
     bool draft_warm_[kMaxBlock + 1] = {};
+    int64_t row0_ = 0, draft_row0_[kMaxBlock + 1] = {};
     bool graph_on_ = true;
     DeviceArena arena_;  // device buffers from large blocks (device_arena.h)
     size_t vram_ = 0;

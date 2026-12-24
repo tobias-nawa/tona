@@ -5,6 +5,7 @@
 // of the next chunk runs while the CPU copies the last one, on several threads) with a time limit per chunk, so a
 // stash can no longer stand for good when the host runs short of memory
 // (research/measurements/2026-11-01-stash-hang.md).
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -33,18 +34,23 @@ void cross(bool to_host, const std::vector<Region>& regions, const GuardedCopy::
     if (!ok) throw backend::CopyStalled(std::string("Inkling: ") + what + " copy stalled");
 }
 
-// One global slot: an int8 slot is one buffer of n8 bytes, an F16 slot is K then V of nb bytes each
-template <class Slot>
-void add_global_slot(const Slot& s, uint8_t*& host, size_t n8, size_t nb, std::vector<Region>& out) {
+// One global slot: an int8 slot is one buffer of n8 bytes, an F16 slot is K then V of nb bytes each. The pointers are
+// those of the conversation's region (Forward::kptr).
+struct SlotPtrs {
+    _Float16 *k, *v;
+    uint8_t* k8;
+};
+
+void add_global_slot(const SlotPtrs& p, uint8_t*& host, size_t n8, size_t nb, std::vector<Region>& out) {
     auto add = [&](auto* dev, size_t n) {
         out.push_back({host, const_cast<void*>(static_cast<const void*>(dev)), n});
         host += n;
     };
-    if (s.K8) {
-        add(s.K8, n8);
+    if (p.k8) {
+        add(p.k8, n8);
     } else {
-        add(s.K, nb);
-        add(s.V, nb);
+        add(p.k, nb);
+        add(p.v, nb);
     }
 }
 
@@ -70,6 +76,7 @@ std::vector<Region> Forward::state_regions(uint8_t* host) const {
 }
 
 std::vector<Region> Forward::kv_regions(uint8_t* host, int64_t n_pos) const {
+    if (n_pos > region_rows_) throw std::logic_error("Inkling: KV rows beyond the region of the conversation");
     std::vector<Region> out;
     const uint32_t n_core = h_.loop_end - h_.loop_start;
     const size_t nb = (size_t)n_pos * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
@@ -77,7 +84,8 @@ std::vector<Region> Forward::kv_regions(uint8_t* host, int64_t n_pos) const {
         (size_t)n_pos * (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
     for (uint32_t slot = 0; slot < slots_.size(); slot++) {
         const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
-        if (!h_.is_local(il)) add_global_slot(slots_[slot], host, n8, nb, out);
+        const Slot& s = slots_[slot];
+        if (!h_.is_local(il)) add_global_slot({kptr(s, false), vptr(s, false), k8ptr(s, false)}, host, n8, nb, out);
     }
     if (dspark_) dspark_->kv_regions(host, n_pos, out);
     return out;
@@ -111,10 +119,10 @@ std::vector<std::pair<const uint8_t*, size_t>> Forward::kv_planes() const {
         if (h_.is_local(il)) continue;
         const Slot& s = slots_[slot];
         if (s.K8) {
-            v.emplace_back(s.K8, row8);
+            v.emplace_back(k8ptr(s, false), row8);
         } else {
-            v.emplace_back(reinterpret_cast<const uint8_t*>(s.K), row);
-            v.emplace_back(reinterpret_cast<const uint8_t*>(s.V), row);
+            v.emplace_back(reinterpret_cast<const uint8_t*>(kptr(s, false)), row);
+            v.emplace_back(reinterpret_cast<const uint8_t*>(vptr(s, false)), row);
         }
     }
     if (dspark_) dspark_->kv_planes(v);

@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -86,6 +87,14 @@ public:
     void rollback(int m);
     void reset();
     void set_pos(int64_t pos) { pos_ = pos; }
+    // The rows [row0, row0 + rows) of the global caches (the main layers' and the drafter's) that the conversation that
+    // runs owns (core/memory/kv_regions.h): position p lives in row row0 + p, and a pass that would end beyond `rows`
+    // throws before it writes, because the rows after the region belong to another conversation. The default is the
+    // whole cache. The decode and verify graphs hold the cache pointers: each first row has its own set.
+    void set_region(int64_t row0, int64_t rows);
+    int64_t region_rows() const { return region_rows_; }
+    // Rows [from, from + rows) of every global cache down to `to` (to < from), for a lone owner that moves down
+    void move_rows(int64_t from, int64_t to, int64_t rows);
     // Prompt-end state (conv histories + local window rings + optional DSpark state) and global KV export/import
     size_t state_bytes() const;
     size_t kv_row_bytes() const;
@@ -144,6 +153,20 @@ private:
         uint8_t* K8 = nullptr;                     // int8 cache of a global visit [max_ctx][kv8::row_bytes] (kv8_)
     };
 
+    // The cache of a global visit from the first row of the region; the ring of a local visit is state, not shifted
+    _Float16* kptr(const Slot& s, bool local) const { return local || !s.K ? s.K : s.K + (size_t)row0_ * kv_cells(); }
+    _Float16* vptr(const Slot& s, bool local) const { return local || !s.V ? s.V : s.V + (size_t)row0_ * kv_cells(); }
+    uint8_t* k8ptr(const Slot& s, bool local) const {
+        const size_t row = tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
+        return local || !s.K8 ? s.K8 : s.K8 + (size_t)row0_ * row;
+    }
+    size_t kv_cells() const { return (size_t)h_.n_head_kv * h_.head_dim; }
+    struct GraphSet {
+        hipGraphExec* exec = nullptr;
+        hipGraphExec* verify[kVerify + 1] = {};
+    };
+    std::map<int64_t, GraphSet> graph_sets_;  // the sets of the other first rows
+    int64_t row0_ = 0, region_rows_ = 0;
     float* alloc(size_t floats);
     uint8_t* alloc_kv8(size_t cells);  // the int8 cache of one global visit
     void release() noexcept;
