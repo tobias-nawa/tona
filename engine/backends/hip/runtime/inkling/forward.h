@@ -22,6 +22,7 @@
 #include "backends/hip/runtime/inkling/weights.h"
 #include "base/env.h"
 #include "core/backend_types.h"
+#include "core/memory/state_block.h"
 #include "models/inkling/inkling2_loop.h"
 #include "models/inkling/vram_constants.h"
 #include "models/kv_int8.h"
@@ -120,6 +121,11 @@ public:
     void* kv_block() const { return kv_block_; }
     size_t kv_block_bytes() const { return kv_block_floats_ * sizeof(float); }
     void kv_block_clear();
+    // The live rows of the conversations (spans of rows) in the block, in host memory and back; the pieces and their
+    // rules are listed at the start (kv_state_), so a plane that is not listed stops the start
+    size_t kv_saved_bytes(const std::vector<backend::RowSpan>& live) const;
+    void kv_block_save(uint8_t* host, const std::vector<backend::RowSpan>& live);
+    void kv_block_load(const uint8_t* host, const std::vector<backend::RowSpan>& live);
     // what the driver holds for the weights, the buffers and caches, and the drafter, each hipMalloc rounded up to its
     // granule (device_arena.h), and the allocations behind them
     struct ArenaTotals {
@@ -180,6 +186,7 @@ private:
     void carve_kv(int64_t max_ctx);  // one allocation for the planes of all global visits (see kv_block())
     float* kv_carve(size_t floats);  // the next slice of it, aligned like an arena slice
     size_t kv_carved_floats_ = 0;
+    int kv_planes_ = 0;
     void release() noexcept;
     void alloc_buffers();
     void alloc_slots(int64_t max_ctx);
@@ -262,6 +269,7 @@ private:
     std::vector<Slot> slots_;
     DeviceArena arena_;  // the buffers of alloc(), from large blocks (device_arena.h)
     size_t vram_ = 0;
+    std::unique_ptr<backend::StateBlock> kv_state_;
     float* kv_block_ = nullptr;
     size_t kv_block_floats_ = 0;
     float *hist_, *hist_snap_, *hist_steps_ = nullptr;  // conv states, save point, and per-step verify snapshots

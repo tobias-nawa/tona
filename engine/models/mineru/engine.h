@@ -47,6 +47,9 @@ public:
     virtual void drop_gpu() {}
     // A new page starts: a leased GPU path that moved to the CPU for the last page tries the card again
     virtual void begin_page() {}
+    // A group of regions is about to be read (`calls_left` groups of the page remain, this one included): a leased GPU
+    // path that is on the CPU asks for the card again when that pays; one group is never split between the two
+    virtual void begin_region(int /*calls_left*/) {}
     virtual int max_seqs() const { return 1; }
     // Image features of several images, one vector each; empty vectors when `cancel` stopped it
     virtual std::vector<std::vector<float>> encode_images(const std::vector<const PreparedImage*>& imgs,

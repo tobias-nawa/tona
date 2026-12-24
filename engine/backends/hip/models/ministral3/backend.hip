@@ -129,52 +129,44 @@ public:
             if (!s.pending.empty()) return 0;
         return fw_->kv_block_bytes();
     }
+    // The rows each conversation holds (its region, the positions below its length)
+    std::vector<backend::RowSpan> live_rows() const {
+        std::vector<backend::RowSpan> live;
+        for (int s = 0; s < kSlots; s++) {
+            const backend::KvSeg* seg = slot_active(s) ? regions_.find(s) : nullptr;
+            const size_t n = slots_[(size_t)s].tokens.size();
+            if (seg && n > 0) live.push_back({static_cast<size_t>(seg->row0), n});
+        }
+        return live;
+    }
     void* lend_scratch(size_t bytes) override {
         if (bytes == 0 || bytes > fw_->kv_block_bytes() || lend_capacity() == 0) return nullptr;
-        size_t need = 0;
-        for (int s = 0; s < kSlots; s++)
-            if (slot_active(s)) need += slots_[(size_t)s].tokens.size() * fw_->kv_row_bytes();
+        const std::vector<backend::RowSpan> live = live_rows();
+        const size_t need = fw_->kv_saved_bytes(live);
         if (static_cast<int64_t>(need) > backend::host_room_now(backend::free_ram_bytes()).leave_floor) return nullptr;
-        const int cur = cur_;
         try {
-            for (int s = 0; s < kSlots; s++) {
-                parked_[(size_t)s].clear();
-                const int64_t n = slot_active(s) ? static_cast<int64_t>(slots_[(size_t)s].tokens.size()) : 0;
-                if (n <= 0) continue;
-                cur_ = s, bind();
-                parked_[(size_t)s].resize((size_t)n * fw_->kv_row_bytes());
-                fw_->export_kv(parked_[(size_t)s].data(), n, [] {});
-            }
+            parked_.assign(need, 0);
+            fw_->kv_block_save(parked_.data(), live);
         } catch (const std::exception&) {
-            for (auto& p : parked_) p = {};
-            cur_ = cur, bind();
+            parked_ = {};
             return nullptr;
         }
-        cur_ = cur, bind();
         void* p = loan_.lend(bytes, fw_->kv_block(), fw_->kv_block_bytes(), [] {});
-        if (!p)
-            for (auto& v : parked_) v = {};
+        if (!p) parked_ = {};
         return p;
     }
     void return_scratch() override {
-        const int cur = cur_;
+        const std::vector<backend::RowSpan> live = live_rows();
         if (hipMemset(fw_->kv_block(), 0, fw_->kv_block_bytes()) != hipSuccess)
             std::fprintf(stderr, "HIP mistral3: clearing the cache block failed\n");
-        for (int s = 0; s < kSlots; s++) {
-            std::vector<uint8_t>& rows = parked_[(size_t)s];
-            if (rows.empty()) continue;
-            try {
-                cur_ = s, bind();
-                fw_->import_kv(rows.data(), static_cast<int64_t>(slots_[(size_t)s].tokens.size()));
-            } catch (const std::exception& e) {
-                std::fprintf(stderr,
-                             "HIP mistral3: the rows of slot %d did not come back (%s): the conversation starts over\n",
-                             s, e.what());
-                deactivate_slot(s);
-            }
-            rows = {};
+        try {
+            fw_->kv_block_load(parked_.data(), live);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "HIP mistral3: the rows did not come back (%s): the conversations start over\n",
+                         e.what());
+            for (int s = 0; s < kSlots; s++) deactivate_slot(s);
         }
-        cur_ = cur, bind();
+        parked_ = {};
         loan_.give_back();
     }
 
@@ -350,7 +342,7 @@ private:
     std::vector<float> logits_, multi_;
     std::array<Slot, kSlots> slots_;
     backend::ScratchLoan loan_;
-    std::array<std::vector<uint8_t>, kSlots> parked_;  // the rows of a loan
+    std::vector<uint8_t> parked_;  // the live rows of both conversations while the block is lent
     int cur_ = 0;
     int blocker_ = -1;
     backend::Info info_;

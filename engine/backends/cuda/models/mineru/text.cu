@@ -26,16 +26,16 @@ struct DevLayer {
     float *attn_norm, *ffn_norm, *q_bias, *k_bias, *v_bias;
 };
 
-uint8_t* upload_q8(Arena& a, const TensorInfo& t) {
+uint8_t* upload_q8(Arena& a, const std::string& name, const TensorInfo& t) {
     if (t.type != kGgmlQ8_0) throw GpuFailed("the text model of the reader needs Q8_0 weights: " + t.name);
-    uint8_t* p = a.take<uint8_t>(static_cast<int64_t>(t.bytes));
+    uint8_t* p = a.take<uint8_t>(name, static_cast<int64_t>(t.bytes));
     check(cudaMemcpy(p, t.data, t.bytes, cudaMemcpyHostToDevice), "weights to the card");
     return p;
 }
 
-float* upload_f32(Arena& a, const TensorInfo& t) {
+float* upload_f32(Arena& a, const std::string& name, const TensorInfo& t) {
     const std::vector<float> v = ref::f32_vector(t);
-    float* p = a.take<float>(static_cast<int64_t>(v.size()));
+    float* p = a.take<float>(name, static_cast<int64_t>(v.size()));
     check(cudaMemcpy(p, v.data(), v.size() * 4, cudaMemcpyHostToDevice), "parameters to the card");
     return p;
 }
@@ -96,14 +96,10 @@ private:
     std::vector<TextRow> rows_host_;
 };
 
-int64_t text_bytes(const ReaderBuild& b) {
-    const ReaderBytes need = reader_bytes(*b.text, *b.text_weights, *b.vision, *b.vision_weights, b.limits);
-    // every piece starts on 256 bytes: 7 matrices and 5 vectors per layer, and the pieces besides
-    return need.text_weights + need.text_kv + need.text_work + (12 * int64_t(b.text->n_layer) + 40) * 256;
-}
+int64_t text_bytes(const ReaderBuild& b) { return mineru::pieces_bytes(text_pieces(b)); }
 
 CudaText::CudaText(const ReaderBuild& b, const GpuArena& lent)
-    : hp_(*b.text), limits_(b.limits), arena_(lent, text_bytes(b)) {
+    : hp_(*b.text), limits_(b.limits), arena_(lent, text_pieces(b)) {
     check(cudaStreamCreateWithFlags(&st_, cudaStreamNonBlocking), "stream");
     int optin = 0;
     check(cudaDeviceGetAttribute(&optin, cudaDevAttrMaxSharedMemoryPerBlockOptin, 0), "device attribute");
@@ -120,38 +116,43 @@ void CudaText::upload(const TextWeights& tw) {
     if (hp_.head_dim != 64 && hp_.head_dim != 128) {
         throw GpuFailed("the reader text model has no kernel for this head size");
     }
-    tok_embd_ = upload_q8(arena_, *tw.tok_embd);
-    out_norm_ = upload_f32(arena_, *tw.out_norm);
-    for (const TextLayerWeights& l : tw.layers) {
-        layers_.push_back({upload_q8(arena_, *l.q), upload_q8(arena_, *l.k), upload_q8(arena_, *l.v),
-                           upload_q8(arena_, *l.o), upload_q8(arena_, *l.gate), upload_q8(arena_, *l.up),
-                           upload_q8(arena_, *l.down), upload_f32(arena_, *l.attn_norm),
-                           upload_f32(arena_, *l.ffn_norm), upload_f32(arena_, *l.q_bias),
-                           upload_f32(arena_, *l.k_bias), upload_f32(arena_, *l.v_bias)});
+    tok_embd_ = upload_q8(arena_, "x.tok_embd", *tw.tok_embd);
+    out_norm_ = upload_f32(arena_, "x.out_norm", *tw.out_norm);
+    for (size_t i = 0; i < tw.layers.size(); ++i) {
+        const TextLayerWeights& l = tw.layers[i];
+        const std::string x = "x" + std::to_string(i);
+        layers_.push_back({upload_q8(arena_, x + ".q", *l.q), upload_q8(arena_, x + ".k", *l.k),
+                           upload_q8(arena_, x + ".v", *l.v), upload_q8(arena_, x + ".o", *l.o),
+                           upload_q8(arena_, x + ".gate", *l.gate), upload_q8(arena_, x + ".up", *l.up),
+                           upload_q8(arena_, x + ".down", *l.down), upload_f32(arena_, x + ".attn_norm", *l.attn_norm),
+                           upload_f32(arena_, x + ".ffn_norm", *l.ffn_norm),
+                           upload_f32(arena_, x + ".q_bias", *l.q_bias), upload_f32(arena_, x + ".k_bias", *l.k_bias),
+                           upload_f32(arena_, x + ".v_bias", *l.v_bias)});
     }
     pages_per_seq_ = (hp_.n_ctx + kPageRows - 1) / kPageRows;
     n_pages_ = limits_.kv_tokens / kPageRows;
     cache_rows_ = int64_t{n_pages_} * kPageRows;
     const int64_t kvd = int64_t{hp_.n_head_kv} * hp_.head_dim, per_layer = cache_rows_ * kvd;
-    k_cache_ = arena_.take<Half>(per_layer * hp_.n_layer);
-    v_cache_ = arena_.take<Half>(per_layer * hp_.n_layer);
+    k_cache_ = arena_.take<Half>("kv.k", per_layer * hp_.n_layer);
+    v_cache_ = arena_.take<Half>("kv.v", per_layer * hp_.n_layer);
     const int64_t R = limits_.max_rows, d = hp_.n_embd, ff = hp_.n_ff;
-    w_.x = arena_.take<float>(R * d);
-    w_.y = arena_.take<float>(R * d);
-    w_.q = arena_.take<float>(R * d);
-    w_.k = arena_.take<float>(R * kvd);
-    w_.v = arena_.take<float>(R * kvd);
-    w_.gate = arena_.take<float>(R * ff);
-    w_.up = arena_.take<float>(R * ff);
-    w_.h = arena_.take<Half>(R * d);
-    w_.qr = arena_.take<Half>(R * d);
-    w_.att = arena_.take<Half>(R * d);
-    w_.act = arena_.take<Half>(R * ff);
-    w_.info = arena_.take<TextRow>(R);
-    w_.page_table = arena_.take<int>(int64_t{limits_.max_seqs} * pages_per_seq_);
-    w_.last_rows = arena_.take<int>(limits_.max_seqs);
-    w_.logits = arena_.take<float>(int64_t{limits_.max_seqs} * hp_.n_vocab);
-    w_.inv_freq = arena_.take<float>(hp_.head_dim / 2);
+    w_.x = arena_.take<float>("w.x", R * d);
+    w_.y = arena_.take<float>("w.y", R * d);
+    w_.q = arena_.take<float>("w.q", R * d);
+    w_.k = arena_.take<float>("w.k", R * kvd);
+    w_.v = arena_.take<float>("w.v", R * kvd);
+    w_.gate = arena_.take<float>("w.gate", R * ff);
+    w_.up = arena_.take<float>("w.up", R * ff);
+    w_.h = arena_.take<Half>("w.h", R * d);
+    w_.qr = arena_.take<Half>("w.qr", R * d);
+    w_.att = arena_.take<Half>("w.att", R * d);
+    w_.act = arena_.take<Half>("w.act", R * ff);
+    w_.info = arena_.take<TextRow>("w.info", R);
+    w_.page_table = arena_.take<int>("w.page_table", int64_t{limits_.max_seqs} * pages_per_seq_);
+    w_.last_rows = arena_.take<int>("w.last_rows", limits_.max_seqs);
+    w_.logits = arena_.take<float>("w.logits", int64_t{limits_.max_seqs} * hp_.n_vocab);
+    w_.inv_freq = arena_.take<float>("w.inv_freq", hp_.head_dim / 2);
+    arena_.done();
     std::vector<float> inv(static_cast<size_t>(hp_.head_dim / 2));
     for (size_t i = 0; i < inv.size(); ++i) {
         inv[i] = 1.0f / std::pow(hp_.rope_base, static_cast<float>(2 * i) / static_cast<float>(hp_.head_dim));

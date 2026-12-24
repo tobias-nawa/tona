@@ -24,11 +24,11 @@ int64_t reader_available() {
     return free_bytes - cfg.floor_bytes;
 }
 
-// The card reads pages only when asked for (TONA_READER_GPU=1) until its memory comes from the engine (lent between
-// passes); without it the reader stays on the CPU path
+// The card reads pages unless TONA_READER_GPU=0; its memory comes from the engine (lent between passes), so a chat
+// that runs or waits never shares the card with a page
 bool reader_probe(std::string& why) {
-    if (!env::flag("TONA_READER_GPU")) {
-        why = "TONA_READER_GPU is not set";
+    if (env::integer("TONA_READER_GPU", 1) == 0) {
+        why = "TONA_READER_GPU=0";
         return false;
     }
     return hip_device_present(why);

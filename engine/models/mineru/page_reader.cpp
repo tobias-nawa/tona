@@ -42,7 +42,15 @@ Rgb block_image(const Rgb& page, const Block& b) {
 // The second pass: every block that is read, in groups of what the reader takes at once. The crops of one group are
 // alive together, so a reader without a batched path (group of 1) holds one crop at a time as before.
 void read_regions(std::vector<Block>& blocks, const Rgb& page, BlockReader& reader, const std::atomic<bool>* cancel) {
-    const size_t group = static_cast<size_t>(std::max(1, reader.batch_size()));
+    size_t left = static_cast<size_t>(
+        std::count_if(blocks.begin(), blocks.end(), [](const Block& b) { return is_read_type(b.type); }));
+    size_t group = static_cast<size_t>(std::max(1, reader.batch_size()));
+    // The reader may change sides between two groups (the card is asked for again when no chat runs), so the group
+    // size is asked at the start of each one; the groups still to come are counted with the size of the last one
+    const auto start_group = [&] {
+        reader.begin_region(static_cast<int>((left + group - 1) / group));
+        group = static_cast<size_t>(std::max(1, reader.batch_size()));
+    };
     std::vector<Block*> todo;
     std::vector<Rgb> crops;
     auto flush = [&] {
@@ -55,9 +63,11 @@ void read_regions(std::vector<Block>& blocks, const Rgb& page, BlockReader& read
             todo[i]->content = answers[i];
             todo[i]->has_content = true;
         }
+        left -= std::min(left, todo.size());
         todo.clear();
         crops.clear();
     };
+    start_group();
     for (Block& b : blocks) {
         if (!is_read_type(b.type)) continue;
         check_cancel(cancel);
@@ -65,7 +75,7 @@ void read_regions(std::vector<Block>& blocks, const Rgb& page, BlockReader& read
         if (crop.width < 1 || crop.height < 1) continue;
         todo.push_back(&b);
         crops.push_back(std::move(crop));
-        if (todo.size() == group) flush();
+        if (todo.size() == group) flush(), start_group();
     }
     flush();
 }

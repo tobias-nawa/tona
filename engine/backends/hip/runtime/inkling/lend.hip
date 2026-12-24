@@ -12,9 +12,11 @@
 #include <stdexcept>
 
 #include "backends/hip/kernels/forward_util.h"
+#include "backends/hip/platform/guarded_copy.h"
 #include "backends/hip/runtime/inkling/backend.h"
 #include "backends/hip/runtime/inkling/device_arena.h"
 #include "backends/hip/runtime/inkling/forward.h"
+#include "base/stall.h"
 #include "core/memory/budget.h"
 #include "core/memory/host_leave.h"
 
@@ -40,15 +42,57 @@ void Forward::carve_kv(int64_t max_ctx) {
     kv_block_floats_ = total;
     kv_block_ = total ? alloc(total) : nullptr;
     kv_carved_floats_ = 0;
+    kv_state_ = std::make_unique<backend::StateBlock>(total * sizeof(float));
 }
 
+// One plane (K, V or the int8 rows of a global visit) and the padding after it; the plane keeps the rows below the
+// position of each conversation, the padding is rewritten by nobody
 float* Forward::kv_carve(size_t floats) {
     const size_t extent = slice_floats(floats);
     if (!kv_block_ || kv_carved_floats_ + extent > kv_block_floats_)
         throw std::logic_error("inkling: KV block overrun");
     float* p = kv_block_ + kv_carved_floats_;
+    const size_t at = kv_carved_floats_ * sizeof(float), bytes = floats * sizeof(float);
+    const size_t row = kv8_ ? kv8_row() : kv_cells() * sizeof(_Float16);
+    const std::string name = "plane" + std::to_string(kv_planes_++);
+    kv_state_->add({name, at, bytes, backend::StateRule::RowsPrefix, bytes, row});
+    if (extent * sizeof(float) > bytes)
+        kv_state_->add({name + ".pad", at + bytes, extent * sizeof(float) - bytes, backend::StateRule::Scratch});
     kv_carved_floats_ += extent;
     return p;
+}
+
+size_t Forward::kv_saved_bytes(const std::vector<backend::RowSpan>& live) const {
+    return kv_state_ ? kv_state_->saved_bytes(live) : 0;
+}
+
+namespace {
+std::vector<GuardedCopy::Region> block_regions(const backend::StateBlock& state, uint8_t* block, uint8_t* host,
+                                               const std::vector<backend::RowSpan>& live) {
+    std::vector<GuardedCopy::Region> out;
+    for (const backend::StateBlock::Run& r : state.runs(live)) {
+        out.push_back({host, block + r.offset, r.bytes});
+        host += r.bytes;
+    }
+    return out;
+}
+}  // namespace
+
+void Forward::kv_block_save(uint8_t* host, const std::vector<backend::RowSpan>& live) {
+    GuardedCopy& gc = GuardedCopy::get();
+    if (!gc.wait_idle({nullptr}, backend::STREAM_IDLE_S, nullptr))
+        throw backend::CopyStalled("Inkling: KV block save stalled");
+    const auto regions = block_regions(*kv_state_, reinterpret_cast<uint8_t*>(kv_block_), host, live);
+    if (!gc.to_host(regions, [] {})) throw backend::CopyStalled("Inkling: KV block save stalled");
+}
+
+void Forward::kv_block_load(const uint8_t* host, const std::vector<backend::RowSpan>& live) {
+    GuardedCopy& gc = GuardedCopy::get();
+    if (!gc.wait_idle({nullptr}, backend::STREAM_IDLE_S, nullptr))
+        throw backend::CopyStalled("Inkling: KV block load stalled");
+    const auto regions =
+        block_regions(*kv_state_, reinterpret_cast<uint8_t*>(kv_block_), const_cast<uint8_t*>(host), live);
+    if (!gc.to_device(regions, [] {})) throw backend::CopyStalled("Inkling: KV block load stalled");
 }
 
 void Forward::kv_block_clear() {
@@ -63,53 +107,45 @@ size_t Backend::lend_capacity() const {
 
 // The rows each resident conversation holds, in host memory; a copy that stalls or a host that has no room refuses the
 // loan before anything of the device changed
+std::vector<backend::RowSpan> Backend::live_rows() const {
+    std::vector<backend::RowSpan> live;
+    for (int s = 0; s < kSlots; s++) {
+        const backend::KvSeg* seg = rs_.active(s) ? rs_.regions().find(s) : nullptr;
+        const size_t n = slots_[(size_t)s].tokens.size();
+        if (seg && n > 0) live.push_back({static_cast<size_t>(seg->row0), n});
+    }
+    return live;
+}
+
 void* Backend::lend_scratch(size_t bytes) {
     if (bytes == 0 || bytes > fwd_->kv_block_bytes() || lend_capacity() == 0) return nullptr;
-    size_t need = 0;
-    for (int s = 0; s < kSlots; s++)
-        if (rs_.active(s)) need += slots_[(size_t)s].tokens.size() * kv_row_;
+    const std::vector<backend::RowSpan> live = live_rows();
+    const size_t need = fwd_->kv_saved_bytes(live);
     if (static_cast<int64_t>(need) > backend::host_room_now(backend::free_ram_bytes()).leave_floor) return nullptr;
-    const int cur = rs_.cur();
     try {
-        for (int s = 0; s < kSlots; s++) {
-            parked_[(size_t)s].clear();
-            const int64_t n = rs_.active(s) ? static_cast<int64_t>(slots_[(size_t)s].tokens.size()) : 0;
-            if (n <= 0) continue;
-            rs_.use(s);
-            parked_[(size_t)s].resize(static_cast<size_t>(n) * kv_row_);
-            fwd_->export_kv(parked_[(size_t)s].data(), n, [] {});
-        }
+        parked_.assign(need, 0);
+        fwd_->kv_block_save(parked_.data(), live);
     } catch (const std::exception&) {
-        for (auto& p : parked_) p = {};
-        rs_.use(cur);
+        parked_ = {};
         return nullptr;
     }
-    rs_.use(cur);
     void* p = loan_.lend(bytes, fwd_->kv_block(), fwd_->kv_block_bytes(), [] {});
-    if (!p)
-        for (auto& v : parked_) v = {};
+    if (!p) parked_ = {};
     return p;
 }
 
-// The rows go back to the places they came from. A copy that fails leaves that conversation without a cache: its rows
-// are released and the server reads it again from its prompt, never from rows that are not its own.
+// The rows go back to the places they came from. A copy that fails leaves the conversations without a cache: their rows
+// are released and the server reads them again from their prompts, never from rows that are not their own.
 void Backend::return_scratch() {
-    const int cur = rs_.cur();
+    const std::vector<backend::RowSpan> live = live_rows();
     fwd_->kv_block_clear();
-    for (int s = 0; s < kSlots; s++) {
-        std::vector<uint8_t>& rows = parked_[(size_t)s];
-        if (rows.empty()) continue;
-        try {
-            rs_.use(s);
-            fwd_->import_kv(rows.data(), static_cast<int64_t>(slots_[(size_t)s].tokens.size()));
-        } catch (const std::exception& e) {
-            std::fprintf(stderr, "Inkling: the rows of slot %d did not come back (%s): the conversation starts over\n",
-                         s, e.what());
-            rs_.deactivate(s);
-        }
-        rows = {};
+    try {
+        fwd_->kv_block_load(parked_.data(), live);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "Inkling: the rows did not come back (%s): the conversations start over\n", e.what());
+        for (int s = 0; s < kSlots; s++) rs_.deactivate(s);
     }
-    rs_.use(cur);
+    parked_ = {};
     loan_.give_back();
 }
 

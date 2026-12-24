@@ -126,8 +126,9 @@ private:
     SwapOps ops_{*this};
     backend::ResidentSlots<SwapOps, kSlots> rs_{ops_};
     backend::ScratchLoan loan_;
-    std::array<std::vector<uint8_t>, kSlots> parked_;  // the rows of a loan
-    std::vector<float> logits_;                        // [BMAX][vocab_real]
+    std::vector<uint8_t> parked_;  // the live rows of both conversations while the block is lent
+    std::vector<backend::RowSpan> live_rows() const;
+    std::vector<float> logits_;  // [BMAX][vocab_real]
     size_t kv_row_ = 0;
 };
 

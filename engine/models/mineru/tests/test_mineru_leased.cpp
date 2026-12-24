@@ -77,8 +77,10 @@ public:
         return true;
     }
     void on_take_back(std::function<void()> drop) override { drop_ = std::move(drop); }
-    bool wait_free(std::chrono::milliseconds) override { return ++waits, false; }
-    void take_back() {  // a chat arrives
+    bool wait_free(std::chrono::milliseconds) override { return ++waits, !busy && !chat_flag; }
+    double return_ms() const override { return return_cost_ms; }
+    double return_cost_ms = 0;  // what the last return of the range took
+    void take_back() {          // a chat arrives
         if (drop_) drop_();
     }
 
@@ -150,8 +152,8 @@ void test_leased_lifecycle(const Fixture& f) {
     Counts counts;
     const auto host = std::make_shared<FakeHost>();
     const auto model = leased_model(f, host, counts);
-    EXPECT(model->batch_size() == 16);
     model->begin_page();
+    EXPECT(model->batch_size() == 16);
     const GenerateResult on_card = model->generate(req);
     EXPECT(on_card.new_tokens > 0);  // the card's logits reach the sampler (the CPU engine reports no vocabulary)
     EXPECT(counts.builds == 1 && host->lends == 1 && counts.encodes == 1 && counts.forwards > 0);
@@ -244,6 +246,41 @@ void test_yield_and_smaller_shapes(const Fixture& f) {
     EXPECT(m->batch_size() == 1 && c.builds == 0 && m->generate(req).text == want.text);
 }
 
+// A page whose chat comes and goes between groups: the card is asked for again when no chat runs and the groups left
+// pay for the lend and the return; a group is never split, so a chat that arrives during one leaves it on the CPU
+void test_back_to_the_card(const Fixture& f) {
+    LoadOptions plain;
+    plain.n_threads = 2;
+    const auto cpu = Model::load(f.text, f.vision, plain);
+    const auto px = fx::page_like(280, 196);
+    const GenerateRequest req = request(px);
+    const GenerateResult want = cpu->generate(req);
+
+    Counts counts;
+    const auto host = std::make_shared<FakeHost>();
+    const auto model = leased_model(f, host, counts);
+    host->busy = true;  // a chat is there when the page starts
+    model->begin_page();
+    EXPECT(model->batch_size() == 1 && counts.builds == 0);
+    model->generate(req);  // the layout call, on the CPU
+    model->begin_region(3);
+    EXPECT(model->generate(req).text == want.text);  // group 1: the CPU time is measured
+    host->busy = false;                              // the chat ends
+    model->begin_region(2);
+    EXPECT(model->batch_size() == 16 && counts.builds == 1);  // back on the card for the groups left
+    EXPECT(model->generate(req).new_tokens > 0 && counts.encodes == 1);
+    host->busy = true;  // a chat again, before group 3: it reads on the CPU
+    model->begin_region(1);
+    EXPECT(model->generate(req).text == want.text && counts.encodes == 1);
+    host->busy = false;
+    host->return_cost_ms = 1e9;  // one short group left: a lend and return that long is never worth it
+    model->begin_region(1);
+    EXPECT(model->batch_size() == 1 && counts.builds == 1);
+    host->return_cost_ms = 0;
+    model->begin_region(4);  // more groups left: worth it again
+    EXPECT(model->batch_size() == 16);
+}
+
 }  // namespace
 
 int main() {
@@ -252,5 +289,6 @@ int main() {
         test_leased_lifecycle(f);
         test_batch_loses_the_card(f);
         test_yield_and_smaller_shapes(f);
+        test_back_to_the_card(f);
     });
 }
