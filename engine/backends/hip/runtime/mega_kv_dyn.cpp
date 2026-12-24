@@ -18,6 +18,8 @@ namespace tona::gpu {
 
 namespace {
 
+constexpr unsigned kShortVram = 1, kShortHost = 2;  // bits of Mega::kv_short_
+
 // Upload a patched copy of a canonical op template into an already-allocated device ops buffer.
 void upload_repatched(void* dst, const std::vector<MegaOp>& tmpl, const std::vector<SeqPtrPatch>& patches,
                       const std::vector<SeqBuf>& bufs, int s) {
@@ -253,18 +255,31 @@ bool Mega::kv_reserve(int64_t positions) {
         const GrowthPlan plan = scan_growth(seq_bufs_, kv_vmm_, s, positions);
         return !plan.need_host && plan.vmm_need == 0;
     };
-    return backend::kv_try_reserve(fits, [&] { ensure_kv_capacity(s, positions); });
+    const bool ok = backend::kv_try_reserve(fits, [&] { ensure_kv_capacity(s, positions); });
+    if (!ok) {
+        const GrowthPlan plan = scan_growth(seq_bufs_, kv_vmm_, s, positions);
+        kv_short_ = (plan.vmm_need > 0 ? kShortVram : 0) | (plan.need_host ? kShortHost : 0);
+    }
+    return ok;
 }
 
+// Per other active slot, what leaving would give back of the memory that ran short: a deactivated slot gives all it
+// holds, slot 0 (never deactivated, only reset) the pinned bytes above its first step and its VRAM only where the reset
+// shrinks it (scan_shrink). A slot that gives nothing back is never named, so dropping it cannot go on forever.
 int Mega::kv_blocker() const {
-    std::vector<size_t> held(static_cast<size_t>(n_seqs_), 0);
+    std::vector<size_t> back(static_cast<size_t>(n_seqs_), 0);
     for (int s = 0; s < n_seqs_; s++) {
-        if (!slot_table_.is_active(s)) continue;
-        for (const SeqBuf& b : seq_bufs_)
-            if (b.kind == backend::SlotBufKind::VmmDevice || b.kind == backend::SlotBufKind::SteppedHost)
-                held[static_cast<size_t>(s)] += b.cur_bytes[s];
+        if (s == cur_slot_ || !slot_table_.is_active(s)) continue;
+        const bool reset_only = s == 0, vram_shrinks = !reset_only || scan_shrink(seq_bufs_, kv_vmm_, s).shrink_vmm;
+        for (const SeqBuf& b : seq_bufs_) {
+            if (b.kind == backend::SlotBufKind::VmmDevice && (kv_short_ & kShortVram) && vram_shrinks)
+                back[static_cast<size_t>(s)] += b.cur_bytes[s];
+            if (b.kind == backend::SlotBufKind::SteppedHost && (kv_short_ & kShortHost))
+                back[static_cast<size_t>(s)] +=
+                    reset_only ? b.cur_bytes[s] - std::min(b.cur_bytes[s], b.initial_bytes()) : b.cur_bytes[s];
+        }
     }
-    return backend::kv_blocker_slot(held, cur_slot_);
+    return backend::kv_blocker_slot(back, cur_slot_);
 }
 
 void Mega::shrink_slot_kv(int s) {

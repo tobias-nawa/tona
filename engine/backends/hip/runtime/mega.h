@@ -368,7 +368,6 @@ private:
     MegaParams *params_host_ = nullptr, *d_params_ = nullptr;  // host copy pinned
     int wall_khz_ = 0;
     int64_t aborts_seen_ = 0;
-
     // Device buffers (selection; the rest only in the program)
     float* e_ = nullptr;  // per token [embedding | PLE vector], 2 * d
     float* logits_ = nullptr;
@@ -460,7 +459,8 @@ private:
     bool kv_host_ = false;  // in pinned RAM instead of VRAM (with kv_split_: from some cell on)
     KvSplit kv_split_;      // by position, when planned (kv_place.h)
     size_t pin_bytes_ = 0;
-    PinTier pin_tier_;  // gives pinned layers back under RAM pressure
+    unsigned kv_short_ = 0;  // what the last failed kv_reserve lacked (bits in mega_kv_dyn.cpp)
+    PinTier pin_tier_;       // gives pinned layers back under RAM pressure
     // Cost per expert for the planner (us): CPU (calibrated at start, falls back to 60 us; adapts under load and below
     // base, not with TONA_DETERMINISTIC, TONA_PLAN, TONA_CPU_ADAPT=0), GPU direct from RAM (30 us on PCIe 5.0 x16,
     // scaled to link via gpu/pcie_link.h; 2026-12-06-cpu-cost-calibrate.md), hit in VRAM.

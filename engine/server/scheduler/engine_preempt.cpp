@@ -157,25 +157,33 @@ bool Engine::admit_or_resume() {
 }
 
 void Engine::make_room() {
+    std::vector<std::pair<int, int>> dropped;
     for (bool again = true; again;) {
         again = false;
         for (size_t i = 0; i < act_.size() && !again; i++) {
             if (act_[i]->st->done) continue;
             const int v = gen_.room_blocker(*act_[i]->st);
-            if (v >= 0) again = resolve_room(i, v);
+            if (v >= 0) again = resolve_room(i, v, dropped);
         }
     }
 }
 
-// true: the situation changed (a conversation left its rows), look again
-bool Engine::resolve_room(size_t asker, int victim_slot) {
+// true: the situation changed (a conversation left its rows), look again. An idle victim is dropped once per asker: a
+// victim that is still named after its drop gave nothing back (a reset slot keeps its first step), and then the asker
+// ends, so the loop is bounded by the number of (asker, victim) pairs
+bool Engine::resolve_room(size_t asker, int victim_slot, std::vector<std::pair<int, int>>& dropped) {
     Act& a = *act_[asker];
     size_t vi = act_.size();
     for (size_t i = 0; i < act_.size(); i++)
         if (act_[i]->st->slot == victim_slot) vi = i;
     const bool prefilling =
         std::find(prefilling_slots_.begin(), prefilling_slots_.end(), victim_slot) != prefilling_slots_.end();
-    if (vi == act_.size() && !prefilling) return gen_.drop_idle(victim_slot), true;
+    const std::pair<int, int> pair{a.st->slot, victim_slot};
+    if (vi == act_.size() && !prefilling && std::find(dropped.begin(), dropped.end(), pair) == dropped.end()) {
+        dropped.push_back(pair);
+        gen_.drop_idle(victim_slot);
+        return true;
+    }
     if (vi < act_.size() && a.job->prio() <= act_[vi]->job->prio() && park_act(vi)) return true;
     fprintf(stderr, "%s Conversation on slot %d ends at its rows: the other conversation holds the rest\n",
             hms().c_str(), a.st->slot);

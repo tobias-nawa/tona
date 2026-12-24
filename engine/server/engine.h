@@ -12,6 +12,7 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "base/mem_pressure.h"
@@ -153,7 +154,8 @@ private:
     // The conversations of one buffer (backend::Backend::kv_blocker): before a pass, a stream whose next block needs
     // the rows of the other conversation gets them by parking or dropping that one; else the stream ends at its region
     void make_room();
-    bool resolve_room(size_t asker, int victim_slot);
+    // dropped: the (asker slot, victim slot) pairs already dropped in this make_room, so no pair is dropped twice
+    bool resolve_room(size_t asker, int victim_slot, std::vector<std::pair<int, int>>& dropped);
     bool room_blocked_ = false;  // the last admission found its rows held by a conversation that is answering
     void cleanup_parked();
     bool wait_for_work();

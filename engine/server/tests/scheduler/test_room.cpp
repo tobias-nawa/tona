@@ -5,6 +5,8 @@
 // the other.
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
+#include <future>
 #include <memory>
 #include <string>
 #include <thread>
@@ -102,6 +104,19 @@ public:
 private:
     bool swap_ = true;
     int last_ = 0;
+};
+
+// A backend whose rows never grow past `limit_` and whose blocker is always the other slot, as when the other slot is
+// reset but keeps its first step and so gives nothing back: the engine must end the asker and not drop it again and
+// again
+class StuckBackend : public PreemptBackend {
+public:
+    explicit StuckBackend(int64_t limit) : PreemptBackend(2, VOCAB, 512, false), limit_(limit) {}
+    bool kv_reserve(int64_t positions) override { return positions <= limit_; }
+    int kv_blocker() const override { return 1 - slot(); }
+
+private:
+    int64_t limit_;
 };
 
 struct Harness {
@@ -264,6 +279,24 @@ void test_a_failed_swap_leaves_a_defined_state(Harness& h) {
     EXPECT(got_a == want_a && got_b == want_b);
 }
 
+// A conversation that cannot grow and whose named blocker gives nothing back ends at its rows ("length") and the engine
+// goes on; without the bound of one drop per (asker, victim) pair the engine thread never leaves make_room
+void test_a_blocker_that_gives_nothing_back_ends_the_asker(Harness& h) {
+    tona::test::set_env("TONA_AUTO_PREEMPT", "1");
+    StuckBackend be(12);
+    Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+    Engine eng(gen, *h.tok);
+    auto j = make_job({1, 2, 3, 4}, 60, "main");
+    eng.submit(j);
+    auto done = std::async(std::launch::async, [&] { return collect(*j); });
+    if (done.wait_for(std::chrono::seconds(10)) != std::future_status::ready) {
+        EXPECT(false);  // make_room never returned: the same victim is dropped again and again
+        std::_Exit(1);
+    }
+    EXPECT(j->error.empty());
+    EXPECT(done.get().size() < 200);  // it ended long before 60 tokens of text
+}
+
 }  // namespace
 
 int main() {
@@ -275,5 +308,6 @@ int main() {
         test_turns_on_a_swapping_backend(h);
         test_no_turns_without_a_swap(h);
         test_a_failed_swap_leaves_a_defined_state(h);
+        test_a_blocker_that_gives_nothing_back_ends_the_asker(h);
     });
 }
