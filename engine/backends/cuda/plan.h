@@ -13,6 +13,7 @@
 #include "backends/cuda/lru_cache.h"
 #include "backends/cuda/prefill_scratch.h"
 #include "core/backend_types.h"
+#include "core/memory/seq_kv_terms.h"
 #include "core/memory/vram_reserve.h"
 #include "models/kv_int8.h"
 #include "models/model_base.h"
@@ -194,8 +195,8 @@ inline size_t estimate_mtp_vram(const WeightPlan& wp, const Qwen35Hparams& h, co
     constexpr size_t kTruncRows = 41500 + 8192;  // MtpList::Wide + default TONA_MTP_DYN
     const size_t head_rb = (h.vocab > 0) ? (wp.dense_lm_head / h.vocab) : 0;
     const size_t trunc_head = std::min(static_cast<size_t>(h.vocab), kTruncRows) * head_rb;
-    const size_t mtp_kv = static_cast<size_t>(std::max(1, seqs)) * static_cast<size_t>(std::max<int64_t>(1, max_ctx)) *
-                          2 * sl.kv_half_one;
+    const size_t mtp_kv =
+        static_cast<size_t>(std::max<int64_t>(1, backend::counted_cells(seqs, max_ctx))) * 2 * sl.kv_half_one;
     const size_t mtp_scratch = 16ull * 1024 * 1024;
     return wp.mtp + trunc_head + mtp_kv + mtp_scratch;
 }
@@ -411,8 +412,12 @@ inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& 
     p.n_expert = static_cast<int>(h.n_expert);
     const size_t n_seq = static_cast<size_t>(std::max(1, lim.seqs));
     const int64_t vram_cells = std::min(lim.max_ctx, lim.kv_hot);
-    const size_t state_kv =
-        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, vram_cells)) * sl.kv_row());
+    const size_t state_first = 3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, vram_cells)) * sl.kv_row();
+    const size_t extra_kv = (n_seq - 1) * 3 * sl.recurrent +
+                            static_cast<size_t>(backend::counted_cells(lim.seqs, std::max<int64_t>(1, vram_cells)) -
+                                                std::max<int64_t>(1, vram_cells)) *
+                                sl.kv_row();
+    const size_t state_kv = state_first + extra_kv;
     p.kv_hot = lim.kv_hot;
     p.max_ctx = lim.max_ctx;
     size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
@@ -427,11 +432,16 @@ inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& 
 
     plan_host_tier(wp, lim, p);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
-    const size_t base_fixed = emb_vram + wp.dense + state_kv + kDecodeScratchBytes;
-    if (mtp_b > 0 && base_fixed + mtp_b <= usable) {
+    // The first conversation decides alone whether the MTP head fits; the others' bytes are reserved after it, as far
+    // as they fit (core/memory/seq_kv_terms.h), so a second conversation never takes the head or the start away
+    const size_t first_fixed = emb_vram + wp.dense + state_first + kDecodeScratchBytes;
+    const size_t mtp_first = lim.enable_mtp ? estimate_mtp_vram(wp, h, sl, 1, lim.max_ctx) : 0;
+    if (mtp_first > 0 && first_fixed + mtp_first <= usable) {
         p.mtp_enabled = true;
-        p.mtp_vram_bytes = mtp_b;
+        p.mtp_vram_bytes = mtp_first;
     }
+    const size_t extra = extra_kv + (p.mtp_enabled ? mtp_b - mtp_first : 0);
+    const size_t base_fixed = first_fixed + backend::reserved_extra(first_fixed + p.mtp_vram_bytes, extra, usable);
     p.prefill_scratch_bytes = 0;
     p.fixed_vram_bytes = base_fixed + p.mtp_vram_bytes;
     p.dense_fits = p.fixed_vram_bytes <= usable;

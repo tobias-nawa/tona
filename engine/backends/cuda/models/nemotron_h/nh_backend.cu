@@ -81,10 +81,9 @@ public:
         OffloadLimits lim = nh_read_limits(dev_, max_ctx_, seqs, dr_res);
         const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
         apply_outside(lim, okey);
-        const size_t seqs_n = static_cast<size_t>(seqs);
         int used = 0;  // experts a token uses in the MoE blocks
         for (const NemotronLayer& l : m.layers()) used = std::max<int>(used, static_cast<int>(l.n_used));
-        const KvShape shape{seqs_n, 0, sl.kv_row_bytes, sl.kv_row_bytes, 0, used};
+        const KvShape shape{1, 0, sl.kv_row_bytes, sl.kv_row_bytes, 0, used};
         NhOffloadPlan op = plan_lowering_ctx(
             lim,
             [&](const OffloadLimits& l) {

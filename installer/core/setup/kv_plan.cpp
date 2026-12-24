@@ -51,8 +51,8 @@ const kvrows::BackendRow& row_of(const std::string& backend, const std::string& 
     return kvrows::row_for(kvrows::model_of(model), backend_of(backend));
 }
 
-// Graphics memory the cache of all agents may take: the card less the dense weights, the extra conversations' state
-// and the minimum of expert slots, and at most the model's share of the memory
+// Graphics memory the cache may take: the card less the dense weights, the extra agents' state, the minimum of expert
+// slots, and at most the model's share of the memory
 double vram_allowance_gb(const kvrows::BackendRow& r, const Settings& s, int agents) {
     const ModelMemoryProfile& mem = model_memory_of(s);
     const double base = mem.vram_base_gb + std::max(0, agents - 1) * mem.vram_seq_gb;
@@ -69,10 +69,10 @@ bool engine_plans(const std::string& model) { return model == "inkling-2-mini-iq
 
 bool in_vram(const kvrows::BackendRow& r) { return r.placement == kvrows::Placement::Vram; }
 
-// Longest context per agent in tokens that the card holds for this many agents
+// Longest context in tokens for the first agent; the others sit in the allowance and grow later (seq_kv_terms.h)
 double vram_ctx_max(const std::string& backend, const Settings& s, int agents) {
     const kvrows::BackendRow& r = row_of(backend, s.model);
-    const double pos = kv_bytes_per_pos(backend, s.model, s.drafter) * std::max(1, agents);
+    const double pos = kv_bytes_per_pos(backend, s.model, s.drafter);
     return vram_allowance_gb(r, s, agents) * GB / pos;
 }
 
@@ -330,7 +330,7 @@ static int ram_ctx(const std::string& backend, const Settings& s, int agents) {
     const double room_gb = vram_allowance_gb(row_of(backend, s.model), s, agents);
     // No room for one agent: check() says so; on a known card the extra agents' pools get none
     if (room_gb <= 0) return agents > 1 && s.vram_gb > 0 ? 0 : by_ram;
-    const double by_vram = room_gb * GB / (pool * std::max(1, agents));
+    const double by_vram = room_gb * GB / pool;  // the first conversation's pool; the others grow later
     return static_cast<int>(std::min<double>(by_ram, by_vram));
 }
 

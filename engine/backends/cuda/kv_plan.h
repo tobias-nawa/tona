@@ -61,7 +61,7 @@ inline size_t kv_cold_ram_budget(const OffloadLimits& lim) {
 // expert pinning may use. Returns the pinned bytes of the cold cells.
 inline size_t limits_for_head(const KvShape& sh, const OffloadLimits& lim, int64_t hot, size_t ram,
                               OffloadLimits& out) {
-    const size_t seqs = static_cast<size_t>(std::max(1, lim.seqs));
+    constexpr size_t seqs = 1;  // the cold cells are the first conversation's: the others start in the hot head
     const backend::KvLayout lay{sh.n_main, 0, lim.max_ctx, sh.row};
     out = lim;
     out.kv_hot = hot;
@@ -95,7 +95,7 @@ Plan plan_kv_split(const KvShape& sh, const OffloadLimits& lim, const KvPlanOpti
     if (opt.mode == KvSplitMode::kOff || sh.n_main == 0 || lim.max_ctx <= 0) return whole;
     if (!detail::wants_split(sh, wb, lim, opt)) return whole;
 
-    const size_t seqs = static_cast<size_t>(std::max(1, lim.seqs));
+    constexpr size_t seqs = 1;  // one conversation at the full context (core/memory/seq_kv_terms.h)
     const backend::KvLayout lay{sh.n_main, sh.n_mtp, lim.max_ctx, sh.row, sh.mtp_row};
     const size_t budget =
         opt.vram_gb >= 0.0
@@ -126,9 +126,8 @@ Plan plan_kv_split(const KvShape& sh, const OffloadLimits& lim, const KvPlanOpti
 // The Ornith family (qwen35moe): attention layers of equal rows, an MTP layer per sequence
 inline OffloadPlan plan_offload_vram_split(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl,
                                            const OffloadLimits& lim, const KvPlanOptions& opt = {}) {
-    const size_t seqs = static_cast<size_t>(std::max(1, lim.seqs));
-    const KvShape sh{static_cast<size_t>(sl.n_attn) * seqs,
-                     (lim.enable_mtp && wp.mtp > 0) ? seqs : 0,
+    const KvShape sh{static_cast<size_t>(sl.n_attn),
+                     (lim.enable_mtp && wp.mtp > 0) ? size_t{1} : 0,
                      sl.kv_k_one() + sl.kv_v_one(),
                      sl.kv_row(),
                      2 * sl.kv_half_one,

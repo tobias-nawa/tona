@@ -277,15 +277,15 @@ void test_inkling_shape_is_the_hyperparameters() {
     EXPECT(f.loop_count == static_cast<int>(h.loop_count));
 }
 
-// The lowering on the whole F16 cache (split off, TONA_KV_FORMAT=f16): 2 agents of 262,144 positions need
-// 2 * 262144 * 20480 B = 10.7 GB for the cache alone and do not fit a 12 GB card next to the dense weights
+// The lowering on the whole F16 cache (split off, TONA_KV_FORMAT=f16): 262,144 positions need 262144 * 20480 B =
+// 5.4 GB for the cache alone and do not fit a 6 GB card next to the dense weights
 void test_lowering() {
     const tona::Qwen35Hparams hp = ornith_hp();
     const SeqLayout sl = compute_seq_layout(hp, false);
     const tona::WeightPlan wp = ornith_weights();
-    in::Settings s = setup_of("cuda", kOrnith, 12, 2);
-    OffloadLimits lim = limits_of(s, 12);
-    lim.max_ctx = 262144, lim.seqs = 2;
+    in::Settings s = setup_of("cuda", kOrnith, 6, 1);
+    OffloadLimits lim = limits_of(s, 6);
+    lim.max_ctx = 262144, lim.seqs = 1;
     KvPlanOptions off;
     off.mode = KvSplitMode::kOff, off.int8 = false;
     const auto plan = [&](const OffloadLimits& l) { return plan_offload_vram_split(wp, hp, sl, l, off); };
@@ -295,11 +295,11 @@ void test_lowering() {
     OffloadLimits more = lim;
     more.max_ctx += kFitCtxGrain * 2;
     EXPECT(!plan(more).dense_fits || more.max_ctx > 262144);
-    OffloadLimits fits = limits_of(s, 12);
+    OffloadLimits fits = limits_of(s, 6);
     fits.max_ctx = 16384, fits.seqs = 1;  // 16,384 * 20480 B = 0.3 GB
     plan_lowering_ctx(fits, plan, [](const OffloadPlan& p) { return p.dense_fits; });
     EXPECT(fits.max_ctx == 16384);
-    OffloadLimits none = limits_of(s, 12);
+    OffloadLimits none = limits_of(s, 6);
     none.max_ctx = 262144, none.free_vram = 1 * kGiB, none.vram_cap_bytes = 0;
     const OffloadPlan nope = plan_lowering_ctx(none, plan, [](const OffloadPlan& p) { return p.dense_fits; });
     EXPECT(!nope.dense_fits && none.max_ctx == 262144);

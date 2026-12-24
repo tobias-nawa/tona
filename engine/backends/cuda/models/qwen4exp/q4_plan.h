@@ -143,9 +143,10 @@ inline size_t estimate_q4_mtp_vram(size_t mtp_weights_bytes, const WeightPlan& w
     const size_t head_rb = (h.vocab > 0) ? (wp.dense_lm_head / h.vocab) : 0;
     const size_t trunc_head = std::min(static_cast<size_t>(h.vocab), kTruncRows) * head_rb;
     const size_t n_seq = static_cast<size_t>(std::max(1, seqs));
-    const size_t mtp_kv = n_seq * static_cast<size_t>(std::max<int64_t>(1, max_ctx)) * 2 * sl.kv_half_one;
-    const size_t n_blk = static_cast<size_t>(std::max<int64_t>(1, max_ctx) / std::max<uint32_t>(1, h.idx_block) + 1);
-    const size_t mtp_pool = n_seq * (n_blk + h.idx_block) * h.idx_dim * sizeof(float);
+    const int64_t cells = std::max<int64_t>(1, backend::counted_cells(seqs, max_ctx));
+    const size_t mtp_kv = static_cast<size_t>(cells) * 2 * sl.kv_half_one;
+    const size_t n_blk = static_cast<size_t>(cells / std::max<uint32_t>(1, h.idx_block) + n_seq);
+    const size_t mtp_pool = (n_blk + n_seq * h.idx_block) * h.idx_dim * sizeof(float);
     return mtp_weights_bytes + trunc_head + mtp_kv + mtp_pool + (32ull * 1024 * 1024);
 }
 
@@ -296,17 +297,39 @@ inline void plan_q4_ring(const WeightPlan& wp, const OffloadLimits& lim, int slo
     p.prefill_pool_bytes += ring_bytes;
 }
 
+// The first conversation decides alone whether the MTP head fits; the bytes of the others (their cache and, with the
+// head, its cache) are reserved after it, as far as they fit (core/memory/seq_kv_terms.h). Returns the fixed bytes
+// without the head.
+inline size_t reserve_with_first_mtp(OffloadPlan& p, size_t first_fixed, size_t mtp_first, size_t extra_kv,
+                                     size_t extra_mtp, size_t usable) {
+    p.mtp_enabled = mtp_first > 0 && first_fixed + mtp_first <= usable;
+    p.mtp_vram_bytes = p.mtp_enabled ? mtp_first : 0;
+    const size_t others = extra_kv + (p.mtp_enabled ? extra_mtp : 0);
+    return first_fixed + backend::reserved_extra(first_fixed + p.mtp_vram_bytes, others, usable);
+}
+
+// What the conversations after the first add to the cache: their state, the first KV step and the index pool of it
+// (core/memory/seq_kv_terms.h)
+inline size_t q4_extra_kv_bytes(const Hparams& h, const Q4SeqLayout& sl, const OffloadLimits& lim, int64_t vram_cells) {
+    const int64_t cells = std::max<int64_t>(1, vram_cells);
+    const size_t others = static_cast<size_t>(std::max(1, lim.seqs) - 1);
+    const size_t step = static_cast<size_t>(backend::counted_cells(lim.seqs, cells) - cells) * sl.kv_row();
+    const size_t pool = sl.idx_pool_bytes(backend::counted_cells(lim.seqs, lim.max_ctx), h.idx_block, h.idx_dim) -
+                        sl.idx_pool_bytes(lim.max_ctx, h.idx_block, h.idx_dim);
+    return others * 3 * sl.recurrent + step + pool;
+}
+
 inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, const Q4SeqLayout& sl,
                                         const OffloadLimits& lim, size_t mtp_weights_bytes) {
     OffloadPlan p;
     p.n_expert = static_cast<int>(h.n_expert);
-    const size_t n_seq = static_cast<size_t>(std::max(1, lim.seqs));
     const int64_t vram_cells = std::min(lim.max_ctx, lim.kv_hot);  // the cells beyond kv_hot are in pinned RAM
     p.kv_hot = lim.kv_hot;
     p.max_ctx = lim.max_ctx;
-    const size_t state_kv =
-        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, vram_cells)) * sl.kv_row() +
-                 sl.idx_pool_bytes(lim.max_ctx, h.idx_block, h.idx_dim));
+    const size_t state_first = 3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, vram_cells)) * sl.kv_row() +
+                               sl.idx_pool_bytes(lim.max_ctx, h.idx_block, h.idx_dim);
+    const size_t extra_kv = q4_extra_kv_bytes(h, sl, lim, vram_cells);
+    const size_t state_kv = state_first + extra_kv;
     size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
     if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);
     p.usable_vram_bytes = usable;
@@ -329,11 +352,9 @@ inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, 
 
     plan_host_tier(wp, lim, p);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
-    const size_t base_fixed = emb_vram + wp.dense + state_kv + (128ull * 1024 * 1024);
-    if (mtp_b > 0 && base_fixed + mtp_b <= usable) {
-        p.mtp_enabled = true;
-        p.mtp_vram_bytes = mtp_b;
-    }
+    const size_t first_fixed = emb_vram + wp.dense + state_first + (128ull * 1024 * 1024);
+    const size_t mtp_first = lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, 1, lim.max_ctx) : 0;
+    const size_t base_fixed = reserve_with_first_mtp(p, first_fixed, mtp_first, extra_kv, mtp_b - mtp_first, usable);
     p.prefill_scratch_bytes = 0;
     p.fixed_vram_bytes = base_fixed + p.mtp_vram_bytes;
     p.dense_fits = p.fixed_vram_bytes <= usable;

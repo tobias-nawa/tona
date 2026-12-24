@@ -154,7 +154,9 @@ inline KolibriOffloadPlan plan_kolibri_offload_vram(const WeightPlan& wp, const 
 
     const size_t n_seq = static_cast<size_t>(std::max(1, lim.seqs));
     // Live + saved state blob per slot + owning NVFP4 KV caches
-    const size_t state_kv = n_seq * (2 * sl.state_bytes + sl.kv_total_bytes);
+    const double kv_share = static_cast<double>(backend::counted_cells(lim.seqs, lim.max_ctx)) /
+                            static_cast<double>(std::max<int64_t>(1, lim.max_ctx));
+    const size_t state_kv = n_seq * 2 * sl.state_bytes + static_cast<size_t>(sl.kv_total_bytes * kv_share);
     size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
     if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);
     p.usable_vram_bytes = usable;

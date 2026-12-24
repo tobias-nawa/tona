@@ -71,8 +71,7 @@ public:
         const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
         apply_outside(lim, okey);
         const size_t mtp_wb = q4_mtp_weight_bytes(o.mtp);
-        const KvShape shape{
-            static_cast<size_t>(seqs), 0, sl.kv_row(), sl.kv_row(), 0, static_cast<int>(m.hp().n_expert_used)};
+        const KvShape shape{1, 0, sl.kv_row(), sl.kv_row(), 0, static_cast<int>(m.hp().n_expert_used)};
         OffloadPlan op = plan_lowering_ctx(
             lim,
             [&](const OffloadLimits& l) {
