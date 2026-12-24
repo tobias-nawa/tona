@@ -103,6 +103,14 @@ more than the cold reads they cause; the loss limit still compares a chat at the
 1.7 times the bytes-over-link time (`kQwen4ExpColdReadFactor`), measured at 100,000 tokens on a 16 GB card with
 Qwen4-35B-A3B (the numbers are in `engine/models/qwen4exp/model_data.h`).
 
+With the head as a variant (`core/memory/cache_choice.h`) both variants are measured against one base: the faster whole
+start at the base context. The chosen start is never more than 10% slower than that base (`test_moe_cache_models`,
+"head promise", 6 to 32 GB, 1 to 3 agents). A head that fits makes the base faster and can lower the context of the plain
+start: Ornith on an 8 GB card (1 agent) has a base of 11.96 ms with the head (the plain start 15.33 ms, which also
+sets the limit for the plain candidate, 13.29 ms), reaches 131,072 cells at a 14.0 ms short chat, while the plain start
+reached 137,216 cells before the head's cache moved to int8 rows (1,152 instead of 2,048 bytes per cell) and the head did
+not fit. The loss is 4.5% of the context against about 20% more speed.
+
 ## Inkling-2-Mini
 
 `inkling2_loop` keeps the K and V of its global visits as int8 rows with one f32 scale per 32 values (18,432 bytes per

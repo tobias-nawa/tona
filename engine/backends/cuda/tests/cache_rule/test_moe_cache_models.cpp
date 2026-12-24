@@ -234,6 +234,41 @@ void expect_split_start_on_16gb(const CacheChoiceInput& on) {
     EXPECT(h.placement.hot < h.placement.ctx);
 }
 
+// The promise of the head as a variant (core/memory/cache_choice.h): the chosen start loses at most kContextLossShare
+// of its short-chat speed against the fastest admissible start of both variants at the base context, on the card the
+// choice was made at. A faster base with the head can lower the context of a plain start (known consequence, see
+// docs/backends/cuda.md); the speed promise holds all the same. `make_on` builds the input with the head's price and
+// hands it to `visit` while its model stays alive.
+using Visit = std::function<void(const CacheChoiceInput&)>;
+void expect_head_promise(const char* model, const std::function<void(int, int, const Visit&)>& make_on) {
+    int checked = 0;
+    for (int card = 6000; card <= 32000; card += 1000) {
+        for (int seqs = 1; seqs <= 3; ++seqs) {
+            make_on(card, seqs, [&](const CacheChoiceInput& on) {
+                const HeadChoice h = choose_head_placement(on);
+                if (h.placement.slots <= 0 || h.placement.ctx <= tona::kSmallestOfferedCtx) return;
+                CacheChoiceInput at = on;
+                at.limits.max_ctx = tona::kSmallestOfferedCtx;
+                at.limits.free_vram = h.free_vram, at.limits.seqs = h.seqs;
+                const double ms_on = base_ms_of(at), ms_off = base_ms_of(without_head(at));
+                double base = std::max(ms_on, ms_off);
+                if (ms_on > 0.0 && ms_off > 0.0) base = std::min(ms_on, ms_off);
+                ++checked;
+                const bool ok = h.placement.short_ms <= base / (1.0 - tona::kContextLossShare) * (1.0 + 1e-9);
+                if (!ok)
+                    std::printf(
+                        "  PROMISE BROKEN %s card %d, %d agent(s): head %d, %lld cells, %.3f ms, base %.3f ms\n", model,
+                        card, seqs, h.head ? 1 : 0, static_cast<long long>(h.placement.ctx), h.placement.short_ms,
+                        base);
+                EXPECT(ok);
+            });
+        }
+    }
+    std::printf("%s head promise: %d choices within the loss share of the fastest start of both variants\n", model,
+                checked);
+    EXPECT(checked > 0);
+}
+
 void test_never_less_qwen4exp(const char* path, const char* mtp_path) {
     const tona::Qwen4ExpModel m(path);
     const tona::Q4ModelData* data = tona::q4_model_data(m.hp());
@@ -260,6 +295,11 @@ void test_never_less_qwen4exp(const char* path, const char* mtp_path) {
         const HeadChoice h = head ? choose_head_placement(on) : HeadChoice{choose_placement(c), false, 0.0, 0.0};
         return h.placement.slots > 0 ? h.placement.ctx : int64_t{0};
     });
+    expect_head_promise(data->name, [&](int card, int seqs, const Visit& visit) {
+        Q4CacheInput i;
+        build(card, seqs, true, i);
+        visit(with_head_price(q4_choice(i), static_cast<int>(m.hp().n_expert), *data->gain));
+    });
     if (std::string(data->name) == "qwen4-35b-a3b") {
         Q4CacheInput i;
         build(16000, 1, true, i);
@@ -282,6 +322,14 @@ void test_never_less_ornith() {
         const CacheChoiceInput on = with_head_price(c, static_cast<int>(hp.n_expert), tona::kQwen35MoeDrafterGain);
         const HeadChoice h = head ? choose_head_placement(on) : HeadChoice{choose_placement(c), false, 0.0, 0.0};
         return h.placement.slots > 0 ? h.placement.ctx : int64_t{0};
+    });
+    expect_head_promise("ornith", [&](int card, int seqs, const Visit& visit) {
+        OrnithCacheInput i;
+        i.weights = &wp, i.hp = &hp, i.layout = &sl;
+        i.limits = limits_of(card, seqs, 262144);
+        i.step = ornith_step_shape(wp, hp, sl.kv_row(), 448e9, 12.8e9, 14e9);
+        i.curve = tona::qwen35moe::kOrnithMissCurve;
+        visit(with_head_price(ornith_choice(i), static_cast<int>(hp.n_expert), tona::kQwen35MoeDrafterGain));
     });
 }
 

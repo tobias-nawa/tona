@@ -19,6 +19,7 @@
 #include "core/sys.h"
 #include "offer/offer.h"
 #include "testing/test_support.h"
+#include "tests/walk/walk_tree.h"
 #include "tests/walk/walk_world.h"
 #include "update/layout.h"
 
@@ -185,7 +186,26 @@ void Rig::preinstall() {
     const in::Target t = in::release_target(root());
     const std::vector<in::Step> real =
         in::plan_release_steps(hw_, wizard_->settings(), t, world_.sources(Net::Ok, root(), update_platform()));
-    real.front().action([](const std::string&) {});
+    release_replayed([](const std::string&) {}, real.front().action);
+}
+
+// The release step of the real net: the first run in a state of the install root fetches and verifies the release
+// (about 40 MB through the test server); a later run in the same state replays its lines and writes its files back
+int Rig::release_replayed(const in::LineFn& out, const std::function<int(const in::LineFn&)>& run) {
+    const Listing before = list_tree(home());
+    const std::string key = "release|ok|" + update_platform() + "|" + listing_key(before);
+    const bool known = world_.cache().contains(key);
+    in::StepFailure none;
+    const int status = cached_step(
+        key, out,
+        [&](const in::LineFn& line) {
+            const int got = run(line);
+            world_.trees()[key] = record_tree(home(), before);
+            return got;
+        },
+        none);
+    if (known) replay_tree(home(), world_.trees()[key]);
+    return status;
 }
 
 void Rig::models_on_disk(const std::vector<std::string>& ids) const {
@@ -263,7 +283,7 @@ int Rig::run_step(const in::Step& st, const in::LineFn& out) {
         const auto run = [&](const in::LineFn& line) {
             return in::plan_release_steps(hw_, wizard_->settings(), t, src).front().action(line);
         };
-        if (release_net == Net::Ok) return run(out);
+        if (release_net == Net::Ok) return release_replayed(out, run);
         in::StepFailure none;
         return cached_step("release|" + std::to_string(static_cast<int>(release_net)), out, run, none);
     }
