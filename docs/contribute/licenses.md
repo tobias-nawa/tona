@@ -82,7 +82,7 @@ Shipped in releases (with full license texts in `*-tona-LICENSES.txt` and `rocm-
 | numpy | `tools/tests/requirements.txt` | BSD-3-Clause and others (0BSD, MIT, Zlib, CC0-1.0) |
 | chardet | same | 0BSD |
 | pathspec | same | MPL-2.0 |
-| pyte | `scripts/screenshot-requirements.txt` | LGPL-3.0 (used by a script, not shipped) |
+| pyte | `scripts/screenshot-requirements.txt`, `tools/tests/requirements.txt` | LGPL-3.0 (used by a script and a test, not shipped) |
 | playwright (Python package; the wheel carries its Node.js driver) | `app/uitest/requirements.txt` (browser tests of tona-app, run in CI job `ui-app`, not shipped) | Apache-2.0 (the bundled Node.js driver and its modules: MIT, ISC, BSD, Apache-2.0; `ThirdPartyNotices.txt` in the wheel) |
 | greenlet | same | MIT and PSF-2.0 |
 | Chrome for Testing 159.0.8154.6, headless shell (Chromium build named by playwright 1.65.2, v1255) | `app/uitest/browser.lock.toml`, `app/uitest/setup_browser.py`: downloaded once, SHA-256 checked, run by the browser tests only, not shipped | BSD-3-Clause (Chromium); bundled third-party code under its own permissive licenses (listed in the Chromium credits, `chrome://credits` of the full browser) |
@@ -90,7 +90,7 @@ Shipped in releases (with full license texts in `*-tona-LICENSES.txt` and `rocm-
 | torch | same | Apache-2.0, BSD-2-Clause, BSD-3-Clause, BSL-1.0, ISC, MIT, Zlib, LLVM exception (PyPI metadata) |
 | clang-tidy | `tools/gates/requirements-tidy-macos.txt` | Apache-2.0 with LLVM exception (PyPI says "Apache 2.0") |
 | clang-format | hook `clang-format` | Apache-2.0 with LLVM exception (PyPI says "Apache 2.0") |
-| jsonschema | hook `offer` | MIT |
+| jsonschema, jsonschema-specifications, referencing, attrs, rpds-py | hook `offer` (jsonschema), `tools/tests/requirements.txt` (all five; the schema test of `tools/tests/test_gates_offer.py`) | MIT |
 | astral-sh/ruff-pre-commit | `.pre-commit-config.yaml` | Apache-2.0 (the hook repository; ruff itself is MIT) |
 | shellcheck-py/shellcheck-py | `.pre-commit-config.yaml` | MIT (the wrapper; ShellCheck itself is GPL-3.0, run as a separate program) |
 | rhysd/actionlint | `.pre-commit-config.yaml` | MIT |

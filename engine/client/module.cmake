@@ -26,9 +26,10 @@ set(TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/views/text.cpp ${CMAKE_CURRENT
     ${CMAKE_CURRENT_LIST_DIR}/poller.cpp ${CMAKE_CURRENT_LIST_DIR}/server_log.cpp ${CMAKE_CURRENT_LIST_DIR}/down_findings.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent.cpp
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_claude.cpp
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_opencode.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_junie.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/agents/agent_pi.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_server.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/agents/agent_pi.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_server.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_project.cpp ${CMAKE_CURRENT_LIST_DIR}/memory_api.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/memory_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_launch.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_folder.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/service_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/foreground.cpp ${CMAKE_CURRENT_LIST_DIR}/background.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/supervisor.cpp ${CMAKE_CURRENT_LIST_DIR}/supervisor_run.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/update_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/update_notice.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/licence_app.cpp
@@ -62,9 +63,9 @@ else()
 endif()
 add_library(tona_client STATIC ${TONA_CLIENT_SOURCES})
 target_include_directories(tona_client PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(tona_client PUBLIC tona_install_core tona_update tona_watermark ${TONA_THREAD_LIB} ${TONA_NET_LIB} ${TONA_WINDOW_LIBS})
+target_link_libraries(tona_client PUBLIC tona_install_core tona_update tona_watermark tona_base_project_key ${TONA_THREAD_LIB} ${TONA_NET_LIB} ${TONA_WINDOW_LIBS})
 add_executable(tona ${PROJECT_SOURCE_DIR}/apps/tona.cpp)
-target_link_libraries(tona PRIVATE tona_client tona_setup)
+target_link_libraries(tona PRIVATE tona_client tona_setup tona_aac_helper)
 tona_embed_win32_manifest(tona)
 tona_unit_test(client_update SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_update.cpp LIBS tona_client)
 tona_unit_test(agent_commands SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_agent_commands.cpp LIBS tona_client)
@@ -75,16 +76,23 @@ tona_unit_test(manage_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_manage_cm
 tona_unit_test(manage_paths SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_manage_paths.cpp LIBS tona_client)
 # The server that test_background starts is a program of ours (tests/fake_server.cpp), copied as tona-server
 add_executable(fake_server ${CMAKE_CURRENT_LIST_DIR}/tests/fake_server.cpp)
+tona_unit_test(supervisor SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_supervisor.cpp LIBS tona_client)
 tona_unit_test(background SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_background.cpp LIBS tona_client ARGS
     $<TARGET_FILE:fake_server>)
 add_dependencies(test_background fake_server)
 tona_unit_test(start_watch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_start_watch.cpp LIBS tona_client ARGS
     $<TARGET_FILE:fake_server>)
 add_dependencies(test_start_watch fake_server)
+tona_unit_test(server_reach SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_server_reach.cpp LIBS tona_client)
 tona_unit_test(update_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_update_cmd.cpp LIBS tona_client)
 tona_unit_test(tona_main SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_tona_main.cpp LIBS tona_client ARGS
     $<TARGET_FILE:tona>)
 add_dependencies(test_tona_main tona)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # The AAC tests start `tona --tona-aac-helper` from their own folder.
+    add_dependencies(test_audio_containers tona tona_aac_test_helper)
+    add_dependencies(test_audio_aac_isolation tona tona_aac_test_helper)
+endif()
 tona_unit_test(tona_main_help SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_tona_main_help.cpp LIBS tona_client ARGS
     $<TARGET_FILE:tona>)
 add_dependencies(test_tona_main_help tona)
@@ -132,10 +140,11 @@ tona_unit_test(client_detect SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client
 tona_unit_test(client_api SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_api.cpp LIBS tona_client)
 tona_unit_test(client_completions SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_completions.cpp LIBS tona_client)
 tona_unit_test(client_transcribe SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_transcribe.cpp LIBS tona_client)
-tona_unit_test(client_ocr SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_ocr.cpp LIBS tona_client)
-tona_unit_test(client_ocr_join SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_ocr_join.cpp LIBS tona_client
+tona_unit_test(client_ocr SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/ocr/test_client_ocr.cpp LIBS tona_client)
+tona_unit_test(client_ocr_exit SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/ocr/test_client_ocr_exit.cpp LIBS tona_client)
+tona_unit_test(client_ocr_join SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/ocr/test_client_ocr_join.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/../data/contracts/vectors)
-tona_unit_test(client_ocr_markdown SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_ocr_markdown.cpp LIBS tona_client
+tona_unit_test(client_ocr_markdown SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/ocr/test_client_ocr_markdown.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/testing/data)
 tona_unit_test(client_help SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_help.cpp LIBS tona_client)
 tona_unit_test(client_cache SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_cache.cpp LIBS tona_client)

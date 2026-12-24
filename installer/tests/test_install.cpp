@@ -11,10 +11,12 @@
 #include "core/config.h"
 #include "core/context_plan.h"
 #include "core/describe.h"
+#include "core/model_memory.h"
 #include "core/module.h"
 #include "core/pkgs.h"
 #include "core/release_steps.h"
 #include "core/room.h"
+#include "core/setup/kv_plan.h"
 #include "core/steps.h"
 #include "core/sys.h"
 #include "core/unit.h"
@@ -52,42 +54,47 @@ constexpr const char* CODER = "coder-iq1_m";
 double mid(const Range& r) { return (r.lo + r.hi) / 2; }
 
 void test_recommendation(const Module& m) {
-    const Hardware big = ref_pc(66), small = ref_pc(33.6);
-    const Settings sb = m.recommend(big), ss = m.recommend(small);
-    expect(sb.ram_gb == 60 && ss.ram_gb == 27, "RAM limit: installed minus 6 GB, rounded down");
-    expect(sb.vram_gb > 14.5 && sb.vram_gb < 15.5, "VRAM limit: free minus reserve");
+    const Hardware big = ref_pc(66), tiny = ref_pc(33.6);
+    const Settings sb = m.recommend(big), ss = m.recommend(tiny);
+    expect(sb.ram_gb == 58 && ss.ram_gb == 26, "RAM limit: installed minus the engine reserve, rounded down");
+    expect(sb.vram_gb > 15.4 && sb.vram_gb < 15.6 && !sb.vram_limit, "VRAM: what is free, no limit written");
     expect(sb.ctx_auto && ss.ctx_auto, "the context is auto by default");
-    expect(sb.ctx == 262144 && ss.ctx >= kContextFloor, "auto: 256K at 64 GB, valid context at 32 GB");
-    expect(sb.seqs == 2 && ss.seqs == 2, "two agents from 24 GB");
+    // the recommended model (Inkling) keeps its cache in graphics memory and runs one conversation (kv_plan.h)
+    expect(sb.ctx == plan_kv_context("hip", sb) && ss.ctx >= kContextFloor, "auto: the plan of the model's cache row");
+    expect(sb.seqs == kv_max_agents("hip", sb.model) && ss.seqs == sb.seqs, "agents as the model runs");
+    Settings coder = sb;
+    coder.model = CODER, coder.seqs = 2, coder.ctx = plan_kv_context("hip", coder);
+    expect(coder.ctx == 262144, "Coder (cache in RAM): 256K at 64 GB");
 }
 
-// "auto" keeps the experts pinned first (RAM limit above 31.6 GB), then takes the largest context for all agents
+// "auto" keeps the experts pinned first (limit above pin_all_gb), then takes the largest context for all agents
 void test_auto_context(const Module& m) {
     Settings s = m.recommend(ref_pc(66));
     s.model = CODER;
-    for (double ram : {58.0, 40.0, 38.0, 34.0, 33.0, 32.0, 27.0}) {
+    const double pin = model_memory_of(s).pin_all_gb();
+    for (double ram : {pin + 26, pin + 8, pin + 6, pin + 2, pin + 1, pin, pin - 3}) {
         s.ram_gb = ram, s.seqs = 2, s.ctx_auto = true;
         resolve_context(&m, s);
-        const double kv = s.ctx * 0.23e9 / 16384 * s.seqs / 1e9;
-        expect(s.ctx >= kContextFloor, "auto never goes below the floor");
-        expect(ram < 31.6 || s.ctx == kContextFloor || ram - kv >= 31.6, "auto keeps the experts pinned");
-        expect(s.ctx == 262144 || s.ctx == kContextFloor || ram - kv * 2 < 31.6 || s.ctx == 131072 || s.ctx == 65536,
-               "auto steps");
+        const double kv = s.ctx * kv_bytes_per_pos("hip", CODER, s.drafter) * s.seqs / 1e9;
+        expect(ram < pin || s.ctx == kContextFloor || ram - kv >= pin, "auto keeps the experts pinned");
     }
-    s.ram_gb = 38, s.seqs = 2, resolve_context(&m, s);
-    expect(s.ctx == 131072, "38 GB, 2 agents: 128K (256K would unpin the experts)");
-    s.seqs = 1, resolve_context(&m, s);
-    expect(s.ctx == 262144, "38 GB, 1 agent: 256K");
-    s.seqs = 4, resolve_context(&m, s);
-    expect(s.ctx == 65536 && s.ram_gb - s.ctx * 0.23e9 / 16384 * 4 / 1e9 >= 31.6, "38 GB, 4 agents: 64K");
-    s.ram_gb = 27, resolve_context(&m, s);
+    const double row = kv_bytes_per_pos("hip", CODER, s.drafter);
+    auto expected = [&](double ram, int agents) {
+        const int fit = static_cast<int>((ram - pin) * 1e9 / (row * agents)) / kContextGrain * kContextGrain;
+        return std::clamp(fit, kContextFloor, 262144);
+    };
+    const double probe = pin + 6.4;  // room for the experts, not for 256K x 2
+    for (int agents : {1, 2, 4})
+        s.ram_gb = probe, s.seqs = agents, resolve_context(&m, s),
+        expect(s.ctx == expected(probe, agents), "the largest context with the experts pinned");
+    s.ram_gb = pin - 3, resolve_context(&m, s);
     expect(s.ctx == kContextFloor, "below the pin limit: the floor");
-    s.ctx_auto = false, s.ctx = 262144, s.ram_gb = 38, s.seqs = 2, resolve_context(&m, s);
+    s.ctx_auto = false, s.ctx = 262144, s.ram_gb = probe, s.seqs = 2, resolve_context(&m, s);
     expect(s.ctx == 262144, "a fixed size stays");
     const Hardware h = ref_pc(66);
-    expect(m.estimate(h, s, CODER).pinned == false, "a fixed 256K x 2 at 38 GB does not pin the experts");
+    expect(m.estimate(h, s, CODER).pinned == false, "a fixed 256K x 2 does not pin the experts");
     s.ctx_auto = true, resolve_context(&m, s);
-    expect(m.estimate(h, s, CODER).pinned, "auto at 38 GB pins them");
+    expect(m.estimate(h, s, CODER).pinned, "auto pins them");
     expect(mid(m.estimate(h, s, CODER).decode) > 0, "the speed range follows");
     expect(context_text(131072) == "128K" && parse_context("128K") == 131072 && parse_context("64k") == 65536 &&
                parse_context("auto") == 0 && parse_context("12") == 0 && parse_context("K") == 0,
@@ -113,7 +120,7 @@ void test_checks(const Module& m) {
     expect(find_module(gfx1201) && find_module(gfx1201)->name() == "hip-gfx1200", "gfx1201 is picked by hip module");
     expect(!has_error(m, gfx1201, sb), "gfx1201 check passes cleanly");
     Settings low = sb;
-    low.vram_gb = 4;
+    low.vram_gb = 3;
     expect(has_error(m, big, low), "VRAM limit below the minimum: error");
 }
 
@@ -123,7 +130,9 @@ bool contains(const Range& r, double v) { return r.lo <= v && v <= r.hi; }
 // the reference PC
 void test_estimate_contains_the_card(const Module& m) {
     const Hardware big = ref_pc(66);
-    const Settings s = m.recommend(big);
+    Settings s = m.recommend(big);
+    // the setup of the card measurements: two conversations at 256K (hip_gfx1200.cpp REFERENCE_RAM_FOR_EXPERTS_GB)
+    s.seqs = 2, s.ctx = 262144, s.vram_used_gb = 0;  // the card's rates: nothing else open
     for (const tona::offer::ModelCard& c : tona::offer::model_cards()) {
         const tona::offer::Rate* r = c.rate_at(kListContext);
         if (!r || !r->decode_tps) continue;
@@ -140,9 +149,9 @@ void test_estimate_contains_the_card(const Module& m) {
 
 // Less memory bandwidth, less RAM, a slower drive: a lower range
 void test_estimate_follows_the_machine(const Module& m) {
-    const Hardware big = ref_pc(66), small = ref_pc(33.6);
-    const Settings sb = m.recommend(big), ss = m.recommend(small);
-    const Estimate eb = m.estimate(big, sb, CODER), es = m.estimate(small, ss, CODER);
+    const Hardware big = ref_pc(66), tiny = ref_pc(33.6);
+    const Settings sb = m.recommend(big), ss = m.recommend(tiny);
+    const Estimate eb = m.estimate(big, sb, CODER), es = m.estimate(tiny, ss, CODER);
     expect(mid(eb.decode) > mid(es.decode), "less RAM: slower");
     Hardware slow_ram = big;
     slow_ram.ram_gbs = big.ram_gbs / 2;
@@ -187,10 +196,10 @@ void test_estimate_without_card(const Module& m) {
 // Drives emulated as in research/measurements/2026-10-27-ram-limit.md: a HDD cannot serve unpinned experts, with
 // pins it only starts slowly.
 void test_drive(const Module& m) {
-    const Hardware big = ref_pc(66), small = ref_pc(33.6);
-    Settings sb = m.recommend(big), ss = m.recommend(small);
+    const Hardware big = ref_pc(66), tiny = ref_pc(33.6);
+    Settings sb = m.recommend(big), ss = m.recommend(tiny);
     sb.model = CODER, ss.model = CODER;
-    Hardware hdd_small = small, hdd_big = big;
+    Hardware hdd_small = tiny, hdd_big = big;
     hdd_small.disk_speed = hdd_big.disk_speed = {true, 200, 160000, 87, ""};
     expect(has_error(m, hdd_small, ss), "HDD below the pin limit: error");
     expect(!has_error(m, hdd_big, sb), "HDD with all experts pinned: no error");
@@ -353,11 +362,11 @@ void test_audit_modules_and_room() {
 
     // room_plan picks the largest discrete GPU, not the first
     Hardware multi = ref_pc(66);
-    Gpu small = multi.gpus[0];
-    small.vram_total = static_cast<int64_t>(8LL << 30);
+    Gpu tiny = multi.gpus[0];
+    tiny.vram_total = static_cast<int64_t>(8LL << 30);
     Gpu big = multi.gpus[0];
     big.vram_total = static_cast<int64_t>(24LL << 30);
-    multi.gpus = {small, big};
+    multi.gpus = {tiny, big};
     expect(room_plan(multi, false, Priority::Balanced, 20).vram_total == 24, "room_plan picks largest discrete GPU");
     // From a byte count, as a running server reports it: the size on the box
     expect(nominal_ram_gb(static_cast<uint64_t>(62.2 * 1073741824.0)) == 64, "RAM on the box");

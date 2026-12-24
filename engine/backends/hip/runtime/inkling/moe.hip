@@ -127,6 +127,7 @@ void Forward::moe_batch(const DevLayer& L) {
     HIPCHECK(hipEventRecord(moe_ev_, st_));
     gather_f16(y_, tok_dev_, xg_, pairs, d, st_);
     HIPCHECK(hipEventSynchronize(moe_ev_));
+    reads_.note_wide((int)(&L - w_.layers.data()), moe_off_pin_);
     const std::vector<GemmQSeg> gate = build_segments(moe_off_pin_, E, xg_, L.gate_up, gu_);
     const std::vector<GemmQSeg> down = build_segments(moe_off_pin_, E, xg_, L.down, eout_);
     run_partitioned_gemm(L.gate_up.type, gate, st_);
@@ -141,7 +142,15 @@ void Forward::moe(const DevLayer& L, uint32_t slot) {
     const int n = (int)h_.n_used;
     mm(L.router, y_, router_);
     prof_->mark("mv_router");
-    route({router_, L.router_bias, idx_dev_, w_dev_, (int)h_.n_expert, n, T_, kRouterEps, h_.expert_scale}, st_);
+    route({router_, L.router_bias, idx_dev_, w_dev_, (int)h_.n_expert, n, T_, kRouterEps, h_.expert_scale,
+           picks_.row((int)slot) ? picks_.row((int)slot) : reads_.row((int)(&L - w_.layers.data()))},
+          st_);
+    if (expert_tap_) {
+        HIPCHECK(hipStreamSynchronize(st_));
+        std::vector<int32_t> idx(T_ * n);
+        HIPCHECK(hipMemcpy(idx.data(), idx_dev_, idx.size() * sizeof(int32_t), hipMemcpyDeviceToHost));
+        expert_tap_(idx.data() + (size_t)(T_ - 1) * n, n);
+    }
     if (tap_) {
         std::vector<int32_t> idx(T_ * n);
         HIPCHECK(hipMemcpy(idx.data(), idx_dev_, idx.size() * sizeof(int32_t), hipMemcpyDeviceToHost));

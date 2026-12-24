@@ -3,6 +3,7 @@
 // Per-sequence state allocation, save/load, and host stash/unstash for Kolibri 1.1 on CUDA.
 #include <stdexcept>
 
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/kolibri1/state.h"
 #include "core/memory/snap_layout.h"
 
@@ -84,26 +85,32 @@ size_t KolibriSeqState::stash_bytes(const KolibriSeqLayout& sl) const {
     return state_saved.bytes() + static_cast<size_t>(snap_pos) * sl.kv_row_bytes;
 }
 
-void KolibriSeqState::stash(const KolibriSeqLayout& sl, backend::HostSnap& out, cudaStream_t st) const {
+// One plane per KV-owning layer: its cells of positions [0, max_ctx) in the buffer, one NVFP4 row of K and V each
+std::vector<KvPlane> KolibriSeqState::kv_planes(const KolibriSeqLayout& sl) const {
+    const size_t stride = static_cast<size_t>(max_ctx) * sl.kv_own_row;
+    std::vector<KvPlane> v;
+    for (size_t i = 0; i < own_layers.size(); ++i)
+        v.push_back({kv_buf.as<uint8_t>() + i * stride, nullptr, sl.kv_own_row, SIZE_MAX});
+    return v;
+}
+
+void KolibriSeqState::stash_head(backend::HostSnap& out, cudaStream_t st) const {
     if (!has_saved) throw std::runtime_error("CUDA kolibri1: stash without save_state");
     out.pos = snap_pos;
     out.tokens = snap_tokens;
     out.state.resize(state_saved.bytes());
-    out.kv.resize(static_cast<size_t>(snap_pos) * sl.kv_row_bytes);
+    out.kv.clear();
     out.pool.clear();
     out.dring.clear();
     cuda_check(cudaMemcpyAsync(out.state.data(), state_saved.raw(), state_saved.bytes(), cudaMemcpyDeviceToHost, st),
                "kolibri stash state");
-    const size_t per_layer = static_cast<size_t>(snap_pos) * sl.kv_own_row;
-    const size_t kv_layer_stride = static_cast<size_t>(max_ctx) * sl.kv_own_row;
-    const uint8_t* kp = kv_buf.as<uint8_t>();
-    for (size_t i = 0; i < own_layers.size(); ++i) {
-        if (per_layer == 0) break;
-        cuda_check(cudaMemcpyAsync(out.kv.data() + i * per_layer, kp + i * kv_layer_stride, per_layer,
-                                   cudaMemcpyDeviceToHost, st),
-                   "kolibri stash kv");
-    }
     cuda_check(cudaStreamSynchronize(st), "kolibri stash sync");
+}
+
+void KolibriSeqState::stash(const KolibriSeqLayout& sl, backend::HostSnap& out, cudaStream_t st) const {
+    stash_head(out, st);
+    out.kv.resize(static_cast<size_t>(snap_pos) * sl.kv_row_bytes);
+    kv_planes_read(kv_planes(sl), static_cast<size_t>(snap_pos), out.kv.data(), st);
 }
 
 bool KolibriSeqState::snap_fits(const KolibriSeqLayout& sl, const backend::HostSnap& in) const {
@@ -117,15 +124,7 @@ void KolibriSeqState::unstash(const KolibriSeqLayout& sl, const backend::HostSna
     if (!snap_fits(sl, in)) throw std::runtime_error("CUDA kolibri1: unstash snapshot does not match slot");
     cuda_check(cudaMemcpyAsync(state_saved.raw(), in.state.data(), in.state.size(), cudaMemcpyHostToDevice, st),
                "kolibri unstash state");
-    const size_t per_layer = static_cast<size_t>(in.pos) * sl.kv_own_row;
-    const size_t kv_layer_stride = static_cast<size_t>(max_ctx) * sl.kv_own_row;
-    uint8_t* kp = kv_buf.as<uint8_t>();
-    for (size_t i = 0; i < own_layers.size(); ++i) {
-        if (per_layer == 0) break;
-        cuda_check(cudaMemcpyAsync(kp + i * kv_layer_stride, in.kv.data() + i * per_layer, per_layer,
-                                   cudaMemcpyHostToDevice, st),
-                   "kolibri unstash kv");
-    }
+    kv_planes_write(kv_planes(sl), static_cast<size_t>(in.pos), in.kv_data(), st, in.kv_view != nullptr);
     snap_pos = in.pos;
     snap_tokens = in.tokens;
     has_saved = true;

@@ -3,6 +3,7 @@
 // Host unit tests for Metal RAII PassSplitGuard and ScopedBufT (no Metal SDK required).
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -32,11 +33,14 @@ struct FakeBuf {
 
 struct FakeDevice {
     std::vector<int> released;
-    void release(FakeBuf& b) {
-        if (b.id != 0) {
+    void release(FakeBuf& b) noexcept {
+        if (b.id == 0) return;
+        try {
             released.push_back(b.id);
-            b.id = 0;
+        } catch (...) {
+            std::fputs("metal_guards: the fake's log is full\n", stderr);
         }
+        b.id = 0;
     }
 };
 
@@ -102,7 +106,11 @@ void test_scoped_buf_release_move_and_unwind() {
 struct FakeFdCloser {
     std::vector<int>* closed = nullptr;
     void operator()(int fd) const noexcept {
-        if (closed) closed->push_back(fd);
+        try {
+            if (closed) closed->push_back(fd);
+        } catch (...) {
+            std::fputs("metal_guards: the fake's log is full\n", stderr);
+        }
     }
 };
 
@@ -153,7 +161,11 @@ void test_scoped_fd_move_reset_and_partial_open_unwind() {
 struct FakeEncoderEnder {
     std::vector<int>* ended = nullptr;
     void operator()(int& enc) const noexcept {
-        if (ended) ended->push_back(enc);
+        try {
+            if (ended) ended->push_back(enc);
+        } catch (...) {
+            std::fputs("metal_guards: the fake's log is full\n", stderr);
+        }
         enc = 0;
     }
 };
@@ -210,14 +222,22 @@ void test_compute_encoder_guard_normal_unwind_and_split() {
 struct FakeCbWaiter {
     std::vector<std::string>* log = nullptr;
     void operator()(int cb) const noexcept {
-        if (log) log->push_back("wait:" + std::to_string(cb));
+        try {
+            if (log) log->push_back("wait:" + std::to_string(cb));
+        } catch (...) {
+            std::fputs("metal_guards: the fake's log is full\n", stderr);
+        }
     }
 };
 
 struct FakePassScope {
     explicit FakePassScope(std::vector<std::string>* l) : log(l) {}
     ~FakePassScope() {
-        if (log) log->emplace_back("pass_scope_exit");
+        try {
+            if (log) log->emplace_back("pass_scope_exit");
+        } catch (...) {
+            std::fputs("metal_guards: the fake's log is full\n", stderr);
+        }
     }
     FakePassScope(const FakePassScope&) = delete;
     FakePassScope& operator=(const FakePassScope&) = delete;
@@ -369,7 +389,7 @@ void test_m2_ssd_prefill_diag_barrier(const char* kernel_dir) {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+static int test_main(int argc, char** argv) {
     test_pass_split_guard_normal_and_exception();
     test_scoped_buf_release_move_and_unwind();
     test_scoped_fd_move_reset_and_partial_open_unwind();
@@ -383,4 +403,8 @@ int main(int argc, char** argv) {
     test_metal_kernel_types::run_all(find_metal_kernel(kernel_dir, "matvec.metal").parent_path().parent_path());
     test_metal_params::run_all();
     return tona::test::finish("metal_guards");
+}
+
+int main(int argc, char** argv) {
+    return tona::test::guard("metal_guards", [&] { return test_main(argc, argv); });
 }

@@ -14,7 +14,8 @@ namespace {
 
 json stop_reason(const Job& j, bool tools) {
     if (!j.stop_seq.empty()) return "stop_sequence";
-    if (j.why == Stop::length) return "max_tokens";  // also with tool calls: the last one was cut off
+    if (j.why == Stop::length || j.why == Stop::loop)
+        return "max_tokens";  // also with tool calls: the last one was cut off
     return tools ? "tool_use" : "end_turn";
 }
 
@@ -35,6 +36,7 @@ bool parse_request(const ServerContext& ctx, const ModelSlot& slot, const Parsed
     try {
         if (in.body.is_discarded()) throw std::invalid_argument("invalid JSON request");
         q = from_anthropic(in.body, ctx.opt.think_default);
+        check_request_fields(slot, q);
         tag_origin(job, in.req, in.body);
         q.effort = role_effort(job.role, q.effort);
         if (ctx.context) ctx.context->rewrite(slot, q, session_scope_from_request(in.req, in.body, false));
@@ -113,6 +115,7 @@ void respond_plain(Job& job, const Request& q, const ReplyMeta& meta, const Chat
                   {"cache_creation_input_tokens", 0},
                   {"output_tokens", job.out_tokens}}}};
     if (job.warm) out["tona_warm"] = warm_json(job);
+    if (ended_by_loop(job)) out["tona_stop"] = "loop";
     res.set_content(out.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
 }
 
@@ -193,7 +196,8 @@ void finish_stream(httplib::DataSink& sink, const std::shared_ptr<CodingActivity
     sink.done();
 }
 
-void stream_message(Job& job, const Request& q, const ReplyMeta& meta, const ChatFormat& fmt, httplib::DataSink& sink) {
+void stream_message(Job& job, const Request& q, const ReplyMeta& meta, const ChatFormat& fmt, httplib::DataSink& sink,
+                    const std::function<bool()>& alive) {
     EventStream es(sink);
     // message_start right away, so the client sees bytes during the prefill; the split into computed and reused
     // tokens follows in message_delta
@@ -211,7 +215,7 @@ void stream_message(Job& job, const Request& q, const ReplyMeta& meta, const Cha
                                  {"cache_read_input_tokens", 0},
                                  {"cache_creation_input_tokens", 0},
                                  {"output_tokens", 0}}}}}});
-    if (!wait_started(job, [&] { return es.put("ping", {{"type", "ping"}}); })) {
+    if (!wait_started(job, [&] { return es.put("ping", {{"type", "ping"}}); }, alive)) {
         finish_stream(sink, meta.coding, meta.app);
         return;
     }
@@ -243,13 +247,15 @@ void stream_message(Job& job, const Request& q, const ReplyMeta& meta, const Cha
     es.close();
     if (es.tools && meta.coding) meta.coding->mark_tool_use();
     if (!job.error.empty()) es.put("error", anthropic_error("api_error", job.error));
-    es.put("message_delta",
-           {{"type", "message_delta"},
-            {"delta", {{"stop_reason", stop_reason(job, es.tools)}, {"stop_sequence", stop_sequence(job)}}},
-            {"usage",
-             {{"input_tokens", job.info.computed},
-              {"cache_read_input_tokens", job.info.reused},
-              {"output_tokens", job.out_tokens}}}});
+    json delta = {{"stop_reason", stop_reason(job, es.tools)}, {"stop_sequence", stop_sequence(job)}};
+    if (ended_by_loop(job))
+        delta["tona_stop"] = "loop";  // inside delta, next to stop_reason: parsers ignore extras there
+    es.put("message_delta", {{"type", "message_delta"},
+                             {"delta", delta},
+                             {"usage",
+                              {{"input_tokens", job.info.computed},
+                               {"cache_read_input_tokens", job.info.reused},
+                               {"output_tokens", job.out_tokens}}}});
     es.put("message_stop", {{"type", "message_stop"}});
     finish_stream(sink, meta.coding, meta.app);
 }
@@ -287,7 +293,7 @@ void run_queued_anthropic_stream(ServerContext& ctx, const std::shared_ptr<Model
     const auto coding =
         std::make_shared<CodingActivity::Guard>(ctx.coding.enter(smodel, in.req.get_header_value("X-Tona-Project")));
     const ReplyMeta meta{rand_id("msg_"), smodel, coding, nullptr};
-    stream_message(*job, q, meta, *slot->chat, sink);
+    stream_message(*job, q, meta, *slot->chat, sink, client_alive(in.req));
 }
 
 bool wait_sync_coding_turn(ServerContext& ctx, const httplib::Request& req, httplib::Response& res,
@@ -343,7 +349,8 @@ void handle_count_tokens(ServerContext& ctx, const httplib::Request& req, httpli
     const auto lease = acquire_request_lease(ctx, slot, res, false);
     if (!lease) return;
     try {
-        const Request q = from_anthropic(body, ctx.opt.think_default);
+        Request q = from_anthropic(body, ctx.opt.think_default);
+        if (ctx.context) ctx.context->preview(*slot, q, session_scope_from_request(req, body, false));
         if (!slot->tok || !slot->chat)
             return send_error(res, 503, anthropic_error("overloaded_error", "model engine not ready"));
         res.set_content(
@@ -361,6 +368,7 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
                           : std::shared_ptr<ContextHook::ForegroundGuard>{};
     const json body = json::parse(req.body, nullptr, false);
     const ParsedHttp in{req, body};
+    note_ignored_fields(req, res, body, false);
     const auto slot = resolve_request_slot(ctx, body, res, false);
     if (!slot) return;
     const std::string smodel = slot_model_id(ctx, *slot);
@@ -375,11 +383,13 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
     auto job = std::make_shared<Job>();
     if (!parse_request(ctx, *slot, in, res, q, *job)) return;
     // The Anthropic API's wording: Claude Code recognizes the overflow by it (auto-compact)
-    if ((int64_t)job->prompt.size() + 8 > slot->engine->max_ctx())
+    if ((int64_t)job->prompt.size() + 8 > slot->engine->max_ctx()) {
+        log_refused(*job, job->prompt.size() + 8, slot->engine->max_ctx());
         return send_error(
             res, 400,
             anthropic_error("invalid_request_error", std::format("prompt is too long: {} tokens > {} maximum",
                                                                  job->prompt.size() + 8, slot->engine->max_ctx())));
+    }
     configure_job(*job, q, slot->chat);
     slot->engine->submit(job);
     std::shared_ptr<CodingActivity::Guard> coding;
@@ -391,8 +401,9 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
     res.set_header("Cache-Control", "no-cache");
     res.set_chunked_content_provider(
         "text/event-stream",
-        [slot, job, lease, fg, q = q, meta = meta, fmt = slot->chat](size_t, httplib::DataSink& sink) {
-            stream_message(*job, q, meta, *fmt, sink);
+        [slot, job, lease, fg, q = q, meta = meta, fmt = slot->chat, alive = client_alive(req)](
+            size_t, httplib::DataSink& sink) {
+            stream_message(*job, q, meta, *fmt, sink, alive);
             return true;
         },
         [job](bool) { job->cancel.store(true, std::memory_order_relaxed); });

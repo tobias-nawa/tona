@@ -14,9 +14,10 @@
 namespace tona::metal::kol {
 
 struct Layout {
-    uint64_t ring_bytes = 0;  // total bytes of live sliding rings + raw_k0 rings per slot
-    uint32_t n_sparse = 0;    // KV-owning sparse layers (4 on Kolibri 1.1)
-    uint64_t kv_stride = 0;   // bytes per token per KV-owning sparse layer (2 * nkv * 72)
+    uint64_t ring_bytes = 0;     // total bytes of live sliding rings + raw_k0 rings per slot
+    uint32_t n_sparse = 0;       // KV-owning sparse layers (4 on Kolibri 1.1)
+    uint64_t kv_stride = 0;      // bytes per token per KV-owning sparse layer (2 * nkv * 72)
+    const char* kv_format = "";  // what the cache stores, set where the cache is sized (Info::kv_format)
     uint32_t pool_block = 0;
     uint64_t kv_row() const { return (uint64_t)n_sparse * kv_stride; }
 };
@@ -28,7 +29,7 @@ struct Slot {
     bool snap = false;
 };
 
-class Runner {
+class Runner : public backend::PrefillStop {
 public:
     Runner(Device& dev, Weights& w, const Kolibri1Model& m, int64_t max_ctx, int seqs, int chunk);
 
@@ -39,6 +40,9 @@ public:
     void save_state();
     void load_state();
     void stash(backend::HostSnap& out) const;
+    std::vector<size_t> stash_plane_bytes() const;
+    void stash_head(backend::HostSnap& out) const;
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0) const;
     size_t stash_bytes() const;
     void unstash(const backend::HostSnap& in);
     bool snap_fits(const backend::HostSnap& in) const;

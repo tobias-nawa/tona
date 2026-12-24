@@ -43,6 +43,8 @@ struct HwMatch {
 };
 
 // Reference class match plus continuous memory budget. Never falls back to a larger class on undersized hardware.
+// The class whose budget the machine reaches (match_hw_class from the budget alone)
+HwMatch match_budget_class(const HwBudget& budget);
 HwMatch match_hw_class(const Hardware& h);
 
 // Honest continuous fit of a model on a hardware budget (never clamps TooLarge to Tight).
@@ -52,6 +54,12 @@ list::Fit model_fit(const offer::ModelCard& card, const HwBudget& budget);
 list::Fit fit_of_size(double size_gb, const HwBudget& budget);
 // Listed models that serve `task` and fit `budget` (never Fit::TooLarge), ranked best first.
 std::vector<std::string> fitting_models(const std::string& task, const HwBudget& budget);
+// One plain sentence when a machine with a known GPU or unified memory has no model that keeps a usable context
+// (kContextUseful), with the memory that would do; empty when any model for coding or knowledge fits, and on a PC
+// without a GPU of known memory size
+std::string no_model_note(const HwBudget& budget);
+// One plain sentence when only knowledge models fit (none for coding), with the memory that would do; empty otherwise
+std::string no_coding_note(const HwBudget& budget);
 
 // What the user chose. All ids are ids of the offer data; `models` is in the order of the offer (task order, the
 // recommendation before the alternative), so the first one is the model the server starts with.

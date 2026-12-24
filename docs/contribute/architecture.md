@@ -125,3 +125,15 @@ When changing any cross-client payload:
 2. Update the server handler and contract test in `app/internal/server/` and `app/internal/sync/`.
 3. Update the decoders and unit tests in `mobile/ios/Tests/` (`just test-mobile-ios`) and `mobile/android/` (`just test-mobile-android`), plus WebUI assertions in `app/uitest/`.
 4. Keep backward compatibility for in-flight offline outbox operations or bump the sync schema version documented in [data-model.md](../architecture/data-model.md).
+
+## Terminal and app
+
+The terminal client holds what the server needs to run: model, memory limits, port, key, start, stop and repair. It must
+work without the app. The app holds what belongs to a person and has lists or text: project memory, notes, jobs and
+history. Every setting of both has a command, and neither reads the files of the other: both use the server's API.
+
+| Where | What |
+|---|---|
+| Terminal (`tona`, three pages) | model, memory limits, port, key, start and stop, repair |
+| App (`tona app`) | project memory, notes, jobs, history |
+| Command line (`tona memory`, `tona models`, ...) | every setting of both, with `--json` |

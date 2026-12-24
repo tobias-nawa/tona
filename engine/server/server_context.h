@@ -86,6 +86,10 @@ struct ServerContext {
     ServerOptions opt;
     httplib::Server svr;
     std::atomic<bool> ready{false};
+    // A stop in progress (stop_server): the conversations are saved before the engines go, until the deadline (steady
+    // clock, ns since its epoch); a second stop signal sets stop_abort and ends the saving at once
+    std::atomic<bool> stopping{false}, stop_abort{false};
+    std::atomic<int64_t> stop_deadline_ns{0};
     std::mutex load_mu;     // guards load_error and config
     std::mutex refresh_mu;  // serializes POST /admin/models/refresh
     std::string load_error;
@@ -119,6 +123,11 @@ struct ImageEncoderMissing : std::runtime_error {
     ImageEncoderMissing() : std::runtime_error("this server build cannot encode images yet") {}
 };
 void fill_prompt(const ModelSlot& slot, const Request& q, Job& job);
+// Checks the request against the model's vocabulary (logit_bias ids); std::invalid_argument: HTTP 400
+void check_request_fields(const ModelSlot& slot, const Request& q);
+// Tells the client which top-level fields of the body were accepted without effect: response header
+// X-Tona-Ignored-Fields, and one log line per client (User-Agent) and field. Call before the response starts.
+void note_ignored_fields(const httplib::Request& req, httplib::Response& res, const json& body, bool openai);
 // "vision" object of /status and /v1/models
 json vision_json(const ModelSlot& slot);
 // Effective public model ID for a slot (slot.id when non-empty and not "default", else global model_id())
@@ -146,6 +155,9 @@ std::shared_ptr<ModelLifecycle::Lease> acquire_request_lease(ModelSlot& slot, ht
 // tona_warm field of a warm-up answer: prompt tokens the stored state covers, the prompt, the last stored position, and
 // whether a real request interrupted it
 json warm_json(const Job& j);
+// True when the loop guard ended the reply (finish reason length / stop reason max_tokens). Answers carry the extra
+// field "tona_stop": "loop" then, and no such field otherwise, so a client can tell it from the plain length limit.
+inline bool ended_by_loop(const Job& j) { return j.why == Stop::loop && j.stop_seq.empty(); }
 
 // Sends 409 coding_active (OpenAI or Anthropic nested envelope + X-Tona-Error-Code header) and returns false when a
 // tona-app request arrives while a coding agent holds the GPU exclusively without user confirmation (X-Tona-Force: 1).
@@ -193,5 +205,7 @@ void register_openai_routes(ServerContext& ctx);
 // POST /v1/embeddings (OpenAI) on slot.embed
 void register_embeddings_routes(ServerContext& ctx);
 void register_audio_routes(ServerContext& ctx);
+// POST /admin/forget: removes what the prompt cache kept of a deleted chat (routes/forget.cpp)
+void register_forget_routes(ServerContext& ctx);
 
 }  // namespace tona::server

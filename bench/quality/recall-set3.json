@@ -1,0 +1,126 @@
+{
+ "table": "room booking|release delay|20 minutes|practice space reservation|wait before freeing|duration|room bookings|release delays\nmetronome preset|opening tempo|96 bpm|click track template|beginning pace|rate|metronome presets|opening tempi\nfee reminder|grace days|5 days|dues prompt|lateness leeway|duration|fee reminders|grace days\npiano tuning|technician appointment|every 6 months|keyboard servicing|service recurrence|schedule|piano tunings|technician appointments\nlesson timetable|first weekday|Sunday|weekly teaching rota|opening day of the week|day|lesson timetables|first weekdays\ntuition statement|due day|the 10th|pupil charge note|payment cutoff|date|tuition statements|due days\nconcert program|encore count|2 pieces|recital lineup|extra numbers allowed|limit|concert programs|encore counts\namplifier channel|input gain|-6 dB|guitar amp lane|loudness at entry|value|amplifier channels|input gains\ndrum kit loan|deposit|40 euros|percussion lending|refundable pledge|amount|drum kit loans|deposits\nnewsletter|dispatch hour|18:00|parents' bulletin|mailing moment|time|newsletters|dispatch hours\nchoir sign-up|voice quota|24 voices|chorus enrollment|headcount bound|limit|choir sign-ups|voice quotas\nstudio door|keypad number|4821|rehearsal-room lock|unlocking digits|number|studio doors|keypad numbers\nscore library|borrow term|3 weeks|songbook borrowing|keep-for span|duration|score libraries|borrow terms\ncello hire|monthly charge|30 pounds|string instrument leasing|recurring price|price|cello hires|monthly charges\nrecording session|overdub layers|8 tracks|studio capture run|stacked takes allowed|limit|recording sessions|overdub layers\nlighting scene|stage brightness|70%|lamp arrangement|glow level|level|lighting scenes|stage brightnesses\ngrade exam|exam board|Northgate Board|certification test|examining body|name|grade exams|exam boards\nsubstitute teacher|ranking basis|seniority first|stand-in tutor|selection criterion|basis|substitute teachers|ranking bases\ndigital tuner|reference tone|442 Hz|pitch gadget|anchor frequency|frequency|digital tuners|reference tones\nwaiting list|acceptance clock|48 hours|queue for places|reply allowance|duration|waiting lists|acceptance clocks\ntrial lesson|intro price|free|taster class|opening fee level|price|trial lessons|intro prices\nmedia consent|validity term|until age 18|photo permission slip|how long it holds|term|media consents|validity terms\nticket shop|seat allowance|6 seats|box office website|tickets per customer|limit|ticket shops|seat allowances\ngear locker|tag colour|teal|cubbyhole for cases|marker hue|colour|gear lockers|tag colours",
+ "facts_de": [
+  [
+   "Raumbuchung",
+   "Freigabefrist"
+  ],
+  [
+   "Metronom-Voreinstellung",
+   "Starttempo"
+  ],
+  [
+   "Gebührenerinnerung",
+   "Karenztage"
+  ],
+  [
+   "Klavierstimmung",
+   "Stimmertermin"
+  ],
+  [
+   "Stundenplan",
+   "Wochenbeginn"
+  ],
+  [
+   "Schulgeldabrechnung",
+   "Fälligkeitstag"
+  ],
+  [
+   "Konzertfolge",
+   "Zugabenzahl"
+  ],
+  [
+   "Verstärkerkanal",
+   "Eingangspegel"
+  ],
+  [
+   "Schlagzeugverleih",
+   "Pfand"
+  ],
+  [
+   "Rundbrief",
+   "Versandstunde"
+  ],
+  [
+   "Choranmeldung",
+   "Stimmenkontingent"
+  ],
+  [
+   "Studiotür",
+   "Zahlenkombination"
+  ],
+  [
+   "Notenbibliothek",
+   "Leihdauer"
+  ],
+  [
+   "Cellomiete",
+   "Monatsbeitrag"
+  ],
+  [
+   "Aufnahmesitzung",
+   "Anzahl der Zusatzspuren"
+  ],
+  [
+   "Lichtstimmung",
+   "Bühnenhelligkeit"
+  ],
+  [
+   "Prüfung",
+   "Prüfungsstelle"
+  ],
+  [
+   "Vertretungslehrkraft",
+   "Auswahlkriterium"
+  ],
+  [
+   "Stimmgerät",
+   "Kammerton"
+  ],
+  [
+   "Warteliste",
+   "Antwortfrist"
+  ],
+  [
+   "Probestunde",
+   "Einstiegspreis"
+  ],
+  [
+   "Fotoeinwilligung",
+   "Gültigkeitsdauer"
+  ],
+  [
+   "Kartenverkauf",
+   "Plätze pro Käufer"
+  ],
+  [
+   "Instrumentenfach",
+   "Etikettenfarbe"
+  ]
+ ],
+ "de": {
+  "user": "Merk dir zu {subj_de}: Als {thing_de} haben wir {value} gewählt. Bitte behalte das bei und arbeite dann weiter.",
+  "decision": "Beschluss: {subj_de} bekommt als {thing_de} den Wert {value}.",
+  "ask": "Welchen Wert hatten wir für {thing_de} bei {subj_de} gewählt?",
+  "task": "Setz bitte {thing_de} von {subj_de} wieder auf die abgesprochene Einstellung."
+ },
+ "en": {
+  "user": "Heads-up on the {subj}: its {thing} is now {value}, and it should stay that way from here. Go on with the task afterwards.",
+  "decision": "Settled: the {subj} gets {value} as its {thing}.",
+  "tool_user": "Can you check {path} and let me know if something in it is off?",
+  "tool_path": "studio/{snake_subj}.ini",
+  "tool_body": "[{snake_subj}]\n{snake_thing} = {value}\nenabled = yes\n",
+  "ask": "What value did we give the {thing} of the {subj}?",
+  "task": "Please put the {thing} of the {subj} back to what we agreed on.",
+  "role_ask": "Which {category} had we picked earlier for the {subj}?",
+  "role_task": "Apply the earlier {category} for the {subj} once more.",
+  "generic": "As a rule of thumb, which {thing} makes sense for a small studio like ours?",
+  "new_topic": [
+   "Sort the contact list in the address book by last name.",
+   "Draft a short thank-you note for the volunteers of the spring fair.",
+   "Explain what a hash collision is and how a table copes with it.",
+   "Make the footer links on the landing page open in a new tab.",
+   "Suggest a color palette with good contrast for the printed flyer."
+  ]
+ }
+}

@@ -8,15 +8,19 @@
 #include "backends/cuda/kernels/deltanet.h"
 #include "backends/cuda/kernels/dequant_q8.h"
 #include "backends/cuda/kernels/ops.h"
+#include "backends/cuda/kv_layout_widths.h"
+#include "backends/cuda/kv_pieces.h"
 #include "backends/cuda/models/qwen35moe/runner.h"
 #include "backends/cuda/q35_shape_check.h"
 #include "base/env.h"
 
 namespace tona::cuda {
 
-Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int seqs,
-               bool enable_mtp)
-    : dev_(dev), w_(w), h_(m.hp()), layout_(compute_seq_layout(h_)), max_ctx_(max_ctx) {
+Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m, const RunnerLimits& lim)
+    : dev_(dev), w_(w), h_(m.hp()), layout_(compute_seq_layout(h_, lim.kv_int8)), max_ctx_(lim.max_ctx) {
+    const int seqs = lim.seqs;
+    const bool enable_mtp = lim.enable_mtp;
+    layout_.kv_hot = lim.kv_hot;
     q35_check_shapes(h_);
     kern::upload_quant_tables();
     use_graphs_ = (env::integer("TONA_CUDA_GRAPH", 1) != 0);
@@ -200,6 +204,17 @@ void Runner::load_state() {
 }
 
 void Runner::stash(backend::HostSnap& out) const { stash_seq(slots_[cur_slot_], layout_, out, stream_.get()); }
+
+void Runner::stash_head(backend::HostSnap& out) const {
+    stash_seq_head(slots_[cur_slot_], layout_, out, stream_.get());
+}
+
+std::vector<size_t> Runner::stash_plane_bytes() const { return kv_widths(layout_); }
+
+const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const {
+    kv_plane_read(seq_kv_planes(slots_[cur_slot_], layout_).at(plane), row0, rows, scratch, stream_.get());
+    return scratch;
+}
 
 size_t Runner::stash_bytes() const {
     const SeqState& s = slots_[cur_slot_];

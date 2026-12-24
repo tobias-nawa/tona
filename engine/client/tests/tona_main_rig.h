@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // The rig of the tests that run the program itself, as a user runs it: the built `tona` copied into a release layout
-// in a temporary directory, started with its own HOME, PATH and install folder, against a stub server on port 8677
+// in a temporary directory, started with its own HOME, PATH and install folder, against a stub server on a free port
 // (the test port of this work; the server on 8662 is never touched). stdin and stdout are no terminal.
 #pragma once
 
@@ -26,6 +26,7 @@
 #include "core/hw.h"
 #include "core/module.h"
 #include "core/release_steps.h"
+#include "testing/free_port.h"
 #include "update/fsutil.h"
 #include "update/manifest.h"
 
@@ -33,8 +34,15 @@ namespace tona::test::main_rig {
 
 namespace fs = std::filesystem;
 
-inline constexpr int kPort = 8677;
+// A port nobody listens on, taken once per process: other test runs on the machine (another checkout, a parallel
+// ctest) use the same program and a fixed port made the stub of one answer for the "server is down" cases of another
+inline int test_port() {
+    static const int port = [] { return tona::test::free_port(); }();
+    return port;
+}
 inline std::string g_tona;  // the built program, first argument of this test
+
+inline std::string url() { return "http://127.0.0.1:" + std::to_string(test_port()); }
 
 class StubServer {
 public:
@@ -45,7 +53,7 @@ public:
         svr_.Get("/health", [](const httplib::Request&, httplib::Response& res) {
             res.set_content(R"({"n_ctx": 131072})", "application/json");
         });
-        thread_ = std::thread([this] { svr_.listen("127.0.0.1", kPort); });
+        thread_ = std::thread([this] { svr_.listen("127.0.0.1", test_port()); });
         svr_.wait_until_ready();
     }
     ~StubServer() {
@@ -102,6 +110,12 @@ struct Rig {
 #endif
     }
 
+    // A run against the stub server that must find it up
+    Result run_up(const std::string& args, const fs::path& exe = {}, const fs::path& install = {},
+                  bool with_install_env = true) const {
+        return run(args, exe, install, false, with_install_env);
+    }
+
 #ifdef _WIN32
     Result run_win32(const std::string& args, const fs::path& target, const fs::path& root_dir,
                      bool with_install_env = true) const {
@@ -125,7 +139,7 @@ struct Rig {
             "LOCALAPPDATA=" + (dir.path() / "home/AppData/Local").string(),
             "PATH=" + bin.string() + (cur_path ? std::string(";") + cur_path : ""),
             "XDG_STATE_HOME=" + (dir.path() / "state").string(),
-            "TONA_PORT=" + std::to_string(kPort),
+            "TONA_PORT=" + std::to_string(test_port()),
             "TONA_APP_NO_WINDOW=1",
             std::string("SystemRoot=") + (sysroot ? sysroot : "C:\\Windows"),
         };
@@ -164,7 +178,7 @@ struct Rig {
                                          "HOME=" + (dir.path() / "home").string(),
                                          "PATH=" + bin.string() + ":/usr/bin:/bin",
                                          "XDG_STATE_HOME=" + (dir.path() / "state").string(),
-                                         "TONA_PORT=" + std::to_string(kPort),
+                                         "TONA_PORT=" + std::to_string(test_port()),
                                          "TONA_APP_NO_WINDOW=1"};
         if (with_install_env) argv.push_back("TONA_INSTALL_DIR=" + root_dir.string());
         if (with_dbus) argv.emplace_back("DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null");
@@ -194,7 +208,7 @@ struct Rig {
 // What `tona start --foreground` needs to get as far as the server: tona.conf, the model file the settings name and a
 // stand-in tona-server whose script is `body`. Returns the model file.
 inline fs::path install_server(const Rig& rig, const std::string& body, in::Settings settings = {}) {
-    settings.model = "coder-iq1_m", settings.drafter = "none", settings.port = kPort, settings.api_key = false;
+    settings.model = "coder-iq1_m", settings.drafter = "none", settings.port = test_port(), settings.api_key = false;
     const in::CatalogEntry* model = in::find_entry(settings.model);
     if (!model) return {};
     const fs::path file = in::model_dir((rig.root / "models").string(), *model) / model->files[0].name();

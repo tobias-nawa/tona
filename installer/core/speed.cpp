@@ -6,6 +6,8 @@
 #include <cmath>
 #include <format>
 
+#include "models/context_floors.h"
+
 namespace tona::install {
 
 namespace {
@@ -295,13 +297,20 @@ void project_load(const Anchor& a, const Machine& m, const Traffic& t, const Loa
     if (use.ram_gbs <= 0) use.ram_gbs = a.machine.ram_gbs;
     if (use.drive_gbs <= 0) use.drive_gbs = a.machine.drive_gbs;
     const double each = decode_per_agent_tps(a, use, t, load);
-    const bool far =
+    const bool distant =
         a.context_tokens > 0 && (load.context > 4.0 * a.context_tokens || load.context * 4 < a.context_tokens);
     const bool unmeasured_agents = load.agents > 1 && !has_agent_anchor_for(a, load.agents);
-    const double width = std::min(kMaxWidth, e.width + (unmeasured_agents ? kPerUnknown : 0) + (far ? kPerUnknown : 0));
+    const double width =
+        std::min(kMaxWidth, e.width + (unmeasured_agents ? kPerUnknown : 0) + (distant ? kPerUnknown : 0));
     e.per_agent = {each * (1 - width), each * (1 + width)};
     e.together = {e.per_agent.lo * load.agents, e.per_agent.hi * load.agents};
     e.width_load = width;
+    const Load normal{load.agents, std::min(load.context, static_cast<double>(kAgentPromptTokens))};
+    if (normal.context < load.context) {
+        const double each_normal = decode_per_agent_tps(a, use, t, normal);
+        e.per_agent_normal = {each_normal * (1 - width), each_normal * (1 + width)};
+        e.together_normal = {e.per_agent_normal.lo * load.agents, e.per_agent_normal.hi * load.agents};
+    }
     const double pf_load = prefill_tps_at_depth(a, use, t, load.context);
     if (pf_load > 0) {
         const double pf_w = prefill_load_width(fit_prefill_curve(a, t), e, load.context);

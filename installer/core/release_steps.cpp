@@ -268,7 +268,7 @@ UnitSpec unit_spec(const Settings& s, const Target& t) {
     if (s.network && key) u.host = "0.0.0.0";
     u.port = s.port, u.ctx = s.ctx, u.seqs = s.seqs;
     u.idle_unload_s = s.idle_unload ? kDefaultIdleUnloadS : 0;
-    u.ram_gb = s.ram_gb, u.vram_gb = s.vram_gb, u.prompt_cache_gb = s.prompt_cache_gb;
+    u.ram_gb = s.ram_gb, u.vram_gb = s.vram_limit ? s.vram_gb : 0, u.prompt_cache_gb = s.prompt_cache_gb;
     u.oea = s.oea, u.role_effort = s.role_effort, u.clock_hold = s.clock_hold;
     u.priority = s.priority;
     u.backend = s.backend;
@@ -293,14 +293,13 @@ std::string render_release_conf(const Settings& s) {
     return std::format(
         "# written by tona setup; the one file of the settings: tona start reads it and starts the server with them.\n"
         "TONA_PORT={}\nTONA_EFFORT={}\nTONA_API_KEY_FILE={}\nTONA_NETWORK={}\nTONA_IDLE_UNLOAD_S={}\n"
-        "TONA_MODEL_ID={}\nTONA_DRAFTER={}\nTONA_CTX={}\nTONA_CTX_AUTO={}\nTONA_SEQS={}\nTONA_RAM_GB={:g}\nTONA_VRAM_"
-        "GB={:g}\n"
+        "TONA_MODEL_ID={}\nTONA_DRAFTER={}\nTONA_CTX={}\nTONA_CTX_AUTO={}\nTONA_SEQS={}\nTONA_RAM_GB={:g}\n{}"
         "TONA_OEA_K0={}\nTONA_CLOCK_HOLD={}\nTONA_PROMPT_CACHE_GB={:g}\nTONA_MODELS={}\nTONA_LANGS={}\n"
         "TONA_DOCUMENTS={}\nTONA_USE={}\nTONA_PRIORITY={}\n{}",
         s.port, s.effort, key ? key_path() : "none", s.network ? 1 : 0, s.idle_unload ? kDefaultIdleUnloadS : 0,
-        primary, s.drafter, s.ctx, s.ctx_auto ? 1 : 0, s.seqs, s.ram_gb, s.vram_gb, s.oea ? 7 : 0, s.clock_hold ? 1 : 0,
-        s.prompt_cache_gb, join_list(models_of(s)), join_list(s.languages), documents_chosen(s) ? "on" : "off", s.use,
-        s.priority,
+        primary, s.drafter, s.ctx, s.ctx_auto ? 1 : 0, s.seqs, s.ram_gb, vram_limit_line(s, false), s.oea ? 7 : 0,
+        s.clock_hold ? 1 : 0, s.prompt_cache_gb, join_list(models_of(s)), join_list(s.languages),
+        documents_chosen(s) ? "on" : "off", s.use, s.priority,
         (s.knowledge_languages.empty() ? "" : "TONA_KNOWLEDGE_LANGS=" + join_list(s.knowledge_languages) + "\n") +
             (s.role_effort.empty() ? "" : "TONA_ROLE_EFFORT=" + s.role_effort + "\n") +
             (s.backend.empty() ? "" : "TONA_BACKEND=" + s.backend + "\n") +

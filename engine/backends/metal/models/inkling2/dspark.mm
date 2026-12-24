@@ -96,7 +96,8 @@ void DSpark::load_weights(const Gguf& g) {
         L.down = w_.mat(b.need(p + "ffn_down.weight", {FF, D}));
         L.is_swa = (l != 1);
         L.ring = L.is_swa ? (uint32_t)(swa_ + kMaxBlock) : 0u;
-        const uint64_t cells = L.is_swa ? (uint64_t)L.ring : (uint64_t)max_ctx_;
+        if (!L.is_swa) kv_cap_ = kv_first_step(max_ctx_);
+        const uint64_t cells = L.is_swa ? (uint64_t)L.ring : (uint64_t)kv_cap_;
         const uint64_t kv_floats = ceil_div(cells * KVD, 2);  // halfs -> floats
         L.K_cache = dev_.floats(kv_floats);
         L.V_cache = dev_.floats(kv_floats);
@@ -186,6 +187,15 @@ void DSpark::export_kv(uint8_t* host, int64_t n_pos) const {
         host += nb;
         std::memcpy(host, layers_[l].V_cache.b.contents, nb);
         host += nb;
+    }
+}
+
+void DSpark::kv_planes(std::vector<std::pair<const uint8_t*, size_t>>& out) const {
+    const size_t row = (size_t)(nkv_ * hd_) * sizeof(uint16_t);
+    for (int l = 0; l < kLayers; l++) {
+        if (layers_[l].is_swa) continue;
+        out.emplace_back(static_cast<const uint8_t*>(layers_[l].K_cache.b.contents), row);
+        out.emplace_back(static_cast<const uint8_t*>(layers_[l].V_cache.b.contents), row);
     }
 }
 

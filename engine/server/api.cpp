@@ -4,9 +4,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <format>
+#include <set>
 #include <stdexcept>
 
 #include "server/api_internal.h"
+#include "server/schema/json_schema.h"
 
 namespace tona::server {
 
@@ -73,6 +77,13 @@ void validate_role(std::string_view role) {
     throw std::invalid_argument("messages[].role: unsupported role '" + std::string(role) + "'");
 }
 
+// What a client adds to the conversation on its own (date, git status, hook output) is not the user's: inside a user
+// turn it carries the mark that every client already uses for its own notes, so that project memory and Lookback cut it
+static std::string as_client_note(const std::string& text) {
+    if (text.contains("<system-reminder>")) return text;
+    return "<system-reminder>\n" + text + "\n</system-reminder>";
+}
+
 // A system message after the start of the history (Claude Code sends "output style" and similar reminders after every
 // tool result) is appended to the user or tool message before it, not turned into a user turn of its own: the prompt
 // "user: <tool_response> / user: reminder / assistant" is not the format the model was trained on, and with it the
@@ -86,10 +97,12 @@ void add_system_message(std::vector<Message>& msgs, std::string text) {
     const bool leading = std::all_of(msgs.begin(), msgs.end(), [](const Message& m) { return m.role == "system"; });
     if (leading) {
         msgs.push_back({"system", std::move(text), "", {}});
-    } else if (msgs.back().role == "user" || msgs.back().role == "tool") {
+    } else if (msgs.back().role == "tool") {
         msgs.back().content += (msgs.back().content.empty() ? "" : "\n\n") + text;
+    } else if (msgs.back().role == "user") {
+        msgs.back().content += (msgs.back().content.empty() ? "" : "\n\n") + as_client_note(text);
     } else {
-        msgs.push_back({"user", std::move(text), "", {}});
+        msgs.push_back({"user", as_client_note(text), "", {}});
     }
 }
 
@@ -269,10 +282,205 @@ void add_stops(Request& q, const json& value, const char* field) {
     }
 }
 
+namespace {
+
+// A number field in [lo, hi]; missing or null gives def. Non-numbers and values out of range name the field.
+float ranged(const json& r, const char* key, float lo, float hi, float def, bool lo_open = false) {
+    const auto it = r.find(key);
+    if (it == r.end() || it->is_null()) return def;
+    const bool ok = it->is_number() && std::isfinite(it->get<double>()) && it->get<double>() <= hi &&
+                    (lo_open ? it->get<double>() > lo : it->get<double>() >= lo);
+    if (!ok)
+        throw std::invalid_argument(
+            std::format("{}: expected a number {} {:g} to {:g}", key, lo_open ? "above" : "from", lo, hi));
+    return it->get<float>();
+}
+
+constexpr size_t kMaxLogitBias = 1024;  // every entry costs one add per generated token
+
+void read_logit_bias(Request& q, const json& r) {
+    const auto it = r.find("logit_bias");
+    if (it == r.end() || it->is_null()) return;
+    if (!it->is_object()) throw std::invalid_argument("logit_bias: expected an object of token id to bias");
+    if (it->size() > kMaxLogitBias) throw std::invalid_argument("logit_bias: at most 1024 entries");
+    for (const auto& [key, v] : it->items()) {
+        const bool digits = !key.empty() && key.size() <= 9 && std::all_of(key.begin(), key.end(), [](char c) {
+            return std::isdigit(static_cast<unsigned char>(c));
+        });
+        if (!digits) throw std::invalid_argument("logit_bias: the key '" + key + "' is not a token id");
+        if (!v.is_number() || !(v.get<double>() >= -100 && v.get<double>() <= 100))
+            throw std::invalid_argument("logit_bias[" + key + "]: expected a number from -100 to 100");
+        q.logit_bias.emplace_back(static_cast<int32_t>(std::stoi(key)), v.get<float>());
+    }
+}
+
+}  // namespace
+
+// Ranges and names as the OpenAI API (presence_penalty, frequency_penalty: -2 to 2; logit_bias: -100 to 100) and vLLM
+// (repetition_penalty: above 0 up to 2; min_p: 0 to 1); llama.cpp and Ollama call the repetition penalty
+// repeat_penalty.
 void read_sampling(Request& q, const json& r) {
     q.temperature = opt(r, "temperature", -1.0f), q.top_p = opt(r, "top_p", 1.0f), q.top_k = opt(r, "top_k", 0);
     q.seed = opt(r, "seed", (uint64_t)0);  // not in the Anthropic API, but useful for reproducible runs
     q.stream = opt(r, "stream", false);
+    q.presence_penalty = ranged(r, "presence_penalty", -2, 2, 0);
+    q.frequency_penalty = ranged(r, "frequency_penalty", -2, 2, 0);
+    q.min_p = ranged(r, "min_p", 0, 1, 0);
+    q.repetition_penalty = ranged(r, "repetition_penalty", 0, 2, 1, true);
+    if (r.contains("repeat_penalty") && !r["repeat_penalty"].is_null()) {
+        if (r.contains("repetition_penalty") && !r["repetition_penalty"].is_null())
+            throw std::invalid_argument("repeat_penalty: the same as repetition_penalty, send one of them");
+        q.repetition_penalty = ranged(r, "repeat_penalty", 0, 2, 1, true);
+    }
+    read_logit_bias(q, r);
+}
+
+void set_response_schema(Request& q, const json& schema, const std::string& name) {
+    q.response_format = ResponseFormatKind::json_schema;
+    q.response_schema_name = name;
+    q.response_schema = schema::compile_json_schema(schema);
+}
+
+void check_response_format_compat(const Request& q) {
+    if (!q.response_schema) return;
+    if (q.force_tool) throw std::invalid_argument("response format: cannot combine with a forced tool_choice");
+    if (!q.prefill.empty() && !schema::JsonSchemaConstrainer(q.response_schema).can_accept(q.prefill))
+        throw std::invalid_argument("response format: the assistant prefill does not match the schema");
+}
+
+void read_output_format(Request& q, const json& r) {
+    const json* f = nullptr;
+    std::string where = "output_config.format";
+    if (const auto oc = r.find("output_config"); oc != r.end() && oc->is_object() && oc->contains("format"))
+        f = &(*oc)["format"];
+    if (!f || f->is_null()) {
+        const auto old = r.find("output_format");  // the beta name of the same field
+        if (old == r.end() || old->is_null()) return;
+        f = &*old, where = "output_format";
+    }
+    if (!f->is_object() || !f->contains("type") || !(*f)["type"].is_string())
+        throw std::invalid_argument(where + ": expected an object with a type");
+    const std::string type = (*f)["type"].get<std::string>();
+    if (type != "json_schema")
+        throw std::invalid_argument(where + ".type: unsupported type '" + type + "', only json_schema is supported");
+    if (!f->contains("schema") || !(*f)["schema"].is_object())
+        throw std::invalid_argument(where + ".schema: expected an object");
+    set_response_schema(q, (*f)["schema"], "output");
+    q.response_schema_strict = true;  // the Anthropic API always follows the schema
+}
+
+void check_logit_bias(const Request& q, int32_t n_vocab) {
+    for (const auto& [id, bias] : q.logit_bias)
+        if (id >= n_vocab)
+            throw std::invalid_argument("logit_bias: token id " + std::to_string(id) + " is outside the vocabulary (" +
+                                        std::to_string(n_vocab) + " tokens)");
+}
+
+namespace {
+
+// Present, not null, and not the value that means "off" or "one"
+bool is_number_other_than(const json& r, const char* key, double v) {
+    const auto it = r.find(key);
+    return it != r.end() && !it->is_null() && !(it->is_number() && it->get<double>() == v);
+}
+
+void reject_openai(const json& r) {
+    // One answer per request: n above 1 and best_of would return several. Logprobs are not computed (the token
+    // log-probabilities do not reach the response), so a client that asks for them gets an error instead of an answer
+    // it would misread.
+    if (is_number_other_than(r, "n", 1)) throw std::invalid_argument("n: only 1 is supported");
+    if (is_number_other_than(r, "best_of", 1)) throw std::invalid_argument("best_of: only 1 is supported");
+    if (const auto it = r.find("logprobs"); it != r.end() && !it->is_null() && *it != false && *it != 0)
+        throw std::invalid_argument("logprobs: not supported");
+    if (is_number_other_than(r, "top_logprobs", 0)) throw std::invalid_argument("top_logprobs: not supported");
+    // The legacy form of tools: the request would lose its tools without a word
+    if (r.contains("functions") && r["functions"].is_array() && !r["functions"].empty())
+        throw std::invalid_argument("functions: not supported, send tools");
+}
+
+void reject_anthropic(const json& r) {
+    if (r.contains("mcp_servers") && r["mcp_servers"].is_array() && !r["mcp_servers"].empty())
+        throw std::invalid_argument("mcp_servers: not supported");
+}
+
+}  // namespace
+
+void reject_unsupported_fields(const json& r, bool openai) {
+    if (!r.is_object()) return;
+    openai ? reject_openai(r) : reject_anthropic(r);
+}
+
+const std::set<std::string>& read_fields(bool openai) {
+    // What the request parsers and the routes read (api_openai.cpp, api_anthropic.cpp, context_hook.cpp session scope,
+    // job.cpp tona_store); test_request_fields fails when a source file reads a body field that is missing here
+    static const std::set<std::string> kOpenai = {"messages",
+                                                  "model",
+                                                  "max_tokens",
+                                                  "max_completion_tokens",
+                                                  "temperature",
+                                                  "top_p",
+                                                  "top_k",
+                                                  "seed",
+                                                  "stream",
+                                                  "stream_options",
+                                                  "stop",
+                                                  "tools",
+                                                  "tool_choice",
+                                                  "response_format",
+                                                  "reasoning_effort",
+                                                  "chat_template_kwargs",
+                                                  "presence_penalty",
+                                                  "frequency_penalty",
+                                                  "repetition_penalty",
+                                                  "repeat_penalty",
+                                                  "min_p",
+                                                  "logit_bias",
+                                                  "n",
+                                                  "best_of",
+                                                  "logprobs",
+                                                  "top_logprobs",
+                                                  "functions",
+                                                  "user",
+                                                  "metadata",
+                                                  "prompt_cache_key",
+                                                  "tona_store"};
+    static const std::set<std::string> kAnthropic = {"messages",
+                                                     "model",
+                                                     "system",
+                                                     "max_tokens",
+                                                     "temperature",
+                                                     "top_p",
+                                                     "top_k",
+                                                     "seed",
+                                                     "stream",
+                                                     "stop_sequences",
+                                                     "tools",
+                                                     "tool_choice",
+                                                     "thinking",
+                                                     "output_config",
+                                                     "output_format",
+                                                     "metadata",
+                                                     "min_p",
+                                                     "presence_penalty",
+                                                     "frequency_penalty",
+                                                     "repetition_penalty",
+                                                     "repeat_penalty",
+                                                     "logit_bias",
+                                                     "mcp_servers",
+                                                     "tona_store"};
+    return openai ? kOpenai : kAnthropic;
+}
+
+std::vector<std::string> ignored_fields_of(const json& r, bool openai) {
+    std::vector<std::string> out;
+    if (!r.is_object()) return out;
+    const auto& known = read_fields(openai);
+    for (const auto& [key, v] : r.items())
+        if (!known.contains(key) && !v.is_null()) out.push_back(key);
+    if (openai && r.contains("chat_template_kwargs") && r["chat_template_kwargs"].is_object())
+        for (const auto& [key, v] : r["chat_template_kwargs"].items())
+            if (key != "enable_thinking") out.push_back("chat_template_kwargs." + key);
+    return out;
 }
 
 // Unknown levels (also "auto") give high, the default of Claude Code

@@ -14,6 +14,20 @@
 
 namespace tona::server {
 
+// A prefill that threw: true means try once more from scratch. A request stopped on purpose (the client went away, a
+// foreground request took over from idle work) closes as "cancelled" without a log line: nothing failed.
+bool Engine::prefill_failed(Job& j, const std::exception& e, bool had_slot) {
+    const bool stopped = dynamic_cast<const backend::PrefillAborted*>(&e) != nullptr;
+    if (stopped)
+        log_stopped(j, had_slot ? (size_t)std::max<int64_t>(0, gen_.backend().pos()) : 0);
+    else
+        fprintf(stderr, "%s Request failed: %s\n", hms().c_str(), e.what());
+    if (had_slot) gen_.recover();
+    if (!stopped && j.attempt == 0 && !j.cancel) return true;
+    j.error = stopped ? "cancelled" : e.what(), close(j);
+    return false;
+}
+
 namespace {
 
 json status_entry(const Job& j, double now, int64_t prefill_done, int64_t prefill_total) {
@@ -32,18 +46,6 @@ json status_entry(const Job& j, double now, int64_t prefill_done, int64_t prefil
             {"out_tokens", st == 2 || st == 3 ? out : 0},
             {"tok_s", st == 2 && dt > 0 ? out / dt : 0.0},
             {"origin", Engine::origin(j)}};
-}
-
-// How the conversation was found: ", conversation from RAM in 12 ms, checkpoint at 4096, slot 1"
-std::string describe_slot(const Job& j, int seqs, int slot) {
-    std::string s = j.info.slot > 0   ? std::format(", conversation from RAM in {:.0f} ms", j.info.swap_ms)
-                    : j.info.slot < 0 ? std::format(", new conversation (stashing {:.0f} ms)", j.info.swap_ms)
-                                      : std::string();
-    if (j.info.ckpt)
-        s += std::format(", checkpoint at {}{}", j.info.ckpt, j.info.tail ? " (before the fixed end)" : "");
-    if (j.info.disk_ms > 0) s += std::format(", from the SSD in {:.0f} ms", j.info.disk_ms);
-    if (seqs > 1) s += std::format(", slot {}", slot);
-    return s;
 }
 
 std::string describe_thinking(const Job& j) {
@@ -124,13 +126,14 @@ std::string Engine::decode_diag(const Act& a) const {
     return std::format(
         "\n  DIAG hits {} misses {} cpu_experts {} ({:.1f}/pass) gpu_direct {} fills {} yields {} launches {} "
         "wait {:.0f} ms read {:.0f} ms cpu {:.0f} ms select {:.0f} ms fill {:.0f} ms prefetch_wait {:.0f} ms "
-        "prefetched {} used {} mtp_stale {} mtp_dyn {} early {}/{}",
+        "prefetched {} used {} mtp_stale {} mtp_dyn {} early {}/{} upload {:.1f} MB pass {:.1f} ms",
         n.expert_hits - o.expert_hits, n.expert_misses - o.expert_misses, n.cpu_experts - o.cpu_experts,
         (n.cpu_experts - o.cpu_experts) / passes, n.gpu_direct - o.gpu_direct, n.fills - o.fills, n.yields - o.yields,
         n.launches - o.launches, (n.wait_s - o.wait_s) * 1e3, (n.read_s - o.read_s) * 1e3, (n.cpu_s - o.cpu_s) * 1e3,
         (n.select_s - o.select_s) * 1e3, (n.fill_s - o.fill_s) * 1e3, (n.prefetch_wait_s - o.prefetch_wait_s) * 1e3,
         n.prefetched - o.prefetched, n.prefetch_used - o.prefetch_used, n.mtp_stale - o.mtp_stale,
-        n.mtp_dyn - o.mtp_dyn, n.early_hits - o.early_hits, n.early_misses - o.early_misses);
+        n.mtp_dyn - o.mtp_dyn, n.early_hits - o.early_hits, n.early_misses - o.early_misses,
+        (n.upload_bytes - o.upload_bytes) / 1048576.0, a.job->gen_s * 1e3 / passes);
 }
 
 void Engine::finish(Act& a) {
@@ -153,6 +156,12 @@ void Engine::finish(Act& a) {
             j.out_tokens / std::max(j.gen_s, 1e-9), tpp, (long long)sp, (long long)np,
             sp ? (double)st.sfx_tokens / sp : 0.0, j.cancel ? ", cancelled" : "", describe_thinking(j).c_str(),
             decode_diag(a).c_str());
+    // A Lookback summary has no later request that starts from its prompt: its state is dropped here and not stashed
+    // when the next request arrives, which would copy it out of the GPU and take RAM from the conversations in use
+    if (j.idle) {
+        gen_.backend().use_slot(st.slot);
+        gen_.discard_running();
+    }
     record(j, tpp);
     close(j);
     a.job.reset();
@@ -199,6 +208,8 @@ void Engine::record(const Job& j, double tpp) {
                {"passes", gen_.passes()},
                {"gen_tokens", gen_.gen_tokens()},
                {"tokens_per_pass", gen_.tokens_per_pass()},
+               {"loop_guard", gen_.loop_mode()},
+               {"loops_stopped", gen_.loops_stopped()},
                {"stashed", gen_.stashed()},
                {"on_disk", gen_.on_disk()},
                {"stash_shared_segments", ps.shared_segments},
@@ -241,7 +252,7 @@ std::chrono::milliseconds Engine::idle_wait_locked() const {
 
 bool Engine::wait_for_work() {
     std::unique_lock lk(mu_);
-    const auto ready = [&] { return quit_ || !q_.empty(); };
+    const auto ready = [&] { return quit_ || !q_.empty() || !forgets_.empty(); };
     // VRAM housekeeping (250 ms), idle recalibration (#181), and 1 Hz OS RAM pressure eviction run while idle so
     // desktop apps never wait for the next inference request.
     while (!ready()) {
@@ -286,9 +297,33 @@ void Engine::poll_pressure(bool idle) {
         }
     }
     if (act.request_unload && unload_cb) {
-        fprintf(stderr, "%s Sustained critical memory pressure while idle: scheduling model unload\n", hms().c_str());
-        unload_cb();
+        const double reserve = backend::stash_reserve_gb() * 1e9, free = backend::free_ram_bytes();
+        const double freed = static_cast<double>(gen_.backend().info().host_bytes_freed_by_unload());
+        if (mem_pressure::unload_helps(freed, free, reserve)) {
+            fprintf(stderr, "%s Sustained critical memory pressure while idle: scheduling model unload\n",
+                    hms().c_str());
+            unload_cb();
+        } else {
+            fprintf(stderr,
+                    "%s Sustained critical memory pressure while idle: the model stays loaded, unloading would free "
+                    "%.1f GB of host RAM and %.1f GB are missing (free %.1f GB, reserve %.1f GB)\n",
+                    hms().c_str(), freed / 1e9, mem_pressure::unload_needed_bytes(free, reserve) / 1e9, free / 1e9,
+                    reserve / 1e9);
+        }
     }
+}
+
+// One conversation decodes or a real request waits: a checkpoint file in pieces (disk_only_write) does not start or go
+// on
+bool Engine::others_wait() {
+    std::lock_guard lk(mu_);
+    return !act_.empty() || std::any_of(q_.begin(), q_.end(), [](const auto& q) { return !q->warm; });
+}
+
+// Between two passes: one piece of the checkpoint file in pieces (Generator::pieces_pump), as many as it takes while
+// nothing runs and nobody waits
+void Engine::pump_pieces() {
+    if (gen_.pieces_open()) gen_.pieces_pump(prefills_.empty() && !others_wait());
 }
 
 }  // namespace tona::server

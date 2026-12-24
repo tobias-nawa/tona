@@ -1,0 +1,27 @@
+{
+  "cells": {
+    "measured-speed": {
+      "state": "done",
+      "evidence": [
+        "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
+      ]
+    },
+    "warm-up": {
+      "state": "done",
+      "evidence": [
+        "engine/server/tests/test_warm_up.cpp"
+      ]
+    },
+    "prompt-cache": {
+      "state": "unproven"
+    },
+    "kv-context": {
+      "state": "in-work",
+      "ref": "#1636"
+    },
+    "fixed-references": {
+      "state": "missing",
+      "ref": "#1638"
+    }
+  }
+}

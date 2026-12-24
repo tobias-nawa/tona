@@ -17,6 +17,7 @@
 
 #include "backends/hip/kernels/mega_ops.h"
 #include "backends/hip/kernels/prefill_kernels.h"
+#include "backends/hip/platform/wall_clock_rate.h"
 #include "backends/hip/runtime/evict_counter.h"
 #include "backends/hip/runtime/mega.h"
 #include "backends/hip/runtime/mega_util.h"
@@ -92,7 +93,8 @@ void Mega::init_kernels() {
 }
 
 void Mega::init_barrier() {
-    HIPCHECK(hipDeviceGetAttribute(&wall_khz_, hipDeviceAttributeWallClockRate, 0));
+    wall_khz_ = wall_clock_khz();
+    if (wall_khz_ <= 0) throw std::runtime_error("Mega: clock rate of wall_clock64 unknown");
     HIPCHECK(trace::dev_malloc(&d_bar_, BAR_BYTES + BAR_HIST_BYTES));
     HIPCHECK(hipMemset(d_bar_, 0, BAR_BYTES + BAR_HIST_BYTES));
     // The blocks find the mailbox words of the eviction credit here (null: they abort at the deadline)

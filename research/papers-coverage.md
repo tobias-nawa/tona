@@ -110,3 +110,7 @@ Before the tool existed (up to 2026-10-23) there is no window-wise coverage, onl
 | arxiv | 1 | all | 2026-11-30 | 2026-12-01 | 11 | 105 | 105 | no | 2026-12-02 |
 | github-issue | 1 | all | 2026-12-01 | 2026-12-01 | 592 | 94 | 94 | yes | 2026-12-02 |
 | github-pr | 1 | all | 2026-12-01 | 2026-12-01 | 592 | 725 | 725 | yes | 2026-12-02 |
+| arxiv | 2 | repetition-loops | 2025-12-24 | 2026-12-23 | 19 | 41 | 30 | no | 2026-12-24 |
+| arxiv | 2 | conversation-memory | 2025-12-24 | 2026-12-23 | 32 | 1150 | 973 | no | 2026-12-24 |
+| arxiv | 2 | quantized-activations | 2025-12-24 | 2026-12-23 | 12 | 730 | 560 | no | 2026-12-24 |
+| arxiv | 2 | all | 2026-11-30 | 2026-12-23 | 36 | 1102 | 1002 | no | 2026-12-24 |

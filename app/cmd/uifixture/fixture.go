@@ -70,6 +70,8 @@ func bindListeners(port, ctlPort, enginePort int, activeFile string) (*boundList
 		return nil, err
 	}
 	eng := &fakeEngine{addr: fmt.Sprintf("127.0.0.1:%d", enginePort), activeFile: activeFile}
+	eng.mem.dir = filepath.Join(filepath.Dir(activeFile), "projects")
+	eng.mem.reset("default")
 	if err := eng.set("up"); err != nil {
 		_ = appLn.Close()
 		_ = ctlLn.Close()
@@ -130,6 +132,8 @@ type coreStores struct {
 type fixtureOpts struct {
 	lanTest bool
 	fresh   bool
+	// stdinEOF ends the fixture, and removes its folder, when its standard input closes: the caller died.
+	stdinEOF bool
 }
 
 func openEmptyCore(dir string) (*chats.Store, *notes.Store, *documents.Store, error) {

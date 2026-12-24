@@ -144,7 +144,9 @@ void remove_later(const std::vector<fs::path>& paths, const fs::path& root, bool
 #endif
 
 bool server_still_running(const Env& env) {
-    if (server_answers(env.port, load_local_api_key(env))) return true;
+    // A server that accepts connections and answers late is still running
+    if (const Reach r = server_reach(env.port, load_local_api_key(env)); r == Reach::Answered || r == Reach::Silent)
+        return true;
     std::ifstream in(env.server_pid());
     uint32_t pid = 0;
     return (in >> pid) && pid > 0 && install::process_alive(pid);

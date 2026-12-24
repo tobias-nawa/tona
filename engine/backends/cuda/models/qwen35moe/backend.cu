@@ -6,17 +6,25 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/kv_env.h"
+#include "backends/cuda/kv_pieces.h"
+#include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/qwen35moe/runner.h"
 #include "backends/cuda/plan.h"
 #include "backends/cuda/prefill.h"
+#include "backends/cuda/refusal.h"
+#include "backends/cuda/start_outside_dev.h"
+#include "backends/cuda/vram_audit.h"
 #include "backends/cuda/vram_tick.h"
 #include "backends/cuda/weights.h"
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
 #include "core/memory/kv_pool.h"
+#include "models/model_registry.h"
 
 namespace tona::cuda {
 
@@ -52,29 +60,49 @@ OffloadLimits read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
 class CudaBackend final : public backend::Backend {
 public:
     CudaBackend(const Qwen35MoeModel& m, const backend::CreateOptions& o)
-        : dev_(init_device()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
+        : dev_(init_device_for_kv()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
         if (o.mtp) unsupported("external MTP head");
         const int seqs = seqs_from_env();
-        const SeqLayout sl = compute_seq_layout(m.hp());
-        const OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
-        const OffloadPlan op = plan_offload_vram(m.plan(), m.hp(), sl, lim);
+        const KvPlanOptions kv_opt =
+            kv_options_from_env(dev_, tona::model_descriptor(tona::ArchId::Qwen35Moe).kv_formats);
+        const SeqLayout sl = compute_seq_layout(m.hp(), kv_opt.int8);
+        OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
+        const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
+        apply_outside(lim, okey);
+        const OffloadPlan op = plan_lowering_ctx(
+            lim, [&](const OffloadLimits& l) { return plan_offload_vram_split(m.plan(), m.hp(), sl, l, kv_opt); },
+            [](const OffloadPlan& p) { return p.dense_fits; });
+        note_lowered_ctx("CUDA backend", o.max_ctx, lim.max_ctx, seqs);
+        max_ctx_ = op.max_ctx;
+        log_kv_split(op, lim.max_ctx, sl.kv_row(), sl.kv_row8 > 0);
         if (!op.dense_fits) {
-            throw std::runtime_error("CUDA backend: dense weights + KV require " +
-                                     std::to_string(op.fixed_vram_bytes / (1024 * 1024)) + " MiB VRAM, only " +
-                                     std::to_string(op.usable_vram_bytes / (1024 * 1024)) + " MiB usable");
+            throw std::runtime_error(
+                cuda_refusal_text("Qwen 3.5", op.fixed_vram_bytes, op.usable_vram_bytes, lim.reserve_vram, dev_));
         }
+        VramStepper vs{"qwen35moe", dev_.free_vram};
+        const auto get_free = [] {
+            size_t f = 0, t = 0;
+            cudaMemGetInfo(&f, &t);
+            return f;
+        };
         w_ = std::make_unique<Weights>(m, op);
-        run_ = std::make_unique<Runner>(dev_, *w_, m, max_ctx_, seqs, op.mtp_enabled);
+        vs.step(get_free, "weights", w_->total_bytes(), dev_round_loss().load());
+        run_ = std::make_unique<Runner>(dev_, *w_, m,
+                                        RunnerLimits{max_ctx_, seqs, op.mtp_enabled, op.kv_hot, sl.kv_row8 > 0});
+        vs.step(get_free, "runner", run_->allocated_bytes(), dev_round_loss().load());
         if (op.prefill_chunk > 0) {
             pf_ = std::make_unique<PrefillEngine>(*w_, m.hp(), op.prefill_chunk, run_->stream(), dev_.has_watchdog);
         }
+        vs.step(get_free, "prefill", pf_ ? pf_->allocated_bytes() : 0, dev_round_loss().load());
         vram_tick_.init(dev_);
         pass_costs_ = cuda_pass_costs_qwen35(!w_->resident(), dev_.bw_gbps);
         info_.name = dev_.arch_name;
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0);
-        info_.pinned_bytes = w_->pinned_bytes();
+        info_.pinned_bytes = w_->pinned_bytes() + run_->kv_cold_bytes();
         info_.expert_slots = w_->slots_per_layer();
+        info_.kv_format = sl.kv_row8 > 0 ? "int8" : "F16";
+        info_.kv_fast_ctx = kv_fast_ctx_of(op);
         kv_pool_.init(seqs, backend::priority());
         const auto rsnap = cuda_startup_reserve(lim.free_vram, dev_.total_vram, dev_.has_watchdog, dev_.integrated);
         kv_pool_.set_vram_reserve_bytes(static_cast<size_t>(rsnap.effective_reserve_bytes),
@@ -82,6 +110,18 @@ public:
                                         static_cast<size_t>(rsnap.observed_other_bytes), rsnap.adaptive);
         sync_kv_pool();
         info_.kv_bytes = static_cast<size_t>(seqs) * (3 * sl.recurrent) + kv_pool_.vram_kv_bytes();
+        size_t free_after = 0, total_after = 0;
+        cudaMemGetInfo(&free_after, &total_after);
+        const VramAudit au{"qwen35moe",
+                           dev_.free_vram,
+                           free_after,
+                           w_->total_bytes(),
+                           run_->allocated_bytes(),
+                           pf_ ? pf_->allocated_bytes() : 0,
+                           static_cast<size_t>(seqs) * static_cast<size_t>(std::min(max_ctx_, op.kv_hot)) * sl.kv_row(),
+                           kv_pool_.vram_kv_bytes()};
+        std::fprintf(stderr, "%s\n", vram_audit_text(op, lim.reserve_vram, au).c_str());
+        record_outside(okey, lim, au);
     }
 
     backend::Info info() const override { return info_; }
@@ -112,13 +152,16 @@ public:
             run_->ensure_kv_capacity(s, run_->cur_mut().pos + n);
             if (run_->has_mtp() && run_->cur().pos > 0) run_->mtp_fill(-1);
             run_->invalidate_pass_window(s);
-            pf_->run({s, &run_->cur_mut(), tokens, n, nll, run_->offload_engine(), run_->mtp_engine()}, run_->stream());
+            pf_->run(
+                {s, &run_->cur_mut(), tokens, n, nll, run_->offload_engine(), run_->mtp_engine(), &prefill_abort()},
+                run_->stream());
             sync_kv_pool();
             sync_stats();
             return;
         }
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         for (int i = 0; i < n; i += backend::BMAX) {
+            throw_if_prefill_aborted();
             const int nb = std::min(backend::BMAX, n - i);
             const float* lg = run_->forward(&s, &nb, 1, tokens + i, false);
             for (int t = 0; nll && t < nb && i + t + 1 < n; ++t) {
@@ -150,6 +193,13 @@ public:
     const std::vector<int32_t>& snap_tokens() const override { return run_->cur().snap_tokens; }
     const std::vector<int32_t>& snap_tokens_of(int s) const override { return run_->at(s).snap_tokens; }
     void stash(backend::HostSnap& s) const override { run_->stash(s); }
+    // The file through a small buffer: K0, V0, K1, V1, ... of the attention layers as stash() lays them out
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override { return run_->stash_plane_bytes(); }
+    void stash_head(backend::HostSnap& s) const override { run_->stash_head(s); }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override {
+        return run_->stash_kv_rows(plane, row0, rows, scratch);
+    }
     size_t stash_bytes() const override { return run_->stash_bytes(); }
     void unstash(const backend::HostSnap& s) override {
         run_->unstash(s);

@@ -5,6 +5,7 @@
 #include <cuda_runtime.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -22,6 +23,28 @@ inline void cuda_check(cudaError_t err, const char* what) {
     if (err == cudaSuccess) return;
     throw std::runtime_error(std::string("CUDA ") + what + ": " + cudaGetErrorString(err));
 }
+
+// Device buffers allocated so far: a backend that promises no allocation after its load compares two readings
+inline std::atomic<uint64_t>& dev_alloc_count() {
+    static std::atomic<uint64_t> n{0};
+    return n;
+}
+
+// Bytes the live DevBufs asked for; the memory stage log (TONA_CUDA_ALLOC_CHECK) sets it beside what the card gave
+inline std::atomic<int64_t>& dev_live_bytes() {
+    static std::atomic<int64_t> n{0};
+    return n;
+}
+
+// Bytes that rounding every live-asked buffer of 2 MiB or more up to a multiple of 2 MiB would add (the allocation
+// granularity of current NVIDIA GPUs, CUDA Programming Guide, virtual memory management: the minimum granularity of
+// device allocations). Buffers below 2 MiB are left out: the driver packs them. Read by the load-step lines to set
+// against the memory the card lost beyond the engine's own buffers.
+inline std::atomic<uint64_t>& dev_round_loss() {
+    static std::atomic<uint64_t> n{0};
+    return n;
+}
+constexpr size_t kDevAllocGranule = size_t{2} << 20;
 
 class DevBuf {
 public:
@@ -48,6 +71,10 @@ public:
         reset();
         if (bytes == 0) return;
         cuda_check(cudaMalloc(&ptr_, bytes), "cudaMalloc");
+        dev_alloc_count().fetch_add(1, std::memory_order_relaxed);
+        dev_live_bytes().fetch_add((int64_t)bytes, std::memory_order_relaxed);
+        if (bytes >= kDevAllocGranule)
+            dev_round_loss().fetch_add((0 - bytes) % kDevAllocGranule, std::memory_order_relaxed);
         bytes_ = bytes;
         owned_ = true;
     }
@@ -62,7 +89,10 @@ public:
         cuda_check(cudaMemsetAsync(ptr_, 0, bytes_, st), "cudaMemsetAsync");
     }
     void reset() {
-        if (ptr_ && owned_) cudaFree(ptr_);
+        if (ptr_ && owned_) {
+            cudaFree(ptr_);
+            dev_live_bytes().fetch_sub((int64_t)bytes_, std::memory_order_relaxed);
+        }
         ptr_ = nullptr;
         bytes_ = 0;
         owned_ = true;
@@ -139,9 +169,11 @@ private:
 // Stage H2D weight uploads through a reusable 32 MiB pinned buffer: on GB10 UMA (CUDA 13.5 / KMD 620.70.06), direct
 // cudaMemcpy from MAP_SHARED file mappings collapses ~1,000x to 0.01-0.05 GB/s, whereas pinned staging sustains
 // 17+ GB/s (research/measurements/2026-11-29-cuda-dgx-spark-gb10.md).
+inline constexpr size_t kStageChunkBytes = 32ull << 20;
+
 inline void cuda_memcpy_h2d(void* dst, const void* src, size_t bytes, PinnedBuf& stage, const char* what) {
     if (bytes == 0) return;
-    constexpr size_t kChunk = 32ull << 20;
+    constexpr size_t kChunk = kStageChunkBytes;
     if (stage.bytes() < kChunk) stage.alloc(kChunk);
     auto* d = static_cast<uint8_t*>(dst);
     const auto* s = static_cast<const uint8_t*>(src);

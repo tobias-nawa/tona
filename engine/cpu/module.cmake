@@ -27,11 +27,15 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
     # team_pool.cpp and wait_class.cpp are portable: the CUDA backend parks its CPU expert threads through them on every system
     add_library(tona_cpu ${TONA_CPU_COMMON_SOURCES} ${CMAKE_CURRENT_LIST_DIR}/experts/experts_unsupported.cpp)
 elseif(MSVC)
-    # Windows MSVC x64: build the portable AVX2+FMA+BMI2+F16C expert kernels (/arch:AVX2 /fp:precise)
+    # Windows MSVC x64: the portable AVX2+FMA+BMI2+F16C expert kernels (/arch:AVX2 /fp:precise) and the AVX-512 ones.
+    # MSVC takes AVX-512 intrinsics without an ISA flag, so experts.cpp is built at the AVX2 level like every other file
+    # and runs only where cpu/x86_features.h finds the CPU and the OS ready (the same run-time dispatch as on Linux).
     add_library(tona_cpu ${TONA_CPU_COMMON_SOURCES}
         ${CMAKE_CURRENT_LIST_DIR}/experts/experts_dispatch.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/experts/experts.cpp
         ${CMAKE_CURRENT_LIST_DIR}/experts/experts_avx2.cpp)
-    set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/experts/experts_avx2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2;/fp:precise")
+    set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/experts/experts.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/experts/experts_avx2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2;/fp:precise")
 else()
     add_library(tona_cpu ${TONA_CPU_COMMON_SOURCES}
         ${CMAKE_CURRENT_LIST_DIR}/experts/experts_dispatch.cpp
@@ -51,9 +55,22 @@ if(NOT MSVC AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
 endif()
 find_package(Threads REQUIRED)
 target_link_libraries(tona_cpu PUBLIC tona_model Threads::Threads)
+if(WIN32 AND NOT MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    # __builtin_cpu_supports (experts_dispatch.cpp, cpu/ops/gemm_*_avx512.cpp) calls __cpu_model and __cpu_indicator_init of
+    # the compiler-rt builtins; the Windows link command here has no default libraries, so every executable that links
+    # tona_cpu (the unit tests without tona_gpu) needs them explicitly, as tona_gpu does for the HIP build
+    execute_process(COMMAND "${CMAKE_CXX_COMPILER}" -print-resource-dir OUTPUT_VARIABLE _TONA_CPU_CLANG_RES
+        OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    file(TO_CMAKE_PATH "${_TONA_CPU_CLANG_RES}" _TONA_CPU_CLANG_RES)
+    set(_TONA_CPU_BUILTINS "${_TONA_CPU_CLANG_RES}/lib/windows/clang_rt.builtins-x86_64.lib")
+    if(_TONA_CPU_CLANG_RES AND EXISTS "${_TONA_CPU_BUILTINS}")
+        target_link_libraries(tona_cpu PUBLIC "${_TONA_CPU_BUILTINS}")
+    endif()
+endif()
 tona_unit_test(cpu_experts_avx2 SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_experts_avx2.cpp LIBS tona_cpu)
 add_executable(test_cpu_experts ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_experts.cpp)
 target_link_libraries(test_cpu_experts PRIVATE tona_cpu)
+tona_unit_test(cpu_x86_features SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_x86_features.cpp)
 tona_unit_test(stall_guard SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_stall_guard.cpp)
 tona_unit_test(cpu_straggler SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_straggler.cpp)
 tona_unit_test(cpu_wait_budget SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_wait_budget.cpp)

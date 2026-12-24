@@ -98,21 +98,39 @@ export const modelsApi = {
   use: (id, force = false) => json("POST", "/api/models/use", { id, model: id, force }),
 };
 
-// Audio dictation and recording transcription (#47).
+// Audio dictation and recording transcription (#47). When the engine cannot read the format on this system (AAC on
+// Linux), the page decodes the file in the browser and sends a 16 kHz mono WAV instead.
 export const audioApi = {
-  transcribe(file, { language = "", diarize = false, signal } = {}) {
-    const form = new FormData();
-    form.append("response_format", "verbose_json");
-    if (language) {
-      form.append("language", language);
+  async transcribe(file, { language = "", diarize = false, signal, onProgress } = {}) {
+    try {
+      return await postAudio(file, { language, diarize, signal });
+    } catch (err) {
+      if (err?.code !== "unsupported_audio_format") throw err;
+      const { decodeToWav16k, BrowserDecodeError } = await import("./audio-browser-decode.js");
+      let wav;
+      try {
+        wav = await decodeToWav16k(file, { signal, onProgress });
+      } catch (decodeErr) {
+        if (decodeErr instanceof BrowserDecodeError) throw new ApiError(415, "unsupported_audio_format", `${err.message} ${decodeErr.message}`);
+        throw decodeErr;
+      }
+      return postAudio(wav, { language, diarize, signal });
     }
-    if (diarize) {
-      form.append("diarize", "true");
-    }
-    form.append("file", file, file.name || "recording.wav");
-    return postForm("/api/audio/transcriptions", form, signal);
   },
 };
+
+function postAudio(file, { language, diarize, signal }) {
+  const form = new FormData();
+  form.append("response_format", "verbose_json");
+  if (language) {
+    form.append("language", language);
+  }
+  if (diarize) {
+    form.append("diarize", "true");
+  }
+  form.append("file", file, file.name || "recording.wav");
+  return postForm("/api/audio/transcriptions", form, signal);
+}
 
 // send posts a message (plus optional attachments and { force, reasoningEffort, scope }) and calls onEvent for each SSE event.
 export async function send(id, content, signal, onEvent, attachments = [], opts = false) {
@@ -224,6 +242,27 @@ export const knowledgeApi = {
   graph: (includePersisted = true) =>
     json("GET", `/api/knowledge/graph?include_persisted=${includePersisted ? "1" : "0"}`),
   mutateItem: (session, id, action) => json("POST", "/api/knowledge/ledger/item", { session, id, action }),
+};
+
+// Project memory (#1642): the lasting rules and decisions of one project. Entries are user data, always text.
+const mem = (key) => `/api/memory/projects/${sid(key)}`;
+export const memoryApi = {
+  projects: () => json("GET", "/api/memory/projects"),
+  get: (key) => json("GET", mem(key)),
+  setEnabled: (key, enabled) => json("PUT", mem(key), { enabled }),
+  add: (key, kind, text) => json("POST", `${mem(key)}/entries`, { kind, text }),
+  edit: (key, id, text) => json("PATCH", `${mem(key)}/entries/${sid(id)}`, { text }),
+  makeSure: (key, id) => json("PATCH", `${mem(key)}/entries/${sid(id)}`, { strength: "sure" }),
+  setDefault: (enabled) => json("PUT", "/api/memory/default", { enabled }),
+  remove: (key, id) => json("DELETE", `${mem(key)}/entries/${sid(id)}`),
+  // removeNow is the delete sent when the page closes: keepalive lets the request outlive the page.
+  removeNow: (key, id) => {
+    const init = { method: "DELETE", headers: { "X-Tona-App": "1" }, credentials: "same-origin", keepalive: true };
+    fetch(`${mem(key)}/entries/${sid(id)}`, init).catch(() => {});
+  },
+  removeAll: (key) => json("DELETE", mem(key)),
+  preview: (key, text) => json("POST", `${mem(key)}/preview`, { text }),
+  adopt: (key, from) => json("POST", `${mem(key)}/adopt`, { from }),
 };
 
 // Folder batch background jobs (#61).

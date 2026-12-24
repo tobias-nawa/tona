@@ -20,6 +20,7 @@ from pathlib import Path
 
 from compose import side_by_side
 from harness import FAILURES, ROOT, VIEWPORTS, Checker, Fixture, clear_stale_fixture_dirs, fixture_binary
+from memory_real import run_both
 from shots_views import ALL as SHOTS_ONLY
 from views import ALL, Env
 
@@ -88,17 +89,21 @@ def main() -> int:
         for old in args.shots.glob("*.png"):  # no picture of an earlier run stays
             old.unlink()
     with sync_playwright() as pw:
-        browser = pw.chromium.launch()
+        installed = os.environ.get("TONA_UITEST_CHROMIUM")  # a system browser, for checks that need its codecs
+        browser = pw.chromium.launch(executable_path=installed) if installed else pw.chromium.launch()
         checker = Checker(browser.new_context().new_page(), args.update, args.shots)
         if not checker.compared and not note_platform(checker, args.update):
             return 2
         failed = run_all(args, browser, binary, checker)
         browser.close()
+    real_ok = True
+    if not args.shots and not args.update and (not args.only or "memory" in args.only):
+        real_ok = run_both()
     for line in checker.failures:
         print(f"FAIL  screenshot {line}")
     if checker.failures:
         print(f"pictures of the failures: {FAILURES}")
-    return 1 if failed or checker.failures else 0
+    return 1 if failed or checker.failures or not real_ok else 0
 
 
 if __name__ == "__main__":

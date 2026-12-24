@@ -1,10 +1,15 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <mutex>
+#include <set>
 #include <utility>
 
 #include "models/chat/chat_tokens.h"
+#include "server/api_internal.h"
+#include "server/cache/stop_save_server.h"
 #include "server/http_util.h"
 #include "server/prompt_images.h"
 #include "server/schema/json_schema.h"
@@ -45,11 +50,78 @@ std::vector<int32_t> prompt_of(const ModelSlot& slot, const Request& q) {
         .ids;
 }
 
+namespace {
+
+// Token position where message q.ckpt_msg starts to matter: the prompt is encoded again with that message replaced
+// and the first token that differs is where a later change of the message would leave the cached state. 0 when the
+// message holds an image or the hint is not usable.
+size_t checkpoint_position(const ModelSlot& slot, const Request& q, const std::vector<int32_t>& ids) {
+    if (q.ckpt_msg == 0 || q.ckpt_msg >= q.msgs.size() || !q.images.empty()) return 0;
+    try {
+        Request probe = q;
+        probe.msgs[q.ckpt_msg].content = "\x01";
+        const PromptIds other = encode_prompt(*slot.tok, request_pieces(*slot.chat, probe), probe, setup_of(slot),
+                                              prompt_token_limit(slot, false));
+        return static_cast<size_t>(std::mismatch(ids.begin(), ids.end(), other.ids.begin(), other.ids.end()).first -
+                                   ids.begin());
+    } catch (const std::exception&) {
+        return 0;
+    }
+}
+
+}  // namespace
+
 void fill_prompt(const ModelSlot& slot, const Request& q, Job& job) {
     PromptIds p =
         encode_prompt(*slot.tok, request_pieces(*slot.chat, q), q, setup_of(slot), prompt_token_limit(slot, false));
     if (!p.spans.empty() && !slot.vision_encoder) throw ImageEncoderMissing();
+    job.ckpt_at = checkpoint_position(slot, q, p.ids);
     job.prompt = std::move(p.ids), job.spans = std::move(p.spans), job.images = q.images;
+}
+
+namespace {
+
+// Client text in a log line or a header: printable ASCII, at most max bytes
+std::string ascii_safe(std::string s, size_t max) {
+    if (s.size() > max) s.resize(max);
+    for (char& c : s)
+        if (static_cast<unsigned char>(c) < 0x20 || static_cast<unsigned char>(c) >= 0x7f) c = '?';
+    return s;
+}
+
+// Once per client and field: the same agent sends the same fields with every request
+void log_ignored_field(const std::string& client, const std::string& field) {
+    static std::mutex mu;
+    static std::set<std::string> seen;
+    constexpr size_t kMaxSeen = 1024;
+    const std::scoped_lock lock(mu);
+    if (seen.size() >= kMaxSeen || !seen.insert(client + '\n' + field).second) return;
+    std::fprintf(stderr, "tona-server: request field '%s' from client '%s' is accepted and has no effect\n",
+                 field.c_str(), client.c_str());
+}
+
+std::string client_of(const httplib::Request& req) {
+    const std::string ua = ascii_safe(req.get_header_value("User-Agent"), 64);
+    return ua.empty() ? "unknown" : ua;
+}
+
+}  // namespace
+
+void check_request_fields(const ModelSlot& slot, const Request& q) {
+    if (slot.tok) check_logit_bias(q, slot.tok->n_vocab());
+}
+
+void note_ignored_fields(const httplib::Request& req, httplib::Response& res, const json& body, bool openai) {
+    const std::vector<std::string> fields = ignored_fields_of(body, openai);
+    if (fields.empty()) return;
+    std::string list;
+    const std::string client = client_of(req);
+    for (const std::string& f : fields) {
+        const std::string name = ascii_safe(f, 64);  // client text: into a log line and a header
+        log_ignored_field(client, name);
+        if (list.size() < 512) list += (list.empty() ? "" : ", ") + name;
+    }
+    res.set_header("X-Tona-Ignored-Fields", list);
 }
 
 json vision_json(const ModelSlot& slot) {
@@ -409,6 +481,7 @@ void setup_server_pool(ServerContext& ctx, const std::string& model_path,
 }
 
 void stop_server(ServerContext& ctx) {
+    begin_stop(ctx);
     ctx.ocr_stop.store(true, std::memory_order_release);
     if (ctx.context) ctx.context->cancel_background();
     ctx.scheduler.shutdown();
@@ -416,9 +489,11 @@ void stop_server(ServerContext& ctx) {
 }
 
 void shutdown_server(ServerContext& ctx) {
+    begin_stop(ctx);
     ctx.context.reset();
     ctx.scheduler.shutdown();
     ctx.pool.shutdown_all();
+    for (const auto& slot : ctx.pool.all()) save_conversations_on_stop(ctx, *slot);
 }
 
 }  // namespace tona::server

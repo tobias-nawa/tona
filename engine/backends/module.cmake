@@ -36,13 +36,29 @@ add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/cpu)
 option(TONA_BACKEND_CUDA "CUDA backend for NVIDIA GPUs (engine/backends/cuda/AGENTS.md)" OFF)
 tona_unit_test(cuda_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_plan.cpp LIBS tona_backend tona_model)
 tona_unit_test(inkling_cuda_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_cuda_plan.cpp LIBS tona_model)
+tona_unit_test(inkling_cuda_held SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_cuda_held.cpp LIBS tona_backend tona_model)
+tona_unit_test(inkling_pass_choice SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_pass_choice.cpp LIBS tona_backend tona_model)
+tona_unit_test(inkling_ring_types SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_ring_types.cpp LIBS tona_backend tona_model)
+tona_unit_test(cuda_ministral3_work SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_ministral3_work.cpp LIBS tona_backend tona_model)
+tona_unit_test(inkling_cuda_kv_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_cuda_kv_plan.cpp LIBS tona_model)
+include(${PROJECT_SOURCE_DIR}/../installer/kv_plan_sources.cmake)
+tona_unit_test(setup_plan_matrix
+    SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_setup_plan_matrix.cpp ${TONA_KV_PLAN_SOURCES}
+    LIBS tona_backend tona_model)
+target_include_directories(test_setup_plan_matrix PRIVATE ${PROJECT_SOURCE_DIR}/../installer)
 tona_unit_test(cuda_kolibri_ops SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kolibri_ops.cpp LIBS tona_cpu tona_backend)
+tona_unit_test(inkling_plan_matrix SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_plan_matrix.cpp
+    LIBS tona_backend tona_model
+    ARGS ${CMAKE_CURRENT_LIST_DIR}/../../data/modeldb/offer.json)
 tona_unit_test(cuda_dll_search SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_dll_search.cpp LIBS tona_model)
 tona_unit_test(cuda_prices SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_prices.cpp LIBS tona_model)
 tona_unit_test(cuda_granite_docling_plan
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_granite_docling_plan.cpp LIBS tona_model)
 tona_unit_test(cuda_graph_raii SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_graph_raii.cpp)
 tona_unit_test(cuda_kv_realloc SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kv_realloc.cpp)
+tona_unit_test(cuda_kv_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kv_plan.cpp LIBS tona_model)
+tona_unit_test(cuda_start_outside SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_start_outside.cpp LIBS tona_backend)
+tona_unit_test(cuda_kv_plane_widths SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kv_plane_widths.cpp LIBS tona_backend tona_model)
 tona_unit_test(cuda_prefetch_filter
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_prefetch_filter.cpp LIBS tona_backend tona_model)
 tona_unit_test(cuda_shape_bounds
@@ -50,6 +66,16 @@ tona_unit_test(cuda_shape_bounds
 if(TONA_BACKEND_CUDA)
     add_compile_definitions(TONA_HAVE_CUDA=1)
     add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/cuda)
+endif()
+
+# The platform of this build for the defaults that differ per backend (models/inkling/kv_platform.h): the first GPU
+# backend of HIP, CUDA, Metal that this build links; tona_model hands the macro to everything that includes it
+if(TONA_USE_HIP)
+    target_compile_definitions(tona_model PUBLIC TONA_KV_PLATFORM_HIP=1)
+elseif(TONA_BACKEND_CUDA)
+    target_compile_definitions(tona_model PUBLIC TONA_KV_PLATFORM_CUDA=1)
+elseif(APPLE AND TONA_BACKEND_METAL)
+    target_compile_definitions(tona_model PUBLIC TONA_KV_PLATFORM_METAL=1)
 endif()
 
 # register_builtin() of the programs that create a backend (backends/builtin.h): one call per backend this build links,

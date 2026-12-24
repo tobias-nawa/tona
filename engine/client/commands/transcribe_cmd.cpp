@@ -3,6 +3,7 @@
 #include "client/commands/transcribe_cmd.h"
 
 #include "client/commands/help.h"
+#include "client/reach.h"
 
 #ifdef _WIN32
 #include <fcntl.h>
@@ -288,9 +289,8 @@ int run_transcribe(const std::vector<std::string>& args, const Env& env, Io& io)
     const auto items = build_form(o, std::move(audio_bytes), filename);
     const auto res = cli.Post("/v1/audio/transcriptions", headers, items);
     if (!res) {
-        *io.err << "tona transcribe: server not reachable at " << base_url << " (" << httplib::to_string(res.error())
-                << "); run `tona start`\n";
-        return kExitServerDown;
+        *io.err << "tona transcribe: " << no_answer_text(res, base_url, 600) << "\n";
+        return exit_for_no_answer(res);
     }
     if (res->status != 200) {
         *io.err << "tona transcribe: " << extract_error_message(res->body, res->status) << "\n";

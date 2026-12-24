@@ -22,6 +22,7 @@ state exist:
 | State | Made by | Last token | Logits stored | Continues |
 |---|---|---|---|---|
 | checkpoint inside a prompt (fork, start of the last message, head of a warm-up, slice boundary of an interrupted warm-up) | `Generator::checkpoint_at`, `prefill_warm` | through the prefill, like in a cold run | no | every longer prompt that starts with it |
+| checkpoint before the first message the next Lookback mask batch changes (`Request::ckpt_msg`) | `Generator::plan_checkpoints`, `checkpoint_at` | through the prefill | no, RAM only | prompts that keep everything before that message; one per conversation, the next hint replaces it; skipped when the RAM budget is short |
 | end of a prompt (every request, second stage of a warm-up) | `Generator::prefill` | through `forward` | yes | longer prompts (not canonical, see below) and exactly this prompt again |
 
 A checkpoint inside a prompt that ended in a forward token would round that one position differently from a cold run;
@@ -65,3 +66,18 @@ Behind a checkpoint even a short rest (at most `TONA_PREFILL_MIN` = 32 tokens, w
   Bolt were invariant with the previous library at its settings; their state with the own kernels is not re-measured.
 - **Without `TONA_DETERMINISTIC=1`** the prefill and `forward` for one token are the same code, but wide passes of the
   decode path round differently; the equality above is tested with the switch.
+
+## What is stored on disk
+
+| Question | Answer |
+|---|---|
+| What | With `TONA_PROMPT_CACHE` set: prompt text as tokens, the model state of a conversation, and its last logits. Whole conversations are written at a fork checkpoint, at a warm-up, and when the server stops. |
+| Where | The folder in `TONA_PROMPT_CACHE` (release: `<install folder>/prompt-cache`, or `TONA_CACHE_DIR`). Folder mode 0700, files 0600. |
+| How long | Until the limit `TONA_PROMPT_CACHE_GB` is reached (the longest unused files go first), or until deleted. There is no age limit. |
+| Turn off | Unset `TONA_PROMPT_CACHE` (RAM only). |
+| Delete | Deleting a chat in the app deletes its files here, its saved state in memory, its Lookback summaries and the project notes taken from it (notes you asked for stay). If the server is off, the app keeps the request and sends it when the server runs. `tona cache clear` removes every prompt cache file of every model, in the install folder and in a `TONA_CACHE_DIR` outside it, and Lookback's summaries, and prints the size. Only files with the cache's extension and header go. `tona uninstall` removes the default folder. |
+| Delete through the API | `POST /admin/forget` with `{"session": "tona-chat-<id>"}` removes the files, stash entries and idle slot of that chat, or of all chats with `{"all": true}` ([api.md](api.md)). Files that hold only the shared beginning of prompts (system part, warm-ups) stay. A file that two chats hold goes with the second. Other clients call the same route with the name they send in `X-Tona-Session` or `X-Tona-Chat`. |
+| Refuse storing | `"tona_store": false` in a request (or the header `X-Tona-Store: 0`): nothing of it is written to the SSD, neither at a checkpoint nor at a stop. Default: stored. |
+| Who | One server, one key, one cache ([SECURITY.md](../../SECURITY.md)); there is no per-user separation. |
+
+The files carry no chat names. The folder has an index `tags.idx` (mode 0600) with a hash of each name per file.

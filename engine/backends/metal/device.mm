@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "backends/metal/gpu_in_use.h"
 #include "base/env.h"
 
 namespace tona::metal {
@@ -107,20 +108,42 @@ namespace {
 constexpr int64_t kKeepaliveMs = 500;
 }  // namespace
 
+// TONA_METAL_PIN_OWN: a residency set of our own buffers (macOS 15 and newer), nil before
+static id own_residency(id<MTLDevice> dev, id<MTLCommandQueue> queue) {
+    if (@available(macOS 15.0, *)) {
+        NSError* err = nil;
+        id<MTLResidencySet> s = [dev newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:&err];
+        if (!s) throw std::runtime_error("Metal: no residency set");
+        [queue addResidencySet:s];
+        return s;
+    }
+    return nil;
+}
+
+static void own_add(id own, id<MTLBuffer> b) {
+    if (@available(macOS 15.0, *)) {
+        id<MTLResidencySet> s = own;
+        [s addAllocation:b];
+        [s commit];
+        [s requestResidency];
+    }
+}
+
+static void own_remove(id own, id<MTLBuffer> b) {
+    if (@available(macOS 15.0, *)) {
+        id<MTLResidencySet> s = own;
+        [s removeAllocation:b];
+        [s commit];
+    }
+}
+
 Device::Device() {
+    others_in_use_ = gpu_in_use_bytes();
     dev_ = MTLCreateSystemDefaultDevice();
     if (!dev_) throw std::runtime_error("Metal: no device");
     queue_ = [dev_ newCommandQueue];
     lib_ = load_library(dev_);
-    if (env::flag("TONA_METAL_PIN_OWN")) {
-        if (@available(macOS 15.0, *)) {
-            NSError* err = nil;
-            id<MTLResidencySet> s = [dev_ newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:&err];
-            if (!s) throw std::runtime_error("Metal: no residency set");
-            [queue_ addResidencySet:s];
-            own_ = s;
-        }
-    }
+    if (env::flag("TONA_METAL_PIN_OWN")) own_ = own_residency(dev_, queue_);
     if (const int64_t ms = env::integer("TONA_METAL_KEEPALIVE_MS", kKeepaliveMs); ms > 0)
         keep_ = std::make_unique<Keepalive>(dev_, (double)ms, keepalive_window_s());
 }
@@ -142,28 +165,16 @@ Buf Device::floats(uint64_t n) {
     if (!b) throw std::runtime_error("Metal: cannot allocate " + std::to_string(bytes) + " bytes");
     memset(b.contents, 0, bytes);
     allocated_ += bytes;
-    if (own_) {
-        if (@available(macOS 15.0, *)) {
-            id<MTLResidencySet> s = own_;
-            [s addAllocation:b];
-            [s commit];
-            [s requestResidency];
-        }
-    }
+    if (own_) own_add(own_, b);
     return {b, 0};
 }
 
 void Device::release(Buf& b) {
     if (!b.b) return;
     const uint64_t bytes = b.b.length;
-    if (own_) {
-        if (@available(macOS 15.0, *)) {
-            id<MTLResidencySet> s = own_;
-            [s removeAllocation:b.b];
-            [s commit];
-        }
-    }
-    allocated_ = allocated_ > bytes ? allocated_ - bytes : 0;
+    if (own_) own_remove(own_, b.b);
+    const uint64_t had = allocated_.load(std::memory_order_relaxed);
+    allocated_.store(had > bytes ? had - bytes : 0, std::memory_order_relaxed);
     b = {};
 }
 

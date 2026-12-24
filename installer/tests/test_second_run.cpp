@@ -3,14 +3,19 @@
 // A second `tona setup` starts from the choices of the first: what tona.conf (or the marker of a run that did not end)
 // says, and nothing of a first run's defaults where it says otherwise. The options page states what is true for the
 // current setting.
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <memory>
 #include <sstream>
 #include <string>
 
 #include "core/config.h"
+#include "core/preflight.h"
 #include "core/release_steps.h"
+#include "core/setup/kv_plan.h"
 #include "core/setup/recommend.h"
 #include "ftxui/screen/string.hpp"
 #include "tests/tui_driver.h"
@@ -26,12 +31,18 @@ constexpr const char* kFirstRun =
     "TONA_PORT=8662\nTONA_MODEL_ID=ornith-1.5-35b-a3b\nTONA_MODELS='ornith-1.5-35b-a3b,cohere-transcribe-2.0'\nTONA_"
     "LANGS=\nTONA_KNOWLEDGE_LANGS=en\nTONA_DOCUMENTS=off\n";
 
+// The target takes its config path from HOME, so HOME must point into the test's own folder first. Made while HOME
+// still named the previous test's folder, it wrote its files there again after that folder was removed.
+in::Target target_in(const fs::path& dir) {
+    set_home(dir);
+    return in::release_target((dir / "root").string());
+}
+
 // The wizard as `tona setup` starts it on a target with `conf` (and the marker of an unfinished run) in place
 struct Run {
     explicit Run(const std::string& name, const std::string& conf, const std::string& marker = "",
                  const in::Hardware& h = amd_pc())
-        : dir(name), target(in::release_target((dir.path() / "root").string())) {
-        set_home(dir.path());
+        : dir(name), target(target_in(dir.path())) {
         set_env("LC_ALL", "en_US.UTF-8");  // the first-run spoken languages come from the locale
         st.h = h;
         st.module = in::find_module(h);
@@ -187,6 +198,59 @@ void test_a_vram_limit_from_a_busy_card_gives_way() {
     EXPECT(lower.st.settings.vram_gb == 8);
 }
 
+// The settings of a run as the file would hold them: the key is in it only for a limit the user chose
+std::string conf_of(const Run& r) { return in::render(r.st.settings, r.target.repo); }
+
+bool says_decided(const Run& r) {
+    for (const in::Note& n : r.st.module->check(r.st.h, r.st.settings))
+        if (n.text == in::kVramDecidedNote) return true;
+    return false;
+}
+
+// An older setup wrote floor((total - 1) * 10) / 10, a number of the card alone: the new run drops it, says once that
+// Tona decides by itself, and writes no limit. A limit that came from the free memory then, or from the user, stays.
+void test_an_old_card_cap_is_dropped_and_other_limits_stay() {
+    const double total_gb = static_cast<double>(amd_pc().gpus[0].vram_total) / 1e9;
+    const std::string cap = std::format("{:g}", std::floor((total_gb - 1.0) * 10) / 10);
+    Run old("second-vram-cap", std::string(kFirstRun) + "TONA_VRAM_GB=" + cap + "\n");
+    EXPECT(!old.st.settings.vram_limit && old.st.settings.vram_dropped);
+    EXPECT(old.st.settings.vram_gb == old.st.recommended.vram_gb && says_decided(old));
+    EXPECT(!conf_of(old).contains("TONA_VRAM_GB"));
+    // dropping it never costs context: the engine had the cap less its own reserve, now the free memory less the
+    // reserve
+    in::Settings capped = old.st.settings, dropped = old.st.settings;
+    capped.vram_gb = std::min(std::stod(cap), old.st.recommended.vram_gb),
+    capped.vram_limit = true;  // the engine caps the free memory
+    capped.model = dropped.model = "inkling-2-mini-iq3_s", capped.seqs = dropped.seqs = 1;
+    capped.drafter = dropped.drafter = "none";
+    EXPECT(in::kv_engine_ctx("hip", dropped, 262144) >= in::kv_engine_ctx("hip", capped, 262144));
+    Run own("second-vram-own", std::string(kFirstRun) + "TONA_VRAM_GB=14.8\n");
+    EXPECT(own.st.settings.vram_limit && own.st.settings.vram_gb == 14.8 && !says_decided(own));
+    EXPECT(conf_of(own).contains("TONA_VRAM_GB="));
+    // an old file with a limit the model starts with: nothing in the check blocks the start
+    for (const in::Note& n : own.st.module->check(own.st.h, own.st.settings)) EXPECT(!n.warn);
+    // a file without a limit stays without one
+    Run none("second-vram-none", kFirstRun);
+    EXPECT(!none.st.settings.vram_limit && !says_decided(none) && !conf_of(none).contains("TONA_VRAM_GB"));
+}
+
+// The case the 0.64 GB term answered: a setup run while another program holds the card. It writes no limit, so a later
+// start on the free card is not held back, and on the busy card the engine's planner gives a smaller context.
+void test_a_busy_card_writes_nothing_that_blocks_a_later_start() {
+    in::Hardware busy = amd_pc();
+    busy.gpus[0].vram_used = static_cast<int64_t>(9e9);
+    Run first("second-busy-first", kFirstRun, "", busy);
+    EXPECT(!first.st.settings.vram_limit && !conf_of(first).contains("TONA_VRAM_GB"));
+    Run later("second-busy-later", conf_of(first));
+    EXPECT(!later.st.settings.vram_limit && later.st.settings.vram_gb == later.st.recommended.vram_gb);
+    EXPECT(later.st.settings.vram_gb > first.st.settings.vram_gb + 5);
+    in::Settings on_busy = first.st.settings, on_free = later.st.settings;
+    on_busy.model = on_free.model = "inkling-2-mini-iq3_s", on_busy.seqs = on_free.seqs = 1;
+    on_busy.drafter = on_free.drafter = "none";
+    const int64_t tiny = in::kv_engine_ctx("hip", on_busy, 262144), large = in::kv_engine_ctx("hip", on_free, 262144);
+    EXPECT(tiny < large);  // the engine's reserve is 9 GB and a half of the card at most: it may give nothing
+}
+
 // A Mac with 32 GB unified memory (GPU working set 78%)
 in::Hardware mac32() {
     in::Hardware h;
@@ -326,6 +390,8 @@ int main() {
         test_the_marker_lives_while_the_run_is_open();
         test_the_options_page_says_only_what_is_true();
         test_a_vram_limit_from_a_busy_card_gives_way();
+        test_an_old_card_cap_is_dropped_and_other_limits_stay();
+        test_a_busy_card_writes_nothing_that_blocks_a_later_start();
         test_a_mac_keeps_no_vram_limit();
         test_an_old_config_has_no_coding_table_without_a_language();
         test_a_coding_only_model_ticks_its_languages();

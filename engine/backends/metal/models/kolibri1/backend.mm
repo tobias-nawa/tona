@@ -10,6 +10,7 @@
 #include "backends/metal/host_math.h"
 #include "backends/metal/metal.h"
 #include "backends/metal/models/kolibri1/runner.h"
+#include "backends/metal/pool_check.h"
 #include "base/env.h"
 #include "core/host_logits.h"
 
@@ -46,7 +47,11 @@ public:
         dev_.keepalive_reads(w_.buffers());
         info_.name = device_name(dev_.dev());
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated();
+        info_.unified_heap_bytes = dev_.allocated();
         info_.kv_bytes = run_.seqs() * (2 * run_.layout().ring_bytes + max_ctx_ * run_.layout().kv_row());
+        info_.kv_format = run_.layout().kv_format;
+        refuse_if_pool_short({"Kolibri", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize,
+                              dev_.others_in_use(), max_ctx_, max_ctx_ > 0 ? (int64_t)info_.kv_bytes / max_ctx_ : 0});
     }
 
     backend::Info info() const override { return info_; }
@@ -66,10 +71,12 @@ public:
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (nll) backend::check_prompt_ids(tokens, n, vocab_, false, "Metal kolibri1 prefill");
+        run_.set_stop(&prefill_abort());
         if (run_.chunk() > 0) return run_.prefill(tokens, n, nll);
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         const int slot = run_.slot();
         for (int i = 0; i < n; i += kol::BMAX) {
+            throw_if_prefill_aborted();
             const int nb = std::min(kol::BMAX, n - i);
             const float* lg = run_.forward(&slot, &nb, 1, tokens + i);
             for (int t = 0; nll && t < nb && i + t + 1 < n; t++)
@@ -91,6 +98,12 @@ public:
     const std::vector<int32_t>& snap_tokens_of(int s) const override { return run_.at(s).snap_tokens; }
     void stash(backend::HostSnap& s) const override { run_.stash(s); }
     size_t stash_bytes() const override { return run_.stash_bytes(); }
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override { return run_.stash_plane_bytes(); }
+    void stash_head(backend::HostSnap& s) const override { run_.stash_head(s); }
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t, uint8_t*) const override {
+        return run_.stash_kv_rows(plane, row0);
+    }
     void unstash(const backend::HostSnap& s) override { run_.unstash(s); }
     bool snap_fits(const backend::HostSnap& s) const override { return run_.snap_fits(s); }
     size_t state_bytes() const override { return run_.layout().ring_bytes + 4; }

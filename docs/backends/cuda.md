@@ -73,13 +73,41 @@ The split of the misses between CPU and copies follows the load of the CPU while
 
 Measurements: `research/measurements/2026-11-30-cuda-expert-cache-4090.md`.
 
+## KV split (Ornith, Bolt, Coder)
+
+The cache holds int8 rows, the row of HIP (`engine/models/kv_int8.h`): K and V of every head as int8 with one F32 scale
+per 32 values, 1,152 bytes per layer for Ornith and the Coder, 576 for Bolt (F16 needs 2,048 and 1,024). The attention
+kernels dequantize on the load; the write kernels quantize with the same functions as the CPU oracle. The rows of the MTP
+caches stay F16.
+
+When the whole cache does not fit next to the weights, the first cells of every attention layer stay in VRAM and the rest
+sit in mapped pinned RAM, which the kernels read in place over PCIe (`kernels/kv_split.h`, plan in `kv_plan.h`). The cold
+cells hold the same rows, so int8 also cuts the link traffic by 1.78. The context is no longer cut by VRAM; free RAM limits
+it (the pinned bytes are counted before the experts are pinned). Contexts that fit run unsplit. Positions below the split
+are as fast as before; beyond it, decode pays the link rate for the cold cells. `/status` and `/v1/models` report the
+cells that stay in VRAM as `kv_fast_ctx` next to `n_ctx`. A stored conversation of the other row format is refused (the
+prompt-cache fingerprint contains the row size). Inkling, Ministral 3 and Bienenelfe have no split.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `TONA_KV_SPLIT` | `auto` | `0` never splits, `1` splits by the HIP policy at every context, `auto` splits only when the cache does not fit |
+| `TONA_KV_VRAM_GB` | off | VRAM for the cache in GB (sets the split point; for tests) |
+| `TONA_KV_FORMAT` | `int8` | `f16` keeps F16 K and V tensors (bit-exact with the CPU F16 path, 1.78 times the bytes) |
+
+Plan and numbers: `research/measurements/2026-12-22-cuda-kv-split.md`; check: `scripts/cuda-kv-split-check.sh`.
+
 ## Inkling-2-Mini
 
-`inkling2_loop` runs 100% VRAM resident on 16+ GB GPUs (`ik_vram_plan.h`; 11.4 GB for the IQ3_S file, with remaining
-VRAM used for context, about 40K tokens on 16 GB) and uses zero-copy mapped host-RAM expert spill on 8/12 GB GPUs
+`inkling2_loop` keeps the K and V of its global visits as int8 rows with one f32 scale per 32 values (18,432 bytes per
+position over the 8 global visits, F16 would be 32,768; `models/kv_int8.h`; the rings of the local visits and the
+drafter keep F16; `TONA_KV_FORMAT=f16|int8|int4` selects the format on every backend; the 4-bit rows are written by the even lane of two
+neighbors with one byte store and read with a bit-field extract, PTX `bfe`). CUDA starts with int8; `kKvDefaultCuda` in `models/inkling/kv_platform.h` turns to int4 after the NVIDIA proof (kernel tests, NLL against int8, the context run). The plan (`ik_vram_plan.h`) is the planner of
+HIP (`models/inkling/vram_plan.h`): all experts in VRAM when they fit with the wanted context, else the offload when it
+holds more context. The drafter's own KV (4,096 bytes per position) is counted per position. The kernels are not
+yet compiled or measured on NVIDIA. `inkling2_loop` uses zero-copy mapped host-RAM expert spill on 8/12 GB GPUs
 (prioritizing looped core layers in VRAM). One sequence, with the optional 3-layer DSpark speculative drafter
 (`ik_draft.h`), disabled by default on `<= 12 GB` CUDA cards (and skipped automatically when drafter VRAM would evict
-looped core experts; `TONA_CUDA_FORCE_DRAFTER=1` overrides); a token is one replayed CUDA graph. Passes of 2 to 8 tokens
+looped core experts; `TONA_CUDA_FORCE_DRAFTER=1` overrides; then `config.drafter` of `/tona/v1/status` is `none` and `config.drafter_skipped` gives the reason); a token is one replayed CUDA graph. Passes of 2 to 8 tokens
 (verification) run the same kernels with a token axis and are bit-identical to single steps. Wider passes (prefill,
 chunks of 512, 1,024 or 2,048 tokens by the context that fits, one replayed graph per chunk size; `TONA_IK_PREFILL_CHUNK` forces one) take another path: the dense matrices and the experts run as
 F16 tensor-core GEMMs (`kernels/ik_gemm.h`; weights decoded with the matvec decoders, activations F16, sums F32, experts
@@ -134,6 +162,14 @@ ctest --test-dir work/build/cuda -R cuda --output-on-failure
 - **Dynamic KV and decode splits:** Sequence state uses Stepped Dynamic `KvPool` (`engine/core/memory/kv_pool.h`).
   Decode GQA picks one split count per kernel family at startup (`split_pick.h`, `attn_calib.cu`; `TONA_CUDA_ATTN_SPLITS`
   and `TONA_CUDA_QSA_SPLITS` override; `TONA_DETERMINISTIC=1` skips calibration) so output widths stay bit-identical.
+- **Context that does not fit:** The KV cache of Ornith, Qwen4, the Coder and Bolt sits in VRAM next to the weights, per
+  conversation. When the dense weights and the cache for the requested context do not fit, the start lowers the context
+  to the largest one that does (`ctx_fit.h`, steps of 256 positions, at least 2,048), prints `context lowered from X to Y`
+  and the server reports the gap in `/status`; below 2,048 the start fails with `dense weights + KV require ...`. The
+  setup plans the context and the agents from the same rows (`engine/core/memory/kv_rows.h`, `installer/core/setup/kv_plan.cpp`)
+  and writes the context the card holds, not a step; for Inkling it calls the engine's planners
+  (`models/inkling/vram_plan.h`, `ik_vram_plan.h`) and shows the context the engine will give. One agent comes first; a
+  second only if both keep 65,536 positions.
 - **Embedded MTP (`mtp.cu`, `kernels/mtp_ops.h`):** Enabled automatically when the model carries an MTP layer
   (`TONA_CUDA_MTP=0` disables), using `backend::MtpVocabMap` (`MtpList::Wide` 41,500 static rows + `TONA_MTP_DYN=8192`
   dynamic ring, or `TONA_MTP_VOCAB=full`) and calibrated `pass_costs()`.

@@ -224,6 +224,7 @@ void PrefillRun::run_groups(Mega& m, const PfJob& all, const std::function<void(
     std::vector<float> part;
     for (int i = 0; i < all.n; i += all.plan.group) {
         const int len = std::min(all.plan.group, all.n - i);
+        m.throw_if_prefill_aborted();  // pos_ and tokens_ move at the end of a group: this is a consistent boundary
         // Between two groups yield if the slice window expired, then let vram_tick() reclaim VRAM when no loan is out
         if (i > 0) {
             yield_between_groups(m, all, i);

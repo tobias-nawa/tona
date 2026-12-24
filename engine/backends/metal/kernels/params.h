@@ -106,9 +106,17 @@ struct DnParams {
     float eps;
 };
 
+// Raw key at position p: row row0 + p - pass_pos of the pass's keys if p >= pass_pos, else slot p % ring of the
+// ring (ring 0: the buffer holds every position)
 struct PoolParams {
     uint idim, blk, b0, rope_dims;
     float eps;
+    uint pass_pos, row0, ring;
+};
+
+// Raw keys of positions [first, first + n) of a pass (rows row0 + first - pass_pos ...) into their ring slots
+struct RawStoreParams {
+    uint idim, pass_pos, row0, first, n, ring;
 };
 
 struct ScoreParams {
@@ -351,6 +359,8 @@ static inline uint ink_attn_max_parts(uint pos0, uint nb, uint win, uint local) 
 struct InklingAttnParams {
     uint nh, nkv, hd, rel, extent, win, rcap, pos0, nb, local, parts;
     float scale;
+    uint kv_bits;  // 8 or 4: the cache buffer holds quantized rows of that many bits per value (models/kv_int8.h)
+                   // that already hold every position of the pass; 0: F16 cells
 };
 
 struct InklingRouteParams {
@@ -414,16 +424,9 @@ struct M3RopeParams {
     uint nh, nkv, hd, n_rot, nb;
 };
 
-struct M3SwigluParams {
-    uint rows, k, row_bytes;
-};
-
-struct M3QkvParams {
-    uint nq, nkv, k, row_bytes, has_v;
-};
-
-struct M3MvParams {
-    uint rows, k, row_bytes;
+// Ministral 3 int8 KV cache (kernels/ministral3_kv8.metal); n: tokens (commit) or cells (to_f16)
+struct M3Kv8Params {
+    uint nkv, hd, n, pos0;
 };
 
 // Granite Docling V2 kernels (kernels/granite_docling.metal and kernels/granite_docling_vision.metal)

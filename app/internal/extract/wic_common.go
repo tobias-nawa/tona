@@ -99,8 +99,20 @@ func missingConverterError(goos, ext string, nativeErr error) error {
 			label,
 		)
 	}
-	return fmt.Errorf(
-		"%s images use HEVC and require heif-convert on PATH (install libheif-examples or libheif-tools), or convert to PNG, JPEG, or AVIF",
-		label,
-	)
+	return fmt.Errorf("%s", linuxHEICMessage(label))
+}
+
+// linuxHEICMessage is the one sentence shown on Linux when no working HEIC decoder is available. HEIC photos use
+// HEVC video coding, which Fedora leaves out of its default libheif for patent reasons (RPM Fusion provides it).
+func linuxHEICMessage(label string) string {
+	return label + " photos need a decoder that is not installed: install heif-convert (sudo apt install libheif-examples, " +
+		"or on Fedora sudo dnf install libheif-tools libheif-freeworld with RPM Fusion enabled), or convert the photo to PNG, JPEG, or AVIF."
+}
+
+// isMissingHEVCOutput reports whether heif-convert output says the HEVC decoder plugin is missing, so the user gets
+// the install sentence instead of the raw tool text.
+func isMissingHEVCOutput(msg string) bool {
+	m := strings.ToLower(msg)
+	return strings.Contains(m, "unsupported") || strings.Contains(m, "no decoder") || strings.Contains(m, "decoder plugin") ||
+		strings.Contains(m, "hevc") && strings.Contains(m, "not")
 }

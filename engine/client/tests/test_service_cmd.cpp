@@ -199,7 +199,7 @@ void test_autostart_on_macos_writes_the_launch_agent() {
     const std::string text = read_text(plist.string());
     EXPECT(has(text, "<string>" + rig.dir.path().string() +
                          "/a&amp;b/current/bin/tona</string><string>start</string><string>--foreground</string>"));
-    EXPECT(has(text, "<key>RunAtLoad</key><true/>") && !has(text, "AbandonProcessGroup"));
+    EXPECT(has(text, "<key>RunAtLoad</key><true/>") && !has(text, "AbandonProcessGroup") && !has(text, "KeepAlive"));
     EXPECT(has(text, "<key>ProcessType</key><string>Utility</string>"));
     EXPECT(has(text, "<key>StandardOutPath</key><string>" + tona::update::state_dir() + "/server.log</string>") &&
            has(text, "<key>StandardErrorPath</key><string>" + tona::update::state_dir() + "/server.log</string>") &&

@@ -10,6 +10,7 @@
 #include "core/memory/priority.h"
 #include "server/cache/image_tags.h"
 #include "server/http_util.h"
+#include "server/request_options.h"
 #include "server/scheduler/stop_match.h"
 
 namespace tona::server {
@@ -44,17 +45,22 @@ Engine::Engine(Generator& gen, const tona::Tokenizer& tok)
       explicit_yield_ms_(tona::env::text("TONA_PREFILL_YIELD_MS") != nullptr),
       hold_(HoldController::from_env(gen.backend())) {
     init_idle_recal();
+    gen_.set_others_wait([this] { return others_wait(); });
     th_ = std::thread([this] { loop(); });
 }
 
-Engine::~Engine() {
+Engine::~Engine() { halt(), gen_.set_others_wait(nullptr); }
+
+bool Engine::halt() {
     if (recal_) recal_->notify_request_arrival();
     {
         std::lock_guard lk(mu_);
         quit_ = true;
     }
+    gen_.halt();  // a conversation being written to the SSD before its slot is reused ends now
     cv_.notify_all();
-    th_.join();
+    if (th_.joinable()) th_.join();
+    return stopped_idle_;
 }
 
 void Engine::submit(std::shared_ptr<Job> j) {
@@ -164,16 +170,11 @@ bool Engine::admit_with_free_slot() {
     std::shared_ptr<Job> j;
     {
         std::lock_guard lk(mu_);
-        auto it = next_job(q_, !act_.empty() || !parked_.empty());
-        if (pidx >= 0 && (it == q_.end() || parked_[pidx].act->job->prio() <= (*it)->prio()))
-            j.reset();
-        else if (it != q_.end()) {
-            j = *it;
-            q_.erase(it);
-            cur_.push_back(j);
-        }
+        const auto it = next_job(q_, !act_.empty() || !parked_.empty());
+        if (it != q_.end() && !(pidx >= 0 && parked_[pidx].act->job->prio() <= (*it)->prio())) j = *it;
     }
     if (j) {
+        if (!claim_queued(j)) return false;  // waits at its place in q_ (or was taken by somebody else)
         admit(std::move(j));
         return true;
     }
@@ -232,6 +233,7 @@ void Engine::admit_pending() {
 
 void Engine::loop() {
     while (true) {
+        pump_pieces();
         if (act_.empty() && parked_.empty() && prefills_.empty()) {
             try {
                 if (!wait_for_work()) break;
@@ -244,7 +246,7 @@ void Engine::loop() {
         try {
             mark_recal_busy();
             poll_pressure(false);
-            gen_.park_idle_if_requested(busy_slots());
+            gen_.park_idle_if_requested(busy_slots()), serve_forgets();
         } catch (const std::exception& e) {
             fprintf(stderr, "%s Idle housekeeping failed: %s\n", hms().c_str(), e.what());
         }
@@ -257,6 +259,7 @@ void Engine::loop() {
         if (act_.empty()) continue;
         step(live_streams());
     }
+    stopped_idle_ = act_.empty() && prefills_.empty();
     cleanup_prefills();
     cleanup_parked();
 }
@@ -369,7 +372,8 @@ bool Engine::interrupted(const Job& j) {
 // The prompt through the generator; the rows of its images are at the backend for the time of the prefill
 PrefillInfo Engine::prefill_with_images(Job& j) {
     auto run = [&] {
-        return j.warm ? gen_.prefill_warm(j.prompt, [this, &j] { return interrupted(j); }) : gen_.prefill(j.prompt);
+        return j.warm ? gen_.prefill_warm(j.prompt, [this, &j] { return interrupted(j); })
+                      : gen_.prefill(j.prompt, j.ckpt_at);
     };
     if (j.spans.empty()) return run();
     if (!image_rows_) throw std::runtime_error("this server has no image encoder");
@@ -398,16 +402,14 @@ bool Engine::prefill_job(Job& j, const std::vector<int>& busy) {
             }
         } guard{prefilling_slots_};
         try {
-            gen_.select_slot(j.prompt, busy);
+            gen_.chat.next = j.mark, gen_.select_slot(j.prompt, busy);
             prefilling_slots_.push_back(guard.slot = gen_.backend().slot());
             j.live_t0 = tona::progress::now(), tona::progress::prefill(0, 0), j.live_state = 1;
+            const backend::ScopedPrefillAbort stop(gen_.backend(), [&j] { return j.cancel.load(); });
             j.info = prefill_with_images(j);
             return true;
         } catch (const std::exception& e) {
-            fprintf(stderr, "%s Request failed: %s\n", hms().c_str(), e.what());
-            if (guard.slot >= 0) gen_.recover();
-            if (j.attempt == 0 && !j.cancel) continue;
-            j.error = e.what(), close(j);
+            if (prefill_failed(j, e, guard.slot >= 0)) continue;
             return false;
         }
     }
@@ -478,13 +480,7 @@ void Engine::start_generation(std::shared_ptr<Job> jp) {
     j.cv.notify_all();
     const int room = (int)(gen_.max_ctx() - (int64_t)j.prompt.size() - 4);
     const int max_tokens = std::max(1, std::min(j.max_tokens, room));
-    // Room for the answer: thinking ends at max_tokens - min(2048, max_tokens / 4) at the latest, otherwise high
-    // effort on hard tasks thinks past Claude Code's limit (8,192) and no code arrives
-    // (research/measurements/2026-10-26-effort.md: 8 of 23 tasks above 8,000 thinking tokens)
-    if (j.thinking) {
-        const int cap = max_tokens - std::min(2048, max_tokens / 4);
-        j.smp.think_budget = j.smp.think_budget < 0 ? cap : std::min(j.smp.think_budget, cap);
-    }
+    cap_think_budget(j, max_tokens, gen_.writes_think_open());
     for (const auto& s : j.stops) a->hold = std::max(a->hold, s.size());
     a->in_think = j.thinking;
     a->t0 = std::chrono::steady_clock::now();

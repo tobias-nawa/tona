@@ -17,6 +17,12 @@ struct CheckpointThresholds {
     size_t tail_max = 8192;      // max remaining suffix tokens treated as a fixed tail
     size_t stash_min = 1024;     // min conversation length worth stashing into RAM
 
+    // Fewest computed tokens before the start of the last message that justify a checkpoint there. A prompt that is
+    // computed from nothing ends its fixed head at that message (system prompt and tools, then the first request), and
+    // the next conversation of the same client, or the same one after the client replaced its history, starts from it;
+    // that is a fork's break-even. In the middle of a conversation the checkpoint is speculative and needs more.
+    size_t last_msg_floor(bool cold_prompt) const { return cold_prompt ? fork_min : last_msg_min; }
+
     bool operator==(const CheckpointThresholds&) const = default;
 };
 
@@ -25,7 +31,10 @@ struct CheckpointThresholds {
 // (~3x a stash + restore round trip):
 //   tail_min = clamp_round(kTailBreakEven * prefill_tok_s * stash_s, kMinTailTokens, kMaxTailTokens)
 // Fork (RAM+SSD), last-message (speculative RAM+SSD), and fixed-tail ceiling preserve the 1:2:4:8 ratios.
-// Cold start (before measurements) and deterministic mode return the exact canonical defaults (1024/2048/4096/8192).
+// Cold start (neither rate measured) and deterministic mode return the exact canonical defaults (1024/2048/4096/8192).
+// With only one rate measured the other keeps its prior (kPriorStashS, kPriorPrefillTokS): a server whose RAM stash is
+// always refused never measures a stash, so its tail_min follows 6 * prefill_tok_s * 0.12 s, not the floor.
+// These thresholds gate checkpoints inside a prefill (fork, last message, hint, tail), not one at the end of a turn.
 class CheckpointPolicy {
 public:
     // Dimensionless break-even multiplier: 6x one stash (~3x stash+restore round trip).
@@ -48,6 +57,7 @@ public:
     static constexpr double kMinRateTokS = 1.0;
     static constexpr double kMaxRateTokS = 1e6;
     static constexpr double kMaxStashSampleS = 30.0;
+    static constexpr double kMinDiskSampleS = 1e-4;
 
     void observe_prefill(size_t tokens, double seconds) {
         if (tokens < kMinPrefillSampleTokens || !std::isfinite(seconds) || seconds < kMinPrefillSampleS) return;
@@ -61,6 +71,29 @@ public:
         const double clamped = std::clamp(seconds, kMinStashSampleS, kMaxStashSampleS);
         stash_s_ = has_stash_ ? (1.0 - kEmaAlpha) * stash_s_ + kEmaAlpha * clamped : clamped;
         has_stash_ = true;
+    }
+
+    // The disk rate (bytes/s) of the checkpoint files: a read is the measurement that counts; until one was made the
+    // rate of the last file this process wrote stands in (same disk, page cache included, so a first estimate only)
+    void observe_disk(double bytes, double seconds, bool is_read) {
+        if (!std::isfinite(seconds) || seconds < kMinDiskSampleS || bytes <= 0 || (has_disk_read_ && !is_read)) return;
+        const double rate = bytes / seconds;
+        disk_bytes_s_ = has_disk_read_ && is_read ? (1.0 - kEmaAlpha) * disk_bytes_s_ + kEmaAlpha * rate : rate;
+        has_disk_ = true, has_disk_read_ = has_disk_read_ || is_read;
+    }
+    // Reading a file of `bytes` takes less time than computing `tokens` again. Both rates must be measured, else the
+    // answer is yes (the first read is the measurement).
+    bool load_pays(double bytes, size_t tokens) const {
+        if (!has_disk_ || !has_prefill_) return true;
+        return bytes / disk_bytes_s_ < static_cast<double>(tokens) / prefill_tok_s_;
+    }
+
+    // Writing a file of `bytes` takes less time than computing `tokens` again. The rate is the writer's
+    // (`write_bytes_s`), else the disk rate above; with neither the answer is yes, as in load_pays (the first file is
+    // the measurement). The prefill rate falls back to the prior of the thresholds.
+    bool write_pays(double bytes, size_t tokens, double write_bytes_s) const {
+        const double rate = write_bytes_s > 0 ? write_bytes_s : (has_disk_ ? disk_bytes_s_ : 0.0);
+        return rate <= 0 || bytes / rate < static_cast<double>(tokens) / prefill_tok_s();
     }
 
     CheckpointThresholds thresholds(bool deterministic = false) const {
@@ -84,6 +117,8 @@ private:
     double stash_s_ = kPriorStashS;
     bool has_prefill_ = false;
     bool has_stash_ = false;
+    double disk_bytes_s_ = 0;
+    bool has_disk_ = false, has_disk_read_ = false;
 };
 
 }  // namespace tona::server

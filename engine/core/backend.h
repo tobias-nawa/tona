@@ -14,7 +14,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "core/backend_facets.h"
@@ -42,6 +44,17 @@ public:
     // True when the backend honors set_prefill_yield() inside prefill() at layer or group boundaries.
     virtual bool supports_prefill_layer_yield() const { return false; }
     virtual void set_prefill_yield(const PrefillYield&) {}
+    // Stop predicate for the next prefill() calls (empty: none). Called on the prefill thread only, up to once per
+    // layer, so it must be cheap and must not block; when it returns true the backend stops at its next safe boundary,
+    // leaves the slot as at a chunk boundary or as reset, and throws PrefillAborted. The base keeps the predicate;
+    // every chunk loop of a prefill() calls throw_if_prefill_aborted() at its chunk boundary
+    // (tools/tests/test_prefill_abort.py).
+    virtual void set_prefill_abort(std::function<bool()> stop) { prefill_abort_ = std::move(stop); }
+    const std::function<bool()>& prefill_abort() const { return prefill_abort_; }
+    bool prefill_abort_requested() const { return prefill_abort_ && prefill_abort_(); }
+    void throw_if_prefill_aborted() const {
+        if (prefill_abort_requested()) throw PrefillAborted();
+    }
     // Rows of the images in the next prefill (for the virtual ids in its tokens, core/image_rows.h); nullptr clears.
     // A backend that cannot take images returns false and the server refuses image requests for it
     virtual bool set_image_rows(const ImageRows* rows) {
@@ -54,6 +67,11 @@ public:
     // True once after the backend asked to park an idle conversation (KvPool request_park under Work priority); the
     // caller parks one and the request is cleared
     virtual bool take_park_request() { return false; }
+    // Between passes, from the engine thread: room in the current slot's KV for `positions` positions. A backend whose
+    // KV grows in steps allocates the step that holds them, on a failed allocation the largest smaller one that still
+    // does; positions past max_ctx() count as max_ctx(). False: they do not fit and the conversation is unchanged.
+    // Default: the whole context is held from the load, nothing to allocate.
+    virtual bool kv_reserve(int64_t positions) { return (void)positions, true; }
     virtual void reset() = 0;            // back to position 0
     virtual void recover() { reset(); }  // after an error in a pass: make the state usable again
     virtual int64_t pos() const = 0;
@@ -103,6 +121,7 @@ public:
     virtual bool needs_warm_up() const { return false; }
 
 private:
+    std::function<bool()> prefill_abort_;
     bool stash_capable() const {
         return has_state() || snap_layout().splittable() || state_bytes() > 0 || kv_row_bytes() > 0 ||
                stash_bytes() > 0;
@@ -111,6 +130,24 @@ private:
         return has_mtp() || draft_logits() != nullptr || draft_gate() != nullptr || draft_hidden() != nullptr ||
                pass_costs() != nullptr;
     }
+};
+
+// Sets a backend's prefill abort for a scope and clears it on every exit, exceptions included. An empty predicate
+// changes nothing, so a nested scope without one keeps the outer predicate.
+class ScopedPrefillAbort {
+public:
+    ScopedPrefillAbort(Backend& b, std::function<bool()> stop) : b_(b), set_((bool)stop) {
+        if (set_) b_.set_prefill_abort(std::move(stop));
+    }
+    ~ScopedPrefillAbort() {
+        if (set_) b_.set_prefill_abort({});
+    }
+    ScopedPrefillAbort(const ScopedPrefillAbort&) = delete;
+    ScopedPrefillAbort& operator=(const ScopedPrefillAbort&) = delete;
+
+private:
+    Backend& b_;
+    bool set_;
 };
 
 using TextBackend = Backend;

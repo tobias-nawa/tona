@@ -178,6 +178,25 @@ std::string Qwen3CoderParser::section_tag() const {
     return tools_offered_ ? "<tool_call>" : "";
 }
 
+namespace {
+constexpr std::string_view kCallOpen = "<tool_call>", kCallClose = "</tool_call>", kThinkEnd = "</think>";
+}  // namespace
+
+// Length of the tail of buf_ that may still grow into the tag that ends the section. While thinking with tools offered,
+// <tool_call> may start a call too.
+size_t Qwen3CoderParser::partial_tag_len() const {
+    std::vector<std::string> tags{section_tag()};
+    if (st_ == think && tools_offered_) tags.emplace_back(kCallOpen);
+    size_t keep = 0;
+    for (const std::string& tag : tags)
+        for (size_t k = tag.empty() ? 0 : std::min(tag.size() - 1, buf_.size()); k > keep; k--)
+            if (ends_with(buf_, tag.substr(0, k))) {
+                keep = k;
+                break;
+            }
+    return keep;
+}
+
 // Emits text up to the end but holds back trailing whitespace and a possible start of the closing tag
 void Qwen3CoderParser::flush_text(std::vector<Event>& ev, bool all) {
     if (at_start_) {
@@ -189,12 +208,7 @@ void Qwen3CoderParser::flush_text(std::vector<Event>& ev, bool all) {
     }
     size_t keep = 0;
     if (!all) {
-        const std::string tag = section_tag();
-        for (size_t k = tag.empty() ? 0 : std::min(tag.size() - 1, buf_.size()); k > 0; k--)
-            if (ends_with(buf_, tag.substr(0, k))) {
-                keep = k;
-                break;
-            }
+        keep = partial_tag_len();
         size_t e = buf_.size() - keep;
         while (e > 0 && is_ws(buf_[e - 1])) e--;
         keep = buf_.size() - e;
@@ -209,26 +223,147 @@ void Qwen3CoderParser::flush_text(std::vector<Event>& ev, bool all) {
     buf_.erase(0, n);
 }
 
-std::vector<OutputParser::Event> Qwen3CoderParser::feed(const std::string& piece) {
-    std::vector<Event> ev;
-    buf_ += piece;
+bool Qwen3CoderParser::offers(const std::string& name) const {
+    for (const auto& t : tools_) {
+        const auto fn_it = t.find("function");
+        const json& fn = fn_it != t.end() ? *fn_it : t;
+        if (fn.is_object() && fn.contains("name") && fn["name"].is_string() && fn["name"] == name) return true;
+    }
+    return false;
+}
+
+// One step in the thinking state; false: wait for more output
+bool Qwen3CoderParser::step_think(std::vector<Event>& ev) {
+    const size_t end = buf_.find(kThinkEnd);
+    const size_t open = tools_offered_ ? buf_.find(kCallOpen) : std::string::npos;
+    if (open < end) {
+        // Whitespace before the tag stays with the held text, so thinking that only mentions the tag is unchanged
+        size_t q = open;
+        while (q > 0 && is_ws(buf_[q - 1])) q--;
+        std::string held = buf_.substr(q);
+        buf_.resize(q);
+        flush_text(ev, true);
+        buf_ = std::move(held);
+        st_ = think_call;
+        return true;
+    }
+    if (end == std::string::npos) {
+        flush_text(ev, false);
+        return false;
+    }
+    std::string rest = buf_.substr(end + kThinkEnd.size());
+    buf_.resize(end);
+    flush_text(ev, true);
+    buf_ = rest;
+    st_ = text;
+    at_start_ = true;
+    return true;
+}
+
+namespace {
+
+size_t count_of(const std::string& s, std::string_view needle) {
+    size_t n = 0;
+    for (size_t p = 0; (p = s.find(needle, p)) != std::string::npos; p++) n++;
+    return n;
+}
+
+// Can rest still become the start of a call: the XML form, the JSON form, or the <|im_start|> slip
+bool call_form_fits(const std::string& rest) {
+    for (const std::string_view form : {"<function=", "{", "<|im_start|>function="})
+        if (rest.starts_with(form) || (rest.size() < form.size() && form.starts_with(rest))) return true;
+    return false;
+}
+
+}  // namespace
+
+// Splits the held text at its <tool_call> into the call body and what follows it. Returns a verdict when the held text
+// already decides the case.
+std::optional<Qwen3CoderParser::Verdict> Qwen3CoderParser::split_think_call(bool final, std::string& body,
+                                                                            std::string& after) const {
+    const size_t at = buf_.find(kCallOpen), from = at + kCallOpen.size();
+    const std::string rest = trim(buf_.substr(from));
+    if (rest.empty()) return final ? Verdict::thinking : Verdict::need_more;
+    if (!call_form_fits(rest)) return Verdict::thinking;
+    if (const size_t close = buf_.find(kCallClose, at); close != std::string::npos) {
+        body = buf_.substr(from, close - from);
+        after = trim(buf_.substr(close + kCallClose.size()));
+        return std::nullopt;
+    }
+    // Like a call at the end of the text state: complete </function> and every parameter closed
+    const size_t fe = buf_.find("</function>", at);
+    if (fe == std::string::npos)
+        return final || buf_.find(kThinkEnd, at) != std::string::npos ? Verdict::thinking : Verdict::need_more;
+    body = buf_.substr(from, fe + 11 - from);
+    if (count_of(body, "<parameter=") != count_of(body, "</parameter>")) return Verdict::thinking;
+    after = trim(buf_.substr(fe + 11));
+    if (!final && kCallClose.starts_with(after)) return Verdict::need_more;  // </tool_call> still arriving
+    return std::nullopt;
+}
+
+// A <tool_call> inside thinking is a call only when it is complete, names an offered tool and nothing but whitespace
+// (and the closing </think>) follows to the end of the output. Anything else is thinking that mentions the tag. A
+// call is judged only when the output ended (final); before that, need_more holds the text back.
+Qwen3CoderParser::Verdict Qwen3CoderParser::judge_think_call(bool final, ToolCall& call) const {
+    std::string body, after;
+    if (const auto v = split_think_call(final, body, after)) return *v;
+    if (after.starts_with(kThinkEnd)) after = trim(after.substr(kThinkEnd.size()));
+    if (!after.empty()) return kThinkEnd.starts_with(after) && !final ? Verdict::need_more : Verdict::thinking;
+    if (!final) return Verdict::need_more;
+    call = parse_call(body);
+    return !call.name.empty() && offers(call.name) ? Verdict::call : Verdict::thinking;
+}
+
+bool Qwen3CoderParser::step_think_call(std::vector<Event>& ev, bool final) {
+    ToolCall c;
+    switch (judge_think_call(final, c)) {
+        case Verdict::need_more:
+            return false;
+        case Verdict::call:
+            ev.push_back({Event::tool_call, {}, std::move(c)});
+            buf_.clear();
+            st_ = text;
+            at_start_ = true;
+            return false;
+        case Verdict::thinking: {
+            // The tag was only text of the thinking: give it back (with the whitespace before it) and go on after it
+            const size_t cut = buf_.find(kCallOpen) + kCallOpen.size();
+            std::string head = buf_.substr(0, cut);
+            buf_.erase(0, cut);
+            std::string rest = std::move(buf_);
+            buf_ = std::move(head);
+            if (at_start_) buf_ = trim(buf_), at_start_ = buf_.empty();
+            if (!buf_.empty()) ev.push_back({Event::thinking, buf_, {}}), at_start_ = false;
+            buf_ = std::move(rest);
+            st_ = think;
+            return true;
+        }
+    }
+    return false;
+}
+
+void Qwen3CoderParser::pump(std::vector<Event>& ev, bool final) {
     while (true) {
-        if (st_ == think || st_ == text) {
+        if (st_ == think) {
+            if (!step_think(ev)) return;
+        } else if (st_ == think_call) {
+            if (!step_think_call(ev, final)) return;
+        } else if (st_ == text) {
             const std::string tag = section_tag();
             const size_t p = tag.empty() ? std::string::npos : buf_.find(tag);
             if (p == std::string::npos) {
                 flush_text(ev, false);
-                return ev;
+                return;
             }
             std::string rest = buf_.substr(p + tag.size());
             buf_.resize(p);
             flush_text(ev, true);
             buf_ = rest;
-            st_ = st_ == think ? text : call;
+            st_ = call;
             at_start_ = true;
         } else {
             const size_t p = buf_.find("</tool_call>");
-            if (p == std::string::npos) return ev;
+            if (p == std::string::npos) return;
             ToolCall c = parse_call(buf_.substr(0, p));
             if (c.name.empty()) {
                 // As in finish(): a block without a name is no call; keep what the model wrote
@@ -243,8 +378,16 @@ std::vector<OutputParser::Event> Qwen3CoderParser::feed(const std::string& piece
     }
 }
 
+std::vector<OutputParser::Event> Qwen3CoderParser::feed(const std::string& piece) {
+    std::vector<Event> ev;
+    buf_ += piece;
+    pump(ev, false);
+    return ev;
+}
+
 std::vector<OutputParser::Event> Qwen3CoderParser::finish() {
     std::vector<Event> ev;
+    if (st_ == think || st_ == think_call) pump(ev, true);
     if (st_ == call) {
         // Only a complete call counts at the end without </tool_call> (</function> seen, every parameter closed).
         // A truncated one (max_tokens, context full) would be written as a half file or half executed.

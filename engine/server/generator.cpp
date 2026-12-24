@@ -6,13 +6,16 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <format>
 #include <stdexcept>
+#include <string_view>
 #include <tuple>
 
 #include "base/env.h"
 #include "base/progress.h"
 #include "core/host_trace.h"
 #include "core/memory/budget.h"
+#include "core/option_probs.h"
 #include "server/generator_env.h"
 #include "watermark/detect.h"
 
@@ -45,11 +48,22 @@ Generator::Generator(const ModelBase& m, backend::Backend& be, ref::DFlash* dfl,
     reset_calib();
     ram_gb_ = backend::prompt_ram_gb();
     im_start_ = tok.find(std::string(chat.turn_start()));
+    for (const std::string_view open : chat.message_openers())
+        if (const int32_t id = tok.find(std::string(open)); id >= 0) seams_.openers.push_back(id);
+    seams_.answer_opener = !chat.answer_opener().empty() && tok.find(std::string(chat.answer_opener())) >= 0;
+    seams_.closing = chat.closing_tokens();
     wm_tables_ = watermark::gate_tables(tok);
     init_fingerprint();
     pass_cost_.bind_cache({fingerprint_, backend_.info().name, default_pass_cost_build_id()});
     pass_cost_.load_cache();
     if (!disk_dir_.empty()) progress::begin("Checkpoints from the SSD"), disk_scan();
+}
+
+// Start values of Stream::think_left and think_carry. A budget on a format whose model opens thinking itself, without
+// the prompt opening the block (TONA_THINK_RESERVE), counts from the model's open token, so an answer that never thinks
+// is not cut.
+static std::pair<int, int> think_counters(int budget, bool wait_for_open) {
+    return budget >= 0 && wait_for_open ? std::pair{-1, budget} : std::pair{budget, -1};
 }
 
 Generator::~Generator() { pass_cost_.save_cache_if_dirty(); }
@@ -62,12 +76,14 @@ void Generator::init_stop_tokens(const Tokenizer& tok, const ChatFormat& chat) {
     // Closing text when the thinking budget is reached; TONA_THINK_FORCE_MSG=0: only the end of the block, without the
     // sentence that asks the model to answer now (the format's own text, e.g. server/chat_qwen3_render.cpp)
     think_end_ = tok.find(std::string(chat.think_end()));
+    think_open_ = chat.think_open().empty() ? -1 : tok.find(std::string(chat.think_open()));
     think_force_ = tok.encode(chat.think_close(tona::env::integer("TONA_THINK_FORCE_MSG", 1) != 0));
     if (const std::string_view suf = chat.ephemeral_suffix(); !suf.empty()) ephemeral_suffix_ = tok.encode(suf, true);
 }
 
 void Generator::read_env() {
     sfx_min_ = (int)tona::env::integer("TONA_SUFFIX_MIN", sfx_min_);
+    if (const char* lg = tona::env::text("TONA_LOOP_GUARD")) loop_on_ = std::string_view(lg) != "off";
     const backend::PassCosts* c = backend_.pass_costs();
     pass_cost_.configure(c, backend::deterministic());
     if (c) {
@@ -114,16 +130,19 @@ Stop Generator::generate(int max_tokens, const std::function<bool(int32_t)>& on_
 
 int32_t Generator::init_stream_first_token(Stream& s) {
     const size_t V = m_.dims().vocab;
+    if (!s.smp.option_tokens.empty() && s.smp.option_out)
+        *s.smp.option_out = tona::backend::option_softmax(last_logits_.data(), V, s.smp.option_tokens);
     if (s.smp.schema) {
         ensure_schema_vocab();
         s.schema_cur.emplace(s.smp.schema);
         s.schema_in_think = s.smp.start_in_think && think_end_ >= 0;
         if (!s.schema_in_think && !s.smp.schema_prefill.empty()) s.schema_cur->advance(s.smp.schema_prefill);
     }
+    const float* row = shaped_row(s, last_logits_.data(), V);
     if (s.schema_cur && !s.schema_in_think)
-        return s.greedy ? pick_constrained_greedy(s, *s.schema_cur, last_logits_.data())
-                        : sample(make_constrained_dist(s, *s.schema_cur, last_logits_.data()), s.rng);
-    return s.greedy ? argmax(last_logits_.data(), V) : sample(make_dist(last_logits_.data(), V, s.smp), s.rng);
+        return s.greedy ? pick_constrained_greedy(s, *s.schema_cur, row)
+                        : sample(make_constrained_dist(s, *s.schema_cur, row), s.rng);
+    return s.greedy ? argmax(row, V) : sample(make_dist(row, V, s.smp), s.rng);
 }
 
 std::unique_ptr<Stream> Generator::begin(int max_tokens, std::function<bool(int32_t)> on_token, const Sampling& smp,
@@ -143,13 +162,16 @@ std::unique_ptr<Stream> Generator::begin(int max_tokens, std::function<bool(int3
     // Text mark: sampled prose only. The first token has no context and is drawn as before.
     s.wm = smp.mark && !s.greedy;
     s.wm_base.in_think = smp.start_in_think;
+    if (smp.shaped()) s.hist.start(smp, m_.dims().vocab, backend_.tokens());
     s.last = init_stream_first_token(s);
     // Thinking budget: count tokens in the <think> block; when it runs out, think_force_ follows in passes of at most
     // n_draft + 1 tokens. The check is per accepted token, so a pass overshoots by at most 8 tokens (in SGLang drafts
     // slipped past the logit processor: budget 200, ~1400 tokens, SGLang issue 25536)
-    s.think_left = think_end_ >= 0 ? smp.think_budget : -1;
+    std::tie(s.think_left, s.think_carry) =
+        think_counters(think_end_ >= 0 ? smp.think_budget : -1, !smp.start_in_think && think_open_ >= 0);
     if (FILE* dl = draft_log()) std::fprintf(dl, "R\n"), std::fflush(dl);
     log_prompt_tokens(backend_.tokens());
+    s.prompt_n = backend_.tokens().size();
     if (!calib_keep() && !backend::deterministic()) {
         reset_calib();
         probe_ = 0;
@@ -167,14 +189,16 @@ bool Generator::pre(Stream& s) {
         return false;
     }
     count_think(s, s.last);
-    if (!s.on_token(s.last)) {
-        s.why = Stop::callback;
+    if (!emit_token(s, s.last)) {
+        s.why = s.loop_stopped ? Stop::loop : Stop::callback;
         return false;
     }
+    if (s.smp.shaped()) s.hist.add(s.last);
     if (++s.n >= s.max_tokens) return false;
     // Context: the draft block (up to n_draft + 1) must still fit
     if (backend_.pos() + n_draft_max() + 1 >= max_ctx_) return false;
-    return true;
+    // A KV that grows in steps gets the room for the block here, between passes: none left ends the answer (length)
+    return backend_.kv_reserve(backend_.pos() + n_draft_max() + 1);
 }
 
 // Catches the drafter up while the features (for MTP: h) of the last pass are still there
@@ -348,7 +372,9 @@ void Generator::advance(const std::vector<Stream*>& live) {
     backend::HostTrace::mark("cycle_end");
 }
 
-void Generator::select_slot(const std::vector<int32_t>& prompt, const std::vector<int>& busy) {
+// The slot a request takes: the longest start, then an empty one, then the longest unused; -1: all are busy. Leaves
+// some slot current and changes nothing else (displace.cpp asks before it commits to it).
+int Generator::choose_slot(const std::vector<int32_t>& prompt, const std::vector<int>& busy) {
     int best = -1;
     std::tuple<size_t, int, uint64_t> key{};
     auto prefix = [&](const std::vector<int32_t>& p) {
@@ -367,9 +393,50 @@ void Generator::select_slot(const std::vector<int32_t>& prompt, const std::vecto
         const std::tuple<size_t, int, uint64_t> k{len, empty, ~slot_used_[s]};
         if (best < 0 || k > key) best = s, key = k;
     }
+    return best;
+}
+
+void Generator::select_slot(const std::vector<int32_t>& prompt, const std::vector<int>& busy) {
+    const int best = choose_slot(prompt, busy);
     if (best < 0) throw std::runtime_error("no free slot");
     backend_.use_slot(best);
     slot_used_[best] = ++clock_;
+    chat.adopt(best);
+    // Before the request starts: the prompt and the first block must fit into the KV the backend can still allocate
+    const int64_t need = (int64_t)prompt.size() + n_draft_max() + 1;
+    if (!backend_.kv_reserve(need))
+        throw std::runtime_error(
+            std::format("prompt of {} tokens: no memory left for the KV of {} positions (context {})", prompt.size(),
+                        need, max_ctx_));
+}
+
+void Generator::reset_pass_costs_for_recalibration(bool keep_current) {
+    pass_cost_.reset_for_recalibration(keep_current);
+}
+
+bool Generator::apply_pass_cost_calibration(const PassCostFit& cal, bool persist) {
+    return pass_cost_.apply_calibration(cal, persist);
+}
+
+void Generator::discard_running() {
+    if (pending() && dfl_) backend_.draft(pending(), nullptr, 0);
+    pending() = 0;
+    slot_rewinds(backend_.slot());
+    if (backend_.pos() > 0 || backend_.has_state()) backend_.reset();
+    snap_logits().clear();
+    // TONA_DETERMINISTIC carries the draft calibration, the probe counter and the block size from one request to
+    // the next (finish); the warm-up must not leave its values behind, or the first request would draft other
+    // widths than on a server nobody used and sampled answers (the pass structure sets the draws) would differ
+    reset_calib(), probe_ = 0, full_ = true;
+    passes_ = gen_tokens_ = sfx_passes_ = sfx_tokens_ = 0;
+}
+
+void Generator::slot_rewinds(int slot, bool snapshot) {
+    if (!pieces_ || (slot >= 0 && pieces_->slot() != slot)) return;
+    const std::vector<int32_t>& job = pieces_->tokens();
+    const std::vector<int32_t>& live = backend_.tokens();
+    if (snapshot && live.size() >= job.size() && std::equal(job.begin(), job.end(), live.begin())) return;
+    end_pieces_job(pieces_, snapshot ? "the slot holds another conversation" : "the slot was reset or replaced");
 }
 
 }  // namespace tona::server

@@ -6,7 +6,9 @@
 
 #include "core/context_plan.h"
 #include "core/flow.h"
+#include "core/module.h"
 #include "core/room.h"
+#include "core/setup/kv_plan.h"
 #include "core/speed.h"
 
 namespace tona::install {
@@ -18,16 +20,17 @@ namespace {
 // "NVIDIA RTX PRO 6000 ..." already starts with the vendor; the PCI ids are shown as far as they are known
 std::string gpu_line(const Gpu& g) {
     if (g.vendor == "Apple")
-        return std::format("GPU:     {} (shares the RAM), GPU working set {}\n", g.name,
-                           gb(static_cast<double>(g.vram_total)));
+        return std::format("GPU:     {} (shares the RAM), GPU working set {}{}\n", g.name,
+                           gb(static_cast<double>(g.vram_total)),
+                           g.vram_estimated ? " (estimated: 78% of the RAM)" : "");
     const std::string name = g.name.empty() ? "?" : g.name;
     const std::string who = name.starts_with(g.vendor) ? name : g.vendor + " " + name;
     const std::string ids = g.pci_device ? std::format(" [{:04x}:{:04x}]", g.pci_vendor, g.pci_device)
                                          : std::format(" [{:04x}]", g.pci_vendor);
     // The size is the one the pages show: the nominal size of the card; what is in use is a measured number
-    return std::format("GPU:     {}{}{}{}, VRAM {:.0f} GB ({} used){}\n", who, ids, g.arch.empty() ? "" : " ", g.arch,
-                       nominal_vram_gb(static_cast<uint64_t>(g.vram_total)), gb(static_cast<double>(g.vram_used)),
-                       g.integrated ? ", integrated" : "");
+    const std::string used = g.vram_used_unknown ? "in use: not known" : gb(static_cast<double>(g.vram_used)) + " used";
+    return std::format("GPU:     {}{}{}{}, VRAM {:.0f} GB ({}){}\n", who, ids, g.arch.empty() ? "" : " ", g.arch,
+                       nominal_vram_gb(static_cast<uint64_t>(g.vram_total)), used, g.integrated ? ", integrated" : "");
 }
 
 }  // namespace
@@ -50,10 +53,17 @@ std::string hardware_text(const Hardware& h, const Module* m) {
     return o;
 }
 
+// A Mac says what Tona takes with a resident model; elsewhere the RAM limit the engine keeps
+static std::string memory_line(const Settings& s) {
+    std::string mac = metal_memory_text(s);
+    return !mac.empty() ? mac : std::format("RAM limit        {:g} GB (page cache included)\n", s.ram_gb);
+}
+
 std::string settings_text(const Settings& s) {
     std::string o;
-    o += std::format("RAM limit        {:g} GB (page cache included)\n", s.ram_gb);
-    o += std::format("VRAM limit       {:g} GB\n", s.vram_gb);
+    o += memory_line(s);
+    o += s.vram_limit ? std::format("VRAM limit       {:g} GB\n", s.vram_gb)
+                      : std::string("VRAM limit       none (the engine takes what is free)\n");
     const std::vector<std::string> all = models_of(s);
     o += std::format("Model            {}{}\n", s.model, all.size() > 1 ? " (starts the server)" : "");
     if (all.size() > 1) o += std::format("Also downloaded  {}\n", join_list({all.begin() + 1, all.end()}));
@@ -61,7 +71,14 @@ std::string settings_text(const Settings& s) {
     o += std::format("Use              {}, priority in a shortage: {}\n", s.use, s.priority);
     o += std::format("Drafter          {}\n", s.drafter);
     o += std::format("Agents           {} in parallel\n", s.seqs);
-    o += std::format("Context          {} per agent{}\n", context_text(s.ctx), s.ctx_auto ? " (auto)" : "");
+    // The Metal engine gives the written context as it is (its plan is the setup's), so the page shows that number
+    const int real = s.backend == "metal" ? s.ctx : kv_shown_ctx(s, kv_expected_ctx(s.backend, s));
+    if (real > 0 && real < s.ctx)
+        o += std::format(
+            "Context          about {}K per agent ({} requested, the engine lowers it to what the card holds)\n",
+            real / 1024, context_text(s.ctx));
+    else
+        o += std::format("Context          {} per agent{}\n", context_text(s.ctx), s.ctx_auto ? " (auto)" : "");
     o += std::format("Port             {}\n", s.port);
     o += std::format("Effort           {}{}\n", s.effort, s.role_effort.empty() ? "" : ", per role " + s.role_effort);
     o += std::format("OEA              {}\n", s.oea ? "on" : "off");

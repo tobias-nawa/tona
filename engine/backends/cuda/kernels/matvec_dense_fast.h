@@ -31,6 +31,8 @@ struct MatvecArgs {
     int x_div;                                 // input vector index = blockIdx.y / x_div when work_x_idx == nullptr
     int n_work;                                // > 0 overrides nb * n_used grid.y for sparse offload hit worklists
     const uint8_t* const* exp_ptrs = nullptr;  // optional [n_expert] device pointer table (zero-copy offload)
+    const uint8_t* host_lo = nullptr;          // the mapped host block of the experts: a pick inside [lo, hi) is staged
+    const uint8_t* host_hi = nullptr;
 };
 
 __device__ __forceinline__ const uint8_t* exp_base(const MatvecArgs& a, int exp_id) {

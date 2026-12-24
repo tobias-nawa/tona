@@ -289,6 +289,7 @@ void PrefillEngine::run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx,
                           static_cast<int>(h_.rope_dims),
                           w_.rope_mscale(),
                           h_.rms_eps};
+    bind_kv_cold(seq, attn_idx, pa);
     kern::k_attn_prep_q<<<dim3(nh, n_tok), 256, 0, st>>>(pa);
     kern::k_attn_prep_kv<<<dim3(nkv, n_tok), 256, 0, st>>>(pa);
 
@@ -303,6 +304,7 @@ void PrefillEngine::run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx,
                                   hd,
                                   static_cast<int>(pos0),
                                   n_tok};
+        bind_kv_cold(seq, attn_idx, afa);
         if (flash_tc_) {
             kern::launch_gqa_prefill_tc_256(afa, st);
         } else {
@@ -320,6 +322,7 @@ void PrefillEngine::run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx,
                                 nkv,
                                 hd,
                                 n_tok};
+        bind_kv_cold(seq, attn_idx, da);
         kern::k_gqa_gen<<<dim3(nh, n_tok), 32, 0, st>>>(da);
     }
 
@@ -446,6 +449,7 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
     if (req.nll) req.nll->assign(req.n > 1 ? req.n - 1 : 0, 0.0f);
 
     for (int off = 0; off < req.n; off += chunk_size_) {
+        stop_prefill_if_asked(req.stop, st, "pf abort sync");
         const int nt = std::min(chunk_size_, req.n - off);
         const int64_t pos0 = seq.pos;
         cuda_check(cudaMemcpyAsync(m_.toks, req.tokens + off, static_cast<size_t>(nt) * sizeof(int32_t),

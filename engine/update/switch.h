@@ -68,9 +68,10 @@ SwitchOutcome roll_back_to_previous(const Layout& layout, const SwitchConfig& cf
 // True when a GET /health response status and JSON body match tona-server's /health schema.
 bool is_tona_health_response(int status, const std::string& body);
 
-// /status (or /health fallback) answers as tona-server (ready or not)
+// /status (or /health fallback) answers as tona-server (ready or not), or a listener accepts and does not answer in
+// time
 bool server_answers(const std::string& status_url, const std::string& api_key = "");
-// /status says no request is running (or no server answers)
+// /status says no request is running (or nothing listens); false for a server that accepts and does not answer
 bool server_is_idle(const std::string& status_url, const std::string& api_key = "");
 // /status says the engine is loaded and has no load error
 bool server_is_ready(const std::string& status_url, const std::string& api_key = "");

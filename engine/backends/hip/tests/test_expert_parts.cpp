@@ -65,6 +65,10 @@ void test_gated_layer_keeps_the_coders_layout() {
 void test_router_rows_for_496_experts() {
     EXPECT(gpu::expert_cap(496) == gpu::MEGA_MAX_EXPERTS_WIDE && gpu::expert_cap(240) == gpu::MEGA_MAX_EXPERTS);
     EXPECT(gpu::expert_cap(256) == gpu::MEGA_MAX_EXPERTS && gpu::expert_cap(257) == gpu::MEGA_MAX_EXPERTS_WIDE);
+    // Kolibri 1.1 runs a wide kernel for every expert count, so a 24-expert mini model needs the wide mailbox too
+    EXPECT(gpu::mailbox_wide(ArchId::Kolibri1, 24) && gpu::mailbox_wide(ArchId::Kolibri1, 384));
+    EXPECT(gpu::mailbox_wide(ArchId::NemotronHMoe, 128) && !gpu::mailbox_wide(ArchId::Qwen35Moe, 256));
+    EXPECT(gpu::mailbox_wide(ArchId::Qwen4Exp, 512));
     const backend::ExpertLayout layout({496, 240, 496, 320});
     EXPECT(layout.max_experts() == 496 && layout.offset(2) == 496 + 240 && layout.total() == 496 + 240 + 496 + 320);
 }

@@ -21,7 +21,9 @@ public:
 
     backend::Info info() const override;
     bool needs_warm_up() const override { return true; }
-    const backend::Stats& stats() const override { return stats_; }
+    // expert_hits: picks of experts in VRAM; gpu_direct: picks of experts the card reads from host RAM; upload_bytes:
+    // the bytes of those reads (read_counts.h). Reads the device counters, so call it between passes.
+    const backend::Stats& stats() const override;
     const float* forward(const int32_t* tokens, int nb) override;
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override;
     void commit(int m) override;
@@ -39,6 +41,10 @@ public:
     const std::vector<int32_t>& snap_tokens_of(int) const override { return snap_tokens_; }
     void stash(backend::HostSnap& s) const override;
     size_t stash_bytes() const override;
+    bool stash_in_pieces() const override { return true; }
+    std::vector<size_t> stash_plane_bytes() const override;
+    void stash_head(backend::HostSnap& s) const override;
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* scratch) const override;
     void unstash(const backend::HostSnap& s) override;
     bool snap_fits(const backend::HostSnap& s) const override;
     size_t state_bytes() const override;
@@ -56,7 +62,7 @@ private:
     const Inkling2LoopModel& m_;
     int64_t max_ctx_;
     std::unique_ptr<Forward> fwd_;
-    backend::Stats stats_;
+    mutable backend::Stats stats_;
     std::vector<int32_t> tokens_, snap_tokens_, last_tokens_;
     backend::Bytes saved_state_;
     std::vector<float> logits_;  // [BMAX][vocab_real]

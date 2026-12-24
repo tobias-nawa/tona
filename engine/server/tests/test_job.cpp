@@ -4,6 +4,7 @@
 #include <deque>
 #include <memory>
 #include <string>
+#include <string_view>
 
 #include "server/job.h"
 #include "testing/test_support.h"
@@ -114,6 +115,52 @@ void test_project_from_header_or_system_prompt() {
     EXPECT(none.project.empty());
 }
 
+// The label of a log row comes from a client: no control characters, brackets or long names in it, and the refusal row
+// carries the same name as the engine's Request row
+// A restore that copies rows says "from RAM"; a backend that computes the conversation again says "replayed", and its
+// time is no copy from the file (found on the CPU backend: 222 s were labeled "from RAM")
+void test_restore_label_names_a_replay() {
+    Job j;
+    j.info.slot = 1, j.info.swap_ms = 12;
+    EXPECT(tona::server::describe_slot(j, 1, 0) == ", conversation from RAM in 12 ms");
+    j.info.replayed = true;
+    EXPECT(tona::server::describe_slot(j, 1, 0) == ", conversation replayed in 12 ms");
+    j.info.mapped = true, j.info.disk_ms = 3, j.info.swap_ms = 222000;
+    EXPECT(tona::server::describe_slot(j, 1, 0) == ", conversation replayed in 222000 ms, from the SSD in 3 ms");
+    j.info.replayed = false;
+    EXPECT(tona::server::describe_slot(j, 1, 0) == ", from the SSD in 222003 ms");
+}
+
+void test_log_label_and_refused_row() {
+    using tona::server::log_label;
+    using tona::server::refused_row;
+    EXPECT(log_label("proj") == "proj");
+    EXPECT(log_label(std::string_view("a\x1b[31mb\nc\x7f", 10)) == "a_31mbc");
+    EXPECT(log_label(std::string(500, 'x')).size() == 128);
+    const std::string wide = std::string(127, 'x') + "\xC3\xA4";  // an umlaut would end at byte 129
+    EXPECT(log_label(wide) == std::string(127, 'x'));
+    // httplib refuses control characters in a header; the working directory in the system prompt is JSON and may hold
+    // any
+    Job j;
+    tona::server::tag_origin(j, request({{"x-tona-session", "sid[7]"}}),
+                             json::parse(R"({"system": "Primary working directory: /home/u/p\u001b[31mx\n"})"));
+    EXPECT(j.project == "p_31mx" && j.session == "sid_7_");
+    Job hdr;
+    tona::server::tag_origin(hdr, request({{"x-tona-project", "name]with[brackets"}}), json::object());
+    EXPECT(hdr.project == "name_with_brackets");
+    const std::string row = refused_row(j, 93000, 92901);
+    EXPECT(row == "Request [p_31mx]: refused, 93000 prompt tokens, 92901 maximum");
+    j.role = "subagent";
+    EXPECT(refused_row(j, 1, 2) == "Request [p_31mx, subagent]: refused, 1 prompt tokens, 2 maximum");
+    Job none;
+    EXPECT(refused_row(none, 1, 2) == "Request: refused, 1 prompt tokens, 2 maximum");
+    // The row of a request the client left in its prefill: the position, the size of the prompt, and no content
+    j.prompt = {5, 6, 7, 8};
+    EXPECT(tona::server::stopped_row(j, 2) ==
+           "Request [p_31mx, subagent]: stopped after 2 of 4 prompt tokens: the client left");
+    EXPECT(tona::server::stopped_row(j, 99).contains("4 of 4"));
+}
+
 }  // namespace
 
 int main() {
@@ -123,5 +170,7 @@ int main() {
         test_push_keeps_order();
         test_role_from_headers();
         test_project_from_header_or_system_prompt();
+        test_restore_label_names_a_replay();
+        test_log_label_and_refused_row();
     });
 }

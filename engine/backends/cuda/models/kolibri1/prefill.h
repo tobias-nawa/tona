@@ -8,6 +8,7 @@
 #include <cuda_runtime.h>
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "backends/cuda/device.h"
@@ -16,6 +17,7 @@
 #include "backends/cuda/models/kolibri1/offload.h"
 #include "backends/cuda/models/kolibri1/state.h"
 #include "backends/cuda/models/kolibri1/weights.h"
+#include "core/backend_types.h"
 #include "models/kolibri1/kolibri1.h"
 
 namespace tona::cuda::kolibri {
@@ -28,6 +30,8 @@ public:
     KolibriPrefillEngine(const KolibriPrefillEngine&) = delete;
     KolibriPrefillEngine& operator=(const KolibriPrefillEngine&) = delete;
 
+    // Backend::prefill_abort(), asked at each chunk boundary of prefill() (chunks are synchronous: nothing in flight)
+    void set_stop(const std::function<bool()>* stop) { stop_ = stop; }
     int chunk_size() const { return chunk_; }
     size_t allocated_bytes() const { return dev_bytes_; }
     int64_t router_nans() const { return nan_rows_; }
@@ -36,6 +40,7 @@ public:
                  cudaStream_t stream);
 
 private:
+    const std::function<bool()>* stop_ = nullptr;
     struct ExpBucket {
         std::vector<int32_t> toks;
         std::vector<float> ws;

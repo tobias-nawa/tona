@@ -21,7 +21,7 @@ _tona_completions() {
     prev="${COMP_WORDS[COMP_CWORD-1]}"
     cmd="${COMP_WORDS[1]}"
 
-    local commands="top app setup start stop restart status api models licence accept use config doctor log detect transcribe ocr cache backup claude opencode junie pi update autostart uninstall completions help"
+    local commands="top app setup start stop restart status api models licence accept use config doctor log memory detect transcribe ocr cache backup claude opencode junie pi update autostart uninstall completions help"
 
     if [[ ${COMP_CWORD} -eq 1 ]]; then
         COMPREPLY=( $(compgen -W "${commands} --help --version" -- "${cur}") )
@@ -111,6 +111,7 @@ _tona() {
         'config:read or update settings'
         'doctor:check GPU drivers, permissions and setup'
         'log:print the last lines of the server log'
+        'memory:list, switch on or off, and edit project memory'
         'detect:check whether text carries the Tona mark'
         'transcribe:transcribe audio to text locally'
         'ocr:run local OCR on an image or PDF'
@@ -178,6 +179,7 @@ complete -c tona -n "__fish_use_subcommand" -a config -d 'Read or update setting
 complete -c tona -n "__fish_use_subcommand" -a doctor -d 'Check GPU drivers, permissions and setup'
 complete -c tona -n "__fish_use_subcommand" -a log -d 'Print the last lines of the server log'
 complete -c tona -n "__fish_seen_subcommand_from log" -s n -d 'Number of lines'
+complete -c tona -n "__fish_use_subcommand" -a memory -d 'List, switch on or off, and edit project memory'
 complete -c tona -n "__fish_use_subcommand" -a detect -d 'Check whether text carries the Tona mark'
 complete -c tona -n "__fish_use_subcommand" -a transcribe -d 'Transcribe audio to text locally'
 complete -c tona -n "__fish_use_subcommand" -a ocr -d 'Run local OCR on an image or PDF'
@@ -233,7 +235,7 @@ Register-ArgumentCompleter -Native -CommandName tona -ScriptBlock {
     $elements = $commandAst.CommandElements
     $commands = @(
         'top', 'app', 'setup', 'start', 'stop', 'restart', 'status', 'api',
-        'models', 'licence', 'accept', 'use', 'config', 'doctor', 'log', 'detect', 'transcribe', 'ocr', 'cache', 'backup',
+        'models', 'licence', 'accept', 'use', 'config', 'doctor', 'log', 'memory', 'detect', 'transcribe', 'ocr', 'cache', 'backup',
         'claude', 'opencode', 'junie', 'pi', 'update', 'autostart',
         'uninstall', 'completions', 'help', '--version', '--help'
     )

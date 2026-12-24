@@ -10,6 +10,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "server/http_util.h"
 #include "testing/test_support.h"
@@ -164,7 +165,12 @@ void test_drain_cancels_when_the_client_is_gone() {
 void test_wait_started() {
     Job ready;
     ready.started = true;
-    EXPECT(tona::server::wait_started(ready, [] { return false; }) && !ready.cancel);
+    int probes = 0;
+    const auto probe = [&probes] {
+        probes++;
+        return true;
+    };
+    EXPECT(tona::server::wait_started(ready, [] { return false; }, probe) && !ready.cancel && probes == 0);
 
     Job late;
     std::thread starter([&] {
@@ -175,7 +181,7 @@ void test_wait_started() {
         }
         late.cv.notify_all();
     });
-    EXPECT(tona::server::wait_started(late, [] { return true; }));
+    EXPECT(tona::server::wait_started(late, [] { return true; }, [] { return true; }));
     starter.join();
 }
 
@@ -183,8 +189,57 @@ void test_wait_started() {
 void test_wait_started_gives_up_when_the_client_leaves() {
     Job j;
     int pings = 0;
-    EXPECT(!tona::server::wait_started(j, [&] { return ++pings < 1; }));
+    EXPECT(!tona::server::wait_started(j, [&] { return ++pings < 1; }, [] { return true; }, 10ms, 50ms));
     EXPECT(j.cancel && pings == 1);
+}
+
+// A client that leaves during the prefill is noticed by the probe within two probe intervals, with no byte sent
+void test_wait_started_notices_a_client_that_left() {
+    Job j;
+    std::atomic<int> pings{0};
+    const auto t0 = std::chrono::steady_clock::now();
+    const bool ok = tona::server::wait_started(
+        j, [&] { return ++pings, true; }, [&] { return std::chrono::steady_clock::now() - t0 < 100ms; }, 50ms, 1s);
+    EXPECT(!ok && j.cancel);
+    EXPECT(std::chrono::steady_clock::now() - t0 < 100ms + 2 * 50ms + 30ms);
+    EXPECT(pings == 0);  // the ping interval had not passed
+}
+
+// A client that stays gets its pings at the old interval, and nothing is probed once the job has started
+void test_wait_started_keeps_the_ping_interval_and_stops_probing() {
+    Job j;
+    std::atomic<int> pings{0}, probes{0};
+    std::vector<std::chrono::steady_clock::time_point> ping_at;
+    const auto t0 = std::chrono::steady_clock::now();
+    std::thread starter([&] {
+        std::this_thread::sleep_for(380ms);
+        {
+            std::lock_guard lk(j.mu);
+            j.started = true;
+        }
+        j.cv.notify_all();
+    });
+    const bool ok = tona::server::wait_started(
+        j,
+        [&] {
+            ping_at.push_back(std::chrono::steady_clock::now());
+            return ++pings, true;
+        },
+        [&] {
+            probes++;
+            return true;
+        },
+        20ms, 100ms);
+    starter.join();
+    EXPECT(ok && !j.cancel);
+    EXPECT(pings == 3);  // at about 100, 200 and 300 ms, as before the probe existed
+    for (size_t i = 0; i < ping_at.size(); ++i) {
+        const auto gap = ping_at[i] - (i ? ping_at[i - 1] : t0);
+        EXPECT(gap >= 100ms && gap < 160ms);  // the ping interval, to the grain of the probe
+    }
+    const int after = probes;
+    std::this_thread::sleep_for(100ms);
+    EXPECT(probes == after && probes >= 10);  // none after the start
 }
 
 void test_drain_emits_parked_keepalive_and_cancels_on_disconnect() {
@@ -252,6 +307,8 @@ int main() {
         test_drain_cancels_when_the_client_is_gone();
         test_wait_started();
         test_wait_started_gives_up_when_the_client_leaves();
+        test_wait_started_notices_a_client_that_left();
+        test_wait_started_keeps_the_ping_interval_and_stops_probing();
         test_drain_emits_parked_keepalive_and_cancels_on_disconnect();
         test_signal_stop_guard();
     });

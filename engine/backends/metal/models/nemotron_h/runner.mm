@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/metal/stop_queue.h"
 #include "backends/metal/switches.h"
 #include "base/nan_guard.h"
 #include "core/host_logits.h"
@@ -50,6 +51,7 @@ Layout layout_of(const NemotronHMoeModel& m, bool kv_fp16) {
                 throw std::runtime_error("Metal: nemotron_h attention layers of different KV widths");
             l.kv = (uint64_t)L.n_kv * h.head_dim * elem;
             l.n_attn++;
+            l.kv_format = kv_fp16 ? "F16" : "F32";
         } else if (L.kind == BoltBlockKind::Mamba2) {
             l.recurrent += (D.inner * D.state + (D.conv - 1) * D.conv_dim()) * 4;
         }
@@ -216,14 +218,16 @@ void Runner::commit(int m) {
 }
 
 // A command buffer per part: the embedding, each layer up to its attention slices and its routed experts, the end;
-// a prefill layer of 512 tokens stays near 0.1 s (metal/AGENTS.md: every command buffer at most 0.5 s)
-void Runner::by_layer(State& st, const PassIn& in) {
-    struct TimedCb {
-        id<MTLCommandBuffer> cb;
+// a prefill layer of 512 tokens stays near 0.1 s (metal/AGENTS.md: every command buffer at most 0.5 s). Buffer k + 1
+// is committed only after k finished and no stop was asked (stop_queue.h); false: stopped, the layers that ran
+// advanced the recurrent state, which the caller puts back
+bool Runner::by_layer(State& st, const PassIn& in) {
+    struct Timed {
         uint64_t pos = 0;
         uint32_t tok = 0;
     };
-    std::vector<TimedCb> cbs;
+    StopQueue q(true, [this] { return aborted(); });
+    std::vector<Timed> timed;
     id<MTLCommandBuffer> cb = nil;
     id<MTLComputeCommandEncoder> enc = nil;
     uint64_t cur_pos = 0;
@@ -232,8 +236,7 @@ void Runner::by_layer(State& st, const PassIn& in) {
         ComputeEncoderGuard enc_guard{enc};
         PassSplitGuard guard{pass_.split, [&](const char* name) {
                                  enc_guard.end();
-                                 [cb commit];
-                                 cbs.push_back({cb, cur_pos, cur_tok});
+                                 if (q.submit(cb, 1)) timed.push_back({cur_pos, cur_tok});
                                  const bool is_att = std::strcmp(name, "attend") == 0;
                                  cur_pos = is_att ? pass_.attend_pos : 0;
                                  cur_tok = is_att ? pass_.attend_tok : 0;
@@ -241,7 +244,7 @@ void Runner::by_layer(State& st, const PassIn& in) {
                                  return enc = [cb computeCommandEncoder];
                              }};
         const uint32_t layers = pass_.layers();
-        for (uint32_t part = 0; part < layers + 2; part++) {
+        for (uint32_t part = 0; part < layers + 2 && !q.stopped(); part++) {
             cb = [dev_.queue() commandBuffer];
             enc = [cb computeCommandEncoder];
             cur_pos = 0, cur_tok = 0;
@@ -252,20 +255,18 @@ void Runner::by_layer(State& st, const PassIn& in) {
             else
                 pass_.finish(enc, in);
             enc_guard.end();
-            [cb commit];
-            cbs.push_back({cb, cur_pos, cur_tok});
+            if (q.submit(cb, 1)) timed.push_back({cur_pos, cur_tok});
         }
     }
-    for (const TimedCb& c : cbs) {
-        [c.cb waitUntilCompleted];
-        if (c.cb.error)
-            throw std::runtime_error(std::string("Metal: prefill failed: ") + c.cb.error.description.UTF8String);
-        if (c.tok > 0) {
-            double sec = c.cb.GPUEndTime - c.cb.GPUStartTime;
-            if (sec <= 0.0) sec = c.cb.kernelEndTime - c.cb.kernelStartTime;
-            pass_.attn_sizer().observe(c.pos, c.tok, sec);
-        }
+    q.drain();
+    for (size_t i = 0; i < timed.size(); i++) {
+        if (timed[i].tok == 0) continue;
+        id<MTLCommandBuffer> c = q.ran()[i];
+        double sec = c.GPUEndTime - c.GPUStartTime;
+        if (sec <= 0.0) sec = c.kernelEndTime - c.kernelStartTime;
+        pass_.attn_sizer().observe(timed[i].pos, timed[i].tok, sec);
     }
+    return !q.stopped();
 }
 
 void Runner::prefill_chunk(Slot& s, const PrefillChunk& c) {
@@ -275,7 +276,17 @@ void Runner::prefill_chunk(Slot& s, const PrefillChunk& c) {
     in.tokens = c.tok, in.nb = c.nb, in.pos = p0, in.prefill = true;
     if (feat_n > 0) in.feat_t0 = (int)(tap_from - p0), in.feat_n = feat_n;
     @autoreleasepool {
-        by_layer(s.st, in);
+        // The backup holds no pass during a prompt (check_idle): it keeps the recurrent state of the chunk's start, so
+        // a stop inside the chunk leaves the slot as a prompt that ended there; K and V rows behind pos are not read
+        id<MTLCommandBuffer> keep = [dev_.queue() commandBuffer];
+        blit_all(keep, s.st.live, s.st.backup);
+        finish(keep);
+        if (!by_layer(s.st, in)) {
+            id<MTLCommandBuffer> back = [dev_.queue() commandBuffer];
+            blit_all(back, s.st.backup, s.st.live);
+            finish(back);
+            throw backend::PrefillAborted();
+        }
         if (feat_n > 0) {
             id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
@@ -317,8 +328,10 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
     Slot& s = cur();
     const int64_t end = s.pos + n;
     const int64_t win0 = dflash_ ? (dflash_->swa() > 0 ? std::max<int64_t>(s.pos, end - dflash_->swa()) : s.pos) : end;
-    for (int at = 0; at < n; at += chunk_)
+    for (int at = 0; at < n; at += chunk_) {
+        if (aborted()) throw backend::PrefillAborted();  // between chunks nothing is in flight
         prefill_chunk(s, {tok + at, std::min(chunk_, n - at), nll, (size_t)at, n, win0});
+    }
 }
 
 void Runner::draft(int m, const float* emb, int nb) {
@@ -390,12 +403,8 @@ void Runner::load_state() {
 
 // The save point's recurrent part, optional DFlash ring, and the first pos rows of K and V into RAM
 void Runner::stash(backend::HostSnap& out) const {
+    stash_head(out);
     const Slot& s = cur();
-    if (!s.snap) throw std::runtime_error("Metal backend: stash without a save point");
-    out.state.resize(layout_.recurrent + 4);
-    uint8_t* p = out.state.data();
-    for (const Buf& b : buffers(s.st.saved)) std::memcpy(p, b.b.contents, b.b.length), p += b.b.length;
-    std::memset(p, 0, 4);
     const uint64_t kvb = s.snap_pos * layout_.kv;
     out.kv.resize((uint64_t)layout_.n_attn * 2 * kvb);
     uint8_t* k = out.kv.data();
@@ -403,7 +412,17 @@ void Runner::stash(backend::HostSnap& out) const {
         std::memcpy(k, s.st.kv_k[i].b.contents, kvb), k += kvb;
         std::memcpy(k, s.st.kv_v[i].b.contents, kvb), k += kvb;
     }
-    out.pool.clear();
+}
+
+// stash() without the K and V rows: the recurrent part, the DFlash ring and the tokens
+void Runner::stash_head(backend::HostSnap& out) const {
+    const Slot& s = cur();
+    if (!s.snap) throw std::runtime_error("Metal backend: stash without a save point");
+    out.state.resize(layout_.recurrent + 4);
+    uint8_t* p = out.state.data();
+    for (const Buf& b : buffers(s.st.saved)) std::memcpy(p, b.b.contents, b.b.length), p += b.b.length;
+    std::memset(p, 0, 4);
+    out.kv.clear(), out.pool.clear();
     if (dflash_) {
         out.dring.resize(dflash_->dring_bytes());
         dflash_->stash_slot(s.dflash, out.dring.data());
@@ -411,6 +430,13 @@ void Runner::stash(backend::HostSnap& out) const {
         out.dring.clear();
     }
     out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
+}
+
+// Row `row0` of plane `plane` (2i is K, 2i + 1 is V of attention layer i), where it lies in shared memory
+const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0) const {
+    const Slot& s = cur();
+    const Buf& b = plane % 2 == 0 ? s.st.kv_k[plane / 2] : s.st.kv_v[plane / 2];
+    return static_cast<const uint8_t*>(b.b.contents) + row0 * layout_.kv;
 }
 
 size_t Runner::stash_bytes() const {
@@ -422,7 +448,7 @@ size_t Runner::stash_bytes() const {
 bool Runner::snap_fits(const backend::HostSnap& in) const {
     if (!in.dring.empty() && in.dring.size() != dring_bytes()) return false;
     return in.commit == 0 && in.parity == 0 && backend::snap_pos_ok(in, max_ctx_) &&
-           in.state.size() == layout_.recurrent + 4 && in.kv.size() == (size_t)in.pos * layout_.kv_row() &&
+           in.state.size() == layout_.recurrent + 4 && in.kv_size() == (size_t)in.pos * layout_.kv_row() &&
            in.pool.empty();
 }
 
@@ -433,7 +459,7 @@ void Runner::unstash(const backend::HostSnap& in) {
     const uint8_t* p = in.state.data();
     for (const Buf& b : buffers(s.st.saved)) std::memcpy(b.b.contents, p, b.b.length), p += b.b.length;
     const uint64_t kvb = in.pos * layout_.kv;
-    const uint8_t* k = in.kv.data();
+    const uint8_t* k = in.kv_data();
     for (uint32_t i = 0; i < layout_.n_attn; i++) {
         std::memcpy(s.st.kv_k[i].b.contents, k, kvb), k += kvb;
         std::memcpy(s.st.kv_v[i].b.contents, k, kvb), k += kvb;

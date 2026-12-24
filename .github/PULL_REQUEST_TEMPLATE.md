@@ -90,6 +90,12 @@ reproduces no third-party code that I cannot license that way (GitHub Terms of S
 
 Not measured: <!-- ids, or none; others can pick them up in the issue -->
 
+Model work: n/a <!-- Model work only (a new model or a platform of one): replace `n/a` by `#<tracking issue>` and add the
+     lines `Closes points: <standard>/<platform>, ...` (ids from docs/contribute/model-status.md) and
+     `Open points: <standard>/<platform> (who can take it)`. State of the points: data/modeldb/status/<model id>/,
+     steps: docs/contribute/add-a-model.md. A model also brings its cache formats: its row in `ModelFormats`, the start
+     format per platform, each one measured. -->
+
 ## Measurements
 
 <!-- Before and after, several runs, spread. Name every rate (decode / prefill). Add a row file

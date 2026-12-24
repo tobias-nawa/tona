@@ -1,7 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Runtime CPUID dispatch for CPU experts: picks AVX-512 (Zen 4/5, Ice Lake+) when supported, otherwise the
-// bit-identical AVX2 (x86-64-v3) fallback. On a native -march=znver5 build the check constant-folds to true.
+// bit-identical AVX2 (x86-64-v3) fallback, on every compiler (cpu/x86_features.h). On a native -march=znver5 build the
+// check constant-folds to true.
 #ifndef _WIN32
 #include <sys/resource.h>
 #endif
@@ -22,26 +23,21 @@
 #include "cpu/experts/experts_internal.h"
 #include "cpu/stall_guard.h"
 #include "cpu/team_pool.h"
+#include "cpu/x86_features.h"
 
 namespace tona::cpu {
 
 namespace {
 
 bool detect_avx512_experts() {
-#if defined(_MSC_VER) && !defined(__clang__)
-    return false;
-#elif defined(__AVX512F__) && defined(__AVX512BW__) && defined(__AVX512DQ__) && defined(__AVX512VL__) && \
+#if defined(__AVX512F__) && defined(__AVX512BW__) && defined(__AVX512DQ__) && defined(__AVX512VL__) && \
     defined(__AVX512VNNI__) && defined(__AVX512VBMI__)
     return true;
 #else
-    __builtin_cpu_init();
-    return __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512bw") &&
-           __builtin_cpu_supports("avx512dq") && __builtin_cpu_supports("avx512vl") &&
-           __builtin_cpu_supports("avx512vnni") && __builtin_cpu_supports("avx512vbmi");
+    return detect_avx512().experts();
 #endif
 }
 
-#if !defined(_MSC_VER) || defined(__clang__)
 bool use_avx512() {
     static const bool enabled = [] {
         if (const char* simd = env::text("TONA_CPU_SIMD"); simd && std::string_view(simd) == "avx2") return false;
@@ -49,7 +45,6 @@ bool use_avx512() {
     }();
     return enabled;
 }
-#endif
 
 }  // namespace
 
@@ -150,9 +145,7 @@ static void guard_stall(double ms) {
 }
 
 void matvec_q8(const MatvecArgs& a) {
-#if !defined(_MSC_VER) || defined(__clang__)
     if (use_avx512()) return detail::avx512::matvec_q8(a);
-#endif
     detail::avx2::matvec_q8(a);
 }
 
@@ -164,11 +157,9 @@ void experts_ffn(const FfnArgs& a, float* y, ExpertScratch& s) {
 
 void experts_ffn_fix(const FfnArgs& a, int64_t* y, ExpertScratch& s) {
     const auto t0 = std::chrono::steady_clock::now();
-#if !defined(_MSC_VER) || defined(__clang__)
     if (use_avx512())
         detail::avx512::experts_ffn_fix(a, y, s);
     else
-#endif
         detail::avx2::experts_ffn_fix(a, y, s);
     guard_stall(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
 }

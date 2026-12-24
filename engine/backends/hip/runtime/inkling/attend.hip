@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "backends/hip/runtime/inkling/kernels.h"
+#include "backends/hip/runtime/inkling/kv8_dev.h"
 #include "backends/hip/runtime/inkling/reduce_dev.h"
 #include "base/env.h"
 
@@ -22,6 +23,24 @@ struct Half4 {
 __device__ inline float4 load_f16x4(const _Float16* p) {
     const Half4 h = *reinterpret_cast<const Half4*>(p);
     return make_float4((float)h.x, (float)h.y, (float)h.z, (float)h.w);
+}
+
+// q . K of one key and the V value of dimension i of one key, from the F16 cache (with its ring) or the int8 one
+__device__ inline float key_dot(const AttendRel& a, const float* q, int64_t p, int kvh) {
+    float dot = 0;
+    if (a.kv8) {
+        const uint8_t* r8 = kv8_row(a, p);
+        for (int e = 0; e < a.hd; e++) dot += q[e] * kv8_load1(r8, a, kvh, false, e);
+        return dot;
+    }
+    const _Float16* k = a.K + (a.ring ? p % a.ring : p) * a.nkv * a.hd + (int64_t)kvh * a.hd;
+    for (int e = 0; e < a.hd; e++) dot += q[e] * (float)k[e];
+    return dot;
+}
+
+__device__ inline float value_at(const AttendRel& a, int64_t p, int kvh, int i) {
+    if (a.kv8) return kv8_load1(kv8_row(a, p), a, kvh, true, i);
+    return (float)a.V[(a.ring ? p % a.ring : p) * a.nkv * a.hd + (int64_t)kvh * a.hd + i];
 }
 
 // Block (h, t): query head h of token t. Keys in tiles of kTile with a running maximum and sum (the sink's zero logit
@@ -45,9 +64,7 @@ __global__ void k_attend_rel(AttendRel a) {
         float tile_max = -INFINITY;
         for (int j = t; j < cnt; j += kThreads) {
             const int64_t p = first + j0 + j;
-            const _Float16* k = a.K + (a.ring ? p % a.ring : p) * a.nkv * a.hd + (int64_t)kvh * a.hd;
-            float dot = 0;
-            for (int e = 0; e < a.hd; e++) dot += q[e] * (float)k[e];
+            const float dot = key_dot(a, q, p, kvh);
             const int64_t dist = pos - p;
             float bias = 0;
             if (dist < a.extent)
@@ -64,7 +81,7 @@ __global__ void k_attend_rel(AttendRel a) {
         acc *= corr;
         for (int j = g; j < cnt; j += 2) {
             const int64_t p = first + j0 + j;
-            acc += lg[j] * (float)a.V[(a.ring ? p % a.ring : p) * a.nkv * a.hd + (int64_t)kvh * a.hd + i];
+            acc += lg[j] * value_at(a, p, kvh, i);
         }
         m = new_m;
         __syncthreads();
@@ -85,6 +102,21 @@ struct WaveJob {
     float sink, scale;
 };
 
+// The key row p of the job's KV head, four values per lane
+__device__ float4 wave_key4(const AttendRel& a, const WaveJob& w, int64_t p, int lane) {
+    return a.kv8 ? kv8_load4(kv8_row(a, p), a, w.kvh, false, 4 * lane)
+                 : load_f16x4(a.K + (a.ring ? p % a.ring : p) * w.row + (int64_t)w.kvh * a.hd + 4 * lane);
+}
+
+// scale q.k plus the relative bias of the key jj of the tile, summed over the wave's lanes
+__device__ float wave_key_logit(const AttendRel& a, const WaveJob& w, const float* rs, float4 k, int jj, int lane) {
+    const int64_t dist = w.pos - (w.first + w.j0 + jj);
+    float s = (w.q4.x * k.x + w.q4.y * k.y + w.q4.z * k.z + w.q4.w * k.w) * w.scale;
+    if (lane < a.rel && dist < a.extent) s += a.rel_bias[dist * a.rel + lane] * rs[lane];
+    for (int off = kWave / 2; off > 0; off /= 2) s += __shfl_xor(s, off, kWave);
+    return s;
+}
+
 // The logits of the tile's keys, one key per wave and step; a wave's 32 lanes read the key's 128 floats (one coalesced
 // 512 B load) and one reduction gives scale q.k and the bias together
 __device__ void wave_logits(const AttendRel& a, const WaveJob& w, const float* rs, float* lg) {
@@ -92,19 +124,13 @@ __device__ void wave_logits(const AttendRel& a, const WaveJob& w, const float* r
     for (int j = wave; j < w.cnt; j += kKeysAhead * kWaves) {
         float4 kk[kKeysAhead];
 #pragma unroll
-        for (int u = 0; u < kKeysAhead; u++) {
-            const int64_t p = w.first + w.j0 + j + u * kWaves;
-            if (j + u * kWaves < w.cnt)
-                kk[u] = load_f16x4(a.K + (a.ring ? p % a.ring : p) * w.row + (int64_t)w.kvh * a.hd + 4 * lane);
-        }
+        for (int u = 0; u < kKeysAhead; u++)
+            if (j + u * kWaves < w.cnt) kk[u] = wave_key4(a, w, w.first + w.j0 + j + u * kWaves, lane);
 #pragma unroll
         for (int u = 0; u < kKeysAhead; u++) {
             const int jj = j + u * kWaves;
             if (jj >= w.cnt) break;
-            const int64_t dist = w.pos - (w.first + w.j0 + jj);
-            float s = (w.q4.x * kk[u].x + w.q4.y * kk[u].y + w.q4.z * kk[u].z + w.q4.w * kk[u].w) * w.scale;
-            if (lane < a.rel && dist < a.extent) s += a.rel_bias[dist * a.rel + lane] * rs[lane];
-            for (int off = kWave / 2; off > 0; off /= 2) s += __shfl_xor(s, off, kWave);
+            const float s = wave_key_logit(a, w, rs, kk[u], jj, lane);
             if (lane == 0) lg[jj] = s - w.sink;
         }
     }
@@ -129,7 +155,8 @@ __device__ void wave_accumulate(const AttendRel& a, const WaveJob& w, float* lg,
     r.acc *= corr;
     for (int j = g; j < w.cnt; j += 4) {
         const int64_t p = w.first + w.j0 + j;
-        r.acc += lg[j] * (float)a.V[(a.ring ? p % a.ring : p) * w.row + (int64_t)w.kvh * a.hd + i];
+        r.acc += lg[j] * (a.kv8 ? kv8_load1(kv8_row(a, p), a, w.kvh, true, i)
+                                : (float)a.V[(a.ring ? p % a.ring : p) * w.row + (int64_t)w.kvh * a.hd + i]);
     }
     r.m = new_m;
 }
@@ -178,12 +205,15 @@ struct GqaJob {
     float sink[kGqaGroup], scale;
 };
 
+template <tona::kv8::RowFormat F>
 __device__ void gqa_logits(const AttendRel& a, const GqaJob& w, const float (&rs)[kGqaGroup][kMaxRel],
                            float (&lg)[kGqaGroup][kGqaTile]) {
     const int wave = threadIdx.x / kWave, lane = threadIdx.x % kWave;
     for (int j = wave; j < w.cnt; j += kGqaWaves) {
         const int64_t p = w.first + w.j0 + j;
-        const float4 kk = load_f16x4(a.K + (a.ring ? p % a.ring : p) * w.row + (int64_t)w.kvh * kHeadDim + 4 * lane);
+        const float4 kk =
+            a.kv8 ? kv8_load4_f<F>(kv8_row_f<F>(a, p), a, w.kvh, false, 4 * lane)
+                  : load_f16x4(a.K + (a.ring ? p % a.ring : p) * w.row + (int64_t)w.kvh * kHeadDim + 4 * lane);
         const int64_t dist = w.pos - p;
         const float rb = (lane < a.rel && dist < a.extent) ? a.rel_bias[dist * a.rel + lane] : 0.0f;
 #pragma unroll
@@ -196,6 +226,7 @@ __device__ void gqa_logits(const AttendRel& a, const GqaJob& w, const float (&rs
     }
 }
 
+template <tona::kv8::RowFormat F>
 __device__ void gqa_accum(const AttendRel& a, const GqaJob& w, float (&lg)[kGqaGroup][kGqaTile], float (&m)[kGqaGroup],
                           float (&l)[kGqaGroup], float (&acc)[kGqaGroup]) {
     const int t = threadIdx.x, i = t % kHeadDim, half = t / kHeadDim;
@@ -220,13 +251,15 @@ __device__ void gqa_accum(const AttendRel& a, const GqaJob& w, float (&lg)[kGqaG
     }
     for (int j = half; j < w.cnt; j += 2) {
         const int64_t p = w.first + w.j0 + j;
-        const float v = (float)a.V[(a.ring ? p % a.ring : p) * w.row + (int64_t)w.kvh * kHeadDim + i];
+        const float v = a.kv8 ? kv8_load1_f<F>(kv8_row_f<F>(a, p), a, w.kvh, true, i)
+                              : (float)a.V[(a.ring ? p % a.ring : p) * w.row + (int64_t)w.kvh * kHeadDim + i];
 #pragma unroll
         for (int g = 0; g < kGqaGroup; g++) acc[g] += lg[g][j] * v;
     }
 }
 
 // Grouped-head split-K decode/verify attention: 1 KV head loads K and V once for all 3 Q heads; split over context.
+template <tona::kv8::RowFormat F>
 __global__ void __launch_bounds__(kGqaThreads) k_attend_gqa_split(AttendRel a, int splits) {
     __shared__ float rs[kGqaGroup][kMaxRel], lg[kGqaGroup][kGqaTile], part[kGqaGroup][kHeadDim];
     const int kvh = blockIdx.x, sp = blockIdx.y, tok = blockIdx.z, t = threadIdx.x;
@@ -256,9 +289,9 @@ __global__ void __launch_bounds__(kGqaThreads) k_attend_gqa_split(AttendRel a, i
     float m[kGqaGroup] = {-INFINITY, -INFINITY, -INFINITY}, l[kGqaGroup] = {}, acc[kGqaGroup] = {};
     for (w.j0 = jb; w.j0 < je; w.j0 += kGqaTile) {
         w.cnt = (int)min((int64_t)kGqaTile, je - w.j0);
-        gqa_logits(a, w, rs, lg);
+        gqa_logits<F>(a, w, rs, lg);
         __syncthreads();
-        gqa_accum(a, w, lg, m, l, acc);
+        gqa_accum<F>(a, w, lg, m, l, acc);
         __syncthreads();
     }
     const int i = t % kHeadDim, half = t / kHeadDim;
@@ -301,7 +334,10 @@ bool attend_split_k(const AttendRel& a, hipStream_t s) {
     }
     if (a.tokens <= 8 && a.scratch && a.nh == kGqaGroup * a.nkv && a.hd == kHeadDim && a.rel <= kMaxRel) {
         const int sp = a.splits > 0 ? a.splits : kAttnSplits;
-        hipLaunchKernelGGL(k_attend_gqa_split, dim3(a.nkv, sp, a.tokens), dim3(kGqaThreads), 0, s, a, sp);
+        dispatch_row_format(a.kv8_fmt, [&](auto fc) {
+            hipLaunchKernelGGL((k_attend_gqa_split<fc.value>), dim3(a.nkv, sp, a.tokens), dim3(kGqaThreads), 0, s, a,
+                               sp);
+        });
         hipLaunchKernelGGL(k_attend_gqa_reduce, dim3(a.nh, a.tokens), dim3(kHeadDim), 0, s, a, sp);
         return true;
     }

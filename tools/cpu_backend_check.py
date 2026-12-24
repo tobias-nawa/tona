@@ -47,7 +47,7 @@ def main() -> int:
     ids = [m for m in a.only.split(",") if m in mini_token_check.MODELS]
     if not ids:
         raise SystemExit(f"--only names no mini model (known: {', '.join(mini_token_check.MODELS)})")
-    results = [check(exe, mini_token_check.build_model(m, a.models), m, a.steps) for m in ids]
+    results = [check(exe, mini_token_check.build_model(m, a.models, reuse=True), m, a.steps) for m in ids]
     print("cpu backend check:", "identical" if all(results) else "FAILED")
     return 0 if all(results) else 1
 

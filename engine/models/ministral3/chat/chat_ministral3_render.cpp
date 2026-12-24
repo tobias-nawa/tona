@@ -12,6 +12,7 @@ namespace {
 
 constexpr std::string_view kToolCallsTag = "[TOOL_CALLS]";
 constexpr std::string_view kArgsTag = "[ARGS]";
+constexpr std::string_view kThinkOpen = "[THINK]", kThinkClose = "[/THINK]";
 
 void push(std::vector<ChatPiece>& out, std::string text, bool content, bool allow_images = false) {
     if (!text.empty()) out.push_back({std::move(text), content, -1, allow_images});
@@ -89,7 +90,7 @@ std::vector<ChatPiece> Mistral3Format::render_pieces(const std::vector<Message>&
 }
 
 std::unique_ptr<OutputParser> Mistral3Format::make_parser(bool, const json& tools) const {
-    return gate_tool_calls(std::make_unique<Mistral3Parser>(), tools);
+    return gate_tool_calls(std::make_unique<Mistral3Parser>(tools), tools);
 }
 
 std::string Mistral3Format::think_close(bool with_message) const { return with_message ? "\n[/THINK]\n" : "[/THINK]"; }
@@ -103,51 +104,101 @@ std::vector<ChatPiece> Mistral3Format::forced_call_pieces(const std::string& nam
     return {{std::string(kToolCallsTag), false}, {name, true}, {std::string(kArgsTag), false}};
 }
 
+// Text goes out as reasoning inside [THINK]...[/THINK] (the tags themselves are dropped) and as answer text outside
+void Mistral3Parser::emit_text(std::vector<Event>& out, std::string s) const {
+    if (s.empty()) return;
+    out.push_back({in_think_ ? Event::thinking : Event::text, std::move(s), {}});
+}
+
+// Length of the tail of buf_ that may still grow into one of the tags. They start with the ASCII '[', so a cut there
+// never lands inside a multi-byte UTF-8 sequence and ordinary text streams without delay.
+size_t Mistral3Parser::partial_tag_len() const {
+    size_t hold = 0;
+    for (const std::string_view tag : {kToolCallsTag, kThinkOpen, kThinkClose})
+        for (size_t k = std::min(tag.size() - 1, buf_.size()); k > hold; --k)
+            if (std::string_view(buf_).substr(buf_.size() - k) == tag.substr(0, k)) {
+                hold = k;
+                break;
+            }
+    return hold;
+}
+
 std::vector<OutputParser::Event> Mistral3Parser::feed(const std::string& piece) {
     std::vector<Event> out;
     buf_ += piece;
-    if (in_tools_) return out;
-    const size_t pos = buf_.find(kToolCallsTag);
-    if (pos != std::string::npos) {
-        if (pos > 0) out.push_back({Event::text, buf_.substr(0, pos), {}});
-        buf_.erase(0, pos);
-        in_tools_ = true;
-        return out;
-    }
-    // Hold back only a suffix that could still grow into [TOOL_CALLS]. It starts with the ASCII '[', so the cut
-    // never lands inside a multi-byte UTF-8 sequence and ordinary text streams without delay.
-    size_t hold = 0;
-    for (size_t k = std::min(kToolCallsTag.size() - 1, buf_.size()); k > 0; --k) {
-        if (std::string_view(buf_).substr(buf_.size() - k) == kToolCallsTag.substr(0, k)) {
-            hold = k;
-            break;
+    while (true) {
+        if (in_tools_) {
+            if (!held_in_think_) return out;
+            const size_t e = buf_.find(kThinkClose);
+            if (e == std::string::npos) return out;
+            // The block closed before the output ended: the tag was only text of the thinking
+            emit_text(out, buf_.substr(0, e));
+            buf_.erase(0, e + kThinkClose.size());
+            in_tools_ = held_in_think_ = in_think_ = false;
+            continue;
         }
+        size_t pos = std::string::npos;
+        std::string_view tag;
+        for (const std::string_view t : {kToolCallsTag, kThinkOpen, kThinkClose})
+            if (const size_t p = buf_.find(t); p < pos) pos = p, tag = t;
+        if (pos == std::string::npos) {
+            emit_text(out, buf_.substr(0, buf_.size() - partial_tag_len()));
+            buf_.erase(0, buf_.size() - partial_tag_len());
+            return out;
+        }
+        emit_text(out, buf_.substr(0, pos));
+        if (tag == kToolCallsTag) {
+            buf_.erase(0, pos);
+            in_tools_ = true;
+            held_in_think_ = in_think_;
+            if (!held_in_think_) return out;
+            continue;
+        }
+        in_think_ = tag == kThinkOpen;
+        buf_.erase(0, pos + tag.size());
     }
-    if (buf_.size() > hold) {
-        const size_t emit = buf_.size() - hold;
-        out.push_back({Event::text, buf_.substr(0, emit), {}});
-        buf_.erase(0, emit);
+}
+
+bool Mistral3Parser::offers(const std::string& name) const {
+    for (const auto& t : tools_) {
+        const auto fn_it = t.find("function");
+        const json& fn = fn_it != t.end() ? *fn_it : t;
+        if (fn.is_object() && fn.contains("name") && fn["name"] == name) return true;
     }
-    return out;
+    return false;
 }
 
 std::vector<OutputParser::Event> Mistral3Parser::finish() {
     std::vector<Event> out;
     if (!in_tools_) {
-        if (!buf_.empty()) out.push_back({Event::text, std::move(buf_), {}});
+        emit_text(out, std::move(buf_));
         buf_.clear();
         return out;
     }
     size_t pos = 0;
+    bool bad = false;
+    std::vector<Event> calls;
     while (pos < buf_.size()) {
         const size_t tag = buf_.find(kToolCallsTag, pos);
         if (tag == std::string::npos) break;
         const size_t body = tag + kToolCallsTag.size();
         const size_t next = buf_.find(kToolCallsTag, body);
         const size_t end = next == std::string::npos ? buf_.size() : next;
-        parse_tool_segment(std::string_view(buf_).substr(body, end - body), out, truncated_);
+        parse_tool_segment(std::string_view(buf_).substr(body, end - body), calls, bad);
         pos = end;
     }
+    if (held_in_think_) {
+        // Inside an unclosed [THINK] block only a complete call to an offered tool at the end is a call
+        bool all_offered = !calls.empty() && !bad;
+        for (const Event& e : calls) all_offered = all_offered && offers(e.call.name);
+        if (!all_offered) {
+            emit_text(out, std::move(buf_));
+            buf_.clear();
+            return out;
+        }
+    }
+    truncated_ = truncated_ || bad;
+    for (Event& e : calls) out.push_back(std::move(e));
     buf_.clear();
     return out;
 }

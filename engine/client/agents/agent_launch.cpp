@@ -19,6 +19,7 @@
 #include <ostream>
 
 #include "base/env.h"
+#include "client/agents/agent_project.h"
 #include "client/agents/agent_server.h"
 #include "client/views/format.h"
 #include "core/config.h"
@@ -44,20 +45,6 @@ std::string logical_dir(const std::string& arg) {
     return p.has_filename() || p == p.root_path() ? p.string() : p.parent_path().string();
 }
 
-std::string project_of(const std::string& dir) {
-    // ${PWD##*/}: everything after the last slash, so the root directory has no name; strip control chars so the
-    // project name cannot inject HTTP headers (X-Tona-Project).
-    const size_t slash = dir.find_last_of("/\\");
-    const std::string raw = slash == std::string::npos ? dir : dir.substr(slash + 1);
-    std::string clean;
-    clean.reserve(raw.size());
-    for (const char c : raw) {
-        const auto uc = static_cast<unsigned char>(c);
-        if (uc >= 0x20 && uc != 0x7f) clean.push_back(c);
-    }
-    return clean;
-}
-
 std::string conf_value(const install::Values& v, const char* key, const std::string& fallback) {
     const auto it = v.find(key);
     return it != v.end() && !it->second.empty() ? it->second : fallback;
@@ -70,7 +57,7 @@ std::string env_or(const char* name, const std::string& fallback) {
 
 // Starts the server if none answers. Returns false when it could not; `started` says whether this call started it.
 bool ensure_server(const Env& env, Control& control, LaunchIo& io, bool& started, const std::string& api_key) {
-    if (server_answers(env.port, api_key)) return true;
+    if (const auto up = server_up_or_busy(env.port, api_key, *io.out, *io.err)) return *up;
     *io.out << "tona-server is not running, starting it ...\n";
     if (const std::string err = control.start(); !err.empty()) return *io.err << "tona: " << err << "\n", false;
     started = true;
@@ -481,10 +468,10 @@ int run_agent(const Env& env, Control& control, const std::vector<std::string>& 
     c.key = api_key.empty() ? "local" : api_key;
     c.n_ctx = server_context_size(env.port);
     populate_server_models(env.port, c);
-    c.project = project_of(cwd);
+    fill_project(c, env.port, api_key, cwd);
     c.state_dir = env.state_dir;
     c.hint_file = env.state_dir + "/agent-hint.md";
-    c.hint_text = hint_text(env.port);
+    c.hint_text = hint_text(env.port, c.project_memory);
     c.settings = agent_settings(env);
     if (const std::string err = write_file_atomic(c.hint_file, c.hint_text + "\n"); !err.empty())
         return *io.err << "tona: " << err << "\n", 1;

@@ -41,6 +41,8 @@ class Shape:
     ple_ngram: int = 3
     ple_conv: int = 4
     ple_primes: tuple[int, ...] = PLE_PRIMES  # one hash table size per head
+    idx_zero: bool = False  # zero indexer keys: every block scores exactly 0, so every selection is a tie
+    fused: bool = False  # Qwen4 files merge down and inject, qkv and gate, beta and alpha into one tensor each
     name: str = "Mini model (random weights)"
     size_label: str = "mini"
 
@@ -90,6 +92,7 @@ def overrides(s: Shape, n_blocks: int, mtp: bool) -> dict:
         p + "ssm.time_step_rank": s.dn_v,
         p + "ssm.inner_size": s.dn_vd,
         p + "hyper_connection.low_rank": s.hc_rank,
+        p + "attention.head_count": s.n_head,
         p + "attention.indexer.top_k": s.idx_top_k,
         p + "attention.compress_ratios": ratios,
         "general.name": s.name,

@@ -7,6 +7,9 @@
 #include <initializer_list>
 #include <unordered_set>
 
+#include "context/agent_text.h"
+#include "context/client_compact.h"
+
 namespace tona::context {
 
 namespace {
@@ -395,9 +398,18 @@ void extract_section(const std::vector<Message>& section, int section_id, Ledger
     bool first_user_in_session = (section_id == 1);
     for (size_t i = 0; i < section.size(); i++) {
         const Message& m = section[i];
+        // The agent's own summary restates what an earlier extraction already holds; the summarizer's wording is
+        // not the user's rule, and instruction-like lines in it must not become rules (#1637).
+        if (const size_t span = client_summary_span(section, i); span > 0) {
+            i += span - 1;
+            first_user_in_session = false;
+            continue;
+        }
         if (m.role == "user") {
-            extract_user_message(m.content, section_id, first_user_in_session, ledger);
-            extract_statement_message(m.content, section_id, default_scope, ledger);
+            const std::string words = without_enclosing_quotes(without_agent_reminders(m.content));
+            if (trim(words).empty()) continue;
+            extract_user_message(words, section_id, first_user_in_session, ledger);
+            extract_statement_message(words, section_id, default_scope, ledger);
             first_user_in_session = false;
         } else if (m.role == "assistant") {
             extract_statement_message(m.content, section_id, default_scope, ledger);

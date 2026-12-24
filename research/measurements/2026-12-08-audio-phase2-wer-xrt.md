@@ -82,3 +82,7 @@ Measured on a 31.04 s synthetic 2-speaker recording (19.02 s German FLEURS speak
 
 - Decision: promote `transcription` from `coming` to `available` in `data/modeldb/offer.json`, recommend `parakeet-ultra` (Q8_0, CC-BY-4.0) as the default fast speech-to-text model (57x RT on CPU, 3.99% DE / 4.50% EN WER, 1.41 GB peak RSS), offer `cohere-transcribe-2.0` (Q8_0, Apache-2.0) as the high-accuracy multilingual alternative (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS), and pin `nemotron-3-diarization` (Q8_0, OpenMDW-1.1) for optional speaker labels (`--diarize`).
 - Decision: do not adopt `parakeet-primeline`, because `parakeet-ultra` outperforms it on both German (-2.14 pp WER) and English (-0.54 pp WER) at the same footprint.
+
+## Resampler against ffmpeg (2026-12-23)
+
+- The 16 kHz resampler and stereo downmix of `decode_audio_to_pcm16k` differ from ffmpeg's on sine tones below 6 kHz (44.1 and 48 kHz, mono and stereo, WAV input) by a constant delay of 0.32 samples (20 microseconds) and a passband ripple of at most 2.2% (0.2 dB); the downmix is the plain mean, ffmpeg's is 0.707 times the sum. After fitting one shift and one gain the residual is -41 dB. Decision: harmless for speech recognition, no change.

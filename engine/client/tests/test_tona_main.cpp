@@ -1,8 +1,9 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // The program itself, as a user runs it: the built `tona` copied into a release layout in a temporary directory,
-// started with its own HOME, PATH and install folder, against a stub server on port 8677 (the test port of this work;
-// the server on 8662 is never touched). stdin and stdout are no terminal, so the control centre falls back to its text.
+// started with its own HOME, PATH and install folder, against a stub server on a free port
+// (the server on 8662 is never touched). stdin and stdout are no terminal, so the control centre falls back to its
+// text.
 #include "client/tests/tona_main_rig.h"
 
 using namespace tona::test;
@@ -29,17 +30,39 @@ void test_usage_and_unknown_commands() {
 
 void test_without_a_terminal_the_centre_prints_the_status() {
     Rig rig("main-status");
-    for (const char* args : {"", "top --tab models", "--url http://127.0.0.1:8677 --tab start --start", "status"}) {
+    for (const std::string& args :
+         std::vector<std::string>{"", "top --tab models", "--url " + url() + " --tab start --start", "status"}) {
         const Result down = rig.run(args);
         EXPECT(down.code == 3);  // the server does not answer: status exits 3
-        EXPECT(has(down.out, "http://127.0.0.1:8677"));
+        EXPECT(has(down.out, url()));
     }
     StubServer stub;
     const Result up = rig.run("status");
-    EXPECT(up.code == 0 && has(up.out, "8677"));
+    EXPECT(up.code == 0 && has(up.out, std::to_string(test_port())));
 }
 
 #ifndef _WIN32
+#ifdef __APPLE__
+// macOS has no systemd: `tona start` runs the real `tona start --foreground` in the background, which writes
+// server.pid before it becomes the server. The stand-in stays until it is stopped, because a server that ends at once
+// counts as "did not start" (watch_start in commands/service_cmd.cpp).
+void check_macos_service(Rig& rig) {
+    install_server(rig, "trap 'kill $p 2>/dev/null; exit 0' TERM\nsleep 30 &\np=$!\nwait $p\n");
+    const fs::path pid_file = rig.dir.path() / "state/tona/server.pid";
+    const std::string started = "started on port " + std::to_string(test_port());
+    const Result start = rig.run("start");
+    EXPECT(start.code == 0 && has(start.out, started) && fs::exists(pid_file));
+    if (!has(start.out, started)) std::fprintf(stderr, "tona start said: %s\n", start.out.c_str());
+    const Result restart = rig.run("restart");  // a real restart of the running stand-in
+    EXPECT(restart.code == 0 && has(restart.out, started) && fs::exists(pid_file));
+    if (!has(restart.out, started)) std::fprintf(stderr, "tona restart said: %s\n", restart.out.c_str());
+    const Result stop = rig.run("stop");
+    EXPECT(stop.code == 0 && !fs::exists(pid_file));
+    if (stop.code != 0 || fs::exists(pid_file)) std::fprintf(stderr, "tona stop said: %s\n", stop.out.c_str());
+    EXPECT(!has(rig.calls(), "systemctl"));
+}
+#endif
+
 void test_an_agent_and_the_service_commands() {
     Rig rig("main-agent");
     StubServer stub;
@@ -52,21 +75,13 @@ void test_an_agent_and_the_service_commands() {
     EXPECT(fs::exists(rig.dir.path() / "state/tona/agent-hint.md"));  // the release keeps its state in the user's home
 
 #ifdef __APPLE__
-    // macOS has no systemd: `tona start` runs the real `tona start --foreground` in the background, which writes
-    // server.pid before it becomes the server (here a stand-in that ends at once)
-    install_server(rig, "exit 0\n");
-    const fs::path pid_file = rig.dir.path() / "state/tona/server.pid";
-    const Result start = rig.run("start");
-    EXPECT(start.code == 0 && has(start.out, "started on port 8677") && fs::exists(pid_file));
-    const Result restart = rig.run("restart");  // the pid names nothing that runs: "not running", then a start
-    EXPECT(restart.code == 0 && has(restart.out, "started on port 8677") && fs::exists(pid_file));
-    EXPECT(!has(rig.calls(), "systemctl"));
+    check_macos_service(rig);
 #else
     std::error_code ec;
     const bool host_has_systemd = fs::is_directory("/run/systemd/system", ec);
     if (host_has_systemd) {
         const Result start = rig.run("start", {}, {}, true);
-        EXPECT(start.code == 0 && has(start.out, "started on port 8677"));
+        EXPECT(start.code == 0 && has(start.out, "started on port " + std::to_string(test_port())));
         EXPECT(has(rig.calls(), "systemctl --user start tona-server"));
         const Result restart = rig.run("restart", {}, {}, true);
         EXPECT(restart.code == 0 && has(rig.calls(), "systemctl --user restart tona-server"));
@@ -75,7 +90,8 @@ void test_an_agent_and_the_service_commands() {
     install_server(rig, "trap 'kill $p 2>/dev/null; exit 0' TERM\nsleep 30 &\np=$!\nwait $p\n");
     const fs::path pid_file = rig.dir.path() / "state/tona/server.pid";
     const Result bg_start = rig.run("start");
-    EXPECT(bg_start.code == 0 && has(bg_start.out, "started on port 8677") && fs::exists(pid_file));
+    EXPECT(bg_start.code == 0 && has(bg_start.out, "started on port " + std::to_string(test_port())) &&
+           fs::exists(pid_file));
     const Result bg_stop = rig.run("stop");
     EXPECT(bg_stop.code == 0 && !fs::exists(pid_file));
 #endif
@@ -119,7 +135,7 @@ void test_start_foreground_runs_the_server_with_the_settings() {
     const Result r = rig.run("start --foreground");
     EXPECT(r.code == 0);
     const std::string seen = read_text(record.string());
-    EXPECT(has(seen, file.string() + " --port " + std::to_string(kPort) + " --ctx 65536"));
+    EXPECT(has(seen, file.string() + " --port " + std::to_string(test_port()) + " --ctx 65536"));
     EXPECT(!has(seen, "--api-key-file") && !has(seen, "--mtp"));
     EXPECT(has(seen, "ram=40 cwd=" + fs::canonical(rig.root).string()));
     // Without the model file nothing starts, and the message says what to do
@@ -216,11 +232,11 @@ void test_app_command() {
     std::ofstream(fake_app) << "#!/bin/sh\necho \"app:$*\"\nexit 0\n";
     fs::permissions(fake_app, fs::perms::owner_all);
     const Result bare = rig.run("app");
-    EXPECT(bare.code == 0 && bare.out == "app:--open --engine http://127.0.0.1:8677\n");
+    EXPECT(bare.code == 0 && bare.out == "app:--open --engine " + url() + "\n");
     const Result browser = rig.run("app --browser");
-    EXPECT(browser.code == 0 && browser.out == "app:--open --engine http://127.0.0.1:8677\n");
+    EXPECT(browser.code == 0 && browser.out == "app:--open --engine " + url() + "\n");
     const Result no_open = rig.run("app --no-open --port 8669");
-    EXPECT(no_open.code == 0 && no_open.out == "app:--engine http://127.0.0.1:8677 --port 8669\n");
+    EXPECT(no_open.code == 0 && no_open.out == "app:--engine " + url() + " --port 8669\n");
     const Result explicit_eng = rig.run("app --engine http://127.0.0.1:9000");
     EXPECT(explicit_eng.code == 0 && explicit_eng.out == "app:--open --engine http://127.0.0.1:9000\n");
     const Result url = rig.run("app url");
@@ -233,7 +249,7 @@ void test_custom_install_dir_without_env() {
     Rig rig("main-custom-root");
     StubServer stub;
     const Result up = rig.run("status", {}, {}, false, false);
-    EXPECT(up.code == 0 && has(up.out, "8677"));
+    EXPECT(up.code == 0 && has(up.out, std::to_string(test_port())));
     const Result ver = rig.run("--version", {}, {}, false, false);
     EXPECT(ver.code == 0 && ver.out.starts_with("tona 0.0.1 "));
 #ifndef _WIN32

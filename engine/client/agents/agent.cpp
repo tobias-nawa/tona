@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 #include "client/agents/agent.h"
 
+#include <algorithm>
+
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -86,8 +88,14 @@ std::string agent_usage(const std::string& agent) {
            agent + " as they are.\nExample: tona " + agent + " ~/project\n";
 }
 
+std::span<const char* const> agent_names() {
+    static constexpr const char* kNames[] = {"claude", "opencode", "junie", "pi"};
+    return kNames;
+}
+
 bool is_agent(const std::string& word) {
-    return word == "claude" || word == "opencode" || word == "junie" || word == "pi";
+    const auto names = agent_names();
+    return std::any_of(names.begin(), names.end(), [&](const char* n) { return word == n; });
 }
 
 std::string agent_command(const std::string& agent, const AgentContext& c, const std::vector<std::string>& user_args,
@@ -99,12 +107,18 @@ std::string agent_command(const std::string& agent, const AgentContext& c, const
     return "unknown agent: " + agent;
 }
 
-std::string hint_text(int port) {
+std::string hint_text(int port, bool memory) {
     const std::string p = std::to_string(port);
-    return "The language model you are talking to is served by tona-server on 127.0.0.1:" + p +
-           " on this machine. Never stop, kill or restart that process (shown as tona-server), and do not bind your "
-           "own apps or tests to port " +
-           p + "; pick another port for them.";
+    std::string text = "The language model you are talking to is served by tona-server on 127.0.0.1:" + p +
+                       " on this machine. Never stop, kill or restart that process (shown as tona-server), and do not "
+                       "bind your own apps or tests to port " +
+                       p + "; pick another port for them.";
+    // Only when the memory is on for this project: with it off, the prompt stays as it was
+    if (memory)
+        text +=
+            " The user keeps notes for this project; start the first message of a helper that must work without "
+            "them with [tona:no-memory].";
+    return text;
 }
 
 bool has_arg_with_prefix(const std::vector<std::string>& args, const std::string& prefix) {

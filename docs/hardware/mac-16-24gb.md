@@ -18,6 +18,26 @@ quarters of RAM ([S], sources disagree).
 | Left for macOS and apps | 4 to 6 GB | 6.5 to 8.5 GB |
 | With `iogpu.wired_limit_mb` raised (unsupported, reset at reboot) | about 12 to 13 GB, leaves macOS 4 GB | about 20 to 21 GB |
 
+The setup reads the working set from the Metal device (`recommendedMaxWorkingSetSize`), the same value the engine uses at
+its start; only where the device gives none does it assume 78% of the RAM. Context that the setup plans for Ministral 3
+14B on a 16 GB Mac (RAM limit 13 GB, weights 8.5 GB, 92,160 bytes per position), calculated with the planner of the
+setup, by the share of the RAM that Metal lets the GPU hold. The room is the smaller of the working set and the RAM
+limit less the GPU memory other programs hold (at least 0.57 GB, the top of an idle desktop's readings) and a quarter of the priority's
+floor (256 MiB balanced): above that line Ornith on an M1 Max 32 GB decoded 6 to 22 tok/s instead of 53 to 55
+([2026-12-24-mac-gpu-working-set-cliff.md](../../research/measurements/2026-12-24-mac-gpu-working-set-cliff.md)).
+
+| Share of the RAM | Working set | Planned positions |
+|---:|---:|---:|
+| 60% | 10.3 GB | 9,608 |
+| 67% | 11.5 GB | 20,794 |
+| 70% | 12.0 GB | 26,946 |
+| 75% | 12.9 GB | 35,096 |
+| 78% | 13.4 GB | 37,013 (the RAM limit decides) |
+| 80% | 13.7 GB | 36,932 (the RAM limit; a larger working set plans a larger prompt chunk) |
+
+From a share of 60% on, the recommendation of Ministral 3 14B for a 16 GB Mac holds. An 18 GB Mac gets Ministral 3
+14B too (57,468 positions); Inkling 2 Mini needs 24 GB.
+
 Do not size the cache to the limit: on an M5 Pro 24 GB decode fell from 13.9 tok/s at a 35% expert cache to 2.3 at 50%
 when macOS began compressing and paging (MawForge, arXiv 2607.09686, research/38 [V]). llama.cpp issue 19825 (M4 Pro 24 GB,
 Qwen3-Next 80B): a full RAM degrades into swap up to a kernel panic, even with `--n-cpu-moe` and a raised wired limit [V].

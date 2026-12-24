@@ -89,13 +89,17 @@ Pass::Pass(Device& dev, Weights& w, const Qwen4ExpModel& m, const MtpHead* mtp, 
           per_token(pool_cap_ / 32),
           per_token((uint64_t)h.ple_heads * ceil_div(ple_.row_bytes, 4)),
           per_token(used),
-          dev.floats((uint64_t)BMAX * h.n_head_kv * h.head_dim),
-          dev.floats((uint64_t)BMAX * h.n_head_kv * h.head_dim),
-          dev.floats((uint64_t)BMAX * h.idx_dim)};
+          dev.floats((uint64_t)(kv_fp16_ ? cap_ : BMAX) * h.n_head_kv * h.head_dim),
+          dev.floats((uint64_t)(kv_fp16_ ? cap_ : BMAX) * h.n_head_kv * h.head_dim),
+          per_token(h.idx_dim)};
     int n_dn = 0, n_qsa = 0;
     for (uint32_t l = 0; l < h.n_layer; l++) slot_of_layer_.push_back(h.is_qsa(l) ? n_qsa++ : n_dn++);
     mb_.slot = n_qsa;
     if (mtp) mtp_init(*mtp);
+    // A chunk's rows once more: 2048 tokens x 16 heads x 72 bytes (IQ4_NL) = 2.4 MB for Qwen4, allocated before the
+    // arena plans its budget, so it counts there
+    if (cap_ > BMAX && ple_ahead_from_env())
+        ple_ahead_ = std::make_unique<PleAhead>(dev.floats((uint64_t)cap_ * h.ple_heads * ceil_div(ple_.row_bytes, 4)));
 }
 
 // Per token of one slot: RoPE table, the tail of its indexer cells; per completed block: its RoPE table
@@ -147,13 +151,7 @@ void Pass::write_inputs(const PassIn& in) {
             tona::ple::rows_at(h, in.history->data(), (int64_t)hist0 + t, rows.data() + (size_t)t * h.ple_heads);
         }
     }
-    if (backend::ple_prefetch::enabled())
-        timed.failed(backend::ple_prefetch::prefetch(ple_.host, ple_.row_bytes, rows.data(), rows.size()));
-    for (size_t at = 0; at < rows.size(); at++) {
-        std::memcpy((uint8_t*)s_.ple_stage.b.contents + at * ple_.row_bytes,
-                    ple_.host + (uint64_t)rows[at] * ple_.row_bytes, ple_.row_bytes);
-        s_.ple_rows.i32()[at] = (int32_t)at;
-    }
+    stage_rows(in, rows, timed);
     const double t1 = GpuGaps::enabled() ? GpuGaps::now() : 0;
     blocks_.clear();
     if (in.n_batch > 0)
@@ -162,6 +160,32 @@ void Pass::write_inputs(const PassIn& in) {
         append_positions(0, in.pos, in.nb, 0);
     s_.nan.i32()[0] = 0;
     if (GpuGaps::enabled()) rows_s_ = t1 - t0, positions_s_ = GpuGaps::now() - t1;
+}
+
+// The pass's n-gram rows into the staging buffer. A prefill chunk may find them copied during the chunk before
+// (ple_ahead.h); then it starts the copy of the next chunk's rows.
+void Pass::stage_rows(const PassIn& in, const std::vector<int32_t>& rows, backend::PleStats::Copy& timed) {
+    const bool ahead = in.prefill && in.n_batch == 0 && ple_ahead_;
+    if (!(ahead && ple_ahead_->take(rows, s_.ple_stage))) {
+        if (backend::ple_prefetch::enabled())
+            timed.failed(backend::ple_prefetch::prefetch(ple_.host, ple_.row_bytes, rows.data(), rows.size()));
+        for (size_t at = 0; at < rows.size(); at++)
+            std::memcpy((uint8_t*)s_.ple_stage.b.contents + at * ple_.row_bytes,
+                        ple_.host + (uint64_t)rows[at] * ple_.row_bytes, ple_.row_bytes);
+    }
+    for (size_t at = 0; at < rows.size(); at++) s_.ple_rows.i32()[at] = (int32_t)at;
+    if (ahead && in.next_nb > 0) ple_ahead_->start(ple_.host, ple_.row_bytes, next_rows(in));
+}
+
+// The n-gram rows of the next prefill chunk, as write_inputs computes them when that chunk comes
+std::vector<int32_t> Pass::next_rows(const PassIn& in) const {
+    std::vector<int32_t> seq(*in.history);
+    seq.insert(seq.end(), in.next, in.next + in.next_nb);
+    std::vector<int32_t> rows((size_t)in.next_nb * h_.ple_heads);
+    const int64_t hist0 = (int64_t)in.history->size();
+    for (int t = 0; t < in.next_nb; t++)
+        tona::ple::rows_at(h_, seq.data(), hist0 + t, rows.data() + (size_t)t * h_.ple_heads);
+    return rows;
 }
 
 void Pass::prefetch_rows(const int32_t* seq, int64_t from, int64_t to) {

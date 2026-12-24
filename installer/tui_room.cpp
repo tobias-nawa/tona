@@ -131,7 +131,7 @@ std::string option_help(OptRow row, const HelpContext& c) {
         case OptRow::Agents:
             return "Each agent gets its own context; idle sessions park in RAM or SSD automatically.";
         case OptRow::Context:
-            return "auto picks the largest context that keeps experts pinned in RAM.";
+            return std::string("auto picks the largest context that keeps experts pinned in RAM. ") + kContextNowText;
         case OptRow::Room:
             return std::format(
                 "How much memory tona may take (now {} of {} RAM). work first leaves most to your programs, tona "
@@ -172,11 +172,11 @@ PortState cached_port_state(int port) {
 Element port_value_el(int port, bool here) {
     const PortState state = cached_port_state(port);
     const std::string num = std::format("{}  ", port);
-    const std::string status = state == PortState::Busy   ? std::format("in use → {}", next_free_port(port + 1))
+    const std::string status = port_taken(state)          ? std::format("in use → {}", next_free_port(port + 1))
                                : state == PortState::Ours ? "yours (running)"
                                                           : "free";
     if (here) return ui::plain(num + status);
-    return hbox({ui::plain(num), state == PortState::Busy ? ui::warn(status) : ui::good(status)});
+    return hbox({ui::plain(num), port_taken(state) ? ui::warn(status) : ui::good(status)});
 }
 
 bool port_key(const Event& e, bool& editing, std::string& edit, int& port) {
@@ -336,7 +336,7 @@ std::string drafter_label(const std::string& drafter, const std::string& model) 
 // Why the RAM limit is not what the room choice would give: the file from an earlier setup (or an edit) sets it
 std::string ram_help(bool custom, double planned_gb, const Settings& s) {
     constexpr const char* base =
-        "How much memory the engine may use, page cache included. From 31.6 GB all experts are pinned in RAM; more "
+        "How much memory the engine may use, page cache included. From 30 GB all Coder experts are pinned in RAM; more "
         "gains nothing.";
     if (!custom) return base;
     return std::format(
@@ -368,10 +368,10 @@ std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim, bool& ram_custom
          gb_text(s.ram_gb) + (ram_custom ? std::format(" ({} would give {:.0f} GB)", s.priority, planned_ram_gb) : ""),
          [&s, &ram_custom](int d) { s.ram_gb = std::max(8.0, s.ram_gb + d), ram_custom = true; },
          [&s, &ram_custom](double v) { s.ram_gb = std::max(8.0, v), ram_custom = true; }},
-        {"VRAM limit of the engine",
-         "How much video memory the engine may take. The screen needs its share on the same card.", gb_text(s.vram_gb),
-         [&s](int d) { s.vram_gb = std::max(5.5, s.vram_gb + d * 0.5); },
-         [&s](double v) { s.vram_gb = std::max(5.5, v); }},
+        {"VRAM limit of the engine", "Untouched, the engine takes the free video memory at its start.",
+         s.vram_limit ? gb_text(s.vram_gb) : "none (free memory, decided at the start)",
+         [&s](int d) { s.vram_gb = std::max(5.5, s.vram_gb + d * 0.5), s.vram_limit = true; },
+         [&s](double v) { s.vram_gb = std::max(5.5, v), s.vram_limit = true; }},
         {"Drafter",
          has_drafter ? "Proposes several tokens at once; the model verifies them in one pass."
                      : "This model runs without a separate drafter file.",

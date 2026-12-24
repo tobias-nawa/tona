@@ -158,12 +158,18 @@ struct InkKvBufs {
     device const float* vb;
 };
 
+#include "inkling_kv.metal"
+
 // Vectorized hd=128 K/V load from f16 cache (p < pos0) or current-pass f32 buffer (rounded to half for width identity)
 struct InkKv4 {
     float4 k, v;
 };
 
 static inline InkKv4 ink_load_kv4(InkKvBufs B, constant InklingAttnParams& P, uint p, uint kvh, uint lane) {
+    if (P.kv_bits != 0u) {
+        const InkKv8Vec k = ink_kv8_vec(B.kv, P, p, kvh, false), v = ink_kv8_vec(B.kv, P, p, kvh, true);
+        return {ink_kv8_load4(k, lane), ink_kv8_load4(v, lane)};
+    }
     if (p < P.pos0) {
         const ulong slot = P.local ? ulong(p % P.rcap) : ulong(p);
         const ulong base = slot * 2u * P.nkv;
@@ -269,6 +275,16 @@ struct InkGenLoc {
 
 static inline float ink_load_kv_gen(InkKvBufs B, constant InklingAttnParams& P, InkGenLoc L, thread const float* qv,
                                     thread float* vv) {
+    if (P.kv_bits != 0u) {
+        const InkKv8Vec k = ink_kv8_vec(B.kv, P, L.p, L.kvh, false), v = ink_kv8_vec(B.kv, P, L.p, L.kvh, true);
+        float dot = 0.0f;
+        for (uint i = 0; i < L.n_vec; ++i) {
+            const uint d = L.lane + i * 32u;
+            vv[i] = d < P.hd ? ink_kv8_value(v, d) : 0.0f;
+            dot += qv[i] * (d < P.hd ? ink_kv8_value(k, d) : 0.0f);
+        }
+        return simd_sum(dot);
+    }
     const bool cached = L.p < P.pos0;
     const ulong slot = P.local ? ulong(L.p % P.rcap) : ulong(L.p);
     const ulong base = slot * 2u * P.nkv, row = (ulong(L.p - P.pos0) * P.nkv + L.kvh) * P.hd;

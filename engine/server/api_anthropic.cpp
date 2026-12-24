@@ -122,17 +122,20 @@ void read_thinking(Request& q, const json& r, bool think_default) {
 
 Request from_anthropic(const json& r, bool think_default) {
     Request q;
+    reject_unsupported_fields(r, false);
     if (r.contains("model") && r["model"].is_string()) q.model = r["model"].get<std::string>();
     read_messages(q, r);
     read_tools(q, r);
     read_thinking(q, r, think_default);
     q.max_tokens = opt(r, "max_tokens", 4096);
     read_sampling(q, r);
+    read_output_format(q, r);
     if (r.contains("stop_sequences")) add_stops(q, r["stop_sequences"], "stop_sequences");
     std::string choice = "auto", name;
     if (r.contains("tool_choice") && r["tool_choice"].is_object())
         choice = r["tool_choice"].value("type", "auto"), name = r["tool_choice"].value("name", "");
     finish_request(q, choice, name);
+    check_response_format_compat(q);
     check_max_tokens(q);
     return q;
 }

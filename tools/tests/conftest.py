@@ -3,8 +3,10 @@
 """Shared fixtures: the gate scripts are plain modules next to each other, the others have no package either."""
 
 import importlib.util
+import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -22,6 +24,12 @@ PULL_REQUEST_ENV = ("PR_BASE", "PR_HEAD", "PR_BODY", "PR_TITLE", "PR_AUTHOR", "P
 def _no_pull_request_env(monkeypatch):
     for name in PULL_REQUEST_ENV:
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _gpu_free_check_off(monkeypatch):
+    """What the real card holds must not decide a unit test: the check has its own tests with fake readings."""
+    monkeypatch.setenv("TONA_GPU_FREE_CHECK", "0")
 
 
 @pytest.fixture(autouse=True)
@@ -64,3 +72,19 @@ def write(root: Path, name: str, text: str = "") -> Path:
 def commit_all(root: Path, message: str = "x") -> None:
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", message)
+
+
+@pytest.fixture
+def path_without(tmp_path: Path) -> Callable[[str], str]:
+    """A PATH of links to every program of the host except one, so a test does not see that tool."""
+
+    def build(name: str) -> str:
+        links = tmp_path / f"path-without-{name}"
+        links.mkdir()
+        for folder in map(Path, os.environ["PATH"].split(os.pathsep)):
+            for tool in folder.iterdir() if folder.is_dir() else ():
+                if tool.name != name and not (links / tool.name).is_symlink():
+                    (links / tool.name).symlink_to(tool)
+        return str(links)
+
+    return build

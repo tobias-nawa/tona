@@ -9,9 +9,13 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "backends/cuda/kernels/q4_idx_ring.h"
+#include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/plan.h"
+#include "core/memory/kv_rows.h"
+#include "models/kv_int8.h"
 #include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::cuda {
@@ -90,21 +94,26 @@ inline void q4_check_runner_shapes(const Hparams& h, bool has_mtp = false, uint3
 struct Q4SeqLayout {
     uint32_t n_dn = 0;
     uint32_t n_qsa = 0;
-    size_t dn_state_one = 0;    // [dn_v_heads, S, S] f32
-    size_t dn_conv_one = 0;     // [dn_conv - 1, ch] f32
-    size_t ple_hist_bytes = 0;  // [(ple_conv - 1) * ple_ngram, n_hc * d] f32
-    size_t idx_raw_one = 0;     // [idx_block, idx_dim] f32
-    size_t recurrent = 0;       // contiguous live/backup/saved blob
-    size_t kv_half_one = 0;     // one pos of K (or V) in one QSA layer (F16)
-    size_t idx_pool_one = 0;    // [max_blocks, idx_dim] f32 per QSA layer (computed per max_ctx)
-    size_t kv_row() const { return static_cast<size_t>(n_qsa) * 2 * kv_half_one; }
+    size_t dn_state_one = 0;     // [dn_v_heads, S, S] f32
+    size_t dn_conv_one = 0;      // [dn_conv - 1, ch] f32
+    size_t ple_hist_bytes = 0;   // [(ple_conv - 1) * ple_ngram, n_hc * d] f32
+    size_t idx_raw_one = 0;      // [idx_block, idx_dim] f32
+    size_t recurrent = 0;        // contiguous live/backup/saved blob
+    size_t kv_half_one = 0;      // one pos of K (or V) in one QSA layer (F16)
+    int64_t kv_hot = INT64_MAX;  // cells of every QSA layer in VRAM, the rest in pinned RAM (kv_plan.h)
+    size_t idx_pool_one = 0;     // [max_blocks, idx_dim] f32 per QSA layer (computed per max_ctx)
+    int kv_row8 = 0;             // bytes of one int8 row (models/kv_int8.h) of one layer; 0: F16 tensors
+    // Bytes of one position in the K and in the V tensor of one layer (int8: K holds the whole row, V nothing)
+    size_t kv_k_one() const { return kv_row8 > 0 ? static_cast<size_t>(kv_row8) : kv_half_one; }
+    size_t kv_v_one() const { return kv_row8 > 0 ? 0 : kv_half_one; }
+    size_t kv_row() const { return static_cast<size_t>(n_qsa) * (kv_k_one() + kv_v_one()); }
     size_t idx_pool_bytes(int64_t max_ctx, uint32_t idx_block, uint32_t idx_dim) const {
-        const size_t n_blk = static_cast<size_t>(std::max<int64_t>(1, max_ctx) / std::max<uint32_t>(1, idx_block) + 1);
-        return static_cast<size_t>(n_qsa) * n_blk * idx_dim * sizeof(float);
+        return static_cast<size_t>(n_qsa) * static_cast<size_t>(tona::kvrows::indexer_pool_total(
+                                                max_ctx, static_cast<int>(idx_block), static_cast<int>(idx_dim)));
     }
 };
 
-inline Q4SeqLayout compute_q4_seq_layout(const Hparams& h) {
+inline Q4SeqLayout compute_q4_seq_layout(const Hparams& h, bool kv_int8 = false) {
     Q4SeqLayout l;
     for (uint32_t i = 0; i < h.n_layer; ++i) {
         if (h.is_qsa(i)) {
@@ -122,6 +131,8 @@ inline Q4SeqLayout compute_q4_seq_layout(const Hparams& h) {
     l.recurrent = static_cast<size_t>(l.n_dn) * (l.dn_state_one + l.dn_conv_one) + l.ple_hist_bytes +
                   static_cast<size_t>(l.n_qsa) * l.idx_raw_one;
     l.kv_half_one = static_cast<size_t>(h.n_head_kv) * h.head_dim * sizeof(uint16_t);
+    if (kv_int8 && h.head_dim % tona::kv8::kGroup == 0)
+        l.kv_row8 = static_cast<int>(tona::kv8::row_bytes(static_cast<int>(h.n_head_kv), static_cast<int>(h.head_dim)));
     return l;
 }
 
@@ -290,8 +301,11 @@ inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, 
     OffloadPlan p;
     p.n_expert = static_cast<int>(h.n_expert);
     const size_t n_seq = static_cast<size_t>(std::max(1, lim.seqs));
+    const int64_t vram_cells = std::min(lim.max_ctx, lim.kv_hot);  // the cells beyond kv_hot are in pinned RAM
+    p.kv_hot = lim.kv_hot;
+    p.max_ctx = lim.max_ctx;
     const size_t state_kv =
-        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, lim.max_ctx)) * sl.kv_row() +
+        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, vram_cells)) * sl.kv_row() +
                  sl.idx_pool_bytes(lim.max_ctx, h.idx_block, h.idx_dim));
     size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
     if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);
@@ -366,6 +380,11 @@ inline backend::PassCosts cuda_pass_costs_qwen4exp(bool resident = false, double
     c.fill = 2.0;
     c.step = 1.5;
     return c;
+}
+
+// The planes of the saved KV rows: K then V of every QSA layer (see kv_plane_widths.h)
+inline std::vector<size_t> kv_widths(const Q4SeqLayout& l) {
+    return kv_layer_widths(l.n_qsa, [&](size_t) { return l.kv_k_one(); }, [&](size_t) { return l.kv_v_one(); });
 }
 
 }  // namespace tona::cuda

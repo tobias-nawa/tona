@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -24,6 +25,10 @@ const DefaultURL = "http://127.0.0.1:8662"
 // ErrNotRunning means nothing answers at the engine address.
 var ErrNotRunning = errors.New("the Tona engine is not running")
 
+// ErrBusy means something accepts connections at the engine address and does not answer in time: the engine computes
+// or loads a model. It is not "not running": nothing may start a second engine because of it.
+var ErrBusy = errors.New("the Tona engine accepts connections but does not answer yet")
+
 // ErrContextTooLong means the conversation exceeded the active model's context window (n_ctx).
 var ErrContextTooLong = errors.New("prompt exceeds model context limit")
 
@@ -31,6 +36,8 @@ var ErrContextTooLong = errors.New("prompt exceeds model context limit")
 type HTTPError struct {
 	Status  int
 	Message string
+	// Code is the engine's error code (such as unsupported_audio_format); empty when the body had none.
+	Code string
 }
 
 func (e *HTTPError) Error() string {
@@ -174,7 +181,7 @@ func New(raw, key string) (*Client, error) {
 	transport := &http.Transport{
 		// Never through a proxy from the environment: the request carries the engine key and the conversation
 		Proxy:                 nil,
-		DialContext:           (&net.Dialer{Timeout: 3 * time.Second}).DialContext,
+		DialContext:           (&net.Dialer{Timeout: dialTimeout()}).DialContext,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: 10 * time.Minute, // the limit of every wait in the project (justfile, _api-test)
 		MaxIdleConns:          4,
@@ -390,6 +397,11 @@ func (c *Client) applyHeaders(ctx context.Context, req *http.Request, method, pa
 		if sid := sessionIDFromContext(ctx); sid != "" {
 			req.Header.Set("X-Tona-Session", sid)
 		}
+		// The chat's own id, also for a chat that sends no session ID: the engine hashes it into a tag so that deleting
+		// the chat finds what it stored for it (#1644). It never selects a Lookback session by itself.
+		if cid := chatIDFromContext(ctx); cid != "" {
+			req.Header.Set("X-Tona-Chat", cid)
+		}
 	}
 	if backgroundFromContext(ctx) {
 		req.Header.Set("X-Tona-Priority", "background")
@@ -411,11 +423,7 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 	c.applyHeaders(ctx, req, method, path, body != nil)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		var op *net.OpError
-		if errors.As(err, &op) && op.Op == "dial" {
-			return nil, ErrNotRunning
-		}
-		return nil, err
+		return nil, c.classify(err)
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		defer resp.Body.Close()
@@ -433,14 +441,49 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 // errorMessage reads the message of an OpenAI or Anthropic error body, capped so a broken engine cannot flood the
 // app.
 func errorMessage(r io.Reader) string {
+	msg, _ := errorMessageCode(r)
+	return msg
+}
+
+// errorMessageCode returns the engine's error message and, when the body has one, its error code.
+func errorMessageCode(r io.Reader) (string, string) {
 	raw, _ := io.ReadAll(io.LimitReader(r, 16<<10))
 	var body struct {
 		Error struct {
 			Message string `json:"message"`
+			Code    string `json:"code"`
 		} `json:"error"`
 	}
 	if json.Unmarshal(raw, &body) == nil && body.Error.Message != "" {
-		return body.Error.Message
+		return body.Error.Message, body.Error.Code
 	}
-	return strings.TrimSpace(string(raw))
+	return strings.TrimSpace(string(raw)), ""
+}
+
+// classify names the failure of a request. Only a refused connection means that nothing runs. A dial that times out
+// on loopback means a full accept queue (the engine is busy); that holds on Windows too because dialTimeout is
+// longer than the 2 s after which Windows reports the refusal of a closed local port. A request that was sent and not
+// answered in time is a busy engine.
+func (c *Client) classify(err error) error {
+	var op *net.OpError
+	dial := errors.As(err, &op) && op.Op == "dial"
+	timeout := errors.Is(err, context.DeadlineExceeded) || os.IsTimeout(err)
+	switch {
+	case dial && timeout && isLoopback(c.base.Hostname()):
+		return ErrBusy
+	case dial:
+		return ErrNotRunning
+	case timeout:
+		return ErrBusy
+	}
+	return err
+}
+
+// dialTimeout is 3 s, 4 s on Windows: a closed local port is refused there after about 2 s (SYN retries), and the limit
+// must stay above that so that a timeout means "listening but not accepting", not "closed".
+func dialTimeout() time.Duration {
+	if runtime.GOOS == "windows" {
+		return 4 * time.Second
+	}
+	return 3 * time.Second
 }

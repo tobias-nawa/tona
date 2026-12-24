@@ -145,7 +145,14 @@ __device__ __forceinline__ Acc2<BN2> g2_mainloop(const Gemm2Ctx<BN2> c) {
     const WaveFrag f = g2_frag<BN2>(c.tid);
     for (int k = 0; k < c.K; k += BK2) {
         if (k + BK2 < c.K) g2_load<BN2, MIX>(c, k + BK2, ra, rb);
+        // gfx11 fragments take 8 VGPRs per operand: with the four K steps unrolled the ROCm 7.2.1 compiler hoists all
+        // their LDS loads and spills 163 to 547 VGPRs (1168 B of scratch per lane on gfx1101), 4.6 to 7.9 TFLOPS.
+        // One step at a time: no spill, 22 to 27 TFLOPS, same results (2026-12-22-windows-prefetch-copy.md)
+#ifdef TONA_HIP_RDNA3
+#pragma unroll 1
+#else
 #pragma unroll
+#endif
         for (int kk = 0; kk < BK2; kk += 16) mma_kstep<4, Shape2<BN2>::FJ, LDK2>(c.sa, c.sb, f, kk, acc.v);
         if (k + BK2 < c.K) {
             lds_sync();

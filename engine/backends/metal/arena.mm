@@ -88,10 +88,10 @@ std::unique_ptr<Arena> Arena::create(Device& dev, const Qwen4ExpModel& m, const 
     if (profile.empty()) {  // no ranking: the pins are arbitrary, the cache of recent experts still works
         std::fprintf(stderr,
                      "Metal arena: no expert profile (TONA_EXPERT_PROFILE, --profile), all experts ranked equal\n");
-        a->profile_.assign((size_t)layout.total(), 1);
+        a->profile_.assign(layout.total(), 1);
     }
     a->loaded_ = std::move(profile);
-    if (env::text("TONA_EXPERT_PROFILE_OUT")) a->use_.assign((size_t)layout.total(), 0), a->write_on_signal();
+    if (env::text("TONA_EXPERT_PROFILE_OUT")) a->use_.assign(layout.total(), 0), a->write_on_signal();
     return a;
 }
 

@@ -1,0 +1,9 @@
+<think>
+plan
+<tool_call>
+<function=f>
+<parameter=a>
+1
+</parameter>
+</function>
+</tool_call>

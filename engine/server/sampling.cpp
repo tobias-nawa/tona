@@ -39,6 +39,16 @@ Dist dist_from_candidates(Candidates& c, float mx, const Sampling& s) {
         d.p.push_back(std::exp((double)(l - mx) / s.temperature));
         sum += d.p.back();
     }
+    if (s.min_p > 0) {
+        // p_i / p_max = exp((l_i - l_max) / T) does not depend on the normalization, so the cut works on the weights
+        // before they are divided by their sum (vLLM and llama.cpp scale min_p by the largest probability the same way)
+        const double cut = d.p.front() * s.min_p;
+        size_t keep = 1;
+        while (keep < d.p.size() && d.p[keep] >= cut) keep++;
+        d.tok.resize(keep), d.p.resize(keep);
+        sum = 0;
+        for (const double w : d.p) sum += w;
+    }
     for (auto& v : d.p) v /= sum;
     if (s.top_p < 1) apply_top_p(d, s.top_p);
     return d;

@@ -9,9 +9,11 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "backends/hip/kernels/matvec/matvec.h"
+#include "models/ministral3/kv_format.h"
 #include "models/ministral3/ministral3.h"
 
 namespace tona::gpu::ministral3 {
@@ -41,20 +43,46 @@ public:
     // Run n tokens starting at pos_, returning logits for the last n_logits tokens (0 <= n_logits <= n).
     void run(const int32_t* tokens, int n, int n_logits, float* logits_out);
     void reset() { pos_ = 0; }
+    // Test only: the residual after every layer of each width-1 pass is appended to `rows` (d floats per layer); the
+    // decode graph is off, since a copy cannot be captured
+    void set_residual_tap(std::vector<std::vector<float>>* rows) { tap_ = rows, graph_on_ = graph_on_ && !rows; }
+    // Test only: in the wide pass of layer `layer`, the FP8 input row `row` of the attention projections gets its scale
+    // multiplied by `scale`, or is zeroed (`skip`: a row that was not converted)
+    struct Fp8Fault {
+        int layer = -1, row = 0;
+        float scale = 1.0f;
+        bool skip = false;
+    };
+    void set_fp8_fault(const Fp8Fault& f) { fp8_fault_ = f; }
+    bool fp8_active() const { return fp8_on_; }
+    // After a tapped pass: the residual after the attention of each layer
+    std::vector<std::vector<float>> take_mid() { return std::exchange(tap_mid_, {}); }
+    struct FfnTaps {
+        std::vector<std::vector<float>> gate, up, down;
+    };
+    FfnTaps take_ffn() {
+        return {std::exchange(tap_gate_, {}), std::exchange(tap_up_, {}), std::exchange(tap_down_, {})};
+    }
     void set_pos(int64_t p) { pos_ = p; }
     int64_t pos() const { return pos_; }
     int64_t max_ctx() const { return max_ctx_; }
 
     void export_kv(uint8_t* dst, int64_t n_pos) const;
     void import_kv(const uint8_t* src, int64_t n_pos);
+    // Planes as export_kv lays them out (int8: one per layer, K, V and scales of a position; else K and V per layer):
+    // bytes of one position, and rows [row0, row0 + rows) of one plane to dst
+    std::vector<size_t> kv_plane_bytes() const;
+    void export_kv_rows(size_t plane, size_t row0, size_t rows, uint8_t* dst) const;
     size_t kv_row_bytes() const { return kv_row_bytes(h_); }
     size_t vram_bytes() const { return vram_bytes_; }
     int prefill_chunk() const { return prefill_chunk_; }
 
     static size_t weight_bytes(const Mistral3Model& m);
-    static size_t kv_row_bytes(const Mistral3Hparams& h) {
-        return (size_t)h.n_layer * 2 * h.n_head_kv * h.head_dim * sizeof(_Float16);
-    }
+    static size_t kv_row_bytes(const Mistral3Hparams& h) { return (size_t)tona::ministral3::kv_bytes_per_position(h); }
+    bool kv_int8() const { return kv8_ != nullptr; }  // the cache is quantized rows (8 or 4 bit)
+    tona::kv8::StateFormat kv_state_format() const { return kv_fmt_; }
+    tona::kv8::RowFormat kv_row_format() const { return tona::kv8::row_format_of(kv_fmt_); }
+    void rope_and_store(uint32_t l, int n, int64_t pos, const int64_t* pos_dev);
     static size_t fp8_weight_scratch_bytes(const Mistral3Hparams& h) {
         const size_t qd = (size_t)h.n_head * h.head_dim;
         const size_t kvd = (size_t)h.n_head_kv * h.head_dim;
@@ -113,6 +141,10 @@ private:
     // FP16 KV caches: [n_layer][max_ctx * n_kv * hd] each for K and V
     _Float16* kv_buf_ = nullptr;
     std::vector<_Float16*> kc_, vc_;
+    uint8_t* kv8_ = nullptr;  // int8 cache of every layer, [layer][max_ctx][row_bytes]; null: F16 in kc_ and vc_
+    int64_t kv8_layer_bytes_ = 0;
+    tona::kv8::StateFormat kv_fmt_ = tona::kv8::StateFormat::F16;
+    uint8_t* kv8_layer(uint32_t l) const { return kv8_ ? kv8_ + (int64_t)l * kv8_layer_bytes_ : nullptr; }
 
     // Scratch buffers (sized for prefill_chunk_)
     float *x_ = nullptr, *xn_ = nullptr, *q_ = nullptr, *k_ = nullptr, *v_ = nullptr;
@@ -128,6 +160,18 @@ private:
     int64_t* host_pos_pin_ = nullptr;
     float* host_logits_pin_ = nullptr;
     hipGraphExec_t decode_graph_ = nullptr;
+    std::vector<std::vector<float>>* tap_ = nullptr;
+    std::vector<std::vector<float>> tap_mid_;  // the residual after the attention of each layer, same order
+    std::vector<std::vector<float>> tap_gate_, tap_up_, tap_down_;  // gate, up and down output of each layer
+    void tap_vec(const float* p, int n, std::vector<std::vector<float>>& dst) const;
+    Fp8Fault fp8_fault_;
+    enum class TapStage { Mid, GateUp, Down };
+    void tap_at(TapStage stage, int n);  // no-op unless set_residual_tap is on
+    void tap_wide(bool layer_end, int n);
+    void fault_fp8_row(uint32_t l, int n, int row_len);  // test hook, see set_fp8_fault  // wide pass: [n x d] after
+                                                         // the attention (false) or after the layer (true)
+    void tap_residual();
+    std::vector<float> copy_x() const;
     std::vector<float> host_emb_;
 };
 

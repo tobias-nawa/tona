@@ -5,14 +5,20 @@
 // call replays the graph: a visit is about 45 launches, 48 visits a token, and the launch cost of the eager pass was
 // most of its time.
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 
 #include "backends/hip/kernels/forward_util.h"
 #include "backends/hip/platform/graph_raii.h"
+#include "backends/hip/runtime/inkling/dspark.h"
 #include "backends/hip/runtime/inkling/forward.h"
 #include "backends/hip/runtime/inkling/kernels.h"
 #include "backends/hip/runtime/inkling/prof.h"
+#include "core/host_logits.h"
+#include "models/inkling/kv_format.h"
+#include "models/inkling/vram_geometry.h"
 
 namespace tona::gpu::inkling {
 
@@ -51,13 +57,11 @@ std::vector<int64_t> Forward::layer_expert_weight_bytes(const Inkling2LoopModel&
 
 int64_t Forward::fixed_bytes(const Inkling2LoopModel& m, int chunk_w) {
     const Inkling2Hparams& h = m.hp();
-    const int64_t kv = (int64_t)h.n_head_kv * h.head_dim, d = h.d, T = chunk_w;
-    const int64_t local = h.n_visits() - h.n_global_visits();
-    const int64_t max_in = (int64_t)std::max<size_t>(
-        {2 * (size_t)h.d, (size_t)h.n_head * h.head_dim, (size_t)h.expert_ff, (size_t)h.gate_rank});
-    const int64_t chunk = T * 4 * (60 * d + h.n_used * (2 * d + 3 * h.expert_ff) + 3 * max_in / 2);  // work buffers
-    return local * (h.window + T) * kv * 4 + (int64_t)h.n_visits() * (h.conv - 1) * (2 * kv + 2 * d) * 8 + chunk +
-           (int64_t)h.vocab * 4;
+    tona::inkling::BufferShape s;
+    s.d = h.d, s.n_head = h.n_head, s.n_head_kv = h.n_head_kv, s.head_dim = h.head_dim, s.expert_ff = h.expert_ff;
+    s.gate_rank = h.gate_rank, s.n_used = h.n_used, s.conv = h.conv, s.window = h.window, s.vocab = h.vocab;
+    s.visits = h.n_visits(), s.global_visits = h.n_global_visits();
+    return tona::inkling::hip_fixed_buffer_bytes(s, chunk_w);
 }
 
 int64_t Forward::fp8_core_bytes(const Inkling2LoopModel& m) {
@@ -67,9 +71,14 @@ int64_t Forward::fp8_core_bytes(const Inkling2LoopModel& m) {
     return (int64_t)(h.loop_end - h.loop_start) * per_layer;
 }
 
+uint8_t* Forward::alloc_kv8(size_t cells) {
+    const size_t row = (size_t)tona::kv8::row_bytes((int)h_.n_head_kv, (int)h_.head_dim, kv_row_format());
+    return reinterpret_cast<uint8_t*>(alloc(cells * row / sizeof(float)));
+}
+
 int64_t Forward::bytes_per_position(const Inkling2LoopModel& m) {
     const Inkling2Hparams& h = m.hp();
-    return (int64_t)h.n_global_visits() * h.n_head_kv * h.head_dim * 4;
+    return tona::inkling::kv_bytes_per_position(h);
 }
 
 // Everything one token does on the device: norm of the embedding row, the 48 visits, the head
@@ -188,6 +197,73 @@ const std::vector<float>& Forward::verify_graph(const int32_t* tokens, int n) {
     last_feat_stride_ = n;
     pos_ += n;
     return logits_;
+}
+
+// The tokens of a verify pass one by one through the decode pass. The conv state after every token goes to hist_steps_
+// (what rollback(m) reads) and the features of the drafter to feat_stage_, laid out as the wide pass leaves them
+// ([target][token][d]), so the commit of m < n tokens and the drafter see what they see after a wide pass.
+const std::vector<float>& Forward::verify_by_steps(const int32_t* tokens, int n) {
+    const size_t d = h_.d, V = h_.vocab;
+    det_rows_.resize((size_t)n * V);
+    if (dspark_ && !feat_stage_) feat_stage_ = alloc((size_t)DSpark::kTargets * kVerify * d);
+    for (int i = 0; i < n; i++) {
+        const std::vector<float>& lg = step(tokens[i]);
+        std::memcpy(&det_rows_[(size_t)i * V], lg.data(), V * sizeof(float));
+        copy_d2d(hist_steps_ + (size_t)i * hist_floats_, hist_, hist_floats_);
+        for (int k = 0; dspark_ && k < DSpark::kTargets; k++)
+            copy_d2d(feat_stage_ + ((size_t)k * n + i) * d, feat_buf_ + (size_t)k * d, d);  // T_ = 1: [target][d]
+    }
+    for (int k = 0; dspark_ && k < DSpark::kTargets; k++)
+        copy_d2d(feat_buf_ + (size_t)k * n * d, feat_stage_ + (size_t)k * n * d, (size_t)n * d);
+    last_feat_stride_ = n;
+    return det_rows_;
+}
+
+// TONA_DECODE_DIAG=1: one line per prompt chunk with its time and the experts it read from host RAM
+struct Forward::ChunkDiag {
+    explicit ChunkDiag(Forward& f) : f_(f), on_(env::flag("TONA_DECODE_DIAG")) {
+        if (on_) r0_ = f_.reads_.totals(), t0_ = std::chrono::steady_clock::now();
+    }
+    void report(int tokens) const {
+        if (!on_) return;
+        HIPCHECK(hipStreamSynchronize(f_.st_));
+        const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0_).count();
+        const ReadTotals r = f_.reads_.totals();
+        const double mb = (r.host_bytes - r0_.host_bytes) / 1048576.0;
+        std::fprintf(stderr,
+                     "  DIAG chunk of %d tokens in %.0f ms: %lld MoE visits, %lld host experts read, %.0f MB from host "
+                     "RAM (%.1f GB/s of the chunk time)\n",
+                     tokens, s * 1e3, (long long)(r.wide_passes - r0_.wide_passes),
+                     (long long)(r.wide_host_experts - r0_.wide_host_experts), mb, mb / 1024.0 / s);
+    }
+    Forward& f_;
+    bool on_;
+    ReadTotals r0_;
+    std::chrono::steady_clock::time_point t0_;
+};
+
+void Forward::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
+    if (nll) backend::check_prompt_ids(tokens, n, h_.vocab_real, false, "inkling::Forward prefill");
+    if (nll) nll->assign(n > 1 ? static_cast<size_t>(n - 1) : 0, 0.0f);
+    if (det_steps_ && !nll) return prefill_by_steps(tokens, n);
+    for (int i = 0; i < n; i += chunk_) {
+        if (backend::prefill_stop_requested(stop_)) throw backend::PrefillAborted();
+        const int c = std::min(chunk_, n - i);
+        const ChunkDiag diag(*this);
+        run(tokens + i, c, Logits::None, nll != nullptr);
+        diag.report(c);
+        if (nll) head_nll(tokens, n, i, c, nll->data());
+    }
+}
+
+// A prefill without NLL one token at a time through the decode pass: the state after it is that of decoding the
+// tokens, whatever the cuts of the prompt were (a cached prefix and a cold run end in the same bytes)
+void Forward::prefill_by_steps(const int32_t* tokens, int n) {
+    for (int i = 0; i < n; i++) {
+        if (backend::prefill_stop_requested(stop_)) throw backend::PrefillAborted();
+        step(tokens[i]);
+        if (dspark_) dspark_->inject(feat_buf_, 1, 1, pos_ - 1, st_);
+    }
 }
 
 }  // namespace tona::gpu::inkling

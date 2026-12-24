@@ -11,12 +11,14 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "base/env.h"
+#include "core/fresh_pages.h"
 
 namespace tona::backend {
 
@@ -74,7 +76,8 @@ struct DefaultInitAllocator : std::allocator<T> {
         }
     }
 };
-using Bytes = std::vector<uint8_t, DefaultInitAllocator<uint8_t>>;
+// Big blocks come straight from the system as fresh pages (core/fresh_pages.h)
+using Bytes = std::vector<uint8_t, FreshPagesAllocator<uint8_t, DefaultInitAllocator<uint8_t>>>;
 
 // One image inside cached tokens: where its rows start and the full identity (SHA-256 of the pixels, encoder grid).
 // The 30-bit virtual row ids are a hash prefix and can be forced to collide, so a cached state may only serve a
@@ -94,8 +97,16 @@ struct HostSnap {
     int commit = 0, parity = 0;
     int64_t rope_delta = 0;  // M-RoPE: RoPE position minus cache index after the last image (0: text only)
     Bytes state, kv, pool, dring;
+    // The KV rows can be a read-only view into a mapped file instead of `kv` (server/checkpoint_file.h): `kv_owner`
+    // keeps the mapping alive, kv_data()/kv_size() give the rows either way. Only a backend that overrides
+    // stash_in_pieces() has to accept such a snapshot in unstash(); it copies, never keeps the pointer.
+    std::shared_ptr<const void> kv_owner;
+    const uint8_t* kv_view = nullptr;
+    size_t kv_view_bytes = 0;
+    const uint8_t* kv_data() const { return kv_view ? kv_view : kv.data(); }
+    size_t kv_size() const { return kv_view ? kv_view_bytes : kv.size(); }
     std::vector<ImageTag> image_tags;  // images among `tokens` (empty for text); set by the server, not the backend
-    size_t bytes() const { return state.size() + kv.size() + pool.size() + dring.size(); }
+    size_t bytes() const { return state.size() + kv.size() + pool.size() + dring.size(); }  // owned bytes
 };
 
 // Plane layout of HostSnap::kv and HostSnap::pool for prefix sharing across checkpoints.
@@ -122,8 +133,22 @@ struct SnapLayout {
 struct Info {
     std::string name;  // e.g. "hip-gfx1200"
     size_t vram_bytes = 0, pinned_bytes = 0, kv_bytes = 0;
-    bool kv_host = false;  // KV in RAM instead of VRAM
-    int expert_slots = 0;  // experts per layer in fast memory
+    bool kv_host = false;        // KV in RAM instead of VRAM
+    int expert_slots = 0;        // experts per layer in fast memory
+    std::string kv_format = "";  // what the KV cache stores ("int8", "F16"); empty: the backend does not say
+    // Why the backend runs without the drafter it was given (for /status and the log); empty: it runs the drafter, or
+    // none was given. A backend that can drop a drafter by itself sets this, so that the status names what runs.
+    std::string drafter_skipped = "";
+    // Positions every attention layer reads from VRAM, so a client can use them at full speed; the rest of max_ctx is
+    // in pinned RAM behind the PCIe link. -1: the whole context is fast.
+    int64_t kv_fast_ctx = -1;
+    // Unified memory: the part of vram_bytes that is heap in host RAM (buffers, KV, scratch). The mapped weights file
+    // is not in it: its pages are clean page cache that the system drops by itself.
+    size_t unified_heap_bytes = 0;
+    // Host RAM that unloading the model gives back: the pinned buffers and the unified heap. The mapped weights file of
+    // a card with its own memory is clean page cache that the kernel reclaims by itself, and the runtime's private
+    // memory is small, so neither is counted.
+    size_t host_bytes_freed_by_unload() const { return pinned_bytes + unified_heap_bytes; }
 };
 
 // Costs (ms) the server's width choice of speculative decoding weighs against the expected tokens: a pass of width 1 to
@@ -153,6 +178,27 @@ struct PrefillYield {
     double budget_ms = 0;
     bool fixed_window = false;
     std::function<double()> clock_ms;  // optional clock in ms (tests); empty uses steady_clock
+};
+
+// Thrown by Backend::prefill when the predicate of set_prefill_abort said stop: the client cancelled. Not an error: the
+// engine closes the request as cancelled, never retries it and never reports a failed pass.
+struct PrefillAborted : std::runtime_error {
+    PrefillAborted() : std::runtime_error("cancelled") {}
+};
+
+// True when the stop predicate of a prefill (Backend::prefill_abort(), nullptr or empty: none) says stop. For prefill
+// engines that hold no Backend: they drain what they queued, then throw PrefillAborted.
+inline bool prefill_stop_requested(const std::function<bool()>* stop) { return stop && *stop && (*stop)(); }
+
+// Mixin of a prefill engine that holds no Backend (a Metal runner): the predicate of Backend::prefill_abort(), set by
+// the backend before each prefill(); aborted() is asked at every chunk boundary.
+class PrefillStop {
+public:
+    void set_stop(const std::function<bool()>* stop) { stop_ = stop; }
+    bool aborted() const { return prefill_stop_requested(stop_); }
+
+private:
+    const std::function<bool()>* stop_ = nullptr;
 };
 
 // Extensible base for all model backends (text, embedding, vision, audio).

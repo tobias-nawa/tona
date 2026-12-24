@@ -8,6 +8,7 @@
 
 #include "backends/metal/device.h"
 #include "backends/metal/matmul.h"
+#include "backends/metal/models/inkling2/kv_step.h"
 #include "backends/metal/weights.h"
 #include "models/inkling/inkling2_loop.h"
 
@@ -26,7 +27,9 @@ struct RingState {
 struct State {
     RingState live;
     RingState saved;
-    std::vector<Buf> global_kv;  // per global visit: max_ctx * 2 * nkv * hd halfs
+    std::vector<Buf>
+        global_kv;       // per global visit: kv_cap rows of kv_visit_row_bytes (halfs, or int8/int4 with scales)
+    int64_t kv_cap = 0;  // rows per global visit: grows in steps up to max_ctx between passes (kv_step.mm)
 };
 
 struct BatchSlot {
@@ -72,6 +75,11 @@ class Pass {
 public:
     Pass(Device& dev, Weights& w, const Inkling2LoopModel& m, int64_t max_ctx, int cap);
     State make_state();
+    uint64_t kv_visit_bytes(int64_t rows) const;
+    // Rows of every global visit to cap, keeping the first `live`: one visit after the other, so the extra peak is one
+    // visit's new buffer. A failed allocation throws; the visits before it keep their larger rows
+    void grow_kv(State& s, int64_t cap, int64_t live);
+    void shrink_kv(State& s, int64_t cap);  // back to cap rows, zeroed
 
     void begin(id<MTLComputeCommandEncoder> enc, const PassIn& in);
     void visit(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, uint32_t vi);
@@ -122,6 +130,7 @@ private:
     bool gemm_ = false;
     bool moe_group_fast_ = true;
     bool attn_splitk_ = true;
+    uint32_t kv_bits_ = 0;  // bits per value of the global visits' quantized rows, 8 or 4; 0: F16 (kv_format.h)
 
     // Scratch buffers
     Buf cur_, prelude_, bank_out_, blocks_, bank_, msgs_, ain_, xn_;

@@ -142,10 +142,16 @@ func convertViaExternalTool(
 	}
 	defer cleanup()
 
-	if err := runImageConverter(ctx, tool, argsFn(inPath, outPath), tmpDir); err != nil {
+	if err := runImageConverter(ctx, tool, argsFn(inPath, outPath), tmpDir, inPath, filepath.Dir(outPath)); err != nil {
+		if errors.Is(err, errCannotConfine) {
+			return nil, fmt.Errorf("%s photos need heif-convert, but this system cannot isolate it (%v), so Tona does not run it: convert the photo to PNG, JPEG, or AVIF", strings.ToUpper(strings.TrimPrefix(ext, ".")), err)
+		}
+		if runtime.GOOS == "linux" && isMissingHEVCOutput(err.Error()) {
+			return nil, fmt.Errorf("%s", linuxHEICMessage(strings.ToUpper(strings.TrimPrefix(ext, "."))))
+		}
 		return nil, fmt.Errorf("convert %s via %s failed: %w", ext, tool, err)
 	}
-	picked := pickConvertedPNGPath(tmpDir, outPath)
+	picked := pickConvertedPNGPath(filepath.Dir(outPath), outPath)
 	pngBytes, err := readValidatedConvertedPNG(picked, ext)
 	if err != nil {
 		return nil, err
@@ -166,12 +172,20 @@ func stageImageConversionDir(ext string, data []byte) (tmpDir, inPath, outPath s
 		_ = os.RemoveAll(tmpDir)
 		return "", "", "", nil, err
 	}
-	inPath = filepath.Join(absDir, "in"+ext)
+	// The input and the output live in separate folders: the confined decoder may read the one and write the other.
+	inDir, outDir := filepath.Join(absDir, "in"), filepath.Join(absDir, "out")
+	for _, d := range []string{inDir, outDir} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			_ = os.RemoveAll(absDir)
+			return "", "", "", nil, err
+		}
+	}
+	inPath = filepath.Join(inDir, "in"+ext)
 	if err := os.WriteFile(inPath, data, 0o600); err != nil {
 		_ = os.RemoveAll(absDir)
 		return "", "", "", nil, err
 	}
-	outPath = filepath.Join(absDir, "out.png")
+	outPath = filepath.Join(outDir, "out.png")
 	cleanup = func() { _ = os.RemoveAll(absDir) }
 	return absDir, inPath, outPath, cleanup, nil
 }

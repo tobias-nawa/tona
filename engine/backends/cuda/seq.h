@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
+#include "backends/cuda/kv_cold.h"
+#include "backends/cuda/kv_plane_widths.h"
 #include "backends/cuda/plan.h"
 #include "core/backend_types.h"
 #include "models/qwen35moe/qwen35moe.h"
@@ -25,9 +27,16 @@ struct SeqState {
     Recurrent live;
     Recurrent backup;
     Recurrent saved;
-    std::vector<DevBuf> kv_k;  // per attention layer: [kv_cap, n_head_kv, head_dim] F16
+    std::vector<DevBuf> kv_k;  // per attention layer: [min(kv_cap, kv_hot), n_head_kv, head_dim] F16
     std::vector<DevBuf> kv_v;
-    int64_t kv_cap = 0;  // currently allocated KV cells (grows geometrically up to max_ctx)
+    // The cells from kv_hot on, per attention layer, in mapped pinned host memory that the kernels read in place
+    // (kv_plan.h); empty when the whole cache sits in VRAM
+    std::vector<PinnedBuf> kv_k_cold;
+    std::vector<PinnedBuf> kv_v_cold;
+    int64_t kv_hot = INT64_MAX;
+    int kv_row8 = 0;  // bytes of an int8 row of one layer (models/kv_int8.h), 0: F16 tensors; fixed by the layout
+    int kv_row8_of(uint32_t) const { return kv_row8; }
+    int64_t kv_cap = 0;  // currently usable KV cells (grows geometrically up to max_ctx; the VRAM part stops at kv_hot)
     int64_t pos = 0;
     std::vector<int32_t> tokens;
     bool has_saved = false;
@@ -36,6 +45,11 @@ struct SeqState {
     int pending_nb = 0;
     int32_t pending_tokens[backend::BMAX] = {};
 };
+
+// Bytes of the cache in VRAM
+inline size_t seq_kv_vram_bytes(const SeqState& s, const SeqLayout& l) {
+    return static_cast<size_t>(std::min(s.kv_cap, s.kv_hot)) * l.kv_row();
+}
 
 struct Scratch {
     DevBuf step, nan_rows;
@@ -57,6 +71,10 @@ bool ensure_seq_kv(SeqState& s, const SeqLayout& l, int64_t needed_pos, int64_t 
 bool shrink_seq_kv(SeqState& s, const SeqLayout& l, int64_t max_ctx, cudaStream_t st);
 void clear_seq(SeqState& s, cudaStream_t st);
 void copy_recurrent(const Recurrent& from, Recurrent& to, cudaStream_t st);
+// The KV of the sequence as planes of the saved conversation (K then V of every attention layer), and the saved state
+// without them for a file written in pieces
+std::vector<KvPlane> seq_kv_planes(const SeqState& s, const SeqLayout& l);
+void stash_seq_head(const SeqState& s, const SeqLayout& l, backend::HostSnap& out, cudaStream_t st);
 void stash_seq(const SeqState& s, const SeqLayout& l, backend::HostSnap& out, cudaStream_t st);
 void unstash_seq(SeqState& s, const SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx, cudaStream_t st);
 bool snap_fits_seq(const SeqLayout& l, const backend::HostSnap& in, int64_t max_ctx);

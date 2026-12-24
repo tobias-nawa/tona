@@ -9,11 +9,16 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <limits>
 
+#include "base/stall.h"
+#include "server/cache/checkpoint_put.h"
+#include "server/cache/checkpoint_tags.h"
+#include "server/cache/file_view.h"
 #include "server/cache/new_file.h"
 
 namespace tona::server {
@@ -74,35 +79,6 @@ bool expected_v5_meta_size(const DiskV5Ext& ext, uint64_t& out) {
 
 bool expected_v5_size(const DiskHead& hd, const DiskV5Ext& ext, uint64_t& out) {
     return expected_v5_meta_size(ext, out) && add_payload_size(hd, out);
-}
-
-DiskImageTag to_disk(const backend::ImageTag& t) {
-    DiskImageTag d{t.begin, t.rows, t.px_w, t.px_h, 0, {}};
-    std::copy(t.hash.begin(), t.hash.end(), d.hash);
-    return d;
-}
-
-backend::ImageTag from_disk(const DiskImageTag& d) {
-    backend::ImageTag t{d.begin, d.rows, d.px_w, d.px_h, {}};
-    std::copy(d.hash, d.hash + sizeof d.hash, t.hash.begin());
-    return t;
-}
-
-bool read_image_tags(std::istream& in, uint64_t n, std::vector<backend::ImageTag>& out) {
-    std::vector<DiskImageTag> recs(static_cast<size_t>(n));
-    if (!in.read(reinterpret_cast<char*>(recs.data()),
-                 static_cast<std::streamsize>(recs.size() * sizeof(DiskImageTag))))
-        return false;
-    out.clear();
-    for (const DiskImageTag& d : recs) out.push_back(from_disk(d));
-    return true;
-}
-
-void put_image_tags(NewFile& out, const std::vector<backend::ImageTag>& tags) {
-    for (const backend::ImageTag& t : tags) {
-        const DiskImageTag d = to_disk(t);
-        out.put(&d, sizeof d);
-    }
 }
 
 bool images_match(const backend::HostSnap& h, const CheckpointExpect& want) {
@@ -291,18 +267,13 @@ std::string segment_path(const std::string& dir, uint64_t fingerprint, const Seg
 }
 
 bool write_checkpoint(const std::string& path, uint64_t fingerprint, const std::vector<float>& logits,
-                      const backend::HostSnap& h) {
-    const DiskHead hd{DISK_MAGIC,  DISK_VERSION,  fingerprint,    h.tokens.size(),    h.pos,
-                      h.commit,    h.parity,      h.rope_delta,   logits.size(),      h.state.size(),
-                      h.kv.size(), h.pool.size(), h.dring.size(), h.image_tags.size()};
-    // 0600: the content is a function of the prompt text
-    NewFile out(path);
-    out.put(&hd, sizeof hd);
-    out.put(h.tokens.data(), h.tokens.size() * sizeof(int32_t));
-    out.put(logits.data(), logits.size() * sizeof(float));
-    for (const auto* v : {&h.state, &h.kv, &h.pool, &h.dring}) out.put(v->data(), v->size());
-    put_image_tags(out, h.image_tags);
-    return out.ok();
+                      const backend::HostSnap& h, const std::function<bool()>& cancel) {
+    KvPieces whole;  // one plane of bytes: the snapshot's own memory, no copy
+    if (!h.kv.empty()) whole.planes = {{h.kv.size(), 1}};
+    // A cancel is seen after one piece: the floor rate of a copy (base/stall.h) over kCancelLatencyS
+    if (cancel) whole.piece_bytes = static_cast<size_t>(backend::CHUNK_FLOOR_BYTES_PER_S * kCancelLatencyS);
+    whole.rows = [&](size_t, size_t row0, size_t, uint8_t*) { return h.kv.data() + row0; };
+    return write_checkpoint_pieces(path, fingerprint, logits, h, whole, cancel);
 }
 
 bool write_segment_file(const std::string& path, uint64_t fingerprint, const KvSegment& seg,
@@ -463,6 +434,48 @@ bool read_checkpoint_seg_refs(const std::string& path, uint64_t fingerprint, std
     out_ids.reserve(refs.size());
     for (const DiskSegRef& r : refs) out_ids.push_back({r.hash_lo, r.hash_hi});
     return true;
+}
+
+std::shared_ptr<MappedLoad> read_checkpoint_mapped(const std::string& path, const CheckpointExpect& want,
+                                                   uint64_t max_owned_bytes, std::string& why) {
+    std::ifstream in(path, std::ios::binary);
+    DiskHead hd{};
+    uint64_t size = 0;
+    std::error_code ec;
+    if (!in.read(reinterpret_cast<char*>(&hd), sizeof hd) || !head_expect_matches(hd, want))
+        return why = "unreadable, or made for another model", nullptr;
+    if (head_v5_matches(hd, want.fingerprint)) return why = "it refers to segment files, which are read whole", nullptr;
+    if (!head_v4_matches(hd, want.fingerprint) || !expected_v4_size(hd, size) ||
+        std::filesystem::file_size(path, ec) != size || ec)
+        return why = "damaged or of another version", nullptr;
+    const uint64_t owned = hd.owned_bytes();
+    if (owned > max_owned_bytes)
+        return why = std::format("copied state {} MB, room {} MB", owned >> 20, max_owned_bytes >> 20), nullptr;
+    try {
+        const auto file = std::make_shared<FileView>(path);
+        if (file->size() != size) return nullptr;
+        auto out = std::make_shared<MappedLoad>();
+        backend::HostSnap& h = out->snap;
+        const uint8_t* p = file->data() + sizeof hd;
+        const auto take = [&p](void* dst, uint64_t n) { n > 0 && (std::memcpy(dst, p, n), p += n); };
+        h.tokens.resize(hd.ntok), out->logits.resize(hd.n_logits), h.state.resize(hd.n_state);
+        take(h.tokens.data(), hd.ntok * sizeof(int32_t));
+        take(out->logits.data(), hd.n_logits * sizeof(float));
+        take(h.state.data(), hd.n_state);
+        h.kv_view = p, h.kv_view_bytes = hd.n_kv, h.kv_owner = file, p += hd.n_kv;
+        file->will_need(h.kv_view, hd.n_kv);  // read ahead while the caller stashes the running conversation
+        out->drop_cache = [file, ptr = h.kv_view, n = hd.n_kv] { file->drop(ptr, n); };
+        h.pool.resize(hd.n_pool), h.dring.resize(hd.n_dring);
+        take(h.pool.data(), hd.n_pool);
+        take(h.dring.data(), hd.n_dring);
+        h.pos = hd.pos, h.commit = hd.commit, h.parity = hd.parity, h.rope_delta = hd.rope_delta;
+        in.seekg(static_cast<std::streamoff>(p - file->data()));
+        if (!read_image_tags(in, hd.n_image_tags, h.image_tags) || h.tokens != want.tokens || !images_match(h, want))
+            return nullptr;
+        return out;
+    } catch (const std::exception&) {
+        return nullptr;
+    }
 }
 
 bool read_checkpoint(const std::string& path, const CheckpointExpect& want, std::vector<float>& logits,

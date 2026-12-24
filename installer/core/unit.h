@@ -44,6 +44,15 @@ struct UnitSpec {
     int omp_threads = 6;         // macOS OMP_NUM_THREADS (perf-core count)
 };
 
+// The restart rule of the server on every platform: the systemd unit (Restart=on-failure, StartLimitBurst,
+// StartLimitIntervalSec, RestartSec) and the supervisor of `tona start --foreground` on macOS and Windows read these
+// three numbers. After a crash the server starts again `kRestartDelaySeconds` later; at most `kRestartBurst` starts
+// (the first one included) fit into `kRestartWindowSeconds`, then it stays stopped until `tona start`. The pause also
+// keeps a GPU that just hung from being reset in a loop.
+constexpr int kRestartBurst = 3;
+constexpr int kRestartWindowSeconds = 600;
+constexpr int kRestartDelaySeconds = 30;
+
 constexpr const char* kUnitName = "tona-server";
 constexpr const char* kAgentUnitName = "tona-agent";
 

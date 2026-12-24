@@ -23,6 +23,7 @@
 #include "client/commands/ocr_markdown.h"
 #include "client/commands/ocr_parse_proc.h"
 #include "client/commands/ocr_table_join.h"
+#include "client/reach.h"
 #include "client/views/term.h"
 #include "core/sys.h"
 #include "third_party/nlohmann/json.hpp"
@@ -209,9 +210,8 @@ int post_ocr_page(const OcrClientCtx& ctx, const PageInput& page, int page_num, 
             err = "server response exceeded 16 MiB limit";
             return kExitFailed;
         }
-        err =
-            "server not reachable at " + ctx.base_url + " (" + httplib::to_string(res.error()) + "); run `tona start`";
-        return kExitServerDown;
+        err = no_answer_text(res, ctx.base_url, 600);
+        return exit_for_no_answer(res);
     }
     if (res->body.size() > kMaxOcrResponseBytes) {
         err = "server response exceeded 16 MiB limit";
@@ -293,8 +293,8 @@ bool render_single_pdf_page(const fs::path& parse_bin, const std::string& pdf_by
     }
     if (res.exit_code != 0) {
         const std::string detail_msg = top::sanitize_terminal_text(install::trim(res.stderr_data));
-        err = "tona-parse failed to render PDF page " + std::to_string(page_num) +
-              (detail_msg.empty() ? "" : ": " + detail_msg);
+        err = "tona-parse failed to render PDF page " + std::to_string(page_num) + ": " +
+              (detail_msg.empty() ? detail::describe_silent_parse_exit(res.exit_code) : detail_msg);
         return false;
     }
     return parse_rendered_page(res.stdout_data, page_num, page_out, page_count_out, err);

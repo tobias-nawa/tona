@@ -60,7 +60,7 @@ Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`,
 - **History drafts (all models, `engine/server/suffix.*`, arXiv 2411.04975):** if the last `TONA_SUFFIX_MIN` = 8 tokens
   occurred before, what followed is the draft. Bolt relies on it.
 - **Ornith:** the model's own MTP layer (`blk.40`) is the drafter, 2.1 to 2.4 tokens per pass on code.
-- **Sampling:** `temperature`, `top_p`, `top_k`, `seed` from the request; default is Qwen's recommendation (thinking T 1.0,
+- **Sampling:** `temperature`, `top_p`, `top_k`, `min_p`, `seed`, the penalties and `logit_bias` from the request ([fields](use/api.md#request-fields)); default is Qwen's recommendation (thinking T 1.0,
   top_p 0.95, top_k 20; otherwise 0.7 / 0.8 / 20), because greedy makes thinking loop; `TONA_TEMPERATURE=0` makes greedy
   the default. Speculative sampling is exact (accept with min(1, p/q), else draw from max(0, p - q)).
 - **Verify passes** of up to 8 tokens (`TONA_DRAFT_N` = 7); with `TONA_DETERMINISTIC=1` 4 tokens and 3 drafts.
@@ -101,7 +101,7 @@ Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`,
 - **32 GB RAM:** experts stay in the file; the CPU computes them from the page cache or NVMe. Dense weights are dropped from
   the page cache after upload (`TONA_KEEP_CACHE=1` keeps them).
 - **Limits (`engine/core/memory/budget.h`):** `TONA_RAM_GB` is the engine's whole RAM including page cache (the service sets
-  `MemoryMax` to it). All experts are pinned if 4.5 GB remain (from about 31.6 GB). With an expert profile
+  `MemoryMax` to it). All experts are pinned if 4.5 GB remain (from about 30 GB for the Coder, less for models with fewer experts). With an expert profile
   (`TONA_EXPERT_PROFILE`, shipped in `toolchain/profiles/`) and at least 70% of experts fitting (`TONA_TIERS`), the most
   used are pinned by one ranking over all layers with 1.5 GB of page cache beside them: at the 26 GB class decode +40 to
   +100%, prefill +70 to +90% ([measurement](../research/measurements/2026-11-15-expert-tiers.md)). Below 70% nothing is
@@ -134,7 +134,28 @@ Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`,
   context +52% (Ornith after 16K) to +187% (after 128K), Bolt +22% after 64K. Up to 1M positions run with `TONA_SEQS=1`
   (Coder: decode 56.5, prefill 1,073 tok/s at 1M); retrieval of the latest of several revisions of a fact is 51% at 64K and
   39% at 1M, a model limit that YaRN (off) and a larger indexer top-k do not fix. The layer-by-layer prefill stages the KV
-  of the running layer in borrowed slots (`TONA_KV_STAGE`).
+  of the running layer in borrowed slots (`TONA_KV_STAGE`). CUDA holds the same int8 rows for Ornith, Bolt and the Coder
+  and keeps the first cells in VRAM only when the whole cache does not fit ([CUDA](backends/cuda.md#kv-split-ornith-bolt-coder));
+  `kv_fast_ctx` in `/v1/models` is the number of positions that decode reads at full speed.
+- **Inkling KV format:** the global visits keep K and V with one f32 scale per 32 values (`engine/models/kv_int8.h`); the
+  local rings and the DSpark cache stay F16. Default per platform (`engine/models/inkling/kv_platform.h`): HIP and Metal
+  store 4 bit for K and V (two values per byte, levels -7..7; 10,240 bytes per position over 8 visits), CUDA stores int8
+  (18,432 bytes; F16 is 32,768). `TONA_KV_FORMAT=f16|int8|int4` selects the format on every platform; on Metal int4
+  needs SIMD groups of 32 lanes (every Apple GPU) and is proven in
+  [2026-12-23-mac-inkling-kv-int4.md](../research/measurements/2026-12-23-mac-inkling-kv-int4.md). The format is part of the model fingerprint, so a prompt-cache file or stored conversation of another format
+  (for example one written by rc.8 or with `TONA_KV_FORMAT=int8`) is not read and the prompt is computed again.
+  Context the setup writes for one agent with the drafter, 64 GB RAM and the card's free memory (the engine's planner,
+  calculated; the measured ones are in [2026-12-23-kv4-packed.md](../research/measurements/2026-12-23-kv4-packed.md)):
+  8 GiB card 89K (int8: 78K), 12 GiB 110K (int8: 92K), 16 GiB up to 256K (about 252K with 0.15 GB held by a desktop; int8 on 16 GiB: 204K), 24 GiB and larger 256K. The engine's fit takes about 100 MiB of positions off its plan (`kHipPlanShortfallBytes`), and the setup counts it, so the shown context is not above what the engine gives. On a Mac the setup writes the planner's context as well (the cache grows on
+  demand, so the limit reserves nothing): 256K from 24 GB on; on 16 GB the 32K floor, because the RAM limit of the
+  setup (all but 6 GB) leaves no room above the model. `TONA_REF_KV8=1|int4` makes the CPU oracle round the same way.
+- **Ministral 3 KV format:** every layer keeps K and V as int8 with one f32 scale per 32 values (the Inkling row,
+  `engine/models/kv_int8.h`): 92,160 bytes per position over 40 layers instead of 163,840 in F16. All layers attend over
+  all positions, so quantization error is not diluted by a window; the quality checks of
+  `research/measurements/2026-12-22-ministral-kv-int8-plan.md` decide the default. `TONA_KV_FORMAT=f16|int8|k8v4` selects the format; `k8v4` (the default on HIP and CUDA, measured in `research/measurements/2026-12-23-cuda-ministral-k8v4.md`) keeps K at 8 bit and packs V at 4 bit (71,680 bytes per
+  position, 83,676 instead of 65,081 positions on a 16 GB card, measured); 4-bit keys are refused because they lose quality on prose
+  (`research/measurements/2026-12-23-kv4-packed.md`). The format is part of the model fingerprint. HIP and CUDA read the packed rows by default, Metal the int8 rows; CUDA and Metal dequantize one layer into F16 tiles for the prefill attention
+  (4,096 bytes per position of scratch), HIP stages int8 into the same F16 tiles inside the kernel.
 - **Desktop on the same GPU:** at most 32 KB LDS per block (55 KB hung). `TONA_FREE_CUS` frees compute units: 4 CUs give a
   98% canary frame rate at decode -4.4%, prefill -6.0%.
 - **int8 rounding:** with and without speculation the output is equal in float, in int8 not always bit-identical.

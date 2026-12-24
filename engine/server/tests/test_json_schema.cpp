@@ -10,6 +10,7 @@
 
 #include "server/sampling.h"
 #include "server/schema/json_schema.h"
+#include "testing/sanitizer.h"
 #include "testing/test_support.h"
 
 using tona::server::argmax_masked;
@@ -476,9 +477,9 @@ void test_150k_vocab_mask_latency() {
                 std::size(trace_joined) + 1);
     EXPECT(c.is_complete() && mask[static_cast<size_t>(eos_id)] == 1);
 #ifdef NDEBUG
-    EXPECT(per_step < 5.0);
+    EXPECT(per_step < 5.0 * tona::test::kTimeFactor);
 #else
-    EXPECT(per_step < 50.0);
+    EXPECT(per_step < 50.0 * tona::test::kTimeFactor);
 #endif
 }
 

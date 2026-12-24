@@ -3,15 +3,21 @@
 #include "client/commands/commands.h"
 
 #include <algorithm>
+#include <chrono>
+#include <format>
+#include <functional>
 #include <ostream>
+#include <span>
 
 #include "base/io/httplib_include.h"
 #include "base/json_safe.h"
+#include "client/agents/agent.h"
 #include "client/commands/commands_internal.h"
 #include "client/commands/help.h"
 #include "client/commands/licence_app.h"
 #include "client/commands/update_notice.h"
 #include "client/detect_cmd.h"
+#include "client/reach.h"
 #include "client/server_log.h"
 #include "client/views/term.h"
 #include "client/views/text.h"
@@ -26,21 +32,31 @@ using nlohmann::json;
 
 namespace {
 constexpr size_t kMaxStatusBodyBytes = size_t(2) << 20;  // 2 MiB cap on /status JSON body
+std::string busy_message(int waited_s) {
+    return std::format("the server accepts connections but did not answer in {} s: it is busy or loading a model",
+                       waited_s);
+}
+
 }  // namespace
 
-ServerView fetch_server_view(const std::string& url, const std::string& api_key) {
+ServerView fetch_server_view(const std::string& url, const std::string& api_key, int read_s) {
     httplib::Client c(url);
-    c.set_connection_timeout(1, 0);
-    c.set_read_timeout(2, 0);
+    if (url.contains("//127.0.0.1")) fast_refusal(c);
+    c.set_connection_timeout(std::chrono::milliseconds(kConnectTimeoutMs));
+    c.set_read_timeout(read_s, 0);
     httplib::Headers headers;
     if (!api_key.empty()) headers.emplace("Authorization", "Bearer " + api_key);
     auto res = c.Get("/status", headers);
     if (!res) {
-        // Nothing listens: Linux refuses at once, Windows lets the loopback connect time out after a second. Either is
-        // "not running", which the state line says; an error line next to it only confuses.
-        const bool absent =
-            res.error() == httplib::Error::Connection || res.error() == httplib::Error::ConnectionTimeout;
-        return parse_status({}, false, absent ? "" : httplib::to_string(res.error()));
+        // Nothing listens: the connection is refused, which is "not running" (the state line says it; an error line
+        // next to it only confuses). A connect that times out is a listener with a full queue: busy.
+        const Reach reach = reach_of(res, port_of_url(url));
+        if (reach == Reach::Silent) {
+            ServerView v = parse_status({}, false, busy_message(read_s));
+            v.silent = true;
+            return v;
+        }
+        return parse_status({}, false, reach == Reach::Absent ? "" : httplib::to_string(res.error()));
     }
     if (res->status != 200) return parse_status({}, false, "HTTP " + std::to_string(res->status));
     if (res->body.size() > kMaxStatusBodyBytes) return parse_status({}, false, "status response exceeds size limit");
@@ -49,12 +65,57 @@ ServerView fetch_server_view(const std::string& url, const std::string& api_key)
     return parse_status(status, true, "");
 }
 
-bool is_command(const std::string& word) {
+ServerView fetch_server_view_waiting(const std::string& url, const std::string& api_key, int max_s, int window_s,
+                                     const std::function<void(const std::string&)>& say) {
+    const auto t0 = std::chrono::steady_clock::now();
+    bool said = false;
+    for (;;) {
+        ServerView v = fetch_server_view(url, api_key, window_s);
+        const int waited = static_cast<int>(
+            std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - t0).count());
+        if (!v.silent) return v;
+        if (waited + window_s > max_s) {
+            v.error = busy_message(std::max(waited, window_s));
+            return v;
+        }
+        if (!said && say)
+            say(std::format(
+                "the server accepts connections but does not answer yet (busy or loading); waiting up to {} s", max_s));
+        said = true;
+    }
+}
+
+std::span<const char* const> command_words() {
     static constexpr const char* kWords[] = {
-        "status", "api",        "models", "licence", "license",     "accept", "use",  "config", "doctor",
-        "detect", "transcribe", "ocr",    "cache",   "completions", "log",    "help", "--help", "-h",
+        "status",     "api", "models", "licence",     "license", "accept", "use",  "config", "doctor", "detect",
+        "transcribe", "ocr", "cache",  "completions", "log",     "memory", "help", "--help", "-h",
     };
-    return std::any_of(std::begin(kWords), std::end(kWords), [&](const char* w) { return word == w; });
+    return kWords;
+}
+
+bool is_command(const std::string& word) {
+    const auto words = command_words();
+    return std::any_of(words.begin(), words.end(), [&](const char* w) { return word == w; });
+}
+
+std::span<const char* const> lifecycle_words() {
+    static constexpr const char* kWords[] = {"start", "restart", "stop", "autostart", "update", "uninstall"};
+    return kWords;
+}
+
+bool is_lifecycle(const std::string& word) {
+    const auto words = lifecycle_words();
+    return std::any_of(words.begin(), words.end(), [&](const char* w) { return word == w; });
+}
+
+std::vector<std::string> dispatch_words() {
+    std::vector<std::string> out;
+    for (const char* w : command_words())
+        if (std::string_view(w) != "help" && w[0] != '-') out.emplace_back(w);
+    for (const char* w : lifecycle_words()) out.emplace_back(w);
+    for (const char* w : agent_names()) out.emplace_back(w);
+    for (const char* w : {"app", "backup", "setup"}) out.emplace_back(w);
+    return out;
 }
 
 std::string usage_text() {
@@ -102,6 +163,8 @@ std::string usage_text() {
            "                               run local OCR on an image or PDF via the local server\n"
            "  tona cache clear|status [--json]\n"
            "                               inspect or clear Lookback's local session summary cache\n"
+           "  tona memory [list|on|off|add|delete|sure|adopt] [--all] [--json]\n"
+           "                               project memory of the folder you are in: list, switch on or off, edit\n"
            "  tona claude|opencode|junie|pi [dir]   start an agent against the server (project folder optional)\n"
            "  tona update [--yes]          check for a new release, show version and size, ask, install, restart;\n"
            "                               goes back by itself if the new version does not start (--rollback: on "
@@ -144,7 +207,7 @@ json conversation_json(const Conversation& c) {
 
 // `start_failed`: nothing answers and the log of the last start ends in an error (the reason is in v.error)
 std::string state_word(const ServerView& v, bool start_failed = false) {
-    if (!v.up) return start_failed ? "failed" : "down";
+    if (!v.up) return start_failed ? "failed" : v.silent ? "busy" : "down";
     // A load that failed leaves no model behind: the server answers "unloaded" for the seconds until it ends
     if (!v.error.empty()) return "failed";
     if (v.unloaded) return "unloaded";
@@ -338,9 +401,10 @@ int dispatch_more(const std::string& word, const std::vector<std::string>& rest,
     if (word == "detect") return run_detect(env, rest, io);
     if (word == "transcribe") return run_transcribe(rest, env, io);
     if (word == "ocr") return run_ocr(rest, env, io);
-    if (word == "cache") return run_cache(rest, io);
+    if (word == "cache") return run_cache(rest, env, io);
     if (word == "completions") return run_completions(rest, io);
     if (word == "log") return run_log(rest, env, io);
+    if (word == "memory") return run_memory(rest, env, io);
     *io.err << "tona: unknown command '" << word << "'\n" << usage_text();
     return kExitUsage;
 }
@@ -366,7 +430,7 @@ int run_command(const std::vector<std::string>& args, const Env& env, Services& 
         rc = cmd_accept(rest, env, svc, io);
     else
         rc = dispatch_more(word, rest, env, svc, io);
-    if (rc != kExitUsage && io.err) maybe_emit_update_notice(args, env, *io.err, io.err_tty);
+    if (rc != kExitUsage && io.err) maybe_emit_update_notice(args, env, *io.err, io.err_tty, io.running_version);
     return rc;
 }
 

@@ -9,9 +9,11 @@
 // chunk are decoded while the current one is multiplied), 128 threads: BM = 64 two by two warps, BM = 128 four by one,
 // BM = 32 (the experts) four warps on a quarter of the K chunk each.
 #pragma once
+
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
+#include <climits>
 #include <cstdint>
 
 #include "backends/cuda/kernels/dequant_q8.h"
@@ -80,6 +82,12 @@ __device__ __forceinline__ IkGemmTask ik_gemm_task(const IkGemmArgs& a, int bm) 
         return {0, 0, m0, min(bm, a.dense_n - m0)};
     }
     return a.tasks[blockIdx.y];
+}
+
+// The tile belongs to an expert this launch has no pointer for: a launch of one part of the host ring carries the
+// pointers of the experts it computes and null for the others
+__device__ __forceinline__ bool ik_task_outside(const IkGemmArgs& a, const IkGemmTask& tk) {
+    return a.exp_ptrs && a.exp_ptrs[tk.slot] == nullptr;
 }
 
 // Row of 64 halves (128 bytes), the 16-byte chunks of a row swizzled by the row so that ldmatrix reads are conflict
@@ -292,6 +300,7 @@ static __global__ void __launch_bounds__(BN * 2, ik_gemm_min_blocks<BM, BN, T>()
     constexpr int MT = IkGemmShape<BM, BN>::MT, NT = IkGemmShape<BM, BN>::NT;
     __shared__ IkGemmSmem<BM, BN> s;
     const IkGemmTask tk = ik_gemm_task(a, BM);
+    if (ik_task_outside(a, tk)) return;
     const int n0 = blockIdx.x * BN;
     float acc[MT][NT][4] = {};
     // While the tile of K chunk i is multiplied, the activations of chunk i + 1 are on their way (cp.async) and its
@@ -356,6 +365,7 @@ static __global__ void __launch_bounds__(128, 5) k_ik_gemm_split(IkGemmArgs a) {
     if ((int)blockIdx.y >= (a.n_tasks_dev ? *a.n_tasks_dev : a.n_tasks)) return;
     __shared__ IkSplitSmem s;
     const IkGemmTask tk = ik_gemm_task(a, 32);
+    if (ik_task_outside(a, tk)) return;
     const int n0 = blockIdx.x * kIkGemmBn;
     float acc[2][8][4] = {};
     const int n_chunks = a.k / kIkGemmBk;

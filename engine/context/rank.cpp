@@ -7,6 +7,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "context/text.h"
+
 namespace tona::context {
 
 namespace {
@@ -49,8 +51,8 @@ std::vector<double> demand_events(const std::vector<Message>& msgs, const std::v
     return out;
 }
 
-std::vector<std::string> term_set(std::string_view text) {
-    std::vector<std::string> t = terms(text);
+std::vector<std::string> term_set(std::string_view text, const TermOptions& opts = {}) {
+    std::vector<std::string> t = terms(text, opts);
     std::sort(t.begin(), t.end());
     t.erase(std::unique(t.begin(), t.end()), t.end());
     return t;
@@ -201,26 +203,153 @@ std::vector<size_t> select_by_value(const std::vector<RankedSection>& ranked, co
     return chosen;
 }
 
-std::vector<RecallHit> recall_hits(const std::vector<const std::vector<std::string>*>& docs, const std::string& query,
-                                   double min_cover, size_t min_terms) {
-    const auto q = term_set(query);
-    if (docs.empty() || q.size() < min_terms) return {};
+namespace {
 
-    std::unordered_map<std::string, size_t> df;
-    for (const auto* d : docs) {
-        if (!d) continue;
-        for (const auto& t : *d) df[t]++;
+// IDF mass per query word over the archived sections, and the mass the share found is measured against
+struct QueryMass {
+    std::unordered_map<std::string, double> idf;
+    double total = 0.0;
+};
+
+// Words of at least four characters match when they share at least three quarters of the shorter one at the start
+// (and not fewer than four characters)
+bool starts_alike(const std::string& t, const std::string& d) {
+    const size_t shorter = std::min(code_points(t), code_points(d));
+    if (shorter < 4) return false;
+    return common_start(t, d) >= std::max<size_t>(4, (shorter * 3 + 3) / 4);
+}
+
+// Bytes of the first `n` code points of a UTF-8 word
+size_t start_bytes(const std::string& w, size_t n) {
+    size_t i = 0;
+    for (size_t k = 0; k < n && i < w.size(); k++) {
+        const unsigned char b = static_cast<unsigned char>(w[i]);
+        i += b >= 0xF0U ? 4 : b >= 0xE0U ? 3 : b >= 0xC0U ? 2 : 1;
     }
+    return std::min(i, w.size());
+}
 
-    double total_idf = 0.0;
-    std::unordered_map<std::string, double> q_idf;
+bool has_similar_word(const std::vector<std::string>& doc, const std::string& t, const RecallOptions& opts) {
+    if (opts.shared_start && code_points(t) >= 4) {
+        const std::string head = t.substr(0, start_bytes(t, 4));
+        for (auto it = std::lower_bound(doc.begin(), doc.end(), head); it != doc.end() && it->starts_with(head); ++it) {
+            if (starts_alike(t, *it)) return true;
+        }
+    }
+    if (!opts.contained) return false;
+    for (const auto& d : doc) {
+        if (!d.empty() && d[0] == kSearchMark) continue;
+        const std::string& shorter = d.size() < t.size() ? d : t;
+        const std::string& longer = d.size() < t.size() ? t : d;
+        if (code_points(shorter) >= 5 && shorter.size() < longer.size() && longer.contains(shorter)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 1 for a query word that the section holds (or a similar one), `alt_weight` when only one of its alternatives is
+// there, else 0
+double word_weight(const std::vector<std::string>& doc, const std::string& t, const RecallOptions& opts) {
+    if (std::binary_search(doc.begin(), doc.end(), t)) return 1.0;
+    if (opts.search_terms && std::binary_search(doc.begin(), doc.end(), kSearchMark + t))
+        return 1.0;  // exact match only
+    if ((opts.shared_start || opts.contained) && has_similar_word(doc, t, opts)) return 1.0;
+    const auto it = opts.alternatives.find(t);
+    if (it == opts.alternatives.end()) return 0.0;
+    for (const auto& a : it->second) {
+        if (std::binary_search(doc.begin(), doc.end(), a)) return opts.alt_weight;
+    }
+    return 0.0;
+}
+
+// The share of the earlier requests that contain the word (0 without enough requests)
+double request_share(const RecallOptions& opts, const std::string& t) {
+    if (!opts.requests || opts.requests->size() < opts.min_requests) return 0.0;
+    size_t n = 0;
+    for (const auto& r : *opts.requests) n += std::binary_search(r.begin(), r.end(), t) ? 1 : 0;
+    return static_cast<double>(n) / static_cast<double>(opts.requests->size());
+}
+
+// The sections that hold a query word (or a similar one) decide its IDF. A word that no section has (filler, another
+// language, a paraphrase) counts `unknown_weight` of the mass it would get, so that filler of any language costs
+// little while the words that name a section still carry the share.
+QueryMass query_mass(const std::vector<const std::vector<std::string>*>& docs, const std::vector<std::string>& q,
+                     const RecallOptions& opts) {
+    QueryMass m;
     const double n_docs = static_cast<double>(docs.size());
+    const double unknown = opts.cover_known_only ? 0.0 : opts.unknown_weight;
     for (const auto& t : q) {
-        const double idf = std::log((n_docs + 1.0) / (static_cast<double>(df[t]) + 1.0)) + 1.0;
-        q_idf[t] = idf;
-        total_idf += idf;
+        size_t df = 0;
+        for (const auto* d : docs) {
+            if (d && word_weight(*d, t, opts) > 0.0) df++;
+        }
+        const double idf = std::log((n_docs + 1.0) / (static_cast<double>(df) + 1.0)) + 1.0;
+        m.idf[t] = (df > 0 ? idf : idf * unknown) * (1.0 - request_share(opts, t));
+        m.total += m.idf[t];
     }
-    if (total_idf <= 0.0) return {};
+    return m;
+}
+
+// What the top-up below needs besides the passages: the query mass of the picks and the words a passage must hold
+struct ExactAsk {
+    double total;
+    size_t min_terms;
+};
+
+// The query words that a passage holds as they are, not as a similar word
+size_t exact_matches(const std::vector<std::string>& doc, const std::vector<std::string>& q) {
+    return static_cast<size_t>(std::count_if(
+        q.begin(), q.end(), [&](const auto& t) { return std::binary_search(doc.begin(), doc.end(), t); }));
+}
+
+// A word of the request that stands in few passages (by the words themselves, not by similar ones: quartz, quarter) and
+// that no pick holds yet gets the first passage that holds it with `min_terms` request words, when the word weighs at
+// least the mean of the request's words. A name that the similar words made common is not lost; a filler word of the
+// question (answer) can bring one passage more when it is rare in the text.
+void add_exact_holders(const std::vector<const std::vector<std::string>*>& docs, const std::vector<std::string>& q,
+                       const RecallOptions& opts, std::vector<bool>& used, std::vector<RecallHit>& picks,
+                       const ExactAsk& ask) {
+    const double n = static_cast<double>(docs.size());
+    const auto holds = [&](size_t i, const std::string& t) {
+        return docs[i] && std::binary_search(docs[i]->begin(), docs[i]->end(), t);
+    };
+    std::vector<double> mass(q.size(), 0.0);
+    double sum = 0.0;
+    for (size_t j = 0; j < q.size(); j++) {
+        size_t df = 0;
+        for (size_t i = 0; i < docs.size(); i++) df += holds(i, q[j]) ? 1 : 0;
+        if (df == 0) continue;
+        mass[j] = (std::log((n + 1.0) / (static_cast<double>(df) + 1.0)) + 1.0) * (1.0 - request_share(opts, q[j]));
+        sum += mass[j];
+    }
+    const double mean = sum / static_cast<double>(q.size());
+    for (size_t j = 0; j < q.size(); j++) {
+        if (mass[j] <= 0.0 || mass[j] < mean) continue;
+        if (std::any_of(picks.begin(), picks.end(), [&](const RecallHit& h) { return holds(h.cand, q[j]); })) continue;
+        for (size_t i = 0; i < docs.size(); i++) {
+            if (used[i] || !holds(i, q[j]) || exact_matches(*docs[i], q) < ask.min_terms) continue;
+            used[i] = true;
+            picks.push_back({i, mass[j] / ask.total, 1});
+            break;
+        }
+    }
+}
+
+}  // namespace
+
+std::vector<RecallHit> recall_hits(const std::vector<const std::vector<std::string>*>& docs, const std::string& query,
+                                   double min_cover, size_t min_terms, const RecallOptions& opts) {
+    if (opts.search_fallback) {
+        RecallOptions plain = opts;
+        plain.search_fallback = false, plain.search_terms = false;
+        auto hits = recall_hits(docs, query, min_cover, min_terms, plain);
+        if (!hits.empty()) return hits;
+    }
+    const auto q = term_set(query, opts.words);
+    if (docs.empty() || q.size() < min_terms) return {};
+    const QueryMass m = query_mass(docs, q, opts);
+    if (m.total <= 0.0) return {};
 
     std::vector<RecallHit> hits;
     for (size_t i = 0; i < docs.size(); i++) {
@@ -228,17 +357,72 @@ std::vector<RecallHit> recall_hits(const std::vector<const std::vector<std::stri
         double mass = 0.0;
         size_t matched = 0;
         for (const auto& t : q) {
-            if (std::binary_search(docs[i]->begin(), docs[i]->end(), t)) {
-                mass += q_idf[t];
+            const double w = word_weight(*docs[i], t, opts);
+            if (w > 0.0) {
+                mass += w * m.idf.at(t);
                 matched++;
             }
         }
-        const double cover = mass / total_idf;
+        const double cover = mass / m.total;
         if (matched >= min_terms && cover >= min_cover) hits.push_back({i, cover, matched});
     }
     std::stable_sort(hits.begin(), hits.end(),
                      [](const RecallHit& a, const RecallHit& b) { return a.cover > b.cover; });
     return hits;
+}
+
+namespace {
+
+struct Step {
+    size_t doc = 0;
+    double add = 0.0;
+    size_t matched = 0;
+};
+
+// The passage that adds the most request weight to what the picks hold; `doc` is the count of passages when none does
+Step best_step(const std::vector<std::vector<double>>& mass, const std::vector<double>& held,
+               const std::vector<bool>& used) {
+    Step best;
+    best.doc = mass.size();
+    for (size_t i = 0; i < mass.size(); i++) {
+        if (used[i]) continue;
+        double add = 0.0;
+        size_t matched = 0;
+        for (size_t j = 0; j < held.size(); j++) {
+            add += std::max(0.0, mass[i][j] - held[j]);
+            matched += mass[i][j] > 0.0 ? 1 : 0;
+        }
+        if (add > best.add) best = {i, add, matched};
+    }
+    return best;
+}
+
+}  // namespace
+
+std::vector<RecallHit> recall_steps(const std::vector<const std::vector<std::string>*>& docs, const std::string& query,
+                                    size_t min_terms, double floor_share, const RecallOptions& opts) {
+    const auto q = term_set(query, opts.words);
+    if (docs.empty() || q.size() < min_terms) return {};
+    const QueryMass m = query_mass(docs, q, opts);
+    if (m.total <= 0.0) return {};
+    std::vector<std::vector<double>> mass(docs.size(), std::vector<double>(q.size(), 0.0));
+    for (size_t i = 0; i < docs.size(); i++) {
+        if (!docs[i]) continue;
+        for (size_t j = 0; j < q.size(); j++) mass[i][j] = word_weight(*docs[i], q[j], opts) * m.idf.at(q[j]);
+    }
+    const double floor = m.total / static_cast<double>(q.size()) * floor_share;
+    std::vector<double> held(q.size(), 0.0);
+    std::vector<bool> used(docs.size(), false);
+    std::vector<RecallHit> picks;
+    for (;;) {
+        const Step s = best_step(mass, held, used);
+        if (s.doc == docs.size() || (picks.empty() ? s.matched < min_terms : s.add < floor)) break;
+        used[s.doc] = true;
+        for (size_t j = 0; j < q.size(); j++) held[j] = std::max(held[j], mass[s.doc][j]);
+        picks.push_back({s.doc, s.add / m.total, s.matched});
+    }
+    if (!picks.empty()) add_exact_holders(docs, q, opts, used, picks, {m.total, min_terms});
+    return picks;
 }
 
 }  // namespace tona::context

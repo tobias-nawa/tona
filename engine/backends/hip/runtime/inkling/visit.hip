@@ -223,7 +223,7 @@ void Forward::qkv_matvecs(const DevLayer& L) {
 
 void Forward::attention_qkvr_fused(const DevLayer& L, Slot& S) {
     const int64_t ring = L.local ? h_.window + chunk_ : 0;
-    qkvr_fused({q_,
+    QkvrFused f{q_,
                 r_,
                 S.hist_k,
                 S.hist_v,
@@ -254,8 +254,12 @@ void Forward::attention_qkvr_fused(const DevLayer& L, Slot& S) {
                 T_,
                 hist_step_ptr(S.hist_k),
                 hist_step_ptr(S.hist_v),
-                (int64_t)hist_floats_},
-               st_);
+                (int64_t)hist_floats_,
+                nullptr,
+                {}};
+    f.kv8_cache = S.K8;
+    f.kv8_fmt = kv_row_format();
+    qkvr_fused(f, st_);
     prof_->mark("conv_kv");
 }
 
@@ -318,7 +322,10 @@ void Forward::attention_qkvr(const DevLayer& L, Slot& S, uint32_t slot) {
     note("Kcur", slot, kc_, kv);
     note("Vcur", slot, vc_, kv);
     note("Rcur", slot, r_, (size_t)nh * rel);
-    kv_write({S.K, kc_, kv, T, pos_, ring, posp()}, {S.V, vc_, kv, T, pos_, ring, posp()}, st_);
+    if (S.K8)
+        kv8_write({S.K8, kc_, vc_, nkv, hd, T, pos_, posp(), kv_row_format()}, st_);
+    else
+        kv_write({S.K, kc_, kv, T, pos_, ring, posp()}, {S.V, vc_, kv, T, pos_, ring, posp()}, st_);
     prof_->mark("kv_write");
 }
 
@@ -328,10 +335,28 @@ void Forward::attention(uint32_t slot, uint32_t ip) {
     Slot& S = slots_[slot];
     attention_qkvr(L, S, slot);
     const int nh = (int)h_.n_head, nkv = (int)h_.n_head_kv, hd = (int)h_.head_dim, T = T_;
-    attend_rel({q_, r_, sink_, L.rel_bias, S.K, S.V, o_, nh, nkv, hd, (int)h_.rel, (int)h_.rel_extent, T, pos_,
-                L.local ? (int64_t)h_.window : 0, L.local ? (int64_t)h_.window + chunk_ : 0, posp(), attn_scratch_,
-                attn_splits_},
-               st_);
+    AttendRel ar{q_,
+                 r_,
+                 sink_,
+                 L.rel_bias,
+                 S.K,
+                 S.V,
+                 o_,
+                 nh,
+                 nkv,
+                 hd,
+                 (int)h_.rel,
+                 (int)h_.rel_extent,
+                 T,
+                 pos_,
+                 L.local ? (int64_t)h_.window : 0,
+                 L.local ? (int64_t)h_.window + chunk_ : 0,
+                 posp(),
+                 attn_scratch_,
+                 attn_splits_};
+    ar.kv8 = S.K8;
+    ar.kv8_fmt = kv_row_format();
+    attend_rel(ar, st_);
     prof_->mark("attend");
     mmq(L.gate, in_ptr_[0], g_, 0);
     prof_->mark("mv_gate");

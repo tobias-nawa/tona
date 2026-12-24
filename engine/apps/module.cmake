@@ -18,6 +18,9 @@ add_executable(tona-layer-skip ${CMAKE_CURRENT_LIST_DIR}/tona_layer_skip.cpp)
 target_link_libraries(tona-layer-skip PRIVATE tona_cpu)
 add_executable(tona-sfx-policy ${CMAKE_CURRENT_LIST_DIR}/tona_sfx_policy.cpp ${PROJECT_SOURCE_DIR}/server/suffix.cpp)
 target_link_libraries(tona-sfx-policy PRIVATE tona_model)
+add_executable(tona-loop-scan ${CMAKE_CURRENT_LIST_DIR}/tona_loop_scan.cpp)
+target_link_libraries(tona-loop-scan PRIVATE tona_model)
+target_include_directories(tona-loop-scan PRIVATE ${PROJECT_SOURCE_DIR})
 add_executable(tona-spec-sim ${CMAKE_CURRENT_LIST_DIR}/tona_spec_sim.cpp)
 target_link_libraries(tona-spec-sim PRIVATE tona_spec tona_model)
 add_executable(tona-chat ${CMAKE_CURRENT_LIST_DIR}/tona_chat.cpp)
@@ -35,15 +38,21 @@ if(NOT APPLE OR TONA_BACKEND_METAL)
     target_link_libraries(tona-check PRIVATE tona_cpu tona_backend tona_backends)
     add_executable(tona-gen ${CMAKE_CURRENT_LIST_DIR}/tona_gen.cpp)
     target_link_libraries(tona-gen PRIVATE tona_cpu tona_backends)
+    # The logits of a fixed token sequence, to compare with another engine's (tools/logits_compare.py)
+    add_executable(tona-logits-dump ${CMAKE_CURRENT_LIST_DIR}/tona_logits_dump.cpp)
+    target_link_libraries(tona-logits-dump PRIVATE tona_cpu tona_backend tona_backends)
+    # What the phrase tables of project memory make of a labeled set (#1642)
+    add_executable(tona-memory-gate ${CMAKE_CURRENT_LIST_DIR}/tona_memory_gate.cpp)
+    target_link_libraries(tona-memory-gate PRIVATE tona_context)
+    # Judgments by option probabilities over a prompt template (#1642): one forward pass per line
+    add_executable(tona-option-probs ${CMAKE_CURRENT_LIST_DIR}/tona_option_probs.cpp)
+    target_link_libraries(tona-option-probs PRIVATE tona_cpu tona_backend tona_backends tona_chat_lib)
 endif()
 
 if(TARGET tona_gpu)
     # Speed of prefill and decode through the generic Backend interface (any architecture)
     add_executable(tona-hip-bench ${CMAKE_CURRENT_LIST_DIR}/tona_backend_bench.cpp)
     target_link_libraries(tona-hip-bench PRIVATE tona_cpu tona_backends)
-    # The logits of a fixed token sequence, to compare with another engine's (tools/logits_compare.py)
-    add_executable(tona-logits-dump ${CMAKE_CURRENT_LIST_DIR}/tona_logits_dump.cpp)
-    target_link_libraries(tona-logits-dump PRIVATE tona_cpu tona_backend tona_backends)
 endif()
 
 if(TONA_BACKEND_CUDA)
@@ -60,8 +69,10 @@ if(WIN32 OR (APPLE AND TONA_BACKEND_METAL))
     target_link_libraries(tona-bench PRIVATE tona_cpu tona_backends)
 endif()
 
-if(APPLE AND TONA_BACKEND_METAL)
-    # Quality of a lossy pass variant, teacher-forced against passes of 1 token (docs/backends/README.md#checks)
+if(TONA_BACKEND_CUDA OR (APPLE AND TONA_BACKEND_METAL))
+    # Quality of a lossy pass variant, teacher-forced against passes of 1 token (docs/backends/README.md#checks); the
+    # sequential --prefill mode keeps one backend resident at a time, which the models that tona-prefill-ab does not
+    # handle (Inkling, Ministral) need on a 16 GB card
     add_executable(tona-width-nll ${CMAKE_CURRENT_LIST_DIR}/tona_width_nll.cpp)
     target_link_libraries(tona-width-nll PRIVATE tona_cpu tona_backends)
 endif()
@@ -74,7 +85,17 @@ if(TARGET tona-check)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME cpu_backend COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/../tools/cpu_backend_check.py
         --build $<TARGET_FILE_DIR:tona-check> --models ${CMAKE_BINARY_DIR}/mini-models --only coder,ornith --steps 2)
-    set_tests_properties(cpu_backend PROPERTIES LABELS unit TIMEOUT 1500)
+    # it also writes the mini models that bench_mini reads
+    set_tests_properties(cpu_backend PROPERTIES LABELS unit TIMEOUT 1500 FIXTURES_SETUP mini_models)
+endif()
+
+# tona-bench's prompt and picks stay inside the tokenizer's tokens; then the bench itself on the mini Coder, on the cpu
+# backend so that it runs without a GPU
+tona_unit_test(bench_tokens SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_bench_tokens.cpp)
+if(TARGET tona-bench)
+    add_test(NAME bench_mini COMMAND tona-bench ${CMAKE_BINARY_DIR}/mini-models/mini/mini.gguf --backend cpu -p 48 -d 2
+        -r 1 --ctx 128)
+    set_tests_properties(bench_mini PROPERTIES LABELS unit TIMEOUT 600 FIXTURES_REQUIRED mini_models)
 endif()
 
 # The commit a build was made from, next to the binary (scripts/ab_plan.py reads tona-server.commit)

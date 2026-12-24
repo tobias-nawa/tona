@@ -3,10 +3,18 @@
 // Unit tests for OpenAI /v1/chat/completions tools validation and RAII job cancellation on unwind (#975).
 #include <atomic>
 #include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
+
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #include "models/chat/chat_format.h"
 #include "models/model_registry.h"
@@ -45,7 +53,7 @@ private:
 // Counting backend that yields briefly per decode step so an uncancelled 64-token job is easy to distinguish.
 class CountingBackend final : public tona::test::preempt::PreemptBackend {
 public:
-    CountingBackend() : PreemptBackend(2, tona::test::lc::VOCAB, 256, false) {}
+    explicit CountingBackend(int64_t max_ctx = 256) : PreemptBackend(2, tona::test::lc::VOCAB, max_ctx, false) {}
     std::atomic<int> forward_calls{0};
     std::atomic<int> delay_ms{0};
 
@@ -65,14 +73,14 @@ struct LoadedServer {
     int port = 0;
     std::thread th;
 
-    LoadedServer() {
+    explicit LoadedServer(int64_t max_ctx = 256) {
         const std::string path = tona::test::lc::write_tiny_bolt(dir, "tiny.gguf");
         ModelSlot& slot = *ctx.active();
         slot.model = tona::load_model(path);
         chat_wrap = std::make_unique<ThrowingParserFormat>(chat_format(slot.model->chat_family()));
         slot.chat = chat_wrap.get();
         slot.tok = std::make_unique<tona::Tokenizer>(slot.model->gguf());
-        auto be = std::make_unique<CountingBackend>();
+        auto be = std::make_unique<CountingBackend>(max_ctx);
         backend = be.get();
         slot.backend = std::move(be);
         slot.gen = std::make_unique<Generator>(*slot.model, *slot.backend, nullptr, *slot.tok, *slot.chat);
@@ -83,6 +91,7 @@ struct LoadedServer {
         ctx.opt.port = port;
         register_gate(ctx);
         register_openai_routes(ctx);
+        register_anthropic_routes(ctx);
         th = std::thread([this] { ctx.svr.listen_after_bind(); });
         ctx.svr.wait_until_ready();
     }
@@ -102,6 +111,62 @@ void wait_engine_idle(Engine& eng) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 }
+
+#ifndef _WIN32
+// Runs `fn` and returns what it wrote to stderr
+template <class Fn>
+std::string stderr_of(const std::string& file, Fn fn) {
+    std::fflush(stderr);
+    const int saved = ::dup(::fileno(stderr));
+    if (FILE* tmp = std::fopen(file.c_str(), "wb")) {
+        ::dup2(::fileno(tmp), ::fileno(stderr));
+        std::fclose(tmp);
+    }
+    fn();
+    std::fflush(stderr);
+    ::dup2(saved, ::fileno(stderr));
+    ::close(saved);
+    std::ifstream in(file);
+    std::stringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+size_t count_of(const std::string& text, const std::string& part) {
+    size_t n = 0;
+    for (size_t p = text.find(part); p != std::string::npos; p = text.find(part, p + 1)) n++;
+    return n;
+}
+
+// A prompt longer than the window is refused with 400 on both routes, and each refusal writes exactly one log row with
+// the cleaned project name (the engine writes none for a request it never ran)
+void test_refused_request_writes_one_row_per_route() {
+    LoadedServer srv(9);  // a window of 9 tokens: any prompt plus the 8 tokens of margin does not fit
+    httplib::Client cli("127.0.0.1", srv.port);
+    std::string words;
+    words = "hello";
+    const std::string sys = "Primary working directory: /home/u/proj\x1b[31mx\n";
+    const json oa = {
+        {"model", "default"},
+        {"messages", json::array({{{"role", "system"}, {"content", sys}}, {{"role", "user"}, {"content", words}}})}};
+    const json an = {{"model", "default"},
+                     {"max_tokens", 8},
+                     {"system", sys},
+                     {"messages", json::array({{{"role", "user"}, {"content", words}}})}};
+    for (const char* path : {"/v1/chat/completions", "/v1/messages"}) {
+        const json& body = std::string(path) == "/v1/messages" ? an : oa;
+        const std::string log = stderr_of((srv.dir.path() / "stderr.txt").string(), [&] {
+            const auto res = cli.Post(path, body.dump(), "application/json");
+            EXPECT(res && res->status == 400);
+        });
+        EXPECT(count_of(log, "refused,") == 1);
+        EXPECT(log.contains("Request [proj_31mx]: refused, "));
+        EXPECT(!log.contains('\x1b'));
+        EXPECT(count_of(log, "\n") == 1);
+    }
+    EXPECT(srv.backend->forward_calls.load() == 0);
+}
+#endif
 
 void test_malformed_tools_rejected_with_400() {
     LoadedServer srv;
@@ -202,6 +267,9 @@ void test_exception_cancels_plain_stream_and_queued_jobs() {
 int main() {
     return tona::test::run("test_routes_openai", [] {
         test_malformed_tools_rejected_with_400();
+#ifndef _WIN32
+        test_refused_request_writes_one_row_per_route();
+#endif
         test_valid_plain_and_stream_disarm_cancel_guard();
         test_exception_cancels_plain_stream_and_queued_jobs();
     });

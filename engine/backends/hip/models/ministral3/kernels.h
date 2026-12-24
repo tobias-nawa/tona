@@ -8,6 +8,7 @@
 
 #include <cstdint>
 
+#include "backends/hip/kernels/kv8_store.h"
 #include "backends/hip/kernels/matvec/matvec.h"
 
 namespace tona::gpu::ministral3 {
@@ -26,6 +27,10 @@ struct RopeKvArgs {
     int64_t orig_ctx;
     float temp_scale;
     const int64_t* pos_dev = nullptr;  // optional device-side pos0 for HIP graph replay
+    // The int8 cache of the layer (kv_int8.h) instead of kc and vc: the rope kernel then leaves the rotated K in k, and
+    // launch_kv8_write quantizes k and v into the rows
+    uint8_t* kv8 = nullptr;
+    tona::kv8::RowFormat kv8_fmt = tona::kv8::kInt8;  // bits of K and V in the rows
 };
 
 struct AttnArgs {
@@ -42,6 +47,8 @@ struct AttnArgs {
     const int64_t* pos_dev = nullptr;  // optional device-side pos0 for HIP graph replay
     int8_t* xq = nullptr;              // optional fused Q8 output [nh * hd]
     Q8Meta* xqm = nullptr;             // optional fused Q8 metadata [nh * hd / 32]
+    const uint8_t* kv8 = nullptr;      // the quantized cache of the layer instead of kc and vc (kv_int8.h)
+    tona::kv8::RowFormat kv8_fmt = tona::kv8::kInt8;  // bits of K and V in those rows
 };
 
 struct AddRmsNormQ8Args {
@@ -97,6 +104,7 @@ void launch_rmsnorm(const RmsNormArgs& a, hipStream_t st);
 void launch_add_rmsnorm_fp8(const AddRmsNormFp8Args& a, hipStream_t st);
 void launch_add_rmsnorm_q8(const AddRmsNormQ8Args& a, hipStream_t st);
 void launch_rope_kv(const RopeKvArgs& a, hipStream_t st);
+void launch_kv8_write(const RopeKvArgs& a, hipStream_t st);
 void launch_attn_decode(const AttnArgs& a, hipStream_t st);
 bool launch_attn_decode_gqa(const AttnArgs& a, hipStream_t st);
 void launch_attn_prefill(const AttnArgs& a, hipStream_t st);

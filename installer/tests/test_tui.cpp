@@ -242,8 +242,8 @@ void test_mac_machine() {
     EXPECT(options.contains("Start at login") && options.contains("Unload when idle"));
     const std::string advanced = page(dump, "Options (e)");
     EXPECT(advanced.contains("Parallel agents") && advanced.contains("(•) 1"));
-    EXPECT(advanced.contains("Context per agent") && advanced.contains("(•) 32K") && advanced.contains("256K") &&
-           !advanced.contains(") auto"));
+    EXPECT(advanced.contains("Context per agent") && advanced.contains("( ) 256K") &&
+           advanced.contains("(•) auto"));  // the Mac starts with the planner's context: its KV grows on demand
     const std::string text = in::hardware_text(h, nullptr);
     EXPECT(text.contains("free under /Users/x/.local/share/tona") && !text.contains("(?"));
 }

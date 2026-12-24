@@ -29,6 +29,7 @@ Layout layout_of(const GraniteDoclingHparams& h, const Pass& pass) {
     Layout l;
     l.n_layer = h.n_layer;
     l.kv_stride = static_cast<uint64_t>(h.n_head_kv) * h.head_dim * (pass.kv_fp16() ? 2u : 4u);
+    l.kv_format = pass.kv_fp16() ? "F16" : "F32";
     return l;
 }
 
@@ -291,7 +292,10 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
     dev_.touch();
     if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
     Slot& s = cur();
-    for (int at = 0; at < n; at += chunk_) prefill_chunk(s, tok + at, std::min(chunk_, n - at), nll, at, n);
+    for (int at = 0; at < n; at += chunk_) {
+        if (aborted()) throw backend::PrefillAborted();  // between chunks nothing is in flight
+        prefill_chunk(s, tok + at, std::min(chunk_, n - at), nll, at, n);
+    }
 }
 
 std::vector<float> Runner::prefill_vision(const std::vector<int32_t>& tokens,
