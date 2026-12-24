@@ -93,6 +93,9 @@ int main() {
     const size_t V = m.hp().vocab_real;
     tona::backend::CreateOptions o;
     o.max_ctx = 256;
+    // The loan opens only when a reader asks for memory (CreateOptions::reader_lend_bytes); the request is capped by
+    // the block, so a large number asks for all of it
+    o.reader_lend_bytes = int64_t{1} << 40;
     auto bk = tona::cuda::create(m, o);
     EXPECT(bk->lend_capacity() > 0);
     std::vector<int32_t> seq(kLen);
