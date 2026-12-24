@@ -324,6 +324,7 @@ public:
     bool slot_state_swap() const override { return true; }
     void load_slot() override { ensure_loaded(); }
     bool kv_reserve(int64_t positions) override { return rs_.reserve(positions); }
+    bool kv_fits(int slot, int64_t positions) const override { return rs_.fits(slot, positions); }
     int kv_blocker() const override { return rs_.blocker(); }
     void inject_swap_fault() override { rs_.inject_import_fault(); }  // test only
     bool vram_tick() override {

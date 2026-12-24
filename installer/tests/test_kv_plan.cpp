@@ -126,7 +126,7 @@ void test_plan_is_monotonic() {
 }
 
 // The cases of #1638 point 1: a 12 GB card with 64 GB RAM must not get 256K and two agents for Ornith, and the agents
-// of Inkling and Ministral are one.
+// of Inkling and Ministral on NVIDIA are one.
 void test_the_cases_of_the_audit() {
     in::Settings s = settings("cuda", "ornith-1.5-35b-a3b", 12, 64, 2);
     s.seqs = in::fit_agents("cuda", s, 2);
@@ -137,7 +137,8 @@ void test_the_cases_of_the_audit() {
     EXPECT(plan_in_range(s.ctx));
     EXPECT(s.seqs * static_cast<double>(s.ctx) * kv::model_of("ornith-1.5-35b-a3b").cuda.pos_bytes / GB <= s.ram_gb);
     EXPECT(expert_room_gb(s) >= 8 * 0.068);
-    for (const char* backend : {"hip", "cuda"}) EXPECT(in::kv_max_agents(backend, "inkling-2-mini-iq3_s") == 1);
+    EXPECT(in::kv_max_agents("hip", "inkling-2-mini-iq3_s") == 2 &&
+           in::kv_max_agents("cuda", "inkling-2-mini-iq3_s") == 1);
     EXPECT(in::kv_max_agents("hip", "ministral-3-14b") == 2 && in::kv_max_agents("cuda", "ministral-3-14b") == 1);
     EXPECT(in::kv_max_agents("metal", "inkling-2-mini-iq3_s") == in::kMaxAgents);
     EXPECT(in::kv_max_agents("metal", "ministral-3-14b") == in::kMaxAgents);

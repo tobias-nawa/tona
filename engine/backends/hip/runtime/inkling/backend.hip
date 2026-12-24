@@ -19,6 +19,7 @@
 #include "backends/hip/runtime/inkling/dspark.h"
 #include "backends/hip/runtime/inkling/expert_key.h"
 #include "backends/hip/runtime/inkling/outside_hip.h"
+#include "backends/hip/runtime/inkling/pass_hash.h"
 #include "base/env.h"
 #include "base/stall.h"
 #include "core/experts/pick_order.h"
@@ -221,6 +222,7 @@ const float* Backend::forward(const int32_t* tokens, int nb) {
         const std::vector<float>& lg = fwd_->verify(tokens, nb);
         for (int i = 0; i < nb; i++) std::memcpy(&logits_[(size_t)i * V], &lg[(size_t)i * row], V * sizeof(float));
     }
+    log_pass_hash(rs_.cur(), pos(), nb, logits_.data(), V, V);
     sl().pending = nb;
     return logits_.data();
 }
