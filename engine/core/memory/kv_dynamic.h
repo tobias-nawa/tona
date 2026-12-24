@@ -250,4 +250,17 @@ bool kv_try_reserve(Fits&& fits, Grow&& grow) {
     return fits();
 }
 
+// After a kv_reserve that failed for the current slot: the other slot whose leaving gives back the most of the memory
+// that ran short (bytes per slot; 0 for a slot that gives nothing back, which is never named: a reset slot keeps its
+// first step, so naming it again would loop). -1: none. Without it a conversation that cannot grow ends as "length"
+// while another conversation sits on the memory it needs.
+inline int kv_blocker_slot(const std::vector<size_t>& bytes_per_slot, int current) {
+    int best = -1;
+    for (int s = 0; s < static_cast<int>(bytes_per_slot.size()); s++)
+        if (s != current && bytes_per_slot[static_cast<size_t>(s)] > 0 &&
+            (best < 0 || bytes_per_slot[static_cast<size_t>(s)] > bytes_per_slot[static_cast<size_t>(best)]))
+            best = s;
+    return best;
+}
+
 }  // namespace tona::backend

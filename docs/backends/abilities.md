@@ -63,7 +63,7 @@ backend use the same class.
 | `mtp_token` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | yes | yes |
 | `lend_scratch` | no | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes | no | no | no | no | no | no | no |
 | `return_scratch` | no | no | yes | yes | yes | no | yes | yes | yes | yes | yes | yes | no | no | no | no | no | no | no |
-| `kv_blocker` | no | no | yes | no | yes | no | yes | no | yes | no | no | no | no | no | no | no | no | no | no |
+| `kv_blocker` | no | no | yes | yes | yes | no | yes | no | yes | no | no | no | no | no | no | no | no | no | no |
 | `slot_state_swap` | no | no | yes | no | no | no | yes | no | no | no | no | no | no | no | no | no | no | no | no |
 | `load_slot` | no | no | yes | no | no | no | yes | no | no | no | no | no | no | no | no | no | no | no | no |
 | `inject_swap_fault` | no | no | yes | no | no | no | yes | no | no | no | no | no | no | no | no | no | no | no | no |
@@ -141,7 +141,7 @@ backend use the same class.
 - `mtp_token`, this model has no MTP head: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, metal/granite_docling
 - `lend_scratch`, the image encoder keeps its own memory on this backend (#1638): cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `return_scratch`, the image encoder keeps its own memory on this backend (#1638): cpu, hip/granite_docling, cuda/granite_docling, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
-- `kv_blocker`, every conversation owns its rows, none can block another: cpu, hip/mega, cuda/kolibri1, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
+- `kv_blocker`, every conversation owns its rows, none can block another: cpu, cuda/kolibri1, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `kv_blocker`, OCR runs one document at a time: hip/granite_docling, cuda/granite_docling, metal/granite_docling
 - `slot_state_swap`, each conversation keeps its state in place, no swap at a turn: cpu, hip/mega, hip/ministral3, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `slot_state_swap`, OCR runs one document at a time: hip/granite_docling, cuda/granite_docling, metal/granite_docling
