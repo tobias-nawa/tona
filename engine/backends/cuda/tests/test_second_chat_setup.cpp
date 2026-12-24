@@ -16,11 +16,13 @@
 
 #include "backends/cuda/kv_plan.h"
 #include "backends/cuda/models/kolibri1/plan.h"
+#include "backends/cuda/models/nemotron_h/nh_draft_plan.h"
 #include "backends/cuda/models/nemotron_h/nh_plan.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "core/memory/second_chat.h"
 #include "core/memory/slot_patch.h"
 #include "core/memory/start_terms.h"
+#include "core/model_memory.h"
 #include "core/setup/bolt_files.h"
 #include "core/setup/kolibri_files.h"
 #include "core/setup/kv_plan.h"
@@ -156,11 +158,36 @@ void test_hip_counts_what_the_engine_counts() {
     EXPECT(in::second_chat_note("hip", h).empty());
 }
 
+// The drafter's VRAM as the setup counts it is the engine's reserve: tensors, the window of features, scratch, less the
+// slack (nh_backend.cu dr_res); the numbers of the file are the header's when the file is at hand
+void test_bolt_drafter_reserve_is_the_engines() {
+    const in::BoltFile& f = in::kBoltFiles[0];
+    const size_t est = tona::cuda::nh_drafter_estimate(f.w[6], f.u[13], f.u[14]);
+    const double reserve_gb = static_cast<double>(tona::cuda::nh_drafter_reserve(est)) / 1e9;
+    EXPECT(std::fabs(in::model_memory_of(f.id).drafter_gb - reserve_gb) < 0.005);
+    in::Settings s;
+    s.model = f.id, s.drafter = "dflash";
+    EXPECT(std::fabs(in::model_memory_of(s).vram_base_gb - in::model_memory_of(f.id).vram_base_gb - reserve_gb) <
+           0.005);
+    s.drafter = "none";
+    EXPECT(in::model_memory_of(s).vram_base_gb == in::model_memory_of(f.id).vram_base_gb);
+    if (const char* path = std::getenv("TONA_TEST_BOLT_DRAFTER_GGUF")) {
+        const tona::Gguf g(path);
+        size_t tensors = 0;
+        for (const tona::TensorInfo& t : g.tensors()) tensors += t.bytes;
+        EXPECT(tensors == f.w[6]);
+        EXPECT(g.get_int_array("dflash.target_layers").size() == f.u[13]);
+        EXPECT(g.get_uint("dflash.embedding_length") == f.u[14]);
+        EXPECT(tona::cuda::nh_drafter_estimate(tensors, f.u[13], f.u[14]) == est);
+    }
+}
+
 }  // namespace
 
 int main() {
     return tona::test::run("second_chat_setup", [] {
         test_the_note_names_the_engines_case();
         test_hip_counts_what_the_engine_counts();
+        test_bolt_drafter_reserve_is_the_engines();
     });
 }

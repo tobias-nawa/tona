@@ -7,6 +7,7 @@ bytes of the tensors by use, summed from the tensor directory as the engine's pl
 entry. Only headers are read, never the weights. Standard library only.
 
 Usage: tools/model_geometry.py ARCH --out FILE ID=PATH[,mtp=PATH] [ID=PATH ...]
+  (mtp= is the MTP head file of the Coder and Qwen 4 and the LiLiCorr drafter file of Bolt)
   ARCH: qwen4exp (the Coder and Qwen 4 files), nemotron_h (Bolt), kolibri1 (Kolibri)
 For a file in shards PATH is the first shard; the others are found next to it.
 """
@@ -250,6 +251,14 @@ def tensor_sums(m: dict) -> tuple[int, int, int, int]:
     return emb, experts, dense, lm_head
 
 
+def drafter_terms(mtp: dict | None) -> tuple[int, int, int]:
+    """Taps, embedding width and tensor bytes of the LiLiCorr drafter, zeros without one."""
+    if not mtp:
+        return 0, 0, 0
+    kv = mtp["kv"]
+    return len(kv["dflash.target_layers"]), u32(kv, "dflash.embedding_length"), sum(t["bytes"] for t in mtp["tensors"])
+
+
 def nemotron_entry(model_id: str, m: dict, mtp: dict | None) -> tuple[str, str]:
     kv, p = m["kv"], "nemotron_h_moe."
     n = u32(kv, p + "block_count")
@@ -291,8 +300,10 @@ def nemotron_entry(model_id: str, m: dict, mtp: dict | None) -> tuple[str, str]:
         int(kv.get(p + "moe_latent_size", 0)),
         u32(kv, p + "expert_shared_feed_forward_length"),
         u32(kv, p + "expert_count"),
+        *drafter_terms(mtp)[:2],
     ]
-    w = [dense, emb, experts, experts // max(total_experts, 1), lm_head, per_token]
+    drafter = drafter_terms(mtp)[2]
+    w = [dense, emb, experts, experts // max(total_experts, 1), lm_head, per_token, drafter]
     row = (
         f'    {{"{model_id}", "{m["name"]}", "{m["sha256"]}",\n'
         f"     {cpp_array(scal)},\n     {cpp_array(w)},\n"
@@ -362,8 +373,10 @@ ARRAY_STRUCTS = {
             "latent",
             "shexp_ff",
             "n_expert_max",
+            "drafter_taps",
+            "drafter_d",
         ],
-        ["dense", "embedding", "experts", "expert_bytes", "dense_lm_head", "experts_per_token"],
+        ["dense", "embedding", "experts", "expert_bytes", "dense_lm_head", "experts_per_token", "drafter_tensors"],
         ["kind", "n_kv", "n_expert", "n_used", "expert_ff"],
         ["up_bytes", "down_bytes"],
         nemotron_entry,

@@ -30,6 +30,23 @@ constexpr size_t kNhDraftAttnStaticSmemBytes = size_t{32} * sizeof(float) + size
 // Default per-block shared memory limit on all CUDA SMs without cudaFuncSetAttribute (CUDA C++ Programming Guide).
 constexpr size_t kCudaDefaultMaxSmemBytes = 49152;
 
+// VRAM the planner sets aside for the drafter before it exists: its tensors, the features of the last kNhDrafterWindow
+// positions of every tap that a prefill injects, and scratch, logits and rings
+constexpr size_t kNhDrafterWindow = 1024;
+constexpr size_t kNhDrafterScratch = size_t{96} << 20;
+// The estimate carries slack and the base reserve already holds a cushion: with the full estimate the 24 GB card fell
+// from all 496 expert slots to 240 although the drafter fits (research/measurements/2026-11-29-cuda-lilicorr-3090ti.md)
+constexpr size_t kNhDrafterSlack = size_t{192} << 20;
+
+inline size_t nh_drafter_estimate(size_t tensor_bytes, size_t taps, size_t d) {
+    return tensor_bytes + kNhDrafterWindow * taps * d * sizeof(float) + kNhDrafterScratch;
+}
+
+// What the start reserves for the drafter in every plan
+inline size_t nh_drafter_reserve(size_t estimate) {
+    return estimate > kNhDrafterSlack ? estimate - kNhDrafterSlack : 0;
+}
+
 struct NhDrafterHparams {
     uint64_t d = 0;
     uint64_t nh = 0;
