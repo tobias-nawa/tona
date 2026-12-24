@@ -144,7 +144,10 @@ int switch_once(backend::Backend& be, const SwitchIn& in, size_t lag) {
     const bool same_tokens = stay.trunk == back.trunk;
     const bool same_picks = stay.picks == back.picks;
     const bool same_passes = stay.passes_and_stale.passes == back.passes_and_stale.passes;
-    const bool no_stale = stay.passes_and_stale.stale == 0 && back.passes_and_stale.stale == 0;
+    // With the head behind, the entries it never computed are stale in the stayed run as well: the switch must not
+    // change that
+    const bool no_stale =
+        stay.passes_and_stale.stale == back.passes_and_stale.stale && (lag > 0 || stay.passes_and_stale.stale == 0);
     std::fprintf(
         stderr,
         "MTP switch: %zu prompt tokens (head behind by %zu), %d tokens after; picks %s, head passes %lld "
