@@ -38,7 +38,7 @@ inline constexpr DrafterGain kQwen4A3bDrafterGain{5, 2.15, 2.15 / 1.35, 108,
 inline const Q4ModelData* q4_model_data(const Hparams& h) {
     static const Q4ModelData table[] = {
         {"coder-iq1_m", 48, 2560, 640, &kQwen4ExpMissCurve, &kQwen4ExpDrafterGain},
-        {"qwen4-35b-a3b", 40, 2048, 512, &kQwen4ExpMissCurve, &kQwen4A3bDrafterGain},
+        {"qwen4-35b-a3b", 40, 2048, 512, &kQwen4A3bMissCurve, &kQwen4A3bDrafterGain},
     };
     for (const Q4ModelData& e : table)
         if (e.n_layer == h.n_layer && e.d == h.d && e.expert_ff == h.expert_ff) return &e;

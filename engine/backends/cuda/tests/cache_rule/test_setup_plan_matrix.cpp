@@ -421,12 +421,14 @@ void test_ornith_rule_setup_not_above_engine() {
                 eng.step = ornith_step_shape(wp, hp, sl.kv_row(), 448e9, measured_gbs * 1e9, measured_gbs * 1e9);
                 eng.curve = curve;
                 const size_t whole = eng.limits.free_vram;
-                const size_t step = eng.weights->expert_bytes * eng.hp->n_layer / 4;  // finer than the setup's steps
-                // the free memory is known within a range; the engine gets any value in it
+                // the free memory is known within a range; the engine's walk covers every point below its own free
+                // memory, so its answer never falls as the memory grows (test_moe_cache_models): the ends of the range
+                // and its middle show the setup is never above it
                 eng.limits.free_vram =
                     static_cast<size_t>(std::max(0.0, s.vram_gb * 1e9 - tona::backend::kCudaContextBytes));
                 int64_t lowest = 1 << 30;
-                for (size_t f = eng.limits.free_vram; f <= whole; f += step) {
+                const size_t from = eng.limits.free_vram;
+                for (const size_t f : {from, from + (whole - from) / 2, whole}) {
                     OrnithCacheInput at = eng;
                     at.limits.free_vram = f;
                     at.limits.reserve_vram =

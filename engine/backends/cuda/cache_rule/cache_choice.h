@@ -143,40 +143,20 @@ inline int most_agents(const CacheChoiceInput& in) {
     return in.agents_vary ? std::max(in.limits.seqs, kvrows::kMaxAgentsAll) : in.limits.seqs;
 }
 
-// The largest context up to the asked one that any start fits at the free memory and agents of `in`: the fewest cells
-// in VRAM (one grain) leave the most slots, and a start with a head fits only where one without it does. The rule's
-// context never exceeds it, and it never falls as the memory grows.
-inline int64_t fit_bound(const CacheChoiceInput& in) {
-    const backend::CacheRule rule = cache_rule();
-    const backend::CacheModel m = cache_model(without_head(in));
-    const auto fits = [&](int64_t ctx) { return m.slots(ctx, std::min(rule.grain, ctx)) > 0; };
-    int64_t lo = 0, hi = in.limits.max_ctx / rule.grain;  // in grains: `lo` fits (nothing), `hi` is asked
-    if (fits(hi * rule.grain)) return hi * rule.grain;
-    while (hi - lo > 1) {
-        const int64_t mid = lo + (hi - lo) / 2;
-        (fits(mid * rule.grain) ? lo : hi) = mid;
-    }
-    return lo * rule.grain;
-}
-
 // What the walk of best_at_or_below has so far
 struct Walk {
     HeadChoice best;
     bool any = false;
-    std::vector<int> live;  // the agent counts that can still beat the best
 };
 
 // The agent counts of one point of the lattice; true where a start fits at it
-template <bool kPrune, class With, class Choose>
-bool walk_point(size_t f, Walk& w, const With& with, Choose choose) {
+template <class Choose>
+bool walk_point(size_t f, int most, CacheChoiceInput& at, Walk& w, Choose choose) {
     bool fits = false;
-    for (size_t i = 0; i < w.live.size(); i++) {
-        const int n = w.live[i];
-        if (kPrune && w.any && fit_bound(with(f, n)) <= w.best.placement.ctx) {
-            w.live.erase(w.live.begin() + static_cast<std::ptrdiff_t>(i--));  // the bound only falls: out for good
-            continue;
-        }
-        const HeadChoice c = choose(with(f, n));
+    at.limits.free_vram = f;
+    for (int n = at.limits.seqs; n <= most; n++) {
+        at.limits.seqs = n;
+        const HeadChoice c = choose(at);
         if (c.placement.slots <= 0) break;  // a start that does not fit with these agents does not fit with more
         fits = true;
         if (!w.any || c.placement.ctx > w.best.placement.ctx) w.best = c, w.best.free_vram = f, w.best.seqs = n;
@@ -190,24 +170,17 @@ bool walk_point(size_t f, Walk& w, const With& with, Choose choose) {
 // memory: a larger card walks every point a smaller one walks, so it never gives less, and fewer agents (a start made
 // for more agents runs with fewer) never give less. The first point with the largest context wins. The walk ends where
 // no start fits, or at once where the asked context is reached. `choose` gives the HeadChoice at one point (with the
-// reserve the engine takes there). With `kPrune` a point is left out where the largest context any start fits there
-// (fit_bound, which only falls with the memory) is not above the best so far: the answer is the same as without it
-// (test_moe_cache_models compares them), only faster.
-template <bool kPrune, class Choose>
+// reserve the engine takes there).
+template <class Choose>
 HeadChoice best_at_or_below(const CacheChoiceInput& in, int most, Choose choose) {
     constexpr size_t kPointsPerSlot = 8;
     const size_t unit = std::max<size_t>(1, in.slot_step_bytes / kPointsPerSlot);
-    const auto with = [&](size_t free_vram, int seqs) {
-        CacheChoiceInput at = in;
-        at.limits.free_vram = free_vram, at.limits.seqs = seqs;
-        return at;
-    };
+    CacheChoiceInput at = in;  // one copy for the whole walk: the plan and the price own tables
     const size_t top = in.limits.free_vram / unit * unit;
     Walk w;
-    for (int n = in.limits.seqs; n <= most; n++) w.live.push_back(n);
-    for (size_t f = top; f > 0 && !w.live.empty() && (!w.any || w.best.placement.ctx < in.limits.max_ctx);
-         f -= std::min(f, unit)) {
-        if (!walk_point<kPrune>(f, w, with, choose) && !w.live.empty() && f != top)
+    for (size_t f = top; f > 0 && (!w.any || w.best.placement.ctx < in.limits.max_ctx); f -= std::min(f, unit)) {
+        at.limits.seqs = in.limits.seqs;
+        if (!walk_point(f, most, at, w, choose) && f != top)
             break;  // a start that does not fit here does not fit with less
     }
     if (!w.any) {  // nothing fits on the lattice: the card's own start decides
@@ -234,10 +207,9 @@ inline backend::CachePlacement settle_here(const CacheChoiceInput& in, const bac
 // on a card with its own plan: a short chat at the base context with the cache whole is the base. A plan that drops a
 // requested head is no plan. A larger card never gives less context (detail::best_at_or_below), so the placement may
 // come from a smaller card: `made_at_free` is the free memory it was made at, where its loss limit holds.
-template <bool kPrune = true>
 inline backend::CachePlacement choose_placement(const CacheChoiceInput& in, size_t* made_at_free = nullptr,
                                                 int* made_for_seqs = nullptr) {
-    const HeadChoice c = detail::best_at_or_below<kPrune>(in, detail::most_agents(in), [](const CacheChoiceInput& at) {
+    const HeadChoice c = detail::best_at_or_below(in, detail::most_agents(in), [](const CacheChoiceInput& at) {
         return HeadChoice{detail::choose_here(at), true, 0.0, 0.0, 0};
     });
     if (made_at_free != nullptr) *made_at_free = c.free_vram;
@@ -247,9 +219,8 @@ inline backend::CachePlacement choose_placement(const CacheChoiceInput& in, size
 }
 
 // The head as a variant, with the same guarantee: the best choice at this free memory and below
-template <bool kPrune = true>
 inline HeadChoice choose_head_placement(const CacheChoiceInput& on) {
-    HeadChoice c = detail::best_at_or_below<kPrune>(on, detail::most_agents(on), [](const CacheChoiceInput& at) {
+    HeadChoice c = detail::best_at_or_below(on, detail::most_agents(on), [](const CacheChoiceInput& at) {
         return choose_with_head(at, without_head(at), false);
     });
     if (c.free_vram != on.limits.free_vram || c.seqs != on.limits.seqs)
