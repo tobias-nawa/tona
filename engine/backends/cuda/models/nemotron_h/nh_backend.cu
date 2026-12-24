@@ -81,6 +81,8 @@ public:
         OffloadLimits lim = nh_read_limits(dev_, max_ctx_, seqs, dr_res);
         const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
         apply_outside(lim, okey);
+        lim.reserve_vram +=
+            static_cast<size_t>(std::max<int64_t>(o.vision_vram_bytes, 0));  // image encoder beside the model
         const size_t seqs_n = static_cast<size_t>(seqs);
         int used = 0;  // experts a token uses in the MoE blocks
         for (const NemotronLayer& l : m.layers()) used = std::max<int>(used, static_cast<int>(l.n_used));

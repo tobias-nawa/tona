@@ -20,6 +20,7 @@ struct CreateOptions {
     const Gguf* drafter = nullptr;     // DFlash drafter, or null
     const MtpHead* mtp = nullptr;      // MTP head, or null
     std::string profile_path;          // optional expert profile path; falls back to TONA_EXPERT_PROFILE when empty
+    int64_t vision_vram_bytes = 0;     // VRAM the image encoder of the server holds beside the model (0: no tower)
 };
 
 }  // namespace tona::backend

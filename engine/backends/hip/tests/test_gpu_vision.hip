@@ -7,6 +7,7 @@
 #include <cstdio>
 
 #include "backends/hip/vision/encoder_hip.h"
+#include "media/image/gpu/tower_memory.h"
 #include "media/image/sha256.h"
 #include "media/image/tests/vision_fixture.h"
 #include "testing/test_support.h"
@@ -56,6 +57,7 @@ int main() {
         for (const TowerPlacement where : {TowerPlacement::Resident, TowerPlacement::Streamed}) {
             HipEncoder enc(m, where);
             if (where == TowerPlacement::Resident) resident = enc.resident_bytes();
+            EXPECT(int64_t(enc.resident_bytes()) == tower_vram(m, 1, where == TowerPlacement::Resident).weights);
             EXPECT(enc.resident_bytes() > 0 && (where == TowerPlacement::Resident || enc.resident_bytes() < resident));
             for (const int side : {8, 32}) {
                 const Image img = gradient(side, side);

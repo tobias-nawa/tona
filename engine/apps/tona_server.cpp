@@ -29,6 +29,7 @@
 #include "base/runtime_env.h"
 #include "base/unknown_env.h"
 #include "core/registry.h"
+#include "media/image/gpu/tower_memory.h"
 #include "media/image/image_encoder.h"
 #include "models/model_registry.h"
 #include "models/qwen3_embed/model.h"
@@ -88,14 +89,24 @@ void load_tower(const ServerOptions& opt, const ModelSlotSpec& spec, ModelSlot& 
     }
 }
 
+bool tower_resident() {
+    const char* where = std::getenv("TONA_VISION_TOWER");
+    return where && std::string(where) == "resident";
+}
+
+// VRAM the GPU image encoder takes beside the model: the plan of the backend keeps it free (0 without a tower or
+// without a GPU encoder for this backend). The workspace is counted for the largest image a request may ask for.
+int64_t vision_vram_bytes(const ModelSlot& c, const std::string& backend_name) {
+    if (!c.tower || !tona::backend::registry::has_vision(backend_name)) return 0;
+    return tona::vision::tower_vram(*c.tower, c.vision_setup.hard_max_tokens, tower_resident()).total();
+}
+
 // Attaches the backend-registered GPU image encoder (if any). Weights stream layer by layer by default so the text
 // path's VRAM budget stays free between images; TONA_VISION_TOWER=resident keeps the tower in VRAM instead.
 void attach_encoder(ModelSlot& c, const std::string& backend_name) {
     if (!c.tower) return;
     try {
-        const char* where = std::getenv("TONA_VISION_TOWER");
-        const bool resident = where && std::string(where) == "resident";
-        auto enc = tona::backend::registry::create_vision(backend_name, *c.tower, resident);
+        auto enc = tona::backend::registry::create_vision(backend_name, *c.tower, tower_resident());
         if (!enc) return;
         c.engine->set_image_encoder(std::move(enc), c.tower->dims().proj_dim);
         c.vision_encoder = true;
@@ -214,6 +225,7 @@ void load_all(ServerContext& ctx, ModelSlot& c) {
     bo.feat_layers = c.dfl ? c.dfl->target_layers() : std::vector<int64_t>{};
     bo.drafter = c.dg.get();
     bo.mtp = c.mtp.get();
+    bo.vision_vram_bytes = vision_vram_bytes(c, opt.backend);
     bo.profile_path = !spec.profile_path.empty() ? spec.profile_path : opt.profile_path;
     c.backend = tona::backend::registry::create(opt.backend, *c.model, bo);
     if (c.backend->max_ctx() < slot_ctx)  // the agent suite reads /status for the same gap; the cause is the VRAM plan

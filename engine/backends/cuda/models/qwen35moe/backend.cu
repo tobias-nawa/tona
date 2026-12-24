@@ -70,6 +70,8 @@ public:
         OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
         const OutsideKey okey = outside_key_for(dev_, m.gguf(), seqs);
         apply_outside(lim, okey);
+        lim.reserve_vram +=
+            static_cast<size_t>(std::max<int64_t>(o.vision_vram_bytes, 0));  // image encoder beside the model
         const OffloadPlan op = plan_lowering_ctx(
             lim, [&](const OffloadLimits& l) { return plan_offload_vram_split(m.plan(), m.hp(), sl, l, kv_opt); },
             [](const OffloadPlan& p) { return p.dense_fits; });

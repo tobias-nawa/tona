@@ -59,6 +59,7 @@ struct MegaOptions {
     const MtpHead* mtp = nullptr;      // MTP head as a third program
     bool release_maps = false;         // after the upload remove the model file mappings nobody reads again
     std::string profile_path;          // optional expert profile path (falls back to TONA_EXPERT_PROFILE)
+    int64_t vision_vram_bytes = 0;     // VRAM of the image encoder, kept out of the expert slots
 };
 
 class Mega final : public backend::Backend,
