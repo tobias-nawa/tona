@@ -30,6 +30,7 @@ tona_unit_test(chunk_backup SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_chunk_b
 tona_unit_test(kv_place_core SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_place.cpp)
 tona_unit_test(slot_patch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_slot_patch.cpp)
 tona_unit_test(cpu_cost SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_cost.cpp)
+tona_unit_test(shared_expert_rules SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_shared_expert_rules.cpp)
 tona_unit_test(route_rank SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_route_rank.cpp)
 tona_unit_test(expert_layout SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_expert_layout.cpp)
 tona_unit_test(shared_host SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_shared_host.cpp LIBS tona_model)
