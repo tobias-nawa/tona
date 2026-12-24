@@ -39,8 +39,8 @@ void copy_f16(__half* dst, const TensorInfo& t, size_t offset_bytes, cudaStream_
           "weights to the card");
 }
 
-float* upload_f32(Arena& a, const std::vector<float>& v, cudaStream_t st) {
-    float* p = a.take<float>(static_cast<int64_t>(v.size()));
+float* upload_f32(Arena& a, const std::string& name, const std::vector<float>& v, cudaStream_t st) {
+    float* p = a.take<float>(name, static_cast<int64_t>(v.size()));
     check(cudaMemcpyAsync(p, v.data(), v.size() * 4, cudaMemcpyHostToDevice, st), "parameters to the card");
     return p;
 }
@@ -70,7 +70,7 @@ public:
           vw_(*b.vision_weights),
           placement_(b.placement),
           limits_(b.limits),
-          arena_(lent, tower_bytes(b)) {
+          arena_(lent, tower_pieces(b)) {
         check(cudaStreamCreateWithFlags(&st_, cudaStreamNonBlocking), "stream");
         try {
             upload();
@@ -111,13 +111,7 @@ private:
     int n_blocks_ = 0;
 };
 
-int64_t tower_bytes(const ReaderBuild& b) {
-    const ReaderBytes need = reader_bytes(*b.text, *b.text_weights, *b.vision, *b.vision_weights, b.limits);
-    const int64_t weights = b.placement == GpuPlacement::Resident ? need.tower_weights : 2 * need.tower_layer;
-    // every piece starts on 256 bytes: 4 matrices and 8 parameter vectors per layer, and the pieces besides
-    return weights + need.tower_fixed + need.tower_params + need.tower_work +
-           (12 * int64_t(b.vision_weights->layers.size()) + 40) * 256;
-}
+int64_t tower_bytes(const ReaderBuild& b) { return mineru::pieces_bytes(tower_pieces(b)); }
 
 void CudaTower::upload() {
     const int64_t E = hp_.n_embd, FF = hp_.n_ff, n = limits_.max_patches;
@@ -125,23 +119,29 @@ void CudaTower::upload() {
     const bool resident = placement_ == GpuPlacement::Resident;
     const size_t layers = vw_.layers.size(), slots = resident ? layers : 2;
     for (size_t i = 0; i < slots; ++i) {
-        mats_.push_back({arena_.take<__half>(3 * E * E), arena_.take<__half>(E * E), arena_.take<__half>(FF * E),
-                         arena_.take<__half>(E * FF)});
+        const std::string at = resident ? "t" + std::to_string(i) : "stage" + std::to_string(i);
+        mats_.push_back({arena_.take<__half>(at + ".qkv", 3 * E * E), arena_.take<__half>(at + ".out", E * E),
+                         arena_.take<__half>(at + ".up", FF * E), arena_.take<__half>(at + ".down", E * FF)});
     }
-    for (const VisionLayerWeights& l : vw_.layers) {
-        params_.push_back(
-            {upload_f32(arena_, ref::f32_vector(*l.ln1_w), st_), upload_f32(arena_, ref::f32_vector(*l.ln1_b), st_),
-             upload_f32(arena_, stacked(l.q_b, l.k_b, l.v_b), st_), upload_f32(arena_, ref::f32_vector(*l.out_b), st_),
-             upload_f32(arena_, ref::f32_vector(*l.ln2_w), st_), upload_f32(arena_, ref::f32_vector(*l.ln2_b), st_),
-             upload_f32(arena_, ref::f32_vector(*l.up_b), st_), upload_f32(arena_, ref::f32_vector(*l.down_b), st_)});
+    for (size_t i = 0; i < vw_.layers.size(); ++i) {
+        const VisionLayerWeights& l = vw_.layers[i];
+        const std::string t = "t" + std::to_string(i);
+        params_.push_back({upload_f32(arena_, t + ".ln1_w", ref::f32_vector(*l.ln1_w), st_),
+                           upload_f32(arena_, t + ".ln1_b", ref::f32_vector(*l.ln1_b), st_),
+                           upload_f32(arena_, t + ".qkv_b", stacked(l.q_b, l.k_b, l.v_b), st_),
+                           upload_f32(arena_, t + ".out_b", ref::f32_vector(*l.out_b), st_),
+                           upload_f32(arena_, t + ".ln2_w", ref::f32_vector(*l.ln2_w), st_),
+                           upload_f32(arena_, t + ".ln2_b", ref::f32_vector(*l.ln2_b), st_),
+                           upload_f32(arena_, t + ".up_b", ref::f32_vector(*l.up_b), st_),
+                           upload_f32(arena_, t + ".down_b", ref::f32_vector(*l.down_b), st_)});
     }
-    post_w_ = upload_f32(arena_, ref::f32_vector(*vw_.post_ln_w), st_);
-    post_b_ = upload_f32(arena_, ref::f32_vector(*vw_.post_ln_b), st_);
-    mm0_b_ = upload_f32(arena_, ref::f32_vector(*vw_.mm0_b), st_);
-    mm2_b_ = upload_f32(arena_, ref::f32_vector(*vw_.mm2_b), st_);
-    patch_w_ = arena_.take<__half>(E * kpad_);
-    mm0_w_ = arena_.take<__half>(4 * E * 4 * E);
-    mm2_w_ = arena_.take<__half>(int64_t{hp_.proj_dim} * 4 * E);
+    post_w_ = upload_f32(arena_, "post_w", ref::f32_vector(*vw_.post_ln_w), st_);
+    post_b_ = upload_f32(arena_, "post_b", ref::f32_vector(*vw_.post_ln_b), st_);
+    mm0_b_ = upload_f32(arena_, "mm0_b", ref::f32_vector(*vw_.mm0_b), st_);
+    mm2_b_ = upload_f32(arena_, "mm2_b", ref::f32_vector(*vw_.mm2_b), st_);
+    patch_w_ = arena_.take<__half>("patch_w", E * kpad_);
+    mm0_w_ = arena_.take<__half>("mm0_w", 4 * E * 4 * E);
+    mm2_w_ = arena_.take<__half>("mm2_w", int64_t{hp_.proj_dim} * 4 * E);
     const std::vector<float> merged = merged_patch_weights(vw_, hp_);
     std::vector<__half> padded(static_cast<size_t>(E * kpad_), __float2half(0.0f));
     const int cols = 3 * hp_.patch * hp_.patch;
@@ -155,17 +155,18 @@ void CudaTower::upload() {
     if (resident) {
         for (size_t i = 0; i < layers; ++i) stage_layer(i);
     }
-    work_.x = arena_.take<float>(n * E);
-    work_.y = arena_.take<float>(n * std::max<int64_t>(3 * E, FF));
-    work_.out = arena_.take<float>(n / 4 * hp_.proj_dim);
-    work_.cos_t = arena_.take<float>(n * hp_.head_dim / 2);
-    work_.sin_t = arena_.take<float>(n * hp_.head_dim / 2);
-    work_.h = arena_.take<__half>(n * E);
-    work_.qkv = arena_.take<__half>(n * 3 * E);
-    work_.att = arena_.take<__half>(n * E);
-    work_.up = arena_.take<__half>(n * FF);
-    work_.patches = arena_.take<__half>(n * kpad_);
-    work_.blocks = arena_.take<AttnBlock>(n / kAttnQueries + limits_.max_seqs + 1);
+    work_.x = arena_.take<float>("work.x", n * E);
+    work_.y = arena_.take<float>("work.y", n * std::max<int64_t>(3 * E, FF));
+    work_.out = arena_.take<float>("work.out", n / 4 * hp_.proj_dim);
+    work_.cos_t = arena_.take<float>("work.cos", n * hp_.head_dim / 2);
+    work_.sin_t = arena_.take<float>("work.sin", n * hp_.head_dim / 2);
+    work_.h = arena_.take<__half>("work.h", n * E);
+    work_.qkv = arena_.take<__half>("work.qkv", n * 3 * E);
+    work_.att = arena_.take<__half>("work.att", n * E);
+    work_.up = arena_.take<__half>("work.up", n * FF);
+    work_.patches = arena_.take<__half>("work.patches", n * kpad_);
+    work_.blocks = arena_.take<AttnBlock>("work.blocks", n / kAttnQueries + n / 4 + 1);
+    arena_.done();
     check(cudaStreamSynchronize(st_), "weights to the card");
 }
 
