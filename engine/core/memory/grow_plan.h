@@ -13,6 +13,7 @@
 #include "core/memory/cache_choice.h"
 #include "core/memory/drafter_choice.h"
 #include "core/memory/kv_dynamic.h"
+#include "core/memory/page_split.h"
 
 namespace tona::backend {
 
@@ -41,6 +42,7 @@ struct PageShape {
     size_t slot_range_bytes = 0;  // bytes of one slot in one range (a third of the expert, or the whole expert)
     int kv_buffers = 0;           // cache ranges: one per attention layer, or one per agent
     size_t kv_cell_bytes = 0;     // bytes of one cell of one range
+    bool split = false;           // one record per expert, and the layers share the pages unevenly (page_split.h)
 };
 
 inline size_t round_up_to(size_t bytes, size_t unit) { return unit == 0 ? bytes : (bytes + unit - 1) / unit * unit; }
@@ -54,6 +56,22 @@ inline size_t page_bytes(const PageShape& p, int slots, int64_t hot) {
     return s + k;
 }
 
+namespace detail {
+
+// The slots of the average layer when the layers share the pages that the bytes buy (page_split.h): the planner's slots
+// at most, rounded to the nearest. 0 when the pages do not give a slot to every layer.
+inline int split_slots(const PageShape& p, int planned, size_t budget, size_t kv_bytes) {
+    const size_t kv_paged =
+        p.kv_buffers == 0 ? 0 : round_up_to(kv_bytes / static_cast<size_t>(p.kv_buffers), p.granule) * p.kv_buffers;
+    if (budget <= kv_paged) return 0;
+    const int pages = static_cast<int>((budget - kv_paged) / p.granule);
+    const PageSplit sp = split_pages(pages, p.slot_layers, p.slot_range_bytes, p.granule, 1);
+    if (sp.pages.empty()) return 0;
+    return std::min(planned, (sp.total_slots + p.slot_layers / 2) / p.slot_layers);
+}
+
+}  // namespace detail
+
 // The model with the rounding of its pages counted: the most slots per layer whose pages fit the bytes that the
 // planner gave to the slots and the cache (it counted them whole). `planner_slot_bytes` = bytes of one slot of every
 // layer.
@@ -64,8 +82,9 @@ inline CacheModel paged_model(const CacheModel& m, const PageShape& p, size_t pl
         const int planned = m.slots(ctx, hot);
         if (planned <= 0) return planned;
         const int64_t cells = std::min(hot, ctx);
-        const size_t budget = static_cast<size_t>(planned) * planner_slot_bytes +
-                              static_cast<size_t>(p.kv_buffers) * static_cast<size_t>(cells) * p.kv_cell_bytes;
+        const size_t kv = static_cast<size_t>(p.kv_buffers) * static_cast<size_t>(cells) * p.kv_cell_bytes;
+        const size_t budget = static_cast<size_t>(planned) * planner_slot_bytes + kv;
+        if (p.split) return detail::split_slots(p, planned, budget, kv);
         int lo = 0, hi = planned;  // lo fits (no slot needs no page), hi is the planner's
         if (page_bytes(p, hi, cells) <= budget) return hi;
         while (hi - lo > 1) {

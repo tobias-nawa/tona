@@ -177,10 +177,21 @@ Start start_of(const Case& c, const bk::GrowRule& gr) {
     if (std::getenv("GROW_DEBUG")) {
         const bk::GrowPlan a = bk::grow_plan(on, gr, kAsked), b = bk::grow_plan(off, gr, kAsked);
         std::printf(
-            "  variants: head on ctx %lld first %d slots %.2f ms full %d slots | off ctx %lld first %d slots %.2f ms "
-            "full %d slots\n",
-            static_cast<long long>(a.ctx), a.slots_first, a.first_ms, a.slots_full, static_cast<long long>(b.ctx),
-            b.slots_first, b.first_ms, b.slots_full);
+            "  variants: head on ctx %lld first %d slots %.2f ms full %d slots %.2f ms | off ctx %lld first %d slots "
+            "%.2f ms "
+            "full %d slots %.2f ms\n",
+            static_cast<long long>(a.ctx), a.slots_first, a.first_ms, a.slots_full, a.full_ms,
+            static_cast<long long>(b.ctx), b.slots_first, b.first_ms, b.slots_full, b.full_ms);
+    }
+    if (std::getenv("GROW_DEBUG") && g.plan.ctx > 0) {
+        for (int64_t len = 4096; len <= g.plan.ctx; len += 4096) {
+            const bk::CachePlacement a = bk::detail::best_hot(on, gr, len), b = bk::detail::best_hot(off, gr, len);
+            if (a.slots > 0 && b.slots > 0 && !bk::drafter_keeps(a.short_ms, b.short_ms)) {
+                std::printf("  drafter crossover: from chat length %lld the head costs more (%.2f vs %.2f ms)\n",
+                            static_cast<long long>(len), a.short_ms, b.short_ms);
+                break;
+            }
+        }
     }
     return {g.plan, g.head ? on : off};
 }
@@ -224,7 +235,8 @@ void compare_lengths(const bk::CacheModel& m, const bk::GrowPlan& g, const OldSt
 void lone_row(const char* name, double card, int pages_mode) {
     auto c = make(name, card, 1);
     if (!c) return;
-    if (pages_mode == 1) c->pages.slot_ranges = 1, c->pages.slot_range_bytes = c->wp.expert_bytes;
+    if (pages_mode == 1 || pages_mode == 3) c->pages.slot_ranges = 1, c->pages.slot_range_bytes = c->wp.expert_bytes;
+    if (pages_mode == 3) c->pages.split = true;
     if (pages_mode == 2) c->pages.granule = 0;
     bk::GrowRule gr;
     gr.min_slots = c->min_slots;
@@ -240,6 +252,7 @@ void lone_row(const char* name, double card, int pages_mode) {
         card,
         pages_mode == 0   ? "3 range"
         : pages_mode == 1 ? "record"
+        : pages_mode == 3 ? "split"
                           : "no page",
         static_cast<long long>(old.ctx), old.slots, old_ms(*os.in, old, gr.first_step), static_cast<long long>(g.ctx),
         g.slots_first, g.slots_full, g.first_ms, g.full_ms, worse, ladder);
@@ -281,7 +294,7 @@ int main() {
     std::puts("|---|---|---|---|---|---|---|---|---|---|---|---|");
     for (const char* n : names)
         for (const double card : kCards)
-            for (int mode = 0; mode < 3; ++mode) lone_row(n, card, mode);
+            for (const int mode : {0, 1, 3, 2}) lone_row(n, card, mode);
     std::puts("\nmore agents: the first chat before another starts is the one-agent row; after it starts:");
     std::puts(
         "| model | card | agents | ctx | slots first | first ms | second chat | slots after | ms after | first chat "
