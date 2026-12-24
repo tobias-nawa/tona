@@ -39,7 +39,7 @@ every `no` for a reason.
 - Stop inside a prompt chunk puts the overwritten state back, hip: the HIP engine stops at chunk and layer boundaries, where no state needs a copy (set_prefill_abort is the chunk predicate)
 - Stop inside a prompt chunk puts the overwritten state back, cuda: the CUDA engine stops at chunk boundaries only (#1638 for a stop inside a chunk)
 - KV row format of the Ornith family read from one table, hip: the AMD programs hard-set int8 and the registry says so for other values (models/kv_choice.h)
-- KV row format of the Ornith family read from one table, metal: f16 only on the Mac for these models; int8 rows exist for Ministral and Inkling (#1638)
+- KV row format of the Ornith family read from one table, metal: Ornith and Bolt read the table (backends/metal/kv_q8.h :: kv_q8_from_env); the Coder and Qwen 4 keep f16 planes (#1638)
 - Memory the load takes outside the plan, measured at start and kept for the next start, metal: the Mac measures the cost of a context with two trial builds at every start (backends/metal/auto_ctx.h)
 - First cells of the KV cache in VRAM, the rest in pinned RAM, hip: Ornith and Bolt have it, the Coder pins the whole cache (#1638)
 - First cells of the KV cache in VRAM, the rest in pinned RAM, metal: unified memory

@@ -61,7 +61,7 @@ title = "KV row format of the Ornith family read from one table"
 shared = ["core/memory/kv_rows.h"]
 hip = "no: the AMD programs hard-set int8 and the registry says so for other values (models/kv_choice.h)"
 cuda = "yes: backends/cuda/models/qwen4exp/q4_plan.h :: kv_rows"
-metal = "no: f16 only on the Mac for these models; int8 rows exist for Ministral and Inkling (#1638)"
+metal = "no: Ornith and Bolt read the table (backends/metal/kv_q8.h :: kv_q8_from_env); the Coder and Qwen 4 keep f16 planes (#1638)"
 
 [features.start_outside]
 title = "Memory the load takes outside the plan, measured at start and kept for the next start"
