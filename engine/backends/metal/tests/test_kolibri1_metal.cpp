@@ -346,6 +346,45 @@ void check_prefill_and_multislot(const tona::Kolibri1Model& model, tona::backend
     EXPECT(m_diffs == 0);
 }
 
+// The restore point in pieces (Backend::stash_head, stash_plane_bytes, stash_kv_rows), read in rows of 7 as the server
+// writes its checkpoint file through a small buffer, is byte for byte the whole stash; a second backend that loads it
+// (a restart) gives the logits of the first one bit for bit
+void check_stash_pieces(const tona::Kolibri1Model& model, tona::backend::Backend& be, const ModelCfg& cfg) {
+    const int V = (int)model.hp().vocab, P = 100;
+    std::vector<int32_t> seq(P + 1);
+    for (int i = 0; i <= P; i++) seq[i] = (i * 11 + 5) % V;
+    be.use_slot(0), be.reset();
+    be.prefill(seq.data(), P, nullptr);
+    be.save_state();
+    tona::backend::HostSnap whole, pieces;
+    be.stash(whole);
+    be.stash_head(pieces);
+    EXPECT(be.stash_in_pieces() && pieces.kv.empty());
+    const std::vector<size_t> planes = be.stash_plane_bytes();
+    for (size_t pl = 0; pl < planes.size(); pl++)
+        for (int r0 = 0; r0 < P; r0 += 7) {
+            const int rows = std::min(7, P - r0);
+            const uint8_t* src = be.stash_kv_rows(pl, (size_t)r0, (size_t)rows, nullptr);
+            pieces.kv.insert(pieces.kv.end(), src, src + (size_t)rows * planes[pl]);
+        }
+    const bool same = pieces.kv == whole.kv && pieces.state == whole.state && pieces.pool == whole.pool &&
+                      pieces.tokens == whole.tokens && pieces.pos == whole.pos;
+    const float* lg = be.forward(&seq[P], 1);
+    const std::vector<float> want(lg, lg + V);
+    be.commit(1);
+    tona::backend::CreateOptions co;
+    co.max_ctx = 256;
+    auto again = tona::backend::registry::create("metal", model, co);
+    again->unstash(pieces);
+    const float* lg2 = again->forward(&seq[P], 1);
+    const bool restart_eq = std::memcmp(lg2, want.data(), (size_t)V * 4) == 0;
+    again->commit(1);
+    printf("  stash in pieces (%s): byte-equal to the whole stash: %s; restart gives the same logits: %s\n", cfg.name,
+           same ? "yes" : "no", restart_eq ? "yes" : "no");
+    EXPECT(same);
+    EXPECT(restart_eq);
+}
+
 }  // namespace
 
 int main() {
@@ -386,6 +425,7 @@ int main() {
         auto be = tona::backend::registry::create("metal", model, co);
         check_oracle_and_widths(model, *be, cfg);
         check_prefill_and_multislot(model, *be, cfg);
+        check_stash_pieces(model, *be, cfg);
     }
     std::remove(path.c_str());
     if (g_fail != 0) {

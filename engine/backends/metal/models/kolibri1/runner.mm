@@ -288,21 +288,37 @@ void Runner::load_state() {
 }
 
 void Runner::stash(backend::HostSnap& out) const {
+    stash_head(out);
+    const size_t kvb = (size_t)out.pos * layout_.kv_stride;
+    out.kv.resize((size_t)layout_.n_sparse * kvb);
+    uint8_t* k = out.kv.data();
+    for (uint32_t i = 0; i < layout_.n_sparse; i++) std::memcpy(k, stash_kv_rows(i, 0), kvb), k += kvb;
+}
+
+// One plane per sparse layer (its NVFP4 K and V of a position, kv_stride bytes), in the order stash() copies them
+std::vector<size_t> Runner::stash_plane_bytes() const {
+    return std::vector<size_t>(layout_.n_sparse, layout_.kv_stride);
+}
+
+// What stash() fills except the KV rows: the sliding-window rings, the block sums of the sparse layers and the tokens
+void Runner::stash_head(backend::HostSnap& out) const {
     const Slot& s = cur();
     if (!s.snap) throw std::runtime_error("Metal backend: stash without a save point");
+    out.kv.clear();
     out.state.resize(layout_.ring_bytes + 4);
     uint8_t* p = out.state.data();
     for (const Buf& b : ring_buffers(s.st.saved)) std::memcpy(p, b.b.contents, b.b.length), p += b.b.length;
     std::memset(p, 0, 4);
-    const size_t kvb = (size_t)s.snap_pos * layout_.kv_stride;
-    out.kv.resize((size_t)layout_.n_sparse * kvb);
-    uint8_t* k = out.kv.data();
-    for (uint32_t i = 0; i < layout_.n_sparse; i++) std::memcpy(k, s.st.kv_nvfp4[i].b.contents, kvb), k += kvb;
     const size_t blkb = (size_t)(s.snap_pos / layout_.pool_block) * KOLIBRI_NVFP4_HEAD_BYTES;
     out.pool.resize((size_t)layout_.n_sparse * blkb);
     uint8_t* pb = out.pool.data();
     for (uint32_t i = 0; i < layout_.n_sparse; i++) std::memcpy(pb, s.st.blk_sum[i].b.contents, blkb), pb += blkb;
     out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
+}
+
+// Row `row0` of a plane in place (shared memory): the rows of a sparse layer are the prefix of its buffer
+const uint8_t* Runner::stash_kv_rows(size_t plane, size_t row0) const {
+    return static_cast<const uint8_t*>(cur().st.kv_nvfp4[plane].b.contents) + row0 * layout_.kv_stride;
 }
 
 size_t Runner::stash_bytes() const {

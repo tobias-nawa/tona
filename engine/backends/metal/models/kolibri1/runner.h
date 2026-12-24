@@ -40,6 +40,9 @@ public:
     void save_state();
     void load_state();
     void stash(backend::HostSnap& out) const;
+    std::vector<size_t> stash_plane_bytes() const;
+    void stash_head(backend::HostSnap& out) const;
+    const uint8_t* stash_kv_rows(size_t plane, size_t row0) const;
     size_t stash_bytes() const;
     void unstash(const backend::HostSnap& in);
     bool snap_fits(const backend::HostSnap& in) const;
