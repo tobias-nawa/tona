@@ -17,9 +17,10 @@ const std::vector<int>& context_steps() {
 
 double kv_budget_bytes(const ContextBudget& b, int ctx) {
     if (b.agents <= 0 || ctx <= 0 || b.kv_bytes_per_pos <= 0) return 0;
-    if (!b.dynamic_kv || b.agents == 1) return static_cast<double>(ctx) * b.kv_bytes_per_pos * b.agents;
+    const double in_vram = static_cast<double>(std::min(ctx, std::max(0, b.hot_cells)));
+    if (!b.dynamic_kv || b.agents == 1) return (static_cast<double>(ctx) * b.agents - in_vram) * b.kv_bytes_per_pos;
     const int init_step = std::min(ctx, kDynamicKvInit);
-    return (static_cast<double>(ctx) + static_cast<double>(b.agents - 1) * init_step) * b.kv_bytes_per_pos;
+    return (static_cast<double>(ctx) - in_vram + static_cast<double>(b.agents - 1) * init_step) * b.kv_bytes_per_pos;
 }
 
 int plan_context(const ContextBudget& b) {

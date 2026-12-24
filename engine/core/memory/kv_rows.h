@@ -120,6 +120,10 @@ struct BackendRow {
     // graphics memory (CUDA: backends/cuda/models/qwen4exp/q4_mtp.cu, core/memory/kv_place.h "MTP layer stays whole"),
     // those too, so `drafter_bytes` then holds nothing and the RAM side does not count them
     int64_t drafter_vram_bytes = 0;
+    // The engine keeps the first cells of every cache layer in graphics memory (core/memory/kv_place.h KvSplit, policy
+    // kOrnithFamilyKvPolicy) and only the cells above that head in pinned RAM. HIP: qwen35moe and nemotron_h call
+    // plan_kv_split; qwen4exp has no head (whole cache pinned above 0.4 GB). CUDA: backends/cuda/kv_plan.h.
+    bool hot_head = false;
 };
 
 struct Model {
@@ -169,7 +173,8 @@ constexpr int64_t layer_of(const Layout& l, Fmt f) { return row_bytes(f, l.n_kv,
 // `mtp_whole`: the MTP layer's K and V stay whole in VRAM (qwen35moe: plan_kv_split puts the MTP layer first in the
 // budget, in RAM only when the budget cannot hold it); otherwise they follow the main cache into RAM (qwen4exp:
 // kv_host_ above 0.4 GB)
-constexpr BackendRow hip_ram(const Layout& l, bool mtp, const Indexer& x = kNoIndexer, bool mtp_whole = false) {
+constexpr BackendRow hip_ram(const Layout& l, bool mtp, const Indexer& x = kNoIndexer, bool mtp_whole = false,
+                             bool head = false) {
     const int64_t mtp_kv = mtp ? layer_of(l, kOrnithFamilyHip) : 0;
     return {row_of(l, kOrnithFamilyHip),
             mtp_whole ? 0 : mtp_kv,
@@ -178,7 +183,8 @@ constexpr BackendRow hip_ram(const Layout& l, bool mtp, const Indexer& x = kNoIn
             false,
             kMaxAgentsAll,
             indexer_vram_only(l, x),
-            (mtp_whole ? mtp_kv : 0) + (mtp ? indexer_pool_bytes(x) : 0)};
+            (mtp_whole ? mtp_kv : 0) + (mtp ? indexer_pool_bytes(x) : 0),
+            head};
 }
 constexpr BackendRow cuda_family(const Layout& l, bool mtp, int agents = kMaxAgentsAll, const Indexer& x = kNoIndexer) {
     const bool split = kOrnithFamilyCudaPlaceIsSplit != 0;
@@ -187,7 +193,7 @@ constexpr BackendRow cuda_family(const Layout& l, bool mtp, int agents = kMaxAge
             // is the cache the rows count against the card
             !split && mtp ? layer_of(l, Fmt::F16) : 0, split ? Placement::Split : Placement::Vram,
             split ? 0.0 : kOrnithFamilyVramShare, false, agents, indexer_vram_only(l, x),
-            mtp ? (split ? layer_of(l, Fmt::F16) : 0) + indexer_pool_bytes(x) : 0};
+            mtp ? (split ? layer_of(l, Fmt::F16) : 0) + indexer_pool_bytes(x) : 0, split};
 }
 // Metal: Qwen4 and the Coder keep the pooled indexer rows next to every cache layer, and their MTP layer the raw key
 // too (qwen4exp/seq.mm: "raw only for the MTP head's layers"); the cache format is the start format of the family row
@@ -221,13 +227,13 @@ constexpr int64_t kInklingDrafterRow = row_bytes_f16(8, 128);
 inline constexpr Model kModels[] = {
     {"coder-iq1_m", kCoderLayout, hip_ram(kCoderLayout, true, kQsaIndexer),
      cuda_family(kCoderLayout, true, kMaxAgentsAll, kQsaIndexer), metal_family(kCoderLayout, kQsaIndexer, true)},
-    {"ornith-1.5-35b-a3b", kOrnithLayout, hip_ram(kOrnithLayout, true, kNoIndexer, true),
+    {"ornith-1.5-35b-a3b", kOrnithLayout, hip_ram(kOrnithLayout, true, kNoIndexer, true, true),
      cuda_family(kOrnithLayout, true), metal_family(kOrnithLayout, kNoIndexer, true)},
     {"qwen4-35b-a3b", kOrnithLayout, hip_ram(kOrnithLayout, true, kQsaIndexer),
      cuda_family(kOrnithLayout, true, kMaxAgentsAll, kQsaIndexer), metal_family(kOrnithLayout, kQsaIndexer, true)},
     {"nemotron-bolt-74b-a9b-24gb",
      kBoltLayout,
-     {row_of(kBoltLayout, kOrnithFamilyHip), 0, Placement::Ram, 0.0, false, 1},
+     {row_of(kBoltLayout, kOrnithFamilyHip), 0, Placement::Ram, 0.0, false, 1, 0, 0, true},
      cuda_family(kBoltLayout, false, 1),
      metal_family(kBoltLayout, kNoIndexer, false)},
     {"inkling-2-mini-iq3_s", kInklingLayout,
