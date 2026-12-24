@@ -277,3 +277,42 @@ floor: 79.5 ms at 32K, 85.4 ms at 128K.
   about 384 VGPRs (64 for Q and 128 for the accumulator per tile) against a limit of 256; it fits only at hd 128 (Bolt).
 - The Mac hint (bytes through on-chip memory) holds in part: the operand reads are the largest cost, but their cost
   here is not proportional to bytes (half the bytes saved 5%).
+
+## Test of the proposal: V^T reads before the softmax (kernel alone, no production change)
+
+Plan (before the run): `bench/micro/attn_opt.hip`, a copy of `k_fattn_prefill_wave` (hd 256, G 8, 16 waves, chunk 32)
+that reads the first NPRE V^T fragments of a step right after the scores and pins them there
+(`__builtin_amdgcn_sched_barrier`) so that the exp chain hides their latency. NPRE 0 is the kernel as it is; NPRE
+2, 4, 8 are the three read counts (stop when more reads bring no more). Proof: output bits identical to NPRE 0 and at
+least 2% faster at 32K and 128K in two processes. NPRE derived from the registers: the compiler report of the kernel
+shows 254 of 256 VGPRs, so 2 VGPRs are free and one half8 fragment takes 4; NPRE 2 is the most that fits, the others test
+the spill cost.
+
+Step 1 (remove the 3 spilled VGPRs) is moot: with the toolchain of this machine (ROCm 10.1, `-O2`) every instantiation
+of the wave kernel reports 0 spilled VGPRs and 0 scratch (hd 256: 254 to 255 VGPRs, occupancy 5; hd 128: 175 to 176
+VGPRs, occupancy 8). The 3 spills of 2026-11-19 came from another compiler.
+
+AMD's documents, second attempt: the ISA guide could not be fetched again, and a search for the RDNA4 hazard table and
+VGPR allocation step returned only the LLVM hazard recognizer for gfx1250. Not read; the compiler's register report is
+used.
+
+| NPRE | VGPRs (spilled) | 32K ms (two processes) | 128K ms (two processes) | Bits |
+|---|---|---|---|---|
+| 0 | 254 (0) | 189.84, 189.77 | 186.94, 186.78 | reference |
+| 2 | 255 (0) | 191.23, 191.01 (+0.7%) | 188.14, 188.20 (+0.7%) | identical |
+| 4 | 256 (4) | 196.30, 196.06 (+3.3%) | 193.19, 193.22 (+3.4%) | identical |
+| 8 | 256 (13) | 208.64, 208.57 (+9.9%) | 205.80, 206.06 (+10.1%) | identical |
+
+Result: no count is faster; the proposal is refuted for this kernel. NPRE 2 fits the registers and is 0.7% slower;
+more reads cost spills. The latency of the V^T reads is therefore not what the "V^T from registers" ablation measured
+(17.7 ms): with the loads placed before the softmax the cost stays. Nothing goes into the kernel; no bit gate,
+golden or A/B run was needed. Bolt (hd 128) and the other models using the kernel are unchanged because the kernel is.
+
+Rerun of `attn_ablate` with the committed file (two processes): full kernel 192.2 and 192.3 ms at 128K, 192.2 ms at 32K
+(first process 204.1 ms, a clock ramp, discarded); K operand from registers 187.0 to 188.1 ms, V^T operand from
+registers 174.2 to 174.5 ms, same as before.
+
+Open (not tried): why V^T reads cost more than K reads at equal bytes. Candidates: bank pattern of the V^T fragment reads
+(row stride 80 bytes against 528 for K), the position after the softmax chain, the interaction with the transposed
+b16 staging stores. A bank-conflict count (rocprofiler counters) or a variant with another V^T row stride would
+separate them.
