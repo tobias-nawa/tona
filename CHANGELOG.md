@@ -48,6 +48,7 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   decisions far back in the chat are answered right; the old build found none of the 15 decisions beyond its cap.
   Shortening a long chat takes about a third of the processor time (42.2 to 14.7 s over 46 replayed sessions, same
   prompts).
+- Lookback keeps a long text you paste whole when it fits the window with its answer, and when the window is too small it brings back the passages that your question names, word for word.
 - Lookback finds statements in other languages more often from an English question: a second short call after the
   summary writes search words in English and in the language you write in, and the search uses them only when the words
   of the sections find nothing. A question in another language about an English statement is not better yet.
@@ -156,9 +157,9 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   its GPU can really use. On a Mac with 16 GB it offers Ministral 3 14B for knowledge (37,013 positions) instead of a
   model that would not start. On Macs with 18 GB the setup recommends Ministral 3 with 57,468 tokens instead of
   Inkling 2 Mini, because Inkling leaves too little graphics memory beside other programs and answers could become
-  several times slower. 32 GB: Ministral 3 with 177,879, Ornith with 139,264, Bolt and Inkling with 262,144; all four
-  started without a warning of the engine. The setup leaves the top of what an idle desktop holds in graphics memory
-  (0.57 GB) free. DECIDE AT THE FREEZE (24 GB Ministral 3 and 32 GB Qwen4: checked on the freeze head).
+  several times slower. 24 GB: Ministral 3 with 108,444; 32 GB: Ministral 3 with 177,879, Ornith with 139,264, Qwen4
+  with 149,504, Bolt and Inkling with 262,144; the four models measured on a 32 GB Mac started without a warning of the
+  engine. The setup leaves the top of what an idle desktop holds in graphics memory (0.57 GB) free.
 - While a displaced chat is written to the SSD, other requests keep being answered.
 - On a Mac, stopping a question frees the engine at once: the next small answer comes after 2.7 s instead of 7.5 s (Inkling 2 Mini).
 - A busy engine is no longer reported as stopped in the app, `tona update`, `tona ocr` and `tona transcribe`; the app
