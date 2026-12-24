@@ -29,6 +29,23 @@ Conditions: quiet check before the starts: warning (load average 6.33 right afte
 threads); after: warning (load average 4.44, other programs 5.1%). Context sizes do not depend on load; they depend on
 the GPU memory other programs hold (0.60 GB in all four starts).
 
+## The shared rule for the reserve (`core/memory/second_chat.h`)
+
+Plan: the further conversations' reserve is chosen by `choose_second_chat` with the lone chat's context as the
+measure (Metal has no expert slots): the full first step of 16,384 cells, else 8,192, else none, while the lone chat
+keeps at least 90% (kContextLossShare) of the context it gets alone. Expectation from the table above: Ornith lands at
+8,192 cells and about 231,000 positions (16,384 cost 12.4%), Bolt at 16,384 and 262,144. One start each with
+`TONA_SEQS=2`, two chats at once, as above. Duration 1 min.
+
+| Model | Reserve chosen | Context with two | Lone chat alone | Loss | Two answers at once |
+|---|---|---|---|---|---|
+| Ornith 1.5 35B Q4_K_M | 8,192 cells, together | 231,424 | 254,976 | 9.2% | both back |
+| Bolt 74B 24 GB | 16,384 cells, together | 262,144 | 262,144 | 0 | both back |
+
+As expected. The start log names the choice ("second chat: two chats at the same time (reserve 8192 cells; a lone
+chat keeps a context of 231424 of 254976)"). Quiet check before: warning (load average 3.73, other programs 5.7% of
+the CPU threads); 0.60 GB of GPU memory held by other programs, as in the first starts.
+
 ### Test conditions
 
 - CPU: Apple M1 Max, 10 cores / 10 threads

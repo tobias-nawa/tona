@@ -76,6 +76,10 @@ public:
     // first use; semantics of backend::Backend (runner_slots.mm)
     bool kv_reserve(int64_t positions);
     bool slot_fits(int slot, int64_t positions) const;  // Backend::kv_fits
+    // Cells each further conversation starts with (second_chat.h; 0: the default first step), before its first use
+    void set_seq_step(int64_t cells) { seq_step_ = cells; }
+    int64_t first_cells(int s) const;
+    uint64_t cold_bytes() const;
     int kv_blocker() const { return blocker_; }
     bool slot_active(int s) const { return life_.active(s); }
     bool deactivate_slot(int s);
@@ -111,6 +115,7 @@ private:
     Pass pass_;
     Layout layout_;
     int64_t max_ctx_;
+    int64_t seq_step_ = 0;
     uint32_t vocab_;
     int chunk_;
     Buf logits_, head_;
