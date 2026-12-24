@@ -212,7 +212,16 @@ public:
 
     int seqs() const override { return run_->seqs(); }
     int slot() const override { return run_->slot(); }
-    void use_slot(int s) override { run_->use_slot(s); }
+    void use_slot(int s) override {
+        run_->use_slot(s);
+        sync_kv_pool();
+    }
+    bool slot_active(int s) const override { return run_->slot_active(s); }
+    bool deactivate_slot(int s) override {
+        if (!run_->deactivate_slot(s)) return false;
+        sync_kv_pool();
+        return true;
+    }
     bool vram_tick() override {
         const bool active = vram_tick_.tick(info_.vram_bytes, run_->stream());
         if (active) {
@@ -271,7 +280,8 @@ private:
     }
 
     void sync_kv_pool() {
-        for (int s = 0; s < run_->seqs(); ++s) kv_pool_.set_slot_state(s, true, run_->slot_kv_bytes(s), 0);
+        for (int s = 0; s < run_->seqs(); ++s)
+            kv_pool_.set_slot_state(s, run_->slot_active(s), run_->slot_kv_bytes(s), 0);
     }
 
     DeviceInfo dev_;

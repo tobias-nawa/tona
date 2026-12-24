@@ -77,18 +77,7 @@ MtpEngine::MtpEngine(const Qwen35MoeModel& m, const Weights& w, Scratch& sc, con
     slots_.resize(seqs);
     step_graphs_.resize(seqs);
     fill_graphs_.resize(static_cast<size_t>(seqs) * backend::BMAX);
-    const size_t kv_bytes = static_cast<size_t>(max_ctx_) * layout_.kv_half_one;
-    for (int s = 0; s < seqs; ++s) {
-        slots_[s].kv_k.alloc(kv_bytes);
-        slots_[s].kv_v.alloc(kv_bytes);
-        slots_[s].hlast.alloc(d * sizeof(float));
-        slots_[s].hlast_saved.alloc(d * sizeof(float));
-        slots_[s].hout.alloc(d * sizeof(float));
-        slots_[s].hlast.zero(st);
-        slots_[s].hlast_saved.zero(st);
-        slots_[s].hout.zero(st);
-        alloc_bytes_ += 2 * kv_bytes + 3 * d * sizeof(float);
-    }
+    alloc_bytes_ += alloc_slot(0, st);  // the other slots allocate when a conversation uses them (alloc_slot)
 }
 
 void MtpEngine::init_head(const Qwen35MoeModel& m, cudaStream_t st) {

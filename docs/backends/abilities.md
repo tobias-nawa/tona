@@ -20,9 +20,9 @@ backend use the same class.
 | `as_speculative` | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no |
 | `seqs` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `slot` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-| `slot_active` | no | no | no | yes | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no |
+| `slot_active` | no | no | no | yes | no | no | no | yes | no | yes | yes | yes | no | no | no | no | no | no | no |
 | `use_slot` | yes | no | no | yes | no | no | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-| `deactivate_slot` | no | no | no | yes | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no |
+| `deactivate_slot` | no | no | no | yes | no | no | no | yes | no | yes | yes | yes | no | no | no | no | no | no | no |
 | `kv_pool_stats` | no | no | no | yes | no | no | no | no | yes | no | yes | no | no | yes | no | no | no | no | yes |
 | `clock_hold` | no | no | no | yes | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no |
 | `needs_warm_up` | no | yes | yes | yes | yes | no | no | no | no | no | no | no | no | no | no | no | no | no | no |
@@ -75,9 +75,9 @@ backend use the same class.
 - `as_speculative`, the default answers from speculative_capable(): cpu, hip/granite_docling, hip/inkling, hip/mega, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `seqs`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling
 - `slot`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling
-- `slot_active`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
+- `slot_active`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/ministral3, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `use_slot`, #1638: hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling
-- `deactivate_slot`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
+- `deactivate_slot`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/ministral3, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `kv_pool_stats`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/nemotron_h, cuda/qwen4exp, metal/granite_docling, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe
 - `clock_hold`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `needs_warm_up`, #1638: cpu, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp

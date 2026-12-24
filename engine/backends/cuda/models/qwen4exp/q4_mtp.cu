@@ -83,23 +83,7 @@ Q4MtpEngine::Q4MtpEngine(const Qwen4ExpModel& m, const Q4Weights& w, Q4Scratch& 
     slots_.resize(cfg.seqs);
     step_graphs_.resize(cfg.seqs);
     fill_graphs_.resize(static_cast<size_t>(cfg.seqs) * backend::BMAX);
-    const size_t kv_bytes = static_cast<size_t>(max_ctx_) * layout_.kv_half_one;
-    const size_t raw_bytes = kern::q4_mtp_idx_raw_bytes(static_cast<int>(h_.idx_block), backend::BMAX, h_.idx_dim);
-    const size_t pool_bytes = static_cast<size_t>(
-        tona::kvrows::indexer_pool_total(max_ctx_, static_cast<int>(h_.idx_block), static_cast<int>(h_.idx_dim)));
-    for (int s = 0; s < cfg.seqs; ++s) {
-        slots_[s].kv_k.alloc(kv_bytes);
-        slots_[s].kv_v.alloc(kv_bytes);
-        slots_[s].idx_raw.alloc(raw_bytes);
-        slots_[s].idx_raw_saved.alloc(raw_bytes);
-        slots_[s].idx_pool.alloc(pool_bytes);
-        slots_[s].hlast.alloc(hcd * sizeof(float));
-        slots_[s].hlast_saved.alloc(hcd * sizeof(float));
-        slots_[s].hout.alloc(hcd * sizeof(float));
-        slots_[s].idx_raw.zero(st), slots_[s].idx_raw_saved.zero(st);
-        slots_[s].hlast.zero(st), slots_[s].hlast_saved.zero(st), slots_[s].hout.zero(st);
-        alloc_bytes_ += 2 * kv_bytes + 2 * raw_bytes + pool_bytes + 3 * hcd * sizeof(float);
-    }
+    alloc_bytes_ += alloc_slot(0, st);  // the other slots allocate when a conversation uses them (alloc_slot)
 }
 
 void Q4MtpEngine::encode_gr(const DevGR& gr, float* R_buf, float* inj_out, int nb, cudaStream_t st) {

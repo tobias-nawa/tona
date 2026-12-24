@@ -82,6 +82,9 @@ public:
     void on_unstash(int slot, cudaStream_t st);
     void on_reset(int slot, cudaStream_t st);
     void on_recover();
+    // Storage of one conversation slot: allocated when the slot is first used, freed when it is parked. Returns bytes.
+    size_t alloc_slot(int slot, cudaStream_t st);
+    void free_slot(int slot);
 
     void keep_logits(bool on);
     const float* logits(int slot) const;

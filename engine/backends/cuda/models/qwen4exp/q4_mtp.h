@@ -58,6 +58,9 @@ public:
     void on_unstash(int slot, cudaStream_t st);
     void on_reset(int slot, cudaStream_t st);
     void on_recover();
+    // Storage of one conversation slot: allocated when the slot is first used, freed when it is parked. Returns bytes.
+    size_t alloc_slot(int slot, cudaStream_t st);
+    void free_slot(int slot);
 
     void keep_logits(bool on);
     const float* logits(int slot) const;
@@ -67,6 +70,7 @@ public:
     const MtpStats& stats() const { return stats_; }
 
 private:
+    void free_graphs(int slot);
     void init_head(cudaStream_t st);
     void sync_vocab(Q4MtpSlot& s, const std::vector<int32_t>& tokens, int32_t next, cudaStream_t st);
     void encode_gr(const DevGR& gr, float* R_buf, float* inj_out, int nb, cudaStream_t st);

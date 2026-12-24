@@ -481,7 +481,7 @@ const float* Runner::forward(const int* slots, const int* n, int k, const int32_
     if (k < 1 || k > seqs()) throw std::logic_error("CUDA backend: invalid slot count in forward_multi");
     for (int i = 0; i < k; ++i) {
         if (slots[i] < 0 || slots[i] >= seqs()) throw std::logic_error("CUDA backend: slot index out of range");
-        if (slots_[slots[i]].pending_nb != 0) throw std::logic_error("CUDA backend: forward without commit");
+        require_ready_slot(slots[i]);
         if (n[i] < 1 || n[i] > backend::BMAX) throw std::logic_error("CUDA backend: pass width outside 1..8");
     }
     size_t row = 0;

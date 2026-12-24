@@ -22,6 +22,7 @@
 #include "base/env.h"
 #include "base/stall.h"
 #include "core/backend.h"
+#include "core/memory/slot_life.h"
 #include "models/kolibri1/kolibri1.h"
 
 namespace tona::cuda::kolibri {
@@ -120,19 +121,26 @@ public:
 
     int seqs() const { return static_cast<int>(slots_.size()); }
     int slot() const { return cur_slot_; }
+    // use_slot allocates the storage of a slot that holds none yet; deactivate_slot gives it back (slot 0 stays)
     void use_slot(int s) {
         if (s < 0 || s >= static_cast<int>(slots_.size())) throw std::out_of_range("CUDA kolibri1: slot out of range");
+        life_.ensure(s, [&](int k) { return alloc_slot_storage(k); });
         cur_slot_ = s;
     }
+    bool slot_active(int s) const { return life_.active(s); }
+    bool deactivate_slot(int s);
     const KolibriSeqState& cur() const { return slots_[cur_slot_]; }
     const KolibriSeqState& at(int s) const { return slots_[s]; }
     const KolibriSeqLayout& layout() const { return layout_; }
-    size_t allocated_bytes() const { return alloc_bytes_; }
+    size_t allocated_bytes() const { return alloc_bytes_ + life_.total_held_bytes(); }
     int64_t router_nans() const { return nan_rows_ + (prefill_ ? prefill_->router_nans() : 0); }
     bool nan_reported() const { return nan_reported_; }
     const OffloadStats* offload_stats() const { return offload_ ? &offload_->stats() : nullptr; }
 
 private:
+    size_t alloc_slot_storage(int s);
+    void free_slot_storage(int s);
+    bool any_pending_pass() const;
     size_t alloc_scratch();
     void run_slot(int slot_idx, const int32_t* tokens, int nb, float* host_logits);
     void run_slot_kernels(KolibriSeqState& st, int nb);
@@ -162,6 +170,7 @@ private:
     bool use_graph_ = false;
     int attn_splits_ = 16;
     int cur_slot_ = 0;
+    backend::SlotLife life_;  // slots 1.. hold no storage until a conversation uses them
     size_t alloc_bytes_ = 0;
     int64_t nan_rows_ = 0;
     bool nan_reported_ = false;

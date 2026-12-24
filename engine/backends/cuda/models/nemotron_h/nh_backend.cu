@@ -253,6 +253,8 @@ public:
     int seqs() const override { return run_->seqs(); }
     int slot() const override { return run_->slot(); }
     void use_slot(int s) override { run_->use_slot(s); }
+    bool slot_active(int s) const override { return run_->slot_active(s); }
+    bool deactivate_slot(int s) override { return run_->deactivate_slot(s); }
     bool vram_tick() override { return vram_tick_.tick(info_.vram_bytes, run_->stream()); }
     bool take_park_request() override { return vram_tick_.take_park_request(); }
 

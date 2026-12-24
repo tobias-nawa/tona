@@ -42,7 +42,9 @@ Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m,
     calibrate_dense_splits(h_.n_head, h_.n_head_kv, h_.head_dim);  // before the scratch is sized for the count
     sc_ = alloc_scratch(h_, kern::attn_splits(), sizeof(kern::StepParams), sizeof(kern::Q8Meta), stream_.get());
     slots_.reserve(seqs);
-    for (int s = 0; s < seqs; ++s) slots_.push_back(make_seq(h_, layout_, max_ctx_, stream_.get()));
+    life_.init(seqs);
+    slots_.resize(seqs);
+    slots_[0] = make_seq(h_, layout_, max_ctx_, stream_.get());
     if (w_.resident()) {
         graphs_.resize(static_cast<size_t>(seqs) * backend::BMAX);
     } else {
@@ -69,11 +71,9 @@ Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m,
         mtp_ = std::make_unique<MtpEngine>(m, w_, sc_, MtpConfig{max_ctx_, seqs, use_graphs_}, stream_.get());
         trunk_h_.alloc(static_cast<size_t>(seqs) * backend::BMAX * h_.d * sizeof(float));
     }
-    size_t init_kv_bytes = 0;
-    for (int s = 0; s < seqs; ++s) init_kv_bytes += slot_kv_bytes(s);
     alloc_bytes_ = sc_.total_bytes + pend_dn_qkv_.bytes() + pend_dn_ba_.bytes() +
-                   (offload_ ? offload_->allocated_bytes() : 0) + (mtp_ ? mtp_->allocated_bytes() : 0) +
-                   trunk_h_.bytes() + static_cast<size_t>(seqs) * (3 * layout_.recurrent) + init_kv_bytes;
+                   (offload_ ? offload_->allocated_bytes() : 0) + trunk_h_.bytes();
+    life_.set_base_bytes(3 * layout_.recurrent + slot_kv_bytes(0) + (mtp_ ? mtp_->allocated_bytes() : 0));
     stream_.sync();
 }
 
@@ -236,7 +236,44 @@ bool Runner::snap_fits(const backend::HostSnap& in) const { return snap_fits_seq
 
 void Runner::use_slot(int s) {
     if (s < 0 || s >= seqs()) throw std::logic_error("CUDA backend: slot index out of range");
+    life_.ensure(s, [&](int k) { return alloc_slot_storage(k); });
     cur_slot_ = s;
+}
+
+// The recurrent states, the KV of the first step and the MTP head of slot s: what one more conversation costs
+size_t Runner::alloc_slot_storage(int s) {
+    slots_[s] = make_seq(h_, layout_, max_ctx_, stream_.get());
+    size_t bytes = 3 * layout_.recurrent + slot_kv_bytes(s);
+    if (mtp_) bytes += mtp_->alloc_slot(s, stream_.get());
+    stream_.sync();
+    return bytes;
+}
+
+void Runner::free_slot_storage(int s) {
+    stream_.sync();  // kernels and copies that still read the buffers
+    invalidate_slot_graphs(s);
+    for (int m = 0; m < backend::BMAX - 1 && !graphs_replay_.empty(); ++m)
+        graphs_replay_[static_cast<size_t>(s) * (backend::BMAX - 1) + m].reset();
+    if (mtp_) mtp_->free_slot(s);
+    slots_[s] = SeqState{};
+    fw_nb_[s] = 0;
+}
+
+void Runner::require_ready_slot(int s) const {
+    if (!life_.active(s)) throw std::logic_error("CUDA backend: forward on a slot without storage");
+    if (slots_[s].pending_nb != 0) throw std::logic_error("CUDA backend: forward without commit");
+}
+
+bool Runner::any_pending_pass() const {
+    for (const SeqState& s : slots_)
+        if (s.pending_nb != 0) return true;
+    return false;
+}
+
+bool Runner::deactivate_slot(int s) {
+    if (!life_.release(s, any_pending_pass(), [&](int k) { free_slot_storage(k); })) return false;
+    if (cur_slot_ == s) cur_slot_ = 0;
+    return true;
 }
 
 void Runner::invalidate_pass_window(int slot) { fw_nb_[slot] = 0; }

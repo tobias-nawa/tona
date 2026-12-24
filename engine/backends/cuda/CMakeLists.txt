@@ -17,6 +17,7 @@ add_library(tona_backend_cuda STATIC
     seq.cu
     offload.cu
     mtp.cu
+    mtp_slots.cu
     prefill.cu
     prefill_moe.cu
     prefill_early.cu
@@ -36,6 +37,7 @@ add_library(tona_backend_cuda STATIC
     models/qwen4exp/q4_seq_snap.cu
     models/qwen4exp/q4_seq_promote.cu
     models/qwen4exp/q4_mtp.cu
+    models/qwen4exp/q4_mtp_slots.cu
     models/qwen4exp/q4_prefill.cu
     models/qwen4exp/q4_prefill_moe.cu
     models/qwen4exp/q4_prefill_ring.cu
@@ -44,6 +46,7 @@ add_library(tona_backend_cuda STATIC
     models/qwen4exp/q4_prefill_qsa.cu
     models/qwen4exp/q4_runner.cu
     models/qwen4exp/q4_runner_state.cu
+    models/qwen4exp/q4_runner_slots.cu
     models/qwen4exp/q4_runner_moe.cu
     models/qwen4exp/q4_backend.cu
     models/nemotron_h/nh_weights.cu
@@ -70,6 +73,7 @@ add_library(tona_backend_cuda STATIC
     models/kolibri1/state.cu
     models/kolibri1/prefill.cu
     models/kolibri1/runner.cu
+    models/kolibri1/runner_slots.cu
     models/kolibri1/backend.cu
     kv_pieces.cu
     models/ministral3/forward.cu
