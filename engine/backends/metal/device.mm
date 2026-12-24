@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "backends/metal/gpu_in_use.h"
 #include "base/env.h"
 
 namespace tona::metal {
@@ -108,6 +109,7 @@ constexpr int64_t kKeepaliveMs = 500;
 }  // namespace
 
 Device::Device() {
+    others_in_use_ = gpu_in_use_bytes();
     dev_ = MTLCreateSystemDefaultDevice();
     if (!dev_) throw std::runtime_error("Metal: no device");
     queue_ = [dev_ newCommandQueue];

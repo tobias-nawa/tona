@@ -11,6 +11,7 @@
 #include <cctype>
 #include <cstring>
 
+#include "backends/metal/gpu_in_use.h"
 #include "core/hw.h"
 #include "core/hw/hw_macos_gpu.h"
 
@@ -79,6 +80,9 @@ void detect_macos(Hardware& h) {
     g.name = h.cpu;
     g.arch = chip_id(h.cpu);
     g.vram_total = gpu_working_set(h.ram_total, g.vram_estimated);
+    // What other programs hold in GPU memory now, before anything of ours is loaded (core/memory/unified_pool.h)
+    const int64_t in_use = metal::gpu_in_use_bytes();
+    g.vram_used = std::max<int64_t>(0, in_use), g.vram_used_unknown = in_use < 0;
     h.gpus.push_back(g);
 }
 

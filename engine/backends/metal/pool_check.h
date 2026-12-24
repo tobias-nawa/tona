@@ -5,31 +5,67 @@
 // sentence (core/memory/memory_refusal.h) instead of swapping the Mac. TONA_METAL_POOL_CHECK=0 turns it off.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <stdexcept>
 
 #include "base/env.h"
 #include "core/memory/budget.h"
 #include "core/memory/memory_refusal.h"
 #include "core/memory/priority.h"
+#include "core/memory/unified_pool.h"
 #include "models/inkling/vram_geometry.h"
 
 namespace tona::metal {
 
-// Throws the refusal when `needed` bytes (weights, buffers and the cache the load allocated) exceed the pool
-inline void refuse_if_pool_short(const char* model, int64_t needed, int64_t working_set) {
+struct PoolUse {
+    const char* model;
+    int64_t needed;       // weights, buffers and the cache the load allocated (or the model's own count of its peak)
+    int64_t working_set;  // MTLDevice.recommendedMaxWorkingSetSize
+    int64_t others;       // GPU memory of other programs before our load (gpu_in_use.h), -1: not readable
+    int64_t ctx = 0, per_pos = 0;  // the context and its bytes per position, for the context that would fit
+};
+
+// Above the line where other programs and the margin leave room (core/memory/unified_pool.h) a start still runs, so a
+// context set by hand is honored; one line says by how much it is over and what would fit
+inline void warn_if_slow(const PoolUse& u, int64_t pool) {
+    if (u.others < 0)
+        std::fprintf(stderr,
+                     "Metal: the GPU memory of other programs could not be read; counting %.2f GB, an idle "
+                     "desktop\n",
+                     (double)backend::kIdleDesktopGpuBytes / 1e9);
+    const int64_t usable =
+        backend::unified_usable_bytes(pool, u.others, backend::vram_reserve_bytes(backend::priority()));
+    if (u.needed <= usable) return;
+    const int64_t over = u.needed - usable;
+    std::fprintf(stderr,
+                 "Metal: %s holds %.2f GB more than the GPU memory left beside other programs (%.2f GB); answers can "
+                 "become several times slower",
+                 u.model, (double)over / 1e9, (double)usable / 1e9);
+    if (u.per_pos > 0 && u.ctx > 0)
+        std::fprintf(stderr, ". A context of %lld would fit",
+                     (long long)std::max<int64_t>(0, u.ctx - (over + u.per_pos - 1) / u.per_pos));
+    std::fprintf(stderr, "\n");
+}
+
+// Throws the refusal when the start exceeds the pool; above the line of other programs and the margin it warns
+inline void refuse_if_pool_short(const PoolUse& in) {
     if (env::integer("TONA_METAL_POOL_CHECK", 1) == 0) return;
+    PoolUse u = in;
+    // test only: the working set of a smaller Mac, to try its plan on this one
+    if (const int64_t mb = env::integer("TONA_TEST_METAL_WORKING_SET_MB", 0); mb > 0) u.working_set = mb << 20;
     const double ram_gb = backend::total_ram_bytes() / 1e9;
     const int64_t pool =
-        inkling::unified_pool_bytes(working_set, (int64_t)backend::total_ram_bytes(),
+        inkling::unified_pool_bytes(u.working_set, (int64_t)backend::total_ram_bytes(),
                                     (int64_t)(backend::effective_ram_reserve_gb(backend::priority(), ram_gb) * 1e9));
-    if (!inkling::unified_pool_short(needed, pool)) return;
+    if (!inkling::unified_pool_short(u.needed, pool)) return warn_if_slow(u, pool);
     backend::MemoryRefusal r;
-    r.model = model;
+    r.model = u.model;
     r.what = "memory";
     r.machine = "Mac";
     r.limit = backend::MemoryLimit::SystemGrant;
-    r.needed_bytes = needed;
+    r.needed_bytes = u.needed;
     r.free_bytes = r.total_bytes = pool;
     throw std::runtime_error(backend::memory_refusal_text(r));
 }

@@ -21,7 +21,7 @@ add_library(tona_backend_metal STATIC
     models/granite_docling/vision_metal.mm)
 target_include_directories(tona_backend_metal PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_options(tona_backend_metal PRIVATE -fobjc-arc)
-target_link_libraries(tona_backend_metal PUBLIC tona_model "-framework Metal" "-framework Foundation")
+target_link_libraries(tona_backend_metal PUBLIC tona_model "-framework Metal" "-framework Foundation" "-framework IOKit")
 set_property(GLOBAL APPEND PROPERTY TONA_REGISTERED_BACKENDS tona::metal)
 set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_metal)
 
@@ -66,7 +66,7 @@ add_dependencies(tona_backend_metal tona_metallib)
 tona_unit_test(metal_host SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_metal_host.cpp LIBS tona_model)
 tona_unit_test(gpu_gaps SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_gpu_gaps.cpp LIBS tona_model)
 tona_unit_test(keepalive SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_keepalive.mm
-    ${CMAKE_CURRENT_SOURCE_DIR}/keepalive.mm LIBS tona_model "-framework Metal" "-framework Foundation")
+    ${CMAKE_CURRENT_SOURCE_DIR}/keepalive.mm LIBS tona_model "-framework Metal" "-framework Foundation" "-framework IOKit")
 target_compile_options(test_keepalive PRIVATE -fobjc-arc)
 
 add_executable(test_dflash_metal ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_dflash_metal.cpp)

@@ -79,7 +79,8 @@ public:
         info_.name = device_name(dev_.dev());
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated() + run_.dspark_bytes();
         info_.unified_heap_bytes = dev_.allocated();
-        refuse_if_pool_short("Inkling", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize);
+        refuse_if_pool_short({"Inkling", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize,
+                              dev_.others_in_use()});
         kv_pool_.init(run_.seqs(), backend::priority());
         sync_kv_pool();
         info_.kv_bytes = (uint64_t)run_.seqs() * 2 * run_.layout().ring_bytes + kv_pool_.vram_kv_bytes();

@@ -63,7 +63,8 @@ public:
                                          run_.seqs(),      run_.kv_int8()};
         const int64_t needed =
             std::max<int64_t>((int64_t)info_.vram_bytes, ministral3::metal_needed_bytes(load, max_ctx_));
-        refuse_if_pool_short("Ministral 3", needed, (int64_t)dev_.dev().recommendedMaxWorkingSetSize);
+        refuse_if_pool_short({"Ministral 3", needed, (int64_t)dev_.dev().recommendedMaxWorkingSetSize,
+                              dev_.others_in_use(), max_ctx_, max_ctx_ > 0 ? (int64_t)info_.kv_bytes / max_ctx_ : 0});
         planned_peak_ = needed;
         log_device_memory("after the load");
     }

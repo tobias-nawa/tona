@@ -164,7 +164,10 @@ public:
             });
         }
         s.ram_gb = engine_ram_limit_gb(h.ram_total / GB);
-        if (const Gpu* g = pick(h)) s.vram_gb = std::floor(static_cast<double>(g->vram_total) / GB * 10) / 10;
+        if (const Gpu* g = pick(h)) {
+            s.vram_gb = std::floor(static_cast<double>(g->vram_total) / GB * 10) / 10;
+            s.vram_used_gb = static_cast<double>(std::max<int64_t>(0, g->vram_used)) / GB;  // others' GPU memory now
+        }
         s.drafter = default_drafter(s.model, s);
         s.seqs = kMeasuredSeqs;  // limits() below holds what the pages offer
         // The planner's context, as on the other platforms: the KV cache grows on demand (stepped KvPool), so the
@@ -185,7 +188,7 @@ public:
     // (total less the share kept for other programs), so a Mac that runs other work keeps its headroom. Where not
     // even the first step fits, the floor of 32K stays, the context of every Mac measurement.
     int auto_context(const Settings& s) const override {
-        const double room_gb = s.vram_gb > 0 ? std::min(s.vram_gb, s.ram_gb) : s.ram_gb;
+        const double room_gb = s.vram_gb > 0 ? unified_room_gb(s) : s.ram_gb;
         return plan_context({room_gb, resident_gb(s.model), kv_bytes_per_pos("metal", s.model, s.drafter), s.seqs});
     }
 
