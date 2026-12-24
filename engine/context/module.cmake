@@ -155,6 +155,11 @@ tona_unit_test(memory_select
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_memory_select.cpp
                LIBS tona_context ${TONA_THREAD_LIB})
 
+tona_unit_test(memory_thresholds
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_memory_thresholds.cpp
+               LIBS tona_context ${TONA_THREAD_LIB}
+               ARGS ${CMAKE_CURRENT_LIST_DIR}/tests/data)
+
 tona_unit_test(project_memory
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_project_memory.cpp
                LIBS tona_context ${TONA_THREAD_LIB})

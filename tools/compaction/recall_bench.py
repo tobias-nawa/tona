@@ -262,6 +262,24 @@ def compare(out, labels):
         print(f"{kind:<14}" + "".join(f"{c:>16}" for c in cells))
 
 
+def with_query_words(a, seed, qs, case, res, extra):
+    """The second try of the product: a question that found nothing is asked again with the words the model wrote for
+    it added to the text; the result of the second try replaces the empty one."""
+    words = json.loads(a.query_words.read_text()).get(str(seed), {})
+    empty = {q["id"] for q in res["queries"] if not q["taken"]}
+    retry = [
+        {"id": q["id"], "text": q["text"] + " " + " ".join(words.get(q["id"], []))} for q in qs if q["id"] in empty
+    ]
+    if not retry:
+        return res
+    second = a.out / f"s{seed}.{a.label}.retry.json"
+    cases = a.out / f"s{seed}.retry.json"
+    cases.write_text(json.dumps({**case, "queries": retry}))
+    again = {q["id"]: q for q in run_probe(a.probe, cases, second, extra)["queries"]}
+    res["queries"] = [again.get(q["id"], q) if q["id"] in empty else q for q in res["queries"]]
+    return res
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--probe", type=Path)
@@ -270,10 +288,11 @@ def main(argv=None):
     ap.add_argument("--turns", type=int, default=40)
     ap.add_argument("--probe-args", default="", help="extra arguments of the probe, one string")
     ap.add_argument("--words", type=Path, help="JSON {seed: {section index: [search words]}} from recall_words_gen.py")
+    ap.add_argument("--query-words", type=Path, help="JSON {seed: {query id: [words]}} from recall_query_words.py")
     ap.add_argument("--label", default="baseline")
     ap.add_argument(
         "--facts",
-        choices=("1", "2", "3", "4"),
+        choices=("1", "2", "3", "4", "5"),
         default="1",
         help="fact set; 2 and 3 were written after the options were fixed",
     )
@@ -295,6 +314,8 @@ def main(argv=None):
             case["extra_terms"] = json.loads(a.words.read_text()).get(str(seed), {})
         cases.write_text(json.dumps(case))
         res = run_probe(a.probe, cases, a.out / f"s{seed}.{a.label}.json", extra)
+        if a.query_words:
+            res = with_query_words(a, seed, qs, case, res, extra)
         rel = run_probe(a.probe, cases, a.out / f"s{seed}.relaxed.json", ["--cover", "0", "--min-terms", "1"])
         for r in score_session(qs, res, rel):
             r["session"] = seed

@@ -134,14 +134,16 @@ std::vector<Message> words_request(const std::vector<Message>& summary_request, 
     std::vector<Message> out = summary_request;
     out.push_back({"assistant", answer, "", {}});
     std::string ask =
-        "Now write the terms a person would type to find this section again without knowing its names: other names "
-        "for the same things, the general term, a plain description of what an identifier or setting does. Never "
-        "repeat a word of the section. Answer with one JSON object: \"" +
-        std::string(kWordsEn) + "\" holds up to " + std::to_string(kMaxDiffWordsPerList) +
-        " lower-case words or short phrases in English, \"" + kWordsUser + "\" holds up to " +
+        "Now write the words a person would type to find this section again. \"" + std::string(kWordsUser) +
+        "\" holds the key terms of the section (a thing, a setting, a place, a rule; not names, numbers or code, those "
+        "are found as they are) in the language of the user's messages (below): each term as the usual compound word, "
+        "then its separate parts, then one or two usual variants. \"" +
+        std::string(kWordsEn) +
+        "\" holds other English names and the general term for the same things. Never repeat a word of the section. Up "
+        "to " +
         std::to_string(kMaxDiffWordsPerList) +
-        " in the language of the user's messages (below). No word may stand in both lists: if the user writes English, "
-        "the second list holds other English terms, the way that user would put it.";
+        " lower-case words or short phrases per list. Answer with one JSON object with the keys \"" + kWordsEn +
+        "\" and \"" + kWordsUser + "\".";
     if (!user_sample.empty()) ask += "\n\nHow the user writes in this session:\n" + user_sample;
     out.push_back({"user", ask, "", {}});
     return out;
