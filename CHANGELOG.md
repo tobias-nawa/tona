@@ -32,6 +32,7 @@ under `research/`, the code of the engine, and measured speeds.
 
 ### Added
 
+- The app says under an answer when the engine cut it off: "The answer reached its length limit." or "The answer was ended because it kept repeating itself." The line stays when you reopen the chat. The engine marks the second case with the extra field `tona_stop: "loop"`.
 - Project memory (off by default): `tona memory on` keeps your lasting rules and decisions of a project and brings them into new chats of that project; `tona memory` lists, adds, deletes and switches it, and `[tona:no-memory]` starts a clean helper chat.
 - The app has a page for project memory: switch it on per project, see what Tona kept, delete single entries or all of
   them. It says when Lookback is off.

@@ -320,6 +320,9 @@ func (s *api) streamPlain(ctx context.Context, msgs []engine.Message, emit func(
 		}
 	}
 	answer := chats.Message{Role: "assistant", Content: text.String(), Reasoning: reasoning.String(), Stopped: stopped}
+	if !stopped {
+		answer.Ended = stream.Ended()
+	}
 	chats.ClipMessageToBudget(&answer, chats.MaxContent)
 	return answer, nil
 }

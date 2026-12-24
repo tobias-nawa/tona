@@ -12,6 +12,9 @@ import (
 )
 
 func (e *fakeEngine) handleRoute(w http.ResponseWriter, r *http.Request, state string) bool {
+	if handleEndedChat(w, r, state) {
+		return true
+	}
 	switch r.URL.Path {
 	case "/health", "/status":
 		e.writeStatus(w, state)

@@ -6719,6 +6719,22 @@
         <source>Stopped before the end.</source>
       </segment>
     </unit>
+    <unit id="chat.ended_length">
+      <notes>
+        <note category="context">Status note beneath an assistant answer that stopped because it reached its length limit.</note>
+      </notes>
+      <segment>
+        <source>The answer reached its length limit.</source>
+      </segment>
+    </unit>
+    <unit id="chat.ended_loop">
+      <notes>
+        <note category="context">Status note beneath an assistant answer that the engine ended because it kept repeating itself.</note>
+      </notes>
+      <segment>
+        <source>The answer was ended because it kept repeating itself.</source>
+      </segment>
+    </unit>
     <unit id="scheduled.agent_active">
       <notes>
         <note category="context">Notification status when the local background agent is active without memory readout.</note>

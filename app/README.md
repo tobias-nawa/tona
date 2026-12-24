@@ -177,6 +177,10 @@ The `Folder batch jobs` tab inside Scheduled runs a task across a local folder i
 | Rebuild, Export, and Reset | Use `Rebuild` (`POST /api/knowledge/rebuild`) to re-index shared workspace items, `Export` (`GET /api/knowledge/export`) to download JSON, or `Reset` (`POST /api/knowledge/reset`) to clear `knowledge.db` without modifying notes, documents, chats, or sources. |
 | Lookback v2 ledger API | Engine Lookback v2 ledger endpoints are exposed separately under `/api/knowledge/graph` and `POST /api/knowledge/ledger/item` (proxying `/tona/v1/context/ledger`). |
 
+## Ended answers
+
+When the engine cuts an answer off, the app writes one quiet line under it (the same style as `Stopped before the end.`): `The answer reached its length limit.` for `finish_reason` `length`, and `The answer was ended because it kept repeating itself.` when the engine adds its own field `tona_stop: "loop"` to the last chunk (the loop guard, `docs/use/environment.md`). The server stores the reason as `ended` (`length` or `loop`) with the answer, so the line is back after a reload. An answer that you stopped or that broke off shows only its own note, and a finished one shows none. The app has no continue action; send a follow-up such as `continue` to go on.
+
 ## Project memory
 
 `Project memory` in the sidebar (below `Knowledge`, which shows what Tona knows about your workspace; this page shows what a coding project asks every new chat to know) lists and edits the project memory of the engine through `/api/memory`. The app stores nothing of it: every call goes to `/tona/v1/memory` of the engine. It is off for a project until the switch `Remember across chats` is turned on (or `In all projects, also new ones`, which also covers future projects), and the page says what is stored before that. Nothing on the page asks for attention: the memory works by itself, and the page is for looking and correcting. Corrections also work in a chat ("forget that", "we use tabs now"). Entries are user data and are always drawn as text.
