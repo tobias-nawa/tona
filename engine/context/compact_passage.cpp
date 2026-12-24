@@ -107,8 +107,19 @@ std::string recall_passages(const Message* first, size_t n, const PassageAsk& as
     RecallOptions opts = options;
     opts.search_fallback = false;
     opts.requests = nullptr;
-    const auto hits = recall_steps(docs, request, 2, p.recall_cover, opts);
-    if (hits.empty()) return {};
+    // First what each named thing adds, then the next best by cover (the answer may stand in another passage with the
+    // same words), as far as the room goes
+    auto order = recall_steps(docs, request, 2, p.recall_cover, opts);
+    if (order.empty()) return {};
+    const size_t named = order.size();
+    const auto by_cover = recall_hits(docs, request, p.recall_cover, 2, opts);
+    const double floor = by_cover.empty() ? 0.0 : by_cover.front().cover * p.recall_cover;
+    for (const auto& h : by_cover) {
+        if (h.cover < floor) break;
+        const bool taken = std::any_of(order.begin(), order.begin() + static_cast<ptrdiff_t>(named),
+                                       [&](const RecallHit& o) { return o.cand == h.cand; });
+        if (!taken) order.push_back(h);
+    }
     // The heading and the position line of each passage are part of what the room pays for
     const std::string heading =
         "### Earlier section (a longer text: only the passages that match the request follow; the rest of the text "
@@ -123,7 +134,8 @@ std::string recall_passages(const Message* first, size_t n, const PassageAsk& as
     };
     std::vector<size_t> chosen;
     size_t used = count(heading);
-    for (const auto& h : hits) {
+    for (const auto& h : order) {
+        if (used + unit > cap_tokens) break;  // less room left than one passage
         const size_t t = count(shown(h.cand));
         if (used + t > cap_tokens) continue;
         used += t;

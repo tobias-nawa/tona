@@ -151,6 +151,7 @@ void test_small_window_returns_the_named_passage() {
         const std::string sent = sent_text(c);
         CHECK(sent.find(std::string("part number ") + shelf_code(k)) != std::string::npos);
         CHECK(sent.find("exists and is not shown") != std::string::npos);
+        std::printf("question %zu: %zu tokens of recall room, prompt %zu\n", k, c.recalled.tokens, c.prompt_tokens);
     }
 }
 
@@ -170,6 +171,28 @@ void test_several_names_in_one_question() {
         CHECK(names == 3 ? found == names : found >= kMaxFacts * 3 / 4);
         CHECK(c.prompt_tokens <= effective_ctx(p));
     }
+}
+
+// The asked name stands in five passages with the same words; the answer is only in the fourth
+void test_answer_in_a_later_passage() {
+    CompactParams p;
+    p.n_ctx = 131072;
+    Lcg g;
+    std::string doc;
+    size_t mention = 0;
+    while (tok(doc) < p.n_ctx * 19 / 10) {
+        if (mention < 5 && tok(doc) >= p.n_ctx * 19 / 10 * (2 * mention + 1) / 10) {
+            doc += "The invoice for pine was paid" + std::string(mention == 3 ? " on settlement day 20261224" : "") +
+                   ".\n";
+            mention++;
+            continue;
+        }
+        doc += "Line: shelf " + word(g) + " holds " + word(g) + " " + word(g) + " near " + word(g) + ".\n";
+    }
+    SessionStore store(4, 6000);
+    const Compacted c = serve(store, conversation(doc, "When was the invoice for pine paid?"), p);
+    CHECK(sent_text(c).find("settlement day 20261224") != std::string::npos);
+    std::printf("one name in five passages: %zu tokens of recall room\n", c.recalled.tokens);
 }
 
 // A question that names nothing in the text brings no passage
@@ -209,6 +232,7 @@ int main() {
     test_paste_in_a_chat_keeps_the_trigger();
     test_small_window_returns_the_named_passage();
     test_several_names_in_one_question();
+    test_answer_in_a_later_passage();
     test_unrelated_question_brings_nothing();
     test_passage_scoring_time();
     std::printf("test_lookback_longtext: all checks passed\n");
