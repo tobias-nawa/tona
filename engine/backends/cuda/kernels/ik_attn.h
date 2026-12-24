@@ -193,13 +193,14 @@ __device__ inline void ik_warp_key(const IkAttnArgs& a, const IkQuery& qy, int64
                                              qy.sink);
     const float mn = fmaxf(w.m, lg);
     // The running maximum mostly stays: then exp(0) is exactly 1 and the factor needs no exponential. The whole warp
-    // takes the same branch (the logit is the same on every lane after the reduction).
+    // takes the same branch (the logit is the same on every lane after the reduction). The updates are explicit fmaf
+    // because the compiler otherwise fuses another product when the factor is the constant 1.
     const float al = mn == w.m ? 1.0f : expf(w.m - mn), p = expf(lg - mn);
-    w.s = w.s * al + p;
-    w.o[0] = w.o[0] * al + p * v01.x;
-    w.o[1] = w.o[1] * al + p * v01.y;
-    w.o[2] = w.o[2] * al + p * v23.x;
-    w.o[3] = w.o[3] * al + p * v23.y;
+    w.s = fmaf(w.s, al, p);
+    w.o[0] = fmaf(w.o[0], al, p * v01.x);
+    w.o[1] = fmaf(w.o[1], al, p * v01.y);
+    w.o[2] = fmaf(w.o[2], al, p * v23.x);
+    w.o[3] = fmaf(w.o[3], al, p * v23.y);
     w.m = mn;
 }
 
