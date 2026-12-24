@@ -24,6 +24,7 @@
 #include "core/describe.h"
 #include "core/exit_codes.h"
 #include "core/flow.h"
+#include "core/model_memory.h"
 #include "core/module.h"
 #include "core/pkgs.h"
 #include "core/port.h"
@@ -339,7 +340,7 @@ void test_room() {
     expect(p.size() == 3 && p[1].ram_total == 64 && p[1].tona == 40 && p[1].programs == 20 && p[1].system == 4,
            "balanced on 64 GB: Tona 40, programs 20, system 4");
     expect(p[0].tona < p[1].tona && p[1].tona < p[2].tona, "work first keeps more for the user than Tona first");
-    expect(p[0].tona >= 31.6, "Tona keeps enough to pin all experts at 64 GB");
+    expect(p[0].tona >= model_memory_of("coder-iq1_m").pin_all_gb(), "Tona keeps enough to pin all experts at 64 GB");
     expect(room_plan(h, true, Priority::Balanced, 14.5).programs == kServerProgramsGb, "server programs");
     expect(room_plan(ref_pc(8, 16), false, Priority::Work, 14.5).tona >= kMinTonaGb, "never below the minimum");
     Settings s;

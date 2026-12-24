@@ -47,14 +47,12 @@ constexpr const char* MEASURED_SETUP = "RX 9060 XT 16 GB, Ryzen 9 9950X, 64 GB D
 // vram_gb recommend() gives the 16 GB reference PC (its free memory), so its estimate matches the card's rate
 constexpr double REFERENCE_VRAM_LIMIT_GB = 15.5;
 
-// From this RAM limit (KV cache already taken off) the engine pins all experts (backend/budget.h); below it they come
+// Below the RAM limit at which the engine pins all experts (backend/budget.h; model_memory.h pin_all_gb) they come
 // through the page cache. Measured on the Coder, decode code and prefill at 31.5 GB against 58 GB: 53.5 / 89.2 and
 // 772 / 1741 (research/measurements/2026-10-27-ram-limit.md). The bandwidth model does not see this step.
-constexpr double PIN_ALL_GB = 31.6;
 constexpr double UNPINNED_DECODE = 0.6, UNPINNED_PREFILL = 0.44;
-// RAM the pinned experts do not get: PIN_ALL_GB less the 25.2 GB of the Coder's experts
-constexpr double RAM_OVERHEAD_GB = 6.4;
-// RAM left for experts on the reference PC: 58 GB limit, 7.4 GB KV (2 conversations at 256K), the overhead above
+// RAM left for experts on the reference PC when its rate was measured: 58 GB limit, 7.4 GB KV (2 conversations at
+// 256K), 6.4 GB of overhead (the measurement date's value, kept as measured)
 constexpr double REFERENCE_RAM_FOR_EXPERTS_GB = 44;
 
 constexpr double REFERENCE_VRAM_GB = 15;  // the 16 GB card's size class
@@ -119,13 +117,8 @@ double disk_at(double mb_s, double DiskPoint::* f) {
     return P[std::size(P) - 1].*f;
 }
 
-// RAM at which this model's experts are all pinned: its experts plus the overhead. The Coder gives PIN_ALL_GB
-// (measured); the other models' value follows the same rule (unverified: measured only for the Coder).
-double pin_all_gb(const std::string& model) {
-    const auto* bytes = std::find_if(std::begin(MODEL_BYTES), std::end(MODEL_BYTES),
-                                     [&](const ModelBytes& x) { return model == x.id; });
-    return bytes == std::end(MODEL_BYTES) ? PIN_ALL_GB : bytes->traffic.experts_gb + RAM_OVERHEAD_GB;
-}
+// RAM at which this model's experts are all pinned: its experts plus the engine's terms (model_memory.h)
+double pin_all_gb(const std::string& model) { return model_memory_of(model).pin_all_gb(); }
 
 // RAM the KV cache of all agents takes: the row of the model (core/memory/kv_rows.h); none for a model whose cache sits
 // in graphics memory (Inkling, Ministral)
@@ -153,7 +146,7 @@ Machine machine_of(const Hardware& h, const Settings& s, const Gpu* g, const std
     const auto& mem = model_memory_of(model);
     const double room = s.vram_gb - engine_reserve_gb(s) - mem.vram_base_gb - (s.seqs - 1) * VRAM_SEQ_GB;
     m.fast_gb = std::max(0.0, room), m.short_gb = std::max(0.0, -room);
-    m.ram_gb = std::max(0.0, s.ram_gb - kv_ram_gb(s, model) - RAM_OVERHEAD_GB);
+    m.ram_gb = std::max(0.0, s.ram_gb - kv_ram_gb(s, model) - mem.ram_overhead_gb());
     m.ram_gbs = h.ram_gbs;
     m.drive_gbs = disk_mb_s(h) / 1000;
     return m;
@@ -290,14 +283,14 @@ public:
         }
         const Gpu* g = pick(h);
         Machine m = machine_of(h, s, g, model);
-        const bool unpinned = model == CURVE_MODEL && s.ram_gb - kv_ram_gb(s, model) < PIN_ALL_GB;
+        const bool unpinned = model == CURVE_MODEL && s.ram_gb - kv_ram_gb(s, model) < pin_all_gb(model);
         if (unpinned) m.decode_factor = UNPINNED_DECODE, m.prefill_factor = UNPINNED_PREFILL;
         const Anchor a = reference_anchor(*card, *r, *bytes);
         project(a, m, bytes->traffic, g && reference_class(h, *g), e);
         project_load(a, m, bytes->traffic, {std::min(s.seqs, max_agents_of(model)), static_cast<double>(s.ctx)}, e);
         const double mb_s = disk_mb_s(h);
-        const bool pinned = s.ram_gb - kv_ram_gb(s, model) >= PIN_ALL_GB;
         e.pinned = s.ram_gb - kv_ram_gb(s, model) >= pin_all_gb(model);
+        const bool pinned = e.pinned;
         e.load_s = disk_at(mb_s, pinned ? &DiskPoint::load_pinned_s : &DiskPoint::load_unpinned_s);
         return e;
     }

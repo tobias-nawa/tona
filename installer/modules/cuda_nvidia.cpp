@@ -156,7 +156,7 @@ public:
         const double room = s.vram_gb - engine_reserve_gb(s) - mem.vram_base_gb - (s.seqs - 1) * mem.vram_seq_gb;
         m.fast_gb = std::max(0.0, room), m.short_gb = std::max(0.0, -room);
         // the cache is in graphics memory here, so it takes no RAM; the context plan keeps its share of the card small
-        m.ram_gb = std::max(0.0, s.ram_gb - mem.ram_overhead_gb);
+        m.ram_gb = std::max(0.0, s.ram_gb - mem.ram_overhead_gb());
         m.ram_gbs = h.ram_gbs;
         m.drive_gbs = h.disk_speed.measured ? h.disk_speed.seq_mb_s / 1000.0 : 2.6;
         const bool same_class = g && g->vram_total >= 22 * GB && h.ram_total >= 45 * GB;
