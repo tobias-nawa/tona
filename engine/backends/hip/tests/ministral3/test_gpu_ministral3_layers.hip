@@ -23,7 +23,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
-#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -31,7 +30,6 @@
 #include "models/ministral3/ministral3.h"
 #include "models/ministral3/ref/ref_ministral3.h"
 #include "models/ref/ref_ops.h"
-#include "testing/mini_ministral3.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -206,11 +204,13 @@ int main(int argc, char** argv) {
 
 int run_all(int argc, char** argv) {
     tona::test::set_env("TONA_KV_FORMAT", "f16");
-    std::string path = argc > 1 ? argv[1] : "";
-    if (path.empty()) {
-        path = (std::filesystem::temp_directory_path() / "test_gpu_ministral3_layers.gguf").string();
-        tona::testing::write_mini_ministral3(path, true);
+    if (argc < 2) {
+        // The limits were measured on the six-layer mini fixture; a smaller built-in model is red
+        std::fprintf(stderr,
+                     "usage: test_gpu_ministral3_layers <six-layer mini fixture.gguf> (tools/backend_mini_check.py)\n");
+        return 2;
     }
+    const std::string path = argv[1];
     const tona::Mistral3Model m(path);
     std::vector<int32_t> seq(64);
     for (size_t i = 0; i < seq.size(); i++) seq[i] = (int32_t)((i * 7 + 3) % m.hp().vocab);
@@ -247,6 +247,9 @@ int run_all(int argc, char** argv) {
     bool fp8_skipped = false;
     fails += fp8_path_check(m, seq, fp8_skipped);
     if (fp8_skipped) std::printf("NOT RUN: the FP8 section\n");
-    std::printf(fails ? "FAILED: %d\n" : "all passed (without the FP8 section)\n", fails);
+    if (fails)
+        std::printf("FAILED: %d\n", fails);
+    else
+        std::printf(fp8_skipped ? "all passed (without the FP8 section)\n" : "all passed\n");
     return fails != 0;
 }
