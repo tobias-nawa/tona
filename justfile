@@ -571,7 +571,23 @@ _test-py:
         "$venv/bin/pip" install -q --require-hashes -r tools/tests/requirements.txt
         echo "$want" > "$venv/requirements.sha256"
     fi
-    PATH="$venv/bin:$PATH" "$venv/bin/python" -m pytest -c pyproject.toml tools/tests
+    # A skip is green in pytest, so a test could stop running unseen (#1645). The reasons this job accepts stand here, next
+    # to it; any other skip (a missing package, a tool CI has) fails the run. Not-built tools are no reason: this job
+    # builds the CPU engine first. Other systems miss more tools, so they add theirs.
+    expected=(
+        "could not import 'torch'"
+        "PowerShell \\(pwsh\\) is not installed"
+        "needs the real model's header"
+        "could not import 'cryptography"
+        "tona-recall-probe is not built"
+    )
+    if [ "$(uname -s)" != Linux ]; then
+        expected+=("flock" "Linux bash" "objcopy" "needs ps" "x86-64 only" "Windows" "shell script" "not installed in PATH"
+                   "no cmake" "no c\\+\\+ compiler" "lizard is not installed" "cmake is not installed")
+    fi
+    skips=()
+    for reason in "${expected[@]}"; do skips+=(--expected-skip "$reason"); done
+    PATH="$venv/bin:$PATH" "$venv/bin/python" -m pytest -c pyproject.toml tools/tests "${skips[@]}"
     "$venv/bin/python" -m unittest discover -s bench/ocr
 
 # Hints for the old names (issue #20); delete them after the next release

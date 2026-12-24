@@ -104,6 +104,18 @@ def measure_cpp(out: Path, jobs: int) -> Path:
     return xml
 
 
+# Skip reasons this job accepts (#1645): it builds no engine for pytest, so the tools are "not built" here. Any other
+# skip, such as a missing package, fails the run.
+EXPECTED_SKIPS = (
+    "could not import 'torch'",
+    r"PowerShell \(pwsh\) is not installed",
+    "needs the real model's header",
+    "could not import 'cryptography",
+    "tona and tona-server are not built",
+    "tona-recall-probe is not built",
+)
+
+
 def measure_python(out: Path) -> Path:
     env = {**os.environ, "COVERAGE_FILE": str(out / "python.coverage")}
     run(
@@ -118,6 +130,7 @@ def measure_python(out: Path) -> Path:
             "-c",
             "pyproject.toml",
             "tools/tests",
+            *[arg for reason in EXPECTED_SKIPS for arg in ("--expected-skip", reason)],
         ],
         env=env,
     )

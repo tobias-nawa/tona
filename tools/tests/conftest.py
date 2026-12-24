@@ -11,6 +11,16 @@ from pathlib import Path
 
 import pytest
 
+# The skip rule (#1645): hooks live in skip_policy.py, pytest finds them here
+from skip_policy import (  # noqa: F401
+    pytest_addoption,
+    pytest_collectreport,
+    pytest_configure,
+    pytest_runtest_logreport,
+    pytest_sessionfinish,
+    pytest_terminal_summary,
+)
+
 ROOT = Path(__file__).resolve().parents[2]
 for sub in ("tools/gates", "tools", "tools/cache_sim", "tools/papers", "scripts"):
     sys.path.insert(0, str(ROOT / sub))
