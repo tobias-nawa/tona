@@ -87,6 +87,13 @@ bool exceeds_room(const Message* first, size_t n, size_t cap_tokens, const Token
     return static_cast<double>(bytes) / bytes_per_token(first, n, count) > static_cast<double>(cap_tokens);
 }
 
+bool holds_long_user_text(const Message* first, size_t n, size_t cap_tokens, const TokenCounter& count) {
+    for (size_t i = 0; i < n; i++) {
+        if (first[i].role == "user" && exceeds_room(&first[i], 1, cap_tokens, count)) return true;
+    }
+    return false;
+}
+
 // After the passages the request names, the next best by cover (the answer may stand in another passage with the same
 // words) down to `min_cover` of the best
 static void add_next_best(std::vector<RecallHit>& order, const std::vector<RecallHit>& by_cover, double min_cover) {

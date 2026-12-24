@@ -321,6 +321,33 @@ void test_names_spread_over_three_texts() {
     for (const SpreadCase& k : cases) run_spread_case(k, p);
 }
 
+// Four and six pasted texts and one question that names one thing in each: every text comes back, the number of texts
+// follows from the room and not from a count
+void test_four_and_six_texts() {
+    CompactParams p;
+    p.n_ctx = 131072;
+    for (const size_t texts : {size_t{4}, size_t{6}}) {
+        std::vector<Message> msgs;
+        std::vector<size_t> asked;
+        for (size_t part = 0; part < texts; part++) {
+            msgs.push_back({"user", make_text(p.n_ctx * 7 / 10, 3, part * 3), "", {}});
+            msgs.push_back({"assistant", "Read.", "", {}});
+            asked.push_back(part * 3);
+        }
+        msgs.push_back({"user", spread_question(asked), "", {}});
+        SessionStore store(4, 6000);
+        const Compacted c = serve(store, msgs, p);
+        const std::string sent = sent_text(c);
+        size_t found = 0;
+        for (const size_t i : asked) found += sent.contains("part number " + shelf_code(i));
+        const size_t budget = static_cast<size_t>(p.recall_frac * static_cast<double>(effective_ctx(p)));
+        std::printf("%zu pasted texts: %zu of %zu found, room %zu of %zu tokens\n", texts, found, texts,
+                    c.recalled.tokens, budget);
+        CHECK(found == texts);
+        CHECK(c.recalled.tokens <= budget);
+    }
+}
+
 // A question that matches nothing brings nothing, also with three long texts in the chat
 void test_unrelated_question_with_three_texts() {
     CompactParams p;
@@ -365,6 +392,7 @@ int main() {
     test_three_long_texts_share_the_room();
     test_name_beside_similar_words();
     test_names_spread_over_three_texts();
+    test_four_and_six_texts();
     test_unrelated_question_with_three_texts();
     test_passage_scoring_time();
     std::printf("test_lookback_longtext: all checks passed\n");

@@ -17,6 +17,9 @@ namespace tona::context {
 // Bytes decide first (one token is at least one byte), the bytes per token of a sample decide the rest.
 bool exceeds_room(const Message* first, size_t n, size_t cap_tokens, const TokenCounter& count);
 
+// A text the user pasted (only this section can bring it back again) that is too long to return whole
+bool holds_long_user_text(const Message* first, size_t n, size_t cap_tokens, const TokenCounter& count);
+
 // The passages of the messages that the request names, chosen by what each adds to the request words already held
 // (rank.h recall_steps), within `cap_tokens`, shown in document order; empty when no passage holds two request words. A
 // passage is a run of whole lines (a line longer than a passage is split at a space).

@@ -289,14 +289,6 @@ std::string live_part(const Recalled& r) {
     return r.live.empty() ? std::string() : r.text.substr(std::min(r.settled_chars, r.text.size()));
 }
 
-// A text the user pasted (only this section can bring it back again) that is too long to return whole
-bool holds_long_user_text(const RecallCand& c, size_t cap, const TokenCounter& count) {
-    for (size_t i = 0; i < c.n; i++) {
-        if (c.first[i].role == "user" && exceeds_room(&c.first[i], 1, cap, count)) return true;
-    }
-    return false;
-}
-
 // What one candidate brings back: the named passages of a long user text (live), else the section whole or clipped
 struct RecallPart {
     std::string text;
@@ -306,7 +298,7 @@ struct RecallPart {
 RecallPart recall_part(const RecallCand& c, const PassageAsk& ask,
                        const std::unordered_map<std::string, std::string>& anchors, const CompactParams& p,
                        const RecallOptions& ro, const TokenCounter& count) {
-    if (holds_long_user_text(c, ask.share_tokens, count)) {
+    if (holds_long_user_text(c.first, c.n, ask.share_tokens, count)) {
         std::string t = recall_passages(c.first, c.n, ask, p, ro, count);
         if (!t.empty()) return {std::move(t), true};
     }
@@ -332,16 +324,20 @@ Recalled update_recall(const Snapshot& snap, const std::vector<Message>& msgs, s
     const std::string request = current_request(msgs);
     auto hits = recall_hits(docs, request, p.recall_cover, 2, ro);
     std::vector<bool> is_long(cands.size());
-    for (size_t i = 0; i < cands.size(); i++) is_long[i] = holds_long_user_text(cands[i], cap, count);
+    for (size_t i = 0; i < cands.size(); i++) is_long[i] = holds_long_user_text(cands[i].first, cands[i].n, cap, count);
     add_spread_hits(hits, docs, is_long, request, p, ro);
     size_t added = 0;
     std::string live_text;
     size_t live_tokens = 0;
     for (size_t at = 0; at < hits.size(); at++) {
-        if (added >= p.recall_sections || rec.tokens + live_tokens >= budget) break;
+        const bool long_text = is_long[hits[at].cand];
+        if (rec.tokens + live_tokens >= budget) break;
+        if (!long_text && added >= p.recall_sections)
+            continue;  // whole sections: a count of shares; pasted texts: the room
         const RecallCand& c = cands[hits[at].cand];
-        // The room left is shared by the sections still to come: one long section may use all of it, three get a third
-        const size_t to_come = std::min<size_t>(p.recall_sections - added, hits.size() - at);
+        // The room left is shared by the sections still to come: one long text may use all of it, three get a third
+        const size_t left = hits.size() - at;
+        const size_t to_come = long_text ? left : std::min<size_t>(p.recall_sections - added, left);
         const size_t free_room = (budget - rec.tokens - live_tokens) / std::max<size_t>(to_come, 1);
         const RecallPart part = recall_part(c, {request, free_room, cap}, sup_anchors, p, ro, count);
         const size_t n = count(part.text);
