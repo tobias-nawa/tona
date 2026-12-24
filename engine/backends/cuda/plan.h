@@ -183,8 +183,8 @@ struct OffloadPlan {
     int prefill_chunk = 0;
     int borrow_layers = 0;       // tail layers whose expert VRAM prefill borrows: the pool and the early-copy banks
     int borrow_pool_layers = 0;  // of those, the layers the pool alone covers
-    size_t lend_bytes =
-        0;  // bytes a loan (Backend::lend_scratch) may ask for; layers beyond the prefill part hold them
+    // Bytes a loan (Backend::lend_scratch) may ask for; layers beyond the prefill part hold them
+    size_t lend_bytes = 0;
     int64_t stage_cells = 0;  // cold KV cells the prefill stages in VRAM (kv_cold_stage.h), inside the prefill pool
     size_t stage_wanted_bytes = 0;  // what the staging would take where the loan is too small for it (it is then off)
     int ring_depth = 0;  // prefetch ring of the Coder prefill: buffers and experts in each (inside the prefill pool)
