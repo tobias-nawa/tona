@@ -256,6 +256,17 @@ bool Mega::kv_reserve(int64_t positions) {
     return backend::kv_try_reserve(fits, [&] { ensure_kv_capacity(s, positions); });
 }
 
+int Mega::kv_blocker() const {
+    std::vector<size_t> held(static_cast<size_t>(n_seqs_), 0);
+    for (int s = 0; s < n_seqs_; s++) {
+        if (!slot_table_.is_active(s)) continue;
+        for (const SeqBuf& b : seq_bufs_)
+            if (b.kind == backend::SlotBufKind::VmmDevice || b.kind == backend::SlotBufKind::SteppedHost)
+                held[static_cast<size_t>(s)] += b.cur_bytes[s];
+    }
+    return backend::kv_blocker_slot(held, cur_slot_);
+}
+
 void Mega::shrink_slot_kv(int s) {
     if (!slot_table_.is_active(s)) return;
     const ShrinkPlan plan = scan_shrink(seq_bufs_, kv_vmm_, s);

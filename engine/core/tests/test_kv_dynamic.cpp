@@ -351,6 +351,19 @@ void test_live_kv_pos() {
     EXPECT(live_kv_pos({16381, 20000, false, true, 16383, 1}) == 16384);
 }
 
+// A failed grow names the other conversation that holds the most KV memory, never itself and never an empty one
+void test_kv_blocker_slot() {
+    using tona::backend::kv_blocker_slot;
+    EXPECT(kv_blocker_slot({}, 0) == -1);
+    EXPECT(kv_blocker_slot({100}, 0) == -1);
+    EXPECT(kv_blocker_slot({100, 0}, 0) == -1);
+    EXPECT(kv_blocker_slot({100, 40}, 0) == 1);
+    EXPECT(kv_blocker_slot({100, 40, 70}, 0) == 2);
+    EXPECT(kv_blocker_slot({100, 40, 70}, 2) == 0);
+    EXPECT(kv_blocker_slot({0, 0, 5}, 1) == 2);
+    EXPECT(kv_blocker_slot({7, 7, 7}, 1) == 0);  // equal holders: the lowest slot
+}
+
 }  // namespace
 
 int main() {
@@ -363,5 +376,6 @@ int main() {
     test_vmm_arena_va_exhaustion();
     test_stepped_and_vmm_slot_accounting();
     test_live_kv_pos();
+    test_kv_blocker_slot();
     return tona::test::finish("kv_dynamic");
 }
