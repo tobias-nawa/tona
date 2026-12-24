@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 #include "server/ocr/card_host.h"
 
+#include <atomic>
+#include <chrono>
 #include <mutex>
 
 namespace tona::server {
@@ -11,8 +13,17 @@ namespace {
 class EngineCardHost final : public mineru::GpuHost {
 public:
     EngineCardHost(std::shared_ptr<ModelSlot> slot, std::function<int64_t()> room)
-        : slot_(std::move(slot)), room_(std::move(room)) {}
+        : slot_(std::move(slot)), room_(std::move(room)) {
+        if (slot_) {
+            std::lock_guard lk(slot_->card_mu);
+            slot_->card_release[this] = [this] { release(); };
+        }
+    }
     ~EngineCardHost() override {
+        if (slot_) {
+            std::lock_guard lk(slot_->card_mu);
+            slot_->card_release.erase(this);
+        }
         if (Engine* e = engine()) {
             e->run_on_card([this](backend::Backend&) { take_back(); });
             e->on_chat_waiting({});
@@ -36,6 +47,7 @@ public:
         std::lock_guard lk(mu_);
         drop_ = std::move(drop);
     }
+    double return_ms() const override { return return_ms_.load(); }
     bool wait_free(std::chrono::milliseconds max) override {
         Engine* e = engine();
         return e && e->wait_no_chat(max);
@@ -74,9 +86,33 @@ private:
         backend::Backend& be_;
     };
 
+    // The model of the slot goes (a swap or an idle unload): the parts built in the lent range are dropped and the
+    // range is returned on the engine thread, between two calls, before the engine and the backend are destroyed. The
+    // next call finds the new engine, hooks it, and builds anew, or the page reads on the CPU.
+    void release() {
+        if (Engine* e = engine()) {
+            e->run_on_card([this](backend::Backend&) { take_back(); });
+            e->on_chat_waiting({});
+        } else {
+            std::function<void()> drop;
+            {
+                std::lock_guard lk(mu_);
+                drop = drop_;
+            }
+            if (drop) drop();
+            open_ = false;
+        }
+        be_ = nullptr;
+        hooked_ = false;
+    }
+
     Engine* engine() const { return slot_ ? slot_->engine.get() : nullptr; }
     void close_loan() {
-        if (open_ && be_) be_->return_scratch();
+        if (open_ && be_) {
+            const auto t0 = std::chrono::steady_clock::now();
+            be_->return_scratch();
+            return_ms_.store(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        }
         open_ = false;
         if (Engine* e = engine()) e->set_card_loaned(false);
     }
@@ -97,7 +133,8 @@ private:
     std::function<void()> drop_;
     backend::Backend* be_ = nullptr;  // engine thread
     bool open_ = false;               // engine thread: a loan is open
-    bool hooked_ = false;             // reader thread
+    std::atomic<double> return_ms_{0};
+    std::atomic<bool> hooked_{false};  // reader thread
 };
 
 }  // namespace

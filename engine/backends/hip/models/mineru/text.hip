@@ -48,7 +48,7 @@ public:
     void reserve_pages(const std::vector<SeqChunk>& chunks);
 
 private:
-    Mat upload_mat(const TensorInfo& t);
+    Mat upload_mat(const TensorInfo& t, const std::string& name);
     void run_pass(const std::vector<TextRow>& rows, const float* emb, const std::vector<int>& last_rows,
                   size_t first_out);
     void run_layer(const Layer& l, int64_t n, int max_at, const TextRow* info);
@@ -83,65 +83,74 @@ private:
     std::vector<int> seq_len_;
 };
 
-int64_t text_bytes(const ReaderBuild& b) {
-    const ReaderBytes need = reader_bytes(*b.text, *b.text_weights, *b.vision, *b.vision_weights, b.limits);
-    return need.text_weights + need.text_kv + need.text_work + 256 * 256;
-}
+static_assert(sizeof(TextRow) == 24, "the list of pieces counts text rows of 24 bytes");
 
-Mat HipText::upload_mat(const TensorInfo& t) {
+int64_t text_bytes(const ReaderBuild& b) { return pieces_bytes(text_pieces(b)); }
+
+Mat HipText::upload_mat(const TensorInfo& t, const std::string& name) {
     Mat m;
     m.type = t.type;
     m.k = static_cast<int>(t.dims[0]);
     m.n = static_cast<int>(t.dims.back());
     m.row_bytes = type_row_bytes(t.type, m.k);
-    uint8_t* p = arena_.take<uint8_t>(static_cast<int64_t>(t.bytes));
+    uint8_t* p = arena_.take<uint8_t>(name.c_str(), static_cast<int64_t>(t.bytes));
     check(hipMemcpyAsync(p, t.data, t.bytes, hipMemcpyHostToDevice, st_), "text weights to the card");
     m.w = p;
     return m;
 }
 
 HipText::HipText(const ReaderBuild& b, const GpuArena& lent)
-    : hp_(*b.text), limits_(b.limits), arena_(lent, text_bytes(b)) {
+    : hp_(*b.text), limits_(b.limits), arena_(lent, text_pieces(b)) {
     if (hp_.n_ctx > kTextMaxVisible)
         throw GpuFailed("the context is longer than the attention kernel of the reader holds");
     check(hipStreamCreateWithFlags(&st_, hipStreamNonBlocking), "stream");
     const TextWeights& w = *b.text_weights;
     const int64_t d = hp_.n_embd, kvd = int64_t{hp_.n_head_kv} * hp_.head_dim, ff = hp_.n_ff, rows = limits_.max_rows;
-    const int64_t pool = limits_.kv_tokens;
-    auto vec = [&](const TensorInfo* t) { return upload_f32(arena_, ref::f32_vector(*t), st_); };
+    const int64_t cache_rows = limits_.kv_tokens / kPageRows * kPageRows;  // whole pages
+    auto vec = [&](const std::string& name, const TensorInfo* t) {
+        return upload_f32(arena_, name, ref::f32_vector(*t), st_);
+    };
+    embd_ = upload_mat(*w.tok_embd, "x.tok_embd");
+    out_norm_ = vec("x.out_norm", w.out_norm);
+    Half* kv_k = arena_.take<Half>("kv.k", cache_rows * kvd * hp_.n_layer);
+    Half* kv_v = arena_.take<Half>("kv.v", cache_rows * kvd * hp_.n_layer);
+    size_t li = 0;
     for (const TextLayerWeights& l : w.layers) {
+        const std::string p = "x" + std::to_string(li) + ".";
         Layer y{};
-        y.q = upload_mat(*l.q), y.k = upload_mat(*l.k), y.v = upload_mat(*l.v), y.o = upload_mat(*l.o);
-        y.gate = upload_mat(*l.gate), y.up = upload_mat(*l.up), y.down = upload_mat(*l.down);
-        y.attn_norm = vec(l.attn_norm), y.ffn_norm = vec(l.ffn_norm);
-        y.q_bias = vec(l.q_bias), y.k_bias = vec(l.k_bias), y.v_bias = vec(l.v_bias);
-        y.k_cache = arena_.take<Half>(pool * kvd);
-        y.v_cache = arena_.take<Half>(pool * kvd);
+        y.q = upload_mat(*l.q, p + "q"), y.k = upload_mat(*l.k, p + "k"), y.v = upload_mat(*l.v, p + "v");
+        y.o = upload_mat(*l.o, p + "o"), y.gate = upload_mat(*l.gate, p + "gate");
+        y.up = upload_mat(*l.up, p + "up"), y.down = upload_mat(*l.down, p + "down");
+        y.attn_norm = vec(p + "attn_norm", l.attn_norm), y.ffn_norm = vec(p + "ffn_norm", l.ffn_norm);
+        y.q_bias = vec(p + "q_bias", l.q_bias), y.k_bias = vec(p + "k_bias", l.k_bias);
+        y.v_bias = vec(p + "v_bias", l.v_bias);
+        y.k_cache = kv_k + static_cast<int64_t>(li) * cache_rows * kvd;
+        y.v_cache = kv_v + static_cast<int64_t>(li) * cache_rows * kvd;
         layers_.push_back(y);
+        ++li;
     }
-    embd_ = upload_mat(*w.tok_embd);
-    out_norm_ = vec(w.out_norm);
     std::vector<float> inv(static_cast<size_t>(hp_.head_dim / 2));
     for (size_t i = 0; i < inv.size(); ++i) {
         inv[i] = 1.0f / std::pow(hp_.rope_base, static_cast<float>(2 * i) / static_cast<float>(hp_.head_dim));
     }
-    inv_freq_ = upload_f32(arena_, inv, st_);
-    x_ = arena_.take<float>(rows * d);
-    yq_ = arena_.take<float>(rows * d);
-    yk_ = arena_.take<float>(rows * kvd);
-    yv_ = arena_.take<float>(rows * kvd);
-    gate_ = arena_.take<float>(rows * ff);
-    up_ = arena_.take<float>(rows * ff);
-    proj_ = arena_.take<float>(rows * d);
-    norm_ = arena_.take<Half>(rows * d);
-    qh_ = arena_.take<Half>(rows * d);
-    att_ = arena_.take<Half>(rows * d);
-    act_ = arena_.take<Half>(rows * ff);
-    info_ = arena_.take<TextRow>(rows);
-    last_ = arena_.take<int>(limits_.max_seqs);
-    logits_ = arena_.take<float>(int64_t{limits_.max_seqs} * hp_.n_vocab);
+    inv_freq_ = upload_f32(arena_, "w.inv_freq", inv, st_);
+    x_ = arena_.take<float>("w.x", rows * d);
+    yq_ = arena_.take<float>("w.y", rows * d);
+    proj_ = arena_.take<float>("w.q", rows * d);
+    yk_ = arena_.take<float>("w.k", rows * kvd);
+    yv_ = arena_.take<float>("w.v", rows * kvd);
+    gate_ = arena_.take<float>("w.gate", rows * ff);
+    up_ = arena_.take<float>("w.up", rows * ff);
+    norm_ = arena_.take<Half>("w.h", rows * d);
+    qh_ = arena_.take<Half>("w.qr", rows * d);
+    att_ = arena_.take<Half>("w.att", rows * d);
+    act_ = arena_.take<Half>("w.act", rows * ff);
+    info_ = arena_.take<TextRow>("w.info", rows);
+    last_ = arena_.take<int>("w.last_rows", limits_.max_seqs);
+    logits_ = arena_.take<float>("w.logits", int64_t{limits_.max_seqs} * hp_.n_vocab);
     pages_per_seq_ = (hp_.n_ctx + kPageRows - 1) / kPageRows;
-    table_ = arena_.take<int>(int64_t{limits_.max_seqs} * pages_per_seq_);
+    table_ = arena_.take<int>("w.page_table", int64_t{limits_.max_seqs} * pages_per_seq_);
+    arena_.done();
     check(hipHostMalloc(reinterpret_cast<void**>(&host_logits_),
                         sizeof(float) * static_cast<size_t>(limits_.max_seqs) * hp_.n_vocab, hipHostMallocDefault),
           "pinned logits");
