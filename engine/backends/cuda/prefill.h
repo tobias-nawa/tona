@@ -18,6 +18,7 @@
 #include "backends/cuda/kernels/moe_tc_gemm.h"
 #include "backends/cuda/mtp.h"
 #include "backends/cuda/offload.h"
+#include "backends/cuda/prefill_stages.h"
 #include "backends/cuda/seq.h"
 #include "backends/cuda/weights.h"
 #include "core/backend_types.h"
@@ -118,6 +119,7 @@ private:
     void gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st);
     void run_deltanet_layer(SeqState& seq, uint32_t l, uint32_t dn_idx, int n_tok, cudaStream_t st);
     void run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx, int n_tok, int64_t pos0, cudaStream_t st);
+    void attn_out_proj(const DevAttn& at, float* attn_out, int n_tok, cudaStream_t st);
     void run_one_expert(const DevMoe& moe, const ExpPtrs& ep, const ExpBucket& bk, cudaStream_t st);
     void run_one_expert_slice(const DevMoe& moe, const ExpPtrs& ep, const ExpBucket& bk, int sidx);
     void run_vram_experts(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps, cudaStream_t st);
@@ -158,7 +160,9 @@ private:
     size_t stage_exp_stride_ = 0;
     cudaEvent_t ev_tasks_[2] = {};  // the host task list of region i is free again (its copy has run)
     int tasks_region_ = 0;
-    size_t tasks_cap_ = 0;  // entries of one region of h_moe_tasks_
+    StageTimer prof_;
+    bool stage_host_ = false;  // the experts being run are the streamed ones (labels of the stage table)
+    size_t tasks_cap_ = 0;     // entries of one region of h_moe_tasks_
     size_t stage_up_off_ = 0;
     size_t stage_down_off_ = 0;
 

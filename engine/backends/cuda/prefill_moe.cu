@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // MoE prefill bucketing, VRAM expert Tensor-Core GEMMs, and double-buffered async PCIe expert streaming.
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 
 #include "backends/cuda/kernels/dequant_elem.h"
@@ -103,11 +104,15 @@ bool PrefillEngine::run_experts_tc(const TcWeights& w, const std::vector<std::pa
     auto* d_tasks = reinterpret_cast<kern::MoeTcTask*>(m_.y0);
     cuda_check(cudaMemcpyAsync(d_tasks, tasks, task_bytes, cudaMemcpyHostToDevice, st), "pf moe_tc tasks");
     cuda_check(cudaEventRecord(ev_tasks_[region], st), "pf ev_tasks");
+    prof_.mark(st, stage_host_ ? "host_tasks" : "vram_tasks");
     kern::MoeTcGateUpArgs ga{m_.xn_f16, w.gate, w.up,    m_.all_idx, d_tasks, m_.w_f16,
                              w.row_g,   w.eb_g, w.row_u, w.eb_u,     d,       eff};
     kern::MoeTcDownArgs da{m_.w_f16, w.down, m_.all_idx, m_.all_w, d_tasks, m_.moe_acc, w.row_d, w.eb_d, d, eff};
-    return kern::launch_moe_tc_gate_up(w.type_g, w.type_u, n_tasks, ga, st) &&
-           kern::launch_moe_tc_down(w.type_d, n_tasks, da, st);
+    const bool gu = kern::launch_moe_tc_gate_up(w.type_g, w.type_u, n_tasks, ga, st);
+    prof_.mark(st, stage_host_ ? "host_gate_up" : "vram_gate_up");
+    const bool dn = gu && kern::launch_moe_tc_down(w.type_d, n_tasks, da, st);
+    prof_.mark(st, stage_host_ ? "host_down" : "vram_down");
+    return dn;
 }
 
 bool PrefillEngine::run_vram_experts_tc(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps,
@@ -179,6 +184,7 @@ void PrefillEngine::enqueue_host_batch(const HostLayerExps& he, const std::vecto
                                        size_t cnt, int buf_idx) {
     cudaStream_t cst = copy_stream_.get();
     uint8_t* base = m_.stage_raw[buf_idx];
+    prof_.copy_begin(cst);
     for (size_t i = 0; i < cnt; ++i) {
         const int e = host_exps[start + i];
         uint8_t* dst = base + i * stage_exp_stride_;
@@ -193,6 +199,7 @@ void PrefillEngine::enqueue_host_batch(const HostLayerExps& he, const std::vecto
                    "pf h2d down");
     }
     cuda_check(cudaEventRecord(ev_stage_[buf_idx], cst), "pf ev_stage");
+    prof_.copy_end(cst);
 }
 
 void PrefillEngine::build_buckets(uint32_t l, int n_tok, OffloadEngine* offload,
@@ -260,18 +267,25 @@ void PrefillEngine::run_moe_layer(uint32_t l, int n_tok, OffloadEngine* offload,
     kern::k_silu_mul_to_f16<<<(n_tok * sff + 255) / 256, 256, 0, st>>>(m_.y0, m_.y1, m_.a_f16, n_tok * sff);
     gemm_mat(moe.shexp_down, m_.a_f16, m_.sh_down, n_tok, st);
     cuda_check(cudaMemsetAsync(m_.moe_acc, 0, static_cast<size_t>(n_tok) * d * sizeof(int64_t), st), "pf zero acc");
+    prof_.mark(st, "moe_route_shexp");
     cuda_check(cudaStreamSynchronize(st), "pf sync route");
 
     std::vector<std::pair<int, int>> vram_exps;
     std::vector<int> host_exps;
+    const auto t_build = std::chrono::steady_clock::now();
     build_buckets(l, n_tok, offload, vram_exps, host_exps, st);
+    prof_.host_span_ms("host_buckets",
+                       std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_build).count());
 
     // Overlap first host expert batch PCIe transfer with all VRAM-resident expert GEMMs.
     const HostLayerExps& he = w_.layers()[l].host_exps;
     if (!host_exps.empty()) {
         enqueue_host_batch(he, host_exps, 0, std::min<size_t>(kStageBatch, host_exps.size()), 0);
     }
+    stage_host_ = false;
     run_vram_experts(moe, vram_exps, st);
+    prof_.mark(st, "vram_rest");
+    stage_host_ = true;
     for (size_t base = 0; base < host_exps.size(); base += kStageBatch) {
         const int cur = static_cast<int>((base / kStageBatch) & 1);
         const int nxt = cur ^ 1;
@@ -284,7 +298,9 @@ void PrefillEngine::run_moe_layer(uint32_t l, int n_tok, OffloadEngine* offload,
             enqueue_host_batch(he, host_exps, next_base, std::min<size_t>(kStageBatch, host_exps.size() - next_base),
                                nxt);
         }
+        prof_.mark(st, "host_prev");
         cuda_check(cudaStreamWaitEvent(st, ev_stage_[cur], 0), "pf wait stage");
+        prof_.mark(st, "host_wait_h2d");
         const uint8_t* raw = m_.stage_raw[cur];
         // The same kernel as for resident experts: a token's result does not depend on which experts the cache holds
         if (moe_tc_eligible(moe, cnt) && run_staged_experts_tc(moe, host_exps, base, cnt, raw, st)) {
@@ -304,8 +320,11 @@ void PrefillEngine::run_moe_layer(uint32_t l, int n_tok, OffloadEngine* offload,
         }
         cuda_check(cudaEventRecord(ev_free_[cur], st), "pf ev_free");
     }
+    prof_.mark(st, "host_rest");
+    stage_host_ = false;
     kern::k_moe_prefill_finish<<<n_tok, 256, 0, st>>>(m_.H, m_.moe_acc, m_.sh_down, moe.shexp_gate_inp.as<float>(),
                                                       m_.xn_f32, d);
+    prof_.mark(st, "moe_finish");
 }
 
 }  // namespace tona::cuda
