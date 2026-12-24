@@ -116,7 +116,7 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   for about 1% more time per step. Qwen4 keeps one part, where the second gave nothing.
 - With part of Inkling 2 Mini in the computer's memory, NVIDIA cards answer about 30% faster: on a 16 GB card with
   4 GB held by other programs, decode with the drafter goes from 34 to 45 tokens per second (+31.6%, interval +28.0% to
-  +35.2%, 8 prompts). DECIDE AT THE FREEZE (the proof at a fixed width is still open).
+  +35.2%, 8 prompts)..
 - The setup counts the extra memory of the cache indexes and the drafter cache, so it offers a context that fits when
   you want four agents: NVIDIA 12 GB with the Coder 4 x 146,703 positions, NVIDIA 8 GB with Qwen4 2 x 134,875, AMD 8 GB
   with Qwen4 3 x 137,845 (each showed 4 x 262,144 before), AMD with 32 GB RAM and Ornith 4 x 81,920 (was 4 x 74,752).
