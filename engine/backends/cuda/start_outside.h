@@ -123,4 +123,11 @@ inline uint64_t outside_measured(size_t free_before, size_t free_after, size_t a
     return lost > allocated ? lost - allocated : 0;
 }
 
+// How far the end of a load is below the reserve, as a reader means it: the reserve less what is already allocated
+// out of it (the Nemotron drafter's share, planned by raising the reserve), so the line appears only when it is true
+inline uint64_t outside_below_reserve(size_t end_free, size_t reserve, size_t in_reserve) {
+    const size_t base = reserve > in_reserve ? reserve - in_reserve : 0;
+    return end_free < base ? base - end_free : 0;
+}
+
 }  // namespace tona::cuda

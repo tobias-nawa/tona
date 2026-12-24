@@ -63,6 +63,15 @@ void test_bounds() {
     EXPECT(outside_measured(100 * M, 50 * M, 80 * M) == 0);  // never negative
 }
 
+// The reserve of a load with a drafter holds the drafter's share, which is allocated by the end: the line compares with
+// the reserve without it
+void test_below_reserve_leaves_out_what_is_allocated() {
+    EXPECT(outside_below_reserve(642 * M, 1712 * M, 944 * M) == 126 * M);  // Bolt: 768 base, ended at 642
+    EXPECT(outside_below_reserve(650 * M, 1712 * M, 944 * M) == 118 * M);
+    EXPECT(outside_below_reserve(770 * M, 768 * M, 0) == 0);        // Ornith at 770: not below
+    EXPECT(outside_below_reserve(100 * M, 500 * M, 900 * M) == 0);  // the drafter share above the reserve: no line
+}
+
 void test_broken_and_missing() {
     const auto dir = fresh_dir("tona-outside-c");
     std::filesystem::create_directories(dir);
@@ -91,6 +100,7 @@ int main() {
         test_store_and_read();
         test_a_large_first_value_corrects_itself();
         test_bounds();
+        test_below_reserve_leaves_out_what_is_allocated();
         test_broken_and_missing();
         test_entries_are_capped();
     });

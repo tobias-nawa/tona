@@ -61,11 +61,12 @@ inline void record_outside(const OutsideKey& k, const OffloadLimits& lim, const 
         std::fprintf(stderr, "VRAM plan: %.0f MiB outside our buffers not stored (above %.0f MiB or no folder)\n",
                      mib(outside), mib(bound));
     const size_t end_free = free_after > cache_to_grow ? free_after - cache_to_grow : 0;
-    if (end_free < lim.reserve_vram)
+    const uint64_t below = outside_below_reserve(end_free, lim.reserve_vram, a.in_reserve);
+    if (below > 0)
         std::fprintf(stderr,
-                     "VRAM plan: the load ends %.0f MiB below the reserve of %.0f MiB; %.0f MiB outside our "
-                     "buffers are counted at the next start\n",
-                     mib(lim.reserve_vram - end_free), mib(lim.reserve_vram), mib(outside));
+                     "VRAM plan: the load ends %.0f MiB below the reserve of %.0f MiB; %.0f MiB outside our buffers "
+                     "are counted at the next start\n",
+                     mib(below), mib(lim.reserve_vram - a.in_reserve), mib(outside));
 }
 
 }  // namespace tona::cuda
