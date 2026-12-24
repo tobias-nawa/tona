@@ -41,7 +41,7 @@ void test_head_when_cold_cells_are_cheap() {
     // a link so fast that the cold cells cost less than the slots: the head carries the full context
     const StepPrice price = price_of(0.1, 1e-7);
     const CachePlacement p = choose_cache(kRule, {price, slots_of(2), kHotAtBase}, 262144);
-    EXPECT(p.ctx == 262144 && !p.whole() && p.hot == kBase);
+    EXPECT(p.ctx == 262144 && !p.whole() && p.hot <= kBase);  // a smaller head gives slots back where cells are cheap
     EXPECT(p.short_ms <= base_limit(price, slots_of(2)));
 }
 
@@ -54,7 +54,7 @@ void test_cheap_slots_keep_the_asked_context() {
 void test_never_below_the_base() {
     const StepPrice price = price_of(5.0, 0.00064);
     const CachePlacement p = choose_cache(kRule, {price, slots_of(2), kHot}, 262144);
-    EXPECT(p.ctx >= kBase && p.whole() && p.short_ms <= base_limit(price, slots_of(2)));
+    EXPECT(p.ctx >= kBase && p.short_ms <= base_limit(price, slots_of(2)));
     EXPECT(choose_cache(kRule, {price_of(0.1, 0.00064), slots_of(1), kHot}, 40000).ctx == 40000);
 }
 
@@ -75,13 +75,27 @@ void test_asked_context_is_placed_not_lowered() {
     EXPECT(w.ctx == 262144 && w.whole());  // a full chat past the head costs more than the slots
     const StepPrice cheap = price_of(0.1, 1e-7);
     const CachePlacement s = place_cache(kRule, {cheap, slots_of(2), kHotAtBase}, 262144);
-    EXPECT(s.ctx == 262144 && !s.whole() && s.hot == kBase);
+    EXPECT(s.ctx == 262144 && !s.whole() && s.hot <= kBase);
     EXPECT(place_cache(kRule, {dear, slots_of(1), kHot}, 100000).ctx == 100000);
+}
+
+// Sparse attention reads at most `cap` cells per token from the cold part: a link on which every cold cell is dear
+// makes the whole cache the only choice for full attention, and a split cheap enough with the cap
+void test_sparse_attention_caps_the_cold_read() {
+    StepPrice dear = price_of(0.1, 0.00064);
+    const CachePlacement full = choose_cache(kRule, {dear, slots_of(1), kHotAtBase}, 262144);
+    EXPECT(full.whole() && full.ctx < 262144);
+    dear.cold_cell_cap = 2052;  // idx_top_k + idx_block of the Coder
+    const CachePlacement sparse = choose_cache(kRule, {dear, slots_of(1), kHotAtBase}, 262144);
+    EXPECT(sparse.ctx == 262144 && sparse.short_ms <= base_limit(dear, slots_of(1)));
+    // the cells one token reads never exceed the cap
+    EXPECT(sparse.full_ms <= dear.step_ms(sparse.slots) + dear.cold_ms_per_cell * dear.cold_cell_cap + 1e-9);
 }
 
 }  // namespace
 
 int main() {
+    test_sparse_attention_caps_the_cold_read();
     test_asked_context_is_placed_not_lowered();
     test_whole_when_cold_cells_are_dear();
     test_head_when_cold_cells_are_cheap();

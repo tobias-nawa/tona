@@ -18,6 +18,7 @@ namespace tona::backend {
 struct StepPrice {
     std::function<double(int slots)> step_ms;  // cache whole in VRAM, by the expert slots per layer (measured curve)
     double cold_ms_per_cell = 0.0;             // one cell of all layers read over the link in one step (bytes / rate)
+    double cold_cell_cap = 0.0;  // most cells one token reads past the head (sparse attention); 0: all of them
 };
 
 // What a backend's planner gives for a context and the cells of it that stay in VRAM: the slots per layer, 0 when the
@@ -45,7 +46,10 @@ namespace detail {
 
 inline CachePlacement price_of(const CacheRule& r, const StepPrice& p, int64_t ctx, int64_t hot, int slots) {
     const double cold = p.cold_ms_per_cell;
-    const auto cells_past = [&](int64_t fill) { return static_cast<double>(std::max<int64_t>(0, fill - hot)); };
+    const auto cells_past = [&](int64_t fill) {
+        const double cold = static_cast<double>(std::max<int64_t>(0, fill - hot));
+        return p.cold_cell_cap > 0.0 ? std::min(cold, p.cold_cell_cap) : cold;
+    };
     const double step = p.step_ms(slots);
     return {ctx, hot, slots, step + cold * cells_past(r.base_ctx), step + cold * cells_past(ctx)};
 }
@@ -68,10 +72,17 @@ struct Pair {
 inline Pair placements(const CacheRule& r, const CacheModel& m, int64_t ctx) {
     Pair p;
     const int whole_slots = m.slots(ctx, ctx);
-    const int64_t hot = std::min(m.hot_of(ctx), ctx);
-    const int split_slots = hot < ctx ? m.slots(ctx, hot) : 0;
     if (whole_slots > 0) p.whole = price_of(r, m.price, ctx, ctx, whole_slots);
-    if (split_slots > 0) p.split = price_of(r, m.price, ctx, hot, split_slots);
+    // The split: the head the policy keeps and every halving of it down to one grain. Fewer cells in the head give
+    // slots back (about a tenth of a slot per thousand cells) and cost cold reads, so the best one is not the policy's.
+    for (int64_t hot = std::min(m.hot_of(ctx), ctx); hot >= r.grain && hot < ctx; hot = hot / 2 / r.grain * r.grain) {
+        const int slots = m.slots(ctx, hot);
+        if (slots <= 0) continue;
+        const CachePlacement c = price_of(r, m.price, ctx, hot, slots);
+        if (p.split.slots <= 0 || c.short_ms < p.split.short_ms ||
+            (c.short_ms == p.split.short_ms && c.full_ms < p.split.full_ms))
+            p.split = c;
+    }
     return p;
 }
 
@@ -89,21 +100,34 @@ inline bool best_placement(const CacheRule& r, const CacheModel& m, double limit
     return true;
 }
 
+// The price per token the loss is measured against: the fastest admissible start at the base context, whole or split
+// (a chat at the base context fills it, so a short and a full chat are the same there); 0 where not even a whole cache
+// fits, the rule is then undecided
+inline double base_price(const CacheRule& r, const CacheModel& m, int64_t asked) {
+    const int64_t base = std::min(r.base_ctx, asked);
+    const Pair p = placements(r, m, base);
+    if (p.whole.slots <= 0) return 0.0;
+    return p.split.slots > 0 ? std::min(p.whole.short_ms, p.split.short_ms) : p.whole.short_ms;
+}
+
 }  // namespace detail
 
 // The largest context up to `asked` (and the placement of its cells) such that
 //   (a) a chat at the base context loses at most loss_share against the base context with the cache whole, and
 //   (b) a chat that fills the context is within loss_share of the better of the two placements (whole, split) at
 //       that context.
-// The base context itself is always allowed. A placement that fails (a) or (b) is never taken, so a split cache is
+// `base_ms` is the price per token of the base the loss is measured against; 0: the fastest admissible start at the
+// base context with this model's own price (a drafter on or off each has one, the better of both is the base of the
+// card). The base
+// context itself is always allowed. A placement that fails (a) or (b) is never taken, so a split cache is
 // only offered where its cold cells cost less than the slots a whole cache would take.
-inline CachePlacement choose_cache(const CacheRule& r, const CacheModel& m, int64_t asked) {
+inline CachePlacement choose_cache(const CacheRule& r, const CacheModel& m, int64_t asked, double base_ms = 0.0) {
     const int64_t base = std::min(r.base_ctx, asked);
     const int base_slots = m.slots(base, base);
     CachePlacement ok = detail::price_of(r, m.price, base, base, base_slots), probe;
     int64_t lo = base / r.grain * r.grain, hi = asked / r.grain * r.grain;  // lo is allowed, hi is tried first
     if (base_slots <= 0 || hi <= lo) return ok;
-    const double limit = m.price.step_ms(base_slots) / (1.0 - r.loss_share);
+    const double limit = (base_ms > 0.0 ? base_ms : detail::base_price(r, m, asked)) / (1.0 - r.loss_share);
     if (detail::best_placement(r, m, limit, hi, probe)) return probe;
     while (hi - lo > r.grain) {
         const int64_t mid = lo + (hi - lo) / 2 / r.grain * r.grain;
@@ -119,11 +143,13 @@ inline CachePlacement choose_cache(const CacheRule& r, const CacheModel& m, int6
 // The placement of the cells of a context that was asked for by number (it is not lowered): the admissible one of
 // choose_cache, else the one whose full chat is cheaper (the cells the user asked for must stay usable); slots 0: the
 // start does not fit either way
-inline CachePlacement place_cache(const CacheRule& r, const CacheModel& m, int64_t ctx) {
+inline CachePlacement place_cache(const CacheRule& r, const CacheModel& m, int64_t ctx, double base_ms = 0.0) {
     const int64_t base = std::min(r.base_ctx, ctx);
     const int base_slots = m.slots(base, base);
     CachePlacement out;
-    if (base_slots > 0 && detail::best_placement(r, m, m.price.step_ms(base_slots) / (1.0 - r.loss_share), ctx, out))
+    if (base_slots > 0 &&
+        detail::best_placement(r, m, (base_ms > 0.0 ? base_ms : detail::base_price(r, m, ctx)) / (1.0 - r.loss_share),
+                               ctx, out))
         return out;
     const detail::Pair p = detail::placements(r, m, ctx);
     if (p.split.slots <= 0 || (p.whole.slots > 0 && p.whole.full_ms <= p.split.full_ms)) return p.whole;

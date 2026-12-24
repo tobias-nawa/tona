@@ -114,9 +114,11 @@ public:
         OffloadLimits rule_lim = with_vision_reserved(lim, o);
         apply_cache_rule(m, dev_, sl, rule_lim, kv_opt);
         lim.max_ctx = rule_lim.max_ctx;
+        lim.enable_mtp =
+            rule_lim.enable_mtp;  // off where the start without the head is the faster one (cache_choice.h)
         const int64_t planned_ctx = lim.max_ctx;  // after the rule: only what the dense weights force counts as lowered
-        auto vp = plan_with_images(m, sl, kv_opt, lim, o);
-        const OffloadPlan& op = vp.op;
+        const auto vp = plan_with_images(m, sl, kv_opt, lim, o);
+        OffloadPlan op = vp.op;  // a copy: the profile path is set on it below
         lim = vp.lim;
         loan_.allow(vp.lend);
         note_lowered_ctx("CUDA backend", planned_ctx, lim.max_ctx, seqs);
@@ -132,7 +134,7 @@ public:
             cudaMemGetInfo(&f, &t);
             return f;
         };
-        vp.op.profile_path = o.profile_path;
+        op.profile_path = o.profile_path;
         w_ = std::make_unique<Weights>(m, op);
         vs.step(get_free, "weights", w_->total_bytes(), dev_round_loss().load());
         run_ = std::make_unique<Runner>(dev_, *w_, m,

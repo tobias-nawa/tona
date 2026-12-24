@@ -8,6 +8,7 @@
 #include "backends/cuda/cache_rule/cache_choice.h"
 #include "backends/cuda/cache_rule/moe_price.h"
 #include "backends/cuda/models/qwen4exp/q4_plan.h"
+#include "models/qwen4exp/drafter_gain_data.h"
 
 namespace tona::cuda {
 
@@ -25,7 +26,10 @@ struct Q4CacheInput {
 
 inline CacheChoiceInput q4_choice(const Q4CacheInput& in) {
     CacheChoiceInput c;
-    c.limits = in.limits, c.options = in.options, c.price = step_price(in.step, in.curve);
+    // the sparse attention of the Coder reads the selected blocks only, from the cold part too (q4_plan.h max_cells)
+    StepShape step = in.step;
+    step.cold_cell_cap = static_cast<double>(in.hp->idx_top_k) + in.hp->idx_block;
+    c.limits = in.limits, c.options = in.options, c.price = step_price(step, in.curve);
     c.plan = [&in](const OffloadLimits& lim, const KvPlanOptions& opt) {
         const OffloadPlan p = plan_kv_split<OffloadPlan>(in.shape, lim, opt, [&](const OffloadLimits& h) {
             return plan_q4_offload_vram(*in.weights, *in.hp, *in.layout, h, in.mtp_weight_bytes);
@@ -37,8 +41,14 @@ inline CacheChoiceInput q4_choice(const Q4CacheInput& in) {
     return c;
 }
 
+// The start with its MTP head as one more variant of the rule (cache_choice.h apply_head_choice); without a head
+// (switched off, no file) the plain rule
 inline bool q4_apply(const Q4CacheInput& in, bool ctx_auto, OffloadLimits& lim, KvPlanOptions& opt) {
-    return apply_cache_choice(q4_choice(in), ctx_auto, lim, opt);
+    CacheChoiceInput c = q4_choice(in);
+    if (!in.limits.enable_mtp || in.mtp_weight_bytes == 0) return apply_cache_choice(c, ctx_auto, lim, opt);
+    c.price_without_head = c.price;
+    c.price = backend::drafter_price(c.price, static_cast<int>(in.hp->n_expert), kQwen4ExpDrafterGain);
+    return apply_head_choice(c, ctx_auto, lim, opt);
 }
 
 }  // namespace tona::cuda

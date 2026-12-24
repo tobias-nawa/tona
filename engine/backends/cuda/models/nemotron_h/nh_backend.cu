@@ -129,8 +129,8 @@ public:
         apply_cache_rule(m, dev_, sl, shape, rule_lim, kv_opt);
         lim.max_ctx = rule_lim.max_ctx;
         const int64_t planned_ctx = lim.max_ctx;  // after the rule: only what the dense weights force counts as lowered
-        auto vp = plan_with_images(m, sl, kv_opt, lim, o, shape);
-        const NhOffloadPlan& op = vp.op;
+        const auto vp = plan_with_images(m, sl, kv_opt, lim, o, shape);
+        NhOffloadPlan op = vp.op;  // a copy: the profile path is set on it below
         lim = vp.lim;
         loan_.allow(vp.lend);
         note_lowered_ctx("CUDA nemotron_h_moe", planned_ctx, lim.max_ctx, seqs);
@@ -146,7 +146,7 @@ public:
             cudaMemGetInfo(&f, &t);
             return f;
         };
-        vp.op.base.profile_path = o.profile_path;
+        op.base.profile_path = o.profile_path;
         w_ = std::make_unique<NhWeights>(m, op);
         vs.step(get_free, "weights", w_->total_bytes(), dev_round_loss().load());
         run_ = std::make_unique<NhRunner>(dev_, *w_, m, max_ctx_, seqs, NhKvOptions{op.base.kv_hot, kv_int8});
