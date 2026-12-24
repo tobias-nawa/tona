@@ -67,3 +67,44 @@ change an answer, a stop on "do not measure" does not apply to this file's parts
    Otherwise the other two texts.
 4. Results are given as a sign test (discordant pairs, exact two-sided p), not as a rate. Good case about 1 h 30 min.
 5. Stages of at most 40 minutes, the card lock is released between stages.
+
+## Change of the design after the first stage (2026-12-24), decision rule written before the runs
+
+First stage (int8, 8 AIME 2025 problems): all 8 right, answers of 610, 7,953, 1,045, 1,191, 2,878, 1,257, 5,626 and
+2,131 tokens (mean 2.8K, longest 8K; about 90 tok/s). Inkling Mini does not write the 8K to 20K answers the plan assumed,
+and with 8 of 8 right the set is at its ceiling: 30 pairs would only show a very large loss. The AIME pairs are dropped;
+what stays is a note: *on the answers this model writes (to 8K tokens) int8 solved 8 of 8; int4 was not generated on them.*
+The question is whether the 4-bit cache may be the default to give longer contexts, so it is tested where it is used.
+
+1. **Likelihood on the 8 answers:** `tona-check` with `TONA_KV_FORMAT=int8` and `int4` (one prefill pass per format,
+   `--prefill 7`, deterministic) on the text of each problem, reasoning and answer (plain text, no chat template; the tool
+   scores the first two thirds of the tokens). Mean NLL difference int4 minus int8 per answer and over the answers, with the
+   spread over the answers. Top-1 agreement and KL per token are not given by the prefill path of the tool: not reported.
+2. **Likelihood on long text:** four documents of 96K to 100K tokens (two of source code of this repository, two of its
+   prose in `docs/` and `research/`, shuffled by file with a fixed seed), one pass per format, the NLL difference by
+   position in blocks 0 to 8K, 8K to 32K, 32K to 64K (the scored two thirds of a 96K document). Paired block bootstrap
+   over positions (blocks of 256 tokens, 2,000 resamples), 95% interval per block and document.
+3. **Exact detail from far back:** `bench/needle` hard mode (old revisions and a lookalike shelf as decoys) at 80K, text 0:
+   20 single questions and the block of 20, and `combine.py` (24 questions that need two to four facts), int8 and int4,
+   paired by question; sign test over discordant pairs. P5 (easy mode, 240 questions per arm) found 240 of 240 and 239 of
+   240; this part is the harder variant, not a repeat.
+
+**Yardstick (not a guessed number).** The accepted steps: int8 against F16 (k3, 5.4K to 5.6K tokens): -0.0009
+[-0.0051, +0.0035] on code and +0.0019 [-0.0014, +0.0052] on prose; int4 (K4V4) against int8 (p3, 12K): +0.0006
+[-0.0047, +0.0056] on code and -0.0002 [-0.0051, +0.0045] on prose; the rule of both was "upper end of the 95% interval
+below 0.01 nats". So an interval half-width of 0.004 to 0.005 is the spread of a step already accepted.
+
+**No difference** when, for every document and block: the upper end of the interval of the mean difference is at most
++0.010 nats, and the mean difference of the 32K to 64K block minus that of the 0 to 8K block is at most +0.005 (no growth
+with position). In part 1: the mean over the answers at most +0.005 and no answer above +0.02. In part 3: no more
+questions lost than won beyond one (sign test p above 0.3, at most 2 net lost of 44 pairs).
+**Finding** when a block's mean difference is +0.010 or more, or the 32K to 64K block exceeds the 0 to 8K block by more
+than +0.005 with an interval that excludes 0: int4 as default for long contexts is reopened, the position of the growth is
+reported.
+**Stop:** after the two first documents (one code, one prose): all upper ends at most +0.006 and no growth: documents 3 and
+4 are not run. A 32K to 64K mean of +0.020 or more in the first document: stop, report at once. Part 3 only if parts 1 and
+2 show no finding or an unclear one. Unclear (upper end between +0.006 and +0.010): all four documents.
+
+The int4 against int8 speed pair at 82K on the NVIDIA card is the yield worker's (speed only, not yet run); no quality
+measurement of this kind exists for Inkling int4 on CUDA, so nothing is measured twice here (this run is on the AMD card).
+Binary: a1f6fbd0 with the `tona-check` prompt argument `@FILE` (commit 18fe2f45), engine and server code unchanged.
