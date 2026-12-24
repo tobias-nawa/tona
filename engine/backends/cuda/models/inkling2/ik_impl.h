@@ -254,7 +254,8 @@ struct IkForward::Impl {
     float* row_part(cudaStream_t s);
     DevBuf gpairs, gtasks, gcount;  // the GEMM work lists (ik_prefill.cu)
     std::vector<int64_t> feat_taps;
-    DevBuf feat_buf;  // [max_pass][feat_taps.size()][d] floats on device
+    int feat_rows = 0;  // rows of the last narrow pass in feat_buf
+    DevBuf feat_buf;    // [max_pass][feat_taps.size()][d] floats on device
     bool can_tail_only(const Inkling2Visit& v) const {
         return v.index == h.n_visits() - 1 && !trace && n_logits == 0 && feat_taps.empty() && nt > (int)h.conv;
     }
