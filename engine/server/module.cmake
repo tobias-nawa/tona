@@ -516,6 +516,8 @@ tona_unit_test(forget_chat SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/prompt_cache/
     ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/disk_writer_owner.cpp ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/image_tags.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/prefix_store.cpp LIBS ${TONA_THREAD_LIB})
 tona_unit_test(disk_stale SOURCES ${CMAKE_CURRENT_LIST_DIR}/cache/tests/test_disk_stale.cpp
     ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/disk_writer_owner.cpp ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/image_tags.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/prefix_store.cpp LIBS ${TONA_THREAD_LIB})
+tona_unit_test(checkpoint_head SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/prompt_cache/test_checkpoint_head.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/image_tags.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/prefix_store.cpp LIBS ${TONA_THREAD_LIB})
 tona_unit_test(prompt_cache
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_prompt_cache.cpp ${TONA_ENGINE_CLASS_SOURCES} ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
                ${CMAKE_CURRENT_LIST_DIR}/hold_controller.cpp ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp

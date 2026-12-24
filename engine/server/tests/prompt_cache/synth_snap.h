@@ -59,7 +59,9 @@ void fill_synth_pool(const std::vector<uint64_t>& prefix_h, const SnapLayout& la
 }
 
 // Builds a deterministic HostSnap whose KV[t] and complete pool[block] depend strictly on tokens[0..t].
-HostSnap synth_snap(const std::vector<int32_t>& tokens, const SnapLayout& layout, bool plus_one_pool = true) {
+// `state_n`: bytes of the recurrent state (a backend with an MTP head adds the head's saved part to it).
+HostSnap synth_snap(const std::vector<int32_t>& tokens, const SnapLayout& layout, bool plus_one_pool = true,
+                    size_t state_n = 64) {
     HostSnap h;
     h.tokens = tokens;
     h.pos = static_cast<int64_t>(tokens.size());
@@ -70,7 +72,7 @@ HostSnap synth_snap(const std::vector<int32_t>& tokens, const SnapLayout& layout
         acc = mix64(acc ^ (static_cast<uint64_t>(tokens[t]) + t * 1315423911ull));
         prefix_h[t] = acc;
     }
-    h.state.resize(64);
+    h.state.resize(state_n);
     for (size_t i = 0; i < h.state.size(); ++i) h.state[i] = static_cast<uint8_t>(mix64(acc + i) & 0xffu);
     h.dring.resize(16);
     for (size_t i = 0; i < h.dring.size(); ++i) h.dring[i] = static_cast<uint8_t>(mix64(acc + 1000 + i) & 0xffu);
@@ -91,12 +93,18 @@ std::vector<int32_t> make_tokens(size_t n, int32_t seed) {
 }
 
 // Stateful mock Backend with multi-plane KV + indexer pool to test Generator RAM budget, restore, and /status.
-class MultiPlaneBackend final : public tona::backend::Backend {
+class MultiPlaneBackend : public tona::backend::Backend {
 public:
     // With report_layout false the backend does not override snap_layout(): it reports only its planes
     // (stash_plane_bytes) and the shared default builds the layout from them.
-    MultiPlaneBackend(uint32_t vocab, int64_t max_ctx, SnapLayout layout, bool report_layout = true)
-        : vocab_(vocab), max_ctx_(max_ctx), layout_(std::move(layout)), report_layout_(report_layout) {}
+    // state_n: the bytes of the snapshot's state, which state_bytes() reports
+    MultiPlaneBackend(uint32_t vocab, int64_t max_ctx, SnapLayout layout, bool report_layout = true,
+                      size_t state_n = 64)
+        : vocab_(vocab),
+          max_ctx_(max_ctx),
+          layout_(std::move(layout)),
+          report_layout_(report_layout),
+          state_n_(state_n) {}
 
     tona::backend::Info info() const override { return {"mock-multiplane"}; }
     const tona::backend::Stats& stats() const override { return stats_; }
@@ -126,21 +134,25 @@ public:
     bool has_state() const override { return has_saved_; }
     const std::vector<int32_t>& snap_tokens() const override { return snap_tokens_; }
     const std::vector<int32_t>& snap_tokens_of(int) const override { return snap_tokens_; }
-    void stash(HostSnap& out) const override { out = synth_snap(snap_tokens_, layout_); }
-    size_t stash_bytes() const override { return has_saved_ ? synth_snap(snap_tokens_, layout_).bytes() : 0; }
+    void stash(HostSnap& out) const override { out = synth_snap(snap_tokens_, layout_, true, state_n_); }
+    size_t stash_bytes() const override {
+        return has_saved_ ? synth_snap(snap_tokens_, layout_, true, state_n_).bytes() : 0;
+    }
     void unstash(const HostSnap& in) override {
-        if (!snaps_equal(in, synth_snap(in.tokens, layout_))) throw std::runtime_error("unstash byte mismatch!");
+        if (!snaps_equal(in, synth_snap(in.tokens, layout_, true, state_n_)))
+            throw std::runtime_error("unstash byte mismatch!");
         tokens_ = snap_tokens_ = in.tokens;
         has_saved_ = true;
         unstash_count_++;
     }
     bool snap_fits(const HostSnap& in) const override {
         size_t rows = 0;
-        return in.pos >= 0 && in.pos <= max_ctx_ && in.state.size() == 64 && snap_matches_layout(in, layout_, rows);
+        return in.pos >= 0 && in.pos <= max_ctx_ && in.state.size() == state_n_ &&
+               snap_matches_layout(in, layout_, rows);
     }
     SnapLayout snap_layout() const override { return report_layout_ ? layout_ : StashableBackend::snap_layout(); }
     std::vector<size_t> stash_plane_bytes() const override { return layout_.kv_plane_bytes; }
-    size_t state_bytes() const override { return 64; }
+    size_t state_bytes() const override { return state_n_; }
     size_t dring_bytes() const override { return 16; }
     size_t kv_row_bytes() const override { return layout_.kv_bytes_per_token(); }
     int unstash_count() const { return unstash_count_; }
@@ -150,6 +162,7 @@ private:
     int64_t max_ctx_;
     SnapLayout layout_;
     bool report_layout_;
+    size_t state_n_;
     std::vector<int32_t> tokens_, pending_, snap_tokens_;
     std::vector<float> logits_;
     tona::backend::Stats stats_;
