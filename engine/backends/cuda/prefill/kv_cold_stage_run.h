@@ -22,6 +22,10 @@ struct ColdStageSpec {
     int64_t cells = 0;            // cold cells of one layer the scratch holds; 0: no staging
     size_t k_one = 0, v_one = 0;  // bytes of one cell of one layer in the K and the V tensor
     const char* who = "";         // for the log lines
+    // Bytes of one cell per attention layer where the layers differ (k_one, v_one are then the largest: the scratch)
+    std::vector<size_t> k_cells, v_cells;
+    size_t k_at(uint32_t layer) const { return k_cells.empty() ? k_one : k_cells[layer]; }
+    size_t v_at(uint32_t layer) const { return v_cells.empty() ? v_one : v_cells[layer]; }
     size_t k_bytes() const { return static_cast<size_t>(cells) * k_one; }
     size_t v_bytes() const { return static_cast<size_t>(cells) * v_one; }
     size_t bytes() const { return k_bytes() + v_bytes(); }
