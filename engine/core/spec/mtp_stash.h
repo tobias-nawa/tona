@@ -14,20 +14,23 @@
 
 namespace tona::backend {
 
-// What one head adds to a snapshot, from the head's own format: `half` bytes of one position of K (and of V), and
-// `saved` bytes of the saved h and, for an indexer head, the saved raw rows of the open block
+// What one head adds to a snapshot, from the head's own format: the bytes of one position in its K tensor and in its V
+// tensor (F16: K and V of equal size; int8: one row of both in K, V has none, as in the trunk), and `saved` bytes of
+// the saved h and, for an indexer head, the saved raw rows of the open block
 struct HeadStashShape {
-    size_t half = 0;
+    size_t k = 0;
+    size_t v = 0;
     size_t saved = 0;
-    bool present() const { return half > 0; }
-    size_t row() const { return 2 * half; }
+    bool present() const { return k > 0; }
+    size_t row() const { return k + v; }
     // The tracker's saved_valid and saved_hlast_pos, then the saved rows
     size_t fixed() const { return present() ? 2 * sizeof(int64_t) + saved : 0; }
 };
 
 // The planes of a snapshot of the model followed by the head's K and V
 inline std::vector<size_t> planes_with_head(std::vector<size_t> trunk, const HeadStashShape& head) {
-    if (head.present()) trunk.push_back(head.half), trunk.push_back(head.half);
+    if (head.k > 0) trunk.push_back(head.k);
+    if (head.v > 0) trunk.push_back(head.v);
     return trunk;
 }
 

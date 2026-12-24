@@ -53,7 +53,7 @@ Q4MtpEngine::Q4MtpEngine(const Qwen4ExpModel& m, const Q4Weights& w, Q4Scratch& 
     : w_(w),
       sc_(sc),
       h_(m.hp()),
-      layout_(compute_q4_seq_layout(h_)),
+      layout_(compute_q4_seq_layout(h_, cfg.kv_int8)),
       max_ctx_(cfg.max_ctx),
       idx_raw_ring_cap_(kern::q4_mtp_idx_raw_ring_cap(static_cast<int>(h_.idx_block), backend::BMAX)),
       use_graphs_(cfg.use_graphs) {
@@ -185,6 +185,7 @@ void Q4MtpEngine::encode_qsa_proj(int slot, int nb, bool kv_only, cudaStream_t s
                           static_cast<int>(h_.rope_dims),
                           mtp.rope_mscale,
                           h_.rms_eps};
+    pa.kv_row8 = layout_.kv_row8;
     kern::k_attn_prep_kv<<<dim3(nkv, nb), 256, 0, st>>>(pa);
     if (!kv_only) {
         pa.step = step_last;
@@ -245,6 +246,7 @@ void Q4MtpEngine::encode_qsa(int slot, int nb, bool kv_only, cudaStream_t st) {
                                sc_.max_cells,
                                static_cast<int>(h_.idx_block),
                                static_cast<int>(h_.idx_top_k)};
+    da.kv_row8 = layout_.kv_row8;
     if (hd == 256 && (nh / nkv) <= 32) {
         kern::k_qsa_sparse_split_256<256, 16><<<dim3(da.splits, nkv, 1), (nh / nkv) * 32, 0, st>>>(da);
         kern::AttnDecodeArgs ca{nullptr,

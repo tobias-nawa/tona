@@ -68,6 +68,7 @@ void PrefillEngine::run_mtp_kv_batch(int slot, int n_tok, int64_t pos0, MtpEngin
                           static_cast<int>(h_.rope_dims),
                           w_.rope_mscale(),
                           h_.rms_eps};
+    pa.kv_row8 = mtp.slot_kv_row8();
     kern::k_attn_prep_kv<<<dim3(nkv, n_tok), 256, 0, st>>>(pa);
     mtp.finish_prefill_kv(slot, pos0 + n_tok, m_.H + static_cast<int64_t>(n_tok - 1) * d, st);
 }

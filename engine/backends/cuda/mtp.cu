@@ -51,7 +51,12 @@ void mtp_norm_q8(const float* x, const float* w, const Scratch& sc, const Qwen35
 }  // namespace
 
 MtpEngine::MtpEngine(const Qwen35MoeModel& m, const Weights& w, Scratch& sc, const MtpConfig& cfg, cudaStream_t st)
-    : w_(w), sc_(sc), h_(m.hp()), layout_(compute_seq_layout(h_)), max_ctx_(cfg.max_ctx), use_graphs_(cfg.use_graphs) {
+    : w_(w),
+      sc_(sc),
+      h_(m.hp()),
+      layout_(compute_seq_layout(h_, cfg.kv_int8)),
+      max_ctx_(cfg.max_ctx),
+      use_graphs_(cfg.use_graphs) {
     q35_check_shapes(h_);
     kern::upload_quant_tables();
     const int seqs = cfg.seqs;
@@ -175,6 +180,7 @@ void MtpEngine::encode_mtp_attn(int slot, int nb, bool kv_only, cudaStream_t st)
                           static_cast<int>(h_.rope_dims),
                           w_.rope_mscale(),
                           h_.rms_eps};
+    pa.kv_row8 = layout_.kv_row8;
     kern::k_attn_prep_kv<<<dim3(nkv, nb), 256, 0, st>>>(pa);
     if (kv_only) return;
 
@@ -190,6 +196,7 @@ void MtpEngine::encode_mtp_attn(int slot, int nb, bool kv_only, cudaStream_t st)
                             nkv,
                             hd,
                             nb};
+    da.kv_row8 = layout_.kv_row8;
     kern::launch_gqa_decode(da, st);
     const int aq = nh * hd;
     kern::launch_attn_gate_q8(

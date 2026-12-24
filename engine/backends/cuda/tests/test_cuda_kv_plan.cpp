@@ -228,7 +228,7 @@ void test_bolt_split() {
 }
 
 // int8 rows (models/kv_int8.h): the HIP row, 1,152 bytes per Ornith layer, so the same budget holds 1.78 times the
-// cells; the MTP cache stays F16 and whole
+// cells; the MTP cache has the trunk's row format and stays whole
 void test_int8_rows() {
     const Qwen35Hparams hp = ornith_hp();
     const SeqLayout f16 = compute_seq_layout(hp), i8 = compute_seq_layout(hp, true);
@@ -236,7 +236,9 @@ void test_int8_rows() {
     EXPECT(f16.kv_row() == size_t{10} * 2048 &&
            i8.kv_row() == size_t{10} * 1152);  // 20,480 against 11,520 bytes per cell
     EXPECT(i8.kv_k_one() == 1152 && i8.kv_v_one() == 0 && f16.kv_v_one() == 1024);
-    EXPECT(i8.kv_half_one == f16.kv_half_one);  // the MTP cache keeps its F16 row
+    EXPECT(i8.kv_half_one == f16.kv_half_one);  // the F16 width stays; the MTP cache takes the trunk's row
+    EXPECT(i8.kv_k_one() + i8.kv_v_one() == 1152 &&
+           f16.kv_k_one() + f16.kv_v_one() == 2048);  // 224 MiB less at 262,144
     const WeightPlan wp = ornith_wp();
     const OffloadLimits lim = card(8, 262144);  // below the 128,000-cell policy cap in both formats
     KvPlanOptions always;

@@ -202,11 +202,11 @@ constexpr BackendRow hip_ram(const Layout& l, bool mtp, const Indexer& x = kNoIn
 constexpr BackendRow cuda_family(const Layout& l, bool mtp, int agents = kMaxAgentsAll, const Indexer& x = kNoIndexer) {
     const bool split = kOrnithFamilyCudaPlaceIsSplit != 0;
     return {row_of(l, kOrnithFamilyCuda),
-            // the MTP cache (F16, KvShape::mtp_row) is whole in VRAM: with the split it is drafter_vram_bytes, else it
-            // is the cache the rows count against the card
-            !split && mtp ? layer_of(l, Fmt::F16) : 0, split ? Placement::Split : Placement::Vram,
+            // the MTP cache (the trunk's format, KvShape::mtp_row) is whole in VRAM: with the split it is
+            // drafter_vram_bytes, else it is the cache the rows count against the card
+            !split && mtp ? layer_of(l, kOrnithFamilyCuda) : 0, split ? Placement::Split : Placement::Vram,
             split ? 0.0 : kOrnithFamilyVramShare, false, agents, indexer_vram_only(l, x),
-            mtp ? (split ? layer_of(l, Fmt::F16) : 0) + indexer_pool_bytes(x) : 0, split};
+            mtp ? (split ? layer_of(l, kOrnithFamilyCuda) : 0) + indexer_pool_bytes(x) : 0, split};
 }
 // Metal: Qwen4 and the Coder keep the pooled indexer rows next to every cache layer, and their MTP layer the raw key
 // too (qwen4exp/seq.mm: "raw only for the MTP head's layers"); the cache format is the start format of the family row

@@ -147,10 +147,10 @@ inline size_t estimate_q4_mtp_vram(size_t mtp_weights_bytes, const WeightPlan& w
     const size_t trunc_head = std::min(static_cast<size_t>(h.vocab), kTruncRows) * head_rb;
     const size_t n_seq = 1 + static_cast<size_t>(seqs.extra());
     const int64_t cells = std::max<int64_t>(1, backend::counted_cells(seqs, max_ctx));
-    const size_t mtp_kv = static_cast<size_t>(cells) * 2 * sl.kv_half_one;
+    const size_t mtp_kv = static_cast<size_t>(cells) * (sl.kv_k_one() + sl.kv_v_one());
     const size_t n_blk = static_cast<size_t>(cells / std::max<uint32_t>(1, h.idx_block) + n_seq);
     const size_t mtp_pool = (n_blk + n_seq * h.idx_block) * h.idx_dim * sizeof(float);
-    const size_t growth_peak = kv_head_growth_peak_bytes(max_ctx, sl.kv_half_one);  // plane by plane, see grow_kv_pair
+    const size_t growth_peak = kv_head_growth_peak_bytes(max_ctx, sl.kv_k_one());  // plane by plane, see grow_kv_pair
     return mtp_weights_bytes + trunc_head + mtp_kv + growth_peak + mtp_pool + (32ull * 1024 * 1024);
 }
 

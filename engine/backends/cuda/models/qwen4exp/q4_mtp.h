@@ -23,8 +23,8 @@
 namespace tona::cuda {
 
 struct Q4MtpSlot {
-    DevBuf kv_k;  // [kv_cap, n_kv, head_dim] F16, grows in steps up to max_ctx
-    DevBuf kv_v;
+    DevBuf kv_k;  // [kv_cap, n_kv, head_dim] F16, or int8 rows with K and V; grows in steps up to max_ctx
+    DevBuf kv_v;  // F16 only: int8 rows keep both in kv_k
     int64_t kv_cap = 0;
     DevBuf idx_raw;        // [idx_raw_ring_cap, idx_dim] f32
     DevBuf idx_raw_saved;  // [idx_raw_ring_cap, idx_dim] f32
@@ -47,6 +47,8 @@ public:
     __half* slot_kv_v(int slot) { return slots_[slot].kv_v.as<__half>(); }
     // Cells the head's KV holds; a batched writer checks pos + n against it before it writes
     int64_t slot_kv_cap(int slot) const { return slots_[slot].kv_cap; }
+    // Bytes of an int8 row of the head's cache (K and V of every head in kv_k, kv_v empty); 0: F16 tensors
+    int slot_kv_row8() const { return layout_.kv_row8; }
     float* slot_idx_raw(int slot) { return slots_[slot].idx_raw.as<float>(); }
     float* slot_idx_pool(int slot) { return slots_[slot].idx_pool.as<float>(); }
     int idx_raw_ring_cap() const { return idx_raw_ring_cap_; }
@@ -72,7 +74,7 @@ public:
     // `rows` positions first.
     backend::HeadStashShape stash_shape() const {
         const size_t raw = kern::q4_mtp_idx_raw_bytes(static_cast<int>(h_.idx_block), backend::BMAX, h_.idx_dim);
-        return {layout_.kv_half_one, static_cast<size_t>(h_.n_hc) * h_.d * sizeof(float) + raw};
+        return {layout_.kv_k_one(), layout_.kv_v_one(), static_cast<size_t>(h_.n_hc) * h_.d * sizeof(float) + raw};
     }
     std::vector<KvPlane> stash_planes(int slot, int64_t rows, cudaStream_t st);
     void stash_saved(int slot, uint8_t* dst, cudaStream_t st) const;

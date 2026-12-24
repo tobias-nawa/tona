@@ -407,6 +407,34 @@ void test_head_growth_peak_matches_the_plan() {
     }
 }
 
+// An int8 head holds K and V in one plane and V has no bytes: the peak is the final K plane plus the old one, the
+// plan's term with the K plane's bytes per cell (1,152 for Ornith, the Coder and Qwen 4)
+void test_int8_head_growth_peak_matches_the_plan() {
+    constexpr size_t kRow = 1152;
+    for (const int64_t max_cells : {int64_t{262144}, int64_t{200000}, int64_t{16384}}) {
+        MemTracker tr;
+        auto alloc_fn = [&](size_t bytes) { return FakeDevBuf(&tr, bytes); };
+        auto copy_fn = [](FakeDevBuf& dst, const FakeDevBuf& src, size_t bytes) {
+            std::memcpy(dst.raw(), src.raw(), bytes);
+        };
+        int64_t cap = tona::backend::kv_step_init(max_cells);
+        FakeDevBuf k(&tr, static_cast<size_t>(cap) * kRow), v(&tr, 0);
+        tr.reset_stats();
+        while (cap < max_cells) {
+            const int64_t next = tona::backend::kv_next_step(cap, cap + 1, max_cells);
+            grow_kv_pair(k, v, KvPairSpec{static_cast<size_t>(next) * kRow, static_cast<size_t>(cap) * kRow, 0, 0},
+                         alloc_fn, copy_fn);
+            cap = next;
+        }
+        const size_t planned =
+            (static_cast<size_t>(max_cells) + static_cast<size_t>(tona::backend::kv_growth_peak_cells(max_cells))) *
+            kRow;
+        EXPECT(cap == max_cells && v.bytes() == 0 && tr.live == static_cast<size_t>(max_cells) * kRow);
+        EXPECT(tr.peak <= planned);
+        if (max_cells > tona::backend::kv_step_init(max_cells)) EXPECT(tr.peak == planned);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -416,6 +444,7 @@ int main() {
         test_reserve_between_passes_survives_out_of_memory();
         test_mtp_pair_grows_and_keeps_old_on_out_of_memory();
         test_head_growth_peak_matches_the_plan();
+        test_int8_head_growth_peak_matches_the_plan();
         test_shrink_frees_before_alloc_and_handles_oom();
         test_q4_mtp_idx_raw_ring_rollback_and_save_load();
     } catch (const std::exception& e) {

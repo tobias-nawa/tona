@@ -207,10 +207,10 @@ inline size_t estimate_mtp_vram(const WeightPlan& wp, const Qwen35Hparams& h, co
     constexpr size_t kTruncRows = 41500 + 8192;  // MtpList::Wide + default TONA_MTP_DYN
     const size_t head_rb = (h.vocab > 0) ? (wp.dense_lm_head / h.vocab) : 0;
     const size_t trunc_head = std::min(static_cast<size_t>(h.vocab), kTruncRows) * head_rb;
-    const size_t mtp_kv =
-        static_cast<size_t>(std::max<int64_t>(1, backend::counted_cells(seqs, max_ctx))) * 2 * sl.kv_half_one;
-    const size_t growth = kv_head_growth_peak_bytes(max_ctx, sl.kv_half_one);  // plane by plane (grow_kv_pair)
-    return wp.mtp + trunc_head + mtp_kv + growth + (size_t{16} << 20);         // scratch of the head
+    const size_t mtp_kv = static_cast<size_t>(std::max<int64_t>(1, backend::counted_cells(seqs, max_ctx))) *
+                          (sl.kv_k_one() + sl.kv_v_one());
+    const size_t growth = kv_head_growth_peak_bytes(max_ctx, sl.kv_k_one());  // plane by plane (grow_kv_pair)
+    return wp.mtp + trunc_head + mtp_kv + growth + (size_t{16} << 20);        // scratch of the head
 }
 
 // Choose chunked Tensor-Core prefill size (0 disables chunked prefill). Under a display watchdog (WDDM 2 s TDR),
