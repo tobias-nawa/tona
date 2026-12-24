@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "server/signals/loop_guard.h"
+#include "testing/sanitizer.h"
 #include "testing/test_support.h"
 
 using tona::server::longest_periodic_span;

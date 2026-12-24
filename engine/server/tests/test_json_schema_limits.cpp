@@ -14,6 +14,7 @@
 
 #include "server/schema/json_schema.h"
 #include "server/tests/schema/json_schema_addprop_tests.h"
+#include "testing/sanitizer.h"
 #include "testing/test_support.h"
 
 using tona::server::schema::check_json_depth;
