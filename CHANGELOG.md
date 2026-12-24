@@ -33,8 +33,8 @@ under `research/`, the code of the engine, and measured speeds.
 ### Added
 
 - Images in chat on NVIDIA cards: Ornith, Coder and Bolt accept pictures through `--mmproj` as they do on AMD, with the
-  speculative drafter on. The image tower takes about 334 MB of video memory from the expert slots, only when the model
-  comes with an image file.
+  speculative drafter on. The image tower works in memory the prompt processing borrows anyway, so a chat without
+  pictures keeps all its expert slots; where that memory is too small, about 334 MB stay free for it.
 
 ## [1.0.0-rc.9] - 2026-12-24
 
