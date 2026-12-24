@@ -115,6 +115,7 @@ void respond_plain(Job& job, const Request& q, const ReplyMeta& meta, const Chat
                   {"cache_creation_input_tokens", 0},
                   {"output_tokens", job.out_tokens}}}};
     if (job.warm) out["tona_warm"] = warm_json(job);
+    if (ended_by_loop(job)) out["tona_stop"] = "loop";
     res.set_content(out.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
 }
 
@@ -246,13 +247,15 @@ void stream_message(Job& job, const Request& q, const ReplyMeta& meta, const Cha
     es.close();
     if (es.tools && meta.coding) meta.coding->mark_tool_use();
     if (!job.error.empty()) es.put("error", anthropic_error("api_error", job.error));
-    es.put("message_delta",
-           {{"type", "message_delta"},
-            {"delta", {{"stop_reason", stop_reason(job, es.tools)}, {"stop_sequence", stop_sequence(job)}}},
-            {"usage",
-             {{"input_tokens", job.info.computed},
-              {"cache_read_input_tokens", job.info.reused},
-              {"output_tokens", job.out_tokens}}}});
+    json delta = {{"stop_reason", stop_reason(job, es.tools)}, {"stop_sequence", stop_sequence(job)}};
+    if (ended_by_loop(job))
+        delta["tona_stop"] = "loop";  // inside delta, next to stop_reason: parsers ignore extras there
+    es.put("message_delta", {{"type", "message_delta"},
+                             {"delta", delta},
+                             {"usage",
+                              {{"input_tokens", job.info.computed},
+                               {"cache_read_input_tokens", job.info.reused},
+                               {"output_tokens", job.out_tokens}}}});
     es.put("message_stop", {{"type", "message_stop"}});
     finish_stream(sink, meta.coding, meta.app);
 }

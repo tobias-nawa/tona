@@ -133,6 +133,7 @@ void respond_plain(Job& job, const Request& q, const Identity& who, const ChatFo
                 {"usage", usage_of(job)},
                 {"timings", timings_of(job)}};
     if (job.warm) out["tona_warm"] = warm_json(job);
+    if (ended_by_loop(job)) out["tona_stop"] = "loop";
     res.set_content(out.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
 }
 
@@ -213,7 +214,7 @@ void stream_completion(Job& job, const Request& q, const Identity& who, const Ch
         const std::string s = sse("", {{"error", {{"message", job.error}, {"type", "server_error"}}}});
         sink.write(s.data(), s.size());
     }
-    const json c = {
+    json c = {
         {"id", who.id},
         {"object", "chat.completion.chunk"},
         {"created", who.created},
@@ -221,6 +222,7 @@ void stream_completion(Job& job, const Request& q, const Identity& who, const Ch
         {"choices", {{{"index", 0}, {"delta", json::object()}, {"finish_reason", finish_reason(job, cs.ncalls > 0)}}}},
         {"usage", usage_of(job)},
         {"timings", timings_of(job)}};
+    if (ended_by_loop(job)) c["tona_stop"] = "loop";
     const std::string s = sse("", c) + "data: [DONE]\n\n";
     sink.write(s.data(), s.size());
     finish_stream(sink, who.coding, who.app);
