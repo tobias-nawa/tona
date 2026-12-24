@@ -117,8 +117,18 @@ without the warning and without swap.
 
 Ministral at 177,879 with one cold question of 177,178 tokens (counted with `/v1/messages/count_tokens`): no answer
 after 37 minutes (05:33 to 06:10), GPU busy at 98% throughout, then stopped. A very long text in one question costs
-more than half an hour on this Mac. Open: the fill in steps of one chat (about 45K, 90K, 135K, 177K), each reusing
-the cache, with a fact of the first step asked at the end.
+more than half an hour on this Mac.
+
+Then one chat grown in steps, as a user does, each step the next turn of the same chat (the cache reused), with a
+fact in the first turn to be asked at the end. Stopped after step 2 for the builds of the freeze (step 3 would have
+run past the time set); the recall question comes only at the end, so it did not run.
+
+| Step | Chat length (tokens) | New tokens | Prefill time | Prefill tok/s at that depth | Swap (MB) after | Error or warning |
+|---|---:|---:|---:|---:|---:|---|
+| 1 | 44,960 | 44,960 | 616 s | 73 (depth 0 to 45K) | 19,049 | none |
+| 2 | 89,960 | 44,993 | 1,310 s | 34 (depth 45K to 90K) | 19,261 | none |
+
+Prefill halves between the first and the second 45K tokens: the attention over the cache dominates, not the weights.
 
 Open point: the RAM stash budget (`prompt_ram_gb_for`) is 0 for these models with the written limit (less than 1 GB
 left above what Tona holds), as it was with the old limit of 19 GB; switching back to an earlier chat reads its saved

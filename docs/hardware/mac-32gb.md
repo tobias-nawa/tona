@@ -25,6 +25,9 @@ With many programs open, macOS may move some of them to the SSD while Ornith or 
 setup gives them (memory pressure "warn" and 0.07 to 0.37 GB moved to the swap file in
 [2026-12-24-mac-setup-gpu-room.md](../../research/measurements/2026-12-24-mac-setup-gpu-room.md)); the priority "work
 first" keeps the small context.
+A long text costs time on this Mac: Ministral 3 reads (prefill) the first 45K tokens of a chat in about 10 minutes
+(73 tokens per second) and the next 45K in about 22 (34 tokens per second at a depth of 45K to 90K), so 90K take about
+32 minutes ([2026-12-24-mac-setup-gpu-room.md](../../research/measurements/2026-12-24-mac-setup-gpu-room.md)).
 
 ## Model tier
 
