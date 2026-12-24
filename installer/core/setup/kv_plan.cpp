@@ -234,18 +234,15 @@ int64_t inkling_ctx(const std::string& backend, const Settings& s, const Inkling
 // backends feed them (card as the cap, reserve floor, dense and expert bytes of the file, the buffers by the shared
 // functions of models/inkling/vram_geometry.h, the drafter as the backend counts it, the cache row of the main model).
 // Ministral: other_engine_ctx.
-static int64_t kv_engine_ctx_uncached(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes,
-                                      int cuda_pass, int64_t* host_short);
-
 int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes, int cuda_pass,
                       int64_t* host_short) {
     return remembered_engine_ctx(
         engine_key(backend, s, wanted, row_bytes, cuda_pass), host_short,
-        [&](int64_t* lacking) { return kv_engine_ctx_uncached(backend, s, wanted, row_bytes, cuda_pass, lacking); });
+        [&](int64_t* lacking) { return kv_engine_ctx_fresh(backend, s, wanted, row_bytes, cuda_pass, lacking); });
 }
 
-static int64_t kv_engine_ctx_uncached(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes,
-                                      int cuda_pass, int64_t* host_short) {
+int64_t kv_engine_ctx_fresh(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes,
+                            int cuda_pass, int64_t* host_short) {
     int64_t lacking = 0;
     if (host_short) *host_short = 0;
     // Unified memory: the weights, the cache and every other buffer share one pool, the smaller of what the GPU may
@@ -388,10 +385,10 @@ static double memory_for_gb(const std::string& backend, const Settings& s, int c
 namespace {
 backend::VramReserveConfig reserve_config_of(const Settings& s) {
     const auto total = static_cast<int64_t>(s.vram_total_gb * GB);
-    if (s.backend != "cuda") return backend::VramReserveConfig::from_env(backend::priority(), total);
+    if (s.backend != "cuda") return backend::VramReserveConfig::from_env(backend::priority_of(s.priority), total);
     // The CUDA engine keeps its own floor, smaller on a card without a screen (cuda_startup_reserve)
     backend::VramReserveConfig cfg = backend::VramReserveConfig::from_env(
-        backend::priority(), total, false, tona::cuda::cuda_default_reserve_mb(!s.vram_headless));
+        backend::priority_of(s.priority), total, false, tona::cuda::cuda_default_reserve_mb(!s.vram_headless));
     cfg.floor_bytes = std::max<int64_t>(128ll << 20, cfg.floor_bytes);
     return cfg;
 }

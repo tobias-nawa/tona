@@ -38,6 +38,9 @@ int plan_kv_context(const std::string& backend, const Settings& s);
 // that is not 0 the setup counts the model as not fitting (0 is returned), the RAM is the reason.
 int64_t kv_engine_ctx(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes = 0,
                       int cuda_pass = 0, int64_t* host_short = nullptr);
+// The same without the memory of earlier answers (engine_memory.h): what kv_engine_ctx must equal
+int64_t kv_engine_ctx_fresh(const std::string& backend, const Settings& s, int64_t wanted, int64_t row_bytes = 0,
+                            int cuda_pass = 0, int64_t* host_short = nullptr);
 
 // The context per agent the engine will give for s.ctx on the card (what the setup shows as "about 93K"); s.ctx where
 // the card does not limit it

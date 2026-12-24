@@ -11,11 +11,19 @@
 
 #include "base/env.h"
 #include "core/memory/kv_dynamic.h"
+#include "core/memory/priority.h"
 
 namespace tona::cuda {
 
 // First step of a KV that grows in steps (TONA_KV_STEP_INIT; core/memory/kv_dynamic.h)
 inline int64_t kv_step_init_env() { return env::integer("TONA_KV_STEP_INIT", backend::kDefaultKvStepInit); }
+
+// What the plan reads from the environment, read once when the limits are made: the rule of the cache asks for a plan
+// at thousands of points of one start, and every read of the environment is a scan of all variables
+struct PlanEnv {
+    int64_t kv_step_init = kv_step_init_env();                        // TONA_KV_STEP_INIT
+    double test_stash_reserve_gb = backend::test_stash_reserve_gb();  // TONA_TEST_STASH_RESERVE_GB
+};
 
 // The V tensor has the size of the K tensor unless v_* says otherwise: the int8 cache keeps K and V in one row of the K
 // tensor and gives V no bytes
@@ -96,8 +104,8 @@ bool shrink_kv_layers(std::vector<Buf>& kv_k, std::vector<Buf>& kv_v, int64_t& k
 // which both planes hold, and the next call grows only what is still small. Any pointer may have changed then.
 // What a head's growth needs beyond its final planes: the old plane that lives beside the new one (`plane_row` bytes a
 // cell), the same step walk as the engine's growth (kv_growth_peak_cells)
-inline size_t kv_head_growth_peak_bytes(int64_t max_ctx, size_t plane_row) {
-    return static_cast<size_t>(backend::kv_growth_peak_cells(max_ctx, kv_step_init_env())) * plane_row;
+inline size_t kv_head_growth_peak_bytes(int64_t max_ctx, size_t plane_row, int64_t step_init) {
+    return static_cast<size_t>(backend::kv_growth_peak_cells(max_ctx, step_init)) * plane_row;
 }
 
 // The bytes of one head's planes: V has its own when the row is int8 (K and V in the K plane, V empty)
