@@ -81,6 +81,9 @@ void load_tower(const ServerOptions& opt, const ModelSlotSpec& spec, ModelSlot& 
             throw std::runtime_error("the model has no <|vision_start|> and <|vision_end|> tokens");
         c.vision_setup.dims = &tower->dims();
         c.vision_setup.start_id = start, c.vision_setup.end_id = end;
+        // The plan of the backend reserves the workspace for the default budget; a request that asks for more
+        // (detail "high") is scaled down to it instead of running out of memory
+        c.vision_setup.hard_max_tokens = c.vision_setup.budget.max_tokens;
         c.tower = std::move(tower);
         fprintf(stderr, "Vision tower: %s (%.0f MB, patch %d)\n", path.c_str(), c.tower->weight_bytes() / 1e6, d.patch);
     } catch (const std::exception& e) {
@@ -95,7 +98,7 @@ bool tower_resident() {
 }
 
 // VRAM the GPU image encoder takes beside the model: the plan of the backend keeps it free (0 without a tower or
-// without a GPU encoder for this backend). The workspace is counted for the largest image a request may ask for.
+// without a GPU encoder for this backend). The workspace is counted for the default budget, which is also the cap.
 int64_t vision_vram_bytes(const ModelSlot& c, const std::string& backend_name) {
     if (!c.tower || !tona::backend::registry::has_vision(backend_name)) return 0;
     return tona::vision::tower_vram(*c.tower, c.vision_setup.hard_max_tokens, tower_resident()).total();
