@@ -117,7 +117,7 @@ void test_budget_fills_by_family() {
     size_t decisions = 0;
     for (const auto& it : l.items())
         if (it.kind == LedgerKind::Decision) decisions += it.text.size() + it.id.size() + 8;
-    const std::string cut = l.render(decisions + 5 * 40 + 40);
+    const std::string cut = l.render(decisions + 240);
     size_t found = 0;
     for (char c = 'b'; c <= 'u'; c++) found += cut.contains(std::string("module ") + c + " uses");
     CHECK(found == 20);

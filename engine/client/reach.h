@@ -6,6 +6,7 @@
 #pragma once
 
 #include <algorithm>
+#include <charconv>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
@@ -114,9 +115,10 @@ inline bool local_listener_exists([[maybe_unused]] int port) {
 // The port of "http://host:port"; 0 when there is none
 inline int port_of_url(const std::string& url) {
     const size_t colon = url.rfind(':');
-    return colon == std::string::npos || url.find("//") == std::string::npos || colon < url.find("//") + 2
-               ? 0
-               : std::atoi(url.c_str() + colon + 1);
+    if (colon == std::string::npos || !url.contains("//") || colon < url.find("//") + 2) return 0;
+    int port = 0;
+    const char* const digits = url.c_str() + colon + 1;
+    return std::from_chars(digits, url.c_str() + url.size(), port).ec == std::errc() ? port : 0;
 }
 
 enum class Reach {

@@ -160,7 +160,7 @@ std::string ledger_listing_for(const Ledger& ledger, std::string_view section_te
         const size_t cost = count(line);
         if (used + cost > room_tokens) continue;
         used += cost;
-        out += std::move(line);
+        out += line;
     }
     return out;
 }

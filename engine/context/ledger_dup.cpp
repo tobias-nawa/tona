@@ -40,17 +40,17 @@ size_t separator_len(std::string_view s, size_t at) {
 
 void lower_append(std::string& out, std::string_view s, size_t& at) {
     const auto c = static_cast<unsigned char>(s[at]);
+    const auto second_in = [&](unsigned lo, unsigned hi) {
+        return at + 1 < s.size() && static_cast<unsigned char>(s[at + 1]) >= lo &&
+               static_cast<unsigned char>(s[at + 1]) <= hi;
+    };
     if (c < 0x80) {
         out += static_cast<char>(std::tolower(c));
-    } else if (c == 0xD0 && at + 1 < s.size() && static_cast<unsigned char>(s[at + 1]) >= 0x90 &&
-               static_cast<unsigned char>(s[at + 1]) <= 0x9F) {  // Cyrillic А-П
+    } else if ((c == 0xD0 && second_in(0x90, 0x9F)) ||                                                   // Cyrillic А-П
+               (c == 0xC3 && second_in(0x80, 0x9E) && static_cast<unsigned char>(s[at + 1]) != 0x97)) {  // Latin-1
         out += static_cast<char>(c), out += static_cast<char>(static_cast<unsigned char>(s[++at]) + 0x20);
-    } else if (c == 0xD0 && at + 1 < s.size() && static_cast<unsigned char>(s[at + 1]) >= 0xA0 &&
-               static_cast<unsigned char>(s[at + 1]) <= 0xAF) {  // Cyrillic Р-Я
+    } else if (c == 0xD0 && second_in(0xA0, 0xAF)) {  // Cyrillic Р-Я
         out += static_cast<char>(0xD1), out += static_cast<char>(static_cast<unsigned char>(s[++at]) - 0x20);
-    } else if (c == 0xC3 && at + 1 < s.size() && static_cast<unsigned char>(s[at + 1]) >= 0x80 &&
-               static_cast<unsigned char>(s[at + 1]) <= 0x9E && static_cast<unsigned char>(s[at + 1]) != 0x97) {
-        out += static_cast<char>(c), out += static_cast<char>(static_cast<unsigned char>(s[++at]) + 0x20);  // Latin-1
     } else {
         out += static_cast<char>(c);
     }

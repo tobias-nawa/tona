@@ -207,6 +207,7 @@ std::string capitalized(std::string s) {
 }
 
 bool classify_remembered(const Remembered& r, GateCandidate& out) {
+    if (!r.table) return false;
     const std::string low = fold(r.rest);
     if (question(r.rest, low) || any_has(&PhraseTable::one_time, without_lasting_now(low)) || !plausible_text(r.rest))
         return false;

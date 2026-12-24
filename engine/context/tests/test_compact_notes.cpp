@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <format>
 #include <set>
 #include <string>
 #include <vector>
@@ -15,6 +16,7 @@
 #include "context/ledger_guard.h"
 #include "context/session.h"
 #include "shape_session.h"
+#include "testing/test_guard.h"
 
 namespace {
 
@@ -72,8 +74,8 @@ struct Rig {
             const size_t s = std::stoul(w->msgs.front().content.substr(w->msgs.front().content.find("[S") + 2));
             std::string add;
             for (size_t i = s * kItems / kSections; i < (s + 1) * kItems / kSections; i++) {
-                add += std::string(add.empty() ? "" : ",") + "{\"kind\":\"decision\",\"text\":\"" + statement(i, 0) +
-                       "\",\"anchors\":[\"" + key_of(i) + "\"]}";
+                add += std::format(R"({}{{"kind":"decision","text":"{}","anchors":["{}"]}})", add.empty() ? "" : ",",
+                                   statement(i, 0), key_of(i));
             }
             SectionSummary sm;
             sm.text = "Section " + std::to_string(s) + " decisions";
@@ -166,9 +168,9 @@ std::vector<std::string> change_decision(Rig& rig, size_t target) {
         if (w->msgs.front().content.contains("[S99]")) {
             diff = "{\"supersede\":[";
             for (const auto& id : old_ids) {
-                diff += std::string(id == old_ids.front() ? "" : ",") + "{\"id\":\"" + id + "\",\"new_text\":\"" +
-                        statement(target, 1) + "\",\"subject\":\"limit " + key_of(target) + "\",\"anchors\":[\"" +
-                        key_of(target) + "\"]}";
+                diff += std::format(R"({}{{"id":"{}","new_text":"{}","subject":"limit {}","anchors":["{}"]}})",
+                                    id == old_ids.front() ? "" : ",", id, statement(target, 1), key_of(target),
+                                    key_of(target));
             }
             diff += "]}";
         }
@@ -245,10 +247,12 @@ void test_notes_stay_inside_the_budget() {
 }  // namespace
 
 int main() {
-    test_later_question_gets_a_note();
-    test_replaced_item_never_stays_standing();
-    test_note_of_a_stale_item_is_dropped_without_room();
-    test_notes_stay_inside_the_budget();
-    std::puts("test_compact_notes: all checks passed");
-    return 0;
+    return tona::test::guard("test_compact_notes", [] {
+        test_later_question_gets_a_note();
+        test_replaced_item_never_stays_standing();
+        test_note_of_a_stale_item_is_dropped_without_room();
+        test_notes_stay_inside_the_budget();
+        std::puts("test_compact_notes: all checks passed");
+        return 0;
+    });
 }

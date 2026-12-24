@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <format>
 #include <set>
 #include <string>
 #include <vector>
@@ -315,7 +316,7 @@ void test_listing_keeps_the_item_a_section_changes() {
             std::string key = "mod" + std::to_string(i * 37 + 11) + "x";
             const std::string id = l.add_or_update({LedgerKind::Decision,
                                                     "",
-                                                    phrase + key + middle + "value" + std::to_string(i),
+                                                    std::format("{}{}{}value{}", phrase, key, middle, i),
                                                     {key},
                                                     "",
                                                     i + 1,
@@ -329,9 +330,9 @@ void test_listing_keeps_the_item_a_section_changes() {
         const std::string listing = ledger_listing_for(l, section, room, count);
         CHECK(count(listing) <= room && count(listing) > room / 2);
         CHECK(listing.contains(target + " "));
-        const std::string diff = "{\"supersede\":[{\"id\":\"" + target + "\",\"new_text\":\"" + phrase + "mod" +
-                                 std::to_string(123 * 37 + 11) + "x" + middle +
-                                 "nine\",\"subject\":\"s\",\"reason\":\"changed\"}]}";
+        const std::string diff = std::format(
+            R"({{"supersede":[{{"id":"{}","new_text":"{}mod{}x{}nine","subject":"s","reason":"changed"}}]}})", target,
+            phrase, 123 * 37 + 11, middle);
         CHECK(l.apply_json_diff(diff, 300).superseded == 1);
         CHECK(l.find(target)->status == LedgerStatus::Superseded);
     }
