@@ -59,7 +59,7 @@ OffloadLimits nh_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs, s
     if (ram_gb > 0.0) lim.ram_cap_bytes = static_cast<size_t>(ram_gb * 1e9);
     lim.forced_slots = static_cast<int>(env::integer("TONA_EXPERT_SLOTS", -1));
     lim.enable_mtp = false;
-    lim.requested_prefill_chunk = static_cast<int>(env::integer("TONA_CUDA_PREFILL_CHUNK", 0));
+    lim.requested_prefill_chunk = static_cast<int>(env::integer("TONA_PREFILL_CHUNK", 0));
     lim.can_map_host = dev.can_map_host && (env::integer("TONA_CUDA_HOST_EMBD", 1) != 0);
     return lim;
 }

@@ -11,6 +11,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <set>
 #include <string>
 #if defined(__APPLE__)
 #include <xlocale.h>
@@ -38,10 +40,49 @@ inline const char* read_double(const char* b, const char* e, double& v) {
 #endif
 }
 
-// nullptr if unset or empty
+// One name per setting: the documented name and the older names that other backends gave the same setting. An older
+// name still works, with one line in the log; the documentation shows the first column only.
+struct Alias {
+    const char* name;
+    const char* old_name;
+};
+inline constexpr Alias kAliases[] = {
+    {"TONA_PREFETCH", "TONA_CUDA_PREFETCH"},         {"TONA_PREFILL_CHUNK", "TONA_CUDA_PREFILL_CHUNK"},
+    {"TONA_PREFILL_CHUNK", "TONA_IK_PREFILL_CHUNK"}, {"TONA_PREFILL_CHUNK", "TONA_INKLING_CHUNK"},
+    {"TONA_PREFILL_CHUNK", "TONA_M3_CHUNK"},         {"TONA_PREFILL_CHUNK", "TONA_GD_CHUNK"},
+};
+
+// The line for an older name in use, once per name
+inline void say_old_name(const char* old_name, const char* name) {
+    static std::mutex mu;
+    static std::set<std::string> said;
+    const std::lock_guard<std::mutex> lock(mu);
+    if (said.insert(old_name).second)
+        std::fprintf(stderr, "%s is the older name of %s; it still works, use %s\n", old_name, name, name);
+}
+
+// nullptr if unset or empty; an older name of the setting counts when the documented one is not set
 inline const char* text(const char* name) {
     const char* e = std::getenv(name);
-    return e && *e ? e : nullptr;
+    if (e && *e) return e;
+    for (const Alias& a : kAliases) {
+        if (std::strcmp(a.name, name) != 0) continue;
+        const char* o = std::getenv(a.old_name);
+        if (o && *o) {
+            say_old_name(a.old_name, a.name);
+            return o;
+        }
+    }
+    return nullptr;
+}
+
+// The older switch that is the other way round: `old_name`=0 where the documented name is `name`=1 (TONA_CUDA_MTP=0
+// against TONA_NO_MTP=1). True when the older one asks for it off.
+inline bool old_switch_off(const char* old_name, const char* name) {
+    const char* o = std::getenv(old_name);
+    if (!(o && *o)) return false;
+    say_old_name(old_name, name);
+    return std::strcmp(o, "0") == 0;
 }
 
 // Unset or empty: fallback. Not a number (or trailing characters): warning and fallback.

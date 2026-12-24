@@ -42,7 +42,7 @@ struct InitPlan {
 // slack: what the buffers may round up to beyond their size (one arena block); the reserve is already out of spare
 void choose_prefill_extras(const Inkling2LoopModel& m, const Gguf* drafter, int64_t fixed_1024, int64_t spare,
                            int64_t slack, InitPlan& out) {
-    const int64_t env_chunk = env::integer("TONA_INKLING_CHUNK", 0);
+    const int64_t env_chunk = env::integer("TONA_PREFILL_CHUNK", 0);
     const int want_chunk = env_chunk > 0 ? (int)std::clamp<int64_t>(env_chunk, 256, 2048) : 2048;
     const int64_t extra_chunk = Forward::fixed_bytes(m, want_chunk) - fixed_1024 +
                                 (drafter ? (int64_t)(want_chunk - Forward::kChunk) * (int64_t)m.hp().d * 32 : 0);
