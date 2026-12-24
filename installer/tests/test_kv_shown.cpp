@@ -299,8 +299,12 @@ void test_shown_context_against_the_engines_starts() {
         double used_mib;
         int64_t given;
     };
-    // Inkling idle and beside a program holding 2 GiB; Ministral idle (15,848 MiB free, the engine gave 93,955)
-    for (const Start& st : {Start{"inkling-2-mini-iq3_s", 0.0, 145793}, Start{"inkling-2-mini-iq3_s", 2184.0, 75922},
+    // Inkling idle and beside a program holding 2 GiB (with the DFlash drafter the setup writes); Ministral idle
+    // (15,848 MiB free). The engine's starts of 2026-12-24 on the 16 GB card with the 10% rule. The setup plans with
+    // the start value of the link (10 GB/s mapped read), the engine measured 12.6 to 13.0, so the setup stays up to 5%
+    // below.
+    constexpr double kStartValueSlack = 0.95;
+    for (const Start& st : {Start{"inkling-2-mini-iq3_s", 0.0, 164597}, Start{"inkling-2-mini-iq3_s", 2184.0, 96868},
                             Start{"ministral-3-14b", 0.0, 93955}}) {
         in::Settings s;
         s.backend = "cuda", s.model = st.model, s.seqs = 1, s.ram_gb = 58, s.ctx_auto = true;
@@ -311,7 +315,7 @@ void test_shown_context_against_the_engines_starts() {
         s.vram_gb = s.vram_total_gb - s.vram_reserved_gb - s.vram_used_gb;
         const int64_t shown = in::kv_engine_ctx("cuda", s, 262144, 0, 0);
         EXPECT(shown <= st.given);
-        EXPECT(static_cast<double>(shown) >= 0.97 * static_cast<double>(st.given));
+        EXPECT(static_cast<double>(shown) >= kStartValueSlack * static_cast<double>(st.given));
         const in::Settings idle = in::idle_card(s);  // the reserved memory is not the card's to give, even when idle
         EXPECT(idle.vram_gb < s.vram_total_gb - s.vram_reserved_gb + 0.1);
     }
