@@ -86,3 +86,38 @@ chunks at 41K to 47K differs by 5.8%, all of it in the gap. In run 2 the parts e
   56.6 tok/s (expected 63), at 90K 29.2 tok/s (expected 37). The 90K miss is the gap below, not the kernels.
 - Unexplained, not chased: in run 1 the gap rises from about 3 s to about 7.5 s per chunk from 77K on (8 to 11% of
   the wall time). Run 2 did not reach that depth. One outlier at 61K: attend 39.4 s against about 32 s on both sides.
+
+## The attention kernel alone (`tests/test_attend_prefill_g4.mm`)
+
+One layer of a 2,048-token chunk on random data, slices of 512 as in the model, best of 3 after a warmup, M1 Max.
+Error: |o - ref| / |ref| per output row (token, head) against a double reference on the CPU, 4,096 cached positions
+and 64 tokens. Today's kernel there: 2.71 TFLOPS, against 2.67 in the model at 45K, so the program measures the model's
+case.
+
+| Kernel | 45K | 90K | Worst error | Mean error | Note |
+|---|---|---|---|---|---|
+| attend_prefill_128_g4_f16 (today) | 2.72 TFLOPS | 2.71 | 1.95e-06 | 1.23e-06 | |
+| v1: Q in float registers | 2.53 | 2.53 | 1.95e-06 | 1.23e-06 | bit for bit today's; registers cost occupancy |
+| v2: 32-key tiles, K/V, Q, P as half | 3.23 | 3.22 | 4.32e-04 | 2.84e-04 | Q and P rounded to half |
+| v3: v2 with 64-key tiles | 3.49 | 3.45 | 4.35e-04 | 2.84e-04 | documented attempt, no model run: trades accuracy for speed |
+| v4: v2's structure in float | 2.93 | 2.92 | 1.80e-06 | 1.22e-06 | |
+| v5: v4, K/V staged as half, widened in registers, 32 keys | 3.04 | 3.03 | 1.80e-06 | 1.22e-06 | bit for bit v4 |
+| v5: the same with 64 keys | 3.29 | 3.27 | 1.81e-06 | 1.21e-06 | +20.8% at 45K, +20.4% at 90K over today |
+| today's kernel on int8-rounded K/V | | | 1.12e-02 | 7.57e-03 | the error of the int8 cache itself |
+
+Reading: half precision of Q and P brings most of v2's and v3's gain, though FP16 and FP32 FMA have the same rate on M1
+(philipturner/metal-benchmarks). So the limit is moving K/V through threadgroup memory, not the multiply: staging the
+FP16 cache tiles as half (lossless) and widening them in registers (v5) keeps today's error and takes most of the
+gain. Every variant computes two slices bit for bit like one dispatch.
+
+Prior art read (ideas only, no code taken; all MIT): metal-flash-attention (32 Q rows x 128 keys for FP16 D <= 128 on
+M1/M2, Q in registers, 85% of the ALU reported for the forward pass), llama.cpp flash_attn_ext (64 keys per step,
+4 simdgroups, f16 K/V loaded straight from device), MLX steel attention (bq 32, bk 16 at D = 128, 4 simdgroups).
+
+## Open points
+
+- The gap between wall and GPU time from 77K on (run 1): unexplained, not chased.
+- attend_prefill_f16.metal (Inkling, Kolibri) uses two routes the Metal Shading Language Specification 4.1 does not
+  describe in section 6.8: `thread_elements()` of a simdgroup matrix, and half times half into a float accumulator
+  (Table 6.10 takes one type T for all operands). v5 takes the first route; its check against v4 shows it if a later
+  compiler changes the layout behind `thread_elements()`.
