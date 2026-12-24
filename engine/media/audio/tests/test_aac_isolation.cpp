@@ -339,7 +339,9 @@ void test_busy_server(const std::filesystem::path& dir) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc >= 3 && std::strcmp(argv[1], "--test-child") == 0) return test_child(argv[2], argc > 3 ? argv[3] : "");
+    // Without the exit handlers, like the helper itself: a coverage build would write its counters under the limits
+    if (argc >= 3 && std::strcmp(argv[1], "--test-child") == 0)
+        std::_Exit(test_child(argv[2], argc > 3 ? argv[3] : ""));
     const std::filesystem::path dir = argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path();
     return tona::test::run("test_aac_isolation", [&] {
         test_what_the_child_may_do();

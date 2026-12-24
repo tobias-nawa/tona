@@ -22,6 +22,7 @@
 #endif
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <filesystem>
@@ -209,9 +210,10 @@ int run_app(int argc, char** argv) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    // The AAC helper mode (media/audio/aac_helper.h): first, before anything else is initialized.
+    // The AAC helper mode (media/audio/aac_helper.h): first, before anything else is initialized. It ends without exit
+    // handlers: they would run under its limits and system call filter, after it has read the untrusted audio.
     if (argc >= 2 && std::strcmp(argv[1], tona::audio::aac::kHelperArg) == 0)
-        return tona::audio::aac::aac_helper_main(argc, argv);
+        std::_Exit(tona::audio::aac::aac_helper_main(argc, argv));
 #ifdef _WIN32
     // Prevent DLL search-order hijacking from the current working directory.
     (void)SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
