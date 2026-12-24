@@ -16,7 +16,7 @@ every `no` for a reason.
 | Context and weights planned against the unified working set | no | no | yes |
 | Stop inside a prompt chunk puts the overwritten state back | no | no | yes |
 | KV row format of the Ornith family read from one table | no | yes | no |
-| Memory the load takes outside the plan, measured at start | no | yes | no |
+| Memory the load takes outside the plan, measured at start and kept for the next start | yes | yes | no |
 | First cells of the KV cache in VRAM, the rest in pinned RAM | no | yes | no |
 | The expert profile fills the cache at start | yes | no | yes |
 | Text embeddings on the graphics card | no | yes | no |
@@ -41,8 +41,7 @@ every `no` for a reason.
 - Stop inside a prompt chunk puts the overwritten state back, cuda: the CUDA engine stops at chunk boundaries only (#1638 for a stop inside a chunk)
 - KV row format of the Ornith family read from one table, hip: the AMD programs hard-set int8 and the registry says so for other values (models/kv_choice.h)
 - KV row format of the Ornith family read from one table, metal: f16 only on the Mac for these models; int8 rows exist for Ministral and Inkling (#1638)
-- Memory the load takes outside the plan, measured at start, hip: constants in models/inkling/vram_constants.h (kHipPlanShortfallBytes, TODO #1636)
-- Memory the load takes outside the plan, measured at start, metal: constants in the plan, none measured (#1638)
+- Memory the load takes outside the plan, measured at start and kept for the next start, metal: the Mac measures the cost of a context with two trial builds at every start (backends/metal/auto_ctx.h)
 - First cells of the KV cache in VRAM, the rest in pinned RAM, hip: Ornith and Bolt have it, the Coder pins the whole cache (#1638)
 - First cells of the KV cache in VRAM, the rest in pinned RAM, metal: unified memory
 - The expert profile fills the cache at start, cuda: only Inkling reads a profile; Ornith, Bolt and Coder start with an empty cache (#1638)

@@ -64,11 +64,11 @@ cuda = "yes: backends/cuda/models/qwen4exp/q4_plan.h :: kv_rows"
 metal = "no: f16 only on the Mac for these models; int8 rows exist for Ministral and Inkling (#1638)"
 
 [features.start_outside]
-title = "Memory the load takes outside the plan, measured at start"
-shared = ["core/memory/start_terms.h"]
-hip = "no: constants in models/inkling/vram_constants.h (kHipPlanShortfallBytes, TODO #1636)"
+title = "Memory the load takes outside the plan, measured at start and kept for the next start"
+shared = ["core/memory/start_terms.h", "core/memory/start_outside.h"]
+hip = "yes: backends/hip/runtime/inkling/outside_hip.h :: take_outside_off"
 cuda = "yes: backends/cuda/start_outside_dev.h :: start_outside"
-metal = "no: constants in the plan, none measured (#1638)"
+metal = "no: the Mac measures the cost of a context with two trial builds at every start (backends/metal/auto_ctx.h)"
 
 [features.hot_kv_head]
 title = "First cells of the KV cache in VRAM, the rest in pinned RAM"
