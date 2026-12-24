@@ -144,14 +144,14 @@ void publish_loaded_config(ServerContext& ctx, const ModelSlot& c, const ModelSl
     const auto& info = c.backend->info();
     // The backend may plan less than the requested context (VRAM); report what it has
     const int64_t have_ctx = c.backend->max_ctx();
-    const std::string drafter = spec.drafter_flag == "--dflash" ? "dflash"
-                                : spec.drafter_flag == "--mtp"  ? "mtp"
-                                                                : "none";
+    const tona::server::DrafterStatus drafter = tona::server::drafter_status(spec.drafter_flag, info);
     {
         std::lock_guard lk(ctx.load_mu);
         ctx.load_error.clear();
         ctx.config["model"] = std::filesystem::path(spec.model_path).filename().string();
-        ctx.config["drafter"] = drafter;
+        ctx.config["drafter"] = drafter.name;
+        ctx.config.erase("drafter_skipped");
+        if (!drafter.skipped.empty()) ctx.config["drafter_skipped"] = drafter.skipped;
         ctx.config["n_ctx"] = have_ctx;
         ctx.config["kv_fast_ctx"] = info.kv_fast_ctx < 0 ? have_ctx : std::min<int64_t>(info.kv_fast_ctx, have_ctx);
         ctx.config["kv_gb"] = info.kv_bytes / 1e9;

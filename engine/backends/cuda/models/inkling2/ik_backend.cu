@@ -192,6 +192,7 @@ public:
         info_.pinned_bytes = host_b;
         info_.kv_bytes = (size_t)max_ctx_ * ik_kv_row_bytes(h_);
         info_.kv_format = kv8::state_name(inkling::kv_format_for(h_));
+        if (drafter_skipped_) info_.drafter_skipped = "not enough VRAM next to the other programs on the card";
         info_.expert_slots = fw_->vram_experts();
         if (host_b > 0) {
             const int core_e = (h_.loop_start < plan_.vram_experts_by_layer.size())

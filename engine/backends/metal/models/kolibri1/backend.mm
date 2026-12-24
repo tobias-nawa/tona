@@ -47,6 +47,7 @@ public:
         dev_.keepalive_reads(w_.buffers());
         info_.name = device_name(dev_.dev());
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated();
+        info_.unified_heap_bytes = dev_.allocated();
         info_.kv_bytes = run_.seqs() * (2 * run_.layout().ring_bytes + max_ctx_ * run_.layout().kv_row());
         info_.kv_format = run_.layout().kv_format;
         refuse_if_pool_short("Kolibri", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize);

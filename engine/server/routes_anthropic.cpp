@@ -14,7 +14,8 @@ namespace {
 
 json stop_reason(const Job& j, bool tools) {
     if (!j.stop_seq.empty()) return "stop_sequence";
-    if (j.why == Stop::length) return "max_tokens";  // also with tool calls: the last one was cut off
+    if (j.why == Stop::length || j.why == Stop::loop)
+        return "max_tokens";  // also with tool calls: the last one was cut off
     return tools ? "tool_use" : "end_turn";
 }
 

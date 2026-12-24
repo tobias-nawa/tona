@@ -68,6 +68,9 @@ add_executable(test_memory_requests ${CMAKE_CURRENT_LIST_DIR}/tests/families/tes
 target_link_libraries(test_memory_requests PRIVATE tona_chat_lib tona_context)
 add_test(NAME memory_requests COMMAND test_memory_requests)
 set_tests_properties(chat chat_no_tools suffix_index answer_start memory_requests PROPERTIES LABELS unit)
+tona_unit_test(drafter_status
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/routes/test_drafter_status.cpp
+               LIBS ${TONA_THREAD_LIB})
 tona_unit_test(preempt
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_preempt.cpp ${CMAKE_CURRENT_LIST_DIR}/engine.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/engine_forget.cpp ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/idle_recal.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/prefill_interleave.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/displace_admit.cpp
                ${CMAKE_CURRENT_LIST_DIR}/image_rows.cpp
@@ -677,3 +680,8 @@ tona_unit_test(think_http
                ${PROJECT_SOURCE_DIR}/base/progress.cpp
                LIBS tona_cpu tona_chat_lib tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 target_link_options(test_think_http PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+
+add_executable(test_loop_guard ${CMAKE_CURRENT_LIST_DIR}/tests/signals/test_loop_guard.cpp)
+target_include_directories(test_loop_guard PRIVATE ${PROJECT_SOURCE_DIR})
+add_test(NAME loop_guard COMMAND test_loop_guard)
+set_tests_properties(loop_guard PROPERTIES LABELS unit)

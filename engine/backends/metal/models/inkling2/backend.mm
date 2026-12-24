@@ -78,6 +78,7 @@ public:
         dev_.dequant_scratch(kDequantGemmLimitBytes);  // the prefill GEMM would allocate it at the first prompt
         info_.name = device_name(dev_.dev());
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated() + run_.dspark_bytes();
+        info_.unified_heap_bytes = dev_.allocated();
         refuse_if_pool_short("Inkling", (int64_t)info_.vram_bytes, (int64_t)dev_.dev().recommendedMaxWorkingSetSize);
         kv_pool_.init(run_.seqs(), backend::priority());
         sync_kv_pool();

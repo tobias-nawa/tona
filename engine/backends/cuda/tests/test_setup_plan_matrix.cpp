@@ -190,7 +190,9 @@ EngineRow engine_row_of(const std::string_view id) {
         h.n_layer = 24, h.n_head_kv = 8, h.head_dim = 128, h.loop_start = 6, h.loop_end = 18, h.loop_count = 3;
         h.local.assign(24, true);
         for (int l : {5, 11, 17, 23}) h.local[(size_t)l] = false;
-        r.kv = static_cast<int64_t>(ik_kv_row_bytes(h)), r.drafter = static_cast<int64_t>(ik_drafter_kv_row_bytes(h));
+        r.kv = static_cast<int64_t>(
+            tona::inkling::kv_bytes_per_position(h, tona::inkling::kv_format_for(h, tona::inkling::KvPlatform::Cuda))),
+        r.drafter = static_cast<int64_t>(ik_drafter_kv_row_bytes(h));
     } else if (id == "ministral-3-14b") {
         tona::Mistral3Hparams h;
         h.n_layer = 40, h.n_head_kv = 8, h.head_dim = 128;

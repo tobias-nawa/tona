@@ -224,6 +224,8 @@ void Engine::record(const Job& j, double tpp) {
                {"passes", gen_.passes()},
                {"gen_tokens", gen_.gen_tokens()},
                {"tokens_per_pass", gen_.tokens_per_pass()},
+               {"loop_guard", gen_.loop_mode()},
+               {"loops_stopped", gen_.loops_stopped()},
                {"stashed", gen_.stashed()},
                {"on_disk", gen_.on_disk()},
                {"stash_shared_segments", ps.shared_segments},
@@ -311,8 +313,19 @@ void Engine::poll_pressure(bool idle) {
         }
     }
     if (act.request_unload && unload_cb) {
-        fprintf(stderr, "%s Sustained critical memory pressure while idle: scheduling model unload\n", hms().c_str());
-        unload_cb();
+        const double reserve = backend::stash_reserve_gb() * 1e9, free = backend::free_ram_bytes();
+        const double freed = static_cast<double>(gen_.backend().info().host_bytes_freed_by_unload());
+        if (mem_pressure::unload_helps(freed, free, reserve)) {
+            fprintf(stderr, "%s Sustained critical memory pressure while idle: scheduling model unload\n",
+                    hms().c_str());
+            unload_cb();
+        } else {
+            fprintf(stderr,
+                    "%s Sustained critical memory pressure while idle: the model stays loaded, unloading would free "
+                    "%.1f GB of host RAM and %.1f GB are missing (free %.1f GB, reserve %.1f GB)\n",
+                    hms().c_str(), freed / 1e9, mem_pressure::unload_needed_bytes(free, reserve) / 1e9, free / 1e9,
+                    reserve / 1e9);
+        }
     }
 }
 

@@ -4,6 +4,7 @@
 #pragma once
 #import <Metal/Metal.h>
 
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -36,7 +37,8 @@ public:
     id<MTLComputePipelineState> pipe(const std::string& name);
     Buf floats(uint64_t n);
     void release(Buf& b);  // shared storage, zeroed
-    uint64_t allocated() const { return allocated_; }
+    // Read by the server's thread too (backend info for the unload rule) while the engine allocates
+    uint64_t allocated() const { return allocated_.load(std::memory_order_relaxed); }
     // Before a pass (keepalive.h)
     void touch() {
         if (keep_) keep_->touch();
@@ -57,7 +59,7 @@ private:
     id<MTLCommandQueue> queue_ = nil;
     id<MTLLibrary> lib_ = nil;
     std::map<std::string, id<MTLComputePipelineState>> pipes_;
-    uint64_t allocated_ = 0;
+    std::atomic<uint64_t> allocated_{0};  // one writer: the engine thread
     Buf deq_;
     // Probe (TONA_METAL_PIN_OWN=1): every buffer of floats() in a residency set on the queue, so pages the GPU has not
     // used for a while (decode's during a long prefill) stay resident;

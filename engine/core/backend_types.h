@@ -136,9 +136,19 @@ struct Info {
     bool kv_host = false;        // KV in RAM instead of VRAM
     int expert_slots = 0;        // experts per layer in fast memory
     std::string kv_format = "";  // what the KV cache stores ("int8", "F16"); empty: the backend does not say
+    // Why the backend runs without the drafter it was given (for /status and the log); empty: it runs the drafter, or
+    // none was given. A backend that can drop a drafter by itself sets this, so that the status names what runs.
+    std::string drafter_skipped = "";
     // Positions every attention layer reads from VRAM, so a client can use them at full speed; the rest of max_ctx is
     // in pinned RAM behind the PCIe link. -1: the whole context is fast.
     int64_t kv_fast_ctx = -1;
+    // Unified memory: the part of vram_bytes that is heap in host RAM (buffers, KV, scratch). The mapped weights file
+    // is not in it: its pages are clean page cache that the system drops by itself.
+    size_t unified_heap_bytes = 0;
+    // Host RAM that unloading the model gives back: the pinned buffers and the unified heap. The mapped weights file of
+    // a card with its own memory is clean page cache that the kernel reclaims by itself, and the runtime's private
+    // memory is small, so neither is counted.
+    size_t host_bytes_freed_by_unload() const { return pinned_bytes + unified_heap_bytes; }
 };
 
 // Costs (ms) the server's width choice of speculative decoding weighs against the expected tokens: a pass of width 1 to

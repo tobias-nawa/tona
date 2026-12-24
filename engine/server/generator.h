@@ -56,12 +56,14 @@
 #include "server/sampling.h"
 #include "server/scheduler/pass_cost_model.h"
 #include "server/schema/json_schema.h"
+#include "server/signals/loop_guard.h"
 #include "server/suffix.h"
 #include "watermark/mark.h"
 
 namespace tona::server {
 struct PrefillSession;
-enum class Stop { eos, length, callback };
+enum class Stop { eos, length, callback, loop };  // loop: ended by the loop guard, sent as length
+
 struct PrefillInfo {
     size_t reused = 0;    // tokens that were not recomputed
     size_t computed = 0;  // freshly computed tokens
@@ -105,8 +107,11 @@ struct Stream {
     std::vector<double> raw_q, pc;
     std::vector<float> probs;
     spec::DraftCalib<7> calib[2], mcal[2];
-    spec::CycleGate gate;  // block drafter on or off per cycle (draft.cpp)
-    SuffixIndex sfx_idx;   // owned per stream so parked conversations keep exact suffix history across slot moves
+    spec::CycleGate gate;             // block drafter on or off per cycle (draft.cpp)
+    std::unique_ptr<LoopGuard> loop;  // TONA_LOOP_GUARD=act (default): ends a reply that repeats a unit for too long
+    size_t prompt_n = 0;  // tokens of the request: a run that the request itself holds is copied, not looped
+    int prompt_period = 0, prompt_span = 0;  // longest run of that unit length in the request (cached)
+    SuffixIndex sfx_idx;  // owned per stream so parked conversations keep exact suffix history across slot moves
     std::optional<schema::JsonSchemaConstrainer> schema_cur;  // active JSON Schema state (before s.last)
     std::vector<uint8_t> schema_mask;                         // scratch mask buffer reused across steps
     // 4-byte fields
@@ -123,8 +128,9 @@ struct Stream {
     // 1-byte fields
     bool wm = false;  // text mark: off for greedy and for requests that did not ask for it
     bool greedy = true, qs = false, done = false;
-    bool from_sfx = false, forcing = false, fixed = false;  // fixed: do not shorten the block (history, forcing, probe)
-    bool gate_on = false;                                   // this cycle is timed for gate
+    bool from_sfx = false, forcing = false, fixed = false,
+         loop_stopped = false;  // fixed: do not shorten the block (history, forcing, probe)
+    bool gate_on = false;       // this cycle is timed for gate
     bool full = true;
     bool ch_probe = false, ch_multi = false;
     bool schema_in_think = false;  // defer schema masking until think_end_ closes <think>
@@ -236,6 +242,8 @@ public:
     int64_t gen_tokens() const { return gen_tokens_; }
     int64_t suffix_passes() const { return sfx_passes_; }
     int64_t suffix_tokens() const { return sfx_tokens_; }
+    int64_t loops_stopped() const { return loops_stopped_; }
+    const char* loop_mode() const { return loop_on_ ? "act" : "off"; }
     const backend::Backend& backend() const { return backend_; }  // for /status, only from the engine thread
     backend::Backend& backend() { return backend_; }
     int stashed() const { return (int)stash_.size(); }
@@ -408,6 +416,7 @@ private:
     void log_pass(const Stream& s, int accepted, double ms_fw) const;
     void update_block_size(Stream& s, int accepted);
     bool emit_accepted(Stream& s, int accepted);
+    bool emit_token(Stream& s, int32_t t);  // to the client, through the loop guard; false ends the stream
     void finish(Stream& s);
     void others_expectation(const std::vector<Stream*>& go, size_t i, int& n_o, double& e_o) const;
     void run_chains(const std::vector<Stream*>& chains, size_t n_go, int cap,
@@ -441,6 +450,8 @@ private:
     spec::DraftCalib<7> mcal_[2];
     PassCostModel pass_cost_;
     int64_t passes_ = 0, gen_tokens_ = 0, sfx_passes_ = 0, sfx_tokens_ = 0;
+    int64_t loops_stopped_ = 0;
+    bool loop_on_ = true;         // TONA_LOOP_GUARD=off turns the loop guard off
     std::vector<Stashed> stash_;  // stashed conversations
     // At most this much RAM for stashed conversations (backend::prompt_ram_gb): with a 256K context up to ~3 GB each,
     // next to 25 GB of pinned experts
