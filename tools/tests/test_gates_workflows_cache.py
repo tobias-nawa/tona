@@ -1,6 +1,8 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
+import re
 import sys
+from pathlib import Path
 
 import pytest
 import workflows
@@ -106,3 +108,46 @@ def test_flow_and_yaml_structural_cache_checks(repo, monkeypatch):
         problems,
     )
     assert [tag for tag, _ in problems] == ["large-cache", "large-cache-save"]
+
+
+def cache_names(text: str) -> list[tuple[str, str, str]]:
+    """(job, "key" or "restore-keys", name up to its first expression) of every cache name in a workflow."""
+    found = []
+    for job in re.finditer(r"^  ([\w-]+):\n((?:(?!^  \S).*\n)*)", text.split("\njobs:\n", 1)[-1] + "\n", re.MULTILINE):
+        for kind, first, more in re.findall(
+            r"^ +(key|restore-keys): *(.*)\n((?:^ {12,}[^\s:]+\n)*)", job.group(2), re.MULTILINE
+        ):
+            for name in [first, *more.split("\n")]:
+                if name.strip(" |"):
+                    found.append((job.group(1), kind, name.strip().split("${{", 1)[0]))
+    return found
+
+
+def foreign_restores(text: str) -> list[str]:
+    """Jobs may share one cache under the same name; a longer name is another cache."""
+    names = cache_names(text)
+    return [
+        f"{job}: '{prefix}' also restores the cache of {other} ('{key}')"
+        for job, kind, prefix in names
+        if kind == "restore-keys"
+        for other, other_kind, key in names
+        if other_kind == "key" and other != job and key != prefix and key.startswith(prefix)
+    ]
+
+
+def test_a_restore_prefix_that_matches_the_cache_of_another_job_is_found():
+    step = "    steps:\n      - with:\n          key: {0}-${{{{ github.sha }}}}\n          restore-keys: {0}-\n"
+    jobs = "name: t\njobs:\n  a:\n" + step.format("cc-win") + "  b:\n"
+    assert foreign_restores(jobs + step.format("cc-win-cuda")) == [
+        "a: 'cc-win-' also restores the cache of b ('cc-win-cuda-')"
+    ]
+    assert foreign_restores(jobs + step.format("cc-lin")) == []
+
+
+@pytest.mark.parametrize("name", ["tests", "mobile"])
+def test_no_job_restores_the_cache_of_another_job(name):
+    # GitHub takes the newest cache whose key starts with the prefix, whichever job saved it
+    path = Path(__file__).resolve().parents[2] / f".github/workflows/{name}.yml"
+    text = path.read_text(encoding="utf-8")
+    assert any(kind == "key" for _, kind, _ in cache_names(text))
+    assert foreign_restores(text) == []

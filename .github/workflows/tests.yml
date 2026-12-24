@@ -16,8 +16,9 @@ name: tests
 # Compiler cache: the compile jobs run through ccache (CMAKE_*_COMPILER_LAUNCHER from the job environment, so `just test`
 # and the gate scripts use it too; the cache holds compiler output only and is keyed by the full compile command, so a
 # changed flag or header is a miss, never a stale hit). One GitHub cache per job, restored from the newest one of main
-# (restore-keys); only a push to main saves it (cache/save at the end of the job), so pull requests never fill the 10 GB
-# limit of the repository and evict the caches of main. The first run after a change of the cache layout is cold.
+# (restore-keys, a prefix that no other job's key starts with); only a push to main saves it (cache/save at the end of
+# the job), so pull requests never fill the 10 GB limit of the repository and evict the caches of main. The first run
+# after a change of the cache layout is cold.
 # clang-tidy and fuzz are not cached: tidy has no compiler output to reuse, fuzz spends its minutes in the fuzzers.
 # nvcc on Windows is not routed through ccache (no documented Windows support); its host code is.
 # Drafts run the quick tier only (engine-cpu-tests, clang-tidy, mini-tokens, ui-app); the other jobs start when the pull
@@ -825,12 +826,16 @@ jobs:
     # Native MSVC build and unit tests of the host engine, updater, client, and installer (docs/use/windows.md).
     # No GPU backend yet: the unit tests, the mini-model token check of the CPU reference, the setup plan and the
     # server's refusal without a backend run (no download).
-    name: engine-windows
+    # Two parts side by side: `tests` (engine and installer with their tests) and `e2e`, which builds its own tona and
+    # tona-server. In one job a cold cache needed more than 90 min.
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [tests, e2e]
     runs-on: windows-latest
-    # 9 min with a warm ccache, 35-59 min on a miss (Build 18-32 min, end to end 10-16 min, mostly its own tona and
-    # tona-server build); a 60-minute limit cancelled runs at the edge (#935)
+    # Without a usable cache: Build 50 min, engine tests 13 min, installer 11 min
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -936,21 +941,25 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}\ccache
-          key: ccache-engine-windows-${{ github.sha }}
-          restore-keys: ccache-engine-windows-
+          key: ccache-windows-host-${{ matrix.part }}-${{ github.sha }}
+          restore-keys: ccache-windows-host-${{ matrix.part }}-
       - name: Reset ccache statistics
         shell: pwsh
         run: ccache --zero-stats
       - name: Configure
+        if: matrix.part == 'tests'
         shell: pwsh
         run: cmake -S engine -B build/win-eng -G Ninja -DCMAKE_BUILD_TYPE=Release -DTONA_MODEL=NUL -DTONA_LLAMACPP_BUILD=NUL "-DOPENSSL_ROOT_DIR=$env:OPENSSL_ROOT_DIR"
       - name: Build
+        if: matrix.part == 'tests'
         shell: pwsh
         run: cmake --build build/win-eng -- -k 0
       - name: Unit tests
+        if: matrix.part == 'tests'
         shell: pwsh
         run: ctest --test-dir build/win-eng -L unit --output-on-failure --no-tests=error
       - name: Mini-model token check (MSVC)
+        if: matrix.part == 'tests'
         # The CPU reference built by MSVC must choose the same tokens as the GCC build on the three mini models.
         # Tokens only: the logits round differently per compiler (the logit digests are checked in mini-tokens).
         shell: pwsh
@@ -960,6 +969,7 @@ jobs:
           python -I tools/mini_token_check.py compare --tokens-only --build build/win-eng --models build/models
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Setup plan without a GPU
+        if: matrix.part == 'tests'
         # No module fits this machine: the plan says so (backend null, exit code 3), nothing is installed or downloaded.
         shell: pwsh
         run: |
@@ -973,6 +983,7 @@ jobs:
           Write-Host "plan ok: class $($plan.hardware.class), ram $($plan.hardware.ram_bytes) bytes, no backend"
           exit 0  # the expected exit code 3 of tona setup would otherwise end the step
       - name: Server without a backend
+        if: matrix.part == 'tests'
         # On Windows tona-server has only the cpu backend, which "auto" never takes: it must open the model, say so
         # and exit 1, not hang or crash.
         shell: pwsh
@@ -989,6 +1000,7 @@ jobs:
           if ($p.ExitCode -ne 1) { throw "tona-server exited $($p.ExitCode), expected 1" }
           if (-not (Select-String -Path build/server.err -Pattern 'no backend is taken automatically' -Quiet)) { throw 'the error does not name the missing backend' }
       - name: Installer
+        if: matrix.part == 'tests'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -999,6 +1011,7 @@ jobs:
           ctest --test-dir build/win-inst --output-on-failure --no-tests=error
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: End to end without a GPU (cpu backend)
+        if: matrix.part == 'e2e'
         # Own build that trusts a throw-away key: signed release on 127.0.0.1, tona setup, start, chat, stop, uninstall
         shell: pwsh
         run: |
@@ -1013,7 +1026,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}\ccache
-          key: ccache-engine-windows-${{ github.sha }}
+          key: ccache-windows-host-${{ matrix.part }}-${{ github.sha }}
 
   engine-windows-cuda:
     needs: changes
