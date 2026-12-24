@@ -149,6 +149,7 @@ public:
         NhOffloadPlan op = vp.op;  // a copy: the profile path is set on it below
         lim = vp.lim;
         loan_.allow(vp.lend);
+        op.base.lend_bytes = vp.lend;  // the arena holds layers beyond the prefill part when the request needs them
         note_lowered_ctx("CUDA nemotron_h_moe", planned_ctx, lim.max_ctx, seqs);
         max_ctx_ = op.base.max_ctx;
         log_kv_split(op.base, lim.max_ctx, sl.kv_row_bytes, kv_int8);
@@ -246,9 +247,11 @@ public:
 
     // The arena the prefill borrows from the tail layers' expert slots (see CudaBackend::lend_scratch of qwen35moe)
     void* lend_scratch(size_t bytes) override {
-        return loan_.lend(bytes, w_->borrow_ptr(), w_->borrow_bytes(), [&] {
+        return loan_.lend(bytes, w_->borrow_ptr(), w_->lend_bytes(), [&] {
             cuda_check(cudaDeviceSynchronize(), "lend_scratch sync");
-            if (NhOffloadEngine* off = run_->offload_engine()) off->evict_tail_layers(w_->borrow_layers());
+            const LendBlock& b = w_->lend_block();
+            if (NhOffloadEngine* off = run_->offload_engine())
+                off->evict_layers(b.evict_start(b.units_for(bytes)), b.units_for(bytes));
         });
     }
     void return_scratch() override { loan_.give_back(); }

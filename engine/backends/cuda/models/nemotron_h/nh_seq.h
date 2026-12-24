@@ -126,6 +126,8 @@ public:
     void finish_layer(int moe_idx, int nb, const LayerWorkPlan& plan, cudaStream_t compute_st);
     void sync_copies();
     void evict_tail_layers(int n_tail);
+    // Drops the cache of `count` layers from `first` (the layers whose slots a loan takes)
+    void evict_layers(int first, int count);
     int lookup_slot(int moe_idx, int expert) const { return caches_[moe_idx].lookup(expert); }
 
     const int* d_tok_map() const { return d_work_.as<int>(); }
