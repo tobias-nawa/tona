@@ -17,6 +17,74 @@ Most users configure Tona through `tona setup` or the Settings page of `tona`. T
 `TONA_*` variables are read through `engine/base/env.h`, once per process. Unset or empty means the default. A
 non-number prints `TONA_X: "abc" is not a number, using <default>` and uses the default. Flags are on when set, non-empty
 and not `0`. Measurement switches and test hooks are listed at the end ([Diagnostics and tests](#diagnostics-and-tests)).
+`tona-server` prints one line at the start for each `TONA_*` variable that no code reads (a typo or an old name), with the
+close match when there is one, and goes on; the line holds the name, never the value.
+
+## Settings you may change
+
+The keys marked "setup" are written to `tona.conf` by `tona setup` and `tona config`; change them there. The other rows
+are read by the server from its environment.
+
+### Context and drafter
+
+| Variable | Type | Default | Meaning |
+|---|---|---|---|
+| `TONA_CTX` | integer | chosen by setup | Setup: context length in tokens (1 to 1048576). The service starts the server with it as `--ctx`; the server reads the option, not this variable. |
+| `TONA_DRAFTER` | text | empty | Setup: drafter option and file of the chosen model, `--mtp <file>` or `--dflash <file>`; empty: no drafter. |
+
+### Languages and documents
+
+| Variable | Type | Default | Meaning |
+|---|---|---|---|
+| `TONA_LANGS` | list | none | Setup: coding languages chosen, comma separated. |
+| `TONA_KNOWLEDGE_LANGS` | list | unset | Setup: languages of the knowledge and transcription models, comma separated. |
+| `TONA_DOCUMENTS` | text | `off` | Setup: `on` when a document model is chosen. |
+| `TONA_MODELS` | list | the chosen models | Setup: ids of every chosen model, comma separated. |
+
+### Models and cache directories
+
+| Variable | Type | Default | Meaning |
+|---|---|---|---|
+| `TONA_MODELS_DIR` | text | `<install>/models` | Directory of the model files. The audio models use it when `TONA_AUDIO_MODELS_DIR` is unset. A directory inside the installation that uninstall would remove is refused. |
+| `TONA_MODELS_CATALOG` | text | unset | Model catalog file of the server (`--models-catalog`). |
+| `TONA_CACHE_DIR` | text | `<install>/prompt-cache` | Directory of the prompt cache that `tona cache` shows and clears; `TONA_PROMPT_CACHE` (server table below) names the one the server writes. |
+
+### Idle and unload
+
+| Variable | Type | Default | Meaning |
+|---|---|---|---|
+| `TONA_IDLE_UNLOAD_S` | integer | 0 (setup writes 300) | Seconds without a request after which the server unloads the model and frees its memory; 0: never. Setup writes 300 when idle unload is on. |
+| `TONA_IDLE_EXIT_S` | integer | -1 | Seconds without a request after which the server exits; -1: never. |
+| `TONA_LAZY_LOAD` | flag | off | Start the server without loading the model; it loads on the first request. |
+
+### Audio
+
+| Variable | Type | Default | Meaning |
+|---|---|---|---|
+| `TONA_AUDIO_MODELS_DIR` | text | `TONA_MODELS_DIR`, else `work/models` | Directory of the audio models. |
+| `TONA_AUDIO_MODEL` | text | unset | Model file of the speech model, used when it exists. |
+| `TONA_AUDIO_DIARIZE_MODEL` | text | unset | Model file of the speaker model, used when it exists. |
+| `TONA_AUDIO_THREADS` | integer | a quarter of the logical CPUs, at least 1 | Threads of the audio models (at most 64). |
+
+### Lookback
+
+What Lookback does: [features.md](features.md). `TONA_LOOKBACK` is `auto`, `on` or `off`; unset it is `auto`, and off under
+`TONA_DETERMINISTIC`.
+
+| Variable | Type | Default | Meaning |
+|---|---|---|---|
+| `TONA_LOOKBACK` | text | `auto` | `auto`, `on` or `off`. |
+| `TONA_LOOKBACK_AT` | number | derived | Share of the context at which a batch starts; unset: derived from the window and the growth. |
+| `TONA_LOOKBACK_HEAD` | number | 0.20 | Share of the context for the ledger and the ranked section summaries. |
+| `TONA_LOOKBACK_TAIL` | number | 0.25 | Share of the context kept verbatim at the end. |
+| `TONA_LOOKBACK_RANK`, `TONA_LOOKBACK_RECALL`, `TONA_LOOKBACK_SUMMARIES`, `TONA_LOOKBACK_MASK_TOOLS` | flag | 1 | 0 switches off the ranking of sections, the recall of earlier sections, the model summaries, or the digests of old tool output. |
+| `TONA_LOOKBACK_RECALL_COVER` | number | 0.50 | Share of the words of a request that earlier sections must cover for a recall. |
+| `TONA_LOOKBACK_MAX_SESSIONS` | integer | by RAM | Sessions kept at once. |
+| `TONA_LOOKBACK_STEP_TOKENS` | integer | 6000 | Tokens per step of the idle summaries (at least 512). |
+| `TONA_LOOKBACK_CHUNK_TOKENS` | integer | 1500 | Tokens per summary request; 0: one request per section. |
+| `TONA_LOOKBACK_IDLE_S` | number | derived, 0.1 to 0.5 | Fixed delay in seconds before idle summaries start. |
+| `TONA_LOOKBACK_PERSIST` | flag | 1 (0 under `TONA_DETERMINISTIC`) | 0: keep the sessions in memory only. |
+| `TONA_LOOKBACK_CACHE_DIR` | text | the user data directory | Where the sessions are saved. |
 
 ## backend
 
@@ -160,9 +228,7 @@ checks of [verification.md](../contribute/verification.md).
 
 | Macro | Default | Meaning |
 |---|---|---|
-| `TONA_MEGA_WAVES` | 16 | Waves per block of `k_mega`; 2 blocks of 8 deadlocked next to the desktop. |
 | `CHAIN_WAVES` | 8 (CMake `TONA_CHAIN_WAVES`) | `amdgpu_waves_per_eu` cap of the matvec chain and `k_mega`. |
-| `TONA_DN_CW` | 8 | DeltaNet state columns per wave in `op_dn_recur`; 16 spills registers. |
 | `MEGA_TIMEOUT_MS` | 1000 | Compile-time default of `TONA_MEGA_TIMEOUT_MS`. |
 
 ## gpu (matvec, ops)
