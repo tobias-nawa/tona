@@ -422,16 +422,23 @@ size_t Generator::checkpoint_at(const std::vector<int32_t>& prompt, size_t from,
     return at;
 }
 
+// A head, not a live conversation or a moving tail or hint checkpoint: a prompt that continues it starts a conversation
+// as far as the cache knows
+bool Generator::after_head(const Source& src) const {
+    return src.pick == 3 ||
+           (src.pick == 2 && stash_[src.stash].ckpt && !stash_[src.stash].tail && !stash_[src.stash].hint);
+}
+
 // Ascending, otherwise a later checkpoint prevents the earlier ones (the state cannot be rewound)
 size_t Generator::write_checkpoints(const std::vector<int32_t>& prompt, size_t from, const CheckpointPlan& plan,
-                                    PrefillInfo& info) {
+                                    PrefillInfo& info, bool after_fork) {
     struct Ck {
         size_t at, min;
         CkKind kind;
     };
     const CheckpointThresholds th = checkpoint_thresholds();
     std::array<Ck, 4> cks{{{plan.fork, th.fork_min, CkKind::fork},
-                           {last_message_start(prompt, from), th.last_msg_floor(from == 0), CkKind::fork},
+                           {last_message_start(prompt, from), head_floor(th, from, after_fork), CkKind::fork},
                            {plan.hint, th.tail_min, CkKind::hint},
                            {plan.tail, th.tail_min, CkKind::tail}}};
     std::sort(cks.begin(), cks.end(), [](const Ck& a, const Ck& b) { return a.at < b.at; });
@@ -458,6 +465,7 @@ PrefillInfo Generator::prefill(const std::vector<int32_t>& prompt, size_t hint) 
     // Behind a checkpoint the rest stays in the prefill however short it is: a cold run of the whole prompt prefilled
     // it
     const bool after_ckpt = src.pick == 3 || (src.pick == 2 && stash_[src.stash].ckpt);
+    const bool after_fork = after_head(src);
     size_t from = restore_source(src, info);
     info.reused = from;
     if (from == prompt.size()) {  // same prompt again: nothing to compute
@@ -466,7 +474,7 @@ PrefillInfo Generator::prefill(const std::vector<int32_t>& prompt, size_t hint) 
         return info;
     }
     const size_t computed = prompt.size() - from;
-    const size_t written = write_checkpoints(prompt, from, plan, info);
+    const size_t written = write_checkpoints(prompt, from, plan, info, after_fork);
     const size_t seam = save_seam(prompt);
     if (seam > 0) {
         if (written < seam) {

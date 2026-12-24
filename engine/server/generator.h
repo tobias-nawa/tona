@@ -326,7 +326,8 @@ private:
     size_t save_seam(const std::vector<int32_t>& prompt) const;
     size_t checkpoint_at(const std::vector<int32_t>& prompt, size_t from, size_t at, CkKind kind, PrefillInfo& info);
     size_t write_checkpoints(const std::vector<int32_t>& prompt, size_t from, const CheckpointPlan& plan,
-                             PrefillInfo& info);
+                             PrefillInfo& info, bool after_fork);
+    bool after_head(const Source& src) const;  // the reused tokens are a fork checkpoint (a head)
     void finish_prefill_segment(PrefillSession& s);
     bool touch_stashed(const std::vector<int32_t>& t, const std::vector<backend::ImageTag>& images, bool ckpt);
     static bool replaceable_by(const Stashed& s, bool tail, bool hint);

@@ -10,6 +10,7 @@
 #include "context/client_compact.h"
 #include "context/ledger_guard.h"
 #include "context/memory/memory_judge_prompt.h"
+#include "context/memory/memory_thresholds.h"
 #include "core/option_probs.h"
 #include "gguf/tokenizer.h"
 #include "server/api_internal.h"
@@ -276,10 +277,6 @@ namespace {
 constexpr std::string_view kJudgeLetters = "ABCDEF";
 static_assert(kJudgeLetters.size() == context::kJudgeClasses, "one letter for each class of the judge");
 
-// Below this share of the probability on the six letters the model did not answer the question: the sentence is none.
-// By design, not measured (research/2026-12-23-memory-thresholds.md).
-constexpr double kJudgeMinMass = 0.5;
-
 }  // namespace
 
 context::JudgeAnswer ContextHook::judge_sentence(ModelSlot& slot, std::string_view sentence, std::string_view message) {
@@ -311,7 +308,7 @@ context::JudgeAnswer ContextHook::judge_sentence(ModelSlot& slot, std::string_vi
         text);
     if (!ran || score->p.size() != kJudgeLetters.size()) return out;
     out.ok = true;
-    if (score->mass < kJudgeMinMass) {
+    if (score->mass < context::kJudgeMinMass) {
         out.p[static_cast<size_t>(context::JudgeClass::None)] = 1.0;
         return out;
     }
