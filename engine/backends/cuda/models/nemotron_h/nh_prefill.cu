@@ -347,6 +347,25 @@ void NhPrefillEngine::embed_chunk(const NhPrefillRunReq& req, int off, int nt, c
     }
 }
 
+// Block l over a chunk of nt tokens at pos0: the norm, then the Mamba-2, attention or MoE block
+void NhPrefillEngine::run_block(const NhPrefillRunReq& req, uint32_t l, int nt, int64_t pos0, cudaStream_t st) {
+    const int d = static_cast<int>(h_.d);
+    const NhDevLayer& dl = w_.layers()[l];
+    if (req.taps) tap_features(*req.taps, l, nt, pos0, st);
+    kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(m_.R, dl.attn_norm.as<float>(), m_.xn16, m_.xn, d, h_.rms_eps);
+    prof_.mark(st, "norm");
+    if (dl.kind == BoltBlockKind::Mamba2) {
+        run_mamba_layer(*req.seq, l, mamba_idx_map_[l], nt, st);
+    } else if (dl.kind == BoltBlockKind::Attention) {
+        run_attn_layer(*req.seq, l, attn_idx_map_[l], nt, pos0, st);
+        prof_.mark(st, "attention");
+    } else {
+        run_moe_layer(l, nt, req.offload, st);
+        prof_.mark(st, "moe");
+    }
+    tap_layer_rows(tap_, static_cast<int>(l), {pos0, nt, d, m_.R}, st);
+}
+
 void NhPrefillEngine::run(const NhPrefillRunReq& req, cudaStream_t st) {
     if (req.n <= 0) return;
     if (req.seq->pending_nb != 0) throw std::logic_error("CUDA nemotron_h_moe: prefill with uncommitted pass");
@@ -354,7 +373,7 @@ void NhPrefillEngine::run(const NhPrefillRunReq& req, cudaStream_t st) {
     validate_prefill_taps(req.taps, h_.n_layer);
     if (borrow_ && req.offload && w_.borrow_layers() > 0) req.offload->evict_tail_layers(w_.borrow_layers());
     if (req.nll) req.nll->assign(req.n > 1 ? req.n - 1 : 0, 0.0f);
-    const int d = static_cast<int>(h_.d);
+    backend::PrefillYieldState ys = req.yield ? backend::make_yield_state(*req.yield) : backend::PrefillYieldState{};
     for (int off = 0; off < req.n; off += chunk_size_) {
         stop_prefill_if_asked(req.stop, st, "nh pf abort sync");
         const int nt = std::min(chunk_size_, req.n - off);
@@ -362,25 +381,14 @@ void NhPrefillEngine::run(const NhPrefillRunReq& req, cudaStream_t st) {
         embed_chunk(req, off, nt, st);
         prof_.begin_pass(st);
         for (uint32_t l = 0; l < h_.n_layer; ++l) {
-            const NhDevLayer& dl = w_.layers()[l];
-            if (req.taps) tap_features(*req.taps, l, nt, pos0, st);
-            kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(m_.R, dl.attn_norm.as<float>(), m_.xn16, m_.xn, d, h_.rms_eps);
-            prof_.mark(st, "norm");
-            if (dl.kind == BoltBlockKind::Mamba2) {
-                run_mamba_layer(*req.seq, l, mamba_idx_map_[l], nt, st);
-            } else if (dl.kind == BoltBlockKind::Attention) {
-                run_attn_layer(*req.seq, l, attn_idx_map_[l], nt, pos0, st);
-                prof_.mark(st, "attention");
-            } else {
-                run_moe_layer(l, nt, req.offload, st);
-                prof_.mark(st, "moe");
-            }
-            tap_layer_rows(tap_, static_cast<int>(l), {pos0, nt, d, m_.R}, st);
+            run_block(req, l, nt, pos0, st);
+            yield_after_layer(req, ys, l, nt, st);
         }
         prof_.end_pass(st, nt);
         if (req.nll) compute_chunk_nll(nt, off, req.n, req.tokens, *req.nll, st);
         for (int i = 0; i < nt; ++i) req.seq->tokens.push_back(req.tokens[off + i]);
         req.seq->pos += nt;
+        yield_after_chunk(req, ys, off + nt < req.n, st);
     }
     cuda_check(cudaStreamSynchronize(st), "nh pf sync");
     tap_.done();
