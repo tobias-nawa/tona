@@ -30,15 +30,16 @@ struct Run {
     Counts passes_and_stale;
 };
 
-// The current slot: tokens `toks` one by one with the head's entry after each (mtp_fill(-1): every entry has its h);
-// returns the trunk's argmax after the last one
-int32_t feed(backend::Backend& be, const std::vector<int32_t>& toks, size_t vocab) {
+// The current slot: tokens `toks` one by one with the head's entry after each (mtp_fill(-1): every entry has its h),
+// except the last `lag` tokens, which the head has not seen when the restore point is made; returns the trunk's argmax
+// after the last one
+int32_t feed(backend::Backend& be, const std::vector<int32_t>& toks, size_t vocab, size_t lag) {
     int32_t next = -1;
-    for (const int32_t t : toks) {
-        const float* lg = be.forward(&t, 1);
+    for (size_t i = 0; i < toks.size(); i++) {
+        const float* lg = be.forward(&toks[i], 1);
         be.commit(1);
         next = argmax(lg, vocab);
-        be.mtp_fill(-1);
+        if (i + lag < toks.size()) be.mtp_fill(-1);
     }
     return next;
 }
@@ -69,6 +70,13 @@ Run continue_with(backend::Backend& be, int32_t first, int n, int steps, size_t 
     return r;
 }
 
+// What the two runs share
+struct SwitchIn {
+    std::vector<int32_t> a, b;
+    int n, steps;
+    size_t vocab;
+};
+
 // The sizes a checkpoint file is checked against when it is read (server/checkpoint_file.cpp): a backend whose snapshot
 // has other sizes writes files that it refuses later
 bool sizes_as_announced(const backend::Backend& be, const backend::HostSnap& snap) {
@@ -96,35 +104,31 @@ bool pool_blocks_equal(const backend::HostSnap& a, const backend::HostSnap& b, c
     return true;
 }
 
-}  // namespace
-
-int mtp_switch_check(backend::Backend& be, const Tokenizer& tok, const MtpOptions& o, size_t vocab) {
-    if (be.seqs() < 2) throw std::runtime_error("--mtp-prompt switch: needs two slots (TONA_SEQS=2)");
-    be.mtp_keep_logits(true);
-    std::vector<int32_t> a = tok.encode(o.prompt);
-    const std::vector<int32_t> b = tok.encode("Another conversation on the same slot, with other words.");
-    const int n = std::max(o.n_gen, 8);
-
+// A conversation that leaves its slot at a restore point where the head has computed all entries but the last `lag`,
+// and comes back, against one that stayed (lag > 0: what the snapshot says the head has computed matters)
+int switch_once(backend::Backend& be, const SwitchIn& in, size_t lag) {
+    const size_t vocab = in.vocab;
     be.use_slot(0);
     be.reset();
-    const int32_t first = feed(be, a, vocab);
+    const int32_t first = feed(be, in.a, vocab, lag);
     be.save_state();
     backend::HostSnap snap;
     be.stash(snap);
     const bool sizes = sizes_as_announced(be, snap);
-    const Run stay = continue_with(be, first, n, o.steps, vocab, nullptr);
+    const Run stay = continue_with(be, first, in.n, in.steps, vocab, nullptr);
     backend::HostSnap end_stay;  // the conversation at its end, to compare the bytes of the two histories
     be.save_state();
     be.stash(end_stay);
 
     be.use_slot(1);
     be.reset();
-    feed(be, b, vocab);
+    feed(be, in.b, vocab, 0);
     be.use_slot(0);
     be.reset();
     be.unstash(snap);
-    if (static_cast<size_t>(be.pos()) != a.size()) throw std::runtime_error("switch: unstash lands at the wrong place");
-    const Run back = continue_with(be, first, n, o.steps, vocab, &stay.trunk);
+    if (static_cast<size_t>(be.pos()) != in.a.size())
+        throw std::runtime_error("switch: unstash lands at the wrong place");
+    const Run back = continue_with(be, first, in.n, in.steps, vocab, &stay.trunk);
     backend::HostSnap end_back;
     be.save_state();
     be.stash(end_back);
@@ -138,14 +142,26 @@ int mtp_switch_check(backend::Backend& be, const Tokenizer& tok, const MtpOption
     const bool same_picks = stay.picks == back.picks;
     const bool same_passes = stay.passes_and_stale.passes == back.passes_and_stale.passes;
     const bool no_stale = stay.passes_and_stale.stale == 0 && back.passes_and_stale.stale == 0;
-    std::fprintf(stderr,
-                 "MTP switch: %zu prompt tokens, %d tokens after; picks %s, head passes %lld without the switch and "
-                 "%lld after it, entries with h = 0: %lld and %lld, snapshot bytes at the end %s\n",
-                 a.size(), n, same_picks ? "equal" : "DIFFER", static_cast<long long>(stay.passes_and_stale.passes),
-                 static_cast<long long>(back.passes_and_stale.passes),
-                 static_cast<long long>(stay.passes_and_stale.stale),
-                 static_cast<long long>(back.passes_and_stale.stale), same_bytes ? "equal" : "DIFFER");
+    std::fprintf(
+        stderr,
+        "MTP switch: %zu prompt tokens (head behind by %zu), %d tokens after; picks %s, head passes %lld "
+        "without the switch and %lld after it, entries with h = 0: %lld and %lld, snapshot bytes at the end "
+        "%s\n",
+        in.a.size(), lag, in.n, same_picks ? "equal" : "DIFFER", static_cast<long long>(stay.passes_and_stale.passes),
+        static_cast<long long>(back.passes_and_stale.passes), static_cast<long long>(stay.passes_and_stale.stale),
+        static_cast<long long>(back.passes_and_stale.stale), same_bytes ? "equal" : "DIFFER");
     return sizes && same_tokens && same_picks && same_passes && no_stale && same_bytes ? 0 : 1;
+}
+
+}  // namespace
+
+int mtp_switch_check(backend::Backend& be, const Tokenizer& tok, const MtpOptions& o, size_t vocab) {
+    if (be.seqs() < 2) throw std::runtime_error("--mtp-prompt switch: needs two slots (TONA_SEQS=2)");
+    be.mtp_keep_logits(true);
+    const SwitchIn in{tok.encode(o.prompt), tok.encode("Another conversation on the same slot, with other words."),
+                      std::max(o.n_gen, 8), o.steps, vocab};
+    // The head up to date at the restore point, and three entries behind: the snapshot has to say which
+    return switch_once(be, in, 0) | switch_once(be, in, 3);
 }
 
 }  // namespace tona::check
