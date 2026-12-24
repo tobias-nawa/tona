@@ -214,6 +214,7 @@ public:
         return loan_.lend(bytes, w_->borrow_arena(), w_->lend_arena_bytes(), [&] {
             cuda_check(cudaDeviceSynchronize(), "lend_scratch sync");
             const LendBlock& b = w_->lend_block();
+            log_lend(bytes, b.units_for(bytes));
             if (Q4OffloadEngine* off = run_->offload_engine())
                 off->evict_layers(b.evict_start(b.units_for(bytes)), b.units_for(bytes));
         });

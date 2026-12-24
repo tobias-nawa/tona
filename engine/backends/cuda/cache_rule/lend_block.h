@@ -9,7 +9,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdio>
 #include <vector>
+
+#include "base/env.h"
 
 namespace tona::cuda {
 
@@ -77,6 +80,12 @@ inline LendBlock plan_lend_block(const std::vector<size_t>& unit_bytes, int borr
         at += unit_bytes[static_cast<size_t>(u)];
     }
     return b;
+}
+
+// One line under TONA_VRAM_LOG when a loan took `units` layers for `bytes` (the same words as the HIP backend)
+inline void log_lend(size_t bytes, int units) {
+    if (env::text("TONA_VRAM_LOG"))
+        std::fprintf(stderr, "Image encoder: %.0f MB lent from the slots of the last %d layers\n", bytes / 1e6, units);
 }
 
 }  // namespace tona::cuda
