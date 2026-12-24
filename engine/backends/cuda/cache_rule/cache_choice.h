@@ -69,13 +69,10 @@ inline backend::CacheRule cache_rule() { return {kSmallestOfferedCtx, kContextLo
 
 }  // namespace detail
 
-// The price per token the loss is measured against: a short chat at the base context with the cache whole (the start
-// before any placement), 0 where that start does not fit and the rule stays undecided
-inline double whole_base_ms(const CacheChoiceInput& in) {
-    const backend::CacheModel m = detail::cache_model(in);
-    const int64_t base = std::min(detail::cache_rule().base_ctx, in.limits.max_ctx);
-    const int slots = m.slots(base, base);
-    return slots > 0 ? m.price.step_ms(slots) : 0.0;
+// The price per token the loss is measured against: the fastest admissible start at the base context, whole or split
+// (core/memory/cache_rule.h base_price), 0 where that start does not fit and the rule stays undecided
+inline double base_ms_of(const CacheChoiceInput& in) {
+    return backend::detail::base_price(detail::cache_rule(), detail::cache_model(in), in.limits.max_ctx);
 }
 
 // The context the request lowers to and the cells that stay in VRAM, for a context left on auto. The loss is measured
@@ -84,50 +81,6 @@ inline double whole_base_ms(const CacheChoiceInput& in) {
 // head is no plan.
 inline backend::CachePlacement choose_placement(const CacheChoiceInput& in) {
     return backend::choose_cache(detail::cache_rule(), detail::cache_model(in), in.limits.max_ctx);
-}
-
-// What the rule gives at the lowest, over the free memory between in.limits.free_vram and `free_hi` (a setup knows the
-// free memory only within a range). The rule is not monotone: the context rises with the memory until the slots of a
-// chat at the base context grow by one, which makes the limit stricter and lowers it. The lowest values therefore lie
-// at both ends and just after each of these steps; they are found by walking the memory in the bytes of one expert
-// slot of all layers (the unit by which the slots change) and halving down to the byte where the base slots change.
-inline backend::CachePlacement lowest_placement(const CacheChoiceInput& in, size_t free_hi) {
-    const size_t unit = std::max<size_t>(1, in.slot_step_bytes);
-    const int64_t base = std::min(detail::cache_rule().base_ctx, in.limits.max_ctx);
-    const auto with_free = [&](size_t free_vram) {
-        CacheChoiceInput at = in;
-        at.limits.free_vram = free_vram;
-        if (in.reserve_at) at.limits.reserve_vram = in.reserve_at(free_vram);
-        return at;
-    };
-    const auto base_slots = [&](size_t free_vram) {
-        return detail::cache_model(with_free(free_vram)).slots(base, base);
-    };
-    const auto at_free = [&](size_t free_vram) { return choose_placement(with_free(free_vram)); };
-    const size_t lo = in.limits.free_vram, hi = std::max(lo, free_hi);
-    backend::CachePlacement low = at_free(lo);
-    const auto take = [&](size_t f) {
-        const backend::CachePlacement c = at_free(f);
-        if (c.ctx < low.ctx) low = c;
-    };
-    take(hi);
-    int prev_slots = base_slots(lo);
-    size_t prev = lo;
-    for (size_t f = lo; f < hi;) {
-        f = std::min(hi, f + unit);
-        const int n = base_slots(f);
-        if (n != prev_slots) {
-            size_t a = prev, b = f;  // the base slots change in (a, b]
-            while (b - a > 1) {
-                const size_t mid = a + (b - a) / 2;
-                (base_slots(mid) == prev_slots ? a : b) = mid;
-            }
-            take(b);
-            prev_slots = n;
-        }
-        prev = f;
-    }
-    return low;
 }
 
 // The drafter as one more dimension of the rule (core/memory/drafter_choice.h): the same start with the head (its price
@@ -150,17 +103,16 @@ inline CacheChoiceInput without_head(const CacheChoiceInput& plain) {
 inline HeadChoice choose_with_head(const CacheChoiceInput& on, const CacheChoiceInput& off, bool by_number) {
     const backend::CacheRule rule = detail::cache_rule();
     const backend::CacheModel m_on = detail::cache_model(on), m_off = detail::cache_model(off);
-    const int64_t base = std::min(rule.base_ctx, on.limits.max_ctx);
-    const int s_on = m_on.slots(base, base), s_off = m_off.slots(base, base);
-    double base_ms = 0.0;  // the faster start at the base context; 0: neither fits
-    if (s_on > 0) base_ms = m_on.price.step_ms(s_on);
-    if (s_off > 0) base_ms = base_ms > 0.0 ? std::min(base_ms, m_off.price.step_ms(s_off)) : m_off.price.step_ms(s_off);
+    const double ms_on = backend::detail::base_price(rule, m_on, on.limits.max_ctx);
+    const double ms_off = backend::detail::base_price(rule, m_off, on.limits.max_ctx);
+    double base_ms = std::max(ms_on, ms_off);  // the faster start at the base context; 0: neither fits
+    if (ms_on > 0.0 && ms_off > 0.0) base_ms = std::min(ms_on, ms_off);
     const auto pick = [&](const backend::CacheModel& m) {
         return by_number ? backend::place_cache(rule, m, on.limits.max_ctx, base_ms)
                          : backend::choose_cache(rule, m, on.limits.max_ctx, base_ms);
     };
-    const backend::CachePlacement c_on = s_on > 0 ? pick(m_on) : backend::CachePlacement{};
-    const backend::CachePlacement c_off = s_off > 0 ? pick(m_off) : backend::CachePlacement{};
+    const backend::CachePlacement c_on = ms_on > 0.0 ? pick(m_on) : backend::CachePlacement{};
+    const backend::CachePlacement c_off = ms_off > 0.0 ? pick(m_off) : backend::CachePlacement{};
     HeadChoice r{c_on, true, c_on.short_ms, c_off.short_ms};
     if (c_on.slots <= 0) {
         r.placement = c_off, r.head = false;
@@ -170,6 +122,65 @@ inline HeadChoice choose_with_head(const CacheChoiceInput& on, const CacheChoice
         if (off_wins) r.placement = c_off, r.head = false;
     }
     return r;
+}
+
+// What the rule gives at the lowest, over the free memory between in.limits.free_vram and `free_hi` (a setup knows the
+// free memory only within a range). The rule is not monotone: the context rises with the memory until the base start
+// gets faster (one more slot at the base context), which makes the limit stricter and lowers it. The lowest values
+// therefore lie at both ends and just after each of these steps; they are found by walking the memory in the bytes of
+// one expert slot of all layers (the unit by which the slots change) and halving down to the byte where the base
+// price changes. `choose(in)` gives a HeadChoice, `key(in)` the base price(s) that change at those steps.
+template <class Choose, class Key>
+HeadChoice lowest_over_free(const CacheChoiceInput& in, size_t free_hi, Choose choose, Key key) {
+    const size_t unit = std::max<size_t>(1, in.slot_step_bytes);
+    const auto with_free = [&](size_t free_vram) {
+        CacheChoiceInput at = in;
+        at.limits.free_vram = free_vram;
+        if (in.reserve_at) at.limits.reserve_vram = in.reserve_at(free_vram);
+        return at;
+    };
+    const size_t lo = in.limits.free_vram, hi = std::max(lo, free_hi);
+    HeadChoice low = choose(with_free(lo));
+    const auto take = [&](size_t f) {
+        const HeadChoice c = choose(with_free(f));
+        if (c.placement.ctx < low.placement.ctx) low = c;
+    };
+    take(hi);
+    auto prev_key = key(with_free(lo));
+    size_t prev = lo;
+    for (size_t f = lo; f < hi;) {
+        f = std::min(hi, f + unit);
+        const auto k = key(with_free(f));
+        if (k != prev_key) {
+            size_t a = prev, b = f;  // the base price changes in (a, b]
+            while (b - a > 1) {
+                const size_t mid = a + (b - a) / 2;
+                (key(with_free(mid)) == prev_key ? a : b) = mid;
+            }
+            take(b);
+            prev_key = k;
+        }
+        prev = f;
+    }
+    return low;
+}
+
+inline backend::CachePlacement lowest_placement(const CacheChoiceInput& in, size_t free_hi) {
+    return lowest_over_free(
+               in, free_hi, [](const CacheChoiceInput& at) { return HeadChoice{choose_placement(at), true, 0.0, 0.0}; },
+               [](const CacheChoiceInput& at) { return base_ms_of(at); })
+        .placement;
+}
+
+// The same with the head as a variant (the setup of a model that has one): `on` carries the drafter price; the steps
+// are those of either variant's base. `at_lowest` receives the choice at the lowest point.
+inline backend::CachePlacement lowest_head_placement(const CacheChoiceInput& on, size_t free_hi,
+                                                     HeadChoice* at_lowest = nullptr) {
+    const HeadChoice low = lowest_over_free(
+        on, free_hi, [](const CacheChoiceInput& at) { return choose_with_head(at, without_head(at), false); },
+        [](const CacheChoiceInput& at) { return std::make_pair(base_ms_of(at), base_ms_of(without_head(at))); });
+    if (at_lowest != nullptr) *at_lowest = low;
+    return low.placement;
 }
 
 // The placement of a context that was asked for by number

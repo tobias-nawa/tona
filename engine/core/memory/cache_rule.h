@@ -100,14 +100,25 @@ inline bool best_placement(const CacheRule& r, const CacheModel& m, double limit
     return true;
 }
 
+// The price per token the loss is measured against: the fastest admissible start at the base context, whole or split
+// (a chat at the base context fills it, so a short and a full chat are the same there); 0 where not even a whole cache
+// fits, the rule is then undecided
+inline double base_price(const CacheRule& r, const CacheModel& m, int64_t asked) {
+    const int64_t base = std::min(r.base_ctx, asked);
+    const Pair p = placements(r, m, base);
+    if (p.whole.slots <= 0) return 0.0;
+    return p.split.slots > 0 ? std::min(p.whole.short_ms, p.split.short_ms) : p.whole.short_ms;
+}
+
 }  // namespace detail
 
 // The largest context up to `asked` (and the placement of its cells) such that
 //   (a) a chat at the base context loses at most loss_share against the base context with the cache whole, and
 //   (b) a chat that fills the context is within loss_share of the better of the two placements (whole, split) at
 //       that context.
-// `base_ms` is the price per token of the base the loss is measured against; 0: the cache whole at the base context
-// with this model's own price (a drafter on or off each has one, the better of both is the base of the card). The base
+// `base_ms` is the price per token of the base the loss is measured against; 0: the fastest admissible start at the
+// base context with this model's own price (a drafter on or off each has one, the better of both is the base of the
+// card). The base
 // context itself is always allowed. A placement that fails (a) or (b) is never taken, so a split cache is
 // only offered where its cold cells cost less than the slots a whole cache would take.
 inline CachePlacement choose_cache(const CacheRule& r, const CacheModel& m, int64_t asked, double base_ms = 0.0) {
@@ -116,7 +127,7 @@ inline CachePlacement choose_cache(const CacheRule& r, const CacheModel& m, int6
     CachePlacement ok = detail::price_of(r, m.price, base, base, base_slots), probe;
     int64_t lo = base / r.grain * r.grain, hi = asked / r.grain * r.grain;  // lo is allowed, hi is tried first
     if (base_slots <= 0 || hi <= lo) return ok;
-    const double limit = (base_ms > 0.0 ? base_ms : m.price.step_ms(base_slots)) / (1.0 - r.loss_share);
+    const double limit = (base_ms > 0.0 ? base_ms : detail::base_price(r, m, asked)) / (1.0 - r.loss_share);
     if (detail::best_placement(r, m, limit, hi, probe)) return probe;
     while (hi - lo > r.grain) {
         const int64_t mid = lo + (hi - lo) / 2 / r.grain * r.grain;
@@ -137,7 +148,7 @@ inline CachePlacement place_cache(const CacheRule& r, const CacheModel& m, int64
     const int base_slots = m.slots(base, base);
     CachePlacement out;
     if (base_slots > 0 &&
-        detail::best_placement(r, m, (base_ms > 0.0 ? base_ms : m.price.step_ms(base_slots)) / (1.0 - r.loss_share),
+        detail::best_placement(r, m, (base_ms > 0.0 ? base_ms : detail::base_price(r, m, ctx)) / (1.0 - r.loss_share),
                                ctx, out))
         return out;
     const detail::Pair p = detail::placements(r, m, ctx);

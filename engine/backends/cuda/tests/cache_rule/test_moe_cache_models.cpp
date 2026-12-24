@@ -55,8 +55,8 @@ LimitCounts g_counts;
 // The loss limit: what a chat at the base context takes on the same card and request, whole cache, the same head. A
 // placement the rule hands out must stay within kContextLossShare of it (a context at or below the base is the base).
 void expect_limit(double base_ms, const tona::backend::CachePlacement& c) {
-    // the base of the rule: a whole cache at the base context. Where it does not fit, the rule is undecided and so is
-    // the engine's choose_cache, the planner decides (it may still start with a split head)
+    // the base of the rule: the fastest admissible start at the base context (base_price). Where it does not fit, the
+    // rule is undecided and so is the engine's choose_cache, the planner decides (it may still start with a split head)
     if (base_ms <= 0.0) {
         ++g_counts.base_not_whole;
         std::printf("  skipped (no whole base at the base context): placement %d slots\n", c.slots);
@@ -106,7 +106,7 @@ void expect_head_choice(const CacheChoiceInput& plain, int n_expert, int card, i
     const int64_t base = tona::kSmallestOfferedCtx;
     CacheChoiceInput b_on = on, b_off = off;
     b_on.limits.max_ctx = b_off.limits.max_ctx = base;
-    const double ms_on = whole_base_ms(b_on), ms_off = whole_base_ms(b_off);
+    const double ms_on = base_ms_of(b_on), ms_off = base_ms_of(b_off);
     double base_ms = 1e300;
     if (ms_on > 0.0) base_ms = std::min(base_ms, ms_on);
     if (ms_off > 0.0) base_ms = std::min(base_ms, ms_off);
@@ -115,6 +115,23 @@ void expect_head_choice(const CacheChoiceInput& plain, int n_expert, int card, i
                 h.placement.short_ms, base_ms);
     if (h.placement.slots <= 0 || h.placement.ctx <= base) return;
     EXPECT(h.placement.short_ms <= base_ms / (1.0 - tona::kContextLossShare) * (1.0 + 1e-9));
+}
+
+// lowest_head_placement is at most the head choice at every free memory of its range (the setup's promise)
+void expect_lowest_head(const CacheChoiceInput& plain, int n_expert, int card) {
+    CacheChoiceInput on = plain;
+    on.price = tona::backend::drafter_price(plain.price, n_expert, tona::kQwen4ExpDrafterGain);
+    const size_t hi = on.limits.free_vram, lo = hi - (size_t{1} << 30);  // a range of 1 GiB below the whole card
+    on.limits.free_vram = lo;
+    const auto low = lowest_head_placement(on, hi);
+    constexpr int kPoints = 33;
+    for (int k = 0; k < kPoints; ++k) {
+        CacheChoiceInput at = on;
+        at.limits.free_vram = lo + (hi - lo) / (kPoints - 1) * k;
+        const auto c = choose_with_head(at, without_head(at), false);
+        if (c.placement.slots > 0 && low.slots > 0) EXPECT(low.ctx <= c.placement.ctx);
+    }
+    std::printf("lowest with head, card %d MiB: ctx %lld\n", card, static_cast<long long>(low.ctx));
 }
 
 void test_qwen4exp(const char* path) {
@@ -146,7 +163,9 @@ void test_qwen4exp(const char* path) {
                 expect_sane(c, p, 262144);
                 Q4CacheInput at_base = i;  // the choice owns no copy of its input: keep it alive
                 at_base.limits.max_ctx = tona::kSmallestOfferedCtx;
-                expect_limit(whole_base_ms(q4_choice(at_base)), c);
+                expect_limit(base_ms_of(q4_choice(at_base)), c);
+                if (head && mtp_bytes > 0 && seqs == 1 && card % 4000 == 0)
+                    expect_lowest_head(q4_choice(i), static_cast<int>(m.hp().n_expert), card);
                 if (head && mtp_bytes > 0)
                     expect_head_choice(q4_choice(i), static_cast<int>(m.hp().n_expert), card, seqs);
             }
@@ -178,7 +197,7 @@ void test_nemotron_h(const char* path) {
             expect_sane(c, p, 262144);
             NhCacheInput at_base = i;
             at_base.limits.max_ctx = tona::kSmallestOfferedCtx;
-            expect_limit(whole_base_ms(nh_choice(at_base)), c);
+            expect_limit(base_ms_of(nh_choice(at_base)), c);
         }
     }
     print_counts("nemotron_h");
