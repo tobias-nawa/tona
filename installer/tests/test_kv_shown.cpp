@@ -11,6 +11,7 @@
 #include "core/experts/inkling_mini_profile.h"
 #include "core/experts/pick_order.h"
 #include "core/flow.h"
+#include "core/model_memory.h"
 #include "core/module.h"
 #include "core/setup/inkling_geometry.h"
 #include "core/setup/kv_plan.h"
@@ -310,6 +311,38 @@ void test_shown_context_against_the_engines_starts() {
     }
 }
 
+// A larger card never gets less in total (conversations x positions) at the same RAM, for every model on both vendors,
+// among the cards the setup offers the model on
+void test_larger_card_never_gets_less_context() {
+    const char* models[] = {"inkling-2-mini-iq3_s",       "ornith-1.5-35b-a3b", "qwen4-35b-a3b",        "coder-iq1_m",
+                            "nemotron-bolt-74b-a9b-24gb", "ministral-3-14b",    "bienenelfe-1.1-iq2_xs"};
+    for (const char* backend : {"hip", "cuda"})
+        for (const char* model : models)
+            for (const double ram : {16.0, 32.0, 64.0})
+                for (const int asked : {1, 2, 4}) {
+                    double before = 0;
+                    for (const double card : {8.0, 12.0, 16.0, 24.0}) {
+                        in::Settings s;
+                        s.backend = backend, s.model = model, s.ram_gb = in::engine_ram_limit_gb(ram * 1.073741824);
+                        s.vram_total_gb = card * 1.073741824;
+                        s.vram_gb = std::floor(s.vram_total_gb * 10) / 10, s.vram_used_gb = 0;
+                        s.vram_headless = std::string(backend) == "cuda";
+                        s.drafter = in::default_drafter(s.model, s);
+                        s.seqs = in::fit_agents(backend, in::idle_card(s), asked);
+                        s.ctx = in::plan_kv_context(backend, s);
+                        const int engine = in::kv_expected_ctx(backend, s);
+                        const bool offered = engine >= in::kContextUseful && s.vram_gb - in::engine_reserve_gb(s) >=
+                                                                                 in::model_memory_of(s).vram_min_gb(1);
+                        if (!offered) continue;
+                        const double total = static_cast<double>(s.seqs) * engine;
+                        // One conversation more or less moves the total by up to one grain per conversation: the
+                        // fourth conversation drops out when it would fall below kAgentContextMin
+                        EXPECT(total + s.seqs * in::kContextGrain >= before);
+                        before = std::max(before, total);
+                    }
+                }
+}
+
 int main() {
     return tona::test::guard("kv_shown", [&] {
         return run("kv_shown", [&] {
@@ -324,6 +357,7 @@ int main() {
             test_card_against_the_engine_plan();
             test_pass_choice_on_the_engines_path();
             test_shown_context_against_the_engines_starts();
+            test_larger_card_never_gets_less_context();
         });
     });
 }
