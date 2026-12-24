@@ -82,9 +82,22 @@ Same answer in both. Lowest free VRAM during the runs, sampled every 500 ms (MiB
 | Ornith, whole | 1,984 | 700 |
 | Ornith, the rule's pick | 3,946 | 2,402 |
 
-## F. Pending
+## F. Qwen 4, the rule's start against the fixed split (loaded machine)
 
-The rule against the fixed split pair and the scan speed pairs are running and will be added here as they land.
+Qwen4-35B-A3B Q4_K_M, 20K code prompt, first request, `TONA_DETERMINISTIC=1`, head on, context 262,144, order A B B A,
+load average 17, d11edf31.
+
+| Arm | Start | Decode, run 1 | Decode, run 2 |
+|---|---|---|---|
+| A | fixed split: 142 slots, 1.08 GB cache in VRAM | 100.7 tok/s | 98.4 tok/s |
+| B | the rule's own start: 32,000 hot cells, 145 slots, 0.90 GB | 100.6 tok/s | 98.5 tok/s |
+
+Difference 0.00%, interval [-1.28, +1.28]%; the same answer in all four runs (hash 3a9c4179c7cc1bc5). The 6.8% of the
+single runs of section C came from comparing two builds in one run each, not from the start.
+
+## G. Pending
+
+The scan speed pairs will be added here as they land.
 
 ## Limits
 
