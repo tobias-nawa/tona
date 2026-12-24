@@ -311,8 +311,10 @@ static int ram_only_ctx(const std::string& backend, const Settings& s, int agent
     const int hot = static_cast<int>(std::min<int64_t>(kv_hot_cells(backend, s, agents), kTopContext));
     const int stepped = plan_context(
         {s.ram_gb, model_memory_of(s).pin_all_gb(), kv_bytes_per_pos(backend, s.model, s.drafter), agents, false, hot});
-    if (stepped > kContextFloor) return stepped;
-    return std::max(kContextFloor, kContextFloor * (s.ram_gb >= kTwoAgentRamGb ? 2 : 1) / agents);
+    // The floor is what the engine hands out with fewer experts pinned; a larger head can lift the stepped value
+    // above kContextFloor but below that floor, and a larger card never gets less
+    const int shared = std::max(kContextFloor, kContextFloor * (s.ram_gb >= kTwoAgentRamGb ? 2 : 1) / agents);
+    return std::max(stepped, shared);
 }
 
 // Context the graphics memory holds for the bytes per position that always live there (the indexer pools of Qwen4 and
@@ -325,7 +327,8 @@ static int ram_ctx(const std::string& backend, const Settings& s, int agents) {
     const int64_t pool = r.vram_only_bytes + (drafting ? r.drafter_vram_bytes : 0);
     if (pool <= 0) return by_ram;
     const double room_gb = vram_allowance_gb(row_of(backend, s.model), s, agents);
-    if (room_gb <= 0) return by_ram;  // the card does not hold the model at all: check() says so, not the context
+    // No room for one agent: check() says so, not the context; for more agents the pools of the extra ones get none
+    if (room_gb <= 0) return agents > 1 ? 0 : by_ram;
     const double by_vram = room_gb * GB / (pool * std::max(1, agents));
     return static_cast<int>(std::min<double>(by_ram, by_vram));
 }
