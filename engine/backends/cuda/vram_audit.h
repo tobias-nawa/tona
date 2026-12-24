@@ -25,6 +25,31 @@ struct VramAudit {
 
 inline double mib(size_t bytes) { return static_cast<double>(bytes) / 1048576.0; }
 
+// One line per load step: the card's free memory after it and the bytes the step allocated itself, so that the memory
+// the libraries and the driver take (kernel modules, cuBLAS handles and workspaces, allocator rounding) shows up as
+// the step's free-memory drop beyond its own bytes
+inline std::string vram_step_text(const char* family, const char* step, size_t free_prev, size_t free_now,
+                                  size_t own_bytes) {
+    char b[256];
+    const double drop = mib(free_prev) - mib(free_now);
+    std::snprintf(b, sizeof b,
+                  "VRAM step (%s): %s allocated %.0f MiB, free fell by %.0f MiB (%+.0f outside), %.0f MiB free", family,
+                  step, mib(own_bytes), drop, drop - mib(own_bytes), mib(free_now));
+    return b;
+}
+
+// Prints one step line after each load step; `get_free` reads cudaMemGetInfo (this header holds no CUDA)
+struct VramStepper {
+    const char* family;
+    size_t prev;
+    template <class GetFree>
+    void step(GetFree get_free, const char* name, size_t own_bytes) {
+        const size_t now = get_free();
+        std::fprintf(stderr, "%s\n", vram_step_text(family, name, prev, now, own_bytes).c_str());
+        prev = now;
+    }
+};
+
 // planned = fixed + experts (the plan counts the whole cache); allocated = weights + run + prefill; free once the
 // cache is whole = free after the load less the cache that has yet to grow
 inline std::string vram_audit_text(const OffloadPlan& op, size_t reserve, const VramAudit& a) {

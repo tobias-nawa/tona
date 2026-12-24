@@ -241,6 +241,9 @@ void test_vram_audit_line() {
     EXPECT(t.find("allocated 12300 MiB") != std::string::npos);
     EXPECT(t.find("difference +3000 MiB") != std::string::npos);  // 300 over the plan, plus 2700 still to grow
     EXPECT(t.find("496 once the cache is whole") != std::string::npos);
+    // a step that allocated 1000 MiB while the card lost 1136: 136 MiB outside our buffers
+    const std::string st = vram_step_text("t", "weights", 15000 * M, 13864 * M, 1000 * M);
+    EXPECT(st.find("free fell by 1136 MiB (+136 outside), 13864 MiB free") != std::string::npos);
 }
 
 }  // namespace

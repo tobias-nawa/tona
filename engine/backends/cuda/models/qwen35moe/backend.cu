@@ -77,12 +77,21 @@ public:
             throw std::runtime_error(
                 cuda_refusal_text("Qwen 3.5", op.fixed_vram_bytes, op.usable_vram_bytes, lim.reserve_vram, dev_));
         }
+        VramStepper vs{"qwen35moe", dev_.free_vram};
+        const auto get_free = [] {
+            size_t f = 0, t = 0;
+            cudaMemGetInfo(&f, &t);
+            return f;
+        };
         w_ = std::make_unique<Weights>(m, op);
+        vs.step(get_free, "weights", w_->total_bytes());
         run_ = std::make_unique<Runner>(dev_, *w_, m,
                                         RunnerLimits{max_ctx_, seqs, op.mtp_enabled, op.kv_hot, sl.kv_row8 > 0});
+        vs.step(get_free, "runner", run_->allocated_bytes());
         if (op.prefill_chunk > 0) {
             pf_ = std::make_unique<PrefillEngine>(*w_, m.hp(), op.prefill_chunk, run_->stream(), dev_.has_watchdog);
         }
+        vs.step(get_free, "prefill", pf_ ? pf_->allocated_bytes() : 0);
         vram_tick_.init(dev_);
         pass_costs_ = cuda_pass_costs_qwen35(!w_->resident(), dev_.bw_gbps);
         info_.name = dev_.arch_name;

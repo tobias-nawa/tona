@@ -97,8 +97,16 @@ public:
             throw std::runtime_error(cuda_refusal_text("Nemotron H", op.base.fixed_vram_bytes,
                                                        op.base.usable_vram_bytes, lim.reserve_vram, dev_));
         }
+        VramStepper vs{"nemotron_h", dev_.free_vram};
+        const auto get_free = [] {
+            size_t f = 0, t = 0;
+            cudaMemGetInfo(&f, &t);
+            return f;
+        };
         w_ = std::make_unique<NhWeights>(m, op);
+        vs.step(get_free, "weights", w_->total_bytes());
         run_ = std::make_unique<NhRunner>(dev_, *w_, m, max_ctx_, seqs, NhKvOptions{op.base.kv_hot, kv_int8});
+        vs.step(get_free, "runner", run_->allocated_bytes());
         if (o.drafter) {
             const LcEmbed emb{w_->tok_embd().ptr(), w_->tok_embd().type, w_->tok_embd().row_bytes, m.hp().vocab};
             drafter_ = std::make_unique<NhDrafter>(*o.drafter, *w_, emb, run_->stream());
@@ -110,6 +118,7 @@ public:
         if (op.base.prefill_chunk > 0) {
             pf_ = std::make_unique<NhPrefillEngine>(m, *w_, op.base.prefill_chunk, max_ctx_, run_->stream());
         }
+        vs.step(get_free, "drafter and prefill", late_bytes());
         vram_tick_.init(dev_);
         pass_costs_ = cuda_pass_costs_nemotron_h(dev_.bw_gbps, w_->pinned_bytes() == 0, w_->experts_pinned());
         info_.name = dev_.arch_name;
@@ -125,6 +134,14 @@ public:
     }
 
     // The load line of the plan against the allocation (vram_audit.h)
+    // Bytes the drafter and the prefill engine allocated after the runner
+    size_t late_bytes() const {
+        size_t b = 0;
+        if (pf_) b += pf_->allocated_bytes();
+        if (drafter_) b += drafter_->bytes();
+        return b;
+    }
+
     void log_vram_audit(const OffloadPlan& plan, size_t reserve) const {
         size_t free_after = 0, total_after = 0;
         cudaMemGetInfo(&free_after, &total_after);
