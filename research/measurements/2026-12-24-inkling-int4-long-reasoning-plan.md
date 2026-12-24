@@ -108,3 +108,38 @@ reported.
 The int4 against int8 speed pair at 82K on the NVIDIA card is the yield worker's (speed only, not yet run); no quality
 measurement of this kind exists for Inkling int4 on CUDA, so nothing is measured twice here (this run is on the AMD card).
 Binary: a1f6fbd0 with the `tona-check` prompt argument `@FILE` (commit 18fe2f45), engine and server code unchanged.
+
+## Result of the first long document and change of the order (2026-12-24, written before the next run)
+
+Tool change: `TONA_CHECK_NLL_ONLY=8192` (tona-check, prefill in segments of 8,192 tokens, nll appended to the file as it
+goes; the first attempt with the old path was killed by the memory limit of its scope: one row of logits per prompt token
+on the host). A format of a 95.8K-token text takes about 3 minutes.
+
+First document (one code text, 95,789 scored tokens, int4 minus int8, nats per token, 95% interval by block bootstrap):
+
+| Block | n | Difference | Interval |
+|---|---|---|---|
+| 0 to 8K | 8,191 | +0.00161 | -0.00222 to +0.00546 |
+| 8K to 32K | 24,573 | +0.00276 | +0.00064 to +0.00498 |
+| 32K to 64K | 32,764 | +0.00359 | +0.00167 to +0.00569 |
+| 64K to 96K | 30,261 | +0.00554 | +0.00323 to +0.00785 |
+
+By the rule above this is "unclear" (upper end above +0.006, no block mean at +0.010). The difference grows with the
+position, about +0.0004 per 8K; a straight line through the blocks reaches +0.010 near 165K, the context that int4 is
+for (about 165K on a 16 GB NVIDIA card with the drafter, about 205K planned on the AMD card). The range that decides is
+the one this run does not reach.
+
+New order: one text of about 200K tokens (at least 160K), the same blocks continued, int8 and int4. Text: one real code
+base in file order (the tracked C++, header, HIP and CUDA files of `engine/` outside third-party code and tests, sorted by
+path, each file after a `// ===== path =====` line), cut at 556,000 characters; the first document used the ratio of 2.71
+characters per token, so about 205K tokens. It is one continuous document, not repeated text.
+
+Decision rule for the new blocks (same line as above): per block of the new run, mean difference below +0.010 and upper end
+of the interval below +0.010 is "no difference"; a block mean of +0.010 or more is a finding (int4 as default at that length
+is reopened, the length where it begins is reported). Growth is judged between the last block and the 0 to 8K block of the
+same run. Int8 needs the larger context on the card: the planner takes expert slots from the VRAM for it (speed changes,
+numbers do not); this is checked on the first 8,192 tokens against the finished run of the 96K text (same positions, same
+format): the mean difference of the two runs there must be below 0.001. If int8 cannot reach 160K, the longest length both
+reach is used and the arithmetic is reported.
+The 3 AIME answers only if the result is still unclear. The needle test moves from 80K to the greatest length that both
+formats reach.
