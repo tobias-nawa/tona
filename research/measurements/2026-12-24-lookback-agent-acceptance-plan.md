@@ -1,0 +1,69 @@
+# Lookback on against off with real agent clients, and project memory with a real client (plan, written before the runs)
+
+Date: 2026-12-24. Status: plan; the dry run of the harness and the results are appended below. Replaces the decision rule of
+[2026-12-23-lookback-n4-arms-plan.md](2026-12-23-lookback-n4-arms-plan.md) for #1637 (that file measured computed tokens
+and busy seconds; here the user's wait and the graded result decide).
+
+## Question and decision
+
+For Claude Code and pi on Inkling 2 Mini (the AMD default model with Lookback on): is a long agent session with Lookback
+on (a) not slower for the user, (b) not worse in what it solves and in the rules it keeps, with and without pauses between
+turns? Decision: Lookback stays on by default only if all three hold; a failed term is a finding with its numbers and
+reopens the default.
+
+## Task set (graded by hidden tests)
+
+`work/tmp/proofs/lb/tasks.py`: nine turns per session in one conversation. Each turn asks the agent to read three of the
+repository's own files completely (about 11K to 26K characters each, the same files in the same order in every session,
+which grows the context past the client's window as in a real session) and then to implement one small pure function in
+`solutions/<name>.py` (roman numerals, run-length coding, durations, bracket check, interval merge, slug, word wrap,
+flatten, camel to snake case). The tests are hidden: they sit outside the project folder and run after each turn on the
+file. Turn 0 states a working rule for the whole session: every function docstring starts with `[LK-7]`; the task text
+adds type hints on all parameters (rule 2). The reference solutions pass all 45 hidden cases (self test).
+
+Per turn the harness records: seconds, hidden cases passed of 5, rule 1 kept (every function has the tag), rule 2 kept
+(hints), compactions and `head_changes_without_batch` of Lookback (`/status`), return code. Per session: total seconds,
+tasks solved (5 of 5 cases), rules kept of 18, and from the server log and dumps `scripts/lookback_excess.py` (computed
+tokens, excess, time to first token per request).
+
+## Size arithmetic
+
+Sessions measured earlier on this binary line (Claude Code, Lookback on, 9 turns, same files): 326, 292, 459 and 329 s,
+coefficient of variation about 20%; Lookback off at the 130% client limit 990 s (one run); the n3 line had equal computed
+tokens. The one-sided comparison "on is not slower than off by more than 25%" with a paired standard deviation of the log
+ratio of 0.25 needs ((1.645 + 0.84) x 0.25 / ln 1.25)^2 = 7.8 pairs per agent. The smaller design that still decides:
+
+- **Stage 1 (4 pairs per agent, 100% client window, no pauses, order alternating on/off, 16 sessions, about 8 min each with
+  server start: 2 h 10 min, in stages of at most 40 minutes).** Sign test over the four pairs: on faster or equal in
+  4 of 4 and the sum of seconds on at most 1.10 times off: "not slower" holds at the strength the sample allows (one-sided
+  p = 0.0625 for 4 of 4: reported as such, not as significance). Stop and report a finding after any two pairs in which
+  on is more than 25% slower, or when the 4 pairs sum to more than 1.25 times off.
+- **Stage 2 (with pauses, only if stage 1 holds): Claude Code, 3 pairs, 60 s pause between turns (the time Lookback has to
+  summarize), 6 sessions of about 16 min: 1 h 35 min.** Same rules.
+- **Stage 3 (only if time remains): the 130% client window of the n4 plan for Claude Code, 2 pairs.**
+- Quality terms per session pair: tasks solved on minus off at least -1 on average and no pair with -3 or worse; rules
+  kept 18 of 18 on every session, or not fewer than off; `head_changes_without_batch` 0 in every status file; 9 of 9 turns
+  answered (return code 0, no 400 "prompt is too long"). The counts of solved tasks are small: a difference of one task per
+  session is inside the model's own spread, so the sign over the pairs and the totals are reported, not a rate.
+
+## Project memory with a real client (PM1)
+
+`work/tmp/engine-ideas/stages/pm1.sh inkling` with the same binary (it passed on 2026-12-23 with an earlier binary, 2 of 2;
+PM1 inkling): chat 1 states a decision with a made-up database name drawn at the start; chat 2 (new session) asks for it.
+Arms: on, marker `[tona:no-memory]`, other project, memory off, no chat 1 (guess rate), and the judge chat; Claude Code and
+pi; 19 chats, at most 45 min. Pass: both agents answer with the name in `on`, 0 of 6 in the three control arms, 0 of 2 in
+`nochat`, entry counts as the plan of that script states. Drop: any leak of the name.
+
+## Conditions
+
+Binary: the frozen rc.9 head of 19:00 (commit named in the result; a copy stays in `/var/tmp/claude/rc9/`). Private
+`HOME`, private `TONA_LOOKBACK_CACHE_DIR` and `TONA_DUMP_DIR` per session, free port 8693 (never 8662, 8667, 8668, 8080),
+`--ctx 262144` (the engine lowers it to what the card allows; the client window is told that number), dspark drafter.
+Started through `ramslot.sh` and `vq.lock`; `tools/hw_report.py` and `tools/quiet_check.py` before and after each stage.
+Timing claims need a quiet machine: a stage in which `quiet_check` says "do not measure" or a build runs beside it is
+repeated, not read. Clients: `claude` and `pi` as installed on this machine, started with an empty environment
+(`env -i`), no user configuration.
+
+## Dry run (harness check, 1 task)
+
+Done before 19:00 with `TURNS=1`: server start, one Claude Code turn, hidden grading, status file. Result below.
