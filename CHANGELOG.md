@@ -88,9 +88,8 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   158,988 to 230,210 positions at the same speed within 2%. The automatic context now follows an exact rule that
   allows at most 2.9% decode speed against all experts in memory: with 1.1 GiB used by others, Inkling 2 Mini chose
   248,374 positions and took 1.8% more time per step (32.66 against 33.26 ms). At a requested 262,144 positions decode
-  is 6.6% faster. The card can hold 262,144 positions when asked, and 165,000 with an 8 bit cache. DECIDE AT THE FREEZE (out of
-  date: the engine's fit takes a little off a requested 262,144, and the 165,000 is no longer the planner's number; new
-  figures need a measurement file).
+  is 6.6% faster. On an idle 16 GB AMD card it holds about 256,000 positions, and about 204,000 with an 8-bit cache. DECIDE AT THE
+  FREEZE (checked again on the freeze head).
 - On NVIDIA cards that cannot hold all experts, the same order makes Inkling 2 Mini answer 31% faster: 25.3 to
   33.1 tok/s with 4 GiB of a 16 GB card in use.
 - Macs grow the cache of Inkling 2 Mini and Qwen4 in steps instead of holding the whole context from the start. At 16K
@@ -139,8 +138,9 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   +35.2%, 8 prompts).
 - The setup counts the extra memory of the cache indexes and the drafter cache, so it offers a context that fits when
   you want four agents: NVIDIA 12 GB with the Coder 4 x 146,703 positions, NVIDIA 8 GB with Qwen4 2 x 134,875, AMD 8 GB
-  with Qwen4 3 x 137,845 (each showed 4 x 262,144 before). DECIDE AT THE FREEZE (moving: Bolt and Ornith with 32 GB RAM wait for the RAM terms
-  of the setup; the Ornith row of 4 x 81,920 was wrong and is gone).
+  with Qwen4 3 x 137,845 (each showed 4 x 262,144 before). With 32 GB of RAM and four conversations asked on a 16 GB card, Ornith gets
+  4 x 77,824 on AMD and 4 x 66,560 on NVIDIA, and Bolt 1 x 262,144. DECIDE AT THE FREEZE (checked again on the freeze
+  head).
 - On NVIDIA cards a 16 GB card with an 8-bit cache and the drafter holds about 142K positions of Inkling 2 Mini when it
   is idle, and the setup shows the context the engine will really give. DECIDE AT THE FREEZE (moving: the number is
   checked on the freeze head).
