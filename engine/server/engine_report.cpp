@@ -224,6 +224,8 @@ void Engine::record(const Job& j, double tpp) {
                {"passes", gen_.passes()},
                {"gen_tokens", gen_.gen_tokens()},
                {"tokens_per_pass", gen_.tokens_per_pass()},
+               {"loop_guard", gen_.loop_mode()},
+               {"loops_stopped", gen_.loops_stopped()},
                {"stashed", gen_.stashed()},
                {"on_disk", gen_.on_disk()},
                {"stash_shared_segments", ps.shared_segments},
