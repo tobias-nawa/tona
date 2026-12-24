@@ -31,7 +31,11 @@ _VIRTUAL = re.compile(
     r"\bvirtual\b(?P<head>[^;{}]*?)\b(?P<name>\w+)\s*\((?P<args>[^;{}]*?)\)\s*(?:const\s*)?(?P<tail>=\s*0\s*;|\{)"
 )
 _DERIVED = re.compile(r"\b(?:class|struct)\s+(?P<name>\w+)\s*(?:final\s*)?:\s*(?:public\s+)?(?:\w+::)*Backend\b(?!\w)")
-_OVERRIDE = re.compile(r"\b(?P<name>\w+)\s*\([^;{}]*\)\s*(?:const\s*)?(?:noexcept\s*)?override\b")
+_OVERRIDE = re.compile(
+    r"\b(?P<name>\w+)\s*\([^;{}]*\)\s*(?:const\s*)?(?:noexcept\s*)?override\b(?P<body>\s*\{[^{}]*\})?"
+)
+# An override whose whole body refuses the call (`{ unsupported("MTP"); }`, `{ throw ...; }`) gives no ability
+_STUB = re.compile(r"\{\s*(?:\w*unsupported\s*\([^;]*\)|throw\b[^;]*);\s*\}")
 
 
 def optional_functions(root: Path) -> list[str]:
@@ -57,7 +61,8 @@ def _body(code: str, start: int) -> str:
 
 
 def backend_classes(root: Path) -> dict[tuple[str, str], set[str]]:
-    """(file, class name) of every class derived from Backend under engine/backends, with the functions it overrides."""
+    """(file, class name) of every class derived from Backend under engine/backends, with the functions it overrides
+    for real (an override that only refuses the call does not count)."""
     found: dict[tuple[str, str], set[str]] = {}
     for path in sorted((root / BACKENDS_DIR).rglob("*")):
         rel = path.relative_to(root).as_posix()
@@ -66,7 +71,12 @@ def backend_classes(root: Path) -> dict[tuple[str, str], set[str]]:
         code = strip_cpp_comments(path.read_text(encoding="utf-8", errors="replace"))
         for m in _DERIVED.finditer(code):
             body = _body(code, m.end())
-            found[(rel, m.group("name"))] = {o.group("name") for o in _OVERRIDE.finditer(body)}
+            real = {
+                o.group("name")
+                for o in _OVERRIDE.finditer(body)
+                if not _STUB.fullmatch((o.group("body") or "").strip())
+            }
+            found[(rel, m.group("name"))] = real
     return found
 
 
