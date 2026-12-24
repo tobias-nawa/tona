@@ -30,13 +30,27 @@ tona::NemotronHparams bolt_hparams(const BoltFile& f);
 // rows, with the DFlash drafter its ring; 0 for a model that is not stepped
 int64_t unified_agent_state(const std::string& model, const std::string& drafter, int64_t ctx);
 
-// The engine's start plan for `s.seqs` agents. `resident_gb` is the anchor's working set (metal_resident_gb): the
-// weights and every buffer that does not grow with the context, and the cache of kMacAnchorCtx positions, which the
-// plan takes off again. Empty for a model that is not stepped
-std::optional<tona::backend::UnifiedPlan> unified_second_chat_plan(const Settings& s, double resident_gb,
-                                                                   int64_t asked);
+// What a start of the shipped file measured before the cache (research/measurements/2026-12-24-mac-auto-context.md):
+// `taken` the bytes the mapped weights and the allocations hold, `fixed` the bytes of a trial build that do not grow
+// with the context. They are the terms the engine's start fits the context with; nullptr for a model that is not
+// stepped
+struct MacStartTerms {
+    const char* model;
+    int64_t taken, fixed;
+};
+const MacStartTerms* mac_start_terms(const std::string& model);
+
+// The engine's start plan for `seqs` agents in `usable` bytes (core/memory/unified_pool.h, the pool less what other
+// programs hold and the margin), with the start's own terms; empty for a model that is not stepped, a plan with no
+// context where not even one grain fits
+std::optional<tona::backend::UnifiedPlan> unified_plan_at(const std::string& model, const std::string& drafter,
+                                                          int seqs, int64_t usable, int64_t asked);
+
+// The same for the settings: `usable` is the room of this Mac now, what other programs hold included when the setup
+// reads it (Settings::vram_used_gb), else the bound of an idle desktop (unified_room_gb)
+std::optional<tona::backend::UnifiedPlan> unified_second_chat_plan(const Settings& s, int64_t asked);
 
 // "with N agents: two chats at the same time" or "... take turns" for the plan above; empty for one agent
-std::string unified_second_chat_note(const Settings& s, double resident_gb);
+std::string unified_second_chat_note(const Settings& s);
 
 }  // namespace tona::install

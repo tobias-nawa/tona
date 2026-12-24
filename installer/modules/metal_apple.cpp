@@ -262,8 +262,7 @@ public:
             n.push_back({true, std::format("GPU working set {:.1f} GB: at least {:.0f} GB needed for the Mac models",
                                            g->vram_total / GB, kMinGpuGb)});
         if (s.seqs > kMeasuredSeqs) n.push_back({false, "more than one conversation is not measured on the Mac"});
-        if (const std::string t = second_chat_note("metal", s, resident_gb(s.model)); !t.empty())
-            n.push_back({false, t});
+        if (const std::string t = second_chat_note("metal", s); !t.empty()) n.push_back({false, t});
         if (s.model.empty())
             if (const std::string why = no_model_note(budget_of(h)); !why.empty()) n.push_back({true, why});
         if (const std::string why = no_coding_note(budget_of(h)); !why.empty()) n.push_back({false, why});
