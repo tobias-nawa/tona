@@ -57,46 +57,22 @@ more tokens when a pass gets cheaper (tokens per pass 1.71 against 2.14), so the
 Only tok/s on the same prompt is comparable with a drafter; `rows_paired.py` compares tok/s with a drafter and ms per pass
 without one.
 
-Text equality: prompts 1, 3 and 4 give another reply with rows on than with rows off; both starts of an arm give the same reply
-for all 8 prompts (rows01 against rows04, rows12 against rows13), so no text differs within an arm. The differing prompts are
-those where tokens per pass differs most between arms (+0.44, +0.70, +0.58); prompt 0 has the same text with 2.10 against 2.22.
-That the cause is numerics that depend on the draft width, as on every backend, is consistent with this but not verified;
-the no-drafter bits proofs are equal.
+Text equality: prompts 1, 3 and 4 gave another reply with rows on than with rows off in the gated drafter run; both starts of
+an arm gave the same reply for all 8 prompts (rows01 against rows04, rows12 against rows13), so no text differed within an
+arm. The draft width came from the gate (the price of the passes), which is different with rows on. With the width fixed
+(`TONA_DRAFT_WIDTH` and `TONA_DRAFT_GATE=0`, prompts 1, 3 and 4 of step 30, 256 tokens, int8, 4 GiB held, 81 slots per layer,
+one start per arm and width, binary e8ca4d23) rows off and rows on give the same reply and the same sequence of (width,
+accepted) per pass:
 
-Width 1 (no drafter, `TONA_IK_HOST_RING=0`, int8 KV, 4 GiB held, 90 of 128 experts resident per layer, 8 prompts of 300
-tokens, order A B B A, decode ms per pass, binary 203fcf13):
+| Fixed width | Passes of that width per arm | Tokens per pass (server) prompts 1, 3, 4 | Reply sha rows off against on |
+|---|---|---|---|
+| 7 (8-token passes) | 215 of 225 | 3.39, 3.34, 3.01 | equal for all three |
+| 3 (4-token passes) | 255 of 257 | 2.79, 2.82, 2.64 | equal for all three |
 
-| Measure | ROWS=0 | ROWS=1 |
-|---|---|---|
-| ms per pass, mean of 8 prompts, two starts per arm | 24.30 (24.39 and 24.22 per start) | 20.67 (20.69 and 20.66) |
-| Paired gain, 95% interval | | -14.8% ms per pass [-16.0, -13.6] |
-| Reply sha, all 8 prompts, all four starts | equal | equal |
-
-Tokens per pass is 1.00 to 1.18 here (history drafts), the same in both arms, so ms per pass is comparable at width 1.
-The saving per pass is 3.63 ms. Host picks per pass were not counted. Upper bound if every expert were picked equally often:
-8 picks x 48 layer visits x (128 - 90) / 128 = 114 host picks, 0.032 ms saved per pick; the order by profile keeps the hot
-experts on the card, so the real count is lower and the price per pick higher. A counter of host picks per pass is needed
-to fix it.
-
-Test conditions of the speed runs: RTX 5060 Ti 16 GB (PCIe 5.0 x8), AMD EPYC 7B13 (122 threads), 396 GiB RAM, Ubuntu 22.04.5,
-driver 580.196.07 with CUDA 13.0. The farm was held (no other job) during each start and the load average is logged per
-start (1.6 to 2.2 at the 1 minute mark at width 1). `tools/hw_report.py` and `tools/quiet_check.py` were run on the farm only
-after the block, when the next job and the 4 GiB holder were active (GPU 89% busy, 14.7 GiB held), so that output does not
-describe the block; no before and after pair of the block exists.
-
-Width 1 reference (derived, not measured, 92 of 128 resident): the bits runs decode at 29 to 30 ms per pass with 4 GiB held (92 of 128 experts resident
-per layer). 8 picks x 36/128 host experts = 2.25 host picks per layer x 0.32 ms x 24 layers = 17 ms of host reads per pass.
-This accounts for the difference to runs with all experts in VRAM; no run without the holder was made.
-
-Bits runs on the head merged with the expert-order change: TONA_IK_HOST_RING=0, 4 GiB held, 90 resident experts per layer.
-
-A first set of runs used a build tree that still compiled the previous sources (a copied build directory pointing at the old
-source folder), so both arms ran the old kernels; those runs and the counter profile of that build are discarded. The
-unit test now asserts that the staged kernel was launched, and the server logs `host rows: staged` or `direct` once per expert
-type.
-
-Host expert bytes by type (Inkling 2 Mini IQ3_S, 24 layers): gate_up IQ2_XXS 1.05 GB, IQ2_XS 0.39 GB, IQ3_XXS 1.56 GB,
-IQ1_S 0.40 GB, IQ3_S 1.17 GB, IQ2_S 0.65 GB; down IQ4_NL 4.01 GB (21 layers) and Q2_0 (3 layers). Each type has a staged kernel.
+So the text differences came from the draft width, shown with a fixed width, and not from the staged read. The width alone changes
+the text: prompt 3 gives `7c41dd275888827c` at width 7 and `35e5581cc4423179` at width 3 with the same rows setting. The
+no-drafter bits proofs are equal. Decode speeds of this proof are not measurements: another job compiled beside it (load
+average 26 to 59) and one start of prompt 3 ran at 8.9 tok/s.
 
 ## Switch rule
 
