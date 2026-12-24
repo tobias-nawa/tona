@@ -151,9 +151,10 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 - The setup counts the extra memory of the cache indexes and the drafter cache, so it offers a context that fits when
   you want four agents: NVIDIA 12 GB with the Coder 4 x 146,703 positions, NVIDIA 8 GB with Qwen4 2 x 134,875, AMD 8 GB
   with Qwen4 3 x 137,845 (each showed 4 x 262,144 before). With 32 GB of RAM and four conversations asked on a 16 GB card, Ornith gets
-  4 x 76K positions on AMD and 4 x 65K on NVIDIA (K is 1,024 positions), and Bolt 1 x 256K..
-- On NVIDIA cards a 16 GB card with an 8-bit cache and the drafter gives 145,793 positions of Inkling 2 Mini when it
-  is idle, and the setup shows the context the engine will really give. Ministral 3 shows 91,536 positions on an idle 16 GB card, and the engine gives 93,955.
+  4 x 76K positions on AMD and 4 x 65K on NVIDIA (K is 1,024 positions), and Bolt 1 x 256K.
+- On NVIDIA cards a 16 GB card with an 8-bit cache and the drafter is idle: the setup shows 139,264 positions of
+  Inkling 2 Mini and the engine gives 145,793. Ministral 3 shows 91,536 positions on an idle 16 GB card, and the
+  engine gives 93,955.
 - On NVIDIA cards Ornith loads its weights in one block instead of hundreds of small ones, which frees about 290 MiB of
   graphics memory (329 to 39 MiB taken outside the engine's buffers). At each start the engine measures what the driver
   takes beside its buffers and counts it at the next start.
