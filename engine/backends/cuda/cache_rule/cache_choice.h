@@ -13,8 +13,10 @@
 #include <cstdio>
 #include <functional>
 #include <optional>
+#include <set>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include "backends/cuda/ctx_fit.h"
 #include "backends/cuda/kv_plan.h"
@@ -137,38 +139,81 @@ inline backend::CachePlacement choose_here(const CacheChoiceInput& in) {
     return backend::choose_cache(cache_rule(), cache_model(in), in.limits.max_ctx);
 }
 
-// A larger card never gives less context, and fewer agents never get less: either can leave memory unused and run what
-// a smaller card or more agents run. The best of the choices at the free memory of `in` and below, for the agents of
-// `in` and, where only `limits.seqs` sets them, up to the most the engine serves, in steps of an eighth of an expert
-// slot of all layers (a slot is the unit by which the slots change; the context also moves by a few percent inside one
-// step, so the walk is finer than the steps), down to where no start fits. The walk stops at once where the context
-// asked for is reached. `choose` gives a HeadChoice at a free memory (with the reserve the engine takes there).
+// The fine lattice (a fraction of a slot) within one step of each of the best points of the coarse walk
+struct Lattice {
+    int seqs = 1;
+    size_t top = 0, unit = 0, slot = 0;  // the highest point, the coarse step, one expert slot of all layers
+};
+
+template <class With, class Choose>
+void refine_around_best(std::vector<HeadChoice> points, const Lattice& lat, const With& with, HeadChoice& best,
+                        Choose choose) {
+    const auto& [seqs, top, unit, slot] = lat;
+    constexpr size_t kRefine = 4, kRefined = 16;
+    const auto by_ctx = [](const HeadChoice& a, const HeadChoice& b) { return a.placement.ctx > b.placement.ctx; };
+    const size_t n = std::min(kRefined, points.size());
+    std::partial_sort(points.begin(), points.begin() + n, points.end(), by_ctx);
+    const size_t fine = std::max<size_t>(1, slot / kRefine);
+    std::set<size_t> seen;  // the windows of neighboring points overlap
+    for (size_t i = 0; i < n; i++) {
+        const size_t mid = points[i].free_vram;
+        for (size_t f = mid > unit ? mid - unit + fine : fine; f < mid + unit && f <= top; f += fine) {
+            if (!seen.insert(f).second) continue;
+            const HeadChoice c = choose(with(f));
+            if (c.placement.slots > 0 && c.placement.ctx > best.placement.ctx)
+                best = c, best.free_vram = f, best.seqs = seqs;
+        }
+    }
+}
+
+// The best choice for exactly `seqs` agents at the free memory of `in` and below: a coarse walk over a lattice of
+// a few expert slots, then the fine lattice around the best points (the context also moves by a few percent inside
+// one slot). The lattice is anchored at multiples of the unit, not at the card's own free memory: a larger card then
+// walks every point a smaller one walks. The walk ends where no start fits, or at once where the asked context is
+// reached. `any` is false when no point fits.
 template <class Choose>
-HeadChoice best_at_or_below(const CacheChoiceInput& in, Choose choose) {
-    constexpr size_t kStepsPerSlot = 8;
-    const size_t unit = std::max<size_t>(1, in.slot_step_bytes / kStepsPerSlot);
-    const auto with = [&](size_t free_vram, int seqs) {
+HeadChoice walk_for_agents(const CacheChoiceInput& in, int seqs, Choose choose, bool& any) {
+    constexpr size_t kSlotsPerStep = 2;
+    const size_t slot = std::max<size_t>(1, in.slot_step_bytes);  // a slot of all layers: the unit the slots change by
+    const size_t unit = slot * kSlotsPerStep;
+    const auto with = [&](size_t free_vram) {
         CacheChoiceInput at = in;
         at.limits.free_vram = free_vram, at.limits.seqs = seqs;
         return at;
     };
-    // The points lie on a lattice of whole units, not from the card's own free memory: a larger card then walks every
-    // point a smaller one walks and so never gives less, whatever its remainder
     const size_t top = in.limits.free_vram / unit * unit;
+    HeadChoice best;
+    std::vector<HeadChoice> points;  // every point of the coarse walk that fits
+    any = false;
+    for (size_t f = top; f > 0 && (!any || best.placement.ctx < in.limits.max_ctx); f -= std::min(f, unit)) {
+        const HeadChoice c = choose(with(f));
+        if (c.placement.slots <= 0) {
+            if (f != top) break;  // a start that does not fit here does not fit with less
+            continue;
+        }
+        points.push_back(c), points.back().free_vram = f, points.back().seqs = seqs;
+        if (!any || c.placement.ctx > best.placement.ctx) best = points.back(), any = true;
+    }
+    if (!any) return best;
+    refine_around_best(std::move(points), {seqs, top, unit, slot}, with, best, choose);
+    return best;
+}
+
+// A larger card never gives less context, and fewer agents never get less: either can leave memory unused and run what
+// a smaller card or more agents run. The best of the choices at the free memory of `in` and below (walk_for_agents),
+// for the agents of `in` and, where only `limits.seqs` sets them, up to the most the engine serves, each walked alone
+// and the larger context kept. `choose` gives a HeadChoice at a free memory (with the reserve the engine takes there).
+template <class Choose>
+HeadChoice best_at_or_below(const CacheChoiceInput& in, Choose choose) {
     const int most = in.agents_vary ? std::max(in.limits.seqs, kvrows::kMaxAgentsAll) : in.limits.seqs;
     HeadChoice best;
-    bool any = false;
-    for (size_t f = top; f > 0 && (!any || best.placement.ctx < in.limits.max_ctx); f -= std::min(f, unit)) {
-        bool fits = false;
-        for (int n = in.limits.seqs; n <= most; n++) {
-            const HeadChoice c = choose(with(f, n));
-            if (c.placement.slots <= 0) break;  // a start that does not fit with these agents does not fit with more
-            fits = true;
-            if (!any || c.placement.ctx > best.placement.ctx) best = c, best.free_vram = f, best.seqs = n, any = true;
-        }
-        if (!fits && f != top) break;  // nor with less memory
+    bool found = false;
+    for (int n = in.limits.seqs; n <= most; n++) {
+        bool any = false;
+        const HeadChoice c = walk_for_agents(in, n, choose, any);
+        if (any && (!found || c.placement.ctx > best.placement.ctx)) best = c, found = true;
     }
-    if (!any) {  // nothing fits on the lattice: the card's own start decides
+    if (!found) {  // nothing fits on the lattice: the card's own start decides
         best = choose(in);
         best.free_vram = in.limits.free_vram, best.seqs = in.limits.seqs;
     }
