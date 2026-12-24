@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -92,6 +93,15 @@ template <class T>
     requires std::is_integral_v<T>
 constexpr KernelU64 u64(T v) {
     return {static_cast<uint64_t>(v)};
+}
+
+// A threadgroup larger than the pipeline allows is not an error to Metal: the dispatch runs no thread and the output
+// keeps what it held (a 512-thread dispatch of a pipeline compiled for 384 returned zeros,
+// research/measurements/2026-12-24-mac-ornith-kv8.md), so every dispatch checks it
+inline void check_threadgroup(const std::string& kernel, uint64_t threads, uint64_t max_threads) {
+    if (threads > max_threads)
+        throw std::runtime_error("Metal: kernel " + kernel + " dispatched with " + std::to_string(threads) +
+                                 " threads per threadgroup, its pipeline allows " + std::to_string(max_threads));
 }
 
 // One dispatch: pipeline, buffers at indices 0.., constant bytes at the next index, threadgroups and their size
