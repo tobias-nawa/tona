@@ -136,6 +136,9 @@ struct Info {
     bool kv_host = false;        // KV in RAM instead of VRAM
     int expert_slots = 0;        // experts per layer in fast memory
     std::string kv_format = "";  // what the KV cache stores ("int8", "F16"); empty: the backend does not say
+    // Why the backend runs without the drafter it was given (for /status and the log); empty: it runs the drafter, or
+    // none was given. A backend that can drop a drafter by itself sets this, so that the status names what runs.
+    std::string drafter_skipped = "";
     // Positions every attention layer reads from VRAM, so a client can use them at full speed; the rest of max_ctx is
     // in pinned RAM behind the PCIe link. -1: the whole context is fast.
     int64_t kv_fast_ctx = -1;
