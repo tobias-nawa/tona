@@ -22,6 +22,7 @@
 #include "gguf/gguf.h"
 #include "models/kolibri1/kolibri1.h"
 #include "models/kolibri1/ref/ref_kolibri1.h"
+#include "testing/test_guard.h"
 
 namespace {
 
@@ -151,9 +152,9 @@ struct ModelCfg {
 void write_mini_kolibri(const std::string& path, const ModelCfg& cfg) {
     std::mt19937 rng(42);
     std::vector<TensorSpec> ts;
-    ts.push_back({"token_embd.weight", {64, 64}, 8, make_q8_0(64 * 64, rng, 0.25f)});
+    ts.push_back({"token_embd.weight", {64, 64}, 8, make_q8_0(size_t{64} * 64, rng, 0.25f)});
     ts.push_back({"output_norm.weight", {64}, 0, make_f32(64, rng, 1.0f, 0.1f)});
-    ts.push_back({"output.weight", {64, 64}, 8, make_q8_0(64 * 64, rng, 0.15f)});
+    ts.push_back({"output.weight", {64, 64}, 8, make_q8_0(size_t{64} * 64, rng, 0.15f)});
     for (uint32_t l = 0; l < 5; l++) add_layer_tensors(ts, l, rng, cfg.src[l] == (int32_t)l, l >= 1);
 
     BufOut kv;
@@ -269,6 +270,35 @@ void check_oracle_and_widths(const tona::Kolibri1Model& model, tona::backend::Ba
     EXPECT(bit_diffs == 0);
 }
 
+// 2-slot batched forward_multi is bit for bit the decode of each slot alone
+void check_multislot(tona::backend::Backend& be, const std::vector<int32_t>& seq0, const std::vector<int32_t>& seq1,
+                     const std::vector<std::vector<float>>& dec_lg, const std::vector<std::vector<float>>& dec_lg1) {
+    const int N = static_cast<int>(seq0.size());
+    const size_t V = dec_lg[0].size();
+    be.use_slot(0), be.reset();
+    be.use_slot(1), be.reset();
+    int p0 = 0, p1 = 0, m_diffs = 0;
+    std::mt19937 rng(19);
+    while (p0 < N && p1 < N) {
+        const int n0 = std::min<int>((int)(rng() % 4) + 1, N - p0);
+        const int n1 = std::min<int>((int)(rng() % 4) + 1, N - p1);
+        const int slots[2] = {0, 1}, ns[2] = {n0, n1};
+        std::vector<int32_t> tok;
+        tok.insert(tok.end(), seq0.begin() + p0, seq0.begin() + p0 + n0);
+        tok.insert(tok.end(), seq1.begin() + p1, seq1.begin() + p1 + n1);
+        const float* lg = be.forward_multi(slots, ns, 2, tok.data());
+        for (int b = 0; b < n0; b++)
+            if (std::memcmp(lg + (size_t)b * V, dec_lg[p0 + b].data(), V * 4) != 0) m_diffs++;
+        for (int b = 0; b < n1; b++)
+            if (std::memcmp(lg + (size_t)(n0 + b) * V, dec_lg1[p1 + b].data(), V * 4) != 0) m_diffs++;
+        be.use_slot(0), be.commit(n0);
+        be.use_slot(1), be.commit(n1);
+        p0 += n0, p1 += n1;
+    }
+    printf("  2-slot forward_multi: %d bit-diffs\n", m_diffs);
+    EXPECT(m_diffs == 0);
+}
+
 void check_prefill_and_multislot(const tona::Kolibri1Model& model, tona::backend::Backend& be, const ModelCfg& cfg) {
     const size_t V = model.hp().vocab;
     const int N = 160, P = 152;
@@ -321,29 +351,7 @@ void check_prefill_and_multislot(const tona::Kolibri1Model& model, tona::backend
     EXPECT(pf_top1 == N - P);
     EXPECT(pf_rel < cfg.max_pf_rel);
 
-    // 2-slot batched forward_multi bit-identity
-    be.use_slot(0), be.reset();
-    be.use_slot(1), be.reset();
-    int p0 = 0, p1 = 0, m_diffs = 0;
-    std::mt19937 rng(19);
-    while (p0 < N && p1 < N) {
-        const int n0 = std::min<int>((int)(rng() % 4) + 1, N - p0);
-        const int n1 = std::min<int>((int)(rng() % 4) + 1, N - p1);
-        const int slots[2] = {0, 1}, ns[2] = {n0, n1};
-        std::vector<int32_t> tok;
-        tok.insert(tok.end(), seq0.begin() + p0, seq0.begin() + p0 + n0);
-        tok.insert(tok.end(), seq1.begin() + p1, seq1.begin() + p1 + n1);
-        const float* lg = be.forward_multi(slots, ns, 2, tok.data());
-        for (int b = 0; b < n0; b++)
-            if (std::memcmp(lg + (size_t)b * V, dec_lg[p0 + b].data(), V * 4) != 0) m_diffs++;
-        for (int b = 0; b < n1; b++)
-            if (std::memcmp(lg + (size_t)(n0 + b) * V, dec_lg1[p1 + b].data(), V * 4) != 0) m_diffs++;
-        be.use_slot(0), be.commit(n0);
-        be.use_slot(1), be.commit(n1);
-        p0 += n0, p1 += n1;
-    }
-    printf("  2-slot forward_multi: %d bit-diffs\n", m_diffs);
-    EXPECT(m_diffs == 0);
+    check_multislot(be, seq0, seq1, dec_lg, dec_lg1);
 }
 
 // The restore point in pieces (Backend::stash_head, stash_plane_bytes, stash_kv_rows), read in rows of 7 as the server
@@ -387,7 +395,7 @@ void check_stash_pieces(const tona::Kolibri1Model& model, tona::backend::Backend
 
 }  // namespace
 
-int main() {
+static int run() {
     setenv("TONA_DETERMINISTIC", "1", 1);
     setenv("TONA_SEQS", "2", 1);
     setenv("TONA_PREFILL_CHUNK", "256", 1);
@@ -434,4 +442,8 @@ int main() {
     }
     printf("kolibri1_metal: ok\n");
     return 0;
+}
+
+int main() {
+    return tona::test::guard("kolibri1_metal", [] { return run(); });
 }

@@ -80,8 +80,10 @@ std::function<void(install::Settings&)> local_resolver(const Env& env, std::stri
     auto module = std::make_shared<std::optional<const install::Module*>>();
     auto prev_use = std::make_shared<std::string>(std::move(initial_use));
     auto prev_priority = std::make_shared<std::string>(std::move(initial_priority));
-    return [env, hw, module, prev_use, prev_priority](install::Settings& s) {
-        if (!*hw) *hw = install::detect(env.target().dir());
+    // shared, not copied into the closure: a copy of Env can throw where std::function moves the closure
+    auto e = std::make_shared<const Env>(env);
+    return [e, hw, module, prev_use, prev_priority](install::Settings& s) {
+        if (!*hw) *hw = install::detect(e->target().dir());
         const bool use_changed = !prev_use->empty() && *prev_use != s.use;
         const bool prio_changed = !prev_priority->empty() && *prev_priority != s.priority;
         if ((use_changed || prio_changed) && (*hw)->ram_total > 0) {
@@ -104,11 +106,12 @@ std::function<AutoPlan(const install::Settings&, double)> local_planner(const En
         std::map<std::string, AutoPlan> memo;
     };
     auto st = std::make_shared<State>();
-    return [env, st](const install::Settings& cur, double own_vram_bytes) -> AutoPlan {
+    auto e = std::make_shared<const Env>(env);
+    return [e, st](const install::Settings& cur, double own_vram_bytes) -> AutoPlan {
         const std::string key = std::format("{}/{}/{:.0f}", cur.use, cur.priority, own_vram_bytes / 1e9);
         if (const auto it = st->memo.find(key); it != st->memo.end()) return it->second;
         if (!st->hw) {
-            st->hw = install::detect(env.target().dir());
+            st->hw = install::detect(e->target().dir());
             st->module = install::find_module(*st->hw);
         }
         AutoPlan plan;
@@ -123,10 +126,11 @@ std::function<AutoPlan(const install::Settings&, double)> local_planner(const En
 std::function<std::string(const std::string&, double)> local_limit_check(const Env& env) {
     // card_gb < 0: not read yet; 0: no card to compare with (Apple silicon shares the main memory, no card found)
     auto card_gb = std::make_shared<double>(-1);
-    return [env, card_gb](const std::string& key, double value) -> std::string {
+    auto e = std::make_shared<const Env>(env);
+    return [e, card_gb](const std::string& key, double value) -> std::string {
         if (key != "vram_gb") return {};
         if (*card_gb < 0) {
-            const install::Hardware h = install::detect(env.target().dir());
+            const install::Hardware h = install::detect(e->target().dir());
             *card_gb = 0;
             for (const install::Gpu& g : h.gpus)
                 if (!g.integrated && g.vendor != "Apple" && h.os != "macos")
