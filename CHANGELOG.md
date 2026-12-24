@@ -131,6 +131,19 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
   tokens on a Mac.
 - When memory is short, a chat that another one displaces is kept on the SSD and comes back in 193 ms instead of
   being computed again (15,191 tokens on a Mac with 32 GB: 125.9 s before; 1,793.7 s at 80K tokens).
+- On NVIDIA cards Ornith, the Coder, Bolt and Qwen4 choose how much of the cache stays in graphics memory by the same
+  rule as on AMD cards: a short chat may lose at most 10% of its decode speed for more context, and the setup shows the
+  context the engine gives.
+- Bolt reads a prompt of 20K tokens 6.7% faster on NVIDIA cards (interval 4.1% to 9.2%, prefill) because its Mamba-2
+  layers run as chunked scans; the likelihood of the answers is unchanged.
+- On NVIDIA cards the drafter of Ornith, Qwen4 and the Coder keeps its cache in the format of the main cache (1,152 instead of
+  2,048 bytes per position at 8 bit), and a switch between chats keeps the drafter's state, so the next answer computes
+  nothing again.
+- The experts and cold cache cells that stay in main memory follow one rule on NVIDIA and AMD cards: the free memory
+  keeps the engine's reserve and a RAM limit keeps the engine's own bytes. On a 32 GB machine at the balanced setting a
+  model pins 16.0 instead of 12.6 GB of experts.
+- The page reader (OCR of PDFs) runs on the card on AMD by default, and on NVIDIA it borrows memory between chat passes;
+  a page that was read returns to the card after a chat.
 
 ### Changed
 
@@ -193,6 +206,7 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 
 ### Fixed
 
+- Ornith on NVIDIA cards no longer stops with a memory fault on a prompt longer than 16,384 tokens as its first request.
 - The setup page shows the graphics memory other programs use on NVIDIA cards instead of "in use: not known".
 - Radeon RX 7000 and PRO W7000/V710 cards: when the engine checks several predicted tokens in one step, the attention
   now gives exactly the numbers of single steps (checked on a Radeon PRO V710).
