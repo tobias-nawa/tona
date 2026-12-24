@@ -98,6 +98,7 @@ struct Stream {
     backend::MtpPick ch_pk;
     std::function<bool(int32_t)> on_token;
     Sampling smp;
+    LogprobTrail lp;                       // only with logprobs: of `last`, and of blk[1..a] and next of this pass
     TokenHistory hist;                     // answer tokens so far, for the penalties (empty without them)
     std::unordered_set<uint64_t> wm_seen;  // contexts marked so far
     std::mt19937_64 rng;
@@ -418,7 +419,7 @@ private:
     void log_pass(const Stream& s, int accepted, double ms_fw) const;
     void update_block_size(Stream& s, int accepted);
     bool emit_accepted(Stream& s, int accepted);
-    bool emit_token(Stream& s, int32_t t);  // to the client, through the loop guard; false ends the stream
+    bool emit_token(Stream& s, int32_t t, const TokenLogprob* lp = nullptr);  // to the client; false ends
     void finish(Stream& s);
     void others_expectation(const std::vector<Stream*>& go, size_t i, int& n_o, double& e_o) const;
     void run_chains(const std::vector<Stream*>& chains, size_t n_go, int cap,

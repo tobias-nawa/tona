@@ -36,6 +36,27 @@ json timings_of(const Job& j) {
             {"predicted_ms", j.gen_s * 1e3},     {"predicted_per_second", j.out_tokens / std::max(j.gen_s, 1e-9)}};
 }
 
+json bytes_of(const std::string& s) {
+    json b = json::array();
+    for (const unsigned char c : s) b.push_back(static_cast<int>(c));
+    return b;
+}
+
+// choices[0].logprobs of a request with `logprobs: true`: one entry per generated token in order, thinking and tool
+// call tokens included. Text that is not valid UTF-8 alone (half a character) is shown replaced; `bytes` is exact.
+json logprobs_json(Job& j) {
+    std::lock_guard lk(j.mu);
+    json content = json::array();
+    for (const LoggedToken& t : j.logged) {
+        json top = json::array();
+        for (const auto& [text, lp] : t.top)
+            top.push_back({{"token", text}, {"logprob", lp}, {"bytes", bytes_of(text)}});
+        content.push_back(
+            {{"token", t.text}, {"logprob", t.logprob}, {"bytes", bytes_of(t.text)}, {"top_logprobs", top}});
+    }
+    return {{"content", content}, {"refusal", nullptr}};
+}
+
 json call_json(const ToolCall& c, int index, bool with_index) {
     json t = {
         {"id", rand_id("call_")},
@@ -125,13 +146,10 @@ void respond_plain(Job& job, const Request& q, const Identity& who, const ChatFo
     if (!thinking.empty()) msg["reasoning_content"] = thinking;
     if (!calls.empty()) msg["tool_calls"] = calls;
     if (!calls.empty() && who.coding) who.coding->mark_tool_use();
-    json out = {{"id", who.id},
-                {"object", "chat.completion"},
-                {"created", who.created},
-                {"model", who.model},
-                {"choices", {{{"index", 0}, {"message", msg}, {"finish_reason", finish_reason(job, !calls.empty())}}}},
-                {"usage", usage_of(job)},
-                {"timings", timings_of(job)}};
+    json choice = {{"index", 0}, {"message", msg}, {"finish_reason", finish_reason(job, !calls.empty())}};
+    if (q.logprobs >= 0) choice["logprobs"] = logprobs_json(job);
+    json out = {{"id", who.id},        {"object", "chat.completion"}, {"created", who.created},    {"model", who.model},
+                {"choices", {choice}}, {"usage", usage_of(job)},      {"timings", timings_of(job)}};
     if (job.warm) out["tona_warm"] = warm_json(job);
     if (ended_by_loop(job)) out["tona_stop"] = "loop";
     res.set_content(out.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");

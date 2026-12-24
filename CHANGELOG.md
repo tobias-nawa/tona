@@ -37,6 +37,8 @@ Ninth release candidate for 1.0.0, for testers (`TONA_VERSION=v1.0.0-rc.9`). It 
 
 ### Added
 
+- `logprobs` and `top_logprobs` on `/v1/chat/completions` (not streamed): the log-probability of every generated token and its best alternatives, for external checks of an answer. Requests without it cost nothing.
+- `tona doctor --answers` asks the loaded model five small questions (a tool call, JSON to a schema, a number, a fact from a text, a form) and says for each whether the answer is right, in under a minute.
 - The app says under an answer when the engine cut it off: "The answer reached its length limit." or "The answer was
   ended because it kept repeating itself." The line stays when you reopen the chat. The engine marks the second case
   with the extra field `tona_stop: "loop"`.

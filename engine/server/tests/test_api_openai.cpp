@@ -278,10 +278,14 @@ void test_fields_that_change_the_meaning_are_refused() {
     with(R"("n": 1, "logprobs": false, "top_logprobs": null, "best_of": 1)");
     with(R"("n": null, "logprobs": null, "top_logprobs": 0)");
     for (const char* bad :
-         {R"("n": 2)", R"("n": 0)", R"("n": "1")", R"("best_of": 3)", R"("logprobs": true)", R"("logprobs": 5)",
-          R"("top_logprobs": 3)", R"("functions": [{"name": "f", "parameters": {}}])"})
+         {R"("n": 2)", R"("n": 0)", R"("n": "1")", R"("best_of": 3)", R"("logprobs": true, "stream": true)",
+          R"("logprobs": 5)", R"("top_logprobs": 3)", R"("logprobs": true, "top_logprobs": 21)",
+          R"("functions": [{"name": "f", "parameters": {}}])"})
         EXPECT(throws([&] { with(bad); }));
     with(R"("functions": [])");
+    EXPECT(with(R"("logprobs": true)").logprobs == 0);
+    EXPECT(with(R"("logprobs": true, "top_logprobs": 5)").logprobs == 5);
+    EXPECT(with(R"("logprobs": false)").logprobs == -1);
 }
 
 // The bodies the coding agents and SDKs send must keep working (no 400), and what is not read is named

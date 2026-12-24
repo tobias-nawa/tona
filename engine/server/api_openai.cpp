@@ -110,6 +110,27 @@ void read_tools(Request& q, const json& r) {
     q.tools = r["tools"];
 }
 
+// `logprobs: true` asks for the log-probability of every generated token and `top_logprobs` (0 to 20) for that many
+// alternatives. top_logprobs without logprobs and a streamed answer are errors: the stream would need a second place
+// for the values, which no client of the engine reads yet.
+void read_logprobs(Request& q, const json& r) {
+    const auto it = r.find("logprobs");
+    const bool on = it != r.end() && it->is_boolean() && it->get<bool>();
+    const auto top = r.find("top_logprobs");
+    const bool has_top = top != r.end() && !top->is_null();
+    if (!on) {
+        if (has_top && !(top->is_number() && top->get<double>() == 0))
+            throw std::invalid_argument("top_logprobs: needs logprobs set to true");
+        return;
+    }
+    if (q.stream) throw std::invalid_argument("logprobs: not supported with stream");
+    q.logprobs = 0;
+    if (!has_top) return;
+    if (!top->is_number_integer() || top->get<int64_t>() < 0 || top->get<int64_t>() > 20)
+        throw std::invalid_argument("top_logprobs: expected an integer from 0 to 20");
+    q.logprobs = top->get<int>();
+}
+
 }  // namespace
 
 Request from_openai(const json& r, bool think_default) {
@@ -129,6 +150,7 @@ Request from_openai(const json& r, bool think_default) {
     // Without a limit, up to the end of the context as with OpenAI (the server caps it to the free space)
     q.max_tokens = opt(r, "max_completion_tokens", opt(r, "max_tokens", kMaxTokensUnset));
     read_sampling(q, r);
+    read_logprobs(q, r);
     read_stops(q, r);
     read_response_format(q, r);
     std::string choice = "auto", name;
