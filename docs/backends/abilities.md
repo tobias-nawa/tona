@@ -14,7 +14,7 @@ backend use the same class.
 | `set_image_rows` | no | yes | no | yes | no | yes | no | no | no | no | no | no | yes | no | no | no | no | no | no |
 | `vram_tick` | no | no | no | yes | no | yes | yes | yes | yes | yes | yes | yes | no | no | no | no | no | no | no |
 | `take_park_request` | no | no | no | yes | no | yes | yes | yes | yes | yes | yes | yes | no | no | no | no | no | no | no |
-| `kv_reserve` | no | no | no | yes | no | no | no | no | no | no | yes | no | no | yes | no | no | no | no | yes |
+| `kv_reserve` | no | no | no | yes | no | no | no | yes | no | yes | yes | yes | no | yes | no | no | no | no | yes |
 | `recover` | yes | no | no | yes | no | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `as_stashable` | yes | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no |
 | `as_speculative` | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no | no |
@@ -69,7 +69,7 @@ backend use the same class.
 - `set_image_rows`, #1638: cpu, hip/inkling, hip/ministral3, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `vram_tick`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `take_park_request`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
-- `kv_reserve`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen4exp, metal/granite_docling, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe
+- `kv_reserve`, #1638: cpu, hip/granite_docling, hip/inkling, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/ministral3, metal/granite_docling, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe
 - `recover`, #1638: hip/granite_docling, hip/inkling, hip/ministral3
 - `as_stashable`, the default answers from stash_capable(): hip/granite_docling, hip/inkling, hip/mega, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp
 - `as_speculative`, the default answers from speculative_capable(): cpu, hip/granite_docling, hip/inkling, hip/mega, hip/ministral3, cuda/granite_docling, cuda/inkling2, cuda/kolibri1, cuda/ministral3, cuda/nemotron_h, cuda/qwen35moe, cuda/qwen4exp, metal/granite_docling, metal/inkling2, metal/kolibri1, metal/ministral3, metal/nemotron_h, metal/qwen35moe, metal/qwen4exp

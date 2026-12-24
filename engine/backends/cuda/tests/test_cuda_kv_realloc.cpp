@@ -17,6 +17,7 @@
 namespace {
 
 using tona::cuda::grow_kv_layers;
+using tona::cuda::grow_kv_pair;
 using tona::cuda::KvGrowSpec;
 using tona::cuda::KvShrinkSpec;
 using tona::cuda::shrink_kv_layers;
@@ -347,6 +348,34 @@ void test_reserve_between_passes_survives_out_of_memory() {
     EXPECT(tona::backend::kv_try_reserve(fits, [&] { ++calls; }) && calls == 0);  // already fits: no growth attempt
 }
 
+// The MTP heads keep one K and one V plane per slot: a pair that cannot grow keeps its old planes and contents
+void test_mtp_pair_grows_and_keeps_old_on_out_of_memory() {
+    MemTracker tr;
+    FakeDevBuf k(&tr, 32), v(&tr, 32);
+    fill_pattern(k, 3), fill_pattern(v, 77);
+    auto alloc_fn = [&](size_t bytes) { return FakeDevBuf(&tr, bytes); };
+    auto copy_fn = [](FakeDevBuf& dst, const FakeDevBuf& src, size_t bytes) {
+        std::memcpy(dst.raw(), src.raw(), bytes);
+    };
+
+    tr.reset_stats();
+    tr.fail_on_alloc = 2;  // the second plane fails
+    bool threw = false;
+    try {
+        grow_kv_pair(k, v, 64, 32, alloc_fn, copy_fn);
+    } catch (const std::runtime_error&) {
+        threw = true;
+    }
+    EXPECT(threw && k.bytes() == 32 && v.bytes() == 32 && check_pattern(k, 32, 3) && check_pattern(v, 32, 77));
+
+    tr.reset_stats();
+    grow_kv_pair(k, v, 64, 32, alloc_fn, copy_fn);
+    EXPECT(k.bytes() == 64 && v.bytes() == 64 && check_pattern(k, 32, 3) && check_pattern(v, 32, 77));
+    tr.reset_stats();
+    grow_kv_pair(k, v, 64, 32, alloc_fn, copy_fn);  // already large enough: nothing allocated
+    EXPECT(tr.alloc_count == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -354,6 +383,7 @@ int main() {
         test_grow_layer_by_layer_bounds_peak_vram();
         test_grow_partial_oom_keeps_consistent_state_and_allows_retry_or_shrink();
         test_reserve_between_passes_survives_out_of_memory();
+        test_mtp_pair_grows_and_keeps_old_on_out_of_memory();
         test_shrink_frees_before_alloc_and_handles_oom();
         test_q4_mtp_idx_raw_ring_rollback_and_save_load();
     } catch (const std::exception& e) {

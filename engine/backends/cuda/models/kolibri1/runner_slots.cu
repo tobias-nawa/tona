@@ -7,7 +7,7 @@
 
 namespace tona::cuda::kolibri {
 
-// The state, the saved state and the whole planned KV of one conversation (the KV is not stepped)
+// The state, the saved state and the first step of the KV of one conversation
 size_t KolibriRunner::alloc_slot_storage(int s) {
     graphs_[s] = {};
     try {
@@ -25,6 +25,25 @@ void KolibriRunner::free_slot_storage(int s) {
     stream_.sync();  // kernels and copies that still read the buffers
     graphs_[s] = {};
     slots_[s] = KolibriSeqState{};
+}
+
+bool KolibriRunner::ensure_kv_capacity(int s, int64_t needed_pos) {
+    try {
+        if (!slots_[s].ensure_kv(h_, layout_, needed_pos, stream_.get())) return false;
+    } catch (...) {
+        graphs_[s] = {};
+        throw;
+    }
+    graphs_[s] = {};  // the captured graphs hold the old KV pointers
+    return true;
+}
+
+bool KolibriRunner::kv_reserve(int64_t positions) {
+    const int s = cur_slot_;
+    const bool ok = backend::kv_try_reserve([&] { return positions <= slots_[s].kv_cap; },
+                                            [&] { ensure_kv_capacity(s, positions); });
+    if (!ok) (void)cudaGetLastError();  // the failed cudaMalloc must not surface in the next pass
+    return ok;
 }
 
 bool KolibriRunner::any_pending_pass() const {

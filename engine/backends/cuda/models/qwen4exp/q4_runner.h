@@ -67,6 +67,8 @@ public:
     cudaStream_t stream() const { return stream_.get(); }
     Q4SeqState& cur_mut() { return slots_[cur_slot_]; }
     void invalidate_pass_window(int slot);
+    bool ensure_kv_capacity(int slot, int64_t needed_pos);  // true: reallocated (the graphs of the slot are reset)
+    bool kv_reserve(int64_t positions);                     // between passes: false when the memory is not there
 
     int seqs() const { return static_cast<int>(slots_.size()); }
     int slot() const { return cur_slot_; }
@@ -83,7 +85,8 @@ public:
     const OffloadStats* offload_stats() const { return offload_ ? &offload_->stats() : nullptr; }
 
 private:
-    size_t slot_bytes() const;
+    size_t slot_bytes(int s) const;
+    void invalidate_slot_graphs(int s);
     size_t alloc_slot_storage(int s);
     void free_slot_storage(int s);
     bool any_pending_pass() const;

@@ -150,6 +150,7 @@ public:
         const int min_pf = static_cast<int>(env::integer("TONA_CUDA_PREFILL_MIN", 64));
         if (pf_ && pf_->available() && n >= min_pf) {
             if (run_->cur_mut().pos + n > max_ctx_) throw std::runtime_error("CUDA qwen4exp: context length exceeded");
+            run_->ensure_kv_capacity(s, run_->cur_mut().pos + n);
             if (run_->has_mtp() && run_->cur().pos > 0) run_->mtp_fill(-1);
             run_->invalidate_pass_window(s);
             pf_->run(
@@ -173,6 +174,7 @@ public:
         sync_stats();
     }
 
+    bool kv_reserve(int64_t positions) override { return run_->kv_reserve(positions); }
     int prefill_chunk() const override { return (pf_ && pf_->available()) ? pf_->chunk_size() : 0; }
     void reset() override { run_->reset(); }
     void recover() override { run_->recover(); }

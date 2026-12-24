@@ -1,23 +1,52 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Storage of one conversation slot of the Coder runner: allocated on first use, freed when the server parks it.
+// Storage of one conversation slot of the Coder runner: allocated on first use, grown in steps, freed when the server
+// parks it, and the state operations that change its size (reset, unstash).
 #include <stdexcept>
 
 #include "backends/cuda/models/qwen4exp/q4_runner.h"
 
 namespace tona::cuda {
 
-// Three recurrent states, the KV of the hot cells and the indexer pool of one conversation (the Coder has no stepped
-// KV: a slot holds the whole planned context from its first use)
-size_t Q4Runner::slot_bytes() const {
-    return 3 * layout_.recurrent + static_cast<size_t>(std::min(max_ctx_, slots_[0].kv_hot)) * layout_.kv_row() +
+// Three recurrent states, the KV of the hot cells at their current step and the indexer pool of one conversation
+size_t Q4Runner::slot_bytes(int s) const {
+    return 3 * layout_.recurrent +
+           static_cast<size_t>(std::min(slots_[s].kv_cap, slots_[s].kv_hot)) * layout_.kv_row() +
            layout_.idx_pool_bytes(max_ctx_, h_.idx_block, h_.idx_dim);
+}
+
+void Q4Runner::invalidate_slot_graphs(int s) {
+    for (int b = 0; b < backend::BMAX && !graphs_.empty(); ++b)
+        graphs_[static_cast<size_t>(s) * backend::BMAX + b].reset();
+    for (size_t i = 0; i < static_cast<size_t>(backend::BMAX) * h_.n_layer && !graphs_pre_.empty(); ++i)
+        graphs_pre_[static_cast<size_t>(s) * backend::BMAX * h_.n_layer + i].reset();
+    for (int m = 0; m < backend::BMAX - 1 && !graphs_replay_.empty(); ++m)
+        graphs_replay_[static_cast<size_t>(s) * (backend::BMAX - 1) + m].reset();
+}
+
+bool Q4Runner::ensure_kv_capacity(int s, int64_t needed_pos) {
+    try {
+        if (!ensure_q4_seq_kv(slots_[s], layout_, needed_pos, max_ctx_, stream_.get())) return false;
+    } catch (...) {
+        invalidate_slot_graphs(s);
+        throw;
+    }
+    invalidate_slot_graphs(s);
+    return true;
+}
+
+bool Q4Runner::kv_reserve(int64_t positions) {
+    const int s = cur_slot_;
+    const bool ok = backend::kv_try_reserve([&] { return positions <= slots_[s].kv_cap; },
+                                            [&] { ensure_kv_capacity(s, positions); });
+    if (!ok) (void)cudaGetLastError();  // the failed cudaMalloc must not surface in the next pass
+    return ok;
 }
 
 size_t Q4Runner::alloc_slot_storage(int s) {
     try {
         slots_[s] = make_q4_seq(h_, layout_, max_ctx_, stream_.get());
-        size_t bytes = slot_bytes();
+        size_t bytes = slot_bytes(s);
         if (mtp_) bytes += mtp_->alloc_slot(s, stream_.get());
         stream_.sync();
         return bytes;
@@ -30,12 +59,7 @@ size_t Q4Runner::alloc_slot_storage(int s) {
 
 void Q4Runner::free_slot_storage(int s) {
     stream_.sync();  // kernels and copies that still read the buffers
-    for (int b = 0; b < backend::BMAX && !graphs_.empty(); ++b)
-        graphs_[static_cast<size_t>(s) * backend::BMAX + b].reset();
-    for (size_t i = 0; i < static_cast<size_t>(backend::BMAX) * h_.n_layer && !graphs_pre_.empty(); ++i)
-        graphs_pre_[static_cast<size_t>(s) * backend::BMAX * h_.n_layer + i].reset();
-    for (int m = 0; m < backend::BMAX - 1; ++m)
-        graphs_replay_[static_cast<size_t>(s) * (backend::BMAX - 1) + m].reset();
+    invalidate_slot_graphs(s);
     if (mtp_) mtp_->free_slot(s);
     slots_[s] = Q4SeqState{};
     fw_nb_[s] = 0;
@@ -51,6 +75,29 @@ bool Q4Runner::deactivate_slot(int s) {
     if (!life_.release(s, any_pending_pass(), [&](int k) { free_slot_storage(k); })) return false;
     if (cur_slot_ == s) cur_slot_ = 0;
     return true;
+}
+
+void Q4Runner::reset() {
+    clear_q4_seq(slots_[cur_slot_], stream_.get());
+    try {
+        if (shrink_q4_seq_kv(slots_[cur_slot_], layout_, max_ctx_)) invalidate_slot_graphs(cur_slot_);
+    } catch (...) {
+        invalidate_slot_graphs(cur_slot_);
+        throw;
+    }
+    fw_nb_[cur_slot_] = 0;
+    if (mtp_) mtp_->on_reset(cur_slot_, stream_.get());
+    stream_.sync();
+}
+
+void Q4Runner::unstash(const backend::HostSnap& in) {
+    if (snap_fits(in)) ensure_kv_capacity(cur_slot_, in.pos);
+    unstash_q4_seq(slots_[cur_slot_], h_, layout_, in, max_ctx_, stream_.get());
+    fw_nb_[cur_slot_] = 0;
+    if (mtp_) {
+        mtp_->on_unstash(cur_slot_, stream_.get());
+        stream_.sync();
+    }
 }
 
 }  // namespace tona::cuda

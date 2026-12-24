@@ -42,8 +42,6 @@ void alloc_kv_cold(SeqState& s, const SeqLayout& l, int64_t max_ctx) {
                          std::vector<size_t>(l.n_attn, l.kv_v_one()), max_ctx - s.kv_hot);
 }
 
-int64_t kv_step_init_env() { return env::integer("TONA_KV_STEP_INIT", backend::kDefaultKvStepInit); }
-
 }  // namespace
 
 Scratch alloc_scratch(const Qwen35Hparams& h, int attn_splits, size_t step_bytes, size_t meta_bytes, cudaStream_t st) {

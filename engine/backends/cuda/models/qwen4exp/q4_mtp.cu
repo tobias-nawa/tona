@@ -356,6 +356,7 @@ void Q4MtpEngine::run_pass(const MtpPassReq& req, cudaStream_t st) {
     const int64_t pos0 = req.pos0;
     const bool kv_only = req.kv_only;
     if (nb < 1 || nb > backend::BMAX || pos0 + nb > max_ctx_) throw std::runtime_error("CUDA q4 MTP: out of range");
+    ensure_kv(slot, pos0 + nb, st);
     check_token_ids(req.toks, nb, h_.vocab, "CUDA q4 MTP");
     const size_t hcd_bytes = static_cast<size_t>(h_.n_hc) * h_.d * sizeof(float);
     uint8_t hv[backend::BMAX] = {};
@@ -447,6 +448,7 @@ backend::MtpPick Q4MtpEngine::step(int slot, int32_t tok, cudaStream_t st) {
     if (sl.trk.nb == 0) throw std::logic_error("CUDA q4 MTP: step without fill");
     const int64_t pos0 = sl.trk.next_pos();
     if (pos0 >= max_ctx_) throw std::runtime_error("CUDA q4 MTP: context full");
+    ensure_kv(slot, pos0 + 1, st);
     check_token_id(tok, h_.vocab, "CUDA q4 MTP");
     kern::StepParams sp{};
     sp.pos = static_cast<int32_t>(pos0);

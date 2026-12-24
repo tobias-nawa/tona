@@ -439,6 +439,7 @@ void KolibriRunner::run_slot(int slot_idx, const int32_t* tokens, int nb, float*
     }
     KolibriSeqState& st = slots_[slot_idx];
     if (st.pos + nb > max_ctx_) throw std::runtime_error("CUDA kolibri1: context length exceeded");
+    ensure_kv_capacity(slot_idx, st.pos + nb);
     st.pending.clear();
 
     const cudaStream_t s = stream_.get();

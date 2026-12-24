@@ -68,6 +68,7 @@ public:
         if (n <= 0) return;
         if (!prefill_) throw std::logic_error("CUDA kolibri1: batched prefill unavailable");
         slots_[cur_slot_].pending.clear();
+        ensure_kv_capacity(cur_slot_, slots_[cur_slot_].pos + n);
         if (offload_) offload_->sync_copies();
         prefill_->set_stop(stop);
         prefill_->prefill(slots_[cur_slot_], offload_.get(), tokens, n, nll, stream_.get());
@@ -85,7 +86,15 @@ public:
         if (offload_) offload_->sync_copies();
         slots_[cur_slot_].reset(stream_.get());
         stream_.sync();
+        try {
+            if (slots_[cur_slot_].shrink_kv(h_, layout_)) graphs_[cur_slot_] = {};
+        } catch (...) {
+            graphs_[cur_slot_] = {};
+            throw;
+        }
     }
+    bool ensure_kv_capacity(int slot, int64_t needed_pos);  // true: reallocated (the graphs of the slot are reset)
+    bool kv_reserve(int64_t positions);                     // between passes: false when the memory is not there
     void recover() {
         (void)cudaGetLastError();
         if (offload_) offload_->reset_caches();
@@ -114,6 +123,7 @@ public:
     }
     size_t stash_bytes() const { return slots_[cur_slot_].stash_bytes(layout_); }
     void unstash(const backend::HostSnap& in) {
+        if (snap_fits(in)) ensure_kv_capacity(cur_slot_, in.pos);
         slots_[cur_slot_].unstash(layout_, in, stream_.get());
         stream_.sync();
     }

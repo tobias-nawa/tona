@@ -129,7 +129,7 @@ Q4Runner::Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpMode
     graphs_replay_.resize(static_cast<size_t>(seqs) * (backend::BMAX - 1));
     alloc_bytes_ = sc_.total_bytes + (offload_ ? offload_->allocated_bytes() : 0) + trunk_h_.bytes() +
                    pend_ple_.bytes() + pend_dn_qkv_.bytes() + pend_dn_ba_.bytes() + pend_idx_k_.bytes();
-    life_.set_base_bytes(slot_bytes() + (mtp_ ? mtp_->allocated_bytes() : 0));
+    life_.set_base_bytes(slot_bytes(0) + (mtp_ ? mtp_->allocated_bytes() : 0));
     stream_.sync();
 }
 
@@ -215,13 +215,6 @@ void Q4Runner::commit(int m) {
     if (mtp_) mtp_->on_target_commit(cur_slot_, old_pos, tok0);
 }
 
-void Q4Runner::reset() {
-    clear_q4_seq(slots_[cur_slot_], stream_.get());
-    fw_nb_[cur_slot_] = 0;
-    if (mtp_) mtp_->on_reset(cur_slot_, stream_.get());
-    stream_.sync();
-}
-
 void Q4Runner::recover() {
     (void)cudaGetLastError();
     if (offload_) offload_->sync_copies();
@@ -264,15 +257,6 @@ size_t Q4Runner::stash_bytes() const {
     if (!s.has_saved) return 0;
     return layout_.recurrent + static_cast<size_t>(s.snap_pos) * layout_.kv_row() +
            static_cast<size_t>(layout_.n_qsa) * backend::snap_pool_bytes(s.snap_pos, h_.idx_block, h_.idx_dim);
-}
-
-void Q4Runner::unstash(const backend::HostSnap& in) {
-    unstash_q4_seq(slots_[cur_slot_], h_, layout_, in, max_ctx_, stream_.get());
-    fw_nb_[cur_slot_] = 0;
-    if (mtp_) {
-        mtp_->on_unstash(cur_slot_, stream_.get());
-        stream_.sync();
-    }
 }
 
 bool Q4Runner::snap_fits(const backend::HostSnap& in) const { return snap_fits_q4_seq(h_, layout_, in, max_ctx_); }
@@ -332,6 +316,7 @@ void Q4Runner::run_slot(int slot_idx, const int32_t* tokens, int nb, float* host
     kern::upload_quant_tables();
     Q4SeqState& s = slots_[slot_idx];
     if (s.pos + nb > max_ctx_) throw std::runtime_error("CUDA qwen4exp: context length exceeded");
+    ensure_kv_capacity(slot_idx, s.pos + nb);
     for (int i = 0; i < nb; ++i) {
         if (tokens[i] < 0 || tokens[i] >= static_cast<int32_t>(h_.vocab)) {
             throw std::runtime_error("CUDA qwen4exp: token outside vocabulary");

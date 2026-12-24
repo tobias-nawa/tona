@@ -286,6 +286,7 @@ void MtpEngine::run_pass(const MtpPassReq& req, cudaStream_t st) {
     const int64_t pos0 = req.pos0;
     const bool kv_only = req.kv_only;
     if (nb < 1 || nb > backend::BMAX || pos0 + nb > max_ctx_) throw std::runtime_error("CUDA MTP: pass out of range");
+    ensure_kv(slot, pos0 + nb, st);
     const size_t d_bytes = static_cast<size_t>(h_.d) * sizeof(float);
     uint8_t hv[backend::BMAX] = {};
     for (int b = 0; b < nb; ++b) {
@@ -374,6 +375,7 @@ backend::MtpPick MtpEngine::step(int slot, int32_t tok, cudaStream_t st) {
     if (sl.trk.nb == 0) throw std::logic_error("CUDA MTP: mtp_step without a fill");
     const int64_t pos0 = sl.trk.next_pos();
     if (pos0 >= max_ctx_) throw std::runtime_error("CUDA MTP: context full");
+    ensure_kv(slot, pos0 + 1, st);
     if (tok < 0 || static_cast<uint32_t>(tok) >= h_.vocab) throw std::runtime_error("CUDA MTP: token outside vocab");
 
     kern::StepParams sp{};

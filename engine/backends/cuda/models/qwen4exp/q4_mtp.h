@@ -22,8 +22,9 @@
 namespace tona::cuda {
 
 struct Q4MtpSlot {
-    DevBuf kv_k;
+    DevBuf kv_k;  // [kv_cap, n_kv, head_dim] F16, grows in steps up to max_ctx
     DevBuf kv_v;
+    int64_t kv_cap = 0;
     DevBuf idx_raw;        // [idx_raw_ring_cap, idx_dim] f32
     DevBuf idx_raw_saved;  // [idx_raw_ring_cap, idx_dim] f32
     DevBuf idx_pool;
@@ -61,6 +62,7 @@ public:
     // Storage of one conversation slot: allocated when the slot is first used, freed when it is parked. Returns bytes.
     size_t alloc_slot(int slot, cudaStream_t st);
     void free_slot(int slot);
+    void ensure_kv(int slot, int64_t needed_pos, cudaStream_t st);  // grows the KV of the head in steps
 
     void keep_logits(bool on);
     const float* logits(int slot) const;

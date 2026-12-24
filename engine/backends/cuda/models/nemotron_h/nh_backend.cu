@@ -186,6 +186,7 @@ public:
         sync_stats();
     }
 
+    bool kv_reserve(int64_t positions) override { return run_->kv_reserve(positions); }
     int prefill_chunk() const override { return (pf_ && pf_->available()) ? pf_->chunk_size() : 0; }
     void reset() override {
         run_->reset();
@@ -291,6 +292,7 @@ private:
     void prefill_chunked(const int32_t* tokens, int n, std::vector<float>* nll) {
         if (run_->cur_mut().pos + n > max_ctx_)
             throw std::runtime_error("CUDA nemotron_h_moe: context length exceeded");
+        run_->ensure_kv_capacity(run_->slot(), run_->cur().pos + n);
         const int64_t end = run_->cur().pos + n;
         const int64_t base = std::max<int64_t>(run_->cur().pos, end - NhDrafter::kWindow);
         NhPrefillTaps taps;

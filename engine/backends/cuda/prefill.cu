@@ -381,6 +381,7 @@ void PrefillEngine::run_mtp_kv_batch(int slot, int n_tok, int64_t pos0, MtpEngin
     gemm_mat(at.k, m_.xn_f16, mtp_k, n_tok, st);
     gemm_mat(at.v, m_.xn_f16, mtp_v, n_tok, st);
 
+    mtp.ensure_kv(slot, pos0 + n_tok, st);
     kern::StepParams sp{};
     sp.pos = static_cast<int32_t>(pos0);
     sp.nb = n_tok;

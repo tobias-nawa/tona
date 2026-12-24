@@ -179,7 +179,8 @@ Q4SeqState make_q4_seq(const Hparams& h, const Q4SeqLayout& l, int64_t max_ctx, 
     s.idx_pool.resize(l.n_qsa);
     s.kv_hot = std::max<int64_t>(0, l.kv_hot);
     s.kv_row8 = l.kv_row8;
-    const size_t cells = static_cast<size_t>(std::min(max_ctx, s.kv_hot));
+    s.kv_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
+    const size_t cells = static_cast<size_t>(std::min(s.kv_cap, s.kv_hot));
     const size_t pool_bytes =
         static_cast<size_t>(max_ctx / std::max<uint32_t>(1, h.idx_block) + 1) * h.idx_dim * sizeof(float);
     for (uint32_t i = 0; i < l.n_qsa; ++i) {
@@ -193,6 +194,34 @@ Q4SeqState make_q4_seq(const Hparams& h, const Q4SeqLayout& l, int64_t max_ctx, 
     }
     clear_q4_seq(s, st);
     return s;
+}
+
+bool ensure_q4_seq_kv(Q4SeqState& s, const Q4SeqLayout& l, int64_t needed_pos, int64_t max_ctx, cudaStream_t st) {
+    if (needed_pos <= s.kv_cap || l.n_qsa == 0) return false;
+    const int64_t new_cap = backend::kv_next_step(s.kv_cap, needed_pos, max_ctx, kv_step_init_env());
+    if (new_cap <= s.kv_cap) return false;
+    const int64_t live_pos = std::min(s.kv_cap, backend::live_kv_pos({s.pos, s.snap_pos, s.has_saved}));
+    const size_t cells = static_cast<size_t>(std::min(new_cap, s.kv_hot));
+    const size_t live = static_cast<size_t>(std::clamp<int64_t>(live_pos, 0, s.kv_hot));
+    const KvGrowSpec spec{
+        l.n_qsa, new_cap, cells * l.kv_k_one(), live * l.kv_k_one(), cells * l.kv_v_one(), live * l.kv_v_one()};
+    const bool vram_grows = !s.kv_k.empty() && s.kv_k[0].bytes() < spec.new_bytes;
+    grow_kv_layers(
+        s.kv_k, s.kv_v, s.kv_cap, spec, [](size_t bytes) { return DevBuf(bytes); },
+        [st](DevBuf& dst, const DevBuf& src, size_t bytes, bool is_k) {
+            cuda_check(cudaMemcpyAsync(dst.raw(), src.raw(), bytes, cudaMemcpyDeviceToDevice, st),
+                       is_k ? "grow q4 kv_k" : "grow q4 kv_v");
+            cuda_check(cudaStreamSynchronize(st), "grow q4 kv sync");
+        });
+    return vram_grows;
+}
+
+bool shrink_q4_seq_kv(Q4SeqState& s, const Q4SeqLayout& l, int64_t max_ctx) {
+    if (l.n_qsa == 0) return false;
+    const int64_t init_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
+    const size_t cells = static_cast<size_t>(std::min(init_cap, s.kv_hot));
+    const KvShrinkSpec spec{init_cap, cells * l.kv_k_one(), cells * l.kv_v_one()};
+    return shrink_kv_layers(s.kv_k, s.kv_v, s.kv_cap, spec, [](size_t bytes) { return DevBuf(bytes); });
 }
 
 void clear_q4_seq(Q4SeqState& s, cudaStream_t st) {
