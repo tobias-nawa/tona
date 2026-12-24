@@ -84,3 +84,16 @@ three terms taken from the probe slopes at ROWS=0 and ROWS=1; no fixed pick coun
 Kept. The drafter run gains +31.6% decode tok/s [+28.0, +35.2] over 8 prompts, far above the 3% keep line. The ms per pass
 of the first analysis was the wrong measure with a drafter (see above). Width 1 gains 14.8% ms per pass [13.6, 16.0] (second table); that
 pair gives the planner its price per pick once host picks per pass are counted.
+
+## Context rule with the staged row read on (4 GiB held)
+
+Binary `d6ae0af8`, drafter on, int8 cache, 8 prompts, order A B B A. A: context 65,536; B: the context the plan chooses
+(116,069, request 262,144 with 2.9% allowed loss).
+
+| Arm | Context | Decode tok/s (8 prompts) |
+|---|---|---|
+| A | 65,536 | 78.96 |
+| B | 116,069 | 81.89 |
+
+B is 3.79% faster, 95% interval [-6.58%, -1.07%] as a loss: the whole interval is at or below the 2.9% line, so the
+rule holds with the staged read on. The cause of the gain is not measured.

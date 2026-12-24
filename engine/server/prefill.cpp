@@ -379,6 +379,7 @@ size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
         trim_stash();
         info.slot = 1;
         info.swap_ms = ms_since(fetch);
+        info.replayed = backend_.unstash_replays();
         return backend_.tokens().size();
     }
     keep_current();

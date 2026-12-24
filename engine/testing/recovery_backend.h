@@ -65,6 +65,9 @@ public:
     }
     // Two KV planes of row_ / 2 bytes whose bytes depend on plane, row and offset, readable in pieces
     void enable_pieces() { pieces_ = true; }
+    // As the CPU reference: unstash computes the conversation again
+    void set_replays(bool on) { replays_ = on; }
+    bool unstash_replays() const override { return replays_; }
     std::vector<size_t> stash_plane_bytes() const override {
         return pieces_ ? std::vector<size_t>{row_ / 2, row_ / 2} : std::vector<size_t>{};
     }
@@ -114,7 +117,7 @@ private:
     bool has_saved_ = false;
     int unstash_count_ = 0;
     std::vector<uint8_t> restored_kv_;  // what the last unstash got, for the tests of the mapped load
-    bool pieces_ = false, fail_rows_ = false;
+    bool pieces_ = false, fail_rows_ = false, replays_ = false;
     mutable int stash_calls_ = 0, row_reads_ = 0;
 };
 

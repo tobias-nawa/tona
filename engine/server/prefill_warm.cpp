@@ -212,7 +212,7 @@ size_t Generator::restore_mapped(const Source& src, PrefillInfo& info) {
     snap_logits() = std::move(m.logits);
     m = MappedLoad{};
     ckpt_policy_.observe_disk(bytes, ms_since(ts) * 1e-3, true);
-    info.slot = 1, info.mapped = true, info.swap_ms = ms_since(ts);
+    info.slot = 1, info.mapped = true, info.swap_ms = ms_since(ts), info.replayed = backend_.unstash_replays();
     return backend_.tokens().size();
 }
 

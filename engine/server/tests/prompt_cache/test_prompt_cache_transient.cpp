@@ -226,7 +226,8 @@ std::vector<int32_t> other_prompt(size_t n) {
     return out;
 }
 
-Displaced displace(const fs::path& dir, const Env& e, bool pieces, bool nostore, bool halted = false) {
+Displaced displace(const fs::path& dir, const Env& e, bool pieces, bool nostore, bool halted = false,
+                   bool replays = false) {
     fs::create_directories(dir);
     const Setup setup;
     const EnvGuard g_disk("TONA_PROMPT_CACHE", dir.string().c_str());
@@ -238,6 +239,7 @@ Displaced displace(const fs::path& dir, const Env& e, bool pieces, bool nostore,
     {
         RecoveryBackend be(tona::test::lc::VOCAB, 8192);
         if (pieces) be.enable_pieces();
+        be.set_replays(replays);
         Generator gen(e.model, be, nullptr, e.tok, e.chat);
         gen.chat.incoming[0] = ChatMark{{a}, nostore};
         (void)gen.prefill(first);
@@ -277,6 +279,11 @@ void test_displaced_reaches_ssd(const fs::path& base, const Env& e) {
         const Displaced d = displace(base / "displaced-no-stash", e, true, false);
         EXPECT(d.files == 1 && d.reused == 3000);
     }
+    // A backend that computes a restored conversation again gets no file: reading it back would cost the prefill
+    const Displaced replays = displace(base / "displaced-replays", e, true, false, false, true);
+    EXPECT(replays.files == 0);
+    EXPECT(count_of(replays.log, "replays a restored conversation") >= 1);
+    EXPECT(count_of(replays.log, "saved to the SSD instead") == 0);
     // A stop during the write in pieces ends it: no file, no half file (displace checks the .tmp files)
     const Displaced stopped = displace(base / "displaced-halt", e, true, false, true);
     EXPECT(stopped.files == 0 && count_of(stopped.log, "did not start or end in time") >= 1);
