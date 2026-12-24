@@ -6,7 +6,9 @@
 #include <numeric>
 #include <vector>
 
+#include "core/memory/page_lend.h"
 #include "core/memory/page_pool.h"
+#include "core/memory/pool_support.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -75,8 +77,8 @@ void test_rollback_after_a_stopped_batch() {
     const int h5 = p.handle_at(a, 5);
     ops.clear();
     EXPECT(p.move(a, b, 2, ops));
-    EXPECT(!p.take(a, 1, ops) && p.open());  // a batch is open: no second one
-    p.rollback(3, undo);                     // 2 unmaps and 1 map were made
+    EXPECT(p.open());
+    p.rollback(3, undo);  // 2 unmaps and 1 map were made
     EXPECT(undo.size() == 3 && undo[0].kind == PageOp::Unmap && undo[0].range == b);
     EXPECT(undo[1].kind == PageOp::Map && undo[2].kind == PageOp::Map && undo[1].range == a);
     EXPECT(p.mapped(a) == 6 && p.mapped(b) == 0 && p.handle_at(a, 5) == h5 && !p.open());
@@ -108,6 +110,57 @@ void test_many_moves_keep_the_books() {
     }
 }
 
+// A long chat holds the pool: the cache has most pages, the slots of every layer are few, none is free. A page arrives:
+// the reader's loan comes out of the last layers' slots, as many layers as it needs, and goes back after the page
+void test_loan_limits(PagePool& p, int loan_range, const std::vector<int>& donors, const std::vector<int>& layer,
+                      int kv);
+
+void test_loan_in_a_long_chat() {
+    PagePool p(40);
+    std::vector<int> layer;
+    for (int l = 0; l < 6; ++l) layer.push_back(p.add_range(20));
+    const int kv = p.add_range(40), loan_range = p.add_range(20);
+    std::vector<PageOp> ops;
+    for (const int r : layer) p.take(r, 3, ops);  // 3 pages of slots a layer: few
+    p.take(kv, 22, ops);                          // the chat's cache
+    p.commit();
+    EXPECT(p.free_pages() == 0);
+    const std::vector<int> donors = {layer[5], layer[4], layer[3], layer[2], layer[1], layer[0]};
+    const std::vector<int> keep(6, 0);
+    Loan loan;
+    ops.clear();
+    EXPECT(lend(p, {loan_range, 7, donors, keep}, ops, loan));
+    EXPECT(p.mapped(loan_range) == 7 && p.mapped(layer[5]) == 0 && p.mapped(layer[4]) == 0 && p.mapped(layer[3]) == 2);
+    EXPECT(loan.from_free == 0 && loan.donors.size() == 3 && loan.donors[2].second == 1);
+    EXPECT(ops.size() == 14 && ops[0].kind == PageOp::Unmap && ops[7].kind == PageOp::Map);  // every unmap first
+    EXPECT(books_ok(p, 8));
+    ops.clear();
+    EXPECT(unlend(p, loan, ops));
+    EXPECT(p.mapped(loan_range) == 0 && p.mapped(layer[5]) == 3 && p.mapped(layer[4]) == 3 && p.mapped(layer[3]) == 3);
+    EXPECT(books_ok(p, 8));
+    test_loan_limits(p, loan_range, donors, layer, kv);
+}
+
+void test_loan_limits(PagePool& p, int loan_range, const std::vector<int>& donors, const std::vector<int>& layer,
+                      int kv) {
+    const std::vector<int> keep(6, 0);
+    Loan loan;
+    std::vector<PageOp> ops;
+    ops.clear();  // more than the layers hold: no loan, nothing changed
+    EXPECT(!lend(p, {loan_range, 19, donors, keep}, ops, loan) && ops.empty() && p.mapped(layer[0]) == 3);
+    EXPECT(
+        !lend(p, {loan_range, 13, donors, std::vector<int>(6, 1)}, ops, loan));  // a donor that keeps pages gives fewer
+    std::vector<PageOp> o2;                                                      // free pages are used first
+    p.give(kv, 4, o2);
+    p.commit();
+    EXPECT(lend(p, {loan_range, 6, donors, keep}, ops, loan) && loan.from_free == 4 && loan.donors.size() == 1);
+    EXPECT(loan.donors[0].first == layer[5] && loan.donors[0].second == 2 && books_ok(p, 8));
+}
+
+void test_pages_move_support() {
+    EXPECT(pages_move(true, false) && !pages_move(false, false) && !pages_move(true, true));
+}
+
 }  // namespace
 
 int main() {
@@ -115,5 +168,7 @@ int main() {
     test_move_keeps_handles();
     test_rollback_after_a_stopped_batch();
     test_many_moves_keep_the_books();
+    test_loan_in_a_long_chat();
+    test_pages_move_support();
     return tona::test::finish("page_pool");
 }

@@ -5,8 +5,9 @@
 // one place: a range (mapped at its tail) or the free list. Moving a page between ranges unmaps and maps the SAME
 // handle, so nothing is freed or created while the engine runs and nobody else can take the memory in between. The
 // class only keeps the books and returns the driver calls to make; it holds no driver state, so a host test drives it
-// without a card. Every change is a batch: `commit` when all calls were made, `rollback` with the number made when one
-// failed or the pass was aborted, which returns the calls that undo the ones made and restores the books.
+// without a card. Calls up to `commit` are one batch (a call that is refused changes nothing): `commit` when all calls
+// were made, `rollback` with the number made when one failed or the pass was aborted, which returns the calls that undo
+// the ones made and restores the books.
 #pragma once
 
 #include <algorithm>
@@ -46,8 +47,8 @@ public:
 
     // `n` free pages go to the tail of `range`. False (nothing changed) when the pool or the range has no room.
     bool take(int range, int n, std::vector<PageOp>& ops) {
-        if (open_ || n < 0 || n > free_pages() || mapped(range) + n > caps_[range]) return false;
-        begin();
+        if (n < 0 || n > free_pages() || mapped(range) + n > caps_[range]) return false;
+        if (!open_) begin();
         for (int i = 0; i < n; ++i) {
             const int h = free_.back();
             free_.pop_back();
@@ -60,8 +61,8 @@ public:
 
     // The last `n` pages of `range` go back to the free list (unmapped, not released)
     bool give(int range, int n, std::vector<PageOp>& ops) {
-        if (open_ || n < 0 || n > mapped(range)) return false;
-        begin();
+        if (n < 0 || n > mapped(range)) return false;
+        if (!open_) begin();
         for (int i = 0; i < n; ++i) {
             const int idx = mapped(range) - 1;
             const int h = ranges_[range][idx];
@@ -75,8 +76,8 @@ public:
 
     // The last `n` pages of `from` go to the tail of `to` with the same handles: every unmap comes before the maps
     bool move(int from, int to, int n, std::vector<PageOp>& ops) {
-        if (open_ || from == to || n < 0 || n > mapped(from) || mapped(to) + n > caps_[to]) return false;
-        begin();
+        if (from == to || n < 0 || n > mapped(from) || mapped(to) + n > caps_[to]) return false;
+        if (!open_) begin();
         std::vector<int> hs;
         for (int i = 0; i < n; ++i) {
             const int idx = mapped(from) - 1;
