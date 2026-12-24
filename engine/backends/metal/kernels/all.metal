@@ -32,6 +32,7 @@ using namespace metal;
 #include "mtp_pick.metal"
 #include "dense.metal"
 #include "attend_group.metal"
+#include "kv_tile.metal"
 #include "attend_group_q8.metal"
 
 #include "attend_prefill.metal"
@@ -45,6 +46,7 @@ using namespace metal;
 #include "kolibri_attn.metal"
 #include "kolibri_prefill.metal"
 #include "inkling.metal"
+#include "inkling_attend_q.metal"
 #include "inkling_prefill.metal"
 #include "dspark.metal"
 #include "ministral3.metal"

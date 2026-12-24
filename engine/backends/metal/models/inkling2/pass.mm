@@ -22,9 +22,6 @@ namespace {
 MTLSize n1(uint64_t x) { return MTLSizeMake(x, 1, 1); }
 uint64_t ceil_div(uint64_t a, uint64_t b) { return (a + b - 1) / b; }
 
-}  // namespace
-
-namespace {
 // Bits per value of the global visits' quantized rows (8 or 4), 0 for F16. inkling_kv_commit8 takes one scale per 32
 // values as the simd_max of one simdgroup, so it needs simdgroups of 32 lanes; another width is refused, never written
 // with wrong scales.
@@ -265,8 +262,11 @@ void Pass::attend_slice(Dispatch& d, const Inkling2Layer& L, int kvi, const Buf&
     }
     if (attn_splitk_ && !gemm_ && s.nb <= BMAX && hd == 128u) {
         const uint32_t max_parts = ink_attn_max_parts((uint32_t)s.pos, (uint32_t)s.nb, h_.window, L.local ? 1u : 0u);
-        d.run("inkling_attend_part", {qb, r_b, sb, rb, kvb, kb, vb, attn_part_}, p, MTLSizeMake(max_parts, nkv, s.nb),
-              n1(32ull * (nh / nkv)));
+        const MTLSize grid = MTLSizeMake(max_parts, nkv, s.nb);
+        if (kv8)  // the quantized rows a tile at a time (kernels/inkling_attend_q.metal), the same bits
+            d.run("inkling_attend_part_q", {qb, r_b, sb, rb, kvb, attn_part_}, p, grid, n1(32ull * (nh / nkv)));
+        else
+            d.run("inkling_attend_part", {qb, r_b, sb, rb, kvb, kb, vb, attn_part_}, p, grid, n1(32ull * (nh / nkv)));
         bar(d);
         d.run("inkling_attend_join", {attn_part_, ob}, p, MTLSizeMake(nh, s.nb, 1), n1(128));
     } else {

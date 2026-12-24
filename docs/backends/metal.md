@@ -70,7 +70,9 @@ layer stops.
   `TONA_METAL_KV_FP16` (IEEE FP16 `half4` KV cache, default on for every model; `=0` keeps f32 in `qwen35moe`,
   `nemotron_h` and `qwen4exp`; verify bit-identity with `tests/test_metal_fp16_audit.mm`). Ornith and Bolt keep int8 planes on that path
   (`kv_q8.h`, one f32 scale per 32 values, 78% more context in the same memory, 1.8% slower decode at 4K and 8.7% at
-  64K, the threadgroup dequantizes a tile of cells once for all its Q heads (`attend_group_q8.metal`); `research/measurements/2026-12-24-mac-ornith-kv8.md`); `TONA_KV_FORMAT=f16` brings F16 back. Qwen4 (`qwen4exp`) also
+  64K, the threadgroup dequantizes a tile of cells once for all its Q heads (`attend_group_q8.metal`); `research/measurements/2026-12-24-mac-ornith-kv8.md`); `TONA_KV_FORMAT=f16` brings F16 back. Ministral's int8 rows and Inkling's int8 and int4 visits share that tile
+  (`kernels/kv_tile.metal`): decode +3.7% and +2.7% at 4K, +23% and +15% at 64K
+  (`research/measurements/2026-12-24-mac-kv-tile.md`). Qwen4 (`qwen4exp`) also
   keeps only the last `idx_block + BMAX` raw indexer keys per QSA layer in a ring (as HIP does); the MTP head's layer
   keeps all of them. A prompt-cache file written with the other KV format is not read: the KV row size is part of its
   fingerprint.

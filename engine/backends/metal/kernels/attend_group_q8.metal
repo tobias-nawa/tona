@@ -1,56 +1,44 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Decode attention of attend_group.metal on int8 planes (kernels/kv_q8.metal: per cell and KV head hd int8 values,
-// then hd / 32 f32 scales, hd * 9 / 8 bytes). The simdgroups of a threadgroup are the Q heads of one KV head and read
-// the same cells, so the threadgroup turns Q8_TILE cells into float(q) * scale in threadgroup memory once and every
-// simdgroup reads them from there: converting in each simdgroup made the kernel ALU-bound, 2.1x the F16 time
-// at 64K cells (research/measurements/2026-12-24-mac-ornith-kv8.md). A value is float(q) * scale either way, so the
-// bits are those of the f32 kernel on the read-back values.
+// then hd / 32 f32 scales, hd * 9 / 8 bytes), a tile of cells at a time (kv_tile.metal), so the blocked softmax of the
+// F16 kernel runs on values converted once per threadgroup.
 
-// 8 cells: 2 * 8 * 256 * 4 = 16 KB of threadgroup memory at head 256, half of the 32 KB of a threadgroup; 8 cells
-// beat 4 and 12 in the 64K microbenchmark (same measurement file)
-constant uint Q8_TILE = 8;
-
-struct Q8Tile {
-    threadgroup float* k;
-    threadgroup float* v;
-};
-
-// Cells [t0, t0 + tn) of KV head kvh into the tile as float(q) * scale, all threads of the threadgroup
+// K and V of KV head kvh in the int8 planes: per cell and KV head HD values, then HD / 32 f32 scales
 template <uint HD>
-static inline void q8_stage(Q8Tile t, device const uchar* kc, device const uchar* vc, uint3 c_n_kvh, uint nkv,
-                            uint2 tid_nt) {
-    constexpr uint W = HD / 4, VEC = HD + HD / 8;
-    const uint t0 = c_n_kvh.x, tn = c_n_kvh.y, kvh = c_n_kvh.z, tid = tid_nt.x, nt = tid_nt.y;
-    for (uint i = tid; i < tn * W; i += nt) {
-        const uint cell = i / W, w = i % W;
-        device const uchar* kb = kc + (ulong(t0 + cell) * nkv + kvh) * VEC;
+struct Q8PlaneSrc {
+    device const uchar* kc;
+    device const uchar* vc;
+    uint nkv, kvh;
+    void kv4(uint cell, uint w, thread float4& k, thread float4& v) const {
+        constexpr uint VEC = HD + HD / 8;
+        device const uchar* kb = kc + (ulong(cell) * nkv + kvh) * VEC;
         device const uchar* vb = vc + (kb - kc);
         const float ks = ((device const float*)(kb + HD))[w / 8], vs = ((device const float*)(vb + HD))[w / 8];
-        *(threadgroup float4*)(t.k + cell * HD + 4 * w) = float4(as_type<char4>(((device const uint*)kb)[w])) * ks;
-        *(threadgroup float4*)(t.v + cell * HD + 4 * w) = float4(as_type<char4>(((device const uint*)vb)[w])) * vs;
+        k = float4(as_type<char4>(((device const uint*)kb)[w])) * ks;
+        v = float4(as_type<char4>(((device const uint*)vb)[w])) * vs;
     }
-}
+};
 
 // The rows of attend_group.metal's lane layout, read from the tile that starts at cell t0
 template <bool TWO>
 struct TgKv {
-    Q8Tile t;
+    KvTile t;
     uint t0;
     static constant constexpr uint HD = TWO ? 256u : 128u;
-    void row(threadgroup const float* x, uint c, uint lane, thread float4& x0, thread float4& x1) const {
-        threadgroup const float4* f = (threadgroup const float4*)(x + (c - t0) * HD);
-        x0 = f[lane];
-        if (TWO) x1 = f[lane + 32];
+    void k(uint c, uint lane, thread float4& x0, thread float4& x1) const {
+        x0 = kv_tile_row<HD>(t.k, t0, c, lane);
+        if (TWO) x1 = kv_tile_row<HD>(t.k, t0, c, lane, 1);
     }
-    void k(uint c, uint lane, thread float4& x0, thread float4& x1) const { row(t.k, c, lane, x0, x1); }
-    void v(uint c, uint lane, thread float4& x0, thread float4& x1) const { row(t.v, c, lane, x0, x1); }
+    void v(uint c, uint lane, thread float4& x0, thread float4& x1) const {
+        x0 = kv_tile_row<HD>(t.v, t0, c, lane);
+        if (TWO) x1 = kv_tile_row<HD>(t.v, t0, c, lane, 1);
+    }
 };
 
-#define Q8_TILE_DECL(TWO)                                 \
-    constexpr uint HD = TWO ? 256u : 128u;                \
-    threadgroup float tk[Q8_TILE * HD], tv[Q8_TILE * HD]; \
-    const Q8Tile tile { tk, tv }
+#define Q8_TILE_DECL(TWO)                  \
+    constexpr uint HD = TWO ? 256u : 128u; \
+    KV_TILE_DECL(HD)
 
 // 512 threads: Bolt's 16 Q heads per KV head; without the bound the 4-token kernel compiled for 384 and its dispatch
 // of 512 did nothing
@@ -61,6 +49,7 @@ template <bool G, bool TWO>
     uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]],
     uint tid [[thread_index_in_threadgroup]], uint3 ntg [[threads_per_threadgroup]]) {
     Q8_TILE_DECL(TWO);
+    const Q8PlaneSrc<HD> src{kc, vc, P.nkv, tg.y};
     const uint t = tg.z, kvh = tg.y, n = P.ncells + t, ps = attn_gpart_size(n), c0 = tg.x * ps;
     if (c0 >= n) return;
     const uint c1 = min(n, c0 + ps), h = kvh * (P.nh / P.nkv) + sg;
@@ -68,9 +57,9 @@ template <bool G, bool TWO>
     device const float4* qh = (device const float4*)(q + t * P.qstride + h * (G ? 2 : 1) * P.hd);
     AttnTokAcc st[1] = {
         {qh[lane] * qmul, TWO ? qh[lane + 32] * qmul : float4(0.f), float4(0.f), float4(0.f), -INFINITY, 0.f}};
-    for (uint t0 = c0; t0 < c1; t0 += Q8_TILE) {
-        const uint ce = min(c1, t0 + Q8_TILE);
-        q8_stage<HD>(tile, kc, vc, uint3(t0, ce - t0, kvh), P.nkv, uint2(tid, ntg.x));
+    for (uint t0 = c0; t0 < c1; t0 += KV_TILE) {
+        const uint ce = min(c1, t0 + KV_TILE);
+        kv_stage<HD>(tile, src, uint2(t0, ce - t0), uint2(tid, ntg.x));
         threadgroup_barrier(mem_flags::mem_threadgroup);
         const TgKv<TWO> kv{tile, t0};
         uint c = t0;
@@ -91,6 +80,7 @@ template <bool G, bool TWO, int B>
     uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]],
     uint tid [[thread_index_in_threadgroup]], uint3 ntg [[threads_per_threadgroup]]) {
     Q8_TILE_DECL(TWO);
+    const Q8PlaneSrc<HD> src{kc, vc, P.nkv, tg.y};
     const uint kvh = tg.y, n0 = P.ncells, n_max = n0 + uint(B - 1);
     const uint ps = attn_gpart_size(n0), c0 = tg.x * ps;
     if (c0 >= n_max) return;
@@ -101,9 +91,9 @@ template <bool G, bool TWO, int B>
         device const float4* qh = (device const float4*)(q + ulong(b) * P.qstride + h * (G ? 2 : 1) * P.hd);
         st[b] = {qh[lane] * qmul, TWO ? qh[lane + 32] * qmul : float4(0.f), float4(0.f), float4(0.f), -INFINITY, 0.f};
     }
-    for (uint t0 = c0; t0 < c1_max; t0 += Q8_TILE) {
-        const uint ce = min(c1_max, t0 + Q8_TILE);
-        q8_stage<HD>(tile, kc, vc, uint3(t0, ce - t0, kvh), P.nkv, uint2(tid, ntg.x));
+    for (uint t0 = c0; t0 < c1_max; t0 += KV_TILE) {
+        const uint ce = min(c1_max, t0 + KV_TILE);
+        kv_stage<HD>(tile, src, uint2(t0, ce - t0), uint2(tid, ntg.x));
         threadgroup_barrier(mem_flags::mem_threadgroup);
         const TgKv<TWO> kv{tile, t0};
         for (uint c = t0; c < ce; c += 4) {

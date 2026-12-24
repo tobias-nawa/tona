@@ -4,7 +4,7 @@
 // one row per position and layer. Separate kernels, so the shared attention shaders (Bolt, Ornith, Granite, ...) stay
 // as they are:
 //   m3_kv8_commit      the pass's K and V (float, after RoPE) into the rows
-//   m3_attend_gpart_kv8 decode attention over the rows; the join is the shared attend_gjoin_plain
+//   m3_attend_gpart_kv8 decode attention over the rows, a tile at a time; the join is the shared attend_gjoin_plain
 //   m3_kv8_to_f16      the cells [0, ncells) of a layer as F16 K and V, which the F16 prefill kernel reads
 // The head size is 128 (a lane holds 4 dims, one float4), so the group of a lane is lane / 8.
 
@@ -46,44 +46,65 @@ static inline float4 m3_kv8_load4(device const uchar* kv, ulong cell, M3Kv8Vec v
     return float4(*(device const char4*)(row + head * v.hd + 4u * lane)) * sc;
 }
 
+// K and V of one KV head from the rows, for the tile of kv_tile.metal
+struct M3Kv8Src {
+    device const uchar* kv;
+    uint nkv, hd, kvh;
+    void kv4(uint cell, uint w, thread float4& k, thread float4& v) const {
+        k = m3_kv8_load4(kv, ulong(cell), M3Kv8Vec{nkv, hd, kvh, false}, w);
+        v = m3_kv8_load4(kv, ulong(cell), M3Kv8Vec{nkv, hd, kvh, true}, w);
+    }
+};
+
 // Decode attention per (part, KV head, token of the pass), hd = 128, the 4-cell blocked lazy path of attend_gpart
-// (attend_bk4 with B = 1) with the K and V reads from the int8 rows. Token t is tg.z, so any pass width gives the same
-// bits per token.
+// (attend_bk4 with B = 1) on a tile of cells at a time (kv_tile.metal): the Q heads of a KV head read the cells the
+// threadgroup converted once, 28% less time at 64K cells than converting per simdgroup
+// (research/measurements/2026-12-24-mac-kv-tile.md). Tiles start at c0 and hold a multiple of 4 cells, so the 4-cell
+// blocks and the single tail steps, and the bits, are those of the kernel without the tile. Token t is tg.z, so any
+// pass width gives the same bits per token.
 kernel void m3_attend_gpart_kv8(device const float* q [[buffer(0)]], device const uchar* kv [[buffer(1)]],
                                 device float* part [[buffer(2)]], constant AttnGParams& P [[buffer(3)]],
                                 uint3 tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]],
-                                uint lane [[thread_index_in_simdgroup]]) {
+                                uint lane [[thread_index_in_simdgroup]], uint tid [[thread_index_in_threadgroup]],
+                                uint3 ntg [[threads_per_threadgroup]]) {
+    KV_TILE_DECL(128u);
     const uint t = tg.z, kvh = tg.y, n = P.ncells + t, ps = attn_gpart_size(n), c0 = tg.x * ps;
     if (c0 >= n) return;
     const uint c1 = min(n, c0 + ps), h = kvh * (P.nh / P.nkv) + sg;
     const float qmul = P.scale * ATTN_LOG2E;
     device const float4* qh = (device const float4*)(q + t * P.qstride + h * P.hd);
     AttnTokAcc st = {qh[lane] * qmul, float4(0.f), float4(0.f), float4(0.f), -INFINITY, 0.f};
-    const M3Kv8Vec kvec = {P.nkv, P.hd, kvh, false}, vvec = {P.nkv, P.hd, kvh, true};
-    uint c = c0;
-    for (; c + 3 < c1; c += 4) {
-        float4 k4[4];
-        for (uint k = 0; k < 4; ++k) k4[k] = m3_kv8_load4(kv, ulong(c + k), kvec, lane);
-        float sc[4];
-        for (uint k = 0; k < 4; ++k) sc[k] = simd_sum(dot(st.q0, k4[k]));
-        const float mb = max(max(sc[0], sc[1]), max(sc[2], sc[3]));
-        if (mb > st.m) {
-            const float corr = fast::exp2(st.m - mb);
-            st.l *= corr;
-            st.a0 *= corr;
-            st.m = mb;
+    const M3Kv8Src src{kv, P.nkv, P.hd, kvh};
+    for (uint t0 = c0; t0 < c1; t0 += KV_TILE) {
+        const uint ce = min(c1, t0 + KV_TILE);
+        kv_stage<128u>(tile, src, uint2(t0, ce - t0), uint2(tid, ntg.x));
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        uint c = t0;
+        for (; c + 3 < ce; c += 4) {
+            float4 k4[4];
+            for (uint k = 0; k < 4; ++k) k4[k] = kv_tile_row<128u>(tile.k, t0, c + k, lane);
+            float sc[4];
+            for (uint k = 0; k < 4; ++k) sc[k] = simd_sum(dot(st.q0, k4[k]));
+            const float mb = max(max(sc[0], sc[1]), max(sc[2], sc[3]));
+            if (mb > st.m) {
+                const float corr = fast::exp2(st.m - mb);
+                st.l *= corr;
+                st.a0 *= corr;
+                st.m = mb;
+            }
+            float p4[4];
+            for (uint k = 0; k < 4; ++k) {
+                p4[k] = fast::exp2(sc[k] - st.m);
+                st.l += p4[k];
+            }
+            for (uint k = 0; k < 4; ++k) st.a0 += p4[k] * kv_tile_row<128u>(tile.v, t0, c + k, lane);
         }
-        float p4[4];
-        for (uint k = 0; k < 4; ++k) {
-            p4[k] = fast::exp2(sc[k] - st.m);
-            st.l += p4[k];
+        for (; c < ce; ++c) {
+            const AttnKvVec cell = {kv_tile_row<128u>(tile.k, t0, c, lane), float4(0.f),
+                                    kv_tile_row<128u>(tile.v, t0, c, lane), float4(0.f)};
+            attend_step_lazy<false>(st, cell);
         }
-        for (uint k = 0; k < 4; ++k) st.a0 += p4[k] * m3_kv8_load4(kv, ulong(c + k), vvec, lane);
-    }
-    for (; c < c1; ++c) {
-        const AttnKvVec cell = {m3_kv8_load4(kv, ulong(c), kvec, lane), float4(0.f),
-                                m3_kv8_load4(kv, ulong(c), vvec, lane), float4(0.f)};
-        attend_step_lazy<false>(st, cell);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
     }
     if (st.m > -INFINITY) st.m *= ATTN_LN2;
     device float* out = part + ((ulong(t) * P.nh + h) * P.parts + tg.x) * (P.hd + 2);
