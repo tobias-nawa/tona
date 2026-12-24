@@ -23,9 +23,9 @@ metal = "no: unified memory, there is no VRAM pool to shrink"
 
 [features.ram_governor]
 title = "Shrink the warm expert tier when other programs need RAM"
-shared = ["core/memory/ram_governor.h", "core/memory/give_back_order.h"]
+shared = ["core/memory/ram_governor.h", "core/memory/give_back_order.h", "core/memory/pin_pieces.h"]
 hip = "yes: backends/hip/runtime/pin/mega_pin_tier.cpp :: RamGovernorConfig"
-cuda = "no: the pinned expert tier of the offload engine has no governor and gives no layer back under RAM pressure (#1638)"
+cuda = "yes: backends/cuda/pin/host_exps_tier.cpp :: pin_governor_reserve"
 metal = "yes: backends/metal/arena_purge.mm :: RamGovernorConfig"
 
 [features.cpu_expert_price]
@@ -100,7 +100,7 @@ metal = "yes: backends/metal/keepalive.h :: TONA_METAL_KEEPALIVE_MS"
 
 [features.cache_rule]
 title = "KV cells in VRAM or in RAM by the loss rule: a short chat loses at most 10% of its decode speed for more context"
-shared = ["core/memory/cache_rule.h"]
+shared = ["core/memory/cache_rule.h", "core/memory/drafter_choice.h"]
 hip = "no: only Inkling plans by the loss share (models/inkling/vram_plan.h); Ornith and Bolt place cells by kv_place.h and the Coder pins the whole cache (#1638)"
 cuda = "yes: backends/cuda/cache_rule/cache_choice.h :: CacheRule"
 metal = "no: the context comes from the trial builds of auto_ctx.h; no cell is traded for an expert slot, so no curve of slots exists (#1638)"
