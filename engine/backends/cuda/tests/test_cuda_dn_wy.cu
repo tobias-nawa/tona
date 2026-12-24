@@ -127,14 +127,57 @@ bool same(const std::vector<float>& x, const std::vector<float>& y) {
     return true;
 }
 
+// One warp, one mma: A (16x16, row-major) and B (8 columns, B[n][k] row-major) hold small distinct integers, the
+// fragments are loaded with the layout the kernels use, and D is compared with the plain product (exact in FP32)
+__global__ void k_frag_layout(const __half* A, const __half* B, float* D) {
+    const int lane = threadIdx.x, g = lane >> 2, t4 = lane & 3;
+    const uint32_t a[4] = {wy_ld32(&A[g * 16 + 2 * t4]), wy_ld32(&A[(g + 8) * 16 + 2 * t4]),
+                           wy_ld32(&A[g * 16 + 8 + 2 * t4]), wy_ld32(&A[(g + 8) * 16 + 8 + 2 * t4])};
+    float d[4] = {};
+    wy_mma(d, a, wy_ld32(&B[g * 16 + 2 * t4]), wy_ld32(&B[g * 16 + 8 + 2 * t4]));
+    D[g * 8 + 2 * t4] = d[0];
+    D[g * 8 + 2 * t4 + 1] = d[1];
+    D[(g + 8) * 8 + 2 * t4] = d[2];
+    D[(g + 8) * 8 + 2 * t4 + 1] = d[3];
+}
+
+bool frag_layout_ok() {
+    std::vector<__half> a(256), b(128);
+    for (int i = 0; i < 256; ++i) a[i] = __float2half((float)((i * 7) % 13 - 6));
+    for (int i = 0; i < 128; ++i) b[i] = __float2half((float)((i * 5) % 11 - 5));
+    __half *da, *db;
+    float* dd;
+    cudaMalloc(&da, 512);
+    cudaMalloc(&db, 256);
+    cudaMalloc(&dd, 512);
+    cudaMemcpy(da, a.data(), 512, cudaMemcpyHostToDevice);
+    cudaMemcpy(db, b.data(), 256, cudaMemcpyHostToDevice);
+    k_frag_layout<<<1, 32>>>(da, db, dd);
+    std::vector<float> d(128);
+    cudaMemcpy(d.data(), dd, 512, cudaMemcpyDeviceToHost);
+    cudaFree(da);
+    cudaFree(db);
+    cudaFree(dd);
+    int bad = 0;
+    for (int m = 0; m < 16; ++m)
+        for (int n = 0; n < 8; ++n) {
+            float ref = 0;
+            for (int k = 0; k < 16; ++k) ref += __half2float(a[m * 16 + k]) * __half2float(b[n * 16 + k]);
+            bad += d[m * 8 + n] != ref;
+        }
+    std::printf("mma fragment layout: %d of 128 outputs differ %s\n", bad, bad ? "FAIL" : "ok");
+    return bad == 0;
+}
+
 }  // namespace
 
 int main() {
     constexpr double kBound = 3e-3;
+    int fails = 0;
+    if (!frag_layout_ok()) return 1;  // a wrong layout makes every later number meaningless
     const Regime regimes[] = {{"mild decay, 2048 tokens", -0.5f, -0.01f, -2, 2, 2048},
                               {"strong decay, 1000 tokens (tail of 8)", -8.0f, -2.0f, 0, 3, 1000},
                               {"one chunk and a tail", -0.5f, -0.01f, -2, 2, 45}};
-    int fails = 0;
     const size_t seg = tona::cuda::kern::dn_wy_scratch_bytes(kVHeads, 5);  // 5 chunks per segment
     for (const Regime& r : regimes) {
         const Data d = make(r);
