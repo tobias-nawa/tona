@@ -117,7 +117,7 @@ void CudaTower::upload() {
     const int64_t E = hp_.n_embd, FF = hp_.n_ff, n = limits_.max_patches;
     kpad_ = pad32(3 * hp_.patch * hp_.patch);
     const bool resident = placement_ == GpuPlacement::Resident;
-    const size_t layers = vw_.layers.size(), slots = resident ? layers : 2;
+    const size_t layers = vw_.layers.size(), slots = resident ? layers : std::min<size_t>(2, layers);
     for (size_t i = 0; i < slots; ++i) {
         const std::string at = resident ? "t" + std::to_string(i) : "stage" + std::to_string(i);
         mats_.push_back({arena_.take<__half>(at + ".qkv", 3 * E * E), arena_.take<__half>(at + ".out", E * E),
