@@ -200,3 +200,27 @@ how many positions it holds, the length is then 0.97 times that): `combine.py` o
 plus 4 min; no int8 equivalent exists above 155K on this card, so a miss there is read against Stage A.
 Stop: after each stage the card is released. Server: Inkling 2 Mini IQ3_S with the draft model, Lookback off, one sequence,
 `TONA_KV_FORMAT=int4`, binary a1f6fbd0 (clean build), port 8694.
+
+### Stage A result (int4 alone, 150K) and the pair test (plan written before the pair runs, 2026-12-24)
+
+Stage A: server with the draft model, Lookback off, `TONA_KV_FORMAT=int4`, `--ctx 205000`; the card holds 198,698 positions
+(KV int4 2.85 GB, 110 expert slots per layer). `bench/needle` hard mode, text 0, document of 150,000 tokens (about 150K of
+cached prefix per question): 40 of 40 single needles correct; the block of 20 needles in one answer 20 of 20 correct per entry
+(8,388 tokens, finish stop; no missing, duplicated or extra name). `combine.py` (24 multi-fact questions, greedy, thinking off,
+200 tokens): 5 of 24 correct; two answers are empty because the model started to think and hit the limit (harness cut), the
+others are wrong picks among decoy revisions. A score this low cannot separate two formats, so the combine part is repeated
+with thinking on and a limit of 1,500 tokens, as a pair.
+
+Pair: 130,000 tokens, both formats, same questions, greedy, thinking on, 1,500 tokens per question (12,000 for the block),
+Inkling with the draft model on for both, the server as in stage A. Order: int8 first. Gate: int8 runs the first 8 combine
+questions; fewer than 3 right: the questions are too hard to separate anything, the rest is skipped and only the block (20
+points) and, if asked, the single needles are the pair. Otherwise int8 runs the other 16 and the block; int4 then runs exactly
+the questions int8 ran, and the block. Items: each combine question is one point, each of the 20 block entries one point (at
+most 44 points).
+Rule, before the run: count only items where the two formats differ. Before counting, each differing question is read for a
+harness cut (finish length with an empty or cut answer): a cut item is dropped from both. int4 stays the default unless int8
+wins at least 6 more items than it loses (sign test of the differing items, about 5%). Fewer than 6 net: no finding, int4
+stays. The size: prefill of 130K tokens about 6 min, 24 questions with up to 1,500 tokens (about 40 s each) 16 min, block about
+4 min: about 27 min a format, one stage each (limit 40 min).
+Stage B (after the pair, int4 alone): the longest length the server gives, about 190K tokens, singles and block of 20; about
+30 min; no int8 equivalent exists at that length on this card.
