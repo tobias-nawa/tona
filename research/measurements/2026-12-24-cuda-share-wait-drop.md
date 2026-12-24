@@ -21,9 +21,10 @@ Throughput test B = 4, real experts, 2 runs each: 37.56 / 37.67 ms per pass with
 ## CUDA
 
 The CUDA decode graph has no barrier that holds the compute units: the layer forks the shared expert onto a second
-stream before the routed experts (`Runner::fork_layer_sh`, `encode_layer_sh`, qwen35moe/runner.cu; the same in
-qwen4exp/q4_runner.cu) and joins it before `k_moe_combine`, and the lookahead router runs on a third stream
-(`lookahead.h`). The shared expert therefore already runs beside the host plan and the routed experts. The only possible
+stream before the routed experts for Ornith (`Runner::fork_layer_sh`, `encode_layer_sh`, qwen35moe/runner.cu) and joins
+it before `k_moe_combine`, and the lookahead router runs on a third stream (`lookahead.h`). Ornith therefore already runs
+the shared expert beside the host plan and the routed experts. The Coder (qwen4exp/q4_runner.cu) runs it in order on
+the one stream, so it has the situation HIP had before the setting; the same ceiling applies to it. The only possible
 gain is the part of the shared expert that still lies on the critical path after the fork, and the HIP number bounds it:
 the shared expert of a layer is a few percent of the layer's time, and HIP recovered 0.24% of the pass with the whole
 of it.
