@@ -260,8 +260,7 @@ __device__ inline void ik_tc_start_tile(const IkAttnArgs& a, bool is_v, IkTileSp
 
 // Q of the warp's 16 queries and its bias rows from shared memory into registers
 template <int HG>
-__device__ inline void ik_tc_q_frags(const IkTcSmem<HG>& s, int warp, int lane, uint32_t (&qf)[8][4],
-                                     uint32_t (&ra)[4]) {
+__device__ inline void ik_tc_q_frags(IkTcSmem<HG>& s, int warp, int lane, uint32_t (&qf)[8][4], uint32_t (&ra)[4]) {
 #pragma unroll
     for (int k = 0; k < 8; ++k)
         kern::tc_ldm_x4(
