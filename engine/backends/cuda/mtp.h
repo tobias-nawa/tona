@@ -92,6 +92,9 @@ public:
     void on_recover();
     // Storage of one conversation slot: allocated when the slot is first used, freed when it is parked. Returns bytes.
     size_t alloc_slot(int slot, cudaStream_t st);
+    // VRAM the head of slot `slot` needs to hold `positions`: its KV growth and, for a slot that holds nothing yet, the
+    // rest of its storage (a conversation that comes back from a park)
+    size_t kv_fits_bytes(int slot, int64_t positions) const;
     void free_slot(int slot);
     // The KV of the head holds `needed_pos` positions; grows in steps like the KV of the target (kv_dynamic.h)
     void ensure_kv(int slot, int64_t needed_pos, cudaStream_t st);

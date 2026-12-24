@@ -327,16 +327,14 @@ bool NhRunner::kv_reserve(int64_t positions) {
 }
 
 bool NhRunner::kv_fits(int s, int64_t positions) const {
-    if (s < 0 || s >= seqs() || !life_.active(s)) return true;  // a cold slot takes its first step when it starts
+    if (s < 0 || s >= seqs()) return true;
+    const bool cold = !life_.active(s);  // a parked chat that comes back needs its rows at once, not the first step
     const NhSeqState& st = slots_[s];
-    const backend::KvGrowTerms t{st.kv_cap,
-                                 st.kv_hot,
-                                 max_ctx_,
-                                 kv_step_init_env(),
-                                 static_cast<int>(layout_.n_attn),
-                                 layout_.kv_k_cell[0],
-                                 layout_.kv_v_cell[0]};
-    return device_free_vram() >= backend::kv_grow_vram_bytes(t, positions);
+    const backend::KvGrowTerms t{
+        cold ? 0 : st.kv_cap, layout_.kv_hot,      max_ctx_, kv_step_init_env(), static_cast<int>(layout_.n_attn),
+        layout_.kv_k_cell[0], layout_.kv_v_cell[0]};
+    const size_t need = backend::kv_grow_vram_bytes(t, positions) + (cold ? 3 * layout_.recurrent : 0);
+    return backend::kv_bytes_fit(need, [] { return device_free_vram(); });
 }
 
 size_t NhRunner::alloc_slot_storage(int s) {

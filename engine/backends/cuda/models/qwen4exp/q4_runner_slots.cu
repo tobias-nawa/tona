@@ -44,12 +44,16 @@ bool Q4Runner::kv_reserve(int64_t positions) {
 }
 
 bool Q4Runner::kv_fits(int s, int64_t positions) const {
-    if (s < 0 || s >= seqs() || !life_.active(s)) return true;  // a cold slot takes its first step when it starts
+    if (s < 0 || s >= seqs()) return true;
+    const bool cold = !life_.active(s);  // a parked chat that comes back needs its rows at once, not the first step
     const Q4SeqState& st = slots_[s];
     const backend::KvGrowTerms t{
-        st.kv_cap,          st.kv_hot,         max_ctx_, kv_step_init_env(), static_cast<int>(layout_.n_qsa),
-        layout_.kv_k_one(), layout_.kv_v_one()};
-    return device_free_vram() >= backend::kv_grow_vram_bytes(t, positions);
+        cold ? 0 : st.kv_cap, layout_.kv_hot,    max_ctx_, kv_step_init_env(), static_cast<int>(layout_.n_qsa),
+        layout_.kv_k_one(),   layout_.kv_v_one()};
+    size_t need = backend::kv_grow_vram_bytes(t, positions) +
+                  (cold ? 3 * layout_.recurrent + layout_.idx_pool_bytes(max_ctx_, h_.idx_block, h_.idx_dim) : 0);
+    if (mtp_) need += mtp_->kv_fits_bytes(s, positions);
+    return backend::kv_bytes_fit(need, [] { return device_free_vram(); });
 }
 
 size_t Q4Runner::alloc_slot_storage(int s) {

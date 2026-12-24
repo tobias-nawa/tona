@@ -33,6 +33,18 @@ size_t Q4MtpEngine::alloc_slot(int s, cudaStream_t st) {
     return k_bytes + v_bytes + 2 * raw_bytes + pool_bytes + 3 * hcd * sizeof(float);
 }
 
+size_t Q4MtpEngine::kv_fits_bytes(int s, int64_t positions) const {
+    const int64_t cap = slots_[s].kv_cap;
+    const backend::KvGrowTerms t{cap, INT64_MAX,          max_ctx_,          kv_step_init_env(),
+                                 1,   layout_.kv_k_one(), layout_.kv_v_one()};
+    return backend::kv_grow_vram_bytes(t, positions) +
+           (cap > 0 ? 0
+                    : 2 * kern::q4_mtp_idx_raw_bytes(static_cast<int>(h_.idx_block), backend::BMAX, h_.idx_dim) +
+                          static_cast<size_t>(tona::kvrows::indexer_pool_total(max_ctx_, static_cast<int>(h_.idx_block),
+                                                                               static_cast<int>(h_.idx_dim))) +
+                          3 * static_cast<size_t>(h_.n_hc) * h_.d * sizeof(float));
+}
+
 void Q4MtpEngine::ensure_kv(int s, int64_t needed_pos, cudaStream_t st) {
     Q4MtpSlot& sl = slots_[s];
     if (needed_pos <= sl.kv_cap) return;

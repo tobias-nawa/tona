@@ -214,6 +214,8 @@ KvNeed kv_need_of(const std::vector<SeqBuf>& bufs, int s, bool active, int64_t p
             const size_t next = b.geo.bytes_for_cells(backend::kv_next_step(cap, want, b.geo.max_cells, step_init));
             const size_t held = active ? b.cur_bytes[s] : 0;
             n.host += next > held ? next - held : 0;
+        } else if (!active) {  // a fixed buffer is allocated whole when the slot starts
+            (b.host[0] ? n.host : n.vram) += b.bytes;
         }
     }
     return n;
@@ -311,7 +313,9 @@ int Mega::kv_blocker() const {
 // pinned RAM stays inside what the machine leaves (core/memory/host_leave.h)
 bool Mega::kv_fits(int s, int64_t positions) const {
     if (s < 0 || s >= n_seqs_) return true;
-    const KvNeed n = kv_need_of(seq_bufs_, s, slot_table_.is_active(s), std::min(positions, max_ctx_), kv_step_init_);
+    const bool active = slot_table_.is_active(s);
+    KvNeed n = kv_need_of(seq_bufs_, s, active, std::min(positions, max_ctx_), kv_step_init_);
+    if (!active) n.host += state_bytes();  // the pinned snapshot of the slot (alloc_slot_buffers)
     if (kv_pool_.vram_needed_for_growth(n.vram, vram_free_sysfs()) > 0) return false;
     return n.host == 0 || static_cast<int64_t>(n.host) <= backend::host_room_now(backend::free_ram_bytes()).leave_floor;
 }

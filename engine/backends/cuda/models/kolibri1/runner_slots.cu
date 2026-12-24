@@ -47,13 +47,14 @@ bool KolibriRunner::kv_reserve(int64_t positions) {
 }
 
 bool KolibriRunner::kv_fits(int s, int64_t positions) const {
-    if (s < 0 || s >= seqs() || !life_.active(s)) return true;  // a cold slot takes its first step when it starts
+    if (s < 0 || s >= seqs()) return true;
+    const bool cold = !life_.active(s);  // a parked chat that comes back needs its rows at once, not the first step
+    const int layers = static_cast<int>(layout_.kv_row_bytes / std::max<size_t>(1, layout_.kv_own_row));
     const KolibriSeqState& st = slots_[s];
-    const int layers = static_cast<int>(st.own_layers.size());
-    // one buffer holds all layers, so the whole old buffer lives beside the new one
-    const backend::KvGrowTerms t{st.kv_cap, INT64_MAX,          max_ctx_, kv_step_init_env(),
-                                 layers,    layout_.kv_own_row, 0,        layers};
-    return device_free_vram() >= backend::kv_grow_vram_bytes(t, positions);
+    const backend::KvGrowTerms t{cold ? 0 : st.kv_cap, INT64_MAX, max_ctx_, kv_step_init_env(), layers,
+                                 layout_.kv_own_row,   0,         layers};
+    const size_t need = backend::kv_grow_vram_bytes(t, positions) + (cold ? 2 * layout_.state_bytes : 0);
+    return backend::kv_bytes_fit(need, [] { return device_free_vram(); });
 }
 
 bool KolibriRunner::any_pending_pass() const {

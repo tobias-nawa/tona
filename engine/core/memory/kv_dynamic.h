@@ -53,13 +53,28 @@ struct KvGrowTerms {
         1;  // old planes alive beside the new ones: 1 when the layers grow one by one, all when in one buffer
 };
 
+// cur_cap 0 is a slot that holds nothing yet: it takes its first step (init_step cells) and then grows to the cells it
+// needs, so the bytes of the first step count in full and its planes live beside the new ones while they are copied.
 inline size_t kv_grow_vram_bytes(const KvGrowTerms& t, int64_t needed_pos) {
-    if (needed_pos <= t.cur_cap || t.layers <= 0) return 0;
-    const int64_t next = kv_next_step(t.cur_cap, std::min(needed_pos, t.max_ctx), t.max_ctx, t.init_step);
-    const int64_t old_cells = std::min(t.cur_cap, t.hot), new_cells = std::min(next, t.hot);
-    if (new_cells <= old_cells) return 0;
-    return static_cast<size_t>(t.layers) * static_cast<size_t>(new_cells - old_cells) * (t.k_one + t.v_one) +
-           static_cast<size_t>(t.old_planes) * static_cast<size_t>(old_cells) * std::max(t.k_one, t.v_one);
+    if (t.layers <= 0) return 0;
+    const bool cold = t.cur_cap <= 0;
+    if (!cold && needed_pos <= t.cur_cap) return 0;
+    const int64_t start = cold ? kv_step_init(t.max_ctx, t.init_step) : t.cur_cap;
+    const int64_t want = std::min(needed_pos, t.max_ctx);
+    const int64_t next = want > start ? kv_next_step(start, want, t.max_ctx, t.init_step) : start;
+    const int64_t old_cells = std::min(start, t.hot), new_cells = std::min(next, t.hot);
+    const size_t layers = static_cast<size_t>(t.layers), cell = t.k_one + t.v_one;
+    const size_t grown = new_cells > old_cells ? static_cast<size_t>(new_cells - old_cells) : 0;
+    const size_t old_alive =
+        grown > 0 ? static_cast<size_t>(t.old_planes) * static_cast<size_t>(old_cells) * std::max(t.k_one, t.v_one) : 0;
+    if (cold) return layers * static_cast<size_t>(old_cells) * cell + layers * grown * cell + old_alive;
+    return layers * grown * cell + old_alive;
+}
+
+// Whether `need` bytes are free. `free_now` (a driver call) is asked only when something is needed at all.
+template <class FreeNow>
+bool kv_bytes_fit(size_t need, FreeNow&& free_now) {
+    return need == 0 || static_cast<size_t>(free_now()) >= need;
 }
 
 // The most cells one plane holds just before it is replaced in the growth up to max_cells: the old plane that lives
